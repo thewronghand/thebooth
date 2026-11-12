@@ -155,3 +155,105 @@ uv run pytest            # 모델이 설치돼 있으면 실제 분리 테스트
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 ```
+
+## 앱용 사이드카
+
+`serve`는 Electron 앱이 자식 프로세스로 실행하는 로컬 HTTP 서버다. 서버는 `127.0.0.1`에만
+바인딩하며 포트 0을 지정하면 운영체제가 빈 포트를 고른다. 실행 전에 앱이 매번 무작위 토큰을
+만들어 환경변수로 전달한다.
+
+```sh
+export THEBOOTH_TOKEN="0123456789abcdef0123456789abcdef"  # 예시 — 앱은 무작위로 생성
+export THEBOOTH_ALLOWED_ORIGINS="http://localhost:5173"
+uv run thebooth serve --port 0
+```
+
+`THEBOOTH_TOKEN`이 없거나 32자 미만이면 종료 코드 2로 시작을 거부한다. 서버가 준비되면 stdout
+첫 줄에 `{"event": "ready", "port": 12345, "version": "0.1.0"}` 형식의 JSON을 내고 flush한다.
+이후 메시지와 서버 로그는 stderr로 보낸다. `THEBOOTH_ALLOWED_ORIGINS`는 정확히 허용할 출처를
+쉼표로 구분하며 기본값은 빈 목록이다. `*`와 `null`은 허용하지 않는다.
+
+실제 요청에는 `Authorization: Bearer <토큰>`이 필요하다. Electron 렌더러는 `fetch`로 직접 요청하고,
+SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한해 `?token=<토큰>`으로 연결한다.
+토큰이 없거나 틀리면 `/health`를 포함해 401이다. 허용 출처의 CORS 사전 요청은
+`Origin`과 `Access-Control-Request-Method`가 있으면 토큰 없이 204로 응답하며 `Authorization`
+헤더를 허용한다. 그 밖의 `OPTIONS`는 401이다.
+
+| 메서드·경로 | 용도 |
+|---|---|
+| `GET /health` | 서버 상태와 패키지 버전 |
+| `GET /models` | manifest 모델의 id, arch, purpose, description, license, size(바이트), installed, supported |
+| `POST /models/{id}/pull` | 모델 다운로드 작업 생성 (202, `job_id`) |
+| `POST /jobs/make` | MR·가이드·영상 작업 생성 (202, `job_id`) |
+| `GET /jobs` | 최근 작업 최대 50개, 최신순 |
+| `GET /jobs/{id}` | 작업 상태 스냅샷 |
+| `GET /jobs/{id}/events` | 작업 이벤트 SSE |
+| `POST /jobs/{id}/cancel` | 대기·실행 중 작업 취소 (202, 종료된 작업은 409) |
+| `POST /shutdown` | 서버와 작업자 정상 종료 |
+
+`POST /jobs/make`의 본문은 아래 필드를 사용한다. 경로는 앱이 지정한 로컬 절대 경로다.
+키 합계는 `gender`의 전환량과 `key`를 더해 ±12 이내여야 한다. 대기열에 넣기 전에 입력과 출력
+경로, 옵션, 가사 짝짓기, 모델 및 ffmpeg 준비 상태를 검사한다. 오류 응답은
+`{"error":"한 줄 메시지"}`다.
+
+```json
+{
+  "input_path": "/path/input.wav",
+  "output_path": "/path/mr.mp3",
+  "key": 0,
+  "gender": null,
+  "vocals_output": null,
+  "mr_method": "stems",
+  "model_id": "htdemucs",
+  "guide": false,
+  "guide_level_db": -6,
+  "pitch_extractor": "fcpe",
+  "lyrics": null,
+  "lyrics_extra": null,
+  "lyrics_lang": "ja",
+  "video_output": null
+}
+```
+
+작업 스냅샷에는 `id`, `kind`(`make` 또는 `pull`), `created_at`, `status`, `stage`, `progress`,
+`message`, `result`, `error`, `cancel_requested`, `partial`이 있다. 상태는 `queued → running → done | failed | cancelled`이며
+대기 중에도 취소할 수 있다. 완료된 작업 기록은 완료 순서 기준 최근 100개만 유지하며, 삭제된 작업 조회와
+SSE 연결은 404다. 단계 식별자는 `load`, `separate`, `pitch`, `align`, `render`, `write`,
+`download`다. 진행률은 0~1 또는 알 수 없을 때 `null`이다. 작업은 FIFO 순서로 하나씩 실행된다.
+
+이벤트 연결 직후 id가 없는 현재 스냅샷을 `status` 이벤트로 보내고, 이어서 순번이 있는 이벤트를
+보낸다. `Last-Event-ID` 헤더를 주면 그 번호 이후 이벤트부터 다시 보낸다. 작업마다 최근 이벤트
+1000개를 보관하므로 오래된 이벤트가 유실됐다면 스냅샷으로 상태를 복원한다. 종료된 작업은
+스냅샷과 종료 이벤트를 보낸 뒤 연결을 닫는다. 연결 유지용 `: ping` 주석은 15초마다 전송한다.
+
+```text
+id: 12
+event: progress
+data: {"id":"0123456789abcdef0123456789abcdef","kind":"make","created_at":"2026-11-12T12:00:00+00:00","status":"running","stage":"separate","progress":0.5,"message":null,"result":null,"error":null,"cancel_requested":false,"partial":null}
+```
+
+이벤트 이름은 `status`, `progress`, `message`, `done`, `failed`, `cancelled`다. `data`는 해당
+시점의 JSON 스냅샷이다. 실행 중 취소를 요청하면 즉시 `cancel_requested`가 참이 되고 안내
+`message` 이벤트를 보낸다. MR·보컬 MP3 쓰기는 함께 마친 다음 취소를 확인한다. 이미 생성된 출력과
+ASS 백업 경로는 취소되거나 실패한 작업의 `partial`에 남는다. 다운로드를 취소하면 `.part`를
+남겨 이어받는다.
+
+### 앱과의 계약
+
+앱은 사이드카의 **stdin을 반드시 `pipe`로 연결하고 실행 중에는 열어 둔다**. `ignore`(`/dev/null`)로
+연결하면 즉시 EOF가 발생해 서버가 종료된다. stdin에 아무것도 쓰지 않는다. EOF만 종료 신호로 의미가
+있다. 앱 종료 시 인증된 `POST /shutdown`을 보내거나 stdin 파이프를 닫는다. stdin EOF를 감지하면
+실행 중인 작업을 취소하고 서버를 종료한다. 렌더 중이면 ffmpeg도 종료한다. 연결 하나가 대기 스레드를
+사용하므로 앱은 화면에 보이는 작업당 SSE 연결을 하나만 연다.
+
+SSE의 첫 이벤트는 id가 없는 현재 스냅샷이며, 이어서 `Last-Event-ID` 이후 보관된 이벤트가 순서대로
+재생된다. 화면은 스냅샷을 초기 상태로 쓰고, 이후 이벤트는 마지막으로 적용한 순번보다 큰 것만 적용한다.
+완료된 작업의 종료 이벤트는 이미 본 순번으로 다시 전송될 수 있으므로 이때도 순번을 비교한다.
+
+서버는 입력을 읽기 전에는 분리 캐시가 있는지 알 수 없어, 캐시가 있어도 분리 모델의 설치를
+요구한다. 앱은 해당 모델의 `pull` 작업이 끝난 뒤 `make`를 보내야 한다.
+
+Demucs 분리·음높이 추출·Whisper 정렬은 내부 취소 지점이 없어 해당 호출이 끝난 뒤 취소된다.
+서버 종료 시 작업자를 최대 5초 기다린 뒤 남은 데몬 작업자를 기다리지 않으며, 이 경우 임시 파일이
+남을 수 있다. Windows에서 앱이 `TerminateProcess`로 사이드카를 강제 종료하면 정상 종료 절차가
+실행되지 않으므로 앱이 ffmpeg를 포함한 **프로세스 트리 전체**를 종료해야 한다.

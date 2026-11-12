@@ -19,6 +19,7 @@ import torch.nn.functional as F  # noqa: N812
 from bs_roformer import MelBandRoformer
 
 from thebooth.audio import Audio
+from thebooth.progress import NullProgress, Progress
 from thebooth.stems import Stems
 
 # 입력 피크가 이보다 크면 줄여서 넣고 출력에서 되돌린다. 음압 높은 마스터는 +4dBFS까지 나오는데
@@ -67,6 +68,7 @@ def demix(
     num_overlap: int,
     device: str,
     on_chunk: ChunkProgress | None = None,
+    progress: Progress | None = None,
 ) -> npt.NDArray[np.float32]:
     """`mix`(2, N)를 `chunk_size` 구간으로 잘라 추론하고 겹쳐 더한다. 결과 모양은 (스템 수, 2, N).
 
@@ -87,8 +89,11 @@ def demix(
     result = torch.zeros(num_stems, 2, total)
     weight = torch.zeros(total)
     starts = list(range(0, total, step))
+    reporter = progress if progress is not None else NullProgress()
+    reporter.stage("separate", len(starts))
     with torch.inference_mode():
         for done, start in enumerate(starts, 1):
+            reporter.check_cancelled()
             part = x[:, start : start + chunk_size]
             n = part.shape[1]
             if n < chunk_size:
@@ -104,6 +109,9 @@ def demix(
                 window[-fade:] = 1
             result[..., start : start + n] += out[..., :n] * window[:n]
             weight[start : start + n] += window[:n]
+            reporter.advance(done)
+            if done < len(starts):
+                reporter.check_cancelled()
             if on_chunk:
                 on_chunk(done, len(starts))
 
@@ -119,6 +127,8 @@ def separate(
     config: dict[str, Any],
     device: str,
     on_chunk: ChunkProgress | None = None,
+    *,
+    progress: Progress | None = None,
 ) -> Stems:
     """보컬/반주로 나눈다. 스템이 보컬 하나뿐인 모델은 반주 = 원곡 − 보컬."""
     stems: list[str] = config["stems"]
@@ -135,6 +145,7 @@ def separate(
         num_overlap=int(config["num_overlap"]),
         device=device,
         on_chunk=on_chunk,
+        progress=progress,
     )
     out /= scale
 

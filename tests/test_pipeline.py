@@ -123,6 +123,18 @@ def test_cli_make_rejects_key_out_of_range(tmp_path: Path) -> None:
     assert result.exit_code == 2
 
 
+def test_cli_make_shows_separation_message(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = FakeSeparator()
+    monkeypatch.setattr(paths, "models_dir", lambda: tmp_path / "models")
+    monkeypatch.setattr(paths, "cache_dir", lambda: tmp_path / "cache")
+    monkeypatch.setattr(pipeline, "separator_for", lambda *_args, **_kwargs: fake.factory())
+    result = CliRunner().invoke(
+        cli.app, ["make", str(_song(tmp_path)), "-o", str(tmp_path / "out.mp3")]
+    )
+    assert result.exit_code == 0
+    assert "보컬 분리 중..." in result.stderr
+
+
 # --- 실제 모델 (설치돼 있을 때만) ---
 
 _installed = models.is_installed(models.get_spec("htdemucs"), paths.models_dir())
@@ -325,3 +337,24 @@ def test_separator_for_rejects_unknown_arch(
     monkeypatch.setattr(models, "get_spec", lambda _id: odd)
     with pytest.raises(ValueError, match="지원하지 않는 모델 구조"):
         pipeline.separator_for("htdemucs", tmp_path)
+
+
+def test_cli_reuses_single_preflight(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from typing import Any
+
+    song = _song(tmp_path)
+    original_validate = pipeline.validate_make
+    calls = 0
+
+    def validate(*args: Any, **kwargs: Any) -> pipeline.PreparedMake:
+        nonlocal calls
+        calls += 1
+        return original_validate(*args, **kwargs)
+
+    fake = FakeSeparator()
+    monkeypatch.setattr(pipeline, "validate_make", validate)
+    monkeypatch.setattr(pipeline, "separator_for", lambda _id, _root, **_kw: fake.factory())
+    monkeypatch.setattr(paths, "models_dir", lambda: tmp_path / "models")
+    monkeypatch.setattr(paths, "cache_dir", lambda: tmp_path / "cache")
+    result = CliRunner().invoke(cli.app, ["make", str(song), "-o", str(tmp_path / "out.mp3")])
+    assert result.exit_code == 0 and calls == 1 and fake.calls == 1

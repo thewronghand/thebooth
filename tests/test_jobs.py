@@ -1,0 +1,232 @@
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from thebooth.jobs import EVENT_LIMIT, JobQueue
+from thebooth.progress import Progress
+
+
+def wait_for(queue: JobQueue, job_id: str, status: str) -> dict[str, object]:
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        snapshot = queue.get(job_id)
+        assert snapshot is not None
+        if snapshot["status"] == status:
+            return snapshot
+        time.sleep(0.01)
+    raise AssertionError(f"작업이 {status} 상태가 되지 않았습니다")
+
+
+def test_fifo_one_worker_and_queued_cancellation() -> None:
+    queue = JobQueue()
+    started, release = threading.Event(), threading.Event()
+    order: list[str] = []
+    active = 0
+    max_active = 0
+    lock = threading.Lock()
+
+    def run(name: str, block: bool = False) -> object:
+        nonlocal active, max_active
+        with lock:
+            active += 1
+            max_active = max(max_active, active)
+            order.append(name)
+        if block:
+            started.set()
+            assert release.wait(5)
+        with lock:
+            active -= 1
+        return name
+
+    try:
+        first = queue.submit("make", lambda _p: run("first", True))
+        assert started.wait(5)
+        second = queue.submit("make", lambda _p: run("second"))
+        third = queue.submit("pull", lambda _p: run("third"))
+        fourth = queue.submit("make", lambda _p: run("fourth"))
+        assert queue.cancel(second) is True
+        assert queue.get(second)["status"] == "cancelled"  # type: ignore[index]
+        release.set()
+        wait_for(queue, fourth, "done")
+        assert order == ["first", "third", "fourth"] and max_active == 1
+        assert queue.get(first)["status"] == "done"  # type: ignore[index]
+        assert queue.get(third)["status"] == "done"  # type: ignore[index]
+    finally:
+        release.set()
+        queue.shutdown()
+
+
+def test_running_cancel_and_failure_messages(capsys: pytest.CaptureFixture[str]) -> None:
+    queue = JobQueue()
+    started = threading.Event()
+
+    def run(progress: Progress) -> None:
+        started.set()
+        while True:
+            progress.check_cancelled()
+            time.sleep(0.005)
+
+    try:
+        job = queue.submit("make", run)
+        assert started.wait(5)
+        assert queue.cancel(job) is True
+        requested = queue.get(job)
+        assert requested is not None and requested["cancel_requested"] is True
+        assert requested["message"] == "취소 요청됨 — 현재 단계가 끝나면 중단합니다"
+        wait_for(queue, job, "cancelled")
+        assert queue.cancel(job) is False
+
+        def expected(_progress: Progress) -> None:
+            raise ValueError("첫 줄\n둘째 줄")
+
+        def unexpected(_progress: Progress) -> None:
+            raise RuntimeError("비공개 예외 내용")
+
+        first = queue.submit("make", expected)
+        second = queue.submit("make", unexpected)
+        assert wait_for(queue, first, "failed")["error"] == "실패: 첫 줄 둘째 줄"
+        assert wait_for(queue, second, "failed")["error"] == "내부 오류(RuntimeError)"
+        assert "비공개 예외 내용" not in capsys.readouterr().err
+    finally:
+        queue.shutdown()
+
+
+def test_event_numbers_resume_and_history_limit() -> None:
+    queue = JobQueue()
+
+    def run(progress: Progress) -> Path:
+        progress.stage("download", 1500)
+        for done in range(1, 1501):
+            progress.advance(done)
+        for _ in range(EVENT_LIMIT + 10):
+            progress.message("진행")
+        return Path("/tmp/model")
+
+    try:
+        job = queue.submit("pull", run)
+        snapshot = wait_for(queue, job, "done")
+        assert snapshot["result"] == "/tmp/model"
+        events = queue.events_after(job, 0)
+        assert len(events) == EVENT_LIMIT
+        ids = [event.id for event in events]
+        assert ids == list(range(ids[0], ids[-1] + 1))
+        assert ids[0] > 1
+        cursor = ids[-4]
+        assert [event.id for event in queue.events_after(job, cursor)] == ids[-3:]
+        assert events[-1].event == "done"
+    finally:
+        queue.shutdown()
+
+
+def test_shutdown_cancels_running_and_wakes_event_waiters() -> None:
+    queue = JobQueue()
+    started, release, waiter_awake = threading.Event(), threading.Event(), threading.Event()
+
+    def run(progress: Progress) -> None:
+        started.set()
+        assert release.wait(5)
+        progress.check_cancelled()
+
+    try:
+        job = queue.submit("make", run)
+        assert started.wait(5)
+        cursor = queue.events_after(job, 0)[-1].id
+
+        def wait() -> None:
+            _, finished = queue.wait_events(job, cursor, 20)
+            assert finished
+            waiter_awake.set()
+
+        threading.Thread(target=wait, daemon=True).start()
+        queue.request_shutdown()
+        assert waiter_awake.wait(1)
+        release.set()
+        wait_for(queue, job, "cancelled")
+    finally:
+        release.set()
+        queue.shutdown()
+
+
+def test_ffmpeg_failure_does_not_publish_error_detail(capsys: pytest.CaptureFixture[str]) -> None:
+    from thebooth.video import RenderError
+
+    queue = JobQueue()
+
+    def run(_progress: Progress) -> None:
+        raise RenderError(1, "비공개 자막 내용")
+
+    try:
+        job = queue.submit("make", run)
+        snapshot = wait_for(queue, job, "failed")
+        assert snapshot["error"] == "실패: ffmpeg 렌더 실패 (종료 코드 1)"
+        assert "비공개 자막 내용" not in capsys.readouterr().err
+        assert "비공개 자막 내용" not in str(queue.events_after(job, 0))
+    finally:
+        queue.shutdown()
+
+
+def test_progress_coalesces_but_flushes_stage_end_and_completion() -> None:
+    queue = JobQueue()
+
+    def run(progress: Progress) -> None:
+        progress.stage("download", 1000)
+        for done in range(1, 26):
+            progress.advance(done)
+        progress.stage("separate", 1000)
+        for done in range(1, 1001):
+            progress.advance(done)
+
+    try:
+        job = queue.submit("pull", run)
+        wait_for(queue, job, "done")
+        events = [e.data for e in queue.events_after(job, 0) if e.event == "progress"]
+        download = [e["progress"] for e in events if e["stage"] == "download"]
+        separate = [e["progress"] for e in events if e["stage"] == "separate"]
+        assert download == [0.0, 0.01, 0.02, 0.025]
+        assert separate[0] == 0.0 and separate[-1] == 1.0
+        assert len(separate) <= 102
+        assert separate[-2:] == [1.0, 1.0]
+    finally:
+        queue.shutdown()
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, SystemExit])
+def test_base_exception_fails_job_without_stopping_worker(error: type[BaseException]) -> None:
+    queue = JobQueue()
+
+    def fail(_progress: Progress) -> None:
+        raise error("private")
+
+    try:
+        failed = queue.submit("make", fail)
+        later = queue.submit("pull", lambda _progress: Path("/tmp/model"))
+        assert wait_for(queue, failed, "failed")["error"] == f"내부 오류({error.__name__})"
+        assert wait_for(queue, later, "done")["result"] == "/tmp/model"
+    finally:
+        queue.shutdown()
+
+
+def test_shutdown_stops_waiting_for_uninterruptible_work() -> None:
+    queue = JobQueue()
+    started, release = threading.Event(), threading.Event()
+
+    def run(_progress: Progress) -> None:
+        started.set()
+        assert release.wait(5)
+
+    try:
+        job = queue.submit("make", run)
+        assert started.wait(5)
+        before = time.monotonic()
+        queue.shutdown(timeout=0.05)
+        assert time.monotonic() - before < 1
+        snapshot = queue.get(job)
+        assert snapshot is not None and snapshot["status"] == "running"
+        assert snapshot["cancel_requested"] is True
+        release.set()
+        wait_for(queue, job, "cancelled")
+    finally:
+        release.set()
+        queue.shutdown()

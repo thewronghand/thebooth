@@ -1,6 +1,6 @@
 import json
 from pathlib import Path, PureWindowsPath
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 from typer.testing import CliRunner
@@ -84,7 +84,7 @@ def test_bad_pair_and_missing_lyrics_fail_before_audio(
             lyrics=lyric_path,
             lyrics_extra=extra,
         )
-    with pytest.raises(ValueError, match="--lyrics"):
+    with pytest.raises(ValueError, match="영상에는 가사 파일이 필요합니다"):
         pipeline.make(
             tmp_path / "input",
             tmp_path / "out.mp3",
@@ -175,6 +175,20 @@ def test_cli_options_and_missing_video_lyrics(
         )
 
     monkeypatch.setattr(pipeline, "make", make)
+    original_validate = pipeline.validate_make
+
+    def validate(*args: Any, **kwargs: Any) -> pipeline.PreparedMake:
+        return original_validate(
+            *args,
+            **kwargs,
+            aligner_factory=FakeAligner().factory,
+            video_renderer=lambda *_args: None,
+        )
+
+    monkeypatch.setattr(pipeline, "validate_make", validate)
+    lyric_path, extra_path = tmp_path / "x.txt", tmp_path / "extra.txt"
+    lyric_path.write_text("abc\n", encoding="utf-8")
+    extra_path.write_text("abc\nreading\n", encoding="utf-8")
     base = ["make", str(song), "-o", str(tmp_path / "out.mp3")]
     result = CliRunner().invoke(cli.app, [*base, "--video", str(tmp_path / "video.mp4")])
     assert result.exit_code == 2 and not calls
@@ -189,9 +203,9 @@ def test_cli_options_and_missing_video_lyrics(
         [
             *base,
             "--lyrics",
-            "x.txt",
+            str(lyric_path),
             "--lyrics-extra",
-            "extra.txt",
+            str(extra_path),
             "--lyrics-lang",
             "ko",
             "--video",
@@ -199,7 +213,7 @@ def test_cli_options_and_missing_video_lyrics(
         ],
     )
     assert result.exit_code == 0 and "영상 저장" in result.output and "ASS 저장" in result.output
-    assert calls[-1]["lyrics_lang"] == "ko" and calls[-1]["lyrics_extra"] == Path("extra.txt")
+    assert calls[-1]["lyrics_lang"] == "ko" and calls[-1]["lyrics_extra"] == extra_path
     assert CliRunner().invoke(cli.app, [*base, "--lyrics", "x", "--video", "x.mov"]).exit_code == 2
 
 
@@ -326,6 +340,19 @@ def test_cli_reports_backup_and_width_count(
         )
 
     monkeypatch.setattr(pipeline, "make", fake_make)
+    original_validate = pipeline.validate_make
+
+    def validate(*args: Any, **kwargs: Any) -> pipeline.PreparedMake:
+        return original_validate(
+            *args,
+            **kwargs,
+            aligner_factory=FakeAligner().factory,
+            video_renderer=lambda *_args: None,
+        )
+
+    monkeypatch.setattr(pipeline, "validate_make", validate)
+    lyric_path = tmp_path / "lyrics.txt"
+    lyric_path.write_text("abc\n", encoding="utf-8")
     result = CliRunner().invoke(
         cli.app,
         [
@@ -334,7 +361,7 @@ def test_cli_reports_backup_and_width_count(
             "-o",
             str(tmp_path / "mr.mp3"),
             "--lyrics",
-            "lyrics.txt",
+            str(lyric_path),
             "--video",
             str(tmp_path / "video.mp4"),
         ],

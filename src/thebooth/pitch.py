@@ -14,6 +14,7 @@ from scipy.signal import resample_poly
 
 from thebooth import cache, models
 from thebooth.audio import SAMPLE_RATE, Audio
+from thebooth.progress import NullProgress, Progress
 
 PitchName = Literal["fcpe", "rmvpe"]
 F0_SAMPLE_RATE = 16000
@@ -99,9 +100,18 @@ def _mono16(vocals: Audio) -> npt.NDArray[np.float32]:
     return resampled
 
 
-def extractor_for(name: PitchName, models_root: Path) -> tuple[PitchExtractor, str]:
+def extractor_for(
+    name: PitchName,
+    models_root: Path,
+    *,
+    progress: Progress | None = None,
+    checkpoint: Path | None = None,
+) -> tuple[PitchExtractor, str]:
     """가중치를 검증하거나 설치를 확인한 뒤 추출 함수와 장치를 돌려준다."""
-    checkpoint = require_ready(name, models_root)
+    reporter = progress if progress is not None else NullProgress()
+    reporter.check_cancelled()
+    if checkpoint is None:
+        checkpoint = require_ready(name, models_root)
     if name == "fcpe":
         import torch
         import torchfcpe
@@ -114,6 +124,7 @@ def extractor_for(name: PitchName, models_root: Path) -> tuple[PitchExtractor, s
             model = torchfcpe.spawn_infer_model_from_pt(str(checkpoint), device, bundled_model=True)
 
         def extract_fcpe(vocals: Audio) -> F0Track:
+            reporter.check_cancelled()
             mono = _mono16(vocals)
             x = torch.from_numpy(mono)[None, :, None].to(device)
             with redirect_stdout(sys.stderr):
@@ -137,6 +148,7 @@ def extractor_for(name: PitchName, models_root: Path) -> tuple[PitchExtractor, s
         model = RMVPE(checkpoint, device)
 
         def extract_rmvpe(vocals: Audio) -> F0Track:
+            reporter.check_cancelled()
             f0 = model.infer_from_audio(_mono16(vocals), thred=RMVPE_THRESHOLD)
             return F0Track(_mask_range(np.asarray(f0, dtype=np.float32)))
 

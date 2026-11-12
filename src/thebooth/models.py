@@ -10,7 +10,6 @@ import http.client
 import json
 import os
 import platform
-import shutil
 import sys
 import tempfile
 import urllib.request
@@ -20,6 +19,9 @@ from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+
+from thebooth.progress import NullProgress, Progress
+from thebooth.validation import option_value
 
 CHUNK_SIZE = 1024 * 1024
 
@@ -105,7 +107,7 @@ def get_spec(model_id: str) -> ModelSpec:
         if spec.id == model_id:
             return spec
     known = ", ".join(s.id for s in load_manifest())
-    raise KeyError(f"manifest에 없는 모델: {model_id} (있는 모델: {known})")
+    raise KeyError(f"manifest에 없는 모델: {option_value(model_id)} (있는 모델: {known})")
 
 
 def model_path(spec: ModelSpec, root: Path) -> Path:
@@ -143,10 +145,12 @@ def require_installed(model_id: str, root: Path) -> ModelSpec:
     return spec
 
 
-def _sha256_of(path: Path) -> str:
+def _sha256_of(path: Path, progress: Progress | None = None) -> str:
+    reporter = progress if progress is not None else NullProgress()
     digest = hashlib.sha256()
     with path.open("rb") as fp:
         while chunk := fp.read(CHUNK_SIZE):
+            reporter.check_cancelled()
             digest.update(chunk)
     return digest.hexdigest()
 
@@ -156,6 +160,8 @@ def download_file(
     dest: Path,
     on_progress: ProgressCallback | None = None,
     timeout: float = 30.0,
+    *,
+    progress: Progress | None = None,
 ) -> None:
     """`dest`로 받는다. `dest.part`가 있으면 HTTP Range로 이어받는다.
 
@@ -163,6 +169,9 @@ def download_file(
     연결이 중간에 끊겨 덜 받았으면 `.part`를 남겨 두고 DownloadError를 낸다 (다시 받으면 이어받음).
     크기가 넘치거나 sha256이 manifest와 다르면 `.part`를 지우고 DownloadError를 낸다.
     """
+    reporter = progress if progress is not None else NullProgress()
+    reporter.check_cancelled()
+    reporter.stage("download", file.size)
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
 
@@ -185,17 +194,23 @@ def download_file(
                 if response.status == 206:
                     response.close()
                     part.unlink()
-                    download_file(file, dest, on_progress=on_progress, timeout=timeout)
+                    download_file(
+                        file, dest, on_progress=on_progress, timeout=timeout, progress=reporter
+                    )
                     return
                 offset = 0
             with part.open("ab" if offset > 0 else "wb") as fp:
                 received = offset
+                reporter.advance(received)
+                reporter.check_cancelled()
                 if on_progress:
                     on_progress(received, file.size)
                 try:
                     while chunk := response.read(CHUNK_SIZE):
                         fp.write(chunk)
                         received += len(chunk)
+                        reporter.advance(received)
+                        reporter.check_cancelled()
                         if on_progress:
                             on_progress(received, file.size)
                 except http.client.HTTPException as e:
@@ -204,6 +219,7 @@ def download_file(
                         f"{file.name}: 연결 오류 ({e!r}). 다시 실행하면 이어받습니다."
                     ) from e
 
+    reporter.check_cancelled()
     actual_size = part.stat().st_size
     if actual_size < file.size:
         raise DownloadError(
@@ -213,10 +229,11 @@ def download_file(
     if actual_size > file.size:
         part.unlink()
         raise DownloadError(f"{file.name}: 크기 불일치 (기대 {file.size}, 실제 {actual_size})")
-    actual_sha = _sha256_of(part)
+    actual_sha = _sha256_of(part, reporter)
     if actual_sha != file.sha256:
         part.unlink()
         raise DownloadError(f"{file.name}: sha256 불일치 (기대 {file.sha256}, 실제 {actual_sha})")
+    reporter.check_cancelled()
     os.replace(part, dest)  # 같은 폴더 안 rename이라 원자적
 
 
@@ -225,28 +242,37 @@ def pull(
     root: Path,
     on_file: Callable[[ModelFile], None] | None = None,
     on_progress: ProgressCallback | None = None,
+    *,
+    progress: Progress | None = None,
 ) -> Path:
     """모델의 모든 파일을 받는다. 이미 받은 파일은 건너뛴다. 모델 폴더 경로를 돌려준다."""
+    reporter = progress if progress is not None else NullProgress()
+    reporter.check_cancelled()
     if not supports_platform(spec):
         raise DownloadError(f"'{spec.id}'은 이 플랫폼을 지원하지 않습니다 ({spec.platform}).")
     folder = model_path(spec, root)
     for file in spec.files:
+        reporter.check_cancelled()
         dest = folder / file.name
         if not dest.is_file() or dest.stat().st_size != file.size:
             if on_file:
                 on_file(file)
-            download_file(file, dest, on_progress=on_progress)
+            reporter.message(f"받는 중: {file.name} ({file.size / 1_000_000:.1f}MB)")
+            download_file(file, dest, on_progress=on_progress, progress=reporter)
         if file.extract is not None and not (folder / file.extract.name).is_file():
-            _extract_file(file, dest)
+            _extract_file(file, dest, progress=reporter)
+        reporter.check_cancelled()
     return folder
 
 
-def _extract_file(file: ModelFile, archive: Path) -> None:
+def _extract_file(file: ModelFile, archive: Path, *, progress: Progress | None = None) -> None:
     """검증된 zip에서 지정한 파일만 임시 파일로 꺼내고 다시 검증한다."""
+    reporter = progress if progress is not None else NullProgress()
+    reporter.check_cancelled()
     target = file.extract
     if target is None:
         return
-    if _sha256_of(archive) != file.sha256:
+    if _sha256_of(archive, reporter) != file.sha256:
         raise DownloadError(f"{file.name}: zip sha256 불일치. 파일을 지우고 다시 받으세요.")
     if (
         target.name in ("", ".", "..")
@@ -278,9 +304,12 @@ def _extract_file(file: ModelFile, archive: Path) -> None:
             with tempfile.NamedTemporaryFile(dir=archive.parent, suffix=".tmp", delete=False) as fp:
                 tmp = Path(fp.name)
                 with zf.open(matches[0]) as source:
-                    shutil.copyfileobj(source, fp)
-        if _sha256_of(tmp) != target.sha256:
+                    while chunk := source.read(CHUNK_SIZE):
+                        reporter.check_cancelled()
+                        fp.write(chunk)
+        if _sha256_of(tmp, reporter) != target.sha256:
             raise DownloadError(f"{target.name}: 압축 해제 파일 sha256 불일치")
+        reporter.check_cancelled()
         tmp.chmod(0o755)
         os.replace(tmp, archive.parent / target.name)
     except (zipfile.BadZipFile, RuntimeError) as e:
