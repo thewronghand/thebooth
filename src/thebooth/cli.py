@@ -14,6 +14,9 @@ models_app = typer.Typer(no_args_is_help=True, help="모델 관리")
 app.add_typer(models_app, name="models")
 
 
+ID_WIDTH = 26
+
+
 def _mb(size: int) -> str:
     return f"{size / 1_000_000:.1f}MB"
 
@@ -25,9 +28,9 @@ def models_list() -> None:
     typer.echo(f"모델 폴더: {root}")
     for spec in models.load_manifest():
         mark = "설치됨" if models.is_installed(spec, root) else "미설치"
-        typer.echo(f"  {spec.id:<12} [{mark}] {spec.purpose}  {_mb(spec.total_size)}")
-        typer.echo(f"  {'':<12} {spec.description}")
-        typer.echo(f"  {'':<12} 라이선스: {spec.license}")
+        typer.echo(f"  {spec.id:<{ID_WIDTH}} [{mark}] {spec.purpose}  {_mb(spec.total_size)}")
+        typer.echo(f"  {'':<{ID_WIDTH}} {spec.description}")
+        typer.echo(f"  {'':<{ID_WIDTH}} 라이선스: {spec.license}")
 
 
 @models_app.command("pull")
@@ -81,8 +84,16 @@ def make(
         Path | None, typer.Option("--vocals", help="분리한 보컬도 같은 키로 저장할 경로 (.mp3)")
     ] = None,
     mr_method: Annotated[
-        str, typer.Option("--mr-method", help="stems(반주 스템 합, 기본) | subtract(원곡−보컬)")
+        str, typer.Option("--mr-method", help="stems(모델이 낸 반주, 기본) | subtract(원곡−보컬)")
     ] = "stems",
+    model: Annotated[
+        str,
+        typer.Option(
+            "--model",
+            "-m",
+            help="분리 모델 id (`models list` 참고). melband-roformer-karaoke는 코러스를 남긴다",
+        ),
+    ] = pipeline.DEFAULT_MODEL_ID,
 ) -> None:
     """보컬을 빼고 키를 바꿔 MP3(320kbps)로 저장한다."""
     if output.suffix.lower() != ".mp3" or (vocals is not None and vocals.suffix.lower() != ".mp3"):
@@ -92,6 +103,11 @@ def make(
         typer.echo(f"--mr-method는 subtract 또는 stems: {mr_method}", err=True)
         raise typer.Exit(2)
     method: MrMethod = "subtract" if mr_method == "subtract" else "stems"
+    try:
+        models.get_spec(model)
+    except KeyError as e:
+        typer.echo(str(e.args[0]), err=True)
+        raise typer.Exit(2) from e
 
     try:
         result = pipeline.make(
@@ -102,6 +118,7 @@ def make(
             cache_root=paths.cache_dir(),
             vocals_output=vocals,
             mr_method=method,
+            model_id=model,
         )
     except pipeline.PathConflictError as e:
         typer.echo(str(e), err=True)
@@ -111,7 +128,9 @@ def make(
         typer.echo(f"실패: {e}", err=True)
         raise typer.Exit(1) from e
 
-    source = "캐시 재사용" if result.cache_hit else f"분리 완료 (장치: {result.device})"
+    source = (
+        "캐시 재사용" if result.cache_hit else f"분리 완료 (모델: {model}, 장치: {result.device})"
+    )
     typer.echo(f"{source} → MR 저장: {result.output} (키 {key:+d})")
     if result.vocals_output:
         typer.echo(f"보컬 저장: {result.vocals_output}")

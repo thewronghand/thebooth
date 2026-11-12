@@ -30,6 +30,43 @@ def test_manifest_htdemucs_pinned() -> None:
     assert spec.license
 
 
+@pytest.mark.parametrize(
+    ("model_id", "revision", "ckpt", "size", "sha", "stems"),
+    [
+        (
+            "melband-roformer",
+            "ac9b0614ab3cd7f77219e18ba494dfd93956c348",
+            "MelBandRoformer.ckpt",
+            913106900,
+            "87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e",
+            ["vocals"],
+        ),
+        (
+            "melband-roformer-karaoke",
+            "93a5634182cd8a291e0c4177505d5761c7e6dfe6",
+            "mel_band_roformer_karaoke_becruily.ckpt",
+            1719139254,
+            "d3aa262ac01df870b9fc033e9c7b6cad33fe04fc9c148b6c40841326a515a0e0",
+            ["vocals", "instrumental"],
+        ),
+    ],
+)
+def test_manifest_roformer_pinned(
+    model_id: str, revision: str, ckpt: str, size: int, sha: str, stems: list[str]
+) -> None:
+    spec = models.get_spec(model_id)
+    assert spec.arch == "mel-band-roformer"
+    (file,) = spec.files
+    assert (file.name, file.size, file.sha256) == (ckpt, size, sha)
+    assert f"/resolve/{revision}/" in file.url
+    assert spec.config["stems"] == stems
+    assert spec.config["model"]["num_stems"] == len(stems)
+    assert spec.config["num_overlap"] >= 2  # 1이면 구간이 겹치지 않아 경계마다 불연속이 생긴다
+    # 모델 출력은 hop 배수 길이 — 나누어떨어져야 구간 길이와 같다
+    assert spec.config["chunk_size"] % spec.config["model"]["stft_hop_length"] == 0
+    assert spec.license
+
+
 def test_get_spec_unknown() -> None:
     with pytest.raises(KeyError):
         models.get_spec("nope")
@@ -123,7 +160,9 @@ def test_download_corrupt_part_fails_then_recovers(file_server: FileServer, tmp_
 def test_pull_skips_installed_and_reports(file_server: FileServer, tmp_path: Path) -> None:
     a = _file(file_server, "a.yaml", b"models: ['x']\n")
     b = _file(file_server, "x.safetensors", PAYLOAD)
-    spec = models.ModelSpec(id="m", purpose="p", description="d", license="MIT", files=(a, b))
+    spec = models.ModelSpec(
+        id="m", arch="htdemucs", purpose="p", description="d", license="MIT", files=(a, b)
+    )
     assert not models.is_installed(spec, tmp_path)
     folder = models.pull(spec, tmp_path)
     assert models.is_installed(spec, tmp_path)

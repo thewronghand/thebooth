@@ -1,3 +1,4 @@
+import dataclasses
 from pathlib import Path
 
 import numpy as np
@@ -208,8 +209,8 @@ def test_make_defaults_to_stems_method(tmp_path: Path) -> None:
 
 
 def test_cli_make_help_says_stems_is_default() -> None:
-    out = CliRunner().invoke(cli.app, ["make", "--help"]).output
-    assert "stems(반주 스템 합, 기본)" in out
+    out = CliRunner().invoke(cli.app, ["make", "--help"], env={"COLUMNS": "200"}).output
+    assert "stems(모델이 낸 반주, 기본)" in out
 
 
 def test_make_reseparates_on_cache_shape_mismatch(tmp_path: Path) -> None:
@@ -217,7 +218,7 @@ def test_make_reseparates_on_cache_shape_mismatch(tmp_path: Path) -> None:
     fake = FakeSeparator()
     m, c = tmp_path / "m", tmp_path / "c"
     short = np.zeros((2, 10), dtype=np.float32)
-    cache.save(c, cache.file_sha256(song), pipeline._cache_key(), Stems(short, short))
+    cache.save(c, cache.file_sha256(song), pipeline._cache_key("htdemucs"), Stems(short, short))
     result = pipeline.make(
         song, tmp_path / "a.mp3", 0, models_root=m, cache_root=c, separator_factory=fake.factory
     )
@@ -252,3 +253,75 @@ def test_cli_models_list_shows_manifest() -> None:
     result = CliRunner().invoke(cli.app, ["models", "list"])
     assert result.exit_code == 0
     assert "htdemucs" in result.output
+
+
+def test_cache_key_differs_per_model() -> None:
+    keys = {pipeline._cache_key(s.id) for s in models.load_manifest()}
+    assert len(keys) == len(models.load_manifest())
+
+
+def test_htdemucs_cache_key_unchanged() -> None:
+    """설정 없는 모델은 예전 키 그대로 — RoFormer 추가로 기존 htdemucs 캐시가 버려지지 않는다."""
+    assert pipeline._cache_key("htdemucs") == "htdemucs-22243cc6b9ee-v1"
+
+
+def test_make_uses_model_specific_cache(tmp_path: Path) -> None:
+    song = _song(tmp_path)
+    fake = FakeSeparator()
+    m, c = tmp_path / "m", tmp_path / "c"
+    for model_id in ("htdemucs", "melband-roformer-karaoke", "htdemucs"):
+        pipeline.make(
+            song,
+            tmp_path / "a.mp3",
+            0,
+            models_root=m,
+            cache_root=c,
+            model_id=model_id,
+            separator_factory=fake.factory,
+        )
+    assert fake.calls == 2  # 모델이 다르면 다시 분리, 같은 모델로 돌아오면 캐시
+
+
+def test_make_without_roformer_explains_pull(tmp_path: Path) -> None:
+    with pytest.raises(
+        pipeline.ModelNotInstalledError, match="models pull melband-roformer-karaoke"
+    ):
+        pipeline.make(
+            _song(tmp_path),
+            tmp_path / "a.mp3",
+            0,
+            model_id="melband-roformer-karaoke",
+            models_root=tmp_path / "empty",
+            cache_root=tmp_path / "c",
+        )
+
+
+def test_cli_make_unknown_model_exits_2(tmp_path: Path) -> None:
+    result = CliRunner().invoke(
+        cli.app, ["make", str(_song(tmp_path)), "-o", str(tmp_path / "x.mp3"), "--model", "nope"]
+    )
+    assert result.exit_code == 2
+    assert "melband-roformer-karaoke" in result.output  # 있는 모델 목록을 알려준다
+
+
+def test_cli_models_list_shows_roformer() -> None:
+    out = CliRunner().invoke(cli.app, ["models", "list"]).output
+    assert "melband-roformer " in out and "melband-roformer-karaoke" in out
+
+
+def test_cache_key_changes_with_roformer_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """겹침 같은 추론 설정을 manifest에서 바꾸면 옛 분리 결과를 쓰지 않는다."""
+    spec = models.get_spec("melband-roformer")
+    before = pipeline._cache_key(spec.id)
+    changed = dataclasses.replace(spec, config={**spec.config, "num_overlap": 4})
+    monkeypatch.setattr(models, "get_spec", lambda _id: changed)
+    assert pipeline._cache_key(spec.id) != before
+
+
+def test_separator_for_rejects_unknown_arch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    odd = dataclasses.replace(models.get_spec("htdemucs"), arch="nope")
+    monkeypatch.setattr(models, "get_spec", lambda _id: odd)
+    with pytest.raises(ValueError, match="지원하지 않는 모델 구조"):
+        pipeline.separator_for("htdemucs", tmp_path)

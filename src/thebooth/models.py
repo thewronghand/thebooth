@@ -11,7 +11,7 @@ import json
 import os
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -37,10 +37,14 @@ class ModelFile:
 @dataclass(frozen=True)
 class ModelSpec:
     id: str
+    arch: str  # 분리기 구현 선택: "htdemucs" | "mel-band-roformer"
     purpose: str
     description: str
     license: str
     files: tuple[ModelFile, ...]
+    # 구조 하이퍼파라미터·추론 설정 (RoFormer). 원본 yaml은 `!!python/tuple`이라 안전 로드가 안 돼서
+    # 필요한 값만 manifest에 옮겨 적는다
+    config: dict[str, Any] = field(default_factory=dict)
 
     @property
     def total_size(self) -> int:
@@ -54,10 +58,12 @@ def _parse_spec(raw: dict[str, Any]) -> ModelSpec:
     )
     return ModelSpec(
         id=raw["id"],
+        arch=raw["arch"],
         purpose=raw["purpose"],
         description=raw["description"],
         license=raw["license"],
         files=files,
+        config=raw.get("config", {}),
     )
 
 
