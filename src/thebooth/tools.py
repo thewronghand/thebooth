@@ -42,14 +42,21 @@ def ffmpeg_path(models_root: Path) -> Path:
 def check_ass(ffmpeg: Path) -> None:
     try:
         result = subprocess.run(
-            [str(ffmpeg), "-hide_banner", "-filters"],
+            [str(ffmpeg), "-nostdin", "-hide_banner", "-filters"],
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             check=False,
             shell=False,
+            stdin=subprocess.DEVNULL,
+            env={
+                key: value for key, value in os.environ.items() if key.upper() != "THEBOOTH_TOKEN"
+            },
             timeout=30,
+            creationflags=(
+                subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0  # type: ignore[attr-defined]
+            ),
         )
     except subprocess.TimeoutExpired as e:
         raise ValueError("ffmpeg 필터 확인이 30초를 초과했습니다.") from e

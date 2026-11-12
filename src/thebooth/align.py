@@ -13,6 +13,7 @@ from scipy.signal import resample_poly
 
 from thebooth import models
 from thebooth.audio import SAMPLE_RATE, Audio
+from thebooth.progress import NullProgress, Progress
 
 MODEL_ID = "whisper-large-v3"
 ALIGNMENT_CACHE_VERSION = 2  # 이전 캐시에는 중단·실패 경고 기록이 없어 재사용하지 않는다
@@ -54,8 +55,13 @@ def _mono16(vocals: Audio) -> npt.NDArray[np.float32]:
     return mono
 
 
-def aligner_for(models_root: Path) -> tuple[Aligner, str]:
-    checkpoint = require_ready(models_root)
+def aligner_for(
+    models_root: Path, *, progress: Progress | None = None, checkpoint: Path | None = None
+) -> tuple[Aligner, str]:
+    reporter = progress if progress is not None else NullProgress()
+    reporter.check_cancelled()
+    if checkpoint is None:
+        checkpoint = require_ready(models_root)
     import stable_whisper
     import torch
     import whisper
@@ -75,6 +81,7 @@ def aligner_for(models_root: Path) -> tuple[Aligner, str]:
 
     def run(vocals: Audio, lines: list[str], language: str) -> Alignment:
         # 일부 stable-ts 경고는 단어를 포함할 수 있으므로 콘솔에 출력하지 않는다.
+        reporter.check_cancelled()
         try:
             with warnings.catch_warnings(record=True) as caught, redirect_stdout(sys.stderr):
                 warnings.simplefilter("always")
@@ -95,9 +102,8 @@ def aligner_for(models_root: Path) -> tuple[Aligner, str]:
             for w in caught
         )
         if caught:
-            print(
-                f"가사 정렬 경고 {len(caught)}건 (중단 {aborted}, 실패 {failed}, 기타 {other})",
-                file=sys.stderr,
+            reporter.message(
+                f"가사 정렬 경고 {len(caught)}건 (중단 {aborted}, 실패 {failed}, 기타 {other})"
             )
         if aborted or failed:
             raise ValueError(

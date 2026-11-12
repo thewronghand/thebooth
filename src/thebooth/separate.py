@@ -9,6 +9,7 @@ from demucs.apply import BagOfModels, apply_model
 from demucs.hf import load_safetensors_model
 
 from thebooth.audio import SAMPLE_RATE, Audio
+from thebooth.progress import ConsoleProgress, NullProgress, Progress
 from thebooth.stems import Stems
 
 
@@ -26,8 +27,14 @@ def load_model(model_dir: Path, yaml_name: str) -> BagOfModels:
     return model
 
 
-def separate(mix: Audio, model: BagOfModels, device: str, progress: bool = False) -> Stems:
+def separate(
+    mix: Audio, model: BagOfModels, device: str, progress: Progress | bool | None = None
+) -> Stems:
     """`mix`(2, N)를 보컬/반주로 나눈다. 정규화는 demucs CLI(`demucs.separate`)와 같은 방식."""
+    reporter = (
+        progress if progress is not None and not isinstance(progress, bool) else NullProgress()
+    )
+    reporter.check_cancelled()
     wav = torch.from_numpy(mix)
     ref = wav.mean(0)
     mean, std = ref.mean(), ref.std()
@@ -35,7 +42,9 @@ def separate(mix: Audio, model: BagOfModels, device: str, progress: bool = False
         std = torch.tensor(1.0)
     normalized = (wav - mean) / std
     with torch.no_grad():
-        out = apply_model(model, normalized[None], device=device, progress=progress)[0]
+        out = apply_model(
+            model, normalized[None], device=device, progress=isinstance(reporter, ConsoleProgress)
+        )[0]
     out = (out * std + mean).cpu()
 
     vocals_idx = model.sources.index("vocals")

@@ -365,8 +365,8 @@ def test_cli_help_recommends_karaoke_model() -> None:
 
 def test_cli_reports_guide_notes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     separator, extractor = FakeSeparator(), FakePitch()
-    monkeypatch.setattr(pipeline, "separator_for", lambda _id, _root: separator.factory())
-    monkeypatch.setattr(pitch, "extractor_for", lambda _name, _root: extractor.factory())
+    monkeypatch.setattr(pipeline, "separator_for", lambda _id, _root, **_kw: separator.factory())
+    monkeypatch.setattr(pitch, "extractor_for", lambda _name, _root, **_kw: extractor.factory())
     monkeypatch.setattr(pitch, "require_ready", lambda _name, _root: tmp_path / "fake.pt")
     monkeypatch.setattr(paths, "models_dir", lambda: tmp_path / "models")
     monkeypatch.setattr(paths, "cache_dir", lambda: tmp_path / "cache")

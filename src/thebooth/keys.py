@@ -3,6 +3,7 @@
 from typing import Literal
 
 from thebooth.audio import MAX_SEMITONES
+from thebooth.validation import option_value
 
 GenderSwitch = Literal["m2f", "f2m"]
 
@@ -16,7 +17,11 @@ _LABEL: dict[GenderSwitch, str] = {"m2f": "남→여", "f2m": "여→남"}
 def gender_shift(gender: GenderSwitch | None) -> int:
     if gender is None:
         return 0
-    return GENDER_SHIFT_SEMITONES if gender == "m2f" else -GENDER_SHIFT_SEMITONES
+    if gender == "m2f":
+        return GENDER_SHIFT_SEMITONES
+    if gender == "f2m":
+        return -GENDER_SHIFT_SEMITONES
+    raise ValueError(f"남/여 전환은 m2f 또는 f2m이어야 합니다: {option_value(gender)}")
 
 
 def total_semitones(gender: GenderSwitch | None, steps: int) -> int:
