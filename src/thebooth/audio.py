@@ -15,6 +15,7 @@ SAMPLE_RATE = 44100
 CHANNELS = 2
 MP3_QUALITY = "320"  # CBR 320kbps
 MAX_SEMITONES = 12
+PEAK_CEILING_DB = -1.0  # MP3 인코딩이 만드는 샘플 간 오버슈트를 위한 여유
 
 Audio = npt.NDArray[np.float32]
 
@@ -34,10 +35,24 @@ def load_audio(path: Path) -> Audio:
     return np.ascontiguousarray(audio)
 
 
+def fit_peak(audio: Audio, ceiling_db: float = PEAK_CEILING_DB) -> Audio:
+    """피크가 `ceiling_db`를 넘으면 곡 전체 음량을 같은 비율로 낮춘다. 넘지 않으면 그대로.
+
+    음압을 한계까지 올린 마스터는 디코딩하면 ±1을 넘는다(폭탄마 실측 +4dBFS). 잘라내면(clip)
+    큰 구간이 지글거리므로, 음량만 낮춰 소리 모양을 보존한다. 키우지는 않는다.
+    pedalboard `Limiter`는 메이크업 게인으로 작은 소리를 키워 다이내믹을 눌러서 쓰지 않는다.
+    """
+    peak = float(np.abs(audio).max(initial=0.0))
+    ceiling = 10 ** (ceiling_db / 20)
+    if peak <= ceiling:
+        return audio
+    return (audio * (ceiling / peak)).astype(np.float32)
+
+
 def write_mp3(path: Path, audio: Audio, sample_rate: int = SAMPLE_RATE) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    # MP3는 정수 PCM으로 인코딩되므로 ±1을 넘는 값은 잘린다 — 명시적으로 잘라 둔다
-    clipped = np.clip(audio, -1.0, 1.0)
+    # 피크를 여유(-1dBFS) 안으로 맞춘 뒤, 인코딩 직전 안전망으로만 ±1 클립
+    clipped = np.clip(fit_peak(audio), -1.0, 1.0)
     # 임시 파일에 쓴 뒤 rename — 중간에 실패해도 깨진 MP3가 최종 경로에 남지 않게
     tmp = path.with_name(f".{path.stem}.tmp.mp3")
     try:

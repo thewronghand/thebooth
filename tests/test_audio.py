@@ -70,6 +70,30 @@ def test_load_audio_resamples_and_upmixes(tmp_path: Path) -> None:
     assert _pitch_hz(loaded) == pytest.approx(440.0, rel=0.01)
 
 
+def test_fit_peak_scales_hot_audio_down_uniformly() -> None:
+    hot = _sine(440.0) * 4  # 피크 1.6 (+4dBFS) — 실측 마스터와 같은 수준
+    fitted = audio.fit_peak(hot)
+    assert 20 * np.log10(np.abs(fitted).max()) == pytest.approx(audio.PEAK_CEILING_DB, abs=0.01)
+    # 자르지 않고 음량만 줄였으므로 파형 모양(비율)이 그대로다
+    np.testing.assert_allclose(fitted / np.abs(fitted).max(), hot / np.abs(hot).max(), atol=1e-6)
+
+
+def test_fit_peak_leaves_quiet_audio_untouched() -> None:
+    quiet = _sine(440.0)  # 피크 0.4
+    assert audio.fit_peak(quiet) is quiet
+    assert audio.fit_peak(np.zeros((2, 10), dtype=np.float32)).max() == 0.0
+
+
+def test_write_mp3_does_not_clip_hot_audio(tmp_path: Path) -> None:
+    """원곡이 +4dBFS여도 저장된 MP3에 ±1에 붙은(잘린) 샘플이 없어야 한다."""
+    path = tmp_path / "hot.mp3"
+    audio.write_mp3(path, _sine(440.0) * 4)
+    with AudioFile(str(path)) as f:
+        decoded = f.read(f.frames)
+    assert int((np.abs(decoded) >= 0.999).sum()) == 0
+    assert np.abs(decoded).max() < 1.0
+
+
 def test_write_mp3_is_320k_stereo_44k(tmp_path: Path) -> None:
     path = tmp_path / "out.mp3"
     audio.write_mp3(path, _sine(440.0) * 3)  # 클리핑 구간 포함
