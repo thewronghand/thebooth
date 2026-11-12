@@ -26,6 +26,10 @@ class DownloadError(Exception):
     pass
 
 
+class ModelNotInstalledError(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class ModelFile:
     name: str
@@ -37,7 +41,7 @@ class ModelFile:
 @dataclass(frozen=True)
 class ModelSpec:
     id: str
-    arch: str  # 분리기 구현 선택: "htdemucs" | "mel-band-roformer"
+    arch: str  # 모델 구현 선택: "htdemucs" | "mel-band-roformer" | "rmvpe"
     purpose: str
     description: str
     license: str
@@ -91,6 +95,16 @@ def is_installed(spec: ModelSpec, root: Path) -> bool:
         (folder / f.name).is_file() and (folder / f.name).stat().st_size == f.size
         for f in spec.files
     )
+
+
+def require_installed(model_id: str, root: Path) -> ModelSpec:
+    """설치된 모델 명세를 돌려주고, 없으면 받는 명령을 안내한다."""
+    spec = get_spec(model_id)
+    if not is_installed(spec, root):
+        raise ModelNotInstalledError(
+            f"모델 '{spec.id}'이 없습니다. 먼저 `thebooth models pull {spec.id}`를 실행하세요."
+        )
+    return spec
 
 
 def _sha256_of(path: Path) -> str:

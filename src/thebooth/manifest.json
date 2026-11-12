@@ -114,6 +114,23 @@
           "sha256": "d3aa262ac01df870b9fc033e9c7b6cad33fe04fc9c148b6c40841326a515a0e0"
         }
       ]
+    },
+    {
+      "id": "rmvpe",
+      "arch": "rmvpe",
+      "purpose": "pitch-extraction",
+      "description": "보컬 음높이 추출 (RVC RMVPE). `--pitch rmvpe`로 사용",
+      "license": "MIT (RVC-Project — huggingface.co/lj1995/VoiceConversionWebUI)",
+      "source": "https://huggingface.co/lj1995/VoiceConversionWebUI",
+      "revision": "e6d0c1a17da07c33557852f9dfa2bd44cc75737d",
+      "files": [
+        {
+          "name": "rmvpe.pt",
+          "url": "https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/e6d0c1a17da07c33557852f9dfa2bd44cc75737d/rmvpe.pt",
+          "size": 181184272,
+          "sha256": "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193"
+        }
+      ]
     }
   ]
 }

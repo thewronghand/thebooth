@@ -1,4 +1,6 @@
 import hashlib
+import json
+from importlib import resources
 from pathlib import Path
 
 import pytest
@@ -28,6 +30,23 @@ def test_manifest_htdemucs_pinned() -> None:
     assert weights.size == 84025440
     assert weights.sha256 == "d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd"
     assert spec.license
+
+
+def test_manifest_rmvpe_pinned() -> None:
+    spec = models.get_spec("rmvpe")
+    source = "https://huggingface.co/lj1995/VoiceConversionWebUI"
+    revision = "e6d0c1a17da07c33557852f9dfa2bd44cc75737d"
+    assert spec.arch == "rmvpe"
+    assert spec.purpose == "pitch-extraction"
+    (file,) = spec.files
+    assert file.name == "rmvpe.pt"
+    assert file.url == f"{source}/resolve/{revision}/rmvpe.pt"
+    assert file.size == 181184272
+    assert file.sha256 == "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193"
+    assert spec.license == "MIT (RVC-Project — huggingface.co/lj1995/VoiceConversionWebUI)"
+    manifest = json.loads(resources.files("thebooth").joinpath("manifest.json").read_text())
+    raw = next(item for item in manifest["models"] if item["id"] == "rmvpe")
+    assert raw["source"] == source and raw["revision"] == revision
 
 
 @pytest.mark.parametrize(

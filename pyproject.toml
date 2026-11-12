@@ -13,6 +13,9 @@ dependencies = [
     "pyyaml>=6",
     "typer>=0.15",
     "bs-roformer==0.3.10",
+    "torchfcpe==0.0.4",
+    "scipy>=1.18.1",
+    "librosa>=1.0.0,<1.1",  # RMVPE mel 필터 — 바뀌면 음표가 조용히 달라진다
 ]
 
 [project.scripts]
@@ -54,7 +57,7 @@ strict = true
 files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["demucs.*", "pedalboard.*", "torch.*", "bs_roformer.*"]
+module = ["demucs.*", "pedalboard.*", "torch.*", "bs_roformer.*", "torchfcpe.*", "scipy.*", "librosa.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
