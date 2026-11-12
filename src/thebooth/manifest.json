@@ -131,6 +131,41 @@
           "sha256": "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193"
         }
       ]
+    },
+    {
+      "id": "whisper-large-v3",
+      "arch": "whisper",
+      "purpose": "lyrics-alignment",
+      "description": "가사 강제 정렬용 Whisper large-v3",
+      "license": "MIT (OpenAI Whisper)",
+      "files": [
+        {
+          "name": "large-v3.pt",
+          "url": "https://openaipublic.azureedge.net/main/whisper/models/e5b1a55b89c1367dacf97e3e19bfd829a01529dbfdeefa8caeb59b3f1b81dadb/large-v3.pt",
+          "size": 3087371615,
+          "sha256": "e5b1a55b89c1367dacf97e3e19bfd829a01529dbfdeefa8caeb59b3f1b81dadb"
+        }
+      ]
+    },
+    {
+      "id": "ffmpeg-macos-arm64",
+      "arch": "ffmpeg",
+      "purpose": "tool",
+      "platform": "darwin-arm64",
+      "description": "libass·libx264가 포함된 macOS arm64 FFmpeg",
+      "license": "GPLv3 빌드 (FFmpeg 9.0.2 + libass·libx264, Martin Riedl 정적 빌드) — 남에게 배포 시 소스 제공 의무",
+      "files": [
+        {
+          "name": "ffmpeg.zip",
+          "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1789931890_9.0.2/ffmpeg.zip",
+          "size": 28395699,
+          "sha256": "c8ed4c4e6978a03c485edbfe4e0a5dc2380f8a30bba5150531b31b094492d924",
+          "extract": {
+            "name": "ffmpeg",
+            "sha256": "2e11c6f90993cdb79fff84d3f90044d28316b310e75b3e030cfc9a54f2c9d384"
+          }
+        }
+      ]
     }
   ]
 }

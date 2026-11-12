@@ -27,7 +27,11 @@ def models_list() -> None:
     root = paths.models_dir()
     typer.echo(f"모델 폴더: {root}")
     for spec in models.load_manifest():
-        mark = "설치됨" if models.is_installed(spec, root) else "미설치"
+        mark = (
+            "이 플랫폼 미지원"
+            if not models.supports_platform(spec)
+            else ("설치됨" if models.is_installed(spec, root) else "미설치")
+        )
         typer.echo(f"  {spec.id:<{ID_WIDTH}} [{mark}] {spec.purpose}  {_mb(spec.total_size)}")
         typer.echo(f"  {'':<{ID_WIDTH}} {spec.description}")
         typer.echo(f"  {'':<{ID_WIDTH}} 라이선스: {spec.license}")
@@ -41,6 +45,9 @@ def models_pull(model_id: Annotated[str, typer.Argument(help="모델 id (예: ht
     except KeyError as e:
         typer.echo(str(e.args[0]), err=True)
         raise typer.Exit(1) from e
+    if not models.supports_platform(spec):
+        typer.echo(f"{spec.id}: 이 플랫폼 미지원 ({spec.platform})", err=True)
+        raise typer.Exit(1)
     root = paths.models_dir()
     if models.is_installed(spec, root):
         typer.echo(f"{spec.id}: 이미 설치됨 ({models.model_path(spec, root)})")
@@ -121,11 +128,36 @@ def make(
             f"f2m(여→남 -{keys.GENDER_SHIFT_SEMITONES}). --key와 더해진다",
         ),
     ] = None,
+    lyrics: Annotated[Path | None, typer.Option("--lyrics", help="가사 UTF-8 텍스트 파일")] = None,
+    lyrics_extra: Annotated[
+        Path | None, typer.Option("--lyrics-extra", help="발음·번역이 담긴 보조 파일")
+    ] = None,
+    lyrics_lang: Annotated[
+        str, typer.Option("--lyrics-lang", help="Whisper 가사 언어 코드")
+    ] = "ja",
+    video: Annotated[Path | None, typer.Option("--video", help="가사 영상 출력 (.mp4)")] = None,
 ) -> None:
     """보컬을 빼고 키를 바꿔 MP3(320kbps)로 저장한다."""
     if output.suffix.lower() != ".mp3" or (vocals is not None and vocals.suffix.lower() != ".mp3"):
         typer.echo("출력은 .mp3만 지원합니다.", err=True)
         raise typer.Exit(2)
+    if video is not None and video.suffix.lower() != ".mp4":
+        typer.echo("영상 출력은 .mp4만 지원합니다.", err=True)
+        raise typer.Exit(2)
+    if video is not None and lyrics is None:
+        typer.echo("--video에는 --lyrics 가사 파일이 필요합니다.", err=True)
+        raise typer.Exit(2)
+    if not lyrics_lang.strip():
+        typer.echo("--lyrics-lang은 비워 둘 수 없습니다.", err=True)
+        raise typer.Exit(2)
+    if video is not None or lyrics_lang != "ja":
+        try:
+            lyrics_lang = pipeline.validate_lyrics_language(lyrics_lang)
+        except ValueError as e:
+            typer.echo(str(e), err=True)
+            raise typer.Exit(2) from e
+    if video is None and (lyrics is not None or lyrics_extra is not None):
+        typer.echo("참고: --video가 없어 --lyrics·--lyrics-extra는 적용되지 않습니다.", err=True)
     if mr_method not in ("subtract", "stems"):
         typer.echo(f"--mr-method는 subtract 또는 stems: {mr_method}", err=True)
         raise typer.Exit(2)
@@ -170,6 +202,10 @@ def make(
             guide=guide,
             guide_level_db=guide_level,
             pitch_extractor=pitch_name,
+            lyrics=lyrics,
+            lyrics_extra=lyrics_extra,
+            lyrics_lang=lyrics_lang,
+            video_output=video,
         )
     except pipeline.PathConflictError as e:
         typer.echo(str(e), err=True)
@@ -188,3 +224,36 @@ def make(
         typer.echo(f"멜로디 가이드: {pitch_name}, 음표 {result.note_count}개 ({note_source})")
     if result.vocals_output:
         typer.echo(f"보컬 저장: {result.vocals_output}")
+    if result.video_output is not None:
+        typer.echo(f"영상 저장: {result.video_output}")
+        typer.echo(f"ASS 저장: {result.ass_output}")
+        if result.ass_backup is not None:
+            typer.echo(f"기존 ASS 백업: {result.ass_backup}")
+        if result.subtitle_overflow_count:
+            typer.echo(
+                f"자막 너비 경고: {result.subtitle_overflow_count}줄이 화면을 넘을 수 있습니다.",
+                err=True,
+            )
+
+
+@app.command("video")
+def render_video(
+    ass: Annotated[Path, typer.Option("--ass", exists=True, dir_okay=False, readable=True)],
+    audio: Annotated[Path, typer.Option("--audio", exists=True, dir_okay=False, readable=True)],
+    output: Annotated[Path, typer.Option("-o", "--output", help="영상 출력 (.mp4)")],
+) -> None:
+    """편집한 ASS와 MR 오디오로 영상만 다시 렌더한다."""
+    if output.suffix.lower() != ".mp4":
+        typer.echo("영상 출력은 .mp4만 지원합니다.", err=True)
+        raise typer.Exit(2)
+    if output.resolve() in (ass.resolve(), audio.resolve()):
+        typer.echo("영상 출력 경로가 ASS 또는 오디오 입력과 같습니다.", err=True)
+        raise typer.Exit(2)
+    from thebooth import video
+
+    try:
+        video.render_with_installed_tool(ass, audio, output, paths.models_dir())
+    except (models.ModelNotInstalledError, ValueError, OSError) as e:
+        typer.echo(f"실패: {e}", err=True)
+        raise typer.Exit(1) from e
+    typer.echo(f"영상 저장: {output}")
