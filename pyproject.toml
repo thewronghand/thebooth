@@ -1,0 +1,61 @@
+[project]
+name = "thebooth"
+version = "0.1.0"
+description = "노래방 연습용 로컬 처리 코어 — 보컬 제거·키 변경·MP3 내보내기"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "demucs==4.1.0",
+    "torch>=2.6",
+    "pedalboard>=0.9.26",
+    "numpy>=2",
+    "platformdirs>=4.3",
+    "pyyaml>=6",
+    "typer>=0.15",
+]
+
+[project.scripts]
+thebooth = "thebooth.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "types-pyyaml",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/thebooth"]
+
+[tool.uv]
+# 정식 지원 플랫폼은 macOS arm64·Windows x64 둘뿐이다.
+# 범위를 좁히지 않으면 universal 해석이 darwin x86_64 제약(torch<2.3)까지 맞추려다 구버전 torch를 잡는다.
+environments = [
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["demucs.*", "pedalboard.*", "torch.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: 실제 모델이 필요한 느린 테스트"]

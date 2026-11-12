@@ -1,0 +1,69 @@
+"""공용 fixture: Range를 지원하는 로컬 HTTP 서버."""
+
+import threading
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+
+@dataclass
+class FileServer:
+    base_url: str
+    files: dict[str, bytes] = field(default_factory=dict)
+    honor_range: bool = True
+    # 이 바이트 수만 보내고 정상 종료(EOF) — 중간에 끊기는 연결 흉내
+    truncate_at: int | None = None
+    # 206 응답에서 요청과 다른 시작 위치를 주는 고장난 서버 흉내
+    wrong_range_start: bool = False
+    range_headers: list[str | None] = field(default_factory=list)
+
+    def url(self, name: str) -> str:
+        return f"{self.base_url}/{name}"
+
+
+@pytest.fixture
+def file_server() -> Iterator[FileServer]:
+    server_state: FileServer | None = None
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            assert server_state is not None
+            name = self.path.lstrip("/")
+            body = server_state.files.get(name)
+            if body is None:
+                self.send_error(404)
+                return
+            range_header = self.headers.get("Range")
+            server_state.range_headers.append(range_header)
+            if range_header and server_state.honor_range:
+                start = int(range_header.removeprefix("bytes=").rstrip("-"))
+                if server_state.wrong_range_start:
+                    start = 0
+                chunk = body[start:]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{len(body) - 1}/{len(body)}")
+            else:
+                chunk = body
+                self.send_response(200)
+            self.send_header("Content-Length", str(len(chunk)))
+            self.end_headers()
+            if server_state.truncate_at is not None:
+                chunk = chunk[: server_state.truncate_at]
+                server_state.truncate_at = None  # 한 번만 끊는다
+            self.wfile.write(chunk)
+            self.close_connection = True
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            pass
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server_state = FileServer(base_url=f"http://127.0.0.1:{httpd.server_address[1]}")
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server_state
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
