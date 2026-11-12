@@ -1,4 +1,6 @@
-"""`make` 파이프라인: 읽기 → 분리(캐시) → MR → 키 변경 → MP3. CLI와 이후 사이드카가 같이 쓴다."""
+"""`make` 파이프라인: 읽기 → 분리 → MR·가이드 → 키 변경 → MP3."""
+
+from __future__ import annotations
 
 import hashlib
 import json
@@ -6,20 +8,24 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Literal
 
 from thebooth import audio, cache, models
+from thebooth.models import ModelNotInstalledError as ModelNotInstalledError
 from thebooth.stems import MrMethod, Stems, make_mr
 
+if TYPE_CHECKING:
+    from thebooth.pitch import PitchExtractor
+
 DEFAULT_MODEL_ID = "htdemucs"
+GUIDE_LEVEL_MIN_DB = -30.0
+GUIDE_LEVEL_MAX_DB = 6.0
+GUIDE_LEVEL_DEFAULT_DB = -6.0
 # 분리 처리(정규화·구간 나누기 등)처럼 결과가 달라지는 코드를 바꾸면 올린다 — 옛 캐시를 무효화
 SEPARATION_CACHE_VERSION = 1
 
 # 테스트에서 실제 모델 대신 끼울 수 있도록 분리 함수를 주입 가능하게 둔다
 Separator = Callable[[audio.Audio], Stems]
-
-
-class ModelNotInstalledError(Exception):
-    pass
 
 
 class PathConflictError(ValueError):
@@ -32,15 +38,9 @@ class MakeResult:
     vocals_output: Path | None
     cache_hit: bool
     device: str | None  # 캐시 적중이면 분리를 안 했으므로 None
-
-
-def _installed_spec(model_id: str, models_root: Path) -> models.ModelSpec:
-    spec = models.get_spec(model_id)
-    if not models.is_installed(spec, models_root):
-        raise ModelNotInstalledError(
-            f"모델 '{spec.id}'이 없습니다. 먼저 `thebooth models pull {spec.id}`를 실행하세요."
-        )
-    return spec
+    guide: bool = False
+    note_count: int = 0
+    note_cache_hit: bool = False
 
 
 def _file_with_suffix(spec: models.ModelSpec, suffix: str) -> str:
@@ -58,7 +58,7 @@ def demucs_separator(
     from thebooth.devices import select_device
     from thebooth.separate import load_model, separate
 
-    spec = _installed_spec(model_id, models_root)
+    spec = models.require_installed(model_id, models_root)
     model = load_model(models.model_path(spec, models_root), _file_with_suffix(spec, ".yaml"))
     device = select_device()
     return (lambda mix: separate(mix, model, device, progress=progress)), device
@@ -71,7 +71,7 @@ def roformer_separator(
     from thebooth.devices import select_device
     from thebooth.roformer import ChunkProgress, load_model, separate
 
-    spec = _installed_spec(model_id, models_root)
+    spec = models.require_installed(model_id, models_root)
     device = select_device()
     checkpoint = models.model_path(spec, models_root) / _file_with_suffix(spec, ".ckpt")
     model = load_model(spec.config, checkpoint, device)
@@ -88,7 +88,10 @@ def roformer_separator(
 
 def separator_for(model_id: str, models_root: Path) -> tuple[Separator, str]:
     """manifest의 `arch`로 분리기를 고른다."""
-    arch = models.get_spec(model_id).arch
+    spec = models.get_spec(model_id)
+    if spec.purpose != "vocal-separation":
+        raise ValueError(f"보컬 분리 모델이 아닙니다: {model_id} ({spec.purpose})")
+    arch = spec.arch
     if arch == "htdemucs":
         return demucs_separator(models_root, model_id=model_id)
     if arch == "mel-band-roformer":
@@ -107,12 +110,32 @@ def make(
     mr_method: MrMethod = "stems",
     model_id: str = DEFAULT_MODEL_ID,
     separator_factory: Callable[[], tuple[Separator, str]] | None = None,
+    guide: bool = False,
+    guide_level_db: float = GUIDE_LEVEL_DEFAULT_DB,
+    pitch_extractor: Literal["fcpe", "rmvpe"] = "fcpe",
+    pitch_factory: Callable[[], tuple[PitchExtractor, str]] | None = None,
 ) -> MakeResult:
     if not -audio.MAX_SEMITONES <= semitones <= audio.MAX_SEMITONES:
         # 몇 분짜리 분리를 돌린 뒤에 실패하지 않도록 먼저 확인한다
         raise ValueError(f"키 변경은 ±{audio.MAX_SEMITONES}반음까지: {semitones}")
     _check_paths(input_path, output_path, vocals_output)
-    key = _cache_key(model_id)  # 모르는 모델 id면 여기서 KeyError — 오디오를 읽기 전에
+    # `not (범위)` 형태로 쓴다 — NaN은 비교가 전부 False라 `x < MIN or x > MAX`로 쓰면 빠져나가
+    # 출력 전체를 NaN으로 만든다 (click FloatRange가 실제로 그렇게 통과시킨다)
+    if guide and not GUIDE_LEVEL_MIN_DB <= guide_level_db <= GUIDE_LEVEL_MAX_DB:
+        raise ValueError(
+            f"가이드 음량은 {GUIDE_LEVEL_MIN_DB:g}~{GUIDE_LEVEL_MAX_DB:g}dB: {guide_level_db}"
+        )
+    if models.get_spec(model_id).purpose != "vocal-separation":  # 모르는 모델은 KeyError
+        raise ValueError(f"보컬 분리 모델이 아닙니다: {model_id}")
+    key = _cache_key(model_id)
+
+    if guide:
+        # scipy와 추출기 구현은 가이드가 켜졌을 때만 불러온다.
+        from thebooth import melody, pitch
+
+        melody_key = f"{pitch.extractor_key(pitch_extractor)}-v{melody.MELODY_CACHE_VERSION}"
+        if pitch_factory is None:
+            pitch.require_ready(pitch_extractor, models_root)
 
     mix = audio.load_audio(input_path)
     if mix.shape[1] == 0:
@@ -128,13 +151,33 @@ def make(
         factory = separator_factory or (lambda: separator_for(model_id, models_root))
         separator, device = factory()
         stems = separator(mix)
+        # 분리 모델(가라오케 1.7GB)을 음높이 추출 전에 놓아 GPU 메모리를 비운다
+        del separator, factory
         cache.save(cache_root, input_sha, key, stems)
 
     mr = make_mr(mix, stems, mr_method)
-    audio.write_mp3(output_path, audio.shift_key(mr, semitones))
+    shifted_mr = audio.shift_key(mr, semitones)
+    note_count = 0
+    note_cache_hit = False
+    if guide:
+        notes = cache.load_melody(cache_root, input_sha, key, melody_key)
+        note_cache_hit = notes is not None
+        if notes is None:
+            print(f"음높이 추출 중 ({pitch_extractor})...", file=sys.stderr, flush=True)
+            pitch_loader = pitch_factory or (
+                lambda: pitch.extractor_for(pitch_extractor, models_root)
+            )
+            extractor, _ = pitch_loader()
+            notes = melody.to_notes(extractor(stems.vocals))
+            cache.save_melody(cache_root, input_sha, key, melody_key, notes)
+        note_count = len(notes)
+        shifted_mr = shifted_mr + melody.guide_track(notes, stems.vocals, semitones, guide_level_db)
+    audio.write_mp3(output_path, shifted_mr)
     if vocals_output is not None:
         audio.write_mp3(vocals_output, audio.shift_key(stems.vocals, semitones))
-    return MakeResult(output_path, vocals_output, cache_hit, device)
+    return MakeResult(
+        output_path, vocals_output, cache_hit, device, guide, note_count, note_cache_hit
+    )
 
 
 def _cache_key(model_id: str) -> str:

@@ -1,7 +1,7 @@
 """thebooth CLI."""
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 
@@ -94,6 +94,25 @@ def make(
             help="분리 모델 id (`models list` 참고). melband-roformer-karaoke는 코러스를 남긴다",
         ),
     ] = pipeline.DEFAULT_MODEL_ID,
+    guide: Annotated[
+        bool,
+        typer.Option(
+            "--guide/--no-guide",
+            help="멜로디 가이드. 가이드는 -m melband-roformer-karaoke와 함께 쓰는 것을 권장",
+        ),
+    ] = False,
+    guide_level: Annotated[
+        float,
+        typer.Option(
+            "--guide-level",
+            min=pipeline.GUIDE_LEVEL_MIN_DB,
+            max=pipeline.GUIDE_LEVEL_MAX_DB,
+            help="원래 보컬 대비 가이드 음량 (dB)",
+        ),
+    ] = pipeline.GUIDE_LEVEL_DEFAULT_DB,
+    pitch: Annotated[
+        str, typer.Option("--pitch", help="가이드 음높이 추출기: fcpe(기본) | rmvpe")
+    ] = "fcpe",
 ) -> None:
     """보컬을 빼고 키를 바꿔 MP3(320kbps)로 저장한다."""
     if output.suffix.lower() != ".mp3" or (vocals is not None and vocals.suffix.lower() != ".mp3"):
@@ -103,11 +122,20 @@ def make(
         typer.echo(f"--mr-method는 subtract 또는 stems: {mr_method}", err=True)
         raise typer.Exit(2)
     method: MrMethod = "subtract" if mr_method == "subtract" else "stems"
+    if pitch not in ("fcpe", "rmvpe"):
+        typer.echo(f"--pitch는 fcpe 또는 rmvpe: {pitch}", err=True)
+        raise typer.Exit(2)
+    pitch_name: Literal["fcpe", "rmvpe"] = "fcpe" if pitch == "fcpe" else "rmvpe"
+    if not guide and (pitch != "fcpe" or guide_level != pipeline.GUIDE_LEVEL_DEFAULT_DB):
+        typer.echo("참고: --guide가 없어 --pitch·--guide-level은 적용되지 않습니다.", err=True)
     try:
-        models.get_spec(model)
+        spec = models.get_spec(model)
     except KeyError as e:
         typer.echo(str(e.args[0]), err=True)
         raise typer.Exit(2) from e
+    if spec.purpose != "vocal-separation":
+        typer.echo(f"--model은 보컬 분리 모델이어야 합니다: {model} ({spec.purpose})", err=True)
+        raise typer.Exit(2)
 
     try:
         result = pipeline.make(
@@ -119,6 +147,9 @@ def make(
             vocals_output=vocals,
             mr_method=method,
             model_id=model,
+            guide=guide,
+            guide_level_db=guide_level,
+            pitch_extractor=pitch_name,
         )
     except pipeline.PathConflictError as e:
         typer.echo(str(e), err=True)
@@ -132,5 +163,8 @@ def make(
         "캐시 재사용" if result.cache_hit else f"분리 완료 (모델: {model}, 장치: {result.device})"
     )
     typer.echo(f"{source} → MR 저장: {result.output} (키 {key:+d})")
+    if result.guide:
+        note_source = "캐시 재사용" if result.note_cache_hit else "추출 완료"
+        typer.echo(f"멜로디 가이드: {pitch_name}, 음표 {result.note_count}개 ({note_source})")
     if result.vocals_output:
         typer.echo(f"보컬 저장: {result.vocals_output}")

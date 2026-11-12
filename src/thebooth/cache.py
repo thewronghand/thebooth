@@ -6,13 +6,22 @@
 float32 그대로 저장해 4분 곡 하나에 약 170MB를 쓴다. 자동 정리는 없다(폴더를 지우면 됨).
 """
 
+from __future__ import annotations
+
 import hashlib
+import json
+import math
 import os
+import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from thebooth.stems import Stems
+
+if TYPE_CHECKING:
+    from thebooth.melody import Note
 
 _CHUNK = 1024 * 1024
 
@@ -47,3 +56,68 @@ def save(root: Path, input_sha: str, model_key: str, stems: Stems) -> None:
         tmp = folder / f"{name}.tmp.npy"
         np.save(tmp, data)
         os.replace(tmp, folder / f"{name}.npy")  # 중간에 죽어도 반쪽짜리 파일이 남지 않게
+
+
+def melody_path(root: Path, input_sha: str, model_key: str, extractor_key: str) -> Path:
+    digest = hashlib.sha256(extractor_key.encode("utf-8")).hexdigest()[:12]
+    return root / "melody" / model_key / digest / f"{input_sha}.json"
+
+
+def load_melody(
+    root: Path, input_sha: str, model_key: str, extractor_key: str
+) -> list[Note] | None:
+    from thebooth.melody import Note
+
+    path = melody_path(root, input_sha, model_key, extractor_key)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or raw.get("extractor_key") != extractor_key:
+            return None
+        rows = raw.get("notes")
+        if not isinstance(rows, list):
+            return None
+        notes: list[Note] = []
+        for row in rows:
+            if not isinstance(row, list) or len(row) != 3:
+                return None
+            start, end, midi = row
+            if (
+                type(start) not in (int, float)
+                or type(end) not in (int, float)
+                or type(midi) is not int
+                or not math.isfinite(start)
+                or not math.isfinite(end)
+                or not 0 <= start < end
+                or not 1 <= midi <= 127
+                or (notes and start < notes[-1].end)
+            ):
+                return None
+            notes.append(Note(float(start), float(end), midi))
+        return notes
+    except (OSError, UnicodeError, ValueError, OverflowError):
+        return None  # 깨진 캐시는 없는 것으로 보고 다시 추출한다
+
+
+def save_melody(
+    root: Path, input_sha: str, model_key: str, extractor_key: str, notes: list[Note]
+) -> None:
+    path = melody_path(root, input_sha, model_key, extractor_key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False
+        ) as fp:
+            tmp = Path(fp.name)
+            json.dump(
+                {
+                    "extractor_key": extractor_key,
+                    "notes": [[n.start, n.end, n.midi] for n in notes],
+                },
+                fp,
+                allow_nan=False,
+            )
+        os.replace(tmp, path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
