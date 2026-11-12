@@ -296,21 +296,15 @@ def create_app(
         return snapshot if snapshot is not None else _error("작업을 찾을 수 없습니다.", 404)
 
     @app.get("/jobs/{job_id}/events")
-    def events(job_id: str, request: Request) -> Any:
-        snapshot = queue.get(job_id)
-        if snapshot is None:
+    def events(job_id: str) -> Any:
+        initial = queue.snapshot_with_sequence(job_id)
+        if initial is None:
             return _error("작업을 찾을 수 없습니다.", 404)
-        last_id = request.headers.get("last-event-id", "0")
-        try:
-            cursor = int(last_id)
-            if cursor < 0:
-                raise ValueError
-        except ValueError:
-            return _error("Last-Event-ID가 올바르지 않습니다.", 400)
+        snapshot, cursor = initial
 
         async def stream() -> AsyncIterator[str]:
             nonlocal cursor
-            yield _sse("status", snapshot)
+            yield _sse("status", snapshot, cursor)
             terminal_sent = False
             while True:
                 items, finished = await asyncio.to_thread(queue.wait_events, job_id, cursor, 15.0)

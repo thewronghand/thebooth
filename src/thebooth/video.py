@@ -15,6 +15,7 @@ from thebooth import output as output_files
 from thebooth import tools
 from thebooth.progress import NullProgress, Progress
 
+RENDER_MESSAGE = "가사 영상 렌더 중..."
 RENDER_TIMEOUT = 2 * 60 * 60
 TERMINATE_TIMEOUT = 3
 
@@ -149,6 +150,7 @@ def render(
     reporter = progress if progress is not None else NullProgress()
     reporter.check_cancelled()
     reporter.stage("render")
+    reporter.message(RENDER_MESSAGE)
     duration = _audio_duration(audio, progress=reporter)
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output_files.temporary_file(output.parent, ".mp4")

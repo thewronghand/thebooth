@@ -354,10 +354,10 @@ def make(
                 "alignment_model_sha": models.get_spec(align.MODEL_ID).files[0].sha256,
                 "version": align.ALIGNMENT_CACHE_VERSION,
             }
+            reporter.stage("align")
             aligned = cache.load_alignment(cache_root, align_key, len(lines))
             alignment_cache_hit = aligned is not None
             if aligned is None:
-                reporter.stage("align")
                 reporter.message("가사 강제 정렬 중 (Whisper large-v3)...")
                 reporter.check_cancelled()
                 align_loader = aligner_factory or (
@@ -379,11 +379,13 @@ def make(
             partial["ass_output"] = ass_output
             if ass_backup is not None:
                 partial["ass_backup"] = ass_backup
-            if video_renderer is not None:
-                reporter.stage("render")
-            reporter.message("가사 영상 렌더 중...")
             reporter.check_cancelled()
             if video_renderer is not None:
+                # 주입 경로는 여기서 render 단계 진입과 안내를 보고한다
+                # (기본 경로는 video.render가 한다).
+                # 단계가 바뀌면 사이드카가 message를 비우므로 안내는 진입 뒤에 보낸다.
+                reporter.stage("render")
+                reporter.message(video.RENDER_MESSAGE)
                 video_renderer(ass_output, output_path, video_output)
             else:
                 assert ffmpeg is not None

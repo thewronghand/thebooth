@@ -1,0 +1,158 @@
+import { ApiError, createApi, type Api, type JobSnapshot } from './api'
+import { initialJobEventsState, isTerminal, jobEventsReducer, type JobEventAction, type JobEventsState } from './jobEvents'
+
+const eventNames = ['status', 'progress', 'message', 'done', 'failed', 'cancelled'] as const
+type JobEventName = typeof eventNames[number]
+const terminalEvents = new Set<string>(['done', 'failed', 'cancelled'])
+const streams = new Map<string, JobStream>()
+const RECONNECT_DELAY_MS = 1_000
+const MAX_RECONNECT_ATTEMPTS = 3
+
+function streamKey(baseUrl: string, token: string, jobId: string): string {
+  return JSON.stringify([baseUrl, token, jobId])
+}
+
+function parseSnapshot(data: string, jobId: string): JobSnapshot {
+  const value: unknown = JSON.parse(data)
+  if (typeof value !== 'object' || value === null ||
+    !('id' in value) || value.id !== jobId ||
+    !('kind' in value) || (value.kind !== 'make' && value.kind !== 'pull') ||
+    !('status' in value) || typeof value.status !== 'string' ||
+    !['queued', 'running', 'done', 'failed', 'cancelled'].includes(value.status)) {
+    throw new Error('작업 이벤트 형식이 올바르지 않습니다.')
+  }
+  return value as JobSnapshot
+}
+
+class JobStream {
+  private state: JobEventsState = initialJobEventsState
+  private listeners = new Set<() => void>()
+  private source?: EventSource
+  private expectingSnapshot = true
+  private recovering = false
+  private reconnectAttempts = 0
+  private reconnectTimer?: ReturnType<typeof setTimeout>
+  private disposed = false
+
+  constructor(private readonly api: Api, private readonly jobId: string) {}
+
+  getState(): JobEventsState {
+    return this.state
+  }
+
+  get listenerCount(): number {
+    return this.listeners.size
+  }
+
+  subscribe(listener: () => void): () => void {
+    const callback = () => listener()
+    this.listeners.add(callback)
+    return () => { this.listeners.delete(callback) }
+  }
+
+  start(): void {
+    if (this.disposed) return
+    try {
+      const source = new EventSource(this.api.eventsUrl(this.jobId))
+      this.source = source
+      source.onopen = () => { this.expectingSnapshot = true; this.reconnectAttempts = 0 }
+      for (const name of eventNames) {
+        source.addEventListener(name, (event) => this.receive(name, event as MessageEvent<string>))
+      }
+      source.onerror = () => {
+        // 네트워크 단절은 EventSource가 재연결하며 CLOSED(HTTP 오류)만 직접 복구한다.
+        if (this.source === source && source.readyState === EventSource.CLOSED && !this.recovering) {
+          this.recovering = true
+          source.close()
+          void this.recoverSnapshot()
+        }
+      }
+    } catch {
+      this.dispatch({ type: 'error', message: '작업 진행 상황에 연결할 수 없습니다.' })
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true
+    clearTimeout(this.reconnectTimer)
+    this.source?.close()
+  }
+
+  private dispatch(action: JobEventAction): void {
+    if (this.disposed) return
+    const next = jobEventsReducer(this.state, action)
+    if (next === this.state) return
+    this.state = next
+    for (const listener of this.listeners) listener()
+  }
+
+  private receive(name: JobEventName, event: MessageEvent<string>): void {
+    try {
+      const snapshot = parseSnapshot(event.data, this.jobId)
+      if (!/^(0|[1-9]\d*)$/.test(event.lastEventId)) throw new Error('invalid event id')
+      const sequence = Number(event.lastEventId)
+      if (!Number.isSafeInteger(sequence)) throw new Error('invalid event id')
+      this.reconnectAttempts = 0
+      if (name === 'status' && this.expectingSnapshot) {
+        this.expectingSnapshot = false
+        this.dispatch({ type: 'snapshot', sequence, snapshot })
+      } else {
+        this.dispatch({ type: 'event', sequence, snapshot })
+      }
+      if (terminalEvents.has(name) || isTerminal(snapshot.status)) this.source?.close()
+    } catch {
+      this.source?.close()
+      this.dispatch({ type: 'error', message: '작업 진행 상황을 읽을 수 없습니다.' })
+    }
+  }
+
+  private async recoverSnapshot(): Promise<void> {
+    try {
+      const snapshot = await this.api.getJob(this.jobId)
+      if (this.disposed) return
+      this.dispatch({ type: 'snapshot', snapshot })
+      if (isTerminal(snapshot.status) || (this.state.snapshot && isTerminal(this.state.snapshot.status))) return
+      if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+        this.dispatch({ type: 'error', message: '작업 진행 상황에 다시 연결할 수 없습니다.' })
+        return
+      }
+      this.reconnectAttempts += 1
+      this.reconnectTimer = setTimeout(() => {
+        this.recovering = false
+        this.start()
+      }, RECONNECT_DELAY_MS)
+    } catch (error) {
+      const message = error instanceof ApiError
+        ? error.status === 404 ? '작업 기록을 찾을 수 없습니다.' : error.message
+        : '작업 상태를 확인할 수 없습니다.'
+      this.dispatch({ type: 'error', message })
+    }
+  }
+}
+
+export function getJobStreamState(baseUrl: string, token: string, jobId: string): JobEventsState {
+  return streams.get(streamKey(baseUrl, token, jobId))?.getState() ?? initialJobEventsState
+}
+
+export function subscribeJobStream(baseUrl: string, token: string, jobId: string, listener: () => void): () => void {
+  const key = streamKey(baseUrl, token, jobId)
+  let stream = streams.get(key)
+  const isNew = !stream
+  if (!stream) {
+    stream = new JobStream(createApi({ baseUrl, token }), jobId)
+    streams.set(key, stream)
+  }
+  const current = stream
+  const unsubscribe = current.subscribe(listener)
+  if (isNew) current.start()
+  let subscribed = true
+  return () => {
+    if (!subscribed) return
+    subscribed = false
+    unsubscribe()
+    if (current.listenerCount === 0 && streams.get(key) === current) {
+      streams.delete(key)
+      current.dispose()
+    }
+  }
+}

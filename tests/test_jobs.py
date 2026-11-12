@@ -192,6 +192,48 @@ def test_progress_coalesces_but_flushes_stage_end_and_completion() -> None:
         queue.shutdown()
 
 
+def test_stage_changes_clear_message_and_later_messages_are_retained() -> None:
+    queue = JobQueue()
+
+    def run(progress: Progress) -> None:
+        progress.stage("pitch")
+        progress.message("첫 단계")
+        progress.stage("pitch", 100)
+        progress.advance(1)
+        progress.stage("write")
+        progress.message("다음 단계")
+        progress.stage("align")
+        progress.message("마지막 단계")
+
+    try:
+        job = queue.submit("make", run)
+        snapshot = wait_for(queue, job, "done")
+        events = queue.events_after(job, 0)
+        pitch = [
+            event.data
+            for event in events
+            if event.event == "progress" and event.data["stage"] == "pitch"
+        ]
+        assert pitch[-1]["message"] == "첫 단계"
+        write = next(
+            event
+            for event in events
+            if event.event == "progress" and event.data["stage"] == "write"
+        )
+        alignment = next(
+            event
+            for event in events
+            if event.event == "progress" and event.data["stage"] == "align"
+        )
+        assert write.data["message"] is None and alignment.data["message"] is None
+        assert any(
+            event.event == "message" and event.data["message"] == "다음 단계" for event in events
+        )
+        assert snapshot["message"] == "마지막 단계"
+    finally:
+        queue.shutdown()
+
+
 @pytest.mark.parametrize("error", [KeyboardInterrupt, SystemExit])
 def test_base_exception_fails_job_without_stopping_worker(error: type[BaseException]) -> None:
     queue = JobQueue()
