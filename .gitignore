@@ -1,0 +1,15 @@
+# 하네스 정본은 voltron-personal이 추적 — 공개 레포에는 올리지 않는다
+.claude/
+CLAUDE.md
+AGENTS.md
+
+# 음원·결과물은 커밋하지 않는다
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.mp4
+
+# macOS
+.DS_Store
+*.log
