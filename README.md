@@ -19,7 +19,7 @@ uv run thebooth make 곡.mp3 --key -2 -o 곡_MR_-2.mp3
 
 - `--key/-k` 반음 단위 키 변경, -12~12 (기본 0)
 - `--vocals 보컬.mp3` 분리한 보컬도 같은 키로 저장
-- `--mr-method subtract|stems` MR 만드는 방식. `subtract`(기본)는 원곡 − 보컬, `stems`는 드럼+베이스+other 합
+- `--mr-method stems|subtract` MR 만드는 방식. `stems`(기본)는 드럼+베이스+other 합, `subtract`는 원곡 − 보컬
 
 입력은 MP3·WAV·FLAC·OGG (M4A/AAC는 OS 디코더 의존 — Windows 미확인). 출력은 MP3 CBR 320kbps, 44.1kHz 스테레오.
 출력 경로가 원곡과 같으면 거부한다(원곡 보호). 다른 기존 파일은 덮어쓴다.

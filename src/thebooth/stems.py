@@ -21,9 +21,8 @@ class Stems:
 def make_mr(mix: Audio, stems: Stems, method: MrMethod) -> Audio:
     """MR(반주) 만들기.
 
-    - subtract: 원곡 − 보컬. 모델이 놓친 소리(잔향 등)가 MR에 남는다 — 기본값.
-    - stems: 드럼+베이스+other 합. 더 깨끗할 수 있지만 모델이 만든 소리만 남는다.
-    어느 쪽이 나은지는 실제 곡으로 비교할 것.
+    - stems: 드럼+베이스+other 합 — 기본값. 실제 곡(폭탄마) 청취 비교에서 더 깨끗했다.
+    - subtract: 원곡 − 보컬. 모델이 놓친 소리(잔향·보컬 잔여)까지 MR에 남는다.
     """
     if method == "subtract":
         return np.asarray(mix - stems.vocals, dtype=np.float32)

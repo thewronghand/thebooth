@@ -81,8 +81,8 @@ def make(
         Path | None, typer.Option("--vocals", help="분리한 보컬도 같은 키로 저장할 경로 (.mp3)")
     ] = None,
     mr_method: Annotated[
-        str, typer.Option("--mr-method", help="subtract(원곡−보컬, 기본) | stems(반주 스템 합)")
-    ] = "subtract",
+        str, typer.Option("--mr-method", help="stems(반주 스템 합, 기본) | subtract(원곡−보컬)")
+    ] = "stems",
 ) -> None:
     """보컬을 빼고 키를 바꿔 MP3(320kbps)로 저장한다."""
     if output.suffix.lower() != ".mp3" or (vocals is not None and vocals.suffix.lower() != ".mp3"):

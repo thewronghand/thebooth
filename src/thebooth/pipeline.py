@@ -58,7 +58,7 @@ def make(
     models_root: Path,
     cache_root: Path,
     vocals_output: Path | None = None,
-    mr_method: MrMethod = "subtract",
+    mr_method: MrMethod = "stems",
     separator_factory: Callable[[], tuple[Separator, str]] | None = None,
 ) -> MakeResult:
     if not -audio.MAX_SEMITONES <= semitones <= audio.MAX_SEMITONES:

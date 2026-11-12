@@ -182,6 +182,36 @@ def test_make_writes_vocals_and_stems_method(tmp_path: Path) -> None:
     assert not list(tmp_path.glob(".*.tmp.mp3"))
 
 
+class SkewedSeparator:
+    """보컬 0.5배, 반주 0.2배 — subtract(0.5배)와 stems(0.2배) 결과가 달라 기본값을 구분한다."""
+
+    def factory(self) -> tuple[pipeline.Separator, str]:
+        def run(mix: audio.Audio) -> Stems:
+            return Stems(
+                vocals=(mix * 0.5).astype(np.float32), accompaniment=(mix * 0.2).astype(np.float32)
+            )
+
+        return run, "fake"
+
+
+def test_make_defaults_to_stems_method(tmp_path: Path) -> None:
+    result = pipeline.make(
+        _song(tmp_path),
+        tmp_path / "mr.mp3",
+        0,
+        models_root=tmp_path / "m",
+        cache_root=tmp_path / "c",
+        separator_factory=SkewedSeparator().factory,
+    )
+    # 원곡 0.3 × 반주 0.2 = 0.06 (subtract였다면 0.15)
+    assert float(np.abs(audio.load_audio(result.output)).max()) == pytest.approx(0.06, abs=0.01)
+
+
+def test_cli_make_help_says_stems_is_default() -> None:
+    out = CliRunner().invoke(cli.app, ["make", "--help"]).output
+    assert "stems(반주 스템 합, 기본)" in out
+
+
 def test_make_reseparates_on_cache_shape_mismatch(tmp_path: Path) -> None:
     song = _song(tmp_path)
     fake = FakeSeparator()
