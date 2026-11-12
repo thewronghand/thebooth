@@ -1,0 +1,112 @@
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import FileServer
+from thebooth import models
+
+PAYLOAD = bytes(range(256)) * 4096  # 1MiB, 청크 경계를 넘는 크기
+
+
+def _file(server: FileServer, name: str, data: bytes, sha: str | None = None) -> models.ModelFile:
+    server.files[name] = data
+    return models.ModelFile(
+        name=name,
+        url=server.url(name),
+        size=len(data),
+        sha256=sha or hashlib.sha256(data).hexdigest(),
+    )
+
+
+def test_manifest_htdemucs_pinned() -> None:
+    spec = models.get_spec("htdemucs")
+    rev = "cbc8a9b1a87023b7fd74e7b3412e6321c0eab003"
+    assert {f.name for f in spec.files} == {"htdemucs.yaml", "955717e8.safetensors"}
+    assert all(f"/resolve/{rev}/" in f.url for f in spec.files)
+    weights = next(f for f in spec.files if f.name.endswith(".safetensors"))
+    assert weights.size == 84025440
+    assert weights.sha256 == "d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd"
+    assert spec.license
+
+
+def test_get_spec_unknown() -> None:
+    with pytest.raises(KeyError):
+        models.get_spec("nope")
+
+
+def test_download_full(file_server: FileServer, tmp_path: Path) -> None:
+    file = _file(file_server, "w.bin", PAYLOAD)
+    dest = tmp_path / "w.bin"
+    seen: list[tuple[int, int]] = []
+    models.download_file(file, dest, on_progress=lambda d, t: seen.append((d, t)))
+    assert dest.read_bytes() == PAYLOAD
+    assert not (tmp_path / "w.bin.part").exists()
+    assert seen[-1] == (len(PAYLOAD), len(PAYLOAD))
+    assert file_server.range_headers == [None]
+
+
+def test_download_hash_mismatch_leaves_nothing(file_server: FileServer, tmp_path: Path) -> None:
+    file = _file(file_server, "w.bin", PAYLOAD, sha="0" * 64)
+    dest = tmp_path / "w.bin"
+    with pytest.raises(models.DownloadError, match="sha256"):
+        models.download_file(file, dest)
+    assert not dest.exists()
+    assert not (tmp_path / "w.bin.part").exists()
+
+
+def test_download_resumes_with_range(file_server: FileServer, tmp_path: Path) -> None:
+    file = _file(file_server, "w.bin", PAYLOAD)
+    dest = tmp_path / "w.bin"
+    offset = 300_000
+    (tmp_path / "w.bin.part").write_bytes(PAYLOAD[:offset])
+    seen: list[int] = []
+    models.download_file(file, dest, on_progress=lambda d, t: seen.append(d))
+    assert file_server.range_headers == [f"bytes={offset}-"]
+    assert seen[0] == offset  # 이어받기는 진행률이 0이 아니라 받은 곳부터 시작
+    assert dest.read_bytes() == PAYLOAD
+
+
+def test_download_restarts_when_server_ignores_range(
+    file_server: FileServer, tmp_path: Path
+) -> None:
+    file_server.honor_range = False
+    file = _file(file_server, "w.bin", PAYLOAD)
+    dest = tmp_path / "w.bin"
+    (tmp_path / "w.bin.part").write_bytes(PAYLOAD[:300_000])
+    models.download_file(file, dest)
+    assert dest.read_bytes() == PAYLOAD  # 앞부분이 두 번 붙지 않아야 한다
+
+
+def test_download_discards_oversized_part(file_server: FileServer, tmp_path: Path) -> None:
+    file = _file(file_server, "w.bin", PAYLOAD)
+    dest = tmp_path / "w.bin"
+    (tmp_path / "w.bin.part").write_bytes(PAYLOAD + b"junk")
+    models.download_file(file, dest)
+    assert file_server.range_headers == [None]
+    assert dest.read_bytes() == PAYLOAD
+
+
+def test_download_corrupt_part_fails_then_recovers(file_server: FileServer, tmp_path: Path) -> None:
+    file = _file(file_server, "w.bin", PAYLOAD)
+    dest = tmp_path / "w.bin"
+    (tmp_path / "w.bin.part").write_bytes(b"\xff" * 1000)  # 내용이 틀린 조각
+    with pytest.raises(models.DownloadError):
+        models.download_file(file, dest)
+    models.download_file(file, dest)  # 조각이 지워졌으니 재시도는 처음부터 받아 성공
+    assert dest.read_bytes() == PAYLOAD
+
+
+def test_pull_skips_installed_and_reports(file_server: FileServer, tmp_path: Path) -> None:
+    a = _file(file_server, "a.yaml", b"models: ['x']\n")
+    b = _file(file_server, "x.safetensors", PAYLOAD)
+    spec = models.ModelSpec(id="m", purpose="p", description="d", license="MIT", files=(a, b))
+    assert not models.is_installed(spec, tmp_path)
+    folder = models.pull(spec, tmp_path)
+    assert models.is_installed(spec, tmp_path)
+    assert (folder / "x.safetensors").read_bytes() == PAYLOAD
+
+    pulled: list[str] = []
+    models.pull(spec, tmp_path, on_file=lambda f: pulled.append(f.name))
+    assert pulled == []
+    assert len(file_server.range_headers) == 2

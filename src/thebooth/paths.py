@@ -1,0 +1,21 @@
+"""저장 위치. 개발·CLI·앱이 같은 폴더를 공유하도록 platformdirs 기준으로 하나만 둔다."""
+
+from pathlib import Path
+
+from platformdirs import user_cache_path, user_data_path
+
+APP_NAME = "thebooth"
+
+
+def data_dir() -> Path:
+    """사용자 데이터 폴더 (macOS: ~/Library/Application Support/thebooth)."""
+    return user_data_path(APP_NAME, appauthor=False)
+
+
+def models_dir() -> Path:
+    return data_dir() / "models"
+
+
+def cache_dir() -> Path:
+    """분리 결과 캐시 (macOS: ~/Library/Caches/thebooth). 지워도 다시 만들 수 있는 것만 둔다."""
+    return user_cache_path(APP_NAME, appauthor=False)

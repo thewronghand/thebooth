@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "htdemucs",
+      "purpose": "vocal-separation",
+      "description": "Demucs v4 Hybrid Transformer (4 stems: drums, bass, other, vocals)",
+      "license": "MIT (Demucs, Meta Platforms — github.com/adefossez/demucs LICENSE)",
+      "source": "https://huggingface.co/adefossez/HTDemucs",
+      "revision": "cbc8a9b1a87023b7fd74e7b3412e6321c0eab003",
+      "files": [
+        {
+          "name": "htdemucs.yaml",
+          "url": "https://huggingface.co/adefossez/HTDemucs/resolve/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003/htdemucs.yaml",
+          "size": 21,
+          "sha256": "239c445d0b14454d541ad8bd9bb271c9e536d267e8a4625208744cbb2e7bb66c"
+        },
+        {
+          "name": "955717e8.safetensors",
+          "url": "https://huggingface.co/adefossez/HTDemucs/resolve/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003/955717e8.safetensors",
+          "size": 84025440,
+          "sha256": "d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd"
+        }
+      ]
+    }
+  ]
+}
