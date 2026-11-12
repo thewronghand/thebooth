@@ -87,6 +87,29 @@ def test_download_discards_oversized_part(file_server: FileServer, tmp_path: Pat
     assert dest.read_bytes() == PAYLOAD
 
 
+def test_download_truncated_keeps_part_and_resumes(file_server: FileServer, tmp_path: Path) -> None:
+    file_server.truncate_at = 300_000
+    file = _file(file_server, "w.bin", PAYLOAD)
+    dest = tmp_path / "w.bin"
+    with pytest.raises(models.DownloadError, match="이어받"):
+        models.download_file(file, dest)
+    assert not dest.exists()
+    assert (tmp_path / "w.bin.part").stat().st_size == 300_000  # 받은 만큼 남아 있어야 한다
+    models.download_file(file, dest)
+    assert file_server.range_headers == [None, "bytes=300000-"]
+    assert dest.read_bytes() == PAYLOAD
+
+
+def test_download_wrong_content_range_restarts(file_server: FileServer, tmp_path: Path) -> None:
+    file_server.wrong_range_start = True
+    file = _file(file_server, "w.bin", PAYLOAD)
+    dest = tmp_path / "w.bin"
+    (tmp_path / "w.bin.part").write_bytes(PAYLOAD[:300_000])
+    models.download_file(file, dest)
+    assert file_server.range_headers == ["bytes=300000-", None]
+    assert dest.read_bytes() == PAYLOAD
+
+
 def test_download_corrupt_part_fails_then_recovers(file_server: FileServer, tmp_path: Path) -> None:
     file = _file(file_server, "w.bin", PAYLOAD)
     dest = tmp_path / "w.bin"

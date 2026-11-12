@@ -103,8 +103,12 @@ def make(
             vocals_output=vocals,
             mr_method=method,
         )
-    except pipeline.ModelNotInstalledError as e:
+    except pipeline.PathConflictError as e:
         typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
+    except (pipeline.ModelNotInstalledError, ValueError, OSError) as e:
+        # 디코딩 불가 입력·모델 형식 오류·쓰기 실패 — traceback 대신 한 줄로
+        typer.echo(f"실패: {e}", err=True)
         raise typer.Exit(1) from e
 
     source = "캐시 재사용" if result.cache_hit else f"분리 완료 (장치: {result.device})"

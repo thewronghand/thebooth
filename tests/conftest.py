@@ -13,6 +13,10 @@ class FileServer:
     base_url: str
     files: dict[str, bytes] = field(default_factory=dict)
     honor_range: bool = True
+    # 이 바이트 수만 보내고 정상 종료(EOF) — 중간에 끊기는 연결 흉내
+    truncate_at: int | None = None
+    # 206 응답에서 요청과 다른 시작 위치를 주는 고장난 서버 흉내
+    wrong_range_start: bool = False
     range_headers: list[str | None] = field(default_factory=list)
 
     def url(self, name: str) -> str:
@@ -35,6 +39,8 @@ def file_server() -> Iterator[FileServer]:
             server_state.range_headers.append(range_header)
             if range_header and server_state.honor_range:
                 start = int(range_header.removeprefix("bytes=").rstrip("-"))
+                if server_state.wrong_range_start:
+                    start = 0
                 chunk = body[start:]
                 self.send_response(206)
                 self.send_header("Content-Range", f"bytes {start}-{len(body) - 1}/{len(body)}")
@@ -43,7 +49,11 @@ def file_server() -> Iterator[FileServer]:
                 self.send_response(200)
             self.send_header("Content-Length", str(len(chunk)))
             self.end_headers()
+            if server_state.truncate_at is not None:
+                chunk = chunk[: server_state.truncate_at]
+                server_state.truncate_at = None  # 한 번만 끊는다
             self.wfile.write(chunk)
+            self.close_connection = True
 
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002
             pass

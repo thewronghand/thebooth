@@ -6,6 +6,7 @@
 """
 
 import hashlib
+import http.client
 import json
 import os
 import urllib.request
@@ -103,7 +104,8 @@ def download_file(
     """`dest`로 받는다. `dest.part`가 있으면 HTTP Range로 이어받는다.
 
     서버가 Range를 무시하고 200(전체)을 주면 처음부터 다시 쓴다.
-    크기·sha256이 manifest와 다르면 `.part`를 지우고 DownloadError를 낸다.
+    연결이 중간에 끊겨 덜 받았으면 `.part`를 남겨 두고 DownloadError를 낸다 (다시 받으면 이어받음).
+    크기가 넘치거나 sha256이 manifest와 다르면 `.part`를 지우고 DownloadError를 낸다.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
@@ -119,20 +121,40 @@ def download_file(
         if offset > 0:
             request.add_header("Range", f"bytes={offset}-")
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            if offset > 0 and response.status != 206:
-                offset = 0  # Range 미지원 서버: 전체가 오므로 덮어쓴다
+            content_range = response.headers.get("Content-Range", "")
+            if offset > 0 and (
+                response.status != 206 or not content_range.startswith(f"bytes {offset}-")
+            ):
+                # Range 미지원이거나 엉뚱한 위치를 준 서버: 전체를 다시 받아 덮어쓴다
+                if response.status == 206:
+                    response.close()
+                    part.unlink()
+                    download_file(file, dest, on_progress=on_progress, timeout=timeout)
+                    return
+                offset = 0
             with part.open("ab" if offset > 0 else "wb") as fp:
                 received = offset
                 if on_progress:
                     on_progress(received, file.size)
-                while chunk := response.read(CHUNK_SIZE):
-                    fp.write(chunk)
-                    received += len(chunk)
-                    if on_progress:
-                        on_progress(received, file.size)
+                try:
+                    while chunk := response.read(CHUNK_SIZE):
+                        fp.write(chunk)
+                        received += len(chunk)
+                        if on_progress:
+                            on_progress(received, file.size)
+                except http.client.HTTPException as e:
+                    # IncompleteRead 등 — 받은 만큼은 .part에 남아 다음에 이어받는다
+                    raise DownloadError(
+                        f"{file.name}: 연결 오류 ({e!r}). 다시 실행하면 이어받습니다."
+                    ) from e
 
     actual_size = part.stat().st_size
-    if actual_size != file.size:
+    if actual_size < file.size:
+        raise DownloadError(
+            f"{file.name}: 연결이 중간에 끊겼습니다 ({actual_size}/{file.size}바이트). "
+            "다시 실행하면 이어받습니다."
+        )
+    if actual_size > file.size:
         part.unlink()
         raise DownloadError(f"{file.name}: 크기 불일치 (기대 {file.size}, 실제 {actual_size})")
     actual_sha = _sha256_of(part)
