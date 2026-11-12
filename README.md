@@ -29,6 +29,8 @@ uv run thebooth make 곡.mp3 -m melband-roformer-karaoke --guide --pitch rmvpe -
 `make` 옵션
 
 - `--key/-k` 반음 단위 키 변경, -12~12 (기본 0)
+- `--gender m2f|f2m` 남/여 키 전환. 남→여 +5, 여→남 -5반음을 `--key`에 더한다 (예: `--gender m2f -k -1` → +4). 합계는 ±12까지.
+  전환량 5는 TJ 남녀음정 기능 자료(±5/±7로 엇갈림) 중 현행 값 — 매장 표시값으로 확정 예정
 - `--vocals 보컬.mp3` 분리한 보컬도 같은 키로 저장
 - `--mr-method stems|subtract` MR 만드는 방식. `stems`(기본)는 모델이 낸 반주 스템, `subtract`는 원곡 − 보컬.
   보컬만 내는 `melband-roformer`는 반주가 원래 원곡 − 보컬이라 두 방식 결과가 같다

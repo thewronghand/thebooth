@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 import typer
 
-from thebooth import models, paths, pipeline
+from thebooth import keys, models, paths, pipeline
 from thebooth.audio import MAX_SEMITONES
 from thebooth.stems import MrMethod
 
@@ -113,6 +113,14 @@ def make(
     pitch: Annotated[
         str, typer.Option("--pitch", help="가이드 음높이 추출기: fcpe(기본) | rmvpe")
     ] = "fcpe",
+    gender: Annotated[
+        str | None,
+        typer.Option(
+            "--gender",
+            help=f"남/여 키 전환: m2f(남→여 +{keys.GENDER_SHIFT_SEMITONES}) | "
+            f"f2m(여→남 -{keys.GENDER_SHIFT_SEMITONES}). --key와 더해진다",
+        ),
+    ] = None,
 ) -> None:
     """보컬을 빼고 키를 바꿔 MP3(320kbps)로 저장한다."""
     if output.suffix.lower() != ".mp3" or (vocals is not None and vocals.suffix.lower() != ".mp3"):
@@ -126,6 +134,18 @@ def make(
         typer.echo(f"--pitch는 fcpe 또는 rmvpe: {pitch}", err=True)
         raise typer.Exit(2)
     pitch_name: Literal["fcpe", "rmvpe"] = "fcpe" if pitch == "fcpe" else "rmvpe"
+    if gender not in (None, "m2f", "f2m"):
+        typer.echo(f"--gender는 m2f 또는 f2m: {gender}", err=True)
+        raise typer.Exit(2)
+    gender_switch: keys.GenderSwitch | None = (
+        None if gender is None else ("m2f" if gender == "m2f" else "f2m")
+    )
+    try:
+        # 몇 분짜리 분리를 돌린 뒤가 아니라 지금 범위를 확인한다
+        semitones = keys.total_semitones(gender_switch, key)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
     if not guide and (pitch != "fcpe" or guide_level != pipeline.GUIDE_LEVEL_DEFAULT_DB):
         typer.echo("참고: --guide가 없어 --pitch·--guide-level은 적용되지 않습니다.", err=True)
     try:
@@ -141,7 +161,7 @@ def make(
         result = pipeline.make(
             input_path,
             output,
-            key,
+            semitones,
             models_root=paths.models_dir(),
             cache_root=paths.cache_dir(),
             vocals_output=vocals,
@@ -162,7 +182,7 @@ def make(
     source = (
         "캐시 재사용" if result.cache_hit else f"분리 완료 (모델: {model}, 장치: {result.device})"
     )
-    typer.echo(f"{source} → MR 저장: {result.output} (키 {key:+d})")
+    typer.echo(f"{source} → MR 저장: {result.output} ({keys.describe(gender_switch, key)})")
     if result.guide:
         note_source = "캐시 재사용" if result.note_cache_hit else "추출 완료"
         typer.echo(f"멜로디 가이드: {pitch_name}, 음표 {result.note_count}개 ({note_source})")
