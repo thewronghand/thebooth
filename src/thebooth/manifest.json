@@ -3,6 +3,7 @@
   "models": [
     {
       "id": "htdemucs",
+      "arch": "htdemucs",
       "purpose": "vocal-separation",
       "description": "Demucs v4 Hybrid Transformer (4 stems: drums, bass, other, vocals)",
       "license": "MIT (Demucs, Meta Platforms — github.com/adefossez/demucs LICENSE)",
@@ -20,6 +21,97 @@
           "url": "https://huggingface.co/adefossez/HTDemucs/resolve/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003/955717e8.safetensors",
           "size": 84025440,
           "sha256": "d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd"
+        }
+      ]
+    },
+    {
+      "id": "melband-roformer",
+      "arch": "mel-band-roformer",
+      "purpose": "vocal-separation",
+      "description": "Mel-Band RoFormer 보컬 분리 (Kimberley Jensen). htdemucs보다 간주 구간 보컬 누설이 적다",
+      "license": "MIT (HF 모델 카드 — huggingface.co/KimberleyJSN/melbandroformer)",
+      "source": "https://huggingface.co/KimberleyJSN/melbandroformer",
+      "revision": "ac9b0614ab3cd7f77219e18ba494dfd93956c348",
+      "config": {
+        "model": {
+          "dim": 384,
+          "depth": 6,
+          "stereo": true,
+          "time_transformer_depth": 1,
+          "freq_transformer_depth": 1,
+          "num_bands": 60,
+          "dim_head": 64,
+          "heads": 8,
+          "attn_dropout": 0,
+          "ff_dropout": 0,
+          "flash_attn": true,
+          "dim_freqs_in": 1025,
+          "sample_rate": 44100,
+          "stft_n_fft": 2048,
+          "stft_hop_length": 441,
+          "stft_win_length": 2048,
+          "stft_normalized": false,
+          "mask_estimator_depth": 2,
+          "num_stems": 1
+        },
+        "stems": [
+          "vocals"
+        ],
+        "chunk_size": 352800,
+        "num_overlap": 2
+      },
+      "files": [
+        {
+          "name": "MelBandRoformer.ckpt",
+          "url": "https://huggingface.co/KimberleyJSN/melbandroformer/resolve/ac9b0614ab3cd7f77219e18ba494dfd93956c348/MelBandRoformer.ckpt",
+          "size": 913106900,
+          "sha256": "87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e"
+        }
+      ]
+    },
+    {
+      "id": "melband-roformer-karaoke",
+      "arch": "mel-band-roformer",
+      "purpose": "vocal-separation",
+      "description": "가라오케 모드 — 리드 보컬만 빼고 코러스·백보컬은 MR에 남긴다 (becruily)",
+      "license": "명시 없음 (HF 레포에 라이선스 표기 없음, 커뮤니티 통용) — 개인 사용 기준, 공개 배포 시 저자 확인 필요",
+      "source": "https://huggingface.co/becruily/mel-band-roformer-karaoke",
+      "revision": "93a5634182cd8a291e0c4177505d5761c7e6dfe6",
+      "config": {
+        "model": {
+          "dim": 384,
+          "depth": 6,
+          "stereo": true,
+          "time_transformer_depth": 1,
+          "freq_transformer_depth": 1,
+          "num_bands": 60,
+          "dim_head": 64,
+          "heads": 8,
+          "attn_dropout": 0,
+          "ff_dropout": 0,
+          "flash_attn": true,
+          "dim_freqs_in": 1025,
+          "sample_rate": 44100,
+          "stft_n_fft": 2048,
+          "stft_hop_length": 441,
+          "stft_win_length": 2048,
+          "stft_normalized": false,
+          "mask_estimator_depth": 2,
+          "num_stems": 2
+        },
+        "stems": [
+          "vocals",
+          "instrumental"
+        ],
+        "chunk_size": 485100,
+        "num_overlap": 8
+      },
+      "files": [
+        {
+          "name": "mel_band_roformer_karaoke_becruily.ckpt",
+          "url": "https://huggingface.co/becruily/mel-band-roformer-karaoke/resolve/93a5634182cd8a291e0c4177505d5761c7e6dfe6/mel_band_roformer_karaoke_becruily.ckpt",
+          "size": 1719139254,
+          "sha256": "d3aa262ac01df870b9fc033e9c7b6cad33fe04fc9c148b6c40841326a515a0e0"
         }
       ]
     }

@@ -12,6 +12,7 @@ dependencies = [
     "platformdirs>=4.3",
     "pyyaml>=6",
     "typer>=0.15",
+    "bs-roformer==0.3.10",
 ]
 
 [project.scripts]
@@ -53,7 +54,7 @@ strict = true
 files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["demucs.*", "pedalboard.*", "torch.*"]
+module = ["demucs.*", "pedalboard.*", "torch.*", "bs_roformer.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

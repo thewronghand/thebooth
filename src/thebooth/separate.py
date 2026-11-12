@@ -12,14 +12,6 @@ from thebooth.audio import SAMPLE_RATE, Audio
 from thebooth.stems import Stems
 
 
-def select_device() -> str:
-    if torch.cuda.is_available():
-        return "cuda"
-    if torch.backends.mps.is_available():
-        return "mps"
-    return "cpu"
-
-
 def load_model(model_dir: Path, yaml_name: str) -> BagOfModels:
     """`<id>.yaml`(models·weights·segment)과 그 안의 서명별 safetensors로 BagOfModels를 만든다."""
     with (model_dir / yaml_name).open(encoding="utf-8") as fp:

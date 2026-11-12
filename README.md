@@ -13,13 +13,29 @@ uv sync
 uv run thebooth models list            # 모델 목록·설치 여부
 uv run thebooth models pull htdemucs   # 보컬 분리 모델 받기 (84MB, 이어받기·sha256 검증)
 uv run thebooth make 곡.mp3 --key -2 -o 곡_MR_-2.mp3
+
+# 다른 분리 모델 (옵트인) — 먼저 받아야 한다
+uv run thebooth models pull melband-roformer-karaoke          # 1.7GB
+uv run thebooth make 곡.mp3 --model melband-roformer-karaoke -o 곡_MR.mp3
 ```
 
 `make` 옵션
 
 - `--key/-k` 반음 단위 키 변경, -12~12 (기본 0)
 - `--vocals 보컬.mp3` 분리한 보컬도 같은 키로 저장
-- `--mr-method stems|subtract` MR 만드는 방식. `stems`(기본)는 드럼+베이스+other 합, `subtract`는 원곡 − 보컬
+- `--mr-method stems|subtract` MR 만드는 방식. `stems`(기본)는 모델이 낸 반주 스템, `subtract`는 원곡 − 보컬.
+  보컬만 내는 `melband-roformer`는 반주가 원래 원곡 − 보컬이라 두 방식 결과가 같다
+- `--model/-m` 분리 모델 (기본 `htdemucs`)
+
+### 분리 모델
+
+| id | 크기 | 특징 | 라이선스 |
+|----|------|------|----------|
+| `htdemucs` (기본) | 84MB | 빠름 (3분 곡 약 17초, M4) | MIT |
+| `melband-roformer` | 913MB | 간주 구간에 보컬로 새는 소리가 거의 없다 | MIT |
+| `melband-roformer-karaoke` | 1.7GB | **가라오케 모드** — 리드 보컬만 빼고 코러스·백보컬은 MR에 남긴다. 느림 | 명시 없음 (개인 사용 기준) |
+
+RoFormer 모델 코드는 `bs-roformer==0.3.10`(MIT)에 고정돼 있다. 이후 버전은 구조가 바뀌어 이 체크포인트들이 로드되지 않는다.
 
 입력은 MP3·WAV·FLAC·OGG (M4A/AAC는 OS 디코더 의존 — Windows 미확인). 출력은 MP3 CBR 320kbps, 44.1kHz 스테레오.
 출력 경로가 원곡과 같으면 거부한다(원곡 보호). 다른 기존 파일은 덮어쓴다.

@@ -12,7 +12,11 @@ MrMethod = Literal["subtract", "stems"]
 
 @dataclass(frozen=True)
 class Stems:
-    """분리 결과. `accompaniment`는 보컬 외 스템(드럼+베이스+other)의 합."""
+    """분리 결과. `accompaniment`는 모델이 낸 반주.
+
+    htdemucs는 보컬 외 스템(드럼+베이스+other)의 합, 2스템 RoFormer는 반주 출력 그대로,
+    보컬만 내는 RoFormer는 원곡 − 보컬.
+    """
 
     vocals: Audio
     accompaniment: Audio
@@ -21,7 +25,7 @@ class Stems:
 def make_mr(mix: Audio, stems: Stems, method: MrMethod) -> Audio:
     """MR(반주) 만들기.
 
-    - stems: 드럼+베이스+other 합 — 기본값. 실제 곡(폭탄마) 청취 비교에서 더 깨끗했다.
+    - stems: 모델이 낸 반주(`Stems.accompaniment`) — 기본값. 폭탄마 청취 비교에서 더 깨끗했다.
     - subtract: 원곡 − 보컬. 모델이 놓친 소리(잔향·보컬 잔여)까지 MR에 남는다.
     """
     if method == "subtract":
