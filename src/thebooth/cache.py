@@ -21,6 +21,7 @@ import numpy as np
 from thebooth.stems import Stems
 
 if TYPE_CHECKING:
+    from thebooth.align import Word
     from thebooth.melody import Note
 
 _CHUNK = 1024 * 1024
@@ -115,6 +116,79 @@ def save_melody(
                     "notes": [[n.start, n.end, n.midi] for n in notes],
                 },
                 fp,
+                allow_nan=False,
+            )
+        os.replace(tmp, path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def alignment_path(root: Path, key: dict[str, str | int]) -> Path:
+    """키의 긴 부분은 짧은 해시 폴더로 바꿔 Windows 경로 길이를 제한한다."""
+    serialized = json.dumps(key, sort_keys=True, ensure_ascii=False)
+    digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:12]
+    return root / "alignment" / str(key["model_key"]) / digest / f"{key['input_sha']}.json"
+
+
+def load_alignment(
+    root: Path, key: dict[str, str | int], line_count: int
+) -> list[list[Word]] | None:
+    from thebooth.align import Word
+
+    try:
+        raw = json.loads(alignment_path(root, key).read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or raw.get("key") != key:
+            return None
+        rows = raw.get("lines")
+        if not isinstance(rows, list) or len(rows) != line_count:
+            return None
+        result: list[list[Word]] = []
+        for row in rows:
+            if not isinstance(row, list) or not row:
+                return None
+            words: list[Word] = []
+            for entry in row:
+                if not isinstance(entry, list) or len(entry) != 4:
+                    return None
+                text, start, end, probability = entry
+                if (
+                    not isinstance(text, str)
+                    or any(
+                        type(value) not in (int, float) or not math.isfinite(value)
+                        for value in (start, end, probability)
+                    )
+                    or not 0 <= start <= end
+                    or not 0 <= probability <= 1
+                ):
+                    return None
+                words.append(Word(text, float(start), float(end), float(probability)))
+            if not any(word.text.strip() for word in words):
+                return None
+            result.append(words)
+        return result
+    except (OSError, UnicodeError, ValueError, OverflowError):
+        return None
+
+
+def save_alignment(root: Path, key: dict[str, str | int], lines: list[list[Word]]) -> None:
+    path = alignment_path(root, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False
+        ) as fp:
+            tmp = Path(fp.name)
+            json.dump(
+                {
+                    "key": key,
+                    "lines": [
+                        [[w.text, w.start, w.end, w.probability] for w in line] for line in lines
+                    ],
+                },
+                fp,
+                ensure_ascii=False,
                 allow_nan=False,
             )
         os.replace(tmp, path)

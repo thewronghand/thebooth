@@ -16,6 +16,8 @@ dependencies = [
     "torchfcpe==0.0.4",
     "scipy>=1.18.1",
     "librosa>=1.0.0,<1.1",  # RMVPE mel 필터 — 바뀌면 음표가 조용히 달라진다
+    "stable-ts==2.19.1",
+    "openai-whisper==20250625",  # 정렬 헤드 복원에 비공개 _ALIGNMENT_HEADS를 사용
 ]
 
 [project.scripts]
@@ -57,7 +59,7 @@ strict = true
 files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["demucs.*", "pedalboard.*", "torch.*", "bs_roformer.*", "torchfcpe.*", "scipy.*", "librosa.*"]
+module = ["demucs.*", "pedalboard.*", "torch.*", "bs_roformer.*", "torchfcpe.*", "scipy.*", "librosa.*", "stable_whisper.*", "whisper.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

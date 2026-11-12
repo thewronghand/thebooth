@@ -9,11 +9,16 @@ import hashlib
 import http.client
 import json
 import os
+import platform
+import shutil
+import sys
+import tempfile
 import urllib.request
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib import resources
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 CHUNK_SIZE = 1024 * 1024
@@ -31,11 +36,18 @@ class ModelNotInstalledError(Exception):
 
 
 @dataclass(frozen=True)
+class ExtractedFile:
+    name: str
+    sha256: str
+
+
+@dataclass(frozen=True)
 class ModelFile:
     name: str
     url: str
     size: int
     sha256: str
+    extract: ExtractedFile | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +61,7 @@ class ModelSpec:
     # 구조 하이퍼파라미터·추론 설정 (RoFormer). 원본 yaml은 `!!python/tuple`이라 안전 로드가 안 돼서
     # 필요한 값만 manifest에 옮겨 적는다
     config: dict[str, Any] = field(default_factory=dict)
+    platform: str | None = None
 
     @property
     def total_size(self) -> int:
@@ -57,7 +70,17 @@ class ModelSpec:
 
 def _parse_spec(raw: dict[str, Any]) -> ModelSpec:
     files = tuple(
-        ModelFile(name=f["name"], url=f["url"], size=int(f["size"]), sha256=f["sha256"].lower())
+        ModelFile(
+            name=f["name"],
+            url=f["url"],
+            size=int(f["size"]),
+            sha256=f["sha256"].lower(),
+            extract=(
+                ExtractedFile(f["extract"]["name"], f["extract"]["sha256"].lower())
+                if f.get("extract")
+                else None
+            ),
+        )
         for f in raw["files"]
     )
     return ModelSpec(
@@ -68,6 +91,7 @@ def _parse_spec(raw: dict[str, Any]) -> ModelSpec:
         license=raw["license"],
         files=files,
         config=raw.get("config", {}),
+        platform=raw.get("platform"),
     )
 
 
@@ -88,11 +112,23 @@ def model_path(spec: ModelSpec, root: Path) -> Path:
     return root / spec.id
 
 
+def current_platform() -> str:
+    machine = platform.machine().lower()
+    machine = {"aarch64": "arm64", "amd64": "x86_64"}.get(machine, machine)
+    return f"{sys.platform}-{machine}"
+
+
+def supports_platform(spec: ModelSpec) -> bool:
+    return spec.platform is None or spec.platform == current_platform()
+
+
 def is_installed(spec: ModelSpec, root: Path) -> bool:
     """최종 파일은 검증 후에만 생기므로 존재·크기만 본다 (매번 sha256을 다시 계산하지 않는다)."""
     folder = model_path(spec, root)
     return all(
-        (folder / f.name).is_file() and (folder / f.name).stat().st_size == f.size
+        (folder / f.name).is_file()
+        and (folder / f.name).stat().st_size == f.size
+        and (f.extract is None or (folder / f.extract.name).is_file())
         for f in spec.files
     )
 
@@ -191,12 +227,64 @@ def pull(
     on_progress: ProgressCallback | None = None,
 ) -> Path:
     """모델의 모든 파일을 받는다. 이미 받은 파일은 건너뛴다. 모델 폴더 경로를 돌려준다."""
+    if not supports_platform(spec):
+        raise DownloadError(f"'{spec.id}'은 이 플랫폼을 지원하지 않습니다 ({spec.platform}).")
     folder = model_path(spec, root)
     for file in spec.files:
         dest = folder / file.name
-        if dest.is_file() and dest.stat().st_size == file.size:
-            continue
-        if on_file:
-            on_file(file)
-        download_file(file, dest, on_progress=on_progress)
+        if not dest.is_file() or dest.stat().st_size != file.size:
+            if on_file:
+                on_file(file)
+            download_file(file, dest, on_progress=on_progress)
+        if file.extract is not None and not (folder / file.extract.name).is_file():
+            _extract_file(file, dest)
     return folder
+
+
+def _extract_file(file: ModelFile, archive: Path) -> None:
+    """검증된 zip에서 지정한 파일만 임시 파일로 꺼내고 다시 검증한다."""
+    target = file.extract
+    if target is None:
+        return
+    if _sha256_of(archive) != file.sha256:
+        raise DownloadError(f"{file.name}: zip sha256 불일치. 파일을 지우고 다시 받으세요.")
+    if (
+        target.name in ("", ".", "..")
+        or Path(target.name).name != target.name
+        or PureWindowsPath(target.name).name != target.name
+    ):
+        raise DownloadError("압축 해제 대상 이름이 안전하지 않습니다.")
+    tmp: Path | None = None
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            entries = zf.infolist()
+            for entry in entries:
+                posix, windows = PurePosixPath(entry.filename), PureWindowsPath(entry.filename)
+                if (
+                    posix.is_absolute()
+                    or windows.is_absolute()
+                    or windows.drive
+                    or ".." in posix.parts
+                    or ".." in windows.parts
+                ):
+                    raise DownloadError("zip에 안전하지 않은 경로가 있습니다.")
+            matches = [
+                e
+                for e in entries
+                if not e.is_dir() and PurePosixPath(e.filename).name == target.name
+            ]
+            if len(matches) != 1:
+                raise DownloadError(f"zip에서 {target.name} 파일을 하나 찾지 못했습니다.")
+            with tempfile.NamedTemporaryFile(dir=archive.parent, suffix=".tmp", delete=False) as fp:
+                tmp = Path(fp.name)
+                with zf.open(matches[0]) as source:
+                    shutil.copyfileobj(source, fp)
+        if _sha256_of(tmp) != target.sha256:
+            raise DownloadError(f"{target.name}: 압축 해제 파일 sha256 불일치")
+        tmp.chmod(0o755)
+        os.replace(tmp, archive.parent / target.name)
+    except (zipfile.BadZipFile, RuntimeError) as e:
+        raise DownloadError(f"{file.name}: zip 압축 해제 실패") from e
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)

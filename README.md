@@ -40,6 +40,75 @@ uv run thebooth make 곡.mp3 -m melband-roformer-karaoke --guide --pitch rmvpe -
 - `--guide-level` 원래 보컬 대비 가이드 음량(dB), -30~+6 (기본 -6)
   가이드를 더해 피크가 −1dBFS를 넘으면 곡 전체를 같은 비율로 낮추므로, 가이드를 켠 MR이 끈 것보다 조금 작게 들릴 수 있다
 - `--pitch fcpe|rmvpe` 가이드 음높이 추출기 (기본 `fcpe`)
+- `--lyrics 가사.txt`, `--lyrics-extra 보조.txt` 가사와 선택 발음·번역 파일
+- `--lyrics-lang ja` Whisper 정렬 언어 코드 (기본 `ja`, 예: `ko`, `en`)
+- `--video 영상.mp4` MP3와 함께 가사 영상·같은 이름의 `.ass` 저장
+
+### 가사 자막 영상
+
+가사는 사용자가 직접 준비한 UTF-8 텍스트를 쓴다. 빈 줄은 무시하고 나머지 줄을 한 화면의 기본 단위로 정렬한다.
+가사 수집, 발음 생성, 번역은 하지 않는다. 보컬 분리와 정렬은 로컬에서만 처리한다.
+
+```sh
+# 최초 한 번. Whisper large-v3는 3.09GB다.
+uv run thebooth models pull whisper-large-v3
+uv run thebooth models pull ffmpeg-macos-arm64  # macOS arm64
+
+# 기본 가사 영상. 영상 옆에 연습.ass도 남는다.
+uv run thebooth make 곡.mp3 -o 반주.mp3 --lyrics 가사.txt --video 연습.mp4
+
+# 발음·번역도 표시하고, 깨끗한 리드 보컬 정렬을 위해 가라오케 모델 사용
+uv run thebooth make 곡.mp3 -m melband-roformer-karaoke -o 반주.mp3 \
+  --lyrics 가사.txt --lyrics-extra 보조.txt --lyrics-lang ja --video 연습.mp4
+
+# Aegisub에서 연습.ass를 편집한 뒤, 정렬·분리 없이 다시 렌더
+uv run thebooth video --ass 연습.ass --audio 반주.mp3 -o 수정영상.mp4
+```
+
+Aegisub로 고친 뒤에는 `make`가 아닌 `video` 명령으로 다시 렌더한다. `make`를 다시 실행하면
+기존 ASS가 새로 생성할 내용과 다를 때 날짜·시간이 붙은 `.ass.bak`으로 백업한 뒤 새 ASS를 만든다.
+
+정렬은 CUDA가 있으면 CUDA, 없으면 CPU에서 실행한다. Whisper의 MPS sparse 연산 문제로 MPS는 쓰지 않는다.
+CPU 정렬은 오래 걸릴 수 있으며 같은 음원·분리 모델·가사·언어의 정렬은 로컬 캐시에서 재사용한다.
+키 변경은 정렬 타이밍을 바꾸지 않는다. 반주기에서 MP4가 재생되는지는 아직 확인하지 않았다.
+
+보조 파일은 **단위 사이에 빈 줄을 넣고**, 각 단위에 원문, 발음, 번역을 차례로 쓴다. 번역을 생략해 두 줄만 써도 된다.
+섹션 표시는 `[Verse 1]`처럼 대괄호로 둘러싸인 줄만 제거한다. `Verse 1`처럼 대괄호가 없으면
+섹션 표시가 아니라 내용으로 간주하므로 제거하거나 대괄호를 붙여야 한다. 줄 안의 짧은 각주
+(`[1]`, `[a]`, `[*A]`, `[주 1]`, `［1］` 등 대괄호 안 10자 이하)는 제거한다.
+예를 들어 직접 만든 가사 파일과 보조 파일이 다음과 같으면:
+
+```text
+가사.txt                  보조.txt
+星が                      [Verse 1]
+光る                      星ほしが光ひかる[1]
+                          호시가 히카루
+                          별이 빛나
+```
+
+표시는 가사 파일의 원문을 사용한다. 보조 원문에 끼어든 가나 루비는 원문 글자의 읽기 길이로 사용해
+한글 발음 채움 시각을 맞춘다. 가사의 연속 줄을 이어 짝짓고 보조 원문에서 남는 글자는 한자 뒤의
+가나 루비, 공백, 문장부호와 기호만 허용한다. 짝짓기에는 반각·전각 차이를 정규화하지만 화면에는 원래 글자를 쓴다.
+단, 가사에 없는 장음 기호 `ー`는 한자 뒤 루비 범위에서만 허용한다.
+예를 들어 직접 지은 보조 원문 `星あよ`와 가사 `星よ`를 비교하면 빠진 `あ`를 루비로 간주할 수 있다.
+한자 바로 뒤에서 빠진 가나는 표기만으로 루비와 구분할 수 없어 검출되지 않을 수 있다. 영상에서 일본어 줄이
+빠져 보이면 가사 파일을 확인한다.
+짝이 없거나 어느 쪽이 남으면 가사 내용 없이 `보조 파일 2번째 단위와 가사 3번째 줄이 맞지 않음`처럼
+위치를 알려준다. 원문에 빠진 글자가 있으면
+`보조 파일 2번째 단위에 가사 파일에 없는 글자가 있음(가사 3번째 줄 부근)`처럼 표시한다.
+단위 사이의 빈 줄을 빼먹으면 형식 오류가 날 수 있다.
+
+ffmpeg는 PATH에서 자동 탐색하지 않는다. macOS arm64는 위 manifest 도구를 설치한다. Windows에서는
+libass와 libx264가 포함된 ffmpeg 실행 파일을 직접 준비해 환경변수로 지정한다(PowerShell 예):
+
+```powershell
+$env:THEBOOTH_FFMPEG = "C:\tools\ffmpeg\bin\ffmpeg.exe"
+uv run thebooth make song.mp3 -o mr.mp3 --lyrics lyrics.txt --video practice.mp4
+```
+
+manifest의 macOS ffmpeg는 FFmpeg 9.0.2 + libass·libx264가 포함된 Martin Riedl 정적 **GPLv3 빌드**다.
+다른 사람에게 배포할 때는 해당 GPLv3의 소스 제공 의무를 지켜야 한다. 지정한 ffmpeg에 `ass` 필터가 없으면
+렌더 전에 오류가 난다.
 
 ### 모델
 
@@ -49,6 +118,8 @@ uv run thebooth make 곡.mp3 -m melband-roformer-karaoke --guide --pitch rmvpe -
 | `melband-roformer` | 보컬 분리 | 913MB | 간주 구간에 보컬로 새는 소리가 거의 없다 | MIT |
 | `melband-roformer-karaoke` | 보컬 분리 | 1.7GB | **가라오케 모드** — 리드 보컬만 빼고 코러스·백보컬은 MR에 남긴다. 느림 | 명시 없음 (개인 사용 기준) |
 | `rmvpe` | 음높이 추출 | 181MB | `--pitch rmvpe`로 선택 | MIT |
+| `whisper-large-v3` | 가사 정렬 | 3.09GB | CPU 또는 CUDA | MIT |
+| `ffmpeg-macos-arm64` | 영상 도구 | 28.4MB | macOS arm64, libass·libx264 | GPLv3 |
 
 RoFormer 모델 코드는 `bs-roformer==0.3.10`(MIT)에 고정돼 있다. 이후 버전은 구조가 바뀌어 이 체크포인트들이 로드되지 않는다.
 기본 FCPE 가중치는 공식 pip 배포본 `torchfcpe==0.0.4`에 동봉돼 모델 다운로드 규칙의 예외로 사용한다.
@@ -62,7 +133,7 @@ RoFormer 모델 코드는 `bs-roformer==0.3.10`(MIT)에 고정돼 있다. 이후
 | 용도 | macOS | Windows |
 |------|-------|---------|
 | 모델 | `~/Library/Application Support/thebooth/models` | `%LOCALAPPDATA%\thebooth\models` |
-| 분리 결과·음표 캐시 | `~/Library/Caches/thebooth` | `%LOCALAPPDATA%\thebooth\Cache` |
+| 분리 결과·음표·정렬 캐시 | `~/Library/Caches/thebooth` | `%LOCALAPPDATA%\thebooth\Cache` |
 
 분리 결과는 입력 파일 내용(sha256)과 모델 가중치 기준으로 캐시돼, 같은 곡의 키만 바꿀 때는 재분리하지 않는다.
 가이드 음표도 분리 모델과 추출기별로 캐시돼 키나 가이드 음량만 바꿀 때 재추출하지 않는다.

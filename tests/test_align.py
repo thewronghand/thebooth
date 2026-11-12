@@ -1,0 +1,273 @@
+import base64
+import gzip
+import re
+import sys
+import types
+import warnings
+from pathlib import Path
+from typing import Protocol, cast
+
+import numpy as np
+import pytest
+import torch
+
+from tests.test_pipeline import FakeSeparator, _song
+from thebooth import align, audio, models, paths, pipeline
+
+
+class _Dimensions(Protocol):
+    n_text_layer: int
+    n_text_head: int
+
+
+class _WhisperModel(Protocol):
+    dims: _Dimensions
+    alignment_heads: torch.Tensor
+
+
+def test_alignment_loads_explicit_path_and_uses_cpu(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkpoint = tmp_path / "large-v3.pt"
+    captured: dict[str, object] = {}
+    word = types.SimpleNamespace(word="そら", start=1.0, end=1.5, probability=0.8)
+    result = types.SimpleNamespace(segments=[types.SimpleNamespace(words=[word])])
+
+    class Model:
+        def set_alignment_heads(self, heads: bytes) -> None:
+            captured["heads"] = heads
+
+        def to(self, device: str) -> "Model":
+            captured["moved_to"] = device
+            return self
+
+        def align(self, waveform: np.ndarray, text: str, **options: object) -> object:
+            captured.update(waveform=waveform, text=text, options=options)
+            warnings.warn("そら", stacklevel=1)
+            return result
+
+    def load_model(path: str, *, device: str) -> Model:
+        captured.update(path=path, device=device)
+        return Model()
+
+    module = types.ModuleType("stable_whisper")
+    module.load_model = load_model  # type: ignore[attr-defined]
+    whisper = types.ModuleType("whisper")
+    whisper._ALIGNMENT_HEADS = {"large-v3": b"v3-heads"}  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "stable_whisper", module)
+    monkeypatch.setitem(sys.modules, "whisper", whisper)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(align, "require_ready", lambda _root: checkpoint)
+    run, device = align.aligner_for(tmp_path)
+    vocals = np.full((2, audio.SAMPLE_RATE), 1.5, dtype=np.float32)
+    aligned = run(vocals, ["そら"], "ja")
+    assert device == "cpu" and captured["path"] == str(checkpoint)
+    assert captured["heads"] == b"v3-heads" and captured["moved_to"] == "cpu"
+    assert aligned == [[align.Word("そら", 1, 1.5, 0.8)]]
+    assert captured["text"] == "そら"
+    assert captured["options"] == {"language": "ja", "original_split": True, "verbose": False}
+    waveform = captured["waveform"]
+    assert isinstance(waveform, np.ndarray) and waveform.shape == (16000,)
+    assert np.abs(waveform).max() == pytest.approx(0.9, abs=1e-5)
+    assert "そら" not in capsys.readouterr().err
+
+
+def test_alignment_result_line_count(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    class Model:
+        def set_alignment_heads(self, _heads: bytes) -> None:
+            pass
+
+        def to(self, _device: str) -> "Model":
+            return self
+
+        def align(self, *_args: object, **_kwargs: object) -> object:
+            return types.SimpleNamespace(segments=[])
+
+    module = types.ModuleType("stable_whisper")
+    module.load_model = lambda *_args, **_kwargs: Model()  # type: ignore[attr-defined]
+    whisper = types.ModuleType("whisper")
+    whisper._ALIGNMENT_HEADS = {"large-v3": b"v3-heads"}  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "stable_whisper", module)
+    monkeypatch.setitem(sys.modules, "whisper", whisper)
+    monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
+    run, _ = align.aligner_for(tmp_path)
+    with pytest.raises(ValueError, match="줄 수"):
+        run(np.zeros((2, audio.SAMPLE_RATE), dtype=np.float32), ["そら"], "ja")
+
+
+@pytest.mark.slow
+def test_real_whisper_loads_from_manifest_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    if not models.is_installed(models.get_spec(align.MODEL_ID), paths.models_dir()):
+        pytest.skip("whisper-large-v3 미설치 — `thebooth models pull whisper-large-v3`")
+    checkpoint = align.require_ready(paths.models_dir())
+    assert (
+        checkpoint
+        == models.model_path(models.get_spec(align.MODEL_ID), paths.models_dir()) / "large-v3.pt"
+    )
+    import stable_whisper
+    import whisper
+
+    original_load = stable_whisper.load_model
+    loaded: list[object] = []
+
+    def capture(*args: object, **kwargs: object) -> object:
+        model = original_load(*args, **kwargs)
+        loaded.append(model)
+        return model
+
+    monkeypatch.setattr(stable_whisper, "load_model", capture)
+    extractor, device = align.aligner_for(paths.models_dir())
+    assert callable(extractor) and device in ("cpu", "cuda")
+    assert len(loaded) == 1
+    model = cast(_WhisperModel, loaded[0])
+    dimensions = model.dims
+    heads = model.alignment_heads.to_dense().cpu().numpy()
+    expected = np.frombuffer(
+        gzip.decompress(base64.b85decode(whisper._ALIGNMENT_HEADS["large-v3"])), dtype=bool
+    ).reshape(dimensions.n_text_layer, dimensions.n_text_head)
+    np.testing.assert_array_equal(heads, expected)
+
+
+def _fake_model(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    words: list[tuple[str, float, float]],
+    messages: list[str],
+) -> align.Aligner:
+    class Model:
+        def set_alignment_heads(self, _heads: bytes) -> None:
+            pass
+
+        def to(self, _device: str) -> "Model":
+            return self
+
+        def align(self, *_args: object, **_kwargs: object) -> object:
+            for message in messages:
+                warnings.warn(message, stacklevel=1)
+            items = [
+                types.SimpleNamespace(word=text, start=start, end=end, probability=0.8)
+                for text, start, end in words
+            ]
+            return types.SimpleNamespace(segments=[types.SimpleNamespace(words=items)])
+
+    stable = types.ModuleType("stable_whisper")
+    stable.load_model = lambda *_args, **_kwargs: Model()  # type: ignore[attr-defined]
+    whisper = types.ModuleType("whisper")
+    whisper._ALIGNMENT_HEADS = {"large-v3": b"heads"}  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "stable_whisper", stable)
+    monkeypatch.setitem(sys.modules, "whisper", whisper)
+    monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    return align.aligner_for(tmp_path)[0]
+
+
+@pytest.mark.parametrize("kind", ["Alignment aborted", "Failed to align text"])
+def test_failure_warning_count_hides_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    run = _fake_model(monkeypatch, tmp_path, [("あ", 1, 2)], [kind + " secret", kind + " secret"])
+    with pytest.raises(ValueError) as error:
+        run(np.zeros((2, 441), dtype=np.float32), ["あ"], "ja")
+    assert "경고 2건" in str(error.value)
+    assert "가사 파일이 노래와 맞는지 확인" in str(error.value)
+    assert "secret" not in str(error.value) and "secret" not in capsys.readouterr().err
+    monkeypatch.setattr(pipeline, "validate_lyrics_language", lambda language: language)
+    lyric_path = tmp_path / "lyrics.txt"
+    lyric_path.write_text("あ", encoding="utf-8")
+    with pytest.raises(ValueError, match="경고 2건"):
+        pipeline.make(
+            _song(tmp_path),
+            tmp_path / "mr.mp3",
+            0,
+            models_root=tmp_path / "models",
+            cache_root=tmp_path / "cache",
+            separator_factory=FakeSeparator().factory,
+            lyrics=lyric_path,
+            video_output=tmp_path / "video.mp4",
+            aligner_factory=lambda: (run, "fake"),
+            video_renderer=lambda *_args: None,
+        )
+    assert not list((tmp_path / "cache" / "alignment").rglob("*.json"))
+
+
+def test_short_word_threshold_and_boundary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    samples = [("あ", float(i), float(i) + (0.01 if i == 0 else 0.02)) for i in range(10)]
+    run = _fake_model(monkeypatch, tmp_path, samples, [])
+    assert len(run(np.zeros((2, 441), dtype=np.float32), ["あ" * 10], "ja")[0]) == 10
+    run = _fake_model(monkeypatch, tmp_path, samples[:5], [])
+    with pytest.raises(ValueError, match="20ms 미만 단어 1/5개.*가사 파일이 노래와 맞는지 확인"):
+        run(np.zeros((2, 441), dtype=np.float32), ["あ" * 5], "ja")
+
+
+def test_alignment_exception_includes_class_but_not_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import traceback
+
+    class Model:
+        def set_alignment_heads(self, _heads: bytes) -> None:
+            pass
+
+        def to(self, _device: str) -> "Model":
+            return self
+
+        def align(self, *_args: object, **_kwargs: object) -> object:
+            raise RuntimeError("private invented text")
+
+    stable = types.ModuleType("stable_whisper")
+    stable.load_model = lambda *_args, **_kwargs: Model()  # type: ignore[attr-defined]
+    whisper = types.ModuleType("whisper")
+    whisper._ALIGNMENT_HEADS = {"large-v3": b"heads"}  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "stable_whisper", stable)
+    monkeypatch.setitem(sys.modules, "whisper", whisper)
+    monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
+    run, _ = align.aligner_for(tmp_path)
+    with pytest.raises(ValueError, match="RuntimeError") as error:
+        run(np.zeros((2, 441), dtype=np.float32), ["そら"], "ja")
+    assert "private invented text" not in str(error.value)
+    assert "private invented text" not in "".join(traceback.format_exception(error.value))
+
+
+def test_corrupt_checkpoint_reports_repull(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    checkpoint = tmp_path / "large-v3.pt"
+    checkpoint.write_bytes(b"invalid checkpoint")
+    monkeypatch.setattr(align, "require_ready", lambda _root: checkpoint)
+    with pytest.raises(ValueError) as error:
+        align.aligner_for(tmp_path)
+    message = str(error.value)
+    assert "모델 파일을 읽지 못했습니다(" in message
+    assert re.search(r"모델 파일을 읽지 못했습니다\([A-Za-z_][A-Za-z0-9_]*\)", message)
+    assert "모델 폴더를 지우고 `thebooth models pull whisper-large-v3`로 다시 받으세요" in message
+    assert "invalid checkpoint" not in message
+
+
+@pytest.mark.parametrize("stage", ["set_alignment_heads", "to"])
+def test_model_initialization_errors_are_sanitized(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stage: str
+) -> None:
+    import traceback
+
+    class Model:
+        def set_alignment_heads(self, _heads: bytes) -> None:
+            if stage == "set_alignment_heads":
+                raise RuntimeError("private invented text")
+
+        def to(self, _device: str) -> "Model":
+            if stage == "to":
+                raise RuntimeError("private invented text")
+            return self
+
+    stable = types.ModuleType("stable_whisper")
+    stable.load_model = lambda *_args, **_kwargs: Model()  # type: ignore[attr-defined]
+    whisper = types.ModuleType("whisper")
+    whisper._ALIGNMENT_HEADS = {"large-v3": b"heads"}  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "stable_whisper", stable)
+    monkeypatch.setitem(sys.modules, "whisper", whisper)
+    monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
+    with pytest.raises(ValueError) as error:
+        align.aligner_for(tmp_path)
+    message = str(error.value)
+    assert "모델 파일을 읽지 못했습니다(RuntimeError)" in message
+    assert "thebooth models pull whisper-large-v3" in message
+    assert "\n" not in message and "private invented text" not in message
+    assert "private invented text" not in "".join(traceback.format_exception(error.value))
