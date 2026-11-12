@@ -20,3 +20,12 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+
+# Electron app
+app/node_modules/
+app/out/
+app/dist/
+app/coverage/
+
+# pnpm cache created in the repository on some systems
+/.pnpm-store/

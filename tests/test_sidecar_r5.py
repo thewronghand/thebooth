@@ -261,3 +261,97 @@ def test_pipeline_starts_render_once(
     render_stages = [stage for stage in reporter.stages if stage[0] == "render"]
     assert render_stages.count(("render", None)) == 1
     assert len(render_stages) == (1 if injected_renderer else 2)
+
+
+def test_pipeline_reports_alignment_stage_on_cache_hit(tmp_path: Path) -> None:
+    song = _song(tmp_path)
+    lyric = tmp_path / "lyrics.txt"
+    lyric.write_text("synthetic\n", encoding="utf-8")
+    separator, aligner = FakeSeparator(), FakeAligner()
+
+    def run(reporter: RecordingProgress) -> pipeline.MakeResult:
+        return pipeline.make(
+            song,
+            tmp_path / "out.mp3",
+            0,
+            models_root=tmp_path / "models",
+            cache_root=tmp_path / "cache",
+            separator_factory=separator.factory,
+            lyrics=lyric,
+            video_output=tmp_path / "out.mp4",
+            aligner_factory=aligner.factory,
+            video_renderer=lambda *_args: None,
+            progress=reporter,
+        )
+
+    first_progress, cached_progress = RecordingProgress(), RecordingProgress()
+    first, cached = run(first_progress), run(cached_progress)
+    assert not first.alignment_cache_hit and cached.alignment_cache_hit
+    assert separator.calls == aligner.calls == 1
+    assert [stage for stage, _ in first_progress.stages] == [
+        "load",
+        "separate",
+        "write",
+        "align",
+        "write",
+        "render",
+    ]
+    assert [stage for stage, _ in cached_progress.stages] == [
+        "load",
+        "write",
+        "align",
+        "write",
+        "render",
+    ]
+
+
+class _OrderedProgress(RecordingProgress):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple[str, str]] = []
+
+    def stage(self, name: str, total: int | None = None) -> None:
+        super().stage(name, total)
+        self.calls.append(("stage", name))
+
+    def message(self, text: str) -> None:
+        self.calls.append(("message", text))
+
+
+@pytest.mark.parametrize("injected_renderer", [True, False])
+def test_render_message_follows_render_stage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, injected_renderer: bool
+) -> None:
+    # 사이드카는 단계가 바뀌면 message를 비우므로, 렌더 안내는 render 단계 진입 뒤에 와야 남는다.
+    from thebooth import video
+
+    lyric = tmp_path / "lyrics.txt"
+    lyric.write_text("synthetic\n", encoding="utf-8")
+    separator, aligner, reporter = FakeSeparator(), FakeAligner(), _OrderedProgress()
+    monkeypatch.setattr(tools, "ffmpeg_path", lambda _root: tmp_path / "ffmpeg")
+    monkeypatch.setattr(tools, "check_ass", lambda _path: None)
+
+    def popen(args: list[str], **kwargs: Any) -> FakeProcess:
+        return FakeProcess(args, stderr=kwargs["stderr"], progress="out_time_us=250000\n")
+
+    def fake_render(_ass: Path, _sound: Path, output: Path) -> None:
+        output.write_bytes(b"fake video")
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    renderer: Callable[[Path, Path, Path], None] | None = fake_render if injected_renderer else None
+    pipeline.make(
+        _song(tmp_path),
+        tmp_path / "out.mp3",
+        0,
+        models_root=tmp_path / "models",
+        cache_root=tmp_path / "cache",
+        separator_factory=separator.factory,
+        lyrics=lyric,
+        video_output=tmp_path / "out.mp4",
+        aligner_factory=aligner.factory,
+        video_renderer=renderer,
+        progress=reporter,
+    )
+    first_render = reporter.calls.index(("stage", "render"))
+    assert reporter.calls.count(("message", video.RENDER_MESSAGE)) == 1
+    assert reporter.calls.index(("message", video.RENDER_MESSAGE)) > first_render

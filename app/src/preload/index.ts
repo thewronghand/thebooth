@@ -1,0 +1,18 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { SidecarState, TheboothApi } from '@shared/ipc'
+
+const api: TheboothApi = {
+  getSidecar: () => ipcRenderer.invoke('sidecar:get'),
+  onSidecar(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, state: SidecarState) => callback(state)
+    ipcRenderer.on('sidecar:state', listener)
+    return () => ipcRenderer.removeListener('sidecar:state', listener)
+  },
+  restartSidecar: () => ipcRenderer.invoke('sidecar:restart'),
+  openFile: (options) => ipcRenderer.invoke('file:open', options),
+  saveFile: (options) => ipcRenderer.invoke('file:save', options),
+  showInFolder: (path) => ipcRenderer.invoke('file:show', path),
+  pathForFile: (file) => webUtils.getPathForFile(file)
+}
+
+contextBridge.exposeInMainWorld('thebooth', api)

@@ -98,6 +98,8 @@ class _JobProgress:
     def stage(self, name: str, total: int | None = None) -> None:
         with self.queue.condition:
             self.queue._flush_progress(self.job)
+            if self.job.stage != name:
+                self.job.message = None
             self.job.stage = name
             self.job.total = total if total is not None and total > 0 else None
             self.job.progress = 0.0 if self.job.total is not None else None
@@ -194,6 +196,11 @@ class JobQueue:
         with self.condition:
             job = self._jobs.get(job_id)
             return self._snapshot(job) if job is not None else None
+
+    def snapshot_with_sequence(self, job_id: str) -> tuple[dict[str, Any], int] | None:
+        with self.condition:
+            job = self._jobs.get(job_id)
+            return (self._snapshot(job), job.next_event - 1) if job is not None else None
 
     def recent(self) -> list[dict[str, Any]]:
         with self.condition:

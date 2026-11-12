@@ -219,19 +219,14 @@ def test_make_events_result_and_resume(tmp_path: Path) -> None:
         assert render_calls == [tmp_path / "out.mp4"]
         stream = client.get(f"/jobs/{job_id}/events", params={"token": TOKEN})
         events = parse_sse(stream.text)
-        names = [item["event"] for item in events]
-        assert names[0] == "status" and "progress" in names and names[-1] == "done"
-        numbered = [item for item in events if "id" in item]
-        ids = [int(item["id"]) for item in numbered]
-        assert ids == sorted(ids) and len(set(ids)) == len(ids)
-        cursor = ids[-2]
+        assert [item["event"] for item in events] == ["status", "done"]
+        assert events[0]["data"]["status"] == "done"
+        assert events[0]["id"] == events[-1]["id"]
         resumed = client.get(
-            f"/jobs/{job_id}/events", headers={**HEADERS, "Last-Event-ID": str(cursor)}
+            f"/jobs/{job_id}/events", headers={**HEADERS, "Last-Event-ID": "invalid"}
         )
         resumed_events = parse_sse(resumed.text)
-        assert resumed_events[0]["event"] == "status"
-        assert [int(item["id"]) for item in resumed_events[1:]] == [ids[-1]]
-        assert resumed_events[-1]["event"] == "done"
+        assert resumed_events == events
         assert client.post(f"/jobs/{job_id}/cancel", headers=HEADERS).status_code == 409
 
 
@@ -455,7 +450,7 @@ def test_submit_while_stopping_returns_503(tmp_path: Path) -> None:
             assert response.json() == {"error": "서버가 종료 중입니다"}
 
 
-def test_sse_replays_available_events_after_history_truncation(tmp_path: Path) -> None:
+def test_sse_snapshot_does_not_replay_truncated_history(tmp_path: Path) -> None:
     from thebooth.jobs import EVENT_LIMIT
     from thebooth.progress import Progress
 
@@ -472,9 +467,64 @@ def test_sse_replays_available_events_after_history_truncation(tmp_path: Path) -
         assert len(expected) == EVENT_LIMIT and expected[0].id > 1
         response = client.get(f"/jobs/{job_id}/events", headers={**HEADERS, "Last-Event-ID": "1"})
         events = parse_sse(response.text)
-        assert events[0]["event"] == "status" and "id" not in events[0]
-        assert [int(event["id"]) for event in events[1:]] == [event.id for event in expected]
-        assert events[-1]["event"] == "done"
+        assert [event["event"] for event in events] == ["status", "done"]
+        assert int(events[0]["id"]) == expected[-1].id
+        assert events[-1]["id"] == events[0]["id"]
+
+
+def test_sse_running_snapshot_only_sends_new_events(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from thebooth.progress import Progress
+
+    started = threading.Event()
+    captured = threading.Event()
+    release = threading.Event()
+    try:
+        with client_for(tmp_path) as client:
+            jobs = client.app.state.jobs  # type: ignore[attr-defined]
+
+            def run(progress: Progress) -> None:
+                progress.stage("download", 100)
+                progress.advance(50)
+                started.set()
+                assert release.wait(5)
+                progress.advance(100)
+
+            job_id = jobs.submit("pull", run)
+            assert started.wait(5)
+            original = jobs.snapshot_with_sequence
+            captured_sequences: list[int] = []
+
+            def capture(target: str) -> Any:
+                result = original(target)
+                if result is not None:
+                    captured_sequences.append(result[1])
+                captured.set()
+                return result
+
+            monkeypatch.setattr(jobs, "snapshot_with_sequence", capture)
+
+            def release_after_snapshot() -> None:
+                captured.wait(5)
+                release.set()
+
+            thread = threading.Thread(target=release_after_snapshot)
+            thread.start()
+            response = client.get(
+                f"/jobs/{job_id}/events", headers={**HEADERS, "Last-Event-ID": "invalid"}
+            )
+            thread.join(5)
+            assert response.status_code == 200 and captured_sequences
+            events = parse_sse(response.text)
+            assert events[0]["event"] == "status"
+            assert events[0]["data"]["status"] == "running"
+            assert events[0]["data"]["progress"] == 0.5
+            assert int(events[0]["id"]) == captured_sequences[0]
+            assert all(int(event["id"]) > captured_sequences[0] for event in events[1:])
+            assert events[-1]["event"] == "done"
+    finally:
+        release.set()
 
 
 def test_cancel_during_mp3_writes_reports_both_outputs(
@@ -516,10 +566,7 @@ def test_cancel_during_mp3_writes_reports_both_outputs(
             assert out.is_file() and vocals.is_file()
             events = parse_sse(client.get(f"/jobs/{job}/events", headers=HEADERS).text)
             assert events[-1]["data"]["partial"] == snapshot["partial"]
-            assert any(
-                event["event"] == "message" and event["data"]["cancel_requested"]
-                for event in events
-            )
+            assert events[0]["data"]["cancel_requested"] is True
     finally:
         release.set()
 
