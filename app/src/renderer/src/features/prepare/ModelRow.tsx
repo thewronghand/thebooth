@@ -74,7 +74,6 @@ export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Pr
           <p className="mt-3 text-xs text-slate-500">{formatSize(model.size)} · 라이선스: {model.license}</p>
         </div>
         <div className="shrink-0 text-sm">
-          {status === 'unsupported' && <span className="text-slate-500">이 컴퓨터에서는 쓸 수 없음</span>}
           {status === 'installed' && <span className="font-medium text-emerald-700">설치됨</span>}
           {status === 'done' && <span className="font-medium text-emerald-700">받기 완료</span>}
           {status === 'requesting' && <span className="text-slate-500">받기 요청 중…</span>}
@@ -100,7 +99,7 @@ export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Pr
       {canPullModel(status, jobId, verification, revision) && (
         <div className="mt-4"><Button size="small" aria-label={`${model.id} ${status === 'available' ? '받기' : '다시 받기'}`} onClick={() => void pull()}>{status === 'available' ? '받기' : '다시 받기'}</Button></div>
       )}
-      {working && status !== 'unsupported' && (
+      {working && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button size="small" variant="danger" appearance="outlined" aria-label={`${model.id} 취소`} disabled={cancelling} onClick={() => void cancel()}>{cancelling ? '취소하는 중…' : '취소'}</Button>
           <span className="text-xs text-slate-500">취소해도 받은 부분은 다음에 이어받을 수 있습니다.</span>

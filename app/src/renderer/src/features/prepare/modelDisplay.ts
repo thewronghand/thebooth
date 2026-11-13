@@ -1,6 +1,10 @@
 import type { Model } from '@/lib/api'
 import type { JobEventsState } from '@/lib/jobEvents'
 
+export function supportedModels(models: Model[]): Model[] {
+  return models.filter((model) => model.supported)
+}
+
 export function formatSize(bytes: number): string {
   const size = Math.max(0, bytes)
   if (size >= 1_000_000_000) {
@@ -26,7 +30,7 @@ export function purposeLabel(purpose: string): string {
 }
 
 export type ModelDisplayState =
-  | 'unsupported' | 'installed' | 'available' | 'requesting' | 'connecting'
+  | 'installed' | 'available' | 'requesting' | 'connecting'
   | 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'connection-error'
 
 export function modelDisplayState(
@@ -35,7 +39,6 @@ export function modelDisplayState(
   job: JobEventsState,
   requesting: boolean
 ): ModelDisplayState {
-  if (!model.supported) return 'unsupported'
   if (requesting) return 'requesting'
   if (jobId) {
     if (job.error) return 'connection-error'

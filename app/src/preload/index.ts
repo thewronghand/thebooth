@@ -1,7 +1,16 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { SidecarState, TheboothApi } from '@shared/ipc'
+import type { RuntimeState, SidecarState, TheboothApi } from '@shared/ipc'
 
 const api: TheboothApi = {
+  getRuntime: () => ipcRenderer.invoke('runtime:get'),
+  onRuntime(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, state: RuntimeState) => callback(state)
+    ipcRenderer.on('runtime:state', listener)
+    return () => ipcRenderer.removeListener('runtime:state', listener)
+  },
+  retryRuntime: () => ipcRenderer.invoke('runtime:retry'),
+  cancelRuntime: () => ipcRenderer.invoke('runtime:cancel'),
+  rebuildRuntime: () => ipcRenderer.invoke('runtime:rebuild'),
   getSidecar: () => ipcRenderer.invoke('sidecar:get'),
   onSidecar(callback) {
     const listener = (_event: Electron.IpcRendererEvent, state: SidecarState) => callback(state)

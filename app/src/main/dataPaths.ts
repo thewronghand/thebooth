@@ -1,0 +1,41 @@
+import { posix, win32 } from 'node:path'
+
+// Windows에서는 TS가 선택한 LocalAppData를 하위 Python의 platformdirs override에도 전달한다.
+export function dataRoot(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
+  if (platform === 'darwin') {
+    const xdg = env.XDG_DATA_HOME
+    const userHome = env.HOME && posix.isAbsolute(env.HOME) ? env.HOME : home
+    const base = xdg && posix.isAbsolute(xdg) ? xdg : posix.join(userHome, 'Library', 'Application Support')
+    return posix.join(base, 'thebooth')
+  }
+  if (platform === 'win32') {
+    const override = env.WIN_PD_OVERRIDE_LOCAL_APPDATA?.trim()
+    const fullyQualified = (path: string | undefined): path is string =>
+      !!path && /^(?:[a-zA-Z]:\\|\\\\[^\\]+\\[^\\]+)/.test(path.replaceAll('/', '\\'))
+    const base = fullyQualified(override) ? override
+      : fullyQualified(env.LOCALAPPDATA) ? env.LOCALAPPDATA
+        : win32.join(home, 'AppData', 'Local')
+    return win32.join(base, 'thebooth')
+  }
+  throw new Error('지원하지 않는 운영체제입니다.')
+}
+
+export function cacheRoot(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
+  if (platform === 'darwin') {
+    const userHome = env.HOME && posix.isAbsolute(env.HOME) ? env.HOME : home
+    const base = env.XDG_CACHE_HOME && posix.isAbsolute(env.XDG_CACHE_HOME)
+      ? env.XDG_CACHE_HOME : posix.join(userHome, 'Library', 'Caches')
+    return posix.join(base, 'thebooth')
+  }
+  if (platform === 'win32') return win32.join(dataRoot(platform, env, home), 'Cache')
+  throw new Error('지원하지 않는 운영체제입니다.')
+}
+
+export function platformdirsEnv(platform: NodeJS.Platform, root: string): NodeJS.ProcessEnv {
+  return platform === 'win32' ? { WIN_PD_OVERRIDE_LOCAL_APPDATA: win32.dirname(root) } : {}
+}
+
+export function electronDataPath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
+  const path = platform === 'win32' ? win32 : posix
+  return path.join(dataRoot(platform, env, home), 'electron')
+}

@@ -25,6 +25,7 @@ __pycache__/
 app/node_modules/
 app/out/
 app/dist/
+app/build/uv/
 app/coverage/
 
 # pnpm cache created in the repository on some systems

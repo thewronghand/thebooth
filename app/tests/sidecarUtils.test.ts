@@ -18,7 +18,12 @@ describe('사이드카 시작 응답', () => {
 describe('사이드카 실행 설정', () => {
   it('렌더러 URL에서 정확한 출처를 계산한다', () => {
     expect(rendererOrigin('http://127.0.0.1:5173/page?x=1')).toBe('http://127.0.0.1:5173')
+    expect(rendererOrigin('app://thebooth/index.html')).toBe('app://thebooth')
     expect(() => rendererOrigin('file:///index.html')).toThrow()
+    expect(() => rendererOrigin('app://other/index.html')).toThrow()
+    expect(() => rendererOrigin('app://thebooth:123/index.html')).toThrow()
+    expect(() => rendererOrigin('app://user@thebooth/index.html')).toThrow()
+    expect(() => rendererOrigin('data:text/html,hello')).toThrow()
   })
   it('운영체제에 맞는 프로세스 트리 종료 명령을 고른다', () => {
     expect(treeKillCommand('darwin', 123)).toEqual({ kind: 'process-group', pid: -123, signal: 'SIGKILL' })

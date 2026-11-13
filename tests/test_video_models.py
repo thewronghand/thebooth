@@ -49,6 +49,16 @@ def test_manifest_pinned() -> None:
     assert ffmpeg.files[0].extract == models.ExtractedFile(
         "ffmpeg", "2e11c6f90993cdb79fff84d3f90044d28316b310e75b3e030cfc9a54f2c9d384"
     )
+    windows = models.get_spec("ffmpeg-windows-x64")
+    assert windows.platform == "win32-x86_64"
+    assert windows.files[0].size == 114768076
+    assert (
+        windows.files[0].sha256
+        == "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
+    )
+    assert windows.files[0].extract == models.ExtractedFile(
+        "ffmpeg.exe", "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec"
+    )
 
 
 def test_zip_download_extract_and_install(file_server: FileServer, tmp_path: Path) -> None:
@@ -64,6 +74,23 @@ def test_zip_download_extract_and_install(file_server: FileServer, tmp_path: Pat
     assert models.is_installed(spec, tmp_path)
     assert len(file_server.range_headers) == 1
     assert not list(folder.glob("*.tmp"))
+
+
+def test_windows_ffmpeg_nested_zip_extract(file_server: FileServer, tmp_path: Path) -> None:
+    data = b"windows executable"
+    body = _zip({"ffmpeg-9.0.2-essentials_build/bin/ffmpeg.exe": data})
+    file_server.files["ffmpeg.zip"] = body
+    file = models.ModelFile(
+        "ffmpeg.zip",
+        file_server.url("ffmpeg.zip"),
+        len(body),
+        hashlib.sha256(body).hexdigest(),
+        models.ExtractedFile("ffmpeg.exe", hashlib.sha256(data).hexdigest()),
+    )
+    spec = models.ModelSpec("ffmpeg-windows-x64", "ffmpeg", "tool", "test", "GPL", (file,))
+    folder = models.pull(spec, tmp_path)
+    assert (folder / "ffmpeg.exe").read_bytes() == data
+    assert models.is_installed(spec, tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -115,6 +142,9 @@ def test_ffmpeg_missing_instructions(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     with pytest.raises(models.ModelNotInstalledError, match="models pull ffmpeg-macos-arm64"):
         tools.ffmpeg_path(tmp_path)
     monkeypatch.setattr(models, "current_platform", lambda: "win32-x86_64")
+    with pytest.raises(models.ModelNotInstalledError, match="models pull ffmpeg-windows-x64"):
+        tools.ffmpeg_path(tmp_path)
+    monkeypatch.setattr(models, "current_platform", lambda: "fake-unknown")
     with pytest.raises(models.ModelNotInstalledError, match="THEBOOTH_FFMPEG"):
         tools.ffmpeg_path(tmp_path)
 

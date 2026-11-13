@@ -108,6 +108,54 @@ def test_auth_cors_and_short_token(tmp_path: Path, monkeypatch: pytest.MonkeyPat
             server.allowed_origins(invalid_origin)
 
 
+def test_packaged_origin_preflight_request_and_sse(tmp_path: Path) -> None:
+    origin = "app://thebooth"
+    assert server.allowed_origins(f"  {origin}  ") == [origin]
+    with client_for(tmp_path, origins=server.allowed_origins(origin)) as client:
+        preflight = client.options(
+            "/health",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "Authorization",
+            },
+        )
+        assert preflight.status_code == 204
+        assert preflight.headers["access-control-allow-origin"] == origin
+        assert "Authorization" in preflight.headers["access-control-allow-headers"]
+        response = client.get("/health", headers={**HEADERS, "Origin": origin})
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == origin
+        jobs = client.app.state.jobs  # type: ignore[attr-defined]
+        job_id = jobs.submit("pull", lambda _progress: None)
+        wait_for(client, job_id, "done")
+        stream = client.get(
+            f"/jobs/{job_id}/events", params={"token": TOKEN}, headers={"Origin": origin}
+        )
+        assert stream.status_code == 200
+        assert stream.headers["content-type"].startswith("text/event-stream")
+        assert stream.headers["access-control-allow-origin"] == origin
+        assert [item["event"] for item in parse_sse(stream.text)] == ["status", "done"]
+        denied = client.get("/health", headers={**HEADERS, "Origin": "app://other"})
+        assert "access-control-allow-origin" not in denied.headers
+
+
+@pytest.mark.parametrize(
+    ("platform", "expected"),
+    [("darwin-arm64", "ffmpeg-macos-arm64"), ("win32-x86_64", "ffmpeg-windows-x64")],
+)
+def test_model_list_marks_only_platform_ffmpeg_supported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, expected: str
+) -> None:
+    monkeypatch.setattr(models, "current_platform", lambda: platform)
+    with client_for(tmp_path) as client:
+        listing = client.get("/models", headers=HEADERS).json()
+        supported = [
+            item["id"] for item in listing if item["arch"] == "ffmpeg" and item["supported"]
+        ]
+        assert supported == [expected]
+
+
 def test_models_and_preflight_do_not_enqueue(tmp_path: Path) -> None:
     song = _song(tmp_path)
     base = {"input_path": str(song), "output_path": str(tmp_path / "out.mp3")}

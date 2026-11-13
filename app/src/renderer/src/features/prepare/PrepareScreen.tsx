@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { createApi } from '@/lib/api'
 import { useModels } from '@/lib/modelsContext'
 import { ModelRow } from './ModelRow'
+import { supportedModels } from './modelDisplay'
 
 interface Props {
   baseUrl: string
@@ -14,11 +15,12 @@ interface Props {
 export function PrepareScreen({ baseUrl, token, jobs, onJob }: Props) {
   const api = useMemo(() => createApi({ baseUrl, token }), [baseUrl, token])
   const { models, error, revision, refresh } = useModels()
+  const visibleModels = models ? supportedModels(models) : null
 
   return (
     <section className="mt-8 space-y-6">
       <div>
-        <h2 className="text-2xl font-bold">준비</h2>
+        <h2 className="text-xl font-bold">모델</h2>
         <p className="mt-3 text-sm text-slate-600">모델은 한 번만 받으면 됩니다. 받은 모델은 CLI와 함께 씁니다.</p>
         <p className="mt-1 text-sm text-slate-500">기본 음높이 추출기 FCPE는 별도로 받을 필요가 없습니다.</p>
       </div>
@@ -28,8 +30,8 @@ export function PrepareScreen({ baseUrl, token, jobs, onJob }: Props) {
         </div>
       )}
       {!models && !error && <p className="text-sm text-slate-500" role="status">모델 목록을 불러오는 중…</p>}
-      {models && models.length === 0 && <p className="text-sm text-slate-500">받을 수 있는 모델이 없습니다.</p>}
-      {models && <div className="space-y-3">{models.map((model) => (
+      {visibleModels && visibleModels.length === 0 && <p className="text-sm text-slate-500">받을 수 있는 모델이 없습니다.</p>}
+      {visibleModels && <div className="space-y-3">{visibleModels.map((model) => (
         <ModelRow key={model.id} model={model} api={api} jobId={jobs[model.id]} onJob={onJob} onCompleted={refresh} revision={revision} />
       ))}</div>}
     </section>

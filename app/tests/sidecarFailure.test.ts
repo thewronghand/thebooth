@@ -19,6 +19,42 @@ afterEach(() => {
   spawnMock.mockReset()
 })
 
+it('주입된 실행 명령과 환경 및 패키징 출처를 사용한다', async () => {
+  const child = new FakeChild(70100)
+  spawnMock.mockReturnValue(child)
+  const manager = new SidecarManager({
+    launch: { command: '/custom/python', args: ['-m', 'server'], cwd: '/custom', env: { CUSTOM_VALUE: 'yes', THEBOOTH_ALLOWED_ORIGINS: 'null' } },
+    rendererUrl: 'app://thebooth/index.html'
+  })
+  await manager.restart()
+  expect(spawnMock).toHaveBeenCalledWith('/custom/python', ['-m', 'server'], expect.objectContaining({
+    cwd: '/custom',
+    env: expect.objectContaining({ CUSTOM_VALUE: 'yes', THEBOOTH_ALLOWED_ORIGINS: 'app://thebooth', THEBOOTH_TOKEN: expect.stringMatching(/^[a-f0-9]{64}$/) })
+  }))
+  child.emit('close', 0, null)
+  child.stdout.end(); child.stderr.end(); child.stdin.end()
+  await manager.stop()
+})
+
+it('패키징 사이드카에는 제거한 부모 환경변수를 복원하지 않는다', async () => {
+  const child = new FakeChild(70103)
+  spawnMock.mockReturnValue(child)
+  process.env.THEBOOTH_TEST_EXTERNAL = 'must-not-leak'
+  try {
+    const manager = new SidecarManager({
+      launch: { command: '/runtime/thebooth', args: ['serve'], cwd: '/runtime', env: { WIN_PD_OVERRIDE_LOCAL_APPDATA: 'C:\\Local' }, inheritEnv: false },
+      rendererUrl: 'app://thebooth/index.html'
+    })
+    await manager.restart()
+    const options = spawnMock.mock.calls[0][2] as { env: NodeJS.ProcessEnv }
+    expect(options.env.THEBOOTH_TEST_EXTERNAL).toBeUndefined()
+    expect(options.env.WIN_PD_OVERRIDE_LOCAL_APPDATA).toBe('C:\\Local')
+    child.emit('close', 0, null)
+    child.stdout.end(); child.stderr.end(); child.stdin.end()
+    await manager.stop()
+  } finally { delete process.env.THEBOOTH_TEST_EXTERNAL }
+})
+
 describe.skipIf(!['darwin', 'win32'].includes(process.platform))('사이드카 종료 실패', () => {
   it('강제 종료에 실패하면 실패 상태를 남기고 다음 재시작을 허용한다', async () => {
     const first = new FakeChild(70101)
@@ -37,7 +73,7 @@ describe.skipIf(!['darwin', 'win32'].includes(process.platform))('사이드카 �
       throw Object.assign(new Error('종료 실패'), { code: 'EPERM' })
     })
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('연결 실패')))
-    const manager = new SidecarManager({ cwd: '.', rendererUrl: 'http://127.0.0.1:5173', shutdownTimeoutMs: 1 })
+    const manager = new SidecarManager({ launch: { command: 'uv', args: ['run'], cwd: '.' }, rendererUrl: 'http://127.0.0.1:5173', shutdownTimeoutMs: 1 })
 
     await manager.restart()
     first.stdout.write('{"event":"ready","port":12345}\n')

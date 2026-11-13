@@ -2,16 +2,16 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import type { SidecarState } from '@shared/ipc'
-import { parseReadyLine, rendererOrigin, treeKillCommand } from './sidecarUtils'
+import { killTree } from './processTree'
+import { parseReadyLine, rendererOrigin } from './sidecarUtils'
 
 // 개발 환경의 첫 uv 동기화가 길면 이 제한을 넘을 수 있다.
 const STARTUP_TIMEOUT_MS = 60_000
 
 interface SidecarOptions {
-  cwd: string
+  launch: { command: string; args: string[]; cwd: string; env?: NodeJS.ProcessEnv; inheritEnv?: boolean }
   rendererUrl: string
   onState?: (state: SidecarState) => void
-  env?: NodeJS.ProcessEnv
   startupTimeoutMs?: number
   shutdownTimeoutMs?: number
 }
@@ -45,31 +45,6 @@ async function waitForExit(finished: Promise<ExitInfo>, timeoutMs: number): Prom
   } finally {
     clearTimeout(timer)
   }
-}
-
-async function killTree(pid: number): Promise<void> {
-  const command = treeKillCommand(process.platform, pid)
-  if (command.kind === 'process-group') {
-    try {
-      process.kill(command.pid, command.signal)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
-    }
-    return
-  }
-  const killer = spawn(command.command, command.args, { stdio: 'ignore', windowsHide: true })
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      killer.kill()
-      reject(new Error('프로세스 트리 종료 시간이 초과되었습니다.'))
-    }, 3_000)
-    killer.once('error', (error) => { clearTimeout(timer); reject(error) })
-    killer.once('close', (code) => {
-      clearTimeout(timer)
-      if (code === 0) resolve()
-      else reject(new Error('프로세스 트리 종료에 실패했습니다.'))
-    })
-  })
 }
 
 export class SidecarManager {
@@ -117,9 +92,10 @@ export class SidecarManager {
 
   private launch(): void {
     const token = randomBytes(32).toString('hex')
-    const child = spawn('uv', ['run', 'thebooth', 'serve', '--port', '0'], {
-      cwd: this.options.cwd,
-      env: { ...process.env, ...this.options.env, THEBOOTH_TOKEN: token, THEBOOTH_ALLOWED_ORIGINS: this.origin },
+    const { command, args, cwd, env, inheritEnv } = this.options.launch
+    const child = spawn(command, args, {
+      cwd,
+      env: { ...(inheritEnv === false ? {} : process.env), ...env, THEBOOTH_TOKEN: token, THEBOOTH_ALLOWED_ORIGINS: this.origin },
       stdio: ['pipe', 'pipe', 'pipe'],
       // 지원 대상은 macOS와 Windows이며 macOS에서만 별도 프로세스 그룹을 만든다.
       detached: process.platform === 'darwin',

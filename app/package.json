@@ -1,5 +1,5 @@
 {
-  "name": "thebooth-app",
+  "name": "thebooth",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,39 +8,41 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "dist:mac": "node scripts/fetch-uv.mjs macos-arm64 && electron-vite build && electron-builder --mac dmg --arm64",
+    "dist:win": "node scripts/fetch-uv.mjs windows-x64 && electron-vite build && electron-builder --win nsis --x64",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "eslint .",
     "test": "vitest run",
     "postinstall": "install-electron"
   },
-  "dependencies": {
+  "devDependencies": {
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@eslint/js": "^10.0.1",
     "@floating-ui/react": "^0.27.20",
+    "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-virtual": "^3.14.26",
     "@thewrong/ui": "0.2.0",
-    "date-fns": "^4.4.0",
-    "motion": "^14.13.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-hot-toast": "^2.6.1"
-  },
-  "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "date-fns": "^4.4.0",
     "electron": "^45.3.1",
+    "electron-builder": "26.18.0",
     "electron-vite": "^6.0.0",
     "eslint": "^10.14.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "motion": "^14.13.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-hot-toast": "^2.6.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.72.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.0"
-  }
+  },
+  "author": "thewronghand"
 }
