@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cacheRoot, dataRoot, electronDataPath, platformdirsEnv } from '@main/dataPaths'
+import { cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv } from '@main/dataPaths'
 
 describe('공유 사용자 데이터 경로', () => {
   it('macOS의 기본 경로와 platformdirs의 XDG 재정의를 따른다', () => {
@@ -22,5 +22,12 @@ describe('공유 사용자 데이터 경로', () => {
     expect(cacheRoot('win32', env, 'C:\\Users\\kim')).toBe('C:\\Users\\kim\\AppData\\Local\\thebooth\\Cache')
     expect(platformdirsEnv('win32', dataRoot('win32', env, 'C:\\Users\\kim'))).toEqual({ WIN_PD_OVERRIDE_LOCAL_APPDATA: 'C:\\Users\\kim\\AppData\\Local' })
     expect(platformdirsEnv('darwin', '/Users/kim/Library/Application Support/thebooth')).toEqual({})
+  })
+  it('곡 id만 허용하고 각 플랫폼의 삭제 보관함을 계산한다', () => {
+    expect(deletedSongPath('darwin', { XDG_DATA_HOME: '/data' }, '/home', '20261113-abcdef')).toBe('/data/thebooth/songs/.deleted/20261113-abcdef')
+    expect(deletedSongPath('win32', { LOCALAPPDATA: 'C:\\Users\\kim\\AppData\\Local' }, 'C:\\Users\\kim', '20261113-012abc')).toBe('C:\\Users\\kim\\AppData\\Local\\thebooth\\songs\\.deleted\\20261113-012abc')
+    for (const id of ['../20261113-abcdef', '20261113-ABCDEF', '20261113-abcdef/../../x', '', 1, null]) {
+      expect(() => deletedSongPath('darwin', {}, '/home', id)).toThrow()
+    }
   })
 })

@@ -1,16 +1,16 @@
 import type { RuntimeState, SidecarState } from '@shared/ipc'
 
-export type Tab = 'prepare' | 'make'
-export const INITIAL_TAB: Tab = 'prepare'
+export type Tab = 'prepare' | 'songs'
+export const INITIAL_TAB: Tab = 'songs'
 
 export function appView(runtime: RuntimeState, tab: Tab) {
   const ready = runtime.status === 'ready'
+  const prepare = tab === 'prepare' || !ready
   return {
-    showRuntime: tab === 'prepare',
+    showRuntime: prepare,
     showEngine: ready,
-    showPrepare: tab === 'prepare' && ready,
-    showMake: tab === 'make' && ready,
-    showMakeHelp: tab === 'make' && !ready
+    showPrepare: prepare && ready,
+    showSongs: !prepare && ready
   }
 }
 

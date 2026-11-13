@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getJobStreamState, subscribeJobStream } from '@/lib/jobStream'
-import { initialStageHistory, makeStages, recordMakeSnapshot, stageDisplay, type MakeSessionState } from '@/features/make/makeLogic'
 import { snapshot } from './fixtures'
 
 class FakeEventSource {
@@ -32,36 +31,20 @@ afterEach(() => {
 })
 
 describe('작업 이벤트 연결', () => {
-  it('저장과 정렬 단계를 받아 두 번째 저장에서 정렬 완료를 유지한다', () => {
+  it('내보내기 작업에서 나갔다 돌아오면 현재 스냅샷으로 다시 연결한다', () => {
     vi.stubGlobal('EventSource', FakeEventSource)
-    let session: MakeSessionState = {
-      engineKey: 'engine', job: { id: job, guide: false, video: true, startedAt: 0 },
-      lastStatus: null, result: null, lost: false, history: initialStageHistory
-    }
-    const unsubscribe = subscribeJobStream(base, token, job, () => {
-      const state = getJobStreamState(base, token, job)
-      if (state.snapshot) session = recordMakeSnapshot(session, state.snapshot)
-    })
-    try {
-      const source = FakeEventSource.instances[0]
-      const stages = makeStages(false, true)
-      const writing = snapshot({ status: 'running', stage: 'write' })
-      source.onopen?.()
-      source.emit('status', snapshot({ status: 'running', stage: 'load' }), '1')
-      source.emit('progress', writing, '2')
-      source.emit('message', writing, '3')
-      source.onopen?.()
-      source.emit('status', writing, '3')
-      source.emit('progress', writing, '4')
-      expect(stageDisplay('align', 'write', 'running', session.history, stages)).toBe('pending')
-      source.emit('progress', writing, '5')
-      expect(stageDisplay('align', 'write', 'running', session.history, stages)).toBe('pending')
-      source.emit('progress', snapshot({ status: 'running', stage: 'align' }), '6')
-      source.emit('progress', writing, '7')
-      expect(stageDisplay('align', 'write', 'running', session.history, stages)).toBe('done')
-    } finally {
-      unsubscribe()
-    }
+    const first = subscribeJobStream(base, token, job, () => {})
+    const source = FakeEventSource.instances[0]
+    source.onopen?.()
+    source.emit('status', snapshot({ kind: 'export', status: 'running', stage: 'export', progress: 0.25 }), '1')
+    expect(getJobStreamState(base, token, job).snapshot?.progress).toBe(0.25)
+    first()
+    const second = subscribeJobStream(base, token, job, () => {})
+    const restored = FakeEventSource.instances[1]
+    restored.onopen?.()
+    restored.emit('status', snapshot({ kind: 'export', status: 'running', stage: 'export', progress: 0.75 }), '3')
+    expect(getJobStreamState(base, token, job).snapshot?.progress).toBe(0.75)
+    second()
   })
 
   it.each(['done', 'failed', 'cancelled'] as const)('첫 스냅샷이 %s이면 종료 이벤트를 기다리지 않고 연결을 닫는다', (status) => {

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from thebooth import models
+from thebooth.library import ExportResult
 from thebooth.pipeline import MakeResult
 from thebooth.progress import JobCancelled, Progress
 from thebooth.video import RenderError
@@ -77,7 +78,13 @@ def _failure_partial(exc: BaseException) -> dict[str, Path] | None:
     if not isinstance(value, dict):
         return None
     allowed = {"output", "vocals_output", "video_output", "ass_output", "ass_backup"}
-    paths = {key: path for key, path in value.items() if key in allowed and isinstance(path, Path)}
+    paths = {
+        key: path
+        for key, path in value.items()
+        if isinstance(key, str)
+        and (key in allowed or key.startswith("export_"))
+        and isinstance(path, Path)
+    }
     return paths or None
 
 
@@ -310,6 +317,8 @@ class JobQueue:
                                 )
                                 if (path := getattr(result, name)) is not None
                             }
+                        elif isinstance(result, ExportResult):
+                            job.partial = result.partial_paths() or None
                         job.status = "cancelled"
                         self._emit(job, "cancelled")
                     else:

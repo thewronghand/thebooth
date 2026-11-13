@@ -15,10 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from tests.test_guide_pipeline import FakePitch
-from tests.test_lyrics_pipeline import FakeAligner
-from tests.test_pipeline import FakeSeparator, _song
-from thebooth import cli, models, paths, pipeline, server
+from thebooth import cli, models, server
 
 TOKEN = "t" * 40
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
@@ -156,167 +153,6 @@ def test_model_list_marks_only_platform_ffmpeg_supported(
         assert supported == [expected]
 
 
-def test_models_and_preflight_do_not_enqueue(tmp_path: Path) -> None:
-    song = _song(tmp_path)
-    base = {"input_path": str(song), "output_path": str(tmp_path / "out.mp3")}
-    with client_for(tmp_path, separator_factory=FakeSeparator().factory) as client:
-        listing = client.get("/models", headers=HEADERS).json()
-        assert len(listing) == len(models.load_manifest())
-        assert {
-            "id",
-            "arch",
-            "purpose",
-            "description",
-            "license",
-            "size",
-            "installed",
-            "supported",
-        } <= listing[0].keys()
-        assert client.post("/models/not-found/pull", headers=HEADERS).status_code == 404
-        bad_options: list[dict[str, Any]] = [
-            {"input_path": str(tmp_path / "missing")},
-            {"output_path": str(tmp_path / "bad.wav")},
-            {"vocals_output": str(tmp_path / "bad.wav")},
-            {"key": 8, "gender": "m2f"},
-            {"model_id": "rmvpe"},
-            {"lyrics_lang": "zzzz"},
-            {"video_output": str(tmp_path / "video.mp4")},
-            {"output_path": str(song)},
-            {"pitch_extractor": "bogus"},
-            {"guide_level_db": 100},
-        ]
-        for options in bad_options:
-            result = client.post("/jobs/make", headers=HEADERS, json={**base, **options})
-            assert result.status_code == 400, options
-            assert set(result.json()) == {"error"}
-        assert client.get("/jobs", headers=HEADERS).json() == []
-    with client_for(tmp_path) as client:
-        assert client.post("/jobs/make", headers=HEADERS, json=base).status_code == 400
-        assert client.get("/jobs", headers=HEADERS).json() == []
-
-
-@pytest.mark.parametrize(
-    ("field", "option", "message"),
-    [
-        ("mr_method", "--mr-method", "MR 방식은 stems 또는 subtract여야 합니다"),
-        ("pitch_extractor", "--pitch", "음높이 추출기는 fcpe 또는 rmvpe여야 합니다"),
-        ("gender", "--gender", "남/여 전환은 m2f 또는 f2m이어야 합니다"),
-    ],
-)
-@pytest.mark.parametrize("value", ["invalid", "x" * 40 + "extra", "wrong\nvalue"])
-def test_invalid_option_message_is_shared_by_cli_and_server(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    field: str,
-    option: str,
-    message: str,
-    value: str,
-) -> None:
-    song = _song(tmp_path)
-    output = tmp_path / "out.mp3"
-    monkeypatch.setattr(paths, "models_dir", lambda: tmp_path / "models")
-    expected = f"{message}: {' '.join(value[:40].splitlines())}"
-    result = CliRunner().invoke(cli.app, ["make", str(song), "-o", str(output), option, value])
-    assert result.exit_code == 2
-    assert result.stderr.splitlines()[-1] == expected
-    with client_for(tmp_path, separator_factory=FakeSeparator().factory) as client:
-        response = client.post(
-            "/jobs/make",
-            headers=HEADERS,
-            json={"input_path": str(song), "output_path": str(output), field: value},
-        )
-        assert response.status_code == 400
-        assert response.json() == {"error": expected}
-        assert client.get("/jobs", headers=HEADERS).json() == []
-
-
-def test_make_events_result_and_resume(tmp_path: Path) -> None:
-    song = _song(tmp_path)
-    lyrics = tmp_path / "lyrics.txt"
-    lyrics.write_text("synthetic\n", encoding="utf-8")
-    separator, pitch, aligner = FakeSeparator(), FakePitch(), FakeAligner()
-    render_calls: list[Path] = []
-
-    def render(_ass: Path, _audio: Path, output: Path) -> None:
-        render_calls.append(output)
-        output.write_bytes(b"fake video")
-
-    with client_for(
-        tmp_path,
-        separator_factory=separator.factory,
-        pitch_factory=pitch.factory,
-        aligner_factory=aligner.factory,
-        video_renderer=render,
-    ) as client:
-        body = {
-            "input_path": str(song),
-            "output_path": str(tmp_path / "out.mp3"),
-            "gender": "m2f",
-            "key": -5,
-            "guide": True,
-            "lyrics": str(lyrics),
-            "lyrics_lang": "en",
-            "video_output": str(tmp_path / "out.mp4"),
-        }
-        response = client.post("/jobs/make", headers=HEADERS, json=body)
-        assert response.status_code == 202
-        job_id = response.json()["job_id"]
-        result = wait_for(client, job_id, "done")
-        assert result["result"]["output"] == body["output_path"]
-        assert result["result"]["video_output"] == body["video_output"]
-        assert render_calls == [tmp_path / "out.mp4"]
-        stream = client.get(f"/jobs/{job_id}/events", params={"token": TOKEN})
-        events = parse_sse(stream.text)
-        assert [item["event"] for item in events] == ["status", "done"]
-        assert events[0]["data"]["status"] == "done"
-        assert events[0]["id"] == events[-1]["id"]
-        resumed = client.get(
-            f"/jobs/{job_id}/events", headers={**HEADERS, "Last-Event-ID": "invalid"}
-        )
-        resumed_events = parse_sse(resumed.text)
-        assert resumed_events == events
-        assert client.post(f"/jobs/{job_id}/cancel", headers=HEADERS).status_code == 409
-
-
-def test_cancel_running_make_emits_cancelled(tmp_path: Path) -> None:
-    song = _song(tmp_path)
-    started, release = threading.Event(), threading.Event()
-    fake = FakeSeparator()
-
-    def factory() -> tuple[pipeline.Separator, str]:
-        separator, device = fake.factory()
-
-        def run(mix: Any) -> Any:
-            started.set()
-            assert release.wait(5)
-            return separator(mix)
-
-        return run, device
-
-    try:
-        with client_for(tmp_path, separator_factory=factory) as client:
-            response = client.post(
-                "/jobs/make",
-                headers=HEADERS,
-                json={"input_path": str(song), "output_path": str(tmp_path / "out.mp3")},
-            )
-            job_id = response.json()["job_id"]
-            assert started.wait(5)
-            assert client.post(f"/jobs/{job_id}/cancel", headers=HEADERS).status_code == 202
-            release.set()
-            wait_for(client, job_id, "cancelled")
-            from thebooth import cache
-
-            entry = cache.load(
-                tmp_path / "cache", cache.file_sha256(song), pipeline._cache_key("htdemucs")
-            )
-            assert entry is not None
-            events = parse_sse(client.get(f"/jobs/{job_id}/events", headers=HEADERS).text)
-            assert events[-1]["event"] == "cancelled"
-    finally:
-        release.set()
-
-
 def test_serve_subprocess_ready_health_shutdown(tmp_path: Path) -> None:
     env = os.environ.copy()
     env.update(THEBOOTH_TOKEN=TOKEN, THEBOOTH_ALLOWED_ORIGINS="")
@@ -383,119 +219,6 @@ def test_model_pull_and_platform_rejection(
         assert snapshot["kind"] == "pull"
         assert Path(snapshot["result"]) == tmp_path / "models" / "model"
         assert (tmp_path / "models" / "model" / "model.bin").read_bytes() == payload
-
-
-def test_shutdown_closes_live_sse_before_waiting_for_worker(tmp_path: Path) -> None:
-    import socket
-
-    import httpx
-    import uvicorn
-
-    song = _song(tmp_path)
-    started, release, stream_open, stream_closed = (threading.Event() for _ in range(4))
-    fake = FakeSeparator()
-    holder: list[uvicorn.Server] = []
-
-    def factory() -> tuple[pipeline.Separator, str]:
-        separator, device = fake.factory()
-
-        def run(mix: Any) -> Any:
-            started.set()
-            assert release.wait(10)
-            return separator(mix)
-
-        return run, device
-
-    app = server.create_app(
-        TOKEN,
-        models_root=tmp_path / "models",
-        cache_root=tmp_path / "cache",
-        separator_factory=factory,
-        shutdown=lambda: setattr(holder[0], "should_exit", True),
-    )
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.bind(("127.0.0.1", 0))
-    sock.listen(128)
-    port = sock.getsockname()[1]
-    instance = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="critical"))
-    holder.append(instance)
-    thread = threading.Thread(target=instance.run, kwargs={"sockets": [sock]}, daemon=True)
-    thread.start()
-    base = f"http://127.0.0.1:{port}"
-    stream_errors: list[Exception] = []
-    try:
-        deadline = time.monotonic() + 5
-        while not instance.started and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert instance.started
-        response = httpx.post(
-            base + "/jobs/make",
-            headers=HEADERS,
-            timeout=5,
-            json={"input_path": str(song), "output_path": str(tmp_path / "out.mp3")},
-        )
-        assert response.status_code == 202 and started.wait(5)
-        job_id = response.json()["job_id"]
-
-        def read_stream() -> None:
-            try:
-                with httpx.stream(
-                    "GET", base + f"/jobs/{job_id}/events", headers=HEADERS, timeout=10
-                ) as response:
-                    assert response.status_code == 200
-                    for line in response.iter_lines():
-                        if line.startswith("data:"):
-                            stream_open.set()
-            except Exception as exc:
-                stream_errors.append(exc)
-            finally:
-                stream_closed.set()
-
-        reader = threading.Thread(target=read_stream, daemon=True)
-        reader.start()
-        assert stream_open.wait(5)
-        assert httpx.post(base + "/shutdown", headers=HEADERS, timeout=5).status_code == 200
-        assert stream_closed.wait(3)
-        assert not stream_errors
-        release.set()
-        thread.join(8)
-        assert not thread.is_alive()
-    finally:
-        release.set()
-        instance.should_exit = True
-        thread.join(8)
-        sock.close()
-
-
-@pytest.mark.parametrize(
-    "field",
-    ["input_path", "output_path", "vocals_output", "lyrics", "lyrics_extra", "video_output"],
-)
-def test_make_rejects_relative_paths(tmp_path: Path, field: str) -> None:
-    song = _song(tmp_path)
-    with client_for(tmp_path, separator_factory=FakeSeparator().factory) as client:
-        body = {
-            "input_path": str(song),
-            "output_path": str(tmp_path / "out.mp3"),
-            field: "relative.file",
-        }
-        response = client.post("/jobs/make", headers=HEADERS, json=body)
-        assert response.status_code == 400 and client.get("/jobs", headers=HEADERS).json() == []
-
-
-def test_submit_while_stopping_returns_503(tmp_path: Path) -> None:
-    song = _song(tmp_path)
-    with client_for(tmp_path, separator_factory=FakeSeparator().factory) as client:
-        client.app.state.jobs.request_shutdown()  # type: ignore[attr-defined]
-        pull = client.post("/models/htdemucs/pull", headers=HEADERS)
-        make = client.post(
-            "/jobs/make",
-            headers=HEADERS,
-            json={"input_path": str(song), "output_path": str(tmp_path / "out.mp3")},
-        )
-        for response in (pull, make):
-            assert response.status_code == 503
-            assert response.json() == {"error": "서버가 종료 중입니다"}
 
 
 def test_sse_snapshot_does_not_replay_truncated_history(tmp_path: Path) -> None:
@@ -575,100 +298,6 @@ def test_sse_running_snapshot_only_sends_new_events(
         release.set()
 
 
-def test_cancel_during_mp3_writes_reports_both_outputs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from thebooth import audio
-
-    song = _song(tmp_path)
-    out, vocals = tmp_path / "out.mp3", tmp_path / "vocals.mp3"
-    written, release = threading.Event(), threading.Event()
-    original = audio.write_mp3
-
-    def write(path: Path, data: audio.Audio, sample_rate: int = audio.SAMPLE_RATE) -> None:
-        original(path, data, sample_rate)
-        if path == out:
-            written.set()
-            assert release.wait(5)
-
-    monkeypatch.setattr(audio, "write_mp3", write)
-    try:
-        with client_for(tmp_path, separator_factory=FakeSeparator().factory) as client:
-            response = client.post(
-                "/jobs/make",
-                headers=HEADERS,
-                json={
-                    "input_path": str(song),
-                    "output_path": str(out),
-                    "vocals_output": str(vocals),
-                },
-            )
-            job = response.json()["job_id"]
-            assert written.wait(5)
-            assert client.post(f"/jobs/{job}/cancel", headers=HEADERS).status_code == 202
-            pending = client.get(f"/jobs/{job}", headers=HEADERS).json()
-            assert pending["cancel_requested"] is True and pending["status"] == "running"
-            release.set()
-            snapshot = wait_for(client, job, "cancelled")
-            assert snapshot["partial"] == {"output": str(out), "vocals_output": str(vocals)}
-            assert out.is_file() and vocals.is_file()
-            events = parse_sse(client.get(f"/jobs/{job}/events", headers=HEADERS).text)
-            assert events[-1]["data"]["partial"] == snapshot["partial"]
-            assert events[0]["data"]["cancel_requested"] is True
-    finally:
-        release.set()
-
-
-def test_cancel_during_render_reports_ass_backup(tmp_path: Path) -> None:
-    from thebooth.progress import JobCancelled
-
-    song = _song(tmp_path)
-    lyric = tmp_path / "input.txt"
-    lyric.write_text("synthetic\n", encoding="utf-8")
-    ass = tmp_path / "video.ass"
-    ass.write_text("previous synthetic content", encoding="utf-8")
-    started, release = threading.Event(), threading.Event()
-
-    def render(_ass: Path, _audio: Path, _video: Path) -> None:
-        started.set()
-        assert release.wait(5)
-        raise JobCancelled()
-
-    try:
-        with client_for(
-            tmp_path,
-            separator_factory=FakeSeparator().factory,
-            aligner_factory=FakeAligner().factory,
-            video_renderer=render,
-        ) as client:
-            response = client.post(
-                "/jobs/make",
-                headers=HEADERS,
-                json={
-                    "input_path": str(song),
-                    "output_path": str(tmp_path / "out.mp3"),
-                    "lyrics": str(lyric),
-                    "video_output": str(tmp_path / "video.mp4"),
-                },
-            )
-            job = response.json()["job_id"]
-            assert started.wait(5)
-            assert client.post(f"/jobs/{job}/cancel", headers=HEADERS).status_code == 202
-            release.set()
-            snapshot = wait_for(client, job, "cancelled")
-            assert snapshot["partial"]["ass_output"] == str(ass)
-            backup = Path(snapshot["partial"]["ass_backup"])
-            assert (
-                backup.is_file()
-                and backup.read_text(encoding="utf-8") == "previous synthetic content"
-            )
-            assert "video_output" not in snapshot["partial"]
-            events = parse_sse(client.get(f"/jobs/{job}/events", headers=HEADERS).text)
-            assert events[-1]["data"]["partial"]["ass_backup"] == str(backup)
-    finally:
-        release.set()
-
-
 def start_sidecar() -> tuple[subprocess.Popen[str], dict[str, Any]]:
     env = os.environ.copy()
     env.update(THEBOOTH_TOKEN=TOKEN, THEBOOTH_ALLOWED_ORIGINS="")
@@ -730,10 +359,12 @@ def test_sigterm_stops_sidecar_gracefully() -> None:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows 강제 종료는 앱에서 프로세스 트리를 정리합니다")
-def test_stdin_eof_cancels_active_ffmpeg(tmp_path: Path) -> None:
-    fake_ffmpeg = tmp_path / "fake_ffmpeg.py"
+def test_stdin_eof_cancels_song_export_ffmpeg(tmp_path: Path) -> None:
+    from tests.test_pipeline import _song
+
+    fake = tmp_path / "fake_ffmpeg.py"
     started, terminated = tmp_path / "started", tmp_path / "terminated"
-    fake_ffmpeg.write_text(
+    fake.write_text(
         "import signal, sys, time\n"
         "from pathlib import Path\n"
         "def stop(_signal, _frame):\n"
@@ -750,16 +381,17 @@ def test_stdin_eof_cancels_active_ffmpeg(tmp_path: Path) -> None:
 import sys
 from pathlib import Path
 from tests.test_pipeline import FakeSeparator
+from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
 from thebooth import server, tools, video
-
 original_create = server.create_app
 original_run = video._run_ffmpeg
 root = Path(sys.argv[4])
 def create(token, **kwargs):
     return original_create(token, models_root=root / 'models', cache_root=root / 'cache',
-                           separator_factory=FakeSeparator().factory,
-                           aligner_factory=FakeAligner().factory, **kwargs)
+                           songs_root=root / 'songs', separator_factory=FakeSeparator().factory,
+                           pitch_factory=FakePitch().factory, aligner_factory=FakeAligner().factory,
+                           **kwargs)
 def run(command, work, reporter, duration):
     original_run([sys.executable, '-u', sys.argv[1], command[-1], sys.argv[2], sys.argv[3]],
                  work, reporter, duration)
@@ -769,9 +401,9 @@ tools.ffmpeg_path = lambda _root: Path(sys.executable)
 tools.check_ass = lambda _path: None
 server.serve()
 """
-    song = _song(tmp_path)
-    lyric = tmp_path / "input.txt"
-    lyric.write_text("synthetic\n", encoding="utf-8")
+    source = _song(tmp_path)
+    lyric = tmp_path / "lyrics.txt"
+    lyric.write_text(chr(65), encoding="utf-8")
     env = os.environ.copy()
     env.update(THEBOOTH_TOKEN=TOKEN, THEBOOTH_ALLOWED_ORIGINS="")
     process = subprocess.Popen(
@@ -780,7 +412,7 @@ server.serve()
             "-u",
             "-c",
             child,
-            str(fake_ffmpeg),
+            str(fake),
             str(terminated),
             str(started),
             str(tmp_path),
@@ -792,27 +424,38 @@ server.serve()
         env=env,
     )
     assert process.stdout is not None and process.stdin is not None
-    stdout = process.stdout
     lines: queue.Queue[str] = queue.Queue()
-    threading.Thread(target=lambda: lines.put(stdout.readline()), daemon=True).start()
+    output = process.stdout
+    threading.Thread(target=lambda: lines.put(output.readline()), daemon=True).start()
     try:
         ready = json.loads(lines.get(timeout=20))
-        body = json.dumps(
-            {
-                "input_path": str(song),
-                "output_path": str(tmp_path / "out.mp3"),
-                "lyrics": str(lyric),
-                "video_output": str(tmp_path / "video.mp4"),
-            }
-        ).encode()
-        request = urllib.request.Request(
-            f"http://127.0.0.1:{ready['port']}/jobs/make",
-            data=body,
-            headers={**HEADERS, "Content-Type": "application/json"},
-            method="POST",
+        base = f"http://127.0.0.1:{ready['port']}"
+
+        def request(path: str, method: str = "GET", body: object = None) -> dict[str, Any]:
+            request = urllib.request.Request(
+                base + path,
+                data=json.dumps(body).encode() if body is not None else None,
+                headers={**HEADERS, "Content-Type": "application/json"},
+                method=method,
+            )
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return cast(dict[str, Any], json.load(response))
+
+        song_id = request("/songs", "POST", {"source_path": str(source)})["id"]
+        request(f"/songs/{song_id}/lyrics", "PUT", {"lyrics_path": str(lyric)})
+        job_id = request(f"/songs/{song_id}/make", "POST")["job_id"]
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            job = request(f"/jobs/{job_id}")
+            if job["status"] in ("done", "failed", "cancelled"):
+                break
+            time.sleep(0.02)
+        assert job["status"] == "done"
+        request(
+            f"/songs/{song_id}/export",
+            "POST",
+            {"formats": ["mp4"], "variants": [{"key": 0}], "output_dir": str(tmp_path)},
         )
-        with urllib.request.urlopen(request, timeout=10) as response:
-            assert response.status == 202
         deadline = time.monotonic() + 15
         while not started.is_file() and time.monotonic() < deadline:
             time.sleep(0.02)
@@ -822,9 +465,76 @@ server.serve()
         _, stderr = process.communicate(timeout=10)
         assert process.returncode == 0, stderr
         assert terminated.read_text(encoding="utf-8") == "terminated"
-        assert not (tmp_path / "video.mp4").exists()
-        assert not list(tmp_path.glob(".thebooth-*.mp4"))
+        assert not (tmp_path / "song - 원키.mp4").exists()
+        assert not list(tmp_path.glob(".thebooth-export-*"))
     finally:
         if process.poll() is None:
             process.kill()
             process.communicate(timeout=5)
+
+
+def test_shutdown_closes_live_sse_before_waiting_for_worker(tmp_path: Path) -> None:
+    import socket
+
+    import httpx
+    import uvicorn
+
+    from thebooth.progress import Progress
+
+    started, release, stream_open, stream_closed = (threading.Event() for _ in range(4))
+    holder: list[uvicorn.Server] = []
+    app = server.create_app(
+        TOKEN,
+        models_root=tmp_path / "models",
+        cache_root=tmp_path / "cache",
+        songs_root=tmp_path / "songs",
+        shutdown=lambda: setattr(holder[0], "should_exit", True),
+    )
+
+    def run(progress: Progress) -> None:
+        progress.stage("separate")
+        started.set()
+        assert release.wait(10)
+        progress.check_cancelled()
+
+    job_id = app.state.jobs.submit("make", run)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(128)
+    port = sock.getsockname()[1]
+    instance = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="critical"))
+    holder.append(instance)
+    thread = threading.Thread(target=instance.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{port}"
+    errors: list[Exception] = []
+    try:
+        deadline = time.monotonic() + 5
+        while not instance.started and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert instance.started and started.wait(5)
+
+        def read_stream() -> None:
+            try:
+                with httpx.stream(
+                    "GET", base + f"/jobs/{job_id}/events", headers=HEADERS, timeout=10
+                ) as response:
+                    assert response.status_code == 200
+                    for line in response.iter_lines():
+                        if line.startswith("data:"):
+                            stream_open.set()
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                stream_closed.set()
+
+        reader = threading.Thread(target=read_stream, daemon=True)
+        reader.start()
+        assert stream_open.wait(5)
+        assert httpx.post(base + "/shutdown", headers=HEADERS, timeout=5).status_code == 200
+        assert stream_closed.wait(3) and not errors
+    finally:
+        release.set()
+        instance.should_exit = True
+        thread.join(10)
+        sock.close()

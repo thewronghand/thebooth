@@ -1,0 +1,988 @@
+"""사용자의 곡과 재사용 가능한 처리 결과를 보관한다."""
+
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import shutil
+import tempfile
+import threading
+import time
+import unicodedata
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from thebooth import audio, cache, keys, lyrics, melody, models, pipeline, pitch
+from thebooth.progress import JobCancelled, NullProgress, Progress
+from thebooth.stems import Stems
+
+if TYPE_CHECKING:
+    from thebooth.align import Aligner
+    from thebooth.pitch import PitchExtractor
+
+ID_RE = re.compile(r"^[0-9]{8}-[0-9a-f]{6}$", re.ASCII)
+SHA_RE = re.compile(r"^[0-9a-f]{64}$", re.ASCII)
+SOURCE_EXTENSIONS = frozenset({".mp3", ".m4a", ".wav", ".flac", ".ogg", ".webm", ".mp4"})
+_RESERVED = re.compile(
+    r"^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)", re.I
+)
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
+
+
+class Source(StrictModel):
+    filename: str
+    original_name: str = Field(min_length=1)
+    sha256: str = Field(pattern=SHA_RE.pattern)
+    size: int = Field(ge=0)
+    mtime_ns: int | None = Field(default=None, ge=0)
+
+    @field_validator("filename")
+    @classmethod
+    def valid_filename(cls, value: str) -> str:
+        suffix = value.removeprefix("source")
+        if (
+            not value.startswith("source")
+            or (suffix and (not suffix.startswith(".") or len(suffix) == 1))
+            or suffix != suffix.lower()
+            or value.endswith((".", " "))
+            or re.search(r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]', value)
+            or len(value.encode("utf-8")) > 240
+        ):
+            raise ValueError("원곡 파일 이름이 올바르지 않습니다.")
+        return value
+
+
+class MakeSettings(StrictModel):
+    model_id: str = Field(min_length=1)
+    pitch_extractor: Literal["fcpe", "rmvpe"]
+    lyrics_lang: str = Field(min_length=1)
+
+
+class Variant(StrictModel):
+    key: int = Field(ge=-12, le=12, strict=True)
+    gender: Literal["m2f", "f2m"] | None = None
+
+    @model_validator(mode="after")
+    def check_total(self) -> Variant:
+        keys.total_semitones(self.gender, self.key)
+        return self
+
+
+class ExportSettings(StrictModel):
+    formats: list[Literal["mp3", "mp4"]] = Field(min_length=1, max_length=2)
+    variants: list[Variant] = Field(min_length=1, max_length=12)
+    guide: bool = False
+    guide_level_db: float = Field(
+        default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
+        ge=pipeline.GUIDE_LEVEL_MIN_DB,
+        le=pipeline.GUIDE_LEVEL_MAX_DB,
+    )
+    mr_method: Literal["stems", "subtract"] = "stems"
+    save_vocals: bool = False
+    output_dir: Path = Field(strict=False)
+
+    @field_validator("output_dir")
+    @classmethod
+    def absolute_output_dir(cls, value: Path) -> Path:
+        if not value.is_absolute():
+            raise ValueError("저장 폴더는 절대 경로여야 합니다.")
+        return value
+
+    @model_validator(mode="after")
+    def unique_items(self) -> ExportSettings:
+        if len(set(self.formats)) != len(self.formats):
+            raise ValueError("같은 출력 형식을 중복할 수 없습니다.")
+        if len({(v.gender, v.key) for v in self.variants}) != len(self.variants):
+            raise ValueError("같은 키 변형을 중복할 수 없습니다.")
+        return self
+
+
+class ResultKeys(StrictModel):
+    separation: dict[str, str | int] | None
+    notes: dict[str, str | int] | None
+    alignment: dict[str, str | int] | None
+
+    @model_validator(mode="after")
+    def check_keys(self) -> ResultKeys:
+        fields = {
+            "separation": {"input_sha", "model_key"},
+            "notes": {"input_sha", "model_key", "extractor_key", "version"},
+            "alignment": {
+                "input_sha",
+                "model_key",
+                "lyrics_sha",
+                "language",
+                "alignment_model_sha",
+                "version",
+                "lyrics_file_sha",
+                "lyrics_extra_sha",
+            },
+        }
+        for name, expected in fields.items():
+            value = getattr(self, name)
+            if value is None:
+                continue
+            if set(value) != expected:
+                raise ValueError("결과 기록의 필드가 올바르지 않습니다.")
+            for key, item in value.items():
+                if key == "version":
+                    if type(item) is not int or item < 1:
+                        raise ValueError("결과 버전이 올바르지 않습니다.")
+                elif not isinstance(item, str) or (not item and key != "lyrics_extra_sha"):
+                    raise ValueError("결과 기록이 올바르지 않습니다.")
+                elif key.endswith("sha") and item and not SHA_RE.fullmatch(item):
+                    raise ValueError("결과 해시가 올바르지 않습니다.")
+        return self
+
+
+class Song(StrictModel):
+    version: Literal[1]
+    id: str = Field(pattern=ID_RE.pattern)
+    title: str = Field(min_length=1)
+    added_at: str = Field(min_length=1)
+    source: Source
+    make_settings: MakeSettings
+    has_lyrics: bool
+    has_lyrics_extra: bool
+    results: ResultKeys
+    export_defaults: ExportSettings | None = None
+
+    @field_validator("export_defaults", mode="before")
+    @classmethod
+    def optional_export_defaults(cls, value: object) -> ExportSettings | None:
+        if value is None:
+            return None
+        try:
+            return ExportSettings.model_validate(value)
+        except (ValueError, TypeError):
+            return None
+
+    @model_validator(mode="after")
+    def check_lyrics(self) -> Song:
+        if self.has_lyrics_extra and not self.has_lyrics:
+            raise ValueError("가사 보조 파일에 가사가 필요합니다.")
+        try:
+            timestamp = datetime.fromisoformat(self.added_at)
+            if timestamp.tzinfo is None:
+                raise ValueError("시간대가 없습니다.")
+        except ValueError as exc:
+            raise ValueError("추가 시각이 올바르지 않습니다.") from exc
+        return self
+
+
+class SongNotFound(ValueError):
+    pass
+
+
+class UnreadableSong(ValueError):
+    pass
+
+
+def _write_json(path: Path, value: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False
+        ) as fp:
+            tmp = Path(fp.name)
+            fp.write(value)
+            fp.flush()
+            os.fsync(fp.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def safe_title(title: str) -> str:
+    value = unicodedata.normalize("NFC", title)
+    value = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]', "_", value).strip().strip(". ")
+    value = value[:80].rstrip(". ") or "제목 없음"
+    while len(value.encode("utf-8")) > 120:
+        value = value[:-1]
+    value = value.rstrip(". ") or "제목 없음"
+    if _RESERVED.match(value):
+        value = "_" + value
+    return value
+
+
+def key_label(variant: Variant) -> str:
+    gender = variant.gender
+    if gender is None:
+        return "원키" if variant.key == 0 else f"키 {variant.key:+d}"
+    label = "남→여" if gender == "m2f" else "여→남"
+    label += f" {keys.gender_shift(gender):+d}"
+    if variant.key:
+        label += f" 키 {variant.key:+d}"
+    return label
+
+
+def _name_paths(folder: Path, base: str) -> dict[str, Path]:
+    return {
+        "mp3": folder / f"{base}.mp3",
+        "mp4": folder / f"{base}.mp4",
+        "ass": folder / f"{base}.ass",
+        "vocals": folder / f"{base} 보컬.mp3",
+    }
+
+
+def available_paths(folder: Path, title: str, variant: Variant) -> dict[str, Path]:
+    base = f"{safe_title(title)} - {key_label(variant)}"
+    number = 1
+    while True:
+        suffix = "" if number == 1 else f" ({number})"
+        paths = _name_paths(folder, base + suffix)
+        if not any(path.exists() or path.is_symlink() for path in paths.values()):
+            return paths
+        number += 1
+
+
+def _publish(source: Path, destination: Path, reporter: Progress) -> None:
+    # xb는 작업 중 다른 프로세스가 같은 이름을 만들더라도 덮어쓰지 않는다.
+    created = False
+    try:
+        with source.open("rb") as src, destination.open("xb") as dst:
+            created = True
+            while data := src.read(1024 * 1024):
+                reporter.check_cancelled()
+                dst.write(data)
+    except FileExistsError as exc:
+        if created:
+            destination.unlink(missing_ok=True)
+        raise ValueError("내보내는 중 같은 이름의 파일이 생겼습니다. 다시 시도해 주세요.") from exc
+    except BaseException:
+        if created:
+            destination.unlink(missing_ok=True)
+        raise
+
+
+class _InnerProgress:
+    """렌더러의 내부 단계·진행률은 숨기고 취소는 전달한다."""
+
+    def __init__(self, outer: Progress) -> None:
+        self.outer = outer
+
+    def stage(self, name: str, total: int | None = None) -> None:
+        pass
+
+    def advance(self, done: int) -> None:
+        pass
+
+    def message(self, text: str) -> None:
+        pass
+
+    def check_cancelled(self) -> None:
+        self.outer.check_cancelled()
+
+
+@dataclass(frozen=True)
+class PreparedJob:
+    files: tuple[tuple[Path, int], ...]
+    model_id: str | None = None
+    pitch_checkpoint: Path | None = None
+    align_checkpoint: Path | None = None
+    ffmpeg: Path | None = None
+
+
+@dataclass(frozen=True)
+class ExportResult:
+    variants: list[dict[str, Any]]
+
+    def partial_paths(self) -> dict[str, Path]:
+        return {
+            f"export_{index + 1}_{kind}": path
+            for index, item in enumerate(self.variants)
+            for kind, path in item["paths"].items()
+            if isinstance(path, Path)
+        }
+
+
+class Library:
+    def __init__(self, root: Path, cache_root: Path, models_root: Path) -> None:
+        self.root = root.absolute()
+        self.cache_root = cache_root
+        self.models_root = models_root
+        self.lock = threading.RLock()
+
+    def folder(self, song_id: str) -> Path:
+        if not ID_RE.fullmatch(song_id):
+            raise SongNotFound("곡을 찾을 수 없습니다.")
+        folder = self.root / song_id
+        if folder.is_symlink() or folder.resolve().parent != self.root.resolve():
+            raise SongNotFound("곡을 찾을 수 없습니다.")
+        return folder
+
+    def read(self, song_id: str) -> Song:
+        folder = self.folder(song_id)
+        if not folder.is_dir():
+            raise SongNotFound("곡을 찾을 수 없습니다.")
+        try:
+            song = Song.model_validate_json((folder / "song.json").read_text(encoding="utf-8"))
+            if song.id != song_id:
+                raise ValueError("곡 id가 다릅니다.")
+            return song
+        except (OSError, UnicodeError, ValueError) as exc:
+            raise UnreadableSong("읽을 수 없는 곡입니다.") from exc
+
+    def save(self, song: Song) -> None:
+        _write_json(self.folder(song.id) / "song.json", song.model_dump_json(indent=2))
+
+    def create(self, source: Path, title: str | None = None) -> Song:
+        if not source.is_absolute() or not source.is_file():
+            raise ValueError("원곡은 존재하는 절대 파일 경로여야 합니다.")
+        if title is not None and not title.strip():
+            raise ValueError("곡 제목은 비워 둘 수 없습니다.")
+        suffix = source.suffix.lower()
+        if suffix not in SOURCE_EXTENSIONS:
+            raise ValueError("지원하지 않는 원곡 확장자입니다. 오디오 파일을 선택해 주세요.")
+        Source.valid_filename("source" + suffix)
+        with self.lock:
+            self.root.mkdir(parents=True, exist_ok=True)
+            while True:
+                song_id = datetime.now(UTC).strftime("%Y%m%d-") + secrets.token_hex(3)
+                folder = self.root / song_id
+                incoming = self.root / f".incoming-{song_id}"
+                deleted = self.root / ".deleted" / song_id
+                if any(path.exists() or path.is_symlink() for path in (folder, deleted)):
+                    continue
+                try:
+                    incoming.mkdir()
+                    break
+                except FileExistsError:
+                    continue
+        try:
+            filename = "source" + suffix
+            copied = incoming / filename
+            shutil.copyfile(source, copied)
+            sha = cache.file_sha256(copied)
+            stat = copied.stat()
+            song = Song(
+                version=1,
+                id=song_id,
+                title=title.strip() if title is not None else (source.stem or "제목 없음"),
+                added_at=datetime.now(UTC).isoformat(),
+                source=Source(
+                    filename=filename,
+                    original_name=source.name,
+                    sha256=sha,
+                    size=stat.st_size,
+                    mtime_ns=stat.st_mtime_ns,
+                ),
+                make_settings=MakeSettings(
+                    model_id=pipeline.DEFAULT_MODEL_ID, pitch_extractor="fcpe", lyrics_lang="ja"
+                ),
+                has_lyrics=False,
+                has_lyrics_extra=False,
+                results=ResultKeys(separation=None, notes=None, alignment=None),
+                export_defaults=None,
+            )
+            _write_json(incoming / "song.json", song.model_dump_json(indent=2))
+            with self.lock:
+                if (
+                    folder.exists()
+                    or folder.is_symlink()
+                    or deleted.exists()
+                    or deleted.is_symlink()
+                ):
+                    raise FileExistsError("곡 id가 이미 존재합니다.")
+                os.rename(incoming, folder)
+            return song
+        except BaseException:
+            shutil.rmtree(incoming, ignore_errors=True)
+            raise
+
+    def update(
+        self, song_id: str, *, title: str | None = None, settings: dict[str, Any] | None = None
+    ) -> Song:
+        with self.lock:
+            song = self.read(song_id)
+            if title is not None:
+                if not title.strip():
+                    raise ValueError("곡 제목은 비워 둘 수 없습니다.")
+                song.title = title.strip()
+            if settings is not None:
+                values = {**song.make_settings.model_dump(), **settings}
+                new = MakeSettings.model_validate(values)
+                self._validate_settings(new)
+                song.make_settings = new
+            self.save(song)
+            return song
+
+    def _validate_settings(self, settings: MakeSettings) -> None:
+        spec = models.get_spec(settings.model_id)
+        if spec.purpose != "vocal-separation" or spec.arch not in ("htdemucs", "mel-band-roformer"):
+            raise ValueError("보컬 분리 모델을 선택하세요.")
+        if not models.supports_platform(spec):
+            raise ValueError("이 플랫폼에서 지원하지 않는 모델입니다.")
+        settings.lyrics_lang = pipeline.validate_lyrics_language(settings.lyrics_lang)
+
+    def set_lyrics(self, song_id: str, source: Path, extra: Path | None, language: str) -> Song:
+        if not source.is_absolute() or (extra is not None and not extra.is_absolute()):
+            raise ValueError("가사 경로는 절대 경로여야 합니다.")
+        language = pipeline.validate_lyrics_language(language)
+        with self.lock:
+            song = self.read(song_id)
+            folder = self.folder(song_id) / "lyrics"
+            folder.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=folder, prefix=".lyrics-") as work:
+                new = Path(work) / "lyrics.txt"
+                new_extra = Path(work) / "lyrics-extra.txt" if extra is not None else None
+                shutil.copyfile(source, new)
+                if extra is not None and new_extra is not None:
+                    shutil.copyfile(extra, new_extra)
+                lyrics.load(new, new_extra)
+                os.replace(new, folder / "lyrics.txt")
+                if new_extra is not None:
+                    os.replace(new_extra, folder / "lyrics-extra.txt")
+                else:
+                    (folder / "lyrics-extra.txt").unlink(missing_ok=True)
+            song.has_lyrics = True
+            song.has_lyrics_extra = extra is not None
+            song.make_settings.lyrics_lang = language
+            self.save(song)
+            return song
+
+    def delete_lyrics(self, song_id: str) -> Song:
+        with self.lock:
+            song = self.read(song_id)
+            folder = self.folder(song_id) / "lyrics"
+            (folder / "lyrics.txt").unlink(missing_ok=True)
+            (folder / "lyrics-extra.txt").unlink(missing_ok=True)
+            (self.folder(song_id) / "alignment.json").unlink(missing_ok=True)
+            song.has_lyrics = song.has_lyrics_extra = False
+            song.results.alignment = None
+            self.save(song)
+            return song
+
+    def delete(self, song_id: str) -> Path:
+        with self.lock:
+            folder = self.folder(song_id)
+            if not folder.is_dir():
+                raise SongNotFound("곡을 찾을 수 없습니다.")
+            target = self.root / ".deleted" / song_id
+            if target.parent.is_symlink() or target.parent.resolve().parent != self.root.resolve():
+                raise ValueError("삭제 보관함 경로가 올바르지 않습니다.")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists() or target.is_symlink():
+                raise ValueError("삭제 보관함에 같은 곡 id가 이미 있습니다.")
+            os.rename(folder, target)
+            return target
+
+    def _keys(
+        self, song: Song
+    ) -> tuple[dict[str, str | int], dict[str, str | int], dict[str, str | int] | None]:
+        model_key = pipeline._cache_key(song.make_settings.model_id)
+        source_sha = song.source.sha256
+        separation: dict[str, str | int] = {"input_sha": source_sha, "model_key": model_key}
+        note_key = pitch.extractor_key(song.make_settings.pitch_extractor)
+        notes = {**separation, "extractor_key": note_key, "version": melody.MELODY_CACHE_VERSION}
+        alignment = None
+        if song.has_lyrics:
+            folder = self.folder(song.id) / "lyrics"
+            main = folder / "lyrics.txt"
+            extra = folder / "lyrics-extra.txt" if song.has_lyrics_extra else None
+            try:
+                lines, _ = lyrics.load(main, extra)
+                alignment = pipeline.alignment_key(
+                    source_sha, model_key, lines, song.make_settings.lyrics_lang
+                )
+                alignment["lyrics_file_sha"] = cache.file_sha256(main)
+                alignment["lyrics_extra_sha"] = (
+                    cache.file_sha256(extra) if extra is not None else ""
+                )
+            except (OSError, ValueError):
+                alignment = None
+        return separation, notes, alignment
+
+    def status(self, song: Song) -> dict[str, str]:
+        folder = self.folder(song.id)
+        records = song.results
+        status = {
+            key: "none" if getattr(records, key) is None else "stale"
+            for key in ("separation", "notes", "alignment")
+        }
+        try:
+            source = folder / song.source.filename
+            source_stat = source.stat()
+            if (
+                source_stat.st_size != song.source.size
+                or source_stat.st_mtime_ns != song.source.mtime_ns
+            ):
+                return status
+            separation, notes, alignment = self._keys(song)
+            headers = cache.stem_headers(folder / "stems")
+            if headers is None:
+                return status
+            (voc_shape, voc_dtype), (acc_shape, acc_dtype) = headers
+            if (
+                records.separation == separation
+                and voc_dtype == acc_dtype == np.float32
+                and len(voc_shape) == 2
+                and voc_shape[0] == 2
+                and voc_shape[1] > 0
+                and voc_shape == acc_shape
+            ):
+                status["separation"] = "ready"
+            melody_key = f"{notes['extractor_key']}-v{notes['version']}"
+            if (
+                status["separation"] == "ready"
+                and records.notes == notes
+                and cache.load_melody_file(folder / "notes.json", melody_key) is not None
+            ):
+                status["notes"] = "ready"
+            if (
+                alignment is not None
+                and status["separation"] == "ready"
+                and records.alignment == alignment
+            ):
+                align_key = {
+                    k: v
+                    for k, v in alignment.items()
+                    if k not in ("lyrics_file_sha", "lyrics_extra_sha")
+                }
+                lines, _ = self._load_lyrics(song)
+                if (
+                    cache.load_alignment_file(folder / "alignment.json", align_key, len(lines))
+                    is not None
+                ):
+                    status["alignment"] = "ready"
+        except (OSError, ValueError, KeyError):
+            pass
+        return status
+
+    def _load_lyrics(self, song: Song) -> tuple[list[str], list[lyrics.LyricUnit]]:
+        folder = self.folder(song.id) / "lyrics"
+        return lyrics.load(
+            folder / "lyrics.txt", folder / "lyrics-extra.txt" if song.has_lyrics_extra else None
+        )
+
+    def detail(self, song: Song) -> dict[str, Any]:
+        return {
+            **song.model_dump(mode="json"),
+            "status": self.status(song),
+            "job": None,
+            "unreadable": False,
+        }
+
+    def list(self) -> list[dict[str, Any]]:
+        if not self.root.is_dir():
+            return []
+        items: list[dict[str, Any]] = []
+        for folder in self.root.iterdir():
+            if folder.name.startswith(".") or not ID_RE.fullmatch(folder.name):
+                continue
+            try:
+                with self.lock:
+                    if folder.is_symlink() or not folder.is_dir():
+                        continue
+                    song = self.read(folder.name)
+                items.append(self.detail(song))
+            except Exception:
+                items.append(
+                    {
+                        "id": folder.name,
+                        "title": "읽을 수 없는 곡",
+                        "added_at": None,
+                        "status": {"separation": "none", "notes": "none", "alignment": "none"},
+                        "has_lyrics": False,
+                        "job": None,
+                        "unreadable": True,
+                    }
+                )
+        return sorted(items, key=lambda item: (item["added_at"] or "", item["id"]), reverse=True)
+
+    def prepare_make(
+        self,
+        song_id: str,
+        *,
+        separator_factory: Callable[[], tuple[pipeline.Separator, str]] | None = None,
+        pitch_factory: Callable[[], tuple[PitchExtractor, str]] | None = None,
+        aligner_factory: Callable[[], tuple[Aligner, str]] | None = None,
+    ) -> PreparedJob:
+        from thebooth import align
+
+        with self.lock:
+            song = self.read(song_id)
+            self._validate_settings(song.make_settings)
+            source = self.folder(song_id) / song.source.filename
+            if not source.is_file() or source.stat().st_size != song.source.size:
+                raise ValueError("보관된 원곡이 없거나 변경되었습니다.")
+            state = self.status(song)
+            file_paths: list[Path] = [source]
+            model_id = None
+            if state["separation"] != "ready" and separator_factory is None:
+                models.require_installed(song.make_settings.model_id, self.models_root)
+                model_id = song.make_settings.model_id
+            pitch_checkpoint = None
+            if state["notes"] != "ready" and pitch_factory is None:
+                pitch_checkpoint = pitch.require_ready(
+                    song.make_settings.pitch_extractor, self.models_root
+                )
+                file_paths.append(pitch_checkpoint)
+            align_checkpoint = None
+            if song.has_lyrics:
+                self._load_lyrics(song)
+                folder = self.folder(song_id) / "lyrics"
+                file_paths.append(folder / "lyrics.txt")
+                if song.has_lyrics_extra:
+                    file_paths.append(folder / "lyrics-extra.txt")
+                if state["alignment"] != "ready" and aligner_factory is None:
+                    align_checkpoint = align.require_ready(self.models_root)
+                    file_paths.append(align_checkpoint)
+            return PreparedJob(
+                tuple((p, p.stat().st_size) for p in file_paths),
+                model_id,
+                pitch_checkpoint,
+                align_checkpoint,
+            )
+
+    def recheck(self, prepared: PreparedJob) -> None:
+        if prepared.model_id is not None:
+            models.require_installed(prepared.model_id, self.models_root)
+        if prepared.ffmpeg is not None:
+            from thebooth import tools
+
+            if tools.ffmpeg_path(self.models_root) != prepared.ffmpeg:
+                raise ValueError("준비된 ffmpeg 경로가 바뀌었습니다.")
+        for path, size in prepared.files:
+            if not path.is_file() or path.stat().st_size != size:
+                raise ValueError(f"준비된 파일이 없거나 크기가 바뀌었습니다: {path}")
+
+    def make(
+        self,
+        song_id: str,
+        prepared: PreparedJob,
+        *,
+        progress: Progress | None = None,
+        separator_factory: Callable[[], tuple[pipeline.Separator, str]] | None = None,
+        pitch_factory: Callable[[], tuple[PitchExtractor, str]] | None = None,
+        aligner_factory: Callable[[], tuple[Aligner, str]] | None = None,
+    ) -> dict[str, Any]:
+        reporter = progress or NullProgress()
+        reporter.check_cancelled()
+        self.recheck(prepared)
+        with self.lock:
+            song = self.read(song_id)
+            folder = self.folder(song_id)
+        reporter.stage("load")
+        reporter.check_cancelled()
+        source = folder / song.source.filename
+        source_before = source.stat()
+        mix = audio.load_audio(source)
+        if mix.shape[1] == 0:
+            raise ValueError("오디오가 비어 있습니다.")
+        digest = cache.file_sha256(source)
+        source_stat = source.stat()
+        if (
+            digest != song.source.sha256
+            or source_before.st_size != source_stat.st_size
+            or source_before.st_mtime_ns != source_stat.st_mtime_ns
+        ):
+            raise ValueError("보관된 원곡이 변경되었습니다.")
+        with self.lock:
+            song = self.read(song_id)
+            if song.source.mtime_ns != source_stat.st_mtime_ns:
+                song.source.mtime_ns = source_stat.st_mtime_ns
+                self.save(song)
+            state = self.status(song)
+            separation_key, note_key, alignment_key = self._keys(song)
+        reporter.check_cancelled()
+        model_key = str(separation_key["model_key"])
+        sha = song.source.sha256
+        hits = {"separation": False, "notes": False, "alignment": False}
+        stems = cache.load_stems(folder / "stems") if state["separation"] == "ready" else None
+        if stems is not None and stems.vocals.shape != mix.shape:
+            stems = None
+        if stems is None:
+            stems = cache.load(self.cache_root, sha, model_key)
+            if stems is not None and not (
+                stems.vocals.shape == stems.accompaniment.shape == mix.shape
+                and stems.vocals.dtype == stems.accompaniment.dtype == np.float32
+            ):
+                stems = None
+            if stems is None:
+                reporter.stage("separate")
+                reporter.check_cancelled()
+                stems, _ = pipeline.separate_audio(
+                    mix, song.make_settings.model_id, self.models_root, reporter, separator_factory
+                )
+                if not (stems.vocals.shape == stems.accompaniment.shape == mix.shape):
+                    raise ValueError("분리 결과의 오디오 길이가 원곡과 다릅니다.")
+                stems = Stems(
+                    vocals=np.asarray(stems.vocals, dtype=np.float32),
+                    accompaniment=np.asarray(stems.accompaniment, dtype=np.float32),
+                )
+            else:
+                hits["separation"] = True
+                reporter.message("분리 캐시 재사용")
+            reporter.check_cancelled()
+            with self.lock:
+                current = self.read(song_id)
+                # 두 파일을 교체하는 중 중단되면 옛 기록과 새 파일이 섞여 ready가 되지 않게 한다.
+                current.results.separation = None
+                self.save(current)
+                cache.save_stems(folder / "stems", stems)
+                current.results.separation = separation_key
+                self.save(current)
+        reporter.check_cancelled()
+        melody_key = f"{note_key['extractor_key']}-v{note_key['version']}"
+        notes = (
+            cache.load_melody_file(folder / "notes.json", melody_key)
+            if state["notes"] == "ready"
+            else None
+        )
+        if notes is None:
+            notes = cache.load_melody(self.cache_root, sha, model_key, melody_key)
+            if notes is None:
+                reporter.stage("pitch")
+                reporter.message(f"음높이 추출 중 ({song.make_settings.pitch_extractor})...")
+                reporter.check_cancelled()
+                notes = pipeline.extract_notes(
+                    stems.vocals,
+                    song.make_settings.pitch_extractor,
+                    self.models_root,
+                    reporter,
+                    pitch_factory,
+                    prepared.pitch_checkpoint,
+                )
+            else:
+                hits["notes"] = True
+                reporter.message("음표 캐시 재사용")
+            reporter.check_cancelled()
+            cache.save_melody_file(folder / "notes.json", melody_key, notes)
+            with self.lock:
+                current = self.read(song_id)
+                current.results.notes = note_key
+                self.save(current)
+        reporter.check_cancelled()
+        if song.has_lyrics and alignment_key is not None and state["alignment"] != "ready":
+            lines, _ = self._load_lyrics(song)
+            align_key = {
+                k: v
+                for k, v in alignment_key.items()
+                if k not in ("lyrics_file_sha", "lyrics_extra_sha")
+            }
+            reporter.stage("align")
+            aligned = cache.load_alignment(self.cache_root, align_key, len(lines))
+            if aligned is None:
+                reporter.message("가사 강제 정렬 중 (Whisper large-v3)...")
+                reporter.check_cancelled()
+                aligned = pipeline.align_lyrics(
+                    stems.vocals,
+                    lines,
+                    song.make_settings.lyrics_lang,
+                    self.models_root,
+                    reporter,
+                    aligner_factory,
+                    prepared.align_checkpoint,
+                )
+            else:
+                hits["alignment"] = True
+                reporter.message("정렬 캐시 재사용")
+            reporter.check_cancelled()
+            cache.save_alignment_file(folder / "alignment.json", align_key, aligned)
+            with self.lock:
+                current = self.read(song_id)
+                current.results.alignment = alignment_key
+                self.save(current)
+        return {"song_id": song_id, "cache_hit": hits, "status": self.status(self.read(song_id))}
+
+    def prepare_export(
+        self,
+        song_id: str,
+        options: ExportSettings,
+        *,
+        video_renderer: Callable[[Path, Path, Path], None] | None = None,
+    ) -> PreparedJob:
+        from thebooth import tools
+
+        with self.lock:
+            song = self.read(song_id)
+            state = self.status(song)
+            if state["separation"] != "ready" or (options.guide and state["notes"] != "ready"):
+                raise ValueError("먼저 만들기를 하세요. 분리 또는 음표 결과가 없습니다.")
+            if not options.output_dir.is_dir():
+                raise ValueError("저장 폴더가 없습니다.")
+            folder = self.folder(song_id)
+            files = [
+                folder / song.source.filename,
+                folder / "stems" / "vocals.npy",
+                folder / "stems" / "accompaniment.npy",
+            ]
+            if options.guide:
+                files.append(folder / "notes.json")
+            ffmpeg = None
+            if "mp4" in options.formats:
+                if not song.has_lyrics or state["alignment"] != "ready":
+                    raise ValueError("MP4는 가사를 추가하고 먼저 만들기를 하세요.")
+                self._load_lyrics(song)
+                files.extend([folder / "lyrics" / "lyrics.txt", folder / "alignment.json"])
+                if song.has_lyrics_extra:
+                    files.append(folder / "lyrics" / "lyrics-extra.txt")
+                if video_renderer is None:
+                    ffmpeg = tools.ffmpeg_path(self.models_root)
+                    tools.check_ass(ffmpeg)
+                    files.append(ffmpeg)
+            return PreparedJob(tuple((p, p.stat().st_size) for p in files), ffmpeg=ffmpeg)
+
+    def export(
+        self,
+        song_id: str,
+        options: ExportSettings,
+        prepared: PreparedJob,
+        *,
+        progress: Progress | None = None,
+        video_renderer: Callable[[Path, Path, Path], None] | None = None,
+    ) -> ExportResult:
+        reporter = progress or NullProgress()
+        reporter.check_cancelled()
+        self.recheck(prepared)
+        with self.lock:
+            song = self.read(song_id)
+            source = self.folder(song_id) / song.source.filename
+        source_before = source.stat()
+        if cache.file_sha256(source) != song.source.sha256:
+            raise ValueError("보관된 원곡이 변경되었습니다.")
+        self._cleanup_exports(options.output_dir)
+        with self.lock:
+            song = self.read(song_id)
+            state = self.status(song)
+            if (
+                state["separation"] != "ready"
+                or (options.guide and state["notes"] != "ready")
+                or ("mp4" in options.formats and state["alignment"] != "ready")
+            ):
+                raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
+            folder = self.folder(song_id)
+            _, note_key, alignment_key = self._keys(song)
+            units: list[lyrics.LyricUnit] = []
+            aligned = None
+            if "mp4" in options.formats:
+                lines, units = self._load_lyrics(song)
+                assert alignment_key is not None
+                align_key = {
+                    k: v
+                    for k, v in alignment_key.items()
+                    if k not in ("lyrics_file_sha", "lyrics_extra_sha")
+                }
+                aligned = cache.load_alignment_file(
+                    folder / "alignment.json", align_key, len(lines)
+                )
+                if aligned is None:
+                    raise ValueError("가사 정렬 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
+            song.export_defaults = options
+            self.save(song)
+        mix = audio.load_audio(folder / song.source.filename)
+        source_after = source.stat()
+        if (
+            source_before.st_size != source_after.st_size
+            or source_before.st_mtime_ns != source_after.st_mtime_ns
+        ):
+            raise ValueError("보관된 원곡이 변경되었습니다.")
+        stems = cache.load_stems(folder / "stems")
+        if stems is None or not (stems.vocals.shape == stems.accompaniment.shape == mix.shape):
+            raise ValueError("분리 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
+        notes = None
+        if options.guide:
+            notes = cache.load_melody_file(
+                folder / "notes.json", f"{note_key['extractor_key']}-v{note_key['version']}"
+            )
+            if notes is None:
+                raise ValueError("음표 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
+        completed: list[dict[str, Any]] = []
+        partial: dict[str, Path] = {}
+        reporter.stage("export", len(options.variants))
+        try:
+            for index, variant in enumerate(options.variants):
+                reporter.check_cancelled()
+                label = key_label(variant)
+                reporter.message(
+                    f"{index + 1}/{len(options.variants)} · {label} · 오디오 만드는 중"
+                )
+                targets = available_paths(options.output_dir, song.title, variant)
+                item: dict[str, Any] = {
+                    "key": variant.key,
+                    "gender": variant.gender,
+                    "label": label,
+                    "paths": {},
+                }
+                completed.append(item)
+                semitones = keys.total_semitones(variant.gender, variant.key)
+                shifted = pipeline.mix_audio(mix, stems, semitones, options.mr_method)
+                if notes is not None:
+                    shifted = pipeline.add_guide(
+                        shifted, notes, stems.vocals, semitones, options.guide_level_db
+                    )
+                with tempfile.TemporaryDirectory(
+                    dir=options.output_dir, prefix=".thebooth-export-"
+                ) as work:
+                    tmp = Path(work)
+                    mr = tmp / "audio.mp3"
+                    audio.write_mp3(mr, shifted)
+                    reporter.check_cancelled()
+                    if "mp3" in options.formats:
+                        _publish(mr, targets["mp3"], reporter)
+                        item["paths"]["mp3"] = targets["mp3"]
+                        partial[f"export_{index + 1}_mp3"] = targets["mp3"]
+                    if options.save_vocals:
+                        vocal = tmp / "vocals.mp3"
+                        audio.write_mp3(vocal, audio.shift_key(stems.vocals, semitones))
+                        reporter.check_cancelled()
+                        _publish(vocal, targets["vocals"], reporter)
+                        item["paths"]["vocals"] = targets["vocals"]
+                        partial[f"export_{index + 1}_vocals"] = targets["vocals"]
+                    if "mp4" in options.formats:
+                        assert aligned is not None
+                        ass = tmp / "subtitles.ass"
+                        pipeline.write_subtitles(ass, units, aligned)
+                        reporter.check_cancelled()
+                        _publish(ass, targets["ass"], reporter)
+                        item["paths"]["ass"] = targets["ass"]
+                        partial[f"export_{index + 1}_ass"] = targets["ass"]
+                        reporter.message(
+                            f"{index + 1}/{len(options.variants)} · {label} · MP4 렌더 중"
+                        )
+                        mp4 = tmp / "video.mp4"
+                        pipeline.render_video(
+                            ass, mr, mp4, prepared.ffmpeg, _InnerProgress(reporter), video_renderer
+                        )
+                        reporter.check_cancelled()
+                        _publish(mp4, targets["mp4"], reporter)
+                        item["paths"]["mp4"] = targets["mp4"]
+                        partial[f"export_{index + 1}_mp4"] = targets["mp4"]
+                reporter.advance(index + 1)
+                reporter.check_cancelled()
+            return ExportResult(completed)
+        except BaseException as exc:
+            if isinstance(exc, JobCancelled):
+                exc.partial = partial or None
+            elif partial:
+                exc.__dict__["_thebooth_partial"] = partial.copy()
+            raise
+
+    @staticmethod
+    def _cleanup_exports(folder: Path) -> None:
+        try:
+            for path in folder.glob(".thebooth-export-*"):
+                try:
+                    if (
+                        not path.is_symlink()
+                        and path.is_dir()
+                        and path.stat().st_mtime < time.time() - 3600
+                    ):
+                        shutil.rmtree(path, ignore_errors=True)
+                except OSError:
+                    continue
+        except OSError:
+            pass

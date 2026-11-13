@@ -1,10 +1,10 @@
-import { access, realpath, stat } from 'node:fs/promises'
-import { isAbsolute, join, resolve } from 'node:path'
+import { access, lstat, realpath, stat } from 'node:fs/promises'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
-import { cacheRoot, dataRoot, electronDataPath, platformdirsEnv } from './dataPaths'
-import { isOpenFileOptions, isSaveFileOptions } from './fileOptions'
+import { cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv } from './dataPaths'
+import { isOpenFileOptions } from './fileOptions'
 import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from './rendererProtocol'
 import { RuntimeManager } from './runtime'
 import { packagedSidecarLaunch } from './runtimeConfig'
@@ -93,17 +93,26 @@ function registerIpc(): void {
     const result = await dialog.showOpenDialog(mainWindow!, { title: options.title, filters: options.filters, properties: ['openFile'] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
-  ipcMain.handle('file:save', async (event, options: unknown): Promise<string | null> => {
-    assertRenderer(event)
-    if (!isSaveFileOptions(options)) throw new Error('파일 저장 옵션이 올바르지 않습니다.')
-    const result = await dialog.showSaveDialog(mainWindow!, { title: options.title, defaultPath: options.defaultPath, filters: options.filters })
-    return result.canceled ? null : (result.filePath ?? null)
-  })
   ipcMain.handle('file:show', async (event, path: string): Promise<void> => {
     assertRenderer(event)
     if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('절대 경로가 필요합니다.')
     await access(path)
     shell.showItemInFolder(path)
+  })
+  ipcMain.handle('folder:open', async (event): Promise<string | null> => {
+    assertRenderer(event)
+    const result = await dialog.showOpenDialog(mainWindow!, { title: '저장 폴더 선택', properties: ['openDirectory', 'createDirectory'] })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+  ipcMain.handle('song:trash', async (event, id: unknown): Promise<void> => {
+    assertRenderer(event)
+    const path = deletedSongPath(process.platform, process.env, app.getPath('home'), id)
+    const parent = dirname(path)
+    const [info, parentInfo, actualPath, actualParent] = await Promise.all([
+      lstat(path), lstat(parent), realpath(path), realpath(parent)
+    ])
+    if (!info.isDirectory() || info.isSymbolicLink() || !parentInfo.isDirectory() || parentInfo.isSymbolicLink() || dirname(actualPath) !== actualParent) throw new Error('삭제할 곡 폴더가 없습니다.')
+    await shell.trashItem(path)
   })
 }
 

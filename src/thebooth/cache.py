@@ -40,23 +40,73 @@ def entry_dir(root: Path, input_sha: str, model_key: str) -> Path:
 
 
 def load(root: Path, input_sha: str, model_key: str) -> Stems | None:
-    folder = entry_dir(root, input_sha, model_key)
+    return load_stems(entry_dir(root, input_sha, model_key))
+
+
+def load_stems(folder: Path, *, mmap: bool = False) -> Stems | None:
     vocals, accompaniment = folder / "vocals.npy", folder / "accompaniment.npy"
-    if not (vocals.is_file() and accompaniment.is_file()):
-        return None
     try:
-        return Stems(vocals=np.load(vocals), accompaniment=np.load(accompaniment))
-    except (OSError, ValueError):
+        if not (vocals.is_file() and accompaniment.is_file()):
+            return None
+        loaded = []
+        for path in (vocals, accompaniment):
+            item = np.load(path, mmap_mode="r" if mmap else None)
+            if not isinstance(item, np.ndarray):
+                close = getattr(item, "close", None)
+                if callable(close):
+                    close()
+                return None
+            loaded.append(item)
+        return Stems(vocals=loaded[0], accompaniment=loaded[1])
+    except Exception:
         return None  # 깨진 캐시는 없는 것으로 보고 다시 분리한다
 
 
+def stem_headers(folder: Path) -> list[tuple[tuple[int, ...], np.dtype[np.generic]]] | None:
+    """스템 파일의 shape·dtype만 읽고 바로 닫는다.
+
+    목록 조회용. Windows는 열려 있거나 메모리 매핑된 파일을 `os.replace`로 바꾸지 못하므로
+    목록이 스템을 매핑해 두면 겹친 만들기의 스템 교체가 실패한다. 잘린 파일은 None.
+    """
+    headers: list[tuple[tuple[int, ...], np.dtype[np.generic]]] = []
+    try:
+        for name in ("vocals", "accompaniment"):
+            path = folder / f"{name}.npy"
+            with path.open("rb") as fp:
+                version = np.lib.format.read_magic(fp)
+                if version == (1, 0):
+                    shape, fortran, dtype = np.lib.format.read_array_header_1_0(fp)
+                elif version == (2, 0):
+                    shape, fortran, dtype = np.lib.format.read_array_header_2_0(fp)
+                else:
+                    return None
+                data_start = fp.tell()
+            if fortran or dtype.hasobject:
+                return None
+            if path.stat().st_size != data_start + math.prod(shape) * dtype.itemsize:
+                return None
+            headers.append((tuple(shape), dtype))
+    except Exception:
+        return None
+    return headers
+
+
 def save(root: Path, input_sha: str, model_key: str, stems: Stems) -> None:
-    folder = entry_dir(root, input_sha, model_key)
+    save_stems(entry_dir(root, input_sha, model_key), stems)
+
+
+def save_stems(folder: Path, stems: Stems) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in (("vocals", stems.vocals), ("accompaniment", stems.accompaniment)):
         tmp = folder / f"{name}.tmp.npy"
-        np.save(tmp, data)
-        os.replace(tmp, folder / f"{name}.npy")  # 중간에 죽어도 반쪽짜리 파일이 남지 않게
+        try:
+            with tmp.open("wb") as fp:
+                np.save(fp, data)
+                fp.flush()
+                os.fsync(fp.fileno())
+            os.replace(tmp, folder / f"{name}.npy")
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def melody_path(root: Path, input_sha: str, model_key: str, extractor_key: str) -> Path:
@@ -67,9 +117,12 @@ def melody_path(root: Path, input_sha: str, model_key: str, extractor_key: str) 
 def load_melody(
     root: Path, input_sha: str, model_key: str, extractor_key: str
 ) -> list[Note] | None:
+    return load_melody_file(melody_path(root, input_sha, model_key, extractor_key), extractor_key)
+
+
+def load_melody_file(path: Path, extractor_key: str) -> list[Note] | None:
     from thebooth.melody import Note
 
-    path = melody_path(root, input_sha, model_key, extractor_key)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict) or raw.get("extractor_key") != extractor_key:
@@ -102,7 +155,10 @@ def load_melody(
 def save_melody(
     root: Path, input_sha: str, model_key: str, extractor_key: str, notes: list[Note]
 ) -> None:
-    path = melody_path(root, input_sha, model_key, extractor_key)
+    save_melody_file(melody_path(root, input_sha, model_key, extractor_key), extractor_key, notes)
+
+
+def save_melody_file(path: Path, extractor_key: str, notes: list[Note]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp: Path | None = None
     try:
@@ -134,10 +190,16 @@ def alignment_path(root: Path, key: dict[str, str | int]) -> Path:
 def load_alignment(
     root: Path, key: dict[str, str | int], line_count: int
 ) -> list[list[Word]] | None:
+    return load_alignment_file(alignment_path(root, key), key, line_count)
+
+
+def load_alignment_file(
+    path: Path, key: dict[str, str | int], line_count: int
+) -> list[list[Word]] | None:
     from thebooth.align import Word
 
     try:
-        raw = json.loads(alignment_path(root, key).read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict) or raw.get("key") != key:
             return None
         rows = raw.get("lines")
@@ -172,7 +234,10 @@ def load_alignment(
 
 
 def save_alignment(root: Path, key: dict[str, str | int], lines: list[list[Word]]) -> None:
-    path = alignment_path(root, key)
+    save_alignment_file(alignment_path(root, key), key, lines)
+
+
+def save_alignment_file(path: Path, key: dict[str, str | int], lines: list[list[Word]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp: Path | None = None
     try:

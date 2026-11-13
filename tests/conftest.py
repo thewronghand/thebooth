@@ -1,11 +1,31 @@
 """공용 fixture: Range를 지원하는 로컬 HTTP 서버."""
 
+import tempfile
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
+
+from thebooth import paths
+
+_test_storage = tempfile.TemporaryDirectory(prefix="thebooth-tests-")
+_path_patch = pytest.MonkeyPatch()
+
+
+def pytest_configure() -> None:
+    # 수집 시에도 모델 설치를 검사하는 기존 테스트가 있어 fixture보다 먼저 격리한다.
+    root = Path(_test_storage.name)
+    _path_patch.setattr(paths, "data_dir", lambda: root / "data")
+    _path_patch.setattr(paths, "cache_dir", lambda: root / "cache")
+    _path_patch.delenv("THEBOOTH_FFMPEG", raising=False)
+
+
+def pytest_unconfigure() -> None:
+    _path_patch.undo()
+    _test_storage.cleanup()
 
 
 @dataclass

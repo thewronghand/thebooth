@@ -23,11 +23,8 @@ export interface OpenFileOptions {
   filters: FileFilter[]
 }
 
-export interface SaveFileOptions extends OpenFileOptions {
-  defaultPath?: string
-}
-
 export interface TheboothApi {
+  platform: 'darwin' | 'win32' | 'other'
   getRuntime(): Promise<RuntimeState>
   onRuntime(callback: (state: RuntimeState) => void): () => void
   retryRuntime(): Promise<void>
@@ -37,7 +34,8 @@ export interface TheboothApi {
   onSidecar(callback: (state: SidecarState) => void): () => void
   restartSidecar(): Promise<void>
   openFile(options: OpenFileOptions): Promise<string | null>
-  saveFile(options: SaveFileOptions): Promise<string | null>
+  openFolder(): Promise<string | null>
+  trashSong(id: string): Promise<void>
   showInFolder(path: string): Promise<void>
   pathForFile(file: File): string
 }

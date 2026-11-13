@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { RuntimeState, SidecarState, TheboothApi } from '@shared/ipc'
 
 const api: TheboothApi = {
+  platform: process.platform === 'darwin' || process.platform === 'win32' ? process.platform : 'other',
   getRuntime: () => ipcRenderer.invoke('runtime:get'),
   onRuntime(callback) {
     const listener = (_event: Electron.IpcRendererEvent, state: RuntimeState) => callback(state)
@@ -19,7 +20,8 @@ const api: TheboothApi = {
   },
   restartSidecar: () => ipcRenderer.invoke('sidecar:restart'),
   openFile: (options) => ipcRenderer.invoke('file:open', options),
-  saveFile: (options) => ipcRenderer.invoke('file:save', options),
+  openFolder: () => ipcRenderer.invoke('folder:open'),
+  trashSong: (id) => ipcRenderer.invoke('song:trash', id),
   showInFolder: (path) => ipcRenderer.invoke('file:show', path),
   pathForFile: (file) => webUtils.getPathForFile(file)
 }

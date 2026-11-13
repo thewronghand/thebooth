@@ -18,7 +18,6 @@ from tests.test_jobs import wait_for
 from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_progress_sidecar import RecordingProgress
-from tests.test_server import HEADERS, client_for
 from thebooth import audio, cli, jobs, models, paths, pipeline, tools, video
 from thebooth.progress import ConsoleProgress, JobCancelled, NullProgress
 
@@ -139,60 +138,6 @@ def test_headerless_mp3_duration_matches_decoded_frames(tmp_path: Path) -> None:
             decoded += count
     assert decoded < estimated
     assert video._audio_duration(mp3) == pytest.approx(decoded / samplerate)
-
-
-@pytest.mark.parametrize("case", ["missing_lyrics", "vocals_input", "vocals_output"])
-def test_preflight_errors_have_no_option_names(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str
-) -> None:
-    song, output = _song(tmp_path), tmp_path / "out.mp3"
-    monkeypatch.setattr(paths, "models_dir", lambda: tmp_path / "models")
-    body = {"input_path": str(song), "output_path": str(output)}
-    args = ["make", str(song), "-o", str(output)]
-    if case == "missing_lyrics":
-        value = str(tmp_path / "out.mp4")
-        body["video_output"] = value
-        args += ["--video", value]
-        expected = "영상에는 가사 파일이 필요합니다."
-    else:
-        value = str(song if case == "vocals_input" else output)
-        body["vocals_output"] = value
-        args += ["--vocals", value]
-        expected = f"보컬 출력 경로가 원곡 또는 MR 출력과 같습니다: {value}"
-    result = CliRunner().invoke(cli.app, args)
-    assert result.exit_code == 2 and result.stderr.strip() == expected
-    with client_for(tmp_path, separator_factory=FakeSeparator().factory) as client:
-        response = client.post("/jobs/make", headers=HEADERS, json=body)
-        assert response.status_code == 400 and response.json() == {"error": expected}
-        assert "--" not in response.json()["error"]
-        assert client.get("/jobs", headers=HEADERS).json() == []
-
-
-@pytest.mark.parametrize(
-    ("field", "option", "prefix"),
-    [
-        ("lyrics_lang", "--lyrics-lang", "지원하지 않는 언어 코드: "),
-        ("model_id", "--model", "manifest에 없는 모델: "),
-    ],
-)
-def test_long_language_and_model_errors_are_truncated(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, field: str, option: str, prefix: str
-) -> None:
-    song, output = _song(tmp_path), tmp_path / "out.mp3"
-    monkeypatch.setattr(paths, "models_dir", lambda: tmp_path / "models")
-    value = "x" * 40 + "overflow"
-    expected_start = prefix + value[:40]
-    result = CliRunner().invoke(cli.app, ["make", str(song), "-o", str(output), option, value])
-    assert result.exit_code == 2 and result.stderr.startswith(expected_start)
-    assert value not in result.stderr and "overflow" not in result.stderr
-    with client_for(tmp_path, separator_factory=FakeSeparator().factory) as client:
-        response = client.post(
-            "/jobs/make",
-            headers=HEADERS,
-            json={"input_path": str(song), "output_path": str(output), field: value},
-        )
-        assert response.status_code == 400 and response.json()["error"].startswith(expected_start)
-        assert value not in response.json()["error"] and "overflow" not in response.json()["error"]
 
 
 def test_missing_model_still_exits_one(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
