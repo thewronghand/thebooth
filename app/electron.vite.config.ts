@@ -13,6 +13,7 @@ function developmentCsp(): Plugin {
     apply: 'serve',
     transformIndexHtml(html) {
       return html.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
+        .replace('connect-src http://127.0.0.1:*', "connect-src 'self' http://127.0.0.1:*")
     }
   }
 }

@@ -15,12 +15,12 @@ describe('실제 사이드카', () => {
     let onExited: (() => void) | undefined
     const states: SidecarState[] = []
     const manager = new SidecarManager({
-      cwd: resolve('..'), rendererUrl: 'http://127.0.0.1:5173',
-      env: {
+      rendererUrl: 'http://127.0.0.1:5173',
+      launch: { command: 'uv', args: ['run', 'thebooth', 'serve', '--port', '0'], cwd: resolve('..'), env: {
         HOME: temporaryHome, USERPROFILE: temporaryHome, APPDATA: temporaryHome,
         LOCALAPPDATA: temporaryHome, XDG_DATA_HOME: temporaryHome, XDG_CACHE_HOME: temporaryHome,
         UV_CACHE_DIR: resolve(temporaryHome, 'uv-cache')
-      },
+      } },
       onState: (state) => {
         states.push(state)
         if (state.status === 'ready') onReady?.(state)

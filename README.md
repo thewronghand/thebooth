@@ -1,5 +1,7 @@
 # thebooth
 
+난이제TJ가내가원하는노래를넣어주길기다리지않겠어왜냐면내길은내힘으로찾아가는거니까
+
 노래방 연습용 로컬 앱. 음원에서 보컬을 빼고 키를 바꾸고 멜로디 가이드를 더해 TJ·금영 반주기 USB 재생('나의 MP3')용 파일을 만든다.
 
 모든 처리는 로컬에서만 이뤄진다. 음원과 결과물은 이 레포에 커밋하지 않는다.
@@ -53,6 +55,7 @@ uv run thebooth make 곡.mp3 -m melband-roformer-karaoke --guide --pitch rmvpe -
 # 최초 한 번. Whisper large-v3는 3.09GB다.
 uv run thebooth models pull whisper-large-v3
 uv run thebooth models pull ffmpeg-macos-arm64  # macOS arm64
+uv run thebooth models pull ffmpeg-windows-x64  # Windows x64 (둘 중 이 컴퓨터에 맞는 것만)
 
 # 기본 가사 영상. 영상 옆에 연습.ass도 남는다.
 uv run thebooth make 곡.mp3 -o 반주.mp3 --lyrics 가사.txt --video 연습.mp4
@@ -98,15 +101,16 @@ CPU 정렬은 오래 걸릴 수 있으며 같은 음원·분리 모델·가사·
 `보조 파일 2번째 단위에 가사 파일에 없는 글자가 있음(가사 3번째 줄 부근)`처럼 표시한다.
 단위 사이의 빈 줄을 빼먹으면 형식 오류가 날 수 있다.
 
-ffmpeg는 PATH에서 자동 탐색하지 않는다. macOS arm64는 위 manifest 도구를 설치한다. Windows에서는
-libass와 libx264가 포함된 ffmpeg 실행 파일을 직접 준비해 환경변수로 지정한다(PowerShell 예):
+ffmpeg는 PATH에서 자동 탐색하지 않는다. macOS arm64 또는 Windows x64에서 위 manifest 도구를
+설치한다. 다른 빌드를 직접 지정하려면 `THEBOOTH_FFMPEG`를 쓸 수 있다(PowerShell 예):
 
 ```powershell
 $env:THEBOOTH_FFMPEG = "C:\tools\ffmpeg\bin\ffmpeg.exe"
 uv run thebooth make song.mp3 -o mr.mp3 --lyrics lyrics.txt --video practice.mp4
 ```
 
-manifest의 macOS ffmpeg는 FFmpeg 9.0.2 + libass·libx264가 포함된 Martin Riedl 정적 **GPLv3 빌드**다.
+manifest의 macOS ffmpeg는 Martin Riedl 정적 빌드, Windows ffmpeg는 gyan.dev essentials 빌드이며
+둘 다 FFmpeg 9.0.2 + libass·libx264가 포함된 **GPLv3 빌드**다. Windows 실행은 아직 실기 확인 전이다.
 다른 사람에게 배포할 때는 해당 GPLv3의 소스 제공 의무를 지켜야 한다. 지정한 ffmpeg에 `ass` 필터가 없으면
 렌더 전에 오류가 난다.
 
@@ -120,6 +124,7 @@ manifest의 macOS ffmpeg는 FFmpeg 9.0.2 + libass·libx264가 포함된 Martin R
 | `rmvpe` | 음높이 추출 | 181MB | `--pitch rmvpe`로 선택 | MIT |
 | `whisper-large-v3` | 가사 정렬 | 3.09GB | CPU 또는 CUDA | MIT |
 | `ffmpeg-macos-arm64` | 영상 도구 | 28.4MB | macOS arm64, libass·libx264 | GPLv3 |
+| `ffmpeg-windows-x64` | 영상 도구 | 114.8MB | Windows x64, libass·libx264 | GPLv3 |
 
 RoFormer 모델 코드는 `bs-roformer==0.3.10`(MIT)에 고정돼 있다. 이후 버전은 구조가 바뀌어 이 체크포인트들이 로드되지 않는다.
 기본 FCPE 가중치는 공식 pip 배포본 `torchfcpe==0.0.4`에 동봉돼 모델 다운로드 규칙의 예외로 사용한다.
@@ -134,6 +139,9 @@ RoFormer 모델 코드는 `bs-roformer==0.3.10`(MIT)에 고정돼 있다. 이후
 |------|-------|---------|
 | 모델 | `~/Library/Application Support/thebooth/models` | `%LOCALAPPDATA%\thebooth\models` |
 | 분리 결과·음표·정렬 캐시 | `~/Library/Caches/thebooth` | `%LOCALAPPDATA%\thebooth\Cache` |
+| Electron 데이터 | `~/Library/Application Support/thebooth/electron` | `%LOCALAPPDATA%\thebooth\electron` |
+| 앱 실행 환경 | `~/Library/Application Support/thebooth/runtime` | `%LOCALAPPDATA%\thebooth\runtime` |
+| 앱 uv 캐시 | `~/Library/Caches/thebooth/uv` | `%LOCALAPPDATA%\thebooth\Cache\uv` |
 
 분리 결과는 입력 파일 내용(sha256)과 모델 가중치 기준으로 캐시돼, 같은 곡의 키만 바꿀 때는 재분리하지 않는다.
 가이드 음표도 분리 모델과 추출기별로 캐시돼 키나 가이드 음량만 바꿀 때 재추출하지 않는다.
@@ -146,7 +154,7 @@ float32 원본 그대로라 4분 곡 하나에 약 170MB를 쓰고 자동 정리
 Windows 첫 확인(미검증 항목): `uv run python -c "import torchfcpe"` — torchfcpe가 끌어오는 torchaudio(2.11)가 torch(2.15)와 다른 빌드라 네이티브 모듈 로드가 실패할 수 있다(macOS는 정상). 이어서 짧은 곡으로 `make --guide`.
 
 `--pitch`·`--guide-level` 값 검증은 `--guide` 여부와 무관하게 CLI에서 한다(오타를 바로 알리기 위해). `--guide`가 없으면 값이 맞아도 적용되지 않는다.
- Windows에서 PyPI의 torch는 CPU 빌드라 지금은 CPU로 돈다 (CUDA 빌드 선택은 2단계 환경 구성에서).
+Windows CLI 개발 환경은 기본 PyPI torch(CPU)를 쓴다. 패키징 앱은 아래 규칙에 따라 CUDA 빌드를 선택할 수 있다.
 
 ### 개발
 
@@ -155,6 +163,37 @@ uv run pytest            # 모델이 설치돼 있으면 실제 분리 테스트
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 ```
+
+## 앱 패키징
+
+macOS arm64 개발기에서 Node.js와 pnpm을 준비한 뒤 `app/`에서 실행한다.
+
+```sh
+pnpm install
+pnpm dist:mac  # arm64 DMG와 .app
+pnpm dist:win  # Windows x64 NSIS 설치 파일
+```
+
+산출물은 `app/dist/`에 만들어진다. 빌드 스크립트는 대상 플랫폼의 uv 0.13.7을 받아
+고정된 SHA-256을 검증하고 포함한다. Windows NSIS는 이 macOS 개발기에서 Wine 없이 크로스 빌드했다.
+서명과 공증은 하지 않는다. macOS에서 처음 열 때 우클릭 → 열기가 필요할 수 있다. 다른 맥으로
+옮겼을 때 격리 속성 때문에 "손상됨"으로 차단되면 신뢰하는 빌드인지 확인한 후
+`xattr -cr thebooth.app`으로 격리 속성을 지울 수 있다.
+
+앱은 첫 실행 때 동봉 uv로 Python 3.12와 잠긴 패키지를 사용자 폴더에 구성한다. 처음에는 수백 MB
+이상, Windows NVIDIA 환경은 수 GB를 받을 수 있다. `runtime/venv`가 가상환경이고
+`runtime/python`에 uv가 관리하는 Python, `runtime/project`에 앱 Python 소스 복사본,
+`runtime/state.json`에 설치 완료 기록을 둔다. 앱 번들은 수정하지 않는다. 환경 구성은 준비
+화면에서 취소하고 다시 시작할 수 있으며 받은 파일은 위 uv 캐시에 남는다.
+처리 엔진이 실패하거나 예기치 않게 종료되면 "실행 환경 다시 구성"으로 `runtime/venv`와
+`runtime/python`을 지우고 다시 설치할 수 있다. uv 캐시는 유지한다. 진행 중인 재구성의 원인은
+`runtime/.runtime-update.json`에 기록해 취소·실패·앱 재시작 후에도 이어간다.
+
+Windows에서는 `nvidia-smi`가 5초 안에 보고한 CUDA 지원 버전이 13.2 이상이면 CUDA 13.2 torch,
+그 미만이거나 실행 파일이 없으면 CPU torch를 설치한다. 명령 실행 실패·시간 초과 또는 버전 판독
+실패 시에는 마지막으로 구성한 변형을 유지하며, 이전 기록이 없으면 CPU를 선택한다.
+macOS는 기본 PyPI torch를 사용한다.
+Windows 설치·실행과 CUDA, FFmpeg의 실제 동작은 아직 Windows 실기에서 확인하지 않았다.
 
 ## 앱용 사이드카
 
@@ -172,6 +211,9 @@ uv run thebooth serve --port 0
 첫 줄에 `{"event": "ready", "port": 12345, "version": "0.1.0"}` 형식의 JSON을 내고 flush한다.
 이후 메시지와 서버 로그는 stderr로 보낸다. `THEBOOTH_ALLOWED_ORIGINS`는 정확히 허용할 출처를
 쉼표로 구분하며 기본값은 빈 목록이다. `*`와 `null`은 허용하지 않는다.
+패키징 앱은 고정 출처 `app://thebooth`를 전달한다. Windows에서는 앱이 정한 LocalAppData의
+부모를 `WIN_PD_OVERRIDE_LOCAL_APPDATA`로 하위 프로세스에 전달해 Python과 앱의 데이터·캐시
+경로가 같도록 한다.
 
 실제 요청에는 `Authorization: Bearer <토큰>`이 필요하다. Electron 렌더러는 `fetch`로 직접 요청하고,
 SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한해 `?token=<토큰>`으로 연결한다.

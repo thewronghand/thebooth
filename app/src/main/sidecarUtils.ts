@@ -18,8 +18,12 @@ export function parseReadyLine(line: string): ReadyMessage {
 
 export function rendererOrigin(rendererUrl: string): string {
   const url = new URL(rendererUrl)
+  // Node URL은 사용자 정의 스킴의 origin을 null로 계산하므로 직접 구성한다.
+  if (url.protocol === 'app:' && url.host === 'thebooth' && !url.username && !url.password) {
+    return 'app://thebooth'
+  }
   if (!['http:', 'https:'].includes(url.protocol) || url.origin === 'null') {
-    throw new Error('개발 화면의 출처가 올바르지 않습니다.')
+    throw new Error('화면의 출처가 올바르지 않습니다.')
   }
   return url.origin
 }
