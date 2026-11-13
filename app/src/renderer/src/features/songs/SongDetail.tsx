@@ -5,6 +5,7 @@ import { errorMessage, type Api, type ExportSettings, type Song, type Variant } 
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { useModels } from '@/lib/modelsContext'
 import { ExportForm } from './ExportForm'
+import { IconAction } from './IconAction'
 import { SongJobProgress } from './SongJobProgress'
 import { SongSetupModal } from './SongSetupModal'
 import { currentJobId, missingMakeModels } from './songLogic'
@@ -96,9 +97,9 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
       <Button disabled={Boolean(active) || Boolean(missingModel) || !needsWork} onClick={() => void start('make')}>{needsWork && song.status.separation === 'none' && song.status.notes === 'none' ? '만들기' : needsWork ? '다시 만들기' : '만들기 완료'}</Button>
       {jobId && jobKind === 'make' && <SongJobProgress state={job} fallback={snapshot} onCancel={() => void cancel()} />}
     </section>
-    <ExportForm song={song} models={models} busy={Boolean(active)} onPrepare={onPrepare} onExport={(form) => void start('export', form)} />
+    <ExportForm api={api} song={song} setSong={setSong} models={models} busy={Boolean(active)} onPrepare={onPrepare} onExport={(form) => void start('export', form)} />
     {jobId && jobKind === 'export' && <SongJobProgress state={job} fallback={snapshot} variants={requestedVariants ?? song.export_defaults?.variants ?? []} onCancel={() => void cancel()} />}
-    <div><Button variant="danger" appearance="outlined" disabled={Boolean(active)} onClick={() => void remove()}>곡 삭제</Button></div>
+    <div><IconAction label="곡 삭제" icon="trash" danger disabled={Boolean(active)} onClick={() => void remove()} /></div>
     {settingsOpen && <SongSetupModal api={api} song={song} isOpen={visible} onClose={() => setSettingsOpen(false)} onPrepare={onPrepare} onCreated={() => {}} onSaved={setSong} />}
   </div>
 }

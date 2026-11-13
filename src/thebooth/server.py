@@ -75,6 +75,18 @@ class SongPatchRequest(BaseModel):
     make_settings: MakeSettingsPatch | None = None
 
 
+class BackgroundRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    image_path: Path
+
+    @field_validator("image_path")
+    @classmethod
+    def absolute_path(cls, value: Path) -> Path:
+        if not value.is_absolute():
+            raise ValueError("배경 이미지 경로는 절대 경로여야 합니다.")
+        return value
+
+
 class LyricsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -295,6 +307,35 @@ def create_app(
                 )
             except (KeyError, ValueError, OSError) as exc:
                 return _error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
+
+    @app.put("/songs/{song_id}/background")
+    def set_song_background(song_id: str, body: BackgroundRequest) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            if active_job(song_id) is not None:
+                return _error("작업 중에는 배경 이미지를 바꿀 수 없습니다.", 409)
+        try:
+            with song_library.prepare_background(body.image_path) as prepared, song_library.lock:
+                song_library.read(song_id)
+                if active_job(song_id) is not None:
+                    return _error("작업 중에는 배경 이미지를 바꿀 수 없습니다.", 409)
+                song = song_library.install_background(song_id, prepared)
+            return song_detail(song)
+        except (library.SongNotFound, library.UnreadableSong):
+            raise
+        except (ValueError, OSError) as exc:
+            return _error(str(exc), 400)
+
+    @app.delete("/songs/{song_id}/background")
+    def delete_song_background(song_id: str) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            if active_job(song_id) is not None:
+                return _error("작업 중에는 배경 이미지를 바꿀 수 없습니다.", 409)
+            try:
+                return song_detail(song_library.delete_background(song_id))
+            except (ValueError, OSError) as exc:
+                return _error(str(exc), 400)
 
     @app.put("/songs/{song_id}/lyrics")
     def set_song_lyrics(song_id: str, body: LyricsRequest) -> Any:

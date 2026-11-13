@@ -45,6 +45,10 @@ uv run thebooth make 곡.mp3 -m melband-roformer-karaoke --guide --pitch rmvpe -
 - `--lyrics 가사.txt`, `--lyrics-extra 보조.txt` 가사와 선택 발음·번역 파일
 - `--lyrics-lang ja` Whisper 정렬 언어 코드 (기본 `ja`, 예: `ko`, `en`)
 - `--video 영상.mp4` MP3와 함께 가사 영상·같은 이름의 `.ass` 저장
+- `--background 이미지` 배경 이미지(jpg·jpeg·png·webp); 비율을 유지해 화면을 채우고 가운데를 자른다
+- `--box` / `--no-box` 자막 블록 뒤 박스 켜기/끄기. 생략하면 이미지 배경에서만 켜진다
+- `--box-opacity 10~100` 박스 불투명도(%, 기본 60)
+- `--resolution 1280x720|1920x1080` 영상과 ASS 좌표 해상도(기본 1280x720)
 
 ### 가사 자막 영상
 
@@ -64,12 +68,31 @@ uv run thebooth make 곡.mp3 -o 반주.mp3 --lyrics 가사.txt --video 연습.mp
 uv run thebooth make 곡.mp3 -m melband-roformer-karaoke -o 반주.mp3 \
   --lyrics 가사.txt --lyrics-extra 보조.txt --lyrics-lang ja --video 연습.mp4
 
+# 배경 이미지와 1080p를 선택해 생성 (이미지에서는 박스가 기본으로 켜진다)
+uv run thebooth make 곡.mp3 -o 반주.mp3 --lyrics 가사.txt --video 연습.mp4 \
+  --background 배경.jpg --resolution 1920x1080 --box-opacity 60
+
 # Aegisub에서 연습.ass를 편집한 뒤, 정렬·분리 없이 다시 렌더
-uv run thebooth video --ass 연습.ass --audio 반주.mp3 -o 수정영상.mp4
+uv run thebooth video --ass 연습.ass --audio 반주.mp3 -o 수정영상.mp4 \
+  --background 배경.jpg --resolution 1920x1080
 ```
 
 Aegisub로 고친 뒤에는 `make`가 아닌 `video` 명령으로 다시 렌더한다. `make`를 다시 실행하면
 기존 ASS가 새로 생성할 내용과 다를 때 날짜·시간이 붙은 `.ass.bak`으로 백업한 뒤 새 ASS를 만든다.
+`video`에도 `--background`, `--box`/`--no-box`, `--box-opacity`, `--resolution`을 지정할 수 있다.
+ASS의 `PlayResX/PlayResY`는 선택한 영상 해상도와 같아야 한다. 하나 또는 둘 다 없는 기존 ASS는
+호환을 위해 720p 렌더를 허용한다(libass는 둘 다 없으면 384×288 좌표로 읽는다). 박스는 별도의 `BOX` 스타일과
+드로잉 이벤트로 저장되며 Aegisub에서 편집·삭제할 수 있다. `video`의 박스 설정은 임시 사본에만
+적용해 편집한 원본을 바꾸지 않는다. ASS에 `BOX` 스타일 또는 이벤트가 있으면 `--box`, `--no-box`,
+`--box-opacity`를 명시하지 않은 한 편집한 내용을 그대로 사용한다. 둘 다 없으면 배경 이미지가 있을 때
+박스를 자동으로 추가한다. 새 박스는 JP 줄을 기준으로 같은 정렬 앵커이고 표시 시간이 겹치며,
+720p 좌표 기준 JP보다 위 20px부터 아래 180px 이내인 PRON·TRANS 줄을 묶는다. 위치와 시간이
+조금 달라도 한 박스로 감싸고, 표시 시간은 묶인 줄 전체를 포함한다. 서로 다른 JP 묶음의 박스는
+합치지 않으며 시간과 영역이 겹치면 겹친 부분이 진해진다고 경고한다. JP·PRON·TRANS 이외의 스타일은
+박스 계산에서 제외한다. 위치가 없거나 음수인 줄, 지원하지 않는 앵커 등으로 묶음을 읽을 수 없으면
+자동 박스는 해당 묶음만 생략하고 줄 수를 경고하며, `--box`를 명시하면 오류를 낸다. 해상도 정보가
+누락된 ASS의 새 박스도 같은 방식으로 생략하거나 오류를 낸다. 박스가 꺼진 상태에서 `--box-opacity`를
+지정하면 불투명도는 적용되지 않는다.
 
 정렬은 CUDA가 있으면 CUDA, 없으면 CPU에서 실행한다. Whisper의 MPS sparse 연산 문제로 MPS는 쓰지 않는다.
 CPU 정렬은 오래 걸릴 수 있으며 같은 음원·분리 모델·가사·언어의 정렬은 로컬 캐시에서 재사용한다.
@@ -153,6 +176,7 @@ float32 원본 그대로라 4분 곡 하나에 약 170MB를 쓰고 자동 정리
 `cuda → mps → cpu` 순으로 자동 선택.
 
 Windows 첫 확인(미검증 항목): `uv run python -c "import torchfcpe"` — torchfcpe가 끌어오는 torchaudio(2.11)가 torch(2.15)와 다른 빌드라 네이티브 모듈 로드가 실패할 수 있다(macOS는 정상). 이어서 짧은 곡으로 `make --guide`.
+Windows의 Yu Gothic·Malgun Gothic 자막 박스 폭은 macOS 기준 추정이며 아직 실측하지 않았다.
 
 `--pitch`·`--guide-level` 값 검증은 `--guide` 여부와 무관하게 CLI에서 한다(오타를 바로 알리기 위해). `--guide`가 없으면 값이 맞아도 적용되지 않는다.
 Windows CLI 개발 환경은 기본 PyPI torch(CPU)를 쓴다. 패키징 앱은 아래 규칙에 따라 CUDA 빌드를 선택할 수 있다.
@@ -244,6 +268,7 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 | `GET /songs/{id}` | 곡 상세, 단계별 상태와 진행 중 작업 |
 | `PATCH /songs/{id}` | 제목 또는 만들기 설정 변경 |
 | `PUT /songs/{id}/lyrics`, `DELETE /songs/{id}/lyrics` | 가사·선택 보조 파일 설정 또는 삭제 |
+| `PUT /songs/{id}/background`, `DELETE /songs/{id}/background` | 곡의 배경 이미지 설정 또는 삭제 |
 | `POST /songs/{id}/make` | 분리·음표·가사 정렬 작업 생성 (202, `job_id`) |
 | `POST /songs/{id}/export` | 여러 키의 MP3·MP4 내보내기 작업 생성 (202, `job_id`) |
 | `DELETE /songs/{id}` | 곡을 삭제 보관함으로 이동 (`deleted_path`) |
@@ -258,7 +283,8 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 
 곡 보관함은 사용자 데이터의 `songs/<곡 id>/`에 `song.json`, 원곡 복사본 `source.<확장자>`,
 `stems/vocals.npy`, `stems/accompaniment.npy`, `notes.json`, `lyrics/lyrics.txt`, 선택적인
-`lyrics/lyrics-extra.txt`, `alignment.json`을 둔다. 곡 id는 `YYYYMMDD-`와 소문자 16진수 6자리다.
+`lyrics/lyrics-extra.txt`, `alignment.json`, 선택적인 `background.<확장자>`를 둔다. 곡 id는
+`YYYYMMDD-`와 소문자 16진수 6자리다.
 지운 곡은 `songs/.deleted/<곡 id>`로 옮기며 목록에서 제외하고, 앱이 곡 id로 해당 폴더를 OS
 휴지통에 보낸다. 읽을 수 없는 `song.json`은 목록의 `읽을 수 없는 곡`으로 표시한다.
 
@@ -272,6 +298,12 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 있다. 가사 설정은 `{"lyrics_path":"/절대/가사.txt","lyrics_extra_path":null,"lyrics_lang":"ja"}`을
 받으며 보조 파일은 생략할 수 있다. 만들기 중에는 설정과 가사를 변경할 수 없고, 같은 곡의 대기·실행 중
 작업이 있으면 새 작업과 곡 삭제를 거부한다.
+배경 설정은 `{"image_path":"/절대/배경.jpg"}`를 받는다. jpg·jpeg·png·webp 확장자만
+대소문자 구분 없이 허용하고 곡 폴더에 소문자 확장자로 복사한다. 상세의 `background`에는 보관된
+`filename`과 `original_name`이 들어가며 없으면 `null`이다. 대기·실행 중인 작업이 있으면 배경 변경과
+삭제는 409다. 저장 전 파일 서명을 확인하고 ffmpeg가 준비된 경우 한 프레임을 디코딩한다. ffmpeg가
+없으면 파일 서명만 검사한다. 이미지의 밝기·색은 변경하지 않는다.
+
 상세의 `last_job`은 서버 메모리에 남아 있는 가장 최근 곡 작업 스냅샷이며, 화면을 떠났다가
 돌아왔을 때 진행 상황과 마지막 오류를 확인하는 데 쓴다. 서버를 다시 시작하거나 작업 기록이
 정리되면 사라진다.
@@ -295,12 +327,17 @@ MP4는 추가로 가사와 정렬 결과 및 ffmpeg가 필요하다.
   "guide_level_db": -6,
   "mr_method": "stems",
   "save_vocals": false,
-  "output_dir": "/absolute/output/folder"
+  "output_dir": "/absolute/output/folder",
+  "resolution": "1920x1080",
+  "box": true,
+  "box_opacity": 60
 }
 ```
 
 결과는 변형별 `key`, `gender`, `label`, `paths` 목록이며 마지막 설정은 곡 상세의
-`export_defaults`에 저장된다. 파일명은 서버가 `<제목> - <키 표시>.mp3`, `.mp4`, `.ass`,
+`export_defaults`에 저장된다. `resolution` 기본값은 `1280x720`, `box_opacity` 기본값은 60이며
+10~100 정수다. `box`를 생략하면 배경 이미지가 있을 때 켜진다. MP4가 없으면 세 영상 설정은 렌더에
+적용되지 않는다. 파일명은 서버가 `<제목> - <키 표시>.mp3`, `.mp4`, `.ass`,
 `<제목> - <키 표시> 보컬.mp3`로 만들고 사용할 수 없는 제목 문자는 바꾼다. 같은 이름이 하나라도
 있으면 변형의 모든 파일에 `(2)`, `(3)` 등을 붙이며 작업 실행 시 빈 번호를 고른다. 취소되거나
 실패하면 완성된 파일은 작업의 `partial`에 `export_1_mp3` 같은 키로 남는다.

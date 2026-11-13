@@ -59,6 +59,65 @@ def test_pipeline_writes_ass_renders_mp3_and_reuses_alignment(tmp_path: Path) ->
     assert not third.alignment_cache_hit and aligner.calls == 2 and separator.calls == 1
 
 
+def test_make_rejects_invalid_image_before_separation_and_alignment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    source, lyric, image = tmp_path / "song.wav", tmp_path / "lyrics.txt", tmp_path / "bad.png"
+    source.write_bytes(b"synthetic")
+    lyric.write_text("A", encoding="utf-8")
+    image.write_bytes(b"not an image")
+    separator, aligner = FakeSeparator(), FakeAligner()
+    monkeypatch.delenv("THEBOOTH_FFMPEG", raising=False)
+
+    def never_read(_path: Path) -> audio.Audio:
+        raise AssertionError("이미지 검사 전에 오디오를 읽으면 안 됩니다")
+
+    monkeypatch.setattr(audio, "load_audio", never_read)
+    with pytest.raises(ValueError, match="이미지"):
+        pipeline.make(
+            source,
+            tmp_path / "out.mp3",
+            0,
+            models_root=tmp_path / "models",
+            cache_root=tmp_path / "cache",
+            separator_factory=separator.factory,
+            lyrics=lyric,
+            video_output=tmp_path / "out.mp4",
+            aligner_factory=aligner.factory,
+            video_renderer=lambda *_args: None,
+            background=image,
+        )
+    assert separator.calls == aligner.calls == 0
+
+    original_validate = pipeline.validate_make
+
+    def validate(*args: Any, **kwargs: Any) -> pipeline.PreparedMake:
+        kwargs.update(aligner_factory=aligner.factory, video_renderer=lambda *_args: None)
+        return original_validate(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "validate_make", validate)
+    monkeypatch.setattr(pipeline, "separator_for", lambda *_args, **_kwargs: separator.factory())
+    monkeypatch.setattr("thebooth.paths.models_dir", lambda: tmp_path / "models")
+    monkeypatch.setattr("thebooth.paths.cache_dir", lambda: tmp_path / "cache")
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "make",
+            str(source),
+            "-o",
+            str(tmp_path / "out.mp3"),
+            "--lyrics",
+            str(lyric),
+            "--video",
+            str(tmp_path / "out.mp4"),
+            "--background",
+            str(image),
+        ],
+    )
+    assert result.exit_code == 2 and "이미지" in result.output
+    assert separator.calls == aligner.calls == 0
+
+
 def test_bad_pair_and_missing_lyrics_fail_before_audio(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -446,13 +505,13 @@ def test_ass_failure_keeps_valid_alignment_cache(
     calls = 0
 
     def write(
-        path: Path, units: list[lyrics.LyricUnit], alignment: align.Alignment
+        path: Path, units: list[lyrics.LyricUnit], alignment: align.Alignment, **kwargs: Any
     ) -> tuple[Path | None, int]:
         nonlocal calls
         calls += 1
         if calls == 1:
             raise ValueError("ASS 단계 오류")
-        return original(path, units, alignment)
+        return original(path, units, alignment, **kwargs)
 
     monkeypatch.setattr(subtitles, "write", write)
 

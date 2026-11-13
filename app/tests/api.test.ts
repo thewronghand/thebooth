@@ -33,7 +33,7 @@ describe('사이드카 API', () => {
   it('여러 변형과 기본값을 내보내기 요청 본문으로 전송한다', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('{"job_id":"job-1"}', { status: 202 }))
     vi.stubGlobal('fetch', fetchMock)
-    const body = { formats: ['mp3', 'mp4'] as ('mp3' | 'mp4')[], variants: [{ key: 0, gender: null }, { key: -1, gender: 'm2f' as const }], guide: true, guide_level_db: -6, mr_method: 'stems' as const, save_vocals: false, output_dir: '/tmp/out' }
+    const body = { formats: ['mp3', 'mp4'] as ('mp3' | 'mp4')[], variants: [{ key: 0, gender: null }, { key: -1, gender: 'm2f' as const }], guide: true, guide_level_db: -6, mr_method: 'stems' as const, save_vocals: false, output_dir: '/tmp/out', resolution: '1280x720' as const, box_opacity: 60 }
     await expect(api.exportSong('20261113-abcdef', body)).resolves.toEqual({ job_id: 'job-1' })
     expect(fetchMock.mock.calls[0][0].pathname).toBe('/songs/20261113-abcdef/export')
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(body)

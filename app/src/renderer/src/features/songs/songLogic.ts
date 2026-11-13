@@ -23,12 +23,23 @@ export function removeVariant(variants: Variant[], variant: Variant): Variant[] 
 }
 
 export function initialExport(defaults: ExportSettings | null): ExportSettings {
-  return defaults ? { ...defaults, formats: [...defaults.formats], variants: defaults.variants.map((variant) => ({ ...variant })) }
-    : { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '' }
+  const initial: ExportSettings = { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '', resolution: '1280x720', box: null, box_opacity: 60 }
+  return defaults ? { ...initial, ...defaults, formats: [...defaults.formats], variants: defaults.variants.map((variant) => ({ ...variant })) } : initial
 }
 
 export function exportRequest(form: ExportSettings): ExportSettings {
-  return { ...form, formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })) }
+  const { box, ...other } = form
+  return { ...other, ...(box == null ? {} : { box }), formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })) }
+}
+
+export function boxEnabled(form: ExportSettings, hasBackground: boolean): boolean {
+  return form.box ?? hasBackground
+}
+
+export function committedBoxOpacity(draft: string, previous: number): number {
+  if (!draft.trim()) return previous
+  const value = Number(draft)
+  return Number.isFinite(value) ? Math.max(10, Math.min(100, Math.round(value))) : previous
 }
 
 export function mp4Reason(song: SongSummary, models: Model[] | null): string | null {

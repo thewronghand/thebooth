@@ -1,5 +1,6 @@
 """공용 fixture: Range를 지원하는 로컬 HTTP 서버."""
 
+import os
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -10,6 +11,9 @@ from pathlib import Path
 import pytest
 
 from thebooth import paths
+
+REAL_MODELS_ROOT = paths.models_dir()
+REAL_FFMPEG_OVERRIDE = os.environ.get("THEBOOTH_FFMPEG")
 
 _test_storage = tempfile.TemporaryDirectory(prefix="thebooth-tests-")
 _path_patch = pytest.MonkeyPatch()

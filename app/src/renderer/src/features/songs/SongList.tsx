@@ -1,9 +1,10 @@
-import { Button, Table, type TableColumn } from '@thewrong/ui'
+import { Table, type TableColumn } from '@thewrong/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useJob } from '@/hooks/useJob'
 import { errorMessage, type Api, type SongSummary } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { useModels } from '@/lib/modelsContext'
+import { IconAction } from './IconAction'
 import { canOpenSong, DEFAULT_SONG_SORT, nextSongSort, openSongFromRow, sortSongs, type SongSort } from './songListLogic'
 import { songStatus } from './songLogic'
 
@@ -56,7 +57,7 @@ export function SongList({ api, onOpen, onPrepare }: Props) {
     return <button type="button" className="font-semibold" aria-label={`${label} 정렬${active ? sort.direction === 'asc' ? ' (오름차순)' : ' (내림차순)' : ''}`} onClick={() => setSort((current) => nextSongSort(current, key))}>{label} {active ? sort.direction === 'asc' ? '↑' : '↓' : '↕'}</button>
   }
   const columns: TableColumn<SongSummary>[] = [
-    { key: 'title', header: sortHeader('제목', 'title'), width: 'calc(100% - 380px)', minWidth: 200, accessor: (song) => <div className="flex min-w-0 items-center justify-between gap-2"><span className="min-w-0 flex-1 truncate font-semibold" title={song.title}>{canOpenSong(song) ? <button type="button" title={song.title} className="block max-w-full truncate text-left hover:underline" onClick={(event) => { event.stopPropagation(); onOpen(song.id) }}>{song.title}</button> : song.title}</span>{song.unreadable && <span className="shrink-0" onClick={(event) => event.stopPropagation()}><Button size="small" variant="danger" appearance="outlined" onClick={() => void remove(song)}>삭제</Button></span>}</div> },
+    { key: 'title', header: sortHeader('제목', 'title'), width: 'calc(100% - 380px)', minWidth: 200, accessor: (song) => <div className="flex min-w-0 items-center justify-between gap-2"><span className="min-w-0 flex-1 truncate font-semibold" title={song.title}>{canOpenSong(song) ? <button type="button" title={song.title} className="block max-w-full truncate text-left hover:underline" onClick={(event) => { event.stopPropagation(); onOpen(song.id) }}>{song.title}</button> : song.title}</span>{song.unreadable && <span className="shrink-0" onClick={(event) => event.stopPropagation()}><IconAction label="삭제" icon="trash" danger onClick={() => void remove(song)} /></span>}</div> },
     { key: 'status', header: '상태', width: 150, minWidth: 140, accessor: (song) => <SongStatusCell key={song.id} song={song} refresh={refresh} /> },
     { key: 'lyrics', header: '가사', width: 80, minWidth: 80, accessor: (song) => song.unreadable ? '—' : song.has_lyrics ? '있음' : '없음' },
     { key: 'added_at', header: sortHeader('추가한 날짜', 'added_at'), width: 150, minWidth: 130, accessor: (song) => song.added_at ? new Date(song.added_at).toLocaleDateString('ko-KR') : '—' }

@@ -1,5 +1,6 @@
 """ASS와 MR 오디오를 ffmpeg로 MP4에 렌더한다."""
 
+import math
 import os
 import queue
 import shutil
@@ -14,6 +15,7 @@ from pedalboard.io import AudioFile
 from thebooth import output as output_files
 from thebooth import tools
 from thebooth.progress import NullProgress, Progress
+from thebooth.video_options import DEFAULT_RESOLUTION, Resolution, dimensions, validate_background
 
 RENDER_MESSAGE = "가사 영상 렌더 중..."
 RENDER_TIMEOUT = 2 * 60 * 60
@@ -141,10 +143,18 @@ def render(
     ffmpeg: Path,
     *,
     progress: Progress | None = None,
+    background: Path | None = None,
+    resolution: Resolution = DEFAULT_RESOLUTION,
 ) -> None:
+    width, height = dimensions(resolution)
+    if background is not None:
+        validate_background(background)
+        background = background.resolve()
     if output.suffix.lower() != ".mp4":
         raise ValueError("영상 출력은 .mp4만 지원합니다.")
     ass, audio, output, ffmpeg = (path.resolve() for path in (ass, audio, output, ffmpeg))
+    if output == background:
+        raise ValueError("영상 출력 경로가 배경 이미지와 같습니다.")
     if output in (ass, audio):
         raise ValueError("영상 출력 경로가 ASS 또는 오디오 입력과 같습니다.")
     reporter = progress if progress is not None else NullProgress()
@@ -157,6 +167,31 @@ def render(
     try:
         with tempfile.TemporaryDirectory(prefix="thebooth-ass-") as work:
             shutil.copyfile(ass, Path(work) / "subtitle.ass")
+            video_input = (
+                ["-f", "lavfi", "-i", f"color=c=0x101418:s={width}x{height}:r=30:d={duration:.12f}"]
+                if background is None
+                else [
+                    "-f",
+                    "image2",
+                    "-framerate",
+                    "30",
+                    "-pattern_type",
+                    "none",
+                    "-i",
+                    str(background),
+                ]
+            )
+            filters = (
+                "ass=subtitle.ass"
+                if background is None
+                else (
+                    f"scale={width}:{height}:force_original_aspect_ratio=increase:out_range=tv,"
+                    f"crop={width}:{height},setsar=1,format=yuv420p,"
+                    f"loop=loop={max(0, math.ceil(math.nextafter(duration * 30, -math.inf)) - 1)}:"
+                    "size=1:start=0,"
+                    "ass=subtitle.ass"
+                )
+            )
             command = [
                 str(ffmpeg),
                 "-nostdin",
@@ -164,14 +199,11 @@ def render(
                 "-loglevel",
                 "error",
                 "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                f"color=c=0x101418:s=1280x720:r=30:d={duration:.12f}",
+                *video_input,
                 "-i",
                 str(audio),
                 "-vf",
-                "ass=subtitle.ass",
+                filters,
                 "-map",
                 "0:v",
                 "-map",
@@ -184,6 +216,7 @@ def render(
                 "20",
                 "-pix_fmt",
                 "yuv420p",
+                *(["-color_range", "tv"] if background is not None else []),
                 "-profile:v",
                 "high",
                 "-level",
@@ -208,8 +241,17 @@ def render(
 
 
 def render_with_installed_tool(
-    ass: Path, audio: Path, output: Path, models_root: Path, *, progress: Progress | None = None
+    ass: Path,
+    audio: Path,
+    output: Path,
+    models_root: Path,
+    *,
+    progress: Progress | None = None,
+    background: Path | None = None,
+    resolution: Resolution = DEFAULT_RESOLUTION,
 ) -> None:
     ffmpeg = tools.ffmpeg_path(models_root)
     tools.check_ass(ffmpeg)
-    render(ass, audio, output, ffmpeg, progress=progress)
+    render(
+        ass, audio, output, ffmpeg, progress=progress, background=background, resolution=resolution
+    )

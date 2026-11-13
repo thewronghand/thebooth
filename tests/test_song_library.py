@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import threading
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, TOKEN, wait_for
-from thebooth import audio, cache, library, pipeline, server, tools
+from thebooth import audio, cache, library, models, pipeline, server, tools
 from thebooth.progress import JobCancelled, NullProgress
 from thebooth.stems import Stems
 
@@ -1073,3 +1074,303 @@ def test_source_changing_during_make_is_rejected(
     with pytest.raises(ValueError, match="원곡이 변경"):
         lib.make(song.id, prepared, separator_factory=sep.factory, pitch_factory=pit.factory)
     assert sep.calls == 0
+
+
+def test_background_api_replacement_delete_compatibility_and_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _song(tmp_path)
+    first, second, bad = (tmp_path / name for name in ("first.JPG", "second.PNG", "bad.gif"))
+    first.write_bytes(b"\xff\xd8\xff" + b"first synthetic image")
+    second.write_bytes(b"\x89PNG\r\n\x1a\n" + b"second synthetic image")
+    bad.write_bytes(b"synthetic")
+    with song_client(tmp_path) as client:
+        song = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()
+        song_id = song["id"]
+        folder = tmp_path / "songs" / song_id
+        metadata = folder / "song.json"
+        old = json.loads(metadata.read_text(encoding="utf-8"))
+        old.pop("background", None)
+        metadata.write_text(json.dumps(old), encoding="utf-8")
+        assert client.get(f"/songs/{song_id}", headers=HEADERS).json()["background"] is None
+        response = client.put(
+            f"/songs/{song_id}/background", headers=HEADERS, json={"image_path": str(first)}
+        )
+        assert response.status_code == 200
+        assert response.json()["background"] == {
+            "filename": "background.jpg",
+            "original_name": "first.JPG",
+        }
+        assert (folder / "background.jpg").read_bytes() == first.read_bytes()
+        response = client.put(
+            f"/songs/{song_id}/background", headers=HEADERS, json={"image_path": str(second)}
+        )
+        assert response.status_code == 200 and not (folder / "background.jpg").exists()
+        assert (folder / "background.png").read_bytes() == second.read_bytes()
+        for invalid in (bad, tmp_path / "missing.png"):
+            response = client.put(
+                f"/songs/{song_id}/background", headers=HEADERS, json={"image_path": str(invalid)}
+            )
+            assert response.status_code == 400 and response.json()["error"]
+        assert (
+            client.put(
+                f"/songs/{song_id}/background", headers=HEADERS, json={"image_path": "relative.png"}
+            ).status_code
+            == 400
+        )
+        lib = make_library(tmp_path)
+        replacement = tmp_path / "replacement.png"
+        replacement.write_bytes(b"\x89PNG\r\n\x1a\n" + b"different")
+        original_save = lib.save
+        monkeypatch.setattr(lib, "save", lambda _song: (_ for _ in ()).throw(OSError("synthetic")))
+        with pytest.raises(OSError):
+            lib.set_background(song_id, replacement)
+        assert (folder / "background.png").read_bytes() == second.read_bytes()
+        background = lib.read(song_id).background
+        assert background is not None and background.original_name == second.name
+        monkeypatch.setattr(lib, "save", original_save)
+        response = client.delete(f"/songs/{song_id}/background", headers=HEADERS)
+        assert response.status_code == 200 and response.json()["background"] is None
+        assert not (folder / "background.png").exists()
+
+
+def test_background_is_locked_while_song_job_is_running(tmp_path: Path) -> None:
+    started, release = threading.Event(), threading.Event()
+    source, image = _song(tmp_path), tmp_path / "test.webp"
+    image.write_bytes(b"synthetic")
+    separator = FakeSeparator()
+
+    def slow() -> tuple[pipeline.Separator, str]:
+        inner, device = separator.factory()
+
+        def run(mix: audio.Audio) -> Any:
+            started.set()
+            assert release.wait(5)
+            return inner(mix)
+
+        return run, device
+
+    with song_client(tmp_path, separator_factory=slow, pitch_factory=FakePitch().factory) as client:
+        song_id = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()[
+            "id"
+        ]
+        job_id = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+        try:
+            assert started.wait(5)
+            assert (
+                client.put(
+                    f"/songs/{song_id}/background", headers=HEADERS, json={"image_path": str(image)}
+                ).status_code
+                == 409
+            )
+            assert client.delete(f"/songs/{song_id}/background", headers=HEADERS).status_code == 409
+        finally:
+            release.set()
+        wait_for(client, job_id, "done")
+
+
+def test_background_validation_does_not_hold_lock_and_rechecks_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, image = _song(tmp_path), tmp_path / "image.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\nsynthetic")
+    validating, finish_validation = threading.Event(), threading.Event()
+    making, finish_make = threading.Event(), threading.Event()
+    separator = FakeSeparator()
+
+    def validate(staged: Path, _ffmpeg: Path | None) -> None:
+        assert staged != image and staged.read_bytes() == image.read_bytes()
+        validating.set()
+        assert finish_validation.wait(10)
+
+    def slow() -> tuple[pipeline.Separator, str]:
+        inner, device = separator.factory()
+
+        def run(mix: audio.Audio) -> Any:
+            making.set()
+            assert finish_make.wait(10)
+            return inner(mix)
+
+        return run, device
+
+    monkeypatch.setattr(library, "validate_image_content", validate)
+    with song_client(tmp_path, separator_factory=slow, pitch_factory=FakePitch().factory) as client:
+        song_id = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()[
+            "id"
+        ]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending = pool.submit(
+                client.put,
+                f"/songs/{song_id}/background",
+                headers=HEADERS,
+                json={"image_path": str(image)},
+            )
+            try:
+                assert validating.wait(5)
+                current = pool.submit(client.get, f"/songs/{song_id}", headers=HEADERS).result(2)
+                assert current.status_code == 200 and current.json()["background"] is None
+                request = pool.submit(
+                    client.post, f"/songs/{song_id}/make", headers=HEADERS
+                ).result(2)
+                assert request.status_code == 202 and making.wait(5)
+                finish_validation.set()
+                assert pending.result(5).status_code == 409
+                assert client.get(f"/songs/{song_id}", headers=HEADERS).json()["background"] is None
+                assert not list((tmp_path / "songs").glob(".background-*"))
+            finally:
+                finish_validation.set()
+                finish_make.set()
+        wait_for(client, request.json()["job_id"], "done")
+
+
+def test_export_saves_settings_and_automatically_uses_background(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    lib.set_lyrics(song.id, lyric_file(tmp_path), None, "ja")
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+    image = tmp_path / "test.webp"
+    image.write_bytes(b"RIFF\x04\x00\x00\x00WEBPsynthetic")
+    lib.set_background(song.id, image)
+    settings = options(tmp_path, formats=["mp4"], resolution="1920x1080", box_opacity=75)
+    seen: list[str] = []
+
+    def render(ass: Path, sound: Path, output: Path) -> None:
+        seen.append(ass.read_text(encoding="utf-8"))
+        renderer(ass, sound, output)
+
+    prepared = lib.prepare_export(song.id, settings, video_renderer=render)
+    lib.export(song.id, settings, prepared, video_renderer=render)
+    assert "PlayResX: 1920\nPlayResY: 1080" in seen[0]
+    assert "Style: BOX," in seen[0] and "&H40000000" in seen[0]
+    defaults = lib.read(song.id).export_defaults
+    assert defaults and defaults.resolution == "1920x1080" and defaults.box_opacity == 75
+    assert defaults.box is None
+    settings.box = False
+    prepared = lib.prepare_export(song.id, settings, video_renderer=render)
+    lib.export(song.id, settings, prepared, video_renderer=render)
+    assert "Style: BOX," not in seen[-1]
+    assert lib.read(song.id).export_defaults == settings
+
+
+def test_default_library_and_make_video_bytes_match_with_real_ffmpeg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.conftest import REAL_FFMPEG_OVERRIDE, REAL_MODELS_ROOT
+
+    if REAL_FFMPEG_OVERRIDE is not None:
+        monkeypatch.setenv("THEBOOTH_FFMPEG", REAL_FFMPEG_OVERRIDE)
+    try:
+        ffmpeg = tools.ffmpeg_path(REAL_MODELS_ROOT)
+    except models.ModelNotInstalledError:
+        pytest.skip("ffmpeg 미설치 — manifest 도구 또는 THEBOOTH_FFMPEG 필요")
+    monkeypatch.setenv("THEBOOTH_FFMPEG", str(ffmpeg))
+    source, lyric = _song(tmp_path), lyric_file(tmp_path)
+    lib = make_library(tmp_path)
+    song = lib.create(source)
+    lib.set_lyrics(song.id, lyric, None, "ja")
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+    settings = options(tmp_path, formats=["mp4"])
+    exported = lib.export(song.id, settings, lib.prepare_export(song.id, settings))
+    result = pipeline.make(
+        source,
+        tmp_path / "cli.mp3",
+        0,
+        models_root=lib.models_root,
+        cache_root=lib.cache_root,
+        separator_factory=FakeSeparator().factory,
+        lyrics=lyric,
+        video_output=tmp_path / "cli.mp4",
+        aligner_factory=FakeAligner().factory,
+    )
+    paths = exported.variants[0]["paths"]
+    assert result.ass_output is not None and result.video_output is not None
+    assert result.ass_output.read_bytes() == paths["ass"].read_bytes()
+    assert result.video_output.read_bytes() == paths["mp4"].read_bytes()
+
+
+def test_background_rejects_invalid_magic_and_preserves_existing(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    valid = tmp_path / "valid.PNG"
+    valid.write_bytes(b"\x89PNG\r\n\x1a\nsynthetic")
+    lib.set_background(song.id, valid)  # ffmpeg가 없을 때 서명 검사
+    for name, payload in (
+        ("not-image.png", b"plain text"),
+        ("mismatch.jpg", b"\x89PNG\r\n\x1a\nsynthetic"),
+        ("broken.webp", b"RIFFbroken"),
+    ):
+        candidate = tmp_path / name
+        candidate.write_bytes(payload)
+        with pytest.raises(ValueError, match="이미지"):
+            lib.set_background(song.id, candidate)
+        assert (lib.folder(song.id) / "background.png").read_bytes() == valid.read_bytes()
+    with song_client(tmp_path / "api") as client:
+        path = tmp_path / "api-source.wav"
+        path.write_bytes(b"synthetic")
+        created = client.post("/songs", headers=HEADERS, json={"source_path": str(path)})
+        song_id = created.json()["id"]
+        response = client.put(
+            f"/songs/{song_id}/background",
+            headers=HEADERS,
+            json={"image_path": str(tmp_path / "not-image.png")},
+        )
+        assert response.status_code == 400 and "이미지" in response.json()["error"]
+
+
+def test_background_put_checks_signature_before_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, invalid = _song(tmp_path), tmp_path / "bad.png"
+    invalid.write_bytes(b"not a png")
+    copies: list[bool] = []
+    with song_client(tmp_path) as client:
+        song_id = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()[
+            "id"
+        ]
+        monkeypatch.setattr(shutil, "copyfileobj", lambda *_args: copies.append(True))
+        response = client.put(
+            f"/songs/{song_id}/background", headers=HEADERS, json={"image_path": str(invalid)}
+        )
+        assert response.status_code == 400 and "이미지" in response.json()["error"]
+        assert not copies and not list((tmp_path / "songs").glob(".background-*"))
+
+
+def test_background_ffmpeg_decodes_one_frame_before_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.conftest import REAL_FFMPEG_OVERRIDE, REAL_MODELS_ROOT
+
+    if REAL_FFMPEG_OVERRIDE is not None:
+        monkeypatch.setenv("THEBOOTH_FFMPEG", REAL_FFMPEG_OVERRIDE)
+    try:
+        ffmpeg = tools.ffmpeg_path(REAL_MODELS_ROOT)
+    except models.ModelNotInstalledError:
+        pytest.skip("ffmpeg 미설치 — manifest 도구 또는 THEBOOTH_FFMPEG 필요")
+    monkeypatch.setenv("THEBOOTH_FFMPEG", str(ffmpeg))
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    valid = tmp_path / "valid%03d.png"
+    subprocess.run(
+        [
+            str(ffmpeg),
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:s=16x16",
+            "-frames:v",
+            "1",
+            "-update",
+            "1",
+            str(valid),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    lib.set_background(song.id, valid)
+    broken = tmp_path / "broken.png"
+    broken.write_bytes(b"\x89PNG\r\n\x1a\ninvalid")
+    with pytest.raises(ValueError, match="이미지"):
+        lib.set_background(song.id, broken)
+    assert (lib.folder(song.id) / "background.png").read_bytes() == valid.read_bytes()

@@ -10,7 +10,8 @@ import tempfile
 import threading
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +23,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from thebooth import audio, cache, keys, lyrics, melody, models, pipeline, pitch
 from thebooth.progress import JobCancelled, NullProgress, Progress
 from thebooth.stems import Stems
+from thebooth.video_options import (
+    IMAGE_EXTENSIONS,
+    Resolution,
+    validate_background,
+    validate_image_content,
+    validate_image_signature,
+)
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner
@@ -62,6 +70,18 @@ class Source(StrictModel):
         return value
 
 
+class Background(StrictModel):
+    filename: str
+    original_name: str = Field(min_length=1)
+
+    @field_validator("filename")
+    @classmethod
+    def valid_filename(cls, value: str) -> str:
+        if value not in {"background" + suffix for suffix in IMAGE_EXTENSIONS}:
+            raise ValueError("배경 파일 이름이 올바르지 않습니다.")
+        return value
+
+
 class MakeSettings(StrictModel):
     model_id: str = Field(min_length=1)
     pitch_extractor: Literal["fcpe", "rmvpe"]
@@ -90,6 +110,9 @@ class ExportSettings(StrictModel):
     mr_method: Literal["stems", "subtract"] = "stems"
     save_vocals: bool = False
     output_dir: Path = Field(strict=False)
+    resolution: Resolution = "1280x720"
+    box: bool | None = None
+    box_opacity: int = Field(default=60, ge=10, le=100, strict=True)
 
     @field_validator("output_dir")
     @classmethod
@@ -151,6 +174,7 @@ class Song(StrictModel):
     title: str = Field(min_length=1)
     added_at: str = Field(min_length=1)
     source: Source
+    background: Background | None = None
     make_settings: MakeSettings
     has_lyrics: bool
     has_lyrics_extra: bool
@@ -308,6 +332,13 @@ class ExportResult:
         }
 
 
+@dataclass(frozen=True)
+class PreparedBackground:
+    staged: Path
+    filename: str
+    original_name: str
+
+
 class Library:
     def __init__(self, root: Path, cache_root: Path, models_root: Path) -> None:
         self.root = root.absolute()
@@ -426,6 +457,72 @@ class Library:
         if not models.supports_platform(spec):
             raise ValueError("이 플랫폼에서 지원하지 않는 모델입니다.")
         settings.lyrics_lang = pipeline.validate_lyrics_language(settings.lyrics_lang)
+
+    @contextmanager
+    def prepare_background(self, source: Path) -> Iterator[PreparedBackground]:
+        if not source.is_absolute():
+            raise ValueError("배경 이미지 경로는 절대 경로여야 합니다.")
+        validate_background(source)
+        validate_image_signature(source)
+        with tempfile.TemporaryDirectory(dir=self.root, prefix=".background-") as work:
+            staged = Path(work) / ("new" + source.suffix.lower())
+            with source.open("rb") as src, staged.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+                dst.flush()
+                os.fsync(dst.fileno())
+            from thebooth import tools
+
+            try:
+                ffmpeg = tools.ffmpeg_path(self.models_root)
+            except models.ModelNotInstalledError:
+                ffmpeg = None
+            validate_image_content(staged, ffmpeg)
+            yield PreparedBackground(staged, "background" + source.suffix.lower(), source.name)
+
+    def install_background(self, song_id: str, prepared: PreparedBackground) -> Song:
+        """호출자는 작업 충돌 검사부터 파일·메타데이터 교체까지 락을 유지한다."""
+        song = self.read(song_id)
+        folder = self.folder(song_id)
+        destination = folder / prepared.filename
+        old = folder / song.background.filename if song.background else None
+        backup = prepared.staged.parent / "old"
+        if destination.exists():
+            try:
+                os.link(destination, backup)
+            except OSError:
+                # 하드 링크가 없는 파일 시스템에서도 실패 시 이전 파일을 복원한다.
+                os.replace(destination, backup)
+        try:
+            os.replace(prepared.staged, destination)
+            song.background = Background(
+                filename=prepared.filename, original_name=prepared.original_name
+            )
+            self.save(song)
+        except BaseException:
+            if backup.exists():
+                os.replace(backup, destination)
+            else:
+                destination.unlink(missing_ok=True)
+            raise
+        if old is not None and old != destination:
+            old.unlink(missing_ok=True)
+        return song
+
+    def set_background(self, song_id: str, source: Path) -> Song:
+        with self.lock:
+            self.read(song_id)
+        with self.prepare_background(source) as prepared, self.lock:
+            return self.install_background(song_id, prepared)
+
+    def delete_background(self, song_id: str) -> Song:
+        with self.lock:
+            song = self.read(song_id)
+            old = self.folder(song_id) / song.background.filename if song.background else None
+            song.background = None
+            self.save(song)
+            if old is not None:
+                old.unlink(missing_ok=True)
+            return song
 
     def set_lyrics(self, song_id: str, source: Path, extra: Path | None, language: str) -> Song:
         if not source.is_absolute() or (extra is not None and not extra.is_absolute()):
@@ -828,6 +925,10 @@ class Library:
                     raise ValueError("MP4는 가사를 추가하고 먼저 만들기를 하세요.")
                 self._load_lyrics(song)
                 files.extend([folder / "lyrics" / "lyrics.txt", folder / "alignment.json"])
+                if song.background is not None:
+                    image = folder / song.background.filename
+                    validate_background(image)
+                    files.append(image)
                 if song.has_lyrics_extra:
                     files.append(folder / "lyrics" / "lyrics-extra.txt")
                 if video_renderer is None:
@@ -945,7 +1046,15 @@ class Library:
                     if "mp4" in options.formats:
                         assert aligned is not None
                         ass = tmp / "subtitles.ass"
-                        pipeline.write_subtitles(ass, units, aligned)
+                        background = folder / song.background.filename if song.background else None
+                        pipeline.write_subtitles(
+                            ass,
+                            units,
+                            aligned,
+                            resolution=options.resolution,
+                            box=options.box if options.box is not None else background is not None,
+                            box_opacity=options.box_opacity,
+                        )
                         reporter.check_cancelled()
                         _publish(ass, targets["ass"], reporter)
                         item["paths"]["ass"] = targets["ass"]
@@ -955,7 +1064,14 @@ class Library:
                         )
                         mp4 = tmp / "video.mp4"
                         pipeline.render_video(
-                            ass, mr, mp4, prepared.ffmpeg, _InnerProgress(reporter), video_renderer
+                            ass,
+                            mr,
+                            mp4,
+                            prepared.ffmpeg,
+                            _InnerProgress(reporter),
+                            video_renderer,
+                            background=background,
+                            resolution=options.resolution,
                         )
                         reporter.check_cancelled()
                         _publish(mp4, targets["mp4"], reporter)
