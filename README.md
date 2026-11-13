@@ -266,6 +266,8 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 | `GET /songs/{id}` | 곡 상세, 단계별 상태와 진행 중 작업 |
 | `PATCH /songs/{id}` | 제목 또는 만들기 설정 변경 |
 | `PUT /songs/{id}/lyrics`, `DELETE /songs/{id}/lyrics` | 가사·선택 보조 파일 설정 또는 삭제 |
+| `POST /lyrics/parse` | 붙여넣은 가사의 형식과 루비 경계 미리보기 |
+| `GET /songs/{id}/lyrics/editor`, `PUT /songs/{id}/lyrics/editor` | 가사 에디터 상태 조회·저장 |
 | `PUT /songs/{id}/background`, `DELETE /songs/{id}/background` | 곡의 배경 이미지 설정 또는 삭제 |
 | `POST /songs/{id}/make` | 분리·음표·가사 정렬 작업 생성 (202, `job_id`) |
 | `POST /songs/{id}/export` | 여러 키의 MP3·MP4 내보내기 작업 생성 (202, `job_id`) |
@@ -296,6 +298,14 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 있다. 가사 설정은 `{"lyrics_path":"/절대/가사.txt","lyrics_extra_path":null,"lyrics_lang":"ja"}`을
 받으며 보조 파일은 생략할 수 있다. 만들기 중에는 설정과 가사를 변경할 수 없고, 같은 곡의 대기·실행 중
 작업이 있으면 새 작업과 곡 삭제를 거부한다.
+
+가사 미리보기 `POST /lyrics/parse`는 `{"text":"...","language":"ja","ruby":false,"format":"auto"}`를
+받고, 가사 에디터 저장 `PUT /songs/{id}/lyrics/editor`는 같은 항목에 블록별
+`"blocks":[{"ruby":[...]}]`를 더해 받는다. `format`은 `auto`(기본 자동 판별),
+`three_line`(원문·발음·선택 번역), `lines`(한 줄이 한 블록)다. 일본어에서만 형식을
+선택하며 다른 언어는 요청값에 관계없이 한 줄이 한 블록이다. 미리보기 응답의 `format`은
+실제로 적용된 `three_line` 또는 `lines`이고, 에디터 조회는 저장된 선택값을 반환한다.
+루비는 일본어 세 줄 형식에서만 처리한다. 기존 에디터 파일에 선택값이 없으면 `auto`로 복원한다.
 배경 설정은 `{"image_path":"/절대/배경.jpg"}`를 받는다. jpg·jpeg·png·webp 확장자만
 대소문자 구분 없이 허용하고 곡 폴더에 소문자 확장자로 복사한다. 상세의 `background`에는 보관된
 `filename`과 `original_name`이 들어가며 없으면 `null`이다. 대기·실행 중인 작업이 있으면 배경 변경과

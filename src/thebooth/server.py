@@ -107,6 +107,8 @@ class ParseLyricsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str
     language: Literal["ja", "ko", "en", "zh"]
+    ruby: bool = False
+    format: Literal["auto", "three_line", "lines"] = "auto"
 
 
 class RubyDecision(BaseModel):
@@ -304,7 +306,7 @@ def create_app(
     @app.post("/lyrics/parse")
     def parse_lyrics(body: ParseLyricsRequest) -> Any:
         try:
-            return lyrics_editor.parse(body.text, body.language)
+            return lyrics_editor.parse(body.text, body.language, body.ruby, body.format)
         except ValueError as exc:
             return _error(str(exc), 400)
 
@@ -412,7 +414,12 @@ def create_app(
                 return _error("작업 중에는 가사를 바꿀 수 없습니다.", 409)
             try:
                 song = song_library.save_editor(
-                    song_id, body.text, body.language, [row.ruby for row in body.blocks]
+                    song_id,
+                    body.text,
+                    body.language,
+                    [row.ruby for row in body.blocks],
+                    body.ruby,
+                    body.format,
                 )
                 return song_detail(song)
             except (ValueError, OSError) as exc:

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, Literal
 
 from thebooth import lyrics, subtitles
 
 LANGUAGES = {"ja", "ko", "en", "zh"}
+LyricsFormat = Literal["auto", "three_line", "lines"]
 # 루비 없는 한자 한 글자의 읽기 음절 수 추정치와 루비 길이 비율.
 # 폭탄마·다른 곡 하나의 정답(루비 없는 가사 파일)으로 측정한 값이다(2026-11-13).
 READING_PER_KANJI = 1.7
@@ -99,9 +100,22 @@ def infer_ruby(text: str, pronunciation: str) -> tuple[list[RubyGroup], int, int
     return groups, estimate, target
 
 
-def parse(text: str, language: str) -> dict[str, Any]:
+def _has_hangul(text: str) -> bool:
+    return any("\uac00" <= char <= "\ud7a3" for char in text)
+
+
+def parse(
+    text: str, language: str, ruby: bool = False, format: LyricsFormat = "auto"
+) -> dict[str, Any]:
+    """붙여넣기를 화면 블록으로 나눈다.
+
+    일본어는 지정한 형식 또는 둘째 줄의 한글 여부로 구분한다.
+    다른 언어는 한 줄이 한 블록이며 루비 처리는 일본어 세 줄 형식에서만 한다.
+    """
     if language not in LANGUAGES:
         raise ValueError("언어를 선택해 주세요.")
+    if format not in ("auto", "three_line", "lines"):
+        raise ValueError("가사 형식을 선택해 주세요.")
     if len(text) > 200_000:
         raise ValueError("입력한 가사가 너무 깁니다.")
     units: list[list[str]] = []
@@ -118,12 +132,24 @@ def parse(text: str, language: str) -> dict[str, Any]:
             current = []
     if current:
         units.append(current)
+    multi = [unit for unit in units if len(unit) >= 2]
+    three_line = language == "ja" and (
+        format == "three_line"
+        or (
+            format == "auto"
+            and bool(multi)
+            and sum(_has_hangul(u[1]) for u in multi) * 2 > len(multi)
+        )
+    )
+    if not three_line:
+        # 발음·번역 줄이 없는 평범한 가사 — 한 줄이 화면의 한 블록이다
+        units = [[line] for unit in units for line in unit]
     blocks: list[dict[str, Any]] = []
     # 발음 줄이 없는 가사(원문만, 한 줄씩)도 받는다 — 기존 "가사 파일만" 입력과 같다.
     # 다만 발음이 있는 블록과 섞이면 보조 파일 짝짓기가 깨지므로 섞지 않는다.
     lyrics_only = bool(units) and all(len(unit) == 1 for unit in units)
     for number, unit in enumerate(units, 1):
-        if lyrics_only or len(unit) in (2, 3):
+        if (lyrics_only and not three_line) or len(unit) in (2, 3):
             error = None
         elif len(unit) == 1:
             error = "발음 줄이 없는 블록입니다. 모든 블록에 발음을 넣거나 모두 빼 주세요."
@@ -136,7 +162,7 @@ def parse(text: str, language: str) -> dict[str, Any]:
         # 발음이 없으면 루비를 가릴 근거가 없다 — 원문을 루비 없는 가사로 그대로 쓴다.
         groups, count, target = (
             infer_ruby(original, pronunciation)
-            if language == "ja" and pronunciation and len(original) <= 1000
+            if ruby and three_line and pronunciation and len(original) <= 1000
             else ([], 0, 0)
         )
         blocks.append(
@@ -151,7 +177,13 @@ def parse(text: str, language: str) -> dict[str, Any]:
                 "error": error,
             }
         )
-    return {"blocks": blocks, "removed_sections": sections, "removed_notes": notes}
+    return {
+        "blocks": blocks,
+        "removed_sections": sections,
+        "removed_notes": notes,
+        "format": "three_line" if three_line else "lines",
+        "ruby": ruby and three_line,
+    }
 
 
 def plain_and_expected(

@@ -609,7 +609,13 @@ class Library:
             song = self.read(song_id)
             folder = self.folder(song_id) / "lyrics"
             if not song.has_lyrics:
-                return {"text": "", "language": song.make_settings.lyrics_lang, "blocks": []}
+                return {
+                    "text": "",
+                    "language": song.make_settings.lyrics_lang,
+                    "ruby": False,
+                    "format": "auto",
+                    "blocks": [],
+                }
             if (folder / "editor.json").is_file():
                 try:
                     saved = json.loads((folder / "editor.json").read_text(encoding="utf-8"))
@@ -619,19 +625,58 @@ class Library:
                         and isinstance(saved.get("language"), str)
                         and isinstance(saved.get("blocks"), list)
                     ):
+                        if not isinstance(saved.get("ruby"), bool):
+                            # 루비 옵트인 이전 상태: 고른 루비가 하나라도 있으면 켜져 있던 것
+                            saved["ruby"] = any(
+                                any(row.get("ruby") or [])
+                                for row in saved["blocks"]
+                                if isinstance(row, dict)
+                            )
+                        if saved.get("format") not in ("auto", "three_line", "lines"):
+                            saved["format"] = "auto"
+                        parsed = lyrics_editor.parse(
+                            saved["text"], saved["language"], saved["ruby"], saved["format"]
+                        )
+                        if len(saved["blocks"]) != len(parsed["blocks"]):
+                            saved["blocks"] = []
                         return saved  # type: ignore[no-any-return]
-                except (OSError, ValueError, AttributeError):
+                except (OSError, ValueError, AttributeError, TypeError):
                     pass
             _, units = self._load_lyrics(song)
             if not song.has_lyrics_extra:
-                text = "\n\n".join(unit.text for unit in units)
-                return {"text": text, "language": song.make_settings.lyrics_lang, "blocks": []}
+                text = "\n".join(unit.text for unit in units)
+                parsed = lyrics_editor.parse(text, song.make_settings.lyrics_lang, format="lines")
+                return {
+                    "text": text,
+                    "language": song.make_settings.lyrics_lang,
+                    "ruby": False,
+                    "format": "lines",
+                    "blocks": (
+                        [{"ruby": []} for _ in parsed["blocks"]]
+                        if len(parsed["blocks"]) == len(units)
+                        else []
+                    ),
+                }
             extra = lyrics._extra_units(folder / "lyrics-extra.txt")
             text = "\n\n".join("\n".join(unit) for unit in extra)
-            parsed = lyrics_editor.parse(text, song.make_settings.lyrics_lang)
-            if len(parsed["blocks"]) != len(units):
+            format: lyrics_editor.LyricsFormat = (
+                "three_line" if song.make_settings.lyrics_lang == "ja" else "auto"
+            )
+            # 보조 파일 원문이 가사와 다르면(루비가 섞여 있으면) 루비 처리를 켠 상태로 복원한다
+            uses_ruby = len(units) == len(extra) and any(
+                lyrics._squash(unit.text) != lyrics._squash(row[0])
+                for unit, row in zip(units, extra, strict=True)
+            )
+            parsed = lyrics_editor.parse(text, song.make_settings.lyrics_lang, uses_ruby, format)
+            if len(extra) != len(units) or len(parsed["blocks"]) != len(units):
                 # 복원할 수 없으면 텍스트만 돌려준다 — 루비는 추정값으로 다시 시작한다
-                return {"text": text, "language": song.make_settings.lyrics_lang, "blocks": []}
+                return {
+                    "text": text,
+                    "language": song.make_settings.lyrics_lang,
+                    "ruby": uses_ruby,
+                    "format": format,
+                    "blocks": [],
+                }
             decisions = []
             for unit, block in zip(units, parsed["blocks"], strict=True):
                 original = block["original"]
@@ -647,14 +692,26 @@ class Library:
                         ]
                     }
                 )
-            return {"text": text, "language": song.make_settings.lyrics_lang, "blocks": decisions}
+            return {
+                "text": text,
+                "language": song.make_settings.lyrics_lang,
+                "ruby": uses_ruby,
+                "format": format,
+                "blocks": decisions,
+            }
 
     def save_editor(
-        self, song_id: str, text: str, language: str, decisions: list[list[int]]
+        self,
+        song_id: str,
+        text: str,
+        language: str,
+        decisions: list[list[int]],
+        ruby: bool = False,
+        format: lyrics_editor.LyricsFormat = "auto",
     ) -> Song:
         with self.lock:
             song = self.read(song_id)
-            parsed = lyrics_editor.parse(text, language)
+            parsed = lyrics_editor.parse(text, language, ruby, format)
             blocks = parsed["blocks"]
             if not blocks and not text.strip() and not decisions:
                 return self.delete_lyrics(song_id)
@@ -713,6 +770,8 @@ class Library:
                             "version": 1,
                             "text": text,
                             "language": language,
+                            "ruby": parsed["ruby"],
+                            "format": format,
                             "blocks": [{"ruby": row} for row in decisions],
                         },
                         ensure_ascii=False,

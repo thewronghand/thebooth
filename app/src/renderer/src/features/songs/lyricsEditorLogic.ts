@@ -1,4 +1,4 @@
-import type { LyricsBlock, LyricsEditorState, ParsedLyrics, TimedCharacter } from '@/lib/api'
+import type { LyricsBlock, LyricsEditorState, LyricsFormat, ParsedLyrics, TimedCharacter } from '@/lib/api'
 
 export interface RubyChoice { selected: number[]; confirmed: boolean[] }
 
@@ -32,12 +32,13 @@ export function syllablesMatch(block: LyricsBlock, choice: RubyChoice): boolean 
   return Math.abs(syllables(block, choice) - block.pronunciation_syllables) <= 1
 }
 
-export function saveBody(text: string, language: string, choices: RubyChoice[]): LyricsEditorState {
-  return { text, language, blocks: choices.map((choice) => ({ ruby: choice.selected })) }
+export function saveBody(text: string, language: string, choices: RubyChoice[], ruby = false, format: LyricsFormat = 'auto'): LyricsEditorState {
+  return { text, language, ruby, format, blocks: choices.map((choice) => ({ ruby: choice.selected })) }
 }
 
-export function nextStep(step: number, language: string, valid: boolean, timingReady: boolean): number {
-  if (step === 0 && valid) return language === 'ja' ? 1 : timingReady ? 2 : 0
+// 루비 확인 단계는 사용자가 루비 처리를 켠 일본어 세 줄 형식에서만 거친다
+export function nextStep(step: number, rubyStep: boolean, valid: boolean, timingReady: boolean): number {
+  if (step === 0 && valid) return rubyStep ? 1 : timingReady ? 2 : 0
   if (step === 1 && timingReady) return 2
   return step
 }

@@ -54,8 +54,9 @@ export interface Song extends SongSummary {
 }
 export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
 export interface LyricsBlock { number: number; original: string; pronunciation: string; translation: string | null; ruby: RubyGroup[]; syllables: number; pronunciation_syllables: number; error: string | null }
-export interface ParsedLyrics { blocks: LyricsBlock[]; removed_sections: number; removed_notes: number }
-export interface LyricsEditorState { version?: number; text: string; language: string; blocks: { ruby: number[] }[] }
+export interface ParsedLyrics { blocks: LyricsBlock[]; removed_sections: number; removed_notes: number; format: 'three_line' | 'lines'; ruby: boolean }
+export type LyricsFormat = 'auto' | 'three_line' | 'lines'
+export interface LyricsEditorState { version?: number; text: string; language: string; ruby: boolean; format: LyricsFormat; blocks: { ruby: number[] }[] }
 export interface TimedCharacter { text: string; start: number; end: number }
 export interface TimingBlock { index: number; key: string; occurrence: number; text: string; show: number; hide: number; modified: boolean; chars: TimedCharacter[] }
 export interface Waveform { duration: number; points: number; values: [number, number][] }
@@ -132,8 +133,8 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     updateSong: (id: string, body: { title?: string; make_settings?: Partial<Song['make_settings']> }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
-    parseLyrics: (text: string, language: string) => request<ParsedLyrics>('/lyrics/parse', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, language })
+    parseLyrics: (text: string, language: string, ruby = false, format: LyricsFormat = 'auto') => request<ParsedLyrics>('/lyrics/parse', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, language, ruby, format })
     }),
     getLyricsEditor: (id: string) => request<LyricsEditorState>(`/songs/${encodeURIComponent(id)}/lyrics/editor`),
     saveLyricsEditor: (id: string, body: LyricsEditorState) => request<Song>(`/songs/${encodeURIComponent(id)}/lyrics/editor`, {
