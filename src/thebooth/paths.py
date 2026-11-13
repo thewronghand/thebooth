@@ -16,6 +16,11 @@ def models_dir() -> Path:
     return data_dir() / "models"
 
 
+def songs_dir() -> Path:
+    """캐시와 별도로 보존하는 사용자 곡 보관함."""
+    return data_dir() / "songs"
+
+
 def cache_dir() -> Path:
     """분리 결과 캐시 (macOS: ~/Library/Caches/thebooth). 지워도 다시 만들 수 있는 것만 둔다."""
     return user_cache_path(APP_NAME, appauthor=False)

@@ -39,3 +39,9 @@ export function electronDataPath(platform: NodeJS.Platform, env: NodeJS.ProcessE
   const path = platform === 'win32' ? win32 : posix
   return path.join(dataRoot(platform, env, home), 'electron')
 }
+
+export function deletedSongPath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string, id: unknown): string {
+  if (typeof id !== 'string' || !/^[0-9]{8}-[0-9a-f]{6}$/.test(id)) throw new Error('곡 id가 올바르지 않습니다.')
+  const path = platform === 'win32' ? win32 : posix
+  return path.join(dataRoot(platform, env, home), 'songs', '.deleted', id)
+}

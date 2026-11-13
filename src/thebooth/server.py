@@ -13,16 +13,16 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal
 
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from thebooth import keys, models, paths, pipeline
+from thebooth import library, models, paths, pipeline
 from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
 from thebooth.progress import Progress
 
@@ -46,49 +46,43 @@ def allowed_origins(value: str) -> list[str]:
     return origins
 
 
-class MakeOptions(TypedDict):
-    models_root: Path
-    vocals_output: Path | None
-    mr_method: Literal["stems", "subtract"]
-    model_id: str
-    separator_factory: Callable[[], tuple[pipeline.Separator, str]] | None
-    guide: bool
-    guide_level_db: float
-    pitch_extractor: Literal["fcpe", "rmvpe"]
-    pitch_factory: Callable[[], tuple[PitchExtractor, str]] | None
-    lyrics: Path | None
-    lyrics_extra: Path | None
-    lyrics_lang: str
-    video_output: Path | None
-    aligner_factory: Callable[[], tuple[Aligner, str]] | None
-    video_renderer: Callable[[Path, Path, Path], None] | None
+class SongCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_path: Path
+    title: str | None = None
+
+    @field_validator("source_path")
+    @classmethod
+    def absolute_path(cls, value: Path) -> Path:
+        if not value.is_absolute():
+            raise ValueError("경로는 절대 경로여야 합니다.")
+        return value
 
 
-class MakeRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+class MakeSettingsPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-    input_path: Path
-    output_path: Path
-    key: int = Field(default=0, ge=-12, le=12)
-    gender: str | None = None
-    vocals_output: Path | None = None
-    mr_method: str = "stems"
-    model_id: str = pipeline.DEFAULT_MODEL_ID
-    guide: bool = False
-    guide_level_db: float = Field(
-        default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
-        ge=pipeline.GUIDE_LEVEL_MIN_DB,
-        le=pipeline.GUIDE_LEVEL_MAX_DB,
-    )
-    pitch_extractor: str = "fcpe"
-    lyrics: Path | None = None
-    lyrics_extra: Path | None = None
+    model_id: str | None = None
+    pitch_extractor: Literal["fcpe", "rmvpe"] | None = None
+    lyrics_lang: str | None = None
+
+
+class SongPatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = None
+    make_settings: MakeSettingsPatch | None = None
+
+
+class LyricsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lyrics_path: Path
+    lyrics_extra_path: Path | None = None
     lyrics_lang: str = "ja"
-    video_output: Path | None = None
 
-    @field_validator(
-        "input_path", "output_path", "vocals_output", "lyrics", "lyrics_extra", "video_output"
-    )
+    @field_validator("lyrics_path", "lyrics_extra_path")
     @classmethod
     def absolute_paths(cls, value: Path | None) -> Path | None:
         if value is not None and not value.is_absolute():
@@ -115,6 +109,7 @@ def create_app(
     origins: list[str] | None = None,
     models_root: Path | None = None,
     cache_root: Path | None = None,
+    songs_root: Path | None = None,
     separator_factory: Callable[[], tuple[pipeline.Separator, str]] | None = None,
     pitch_factory: Callable[[], tuple[PitchExtractor, str]] | None = None,
     aligner_factory: Callable[[], tuple[Aligner, str]] | None = None,
@@ -128,7 +123,11 @@ def create_app(
         raise ValueError("출처에 * 또는 null을 사용할 수 없습니다.")
     model_dir = models_root if models_root is not None else paths.models_dir()
     cache_dir = cache_root if cache_root is not None else paths.cache_dir()
+    song_library = library.Library(
+        songs_root if songs_root is not None else paths.songs_dir(), cache_dir, model_dir
+    )
     queue = JobQueue()
+    song_jobs: dict[str, str] = {}
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -173,7 +172,9 @@ def create_app(
             response.headers["Access-Control-Allow-Origin"] = origin
             response.headers["Vary"] = "Origin"
             if request.method == "OPTIONS":
-                response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+                response.headers["Access-Control-Allow-Methods"] = (
+                    "GET, POST, PATCH, PUT, DELETE, OPTIONS"
+                )
                 response.headers["Access-Control-Allow-Headers"] = (
                     "Authorization, Content-Type, Last-Event-ID"
                 )
@@ -190,6 +191,14 @@ def create_app(
     @app.exception_handler(QueueStopped)
     async def queue_stopped(_request: Request, _exc: QueueStopped) -> JSONResponse:
         return _error("서버가 종료 중입니다", 503)
+
+    @app.exception_handler(library.SongNotFound)
+    async def song_not_found(_request: Request, _exc: library.SongNotFound) -> JSONResponse:
+        return _error("곡을 찾을 수 없습니다.", 404)
+
+    @app.exception_handler(library.UnreadableSong)
+    async def unreadable_song(_request: Request, _exc: library.UnreadableSong) -> JSONResponse:
+        return _error("읽을 수 없는 곡입니다.", 400)
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -224,67 +233,161 @@ def create_app(
         )
         return {"job_id": job_id}
 
-    @app.post("/jobs/make", status_code=202)
-    def make(body: MakeRequest) -> Any:
+    def active_job(song_id: str) -> dict[str, Any] | None:
+        job_id = song_jobs.get(song_id)
+        snapshot = queue.get(job_id) if job_id is not None else None
+        if snapshot is None or snapshot["status"] not in ("queued", "running"):
+            if snapshot is None:
+                song_jobs.pop(song_id, None)
+            return None
+        return {"job_id": job_id, "kind": snapshot["kind"], "status": snapshot["status"]}
+
+    def song_detail(song: library.Song) -> dict[str, Any]:
+        detail = song_library.detail(song)
+        detail["job"] = active_job(song.id)
+        job_id = song_jobs.get(song.id)
+        detail["last_job"] = queue.get(job_id) if job_id is not None else None
+        return detail
+
+    @app.get("/songs")
+    def list_songs() -> list[dict[str, Any]]:
+        items = song_library.list()
+        with song_library.lock:
+            for item in items:
+                item["job"] = active_job(item["id"])
+        return items
+
+    @app.post("/songs", status_code=201)
+    def create_song(body: SongCreateRequest) -> Any:
         try:
-            semitones = keys.total_semitones(cast(keys.GenderSwitch | None, body.gender), body.key)
-            options: MakeOptions = {
-                "models_root": model_dir,
-                "vocals_output": body.vocals_output,
-                "mr_method": cast(Literal["stems", "subtract"], body.mr_method),
-                "model_id": body.model_id,
-                "separator_factory": separator_factory,
-                "guide": body.guide,
-                "guide_level_db": body.guide_level_db,
-                "pitch_extractor": cast(Literal["fcpe", "rmvpe"], body.pitch_extractor),
-                "pitch_factory": pitch_factory,
-                "lyrics": body.lyrics,
-                "lyrics_extra": body.lyrics_extra,
-                "lyrics_lang": body.lyrics_lang,
-                "video_output": body.video_output,
-                "aligner_factory": aligner_factory,
-                "video_renderer": video_renderer,
-            }
-            # 서버는 입력을 읽기 전에 분리 캐시의 존재를 알 수 없어 모델 설치를 요구한다.
-            prepared = pipeline.validate_make(
-                body.input_path, body.output_path, semitones, **options, check_separator=True
-            )
-            required_files = tuple(
-                (path, path.stat().st_size)
-                for path in (prepared.pitch_checkpoint, prepared.align_checkpoint, prepared.ffmpeg)
-                if path is not None
-            )
-        except KeyError as exc:
-            return _error(str(exc.args[0]), 400)
-        except (models.ModelNotInstalledError, ValueError, OSError) as exc:
+            song = song_library.create(body.source_path, body.title)
+            with song_library.lock:
+                return song_detail(song)
+        except (ValueError, OSError) as exc:
             return _error(str(exc), 400)
 
-        def run(progress: Progress) -> pipeline.MakeResult:
-            # 큐 대기 중 파일이 사라질 수 있으므로 무거운 사전 검사 대신 존재·크기만 재확인한다.
-            progress.check_cancelled()
-            if separator_factory is None:
-                models.require_installed(body.model_id, model_dir)
-            if prepared.ffmpeg is not None:
-                from thebooth import tools
+    @app.get("/songs/{song_id}")
+    def get_song(song_id: str) -> dict[str, Any]:
+        with song_library.lock:
+            return song_detail(song_library.read(song_id))
 
-                if tools.ffmpeg_path(model_dir) != prepared.ffmpeg:
-                    raise models.ModelNotInstalledError("준비된 ffmpeg 경로가 바뀌었습니다.")
-            for path, size in required_files:
-                if not path.is_file() or path.stat().st_size != size:
-                    raise models.ModelNotInstalledError(
-                        f"준비된 파일이 없거나 크기가 바뀌었습니다: {path}"
-                    )
-            return pipeline.make(
-                body.input_path,
-                body.output_path,
-                semitones,
-                cache_root=cache_dir,
-                progress=progress,
-                prepared=prepared,
-                **options,
+    @app.patch("/songs/{song_id}")
+    def update_song(song_id: str, body: SongPatchRequest) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            active = active_job(song_id)
+            settings = (
+                body.make_settings.model_dump(exclude_unset=True)
+                if body.make_settings is not None
+                else None
             )
+            if settings and active is not None and active["kind"] == "make":
+                return _error("만들기 작업 중에는 설정을 바꿀 수 없습니다.", 409)
+            if (
+                ("title" in body.model_fields_set and body.title is None)
+                or ("make_settings" in body.model_fields_set and body.make_settings is None)
+                or (settings is not None and any(value is None for value in settings.values()))
+            ):
+                return _error("요청 형식 또는 옵션이 올바르지 않습니다.", 400)
+            try:
+                return song_detail(
+                    song_library.update(song_id, title=body.title, settings=settings)
+                )
+            except (KeyError, ValueError, OSError) as exc:
+                return _error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
 
-        return {"job_id": queue.submit("make", run)}
+    @app.put("/songs/{song_id}/lyrics")
+    def set_song_lyrics(song_id: str, body: LyricsRequest) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            active = active_job(song_id)
+            if active is not None and active["kind"] == "make":
+                return _error("만들기 작업 중에는 가사를 바꿀 수 없습니다.", 409)
+            try:
+                return song_detail(
+                    song_library.set_lyrics(
+                        song_id, body.lyrics_path, body.lyrics_extra_path, body.lyrics_lang
+                    )
+                )
+            except (ValueError, OSError) as exc:
+                return _error(str(exc), 400)
+
+    @app.delete("/songs/{song_id}/lyrics")
+    def delete_song_lyrics(song_id: str) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            active = active_job(song_id)
+            if active is not None and active["kind"] == "make":
+                return _error("만들기 작업 중에는 가사를 바꿀 수 없습니다.", 409)
+            try:
+                return song_detail(song_library.delete_lyrics(song_id))
+            except (ValueError, OSError) as exc:
+                return _error(str(exc), 400)
+
+    @app.post("/songs/{song_id}/make", status_code=202)
+    def make_song(song_id: str) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            if active_job(song_id) is not None:
+                return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
+            try:
+                prepared = song_library.prepare_make(
+                    song_id,
+                    separator_factory=separator_factory,
+                    pitch_factory=pitch_factory,
+                    aligner_factory=aligner_factory,
+                )
+            except (models.ModelNotInstalledError, KeyError, ValueError, OSError) as exc:
+                return _error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
+
+            def run(progress: Progress) -> dict[str, Any]:
+                return song_library.make(
+                    song_id,
+                    prepared,
+                    progress=progress,
+                    separator_factory=separator_factory,
+                    pitch_factory=pitch_factory,
+                    aligner_factory=aligner_factory,
+                )
+
+            job_id = queue.submit("make", run)
+            song_jobs[song_id] = job_id
+            return {"job_id": job_id}
+
+    @app.post("/songs/{song_id}/export", status_code=202)
+    def export_song(song_id: str, body: library.ExportSettings) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            if active_job(song_id) is not None:
+                return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
+            try:
+                prepared = song_library.prepare_export(song_id, body, video_renderer=video_renderer)
+            except (models.ModelNotInstalledError, KeyError, ValueError, OSError) as exc:
+                return _error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
+
+            def run(progress: Progress) -> library.ExportResult:
+                return song_library.export(
+                    song_id, body, prepared, progress=progress, video_renderer=video_renderer
+                )
+
+            job_id = queue.submit("export", run)
+            song_jobs[song_id] = job_id
+            return {"job_id": job_id}
+
+    @app.delete("/songs/{song_id}")
+    def delete_song(song_id: str) -> Any:
+        with song_library.lock:
+            folder = song_library.folder(song_id)
+            if not folder.is_dir():
+                raise library.SongNotFound("곡을 찾을 수 없습니다.")
+            if active_job(song_id) is not None:
+                return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
+            try:
+                deleted = song_library.delete(song_id)
+                song_jobs.pop(song_id, None)
+                return {"deleted_path": str(deleted)}
+            except (ValueError, OSError) as exc:
+                return _error(str(exc), 400)
 
     @app.get("/jobs")
     def list_jobs() -> list[dict[str, Any]]:

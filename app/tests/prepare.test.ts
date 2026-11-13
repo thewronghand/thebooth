@@ -12,18 +12,17 @@ const model: Model = {
 }
 
 describe('준비 화면 표시', () => {
-  it('준비되지 않은 환경은 준비 탭으로 열고 만들기에는 안내만 보인다', () => {
+  it('실행 환경이 준비되지 않으면 준비 화면을 먼저 표시한다', () => {
     const checking = { status: 'checking' as const, startedAt: 1 }
-    expect(INITIAL_TAB).toBe('prepare')
-    expect(appView(checking, INITIAL_TAB)).toEqual({ showRuntime: true, showEngine: false, showPrepare: false, showMake: false, showMakeHelp: false })
-    expect(appView(checking, 'make')).toEqual({ showRuntime: false, showEngine: false, showPrepare: false, showMake: false, showMakeHelp: true })
+    expect(INITIAL_TAB).toBe('songs')
+    expect(appView(checking, INITIAL_TAB)).toEqual({ showRuntime: true, showEngine: false, showPrepare: false, showSongs: false })
   })
-  it('준비된 환경은 두 탭에 엔진 상태를 표시하고 패키징 엔진 오류에서만 재구성을 허용한다', () => {
+  it('준비된 환경은 곡 목록에서 시작하고 준비 화면으로 이동할 수 있다', () => {
     const ready = { status: 'ready' as const, variant: 'default' as const }
     const failure = { status: 'failed' as const, message: '오류', stderrTail: [] }
     const exited = { status: 'exited' as const, code: 1, signal: null, stderrTail: [] }
-    expect(appView(ready, 'prepare')).toMatchObject({ showEngine: true, showPrepare: true, showMake: false })
-    expect(appView(ready, 'make')).toMatchObject({ showEngine: true, showPrepare: false, showMake: true, showMakeHelp: false })
+    expect(appView(ready, 'prepare')).toMatchObject({ showEngine: true, showPrepare: true, showSongs: false })
+    expect(appView(ready, 'songs')).toMatchObject({ showEngine: true, showPrepare: false, showSongs: true })
     expect(canRebuildRuntime(ready, failure)).toBe(true)
     expect(canRebuildRuntime(ready, exited)).toBe(true)
     expect(canRebuildRuntime({ status: 'ready', variant: 'development' }, failure)).toBe(false)

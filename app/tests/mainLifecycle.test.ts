@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { deletedSongPath } from '@main/dataPaths'
 import type { SidecarState } from '@shared/ipc'
 
 type QuitEvent = { preventDefault: () => void }
-type IpcHandler = (event: unknown) => Promise<void>
+type IpcHandler = (event: unknown, ...args: unknown[]) => Promise<unknown>
 
 async function createHarness() {
   vi.resetModules()
@@ -13,6 +17,8 @@ async function createHarness() {
   const runtimeStart = vi.fn(async () => {})
   const runtimeCancel = vi.fn(async () => {})
   const quit = vi.fn()
+  const trashItem = vi.fn(async () => {})
+  const showOpenDialog = vi.fn(async () => ({ canceled: false, filePaths: ['/tmp/output'] }))
 
   class FakeSidecar {
     state: SidecarState = { status: 'failed', message: '오류', stderrTail: [] }
@@ -52,7 +58,7 @@ async function createHarness() {
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
-    dialog: {}, net: {}, shell: {}
+    dialog: { showOpenDialog }, net: {}, shell: { trashItem }
   }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
@@ -64,7 +70,7 @@ async function createHarness() {
   const rebuild = handlers.get('runtime:rebuild')
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
-  return { beforeQuit, engines, event, messages, quit, rebuild, runtimeCancel, runtimeStart }
+  return { beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, showOpenDialog, trashItem }
 }
 
 afterEach(() => {
@@ -72,6 +78,38 @@ afterEach(() => {
   vi.doUnmock('@main/runtime')
   vi.doUnmock('@main/sidecar')
   vi.resetModules()
+  vi.unstubAllEnvs()
+})
+
+describe('곡 휴지통 IPC', () => {
+  it('저장 폴더 선택은 렌더러 검증과 폴더 생성 옵션을 사용한다', async () => {
+    const { handlers, event, showOpenDialog } = await createHarness()
+    const open = handlers.get('folder:open')
+    if (!open) throw new Error('폴더 선택 핸들러가 없습니다.')
+    await expect(open(event)).resolves.toBe('/tmp/output')
+    expect(showOpenDialog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ properties: ['openDirectory', 'createDirectory'] }))
+    await expect(open({ sender: {}, senderFrame: {} })).rejects.toThrow('허용되지 않은')
+  })
+  it('렌더러와 곡 id를 검사하고 지정된 삭제 폴더만 보낸다', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'thebooth-trash-test-'))
+    vi.stubEnv('XDG_DATA_HOME', root)
+    vi.stubEnv('WIN_PD_OVERRIDE_LOCAL_APPDATA', root)
+    try {
+      const { handlers, event, trashItem } = await createHarness()
+      const trash = handlers.get('song:trash')
+      if (!trash) throw new Error('곡 삭제 핸들러가 없습니다.')
+      await expect(trash(event, '../outside')).rejects.toThrow('곡 id')
+      await expect(trash({ sender: {}, senderFrame: {} }, '20261113-abcdef')).rejects.toThrow('허용되지 않은')
+      await expect(trash(event, '20261113-abcdef')).rejects.toThrow()
+      const path = deletedSongPath(process.platform, process.env, '/tmp', '20261113-abcdef')
+      await mkdir(path, { recursive: true })
+      await trash(event, '20261113-abcdef')
+      expect(trashItem).toHaveBeenCalledOnce()
+      expect(trashItem).toHaveBeenCalledWith(path)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('재구성 중 사이드카 수명주기', () => {

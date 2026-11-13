@@ -9,7 +9,7 @@ describe('사이드카 API', () => {
     const fetchMock = vi.fn().mockImplementation(async () => new Response('{"ok":true,"version":"0.1.0"}'))
     vi.stubGlobal('fetch', fetchMock)
     await api.health()
-    await api.makeJob({ input_path: '/tmp/input', output_path: '/tmp/output' })
+    await api.addSong('/tmp/input.wav')
     expect(fetchMock).toHaveBeenCalledTimes(2)
     for (const [, options] of fetchMock.mock.calls) {
       expect(options.headers.Authorization).toBe('Bearer secret-token')
@@ -23,6 +23,20 @@ describe('사이드카 API', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: '모델이 준비되지 않았습니다.' }), { status: 400 })))
     await expect(api.listModels()).rejects.toMatchObject({ name: 'ApiError', status: 400, message: '모델이 준비되지 않았습니다.' })
     await expect(api.listModels()).rejects.toBeInstanceOf(ApiError)
+  })
+  it('곡을 추가할 때 편집한 제목을 함께 보낸다', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}'))
+    vi.stubGlobal('fetch', fetchMock)
+    await api.addSong('/tmp/input.wav', '새 제목')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ source_path: '/tmp/input.wav', title: '새 제목' })
+  })
+  it('여러 변형과 기본값을 내보내기 요청 본문으로 전송한다', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"job_id":"job-1"}', { status: 202 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const body = { formats: ['mp3', 'mp4'] as ('mp3' | 'mp4')[], variants: [{ key: 0, gender: null }, { key: -1, gender: 'm2f' as const }], guide: true, guide_level_db: -6, mr_method: 'stems' as const, save_vocals: false, output_dir: '/tmp/out' }
+    await expect(api.exportSong('20261113-abcdef', body)).resolves.toEqual({ job_id: 'job-1' })
+    expect(fetchMock.mock.calls[0][0].pathname).toBe('/songs/20261113-abcdef/export')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(body)
   })
   it('네트워크 실패를 HTTP 오류와 구분한다', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network')))

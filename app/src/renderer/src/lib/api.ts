@@ -14,51 +14,48 @@ export interface Model {
   supported: boolean
 }
 
-export interface MakeRequest {
-  input_path: string
-  output_path: string
-  key?: number
-  gender?: 'm2f' | 'f2m' | null
-  vocals_output?: string | null
-  mr_method?: 'stems' | 'subtract'
-  model_id?: string
-  guide?: boolean
-  guide_level_db?: number
-  pitch_extractor?: 'fcpe' | 'rmvpe'
-  lyrics?: string | null
-  lyrics_extra?: string | null
-  lyrics_lang?: string
-  video_output?: string | null
-}
-
-export interface MakeResult {
-  output: string
-  vocals_output: string | null
-  cache_hit: boolean
-  device: string | null
-  guide: boolean
-  note_count: number
-  note_cache_hit: boolean
-  video_output: string | null
-  ass_output: string | null
-  alignment_cache_hit: boolean
-  ass_backup: string | null
-  subtitle_overflow_count: number
-}
-
+export type Gender = 'm2f' | 'f2m' | null
+export type StageStatus = 'none' | 'ready' | 'stale'
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
-export type JobStage = 'load' | 'separate' | 'pitch' | 'align' | 'render' | 'write' | 'download'
-export type PartialOutputs = Partial<Record<'output' | 'vocals_output' | 'video_output' | 'ass_output' | 'ass_backup', string>>
+export type JobStage = 'load' | 'separate' | 'pitch' | 'align' | 'render' | 'write' | 'download' | 'export'
+export type PartialOutputs = Record<string, string>
 
+export interface Variant { key: number; gender: Gender }
+export interface ExportSettings {
+  formats: ('mp3' | 'mp4')[]
+  variants: Variant[]
+  guide: boolean
+  guide_level_db: number
+  mr_method: 'stems' | 'subtract'
+  save_vocals: boolean
+  output_dir: string
+}
+export interface SongJob { job_id: string; kind: 'make' | 'export'; status: 'queued' | 'running' }
+export interface SongSummary {
+  id: string
+  title: string
+  added_at: string | null
+  status: { separation: StageStatus; notes: StageStatus; alignment: StageStatus }
+  has_lyrics: boolean
+  unreadable: boolean
+  job: SongJob | null
+}
+export interface Song extends SongSummary {
+  source: { filename: string; original_name: string; sha256: string; size: number }
+  make_settings: { model_id: string; pitch_extractor: 'fcpe' | 'rmvpe'; lyrics_lang: string }
+  has_lyrics_extra: boolean
+  export_defaults: ExportSettings | null
+  last_job: JobSnapshot | null
+}
 export interface JobSnapshot {
   id: string
-  kind: 'make' | 'pull'
+  kind: 'make' | 'export' | 'pull'
   created_at: string
   status: JobStatus
   stage: JobStage | null
   progress: number | null
   message: string | null
-  result: MakeResult | string | null
+  result: unknown
   error: string | null
   cancel_requested: boolean
   partial: PartialOutputs | null
@@ -115,9 +112,23 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     health: () => request<Health>('/health'),
     listModels: () => request<Model[]>('/models'),
     pullModel: (id: string) => request<{ job_id: string }>(`/models/${encodeURIComponent(id)}/pull`, { method: 'POST' }),
-    makeJob: (body: MakeRequest) => request<{ job_id: string }>('/jobs/make', {
+    listSongs: () => request<SongSummary[]>('/songs'),
+    getSong: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}`),
+    addSong: (sourcePath: string, title?: string) => request<Song>('/songs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source_path: sourcePath, title })
+    }),
+    updateSong: (id: string, body: { title?: string; make_settings?: Partial<Song['make_settings']> }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }),
+    setLyrics: (id: string, body: { lyrics_path: string; lyrics_extra_path?: string | null; lyrics_lang: string }) => request<Song>(`/songs/${encodeURIComponent(id)}/lyrics`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }),
+    deleteLyrics: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}/lyrics`, { method: 'DELETE' }),
+    makeSong: (id: string) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/make`, { method: 'POST' }),
+    exportSong: (id: string, body: ExportSettings) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/export`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
+    deleteSong: (id: string) => request<{ deleted_path: string }>(`/songs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     getJob: (id: string) => request<JobSnapshot>(`/jobs/${encodeURIComponent(id)}`),
     cancelJob: (id: string) => request<{ ok: boolean }>(`/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
     eventsUrl(id: string) {

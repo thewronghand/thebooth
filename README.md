@@ -138,6 +138,7 @@ RoFormer 모델 코드는 `bs-roformer==0.3.10`(MIT)에 고정돼 있다. 이후
 | 용도 | macOS | Windows |
 |------|-------|---------|
 | 모델 | `~/Library/Application Support/thebooth/models` | `%LOCALAPPDATA%\thebooth\models` |
+| 곡 보관함 | `~/Library/Application Support/thebooth/songs` | `%LOCALAPPDATA%\thebooth\songs` |
 | 분리 결과·음표·정렬 캐시 | `~/Library/Caches/thebooth` | `%LOCALAPPDATA%\thebooth\Cache` |
 | Electron 데이터 | `~/Library/Application Support/thebooth/electron` | `%LOCALAPPDATA%\thebooth\electron` |
 | 앱 실행 환경 | `~/Library/Application Support/thebooth/runtime` | `%LOCALAPPDATA%\thebooth\runtime` |
@@ -156,10 +157,22 @@ Windows 첫 확인(미검증 항목): `uv run python -c "import torchfcpe"` — 
 `--pitch`·`--guide-level` 값 검증은 `--guide` 여부와 무관하게 CLI에서 한다(오타를 바로 알리기 위해). `--guide`가 없으면 값이 맞아도 적용되지 않는다.
 Windows CLI 개발 환경은 기본 PyPI torch(CPU)를 쓴다. 패키징 앱은 아래 규칙에 따라 CUDA 빌드를 선택할 수 있다.
 
+## 앱 사용
+
+실행 환경이 준비되면 곡 목록이 열린다. **추가**를 누르거나 목록에 파일을 끌어다 놓으면 설정 창이
+열린다. 음원과 제목, 모델, 음높이 추출기, 선택 가사를 정하고 **추가하고 만들기**를 누르면 곡을
+보관하고 만들기를 시작한다. **준비**에서 실행 환경과 모델을 관리한다. 곡 상세의 **만들기 설정**에서
+같은 설정 창을 열어 변경할 수 있으며, 설정이나 가사가 바뀌면 필요한 단계만 다시 만든다.
+
+만든 곡은 MP3와 MP4 중 원하는 형식, 여러 키, 멜로디 가이드와 저장 폴더를 골라 내보낸다.
+진행 중에는 목록과 상세에서 작업을 확인하거나 취소할 수 있으며, 완성된 파일은 취소 후에도 남는다.
+곡을 삭제하면 목록에서 제외한 후 OS 휴지통으로 보낸다. 휴지통으로 보내지 못하면 삭제 보관함에
+곡 폴더가 남는다.
+
 ### 개발
 
 ```sh
-uv run pytest            # 모델이 설치돼 있으면 실제 분리 테스트(slow)도 돈다
+uv run pytest            # 사용자 자료를 건드리지 않도록 임시 데이터 경로 사용
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 ```
@@ -226,42 +239,77 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 | `GET /health` | 서버 상태와 패키지 버전 |
 | `GET /models` | manifest 모델의 id, arch, purpose, description, license, size(바이트), installed, supported |
 | `POST /models/{id}/pull` | 모델 다운로드 작업 생성 (202, `job_id`) |
-| `POST /jobs/make` | MR·가이드·영상 작업 생성 (202, `job_id`) |
+| `GET /songs` | 곡 목록 (최신 추가 순) |
+| `POST /songs` | 원곡을 복사해 곡 추가 (201) |
+| `GET /songs/{id}` | 곡 상세, 단계별 상태와 진행 중 작업 |
+| `PATCH /songs/{id}` | 제목 또는 만들기 설정 변경 |
+| `PUT /songs/{id}/lyrics`, `DELETE /songs/{id}/lyrics` | 가사·선택 보조 파일 설정 또는 삭제 |
+| `POST /songs/{id}/make` | 분리·음표·가사 정렬 작업 생성 (202, `job_id`) |
+| `POST /songs/{id}/export` | 여러 키의 MP3·MP4 내보내기 작업 생성 (202, `job_id`) |
+| `DELETE /songs/{id}` | 곡을 삭제 보관함으로 이동 (`deleted_path`) |
 | `GET /jobs` | 최근 작업 최대 50개, 최신순 |
 | `GET /jobs/{id}` | 작업 상태 스냅샷 |
 | `GET /jobs/{id}/events` | 작업 이벤트 SSE |
 | `POST /jobs/{id}/cancel` | 대기·실행 중 작업 취소 (202, 종료된 작업은 409) |
 | `POST /shutdown` | 서버와 작업자 정상 종료 |
 
-`POST /jobs/make`의 본문은 아래 필드를 사용한다. 경로는 앱이 지정한 로컬 절대 경로다.
-키 합계는 `gender`의 전환량과 `key`를 더해 ±12 이내여야 한다. 대기열에 넣기 전에 입력과 출력
-경로, 옵션, 가사 짝짓기, 모델 및 ffmpeg 준비 상태를 검사한다. 오류 응답은
-`{"error":"한 줄 메시지"}`다.
+요청 경로는 로컬 절대 경로다. 대기열에 넣기 전에 옵션, 가사 짝짓기와 필요한 모델·ffmpeg의
+준비 상태를 검사한다. 오류 응답은 `{"error":"한 줄 메시지"}`다.
+
+곡 보관함은 사용자 데이터의 `songs/<곡 id>/`에 `song.json`, 원곡 복사본 `source.<확장자>`,
+`stems/vocals.npy`, `stems/accompaniment.npy`, `notes.json`, `lyrics/lyrics.txt`, 선택적인
+`lyrics/lyrics-extra.txt`, `alignment.json`을 둔다. 곡 id는 `YYYYMMDD-`와 소문자 16진수 6자리다.
+지운 곡은 `songs/.deleted/<곡 id>`로 옮기며 목록에서 제외하고, 앱이 곡 id로 해당 폴더를 OS
+휴지통에 보낸다. 읽을 수 없는 `song.json`은 목록의 `읽을 수 없는 곡`으로 표시한다.
+
+곡 추가는 `{"source_path":"/절대/원곡.wav","title":"제목"}`을 받는다. 제목은 생략할 수 있고
+원곡 확장자는 mp3·m4a·wav·flac·ogg·webm·mp4 중 하나여야 한다(대소문자 무관).
+상세의 `status`에는 `separation`, `notes`, `alignment`별로 `none`, `ready`, `stale`이 들어가고,
+`has_lyrics`, `has_lyrics_extra`, `make_settings`, `export_defaults`, `unreadable`, `job`도 제공한다. `job`은
+없으면 `null`, 있으면 `{"job_id":"...","kind":"make|export","status":"queued|running"}`이다.
+제목과 만들기 설정은 예를 들어 `{"title":"새 제목","make_settings":{"model_id":"htdemucs",
+"pitch_extractor":"fcpe","lyrics_lang":"ja"}}`로 변경한다. 만들기 설정의 개별 필드는 생략할 수
+있다. 가사 설정은 `{"lyrics_path":"/절대/가사.txt","lyrics_extra_path":null,"lyrics_lang":"ja"}`을
+받으며 보조 파일은 생략할 수 있다. 만들기 중에는 설정과 가사를 변경할 수 없고, 같은 곡의 대기·실행 중
+작업이 있으면 새 작업과 곡 삭제를 거부한다.
+상세의 `last_job`은 서버 메모리에 남아 있는 가장 최근 곡 작업 스냅샷이며, 화면을 떠났다가
+돌아왔을 때 진행 상황과 마지막 오류를 확인하는 데 쓴다. 서버를 다시 시작하거나 작업 기록이
+정리되면 사라진다.
+
+만들기는 분리와 음표를 항상 준비하고 가사가 있으면 정렬한다. 원곡·모델·추출기·가사·언어 등으로
+결과의 신선도를 판별해 없거나 낡은 단계만 실행한다. 기존 CLI 캐시가 있으면 해당 결과를 곡 폴더에
+복사하며 새로 만든 결과는 캐시에 쓰지 않는다. 완료 작업의 `result.cache_hit`에 단계별 캐시 재사용
+여부가 나온다.
+이전 형식의 곡에 원곡 수정 시각이 없거나 원곡의 크기·시각이 바뀌면 상태를 다시 확인해야 한다.
+만들기 작업에서 원곡 해시를 확인해 내용이 같으면 기존 결과를 재사용한다.
+
+내보내기 요청 예시는 다음과 같다. 키와 남녀 전환의 합계는 ±12 이내여야 하며 변형은 1~12개이고
+같은 `(gender, key)`를 중복할 수 없다. 분리 결과가 필요하고, 가이드를 켜면 음표 결과가 필요하다.
+MP4는 추가로 가사와 정렬 결과 및 ffmpeg가 필요하다.
 
 ```json
 {
-  "input_path": "/path/input.wav",
-  "output_path": "/path/mr.mp3",
-  "key": 0,
-  "gender": null,
-  "vocals_output": null,
-  "mr_method": "stems",
-  "model_id": "htdemucs",
-  "guide": false,
+  "formats": ["mp3", "mp4"],
+  "variants": [{"key": 0, "gender": null}, {"key": -1, "gender": "m2f"}],
+  "guide": true,
   "guide_level_db": -6,
-  "pitch_extractor": "fcpe",
-  "lyrics": null,
-  "lyrics_extra": null,
-  "lyrics_lang": "ja",
-  "video_output": null
+  "mr_method": "stems",
+  "save_vocals": false,
+  "output_dir": "/absolute/output/folder"
 }
 ```
 
-작업 스냅샷에는 `id`, `kind`(`make` 또는 `pull`), `created_at`, `status`, `stage`, `progress`,
+결과는 변형별 `key`, `gender`, `label`, `paths` 목록이며 마지막 설정은 곡 상세의
+`export_defaults`에 저장된다. 파일명은 서버가 `<제목> - <키 표시>.mp3`, `.mp4`, `.ass`,
+`<제목> - <키 표시> 보컬.mp3`로 만들고 사용할 수 없는 제목 문자는 바꾼다. 같은 이름이 하나라도
+있으면 변형의 모든 파일에 `(2)`, `(3)` 등을 붙이며 작업 실행 시 빈 번호를 고른다. 취소되거나
+실패하면 완성된 파일은 작업의 `partial`에 `export_1_mp3` 같은 키로 남는다.
+
+작업 스냅샷에는 `id`, `kind`(`make`, `export` 또는 `pull`), `created_at`, `status`, `stage`, `progress`,
 `message`, `result`, `error`, `cancel_requested`, `partial`이 있다. 상태는 `queued → running → done | failed | cancelled`이며
 대기 중에도 취소할 수 있다. 완료된 작업 기록은 완료 순서 기준 최근 100개만 유지하며, 삭제된 작업 조회와
 SSE 연결은 404다. 단계 식별자는 `load`, `separate`, `pitch`, `align`, `render`, `write`,
-`download`다. 진행률은 0~1 또는 알 수 없을 때 `null`이다. 작업은 FIFO 순서로 하나씩 실행된다.
+`download`, `export`다. 진행률은 0~1 또는 알 수 없을 때 `null`이다. 작업은 FIFO 순서로 하나씩 실행된다.
 영상 작업은 정렬 캐시가 적중해도 `align` 단계를 보고한다.
 `message`는 단계가 바뀌면 비워지고, 이후 새 `message` 이벤트로 갱신된다. 취소 요청 안내도
 단계가 바뀌면 비워지므로 취소 상태는 `cancel_requested`로 판단한다. 모델 받기의 첫 파일 안내는
@@ -280,8 +328,8 @@ data: {"id":"0123456789abcdef0123456789abcdef","kind":"make","created_at":"2026-
 
 이벤트 이름은 `status`, `progress`, `message`, `done`, `failed`, `cancelled`다. `data`는 해당
 시점의 JSON 스냅샷이다. 실행 중 취소를 요청하면 즉시 `cancel_requested`가 참이 되고 안내
-`message` 이벤트를 보낸다. MR·보컬 MP3 쓰기는 함께 마친 다음 취소를 확인한다. 이미 생성된 출력과
-ASS 백업 경로는 취소되거나 실패한 작업의 `partial`에 남는다. 다운로드를 취소하면 `.part`를
+`message` 이벤트를 보낸다. 내보내기에서 이미 완성한 출력은 취소되거나 실패한 작업의 `partial`에
+남는다. 다운로드를 취소하면 `.part`를
 남겨 이어받는다.
 
 ### 앱과의 계약
@@ -296,8 +344,8 @@ SSE의 첫 이벤트는 현재 스냅샷이며 `id`는 스냅샷 시점의 마�
 초기 상태로 쓰고, 이후에는 마지막으로 적용한 순번보다 큰 이벤트만 적용한다. 재연결할 때도 현재
 스냅샷부터 시작한다. 종료 이벤트는 스냅샷과 같거나 작은 순번으로 다시 전송될 수 있으므로 순번을 비교한다.
 
-서버는 입력을 읽기 전에는 분리 캐시가 있는지 알 수 없어, 캐시가 있어도 분리 모델의 설치를
-요구한다. 앱은 해당 모델의 `pull` 작업이 끝난 뒤 `make`를 보내야 한다.
+서버는 결과가 없거나 낡은 단계의 모델을 대기열에 넣기 전에 검사한다. 캐시를 재사용할 수 있어도
+해당 모델이 설치돼 있어야 한다. 앱은 필요한 모델의 `pull` 작업이 끝난 뒤 `make`를 보낸다.
 
 Demucs 분리·음높이 추출·Whisper 정렬은 내부 취소 지점이 없어 해당 호출이 끝난 뒤 취소된다.
 서버 종료 시 작업자를 최대 5초 기다린 뒤 남은 데몬 작업자를 기다리지 않으며, 이 경우 임시 파일이

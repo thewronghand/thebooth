@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -17,8 +17,7 @@ describe('실제 사이드카', () => {
     const manager = new SidecarManager({
       rendererUrl: 'http://127.0.0.1:5173',
       launch: { command: 'uv', args: ['run', 'thebooth', 'serve', '--port', '0'], cwd: resolve('..'), env: {
-        HOME: temporaryHome, USERPROFILE: temporaryHome, APPDATA: temporaryHome,
-        LOCALAPPDATA: temporaryHome, XDG_DATA_HOME: temporaryHome, XDG_CACHE_HOME: temporaryHome,
+        WIN_PD_OVERRIDE_LOCAL_APPDATA: temporaryHome, XDG_DATA_HOME: temporaryHome, XDG_CACHE_HOME: temporaryHome,
         UV_CACHE_DIR: resolve(temporaryHome, 'uv-cache')
       } },
       onState: (state) => {
@@ -52,6 +51,21 @@ describe('실제 사이드카', () => {
       expect(preflight.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:5173')
       const unauthorized = await fetch(`${ready.baseUrl}/health`, { signal: AbortSignal.timeout(3_000) })
       expect(unauthorized.status).toBe(401)
+
+      const source = resolve(temporaryHome, 'sample.wav')
+      await writeFile(source, Buffer.alloc(32))
+      const headers = { Authorization: `Bearer ${ready.token}`, 'Content-Type': 'application/json' }
+      const created = await fetch(`${ready.baseUrl}/songs`, { method: 'POST', headers, body: JSON.stringify({ source_path: source }) })
+      expect(created.status).toBe(201)
+      const song = await created.json() as { id: string; title: string }
+      expect(song.id).toMatch(/^[0-9]{8}-[0-9a-f]{6}$/)
+      const listing = await fetch(`${ready.baseUrl}/songs`, { headers })
+      expect(await listing.json()).toEqual([expect.objectContaining({ id: song.id, title: 'sample', unreadable: false })])
+      const detail = await fetch(`${ready.baseUrl}/songs/${song.id}`, { headers })
+      expect(await detail.json()).toMatchObject({ id: song.id, status: { separation: 'none', notes: 'none', alignment: 'none' } })
+      const deleted = await fetch(`${ready.baseUrl}/songs/${song.id}`, { method: 'DELETE', headers })
+      expect(await deleted.json()).toMatchObject({ deleted_path: expect.stringContaining(song.id) })
+      expect(await (await fetch(`${ready.baseUrl}/songs`, { headers })).json()).toEqual([])
 
       const restartedPromise = nextReady()
       const beforeRestart = states.length

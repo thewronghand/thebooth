@@ -1,0 +1,1075 @@
+"""곡 보관함과 내보내기는 임시 폴더와 주입 모델만 사용한다."""
+
+import json
+import os
+import shutil
+import subprocess
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.fake_ffmpeg import FakeProcess
+from tests.test_guide_pipeline import FakePitch
+from tests.test_lyrics_pipeline import FakeAligner
+from tests.test_pipeline import FakeSeparator, _song
+from tests.test_server import HEADERS, TOKEN, wait_for
+from thebooth import audio, cache, library, pipeline, server, tools
+from thebooth.progress import JobCancelled, NullProgress
+from thebooth.stems import Stems
+
+
+def make_library(tmp_path: Path) -> library.Library:
+    return library.Library(tmp_path / "songs", tmp_path / "cache", tmp_path / "models")
+
+
+def lyric_file(tmp_path: Path, value: int = 65) -> Path:
+    path = tmp_path / "input-lyrics.txt"
+    path.write_text(chr(value), encoding="utf-8")
+    return path
+
+
+def make_song(
+    lib: library.Library, song_id: str, sep: FakeSeparator, pit: FakePitch, ali: FakeAligner
+) -> dict[str, Any]:
+    prepared = lib.prepare_make(
+        song_id,
+        separator_factory=sep.factory,
+        pitch_factory=pit.factory,
+        aligner_factory=ali.factory,
+    )
+    return lib.make(
+        song_id,
+        prepared,
+        separator_factory=sep.factory,
+        pitch_factory=pit.factory,
+        aligner_factory=ali.factory,
+    )
+
+
+def options(tmp_path: Path, **values: Any) -> library.ExportSettings:
+    return library.ExportSettings.model_validate(
+        {
+            "formats": ["mp3"],
+            "variants": [{"key": 0}],
+            "output_dir": tmp_path,
+            **values,
+        }
+    )
+
+
+def renderer(ass: Path, sound: Path, output: Path) -> None:
+    assert ass.is_file() and sound.is_file()
+    output.write_bytes(b"video")
+
+
+def test_create_list_corruption_and_delete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lib = make_library(tmp_path)
+    source = _song(tmp_path).rename(tmp_path / "Original.WAV")
+    song = lib.create(source)
+    assert library.ID_RE.fullmatch(song.id)
+    folder = lib.folder(song.id)
+    assert song.title == "Original" and song.source.filename == "source.wav"
+    assert (folder / "source.wav").read_bytes() == source.read_bytes()
+    assert song.source.sha256 == cache.file_sha256(source)
+    assert lib.list()[0]["status"] == {"separation": "none", "notes": "none", "alignment": "none"}
+    with pytest.raises(library.SongNotFound):
+        lib.folder("../x")
+    bad = lib.root / "20260101-abcdef"
+    bad.mkdir()
+    (bad / "song.json").write_text("{}", encoding="utf-8")
+    (lib.root / ".hidden").mkdir()
+    items = lib.list()
+    assert len(items) == 2 and next(i for i in items if i["id"] == bad.name)["unreadable"]
+    moved = lib.delete(bad.name)
+    assert moved == lib.root / ".deleted" / bad.name and len(lib.list()) == 1
+    moved = lib.delete(song.id)
+    assert moved.is_dir() and not lib.list()
+
+    def fail_copy(_source: Path, _target: Path) -> None:
+        raise OSError("copy failed")
+
+    monkeypatch.setattr(shutil, "copyfile", fail_copy)
+    with pytest.raises(OSError):
+        lib.create(source)
+    assert not [p for p in lib.root.iterdir() if not p.name.startswith(".")]
+
+
+@pytest.mark.parametrize("extension", ["MP3", "m4a", "Wav", "flac", "ogg", "webm", "mp4"])
+def test_create_accepts_supported_extensions_case_insensitively(
+    tmp_path: Path, extension: str
+) -> None:
+    source = tmp_path / f"input.{extension}"
+    source.write_bytes(b"data")
+    song = make_library(tmp_path).create(source)
+    assert song.source.filename == f"source.{extension.lower()}"
+
+
+@pytest.mark.parametrize("extension", ["", ".txt", ".가"])
+def test_create_rejects_unsupported_extensions_with_korean_error(
+    tmp_path: Path, extension: str
+) -> None:
+    source = tmp_path / f"input{extension}"
+    source.write_bytes(b"data")
+    with song_client(tmp_path) as client:
+        response = client.post("/songs", headers=HEADERS, json={"source_path": str(source)})
+        assert response.status_code == 400
+        assert "지원하지 않는 원곡 확장자" in response.json()["error"]
+        assert client.get("/songs", headers=HEADERS).json() == []
+
+
+def test_freshness_and_only_stale_steps_run(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    lyric = lyric_file(tmp_path)
+    lib.set_lyrics(song.id, lyric, None, "ja")
+    sep, pit, ali = FakeSeparator(), FakePitch(), FakeAligner()
+    make_song(lib, song.id, sep, pit, ali)
+    assert lib.status(lib.read(song.id)) == dict.fromkeys(
+        ("separation", "notes", "alignment"), "ready"
+    )
+    make_song(lib, song.id, sep, pit, ali)
+    assert (sep.calls, pit.calls, ali.calls) == (1, 1, 1)
+    lib.update(song.id, settings={"pitch_extractor": "rmvpe"})
+    assert lib.status(lib.read(song.id)) == {
+        "separation": "ready",
+        "notes": "stale",
+        "alignment": "ready",
+    }
+    make_song(lib, song.id, sep, pit, ali)
+    assert (sep.calls, pit.calls, ali.calls) == (1, 2, 1)
+    lyric_file(tmp_path, 66)
+    lib.set_lyrics(song.id, lyric, None, "ja")
+    assert lib.status(lib.read(song.id))["alignment"] == "stale"
+    make_song(lib, song.id, sep, pit, ali)
+    assert (sep.calls, pit.calls, ali.calls) == (1, 2, 2)
+    lib.update(song.id, settings={"model_id": "melband-roformer-karaoke"})
+    assert lib.status(lib.read(song.id)) == dict.fromkeys(
+        ("separation", "notes", "alignment"), "stale"
+    )
+    make_song(lib, song.id, sep, pit, ali)
+    assert (sep.calls, pit.calls, ali.calls) == (2, 3, 3)
+    lib.delete_lyrics(song.id)
+    assert not lib.read(song.id).has_lyrics
+    assert lib.status(lib.read(song.id))["alignment"] == "none"
+    assert not lib.cache_root.exists()
+
+
+def test_copy_existing_caches_without_writing_new_cache(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    source, lyric = _song(tmp_path), lyric_file(tmp_path)
+    sep, pit, ali = FakeSeparator(), FakePitch(), FakeAligner()
+    pipeline.make(
+        source,
+        tmp_path / "warm.mp3",
+        0,
+        models_root=lib.models_root,
+        cache_root=lib.cache_root,
+        separator_factory=sep.factory,
+        guide=True,
+        pitch_factory=pit.factory,
+        lyrics=lyric,
+        video_output=tmp_path / "warm.mp4",
+        aligner_factory=ali.factory,
+        video_renderer=renderer,
+    )
+    song = lib.create(source)
+    lib.set_lyrics(song.id, lyric, None, "ja")
+    before = {
+        p.relative_to(lib.cache_root): p.read_bytes()
+        for p in lib.cache_root.rglob("*")
+        if p.is_file()
+    }
+    result = make_song(lib, song.id, sep, pit, ali)
+    assert result["cache_hit"] == {"separation": True, "notes": True, "alignment": True}
+    assert (sep.calls, pit.calls, ali.calls) == (1, 1, 1)
+    assert before == {
+        p.relative_to(lib.cache_root): p.read_bytes()
+        for p in lib.cache_root.rglob("*")
+        if p.is_file()
+    }
+    assert (lib.folder(song.id) / "notes.json").is_file()
+    assert (lib.folder(song.id) / "alignment.json").is_file()
+    assert np.load(lib.folder(song.id) / "stems" / "vocals.npy").dtype == np.float32
+
+
+def test_names_multi_export_and_preconditions(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path), "CON")
+    sep, pit, ali = FakeSeparator(), FakePitch(), FakeAligner()
+    with pytest.raises(ValueError, match="먼저 만들기"):
+        lib.prepare_export(song.id, options(tmp_path))
+    make_song(lib, song.id, sep, pit, ali)
+    mp4 = options(tmp_path, formats=["mp4"])
+    with pytest.raises(ValueError, match="MP4"):
+        lib.prepare_export(song.id, mp4, video_renderer=renderer)
+    lib.set_lyrics(song.id, lyric_file(tmp_path), None, "ja")
+    make_song(lib, song.id, sep, pit, ali)
+    (tmp_path / "_CON - 원키.ass").write_bytes(b"existing")
+    settings = options(
+        tmp_path,
+        formats=["mp3", "mp4"],
+        save_vocals=True,
+        guide=True,
+        variants=[{"key": 0}, {"gender": "f2m", "key": 0}, {"gender": "m2f", "key": -1}],
+    )
+    prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
+    result = lib.export(song.id, settings, prepared, video_renderer=renderer)
+    first, second, third = result.variants
+    assert first["label"] == "원키" and first["paths"]["mp3"].name == "_CON - 원키 (2).mp3"
+    assert {path.stem for key, path in first["paths"].items() if key != "vocals"} == {
+        "_CON - 원키 (2)"
+    }
+    assert first["paths"]["vocals"].name == "_CON - 원키 (2) 보컬.mp3"
+    assert second["label"] == "여→남 -5" and third["label"] == "남→여 +5 키 -1"
+    assert all(path.is_file() for item in result.variants for path in item["paths"].values())
+    assert (tmp_path / "_CON - 원키.ass").read_bytes() == b"existing"
+    assert not list(tmp_path.glob("*.bak*"))
+    assert lib.read(song.id).export_defaults == settings
+    assert len(library.safe_title("😀" * 150).encode("utf-8")) <= 120
+    assert library.safe_title('bad<>:"/\\|?* .').endswith("_")
+    assert library.safe_title("COM¹.txt") == "_COM¹.txt"
+    with pytest.raises(ValueError):
+        options(tmp_path, variants=[{"key": 0}, {"key": 0}])
+    with pytest.raises(ValueError):
+        options(tmp_path, variants=[{"gender": "m2f", "key": 8}])
+
+
+def test_export_progress_cancel_partial_and_real_render_wrapper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    lib.set_lyrics(song.id, lyric_file(tmp_path), None, "ja")
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+    fake_bin = tmp_path / "ffmpeg"
+    fake_bin.write_bytes(b"tool")
+    monkeypatch.setattr(tools, "ffmpeg_path", lambda _root: fake_bin)
+    monkeypatch.setattr(tools, "check_ass", lambda _path: None)
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda command, **kw: FakeProcess(
+            command, stderr=kw["stderr"], progress="out_time_us=100000\nout_time_us=200000\n"
+        ),
+    )
+
+    class Progress(NullProgress):
+        def __init__(self) -> None:
+            self.stages: list[tuple[str, int | None]] = []
+            self.advances: list[int] = []
+            self.messages: list[str] = []
+            self.cancel = False
+
+        def stage(self, name: str, total: int | None = None) -> None:
+            self.stages.append((name, total))
+
+        def advance(self, done: int) -> None:
+            self.advances.append(done)
+            self.cancel = True
+
+        def message(self, text: str) -> None:
+            self.messages.append(text)
+
+        def check_cancelled(self) -> None:
+            if self.cancel:
+                raise JobCancelled()
+
+    settings = options(tmp_path, formats=["mp3", "mp4"], variants=[{"key": 0}, {"key": 1}])
+    prepared = lib.prepare_export(song.id, settings)
+    progress = Progress()
+    with pytest.raises(JobCancelled) as caught:
+        lib.export(song.id, settings, prepared, progress=progress)
+    partial = caught.value.partial
+    assert partial is not None and set(partial) == {"export_1_mp3", "export_1_ass", "export_1_mp4"}
+    assert all(p.is_file() for p in partial.values())
+    assert progress.stages == [("export", 2)] and progress.advances == [1]
+    assert any("MP4 렌더 중" in msg for msg in progress.messages)
+    assert not list(tmp_path.glob(".thebooth-export-*"))
+    assert not (tmp_path / "song - 키 +1.mp3").exists()
+
+
+@contextmanager
+def song_client(tmp_path: Path, **kwargs: Any) -> Iterator[TestClient]:
+    app = server.create_app(
+        TOKEN,
+        models_root=tmp_path / "models",
+        cache_root=tmp_path / "cache",
+        songs_root=tmp_path / "songs",
+        **kwargs,
+    )
+    with TestClient(app) as client:
+        yield client
+
+
+def test_api_auth_validation_jobs_409_and_delete(tmp_path: Path) -> None:
+    source = _song(tmp_path)
+    started, release = threading.Event(), threading.Event()
+    separator, extractor = FakeSeparator(), FakePitch()
+
+    def slow_factory() -> tuple[pipeline.Separator, str]:
+        inner, device = separator.factory()
+
+        def run(mix: audio.Audio) -> Any:
+            started.set()
+            assert release.wait(5)
+            return inner(mix)
+
+        return run, device
+
+    with song_client(
+        tmp_path,
+        separator_factory=slow_factory,
+        pitch_factory=extractor.factory,
+        origins=["app://thebooth"],
+    ) as client:
+        assert client.get("/songs").status_code == 401
+        preflight = client.options(
+            "/songs", headers={"Origin": "app://thebooth", "Access-Control-Request-Method": "PATCH"}
+        )
+        assert all(
+            method in preflight.headers["access-control-allow-methods"]
+            for method in ("PATCH", "PUT", "DELETE")
+        )
+        assert (
+            client.post("/songs", headers=HEADERS, json={"source_path": "relative"}).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                "/songs", headers=HEADERS, json={"source_path": str(source), "other": 1}
+            ).status_code
+            == 400
+        )
+        response = client.post("/songs", headers=HEADERS, json={"source_path": str(source)})
+        assert response.status_code == 201
+        song_id = response.json()["id"]
+        assert client.get(f"/songs/{song_id}", headers=HEADERS).json()["job"] is None
+        payload = {"formats": ["mp3"], "variants": [{"key": 0}], "output_dir": str(tmp_path)}
+        assert (
+            client.post(f"/songs/{song_id}/export", headers=HEADERS, json=payload).status_code
+            == 400
+        )
+        job = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+        try:
+            assert started.wait(5)
+            assert client.get(f"/songs/{song_id}", headers=HEADERS).json()["job"] == {
+                "job_id": job,
+                "kind": "make",
+                "status": "running",
+            }
+            assert client.post(f"/songs/{song_id}/make", headers=HEADERS).status_code == 409
+            assert (
+                client.post(f"/songs/{song_id}/export", headers=HEADERS, json=payload).status_code
+                == 409
+            )
+            assert client.delete(f"/songs/{song_id}", headers=HEADERS).status_code == 409
+            assert (
+                client.patch(
+                    f"/songs/{song_id}",
+                    headers=HEADERS,
+                    json={"make_settings": {"pitch_extractor": "rmvpe"}},
+                ).status_code
+                == 409
+            )
+            assert (
+                client.put(
+                    f"/songs/{song_id}/lyrics",
+                    headers=HEADERS,
+                    json={"lyrics_path": str(lyric_file(tmp_path)), "lyrics_lang": "ja"},
+                ).status_code
+                == 409
+            )
+            assert (
+                client.patch(
+                    f"/songs/{song_id}", headers=HEADERS, json={"title": "new"}
+                ).status_code
+                == 200
+            )
+        finally:
+            release.set()
+        wait_for(client, job, "done")
+        assert client.get(f"/songs/{song_id}", headers=HEADERS).json()["title"] == "new"
+        assert (
+            client.post(
+                f"/songs/{song_id}/export",
+                headers=HEADERS,
+                json={**payload, "variants": [{"key": 0}, {"key": 0}]},
+            ).status_code
+            == 400
+        )
+        assert (
+            client.patch(
+                f"/songs/{song_id}", headers=HEADERS, json={"make_settings": {"bad": 1}}
+            ).status_code
+            == 400
+        )
+        export = client.post(f"/songs/{song_id}/export", headers=HEADERS, json=payload)
+        assert export.status_code == 202
+        assert wait_for(client, export.json()["job_id"], "done")["result"]["variants"][0]["paths"][
+            "mp3"
+        ]
+        removed = client.delete(f"/songs/{song_id}", headers=HEADERS)
+        assert removed.status_code == 200 and Path(removed.json()["deleted_path"]).is_dir()
+        assert client.get(f"/songs/{song_id}", headers=HEADERS).status_code == 404
+        assert client.get("/songs/..%2Foutside", headers=HEADERS).status_code in (400, 404)
+        assert client.get("/songs", headers=HEADERS).json() == []
+
+
+def test_lyrics_extra_language_and_corrupt_results(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    lyric = lyric_file(tmp_path)
+    extra = tmp_path / "extra.txt"
+    extra.write_text(chr(65) + "\n" + chr(65), encoding="utf-8")
+    lib.set_lyrics(song.id, lyric, extra, "ja")
+    sep, pit, ali = FakeSeparator(), FakePitch(), FakeAligner()
+    make_song(lib, song.id, sep, pit, ali)
+    extra.write_text(chr(65) + "\n" + chr(66), encoding="utf-8")
+    lib.set_lyrics(song.id, lyric, extra, "ja")
+    assert lib.status(lib.read(song.id))["alignment"] == "stale"
+    make_song(lib, song.id, sep, pit, ali)
+    assert ali.calls == 2
+    lib.update(song.id, settings={"lyrics_lang": "en"})
+    assert lib.status(lib.read(song.id))["alignment"] == "stale"
+    make_song(lib, song.id, sep, pit, ali)
+    assert ali.calls == 3
+    before = (lib.folder(song.id) / "lyrics" / "lyrics-extra.txt").read_bytes()
+    extra.write_text(chr(66), encoding="utf-8")
+    with pytest.raises(ValueError):
+        lib.set_lyrics(song.id, lyric, extra, "en")
+    assert (lib.folder(song.id) / "lyrics" / "lyrics-extra.txt").read_bytes() == before
+    (lib.folder(song.id) / "notes.json").write_text("{}", encoding="utf-8")
+    assert lib.status(lib.read(song.id)) == {
+        "separation": "ready",
+        "notes": "stale",
+        "alignment": "ready",
+    }
+    with pytest.raises(ValueError, match="먼저 만들기"):
+        lib.prepare_export(song.id, options(tmp_path, guide=True))
+    lib.prepare_export(song.id, options(tmp_path, guide=False))
+    lib.delete_lyrics(song.id)
+    assert not (lib.folder(song.id) / "alignment.json").exists()
+
+
+def test_metadata_requires_version_fields_and_atomic_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    path = lib.folder(song.id) / "song.json"
+    original = path.read_bytes()
+    payload = json.loads(original)
+    del payload["version"]
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert lib.list()[0]["title"] == "읽을 수 없는 곡"
+    path.write_bytes(original)
+    payload = json.loads(original)
+    payload["version"] = 2
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert lib.list()[0]["unreadable"] is True
+    path.write_bytes(original)
+
+    def failed_replace(_source: Path, _destination: Path) -> None:
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(os, "replace", failed_replace)
+    with pytest.raises(OSError):
+        lib.update(song.id, title="updated")
+    assert path.read_bytes() == original
+    assert not list(path.parent.glob("*.tmp"))
+
+
+def test_queued_job_collision_and_cancellation(tmp_path: Path) -> None:
+    source = _song(tmp_path)
+    with song_client(
+        tmp_path, separator_factory=FakeSeparator().factory, pitch_factory=FakePitch().factory
+    ) as client:
+        created = client.post("/songs", headers=HEADERS, json={"source_path": str(source)})
+        song_id = created.json()["id"]
+        make_id = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+        wait_for(client, make_id, "done")
+        started, release = threading.Event(), threading.Event()
+        queue = client.app.state.jobs  # type: ignore[attr-defined]
+
+        def block(_progress: Any) -> None:
+            started.set()
+            assert release.wait(5)
+
+        blocker = queue.submit("block", block)
+        assert started.wait(5)
+        payload = {"formats": ["mp3"], "variants": [{"key": 0}], "output_dir": str(tmp_path)}
+        try:
+            queued = client.post(f"/songs/{song_id}/export", headers=HEADERS, json=payload)
+            assert queued.status_code == 202
+            job_id = queued.json()["job_id"]
+            assert (
+                client.get(f"/songs/{song_id}", headers=HEADERS).json()["job"]["status"] == "queued"
+            )
+            assert client.delete(f"/songs/{song_id}", headers=HEADERS).status_code == 409
+            (tmp_path / "song - 원키.ass").write_bytes(b"reserved")
+        finally:
+            release.set()
+        wait_for(client, blocker, "done")
+        finished = wait_for(client, job_id, "done")
+        assert Path(finished["result"]["variants"][0]["paths"]["mp3"]).name == "song - 원키 (2).mp3"
+        started.clear()
+        release.clear()
+        blocker = queue.submit("block", block)
+        assert started.wait(5)
+        try:
+            pending = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+            assert client.post(f"/jobs/{pending}/cancel", headers=HEADERS).status_code == 202
+            assert client.get(f"/songs/{song_id}", headers=HEADERS).json()["job"] is None
+            assert client.delete(f"/songs/{song_id}", headers=HEADERS).status_code == 200
+        finally:
+            release.set()
+        wait_for(client, blocker, "done")
+
+
+def test_api_cancel_during_render_keeps_only_completed_outputs(tmp_path: Path) -> None:
+    source, lyric = _song(tmp_path), lyric_file(tmp_path)
+    started, release = threading.Event(), threading.Event()
+
+    def slow_render(_ass: Path, _sound: Path, output: Path) -> None:
+        output.write_bytes(b"incomplete")
+        started.set()
+        assert release.wait(5)
+
+    with song_client(
+        tmp_path,
+        separator_factory=FakeSeparator().factory,
+        pitch_factory=FakePitch().factory,
+        aligner_factory=FakeAligner().factory,
+        video_renderer=slow_render,
+    ) as client:
+        song_id = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()[
+            "id"
+        ]
+        assert (
+            client.put(
+                f"/songs/{song_id}/lyrics",
+                headers=HEADERS,
+                json={"lyrics_path": str(lyric), "lyrics_lang": "ja"},
+            ).status_code
+            == 200
+        )
+        job = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+        wait_for(client, job, "done")
+        payload = {"formats": ["mp3", "mp4"], "variants": [{"key": 0}], "output_dir": str(tmp_path)}
+        job = client.post(f"/songs/{song_id}/export", headers=HEADERS, json=payload).json()[
+            "job_id"
+        ]
+        try:
+            assert started.wait(5)
+            assert client.post(f"/jobs/{job}/cancel", headers=HEADERS).status_code == 202
+        finally:
+            release.set()
+        snapshot = wait_for(client, job, "cancelled")
+        partial = snapshot["partial"]
+        assert set(partial) == {"export_1_mp3", "export_1_ass"}
+        assert all(Path(path).is_file() for path in partial.values())
+        assert not (tmp_path / "song - 원키.mp4").exists()
+        assert not list(tmp_path.glob(".thebooth-export-*"))
+
+
+def test_api_failed_second_render_preserves_completed_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_bin = tmp_path / "ffmpeg"
+    fake_bin.write_bytes(b"tool")
+    monkeypatch.setattr(tools, "ffmpeg_path", lambda _root: fake_bin)
+    monkeypatch.setattr(tools, "check_ass", lambda _path: None)
+    calls = 0
+
+    def fake_ffmpeg(command: list[str], **kwargs: Any) -> FakeProcess:
+        nonlocal calls
+        calls += 1
+        return FakeProcess(
+            command,
+            stderr=kwargs["stderr"],
+            error="렌더 실패" if calls == 2 else "",
+            returncode=1 if calls == 2 else 0,
+        )
+
+    with song_client(
+        tmp_path,
+        separator_factory=FakeSeparator().factory,
+        pitch_factory=FakePitch().factory,
+        aligner_factory=FakeAligner().factory,
+    ) as client:
+        song_id = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+        ).json()["id"]
+        assert (
+            client.put(
+                f"/songs/{song_id}/lyrics",
+                headers=HEADERS,
+                json={"lyrics_path": str(lyric_file(tmp_path)), "lyrics_lang": "ja"},
+            ).status_code
+            == 200
+        )
+        job = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+        wait_for(client, job, "done")
+        monkeypatch.setattr(subprocess, "Popen", fake_ffmpeg)
+        payload = {
+            "formats": ["mp3", "mp4"],
+            "variants": [{"key": 0}, {"key": 1}],
+            "output_dir": str(tmp_path),
+        }
+        response = client.post(f"/songs/{song_id}/export", headers=HEADERS, json=payload)
+        assert response.status_code == 202
+        snapshot = wait_for(client, response.json()["job_id"], "failed")
+        assert calls == 2 and "ffmpeg 렌더 실패" in snapshot["error"]
+        partial = snapshot["partial"]
+        assert {"export_1_mp3", "export_1_ass", "export_1_mp4"} <= set(partial)
+        assert {"export_2_mp3", "export_2_ass"} <= set(partial)
+        assert "export_2_mp4" not in partial
+        assert all(Path(path).is_file() for path in partial.values())
+        assert not list(tmp_path.glob(".thebooth-export-*"))
+
+
+def test_export_file_created_by_another_process_has_korean_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = library.available_paths
+    collided: list[Path] = []
+
+    def create_collision(folder: Path, title: str, variant: library.Variant) -> dict[str, Path]:
+        paths = original(folder, title, variant)
+        paths["mp3"].write_bytes(b"existing")
+        collided.append(paths["mp3"])
+        return paths
+
+    with song_client(
+        tmp_path, separator_factory=FakeSeparator().factory, pitch_factory=FakePitch().factory
+    ) as client:
+        song_id = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+        ).json()["id"]
+        job = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+        wait_for(client, job, "done")
+        monkeypatch.setattr(library, "available_paths", create_collision)
+        response = client.post(
+            f"/songs/{song_id}/export",
+            headers=HEADERS,
+            json={"formats": ["mp3"], "variants": [{"key": 0}], "output_dir": str(tmp_path)},
+        )
+        snapshot = wait_for(client, response.json()["job_id"], "failed")
+        assert "같은 이름의 파일이 생겼습니다" in snapshot["error"]
+        assert collided[0].read_bytes() == b"existing"
+
+
+def test_recheck_and_deleted_folder_symlink_are_safe(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    source = _song(tmp_path)
+    song = lib.create(source)
+    sep, pit = FakeSeparator(), FakePitch()
+    prepared = lib.prepare_make(song.id, separator_factory=sep.factory, pitch_factory=pit.factory)
+    copied = lib.folder(song.id) / song.source.filename
+    with copied.open("ab") as fp:
+        fp.write(b"x")
+    with pytest.raises(ValueError, match="크기가 바뀌었습니다"):
+        lib.make(song.id, prepared, separator_factory=sep.factory, pitch_factory=pit.factory)
+    shutil.copyfile(source, copied)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        (lib.root / ".deleted").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("이 환경에서 심볼릭 링크를 만들 수 없습니다.")
+    with pytest.raises(ValueError, match="경로"):
+        lib.delete(song.id)
+    assert lib.folder(song.id).is_dir() and not list(outside.iterdir())
+
+
+def test_mp4_only_uses_internal_audio_and_ffmpeg_is_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    lib.set_lyrics(song.id, lyric_file(tmp_path), None, "ja")
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+    settings = options(tmp_path, formats=["mp4"])
+
+    def missing(_root: Path) -> Path:
+        raise ValueError("ffmpeg 없음")
+
+    monkeypatch.setattr(tools, "ffmpeg_path", missing)
+    with pytest.raises(ValueError, match="ffmpeg"):
+        lib.prepare_export(song.id, settings)
+    prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
+    result = lib.export(song.id, settings, prepared, video_renderer=renderer)
+    assert set(result.variants[0]["paths"]) == {"mp4", "ass"}
+    assert not (tmp_path / "song - 원키.mp3").exists()
+
+
+def test_id_retries_existing_symlink_and_deleted_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import secrets
+    from datetime import UTC, datetime
+
+    lib = make_library(tmp_path)
+    lib.root.mkdir()
+    day = datetime.now(UTC).strftime("%Y%m%d-")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    try:
+        (lib.root / (day + "ffffff")).symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("이 환경에서 심볼릭 링크를 만들 수 없습니다.")
+    (lib.root / ".deleted" / (day + "fffffe")).mkdir(parents=True)
+    values = iter(("ffffff", "fffffe", "fffffd"))
+    monkeypatch.setattr(secrets, "token_hex", lambda _count: next(values))
+    song = lib.create(_song(tmp_path))
+    assert song.id == day + "fffffd"
+    assert not list(outside.iterdir())
+
+
+def test_interrupted_stems_write_cannot_reuse_old_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    sep, pit, ali = FakeSeparator(), FakePitch(), FakeAligner()
+    make_song(lib, song.id, sep, pit, ali)
+    lib.update(song.id, settings={"model_id": "melband-roformer-karaoke"})
+
+    def interrupted(folder: Path, _stems: Any) -> None:
+        (folder / "vocals.npy").write_bytes(b"incomplete")
+        raise OSError("interrupted")
+
+    monkeypatch.setattr(cache, "save_stems", interrupted)
+    with pytest.raises(OSError, match="interrupted"):
+        make_song(lib, song.id, sep, pit, ali)
+    lib.update(song.id, settings={"model_id": "htdemucs"})
+    assert lib.status(lib.read(song.id))["separation"] == "none"
+
+
+@pytest.mark.parametrize("content", [b"", b"\x93NUMPY\x01\x00\xff\xff"])
+def test_corrupt_stem_list_detail_and_make_recovery(tmp_path: Path, content: bytes) -> None:
+    separator, extractor = FakeSeparator(), FakePitch()
+    with song_client(
+        tmp_path, separator_factory=separator.factory, pitch_factory=extractor.factory
+    ) as client:
+        song_id = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+        ).json()["id"]
+        job = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+        wait_for(client, job, "done")
+        (tmp_path / "songs" / song_id / "stems" / "vocals.npy").write_bytes(content)
+        assert cache.load_stems(tmp_path / "songs" / song_id / "stems") is None
+        listing = client.get("/songs", headers=HEADERS)
+        assert listing.status_code == 200 and listing.json()[0]["status"]["separation"] == "stale"
+        assert listing.json()[0]["unreadable"] is False
+        assert (
+            client.get(f"/songs/{song_id}", headers=HEADERS).json()["status"]["separation"]
+            == "stale"
+        )
+        response = client.post(f"/songs/{song_id}/make", headers=HEADERS)
+        assert response.status_code == 202
+        wait_for(client, response.json()["job_id"], "done")
+        assert separator.calls == 2
+
+
+def test_stem_with_intact_header_but_truncated_data_is_stale(tmp_path: Path) -> None:
+    # 목록은 헤더만 읽으므로(Windows 파일 잠금 회피) 데이터가 잘린 파일은 크기로 걸러야 한다
+    separator, extractor = FakeSeparator(), FakePitch()
+    with song_client(
+        tmp_path, separator_factory=separator.factory, pitch_factory=extractor.factory
+    ) as client:
+        song_id = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+        ).json()["id"]
+        wait_for(
+            client, client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"], "done"
+        )
+        stems = tmp_path / "songs" / song_id / "stems"
+        assert cache.stem_headers(stems) is not None
+        vocals = stems / "vocals.npy"
+        vocals.write_bytes(vocals.read_bytes()[:-8])
+        assert cache.stem_headers(stems) is None
+        listing = client.get("/songs", headers=HEADERS).json()
+        assert listing[0]["status"]["separation"] == "stale"
+
+
+def test_invalid_export_defaults_preserve_song_and_os_error_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with song_client(tmp_path) as client:
+        song_id = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+        ).json()["id"]
+        path = tmp_path / "songs" / song_id / "song.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["export_defaults"] = {"variants": "bad"}
+        path.write_text(json.dumps(data), encoding="utf-8")
+        detail = client.get(f"/songs/{song_id}", headers=HEADERS)
+        assert detail.status_code == 200 and detail.json()["export_defaults"] is None
+        del data["export_defaults"]
+        path.write_text(json.dumps(data), encoding="utf-8")
+        assert client.get(f"/songs/{song_id}", headers=HEADERS).json()["export_defaults"] is None
+
+        def inaccessible(*_args: object, **_kwargs: object) -> None:
+            raise OSError(13, "접근 거부")
+
+        monkeypatch.setattr(library.Library, "update", inaccessible)
+        response = client.patch(f"/songs/{song_id}", headers=HEADERS, json={"title": "new"})
+        assert response.status_code == 400 and "접근 거부" in response.json()["error"]
+
+
+def test_listing_does_not_hash_audio_and_make_revalidates_mtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    sep, pit, ali = FakeSeparator(), FakePitch(), FakeAligner()
+    make_song(lib, song.id, sep, pit, ali)
+    original = cache.file_sha256
+    source = lib.folder(song.id) / song.source.filename
+
+    def no_audio_hash(path: Path) -> str:
+        assert path != source
+        return original(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cache, "file_sha256", no_audio_hash)
+        assert lib.list()[0]["status"]["separation"] == "ready"
+        lib.prepare_make(song.id, separator_factory=sep.factory, pitch_factory=pit.factory)
+    info = source.stat()
+    os.utime(source, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000))
+    assert lib.status(lib.read(song.id))["separation"] == "stale"
+    make_song(lib, song.id, sep, pit, ali)
+    assert lib.status(lib.read(song.id))["separation"] == "ready" and sep.calls == 1
+
+
+def test_incoming_is_hidden_and_copy_does_not_hold_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    source = _song(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    original = shutil.copyfile
+    result: list[library.Song] = []
+
+    def slow_copy(src: Path, dst: Path) -> Path:
+        entered.set()
+        assert release.wait(5)
+        return Path(original(src, dst))
+
+    monkeypatch.setattr(shutil, "copyfile", slow_copy)
+    worker = threading.Thread(target=lambda: result.append(lib.create(source)))
+    worker.start()
+    try:
+        assert entered.wait(5)
+        assert list(lib.root.glob(".incoming-*"))
+        assert lib.list() == []
+    finally:
+        release.set()
+        worker.join(5)
+    assert len(result) == 1 and len(lib.list()) == 1
+    assert not list(lib.root.glob(".incoming-*"))
+
+
+def test_export_cleans_only_old_private_temps_and_normalizes_title(tmp_path: Path) -> None:
+    import time
+    import unicodedata
+
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path), ".." + unicodedata.normalize("NFD", chr(0xAC00)))
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+    old, recent = tmp_path / ".thebooth-export-old", tmp_path / ".thebooth-export-new"
+    old.mkdir()
+    recent.mkdir()
+    os.utime(old, (time.time() - 7200, time.time() - 7200))
+    settings = options(tmp_path)
+    result = lib.export(song.id, settings, lib.prepare_export(song.id, settings))
+    assert not old.exists() and recent.exists()
+    assert result.variants[0]["paths"]["mp3"].name.startswith(chr(0xAC00) + " - ")
+
+
+def test_list_isolates_unexpected_and_disappearing_songs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    first = lib.create(_song(tmp_path))
+    second = lib.create(tmp_path / "song.wav")
+    original = lib.read
+
+    def missing(song_id: str) -> library.Song:
+        if song_id == first.id:
+            raise library.SongNotFound("곡이 사라졌습니다.")
+        return original(song_id)
+
+    monkeypatch.setattr(lib, "read", missing)
+    items = {item["id"]: item for item in lib.list()}
+    assert items[first.id]["unreadable"] is True
+    assert items[second.id]["unreadable"] is False
+
+
+def test_slow_list_status_does_not_hold_global_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = library.Library.status
+    entered, release, updated = threading.Event(), threading.Event(), threading.Event()
+    responses: list[Any] = []
+    with song_client(tmp_path) as client:
+        source = _song(tmp_path)
+        first = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()
+        second = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()
+
+        def slow_status(self: library.Library, song: library.Song) -> dict[str, str]:
+            if song.id == first["id"]:
+                entered.set()
+                assert release.wait(5)
+            return original(self, song)
+
+        def list_songs() -> None:
+            responses.append(client.get("/songs", headers=HEADERS))
+
+        def update_other_song() -> None:
+            responses.append(
+                client.patch(f"/songs/{second['id']}", headers=HEADERS, json={"title": "새 제목"})
+            )
+            updated.set()
+
+        monkeypatch.setattr(library.Library, "status", slow_status)
+        listing = threading.Thread(target=list_songs)
+        updating = threading.Thread(target=update_other_song)
+        listing.start()
+        try:
+            assert entered.wait(5)
+            updating.start()
+            assert updated.wait(2), "목록 상태 계산이 다른 곡의 저장을 막았습니다."
+        finally:
+            release.set()
+            listing.join(5)
+            if updating.ident is not None:
+                updating.join(5)
+        assert not listing.is_alive() and not updating.is_alive()
+        assert sorted(response.status_code for response in responses) == [200, 200]
+        assert client.get(f"/songs/{second['id']}", headers=HEADERS).json()["title"] == "새 제목"
+
+
+def test_song_and_stems_are_synced_before_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    calls: list[str] = []
+    original_replace = os.replace
+
+    def sync(_fd: int) -> None:
+        calls.append("fsync")
+
+    def replace(source: object, target: object) -> None:
+        calls.append("replace")
+        original_replace(source, target)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "fsync", sync)
+    monkeypatch.setattr(os, "replace", replace)
+    song = lib.create(_song(tmp_path))
+    assert calls[:2] == ["fsync", "replace"]
+    calls.clear()
+    samples = audio.load_audio(lib.folder(song.id) / song.source.filename)
+    cache.save_stems(lib.folder(song.id) / "stems", Stems(samples, samples))
+    assert calls == ["fsync", "replace", "fsync", "replace"]
+
+
+def test_failed_song_job_remains_available_in_detail(tmp_path: Path) -> None:
+    def fail_factory() -> tuple[pipeline.Separator, str]:
+        def fail(_mix: audio.Audio) -> Stems:
+            raise ValueError("처리 실패 안내")
+
+        return fail, "fake"
+
+    with song_client(
+        tmp_path, separator_factory=fail_factory, pitch_factory=FakePitch().factory
+    ) as client:
+        response = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+        )
+        song_id = response.json()["id"]
+        job_id = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+        wait_for(client, job_id, "failed")
+        detail = client.get(f"/songs/{song_id}", headers=HEADERS).json()
+        assert detail["job"] is None
+        assert detail["last_job"]["id"] == job_id
+        assert "처리 실패 안내" in detail["last_job"]["error"]
+        assert client.post("/jobs/make", headers=HEADERS, json={}).status_code in (404, 405)
+
+
+def test_stem_archive_and_read_exception_are_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+    folder = lib.folder(song.id) / "stems"
+    with (folder / "vocals.npy").open("wb") as fp:
+        np.savez(fp, sample=np.zeros(2, dtype=np.float32))
+    assert cache.load_stems(folder) is None
+    assert lib.status(lib.read(song.id))["separation"] == "stale"
+
+    def failed_load(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("read failure")
+
+    monkeypatch.setattr(np, "load", failed_load)
+    assert cache.load_stems(folder) is None
+    assert lib.list()[0]["status"]["separation"] == "stale"
+
+
+def test_older_song_without_mtime_is_revalidated_on_make(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    sep, pit, ali = FakeSeparator(), FakePitch(), FakeAligner()
+    make_song(lib, song.id, sep, pit, ali)
+    path = lib.folder(song.id) / "song.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["source"]["mtime_ns"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert lib.list()[0]["status"]["separation"] == "stale"
+    make_song(lib, song.id, sep, pit, ali)
+    assert lib.status(lib.read(song.id))["separation"] == "ready"
+    assert sep.calls == 1
+
+
+def test_stopping_queue_rejects_song_job(tmp_path: Path) -> None:
+    with song_client(
+        tmp_path, separator_factory=FakeSeparator().factory, pitch_factory=FakePitch().factory
+    ) as client:
+        song_id = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+        ).json()["id"]
+        client.app.state.jobs.request_shutdown()  # type: ignore[attr-defined]
+        response = client.post(f"/songs/{song_id}/make", headers=HEADERS)
+        assert response.status_code == 503
+        assert set(response.json()) == {"error"}
+
+
+def test_source_changing_during_make_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    sep, pit = FakeSeparator(), FakePitch()
+    prepared = lib.prepare_make(song.id, separator_factory=sep.factory, pitch_factory=pit.factory)
+    copied = lib.folder(song.id) / song.source.filename
+    original = cache.file_sha256
+
+    def changed_during_hash(path: Path) -> str:
+        value = original(path)
+        if path == copied:
+            stat = path.stat()
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+        return value
+
+    monkeypatch.setattr(cache, "file_sha256", changed_during_hash)
+    with pytest.raises(ValueError, match="원곡이 변경"):
+        lib.make(song.id, prepared, separator_factory=sep.factory, pitch_factory=pit.factory)
+    assert sep.calls == 0

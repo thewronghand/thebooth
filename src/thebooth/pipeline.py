@@ -16,8 +16,9 @@ from thebooth.stems import MrMethod, Stems, make_mr
 from thebooth.validation import option_value
 
 if TYPE_CHECKING:
-    from thebooth.align import Aligner
+    from thebooth.align import Aligner, Alignment
     from thebooth.lyrics import LyricUnit
+    from thebooth.melody import Note
     from thebooth.pitch import PitchExtractor
 
 DEFAULT_MODEL_ID = "htdemucs"
@@ -130,6 +131,115 @@ class PreparedMake:
     ffmpeg: Path | None
     pitch_checkpoint: Path | None = None
     align_checkpoint: Path | None = None
+
+
+def separate_audio(
+    mix: audio.Audio,
+    model_id: str,
+    models_root: Path,
+    reporter: Progress,
+    factory: Callable[[], tuple[Separator, str]] | None = None,
+) -> tuple[Stems, str]:
+    loader = factory or (lambda: separator_for(model_id, models_root, progress=reporter))
+    separator, device = loader()
+    stems = separator(mix)
+    del separator, loader  # 분리 모델을 다음 모델을 읽기 전에 놓는다.
+    return stems, device
+
+
+def extract_notes(
+    vocals: audio.Audio,
+    name: Literal["fcpe", "rmvpe"],
+    models_root: Path,
+    reporter: Progress,
+    factory: Callable[[], tuple[PitchExtractor, str]] | None = None,
+    checkpoint: Path | None = None,
+) -> list[Note]:
+    from thebooth import melody, pitch
+
+    loader = factory or (
+        lambda: pitch.extractor_for(name, models_root, progress=reporter, checkpoint=checkpoint)
+    )
+    extractor, _ = loader()
+    return melody.to_notes(extractor(vocals))
+
+
+def alignment_key(
+    input_sha: str, model_key: str, lines: list[str], language: str
+) -> dict[str, str | int]:
+    from thebooth import align
+
+    return {
+        "input_sha": input_sha,
+        "model_key": model_key,
+        "lyrics_sha": hashlib.sha256(
+            json.dumps(lines, ensure_ascii=False).encode("utf-8")
+        ).hexdigest(),
+        "language": language,
+        "alignment_model_sha": models.get_spec(align.MODEL_ID).files[0].sha256,
+        "version": align.ALIGNMENT_CACHE_VERSION,
+    }
+
+
+def align_lyrics(
+    vocals: audio.Audio,
+    lines: list[str],
+    language: str,
+    models_root: Path,
+    reporter: Progress,
+    factory: Callable[[], tuple[Aligner, str]] | None = None,
+    checkpoint: Path | None = None,
+) -> Alignment:
+    from thebooth import align
+
+    loader = factory or (
+        lambda: align.aligner_for(models_root, progress=reporter, checkpoint=checkpoint)
+    )
+    aligner, _ = loader()
+    aligned = aligner(vocals, lines, language)
+    if len(aligned) != len(lines):
+        raise ValueError(f"정렬 결과 줄 수가 다릅니다: {len(aligned)}/{len(lines)}")
+    align.validate_alignment(aligned)
+    return aligned
+
+
+def mix_audio(mix: audio.Audio, stems: Stems, semitones: int, method: MrMethod) -> audio.Audio:
+    return audio.shift_key(make_mr(mix, stems, method), semitones)
+
+
+def add_guide(
+    mix: audio.Audio, notes: list[Note], vocals: audio.Audio, semitones: int, level_db: float
+) -> audio.Audio:
+    from thebooth import melody
+
+    return mix + melody.guide_track(notes, vocals, semitones, level_db)
+
+
+def write_subtitles(
+    path: Path, units: list[LyricUnit], aligned: Alignment
+) -> tuple[Path | None, int]:
+    from thebooth import subtitles
+
+    return subtitles.write(path, units, aligned)
+
+
+def render_video(
+    ass: Path,
+    sound: Path,
+    output: Path,
+    ffmpeg: Path | None,
+    reporter: Progress,
+    renderer: Callable[[Path, Path, Path], None] | None = None,
+) -> None:
+    from thebooth import video
+
+    if renderer is not None:
+        reporter.stage("render")
+        reporter.message(video.RENDER_MESSAGE)
+        renderer(ass, sound, output)
+    else:
+        assert ffmpeg is not None
+        video.render(ass, sound, output, ffmpeg, progress=reporter)
 
 
 def validate_make(
@@ -292,18 +402,11 @@ def make(
     if stems is None:
         reporter.stage("separate")
         reporter.check_cancelled()
-        factory = separator_factory or (
-            lambda: separator_for(model_id, models_root, progress=reporter)
-        )
-        separator, device = factory()
-        stems = separator(mix)
-        # 분리 모델(가라오케 1.7GB)을 음높이 추출 전에 놓아 GPU 메모리를 비운다
-        del separator, factory
+        stems, device = separate_audio(mix, model_id, models_root, reporter, separator_factory)
         cache.save(cache_root, input_sha, key, stems)
 
     reporter.check_cancelled()
-    mr = make_mr(mix, stems, mr_method)
-    shifted_mr = audio.shift_key(mr, semitones)
+    shifted_mr = mix_audio(mix, stems, semitones, mr_method)
     note_count = 0
     note_cache_hit = False
     if guide:
@@ -313,20 +416,18 @@ def make(
             reporter.stage("pitch")
             reporter.message(f"음높이 추출 중 ({pitch_extractor})...")
             reporter.check_cancelled()
-            pitch_loader = pitch_factory or (
-                lambda: pitch.extractor_for(
-                    pitch_extractor,
-                    models_root,
-                    progress=reporter,
-                    checkpoint=prepared.pitch_checkpoint,
-                )
+            notes = extract_notes(
+                stems.vocals,
+                pitch_extractor,
+                models_root,
+                reporter,
+                pitch_factory,
+                prepared.pitch_checkpoint,
             )
-            extractor, _ = pitch_loader()
-            notes = melody.to_notes(extractor(stems.vocals))
             cache.save_melody(cache_root, input_sha, key, melody_key, notes)
             reporter.check_cancelled()
         note_count = len(notes)
-        shifted_mr = shifted_mr + melody.guide_track(notes, stems.vocals, semitones, guide_level_db)
+        shifted_mr = add_guide(shifted_mr, notes, stems.vocals, semitones, guide_level_db)
     partial: dict[str, Path] = {}
     try:
         reporter.stage("write")
@@ -341,61 +442,33 @@ def make(
         ass_backup: Path | None = None
         subtitle_overflow_count = 0
         if video_output is not None:
-            from thebooth import align, subtitles, video
-
-            lyrics_sha = hashlib.sha256(
-                json.dumps(lines, ensure_ascii=False).encode("utf-8")
-            ).hexdigest()
-            align_key: dict[str, str | int] = {
-                "input_sha": input_sha,
-                "model_key": key,
-                "lyrics_sha": lyrics_sha,
-                "language": lyrics_lang,
-                "alignment_model_sha": models.get_spec(align.MODEL_ID).files[0].sha256,
-                "version": align.ALIGNMENT_CACHE_VERSION,
-            }
+            align_key = alignment_key(input_sha, key, lines, lyrics_lang)
             reporter.stage("align")
             aligned = cache.load_alignment(cache_root, align_key, len(lines))
             alignment_cache_hit = aligned is not None
             if aligned is None:
                 reporter.message("가사 강제 정렬 중 (Whisper large-v3)...")
                 reporter.check_cancelled()
-                align_loader = aligner_factory or (
-                    lambda: align.aligner_for(
-                        models_root, progress=reporter, checkpoint=prepared.align_checkpoint
-                    )
+                aligned = align_lyrics(
+                    stems.vocals,
+                    lines,
+                    lyrics_lang,
+                    models_root,
+                    reporter,
+                    aligner_factory,
+                    prepared.align_checkpoint,
                 )
-                aligner, _ = align_loader()
-                aligned = aligner(stems.vocals, lines, lyrics_lang)
-                if len(aligned) != len(lines):
-                    raise ValueError(f"정렬 결과 줄 수가 다릅니다: {len(aligned)}/{len(lines)}")
-                align.validate_alignment(aligned)
                 cache.save_alignment(cache_root, align_key, aligned)
                 reporter.check_cancelled()
             assert ass_output is not None
             reporter.check_cancelled()
             reporter.stage("write")
-            ass_backup, subtitle_overflow_count = subtitles.write(ass_output, units, aligned)
+            ass_backup, subtitle_overflow_count = write_subtitles(ass_output, units, aligned)
             partial["ass_output"] = ass_output
             if ass_backup is not None:
                 partial["ass_backup"] = ass_backup
             reporter.check_cancelled()
-            if video_renderer is not None:
-                # 주입 경로는 여기서 render 단계 진입과 안내를 보고한다
-                # (기본 경로는 video.render가 한다).
-                # 단계가 바뀌면 사이드카가 message를 비우므로 안내는 진입 뒤에 보낸다.
-                reporter.stage("render")
-                reporter.message(video.RENDER_MESSAGE)
-                video_renderer(ass_output, output_path, video_output)
-            else:
-                assert ffmpeg is not None
-                video.render(
-                    ass_output,
-                    output_path,
-                    video_output,
-                    ffmpeg,
-                    progress=reporter,
-                )
+            render_video(ass_output, output_path, video_output, ffmpeg, reporter, video_renderer)
             partial["video_output"] = video_output
             reporter.check_cancelled()
         return MakeResult(
