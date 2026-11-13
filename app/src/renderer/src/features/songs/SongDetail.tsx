@@ -6,6 +6,7 @@ import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { useModels } from '@/lib/modelsContext'
 import { ExportForm } from './ExportForm'
 import { IconAction } from './IconAction'
+import { LyricsEditor } from './LyricsEditor'
 import { SongJobProgress } from './SongJobProgress'
 import { SongSetupModal } from './SongSetupModal'
 import { currentJobId, missingMakeModels } from './songLogic'
@@ -34,6 +35,8 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
   const { models } = useModels()
   const [title, setTitle] = useState(song.title)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [tab, setTab] = useState<'make' | 'lyrics'>('make')
+  const [lyricsOpened, setLyricsOpened] = useState(false)
   const [requestedJob, setRequestedJob] = useState<string | null>(null)
   const [requestedKind, setRequestedKind] = useState<'make' | 'export' | null>(null)
   const [requestedVariants, setRequestedVariants] = useState<Variant[] | null>(null)
@@ -91,8 +94,10 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
     <Button variant="secondary" appearance="outlined" onClick={onBack}>목록으로</Button>
     <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6"><div className="flex flex-wrap items-center gap-2"><label htmlFor="song-title" className="sr-only">곡 제목</label><input id="song-title" className={`${control} min-w-0 flex-1 text-lg font-bold`} value={title} onChange={(event) => setTitle(event.target.value)} /><Button size="small" variant="secondary" appearance="outlined" disabled={pending || !title.trim() || title.trim() === song.title} onClick={() => void update({ title: title.trim() })}>제목 저장</Button></div><p className="break-all text-sm text-slate-500">원곡: {song.source.original_name}</p></section>
     {error && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700" role="alert">{error}</p>}
+    <div role="tablist" aria-label="곡 상세" className="flex gap-2 border-b border-slate-200"><button type="button" role="tab" id="song-make-tab" aria-controls="song-make-panel" aria-selected={tab === 'make'} className={`px-4 py-2 text-sm ${tab === 'make' ? 'border-b-2 border-indigo-700 font-bold text-indigo-700' : 'text-slate-600'}`} onClick={() => setTab('make')}>만들기·내보내기</button><button type="button" role="tab" id="song-lyrics-tab" aria-controls="song-lyrics-panel" aria-selected={tab === 'lyrics'} className={`px-4 py-2 text-sm ${tab === 'lyrics' ? 'border-b-2 border-indigo-700 font-bold text-indigo-700' : 'text-slate-600'}`} onClick={() => { setLyricsOpened(true); setTab('lyrics') }}>가사</button></div>
+    <div id="song-make-panel" role="tabpanel" aria-labelledby="song-make-tab" hidden={tab !== 'make'} className="space-y-6">
     <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold">만들기</h2><Button size="small" variant="secondary" appearance="outlined" disabled={Boolean(active)} onClick={() => setSettingsOpen(true)}>만들기 설정</Button></div>
-      <ul className="flex flex-wrap gap-3 text-sm text-slate-600"><li>분리: {statusLabel[song.status.separation]}</li><li>음표: {statusLabel[song.status.notes]}</li><li>가사 정렬: {statusLabel[song.status.alignment]}</li></ul>
+      <ul className="flex flex-wrap gap-3 text-sm text-slate-600"><li>분리: {statusLabel[song.status.separation]}</li><li>음표: {statusLabel[song.status.notes]}</li><li>가사 정렬: {statusLabel[song.status.alignment]}</li><li>타이밍 수정 {song.timing_modified_blocks ?? 0}블록</li></ul>
       {missingModel && <p className="text-sm text-amber-700">필요한 모델을 받아 주세요. <button type="button" className="font-semibold underline" onClick={onPrepare}>준비 화면</button></p>}
       <Button disabled={Boolean(active) || Boolean(missingModel) || !needsWork} onClick={() => void start('make')}>{needsWork && song.status.separation === 'none' && song.status.notes === 'none' ? '만들기' : needsWork ? '다시 만들기' : '만들기 완료'}</Button>
       {jobId && jobKind === 'make' && <SongJobProgress state={job} fallback={snapshot} onCancel={() => void cancel()} />}
@@ -100,6 +105,8 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
     <ExportForm api={api} song={song} setSong={setSong} models={models} busy={Boolean(active)} onPrepare={onPrepare} onExport={(form) => void start('export', form)} />
     {jobId && jobKind === 'export' && <SongJobProgress state={job} fallback={snapshot} variants={requestedVariants ?? song.export_defaults?.variants ?? []} onCancel={() => void cancel()} />}
     <div><IconAction label="곡 삭제" icon="trash" danger disabled={Boolean(active)} onClick={() => void remove()} /></div>
+    </div>
+    <div id="song-lyrics-panel" role="tabpanel" aria-labelledby="song-lyrics-tab" hidden={tab !== 'lyrics'} className="space-y-4">{lyricsOpened && <LyricsEditor api={api} song={song} busy={Boolean(active)} onSaved={setSong} onMake={() => start('make')} onChanged={() => void refresh()} />}{jobId && jobKind === 'make' && <SongJobProgress state={job} fallback={snapshot} onCancel={() => void cancel()} />}</div>
     {settingsOpen && <SongSetupModal api={api} song={song} isOpen={visible} onClose={() => setSettingsOpen(false)} onPrepare={onPrepare} onCreated={() => {}} onSaved={setSong} />}
   </div>
 }

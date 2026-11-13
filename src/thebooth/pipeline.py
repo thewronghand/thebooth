@@ -232,11 +232,18 @@ def write_subtitles(
     resolution: Resolution = DEFAULT_RESOLUTION,
     box: bool = False,
     box_opacity: int = 60,
+    overrides: dict[int, list[tuple[float, float]]] | None = None,
 ) -> tuple[Path | None, int]:
     from thebooth import subtitles
 
     return subtitles.write(
-        path, units, aligned, resolution=resolution, box=box, box_opacity=box_opacity
+        path,
+        units,
+        aligned,
+        resolution=resolution,
+        box=box,
+        box_opacity=box_opacity,
+        overrides=overrides,
     )
 
 

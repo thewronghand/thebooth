@@ -50,7 +50,15 @@ export interface Song extends SongSummary {
   has_lyrics_extra: boolean
   export_defaults: ExportSettings | null
   last_job: JobSnapshot | null
+  timing_modified_blocks?: number
 }
+export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
+export interface LyricsBlock { number: number; original: string; pronunciation: string; translation: string | null; ruby: RubyGroup[]; syllables: number; pronunciation_syllables: number; error: string | null }
+export interface ParsedLyrics { blocks: LyricsBlock[]; removed_sections: number; removed_notes: number }
+export interface LyricsEditorState { version?: number; text: string; language: string; blocks: { ruby: number[] }[] }
+export interface TimedCharacter { text: string; start: number; end: number }
+export interface TimingBlock { index: number; key: string; occurrence: number; text: string; show: number; hide: number; modified: boolean; chars: TimedCharacter[] }
+export interface Waveform { duration: number; points: number; values: [number, number][] }
 export interface JobSnapshot {
   id: string
   kind: 'make' | 'export' | 'pull'
@@ -124,14 +132,29 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     updateSong: (id: string, body: { title?: string; make_settings?: Partial<Song['make_settings']> }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
-    setLyrics: (id: string, body: { lyrics_path: string; lyrics_extra_path?: string | null; lyrics_lang: string }) => request<Song>(`/songs/${encodeURIComponent(id)}/lyrics`, {
+    parseLyrics: (text: string, language: string) => request<ParsedLyrics>('/lyrics/parse', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, language })
+    }),
+    getLyricsEditor: (id: string) => request<LyricsEditorState>(`/songs/${encodeURIComponent(id)}/lyrics/editor`),
+    saveLyricsEditor: (id: string, body: LyricsEditorState) => request<Song>(`/songs/${encodeURIComponent(id)}/lyrics/editor`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
+    getTiming: (id: string) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing`),
+    saveTiming: (id: string, block: number, chars: [number, number][]) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing/${block}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chars })
+    }),
+    resetTiming: (id: string, block: number) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing/${block}`, { method: 'DELETE' }),
+    getWaveform: (id: string, points = 1200) => request<Waveform>(`/songs/${encodeURIComponent(id)}/waveform?points=${points}`),
+    audioUrl(id: string, kind: 'mix' | 'vocals') {
+      const url = new URL(`/songs/${encodeURIComponent(id)}/audio`, baseUrl)
+      url.searchParams.set('kind', kind)
+      url.searchParams.set('token', token)
+      return url.toString()
+    },
     setBackground: (id: string, imagePath: string) => request<Song>(`/songs/${encodeURIComponent(id)}/background`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image_path: imagePath })
     }),
     deleteBackground: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}/background`, { method: 'DELETE' }),
-    deleteLyrics: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}/lyrics`, { method: 'DELETE' }),
     makeSong: (id: string) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/make`, { method: 'POST' }),
     exportSong: (id: string, body: ExportSettings) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/export`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)

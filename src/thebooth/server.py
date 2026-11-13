@@ -6,6 +6,7 @@ import asyncio
 import hmac
 import json
 import os
+import re
 import socket
 import sys
 import threading
@@ -18,11 +19,11 @@ from typing import TYPE_CHECKING, Any, Literal
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from thebooth import library, models, paths, pipeline
+from thebooth import library, lyrics_editor, models, paths, pipeline, timing
 from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
 from thebooth.progress import Progress
 
@@ -102,6 +103,26 @@ class LyricsRequest(BaseModel):
         return value
 
 
+class ParseLyricsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str
+    language: Literal["ja", "ko", "en", "zh"]
+
+
+class RubyDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    ruby: list[int]
+
+
+class EditorRequest(ParseLyricsRequest):
+    blocks: list[RubyDecision]
+
+
+class TimingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    chars: list[list[float]]
+
+
 def _error(text: str, status: int) -> JSONResponse:
     return JSONResponse({"error": " ".join(text.splitlines())}, status_code=status)
 
@@ -161,10 +182,12 @@ def create_app(
             authorization = request.headers.get("authorization", "")
             scheme, separator, credentials = authorization.partition(" ")
             candidate = credentials if separator and scheme.lower() == "bearer" else ""
-            # 쿼리 토큰은 EventSource 엔드포인트에만 허용한다.
+            # EventSource와 오디오 요소만 인증 헤더를 직접 설정할 수 없다.
             query_token = (
                 request.query_params.get("token", "")
-                if request.url.path.endswith("/events")
+                if re.fullmatch(
+                    r"/jobs/[^/]+/events|/songs/[0-9]{8}-[0-9a-f]{6}/audio", request.url.path
+                )
                 else ""
             )
             authorized = any(
@@ -278,6 +301,13 @@ def create_app(
         except (ValueError, OSError) as exc:
             return _error(str(exc), 400)
 
+    @app.post("/lyrics/parse")
+    def parse_lyrics(body: ParseLyricsRequest) -> Any:
+        try:
+            return lyrics_editor.parse(body.text, body.language)
+        except ValueError as exc:
+            return _error(str(exc), 400)
+
     @app.get("/songs/{song_id}")
     def get_song(song_id: str) -> dict[str, Any]:
         with song_library.lock:
@@ -363,6 +393,96 @@ def create_app(
             try:
                 return song_detail(song_library.delete_lyrics(song_id))
             except (ValueError, OSError) as exc:
+                return _error(str(exc), 400)
+
+    @app.get("/songs/{song_id}/lyrics/editor")
+    def get_lyrics_editor(song_id: str) -> Any:
+        try:
+            return song_library.editor(song_id)
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return _error(str(exc), 400)
+
+    @app.put("/songs/{song_id}/lyrics/editor")
+    def put_lyrics_editor(song_id: str, body: EditorRequest) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            if active_job(song_id) is not None:
+                return _error("작업 중에는 가사를 바꿀 수 없습니다.", 409)
+            try:
+                song = song_library.save_editor(
+                    song_id, body.text, body.language, [row.ruby for row in body.blocks]
+                )
+                return song_detail(song)
+            except (ValueError, OSError) as exc:
+                return _error(str(exc), 400)
+
+    @app.get("/songs/{song_id}/timing")
+    def get_timing(song_id: str) -> Any:
+        try:
+            return {"blocks": song_library.timing_blocks(song_id)}
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return _error(str(exc), 400)
+
+    def change_timing(song_id: str, block: int, chars: list[list[float]] | None) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            if active_job(song_id) is not None:
+                return _error("작업 중에는 타이밍을 바꿀 수 없습니다.", 409)
+            try:
+                return {"blocks": song_library.save_timing(song_id, block, chars)}
+            except (ValueError, OSError) as exc:
+                return _error(str(exc), 400)
+
+    @app.put("/songs/{song_id}/timing/{block}")
+    def put_timing(song_id: str, block: int, body: TimingRequest) -> Any:
+        return change_timing(song_id, block, body.chars)
+
+    @app.delete("/songs/{song_id}/timing/{block}")
+    def delete_timing(song_id: str, block: int) -> Any:
+        return change_timing(song_id, block, None)
+
+    def vocal_stem(song_id: str) -> tuple[Path, Path, str]:
+        song = song_library.read(song_id)
+        if song_library.status(song)["separation"] != "ready":
+            raise ValueError("보컬 분리 결과가 없습니다. 먼저 만들기를 하세요.")
+        folder = song_library.folder(song_id)
+        path = folder / "stems" / "vocals.npy"
+        return folder, path, timing.stem_key(path, song.results.separation)
+
+    @app.get("/songs/{song_id}/waveform")
+    def get_waveform(song_id: str, points: int = 1200) -> Any:
+        # 스템을 읽는 동안 만들기 작업이 스템을 바꾸지 못하게 잠금 안에서 계산한다
+        # (Windows는 열린 파일을 os.replace로 바꾸지 못한다). 결과는 곡 폴더에 캐시된다.
+        with song_library.lock:
+            try:
+                folder, path, key = vocal_stem(song_id)
+                return timing.waveform(path, folder / "waveform.json", key, points)
+            except (ValueError, OSError) as exc:
+                if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                    raise
+                return _error(str(exc), 400)
+
+    @app.get("/songs/{song_id}/audio")
+    def get_audio(song_id: str, kind: Literal["vocals", "mix"] = "mix") -> Any:
+        with song_library.lock:
+            try:
+                song = song_library.read(song_id)
+                folder = song_library.folder(song_id)
+                if kind == "vocals":
+                    folder, path, key = vocal_stem(song_id)
+                    path = timing.vocal_wav(path, folder / ".playback" / "vocals.wav", key)
+                else:
+                    path = folder / song.source.filename
+                if not path.is_file():
+                    raise ValueError("재생할 음원 파일이 없습니다.")
+                return FileResponse(path, headers={"Cache-Control": "private, no-store"})
+            except (ValueError, OSError) as exc:
+                if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                    raise
                 return _error(str(exc), 400)
 
     @app.post("/songs/{song_id}/make", status_code=202)
