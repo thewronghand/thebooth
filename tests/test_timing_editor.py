@@ -17,7 +17,7 @@ from thebooth import audio, subtitles, timing
 def prepared(tmp_path: Path) -> tuple[Any, str, FakeSeparator, FakePitch, FakeAligner]:
     lib = make_library(tmp_path)
     song = lib.create(_song(tmp_path))
-    lib.save_editor(song.id, "星ほしが\n호시가\n\n空そらへ\n소라에", "ja", [[2], [2]])
+    lib.save_editor(song.id, "星ほしが\n호시가\n\n空そらへ\n소라에", "ja", [[2], [2]], ruby=True)
     separator, pitch, aligner = FakeSeparator(), FakePitch(), FakeAligner()
     make_song(lib, song.id, separator, pitch, aligner)
     return lib, song.id, separator, pitch, aligner
@@ -45,7 +45,9 @@ def test_timing_validation_reset_realign_and_prune(tmp_path: Path) -> None:
     lib.save_timing(song_id, 0, updates[0])
     lib.save_timing(song_id, 1, updates[1])
     assert lib.detail(lib.read(song_id))["timing_modified_blocks"] == 2
-    lib.save_editor(song_id, "星ほしが\n호시가\n별\n\n空そらへ\n소라에", "ja", [[2], [2]])
+    lib.save_editor(
+        song_id, "星ほしが\n호시가\n별\n\n空そらへ\n소라에", "ja", [[2], [2]], ruby=True
+    )
     assert lib.status(lib.read(song_id))["alignment"] == "stale"
     with pytest.raises(ValueError, match="먼저 만들기"):
         lib.timing_blocks(song_id)
@@ -53,7 +55,7 @@ def test_timing_validation_reset_realign_and_prune(tmp_path: Path) -> None:
     rows = lib.timing_blocks(song_id)
     assert [row["modified"] for row in rows] == [True, True]
     assert [[c["start"], c["end"]] for c in rows[0]["chars"]] == updates[0]
-    lib.save_editor(song_id, "星ほしを\n호시오\n\n空そらへ\n소라에", "ja", [[2], [2]])
+    lib.save_editor(song_id, "星ほしを\n호시오\n\n空そらへ\n소라에", "ja", [[2], [2]], ruby=True)
     make_song(lib, song_id, separator, pitch, aligner)
     rows = lib.timing_blocks(song_id)
     assert [row["modified"] for row in rows] == [False, True]
@@ -89,6 +91,46 @@ def test_ass_uses_modified_characters_and_pronunciation(tmp_path: Path) -> None:
     assert before_pron != after_pron
 
 
+def test_editor_api_format_selection_and_roundtrip(tmp_path: Path) -> None:
+    with song_client(tmp_path) as client:
+        source = _song(tmp_path)
+        song_id = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()[
+            "id"
+        ]
+        base = f"/songs/{song_id}/lyrics/editor"
+        text = "星\n호시\n별"
+        body = {"text": text, "language": "ja", "ruby": False}
+        assert (
+            client.post("/lyrics/parse", headers=HEADERS, json=body).json()["format"]
+            == "three_line"
+        )
+        line_body = {**body, "format": "lines"}
+        parsed = client.post("/lyrics/parse", headers=HEADERS, json=line_body).json()
+        assert parsed["format"] == "lines" and len(parsed["blocks"]) == 3
+        assert (
+            client.put(
+                base, headers=HEADERS, json={**line_body, "blocks": [{"ruby": []}] * 3}
+            ).status_code
+            == 200
+        )
+        assert client.get(base, headers=HEADERS).json()["format"] == "lines"
+
+        three_body = {"text": "星\nhoshi\nstar", "language": "ja", "format": "three_line"}
+        parsed = client.post("/lyrics/parse", headers=HEADERS, json=three_body).json()
+        assert parsed["format"] == "three_line" and len(parsed["blocks"]) == 1
+        assert (
+            client.put(
+                base, headers=HEADERS, json={**three_body, "blocks": [{"ruby": []}]}
+            ).status_code
+            == 200
+        )
+        restored = client.get(base, headers=HEADERS).json()
+        assert restored["format"] == "three_line" and restored["text"] == three_body["text"]
+        invalid = {**body, "format": "wrong"}
+        assert client.post("/lyrics/parse", headers=HEADERS, json=invalid).status_code == 400
+        assert client.put(base, headers=HEADERS, json={**invalid, "blocks": []}).status_code == 400
+
+
 def test_api_parse_auth_audio_range_waveform_cache_and_timing(tmp_path: Path) -> None:
     separator, pitch, aligner = FakeSeparator(), FakePitch(), FakeAligner()
     with song_client(
@@ -104,11 +146,13 @@ def test_api_parse_auth_audio_range_waveform_cache_and_timing(tmp_path: Path) ->
         text = "星ほしが\n호시가"
         assert (
             client.post(
-                "/lyrics/parse", headers=HEADERS, json={"text": text, "language": "ja"}
+                "/lyrics/parse",
+                headers=HEADERS,
+                json={"text": text, "language": "ja", "ruby": True},
             ).json()["blocks"][0]["ruby"][0]["selected"]
             == 2
         )
-        payload = {"text": text, "language": "ja", "blocks": [{"ruby": [2]}]}
+        payload = {"text": text, "language": "ja", "ruby": True, "blocks": [{"ruby": [2]}]}
         assert client.put(f"{base}/lyrics/editor", headers=HEADERS, json=payload).status_code == 200
         assert client.get(f"{base}/lyrics/editor", headers=HEADERS).json()["text"] == text
         assert client.get(f"{base}/timing", headers=HEADERS).status_code == 400
@@ -172,7 +216,12 @@ def test_active_work_blocks_editor_and_timing_mutations(tmp_path: Path) -> None:
                 client.put(
                     f"{base}/lyrics/editor",
                     headers=HEADERS,
-                    json={"text": "空そら\n소라", "language": "ja", "blocks": [{"ruby": [2]}]},
+                    json={
+                        "text": "空そら\n소라",
+                        "language": "ja",
+                        "ruby": True,
+                        "blocks": [{"ruby": [2]}],
+                    },
                 ).status_code
                 == 409
             )
@@ -193,12 +242,12 @@ def test_removing_a_repeated_block_does_not_move_edits_to_another_block(tmp_path
     lib = make_library(tmp_path)
     song = lib.create(_song(tmp_path))
     a, b, c = "星ほしが\n호시가", "空そらへ\n소라에", "夜よるに\n요루니"
-    lib.save_editor(song.id, "\n\n".join([a, b, c, a]), "ja", [[2], [2], [2], [2]])
+    lib.save_editor(song.id, "\n\n".join([a, b, c, a]), "ja", [[2], [2], [2], [2]], ruby=True)
     parts = FakeSeparator(), FakePitch(), FakeAligner()
     make_song(lib, song.id, *parts)
     first = lib.timing_blocks(song.id)[0]
     lib.save_timing(song.id, 0, [[x["start"] + 0.01, x["end"]] for x in first["chars"]])
-    lib.save_editor(song.id, "\n\n".join([b, c, a]), "ja", [[2], [2], [2]])
+    lib.save_editor(song.id, "\n\n".join([b, c, a]), "ja", [[2], [2], [2]], ruby=True)
     make_song(lib, song.id, *parts)
     rows = lib.timing_blocks(song.id)
     assert [row["modified"] for row in rows] == [False, False, False]
