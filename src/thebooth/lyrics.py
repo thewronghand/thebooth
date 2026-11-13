@@ -214,15 +214,20 @@ def _read_text(path: Path, role: str) -> str:
         raise ValueError(f"{role}을 UTF-8로 읽을 수 없습니다: {path}") from None
 
 
+def clean_extra_line(line: str) -> tuple[str, int, int]:
+    """섹션 표시와 짧은 각주를 제거하고 각각의 제거 개수를 반환한다."""
+    cleaned = line.strip()
+    if re.fullmatch(r"(?:\[[^\]]*\]|［[^］]*］)", cleaned):
+        return "", 1, 0
+    cleaned, notes = re.subn(r"\[[^\[\]]{0,10}\]|［[^［］]{0,10}］", "", cleaned)
+    return cleaned.strip(), 0, notes
+
+
 def _extra_units(path: Path) -> list[list[str]]:
     units: list[list[str]] = []
     current: list[str] = []
     for line in _read_text(path, "보조 파일").splitlines():
-        cleaned = line.strip()
-        if re.fullmatch(r"(?:\[[^\]]*\]|［[^］]*］)", cleaned):
-            cleaned = ""
-        else:
-            cleaned = re.sub(r"\[[^\[\]]{0,10}\]|［[^［］]{0,10}］", "", cleaned).strip()
+        cleaned, _, _ = clean_extra_line(line)
         if cleaned:
             current.append(cleaned)
         elif current:

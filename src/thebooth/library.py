@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -20,7 +21,18 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from thebooth import audio, cache, keys, lyrics, melody, models, pipeline, pitch
+from thebooth import (
+    audio,
+    cache,
+    keys,
+    lyrics,
+    lyrics_editor,
+    melody,
+    models,
+    pipeline,
+    pitch,
+    timing,
+)
 from thebooth.progress import JobCancelled, NullProgress, Progress
 from thebooth.stems import Stems
 from thebooth.video_options import (
@@ -358,6 +370,7 @@ class Library:
         folder = self.folder(song_id)
         if not folder.is_dir():
             raise SongNotFound("곡을 찾을 수 없습니다.")
+        self._recover_lyrics(folder)
         try:
             song = Song.model_validate_json((folder / "song.json").read_text(encoding="utf-8"))
             if song.id != song_id:
@@ -368,6 +381,29 @@ class Library:
 
     def save(self, song: Song) -> None:
         _write_json(self.folder(song.id) / "song.json", song.model_dump_json(indent=2))
+
+    @staticmethod
+    def _recover_lyrics(folder: Path) -> None:
+        journal = folder / ".lyrics-transaction.json"
+        if not journal.exists():
+            return
+        record = json.loads(journal.read_text(encoding="utf-8"))
+        current, backup, staged = folder / "lyrics", folder / ".lyrics-old", folder / ".lyrics-new"
+        if backup.exists():
+            if current.exists():
+                shutil.rmtree(current)
+            os.replace(backup, current)
+        elif not record["had_lyrics"] and not staged.exists() and current.exists():
+            shutil.rmtree(current)
+        _write_json(folder / "song.json", record["song"])
+        timing_path = folder / "char_timing.json"
+        if record.get("timing") is None:
+            timing_path.unlink(missing_ok=True)
+        else:
+            _write_json(timing_path, record["timing"])
+        if staged.exists():
+            shutil.rmtree(staged)
+        journal.unlink()
 
     def create(self, source: Path, title: str | None = None) -> Song:
         if not source.is_absolute() or not source.is_file():
@@ -538,16 +574,21 @@ class Library:
                 shutil.copyfile(source, new)
                 if extra is not None and new_extra is not None:
                     shutil.copyfile(extra, new_extra)
-                lyrics.load(new, new_extra)
+                _, loaded_units = lyrics.load(new, new_extra)
                 os.replace(new, folder / "lyrics.txt")
                 if new_extra is not None:
                     os.replace(new_extra, folder / "lyrics-extra.txt")
                 else:
                     (folder / "lyrics-extra.txt").unlink(missing_ok=True)
+                (folder / "editor.json").unlink(missing_ok=True)
             song.has_lyrics = True
             song.has_lyrics_extra = extra is not None
             song.make_settings.lyrics_lang = language
             self.save(song)
+            # 에디터 저장과 같은 규칙으로, 블록 구성이 바뀌어 쓸 수 없게 된 타이밍 수정본을 버린다
+            timing.prune(
+                self.folder(song_id) / "char_timing.json", [unit.text for unit in loaded_units]
+            )
             return song
 
     def delete_lyrics(self, song_id: str) -> Song:
@@ -556,11 +597,194 @@ class Library:
             folder = self.folder(song_id) / "lyrics"
             (folder / "lyrics.txt").unlink(missing_ok=True)
             (folder / "lyrics-extra.txt").unlink(missing_ok=True)
+            (folder / "editor.json").unlink(missing_ok=True)
             (self.folder(song_id) / "alignment.json").unlink(missing_ok=True)
             song.has_lyrics = song.has_lyrics_extra = False
             song.results.alignment = None
             self.save(song)
             return song
+
+    def editor(self, song_id: str) -> dict[str, Any]:
+        with self.lock:
+            song = self.read(song_id)
+            folder = self.folder(song_id) / "lyrics"
+            if not song.has_lyrics:
+                return {"text": "", "language": song.make_settings.lyrics_lang, "blocks": []}
+            if (folder / "editor.json").is_file():
+                try:
+                    saved = json.loads((folder / "editor.json").read_text(encoding="utf-8"))
+                    if (
+                        saved.get("version") == 1
+                        and isinstance(saved.get("text"), str)
+                        and isinstance(saved.get("language"), str)
+                        and isinstance(saved.get("blocks"), list)
+                    ):
+                        return saved  # type: ignore[no-any-return]
+                except (OSError, ValueError, AttributeError):
+                    pass
+            _, units = self._load_lyrics(song)
+            if not song.has_lyrics_extra:
+                text = "\n\n".join(unit.text for unit in units)
+                return {"text": text, "language": song.make_settings.lyrics_lang, "blocks": []}
+            extra = lyrics._extra_units(folder / "lyrics-extra.txt")
+            text = "\n\n".join("\n".join(unit) for unit in extra)
+            parsed = lyrics_editor.parse(text, song.make_settings.lyrics_lang)
+            if len(parsed["blocks"]) != len(units):
+                # 복원할 수 없으면 텍스트만 돌려준다 — 루비는 추정값으로 다시 시작한다
+                return {"text": text, "language": song.make_settings.lyrics_lang, "blocks": []}
+            decisions = []
+            for unit, block in zip(units, parsed["blocks"], strict=True):
+                original = block["original"]
+                annotated, owners = lyrics._normalized_with_owners(original)
+                positions = lyrics._match(lyrics._squash(unit.text), annotated, right=True)
+                matched = set(positions or [])
+                removed = {owner for i, owner in enumerate(owners) if i not in matched}
+                decisions.append(
+                    {
+                        "ruby": [
+                            sum(i in removed for i in range(group["start"], group["end"]))
+                            for group in block["ruby"]
+                        ]
+                    }
+                )
+            return {"text": text, "language": song.make_settings.lyrics_lang, "blocks": decisions}
+
+    def save_editor(
+        self, song_id: str, text: str, language: str, decisions: list[list[int]]
+    ) -> Song:
+        with self.lock:
+            song = self.read(song_id)
+            parsed = lyrics_editor.parse(text, language)
+            blocks = parsed["blocks"]
+            if not blocks and not text.strip() and not decisions:
+                return self.delete_lyrics(song_id)
+            if not blocks or len(blocks) != len(decisions):
+                raise ValueError("가사 블록과 루비 경계 개수를 확인해 주세요.")
+            plain_lines: list[str] = []
+            expected: list[tuple[int, ...]] = []
+            extra_lines: list[str] = []
+            lyrics_only = all(not block["pronunciation"] for block in blocks)
+            for block, selected in zip(blocks, decisions, strict=True):
+                number = block["number"]
+                if block["error"]:
+                    raise ValueError(f"{number}번째 블록: {block['error']}")
+                groups = [lyrics_editor.RubyGroup(**group) for group in block["ruby"]]
+                plain, weights = lyrics_editor.plain_and_expected(
+                    block["original"], groups, selected
+                )
+                if not plain.strip():
+                    raise ValueError(f"{number}번째 블록의 원문이 비어 있습니다.")
+                plain_lines.append(plain)
+                expected.append(weights)
+                lines = [block["original"], block["pronunciation"]]
+                if block["translation"] is not None:
+                    lines.append(block["translation"])
+                extra_lines.append("\n".join(lines))
+            folder = self.folder(song_id)
+            staged, backup, current = (
+                folder / ".lyrics-new",
+                folder / ".lyrics-old",
+                folder / "lyrics",
+            )
+            for path in (staged, backup):
+                if path.exists():
+                    shutil.rmtree(path)
+            staged.mkdir()
+            try:
+                _write_json(staged / "lyrics.txt", "\n".join(plain_lines) + "\n")
+                if not lyrics_only:
+                    _write_json(staged / "lyrics-extra.txt", "\n\n".join(extra_lines) + "\n")
+                loaded_lines, units = lyrics.load(
+                    staged / "lyrics.txt", None if lyrics_only else staged / "lyrics-extra.txt"
+                )
+                if loaded_lines != plain_lines or len(units) != len(blocks):
+                    raise ValueError("가사 블록과 저장할 원문이 맞지 않습니다.")
+                # 원문만 있는 가사는 루비가 없어 기존 "가사 파일만" 처리(weights)를 그대로 쓴다
+                for index, (unit, wanted) in enumerate(zip(units, expected, strict=True), 1):
+                    if not lyrics_only and unit.weights != wanted:
+                        raise ValueError(
+                            f"{index}번째 블록의 루비 경계를 기존 가사 처리와 "
+                            "일치시킬 수 없습니다. 경계를 바꿔 주세요."
+                        )
+                _write_json(
+                    staged / "editor.json",
+                    json.dumps(
+                        {
+                            "version": 1,
+                            "text": text,
+                            "language": language,
+                            "blocks": [{"ruby": row} for row in decisions],
+                        },
+                        ensure_ascii=False,
+                    ),
+                )
+                journal = folder / ".lyrics-transaction.json"
+                timing_path = folder / "char_timing.json"
+                old_timing = (
+                    timing_path.read_text(encoding="utf-8") if timing_path.exists() else None
+                )
+                _write_json(
+                    journal,
+                    json.dumps(
+                        {
+                            "had_lyrics": current.exists(),
+                            "song": song.model_dump_json(indent=2),
+                            "timing": old_timing,
+                        },
+                        ensure_ascii=False,
+                    ),
+                )
+                if current.exists():
+                    os.replace(current, backup)
+                os.replace(staged, current)
+                song.has_lyrics = True
+                song.has_lyrics_extra = not lyrics_only
+                song.make_settings.lyrics_lang = language
+                self.save(song)
+                timing.prune(timing_path, plain_lines)
+                journal.unlink()
+                if backup.exists():
+                    shutil.rmtree(backup)
+                return song
+            except BaseException:
+                if (folder / ".lyrics-transaction.json").exists():
+                    self._recover_lyrics(folder)
+                elif staged.exists():
+                    shutil.rmtree(staged)
+                raise
+
+    def timing_blocks(self, song_id: str) -> list[dict[str, Any]]:
+        with self.lock:
+            song = self.read(song_id)
+            if self.status(song)["alignment"] != "ready":
+                raise ValueError("가사 정렬 결과가 없거나 오래됐습니다. 먼저 만들기를 하세요.")
+            lines, units = self._load_lyrics(song)
+            key = self._keys(song)[2]
+            assert key is not None
+            align_key = {
+                k: v for k, v in key.items() if k not in ("lyrics_file_sha", "lyrics_extra_sha")
+            }
+            aligned = cache.load_alignment_file(
+                self.folder(song_id) / "alignment.json", align_key, len(lines)
+            )
+            if aligned is None:
+                raise ValueError("가사 정렬 결과를 읽을 수 없습니다.")
+            return timing.blocks(units, aligned, self.folder(song_id) / "char_timing.json")
+
+    def save_timing(
+        self, song_id: str, index: int, chars: list[list[float]] | None
+    ) -> list[dict[str, Any]]:
+        with self.lock:
+            rows = self.timing_blocks(song_id)
+            if not 0 <= index < len(rows):
+                raise ValueError("블록 번호가 올바르지 않습니다.")
+            timing.save(
+                self.folder(song_id) / "char_timing.json",
+                rows[index],
+                chars,
+                [row["text"] for row in rows],
+            )
+            return self.timing_blocks(song_id)
 
     def delete(self, song_id: str) -> Path:
         with self.lock:
@@ -665,11 +889,32 @@ class Library:
         )
 
     def detail(self, song: Song) -> dict[str, Any]:
+        count = 0
+        if song.has_lyrics:
+            try:
+                _, units = self._load_lyrics(song)
+                counts: dict[str, int] = {}
+                for unit in units:
+                    key = timing.text_key(unit.text)
+                    counts[key] = counts.get(key, 0) + 1
+                data = timing._read(self.folder(song.id) / "char_timing.json")
+                count = sum(
+                    1
+                    for key, entries in data.items()
+                    if key in counts and isinstance(entries, list)
+                    for item in entries
+                    if isinstance(item, dict)
+                    and type(item.get("occurrence")) is int
+                    and 0 <= item["occurrence"] < counts[key]
+                )
+            except (OSError, ValueError):
+                pass
         return {
             **song.model_dump(mode="json"),
             "status": self.status(song),
             "job": None,
             "unreadable": False,
+            "timing_modified_blocks": count,
         }
 
     def list(self) -> list[dict[str, Any]]:
@@ -982,6 +1227,9 @@ class Library:
                 )
                 if aligned is None:
                     raise ValueError("가사 정렬 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
+                timing_overrides = timing.overrides(
+                    timing.blocks(units, aligned, folder / "char_timing.json")
+                )
             song.export_defaults = options
             self.save(song)
         mix = audio.load_audio(folder / song.source.filename)
@@ -1054,6 +1302,7 @@ class Library:
                             resolution=options.resolution,
                             box=options.box if options.box is not None else background is not None,
                             box_opacity=options.box_opacity,
+                            overrides=timing_overrides,
                         )
                         reporter.check_cancelled()
                         _publish(ass, targets["ass"], reporter)

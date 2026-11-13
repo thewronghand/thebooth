@@ -302,10 +302,25 @@ def _fit_font(text: str, size: float, spacing: float) -> tuple[float | None, boo
     return fitted, width_factor * fitted + gaps > 1120
 
 
-def _blocks(units: list[LyricUnit], alignment: Alignment) -> list[_Block]:
+def _blocks(
+    units: list[LyricUnit],
+    alignment: Alignment,
+    overrides: dict[int, list[tuple[float, float]]] | None = None,
+) -> list[_Block]:
     blocks: list[_Block] = []
     for index, unit in enumerate(units):
         chars = _characters(unit, alignment)
+        if overrides and index in overrides:
+            times = iter(overrides[index])
+            adjusted: list[TimedChar] = []
+            for char, start, end in chars:
+                if char.isspace():
+                    at = adjusted[-1][2] if adjusted else start
+                    adjusted.append((char, at, at))
+                else:
+                    start, end = next(times)
+                    adjusted.append((char, start, end))
+            chars = adjusted
         start, end = chars[0][1], chars[-1][2]
         show, hide = max(start - 1, 0.0), end + 0.6
         if index >= 2:
@@ -329,9 +344,15 @@ def generate(
     resolution: Resolution = DEFAULT_RESOLUTION,
     box: bool = False,
     box_opacity: int = 60,
+    overrides: dict[int, list[tuple[float, float]]] | None = None,
 ) -> str:
     return generate_with_warnings(
-        units, alignment, resolution=resolution, box=box, box_opacity=box_opacity
+        units,
+        alignment,
+        resolution=resolution,
+        box=box,
+        box_opacity=box_opacity,
+        overrides=overrides,
     )[0]
 
 
@@ -342,6 +363,7 @@ def generate_with_warnings(
     resolution: Resolution = DEFAULT_RESOLUTION,
     box: bool = False,
     box_opacity: int = 60,
+    overrides: dict[int, list[tuple[float, float]]] | None = None,
 ) -> tuple[str, int]:
     width, height = dimensions(resolution)
     factor = scale(resolution)
@@ -370,7 +392,7 @@ def generate_with_warnings(
         "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, "
         "MarginV, Effect, Text\n"
     )
-    blocks = _blocks(units, alignment)
+    blocks = _blocks(units, alignment, overrides)
     events: list[str] = []
     overflow_count = 0
     for index, (unit, block) in enumerate(zip(units, blocks, strict=True)):
@@ -903,9 +925,15 @@ def write(
     resolution: Resolution = DEFAULT_RESOLUTION,
     box: bool = False,
     box_opacity: int = 60,
+    overrides: dict[int, list[tuple[float, float]]] | None = None,
 ) -> tuple[Path | None, int]:
     content, overflow_count = generate_with_warnings(
-        units, alignment, resolution=resolution, box=box, box_opacity=box_opacity
+        units,
+        alignment,
+        resolution=resolution,
+        box=box,
+        box_opacity=box_opacity,
+        overrides=overrides,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file() and path.read_bytes() == content.encode("utf-8"):
