@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { ExportSettings, Model, Song, SongSummary, Variant } from '@/lib/api'
-import { addVariant, availableExport, currentJobId, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Reason, previousRegularModel, removeVariant, songStatus, totalSemitones, variantLabel } from '@/features/songs/songLogic'
+import { addVariant, availableExport, boxEnabled, currentJobId, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Reason, previousRegularModel, removeVariant, songStatus, totalSemitones, variantLabel } from '@/features/songs/songLogic'
 import { snapshot } from './fixtures'
 
 const song: Song = {
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
   status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null,
+  background: null,
   source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 },
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' },
   has_lyrics_extra: false, export_defaults: null, last_job: null
@@ -37,13 +38,23 @@ describe('곡 보관함 표시와 내보내기', () => {
     expect(addVariant(twelve, { key: 8, gender: null }).error).toContain('12개')
   })
   it('지난 내보내기 설정을 복사해 요청 본문으로 만든다', () => {
-    const defaults: ExportSettings = { formats: ['mp3', 'mp4'], variants: [{ key: 2, gender: 'f2m' }], guide: true, guide_level_db: -8, mr_method: 'subtract', save_vocals: true, output_dir: '/tmp/out' }
+    const defaults: ExportSettings = { formats: ['mp3', 'mp4'], variants: [{ key: 2, gender: 'f2m' }], guide: true, guide_level_db: -8, mr_method: 'subtract', save_vocals: true, output_dir: '/tmp/out', resolution: '1920x1080', box: false, box_opacity: 70 }
     const form = initialExport(defaults)
     expect(exportRequest(form)).toEqual(defaults)
     form.variants[0].key = 1
     expect(defaults.variants[0].key).toBe(2)
     expect(initialExport(null)).toMatchObject({ formats: ['mp3'], variants: [{ key: 0, gender: null }], output_dir: '' })
     expect(exportProblem(song, initialExport(null), [ffmpeg])).toContain('저장 폴더')
+  })
+  it('자동 박스는 배경 유무를 따르고 명시적 선택은 유지한다', () => {
+    const form = initialExport(null)
+    expect(form).toMatchObject({ resolution: '1280x720', box: null, box_opacity: 60 })
+    expect(boxEnabled(form, false)).toBe(false)
+    expect(boxEnabled(form, true)).toBe(true)
+    expect(exportRequest(form)).not.toHaveProperty('box')
+    expect(boxEnabled({ ...form, box: false }, true)).toBe(false)
+    expect(boxEnabled({ ...form, box: true }, false)).toBe(true)
+    expect(exportRequest({ ...form, box: true, resolution: '1920x1080', box_opacity: 75 })).toMatchObject({ box: true, resolution: '1920x1080', box_opacity: 75 })
   })
   it('MP4에 가사, 정렬과 설치된 ffmpeg를 요구한다', () => {
     expect(mp4Reason(song, [ffmpeg])).toContain('가사')

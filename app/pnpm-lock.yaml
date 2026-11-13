@@ -62,6 +62,9 @@ importers:
       eslint-plugin-react-hooks:
         specifier: ^7.1.1
         version: 7.1.1(eslint@10.14.0(jiti@2.7.0))
+      lucide-react:
+        specifier: ^1.17.0
+        version: 1.72.0(@types/react@19.3.0)(react@19.3.1)
       motion:
         specifier: ^14.13.0
         version: 14.13.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

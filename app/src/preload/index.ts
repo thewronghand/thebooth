@@ -21,6 +21,7 @@ const api: TheboothApi = {
   restartSidecar: () => ipcRenderer.invoke('sidecar:restart'),
   openFile: (options) => ipcRenderer.invoke('file:open', options),
   openFolder: () => ipcRenderer.invoke('folder:open'),
+  getSongBackground: (id) => ipcRenderer.invoke('song:background', id),
   trashSong: (id) => ipcRenderer.invoke('song:trash', id),
   showInFolder: (path) => ipcRenderer.invoke('file:show', path),
   pathForFile: (file) => webUtils.getPathForFile(file)

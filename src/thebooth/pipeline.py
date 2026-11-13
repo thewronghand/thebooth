@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -14,6 +15,14 @@ from thebooth.models import ModelNotInstalledError as ModelNotInstalledError
 from thebooth.progress import ConsoleProgress, JobCancelled, NullProgress, Progress
 from thebooth.stems import MrMethod, Stems, make_mr
 from thebooth.validation import option_value
+from thebooth.video_options import (
+    DEFAULT_RESOLUTION,
+    Resolution,
+    alpha,
+    dimensions,
+    validate_background,
+    validate_image_content,
+)
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner, Alignment
@@ -216,11 +225,19 @@ def add_guide(
 
 
 def write_subtitles(
-    path: Path, units: list[LyricUnit], aligned: Alignment
+    path: Path,
+    units: list[LyricUnit],
+    aligned: Alignment,
+    *,
+    resolution: Resolution = DEFAULT_RESOLUTION,
+    box: bool = False,
+    box_opacity: int = 60,
 ) -> tuple[Path | None, int]:
     from thebooth import subtitles
 
-    return subtitles.write(path, units, aligned)
+    return subtitles.write(
+        path, units, aligned, resolution=resolution, box=box, box_opacity=box_opacity
+    )
 
 
 def render_video(
@@ -230,6 +247,9 @@ def render_video(
     ffmpeg: Path | None,
     reporter: Progress,
     renderer: Callable[[Path, Path, Path], None] | None = None,
+    *,
+    background: Path | None = None,
+    resolution: Resolution = DEFAULT_RESOLUTION,
 ) -> None:
     from thebooth import video
 
@@ -239,7 +259,15 @@ def render_video(
         renderer(ass, sound, output)
     else:
         assert ffmpeg is not None
-        video.render(ass, sound, output, ffmpeg, progress=reporter)
+        video.render(
+            ass,
+            sound,
+            output,
+            ffmpeg,
+            progress=reporter,
+            background=background,
+            resolution=resolution,
+        )
 
 
 def validate_make(
@@ -262,6 +290,10 @@ def validate_make(
     video_output: Path | None = None,
     aligner_factory: Callable[[], tuple[Aligner, str]] | None = None,
     video_renderer: Callable[[Path, Path, Path], None] | None = None,
+    background: Path | None = None,
+    resolution: Resolution = DEFAULT_RESOLUTION,
+    box: bool | None = None,
+    box_opacity: int = 60,
     check_separator: bool = False,
 ) -> PreparedMake:
     """분리 전에 필요한 모든 검사. CLI와 HTTP 요청이 같은 규칙을 쓴다."""
@@ -295,6 +327,16 @@ def validate_make(
     pitch_checkpoint: Path | None = None
     align_checkpoint: Path | None = None
     if video_output is not None:
+        dimensions(resolution)
+        alpha(box_opacity)
+        if background is not None:
+            validate_background(background)
+            if background.resolve() in {
+                p.resolve()
+                for p in (output_path, vocals_output, video_output, ass_output)
+                if p is not None
+            }:
+                raise PathConflictError("배경 이미지와 출력 경로가 같습니다.")
         from thebooth import align, tools
         from thebooth import lyrics as lyrics_module
 
@@ -305,6 +347,12 @@ def validate_make(
         if video_renderer is None:
             ffmpeg = tools.ffmpeg_path(models_root)
             tools.check_ass(ffmpeg)
+        if background is not None:
+            validation_ffmpeg = ffmpeg
+            if validation_ffmpeg is None:
+                with suppress(ModelNotInstalledError):
+                    validation_ffmpeg = tools.ffmpeg_path(models_root)
+            validate_image_content(background, validation_ffmpeg)
     if guide and not GUIDE_LEVEL_MIN_DB <= guide_level_db <= GUIDE_LEVEL_MAX_DB:
         raise ValueError(
             f"가이드 음량은 {GUIDE_LEVEL_MIN_DB:g}~{GUIDE_LEVEL_MAX_DB:g}dB: {guide_level_db}"
@@ -348,6 +396,10 @@ def make(
     video_output: Path | None = None,
     aligner_factory: Callable[[], tuple[Aligner, str]] | None = None,
     video_renderer: Callable[[Path, Path, Path], None] | None = None,
+    background: Path | None = None,
+    resolution: Resolution = DEFAULT_RESOLUTION,
+    box: bool | None = None,
+    box_opacity: int = 60,
     progress: Progress | None = None,
     prepared: PreparedMake | None = None,
 ) -> MakeResult:
@@ -373,6 +425,10 @@ def make(
             video_output=video_output,
             aligner_factory=aligner_factory,
             video_renderer=video_renderer,
+            background=background,
+            resolution=resolution,
+            box=box,
+            box_opacity=box_opacity,
         )
     lyrics_lang, lines, units, ffmpeg = (
         prepared.lyrics_lang,
@@ -463,12 +519,28 @@ def make(
             assert ass_output is not None
             reporter.check_cancelled()
             reporter.stage("write")
-            ass_backup, subtitle_overflow_count = write_subtitles(ass_output, units, aligned)
+            ass_backup, subtitle_overflow_count = write_subtitles(
+                ass_output,
+                units,
+                aligned,
+                resolution=resolution,
+                box=box if box is not None else background is not None,
+                box_opacity=box_opacity,
+            )
             partial["ass_output"] = ass_output
             if ass_backup is not None:
                 partial["ass_backup"] = ass_backup
             reporter.check_cancelled()
-            render_video(ass_output, output_path, video_output, ffmpeg, reporter, video_renderer)
+            render_video(
+                ass_output,
+                output_path,
+                video_output,
+                ffmpeg,
+                reporter,
+                video_renderer,
+                background=background,
+                resolution=resolution,
+            )
             partial["video_output"] = video_output
             reporter.check_cancelled()
         return MakeResult(

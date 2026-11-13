@@ -92,7 +92,7 @@ def test_render_rejects_audio_without_readable_duration(tmp_path: Path) -> None:
 
 def test_video_cli_calls_renderer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     ass, sound, out = tmp_path / "edit.ass", tmp_path / "mr.mp3", tmp_path / "out.mp4"
-    ass.write_text("test", encoding="utf-8")
+    ass.write_text("[Script Info]\nPlayResX: 1280\nPlayResY: 720\n", encoding="utf-8")
     sound.write_bytes(b"audio")
     calls: list[tuple[Path, Path, Path, Path]] = []
 

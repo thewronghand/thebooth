@@ -5,6 +5,7 @@ import { createAndMakeSong, defaultTitle, initialSetup, saveMakeSettings } from 
 const song: Song = {
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
   status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null,
+  background: null,
   source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 },
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' },
   has_lyrics_extra: false, export_defaults: null, last_job: null

@@ -1,10 +1,11 @@
 import { access, lstat, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
 import { cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv } from './dataPaths'
 import { isOpenFileOptions } from './fileOptions'
+import { songBackground } from './songBackground'
 import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from './rendererProtocol'
 import { RuntimeManager } from './runtime'
 import { packagedSidecarLaunch } from './runtimeConfig'
@@ -103,6 +104,10 @@ function registerIpc(): void {
     assertRenderer(event)
     const result = await dialog.showOpenDialog(mainWindow!, { title: '저장 폴더 선택', properties: ['openDirectory', 'createDirectory'] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+  ipcMain.handle('song:background', async (event, id: unknown): Promise<string | null> => {
+    assertRenderer(event)
+    return songBackground(dataRoot(process.platform, process.env, app.getPath('home')), id, (data) => nativeImage.createFromBuffer(data))
   })
   ipcMain.handle('song:trash', async (event, id: unknown): Promise<void> => {
     assertRenderer(event)

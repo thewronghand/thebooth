@@ -1,6 +1,7 @@
 """thebooth CLI."""
 
 import sys
+import tempfile
 from pathlib import Path
 from typing import Annotated, Literal, cast
 
@@ -10,6 +11,7 @@ from thebooth import keys, models, paths, pipeline
 from thebooth.audio import MAX_SEMITONES
 from thebooth.progress import ConsoleProgress
 from thebooth.stems import MrMethod
+from thebooth.video_options import DEFAULT_RESOLUTION, Resolution, dimensions, validate_background
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="노래방 연습용 MR 만들기")
 models_app = typer.Typer(no_args_is_help=True, help="모델 관리")
@@ -65,6 +67,7 @@ def models_pull(model_id: Annotated[str, typer.Argument(help="모델 id (예: ht
 
 @app.command()
 def make(
+    ctx: typer.Context,
     input_path: Annotated[
         Path, typer.Argument(exists=True, dir_okay=False, readable=True, help="원곡 파일")
     ],
@@ -124,10 +127,29 @@ def make(
         str, typer.Option("--lyrics-lang", help="Whisper 가사 언어 코드")
     ] = "ja",
     video: Annotated[Path | None, typer.Option("--video", help="가사 영상 출력 (.mp4)")] = None,
+    background: Annotated[Path | None, typer.Option("--background", help="배경 이미지")] = None,
+    box: Annotated[
+        bool | None, typer.Option("--box/--no-box", help="자막 뒤 박스 켜기/끄기")
+    ] = None,
+    box_opacity: Annotated[
+        int, typer.Option("--box-opacity", min=10, max=100, help="박스 불투명도 (%)")
+    ] = 60,
+    resolution: Annotated[
+        str, typer.Option("--resolution", help="영상 해상도: 1280x720 | 1920x1080")
+    ] = DEFAULT_RESOLUTION,
 ) -> None:
     """보컬을 빼고 키를 바꿔 MP3(320kbps)로 저장한다."""
     if video is None and (lyrics is not None or lyrics_extra is not None):
         typer.echo("참고: --video가 없어 --lyrics·--lyrics-extra는 적용되지 않습니다.", err=True)
+    if video is None and any(
+        getattr(ctx.get_parameter_source(name), "name", None) == "COMMANDLINE"
+        for name in ("background", "box", "box_opacity", "resolution")
+    ):
+        typer.echo(
+            "참고: --video가 없어 "
+            "--background·--box·--box-opacity·--resolution은 적용되지 않습니다.",
+            err=True,
+        )
     if not guide and (pitch != "fcpe" or guide_level != pipeline.GUIDE_LEVEL_DEFAULT_DB):
         typer.echo("참고: --guide가 없어 --pitch·--guide-level은 적용되지 않습니다.", err=True)
     gender_switch = cast(keys.GenderSwitch | None, gender)
@@ -135,6 +157,10 @@ def make(
     pitch_name = cast(Literal["fcpe", "rmvpe"], pitch)
     root = paths.models_dir()
     try:
+        chosen_resolution = (
+            cast(Resolution, resolution) if video is not None else DEFAULT_RESOLUTION
+        )
+        dimensions(chosen_resolution)
         semitones = keys.total_semitones(gender_switch, key)
         prepared = pipeline.validate_make(
             input_path,
@@ -151,6 +177,10 @@ def make(
             lyrics_extra=lyrics_extra,
             lyrics_lang=lyrics_lang,
             video_output=video,
+            background=background,
+            resolution=chosen_resolution,
+            box=box,
+            box_opacity=box_opacity,
         )
     except KeyError as e:
         typer.echo(str(e.args[0]), err=True)
@@ -180,6 +210,10 @@ def make(
             lyrics_extra=lyrics_extra,
             lyrics_lang=lyrics_lang,
             video_output=video,
+            background=background,
+            resolution=chosen_resolution,
+            box=box,
+            box_opacity=box_opacity,
             progress=ConsoleProgress(),
             prepared=prepared,
         )
@@ -217,6 +251,16 @@ def render_video(
     ass: Annotated[Path, typer.Option("--ass", exists=True, dir_okay=False, readable=True)],
     audio: Annotated[Path, typer.Option("--audio", exists=True, dir_okay=False, readable=True)],
     output: Annotated[Path, typer.Option("-o", "--output", help="영상 출력 (.mp4)")],
+    background: Annotated[Path | None, typer.Option("--background", help="배경 이미지")] = None,
+    box: Annotated[
+        bool | None, typer.Option("--box/--no-box", help="자막 뒤 박스 켜기/끄기")
+    ] = None,
+    box_opacity: Annotated[
+        int | None, typer.Option("--box-opacity", min=10, max=100, help="박스 불투명도 (%)")
+    ] = None,
+    resolution: Annotated[
+        str, typer.Option("--resolution", help="영상 해상도: 1280x720 | 1920x1080")
+    ] = DEFAULT_RESOLUTION,
 ) -> None:
     """편집한 ASS와 MR 오디오로 영상만 다시 렌더한다."""
     if output.suffix.lower() != ".mp4":
@@ -225,12 +269,65 @@ def render_video(
     if output.resolve() in (ass.resolve(), audio.resolve()):
         typer.echo("영상 출력 경로가 ASS 또는 오디오 입력과 같습니다.", err=True)
         raise typer.Exit(2)
-    from thebooth import video
+    from thebooth import subtitles, video
 
     try:
-        video.render_with_installed_tool(
-            ass, audio, output, paths.models_dir(), progress=ConsoleProgress()
+        chosen_resolution = cast(Resolution, resolution)
+        dimensions(chosen_resolution)
+        if background is not None:
+            validate_background(background)
+            if output.resolve() == background.resolve():
+                raise ValueError("영상 출력 경로가 배경 이미지와 같습니다.")
+        content = ass.read_text(encoding="utf-8-sig")
+        has_box = subtitles.has_box_events(content)
+        has_box_style = any(
+            line.startswith("Style: ") and line[7:].split(",", 1)[0].strip() == "BOX"
+            for line in content.splitlines()
         )
+        if box_opacity is not None and (
+            box is False or (box is None and not has_box and (background is None or has_box_style))
+        ):
+            typer.echo("참고: 자막 박스가 꺼져 있어 --box-opacity는 적용되지 않습니다.", err=True)
+
+        def warn_skipped(count: int) -> None:
+            typer.echo(
+                f"경고: 위치나 묶음을 확인할 수 없어 자막 {count}줄의 박스를 생략했습니다.",
+                err=True,
+            )
+
+        def warn_overlapping(count: int) -> None:
+            typer.echo(
+                f"경고: 서로 다른 자막 박스 {count}쌍이 겹쳐 해당 부분이 더 진하게 보입니다.",
+                err=True,
+            )
+
+        configured = subtitles.configure_edited_ass(
+            content,
+            chosen_resolution,
+            box,
+            box_opacity,
+            has_background=background is not None,
+            on_skipped=warn_skipped,
+            on_overlapping=warn_overlapping,
+        )
+    except (ValueError, OSError, UnicodeError) as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
+    try:
+        with tempfile.TemporaryDirectory(prefix="thebooth-video-") as work:
+            source = ass
+            if configured != content:
+                source = Path(work) / "edited.ass"
+                source.write_text(configured, encoding="utf-8", newline="\n")
+            video.render_with_installed_tool(
+                source,
+                audio,
+                output,
+                paths.models_dir(),
+                progress=ConsoleProgress(),
+                background=background,
+                resolution=chosen_resolution,
+            )
     except (models.ModelNotInstalledError, ValueError, OSError) as e:
         typer.echo(f"실패: {e}", err=True)
         raise typer.Exit(1) from e

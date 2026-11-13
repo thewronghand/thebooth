@@ -35,6 +35,7 @@ export interface TheboothApi {
   restartSidecar(): Promise<void>
   openFile(options: OpenFileOptions): Promise<string | null>
   openFolder(): Promise<string | null>
+  getSongBackground(id: string): Promise<string | null>
   trashSong(id: string): Promise<void>
   showInFolder(path: string): Promise<void>
   pathForFile(file: File): string

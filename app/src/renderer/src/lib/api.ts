@@ -29,6 +29,9 @@ export interface ExportSettings {
   mr_method: 'stems' | 'subtract'
   save_vocals: boolean
   output_dir: string
+  resolution: '1280x720' | '1920x1080'
+  box?: boolean | null
+  box_opacity: number
 }
 export interface SongJob { job_id: string; kind: 'make' | 'export'; status: 'queued' | 'running' }
 export interface SongSummary {
@@ -41,6 +44,7 @@ export interface SongSummary {
   job: SongJob | null
 }
 export interface Song extends SongSummary {
+  background: { filename: string; original_name: string } | null
   source: { filename: string; original_name: string; sha256: string; size: number }
   make_settings: { model_id: string; pitch_extractor: 'fcpe' | 'rmvpe'; lyrics_lang: string }
   has_lyrics_extra: boolean
@@ -123,6 +127,10 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     setLyrics: (id: string, body: { lyrics_path: string; lyrics_extra_path?: string | null; lyrics_lang: string }) => request<Song>(`/songs/${encodeURIComponent(id)}/lyrics`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
+    setBackground: (id: string, imagePath: string) => request<Song>(`/songs/${encodeURIComponent(id)}/background`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image_path: imagePath })
+    }),
+    deleteBackground: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}/background`, { method: 'DELETE' }),
     deleteLyrics: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}/lyrics`, { method: 'DELETE' }),
     makeSong: (id: string) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/make`, { method: 'POST' }),
     exportSong: (id: string, body: ExportSettings) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/export`, {
