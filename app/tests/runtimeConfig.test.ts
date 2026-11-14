@@ -29,8 +29,8 @@ describe('실행 환경 설정', () => {
     expect(recordedReconfigurationReason(null)).toBe('update')
   })
   it('외부 Python과 uv 설정을 제거하고 Windows platformdirs 경로를 고정한다', () => {
-    const env = runtimeEnv({ PATH: 'C:\\bin', UV_INDEX_URL: 'bad', uv_cache_dir: 'bad', VIRTUAL_ENV: 'bad', PYTHONPATH: 'bad', PYTHONHOME: 'bad', CONDA_PREFIX: 'bad', WIN_PD_OVERRIDE_LOCAL_APPDATA: 'D:\\other' }, 'win32', 'C:\\Local\\thebooth', windows)
-    expect(env).toEqual({ PATH: 'C:\\bin', WIN_PD_OVERRIDE_LOCAL_APPDATA: 'C:\\Local', UV_NO_CONFIG: '1', UV_PROJECT_ENVIRONMENT: windows.venv, UV_PYTHON_INSTALL_DIR: windows.python, UV_CACHE_DIR: windows.cache })
+    const env = runtimeEnv({ PATH: 'C:\\bin', UV_INDEX_URL: 'bad', uv_cache_dir: 'bad', HTTP_TIMEOUT: '9999', UV_HTTP_RETRIES: '99', VIRTUAL_ENV: 'bad', PYTHONPATH: 'bad', PYTHONHOME: 'bad', CONDA_PREFIX: 'bad', WIN_PD_OVERRIDE_LOCAL_APPDATA: 'D:\\other' }, 'win32', 'C:\\Local\\thebooth', windows)
+    expect(env).toEqual({ PATH: 'C:\\bin', WIN_PD_OVERRIDE_LOCAL_APPDATA: 'C:\\Local', UV_NO_CONFIG: '1', UV_PROJECT_ENVIRONMENT: windows.venv, UV_PYTHON_INSTALL_DIR: windows.python, UV_CACHE_DIR: windows.cache, UV_HTTP_TIMEOUT: '30', UV_HTTP_CONNECT_TIMEOUT: '10', UV_HTTP_RETRIES: '3' })
     expect(syncArgs(mac, 'default')).toEqual(['sync', '--frozen', '--no-dev', '--managed-python', '--python', '3.12', '--no-editable', '--project', mac.project, '--reinstall-package', 'thebooth'])
     expect(syncArgs(windows, 'cu132')).toContain('--managed-python')
     expect(syncArgs(windows, 'cu132').slice(-2)).toEqual(['--extra', 'cu132'])
@@ -38,6 +38,8 @@ describe('실행 환경 설정', () => {
   })
   it('완료된 동일 기록만 다시 사용한다', () => {
     const args = syncArgs(mac, 'default')
+    // 네트워크 환경변수는 기존 동기화 명령과 완료 기록의 해시를 바꾸지 않는다.
+    expect(syncArgsHash(args)).toBe('84b32e3549432149a8ad2d9507d67d5183a71f94d4ff0b118414e48e969ccf16')
     const expected = { format: 2 as const, lockHash: 'lock', resourceHash: 'files', syncArgsHash: syncArgsHash(args), uvVersion: '0.13.7', variant: 'default' as const }
     const record = { ...expected, completedAt: '2026-11-13T00:00:00.000Z' }
     expect(stateMatches(record, expected)).toBe(true)

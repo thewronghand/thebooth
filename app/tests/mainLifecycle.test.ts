@@ -3,12 +3,12 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
-import type { SidecarState } from '@shared/ipc'
+import type { RuntimeState, SidecarState } from '@shared/ipc'
 
 type QuitEvent = { preventDefault: () => void }
 type IpcHandler = (event: unknown, ...args: unknown[]) => Promise<unknown>
 
-async function createHarness() {
+async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
   vi.resetModules()
   const handlers = new Map<string, IpcHandler>()
   const listeners = new Map<string, (event: QuitEvent) => void>()
@@ -19,6 +19,9 @@ async function createHarness() {
   const quit = vi.fn()
   const trashItem = vi.fn(async () => {})
   const showOpenDialog = vi.fn(async () => ({ canceled: false, filePaths: ['/tmp/output'] }))
+  let runtimeState: RuntimeState = { status: 'ready', variant: 'default' }
+  let finishReady: () => void = () => {}
+  const ready = options.quitBeforeReady ? new Promise<void>((resolve) => { finishReady = resolve }) : Promise.resolve()
 
   class FakeSidecar {
     state: SidecarState = { status: 'failed', message: '오류', stderrTail: [] }
@@ -35,7 +38,7 @@ async function createHarness() {
     env = {}
     start = runtimeStart
     cancel = runtimeCancel
-    getState() { return { status: 'ready' as const, variant: 'default' as const } }
+    getState() { return runtimeState }
   }
 
   class FakeWindow {
@@ -51,7 +54,7 @@ async function createHarness() {
   vi.doMock('electron', () => ({
     app: {
       setName: vi.fn(), setPath: vi.fn(), getPath: () => '/tmp', getAppPath: () => '/tmp/app',
-      requestSingleInstanceLock: () => true, whenReady: async () => {}, isPackaged: true,
+      requestSingleInstanceLock: () => true, whenReady: () => ready, isPackaged: true,
       on: (event: string, listener: (event: QuitEvent) => void) => { listeners.set(event, listener) }, quit
     },
     BrowserWindow: class extends FakeWindow { constructor() { super(); windows.push(this) } },
@@ -63,14 +66,21 @@ async function createHarness() {
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
   await import('@main/index')
-  await vi.waitFor(() => { expect(engines).toHaveLength(1) })
+  if (options.quitBeforeReady) {
+    const beforeQuit = listeners.get('before-quit')
+    if (!beforeQuit) throw new Error('종료 핸들러가 없습니다.')
+    beforeQuit({ preventDefault: vi.fn() })
+    finishReady()
+    await vi.waitFor(() => { expect(windows).toHaveLength(1) })
+  } else await vi.waitFor(() => { expect(engines).toHaveLength(1) })
   const window = windows[0]
   if (!window) throw new Error('테스트 창을 만들지 못했습니다.')
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
   const rebuild = handlers.get('runtime:rebuild')
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
-  return { beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, showOpenDialog, trashItem }
+  const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
+  return { beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showOpenDialog, trashItem }
 }
 
 afterEach(() => {
@@ -113,6 +123,36 @@ describe('곡 휴지통 IPC', () => {
 })
 
 describe('재구성 중 사이드카 수명주기', () => {
+  it('준비 전에 종료가 시작되면 실행 환경을 시작하지 않는다', async () => {
+    const { runtimeStart } = await createHarness({ quitBeforeReady: true })
+    expect(runtimeStart).not.toHaveBeenCalled()
+  })
+
+  it('진행 중인 재시도를 기다리는 동안 종료하면 새 실행 환경을 시작하지 않는다', async () => {
+    const { beforeQuit, engines, event, handlers, rebuild, runtimeStart, setRuntimeState } = await createHarness()
+    let finishStart: () => void = () => {}
+    runtimeStart.mockImplementationOnce(() => new Promise<void>((resolve) => { finishStart = resolve }))
+    const rebuilding = rebuild(event)
+    await vi.waitFor(() => { expect(engines[0].stop).toHaveBeenCalledOnce() })
+    engines[0].finishStop()
+    await vi.waitFor(() => { expect(runtimeStart).toHaveBeenCalledTimes(2) })
+    const retry = handlers.get('runtime:retry')
+    if (!retry) throw new Error('재시도 핸들러가 없습니다.')
+    const pendingRetry = retry(event)
+    setRuntimeState({ status: 'cancelled' })
+    beforeQuit({ preventDefault: vi.fn() })
+    const immediateRetry = retry(event)
+    let returned = false
+    void immediateRetry.then(() => { returned = true })
+    await Promise.resolve()
+    try { expect(returned).toBe(true) }
+    finally { finishStart() }
+    await rebuilding
+    await pendingRetry
+    await immediateRetry
+    expect(runtimeStart).toHaveBeenCalledTimes(2)
+  })
+
   it('이전 매니저가 보낸 묵은 상태는 교체 전후 모두 무시한다', async () => {
     const { engines, event, messages, rebuild, runtimeStart } = await createHarness()
     const old = engines[0]

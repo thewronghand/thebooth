@@ -1,0 +1,44 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
+import { RuntimePanel } from '@/features/prepare/RuntimePanel'
+import { cancelAndRetryRuntime } from '@/features/prepare/runtimeDisplay'
+import type { RuntimeState } from '@shared/ipc'
+
+describe('실행 환경 정지 안내', () => {
+  const installing: RuntimeState = { status: 'syncing', stage: 'installing', startedAt: 1, variant: 'default', reason: 'initial', logs: [] }
+
+  it('정지 가능성이 있을 때만 안내, 캐시 설명과 재시도 버튼을 표시한다', () => {
+    const stalled = renderToStaticMarkup(<RuntimePanel state={{ ...installing, stalled: true }} />)
+    expect(stalled).toContain('몇 분째 진행 신호가 없습니다')
+    expect(stalled).toContain('설치가 멈췄을 수 있습니다')
+    expect(stalled).toContain('네트워크 상태를 확인')
+    expect(stalled).toContain('받기를 마친 패키지는 캐시에 남아')
+    expect(stalled).toContain('취소 후 다시 시도</button>')
+    expect(stalled).toContain('>취소</button>')
+    const active = renderToStaticMarkup(<RuntimePanel state={installing} />)
+    expect(active).not.toContain('몇 분째 진행 신호가 없습니다')
+    expect(active).not.toContain('취소 후 다시 시도')
+    const copying = renderToStaticMarkup(<RuntimePanel state={{ ...installing, stage: 'copying', stalled: true }} />)
+    expect(copying).not.toContain('취소 후 다시 시도')
+  })
+
+  it('취소 완료를 기다려 한 번 재시도하고, 취소가 실패하면 재시도하지 않는다', async () => {
+    let finishCancel: () => void = () => {}
+    let finishRetry: () => void = () => {}
+    const cancelRuntime = vi.fn(() => new Promise<void>((resolve) => { finishCancel = resolve }))
+    const retryRuntime = vi.fn(() => new Promise<void>((resolve) => { finishRetry = resolve }))
+    const onRetryStarted = vi.fn()
+    const action = cancelAndRetryRuntime({ cancelRuntime, retryRuntime }, onRetryStarted)
+    expect(cancelRuntime).toHaveBeenCalledOnce()
+    expect(retryRuntime).not.toHaveBeenCalled()
+    finishCancel()
+    await Promise.resolve()
+    expect(retryRuntime).toHaveBeenCalledOnce()
+    expect(onRetryStarted).toHaveBeenCalledOnce()
+    finishRetry()
+    await action
+    const failedCancel = vi.fn(async () => { throw new Error('cancel') })
+    await expect(cancelAndRetryRuntime({ cancelRuntime: failedCancel, retryRuntime }, onRetryStarted)).rejects.toThrow('cancel')
+    expect(retryRuntime).toHaveBeenCalledOnce()
+  })
+})

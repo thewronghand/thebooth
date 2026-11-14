@@ -8,7 +8,7 @@ export type RuntimeVariant = 'default' | 'cpu' | 'cu132'
 export type RuntimeSyncReason = 'initial' | 'update' | 'rebuild'
 export type RuntimeState =
   | { status: 'checking'; startedAt: number }
-  | { status: 'syncing'; startedAt: number; stage: 'resetting' | 'copying' | 'installing'; variant: RuntimeVariant; reason: RuntimeSyncReason; logs: string[] }
+  | { status: 'syncing'; startedAt: number; stage: 'resetting' | 'copying' | 'installing'; variant: RuntimeVariant; reason: RuntimeSyncReason; logs: string[]; stalled?: boolean }
   | { status: 'ready'; variant: RuntimeVariant | 'development' }
   | { status: 'failed'; message: string; logs: string[]; variant?: RuntimeVariant }
   | { status: 'cancelled'; variant?: RuntimeVariant }

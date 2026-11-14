@@ -1,4 +1,14 @@
-import type { RuntimeState, RuntimeVariant } from '@shared/ipc'
+import type { RuntimeState, RuntimeVariant, TheboothApi } from '@shared/ipc'
+
+export async function cancelAndRetryRuntime(
+  api: Pick<TheboothApi, 'cancelRuntime' | 'retryRuntime'>,
+  onRetryStarted: () => void
+): Promise<void> {
+  await api.cancelRuntime()
+  const retry = api.retryRuntime()
+  onRetryStarted()
+  await retry
+}
 
 export function variantLabel(variant: RuntimeVariant | 'development'): string {
   switch (variant) {

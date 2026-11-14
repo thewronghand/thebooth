@@ -58,7 +58,8 @@ export function runtimeEnv(base: NodeJS.ProcessEnv, platform: NodeJS.Platform, d
   const env: NodeJS.ProcessEnv = {}
   for (const [key, value] of Object.entries(base)) {
     const upper = key.toUpperCase()
-    if (upper.startsWith('UV_') || ['VIRTUAL_ENV', 'PYTHONPATH', 'PYTHONHOME', 'CONDA_PREFIX'].includes(upper) ||
+    // 이 환경은 사이드카 Python에도 전달되므로 HTTP_TIMEOUT도 함께 차단된다.
+    if (upper.startsWith('UV_') || ['HTTP_TIMEOUT', 'VIRTUAL_ENV', 'PYTHONPATH', 'PYTHONHOME', 'CONDA_PREFIX'].includes(upper) ||
       (platform === 'win32' && upper === 'WIN_PD_OVERRIDE_LOCAL_APPDATA')) continue
     env[key] = value
   }
@@ -68,7 +69,11 @@ export function runtimeEnv(base: NodeJS.ProcessEnv, platform: NodeJS.Platform, d
     UV_NO_CONFIG: '1',
     UV_PROJECT_ENVIRONMENT: paths.venv,
     UV_PYTHON_INSTALL_DIR: paths.python,
-    UV_CACHE_DIR: paths.cache
+    UV_CACHE_DIR: paths.cache,
+    // 동봉 uv 0.13.7의 기본값을 고정한다. 정지 자체의 재발을 막는 별도 설정은 아니다.
+    UV_HTTP_TIMEOUT: '30',
+    UV_HTTP_CONNECT_TIMEOUT: '10',
+    UV_HTTP_RETRIES: '3'
   }
 }
 

@@ -45,8 +45,9 @@ function registerIpc(): void {
   })
   ipcMain.handle('runtime:retry', async (event): Promise<void> => {
     assertRenderer(event)
-    if (!runtime) return
+    if (quitStarted || !runtime) return
     if (runtimeOperation) await runtimeOperation
+    if (quitStarted) return
     if (runtime.getState().status !== 'ready') await startRuntime()
   })
   ipcMain.handle('runtime:cancel', async (event): Promise<void> => {
@@ -126,6 +127,7 @@ function sidecarStateChanged(state: SidecarState): void {
 }
 
 function startRuntime(force = false): Promise<void> {
+  if (quitStarted) return Promise.resolve()
   if (runtimeOperation) return runtimeOperation
   const manager = runtime
   if (!manager || !rendererUrl) return Promise.resolve()
