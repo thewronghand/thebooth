@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import type { RuntimeState, RuntimeVariant } from '@shared/ipc'
 import { killTree } from './processTree'
 import { recordedReconfigurationReason, recordedWindowsVariant, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash, windowsVariant, type NvidiaProbe, type RuntimeFailurePhase, type RuntimeFingerprint, type RuntimePaths } from './runtimeConfig'
+import { RuntimeStallDetector, RuntimeVolumeActivity } from './runtimeProgress'
 
 const execFileAsync = promisify(execFile)
 // Windows는 프로세스 종료 직후에도 파일 핸들·백신 검사로 잠시 EBUSY·EPERM이 날 수 있어 몇 번 다시 시도한다.
@@ -287,23 +288,39 @@ export class RuntimeManager {
 
   private async sync(args: string[], signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const child = spawn(this.paths.uv, args, {
-      cwd: this.paths.root,
-      env: this.env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      detached: process.platform === 'darwin',
-      windowsHide: true
+    const volume = new RuntimeVolumeActivity(this.paths, (message) => {
+      if (!signal.aborted && this.state.status === 'syncing' && this.state.stage === 'installing') this.addLog(message)
     })
-    this.child = child
-    child.stdin.end()
-    createInterface({ input: child.stdout }).on('line', (line) => this.addLog(line))
-    createInterface({ input: child.stderr }).on('line', (line) => this.addLog(line))
+    const detector = new RuntimeStallDetector(() => volume.sample(), (stalled) => {
+      if (!signal.aborted && this.state.status === 'syncing' && this.state.stage === 'installing') {
+        this.setState({ ...this.state, stalled })
+      }
+    })
+    const onLine = (line: string) => {
+      if (line.trim()) detector.progress()
+      this.addLog(line)
+    }
+    let child: ChildProcessWithoutNullStreams | undefined
     try {
+      child = spawn(this.paths.uv, args, {
+        cwd: this.paths.root,
+        env: this.env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        detached: process.platform === 'darwin',
+        windowsHide: true
+      })
+      this.child = child
+      child.stdin.end()
+      createInterface({ input: child.stdout }).on('line', onLine)
+      createInterface({ input: child.stderr }).on('line', onLine)
+      const running = child
       await new Promise<void>((resolve, reject) => {
-        child.once('error', (error) => { this.phase = 'uv'; reject(error) })
-        child.once('close', (code) => code === 0 ? resolve() : reject(new UvSyncExitError(code)))
+        running.once('error', (error) => { this.phase = 'uv'; reject(error) })
+        running.once('close', (code) => code === 0 ? resolve() : reject(new UvSyncExitError(code)))
       })
     } finally {
+      detector.close()
+      volume.close()
       if (this.child === child) this.child = undefined
     }
   }
