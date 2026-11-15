@@ -1,3 +1,5 @@
+import { Slider } from '@thewrong/ui'
+
 interface Props {
   value: string
   disabled: boolean
@@ -25,7 +27,7 @@ interface ControlsProps {
 export function BoxOpacityControls({ value, draft, disabled, onSlide, onDraft, onCommit }: ControlsProps) {
   return <div className="flex flex-wrap items-center gap-3">
     <label htmlFor="box-opacity" className="text-sm">불투명도</label>
-    <input id="box-opacity" type="range" min={10} max={100} step={1} disabled={disabled} value={value} onChange={(event) => onSlide(Number(event.target.value))} />
+    <Slider id="box-opacity" min={10} max={100} step={1} disabled={disabled} value={value} onValueChange={onSlide} formatValue={(value) => `${value}%`} style={{ width: '8rem' }} />
     <BoxOpacityInput disabled={disabled} value={draft} onDraft={onDraft} onCommit={onCommit} />
     <span className="text-sm">%</span>
   </div>

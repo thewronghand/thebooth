@@ -45,7 +45,7 @@ export function SongDetail({ api, id, visible, onBack, onPrepare, onDeleted }: P
     return () => { revision.current += 1 }
   }, [api, id])
   if (!song) return <section className="mt-8 space-y-4"><Button variant="secondary" appearance="outlined" onClick={onBack}>목록으로</Button><p className="text-sm text-slate-600">{error ?? '곡을 불러오는 중…'}</p></section>
-  return <>{error && <p className="mt-6 text-sm text-rose-700" role="alert">{error} <button type="button" className="underline" onClick={() => void refresh()}>다시 불러오기</button></p>}<SongEditor key={song.id} api={api} song={song} setSong={setSong} refresh={refresh} visible={visible} onBack={onBack} onPrepare={onPrepare} onDeleted={onDeleted} /></>
+  return <>{error && <p className="mt-6 text-sm text-rose-700" role="alert">{error} <Button type="button" appearance="link" className="text-inherit" onClick={() => void refresh()}>다시 불러오기</Button></p>}<SongEditor key={song.id} api={api} song={song} setSong={setSong} refresh={refresh} visible={visible} onBack={onBack} onPrepare={onPrepare} onDeleted={onDeleted} /></>
 }
 
 function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, onDeleted }: Omit<Props, 'id'> & { song: Song; setSong: (song: Song) => void; refresh: () => Promise<Song | null> }) {
@@ -142,7 +142,7 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
     <div id="song-make-panel" role="tabpanel" aria-labelledby="song-make-tab" hidden={tab !== 'make'} className="space-y-6">
     <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold">만들기</h2><Button size="small" variant="secondary" appearance="outlined" disabled={Boolean(active)} onClick={() => setSettingsOpen(true)}>만들기 설정</Button></div>
       <ul className="flex flex-wrap gap-3 text-sm text-slate-600"><li>분리: {statusLabel[song.status.separation]}</li><li>음표: {statusLabel[song.status.notes]}</li><li>가사 정렬: {statusLabel[song.status.alignment]}</li><li>타이밍 수정 {song.timing_modified_blocks ?? 0}블록</li></ul>
-      {missingModel && <p className="text-sm text-amber-700">필요한 모델을 받아 주세요. <button type="button" className="font-semibold underline" onClick={onPrepare}>준비 화면</button></p>}
+      {missingModel && <p className="text-sm text-amber-700">필요한 모델을 받아 주세요. <Button type="button" appearance="link" className="text-inherit font-semibold" onClick={onPrepare}>준비 화면</Button></p>}
       <Button disabled={Boolean(active) || Boolean(missingModel) || !needsWork} onClick={() => void start('make')}>{needsWork && song.status.separation === 'none' && song.status.notes === 'none' ? '만들기' : needsWork ? '다시 만들기' : '만들기 완료'}</Button>
       {jobId && jobKind === 'make' && <SongJobProgress state={displayedJob} fallback={snapshot} onCancel={() => void cancel()} />}
     </section>
