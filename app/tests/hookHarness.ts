@@ -74,6 +74,13 @@ export function useRef<T>(initial: T): { current: T } {
   return slot.value as { current: T }
 }
 
+let nextId = 0
+export function useId(): string {
+  const slot = harness().slot()
+  if (!('value' in slot)) slot.value = `harness-id-${nextId++}`
+  return slot.value as string
+}
+
 export function useCallback<T>(callback: T, deps: readonly unknown[]): T {
   const slot = harness().slot()
   if (!sameDeps(slot.deps, deps)) { slot.value = callback; slot.deps = deps }
