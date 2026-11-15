@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Table, type ColumnSort } from '@thewrong/ui'
+import { Table, type ColumnSort, type TableColumn } from '@thewrong/ui'
 import type { Api, SongSummary } from '@/lib/api'
 import { findElement, HookHarness } from './hookHarness'
 
@@ -27,22 +27,24 @@ describe('곡 목록 정렬 콜백의 방어 처리', () => {
     const table = () => {
       const view = findElement(harness!.tree, (element) => element.type === Table)
       if (!view) throw new Error('곡 목록이 없습니다.')
-      return view.props as { data: SongSummary[]; onSortChange: (sort: ColumnSort | null) => void }
+      return view.props as { data: SongSummary[]; columns: TableColumn<SongSummary>[]; sort: ColumnSort; onSortChange: (sort: ColumnSort | null) => void }
     }
-    expect(table().data.map((item) => item.id)).toEqual(['new', 'old'])
+    expect(table().data).toBe(songs)
+    expect(table().sort).toEqual({ key: 'added_at', direction: 'desc' })
+    expect(table().columns.find((column) => column.key === 'title')?.sortValue?.(songs[1])).toBe('나')
     table().onSortChange({ key: 'title', direction: 'asc' })
     await harness.flush()
-    expect(table().data.map((item) => item.id)).toEqual(['old', 'new'])
+    expect(table().sort).toEqual({ key: 'title', direction: 'asc' })
     table().onSortChange({ key: 'status', direction: 'desc' })
     await harness.flush()
-    expect(table().data.map((item) => item.id)).toEqual(['old', 'new'])
+    expect(table().sort).toEqual({ key: 'title', direction: 'asc' })
     table().onSortChange(null)
     await harness.flush()
-    expect(table().data.map((item) => item.id)).toEqual(['new', 'old'])
+    expect(table().sort).toEqual({ key: 'added_at', direction: 'desc' })
     table().onSortChange({ key: 'title', direction: 'asc' })
     await harness.flush()
     table().onSortChange({ key: 'title', direction: null })
     await harness.flush()
-    expect(table().data.map((item) => item.id)).toEqual(['new', 'old'])
+    expect(table().sort).toEqual({ key: 'added_at', direction: 'desc' })
   })
 })

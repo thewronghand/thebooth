@@ -27,7 +27,7 @@ interface ControlsProps {
 export function BoxOpacityControls({ value, draft, disabled, onSlide, onDraft, onCommit }: ControlsProps) {
   return <div className="flex flex-wrap items-center gap-3">
     <label htmlFor="box-opacity" className="text-sm">불투명도</label>
-    <Slider id="box-opacity" min={10} max={100} step={1} disabled={disabled} value={value} onValueChange={onSlide} formatValue={(value) => `${value}%`} style={{ width: '8rem' }} />
+    <Slider id="box-opacity" min={10} max={100} step={1} disabled={disabled} value={value} onValueChange={onSlide} formatValue={(value) => `${value}%`} className="w-32" />
     <BoxOpacityInput disabled={disabled} value={draft} onDraft={onDraft} onCommit={onCommit} />
     <span className="text-sm">%</span>
   </div>

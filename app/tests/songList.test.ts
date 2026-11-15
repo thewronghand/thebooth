@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { canOpenSong, DEFAULT_SONG_SORT, openSongFromRow, sortSongs } from '@/features/songs/songListLogic'
+import { canOpenSong, openSongFromRow } from '@/features/songs/songListLogic'
 import type { SongSummary } from '@/lib/api'
 
 const base: SongSummary = {
@@ -14,19 +14,7 @@ const songs: SongSummary[] = [
   { ...base, id: 'broken', title: '읽을 수 없는 곡', added_at: null, unreadable: true }
 ]
 
-describe('곡 목록 정렬과 행 선택', () => {
-  it('날짜 최신순이 기본이며 날짜 오름차순도 선택한다', () => {
-    expect(sortSongs(songs, DEFAULT_SONG_SORT).map((song) => song.id)).toEqual(['new', 'middle', 'old', 'broken'])
-    const asc = { key: 'added_at', direction: 'asc' } as const
-    expect(sortSongs(songs, asc).map((song) => song.id)).toEqual(['old', 'middle', 'new', 'broken'])
-    expect(songs[0].id).toBe('old')
-  })
-  it('제목 정렬 방향을 바꿀 수 있다', () => {
-    const asc = { key: 'title', direction: 'asc' } as const
-    expect(sortSongs(songs.slice(0, 3), asc).map((song) => song.title)).toEqual(['가', '나', '다'])
-    const desc = { key: 'title', direction: 'desc' } as const
-    expect(sortSongs(songs.slice(0, 3), desc).map((song) => song.title)).toEqual(['다', '나', '가'])
-  })
+describe('곡 목록 행 선택', () => {
   it('정상 행만 상세로 열고 읽을 수 없는 행은 열지 않는다', () => {
     const open = vi.fn()
     openSongFromRow(songs[1], open)

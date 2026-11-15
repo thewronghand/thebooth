@@ -54,5 +54,7 @@ describe('박스 불투명도 입력', () => {
     expect(slider).toContain('disabled=""')
     expect(slider).toContain('aria-valuetext="60%"')
     expect(slider).toContain('ui-slider')
+    expect(slider).toMatch(/class="[^"]*\bw-32\b/)
+    expect(slider).not.toContain('width:8rem')
   })
 })

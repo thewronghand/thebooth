@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Modal } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import type { Api, LyricsEditorState, Song } from '@/lib/api'
-import { findElement, HookHarness, type Element } from './hookHarness'
+import { findElement, HookHarness, selectTab, type Element } from './hookHarness'
 
 const confirmations = vi.hoisted(() => vi.fn())
 vi.mock('react', async (importOriginal) => ({
@@ -198,7 +198,7 @@ describe('곡 상세 삭제 확인', () => {
     expect(dialog(screen!.tree).props.isOpen).toBe(true)
     if (change === '숨김') { visible = false; await syncDetail() }
     if (change === '작업 시작') { click(button(screen!.tree, '제목 저장')); await screen!.flush() }
-    if (change === '탭 전환') { click(button(screen!.tree, '가사')); await screen!.flush() }
+    if (change === '탭 전환') { selectTab(screen!.tree, 'lyrics'); await screen!.flush() }
     expect(dialog(screen!.tree).props.isOpen).toBe(false)
     expect(remove).not.toHaveBeenCalled()
     expect(trashSong).not.toHaveBeenCalled()
@@ -235,7 +235,7 @@ describe('곡 상세의 하위 화면 표시 상태 전달', () => {
       parseLyrics: async () => ({ blocks: [block], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 })
     } as unknown as Api
     await mountDetail(api)
-    click(button(screen!.tree, '가사'))
+    selectTab(screen!.tree, 'lyrics')
     await screen!.flush()
     lyrics = new HookHarness(() => {
       const editor = element(screen!.tree, (item) => item.type === LyricsEditor)
@@ -252,7 +252,7 @@ describe('곡 상세의 하위 화면 표시 상태 전달', () => {
       visible = false
       await syncDetail()
     } else {
-      click(button(screen!.tree, '만들기·내보내기'))
+      selectTab(screen!.tree, 'make')
       await screen!.flush()
     }
     lyrics.rerender()

@@ -54,6 +54,7 @@ describe('내보내기 영상 설정', () => {
     const gender = html.match(/<button\b[^>]*id="export-gender"[^>]*>/)?.[0]
     expect(gender).toContain('role="combobox"')
     expect(gender).toContain('aria-label="남녀 전환"')
+    expect(html).toMatch(/<div class="[^"]*\bw-40\b[^"]*"><button\b[^>]*id="export-gender"/)
     expect(html).not.toContain('for="export-gender"')
     expect(html).toMatch(/<label\b[^>]*for="export-resolution"[^>]*>해상도<\/label>/)
     expect(html).toMatch(/<label\b[^>]*for="guide-level"[^>]*>음량<\/label>/)
@@ -64,6 +65,8 @@ describe('내보내기 영상 설정', () => {
     expect(slider).toContain('step="0.5"')
     expect(slider).toContain('aria-valuetext="-6.5 dB"')
     expect(slider).toContain('ui-slider')
+    expect(slider).toMatch(/class="[^"]*\bw-32\b/)
+    expect(slider).not.toContain('width:8rem')
   })
 
   it('숫자를 입력하고 blur한 값이 실제 내보내기 요청에 전달된다', async () => {

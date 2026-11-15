@@ -16,9 +16,10 @@ const base: SongSummary = {
   status: { separation: 'none', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null
 }
 const songs: SongSummary[] = [
-  { ...base, id: 'early', title: '다', added_at: '2026-11-13T00:00:00Z' },
+  { ...base, id: 'early', title: '다', added_at: '2026-11-13T09:00:00+09:00' },
   { ...base, id: 'old', title: '나', added_at: '2026-11-12T00:00:00Z' },
-  { ...base, id: 'late', title: '가', added_at: '2026-11-13T12:00:00Z' },
+  { ...base, id: 'late', title: '가 10', added_at: '2026-11-13T12:00:00.10Z' },
+  { ...base, id: 'later', title: '가 2', added_at: '2026-11-13T12:00:00.9Z' },
   { ...base, id: 'unreadable', title: '라', added_at: null, unreadable: true }
 ]
 const song: Song = {
@@ -35,10 +36,17 @@ const block: LyricsBlock = {
 }
 let listAttempts = 0
 let detailAttempts = 0
+let lyricsReads = 0
 const actions = { listPrepare: 0, detailPrepare: 0, exportPrepare: 0, rubyConfirmed: false }
 const listApi = { listSongs: async () => songs } as Api
 const errorApi = { listSongs: async () => { if (listAttempts++ === 0) throw new Error('목록 오류'); return songs } } as Api
-const detailApi = { getSong: async () => { if (detailAttempts++ === 1) throw new Error('상세 오류'); return song } } as Api
+const detailApi = {
+  getSong: async () => { if (detailAttempts++ === 1) throw new Error('상세 오류'); return song },
+  getLyricsEditor: async () => { lyricsReads += 1; return { text: '가사', language: 'ko', ruby: false, format: 'auto', blocks: [{ ruby: [] }] } },
+  parseLyrics: async () => ({ blocks: [{ number: 1, original: '가사', pronunciation: '', translation: null, ruby: [], syllables: 0, pronunciation_syllables: 0, error: null }], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }),
+  getTiming: async () => ({ blocks: [] }),
+  getWaveform: async () => ({ duration: 1, points: 1, values: [] })
+} as unknown as Api
 const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', license: '', size: 1, installed: true, supported: true }
 let exported: ExportSettings | null = null
 
@@ -101,6 +109,31 @@ const linkSnapshot = (element: HTMLButtonElement) => ({
   fontWeight: getComputedStyle(element).fontWeight,
   fontSize: getComputedStyle(element).fontSize
 })
+const stepSnapshot = () => {
+  const step = area('#detail').querySelectorAll<HTMLElement>('ol[aria-label="가사 편집 단계"] li')[1]
+  if (!step) throw new Error('루비 단계가 없습니다.')
+  return { status: step.dataset.status, text: step.textContent, ariaLabel: step.querySelector('[aria-label]')?.getAttribute('aria-label') ?? null }
+}
+const titleLayout = (width: number) => {
+  const detail = area('#detail')
+  detail.style.width = `${width}px`
+  const input = detail.querySelector<HTMLInputElement>('#song-title')
+  const container = input?.parentElement?.parentElement
+  const row = container?.parentElement
+  const save = button('#detail', '제목 저장')
+  if (!container || !row) throw new Error('제목 입력줄이 없습니다.')
+  const containerRect = container.getBoundingClientRect()
+  const rowRect = row.getBoundingClientRect()
+  const buttonRect = save.getBoundingClientRect()
+  const result = {
+    classes: [...container.classList], flex: getComputedStyle(container).flex,
+    sameLine: Math.abs(containerRect.top + containerRect.height / 2 - buttonRect.top - buttonRect.height / 2) < 1,
+    fillDifference: Math.abs(containerRect.width + buttonRect.width + parseFloat(getComputedStyle(row).columnGap) - rowRect.width),
+    inputWidth: containerRect.width
+  }
+  detail.style.width = ''
+  return result
+}
 const moveSlider = async (id: string, value: string, text: string) => {
   const slider = area('#sliders').querySelector<HTMLInputElement>(`#${id}`)
   if (!slider) throw new Error(`슬라이더가 없습니다: ${id}`)
@@ -113,7 +146,7 @@ const moveSlider = async (id: string, value: string, text: string) => {
 }
 
 async function run() {
-  await waitFor(() => document.querySelectorAll('#list tbody tr').length === 4 && document.querySelector('#list-error')?.textContent?.includes('곡 목록을 불러오지 못했습니다.') === true && document.querySelector('#detail')?.textContent?.includes('곡을 불러오지 못했습니다.') === true && document.querySelector('#list')?.textContent?.includes('준비 화면에서 받기') === true)
+  await waitFor(() => document.querySelectorAll('#list tbody tr').length === 5 && document.querySelector('#list-error')?.textContent?.includes('곡 목록을 불러오지 못했습니다.') === true && document.querySelector('#detail')?.textContent?.includes('곡을 불러오지 못했습니다.') === true && document.querySelector('#list')?.textContent?.includes('준비 화면에서 받기') === true)
   const initial = sortSnapshot()
   const dateAsc = await sort('추가한 날짜', 'ascending')
   const dateDesc = await sort('추가한 날짜', 'descending')
@@ -121,6 +154,39 @@ async function run() {
   const titleDesc = await sort('제목', 'descending')
   const titleAscAgain = await sort('제목', 'ascending')
   const dateAscAgain = await sort('추가한 날짜', 'ascending')
+
+  const makeTab = button('#detail [role="tablist"]', '만들기·내보내기')
+  const lyricsTab = button('#detail [role="tablist"]', '가사')
+  const panelId = lyricsTab.getAttribute('aria-controls')
+  const lyricsPanel = panelId ? document.getElementById(panelId) : null
+  if (!lyricsPanel) throw new Error('가사 패널이 없습니다.')
+  const beforeTab = { hidden: lyricsPanel.hidden, editorExists: Boolean(lyricsPanel.querySelector('#lyrics-text')), lyricsReads }
+  makeTab.focus()
+  makeTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  await waitFor(() => lyricsTab.getAttribute('aria-selected') === 'true' && Boolean(lyricsPanel.querySelector('#lyrics-text')) && Boolean([...lyricsPanel.querySelectorAll('button')].find((item) => item.textContent?.trim() === '타이밍으로')))
+  const keyboardSelected = document.activeElement === lyricsTab && !lyricsPanel.hidden
+  const pendingStep = stepSnapshot()
+  button('#detail', '타이밍으로').click()
+  await waitFor(() => area('#detail').querySelectorAll('ol[aria-label="가사 편집 단계"] li')[2]?.getAttribute('aria-current') === 'step')
+  const skippedStep = stepSnapshot()
+  button('#detail', '이전').click()
+  await waitFor(() => Boolean(lyricsPanel.querySelector('#lyrics-text')))
+  const textArea = lyricsPanel.querySelector<HTMLTextAreaElement>('#lyrics-text')
+  if (!textArea) throw new Error('가사 입력칸이 없습니다.')
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+  if (!setter) throw new Error('가사 입력값을 바꿀 수 없습니다.')
+  setter.call(textArea, '수정 중인 가사')
+  textArea.dispatchEvent(new Event('input', { bubbles: true }))
+  await waitFor(() => textArea.value === '수정 중인 가사')
+  makeTab.click()
+  await waitFor(() => lyricsPanel.hidden)
+  const hiddenTab = { hidden: lyricsPanel.hidden, sameEditor: lyricsPanel.querySelector('#lyrics-text') === textArea, value: textArea.value }
+  lyricsTab.click()
+  await waitFor(() => !lyricsPanel.hidden)
+  const reopenedTab = { sameEditor: lyricsPanel.querySelector('#lyrics-text') === textArea, value: textArea.value, lyricsReads }
+  makeTab.click()
+  await waitFor(() => lyricsPanel.hidden)
+  const titles = [titleLayout(700), titleLayout(360)]
 
   const listPrepare = button('#list', '준비 화면에서 받기')
   const listRetry = button('#list-error', '다시 불러오기')
@@ -136,6 +202,15 @@ async function run() {
   if (!progress) throw new Error('불확정 진행 막대가 없습니다.')
   const animationDuration = getComputedStyle(progress).animationDuration
 
+  const sliders = ['box-opacity', 'guide-level'].map((id) => {
+    const input = area('#sliders').querySelector<HTMLInputElement>(`#${id}`)
+    if (!input) throw new Error(`슬라이더가 없습니다: ${id}`)
+    return { classes: [...input.classList], width: getComputedStyle(input).width, inlineWidth: input.style.width }
+  })
+  const genderContainer = area('#sliders').querySelector('#export-gender')?.parentElement
+  if (!genderContainer) throw new Error('남녀 전환 컨테이너가 없습니다.')
+  const gender = { classes: [...genderContainer.classList], width: getComputedStyle(genderContainer).width }
+
   await moveSlider('box-opacity', '75', '75%')
   await moveSlider('guide-level', '-12.5', '-12.5 dB')
   const numericValues = [...area('#sliders').querySelectorAll<HTMLInputElement>('input[type="number"]')].map((input) => input.value)
@@ -144,7 +219,7 @@ async function run() {
 
   listPrepare.click(); detailPrepare.click(); exportPrepare.click(); rubyConfirm.click(); listRetry.click(); detailRetry.click()
   await waitFor(() => !area('#list-error').textContent?.includes('곡 목록을 불러오지 못했습니다.') && !area('#detail').textContent?.includes('곡을 불러오지 못했습니다.') && !area('#ruby').textContent?.includes('이 블록의 추정 확인'))
-  return { initial, dateAsc, dateDesc, titleAsc, titleDesc, titleAscAgain, dateAscAgain, links, actions, listAttempts, detailAttempts, animationDuration, amberColor, numericValues, exported }
+  return { initial, dateAsc, dateDesc, titleAsc, titleDesc, titleAscAgain, dateAscAgain, beforeTab, keyboardSelected, hiddenTab, reopenedTab, pendingStep, skippedStep, titles, sliders, gender, links, actions, listAttempts, detailAttempts, animationDuration, amberColor, numericValues, exported }
 }
 
 void run().then((result) => Object.assign(window, { uiTestResult: { result } })).catch((error: unknown) => Object.assign(window, { uiTestResult: { error: String(error) } }))

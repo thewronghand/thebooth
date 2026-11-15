@@ -5,7 +5,7 @@ import type { JobEventsState } from '@/lib/jobEvents'
 import { useJob } from '@/hooks/useJob'
 import { subscribeJobStream } from '@/lib/jobStream'
 import { snapshot } from './fixtures'
-import { findElement, HookHarness, type Element } from './hookHarness'
+import { findElement, HookHarness, selectTab, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({
   ...await importOriginal<typeof import('react')>(),
@@ -58,7 +58,6 @@ const button = (tree: ReactNode, name: string): Element => {
   if (!element) throw new Error(`버튼이 없습니다: ${name}`)
   return element
 }
-const click = (element: Element): void => { (element.props.onClick as () => void)() }
 const lyricsProps = (tree: ReactNode): Record<string, unknown> => {
   const element = findElement(tree, (item) => typeof item.type === 'function' && 'onChanged' in item.props && 'onMake' in item.props)
   if (!element) throw new Error('가사 편집기가 없습니다.')
@@ -137,7 +136,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     FakeEventSource.instances[0].emit('status', snapshot({ id: 'job-2', status: 'running' }))
     const getSong = vi.fn().mockResolvedValueOnce(running('job-1')).mockResolvedValueOnce(running('job-2')).mockResolvedValue(ready('job-2'))
     await mount(getSong)
-    click(button(editor!.tree, '가사'))
+    selectTab(editor!.tree, 'lyrics')
     await editor!.flush()
     FakeEventSource.instances[0].emit('done', snapshot({ id: 'job-2', status: 'done' }), '2')
     ;(lyricsProps(editor!.tree).onChanged as () => void)()
@@ -150,7 +149,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
   it('서버가 요청한 작업을 확인한 뒤 새로운 마지막 작업을 보고하면 그 작업을 구독한다', async () => {
     const getSong = vi.fn().mockResolvedValueOnce(initial).mockResolvedValueOnce(running('job-2')).mockResolvedValue(ready('job-3'))
     await mount(getSong, async () => ({ job_id: 'job-2' }))
-    click(button(editor!.tree, '가사'))
+    selectTab(editor!.tree, 'lyrics')
     await editor!.flush()
     await (lyricsProps(editor!.tree).onMake as () => Promise<void>)()
     await sync()
@@ -164,7 +163,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     const beforeCompletion = deferred<Song>()
     const getSong = vi.fn().mockResolvedValueOnce(initial).mockImplementationOnce(() => beforeCompletion.promise).mockResolvedValue(ready('job-2'))
     await mount(getSong, async () => ({ job_id: 'job-2' }))
-    click(button(editor!.tree, '가사'))
+    selectTab(editor!.tree, 'lyrics')
     await editor!.flush()
     const starting = (lyricsProps(editor!.tree).onMake as () => Promise<void>)()
     await editor!.flush()
@@ -204,7 +203,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     await mount(getSong)
     FakeEventSource.instances[0].emit('status', snapshot({ status: 'running' }))
     await editor!.flush()
-    click(button(editor!.tree, '가사'))
+    selectTab(editor!.tree, 'lyrics')
     await editor!.flush()
     expect(lyricsProps(editor!.tree).busy).toBe(true)
     await vi.advanceTimersByTimeAsync(5_000)
@@ -219,7 +218,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     const getSong = vi.fn().mockResolvedValueOnce(running('job-1')).mockResolvedValue({ ...initial, last_job: snapshot({ status: 'running' }) })
     await mount(getSong)
     FakeEventSource.instances[0].emit('status', snapshot({ status: 'running' }))
-    click(button(editor!.tree, '가사'))
+    selectTab(editor!.tree, 'lyrics')
     await editor!.flush()
     await vi.advanceTimersByTimeAsync(5_000)
     await sync()
@@ -231,7 +230,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     await mount(getSong)
     FakeEventSource.instances[0].emit('status', snapshot({ status: 'running' }))
     await editor!.flush()
-    click(button(editor!.tree, '가사'))
+    selectTab(editor!.tree, 'lyrics')
     await editor!.flush()
     const progress = findElement(editor!.tree, (element) => 'state' in element.props && 'fallback' in element.props)
     expect((progress?.props.state as JobEventsState).snapshot?.id).toBe('job-1')
@@ -273,7 +272,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     const second = deferred<Song>()
     const getSong = vi.fn().mockResolvedValueOnce(initial).mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
     await mount(getSong)
-    click(button(editor!.tree, '가사'))
+    selectTab(editor!.tree, 'lyrics')
     await editor!.flush()
     const onChanged = lyricsProps(editor!.tree).onChanged as () => void
     onChanged(); onChanged()

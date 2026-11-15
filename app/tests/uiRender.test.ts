@@ -47,6 +47,11 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
       if (typeof payload !== 'object' || payload === null || !('result' in payload)) throw new Error('테스트 결과가 없습니다.')
       const result = payload.result as {
         initial: Snapshot; dateAsc: Snapshot; dateDesc: Snapshot; titleAsc: Snapshot; titleDesc: Snapshot; titleAscAgain: Snapshot; dateAscAgain: Snapshot
+        beforeTab: { hidden: boolean; editorExists: boolean; lyricsReads: number }; keyboardSelected: boolean
+        hiddenTab: { hidden: boolean; sameEditor: boolean; value: string }; reopenedTab: { sameEditor: boolean; value: string; lyricsReads: number }
+        pendingStep: StepSnapshot; skippedStep: StepSnapshot
+        titles: { classes: string[]; flex: string; sameLine: boolean; fillDifference: number; inputWidth: number }[]
+        sliders: { classes: string[]; width: string; inlineWidth: string }[]; gender: { classes: string[]; width: string }
         links: { classes: string[]; color: string; parentColor: string; fontWeight: string; fontSize: string }[]
         actions: { listPrepare: number; detailPrepare: number; exportPrepare: number; rubyConfirmed: boolean }
         listAttempts: number; detailAttempts: number; animationDuration: string; amberColor: string
@@ -56,13 +61,36 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
         expect(snapshot.rows).toEqual(rows)
         expect(snapshot.headers.filter((header) => header.sort !== null)).toEqual([{ label, sort }])
       }
-      checkSort(result.initial, ['가', '다', '나', '라'], '추가한 날짜', 'descending')
-      checkSort(result.dateAsc, ['나', '다', '가', '라'], '추가한 날짜', 'ascending')
-      checkSort(result.dateDesc, ['가', '다', '나', '라'], '추가한 날짜', 'descending')
-      checkSort(result.titleAsc, ['가', '나', '다', '라'], '제목', 'ascending')
-      checkSort(result.titleDesc, ['라', '다', '나', '가'], '제목', 'descending')
-      checkSort(result.titleAscAgain, ['가', '나', '다', '라'], '제목', 'ascending')
-      checkSort(result.dateAscAgain, ['나', '다', '가', '라'], '추가한 날짜', 'ascending')
+      checkSort(result.initial, ['가 2', '가 10', '다', '나', '라'], '추가한 날짜', 'descending')
+      checkSort(result.dateAsc, ['나', '다', '가 10', '가 2', '라'], '추가한 날짜', 'ascending')
+      checkSort(result.dateDesc, ['가 2', '가 10', '다', '나', '라'], '추가한 날짜', 'descending')
+      checkSort(result.titleAsc, ['가 2', '가 10', '나', '다', '라'], '제목', 'ascending')
+      checkSort(result.titleDesc, ['라', '다', '나', '가 10', '가 2'], '제목', 'descending')
+      checkSort(result.titleAscAgain, ['가 2', '가 10', '나', '다', '라'], '제목', 'ascending')
+      checkSort(result.dateAscAgain, ['나', '다', '가 10', '가 2', '라'], '추가한 날짜', 'ascending')
+      expect(result.beforeTab).toEqual({ hidden: true, editorExists: false, lyricsReads: 0 })
+      expect(result.keyboardSelected).toBe(true)
+      expect(result.hiddenTab).toEqual({ hidden: true, sameEditor: true, value: '수정 중인 가사' })
+      expect(result.reopenedTab).toEqual({ sameEditor: true, value: '수정 중인 가사', lyricsReads: 1 })
+      expect(result.pendingStep).toMatchObject({ status: 'skipped-pending', ariaLabel: null })
+      expect(result.pendingStep.text).toContain('루비 확인건너뜀 예정')
+      expect(result.skippedStep).toMatchObject({ status: 'skipped', ariaLabel: null })
+      expect(result.skippedStep.text).toContain('루비 확인건너뜀')
+      for (const title of result.titles) {
+        expect(title.classes).toEqual(expect.arrayContaining(['w-full', 'min-w-0', 'flex-1']))
+        expect(title.flex).toBe('1 1 0%')
+        expect(title.sameLine).toBe(true)
+        expect(title.fillDifference).toBeLessThan(1)
+        expect(title.inputWidth).toBeGreaterThan(0)
+      }
+      for (const slider of result.sliders) {
+        expect(slider.classes).toEqual(expect.arrayContaining(['ui-slider', 'w-32']))
+        expect(slider.width).toBe('128px')
+        expect(slider.inlineWidth).toBe('')
+      }
+      expect(result.gender.classes).toEqual(expect.arrayContaining(['min-w-0', 'w-40']))
+      expect(result.gender.classes).not.toContain('w-full')
+      expect(result.gender.width).toBe('160px')
       expect(result.links).toHaveLength(6)
       for (const link of result.links) {
         expect(link.classes).toContain('focus-visible:ring-primary-fg')
@@ -95,3 +123,5 @@ interface Snapshot {
   rows: string[]
   headers: { label: string; sort: string | null }[]
 }
+
+interface StepSnapshot { status: string | undefined; text: string | null; ariaLabel: string | null }
