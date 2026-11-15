@@ -3,10 +3,6 @@ import type { SongSummary } from '@/lib/api'
 export type SongSort = { key: 'title' | 'added_at'; direction: 'asc' | 'desc' }
 export const DEFAULT_SONG_SORT: SongSort = { key: 'added_at', direction: 'desc' }
 
-export function nextSongSort(current: SongSort, key: SongSort['key']): SongSort {
-  return { key, direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc' }
-}
-
 export function sortSongs(songs: SongSummary[], sort: SongSort): SongSummary[] {
   return [...songs].sort((left, right) => {
     const a = left[sort.key]

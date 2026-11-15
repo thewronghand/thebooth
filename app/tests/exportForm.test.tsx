@@ -48,6 +48,24 @@ describe('내보내기 영상 설정', () => {
     expect(html).toContain('처리 도구 상태를 확인하는 중입니다.')
   })
 
+  it('남녀 전환의 조합 상자와 가이드 슬라이더에 이름과 단위를 연결한다', () => {
+    const withGuide: Song = { ...song, export_defaults: { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6.5, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
+    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={withGuide} setSong={() => {}} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} />)
+    const gender = html.match(/<button\b[^>]*id="export-gender"[^>]*>/)?.[0]
+    expect(gender).toContain('role="combobox"')
+    expect(gender).toContain('aria-label="남녀 전환"')
+    expect(html).not.toContain('for="export-gender"')
+    expect(html).toMatch(/<label\b[^>]*for="export-resolution"[^>]*>해상도<\/label>/)
+    expect(html).toMatch(/<label\b[^>]*for="guide-level"[^>]*>음량<\/label>/)
+    const slider = html.match(/<input\b[^>]*id="guide-level"[^>]*>/)?.[0]
+    expect(slider).toContain('type="range"')
+    expect(slider).toContain('min="-30"')
+    expect(slider).toContain('max="6"')
+    expect(slider).toContain('step="0.5"')
+    expect(slider).toContain('aria-valuetext="-6.5 dB"')
+    expect(slider).toContain('ui-slider')
+  })
+
   it('숫자를 입력하고 blur한 값이 실제 내보내기 요청에 전달된다', async () => {
     const slots: unknown[] = []
     const dependencies: unknown[][] = []
@@ -67,16 +85,16 @@ describe('내보내기 영상 설정', () => {
     try {
       const { ExportForm: StatefulExportForm } = await import('@/features/songs/ExportForm')
       const { BoxOpacityControls, BoxOpacityInput } = await import('@/features/songs/BoxOpacityInput')
-      const withBackground: Song = { ...song, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
+      const withBackground: Song = { ...song, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
       const api = createApi({ baseUrl: 'http://127.0.0.1:8000', token: 'test' })
       const render = (currentSong = withBackground) => {
         cursor = 0
         return StatefulExportForm({ api, song: currentSong, setSong: () => {}, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: (form) => { void api.exportSong(currentSong.id, form) } })
       }
-      function find(value: unknown, predicate: (element: ReactElement<{ children?: unknown; onClick?: () => void }>) => boolean): ReactElement<{ children?: unknown; onClick?: () => void }> | undefined {
+      function find(value: unknown, predicate: (element: ReactElement<{ children?: unknown; onClick?: () => void; id?: string; onValueChange?: (value: number) => void; value?: number }>) => boolean): ReactElement<{ children?: unknown; onClick?: () => void; id?: string; onValueChange?: (value: number) => void; value?: number }> | undefined {
         if (Array.isArray(value)) {
           for (const child of value) { const found = find(child, predicate); if (found) return found }
-        } else if (isValidElement<{ children?: unknown; onClick?: () => void }>(value)) {
+        } else if (isValidElement<{ children?: unknown; onClick?: () => void; id?: string; onValueChange?: (value: number) => void; value?: number }>(value)) {
           if (predicate(value)) return value
           return find(value.props.children, predicate)
         }
@@ -104,13 +122,17 @@ describe('내보내기 영상 설정', () => {
       input().onChange({ target: { value: '50' } })
       input().onBlur({ currentTarget: { value: '50' } })
       expect([input().value, parts()[1].props.value]).toEqual(['50', 50])
+      const slider = find(render(), (child) => child.props.id === 'guide-level')
+      expect(slider?.props.onValueChange).toBeTypeOf('function')
+      slider?.props.onValueChange?.(-12.5)
+      expect(find(render(), (child) => child.props.id === 'guide-level')?.props.value).toBe(-12.5)
       const button = find(render(), (child) => child.props.children === '내보내기' && typeof child.props.onClick === 'function')
       expect(button).toBeDefined()
       button!.props.onClick!()
       await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledOnce())
       const [, request] = fetchSpy.mock.calls[0] as unknown as [URL, RequestInit]
       const body: unknown = JSON.parse(String(request.body))
-      expect(body).toMatchObject({ resolution: '1280x720', box_opacity: 50 })
+      expect(body).toMatchObject({ resolution: '1280x720', box_opacity: 50, guide: true, guide_level_db: -12.5 })
       expect(body).not.toHaveProperty('box')
     } finally {
       vi.unstubAllGlobals()

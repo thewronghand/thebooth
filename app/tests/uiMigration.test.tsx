@@ -23,12 +23,15 @@ describe('진행률과 가사 단계 표시', () => {
     expect(renderToStaticMarkup(<ProgressBar value={-1} label="진행률" />)).toContain('aria-valuenow="0"')
   })
 
-  it('불확정 진행률은 현재 값 없이 기존 애니메이션을 유지한다', () => {
+  it('불확정 진행률은 이름이 있는 진행 막대를 현재 값 없이 표시한다', () => {
     const html = renderToStaticMarkup(<ProgressBar value={null} label="처리 진행률" />)
+    expect(html).toContain('role="progressbar"')
     expect(html).toContain('aria-label="처리 진행률"')
     expect(html).not.toContain('aria-valuenow')
+    expect(html).not.toContain('aria-valuemin')
+    expect(html).not.toContain('aria-valuemax')
     expect(html).toContain('progress-indeterminate')
-    expect(html).toContain('width:35%')
+    expect(html).not.toContain('width:35%')
   })
 
   it('결정형과 불확정 막대는 같은 높이와 트랙·채움 색을 쓴다', () => {
@@ -40,7 +43,7 @@ describe('진행률과 가사 단계 표시', () => {
     for (const value of [null, 0.5]) {
       const [track, fill] = classes(value)
       expect(track).toEqual(expect.arrayContaining(['h-2.5', 'bg-bg-subtle']))
-      expect(fill).toContain('bg-primary')
+      expect(fill).toContain('bg-primary-fg')
     }
   })
 
