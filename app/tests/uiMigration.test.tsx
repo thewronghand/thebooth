@@ -51,6 +51,7 @@ describe('진행률과 가사 단계 표시', () => {
     const html = renderToStaticMarkup(<LyricsEditor api={{} as Api} song={song} busy={false} visible onSaved={() => {}} onMake={async () => {}} onChanged={() => {}} />)
     expect(html).toMatch(/<ol\b[^>]*aria-label="가사 편집 단계"/)
     expect(html).toMatch(/<li\b[^>]*aria-current="step"[^>]*>[\s\S]*?붙여넣기/)
-    expect(html).toContain('루비 확인 (건너뜀)')
+    expect(html).toMatch(/<li\b[^>]*data-status="skipped-pending"[^>]*>[\s\S]*?루비 확인[\s\S]*?건너뜀 예정/)
+    expect(html).not.toContain('루비 확인 (건너뜀)')
   })
 })

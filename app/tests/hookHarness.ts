@@ -114,7 +114,22 @@ export function findElement(node: ReactNode, predicate: (element: Element) => bo
   } else if (typeof node === 'object' && node !== null && 'type' in node && 'props' in node) {
     const element = node as Element
     if (predicate(element)) return element
-    return findElement(element.props.children as ReactNode, predicate)
+    const child = findElement(element.props.children as ReactNode, predicate)
+    if (child) return child
+    // Tabs처럼 items[].content로 자식을 받는 컴포넌트도 안까지 찾는다
+    if (Array.isArray(element.props.items)) {
+      for (const item of element.props.items as unknown[]) {
+        if (typeof item !== 'object' || item === null || !('content' in item)) continue
+        const found = findElement(item.content as ReactNode, predicate)
+        if (found) return found
+      }
+    }
   }
   return undefined
+}
+
+export function selectTab(node: ReactNode, value: 'make' | 'lyrics'): void {
+  const tabs = findElement(node, (element) => element.props['aria-label'] === '곡 상세' && Array.isArray(element.props.items))
+  if (!tabs || typeof tabs.props.onValueChange !== 'function') throw new Error('곡 상세 탭이 없습니다.')
+  ;(tabs.props.onValueChange as (value: 'make' | 'lyrics') => void)(value)
 }

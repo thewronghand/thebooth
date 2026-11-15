@@ -108,8 +108,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onChan
   return <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
     {dialog}
     <h2 className="text-xl font-bold">가사</h2>
-    {/* 0.5.0 Stepper의 skipped는 지난 단계에만 붙으므로 라벨로 건너뜀을 미리 알리고, 생략 표시를 해제해 좁은 화면에서도 보여 준다. */}
-    <Stepper aria-label="가사 편집 단계" className="[&_.truncate]:whitespace-normal [&_.truncate]:overflow-visible" currentStep={step} steps={[{ id: 'paste', label: '붙여넣기' }, { id: 'ruby', label: rubyStep ? '루비 확인' : '루비 확인 (건너뜀)' }, { id: 'timing', label: '타이밍' }]} />
+    <Stepper aria-label="가사 편집 단계" currentStep={step} steps={[{ id: 'paste', label: '붙여넣기' }, { id: 'ruby', label: '루비 확인', skipped: !rubyStep }, { id: 'timing', label: '타이밍' }]} />
     {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700" role="alert">{error}</p>}
     {!loaded ? <p className="text-sm text-slate-500">가사를 불러오는 중…</p> : step === 0 ? <>
       <div className="flex flex-wrap gap-4"><div className="w-full max-w-xs"><label htmlFor="lyrics-language" className="text-sm font-semibold">가사 언어</label><Select id="lyrics-language" variant="box" value={language} options={[{ value: 'ja', label: '일본어' }, { value: 'ko', label: '한국어' }, { value: 'en', label: '영어' }, { value: 'zh', label: '중국어' }]} onChange={(value) => { if (value !== language) { setParsed(null); setLanguage(value); if (value !== 'ja') { setRuby(false); setFormat('auto') } } }} /></div>
