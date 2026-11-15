@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import { Checkbox, Modal, Textarea } from '@thewrong/ui'
 import type { Api, ParsedLyrics, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -23,7 +24,7 @@ const parsed: ParsedLyrics = {
 }
 const button = (tree: ReactNode, name: string): Element | undefined => findElement(tree, (element) => element.props.children === name && typeof element.props.onClick === 'function')
 const input = (tree: ReactNode): Element => {
-  const element = findElement(tree, (item) => item.type === 'textarea' && item.props.id === 'lyrics-text')
+  const element = findElement(tree, (item) => item.type === Textarea && item.props.id === 'lyrics-text')
   if (!element) throw new Error('가사 입력란이 없습니다.')
   return element
 }
@@ -46,7 +47,7 @@ beforeEach(() => {
     parseLyrics: vi.fn().mockResolvedValue(parsed),
     saveLyricsEditor: save
   } as unknown as Api
-  harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+  harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
 })
 afterEach(() => { harness?.unmount(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
@@ -67,6 +68,43 @@ async function saveLyrics(): Promise<void> {
 }
 
 describe('가사 저장과 dirty 상태', () => {
+  it('저장하고 정렬을 기다리는 동안 이전 지우기 콜백으로 확인을 열지 않는다', async () => {
+    let finish!: (value: Song) => void
+    save.mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve }))
+    await harness!.flush()
+    await typeLyrics('')
+    const previousClear = button(harness!.tree, '저장된 가사 지우기')!
+    await typeLyrics('새 가사')
+    ;(button(harness!.tree, '저장하고 정렬')!.props.onClick as () => void)()
+    await harness!.flush()
+    expect(save).toHaveBeenCalledOnce()
+    ;(previousClear.props.onClick as () => void)()
+    await harness!.flush()
+    expect(findElement(harness!.tree, (item) => item.type === Modal)?.props.isOpen).toBe(false)
+    expect(save).toHaveBeenCalledOnce()
+    expect(save.mock.calls[0][1]).toMatchObject({ text: '새 가사' })
+    finish(song)
+    await harness!.flush()
+    await typeLyrics('')
+    ;(button(harness!.tree, '저장된 가사 지우기')!.props.onClick as () => void)()
+    await harness!.flush()
+    expect(findElement(harness!.tree, (item) => item.type === Modal)?.props.isOpen).toBe(true)
+  })
+
+  it('지우기 확인 중에는 이전 저장 콜백이 저장을 시작하지 않는다', async () => {
+    await harness!.flush()
+    await typeLyrics('새 가사')
+    const previousSave = button(harness!.tree, '저장하고 정렬')!
+    await typeLyrics('')
+    ;(button(harness!.tree, '저장된 가사 지우기')!.props.onClick as () => void)()
+    await harness!.flush()
+    expect(findElement(harness!.tree, (item) => item.type === Modal)?.props.isOpen).toBe(true)
+    ;(previousSave.props.onClick as () => void)()
+    await harness!.flush()
+    expect(save).not.toHaveBeenCalled()
+    expect(findElement(harness!.tree, (item) => item.type === Modal)?.props.isOpen).toBe(true)
+  })
+
   it('저장한 본문을 바꾸지 않았고 서버 정렬이 완료되면 타이밍으로 이동할 수 있다', async () => {
     await harness!.flush()
     await typeLyrics('새 가사')
@@ -112,7 +150,7 @@ describe('가사 저장과 dirty 상태', () => {
       parseLyrics: vi.fn().mockResolvedValue(japanese),
       saveLyricsEditor: vi.fn().mockResolvedValue(currentSong)
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
@@ -133,7 +171,7 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '현재 가사', language: 'ko', ruby: false, format: 'auto', blocks }),
       parseLyrics: vi.fn().mockResolvedValue(parsed)
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
@@ -154,7 +192,7 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '星\nhoshi', language: 'ja', ruby: false, format: 'three_line', blocks: [{ ruby: [] }] }),
       parseLyrics, saveLyricsEditor
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
@@ -185,12 +223,12 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [2] }] }),
       parseLyrics
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
     const summary = () => findElement(harness!.tree, (element) => element.type === 'p' && Array.isArray(element.props.children) && element.props.children.includes('자동: '))
-    const rubyInput = () => findElement(harness!.tree, (element) => element.type === 'input' && element.props.type === 'checkbox')
+    const rubyInput = () => findElement(harness!.tree, (element) => element.type === Checkbox.Line)
     expect(summary()).toBeDefined()
     expect(rubyInput()?.props.checked).toBe(true)
     ;(byId(harness.tree, 'lyrics-format').props.onChange as (value: string) => void)('lines')
@@ -236,7 +274,7 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [2] }] }),
       parseLyrics
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
@@ -245,7 +283,7 @@ describe('가사 저장과 dirty 상태', () => {
     await harness.flush()
     expect(parseLyrics).toHaveBeenLastCalledWith('星\n空', 'ja', false, 'auto')
     await typeLyrics('星ほし\n호시')
-    const rubyInput = findElement(harness.tree, (element) => element.type === 'input' && element.props.type === 'checkbox')
+    const rubyInput = findElement(harness.tree, (element) => element.type === Checkbox.Line)
     expect(rubyInput?.props.checked).toBe(false)
   })
 })

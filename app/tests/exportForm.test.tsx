@@ -33,10 +33,19 @@ describe('내보내기 영상 설정', () => {
     expect(html).toContain('사진.png')
     expect(html).toContain('aria-label="지우기" title="지우기"')
     expect(html).toContain('aria-label="원키 삭제" title="원키 삭제"')
-    expect(html).toMatch(/type="checkbox" checked=""\/>자막 박스/)
+    const boxLabel = html.match(/<label\b[^>]*>(?:(?!<\/label>)[\s\S])*자막 박스<\/label>/)?.[0]
+    expect(boxLabel).toMatch(/<input\b[^>]*type="checkbox"[^>]*checked=""/)
     const trigger = html.match(/<button\b[^>]*\bid="export-resolution"[^>]*>/)?.[0]
     expect(trigger).toContain('role="combobox"')
     expect(trigger).not.toContain('disabled')
+  })
+
+  it('MP4를 사용할 수 없으면 같은 이름의 체크박스를 비활성화한다', () => {
+    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={song} setSong={() => {}} models={null} busy={false} onPrepare={() => {}} onExport={() => {}} />)
+    const label = html.match(/<label\b[^>]*>(?:(?!<\/label>)[\s\S])*MP4<\/label>/)?.[0]
+    expect(label).toMatch(/<input\b[^>]*type="checkbox"[^>]*disabled=""/)
+    expect(label).toContain('peer-disabled:opacity-50')
+    expect(html).toContain('처리 도구 상태를 확인하는 중입니다.')
   })
 
   it('숫자를 입력하고 blur한 값이 실제 내보내기 요청에 전달된다', async () => {

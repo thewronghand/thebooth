@@ -1,5 +1,6 @@
-import { AnimatedHeight, Button, Modal, Select, type SelectOption } from '@thewrong/ui'
+import { AnimatedHeight, Button, Checkbox, Input, Modal, Radio, Select, type SelectOption } from '@thewrong/ui'
 import { useRef, useState } from 'react'
+import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { errorMessage, type Api, type Model, type Song } from '@/lib/api'
 import { useModels } from '@/lib/modelsContext'
 import { previousRegularModel } from './songLogic'
@@ -16,7 +17,6 @@ interface Props {
   onSaved: (song: Song) => void
 }
 
-const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50'
 const karaokeModel = 'melband-roformer-karaoke'
 
 function modelOptions(models: Model[] | null, selected: string): SelectOption[] {
@@ -86,16 +86,16 @@ export function SongSetupModal({ api, song, sourcePath = '', isOpen, onClose, on
         <div className="space-y-2"><p className="text-sm font-semibold">원곡 파일</p>
           <div className="flex items-center gap-2"><p className="min-w-0 flex-1 break-all text-sm text-slate-600">{song ? song.source.original_name : form.sourcePath || '선택한 파일이 없습니다.'}</p>{!song && <Button size="small" variant="secondary" appearance="outlined" onClick={() => void choose()}>{form.sourcePath ? '변경' : '파일 선택'}</Button>}</div>
         </div>
-        {!song && <label className="block space-y-2"><span className="text-sm font-semibold">제목</span><input className={`${control} w-full`} value={form.title} onChange={(event) => { setTitleEdited(true); setForm((current) => ({ ...current, title: event.target.value })) }} /></label>}
+        {!song && <div className="space-y-2"><label htmlFor="setup-title" className="block text-sm font-semibold">제목</label><Input id="setup-title" variant="box" value={form.title} onChange={(event) => { setTitleEdited(true); setForm((current) => ({ ...current, title: event.target.value })) }} /></div>}
         <div className="space-y-3"><Select id="setup-model" variant="box" label="분리 모델" labelOption="sustain" value={form.modelId} disabled={busy || form.modelId === karaokeModel || !models} options={modelOptions(models, form.modelId)} onChange={(next) => {
           setPreviousModel(previousRegularModel(form.modelId, next, previousModel))
           setForm((current) => ({ ...current, modelId: next }))
-        }} /><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.modelId === karaokeModel} onChange={(event) => {
+        }} /><label className="flex items-center gap-2 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.modelId === karaokeModel} onChange={(event) => {
           const checked = event.target.checked
           if (checked) setPreviousModel(form.modelId)
           setForm((current) => ({ ...current, modelId: checked ? karaokeModel : previousModel }))
         }} />가라오케 모드</label><p className="text-xs text-slate-500">가라오케 모드는 리드 보컬만 빼고 코러스는 남깁니다.</p></div>
-        <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer text-sm font-semibold">고급 · 음높이 추출기</summary><div className="mt-3 flex gap-4 text-sm"><label><input type="radio" name="setup-extractor" checked={form.pitchExtractor === 'fcpe'} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'fcpe' }))} /> FCPE</label><label><input type="radio" name="setup-extractor" checked={form.pitchExtractor === 'rmvpe'} disabled={!available('rmvpe')} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'rmvpe' }))} /> RMVPE{!available('rmvpe') && ' (미설치)'}</label></div></details>
+        <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer text-sm font-semibold">고급 · 음높이 추출기</summary><fieldset className="mt-3 text-sm"><legend className="sr-only">음높이 추출기</legend><Radio.Group className="flex flex-wrap gap-4"><Radio.Item name="setup-extractor" value="fcpe" checked={form.pitchExtractor === 'fcpe'} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'fcpe' }))}>FCPE</Radio.Item><Radio.Item name="setup-extractor" value="rmvpe" checked={form.pitchExtractor === 'rmvpe'} disabled={!available('rmvpe')} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'rmvpe' }))}>RMVPE{!available('rmvpe') && ' (미설치)'}</Radio.Item></Radio.Group></fieldset></details>
         {(!models || Boolean(missingModels?.length)) && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{models ? `필요한 모델을 받아 주세요: ${missingModels?.join(', ')}.` : modelsError ?? '모델 상태를 확인하는 중입니다.'} <button type="button" className="font-semibold underline" onClick={onPrepare}>준비 화면</button></p>}
         {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700" role="alert">{error}</p>}
       </fieldset>

@@ -1,5 +1,6 @@
 import { Table, type TableColumn } from '@thewrong/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useConfirm } from '@/components/useConfirm'
 import { useJob } from '@/hooks/useJob'
 import { errorMessage, type Api, type SongSummary } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
@@ -32,6 +33,8 @@ export function SongList({ api, onOpen, onPrepare }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [sort, setSort] = useState<SongSort>(DEFAULT_SONG_SORT)
+  const { confirm, cancel, dialog } = useConfirm()
+  const removeTarget = useRef<string | null>(null)
   const { models } = useModels()
   const refresh = useCallback(async () => {
     try { setSongs(await api.listSongs()); setError(null) }
@@ -42,15 +45,22 @@ export function SongList({ api, onOpen, onPrepare }: Props) {
     void api.listSongs().then((items) => { if (active) setSongs(items) }).catch((reason: unknown) => { if (active) setError(errorMessage(reason, '곡 목록을 불러오지 못했습니다.')) })
     return () => { active = false }
   }, [api])
+  useEffect(() => { cancel() }, [api, cancel])
+  useEffect(() => {
+    if (removeTarget.current && songs && !songs.some((song) => song.id === removeTarget.current && song.unreadable)) cancel()
+  }, [songs, cancel])
   async function remove(song: SongSummary): Promise<void> {
-    if (!window.confirm('이 곡을 삭제할까요? 되살리려면 휴지통에서 꺼내야 합니다.')) return
-    setError(null); setNotice(null)
+    if (removeTarget.current) return
+    removeTarget.current = song.id
     try {
+      if (!await confirm({ title: '곡 삭제', message: '이 곡을 삭제할까요? 되살리려면 휴지통에서 꺼내야 합니다.', action: '삭제' })) return
+      setError(null); setNotice(null)
       await api.deleteSong(song.id)
       try { await window.thebooth.trashSong(song.id) }
       catch { setNotice('곡은 목록에서 빠졌지만 휴지통에 보내지 못했습니다.') }
       await refresh()
     } catch (reason) { setError(errorMessage(reason, '곡을 삭제하지 못했습니다.')) }
+    finally { removeTarget.current = null }
   }
   function sortHeader(label: string, key: SongSort['key']) {
     const active = sort.key === key
@@ -63,6 +73,7 @@ export function SongList({ api, onOpen, onPrepare }: Props) {
     { key: 'added_at', header: sortHeader('추가한 날짜', 'added_at'), width: 150, minWidth: 130, accessor: (song) => song.added_at ? new Date(song.added_at).toLocaleDateString('ko-KR') : '—' }
   ]
   return <section className="mt-8 space-y-5">
+    {dialog}
     <div><h2 className="text-2xl font-bold">곡 보관함</h2><p className="mt-2 text-sm text-slate-600">음원 파일을 끌어다 놓거나 추가 버튼을 눌러 곡을 보관하세요.</p></div>
     {models && !models.some((model) => model.id === 'htdemucs' && model.installed && model.supported) && <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">기본 분리 모델이 없습니다. <button type="button" className="font-semibold underline" onClick={onPrepare}>준비 화면에서 받기</button></div>}
     {notice && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{notice}</p>}

@@ -1,5 +1,6 @@
-import { Button } from '@thewrong/ui'
+import { Button, Input } from '@thewrong/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useConfirm } from '@/components/useConfirm'
 import { useJob } from '@/hooks/useJob'
 import { errorMessage, type Api, type ExportSettings, type Song, type Variant } from '@/lib/api'
 import { isTerminal } from '@/lib/jobEvents'
@@ -12,7 +13,6 @@ import { SongSetupModal } from './SongSetupModal'
 import { currentJobId, missingMakeModels } from './songLogic'
 
 interface Props { api: Api; id: string; visible: boolean; onBack: () => void; onPrepare: () => void; onDeleted: (notice: string | null) => void }
-const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50'
 const statusLabel = { none: '없음', ready: '완료', stale: '다시 필요' } as const
 
 export function SongDetail({ api, id, visible, onBack, onPrepare, onDeleted }: Props) {
@@ -60,6 +60,8 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const completed = useRef<Set<string>>(new Set())
+  const removeRequest = useRef(false)
+  const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
   const refreshSong = useCallback(async () => {
     const value = await refresh()
     if (value) setRequestedJob((requested) => requested && (value.job?.job_id === requested || value.last_job?.id === requested) ? null : requested)
@@ -91,6 +93,10 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
   const active = pending || Boolean(song.job)
   const missingModel = missingMakeModels(song, models)
   const needsWork = song.status.separation !== 'ready' || song.status.notes !== 'ready' || (song.has_lyrics && song.status.alignment !== 'ready')
+  useEffect(() => {
+    if (!visible || active || tab !== 'make') cancelConfirmation()
+  }, [visible, active, tab, cancelConfirmation])
+  useEffect(() => { cancelConfirmation() }, [api, cancelConfirmation])
 
   async function update(body: { title?: string; make_settings?: Partial<Song['make_settings']> }): Promise<boolean> {
     setError(null); setPending(true)
@@ -115,18 +121,22 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
     catch (reason) { setError(errorMessage(reason, '취소를 요청하지 못했습니다.')) }
   }
   async function remove(): Promise<void> {
-    if (!window.confirm('이 곡을 삭제할까요? 되살리려면 휴지통에서 꺼내야 합니다.')) return
-    setPending(true); setError(null)
+    if (removeRequest.current || active || !visible) return
+    removeRequest.current = true
     try {
+      if (!await confirm({ title: '곡 삭제', message: '이 곡을 삭제할까요? 되살리려면 휴지통에서 꺼내야 합니다.', action: '삭제' })) return
+      setPending(true); setError(null)
       await api.deleteSong(song.id)
       try { await window.thebooth.trashSong(song.id); onDeleted(null) }
       catch { onDeleted('곡은 목록에서 빠졌지만 휴지통에 보내지 못했습니다.') }
     } catch (reason) { setError(errorMessage(reason, '곡을 삭제하지 못했습니다.')); setPending(false) }
+    finally { removeRequest.current = false }
   }
 
   return <div className="mt-8 space-y-6">
+    {dialog}
     <Button variant="secondary" appearance="outlined" onClick={onBack}>목록으로</Button>
-    <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6"><div className="flex flex-wrap items-center gap-2"><label htmlFor="song-title" className="sr-only">곡 제목</label><input id="song-title" className={`${control} min-w-0 flex-1 text-lg font-bold`} value={title} onChange={(event) => setTitle(event.target.value)} /><Button size="small" variant="secondary" appearance="outlined" disabled={pending || !title.trim() || title.trim() === song.title} onClick={() => void update({ title: title.trim() })}>제목 저장</Button></div><p className="break-all text-sm text-slate-500">원곡: {song.source.original_name}</p></section>
+    <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6"><div className="flex flex-wrap items-center gap-2"><label htmlFor="song-title" className="sr-only">곡 제목</label><Input id="song-title" variant="box" containerProps={{ className: 'min-w-0 flex-1' }} className="[&_input]:text-lg [&_input]:font-bold" value={title} onChange={(event) => setTitle(event.target.value)} /><Button size="small" variant="secondary" appearance="outlined" disabled={pending || !title.trim() || title.trim() === song.title} onClick={() => void update({ title: title.trim() })}>제목 저장</Button></div><p className="break-all text-sm text-slate-500">원곡: {song.source.original_name}</p></section>
     {error && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700" role="alert">{error}</p>}
     <div role="tablist" aria-label="곡 상세" className="flex gap-2 border-b border-slate-200"><button type="button" role="tab" id="song-make-tab" aria-controls="song-make-panel" aria-selected={tab === 'make'} className={`px-4 py-2 text-sm ${tab === 'make' ? 'border-b-2 border-indigo-700 font-bold text-indigo-700' : 'text-slate-600'}`} onClick={() => setTab('make')}>만들기·내보내기</button><button type="button" role="tab" id="song-lyrics-tab" aria-controls="song-lyrics-panel" aria-selected={tab === 'lyrics'} className={`px-4 py-2 text-sm ${tab === 'lyrics' ? 'border-b-2 border-indigo-700 font-bold text-indigo-700' : 'text-slate-600'}`} onClick={() => { setLyricsOpened(true); setTab('lyrics') }}>가사</button></div>
     <div id="song-make-panel" role="tabpanel" aria-labelledby="song-make-tab" hidden={tab !== 'make'} className="space-y-6">
@@ -140,7 +150,7 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
     {jobId && jobKind === 'export' && <SongJobProgress state={displayedJob} fallback={snapshot} variants={requestedVariants ?? song.export_defaults?.variants ?? []} onCancel={() => void cancel()} />}
     <div><IconAction label="곡 삭제" icon="trash" danger disabled={Boolean(active)} onClick={() => void remove()} /></div>
     </div>
-    <div id="song-lyrics-panel" role="tabpanel" aria-labelledby="song-lyrics-tab" hidden={tab !== 'lyrics'} className="space-y-4">{lyricsOpened && <LyricsEditor api={api} song={song} busy={Boolean(active)} onSaved={setSong} onMake={() => start('make')} onChanged={() => void refreshSong()} />}{jobId && jobKind === 'make' && <SongJobProgress state={displayedJob} fallback={snapshot} onCancel={() => void cancel()} />}</div>
+    <div id="song-lyrics-panel" role="tabpanel" aria-labelledby="song-lyrics-tab" hidden={tab !== 'lyrics'} className="space-y-4">{lyricsOpened && <LyricsEditor api={api} song={song} busy={Boolean(active)} visible={visible && tab === 'lyrics'} onSaved={setSong} onMake={() => start('make')} onChanged={() => void refreshSong()} />}{jobId && jobKind === 'make' && <SongJobProgress state={displayedJob} fallback={snapshot} onCancel={() => void cancel()} />}</div>
     {settingsOpen && <SongSetupModal api={api} song={song} isOpen={visible} onClose={() => setSettingsOpen(false)} onPrepare={onPrepare} onCreated={() => {}} onSaved={setSong} />}
   </div>
 }

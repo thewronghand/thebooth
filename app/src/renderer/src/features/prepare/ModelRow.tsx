@@ -1,4 +1,4 @@
-import { Button } from '@thewrong/ui'
+import { Badge, Button } from '@thewrong/ui'
 import { useEffect, useRef, useState } from 'react'
 import { ProgressBar } from '@/components/ProgressBar'
 import { useJob } from '@/hooks/useJob'
@@ -68,7 +68,7 @@ export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Pr
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="break-all text-base font-semibold">{model.id}</h3>
-            <span className="rounded-full bg-indigo-50 px-2 py-1 text-xs font-medium text-indigo-700">{purposeLabel(model.purpose)}</span>
+            <Badge size="small" variant="weak" color="primary">{purposeLabel(model.purpose)}</Badge>
           </div>
           <p className="mt-2 text-sm text-slate-600">{model.description}</p>
           <p className="mt-3 text-xs text-slate-500">{formatSize(model.size)} · 라이선스: {model.license}</p>
