@@ -49,7 +49,7 @@ describe('진행률과 가사 단계 표시', () => {
 
   it('가사 단계의 이름, 현재 단계와 건너뛰기를 보조기술에 노출한다', () => {
     const html = renderToStaticMarkup(<LyricsEditor api={{} as Api} song={song} busy={false} visible onSaved={() => {}} onMake={async () => {}} onChanged={() => {}} />)
-    expect(html).toContain('role="group" aria-label="가사 편집 단계"')
+    expect(html).toMatch(/<ol\b[^>]*aria-label="가사 편집 단계"/)
     expect(html).toMatch(/<li\b[^>]*aria-current="step"[^>]*>[\s\S]*?붙여넣기/)
     expect(html).toContain('루비 확인 (건너뜀)')
   })

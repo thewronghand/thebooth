@@ -119,6 +119,21 @@ async function expectCancelled(execute: ReturnType<typeof vi.fn>): Promise<void>
   expect(execute).not.toHaveBeenCalled()
 }
 
+describe('확인 창의 첫 포커스와 본문 연결', () => {
+  it('열면 취소 버튼에 먼저 포커스하고 본문을 대화상자 설명으로 연결한다', async () => {
+    await open(vi.fn())
+    const view = findElement(host!.tree, (item) => item.type === Modal)!
+    const cancelButton = findElement(renderedModal!.tree, (item: Element) => item.props.children === '취소')!
+    expect(view.props.initialFocus).toBeDefined()
+    expect(view.props.initialFocus).toBe(cancelButton.props.ref)
+    const message = findElement(renderedModal!.tree, (item: Element) => item.props.children === '삭제할까요?')!
+    expect(message.props.id).toEqual(expect.any(String))
+    expect(view.props.describedBy).toBe(message.props.id)
+    const dialog = findElement(renderedModal!.tree, (item: Element) => item.props.role === 'dialog')!
+    expect(dialog.props['aria-describedby']).toBe(message.props.id)
+  })
+})
+
 describe('라이브러리 모달 닫기 이벤트', () => {
   it('ESC 키를 누르면 확인을 취소하고 동작하지 않는다', async () => {
     const execute = vi.fn()

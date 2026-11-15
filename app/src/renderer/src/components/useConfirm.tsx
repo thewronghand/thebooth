@@ -1,5 +1,5 @@
 import { Button, Modal } from '@thewrong/ui'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 
 interface Confirmation {
   title: string
@@ -14,6 +14,8 @@ export function useConfirm() {
   const mounted = useRef(true)
   const generation = useRef(0)
   const resolve = useRef<((confirmed: boolean) => void) | null>(null)
+  const cancelButton = useRef<HTMLButtonElement>(null)
+  const messageId = useId()
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false; resolve.current?.(false); resolve.current = null }
@@ -37,9 +39,9 @@ export function useConfirm() {
   }, [])
 
   const dialog = <div className="contents" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { event.preventDefault(); event.stopPropagation() }}>
-    <Modal isOpen={isOpen} onClose={cancel} title={content?.title} widthPx={440}
-      footer={<div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4"><Button type="button" variant="secondary" appearance="outlined" onClick={cancel}>취소</Button><Button type="button" variant="danger" onClick={() => settle(true)}>{content?.action}</Button></div>}>
-      <p className="px-5 pb-5 text-sm">{content?.message}</p>
+    <Modal isOpen={isOpen} onClose={cancel} title={content?.title} widthPx={440} initialFocus={cancelButton} describedBy={messageId}
+      footer={<div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4"><Button ref={cancelButton} type="button" variant="secondary" appearance="outlined" onClick={cancel}>취소</Button><Button type="button" variant="danger" onClick={() => settle(true)}>{content?.action}</Button></div>}>
+      <p id={messageId} className="px-5 pb-5 text-sm">{content?.message}</p>
     </Modal>
   </div>
 
