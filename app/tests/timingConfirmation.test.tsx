@@ -85,14 +85,18 @@ describe('타이밍 이동 확인', () => {
     expect(current(harness!.tree)).toContain('첫 블록')
   })
 
-  it('작업 중 수정이 있으면 이동 확인을 열지 않는다', async () => {
+  it('작업 중에도 수정이 있으면 이동 확인을 열고, 버리면 이동한다', async () => {
     busy = true
     await mount()
     await edit()
     click(button(harness!.tree, '다음 블록'))
     await harness!.flush()
-    expect(confirmations).not.toHaveBeenCalled()
+    expect(confirmations).toHaveBeenCalledTimes(1)
+    expect(modal(harness!.tree).props.isOpen).toBe(true)
     expect(current(harness!.tree)).toContain('첫 블록')
+    click(button(modal(harness!.tree).props.footer as ReactNode, '버리고 이동'))
+    await harness!.flush()
+    expect(current(harness!.tree)).toContain('둘째 블록')
   })
 
   it('작업 중에도 수정이 없으면 이전·다음 버튼과 목록으로 이동한다', async () => {

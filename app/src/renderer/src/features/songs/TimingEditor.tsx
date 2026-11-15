@@ -53,7 +53,7 @@ export function TimingEditor({ api, songId, busy, visible, onChanged }: Props) {
   }, [playing, block])
 
   async function choose(next: number): Promise<void> {
-    if (!rows || pending || !visible || choosing.current || next < 0 || next >= rows.length || next === index || (dirty && busy)) return
+    if (!rows || pending || !visible || choosing.current || next < 0 || next >= rows.length || next === index) return
     choosing.current = true
     try {
       if (dirty && !await confirm({ title: '타이밍 버리기', message: '저장하지 않은 타이밍을 버리고 다른 블록으로 이동할까요?', action: '버리고 이동' })) return
