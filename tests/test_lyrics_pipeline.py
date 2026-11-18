@@ -28,7 +28,8 @@ def test_pipeline_writes_ass_renders_mp3_and_reuses_alignment(tmp_path: Path) ->
     separator, aligner = FakeSeparator(), FakeAligner()
     calls: list[tuple[Path, Path, Path]] = []
 
-    def render(ass: Path, audio_path: Path, video_path: Path) -> None:
+    def render(ass: Path | None, audio_path: Path, video_path: Path) -> None:
+        assert ass is not None
         calls.append((ass, audio_path, video_path))
         assert ass.is_file() and audio_path.is_file()
         video_path.write_bytes(b"fake mp4")

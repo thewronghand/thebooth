@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 import torch
 
-from tests.test_pipeline import FakeSeparator, _song
 from thebooth import align, audio, models, paths, pipeline
 
 
@@ -93,6 +92,33 @@ def test_alignment_result_line_count(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     run, _ = align.aligner_for(tmp_path)
     with pytest.raises(ValueError, match="줄 수"):
         run(np.zeros((2, audio.SAMPLE_RATE), dtype=np.float32), ["そら"], "ja")
+
+
+def test_alignment_none_with_failure_warning_remains_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Model:
+        def set_alignment_heads(self, _heads: bytes) -> None:
+            pass
+
+        def to(self, _device: str) -> "Model":
+            return self
+
+        def align(self, *_args: object, **_kwargs: object) -> None:
+            warnings.warn("Failed to align text. secret-word", stacklevel=1)
+            return None
+
+    stable = types.ModuleType("stable_whisper")
+    stable.load_model = lambda *_args, **_kwargs: Model()  # type: ignore[attr-defined]
+    whisper = types.ModuleType("whisper")
+    whisper._ALIGNMENT_HEADS = {"large-v3": b"heads"}  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "stable_whisper", stable)
+    monkeypatch.setitem(sys.modules, "whisper", whisper)
+    monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
+    run, _ = align.aligner_for(tmp_path)
+    with pytest.raises(ValueError, match="줄 수") as exc:
+        run(np.zeros((2, audio.SAMPLE_RATE), dtype=np.float32), ["そら"], "ja")
+    assert "secret-word" not in str(exc.value) and "secret-word" not in capsys.readouterr().err
 
 
 def _tone(seconds: float) -> np.ndarray:
@@ -191,41 +217,74 @@ def _fake_model(
 
 
 @pytest.mark.parametrize("kind", ["Alignment aborted", "Failed to align text"])
-def test_failure_warning_count_hides_message(
+def test_warning_with_result_is_counted_without_leaking_text(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
     run = _fake_model(monkeypatch, tmp_path, [("あ", 1, 2)], [kind + " secret", kind + " secret"])
-    with pytest.raises(ValueError) as error:
-        run(np.zeros((2, 441), dtype=np.float32), ["あ"], "ja")
-    assert "경고 2건" in str(error.value)
-    assert "가사 파일이 노래와 맞는지 확인" in str(error.value)
-    assert "secret" not in str(error.value) and "secret" not in capsys.readouterr().err
-    monkeypatch.setattr(pipeline, "validate_lyrics_language", lambda language: language)
-    lyric_path = tmp_path / "lyrics.txt"
-    lyric_path.write_text("あ", encoding="utf-8")
-    with pytest.raises(ValueError, match="경고 2건"):
-        pipeline.make(
-            _song(tmp_path),
-            tmp_path / "mr.mp3",
-            0,
-            models_root=tmp_path / "models",
-            cache_root=tmp_path / "cache",
-            separator_factory=FakeSeparator().factory,
-            lyrics=lyric_path,
-            video_output=tmp_path / "video.mp4",
-            aligner_factory=lambda: (run, "fake"),
-            video_renderer=lambda *_args: None,
-        )
-    assert not list((tmp_path / "cache" / "alignment").rglob("*.json"))
+    assert run(np.zeros((2, 441), dtype=np.float32), ["あ"], "ja") == [
+        [align.Word("あ", 1, 2, 0.8)]
+    ]
+    assert "secret" not in capsys.readouterr().err
+    assert sum(getattr(run, "warning_counts").values()) == 2  # noqa: B009
 
 
 def test_short_word_threshold_and_boundary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from thebooth import lyrics
+    from thebooth.progress import NullProgress
+
+    lyric = tmp_path / "lyrics.txt"
     samples = [("あ", float(i), float(i) + (0.01 if i == 0 else 0.02)) for i in range(10)]
+    lyric.write_text("あ" * 10, encoding="utf-8")
+    lines, units = lyrics.load(lyric)
     run = _fake_model(monkeypatch, tmp_path, samples, [])
-    assert len(run(np.zeros((2, 441), dtype=np.float32), ["あ" * 10], "ja")[0]) == 10
+    result, _ = pipeline.align_lyrics(
+        np.zeros((2, 441), dtype=np.float32),
+        lines,
+        "ja",
+        tmp_path,
+        NullProgress(),
+        lambda: (run, "fake"),
+        units=units,
+    )
+    assert len(result[0]) == 10
+    lyric.write_text("あ" * 5, encoding="utf-8")
+    lines, units = lyrics.load(lyric)
     run = _fake_model(monkeypatch, tmp_path, samples[:5], [])
     with pytest.raises(ValueError, match="20ms 미만 단어 1/5개.*가사 파일이 노래와 맞는지 확인"):
-        run(np.zeros((2, 441), dtype=np.float32), ["あ" * 5], "ja")
+        pipeline.align_lyrics(
+            np.zeros((2, 441), dtype=np.float32),
+            lines,
+            "ja",
+            tmp_path,
+            NullProgress(),
+            lambda: (run, "fake"),
+            units=units,
+        )
+
+
+def test_pipeline_prepares_mono_once_for_real_aligner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from thebooth import lyrics
+    from thebooth.progress import NullProgress
+
+    _fake_model(monkeypatch, tmp_path, [("가", 0.1, 0.2)], [])
+    path = tmp_path / "lyrics.txt"
+    path.write_text("가", encoding="utf-8")
+    lines, units = lyrics.load(path)
+    original = align._mono16
+    calls = 0
+
+    def mono(vocals: audio.Audio) -> np.ndarray:
+        nonlocal calls
+        calls += 1
+        return original(vocals)
+
+    monkeypatch.setattr(align, "_mono16", mono)
+    pipeline.align_lyrics(
+        np.ones((2, 44100), dtype=np.float32), lines, "ko", tmp_path, NullProgress(), units=units
+    )
+    assert calls == 1
 
 
 def test_alignment_exception_includes_class_but_not_message(
@@ -255,6 +314,24 @@ def test_alignment_exception_includes_class_but_not_message(
         run(np.zeros((2, 441), dtype=np.float32), ["そら"], "ja")
     assert "private invented text" not in str(error.value)
     assert "private invented text" not in "".join(traceback.format_exception(error.value))
+    from thebooth import lyrics
+    from thebooth.progress import NullProgress
+
+    lyric = tmp_path / "lyrics.txt"
+    lyric.write_text("そら", encoding="utf-8")
+    lines, units = lyrics.load(lyric)
+    with pytest.raises(ValueError, match="RuntimeError") as pipeline_error:
+        pipeline.align_lyrics(
+            np.zeros((2, 441), dtype=np.float32),
+            lines,
+            "ja",
+            tmp_path,
+            NullProgress(),
+            lambda: (run, "fake"),
+            units=units,
+        )
+    assert str(pipeline_error.value) == "가사 강제 정렬에 실패했습니다 (RuntimeError)."
+    assert "부르지 않는 줄" not in str(pipeline_error.value)
 
 
 def test_corrupt_checkpoint_reports_repull(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import tempfile
+import warnings
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -32,6 +33,7 @@ from thebooth.video_options import (
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner, Alignment
+    from thebooth.alignment_report import AlignmentReport
     from thebooth.lyrics import LyricUnit
     from thebooth.melody import Note
     from thebooth.pitch import PitchExtractor
@@ -206,18 +208,65 @@ def align_lyrics(
     reporter: Progress,
     factory: Callable[[], tuple[Aligner, str]] | None = None,
     checkpoint: Path | None = None,
-) -> Alignment:
-    from thebooth import align
+    *,
+    units: list[LyricUnit],
+    source: str = "cli",
+) -> tuple[Alignment, AlignmentReport]:
+    from thebooth import align, align_log, alignment_report
 
+    mono = align._mono16(vocals)
     loader = factory or (
-        lambda: align.aligner_for(models_root, progress=reporter, checkpoint=checkpoint)
+        lambda: align.aligner_for(
+            models_root, progress=reporter, checkpoint=checkpoint, mono16=mono
+        )
     )
-    aligner, _ = loader()
-    aligned = aligner(vocals, lines, language)
-    if len(aligned) != len(lines):
-        raise ValueError(f"정렬 결과 줄 수가 다릅니다: {len(aligned)}/{len(lines)}")
-    align.validate_alignment(aligned)
-    return aligned
+    aligner, device = loader()
+    actual_count = 0
+    caught: list[warnings.WarningMessage] = []
+    aligned: Alignment | None = None
+    try:
+        with warnings.catch_warnings(record=True) as captured:
+            caught = captured
+            warnings.simplefilter("always")
+            aligned = aligner(vocals, lines, language)
+    except align.AlignmentResultInvalid as exc:
+        actual_count = exc.actual
+    if aligned is not None:
+        actual_count = len(aligned)
+    if aligned is None or actual_count != len(lines):
+        report = alignment_report.AlignmentReport(
+            len(units), actual_count, result="failure", kind="invalid"
+        )
+        report.blocks = [
+            {"number": index + 1, "start": 0.0, "end": 0.0, "status": "unknown"}
+            for index in range(len(units))
+        ]
+        report.message = "가사 정렬 결과를 읽지 못했습니다. 가사 순서와 누락을 확인하세요."
+        alignment_report._describe(report, cli=source == "cli")
+        aligned = []
+    else:
+        report = alignment_report.analyze(aligned, units, mono, cli=source == "cli")
+    counts = align.warning_counts([str(w.message) for w in caught])
+    inner_counts = getattr(aligner, "warning_counts", {})
+    if isinstance(inner_counts, dict):
+        for key in counts:
+            counts[key] += inner_counts.get(key, 0)
+    report.warning_counts = counts
+    if report.result == "partial":
+        aligned = alignment_report.place_failed(aligned, units, report, len(mono) / 16000)
+    log_path = align_log.write(
+        report,
+        source=source,
+        language=language,
+        model=align.MODEL_ID,
+        device=device,
+        original_seconds=vocals.shape[1] / audio.SAMPLE_RATE,
+        trimmed_seconds=len(mono) / 16000,
+    )
+    report.log_path = str(log_path) if log_path is not None else None
+    if report.result == "failure":
+        raise alignment_report.AlignmentFailed(report)
+    return aligned, report
 
 
 def mix_audio(mix: audio.Audio, stems: Stems, semitones: int, method: MrMethod) -> audio.Audio:
@@ -256,12 +305,12 @@ def write_subtitles(
 
 
 def render_video(
-    ass: Path,
+    ass: Path | None,
     sound: Path,
     output: Path,
     ffmpeg: Path | None,
     reporter: Progress,
-    renderer: Callable[[Path, Path, Path], None] | None = None,
+    renderer: Callable[[Path | None, Path, Path], None] | None = None,
     *,
     background: Path | None = None,
     source_video: Path | None = None,
@@ -307,7 +356,7 @@ def validate_make(
     lyrics_lang: str = "ja",
     video_output: Path | None = None,
     aligner_factory: Callable[[], tuple[Aligner, str]] | None = None,
-    video_renderer: Callable[[Path, Path, Path], None] | None = None,
+    video_renderer: Callable[[Path | None, Path, Path], None] | None = None,
     background: Path | None = None,
     video_background: Background | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
@@ -436,7 +485,7 @@ def make(
     lyrics_lang: str = "ja",
     video_output: Path | None = None,
     aligner_factory: Callable[[], tuple[Aligner, str]] | None = None,
-    video_renderer: Callable[[Path, Path, Path], None] | None = None,
+    video_renderer: Callable[[Path | None, Path, Path], None] | None = None,
     background: Path | None = None,
     video_background: Background | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
@@ -559,11 +608,19 @@ def make(
             align_key = alignment_key(input_sha, key, lines, lyrics_lang)
             reporter.stage("align")
             aligned = cache.load_alignment(cache_root, align_key, len(lines))
+            if aligned is not None:
+                from thebooth import align, alignment_report
+
+                cached_report = alignment_report.analyze(
+                    aligned, units, align._mono16(stems.vocals), cli=True
+                )
+                if cached_report.failed_blocks or cached_report.result == "failure":
+                    aligned = None
             alignment_cache_hit = aligned is not None
             if aligned is None:
                 reporter.message("가사 강제 정렬 중 (Whisper large-v3)...")
                 reporter.check_cancelled()
-                aligned = align_lyrics(
+                aligned, report = align_lyrics(
                     stems.vocals,
                     lines,
                     lyrics_lang,
@@ -571,8 +628,10 @@ def make(
                     reporter,
                     aligner_factory,
                     prepared.align_checkpoint,
+                    units=units,
                 )
-                cache.save_alignment(cache_root, align_key, aligned)
+                if report.result == "success":
+                    cache.save_alignment(cache_root, align_key, aligned)
                 reporter.check_cancelled()
             assert ass_output is not None
             reporter.check_cancelled()

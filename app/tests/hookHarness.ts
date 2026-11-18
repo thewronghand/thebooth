@@ -127,9 +127,3 @@ export function findElement(node: ReactNode, predicate: (element: Element) => bo
   }
   return undefined
 }
-
-export function selectTab(node: ReactNode, value: 'make' | 'lyrics'): void {
-  const tabs = findElement(node, (element) => element.props['aria-label'] === '곡 상세' && Array.isArray(element.props.items))
-  if (!tabs || typeof tabs.props.onValueChange !== 'function') throw new Error('곡 상세 탭이 없습니다.')
-  ;(tabs.props.onValueChange as (value: 'make' | 'lyrics') => void)(value)
-}

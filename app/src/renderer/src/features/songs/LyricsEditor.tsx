@@ -7,9 +7,9 @@ import { initialChoices, nextStep, saveBody, type RubyChoice } from './lyricsEdi
 import { RubyPreview } from './RubyPreview'
 import { TimingEditor } from './TimingEditor'
 
-interface Props { api: Api; song: Song; busy: boolean; visible: boolean; onSaved: (song: Song) => void; onMake: () => Promise<void>; onChanged: () => void }
+interface Props { api: Api; song: Song; busy: boolean; visible: boolean; onSaved: (song: Song) => void; onMake: () => Promise<void>; onChanged: () => void; onDirtyChange?: (dirty: boolean) => void; onTimingDirtyChange?: (dirty: boolean) => void }
 
-export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onChanged }: Props) {
+export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onChanged, onDirtyChange, onTimingDirtyChange }: Props) {
   const [text, setText] = useState('')
   const [language, setLanguage] = useState(song.make_settings.lyrics_lang)
   const [format, setFormat] = useState<LyricsFormat>('auto')
@@ -22,6 +22,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onChan
   const [choices, setChoices] = useState<RubyChoice[]>([])
   const [savedSignature, setSavedSignature] = useState('')
   const [step, setStep] = useState(0)
+  const [timingDirty, setTimingDirty] = useState(false)
   const [onlyUncertain, setOnlyUncertain] = useState(true)
   // 한 번 손댄 블록은 확인이 끝나도 목록에 남겨 결과를 보고 되돌릴 수 있게 한다
   const [touched, setTouched] = useState<ReadonlySet<number>>(new Set())
@@ -31,9 +32,10 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onChan
   const restored = useRef<LyricsEditorState | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const clearRequest = useRef(false)
+  const leavingTiming = useRef(false)
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
 
-  useEffect(() => { cancelConfirmation() }, [api, song.has_lyrics, text, language, format, busy, visible, cancelConfirmation])
+  useEffect(() => { cancelConfirmation() }, [api, song.has_lyrics, text, language, format, timingDirty, busy, visible, cancelConfirmation])
 
   useEffect(() => {
     let active = true
@@ -67,6 +69,17 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onChan
   const remaining = choices.reduce((sum, choice) => sum + choice.confirmed.filter((value) => !value).length, 0)
   const dirty = !valid || JSON.stringify(saveBody(text, language, choices, rubyStep, format)) !== savedSignature
   const timingReady = song.status.alignment === 'ready' && !dirty
+  useEffect(() => { onDirtyChange?.(loaded && dirty && (Boolean(text.trim()) || song.has_lyrics)) }, [loaded, dirty, text, song.has_lyrics, onDirtyChange])
+  useEffect(() => { onTimingDirtyChange?.(timingDirty) }, [timingDirty, onTimingDirtyChange])
+
+  async function previousFromTiming(): Promise<void> {
+    if (!visible || leavingTiming.current) return
+    leavingTiming.current = true
+    try {
+      if (timingDirty && !await confirm({ title: '타이밍 버리기', message: '저장하지 않은 타이밍을 버리고 이전 단계로 이동할까요?', action: '버리고 이동' })) return
+      setTimingDirty(false); setStep(rubyStep ? 1 : 0)
+    } finally { leavingTiming.current = false }
+  }
 
   async function fromFile(event: ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = event.currentTarget.files?.[0]
@@ -123,6 +136,6 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onChan
       <div className="space-y-3">{parsed?.blocks.map((block, index) => choices[index] && (!onlyUncertain || touched.has(index) || choices[index].confirmed.some((value) => !value)) ? <RubyPreview key={block.number} block={block} choice={choices[index]} onChange={(choice) => updateChoice(index, choice)} /> : null)}{onlyUncertain && remaining === 0 && <p className="text-sm text-slate-600">확인이 필요한 곳이 없습니다. 전체를 보려면 체크를 해제하세요.</p>}</div>
       <div className="flex flex-wrap gap-2"><Button variant="secondary" appearance="outlined" onClick={() => setStep(0)}>이전</Button><Button disabled={!valid || remaining > 0 || busy || pending} onClick={() => void saveAndMake()}>저장하고 정렬</Button><Button variant="secondary" appearance="outlined" disabled={!timingReady} onClick={() => setStep(nextStep(1, rubyStep, valid, timingReady))}>다음 · 타이밍</Button></div>
       {!timingReady && <p className="text-xs text-slate-500">가사를 저장하고 정렬이 끝나면 타이밍을 편집할 수 있습니다.</p>}
-    </> : <><TimingEditor api={api} songId={song.id} busy={busy} visible={visible} onChanged={onChanged} /><Button variant="secondary" appearance="outlined" onClick={() => setStep(rubyStep ? 1 : 0)}>이전</Button></>}
+    </> : <><TimingEditor api={api} songId={song.id} busy={busy} visible={visible} onChanged={onChanged} onDirtyChange={setTimingDirty} /><Button variant="secondary" appearance="outlined" onClick={() => void previousFromTiming()}>이전</Button></>}
   </section>
 }

@@ -143,7 +143,7 @@ def _run_ffmpeg(command: list[str], work: str, reporter: Progress, duration: flo
 
 
 def render(
-    ass: Path,
+    ass: Path | None,
     audio: Path,
     output: Path,
     ffmpeg: Path,
@@ -165,7 +165,8 @@ def render(
         source_video = source_video.resolve()
     if output.suffix.lower() != ".mp4":
         raise ValueError("영상 출력은 .mp4만 지원합니다.")
-    ass, audio, output, ffmpeg = (path.resolve() for path in (ass, audio, output, ffmpeg))
+    ass = ass.resolve() if ass is not None else None
+    audio, output, ffmpeg = (path.resolve() for path in (audio, output, ffmpeg))
     if output == background:
         raise ValueError("영상 출력 경로가 배경 이미지와 같습니다.")
     if output == source_video:
@@ -181,7 +182,8 @@ def render(
     tmp = output_files.temporary_file(output.parent, ".mp4")
     try:
         with tempfile.TemporaryDirectory(prefix="thebooth-ass-") as work:
-            shutil.copyfile(ass, Path(work) / "subtitle.ass")
+            if ass is not None:
+                shutil.copyfile(ass, Path(work) / "subtitle.ass")
             video_input = (
                 ["-f", "lavfi", "-i", f"color=c=0x101418:s={width}x{height}:r=30:d={duration:.12f}"]
                 if background is None
@@ -207,6 +209,10 @@ def render(
                     "ass=subtitle.ass"
                 )
             )
+            if ass is None:
+                filters = (
+                    "null" if background is None else filters.removesuffix(",ass=subtitle.ass")
+                )
             command = [
                 str(ffmpeg),
                 "-nostdin",
@@ -257,6 +263,8 @@ def render(
                     f"crop={width}:{height},setsar=1,format=yuv420p,"
                     f"tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},ass=subtitle.ass[v]"
                 )
+                if ass is None:
+                    video_filter = video_filter.replace(",ass=subtitle.ass", "")
                 command = [
                     str(ffmpeg),
                     "-nostdin",

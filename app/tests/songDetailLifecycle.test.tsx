@@ -5,7 +5,7 @@ import type { JobEventsState } from '@/lib/jobEvents'
 import { useJob } from '@/hooks/useJob'
 import { subscribeJobStream } from '@/lib/jobStream'
 import { snapshot } from './fixtures'
-import { findElement, HookHarness, selectTab, type Element } from './hookHarness'
+import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({
   ...await importOriginal<typeof import('react')>(),
@@ -101,6 +101,25 @@ async function sync(): Promise<void> {
 }
 
 describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
+  it('탭 없이 가사 상태와 내보내기 버튼을 표시한다', async () => {
+    await mount(async () => ({ ...initial, lyrics_block_count: 4 }))
+    expect(findElement(editor!.tree, (item) => item.props['aria-label'] === '곡 상세')).toBeUndefined()
+    expect(findElement(editor!.tree, (item) => Array.isArray(item.props.children) && item.props.children.includes('가사 4줄 · 정렬 필요'))).toBeDefined()
+    expect(button(editor!.tree, '내보내기…')).toBeDefined()
+  })
+  it.each([
+    ['none', null, '정렬 필요'],
+    ['stale', null, '정렬 필요'],
+    ['none', 'failure', '정렬 실패']
+  ] as const)('정렬 상태 %s와 마지막 결과 %s에 맞는 가사 상태를 표시한다', async (alignment, lastResult, label) => {
+    await mount(async () => ({ ...initial, status: { ...initial.status, alignment }, lyrics_block_count: 4, last_alignment_result: lastResult }))
+    expect(findElement(editor!.tree, (item) => Array.isArray(item.props.children) && item.props.children.includes(`가사 4줄 · ${label}`))).toBeDefined()
+  })
+  it('마지막 기록이 없으면 이전 결과나 작업의 기록 링크를 대신 표시하지 않는다', async () => {
+    const issue = { kind: 'alignment' as const, reason: 'partial', message: '이전 결과', suggestions: [], failed_blocks: [1], suspects: [], log_path: '/tmp/old.log' }
+    await mount(async () => ({ ...initial, last_alignment_log: null, alignment_issues: issue, last_job: snapshot({ status: 'failed', detail: issue }) }))
+    expect(findElement(editor!.tree, (item) => item.props.children === '정렬 기록 열기')).toBeUndefined()
+  })
   it.each(['done', 'failed', 'cancelled'] as const)('구독 전에 공유 스트림이 이미 %s이면 현재 스냅샷을 읽고 곡을 다시 조회한다', async (status) => {
     extra = subscribeJobStream(base, 'token', 'job-1', () => {})
     FakeEventSource.instances[0].emit('status', snapshot({ status }))
@@ -136,7 +155,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     FakeEventSource.instances[0].emit('status', snapshot({ id: 'job-2', status: 'running' }))
     const getSong = vi.fn().mockResolvedValueOnce(running('job-1')).mockResolvedValueOnce(running('job-2')).mockResolvedValue(ready('job-2'))
     await mount(getSong)
-    selectTab(editor!.tree, 'lyrics')
+    ;(button(editor!.tree, '내보내기…').props.onClick as () => void)()
     await editor!.flush()
     FakeEventSource.instances[0].emit('done', snapshot({ id: 'job-2', status: 'done' }), '2')
     ;(lyricsProps(editor!.tree).onChanged as () => void)()
@@ -149,7 +168,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
   it('서버가 요청한 작업을 확인한 뒤 새로운 마지막 작업을 보고하면 그 작업을 구독한다', async () => {
     const getSong = vi.fn().mockResolvedValueOnce(initial).mockResolvedValueOnce(running('job-2')).mockResolvedValue(ready('job-3'))
     await mount(getSong, async () => ({ job_id: 'job-2' }))
-    selectTab(editor!.tree, 'lyrics')
+    ;(button(editor!.tree, '내보내기…').props.onClick as () => void)()
     await editor!.flush()
     await (lyricsProps(editor!.tree).onMake as () => Promise<void>)()
     await sync()
@@ -163,7 +182,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     const beforeCompletion = deferred<Song>()
     const getSong = vi.fn().mockResolvedValueOnce(initial).mockImplementationOnce(() => beforeCompletion.promise).mockResolvedValue(ready('job-2'))
     await mount(getSong, async () => ({ job_id: 'job-2' }))
-    selectTab(editor!.tree, 'lyrics')
+    ;(button(editor!.tree, '내보내기…').props.onClick as () => void)()
     await editor!.flush()
     const starting = (lyricsProps(editor!.tree).onMake as () => Promise<void>)()
     await editor!.flush()
@@ -203,7 +222,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     await mount(getSong)
     FakeEventSource.instances[0].emit('status', snapshot({ status: 'running' }))
     await editor!.flush()
-    selectTab(editor!.tree, 'lyrics')
+    ;(button(editor!.tree, '내보내기…').props.onClick as () => void)()
     await editor!.flush()
     expect(lyricsProps(editor!.tree).busy).toBe(true)
     await vi.advanceTimersByTimeAsync(5_000)
@@ -218,7 +237,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     const getSong = vi.fn().mockResolvedValueOnce(running('job-1')).mockResolvedValue({ ...initial, last_job: snapshot({ status: 'running' }) })
     await mount(getSong)
     FakeEventSource.instances[0].emit('status', snapshot({ status: 'running' }))
-    selectTab(editor!.tree, 'lyrics')
+    ;(button(editor!.tree, '내보내기…').props.onClick as () => void)()
     await editor!.flush()
     await vi.advanceTimersByTimeAsync(5_000)
     await sync()
@@ -230,7 +249,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     await mount(getSong)
     FakeEventSource.instances[0].emit('status', snapshot({ status: 'running' }))
     await editor!.flush()
-    selectTab(editor!.tree, 'lyrics')
+    ;(button(editor!.tree, '내보내기…').props.onClick as () => void)()
     await editor!.flush()
     const progress = findElement(editor!.tree, (element) => 'state' in element.props && 'fallback' in element.props)
     expect((progress?.props.state as JobEventsState).snapshot?.id).toBe('job-1')
@@ -272,7 +291,7 @@ describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
     const second = deferred<Song>()
     const getSong = vi.fn().mockResolvedValueOnce(initial).mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
     await mount(getSong)
-    selectTab(editor!.tree, 'lyrics')
+    ;(button(editor!.tree, '내보내기…').props.onClick as () => void)()
     await editor!.flush()
     const onChanged = lyricsProps(editor!.tree).onChanged as () => void
     onChanged(); onChanged()

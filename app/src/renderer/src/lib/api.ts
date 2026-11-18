@@ -34,6 +34,7 @@ export interface ExportSettings {
   background?: VideoBackground | null
   box?: boolean | null
   box_opacity: number
+  lyrics?: boolean | null
 }
 export interface SongJob { job_id: string; kind: 'make' | 'export'; status: 'queued' | 'running' }
 export interface SongSummary {
@@ -53,6 +54,26 @@ export interface Song extends SongSummary {
   export_defaults: ExportSettings | null
   last_job: JobSnapshot | null
   timing_modified_blocks?: number
+  lyrics_block_count?: number
+  lyrics_revision?: string | null
+  alignment_issues?: AlignmentIssues | null
+  last_alignment_log?: string | null
+  last_alignment_result?: 'success' | 'partial' | 'failure' | null
+}
+export interface AlignmentIssues {
+  kind: 'alignment'
+  reason: string
+  message: string
+  suggestions: string[]
+  failed_blocks: number[]
+  suspects: {
+    block: number
+    reason?: 'silence' | 'unstable'
+    silence_start?: number
+    silence_end?: number
+  }[]
+  resolved_blocks?: number[]
+  log_path: string | null
 }
 export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
 export interface LyricsBlock { number: number; original: string; pronunciation: string; translation: string | null; ruby: RubyGroup[]; syllables: number; pronunciation_syllables: number; error: string | null }
@@ -60,7 +81,7 @@ export interface ParsedLyrics { blocks: LyricsBlock[]; removed_sections: number;
 export type LyricsFormat = 'auto' | 'three_line' | 'lines'
 export interface LyricsEditorState { version?: number; text: string; language: string; ruby: boolean; format: LyricsFormat; blocks: { ruby: number[] }[] }
 export interface TimedCharacter { text: string; start: number; end: number }
-export interface TimingBlock { index: number; key: string; occurrence: number; text: string; show: number; hide: number; modified: boolean; chars: TimedCharacter[] }
+export interface TimingBlock { index: number; key: string; occurrence: number; text: string; show: number; hide: number; modified: boolean; chars: TimedCharacter[]; issue?: 'failed' | 'suspect' | null; resolved?: boolean; span?: [number, number] | null; allowed_start?: number; allowed_end?: number; save_issue?: string }
 export interface Waveform { duration: number; points: number; values: [number, number][] }
 export interface JobSnapshot {
   id: string
@@ -72,6 +93,7 @@ export interface JobSnapshot {
   message: string | null
   result: unknown
   error: string | null
+  detail?: AlignmentIssues | null
   cancel_requested: boolean
   partial: PartialOutputs | null
 }
@@ -145,6 +167,9 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     getTiming: (id: string) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing`),
     saveTiming: (id: string, block: number, chars: [number, number][]) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing/${block}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chars })
+    }),
+    saveTimingSpan: (id: string, block: number, span: [number, number]) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing/${block}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ span })
     }),
     resetTiming: (id: string, block: number) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing/${block}`, { method: 'DELETE' }),
     getWaveform: (id: string, points = 1200) => request<Waveform>(`/songs/${encodeURIComponent(id)}/waveform?points=${points}`),

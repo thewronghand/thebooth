@@ -237,7 +237,12 @@ def save_alignment(root: Path, key: dict[str, str | int], lines: list[list[Word]
     save_alignment_file(alignment_path(root, key), key, lines)
 
 
-def save_alignment_file(path: Path, key: dict[str, str | int], lines: list[list[Word]]) -> None:
+def save_alignment_file(
+    path: Path,
+    key: dict[str, str | int],
+    lines: list[list[Word]],
+    report: dict[str, object] | None = None,
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp: Path | None = None
     try:
@@ -251,6 +256,7 @@ def save_alignment_file(path: Path, key: dict[str, str | int], lines: list[list[
                     "lines": [
                         [[w.text, w.start, w.end, w.probability] for w in line] for line in lines
                     ],
+                    **({"report": report} if report is not None else {}),
                 },
                 fp,
                 ensure_ascii=False,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ExportSettings, Model, Song, SongSummary, Variant } from '@/lib/api'
-import { addVariant, availableExport, boxEnabled, currentJobId, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Reason, previousRegularModel, removeVariant, songStatus, totalSemitones, variantLabel } from '@/features/songs/songLogic'
+import { addVariant, boxEnabled, currentJobId, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Reason, previousRegularModel, removeVariant, songStatus, totalSemitones, variantLabel } from '@/features/songs/songLogic'
 import { snapshot } from './fixtures'
 
 const song: Song = {
@@ -70,8 +70,7 @@ describe('곡 보관함 표시와 내보내기', () => {
     expect(exportProblem(stale, { ...mp3, guide: true }, [ffmpeg])).toContain('음표')
     const mp4 = { ...mp3, formats: ['mp3', 'mp4'] as ('mp3' | 'mp4')[] }
     expect(exportProblem(stale, mp4, [ffmpeg])).toContain('가사')
-    expect(availableExport(mp4, Boolean(mp4Reason(stale, [ffmpeg]))).formats).toEqual(['mp3'])
-    expect(exportProblem(stale, availableExport(mp4, true), [ffmpeg])).toBeNull()
+    expect(exportProblem(stale, { ...mp4, lyrics: false }, [ffmpeg])).toBeNull()
     expect(exportProblem({ ...stale, status: { ...stale.status, separation: 'stale' } }, mp3, [ffmpeg])).toContain('분리')
   })
   it('다시 실행할 단계에 필요한 모델만 요구한다', () => {

@@ -32,7 +32,7 @@ def _remake(lib: library.Library, song_id: str, separator: FakeSeparator) -> Non
     )
 
 
-def _renderer(_ass: Path, _sound: Path, output: Path) -> None:
+def _renderer(_ass: Path | None, _sound: Path, output: Path) -> None:
     output.write_bytes(b"synthetic")
 
 

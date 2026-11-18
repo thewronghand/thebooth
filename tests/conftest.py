@@ -24,6 +24,7 @@ def pytest_configure() -> None:
     root = Path(_test_storage.name)
     _path_patch.setattr(paths, "data_dir", lambda: root / "data")
     _path_patch.setattr(paths, "cache_dir", lambda: root / "cache")
+    _path_patch.setattr(paths, "align_log_dir", lambda: root / "logs" / "align")
     _path_patch.delenv("THEBOOTH_FFMPEG", raising=False)
 
 

@@ -115,6 +115,8 @@ ASS의 `PlayResX/PlayResY`는 선택한 영상 해상도와 같아야 한다. �
 
 정렬은 CUDA가 있으면 CUDA, 없으면 CPU에서 실행한다. Whisper의 MPS sparse 연산 문제로 MPS는 쓰지 않는다.
 CPU 정렬은 오래 걸릴 수 있으며 같은 음원·분리 모델·가사·언어의 정렬은 로컬 캐시에서 재사용한다.
+정렬하지 못한 줄이 있으면 줄 번호와 기준 시각, 확인할 사항, 정렬 기록 경로를 출력하고 실패한다.
+정렬 기록에는 가사 단어, 곡 제목과 원본 파일 이름을 쓰지 않는다.
 키 변경은 정렬 타이밍을 바꾸지 않는다. 반주기에서 MP4가 재생되는지는 아직 확인하지 않았다.
 
 보조 파일은 **단위 사이에 빈 줄을 넣고**, 각 단위에 원문, 발음, 번역을 차례로 쓴다. 번역을 생략해 두 줄만 써도 된다.
@@ -182,6 +184,7 @@ RoFormer 모델 코드는 `bs-roformer==0.3.10`(MIT)에 고정돼 있다. 이후
 | 모델 | `~/Library/Application Support/thebooth/models` | `%LOCALAPPDATA%\thebooth\models` |
 | 곡 보관함 | `~/Library/Application Support/thebooth/songs` | `%LOCALAPPDATA%\thebooth\songs` |
 | 분리 결과·음표·정렬 캐시 | `~/Library/Caches/thebooth` | `%LOCALAPPDATA%\thebooth\Cache` |
+| 가사 정렬 기록 | `~/Library/Logs/thebooth/align` | `%LOCALAPPDATA%\thebooth\Logs\align` |
 | Electron 데이터 | `~/Library/Application Support/thebooth/electron` | `%LOCALAPPDATA%\thebooth\electron` |
 | 앱 실행 환경 | `~/Library/Application Support/thebooth/runtime` | `%LOCALAPPDATA%\thebooth\runtime` |
 | 앱 uv 캐시 | `~/Library/Caches/thebooth/uv` | `%LOCALAPPDATA%\thebooth\Cache\uv` |
@@ -203,11 +206,18 @@ Windows CLI 개발 환경은 기본 PyPI torch(CPU)를 쓴다. 패키징 앱은 
 ## 앱 사용
 
 실행 환경이 준비되면 곡 목록이 열린다. **추가**를 누르거나 목록에 파일을 끌어다 놓으면 설정 창이
-열린다. 음원과 제목, 모델, 음높이 추출기, 선택 가사를 정하고 **추가하고 만들기**를 누르면 곡을
+열린다. 음원과 제목, 모델, 음높이 추출기를 정하고 **추가하고 만들기**를 누르면 곡을
 보관하고 만들기를 시작한다. **준비**에서 실행 환경과 모델을 관리한다. 곡 상세의 **만들기 설정**에서
 같은 설정 창을 열어 변경할 수 있으며, 설정이나 가사가 바뀌면 필요한 단계만 다시 만든다.
 
-만든 곡은 MP3와 MP4 중 원하는 형식, 여러 키, 멜로디 가이드와 저장 폴더를 골라 내보낸다.
+곡 상세의 **내보내기…**에서 먼저 영상(MP4) 또는 음성(MP3)을 고른다. 영상은 다음 단계에서
+가사 없이 만들거나 가사를 넣을 수 있다. 가사 편집기는 붙여넣기, 루비 확인, 타이밍 순서이며
+가사를 저장하고 정렬하면 만들기를 다시 실행한다. 마지막 설정에서 여러 키, 멜로디 가이드,
+저장 폴더와 영상 배경을 정한다. 영상에는 같은 키의 MP3를 함께 만들 수 있다.
+일부 줄만 정렬하지 못하면 성공한 줄은 유지하고 실패한 줄을 임시 타이밍으로 표시한다.
+타이밍 단계에서 해당 줄의 시작과 끝을 다시 지정하거나 글자 경계를 수정한다. 긴 무음 주변에서
+어긋났을 가능성이 있는 줄도 확인 권장으로 표시하며 자동으로 고치지는 않는다. 미해결 임시
+타이밍이 있는 가사 영상은 내보내기 전에 확인한다.
 진행 중에는 목록과 상세에서 작업을 확인하거나 취소할 수 있으며, 완성된 파일은 취소 후에도 남는다.
 곡을 삭제하면 목록에서 제외한 후 OS 휴지통으로 보낸다. 휴지통으로 보내지 못하면 삭제 보관함에
 곡 폴더가 남는다.
@@ -296,6 +306,7 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 | `PUT /songs/{id}/lyrics`, `DELETE /songs/{id}/lyrics` | 가사·선택 보조 파일 설정 또는 삭제 |
 | `POST /lyrics/parse` | 붙여넣은 가사의 형식과 루비 경계 미리보기 |
 | `GET /songs/{id}/lyrics/editor`, `PUT /songs/{id}/lyrics/editor` | 가사 에디터 상태 조회·저장 |
+| `GET /songs/{id}/timing`, `PUT /songs/{id}/timing/{block}`, `DELETE /songs/{id}/timing/{block}` | 블록별 타이밍 조회·저장·되돌리기 |
 | `PUT /songs/{id}/background`, `DELETE /songs/{id}/background` | 곡의 배경 이미지 설정 또는 삭제 |
 | `POST /songs/{id}/make` | 분리·음표·가사 정렬 작업 생성 (202, `job_id`) |
 | `POST /songs/{id}/export` | 여러 키의 MP3·MP4 내보내기 작업 생성 (202, `job_id`) |
@@ -313,6 +324,10 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 `stems/vocals.npy`, `stems/accompaniment.npy`, `notes.json`, `lyrics/lyrics.txt`, 선택적인
 `lyrics/lyrics-extra.txt`, `alignment.json`, 선택적인 `background.<확장자>`를 둔다. 곡 id는
 `YYYYMMDD-`와 소문자 16진수 6자리다.
+`alignment.json`의 `report`에는 실패 블록, 무음 구간에 따른 확인 권장 블록과 가사 단어 없는
+분석 요약을 저장한다. `report`가 없는 기존 파일은 문제 없는 정렬로 읽는다. `char_timing.json`
+버전 2는 글자 수정과 선택적인 `span: [시작, 끝]`을 저장하며 버전 1도 읽는다. 마지막 기록 링크는
+`last_alignment_log.json`에 둔다.
 지운 곡은 `songs/.deleted/<곡 id>`로 옮기며 목록에서 제외하고, 앱이 곡 id로 해당 폴더를 OS
 휴지통에 보낸다. 읽을 수 없는 `song.json`은 목록의 `읽을 수 없는 곡`으로 표시한다.
 
@@ -346,6 +361,8 @@ ffmpeg로 첫 소리 트랙을 44.1kHz 스테레오 부동소수점 WAV `source-
 선택하며 다른 언어는 요청값에 관계없이 한 줄이 한 블록이다. 미리보기 응답의 `format`은
 실제로 적용된 `three_line` 또는 `lines`이고, 에디터 조회는 저장된 선택값을 반환한다.
 루비는 일본어 세 줄 형식에서만 처리한다. 기존 에디터 파일에 선택값이 없으면 `auto`로 복원한다.
+타이밍 블록 저장은 `{"chars":[[시작,끝],...]}` 또는 `{"span":[시작,끝]}`을 받는다. 구간은
+현재 앞뒤 블록 사이에서 글자당 최소 20ms여야 하며 DELETE는 두 종류의 수정을 모두 지운다.
 배경 설정은 `{"image_path":"/절대/배경.jpg"}`를 받는다. jpg·jpeg·png·webp 확장자만
 대소문자 구분 없이 허용하고 곡 폴더에 소문자 확장자로 복사한다. 상세의 `background`에는 보관된
 `filename`과 `original_name`이 들어가며 없으면 `null`이다. 대기·실행 중인 작업이 있으면 배경 변경과
@@ -360,12 +377,24 @@ ffmpeg로 첫 소리 트랙을 44.1kHz 스테레오 부동소수점 WAV `source-
 결과의 신선도를 판별해 없거나 낡은 단계만 실행한다. 기존 CLI 캐시가 있으면 해당 결과를 곡 폴더에
 복사하며 새로 만든 결과는 캐시에 쓰지 않는다. 완료 작업의 `result.cache_hit`에 단계별 캐시 재사용
 여부가 나온다.
+정렬 입력 줄의 단어가 모두 길이 0이거나 절반 이상이 자른 보컬 끝에 길이 0으로 놓이면 실패로 표시한다.
+곡 중간의 길이 0 단어가 절반 이상인 줄은 확인 권장으로 표시한다. 실패 블록이 전체의
+절반 이하이면 앱은 부분 결과를 보관하고, 절반 초과이거나 나머지 단어의 10% 넘게 20ms 미만이면
+실패한다. CLI는 부분 결과도 실패한다. 실패 줄이 있는 결과는 공유 정렬 캐시에 저장하지 않는다.
+캐시 재사용을 제외한 정렬 실행마다 기록을 쓰며, 기록에는 실행 조건·줄 번호·시각·상태만 담는다.
+새 기록을 만들 때 30일 지난 기록과 최신 50개를 넘는 기록을 정리한다. 기록 쓰기에 실패해도
+정렬 결과는 유지한다. `XDG_DATA_HOME`으로 데이터 폴더를 지정하면 기록도 그 폴더의
+`thebooth/Logs/align`에 둔다.
+곡 상세의 `last_alignment_result`는 현재 가사와 설정에서 마지막으로 실행한 정렬의 결과이며,
+`lyrics_revision`은 가사·추가 정보의 해시와 언어로 만든 변경 감지 값이다. 가사나 설정이 바뀌면
+이전 실패를 현재 상태의 실패로 표시하지 않는다.
 이전 형식의 곡에 원곡 수정 시각이 없거나 원곡의 크기·시각이 바뀌면 상태를 다시 확인해야 한다.
 만들기 작업에서 원곡 해시를 확인해 내용이 같으면 기존 결과를 재사용한다.
 
 내보내기 요청 예시는 다음과 같다. 키와 남녀 전환의 합계는 ±12 이내여야 하며 변형은 1~12개이고
 같은 `(gender, key)`를 중복할 수 없다. 분리 결과가 필요하고, 가이드를 켜면 음표 결과가 필요하다.
-MP4는 추가로 가사와 정렬 결과 및 ffmpeg가 필요하다.
+MP4에는 ffmpeg가 필요하다. `lyrics`가 `null`(기본값)이거나 `true`면 가사와 정렬 결과가 필요하고,
+`false`면 가사 없이 영상을 만든다. MP3에는 영향을 주지 않는다.
 
 ```json
 {
@@ -379,7 +408,8 @@ MP4는 추가로 가사와 정렬 결과 및 ffmpeg가 필요하다.
   "resolution": "1920x1080",
   "background": "source",
   "box": true,
-  "box_opacity": 60
+  "box_opacity": 60,
+  "lyrics": true
 }
 ```
 
@@ -395,7 +425,9 @@ MP4는 추가로 가사와 정렬 결과 및 ffmpeg가 필요하다.
 실패하면 완성된 파일은 작업의 `partial`에 `export_1_mp3` 같은 키로 남는다.
 
 작업 스냅샷에는 `id`, `kind`(`make`, `export` 또는 `pull`), `created_at`, `status`, `stage`, `progress`,
-`message`, `result`, `error`, `cancel_requested`, `partial`이 있다. 상태는 `queued → running → done | failed | cancelled`이며
+`message`, `result`, `error`, `detail`, `cancel_requested`, `partial`이 있다. 정렬 실패의 `detail`은
+`kind: "alignment"`와 문제 블록, 구간, 문구, 해결 안내와 기록 경로를 담는다. 부분 성공의 같은 정보는
+곡 상세 `alignment_issues`에서 제공하며 `resolved_blocks`로 수동 수정 여부를 나타낸다. 상태는 `queued → running → done | failed | cancelled`이며
 대기 중에도 취소할 수 있다. 완료된 작업 기록은 완료 순서 기준 최근 100개만 유지하며, 삭제된 작업 조회와
 SSE 연결은 404다. 단계 식별자는 `load`, `separate`, `pitch`, `align`, `render`, `write`,
 `download`, `export`다. 진행률은 0~1 또는 알 수 없을 때 `null`이다. 작업은 FIFO 순서로 하나씩 실행된다.

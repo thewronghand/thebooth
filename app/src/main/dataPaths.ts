@@ -45,3 +45,22 @@ export function deletedSongPath(platform: NodeJS.Platform, env: NodeJS.ProcessEn
   const path = platform === 'win32' ? win32 : posix
   return path.join(dataRoot(platform, env, home), 'songs', '.deleted', id)
 }
+
+export function alignmentLogDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
+  if (platform === 'darwin') {
+    if (env.XDG_DATA_HOME && posix.isAbsolute(env.XDG_DATA_HOME)) return posix.join(dataRoot(platform, env, home), 'Logs', 'align')
+    const userHome = env.HOME && posix.isAbsolute(env.HOME) ? env.HOME : home
+    return posix.join(userHome, 'Library', 'Logs', 'thebooth', 'align')
+  }
+  if (platform === 'win32') return win32.join(dataRoot(platform, env, home), 'Logs', 'align')
+  throw new Error('지원하지 않는 운영체제입니다.')
+}
+
+export function alignmentLogPath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string, input: unknown): string {
+  if (typeof input !== 'string') throw new Error('정렬 기록 경로가 올바르지 않습니다.')
+  const path = platform === 'win32' ? win32 : posix
+  const folder = alignmentLogDir(platform, env, home)
+  const name = path.basename(input)
+  if (!path.isAbsolute(input) || path.resolve(path.dirname(input)) !== path.resolve(folder) || !/^align-\d{8}-\d{6}-(?:cli|\d{8}-[0-9a-f]{6})(?:-\d+)?\.log$/.test(name)) throw new Error('정렬 기록 경로가 올바르지 않습니다.')
+  return path.join(folder, name)
+}

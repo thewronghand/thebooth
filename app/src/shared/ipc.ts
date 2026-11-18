@@ -38,5 +38,6 @@ export interface TheboothApi {
   getSongBackground(id: string): Promise<string | null>
   trashSong(id: string): Promise<void>
   showInFolder(path: string): Promise<void>
+  showAlignmentLog(path: string): Promise<void>
   pathForFile(file: File): string
 }

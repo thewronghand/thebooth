@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { ExportForm } from '@/features/songs/ExportForm'
+import { initialExport } from '@/features/songs/songLogic'
 import { createApi, type Api, type Model, type Song } from '@/lib/api'
 
 const song: Song = {
@@ -15,20 +16,16 @@ const song: Song = {
 const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', license: '', size: 1, installed: true, supported: true }
 
 describe('내보내기 영상 설정', () => {
-  it('MP4를 선택하지 않으면 이미지, 박스, 해상도를 비활성화하고 이유를 표시한다', () => {
-    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={song} setSong={() => {}} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} />)
-    expect(html).toContain('MP4를 선택하면 설정할 수 있습니다.')
-    expect(html).toMatch(/<fieldset disabled="" class="space-y-4/)
-    expect(html).toMatch(/id="box-opacity"[^>]*disabled=""/)
-    expect(html).toContain('단색 배경')
-    expect(html).toContain('해상도')
-    const trigger = html.match(/<button\b[^>]*\bid="export-resolution"[^>]*>/)?.[0]
-    expect(trigger).toContain('role="combobox"')
-    expect(trigger).toContain('disabled=""')
+  it('음성 설정에는 영상 전용 항목이 없다', () => {
+    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={song} setSong={() => {}} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(song.export_defaults)} onChange={() => {}} />)
+    expect(html).not.toContain('id="export-resolution"')
+    expect(html).not.toContain('자막 박스')
+    expect(html).not.toContain('<h2')
+    expect(html).not.toContain('만들어 둔 곡을 여러 키와 형식으로 내보냅니다.')
   })
   it('MP4와 배경이 있으면 박스를 기본으로 켜고 영상 설정을 사용할 수 있다', () => {
     const withBackground: Song = { ...song, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
-    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={withBackground} setSong={() => {}} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} />)
+    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={withBackground} setSong={() => {}} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(withBackground.export_defaults)} onChange={() => {}} />)
     expect(html).not.toContain('MP4를 선택하면 설정할 수 있습니다.')
     expect(html).toContain('사진.png')
     expect(html).toContain('aria-label="지우기" title="지우기"')
@@ -40,23 +37,14 @@ describe('내보내기 영상 설정', () => {
     expect(trigger).not.toContain('disabled')
   })
 
-  it('MP4를 사용할 수 없으면 같은 이름의 체크박스를 비활성화한다', () => {
-    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={song} setSong={() => {}} models={null} busy={false} onPrepare={() => {}} onExport={() => {}} />)
-    const label = html.match(/<label\b[^>]*>(?:(?!<\/label>)[\s\S])*MP4<\/label>/)?.[0]
-    expect(label).toMatch(/<input\b[^>]*type="checkbox"[^>]*disabled=""/)
-    expect(label).toContain('peer-disabled:opacity-50')
-    expect(html).toContain('처리 도구 상태를 확인하는 중입니다.')
-  })
-
   it('남녀 전환의 조합 상자와 가이드 슬라이더에 이름과 단위를 연결한다', () => {
     const withGuide: Song = { ...song, export_defaults: { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6.5, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
-    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={withGuide} setSong={() => {}} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} />)
+    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={withGuide} setSong={() => {}} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(withGuide.export_defaults)} onChange={() => {}} />)
     const gender = html.match(/<button\b[^>]*id="export-gender"[^>]*>/)?.[0]
     expect(gender).toContain('role="combobox"')
     expect(gender).toContain('aria-label="남녀 전환"')
     expect(html).toMatch(/<div class="[^"]*\bw-40\b[^"]*"><button\b[^>]*id="export-gender"/)
     expect(html).not.toContain('for="export-gender"')
-    expect(html).toMatch(/<label\b[^>]*for="export-resolution"[^>]*>해상도<\/label>/)
     expect(html).toMatch(/<label\b[^>]*for="guide-level"[^>]*>음량<\/label>/)
     const slider = html.match(/<input\b[^>]*id="guide-level"[^>]*>/)?.[0]
     expect(slider).toContain('type="range"')
@@ -87,12 +75,14 @@ describe('내보내기 영상 설정', () => {
     vi.stubGlobal('fetch', fetchSpy)
     try {
       const { ExportForm: StatefulExportForm } = await import('@/features/songs/ExportForm')
+      const { useState } = await import('react')
       const { BoxOpacityControls, BoxOpacityInput } = await import('@/features/songs/BoxOpacityInput')
       const withBackground: Song = { ...song, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
       const api = createApi({ baseUrl: 'http://127.0.0.1:8000', token: 'test' })
       const render = (currentSong = withBackground) => {
         cursor = 0
-        return StatefulExportForm({ api, song: currentSong, setSong: () => {}, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: (form) => { void api.exportSong(currentSong.id, form) } })
+        const [value, onChange] = useState(() => initialExport(currentSong.export_defaults))
+        return StatefulExportForm({ api, song: currentSong, setSong: () => {}, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: (form) => { void api.exportSong(currentSong.id, form) }, value, onChange })
       }
       function find(value: unknown, predicate: (element: ReactElement<{ children?: unknown; onClick?: () => void; id?: string; onValueChange?: (value: number) => void; value?: number }>) => boolean): ReactElement<{ children?: unknown; onClick?: () => void; id?: string; onValueChange?: (value: number) => void; value?: number }> | undefined {
         if (Array.isArray(value)) {

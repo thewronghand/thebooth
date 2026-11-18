@@ -122,7 +122,8 @@ class EditorRequest(ParseLyricsRequest):
 
 class TimingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
-    chars: list[list[float]]
+    chars: list[list[float]] | None = None
+    span: list[float] | None = None
 
 
 def _error(text: str, status: int) -> JSONResponse:
@@ -148,7 +149,7 @@ def create_app(
     separator_factory: Callable[[], tuple[pipeline.Separator, str]] | None = None,
     pitch_factory: Callable[[], tuple[PitchExtractor, str]] | None = None,
     aligner_factory: Callable[[], tuple[Aligner, str]] | None = None,
-    video_renderer: Callable[[Path, Path, Path], None] | None = None,
+    video_renderer: Callable[[Path | None, Path, Path], None] | None = None,
     shutdown: Callable[[], None] | None = None,
 ) -> FastAPI:
     if not valid_token(token):
@@ -434,19 +435,25 @@ def create_app(
                 raise
             return _error(str(exc), 400)
 
-    def change_timing(song_id: str, block: int, chars: list[list[float]] | None) -> Any:
+    def change_timing(
+        song_id: str, block: int, chars: list[list[float]] | None, span: list[float] | None = None
+    ) -> Any:
         with song_library.lock:
             song_library.read(song_id)
             if active_job(song_id) is not None:
                 return _error("작업 중에는 타이밍을 바꿀 수 없습니다.", 409)
             try:
-                return {"blocks": song_library.save_timing(song_id, block, chars)}
+                return {"blocks": song_library.save_timing(song_id, block, chars, span)}
             except (ValueError, OSError) as exc:
                 return _error(str(exc), 400)
 
     @app.put("/songs/{song_id}/timing/{block}")
     def put_timing(song_id: str, block: int, body: TimingRequest) -> Any:
-        return change_timing(song_id, block, body.chars)
+        if body.chars is None and body.span is None:
+            return _error("글자 타이밍 또는 줄 위치가 필요합니다.", 400)
+        if body.chars is not None and body.span is not None:
+            return _error("글자 타이밍과 줄 위치는 따로 저장하세요.", 400)
+        return change_timing(song_id, block, body.chars, body.span)
 
     @app.delete("/songs/{song_id}/timing/{block}")
     def delete_timing(song_id: str, block: int) -> Any:

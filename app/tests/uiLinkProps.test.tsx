@@ -50,7 +50,7 @@ describe('문장 안 링크 버튼', () => {
     await (editorElement.props.refresh as () => Promise<Song | null>)()
     await detail.flush()
 
-    const exportForm = new HookHarness(() => ExportForm({ api: detailApi, song, setSong: () => {}, models: [], busy: false, onPrepare: () => {}, onExport: () => {} }))
+    const exportForm = new HookHarness(() => ExportForm({ api: detailApi, song, setSong: () => {}, models: [], busy: false, onPrepare: () => {}, onExport: () => {}, onChange: () => {}, value: { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box_opacity: 60 } }))
     harnesses.push(exportForm)
     await exportForm.flush()
 

@@ -185,11 +185,13 @@ def test_pipeline_starts_render_once(
     def popen(args: list[str], **kwargs: Any) -> FakeProcess:
         return FakeProcess(args, stderr=kwargs["stderr"], progress="out_time_us=250000\n")
 
-    def fake_render(_ass: Path, _sound: Path, output: Path) -> None:
+    def fake_render(_ass: Path | None, _sound: Path, output: Path) -> None:
         output.write_bytes(b"fake video")
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    renderer: Callable[[Path, Path, Path], None] | None = fake_render if injected_renderer else None
+    renderer: Callable[[Path | None, Path, Path], None] | None = (
+        fake_render if injected_renderer else None
+    )
     pipeline.make(
         _song(tmp_path),
         tmp_path / "out.mp3",
@@ -279,11 +281,13 @@ def test_render_message_follows_render_stage(
     def popen(args: list[str], **kwargs: Any) -> FakeProcess:
         return FakeProcess(args, stderr=kwargs["stderr"], progress="out_time_us=250000\n")
 
-    def fake_render(_ass: Path, _sound: Path, output: Path) -> None:
+    def fake_render(_ass: Path | None, _sound: Path, output: Path) -> None:
         output.write_bytes(b"fake video")
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    renderer: Callable[[Path, Path, Path], None] | None = fake_render if injected_renderer else None
+    renderer: Callable[[Path | None, Path, Path], None] | None = (
+        fake_render if injected_renderer else None
+    )
     pipeline.make(
         _song(tmp_path),
         tmp_path / "out.mp3",

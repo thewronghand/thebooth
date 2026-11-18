@@ -10,6 +10,7 @@ vi.mock('react', async (importOriginal) => ({
 }))
 
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
+import { TimingEditor } from '@/features/songs/TimingEditor'
 
 const song: Song = {
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
@@ -68,6 +69,31 @@ async function saveLyrics(): Promise<void> {
 }
 
 describe('가사 저장과 dirty 상태', () => {
+  it('타이밍 미저장을 전달하고 이전 단계 이동 시 버리기 확인을 거친다', async () => {
+    harness!.unmount()
+    currentSong = { ...song, status: { ...song.status, alignment: 'ready' } }
+    const onTimingDirtyChange = vi.fn()
+    const api = {
+      getLyricsEditor: vi.fn().mockResolvedValue({ text: '현재 가사', language: 'ko', ruby: false, format: 'auto', blocks: [{ ruby: [] }] }),
+      parseLyrics: vi.fn().mockResolvedValue(parsed)
+    } as unknown as Api
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {}, onTimingDirtyChange }))
+    await harness.flush(); await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    ;(button(harness.tree, '타이밍으로')!.props.onClick as () => void)(); await harness.flush()
+    const timing = findElement(harness.tree, (item) => item.type === TimingEditor)!
+    ;(timing.props.onDirtyChange as (dirty: boolean) => void)(true); await harness.flush()
+    expect(onTimingDirtyChange).toHaveBeenLastCalledWith(true)
+    ;(button(harness.tree, '이전')!.props.onClick as () => void)(); await harness.flush()
+    const dialog = findElement(harness.tree, (item) => item.type === Modal && item.props.title === '타이밍 버리기')!
+    expect(dialog.props.isOpen).toBe(true)
+    ;(button(dialog.props.footer as ReactNode, '취소')!.props.onClick as () => void)(); await harness.flush()
+    expect(findElement(harness.tree, (item) => item.type === TimingEditor)).toBeDefined()
+    ;(button(harness.tree, '이전')!.props.onClick as () => void)(); await harness.flush()
+    const confirmed = findElement(harness.tree, (item) => item.type === Modal && item.props.title === '타이밍 버리기')!
+    ;(button(confirmed.props.footer as ReactNode, '버리고 이동')!.props.onClick as () => void)(); await harness.flush()
+    expect(findElement(harness.tree, (item) => item.type === TimingEditor)).toBeUndefined()
+    expect(onTimingDirtyChange).toHaveBeenLastCalledWith(false)
+  })
   it('저장하고 정렬을 기다리는 동안 이전 지우기 콜백으로 확인을 열지 않는다', async () => {
     let finish!: (value: Song) => void
     save.mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve }))

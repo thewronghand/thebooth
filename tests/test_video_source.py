@@ -310,7 +310,7 @@ def test_library_server_cache_defaults_and_damage(
     lib.set_lyrics(audio_song.id, lyric_file(tmp_path), None, "ja")
     make_song(lib, audio_song.id, separator, extractor, aligner)
 
-    def renderer(_ass: Path, _audio: Path, output: Path) -> None:
+    def renderer(_ass: Path | None, _audio: Path, output: Path) -> None:
         output.write_bytes(b"synthetic output")
 
     with song_client(tmp_path, video_renderer=renderer) as client:
@@ -562,7 +562,7 @@ def test_cli_default_render_selection_and_box(
     monkeypatch.setattr(pipeline, "render_video", render)
     monkeypatch.setattr(pipeline, "write_subtitles", subtitles)
 
-    def renderer(_ass: Path, _audio: Path, output: Path) -> None:
+    def renderer(_ass: Path | None, _audio: Path, output: Path) -> None:
         output.write_bytes(b"synthetic")
 
     for index, (background, selection) in enumerate(((None, None), (image, None), (None, "solid"))):

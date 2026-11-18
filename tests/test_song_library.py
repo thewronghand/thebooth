@@ -64,8 +64,8 @@ def options(tmp_path: Path, **values: Any) -> library.ExportSettings:
     )
 
 
-def renderer(ass: Path, sound: Path, output: Path) -> None:
-    assert ass.is_file() and sound.is_file()
+def renderer(ass: Path | None, sound: Path, output: Path) -> None:
+    assert ass is not None and ass.is_file() and sound.is_file()
     output.write_bytes(b"video")
 
 
@@ -1234,7 +1234,8 @@ def test_export_saves_settings_and_automatically_uses_background(tmp_path: Path)
     settings = options(tmp_path, formats=["mp4"], resolution="1920x1080", box_opacity=75)
     seen: list[str] = []
 
-    def render(ass: Path, sound: Path, output: Path) -> None:
+    def render(ass: Path | None, sound: Path, output: Path) -> None:
+        assert ass is not None
         seen.append(ass.read_text(encoding="utf-8"))
         renderer(ass, sound, output)
 

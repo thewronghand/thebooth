@@ -26,7 +26,7 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
         configureServer(vite) {
           vite.middlewares.use('/models', (_request, response) => {
             response.setHeader('Content-Type', 'application/json')
-            response.end('[]')
+            response.end(JSON.stringify([{ id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', license: '', size: 1, installed: true, supported: true }]))
           })
         }
       }],
@@ -47,9 +47,10 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
       if (typeof payload !== 'object' || payload === null || !('result' in payload)) throw new Error('테스트 결과가 없습니다.')
       const result = payload.result as {
         initial: Snapshot; dateAsc: Snapshot; dateDesc: Snapshot; titleAsc: Snapshot; titleDesc: Snapshot; titleAscAgain: Snapshot; dateAscAgain: Snapshot
-        beforeTab: { hidden: boolean; editorExists: boolean; lyricsReads: number }; keyboardSelected: boolean
-        hiddenTab: { hidden: boolean; sameEditor: boolean; value: string }; reopenedTab: { sameEditor: boolean; value: string; lyricsReads: number }
-        pendingStep: StepSnapshot; skippedStep: StepSnapshot
+        hasTabs: boolean; modalTitle: boolean; editorExists: boolean
+        suspendedEditor: { sameEditor: boolean; value: string; lyricsReads: number }; resumedEditor: { sameEditor: boolean; value: string; lyricsReads: number }
+        hiddenEditor: { sameEditor: boolean; value: string }; returnedEditor: { sameEditor: boolean; value: string; lyricsReads: number }
+        pendingStep: { status: string; text: string; ariaLabel: string | null }; skippedStep: { status: string; text: string; ariaLabel: string | null }
         titles: { classes: string[]; flex: string; sameLine: boolean; fillDifference: number; inputWidth: number }[]
         sliders: { classes: string[]; width: string; inlineWidth: string }[]; gender: { classes: string[]; width: string }
         links: { classes: string[]; color: string; parentColor: string; fontWeight: string; fontSize: string }[]
@@ -68,10 +69,13 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
       checkSort(result.titleDesc, ['라', '다', '나', '가 10', '가 2'], '제목', 'descending')
       checkSort(result.titleAscAgain, ['가 2', '가 10', '나', '다', '라'], '제목', 'ascending')
       checkSort(result.dateAscAgain, ['나', '다', '가 10', '가 2', '라'], '추가한 날짜', 'ascending')
-      expect(result.beforeTab).toEqual({ hidden: true, editorExists: false, lyricsReads: 0 })
-      expect(result.keyboardSelected).toBe(true)
-      expect(result.hiddenTab).toEqual({ hidden: true, sameEditor: true, value: '수정 중인 가사' })
-      expect(result.reopenedTab).toEqual({ sameEditor: true, value: '수정 중인 가사', lyricsReads: 1 })
+      expect(result.hasTabs).toBe(false)
+      expect(result.modalTitle).toBe(true)
+      expect(result.editorExists).toBe(false)
+      expect(result.suspendedEditor).toEqual({ sameEditor: true, value: '수정 중인 가사', lyricsReads: 1 })
+      expect(result.resumedEditor).toEqual({ sameEditor: true, value: '수정 중인 가사', lyricsReads: 1 })
+      expect(result.hiddenEditor).toEqual({ sameEditor: true, value: '수정 중인 가사' })
+      expect(result.returnedEditor).toEqual({ sameEditor: true, value: '수정 중인 가사', lyricsReads: 1 })
       expect(result.pendingStep).toMatchObject({ status: 'skipped-pending', ariaLabel: null })
       expect(result.pendingStep.text).toContain('루비 확인건너뜀 예정')
       expect(result.skippedStep).toMatchObject({ status: 'skipped', ariaLabel: null })
@@ -123,5 +127,3 @@ interface Snapshot {
   rows: string[]
   headers: { label: string; sort: string | null }[]
 }
-
-interface StepSnapshot { status: string | undefined; text: string | null; ariaLabel: string | null }
