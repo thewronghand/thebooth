@@ -1,4 +1,4 @@
-import type { ExportSettings, Gender, JobSnapshot, Model, Song, SongSummary, Variant } from '@/lib/api'
+import type { ExportSettings, Gender, JobSnapshot, Model, Song, SongSummary, Variant, VideoBackground } from '@/lib/api'
 
 export function totalSemitones(variant: Variant): number {
   return variant.key + (variant.gender === 'm2f' ? 5 : variant.gender === 'f2m' ? -5 : 0)
@@ -28,12 +28,21 @@ export function initialExport(defaults: ExportSettings | null): ExportSettings {
 }
 
 export function exportRequest(form: ExportSettings): ExportSettings {
-  const { box, ...other } = form
-  return { ...other, ...(box == null ? {} : { box }), formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })) }
+  const { box, background, ...other } = form
+  return { ...other, ...(box == null ? {} : { box }), ...(background == null ? {} : { background }), formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })) }
 }
 
-export function boxEnabled(form: ExportSettings, hasBackground: boolean): boolean {
-  return form.box ?? hasBackground
+export function selectedBackground(form: ExportSettings, song: Song): VideoBackground {
+  if (!song.source.video && form.background === 'source') return song.background ? 'image' : 'solid'
+  return form.background ?? (song.source.video ? 'source' : song.background ? 'image' : 'solid')
+}
+
+function hasSongDetails(song: SongSummary): song is Song {
+  return 'source' in song && 'background' in song
+}
+
+export function boxEnabled(form: ExportSettings, nonSolidBackground: boolean): boolean {
+  return form.box ?? nonSolidBackground
 }
 
 export function committedBoxOpacity(draft: string, previous: number): number {
@@ -71,6 +80,10 @@ export function exportProblem(song: SongSummary, form: ExportSettings, models: M
   if (form.formats.includes('mp4')) {
     const reason = mp4Reason(song, models)
     if (reason) return reason
+    if (hasSongDetails(song)) {
+      if (form.background === 'source' && !song.source.video) return '원본 영상 배경은 영상 원본 곡에서만 선택할 수 있습니다.'
+      if (selectedBackground(form, song) === 'image' && !song.background) return '배경 이미지를 먼저 선택해 주세요.'
+    }
   }
   if (!form.variants.length || form.variants.length > 12) return '키를 1개 이상 선택해 주세요.'
   if (!form.output_dir) return '저장 폴더를 선택해 주세요.'

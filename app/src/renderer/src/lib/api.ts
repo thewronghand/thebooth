@@ -21,6 +21,7 @@ export type JobStage = 'load' | 'separate' | 'pitch' | 'align' | 'render' | 'wri
 export type PartialOutputs = Record<string, string>
 
 export interface Variant { key: number; gender: Gender }
+export type VideoBackground = 'source' | 'image' | 'solid'
 export interface ExportSettings {
   formats: ('mp3' | 'mp4')[]
   variants: Variant[]
@@ -30,6 +31,7 @@ export interface ExportSettings {
   save_vocals: boolean
   output_dir: string
   resolution: '1280x720' | '1920x1080'
+  background?: VideoBackground | null
   box?: boolean | null
   box_opacity: number
 }
@@ -45,7 +47,7 @@ export interface SongSummary {
 }
 export interface Song extends SongSummary {
   background: { filename: string; original_name: string } | null
-  source: { filename: string; original_name: string; sha256: string; size: number }
+  source: { filename: string; original_name: string; sha256: string; size: number; video?: boolean }
   make_settings: { model_id: string; pitch_extractor: 'fcpe' | 'rmvpe'; lyrics_lang: string }
   has_lyrics_extra: boolean
   export_defaults: ExportSettings | null

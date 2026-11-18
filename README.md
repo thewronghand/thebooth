@@ -44,7 +44,11 @@ uv run thebooth make 곡.mp3 -m melband-roformer-karaoke --guide --pitch rmvpe -
 - `--lyrics-lang ja` Whisper 정렬 언어 코드 (기본 `ja`, 예: `ko`, `en`)
 - `--video 영상.mp4` MP3와 함께 가사 영상·같은 이름의 `.ass` 저장
 - `--background 이미지` 배경 이미지(jpg·jpeg·png·webp); 비율을 유지해 화면을 채우고 가운데를 자른다
-- `--box` / `--no-box` 자막 블록 뒤 박스 켜기/끄기. 생략하면 이미지 배경에서만 켜진다
+- `--video-background source|image|solid` 원본 영상, 배경 이미지 또는 단색 배경. 생략하면
+  `--background`가 있을 때 이미지, 그 외에는 영상 원본일 때 영상, 아니면 단색이다.
+  `source`는 영상 원본에만 쓸 수 있고 `image`에는 `--background`가 필요하다.
+  `source`·`solid`와 `--background`는 함께 지정할 수 없다.
+- `--box` / `--no-box` 자막 블록 뒤 박스 켜기/끄기. 생략하면 영상·이미지 배경에서 켜진다
 - `--box-opacity 10~100` 박스 불투명도(%, 기본 60)
 - `--resolution 1280x720|1920x1080` 영상과 ASS 좌표 해상도(기본 1280x720)
 
@@ -70,19 +74,36 @@ uv run thebooth make 곡.mp3 -m melband-roformer-karaoke -o 반주.mp3 \
 uv run thebooth make 곡.mp3 -o 반주.mp3 --lyrics 가사.txt --video 연습.mp4 \
   --background 배경.jpg --resolution 1920x1080 --box-opacity 60
 
+# 영상 파일의 소리로 반주를 만들고 원본 영상을 배경으로 사용
+uv run thebooth make 원본.mp4 -o 반주.mp3 --lyrics 가사.txt --video 연습.mp4
+# 같은 영상 원본에서 검은 화면을 선택
+uv run thebooth make 원본.mp4 -o 반주.mp3 --lyrics 가사.txt --video 연습.mp4 \
+  --video-background solid
+
 # Aegisub에서 연습.ass를 편집한 뒤, 정렬·분리 없이 다시 렌더
 uv run thebooth video --ass 연습.ass --audio 반주.mp3 -o 수정영상.mp4 \
   --background 배경.jpg --resolution 1920x1080
+
+# 같은 원본 영상에서 만든 MR과 편집한 ASS로 영상 배경을 다시 렌더
+uv run thebooth video --ass 연습.ass --audio 반주.mp3 -o 수정영상.mp4 \
+  --source-video 원본.mp4
 ```
 
 Aegisub로 고친 뒤에는 `make`가 아닌 `video` 명령으로 다시 렌더한다. `make`를 다시 실행하면
 기존 ASS가 새로 생성할 내용과 다를 때 날짜·시간이 붙은 `.ass.bak`으로 백업한 뒤 새 ASS를 만든다.
-`video`에도 `--background`, `--box`/`--no-box`, `--box-opacity`, `--resolution`을 지정할 수 있다.
+`video`에도 `--background`, `--source-video`, `--box`/`--no-box`, `--box-opacity`,
+`--resolution`을 지정할 수 있다. `--source-video`와 `--background`는 함께 쓸 수 없으며,
+MR 오디오는 지정한 원본 영상에서 만든 것이라는 전제로 싱크를 맞춘다. 원본 영상의 오디오·자막
+트랙은 출력에 사용하지 않는다. 영상에 이미 가사·자막이 화면에 들어 있으면 새 자막과 겹쳐 보인다.
+`--source-video`에는 소리 트랙이 있는 원본 영상이 필요하다.
+영상 사전 검사는 전체 디코딩 비용을 피하려 첫 프레임만 확인한다. 영상 중간의 복구 가능한 손상은
+렌더를 계속하며, ffmpeg가 실패하면 실패 문구로 안내하고 이미 완성된 MP3와 ASS는 부분 결과에 남는다.
+영상과 음원을 다운로드하거나 오디오 원본에 별도의 영상을 붙이는 기능은 제공하지 않는다.
 ASS의 `PlayResX/PlayResY`는 선택한 영상 해상도와 같아야 한다. 하나 또는 둘 다 없는 기존 ASS는
 호환을 위해 720p 렌더를 허용한다(libass는 둘 다 없으면 384×288 좌표로 읽는다). 박스는 별도의 `BOX` 스타일과
 드로잉 이벤트로 저장되며 Aegisub에서 편집·삭제할 수 있다. `video`의 박스 설정은 임시 사본에만
 적용해 편집한 원본을 바꾸지 않는다. ASS에 `BOX` 스타일 또는 이벤트가 있으면 `--box`, `--no-box`,
-`--box-opacity`를 명시하지 않은 한 편집한 내용을 그대로 사용한다. 둘 다 없으면 배경 이미지가 있을 때
+`--box-opacity`를 명시하지 않은 한 편집한 내용을 그대로 사용한다. 둘 다 없으면 영상·이미지 배경일 때
 박스를 자동으로 추가한다. 새 박스는 JP 줄을 기준으로 같은 정렬 앵커이고 표시 시간이 겹치며,
 720p 좌표 기준 JP보다 위 20px부터 아래 180px 이내인 PRON·TRANS 줄을 묶는다. 위치와 시간이
 조금 달라도 한 박스로 감싸고, 표시 시간은 묶인 줄 전체를 포함한다. 서로 다른 JP 묶음의 박스는
@@ -296,7 +317,19 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 휴지통에 보낸다. 읽을 수 없는 `song.json`은 목록의 `읽을 수 없는 곡`으로 표시한다.
 
 곡 추가는 `{"source_path":"/절대/원곡.wav","title":"제목"}`을 받는다. 제목은 생략할 수 있고
-원곡 확장자는 mp3·m4a·wav·flac·ogg·webm·mp4 중 하나여야 한다(대소문자 무관).
+원곡 확장자는 mp3·m4a·wav·flac·ogg·webm·mp4·mov·m4v·mkv 중 하나여야 한다(대소문자 무관).
+영상 트랙(앨범 아트 제외)이 있는 mp4·webm·mov·m4v·mkv는 영상 원본이다. 곡 추가 시
+ffmpeg로 첫 소리 트랙을 44.1kHz 스테레오 부동소수점 WAV `source-audio.wav`로 추출해
+곡 폴더에 보관한다. 이후 분리·재생은 이 WAV를 사용하며 처리 결과 신선도와 분리 캐시는
+추출 WAV 해시를 입력으로 쓴다(CLI 영상 입력도 같다).
+동작 변경: 영상 트랙이 있는 mp4·webm은 CLI와 앱에서 ffmpeg로 소리를 추출하므로 기존과 MR 바이트, 캐시, 기본 배경이 달라질 수 있다.
+상세의 `source.video`에 영상 원본 여부가 들어가고 이전 곡은 `false`로 읽는다. 추출 WAV가
+없거나 크기·수정 시각이 달라지면 처리 결과를 오래된 상태로 표시한다. 만들기·내보내기에서
+소리를 읽기 직전에 추출 WAV의 해시를 확인하고, 수정 시각만 바뀌었으면 갱신한다. 파일이 없거나
+내용이 달라졌으면 보관된 원본 영상을 확인한 뒤 소리를 다시 추출해 복구한다. 다시 추출한 소리가
+이전과 다르면(예: ffmpeg 교체) 처리 결과가 오래된 상태가 되고, 내보내기는 만들기를 다시 하라는 오류로 멈춘다. 영상 검사에는 ffmpeg가 필요하며,
+설치되지 않은 상태의 mp4·webm은 기존처럼 오디오 원본으로 처리한다. mov·m4v·mkv를 쓰려면
+준비 화면에서 ffmpeg를 먼저 받아야 한다. 기존에 보관한 mp4 곡은 다시 판정하지 않는다.
 상세의 `status`에는 `separation`, `notes`, `alignment`별로 `none`, `ready`, `stale`이 들어가고,
 `has_lyrics`, `has_lyrics_extra`, `make_settings`, `export_defaults`, `unreadable`, `job`도 제공한다. `job`은
 없으면 `null`, 있으면 `{"job_id":"...","kind":"make|export","status":"queued|running"}`이다.
@@ -344,6 +377,7 @@ MP4는 추가로 가사와 정렬 결과 및 ffmpeg가 필요하다.
   "save_vocals": false,
   "output_dir": "/absolute/output/folder",
   "resolution": "1920x1080",
+  "background": "source",
   "box": true,
   "box_opacity": 60
 }
@@ -351,7 +385,10 @@ MP4는 추가로 가사와 정렬 결과 및 ffmpeg가 필요하다.
 
 결과는 변형별 `key`, `gender`, `label`, `paths` 목록이며 마지막 설정은 곡 상세의
 `export_defaults`에 저장된다. `resolution` 기본값은 `1280x720`, `box_opacity` 기본값은 60이며
-10~100 정수다. `box`를 생략하면 배경 이미지가 있을 때 켜진다. MP4가 없으면 세 영상 설정은 렌더에
+10~100 정수다. `background`는 `source`(원본 영상), `image`(배경 이미지), `solid`(단색) 또는
+`null`(자동)이다. 자동은 영상 원본이면 원본 영상, 아니면 이미지가 있으면 이미지, 없으면 단색이다.
+`source`는 영상 원본만, `image`는 이미지가 있을 때만 선택할 수 있다. `box`를 생략하면 선택한
+배경이 단색이 아닐 때 켜진다. MP4가 없으면 영상 설정은 렌더에
 적용되지 않는다. 파일명은 서버가 `<제목> - <키 표시>.mp3`, `.mp4`, `.ass`,
 `<제목> - <키 표시> 보컬.mp3`로 만들고 사용할 수 없는 제목 문자는 바꾼다. 같은 이름이 하나라도
 있으면 변형의 모든 파일에 `(2)`, `(3)` 등을 붙이며 작업 실행 시 빈 번호를 고른다. 취소되거나

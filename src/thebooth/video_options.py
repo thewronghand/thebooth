@@ -8,6 +8,161 @@ from typing import Literal
 Resolution = Literal["1280x720", "1920x1080"]
 DEFAULT_RESOLUTION: Resolution = "1280x720"
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+VIDEO_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".mkv", ".webm"})
+VIDEO_FORMAT_WHITELIST = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
+VIDEO_UNREADABLE = "영상 파일을 읽을 수 없습니다. 올바른 영상 파일을 선택해 주세요."
+VIDEO_NO_AUDIO = "영상에 소리 트랙이 없습니다. 소리가 있는 영상을 선택해 주세요."
+VIDEO_FFMPEG_MISSING = "영상 파일을 쓰려면 먼저 준비 화면에서 ffmpeg를 받으세요."
+Background = Literal["source", "image", "solid"]
+
+
+def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
+    """전체 디코딩 비용을 피하려 첫 프레임만 검사한다. 렌더는 복구 가능한 손상을 허용한다."""
+    kind = "v" if stream == "V" else "a"
+    try:
+        result = subprocess.run(
+            [
+                str(ffmpeg),
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-xerror",
+                "-format_whitelist",
+                VIDEO_FORMAT_WHITELIST,
+                "-protocol_whitelist",
+                "file,pipe",
+                "-i",
+                str(path),
+                "-map",
+                f"0:{stream}:0",
+                f"-frames:{kind}",
+                "1",
+                "-abort_on",
+                "empty_output",
+                "-f",
+                "null",
+                "-",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            env={
+                key: value for key, value in os.environ.items() if key.upper() != "THEBOOTH_TOKEN"
+            },
+            timeout=30,
+            check=False,
+            creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),  # type: ignore[attr-defined]
+        )
+    except OSError as exc:
+        raise ValueError(VIDEO_FFMPEG_MISSING) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(VIDEO_UNREADABLE) from exc
+    if result.returncode == 0:
+        return True
+    if b"matches no streams" in result.stderr:
+        return False
+    raise ValueError(VIDEO_UNREADABLE)
+
+
+def validate_video(path: Path, ffmpeg: Path) -> bool:
+    """앨범 아트를 제외한 영상 및 소리 트랙의 첫 프레임을 확인한다."""
+    if path.suffix.lower() not in VIDEO_EXTENSIONS:
+        return False
+    if not _video_probe(path, ffmpeg, "V"):
+        return False
+    if not _video_probe(path, ffmpeg, "a"):
+        raise ValueError(VIDEO_NO_AUDIO)
+    return True
+
+
+def detect_video(path: Path, models_root: Path) -> tuple[bool, Path | None]:
+    """기존 오디오 확장자는 ffmpeg가 없으면 기존 디코더에 맡긴다."""
+    if path.suffix.lower() not in VIDEO_EXTENSIONS:
+        return False, None
+    from thebooth import models, tools
+
+    try:
+        ffmpeg = tools.ffmpeg_path(models_root)
+    except models.ModelNotInstalledError as exc:
+        if path.suffix.lower() in {".mp4", ".webm"}:
+            return False, None
+        raise ValueError(VIDEO_FFMPEG_MISSING) from exc
+    try:
+        return validate_video(path, ffmpeg), ffmpeg
+    except ValueError as exc:
+        if str(exc) == VIDEO_FFMPEG_MISSING and path.suffix.lower() in {".mp4", ".webm"}:
+            return False, None
+        raise
+
+
+def extract_video_audio(path: Path, target: Path, ffmpeg: Path) -> None:
+    """첫 소리 트랙의 시작 시각을 무음으로 보존해 44.1kHz 스테레오 PCM으로 추출한다."""
+    try:
+        result = subprocess.run(
+            [
+                str(ffmpeg),
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-xerror",
+                "-y",
+                "-format_whitelist",
+                VIDEO_FORMAT_WHITELIST,
+                "-protocol_whitelist",
+                "file,pipe",
+                "-i",
+                str(path),
+                "-map",
+                "0:a:0",
+                "-vn",
+                "-ac",
+                "2",
+                "-ar",
+                "44100",
+                "-af",
+                "aresample=async=1:first_pts=0",
+                "-c:a",
+                "pcm_f32le",
+                # 헤더의 원본 태그·ffmpeg 버전 문자열로 sha가 달라지는 것을 막는다.
+                # 샘플은 여전히 ffmpeg 디코더에 좌우된다(manifest로 버전 고정).
+                "-map_metadata",
+                "-1",
+                "-fflags",
+                "+bitexact",
+                "-flags:a",
+                "+bitexact",
+                str(target),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env={
+                key: value for key, value in os.environ.items() if key.upper() != "THEBOOTH_TOKEN"
+            },
+            timeout=2 * 60 * 60,
+            check=False,
+            creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),  # type: ignore[attr-defined]
+        )
+    except OSError as exc:
+        target.unlink(missing_ok=True)
+        raise ValueError(VIDEO_FFMPEG_MISSING) from exc
+    except subprocess.TimeoutExpired as exc:
+        target.unlink(missing_ok=True)
+        raise ValueError(VIDEO_UNREADABLE) from exc
+    if result.returncode:
+        target.unlink(missing_ok=True)
+        raise ValueError(VIDEO_UNREADABLE)
+
+
+def selected_background(choice: Background | None, video: bool, image: bool) -> Background:
+    selected: Background = choice or ("source" if video else "image" if image else "solid")
+    if selected == "source" and not video:
+        raise ValueError("원본 영상 배경은 영상 원본 곡에서만 선택할 수 있습니다.")
+    if selected == "image" and not image:
+        raise ValueError("배경 이미지를 먼저 선택해 주세요.")
+    return selected
 
 
 def dimensions(resolution: Resolution) -> tuple[int, int]:

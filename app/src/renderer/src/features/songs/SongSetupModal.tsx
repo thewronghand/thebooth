@@ -4,7 +4,7 @@ import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { errorMessage, type Api, type Model, type Song } from '@/lib/api'
 import { useModels } from '@/lib/modelsContext'
 import { previousRegularModel } from './songLogic'
-import { createAndMakeSong, defaultTitle, initialSetup, saveMakeSettings } from './songSetup'
+import { createAndMakeSong, defaultTitle, initialSetup, saveMakeSettings, SOURCE_EXTENSIONS } from './songSetup'
 
 interface Props {
   api: Api
@@ -50,7 +50,7 @@ export function SongSetupModal({ api, song, sourcePath = '', isOpen, onClose, on
     try {
       const path = await window.thebooth.openFile({
         title: '음원 파일 선택',
-        filters: [{ name: '오디오 파일', extensions: ['mp3', 'm4a', 'wav', 'flac', 'ogg', 'webm', 'mp4'] }]
+        filters: [{ name: '오디오·영상 파일', extensions: SOURCE_EXTENSIONS }]
       })
       if (!path) return
       setError(null)

@@ -15,7 +15,13 @@ from pedalboard.io import AudioFile
 from thebooth import output as output_files
 from thebooth import tools
 from thebooth.progress import NullProgress, Progress
-from thebooth.video_options import DEFAULT_RESOLUTION, Resolution, dimensions, validate_background
+from thebooth.video_options import (
+    DEFAULT_RESOLUTION,
+    VIDEO_FORMAT_WHITELIST,
+    Resolution,
+    dimensions,
+    validate_background,
+)
 
 RENDER_MESSAGE = "가사 영상 렌더 중..."
 RENDER_TIMEOUT = 2 * 60 * 60
@@ -144,17 +150,26 @@ def render(
     *,
     progress: Progress | None = None,
     background: Path | None = None,
+    source_video: Path | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
 ) -> None:
     width, height = dimensions(resolution)
+    if background is not None and source_video is not None:
+        raise ValueError("배경 이미지와 원본 영상은 함께 지정할 수 없습니다.")
     if background is not None:
         validate_background(background)
         background = background.resolve()
+    if source_video is not None:
+        if not source_video.is_file():
+            raise ValueError("원본 영상 파일이 없습니다.")
+        source_video = source_video.resolve()
     if output.suffix.lower() != ".mp4":
         raise ValueError("영상 출력은 .mp4만 지원합니다.")
     ass, audio, output, ffmpeg = (path.resolve() for path in (ass, audio, output, ffmpeg))
     if output == background:
         raise ValueError("영상 출력 경로가 배경 이미지와 같습니다.")
+    if output == source_video:
+        raise ValueError("영상 출력 경로가 원본 영상과 같습니다.")
     if output in (ass, audio):
         raise ValueError("영상 출력 경로가 ASS 또는 오디오 입력과 같습니다.")
     reporter = progress if progress is not None else NullProgress()
@@ -233,6 +248,66 @@ def render(
                 "pipe:1",
                 str(tmp),
             ]
+            if source_video is not None:
+                frames = math.ceil(math.nextafter(duration * 30, -math.inf))
+                video_filter = (
+                    f"[0:V:0]fps=30:start_time=0,"
+                    "scale=iw*sar:ih,setsar=1,"
+                    f"scale={width}:{height}:force_original_aspect_ratio=increase:out_range=tv,"
+                    f"crop={width}:{height},setsar=1,format=yuv420p,"
+                    f"tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},ass=subtitle.ass[v]"
+                )
+                command = [
+                    str(ffmpeg),
+                    "-nostdin",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-format_whitelist",
+                    VIDEO_FORMAT_WHITELIST,
+                    "-protocol_whitelist",
+                    "file,pipe",
+                    "-i",
+                    str(source_video),
+                    "-i",
+                    str(audio),
+                    "-filter_complex",
+                    video_filter,
+                    "-map",
+                    "[v]",
+                    "-map",
+                    "1:a:0",
+                    "-map_metadata",
+                    "-1",
+                    "-map_chapters",
+                    "-1",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-crf",
+                    "20",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-color_range",
+                    "tv",
+                    "-profile:v",
+                    "high",
+                    "-level",
+                    "4.0",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "256k",
+                    "-ar",
+                    "44100",
+                    "-movflags",
+                    "+faststart",
+                    "-progress",
+                    "pipe:1",
+                    str(tmp),
+                ]
             _run_ffmpeg(command, work, reporter, duration)
         reporter.check_cancelled()
         os.replace(tmp, output)
@@ -248,10 +323,18 @@ def render_with_installed_tool(
     *,
     progress: Progress | None = None,
     background: Path | None = None,
+    source_video: Path | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
 ) -> None:
     ffmpeg = tools.ffmpeg_path(models_root)
     tools.check_ass(ffmpeg)
     render(
-        ass, audio, output, ffmpeg, progress=progress, background=background, resolution=resolution
+        ass,
+        audio,
+        output,
+        ffmpeg,
+        progress=progress,
+        background=background,
+        source_video=source_video,
+        resolution=resolution,
     )

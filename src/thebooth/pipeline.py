@@ -4,22 +4,28 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from thebooth import audio, cache, models
+from thebooth import audio, cache, models, tools
 from thebooth.models import ModelNotInstalledError as ModelNotInstalledError
 from thebooth.progress import ConsoleProgress, JobCancelled, NullProgress, Progress
 from thebooth.stems import MrMethod, Stems, make_mr
 from thebooth.validation import option_value
 from thebooth.video_options import (
     DEFAULT_RESOLUTION,
+    VIDEO_FFMPEG_MISSING,
+    Background,
     Resolution,
     alpha,
+    detect_video,
     dimensions,
+    extract_video_audio,
+    selected_background,
     validate_background,
     validate_image_content,
 )
@@ -140,6 +146,8 @@ class PreparedMake:
     ffmpeg: Path | None
     pitch_checkpoint: Path | None = None
     align_checkpoint: Path | None = None
+    source_video: bool = False
+    source_ffmpeg: Path | None = None
 
 
 def separate_audio(
@@ -256,6 +264,7 @@ def render_video(
     renderer: Callable[[Path, Path, Path], None] | None = None,
     *,
     background: Path | None = None,
+    source_video: Path | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
 ) -> None:
     from thebooth import video
@@ -266,6 +275,7 @@ def render_video(
         renderer(ass, sound, output)
     else:
         assert ffmpeg is not None
+        # 기존에 주입한 렌더러 호출과 호환되도록 영상이 있을 때만 인자를 넘긴다.
         video.render(
             ass,
             sound,
@@ -273,6 +283,7 @@ def render_video(
             ffmpeg,
             progress=reporter,
             background=background,
+            **({"source_video": source_video} if source_video is not None else {}),
             resolution=resolution,
         )
 
@@ -298,6 +309,7 @@ def validate_make(
     aligner_factory: Callable[[], tuple[Aligner, str]] | None = None,
     video_renderer: Callable[[Path, Path, Path], None] | None = None,
     background: Path | None = None,
+    video_background: Background | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
     box: bool | None = None,
     box_opacity: int = 60,
@@ -318,6 +330,14 @@ def validate_make(
     _check_paths(
         input_path, output_path, vocals_output, video_output, ass_output, lyrics, lyrics_extra
     )
+    try:
+        is_video, source_ffmpeg = (
+            detect_video(input_path, models_root) if input_path.is_file() else (False, None)
+        )
+    except ValueError as exc:
+        if str(exc) == VIDEO_FFMPEG_MISSING:
+            raise ValueError(tools.ffmpeg_install_message()) from exc
+        raise
     if output_path.suffix.lower() != ".mp3" or (
         vocals_output is not None and vocals_output.suffix.lower() != ".mp3"
     ):
@@ -336,6 +356,11 @@ def validate_make(
     if video_output is not None:
         dimensions(resolution)
         alpha(box_opacity)
+        if video_background is not None and video_background not in ("source", "image", "solid"):
+            raise ValueError("영상 배경은 source, image 또는 solid여야 합니다.")
+        selected_background(
+            video_background or ("image" if background else None), is_video, background is not None
+        )
         if background is not None:
             validate_background(background)
             if background.resolve() in {
@@ -344,7 +369,7 @@ def validate_make(
                 if p is not None
             }:
                 raise PathConflictError("배경 이미지와 출력 경로가 같습니다.")
-        from thebooth import align, tools
+        from thebooth import align
         from thebooth import lyrics as lyrics_module
 
         assert lyrics is not None
@@ -379,7 +404,16 @@ def validate_make(
         models.require_installed(model_id, models_root)
     if not input_path.is_file():
         raise ValueError(f"입력 파일이 없습니다: {input_path}")
-    return PreparedMake(lyrics_lang, lines, units, ffmpeg, pitch_checkpoint, align_checkpoint)
+    return PreparedMake(
+        lyrics_lang,
+        lines,
+        units,
+        ffmpeg,
+        pitch_checkpoint,
+        align_checkpoint,
+        is_video,
+        source_ffmpeg,
+    )
 
 
 def make(
@@ -404,6 +438,7 @@ def make(
     aligner_factory: Callable[[], tuple[Aligner, str]] | None = None,
     video_renderer: Callable[[Path, Path, Path], None] | None = None,
     background: Path | None = None,
+    video_background: Background | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
     box: bool | None = None,
     box_opacity: int = 60,
@@ -433,6 +468,7 @@ def make(
             aligner_factory=aligner_factory,
             video_renderer=video_renderer,
             background=background,
+            video_background=video_background,
             resolution=resolution,
             box=box,
             box_opacity=box_opacity,
@@ -444,18 +480,28 @@ def make(
         prepared.ffmpeg,
     )
     ass_output = video_output.with_suffix(".ass") if video_output is not None else None
-    key = _cache_key(model_id)
+    key = _cache_key(model_id, video_source=prepared.source_video)
     if guide:
         from thebooth import melody, pitch
 
         melody_key = f"{pitch.extractor_key(pitch_extractor)}-v{melody.MELODY_CACHE_VERSION}"
     reporter.stage("load")
     reporter.check_cancelled()
-    mix = audio.load_audio(input_path)
+    if prepared.source_video:
+        assert prepared.source_ffmpeg is not None
+        with tempfile.TemporaryDirectory(prefix="thebooth-source-") as work:
+            extracted = Path(work) / "source-audio.wav"
+            extract_video_audio(input_path, extracted, prepared.source_ffmpeg)
+            reporter.check_cancelled()
+            mix = audio.load_audio(extracted)
+            # 영상 입력의 캐시는 실제 분리 입력(추출 음원) 기준 — 곡 보관함과 같은 규칙
+            input_sha = cache.file_sha256(extracted)
+    else:
+        mix = audio.load_audio(input_path)
+        input_sha = cache.file_sha256(input_path)
     if mix.shape[1] == 0:
         raise ValueError(f"오디오가 비어 있습니다: {input_path}")
     reporter.check_cancelled()
-    input_sha = cache.file_sha256(input_path)
 
     stems = cache.load(cache_root, input_sha, key)
     if stems is not None and not (stems.vocals.shape == stems.accompaniment.shape == mix.shape):
@@ -505,6 +551,11 @@ def make(
         ass_backup: Path | None = None
         subtitle_overflow_count = 0
         if video_output is not None:
+            chosen_background = selected_background(
+                video_background or ("image" if background else None),
+                prepared.source_video,
+                background is not None,
+            )
             align_key = alignment_key(input_sha, key, lines, lyrics_lang)
             reporter.stage("align")
             aligned = cache.load_alignment(cache_root, align_key, len(lines))
@@ -531,7 +582,7 @@ def make(
                 units,
                 aligned,
                 resolution=resolution,
-                box=box if box is not None else background is not None,
+                box=box if box is not None else chosen_background != "solid",
                 box_opacity=box_opacity,
             )
             partial["ass_output"] = ass_output
@@ -545,7 +596,8 @@ def make(
                 ffmpeg,
                 reporter,
                 video_renderer,
-                background=background,
+                background=background if chosen_background == "image" else None,
+                **({"source_video": input_path} if chosen_background == "source" else {}),
                 resolution=resolution,
             )
             partial["video_output"] = video_output
@@ -573,14 +625,15 @@ def make(
         raise
 
 
-def _cache_key(model_id: str) -> str:
+def _cache_key(model_id: str, *, video_source: bool = False) -> str:
     """모델·가중치·추론 설정(manifest)이나 분리 처리가 바뀌면 다른 캐시 칸을 쓰도록 한다."""
     spec = models.get_spec(model_id)
     material = "".join(sorted(f.sha256 for f in spec.files))
     if spec.config:  # 설정이 없는 모델(htdemucs)은 예전과 같은 키 — 기존 캐시 유지
         material += json.dumps(spec.config, sort_keys=True)
     digest = hashlib.sha256(material.encode()).hexdigest()[:12]
-    return f"{spec.id}-{digest}-v{SEPARATION_CACHE_VERSION}"
+    key = f"{spec.id}-{digest}-v{SEPARATION_CACHE_VERSION}"
+    return f"{key}-ffmpeg-audio-v1" if video_source else key
 
 
 def _check_paths(
