@@ -18,6 +18,11 @@ from thebooth.progress import NullProgress, Progress
 MODEL_ID = "whisper-large-v3"
 ALIGNMENT_CACHE_VERSION = 2  # 이전 캐시에는 중단·실패 경고 기록이 없어 재사용하지 않는다
 
+# 끝 무음 판정: 0.5초 창의 RMS가 가장 큰 창보다 40dB 넘게 작으면 무음으로 본다 (16kHz 기준)
+_SILENCE_WINDOW = 8000
+_SILENCE_RATIO = 0.01
+_TAIL_MARGIN = 16000  # 마지막 소리 뒤에 남기는 여유 (1초)
+
 
 @dataclass(frozen=True)
 class Word:
@@ -52,7 +57,24 @@ def _mono16(vocals: Audio) -> npt.NDArray[np.float32]:
     peak = float(np.abs(mono).max(initial=0.0))
     if peak > 0.9:
         mono *= 0.9 / peak
-    return mono
+    return _trim_trailing_silence(mono)
+
+
+def _trim_trailing_silence(mono: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
+    """보컬이 끝난 뒤의 무음(후주)을 잘라낸다.
+
+    남은 가사가 몇 줄 안 되는데 뒤가 길게 비어 있으면 stable-ts가 마지막 줄들을 포기한다.
+    끝만 자르므로 시각 기준(곡 시작)은 그대로다. 전주·간주는 정렬기가 건너뛰므로 두지 않는다.
+    """
+    count = len(mono) // _SILENCE_WINDOW
+    if count == 0:
+        return mono
+    windows = mono[: count * _SILENCE_WINDOW].reshape(count, _SILENCE_WINDOW)
+    rms = np.sqrt(np.mean(np.square(windows, dtype=np.float64), axis=1))
+    loud = np.nonzero(rms > rms.max() * _SILENCE_RATIO)[0]
+    if len(loud) == 0:
+        return mono
+    return mono[: (int(loud[-1]) + 1) * _SILENCE_WINDOW + _TAIL_MARGIN]
 
 
 def aligner_for(
