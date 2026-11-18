@@ -8,6 +8,23 @@ from pathlib import Path
 from thebooth import models
 
 
+def ffmpeg_install_message() -> str:
+    """CLI에서 현재 플랫폼에 맞는 ffmpeg 설치 방법을 안내한다."""
+    specs = [
+        s
+        for s in models.load_manifest()
+        if s.arch == "ffmpeg" and s.purpose == "tool" and models.supports_platform(s)
+    ]
+    if specs:
+        message = f"ffmpeg가 없습니다. 먼저 `thebooth models pull {specs[0].id}`를 실행하세요."
+        if "THEBOOTH_FFMPEG" in os.environ:
+            message += " THEBOOTH_FFMPEG 경로도 확인하세요."
+        return message
+    return (
+        "이 플랫폼의 ffmpeg가 manifest에 없습니다. THEBOOTH_FFMPEG에 실행 파일 경로를 지정하세요."
+    )
+
+
 def ffmpeg_path(models_root: Path) -> Path:
     explicit = os.environ.get("THEBOOTH_FFMPEG")
     if explicit is not None:

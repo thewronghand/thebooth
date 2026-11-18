@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
+from pedalboard.io import AudioFile
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from thebooth import (
@@ -32,15 +33,22 @@ from thebooth import (
     pipeline,
     pitch,
     timing,
+    video_options,
 )
 from thebooth.progress import JobCancelled, NullProgress, Progress
 from thebooth.stems import Stems
 from thebooth.video_options import (
     IMAGE_EXTENSIONS,
+    VIDEO_FFMPEG_MISSING,
+    VIDEO_UNREADABLE,
     Resolution,
+    detect_video,
+    extract_video_audio,
+    selected_background,
     validate_background,
     validate_image_content,
     validate_image_signature,
+    validate_video,
 )
 
 if TYPE_CHECKING:
@@ -49,7 +57,9 @@ if TYPE_CHECKING:
 
 ID_RE = re.compile(r"^[0-9]{8}-[0-9a-f]{6}$", re.ASCII)
 SHA_RE = re.compile(r"^[0-9a-f]{64}$", re.ASCII)
-SOURCE_EXTENSIONS = frozenset({".mp3", ".m4a", ".wav", ".flac", ".ogg", ".webm", ".mp4"})
+SOURCE_EXTENSIONS = frozenset(
+    {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".webm", ".mp4", ".m4v", ".mov", ".mkv"}
+)
 _RESERVED = re.compile(
     r"^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)", re.I
 )
@@ -65,6 +75,16 @@ class Source(StrictModel):
     sha256: str = Field(pattern=SHA_RE.pattern)
     size: int = Field(ge=0)
     mtime_ns: int | None = Field(default=None, ge=0)
+    video: bool = False
+    audio_size: int | None = Field(default=None, ge=0)
+    audio_mtime_ns: int | None = Field(default=None, ge=0)
+    audio_sha256: str | None = Field(default=None, pattern=SHA_RE.pattern)
+
+    @model_validator(mode="after")
+    def check_video_audio(self) -> Source:
+        if self.video and None in (self.audio_size, self.audio_mtime_ns, self.audio_sha256):
+            raise ValueError("영상 원곡의 추출 음원 정보가 없습니다.")
+        return self
 
     @field_validator("filename")
     @classmethod
@@ -123,6 +143,7 @@ class ExportSettings(StrictModel):
     save_vocals: bool = False
     output_dir: Path = Field(strict=False)
     resolution: Resolution = "1280x720"
+    background: video_options.Background | None = None
     box: bool | None = None
     box_opacity: int = Field(default=60, ge=10, le=100, strict=True)
 
@@ -329,6 +350,10 @@ class PreparedJob:
     pitch_checkpoint: Path | None = None
     align_checkpoint: Path | None = None
     ffmpeg: Path | None = None
+    source_snapshot: tuple[Path, int, int] | None = None
+    background: video_options.Background | None = None
+    background_image: Path | None = None
+    background_mtime_ns: int | None = None
 
 
 @dataclass(frozen=True)
@@ -357,6 +382,7 @@ class Library:
         self.cache_root = cache_root
         self.models_root = models_root
         self.lock = threading.RLock()
+        self._audio_recoveries: set[Path] = set()
 
     def folder(self, song_id: str) -> Path:
         if not ID_RE.fullmatch(song_id):
@@ -381,6 +407,144 @@ class Library:
 
     def save(self, song: Song) -> None:
         _write_json(self.folder(song.id) / "song.json", song.model_dump_json(indent=2))
+
+    def source_audio_path(self, song: Song) -> Path:
+        """영상 곡의 추출 파일을 검사하고 모든 음원 사용처에 같은 경로를 제공한다."""
+        folder = self.folder(song.id)
+        if not song.source.video:
+            return folder / song.source.filename
+        path = folder / "source-audio.wav"
+        try:
+            stat = path.stat()
+            if (
+                stat.st_size != song.source.audio_size
+                or stat.st_mtime_ns != song.source.audio_mtime_ns
+            ):
+                raise ValueError("추출 음원이 변경되었습니다.")
+        except (OSError, ValueError) as exc:
+            raise ValueError("추출 음원이 없거나 변경되었습니다. 만들기를 다시 해주세요.") from exc
+        return path
+
+    def load_source_audio(self, song: Song) -> audio.Audio:
+        """작업 시작 시 추출 음원을 확인하고 필요하면 원본 영상에서 복구한다."""
+        if not song.source.video:
+            return audio.load_audio(self.source_audio_path(song))
+        folder = self.folder(song.id)
+        path = folder / "source-audio.wav"
+        try:
+            before = path.stat()
+            digest = cache.file_sha256(path)
+            after_hash = path.stat()
+            if (before.st_size, before.st_mtime_ns) != (
+                after_hash.st_size,
+                after_hash.st_mtime_ns,
+            ):
+                raise ValueError("추출 음원을 확인하는 중 파일이 변경되었습니다.")
+        except FileNotFoundError:
+            before = None
+            digest = None
+        except OSError as exc:
+            raise ValueError(
+                "추출 음원을 읽지 못했습니다. 파일이 사용 중인지 확인해 주세요."
+            ) from exc
+        if before is None or digest != song.source.audio_sha256:
+            self._restore_source_audio(song, path)
+            before = path.stat()
+        elif (before.st_size, before.st_mtime_ns) != (
+            song.source.audio_size,
+            song.source.audio_mtime_ns,
+        ):
+            with self.lock:
+                current = self.read(song.id)
+                stat = path.stat()
+                if current.source.sha256 != song.source.sha256 or (
+                    stat.st_size,
+                    stat.st_mtime_ns,
+                ) != (before.st_size, before.st_mtime_ns):
+                    raise ValueError("추출 음원을 확인하는 중 파일이 변경되었습니다.")
+                current.source.audio_size = stat.st_size
+                current.source.audio_mtime_ns = stat.st_mtime_ns
+                self.save(current)
+                song.source = current.source
+        mix = audio.load_audio(path)
+        after = path.stat()
+        if (
+            before.st_size != after.st_size
+            or before.st_mtime_ns != after.st_mtime_ns
+            or after.st_size != song.source.audio_size
+            or after.st_mtime_ns != song.source.audio_mtime_ns
+        ):
+            raise ValueError("보관된 추출 음원이 변경되었습니다.")
+        return mix
+
+    def _restore_source_audio(self, song: Song, target: Path) -> None:
+        from thebooth import tools
+
+        with self.lock:
+            try:
+                for old in target.parent.glob(".source-audio-*.wav"):
+                    if old not in self._audio_recoveries and not old.is_symlink() and old.is_file():
+                        old.unlink(missing_ok=True)
+            except OSError as exc:
+                raise ValueError("추출 음원의 임시 파일을 정리하지 못했습니다.") from exc
+        original = self.folder(song.id) / song.source.filename
+        try:
+            before = original.stat()
+            digest = cache.file_sha256(original)
+            after = original.stat()
+        except OSError as exc:
+            raise ValueError("보관된 원곡이 없거나 변경되었습니다.") from exc
+        if digest != song.source.sha256 or (before.st_size, before.st_mtime_ns) != (
+            after.st_size,
+            after.st_mtime_ns,
+        ):
+            raise ValueError("보관된 원곡이 변경되었습니다.")
+        try:
+            ffmpeg = tools.ffmpeg_path(self.models_root)
+        except models.ModelNotInstalledError as exc:
+            raise ValueError(VIDEO_FFMPEG_MISSING) from exc
+        if not validate_video(original, ffmpeg):
+            raise ValueError(VIDEO_UNREADABLE)
+        failed = True
+        with self.lock:
+            with tempfile.NamedTemporaryFile(
+                dir=target.parent, prefix=".source-audio-", suffix=".wav", delete=False
+            ) as staged:
+                temporary = Path(staged.name)
+            self._audio_recoveries.add(temporary)
+        try:
+            extract_video_audio(original, temporary, ffmpeg)
+            audio_sha = cache.file_sha256(temporary)
+            with self.lock:
+                current = self.read(song.id)
+                stat = original.stat()
+                if current.source.sha256 != song.source.sha256 or (
+                    stat.st_size,
+                    stat.st_mtime_ns,
+                ) != (before.st_size, before.st_mtime_ns):
+                    raise ValueError("보관된 원곡이 변경되었습니다.")
+                try:
+                    os.replace(temporary, target)
+                except OSError as exc:
+                    raise ValueError(
+                        "추출 음원을 복구하지 못했습니다. 파일이 사용 중인지 확인해 주세요."
+                    ) from exc
+                restored = target.stat()
+                current.source.audio_size = restored.st_size
+                current.source.audio_mtime_ns = restored.st_mtime_ns
+                current.source.audio_sha256 = audio_sha
+                self.save(current)
+                song.source = current.source
+            failed = False
+        finally:
+            with self.lock:
+                self._audio_recoveries.discard(temporary)
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError as exc:
+                    # 이미 실패 중이면 원래 원인을 덮지 않는다.
+                    if not failed:
+                        raise ValueError("추출 음원의 임시 파일을 정리하지 못했습니다.") from exc
 
     @staticmethod
     def _recover_lyrics(folder: Path) -> None:
@@ -412,7 +576,7 @@ class Library:
             raise ValueError("곡 제목은 비워 둘 수 없습니다.")
         suffix = source.suffix.lower()
         if suffix not in SOURCE_EXTENSIONS:
-            raise ValueError("지원하지 않는 원곡 확장자입니다. 오디오 파일을 선택해 주세요.")
+            raise ValueError("지원하지 않는 원곡 확장자입니다. 오디오·영상 파일을 선택해 주세요.")
         Source.valid_filename("source" + suffix)
         with self.lock:
             self.root.mkdir(parents=True, exist_ok=True)
@@ -432,6 +596,21 @@ class Library:
             filename = "source" + suffix
             copied = incoming / filename
             shutil.copyfile(source, copied)
+            is_video, ffmpeg = detect_video(copied, self.models_root)
+            audio_stat = None
+            audio_sha = None
+            if is_video:
+                assert ffmpeg is not None
+                extracted = incoming / "source-audio.wav"
+                extract_video_audio(copied, extracted, ffmpeg)
+                audio_stat = extracted.stat()
+                try:
+                    with AudioFile(str(extracted)) as extracted_audio:
+                        if extracted_audio.frames <= 0:
+                            raise ValueError(VIDEO_UNREADABLE)
+                except (OSError, RuntimeError) as exc:
+                    raise ValueError(VIDEO_UNREADABLE) from exc
+                audio_sha = cache.file_sha256(extracted)
             sha = cache.file_sha256(copied)
             stat = copied.stat()
             song = Song(
@@ -445,6 +624,10 @@ class Library:
                     sha256=sha,
                     size=stat.st_size,
                     mtime_ns=stat.st_mtime_ns,
+                    video=is_video,
+                    audio_size=audio_stat.st_size if audio_stat is not None else None,
+                    audio_mtime_ns=audio_stat.st_mtime_ns if audio_stat is not None else None,
+                    audio_sha256=audio_sha,
                 ),
                 make_settings=MakeSettings(
                     model_id=pipeline.DEFAULT_MODEL_ID, pitch_extractor="fcpe", lyrics_lang="ja"
@@ -859,11 +1042,20 @@ class Library:
             os.rename(folder, target)
             return target
 
+    @staticmethod
+    def _separation_input_sha(song: Song) -> str:
+        """분리 입력의 sha. 영상 곡은 실제 분리에 들어가는 추출 음원 기준이라,
+        다른 ffmpeg로 다시 추출해 소리가 달라지면 이전 처리 결과가 낡은 것으로 판정된다."""
+        if song.source.video:
+            assert song.source.audio_sha256 is not None
+            return song.source.audio_sha256
+        return song.source.sha256
+
     def _keys(
         self, song: Song
     ) -> tuple[dict[str, str | int], dict[str, str | int], dict[str, str | int] | None]:
-        model_key = pipeline._cache_key(song.make_settings.model_id)
-        source_sha = song.source.sha256
+        model_key = pipeline._cache_key(song.make_settings.model_id, video_source=song.source.video)
+        source_sha = self._separation_input_sha(song)
         separation: dict[str, str | int] = {"input_sha": source_sha, "model_key": model_key}
         note_key = pitch.extractor_key(song.make_settings.pitch_extractor)
         notes = {**separation, "extractor_key": note_key, "version": melody.MELODY_CACHE_VERSION}
@@ -885,7 +1077,7 @@ class Library:
                 alignment = None
         return separation, notes, alignment
 
-    def status(self, song: Song) -> dict[str, str]:
+    def status(self, song: Song, *, check_audio: bool = True) -> dict[str, str]:
         folder = self.folder(song.id)
         records = song.results
         status = {
@@ -895,6 +1087,8 @@ class Library:
         try:
             source = folder / song.source.filename
             source_stat = source.stat()
+            if check_audio:
+                self.source_audio_path(song)
             if (
                 source_stat.st_size != song.source.size
                 or source_stat.st_mtime_ns != song.source.mtime_ns
@@ -1019,7 +1213,7 @@ class Library:
             source = self.folder(song_id) / song.source.filename
             if not source.is_file() or source.stat().st_size != song.source.size:
                 raise ValueError("보관된 원곡이 없거나 변경되었습니다.")
-            state = self.status(song)
+            state = self.status(song, check_audio=False)
             file_paths: list[Path] = [source]
             model_id = None
             if state["separation"] != "ready" and separator_factory is None:
@@ -1057,8 +1251,31 @@ class Library:
             if tools.ffmpeg_path(self.models_root) != prepared.ffmpeg:
                 raise ValueError("준비된 ffmpeg 경로가 바뀌었습니다.")
         for path, size in prepared.files:
-            if not path.is_file() or path.stat().st_size != size:
+            try:
+                valid = path.is_file() and path.stat().st_size == size
+            except OSError as exc:
+                if path == prepared.background_image:
+                    raise ValueError("배경 이미지 파일을 확인할 수 없습니다.") from exc
+                raise ValueError("준비된 파일을 확인할 수 없습니다. 먼저 만들기를 하세요.") from exc
+            if not valid:
+                if path == prepared.background_image and not path.is_file():
+                    raise ValueError("배경 이미지 파일이 없습니다.")
                 raise ValueError(f"준비된 파일이 없거나 크기가 바뀌었습니다: {path}")
+        if prepared.source_snapshot is not None:
+            path, size, mtime_ns = prepared.source_snapshot
+            try:
+                stat = path.stat()
+            except OSError as exc:
+                raise ValueError("준비된 원곡을 확인할 수 없습니다. 먼저 만들기를 하세요.") from exc
+            if (stat.st_size, stat.st_mtime_ns) != (size, mtime_ns):
+                raise ValueError("준비된 원곡이 변경되었습니다.")
+        if prepared.background_image is not None:
+            try:
+                mtime_ns = prepared.background_image.stat().st_mtime_ns
+            except OSError as exc:
+                raise ValueError("배경 이미지 파일이 없습니다.") from exc
+            if mtime_ns != prepared.background_mtime_ns:
+                raise ValueError("준비된 배경 이미지가 변경되었습니다.")
 
     def make(
         self,
@@ -1080,7 +1297,7 @@ class Library:
         reporter.check_cancelled()
         source = folder / song.source.filename
         source_before = source.stat()
-        mix = audio.load_audio(source)
+        mix = self.load_source_audio(song)
         if mix.shape[1] == 0:
             raise ValueError("오디오가 비어 있습니다.")
         digest = cache.file_sha256(source)
@@ -1100,7 +1317,7 @@ class Library:
             separation_key, note_key, alignment_key = self._keys(song)
         reporter.check_cancelled()
         model_key = str(separation_key["model_key"])
-        sha = song.source.sha256
+        sha = self._separation_input_sha(song)
         hits = {"separation": False, "notes": False, "alignment": False}
         stems = cache.load_stems(folder / "stems") if state["separation"] == "ready" else None
         if stems is not None and stems.vocals.shape != mix.shape:
@@ -1210,36 +1427,104 @@ class Library:
 
         with self.lock:
             song = self.read(song_id)
-            state = self.status(song)
+            folder = self.folder(song_id)
+            chosen_background = (
+                selected_background(
+                    options.background, song.source.video, song.background is not None
+                )
+                if "mp4" in options.formats
+                else None
+            )
+            source = folder / song.source.filename
+            try:
+                source_stat = source.stat()
+            except OSError as exc:
+                raise ValueError("보관된 원곡이 없습니다. 먼저 만들기를 하세요.") from exc
+            image = (
+                folder / song.background.filename
+                if chosen_background == "image" and song.background is not None
+                else None
+            )
+            state = self.status(song, check_audio=False)
             if state["separation"] != "ready" or (options.guide and state["notes"] != "ready"):
                 raise ValueError("먼저 만들기를 하세요. 분리 또는 음표 결과가 없습니다.")
             if not options.output_dir.is_dir():
                 raise ValueError("저장 폴더가 없습니다.")
-            folder = self.folder(song_id)
             files = [
-                folder / song.source.filename,
+                source,
                 folder / "stems" / "vocals.npy",
                 folder / "stems" / "accompaniment.npy",
             ]
             if options.guide:
                 files.append(folder / "notes.json")
-            ffmpeg = None
+            image_mtime_ns = None
             if "mp4" in options.formats:
                 if not song.has_lyrics or state["alignment"] != "ready":
                     raise ValueError("MP4는 가사를 추가하고 먼저 만들기를 하세요.")
-                self._load_lyrics(song)
+                try:
+                    self._load_lyrics(song)
+                except OSError as exc:
+                    raise ValueError(
+                        "가사 파일을 확인할 수 없습니다. 먼저 만들기를 하세요."
+                    ) from exc
                 files.extend([folder / "lyrics" / "lyrics.txt", folder / "alignment.json"])
-                if song.background is not None:
-                    image = folder / song.background.filename
+                if image is not None:
                     validate_background(image)
                     files.append(image)
+                    try:
+                        image_mtime_ns = image.stat().st_mtime_ns
+                    except OSError as exc:
+                        raise ValueError("배경 이미지 파일이 없습니다.") from exc
                 if song.has_lyrics_extra:
                     files.append(folder / "lyrics" / "lyrics-extra.txt")
-                if video_renderer is None:
+            try:
+                file_sizes = tuple((path, path.stat().st_size) for path in files)
+            except OSError as exc:
+                raise ValueError("준비된 파일을 확인할 수 없습니다. 먼저 만들기를 하세요.") from exc
+            ffmpeg = None
+            if chosen_background == "source":
+                try:
                     ffmpeg = tools.ffmpeg_path(self.models_root)
+                except models.ModelNotInstalledError as exc:
+                    raise ValueError(VIDEO_FFMPEG_MISSING) from exc
+            if "mp4" in options.formats and video_renderer is None:
+                if ffmpeg is None:
+                    ffmpeg = tools.ffmpeg_path(self.models_root)
+                try:
                     tools.check_ass(ffmpeg)
-                    files.append(ffmpeg)
-            return PreparedJob(tuple((p, p.stat().st_size) for p in files), ffmpeg=ffmpeg)
+                    file_sizes += ((ffmpeg, ffmpeg.stat().st_size),)
+                except OSError as exc:
+                    raise ValueError("준비된 ffmpeg를 확인할 수 없습니다.") from exc
+            prepared = PreparedJob(
+                file_sizes,
+                ffmpeg=ffmpeg,
+                source_snapshot=(source, source_stat.st_size, source_stat.st_mtime_ns),
+                background=chosen_background,
+                background_image=image,
+                background_mtime_ns=image_mtime_ns,
+            )
+        if chosen_background == "source":
+            assert ffmpeg is not None
+            if not validate_video(source, ffmpeg):
+                raise ValueError(VIDEO_UNREADABLE)
+        with self.lock:
+            current = self.read(song_id)
+            if (
+                current.source.filename != song.source.filename
+                or current.source.sha256 != song.source.sha256
+            ):
+                raise ValueError("준비된 원곡이 변경되었습니다.")
+            if image is not None and current.background != song.background:
+                raise ValueError("준비된 배경 이미지가 변경되었습니다.")
+            self.recheck(prepared)
+            if (
+                current.results != song.results
+                or current.make_settings != song.make_settings
+                or current.has_lyrics != song.has_lyrics
+                or current.has_lyrics_extra != song.has_lyrics_extra
+            ):
+                raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
+            return prepared
 
     def export(
         self,
@@ -1262,7 +1547,7 @@ class Library:
         self._cleanup_exports(options.output_dir)
         with self.lock:
             song = self.read(song_id)
-            state = self.status(song)
+            state = self.status(song, check_audio=False)
             if (
                 state["separation"] != "ready"
                 or (options.guide and state["notes"] != "ready")
@@ -1291,7 +1576,13 @@ class Library:
                 )
             song.export_defaults = options
             self.save(song)
-        mix = audio.load_audio(folder / song.source.filename)
+        audio_sha_before = song.source.audio_sha256
+        mix = self.load_source_audio(song)
+        if song.source.audio_sha256 != audio_sha_before:
+            raise ValueError(
+                "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
+                "만들기를 다시 해 주세요."
+            )
         source_after = source.stat()
         if (
             source_before.st_size != source_after.st_size
@@ -1353,13 +1644,16 @@ class Library:
                     if "mp4" in options.formats:
                         assert aligned is not None
                         ass = tmp / "subtitles.ass"
-                        background = folder / song.background.filename if song.background else None
+                        chosen_background = prepared.background
+                        background = prepared.background_image
                         pipeline.write_subtitles(
                             ass,
                             units,
                             aligned,
                             resolution=options.resolution,
-                            box=options.box if options.box is not None else background is not None,
+                            box=options.box
+                            if options.box is not None
+                            else chosen_background != "solid",
                             box_opacity=options.box_opacity,
                             overrides=timing_overrides,
                         )
@@ -1379,6 +1673,7 @@ class Library:
                             _InnerProgress(reporter),
                             video_renderer,
                             background=background,
+                            **({"source_video": source} if chosen_background == "source" else {}),
                             resolution=options.resolution,
                         )
                         reporter.check_cancelled()

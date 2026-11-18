@@ -1,5 +1,12 @@
 import { errorMessage, type Api, type Song } from '@/lib/api'
 
+export const SOURCE_EXTENSIONS = ['mp3', 'm4a', 'wav', 'flac', 'ogg', 'webm', 'mp4', 'mov', 'm4v', 'mkv']
+
+export function isSourceFile(name: string): boolean {
+  const extension = name.split('.').pop()?.toLowerCase()
+  return name.includes('.') && extension !== undefined && SOURCE_EXTENSIONS.includes(extension)
+}
+
 export interface SetupForm {
   sourcePath: string
   title: string

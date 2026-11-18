@@ -4,6 +4,7 @@ import { PrepareSession } from '@/features/prepare/PrepareSession'
 import { SongList } from '@/features/songs/SongList'
 import { SongDetail } from '@/features/songs/SongDetail'
 import { SongSetupModal } from '@/features/songs/SongSetupModal'
+import { isSourceFile } from '@/features/songs/songSetup'
 import { RuntimePanel } from '@/features/prepare/RuntimePanel'
 import { appView, canRebuildRuntime, INITIAL_TAB, type Tab } from '@/features/prepare/appView'
 import { ApiError, createApi } from '@/lib/api'
@@ -100,8 +101,8 @@ export default function App() {
     event.preventDefault()
     if (!view.showSongs || addSource !== null || !api) return
     const file = event.dataTransfer.files[0]
-    if (!file || !/\.(mp3|m4a|wav|flac|ogg|webm|mp4)$/i.test(file.name)) {
-      setMessage('지원하는 오디오 파일을 놓아 주세요.')
+    if (!file || !isSourceFile(file.name)) {
+      setMessage('지원하는 오디오·영상 파일을 놓아 주세요.')
       return
     }
     try {

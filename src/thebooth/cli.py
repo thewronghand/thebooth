@@ -7,11 +7,20 @@ from typing import Annotated, Literal, cast
 
 import typer
 
-from thebooth import keys, models, paths, pipeline
+from thebooth import keys, models, paths, pipeline, tools
 from thebooth.audio import MAX_SEMITONES
 from thebooth.progress import ConsoleProgress
 from thebooth.stems import MrMethod
-from thebooth.video_options import DEFAULT_RESOLUTION, Resolution, dimensions, validate_background
+from thebooth.video_options import (
+    DEFAULT_RESOLUTION,
+    VIDEO_FFMPEG_MISSING,
+    VIDEO_UNREADABLE,
+    Background,
+    Resolution,
+    dimensions,
+    validate_background,
+    validate_video,
+)
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="노래방 연습용 MR 만들기")
 models_app = typer.Typer(no_args_is_help=True, help="모델 관리")
@@ -128,6 +137,9 @@ def make(
     ] = "ja",
     video: Annotated[Path | None, typer.Option("--video", help="가사 영상 출력 (.mp4)")] = None,
     background: Annotated[Path | None, typer.Option("--background", help="배경 이미지")] = None,
+    video_background: Annotated[
+        str | None, typer.Option("--video-background", help="영상 배경: source | image | solid")
+    ] = None,
     box: Annotated[
         bool | None, typer.Option("--box/--no-box", help="자막 뒤 박스 켜기/끄기")
     ] = None,
@@ -139,6 +151,12 @@ def make(
     ] = DEFAULT_RESOLUTION,
 ) -> None:
     """보컬을 빼고 키를 바꿔 MP3(320kbps)로 저장한다."""
+    if video is not None and background is not None and video_background in ("source", "solid"):
+        typer.echo("배경 이미지와 원본 영상 또는 단색 배경은 함께 지정할 수 없습니다.", err=True)
+        raise typer.Exit(2)
+    if video is not None and video_background == "image" and background is None:
+        typer.echo("--video-background image에는 --background가 필요합니다.", err=True)
+        raise typer.Exit(2)
     if video is None and (lyrics is not None or lyrics_extra is not None):
         typer.echo("참고: --video가 없어 --lyrics·--lyrics-extra는 적용되지 않습니다.", err=True)
     if video is None and any(
@@ -150,6 +168,8 @@ def make(
             "--background·--box·--box-opacity·--resolution은 적용되지 않습니다.",
             err=True,
         )
+    if video is None and video_background is not None:
+        typer.echo("참고: --video가 없어 --video-background는 적용되지 않습니다.", err=True)
     if not guide and (pitch != "fcpe" or guide_level != pipeline.GUIDE_LEVEL_DEFAULT_DB):
         typer.echo("참고: --guide가 없어 --pitch·--guide-level은 적용되지 않습니다.", err=True)
     gender_switch = cast(keys.GenderSwitch | None, gender)
@@ -178,6 +198,9 @@ def make(
             lyrics_lang=lyrics_lang,
             video_output=video,
             background=background,
+            video_background=cast(Background | None, video_background)
+            if video is not None
+            else None,
             resolution=chosen_resolution,
             box=box,
             box_opacity=box_opacity,
@@ -211,6 +234,9 @@ def make(
             lyrics_lang=lyrics_lang,
             video_output=video,
             background=background,
+            video_background=cast(Background | None, video_background)
+            if video is not None
+            else None,
             resolution=chosen_resolution,
             box=box,
             box_opacity=box_opacity,
@@ -222,7 +248,8 @@ def make(
         raise typer.Exit(2) from e
     except (pipeline.ModelNotInstalledError, ValueError, OSError) as e:
         # 디코딩 불가 입력·모델 형식 오류·쓰기 실패 — traceback 대신 한 줄로
-        typer.echo(f"실패: {e}", err=True)
+        message = tools.ffmpeg_install_message() if str(e) == VIDEO_FFMPEG_MISSING else str(e)
+        typer.echo(f"실패: {message}", err=True)
         raise typer.Exit(1) from e
 
     source = (
@@ -252,6 +279,7 @@ def render_video(
     audio: Annotated[Path, typer.Option("--audio", exists=True, dir_okay=False, readable=True)],
     output: Annotated[Path, typer.Option("-o", "--output", help="영상 출력 (.mp4)")],
     background: Annotated[Path | None, typer.Option("--background", help="배경 이미지")] = None,
+    source_video: Annotated[Path | None, typer.Option("--source-video", help="원본 영상")] = None,
     box: Annotated[
         bool | None, typer.Option("--box/--no-box", help="자막 뒤 박스 켜기/끄기")
     ] = None,
@@ -269,11 +297,22 @@ def render_video(
     if output.resolve() in (ass.resolve(), audio.resolve()):
         typer.echo("영상 출력 경로가 ASS 또는 오디오 입력과 같습니다.", err=True)
         raise typer.Exit(2)
-    from thebooth import subtitles, video
+    from thebooth import subtitles, tools, video
 
     try:
         chosen_resolution = cast(Resolution, resolution)
         dimensions(chosen_resolution)
+        if background is not None and source_video is not None:
+            raise ValueError("배경 이미지와 원본 영상은 함께 지정할 수 없습니다.")
+        if source_video is not None:
+            if not source_video.is_file() or output.resolve() == source_video.resolve():
+                raise ValueError("원본 영상 파일 또는 출력 경로를 확인해 주세요.")
+            try:
+                ffmpeg = tools.ffmpeg_path(paths.models_dir())
+            except models.ModelNotInstalledError as exc:
+                raise ValueError(tools.ffmpeg_install_message()) from exc
+            if not validate_video(source_video, ffmpeg):
+                raise ValueError(VIDEO_UNREADABLE)
         if background is not None:
             validate_background(background)
             if output.resolve() == background.resolve():
@@ -285,7 +324,12 @@ def render_video(
             for line in content.splitlines()
         )
         if box_opacity is not None and (
-            box is False or (box is None and not has_box and (background is None or has_box_style))
+            box is False
+            or (
+                box is None
+                and not has_box
+                and ((background is None and source_video is None) or has_box_style)
+            )
         ):
             typer.echo("참고: 자막 박스가 꺼져 있어 --box-opacity는 적용되지 않습니다.", err=True)
 
@@ -306,12 +350,13 @@ def render_video(
             chosen_resolution,
             box,
             box_opacity,
-            has_background=background is not None,
+            has_background=background is not None or source_video is not None,
             on_skipped=warn_skipped,
             on_overlapping=warn_overlapping,
         )
     except (ValueError, OSError, UnicodeError) as e:
-        typer.echo(str(e), err=True)
+        message = tools.ffmpeg_install_message() if str(e) == VIDEO_FFMPEG_MISSING else str(e)
+        typer.echo(message, err=True)
         raise typer.Exit(2) from e
     try:
         with tempfile.TemporaryDirectory(prefix="thebooth-video-") as work:
@@ -326,6 +371,7 @@ def render_video(
                 paths.models_dir(),
                 progress=ConsoleProgress(),
                 background=background,
+                **({"source_video": source_video} if source_video is not None else {}),
                 resolution=chosen_resolution,
             )
     except (models.ModelNotInstalledError, ValueError, OSError) as e:

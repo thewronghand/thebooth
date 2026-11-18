@@ -483,7 +483,7 @@ def create_app(
                     folder, path, key = vocal_stem(song_id)
                     path = timing.vocal_wav(path, folder / ".playback" / "vocals.wav", key)
                 else:
-                    path = folder / song.source.filename
+                    path = song_library.source_audio_path(song)
                 if not path.is_file():
                     raise ValueError("재생할 음원 파일이 없습니다.")
                 return FileResponse(path, headers={"Cache-Control": "private, no-store"})
@@ -528,10 +528,20 @@ def create_app(
             song_library.read(song_id)
             if active_job(song_id) is not None:
                 return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
+        try:
+            prepared = song_library.prepare_export(song_id, body, video_renderer=video_renderer)
+        except (library.SongNotFound, library.UnreadableSong):
+            raise
+        except (models.ModelNotInstalledError, KeyError, ValueError, OSError) as exc:
+            return _error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
+        with song_library.lock:
+            song_library.read(song_id)
+            if active_job(song_id) is not None:
+                return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
             try:
-                prepared = song_library.prepare_export(song_id, body, video_renderer=video_renderer)
-            except (models.ModelNotInstalledError, KeyError, ValueError, OSError) as exc:
-                return _error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
+                song_library.recheck(prepared)
+            except (models.ModelNotInstalledError, ValueError, OSError) as exc:
+                return _error(str(exc), 400)
 
             def run(progress: Progress) -> library.ExportResult:
                 return song_library.export(

@@ -4,7 +4,7 @@ import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { errorMessage, type Api, type ExportSettings, type Gender, type Model, type Song } from '@/lib/api'
 import { BoxOpacityControls } from './BoxOpacityInput'
 import { IconAction } from './IconAction'
-import { addVariant, availableExport, boxEnabled, committedBoxOpacity, exportProblem, exportRequest, genderFromValue, initialExport, mp4Reason, removeVariant, totalSemitones, variantLabel } from './songLogic'
+import { addVariant, availableExport, boxEnabled, committedBoxOpacity, exportProblem, exportRequest, genderFromValue, initialExport, mp4Reason, removeVariant, selectedBackground, totalSemitones, variantLabel } from './songLogic'
 
 const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50'
 // Select는 빈 값을 '선택 안 함'으로 다루므로 전환 없음은 별도 값으로 둔다
@@ -29,11 +29,14 @@ export function ExportForm({ api, song, setSong, models, busy, onPrepare, onExpo
     return () => { active = false }
   }, [song.id, backgroundFilename, backgroundOriginalName, backgroundRevision])
   const reason = mp4Reason(song, models)
-  const effectiveForm = availableExport(form, Boolean(reason))
+  const normalizedForm = !song.source.video && form.background === 'source' ? { ...form, background: null } : form
+  const effectiveForm = availableExport(normalizedForm, Boolean(reason))
   const problem = exportProblem(song, effectiveForm, models)
   const made = song.status.separation === 'ready'
   const mp4Selected = effectiveForm.formats.includes('mp4')
   const videoDisabled = busy || backgroundPending || !made || !mp4Selected
+  const selected = selectedBackground(normalizedForm, song)
+  const boxDefault = selected !== 'solid'
   async function chooseBackground(): Promise<void> {
     setError(null); setBackgroundPending(true)
     try {
@@ -69,11 +72,19 @@ export function ExportForm({ api, song, setSong, models, busy, onPrepare, onExpo
       {!mp4Selected && <p className="text-xs text-slate-500">배경, 자막 박스와 해상도는 MP4를 선택하면 설정할 수 있습니다.</p>}
       <fieldset disabled={videoDisabled} className="space-y-4 rounded-xl bg-slate-50 p-4 disabled:opacity-60">
         <div className="space-y-2"><h3 className="text-sm font-semibold">배경</h3>
-          {song.background ? <div className="flex items-center gap-3">{preview?.filename === backgroundFilename && preview?.originalName === backgroundOriginalName && preview?.revision === backgroundRevision && preview?.data && <img src={preview.data} alt="배경 미리보기" className="h-16 w-28 rounded-md object-cover" />}<span className="break-all text-sm">{song.background.original_name}</span></div> : <p className="text-sm text-slate-600">단색 배경</p>}
-          <div className="flex gap-2"><Button type="button" size="small" variant="secondary" appearance="outlined" disabled={videoDisabled} onClick={() => void chooseBackground()}>{song.background ? '바꾸기' : '이미지 선택'}</Button>{song.background && <IconAction label="지우기" icon="trash" disabled={videoDisabled} onClick={() => void clearBackground()} />}</div>
+          {song.source.video && <fieldset><legend className="sr-only">배경 선택</legend><Radio.Group className="flex flex-wrap gap-4">
+            <Radio.Item name="video-background" value="source" checked={selected === 'source'} onChange={() => setForm((previous) => ({ ...previous, background: 'source' }))}>원본 영상</Radio.Item>
+            <Radio.Item name="video-background" value="image" checked={selected === 'image'} onChange={() => setForm((previous) => ({ ...previous, background: 'image' }))}>배경 이미지</Radio.Item>
+            <Radio.Item name="video-background" value="solid" checked={selected === 'solid'} onChange={() => setForm((previous) => ({ ...previous, background: 'solid' }))}>단색(검은 화면)</Radio.Item>
+          </Radio.Group></fieldset>}
+          {song.source.video && selected === 'source' && <p className="text-xs text-slate-500">원본 영상에 가사·자막이 들어 있으면 겹쳐 보입니다.</p>}
+          {(!song.source.video || selected === 'image') && <>
+            {song.background ? <div className="flex items-center gap-3">{preview?.filename === backgroundFilename && preview?.originalName === backgroundOriginalName && preview?.revision === backgroundRevision && preview?.data && <img src={preview.data} alt="배경 미리보기" className="h-16 w-28 rounded-md object-cover" />}<span className="break-all text-sm">{song.background.original_name}</span></div> : !song.source.video && <p className="text-sm text-slate-600">단색 배경</p>}
+            <div className="flex gap-2"><Button type="button" size="small" variant="secondary" appearance="outlined" disabled={videoDisabled} onClick={() => void chooseBackground()}>{song.background ? '바꾸기' : '이미지 선택'}</Button>{song.background && <IconAction label="지우기" icon="trash" disabled={videoDisabled} onClick={() => void clearBackground()} />}</div>
+          </>}
         </div>
-        <div className="space-y-2"><label className="flex items-center gap-2 text-sm font-semibold"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={boxEnabled(form, Boolean(song.background))} onChange={(event) => setForm((previous) => ({ ...previous, box: event.target.checked }))} />자막 박스</label>
-          <BoxOpacityControls disabled={videoDisabled || !boxEnabled(form, Boolean(song.background))} value={form.box_opacity} draft={opacityText} onSlide={(value) => { setOpacityText(String(value)); setForm((previous) => ({ ...previous, box_opacity: value })) }} onDraft={setOpacityText} onCommit={(draft) => { const value = committedBoxOpacity(draft, form.box_opacity); setOpacityText(String(value)); setForm((previous) => ({ ...previous, box_opacity: value })) }} />
+        <div className="space-y-2"><label className="flex items-center gap-2 text-sm font-semibold"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={boxEnabled(form, boxDefault)} onChange={(event) => setForm((previous) => ({ ...previous, box: event.target.checked }))} />자막 박스</label>
+          <BoxOpacityControls disabled={videoDisabled || !boxEnabled(form, boxDefault)} value={form.box_opacity} draft={opacityText} onSlide={(value) => { setOpacityText(String(value)); setForm((previous) => ({ ...previous, box_opacity: value })) }} onDraft={setOpacityText} onCommit={(draft) => { const value = committedBoxOpacity(draft, form.box_opacity); setOpacityText(String(value)); setForm((previous) => ({ ...previous, box_opacity: value })) }} />
         </div>
         <div className="space-y-2"><label htmlFor="export-resolution" className="text-sm font-semibold">해상도</label><div className="max-w-xs"><Select id="export-resolution" variant="box" selectSize="small" value={form.resolution} disabled={videoDisabled} options={[{ value: '1280x720', label: '1280×720' }, { value: '1920x1080', label: '1920×1080' }]} onChange={(value) => { if (value === '1280x720' || value === '1920x1080') setForm((previous) => ({ ...previous, resolution: value })) }} /></div><p className="text-xs text-slate-500">1920×1080: TJ 이동식 M1·M2 화면</p></div>
       </fieldset>
