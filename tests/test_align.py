@@ -95,6 +95,35 @@ def test_alignment_result_line_count(monkeypatch: pytest.MonkeyPatch, tmp_path: 
         run(np.zeros((2, audio.SAMPLE_RATE), dtype=np.float32), ["そら"], "ja")
 
 
+def _tone(seconds: float) -> np.ndarray:
+    t = np.arange(int(seconds * audio.SAMPLE_RATE)) / audio.SAMPLE_RATE
+    wave = (0.5 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    return np.stack((wave, wave))
+
+
+def _silence(seconds: float) -> np.ndarray:
+    return np.zeros((2, int(seconds * audio.SAMPLE_RATE)), dtype=np.float32)
+
+
+def test_trailing_silence_is_trimmed_but_leading_and_middle_kept() -> None:
+    # 전주 4초 + 소리 3초 + 간주 10초 + 소리 3초 + 후주 20초
+    vocals = np.concatenate((_silence(4), _tone(3), _silence(10), _tone(3), _silence(20)), axis=1)
+    mono = align._mono16(vocals)
+    # 마지막 소리(20초 지점) 뒤로 여유 1초만 남는다. 앞·중간 무음은 그대로라 시각이 밀리지 않는다.
+    assert len(mono) == 21 * 16000
+    assert np.abs(mono[: 4 * 16000 - 800]).max() < 1e-4
+    assert np.abs(mono[7 * 16000 + 800 : 17 * 16000 - 800]).max() < 1e-4
+    assert np.abs(mono[17 * 16000 + 800 : 20 * 16000 - 800]).max() > 0.4
+
+
+def test_trailing_silence_trim_leaves_short_or_silent_audio_alone() -> None:
+    assert len(align._mono16(_tone(3))) == 3 * 16000
+    assert len(align._mono16(_silence(5))) == 5 * 16000
+    assert len(align._mono16(np.zeros((2, 441), dtype=np.float32))) == 160
+    # 끝 무음이 여유(1초)보다 짧으면 자르지 않는다
+    assert len(align._mono16(np.concatenate((_tone(3), _silence(0.5)), axis=1))) == 56000
+
+
 @pytest.mark.slow
 def test_real_whisper_loads_from_manifest_path(monkeypatch: pytest.MonkeyPatch) -> None:
     if not models.is_installed(models.get_spec(align.MODEL_ID), paths.models_dir()):
