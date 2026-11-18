@@ -37,7 +37,8 @@ export type NvidiaProbe =
 export function windowsVariant(probe: NvidiaProbe, previous?: 'cpu' | 'cu132'): 'cpu' | 'cu132' {
   if (probe.status === 'missing') return 'cpu'
   if (probe.status === 'failed') return previous ?? 'cpu'
-  const match = /CUDA Version:\s*(\d+)\.(\d+)/i.exec(probe.output)
+  // 드라이버 621부터 nvidia-smi 머리글이 "CUDA Version" 대신 "CUDA UMD Version"으로 표기한다.
+  const match = /CUDA (?:UMD )?Version:\s*(\d+)\.(\d+)/i.exec(probe.output)
   if (!match) return previous ?? 'cpu'
   const major = Number(match[1]); const minor = Number(match[2])
   return major > 13 || (major === 13 && minor >= 2) ? 'cu132' : 'cpu'
