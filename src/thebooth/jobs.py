@@ -27,6 +27,14 @@ COMPLETED_LIMIT = 100
 CANCEL_MESSAGE = "취소 요청됨 — 현재 단계가 끝나면 중단합니다"
 
 
+def _release_models() -> None:
+    # torch를 올린 적 없는 작업(모델 받기 등)은 건드리지 않는다.
+    if "torch" in sys.modules:
+        from thebooth.devices import release_memory
+
+        release_memory()
+
+
 class QueueStopped(Exception):
     """서버 종료 중에는 새 작업을 받을 수 없다."""
 
@@ -335,6 +343,12 @@ class JobQueue:
                         job.result = result
                         job.status = "done"
                         self._emit(job, "done")
+            finally:
+                # 실패·취소로 끝난 작업은 예외가 모델을 붙잡고 있어 단계 끝에서 비우지 못한다.
+                # 성공한 작업은 단계마다 이미 비웠다.
+                # gc 한 번에 수십 ms라 모든 작업에 돌리지 않는다.
+                if job.status != "done":
+                    _release_models()
 
     def request_shutdown(self) -> None:
         with self.condition:
