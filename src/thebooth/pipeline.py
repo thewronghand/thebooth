@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import tempfile
@@ -152,6 +153,25 @@ class PreparedMake:
     source_ffmpeg: Path | None = None
 
 
+def _release_after[**P, R](stage: Callable[P, R]) -> Callable[P, R]:
+    """모델을 쓰는 단계가 끝나면(실패해도) 그 모델의 메모리를 돌려준다.
+
+    성공한 작업은 작업 끝에서 따로 비우지 않으므로 모델을 올리는 단계는 반드시 이것으로 감싼다.
+    """
+
+    @functools.wraps(stage)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return stage(*args, **kwargs)
+        finally:
+            from thebooth.devices import release_memory
+
+            release_memory()
+
+    return wrapper
+
+
+@_release_after
 def separate_audio(
     mix: audio.Audio,
     model_id: str,
@@ -166,6 +186,7 @@ def separate_audio(
     return stems, device
 
 
+@_release_after
 def extract_notes(
     vocals: audio.Audio,
     name: Literal["fcpe", "rmvpe"],
@@ -200,6 +221,7 @@ def alignment_key(
     }
 
 
+@_release_after
 def align_lyrics(
     vocals: audio.Audio,
     lines: list[str],
