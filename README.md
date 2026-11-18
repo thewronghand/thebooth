@@ -242,6 +242,7 @@ pnpm dist:win  # Windows x64 NSIS 설치 파일
 
 산출물은 `app/dist/`에 만들어진다. 빌드 스크립트는 대상 플랫폼의 uv 0.13.7을 받아
 고정된 SHA-256을 검증하고 포함한다. Windows NSIS는 이 macOS 개발기에서 Wine 없이 크로스 빌드했다.
+Windows 실기 설치·확인 절차는 [`docs/windows-handover.md`](docs/windows-handover.md)에 있다.
 서명과 공증은 하지 않는다. macOS에서 처음 열 때 우클릭 → 열기가 필요할 수 있다. 다른 맥으로
 옮겼을 때 격리 속성 때문에 "손상됨"으로 차단되면 신뢰하는 빌드인지 확인한 후
 `xattr -cr thebooth.app`으로 격리 속성을 지울 수 있다.
