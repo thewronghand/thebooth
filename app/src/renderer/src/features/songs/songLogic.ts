@@ -1,5 +1,18 @@
 import type { ExportSettings, Gender, JobSnapshot, Model, Song, SongSummary, Variant, VideoBackground } from '@/lib/api'
 
+export function unresolvedAlignmentCount(song: Song): number {
+  const issues = song.alignment_issues
+  return (issues?.failed_blocks ?? []).filter((number) => !(issues?.resolved_blocks ?? []).includes(number)).length
+}
+
+export function lyricsStatus(song: Song): string {
+  if (!song.has_lyrics) return '가사 없음'
+  const prefix = `가사 ${song.lyrics_block_count ?? 0}줄 · `
+  if (song.status.alignment !== 'ready') return prefix + (song.last_alignment_result === 'failure' ? '정렬 실패' : '정렬 필요')
+  const unresolved = unresolvedAlignmentCount(song)
+  return prefix + (unresolved ? `${unresolved}줄 손으로 맞춰야 함` : '정렬 완료')
+}
+
 export function totalSemitones(variant: Variant): number {
   return variant.key + (variant.gender === 'm2f' ? 5 : variant.gender === 'f2m' ? -5 : 0)
 }
@@ -51,15 +64,11 @@ export function committedBoxOpacity(draft: string, previous: number): number {
   return Number.isFinite(value) ? Math.max(10, Math.min(100, Math.round(value))) : previous
 }
 
-export function mp4Reason(song: SongSummary, models: Model[] | null): string | null {
-  if (!song.has_lyrics || song.status.alignment !== 'ready') return 'MP4는 가사를 추가하고 만들기를 마쳐야 합니다.'
+export function mp4Reason(song: SongSummary, models: Model[] | null, requireLyrics = true): string | null {
+  if (requireLyrics && (!song.has_lyrics || song.status.alignment !== 'ready')) return 'MP4는 가사를 추가하고 만들기를 마쳐야 합니다.'
   if (!models) return '처리 도구 상태를 확인하는 중입니다.'
   if (!models.some((model) => model.arch === 'ffmpeg' && model.installed && model.supported)) return 'MP4를 사용하려면 준비 화면에서 ffmpeg를 받아 주세요.'
   return null
-}
-
-export function availableExport(form: ExportSettings, mp4Unavailable: boolean): ExportSettings {
-  return mp4Unavailable ? { ...form, formats: form.formats.filter((format) => format !== 'mp4') } : form
 }
 
 export function missingMakeModels(song: Song, models: Model[] | null): boolean {
@@ -78,7 +87,7 @@ export function exportProblem(song: SongSummary, form: ExportSettings, models: M
   if (form.guide && song.status.notes !== 'ready') return '가이드에 필요한 음표를 먼저 만들어 주세요.'
   if (!form.formats.length) return '내보낼 형식을 선택해 주세요.'
   if (form.formats.includes('mp4')) {
-    const reason = mp4Reason(song, models)
+    const reason = mp4Reason(song, models, form.lyrics !== false)
     if (reason) return reason
     if (hasSongDetails(song)) {
       if (form.background === 'source' && !song.source.video) return '원본 영상 배경은 영상 원본 곡에서만 선택할 수 있습니다.'

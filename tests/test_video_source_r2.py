@@ -209,7 +209,7 @@ def test_export_only_probes_selected_source(
     )
     lib.set_background(song.id, image)
 
-    def renderer(_ass: Path, _sound: Path, _out: Path) -> None:
+    def renderer(_ass: Path | None, _sound: Path, _out: Path) -> None:
         pass
 
     probes: list[Path] = []

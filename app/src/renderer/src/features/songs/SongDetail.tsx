@@ -1,16 +1,15 @@
-import { Button, Input, Tabs } from '@thewrong/ui'
+import { Button, Input } from '@thewrong/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useConfirm } from '@/components/useConfirm'
 import { useJob } from '@/hooks/useJob'
-import { errorMessage, type Api, type ExportSettings, type Song, type Variant } from '@/lib/api'
+import { ApiError, errorMessage, type Api, type ExportSettings, type Song, type Variant } from '@/lib/api'
 import { isTerminal } from '@/lib/jobEvents'
 import { useModels } from '@/lib/modelsContext'
-import { ExportForm } from './ExportForm'
+import { ExportModal } from './ExportModal'
 import { IconAction } from './IconAction'
-import { LyricsEditor } from './LyricsEditor'
 import { SongJobProgress } from './SongJobProgress'
 import { SongSetupModal } from './SongSetupModal'
-import { currentJobId, missingMakeModels } from './songLogic'
+import { currentJobId, lyricsStatus, missingMakeModels } from './songLogic'
 
 interface Props { api: Api; id: string; visible: boolean; onBack: () => void; onPrepare: () => void; onDeleted: (notice: string | null) => void }
 const statusLabel = { none: '없음', ready: '완료', stale: '다시 필요' } as const
@@ -31,7 +30,10 @@ export function SongDetail({ api, id, visible, onBack, onPrepare, onDeleted }: P
       setSongState(value); setError(null)
       return value
     } catch (reason) {
-      if (request === revision.current) setError(errorMessage(reason, '곡을 불러오지 못했습니다.'))
+      if (request === revision.current) {
+        if (reason instanceof ApiError && (reason.status === 404 || reason.status === 400)) setSongState(null)
+        setError(errorMessage(reason, '곡을 불러오지 못했습니다.'))
+      }
       return null
     }
   }, [api, id])
@@ -52,13 +54,13 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
   const { models } = useModels()
   const [title, setTitle] = useState(song.title)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [tab, setTab] = useState<'make' | 'lyrics'>('make')
-  const [lyricsOpened, setLyricsOpened] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const [requestedJob, setRequestedJob] = useState<string | null>(null)
   const [requestedKind, setRequestedKind] = useState<'make' | 'export' | null>(null)
   const [requestedVariants, setRequestedVariants] = useState<Variant[] | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [logError, setLogError] = useState<string | null>(null)
   const completed = useRef<Set<string>>(new Set())
   const removeRequest = useRef(false)
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
@@ -94,8 +96,8 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
   const missingModel = missingMakeModels(song, models)
   const needsWork = song.status.separation !== 'ready' || song.status.notes !== 'ready' || (song.has_lyrics && song.status.alignment !== 'ready')
   useEffect(() => {
-    if (!visible || active || tab !== 'make') cancelConfirmation()
-  }, [visible, active, tab, cancelConfirmation])
+    if (!visible || active || exportOpen) cancelConfirmation()
+  }, [visible, active, exportOpen, cancelConfirmation])
   useEffect(() => { cancelConfirmation() }, [api, cancelConfirmation])
 
   async function update(body: { title?: string; make_settings?: Partial<Song['make_settings']> }): Promise<boolean> {
@@ -104,7 +106,7 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
     catch (reason) { setError(errorMessage(reason, '곡 설정을 바꾸지 못했습니다.')); return false }
     finally { setPending(false) }
   }
-  async function start(kind: 'make' | 'export', form?: ExportSettings): Promise<void> {
+  async function start(kind: 'make' | 'export', form?: ExportSettings): Promise<boolean> {
     setError(null); setPending(true)
     try {
       const response = kind === 'make' ? await api.makeSong(song.id) : await api.exportSong(song.id, form!)
@@ -112,8 +114,16 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
       setRequestedKind(kind)
       setRequestedVariants(kind === 'export' && form ? form.variants : null)
       await refreshSong()
-    } catch (reason) { setError(errorMessage(reason, '작업을 시작하지 못했습니다.')) }
+      return true
+    } catch (reason) { setError(errorMessage(reason, '작업을 시작하지 못했습니다.')); return false }
     finally { setPending(false) }
+  }
+  const lyricsStatusText = lyricsStatus(song)
+  const logPath = song.last_alignment_log
+  async function showLog(): Promise<void> {
+    if (!logPath) return
+    try { await window.thebooth.showAlignmentLog(logPath); setLogError(null) }
+    catch { setLogError('정렬 기록을 열 수 없습니다.') }
   }
   async function cancel(): Promise<void> {
     if (!jobId) return
@@ -138,20 +148,17 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
     <Button variant="secondary" appearance="outlined" onClick={onBack}>목록으로</Button>
     <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6"><div className="flex flex-wrap items-center gap-2"><label htmlFor="song-title" className="sr-only">곡 제목</label><Input id="song-title" variant="box" containerProps={{ className: 'min-w-0 flex-1' }} className="[&_input]:text-lg [&_input]:font-bold" value={title} onChange={(event) => setTitle(event.target.value)} /><Button size="small" variant="secondary" appearance="outlined" disabled={pending || !title.trim() || title.trim() === song.title} onClick={() => void update({ title: title.trim() })}>제목 저장</Button></div><p className="break-all text-sm text-slate-500">원곡: {song.source.original_name}</p></section>
     {error && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700" role="alert">{error}</p>}
-    <Tabs keepMounted value={tab} onValueChange={(next) => { if (next === 'lyrics') setLyricsOpened(true); setTab(next) }} aria-label="곡 상세" items={[
-      { value: 'make', label: '만들기·내보내기', content: <div className="space-y-6">
     <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold">만들기</h2><Button size="small" variant="secondary" appearance="outlined" disabled={Boolean(active)} onClick={() => setSettingsOpen(true)}>만들기 설정</Button></div>
       <ul className="flex flex-wrap gap-3 text-sm text-slate-600"><li>분리: {statusLabel[song.status.separation]}</li><li>음표: {statusLabel[song.status.notes]}</li><li>가사 정렬: {statusLabel[song.status.alignment]}</li><li>타이밍 수정 {song.timing_modified_blocks ?? 0}블록</li></ul>
       {missingModel && <p className="text-sm text-amber-700">필요한 모델을 받아 주세요. <Button type="button" appearance="link" color="inherit" className="font-semibold" onClick={onPrepare}>준비 화면</Button></p>}
       <Button disabled={Boolean(active) || Boolean(missingModel) || !needsWork} onClick={() => void start('make')}>{needsWork && song.status.separation === 'none' && song.status.notes === 'none' ? '만들기' : needsWork ? '다시 만들기' : '만들기 완료'}</Button>
-      {jobId && jobKind === 'make' && <SongJobProgress state={displayedJob} fallback={snapshot} onCancel={() => void cancel()} />}
     </section>
-    <ExportForm api={api} song={song} setSong={setSong} models={models} busy={Boolean(active)} onPrepare={onPrepare} onExport={(form) => void start('export', form)} />
-    {jobId && jobKind === 'export' && <SongJobProgress state={displayedJob} fallback={snapshot} variants={requestedVariants ?? song.export_defaults?.variants ?? []} onCancel={() => void cancel()} />}
+    <p className="text-sm text-slate-700">{lyricsStatusText} {logPath && <Button appearance="link" color="inherit" onClick={() => void showLog()}>정렬 기록 열기</Button>}</p>
+    {logError && <p className="text-sm text-rose-700" role="alert">{logError}</p>}
+    <Button onClick={() => { setError(null); setExportOpen(true) }}>내보내기…</Button>
+    {jobId && jobKind && <SongJobProgress state={displayedJob} fallback={snapshot} variants={requestedVariants ?? song.export_defaults?.variants ?? []} onCancel={() => void cancel()} />}
     <div><IconAction label="곡 삭제" icon="trash" danger disabled={Boolean(active)} onClick={() => void remove()} /></div>
-    </div> },
-      { value: 'lyrics', label: '가사', content: <div className="space-y-4">{lyricsOpened && <LyricsEditor api={api} song={song} busy={Boolean(active)} visible={visible && tab === 'lyrics'} onSaved={setSong} onMake={() => start('make')} onChanged={() => void refreshSong()} />}{jobId && jobKind === 'make' && <SongJobProgress state={displayedJob} fallback={snapshot} onCancel={() => void cancel()} />}</div> }
-    ]} />
+    {exportOpen && <ExportModal api={api} song={song} setSong={setSong} models={models} busy={Boolean(active)} visible={visible} error={error} job={displayedJob} snapshot={snapshot} onClose={() => setExportOpen(false)} onPrepare={onPrepare} onMake={async () => { await start('make') }} onChanged={() => void refreshSong()} onCancel={() => void cancel()} onExport={(form) => start('export', form)} />}
     {settingsOpen && <SongSetupModal api={api} song={song} isOpen={visible} onClose={() => setSettingsOpen(false)} onPrepare={onPrepare} onCreated={() => {}} onSaved={setSong} />}
   </div>
 }

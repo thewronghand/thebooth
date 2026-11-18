@@ -11,7 +11,7 @@ from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, TOKEN, wait_for
 from tests.test_song_library import make_library, make_song, song_client
-from thebooth import audio, subtitles, timing
+from thebooth import align, audio, lyrics, subtitles, timing
 
 
 def prepared(tmp_path: Path) -> tuple[Any, str, FakeSeparator, FakePitch, FakeAligner]:
@@ -89,6 +89,161 @@ def test_ass_uses_modified_characters_and_pronunciation(tmp_path: Path) -> None:
         units[0], subtitles._blocks(units, aligned, timing.overrides(rows))[0].chars
     )
     assert before_pron != after_pron
+
+
+def test_span_and_character_saves_reject_unexportable_combined_timing(tmp_path: Path) -> None:
+    separator, pitch = FakeSeparator(), FakePitch()
+
+    def aligner_factory() -> tuple[align.Aligner, str]:
+        def run(_vocals: audio.Audio, lines: list[str], _language: str) -> align.Alignment:
+            times = [(10.0, 11.0), (11.1, 11.2), (12.0, 13.0), (14.0, 15.0)]
+            return [
+                [align.Word(text, start, end, 0.9)]
+                for text, (start, end) in zip(lines, times, strict=True)
+            ]
+
+        return run, "fake"
+
+    with song_client(
+        tmp_path,
+        separator_factory=separator.factory,
+        pitch_factory=pitch.factory,
+        aligner_factory=aligner_factory,
+    ) as client:
+        song_id = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+        ).json()["id"]
+        base = f"/songs/{song_id}"
+        body = {
+            "text": "가\n나\n다\n라",
+            "language": "ko",
+            "ruby": False,
+            "format": "lines",
+            "blocks": [{"ruby": []}] * 4,
+        }
+        assert client.put(f"{base}/lyrics/editor", headers=HEADERS, json=body).status_code == 200
+        job = client.post(f"{base}/make", headers=HEADERS).json()["job_id"]
+        wait_for(client, job, "done")
+        path = tmp_path / "songs" / song_id / "char_timing.json"
+        assert (
+            client.put(
+                f"{base}/timing/0", headers=HEADERS, json={"chars": [[10.0, 11.59]]}
+            ).status_code
+            == 200
+        )
+        before = path.read_bytes()
+        rows = client.get(f"{base}/timing", headers=HEADERS).json()["blocks"]
+        assert rows[2]["allowed_start"] == 11.2 and rows[2]["allowed_end"] == 14.0
+        rejected = client.put(f"{base}/timing/2", headers=HEADERS, json={"span": [11.2, 11.3]})
+        assert rejected.status_code == 400 and "3번째 줄의 표시 시간" in rejected.text
+        assert path.read_bytes() == before
+        assert (
+            client.put(f"{base}/timing/2", headers=HEADERS, json={"span": [11.6, 11.8]}).status_code
+            == 200
+        )
+        lib = make_library(tmp_path)
+        song = lib.read(song_id)
+        units, aligned = lib._timing_alignment(song)
+        assert "[Events]" in subtitles.generate(
+            units, aligned, overrides=timing.overrides(lib.timing_blocks(song_id))
+        )
+
+        # 반대 순서에서는 글자 저장도 같은 충돌을 만들 수 있다.
+        assert client.delete(f"{base}/timing/0", headers=HEADERS).status_code == 200
+        assert client.delete(f"{base}/timing/2", headers=HEADERS).status_code == 200
+        assert (
+            client.put(
+                f"{base}/timing/2", headers=HEADERS, json={"chars": [[11.6, 11.62]]}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.put(f"{base}/timing/0", headers=HEADERS, json={"span": [10.0, 11.1]}).status_code
+            == 200
+        )
+        before = path.read_bytes()
+        first = client.get(f"{base}/timing", headers=HEADERS).json()["blocks"][0]
+        assert first["hide"] >= 11.7
+        rejected = client.put(f"{base}/timing/0", headers=HEADERS, json={"chars": [[10.0, 11.7]]})
+        assert rejected.status_code == 400 and "3번째 줄의 표시 시간" in rejected.text
+        assert path.read_bytes() == before
+        assert "[Events]" in subtitles.generate(
+            units, aligned, overrides=timing.overrides(lib.timing_blocks(song_id))
+        )
+
+
+def test_short_automatic_characters_are_editable_without_changing_export(tmp_path: Path) -> None:
+    source = tmp_path / "lyrics.txt"
+    source.write_text("가나다라", encoding="utf-8")
+    _, units = lyrics.load(source)
+    aligned = [[align.Word("가나다라", 1.0, 1.01, 0.9)]]
+    original = subtitles.generate(units, aligned)
+    path = tmp_path / "char_timing.json"
+    rows = timing.blocks(units, aligned, path)
+    pairs = [[char["start"], char["end"]] for char in rows[0]["chars"]]
+    timing.validate(pairs, len(pairs), rows[0]["show"], rows[0]["hide"])
+    assert all(end - start >= timing.MIN_CHAR - 1e-9 for start, end in pairs)
+    assert timing.overrides(rows) == {}
+    assert subtitles.generate(units, aligned, overrides=timing.overrides(rows)) == original
+    timing.save(path, rows[0], pairs, [rows[0]["text"]], units=units, alignment=aligned)
+    assert timing.blocks(units, aligned, path)[0]["modified"]
+
+
+def test_short_automatic_characters_fit_before_next_display_block(tmp_path: Path) -> None:
+    source = tmp_path / "lyrics.txt"
+    source.write_text("가나다라\n마\n바", encoding="utf-8")
+    _, units = lyrics.load(source)
+    aligned = [
+        [align.Word("가나다라", 1.0, 1.01, 0.9)],
+        [align.Word("마", 1.02, 1.03, 0.9)],
+        [align.Word("바", 1.04, 1.05, 0.9)],
+    ]
+    original = subtitles.generate(units, aligned)
+    path = tmp_path / "char_timing.json"
+    rows = timing.blocks(units, aligned, path)
+    pairs = [[char["start"], char["end"]] for char in rows[0]["chars"]]
+    assert pairs[-1][1] <= 1.01 + 1e-9
+    assert subtitles.generate(units, aligned, overrides=timing.overrides(rows)) == original
+    timing.save(path, rows[0], pairs, [row["text"] for row in rows], units=units, alignment=aligned)
+    assert "[Events]" in subtitles.generate(
+        units, aligned, overrides=timing.overrides(timing.blocks(units, aligned, path))
+    )
+
+
+def test_zero_origin_cramped_timing_requires_moving_other_block(tmp_path: Path) -> None:
+    source = tmp_path / "lyrics.txt"
+    source.write_text("가나다라\n마\n바", encoding="utf-8")
+    _, units = lyrics.load(source)
+    aligned = [
+        [align.Word("가나다라", 0.0, 0.01, 0.9)],
+        [align.Word("마", 0.01, 0.02, 0.9)],
+        [align.Word("바", 0.02, 0.03, 0.9)],
+    ]
+    path = tmp_path / "char_timing.json"
+    rows = timing.blocks(units, aligned, path)
+    pairs = [[char["start"], char["end"]] for char in rows[0]["chars"]]
+    assert "앞뒤 줄의 위치" in rows[0]["save_issue"]
+    timing.validate(pairs, len(pairs), rows[0]["show"], rows[0]["hide"])
+    with pytest.raises(ValueError, match="앞뒤 줄의 위치를 먼저 조정"):
+        timing.save(
+            path, rows[0], pairs, [row["text"] for row in rows], units=units, alignment=aligned
+        )
+    assert not path.exists()
+    timing.save(
+        path,
+        rows[2],
+        None,
+        [row["text"] for row in rows],
+        units=units,
+        alignment=aligned,
+        span=[0.02, 0.10],
+        lower=0.02,
+        upper=1.0,
+    )
+    rows = timing.blocks(units, aligned, path)
+    assert "save_issue" not in rows[0]
+    pairs = [[char["start"], char["end"]] for char in rows[0]["chars"]]
+    timing.save(path, rows[0], pairs, [row["text"] for row in rows], units=units, alignment=aligned)
 
 
 def test_editor_api_format_selection_and_roundtrip(tmp_path: Path) -> None:

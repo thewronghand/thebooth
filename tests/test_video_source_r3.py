@@ -215,7 +215,8 @@ def test_automatic_background_is_frozen_at_prepare(ffmpeg: Path, tmp_path: Path)
     make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
     seen: list[str] = []
 
-    def renderer(ass: Path, _sound: Path, output: Path) -> None:
+    def renderer(ass: Path | None, _sound: Path, output: Path) -> None:
+        assert ass is not None
         seen.append(ass.read_text(encoding="utf-8"))
         output.write_bytes(b"synthetic")
 

@@ -13,10 +13,10 @@ from scipy.signal import resample_poly
 
 from thebooth import models
 from thebooth.audio import SAMPLE_RATE, Audio
-from thebooth.progress import NullProgress, Progress
+from thebooth.progress import JobCancelled, NullProgress, Progress
 
 MODEL_ID = "whisper-large-v3"
-ALIGNMENT_CACHE_VERSION = 2  # 이전 캐시에는 중단·실패 경고 기록이 없어 재사용하지 않는다
+ALIGNMENT_CACHE_VERSION = 2  # 성공 결과의 표현과 정렬값은 변하지 않는다
 
 # 끝 무음 판정: 0.5초 창의 RMS가 가장 큰 창보다 40dB 넘게 작으면 무음으로 본다 (16kHz 기준)
 _SILENCE_WINDOW = 8000
@@ -36,15 +36,10 @@ Alignment = list[list[Word]]
 Aligner = Callable[[Audio, list[str], str], Alignment]
 
 
-def validate_alignment(alignment: Alignment) -> None:
-    words = [word for line in alignment for word in line]
-    # 20ms 경계가 부동소수점 오차로 짧다고 판정되지 않도록 한다.
-    short = sum(word.end - word.start < 0.02 - 1e-9 for word in words)
-    if not words or short * 10 > len(words):
-        raise ValueError(
-            f"가사 정렬 실패: 20ms 미만 단어 {short}/{len(words)}개. "
-            "가사 파일이 노래와 맞는지 확인하세요."
-        )
+class AlignmentResultInvalid(ValueError):
+    def __init__(self, actual: int, expected: int) -> None:
+        self.actual = actual
+        super().__init__(f"정렬 결과 줄 수가 다릅니다: {actual}/{expected}")
 
 
 def require_ready(models_root: Path) -> Path:
@@ -78,7 +73,11 @@ def _trim_trailing_silence(mono: npt.NDArray[np.float32]) -> npt.NDArray[np.floa
 
 
 def aligner_for(
-    models_root: Path, *, progress: Progress | None = None, checkpoint: Path | None = None
+    models_root: Path,
+    *,
+    progress: Progress | None = None,
+    checkpoint: Path | None = None,
+    mono16: npt.NDArray[np.float32] | None = None,
 ) -> tuple[Aligner, str]:
     reporter = progress if progress is not None else NullProgress()
     reporter.check_cancelled()
@@ -108,33 +107,29 @@ def aligner_for(
             with warnings.catch_warnings(record=True) as caught, redirect_stdout(sys.stderr):
                 warnings.simplefilter("always")
                 result = model.align(
-                    _mono16(vocals),
+                    mono16 if mono16 is not None else _mono16(vocals),
                     "\n".join(lines),
                     language=language,
                     original_split=True,
                     verbose=False,
                 )
+        except JobCancelled:
+            raise
         except Exception as e:
+            setattr(run, "warning_counts", warning_counts([str(w.message) for w in caught]))  # noqa: B010
             raise ValueError(f"가사 강제 정렬에 실패했습니다 ({type(e).__name__}).") from None
-        aborted = sum("aborted" in str(w.message).lower() for w in caught)
-        failed = sum("failed to align" in str(w.message).lower() for w in caught)
-        other = sum(
-            "aborted" not in str(w.message).lower()
-            and "failed to align" not in str(w.message).lower()
-            for w in caught
-        )
+        counts = warning_counts([str(w.message) for w in caught])
+        setattr(run, "warning_counts", counts)  # noqa: B010
+        aborted = counts["aborted"]
+        failed = counts["last"] + counts["segments"] + counts["empty"]
+        other = counts["other"]
         if caught:
             reporter.message(
                 f"가사 정렬 경고 {len(caught)}건 (중단 {aborted}, 실패 {failed}, 기타 {other})"
             )
-        if aborted or failed:
-            raise ValueError(
-                f"가사 정렬 실패: 경고 {len(caught)}건 (중단 {aborted}, 실패 {failed}). "
-                "가사 파일이 노래와 맞는지 확인하세요."
-            )
         if result is None or len(result.segments) != len(lines):
             actual = 0 if result is None else len(result.segments)
-            raise ValueError(f"정렬 결과 줄 수가 다릅니다: {actual}/{len(lines)}")
+            raise AlignmentResultInvalid(actual, len(lines))
         aligned = [
             [
                 Word(w.word, float(w.start), float(w.end), float(w.probability or 0))
@@ -142,7 +137,25 @@ def aligner_for(
             ]
             for seg in result.segments
         ]
-        validate_alignment(aligned)
         return aligned
 
     return run, device
+
+
+def warning_counts(messages: list[str]) -> dict[str, int]:
+    """경고 원문을 보관하지 않고 종류만 센다."""
+    counts = {"aborted": 0, "last": 0, "segments": 0, "empty": 0, "other": 0}
+    for message in messages:
+        lower = message.lower()
+        if "aborted" in lower:
+            kind = "aborted"
+        elif "failed to align the last" in lower:
+            kind = "last"
+        elif "segments failed to align" in lower:
+            kind = "segments"
+        elif "failed to align text" in lower:
+            kind = "empty"
+        else:
+            kind = "other"
+        counts[kind] += 1
+    return counts

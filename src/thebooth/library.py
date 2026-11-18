@@ -12,7 +12,7 @@ import threading
 import time
 import unicodedata
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -52,7 +52,7 @@ from thebooth.video_options import (
 )
 
 if TYPE_CHECKING:
-    from thebooth.align import Aligner
+    from thebooth.align import Aligner, Alignment
     from thebooth.pitch import PitchExtractor
 
 ID_RE = re.compile(r"^[0-9]{8}-[0-9a-f]{6}$", re.ASCII)
@@ -146,6 +146,7 @@ class ExportSettings(StrictModel):
     background: video_options.Background | None = None
     box: bool | None = None
     box_opacity: int = Field(default=60, ge=10, le=100, strict=True)
+    lyrics: bool | None = None
 
     @field_validator("output_dir")
     @classmethod
@@ -995,36 +996,93 @@ class Library:
                     shutil.rmtree(staged)
                 raise
 
+    def _timing_alignment(self, song: Song) -> tuple[list[lyrics.LyricUnit], Alignment]:
+        if self.status(song)["alignment"] != "ready":
+            raise ValueError("가사 정렬 결과가 없거나 오래됐습니다. 먼저 만들기를 하세요.")
+        lines, units = self._load_lyrics(song)
+        key = self._keys(song)[2]
+        assert key is not None
+        align_key = {
+            k: v for k, v in key.items() if k not in ("lyrics_file_sha", "lyrics_extra_sha")
+        }
+        aligned = cache.load_alignment_file(
+            self.folder(song.id) / "alignment.json", align_key, len(lines)
+        )
+        if aligned is None:
+            raise ValueError("가사 정렬 결과를 읽을 수 없습니다.")
+        return units, aligned
+
     def timing_blocks(self, song_id: str) -> list[dict[str, Any]]:
         with self.lock:
             song = self.read(song_id)
-            if self.status(song)["alignment"] != "ready":
-                raise ValueError("가사 정렬 결과가 없거나 오래됐습니다. 먼저 만들기를 하세요.")
-            lines, units = self._load_lyrics(song)
-            key = self._keys(song)[2]
-            assert key is not None
-            align_key = {
-                k: v for k, v in key.items() if k not in ("lyrics_file_sha", "lyrics_extra_sha")
-            }
-            aligned = cache.load_alignment_file(
-                self.folder(song_id) / "alignment.json", align_key, len(lines)
+            units, aligned = self._timing_alignment(song)
+            rows = timing.blocks(units, aligned, self.folder(song_id) / "char_timing.json")
+            try:
+                raw = json.loads(
+                    (self.folder(song_id) / "alignment.json").read_text(encoding="utf-8")
+                )
+                report = raw.get("report", {}) if isinstance(raw, dict) else {}
+                if not isinstance(report, dict):
+                    report = {}
+            except (OSError, ValueError):
+                report = {}
+            failed = report.get("failed_blocks", [])
+            suspects = report.get("suspects", [])
+            suspect_numbers = (
+                {item.get("block") for item in suspects if isinstance(item, dict)}
+                if isinstance(suspects, list)
+                else set()
             )
-            if aligned is None:
-                raise ValueError("가사 정렬 결과를 읽을 수 없습니다.")
-            return timing.blocks(units, aligned, self.folder(song_id) / "char_timing.json")
+            headers = cache.stem_headers(self.folder(song_id) / "stems")
+            duration = (
+                headers[0][0][1] / audio.SAMPLE_RATE if headers and headers[0][0][1] > 0 else None
+            )
+            for index, row in enumerate(rows):
+                number = index + 1
+                row["issue"] = (
+                    "failed"
+                    if isinstance(failed, list) and number in failed
+                    else "suspect"
+                    if number in suspect_numbers
+                    else None
+                )
+                row["resolved"] = row["issue"] is not None and row["modified"]
+                row["allowed_start"] = (
+                    rows[index - 1]["chars"][-1]["end"]
+                    if index and rows[index - 1]["chars"]
+                    else 0.0
+                )
+                row["allowed_end"] = (
+                    rows[index + 1]["chars"][0]["start"]
+                    if index + 1 < len(rows) and rows[index + 1]["chars"]
+                    else duration
+                    if duration is not None
+                    else max(row["hide"], row["chars"][-1]["end"] if row["chars"] else 0.0)
+                )
+            return rows
 
     def save_timing(
-        self, song_id: str, index: int, chars: list[list[float]] | None
+        self,
+        song_id: str,
+        index: int,
+        chars: list[list[float]] | None,
+        span: list[float] | None = None,
     ) -> list[dict[str, Any]]:
         with self.lock:
             rows = self.timing_blocks(song_id)
             if not 0 <= index < len(rows):
                 raise ValueError("블록 번호가 올바르지 않습니다.")
+            units, aligned = self._timing_alignment(self.read(song_id))
             timing.save(
                 self.folder(song_id) / "char_timing.json",
                 rows[index],
                 chars,
                 [row["text"] for row in rows],
+                units=units,
+                alignment=aligned,
+                span=span,
+                lower=rows[index]["allowed_start"],
+                upper=rows[index]["allowed_end"],
             )
             return self.timing_blocks(song_id)
 
@@ -1141,11 +1199,66 @@ class Library:
             folder / "lyrics.txt", folder / "lyrics-extra.txt" if song.has_lyrics_extra else None
         )
 
+    def _remember_alignment_log(
+        self, song_id: str, path: str | None, result: str, key: dict[str, str | int]
+    ) -> None:
+        # 기록 링크 실패로 정렬 결과를 버리지 않는다.
+        with suppress(OSError):
+            _write_json(
+                self.folder(song_id) / "last_alignment_log.json",
+                json.dumps({"path": path, "result": result, "key": key}),
+            )
+
+    def _latest_alignment_result(self, song: Song) -> str | None:
+        try:
+            data = json.loads(
+                (self.folder(song.id) / "last_alignment_log.json").read_text(encoding="utf-8")
+            )
+            if not isinstance(data, dict) or data.get("key") != self._keys(song)[2]:
+                return None
+            result = data.get("result")
+            return result if result in {"success", "partial", "failure"} else None
+        except (OSError, ValueError, TypeError, KeyError):
+            return None
+
+    def _latest_alignment_log(self, song_id: str) -> str | None:
+        from thebooth import paths
+
+        try:
+            data = json.loads(
+                (self.folder(song_id) / "last_alignment_log.json").read_text(encoding="utf-8")
+            )
+            candidate = Path(data["path"])
+            folder = paths.align_log_dir().resolve()
+            if (
+                candidate.is_absolute()
+                and candidate.parent.resolve() == folder
+                and re.fullmatch(
+                    r"align-\d{8}-\d{6}-" + re.escape(song_id) + r"(?:-\d+)?\.log", candidate.name
+                )
+                and candidate.is_file()
+                and not candidate.is_symlink()
+            ):
+                return str(candidate)
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        return None
+
     def detail(self, song: Song) -> dict[str, Any]:
         count = 0
+        block_count = 0
+        lyrics_revision: str | None = None
+        issues: dict[str, Any] | None = None
         if song.has_lyrics:
             try:
                 _, units = self._load_lyrics(song)
+                block_count = len(units)
+                alignment_key = self._keys(song)[2]
+                if alignment_key is not None:
+                    lyrics_revision = ":".join(
+                        str(alignment_key[name])
+                        for name in ("lyrics_file_sha", "lyrics_extra_sha", "language")
+                    )
                 counts: dict[str, int] = {}
                 for unit in units:
                     key = timing.text_key(unit.text)
@@ -1160,6 +1273,22 @@ class Library:
                     and type(item.get("occurrence")) is int
                     and 0 <= item["occurrence"] < counts[key]
                 )
+                if self.status(song)["alignment"] == "ready":
+                    try:
+                        raw = json.loads(
+                            (self.folder(song.id) / "alignment.json").read_text(encoding="utf-8")
+                        )
+                        report = raw.get("report") if isinstance(raw, dict) else None
+                        if isinstance(report, dict):
+                            rows = self.timing_blocks(song.id)
+                            issues = {
+                                **report,
+                                "resolved_blocks": [
+                                    row["index"] + 1 for row in rows if row["modified"]
+                                ],
+                            }
+                    except (OSError, ValueError, TypeError):
+                        pass
             except (OSError, ValueError):
                 pass
         return {
@@ -1168,6 +1297,11 @@ class Library:
             "job": None,
             "unreadable": False,
             "timing_modified_blocks": count,
+            "lyrics_block_count": block_count,
+            "lyrics_revision": lyrics_revision,
+            "alignment_issues": issues,
+            "last_alignment_log": self._latest_alignment_log(song.id),
+            "last_alignment_result": self._latest_alignment_result(song),
         }
 
     def list(self) -> list[dict[str, Any]]:
@@ -1385,7 +1519,7 @@ class Library:
                 self.save(current)
         reporter.check_cancelled()
         if song.has_lyrics and alignment_key is not None and state["alignment"] != "ready":
-            lines, _ = self._load_lyrics(song)
+            lines, units = self._load_lyrics(song)
             align_key = {
                 k: v
                 for k, v in alignment_key.items()
@@ -1393,23 +1527,52 @@ class Library:
             }
             reporter.stage("align")
             aligned = cache.load_alignment(self.cache_root, align_key, len(lines))
+            report = None
+            if aligned is not None:
+                from thebooth import align, alignment_report
+
+                report = alignment_report.analyze(aligned, units, align._mono16(stems.vocals))
+                if report.failed_blocks or report.result == "failure":
+                    aligned, report = None, None
             if aligned is None:
                 reporter.message("가사 강제 정렬 중 (Whisper large-v3)...")
                 reporter.check_cancelled()
-                aligned = pipeline.align_lyrics(
-                    stems.vocals,
-                    lines,
-                    song.make_settings.lyrics_lang,
-                    self.models_root,
-                    reporter,
-                    aligner_factory,
-                    prepared.align_checkpoint,
-                )
+                from thebooth.alignment_report import AlignmentFailed
+
+                try:
+                    aligned, report = pipeline.align_lyrics(
+                        stems.vocals,
+                        lines,
+                        song.make_settings.lyrics_lang,
+                        self.models_root,
+                        reporter,
+                        aligner_factory,
+                        prepared.align_checkpoint,
+                        units=units,
+                        source=song_id,
+                    )
+                except AlignmentFailed as exc:
+                    self._remember_alignment_log(
+                        song_id, exc.report.log_path, "failure", alignment_key
+                    )
+                    raise
+                except JobCancelled:
+                    raise
+                except Exception:
+                    self._remember_alignment_log(song_id, None, "failure", alignment_key)
+                    raise
+                self._remember_alignment_log(song_id, report.log_path, report.result, alignment_key)
             else:
                 hits["alignment"] = True
                 reporter.message("정렬 캐시 재사용")
+                self._remember_alignment_log(song_id, None, "success", alignment_key)
             reporter.check_cancelled()
-            cache.save_alignment_file(folder / "alignment.json", align_key, aligned)
+            cache.save_alignment_file(
+                folder / "alignment.json",
+                align_key,
+                aligned,
+                report.detail() if report is not None else None,
+            )
             with self.lock:
                 current = self.read(song_id)
                 current.results.alignment = alignment_key
@@ -1421,7 +1584,7 @@ class Library:
         song_id: str,
         options: ExportSettings,
         *,
-        video_renderer: Callable[[Path, Path, Path], None] | None = None,
+        video_renderer: Callable[[Path | None, Path, Path], None] | None = None,
     ) -> PreparedJob:
         from thebooth import tools
 
@@ -1459,15 +1622,18 @@ class Library:
                 files.append(folder / "notes.json")
             image_mtime_ns = None
             if "mp4" in options.formats:
-                if not song.has_lyrics or state["alignment"] != "ready":
-                    raise ValueError("MP4는 가사를 추가하고 먼저 만들기를 하세요.")
-                try:
-                    self._load_lyrics(song)
-                except OSError as exc:
-                    raise ValueError(
-                        "가사 파일을 확인할 수 없습니다. 먼저 만들기를 하세요."
-                    ) from exc
-                files.extend([folder / "lyrics" / "lyrics.txt", folder / "alignment.json"])
+                if options.lyrics is not False:
+                    if not song.has_lyrics or state["alignment"] != "ready":
+                        raise ValueError("MP4는 가사를 추가하고 먼저 만들기를 하세요.")
+                    try:
+                        self._load_lyrics(song)
+                    except OSError as exc:
+                        raise ValueError(
+                            "가사 파일을 확인할 수 없습니다. 먼저 만들기를 하세요."
+                        ) from exc
+                    files.extend([folder / "lyrics" / "lyrics.txt", folder / "alignment.json"])
+                    if song.has_lyrics_extra:
+                        files.append(folder / "lyrics" / "lyrics-extra.txt")
                 if image is not None:
                     validate_background(image)
                     files.append(image)
@@ -1475,8 +1641,6 @@ class Library:
                         image_mtime_ns = image.stat().st_mtime_ns
                     except OSError as exc:
                         raise ValueError("배경 이미지 파일이 없습니다.") from exc
-                if song.has_lyrics_extra:
-                    files.append(folder / "lyrics" / "lyrics-extra.txt")
             try:
                 file_sizes = tuple((path, path.stat().st_size) for path in files)
             except OSError as exc:
@@ -1491,7 +1655,8 @@ class Library:
                 if ffmpeg is None:
                     ffmpeg = tools.ffmpeg_path(self.models_root)
                 try:
-                    tools.check_ass(ffmpeg)
+                    if options.lyrics is not False:
+                        tools.check_ass(ffmpeg)
                     file_sizes += ((ffmpeg, ffmpeg.stat().st_size),)
                 except OSError as exc:
                     raise ValueError("준비된 ffmpeg를 확인할 수 없습니다.") from exc
@@ -1533,7 +1698,7 @@ class Library:
         prepared: PreparedJob,
         *,
         progress: Progress | None = None,
-        video_renderer: Callable[[Path, Path, Path], None] | None = None,
+        video_renderer: Callable[[Path | None, Path, Path], None] | None = None,
     ) -> ExportResult:
         reporter = progress or NullProgress()
         reporter.check_cancelled()
@@ -1551,14 +1716,18 @@ class Library:
             if (
                 state["separation"] != "ready"
                 or (options.guide and state["notes"] != "ready")
-                or ("mp4" in options.formats and state["alignment"] != "ready")
+                or (
+                    "mp4" in options.formats
+                    and options.lyrics is not False
+                    and state["alignment"] != "ready"
+                )
             ):
                 raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
             folder = self.folder(song_id)
             _, note_key, alignment_key = self._keys(song)
             units: list[lyrics.LyricUnit] = []
             aligned = None
-            if "mp4" in options.formats:
+            if "mp4" in options.formats and options.lyrics is not False:
                 lines, units = self._load_lyrics(song)
                 assert alignment_key is not None
                 align_key = {
@@ -1642,25 +1811,26 @@ class Library:
                         item["paths"]["vocals"] = targets["vocals"]
                         partial[f"export_{index + 1}_vocals"] = targets["vocals"]
                     if "mp4" in options.formats:
-                        assert aligned is not None
-                        ass = tmp / "subtitles.ass"
+                        ass = tmp / "subtitles.ass" if options.lyrics is not False else None
                         chosen_background = prepared.background
                         background = prepared.background_image
-                        pipeline.write_subtitles(
-                            ass,
-                            units,
-                            aligned,
-                            resolution=options.resolution,
-                            box=options.box
-                            if options.box is not None
-                            else chosen_background != "solid",
-                            box_opacity=options.box_opacity,
-                            overrides=timing_overrides,
-                        )
-                        reporter.check_cancelled()
-                        _publish(ass, targets["ass"], reporter)
-                        item["paths"]["ass"] = targets["ass"]
-                        partial[f"export_{index + 1}_ass"] = targets["ass"]
+                        if ass is not None:
+                            assert aligned is not None
+                            pipeline.write_subtitles(
+                                ass,
+                                units,
+                                aligned,
+                                resolution=options.resolution,
+                                box=options.box
+                                if options.box is not None
+                                else chosen_background != "solid",
+                                box_opacity=options.box_opacity,
+                                overrides=timing_overrides,
+                            )
+                            reporter.check_cancelled()
+                            _publish(ass, targets["ass"], reporter)
+                            item["paths"]["ass"] = targets["ass"]
+                            partial[f"export_{index + 1}_ass"] = targets["ass"]
                         reporter.message(
                             f"{index + 1}/{len(options.variants)} · {label} · MP4 렌더 중"
                         )

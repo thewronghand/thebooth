@@ -250,6 +250,10 @@ def make(
         # 디코딩 불가 입력·모델 형식 오류·쓰기 실패 — traceback 대신 한 줄로
         message = tools.ffmpeg_install_message() if str(e) == VIDEO_FFMPEG_MISSING else str(e)
         typer.echo(f"실패: {message}", err=True)
+        from thebooth.alignment_report import AlignmentFailed
+
+        if isinstance(e, AlignmentFailed) and e.report.log_path:
+            typer.echo(f"정렬 기록: {e.report.log_path}", err=True)
         raise typer.Exit(1) from e
 
     source = (

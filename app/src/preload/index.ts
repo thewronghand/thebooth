@@ -24,6 +24,7 @@ const api: TheboothApi = {
   getSongBackground: (id) => ipcRenderer.invoke('song:background', id),
   trashSong: (id) => ipcRenderer.invoke('song:trash', id),
   showInFolder: (path) => ipcRenderer.invoke('file:show', path),
+  showAlignmentLog: (path) => ipcRenderer.invoke('alignment-log:show', path),
   pathForFile: (file) => webUtils.getPathForFile(file)
 }
 

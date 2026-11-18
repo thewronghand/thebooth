@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from thebooth import models
+from thebooth.alignment_report import AlignmentFailed
 from thebooth.library import ExportResult
 from thebooth.pipeline import MakeResult
 from thebooth.progress import JobCancelled, Progress
@@ -49,6 +50,7 @@ class _Job:
     message: str | None = None
     result: object = None
     error: str | None = None
+    detail: dict[str, Any] | None = None
     total: int | None = None
     cancelled: bool = False
     partial: dict[str, Path] | None = None
@@ -159,6 +161,7 @@ class JobQueue:
             "message": job.message,
             "result": _jsonable(job.result),
             "error": job.error,
+            "detail": job.detail,
             "cancel_requested": job.cancelled,
             "partial": _jsonable(job.partial),
         }
@@ -279,6 +282,13 @@ class JobQueue:
                     job.partial = _failure_partial(exc)
                     job.status = "failed"
                     job.error = f"실패: ffmpeg 렌더 실패 (종료 코드 {exc.code})"
+                    self._emit(job, "failed")
+            except AlignmentFailed as exc:
+                with self.condition:
+                    self._flush_progress(job)
+                    job.status = "failed"
+                    job.error = _one_line(f"실패: {exc.report.message}")
+                    job.detail = exc.report.detail()
                     self._emit(job, "failed")
             except (
                 models.DownloadError,

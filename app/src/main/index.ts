@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
-import { cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv } from './dataPaths'
+import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv } from './dataPaths'
 import { isOpenFileOptions } from './fileOptions'
 import { songBackground } from './songBackground'
 import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from './rendererProtocol'
@@ -100,6 +100,13 @@ function registerIpc(): void {
     if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('절대 경로가 필요합니다.')
     await access(path)
     shell.showItemInFolder(path)
+  })
+  ipcMain.handle('alignment-log:show', async (event, value: unknown): Promise<void> => {
+    assertRenderer(event)
+    const path = alignmentLogPath(process.platform, process.env, app.getPath('home'), value)
+    const [info, actualPath, actualFolder] = await Promise.all([lstat(path), realpath(path), realpath(dirname(path))])
+    if (!info.isFile() || info.isSymbolicLink() || dirname(actualPath) !== actualFolder) throw new Error('정렬 기록 경로가 올바르지 않습니다.')
+    shell.showItemInFolder(actualPath)
   })
   ipcMain.handle('folder:open', async (event): Promise<string | null> => {
     assertRenderer(event)

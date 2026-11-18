@@ -5,12 +5,12 @@ import { createApi, type Api, type ExportSettings, type Model, type Song } from 
 import { isSourceFile, SOURCE_EXTENSIONS } from '@/features/songs/songSetup'
 import { exportProblem, selectedBackground } from '@/features/songs/songLogic'
 import { findElement, HookHarness } from './hookHarness'
+import { useExportFormHarness } from './fixtures/exportFormHarness'
 
 vi.mock('react', async (importOriginal) => ({
   ...await importOriginal<typeof import('react')>(),
   ...await import('./hookHarness')
 }))
-import { ExportForm } from '@/features/songs/ExportForm'
 
 const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', license: '', size: 1, installed: true, supported: true }
 const defaults: ExportSettings = { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 }
@@ -43,7 +43,7 @@ describe('영상 원본 내보내기', () => {
     let current = base
     let request: ExportSettings | undefined
     vi.stubGlobal('window', { thebooth: { getSongBackground: async () => null } })
-    const harness = new HookHarness(() => ExportForm({ api: {} as Api, song: current, setSong: (song) => { current = song }, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: (form) => { request = form } }))
+    const harness = new HookHarness(() => useExportFormHarness({ api: {} as Api, song: current, setSong: (song) => { current = song }, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: (form) => { request = form } }))
     await harness.flush()
     expect(radio(harness.tree, 'source')?.props.checked).toBe(true)
     expect(radio(harness.tree, 'image')?.props.checked).toBe(false)
@@ -80,14 +80,14 @@ describe('영상 원본 내보내기', () => {
     expect(JSON.parse(String(sent.body))).toMatchObject({ background: 'image', box: false })
     harness.unmount()
   })
-  it('오디오 원본에는 기존 이미지 컨트롤만 표시하고 MP4를 끄면 영상 설정을 비활성화한다', async () => {
+  it('음성 선택에서는 영상 설정을 표시하지 않는다', async () => {
     const song: Song = { ...base, source: { ...base.source, video: false }, export_defaults: { ...defaults, formats: ['mp3'] } }
-    const harness = new HookHarness(() => ExportForm({ api: {} as Api, song, setSong: () => {}, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {} }))
+    const harness = new HookHarness(() => useExportFormHarness({ api: {} as Api, song, setSong: () => {}, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {} }))
     await harness.flush()
     expect(radio(harness.tree, 'source')).toBeUndefined()
-    expect(byText(harness.tree, '단색 배경')).toBeDefined()
-    expect(byText(harness.tree, '이미지 선택')?.props.disabled).toBe(true)
-    expect(box(harness.tree)?.props.checked).toBe(false)
+    expect(byText(harness.tree, '단색 배경')).toBeUndefined()
+    expect(byText(harness.tree, '이미지 선택')).toBeUndefined()
+    expect(box(harness.tree)).toBeUndefined()
     harness.unmount()
   })
   it('파일 선택과 끌어놓기는 같은 확장자 목록을 사용한다', () => {
@@ -101,7 +101,7 @@ describe('영상 원본 내보내기', () => {
     expect(selectedBackground(song.export_defaults!, song)).toBe('solid')
     expect(selectedBackground(song.export_defaults!, { ...song, background: { filename: 'background.png', original_name: '사진.png' } })).toBe('image')
     let request: ExportSettings | undefined
-    const harness = new HookHarness(() => ExportForm({ api: {} as Api, song, setSong: () => {}, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: (form) => { request = form } }))
+    const harness = new HookHarness(() => useExportFormHarness({ api: {} as Api, song, setSong: () => {}, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: (form) => { request = form } }))
     await harness.flush()
     expect(box(harness.tree)?.props.checked).toBe(false)
     expect(exportButton(harness.tree)?.props.disabled).toBe(false)

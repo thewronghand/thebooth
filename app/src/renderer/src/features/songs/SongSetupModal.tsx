@@ -68,7 +68,6 @@ export function SongSetupModal({ api, song, sourcePath = '', isOpen, onClose, on
         const result = await saveMakeSettings(api, song, form)
         onSaved(result.song)
         if (result.error) {
-          if (result.song !== song) setForm((current) => ({ ...current, lyricsPath: '', lyricsExtraPath: '', removeLyrics: false }))
           setError(result.error)
         } else onClose()
       } else {
