@@ -1047,14 +1047,16 @@ class Library:
                     else None
                 )
                 row["resolved"] = row["issue"] is not None and row["modified"]
+                # 자막은 위·아래 두 자리를 번갈아 쓰므로 충돌하는 것은 같은 자리 줄(±2)뿐이다.
+                # 바로 앞뒤 줄과의 겹침은 출력에 문제가 없다. 최종 검증은 subtitles._blocks가 한다.
                 row["allowed_start"] = (
-                    rows[index - 1]["chars"][-1]["end"]
-                    if index and rows[index - 1]["chars"]
+                    rows[index - 2]["chars"][-1]["end"]
+                    if index >= 2 and rows[index - 2]["chars"]
                     else 0.0
                 )
                 row["allowed_end"] = (
-                    rows[index + 1]["chars"][0]["start"]
-                    if index + 1 < len(rows) and rows[index + 1]["chars"]
+                    rows[index + 2]["chars"][0]["start"]
+                    if index + 2 < len(rows) and rows[index + 2]["chars"]
                     else duration
                     if duration is not None
                     else max(row["hide"], row["chars"][-1]["end"] if row["chars"] else 0.0)

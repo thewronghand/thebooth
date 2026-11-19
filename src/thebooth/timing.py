@@ -269,7 +269,7 @@ def save(
             or span[1] > upper + 1e-9
             or span[1] - span[0] < len(block["chars"]) * MIN_CHAR - 1e-9
         ):
-            raise ValueError("줄 위치는 앞뒤 블록 사이에서 글자마다 20ms 이상이어야 합니다.")
+            raise ValueError("줄 위치는 허용 범위 안에서 글자마다 20ms 이상이어야 합니다.")
         entries.append({"occurrence": occurrence, "span": span})
     elif chars is not None:
         validate(chars, len(block["chars"]), block["show"], block["hide"])

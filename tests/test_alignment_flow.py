@@ -443,8 +443,12 @@ def test_library_partial_saved_and_timing_resolution(tmp_path: Path) -> None:
         lib.save_timing(song.id, 2, None, [0.2, 1.1])
     with pytest.raises(ValueError, match="줄 위치"):
         lib.save_timing(song.id, 2, None, [0.65, 0.66])
+    # 바로 뒤 줄과 겹치게 옮겨도 저장되고, 두 줄 뒤 줄이 없어 곡 길이(2초)가 상한이다.
+    assert lib.timing_blocks(song.id)[2]["allowed_end"] == 2.0
+    assert lib.save_timing(song.id, 2, None, [0.65, 1.9])[2]["span"] == [0.65, 1.9]
+    assert not lib.save_timing(song.id, 2, None)[2]["resolved"]
     with pytest.raises(ValueError, match="줄 위치"):
-        lib.save_timing(song.id, 2, None, [0.65, 1.9])
+        lib.save_timing(song.id, 2, None, [0.65, 2.1])
     row = lib.timing_blocks(song.id)[2]
     chars = [[char["start"], char["end"]] for char in row["chars"]]
     assert lib.save_timing(song.id, 2, chars)[2]["resolved"]
