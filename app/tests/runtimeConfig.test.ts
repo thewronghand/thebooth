@@ -12,6 +12,10 @@ describe('실행 환경 설정', () => {
   it('NVIDIA 드라이버의 CUDA 지원 버전으로 변형을 고른다', () => {
     for (const value of ['CUDA Version: 13.2', '| CUDA Version: 13.3 |', 'CUDA Version: 14.0']) expect(windowsVariant({ status: 'success', output: value }, 'cpu')).toBe('cu132')
     for (const value of ['CUDA Version: 13.1', 'CUDA Version: 12.9']) expect(windowsVariant({ status: 'success', output: value }, 'cu132')).toBe('cpu')
+    // 드라이버 621.24(Windows 실기)의 머리글 형식
+    const umd = (version: string) => `| NVIDIA-SMI 621.24                 KMD Version: 621.24        CUDA UMD Version: ${version}     |`
+    expect(windowsVariant({ status: 'success', output: umd('13.5') }, 'cpu')).toBe('cu132')
+    expect(windowsVariant({ status: 'success', output: umd('13.1') }, 'cu132')).toBe('cpu')
     for (const value of ['', 'CUDA Version: invalid', 'nvidia-smi not found']) {
       expect(windowsVariant({ status: 'success', output: value }, 'cu132')).toBe('cu132')
       expect(windowsVariant({ status: 'success', output: value })).toBe('cpu')
