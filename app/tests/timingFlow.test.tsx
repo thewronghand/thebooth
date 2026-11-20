@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { Modal } from '@thewrong/ui'
-import type { Api, TimingBlock } from '@/lib/api'
+import { ApiError, type Api, type TimingBlock } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -33,7 +33,7 @@ describe('타이밍 문제 줄', () => {
     click(button(harness.tree, '다음 줄로')); await harness.flush()
     expect(element(harness.tree, (item) => item.props['aria-current'] === 'true').props.children).toContain('둘째 줄')
     click(button(harness.tree, '위치 다시 정하기')); await harness.flush()
-    expect(findElement(harness.tree, (item) => item.props.children === '범위를 넓히려면 앞뒤 줄을 먼저 옮기세요.')).toBeDefined()
+    expect(findElement(harness.tree, (item) => item.props.children === '위·아래 자리를 번갈아 쓰므로 바로 앞뒤 줄과는 겹쳐도 됩니다. 범위를 넓히려면 두 줄 앞·뒤 줄을 먼저 옮기세요.')).toBeDefined()
     const start = element(harness.tree, (item) => item.props['aria-label'] === '줄 시작 초')
     const end = element(harness.tree, (item) => item.props['aria-label'] === '줄 끝 초')
     ;(start.props.onChange as (event: object) => void)({ target: { value: '0.70' } })
@@ -41,6 +41,25 @@ describe('타이밍 문제 줄', () => {
     await harness.flush()
     click(button(harness.tree, '줄 위치 저장')); await harness.flush()
     expect(saveTimingSpan).toHaveBeenCalledWith('song', 1, [0.7, 1.1])
+  })
+
+  it('줄 위치 범위 밖 입력을 그 자리에서 알리고 저장 실패는 저장 버튼 옆에 표시한다', async () => {
+    const saveTimingSpan = vi.fn().mockRejectedValue(new ApiError(400, '줄 위치는 허용 범위 안에서 글자마다 20ms 이상이어야 합니다.'))
+    const api = { getTiming: async () => ({ blocks: rows }), getWaveform: async () => ({ duration: 4, points: 2, values: [[0, 0], [0, 0]] }), saveTimingSpan, audioUrl: () => '' } as unknown as Api
+    harness = new HookHarness(() => TimingEditor({ api, songId: 'song', busy: false, visible: true, onChanged: () => {} }))
+    await harness.flush()
+    click(button(harness.tree, '다음 줄로')); await harness.flush()
+    click(button(harness.tree, '위치 다시 정하기')); await harness.flush()
+    const outside = (): Element | undefined => findElement(harness!.tree, (item) => item.props.children === '입력한 위치가 허용 범위를 벗어났습니다.')
+    expect(outside()).toBeUndefined()
+    const start = element(harness.tree, (item) => item.props['aria-label'] === '줄 시작 초')
+    ;(start.props.onChange as (event: object) => void)({ target: { value: '0.40' } })
+    await harness.flush()
+    expect(outside()).toBeDefined()
+    click(button(harness.tree, '줄 위치 저장')); await harness.flush()
+    expect(saveTimingSpan).toHaveBeenCalledWith('song', 1, [0.4, 1.5])
+    const saveRow = element(harness.tree, (item) => Array.isArray(item.props.children) && item.props.children.some((child: unknown) => typeof child === 'object' && child !== null && (child as Element).props?.children === '줄 위치 저장'))
+    expect(findElement(saveRow.props.children as ReactNode, (item) => item.props.role === 'alert' && typeof item.props.children === 'string' && item.props.children.includes('허용 범위'))).toBeDefined()
   })
 
   it('저장하지 않은 글자 수정이 있으면 줄 위치 저장 전에 확인한다', async () => {

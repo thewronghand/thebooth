@@ -4,11 +4,12 @@ import threading
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
-from tests.test_pipeline import FakeSeparator, _song
+from tests.test_pipeline import SR, FakeSeparator, _song, _write_wav
 from tests.test_server import HEADERS, TOKEN, wait_for
 from tests.test_song_library import make_library, make_song, song_client
 from thebooth import align, audio, lyrics, subtitles, timing
@@ -21,6 +22,13 @@ def prepared(tmp_path: Path) -> tuple[Any, str, FakeSeparator, FakePitch, FakeAl
     separator, pitch, aligner = FakeSeparator(), FakePitch(), FakeAligner()
     make_song(lib, song.id, separator, pitch, aligner)
     return lib, song.id, separator, pitch, aligner
+
+
+def _long_song(tmp_path: Path) -> Path:
+    """정렬 시각(10~17초)이 곡 길이 안에 들도록 20초짜리 무음 곡을 만든다."""
+    path = tmp_path / "long.wav"
+    _write_wav(path, np.zeros((2, SR * 20), dtype=np.float32))
+    return path
 
 
 def changed(row: dict[str, Any]) -> list[list[float]]:
@@ -111,7 +119,7 @@ def test_span_and_character_saves_reject_unexportable_combined_timing(tmp_path: 
         aligner_factory=aligner_factory,
     ) as client:
         song_id = client.post(
-            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+            "/songs", headers=HEADERS, json={"source_path": str(_long_song(tmp_path))}
         ).json()["id"]
         base = f"/songs/{song_id}"
         body = {
@@ -133,9 +141,11 @@ def test_span_and_character_saves_reject_unexportable_combined_timing(tmp_path: 
         )
         before = path.read_bytes()
         rows = client.get(f"{base}/timing", headers=HEADERS).json()["blocks"]
-        assert rows[2]["allowed_start"] == 11.2 and rows[2]["allowed_end"] == 14.0
+        # 허용 범위는 같은 자리 줄(두 줄 앞의 끝 ~ 두 줄 뒤의 시작) 기준이다.
+        assert rows[2]["allowed_start"] == 11.59
+        assert rows[2]["allowed_end"] == 20.0
         rejected = client.put(f"{base}/timing/2", headers=HEADERS, json={"span": [11.2, 11.3]})
-        assert rejected.status_code == 400 and "3번째 줄의 표시 시간" in rejected.text
+        assert rejected.status_code == 400 and "허용 범위" in rejected.text
         assert path.read_bytes() == before
         assert (
             client.put(f"{base}/timing/2", headers=HEADERS, json={"span": [11.6, 11.8]}).status_code
@@ -170,6 +180,59 @@ def test_span_and_character_saves_reject_unexportable_combined_timing(tmp_path: 
         assert "[Events]" in subtitles.generate(
             units, aligned, overrides=timing.overrides(lib.timing_blocks(song_id))
         )
+
+
+def test_span_save_can_cross_adjacent_line_but_not_same_slot_line(tmp_path: Path) -> None:
+    def aligner_factory() -> tuple[align.Aligner, str]:
+        def run(_vocals: audio.Audio, lines: list[str], _language: str) -> align.Alignment:
+            times = [(10.0, 11.0), (12.0, 13.0), (14.0, 15.0), (16.0, 17.0)]
+            return [
+                [align.Word(text, start, end, 0.9)]
+                for text, (start, end) in zip(lines, times, strict=True)
+            ]
+
+        return run, "fake"
+
+    with song_client(
+        tmp_path,
+        separator_factory=FakeSeparator().factory,
+        pitch_factory=FakePitch().factory,
+        aligner_factory=aligner_factory,
+    ) as client:
+        song_id = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_long_song(tmp_path))}
+        ).json()["id"]
+        base = f"/songs/{song_id}"
+        body = {
+            "text": "가\n나\n다\n라",
+            "language": "ko",
+            "ruby": False,
+            "format": "lines",
+            "blocks": [{"ruby": []}] * 4,
+        }
+        assert client.put(f"{base}/lyrics/editor", headers=HEADERS, json=body).status_code == 200
+        wait_for(client, client.post(f"{base}/make", headers=HEADERS).json()["job_id"], "done")
+        lib = make_library(tmp_path)
+        units, aligned = lib._timing_alignment(lib.read(song_id))
+        original = subtitles.generate(units, aligned)
+        path = tmp_path / "songs" / song_id / "char_timing.json"
+
+        # 바로 앞 줄(12~13초)과 겹치게 옮겨도 다른 자리에 뜨므로 저장된다.
+        moved = client.put(f"{base}/timing/2", headers=HEADERS, json={"span": [12.5, 13.5]})
+        assert moved.status_code == 200
+        rows = lib.timing_blocks(song_id)
+        assert rows[2]["chars"][0]["start"] == 12.5 and rows[2]["chars"][-1]["end"] == 13.5
+        blocks = subtitles._blocks(units, aligned, timing.overrides(rows))
+        assert blocks[2].chars[0][1] == 12.5 and blocks[2].chars[-1][2] == 13.5
+        modified = subtitles.generate(units, aligned, overrides=timing.overrides(rows))
+        assert modified != original
+        assert "Dialogue: 0,0:00:11.60," in modified
+
+        # 같은 자리 줄(두 줄 앞, 10~11초)보다 앞서면 표시할 수 없어 거부되고 파일은 그대로다.
+        before = path.read_bytes()
+        rejected = client.put(f"{base}/timing/2", headers=HEADERS, json={"span": [10.2, 10.8]})
+        assert rejected.status_code == 400 and "허용 범위" in rejected.text
+        assert path.read_bytes() == before
 
 
 def test_short_automatic_characters_are_editable_without_changing_export(tmp_path: Path) -> None:

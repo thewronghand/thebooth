@@ -23,6 +23,7 @@ export function TimingEditor({ api, songId, busy, visible, onChanged, onDirtyCha
   const [spanStart, setSpanStart] = useState('0.00')
   const [spanEnd, setSpanEnd] = useState('0.00')
   const [originalSpan, setOriginalSpan] = useState<{ start: string; end: string } | null>(null)
+  const [spanError, setSpanError] = useState<string | null>(null)
   const audio = useRef<HTMLAudioElement>(null)
   const timeline = useRef<HTMLDivElement>(null)
   const choosing = useRef(false)
@@ -36,6 +37,10 @@ export function TimingEditor({ api, songId, busy, visible, onChanged, onDirtyCha
   const charsDirty = Boolean(block && JSON.stringify(chars) !== JSON.stringify(block.chars))
   const spanDirty = Boolean(spanOpen && originalSpan && (spanStart !== originalSpan.start || spanEnd !== originalSpan.end))
   const dirty = charsDirty || spanDirty
+  const spanLower = block?.allowed_start ?? 0
+  const spanUpper = block?.allowed_end ?? waveform?.duration ?? Infinity
+  const spanInput = [Number(spanStart), Number(spanEnd)]
+  const spanOutside = spanOpen && spanStart.trim() !== '' && spanEnd.trim() !== '' && spanInput.every(Number.isFinite) && (spanInput[0] < spanLower - 1e-9 || spanInput[1] > spanUpper + 1e-9)
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
 
   useEffect(() => {
@@ -71,21 +76,21 @@ export function TimingEditor({ api, songId, busy, visible, onChanged, onDirtyCha
     choosing.current = true
     try {
       if (dirty && !await confirm({ title: '타이밍 버리기', message: '저장하지 않은 타이밍을 버리고 다른 블록으로 이동할까요?', action: '버리고 이동' })) return
-      audio.current?.pause(); previewEnd.current = null; previewSeek.current = null; setPlaying(false); setIndex(next); setChars(rows[next].chars); setPosition(rows[next].show); setSpanOpen(false); setError(null)
+      audio.current?.pause(); previewEnd.current = null; previewSeek.current = null; setPlaying(false); setIndex(next); setChars(rows[next].chars); setPosition(rows[next].show); setSpanOpen(false); setSpanError(null); setError(null)
     } finally { choosing.current = false }
   }
   async function storeSpan(): Promise<void> {
     if (!block || pending || busy || !visible || choosing.current || savingSpan.current) return
     const start = Number(spanStart); const end = Number(spanEnd)
-    if (!spanStart.trim() || !spanEnd.trim() || !Number.isFinite(start) || !Number.isFinite(end)) { setError('시작과 끝을 초 단위 숫자로 입력하세요.'); return }
+    if (!spanStart.trim() || !spanEnd.trim() || !Number.isFinite(start) || !Number.isFinite(end)) { setSpanError('시작과 끝을 초 단위 숫자로 입력하세요.'); return }
     savingSpan.current = true
     try {
       if (charsDirty && !await confirm({ title: '타이밍 버리기', message: '저장하지 않은 글자 타이밍이 있습니다. 줄 위치를 저장하면 사라집니다. 계속할까요?', action: '위치 저장' })) return
-      setPending(true); setError(null)
+      setPending(true); setSpanError(null)
       try {
         const result = await api.saveTimingSpan(songId, block.index, [start, end])
-        setRows(result.blocks); setChars(result.blocks[index].chars); setSpanOpen(false); onChanged()
-      } catch (reason) { setError(errorMessage(reason, '줄 위치를 저장하지 못했습니다.')) }
+        setRows(result.blocks); setChars(result.blocks[index].chars); setSpanOpen(false); setError(null); onChanged()
+      } catch (reason) { setSpanError(errorMessage(reason, '줄 위치를 저장하지 못했습니다.')) }
       finally { setPending(false) }
     } finally { savingSpan.current = false }
   }
@@ -128,8 +133,8 @@ export function TimingEditor({ api, songId, busy, visible, onChanged, onDirtyCha
     <div className="max-h-32 overflow-auto rounded-lg bg-slate-50 p-2" aria-label="블록 목록">{rows.map((row, i) => <button key={`${row.key}-${row.occurrence}`} type="button" disabled={pending} aria-current={i === index ? 'true' : undefined} className={`mr-2 mb-2 rounded-md px-2 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50 ${i === index ? 'bg-indigo-700 text-white' : row.issue === 'failed' && !row.resolved ? 'bg-rose-100 text-rose-800' : row.issue === 'suspect' && !row.resolved ? 'bg-amber-100 text-amber-900' : 'bg-white text-slate-700'}`} onClick={() => void choose(i)}>{i + 1}. {row.text}{row.issue && !row.resolved ? row.issue === 'failed' ? ' · 손으로 맞춰야 함' : ' · 확인 권장' : row.modified ? ' · 수정됨' : ''}</button>)}</div>
     {block.issue && !block.resolved && <p className={`text-sm font-semibold ${block.issue === 'failed' ? 'text-rose-700' : 'text-amber-800'}`}>{block.issue === 'failed' ? '손으로 맞춰야 함' : '확인 권장'}</p>}
     {block.save_issue && <p className="text-sm text-amber-800">{block.save_issue}</p>}
-    <Button size="small" variant="secondary" appearance="outlined" disabled={busy || pending || spanOpen} onClick={() => { const start = (block.chars[0]?.start ?? block.show).toFixed(2); const end = (block.chars.at(-1)?.end ?? block.hide).toFixed(2); setOriginalSpan({ start, end }); setSpanStart(start); setSpanEnd(end); setSpanOpen(true) }}>위치 다시 정하기</Button>
-    {spanOpen && <div className="space-y-2 rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-600">허용 범위 {(block.allowed_start ?? 0).toFixed(2)}~{(block.allowed_end ?? waveform.duration).toFixed(2)}초</p><p className="text-xs text-slate-600">범위를 넓히려면 앞뒤 줄을 먼저 옮기세요.</p><div className="flex flex-wrap gap-2"><label>시작(초) <input aria-label="줄 시작 초" className="w-24 rounded border p-1" type="number" step="0.01" value={spanStart} onChange={(event) => setSpanStart(event.target.value)} /></label><Button size="small" variant="secondary" appearance="outlined" onClick={() => setSpanStart((audio.current?.currentTime ?? position).toFixed(2))}>현재 재생 위치로 시작</Button></div><div className="flex flex-wrap gap-2"><label>끝(초) <input aria-label="줄 끝 초" className="w-24 rounded border p-1" type="number" step="0.01" value={spanEnd} onChange={(event) => setSpanEnd(event.target.value)} /></label><Button size="small" variant="secondary" appearance="outlined" onClick={() => setSpanEnd((audio.current?.currentTime ?? position).toFixed(2))}>현재 재생 위치로 끝</Button></div><Button size="small" disabled={busy || pending} onClick={() => void storeSpan()}>줄 위치 저장</Button></div>}
+    <Button size="small" variant="secondary" appearance="outlined" disabled={busy || pending || spanOpen} onClick={() => { const start = (block.chars[0]?.start ?? block.show).toFixed(2); const end = (block.chars.at(-1)?.end ?? block.hide).toFixed(2); setOriginalSpan({ start, end }); setSpanStart(start); setSpanEnd(end); setSpanError(null); setSpanOpen(true) }}>위치 다시 정하기</Button>
+    {spanOpen && <div className="space-y-2 rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-600">허용 범위 {(block.allowed_start ?? 0).toFixed(2)}~{(block.allowed_end ?? waveform.duration).toFixed(2)}초</p><p className="text-xs text-slate-600">위·아래 자리를 번갈아 쓰므로 바로 앞뒤 줄과는 겹쳐도 됩니다. 범위를 넓히려면 두 줄 앞·뒤 줄을 먼저 옮기세요.</p><div className="flex flex-wrap gap-2"><label>시작(초) <input aria-label="줄 시작 초" className="w-24 rounded border p-1" type="number" step="0.01" value={spanStart} onChange={(event) => { setSpanStart(event.target.value); setSpanError(null) }} /></label><Button size="small" variant="secondary" appearance="outlined" onClick={() => setSpanStart((audio.current?.currentTime ?? position).toFixed(2))}>현재 재생 위치로 시작</Button></div><div className="flex flex-wrap gap-2"><label>끝(초) <input aria-label="줄 끝 초" className="w-24 rounded border p-1" type="number" step="0.01" value={spanEnd} onChange={(event) => { setSpanEnd(event.target.value); setSpanError(null) }} /></label><Button size="small" variant="secondary" appearance="outlined" onClick={() => setSpanEnd((audio.current?.currentTime ?? position).toFixed(2))}>현재 재생 위치로 끝</Button></div>{spanOutside && <p role="status" className="text-xs text-amber-800">입력한 위치가 허용 범위를 벗어났습니다.</p>}<div className="flex flex-wrap items-center gap-2"><Button size="small" disabled={busy || pending} onClick={() => void storeSpan()}>줄 위치 저장</Button>{spanError && <p role="alert" className="text-sm text-rose-700">{spanError}</p>}</div></div>}
     <p className="text-sm text-slate-600">경계선을 끌거나 선택한 뒤 ←/→ 키로 50ms, Shift와 함께 10ms씩 움직입니다.</p>
     <div ref={timeline} className="relative h-40 overflow-visible rounded-lg border border-slate-200 bg-slate-50" aria-label="보컬 파형과 글자 타이밍">
       <svg viewBox="0 0 1000 100" preserveAspectRatio="none" className="absolute inset-x-0 top-10 h-16 w-full" aria-hidden="true">{lines.map(({ value, time }, i) => <line key={i} x1={percent(time) * 10} x2={percent(time) * 10} y1={50 - value[1] * 45} y2={50 - value[0] * 45} stroke="#94a3b8" strokeWidth="1" />)}</svg>
