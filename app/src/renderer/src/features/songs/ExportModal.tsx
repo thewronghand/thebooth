@@ -26,9 +26,10 @@ interface Props {
   onChanged: () => void
   onCancel: () => void
   onExport: (form: ExportSettings) => Promise<boolean>
+  onOpenEditor?: (index: number) => void
 }
 
-export function ExportModal({ api, song, setSong, models, busy, visible, error, job, snapshot, onClose, onPrepare, onMake, onChanged, onCancel, onExport }: Props) {
+export function ExportModal({ api, song, setSong, models, busy, visible, error, job, snapshot, onClose, onPrepare, onMake, onChanged, onCancel, onExport, onOpenEditor }: Props) {
   const [format, setFormat] = useState<'mp3' | 'mp4'>(() => song.export_defaults?.formats.includes('mp4') ? 'mp4' : 'mp3')
   const [alsoMp3, setAlsoMp3] = useState(() => Boolean(song.export_defaults?.formats.includes('mp4') && song.export_defaults.formats.includes('mp3')))
   const [form, setForm] = useState<ExportSettings>(() => {
@@ -85,7 +86,7 @@ export function ExportModal({ api, song, setSong, models, busy, visible, error, 
       if (await onExport(value)) onClose()
     } finally { requestPending.current = false }
   }
-  const editor = editorOpen && <LyricsEditor api={api} song={song} busy={busy} visible={visible && step === 'lyrics' && Boolean(form.lyrics)} onSaved={setSong} onMake={onMake} onChanged={onChanged} onDirtyChange={setLyricsDirty} onTimingDirtyChange={setTimingDirty} />
+  const editor = editorOpen && <LyricsEditor api={api} song={song} busy={busy} visible={visible && step === 'lyrics' && Boolean(form.lyrics)} onSaved={setSong} onMake={onMake} onChanged={onChanged} onDirtyChange={setLyricsDirty} onTimingDirtyChange={setTimingDirty} onOpenEditor={onOpenEditor} />
   return <>
     {dialog}
     <div ref={editorParking} hidden />

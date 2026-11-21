@@ -6,8 +6,10 @@ import hashlib
 import json
 import math
 import os
+import re
 import tempfile
 import wave
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -92,12 +94,49 @@ def _normalized(times: list[list[float]], start: float) -> list[list[float]]:
     return result
 
 
-def blocks(units: list[LyricUnit], alignment: Alignment, path: Path) -> list[dict[str, Any]]:
-    return _blocks(units, alignment, _read(path))
+def blocks(
+    units: list[LyricUnit],
+    alignment: Alignment,
+    path: Path,
+    *,
+    allow_unplaceable: bool = False,
+) -> list[dict[str, Any]]:
+    return _blocks(units, alignment, _read(path), allow_unplaceable=allow_unplaceable)
+
+
+def _inspection_blocks(
+    units: list[LyricUnit],
+    alignment: Alignment,
+    span_overrides: dict[int, list[tuple[float, float]]],
+) -> list[subtitles._Block]:
+    try:
+        return subtitles._blocks(units, alignment, span_overrides)
+    except ValueError as exc:
+        if "표시 시간을 배치할 수 없습니다" not in str(exc):
+            raise
+    # 배치가 불가능해도 편집기는 원래 글자를 보여 수정할 수 있어야 한다.
+    # 출력과 저장 검증은 여전히 subtitles._blocks의 예외를 사용한다.
+    result: list[subtitles._Block] = []
+    for index, unit in enumerate(units):
+        override = {0: span_overrides[index]} if index in span_overrides else None
+        block = subtitles._blocks([unit], alignment, override)[0]
+        if index >= 2:
+            previous = result[index - 2]
+            start = block.chars[0][1]
+            block.show = max(block.show, previous.hide)
+            if start - block.show < 0.2:
+                previous.hide = min(previous.hide, max(previous.chars[-1][2], start - 0.2))
+                block.show = previous.hide
+        result.append(block)
+    return result
 
 
 def _blocks(
-    units: list[LyricUnit], alignment: Alignment, stored: dict[str, list[dict[str, Any]]]
+    units: list[LyricUnit],
+    alignment: Alignment,
+    stored: dict[str, list[dict[str, Any]]],
+    *,
+    allow_unplaceable: bool = False,
 ) -> list[dict[str, Any]]:
     # 수동 구간을 먼저 적용해야 표시 범위와 앞앞 블록 보정도 새 위치를 기준으로 계산된다.
     span_overrides: dict[int, list[tuple[float, float]]] = {}
@@ -144,7 +183,11 @@ def _blocks(
                     )
                     for i in range(count)
                 ]
-    auto = subtitles._blocks(units, alignment, span_overrides)
+    auto = (
+        _inspection_blocks(units, alignment, span_overrides)
+        if allow_unplaceable
+        else subtitles._blocks(units, alignment, span_overrides)
+    )
     occurrences: dict[str, int] = {}
     result: list[dict[str, Any]] = []
     for index, (unit, block) in enumerate(zip(units, auto, strict=True)):
@@ -233,6 +276,18 @@ def _blocks(
             row["save_issue"] = (
                 "이 줄을 저장할 공간이 부족합니다. 앞뒤 줄의 위치를 먼저 조정해 주세요."
             )
+    for unit, row in zip(units, result, strict=True):
+        # 편집용 자동 글자는 최소 길이로 펴지만 출력에는 원래 정렬값이 쓰인다.
+        automatic = subtitles._characters(unit, alignment)
+        row["auto_start"], row["auto_end"] = automatic[0][1], automatic[-1][2]
+        if row["modified"] and row["chars"]:
+            # _blocks는 맨 앞 공백의 시작에는 원래 정렬 시각을 남긴다.
+            row["output_start"] = (
+                automatic[0][1] if automatic[0][0].isspace() else row["chars"][0]["start"]
+            )
+            row["output_end"] = row["chars"][-1]["end"]
+        else:
+            row["output_start"], row["output_end"] = row["auto_start"], row["auto_end"]
     return result
 
 
@@ -294,6 +349,170 @@ def save(
     _write(path, data, counts)
 
 
+def prepare_batch(
+    path: Path,
+    units: list[LyricUnit],
+    alignment: Alignment,
+    updates: list[dict[str, Any]],
+) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """파일을 변경하지 않고 일괄 수정 결과와 내보내기 가능 여부를 계산한다."""
+    counts = _counts([unit.text for unit in units])
+    data = {
+        key: list(value) if isinstance(value, list) else []
+        for key, value in _read(path).items()
+        if key in counts
+    }
+    rows = _blocks(units, alignment, data, allow_unplaceable=True)
+    before = rows
+    problems: list[dict[str, Any]] = []
+    seen: set[int] = set()
+
+    def error(index: int, code: str, message: str) -> None:
+        problems.append({"index": index, "level": "error", "code": code, "message": message})
+
+    for update in updates:
+        index = update["index"]
+        if index in seen:
+            error(index, "duplicate_index", f"{index + 1}번째 블록이 두 번 포함되었습니다.")
+            continue
+        seen.add(index)
+        if not 0 <= index < len(rows):
+            error(index, "invalid_index", f"{index + 1}번째 블록 번호가 올바르지 않습니다.")
+            continue
+        row = rows[index]
+        chars = update.get("chars")
+        span = update.get("span")
+        count = len(row["chars"])
+        try:
+            if span is not None and (
+                len(span) != 2
+                or any(type(v) not in (int, float) or not math.isfinite(v) for v in span)
+                or span[0] < 0
+                or span[1] - span[0] < count * MIN_CHAR - 1e-9
+            ):
+                raise ValueError("줄 위치는 0초 이상이고 글자마다 20ms 이상이어야 합니다.")
+            if chars is not None:
+                validate(
+                    chars,
+                    count,
+                    span[0] if span is not None else 0.0,
+                    span[1] if span is not None else math.inf,
+                )
+                if not chars:
+                    raise ValueError("글자 타이밍이 없습니다.")
+                # 수정된 글자와 그 범위를 함께 보관해야 멀리 옮긴 결과도 살아남는다.
+                if span is None:
+                    span = [chars[0][0], chars[-1][1]]
+        except (ValueError, TypeError) as exc:
+            error(index, "invalid_timing", f"{index + 1}번째 블록: {exc}")
+            continue
+        key, occurrence = row["key"], row["occurrence"]
+        entries = [
+            item
+            for item in data.get(key, [])
+            if isinstance(item, dict) and item.get("occurrence") != occurrence
+        ]
+        if span is not None or chars is not None:
+            entry: dict[str, Any] = {"occurrence": occurrence}
+            if span is not None:
+                entry["span"] = span
+            if chars is not None:
+                entry["chars"] = chars
+            entries.append(entry)
+        if entries:
+            data[key] = entries
+        else:
+            data.pop(key, None)
+    if problems:
+        return data, rows, problems
+    try:
+        # 내보내기의 첫 단계도 같은 데이터로 strict 계산해야 한다.
+        rows = _blocks(units, alignment, data)
+        for old, new in zip(before, rows, strict=True):
+            index = old["index"]
+            if index in seen:
+                continue
+            changed = old["modified"] != new["modified"] or (
+                old["output_start"],
+                old["output_end"],
+            ) != (new["output_start"], new["output_end"])
+            if changed:
+                error(
+                    index,
+                    "override_dropped"
+                    if old["modified"] and not new["modified"]
+                    else "override_changed",
+                    f"{index + 1}번째 블록의 이전 수정본 적용 여부나 출력 시각이 바뀝니다. "
+                    "이 블록도 옮기거나 되돌린 뒤 저장해 주세요.",
+                )
+        if problems:
+            return data, rows, problems
+        rendered = subtitles._blocks(units, alignment, overrides(rows))
+    except ValueError as exc:
+        # subtitles._blocks는 원문 가사 줄 번호를 반환하므로 편집기 인덱스로 변환한다.
+        match = re.search(r"가사 (\d+)번째 줄", str(exc))
+        line_number = int(match.group(1)) if match else None
+        index = next(
+            (i for i, unit in enumerate(units) if unit.line_numbers[0] == line_number),
+            updates[-1]["index"] if updates else 0,
+        )
+        error(index, "unplaceable", f"{index + 1}번째 블록의 표시 시간을 배치할 수 없습니다.")
+        if index >= 2:
+            error(
+                index - 2,
+                "unplaceable",
+                f"{index - 1}번째 블록 때문에 {index + 1}번째 블록을 배치할 수 없습니다.",
+            )
+        return data, rows, problems
+    for index, block in enumerate(rendered):
+        if (
+            index
+            and (index in seen or index - 1 in seen)
+            and block.chars[0][1] < rendered[index - 1].chars[0][1] - 1e-9
+        ):
+            warned = index if index in seen else index - 1
+            message = (
+                f"{index + 1}번째 블록이 앞 블록보다 먼저 시작합니다."
+                if warned == index
+                else f"{index}번째 블록이 뒤 블록보다 늦게 시작합니다."
+            )
+            problems.append(
+                {
+                    "index": warned,
+                    "level": "warning",
+                    "code": "out_of_order",
+                    "message": message,
+                }
+            )
+        if index >= 2 and (index in seen or index - 2 in seen):
+            previous = rendered[index - 2]
+            shortened = previous.chars[-1][2] + 0.6 - previous.hide
+            if shortened > 1e-9:
+                seconds = round(shortened, 3)
+                problems.append(
+                    {
+                        "index": index - 2,
+                        "level": "warning",
+                        "code": "hide_shortened",
+                        "message": f"{index - 1}번째 블록이 {seconds:.3f}초 일찍 사라집니다.",
+                        "seconds": seconds,
+                    }
+                )
+            late = block.show - block.chars[0][1]
+            if late > 1e-9:
+                seconds = round(late, 3)
+                problems.append(
+                    {
+                        "index": index,
+                        "level": "warning",
+                        "code": "late_show",
+                        "message": f"{index + 1}번째 블록이 {seconds:.3f}초 늦게 나타납니다.",
+                        "seconds": seconds,
+                    }
+                )
+    return data, rows, problems
+
+
 def prune(path: Path, texts: list[str]) -> None:
     """가사가 바뀐 뒤 쓸 수 없는 수정본을 버린다.
 
@@ -340,6 +559,44 @@ def stem_key(path: Path, separation: object) -> str:
     ).hexdigest()
 
 
+@lru_cache(maxsize=8)
+def _whole_peak(path: Path, key: str) -> float:
+    # key는 파일 크기·mtime·분리 설정으로 바뀌며 오래된 피크를 재사용하지 않는다.
+    samples = np.load(path, mmap_mode="r", allow_pickle=False)
+    if samples.ndim != 2 or samples.shape[0] != 2 or samples.shape[1] == 0:
+        raise ValueError("보컬 분리 결과를 읽을 수 없습니다.")
+    return float(np.max(np.abs(samples)))
+
+
+def waveform_range(path: Path, key: str, start: float, end: float, points: int) -> dict[str, Any]:
+    if not 1 <= points <= 10000:
+        raise ValueError("파형 크기는 1~10000이어야 합니다.")
+    if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
+        raise ValueError("파형 구간이 올바르지 않습니다.")
+    samples = np.load(path, mmap_mode="r", allow_pickle=False)
+    if samples.ndim != 2 or samples.shape[0] != 2 or samples.shape[1] == 0:
+        raise ValueError("보컬 분리 결과를 읽을 수 없습니다.")
+    duration = samples.shape[1] / audio.SAMPLE_RATE
+    end = min(end, duration)
+    if start >= end:
+        raise ValueError("파형 구간이 곡 길이를 벗어났습니다.")
+    first = min(int(start * audio.SAMPLE_RATE), samples.shape[1] - 1)
+    last = min(max(first + 1, int(end * audio.SAMPLE_RATE)), samples.shape[1])
+    peak = _whole_peak(path, key)
+    values = []
+    for i in range(points):
+        left = first + i * (last - first) // points
+        right = min(last, max(left + 1, first + (i + 1) * (last - first) // points))
+        chunk = samples[:, left:right]
+        values.append(
+            [
+                float(np.min(chunk)) / peak if peak else 0.0,
+                float(np.max(chunk)) / peak if peak else 0.0,
+            ]
+        )
+    return {"duration": duration, "start": start, "end": end, "points": points, "values": values}
+
+
 def waveform(path: Path, cache_path: Path, key: str, points: int) -> dict[str, Any]:
     if not 1 <= points <= 10000:
         raise ValueError("파형 크기는 1~10000이어야 합니다.")
@@ -353,7 +610,7 @@ def waveform(path: Path, cache_path: Path, key: str, points: int) -> dict[str, A
     if samples.ndim != 2 or samples.shape[0] != 2 or samples.shape[1] == 0:
         raise ValueError("보컬 분리 결과를 읽을 수 없습니다.")
     count = samples.shape[1]
-    peak = float(np.max(np.abs(samples)))
+    peak = _whole_peak(path, key)
     values = []
     for i in range(points):
         start = i * count // points

@@ -1012,56 +1012,66 @@ class Library:
             raise ValueError("가사 정렬 결과를 읽을 수 없습니다.")
         return units, aligned
 
-    def timing_blocks(self, song_id: str) -> list[dict[str, Any]]:
+    def timing_blocks(
+        self, song_id: str, *, allow_unplaceable: bool = False
+    ) -> list[dict[str, Any]]:
         with self.lock:
             song = self.read(song_id)
             units, aligned = self._timing_alignment(song)
-            rows = timing.blocks(units, aligned, self.folder(song_id) / "char_timing.json")
-            try:
-                raw = json.loads(
-                    (self.folder(song_id) / "alignment.json").read_text(encoding="utf-8")
-                )
-                report = raw.get("report", {}) if isinstance(raw, dict) else {}
-                if not isinstance(report, dict):
-                    report = {}
-            except (OSError, ValueError):
+            rows = timing.blocks(
+                units,
+                aligned,
+                self.folder(song_id) / "char_timing.json",
+                allow_unplaceable=allow_unplaceable,
+            )
+            return self._decorate_timing_blocks(song_id, rows)
+
+    def _decorate_timing_blocks(
+        self, song_id: str, rows: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        try:
+            raw = json.loads((self.folder(song_id) / "alignment.json").read_text(encoding="utf-8"))
+            report = raw.get("report", {}) if isinstance(raw, dict) else {}
+            if not isinstance(report, dict):
                 report = {}
-            failed = report.get("failed_blocks", [])
-            suspects = report.get("suspects", [])
-            suspect_numbers = (
-                {item.get("block") for item in suspects if isinstance(item, dict)}
-                if isinstance(suspects, list)
-                else set()
+        except (OSError, ValueError):
+            report = {}
+        failed = report.get("failed_blocks", [])
+        suspects = report.get("suspects", [])
+        suspect_numbers = (
+            {item.get("block") for item in suspects if isinstance(item, dict)}
+            if isinstance(suspects, list)
+            else set()
+        )
+        headers = cache.stem_headers(self.folder(song_id) / "stems")
+        duration = (
+            headers[0][0][1] / audio.SAMPLE_RATE if headers and headers[0][0][1] > 0 else None
+        )
+        for index, row in enumerate(rows):
+            number = index + 1
+            row["issue"] = (
+                "failed"
+                if isinstance(failed, list) and number in failed
+                else "suspect"
+                if number in suspect_numbers
+                else None
             )
-            headers = cache.stem_headers(self.folder(song_id) / "stems")
-            duration = (
-                headers[0][0][1] / audio.SAMPLE_RATE if headers and headers[0][0][1] > 0 else None
+            row["resolved"] = row["issue"] is not None and row["modified"]
+            # 자막은 위·아래 두 자리를 번갈아 쓰므로 충돌하는 것은 같은 자리 줄(±2)뿐이다.
+            # 바로 앞뒤 줄과의 겹침은 출력에 문제가 없다. 최종 검증은 subtitles._blocks가 한다.
+            row["allowed_start"] = (
+                rows[index - 2]["chars"][-1]["end"]
+                if index >= 2 and rows[index - 2]["chars"]
+                else 0.0
             )
-            for index, row in enumerate(rows):
-                number = index + 1
-                row["issue"] = (
-                    "failed"
-                    if isinstance(failed, list) and number in failed
-                    else "suspect"
-                    if number in suspect_numbers
-                    else None
-                )
-                row["resolved"] = row["issue"] is not None and row["modified"]
-                # 자막은 위·아래 두 자리를 번갈아 쓰므로 충돌하는 것은 같은 자리 줄(±2)뿐이다.
-                # 바로 앞뒤 줄과의 겹침은 출력에 문제가 없다. 최종 검증은 subtitles._blocks가 한다.
-                row["allowed_start"] = (
-                    rows[index - 2]["chars"][-1]["end"]
-                    if index >= 2 and rows[index - 2]["chars"]
-                    else 0.0
-                )
-                row["allowed_end"] = (
-                    rows[index + 2]["chars"][0]["start"]
-                    if index + 2 < len(rows) and rows[index + 2]["chars"]
-                    else duration
-                    if duration is not None
-                    else max(row["hide"], row["chars"][-1]["end"] if row["chars"] else 0.0)
-                )
-            return rows
+            row["allowed_end"] = (
+                rows[index + 2]["chars"][0]["start"]
+                if index + 2 < len(rows) and rows[index + 2]["chars"]
+                else duration
+                if duration is not None
+                else max(row["hide"], row["chars"][-1]["end"] if row["chars"] else 0.0)
+            )
+        return rows
 
     def save_timing(
         self,
@@ -1087,6 +1097,20 @@ class Library:
                 upper=rows[index]["allowed_end"],
             )
             return self.timing_blocks(song_id)
+
+    def save_timing_blocks(
+        self, song_id: str, updates: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        with self.lock:
+            units, aligned = self._timing_alignment(self.read(song_id))
+            path = self.folder(song_id) / "char_timing.json"
+            data, rows, problems = timing.prepare_batch(path, units, aligned, updates)
+            if any(problem["level"] == "error" for problem in problems):
+                return rows, problems
+            # 응답에 필요한 모든 조회를 파일 교체 전에 끝내 원자성을 유지한다.
+            rows = self._decorate_timing_blocks(song_id, rows)
+            timing._write(path, data, timing._counts([unit.text for unit in units]))
+            return rows, problems
 
     def delete(self, song_id: str) -> Path:
         with self.lock:

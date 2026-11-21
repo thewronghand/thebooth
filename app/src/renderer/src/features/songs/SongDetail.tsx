@@ -1,6 +1,7 @@
 import { Button, Input } from '@thewrong/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useConfirm } from '@/components/useConfirm'
+import { EditorScreen } from '@/features/editor/EditorScreen'
 import { useJob } from '@/hooks/useJob'
 import { ApiError, errorMessage, type Api, type ExportSettings, type Song, type Variant } from '@/lib/api'
 import { isTerminal } from '@/lib/jobEvents'
@@ -55,6 +56,8 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
   const [title, setTitle] = useState(song.title)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [editorIndex, setEditorIndex] = useState<number | null>(null)
   const [requestedJob, setRequestedJob] = useState<string | null>(null)
   const [requestedKind, setRequestedKind] = useState<'make' | 'export' | null>(null)
   const [requestedVariants, setRequestedVariants] = useState<Variant[] | null>(null)
@@ -143,6 +146,8 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
     finally { removeRequest.current = false }
   }
 
+  if (editorOpen) return <EditorScreen api={api} song={song} visible={visible} busy={Boolean(active)} initialIndex={editorIndex} reloadKey={snapshot && isTerminal(snapshot.status) ? `${snapshot.id}:${snapshot.status}` : null} jobProgress={jobId && jobKind ? <SongJobProgress state={displayedJob} fallback={snapshot} compact onCancel={() => void cancel()} /> : null} jobError={error} onBack={() => setEditorOpen(false)} onSaved={setSong} onChanged={() => void refreshSong()} onMake={() => start('make')} />
+
   return <div className="mt-8 space-y-6">
     {dialog}
     <Button variant="secondary" appearance="outlined" onClick={onBack}>목록으로</Button>
@@ -155,10 +160,11 @@ function SongEditor({ api, song, setSong, refresh, visible, onBack, onPrepare, o
     </section>
     <p className="text-sm text-slate-700">{lyricsStatusText} {logPath && <Button appearance="link" color="inherit" onClick={() => void showLog()}>정렬 기록 열기</Button>}</p>
     {logError && <p className="text-sm text-rose-700" role="alert">{logError}</p>}
+    <div><Button disabled={song.status.separation !== 'ready'} onClick={() => { setError(null); setEditorIndex(null); setEditorOpen(true) }}>편집기 열기</Button>{song.status.separation !== 'ready' && <p className="mt-1 text-sm text-slate-600">편집기를 열려면 먼저 보컬 분리를 마쳐 주세요.</p>}</div>
     <Button onClick={() => { setError(null); setExportOpen(true) }}>내보내기…</Button>
     {jobId && jobKind && <SongJobProgress state={displayedJob} fallback={snapshot} variants={requestedVariants ?? song.export_defaults?.variants ?? []} onCancel={() => void cancel()} />}
     <div><IconAction label="곡 삭제" icon="trash" danger disabled={Boolean(active)} onClick={() => void remove()} /></div>
-    {exportOpen && <ExportModal api={api} song={song} setSong={setSong} models={models} busy={Boolean(active)} visible={visible} error={error} job={displayedJob} snapshot={snapshot} onClose={() => setExportOpen(false)} onPrepare={onPrepare} onMake={async () => { await start('make') }} onChanged={() => void refreshSong()} onCancel={() => void cancel()} onExport={(form) => start('export', form)} />}
+    {exportOpen && <ExportModal api={api} song={song} setSong={setSong} models={models} busy={Boolean(active)} visible={visible} error={error} job={displayedJob} snapshot={snapshot} onClose={() => setExportOpen(false)} onPrepare={onPrepare} onMake={async () => { await start('make') }} onChanged={() => void refreshSong()} onCancel={() => void cancel()} onExport={(form) => start('export', form)} onOpenEditor={(index) => { setError(null); setExportOpen(false); setEditorIndex(index); setEditorOpen(true) }} />}
     {settingsOpen && <SongSetupModal api={api} song={song} isOpen={visible} onClose={() => setSettingsOpen(false)} onPrepare={onPrepare} onCreated={() => {}} onSaved={setSong} />}
   </div>
 }

@@ -1,0 +1,12 @@
+[
+  { "name": "표시 여유만 겹침", "start": 12.5, "end": 13.5, "levels": {} },
+  { "name": "숨김만 당겨짐", "start": 11.4, "end": 12.0, "levels": { "0": "warning" } },
+  { "name": "늦게 표시됨", "start": 10.8, "end": 12.0, "levels": { "0": "warning", "2": "warning" } },
+  { "name": "끝이 같으면 배치 가능", "start": 10.5, "end": 11.0, "levels": { "0": "warning", "2": "warning" } },
+  { "name": "같은 자리 역전", "start": 10.2, "end": 10.8, "levels": { "0": "error", "2": "error" } },
+  { "name": "첫 글자가 앞 줄 끝과 같음", "start": 11.0, "end": 12.0, "levels": { "0": "warning" } },
+  { "name": "숨김 보정 경계", "start": 11.8, "end": 12.8, "levels": {} },
+  { "name": "자동 여러 글자의 원래 출력 시각", "kind": "normalized", "prevStart": 10, "prevEnd": 10.03, "start": 10, "end": 10.045, "levels": { "0": "warning", "2": "warning" } },
+  { "name": "되돌리기 대기의 자동 출력 시각", "kind": "reset", "prevStart": 14.2, "prevEnd": 15.6, "start": 14, "end": 15, "levels": { "0": "error", "2": "error" } },
+  { "name": "부동소수 끝의 엄격한 배치 불가", "kind": "epsilon", "prevStart": 10.150000000000002, "prevEnd": 11.150000000000002, "start": 10.5, "end": 11.15, "levels": { "0": "error", "2": "error" } }
+]
