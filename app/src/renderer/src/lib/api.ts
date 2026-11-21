@@ -81,8 +81,11 @@ export interface ParsedLyrics { blocks: LyricsBlock[]; removed_sections: number;
 export type LyricsFormat = 'auto' | 'three_line' | 'lines'
 export interface LyricsEditorState { version?: number; text: string; language: string; ruby: boolean; format: LyricsFormat; blocks: { ruby: number[] }[] }
 export interface TimedCharacter { text: string; start: number; end: number }
-export interface TimingBlock { index: number; key: string; occurrence: number; text: string; show: number; hide: number; modified: boolean; chars: TimedCharacter[]; issue?: 'failed' | 'suspect' | null; resolved?: boolean; span?: [number, number] | null; allowed_start?: number; allowed_end?: number; save_issue?: string }
+export interface TimingBlock { index: number; key: string; occurrence: number; text: string; show: number; hide: number; modified: boolean; chars: TimedCharacter[]; output_start?: number; output_end?: number; auto_start?: number; auto_end?: number; issue?: 'failed' | 'suspect' | null; resolved?: boolean; span?: [number, number] | null; allowed_start?: number; allowed_end?: number; save_issue?: string }
 export interface Waveform { duration: number; points: number; values: [number, number][] }
+export interface WaveformRange extends Waveform { start: number; end: number }
+export interface TimingUpdate { index: number; span?: [number, number]; chars?: [number, number][] }
+export interface TimingProblem { index: number; level: 'error' | 'warning'; code: string; message: string; seconds?: number }
 export interface JobSnapshot {
   id: string
   kind: 'make' | 'export' | 'pull'
@@ -99,7 +102,7 @@ export interface JobSnapshot {
 }
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(public readonly status: number, message: string, public readonly problems: TimingProblem[] = []) {
     super(message)
     this.name = 'ApiError'
   }
@@ -134,13 +137,17 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     }
     if (!response.ok) {
       let message = '요청을 처리하지 못했습니다.'
+      let problems: TimingProblem[] = []
       try {
         const body: unknown = await response.json()
         if (typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string') message = body.error
+        if (typeof body === 'object' && body !== null && 'problems' in body && Array.isArray(body.problems)) {
+          problems = body.problems.filter((item: unknown): item is TimingProblem => typeof item === 'object' && item !== null && 'index' in item && typeof item.index === 'number' && 'level' in item && (item.level === 'error' || item.level === 'warning') && 'code' in item && typeof item.code === 'string' && 'message' in item && typeof item.message === 'string')
+        }
       } catch {
         // 형식이 다른 오류 응답은 기본 안내로 표시한다.
       }
-      throw new ApiError(response.status, message)
+      throw new ApiError(response.status, message, problems)
     }
     return await response.json() as T
   }
@@ -165,6 +172,10 @@ export function createApi({ baseUrl, token }: ApiOptions) {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
     getTiming: (id: string) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing`),
+    getEditorTiming: (id: string) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing?inspect=1`),
+    saveTimingBlocks: (id: string, blocks: TimingUpdate[]) => request<{ blocks: TimingBlock[]; problems: TimingProblem[] }>(`/songs/${encodeURIComponent(id)}/timing`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ blocks })
+    }),
     saveTiming: (id: string, block: number, chars: [number, number][]) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing/${block}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chars })
     }),
@@ -173,6 +184,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     }),
     resetTiming: (id: string, block: number) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing/${block}`, { method: 'DELETE' }),
     getWaveform: (id: string, points = 1200) => request<Waveform>(`/songs/${encodeURIComponent(id)}/waveform?points=${points}`),
+    getWaveformRange: (id: string, start: number, end: number, points: number) => request<WaveformRange>(`/songs/${encodeURIComponent(id)}/waveform?start=${start}&end=${end}&points=${points}`),
     audioUrl(id: string, kind: 'mix' | 'vocals') {
       const url = new URL(`/songs/${encodeURIComponent(id)}/audio`, baseUrl)
       url.searchParams.set('kind', kind)

@@ -20,7 +20,7 @@ function Elapsed({ createdAt }: { createdAt: string }) {
   return <p className="text-xs text-slate-500">요청 후 경과 시간: {Math.floor(seconds / 60)}분 {seconds % 60}초</p>
 }
 
-export function SongJobProgress({ state, fallback, variants = [], onCancel }: { state: JobEventsState; fallback: JobSnapshot | null; variants?: Variant[]; onCancel: () => void }) {
+export function SongJobProgress({ state, fallback, variants = [], onCancel, compact = false }: { state: JobEventsState; fallback: JobSnapshot | null; variants?: Variant[]; onCancel: () => void; compact?: boolean }) {
   const [showError, setShowError] = useState<string | null>(null)
   const snapshot = state.snapshot ?? fallback
   if (!snapshot && !state.error) return <p className="text-sm text-slate-500">작업 상태를 확인하는 중…</p>
@@ -28,6 +28,11 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel }: { 
   const groups = snapshot ? outputGroups(snapshot, variants) : []
   const folder = groups.length ? outputPathParts(groups[0].paths[0]).folder : ''
   const label = snapshot?.kind === 'export' ? '내보내기' : '만들기'
+  if (compact) return <div className="flex flex-wrap items-center gap-2 text-xs" aria-label={`${label} 진행 상황`}>
+    <span>{label} {!snapshot ? '상태 확인 실패' : snapshot.status === 'queued' ? '대기 중' : snapshot.status === 'running' ? `${snapshot.stage ? stages[snapshot.stage] ?? snapshot.stage : '진행 중'}${snapshot.progress === null ? '' : ` ${Math.round(snapshot.progress * 100)}%`}` : snapshot.status === 'done' ? '완료' : snapshot.status === 'failed' ? '실패' : '취소됨'}</span>
+    {(state.error || snapshot?.error) && <span role="alert" className="text-rose-700">{state.error ?? snapshot?.error}</span>}
+    {active && <Button size="small" variant="danger" appearance="outlined" disabled={snapshot?.cancel_requested} onClick={onCancel}>{snapshot?.cancel_requested ? '취소하는 중…' : '취소'}</Button>}
+  </div>
   async function show(path: string): Promise<void> {
     try { await window.thebooth.showInFolder(path); setShowError(null) }
     catch { setShowError('파일 위치를 열 수 없습니다.') }

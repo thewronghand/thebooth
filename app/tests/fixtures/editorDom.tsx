@@ -1,0 +1,171 @@
+import { createRoot } from 'react-dom/client'
+import '@thewrong/ui/styles.css'
+import '@/styles.css'
+import { EditorScreen } from '@/features/editor/EditorScreen'
+import type { Api, Song, TimingBlock, TimingUpdate } from '@/lib/api'
+
+const song: Song = { id: 'test', title: '긴 제목으로 상단 바가 접히는 편집기 시험곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'test', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
+const initial: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
+let updates: TimingUpdate[] = []
+const wave = { duration: 10, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] }
+const api = {
+  getEditorTiming: async () => ({ blocks: [initial] }), getWaveform: async () => wave,
+  getWaveformRange: async (_id: string, start: number, end: number, points: number) => ({ ...wave, start, end, points, values: Array.from({ length: points }, () => [-0.2, 0.2]) }),
+  saveTimingBlocks: async (_id: string, body: TimingUpdate[]) => {
+    updates = body
+    return { blocks: [{ ...initial, show: 1.05, hide: 3.05, modified: true, chars: initial.chars.map((char) => ({ ...char, start: char.start + 0.05, end: char.end + 0.05 })) }], problems: [{ index: 0, level: 'warning', code: 'hide_shortened', message: '1번째 블록이 일찍 사라집니다.', seconds: 0.1 }] }
+  },
+  getLyricsEditor: async () => ({ text: '가나', language: 'ko', ruby: false, format: 'lines', blocks: [{ ruby: [] }] }),
+  parseLyrics: async () => ({ blocks: [{ number: 1, original: '가나', pronunciation: '', translation: null, ruby: [], syllables: 0, pronunciation_syllables: 0, error: null }], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }),
+  audioUrl: () => ''
+} as unknown as Api
+Object.defineProperty(window, 'thebooth', { value: { showAlignmentLog: async () => {} } })
+let captures = 0
+let pointerTarget = ''
+let captured: { element: Element; pointerId: number } | null = null
+document.addEventListener('pointerdown', (event) => { pointerTarget = (event.target as HTMLElement).getAttribute('aria-label') ?? '' }, true)
+const originalCapture = Element.prototype.setPointerCapture
+Element.prototype.setPointerCapture = function (pointerId: number) { captures += 1; captured = { element: this, pointerId }; originalCapture.call(this, pointerId) }
+const root = document.getElementById('root')
+if (!root) throw new Error('테스트 루트가 없습니다.')
+const renderer = createRoot(root)
+let jobError: string | null = null
+const renderEditor = () => renderer.render(<EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={null} jobError={jobError} onBack={() => {}} onSaved={() => {}} onChanged={() => {}} onMake={async () => true} />)
+renderEditor()
+
+const waitFor = async (predicate: () => boolean): Promise<void> => {
+  for (let attempt = 0; attempt < 300; attempt += 1) {
+    if (predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  throw new Error(`화면이 준비되지 않았습니다: ${predicate.toString()}`)
+}
+function button(label: string): HTMLButtonElement {
+  const found = [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent?.trim() === label && item.getClientRects().length > 0)
+  if (!found) throw new Error(`버튼이 없습니다: ${label}`)
+  return found
+}
+function blockButton(): HTMLButtonElement {
+  const found = document.querySelector<HTMLButtonElement>('button[aria-label^="1번째 블록 가나 0:"]')
+  if (!found) throw new Error('블록이 없습니다.')
+  return found
+}
+const section = () => {
+  const element = document.querySelector<HTMLElement>('[aria-label="타임라인"]')
+  if (!element) throw new Error('타임라인이 없습니다.')
+  return element.getBoundingClientRect()
+}
+const bounds = (element: HTMLElement) => {
+  const rect = element.getBoundingClientRect()
+  return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height }
+}
+const layout = () => {
+  const monitor = document.querySelector<HTMLElement>('[aria-label="영상 모니터 자리"]')
+  const controls = document.querySelector<HTMLElement>('[aria-label="재생 컨트롤"]')
+  const header = document.querySelector<HTMLElement>('header')
+  const timeline = document.querySelector<HTMLElement>('[aria-label="타임라인"]')
+  const minimap = document.querySelector<HTMLElement>('[aria-label="곡 전체 미니맵"]')
+  const detail = document.querySelector<HTMLElement>('[aria-label="상세 타임라인"]')
+  if (!header || !controls || !timeline || !minimap || !detail) throw new Error('화면 영역이 없습니다.')
+  return { monitor: monitor ? bounds(monitor) : null, header: bounds(header), controls: bounds(controls), timeline: bounds(timeline), minimap: bounds(minimap), detail: bounds(detail) }
+}
+
+Object.assign(window, { editorReady: async () => {
+  await waitFor(() => Boolean(document.querySelector('button[aria-label^="1번째 블록 가나 0:"]')))
+}, editorProbe: async (height: number) => {
+  await waitFor(() => window.innerHeight === height)
+  await new Promise((resolve) => setTimeout(resolve, 70))
+  return Boolean(document.querySelector('[aria-label="영상 모니터 자리"]') && document.querySelector('input[aria-label="줄 시작(첫 글자)"]'))
+}, editorStability: async () => {
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="줄 시작(첫 글자)"]')
+  const header = document.querySelector<HTMLElement>('header')
+  if (!input || !header) throw new Error('인스펙터 입력이 없습니다.')
+  input.focus()
+  const before = { focused: document.activeElement === input, headerHeight: header.getBoundingClientRect().height }
+  jobError = '저장 후 표시되는 긴 오류 안내가 있습니다. '.repeat(5)
+  renderEditor()
+  await waitFor(() => document.querySelector('header')?.textContent?.includes('저장 후 표시되는 긴 오류 안내') === true)
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  const after = { focused: document.activeElement === input, connected: input.isConnected, monitor: Boolean(document.querySelector('[aria-label="영상 모니터 자리"]')), drawer: Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')), headerHeight: header.getBoundingClientRect().height }
+  jobError = null
+  renderEditor()
+  await waitFor(() => document.querySelector('header')?.textContent?.includes('저장 후 표시되는 긴 오류 안내') === false)
+  return { before, after }
+}, editorWide: async () => {
+  await waitFor(() => window.innerHeight === 760)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  await waitFor(() => Boolean(document.querySelector('button[aria-label^="1번째 블록 가나 0:"]')))
+  await waitFor(() => [...document.querySelectorAll('canvas')].some((canvas) => canvas.width > 300))
+  const timeline = section()
+  const inspector = document.querySelector<HTMLElement>('[aria-label="편집기 설정"]')
+  if (!inspector) throw new Error('인스펙터가 없습니다.')
+  const inspectorWidth = inspector.getBoundingClientRect().width
+  blockButton().focus()
+  blockButton().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  await waitFor(() => document.body.textContent?.includes('저장 안 한 블록 1개') === true)
+  button('저장').click()
+  await waitFor(() => updates.length > 0 && document.body.textContent?.includes('1번째 블록이 일찍 사라집니다.') === true)
+  const wideLayout = layout()
+  button('모니터 접기').click()
+  await waitFor(() => !document.querySelector('[aria-label="영상 모니터 자리"]'))
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  const collapsed = layout()
+  button('설정').click()
+  await waitFor(() => Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')))
+  const collapsedInspector = true
+  button('설정 닫기').click()
+  await waitFor(() => !document.querySelector('[role="dialog"][aria-label="편집기 설정"]'))
+  button('모니터 펼치기').click()
+  await waitFor(() => Boolean(document.querySelector('[aria-label="영상 모니터 자리"]')))
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  const expanded = layout()
+  return { width: window.innerWidth, timelineWidth: timeline.width, timelineBottom: timeline.bottom, canvasCount: document.querySelectorAll('canvas').length, inspectorWidth, layout: wideLayout, collapsed, collapsedInspector, expanded, update: updates[0] }
+}, editorCompact: async () => {
+  await waitFor(() => window.innerWidth === 720 && window.innerHeight === 520)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  return layout()
+}, editorMeasure: async (height: number) => {
+  await waitFor(() => window.innerWidth === 720 && window.innerHeight === height)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  return { height, layout: layout() }
+}, editorNarrowStart: async () => {
+  await waitFor(() => window.innerWidth < 1100 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '설정'))
+  await waitFor(() => window.innerHeight === 488 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '모니터 펼치기'))
+  const automatic = layout()
+  const blocked = button('모니터 펼치기').disabled
+  const reason = document.body.textContent?.includes('공간이 부족해 펼칠 수 없습니다.') === true
+  button('모니터 펼치기').click()
+  return { automatic, blocked, reason, afterAttempt: layout() }
+}, editorPointerTarget: (kind: 'body' | 'start' | 'end') => {
+  const target = kind === 'body' ? blockButton() : document.querySelector<HTMLButtonElement>(`button[aria-label="1번째 블록 ${kind === 'start' ? '시작' : '끝'} 늘이기"]`)
+  if (!target) throw new Error('끌기 대상이 없습니다.')
+  const rect = target.getBoundingClientRect()
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+}, editorPointerState: () => {
+  const label = blockButton().getAttribute('aria-label') ?? ''
+  const match = /(\d+):(\d+\.\d+)부터 (\d+):(\d+\.\d+)까지/.exec(label)
+  if (!match) throw new Error('블록 시각을 읽지 못했습니다.')
+  return { start: Number(match[1]) * 60 + Number(match[2]), end: Number(match[3]) * 60 + Number(match[4]), captures, pointerTarget, captureActive: captured?.element.hasPointerCapture(captured.pointerId), drawer: Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')), dirty: document.body.textContent?.includes('저장 안 한 블록 1개') === true }
+}, editorCloseDrawer: () => button('설정 닫기').click(), editorNarrowFinish: async () => {
+  const timeline = section()
+  button('설정').click()
+  await waitFor(() => Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')))
+  const drawer = document.querySelector<HTMLElement>('[role="dialog"][aria-label="편집기 설정"]')
+  if (!drawer) throw new Error('서랍이 없습니다.')
+  const drawerHeight = drawer.getBoundingClientRect().height
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  await waitFor(() => !document.querySelector('[role="dialog"][aria-label="편집기 설정"]'))
+  const returnedFocus = document.activeElement?.textContent?.trim()
+  blockButton().click()
+  await waitFor(() => Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')))
+  const tab = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) => item.textContent?.trim() === '가사')
+  if (!tab) throw new Error('가사 탭이 없습니다.')
+  tab.click()
+  await waitFor(() => [...document.querySelectorAll<HTMLButtonElement>('button')].some((item) => item.textContent?.trim() === '가사 편집' && item.getClientRects().length > 0))
+  button('가사 편집').click()
+  await waitFor(() => [...document.querySelectorAll<HTMLButtonElement>('button')].some((item) => item.textContent?.trim() === '열기' && item.getClientRects().length > 0))
+  button('열기').click()
+  await waitFor(() => Boolean(document.querySelector('[role="dialog"] #lyrics-text')))
+  const steps = document.querySelector<HTMLElement>('ol[aria-label="가사 편집 단계"]')?.textContent ?? ''
+  return { width: window.innerWidth, height: window.innerHeight, timelineWidth: timeline.width, timelineBottom: timeline.bottom, drawerHeight, returnedFocus, steps }
+} })

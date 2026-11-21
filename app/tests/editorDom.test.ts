@@ -1,0 +1,103 @@
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+import { createServer } from 'vite'
+import { expect, it } from 'vitest'
+
+const electronPath: unknown = createRequire(import.meta.url)('electron')
+const supported = ['darwin', 'win32'].includes(process.platform) && typeof electronPath === 'string' && existsSync(electronPath)
+
+it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 끌기를 확인한다', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'thebooth-editor-ui-'))
+  const server = await createServer({ configFile: false, root: process.cwd(), cacheDir: join(temporary, 'vite'), logLevel: 'silent', resolve: { alias: { '@': resolve('src/renderer/src'), '@shared': resolve('src/shared') } }, plugins: [react(), tailwindcss()], server: { host: '127.0.0.1', port: 0 } })
+  try {
+    await server.listen()
+    const address = server.httpServer?.address()
+    if (!address || typeof address === 'string' || typeof electronPath !== 'string') throw new Error('시험 환경을 열 수 없습니다.')
+    const { stdout } = await promisify(execFile)(electronPath, [resolve('tests/fixtures/editorDom.mjs'), `http://127.0.0.1:${address.port}/tests/fixtures/editorDom.html`], { timeout: 40000, env: { ...process.env, HOME: temporary, UI_TEST_TMP: temporary } })
+    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { stability: { before: { focused: boolean; headerHeight: number }; after: { focused: boolean; connected: boolean; monitor: boolean; drawer: boolean; headerHeight: number } }; threshold: number; wide: { width: number; timelineWidth: number; timelineBottom: number; canvasCount: number; inspectorWidth: number; layout: Layout; collapsed: Layout; collapsedInspector: boolean; expanded: Layout; update: { index: number; span: number[] } }; compact: Layout; heights: { height: number; layout: Layout }[]; narrowLayout: { automatic: Layout; blocked: boolean; reason: boolean; afterAttempt: Layout }; jitter: Drag; body: Drag; start: Drag; end: Drag; narrow: { width: number; height: number; timelineWidth: number; timelineBottom: number; drawerHeight: number; returnedFocus: string; steps: string } }
+    expect(result.stability.before.focused).toBe(true)
+    expect(result.stability.after).toMatchObject({ focused: true, connected: true, monitor: true, drawer: false })
+    expect(result.stability.after.headerHeight).toBe(result.stability.before.headerHeight)
+    expect(result.threshold).toBeGreaterThan(488)
+    expect(result.wide.width).toBe(1100)
+    expect(result.wide.timelineWidth).toBeGreaterThan(1090)
+    expect(result.wide.timelineBottom).toBeLessThanOrEqual(760)
+    expect(result.wide.canvasCount).toBe(2)
+    expect(result.wide.inspectorWidth).toBe(320)
+    expect(result.wide.layout.monitor).not.toBeNull()
+    expectSeparated(result.wide.layout)
+    expect(result.wide.collapsed.monitor).toBeNull()
+    expectCollapsed(result.wide.collapsed)
+    expect(result.wide.collapsedInspector).toBe(true)
+    expect(result.wide.expanded.monitor).not.toBeNull()
+    expect(result.wide.expanded.detail.height).toBeGreaterThanOrEqual(80)
+    expectSeparated(result.wide.expanded)
+    expect(result.wide.update.index).toBe(0)
+    expect(result.wide.update.span[0]).toBeCloseTo(1.55)
+    expectSeparated(result.compact)
+    expect(result.compact.monitor).toBeNull()
+    expectCollapsed(result.compact)
+    for (const { height, layout } of result.heights) {
+      expectSeparated(layout)
+      expect(layout.detail.height).toBeGreaterThanOrEqual(80)
+      expect(layout.timeline.bottom).toBeLessThanOrEqual(height + 0.1)
+      if (layout.monitor) expect(layout.monitor.height).toBeGreaterThanOrEqual(160)
+      else expectCollapsed(layout)
+    }
+    expect(result.narrowLayout.automatic.monitor).toBeNull()
+    expect(result.narrowLayout.automatic.minimap.height).toBeGreaterThanOrEqual(56)
+    expectCollapsed(result.narrowLayout.automatic)
+    expect(result.narrowLayout.blocked).toBe(true)
+    expect(result.narrowLayout.reason).toBe(true)
+    expect(result.narrowLayout.afterAttempt.monitor).toBeNull()
+    expectCollapsed(result.narrowLayout.afterAttempt)
+    expect(result.jitter.down.drawer).toBe(false)
+    expect(result.jitter.down.captureActive).toBe(true)
+    expect(result.jitter.up).toMatchObject({ drawer: true, dirty: false })
+    expect(result.body.down.drawer).toBe(false)
+    expect(result.body.down.captureActive).toBe(true)
+    expect(result.body.moved.drawer).toBe(false)
+    expect(result.body.up).toMatchObject({ drawer: false, dirty: true })
+    expect(result.body.up.start).toBeGreaterThan(result.jitter.up.start)
+    expect(result.start.up.start).toBeGreaterThan(result.body.up.start)
+    expect(result.end.up.end, JSON.stringify({ body: result.body, start: result.start, end: result.end })).toBeGreaterThan(result.start.up.end)
+    expect(result.start.down).toMatchObject({ captureActive: true, pointerTarget: '1번째 블록 시작 늘이기' })
+    expect(result.end.down).toMatchObject({ captureActive: true, pointerTarget: '1번째 블록 끝 늘이기' })
+    expect(result.end.up.captures).toBeGreaterThanOrEqual(4)
+    expect(result.start.up.drawer).toBe(false)
+    expect(result.end.up.drawer).toBe(false)
+    expect(result.narrow).toMatchObject({ width: 720, height: 488, returnedFocus: '설정' })
+    expect(result.narrow.timelineWidth).toBeGreaterThan(710)
+    expect(result.narrow.timelineBottom).toBeLessThanOrEqual(488)
+    expect(result.narrow.drawerHeight).toBe(488)
+    expect(result.narrow.steps).toContain('붙여넣기')
+    expect(result.narrow.steps).not.toContain('타이밍')
+  } finally {
+    await server.close()
+    await rm(temporary, { recursive: true, force: true })
+  }
+}, 15000)
+
+interface Rect { top: number; bottom: number; height: number; width: number }
+interface Layout { monitor: Rect | null; header: Rect; controls: Rect; timeline: Rect; minimap: Rect; detail: Rect }
+interface PointerState { start: number; end: number; captures: number; captureActive: boolean; pointerTarget: string; drawer: boolean; dirty: boolean }
+interface Drag { down: PointerState; moved: PointerState; up: PointerState }
+
+function expectSeparated(layout: Layout): void {
+  if (layout.monitor) expect(layout.monitor.bottom).toBeLessThanOrEqual(layout.controls.top + 0.1)
+  expect(layout.controls.bottom).toBeLessThanOrEqual(layout.timeline.top + 0.1)
+}
+
+function expectCollapsed(layout: Layout): void {
+  expectSeparated(layout)
+  expect(layout.controls.top - layout.header.bottom).toBeLessThanOrEqual(8)
+  expect(layout.timeline.top - layout.controls.bottom).toBeLessThanOrEqual(8)
+  expect(layout.detail.height).toBeGreaterThanOrEqual(80)
+}

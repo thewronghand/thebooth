@@ -1,0 +1,272 @@
+import { Button } from '@thewrong/ui'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { moveBoundary } from '@/features/songs/lyricsEditorLogic'
+import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
+import { formatTime } from './timeFormat'
+import { characterRange, moveBlock, resizeBlock, sameSlotIssues, windowAt, type Drafts } from './timelineLogic'
+
+export type EmptyTimeline = 'no-lyrics' | 'needs-alignment' | 'loading' | 'error' | 'empty'
+
+interface Props {
+  api: Api
+  songId: string
+  waveform: Waveform
+  blocks: TimingBlock[]
+  selected: number | null
+  selectionVersion: number
+  editable: boolean
+  busy: boolean
+  emptyState: EmptyTimeline
+  resetIndices: ReadonlySet<number>
+  drafts: Drafts
+  compact: 'normal' | 'short'
+  fill: boolean
+  problems: TimingProblem[]
+  position: number
+  playing: boolean
+  onSelect: (index: number, openInspector: boolean) => void
+  onChange: (block: TimingBlock) => void
+  onSeek: (time: number) => void
+  onAddLyrics: () => void
+  onShowLyrics: () => void
+}
+
+type View = [number, number]
+type PointerPosition = Pick<PointerEvent<HTMLElement>, 'pointerId' | 'clientX' | 'clientY'>
+type Drag = { pointer: number; x: number; y: number; block: TimingBlock; kind: 'move' | 'start' | 'end'; dragged: boolean }
+type MapDrag = { pointer: number; x: number; view: View; kind: 'move' | 'start' | 'end' }
+
+function WaveCanvas({ wave, height }: { wave: Waveform | null; height: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const element = canvas.current
+    if (!element || !wave) return
+    const draw = () => {
+      const rect = element.getBoundingClientRect()
+      if (!rect.width) return
+      const ratio = window.devicePixelRatio || 1
+      element.width = Math.ceil(rect.width * ratio); element.height = Math.ceil(height * ratio)
+      const context = element.getContext('2d')
+      if (!context) return
+      context.clearRect(0, 0, element.width, element.height)
+      context.strokeStyle = '#94a3b8'; context.lineWidth = ratio
+      context.beginPath()
+      wave.values.forEach(([low, high], index) => {
+        const x = index / Math.max(1, wave.points - 1) * element.width
+        context.moveTo(x, (1 - high) * element.height / 2)
+        context.lineTo(x, (1 - low) * element.height / 2)
+      })
+      context.stroke()
+    }
+    draw()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw)
+    observer?.observe(element)
+    return () => observer?.disconnect()
+  }, [wave, height])
+  return <canvas ref={canvas} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" />
+}
+
+export function Timeline({ api, songId, waveform, blocks, selected, selectionVersion, editable, busy, emptyState, resetIndices, drafts, compact, fill, problems, position, playing, onSelect, onChange, onSeek, onAddLyrics, onShowLyrics }: Props) {
+  const duration = waveform.duration
+  const [view, setView] = useState<View>(() => windowAt(0, Math.min(duration, 20), duration))
+  const [width, setWidth] = useState(800)
+  const [detail, setDetail] = useState<Waveform | null>(null)
+  const [waveError, setWaveError] = useState<string | null>(null)
+  const map = useRef<HTMLDivElement>(null)
+  const track = useRef<HTMLDivElement>(null)
+  const drag = useRef<Drag | null>(null)
+  const releaseDragListeners = useRef<(() => void) | null>(null)
+  const handledPointerEvents = useRef(new WeakSet<Event>())
+  const mapDrag = useRef<MapDrag | null>(null)
+  const blockRefs = useRef<Record<number, HTMLButtonElement | null>>({})
+  const handledSelection = useRef('')
+  const selectedBlock = blocks.find((block) => block.index === selected)
+  const span = view[1] - view[0]
+  const percent = (time: number) => (time - view[0]) / span * 100
+  const mapPercent = (time: number) => time / duration * 100
+  const localIssues = sameSlotIssues(blocks, drafts)
+  const issuesFor = (index: number) => [...problems.filter((item) => item.index === index), ...localIssues.filter((item) => item.index === index && !problems.some((server) => server.index === index && server.code === item.code))]
+  const levelFor = (index: number) => {
+    const issues = issuesFor(index)
+    return issues.some((item) => item.level === 'error') ? 'error' : issues.some((item) => item.level === 'warning') ? 'warning' : undefined
+  }
+
+  useEffect(() => () => { releaseDragListeners.current?.() }, [])
+
+  useEffect(() => {
+    const element = track.current
+    if (!element) return
+    const measure = () => setWidth(Math.max(1, Math.round(element.getBoundingClientRect().width)))
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(element)
+    return () => observer?.disconnect()
+  }, [])
+  useEffect(() => {
+    let active = true
+    const timer = window.setTimeout(() => {
+      void api.getWaveformRange(songId, view[0], view[1], Math.min(10000, Math.max(1, width))).then((result) => {
+        if (active) { setDetail(result); setWaveError(null) }
+      }).catch(() => { if (active) { setDetail(null); setWaveError('상세 파형을 불러오지 못했습니다.') } })
+    }, 150)
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [api, songId, view, width])
+  useEffect(() => {
+    if (!playing || (position >= view[0] && position <= view[1])) return
+    const frame = window.requestAnimationFrame(() => setView(windowAt(position - span * 0.1, span, duration)))
+    return () => window.cancelAnimationFrame(frame)
+  }, [playing, position, view, span, duration])
+  useEffect(() => {
+    if (!selectedBlock) return
+    const key = `${selectedBlock.index}:${selectionVersion}`
+    if (handledSelection.current === key) return
+    const range = characterRange(selectedBlock)
+    if (!range) return
+    if (range[1] >= view[0] && range[0] <= view[1]) { handledSelection.current = key; return }
+    const timer = window.setTimeout(() => { handledSelection.current = key; setView(windowAt((range[0] + range[1] - span) / 2, span, duration)) }, 0)
+    return () => window.clearTimeout(timer)
+  }, [selectedBlock, selectionVersion, view, span, duration])
+
+  function choose(index: number, openInspector: boolean): void {
+    onSelect(index, openInspector)
+    if (openInspector) blockRefs.current[index]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }
+  function zoom(factor: number, center = (view[0] + view[1]) / 2): void {
+    const next = Math.min(duration, Math.max(Math.min(2, duration), span * factor))
+    setView(windowAt(center - next * (center - view[0]) / span, next, duration))
+  }
+  useEffect(() => {
+    const element = track.current
+    if (!element) return
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      if (event.ctrlKey || event.metaKey) {
+        const rect = element.getBoundingClientRect()
+        const center = view[0] + Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width))) * span
+        const next = Math.min(duration, Math.max(Math.min(2, duration), span * (event.deltaY > 0 ? 1.2 : 1 / 1.2)))
+        setView(windowAt(center - next * (center - view[0]) / span, next, duration))
+      } else setView(windowAt(view[0] + (event.deltaX || event.deltaY) / Math.max(1, width) * span, span, duration))
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [duration, span, view, width])
+  function beginMap(event: PointerEvent<HTMLElement>, kind: MapDrag['kind']): void {
+    event.preventDefault(); event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    mapDrag.current = { pointer: event.pointerId, x: event.clientX, view, kind }
+  }
+  function moveMap(event: PointerEvent<HTMLElement>): void {
+    const state = mapDrag.current
+    const rect = map.current?.getBoundingClientRect()
+    if (!state || state.pointer !== event.pointerId || !rect?.width) return
+    const delta = (event.clientX - state.x) / rect.width * duration
+    const min = Math.min(2, duration)
+    if (state.kind === 'move') setView(windowAt(state.view[0] + delta, state.view[1] - state.view[0], duration))
+    else if (state.kind === 'start') setView([Math.max(0, Math.min(state.view[1] - min, state.view[0] + delta)), state.view[1]])
+    else setView([state.view[0], Math.min(duration, Math.max(state.view[0] + min, state.view[1] + delta))])
+  }
+  function adjustMapEdge(edge: 'start' | 'end', delta: number): void {
+    const min = Math.min(2, duration)
+    setView((previous) => edge === 'start'
+      ? [Math.max(0, Math.min(previous[1] - min, previous[0] + delta)), previous[1]]
+      : [previous[0], Math.min(duration, Math.max(previous[0] + min, previous[1] + delta))])
+  }
+  function beginBlock(event: PointerEvent<HTMLElement>, block: TimingBlock, kind: Drag['kind']): void {
+    if (drag.current) return
+    event.preventDefault(); event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, block, kind, dragged: false }
+    // 캡처가 브라우저에서 해제되더라도 창 안에서 놓은 마지막 위치까지 처리한다.
+    const fallbackMove = (next: globalThis.PointerEvent) => { if (!handledPointerEvents.current.has(next)) movePointer(next) }
+    const fallbackEnd = (next: globalThis.PointerEvent) => endPointer(next)
+    const fallbackCancel = (next: globalThis.PointerEvent) => { if (drag.current?.pointer === next.pointerId) cancelPointer() }
+    window.addEventListener('pointermove', fallbackMove)
+    window.addEventListener('pointerup', fallbackEnd)
+    window.addEventListener('pointercancel', fallbackCancel)
+    releaseDragListeners.current = () => {
+      window.removeEventListener('pointermove', fallbackMove)
+      window.removeEventListener('pointerup', fallbackEnd)
+      window.removeEventListener('pointercancel', fallbackCancel)
+      releaseDragListeners.current = null
+    }
+  }
+  function movePointer(event: PointerPosition): void {
+    const state = drag.current
+    const rect = track.current?.getBoundingClientRect()
+    if (!state || state.pointer !== event.pointerId || !rect?.width) return
+    if (!state.dragged && Math.hypot(event.clientX - state.x, event.clientY - state.y) <= 3) return
+    if (!state.dragged) { state.dragged = true; if (editable) choose(state.block.index, false) }
+    if (!editable) return
+    const range = characterRange(state.block)
+    if (!range) return
+    const delta = (event.clientX - state.x) / rect.width * span
+    const next = state.kind === 'move' ? moveBlock(state.block, delta, duration) : state.kind === 'start'
+      ? resizeBlock(state.block, Math.max(0, range[0] + delta), range[1], duration)
+      : resizeBlock(state.block, range[0], Math.min(duration, range[1] + delta), duration)
+    onChange(next)
+  }
+  function localMove(event: PointerEvent<HTMLElement>): void {
+    if (event.nativeEvent) handledPointerEvents.current.add(event.nativeEvent)
+    movePointer(event)
+  }
+  function endPointer(event: PointerPosition): void {
+    const state = drag.current
+    if (!state || state.pointer !== event.pointerId) return
+    movePointer(event)
+    if (!state.dragged) choose(state.block.index, true)
+    drag.current = null
+    releaseDragListeners.current?.()
+  }
+  function cancelPointer(): void { drag.current = null; releaseDragListeners.current?.() }
+  function adjustBlockEdge(block: TimingBlock, edge: 'start' | 'end', delta: number): void {
+    const range = characterRange(block)
+    if (!range || !editable) return
+    choose(block.index, false)
+    onChange(edge === 'start' ? resizeBlock(block, range[0] + delta, range[1], duration) : resizeBlock(block, range[0], range[1] + delta, duration))
+  }
+  function changeBoundary(block: TimingBlock, index: number, edge: 'start' | 'end', at: number): void {
+    if (!editable) return
+    const chars = moveBoundary(block.chars, index, edge, at, 0, duration)
+    onChange({ ...block, chars, show: Math.min(block.show, chars[0]?.start ?? block.show), hide: Math.max(block.hide, chars.at(-1)?.end ?? block.hide) })
+  }
+  const tight = selectedBlock?.chars.some((char) => (char.end - char.start) / span * width < 12) ?? false
+  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 pb-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인">
+    <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
+      <Button size="small" variant="secondary" appearance="outlined" onClick={() => zoom(1 / 2)}>＋</Button>
+      <Button size="small" variant="secondary" appearance="outlined" onClick={() => zoom(2)}>－</Button>
+      <Button size="small" variant="secondary" appearance="outlined" disabled={!selectedBlock} onClick={() => { const range = selectedBlock && characterRange(selectedBlock); if (range) { const length = Math.max(2, (range[1] - range[0]) * 1.3); setView(windowAt((range[0] + range[1] - length) / 2, length, duration)) } }}>블록에 맞춤</Button>
+      <Button size="small" variant="secondary" appearance="outlined" onClick={() => setView([0, duration])}>곡 전체</Button>
+      {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
+    </div>
+    <div ref={map} className="relative h-14 shrink-0 overflow-hidden rounded border bg-slate-100" aria-label="곡 전체 미니맵" onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) setView(windowAt((event.clientX - rect.left) / rect.width * duration - span / 2, span, duration)) }}>
+      <WaveCanvas wave={waveform} height={56} />
+      {blocks.map((block) => { const range = characterRange(block); const level = levelFor(block.index); return range && <div key={block.index} data-minimap-index={block.index} data-problem-level={level} className={`pointer-events-none absolute bottom-0 h-2 ${level === 'error' ? 'bg-rose-700' : level === 'warning' ? 'bg-amber-600' : 'bg-indigo-500/60'} ${resetIndices.has(block.index) ? 'border border-dashed opacity-40' : ''}`} style={{ left: `${mapPercent(range[0])}%`, width: `${mapPercent(range[1] - range[0])}%` }} /> })}
+      <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${mapPercent(position)}%` }} />
+      <div role="group" aria-label="보는 구간" className="absolute inset-y-0 border-2 border-indigo-600 bg-indigo-300/20" style={{ left: `${mapPercent(view[0])}%`, width: `${mapPercent(span)}%` }} onPointerDown={(event) => beginMap(event, 'move')} onPointerMove={moveMap} onPointerUp={() => { mapDrag.current = null }} onPointerCancel={() => { mapDrag.current = null }}>
+        {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`보는 구간 ${edge === 'start' ? '시작' : '끝'} 조절`} className={`absolute inset-y-0 w-3 cursor-ew-resize bg-indigo-600/60 ${edge === 'start' ? '-left-1' : '-right-1'}`} onPointerDown={(event) => beginMap(event, edge)} onPointerMove={moveMap} onPointerUp={() => { mapDrag.current = null }} onPointerCancel={() => { mapDrag.current = null }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); adjustMapEdge(edge, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 0.5)) } }} />)}
+      </div>
+    </div>
+    <div className="flex shrink-0 justify-between text-xs text-slate-500"><span>{formatTime(view[0])}</span><span>{formatTime((view[0] + view[1]) / 2)}</span><span>{formatTime(view[1])}</span></div>
+    <div ref={track} className={`relative ${fill ? 'min-h-20 flex-1' : compact === 'short' ? 'h-20 shrink-0' : 'h-[clamp(112px,20vh,220px)] shrink-0'} overflow-hidden rounded border bg-slate-50`} aria-label="상세 타임라인" onDoubleClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) onSeek(Math.max(0, Math.min(duration, view[0] + (event.clientX - rect.left) / rect.width * span))) }}>
+      <div className="pointer-events-none absolute inset-x-0 top-[38%] h-[24%]"><WaveCanvas wave={detail} height={48} /></div>
+      <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-slate-200" />
+      {blocks.filter((block) => { const range = characterRange(block); return range && range[1] >= view[0] && range[0] <= view[1] }).map((block) => {
+        const range = characterRange(block)!
+        const problemLevel = levelFor(block.index)
+        const color = problemLevel === 'error' ? 'border-rose-700 bg-rose-200' : problemLevel === 'warning' ? 'border-amber-600 bg-amber-100' : 'border-indigo-500 bg-indigo-100'
+        const restoring = resetIndices.has(block.index)
+        const note = `${restoring ? ' · 저장하면 자동값으로 돌아갑니다' : ''}${issuesFor(block.index).map((issue) => ` · ${issue.message}`).join('')}`
+        return <div key={block.index} data-reset-pending={restoring || undefined} data-problem-level={problemLevel} className={`absolute h-[25%] min-h-7 border ${color} ${restoring ? 'border-dashed opacity-50' : ''} ${block.index === selected ? 'ring-2 ring-indigo-800' : ''}`} style={{ left: `${percent(range[0])}%`, width: `${Math.max(0.2, (range[1] - range[0]) / span * 100)}%`, top: block.index % 2 === 0 ? '4%' : '66%' }}>
+          <button ref={(element) => { blockRefs.current[block.index] = element }} type="button" aria-label={`${block.index + 1}번째 블록 ${block.text} ${formatTime(range[0])}부터 ${formatTime(range[1])}까지${note}`} aria-pressed={block.index === selected} title={`${block.text}${note}`} className="h-full w-full touch-none cursor-grab overflow-hidden truncate px-3 text-left text-xs" onClick={(event) => { if (event.detail === 0) choose(block.index, true) }} onPointerDown={(event) => beginBlock(event, block, 'move')} onPointerMove={localMove} onPointerUp={endPointer} onPointerCancel={cancelPointer} onKeyDown={(event) => { if (editable && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); choose(block.index, false); onChange(moveBlock(block, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05), duration)) } }}>{block.index + 1}. {block.text}{restoring ? ' · 자동값 복원 예정' : ''}</button>
+          {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" disabled={!editable} aria-label={`${block.index + 1}번째 블록 ${edge === 'start' ? '시작' : '끝'} 늘이기`} className={`absolute inset-y-0 w-2 touch-none cursor-ew-resize bg-indigo-700/60 ${edge === 'start' ? 'left-0' : 'right-0'}`} onPointerDown={(event) => beginBlock(event, block, edge)} onPointerMove={localMove} onPointerUp={endPointer} onPointerCancel={cancelPointer} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); adjustBlockEdge(block, edge, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }} />)}
+        </div>
+      })}
+      {!blocks.length && <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm" role="status">{emptyState === 'no-lyrics' ? <Button disabled={busy} onClick={onAddLyrics}>가사 넣기</Button> : emptyState === 'needs-alignment' ? <><span>정렬이 필요합니다.</span><Button size="small" variant="secondary" appearance="outlined" onClick={onShowLyrics}>가사 탭 열기</Button></> : emptyState === 'loading' ? '타이밍을 불러오는 중…' : emptyState === 'error' ? '타이밍을 불러오지 못했습니다.' : '정렬된 블록이 없습니다. 가사 탭에서 확인해 주세요.'}</div>}
+      {position >= view[0] && position <= view[1] && <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${percent(position)}%` }} />}
+    </div>
+    {selectedBlock && <div className="relative h-9 shrink-0 overflow-hidden rounded bg-indigo-50" aria-label="선택 블록 글자 경계">
+      {selectedBlock.chars.map((char, index) => <div key={index} className="absolute top-1 h-7 border border-indigo-300 text-center text-xs" style={{ left: `${percent(char.start)}%`, width: `${Math.max(0, (char.end - char.start) / span * 100)}%` }}><span>{char.text}</span>{(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`${index + 1}번째 글자 ${edge === 'start' ? '시작' : '끝'} 경계`} className={`absolute -top-1 h-9 w-3 touch-none cursor-ew-resize rounded bg-indigo-600/70 ${edge === 'start' ? '-left-1.5' : '-right-1.5'}`} onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId) }} onPointerMove={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const rect = track.current?.getBoundingClientRect(); if (rect?.width) changeBoundary(selectedBlock, index, edge, view[0] + (event.clientX - rect.left) / rect.width * span) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); changeBoundary(selectedBlock, index, edge, char[edge] + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }} />)}</div>)}
+    </div>}
+    {tight && <p className="text-xs text-slate-600">확대하면 경계를 잡기 쉽습니다.</p>}
+  </section>
+}

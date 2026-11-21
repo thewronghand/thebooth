@@ -126,6 +126,15 @@ class TimingRequest(BaseModel):
     span: list[float] | None = None
 
 
+class TimingBatchItem(TimingRequest):
+    index: int
+
+
+class TimingBatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    blocks: list[TimingBatchItem]
+
+
 def _error(text: str, status: int) -> JSONResponse:
     return JSONResponse({"error": " ".join(text.splitlines())}, status_code=status)
 
@@ -220,6 +229,36 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_request: Request, _exc: RequestValidationError) -> JSONResponse:
+        if _request.method == "PUT" and re.fullmatch(r"/songs/[^/]+/timing", _request.url.path):
+            problems = []
+            for item in _exc.errors():
+                loc = item.get("loc", ())
+                position = loc[2] if len(loc) > 2 and loc[1] == "blocks" else None
+                body = _exc.body
+                blocks = body.get("blocks", []) if isinstance(body, dict) else []
+                entry = (
+                    blocks[position]
+                    if isinstance(position, int) and position < len(blocks)
+                    else None
+                )
+                index = entry.get("index", -1) if isinstance(entry, dict) else -1
+                if type(index) is not int:
+                    index = -1
+                problems.append(
+                    {
+                        "index": index,
+                        "level": "error",
+                        "code": "invalid_request",
+                        "message": (
+                            f"{index + 1}번째 블록의 요청 형식이 올바르지 않습니다."
+                            if index >= 0
+                            else "블록 요청 형식이 올바르지 않습니다."
+                        ),
+                    }
+                )
+            return JSONResponse(
+                {"error": "요청 형식이 올바르지 않습니다.", "problems": problems}, status_code=400
+            )
         return _error("요청 형식 또는 옵션이 올바르지 않습니다.", 400)
 
     @app.exception_handler(StarletteHTTPException)
@@ -427,13 +466,32 @@ def create_app(
                 return _error(str(exc), 400)
 
     @app.get("/songs/{song_id}/timing")
-    def get_timing(song_id: str) -> Any:
+    def get_timing(song_id: str, inspect: bool = False) -> Any:
         try:
-            return {"blocks": song_library.timing_blocks(song_id)}
+            return {"blocks": song_library.timing_blocks(song_id, allow_unplaceable=inspect)}
         except (ValueError, OSError) as exc:
             if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
                 raise
             return _error(str(exc), 400)
+
+    @app.put("/songs/{song_id}/timing")
+    def put_timing_blocks(song_id: str, body: TimingBatchRequest) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            if active_job(song_id) is not None:
+                return _error("작업 중에는 타이밍을 바꿀 수 없습니다.", 409)
+            try:
+                rows, problems = song_library.save_timing_blocks(
+                    song_id, [item.model_dump() for item in body.blocks]
+                )
+                if any(problem["level"] == "error" for problem in problems):
+                    return JSONResponse(
+                        {"error": "타이밍을 저장할 수 없습니다.", "problems": problems},
+                        status_code=400,
+                    )
+                return {"blocks": rows, "problems": problems}
+            except (ValueError, OSError) as exc:
+                return JSONResponse({"error": str(exc), "problems": []}, status_code=400)
 
     def change_timing(
         song_id: str, block: int, chars: list[list[float]] | None, span: list[float] | None = None
@@ -468,12 +526,18 @@ def create_app(
         return folder, path, timing.stem_key(path, song.results.separation)
 
     @app.get("/songs/{song_id}/waveform")
-    def get_waveform(song_id: str, points: int = 1200) -> Any:
+    def get_waveform(
+        song_id: str, points: int = 1200, start: float | None = None, end: float | None = None
+    ) -> Any:
         # 스템을 읽는 동안 만들기 작업이 스템을 바꾸지 못하게 잠금 안에서 계산한다
         # (Windows는 열린 파일을 os.replace로 바꾸지 못한다). 결과는 곡 폴더에 캐시된다.
         with song_library.lock:
             try:
                 folder, path, key = vocal_stem(song_id)
+                if start is not None or end is not None:
+                    if start is None or end is None:
+                        raise ValueError("파형 구간의 시작과 끝을 모두 입력하세요.")
+                    return timing.waveform_range(path, key, start, end, points)
                 return timing.waveform(path, folder / "waveform.json", key, points)
             except (ValueError, OSError) as exc:
                 if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):

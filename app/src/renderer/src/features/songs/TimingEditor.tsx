@@ -4,12 +4,12 @@ import { useConfirm } from '@/components/useConfirm'
 import { errorMessage, type Api, type TimedCharacter, type TimingBlock, type Waveform } from '@/lib/api'
 import { moveBoundary } from './lyricsEditorLogic'
 
-interface Props { api: Api; songId: string; busy: boolean; visible: boolean; onChanged: () => void; onDirtyChange?: (dirty: boolean) => void }
+interface Props { api: Api; songId: string; busy: boolean; visible: boolean; onChanged: () => void; onDirtyChange?: (dirty: boolean) => void; onOpenEditor?: (index: number) => void }
 
 // 블록(수 초) 단위로 확대해 보므로 곡 전체를 서버 최대치로 촘촘하게 요약한다(4분 곡 기준 초당 약 40칸)
 const WAVEFORM_POINTS = 10000
 
-export function TimingEditor({ api, songId, busy, visible, onChanged, onDirtyChange }: Props) {
+export function TimingEditor({ api, songId, busy, visible, onChanged, onDirtyChange, onOpenEditor }: Props) {
   const [rows, setRows] = useState<TimingBlock[] | null>(null)
   const [waveform, setWaveform] = useState<Waveform | null>(null)
   const [index, setIndex] = useState(0)
@@ -79,6 +79,14 @@ export function TimingEditor({ api, songId, busy, visible, onChanged, onDirtyCha
       audio.current?.pause(); previewEnd.current = null; previewSeek.current = null; setPlaying(false); setIndex(next); setChars(rows[next].chars); setPosition(rows[next].show); setSpanOpen(false); setSpanError(null); setError(null)
     } finally { choosing.current = false }
   }
+  async function openEditor(): Promise<void> {
+    if (!visible || pending || choosing.current || savingSpan.current || !onOpenEditor) return
+    choosing.current = true
+    try {
+      if (dirty && !await confirm({ title: '타이밍 버리기', message: '저장하지 않은 타이밍을 버리고 편집기로 이동할까요?', action: '버리고 이동' })) return
+      onOpenEditor(index)
+    } finally { choosing.current = false }
+  }
   async function storeSpan(): Promise<void> {
     if (!block || pending || busy || !visible || choosing.current || savingSpan.current) return
     const start = Number(spanStart); const end = Number(spanEnd)
@@ -127,6 +135,7 @@ export function TimingEditor({ api, songId, busy, visible, onChanged, onDirtyCha
   const firstIssue = rows.findIndex((row) => Boolean(row.issue) && !row.resolved)
   return <div className="space-y-4">
     {dialog}
+    {onOpenEditor && <Button size="small" variant="secondary" appearance="outlined" onClick={() => void openEditor()}>편집기에서 고치기</Button>}
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     <div className="flex flex-wrap items-center gap-2"><Button size="small" variant="secondary" appearance="outlined" disabled={index === 0 || pending} onClick={() => void choose(index - 1)}>이전 블록</Button><strong>{index + 1} / {rows.length}</strong><Button size="small" variant="secondary" appearance="outlined" disabled={index === rows.length - 1 || pending} onClick={() => void choose(index + 1)}>다음 블록</Button></div>
     {(failed > 0 || suspect > 0) && <div className="flex items-center gap-3 text-sm"><span>맞춰야 할 줄 {failed}개 · 확인 권장 {suspect}개</span><Button size="small" variant="secondary" appearance="outlined" onClick={() => void choose(nextIssue >= 0 ? nextIssue : firstIssue)}>다음 줄로</Button></div>}
