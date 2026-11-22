@@ -309,6 +309,22 @@ def _fit_font(text: str, size: float, spacing: float) -> tuple[float | None, boo
     return fitted, width_factor * fitted + gaps > 1120
 
 
+def _fit_card(text: str, size: float) -> tuple[float | None, bool]:
+    # 카드에는 최소 크기를 두지 않는다. 글자당 1em으로 폭을 넉넉히 잡는다.
+    width = max(float(len(text)), _width_factor(text), 1.0)
+    fitted = min(size, 1080 / width)
+    return (fitted if fitted < size else None), width * size * 0.6 > 1080
+
+
+def _line_specs(unit: LyricUnit) -> list[tuple[str, str, float, float, float, float]]:
+    lines = [("JP", unit.text, 54.0, 1.0, 0.0, 6.0)]
+    if unit.pronunciation is not None:
+        lines.append(("PRON", unit.pronunciation, 38.0, 1.0, 72.0, 5.0))
+    if unit.translation is not None:
+        lines.append(("TRANS", unit.translation, 30.0, 0.0, 122.0, 3.0))
+    return lines
+
+
 def _blocks(
     units: list[LyricUnit],
     alignment: Alignment,
@@ -344,6 +360,86 @@ def _blocks(
     return blocks
 
 
+def _jp_widths(text: str, size: float) -> list[float]:
+    from thebooth import fonts as font_files
+
+    metrics = font_files.jp_advances()
+    # 진행폭과 같은 단위인 libass 면 높이로 나눠 ASS 글자 크기에 맞춘다.
+    return [
+        size * metrics[1][ord(char)] / metrics[0]
+        if metrics is not None and metrics[0] > 0 and ord(char) in metrics[1]
+        else size * _width_factor(char)
+        for char in text
+    ]
+
+
+def _ruby_positions(
+    text: str, groups: tuple[tuple[int, int, str], ...], size: float, x: float, anchor: int
+) -> list[float]:
+    widths = _jp_widths(text, size)
+    # libass는 마지막 글자의 진행폭에도 Spacing을 더한 폭으로 앵커를 잡는다.
+    # https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L820-L834
+    # https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L2020-L2044
+    total = sum(widths) + len(text)
+    left = x - total if anchor == 9 else x
+    return [
+        left + sum(widths[:start]) + start + (sum(widths[start:end]) + end - start) / 2
+        for start, end, _ in groups
+    ]
+
+
+def _ruby_kara(reading: str, chars: list[TimedChar], show: float) -> str:
+    start = max(round(show * 100), round(chars[0][1] * 100))
+    end = max(start, round(chars[-1][2] * 100))
+    duration, remainder = divmod(end - start, len(reading))
+    prefix = f"{{\\k{start - round(show * 100)}}}" if start > round(show * 100) else ""
+    return prefix + "".join(
+        f"{{\\kf{duration + int(index < remainder)}}}{_escape(char)}"
+        for index, char in enumerate(reading)
+    )
+
+
+def _countdown_intervals(blocks: list[_Block], min_gap: float) -> dict[int, tuple[float, float]]:
+    intervals: dict[int, tuple[float, float]] = {}
+    for index, block in enumerate(blocks):
+        start = block.chars[0][1]
+        previous_end = blocks[index - 1].chars[-1][2] if index else 0.0
+        if start - previous_end < min_gap:
+            continue
+        end = round(start * 100)
+        begin = max(0, end - 300)
+        # 다른 블록이 보이는 동안은 표시하지 않는다. 완전한 1초 단위만 남긴다.
+        for other in blocks:
+            if other is not block and round(other.show * 100) < end:
+                begin = max(begin, round(other.hide * 100))
+        steps = min(3, (end - begin) // 100)
+        if steps > 0:
+            intervals[index] = ((end - steps * 100) / 100, end / 100)
+    return intervals
+
+
+def _countdown_position(
+    unit: LyricUnit, index: int, resolution: Resolution, ruby: bool
+) -> tuple[int, int, int] | None:
+    anchor, x, y = (7, 80, 90) if index % 2 == 0 else (9, 1200, 400)
+    lines = _line_specs(unit)
+    fitted = [_fit_font(text, size, spacing) for _, text, size, spacing, _, _ in lines]
+    _, top, _, bottom = _box_bounds(anchor, x, y, lines, fitted, resolution)
+    if ruby and unit.ruby:
+        jp_size = fitted[0][0] if fitted[0][0] is not None else 54
+        ruby_y = max(0.0, y - jp_size * 0.45 * 1.3 - 3)
+        top = min(top, coordinate(max(0, ruby_y - 18), resolution))
+    factor = scale(resolution)
+    margin = math.ceil(8 * factor)
+    dot_height = math.ceil(60 * factor)
+    _, height = dimensions(resolution)
+    if bottom + margin + dot_height <= height:
+        return anchor, coordinate(x, resolution), bottom + margin
+    if top >= margin + dot_height:
+        return (1 if anchor == 7 else 3), coordinate(x, resolution), top - margin
+    return None
+
+
 def generate(
     units: list[LyricUnit],
     alignment: Alignment,
@@ -352,6 +448,11 @@ def generate(
     box: bool = False,
     box_opacity: int = 60,
     overrides: dict[int, list[tuple[float, float]]] | None = None,
+    ruby: bool = False,
+    title: str = "",
+    artist: str | None = None,
+    title_card: float | None = None,
+    countdown: float | None = None,
 ) -> str:
     return generate_with_warnings(
         units,
@@ -360,6 +461,11 @@ def generate(
         box=box,
         box_opacity=box_opacity,
         overrides=overrides,
+        ruby=ruby,
+        title=title,
+        artist=artist,
+        title_card=title_card,
+        countdown=countdown,
     )[0]
 
 
@@ -371,11 +477,19 @@ def generate_with_warnings(
     box: bool = False,
     box_opacity: int = 60,
     overrides: dict[int, list[tuple[float, float]]] | None = None,
+    ruby: bool = False,
+    title: str = "",
+    artist: str | None = None,
+    title_card: float | None = None,
+    countdown: float | None = None,
 ) -> tuple[str, int]:
     width, height = dimensions(resolution)
     factor = scale(resolution)
     opacity = alpha(box_opacity)
     jp_font, box_font, kr_font = fonts()
+    # 카드 텍스트의 줄바꿈이 ASS 이벤트를 나누지 않도록 한 줄로 만든다.
+    title = " ".join(title.split())
+    artist = " ".join(artist.split()) if artist else None
     header = (
         f"[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\n"
         f"PlayResY: {height}\nWrapStyle: 2\n\n"
@@ -395,27 +509,165 @@ def generate_with_warnings(
             f"Style: BOX,{box_font},1,&H{opacity:02X}000000,&H{opacity:02X}000000,"
             "&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n"
         )
+    use_ruby = ruby and any(unit.ruby for unit in units)
+    if use_ruby:
+        header += (
+            f"Style: RUBY,{jp_font},{54 * 0.45 * factor:g},"
+            "&H00FF9A3D,&H00FFFFFF,&H00000000,&H80000000,"
+            f"-1,0,0,0,100,100,{factor:g},0,1,"
+            f"{4 * 0.45 * factor:g},{2 * 0.45 * factor:g},8,0,0,0,1\n"
+        )
+    if title_card is not None and title:
+        card_font = (
+            kr_font
+            if any(unicodedata.name(char, "").startswith("HANGUL") for char in title)
+            else jp_font
+        )
+        header += (
+            f"Style: CARD,{card_font},{64 * factor:g},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
+            f"-1,0,0,0,100,100,0,0,1,{4 * factor:g},{2 * factor:g},5,0,0,0,1\n"
+            f"Style: CARDSUB,{kr_font},{36 * factor:g},&H00E6E6E6,&H00E6E6E6,&H00000000,&H80000000,"
+            f"-1,0,0,0,100,100,0,0,1,{3 * factor:g},{2 * factor:g},5,0,0,0,1\n"
+        )
+    if countdown is not None and units:
+        header += (
+            f"Style: COUNTDOWN,{jp_font},{40 * factor:g},"
+            "&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
+            f"-1,0,0,0,100,100,{factor:g},0,1,{3 * factor:g},{2 * factor:g},7,0,0,0,1\n"
+        )
     header += (
         "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, "
         "MarginV, Effect, Text\n"
     )
     blocks = _blocks(units, alignment, overrides)
     events: list[str] = []
+    countdowns = _countdown_intervals(blocks, countdown) if countdown is not None else {}
+    positions = {
+        index: count_position
+        for index in countdowns
+        if (count_position := _countdown_position(units[index], index, resolution, use_ruby))
+        is not None
+    }
+    countdowns = {index: interval for index, interval in countdowns.items() if index in positions}
+    card_end = (
+        min(title_card, *(block.show for block in blocks))
+        if title_card is not None and blocks
+        else title_card
+    )
+    if card_end is not None and countdowns:
+        card_end = min(card_end, *(begin for begin, _ in countdowns.values()))
     overflow_count = 0
+    if card_end is not None and card_end >= 1 and title:
+        times = f"{_timestamp(0)},{_timestamp(card_end)}"
+        size, overflow = _fit_card(title, 64)
+        overflow_count += int(overflow)
+        clip = f"{{\\clip(0,0,{width},{height})}}"
+        card_content = r"{\fad(200,200)}" + clip + _escape(title)
+        events.append(
+            _event(
+                times,
+                "CARD",
+                5,
+                coordinate(640, resolution),
+                coordinate(320 if artist else 360, resolution),
+                card_content,
+                size * factor if size is not None else None,
+            )
+        )
+        if artist:
+            artist_size, overflow = _fit_card(artist, 36)
+            overflow_count += int(overflow)
+            events.append(
+                _event(
+                    times,
+                    "CARDSUB",
+                    5,
+                    coordinate(640, resolution),
+                    coordinate(385, resolution),
+                    r"{\fad(200,200)}" + clip + _escape(artist),
+                    artist_size * factor if artist_size is not None else None,
+                )
+            )
+    else:
+        card_end = 0
+    for index, (begin, end) in countdowns.items():
+        begin = max(begin, card_end or 0)
+        begin_cs, end_cs = round(begin * 100), round(end * 100)
+        anchor, x, y = positions[index]
+        for dots in (3, 2, 1):
+            left, right = end_cs - dots * 100, end_cs - (dots - 1) * 100
+            if left < begin_cs:
+                continue
+            times = f"{_timestamp(left / 100)},{_timestamp(right / 100)}"
+            events.append(
+                _event(
+                    times,
+                    "COUNTDOWN",
+                    anchor,
+                    x,
+                    y,
+                    "●" * dots,
+                    None,
+                )
+            )
     for index, (unit, block) in enumerate(zip(units, blocks, strict=True)):
         chars, show, hide = block.chars, block.show, block.hide
         top = index % 2 == 0
         anchor, x, y = (7, 80, 90) if top else (9, 1200, 400)
         times = f"{_timestamp(show)},{_timestamp(hide)}"
-        lines: list[tuple[str, str, float, float, float, float]] = [("JP", unit.text, 54, 1, 0, 6)]
-        if unit.pronunciation is not None:
-            lines.append(("PRON", unit.pronunciation, 38, 1, 72, 5))
-        if unit.translation is not None:
-            lines.append(("TRANS", unit.translation, 30, 0, 122, 3))
+        lines = _line_specs(unit)
         fitted = [_fit_font(text, size, spacing) for _, text, size, spacing, _, _ in lines]
         overflow_count += sum(int(overflow) for _, overflow in fitted)
+        ruby_groups = unit.ruby if use_ruby else ()
+        jp_size = fitted[0][0] if fitted[0][0] is not None else 54
+        ruby_size = jp_size * 0.45
+        ruby_y = max(0.0, y - ruby_size * 1.3 - 3)
+        ruby_x = _ruby_positions(unit.text, ruby_groups, jp_size, x, anchor) if ruby_groups else []
+        ruby_placement: list[tuple[int, int, bool]] = []
+        for center, (_, _, reading) in zip(ruby_x, ruby_groups, strict=True):
+            advance = sum(_jp_widths(reading, ruby_size * factor)) + len(reading) * factor
+            half = math.ceil(advance / 2 + 4 * factor)  # 외곽선과 그림자 여유
+            clipped = half * 2 > width
+            position = (
+                width // 2
+                if clipped
+                else min(width - half, max(half, coordinate(center, resolution)))
+            )
+            ruby_placement.append((position, half, clipped))
         if box:
-            events.append(_box_event(times, anchor, x, y, lines, fitted, resolution))
+            bounds = _box_bounds(anchor, x, y, lines, fitted, resolution)
+            if ruby_groups:
+                left, top_y, right, bottom = bounds
+                # 루비가 원문보다 긴 경우에도 박스 좌우를 넓힌다.
+                for center, half, _ in ruby_placement:
+                    padding = coordinate(24, resolution)
+                    left = min(left, max(0, center - half - padding))
+                    right = max(right, min(width, center + half + padding))
+                bounds = (
+                    left,
+                    min(top_y, coordinate(max(0, ruby_y - 18), resolution)),
+                    right,
+                    bottom,
+                )
+            events.append(_draw_box(times, bounds, resolution))
+        for (center, _, clipped), (start, end, reading) in zip(
+            ruby_placement, ruby_groups, strict=True
+        ):
+            content = _ruby_kara(reading, chars[start:end], show)
+            if clipped:
+                content = f"{{\\clip(0,0,{width},{height})}}" + content
+            events.append(
+                _event(
+                    times,
+                    "RUBY",
+                    8,
+                    center,
+                    coordinate(ruby_y, resolution),
+                    content,
+                    ruby_size * factor,
+                    layer=1 if box else 0,
+                )
+            )
         for (style, text, _, _, offset, _), (size, _) in zip(lines, fitted, strict=True):
             if style == "JP":
                 content = _kara(chars, show)
@@ -612,7 +864,11 @@ def _edited_line(
     number = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
     position = re.search(r"\\pos\(\s*(" + number + r")\s*,\s*(" + number + r")\s*\)", content)
     alignment = re.search(r"\\an([1-9])", content)
-    anchor = int(alignment[1]) if alignment and alignment[1] in ("7", "9") else None
+    anchor = (
+        int(alignment[1])
+        if alignment and (alignment[1] in ("7", "9") or (style == "RUBY" and alignment[1] == "8"))
+        else None
+    )
     font: float | None = None
     spacing = outline = shadow = 0.0
     scale_x = scale_y = 1.0
@@ -661,16 +917,38 @@ def _edited_boxes(
 ) -> tuple[list[tuple[int, int, tuple[int, int, int, int]]], int, int]:
     factor = scale(resolution)
     rows: list[_EditedLine] = []
+    rubies: list[_EditedLine] = []
     skipped = 0
     for line in lines:
         fields = _dialogue_fields(line)
         if fields is None or fields[3].strip() == "BOX":
+            continue
+        if fields[3].strip() == "RUBY":
+            rubies.append(_edited_line(fields, styles, factor))
             continue
         if fields[3].strip() not in ("JP", "PRON", "TRANS"):
             continue
         rows.append(_edited_line(fields, styles, factor))
     invalid = sum(not row.position_valid() for row in rows)
     groups = [[row] for row in rows if row.style == "JP"]
+    ruby_groups: list[list[_EditedLine]] = [[] for _ in groups]
+    for row in rubies:
+        if not row.valid() or row.anchor != 8:
+            skipped += 1
+            continue
+        ruby_candidates = [
+            (abs((jp.y or 0) - (row.y or 0)), index)
+            for index, (jp, *_) in enumerate(groups)
+            if jp.position_valid()
+            and _overlap(jp, row)
+            and jp.y is not None
+            and row.y is not None
+            and -100 <= row.y - jp.y <= 0
+        ]
+        if ruby_candidates:
+            ruby_groups[min(ruby_candidates)[1]].append(row)
+        else:
+            skipped += 1
     for row in (item for item in rows if item.style != "JP"):
         candidates: list[tuple[tuple[float, float, int], int]] = []
         for index, group in enumerate(groups):
@@ -701,7 +979,7 @@ def _edited_boxes(
         else:
             groups[min(candidates)[1]].append(row)
     boxes: list[tuple[int, int, tuple[int, int, int, int]]] = []
-    for group in groups:
+    for group, group_rubies in zip(groups, ruby_groups, strict=True):
         if not all(row.valid() for row in group):
             skipped += len(group)
             continue
@@ -734,6 +1012,21 @@ def _edited_boxes(
             x_scales,
             y_scales,
         )
+        left, top, right, bottom = bounds
+        screen_width, screen_height = dimensions(resolution)
+        for row in group_rubies:
+            assert row.x is not None and row.y is not None and row.font is not None
+            half = (
+                _box_width_factor(row.text, "JP") * row.font
+                + max(len(row.text) - 1, 0) * row.spacing
+            ) * row.scale_x / 2 + row.overhang
+            left = min(left, max(0, coordinate(max(0, row.x - half - 24), resolution)))
+            right = max(right, min(screen_width, coordinate(row.x + half + 24, resolution)))
+            top = min(top, max(0, coordinate(max(0, row.y - 18), resolution)))
+            bottom = max(
+                bottom, min(screen_height, coordinate(row.y + row.font * 1.3 + 22, resolution))
+            )
+        bounds = (left, top, right, bottom)
         boxes.append((min(starts), max(ends), bounds))
     return boxes, skipped, invalid
 
@@ -933,6 +1226,11 @@ def write(
     box: bool = False,
     box_opacity: int = 60,
     overrides: dict[int, list[tuple[float, float]]] | None = None,
+    ruby: bool = False,
+    title: str = "",
+    artist: str | None = None,
+    title_card: float | None = None,
+    countdown: float | None = None,
 ) -> tuple[Path | None, int]:
     content, overflow_count = generate_with_warnings(
         units,
@@ -941,6 +1239,11 @@ def write(
         box=box,
         box_opacity=box_opacity,
         overrides=overrides,
+        ruby=ruby,
+        title=title,
+        artist=artist,
+        title_card=title_card,
+        countdown=countdown,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file() and path.read_bytes() == content.encode("utf-8"):

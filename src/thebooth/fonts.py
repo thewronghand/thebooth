@@ -11,6 +11,7 @@ import tempfile
 import threading
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from fontTools.ttLib import TTCollection, TTFont, TTLibError  # type: ignore[import-untyped]
@@ -19,6 +20,10 @@ from thebooth import subtitles
 
 _FONT_LOCK = threading.Lock()
 _FONT_LOG = logging.getLogger("fontTools.ttLib.tables.O_S_2f_2")
+
+
+class _FontMetricsUnavailable(Exception):
+    """글꼴을 읽지 못한 경우 캐시하지 않고 다음 요청에서 다시 시도한다."""
 
 
 class _BoldWarningFilter(logging.Filter):
@@ -75,6 +80,96 @@ def _family(font: TTFont) -> str:
     return ""
 
 
+def _weight(font: TTFont) -> int:
+    if "OS/2" in font:
+        return int(font["OS/2"].usWeightClass)
+    return 700 if font["head"].macStyle & 1 else 400
+
+
+def _libass_height(font: TTFont) -> int | None:
+    # libass 0.17.5 set_font_metrics / ass_face_set_size:
+    # https://github.com/libass/libass/blob/0.17.5/libass/ass_font.c#L267-L299
+    # https://github.com/libass/libass/blob/0.17.5/libass/ass_font.c#L480-L489
+    # https://github.com/freetype/freetype/blob/VER-2-13-3/src/sfnt/sfobjs.c#L1265-L1305
+    # libass는 Win 값을 signed 16비트로 읽어 합이 0이 아니면 사용한다.
+    # 여기서는 양수 높이만 폭 환산에 쓰고, 그 외에는 FreeType의 hhea/typo를 쓴다.
+    os2 = font.get("OS/2")
+    if os2 is not None:
+        ascent, descent = os2.usWinAscent, os2.usWinDescent
+        ascent = ascent if ascent < 32768 else ascent - 65536
+        descent = descent if descent < 32768 else descent - 65536
+        win_height = ascent + descent
+        if win_height > 0:
+            return int(win_height)
+    hhea = font.get("hhea")
+    # FreeType은 USE_TYPO_METRICS가 켜졌을 때 typo 값을 먼저 고른다.
+    if os2 is not None and os2.fsSelection & 128:
+        height = os2.sTypoAscender - os2.sTypoDescender
+        line_height = height + os2.sTypoLineGap
+    elif hhea is not None:
+        height = hhea.ascent - hhea.descent
+        line_height = height + hhea.lineGap
+    else:
+        height = line_height = 0
+    if height == 0 or line_height == 0:
+        if os2 is not None and os2.sTypoAscender != os2.sTypoDescender:
+            height = os2.sTypoAscender - os2.sTypoDescender
+        else:
+            height = font["head"].yMax - font["head"].yMin
+    return int(height) if height > 0 else None
+
+
+@lru_cache(maxsize=8)
+def _face_advances(face: FontFace) -> tuple[int, dict[int, int]]:
+    """미리보기와 같은 면의 libass 높이와 코드포인트별 진행폭을 읽는다."""
+    for source in face.paths:
+        try:
+            collection = (
+                TTCollection(str(source), lazy=True) if source.suffix.lower() == ".ttc" else None
+            )
+            faces = collection.fonts if collection is not None else [TTFont(str(source), lazy=True)]
+            try:
+                selected = next(
+                    (
+                        font
+                        for font in faces
+                        if _family(font).casefold() == face.family.casefold()
+                        and _weight(font) == face.weight
+                    ),
+                    None,
+                )
+                if selected is None:
+                    continue
+                height = _libass_height(selected)
+                if height is None:
+                    continue
+                cmap = selected.getBestCmap() or {}
+                metrics = selected["hmtx"].metrics
+                return height, {
+                    codepoint: int(metrics[glyph][0])
+                    for codepoint, glyph in cmap.items()
+                    if glyph in metrics
+                }
+            finally:
+                if collection is not None:
+                    collection.close()
+                else:
+                    faces[0].close()
+        except (OSError, TTLibError, KeyError, ValueError, ZeroDivisionError):
+            continue
+    raise _FontMetricsUnavailable
+
+
+def jp_advances() -> tuple[int, dict[int, int]] | None:
+    face = next((item for item in candidates() if item.key == "jp"), None)
+    if face is None:
+        return None
+    try:
+        return _face_advances(face)
+    except _FontMetricsUnavailable:
+        return None
+
+
 def face_file(key: str, cache_dir: Path) -> tuple[Path, str] | None:
     with _FONT_LOCK:
         return _face_file(key, cache_dir)
@@ -90,7 +185,7 @@ def _prune(cache_dir: Path, prefix: str, keep: Path, face: FontFace) -> None:
                 with TTFont(str(path), lazy=True) as old:
                     stale = (
                         _family(old).casefold() == face.family.casefold()
-                        and old["OS/2"].usWeightClass == face.weight
+                        and _weight(old) == face.weight
                     )
             except (OSError, TTLibError, KeyError, ValueError):
                 continue
@@ -134,7 +229,7 @@ def _face_file(key: str, cache_dir: Path) -> tuple[Path, str] | None:
                         font
                         for font in fonts
                         if _family(font).casefold() == face.family.casefold()
-                        and font["OS/2"].usWeightClass == face.weight
+                        and _weight(font) == face.weight
                     ),
                     None,
                 )

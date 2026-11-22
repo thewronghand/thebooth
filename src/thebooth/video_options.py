@@ -3,7 +3,7 @@
 import os
 import subprocess
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict
 
 Resolution = Literal["1280x720", "1920x1080"]
 DEFAULT_RESOLUTION: Resolution = "1280x720"
@@ -14,6 +14,14 @@ VIDEO_UNREADABLE = "영상 파일을 읽을 수 없습니다. 올바른 영상 �
 VIDEO_NO_AUDIO = "영상에 소리 트랙이 없습니다. 소리가 있는 영상을 선택해 주세요."
 VIDEO_FFMPEG_MISSING = "영상 파일을 쓰려면 먼저 준비 화면에서 ffmpeg를 받으세요."
 Background = Literal["source", "image", "solid"]
+
+
+class SubtitleExtras(TypedDict, total=False):
+    ruby: bool
+    title: str
+    artist: str | None
+    title_card: float | None
+    countdown: float | None
 
 
 def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:

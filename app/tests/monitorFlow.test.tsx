@@ -41,6 +41,29 @@ beforeEach(() => {
 })
 afterEach(() => { child?.unmount(); parent?.unmount(); child = undefined; parent = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
 
+it('추가 설정과 가수 변경을 미리보기에 반영하고 가사 없이도 카드를 요청한다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: 'card', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let current: Song = { ...song, has_lyrics: false, artist: '가수' }
+  let extras = { ...settings, ruby: true, titleCard: { seconds: 5 }, countdown: { min_gap: 5 } }
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: current, settings: extras, draft: [], audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ ruby: true, title_card: { seconds: 5 }, countdown: { min_gap: 5 } }))
+  extras = { ...extras, titleCard: { seconds: 7 }, countdown: { min_gap: 8 } }
+  parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ title_card: { seconds: 7 }, countdown: { min_gap: 8 } }))
+  current = { ...current, artist: '새 가수' }; parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(preview).toHaveBeenCalledTimes(3)
+  current = { ...current, has_lyrics: true }; parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(preview).toHaveBeenCalledTimes(4)
+})
+
 it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처리한다', async () => {
   const track = vi.fn().mockResolvedValue(undefined)
   const draw = vi.fn().mockResolvedValue(undefined)

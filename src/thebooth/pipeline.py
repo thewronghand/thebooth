@@ -23,6 +23,7 @@ from thebooth.video_options import (
     VIDEO_FFMPEG_MISSING,
     Background,
     Resolution,
+    SubtitleExtras,
     alpha,
     detect_video,
     dimensions,
@@ -312,6 +313,11 @@ def write_subtitles(
     box: bool = False,
     box_opacity: int = 60,
     overrides: dict[int, list[tuple[float, float]]] | None = None,
+    ruby: bool = False,
+    title: str = "",
+    artist: str | None = None,
+    title_card: float | None = None,
+    countdown: float | None = None,
 ) -> tuple[Path | None, int]:
     from thebooth import subtitles
 
@@ -323,6 +329,11 @@ def write_subtitles(
         box=box,
         box_opacity=box_opacity,
         overrides=overrides,
+        ruby=ruby,
+        title=title,
+        artist=artist,
+        title_card=title_card,
+        countdown=countdown,
     )
 
 
@@ -513,6 +524,11 @@ def make(
     resolution: Resolution = DEFAULT_RESOLUTION,
     box: bool | None = None,
     box_opacity: int = 60,
+    ruby: bool = False,
+    title: str = "",
+    artist: str | None = None,
+    title_card: float | None = None,
+    countdown: float | None = None,
     progress: Progress | None = None,
     prepared: PreparedMake | None = None,
 ) -> MakeResult:
@@ -658,6 +674,15 @@ def make(
             assert ass_output is not None
             reporter.check_cancelled()
             reporter.stage("write")
+            extras: SubtitleExtras = {}
+            if ruby or title_card is not None or countdown is not None:
+                extras = {
+                    "ruby": ruby,
+                    "title": title,
+                    "artist": artist,
+                    "title_card": title_card,
+                    "countdown": countdown,
+                }
             ass_backup, subtitle_overflow_count = write_subtitles(
                 ass_output,
                 units,
@@ -665,6 +690,7 @@ def make(
                 resolution=resolution,
                 box=box if box is not None else chosen_background != "solid",
                 box_opacity=box_opacity,
+                **extras,
             )
             partial["ass_output"] = ass_output
             if ass_backup is not None:

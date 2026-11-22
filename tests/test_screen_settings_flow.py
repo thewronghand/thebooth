@@ -40,6 +40,9 @@ def test_screen_settings_patch_preserves_old_defaults_and_reads_without_writing(
             "background": None,
             "box": None,
             "box_opacity": 75,
+            "ruby": None,
+            "title_card": None,
+            "countdown": None,
         }
         assert client.get(url, headers=HEADERS).json()["export_defaults"] == defaults
         changed = client.patch(url, headers=HEADERS, json={"export_defaults": {"box": True}})
@@ -88,6 +91,9 @@ def test_screen_patch_keeps_existing_export_options(tmp_path: Path) -> None:
             **settings,
             "resolution": "1920x1080",
             "box": True,
+            "ruby": None,
+            "title_card": None,
+            "countdown": None,
         }
         before = path.read_bytes()
         before_mtime = path.stat().st_mtime_ns

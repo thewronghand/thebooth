@@ -32,6 +32,20 @@ describe('내보내기 영상 설정', () => {
     expect(html).not.toContain('id="export-resolution"')
   })
 
+  it('가사 포함 여부에 맞춰 추가 기능 요약을 표시한다', () => {
+    const current = { ...song, has_ruby: true }
+    const form = { ...initialExport(null), formats: ['mp4'] as ('mp3' | 'mp4')[], ruby: true, title_card: { seconds: 5 }, countdown: { min_gap: 5 } }
+    const render = (lyrics: boolean) => renderToStaticMarkup(<ExportForm song={current} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={{ ...form, lyrics }} onChange={() => {}} />)
+    const withLyrics = render(true)
+    expect(withLyrics).toContain('루비')
+    expect(withLyrics).toContain('곡 정보 카드')
+    expect(withLyrics).toContain('카운트다운')
+    const withoutLyrics = render(false)
+    expect(withoutLyrics).toContain('곡 정보 카드')
+    expect(withoutLyrics).not.toContain('루비')
+    expect(withoutLyrics).not.toContain('카운트다운')
+  })
+
   it.each(['unchecked', 'unaligned', 'absent'] as const)('가사를 포함하지 않을 때 %s 요약에 박스를 표시하지 않는다', (condition) => {
     const current: Song = { ...song, has_lyrics: condition !== 'absent', status: { ...song.status, alignment: condition === 'unaligned' ? 'stale' : 'ready' } }
     const form = { ...initialExport(null), formats: ['mp4'] as ('mp3' | 'mp4')[], background: 'solid' as const, box: true, box_opacity: 60, lyrics: condition !== 'unchecked' }

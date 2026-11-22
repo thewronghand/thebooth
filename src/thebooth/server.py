@@ -73,6 +73,7 @@ class SongPatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str | None = None
+    artist: str | None = Field(default=None, max_length=200)
     make_settings: MakeSettingsPatch | None = None
     export_defaults: library.ScreenSettings | None = None
 
@@ -139,6 +140,9 @@ class PreviewSubtitlesRequest(BaseModel):
     box: bool
     box_opacity: int = Field(ge=10, le=100)
     draft: list[TimingBatchItem]
+    ruby: bool | None = None
+    title_card: library.TitleCard | None = None
+    countdown: library.Countdown | None = None
 
 
 def _error(text: str, status: int) -> JSONResponse:
@@ -411,7 +415,14 @@ def create_app(
                 return _error("요청 형식 또는 옵션이 올바르지 않습니다.", 400)
             try:
                 return song_detail(
-                    song_library.update(song_id, title=body.title, settings=settings, screen=screen)
+                    song_library.update(
+                        song_id,
+                        title=body.title,
+                        artist=body.artist,
+                        update_artist="artist" in body.model_fields_set,
+                        settings=settings,
+                        screen=screen,
+                    )
                 )
             except (KeyError, ValueError, OSError) as exc:
                 return _error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
@@ -587,6 +598,9 @@ def create_app(
                 body.box,
                 body.box_opacity,
                 [item.model_dump() for item in body.draft],
+                ruby=body.ruby,
+                title_card=body.title_card,
+                countdown=body.countdown,
             )
             if any(item["level"] == "error" for item in problems):
                 return JSONResponse(
