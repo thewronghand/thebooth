@@ -17,7 +17,7 @@ export interface Model {
 export type Gender = 'm2f' | 'f2m' | null
 export type StageStatus = 'none' | 'ready' | 'stale'
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
-export type JobStage = 'load' | 'separate' | 'pitch' | 'align' | 'render' | 'write' | 'download' | 'export'
+export type JobStage = 'load' | 'separate' | 'pitch' | 'align' | 'render' | 'write' | 'download' | 'export' | 'proxy'
 export type PartialOutputs = Record<string, string>
 
 export interface Variant { key: number; gender: Gender }
@@ -36,7 +36,7 @@ export interface ExportSettings {
   box_opacity: number
   lyrics?: boolean | null
 }
-export interface SongJob { job_id: string; kind: 'make' | 'export'; status: 'queued' | 'running' }
+export interface SongJob { job_id: string; kind: 'make' | 'export' | 'proxy'; status: 'queued' | 'running' }
 export interface SongSummary {
   id: string
   title: string
@@ -53,6 +53,8 @@ export interface Song extends SongSummary {
   has_lyrics_extra: boolean
   export_defaults: ExportSettings | null
   last_job: JobSnapshot | null
+  last_proxy_job?: JobSnapshot | null
+  preview_video?: 'none' | 'ready' | 'stale' | null
   timing_modified_blocks?: number
   lyrics_block_count?: number
   lyrics_revision?: string | null
@@ -88,7 +90,7 @@ export interface TimingUpdate { index: number; span?: [number, number]; chars?: 
 export interface TimingProblem { index: number; level: 'error' | 'warning'; code: string; message: string; seconds?: number }
 export interface JobSnapshot {
   id: string
-  kind: 'make' | 'export' | 'pull'
+  kind: 'make' | 'export' | 'pull' | 'proxy'
   created_at: string
   status: JobStatus
   stage: JobStage | null
@@ -125,7 +127,7 @@ interface ApiOptions {
 }
 
 export function createApi({ baseUrl, token }: ApiOptions) {
-  async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  async function responseFor(path: string, options: RequestInit = {}): Promise<Response> {
     let response: Response
     try {
       response = await fetch(new URL(path, baseUrl), {
@@ -149,7 +151,15 @@ export function createApi({ baseUrl, token }: ApiOptions) {
       }
       throw new ApiError(response.status, message, problems)
     }
-    return await response.json() as T
+    return response
+  }
+  async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+    return await (await responseFor(path, options)).json() as T
+  }
+  function mediaUrl(path: string): string {
+    const url = new URL(path, baseUrl)
+    url.searchParams.set('token', token)
+    return url.toString()
   }
 
   return {
@@ -158,6 +168,14 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     pullModel: (id: string) => request<{ job_id: string }>(`/models/${encodeURIComponent(id)}/pull`, { method: 'POST' }),
     listSongs: () => request<SongSummary[]>('/songs'),
     getSong: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}`),
+    getFonts: () => request<{ default_font: string; fonts: { key: string; family: string }[] }>('/fonts'),
+    getFont: async (key: string) => new Uint8Array(await (await responseFor(`/fonts/${encodeURIComponent(key)}`)).arrayBuffer()),
+    previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[] }) => request<{ ass: string; overflow: number }>(`/songs/${encodeURIComponent(id)}/preview/subtitles`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }),
+    startPreviewVideo: (id: string) => request<{ ready: true } | { job_id: string }>(`/songs/${encodeURIComponent(id)}/preview/video`, { method: 'POST' }),
+    previewVideoUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/video`),
+    previewBackgroundUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/background`),
     addSong: (sourcePath: string, title?: string) => request<Song>('/songs', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source_path: sourcePath, title })
     }),

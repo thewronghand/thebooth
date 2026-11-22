@@ -321,6 +321,14 @@ class JobQueue:
             else:
                 with self.condition:
                     self._flush_progress(job)
+                    if (
+                        job.cancelled
+                        and job.kind == "make"
+                        and job.stage == "proxy"
+                        and isinstance(result, dict)
+                    ):
+                        result["warning"] = "미리보기 영상은 편집기를 열 때 다시 만듭니다."
+                        job.cancelled = False
                     # 반환 직후 취소가 온 경우에도 완성된 출력 경로를 남긴다.
                     if job.cancelled:
                         if isinstance(result, MakeResult):

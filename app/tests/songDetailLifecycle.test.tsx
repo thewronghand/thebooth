@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import type { Api, Song } from '@/lib/api'
+import type { Api, Song, TimingBlock } from '@/lib/api'
 import type { JobEventsState } from '@/lib/jobEvents'
 import { useJob } from '@/hooks/useJob'
 import { subscribeJobStream } from '@/lib/jobStream'
@@ -15,6 +15,9 @@ vi.mock('@/lib/sidecarContext', () => ({ useSidecar: () => ({ status: 'ready', b
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 
 import { SongDetail } from '@/features/songs/SongDetail'
+import { EditorScreen } from '@/features/editor/EditorScreen'
+import { Timeline } from '@/features/editor/Timeline'
+import { SongJobProgress } from '@/features/songs/SongJobProgress'
 
 class FakeEventSource {
   static CLOSED = 2
@@ -101,6 +104,35 @@ async function sync(): Promise<void> {
 }
 
 describe('곡 상세의 작업 완료와 곡 상태 동기화', () => {
+  it('proxy 완료는 마지막 내보내기를 보존하고 편집 중 타이밍을 다시 조회하지 않는다', async () => {
+    vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, setTimeout, clearTimeout, setInterval, clearInterval, addEventListener: () => {}, removeEventListener: () => {}, matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }) })
+    const exportJob = snapshot({ id: 'export-1', kind: 'export', status: 'done', result: { variants: [{ paths: { mp3: '/tmp/output.mp3' } }] } })
+    const proxy = snapshot({ id: 'proxy-1', kind: 'proxy', status: 'running', stage: 'proxy' })
+    const runningSong: Song = { ...initial, source: { ...initial.source, video: true }, status: { ...initial.status, alignment: 'ready' }, preview_video: 'none', job: { job_id: 'proxy-1', kind: 'proxy', status: 'running' }, last_job: exportJob, last_proxy_job: proxy }
+    const doneSong: Song = { ...runningSong, job: null, preview_video: 'ready', last_proxy_job: { ...proxy, status: 'done' } }
+    const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2.5 }] }
+    const timing = vi.fn().mockResolvedValue({ blocks: [row] })
+    const getSong = vi.fn().mockResolvedValueOnce(runningSong).mockResolvedValue(doneSong)
+    const api = { getSong, getEditorTiming: timing, getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), audioUrl: () => '' } as unknown as Api
+    parent = new HookHarness(() => SongDetail({ api, id: initial.id, visible: true, onBack: () => {}, onPrepare: () => {}, onDeleted: () => {} }))
+    await parent.flush(); editor = new HookHarness(() => renderEditor(parent!)); await editor.flush()
+    expect(findElement(editor.tree, (item) => item.type === SongJobProgress && (item.props.fallback as { id?: string } | null)?.id === 'export-1')).toBeDefined()
+    ;(button(editor.tree, '편집기 열기').props.onClick as () => void)(); await editor.flush()
+    const screen = new HookHarness(() => EditorScreen(findElement(editor!.tree, (item) => item.type === EditorScreen)!.props as unknown as Parameters<typeof EditorScreen>[0]))
+    try {
+      await screen.flush()
+      const timeline = () => findElement(screen.tree, (item) => item.type === Timeline)!
+      ;(timeline().props.onSelect as (index: number) => void)(0)
+      ;(timeline().props.onChange as (block: TimingBlock) => void)({ ...row, chars: [{ ...row.chars[0], start: 1.6 }] })
+      await screen.flush()
+      expect(timing).toHaveBeenCalledTimes(1)
+      FakeEventSource.instances[0].emit('done', { ...proxy, status: 'done' }, '2')
+      await sync(); screen.rerender(); await screen.flush()
+      expect(timing).toHaveBeenCalledTimes(1)
+      expect(timeline().props.selected).toBe(0)
+      expect(timeline().props.drafts).toHaveProperty('0')
+    } finally { screen.unmount() }
+  })
   it('탭 없이 가사 상태와 내보내기 버튼을 표시한다', async () => {
     await mount(async () => ({ ...initial, lyrics_block_count: 4 }))
     expect(findElement(editor!.tree, (item) => item.props['aria-label'] === '곡 상세')).toBeUndefined()

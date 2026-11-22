@@ -16,7 +16,7 @@ function parseSnapshot(data: string, jobId: string): JobSnapshot {
   const value: unknown = JSON.parse(data)
   if (typeof value !== 'object' || value === null ||
     !('id' in value) || value.id !== jobId ||
-    !('kind' in value) || (value.kind !== 'make' && value.kind !== 'export' && value.kind !== 'pull') ||
+    !('kind' in value) || !['make', 'export', 'pull', 'proxy'].includes(String(value.kind)) ||
     !('status' in value) || typeof value.status !== 'string' ||
     !['queued', 'running', 'done', 'failed', 'cancelled'].includes(value.status)) {
     throw new Error('작업 이벤트 형식이 올바르지 않습니다.')

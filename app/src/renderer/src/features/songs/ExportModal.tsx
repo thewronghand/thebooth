@@ -16,6 +16,7 @@ interface Props {
   setSong: (song: Song) => void
   models: Model[] | null
   busy: boolean
+  exportBlocked?: boolean
   visible: boolean
   error: string | null
   job: JobEventsState
@@ -29,7 +30,7 @@ interface Props {
   onOpenEditor?: (index: number) => void
 }
 
-export function ExportModal({ api, song, setSong, models, busy, visible, error, job, snapshot, onClose, onPrepare, onMake, onChanged, onCancel, onExport, onOpenEditor }: Props) {
+export function ExportModal({ api, song, setSong, models, busy, exportBlocked = false, visible, error, job, snapshot, onClose, onPrepare, onMake, onChanged, onCancel, onExport, onOpenEditor }: Props) {
   const [format, setFormat] = useState<'mp3' | 'mp4'>(() => song.export_defaults?.formats.includes('mp4') ? 'mp4' : 'mp3')
   const [alsoMp3, setAlsoMp3] = useState(() => Boolean(song.export_defaults?.formats.includes('mp4') && song.export_defaults.formats.includes('mp3')))
   const [form, setForm] = useState<ExportSettings>(() => {
@@ -78,7 +79,7 @@ export function ExportModal({ api, song, setSong, models, busy, visible, error, 
     if (value && (!song.has_lyrics || song.status.alignment !== 'ready')) setEditorOpen(true)
   }
   async function exportNow(value: ExportSettings): Promise<void> {
-    if (!visible || busy || requestPending.current) return
+    if (!visible || busy || exportBlocked || requestPending.current) return
     requestPending.current = true
     try {
       if (dirty && !await confirm({ title: '가사 편집 닫기', message: '저장하지 않은 가사나 타이밍이 있습니다. 닫을까요?', action: '내보내기' })) return
@@ -102,7 +103,7 @@ export function ExportModal({ api, song, setSong, models, busy, visible, error, 
           {snapshot?.kind === 'make' && <SongJobProgress state={job} fallback={snapshot} onCancel={onCancel} />}
         </div>}
         {editorOpen && <div ref={placeEditor} hidden={step !== 'lyrics' || !form.lyrics}>{editorHost ? null : editor}</div>}
-        <div hidden={step !== 'settings'}><ExportForm api={api} song={song} setSong={setSong} models={models} busy={busy} onPrepare={onPrepare} onExport={(value) => void exportNow(value)} value={form} onChange={setForm} /></div>
+        <div hidden={step !== 'settings'}><ExportForm api={api} song={song} setSong={setSong} models={models} busy={busy} exportBlocked={exportBlocked} onPrepare={onPrepare} onExport={(value) => void exportNow(value)} value={form} onChange={setForm} /></div>
       </div></AnimatedHeight>
     </Modal>
   </>

@@ -20,10 +20,10 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from thebooth import library, lyrics_editor, models, paths, pipeline, timing
+from thebooth import fonts, library, lyrics_editor, models, paths, pipeline, preview_video, timing
 from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
 from thebooth.progress import Progress
 
@@ -135,6 +135,14 @@ class TimingBatchRequest(BaseModel):
     blocks: list[TimingBatchItem]
 
 
+class PreviewSubtitlesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    resolution: Literal["1280x720", "1920x1080"]
+    box: bool
+    box_opacity: int = Field(ge=10, le=100)
+    draft: list[TimingBatchItem]
+
+
 def _error(text: str, status: int) -> JSONResponse:
     return JSONResponse({"error": " ".join(text.splitlines())}, status_code=status)
 
@@ -173,6 +181,7 @@ def create_app(
     )
     queue = JobQueue()
     song_jobs: dict[str, str] = {}
+    proxy_jobs: dict[str, str] = {}
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -194,11 +203,13 @@ def create_app(
             authorization = request.headers.get("authorization", "")
             scheme, separator, credentials = authorization.partition(" ")
             candidate = credentials if separator and scheme.lower() == "bearer" else ""
-            # EventSource와 오디오 요소만 인증 헤더를 직접 설정할 수 없다.
+            # EventSource와 미디어 요소는 인증 헤더를 직접 설정할 수 없다.
             query_token = (
                 request.query_params.get("token", "")
-                if re.fullmatch(
-                    r"/jobs/[^/]+/events|/songs/[0-9]{8}-[0-9a-f]{6}/audio", request.url.path
+                if request.method == "GET"
+                and re.fullmatch(
+                    r"/jobs/[^/]+/events|/songs/[0-9]{8}-[0-9a-f]{6}/(?:audio|preview/video|preview/background)",
+                    request.url.path,
                 )
                 else ""
             )
@@ -311,19 +322,38 @@ def create_app(
         return {"job_id": job_id}
 
     def active_job(song_id: str) -> dict[str, Any] | None:
-        job_id = song_jobs.get(song_id)
-        snapshot = queue.get(job_id) if job_id is not None else None
-        if snapshot is None or snapshot["status"] not in ("queued", "running"):
+        for jobs in (song_jobs, proxy_jobs):
+            job_id = jobs.get(song_id)
+            snapshot = queue.get(job_id) if job_id is not None else None
             if snapshot is None:
-                song_jobs.pop(song_id, None)
-            return None
-        return {"job_id": job_id, "kind": snapshot["kind"], "status": snapshot["status"]}
+                jobs.pop(song_id, None)
+            elif snapshot["status"] in ("queued", "running"):
+                return {"job_id": job_id, "kind": snapshot["kind"], "status": snapshot["status"]}
+        return None
+
+    def editing_job(song_id: str) -> dict[str, Any] | None:
+        job = active_job(song_id)
+        return job if job is not None and job["kind"] != "proxy" else None
+
+    @app.get("/fonts")
+    def get_fonts() -> dict[str, object]:
+        return fonts.list_fonts()
+
+    @app.get("/fonts/{key}")
+    def get_font(key: str) -> Any:
+        result = fonts.face_file(key, song_library.root.parent / "font-cache")
+        if result is None:
+            return _error("미리보기에 필요한 글꼴을 찾을 수 없습니다.", 404)
+        path, media = result
+        return FileResponse(path, media_type=media, headers={"Cache-Control": "private, no-store"})
 
     def song_detail(song: library.Song) -> dict[str, Any]:
         detail = song_library.detail(song)
         detail["job"] = active_job(song.id)
         job_id = song_jobs.get(song.id)
         detail["last_job"] = queue.get(job_id) if job_id is not None else None
+        proxy_id = proxy_jobs.get(song.id)
+        detail["last_proxy_job"] = queue.get(proxy_id) if proxy_id is not None else None
         return detail
 
     @app.get("/songs")
@@ -384,12 +414,12 @@ def create_app(
     def set_song_background(song_id: str, body: BackgroundRequest) -> Any:
         with song_library.lock:
             song_library.read(song_id)
-            if active_job(song_id) is not None:
+            if editing_job(song_id) is not None:
                 return _error("작업 중에는 배경 이미지를 바꿀 수 없습니다.", 409)
         try:
             with song_library.prepare_background(body.image_path) as prepared, song_library.lock:
                 song_library.read(song_id)
-                if active_job(song_id) is not None:
+                if editing_job(song_id) is not None:
                     return _error("작업 중에는 배경 이미지를 바꿀 수 없습니다.", 409)
                 song = song_library.install_background(song_id, prepared)
             return song_detail(song)
@@ -402,7 +432,7 @@ def create_app(
     def delete_song_background(song_id: str) -> Any:
         with song_library.lock:
             song_library.read(song_id)
-            if active_job(song_id) is not None:
+            if editing_job(song_id) is not None:
                 return _error("작업 중에는 배경 이미지를 바꿀 수 없습니다.", 409)
             try:
                 return song_detail(song_library.delete_background(song_id))
@@ -450,7 +480,7 @@ def create_app(
     def put_lyrics_editor(song_id: str, body: EditorRequest) -> Any:
         with song_library.lock:
             song_library.read(song_id)
-            if active_job(song_id) is not None:
+            if editing_job(song_id) is not None:
                 return _error("작업 중에는 가사를 바꿀 수 없습니다.", 409)
             try:
                 song = song_library.save_editor(
@@ -478,7 +508,7 @@ def create_app(
     def put_timing_blocks(song_id: str, body: TimingBatchRequest) -> Any:
         with song_library.lock:
             song_library.read(song_id)
-            if active_job(song_id) is not None:
+            if editing_job(song_id) is not None:
                 return _error("작업 중에는 타이밍을 바꿀 수 없습니다.", 409)
             try:
                 rows, problems = song_library.save_timing_blocks(
@@ -498,7 +528,7 @@ def create_app(
     ) -> Any:
         with song_library.lock:
             song_library.read(song_id)
-            if active_job(song_id) is not None:
+            if editing_job(song_id) is not None:
                 return _error("작업 중에는 타이밍을 바꿀 수 없습니다.", 409)
             try:
                 return {"blocks": song_library.save_timing(song_id, block, chars, span)}
@@ -563,11 +593,78 @@ def create_app(
                     raise
                 return _error(str(exc), 400)
 
+    @app.post("/songs/{song_id}/preview/subtitles")
+    def get_preview_subtitles(song_id: str, body: PreviewSubtitlesRequest) -> Any:
+        try:
+            ass, overflow, problems = song_library.preview_subtitles(
+                song_id,
+                body.resolution,
+                body.box,
+                body.box_opacity,
+                [item.model_dump() for item in body.draft],
+            )
+            if any(item["level"] == "error" for item in problems):
+                return JSONResponse(
+                    {"error": "미리보기 타이밍을 배치할 수 없습니다.", "problems": problems},
+                    status_code=400,
+                )
+            return {"ass": ass, "overflow": overflow}
+        except (library.SongNotFound, library.UnreadableSong):
+            raise
+        except (ValueError, OSError) as exc:
+            return JSONResponse({"error": str(exc), "problems": []}, status_code=400)
+
+    @app.get("/songs/{song_id}/preview/background")
+    def preview_background(song_id: str) -> Any:
+        with song_library.lock:
+            song = song_library.read(song_id)
+            if song.background is None:
+                return _error("배경 이미지가 없습니다.", 404)
+            image = song_library.folder(song_id) / song.background.filename
+            if not image.is_file():
+                return _error("배경 이미지가 없습니다.", 404)
+            return FileResponse(image, headers={"Cache-Control": "private, no-store"})
+
+    @app.get("/songs/{song_id}/preview/video")
+    def get_preview_video(song_id: str) -> Any:
+        with song_library.lock:
+            song = song_library.read(song_id)
+            folder = song_library.folder(song_id)
+            if preview_video.status(folder, song) != "ready":
+                return _error("미리보기 영상이 없거나 오래됐습니다.", 404)
+            return FileResponse(
+                folder / "preview" / "video.mp4",
+                media_type="video/mp4",
+                headers={"Cache-Control": "private, no-store"},
+            )
+
+    @app.post("/songs/{song_id}/preview/video")
+    def start_preview_video(song_id: str) -> Any:
+        with song_library.lock:
+            song = song_library.read(song_id)
+            if not song.source.video:
+                return _error("영상 원본 곡에서만 미리보기 영상을 만들 수 있습니다.", 400)
+            if preview_video.status(song_library.folder(song_id), song) == "ready":
+                return {"ready": True}
+            active = active_job(song_id)
+            if active is not None:
+                if active["kind"] == "proxy":
+                    return JSONResponse({"job_id": active["job_id"]}, status_code=202)
+                return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
+
+            def run(progress: Progress) -> dict[str, Any]:
+                preview_video.create(song_library, song, progress)
+                return {"song_id": song_id, "ready": True}
+
+            job_id = queue.submit("proxy", run)
+            proxy_jobs[song_id] = job_id
+            return JSONResponse({"job_id": job_id}, status_code=202)
+
     @app.post("/songs/{song_id}/make", status_code=202)
     def make_song(song_id: str) -> Any:
         with song_library.lock:
             song_library.read(song_id)
-            if active_job(song_id) is not None:
+            if editing_job(song_id) is not None:
                 return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
             try:
                 prepared = song_library.prepare_make(
@@ -589,6 +686,9 @@ def create_app(
                     aligner_factory=aligner_factory,
                 )
 
+            proxy_id = proxy_jobs.get(song_id)
+            if proxy_id is not None:
+                queue.cancel(proxy_id)
             job_id = queue.submit("make", run)
             song_jobs[song_id] = job_id
             return {"job_id": job_id}
@@ -597,7 +697,7 @@ def create_app(
     def export_song(song_id: str, body: library.ExportSettings) -> Any:
         with song_library.lock:
             song_library.read(song_id)
-            if active_job(song_id) is not None:
+            if editing_job(song_id) is not None:
                 return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
         try:
             prepared = song_library.prepare_export(song_id, body, video_renderer=video_renderer)
@@ -607,7 +707,7 @@ def create_app(
             return _error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
         with song_library.lock:
             song_library.read(song_id)
-            if active_job(song_id) is not None:
+            if editing_job(song_id) is not None:
                 return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
             try:
                 song_library.recheck(prepared)
@@ -619,6 +719,9 @@ def create_app(
                     song_id, body, prepared, progress=progress, video_renderer=video_renderer
                 )
 
+            proxy_id = proxy_jobs.get(song_id)
+            if proxy_id is not None:
+                queue.cancel(proxy_id)
             job_id = queue.submit("export", run)
             song_jobs[song_id] = job_id
             return {"job_id": job_id}
@@ -629,11 +732,15 @@ def create_app(
             folder = song_library.folder(song_id)
             if not folder.is_dir():
                 raise library.SongNotFound("곡을 찾을 수 없습니다.")
-            if active_job(song_id) is not None:
+            active = active_job(song_id)
+            if active is not None and active["kind"] == "proxy":
+                return _error("미리보기 영상을 만드는 중입니다. 끝난 뒤 다시 시도하세요.", 409)
+            if active is not None:
                 return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
             try:
                 deleted = song_library.delete(song_id)
                 song_jobs.pop(song_id, None)
+                proxy_jobs.pop(song_id, None)
                 return {"deleted_path": str(deleted)}
             except (ValueError, OSError) as exc:
                 return _error(str(exc), 400)

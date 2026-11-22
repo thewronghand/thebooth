@@ -60,7 +60,7 @@ const bounds = (element: HTMLElement) => {
   return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height }
 }
 const layout = () => {
-  const monitor = document.querySelector<HTMLElement>('[aria-label="영상 모니터 자리"]')
+  const monitor = document.querySelector<HTMLElement>('[data-testid="editor-monitor-stage"]')
   const controls = document.querySelector<HTMLElement>('[aria-label="재생 컨트롤"]')
   const header = document.querySelector<HTMLElement>('header')
   const timeline = document.querySelector<HTMLElement>('[aria-label="타임라인"]')
@@ -75,7 +75,7 @@ Object.assign(window, { editorReady: async () => {
 }, editorProbe: async (height: number) => {
   await waitFor(() => window.innerHeight === height)
   await new Promise((resolve) => setTimeout(resolve, 70))
-  return Boolean(document.querySelector('[aria-label="영상 모니터 자리"]') && document.querySelector('input[aria-label="줄 시작(첫 글자)"]'))
+  return Boolean(document.querySelector('[data-testid="editor-monitor-stage"]') && document.querySelector('input[aria-label="줄 시작(첫 글자)"]'))
 }, editorStability: async () => {
   const input = document.querySelector<HTMLInputElement>('input[aria-label="줄 시작(첫 글자)"]')
   const header = document.querySelector<HTMLElement>('header')
@@ -86,7 +86,7 @@ Object.assign(window, { editorReady: async () => {
   renderEditor()
   await waitFor(() => document.querySelector('header')?.textContent?.includes('저장 후 표시되는 긴 오류 안내') === true)
   await new Promise((resolve) => setTimeout(resolve, 120))
-  const after = { focused: document.activeElement === input, connected: input.isConnected, monitor: Boolean(document.querySelector('[aria-label="영상 모니터 자리"]')), drawer: Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')), headerHeight: header.getBoundingClientRect().height }
+  const after = { focused: document.activeElement === input, connected: input.isConnected, monitor: Boolean(document.querySelector('[data-testid="editor-monitor-stage"]')), drawer: Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')), headerHeight: header.getBoundingClientRect().height }
   jobError = null
   renderEditor()
   await waitFor(() => document.querySelector('header')?.textContent?.includes('저장 후 표시되는 긴 오류 안내') === false)
@@ -107,7 +107,7 @@ Object.assign(window, { editorReady: async () => {
   await waitFor(() => updates.length > 0 && document.body.textContent?.includes('1번째 블록이 일찍 사라집니다.') === true)
   const wideLayout = layout()
   button('모니터 접기').click()
-  await waitFor(() => !document.querySelector('[aria-label="영상 모니터 자리"]'))
+  await waitFor(() => !document.querySelector('[data-testid="editor-monitor-stage"]'))
   await new Promise((resolve) => setTimeout(resolve, 100))
   const collapsed = layout()
   button('설정').click()
@@ -116,10 +116,14 @@ Object.assign(window, { editorReady: async () => {
   button('설정 닫기').click()
   await waitFor(() => !document.querySelector('[role="dialog"][aria-label="편집기 설정"]'))
   button('모니터 펼치기').click()
-  await waitFor(() => Boolean(document.querySelector('[aria-label="영상 모니터 자리"]')))
+  await waitFor(() => Boolean(document.querySelector('[data-testid="editor-monitor-stage"]')))
   await new Promise((resolve) => setTimeout(resolve, 100))
   const expanded = layout()
   return { width: window.innerWidth, timelineWidth: timeline.width, timelineBottom: timeline.bottom, canvasCount: document.querySelectorAll('canvas').length, inspectorWidth, layout: wideLayout, collapsed, collapsedInspector, expanded, update: updates[0] }
+}, editorLarge: async () => {
+  await waitFor(() => window.innerWidth === 1600 && window.innerHeight === 1100)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  return layout()
 }, editorCompact: async () => {
   await waitFor(() => window.innerWidth === 720 && window.innerHeight === 520)
   await new Promise((resolve) => setTimeout(resolve, 100))

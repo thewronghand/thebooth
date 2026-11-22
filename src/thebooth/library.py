@@ -32,6 +32,8 @@ from thebooth import (
     models,
     pipeline,
     pitch,
+    preview_video,
+    subtitles,
     timing,
     video_options,
 )
@@ -1012,6 +1014,45 @@ class Library:
             raise ValueError("가사 정렬 결과를 읽을 수 없습니다.")
         return units, aligned
 
+    def _subtitle_overrides(
+        self,
+        song_id: str,
+        units: list[lyrics.LyricUnit],
+        aligned: Alignment,
+        draft: list[dict[str, Any]] | None = None,
+    ) -> tuple[dict[int, list[tuple[float, float]]], list[dict[str, Any]]]:
+        path = self.folder(song_id) / "char_timing.json"
+        if draft is None:
+            return timing.overrides(timing.blocks(units, aligned, path)), []
+        _, rows, problems = timing.prepare_batch(path, units, aligned, draft)
+        return timing.overrides(rows), problems
+
+    def preview_subtitles(
+        self,
+        song_id: str,
+        resolution: Resolution,
+        box: bool,
+        box_opacity: int,
+        draft: list[dict[str, Any]],
+    ) -> tuple[str, int, list[dict[str, Any]]]:
+        with self.lock:
+            song = self.read(song_id)
+            if not song.has_lyrics:
+                raise ValueError("미리보기할 가사가 없습니다.")
+            units, aligned = self._timing_alignment(song)
+            overrides, problems = self._subtitle_overrides(song_id, units, aligned, draft)
+            if any(problem["level"] == "error" for problem in problems):
+                return "", 0, problems
+            ass, overflow = subtitles.generate_with_warnings(
+                units,
+                aligned,
+                resolution=resolution,
+                box=box,
+                box_opacity=box_opacity,
+                overrides=overrides,
+            )
+            return ass, overflow, problems
+
     def timing_blocks(
         self, song_id: str, *, allow_unplaceable: bool = False
     ) -> list[dict[str, Any]]:
@@ -1328,6 +1369,7 @@ class Library:
             "alignment_issues": issues,
             "last_alignment_log": self._latest_alignment_log(song.id),
             "last_alignment_result": self._latest_alignment_result(song),
+            "preview_video": preview_video.status(self.folder(song.id), song),
         }
 
     def list(self) -> list[dict[str, Any]]:
@@ -1603,7 +1645,28 @@ class Library:
                 current = self.read(song_id)
                 current.results.alignment = alignment_key
                 self.save(current)
-        return {"song_id": song_id, "cache_hit": hits, "status": self.status(self.read(song_id))}
+        result: dict[str, Any] = {
+            "song_id": song_id,
+            "cache_hit": hits,
+            "status": self.status(self.read(song_id)),
+        }
+        if song.source.video and preview_video.status(folder, song) != "ready":
+            reporter.check_cancelled()
+            # 이 지점 이후에는 만들기 결과가 이미 저장되어 사본 취소만 경고로 남긴다.
+            reporter.stage("proxy")
+            try:
+                preview_video.create(self, song, reporter)
+            except JobCancelled:
+                result["warning"] = "미리보기 영상은 편집기를 열 때 다시 만듭니다."
+            except Exception as exc:
+                # jobs가 library를 가져오므로 순환 import를 피해 여기서 가져온다.
+                from thebooth.jobs import log_unexpected
+
+                log_unexpected(exc)
+                result["warning"] = (
+                    "미리보기 영상을 만들지 못했습니다. 편집기에서 다시 만들 수 있습니다."
+                )
+        return result
 
     def prepare_export(
         self,
@@ -1766,9 +1829,7 @@ class Library:
                 )
                 if aligned is None:
                     raise ValueError("가사 정렬 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
-                timing_overrides = timing.overrides(
-                    timing.blocks(units, aligned, folder / "char_timing.json")
-                )
+                timing_overrides, _ = self._subtitle_overrides(song_id, units, aligned)
             song.export_defaults = options
             self.save(song)
         audio_sha_before = song.source.audio_sha256
