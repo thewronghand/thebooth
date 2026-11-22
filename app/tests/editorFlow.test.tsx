@@ -344,6 +344,84 @@ describe('편집기 상단과 화면 설정', () => {
     expect(updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { resolution: '1920x1080' } })
     expect(findElement(parent!.tree, (item) => item.props.children === '화면 설정을 저장하지 못했습니다.')).toBeDefined()
   })
+  it('가수를 편집하고 비우거나 취소할 수 있다', async () => {
+    const updateSong = vi.fn().mockResolvedValue(song)
+    api = { ...api, updateSong } as unknown as Api
+    await mount({ ...song, artist: '가수' })
+    click(element(parent!.tree, (item) => item.props['aria-label'] === '가수: 가수, 수정')); await parent!.flush()
+    let input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '가수')
+    ;(input.props.onChange as (event: object) => void)({ target: { value: '' } }); await parent!.flush()
+    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '가수')
+    ;(input.props.onKeyDown as (event: object) => void)({ key: 'Enter', preventDefault: () => {}, currentTarget: { blur: () => (input.props.onBlur as () => void)() } }); await parent!.flush(); await parent!.flush()
+    expect(updateSong).toHaveBeenCalledWith(song.id, { artist: '' })
+    click(element(parent!.tree, (item) => item.props['aria-label'] === '가수: 가수, 수정')); await parent!.flush()
+    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '가수')
+    ;(input.props.onChange as (event: object) => void)({ target: { value: '다른 가수' } }); await parent!.flush()
+    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '가수')
+    ;(input.props.onKeyDown as (event: object) => void)({ key: 'Escape' }); await parent!.flush()
+    expect(updateSong).toHaveBeenCalledTimes(1)
+  })
+  it('루비와 카드, 카운트다운을 각각 부분 저장한다', async () => {
+    const updateSong = vi.fn().mockResolvedValue(song)
+    api = { ...api, updateSong } as unknown as Api
+    await mount({ ...song, has_ruby: true })
+    for (const [label, expected] of [
+      ['루비 표시', { ruby: true }],
+      ['곡 정보 카드', { title_card: { seconds: 5 } }],
+      ['카운트다운', { countdown: { min_gap: 5 } }]
+    ] as const) {
+      const checkbox = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === label)
+      ;(checkbox.props.onChange as (event: object) => void)({ target: { checked: true } }); await parent!.flush(); await parent!.flush()
+      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: expected })
+    }
+    const card = element(parent!.tree, (item) => item.props.label === '곡 정보 카드 길이')
+    ;(card.props.onCommit as (value: number) => void)(7.5); await parent!.flush(); await parent!.flush()
+    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { title_card: { seconds: 7.5 } } })
+    const countdown = element(parent!.tree, (item) => item.props.label === '카운트다운 앞 공백')
+    ;(countdown.props.onCommit as (value: number) => void)(8); await parent!.flush(); await parent!.flush()
+    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { countdown: { min_gap: 8 } } })
+  })
+  it('루비 없는 곡은 루비 표시를 비활성화한다', async () => {
+    const updateSong = vi.fn().mockResolvedValue(song)
+    api = { ...api, updateSong } as unknown as Api
+    await mount({ ...song, has_ruby: false, export_defaults: { ruby: true } })
+    const checkbox = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '루비 표시')
+    expect(checkbox.props.disabled).toBe(true)
+    expect(checkbox.props.checked).toBe(false)
+    expect(updateSong).not.toHaveBeenCalled()
+    expect(findElement(parent!.tree, (item) => item.props.children === '이 곡 가사에 루비가 없습니다')).toBeDefined()
+  })
+  it.each([
+    ['곡 정보 카드 길이', '7', { title_card: { seconds: 7 } }],
+    ['카운트다운 앞 공백', '8', { countdown: { min_gap: 8 } }]
+  ] as const)('%s 입력은 다른 설정 저장 중 사라지지 않는다', async (label, value, patch) => {
+    let finish!: (updated: Song) => void
+    const updateSong = vi.fn().mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve })).mockResolvedValue(song)
+    api = { ...api, updateSong } as unknown as Api
+    await mount({ ...song, export_defaults: { title_card: { seconds: 5 }, countdown: { min_gap: 5 } } })
+    child!.unmount()
+    child = new HookHarness(() => {
+      const item = element(parent!.tree, (entry) => entry.props.label === label)
+      return (item.type as (props: Record<string, unknown>) => ReactNode)(item.props)
+    })
+    await child.flush()
+    let input = element(child.tree, (item) => item.type === 'input')
+    ;(input.props.onChange as (event: object) => void)({ target: { value } }); await child.flush()
+    input = element(child.tree, (item) => item.type === 'input')
+    const resolution = element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
+    ;(resolution.props.onChange as (event: object) => void)({ target: { value: '1920x1080' } })
+    ;(input.props.onBlur as () => void)(); await child.flush()
+    expect(element(child.tree, (item) => item.type === 'input').props.value).toBe(value)
+    await parent!.flush(); child.rerender(); await child.flush()
+    expect(element(child.tree, (item) => item.type === 'input').props.disabled).toBe(true)
+    expect(updateSong).toHaveBeenCalledTimes(1)
+    finish(song); await parent!.flush(); child.rerender(); await child.flush()
+    input = element(child.tree, (item) => item.type === 'input')
+    expect(input.props.disabled).toBe(false)
+    expect(input.props.value).toBe(value)
+    ;(input.props.onBlur as () => void)(); await child.flush(); await parent!.flush()
+    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: patch })
+  })
   it('분리 전에는 파형 API를 부르지 않는다', async () => {
     const getWaveform = vi.fn()
     api = { ...api, getWaveform } as unknown as Api

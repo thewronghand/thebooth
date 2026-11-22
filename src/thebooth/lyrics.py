@@ -17,6 +17,7 @@ class LyricUnit:
     translation: str | None
     weights: tuple[int, ...]  # text의 글자마다 하나, 공백은 0
     line_texts: tuple[str, ...]
+    ruby: tuple[tuple[int, int, str], ...] = ()
 
 
 @dataclass
@@ -105,7 +106,9 @@ def _valid_remaining(annotated: str, positions: list[int]) -> bool:
     return True
 
 
-def _weights(text: str, annotated: str | None) -> tuple[int, ...]:
+def _weights_and_ruby(
+    text: str, annotated: str | None
+) -> tuple[tuple[int, ...], tuple[tuple[int, int, str], ...]]:
     plain, owners = _normalized_with_owners(text)
     extra = _squash(annotated) if annotated is not None else plain
     positions = _match(plain, extra, right=True)
@@ -113,6 +116,7 @@ def _weights(text: str, annotated: str | None) -> tuple[int, ...]:
         raise ValueError("가사와 보조 원문의 글자 위치가 맞지 않습니다.")
     weights = [0] * len(text)
     kanji_group: list[int] = []
+    readings: list[tuple[int, int, str]] = []
 
     def finish_unannotated() -> None:
         if annotated is not None:
@@ -133,6 +137,8 @@ def _weights(text: str, annotated: str | None) -> tuple[int, ...]:
             end = positions[i + 1] if i + 1 < len(positions) else len(extra)
             ruby = [c for c in extra[positions[i] + 1 : end] if _kana(c)]
             if ruby:
+                if annotated is not None:
+                    readings.append((kanji_group[0], kanji_group[-1] + 1, "".join(ruby)))
                 syllables = sum(c not in SMALL_KANA for c in ruby)
                 share, remainder = divmod(syllables, len(kanji_group))
                 for index, group_owner in enumerate(kanji_group):
@@ -143,7 +149,11 @@ def _weights(text: str, annotated: str | None) -> tuple[int, ...]:
             if _kana(char):
                 weights[owner] += int(char not in SMALL_KANA)
     finish_unannotated()
-    return tuple(weights)
+    return tuple(weights), tuple(readings)
+
+
+def _weights(text: str, annotated: str | None) -> tuple[int, ...]:
+    return _weights_and_ruby(text, annotated)[0]
 
 
 def _groups(numbered: list[tuple[int, str]], extras: list[list[str]]) -> list[tuple[int, int]]:
@@ -267,6 +277,7 @@ def load(path: Path, extra_path: Path | None = None) -> tuple[list[str], list[Ly
     result: list[LyricUnit] = []
     for (start, end), extra in zip(_groups(numbered, extras), extras, strict=True):
         text = " ".join(lines[start:end])
+        weights, ruby = _weights_and_ruby(text, extra[0])
         result.append(
             LyricUnit(
                 text=text,
@@ -274,8 +285,9 @@ def load(path: Path, extra_path: Path | None = None) -> tuple[list[str], list[Ly
                 line_indices=tuple(range(start, end)),
                 pronunciation=extra[1],
                 translation=extra[2] if len(extra) == 3 else None,
-                weights=_weights(text, extra[0]),
+                weights=weights,
                 line_texts=tuple(lines[start:end]),
+                ruby=ruby,
             )
         )
     return lines, result

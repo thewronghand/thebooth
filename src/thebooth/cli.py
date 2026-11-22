@@ -17,6 +17,7 @@ from thebooth.video_options import (
     VIDEO_UNREADABLE,
     Background,
     Resolution,
+    SubtitleExtras,
     dimensions,
     validate_background,
     validate_video,
@@ -149,6 +150,17 @@ def make(
     resolution: Annotated[
         str, typer.Option("--resolution", help="영상 해상도: 1280x720 | 1920x1080")
     ] = DEFAULT_RESOLUTION,
+    title: Annotated[
+        str | None, typer.Option("--title", help="곡 정보 카드 제목 (기본: 원곡 파일 이름)")
+    ] = None,
+    artist: Annotated[str | None, typer.Option("--artist", help="곡 정보 카드 가수")] = None,
+    ruby: Annotated[bool, typer.Option("--ruby/--no-ruby", help="가사 루비 표시")] = False,
+    title_card: Annotated[
+        float | None, typer.Option("--title-card", min=2, max=15, help="곡 정보 카드 길이(초)")
+    ] = None,
+    countdown: Annotated[
+        float | None, typer.Option("--countdown", min=3, max=60, help="카운트다운 앞 공백(초)")
+    ] = None,
 ) -> None:
     """보컬을 빼고 키를 바꿔 MP3(320kbps)로 저장한다."""
     if video is not None and background is not None and video_background in ("source", "solid"):
@@ -170,6 +182,15 @@ def make(
         )
     if video is None and video_background is not None:
         typer.echo("참고: --video가 없어 --video-background는 적용되지 않습니다.", err=True)
+    if video is None and (
+        ruby or title_card is not None or countdown is not None or artist or title
+    ):
+        typer.echo("참고: --video가 없어 자막 추가 옵션은 적용되지 않습니다.", err=True)
+    if video is not None and title_card is None and (artist is not None or title is not None):
+        typer.echo("참고: --title-card가 없어 --artist·--title은 적용되지 않습니다.", err=True)
+    if artist is not None and len(artist.strip()) > 200:
+        typer.echo("가수 이름은 200자 이하여야 합니다.", err=True)
+        raise typer.Exit(2)
     if not guide and (pitch != "fcpe" or guide_level != pipeline.GUIDE_LEVEL_DEFAULT_DB):
         typer.echo("참고: --guide가 없어 --pitch·--guide-level은 적용되지 않습니다.", err=True)
     gender_switch = cast(keys.GenderSwitch | None, gender)
@@ -216,6 +237,15 @@ def make(
         raise typer.Exit(1) from e
     lyrics_lang = prepared.lyrics_lang
 
+    extras: SubtitleExtras = {}
+    if ruby or title_card is not None or countdown is not None:
+        extras = {
+            "ruby": ruby,
+            "title": title.strip() if title and title.strip() else input_path.stem,
+            "artist": artist.strip() if artist and artist.strip() else None,
+            "title_card": title_card,
+            "countdown": countdown,
+        }
     try:
         result = pipeline.make(
             input_path,
@@ -240,6 +270,7 @@ def make(
             resolution=chosen_resolution,
             box=box,
             box_opacity=box_opacity,
+            **extras,
             progress=ConsoleProgress(),
             prepared=prepared,
         )

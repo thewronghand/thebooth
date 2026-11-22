@@ -35,8 +35,11 @@ export interface ExportSettings {
   box?: boolean | null
   box_opacity: number
   lyrics?: boolean | null
+  ruby?: boolean | null
+  title_card?: { seconds: number } | null
+  countdown?: { min_gap: number } | null
 }
-export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity'>>
+export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'ruby' | 'title_card' | 'countdown'>>
 export type ExportDefaults = Partial<ExportSettings> & ScreenSettingsPatch
 export interface SongJob { job_id: string; kind: 'make' | 'export' | 'proxy'; status: 'queued' | 'running' }
 export interface SongSummary {
@@ -50,6 +53,8 @@ export interface SongSummary {
   alignment_issues?: AlignmentIssues | null
 }
 export interface Song extends SongSummary {
+  artist?: string | null
+  has_ruby?: boolean
   background: { filename: string; original_name: string } | null
   source: { filename: string; original_name: string; sha256: string; size: number; video?: boolean }
   make_settings: { model_id: string; pitch_extractor: 'fcpe' | 'rmvpe'; lyrics_lang: string }
@@ -172,7 +177,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     getSong: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}`),
     getFonts: () => request<{ default_font: string; fonts: { key: string; family: string }[] }>('/fonts'),
     getFont: async (key: string) => new Uint8Array(await (await responseFor(`/fonts/${encodeURIComponent(key)}`)).arrayBuffer()),
-    previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[] }) => request<{ ass: string; overflow: number }>(`/songs/${encodeURIComponent(id)}/preview/subtitles`, {
+    previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[]; ruby?: boolean | null; title_card?: ExportSettings['title_card']; countdown?: ExportSettings['countdown'] }) => request<{ ass: string; overflow: number }>(`/songs/${encodeURIComponent(id)}/preview/subtitles`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
     startPreviewVideo: (id: string) => request<{ ready: true } | { job_id: string }>(`/songs/${encodeURIComponent(id)}/preview/video`, { method: 'POST' }),
@@ -181,7 +186,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     addSong: (sourcePath: string, title?: string) => request<Song>('/songs', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source_path: sourcePath, title })
     }),
-    updateSong: (id: string, body: { title?: string; make_settings?: Partial<Song['make_settings']>; export_defaults?: ScreenSettingsPatch }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
+    updateSong: (id: string, body: { title?: string; artist?: string | null; make_settings?: Partial<Song['make_settings']>; export_defaults?: ScreenSettingsPatch }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
     parseLyrics: (text: string, language: string, ruby = false, format: LyricsFormat = 'auto') => request<ParsedLyrics>('/lyrics/parse', {

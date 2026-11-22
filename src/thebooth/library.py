@@ -132,6 +132,14 @@ class Variant(StrictModel):
         return self
 
 
+class TitleCard(StrictModel):
+    seconds: float = Field(ge=2, le=15)
+
+
+class Countdown(StrictModel):
+    min_gap: float = Field(ge=3, le=60)
+
+
 class ExportSettings(StrictModel):
     formats: list[Literal["mp3", "mp4"]] = Field(min_length=1, max_length=2)
     variants: list[Variant] = Field(min_length=1, max_length=12)
@@ -149,6 +157,9 @@ class ExportSettings(StrictModel):
     box: bool | None = None
     box_opacity: int = Field(default=60, ge=10, le=100, strict=True)
     lyrics: bool | None = None
+    ruby: bool | None = None
+    title_card: TitleCard | None = None
+    countdown: Countdown | None = None
 
     @field_validator("output_dir")
     @classmethod
@@ -173,6 +184,9 @@ class ScreenSettings(StrictModel):
     background: video_options.Background | None = None
     box: bool | None = None
     box_opacity: int = Field(default=60, ge=10, le=100, strict=True)
+    ruby: bool | None = None
+    title_card: TitleCard | None = None
+    countdown: Countdown | None = None
 
 
 class ResultKeys(StrictModel):
@@ -217,6 +231,7 @@ class Song(StrictModel):
     version: Literal[1]
     id: str = Field(pattern=ID_RE.pattern)
     title: str = Field(min_length=1)
+    artist: str | None = Field(default=None, max_length=200)
     added_at: str = Field(min_length=1)
     source: Source
     background: Background | None = None
@@ -650,7 +665,9 @@ class Library:
                 has_lyrics=False,
                 has_lyrics_extra=False,
                 results=ResultKeys(separation=None, notes=None, alignment=None),
-                export_defaults=None,
+                export_defaults=ScreenSettings(
+                    ruby=True, title_card=TitleCard(seconds=5), countdown=Countdown(min_gap=5)
+                ),
             )
             _write_json(incoming / "song.json", song.model_dump_json(indent=2))
             with self.lock:
@@ -672,17 +689,24 @@ class Library:
         song_id: str,
         *,
         title: str | None = None,
+        artist: str | None = None,
+        update_artist: bool = False,
         settings: dict[str, Any] | None = None,
         screen: dict[str, Any] | None = None,
     ) -> Song:
         with self.lock:
             song = self.read(song_id)
-            if title is None and not settings and not screen:
+            if title is None and not update_artist and not settings and not screen:
                 return song
             if title is not None:
                 if not title.strip():
                     raise ValueError("곡 제목은 비워 둘 수 없습니다.")
                 song.title = title.strip()
+            if update_artist:
+                value = artist.strip() if artist else ""
+                if len(value) > 200:
+                    raise ValueError("가수 이름은 200자 이하여야 합니다.")
+                song.artist = value or None
             if settings is not None:
                 values = {**song.make_settings.model_dump(), **settings}
                 new = MakeSettings.model_validate(values)
@@ -1062,13 +1086,25 @@ class Library:
         box: bool,
         box_opacity: int,
         draft: list[dict[str, Any]],
+        ruby: bool | None = None,
+        title_card: TitleCard | None = None,
+        countdown: Countdown | None = None,
     ) -> tuple[str, int, list[dict[str, Any]]]:
         with self.lock:
             song = self.read(song_id)
+            units: list[lyrics.LyricUnit]
+            aligned: Alignment
+            overrides: dict[int, list[tuple[float, float]]]
+            problems: list[dict[str, Any]]
             if not song.has_lyrics:
-                raise ValueError("미리보기할 가사가 없습니다.")
-            units, aligned = self._timing_alignment(song)
-            overrides, problems = self._subtitle_overrides(song_id, units, aligned, draft)
+                if title_card is None:
+                    raise ValueError("미리보기할 가사가 없습니다.")
+                units, aligned, overrides, problems = [], [], {}, []
+            elif title_card is not None and self.status(song)["alignment"] != "ready":
+                units, aligned, overrides, problems = [], [], {}, []
+            else:
+                units, aligned = self._timing_alignment(song)
+                overrides, problems = self._subtitle_overrides(song_id, units, aligned, draft)
             if any(problem["level"] == "error" for problem in problems):
                 return "", 0, problems
             ass, overflow = subtitles.generate_with_warnings(
@@ -1078,6 +1114,11 @@ class Library:
                 box=box,
                 box_opacity=box_opacity,
                 overrides=overrides,
+                ruby=bool(ruby),
+                title=song.title,
+                artist=song.artist,
+                title_card=title_card.seconds if title_card else None,
+                countdown=countdown.min_gap if countdown else None,
             )
             return ass, overflow, problems
 
@@ -1319,9 +1360,11 @@ class Library:
         block_count = 0
         lyrics_revision: str | None = None
         issues: dict[str, Any] | None = None
+        has_ruby = False
         if song.has_lyrics:
             try:
                 _, units = self._load_lyrics(song)
+                has_ruby = any(unit.ruby for unit in units)
                 block_count = len(units)
                 alignment_key = self._keys(song)[2]
                 if alignment_key is not None:
@@ -1368,6 +1411,7 @@ class Library:
             "unreadable": False,
             "timing_modified_blocks": count,
             "lyrics_block_count": block_count,
+            "has_ruby": has_ruby,
             "lyrics_revision": lyrics_revision,
             "alignment_issues": issues,
             "last_alignment_log": self._latest_alignment_log(song.id),
@@ -1747,7 +1791,7 @@ class Library:
                 if ffmpeg is None:
                     ffmpeg = tools.ffmpeg_path(self.models_root)
                 try:
-                    if options.lyrics is not False:
+                    if options.lyrics is not False or options.title_card is not None:
                         tools.check_ass(ffmpeg)
                     file_sizes += ((ffmpeg, ffmpeg.stat().st_size),)
                 except OSError as exc:
@@ -1819,6 +1863,7 @@ class Library:
             _, note_key, alignment_key = self._keys(song)
             units: list[lyrics.LyricUnit] = []
             aligned = None
+            timing_overrides: dict[int, list[tuple[float, float]]] = {}
             if "mp4" in options.formats and options.lyrics is not False:
                 lines, units = self._load_lyrics(song)
                 assert alignment_key is not None
@@ -1909,21 +1954,42 @@ class Library:
                         item["paths"]["vocals"] = targets["vocals"]
                         partial[f"export_{index + 1}_vocals"] = targets["vocals"]
                     if "mp4" in options.formats:
-                        ass = tmp / "subtitles.ass" if options.lyrics is not False else None
+                        ass = (
+                            tmp / "subtitles.ass"
+                            if options.lyrics is not False or options.title_card is not None
+                            else None
+                        )
                         chosen_background = prepared.background
                         background = prepared.background_image
                         if ass is not None:
-                            assert aligned is not None
+                            extras: video_options.SubtitleExtras = {}
+                            if (
+                                options.ruby
+                                or options.title_card is not None
+                                or options.countdown is not None
+                            ):
+                                extras = {
+                                    "ruby": bool(options.ruby),
+                                    "title": song.title,
+                                    "artist": song.artist,
+                                    "title_card": options.title_card.seconds
+                                    if options.title_card
+                                    else None,
+                                    "countdown": options.countdown.min_gap
+                                    if options.countdown
+                                    else None,
+                                }
                             pipeline.write_subtitles(
                                 ass,
                                 units,
-                                aligned,
+                                aligned or [],
                                 resolution=options.resolution,
                                 box=options.box
                                 if options.box is not None
                                 else chosen_background != "solid",
                                 box_opacity=options.box_opacity,
                                 overrides=timing_overrides,
+                                **extras,
                             )
                             reporter.check_cancelled()
                             _publish(ass, targets["ass"], reporter)

@@ -32,13 +32,14 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
   const lastAss = useRef<string | null>(null)
   const rendererBroken = useRef(false)
   const timer = useRef<number | null>(null)
-  const pending = useRef<{ resolution: MonitorSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[] } | null>(null)
+  const pending = useRef<Parameters<Api['previewSubtitles']>[1] | null>(null)
   const [ass, setAss] = useState<string | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
   const [rendererAttempt, setRendererAttempt] = useState(0)
-  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, draft })
+  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, draft })
   const aligned = song.has_lyrics && song.status.alignment === 'ready'
+  const previewable = aligned || Boolean(settings.titleCard)
 
   useEffect(() => {
     epoch.current += 1
@@ -47,9 +48,9 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
       if (timer.current !== null) window.clearTimeout(timer.current)
       timer.current = null
     }
-  }, [api, song.id, aligned])
+  }, [api, song.id, previewable, aligned])
   useEffect(() => {
-    if (!aligned) {
+    if (!previewable) {
       if (timer.current !== null) window.clearTimeout(timer.current)
       timer.current = null; pending.current = null
       lastAss.current = null; rendererBroken.current = false
@@ -58,7 +59,7 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
       setAss(null); setPreviewError(null); setRenderError(null)
       return
     }
-    pending.current = JSON.parse(input) as { resolution: MonitorSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[] }
+    pending.current = JSON.parse(input) as Parameters<Api['previewSubtitles']>[1]
     if (timer.current === null) {
       timer.current = window.setTimeout(() => {
         timer.current = null
@@ -79,7 +80,7 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
         })
       }, PREVIEW_DELAY_MS)
     }
-  }, [api, song.id, aligned, input, reloadKey])
+  }, [api, song.id, song.title, song.artist, previewable, aligned, input, reloadKey])
   useEffect(() => () => {
     epoch.current += 1
     if (timer.current !== null) window.clearTimeout(timer.current)
@@ -156,8 +157,8 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
     {settings.background === 'source' && song.preview_video === 'ready' && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<button type="button" className="underline" onClick={onRetryProxy}>미리보기 영상 다시 만들기</button></> : '미리보기 영상을 만드는 중입니다.'}</div>}
-    {aligned && ass !== null && <SubtitleCanvas key={`${song.id}-${rendererAttempt}`} api={api} ass={ass} renderer={renderer} stage={stage} fontCache={fontCache} onError={() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') }} onReady={() => { rendererBroken.current = false; setRenderError(null); drawRef.current() }} />}
-    {aligned && (previewError || renderError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{previewError ?? renderError}</p>}
+    {previewable && ass !== null && <SubtitleCanvas key={`${song.id}-${rendererAttempt}`} api={api} ass={ass} renderer={renderer} stage={stage} fontCache={fontCache} onError={() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') }} onReady={() => { rendererBroken.current = false; setRenderError(null); drawRef.current() }} />}
+    {previewable && (previewError || renderError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{previewError ?? renderError}</p>}
   </div>
 }
 

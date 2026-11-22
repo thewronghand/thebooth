@@ -5,6 +5,9 @@ export interface MonitorSettings {
   resolution: ExportSettings['resolution']
   box: boolean
   boxOpacity: number
+  ruby?: boolean
+  titleCard?: { seconds: number } | null
+  countdown?: { min_gap: number } | null
 }
 
 export function selectedBackground(choice: VideoBackground | null | undefined, video: boolean, image: boolean): VideoBackground {
@@ -23,6 +26,9 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     background,
     resolution: song.export_defaults?.resolution ?? '1280x720',
     box: song.export_defaults?.box ?? (background !== 'solid'),
-    boxOpacity: song.export_defaults?.box_opacity ?? 60
+    boxOpacity: song.export_defaults?.box_opacity ?? 60,
+    ruby: song.export_defaults?.ruby ?? false,
+    titleCard: song.export_defaults?.title_card ?? null,
+    countdown: song.export_defaults?.countdown ?? null
   }
 }

@@ -40,7 +40,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
     <fieldset disabled={busy || !made} className="space-y-5 disabled:opacity-60">
       {mp4Selected && <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
         {lyricsReady ? <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.lyrics !== false} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label> : <p>{song.has_lyrics ? "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다." : "가사는 편집기 '가사' 탭에서 넣을 수 있습니다."}</p>}
-        <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{lyricsReady && form.lyrics !== false && <> · {boxLabel}</>}</p>
+        <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{lyricsReady && form.lyrics !== false && <> · {boxLabel}{form.ruby && song.has_ruby && ' · 루비'}{form.countdown && ' · 카운트다운'}</>}{form.title_card && ' · 곡 정보 카드'}</p>
         <p className="text-slate-600">편집기 '화면' 탭에서 바꿀 수 있습니다.</p>
       </div>}
       {mp4Selected && <label className="flex items-center gap-2 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.formats.includes('mp3')} onChange={(event) => setForm((previous) => ({ ...previous, formats: event.target.checked ? ['mp3', 'mp4'] : ['mp4'] }))} />같은 키로 MP3도 함께 만들기</label>}
