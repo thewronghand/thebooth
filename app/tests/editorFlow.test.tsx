@@ -10,6 +10,7 @@ vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { Timeline } from '@/features/editor/Timeline'
+import { Mixer } from '@/features/editor/Mixer'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { IconAction } from '@/features/songs/IconAction'
 import { moveBlock } from '@/features/editor/timelineLogic'
@@ -64,6 +65,11 @@ async function moveKey(): Promise<void> {
 }
 
 describe('편집기 흐름', () => {
+  it('재생 음원 선택 대신 믹서가 표시된다', async () => {
+    await mount()
+    expect(findElement(parent!.tree, (entry) => entry.props['aria-label'] === '재생 음원')).toBeUndefined()
+    expect(findElement(parent!.tree, (entry) => entry.type === Mixer)).toBeDefined()
+  })
   it('키보드로 블록을 옮겨 한 번에 저장하고 경고를 표시한다', async () => {
     await mount(); await moveKey()
     click(button(parent!.tree, '저장')); await sync()

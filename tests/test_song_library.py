@@ -925,11 +925,11 @@ def test_slow_list_status_does_not_hold_global_lock(
         first = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()
         second = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()
 
-        def slow_status(self: library.Library, song: library.Song) -> dict[str, str]:
+        def slow_status(self: library.Library, song: library.Song, **kwargs: Any) -> dict[str, str]:
             if song.id == first["id"]:
                 entered.set()
                 assert release.wait(5)
-            return original(self, song)
+            return original(self, song, **kwargs)
 
         def list_songs() -> None:
             responses.append(client.get("/songs", headers=HEADERS))

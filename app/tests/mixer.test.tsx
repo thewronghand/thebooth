@@ -1,0 +1,549 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { findElement, HookHarness } from './hookHarness'
+import type { Api, Song } from '@/lib/api'
+
+vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
+import { useState } from 'react'
+import { Mixer } from '@/features/editor/Mixer'
+import { MixerEngine } from '@/features/editor/mixerEngine'
+import { useMixer } from '@/features/editor/useMixer'
+
+class FakeGain {
+  gain = { value: 1 }
+  connect = vi.fn()
+  disconnect = vi.fn()
+}
+class FakeSource {
+  buffer: AudioBuffer | null = null
+  loop = false
+  loopStart = 0
+  loopEnd = 0
+  onended: (() => void) | null = null
+  connect = vi.fn()
+  disconnect = vi.fn()
+  stop = vi.fn()
+  start = vi.fn()
+}
+class FakeContext {
+  static all: FakeContext[] = []
+  currentTime = 0
+  destination = {}
+  gains: FakeGain[] = []
+  sources: FakeSource[] = []
+  options: AudioContextOptions | undefined
+  closed = false
+  decodeActive = 0
+  decodeMax = 0
+  waitDecode: (() => void) | null = null
+  holdDecode = false
+  constructor(options?: AudioContextOptions) { this.options = options; FakeContext.all.push(this) }
+  createGain() { const node = new FakeGain(); this.gains.push(node); return node }
+  createBufferSource() { const source = new FakeSource(); this.sources.push(source); return source }
+  async decodeAudioData(data: ArrayBuffer): Promise<AudioBuffer> {
+    this.decodeActive += 1; this.decodeMax = Math.max(this.decodeActive, this.decodeMax)
+    if (this.holdDecode) await new Promise<void>((resolve) => { this.waitDecode = resolve })
+    this.decodeActive -= 1
+    return { duration: new Uint8Array(data)[0] === 3 ? 20 : 100 } as AudioBuffer
+  }
+  async resume() {}
+  async close() { this.closed = true }
+}
+const song: Song = { id: '20261113-abcdef', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'x', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: { guide_level_db: -6, mr_method: 'subtract' }, note_count: 2, last_job: null }
+const bytes = (n: number) => Uint8Array.of(n).buffer
+let harness: HookHarness | undefined
+let visible: boolean
+let currentSong: Song
+let mixer: ReturnType<typeof useMixer>['mixer']
+let mixerAudio: ReturnType<typeof useMixer>['audio']
+let mixerClock: ReturnType<typeof useMixer>['clock']
+let api: Api
+let original: { currentTime: number; pause: ReturnType<typeof vi.fn>; play: ReturnType<typeof vi.fn> }
+let latestPosition = 0
+let latestPlaying = false
+let latestRepeating = false
+let activeBlock: { show: number; hide: number } | undefined
+let onSaved: (song: Song) => void
+
+beforeEach(() => {
+  vi.useFakeTimers(); FakeContext.all = []; visible = true; currentSong = song; activeBlock = { show: 2, hide: 5 }
+  vi.stubGlobal('AudioContext', FakeContext)
+  vi.stubGlobal('window', { setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(() => fn(0), 16), cancelAnimationFrame: clearTimeout })
+  vi.stubGlobal('document', { hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })
+  onSaved = () => {}
+  api = {
+    mixerTrack: vi.fn(async (_id: string, name: string) => ({ data: bytes(name === 'guide' ? 2 : 1), gain: name === 'mr' ? 1.5 : name === 'vocals' ? 2 : 3 })),
+    previewPeak: vi.fn(async () => ({ reduction_db: -3 })),
+    previewKey: vi.fn(async () => ({ data: bytes(3), gain: 2.5, reduction: -1 })),
+    updateSong: vi.fn(async (_id: string, body: { export_defaults: { guide_level_db: number } }) => ({ ...song, export_defaults: { ...song.export_defaults, ...body.export_defaults } }))
+  } as unknown as Api
+  original = { currentTime: 0, pause: vi.fn(), play: vi.fn(async () => {}) }
+})
+afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
+
+async function mount() {
+  harness = new HookHarness(() => {
+    const [position, setPosition] = useState(0)
+    const [playing, setPlaying] = useState(false)
+    const [repeating, setRepeating] = useState(false)
+    latestPosition = position; latestPlaying = playing; latestRepeating = repeating
+    const result = useMixer({ api, song: currentSong, visible, position, duration: 100, setPosition, playing, setPlaying, repeating, setRepeating, block: activeBlock, onSaved })
+    mixer = result.mixer; mixerAudio = result.audio; mixerClock = result.clock
+    return null
+  })
+  await harness.flush(); await harness.flush()
+  mixerAudio.current = original as unknown as HTMLAudioElement
+}
+async function flush() { await harness!.flush(); await harness!.flush() }
+
+it('44.1kHz 시계에서 같은 시각에 시작하고 페이더·배율·뮤트·솔로·마스터를 적용한다', async () => {
+  const engine = new MixerEngine()
+  const context = FakeContext.all[0]
+  expect(context.options).toEqual({ sampleRate: 44100 })
+  const abort = new AbortController()
+  await engine.loadTrack(api, song.id, 'mr', 'subtract', abort.signal)
+  await engine.loadTrack(api, song.id, 'vocals', 'subtract', abort.signal)
+  await engine.loadTrack(api, song.id, 'guide', 'subtract', abort.signal)
+  engine.setControls({ mr: { db: 6, muted: false, solo: true, enabled: true }, vocals: { db: 0, muted: false, solo: false, enabled: true }, guide: { db: -6, muted: true, solo: false, enabled: true } })
+  engine.setReduction(-3)
+  expect(context.gains[0].gain.value).toBeCloseTo(10 ** (-3 / 20))
+  expect(context.gains[1].gain.value).toBeCloseTo(1.5 * 10 ** (6 / 20))
+  expect(context.gains[2].gain.value).toBe(0)
+  expect(context.gains[3].gain.value).toBe(0)
+  await engine.play(4)
+  expect(context.sources.map((source) => source.start.mock.calls[0])).toEqual([[0.02, 4], [0.02, 4], [0.02, 4]])
+  context.currentTime = 1.02
+  expect(engine.currentTime).toBeCloseTo(5)
+  expect(engine.pause()).toBeCloseTo(5)
+  await engine.close()
+  expect(context.closed).toBe(true)
+})
+
+it('MR과 보컬을 차례로 디코드하고 가이드는 켤 때만 요청하며 떠나면 닫는다', async () => {
+  let release!: () => void
+  const first = new Promise<void>((resolve) => { release = resolve })
+  const track = api.mixerTrack as ReturnType<typeof vi.fn>
+  track.mockImplementationOnce(async () => { await first; return { data: bytes(1), gain: 1.5 } })
+  await mount()
+  expect(track.mock.calls.map((call: unknown[]) => call[1])).toEqual(['mr'])
+  release(); for (let i = 0; i < 8 && mixer.load !== 'ready'; i += 1) await flush()
+  expect(track.mock.calls.map((call: unknown[]) => call[1])).toEqual(['mr', 'vocals'])
+  expect(FakeContext.all[0].decodeMax).toBe(1)
+  expect(mixer.load).toBe('ready')
+  await mixer.toggleGuide(); await flush()
+  expect(track.mock.calls.map((call: unknown[]) => call[1])).toEqual(['mr', 'vocals', 'guide'])
+  visible = false; harness!.rerender(); await flush()
+  expect(FakeContext.all[0].closed).toBe(true)
+})
+
+it('가이드 페이더는 드래그 중 요청하지 않고 놓을 때 저장하며 음표 없으면 켤 수 없다', async () => {
+  await mount(); await flush()
+  const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
+  for (const db of [-5, -4, -3]) { mixer.setTrack('guide', { db }); await flush() }
+  expect(api.updateSong).not.toHaveBeenCalled()
+  const slider = findElement(render(), (item) => item.props['aria-label'] === '가이드 음량')!
+  ;(slider.props.onPointerUp as (event: object) => void)({ currentTarget: { valueAsNumber: -3 } })
+  await flush(); await flush()
+  expect(api.updateSong).toHaveBeenCalledTimes(1)
+  expect(api.updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { guide_level_db: -3 } })
+  currentSong = { ...song, note_count: 0 }; harness!.rerender(); await flush()
+  const guide = findElement(render(), (item) => item.props['aria-label'] === '가이드 켜기')!
+  expect(guide.props.disabled).toBe(true)
+})
+
+it('앞선 저장 응답이 다음 드래그 값을 덮지 않는다', async () => {
+  let finish!: (value: Song) => void
+  const update = api.updateSong as ReturnType<typeof vi.fn>
+  update.mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve }))
+  onSaved = (value) => { currentSong = value; harness!.rerender() }
+  await mount(); await flush()
+  mixer.setTrack('guide', { db: -3 }); await flush(); mixer.commitGuide(-3); await flush()
+  mixer.setTrack('guide', { db: -4 }); await flush()
+  finish({ ...song, export_defaults: { ...song.export_defaults, guide_level_db: -3 } }); await flush()
+  expect(mixer.controls.guide.db).toBe(-4)
+  expect(mixer.guideSaving).toBe(true)
+  mixer.commitGuide(-4); await flush(); await flush()
+  expect(mixer.controls.guide.db).toBe(-4)
+  expect(mixer.guideSaving).toBe(false)
+  expect(update.mock.calls.map((call: unknown[]) => call[1])).toEqual([
+    { export_defaults: { guide_level_db: -3 } }, { export_defaults: { guide_level_db: -4 } }
+  ])
+})
+
+it('저장 중이던 값으로 다시 돌아와도 응답 전에는 저장 완료로 취급하지 않는다', async () => {
+  let finish!: (value: Song) => void
+  const update = api.updateSong as ReturnType<typeof vi.fn>
+  update.mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve }))
+  await mount(); await flush()
+  mixer.setTrack('guide', { db: -3 }); await flush(); mixer.commitGuide(-3); await flush()
+  mixer.setTrack('guide', { db: -4 }); await flush()
+  mixer.setTrack('guide', { db: -3 }); await flush(); mixer.commitGuide(-3); await flush()
+  expect(mixer.guideSaving).toBe(true)
+  expect(update).toHaveBeenCalledTimes(1)
+  finish({ ...song, export_defaults: { ...song.export_defaults, guide_level_db: -3 } }); await flush()
+  expect(mixer.guideSaving).toBe(false)
+})
+
+it('같은 값이 대기열에 다시 들어가도 마지막 응답만 곡 설정에 반영한다', async () => {
+  let finish!: (value: Song) => void
+  const update = api.updateSong as ReturnType<typeof vi.fn>
+  update.mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve }))
+  const saved = vi.fn(); onSaved = saved
+  await mount(); await flush()
+  for (const db of [-3, -4, -3]) { mixer.setTrack('guide', { db }); await flush(); mixer.commitGuide(db); await flush() }
+  finish({ ...song, export_defaults: { ...song.export_defaults, guide_level_db: -3 } })
+  for (let i = 0; i < 8; i += 1) await flush()
+  expect(update).toHaveBeenCalledTimes(3)
+  expect(saved).toHaveBeenCalledTimes(1)
+  expect(mixer.guideSaving).toBe(false)
+})
+
+it('원곡 전환은 위치와 재생 상태를 유지하고 키 요청이 끝나면 그 위치에서 멈춘다', async () => {
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  mixer.seek(12); await flush()
+  await mixer.playAll(); await flush()
+  expect(latestPlaying).toBe(true)
+  await mixer.selectMode('original'); await flush()
+  expect(original.currentTime).toBeCloseTo(12)
+  expect(original.play).toHaveBeenCalledOnce()
+  expect(latestPlaying).toBe(true)
+  original.currentTime = 15
+  await mixer.selectMode('mix'); await flush()
+  expect(mixerClock.current.currentTime).toBeCloseTo(15)
+  expect(latestPlaying).toBe(true)
+  mixer.setKey(2); mixer.setGender('m2f'); await flush()
+  await mixer.hearKey(); await flush()
+  expect(api.previewKey).toHaveBeenCalledWith(song.id, { semitones: 2, gender: 'm2f', start: 15, duration: 20, mr_method: 'subtract', guide: false, peak_guide: false, guide_db: -6 }, expect.any(AbortSignal))
+  const context = FakeContext.all[0]
+  const source = context.sources.at(-1)!
+  source.onended?.(); await flush()
+  expect(latestPlaying).toBe(false)
+  expect(latestPosition).toBeCloseTo(35)
+  expect(mixer.preview).toBe('idle')
+})
+
+it('가이드와 키 요청이 겹쳐도 앞선 디코드가 끝난 뒤 다음 데이터를 받는다', async () => {
+  const engine = new MixerEngine()
+  const context = FakeContext.all[0]
+  context.holdDecode = true
+  const signal = new AbortController().signal
+  const first = engine.loadTrack(api, song.id, 'guide', 'stems', signal)
+  await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+  expect(context.waitDecode).not.toBeNull()
+  const second = engine.loadPreview(api, song.id, { semitones: 1, gender: null, start: 0, duration: 20, mr_method: 'stems', guide: true, peak_guide: true, guide_db: -6 }, signal)
+  await Promise.resolve(); await Promise.resolve()
+  expect(api.previewKey).not.toHaveBeenCalled()
+  context.holdDecode = false; context.waitDecode?.()
+  await first; await second
+  expect(api.previewKey).toHaveBeenCalledOnce()
+  expect(context.decodeMax).toBe(1)
+  await engine.close()
+})
+
+it('반복 중 경계를 바꾸거나 다른 블록을 고르면 소스와 시계가 새 구간을 따른다', async () => {
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  await mixer.repeat(); await flush()
+  const context = FakeContext.all[0]
+  expect(latestRepeating).toBe(true)
+  context.currentTime = 1.02
+  expect(mixerClock.current.currentTime).toBeCloseTo(3)
+  const oldSources = [...context.sources]
+  activeBlock = { show: 2.5, hide: 4 }; harness!.rerender(); await flush()
+  expect(oldSources.every((source) => source.loopStart === 2.5 && source.loopEnd === 4)).toBe(true)
+  context.currentTime = 2.52
+  expect(mixerClock.current.currentTime).toBeCloseTo(3)
+  activeBlock = { show: 8, hide: 10 }; harness!.rerender(); await flush()
+  expect(latestPosition).toBe(8)
+  expect(context.sources.at(-1)?.start.mock.calls[0]).toEqual([2.54, 8])
+  context.currentTime = 4.84
+  expect(mixerClock.current.currentTime).toBeCloseTo(8.3)
+  mixer.seek(0); await flush()
+  expect(latestPosition).toBe(8)
+})
+
+it('원곡과 믹스를 반복 중 전환하면 구간을 유지하고, 멈춘 전환은 위치를 보존한다', async () => {
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  await mixer.repeat(); await flush()
+  await mixer.selectMode('original'); await flush()
+  expect(latestRepeating).toBe(true); expect(latestPlaying).toBe(true); expect(original.currentTime).toBe(2)
+  original.currentTime = 3
+  await mixer.selectMode('mix'); await flush()
+  expect(latestRepeating).toBe(true); expect(latestPlaying).toBe(true)
+  expect(FakeContext.all[0].sources.at(-1)?.start.mock.calls[0][1]).toBe(3)
+  expect(FakeContext.all[0].sources.at(-1)?.loopStart).toBe(2)
+  mixer.pause(); await flush(); mixer.seek(7); await flush()
+  await mixer.selectMode('original'); await flush(); expect(original.currentTime).toBe(7)
+  await mixer.selectMode('mix'); await flush(); expect(mixerClock.current.currentTime).toBe(7)
+})
+
+it('내보내기·만들기 시작에는 로드하지 않고 완료 후 결과가 바뀐 경우에만 다시 로드한다', async () => {
+  currentSong = { ...song, playback_revision: 'original' }
+  await mount(); await flush()
+  const track = api.mixerTrack as ReturnType<typeof vi.fn>
+  expect(track).toHaveBeenCalledTimes(2)
+  for (const job of [{ job_id: 'e', kind: 'export' as const, status: 'running' as const }, null, { job_id: 'm', kind: 'make' as const, status: 'running' as const }]) {
+    currentSong = { ...currentSong, job, last_job: null }; harness!.rerender(); await flush()
+    expect(track).toHaveBeenCalledTimes(2)
+    expect(FakeContext.all).toHaveLength(1)
+  }
+  currentSong = { ...currentSong, job: null }; harness!.rerender(); await flush()
+  expect(FakeContext.all).toHaveLength(1)
+  currentSong = { ...currentSong, job: { job_id: 'm2', kind: 'make', status: 'running' } }; harness!.rerender(); await flush()
+  currentSong = { ...currentSong, playback_revision: 'new-during-make', status: { ...song.status, separation: 'stale' } }; harness!.rerender(); await flush()
+  expect(FakeContext.all).toHaveLength(1)
+  currentSong = { ...currentSong, job: null, playback_revision: 'new-after-make', status: song.status }; harness!.rerender()
+  for (let i = 0; i < 8 && FakeContext.all.length < 2; i += 1) await flush()
+  expect(FakeContext.all).toHaveLength(2)
+  expect(FakeContext.all[0].closed).toBe(true)
+})
+
+it('믹서 로딩 재시도는 감소량을 다시 요청하거나 다른 오류를 지우지 않는다', async () => {
+  ;(api.mixerTrack as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('load'))
+  ;(api.previewPeak as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('peak'))
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  expect(mixer.errors.load).toBeTruthy(); expect(mixer.errors.peak).toBeTruthy()
+  const peaks = (api.previewPeak as ReturnType<typeof vi.fn>).mock.calls.length
+  mixer.retry('load'); await flush()
+  for (let i = 0; i < 8 && mixer.load !== 'ready'; i += 1) await flush()
+  await vi.advanceTimersByTimeAsync(500); await flush()
+  expect(mixer.load).toBe('ready'); expect(mixer.errors.load).toBeNull()
+  expect(mixer.errors.peak).toBeTruthy(); expect(api.previewPeak).toHaveBeenCalledTimes(peaks)
+})
+
+it('실패하거나 취소한 만들기라도 결과가 바뀌면 다시 올리고 분리가 없으면 버퍼를 놓는다', async () => {
+  currentSong = { ...song, playback_revision: 'original' }
+  await mount(); await flush()
+  const snapshot = { id: 'm', kind: 'make' as const, created_at: '', status: 'failed' as const, stage: null, progress: null, message: null, result: null, error: null, cancel_requested: false, partial: null }
+  currentSong = { ...currentSong, job: { job_id: 'm', kind: 'make', status: 'running' } }; harness!.rerender(); await flush()
+  currentSong = { ...currentSong, job: null, last_job: snapshot, playback_revision: 'changed' }; harness!.rerender()
+  for (let i = 0; i < 8 && FakeContext.all.length < 2; i += 1) await flush()
+  expect(FakeContext.all).toHaveLength(2); expect(FakeContext.all[0].closed).toBe(true)
+  currentSong = { ...currentSong, job: { job_id: 'm2', kind: 'make', status: 'running' } }; harness!.rerender(); await flush()
+  currentSong = { ...currentSong, job: null, last_job: { ...snapshot, status: 'cancelled' }, status: { ...song.status, separation: 'stale' } }; harness!.rerender(); await flush()
+  expect(FakeContext.all[1].closed).toBe(true); expect(mixer.load).toBe('idle')
+})
+
+it('키 렌더 대기 중 일반 재생을 누르면 늦은 키 응답은 재생을 가로채지 않는다', async () => {
+  let finish!: (value: { data: ArrayBuffer; gain: number }) => void
+  ;(api.previewKey as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  mixer.setKey(2); await flush()
+  const preview = mixer.hearKey(); await flush()
+  expect(mixer.preview).toBe('loading')
+  const start = mixer.playAll(); await flush()
+  finish({ data: bytes(3), gain: 1 }); await preview; await start; await flush()
+  expect(mixer.preview).toBe('idle'); expect(latestPlaying).toBe(true)
+  expect(FakeContext.all[0].sources.at(-1)?.buffer?.duration).toBe(100)
+})
+
+it('가이드가 꺼진 상태에서 dB만 바꾸면 감소량을 재요청하지 않는다', async () => {
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  expect(api.previewPeak).toHaveBeenCalledTimes(1)
+  mixer.setTrack('guide', { db: -3 }); await flush(); await vi.advanceTimersByTimeAsync(600); await flush()
+  expect(api.previewPeak).toHaveBeenCalledTimes(1)
+  await mixer.toggleGuide(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  expect(api.previewPeak).toHaveBeenLastCalledWith(song.id, 'subtract', true, -3, expect.any(AbortSignal))
+  mixer.setTrack('guide', { muted: true }); await flush(); await vi.advanceTimersByTimeAsync(500); await flush()
+  expect(api.previewPeak).toHaveBeenCalledTimes(2)
+})
+
+it('가이드가 실제 들릴 때만 키 미리듣기에 넣고 선택한 dB를 보낸다', async () => {
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  mixer.setKey(2); mixer.setTrack('guide', { db: -3 }); await flush()
+  await mixer.toggleGuide(); await flush()
+  for (const [patch, expected] of [
+    [{}, true], [{ muted: true }, false], [{ muted: false }, true]
+  ] as const) {
+    mixer.setTrack('guide', patch); await flush()
+    await mixer.hearKey(); await flush()
+    expect(api.previewKey).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ guide: expected, peak_guide: true, guide_db: -3 }), expect.any(AbortSignal))
+    mixer.stopPreview(); await flush()
+  }
+  mixer.setTrack('mr', { solo: true }); await flush(); await mixer.hearKey(); await flush()
+  expect(api.previewKey).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ guide: false, peak_guide: true, guide_db: -3 }), expect.any(AbortSignal))
+  mixer.stopPreview(); await flush()
+  mixer.setTrack('guide', { solo: true }); await flush(); await mixer.hearKey(); await flush()
+  expect(api.previewKey).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ guide: true, peak_guide: true, guide_db: -3 }), expect.any(AbortSignal))
+})
+
+it('오류별 다시 시도는 해당 요청만 재시도하고 다른 오류를 지우지 않는다', async () => {
+  ;(api.previewPeak as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('peak'))
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  expect(mixer.errors.peak).toBeTruthy()
+  ;(api.mixerTrack as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('guide'))
+  await mixer.toggleGuide(); await flush(); expect(mixer.errors.guide).toBeTruthy()
+  await mixer.toggleGuide(); await flush()
+  expect(mixer.errors.guide).toBeNull(); expect(mixer.errors.peak).toBeTruthy()
+  const trackCalls = (api.mixerTrack as ReturnType<typeof vi.fn>).mock.calls.length
+  mixer.retry('peak'); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  expect(mixer.errors.peak).toBeNull()
+  expect((api.mixerTrack as ReturnType<typeof vi.fn>).mock.calls.length).toBe(trackCalls)
+  ;(api.previewKey as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('preview'))
+  mixer.setKey(2); await flush(); await mixer.hearKey(); await flush()
+  expect(mixer.errors.preview).toBeTruthy()
+  mixer.retry('preview'); await flush()
+  expect(mixer.errors.preview).toBeNull()
+  expect(api.previewKey).toHaveBeenCalledTimes(1)
+  expect((api.mixerTrack as ReturnType<typeof vi.fn>).mock.calls.length).toBe(trackCalls)
+})
+
+it('표시가 0.0dB로 반올림되면 감소 없음으로 표시하고 미분리 곡에는 이유를 표시한다', async () => {
+  ;(api.previewPeak as ReturnType<typeof vi.fn>).mockResolvedValue({ reduction_db: -0.02 })
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  let tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
+  expect(findElement(tree, (item) => item.props.children === '내보내면 음량 감소 없음 (키 0 기준)')).toBeDefined()
+  currentSong = { ...song, status: { ...song.status, separation: 'none' } }; harness!.rerender(); await flush()
+  tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
+  expect(findElement(tree, (item) => item.props.children === '만들면 믹서로 들을 수 있습니다. 원곡은 A/B로 들을 수 있습니다.')).toBeDefined()
+  expect(findElement(tree, (item) => item.props.children === '내보내기 음량 계산 중')).toBeUndefined()
+})
+
+it('멈춘 원곡에서 탐색한 위치로 믹스 시계를 옮긴다', async () => {
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  await mixer.selectMode('original'); await flush()
+  mixer.seek(9); await flush()
+  expect(original.currentTime).toBe(9); expect(latestPlaying).toBe(false)
+  await mixer.selectMode('mix'); await flush()
+  expect(mixerClock.current.currentTime).toBe(9); expect(latestPlaying).toBe(false)
+})
+
+it.each(['mix', 'original'] as const)('블록 선택이 사라지면 %s 모드에서 일반 재생을 계속한다', async (mode) => {
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  if (mode === 'original') { await mixer.selectMode('original'); await flush() }
+  await mixer.repeat(); await flush()
+  const context = FakeContext.all[0]
+  if (mode === 'original') original.currentTime = 3
+  else context.currentTime = 1.02
+  activeBlock = undefined; harness!.rerender(); await flush()
+  expect(latestRepeating).toBe(false); expect(latestPlaying).toBe(true)
+  if (mode === 'original') {
+    original.currentTime = 6; mixer.audioTime(6); await flush(); expect(latestPosition).toBe(6)
+  } else {
+    expect(context.sources.at(-1)?.loop).toBe(false)
+    context.currentTime = 4.02; expect(mixerClock.current.currentTime).toBeCloseTo(6)
+  }
+})
+
+it.each(['mix', 'original'] as const)('곡 끝을 넘는 반복 구간을 %s 모드에서 곡 끝으로 자른다', async (mode) => {
+  activeBlock = { show: 98, hide: 105 }
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  if (mode === 'original') { await mixer.selectMode('original'); await flush() }
+  await mixer.repeat(); await flush()
+  if (mode === 'mix') {
+    const context = FakeContext.all[0]
+    expect(context.sources.at(-1)?.loopEnd).toBe(100)
+    context.currentTime = 2.52; expect(mixerClock.current.currentTime).toBeCloseTo(98.5)
+  } else {
+    original.currentTime = 100; mixer.audioTime(100); await flush(); expect(original.currentTime).toBe(98)
+    original.currentTime = 100; mixer.audioEnd(); await flush()
+    expect(original.currentTime).toBe(98); expect(latestRepeating).toBe(true); expect(latestPlaying).toBe(true)
+  }
+})
+
+it('가이드 슬라이더의 종료 이벤트가 없어도 디바운스 저장이 끝난다', async () => {
+  await mount(); await flush()
+  mixer.setTrack('guide', { db: -4 }); await flush(); await vi.advanceTimersByTimeAsync(300)
+  mixer.setTrack('guide', { db: -3 }); await flush(); await vi.advanceTimersByTimeAsync(599); await flush()
+  expect(api.updateSong).not.toHaveBeenCalled(); expect(mixer.guideSaving).toBe(true)
+  await vi.advanceTimersByTimeAsync(1); await flush(); await flush()
+  expect(api.updateSong).toHaveBeenCalledOnce()
+  expect(api.updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { guide_level_db: -3 } })
+  expect(mixer.guideSaving).toBe(false)
+})
+
+it('키 미리듣기는 키별 감소를 적용하고 키 0 마스터를 거치지 않는다', async () => {
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  mixer.setKey(2); await flush(); await mixer.hearKey(); await flush()
+  const context = FakeContext.all[0]
+  expect(context.gains[0].gain.value).toBeCloseTo(10 ** (-3 / 20))
+  const previewGain = context.gains.at(-1)!
+  expect(previewGain.gain.value).toBeCloseTo(2.5 * 10 ** (-1 / 20))
+  expect(previewGain.connect).toHaveBeenCalledWith(context.destination)
+})
+
+it('만들기 중 분리가 준비 상태여도 결과 변경은 끝날 때까지 올리지 않는다', async () => {
+  currentSong = { ...song, playback_revision: 'stem-1', guide_playback_revision: 'note-1' }
+  await mount(); await flush()
+  const track = api.mixerTrack as ReturnType<typeof vi.fn>
+  expect(track).toHaveBeenCalledTimes(2)
+  currentSong = { ...currentSong, job: { job_id: 'm', kind: 'make', status: 'running' } }; harness!.rerender(); await flush()
+  currentSong = { ...currentSong, playback_revision: 'stem-2', guide_playback_revision: 'note-2' }; harness!.rerender(); await flush()
+  currentSong = { ...currentSong, playback_revision: 'stem-3' }; harness!.rerender(); await flush()
+  expect(currentSong.status.separation).toBe('ready')
+  expect(FakeContext.all).toHaveLength(1); expect(track).toHaveBeenCalledTimes(2)
+  currentSong = { ...currentSong, job: null }; harness!.rerender()
+  for (let i = 0; i < 8 && track.mock.calls.length < 4; i += 1) await flush()
+  expect(FakeContext.all).toHaveLength(2); expect(track).toHaveBeenCalledTimes(4)
+  expect(FakeContext.all[0].closed).toBe(true)
+})
+
+it('음표만 바뀌면 MR·보컬은 계속 재생하고 가이드만 현재 시계에 맞춰 교체한다', async () => {
+  currentSong = { ...song, playback_revision: 'stem-1', guide_playback_revision: 'note-1' }
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  await mixer.toggleGuide(); await flush(); await mixer.playAll(); await flush()
+  const context = FakeContext.all[0]
+  expect(context.sources).toHaveLength(3)
+  const [mr, vocals, guide] = context.sources
+  context.currentTime = 1.02
+  const before = mixerClock.current.currentTime
+  currentSong = { ...currentSong, guide_playback_revision: 'note-2' }; harness!.rerender()
+  for (let i = 0; i < 8 && context.sources.length < 4; i += 1) await flush()
+  expect(FakeContext.all).toHaveLength(1); expect(context.closed).toBe(false)
+  expect(mr.stop).not.toHaveBeenCalled(); expect(vocals.stop).not.toHaveBeenCalled()
+  expect(guide.stop).toHaveBeenCalledOnce(); expect(latestPlaying).toBe(true)
+  const replacement = context.sources.at(-1)!
+  expect(replacement.start.mock.calls[0][1]).toBeCloseTo(before)
+  expect(mixerClock.current.currentTime).toBeCloseTo(before)
+  expect((api.mixerTrack as ReturnType<typeof vi.fn>).mock.calls.map((call: unknown[]) => call[1])).toEqual(['mr', 'vocals', 'guide', 'guide'])
+})
+
+it('가이드가 꺼져 있으면 음표가 바뀌어도 켤 때까지 새 가이드를 요청하지 않는다', async () => {
+  currentSong = { ...song, playback_revision: 'stem-1', guide_playback_revision: 'note-1' }
+  await mount(); await flush(); await mixer.toggleGuide(); await flush()
+  await mixer.toggleGuide(); await flush()
+  currentSong = { ...currentSong, guide_playback_revision: 'note-2' }; harness!.rerender(); await flush()
+  const track = api.mixerTrack as ReturnType<typeof vi.fn>
+  expect(track.mock.calls.map((call: unknown[]) => call[1])).toEqual(['mr', 'vocals', 'guide'])
+  await mixer.toggleGuide(); await flush()
+  expect(track.mock.calls.map((call: unknown[]) => call[1])).toEqual(['mr', 'vocals', 'guide', 'guide'])
+})
+
+it('음표 변경 후 가이드 로드가 실패하면 MR·보컬 재생을 유지하며 가이드만 재시도한다', async () => {
+  currentSong = { ...song, playback_revision: 'stem-1', guide_playback_revision: 'note-1' }
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  await mixer.toggleGuide(); await flush(); await mixer.playAll(); await flush()
+  const track = api.mixerTrack as ReturnType<typeof vi.fn>
+  track.mockRejectedValueOnce(new Error('guide'))
+  currentSong = { ...currentSong, guide_playback_revision: 'note-2' }; harness!.rerender()
+  for (let i = 0; i < 8 && !mixer.errors.guide; i += 1) await flush()
+  expect(mixer.errors.guide).toBeTruthy(); expect(latestPlaying).toBe(true)
+  expect(mixer.controls.guide.enabled).toBe(true)
+  mixer.retry('guide')
+  for (let i = 0; i < 8 && mixer.errors.guide; i += 1) await flush()
+  expect(mixer.errors.guide).toBeNull(); expect(mixer.controls.guide.enabled).toBe(true)
+  expect(latestPlaying).toBe(true); expect(FakeContext.all).toHaveLength(1)
+  expect(track.mock.calls.map((call: unknown[]) => call[1])).toEqual(['mr', 'vocals', 'guide', 'guide', 'guide'])
+})
+
+it('재생 중 가이드를 켤 때 MR·보컬을 멈추지 않고 현재 위치에 합류한다', async () => {
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  await mixer.playAll(); await flush()
+  const context = FakeContext.all[0]
+  const [mr, vocals] = context.sources
+  context.currentTime = 2.02
+  await mixer.toggleGuide(); await flush()
+  expect(mr.stop).not.toHaveBeenCalled(); expect(vocals.stop).not.toHaveBeenCalled()
+  expect(context.sources.at(-1)?.start.mock.calls[0][1]).toBeCloseTo(2)
+  expect(latestPlaying).toBe(true)
+})
+
+it('음표가 사라지면 가이드만 비우고 MR·보컬 재생을 유지한다', async () => {
+  currentSong = { ...song, playback_revision: 'stem-1', guide_playback_revision: 'note-1' }
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  await mixer.toggleGuide(); await flush(); await mixer.playAll(); await flush()
+  const context = FakeContext.all[0]
+  const [mr, vocals, guide] = context.sources
+  currentSong = { ...currentSong, guide_playback_revision: null, status: { ...song.status, notes: 'stale' } }; harness!.rerender(); await flush()
+  expect(mr.stop).not.toHaveBeenCalled(); expect(vocals.stop).not.toHaveBeenCalled()
+  expect(guide.stop).toHaveBeenCalledOnce(); expect(mixer.controls.guide.enabled).toBe(false)
+  expect(latestPlaying).toBe(true); expect(context.closed).toBe(false)
+})

@@ -1,0 +1,354 @@
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { totalSemitones } from '@/features/songs/songLogic'
+import { errorMessage, type Api, type Gender, type Song } from '@/lib/api'
+import { MixerEngine, type PlaybackClock, type TrackControls, type TrackName } from './mixerEngine'
+
+type Controls = Record<TrackName, TrackControls>
+export type MixerErrorKind = 'load' | 'peak' | 'preview' | 'guide' | 'save' | 'playback'
+type Props = {
+  api: Api; song: Song; visible: boolean
+  position: number; duration: number; setPosition: Dispatch<SetStateAction<number>>
+  playing: boolean; setPlaying: Dispatch<SetStateAction<boolean>>
+  repeating: boolean; setRepeating: Dispatch<SetStateAction<boolean>>
+  block: { show: number; hide: number } | undefined
+  onSaved: (song: Song) => void
+}
+
+function initialControls(db: number): Controls {
+  return {
+    mr: { db: 0, muted: false, solo: false, enabled: true },
+    vocals: { db: 0, muted: false, solo: false, enabled: true },
+    guide: { db, muted: false, solo: false, enabled: false }
+  }
+}
+
+export function useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block, onSaved }: Props) {
+  const audio = useRef<HTMLAudioElement>(null)
+  const engine = useRef<MixerEngine | null>(null)
+  const modeRef = useRef<'mix' | 'original'>('mix')
+  const positionRef = useRef(position)
+  const playingRef = useRef(playing)
+  const savedRef = useRef(onSaved)
+  const callbacks = useRef({ setPosition, setPlaying, setRepeating })
+  const previewRequest = useRef<AbortController | null>(null)
+  const guideRequest = useRef<AbortController | null>(null)
+  const loadedGuideRevision = useRef<string | null>(null)
+  const guideSaved = useRef(song.export_defaults?.guide_level_db ?? -6)
+  const guideDraft = useRef(song.export_defaults?.guide_level_db ?? -6)
+  const guidePending = useRef(0)
+  const guideTimer = useRef<number | null>(null)
+  const guideQueue = useRef(Promise.resolve())
+  const [mode, setMode] = useState<'mix' | 'original'>('mix')
+  const [controls, setControls] = useState<Controls>(() => initialControls(song.export_defaults?.guide_level_db ?? -6))
+  const controlsRef = useRef(controls)
+  const guideDirty = useRef(false)
+  const [load, setLoad] = useState<'idle' | '1/2' | '2/2' | 'ready' | 'error'>('idle')
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [peakAttempt, setPeakAttempt] = useState(0)
+  const [guideAttempt, setGuideAttempt] = useState(0)
+  const [guideLoading, setGuideLoading] = useState(false)
+  const [guideSaving, setGuideSaving] = useState(false)
+  const [reduction, setReduction] = useState<number | null>(null)
+  const [errors, setErrors] = useState<Record<MixerErrorKind, string | null>>({ load: null, peak: null, preview: null, guide: null, save: null, playback: null })
+  const setError = useCallback((kind: MixerErrorKind, message: string | null) => setErrors((old) => old[kind] === message ? old : { ...old, [kind]: message }), [])
+  const [key, setKey] = useState(0)
+  const [gender, setGender] = useState<Gender>(null)
+  const [preview, setPreview] = useState<'idle' | 'loading' | 'playing'>('idle')
+  const method = song.export_defaults?.mr_method ?? 'stems'
+  const revision = song.playback_revision ?? JSON.stringify(song.results?.separation ?? null)
+  const guideRevision = song.guide_playback_revision !== undefined ? song.guide_playback_revision : song.status.notes === 'ready' && song.note_count !== 0 ? JSON.stringify(song.results?.notes ?? null) : null
+  const [readyRevision, setReadyRevision] = useState<string | null>(() => song.status.separation === 'ready' ? revision : null)
+  const [readyGuideRevision, setReadyGuideRevision] = useState<string | null>(() => guideRevision)
+  const clock = useRef<PlaybackClock>({ get currentTime() {
+    if (modeRef.current === 'original') return audio.current?.currentTime ?? positionRef.current
+    return engine.current?.currentTime ?? positionRef.current
+  } })
+  useEffect(() => { positionRef.current = position; playingRef.current = playing; savedRef.current = onSaved; controlsRef.current = controls })
+  useEffect(() => {
+    if (song.job?.kind === 'make') return
+    // 만들기 종료 후에는 작업 결과와 관계없이 실제 결과 교체를 반영한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setReadyRevision(song.status.separation === 'ready' ? revision : null)
+    setReadyGuideRevision(guideRevision)
+  }, [song.id, song.job?.kind, song.status.separation, revision, guideRevision])
+  const loopEnd = block ? Math.min(block.hide, duration > 0 ? duration : Infinity) : undefined
+  useEffect(() => {
+    if (visible) return
+    audio.current?.pause()
+    modeRef.current = 'mix'
+    // 다음에 편집기를 열 때는 트랙 조작을 기본값으로 시작한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMode('mix'); setControls(initialControls(controlsRef.current.guide.db)); setPreview('idle')
+    callbacks.current.setPlaying(false); callbacks.current.setRepeating(false)
+  }, [visible])
+  useEffect(() => {
+    if (!visible || readyRevision === null) return
+    const abort = new AbortController()
+    let current: MixerEngine
+    // 컨텍스트 생성 오류와 로딩 단계는 외부 오디오 장치 상태를 표시한다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    try { current = new MixerEngine() } catch { setLoad('error'); setError('load', '믹서를 준비하지 못했습니다.'); return }
+    engine.current = current
+    loadedGuideRevision.current = null
+    current.onEnd = (at, wasPreview) => {
+      playingRef.current = false
+      callbacks.current.setPosition(at); callbacks.current.setPlaying(false); callbacks.current.setRepeating(false)
+      if (wasPreview) { setPreview('idle'); modeRef.current = 'mix'; setMode('mix') }
+    }
+    setLoad('1/2'); setError('load', null)
+    void (async () => {
+      try {
+        await current.loadTrack(api, song.id, 'mr', method, abort.signal)
+        if (abort.signal.aborted) return
+        setLoad('2/2')
+        await current.loadTrack(api, song.id, 'vocals', method, abort.signal)
+        if (!abort.signal.aborted) { current.seek(positionRef.current); setLoad('ready') }
+      } catch (reason) { if (!abort.signal.aborted) { setLoad('error'); setError('load', errorMessage(reason, '믹서를 준비하지 못했습니다.')) } }
+    })()
+    const player = audio.current
+    const stopPlayback = callbacks.current
+    return () => {
+      abort.abort(); guideRequest.current?.abort(); previewRequest.current?.abort()
+      if (engine.current === current) engine.current = null
+      player?.pause(); stopPlayback.setPlaying(false); stopPlayback.setRepeating(false); setPreview('idle'); setLoad('idle')
+      void current.close()
+    }
+  }, [api, song.id, visible, method, readyRevision, loadAttempt, setError])
+  useEffect(() => { engine.current?.setControls(controls) }, [controls, load])
+  useEffect(() => {
+    const current = engine.current
+    if (!current || load !== 'ready' || !current.hasTrack('mr') || !current.hasTrack('vocals')) return
+    if (readyGuideRevision === null) {
+      current.removeTrack('guide'); loadedGuideRevision.current = null
+      // 음표가 사라지면 켜져 있던 가이드 상태를 실제 트랙과 맞춘다.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (controls.guide.enabled) setControls((old) => ({ ...old, guide: { ...old.guide, enabled: false } }))
+      return
+    }
+    if (loadedGuideRevision.current === readyGuideRevision) return
+    current.removeTrack('guide'); loadedGuideRevision.current = null
+    if (!controls.guide.enabled) return
+    const abort = new AbortController()
+    guideRequest.current?.abort(); guideRequest.current = abort
+    setGuideLoading(true)
+    void current.loadTrack(api, song.id, 'guide', method, abort.signal)
+      .then(() => { if (!abort.signal.aborted && engine.current === current) { loadedGuideRevision.current = readyGuideRevision; setError('guide', null) } })
+      .catch((reason: unknown) => { if (!abort.signal.aborted) setError('guide', errorMessage(reason, '가이드를 불러오지 못했습니다.')) })
+      .finally(() => { if (guideRequest.current === abort) { guideRequest.current = null; setGuideLoading(false) } })
+    return () => { abort.abort() }
+  }, [api, song.id, method, load, readyGuideRevision, controls.guide.enabled, guideAttempt, setError])
+  useEffect(() => { if (reduction !== null) engine.current?.setReduction(reduction) }, [reduction, load])
+  const peakDb = controls.guide.enabled ? controls.guide.db : -6
+  const peakGuideRevision = controls.guide.enabled ? readyGuideRevision : null
+  useEffect(() => {
+    if (!visible || readyRevision === null) return
+    const abort = new AbortController()
+    const timer = window.setTimeout(() => {
+      void api.previewPeak(song.id, method, controls.guide.enabled, peakDb, abort.signal)
+        .then((result) => { if (!abort.signal.aborted) { setReduction(result.reduction_db); setError('peak', null) } })
+        .catch((reason: unknown) => { if (!abort.signal.aborted) { setReduction(null); setError('peak', errorMessage(reason, '내보내기 음량을 계산하지 못했습니다.')) } })
+    }, 250)
+    return () => { window.clearTimeout(timer); abort.abort() }
+  }, [api, song.id, readyRevision, peakGuideRevision, visible, method, controls.guide.enabled, peakDb, peakAttempt, setError])
+  useEffect(() => {
+    if (!playing || !visible) return
+    let frame = 0
+    const tick = () => {
+      const time = clock.current.currentTime
+      if (modeRef.current === 'original' && repeating && block && loopEnd !== undefined && time >= loopEnd && audio.current) audio.current.currentTime = block.show
+      callbacks.current.setPosition(clock.current.currentTime)
+      if (!document.hidden) frame = window.requestAnimationFrame(tick)
+    }
+    const visibility = () => { window.cancelAnimationFrame(frame); if (!document.hidden) frame = window.requestAnimationFrame(tick) }
+    if (!document.hidden) frame = window.requestAnimationFrame(tick)
+    document.addEventListener('visibilitychange', visibility)
+    return () => { window.cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', visibility) }
+  }, [playing, repeating, block, loopEnd, visible])
+  const loopShow = block?.show; const loopHide = loopEnd
+  useEffect(() => {
+    if (!repeating || preview !== 'idle') return
+    if (loopShow === undefined || loopHide === undefined || loopHide <= loopShow) {
+      if (playing && mode === 'mix') engine.current?.setLoop(null)
+      callbacks.current.setRepeating(false)
+      return
+    }
+    if (!playing) return
+    const loop: [number, number] = [loopShow, loopHide]
+    if (loop[1] <= loop[0]) return
+    if (mode === 'mix') {
+      const current = engine.current
+      if (current?.playing) callbacks.current.setPosition(current.setLoop(loop))
+    } else {
+      const player = audio.current
+      if (player && (player.currentTime < loop[0] || player.currentTime >= loop[1])) {
+        player.currentTime = loop[0]; callbacks.current.setPosition(loop[0])
+      }
+    }
+  }, [repeating, playing, mode, preview, loopShow, loopHide])
+  useEffect(() => {
+    const db = song.export_defaults?.guide_level_db ?? -6
+    if (guideDirty.current) return
+    guideSaved.current = db
+    guideDraft.current = db
+    // 다른 화면에서 저장된 내보내기 설정을 반영한다.
+    setControls((old) => old.guide.db === db ? old : { ...old, guide: { ...old.guide, db } })
+  }, [song.id, song.export_defaults?.guide_level_db])
+
+  function setTrack(name: TrackName, patch: Partial<TrackControls>): void {
+    if (name === 'guide' && patch.db !== undefined) {
+      guideDirty.current = true; guideDraft.current = patch.db; setGuideSaving(true)
+      if (guideTimer.current !== null) window.clearTimeout(guideTimer.current)
+      const db = patch.db
+      guideTimer.current = window.setTimeout(() => { guideTimer.current = null; commitGuide(db) }, 600)
+    }
+    setControls((old) => ({ ...old, [name]: { ...old[name], ...patch } }))
+  }
+  function commitGuide(db: number): void {
+    if (guideTimer.current !== null) { window.clearTimeout(guideTimer.current); guideTimer.current = null }
+    if (guideSaved.current === db) { guideDirty.current = false; if (!guidePending.current) setGuideSaving(false); return }
+    guideSaved.current = db
+    setGuideSaving(true)
+    guidePending.current += 1
+    guideQueue.current = guideQueue.current.then(async () => {
+      try {
+        const updated = await api.updateSong(song.id, { export_defaults: { guide_level_db: db } })
+        if (guideSaved.current === db && guidePending.current === 1) {
+          if (guideDraft.current === db) { guideDirty.current = false; setGuideSaving(false) }
+          savedRef.current(updated)
+        }
+        setError('save', null)
+      }
+      catch (reason) { if (guideSaved.current === db && guidePending.current === 1) guideSaved.current = NaN; setError('save', errorMessage(reason, '가이드 음량을 저장하지 못했습니다.')) }
+      finally {
+        guidePending.current -= 1
+        if (Number.isNaN(guideSaved.current) && guideDraft.current === db) setGuideSaving(false)
+      }
+    })
+  }
+  async function toggleGuide(): Promise<void> {
+    if (controls.guide.enabled) { guideRequest.current?.abort(); setTrack('guide', { enabled: false }); return }
+    if (song.status.notes !== 'ready' || song.note_count === 0 || readyGuideRevision === null || load !== 'ready') return
+    const current = engine.current
+    if (!current) return
+    if (!current.hasTrack('guide') || loadedGuideRevision.current !== readyGuideRevision) {
+      const abort = new AbortController(); guideRequest.current = abort; setGuideLoading(true)
+      try {
+        await current.loadTrack(api, song.id, 'guide', method, abort.signal)
+        if (abort.signal.aborted || engine.current !== current) return
+        loadedGuideRevision.current = readyGuideRevision
+      } catch (reason) { if (!abort.signal.aborted) setError('guide', errorMessage(reason, '가이드를 불러오지 못했습니다.')); return }
+      finally { if (guideRequest.current === abort) { guideRequest.current = null; setGuideLoading(false) } }
+    }
+    setTrack('guide', { enabled: true }); setError('guide', null)
+  }
+  async function start(at: number, loop: [number, number] | null = null): Promise<void> {
+    if (previewRequest.current) {
+      previewRequest.current.abort(); previewRequest.current = null; engine.current?.pause(); setPreview('idle')
+    }
+    try {
+      if (modeRef.current === 'original') {
+        const player = audio.current
+        if (!player) return
+        player.currentTime = at; await player.play()
+        if (modeRef.current === 'original') { playingRef.current = true; setPlaying(true) }
+        else player.pause()
+      } else {
+        if (!engine.current || load !== 'ready' || reduction === null) return
+        const current = engine.current
+        await current.play(at, loop)
+        if (engine.current === current && modeRef.current === 'mix' && current.playing) { playingRef.current = true; setPlaying(true) }
+      }
+      setError('playback', null)
+    } catch (reason) { setPlaying(false); setError('playback', errorMessage(reason, '오디오를 재생하지 못했습니다.')) }
+  }
+  function pause(): number {
+    previewRequest.current?.abort()
+    const time = clock.current.currentTime
+    if (modeRef.current === 'original') audio.current?.pause()
+    else engine.current?.pause()
+    if (preview !== 'idle') setPreview('idle')
+    playingRef.current = false; setPosition(time); setPlaying(false)
+    return time
+  }
+  async function playAll(): Promise<void> {
+    if (playing && !repeating) { pause(); return }
+    setRepeating(false); await start(clock.current.currentTime)
+  }
+  async function repeat(): Promise<void> {
+    if (!block || loopEnd === undefined || loopEnd <= block.show) return
+    if (repeating) { setRepeating(false); pause(); return }
+    pause(); setPosition(block.show); setRepeating(true)
+    await start(block.show, [block.show, loopEnd ?? block.hide])
+  }
+  function seek(at: number): void {
+    const wasPlaying = playing
+    if (preview !== 'idle') { pause(); setPreview('idle'); setRepeating(false) }
+    if (wasPlaying && repeating && block && loopEnd !== undefined && (at < block.show || at >= loopEnd)) at = block.show
+    if (modeRef.current === 'original' && audio.current) audio.current.currentTime = at
+    else if (engine.current) {
+      engine.current.pause()
+      // 멈춘 엔진의 시계도 탐색 위치로 바꾼다.
+      engine.current.seek(at)
+      if (wasPlaying && preview === 'idle') void start(at, repeating && block && loopEnd !== undefined ? [block.show, loopEnd] : null)
+    }
+    setPosition(at)
+  }
+  async function selectMode(next: 'mix' | 'original'): Promise<void> {
+    if (next === modeRef.current && preview === 'idle') return
+    if (next === 'mix' && (load !== 'ready' || reduction === null)) return
+    const wasPlaying = playingRef.current
+    let time = pause(); modeRef.current = next; setMode(next)
+    if (wasPlaying && repeating && block && loopEnd !== undefined && (time < block.show || time >= loopEnd)) time = block.show
+    if (next === 'mix') engine.current?.seek(time)
+    else if (audio.current) audio.current.currentTime = time
+    setPosition(time)
+    if (wasPlaying) await start(time, repeating && block && loopEnd !== undefined ? [block.show, loopEnd] : null)
+  }
+  async function hearKey(): Promise<void> {
+    const current = engine.current; const total = totalSemitones({ key, gender })
+    if (!current || load !== 'ready' || reduction === null || total === 0 || Math.abs(total) > 12 || preview !== 'idle') return
+    const time = pause()
+    if (time >= current.duration) { setError('preview', '곡 끝에서는 재생 위치를 옮긴 뒤 미리 들어 주세요.'); return }
+    const activation = current.activate()
+    modeRef.current = 'mix'; setMode('mix'); current.seek(time); setRepeating(false); setPreview('loading'); setError('preview', null)
+    const abort = new AbortController(); previewRequest.current = abort
+    try {
+      await activation
+      const anySolo = Object.values(controls).some((track) => track.enabled && track.solo)
+      const guideAudible = controls.guide.enabled && !controls.guide.muted && (!anySolo || controls.guide.solo)
+      const data = await current.loadPreview(api, song.id, { semitones: key, gender, start: time, duration: 20, mr_method: method, guide: guideAudible, peak_guide: controls.guide.enabled, guide_db: controls.guide.db }, abort.signal)
+      if (abort.signal.aborted || engine.current !== current) return
+      await current.playPreview(data, time)
+      if (!abort.signal.aborted && current.playing) { playingRef.current = true; setPosition(time); setPreview('playing'); setPlaying(true) }
+    } catch (reason) { if (!abort.signal.aborted) { setPreview('idle'); setError('preview', errorMessage(reason, '키 미리듣기를 만들지 못했습니다.')) } }
+    finally { if (previewRequest.current === abort) previewRequest.current = null }
+  }
+  function stopPreview(): void { const at = pause(); engine.current?.seek(at); setPreview('idle'); setRepeating(false) }
+  function audioPlay(): void { if (modeRef.current === 'original') { playingRef.current = true; setPlaying(true) } }
+  function audioPause(): void { if (modeRef.current === 'original') { playingRef.current = false; setPlaying(false) } }
+  function audioEnd(): void {
+    if (modeRef.current !== 'original') return
+    if (repeating && block && loopEnd !== undefined && loopEnd > block.show && audio.current) {
+      audio.current.currentTime = block.show
+      setPosition(block.show)
+      void audio.current.play().catch((reason: unknown) => { playingRef.current = false; setPlaying(false); setRepeating(false); setError('playback', errorMessage(reason, '오디오를 재생하지 못했습니다.')) })
+      return
+    }
+    playingRef.current = false; setPlaying(false); setRepeating(false)
+  }
+  function audioTime(time: number): void {
+    if (modeRef.current !== 'original') return
+    if (repeating && block && loopEnd !== undefined && time >= loopEnd && audio.current) { audio.current.currentTime = block.show; time = block.show }
+    setPosition(time)
+  }
+  function retry(kind: MixerErrorKind): void {
+    if (kind === 'load') setLoadAttempt((value) => value + 1)
+    else if (kind === 'peak') setPeakAttempt((value) => value + 1)
+    else if (kind === 'guide') { if (controls.guide.enabled) setGuideAttempt((value) => value + 1); else void toggleGuide() }
+    else if (kind === 'save') commitGuide(controls.guide.db)
+    else setError(kind, null)
+  }
+  return { audio, clock, mixer: { mode, controls, load, guideLoading, guideSaving, reduction, errors, key, gender, preview, method,
+    setTrack, commitGuide, toggleGuide, playAll, repeat, seek, selectMode, hearKey, stopPreview, setKey, setGender,
+    retry, pause, audioPlay, audioPause, audioEnd, audioTime } }
+}

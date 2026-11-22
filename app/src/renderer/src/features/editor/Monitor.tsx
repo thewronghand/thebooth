@@ -3,6 +3,7 @@ import type JASSUB from 'jassub'
 import { ApiError, type Api, type Song, type TimingUpdate } from '@/lib/api'
 import { createSubtitleRenderer, type SubtitleFontCache } from './subtitleRenderer'
 import type { MonitorSettings } from './monitorSettings'
+import type { PlaybackClock } from './mixerEngine'
 
 const VIDEO_TOLERANCE_SECONDS = 0.08
 const PREVIEW_DELAY_MS = 150
@@ -12,7 +13,7 @@ interface Props {
   song: Song
   settings: MonitorSettings
   draft: TimingUpdate[]
-  audio: RefObject<HTMLAudioElement | null>
+  audio: RefObject<PlaybackClock | null>
   playing: boolean
   position: number
   reloadKey: string | null

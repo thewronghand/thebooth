@@ -39,8 +39,11 @@ export interface ExportSettings {
   title_card?: { seconds: number } | null
   countdown?: { min_gap: number } | null
 }
-export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'ruby' | 'title_card' | 'countdown'>>
+export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'ruby' | 'title_card' | 'countdown' | 'guide_level_db'>>
 export type ExportDefaults = Partial<ExportSettings> & ScreenSettingsPatch
+export type MrMethod = ExportSettings['mr_method']
+export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; peak_guide: boolean; guide_db: number }
+export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
 export interface SongJob { job_id: string; kind: 'make' | 'export' | 'proxy'; status: 'queued' | 'running' }
 export interface SongSummary {
   id: string
@@ -55,6 +58,10 @@ export interface SongSummary {
 export interface Song extends SongSummary {
   artist?: string | null
   has_ruby?: boolean
+  note_count?: number
+  playback_revision?: string | null
+  guide_playback_revision?: string | null
+  results?: { separation: Record<string, string | number> | null; notes: Record<string, string | number> | null }
   background: { filename: string; original_name: string } | null
   source: { filename: string; original_name: string; sha256: string; size: number; video?: boolean }
   make_settings: { model_id: string; pitch_extractor: 'fcpe' | 'rmvpe'; lyrics_lang: string }
@@ -168,6 +175,14 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     url.searchParams.set('token', token)
     return url.toString()
   }
+  async function playbackData(response: Response, preview = false): Promise<PlaybackData> {
+    const gain = Number(response.headers.get('X-Thebooth-Gain'))
+    if (!Number.isFinite(gain) || gain < 1) throw new Error('재생 음량 정보를 읽을 수 없습니다.')
+    const value = response.headers.get('X-Thebooth-Reduction')
+    const reduction = value === null ? undefined : Number(value)
+    if (preview && (reduction === undefined || !Number.isFinite(reduction) || reduction > 0)) throw new Error('키 미리듣기 음량 정보를 읽을 수 없습니다.')
+    return { data: await response.arrayBuffer(), gain, reduction }
+  }
 
   return {
     health: () => request<Health>('/health'),
@@ -208,6 +223,9 @@ export function createApi({ baseUrl, token }: ApiOptions) {
       url.searchParams.set('token', token)
       return url.toString()
     },
+    mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide', method: MrMethod, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&mr_method=${method}&scaled=true`, { signal })),
+    previewPeak: (id: string, method: MrMethod, guide: boolean, db: number, signal?: AbortSignal) => request<{ reduction_db: number }>(`/songs/${encodeURIComponent(id)}/preview/peak?mr_method=${method}&guide=${guide}${guide ? `&guide_db=${db}` : ''}`, { signal }),
+    previewKey: async (id: string, body: PreviewKeyRequest, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/preview/key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }), true),
     setBackground: (id: string, imagePath: string) => request<Song>(`/songs/${encodeURIComponent(id)}/background`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image_path: imagePath })
     }),

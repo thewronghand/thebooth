@@ -187,6 +187,11 @@ class ScreenSettings(StrictModel):
     ruby: bool | None = None
     title_card: TitleCard | None = None
     countdown: Countdown | None = None
+    guide_level_db: float = Field(
+        default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
+        ge=pipeline.GUIDE_LEVEL_MIN_DB,
+        le=pipeline.GUIDE_LEVEL_MAX_DB,
+    )
 
 
 class ResultKeys(StrictModel):
@@ -412,6 +417,7 @@ class Library:
         self.cache_root = cache_root
         self.models_root = models_root
         self.lock = threading.RLock()
+        self._guide_revisions: dict[str, int] = {}
         self._audio_recoveries: set[Path] = set()
 
     def folder(self, song_id: str) -> Path:
@@ -438,6 +444,10 @@ class Library:
     def save(self, song: Song) -> None:
         _write_json(self.folder(song.id) / "song.json", song.model_dump_json(indent=2))
 
+    def guide_revision(self, song_id: str) -> int:
+        with self.lock:
+            return self._guide_revisions.get(song_id, 0)
+
     def source_audio_path(self, song: Song) -> Path:
         """영상 곡의 추출 파일을 검사하고 모든 음원 사용처에 같은 경로를 제공한다."""
         folder = self.folder(song.id)
@@ -455,10 +465,10 @@ class Library:
             raise ValueError("추출 음원이 없거나 변경되었습니다. 만들기를 다시 해주세요.") from exc
         return path
 
-    def load_source_audio(self, song: Song) -> audio.Audio:
-        """작업 시작 시 추출 음원을 확인하고 필요하면 원본 영상에서 복구한다."""
+    def ensure_source_audio(self, song: Song) -> Path:
+        """추출 음원의 무결성을 확인하고 필요하면 원본 영상에서 복구한다."""
         if not song.source.video:
-            return audio.load_audio(self.source_audio_path(song))
+            return self.source_audio_path(song)
         folder = self.folder(song.id)
         path = folder / "source-audio.wav"
         try:
@@ -496,6 +506,14 @@ class Library:
                 current.source.audio_mtime_ns = stat.st_mtime_ns
                 self.save(current)
                 song.source = current.source
+        return path
+
+    def load_source_audio(self, song: Song) -> audio.Audio:
+        """작업 시작 시 추출 음원을 확인하고 필요하면 원본 영상에서 복구한다."""
+        path = self.ensure_source_audio(song)
+        if not song.source.video:
+            return audio.load_audio(path)
+        before = path.stat()
         mix = audio.load_audio(path)
         after = path.stat()
         if (
@@ -720,6 +738,8 @@ class Library:
                 else:
                     song.export_defaults = ScreenSettings.model_validate(values)
             self.save(song)
+            if screen and "guide_level_db" in screen:
+                self._guide_revisions[song_id] = self._guide_revisions.get(song_id, 0) + 1
             return song
 
     def _validate_settings(self, settings: MakeSettings) -> None:
@@ -1050,8 +1070,10 @@ class Library:
                     shutil.rmtree(staged)
                 raise
 
-    def _timing_alignment(self, song: Song) -> tuple[list[lyrics.LyricUnit], Alignment]:
-        if self.status(song)["alignment"] != "ready":
+    def _timing_alignment(
+        self, song: Song, *, check_notes: bool = True
+    ) -> tuple[list[lyrics.LyricUnit], Alignment]:
+        if self.status(song, check_notes=check_notes)["alignment"] != "ready":
             raise ValueError("가사 정렬 결과가 없거나 오래됐습니다. 먼저 만들기를 하세요.")
         lines, units = self._load_lyrics(song)
         key = self._keys(song)[2]
@@ -1123,11 +1145,11 @@ class Library:
             return ass, overflow, problems
 
     def timing_blocks(
-        self, song_id: str, *, allow_unplaceable: bool = False
+        self, song_id: str, *, allow_unplaceable: bool = False, check_notes: bool = True
     ) -> list[dict[str, Any]]:
         with self.lock:
             song = self.read(song_id)
-            units, aligned = self._timing_alignment(song)
+            units, aligned = self._timing_alignment(song, check_notes=check_notes)
             rows = timing.blocks(
                 units,
                 aligned,
@@ -1246,7 +1268,9 @@ class Library:
                 alignment = None
         return separation, notes, alignment
 
-    def status(self, song: Song, *, check_audio: bool = True) -> dict[str, str]:
+    def status(
+        self, song: Song, *, check_audio: bool = True, check_notes: bool = True
+    ) -> dict[str, str]:
         folder = self.folder(song.id)
         records = song.results
         status = {
@@ -1281,7 +1305,11 @@ class Library:
             if (
                 status["separation"] == "ready"
                 and records.notes == notes
-                and cache.load_melody_file(folder / "notes.json", melody_key) is not None
+                and (
+                    cache.load_melody_file(folder / "notes.json", melody_key) is not None
+                    if check_notes
+                    else (folder / "notes.json").is_file()
+                )
             ):
                 status["notes"] = "ready"
             if (
@@ -1355,12 +1383,21 @@ class Library:
             pass
         return None
 
-    def detail(self, song: Song) -> dict[str, Any]:
+    def detail(self, song: Song, *, summary: bool = False) -> dict[str, Any]:
         count = 0
         block_count = 0
         lyrics_revision: str | None = None
         issues: dict[str, Any] | None = None
         has_ruby = False
+        status = self.status(song, check_notes=not summary)
+        note_count = 0
+        if not summary and status["notes"] == "ready" and song.results.notes is not None:
+            note_key = song.results.notes
+            notes = cache.load_melody_file(
+                self.folder(song.id) / "notes.json",
+                f"{note_key['extractor_key']}-v{note_key['version']}",
+            )
+            note_count = len(notes) if notes is not None else 0
         if song.has_lyrics:
             try:
                 _, units = self._load_lyrics(song)
@@ -1386,14 +1423,14 @@ class Library:
                     and type(item.get("occurrence")) is int
                     and 0 <= item["occurrence"] < counts[key]
                 )
-                if self.status(song)["alignment"] == "ready":
+                if status["alignment"] == "ready":
                     try:
                         raw = json.loads(
                             (self.folder(song.id) / "alignment.json").read_text(encoding="utf-8")
                         )
                         report = raw.get("report") if isinstance(raw, dict) else None
                         if isinstance(report, dict):
-                            rows = self.timing_blocks(song.id)
+                            rows = self.timing_blocks(song.id, check_notes=not summary)
                             issues = {
                                 **report,
                                 "resolved_blocks": [
@@ -1404,9 +1441,9 @@ class Library:
                         pass
             except (OSError, ValueError):
                 pass
-        return {
+        result = {
             **song.model_dump(mode="json"),
-            "status": self.status(song),
+            "status": status,
             "job": None,
             "unreadable": False,
             "timing_modified_blocks": count,
@@ -1418,6 +1455,22 @@ class Library:
             "last_alignment_result": self._latest_alignment_result(song),
             "preview_video": preview_video.status(self.folder(song.id), song),
         }
+        if not summary:
+            result["note_count"] = note_count
+            revision: str | None = None
+            guide_revision: str | None = None
+            if status["separation"] == "ready":
+                folder = self.folder(song.id)
+                parts = [
+                    timing.stem_key(folder / "stems" / f"{name}.npy", song.results.separation)
+                    for name in ("vocals", "accompaniment")
+                ]
+                revision = ":".join(parts)
+                if status["notes"] == "ready" and note_count:
+                    guide_revision = timing.stem_key(folder / "notes.json", song.results.notes)
+            result["playback_revision"] = revision
+            result["guide_playback_revision"] = guide_revision
+        return result
 
     def list(self) -> list[dict[str, Any]]:
         if not self.root.is_dir():
@@ -1431,7 +1484,7 @@ class Library:
                     if folder.is_symlink() or not folder.is_dir():
                         continue
                     song = self.read(folder.name)
-                items.append(self.detail(song))
+                items.append(self.detail(song, summary=True))
             except Exception:
                 items.append(
                     {
@@ -1627,8 +1680,8 @@ class Library:
                 hits["notes"] = True
                 reporter.message("음표 캐시 재사용")
             reporter.check_cancelled()
-            cache.save_melody_file(folder / "notes.json", melody_key, notes)
             with self.lock:
+                cache.save_melody_file(folder / "notes.json", melody_key, notes)
                 current = self.read(song_id)
                 current.results.notes = note_key
                 self.save(current)
@@ -1835,6 +1888,7 @@ class Library:
         *,
         progress: Progress | None = None,
         video_renderer: Callable[[Path | None, Path, Path], None] | None = None,
+        guide_revision: int | None = None,
     ) -> ExportResult:
         reporter = progress or NullProgress()
         reporter.check_cancelled()
@@ -1878,15 +1932,27 @@ class Library:
                 if aligned is None:
                     raise ValueError("가사 정렬 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
                 timing_overrides, _ = self._subtitle_overrides(song_id, units, aligned)
+            saved_options = options
+            if (
+                guide_revision is not None
+                and self._guide_revisions.get(song_id, 0) != guide_revision
+            ):
+                saved_options = options.model_copy(
+                    update={
+                        "guide_level_db": song.export_defaults.guide_level_db
+                        if song.export_defaults is not None
+                        else pipeline.GUIDE_LEVEL_DEFAULT_DB
+                    }
+                )
             if not song.has_lyrics or state["alignment"] != "ready":
                 previous_lyrics = (
                     song.export_defaults.lyrics
                     if isinstance(song.export_defaults, ExportSettings)
                     else None
                 )
-                song.export_defaults = options.model_copy(update={"lyrics": previous_lyrics})
+                song.export_defaults = saved_options.model_copy(update={"lyrics": previous_lyrics})
             else:
-                song.export_defaults = options
+                song.export_defaults = saved_options
             self.save(song)
         audio_sha_before = song.source.audio_sha256
         mix = self.load_source_audio(song)

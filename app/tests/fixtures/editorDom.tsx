@@ -8,6 +8,17 @@ const song: Song = { id: 'test', title: '긴 제목으로 상단 바가 접히�
 const initial: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
 let updates: TimingUpdate[] = []
 const wave = { duration: 10, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] }
+function silentWav(): ArrayBuffer {
+  const samples = 44100
+  const bytes = new ArrayBuffer(44 + samples * 2)
+  const view = new DataView(bytes)
+  const text = (offset: number, value: string) => [...value].forEach((char, index) => view.setUint8(offset + index, char.charCodeAt(0)))
+  text(0, 'RIFF'); view.setUint32(4, 36 + samples * 2, true); text(8, 'WAVE'); text(12, 'fmt ')
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true)
+  view.setUint32(24, 44100, true); view.setUint32(28, 88200, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true)
+  text(36, 'data'); view.setUint32(40, samples * 2, true)
+  return bytes
+}
 const api = {
   getEditorTiming: async () => ({ blocks: [initial] }), getWaveform: async () => wave,
   getWaveformRange: async (_id: string, start: number, end: number, points: number) => ({ ...wave, start, end, points, values: Array.from({ length: points }, () => [-0.2, 0.2]) }),
@@ -17,7 +28,8 @@ const api = {
   },
   getLyricsEditor: async () => ({ text: '가나', language: 'ko', ruby: false, format: 'lines', blocks: [{ ruby: [] }] }),
   parseLyrics: async () => ({ blocks: [{ number: 1, original: '가나', pronunciation: '', translation: null, ruby: [], syllables: 0, pronunciation_syllables: 0, error: null }], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }),
-  audioUrl: () => ''
+  audioUrl: () => '', mixerTrack: async () => ({ data: silentWav(), gain: 1 }),
+  previewPeak: async () => ({ reduction_db: 0 })
 } as unknown as Api
 Object.defineProperty(window, 'thebooth', { value: { showAlignmentLog: async () => {} } })
 let captures = 0
@@ -62,12 +74,13 @@ const bounds = (element: HTMLElement) => {
 const layout = () => {
   const monitor = document.querySelector<HTMLElement>('[data-testid="editor-monitor-stage"]')
   const controls = document.querySelector<HTMLElement>('[aria-label="재생 컨트롤"]')
+  const mixer = document.querySelector<HTMLElement>('[aria-label="믹서"]')
   const header = document.querySelector<HTMLElement>('header')
   const timeline = document.querySelector<HTMLElement>('[aria-label="타임라인"]')
   const minimap = document.querySelector<HTMLElement>('[aria-label="곡 전체 미니맵"]')
   const detail = document.querySelector<HTMLElement>('[aria-label="상세 타임라인"]')
-  if (!header || !controls || !timeline || !minimap || !detail) throw new Error('화면 영역이 없습니다.')
-  return { monitor: monitor ? bounds(monitor) : null, header: bounds(header), controls: bounds(controls), timeline: bounds(timeline), minimap: bounds(minimap), detail: bounds(detail) }
+  if (!header || !controls || !mixer || !timeline || !minimap || !detail) throw new Error('화면 영역이 없습니다.')
+  return { monitor: monitor ? bounds(monitor) : null, header: bounds(header), controls: bounds(controls), mixer: bounds(mixer), mixerOverflow: mixer.scrollWidth > mixer.clientWidth, timeline: bounds(timeline), minimap: bounds(minimap), detail: bounds(detail) }
 }
 
 Object.assign(window, { editorReady: async () => {

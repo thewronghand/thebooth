@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import math
 import os
 import re
 import socket
@@ -21,9 +22,20 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from thebooth import fonts, library, lyrics_editor, models, paths, pipeline, preview_video, timing
+from thebooth import (
+    fonts,
+    library,
+    lyrics_editor,
+    models,
+    paths,
+    pipeline,
+    playback,
+    preview_video,
+    timing,
+)
 from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
 from thebooth.progress import Progress
 
@@ -145,8 +157,51 @@ class PreviewSubtitlesRequest(BaseModel):
     countdown: library.Countdown | None = None
 
 
+class KeyPreviewRequest(library.StrictModel):
+    semitones: int = Field(ge=-12, le=12)
+    gender: Literal["m2f", "f2m"] | None = None
+    start: float = Field(ge=0)
+    duration: float = Field(default=20, gt=0, le=20)
+    mr_method: Literal["stems", "subtract"] = "stems"
+    guide: bool = False
+    peak_guide: bool | None = None
+    guide_db: float = Field(
+        default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
+        ge=pipeline.GUIDE_LEVEL_MIN_DB,
+        le=pipeline.GUIDE_LEVEL_MAX_DB,
+    )
+
+
 def _error(text: str, status: int) -> JSONResponse:
     return JSONResponse({"error": " ".join(text.splitlines())}, status_code=status)
+
+
+def _playback_response(
+    path: Path, gain: float, reduction: float | None = None
+) -> StreamingResponse:
+    # 경로의 교체·삭제 전에 핸들을 열어 놓고 응답 종료 시 닫는다.
+    stream = path.open("rb")
+
+    async def chunks() -> AsyncIterator[bytes]:
+        try:
+            while chunk := await asyncio.to_thread(stream.read, 65536):
+                yield chunk
+        finally:
+            stream.close()
+
+    headers = {
+        "Cache-Control": "private, no-store",
+        "X-Thebooth-Gain": str(gain),
+        "Content-Length": str(os.fstat(stream.fileno()).st_size),
+    }
+    if reduction is not None:
+        headers["X-Thebooth-Reduction"] = str(reduction)
+    return StreamingResponse(
+        chunks(),
+        media_type="audio/wav",
+        headers=headers,
+        background=BackgroundTask(stream.close),
+    )
 
 
 def _sse(event: str, data: dict[str, Any], event_id: int | None = None) -> str:
@@ -181,9 +236,12 @@ def create_app(
     song_library = library.Library(
         songs_root if songs_root is not None else paths.songs_dir(), cache_dir, model_dir
     )
+    playback.sweep_temp(song_library.root)
     queue = JobQueue()
     song_jobs: dict[str, str] = {}
     proxy_jobs: dict[str, str] = {}
+    key_preview_lock = threading.Lock()
+    peak_cache = playback.PeakCache()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -231,6 +289,9 @@ def create_app(
         if origin in allowed:
             response.headers["Access-Control-Allow-Origin"] = origin
             response.headers["Vary"] = "Origin"
+            response.headers["Access-Control-Expose-Headers"] = (
+                "X-Thebooth-Gain, X-Thebooth-Reduction"
+            )
             if request.method == "OPTIONS":
                 response.headers["Access-Control-Allow-Methods"] = (
                     "GET, POST, PATCH, PUT, DELETE, OPTIONS"
@@ -404,7 +465,12 @@ def create_app(
             )
             if settings and active is not None and active["kind"] == "make":
                 return _error("만들기 작업 중에는 설정을 바꿀 수 없습니다.", 409)
-            if screen and active is not None and active["kind"] != "proxy":
+            if (
+                screen
+                and set(screen) != {"guide_level_db"}
+                and active is not None
+                and active["kind"] != "proxy"
+            ):
                 return _error("작업 중에는 화면 설정을 바꿀 수 없습니다.", 409)
             if (
                 ("title" in body.model_fields_set and body.title is None)
@@ -571,9 +637,24 @@ def create_app(
                 return _error(str(exc), 400)
 
     @app.get("/songs/{song_id}/audio")
-    def get_audio(song_id: str, kind: Literal["vocals", "mix"] = "mix") -> Any:
-        with song_library.lock:
-            try:
+    def get_audio(
+        song_id: str,
+        kind: Literal["vocals", "mix", "mr", "guide"] = "mix",
+        mr_method: Literal["stems", "subtract"] = "stems",
+        scaled: bool = False,
+    ) -> Any:
+        try:
+            if kind in ("mr", "guide") or (kind == "vocals" and scaled):
+                # 결과 교체와 파일 열기 사이 삭제될 수 있으므로 필요한 경우 다시 조회한다.
+                for _ in range(3):
+                    with song_library.lock:
+                        song = song_library.read(song_id)
+                    path, gain = playback.track(song_library, song, kind, mr_method)
+                    with song_library.lock:
+                        if path.is_file():
+                            return _playback_response(path, gain)
+                raise ValueError("재생 결과가 변경되었습니다. 다시 시도해 주세요.")
+            with song_library.lock:
                 song = song_library.read(song_id)
                 folder = song_library.folder(song_id)
                 if kind == "vocals":
@@ -584,10 +665,65 @@ def create_app(
                 if not path.is_file():
                     raise ValueError("재생할 음원 파일이 없습니다.")
                 return FileResponse(path, headers={"Cache-Control": "private, no-store"})
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return _error(str(exc), 400)
+
+    @app.get("/songs/{song_id}/preview/peak")
+    def preview_peak(
+        song_id: str,
+        guide_db: float = pipeline.GUIDE_LEVEL_DEFAULT_DB,
+        mr_method: Literal["stems", "subtract"] = "stems",
+        guide: bool = False,
+    ) -> Any:
+        if (
+            not math.isfinite(guide_db)
+            or not pipeline.GUIDE_LEVEL_MIN_DB <= guide_db <= pipeline.GUIDE_LEVEL_MAX_DB
+        ):
+            return _error("가이드 음량 범위가 올바르지 않습니다.", 400)
+        try:
+            with song_library.lock:
+                song = song_library.read(song_id)
+            return {
+                "reduction_db": playback.reduction(
+                    song_library, song, mr_method, guide, guide_db, peak_cache
+                )
+            }
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return _error(str(exc), 400)
+
+    @app.post("/songs/{song_id}/preview/key")
+    def preview_key(song_id: str, body: KeyPreviewRequest) -> Any:
+        if not key_preview_lock.acquire(blocking=False):
+            return _error("앞선 키 미리듣기 계산이 끝나는 중입니다. 잠시 뒤 다시 눌러 주세요.", 409)
+        try:
+            try:
+                with song_library.lock:
+                    song = song_library.read(song_id)
+                path, gain, reduction = playback.key_preview(
+                    song_library,
+                    song,
+                    body.semitones,
+                    body.gender,
+                    body.start,
+                    body.duration,
+                    body.mr_method,
+                    body.guide,
+                    body.guide_db,
+                    body.peak_guide,
+                    peak_cache,
+                )
+                with song_library.lock:
+                    return _playback_response(path, gain, reduction)
             except (ValueError, OSError) as exc:
                 if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
                     raise
                 return _error(str(exc), 400)
+        finally:
+            key_preview_lock.release()
 
     @app.post("/songs/{song_id}/preview/subtitles")
     def get_preview_subtitles(song_id: str, body: PreviewSubtitlesRequest) -> Any:
@@ -715,9 +851,15 @@ def create_app(
 
             def run(progress: Progress) -> library.ExportResult:
                 return song_library.export(
-                    song_id, body, prepared, progress=progress, video_renderer=video_renderer
+                    song_id,
+                    body,
+                    prepared,
+                    progress=progress,
+                    video_renderer=video_renderer,
+                    guide_revision=guide_revision,
                 )
 
+            guide_revision = song_library.guide_revision(song_id)
             proxy_id = proxy_jobs.get(song_id)
             if proxy_id is not None:
                 queue.cancel(proxy_id)

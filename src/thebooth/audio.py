@@ -35,6 +35,13 @@ def load_audio(path: Path) -> Audio:
     return np.ascontiguousarray(audio)
 
 
+def peak_gain(audio: Audio, ceiling_db: float = PEAK_CEILING_DB) -> float:
+    """내보내기 피크 제한에 쓰는, 1 이하의 선형 배율."""
+    peak = float(np.abs(audio).max(initial=0.0))
+    ceiling = 10 ** (ceiling_db / 20)
+    return 1.0 if peak <= ceiling else ceiling / peak
+
+
 def fit_peak(audio: Audio, ceiling_db: float = PEAK_CEILING_DB) -> Audio:
     """피크가 `ceiling_db`를 넘으면 곡 전체 음량을 같은 비율로 낮춘다. 넘지 않으면 그대로.
 
@@ -42,11 +49,10 @@ def fit_peak(audio: Audio, ceiling_db: float = PEAK_CEILING_DB) -> Audio:
     큰 구간이 지글거리므로, 음량만 낮춰 소리 모양을 보존한다. 키우지는 않는다.
     pedalboard `Limiter`는 메이크업 게인으로 작은 소리를 키워 다이내믹을 눌러서 쓰지 않는다.
     """
-    peak = float(np.abs(audio).max(initial=0.0))
-    ceiling = 10 ** (ceiling_db / 20)
-    if peak <= ceiling:
+    gain = peak_gain(audio, ceiling_db)
+    if gain == 1.0:
         return audio
-    return (audio * (ceiling / peak)).astype(np.float32)
+    return (audio * gain).astype(np.float32)
 
 
 def write_mp3(path: Path, audio: Audio, sample_rate: int = SAMPLE_RATE) -> None:

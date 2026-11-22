@@ -126,6 +126,13 @@ it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처
   parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(32)
   expect(video.currentTime).toBe(2)
   expect(draw).toHaveBeenCalledWith(expect.objectContaining({ mediaTime: 2 }))
+  // 같은 시계 인터페이스를 다른 재생원으로 바꾸면 자막과 영상도 새 시각을 읽는다.
+  const firstClock = audio.current
+  audio.current = { currentTime: 7 } as HTMLAudioElement
+  await vi.advanceTimersByTimeAsync(16)
+  expect(draw).toHaveBeenLastCalledWith(expect.objectContaining({ mediaTime: 7 }))
+  expect(video.currentTime).toBe(7)
+  audio.current = firstClock
   video.currentTime = 2.05
   await vi.advanceTimersByTimeAsync(16)
   expect(video.currentTime).toBe(2.05)
