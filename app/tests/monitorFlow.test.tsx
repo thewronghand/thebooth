@@ -1,0 +1,246 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { ReactNode } from 'react'
+import { ApiError, type Api, type Song, type TimingUpdate } from '@/lib/api'
+import { findElement, HookHarness, type Element } from './hookHarness'
+
+vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
+const mocks = vi.hoisted(() => ({ create: vi.fn() }))
+vi.mock('@/features/editor/subtitleRenderer', () => ({ createSubtitleRenderer: mocks.create, SubtitleFontCache: class {} }))
+import { Monitor } from '@/features/editor/Monitor'
+import { EditorScreen } from '@/features/editor/EditorScreen'
+import { SubtitleFontCache } from '@/features/editor/subtitleRenderer'
+
+const song = { id: '20261113-abcdef', title: '시험', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.mp4', original_name: 'source.mp4', sha256: 'x', size: 1, video: true }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null, preview_video: 'ready' } as Song
+const settings = { background: 'source' as const, resolution: '1280x720' as const, box: true, boxOpacity: 60 }
+let parent: HookHarness | undefined
+let child: HookHarness | undefined
+let sequence = 0
+const stage = { getBoundingClientRect: () => ({ width: 640, height: 360 }) }
+const canvas = { dataset: {}, className: '', remove: vi.fn() }
+const host = { appendChild: vi.fn() }
+let videoListeners: Map<string, () => void>
+let video: { currentTime: number; paused: boolean; seeking: boolean; addEventListener: (name: string, fn: () => void) => void; removeEventListener: (name: string) => void; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; getAttribute: ReturnType<typeof vi.fn>; setAttribute: ReturnType<typeof vi.fn>; removeAttribute: ReturnType<typeof vi.fn>; load: ReturnType<typeof vi.fn> }
+let audio: { current: HTMLAudioElement }
+
+function element(tree: ReactNode, predicate: (item: Element) => boolean): Element {
+  const found = findElement(tree, predicate)
+  if (!found) throw new Error('요소를 찾을 수 없습니다.')
+  return found
+}
+function setRef(entry: Element, value: unknown): void { (entry.props.ref as { current: unknown }).current = value }
+
+beforeEach(() => {
+  vi.useFakeTimers(); sequence = 0; mocks.create.mockReset()
+  videoListeners = new Map()
+  video = { currentTime: 0, paused: true, seeking: false, addEventListener: (name, fn) => { videoListeners.set(name, fn) }, removeEventListener: (name) => { videoListeners.delete(name) }, play: vi.fn(async () => { video.paused = false }), pause: vi.fn(() => { video.paused = true }), getAttribute: vi.fn(() => 'video'), setAttribute: vi.fn(), removeAttribute: vi.fn(), load: vi.fn() }
+  audio = { current: { currentTime: 2, pause: vi.fn() } as unknown as HTMLAudioElement }
+  vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, devicePixelRatio: 2, setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(() => fn(0), 16), cancelAnimationFrame: clearTimeout, addEventListener: () => {}, removeEventListener: () => {}, matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }) })
+  vi.stubGlobal('document', { hidden: false, addEventListener: () => {}, removeEventListener: () => {}, createElement: () => canvas })
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+})
+afterEach(() => { child?.unmount(); parent?.unmount(); child = undefined; parent = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
+
+it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처리한다', async () => {
+  const track = vi.fn().mockResolvedValue(undefined)
+  const draw = vi.fn().mockResolvedValue(undefined)
+  const destroy = vi.fn().mockResolvedValue(undefined)
+  const renderer = { renderer: { setTrack: track }, manualRender: draw, resize: vi.fn().mockResolvedValue(undefined), destroy }
+  mocks.create.mockResolvedValue(renderer)
+  const preview = vi.fn().mockImplementation(async () => ({ ass: `ass-${++sequence}`, overflow: 0 }))
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  let draft: TimingUpdate[] = []
+  let playing = false
+  let position = 2
+  const fontCache = new SubtitleFontCache()
+  let props: Parameters<typeof Monitor>[0]
+  const render = () => {
+    props = { api, song, settings, draft, audio, playing, position, reloadKey: null, proxyFailed: false, fontCache }
+    const tree = Monitor(props)
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  }
+  parent = new HookHarness(render)
+  await parent.flush()
+  expect(mocks.create).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  const canvasComponent = () => element(parent!.tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas')
+  const renderCanvas = () => {
+    const entry = canvasComponent()
+    const component = entry.type as (props: unknown) => ReactNode
+    const tree = component(entry.props)
+    setRef(element(tree, (item) => item.type === 'div'), host)
+    return tree
+  }
+  child = new HookHarness(renderCanvas)
+  await child.flush(); await child.flush()
+  expect(mocks.create).toHaveBeenCalledOnce()
+  draft = [{ index: 2, span: [12, 13] }]
+  parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(preview.mock.calls.at(-1)?.[1].draft).toEqual(draft)
+  child.rerender(); await child.flush()
+  expect(track).toHaveBeenCalledWith('ass-2')
+  expect(mocks.create).toHaveBeenCalledOnce()
+  preview.mockRejectedValueOnce(new ApiError(400, '실패', [{ index: 2, level: 'error', code: 'unplaceable', message: '배치 불가' }]))
+  draft = [{ index: 2, span: [1, 2] }]
+  parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(element(parent.tree, (item) => typeof item.props.children === 'string' && item.props.children.includes('3번째 블록')).props.children).toContain('3번째 블록')
+  expect(track).toHaveBeenCalledTimes(1)
+  audio.current.currentTime = 4; position = 4
+  parent.rerender(); await parent.flush()
+  expect(video.currentTime).toBe(4)
+  // 멈춘 상태에서 앞선 탐색이 끝나기 전에 다시 탐색하면, 탐색이 끝날 때(seeked) 새 위치로 맞춘다.
+  video.seeking = true
+  audio.current.currentTime = 6; position = 6
+  parent.rerender(); await parent.flush()
+  expect(video.currentTime).toBe(4)
+  video.seeking = false
+  videoListeners.get('seeked')?.()
+  expect(video.currentTime).toBe(6)
+  audio.current.currentTime = 2; position = 2
+  playing = true; video.currentTime = 1
+  parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(32)
+  expect(video.currentTime).toBe(2)
+  expect(draw).toHaveBeenCalledWith(expect.objectContaining({ mediaTime: 2 }))
+  video.currentTime = 2.05
+  await vi.advanceTimersByTimeAsync(16)
+  expect(video.currentTime).toBe(2.05)
+  video.seeking = true; video.currentTime = 1
+  await vi.advanceTimersByTimeAsync(16)
+  expect(video.currentTime).toBe(1)
+  // 재생 중 위치 갱신(편집기 rAF의 setPosition)은 rAF 루프와 별도로 다시 그리지 않는다.
+  const drawsBefore = draw.mock.calls.length
+  audio.current.currentTime = 2.5; position = 2.5
+  parent.rerender(); await parent.flush()
+  expect(draw.mock.calls.length).toBe(drawsBefore)
+  child.unmount(); child = undefined
+  expect(destroy).toHaveBeenCalledOnce()
+  parent.unmount(); parent = undefined
+  expect(video.removeAttribute).toHaveBeenCalledWith('src')
+  expect(video.load).toHaveBeenCalledOnce()
+})
+
+it('사본이 없는 영상 곡을 열면 사본 작업을 자동 요청한다', async () => {
+  const start = vi.fn().mockResolvedValue(true)
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  parent = new HookHarness(() => EditorScreen({ api, song: { ...song, preview_video: 'none' }, visible: true, busy: false, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
+  await parent.flush()
+  expect(start).toHaveBeenCalledOnce()
+})
+
+it('연속 드래그 중 완료된 요청을 반영하고 늦은 옛 응답은 무시한다', async () => {
+  const requests: { resolve: (value: { ass: string; overflow: number }) => void }[] = []
+  const preview = vi.fn(() => new Promise<{ ass: string; overflow: number }>((resolve) => requests.push({ resolve })))
+  const track = vi.fn().mockResolvedValue(undefined)
+  mocks.create.mockResolvedValue({ renderer: { setTrack: track }, manualRender: vi.fn().mockResolvedValue(undefined), resize: vi.fn().mockResolvedValue(undefined), destroy: vi.fn().mockResolvedValue(undefined) })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => '' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let draft: TimingUpdate[] = []
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings, draft, audio, playing: false, position: 2, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150)
+  requests[0].resolve({ ass: 'initial', overflow: 0 }); await parent.flush()
+  const canvasComponent = () => element(parent!.tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas')
+  child = new HookHarness(() => {
+    const entry = canvasComponent(); const tree = (entry.type as (props: unknown) => ReactNode)(entry.props)
+    setRef(element(tree, (item) => item.type === 'div'), host)
+    return tree
+  })
+  await child.flush(); await child.flush()
+  for (let i = 0; i < 3; i += 1) {
+    draft = [{ index: 0, span: [i + 1, i + 2] }]
+    parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(50)
+  }
+  expect(requests).toHaveLength(2)
+  draft = [{ index: 0, span: [4, 5] }]; parent.rerender(); await parent.flush()
+  requests[1].resolve({ ass: 'middle', overflow: 0 }); await parent.flush(); child.rerender(); await child.flush()
+  expect(track).toHaveBeenCalledWith('middle')
+  await vi.advanceTimersByTimeAsync(150)
+  draft = [{ index: 0, span: [5, 6] }]; parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(150)
+  expect(requests).toHaveLength(4)
+  requests[3].resolve({ ass: 'latest', overflow: 0 }); await parent.flush(); child.rerender(); await child.flush()
+  requests[2].resolve({ ass: 'old', overflow: 0 }); await parent.flush(); child.rerender(); await child.flush()
+  expect(track).toHaveBeenCalledWith('latest')
+  expect(track).not.toHaveBeenCalledWith('old')
+})
+
+it('첫 배치 오류는 이전 미리보기를 언급하지 않고 정렬 해제 뒤 옛 ASS를 버린다', async () => {
+  const preview = vi.fn().mockRejectedValueOnce(new ApiError(400, '실패', [{ index: 2, level: 'error', code: 'unplaceable', message: '배치 불가' }])).mockResolvedValue({ ass: 'saved', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => '' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let current = song
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: current, settings, draft: [], audio, playing: false, position: 2, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  const message = element(parent.tree, (item) => typeof item.props.children === 'string' && item.props.children.includes('3번째 블록')).props.children as string
+  expect(message).not.toContain('마지막 미리보기')
+  current = { ...song, status: { ...song.status, alignment: 'stale' } }
+  parent.rerender(); await parent.flush()
+  current = song; parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(findElement(parent.tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas')).toBeDefined()
+  current = { ...song, status: { ...song.status, alignment: 'stale' } }; parent.rerender(); await parent.flush()
+  current = song; parent.rerender(); await parent.flush()
+  expect(findElement(parent.tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas')).toBeUndefined()
+})
+
+it('렌더 오류 뒤 성공한 요청은 새 캔버스 시도를 만들고 준비 후 오류를 지운다', async () => {
+  const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: 'same', overflow: 0 }), previewVideoUrl: () => '' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let draft: TimingUpdate[] = []
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings, draft, audio, playing: false, position: 2, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  const subtitle = () => element(parent!.tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas')
+  const oldKey = subtitle().key
+  ;(subtitle().props.onError as () => void)(); await parent.flush()
+  expect(findElement(parent.tree, (item) => item.props.children === '자막 미리보기를 표시하지 못했습니다.')).toBeDefined()
+  draft = [{ index: 0, span: [1, 2] }]; parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(subtitle().key).not.toBe(oldKey)
+  ;(subtitle().props.onReady as () => void)(); await parent.flush()
+  expect(findElement(parent.tree, (item) => item.props.children === '자막 미리보기를 표시하지 못했습니다.')).toBeUndefined()
+})
+
+it('모니터는 접근 가능한 영역이며 사본 재시도 버튼의 대상을 명시한다', async () => {
+  const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: 'x', overflow: 0 }) } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: { ...song, preview_video: 'none', has_lyrics: false }, settings, draft: [], audio, playing: false, position: 0, reloadKey: null, proxyFailed: true, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  await parent.flush()
+  expect(element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props).toMatchObject({ role: 'region', 'aria-label': '영상 미리보기' })
+  expect(element(parent.tree, (item) => item.type === 'button').props.children).toBe('미리보기 영상 다시 만들기')
+})
+
+it('취소된 사본이 남은 곡을 다시 열면 사본 생성을 한 번 요청한다', async () => {
+  const start = vi.fn().mockResolvedValue(true)
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  const lastProxy = { id: 'old', kind: 'proxy', status: 'cancelled' } as Song['last_proxy_job']
+  parent = new HookHarness(() => EditorScreen({ api, song: { ...song, preview_video: 'stale', last_proxy_job: lastProxy }, visible: true, busy: false, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
+  await parent.flush()
+  expect(start).toHaveBeenCalledOnce()
+})
+
+it('이미 진행 중인 사본을 취소하면 같은 편집기에서 자동으로 재시작하지 않는다', async () => {
+  const start = vi.fn().mockResolvedValue(true)
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  let current: Song = { ...song, preview_video: 'none', job: { job_id: 'p', kind: 'proxy', status: 'running' } }
+  parent = new HookHarness(() => EditorScreen({ api, song: current, visible: true, busy: false, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
+  await parent.flush()
+  current = { ...current, job: null, last_proxy_job: { id: 'p', kind: 'proxy', status: 'cancelled' } as Song['last_proxy_job'] }
+  parent.rerender(); await parent.flush()
+  expect(start).not.toHaveBeenCalled()
+})

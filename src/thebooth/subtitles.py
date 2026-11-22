@@ -32,12 +32,19 @@ class _Block:
     hide: float
 
 
-def fonts() -> tuple[str, str]:
+def fonts() -> tuple[str, str, str]:
+    """(JP 굵게, BOX, 한글) 글꼴 이름.
+
+    이름은 글꼴 파일의 family 이름(name ID 1)이다. 미리보기(JASSUB)의 libass는 메모리 글꼴을
+    ID 1·4로만 찾으므로 typographic family(ID 16)인 `Hiragino Sans`로는 찾지 못한다.
+    맥 ffmpeg(CoreText)는 W7·W4 이름으로도 같은 파일을 고른다(렌더 프레임 동일 실측).
+    Windows 이름이 파일의 ID 1과 맞는지는 아직 확인하지 않았다.
+    """
     if sys.platform == "darwin":
-        return "Hiragino Sans", "Apple SD Gothic Neo"
+        return "Hiragino Sans W7", "Hiragino Sans W4", "Apple SD Gothic Neo"
     if sys.platform == "win32":
-        return "Yu Gothic", "Malgun Gothic"
-    return "Noto Sans CJK JP", "Noto Sans CJK KR"
+        return "Yu Gothic", "Yu Gothic", "Malgun Gothic"
+    return "Noto Sans CJK JP", "Noto Sans CJK JP", "Noto Sans CJK KR"
 
 
 def _escape(text: str) -> str:
@@ -368,7 +375,7 @@ def generate_with_warnings(
     width, height = dimensions(resolution)
     factor = scale(resolution)
     opacity = alpha(box_opacity)
-    jp_font, kr_font = fonts()
+    jp_font, box_font, kr_font = fonts()
     header = (
         f"[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\n"
         f"PlayResY: {height}\nWrapStyle: 2\n\n"
@@ -385,7 +392,7 @@ def generate_with_warnings(
     )
     if box:
         header += (
-            f"Style: BOX,{jp_font},1,&H{opacity:02X}000000,&H{opacity:02X}000000,"
+            f"Style: BOX,{box_font},1,&H{opacity:02X}000000,&H{opacity:02X}000000,"
             "&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n"
         )
     header += (
@@ -861,7 +868,7 @@ def configure_edited_ass(
     if desired and box_style is None and not style_indices:
         raise ValueError("ASS 스타일을 읽을 수 없어 박스를 만들 수 없습니다.")
     new_style = (
-        f"Style: BOX,{fonts()[0]},1,&H{opacity:02X}000000,&H{opacity:02X}000000,"
+        f"Style: BOX,{fonts()[1]},1,&H{opacity:02X}000000,&H{opacity:02X}000000,"
         "&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1"
     )
     result: list[str] = []

@@ -2,12 +2,16 @@ import { Button, Modal, Tabs } from '@thewrong/ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useConfirm } from '@/components/useConfirm'
 import { AlignmentNotice } from '@/features/songs/AlignmentNotice'
+import { BoxOpacityInput } from '@/features/songs/BoxOpacityInput'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { lyricsStatus } from '@/features/songs/songLogic'
 import { ApiError, errorMessage, type Api, type Song, type TimingBlock, type TimingProblem, type Waveform } from '@/lib/api'
 import { formatTime, parseTime } from './timeFormat'
 import { characterRange, draftUpdates, resizeBlock, sameSlotIssues, type Drafts } from './timelineLogic'
 import { Timeline } from './Timeline'
+import { Monitor } from './Monitor'
+import { initialMonitorSettings } from './monitorSettings'
+import { SubtitleFontCache } from './subtitleRenderer'
 
 interface Props {
   api: Api
@@ -22,6 +26,7 @@ interface Props {
   onSaved: (song: Song) => void
   onChanged: () => void
   onMake: () => Promise<boolean>
+  onStartProxy?: () => Promise<boolean>
 }
 
 const statusLabel = { none: '없음', ready: '완료', stale: '다시 필요' } as const
@@ -65,14 +70,18 @@ function TimeInput({ label, value, disabled, onCommit }: { label: string; value:
   return <label className="block text-sm font-semibold">{label}<input aria-label={label} aria-invalid={Boolean(error)} disabled={disabled} className="mt-1 w-full rounded border border-slate-300 px-2 py-1 font-normal" value={text ?? formatTime(value)} onChange={(event) => setText(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />{error && <span className="block text-xs text-rose-700">{error === 'format' ? '시각을 분:초 또는 초 형식으로 입력해 주세요.' : '곡 범위 안에서 글자마다 20ms 이상이어야 합니다.'}</span>}</label>
 }
 
-export function EditorScreen({ api, song, visible, busy, initialIndex, reloadKey, jobProgress, jobError, onBack, onSaved, onChanged, onMake }: Props) {
+export function EditorScreen({ api, song, visible, busy, initialIndex, reloadKey, jobProgress, jobError, onBack, onSaved, onChanged, onMake, onStartProxy }: Props) {
   const [rows, setRows] = useState<TimingBlock[]>([])
   const [waveform, setWaveform] = useState<Waveform | null>(null)
   const [drafts, setDrafts] = useState<Drafts>({})
   const [selected, setSelected] = useState<number | null>(initialIndex)
   const [selectionVersion, setSelectionVersion] = useState(0)
   const [problems, setProblems] = useState<TimingProblem[]>([])
-  const [tab, setTab] = useState<'block' | 'lyrics'>('block')
+  const [tab, setTab] = useState<'block' | 'lyrics' | 'screen'>('block')
+  const [screen, setScreen] = useState(() => initialMonitorSettings(song))
+  const [fontCache] = useState(() => new SubtitleFontCache())
+  const [opacityDraft, setOpacityDraft] = useState(() => String(initialMonitorSettings(song).boxOpacity))
+  const [proxyStartFailed, setProxyStartFailed] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [lyricsOpen, setLyricsOpen] = useState(false)
   const [lyricsDirty, setLyricsDirty] = useState(false)
@@ -97,6 +106,7 @@ export function EditorScreen({ api, song, visible, busy, initialIndex, reloadKey
   const headerRef = useRef<HTMLElement>(null)
   const controlsRef = useRef<HTMLDivElement>(null)
   const timelineRef = useRef<HTMLDivElement>(null)
+  const proxyAttempted = useRef(false)
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
   const narrow = useNarrow()
   const shortHeight = useShortHeight()
@@ -121,6 +131,13 @@ export function EditorScreen({ api, song, visible, busy, initialIndex, reloadKey
 
   useEffect(() => { cancelConfirmation() }, [api, song.id, song.has_lyrics, song.lyrics_revision, song.status.alignment, busy, visible, drafts, rows, selected, lyricsOpen, lyricsDirty, cancelConfirmation])
   useEffect(() => { if (!visible) audio.current?.pause() }, [visible])
+  useEffect(() => {
+    if (!visible || !song.source.video || song.preview_video === 'ready' || proxyAttempted.current || !onStartProxy) return
+    if (song.job) { if (song.job.kind === 'proxy') proxyAttempted.current = true; return }
+    if (song.last_proxy_job?.status === 'failed') return
+    proxyAttempted.current = true
+    void onStartProxy().then((started) => setProxyStartFailed(!started))
+  }, [visible, song.source.video, song.preview_video, song.job, song.last_proxy_job, onStartProxy])
   useEffect(() => {
     if (!drawerMode || !drawer) return
     drawerRef.current?.focus()
@@ -170,7 +187,7 @@ export function EditorScreen({ api, song, visible, busy, initialIndex, reloadKey
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
   }, [waveform, shortHeight])
   useEffect(() => {
-    if (!playing) return
+    if (!playing || !visible) return
     let frame = 0
     const tick = () => {
       const player = audio.current
@@ -178,11 +195,13 @@ export function EditorScreen({ api, song, visible, busy, initialIndex, reloadKey
         if (repeating && block && player.currentTime >= block.hide) player.currentTime = block.show
         setPosition(player.currentTime)
       }
-      frame = window.requestAnimationFrame(tick)
+      if (!document.hidden) frame = window.requestAnimationFrame(tick)
     }
-    frame = window.requestAnimationFrame(tick)
-    return () => window.cancelAnimationFrame(frame)
-  }, [playing, repeating, block])
+    const visibility = () => { window.cancelAnimationFrame(frame); if (!document.hidden) frame = window.requestAnimationFrame(tick) }
+    if (!document.hidden) frame = window.requestAnimationFrame(tick)
+    document.addEventListener('visibilitychange', visibility)
+    return () => { window.cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', visibility) }
+  }, [playing, repeating, block, visible])
 
   function choose(index: number, openInspector = true): void { setSelected(index); if (openInspector) setSelectionVersion((previous) => previous + 1); setTab('block'); if (drawerMode && openInspector) setDrawer(true) }
   function update(next: TimingBlock): void {
@@ -293,9 +312,16 @@ export function EditorScreen({ api, song, visible, busy, initialIndex, reloadKey
     <div className="flex flex-wrap gap-1"><Button size="small" variant="secondary" appearance="outlined" disabled={!blocks.some((row) => row.index === block.index - 1)} onClick={() => choose(block.index - 1)}>이전 블록</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!blocks.some((row) => row.index === block.index + 1)} onClick={() => choose(block.index + 1)}>다음 블록</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!nextAttention} onClick={() => { if (nextAttention) choose(nextAttention.index) }}>다음 맞춰야 할 줄</Button></div>
   </div> : <p className="pt-3 text-sm text-slate-500">타임라인에서 블록을 선택하세요.</p>
   const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><p>{lyricsStatus(song)}</p><AlignmentNotice issue={song.alignment_issues} />{song.last_alignment_log && !song.alignment_issues?.log_path && <Button size="small" variant="secondary" appearance="outlined" onClick={() => void openLog()}>정렬 기록 열기</Button>}{logError && <p role="alert">{logError}</p>}<Button size="small" disabled={busy} onClick={() => void openLyrics()}>가사 편집</Button><h3 className="font-semibold">맞춰야 할 줄</h3>{needsAttention.length ? <ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><button type="button" className="text-left text-indigo-700 underline" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</button></li>)}</ul> : <p className="text-slate-500">맞춰야 할 줄이 없습니다.</p>}</div>
+  const screenPanel = <div className="space-y-3 pt-3 text-sm">
+    <p>미리보기용 설정이며 저장되지 않습니다. 내보낼 때 내보내기 창에서 같은 값을 고르세요.</p>
+    <label className="block">해상도 <select aria-label="미리보기 해상도" value={screen.resolution} onChange={(event) => setScreen({ ...screen, resolution: event.target.value === '1920x1080' ? '1920x1080' : '1280x720' })} className="w-full rounded border p-1"><option value="1280x720">1280×720</option><option value="1920x1080">1920×1080</option></select></label>
+    <label className="block">배경 <select aria-label="미리보기 배경" value={screen.background} onChange={(event) => { const value = event.target.value; if (value === 'source' || value === 'image' || value === 'solid') setScreen({ ...screen, background: value }) }} className="w-full rounded border p-1">{song.source.video && <option value="source">원본 영상</option>}{song.background && <option value="image">배경 이미지</option>}<option value="solid">단색</option></select></label>
+    <label className="flex items-center gap-2"><input type="checkbox" checked={screen.box} onChange={(event) => setScreen({ ...screen, box: event.target.checked })} />자막 박스</label>
+    <label className="block">박스 불투명도 <BoxOpacityInput value={opacityDraft} disabled={!screen.box} onDraft={setOpacityDraft} onCommit={(value) => { const number = Number(value); if (value.trim() && Number.isInteger(number) && number >= 10 && number <= 100) { setScreen({ ...screen, boxOpacity: number }); setOpacityDraft(String(number)) } else setOpacityDraft(String(screen.boxOpacity)) }} /> %</label>
+  </div>
   const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 w-[min(360px,90vw)] overflow-y-auto border-l bg-white p-4 shadow-xl' : 'w-80 shrink-0 overflow-y-auto border-l bg-white p-4'}>
     {drawerMode && <Button size="small" variant="secondary" appearance="outlined" onClick={() => { setDrawer(false); settingsButton.current?.focus() }}>설정 닫기</Button>}
-    <Tabs aria-label="인스펙터" value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }]} />
+    <Tabs aria-label="인스펙터" value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: screenPanel }]} />
   </aside>
   return <div hidden={!visible} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900">
     {dialog}
@@ -317,7 +343,7 @@ export function EditorScreen({ api, song, visible, busy, initialIndex, reloadKey
     <div className={`relative flex min-h-0 ${monitorOpen ? 'flex-1' : 'shrink-0'}`}>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {monitorOpen && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
-          <div aria-label="영상 모니터 자리" className="flex aspect-video h-full min-h-40 max-h-[337.5px] w-auto max-w-full items-center justify-center rounded bg-slate-900 text-sm text-white">영상 미리보기는 다음 단계에서</div>
+          {visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} audio={audio} playing={playing} position={position} reloadKey={reloadKey} fontCache={fontCache} proxyFailed={proxyStartFailed || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled'))} onRetryProxy={() => { if (onStartProxy) void onStartProxy().then((started) => setProxyStartFailed(!started)) }} />}
         </div>}
         <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><Button size="small" variant="secondary" appearance="outlined" disabled={!monitorOpen && !monitorFits} onClick={() => { setDrawer(false); setMonitorOverride(!monitorOpen) }}>{monitorOpen ? '모니터 접기' : '모니터 펼치기'}</Button>{!monitorOpen && !monitorFits && <span className="text-xs text-slate-600">공간이 부족해 펼칠 수 없습니다.</span>}<Button size="small" onClick={() => void playAll()}>{playing && !repeating ? '⏸ 일시 정지' : '▶ 곡 전체 재생'}</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!block} aria-pressed={repeating} onClick={() => void repeat()}>{repeating ? '블록 반복 중지' : '블록 반복'}</Button><span>{formatTime(position)} / {formatTime(duration)}</span><label>재생 음원 <select aria-label="재생 음원" value={kind} onChange={(event) => selectAudio(event.target.value === 'vocals' ? 'vocals' : 'mix')} className="rounded border p-1"><option value="mix">원곡</option><option value="vocals">보컬</option></select></label></div>
         <audio ref={audio} src={api.audioUrl(song.id, kind)} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setRepeating(false) }} onTimeUpdate={(event) => { if (repeating && block && event.currentTarget.currentTime >= block.hide) event.currentTarget.currentTime = block.show; setPosition(event.currentTarget.currentTime) }} onLoadedMetadata={(event) => { const previous = resume.current; if (previous) { event.currentTarget.currentTime = previous.position; resume.current = null; if (previous.playing) void event.currentTarget.play().catch(() => setError('오디오를 재생하지 못했습니다.')) } }} />

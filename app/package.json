@@ -34,6 +34,7 @@
     "electron-vite": "^6.0.0",
     "eslint": "^10.14.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "jassub": "2.5.34",
     "lucide-react": "^1.17.0",
     "motion": "^14.13.0",
     "react": "^19.3.1",

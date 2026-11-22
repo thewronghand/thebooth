@@ -20,6 +20,7 @@ dependencies = [
     "librosa>=1.0.0,<1.1",  # RMVPE mel 필터 — 바뀌면 음표가 조용히 달라진다
     "stable-ts==2.19.1",
     "openai-whisper==20250625",  # 정렬 헤드 복원에 비공개 _ALIGNMENT_HEADS를 사용
+    "fonttools==4.68.0",
 ]
 
 [project.scripts]

@@ -47,6 +47,19 @@ describe('작업 이벤트 연결', () => {
     second()
   })
 
+  it('미리보기 영상 사본(proxy) 작업 이벤트도 진행 상황으로 읽는다', () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const unsubscribe = subscribeJobStream(base, token, job, () => {})
+    const source = FakeEventSource.instances[0]
+    source.onopen?.()
+    source.emit('status', snapshot({ kind: 'proxy', status: 'running', stage: 'proxy', progress: 0.4 }), '1')
+    const state = getJobStreamState(base, token, job)
+    expect(state.error).toBeNull()
+    expect(state.snapshot?.progress).toBe(0.4)
+    expect(source.close).not.toHaveBeenCalled()
+    unsubscribe()
+  })
+
   it.each(['done', 'failed', 'cancelled'] as const)('첫 스냅샷이 %s이면 종료 이벤트를 기다리지 않고 연결을 닫는다', (status) => {
     vi.stubGlobal('EventSource', FakeEventSource)
     const unsubscribe = subscribeJobStream(base, token, job, () => {})

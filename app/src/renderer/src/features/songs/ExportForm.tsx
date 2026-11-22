@@ -12,7 +12,7 @@ const GENDER_OPTIONS: SelectOption[] = [
   { value: 'none', label: '전환 없음' }, { value: 'm2f', label: '남→여 +5' }, { value: 'f2m', label: '여→남 -5' }
 ]
 
-export function ExportForm({ api, song, setSong, models, busy, onPrepare, onExport, value: form, onChange: setForm }: { api: Api; song: Song; setSong: (song: Song) => void; models: Model[] | null; busy: boolean; onPrepare: () => void; onExport: (form: ExportSettings) => void; value: ExportSettings; onChange: Dispatch<SetStateAction<ExportSettings>> }) {
+export function ExportForm({ api, song, setSong, models, busy, exportBlocked = false, onPrepare, onExport, value: form, onChange: setForm }: { api: Api; song: Song; setSong: (song: Song) => void; models: Model[] | null; busy: boolean; exportBlocked?: boolean; onPrepare: () => void; onExport: (form: ExportSettings) => void; value: ExportSettings; onChange: Dispatch<SetStateAction<ExportSettings>> }) {
   const [opacityText, setOpacityText] = useState(() => String(form.box_opacity))
   const [key, setKey] = useState(0)
   const [gender, setGender] = useState<Gender>(null)
@@ -97,6 +97,6 @@ export function ExportForm({ api, song, setSong, models, busy, onPrepare, onExpo
     <p className="text-xs text-slate-500">파일 이름은 자동으로 정하며, 같은 이름이 있으면 번호를 붙입니다.</p>
     {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
     {problem && <p className="text-sm text-slate-600">{problem}</p>}
-    <Button type="button" disabled={busy || backgroundPending || Boolean(problem)} onClick={() => onExport(exportRequest(effectiveForm))}>내보내기</Button>
+    <Button type="button" disabled={busy || exportBlocked || backgroundPending || Boolean(problem)} onClick={() => onExport(exportRequest(effectiveForm))}>내보내기</Button>
   </section>
 }

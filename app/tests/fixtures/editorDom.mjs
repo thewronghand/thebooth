@@ -22,6 +22,8 @@ void app.whenReady().then(async () => {
   const stability = await window.webContents.executeJavaScript('window.editorStability()')
   window.setContentSize(1100, 760)
   const wide = await window.webContents.executeJavaScript('window.editorWide()')
+  window.setContentSize(1600, 1100)
+  const large = await window.webContents.executeJavaScript('window.editorLarge()')
   window.setContentSize(720, 520)
   const compact = await window.webContents.executeJavaScript('window.editorCompact()')
   const heights = []
@@ -54,6 +56,6 @@ void app.whenReady().then(async () => {
   const end = await drag('end', 8)
   window.webContents.debugger.detach()
   const narrow = await window.webContents.executeJavaScript('window.editorNarrowFinish()')
-  console.log(JSON.stringify({ stability, threshold: high, wide, compact, heights, narrowLayout, jitter, body, start, end, narrow }))
+  console.log(JSON.stringify({ stability, threshold: high, wide, large, compact, heights, narrowLayout, jitter, body, start, end, narrow }))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

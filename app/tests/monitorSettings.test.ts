@@ -1,0 +1,36 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { initialMonitorSettings, selectedBackground } from '@/features/editor/monitorSettings'
+import { createApi, type Song } from '@/lib/api'
+
+const song = { source: { video: false }, background: null, export_defaults: null } as unknown as Song
+
+describe('미리보기 화면 설정', () => {
+  it.each([
+    [null, false, false, 'solid'], [null, false, true, 'image'], [null, true, false, 'source'],
+    [null, true, true, 'source'], ['image', true, true, 'image'], ['solid', true, true, 'solid'],
+    ['source', true, true, 'source']
+  ] as const)('서버와 같은 배경 기본값: %s %s %s', (choice, video, image, result) => {
+    expect(selectedBackground(choice, video, image)).toBe(result)
+  })
+  it('없는 원본은 선택하지 않고 기본 박스는 배경에 따른다', () => {
+    expect(() => selectedBackground('source', false, false)).toThrow()
+    expect(() => selectedBackground('image', true, false)).toThrow()
+    expect(initialMonitorSettings(song)).toMatchObject({ background: 'solid', box: false, boxOpacity: 60, resolution: '1280x720' })
+    expect(initialMonitorSettings({ ...song, source: { ...song.source, video: true } })).toMatchObject({ background: 'source', box: true })
+    expect(initialMonitorSettings({ ...song, background: { filename: 'x', original_name: 'x' } })).toMatchObject({ background: 'image', box: true })
+  })
+  it('CSP는 지정한 두 항목만 추가하고 개발 치환도 wasm 옵션을 보존한다', () => {
+    const html = readFileSync('src/renderer/index.html', 'utf8')
+    const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1]
+    expect(csp).toBe("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src http://127.0.0.1:*; media-src http://127.0.0.1:*; img-src 'self' data: http://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-src 'none'")
+    const config = readFileSync('electron.vite.config.ts', 'utf8')
+    expect(config).toContain('html.replace("script-src \'self\'", "script-src \'self\' \'unsafe-inline\'")')
+    expect(csp?.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")).toContain("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'")
+  })
+  it('미디어 URL은 쿼리 토큰을 포함한다', () => {
+    const api = createApi({ baseUrl: 'http://127.0.0.1:8765', token: 'secret' })
+    expect(api.previewVideoUrl('abc')).toBe('http://127.0.0.1:8765/songs/abc/preview/video?token=secret')
+    expect(api.previewBackgroundUrl('abc')).toBe('http://127.0.0.1:8765/songs/abc/preview/background?token=secret')
+  })
+})
