@@ -74,16 +74,38 @@ def test_escapes_ass_control_characters(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("platform", "expected"),
     [
-        ("darwin", ("Hiragino Sans", "Apple SD Gothic Neo")),
-        ("win32", ("Yu Gothic", "Malgun Gothic")),
-        ("linux", ("Noto Sans CJK JP", "Noto Sans CJK KR")),
+        ("darwin", ("Hiragino Sans W7", "Hiragino Sans W4", "Apple SD Gothic Neo")),
+        ("win32", ("Yu Gothic", "Yu Gothic", "Malgun Gothic")),
+        ("linux", ("Noto Sans CJK JP", "Noto Sans CJK JP", "Noto Sans CJK KR")),
     ],
 )
 def test_os_fonts(
-    monkeypatch: pytest.MonkeyPatch, platform: str, expected: tuple[str, str]
+    monkeypatch: pytest.MonkeyPatch, platform: str, expected: tuple[str, str, str]
 ) -> None:
     monkeypatch.setattr(sys, "platform", platform)
     assert subtitles.fonts() == expected
+
+
+def test_mac_styles_use_family_names_for_bold_box_and_korean(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 미리보기 libass가 메모리 글꼴을 name ID 1로 찾으므로 JP는 W7, BOX는 W4 family 이름이어야 한다.
+    monkeypatch.setattr(sys, "platform", "darwin")
+    path = tmp_path / "lyrics.txt"
+    path.write_text("あい\n", encoding="utf-8")
+    _, units = lyrics.load(path)
+    result = subtitles.generate(units, [[Word("あい", 2.0, 3.0, 1)]], box=True)
+    styles = {
+        line.split(",", 1)[0].removeprefix("Style: "): line.split(",")[1]
+        for line in result.splitlines()
+        if line.startswith("Style: ")
+    }
+    assert styles == {
+        "JP": "Hiragino Sans W7",
+        "PRON": "Apple SD Gothic Neo",
+        "TRANS": "Apple SD Gothic Neo",
+        "BOX": "Hiragino Sans W4",
+    }
 
 
 @pytest.mark.parametrize("aligned", ["あ", "あいえ", "あう"])

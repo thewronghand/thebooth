@@ -40,7 +40,9 @@ def events(text: str, style: str) -> list[str]:
 
 
 def test_golden_default_and_1080_proportions(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(subtitles, "fonts", lambda: ("Hiragino Sans", "Apple SD Gothic Neo"))
+    monkeypatch.setattr(
+        subtitles, "fonts", lambda: ("Hiragino Sans", "Hiragino Sans", "Apple SD Gothic Neo")
+    )
     units, alignment = sample()
     original = subtitles.generate(units, alignment)
     assert hashlib.sha256(original.encode()).hexdigest() == (
@@ -980,7 +982,9 @@ def test_missing_playres_compatibility_opacity_warning_and_box_font(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     units, aligned = sample()
-    monkeypatch.setattr(subtitles, "fonts", lambda: ("Synthetic JP", "Synthetic KR"))
+    monkeypatch.setattr(
+        subtitles, "fonts", lambda: ("Synthetic JP", "Synthetic BOX", "Synthetic KR")
+    )
     content = subtitles.generate(units, aligned)
     without = re.sub(r"(?m)^PlayRes[XY]:.*\n", "", content)
     ass, sound, image = (tmp_path / name for name in ("edit.ass", "sound.wav", "image.png"))
@@ -1009,7 +1013,7 @@ def test_missing_playres_compatibility_opacity_warning_and_box_font(
     )
     assert result.exit_code == 0 and "--box-opacity는 적용되지 않습니다" in result.output
     normal = subtitles.configure_edited_ass(content, "1280x720", True, 60)
-    assert "Style: BOX,Synthetic JP," in normal
+    assert "Style: BOX,Synthetic BOX," in normal
     for missing in ("X", "Y"):
         partial = re.sub(rf"(?m)^PlayRes{missing}:.*\n", "", content)
         ass.write_text(partial, encoding="utf-8")
