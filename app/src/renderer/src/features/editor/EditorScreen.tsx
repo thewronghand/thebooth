@@ -13,6 +13,8 @@ import { Timeline } from './Timeline'
 import { Monitor } from './Monitor'
 import { initialMonitorSettings } from './monitorSettings'
 import { SubtitleFontCache } from './subtitleRenderer'
+import { Mixer } from './Mixer'
+import { useMixer } from './useMixer'
 
 interface Props {
   api: Api
@@ -116,7 +118,6 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
   const [drawer, setDrawer] = useState(false)
   const [lyricsOpen, setLyricsOpen] = useState(false)
   const [lyricsDirty, setLyricsDirty] = useState(false)
-  const [kind, setKind] = useState<'mix' | 'vocals'>('mix')
   const [position, setPosition] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [repeating, setRepeating] = useState(false)
@@ -127,15 +128,14 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
   const [logError, setLogError] = useState<string | null>(null)
   const [timingLoad, setTimingLoad] = useState<{ key: string; api: Api; status: 'ready' | 'error' } | null>(null)
   const [waveLoad, setWaveLoad] = useState<{ key: string; api: Api; status: 'ready' | 'error' } | null>(null)
-  const audio = useRef<HTMLAudioElement>(null)
   const drawerRef = useRef<HTMLElement>(null)
   const settingsButton = useRef<HTMLButtonElement>(null)
-  const resume = useRef<{ position: number; playing: boolean } | null>(null)
   const request = useRef(false)
   const saveRequest = useRef(false)
   const timingSequence = useRef(0)
   const headerRef = useRef<HTMLElement>(null)
   const controlsRef = useRef<HTMLDivElement>(null)
+  const mixerRef = useRef<HTMLDivElement>(null)
   const timelineRef = useRef<HTMLDivElement>(null)
   const proxyAttempted = useRef(false)
   const workCycle = song.job && song.job.kind !== 'proxy' ? song.job.job_id : song.last_job?.id ?? ''
@@ -162,6 +162,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
   const problemBlockExists = firstProblem ? rows.some((row) => row.index === firstProblem.index) : false
   const emptyState = !song.has_lyrics ? 'no-lyrics' : song.status.alignment !== 'ready' ? 'needs-alignment' : timingStatus === 'ready' ? 'empty' : timingStatus
   const duration = activeWaveform?.duration ?? 0
+  const { audio: mixerAudio, clock: mixerClock, mixer } = useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block, onSaved })
 
   useEffect(() => { cancelConfirmation() }, [api, song.id, song.has_lyrics, song.lyrics_revision, song.status.alignment, busy, visible, drafts, rows, selected, lyricsOpen, lyricsDirty, cancelConfirmation])
   useEffect(() => {
@@ -171,7 +172,6 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTab('lyrics'); if (drawerMode) setDrawer(true)
   }, [focusLyricsToken, drawerMode])
-  useEffect(() => { if (!visible) audio.current?.pause() }, [visible])
   useEffect(() => {
     if (proxyCycle.current !== workCycle) { proxyCycle.current = workCycle; proxyAttempted.current = false; retryAfterWork.current = true }
     if (song.job?.kind === 'proxy') { proxyAttempted.current = true; retryAfterWork.current = false; return }
@@ -216,36 +216,20 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
     return () => { if (timingSequence.current === sequence) timingSequence.current += 1 }
   }, [api, song.id, song.has_lyrics, song.status.alignment, busy, timingKey])
   useEffect(() => {
-    const header = headerRef.current; const controls = controlsRef.current; const timeline = timelineRef.current
-    if (!header || !controls || !timeline) return
+    const header = headerRef.current; const controls = controlsRef.current; const timeline = timelineRef.current; const mixerElement = mixerRef.current
+    if (!header || !controls || !timeline || !mixerElement) return
     const measure = () => {
       const detail = timeline.querySelector<HTMLElement>('[aria-label="상세 타임라인"]')
       const overhead = timeline.getBoundingClientRect().height - (detail?.getBoundingClientRect().height ?? 0)
-      const required = header.getBoundingClientRect().height + controls.getBoundingClientRect().height + overhead + (shortHeight ? 80 : 112) + 176
+      const required = header.getBoundingClientRect().height + controls.getBoundingClientRect().height + mixerElement.getBoundingClientRect().height + overhead + (shortHeight ? 80 : 112) + 176
       setMonitorFits(window.innerHeight >= required)
     }
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-    observer?.observe(header); observer?.observe(controls); observer?.observe(timeline)
+    observer?.observe(header); observer?.observe(controls); observer?.observe(timeline); observer?.observe(mixerElement)
     window.addEventListener('resize', measure)
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
   }, [waveform, shortHeight])
-  useEffect(() => {
-    if (!playing || !visible) return
-    let frame = 0
-    const tick = () => {
-      const player = audio.current
-      if (player) {
-        if (repeating && block && player.currentTime >= block.hide) player.currentTime = block.show
-        setPosition(player.currentTime)
-      }
-      if (!document.hidden) frame = window.requestAnimationFrame(tick)
-    }
-    const visibility = () => { window.cancelAnimationFrame(frame); if (!document.hidden) frame = window.requestAnimationFrame(tick) }
-    if (!document.hidden) frame = window.requestAnimationFrame(tick)
-    document.addEventListener('visibilitychange', visibility)
-    return () => { window.cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', visibility) }
-  }, [playing, repeating, block, visible])
 
   function choose(index: number, openInspector = true): void { setSelected(index); if (openInspector) setSelectionVersion((previous) => previous + 1); setTab('block'); if (drawerMode && openInspector) setDrawer(true) }
   function update(next: TimingBlock): void {
@@ -275,11 +259,11 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
     request.current = true
     try {
       if (dirtyCount && !await confirm({ title: '편집기 닫기', message: '저장하지 않은 타이밍을 버리고 목록으로 돌아갈까요?', action: '버리고 이동' })) return
-      audio.current?.pause(); onBack()
+      mixer.pause(); onBack()
     } finally { request.current = false }
   }
   async function openAction(action: 'make' | 'export'): Promise<void> {
-    if (!visible || screenRequest.current || titleRequest.current || (busy && !(action === 'export' && song.job?.kind === 'export')) || request.current || saveRequest.current) return
+    if (!visible || mixer.guideSaving || screenRequest.current || titleRequest.current || (busy && !(action === 'export' && song.job?.kind === 'export')) || request.current || saveRequest.current) return
     request.current = true
     try {
       if (dirtyCount && !await confirm(action === 'export' ? { title: '내보내기', message: '저장하지 않은 타이밍은 내보내기에 반영되지 않습니다. 계속할까요?', action: '계속' } : { title: '다시 만들기', message: '저장하지 않은 타이밍이 있습니다. 다시 만들기를 열까요?', action: '열기' })) return
@@ -377,27 +361,6 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
       setError(errorMessage(reason, '타이밍을 저장하지 못했습니다.'))
     } finally { saveRequest.current = false; setPending(false) }
   }
-  async function playAll(): Promise<void> {
-    const player = audio.current
-    if (!player) return
-    setRepeating(false)
-    if (playing && !repeating) { player.pause(); return }
-    try { await player.play() } catch { setError('오디오를 재생하지 못했습니다.') }
-  }
-  async function repeat(): Promise<void> {
-    const player = audio.current
-    if (!player || !block) return
-    if (repeating) { setRepeating(false); player.pause(); return }
-    player.currentTime = block.show; setPosition(block.show); setRepeating(true)
-    try { await player.play() } catch { setRepeating(false); setError('오디오를 재생하지 못했습니다.') }
-  }
-  function selectAudio(next: 'mix' | 'vocals'): void {
-    if (next === kind) return
-    const player = audio.current
-    resume.current = { position: player?.currentTime ?? position, playing }
-    player?.pause(); setKind(next)
-  }
-  function seek(time: number): void { if (audio.current) audio.current.currentTime = time; setPosition(time) }
   async function openLog(): Promise<void> {
     if (!song.last_alignment_log) return
     try { await window.thebooth.showAlignmentLog(song.last_alignment_log); setLogError(null) }
@@ -446,7 +409,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
       <span className="text-xs text-slate-600">분리 {statusLabel[song.status.separation]} · 음표 {statusLabel[song.status.notes]} · 정렬 {statusLabel[song.status.alignment]}</span>
       {jobProgress}
       {onOpenMake && <Button size="small" variant="secondary" appearance="outlined" disabled={busy || screenPending || titlePending} onClick={() => void openAction('make')}>다시 만들기</Button>}
-      {onOpenExport && <IconAction label="내보내기" icon="export" disabled={screenPending || titlePending || (busy && song.job?.kind !== 'export') || Boolean(exportDisabledReason(song))} reason={screenPending || titlePending ? '설정을 저장하는 중입니다.' : busy && song.job?.kind !== 'export' ? '작업이 끝난 뒤 내보낼 수 있습니다.' : exportDisabledReason(song)} onClick={() => void openAction('export')} />}
+      {onOpenExport && <IconAction label="내보내기" icon="export" disabled={mixer.guideSaving || screenPending || titlePending || (busy && song.job?.kind !== 'export') || Boolean(exportDisabledReason(song))} reason={mixer.guideSaving || screenPending || titlePending ? '설정을 저장하는 중입니다.' : busy && song.job?.kind !== 'export' ? '작업이 끝난 뒤 내보낼 수 있습니다.' : exportDisabledReason(song)} onClick={() => void openAction('export')} />}
       <span className="text-xs">저장 안 한 블록 {dirtyCount}개</span>
       <Button size="small" disabled={!dirtyCount || busy || pending} onClick={() => void save()}>저장</Button>
       <Button size="small" variant="secondary" appearance="outlined" disabled={!dirtyCount || pending} onClick={() => void discard()}>모두 되돌리기</Button>
@@ -460,15 +423,16 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
     <div className={`relative flex min-h-0 ${monitorOpen ? 'flex-1' : 'shrink-0'}`}>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {monitorOpen && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
-          {song.status.separation !== 'ready' ? <p className="text-sm text-slate-500">만들면 여기에 미리보기가 보입니다.</p> : visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} audio={audio} playing={playing} position={position} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />}
+          {song.status.separation !== 'ready' ? <p className="text-sm text-slate-500">만들면 여기에 미리보기가 보입니다.</p> : visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} audio={mixerClock} playing={playing} position={position} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />}
         </div>}
-        <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><Button size="small" variant="secondary" appearance="outlined" disabled={!monitorOpen && !monitorFits} onClick={() => { setDrawer(false); setMonitorOverride(!monitorOpen) }}>{monitorOpen ? '모니터 접기' : '모니터 펼치기'}</Button>{!monitorOpen && !monitorFits && <span className="text-xs text-slate-600">공간이 부족해 펼칠 수 없습니다.</span>}<Button size="small" onClick={() => void playAll()}>{playing && !repeating ? '⏸ 일시 정지' : '▶ 곡 전체 재생'}</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!block} aria-pressed={repeating} onClick={() => void repeat()}>{repeating ? '블록 반복 중지' : '블록 반복'}</Button><span>{formatTime(position)} / {formatTime(duration)}</span><label>재생 음원 <select aria-label="재생 음원" value={kind} onChange={(event) => selectAudio(event.target.value === 'vocals' ? 'vocals' : 'mix')} className="rounded border p-1"><option value="mix">원곡</option><option value="vocals">보컬</option></select></label></div>
-        <audio ref={audio} src={api.audioUrl(song.id, kind)} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setRepeating(false) }} onTimeUpdate={(event) => { if (repeating && block && event.currentTarget.currentTime >= block.hide) event.currentTarget.currentTime = block.show; setPosition(event.currentTarget.currentTime) }} onLoadedMetadata={(event) => { const previous = resume.current; if (previous) { event.currentTarget.currentTime = previous.position; resume.current = null; if (previous.playing) void event.currentTarget.play().catch(() => setError('오디오를 재생하지 못했습니다.')) } }} />
+        <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><Button size="small" variant="secondary" appearance="outlined" disabled={!monitorOpen && !monitorFits} onClick={() => { setDrawer(false); setMonitorOverride(!monitorOpen) }}>{monitorOpen ? '모니터 접기' : '모니터 펼치기'}</Button>{!monitorOpen && !monitorFits && <span className="text-xs text-slate-600">공간이 부족해 펼칠 수 없습니다.</span>}<Button size="small" disabled={mixer.mode === 'mix' && (mixer.load !== 'ready' || mixer.reduction === null)} onClick={() => void mixer.playAll()}>{playing && !repeating ? '⏸ 일시 정지' : '▶ 곡 전체 재생'}</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!block || (mixer.mode === 'mix' && (mixer.load !== 'ready' || mixer.reduction === null))} aria-pressed={repeating} onClick={() => void mixer.repeat()}>{repeating ? '블록 반복 중지' : '블록 반복'}</Button><span>{formatTime(position)} / {formatTime(duration)}</span></div>
+        <div ref={mixerRef}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} /></div>
+        <audio ref={mixerAudio} src={api.audioUrl(song.id, 'mix')} preload="metadata" onPlay={() => mixer.audioPlay()} onPause={() => mixer.audioPause()} onEnded={() => mixer.audioEnd()} onTimeUpdate={(event) => mixer.audioTime(event.currentTarget.currentTime)} />
       </div>
       {!drawerMode && inspector}{drawerMode && drawer && inspector}
     </div>
     <div ref={timelineRef} className={`flex min-h-0 flex-col ${monitorOpen ? 'shrink-0' : 'flex-1'}`}>
-      {activeWaveform ? <Timeline key={activeWaveform.duration} api={api} songId={song.id} waveform={activeWaveform} blocks={blocks} selected={selected} selectionVersion={selectionVersion} editable={!pending} busy={busy} emptyState={emptyState} resetIndices={resetIndices} drafts={drafts} compact={shortHeight ? 'short' : 'normal'} fill={!monitorOpen} problems={problems} position={position} playing={playing && !repeating} onSelect={choose} onChange={update} onSeek={seek} onAddLyrics={() => void openLyrics()} onShowLyrics={() => { setTab('lyrics'); if (drawerMode) setDrawer(true) }} /> : <section aria-label="타임라인" className="shrink-0 bg-white p-4 text-sm" role="status">{song.status.separation !== 'ready' ? '만들면 여기에 파형이 보입니다.' : waveStatus === 'error' ? '파형을 불러오지 못했습니다.' : '파형을 불러오는 중…'}</section>}
+      {activeWaveform ? <Timeline key={activeWaveform.duration} api={api} songId={song.id} waveform={activeWaveform} blocks={blocks} selected={selected} selectionVersion={selectionVersion} editable={!pending} busy={busy} emptyState={emptyState} resetIndices={resetIndices} drafts={drafts} compact={shortHeight ? 'short' : 'normal'} fill={!monitorOpen} problems={problems} position={position} playing={playing && !repeating} onSelect={choose} onChange={update} onSeek={(time) => mixer.seek(time)} onAddLyrics={() => void openLyrics()} onShowLyrics={() => { setTab('lyrics'); if (drawerMode) setDrawer(true) }} /> : <section aria-label="타임라인" className="shrink-0 bg-white p-4 text-sm" role="status">{song.status.separation !== 'ready' ? '만들면 여기에 파형이 보입니다.' : waveStatus === 'error' ? '파형을 불러오지 못했습니다.' : '파형을 불러오는 중…'}</section>}
     </div>
     <Modal isOpen={lyricsOpen && visible} onClose={() => void closeLyrics()} title="가사 편집" widthPx={960} footer={<div className="flex justify-end border-t p-4"><Button variant="secondary" appearance="outlined" onClick={() => void closeLyrics()}>닫기</Button></div>}>
       {jobError && <p role="alert" className="rounded bg-rose-50 p-3 text-sm text-rose-700">{jobError}</p>}

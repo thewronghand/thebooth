@@ -91,18 +91,20 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
 }, 15000)
 
 interface Rect { top: number; bottom: number; height: number; width: number }
-interface Layout { monitor: Rect | null; header: Rect; controls: Rect; timeline: Rect; minimap: Rect; detail: Rect }
+interface Layout { monitor: Rect | null; header: Rect; controls: Rect; mixer: Rect; mixerOverflow: boolean; timeline: Rect; minimap: Rect; detail: Rect }
 interface PointerState { start: number; end: number; captures: number; captureActive: boolean; pointerTarget: string; drawer: boolean; dirty: boolean }
 interface Drag { down: PointerState; moved: PointerState; up: PointerState }
 
 function expectSeparated(layout: Layout): void {
   if (layout.monitor) expect(layout.monitor.bottom).toBeLessThanOrEqual(layout.controls.top + 0.1)
-  expect(layout.controls.bottom).toBeLessThanOrEqual(layout.timeline.top + 0.1)
+  expect(layout.controls.bottom).toBeLessThanOrEqual(layout.mixer.top + 0.1)
+  expect(layout.mixer.bottom).toBeLessThanOrEqual(layout.timeline.top + 0.1)
+  expect(layout.mixerOverflow).toBe(false)
 }
 
 function expectCollapsed(layout: Layout): void {
   expectSeparated(layout)
   expect(layout.controls.top - layout.header.bottom).toBeLessThanOrEqual(8)
-  expect(layout.timeline.top - layout.controls.bottom).toBeLessThanOrEqual(8)
+  expect(layout.timeline.top - layout.mixer.bottom).toBeLessThanOrEqual(8)
   expect(layout.detail.height).toBeGreaterThanOrEqual(80)
 }
