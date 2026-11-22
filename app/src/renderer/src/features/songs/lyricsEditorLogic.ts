@@ -1,4 +1,4 @@
-import type { LyricsBlock, LyricsEditorState, LyricsFormat, ParsedLyrics, TimedCharacter } from '@/lib/api'
+import type { LyricsBlock, LyricsEditorState, LyricsFormat, ParsedLyrics } from '@/lib/api'
 
 export interface RubyChoice { selected: number[]; confirmed: boolean[] }
 
@@ -34,36 +34,4 @@ export function syllablesMatch(block: LyricsBlock, choice: RubyChoice): boolean 
 
 export function saveBody(text: string, language: string, choices: RubyChoice[], ruby = false, format: LyricsFormat = 'auto'): LyricsEditorState {
   return { text, language, ruby, format, blocks: choices.map((choice) => ({ ruby: choice.selected })) }
-}
-
-// 루비 확인 단계는 사용자가 루비 처리를 켠 일본어 세 줄 형식에서만 거친다
-export function nextStep(step: number, rubyStep: boolean, valid: boolean, timingReady: boolean): number {
-  if (step === 0 && valid) return rubyStep ? 1 : timingReady ? 2 : 0
-  if (step === 1 && timingReady) return 2
-  return step
-}
-
-export function moveBoundary(chars: TimedCharacter[], index: number, edge: 'start' | 'end', time: number, show: number, hide: number): TimedCharacter[] {
-  if (!Number.isFinite(time) || !chars[index]) return chars
-  const result = chars.map((char) => ({ ...char }))
-  const current = result[index]
-  const minimum = 0.02
-  if (edge === 'start') {
-    const previous = result[index - 1]
-    const shared = previous && Math.abs(previous.end - current.start) < 1e-7
-    const lower = shared ? previous.start + minimum : previous?.end ?? show
-    const upper = current.end - minimum
-    if (lower > upper) return chars
-    current.start = Math.max(lower, Math.min(upper, time))
-    if (shared) previous.end = current.start
-  } else {
-    const next = result[index + 1]
-    const shared = next && Math.abs(next.start - current.end) < 1e-7
-    const lower = current.start + minimum
-    const upper = shared ? next.end - minimum : next?.start ?? hide
-    if (lower > upper) return chars
-    current.end = Math.max(lower, Math.min(upper, time))
-    if (shared) next.start = current.end
-  }
-  return result
 }

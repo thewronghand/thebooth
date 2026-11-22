@@ -9,6 +9,7 @@ vi.mock('@/features/editor/subtitleRenderer', () => ({ createSubtitleRenderer: m
 import { Monitor } from '@/features/editor/Monitor'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SubtitleFontCache } from '@/features/editor/subtitleRenderer'
+import { snapshot } from './fixtures'
 
 const song = { id: '20261113-abcdef', title: '시험', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.mp4', original_name: 'source.mp4', sha256: 'x', size: 1, video: true }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null, preview_video: 'ready' } as Song
 const settings = { background: 'source' as const, resolution: '1280x720' as const, box: true, boxOpacity: 60 }
@@ -243,4 +244,56 @@ it('이미 진행 중인 사본을 취소하면 같은 편집기에서 자동으
   current = { ...current, job: null, last_proxy_job: { id: 'p', kind: 'proxy', status: 'cancelled' } as Song['last_proxy_job'] }
   parent.rerender(); await parent.flush()
   expect(start).not.toHaveBeenCalled()
+})
+
+it('첫 영상 만들기 모달 뒤에서는 사본을 시작하지 않고 준비된 사본이 옛 취소보다 우선한다', async () => {
+  const start = vi.fn().mockResolvedValue(true)
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  let current: Song = { ...song, has_lyrics: false, preview_video: 'none', status: { separation: 'none', notes: 'none', alignment: 'none' } }
+  let makeOpen = true; let busy = false
+  parent = new HookHarness(() => EditorScreen({ api, song: current, visible: true, busy, makeOpen, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
+  await parent.flush(); expect(start).not.toHaveBeenCalled()
+  current = { ...current, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, job: { job_id: 'make-1', kind: 'make', status: 'running' } }; busy = true
+  parent.rerender(); await parent.flush(); expect(start).not.toHaveBeenCalled()
+  current = { ...current, job: null, preview_video: 'ready', last_job: snapshot({ id: 'make-1', status: 'done' }), last_proxy_job: snapshot({ id: 'old', kind: 'proxy', status: 'cancelled' }) }; busy = false; makeOpen = false
+  parent.rerender(); await parent.flush(); expect(start).not.toHaveBeenCalled()
+  expect(element(parent.tree, (item) => item.type === Monitor).props.proxyFailed).toBe(false)
+})
+
+it.each(['make', 'export'] as const)('%s 작업 뒤 사본이 없으면 이전 시도와 무관하게 한 번 시작한다', async (kind) => {
+  const start = vi.fn().mockResolvedValue(true)
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  let current: Song = { ...song, preview_video: 'none' }; let makeOpen = false; let busy = false
+  parent = new HookHarness(() => EditorScreen({ api, song: current, visible: true, busy, makeOpen, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
+  await parent.flush(); expect(start).toHaveBeenCalledTimes(1)
+  current = { ...current, job: { job_id: 'work', kind, status: 'running' }, last_proxy_job: snapshot({ id: 'old', kind: 'proxy', status: 'failed' }) }; busy = true; makeOpen = kind === 'make'
+  parent.rerender(); await parent.flush(); expect(start).toHaveBeenCalledTimes(1)
+  current = { ...current, job: null, last_job: snapshot({ id: 'work', kind, status: 'done' }) }; busy = false
+  parent.rerender(); await parent.flush()
+  if (kind === 'make') { expect(start).toHaveBeenCalledTimes(1); makeOpen = false; parent.rerender(); await parent.flush() }
+  expect(start).toHaveBeenCalledTimes(2)
+  parent.rerender(); await parent.flush(); expect(start).toHaveBeenCalledTimes(2)
+})
+
+it('이전 사본 시작 응답이 늦게 도착해도 새 작업의 실패 표시를 지우지 않는다', async () => {
+  let finishOld!: (started: boolean) => void
+  const start = vi.fn().mockImplementationOnce(() => new Promise<boolean>((resolve) => { finishOld = resolve })).mockResolvedValueOnce(false)
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  let current: Song = { ...song, preview_video: 'none' }; let busy = false
+  parent = new HookHarness(() => EditorScreen({ api, song: current, visible: true, busy, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
+  await parent.flush()
+  current = { ...current, job: { job_id: 'export', kind: 'export', status: 'running' } }; busy = true; parent.rerender(); await parent.flush()
+  current = { ...current, job: null, last_job: snapshot({ id: 'export', kind: 'export', status: 'done' }) }; busy = false; parent.rerender(); await parent.flush()
+  expect(element(parent.tree, (item) => item.type === Monitor).props.proxyFailed).toBe(true)
+  finishOld(true); await parent.flush()
+  expect(element(parent.tree, (item) => item.type === Monitor).props.proxyFailed).toBe(true)
+})
+
+it.each([true, false])('목록에서 돌아온 뒤 실패한 사본의 작업 선후 관계에 따라 재시도한다 (작업이 나중=%s)', async (workIsNewer) => {
+  const start = vi.fn().mockResolvedValue(true)
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  const early = '2026-11-22T01:00:00.000001+00:00'; const late = '2026-11-22T01:00:00.000002+00:00'
+  const current: Song = { ...song, preview_video: 'none', last_job: snapshot({ id: 'export', kind: 'export', status: 'done', created_at: workIsNewer ? late : early }), last_proxy_job: snapshot({ id: 'proxy', kind: 'proxy', status: 'failed', created_at: workIsNewer ? early : late }) }
+  parent = new HookHarness(() => EditorScreen({ api, song: current, visible: true, busy: false, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
+  await parent.flush(); expect(start).toHaveBeenCalledTimes(workIsNewer ? 1 : 0)
 })

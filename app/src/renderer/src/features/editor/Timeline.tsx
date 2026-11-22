@@ -1,9 +1,8 @@
 import { Button } from '@thewrong/ui'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { moveBoundary } from '@/features/songs/lyricsEditorLogic'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
 import { formatTime } from './timeFormat'
-import { characterRange, moveBlock, resizeBlock, sameSlotIssues, windowAt, type Drafts } from './timelineLogic'
+import { characterRange, moveBlock, moveBoundary, resizeBlock, sameSlotIssues, windowAt, type Drafts } from './timelineLogic'
 
 export type EmptyTimeline = 'no-lyrics' | 'needs-alignment' | 'loading' | 'error' | 'empty'
 

@@ -14,7 +14,6 @@ vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null }) }))
 
 import { useConfirm } from '@/components/useConfirm'
-import { SongDetail } from '@/features/songs/SongDetail'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 
 let server: ViteDevServer
@@ -161,25 +160,6 @@ const song: Song = {
 }
 
 describe('화면에서 열린 확인 창의 ESC', () => {
-  it('곡 상세에서 삭제 확인 중 ESC를 누르면 삭제 API를 호출하지 않는다', async () => {
-    setupWindow()
-    const deleteSong = vi.fn()
-    const api = { getSong: async () => song, deleteSong } as unknown as Api
-    parent = new HookHarness(() => SongDetail({ api, id: song.id, visible: true, onBack: () => {}, onPrepare: () => {}, onDeleted: () => {} }))
-    await parent.flush()
-    const editor = findElement(parent.tree, (item) => typeof item.type === 'function' && item.props.song === song)!
-    host = new HookHarness(() => (editor.type as (props: Record<string, unknown>) => ReactNode)(editor.props))
-    await host.flush()
-    const remove = findElement(host.tree, (item) => item.props.label === '곡 삭제')!
-    ;(remove.props.onClick as () => void)()
-    await host.flush()
-    await mountModal(findElement(host.tree, (item) => item.type === Modal)!)
-    pressEscape()
-    await host.flush()
-    expect(findElement(host.tree, (item) => item.type === Modal)?.props.isOpen).toBe(false)
-    expect(deleteSong).not.toHaveBeenCalled()
-  })
-
   it('가사 지우기 확인 중 ESC를 누르면 저장 API를 호출하지 않는다', async () => {
     setupWindow()
     const saveLyricsEditor = vi.fn()
@@ -188,7 +168,7 @@ describe('화면에서 열린 확인 창의 ESC', () => {
       parseLyrics: async () => ({ blocks: [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }),
       saveLyricsEditor
     } as unknown as Api
-    host = new HookHarness(() => LyricsEditor({ api, song, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+    host = new HookHarness(() => LyricsEditor({ api, song, busy: false, visible: true, onSaved: () => {}, onMake: async () => {} }))
     await host.flush()
     const clear = findElement(host.tree, (item) => item.props.children === '저장된 가사 지우기')!
     ;(clear.props.onClick as () => void)()

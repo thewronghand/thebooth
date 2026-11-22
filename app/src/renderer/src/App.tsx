@@ -2,9 +2,8 @@ import { Button } from '@thewrong/ui'
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from 'react'
 import { PrepareSession } from '@/features/prepare/PrepareSession'
 import { SongList } from '@/features/songs/SongList'
-import { SongDetail } from '@/features/songs/SongDetail'
-import { SongSetupModal } from '@/features/songs/SongSetupModal'
-import { isSourceFile } from '@/features/songs/songSetup'
+import { EditorContainer } from '@/features/editor/EditorContainer'
+import { defaultTitle, isSourceFile, SOURCE_EXTENSIONS } from '@/features/songs/songSetup'
 import { RuntimePanel } from '@/features/prepare/RuntimePanel'
 import { appView, canRebuildRuntime, INITIAL_TAB, type Tab } from '@/features/prepare/appView'
 import { ApiError, createApi } from '@/lib/api'
@@ -79,7 +78,9 @@ function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
 export default function App() {
   const [tab, setTab] = useState<Tab>(INITIAL_TAB)
   const [songId, setSongId] = useState<string | null>(null)
-  const [addSource, setAddSource] = useState<string | null>(null)
+  const [firstMakeSongs, setFirstMakeSongs] = useState<ReadonlySet<string>>(() => new Set())
+  const [addPending, setAddPending] = useState(false)
+  const addRequest = useRef(false)
   const [message, setMessage] = useState<string | null>(null)
   const sidecar = useSidecar()
   const runtime = useRuntime()
@@ -97,9 +98,23 @@ export default function App() {
       window.removeEventListener('drop', preventFileNavigation)
     }
   }, [])
+  async function add(path: string): Promise<void> {
+    if (!api || addRequest.current) return
+    addRequest.current = true; setAddPending(true); setMessage(null)
+    try { const song = await api.addSong(path, defaultTitle(path)); setFirstMakeSongs((current) => new Set(current).add(song.id)); setSongId(song.id); setTab('songs') }
+    catch (reason) { setMessage(reason instanceof ApiError ? reason.message : '곡을 추가하지 못했습니다.') }
+    finally { addRequest.current = false; setAddPending(false) }
+  }
+  async function chooseFile(): Promise<void> {
+    if (addRequest.current) return
+    try {
+      const path = await window.thebooth.openFile({ title: '음원 파일 선택', filters: [{ name: '오디오·영상 파일', extensions: SOURCE_EXTENSIONS }] })
+      if (path) await add(path)
+    } catch { setMessage('파일을 선택하지 못했습니다.') }
+  }
   function drop(event: ReactDragEvent<HTMLElement>): void {
     event.preventDefault()
-    if (!view.showSongs || addSource !== null || !api) return
+    if (!view.showSongs || songId || addRequest.current || !api) return
     const file = event.dataTransfer.files[0]
     if (!file || !isSourceFile(file.name)) {
       setMessage('지원하는 오디오·영상 파일을 놓아 주세요.')
@@ -107,24 +122,23 @@ export default function App() {
     }
     try {
       const path = window.thebooth.pathForFile(file)
-      if (path) { setMessage(null); setAddSource(path) }
+      if (path) void add(path)
       else setMessage('파일 경로를 확인할 수 없습니다.')
     } catch { setMessage('파일 경로를 확인할 수 없습니다.') }
   }
   return <div className="min-h-screen bg-slate-50 text-slate-900">
     <header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-5xl items-center justify-between gap-8 px-8 py-5">
       <div className="min-w-0"><p className="break-all text-xs font-semibold tracking-widest text-indigo-600">난이제TJ가내가원하는노래를넣어주길기다리지않겠어왜냐면내길은내힘으로찾아가는거니까</p><h1 className="mt-1 text-xl font-bold">나만의 노래방 연습</h1></div>
-      <nav className="flex shrink-0 gap-2" aria-label="화면 선택"><Button disabled={!api || !view.showSongs || addSource !== null} onClick={() => { setMessage(null); setAddSource('') }}>추가</Button><Button variant="secondary" appearance="outlined" onClick={() => { if (songId) setMessage(null); setTab('prepare') }}>준비</Button></nav>
+      <nav className="flex shrink-0 gap-2" aria-label="화면 선택"><Button disabled={!api || !view.showSongs || Boolean(songId) || addPending} onClick={() => void chooseFile()}>추가</Button><Button variant="secondary" appearance="outlined" onClick={() => { if (songId) setMessage(null); setTab('prepare') }}>준비</Button></nav>
     </div></header>
     <main className="mx-auto min-h-[calc(100vh-8rem)] max-w-5xl px-8 py-10" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
       {view.showRuntime && <><div className="flex items-center gap-4"><h2 className="text-2xl font-bold">준비</h2>{runtime.status === 'ready' && <Button size="small" variant="secondary" appearance="outlined" onClick={() => setTab('songs')}>{songId ? '돌아가기' : '곡 목록'}</Button>}</div><RuntimePanel state={runtime} /></>}
       {view.showEngine && <div className={view.showRuntime ? 'mt-6' : undefined}><EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} /></div>}
       <PrepareSession key={sessionKey} active={view.showPrepare} sidecar={sidecar} />
       {message && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{message}</p>}
-      {api && songId && <div hidden={!view.showSongs}><SongDetail key={songId} api={api} id={songId} visible={view.showSongs} onBack={() => { setMessage(null); setSongId(null) }} onPrepare={() => { setMessage(null); setTab('prepare') }} onDeleted={(notice) => { setMessage(notice); setSongId(null) }} /></div>}
+      {api && songId && <div hidden={!view.showSongs}><EditorContainer key={songId} api={api} id={songId} visible={view.showSongs} firstMakePending={firstMakeSongs.has(songId)} onFirstMake={() => setFirstMakeSongs((current) => current.has(songId) ? current : new Set(current).add(songId))} onFirstMakeDone={() => setFirstMakeSongs((current) => { if (!current.has(songId)) return current; const next = new Set(current); next.delete(songId); return next })} onBack={() => { setMessage(null); setSongId(null) }} onPrepare={() => { setMessage(null); setTab('prepare') }} /></div>}
       {view.showSongs && api && !songId && <SongList api={api} onOpen={(id) => { setMessage(null); setSongId(id) }} onPrepare={() => setTab('prepare')} />}
       {view.showSongs && !api && <p className="mt-8 text-sm text-slate-500">처리 엔진이 준비되면 곡을 확인할 수 있습니다.</p>}
     </main>
-    {api && addSource !== null && <SongSetupModal api={api} song={null} sourcePath={addSource} isOpen={view.showSongs} onClose={() => setAddSource(null)} onPrepare={() => setTab('prepare')} onCreated={(song, notice) => { setAddSource(null); setMessage(notice); setSongId(song.id); setTab('songs') }} onSaved={() => {}} />}
   </div>
 }

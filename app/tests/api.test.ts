@@ -42,11 +42,11 @@ describe('사이드카 API', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network')))
     await expect(api.health()).rejects.toBeInstanceOf(NetworkError)
   })
-  it('줄 위치를 초 단위 span으로 전송한다', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response('{"blocks":[]}'))
+  it('화면 설정 부분 변경을 전송한다', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}'))
     vi.stubGlobal('fetch', fetchMock)
-    await api.saveTimingSpan('20261113-abcdef', 2, [1.25, 2.5])
-    expect(fetchMock.mock.calls[0][0].pathname).toBe('/songs/20261113-abcdef/timing/2')
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ span: [1.25, 2.5] })
+    await api.updateSong('20261113-abcdef', { export_defaults: { resolution: '1920x1080', box_opacity: 75 } })
+    expect(fetchMock.mock.calls[0][0].pathname).toBe('/songs/20261113-abcdef')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ export_defaults: { resolution: '1920x1080', box_opacity: 75 } })
   })
 })

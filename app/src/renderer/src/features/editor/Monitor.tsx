@@ -19,9 +19,10 @@ interface Props {
   proxyFailed: boolean
   onRetryProxy?: () => void
   fontCache: SubtitleFontCache
+  backgroundRevision?: number
 }
 
-export function Monitor({ api, song, settings, draft, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache }: Props) {
+export function Monitor({ api, song, settings, draft, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0 }: Props) {
   const stage = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const renderer = useRef<JASSUB | null>(null)
@@ -153,7 +154,7 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
 
   return <div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className="relative aspect-video h-full min-h-40 w-auto max-w-full overflow-hidden rounded text-sm text-white" style={{ backgroundColor: '#101418' }}>
     {settings.background === 'source' && song.preview_video === 'ready' && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" />}
-    {settings.background === 'image' && <img src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
+    {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<button type="button" className="underline" onClick={onRetryProxy}>미리보기 영상 다시 만들기</button></> : '미리보기 영상을 만드는 중입니다.'}</div>}
     {aligned && ass !== null && <SubtitleCanvas key={`${song.id}-${rendererAttempt}`} api={api} ass={ass} renderer={renderer} stage={stage} fontCache={fontCache} onError={() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') }} onReady={() => { rendererBroken.current = false; setRenderError(null); drawRef.current() }} />}
     {aligned && (previewError || renderError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{previewError ?? renderError}</p>}

@@ -10,7 +10,6 @@ vi.mock('react', async (importOriginal) => ({
 }))
 
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
-import { TimingEditor } from '@/features/songs/TimingEditor'
 
 const song: Song = {
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
@@ -37,18 +36,20 @@ const byId = (tree: ReactNode, id: string): Element => {
 let harness: HookHarness | undefined
 let currentSong = song
 let save: ReturnType<typeof vi.fn>
+let onDirty: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout, clearTimeout })
   currentSong = song
   save = vi.fn().mockResolvedValue(song)
+  onDirty = vi.fn()
   const api = {
     getLyricsEditor: vi.fn().mockResolvedValue({ text: '이전 가사', language: 'ko', ruby: false, blocks: [{ ruby: [] }] }),
     parseLyrics: vi.fn().mockResolvedValue(parsed),
     saveLyricsEditor: save
   } as unknown as Api
-  harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+  harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
 })
 afterEach(() => { harness?.unmount(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
@@ -69,31 +70,6 @@ async function saveLyrics(): Promise<void> {
 }
 
 describe('가사 저장과 dirty 상태', () => {
-  it('타이밍 미저장을 전달하고 이전 단계 이동 시 버리기 확인을 거친다', async () => {
-    harness!.unmount()
-    currentSong = { ...song, status: { ...song.status, alignment: 'ready' } }
-    const onTimingDirtyChange = vi.fn()
-    const api = {
-      getLyricsEditor: vi.fn().mockResolvedValue({ text: '현재 가사', language: 'ko', ruby: false, format: 'auto', blocks: [{ ruby: [] }] }),
-      parseLyrics: vi.fn().mockResolvedValue(parsed)
-    } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {}, onTimingDirtyChange }))
-    await harness.flush(); await vi.advanceTimersByTimeAsync(180); await harness.flush()
-    ;(button(harness.tree, '타이밍으로')!.props.onClick as () => void)(); await harness.flush()
-    const timing = findElement(harness.tree, (item) => item.type === TimingEditor)!
-    ;(timing.props.onDirtyChange as (dirty: boolean) => void)(true); await harness.flush()
-    expect(onTimingDirtyChange).toHaveBeenLastCalledWith(true)
-    ;(button(harness.tree, '이전')!.props.onClick as () => void)(); await harness.flush()
-    const dialog = findElement(harness.tree, (item) => item.type === Modal && item.props.title === '타이밍 버리기')!
-    expect(dialog.props.isOpen).toBe(true)
-    ;(button(dialog.props.footer as ReactNode, '취소')!.props.onClick as () => void)(); await harness.flush()
-    expect(findElement(harness.tree, (item) => item.type === TimingEditor)).toBeDefined()
-    ;(button(harness.tree, '이전')!.props.onClick as () => void)(); await harness.flush()
-    const confirmed = findElement(harness.tree, (item) => item.type === Modal && item.props.title === '타이밍 버리기')!
-    ;(button(confirmed.props.footer as ReactNode, '버리고 이동')!.props.onClick as () => void)(); await harness.flush()
-    expect(findElement(harness.tree, (item) => item.type === TimingEditor)).toBeUndefined()
-    expect(onTimingDirtyChange).toHaveBeenLastCalledWith(false)
-  })
   it('저장하고 정렬을 기다리는 동안 이전 지우기 콜백으로 확인을 열지 않는다', async () => {
     let finish!: (value: Song) => void
     save.mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve }))
@@ -131,13 +107,13 @@ describe('가사 저장과 dirty 상태', () => {
     expect(findElement(harness!.tree, (item) => item.type === Modal)?.props.isOpen).toBe(true)
   })
 
-  it('저장한 본문을 바꾸지 않았고 서버 정렬이 완료되면 타이밍으로 이동할 수 있다', async () => {
+  it('가사 저장 후 수정 표시가 사라진다', async () => {
     await harness!.flush()
     await typeLyrics('새 가사')
     await saveLyrics()
     expect(save).toHaveBeenCalledOnce()
     expect(save.mock.calls[0][1]).toEqual({ text: '새 가사', language: 'ko', ruby: false, format: 'auto', blocks: [{ ruby: [] }] })
-    expect(button(harness!.tree, '타이밍으로')).toBeDefined()
+    expect(onDirty).toHaveBeenLastCalledWith(false)
   })
 
   it('이전 가사 복원 전에 새 가사를 저장한 뒤 예전 내용으로 되돌리면 수정된 상태로 남는다', async () => {
@@ -145,7 +121,7 @@ describe('가사 저장과 dirty 상태', () => {
     await typeLyrics('새 가사')
     await saveLyrics()
     await typeLyrics('이전 가사')
-    expect(button(harness!.tree, '타이밍으로')).toBeUndefined()
+    expect(onDirty).toHaveBeenLastCalledWith(true)
   })
 
   it('저장 요청을 기다리는 중 입력을 바꾸면 완료 후에도 수정된 상태를 유지한다', async () => {
@@ -161,10 +137,10 @@ describe('가사 저장과 dirty 상태', () => {
     currentSong = { ...song, status: { ...song.status, alignment: 'ready' } }
     harness!.rerender()
     await harness!.flush()
-    expect(button(harness!.tree, '타이밍으로')).toBeUndefined()
+    expect(onDirty).toHaveBeenLastCalledWith(true)
   })
 
-  it('루비 확인 단계에서 저장한 내용이 그대로면 정렬 완료 후 다음 타이밍 버튼이 켜진다', async () => {
+  it('루비 확인 후 저장하면 수정 표시가 사라진다', async () => {
     harness!.unmount()
     currentSong = { ...song, make_settings: { ...song.make_settings, lyrics_lang: 'ja' } }
     const japanese: ParsedLyrics = {
@@ -176,7 +152,7 @@ describe('가사 저장과 dirty 상태', () => {
       parseLyrics: vi.fn().mockResolvedValue(japanese),
       saveLyricsEditor: vi.fn().mockResolvedValue(currentSong)
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
@@ -187,7 +163,7 @@ describe('가사 저장과 dirty 상태', () => {
     currentSong = { ...currentSong, status: { ...currentSong.status, alignment: 'ready' } }
     harness.rerender()
     await harness.flush()
-    expect(button(harness.tree, '다음 · 타이밍')?.props.disabled).toBe(false)
+    expect(onDirty).toHaveBeenLastCalledWith(false)
   })
 
   it.each([{ blocks: [] }, { blocks: [{ ruby: [] }, { ruby: [] }] }])('복원할 결정의 개수가 다르면 저장된 상태로 표시하지 않는다: %j', async ({ blocks }) => {
@@ -197,11 +173,11 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '현재 가사', language: 'ko', ruby: false, format: 'auto', blocks }),
       parseLyrics: vi.fn().mockResolvedValue(parsed)
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
-    expect(button(harness.tree, '타이밍으로')).toBeUndefined()
+    expect(onDirty).toHaveBeenLastCalledWith(true)
     expect(button(harness.tree, '저장하고 정렬')?.props.disabled).toBe(false)
   })
 
@@ -218,7 +194,7 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '星\nhoshi', language: 'ja', ruby: false, format: 'three_line', blocks: [{ ruby: [] }] }),
       parseLyrics, saveLyricsEditor
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
@@ -228,10 +204,10 @@ describe('가사 저장과 dirty 상태', () => {
       { value: 'auto', label: '자동 판별' }, { value: 'three_line', label: '원문·발음·번역 세 줄' }, { value: 'lines', label: '한 줄이 한 블록' }
     ])
     expect(parseLyrics).toHaveBeenLastCalledWith('星\nhoshi', 'ja', false, 'three_line')
-    expect(button(harness.tree, '타이밍으로')).toBeDefined()
+    expect(button(harness.tree, '타이밍으로')).toBeUndefined()
     ;(byId(harness.tree, 'lyrics-format').props.onChange as (value: string) => void)('three_line')
     await harness.flush()
-    expect(button(harness.tree, '타이밍으로')).toBeDefined()
+    expect(button(harness.tree, '타이밍으로')).toBeUndefined()
     ;(button(harness.tree, '저장하고 정렬')!.props.onClick as () => void)()
     await harness.flush()
     expect(saveLyricsEditor.mock.calls[0][1]).toEqual({ text: '星\nhoshi', language: 'ja', ruby: false, format: 'three_line', blocks: [{ ruby: [] }] })
@@ -249,7 +225,7 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [2] }] }),
       parseLyrics
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
@@ -300,7 +276,7 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [2] }] }),
       parseLyrics
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {} }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()

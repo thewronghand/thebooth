@@ -53,7 +53,7 @@ pnpm dist:win
    - `whisper-large-v3`(3.09GB) — 가사 정렬
    - `ffmpeg-windows-x64`(115MB) — 영상
    - 필요하면 `htdemucs`(84MB), `rmvpe`(181MB), `melband-roformer-karaoke`(1.7GB)
-4. 곡 목록에서 **추가**로 음원을 넣고 만들기 → 곡 상세의 **내보내기…**에서 영상(MP4)·가사 넣기로 내보낸다.
+4. 곡 목록에서 **추가**로 음원을 넣고 편집기 만들기 창에서 가사를 넣어 만든다. 목록 또는 편집기의 내보내기 아이콘에서 영상(MP4)을 선택하고 가사 포함으로 내보낸다.
 
 ### 저장 위치 (Windows)
 

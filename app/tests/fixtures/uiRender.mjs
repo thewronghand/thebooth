@@ -7,7 +7,7 @@ app.disableHardwareAcceleration()
 
 void app.whenReady().then(async () => {
   if (process.platform === 'darwin') app.dock.hide()
-  const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true } })
+  const window = new BrowserWindow({ show: false, width: Number(process.argv[3] ?? 720), height: 900, useContentSize: true, webPreferences: { sandbox: true } })
   window.webContents.on('console-message', (_event, _level, message) => console.error(message))
   await window.loadURL(process.argv[2])
   window.webContents.debugger.attach('1.3')

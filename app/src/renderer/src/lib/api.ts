@@ -36,6 +36,8 @@ export interface ExportSettings {
   box_opacity: number
   lyrics?: boolean | null
 }
+export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity'>>
+export type ExportDefaults = Partial<ExportSettings> & ScreenSettingsPatch
 export interface SongJob { job_id: string; kind: 'make' | 'export' | 'proxy'; status: 'queued' | 'running' }
 export interface SongSummary {
   id: string
@@ -45,20 +47,20 @@ export interface SongSummary {
   has_lyrics: boolean
   unreadable: boolean
   job: SongJob | null
+  alignment_issues?: AlignmentIssues | null
 }
 export interface Song extends SongSummary {
   background: { filename: string; original_name: string } | null
   source: { filename: string; original_name: string; sha256: string; size: number; video?: boolean }
   make_settings: { model_id: string; pitch_extractor: 'fcpe' | 'rmvpe'; lyrics_lang: string }
   has_lyrics_extra: boolean
-  export_defaults: ExportSettings | null
+  export_defaults: ExportDefaults | null
   last_job: JobSnapshot | null
   last_proxy_job?: JobSnapshot | null
   preview_video?: 'none' | 'ready' | 'stale' | null
   timing_modified_blocks?: number
   lyrics_block_count?: number
   lyrics_revision?: string | null
-  alignment_issues?: AlignmentIssues | null
   last_alignment_log?: string | null
   last_alignment_result?: 'success' | 'partial' | 'failure' | null
 }
@@ -179,7 +181,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     addSong: (sourcePath: string, title?: string) => request<Song>('/songs', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source_path: sourcePath, title })
     }),
-    updateSong: (id: string, body: { title?: string; make_settings?: Partial<Song['make_settings']> }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
+    updateSong: (id: string, body: { title?: string; make_settings?: Partial<Song['make_settings']>; export_defaults?: ScreenSettingsPatch }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
     parseLyrics: (text: string, language: string, ruby = false, format: LyricsFormat = 'auto') => request<ParsedLyrics>('/lyrics/parse', {
@@ -189,18 +191,10 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     saveLyricsEditor: (id: string, body: LyricsEditorState) => request<Song>(`/songs/${encodeURIComponent(id)}/lyrics/editor`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
-    getTiming: (id: string) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing`),
-    getEditorTiming: (id: string) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing?inspect=1`),
+    getEditorTiming: (id: string) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing`),
     saveTimingBlocks: (id: string, blocks: TimingUpdate[]) => request<{ blocks: TimingBlock[]; problems: TimingProblem[] }>(`/songs/${encodeURIComponent(id)}/timing`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ blocks })
     }),
-    saveTiming: (id: string, block: number, chars: [number, number][]) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing/${block}`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chars })
-    }),
-    saveTimingSpan: (id: string, block: number, span: [number, number]) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing/${block}`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ span })
-    }),
-    resetTiming: (id: string, block: number) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing/${block}`, { method: 'DELETE' }),
     getWaveform: (id: string, points = 1200) => request<Waveform>(`/songs/${encodeURIComponent(id)}/waveform?points=${points}`),
     getWaveformRange: (id: string, start: number, end: number, points: number) => request<WaveformRange>(`/songs/${encodeURIComponent(id)}/waveform?start=${start}&end=${end}&points=${points}`),
     audioUrl(id: string, kind: 'mix' | 'vocals') {

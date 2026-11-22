@@ -1,0 +1,147 @@
+import { Button, Checkbox, Modal, Radio, Select, Stepper, type SelectOption } from '@thewrong/ui'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
+import { useConfirm } from '@/components/useConfirm'
+import { LyricsEditor } from '@/features/songs/LyricsEditor'
+import { SongJobProgress } from '@/features/songs/SongJobProgress'
+import { initialSetup } from '@/features/songs/songSetup'
+import { errorMessage, type Api, type JobSnapshot, type Model, type Song } from '@/lib/api'
+import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
+
+const karaoke = 'melband-roformer-karaoke'
+
+interface Props {
+  api: Api
+  song: Song
+  models: Model[] | null
+  modelsError?: string | null
+  visible: boolean
+  mandatory: boolean
+  pending: boolean
+  error: string | null
+  snapshot: JobSnapshot | null
+  job: JobEventsState
+  onSaved: (song: Song) => void
+  onUpdate: (settings: Partial<Song['make_settings']>) => Promise<Song | null>
+  onMake: () => Promise<boolean>
+  onCancel: () => void
+  onClose: () => void
+  onBack: () => void
+  onPrepare: () => void
+  onFinished: (attention: boolean) => void
+}
+
+export function MakeModal({ api, song, models, modelsError, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished }: Props) {
+  const [form, setForm] = useState(() => initialSetup(song))
+  const [previousModel, setPreviousModel] = useState(form.modelId === karaoke ? 'htdemucs' : form.modelId)
+  const [step, setStep] = useState<'settings' | 'lyrics' | 'progress'>(() => song.job?.kind === 'make' ? 'progress' : 'settings')
+  const [lyricsMounted, setLyricsMounted] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [localError, setLocalError] = useState<string | null>(() => {
+    const last = song.last_job
+    if (!mandatory || song.job?.kind === 'make' || last?.kind !== 'make') return null
+    if (last.status === 'failed') return last.error ?? '만들기에 실패했습니다.'
+    return last.status === 'cancelled' ? '만들기가 취소되었습니다.' : null
+  })
+  const [alignmentFailure, setAlignmentFailure] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const request = useRef(false)
+  const lyricsSubmitting = useRef(false)
+  const priorJob = useRef<string | null>(song.job?.kind === 'make' ? null : song.last_job?.id ?? null)
+  const handled = useRef(new Set<string>())
+  // 준비 화면으로 잠시 이동해도 가사 입력을 보관한다.
+  const [editorHost] = useState(() => typeof document === 'undefined' ? null : document.createElement('div'))
+  const editorParking = useRef<HTMLDivElement>(null)
+  const placeEditor = useCallback((target: HTMLDivElement | null) => {
+    if (editorHost) (target ?? editorParking.current)?.appendChild(editorHost)
+  }, [editorHost])
+  const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
+  const running = step === 'progress' && !alignmentFailure
+  const settingsChanged = form.modelId !== song.make_settings.model_id || form.pitchExtractor !== song.make_settings.pitch_extractor
+  const needsWork = song.status.separation !== 'ready' || song.status.notes !== 'ready' || (song.has_lyrics && song.status.alignment !== 'ready')
+  const unchanged = !needsWork && !settingsChanged && !dirty
+  const skipBlocked = !needsWork && !settingsChanged && !song.has_lyrics
+  const targetState = JSON.stringify([song.has_lyrics, song.lyrics_revision, song.status, song.make_settings, song.job?.job_id, form.modelId, form.pitchExtractor])
+  useEffect(() => { if (!visible || pending) cancelConfirmation() }, [visible, pending, cancelConfirmation])
+  useEffect(() => { cancelConfirmation() }, [api, song.id, targetState, dirty, step, cancelConfirmation])
+  useEffect(() => {
+    if (!running || !snapshot || snapshot.kind !== 'make' || !isTerminal(snapshot.status) || snapshot.id === priorJob.current || song.last_job?.id !== snapshot.id || handled.current.has(snapshot.id)) return
+    handled.current.add(snapshot.id)
+    if (snapshot.status === 'done') {
+      onFinished(Boolean(song.alignment_issues?.failed_blocks?.some((number) => !song.alignment_issues?.resolved_blocks?.includes(number))))
+    } else if (snapshot.status === 'failed' && song.status.separation === 'ready' && song.status.notes === 'ready' && (snapshot.detail?.kind === 'alignment' || song.has_lyrics)) {
+      // 분리·음표가 끝났는데 실패했다면 정렬 단계 실패로 본다(정렬기 일반 예외는 detail이 없다).
+      // 한계: 다시 만들 때 앞 단계가 이미 ready면 원곡 불러오기 실패도 여기로 온다 — 오류 문구는 그대로 보이고 편집기는 기존 결과로 열린다.
+      // 작업 스트림의 종료 상태를 모달 단계에 반영한다.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setAlignmentFailure(true)
+    } else {
+      setLocalError(snapshot.error ?? (snapshot.status === 'cancelled' ? '만들기가 취소되었습니다.' : '만들기에 실패했습니다.'))
+      setStep('settings')
+    }
+  }, [running, snapshot, song, onFinished])
+  const available = (id: string) => models?.some((model) => model.id === id && model.installed && model.supported) ?? false
+  const separators = models?.filter((model) => model.purpose === 'vocal-separation') ?? []
+  const options: SelectOption[] = separators.map((model) => ({ value: model.id, label: `${model.id}${!model.installed ? ' (미설치)' : !model.supported ? ' (지원하지 않음)' : ''}`, disabled: !model.installed || !model.supported }))
+  if (!separators.some((model) => model.id === form.modelId)) options.unshift({ value: form.modelId, label: `${form.modelId} (목록 확인 중)`, disabled: true })
+  const missing = [!available(form.modelId) && form.modelId, form.pitchExtractor === 'rmvpe' && !available('rmvpe') && 'rmvpe'].filter((value): value is string => Boolean(value))
+  async function saveSettings(withLyrics: boolean): Promise<boolean> {
+    if (!models || missing.length || (withLyrics && !available('whisper-large-v3'))) {
+      setLocalError('필요한 모델을 준비 화면에서 받아 주세요.')
+      return false
+    }
+    setLocalError(null)
+    return Boolean(await onUpdate({ model_id: form.modelId, pitch_extractor: form.pitchExtractor }))
+  }
+  async function start(): Promise<void> {
+    priorJob.current = song.last_job?.id ?? null
+    if (await onMake()) { setAlignmentFailure(false); setStep('progress') }
+  }
+  async function withoutLyrics(): Promise<void> {
+    if (request.current || pending || skipBlocked) return
+    request.current = true; setSubmitting(true)
+    try {
+      if ((dirty || song.has_lyrics) && !await confirm({ title: '가사 없이 만들기', message: song.has_lyrics ? '저장된 가사를 지우고 가사 없이 만들까요?' : '입력한 가사를 버리고 가사 없이 만들까요?', action: '가사 없이 만들기' })) return
+      if (!await saveSettings(false)) return
+      if (song.has_lyrics) {
+        try { onSaved(await api.saveLyricsEditor(song.id, { text: '', language: song.make_settings.lyrics_lang, ruby: false, format: 'auto', blocks: [] })) }
+        catch (reason) { setLocalError(errorMessage(reason, '가사를 지우지 못했습니다.')); return }
+      }
+      setDirty(false)
+      await start()
+    } finally { request.current = false; setSubmitting(false) }
+  }
+  async function leave(back: boolean): Promise<void> {
+    if (request.current || lyricsSubmitting.current || submitting || pending || !visible) return
+    request.current = true
+    try {
+      if (dirty && !await confirm({ title: '만들기 닫기', message: `저장하지 않은 가사가 있습니다. ${back ? '목록으로 돌아갈까요?' : '닫을까요?'}`, action: back ? '목록으로' : '닫기' })) return
+      if (back) onBack(); else if (alignmentFailure) onFinished(true); else onClose()
+    } finally { request.current = false }
+  }
+  const dismissible = (!mandatory || alignmentFailure) && !submitting && !pending
+  const editor = lyricsMounted && <LyricsEditor api={api} song={song} busy={pending} submitDisabled={unchanged} reuseSavedForMake visible={visible && step === 'lyrics'} onSaved={onSaved} beforeSave={() => saveSettings(true)} onMake={start} onDirtyChange={setDirty} onSubmittingChange={(value) => { lyricsSubmitting.current = value; setSubmitting(value) }} submitLabel="만들기" />
+  return <>
+    {dialog}
+    <div ref={editorParking} hidden />
+    {editor && editorHost && createPortal(editor, editorHost)}
+    <Modal isOpen={visible} onClose={() => { if (dismissible) void leave(false) }} dismissible={dismissible} title={mandatory ? '만들기' : '다시 만들기'} widthPx={step === 'lyrics' ? 960 : 680}
+      footer={<div className="flex justify-between gap-2 border-t p-4">{mandatory ? <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void leave(true)}>목록으로</Button> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void leave(false)}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <Button onClick={() => onFinished(true)}>편집기로</Button>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <><Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button><Button variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} onClick={() => void withoutLyrics()}>가사 없이 만들기</Button></>}</div></div>}>
+      <div className="space-y-5 px-5 pb-5">
+        <Stepper aria-label="만들기 단계" currentStep={step === 'settings' ? 0 : step === 'lyrics' ? 1 : 2} steps={[{ id: 'settings', label: '설정' }, { id: 'lyrics', label: '가사(선택)' }, { id: 'progress', label: '만들기' }]} />
+        {(localError || error) && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{localError ?? error} {localError?.includes('모델') && <Button appearance="link" color="inherit" onClick={onPrepare}>준비 화면</Button>}</p>}
+        {step !== 'progress' && unchanged && <p className="text-sm text-slate-600">이미 이 설정으로 만들어져 있습니다.</p>}
+        {step === 'settings' && <fieldset disabled={pending} className="space-y-5">
+          <p className="break-all text-sm text-slate-600">원곡: {song.source.original_name}</p>
+          <Select id="make-model" variant="box" label="분리 모델" labelOption="sustain" value={form.modelId} disabled={!models || form.modelId === karaoke} options={options} onChange={(value) => { if (value !== karaoke) setPreviousModel(value); setForm((current) => ({ ...current, modelId: value })) }} />
+          <label className="flex items-center gap-2 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.modelId === karaoke} onChange={(event) => { if (event.target.checked) setPreviousModel(form.modelId); setForm((current) => ({ ...current, modelId: event.target.checked ? karaoke : previousModel })) }} />가라오케 모드</label><p className="text-xs text-slate-500">가라오케 모드는 리드 보컬만 빼고 코러스는 남깁니다.</p>
+          <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm font-semibold">고급 · 음높이 추출기</summary><fieldset className="mt-3"><legend className="sr-only">음높이 추출기</legend><Radio.Group className="flex gap-4"><Radio.Item name="make-extractor" value="fcpe" checked={form.pitchExtractor === 'fcpe'} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'fcpe' }))}>FCPE</Radio.Item><Radio.Item name="make-extractor" value="rmvpe" checked={form.pitchExtractor === 'rmvpe'} disabled={!available('rmvpe')} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'rmvpe' }))}>RMVPE{!available('rmvpe') && ' (미설치)'}</Radio.Item></Radio.Group></fieldset></details>
+          {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>준비 화면</Button></p>}
+        </fieldset>}
+        {lyricsMounted && <div ref={placeEditor} hidden={step !== 'lyrics'}>{editorHost ? null : editor}</div>}
+        {step === 'progress' && <SongJobProgress state={job} fallback={snapshot} onCancel={onCancel} />}
+      </div>
+    </Modal>
+  </>
+}

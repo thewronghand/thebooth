@@ -16,11 +16,16 @@ it('일괄 타이밍과 구간 파형 요청을 전송하고 400의 블록 문�
   await expect(api.saveTimingBlocks('song', [])).rejects.toMatchObject({ status: 400, problems: [{ index: 1, code: 'invalid_timing' }] })
 })
 
-it('옛 타이밍 조회와 편집기 전용 조회를 분리한다', async () => {
-  const fetchMock = vi.fn().mockImplementation(async () => new Response('{"blocks":[]}'))
+it('편집기 타이밍을 조회한다', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response('{"blocks":[]}'))
   vi.stubGlobal('fetch', fetchMock)
-  await api.getTiming('song')
   await api.getEditorTiming('song')
   expect(fetchMock.mock.calls[0][0].search).toBe('')
-  expect(fetchMock.mock.calls[1][0].search).toBe('?inspect=1')
+})
+
+it('전체 파형을 캐시 기본 동작으로 요청한다', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response('{}'))
+  vi.stubGlobal('fetch', fetchMock)
+  await api.getWaveform('song', 10000)
+  expect(fetchMock.mock.calls[0][0].search).toBe('?points=10000')
 })

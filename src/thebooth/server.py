@@ -74,6 +74,7 @@ class SongPatchRequest(BaseModel):
 
     title: str | None = None
     make_settings: MakeSettingsPatch | None = None
+    export_defaults: library.ScreenSettings | None = None
 
 
 class BackgroundRequest(BaseModel):
@@ -120,14 +121,11 @@ class EditorRequest(ParseLyricsRequest):
     blocks: list[RubyDecision]
 
 
-class TimingRequest(BaseModel):
+class TimingBatchItem(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    index: int
     chars: list[list[float]] | None = None
     span: list[float] | None = None
-
-
-class TimingBatchItem(TimingRequest):
-    index: int
 
 
 class TimingBatchRequest(BaseModel):
@@ -395,17 +393,25 @@ def create_app(
                 if body.make_settings is not None
                 else None
             )
+            screen = (
+                body.export_defaults.model_dump(exclude_unset=True)
+                if body.export_defaults is not None
+                else None
+            )
             if settings and active is not None and active["kind"] == "make":
                 return _error("만들기 작업 중에는 설정을 바꿀 수 없습니다.", 409)
+            if screen and active is not None and active["kind"] != "proxy":
+                return _error("작업 중에는 화면 설정을 바꿀 수 없습니다.", 409)
             if (
                 ("title" in body.model_fields_set and body.title is None)
                 or ("make_settings" in body.model_fields_set and body.make_settings is None)
+                or ("export_defaults" in body.model_fields_set and body.export_defaults is None)
                 or (settings is not None and any(value is None for value in settings.values()))
             ):
                 return _error("요청 형식 또는 옵션이 올바르지 않습니다.", 400)
             try:
                 return song_detail(
-                    song_library.update(song_id, title=body.title, settings=settings)
+                    song_library.update(song_id, title=body.title, settings=settings, screen=screen)
                 )
             except (KeyError, ValueError, OSError) as exc:
                 return _error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
@@ -496,9 +502,9 @@ def create_app(
                 return _error(str(exc), 400)
 
     @app.get("/songs/{song_id}/timing")
-    def get_timing(song_id: str, inspect: bool = False) -> Any:
+    def get_timing(song_id: str) -> Any:
         try:
-            return {"blocks": song_library.timing_blocks(song_id, allow_unplaceable=inspect)}
+            return {"blocks": song_library.timing_blocks(song_id, allow_unplaceable=True)}
         except (ValueError, OSError) as exc:
             if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
                 raise
@@ -523,30 +529,6 @@ def create_app(
             except (ValueError, OSError) as exc:
                 return JSONResponse({"error": str(exc), "problems": []}, status_code=400)
 
-    def change_timing(
-        song_id: str, block: int, chars: list[list[float]] | None, span: list[float] | None = None
-    ) -> Any:
-        with song_library.lock:
-            song_library.read(song_id)
-            if editing_job(song_id) is not None:
-                return _error("작업 중에는 타이밍을 바꿀 수 없습니다.", 409)
-            try:
-                return {"blocks": song_library.save_timing(song_id, block, chars, span)}
-            except (ValueError, OSError) as exc:
-                return _error(str(exc), 400)
-
-    @app.put("/songs/{song_id}/timing/{block}")
-    def put_timing(song_id: str, block: int, body: TimingRequest) -> Any:
-        if body.chars is None and body.span is None:
-            return _error("글자 타이밍 또는 줄 위치가 필요합니다.", 400)
-        if body.chars is not None and body.span is not None:
-            return _error("글자 타이밍과 줄 위치는 따로 저장하세요.", 400)
-        return change_timing(song_id, block, body.chars, body.span)
-
-    @app.delete("/songs/{song_id}/timing/{block}")
-    def delete_timing(song_id: str, block: int) -> Any:
-        return change_timing(song_id, block, None)
-
     def vocal_stem(song_id: str) -> tuple[Path, Path, str]:
         song = song_library.read(song_id)
         if song_library.status(song)["separation"] != "ready":
@@ -557,7 +539,10 @@ def create_app(
 
     @app.get("/songs/{song_id}/waveform")
     def get_waveform(
-        song_id: str, points: int = 1200, start: float | None = None, end: float | None = None
+        song_id: str,
+        points: int = 1200,
+        start: float | None = None,
+        end: float | None = None,
     ) -> Any:
         # 스템을 읽는 동안 만들기 작업이 스템을 바꾸지 못하게 잠금 안에서 계산한다
         # (Windows는 열린 파일을 os.replace로 바꾸지 못한다). 결과는 곡 폴더에 캐시된다.
