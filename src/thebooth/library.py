@@ -166,6 +166,15 @@ class ExportSettings(StrictModel):
         return self
 
 
+class ScreenSettings(StrictModel):
+    """내보내기 이력이 없는 곡에도 저장할 수 있는 화면 설정."""
+
+    resolution: Resolution = "1280x720"
+    background: video_options.Background | None = None
+    box: bool | None = None
+    box_opacity: int = Field(default=60, ge=10, le=100, strict=True)
+
+
 class ResultKeys(StrictModel):
     separation: dict[str, str | int] | None
     notes: dict[str, str | int] | None
@@ -215,17 +224,20 @@ class Song(StrictModel):
     has_lyrics: bool
     has_lyrics_extra: bool
     results: ResultKeys
-    export_defaults: ExportSettings | None = None
+    export_defaults: ExportSettings | ScreenSettings | None = None
 
     @field_validator("export_defaults", mode="before")
     @classmethod
-    def optional_export_defaults(cls, value: object) -> ExportSettings | None:
+    def optional_export_defaults(cls, value: object) -> ExportSettings | ScreenSettings | None:
         if value is None:
             return None
         try:
             return ExportSettings.model_validate(value)
         except (ValueError, TypeError):
-            return None
+            try:
+                return ScreenSettings.model_validate(value)
+            except (ValueError, TypeError):
+                return None
 
     @model_validator(mode="after")
     def check_lyrics(self) -> Song:
@@ -656,10 +668,17 @@ class Library:
             raise
 
     def update(
-        self, song_id: str, *, title: str | None = None, settings: dict[str, Any] | None = None
+        self,
+        song_id: str,
+        *,
+        title: str | None = None,
+        settings: dict[str, Any] | None = None,
+        screen: dict[str, Any] | None = None,
     ) -> Song:
         with self.lock:
             song = self.read(song_id)
+            if title is None and not settings and not screen:
+                return song
             if title is not None:
                 if not title.strip():
                     raise ValueError("곡 제목은 비워 둘 수 없습니다.")
@@ -669,6 +688,13 @@ class Library:
                 new = MakeSettings.model_validate(values)
                 self._validate_settings(new)
                 song.make_settings = new
+            if screen:
+                current = song.export_defaults
+                values = {**(current.model_dump() if current else {}), **screen}
+                if isinstance(current, ExportSettings):
+                    song.export_defaults = ExportSettings.model_validate(values)
+                else:
+                    song.export_defaults = ScreenSettings.model_validate(values)
             self.save(song)
             return song
 
@@ -741,6 +767,8 @@ class Library:
             song = self.read(song_id)
             old = self.folder(song_id) / song.background.filename if song.background else None
             song.background = None
+            if song.export_defaults is not None and song.export_defaults.background == "image":
+                song.export_defaults.background = None
             self.save(song)
             if old is not None:
                 old.unlink(missing_ok=True)
@@ -1113,31 +1141,6 @@ class Library:
                 else max(row["hide"], row["chars"][-1]["end"] if row["chars"] else 0.0)
             )
         return rows
-
-    def save_timing(
-        self,
-        song_id: str,
-        index: int,
-        chars: list[list[float]] | None,
-        span: list[float] | None = None,
-    ) -> list[dict[str, Any]]:
-        with self.lock:
-            rows = self.timing_blocks(song_id)
-            if not 0 <= index < len(rows):
-                raise ValueError("블록 번호가 올바르지 않습니다.")
-            units, aligned = self._timing_alignment(self.read(song_id))
-            timing.save(
-                self.folder(song_id) / "char_timing.json",
-                rows[index],
-                chars,
-                [row["text"] for row in rows],
-                units=units,
-                alignment=aligned,
-                span=span,
-                lower=rows[index]["allowed_start"],
-                upper=rows[index]["allowed_end"],
-            )
-            return self.timing_blocks(song_id)
 
     def save_timing_blocks(
         self, song_id: str, updates: list[dict[str, Any]]
@@ -1830,7 +1833,15 @@ class Library:
                 if aligned is None:
                     raise ValueError("가사 정렬 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
                 timing_overrides, _ = self._subtitle_overrides(song_id, units, aligned)
-            song.export_defaults = options
+            if not song.has_lyrics or state["alignment"] != "ready":
+                previous_lyrics = (
+                    song.export_defaults.lyrics
+                    if isinstance(song.export_defaults, ExportSettings)
+                    else None
+                )
+                song.export_defaults = options.model_copy(update={"lyrics": previous_lyrics})
+            else:
+                song.export_defaults = options
             self.save(song)
         audio_sha_before = song.source.audio_sha256
         mix = self.load_source_audio(song)

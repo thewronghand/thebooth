@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApi, type ParsedLyrics, type TimedCharacter } from '@/lib/api'
-import { initialChoices, moveBoundary, nextStep, saveBody, syllables, syllablesMatch, toggleRuby } from '@/features/songs/lyricsEditorLogic'
+import { createApi, type ParsedLyrics } from '@/lib/api'
+import { moveBoundary } from '@/features/editor/timelineLogic'
+import { initialChoices, saveBody, syllables, syllablesMatch, toggleRuby } from '@/features/songs/lyricsEditorLogic'
 
 const parsed: ParsedLyrics = {
   removed_sections: 1, removed_notes: 1, format: 'three_line', ruby: true,
   blocks: [{ number: 1, original: '星ほしが', pronunciation: '호시가', translation: null, error: null,
     ruby: [{ kanji_start: 0, kanji_end: 1, start: 1, end: 4, candidates: [0, 1, 2, 3], selected: 2, uncertain: true, reading: 2 }], syllables: 3, pronunciation_syllables: 3 }]
 }
-const chars: TimedCharacter[] = [
+
+const chars = [
   { text: '星', start: 1, end: 1.4 }, { text: 'が', start: 1.4, end: 1.8 }
 ]
 
@@ -27,14 +29,6 @@ describe('가사 편집 단계', () => {
   it('저장된 경계는 복원하고 범위가 틀린 값은 추정으로 되돌린다', () => {
     expect(initialChoices(parsed, { text: '', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [1] }] })[0]).toEqual({ selected: [1], confirmed: [true] })
     expect(initialChoices(parsed, { text: '', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [10] }] })[0]).toEqual({ selected: [2], confirmed: [false] })
-  })
-  it('형식이 맞을 때만 다음 단계로 이동하며 루비 처리를 켜지 않으면 루비 확인을 건너뛴다', () => {
-    expect(nextStep(0, true, false, true)).toBe(0)
-    expect(nextStep(0, true, true, false)).toBe(1)
-    expect(nextStep(0, false, true, false)).toBe(0)
-    expect(nextStep(0, false, true, true)).toBe(2)
-    expect(nextStep(1, true, true, false)).toBe(1)
-    expect(nextStep(1, true, true, true)).toBe(2)
   })
   it('선택한 경계를 저장 요청의 블록별 ruby 배열로 보낸다', async () => {
     const fetchSpy = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => new Response('{}', { status: 200 }))

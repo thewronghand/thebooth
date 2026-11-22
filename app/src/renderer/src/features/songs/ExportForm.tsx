@@ -1,10 +1,9 @@
 import { Badge, Button, Checkbox, Radio, Select, Slider, type SelectOption } from '@thewrong/ui'
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useState, type Dispatch, type SetStateAction } from 'react'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
-import { errorMessage, type Api, type ExportSettings, type Gender, type Model, type Song } from '@/lib/api'
-import { BoxOpacityControls } from './BoxOpacityInput'
+import type { ExportSettings, Gender, Model, Song } from '@/lib/api'
 import { IconAction } from './IconAction'
-import { addVariant, boxEnabled, committedBoxOpacity, exportProblem, exportRequest, genderFromValue, mp4Reason, removeVariant, selectedBackground, totalSemitones, variantLabel } from './songLogic'
+import { addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, mp4Reason, removeVariant, selectedBackground, totalSemitones, variantLabel } from './songLogic'
 
 const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50'
 // Select는 빈 값을 '선택 안 함'으로 다루므로 전환 없음은 별도 값으로 둔다
@@ -12,44 +11,20 @@ const GENDER_OPTIONS: SelectOption[] = [
   { value: 'none', label: '전환 없음' }, { value: 'm2f', label: '남→여 +5' }, { value: 'f2m', label: '여→남 -5' }
 ]
 
-export function ExportForm({ api, song, setSong, models, busy, exportBlocked = false, onPrepare, onExport, value: form, onChange: setForm }: { api: Api; song: Song; setSong: (song: Song) => void; models: Model[] | null; busy: boolean; exportBlocked?: boolean; onPrepare: () => void; onExport: (form: ExportSettings) => void; value: ExportSettings; onChange: Dispatch<SetStateAction<ExportSettings>> }) {
-  const [opacityText, setOpacityText] = useState(() => String(form.box_opacity))
+export function ExportForm({ song, models, busy, exportBlocked = false, onPrepare, onExport, value: form, onChange: setForm }: { song: Song; models: Model[] | null; busy: boolean; exportBlocked?: boolean; onPrepare: () => void; onExport: (form: ExportSettings) => void; value: ExportSettings; onChange: Dispatch<SetStateAction<ExportSettings>> }) {
   const [key, setKey] = useState(0)
   const [gender, setGender] = useState<Gender>(null)
   const [error, setError] = useState<string | null>(null)
-  const [backgroundPending, setBackgroundPending] = useState(false)
-  const backgroundFilename = song.background?.filename ?? null
-  const backgroundOriginalName = song.background?.original_name ?? null
-  const [backgroundRevision, setBackgroundRevision] = useState(0)
-  const [preview, setPreview] = useState<{ filename: string; originalName: string; revision: number; data: string | null } | null>(null)
-  useEffect(() => {
-    let active = true
-    if (backgroundFilename && backgroundOriginalName) void window.thebooth.getSongBackground(song.id).then((value) => { if (active) setPreview({ filename: backgroundFilename, originalName: backgroundOriginalName, revision: backgroundRevision, data: value }) }).catch(() => { if (active) setError('배경 미리보기를 불러오지 못했습니다.') })
-    return () => { active = false }
-  }, [song.id, backgroundFilename, backgroundOriginalName, backgroundRevision])
-  const reason = mp4Reason(song, models, form.lyrics !== false)
+  const lyricsReady = song.has_lyrics && song.status.alignment === 'ready'
+  const reason = mp4Reason(song, models, lyricsReady && form.lyrics !== false)
   const normalizedForm = !song.source.video && form.background === 'source' ? { ...form, background: null } : form
-  const effectiveForm = normalizedForm
+  const effectiveForm = lyricsReady ? normalizedForm : { ...normalizedForm, lyrics: false }
   const problem = exportProblem(song, effectiveForm, models)
   const made = song.status.separation === 'ready'
   const mp4Selected = effectiveForm.formats.includes('mp4')
-  const videoDisabled = busy || backgroundPending || !made || !mp4Selected
   const selected = selectedBackground(normalizedForm, song)
-  const boxDefault = selected !== 'solid'
-  async function chooseBackground(): Promise<void> {
-    setError(null); setBackgroundPending(true)
-    try {
-      const path = await window.thebooth.openFile({ title: '배경 이미지 선택', filters: [{ name: '이미지', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] })
-      if (path) { setSong(await api.setBackground(song.id, path)); setBackgroundRevision((value) => value + 1) }
-    } catch (reason) { setError(errorMessage(reason, '배경 이미지를 선택하지 못했습니다.')) }
-    finally { setBackgroundPending(false) }
-  }
-  async function clearBackground(): Promise<void> {
-    setError(null); setBackgroundPending(true)
-    try { setSong(await api.deleteBackground(song.id)); setBackgroundRevision((value) => value + 1) }
-    catch (reason) { setError(errorMessage(reason, '배경 이미지를 지우지 못했습니다.')) }
-    finally { setBackgroundPending(false) }
-  }
+  const backgroundLabel = selected === 'source' ? '원본 영상' : selected === 'image' ? '배경 이미지' : '단색'
+  const boxLabel = boxEnabled(form, selected !== 'solid') ? `박스 ${form.box_opacity}%` : '박스 없음'
   async function chooseFolder(): Promise<void> {
     try {
       const folder = await window.thebooth.openFolder()
@@ -63,24 +38,11 @@ export function ExportForm({ api, song, setSong, models, busy, exportBlocked = f
   }
   return <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
     <fieldset disabled={busy || !made} className="space-y-5 disabled:opacity-60">
-      {mp4Selected && <fieldset disabled={videoDisabled} className="space-y-4 rounded-xl bg-slate-50 p-4 disabled:opacity-60">
-        <div className="space-y-2"><h3 className="text-sm font-semibold">배경</h3>
-          {song.source.video && <fieldset><legend className="sr-only">배경 선택</legend><Radio.Group className="flex flex-wrap gap-4">
-            <Radio.Item name="video-background" value="source" checked={selected === 'source'} onChange={() => setForm((previous) => ({ ...previous, background: 'source' }))}>원본 영상</Radio.Item>
-            <Radio.Item name="video-background" value="image" checked={selected === 'image'} onChange={() => setForm((previous) => ({ ...previous, background: 'image' }))}>배경 이미지</Radio.Item>
-            <Radio.Item name="video-background" value="solid" checked={selected === 'solid'} onChange={() => setForm((previous) => ({ ...previous, background: 'solid' }))}>단색(검은 화면)</Radio.Item>
-          </Radio.Group></fieldset>}
-          {song.source.video && selected === 'source' && <p className="text-xs text-slate-500">원본 영상에 가사·자막이 들어 있으면 겹쳐 보입니다.</p>}
-          {(!song.source.video || selected === 'image') && <>
-            {song.background ? <div className="flex items-center gap-3">{preview?.filename === backgroundFilename && preview?.originalName === backgroundOriginalName && preview?.revision === backgroundRevision && preview?.data && <img src={preview.data} alt="배경 미리보기" className="h-16 w-28 rounded-md object-cover" />}<span className="break-all text-sm">{song.background.original_name}</span></div> : !song.source.video && <p className="text-sm text-slate-600">단색 배경</p>}
-            <div className="flex gap-2"><Button type="button" size="small" variant="secondary" appearance="outlined" disabled={videoDisabled} onClick={() => void chooseBackground()}>{song.background ? '바꾸기' : '이미지 선택'}</Button>{song.background && <IconAction label="지우기" icon="trash" disabled={videoDisabled} onClick={() => void clearBackground()} />}</div>
-          </>}
-        </div>
-        {form.lyrics !== false && <div className="space-y-2"><label className="flex items-center gap-2 text-sm font-semibold"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={boxEnabled(form, boxDefault)} onChange={(event) => setForm((previous) => ({ ...previous, box: event.target.checked }))} />자막 박스</label>
-          <BoxOpacityControls disabled={videoDisabled || !boxEnabled(form, boxDefault)} value={form.box_opacity} draft={opacityText} onSlide={(value) => { setOpacityText(String(value)); setForm((previous) => ({ ...previous, box_opacity: value })) }} onDraft={setOpacityText} onCommit={(draft) => { const value = committedBoxOpacity(draft, form.box_opacity); setOpacityText(String(value)); setForm((previous) => ({ ...previous, box_opacity: value })) }} />
-        </div>}
-        <div className="space-y-2"><label htmlFor="export-resolution" className="text-sm font-semibold">해상도</label><div className="max-w-xs"><Select id="export-resolution" variant="box" selectSize="small" value={form.resolution} disabled={videoDisabled} options={[{ value: '1280x720', label: '1280×720' }, { value: '1920x1080', label: '1920×1080' }]} onChange={(value) => { if (value === '1280x720' || value === '1920x1080') setForm((previous) => ({ ...previous, resolution: value })) }} /></div><p className="text-xs text-slate-500">1920×1080: TJ 이동식 M1·M2 화면</p></div>
-      </fieldset>}
+      {mp4Selected && <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
+        {lyricsReady ? <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.lyrics !== false} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label> : <p>{song.has_lyrics ? "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다." : "가사는 편집기 '가사' 탭에서 넣을 수 있습니다."}</p>}
+        <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{lyricsReady && form.lyrics !== false && <> · {boxLabel}</>}</p>
+        <p className="text-slate-600">편집기 '화면' 탭에서 바꿀 수 있습니다.</p>
+      </div>}
       {mp4Selected && <label className="flex items-center gap-2 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.formats.includes('mp3')} onChange={(event) => setForm((previous) => ({ ...previous, formats: event.target.checked ? ['mp3', 'mp4'] : ['mp4'] }))} />같은 키로 MP3도 함께 만들기</label>}
       <div className="space-y-3"><h3 className="text-sm font-semibold">키 목록</h3><div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 낮추기" disabled={key <= -12} onClick={() => setKey((value) => value - 1)}>-</Button><output aria-label="키 단계" className="w-8 text-center text-sm">{key > 0 ? `+${key}` : key}</output><Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 높이기" disabled={key >= 12} onClick={() => setKey((value) => value + 1)}>+</Button>
@@ -97,6 +59,6 @@ export function ExportForm({ api, song, setSong, models, busy, exportBlocked = f
     <p className="text-xs text-slate-500">파일 이름은 자동으로 정하며, 같은 이름이 있으면 번호를 붙입니다.</p>
     {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
     {problem && <p className="text-sm text-slate-600">{problem}</p>}
-    <Button type="button" disabled={busy || exportBlocked || backgroundPending || Boolean(problem)} onClick={() => onExport(exportRequest(effectiveForm))}>내보내기</Button>
+    <Button type="button" disabled={busy || exportBlocked || Boolean(problem)} onClick={() => onExport(exportRequest(effectiveForm))}>내보내기</Button>
   </section>
 }

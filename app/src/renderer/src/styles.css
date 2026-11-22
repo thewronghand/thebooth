@@ -1,4 +1,7 @@
 @import 'tailwindcss';
+/* @thewrong/ui의 자체 CSS(sm: 등 반응형 클래스)가 이 파일 뒤쪽의 같은 이름 유틸(left-0 등)에 덮이지 않도록
+   라이브러리 클래스도 여기서 함께 생성한다 — 없으면 Modal이 왼쪽으로 밀려 잘린다. */
+@source '../../../node_modules/@thewrong/ui/dist';
 
 :root {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;

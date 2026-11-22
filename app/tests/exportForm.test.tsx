@@ -1,9 +1,8 @@
-import { isValidElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { ExportForm } from '@/features/songs/ExportForm'
 import { initialExport } from '@/features/songs/songLogic'
-import { createApi, type Api, type Model, type Song } from '@/lib/api'
+import { type Model, type Song } from '@/lib/api'
 
 const song: Song = {
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
@@ -17,29 +16,33 @@ const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', descripti
 
 describe('내보내기 영상 설정', () => {
   it('음성 설정에는 영상 전용 항목이 없다', () => {
-    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={song} setSong={() => {}} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(song.export_defaults)} onChange={() => {}} />)
+    const html = renderToStaticMarkup(<ExportForm song={song} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(song.export_defaults)} onChange={() => {}} />)
     expect(html).not.toContain('id="export-resolution"')
     expect(html).not.toContain('자막 박스')
     expect(html).not.toContain('<h2')
     expect(html).not.toContain('만들어 둔 곡을 여러 키와 형식으로 내보냅니다.')
   })
-  it('MP4와 배경이 있으면 박스를 기본으로 켜고 영상 설정을 사용할 수 있다', () => {
+  it('저장된 영상 설정은 요약으로 보여 준다', () => {
     const withBackground: Song = { ...song, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
-    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={withBackground} setSong={() => {}} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(withBackground.export_defaults)} onChange={() => {}} />)
-    expect(html).not.toContain('MP4를 선택하면 설정할 수 있습니다.')
-    expect(html).toContain('사진.png')
-    expect(html).toContain('aria-label="지우기" title="지우기"')
-    expect(html).toContain('aria-label="원키 삭제" title="원키 삭제"')
-    const boxLabel = html.match(/<label\b[^>]*>(?:(?!<\/label>)[\s\S])*자막 박스<\/label>/)?.[0]
-    expect(boxLabel).toMatch(/<input\b[^>]*type="checkbox"[^>]*checked=""/)
-    const trigger = html.match(/<button\b[^>]*\bid="export-resolution"[^>]*>/)?.[0]
-    expect(trigger).toContain('role="combobox"')
-    expect(trigger).not.toContain('disabled')
+    const html = renderToStaticMarkup(<ExportForm song={withBackground} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(withBackground.export_defaults)} onChange={() => {}} />)
+    expect(html).toContain('1280×720')
+    expect(html).toContain('배경 이미지')
+    expect(html).toContain('박스 60%')
+    expect(html).toContain('화면')
+    expect(html).not.toContain('id="export-resolution"')
+  })
+
+  it.each(['unchecked', 'unaligned', 'absent'] as const)('가사를 포함하지 않을 때 %s 요약에 박스를 표시하지 않는다', (condition) => {
+    const current: Song = { ...song, has_lyrics: condition !== 'absent', status: { ...song.status, alignment: condition === 'unaligned' ? 'stale' : 'ready' } }
+    const form = { ...initialExport(null), formats: ['mp4'] as ('mp3' | 'mp4')[], background: 'solid' as const, box: true, box_opacity: 60, lyrics: condition !== 'unchecked' }
+    const html = renderToStaticMarkup(<ExportForm song={current} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={form} onChange={() => {}} />)
+    expect(html).toContain('1280×720')
+    expect(html).not.toContain('박스 60%')
   })
 
   it('남녀 전환의 조합 상자와 가이드 슬라이더에 이름과 단위를 연결한다', () => {
     const withGuide: Song = { ...song, export_defaults: { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6.5, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
-    const html = renderToStaticMarkup(<ExportForm api={{} as Api} song={withGuide} setSong={() => {}} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(withGuide.export_defaults)} onChange={() => {}} />)
+    const html = renderToStaticMarkup(<ExportForm song={withGuide} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(withGuide.export_defaults)} onChange={() => {}} />)
     const gender = html.match(/<button\b[^>]*id="export-gender"[^>]*>/)?.[0]
     expect(gender).toContain('role="combobox"')
     expect(gender).toContain('aria-label="남녀 전환"')
@@ -57,80 +60,4 @@ describe('내보내기 영상 설정', () => {
     expect(slider).not.toContain('width:8rem')
   })
 
-  it('숫자를 입력하고 blur한 값이 실제 내보내기 요청에 전달된다', async () => {
-    const slots: unknown[] = []
-    const dependencies: unknown[][] = []
-    let cursor = 0
-    vi.resetModules()
-    vi.doMock('react', async (importOriginal) => ({
-      ...await importOriginal<typeof import('react')>(),
-      useState: (initial: unknown) => {
-        const index = cursor++
-        if (!(index in slots)) slots[index] = typeof initial === 'function' ? (initial as () => unknown)() : initial
-        return [slots[index], (next: unknown) => { slots[index] = typeof next === 'function' ? (next as (previous: unknown) => unknown)(slots[index]) : next }]
-      },
-      useEffect: (_effect: unknown, deps: unknown[]) => { dependencies.push(deps) }
-    }))
-    const fetchSpy = vi.fn(async () => new Response('{"job_id":"job-1"}', { status: 202 }))
-    vi.stubGlobal('fetch', fetchSpy)
-    try {
-      const { ExportForm: StatefulExportForm } = await import('@/features/songs/ExportForm')
-      const { useState } = await import('react')
-      const { BoxOpacityControls, BoxOpacityInput } = await import('@/features/songs/BoxOpacityInput')
-      const withBackground: Song = { ...song, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
-      const api = createApi({ baseUrl: 'http://127.0.0.1:8000', token: 'test' })
-      const render = (currentSong = withBackground) => {
-        cursor = 0
-        const [value, onChange] = useState(() => initialExport(currentSong.export_defaults))
-        return StatefulExportForm({ api, song: currentSong, setSong: () => {}, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: (form) => { void api.exportSong(currentSong.id, form) }, value, onChange })
-      }
-      function find(value: unknown, predicate: (element: ReactElement<{ children?: unknown; onClick?: () => void; id?: string; onValueChange?: (value: number) => void; value?: number }>) => boolean): ReactElement<{ children?: unknown; onClick?: () => void; id?: string; onValueChange?: (value: number) => void; value?: number }> | undefined {
-        if (Array.isArray(value)) {
-          for (const child of value) { const found = find(child, predicate); if (found) return found }
-        } else if (isValidElement<{ children?: unknown; onClick?: () => void; id?: string; onValueChange?: (value: number) => void; value?: number }>(value)) {
-          if (predicate(value)) return value
-          return find(value.props.children, predicate)
-        }
-        return undefined
-      }
-      type ControlsProps = Parameters<typeof BoxOpacityControls>[0]
-      type InputProps = Parameters<typeof BoxOpacityInput>[0]
-      type InputEvents = { value: string; onChange: (event: { target: { value: string } }) => void; onBlur: (event: { currentTarget: { value: string } }) => void }
-      type RangeProps = { value: number }
-      const parts = () => {
-        const element = find(render(), (child) => child.type === BoxOpacityControls)
-        expect(element).toBeDefined()
-        return BoxOpacityControls(element!.props as ControlsProps).props.children as [unknown, ReactElement<RangeProps>, ReactElement<InputProps>, unknown]
-      }
-      const input = () => BoxOpacityInput(parts()[2].props).props as InputEvents
-      render()
-      const firstDependencies = dependencies.at(-1)
-      render({ ...withBackground, background: { ...withBackground.background! } })
-      const nextDependencies = dependencies.at(-1)
-      expect(nextDependencies).toHaveLength(firstDependencies!.length)
-      firstDependencies!.forEach((value, index) => expect(nextDependencies![index]).toBe(value))
-      input().onChange({ target: { value: '5' } })
-      expect(input().value).toBe('5')
-      expect(parts()[1].props.value).toBe(60)
-      input().onChange({ target: { value: '50' } })
-      input().onBlur({ currentTarget: { value: '50' } })
-      expect([input().value, parts()[1].props.value]).toEqual(['50', 50])
-      const slider = find(render(), (child) => child.props.id === 'guide-level')
-      expect(slider?.props.onValueChange).toBeTypeOf('function')
-      slider?.props.onValueChange?.(-12.5)
-      expect(find(render(), (child) => child.props.id === 'guide-level')?.props.value).toBe(-12.5)
-      const button = find(render(), (child) => child.props.children === '내보내기' && typeof child.props.onClick === 'function')
-      expect(button).toBeDefined()
-      button!.props.onClick!()
-      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledOnce())
-      const [, request] = fetchSpy.mock.calls[0] as unknown as [URL, RequestInit]
-      const body: unknown = JSON.parse(String(request.body))
-      expect(body).toMatchObject({ resolution: '1280x720', box_opacity: 50, guide: true, guide_level_db: -12.5 })
-      expect(body).not.toHaveProperty('box')
-    } finally {
-      vi.unstubAllGlobals()
-      vi.doUnmock('react')
-      vi.resetModules()
-    }
-  })
 })

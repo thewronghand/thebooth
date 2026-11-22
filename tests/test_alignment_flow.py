@@ -18,6 +18,7 @@ from thebooth import (
     align_log,
     alignment_report,
     audio,
+    library,
     lyrics,
     paths,
     pipeline,
@@ -423,7 +424,8 @@ def test_library_partial_saved_and_timing_resolution(tmp_path: Path) -> None:
     assert not list((tmp_path / "cache" / "alignment").rglob("*.json"))
     rows = lib.timing_blocks(song.id)
     assert rows[2]["issue"] == "failed" and not rows[2]["resolved"]
-    changed = lib.save_timing(song.id, 2, None, [0.65, 1.1])
+    changed, problems = lib.save_timing_blocks(song.id, [{"index": 2, "span": [0.65, 1.1]}])
+    assert not [problem for problem in problems if problem["level"] == "error"]
     assert changed[2]["resolved"] and changed[2]["span"] == [0.65, 1.1]
     assert lib.detail(lib.read(song.id))["alignment_issues"]["resolved_blocks"] == [3]
     assert lib.detail(lib.read(song.id))["last_alignment_log"] == stored["report"]["log_path"]
@@ -438,21 +440,16 @@ def test_library_partial_saved_and_timing_resolution(tmp_path: Path) -> None:
     aligned = cache.load_alignment_file(lib.folder(song.id) / "alignment.json", align_key, 4)
     assert aligned is not None
     assert "[Events]" in subtitles.generate(mapped, aligned, overrides=timing.overrides(changed))
-    assert not lib.save_timing(song.id, 2, None)[2]["resolved"]
-    with pytest.raises(ValueError, match="줄 위치"):
-        lib.save_timing(song.id, 2, None, [0.2, 1.1])
-    with pytest.raises(ValueError, match="줄 위치"):
-        lib.save_timing(song.id, 2, None, [0.65, 0.66])
-    # 바로 뒤 줄과 겹치게 옮겨도 저장되고, 두 줄 뒤 줄이 없어 곡 길이(2초)가 상한이다.
-    assert lib.timing_blocks(song.id)[2]["allowed_end"] == 2.0
-    assert lib.save_timing(song.id, 2, None, [0.65, 1.9])[2]["span"] == [0.65, 1.9]
-    assert not lib.save_timing(song.id, 2, None)[2]["resolved"]
-    with pytest.raises(ValueError, match="줄 위치"):
-        lib.save_timing(song.id, 2, None, [0.65, 2.1])
+    reset, problems = lib.save_timing_blocks(song.id, [{"index": 2}])
+    assert not [problem for problem in problems if problem["level"] == "error"]
+    assert not reset[2]["resolved"]
     row = lib.timing_blocks(song.id)[2]
     chars = [[char["start"], char["end"]] for char in row["chars"]]
-    assert lib.save_timing(song.id, 2, chars)[2]["resolved"]
-    assert not lib.save_timing(song.id, 2, None)[2]["resolved"]
+    changed, problems = lib.save_timing_blocks(song.id, [{"index": 2, "chars": chars}])
+    assert not [problem for problem in problems if problem["level"] == "error"]
+    assert changed[2]["resolved"]
+    reset, _ = lib.save_timing_blocks(song.id, [{"index": 2}])
+    assert not reset[2]["resolved"]
     assert "비밀곡" not in json.dumps(
         lib.detail(lib.read(song.id))["alignment_issues"], ensure_ascii=False
     )
@@ -685,11 +682,61 @@ def test_lyrics_free_export_and_legacy_default(tmp_path: Path) -> None:
     prepared = lib.prepare_export(song.id, no_lyrics, video_renderer=render)
     result = lib.export(song.id, no_lyrics, prepared, video_renderer=render)
     assert "mp4" in result.variants[0]["paths"] and "ass" not in result.variants[0]["paths"]
-    assert lib.read(song.id).export_defaults.lyrics is False  # type: ignore[union-attr]
+    assert lib.read(song.id).export_defaults.lyrics is None  # type: ignore[union-attr]
     with pytest.raises(ValueError, match="가사"):
         lib.prepare_export(
             song.id, options(tmp_path, formats=["mp4"], lyrics=None), video_renderer=render
         )
+
+
+@pytest.mark.parametrize("prior", [None, True, False])
+@pytest.mark.parametrize("fmt", ["mp3", "mp4"])
+@pytest.mark.parametrize("has_lyrics", [False, True])
+def test_unaligned_export_preserves_saved_lyrics_choice(
+    tmp_path: Path, prior: bool | None, fmt: str, has_lyrics: bool
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    sep, pitch = FakeSeparator(), FakePitch()
+    prepared = lib.prepare_make(song.id, separator_factory=sep.factory, pitch_factory=pitch.factory)
+    lib.make(song.id, prepared, separator_factory=sep.factory, pitch_factory=pitch.factory)
+    song = lib.read(song.id)
+    song.export_defaults = options(tmp_path, formats=["mp3"], lyrics=prior)
+    lib.save(song)
+    if has_lyrics:
+        lib.save_editor(song.id, "가\n나", "ko", [[], []], ruby=False, format="lines")
+
+    def render(ass: Path | None, _audio: Path, out: Path) -> None:
+        assert ass is None
+        out.write_bytes(b"video")
+
+    export_options = options(tmp_path, formats=[fmt], lyrics=False)
+    prepared = lib.prepare_export(song.id, export_options, video_renderer=render)
+    result = lib.export(song.id, export_options, prepared, video_renderer=render)
+    assert fmt in result.variants[0]["paths"]
+    stored = lib.read(song.id).export_defaults
+    assert isinstance(stored, library.ExportSettings) and stored.lyrics is prior
+    assert export_options.lyrics is False
+
+
+def test_aligned_export_remembers_explicit_lyrics_choice(tmp_path: Path) -> None:
+    from tests.test_lyrics_pipeline import FakeAligner
+    from tests.test_song_library import make_song
+
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    lib.save_editor(song.id, "가\n나", "ko", [[], []], ruby=False, format="lines")
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+
+    def render(ass: Path | None, _audio: Path, out: Path) -> None:
+        assert ass is None
+        out.write_bytes(b"video")
+
+    selected = options(tmp_path, formats=["mp4"], lyrics=False)
+    prepared = lib.prepare_export(song.id, selected, video_renderer=render)
+    lib.export(song.id, selected, prepared, video_renderer=render)
+    stored = lib.read(song.id).export_defaults
+    assert isinstance(stored, library.ExportSettings) and stored.lyrics is False
 
 
 def test_cli_partial_failure_has_message_and_log_path_without_private_data(
@@ -796,6 +843,48 @@ def test_job_failure_detail_and_sse_are_sanitized(tmp_path: Path) -> None:
         for private in ("비밀하나", "비밀둘", "secret-word", "private-title", "private-source.wav"):
             assert private not in serialized and private not in record
         assert any(event["event"] == "failed" and event["data"]["detail"] for event in events)
+
+
+def test_alignment_runtime_error_job_has_no_alignment_detail(tmp_path: Path) -> None:
+    from tests.test_server import HEADERS, wait_for
+    from tests.test_song_library import song_client
+
+    def factory() -> tuple[align.Aligner, str]:
+        def run(_vocals: audio.Audio, _texts: list[str], _language: str) -> align.Alignment:
+            raise ValueError("가사 강제 정렬에 실패했습니다 (RuntimeError).")
+
+        return run, "fake"
+
+    sep, pitch = FakeSeparator(), FakePitch()
+    with song_client(
+        tmp_path,
+        separator_factory=sep.factory,
+        pitch_factory=pitch.factory,
+        aligner_factory=factory,
+    ) as client:
+        song_id = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+        ).json()["id"]
+        assert (
+            client.put(
+                f"/songs/{song_id}/lyrics/editor",
+                headers=HEADERS,
+                json={
+                    "text": "가\n나",
+                    "language": "ko",
+                    "ruby": False,
+                    "format": "lines",
+                    "blocks": [{"ruby": []}, {"ruby": []}],
+                },
+            ).status_code
+            == 200
+        )
+        job_id = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+        snapshot = wait_for(client, job_id, "failed")
+        song = client.get(f"/songs/{song_id}", headers=HEADERS).json()
+        assert snapshot["detail"] is None
+        assert song["status"]["separation"] == song["status"]["notes"] == "ready"
+        assert song["last_alignment_result"] == "failure"
 
 
 def test_missing_alignment_result_is_logged_without_exception_text(tmp_path: Path) -> None:

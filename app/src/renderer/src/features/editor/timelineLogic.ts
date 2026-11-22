@@ -1,4 +1,4 @@
-import type { TimingBlock, TimingProblem, TimingUpdate } from '@/lib/api'
+import type { TimedCharacter, TimingBlock, TimingProblem, TimingUpdate } from '@/lib/api'
 
 export type Drafts = Record<number, TimingBlock | null>
 export type SlotProblem = 'error' | 'warning'
@@ -101,4 +101,29 @@ export function windowAt(start: number, width: number, duration: number): [numbe
   const length = Math.min(duration, Math.max(Math.min(2, duration), width))
   const left = Math.max(0, Math.min(start, duration - length))
   return [left, left + length]
+}
+
+export function moveBoundary(chars: TimedCharacter[], index: number, edge: 'start' | 'end', time: number, show: number, hide: number): TimedCharacter[] {
+  if (!Number.isFinite(time) || !chars[index]) return chars
+  const result = chars.map((char) => ({ ...char }))
+  const current = result[index]
+  const minimum = 0.02
+  if (edge === 'start') {
+    const previous = result[index - 1]
+    const shared = previous && Math.abs(previous.end - current.start) < 1e-7
+    const lower = shared ? previous.start + minimum : previous?.end ?? show
+    const upper = current.end - minimum
+    if (lower > upper) return chars
+    current.start = Math.max(lower, Math.min(upper, time))
+    if (shared) previous.end = current.start
+  } else {
+    const next = result[index + 1]
+    const shared = next && Math.abs(next.start - current.end) < 1e-7
+    const lower = current.start + minimum
+    const upper = shared ? next.end - minimum : next?.start ?? hide
+    if (lower > upper) return chars
+    current.end = Math.max(lower, Math.min(upper, time))
+    if (shared) next.start = current.end
+  }
+  return result
 }

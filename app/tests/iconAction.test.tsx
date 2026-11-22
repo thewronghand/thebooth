@@ -13,11 +13,26 @@ describe('삭제와 선택 취소 아이콘 버튼', () => {
   ] as const)('%s 버튼에 접근성 이름과 설명을 유지한다', (label, icon, danger, compact) => {
     const html = renderToStaticMarkup(<IconAction label={label} icon={icon} danger={danger} compact={compact} onClick={vi.fn()} />)
     expect(html).toContain(`aria-label="${label}"`)
-    expect(html).toContain(`title="${label}"`)
+    expect(html).not.toContain('title=')
     expect(html).toContain(icon === 'trash' ? 'lucide-trash-2' : 'lucide-x')
     expect(html).toContain('aria-hidden="true"')
     expect(html).toContain(compact ? 'h-control-mini px-control-pad-mini' : 'h-control-small px-control-pad-small')
     if (danger) expect(html).toContain('text-error-fg')
     expect(html).not.toContain(`>${label}<`)
+  })
+  it('비활성 이유를 접근성 설명으로 연결한다', () => {
+    const html = renderToStaticMarkup(<IconAction label="내보내기" icon="export" disabled reason="먼저 만들기를 마쳐 주세요." onClick={vi.fn()} />)
+    const id = html.match(/aria-describedby="([^"]+)"/)?.[1]
+    expect(id).toBeTruthy()
+    expect(html).toContain(`id="${id}"`)
+    expect(html).toContain('먼저 만들기를 마쳐 주세요.')
+    expect(html).not.toContain('title=')
+    const focusable = html.match(/<span\b[^>]*tabindex="0"[^>]*>/)?.[0]
+    expect(focusable).toContain('role="button"')
+    expect(focusable).toContain('aria-label="내보내기"')
+    expect(focusable).toContain('aria-disabled="true"')
+    expect(focusable).toContain(`aria-describedby="${id}"`)
+    expect(html.match(/aria-describedby=/g)).toHaveLength(1)
+    expect(html.match(/<button\b[^>]*>/)?.[0]).toContain('aria-hidden="true"')
   })
 })

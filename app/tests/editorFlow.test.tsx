@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { Modal, Stepper, Tabs } from '@thewrong/ui'
+import { Modal, Tabs } from '@thewrong/ui'
 import { ApiError, type Api, type Song, type TimingBlock, type TimingProblem } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -11,10 +11,7 @@ vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { Timeline } from '@/features/editor/Timeline'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
-import { SongDetail } from '@/features/songs/SongDetail'
-import { SongJobProgress } from '@/features/songs/SongJobProgress'
-import { TimingEditor } from '@/features/songs/TimingEditor'
-import { ExportModal } from '@/features/songs/ExportModal'
+import { IconAction } from '@/features/songs/IconAction'
 import { moveBlock } from '@/features/editor/timelineLogic'
 
 const song: Song = { id: '20261113-abcdef', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
@@ -116,14 +113,14 @@ describe('편집기 흐름', () => {
     await mount(); await moveKey(); click(button(parent!.tree, '저장')); await sync()
     const timeline = element(parent!.tree, (entry) => entry.type === Timeline)
     expect(timeline.props.editable).toBe(false)
-    expect(button(parent!.tree, '← 곡 상세').props.disabled).toBe(true)
+    expect(button(parent!.tree, '← 목록').props.disabled).toBe(true)
     finish({ blocks: [row], problems: [] }); await sync()
     busy = true; parent!.rerender(); await sync()
     expect(findElement(parent!.tree, (entry) => entry.props.children === '작업 중에는 저장할 수 없습니다.')).toBeDefined()
     expect(button(parent!.tree, '저장').props.disabled).toBe(true)
   })
   it('미저장 상태에서 곡 상세로 돌아갈 때 확인하고 화면 숨김 시 확인을 취소한다', async () => {
-    await mount(); await moveKey(); click(button(parent!.tree, '← 곡 상세')); await sync()
+    await mount(); await moveKey(); click(button(parent!.tree, '← 목록')); await sync()
     const dialog = element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '편집기 닫기')
     expect(dialog.props.isOpen).toBe(true); expect(onBack).not.toHaveBeenCalled()
     visible = false; parent!.rerender(); await sync()
@@ -143,7 +140,7 @@ describe('편집기 흐름', () => {
     await mount()
     click(button(parent!.tree, '가사 편집')); await parent!.flush()
     const lyrics = element(parent!.tree, (entry) => entry.type === LyricsEditor)
-    expect(lyrics.props.showTiming).toBe(false)
+    expect(lyrics.props.showTiming).toBeUndefined()
     expect(element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '가사 편집').props.isOpen).toBe(true)
   })
   it('미저장 타이밍 확인 후 가사가 저장되면 정렬 시작 실패와 무관하게 이전 수정 대기를 버린다', async () => {
@@ -312,101 +309,129 @@ describe('편집기 흐름', () => {
   })
 })
 
-describe('기존 화면에서 진입', () => {
-  it('이전 곡 작업 오류는 편집기를 새로 열 때 지운다', async () => {
-    const running: Song = { ...song, job: { job_id: 'j1', kind: 'make', status: 'running' } }
-    api = { ...api, getSong: async () => running, cancelJob: vi.fn().mockRejectedValue(new ApiError(500, '이전 취소 오류')) } as unknown as Api
-    parent = new HookHarness(() => SongDetail({ api, id: song.id, visible: true, onBack: () => {}, onPrepare: () => {}, onDeleted: () => {} }))
-    await parent.flush()
-    child = new HookHarness(() => { const entry = element(parent!.tree, (item) => typeof item.type === 'function' && 'song' in item.props); return (entry.type as (props: Record<string, unknown>) => ReactNode)(entry.props) })
-    await child.flush()
-    ;(element(child.tree, (item) => item.type === SongJobProgress).props.onCancel as () => void)(); await child.flush()
-    expect(findElement(child.tree, (item) => item.props.children === '이전 취소 오류')).toBeDefined()
-    click(button(child.tree, '편집기 열기')); await child.flush()
-    expect(element(child.tree, (item) => item.type === EditorScreen).props.jobError).toBeNull()
+describe('편집기 상단과 화면 설정', () => {
+  it('제목을 Enter로 저장하고 Esc는 취소한다', async () => {
+    const updateSong = vi.fn().mockResolvedValue({ ...song, title: '새 제목' })
+    api = { ...api, updateSong } as unknown as Api
+    await mount()
+    const titleButton = element(parent!.tree, (item) => item.type === 'button' && item.props['aria-label'] === '곡 제목: 곡, 수정')
+    click(titleButton); await parent!.flush()
+    let input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
+    ;(input.props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await parent!.flush()
+    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
+    ;(input.props.onKeyDown as (event: object) => void)({ key: 'Enter', preventDefault: () => {}, currentTarget: { blur: () => (input.props.onBlur as () => void)() } }); await parent!.flush(); await parent!.flush()
+    expect(updateSong).toHaveBeenCalledWith(song.id, { title: '새 제목' })
+    click(element(parent!.tree, (item) => item.type === 'button' && item.props['aria-label'] === '곡 제목: 곡, 수정')); await parent!.flush()
+    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
+    ;(input.props.onChange as (event: object) => void)({ target: { value: '취소할 제목' } }); await parent!.flush()
+    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
+    ;(input.props.onKeyDown as (event: object) => void)({ key: 'Escape' }); await parent!.flush()
+    expect(updateSong).toHaveBeenCalledTimes(1)
+    click(element(parent!.tree, (item) => item.type === 'button' && item.props['aria-label'] === '곡 제목: 곡, 수정')); await parent!.flush()
+    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
+    ;(input.props.onChange as (event: object) => void)({ target: { value: '   ' } }); await parent!.flush()
+    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
+    ;(input.props.onBlur as () => void)(); await parent!.flush()
+    expect(updateSong).toHaveBeenCalledTimes(1)
+    expect(findElement(parent!.tree, (item) => item.props.children === '곡 제목은 비워 둘 수 없습니다.')).toBeDefined()
   })
-  it('가사 정렬 시작 실패는 편집기 상단과 열린 가사 창에 보인다', async () => {
-    api = { ...api, getSong: async () => song, makeSong: vi.fn().mockRejectedValue(new ApiError(500, '정렬 시작 실패')) } as unknown as Api
-    parent = new HookHarness(() => SongDetail({ api, id: song.id, visible: true, onBack: () => {}, onPrepare: () => {}, onDeleted: () => {} }))
-    await parent.flush()
-    child = new HookHarness(() => { const entry = element(parent!.tree, (item) => typeof item.type === 'function' && 'song' in item.props); return (entry.type as (props: Record<string, unknown>) => ReactNode)(entry.props) })
-    await child.flush(); click(button(child.tree, '편집기 열기')); await child.flush()
-    const editor = new HookHarness(() => EditorScreen(element(child!.tree, (item) => item.type === EditorScreen).props as unknown as Parameters<typeof EditorScreen>[0]))
-    try {
-      await editor.flush(); click(button(editor.tree, '가사 편집')); await editor.flush()
-      await (element(editor.tree, (item) => item.type === LyricsEditor).props.onMake as () => Promise<void>)()
-      await child.flush(); editor.rerender(); await editor.flush()
-      const modal = element(editor.tree, (item) => item.type === Modal && item.props.title === '가사 편집')
-      expect(modal.props.isOpen).toBe(true)
-      expect(findElement(modal.props.children as ReactNode, (item) => item.props.children === '정렬 시작 실패')).toBeDefined()
-      expect(findElement(editor.tree, (item) => item.type === 'header' && Boolean(findElement(item.props.children as ReactNode, (entry) => entry.props.children === '정렬 시작 실패')))).toBeDefined()
-    } finally { editor.unmount() }
+  it('화면 설정은 부분 저장하며 오류를 탭에 표시한다', async () => {
+    const updateSong = vi.fn().mockRejectedValueOnce(new Error('저장 오류')).mockResolvedValue(song)
+    api = { ...api, updateSong } as unknown as Api
+    await mount()
+    const resolution = element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
+    ;(resolution.props.onChange as (event: object) => void)({ target: { value: '1920x1080' } }); await parent!.flush(); await parent!.flush()
+    expect(updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { resolution: '1920x1080' } })
+    expect(findElement(parent!.tree, (item) => item.props.children === '화면 설정을 저장하지 못했습니다.')).toBeDefined()
   })
-  it('편집기 작업 취소 실패가 곡 작업 오류로 전달된다', async () => {
-    const running: Song = { ...song, job: { job_id: 'j1', kind: 'make', status: 'running' } }
-    api = { ...api, getSong: async () => running, cancelJob: vi.fn().mockRejectedValue(new ApiError(500, '취소 실패')) } as unknown as Api
-    parent = new HookHarness(() => SongDetail({ api, id: song.id, visible: true, onBack: () => {}, onPrepare: () => {}, onDeleted: () => {} }))
+  it('분리 전에는 파형 API를 부르지 않는다', async () => {
+    const getWaveform = vi.fn()
+    api = { ...api, getWaveform } as unknown as Api
+    const unmade: Song = { ...song, has_lyrics: false, status: { separation: 'none', notes: 'none', alignment: 'none' } }
+    parent = new HookHarness(() => EditorScreen({ api, song: unmade, busy: false, visible: true, initialIndex: null, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true }))
     await parent.flush()
-    child = new HookHarness(() => { const entry = element(parent!.tree, (item) => typeof item.type === 'function' && 'song' in item.props); return (entry.type as (props: Record<string, unknown>) => ReactNode)(entry.props) })
-    await child.flush(); click(button(child.tree, '편집기 열기')); await child.flush()
-    const editor = element(child.tree, (item) => item.type === EditorScreen)
-    const progress = editor.props.jobProgress as Element
-    ;(progress.props.onCancel as () => void)(); await child.flush()
-    expect(element(child.tree, (item) => item.type === EditorScreen).props.jobError).toBe('취소 실패')
-    const screen = new HookHarness(() => EditorScreen(element(child!.tree, (item) => item.type === EditorScreen).props as unknown as Parameters<typeof EditorScreen>[0]))
-    try {
-      await screen.flush()
-      expect(findElement(screen.tree, (item) => item.type === 'header' && Boolean(findElement(item.props.children as ReactNode, (entry) => entry.props.children === '취소 실패')))).toBeDefined()
-    } finally { screen.unmount() }
+    expect(getWaveform).not.toHaveBeenCalled()
+    expect(findElement(parent.tree, (item) => item.props.children === '만들면 여기에 파형이 보입니다.')).toBeDefined()
   })
-  it('곡 상세에서 보컬 분리 상태에 따라 편집기 버튼을 제공한다', async () => {
-    api = { getSong: async () => song } as unknown as Api
-    parent = new HookHarness(() => SongDetail({ api, id: song.id, visible: true, onBack: () => {}, onPrepare: () => {}, onDeleted: () => {} }))
+  it('분리된 곡은 기본 캐시를 사용하는 전체 파형을 요청한다', async () => {
+    await mount()
+    expect(api.getWaveform).toHaveBeenCalledWith(song.id, 10000)
+  })
+  it('모든 단계가 완료되어도 다시 만들기를 열 수 있다', async () => {
+    const openMake = vi.fn()
+    parent = new HookHarness(() => EditorScreen({ api, song, busy: false, visible: true, initialIndex: null, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, onOpenMake: openMake }))
     await parent.flush()
-    child = new HookHarness(() => { const entry = element(parent!.tree, (item) => typeof item.type === 'function' && 'song' in item.props); return (entry.type as (props: Record<string, unknown>) => ReactNode)(entry.props) })
-    await child.flush(); click(button(child.tree, '편집기 열기')); await child.flush()
-    expect(findElement(child.tree, (entry) => entry.type === EditorScreen)).toBeDefined()
+    const remake = button(parent.tree, '다시 만들기')
+    expect(remake.props.disabled).toBe(false)
+    click(remake); await parent.flush(); expect(openMake).toHaveBeenCalledOnce()
   })
-  it('보컬 분리가 끝나지 않았으면 진입을 막고 이유를 표시한다', async () => {
-    api = { getSong: async () => ({ ...song, status: { ...song.status, separation: 'none' } }) } as unknown as Api
-    parent = new HookHarness(() => SongDetail({ api, id: song.id, visible: true, onBack: () => {}, onPrepare: () => {}, onDeleted: () => {} }))
+  it('배경 이미지를 선택하고 곡 화면 설정으로 저장한다', async () => {
+    const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' } }
+    const setBackground = vi.fn().mockResolvedValue(imageSong)
+    const updateSong = vi.fn().mockResolvedValue(imageSong)
+    api = { ...api, setBackground, updateSong } as unknown as Api
+    Object.assign(window, { thebooth: { openFile: vi.fn().mockResolvedValue('/tmp/background.png') } })
+    await mount(); click(button(parent!.tree, '배경 이미지 고르기')); await parent!.flush(); await parent!.flush()
+    expect(setBackground).toHaveBeenCalledWith(song.id, '/tmp/background.png')
+    expect(updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { background: 'image', box: false } })
+  })
+  it('배경 이미지를 지우면 남은 단색 배경도 곡 설정에 저장한다', async () => {
+    const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' } }
+    const deleteBackground = vi.fn().mockResolvedValue(song)
+    const updateSong = vi.fn().mockResolvedValue(song)
+    api = { ...api, deleteBackground, updateSong } as unknown as Api
+    await mount(imageSong)
+    const clear = element(parent!.tree, (item) => item.type === IconAction && item.props.label === '배경 이미지 지우기')
+    click(clear); await parent!.flush(); await parent!.flush()
+    expect(deleteBackground).toHaveBeenCalledWith(song.id)
+    expect(updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { background: 'solid', box: true } })
+  })
+  it('단색을 고른 채 배경 이미지를 지우면 고른 배경을 덮어쓰지 않는다', async () => {
+    const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' }, export_defaults: { background: 'solid' } }
+    const after: Song = { ...song, export_defaults: { background: 'solid' } }
+    const deleteBackground = vi.fn().mockResolvedValue(after)
+    const updateSong = vi.fn().mockResolvedValue(after)
+    api = { ...api, deleteBackground, updateSong } as unknown as Api
+    await mount(imageSong)
+    const clear = element(parent!.tree, (item) => item.type === IconAction && item.props.label === '배경 이미지 지우기')
+    click(clear); await parent!.flush(); await parent!.flush()
+    expect(deleteBackground).toHaveBeenCalledWith(song.id)
+    expect(updateSong).not.toHaveBeenCalled()
+    expect(element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 배경').props.value).toBe('solid')
+  })
+  it.each([false, true])('배경 이미지 처리 뒤 화면 설정 저장 실패를 구분한다 (삭제=%s)', async (remove) => {
+    const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' }, export_defaults: { background: 'image' } }
+    const before = remove ? imageSong : song
+    const after = remove ? { ...song, export_defaults: { background: null } } : { ...imageSong, export_defaults: { background: 'solid' } }
+    api = { ...api, setBackground: vi.fn().mockResolvedValue(after), deleteBackground: vi.fn().mockResolvedValue(after), updateSong: vi.fn().mockRejectedValue(new Error('patch')) } as unknown as Api
+    Object.assign(window, { thebooth: { openFile: vi.fn().mockResolvedValue('/tmp/background.png') } })
+    await mount(before)
+    click(remove ? element(parent!.tree, (item) => item.type === IconAction && item.props.label === '배경 이미지 지우기') : button(parent!.tree, '배경 이미지 고르기'))
+    await parent!.flush(); await parent!.flush()
+    const message = remove ? '배경 이미지는 지웠지만 화면 설정을 저장하지 못했습니다.' : '배경 이미지는 저장했지만 화면 설정을 저장하지 못했습니다.'
+    expect(findElement(parent!.tree, (item) => item.props.children === message)).toBeDefined()
+    expect(element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 배경').props.value).toBe('solid')
+  })
+  it('저장하지 않은 타이밍이 있으면 내보내기 창을 열기 전에 확인한다', async () => {
+    const openExport = vi.fn()
+    parent = new HookHarness(() => EditorScreen({ api, song, busy: false, visible: true, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, onOpenExport: openExport }))
+    await parent.flush(); child = new HookHarness(() => renderChild(parent!.tree, Timeline)); await child.flush()
+    await moveKey()
+    const action = element(parent.tree, (item) => item.type === IconAction && item.props.label === '내보내기')
+    click(action); await parent.flush()
+    const confirmation = element(parent.tree, (item) => item.type === Modal && item.props.title === '내보내기')
+    expect(confirmation.props.isOpen).toBe(true)
+    expect(findElement(confirmation.props.children as ReactNode, (item) => typeof item.props.children === 'string' && item.props.children.includes('저장하지 않은 타이밍은 내보내기에 반영되지 않습니다'))).toBeDefined()
+    click(button(confirmation.props.footer as ReactNode, '계속')); await parent.flush()
+    expect(openExport).toHaveBeenCalledOnce()
+  })
+  it('내보내는 중에도 편집기 아이콘에서 진행 표시를 다시 연다', async () => {
+    const current: Song = { ...song, job: { job_id: 'export', kind: 'export', status: 'running' } }
+    const openExport = vi.fn()
+    parent = new HookHarness(() => EditorScreen({ api, song: current, busy: true, visible: true, initialIndex: null, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, onOpenExport: openExport }))
     await parent.flush()
-    child = new HookHarness(() => { const entry = element(parent!.tree, (item) => typeof item.type === 'function' && 'song' in item.props); return (entry.type as (props: Record<string, unknown>) => ReactNode)(entry.props) })
-    await child.flush()
-    expect(button(child.tree, '편집기 열기').props.disabled).toBe(true)
-    expect(findElement(child.tree, (entry) => entry.props.children === '편집기를 열려면 먼저 보컬 분리를 마쳐 주세요.')).toBeDefined()
-  })
-  it('옛 타이밍의 미저장을 확인한 뒤 선택 블록을 넘긴다', async () => {
-    const open = vi.fn()
-    parent = new HookHarness(() => TimingEditor({ api, songId: song.id, busy: false, visible: true, onChanged: () => {}, onOpenEditor: open }))
-    await parent.flush()
-    const handle = element(parent.tree, (entry) => entry.props['aria-label'] === '1번째 글자 끝 경계')
-    ;(handle.props.onKeyDown as (event: object) => void)({ key: 'ArrowRight', shiftKey: false, preventDefault: () => {} })
-    await parent.flush(); click(button(parent.tree, '편집기에서 고치기')); await parent.flush()
-    const modal = element(parent.tree, (entry) => entry.type === Modal && entry.props.title === '타이밍 버리기')
-    expect(modal.props.isOpen).toBe(true); expect(open).not.toHaveBeenCalled()
-    click(button(modal.props.footer as ReactNode, '버리고 이동')); await parent.flush()
-    expect(open).toHaveBeenCalledWith(0)
-  })
-  it('옛 타이밍 화면은 strict 조회 오류를 그대로 표시한다', async () => {
-    ;(api.getTiming as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new ApiError(400, '가사 3번째 줄의 표시 시간을 배치할 수 없습니다.'))
-    parent = new HookHarness(() => TimingEditor({ api, songId: song.id, busy: false, visible: true, onChanged: () => {} }))
-    await parent.flush(); await Promise.resolve(); await parent.flush()
-    expect(findElement(parent.tree, (entry) => entry.props.children === '가사 3번째 줄의 표시 시간을 배치할 수 없습니다.')).toBeDefined()
-    expect(api.getEditorTiming).not.toHaveBeenCalled()
-  })
-  it('내보내기 가사 편집기에 이동 콜백을 전달한다', async () => {
-    const open = vi.fn()
-    const stale: Song = { ...song, status: { ...song.status, alignment: 'stale' }, export_defaults: { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '', resolution: '1280x720', box_opacity: 60, lyrics: true } }
-    parent = new HookHarness(() => ExportModal({ api, song: stale, setSong: () => {}, models: null, busy: false, visible: true, error: null, job: { snapshot: null, error: null, lastSequence: 0 }, snapshot: null, onClose: () => {}, onPrepare: () => {}, onMake: async () => {}, onChanged: () => {}, onCancel: () => {}, onExport: async () => false, onOpenEditor: open }))
-    await parent.flush()
-    expect(element(parent.tree, (entry) => entry.type === LyricsEditor).props.onOpenEditor).toBe(open)
-  })
-  it('타이밍 숨김 옵션은 가사 편집 단계 목록에서 타이밍을 뺀다', async () => {
-    const lyricsApi = { getLyricsEditor: async () => ({ text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] }), parseLyrics: async () => ({ blocks: [], removed_sections: 0, removed_notes: 0, format: 'lines', ruby: false }) } as unknown as Api
-    parent = new HookHarness(() => LyricsEditor({ api: lyricsApi, song, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onChanged: () => {}, showTiming: false }))
-    await parent.flush()
-    const stepper = element(parent.tree, (entry) => entry.type === Stepper)
-    expect((stepper.props.steps as { id: string }[]).map((step) => step.id)).toEqual(['paste', 'ruby'])
+    const icon = element(parent.tree, (item) => item.type === IconAction && item.props.label === '내보내기')
+    expect(icon.props.disabled).toBe(false); click(icon); await parent.flush()
+    expect(openExport).toHaveBeenCalledOnce()
   })
 })

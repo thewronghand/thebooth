@@ -1,8 +1,16 @@
-import type { ExportSettings, Gender, JobSnapshot, Model, Song, SongSummary, Variant, VideoBackground } from '@/lib/api'
+import type { ExportDefaults, ExportSettings, Gender, JobSnapshot, Model, Song, SongSummary, Variant, VideoBackground } from '@/lib/api'
 
-export function unresolvedAlignmentCount(song: Song): number {
+export function unresolvedAlignmentCount(song: SongSummary): number {
   const issues = song.alignment_issues
   return (issues?.failed_blocks ?? []).filter((number) => !(issues?.resolved_blocks ?? []).includes(number)).length
+}
+
+export function exportDisabledReason(song: SongSummary): string | null {
+  if (song.unreadable) return '읽을 수 없는 곡입니다.'
+  // 내보내는 중에는 아이콘으로 진행 표시를 다시 연다(사용자 결정 4)
+  if (song.job && song.job.kind !== 'proxy' && song.job.kind !== 'export') return '만드는 중입니다. 작업이 끝난 뒤 내보낼 수 있습니다.'
+  if (song.status.separation !== 'ready' || song.status.notes !== 'ready') return '먼저 만들기를 마쳐 주세요.'
+  return null
 }
 
 export function lyricsStatus(song: Song): string {
@@ -35,9 +43,9 @@ export function removeVariant(variants: Variant[], variant: Variant): Variant[] 
   return variants.filter((item) => item.key !== variant.key || item.gender !== variant.gender)
 }
 
-export function initialExport(defaults: ExportSettings | null): ExportSettings {
+export function initialExport(defaults: ExportDefaults | null): ExportSettings {
   const initial: ExportSettings = { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '', resolution: '1280x720', box: null, box_opacity: 60 }
-  return defaults ? { ...initial, ...defaults, formats: [...defaults.formats], variants: defaults.variants.map((variant) => ({ ...variant })) } : initial
+  return defaults ? { ...initial, ...defaults, formats: [...(defaults.formats ?? initial.formats)], variants: (defaults.variants ?? initial.variants).map((variant) => ({ ...variant })) } : initial
 }
 
 export function exportRequest(form: ExportSettings): ExportSettings {

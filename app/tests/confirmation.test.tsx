@@ -163,8 +163,8 @@ describe('공용 확인 창', () => {
 function rowAction(tree: ReactNode, row: SongSummary): Element {
   const table = findElement(tree, (item) => Array.isArray(item.props.columns))
   if (!table) throw new Error('곡 목록이 없습니다.')
-  const columns = table.props.columns as { accessor: (item: SongSummary) => ReactNode }[]
-  const element = findElement(columns[0].accessor(row), (item) => item.props.label === '삭제')
+  const columns = table.props.columns as { key: string; accessor: (item: SongSummary) => ReactNode }[]
+  const element = findElement(columns.find((column) => column.key === 'actions')!.accessor(row), (item) => item.props.label === `‘${row.title}’ 삭제`)
   if (!element) throw new Error('곡 삭제 버튼이 없습니다.')
   return element
 }

@@ -291,64 +291,6 @@ def _blocks(
     return result
 
 
-def save(
-    path: Path,
-    block: dict[str, Any],
-    chars: list[list[float]] | None,
-    texts: list[str],
-    *,
-    units: list[LyricUnit],
-    alignment: Alignment,
-    span: list[float] | None = None,
-    lower: float = 0.0,
-    upper: float = math.inf,
-) -> None:
-    counts = _counts(texts)
-    data = {key: value for key, value in _read(path).items() if key in counts}
-    key, occurrence = block["key"], block["occurrence"]
-    existing = data.get(key, [])
-    entries = (
-        [
-            item
-            for item in existing
-            if isinstance(item, dict) and item.get("occurrence") != occurrence
-        ]
-        if isinstance(existing, list)
-        else []
-    )
-    if span is not None:
-        if (
-            len(span) != 2
-            or any(type(value) not in (int, float) or not math.isfinite(value) for value in span)
-            or span[0] < lower - 1e-9
-            or span[1] > upper + 1e-9
-            or span[1] - span[0] < len(block["chars"]) * MIN_CHAR - 1e-9
-        ):
-            raise ValueError("줄 위치는 허용 범위 안에서 글자마다 20ms 이상이어야 합니다.")
-        entries.append({"occurrence": occurrence, "span": span})
-    elif chars is not None:
-        validate(chars, len(block["chars"]), block["show"], block["hide"])
-        entries.append(
-            {
-                "occurrence": occurrence,
-                "chars": chars,
-                **({"span": block["span"]} if block.get("span") is not None else {}),
-            }
-        )
-    if entries:
-        data[key] = entries
-    else:
-        data.pop(key, None)
-    # 실제 내보내기와 동일하게 모든 수정 타이밍을 합쳐 배치 가능 여부를 검증한다.
-    try:
-        prospective = _blocks(units, alignment, data)
-        subtitles._blocks(units, alignment, overrides(prospective))
-    except ValueError as exc:
-        raise ValueError(f"{exc} 앞뒤 줄의 위치를 먼저 조정해 주세요.") from exc
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _write(path, data, counts)
-
-
 def prepare_batch(
     path: Path,
     units: list[LyricUnit],

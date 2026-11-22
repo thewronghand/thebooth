@@ -310,13 +310,12 @@ def test_unrequested_legacy_override_drop_is_rejected_atomically(tmp_path: Path)
             == 200
         )
         wait_for(client, client.post(f"{base}/make", headers=HEADERS).json()["job_id"], "done")
-        assert (
-            client.put(
-                f"{base}/timing/2", headers=HEADERS, json={"chars": [[13.5, 14.0]]}
-            ).status_code
-            == 200
-        )
         path = tmp_path / "songs" / song_id / "char_timing.json"
+        timing._write(
+            path,
+            {timing.text_key("다"): [{"occurrence": 0, "chars": [[13.5, 14.0]]}]},
+            timing._counts(["가", "나", "다"]),
+        )
         before = path.read_bytes()
         old = client.get(f"{base}/timing", headers=HEADERS).json()["blocks"][2]
         assert old["modified"] and old["span"] is None
@@ -545,10 +544,7 @@ def test_get_timing_exposes_unplaceable_alignment_and_batch_can_fix_it(tmp_path:
         )
         assert response.status_code == 200
         wait_for(client, client.post(f"{base}/make", headers=HEADERS).json()["job_id"], "done")
-        strict = client.get(f"{base}/timing", headers=HEADERS)
-        assert strict.status_code == 400
-        assert strict.json()["error"] == "가사 3번째 줄의 표시 시간을 배치할 수 없습니다."
-        response = client.get(f"{base}/timing?inspect=1", headers=HEADERS)
+        response = client.get(f"{base}/timing", headers=HEADERS)
         assert response.status_code == 200
         rows = response.json()["blocks"]
         assert [rows[0]["output_end"], rows[2]["output_end"]] == [11.0, 10.8]

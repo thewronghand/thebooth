@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ExportSettings, Model, Song, SongSummary, Variant } from '@/lib/api'
-import { addVariant, boxEnabled, currentJobId, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Reason, previousRegularModel, removeVariant, songStatus, totalSemitones, variantLabel } from '@/features/songs/songLogic'
+import { addVariant, boxEnabled, currentJobId, exportDisabledReason, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Reason, previousRegularModel, removeVariant, songStatus, totalSemitones, variantLabel } from '@/features/songs/songLogic'
 import { snapshot } from './fixtures'
 
 const song: Song = {
@@ -14,6 +14,13 @@ const song: Song = {
 const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', license: '', size: 1, installed: true, supported: true }
 
 describe('곡 보관함 표시와 내보내기', () => {
+  it('분리와 음표가 준비되면 정렬 전에도 내보내기를 열고 다른 작업은 기다린다', () => {
+    for (const alignment of ['none', 'stale', 'ready'] as const) expect(exportDisabledReason({ ...song, has_lyrics: true, status: { ...song.status, alignment } })).toBeNull()
+    expect(exportDisabledReason({ ...song, status: { ...song.status, notes: 'stale' } })).toContain('만들기')
+    expect(exportDisabledReason({ ...song, job: { job_id: 'j', kind: 'make', status: 'running' } })).toContain('만드는 중')
+    expect(exportDisabledReason({ ...song, job: { job_id: 'j', kind: 'export', status: 'running' } })).toBeNull()
+    expect(exportDisabledReason({ ...song, job: { job_id: 'j', kind: 'proxy', status: 'running' } })).toBeNull()
+  })
   it('없는 단계, 완료, 낡음과 진행 중 상태를 표시한다', () => {
     expect(songStatus({ ...song, unreadable: true }, null)).toBe('읽을 수 없는 곡')
     expect(songStatus({ ...song, status: { separation: 'none', notes: 'none', alignment: 'none' } }, null)).toBe('만들기 전')
