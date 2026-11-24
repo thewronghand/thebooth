@@ -1,0 +1,60 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Api } from '@/lib/api'
+import { findElement, HookHarness, type Element } from './hookHarness'
+
+vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
+import { Timeline } from '@/features/editor/Timeline'
+
+const waveform = { duration: 100, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
+const api = { getWaveformRange: vi.fn().mockResolvedValue(waveform) } as unknown as Api
+let harness: HookHarness | undefined
+let position = 0
+let reveal = 0
+let detailHeight: number | undefined
+let fill = false
+
+function labelled(label: string): Element {
+  const found = findElement(harness!.tree, (item) => item.props['aria-label'] === label)
+  if (!found) throw new Error('요소가 없습니다.')
+  return found
+}
+const viewLeft = () => parseFloat((labelled('보는 구간').props.style as { left: string }).left)
+async function mount(): Promise<void> {
+  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks: [], selected: null, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill, problems: [], position, playing: false, detailHeight, reveal, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  await harness.flush()
+}
+async function update(): Promise<void> { harness!.rerender(); await harness!.flush(); await vi.advanceTimersByTimeAsync(20); await harness!.flush() }
+
+beforeEach(() => {
+  vi.useFakeTimers(); position = 0; reveal = 0; detailHeight = undefined; fill = false
+  vi.stubGlobal('window', { setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(() => fn(0), 16), cancelAnimationFrame: clearTimeout, addEventListener: () => {}, removeEventListener: () => {} })
+})
+afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
+
+describe('탐색 바로 옮긴 위치 따라가기', () => {
+  it('멈춘 상태에서 위치만 바뀌면 보는 구간을 그대로 둔다', async () => {
+    await mount()
+    position = 50; await update()
+    expect(viewLeft()).toBe(0)
+  })
+  it('탐색 바로 보는 구간 밖으로 옮기면 재생 중 따라가기와 같은 규칙으로 옮긴다', async () => {
+    await mount()
+    position = 50; reveal = 1; await update()
+    // 보는 폭 20초, 위치 50초 → 시작 50 - 2 = 48초
+    expect(viewLeft()).toBeCloseTo(48)
+    position = 55; reveal = 2; await update()
+    expect(viewLeft()).toBeCloseTo(48)
+    position = 5; reveal = 3; await update()
+    expect(viewLeft()).toBeCloseTo(3)
+  })
+  it('상세 트랙 높이를 받으면 그 높이로 그리고 채우기 모드에서는 무시한다', async () => {
+    detailHeight = 300; await mount()
+    expect(labelled('상세 타임라인').props.style).toEqual({ height: 300 })
+    expect(labelled('상세 타임라인').props.className).not.toContain('clamp')
+    harness!.unmount(); detailHeight = undefined; await mount()
+    expect(labelled('상세 타임라인').props.style).toBeUndefined()
+    expect(labelled('상세 타임라인').props.className).toContain('h-[clamp(112px,20vh,220px)]')
+    harness!.unmount(); detailHeight = 300; fill = true; await mount()
+    expect(labelled('상세 타임라인').props.style).toBeUndefined()
+  })
+})
