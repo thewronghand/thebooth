@@ -47,6 +47,17 @@ describe('작업 이벤트 연결', () => {
     second()
   })
 
+  it('맛보기(taste) 작업 이벤트도 진행 상황으로 읽는다', () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const unsubscribe = subscribeJobStream(base, token, job, () => {})
+    const source = FakeEventSource.instances[0]
+    source.onopen?.()
+    source.emit('status', snapshot({ kind: 'taste', status: 'running', stage: 'separate', progress: 0.3 }), '1')
+    const state = getJobStreamState(base, token, job)
+    expect(state.error).toBeNull()
+    expect(state.snapshot?.kind).toBe('taste')
+    unsubscribe()
+  })
   it('미리보기 영상 사본(proxy) 작업 이벤트도 진행 상황으로 읽는다', () => {
     vi.stubGlobal('EventSource', FakeEventSource)
     const unsubscribe = subscribeJobStream(base, token, job, () => {})

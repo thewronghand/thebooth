@@ -44,7 +44,9 @@ export type ExportDefaults = Partial<ExportSettings> & ScreenSettingsPatch
 export type MrMethod = ExportSettings['mr_method']
 export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; peak_guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
-export interface SongJob { job_id: string; kind: 'make' | 'export' | 'proxy'; status: 'queued' | 'running' }
+export interface SongJob { job_id: string; kind: 'make' | 'export' | 'proxy' | 'taste'; status: 'queued' | 'running' }
+export type TasteKind = 'mr' | 'vocals' | 'mix'
+export interface TasteResult { taste_id: string; model_id: string; start: number; duration: number; mr_method: MrMethod; created_at: string; gains: Record<TasteKind, number>; valid: boolean }
 export interface SongSummary {
   id: string
   title: string
@@ -104,7 +106,7 @@ export interface TimingUpdate { index: number; span?: [number, number]; chars?: 
 export interface TimingProblem { index: number; level: 'error' | 'warning'; code: string; message: string; seconds?: number }
 export interface JobSnapshot {
   id: string
-  kind: 'make' | 'export' | 'pull' | 'proxy'
+  kind: 'make' | 'export' | 'pull' | 'proxy' | 'taste'
   created_at: string
   status: JobStatus
   stage: JobStage | null
@@ -226,6 +228,12 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide', method: MrMethod, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&mr_method=${method}&scaled=true`, { signal })),
     previewPeak: (id: string, method: MrMethod, guide: boolean, db: number, signal?: AbortSignal) => request<{ reduction_db: number }>(`/songs/${encodeURIComponent(id)}/preview/peak?mr_method=${method}&guide=${guide}${guide ? `&guide_db=${db}` : ''}`, { signal }),
     previewKey: async (id: string, body: PreviewKeyRequest, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/preview/key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }), true),
+    startTaste: (id: string, modelId: string, start: number) => request<{ taste_id: string; job_id: string | null }>(`/songs/${encodeURIComponent(id)}/taste`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model_id: modelId, start })
+    }),
+    listTastes: (id: string) => request<{ items: TasteResult[]; mr_method: MrMethod }>(`/songs/${encodeURIComponent(id)}/taste`),
+    tasteTrack: async (id: string, tasteId: string, kind: TasteKind, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/taste/${encodeURIComponent(tasteId)}/audio?kind=${kind}`, { signal })),
+    tasteSource: async (id: string, start: number, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/taste/source?start=${start}`, { signal })),
     setBackground: (id: string, imagePath: string) => request<Song>(`/songs/${encodeURIComponent(id)}/background`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image_path: imagePath })
     }),

@@ -8,6 +8,7 @@ import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { initialSetup } from '@/features/songs/songSetup'
 import { errorMessage, type Api, type JobSnapshot, type Model, type Song } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
+import { TastePanel } from './TastePanel'
 
 const karaoke = 'melband-roformer-karaoke'
 
@@ -30,9 +31,13 @@ interface Props {
   onBack: () => void
   onPrepare: () => void
   onFinished: (attention: boolean) => void
+  /** 맛보기 기본 구간: 편집기 재생 위치와 곡 길이(모르면 0). */
+  playhead?: { position: number; duration: number }
+  onBeforeTaste?: () => void
+  onModelsChanged?: () => unknown
 }
 
-export function MakeModal({ api, song, models, modelsError, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished }: Props) {
+export function MakeModal({ api, song, models, modelsError, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished, playhead, onBeforeTaste, onModelsChanged }: Props) {
   const [form, setForm] = useState(() => initialSetup(song))
   const [previousModel, setPreviousModel] = useState(form.modelId === karaoke ? 'htdemucs' : form.modelId)
   const [step, setStep] = useState<'settings' | 'lyrics' | 'progress'>(() => song.job?.kind === 'make' ? 'progress' : 'settings')
@@ -46,6 +51,8 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
   })
   const [alignmentFailure, setAlignmentFailure] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [tasteStop, setTasteStop] = useState(0)
+  const [tastePlayhead] = useState(() => playhead ?? { position: 0, duration: 0 })
   const request = useRef(false)
   const lyricsSubmitting = useRef(false)
   const priorJob = useRef<string | null>(song.job?.kind === 'make' ? null : song.last_job?.id ?? null)
@@ -96,6 +103,7 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
   }
   async function start(): Promise<void> {
     priorJob.current = song.last_job?.id ?? null
+    setTasteStop((value) => value + 1)
     if (await onMake()) { setAlignmentFailure(false); setStep('progress') }
   }
   async function withoutLyrics(): Promise<void> {
@@ -139,6 +147,7 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
           <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm font-semibold">고급 · 음높이 추출기</summary><fieldset className="mt-3"><legend className="sr-only">음높이 추출기</legend><Radio.Group className="flex gap-4"><Radio.Item name="make-extractor" value="fcpe" checked={form.pitchExtractor === 'fcpe'} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'fcpe' }))}>FCPE</Radio.Item><Radio.Item name="make-extractor" value="rmvpe" checked={form.pitchExtractor === 'rmvpe'} disabled={!available('rmvpe')} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'rmvpe' }))}>RMVPE{!available('rmvpe') && ' (미설치)'}</Radio.Item></Radio.Group></fieldset></details>
           {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>준비 화면</Button></p>}
         </fieldset>}
+        {step !== 'progress' && <div hidden={step !== 'settings'}><TastePanel api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} active={visible && step === 'settings'} stopToken={tasteStop} onBeforePlay={() => onBeforeTaste?.()} onModelsChanged={() => onModelsChanged?.()} /></div>}
         {lyricsMounted && <div ref={placeEditor} hidden={step !== 'lyrics'}>{editorHost ? null : editor}</div>}
         {step === 'progress' && <SongJobProgress state={job} fallback={snapshot} onCancel={onCancel} />}
       </div>

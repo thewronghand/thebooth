@@ -67,3 +67,18 @@ it.each(['success', 'partial', 'alignment-failed', 'separation-failed'] as const
     if (outcome === 'alignment-failed') expect(editor.props.alignmentFailure).toEqual(detail)
   }
 })
+
+it('다시 만들기를 열 때 편집기 재생 위치·곡 길이를 맛보기에 넘기고 맛보기 시작 때 편집기 믹서를 멈춘다', async () => {
+  const current: Song = { ...song, job: null, status: { separation: 'ready', notes: 'ready', alignment: 'none' } }
+  shared.session = { song: current, pending: false, jobId: null, jobKind: null, job: { snapshot: null, error: null, lastSequence: 0 }, snapshot: null, error: null, variants: [], setSong: () => {}, refresh: async () => current, update: async () => current, start: async () => true, cancel: async () => {}, startProxy: async () => true }
+  parent = new HookHarness(() => EditorContainer({ api: {} as Api, id: current.id, visible: true, onBack: () => {}, onPrepare: () => {} })); await parent.flush()
+  content = new HookHarness(() => { const child = findElement(parent!.tree, (item) => typeof item.type === 'function' && item.props.song === current)!; return (child.type as (props: Record<string, unknown>) => ReactNode)(child.props) }); await content.flush()
+  const pause = vi.fn()
+  const screen = findElement(content.tree, (item) => item.type === EditorScreen)!
+  ;(screen.props.onTasteBridge as (bridge: object) => void)({ position: 42.5, duration: 200, pause })
+  ;(screen.props.onOpenMake as () => void)(); await content.flush()
+  const modal = findElement(content.tree, (item) => item.type === MakeModal)!
+  expect(modal.props.playhead).toEqual({ position: 42.5, duration: 200 })
+  ;(modal.props.onBeforeTaste as () => void)()
+  expect(pause).toHaveBeenCalledOnce()
+})

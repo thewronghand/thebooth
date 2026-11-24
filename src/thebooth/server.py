@@ -34,6 +34,7 @@ from thebooth import (
     pipeline,
     playback,
     preview_video,
+    taste,
     timing,
 )
 from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
@@ -172,6 +173,11 @@ class KeyPreviewRequest(library.StrictModel):
     )
 
 
+class TasteRequest(library.StrictModel):
+    model_id: str = Field(min_length=1, max_length=100)
+    start: float = Field(ge=0, le=86400)
+
+
 def _error(text: str, status: int) -> JSONResponse:
     return JSONResponse({"error": " ".join(text.splitlines())}, status_code=status)
 
@@ -237,8 +243,11 @@ def create_app(
         songs_root if songs_root is not None else paths.songs_dir(), cache_dir, model_dir
     )
     playback.sweep_temp(song_library.root)
+    taste.sweep_temp(song_library.root)
     queue = JobQueue()
     song_jobs: dict[str, str] = {}
+    # 맛보기 작업은 곡의 편집 작업(song_jobs)과 따로 둔다 — 타이밍·화면 설정 저장을 막지 않는다.
+    taste_jobs: dict[str, dict[str, str]] = {}
     proxy_jobs: dict[str, str] = {}
     key_preview_lock = threading.Lock()
     peak_cache = playback.PeakCache()
@@ -268,7 +277,8 @@ def create_app(
                 request.query_params.get("token", "")
                 if request.method == "GET"
                 and re.fullmatch(
-                    r"/jobs/[^/]+/events|/songs/[0-9]{8}-[0-9a-f]{6}/(?:audio|preview/video|preview/background)",
+                    r"/jobs/[^/]+/events|/songs/[0-9]{8}-[0-9a-f]{6}/"
+                    r"(?:audio|preview/video|preview/background|taste/source|taste/[^/]+/audio)",
                     request.url.path,
                 )
                 else ""
@@ -393,6 +403,16 @@ def create_app(
             elif snapshot["status"] in ("queued", "running"):
                 return {"job_id": job_id, "kind": snapshot["kind"], "status": snapshot["status"]}
         return None
+
+    def active_tastes(song_id: str) -> dict[str, str]:
+        jobs = taste_jobs.get(song_id, {})
+        for taste_id, job_id in list(jobs.items()):
+            snapshot = queue.get(job_id)
+            if snapshot is None or snapshot["status"] not in ("queued", "running"):
+                del jobs[taste_id]
+        if not jobs:
+            taste_jobs.pop(song_id, None)
+        return dict(jobs)
 
     def editing_job(song_id: str) -> dict[str, Any] | None:
         job = active_job(song_id)
@@ -867,6 +887,82 @@ def create_app(
             song_jobs[song_id] = job_id
             return {"job_id": job_id}
 
+    @app.post("/songs/{song_id}/taste")
+    def start_taste(song_id: str, body: TasteRequest) -> Any:
+        busy = _error("만들기·내보내기 작업 중에는 맛보기를 할 수 없습니다.", 409)
+        with song_library.lock:
+            song = song_library.read(song_id)
+            active = active_job(song_id)
+            if active is not None and active["kind"] in ("make", "export"):
+                return busy
+        # 원곡 길이를 재는 파일 읽기는 잠금 밖에서 한다.
+        try:
+            item = taste.plan(
+                song_library, song, body.model_id, body.start, installed=separator_factory is None
+            )
+        except taste.TasteModelError as exc:
+            return _error(str(exc), exc.status)
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return _error(str(exc), 400)
+        with song_library.lock:
+            song = song_library.read(song_id)
+            active = active_job(song_id)
+            if active is not None and active["kind"] in ("make", "export"):
+                return busy
+            if not taste.unchanged(song_library, song, item):
+                return _error("원곡이나 설정이 바뀌었습니다. 다시 눌러 주세요.", 409)
+            if taste.ready(song_library, song, item):
+                return {"taste_id": item.taste_id, "job_id": None}
+            existing = active_tastes(song_id).get(item.taste_id)
+            if existing is not None:
+                return JSONResponse(
+                    {"taste_id": item.taste_id, "job_id": existing}, status_code=202
+                )
+
+            def run(progress: Progress) -> dict[str, Any]:
+                return taste.run(song_library, item, progress, separator_factory)
+
+            job_id = queue.submit("taste", run)
+            taste_jobs.setdefault(song_id, {})[item.taste_id] = job_id
+            return JSONResponse({"taste_id": item.taste_id, "job_id": job_id}, status_code=202)
+
+    @app.get("/songs/{song_id}/taste")
+    def list_tastes(song_id: str) -> Any:
+        with song_library.lock:
+            song = song_library.read(song_id)
+            return {"items": taste.results(song_library, song), "mr_method": taste.mr_method(song)}
+
+    @app.get("/songs/{song_id}/taste/source")
+    def taste_source(song_id: str, start: float) -> Any:
+        try:
+            with song_library.lock:
+                song = song_library.read(song_id)
+            data, gain = taste.source_excerpt(song_library, song, start)
+        except (ValueError, OSError, RuntimeError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return _error(
+                str(exc) if isinstance(exc, ValueError) else "원곡을 읽지 못했습니다.", 400
+            )
+        return Response(
+            data,
+            media_type="audio/wav",
+            headers={"Cache-Control": "private, no-store", "X-Thebooth-Gain": str(gain)},
+        )
+
+    @app.get("/songs/{song_id}/taste/{taste_id}/audio")
+    def taste_audio(song_id: str, taste_id: str, kind: Literal["mr", "vocals", "mix"]) -> Any:
+        try:
+            with song_library.lock:
+                path, gain = taste.track(song_library, song_id, taste_id, kind)
+                return _playback_response(path, gain)
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return _error("맛보기 결과를 찾을 수 없습니다.", 404)
+
     @app.delete("/songs/{song_id}")
     def delete_song(song_id: str) -> Any:
         with song_library.lock:
@@ -878,10 +974,13 @@ def create_app(
                 return _error("미리보기 영상을 만드는 중입니다. 끝난 뒤 다시 시도하세요.", 409)
             if active is not None:
                 return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
+            if active_tastes(song_id):
+                return _error("맛보기 작업이 끝난 뒤 다시 시도하세요.", 409)
             try:
                 deleted = song_library.delete(song_id)
                 song_jobs.pop(song_id, None)
                 proxy_jobs.pop(song_id, None)
+                taste_jobs.pop(song_id, None)
                 return {"deleted_path": str(deleted)}
             except (ValueError, OSError) as exc:
                 return _error(str(exc), 400)

@@ -38,7 +38,11 @@ interface Props {
   onOpenMake?: () => void
   onOpenExport?: () => void
   focusLyricsToken?: number
+  /** 만들기 Modal의 맛보기가 편집기 재생 위치를 읽고 믹서를 멈추는 통로. */
+  onTasteBridge?: (bridge: TasteBridge) => void
 }
+
+export interface TasteBridge { position: number; duration: number; pause: () => void }
 
 const statusLabel = { none: '없음', ready: '완료', stale: '다시 필요' } as const
 
@@ -92,7 +96,7 @@ function SecondsInput({ label, value, min, max, disabled, onCommit }: { label: s
   return <input aria-label={label} type="number" min={min} max={max} step="0.5" disabled={disabled} className="w-20 rounded border p-1" value={draft ?? String(value)} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
 }
 
-export function EditorScreen({ api, song, visible, busy, makeOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken }: Props) {
+export function EditorScreen({ api, song, visible, busy, makeOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken, onTasteBridge }: Props) {
   const [rows, setRows] = useState<TimingBlock[]>([])
   const [waveform, setWaveform] = useState<Waveform | null>(null)
   const [drafts, setDrafts] = useState<Drafts>({})
@@ -181,6 +185,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
   // 창이 줄면 화면 값만 최대 안으로 줄이고 저장값은 그대로 둔다.
   const detailHeight = detailChosen === undefined ? undefined : clamp(detailChosen, detailMin, detailMax)
 
+  useEffect(() => {
+    onTasteBridge?.({ position, duration, pause: () => { if (playing) mixer.pause() } })
+  })
   useEffect(() => { cancelConfirmation() }, [api, song.id, song.has_lyrics, song.lyrics_revision, song.status.alignment, busy, visible, drafts, rows, selected, lyricsOpen, lyricsDirty, cancelConfirmation])
   useEffect(() => {
     if (!focusLyricsToken || focusLyricsToken === seenFocusLyrics.current) return
