@@ -31,6 +31,9 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const savedRef = useRef(onSaved)
   const callbacks = useRef({ setPosition, setPlaying, setRepeating })
   const previewRequest = useRef<AbortController | null>(null)
+  const scrubbing = useRef<{ resume: boolean } | null>(null)
+  const resuming = useRef<object | null>(null)
+  const startSequence = useRef(0)
   const guideRequest = useRef<AbortController | null>(null)
   const loadedGuideRevision = useRef<string | null>(null)
   const guideSaved = useRef(song.export_defaults?.guide_level_db ?? -6)
@@ -74,6 +77,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const loopEnd = block ? Math.min(block.hide, duration > 0 ? duration : Infinity) : undefined
   useEffect(() => {
     if (visible) return
+    scrubbing.current = null
     audio.current?.pause()
     modeRef.current = 'mix'
     // 다음에 편집기를 열 때는 트랙 조작을 기본값으로 시작한다.
@@ -245,12 +249,14 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     if (previewRequest.current) {
       previewRequest.current.abort(); previewRequest.current = null; engine.current?.pause(); setPreview('idle')
     }
+    const sequence = ++startSequence.current
     try {
       if (modeRef.current === 'original') {
         const player = audio.current
         if (!player) return
         player.currentTime = at; await player.play()
-        if (modeRef.current === 'original') { playingRef.current = true; setPlaying(true) }
+        // 재생을 기다리는 사이 탐색 바 끌기가 시작됐으면 소리를 내지 않는다.
+        if (modeRef.current === 'original' && !scrubbing.current) { playingRef.current = true; setPlaying(true) }
         else player.pause()
       } else {
         if (!engine.current || load !== 'ready' || reduction === null) return
@@ -259,7 +265,11 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
         if (engine.current === current && modeRef.current === 'mix' && current.playing) { playingRef.current = true; setPlaying(true) }
       }
       setError('playback', null)
-    } catch (reason) { setPlaying(false); setError('playback', errorMessage(reason, '오디오를 재생하지 못했습니다.')) }
+    } catch (reason) {
+      // 뒤에 시작한 재생이 있거나 끄는 중이면 앞선 재생의 거부(늦게 오는 AbortError 포함)는 무시한다.
+      if (sequence !== startSequence.current || scrubbing.current) return
+      setPlaying(false); setError('playback', errorMessage(reason, '오디오를 재생하지 못했습니다.'))
+    }
   }
   function pause(): number {
     previewRequest.current?.abort()
@@ -292,6 +302,36 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       if (wasPlaying && preview === 'idle') void start(at, repeating && block && loopEnd !== undefined ? [block.show, loopEnd] : null)
     }
     setPosition(at)
+  }
+  // 탐색 바 끌기: 소리를 멈추고 시계만 옮기다가 놓을 때 재생 중이었으면 이어 재생한다.
+  function beginScrub(): void {
+    if (scrubbing.current) return
+    // 앞선 끌기를 놓은 뒤 이어 재생을 시작하는 중이면 재생 중으로 본다(같은 틱에 다시 누른 경우).
+    const wasPlaying = playingRef.current || resuming.current !== null
+    const resume = wasPlaying && preview === 'idle'
+    if (preview !== 'idle') setRepeating(false)
+    if (wasPlaying || preview !== 'idle') pause()
+    scrubbing.current = { resume }
+  }
+  function moveClock(at: number): number {
+    const time = Math.max(0, Math.min(at, duration > 0 ? duration : at))
+    if (modeRef.current === 'original' && audio.current) audio.current.currentTime = time
+    else engine.current?.seek(time)
+    setPosition(time)
+    return time
+  }
+  function scrubTo(at: number): void { if (scrubbing.current) moveClock(at); else seek(at) }
+  async function endScrub(at: number): Promise<void> {
+    const state = scrubbing.current
+    if (!state) return
+    scrubbing.current = null
+    const loop = repeating && block && loopEnd !== undefined && loopEnd > block.show ? [block.show, loopEnd] as [number, number] : null
+    const time = moveClock(state.resume && loop && (at < loop[0] || at >= loop[1]) ? loop[0] : at)
+    if (!state.resume) return
+    // 이어 재생이 겹쳐도 가장 나중 것만 '시작 중'으로 남도록 토큰으로 표시한다.
+    const token = {}
+    resuming.current = token
+    try { await start(time, loop) } finally { if (resuming.current === token) resuming.current = null }
   }
   async function selectMode(next: 'mix' | 'original'): Promise<void> {
     if (next === modeRef.current && preview === 'idle') return
@@ -327,7 +367,8 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   function audioPlay(): void { if (modeRef.current === 'original') { playingRef.current = true; setPlaying(true) } }
   function audioPause(): void { if (modeRef.current === 'original') { playingRef.current = false; setPlaying(false) } }
   function audioEnd(): void {
-    if (modeRef.current !== 'original') return
+    // 끄는 동안 곡 끝으로 옮겨 생긴 종료는 반복 재시작으로 처리하지 않는다.
+    if (modeRef.current !== 'original' || scrubbing.current) return
     if (repeating && block && loopEnd !== undefined && loopEnd > block.show && audio.current) {
       audio.current.currentTime = block.show
       setPosition(block.show)
@@ -337,7 +378,8 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     playingRef.current = false; setPlaying(false); setRepeating(false)
   }
   function audioTime(time: number): void {
-    if (modeRef.current !== 'original') return
+    // 끄는 동안은 탐색 바가 위치를 정한다(반복 구간 밖으로 끌어도 되돌리지 않는다).
+    if (modeRef.current !== 'original' || scrubbing.current) return
     if (repeating && block && loopEnd !== undefined && time >= loopEnd && audio.current) { audio.current.currentTime = block.show; time = block.show }
     setPosition(time)
   }
@@ -349,6 +391,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     else setError(kind, null)
   }
   return { audio, clock, mixer: { mode, controls, load, guideLoading, guideSaving, reduction, errors, key, gender, preview, method,
-    setTrack, commitGuide, toggleGuide, playAll, repeat, seek, selectMode, hearKey, stopPreview, setKey, setGender,
+    setTrack, commitGuide, toggleGuide, playAll, repeat, seek, beginScrub, scrubTo, endScrub, selectMode, hearKey, stopPreview, setKey, setGender,
     retry, pause, audioPlay, audioPause, audioEnd, audioTime } }
 }

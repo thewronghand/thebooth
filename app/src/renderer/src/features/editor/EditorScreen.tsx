@@ -15,6 +15,9 @@ import { initialMonitorSettings } from './monitorSettings'
 import { SubtitleFontCache } from './subtitleRenderer'
 import { Mixer } from './Mixer'
 import { useMixer } from './useMixer'
+import { SeekBar } from './SeekBar'
+import { PanelSeparator } from './PanelSeparator'
+import { clamp, INSPECTOR_DEFAULT, INSPECTOR_MIN, inspectorMax, layoutStorage, readLayout, timelineDefault, timelineMax, timelineMin, writeLayout, type PanelLayout } from './panelLayout'
 
 interface Props {
   api: Api
@@ -128,6 +131,11 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
   const [logError, setLogError] = useState<string | null>(null)
   const [timingLoad, setTimingLoad] = useState<{ key: string; api: Api; status: 'ready' | 'error' } | null>(null)
   const [waveLoad, setWaveLoad] = useState<{ key: string; api: Api; status: 'ready' | 'error' } | null>(null)
+  const [layout, setLayout] = useState<PanelLayout>(() => readLayout(layoutStorage()))
+  const [inspectorDrag, setInspectorDrag] = useState<number | null>(null)
+  const [timelineDrag, setTimelineDrag] = useState<number | null>(null)
+  const [timelineRoom, setTimelineRoom] = useState<number | null>(null)
+  const [reveal, setReveal] = useState(0)
   const drawerRef = useRef<HTMLElement>(null)
   const settingsButton = useRef<HTMLButtonElement>(null)
   const request = useRef(false)
@@ -163,6 +171,15 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
   const emptyState = !song.has_lyrics ? 'no-lyrics' : song.status.alignment !== 'ready' ? 'needs-alignment' : timingStatus === 'ready' ? 'empty' : timingStatus
   const duration = activeWaveform?.duration ?? 0
   const { audio: mixerAudio, clock: mixerClock, mixer } = useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block, onSaved })
+  const windowWidth = typeof window !== 'undefined' && typeof window.innerWidth === 'number' ? window.innerWidth : 1280
+  const windowHeight = typeof window !== 'undefined' && typeof window.innerHeight === 'number' ? window.innerHeight : 800
+  const inspectorLimit = inspectorMax(windowWidth)
+  const inspectorWidth = clamp(inspectorDrag ?? layout.inspectorWidth ?? INSPECTOR_DEFAULT, INSPECTOR_MIN, inspectorLimit)
+  const detailMin = timelineMin(shortHeight)
+  const detailMax = timelineRoom ?? timelineMax(windowHeight, 0, shortHeight)
+  const detailChosen = timelineDrag ?? layout.timelineHeight
+  // 창이 줄면 화면 값만 최대 안으로 줄이고 저장값은 그대로 둔다.
+  const detailHeight = detailChosen === undefined ? undefined : clamp(detailChosen, detailMin, detailMax)
 
   useEffect(() => { cancelConfirmation() }, [api, song.id, song.has_lyrics, song.lyrics_revision, song.status.alignment, busy, visible, drafts, rows, selected, lyricsOpen, lyricsDirty, cancelConfirmation])
   useEffect(() => {
@@ -221,8 +238,11 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
     const measure = () => {
       const detail = timeline.querySelector<HTMLElement>('[aria-label="상세 타임라인"]')
       const overhead = timeline.getBoundingClientRect().height - (detail?.getBoundingClientRect().height ?? 0)
-      const required = header.getBoundingClientRect().height + controls.getBoundingClientRect().height + mixerElement.getBoundingClientRect().height + overhead + (shortHeight ? 80 : 112) + 176
-      setMonitorFits(window.innerHeight >= required)
+      // 상세 트랙을 뺀 나머지 높이. 상세 트랙은 최소값으로 쳐서 모니터가 들어가는지 보고,
+      // 사용자가 키울 수 있는 최대도 같은 기준(모니터 160px + 여백 16px)으로 정한다.
+      const other = header.getBoundingClientRect().height + controls.getBoundingClientRect().height + mixerElement.getBoundingClientRect().height + overhead
+      setMonitorFits(window.innerHeight >= other + timelineMin(shortHeight) + 176)
+      setTimelineRoom(timelineMax(window.innerHeight, other, shortHeight))
     }
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
@@ -231,6 +251,12 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
   }, [waveform, shortHeight])
 
+  function saveLayout(patch: PanelLayout): void {
+    const next: PanelLayout = { ...layout, ...patch }
+    if (next.inspectorWidth === undefined) delete next.inspectorWidth
+    if (next.timelineHeight === undefined) delete next.timelineHeight
+    setLayout(next); writeLayout(layoutStorage(), next)
+  }
   function choose(index: number, openInspector = true): void { setSelected(index); if (openInspector) setSelectionVersion((previous) => previous + 1); setTab('block'); if (drawerMode && openInspector) setDrawer(true) }
   function update(next: TimingBlock): void {
     if (saveRequest.current) return
@@ -396,7 +422,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
     <label className="block">앞 공백 <SecondsInput label="카운트다운 앞 공백" value={screen.countdown?.min_gap ?? 5} min={3} max={60} disabled={!screen.countdown || busy || screenPending || titlePending} onCommit={(min_gap) => { const countdown = { min_gap }; return saveScreen({ ...screen, countdown }, { countdown }) }} /> 초 이상</label>
     {screenError && <p role="alert" className="text-rose-700">{screenError}</p>}
   </div>
-  const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 w-[min(360px,90vw)] overflow-y-auto border-l bg-white p-4 shadow-xl' : 'w-80 shrink-0 overflow-y-auto border-l bg-white p-4'}>
+  const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 w-[min(360px,90vw)] overflow-y-auto border-l bg-white p-4 shadow-xl' : 'shrink-0 overflow-y-auto border-l bg-white p-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>
     {drawerMode && <Button size="small" variant="secondary" appearance="outlined" onClick={() => { setDrawer(false); settingsButton.current?.focus() }}>설정 닫기</Button>}
     <Tabs aria-label="인스펙터" value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: screenPanel }]} />
   </aside>
@@ -425,14 +451,16 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
         {monitorOpen && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
           {song.status.separation !== 'ready' ? <p className="text-sm text-slate-500">만들면 여기에 미리보기가 보입니다.</p> : visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} audio={mixerClock} playing={playing} position={position} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />}
         </div>}
-        <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><Button size="small" variant="secondary" appearance="outlined" disabled={!monitorOpen && !monitorFits} onClick={() => { setDrawer(false); setMonitorOverride(!monitorOpen) }}>{monitorOpen ? '모니터 접기' : '모니터 펼치기'}</Button>{!monitorOpen && !monitorFits && <span className="text-xs text-slate-600">공간이 부족해 펼칠 수 없습니다.</span>}<Button size="small" disabled={mixer.mode === 'mix' && (mixer.load !== 'ready' || mixer.reduction === null)} onClick={() => void mixer.playAll()}>{playing && !repeating ? '⏸ 일시 정지' : '▶ 곡 전체 재생'}</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!block || (mixer.mode === 'mix' && (mixer.load !== 'ready' || mixer.reduction === null))} aria-pressed={repeating} onClick={() => void mixer.repeat()}>{repeating ? '블록 반복 중지' : '블록 반복'}</Button><span>{formatTime(position)} / {formatTime(duration)}</span></div>
+        <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><Button size="small" variant="secondary" appearance="outlined" disabled={!monitorOpen && !monitorFits} onClick={() => { setDrawer(false); setMonitorOverride(!monitorOpen) }}>{monitorOpen ? '모니터 접기' : '모니터 펼치기'}</Button>{!monitorOpen && !monitorFits && <span className="text-xs text-slate-600">공간이 부족해 펼칠 수 없습니다.</span>}<Button size="small" disabled={mixer.mode === 'mix' && (mixer.load !== 'ready' || mixer.reduction === null)} onClick={() => void mixer.playAll()}>{playing && !repeating ? '⏸ 일시 정지' : '▶ 곡 전체 재생'}</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!block || (mixer.mode === 'mix' && (mixer.load !== 'ready' || mixer.reduction === null))} aria-pressed={repeating} onClick={() => void mixer.repeat()}>{repeating ? '블록 반복 중지' : '블록 반복'}</Button><span>{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
         <div ref={mixerRef}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} /></div>
         <audio ref={mixerAudio} src={api.audioUrl(song.id, 'mix')} preload="metadata" onPlay={() => mixer.audioPlay()} onPause={() => mixer.audioPause()} onEnded={() => mixer.audioEnd()} onTimeUpdate={(event) => mixer.audioTime(event.currentTarget.currentTime)} />
       </div>
+      {!drawerMode && <PanelSeparator orientation="vertical" label="인스펙터 폭 조절" value={inspectorWidth} min={INSPECTOR_MIN} max={inspectorLimit} className="inset-y-0" style={{ right: inspectorWidth - 4 }} onPreview={setInspectorDrag} onCommit={(value) => saveLayout({ inspectorWidth: value })} onReset={() => { setInspectorDrag(null); saveLayout({ inspectorWidth: undefined }) }} />}
       {!drawerMode && inspector}{drawerMode && drawer && inspector}
     </div>
-    <div ref={timelineRef} className={`flex min-h-0 flex-col ${monitorOpen ? 'shrink-0' : 'flex-1'}`}>
-      {activeWaveform ? <Timeline key={activeWaveform.duration} api={api} songId={song.id} waveform={activeWaveform} blocks={blocks} selected={selected} selectionVersion={selectionVersion} editable={!pending} busy={busy} emptyState={emptyState} resetIndices={resetIndices} drafts={drafts} compact={shortHeight ? 'short' : 'normal'} fill={!monitorOpen} problems={problems} position={position} playing={playing && !repeating} onSelect={choose} onChange={update} onSeek={(time) => mixer.seek(time)} onAddLyrics={() => void openLyrics()} onShowLyrics={() => { setTab('lyrics'); if (drawerMode) setDrawer(true) }} /> : <section aria-label="타임라인" className="shrink-0 bg-white p-4 text-sm" role="status">{song.status.separation !== 'ready' ? '만들면 여기에 파형이 보입니다.' : waveStatus === 'error' ? '파형을 불러오지 못했습니다.' : '파형을 불러오는 중…'}</section>}
+    <div ref={timelineRef} className={`relative flex min-h-0 flex-col ${monitorOpen ? 'shrink-0' : 'flex-1'}`}>
+      {monitorOpen && activeWaveform && <PanelSeparator orientation="horizontal" label="타임라인 높이 조절" value={detailHeight ?? timelineDefault(windowHeight, shortHeight)} min={detailMin} max={detailMax} className="inset-x-0 -top-1" onPreview={setTimelineDrag} onCommit={(value) => saveLayout({ timelineHeight: value })} onReset={() => { setTimelineDrag(null); saveLayout({ timelineHeight: undefined }) }} />}
+      {activeWaveform ? <Timeline key={activeWaveform.duration} api={api} songId={song.id} waveform={activeWaveform} blocks={blocks} selected={selected} selectionVersion={selectionVersion} editable={!pending} busy={busy} emptyState={emptyState} resetIndices={resetIndices} drafts={drafts} compact={shortHeight ? 'short' : 'normal'} fill={!monitorOpen} problems={problems} position={position} playing={playing && !repeating} detailHeight={detailHeight} reveal={reveal} onSelect={choose} onChange={update} onSeek={(time) => mixer.seek(time)} onAddLyrics={() => void openLyrics()} onShowLyrics={() => { setTab('lyrics'); if (drawerMode) setDrawer(true) }} /> : <section aria-label="타임라인" className="shrink-0 bg-white p-4 text-sm" role="status">{song.status.separation !== 'ready' ? '만들면 여기에 파형이 보입니다.' : waveStatus === 'error' ? '파형을 불러오지 못했습니다.' : '파형을 불러오는 중…'}</section>}
     </div>
     <Modal isOpen={lyricsOpen && visible} onClose={() => void closeLyrics()} title="가사 편집" widthPx={960} footer={<div className="flex justify-end border-t p-4"><Button variant="secondary" appearance="outlined" onClick={() => void closeLyrics()}>닫기</Button></div>}>
       {jobError && <p role="alert" className="rounded bg-rose-50 p-3 text-sm text-rose-700">{jobError}</p>}

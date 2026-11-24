@@ -23,6 +23,10 @@ interface Props {
   problems: TimingProblem[]
   position: number
   playing: boolean
+  /** 상세 트랙 높이(px). 없으면 기본 높이(CSS). `fill`이면 무시. */
+  detailHeight?: number
+  /** 탐색 바로 위치를 옮길 때마다 바뀌는 값. 바뀌었을 때 재생 헤드가 보는 구간 밖이면 따라간다. */
+  reveal?: number
   onSelect: (index: number, openInspector: boolean) => void
   onChange: (block: TimingBlock) => void
   onSeek: (time: number) => void
@@ -65,7 +69,7 @@ function WaveCanvas({ wave, height }: { wave: Waveform | null; height: number })
   return <canvas ref={canvas} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" />
 }
 
-export function Timeline({ api, songId, waveform, blocks, selected, selectionVersion, editable, busy, emptyState, resetIndices, drafts, compact, fill, problems, position, playing, onSelect, onChange, onSeek, onAddLyrics, onShowLyrics }: Props) {
+export function Timeline({ api, songId, waveform, blocks, selected, selectionVersion, editable, busy, emptyState, resetIndices, drafts, compact, fill, problems, position, playing, detailHeight, reveal = 0, onSelect, onChange, onSeek, onAddLyrics, onShowLyrics }: Props) {
   const duration = waveform.duration
   const [view, setView] = useState<View>(() => windowAt(0, Math.min(duration, 20), duration))
   const [width, setWidth] = useState(800)
@@ -79,6 +83,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const mapDrag = useRef<MapDrag | null>(null)
   const blockRefs = useRef<Record<number, HTMLButtonElement | null>>({})
   const handledSelection = useRef('')
+  const handledReveal = useRef(reveal)
   const selectedBlock = blocks.find((block) => block.index === selected)
   const span = view[1] - view[0]
   const percent = (time: number) => (time - view[0]) / span * 100
@@ -115,6 +120,13 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     const frame = window.requestAnimationFrame(() => setView(windowAt(position - span * 0.1, span, duration)))
     return () => window.cancelAnimationFrame(frame)
   }, [playing, position, view, span, duration])
+  useEffect(() => {
+    if (handledReveal.current === reveal) return
+    if (position >= view[0] && position <= view[1]) { handledReveal.current = reveal; return }
+    // 재생 중 따라가기와 같은 규칙. 처리 전에 위치가 또 바뀌면 다음 실행이 다시 잡는다.
+    const frame = window.requestAnimationFrame(() => { handledReveal.current = reveal; setView(windowAt(position - span * 0.1, span, duration)) })
+    return () => window.cancelAnimationFrame(frame)
+  }, [reveal, position, view, span, duration])
   useEffect(() => {
     if (!selectedBlock) return
     const key = `${selectedBlock.index}:${selectionVersion}`
@@ -246,7 +258,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       </div>
     </div>
     <div className="flex shrink-0 justify-between text-xs text-slate-500"><span>{formatTime(view[0])}</span><span>{formatTime((view[0] + view[1]) / 2)}</span><span>{formatTime(view[1])}</span></div>
-    <div ref={track} className={`relative ${fill ? 'min-h-20 flex-1' : compact === 'short' ? 'h-20 shrink-0' : 'h-[clamp(112px,20vh,220px)] shrink-0'} overflow-hidden rounded border bg-slate-50`} aria-label="상세 타임라인" onDoubleClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) onSeek(Math.max(0, Math.min(duration, view[0] + (event.clientX - rect.left) / rect.width * span))) }}>
+    <div ref={track} className={`relative ${fill ? 'min-h-20 flex-1' : detailHeight !== undefined ? 'shrink-0' : compact === 'short' ? 'h-20 shrink-0' : 'h-[clamp(112px,20vh,220px)] shrink-0'} overflow-hidden rounded border bg-slate-50`} style={!fill && detailHeight !== undefined ? { height: detailHeight } : undefined} aria-label="상세 타임라인" onDoubleClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) onSeek(Math.max(0, Math.min(duration, view[0] + (event.clientX - rect.left) / rect.width * span))) }}>
       <div className="pointer-events-none absolute inset-x-0 top-[38%] h-[24%]"><WaveCanvas wave={detail} height={48} /></div>
       <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-slate-200" />
       {blocks.filter((block) => { const range = characterRange(block); return range && range[1] >= view[0] && range[0] <= view[1] }).map((block) => {

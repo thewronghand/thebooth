@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findElement, HookHarness } from './hookHarness'
 import type { Api, Song } from '@/lib/api'
 
@@ -45,7 +45,10 @@ class FakeContext {
     this.decodeActive -= 1
     return { duration: new Uint8Array(data)[0] === 3 ? 20 : 100 } as AudioBuffer
   }
-  async resume() {}
+  // 테스트가 켜면 resume 약속을 호출마다 붙잡아 두었다가 하나씩 풀 수 있다.
+  static hold = false
+  static pending: Array<() => void> = []
+  async resume() { if (FakeContext.hold) await new Promise<void>((resolve) => FakeContext.pending.push(resolve)) }
   async close() { this.closed = true }
 }
 const song: Song = { id: '20261113-abcdef', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'x', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: { guide_level_db: -6, mr_method: 'subtract' }, note_count: 2, last_job: null }
@@ -546,4 +549,158 @@ it('음표가 사라지면 가이드만 비우고 MR·보컬 재생을 유지한
   expect(mr.stop).not.toHaveBeenCalled(); expect(vocals.stop).not.toHaveBeenCalled()
   expect(guide.stop).toHaveBeenCalledOnce(); expect(mixer.controls.guide.enabled).toBe(false)
   expect(latestPlaying).toBe(true); expect(context.closed).toBe(false)
+})
+
+describe('탐색 바 끌기', () => {
+  async function ready() { await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush() }
+  it('끌기 시작에 소리를 멈추고 끄는 동안 소스를 다시 시작하지 않으며 놓으면 그 위치에서 이어 재생한다', async () => {
+    await ready()
+    mixer.seek(10); await flush()
+    await mixer.playAll(); await flush()
+    const context = FakeContext.all[0]
+    const playingSources = [...context.sources]
+    expect(latestPlaying).toBe(true)
+    mixer.beginScrub(); await flush()
+    expect(latestPlaying).toBe(false)
+    expect(playingSources.every((source) => source.stop.mock.calls.length > 0)).toBe(true)
+    const count = context.sources.length
+    mixer.scrubTo(30); await flush()
+    expect(latestPosition).toBe(30); expect(mixerClock.current.currentTime).toBe(30)
+    mixer.scrubTo(45); await flush()
+    expect(latestPosition).toBe(45); expect(mixerClock.current.currentTime).toBe(45)
+    expect(context.sources.length).toBe(count)
+    await mixer.endScrub(40); await flush()
+    expect(latestPlaying).toBe(true); expect(latestPosition).toBe(40)
+    expect(context.sources.length).toBe(count + 2)
+    expect(context.sources.at(-1)?.start.mock.calls[0][1]).toBe(40)
+  })
+  it('멈춘 상태에서 끌면 위치만 옮기고 재생하지 않는다', async () => {
+    await ready()
+    const context = FakeContext.all[0]
+    mixer.beginScrub(); mixer.scrubTo(20); await flush()
+    await mixer.endScrub(22); await flush()
+    expect(latestPlaying).toBe(false); expect(latestPosition).toBe(22); expect(mixerClock.current.currentTime).toBe(22)
+    expect(context.sources).toHaveLength(0)
+  })
+  it('블록 반복 중 범위 밖에서 놓으면 블록 시작으로 맞추고 반복을 유지한다', async () => {
+    await ready()
+    await mixer.repeat(); await flush()
+    mixer.beginScrub(); await flush()
+    mixer.scrubTo(50); await flush()
+    expect(latestPosition).toBe(50)
+    await mixer.endScrub(50); await flush()
+    expect(latestRepeating).toBe(true); expect(latestPlaying).toBe(true); expect(latestPosition).toBe(2)
+    const source = FakeContext.all[0].sources.at(-1)!
+    expect(source.start.mock.calls[0][1]).toBe(2); expect(source.loopStart).toBe(2); expect(source.loopEnd).toBe(5)
+    mixer.beginScrub(); mixer.scrubTo(3.5); await flush()
+    await mixer.endScrub(3.5); await flush()
+    expect(latestPosition).toBe(3.5); expect(FakeContext.all[0].sources.at(-1)?.start.mock.calls[0][1]).toBe(3.5)
+  })
+  it('원곡 모드에서도 끄는 동안 멈추고 놓으면 이어 재생하며 반복 구간 되돌림은 놓은 뒤에만 한다', async () => {
+    await ready()
+    await mixer.selectMode('original'); await flush()
+    await mixer.playAll(); await flush()
+    expect(original.play).toHaveBeenCalledOnce()
+    mixer.beginScrub(); await flush()
+    expect(original.pause).toHaveBeenCalled(); expect(latestPlaying).toBe(false)
+    mixer.scrubTo(30); await flush()
+    expect(original.currentTime).toBe(30); expect(latestPosition).toBe(30)
+    await mixer.endScrub(31); await flush()
+    expect(original.currentTime).toBe(31); expect(original.play).toHaveBeenCalledTimes(2); expect(latestPlaying).toBe(true)
+    await mixer.repeat(); await flush()
+    expect(original.currentTime).toBe(2)
+    mixer.beginScrub(); mixer.scrubTo(60); await flush()
+    mixer.audioTime(60); mixer.audioEnd(); await flush()
+    expect(original.currentTime).toBe(60); expect(latestPosition).toBe(60)
+    await mixer.endScrub(60); await flush()
+    expect(original.currentTime).toBe(2); expect(latestRepeating).toBe(true); expect(latestPlaying).toBe(true)
+  })
+  it('키 미리듣기 중 끌면 미리듣기를 끝내고 놓아도 다시 재생하지 않는다', async () => {
+    await ready()
+    mixer.setKey(2); await flush()
+    await mixer.hearKey(); await flush()
+    expect(mixer.preview).toBe('playing'); expect(latestPlaying).toBe(true)
+    mixer.beginScrub(); await flush()
+    expect(mixer.preview).toBe('idle'); expect(latestPlaying).toBe(false)
+    mixer.scrubTo(50); await flush()
+    await mixer.endScrub(50); await flush()
+    expect(latestPlaying).toBe(false); expect(latestPosition).toBe(50); expect(mixerClock.current.currentTime).toBe(50)
+  })
+  it('놓은 직후 이어 재생이 시작되기 전에 다시 끌면 새 끌기 동안 소리를 내지 않고 놓으면 이어 재생한다', async () => {
+    await ready()
+    await mixer.playAll(); await flush()
+    mixer.beginScrub(); mixer.scrubTo(30); await flush()
+    const resumed = mixer.endScrub(30); mixer.beginScrub()
+    await resumed; await flush()
+    mixer.scrubTo(50); await flush()
+    const context = FakeContext.all[0]
+    expect(latestPlaying).toBe(false); expect(mixerClock.current.currentTime).toBe(50)
+    expect(context.sources.every((source) => source.start.mock.calls.length === 0 || source.stop.mock.calls.length > 0)).toBe(true)
+    await mixer.endScrub(50); await flush()
+    expect(latestPlaying).toBe(true); expect(context.sources.at(-1)?.start.mock.calls[0][1]).toBe(50)
+  })
+  it('원곡 모드에서도 이어 재생 시작 전에 다시 끌면 재생하지 않고 오류도 보이지 않는다', async () => {
+    await ready()
+    await mixer.selectMode('original'); await flush()
+    await mixer.playAll(); await flush()
+    // 재생 약속이 이미 풀린 경우(이어 재생의 나머지가 아직 안 돈 상태)
+    mixer.beginScrub(); mixer.scrubTo(20); await flush()
+    const first = mixer.endScrub(20); mixer.beginScrub()
+    await first; await flush()
+    expect(latestPlaying).toBe(false); expect(original.pause).toHaveBeenCalledTimes(3)
+    await mixer.endScrub(25); await flush()
+    expect(latestPlaying).toBe(true)
+    mixer.beginScrub(); mixer.scrubTo(30); await flush()
+    // 브라우저처럼: 재생 약속이 끝나기 전에 pause하면 AbortError로 거부된다.
+    let pending: { resolve: () => void; reject: (reason: unknown) => void } | null = null
+    original.play = vi.fn(() => new Promise<void>((resolve, reject) => { pending = { resolve, reject } }))
+    original.pause = vi.fn(() => { pending?.reject(new DOMException('재생 중단', 'AbortError')); pending = null })
+    const resumed = mixer.endScrub(30); mixer.beginScrub()
+    await resumed; await flush()
+    expect(latestPlaying).toBe(false); expect(mixer.errors.playback).toBeNull()
+    const again = mixer.endScrub(40); await flush()
+    pending!.resolve(); await again; await flush()
+    expect(latestPlaying).toBe(true); expect(original.currentTime).toBe(40)
+  })
+  it('이어 재생이 겹쳐 앞선 것이 먼저 끝나도 다음 끌기 동안 소리를 내지 않는다', async () => {
+    await ready()
+    await mixer.playAll(); await flush()
+    const context = FakeContext.all[0]
+    mixer.beginScrub(); mixer.scrubTo(30); await flush()
+    FakeContext.hold = true; FakeContext.pending = []
+    try {
+      void mixer.endScrub(30); mixer.beginScrub()
+      void mixer.endScrub(40); await flush()
+      expect(FakeContext.pending).toHaveLength(2)
+      FakeContext.pending[0](); await flush()
+      mixer.beginScrub()
+      const started = context.sources.length
+      FakeContext.pending[1](); await flush()
+      mixer.scrubTo(50); await flush()
+      expect(context.sources.length).toBe(started); expect(latestPlaying).toBe(false)
+    } finally { FakeContext.hold = false; FakeContext.pending = [] }
+    await mixer.endScrub(50); await flush()
+    expect(latestPlaying).toBe(true); expect(context.sources.at(-1)?.start.mock.calls[0][1]).toBe(50)
+  })
+  it('원곡 모드에서 앞선 이어 재생의 거부가 늦게 와도 오류를 보이지 않는다', async () => {
+    await ready()
+    await mixer.selectMode('original'); await flush()
+    await mixer.playAll(); await flush()
+    const calls: Array<{ resolve: () => void; reject: (reason: unknown) => void }> = []
+    original.play = vi.fn(() => new Promise<void>((resolve, reject) => { calls.push({ resolve, reject }) }))
+    original.pause = vi.fn()
+    mixer.beginScrub(); mixer.scrubTo(20); await flush()
+    void mixer.endScrub(20); mixer.beginScrub()
+    const second = mixer.endScrub(25); await flush()
+    calls[0].reject(new DOMException('재생 중단', 'AbortError')); await flush()
+    expect(mixer.errors.playback).toBeNull()
+    calls[1].resolve(); await second; await flush()
+    expect(mixer.errors.playback).toBeNull(); expect(latestPlaying).toBe(true)
+  })
+  it('끄는 중이 아니면 scrubTo는 지금 seek와 같다', async () => {
+    await ready()
+    await mixer.playAll(); await flush()
+    mixer.scrubTo(12); await flush()
+    expect(latestPlaying).toBe(true); expect(FakeContext.all[0].sources.at(-1)?.start.mock.calls[0][1]).toBe(12)
+  })
 })
