@@ -1,0 +1,42 @@
+diff --git a/dist/worker/renderers/2d-renderer.js b/dist/worker/renderers/2d-renderer.js
+index 667adf2fff2793f10d101dbb7302a7a2d329608a..858bec52fa8086e1561df002154080af3c8adb9e 100644
+--- a/dist/worker/renderers/2d-renderer.js
++++ b/dist/worker/renderers/2d-renderer.js
+@@ -4,7 +4,8 @@ import { CanvasRendererBase } from "./canvas-base.js";
+ const clamp = (v) => (v < 0 ? 0 : v > 1 ? 255 : Math.round(v * 255));
+ const CTX_OPTS = {
+     alpha: true,
+-    desynchronized: true,
++    // thebooth: Windows에서는 desynchronized 캔버스가 DirectComposition으로 불투명하게 합성돼 영상을 검게 가린다
++    desynchronized: false,
+     willReadFrequently: false
+ };
+ export class Canvas2DRenderer extends CanvasRendererBase {
+diff --git a/dist/worker/renderers/webgl1-renderer.js b/dist/worker/renderers/webgl1-renderer.js
+index 060aa7f2f8b7d29e61458fed64ee89f8323120e6..fe3fcbafe7ad98b8312406fd2dd05974cdbe1622 100644
+--- a/dist/worker/renderers/webgl1-renderer.js
++++ b/dist/worker/renderers/webgl1-renderer.js
+@@ -138,7 +138,8 @@ export class WebGL1Renderer extends WebGLRendererBase {
+             depth: false,
+             preserveDrawingBuffer: false,
+             stencil: false,
+-            desynchronized: true,
++            // thebooth: Windows에서는 desynchronized 캔버스가 DirectComposition으로 불투명하게 합성돼 영상을 검게 가린다
++            desynchronized: false,
+             powerPreference: 'default'
+         });
+         if (!gl) {
+diff --git a/dist/worker/renderers/webgl2-renderer.js b/dist/worker/renderers/webgl2-renderer.js
+index fccde1b03bb65d565be92e57332c822de176ffd2..855212d1febc20b3d83cbab9a435e4caf9d42012 100644
+--- a/dist/worker/renderers/webgl2-renderer.js
++++ b/dist/worker/renderers/webgl2-renderer.js
+@@ -146,7 +146,8 @@ export class WebGL2Renderer extends WebGLRendererBase {
+             depth: false,
+             preserveDrawingBuffer: false,
+             stencil: false,
+-            desynchronized: true,
++            // thebooth: Windows에서는 desynchronized 캔버스가 DirectComposition으로 불투명하게 합성돼 영상을 검게 가린다
++            desynchronized: false,
+             powerPreference: 'default'
+         });
+         if (!gl) {
