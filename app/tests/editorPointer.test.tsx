@@ -103,6 +103,124 @@ describe('타임라인 포인터', () => {
     view = labelled('보는 구간')
     expect(parseFloat((view.props.style as { width: string }).width)).toBeCloseTo(94)
   })
+  it('음절 몸통을 끌면 길이를 유지한 채 옮기고 끌기 한 번은 같은 gesture로 묶는다', async () => {
+    await mount()
+    const item = labelled('1번째 글자 가 0:01.50부터 0:02.00까지')
+    const target = { setPointerCapture: vi.fn() }
+    fire(item, 'onPointerDown', pointer(20, 0, target))
+    fire(item, 'onPointerMove', pointer(16, 0, target))
+    fire(item, 'onPointerMove', pointer(13, 0, target))
+    fire(item, 'onPointerUp', pointer(13, 0, target))
+    expect(onChange).toHaveBeenCalledTimes(3)
+    const [changed, gesture] = onChange.mock.calls.at(-1)! as [TimingBlock, string]
+    expect(changed.chars[0].start).toBeCloseTo(0.8); expect(changed.chars[0].end).toBeCloseTo(1.3)
+    expect(changed.chars[1]).toEqual(row.chars[1])
+    expect(gesture).toBeTruthy(); expect(onChange.mock.calls[0][1]).toBe(gesture)
+  })
+  it('글자 줄을 범위로 끌어 음절 여러 개를 고르고 함께 옮기며 균등 분배한다', async () => {
+    await mount()
+    const lane = labelled('선택 블록 글자 경계')
+    const self = { setPointerCapture: vi.fn() }
+    const event = (x: number) => ({ ...pointer(x, 0, self), target: self })
+    fire(lane, 'onPointerDown', event(16)); await harness!.flush()
+    fire(labelled('선택 블록 글자 경계'), 'onPointerMove', event(24)); await harness!.flush()
+    fire(labelled('선택 블록 글자 경계'), 'onPointerUp', event(24)); await harness!.flush()
+    const chosen = (text: string) => labelled(`${text === '가' ? 1 : 2}번째 글자 ${text} ${text === '가' ? '0:01.50부터 0:02.00까지' : '0:02.00부터 0:02.50까지'}`).props['aria-pressed']
+    expect(chosen('가')).toBe(true); expect(chosen('나')).toBe(true)
+    const item = labelled('1번째 글자 가 0:01.50부터 0:02.00까지')
+    const target = { setPointerCapture: vi.fn() }
+    fire(item, 'onPointerDown', pointer(20, 0, target))
+    fire(item, 'onPointerMove', pointer(30, 0, target))
+    const moved = onChange.mock.calls.at(-1)![0] as TimingBlock
+    expect(moved.chars[0].start).toBeCloseTo(2.5); expect(moved.chars[1].end).toBeCloseTo(3.5)
+    fire(item, 'onPointerUp', pointer(30, 0, target)); await harness!.flush()
+    onChange.mockClear()
+    const even = element(harness!.tree, (entry) => entry.props.children === '균등 분배(음절 2개)')
+    ;(even.props.onClick as () => void)()
+    expect((onChange.mock.calls.at(-1)![0] as TimingBlock).chars[0].end).toBeCloseTo(2)
+  })
+  it('음절마다 20ms가 안 되면 균등 분배하지 않고 이유를 알린다', async () => {
+    blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 1.51 }, { text: '나', start: 1.51, end: 1.53 }] }]
+    await mount()
+    ;(element(harness!.tree, (entry) => entry.props.children === '균등 분배').props.onClick as () => void)()
+    await harness!.flush()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(findElement(harness!.tree, (entry) => entry.props.children === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeDefined()
+  })
+  it('Shift+클릭으로 블록을 묶어 함께 옮긴다', async () => {
+    const second: TimingBlock = { ...row, index: 1, key: 'b', text: '둘째 줄', show: 4, hide: 7, chars: [{ text: '다', start: 5, end: 6 }] }
+    blocks = [row, second]; await mount()
+    const other = element(harness!.tree, (item) => typeof item.props['aria-label'] === 'string' && item.props['aria-label'].startsWith('2번째 블록 둘째 줄 '))
+    const target = { setPointerCapture: vi.fn() }
+    fire(other, 'onPointerDown', { ...pointer(50, 0, target), shiftKey: true })
+    fire(other, 'onPointerUp', { ...pointer(50, 0, target), shiftKey: true })
+    await harness!.flush()
+    expect(element(harness!.tree, (item) => item.props['data-grouped'] === true)).toBeDefined()
+    fire(body(), 'onPointerDown', pointer(20, 0, target))
+    fire(body(), 'onPointerMove', pointer(30, 0, target))
+    const moved = onChange.mock.calls.at(-1)![0] as TimingBlock[]
+    expect(moved).toHaveLength(2)
+    expect(moved[0].chars[0].start).toBeCloseTo(2.5); expect(moved[1].chars[0].start).toBeCloseTo(6)
+  })
+  it('글자를 누르면 하나, Shift+누르면 범위를 고르고, 고른 범위 안을 다시 누르면 그 글자 하나로 접는다', async () => {
+    await mount()
+    const target = { setPointerCapture: vi.fn() }
+    const charButton = (n: 1 | 2) => element(harness!.tree, (item) => typeof item.props['aria-label'] === 'string' && item.props['aria-label'].startsWith(`${n}번째 글자 ${n === 1 ? '가' : '나'} `))
+    const tap = async (n: 1 | 2, shiftKey = false) => { fire(charButton(n), 'onPointerDown', { ...pointer(0, 0, target), shiftKey }); fire(charButton(n), 'onPointerUp', { ...pointer(0, 0, target), shiftKey }); await harness!.flush() }
+    await tap(1)
+    expect([charButton(1).props['aria-pressed'], charButton(2).props['aria-pressed']]).toEqual([true, false])
+    await tap(2, true)
+    expect([charButton(1).props['aria-pressed'], charButton(2).props['aria-pressed']]).toEqual([true, true])
+    await tap(2)
+    expect([charButton(1).props['aria-pressed'], charButton(2).props['aria-pressed']]).toEqual([false, true])
+    expect(onChange).not.toHaveBeenCalled()
+    fire(labelled('타임라인'), 'onKeyDown', { key: 'Escape', stopPropagation: vi.fn() }); await harness!.flush()
+    expect(charButton(2).props['aria-pressed']).toBe(false)
+  })
+  it('글자 끌기 중 포인터 캡처를 잃으면 끌기를 끝내 다음 끌기를 받는다', async () => {
+    await mount()
+    const target = { setPointerCapture: vi.fn() }
+    const first = labelled('1번째 글자 가 0:01.50부터 0:02.00까지')
+    fire(first, 'onPointerDown', pointer(20, 0, target))
+    fire(first, 'onLostPointerCapture', pointer(20, 0, target)); await harness!.flush()
+    const second = labelled('2번째 글자 나 0:02.00부터 0:02.50까지')
+    fire(second, 'onPointerDown', { ...pointer(25, 0, target), pointerId: 10 }); await harness!.flush()
+    expect(labelled('2번째 글자 나 0:02.00부터 0:02.50까지').props['aria-pressed']).toBe(true)
+  })
+  it('글자 줄 빈 곳을 짧게 누르면 고른 글자를 푼다', async () => {
+    await mount()
+    const self = { setPointerCapture: vi.fn() }
+    const event = (x: number) => ({ ...pointer(x, 0, self), target: self })
+    fire(labelled('선택 블록 글자 경계'), 'onPointerDown', event(16)); await harness!.flush()
+    fire(labelled('선택 블록 글자 경계'), 'onPointerMove', event(24)); await harness!.flush()
+    fire(labelled('선택 블록 글자 경계'), 'onPointerUp', event(24)); await harness!.flush()
+    expect(findElement(harness!.tree, (item) => item.props['data-char-selected'] === true)).toBeDefined()
+    // 글자 위아래 빈 띠를 그 글자 시간 범위 안에서 짧게 눌러도 선택을 푼다.
+    fire(labelled('선택 블록 글자 경계'), 'onPointerDown', event(18)); await harness!.flush()
+    fire(labelled('선택 블록 글자 경계'), 'onPointerUp', event(18)); await harness!.flush()
+    expect(findElement(harness!.tree, (item) => item.props['data-char-selected'] === true)).toBeUndefined()
+  })
+  it('글자 경계를 끄는 한 번은 같은 gesture로 묶는다', async () => {
+    await mount()
+    const handle = labelled('1번째 글자 끝 경계')
+    const target = { setPointerCapture: vi.fn(), hasPointerCapture: () => true }
+    fire(handle, 'onPointerDown', { ...pointer(20, 0, target), stopPropagation: () => {} })
+    fire(handle, 'onPointerMove', pointer(19, 0, target))
+    fire(handle, 'onPointerMove', pointer(18, 0, target))
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(onChange.mock.calls[0][1]).toBeTruthy(); expect(onChange.mock.calls[1][1]).toBe(onChange.mock.calls[0][1])
+  })
+  it('묶인 블록은 화살표로도 함께 옮기고, 그냥 누르면 묶음이 풀린다', async () => {
+    const second: TimingBlock = { ...row, index: 1, key: 'b', text: '둘째 줄', show: 4, hide: 7, chars: [{ text: '다', start: 5, end: 6 }] }
+    blocks = [row, second]; await mount()
+    const other = () => element(harness!.tree, (item) => typeof item.props['aria-label'] === 'string' && item.props['aria-label'].startsWith('2번째 블록 둘째 줄 '))
+    const target = { setPointerCapture: vi.fn() }
+    fire(other(), 'onPointerDown', { ...pointer(50, 0, target), shiftKey: true }); fire(other(), 'onPointerUp', { ...pointer(50, 0, target), shiftKey: true }); await harness!.flush()
+    fire(body(), 'onKeyDown', { key: 'ArrowRight', shiftKey: false, preventDefault: () => {} })
+    expect(onChange.mock.calls.at(-1)![0]).toHaveLength(2)
+    fire(body(), 'onPointerDown', pointer(20, 0, target)); fire(body(), 'onPointerUp', pointer(20, 0, target)); await harness!.flush()
+    expect(findElement(harness!.tree, (item) => item.props['data-grouped'] === true)).toBeUndefined()
+  })
   it('자동값 복원 대기 블록은 점선과 안내로 구별한다', async () => {
     resets = new Set([0]); await mount()
     const wrapper = element(harness!.tree, (item) => item.props['data-reset-pending'] === true)
