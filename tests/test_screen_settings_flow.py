@@ -44,6 +44,8 @@ def test_screen_settings_patch_preserves_old_defaults_and_reads_without_writing(
             "title_card": None,
             "countdown": None,
             "guide_level_db": -6,
+            "guide": False,
+            "variants": None,
         }
         assert client.get(url, headers=HEADERS).json()["export_defaults"] == defaults
         changed = client.patch(url, headers=HEADERS, json={"export_defaults": {"box": True}})

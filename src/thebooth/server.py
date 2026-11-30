@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hmac
 import json
 import math
@@ -89,6 +90,8 @@ class SongPatchRequest(BaseModel):
     artist: str | None = Field(default=None, max_length=200)
     make_settings: MakeSettingsPatch | None = None
     export_defaults: library.ScreenSettings | None = None
+    # 편집기 믹서의 키: 내보내기 키 목록의 첫 항목을 서버에서 바꾼다
+    mixer_key: library.Variant | None = None
 
 
 class BackgroundRequest(BaseModel):
@@ -373,6 +376,7 @@ def create_app(
                 "arch": spec.arch,
                 "purpose": spec.purpose,
                 "description": spec.description,
+                "details": dataclasses.asdict(spec.details) if spec.details else None,
                 "license": spec.license,
                 "size": spec.total_size,
                 "installed": models.is_installed(spec, model_dir),
@@ -487,7 +491,7 @@ def create_app(
                 return _error("만들기 작업 중에는 설정을 바꿀 수 없습니다.", 409)
             if (
                 screen
-                and set(screen) != {"guide_level_db"}
+                and not set(screen) <= library.MIXER_FIELDS
                 and active is not None
                 and active["kind"] != "proxy"
             ):
@@ -496,6 +500,9 @@ def create_app(
                 ("title" in body.model_fields_set and body.title is None)
                 or ("make_settings" in body.model_fields_set and body.make_settings is None)
                 or ("export_defaults" in body.model_fields_set and body.export_defaults is None)
+                or ("mixer_key" in body.model_fields_set and body.mixer_key is None)
+                # 키 목록을 바꾸는 길은 한 요청에 하나만
+                or (body.mixer_key is not None and screen is not None and "variants" in screen)
                 or (settings is not None and any(value is None for value in settings.values()))
             ):
                 return _error("요청 형식 또는 옵션이 올바르지 않습니다.", 400)
@@ -508,6 +515,7 @@ def create_app(
                         update_artist="artist" in body.model_fields_set,
                         settings=settings,
                         screen=screen,
+                        mixer_key=body.mixer_key,
                     )
                 )
             except (KeyError, ValueError, OSError) as exc:

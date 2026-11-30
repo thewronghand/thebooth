@@ -21,6 +21,12 @@ export function lyricsStatus(song: Song): string {
   return prefix + (unresolved ? `${unresolved}줄 손으로 맞춰야 함` : '정렬 완료')
 }
 
+/** MR 방식 이름과 한 줄 설명(내보내기 설정·믹서 공통). */
+export const MR_METHODS = {
+  stems: { label: '스템', hint: '분리 모델이 만든 반주를 그대로 MR로 써요. 보통 더 깨끗해요.' },
+  subtract: { label: '원곡에서 보컬 빼기', hint: '원곡에서 분리한 보컬을 빼요. 모델이 놓친 잔향 같은 소리까지 MR에 남아요.' }
+} as const
+
 export function totalSemitones(variant: Variant): number {
   return variant.key + (variant.gender === 'm2f' ? 5 : variant.gender === 'f2m' ? -5 : 0)
 }

@@ -8,6 +8,8 @@ export interface Model {
   arch: string
   purpose: string
   description: string
+  /** 고를 때 보는 설명: 남기고 빼는 것 / 어울리는 곡 / 상대 속도(재 보지 않았으면 없음) */
+  details: { keeps: string; fits: string; speed: string | null } | null
   license: string
   size: number
   installed: boolean
@@ -39,8 +41,9 @@ export interface ExportSettings {
   title_card?: { seconds: number } | null
   countdown?: { min_gap: number } | null
 }
-export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'ruby' | 'title_card' | 'countdown' | 'guide_level_db'>>
-export type ExportDefaults = Partial<ExportSettings> & ScreenSettingsPatch
+export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'ruby' | 'title_card' | 'countdown' | 'guide_level_db' | 'guide'>>
+// 내보내기 전 곡은 믹서에서 키를 정하기 전까지 variants가 null이다
+export type ExportDefaults = Omit<Partial<ExportSettings>, 'variants'> & ScreenSettingsPatch & { variants?: Variant[] | null }
 export type MrMethod = ExportSettings['mr_method']
 export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; peak_guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
@@ -203,7 +206,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     addSong: (sourcePath: string, title?: string) => request<Song>('/songs', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source_path: sourcePath, title })
     }),
-    updateSong: (id: string, body: { title?: string; artist?: string | null; make_settings?: Partial<Song['make_settings']>; export_defaults?: ScreenSettingsPatch }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
+    updateSong: (id: string, body: { title?: string; artist?: string | null; make_settings?: Partial<Song['make_settings']>; export_defaults?: ScreenSettingsPatch; mixer_key?: Variant }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
     parseLyrics: (text: string, language: string, ruby = false, format: LyricsFormat = 'auto') => request<ParsedLyrics>('/lyrics/parse', {

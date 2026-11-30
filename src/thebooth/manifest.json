@@ -5,7 +5,12 @@
       "id": "htdemucs",
       "arch": "htdemucs",
       "purpose": "vocal-separation",
-      "description": "Demucs v4 Hybrid Transformer (4 stems: drums, bass, other, vocals)",
+      "description": "보컬 전체를 빼는 기본 모델이에요. 빠르고 가벼워요.",
+      "details": {
+        "keeps": "리드 보컬과 코러스·백보컬을 모두 빼고 드럼·베이스·나머지 악기를 MR로 남겨요. 간주에 보컬이 조금 남을 수 있어요.",
+        "fits": "독창 위주 곡에 무난해요. 코러스가 많은 곡은 코러스도 함께 빠지고, 멜로디 가이드가 코러스 음을 따라갈 수 있어요.",
+        "speed": "빠름"
+      },
       "license": "MIT (Demucs, Meta Platforms — github.com/adefossez/demucs LICENSE)",
       "source": "https://huggingface.co/adefossez/HTDemucs",
       "revision": "cbc8a9b1a87023b7fd74e7b3412e6321c0eab003",
@@ -28,7 +33,12 @@
       "id": "melband-roformer",
       "arch": "mel-band-roformer",
       "purpose": "vocal-separation",
-      "description": "Mel-Band RoFormer 보컬 분리 (Kimberley Jensen). htdemucs보다 간주 구간 보컬 누설이 적다",
+      "description": "보컬 전체를 htdemucs보다 깨끗하게 빼는 모델이에요.",
+      "details": {
+        "keeps": "리드 보컬과 코러스·백보컬을 모두 빼요. 간주 구간에 보컬이 거의 남지 않아요.",
+        "fits": "MR에 남는 보컬 소리가 거슬리는 곡에 맞아요. 코러스는 htdemucs처럼 함께 빠져요.",
+        "speed": "느림"
+      },
       "license": "MIT (HF 모델 카드 — huggingface.co/KimberleyJSN/melbandroformer)",
       "source": "https://huggingface.co/KimberleyJSN/melbandroformer",
       "revision": "ac9b0614ab3cd7f77219e18ba494dfd93956c348",
@@ -73,7 +83,12 @@
       "id": "melband-roformer-karaoke",
       "arch": "mel-band-roformer",
       "purpose": "vocal-separation",
-      "description": "가라오케 모드 — 리드 보컬만 빼고 코러스·백보컬은 MR에 남긴다 (becruily)",
+      "description": "리드 보컬만 빼는 가라오케 모델이에요.",
+      "details": {
+        "keeps": "리드 보컬만 빼고 코러스·백보컬은 MR에 남겨요.",
+        "fits": "코러스·화음이 많은 곡에 맞아요. 이런 곡에서는 멜로디 가이드도 리드 선율을 더 잘 따라가요.",
+        "speed": "가장 느림"
+      },
       "license": "명시 없음 (HF 레포에 라이선스 표기 없음, 커뮤니티 통용) — 개인 사용 기준, 공개 배포 시 저자 확인 필요",
       "source": "https://huggingface.co/becruily/mel-band-roformer-karaoke",
       "revision": "93a5634182cd8a291e0c4177505d5761c7e6dfe6",
@@ -119,7 +134,12 @@
       "id": "rmvpe",
       "arch": "rmvpe",
       "purpose": "pitch-extraction",
-      "description": "보컬 음높이 추출 (RVC RMVPE). `--pitch rmvpe`로 사용",
+      "description": "멜로디 가이드용 음높이 추출기예요(선택). 기본 추출기 FCPE 대신 쓸 수 있어요.",
+      "details": {
+        "keeps": "분리한 보컬에서 음높이를 읽어 가이드 음표를 만들어요. FCPE보다 잔향·반주가 남은 쉬는 구간을 음으로 잘못 잡는 일이 적어요. 아주 짙은 잔향에서는 오히려 불리해요.",
+        "fits": "가이드가 쉬는 구간에서도 울리는 곡에 써 보세요.",
+        "speed": "보통"
+      },
       "license": "MIT (RVC-Project — huggingface.co/lj1995/VoiceConversionWebUI)",
       "source": "https://huggingface.co/lj1995/VoiceConversionWebUI",
       "revision": "e6d0c1a17da07c33557852f9dfa2bd44cc75737d",
@@ -136,7 +156,11 @@
       "id": "whisper-large-v3",
       "arch": "whisper",
       "purpose": "lyrics-alignment",
-      "description": "가사 강제 정렬용 Whisper large-v3",
+      "description": "가사 싱크(정렬)용 모델이에요. 가사 영상을 만들 때만 필요해요.",
+      "details": {
+        "keeps": "분리한 보컬을 듣고 가사 한 글자 한 글자의 시각을 맞춰요.",
+        "fits": "가사 영상을 만들 곡에만 필요해요. 음성(MP3)이나 가사 없는 영상만 만들 곡이라면 받지 않아도 돼요."
+      },
       "license": "MIT (OpenAI Whisper)",
       "files": [
         {
@@ -152,7 +176,7 @@
       "arch": "ffmpeg",
       "purpose": "tool",
       "platform": "darwin-arm64",
-      "description": "libass·libx264가 포함된 macOS arm64 FFmpeg",
+      "description": "libass·libx264가 포함된 macOS arm64 FFmpeg이에요. MP4 영상을 만들거나 영상 원곡을 가져올 때 필요해요.",
       "license": "GPLv3 빌드 (FFmpeg 9.0.2 + libass·libx264, Martin Riedl 정적 빌드) — 남에게 배포 시 소스 제공 의무",
       "files": [
         {
@@ -172,7 +196,7 @@
       "arch": "ffmpeg",
       "purpose": "tool",
       "platform": "win32-x86_64",
-      "description": "libass·libx264가 포함된 Windows x64 FFmpeg",
+      "description": "libass·libx264가 포함된 Windows x64 FFmpeg이에요. MP4 영상을 만들거나 영상 원곡을 가져올 때 필요해요.",
       "license": "GPLv3 빌드 (FFmpeg 9.0.2 + libass·libx264, gyan.dev essentials 빌드) — 남에게 배포 시 소스 제공 의무",
       "files": [
         {

@@ -192,6 +192,27 @@ class ScreenSettings(StrictModel):
         ge=pipeline.GUIDE_LEVEL_MIN_DB,
         le=pipeline.GUIDE_LEVEL_MAX_DB,
     )
+    # 편집기 믹서에서 정한 가이드 켜기·키(첫 항목)를 내보내기 기본값으로 쓴다
+    guide: bool = False
+    variants: list[Variant] | None = Field(default=None, min_length=1, max_length=12)
+
+    @model_validator(mode="after")
+    def unique_variants(self) -> ScreenSettings:
+        if self.variants is not None and len({(v.gender, v.key) for v in self.variants}) != len(
+            self.variants
+        ):
+            raise ValueError("같은 키 변형을 중복할 수 없습니다.")
+        return self
+
+
+# 작업 중에도 편집기 믹서에서 바꿀 수 있고, 내보내기가 끝날 때 덮어쓰지 않는 값
+MIXER_FIELDS = frozenset({"guide", "guide_level_db", "variants"})
+
+
+def with_mixer_key(variants: list[Variant] | None, first: Variant) -> list[Variant]:
+    """편집기 믹서의 키를 키 목록 첫 항목으로 둔다(뒤쪽의 같은 키는 지운다)."""
+    rest = [v for v in (variants or [])[1:] if (v.key, v.gender) != (first.key, first.gender)]
+    return [first, *rest]
 
 
 class ResultKeys(StrictModel):
@@ -418,6 +439,8 @@ class Library:
         self.models_root = models_root
         self.lock = threading.RLock()
         self._guide_revisions: dict[str, int] = {}
+        # 곡마다 믹서 값(MIXER_FIELDS)이 마지막으로 바뀐 리비전
+        self._mixer_changes: dict[str, dict[str, int]] = {}
         self._audio_recoveries: set[Path] = set()
 
     def folder(self, song_id: str) -> Path:
@@ -711,9 +734,19 @@ class Library:
         update_artist: bool = False,
         settings: dict[str, Any] | None = None,
         screen: dict[str, Any] | None = None,
+        mixer_key: Variant | None = None,
     ) -> Song:
         with self.lock:
             song = self.read(song_id)
+            if mixer_key is not None:
+                # 목록의 나머지는 서버가 가진 최신 값을 쓴다(앱의 곡 사본이 늦어도 지우지 않게)
+                current_variants = song.export_defaults.variants if song.export_defaults else None
+                screen = {
+                    **(screen or {}),
+                    "variants": [
+                        v.model_dump() for v in with_mixer_key(current_variants, mixer_key)
+                    ],
+                }
             if title is None and not update_artist and not settings and not screen:
                 return song
             if title is not None:
@@ -738,8 +771,12 @@ class Library:
                 else:
                     song.export_defaults = ScreenSettings.model_validate(values)
             self.save(song)
-            if screen and "guide_level_db" in screen:
-                self._guide_revisions[song_id] = self._guide_revisions.get(song_id, 0) + 1
+            if screen and MIXER_FIELDS & set(screen):
+                revision = self._guide_revisions.get(song_id, 0) + 1
+                self._guide_revisions[song_id] = revision
+                changed = self._mixer_changes.setdefault(song_id, {})
+                for name in MIXER_FIELDS & set(screen):
+                    changed[name] = revision
             return song
 
     def _validate_settings(self, settings: MakeSettings) -> None:
@@ -1937,13 +1974,20 @@ class Library:
                 guide_revision is not None
                 and self._guide_revisions.get(song_id, 0) != guide_revision
             ):
-                saved_options = options.model_copy(
-                    update={
-                        "guide_level_db": song.export_defaults.guide_level_db
-                        if song.export_defaults is not None
-                        else pipeline.GUIDE_LEVEL_DEFAULT_DB
-                    }
-                )
+                # 내보내는 동안 편집기 믹서에서 바꾼 값만 남긴다
+                current = song.export_defaults
+                changed = self._mixer_changes.get(song_id, {})
+                kept = {
+                    name: getattr(current, name)
+                    for name, revision in changed.items()
+                    if revision > guide_revision
+                    and current is not None
+                    and getattr(current, name) is not None
+                }
+                if "variants" in kept:
+                    # 믹서는 첫 항목만 바꾼다 — 내보낸 나머지 키는 남긴다
+                    kept["variants"] = with_mixer_key(options.variants, kept["variants"][0])
+                saved_options = options.model_copy(update=kept)
             if not song.has_lyrics or state["alignment"] != "ready":
                 previous_lyrics = (
                     song.export_defaults.lyrics

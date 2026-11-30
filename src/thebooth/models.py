@@ -53,6 +53,15 @@ class ModelFile:
 
 
 @dataclass(frozen=True)
+class ModelDetails:
+    """고를 때 보는 사용자 말 설명. 앱·CLI가 같은 값을 쓴다."""
+
+    keeps: str  # 무엇을 남기고 무엇을 빼는지(또는 무엇을 하는지)
+    fits: str  # 어울리는 곡
+    speed: str | None = None  # 상대 속도(빠름·보통·느림…). 재 보지 않았으면 비운다
+
+
+@dataclass(frozen=True)
 class ModelSpec:
     id: str
     arch: str  # 모델 구현 선택: "htdemucs" | "mel-band-roformer" | "rmvpe"
@@ -64,6 +73,7 @@ class ModelSpec:
     # 필요한 값만 manifest에 옮겨 적는다
     config: dict[str, Any] = field(default_factory=dict)
     platform: str | None = None
+    details: ModelDetails | None = None
 
     @property
     def total_size(self) -> int:
@@ -94,6 +104,15 @@ def _parse_spec(raw: dict[str, Any]) -> ModelSpec:
         files=files,
         config=raw.get("config", {}),
         platform=raw.get("platform"),
+        details=(
+            ModelDetails(
+                keeps=raw["details"]["keeps"],
+                fits=raw["details"]["fits"],
+                speed=raw["details"].get("speed"),
+            )
+            if raw.get("details")
+            else None
+        ),
     )
 
 

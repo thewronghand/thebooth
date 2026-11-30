@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { ProgressBar } from '@/components/ProgressBar'
 import { useJob } from '@/hooks/useJob'
 import { errorMessage, type Api, type Model } from '@/lib/api'
-import { canPullModel, downloadProgressLabel, formatSize, modelDisplayState, purposeLabel } from './modelDisplay'
+import { canPullModel, downloadProgressLabel, modelDisplayState, purposeLabel } from './modelDisplay'
+import { ModelDetails, modelFacts } from './ModelDetails'
 
 interface Props {
   model: Model
@@ -71,7 +72,8 @@ export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Pr
             <Badge size="small" variant="weak" color="primary">{purposeLabel(model.purpose)}</Badge>
           </div>
           <p className="mt-2 text-sm text-slate-600">{model.description}</p>
-          <p className="mt-3 text-xs text-slate-500">{formatSize(model.size)} · 라이선스: {model.license}</p>
+          <ModelDetails model={model} />
+          <p className="mt-3 text-xs text-slate-500">{modelFacts(model)} · 라이선스: {model.license}</p>
         </div>
         <div className="shrink-0 text-sm">
           {status === 'installed' && <span className="font-medium text-emerald-700">설치됨</span>}

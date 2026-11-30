@@ -149,7 +149,7 @@ it('가이드 페이더는 드래그 중 요청하지 않고 놓을 때 저장�
   expect(api.updateSong).toHaveBeenCalledTimes(1)
   expect(api.updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { guide_level_db: -3 } })
   currentSong = { ...song, note_count: 0 }; harness!.rerender(); await flush()
-  const guide = findElement(render(), (item) => item.props['aria-label'] === '가이드 켜기')!
+  const guide = findElement(render(), (item) => item.props['aria-label'] === '가이드')!
   expect(guide.props.disabled).toBe(true)
 })
 
@@ -702,5 +702,101 @@ describe('탐색 바 끌기', () => {
     await mixer.playAll(); await flush()
     mixer.scrubTo(12); await flush()
     expect(latestPlaying).toBe(true); expect(FakeContext.all[0].sources.at(-1)?.start.mock.calls[0][1]).toBe(12)
+  })
+})
+
+describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
+  const ready = async () => { await mount(); for (let i = 0; i < 8 && mixer.load !== 'ready'; i += 1) await flush() }
+  const bodies = () => (api.updateSong as ReturnType<typeof vi.fn>).mock.calls.map((call: unknown[]) => call[1])
+
+  it('가이드를 켜고 끄면 곡 설정에 바로 저장한다', async () => {
+    await ready()
+    await mixer.toggleGuide(); await flush(); await flush()
+    expect(mixer.controls.guide.enabled).toBe(true)
+    await mixer.toggleGuide(); await flush(); await flush()
+    expect(bodies()).toEqual([{ export_defaults: { guide: true } }, { export_defaults: { guide: false } }])
+  })
+
+  it('키와 남녀 전환은 믹서 키로 저장하고(목록 병합은 서버) 범위를 넘으면 저장하지 않는다', async () => {
+    await ready()
+    mixer.setKey((value) => value + 3); await flush(); await flush()
+    mixer.setGender('m2f'); await flush(); await flush()
+    expect(bodies()).toEqual([{ mixer_key: { key: 3, gender: null } }, { mixer_key: { key: 3, gender: 'm2f' } }])
+    mixer.setKey(10); await flush(); await flush()
+    expect(mixer.key).toBe(10)
+    expect(bodies()).toHaveLength(2)
+  })
+
+  it('저장된 가이드 켜기·키로 시작하고 편집기를 다시 열어도 저장된 값으로 돌아온다', async () => {
+    currentSong = { ...song, export_defaults: { ...song.export_defaults, guide: true, variants: [{ key: -2, gender: 'f2m' }] } }
+    await ready(); await flush()
+    expect(mixer.controls.guide.enabled).toBe(true)
+    expect(mixer.key).toBe(-2); expect(mixer.gender).toBe('f2m')
+    expect((api.mixerTrack as ReturnType<typeof vi.fn>).mock.calls.map((call: unknown[]) => call[1])).toContain('guide')
+    mixer.setTrack('guide', { muted: true }); await flush()
+    visible = false; harness!.rerender(); await flush()
+    visible = true; harness!.rerender(); await flush()
+    expect(mixer.controls.guide).toMatchObject({ enabled: true, muted: false })
+    expect(api.updateSong).not.toHaveBeenCalled()
+  })
+
+  it('다른 곳에서 저장된 값은 반영하되 내 저장이 끝나기 전 응답으로 되돌리지 않는다', async () => {
+    const held: Array<() => void> = []
+    let server: Song = song
+    const update = api.updateSong as ReturnType<typeof vi.fn>
+    update.mockImplementation((_id: string, body: { export_defaults?: object; mixer_key?: { key: number; gender: null } }) => new Promise<Song>((resolve) => {
+      held.push(() => { server = { ...server, export_defaults: { ...server.export_defaults, ...body.export_defaults, ...(body.mixer_key ? { variants: [body.mixer_key] } : {}) } }; resolve(server) })
+    }))
+    onSaved = (value) => { currentSong = value; harness!.rerender() }
+    await ready()
+    // 키 +1 저장 → 음량 저장 → 키 +2 저장 순으로 대기열에 들어간다
+    mixer.setKey(1); await flush()
+    mixer.setTrack('guide', { db: -3 }); await flush(); mixer.commitGuide(-3); await flush()
+    mixer.setKey(2); await flush()
+    held.shift()!(); for (let i = 0; i < 4; i += 1) await flush()
+    // 음량 응답은 서버의 키 +1을 담고 있지만 키 +2 저장이 남아 있으면 화면은 +2를 유지한다
+    held.shift()!(); for (let i = 0; i < 4; i += 1) await flush()
+    expect(currentSong.export_defaults?.variants?.[0]?.key).toBe(1)
+    expect(mixer.key).toBe(2)
+    held.shift()!(); for (let i = 0; i < 4; i += 1) await flush()
+    expect(mixer.key).toBe(2); expect(mixer.guideSaving).toBe(false)
+    expect(currentSong.export_defaults?.variants?.[0]?.key).toBe(2)
+    // 내보내기가 끝나 곡 설정이 바뀌면 믹서가 따른다
+    currentSong = { ...currentSong, export_defaults: { ...currentSong.export_defaults, guide: true, variants: [{ key: -4, gender: null }] } }
+    harness!.rerender(); await flush()
+    expect(mixer.key).toBe(-4); expect(mixer.controls.guide.enabled).toBe(true)
+  })
+
+  it('저장에 실패한 항목은 다른 항목이 저장돼도 실패로 남아 다시 시도할 수 있다', async () => {
+    const update = api.updateSong as ReturnType<typeof vi.fn>
+    update.mockRejectedValueOnce(new Error('guide'))
+    await ready()
+    await mixer.toggleGuide(); await flush(); await flush()
+    expect(mixer.errors.mixerSave).toBeTruthy()
+    mixer.setKey(1); await flush(); await flush()
+    expect(mixer.errors.mixerSave).toBeTruthy()
+    // 가이드 음량 저장이 성공해도 믹서 저장 실패는 지우지 않는다
+    mixer.setTrack('guide', { db: -3 }); await flush(); mixer.commitGuide(-3); await flush(); await flush()
+    expect(mixer.errors.mixerSave).toBeTruthy()
+    mixer.retry('mixerSave'); await flush(); await flush()
+    expect(mixer.errors.mixerSave).toBeNull()
+    expect(bodies()).toEqual([
+      { export_defaults: { guide: true } }, { mixer_key: { key: 1, gender: null } },
+      { export_defaults: { guide_level_db: -3 } }, { export_defaults: { guide: true } }
+    ])
+  })
+
+  it('꺼진 가이드는 음량·뮤트·솔로를 막고 분리 모델과 따로 켠다는 안내를 보인다', async () => {
+    await ready()
+    const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
+    const find = (label: string) => findElement(render(), (item) => item.props['aria-label'] === label)!
+    expect(find('가이드 음량').props.disabled).toBe(true)
+    expect(find('가이드 뮤트').props.disabled).toBe(true)
+    expect(find('가이드').props.checked).toBe(false)
+    expect(JSON.stringify(render())).toContain('분리 모델과 따로 켜요')
+    await mixer.toggleGuide(); await flush(); await flush()
+    expect(find('가이드 음량').props.disabled).toBe(false)
+    expect(find('가이드').props.checked).toBe(true)
+    expect(JSON.stringify(render())).not.toContain('분리 모델과 따로 켜요')
   })
 })
