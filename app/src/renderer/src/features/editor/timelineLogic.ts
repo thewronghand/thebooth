@@ -19,15 +19,109 @@ export function moveBlock(block: TimingBlock, delta: number, duration: number): 
     chars: block.chars.map((char) => ({ ...char, start: char.start + amount, end: char.end + amount })) }
 }
 
+// 끝 핸들로 줄일 때: 마지막 글자를 먼저 줄이고, 그 글자가 20ms에 닿으면 앞 글자와 사이 간격을 비례로 줄인다.
+// 20ms에 닿은 글자는 그 길이에서 멈추고 나머지만 계속 줄어든다. 모두 20ms면 그 위치에서 고정한다.
+function shrinkEnd(chars: TimedCharacter[], end: number): TimedCharacter[] {
+  const result = chars.map((char) => ({ ...char }))
+  const last = result[result.length - 1]
+  const start = result[0].start
+  end = Math.max(end, start + result.length * MIN_CHAR)
+  if (end - last.start >= MIN_CHAR - EPSILON) { last.end = end; return result }
+  // 마지막 글자 앞 구간을 글자(최소 20ms)·간격(최소 0)으로 나눠 목표 길이에 맞게 줄인다.
+  const segments: { length: number; minimum: number }[] = []
+  for (let index = 0; index < result.length - 1; index += 1) {
+    const length = result[index].end - result[index].start
+    segments.push({ length, minimum: Math.min(MIN_CHAR, length) })
+    segments.push({ length: Math.max(0, result[index + 1].start - result[index].end), minimum: 0 })
+  }
+  const target = end - MIN_CHAR - start
+  const frozen = new Set<number>()
+  let scale = 1
+  for (;;) {
+    let fixed = 0; let free = 0
+    segments.forEach((segment, index) => { if (frozen.has(index)) fixed += segment.minimum; else free += segment.length })
+    scale = free > 0 ? Math.max(0, (target - fixed) / free) : 0
+    const next = segments.findIndex((segment, index) => !frozen.has(index) && segment.length * scale < segment.minimum)
+    if (next < 0) break
+    segments.forEach((segment, index) => { if (segment.length * scale < segment.minimum) frozen.add(index) })
+  }
+  let cursor = start
+  for (let index = 0; index < result.length - 1; index += 1) {
+    const [char, gap] = [segments[index * 2], segments[index * 2 + 1]]
+    result[index].start = cursor
+    cursor += frozen.has(index * 2) ? char.minimum : char.length * scale
+    result[index].end = cursor
+    cursor += frozen.has(index * 2 + 1) ? gap.minimum : gap.length * scale
+  }
+  last.start = end - MIN_CHAR; last.end = end
+  return result
+}
+
+function mirror(chars: TimedCharacter[]): TimedCharacter[] {
+  return chars.map((char) => ({ ...char, start: -char.end, end: -char.start })).reverse()
+}
+
+function stretch(chars: TimedCharacter[], from: [number, number], to: [number, number]): TimedCharacter[] {
+  const scale = (to[1] - to[0]) / (from[1] - from[0])
+  return chars.map((char) => ({ ...char, start: to[0] + (char.start - from[0]) * scale, end: to[0] + (char.end - from[0]) * scale }))
+}
+
 // 시작과 끝은 표시 여유가 아닌 첫 글자 시작과 마지막 글자 끝이다.
+// 늘이면 글자를 비율대로 늘이고, 줄이면 가장자리 글자부터 줄인다. 더 줄일 수 없으면 가능한 위치에서 멈춘다.
 export function resizeBlock(block: TimingBlock, start: number, end: number, duration: number): TimingBlock {
   const range = characterRange(block)
-  if (!range || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > duration || end <= start || range[1] <= range[0]) return block
+  if (!range || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > duration || range[1] <= range[0]) return block
   if (Math.abs(start - range[0]) < EPSILON && Math.abs(end - range[1]) < EPSILON) return block
-  const scale = (end - start) / (range[1] - range[0])
-  const chars = block.chars.map((char) => ({ ...char, start: start + (char.start - range[0]) * scale, end: start + (char.end - range[0]) * scale }))
-  if (chars.some((char) => char.end - char.start < MIN_CHAR - EPSILON)) return block
-  return { ...block, show: Math.max(0, Math.min(start, block.show + start - range[0])), hide: Math.max(end, block.hide + end - range[1]), chars }
+  let chars = block.chars
+  if (start < range[0]) chars = stretch(chars, range, [start, range[1]])
+  else if (start > range[0]) chars = mirror(shrinkEnd(mirror(chars), -start))
+  const middle = characterRange({ ...block, chars })!
+  if (end > middle[1]) chars = stretch(chars, middle, [middle[0], end])
+  else if (end < middle[1]) chars = shrinkEnd(chars, end)
+  // 부동소수 오차로 곡 처음(0)보다 아주 조금 앞이 되면 저장 검증(span[0] >= 0)에 걸리므로 0에 맞춘다.
+  if (chars[0].start < 0) chars = chars.map((char, index) => index === 0 ? { ...char, start: 0 } : char)
+  const [first, last] = characterRange({ ...block, chars })!
+  return { ...block, show: Math.max(0, Math.min(first, block.show + first - range[0])), hide: Math.max(last, block.hide + last - range[1]), chars }
+}
+
+// 요청한 시각 그대로 맞출 수 있을 때만 결과를 돌려준다(입력 칸용).
+export function resizeBlockExactly(block: TimingBlock, start: number, end: number, duration: number): TimingBlock | null {
+  const next = resizeBlock(block, start, end, duration)
+  const range = characterRange(next)
+  return range && Math.abs(range[0] - start) < 1e-6 && Math.abs(range[1] - end) < 1e-6 ? next : null
+}
+
+// 여러 블록을 같은 거리만큼 옮긴다. 곡 범위를 넘으면 모두 함께 멈춘다.
+export function moveBlocks(blocks: TimingBlock[], delta: number, duration: number): TimingBlock[] {
+  const ranges = blocks.map(characterRange).filter((range): range is [number, number] => range !== null)
+  if (!ranges.length) return blocks
+  const amount = Math.max(-Math.min(...ranges.map((range) => range[0])), Math.min(duration - Math.max(...ranges.map((range) => range[1])), delta))
+  return blocks.map((block) => moveBlock(block, amount, duration))
+}
+
+function withChars(block: TimingBlock, chars: TimedCharacter[]): TimingBlock {
+  return { ...block, chars, show: Math.min(block.show, chars[0].start), hide: Math.max(block.hide, chars[chars.length - 1].end) }
+}
+
+// first~last 글자를 길이를 유지한 채 옮긴다. 앞뒤 글자(첫·마지막이면 곡 범위)에 닿으면 멈춘다.
+export function moveCharacters(block: TimingBlock, first: number, last: number, delta: number, duration: number): TimingBlock {
+  const chars = block.chars
+  if (!Number.isFinite(delta) || first < 0 || last >= chars.length || first > last) return block
+  const lower = first > 0 ? chars[first - 1].end : 0
+  const upper = last < chars.length - 1 ? chars[last + 1].start : duration
+  const amount = Math.max(Math.min(0, lower - chars[first].start), Math.min(Math.max(0, upper - chars[last].end), delta))
+  if (Math.abs(amount) < EPSILON) return block
+  return withChars(block, chars.map((char, index) => index >= first && index <= last ? { ...char, start: char.start + amount, end: char.end + amount } : char))
+}
+
+// first~last 글자의 첫 시작~마지막 끝을 글자 수로 똑같이 나눈다. 글자마다 20ms가 안 되면 null.
+export function distributeCharacters(block: TimingBlock, first: number, last: number): TimingBlock | null {
+  const chars = block.chars
+  if (first < 0 || last >= chars.length || first >= last) return null
+  const start = chars[first].start
+  const length = (chars[last].end - start) / (last - first + 1)
+  if (length < MIN_CHAR - EPSILON) return null
+  return withChars(block, chars.map((char, index) => index >= first && index <= last ? { ...char, start: start + (index - first) * length, end: index === last ? chars[last].end : start + (index - first + 1) * length } : char))
 }
 
 export function outputRange(block: TimingBlock, drafts: Drafts): [number, number] | null {

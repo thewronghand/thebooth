@@ -2,7 +2,7 @@ import { Button } from '@thewrong/ui'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
 import { formatTime } from './timeFormat'
-import { characterRange, moveBlock, moveBoundary, resizeBlock, sameSlotIssues, windowAt, type Drafts } from './timelineLogic'
+import { characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, resizeBlock, sameSlotIssues, windowAt, type Drafts } from './timelineLogic'
 
 export type EmptyTimeline = 'no-lyrics' | 'needs-alignment' | 'loading' | 'error' | 'empty'
 
@@ -28,7 +28,8 @@ interface Props {
   /** 탐색 바로 위치를 옮길 때마다 바뀌는 값. 바뀌었을 때 재생 헤드가 보는 구간 밖이면 따라간다. */
   reveal?: number
   onSelect: (index: number, openInspector: boolean) => void
-  onChange: (block: TimingBlock) => void
+  /** gesture가 같은 연속 변경(끌기 한 번)은 실행 취소 한 단계로 묶인다. */
+  onChange: (change: TimingBlock | TimingBlock[], gesture?: string) => void
   onSeek: (time: number) => void
   onAddLyrics: () => void
   onShowLyrics: () => void
@@ -36,7 +37,11 @@ interface Props {
 
 type View = [number, number]
 type PointerPosition = Pick<PointerEvent<HTMLElement>, 'pointerId' | 'clientX' | 'clientY'>
-type Drag = { pointer: number; x: number; y: number; block: TimingBlock; kind: 'move' | 'start' | 'end'; dragged: boolean }
+type Drag = { pointer: number; x: number; y: number; block: TimingBlock; members: TimingBlock[]; kind: 'move' | 'start' | 'end'; dragged: boolean; shift: boolean; gesture: string }
+/** 선택한 블록 안에서 고른 글자 범위(연속). anchor는 Shift+클릭의 기준 글자. */
+type CharSelection = { block: number; first: number; last: number; anchor: number }
+type CharDrag = { pointer: number; x: number; y: number; block: TimingBlock; first: number; last: number; index: number; collapse: boolean; dragged: boolean; gesture: string }
+type Band = { pointer: number; from: number; to: number }
 type MapDrag = { pointer: number; x: number; view: View; kind: 'move' | 'start' | 'end' }
 
 function WaveCanvas({ wave, height }: { wave: Waveform | null; height: number }) {
@@ -81,10 +86,19 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const releaseDragListeners = useRef<(() => void) | null>(null)
   const handledPointerEvents = useRef(new WeakSet<Event>())
   const mapDrag = useRef<MapDrag | null>(null)
+  const gestures = useRef(0)
+  const charDrag = useRef<CharDrag | null>(null)
+  const boundaryGesture = useRef('')
+  const [group, setGroup] = useState<ReadonlySet<number>>(() => new Set())
+  const [charSelection, setCharSelection] = useState<CharSelection | null>(null)
+  const [band, setBand] = useState<Band | null>(null)
+  const [notice, setNotice] = useState<{ block: number; text: string } | null>(null)
   const blockRefs = useRef<Record<number, HTMLButtonElement | null>>({})
   const handledSelection = useRef('')
   const handledReveal = useRef(reveal)
   const selectedBlock = blocks.find((block) => block.index === selected)
+  const picked = selectedBlock && charSelection?.block === selectedBlock.index && charSelection.last < selectedBlock.chars.length ? charSelection : null
+  const grouped = (index: number) => group.size > 1 && group.has(index)
   const span = view[1] - view[0]
   const percent = (time: number) => (time - view[0]) / span * 100
   const mapPercent = (time: number) => time / duration * 100
@@ -186,7 +200,8 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     if (drag.current) return
     event.preventDefault(); event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, block, kind, dragged: false }
+    const members = kind === 'move' && grouped(block.index) ? blocks.filter((item) => group.has(item.index)) : [block]
+    drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, block, members, kind, dragged: false, shift: event.shiftKey, gesture: nextGesture() }
     // 캡처가 브라우저에서 해제되더라도 창 안에서 놓은 마지막 위치까지 처리한다.
     const fallbackMove = (next: globalThis.PointerEvent) => { if (!handledPointerEvents.current.has(next)) movePointer(next) }
     const fallbackEnd = (next: globalThis.PointerEvent) => endPointer(next)
@@ -206,15 +221,16 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     const rect = track.current?.getBoundingClientRect()
     if (!state || state.pointer !== event.pointerId || !rect?.width) return
     if (!state.dragged && Math.hypot(event.clientX - state.x, event.clientY - state.y) <= 3) return
-    if (!state.dragged) { state.dragged = true; if (editable) choose(state.block.index, false) }
+    if (!state.dragged) { state.dragged = true; if (state.members.length < 2 && group.size) setGroup(new Set()); if (editable) choose(state.block.index, false) }
     if (!editable) return
     const range = characterRange(state.block)
     if (!range) return
     const delta = (event.clientX - state.x) / rect.width * span
+    if (state.kind === 'move' && state.members.length > 1) { onChange(moveBlocks(state.members, delta, duration), state.gesture); return }
     const next = state.kind === 'move' ? moveBlock(state.block, delta, duration) : state.kind === 'start'
       ? resizeBlock(state.block, Math.max(0, range[0] + delta), range[1], duration)
       : resizeBlock(state.block, range[0], Math.min(duration, range[1] + delta), duration)
-    onChange(next)
+    onChange(next, state.gesture)
   }
   function localMove(event: PointerEvent<HTMLElement>): void {
     if (event.nativeEvent) handledPointerEvents.current.add(event.nativeEvent)
@@ -224,7 +240,12 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     const state = drag.current
     if (!state || state.pointer !== event.pointerId) return
     movePointer(event)
-    if (!state.dragged) choose(state.block.index, true)
+    if (!state.dragged) {
+      // Shift+클릭은 블록을 함께 옮길 묶음에 더한다. 그냥 클릭하면 묶음을 푼다.
+      if (state.shift && state.kind === 'move') setGroup(new Set([...(group.size ? group : selected !== null ? [selected] : []), state.block.index]))
+      else if (group.size) setGroup(new Set())
+      choose(state.block.index, true)
+    }
     drag.current = null
     releaseDragListeners.current?.()
   }
@@ -235,18 +256,69 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     choose(block.index, false)
     onChange(edge === 'start' ? resizeBlock(block, range[0] + delta, range[1], duration) : resizeBlock(block, range[0], range[1] + delta, duration))
   }
-  function changeBoundary(block: TimingBlock, index: number, edge: 'start' | 'end', at: number): void {
+  function changeBoundary(block: TimingBlock, index: number, edge: 'start' | 'end', at: number, gesture?: string): void {
     if (!editable) return
     const chars = moveBoundary(block.chars, index, edge, at, 0, duration)
-    onChange({ ...block, chars, show: Math.min(block.show, chars[0]?.start ?? block.show), hide: Math.max(block.hide, chars.at(-1)?.end ?? block.hide) })
+    onChange({ ...block, chars, show: Math.min(block.show, chars[0]?.start ?? block.show), hide: Math.max(block.hide, chars.at(-1)?.end ?? block.hide) }, gesture)
+  }
+  function nextGesture(): string { gestures.current += 1; return `timeline-${gestures.current}` }
+  function timeAt(clientX: number): number | null {
+    const rect = track.current?.getBoundingClientRect()
+    return rect?.width ? view[0] + (clientX - rect.left) / rect.width * span : null
+  }
+  function moveGroupBy(block: TimingBlock, delta: number): void {
+    choose(block.index, false)
+    onChange(grouped(block.index) ? moveBlocks(blocks.filter((item) => group.has(item.index)), delta, duration) : moveBlock(block, delta, duration))
+  }
+  function beginChar(event: PointerEvent<HTMLElement>, block: TimingBlock, index: number): void {
+    if (charDrag.current) return
+    event.preventDefault(); event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const inside = picked !== null && index >= picked.first && index <= picked.last
+    let range: CharSelection
+    if (event.shiftKey && picked) range = { block: block.index, first: Math.min(picked.anchor, index), last: Math.max(picked.anchor, index), anchor: picked.anchor }
+    else if (inside && picked) range = picked
+    else range = { block: block.index, first: index, last: index, anchor: index }
+    setCharSelection(range); setNotice(null)
+    charDrag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, block, first: range.first, last: range.last, index, collapse: inside && !event.shiftKey && range.first !== range.last, dragged: false, gesture: nextGesture() }
+  }
+  function moveChar(event: PointerPosition): void {
+    const state = charDrag.current
+    const rect = track.current?.getBoundingClientRect()
+    if (!state || state.pointer !== event.pointerId || !rect?.width || !editable) return
+    if (!state.dragged && Math.hypot(event.clientX - state.x, event.clientY - state.y) <= 3) return
+    state.dragged = true
+    onChange(moveCharacters(state.block, state.first, state.last, (event.clientX - state.x) / rect.width * span, duration), state.gesture)
+  }
+  function endChar(event: PointerPosition): void {
+    const state = charDrag.current
+    if (!state || state.pointer !== event.pointerId) return
+    moveChar(event)
+    if (!state.dragged && state.collapse) setCharSelection({ block: state.block.index, first: state.index, last: state.index, anchor: state.index })
+    charDrag.current = null
+  }
+  function updateBand(next: Band, block: TimingBlock): void {
+    setBand(next)
+    const [from, to] = next.from <= next.to ? [next.from, next.to] : [next.to, next.from]
+    const hits = block.chars.map((char, index) => char.end > from && char.start < to ? index : -1).filter((index) => index >= 0)
+    setCharSelection(hits.length ? { block: block.index, first: hits[0], last: hits[hits.length - 1], anchor: hits[0] } : null)
+  }
+  function distribute(): void {
+    if (!selectedBlock || !editable) return
+    const next = distributeCharacters(selectedBlock, picked?.first ?? 0, picked?.last ?? selectedBlock.chars.length - 1)
+    if (!next) { setNotice({ block: selectedBlock.index, text: '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.' }); return }
+    setNotice(null); onChange(next)
   }
   const tight = selectedBlock?.chars.some((char) => (char.end - char.start) / span * width < 12) ?? false
-  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 pb-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인">
+  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 pb-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDown={(event) => { if (event.key === 'Escape' && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
       <Button size="small" variant="secondary" appearance="outlined" onClick={() => zoom(1 / 2)}>＋</Button>
       <Button size="small" variant="secondary" appearance="outlined" onClick={() => zoom(2)}>－</Button>
       <Button size="small" variant="secondary" appearance="outlined" disabled={!selectedBlock} onClick={() => { const range = selectedBlock && characterRange(selectedBlock); if (range) { const length = Math.max(2, (range[1] - range[0]) * 1.3); setView(windowAt((range[0] + range[1] - length) / 2, length, duration)) } }}>블록에 맞춤</Button>
       <Button size="small" variant="secondary" appearance="outlined" onClick={() => setView([0, duration])}>곡 전체</Button>
+      <Button size="small" variant="secondary" appearance="outlined" disabled={!editable || !selectedBlock || (picked ? picked.last <= picked.first : selectedBlock.chars.length < 2)} title={picked ? '고른 음절을 같은 길이로 나눕니다' : '선택한 블록의 음절을 같은 길이로 나눕니다'} onClick={distribute}>{picked && picked.last > picked.first ? `균등 분배(음절 ${picked.last - picked.first + 1}개)` : '균등 분배'}</Button>
+      {group.size > 1 && <span role="status" className="text-slate-600">블록 {group.size}개 선택됨</span>}
+      {notice && notice.block === selected && <span role="status" className="text-rose-700">{notice.text}</span>}
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
     </div>
     <div ref={map} className="relative h-14 shrink-0 overflow-hidden rounded border bg-slate-100" aria-label="곡 전체 미니맵" onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) setView(windowAt((event.clientX - rect.left) / rect.width * duration - span / 2, span, duration)) }}>
@@ -267,16 +339,23 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
         const color = problemLevel === 'error' ? 'border-rose-700 bg-rose-200' : problemLevel === 'warning' ? 'border-amber-600 bg-amber-100' : 'border-indigo-500 bg-indigo-100'
         const restoring = resetIndices.has(block.index)
         const note = `${restoring ? ' · 저장하면 자동값으로 돌아갑니다' : ''}${issuesFor(block.index).map((issue) => ` · ${issue.message}`).join('')}`
-        return <div key={block.index} data-reset-pending={restoring || undefined} data-problem-level={problemLevel} className={`absolute h-[25%] min-h-7 border ${color} ${restoring ? 'border-dashed opacity-50' : ''} ${block.index === selected ? 'ring-2 ring-indigo-800' : ''}`} style={{ left: `${percent(range[0])}%`, width: `${Math.max(0.2, (range[1] - range[0]) / span * 100)}%`, top: block.index % 2 === 0 ? '4%' : '66%' }}>
-          <button ref={(element) => { blockRefs.current[block.index] = element }} type="button" aria-label={`${block.index + 1}번째 블록 ${block.text} ${formatTime(range[0])}부터 ${formatTime(range[1])}까지${note}`} aria-pressed={block.index === selected} title={`${block.text}${note}`} className="h-full w-full touch-none cursor-grab overflow-hidden truncate px-3 text-left text-xs" onClick={(event) => { if (event.detail === 0) choose(block.index, true) }} onPointerDown={(event) => beginBlock(event, block, 'move')} onPointerMove={localMove} onPointerUp={endPointer} onPointerCancel={cancelPointer} onKeyDown={(event) => { if (editable && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); choose(block.index, false); onChange(moveBlock(block, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05), duration)) } }}>{block.index + 1}. {block.text}{restoring ? ' · 자동값 복원 예정' : ''}</button>
+        return <div key={block.index} data-reset-pending={restoring || undefined} data-problem-level={problemLevel} className={`absolute h-[25%] min-h-7 border ${color} ${restoring ? 'border-dashed opacity-50' : ''} ${block.index === selected ? 'ring-2 ring-indigo-800' : grouped(block.index) ? 'ring-2 ring-indigo-400' : ''}`} data-grouped={grouped(block.index) || undefined} style={{ left: `${percent(range[0])}%`, width: `${Math.max(0.2, (range[1] - range[0]) / span * 100)}%`, top: block.index % 2 === 0 ? '4%' : '66%' }}>
+          <button ref={(element) => { blockRefs.current[block.index] = element }} type="button" aria-label={`${block.index + 1}번째 블록 ${block.text} ${formatTime(range[0])}부터 ${formatTime(range[1])}까지${note}`} aria-pressed={block.index === selected || grouped(block.index)} title={`${block.text}${note}`} className="h-full w-full touch-none cursor-grab overflow-hidden truncate px-3 text-left text-xs" onClick={(event) => { if (event.detail === 0) choose(block.index, true) }} onPointerDown={(event) => beginBlock(event, block, 'move')} onPointerMove={localMove} onPointerUp={endPointer} onPointerCancel={cancelPointer} onKeyDown={(event) => { if (editable && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); moveGroupBy(block, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }}>{block.index + 1}. {block.text}{restoring ? ' · 자동값 복원 예정' : ''}</button>
           {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" disabled={!editable} aria-label={`${block.index + 1}번째 블록 ${edge === 'start' ? '시작' : '끝'} 늘이기`} className={`absolute inset-y-0 w-2 touch-none cursor-ew-resize bg-indigo-700/60 ${edge === 'start' ? 'left-0' : 'right-0'}`} onPointerDown={(event) => beginBlock(event, block, edge)} onPointerMove={localMove} onPointerUp={endPointer} onPointerCancel={cancelPointer} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); adjustBlockEdge(block, edge, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }} />)}
         </div>
       })}
       {!blocks.length && <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm" role="status">{emptyState === 'no-lyrics' ? <Button disabled={busy} onClick={onAddLyrics}>가사 넣기</Button> : emptyState === 'needs-alignment' ? <><span>정렬이 필요합니다.</span><Button size="small" variant="secondary" appearance="outlined" onClick={onShowLyrics}>가사 탭 열기</Button></> : emptyState === 'loading' ? '타이밍을 불러오는 중…' : emptyState === 'error' ? '타이밍을 불러오지 못했습니다.' : '정렬된 블록이 없습니다. 가사 탭에서 확인해 주세요.'}</div>}
       {position >= view[0] && position <= view[1] && <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${percent(position)}%` }} />}
     </div>
-    {selectedBlock && <div className="relative h-9 shrink-0 overflow-hidden rounded bg-indigo-50" aria-label="선택 블록 글자 경계">
-      {selectedBlock.chars.map((char, index) => <div key={index} className="absolute top-1 h-7 border border-indigo-300 text-center text-xs" style={{ left: `${percent(char.start)}%`, width: `${Math.max(0, (char.end - char.start) / span * 100)}%` }}><span>{char.text}</span>{(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`${index + 1}번째 글자 ${edge === 'start' ? '시작' : '끝'} 경계`} className={`absolute -top-1 h-9 w-3 touch-none cursor-ew-resize rounded bg-indigo-600/70 ${edge === 'start' ? '-left-1.5' : '-right-1.5'}`} onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId) }} onPointerMove={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const rect = track.current?.getBoundingClientRect(); if (rect?.width) changeBoundary(selectedBlock, index, edge, view[0] + (event.clientX - rect.left) / rect.width * span) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); changeBoundary(selectedBlock, index, edge, char[edge] + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }} />)}</div>)}
+    {selectedBlock && <div className="relative h-9 shrink-0 touch-none overflow-hidden rounded bg-indigo-50" aria-label="선택 블록 글자 경계"
+      onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const at = timeAt(event.clientX); if (at === null) return; event.currentTarget.setPointerCapture(event.pointerId); updateBand({ pointer: event.pointerId, from: at, to: at }, selectedBlock) }}
+      onPointerMove={(event) => { if (!band || band.pointer !== event.pointerId) return; const at = timeAt(event.clientX); if (at !== null) updateBand({ ...band, to: at }, selectedBlock) }}
+      onPointerUp={(event) => { if (band?.pointer !== event.pointerId) return; if (band.from === band.to) setCharSelection(null); setBand(null) }}
+      onPointerCancel={() => setBand(null)} onLostPointerCapture={() => setBand(null)}>
+      {band && <div className="pointer-events-none absolute inset-y-0 bg-indigo-400/30" style={{ left: `${percent(Math.min(band.from, band.to))}%`, width: `${Math.abs(band.to - band.from) / span * 100}%` }} />}
+      {selectedBlock.chars.map((char, index) => { const chosen = picked !== null && index >= picked.first && index <= picked.last; return <div key={index} data-char-selected={chosen || undefined} className={`absolute top-1 h-7 border text-center text-xs ${chosen ? 'border-indigo-800 bg-indigo-300' : 'border-indigo-300'}`} style={{ left: `${percent(char.start)}%`, width: `${Math.max(0, (char.end - char.start) / span * 100)}%` }}>
+        <button type="button" disabled={!editable} aria-label={`${index + 1}번째 글자 ${char.text} ${formatTime(char.start)}부터 ${formatTime(char.end)}까지`} aria-pressed={chosen} className="h-full w-full touch-none cursor-grab overflow-hidden" onPointerDown={(event) => beginChar(event, selectedBlock, index)} onPointerMove={moveChar} onPointerUp={endChar} onPointerCancel={() => { charDrag.current = null }} onLostPointerCapture={(event) => { if (charDrag.current?.pointer === event.pointerId) charDrag.current = null }} onKeyDown={(event) => { if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return; event.preventDefault(); const range = chosen && picked ? picked : { block: selectedBlock.index, first: index, last: index, anchor: index }; setCharSelection(range); onChange(moveCharacters(selectedBlock, range.first, range.last, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05), duration)) }}>{char.text}</button>
+        {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`${index + 1}번째 글자 ${edge === 'start' ? '시작' : '끝'} 경계`} className={`absolute -top-1 h-9 w-3 touch-none cursor-ew-resize rounded bg-indigo-600/70 ${edge === 'start' ? '-left-1.5' : '-right-1.5'}`} onPointerDown={(event) => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); boundaryGesture.current = nextGesture() }} onPointerMove={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const at = timeAt(event.clientX); if (at !== null) changeBoundary(selectedBlock, index, edge, at, boundaryGesture.current) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); changeBoundary(selectedBlock, index, edge, char[edge] + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }} />)}</div> })}
     </div>}
     {tight && <p className="text-xs text-slate-600">확대하면 경계를 잡기 쉽습니다.</p>}
   </section>

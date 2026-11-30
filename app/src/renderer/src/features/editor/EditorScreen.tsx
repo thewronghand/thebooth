@@ -8,7 +8,7 @@ import { IconAction } from '@/features/songs/IconAction'
 import { exportDisabledReason, lyricsStatus } from '@/features/songs/songLogic'
 import { ApiError, errorMessage, type AlignmentIssues, type Api, type ScreenSettingsPatch, type Song, type TimingBlock, type TimingProblem, type Waveform } from '@/lib/api'
 import { formatTime, parseTime } from './timeFormat'
-import { characterRange, draftUpdates, resizeBlock, sameSlotIssues, type Drafts } from './timelineLogic'
+import { characterRange, draftUpdates, resizeBlockExactly, sameSlotIssues, type Drafts } from './timelineLogic'
 import { Timeline } from './Timeline'
 import { Monitor } from './Monitor'
 import { initialMonitorSettings } from './monitorSettings'
@@ -25,6 +25,8 @@ interface Props {
   visible: boolean
   busy: boolean
   makeOpen?: boolean
+  /** 내보내기 창이 떠 있으면 뒤의 편집기 단축키를 끈다. */
+  exportOpen?: boolean
   initialIndex: number | null
   reloadKey: string | null
   jobProgress: ReactNode
@@ -72,6 +74,25 @@ function useShortHeight(): boolean {
   return short
 }
 
+const HISTORY_LIMIT = 200
+const MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent)
+const undoKeys = MAC ? 'Meta+Z' : 'Control+Z'
+const redoKeys = MAC ? 'Meta+Shift+Z' : 'Control+Y Control+Shift+Z'
+const undoLabel = MAC ? '⌘Z' : 'Ctrl+Z'
+const redoLabel = MAC ? '⇧⌘Z' : 'Ctrl+Y'
+
+/** 실행 취소 단축키. 글자 입력 칸에서는 그 칸의 기본 동작에 맡긴다. */
+export function historyKey(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>, mac: boolean): 'undo' | 'redo' | null {
+  if (event.altKey || !(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return null
+  const key = event.key.toLowerCase()
+  if (key === 'z') return event.shiftKey ? 'redo' : 'undo'
+  return !mac && key === 'y' && !event.shiftKey ? 'redo' : null
+}
+function typingTarget(target: EventTarget | null): boolean {
+  const element = target as { tagName?: unknown; isContentEditable?: unknown } | null
+  return Boolean(element && (element.isContentEditable === true || (typeof element.tagName === 'string' && ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName))))
+}
+
 function TimeInput({ label, value, disabled, onCommit }: { label: string; value: number; disabled: boolean; onCommit: (value: number) => boolean }) {
   const [text, setText] = useState<string | null>(null)
   const [error, setError] = useState<'format' | 'range' | null>(null)
@@ -96,10 +117,14 @@ function SecondsInput({ label, value, min, max, disabled, onCommit }: { label: s
   return <input aria-label={label} type="number" min={min} max={max} step="0.5" disabled={disabled} className="w-20 rounded border p-1" value={draft ?? String(value)} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
 }
 
-export function EditorScreen({ api, song, visible, busy, makeOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken, onTasteBridge }: Props) {
+export function EditorScreen({ api, song, visible, busy, makeOpen = false, exportOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken, onTasteBridge }: Props) {
   const [rows, setRows] = useState<TimingBlock[]>([])
   const [waveform, setWaveform] = useState<Waveform | null>(null)
-  const [drafts, setDrafts] = useState<Drafts>({})
+  const [drafts, setDraftState] = useState<Drafts>({})
+  // 실행 취소 기록. 끌기 한 번(같은 gesture)은 한 단계로 묶는다.
+  const draftsRef = useRef<Drafts>({})
+  const history = useRef<{ past: Drafts[]; future: Drafts[]; gesture: string | null }>({ past: [], future: [], gesture: null })
+  const [historySize, setHistorySize] = useState({ past: 0, future: 0 })
   const [selected, setSelected] = useState<number | null>(initialIndex)
   const [selectionVersion, setSelectionVersion] = useState(0)
   const [problems, setProblems] = useState<TimingProblem[]>([])
@@ -265,27 +290,59 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
     setLayout(next); writeLayout(layoutStorage(), next)
   }
   function choose(index: number, openInspector = true): void { setSelected(index); if (openInspector) setSelectionVersion((previous) => previous + 1); setTab('block'); if (drawerMode && openInspector) setDrawer(true) }
-  function update(next: TimingBlock): void {
-    if (saveRequest.current) return
-    const original = rows.find((row) => row.index === next.index)
-    if (!original) return
-    setDrafts((previous) => {
-      const result = { ...previous }
-      if (JSON.stringify(original) === JSON.stringify(next)) delete result[next.index]
-      else result[next.index] = next
-      return result
-    })
+  /** 기록을 비우고 편집본을 바꾼다(저장·모두 되돌리기·가사 저장). */
+  function setDrafts(next: Drafts): void {
+    draftsRef.current = next; history.current = { past: [], future: [], gesture: null }
+    setDraftState(next); setHistorySize({ past: history.current.past.length, future: history.current.future.length })
+  }
+  function record(next: Drafts, gesture: string | null): void {
+    const previous = draftsRef.current
+    if (JSON.stringify(previous) === JSON.stringify(next)) return
+    const state = history.current
+    if (gesture === null || gesture !== state.gesture) state.past = [...state.past.slice(1 - HISTORY_LIMIT), previous]
+    state.future = []; state.gesture = gesture
+    draftsRef.current = next; setDraftState(next); setHistorySize({ past: history.current.past.length, future: history.current.future.length })
     setProblems([])
+  }
+  function step(direction: 'undo' | 'redo'): void {
+    const state = history.current
+    const source = direction === 'undo' ? state.past : state.future
+    const target = source.at(-1)
+    if (!target || saveRequest.current) return
+    if (direction === 'undo') { state.past = state.past.slice(0, -1); state.future = [...state.future, draftsRef.current] }
+    else { state.future = state.future.slice(0, -1); state.past = [...state.past, draftsRef.current] }
+    state.gesture = null
+    draftsRef.current = target; setDraftState(target); setHistorySize({ past: history.current.past.length, future: history.current.future.length })
+    setProblems([])
+  }
+  useEffect(() => {
+    if (!visible || lyricsOpen || makeOpen || exportOpen) return
+    const handle = (event: KeyboardEvent) => {
+      const action = historyKey(event, MAC)
+      if (!action || typingTarget(event.target) || request.current) return
+      event.preventDefault()
+      step(action)
+    }
+    window.addEventListener('keydown', handle)
+    return () => window.removeEventListener('keydown', handle)
+  })
+  function update(change: TimingBlock | TimingBlock[], gesture?: string): void {
+    if (saveRequest.current) return
+    const next = { ...draftsRef.current }
+    for (const item of Array.isArray(change) ? change : [change]) {
+      const original = rows.find((row) => row.index === item.index)
+      if (!original) continue
+      if (JSON.stringify(original) === JSON.stringify(item)) delete next[item.index]
+      else next[item.index] = item
+    }
+    record(next, gesture ?? null)
   }
   function resetBlock(): void {
     if (!block || saveRequest.current) return
-    setDrafts((previous) => {
-      const next = { ...previous }
-      if (block.index in previous) delete next[block.index]
-      else if (block.modified) next[block.index] = null
-      return next
-    })
-    setProblems([])
+    const next = { ...draftsRef.current }
+    if (block.index in next) delete next[block.index]
+    else if (block.modified) next[block.index] = null
+    record(next, null)
   }
   async function back(): Promise<void> {
     if (!visible || request.current || saveRequest.current) return
@@ -403,8 +460,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
   const nextAttention = needsAttention.find((row) => row.index > (selected ?? -1)) ?? needsAttention[0]
   const blockPanel = block && range ? <div className="space-y-3 pt-3 text-sm">
     <strong>{block.index + 1}번째 블록</strong><p className="break-words">{block.text}</p>
-    <TimeInput key={`${block.index}-start`} label="줄 시작(첫 글자)" value={range[0]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlock(block, value, range[1], duration); if (next === block && value !== range[0]) return false; update(next); return true }} />
-    <TimeInput key={`${block.index}-end`} label="줄 끝(마지막 글자)" value={range[1]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlock(block, range[0], value, duration); if (next === block && value !== range[1]) return false; update(next); return true }} />
+    <TimeInput key={`${block.index}-start`} label="줄 시작(첫 글자)" value={range[0]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, value, range[1], duration); if (!next) return false; update(next); return true }} />
+    <TimeInput key={`${block.index}-end`} label="줄 끝(마지막 글자)" value={range[1]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, range[0], value, duration); if (!next) return false; update(next); return true }} />
     {!activeWaveform && <p role="status" className="text-slate-600">{waveStatus === 'error' ? '파형을 불러오지 못해 시각을 바꿀 수 없습니다.' : '파형을 불러오는 동안 시각을 바꿀 수 없습니다.'}</p>}
     <ul className="max-h-36 space-y-1 overflow-auto" aria-label="글자별 시각">{block.chars.map((char, index) => <li key={index}>{char.text} · {formatTime(char.start)} ~ {formatTime(char.end)}</li>)}</ul>
     <p>{block.issue && !block.resolved ? block.issue === 'failed' ? '손으로 맞춰야 함' : '확인 권장' : block.modified ? '수정됨' : '자동 타이밍'}{block.index in drafts ? drafts[block.index] === null ? ' · 자동값 복원 예정 · 저장 안 됨' : ' · 저장 안 됨' : ''}</p>
@@ -446,6 +503,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, initi
       <span className="text-xs">저장 안 한 블록 {dirtyCount}개</span>
       <Button size="small" disabled={!dirtyCount || busy || pending} onClick={() => void save()}>저장</Button>
       <Button size="small" variant="secondary" appearance="outlined" disabled={!dirtyCount || pending} onClick={() => void discard()}>모두 되돌리기</Button>
+      <Button size="small" variant="secondary" appearance="outlined" aria-keyshortcuts={undoKeys} title={`실행 취소 (${undoLabel})`} disabled={!historySize.past || pending} onClick={() => step('undo')}>실행 취소</Button>
+      <Button size="small" variant="secondary" appearance="outlined" aria-keyshortcuts={redoKeys} title={`다시 실행 (${redoLabel})`} disabled={!historySize.future || pending} onClick={() => step('redo')}>다시 실행</Button>
       {drawerMode && <Button ref={settingsButton} size="small" variant="secondary" appearance="outlined" aria-expanded={drawer} onClick={() => { if (drawer) { setDrawer(false); settingsButton.current?.focus() } else setDrawer(true) }}>설정</Button>}
       </div>
       <div aria-label="편집기 상태" className="flex h-8 items-center gap-2 overflow-x-auto whitespace-nowrap text-xs">

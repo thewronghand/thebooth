@@ -8,7 +8,7 @@ vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof imp
 vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null }) }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 
-import { EditorScreen } from '@/features/editor/EditorScreen'
+import { EditorScreen, historyKey } from '@/features/editor/EditorScreen'
 import { Timeline } from '@/features/editor/Timeline'
 import { Mixer } from '@/features/editor/Mixer'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
@@ -30,6 +30,7 @@ let visible = true
 let busy = false
 const onBack = vi.fn()
 const onChanged = vi.fn()
+let exportOpen = false
 function element(tree: ReactNode, predicate: (item: Element) => boolean): Element {
   const result = findElement(tree, predicate)
   if (!result) throw new Error('요소가 없습니다.')
@@ -44,14 +45,14 @@ function renderChild(parentTree: ReactNode, component: typeof Timeline): ReactNo
 
 beforeEach(() => {
   vi.useFakeTimers()
-  narrow = false; visible = true; busy = false; onBack.mockClear(); onChanged.mockClear()
+  narrow = false; visible = true; busy = false; exportOpen = false; onBack.mockClear(); onChanged.mockClear()
   vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout, matchMedia: () => ({ get matches() { return narrow }, addEventListener: (_: string, callback: () => void) => { changeMedia = callback }, removeEventListener: () => {} }), addEventListener: () => {}, removeEventListener: () => {} })
   save = vi.fn().mockResolvedValue({ blocks: [row], problems: [warning] })
   api = { getTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getWaveform: vi.fn().mockResolvedValue(wave), getWaveformRange: vi.fn().mockResolvedValue({ ...wave, start: 0, end: 10 }), saveTimingBlocks: save, audioUrl: () => '' } as unknown as Api
 })
 afterEach(() => { child?.unmount(); parent?.unmount(); child = undefined; parent = undefined; changeMedia = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
 async function mount(currentSong: Song = song): Promise<void> {
-  parent = new HookHarness(() => EditorScreen({ api, song: currentSong, busy, visible, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true }))
+  parent = new HookHarness(() => EditorScreen({ api, song: currentSong, busy, visible, exportOpen, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true }))
   await parent.flush()
   child = new HookHarness(() => renderChild(parent!.tree, Timeline))
   await child.flush()
@@ -65,6 +66,85 @@ async function moveKey(): Promise<void> {
 }
 
 describe('편집기 흐름', () => {
+  it('실행 취소와 다시 실행은 편집을 한 단계씩 오가고 저장하면 기록을 비운다', async () => {
+    await mount()
+    expect(button(parent!.tree, '실행 취소').props.disabled).toBe(true)
+    const blockButton = () => element(child!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('1번째 블록 가나 '))
+    const changed = () => blockButton().props['aria-label'] as string
+    for (let index = 0; index < 2; index += 1) { (blockButton().props.onKeyDown as (event: object) => void)({ key: 'ArrowRight', shiftKey: false, preventDefault: () => {} }); await sync() }
+    expect(changed()).toContain('0:01.60')
+    click(button(parent!.tree, '실행 취소')); await sync()
+    expect(changed()).toContain('0:01.55')
+    click(button(parent!.tree, '실행 취소')); await sync()
+    expect(changed()).toContain('0:01.50')
+    expect(button(parent!.tree, '저장').props.disabled).toBe(true)
+    expect(button(parent!.tree, '실행 취소').props.disabled).toBe(true)
+    click(button(parent!.tree, '다시 실행')); await sync()
+    expect(changed()).toContain('0:01.55')
+    click(button(parent!.tree, '저장')); await sync()
+    expect(button(parent!.tree, '실행 취소').props.disabled).toBe(true)
+    expect(button(parent!.tree, '다시 실행').props.disabled).toBe(true)
+  })
+  it('끌기 한 번의 여러 변경은 실행 취소 한 단계다', async () => {
+    await mount()
+    const timeline = element(parent!.tree, (entry) => entry.type === Timeline)
+    const onChange = timeline.props.onChange as (block: TimingBlock, gesture?: string) => void
+    const moved = (amount: number): TimingBlock => ({ ...row, chars: row.chars.map((char) => ({ ...char, start: char.start + amount, end: char.end + amount })) })
+    onChange(moved(0.1), 'g1'); await sync()
+    onChange(moved(0.2), 'g1'); await sync()
+    onChange(moved(0.3), 'g2'); await sync()
+    click(button(parent!.tree, '실행 취소')); await sync()
+    click(button(parent!.tree, '실행 취소')); await sync()
+    expect(button(parent!.tree, '저장').props.disabled).toBe(true)
+  })
+  it('창의 단축키로 실행 취소·다시 실행하고, 입력 칸에서는 가로채지 않으며, 새 편집은 다시 실행을 지운다', async () => {
+    const keys = new Map<string, (event: object) => void>()
+    vi.stubGlobal('window', { ...window, addEventListener: (name: string, handler: (event: object) => void) => { keys.set(name, handler) }, removeEventListener: (name: string, handler: (event: object) => void) => { if (keys.get(name) === handler) keys.delete(name) } })
+    await mount(); await moveKey()
+    const press = async (key: string, mods: { shiftKey?: boolean; target?: object } = {}) => {
+      const preventDefault = vi.fn()
+      // 편집기와 같은 기준으로 운영체제를 판별해 그에 맞는 조합을 보낸다(맥: ⌘, 그 밖: Ctrl).
+      const mac = /Mac/i.test(navigator.platform || navigator.userAgent)
+      keys.get('keydown')?.({ key, ctrlKey: !mac, metaKey: mac, altKey: false, shiftKey: mods.shiftKey ?? false, target: mods.target ?? null, preventDefault })
+      await sync()
+      return preventDefault
+    }
+    expect(await press('z', { target: { tagName: 'INPUT' } })).not.toHaveBeenCalled()
+    expect(button(parent!.tree, '저장').props.disabled).toBe(false)
+    expect(await press('z')).toHaveBeenCalled()
+    expect(button(parent!.tree, '저장').props.disabled).toBe(true)
+    expect(button(parent!.tree, '다시 실행').props.disabled).toBe(false)
+    await moveKey()
+    expect(button(parent!.tree, '다시 실행').props.disabled).toBe(true)
+    await press('z')
+    if (/Mac/i.test(navigator.platform || navigator.userAgent)) await press('z', { shiftKey: true }); else await press('y')
+    expect(button(parent!.tree, '저장').props.disabled).toBe(false)
+  })
+  it.each(['내보내기 창', '저장 중'] as const)('%s에는 실행 취소 단축키를 무시한다', async (state) => {
+    const keys = new Map<string, (event: object) => void>()
+    vi.stubGlobal('window', { ...window, addEventListener: (name: string, handler: (event: object) => void) => { keys.set(name, handler) }, removeEventListener: (name: string, handler: (event: object) => void) => { if (keys.get(name) === handler) keys.delete(name) } })
+    exportOpen = state === '내보내기 창'
+    if (state === '저장 중') save.mockReturnValueOnce(new Promise(() => {}))
+    await mount(); await moveKey()
+    if (state === '저장 중') { click(button(parent!.tree, '저장')); await sync() }
+    const mac = /Mac/i.test(navigator.platform || navigator.userAgent)
+    keys.get('keydown')?.({ key: 'z', ctrlKey: !mac, metaKey: mac, altKey: false, shiftKey: false, target: null, preventDefault: () => {} })
+    await sync()
+    expect(button(parent!.tree, '다시 실행').props.disabled).toBe(true)
+    // 편집이 그대로 남아 있다(되돌렸다면 1.50으로 돌아간다).
+    expect(findElement(child!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('1번째 블록 가나 0:01.55'))).toBeDefined()
+  })
+  it('실행 취소 단축키는 운영체제에 맞는 조합만 받는다', () => {
+    const key = (value: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey', boolean>> = {}) => ({ key: value, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods })
+    expect(historyKey(key('z', { metaKey: true }), true)).toBe('undo')
+    expect(historyKey(key('Z', { metaKey: true, shiftKey: true }), true)).toBe('redo')
+    expect(historyKey(key('z', { ctrlKey: true }), true)).toBeNull()
+    expect(historyKey(key('z', { ctrlKey: true }), false)).toBe('undo')
+    expect(historyKey(key('y', { ctrlKey: true }), false)).toBe('redo')
+    expect(historyKey(key('y', { metaKey: true }), true)).toBeNull()
+    expect(historyKey(key('z'), false)).toBeNull()
+    expect(historyKey(key('z', { ctrlKey: true, altKey: true }), false)).toBeNull()
+  })
   it('재생 음원 선택 대신 믹서가 표시된다', async () => {
     await mount()
     expect(findElement(parent!.tree, (entry) => entry.props['aria-label'] === '재생 음원')).toBeUndefined()

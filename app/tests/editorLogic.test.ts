@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TimingBlock } from '@/lib/api'
 import { formatTime, parseTime } from '@/features/editor/timeFormat'
-import { characterRange, draftUpdates, moveBlock, resizeBlock, sameSlotIssues, sameSlotProblems, windowAt, type Drafts } from '@/features/editor/timelineLogic'
+import { characterRange, distributeCharacters, draftUpdates, moveBlock, moveBlocks, moveCharacters, resizeBlock, resizeBlockExactly, sameSlotIssues, sameSlotProblems, windowAt, type Drafts } from '@/features/editor/timelineLogic'
 import sameSlotCases from './fixtures/sameSlotCases.json'
 import autoOpenCases from './fixtures/autoOpenCases.json'
 
@@ -31,12 +31,85 @@ describe('블록 편집', () => {
     expect(characterRange(moveBlock(block, -10, 10))?.[0]).toBeCloseTo(0)
     expect(characterRange(moveBlock(block, 100, 10))?.[1]).toBeCloseTo(10)
   })
-  it('늘이기는 글자 위치를 비율대로 바꾸고 20ms 미만은 거부한다', () => {
+  it('늘이기는 글자 위치를 비율대로 바꾸고 곡 범위 밖은 거부한다', () => {
     const resized = resizeBlock(block, 0, 4, 10)
     expect(resized.chars[0].start).toBeCloseTo(0)
+    expect(resized.chars[0].end).toBeCloseTo(4 * 0.4 / 1.0)
     expect(resized.chars[1].end).toBeCloseTo(4)
-    expect(resizeBlock(block, 1, 1.04, 10)).toBe(block)
     expect(resizeBlock(block, -1, 4, 10)).toBe(block)
+    expect(resizeBlock(block, 1, 11, 10)).toBe(block)
+  })
+  it('마지막 글자만 긴 블록의 끝을 줄이면 마지막 글자부터 줄이고 거부하지 않는다', () => {
+    const long: TimingBlock = { ...block, chars: [{ text: '가', start: 1, end: 1.1 }, { text: '나', start: 1.1, end: 1.2 }, { text: '다', start: 1.2, end: 6 }] }
+    // 비율로 줄이면 앞 글자가 20ms 아래가 되는 위치
+    const shorter = resizeBlock(long, 1, 1.5, 10)
+    expect(shorter).not.toBe(long)
+    expect(shorter.chars.slice(0, 2)).toEqual(long.chars.slice(0, 2))
+    expect(shorter.chars[2].start).toBeCloseTo(1.2); expect(shorter.chars[2].end).toBeCloseTo(1.5)
+  })
+  it('가장자리 글자가 20ms에 닿으면 나머지를 줄이고, 20ms에 닿은 글자는 멈추며 끝까지 가면 고정한다', () => {
+    const chars = [{ text: '가', start: 1, end: 1.02 }, { text: '나', start: 1.02, end: 1.42 }, { text: '다', start: 1.52, end: 2 }]
+    const line: TimingBlock = { ...block, chars }
+    const half = resizeBlock(line, 1, 1.27, 10).chars
+    expect(half[2].end - half[2].start).toBeCloseTo(0.02)
+    expect(half[0].end - half[0].start).toBeCloseTo(0.02)
+    expect(half[1].start).toBeGreaterThanOrEqual(half[0].end - 1e-9)
+    expect(half[2].start).toBeGreaterThanOrEqual(half[1].end - 1e-9)
+    expect(half[1].end - half[1].start).toBeCloseTo((0.25 - 0.02) * 0.4 / 0.5)
+    for (const target of [1.03, 0.5]) {
+      const clamped = resizeBlock(line, 1, target, 10).chars
+      expect(clamped[0].start).toBeCloseTo(1)
+      expect(clamped.at(-1)?.end).toBeCloseTo(1.06)
+      for (const char of clamped) expect(char.end - char.start).toBeGreaterThanOrEqual(0.02 - 1e-9)
+    }
+  })
+  it('시작 핸들은 첫 글자부터 줄인다', () => {
+    const long: TimingBlock = { ...block, chars: [{ text: '가', start: 1, end: 5 }, { text: '나', start: 5, end: 5.1 }] }
+    const shorter = resizeBlock(long, 4.5, 5.1, 10)
+    expect(shorter.chars[0]).toMatchObject({ start: 4.5, end: 5 })
+    expect(shorter.chars[1]).toEqual(long.chars[1])
+    expect(characterRange(resizeBlock(long, 9, 5.1, 10))?.[0]).toBeCloseTo(5.06)
+  })
+  it('곡 처음에 붙은 블록을 끝까지 줄여도 첫 글자 시작이 0보다 앞이 되지 않는다', () => {
+    let at = 0
+    const chars = ['가', '나', '다', '라'].map((text) => { const start = at; at += 0.019999999999999574; return { text, start, end: at } })
+    chars[3].end = 0.0799999999999983
+    const line: TimingBlock = { ...block, show: 0, hide: 1, chars }
+    const resized = resizeBlock(line, 0.05, chars[3].end, 10)
+    expect(resized.chars[0].start).toBeGreaterThanOrEqual(0)
+    expect(draftUpdates({ 0: resized })[0].span![0]).toBeGreaterThanOrEqual(0)
+  })
+  it('입력 칸용 크기 조절은 요청한 시각을 그대로 맞출 수 없으면 null', () => {
+    expect(resizeBlockExactly(block, 1, 1.03, 10)).toBeNull()
+    expect(characterRange(resizeBlockExactly(block, 1.4, 2, 10)!)?.[1]).toBeCloseTo(2)
+  })
+  it('글자 이동은 길이를 유지하고 앞뒤 글자와 곡 범위에서 멈춘다', () => {
+    const line: TimingBlock = { ...block, show: 0.9, hide: 3, chars: [{ text: '가', start: 1, end: 1.2 }, { text: '나', start: 1.5, end: 1.7 }, { text: '다', start: 2, end: 2.5 }] }
+    const moved = moveCharacters(line, 1, 1, 0.1, 10)
+    expect(moved.chars[1].start).toBeCloseTo(1.6); expect(moved.chars[1].end).toBeCloseTo(1.8)
+    expect(moveCharacters(line, 1, 1, 5, 10).chars[1].end).toBeCloseTo(2)
+    expect(moveCharacters(line, 1, 1, -5, 10).chars[1].start).toBeCloseTo(1.2)
+    const group = moveCharacters(line, 1, 2, 9, 10)
+    expect(group.chars[2].end).toBeCloseTo(10); expect(group.chars[1].start).toBeCloseTo(9)
+    expect(group.hide).toBeCloseTo(10)
+    const early = moveCharacters(line, 0, 0, -3, 10)
+    expect(early.chars[0].start).toBeCloseTo(0); expect(early.show).toBeCloseTo(0)
+  })
+  it('여러 블록은 같은 거리로 함께 옮기고 곡 범위에서 함께 멈춘다', () => {
+    const second: TimingBlock = { ...block, index: 1, show: 7, hide: 9.5, chars: [{ text: '다', start: 8, end: 9 }] }
+    const [a, b] = moveBlocks([block, second], 3, 10)
+    expect(a.chars[0].start).toBeCloseTo(2.4); expect(b.chars[0].end).toBeCloseTo(10)
+  })
+  it('균등 분배는 고른 글자만 같은 길이로 나누고 20ms 미만이면 실행하지 않는다', () => {
+    const line: TimingBlock = { ...block, chars: [{ text: '가', start: 1, end: 1.1 }, { text: '나', start: 1.2, end: 1.3 }, { text: '다', start: 1.3, end: 2.5 }, { text: '라', start: 3, end: 3.2 }] }
+    const all = distributeCharacters(line, 0, 3)!
+    all.chars.forEach((char, index) => { expect(char.start).toBeCloseTo(1 + index * 0.55); expect(char.end).toBeCloseTo(1 + (index + 1) * 0.55) })
+    const some = distributeCharacters(line, 1, 2)!
+    expect(some.chars[0]).toEqual(line.chars[0]); expect(some.chars[3]).toEqual(line.chars[3])
+    expect(some.chars[1]).toMatchObject({ start: 1.2 }); expect(some.chars[1].end).toBeCloseTo(1.85); expect(some.chars[2].end).toBe(2.5)
+    const tight: TimingBlock = { ...block, chars: [{ text: '가', start: 1, end: 1.01 }, { text: '나', start: 1.01, end: 1.03 }] }
+    expect(distributeCharacters(tight, 0, 1)).toBeNull()
+    expect(distributeCharacters(line, 2, 2)).toBeNull()
   })
   it.each(sameSlotCases)('서버와 같은 글자 구간 판정: $name', (testCase) => {
     const { start, end, levels } = testCase
