@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { useConfirm } from '@/components/useConfirm'
+import { ModelDetails, modelFacts } from '@/features/prepare/ModelDetails'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { initialSetup } from '@/features/songs/songSetup'
@@ -11,6 +12,8 @@ import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { TastePanel } from './TastePanel'
 
 const karaoke = 'melband-roformer-karaoke'
+// FCPE는 패키지에 들어 있어 manifest에 없다(설명은 측정 기록 근거)
+const FCPE_HINT = '기본 추출기예요. 가볍고 따로 받을 것이 없지만, 잔향·반주가 남은 쉬는 구간도 음으로 잡는 경향이 있어요.'
 
 interface Props {
   api: Api
@@ -92,6 +95,8 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
   const separators = models?.filter((model) => model.purpose === 'vocal-separation') ?? []
   const options: SelectOption[] = separators.map((model) => ({ value: model.id, label: `${model.id}${!model.installed ? ' (미설치)' : !model.supported ? ' (지원하지 않음)' : ''}`, disabled: !model.installed || !model.supported }))
   if (!separators.some((model) => model.id === form.modelId)) options.unshift({ value: form.modelId, label: `${form.modelId} (목록 확인 중)`, disabled: true })
+  const selectedModel = separators.find((model) => model.id === form.modelId)
+  const rmvpe = models?.find((model) => model.id === 'rmvpe')
   const missing = [!available(form.modelId) && form.modelId, form.pitchExtractor === 'rmvpe' && !available('rmvpe') && 'rmvpe'].filter((value): value is string => Boolean(value))
   async function saveSettings(withLyrics: boolean): Promise<boolean> {
     if (!models || missing.length || (withLyrics && !available('whisper-large-v3'))) {
@@ -144,7 +149,8 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
           <p className="break-all text-sm text-slate-600">원곡: {song.source.original_name}</p>
           <Select id="make-model" variant="box" label="분리 모델" labelOption="sustain" value={form.modelId} disabled={!models || form.modelId === karaoke} options={options} onChange={(value) => { if (value !== karaoke) setPreviousModel(value); setForm((current) => ({ ...current, modelId: value })) }} />
           <label className="flex items-center gap-2 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.modelId === karaoke} onChange={(event) => { if (event.target.checked) setPreviousModel(form.modelId); setForm((current) => ({ ...current, modelId: event.target.checked ? karaoke : previousModel })) }} />가라오케 모드</label><p className="text-xs text-slate-500">가라오케 모드는 리드 보컬만 빼고 코러스는 남깁니다.</p>
-          <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm font-semibold">고급 · 음높이 추출기</summary><fieldset className="mt-3"><legend className="sr-only">음높이 추출기</legend><Radio.Group className="flex gap-4"><Radio.Item name="make-extractor" value="fcpe" checked={form.pitchExtractor === 'fcpe'} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'fcpe' }))}>FCPE</Radio.Item><Radio.Item name="make-extractor" value="rmvpe" checked={form.pitchExtractor === 'rmvpe'} disabled={!available('rmvpe')} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'rmvpe' }))}>RMVPE{!available('rmvpe') && ' (미설치)'}</Radio.Item></Radio.Group></fieldset></details>
+          {selectedModel && <div className="rounded-lg bg-slate-50 p-3 text-sm"><p className="text-slate-700">{selectedModel.description} <span className="text-xs text-slate-500">({modelFacts(selectedModel)})</span></p><ModelDetails model={selectedModel} /></div>}
+          <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm font-semibold">고급 · 음높이 추출기</summary><fieldset className="mt-3"><legend className="sr-only">음높이 추출기</legend><Radio.Group className="flex gap-4"><Radio.Item name="make-extractor" value="fcpe" checked={form.pitchExtractor === 'fcpe'} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'fcpe' }))}>FCPE</Radio.Item><Radio.Item name="make-extractor" value="rmvpe" checked={form.pitchExtractor === 'rmvpe'} disabled={!available('rmvpe')} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'rmvpe' }))}>RMVPE{!available('rmvpe') && ' (미설치)'}</Radio.Item></Radio.Group><p className="mt-2 text-xs text-slate-600">{form.pitchExtractor === 'rmvpe' ? rmvpe?.description : FCPE_HINT}</p>{form.pitchExtractor === 'rmvpe' && rmvpe && <ModelDetails model={rmvpe} />}<p className="mt-1 text-xs text-slate-500">음높이 추출기는 멜로디 가이드 음표를 만들 때 써요.</p></fieldset></details>
           {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>준비 화면</Button></p>}
         </fieldset>}
         {step !== 'progress' && <div hidden={step !== 'settings'}><TastePanel api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} active={visible && step === 'settings'} stopToken={tasteStop} onBeforePlay={() => onBeforeTaste?.()} onModelsChanged={() => onModelsChanged?.()} /></div>}

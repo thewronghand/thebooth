@@ -7,7 +7,7 @@ import { runtimeDisplay, runtimeDownloadNotice, variantLabel } from '@/features/
 import { appView, canRebuildRuntime, INITIAL_TAB } from '@/features/prepare/appView'
 
 const model: Model = {
-  id: 'model', arch: 'test', purpose: 'vocal-separation', description: '설명',
+  id: 'model', arch: 'test', purpose: 'vocal-separation', description: '설명', details: null,
   license: 'MIT', size: 84_025_461, installed: false, supported: true
 }
 

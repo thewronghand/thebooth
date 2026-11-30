@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { totalSemitones } from '@/features/songs/songLogic'
-import { errorMessage, type Api, type Gender, type Song } from '@/lib/api'
+import { errorMessage, type Api, type Gender, type Song, type Variant } from '@/lib/api'
 import { MixerEngine, type PlaybackClock, type TrackControls, type TrackName } from './mixerEngine'
 
 type Controls = Record<TrackName, TrackControls>
-export type MixerErrorKind = 'load' | 'peak' | 'preview' | 'guide' | 'save' | 'playback'
+export type MixerErrorKind = 'load' | 'peak' | 'preview' | 'guide' | 'save' | 'mixerSave' | 'playback'
 type Props = {
   api: Api; song: Song; visible: boolean
   position: number; duration: number; setPosition: Dispatch<SetStateAction<number>>
@@ -14,13 +14,16 @@ type Props = {
   onSaved: (song: Song) => void
 }
 
-function initialControls(db: number): Controls {
+function initialControls(db: number, guide: boolean): Controls {
   return {
     mr: { db: 0, muted: false, solo: false, enabled: true },
     vocals: { db: 0, muted: false, solo: false, enabled: true },
-    guide: { db, muted: false, solo: false, enabled: false }
+    guide: { db, muted: false, solo: false, enabled: guide }
   }
 }
+
+// 가이드 켜기와 믹서 키(서버가 내보내기 키 목록의 첫 항목으로 병합한다)
+type MixerPatch = { guide?: boolean; mixer_key?: Variant }
 
 export function useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block, onSaved }: Props) {
   const audio = useRef<HTMLAudioElement>(null)
@@ -42,7 +45,11 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const guideTimer = useRef<number | null>(null)
   const guideQueue = useRef(Promise.resolve())
   const [mode, setMode] = useState<'mix' | 'original'>('mix')
-  const [controls, setControls] = useState<Controls>(() => initialControls(song.export_defaults?.guide_level_db ?? -6))
+  const [controls, setControls] = useState<Controls>(() => initialControls(song.export_defaults?.guide_level_db ?? -6, song.export_defaults?.guide ?? false))
+  // 가이드 켜기·키 저장: 대기 중인 저장이 있으면 곡 응답으로 화면 값을 덮지 않는다
+  const mixerPending = useRef(0)
+  const failedMixer = useRef<MixerPatch | null>(null)
+  const songRef = useRef(song)
   const controlsRef = useRef(controls)
   const guideDirty = useRef(false)
   const [load, setLoad] = useState<'idle' | '1/2' | '2/2' | 'ready' | 'error'>('idle')
@@ -52,10 +59,10 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const [guideLoading, setGuideLoading] = useState(false)
   const [guideSaving, setGuideSaving] = useState(false)
   const [reduction, setReduction] = useState<number | null>(null)
-  const [errors, setErrors] = useState<Record<MixerErrorKind, string | null>>({ load: null, peak: null, preview: null, guide: null, save: null, playback: null })
+  const [errors, setErrors] = useState<Record<MixerErrorKind, string | null>>({ load: null, peak: null, preview: null, guide: null, save: null, mixerSave: null, playback: null })
   const setError = useCallback((kind: MixerErrorKind, message: string | null) => setErrors((old) => old[kind] === message ? old : { ...old, [kind]: message }), [])
-  const [key, setKey] = useState(0)
-  const [gender, setGender] = useState<Gender>(null)
+  const [key, setKeyState] = useState(() => song.export_defaults?.variants?.[0]?.key ?? 0)
+  const [gender, setGenderState] = useState<Gender>(() => song.export_defaults?.variants?.[0]?.gender ?? null)
   const [preview, setPreview] = useState<'idle' | 'loading' | 'playing'>('idle')
   const method = song.export_defaults?.mr_method ?? 'stems'
   const revision = song.playback_revision ?? JSON.stringify(song.results?.separation ?? null)
@@ -66,7 +73,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     if (modeRef.current === 'original') return audio.current?.currentTime ?? positionRef.current
     return engine.current?.currentTime ?? positionRef.current
   } })
-  useEffect(() => { positionRef.current = position; playingRef.current = playing; savedRef.current = onSaved; controlsRef.current = controls })
+  useEffect(() => { positionRef.current = position; playingRef.current = playing; savedRef.current = onSaved; controlsRef.current = controls; songRef.current = song })
   useEffect(() => {
     if (song.job?.kind === 'make') return
     // 만들기 종료 후에는 작업 결과와 관계없이 실제 결과 교체를 반영한다.
@@ -82,9 +89,11 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     modeRef.current = 'mix'
     // 다음에 편집기를 열 때는 트랙 조작을 기본값으로 시작한다.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMode('mix'); setControls(initialControls(controlsRef.current.guide.db)); setPreview('idle')
+    setMode('mix'); setControls(initialControls(controlsRef.current.guide.db, songRef.current.export_defaults?.guide ?? false)); setPreview('idle')
+    // 다시 열 때는 저장된 값으로 시작하므로 이전 저장 실패를 다시 시도하지 않는다.
+    failedMixer.current = null; setError('mixerSave', null)
     callbacks.current.setPlaying(false); callbacks.current.setRepeating(false)
-  }, [visible])
+  }, [visible, setError])
   useEffect(() => {
     if (!visible || readyRevision === null) return
     const abort = new AbortController()
@@ -125,6 +134,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     if (readyGuideRevision === null) {
       current.removeTrack('guide'); loadedGuideRevision.current = null
       // 음표가 사라지면 켜져 있던 가이드 상태를 실제 트랙과 맞춘다.
+      // 저장된 켜기 값은 그대로 둔다 — 다시 만들어 음표가 생기면 돌아오고, 그 전에 내보내면 내보내기 화면이 음표가 필요하다고 알린다.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (controls.guide.enabled) setControls((old) => ({ ...old, guide: { ...old.guide, enabled: false } }))
       return
@@ -197,6 +207,51 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     // 다른 화면에서 저장된 내보내기 설정을 반영한다.
     setControls((old) => old.guide.db === db ? old : { ...old, guide: { ...old.guide, db } })
   }, [song.id, song.export_defaults?.guide_level_db])
+  const savedGuide = song.export_defaults?.guide ?? false
+  const savedKey = song.export_defaults?.variants?.[0]?.key ?? 0
+  const savedGender = song.export_defaults?.variants?.[0]?.gender ?? null
+  useEffect(() => {
+    if (mixerPending.current) return
+    // 내보내기 화면에서 내보낸 값 등 다른 곳에서 저장된 가이드 켜기·키를 반영한다.
+    setControls((old) => old.guide.enabled === savedGuide ? old : { ...old, guide: { ...old.guide, enabled: savedGuide } })
+    setKeyState(savedKey); setGenderState(savedGender)
+  }, [song.id, savedGuide, savedKey, savedGender])
+
+  function saveMixer(patch: MixerPatch): void {
+    mixerPending.current += 1
+    setGuideSaving(true)
+    guideQueue.current = guideQueue.current.then(async () => {
+      try {
+        const updated = await api.updateSong(song.id, { ...(patch.guide === undefined ? {} : { export_defaults: { guide: patch.guide } }), ...(patch.mixer_key ? { mixer_key: patch.mixer_key } : {}) })
+        // 이번에 저장한 항목만 실패 기록에서 지운다(다른 항목의 실패는 다시 시도할 수 있게 남긴다)
+        const left = { ...failedMixer.current }
+        for (const name of Object.keys(patch) as (keyof MixerPatch)[]) delete left[name]
+        failedMixer.current = Object.keys(left).length ? left : null
+        if (!failedMixer.current) setError('mixerSave', null)
+        if (mixerPending.current === 1) savedRef.current(updated)
+      } catch (reason) {
+        failedMixer.current = { ...failedMixer.current, ...patch }
+        setError('mixerSave', errorMessage(reason, '가이드 켜기·키를 저장하지 못했습니다.'))
+      } finally {
+        mixerPending.current -= 1
+        if (!mixerPending.current && !guidePending.current && !guideDirty.current) setGuideSaving(false)
+      }
+    })
+  }
+  function saveKey(next: { key: number; gender: Gender }): void {
+    // 최종 키가 범위를 벗어나면 저장하지 않는다(믹서가 경고를 보인다).
+    if (Math.abs(totalSemitones(next)) > 12) return
+    saveMixer({ mixer_key: { key: next.key, gender: next.gender } })
+  }
+  function setKey(update: number | ((value: number) => number)): void {
+    const next = typeof update === 'function' ? update(key) : update
+    if (next === key) return
+    setKeyState(next); saveKey({ key: next, gender })
+  }
+  function setGender(next: Gender): void {
+    if (next === gender) return
+    setGenderState(next); saveKey({ key, gender: next })
+  }
 
   function setTrack(name: TrackName, patch: Partial<TrackControls>): void {
     if (name === 'guide' && patch.db !== undefined) {
@@ -209,7 +264,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   }
   function commitGuide(db: number): void {
     if (guideTimer.current !== null) { window.clearTimeout(guideTimer.current); guideTimer.current = null }
-    if (guideSaved.current === db) { guideDirty.current = false; if (!guidePending.current) setGuideSaving(false); return }
+    if (guideSaved.current === db) { guideDirty.current = false; if (!guidePending.current && !mixerPending.current) setGuideSaving(false); return }
     guideSaved.current = db
     setGuideSaving(true)
     guidePending.current += 1
@@ -217,7 +272,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       try {
         const updated = await api.updateSong(song.id, { export_defaults: { guide_level_db: db } })
         if (guideSaved.current === db && guidePending.current === 1) {
-          if (guideDraft.current === db) { guideDirty.current = false; setGuideSaving(false) }
+          if (guideDraft.current === db) { guideDirty.current = false; if (!mixerPending.current) setGuideSaving(false) }
           savedRef.current(updated)
         }
         setError('save', null)
@@ -225,12 +280,12 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       catch (reason) { if (guideSaved.current === db && guidePending.current === 1) guideSaved.current = NaN; setError('save', errorMessage(reason, '가이드 음량을 저장하지 못했습니다.')) }
       finally {
         guidePending.current -= 1
-        if (Number.isNaN(guideSaved.current) && guideDraft.current === db) setGuideSaving(false)
+        if (Number.isNaN(guideSaved.current) && guideDraft.current === db && !mixerPending.current) setGuideSaving(false)
       }
     })
   }
   async function toggleGuide(): Promise<void> {
-    if (controls.guide.enabled) { guideRequest.current?.abort(); setTrack('guide', { enabled: false }); return }
+    if (controls.guide.enabled) { guideRequest.current?.abort(); setTrack('guide', { enabled: false }); saveMixer({ guide: false }); return }
     if (song.status.notes !== 'ready' || song.note_count === 0 || readyGuideRevision === null || load !== 'ready') return
     const current = engine.current
     if (!current) return
@@ -243,7 +298,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       } catch (reason) { if (!abort.signal.aborted) setError('guide', errorMessage(reason, '가이드를 불러오지 못했습니다.')); return }
       finally { if (guideRequest.current === abort) { guideRequest.current = null; setGuideLoading(false) } }
     }
-    setTrack('guide', { enabled: true }); setError('guide', null)
+    setTrack('guide', { enabled: true }); setError('guide', null); saveMixer({ guide: true })
   }
   async function start(at: number, loop: [number, number] | null = null): Promise<void> {
     if (previewRequest.current) {
@@ -388,6 +443,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     else if (kind === 'peak') setPeakAttempt((value) => value + 1)
     else if (kind === 'guide') { if (controls.guide.enabled) setGuideAttempt((value) => value + 1); else void toggleGuide() }
     else if (kind === 'save') commitGuide(controls.guide.db)
+    else if (kind === 'mixerSave') { if (failedMixer.current) saveMixer(failedMixer.current) }
     else setError(kind, null)
   }
   return { audio, clock, mixer: { mode, controls, load, guideLoading, guideSaving, reduction, errors, key, gender, preview, method,

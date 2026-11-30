@@ -1,4 +1,5 @@
-import { totalSemitones } from '@/features/songs/songLogic'
+import { Switch } from '@thewrong/ui'
+import { MR_METHODS, totalSemitones } from '@/features/songs/songLogic'
 import type { Gender, Song } from '@/lib/api'
 import type { TrackName } from './mixerEngine'
 import type { MixerErrorKind, useMixer } from './useMixer'
@@ -16,15 +17,17 @@ export function Mixer({ mixer, song, compact, position, duration }: Props) {
     <div className={`flex items-center gap-1 ${compact ? 'flex-nowrap' : 'flex-wrap'}`}>
       {(['mr', 'vocals', 'guide'] as const).map((name) => {
         const track = mixer.controls[name]; const label = names[name]
+        // 꺼진 가이드는 음량·뮤트·솔로를 흐리게 두어 켜진 것으로 보이지 않게 한다
+        const off = name === 'guide' && !track.enabled
         return <div key={name} className="flex min-w-0 items-center gap-1">
-          {name === 'guide' ? <button type="button" className={buttonClass} aria-label="가이드 켜기" aria-pressed={track.enabled} disabled={noNotes || mixer.load !== 'ready' || mixer.guideLoading || previewing} title={noNotes ? '가이드에 사용할 음표가 없습니다.' : '가이드 켜기'} onClick={() => void mixer.toggleGuide()}>가이드</button> : <span className="font-semibold">{label}</span>}
-          <input className={compact ? 'w-12 min-w-0' : 'w-20 min-w-0'} aria-label={`${label} 음량`} aria-valuetext={`${track.db} dB`} type="range" min={-30} max={6} step={0.5} value={track.db} disabled={mixer.load !== 'ready' || previewing} onChange={(event) => mixer.setTrack(name, { db: event.currentTarget.valueAsNumber })} onPointerUp={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} onKeyUp={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} onBlur={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} />
-          {!compact && <output className="w-12">{track.db} dB</output>}
-          <button type="button" className={buttonClass} aria-label={`${label} 뮤트`} aria-pressed={track.muted} disabled={mixer.load !== 'ready' || previewing} onClick={() => mixer.setTrack(name, { muted: !track.muted })}>M</button>
-          <button type="button" className={buttonClass} aria-label={`${label} 솔로`} aria-pressed={track.solo} disabled={mixer.load !== 'ready' || previewing} onClick={() => mixer.setTrack(name, { solo: !track.solo })}>S</button>
+          {name === 'guide' ? <span title={noNotes ? '가이드에 사용할 음표가 없습니다.' : track.enabled ? '가이드 끄기' : '가이드 켜기'}><Switch size="small" aria-label="가이드" checked={track.enabled} disabled={noNotes || mixer.load !== 'ready' || mixer.guideLoading || previewing} onCheckedChange={() => void mixer.toggleGuide()} label={compact ? '가이드' : `가이드 ${track.enabled ? '켜짐' : '꺼짐'}`} className="gap-1 font-semibold [&_[data-switch-label]]:text-xs" /></span> : <span className="font-semibold">{label}</span>}
+          <input className={`${compact ? 'w-12' : 'w-20'} min-w-0 disabled:opacity-40`} aria-label={`${label} 음량`} aria-valuetext={`${track.db} dB`} type="range" min={-30} max={6} step={0.5} value={track.db} disabled={off || mixer.load !== 'ready' || previewing} onChange={(event) => mixer.setTrack(name, { db: event.currentTarget.valueAsNumber })} onPointerUp={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} onKeyUp={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} onBlur={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} />
+          {!compact && <output className={`w-12 ${off ? 'text-slate-400' : ''}`}>{track.db} dB</output>}
+          <button type="button" className={buttonClass} aria-label={`${label} 뮤트`} aria-pressed={track.muted} disabled={off || mixer.load !== 'ready' || previewing} onClick={() => mixer.setTrack(name, { muted: !track.muted })}>M</button>
+          <button type="button" className={buttonClass} aria-label={`${label} 솔로`} aria-pressed={track.solo} disabled={off || mixer.load !== 'ready' || previewing} onClick={() => mixer.setTrack(name, { solo: !track.solo })}>S</button>
         </div>
       })}
-      <div className="flex items-center gap-1 whitespace-nowrap">
+      <div className="flex items-center gap-1 whitespace-nowrap" title="키와 남녀 전환은 내보내기 첫 번째 키로 저장돼요(최종 −12~+12반음일 때).">
         <button type="button" className={buttonClass} aria-label="원곡 A/B" title="원곡과 믹스 전환" aria-pressed={mixer.mode === 'original'} onClick={() => void mixer.selectMode(mixer.mode === 'original' ? 'mix' : 'original')} disabled={mixer.mode === 'original' && (mixer.load !== 'ready' || mixer.reduction === null)}>{mixer.mode === 'original' ? '원곡' : '믹스'} A/B</button>
         <button type="button" className={buttonClass} aria-label="키 한 반음 낮추기" disabled={previewing || mixer.key <= -12} onClick={() => mixer.setKey((value) => value - 1)}>−</button>
         <output aria-label="미리듣기 키">{mixer.key > 0 ? `+${mixer.key}` : mixer.key}</output>
@@ -34,7 +37,8 @@ export function Mixer({ mixer, song, compact, position, duration }: Props) {
       </div>
     </div>
     <div className="flex flex-wrap gap-x-3 text-slate-600" role="status">
-      <span>MR: {mixer.method === 'stems' ? '스템' : '원곡에서 보컬 빼기'}</span>
+      <span title={MR_METHODS[mixer.method].hint}>MR: {MR_METHODS[mixer.method].label}</span>
+      {!noNotes && !mixer.controls.guide.enabled && <span>멜로디 가이드는 분리 모델과 따로 켜요. 켜 두면 내보내기에도 들어가요.</span>}
       {(song.status.separation === 'ready' || mixer.load === 'ready') && <span>{mixer.reduction === null ? mixer.errors.peak ? '내보내기 음량 계산 실패' : '내보내기 음량 계산 중' : Number(mixer.reduction.toFixed(1)) === 0 ? '내보내면 음량 감소 없음 (키 0 기준)' : `내보내면 전체 ${mixer.reduction.toFixed(1)} dB (키 0 기준)`}</span>}
       {song.status.separation !== 'ready' && mixer.load !== 'ready' && <span>만들면 믹서로 들을 수 있습니다. 원곡은 A/B로 들을 수 있습니다.</span>}
       {noNotes && <span>가이드에 사용할 음표가 없습니다.</span>}

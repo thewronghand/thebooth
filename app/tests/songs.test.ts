@@ -11,7 +11,7 @@ const song: Song = {
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' },
   has_lyrics_extra: false, export_defaults: null, last_job: null
 }
-const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', license: '', size: 1, installed: true, supported: true }
+const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true }
 
 describe('곡 보관함 표시와 내보내기', () => {
   it('분리와 음표가 준비되면 정렬 전에도 내보내기를 열고 다른 작업은 기다린다', () => {

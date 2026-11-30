@@ -48,6 +48,9 @@ def models_list() -> None:
         )
         typer.echo(f"  {spec.id:<{ID_WIDTH}} [{mark}] {spec.purpose}  {_mb(spec.total_size)}")
         typer.echo(f"  {'':<{ID_WIDTH}} {spec.description}")
+        if spec.details:
+            speed = f" 속도: {spec.details.speed}." if spec.details.speed else ""
+            typer.echo(f"  {'':<{ID_WIDTH}} {spec.details.keeps} {spec.details.fits}{speed}")
         typer.echo(f"  {'':<{ID_WIDTH}} 라이선스: {spec.license}")
 
 
