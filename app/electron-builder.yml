@@ -14,9 +14,16 @@ extraResources:
       - pyproject.toml
       - uv.lock
       - README.md
+      - LICENSE
       - src/thebooth/**/*
       - '!src/thebooth/**/__pycache__/**'
       - '!src/thebooth/**/*.pyc'
+  - from: ../LICENSE
+    to: LICENSE
+  - from: ../THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+  - from: licenses
+    to: licenses
 mac:
   target:
     - target: dmg

@@ -1,0 +1,36 @@
+# 제3자 고지
+
+thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포함하거나 설치 파일에 함께 넣는 외부 코드, 실행 시 설치하는 주요 의존성, 사용자가 받는 모델·도구의 라이선스다.
+
+## 레포에 포함한 외부 코드
+
+| 대상 | 위치 | 출처 | 라이선스 |
+|---|---|---|---|
+| RMVPE 추론 신경망·멜 스펙트로그램 | `src/thebooth/rmvpe_model.py` | RVC-Project/Retrieval-based-Voice-Conversion-WebUI `infer/rmvpe.py` (수정함) | MIT — 저작권·허가문 전문은 파일 머리에 있다 |
+| jassub 렌더러 패치 | `app/patches/jassub@2.5.34.patch` | jassub 2.5.34 배포본 `dist/worker/renderers/*-renderer.js` (`desynchronized`를 `false`로 수정) | jassub와 같음: LGPL-2.1-or-later AND (FTL OR GPL-2.0-or-later) AND MIT AND MIT-Modern-Variant AND ISC AND NTP AND Zlib AND BSL-1.0 |
+
+## 설치 파일에 함께 넣는 것
+
+| 대상 | 라이선스 | 고지 |
+|---|---|---|
+| uv (Astral Software Inc.) | MIT OR Apache-2.0 | `app/licenses/uv/` — 설치 파일의 `resources/licenses/uv/`에 들어간다 |
+| 렌더러 번들(React, @thewrong/ui, jassub 등 npm 패키지) | 각 패키지 라이선스(MIT 계열, jassub는 위와 같음) | 각 패키지 배포본의 LICENSE |
+
+## 첫 실행 때 설치하는 주요 Python 의존성
+
+앱은 첫 실행 때 `uv`로 `pyproject.toml`·`uv.lock`의 패키지를 PyPI 등 원 배포처에서 받아 설치한다. 직접 의존성 중 카피레프트 라이선스인 것은 다음과 같다.
+
+| 패키지 | 라이선스 | 비고 |
+|---|---|---|
+| pedalboard | GPL-3.0 | 키 변경·오디오 입출력 (직접 의존) |
+| lameenc | LGPL-3.0-or-later | MP3 인코딩 (demucs 경유) |
+| soxr | LGPL-2.1-or-later | 리샘플링 (간접 의존) |
+
+그 밖의 직접 의존성(demucs, torch, bs-roformer, torchfcpe, stable-ts, openai-whisper, librosa, fastapi, uvicorn, typer, fonttools 등)은 MIT·BSD·ISC·Apache-2.0 계열이다.
+
+## 사용자가 받는 모델·도구
+
+레포와 설치 파일에는 모델 가중치와 ffmpeg가 들어 있지 않다. 사용자가 준비 화면이나 `thebooth models pull`로 원 배포처에서 직접 받는다. 각 항목의 라이선스는 `src/thebooth/manifest.json`의 `license`와 README 모델 표에 있다.
+
+- ffmpeg 빌드(macOS arm64·Windows x64)는 GPLv3 빌드다.
+- `melband-roformer-karaoke`는 원 배포처에 라이선스가 명시되어 있지 않다.
