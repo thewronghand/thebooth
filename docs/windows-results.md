@@ -95,13 +95,12 @@
 
 | 항목 | 값 |
 |---|---|
-| OS | Windows 10 Home 22H2 (10.0.19045), x64 |
-| CPU / RAM | AMD Ryzen 7 5800X 8코어 / 32GB |
-| GPU | NVIDIA GeForce RTX 4070 Ti 12GB |
+| OS | Windows 10, x64 |
+| GPU | NVIDIA (CUDA 지원) |
 | 드라이버 | 처음 581.42(CUDA 13.0) → 확인 중 621.24(CUDA UMD 13.5)로 업데이트 |
 | 고른 빌드 | 처음 `cpu`(드라이버 13.0 < 13.2) → 수정 후 `cu132` |
 | 도구 | Node 24.22(corepack 없음 → `npx pnpm@10.33.0` 사용), Git 2.38 |
-| 사용자 폴더 | 한글 이름(비ASCII) — 경로 문제 없음 |
+| 경로 | 비ASCII 사용자 폴더 경로에서 문제 없음 |
 
 ## 4-1. 설치·실행 환경
 
@@ -111,7 +110,7 @@
 - [x] 처리 엔진 '준비됨', 모델 목록 표시. `app://` → `127.0.0.1` 사이드카 통신 정상.
 - [x] 모델 받기 전부 완료: `htdemucs`, `rmvpe`, `melband-roformer`, `melband-roformer-karaoke`, `whisper-large-v3`, `ffmpeg-windows-x64`.
   - `ffmpeg-windows-x64` 첫 시도는 `CERTIFICATE_VERIFY_FAILED: unable to get issuer certificate`로 실패, 몇 분 뒤 재시도에서 성공(아래 발견 2).
-- [x] `cu132`에서 `torch 2.15.0+cu132`, `cuda.is_available() == True`, 4070 Ti 연산 확인.
+- [x] `cu132`에서 `torch 2.15.0+cu132`, `cuda.is_available() == True`, GPU 연산 확인.
 - [x] torchfcpe 로드 정상(`cpu`·`cu132` 모두). torchaudio는 두 빌드 모두 `2.11.1+cpu`지만 import·음높이 추출에 문제 없음.
 
 ## 4-2. 처리
