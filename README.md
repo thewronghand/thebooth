@@ -1,8 +1,33 @@
 # thebooth - 난이제TJ가내가원하는노래를넣어주길기다리지않겠어왜냐면내길은내힘으로찾아가는거니까
 
-노래방 연습용 로컬 앱. 음원에서 보컬을 빼고 키를 바꾸고 멜로디 가이드를 더해 TJ·금영 반주기 USB 재생('나의 MP3')용 파일을 만든다.
+노래방 연습용 로컬 데스크탑 앱. 가지고 있는 음원으로 노래방 반주기 USB 재생('나의 MP3')에 꽂아 부를 수 있는 MR과 가사 영상을 만든다.
 
-모든 처리는 로컬에서만 이뤄진다. 음원과 결과물은 이 레포에 커밋하지 않는다.
+- **보컬 제거** — Demucs·Mel-Band RoFormer로 보컬을 뺀 MR을 만든다. 리드 보컬만 빼고 코러스를 남기는 가라오케 모델도 고를 수 있다.
+- **키 변경** — 반음 단위 조정과 남/여 키 전환.
+- **멜로디 가이드** — 분리한 보컬에서 음높이를 읽어 작은 가이드 음을 MR에 더한다.
+- **가사 자막 영상** — 직접 준비한 가사를 보컬에 맞춰 글자 단위로 정렬하고, 노래방식 채움 자막 MP4를 만든다. 편집기에서 타이밍을 손으로 고칠 수 있다.
+
+## 원칙과 주의
+
+- **모든 처리는 이 컴퓨터 안에서만 한다.** 음원·가사·결과물을 서버로 보내지 않는다. 인터넷은 처음에 실행 환경과 모델을 받을 때만 쓴다.
+- **음원과 가사는 사용자가 직접 준비한다.** 앱은 음원·영상을 내려받거나 가사를 수집하지 않는다.
+- **저작권은 사용자 책임이다.** 음원과 가사에는 대부분 저작권이 있다. 이용할 권리가 있는 자료로 개인 연습 용도로만 쓰고, 만든 MR·영상을 다른 사람에게 배포하거나 공개 업로드하지 않는다.
+- 레포에는 음원·결과물·모델 가중치를 커밋하지 않는다.
+
+## 지원 환경
+
+- macOS arm64(Apple Silicon), Windows 10/11 x64
+- 디스크 여유 20GB 이상 권장(실행 환경 수 GB + 모델 최대 약 6GB + 캐시)
+- 선택: NVIDIA GPU(CUDA 13.2 이상 드라이버) — Windows에서 분리·정렬이 빨라진다
+
+## 시작하기
+
+미리 만든 설치 파일은 배포하지 않는다. 소스에서 설치 파일을 만들거나 CLI로 쓴다.
+
+- **앱**: Node.js 24와 pnpm으로 설치 파일을 만든다 — 아래 [앱 패키징](#앱-패키징). 설치한 앱을 처음 열면 실행 환경을 자동으로 구성하고, **준비** 화면에서 필요한 모델을 받는다.
+- **CLI**: [uv](https://docs.astral.sh/uv/)로 바로 실행한다 — 아래 [Python CLI 코어](#python-cli-코어).
+
+라이선스는 [GPL-3.0-or-later](LICENSE), 외부 코드·의존성·모델 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있다.
 
 ## Python CLI 코어
 
@@ -154,7 +179,8 @@ uv run thebooth make song.mp3 -o mr.mp3 --lyrics lyrics.txt --video practice.mp4
 ```
 
 manifest의 macOS ffmpeg는 Martin Riedl 정적 빌드, Windows ffmpeg는 gyan.dev essentials 빌드이며
-둘 다 FFmpeg 9.0.2 + libass·libx264가 포함된 **GPLv3 빌드**다. Windows 실행은 아직 실기 확인 전이다.
+둘 다 FFmpeg 9.0.2 + libass·libx264가 포함된 **GPLv3 빌드**다. Windows에서는 받기와 영상 원본의 소리 추출까지 확인했고,
+가사 영상 MP4 내보내기는 아직 실기에서 확인하지 않았다.
 다른 사람에게 배포할 때는 해당 GPLv3의 소스 제공 의무를 지켜야 한다. 지정한 ffmpeg에 `ass` 필터가 없으면
 렌더 전에 오류가 난다.
 
@@ -164,11 +190,15 @@ manifest의 macOS ffmpeg는 Martin Riedl 정적 빌드, Windows ffmpeg는 gyan.d
 |----|------|------|------|----------|
 | `htdemucs` (기본) | 보컬 분리 | 84MB | 빠름 (3분 곡 약 17초, M4) | MIT |
 | `melband-roformer` | 보컬 분리 | 913MB | 간주 구간에 보컬로 새는 소리가 거의 없다 | MIT |
-| `melband-roformer-karaoke` | 보컬 분리 | 1.7GB | **가라오케 모드** — 리드 보컬만 빼고 코러스·백보컬은 MR에 남긴다. 느림 | 명시 없음 (개인 사용 기준) |
+| `melband-roformer-karaoke` | 보컬 분리 | 1.7GB | **가라오케 모드** — 리드 보컬만 빼고 코러스·백보컬은 MR에 남긴다. 느림 | 명시 없음 (아래 참고) |
 | `rmvpe` | 음높이 추출 | 181MB | `--pitch rmvpe`로 선택 | MIT |
 | `whisper-large-v3` | 가사 정렬 | 3.09GB | CPU 또는 CUDA | MIT |
 | `ffmpeg-macos-arm64` | 영상 도구 | 28.4MB | macOS arm64, libass·libx264 | GPLv3 |
 | `ffmpeg-windows-x64` | 영상 도구 | 114.8MB | Windows x64, libass·libx264 | GPLv3 |
+
+`melband-roformer-karaoke`는 원 배포처([becruily/mel-band-roformer-karaoke](https://huggingface.co/becruily/mel-band-roformer-karaoke))에
+라이선스가 표기되어 있지 않다. 이 레포와 설치 파일은 가중치를 담지 않고, 사용자가 받기를 고를 때 원 배포처에서 직접 받는다.
+받기 전에 사용 조건을 직접 판단하고, 확실하지 않으면 MIT인 `melband-roformer`나 `htdemucs`를 쓴다.
 
 RoFormer 모델 코드는 `bs-roformer==0.3.10`(MIT)에 고정돼 있다. 이후 버전은 구조가 바뀌어 이 체크포인트들이 로드되지 않는다.
 기본 FCPE 가중치는 공식 pip 배포본 `torchfcpe==0.0.4`에 동봉돼 모델 다운로드 규칙의 예외로 사용한다.
@@ -197,7 +227,7 @@ float32 원본 그대로라 4분 곡 하나에 약 170MB를 쓰고 자동 정리
 
 `cuda → mps → cpu` 순으로 자동 선택.
 
-Windows 첫 확인(미검증 항목): `uv run python -c "import torchfcpe"` — torchfcpe가 끌어오는 torchaudio(2.11)가 torch(2.15)와 다른 빌드라 네이티브 모듈 로드가 실패할 수 있다(macOS는 정상). 이어서 짧은 곡으로 `make --guide`.
+Windows(`cpu`·`cu132`)에서 torchfcpe 로드와 `make --guide`를 확인했다. torchfcpe가 끌어오는 torchaudio는 `+cpu` 빌드지만 import·음높이 추출에 문제가 없다.
 Windows의 Yu Gothic·Malgun Gothic 자막 박스 폭은 macOS 기준 추정이며 아직 실측하지 않았다.
 
 `--pitch`·`--guide-level` 값 검증은 `--guide` 여부와 무관하게 CLI에서 한다(오타를 바로 알리기 위해). `--guide`가 없으면 값이 맞아도 적용되지 않는다.
@@ -231,7 +261,7 @@ uv run mypy
 
 ## 앱 패키징
 
-macOS arm64 개발기에서 Node.js와 pnpm을 준비한 뒤 `app/`에서 실행한다.
+Node.js 24와 pnpm(`corepack enable`, 레포가 `pnpm@10.33.0` 고정)을 준비한 뒤 `app/`에서 실행한다.
 
 ```sh
 pnpm install
@@ -240,8 +270,8 @@ pnpm dist:win  # Windows x64 NSIS 설치 파일
 ```
 
 산출물은 `app/dist/`에 만들어진다. 빌드 스크립트는 대상 플랫폼의 uv 0.13.7을 받아
-고정된 SHA-256을 검증하고 포함한다. Windows NSIS는 이 macOS 개발기에서 Wine 없이 크로스 빌드했다.
-Windows 실기 설치·확인 절차는 [`docs/windows-handover.md`](docs/windows-handover.md)에 있다.
+고정된 SHA-256을 검증하고 포함한다. Windows NSIS는 macOS에서 Wine 없이 크로스 빌드할 수도 있고 Windows에서 직접 만들 수도 있다.
+Windows 설치·확인 절차는 [`docs/windows-handover.md`](docs/windows-handover.md), 확인 결과는 [`docs/windows-results.md`](docs/windows-results.md)에 있다.
 서명과 공증은 하지 않는다. macOS에서 처음 열 때 우클릭 → 열기가 필요할 수 있다. 다른 맥으로
 옮겼을 때 격리 속성 때문에 "손상됨"으로 차단되면 신뢰하는 빌드인지 확인한 후
 `xattr -cr thebooth.app`으로 격리 속성을 지울 수 있다.
@@ -266,7 +296,8 @@ Windows에서는 `nvidia-smi`가 5초 안에 보고한 CUDA 지원 버전이 13.
 그 미만이거나 실행 파일이 없으면 CPU torch를 설치한다. 명령 실행 실패·시간 초과 또는 버전 판독
 실패 시에는 마지막으로 구성한 변형을 유지하며, 이전 기록이 없으면 CPU를 선택한다.
 macOS는 기본 PyPI torch를 사용한다.
-Windows 설치·실행과 CUDA, FFmpeg의 실제 동작은 아직 Windows 실기에서 확인하지 않았다.
+Windows 실기에서 설치, 실행 환경 구성(`cpu`·`cu132`), CUDA 인식, 모델 받기, 분리·음표 만들기를 확인했다.
+가사 영상 MP4 내보내기와 Windows 글꼴의 자막 박스 폭은 아직 확인하지 않았다.
 
 ## 앱용 사이드카
 
