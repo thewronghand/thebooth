@@ -1,4 +1,4 @@
-# 하네스 정본은 voltron-personal이 추적 — 공개 레포에는 올리지 않는다
+# 개인 작업 규칙 파일은 레포에 올리지 않는다
 .claude/
 CLAUDE.md
 AGENTS.md
@@ -8,7 +8,25 @@ AGENTS.md
 *.wav
 *.flac
 *.m4a
+*.ogg
+*.aac
 *.mp4
+*.mkv
+*.mov
+*.webm
+*.ass
+*.srt
+
+# 모델 가중치는 manifest로 받는다
+*.ckpt
+*.pt
+*.pth
+*.safetensors
+*.onnx
+
+# 환경 파일
+.env
+.env.*
 
 # macOS
 .DS_Store
