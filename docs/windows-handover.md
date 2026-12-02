@@ -5,18 +5,7 @@ Windows x64 데스크탑에서 thebooth를 처음 설치해 보고 동작을 확
 
 기준 커밋: `main` `6ea9ace` 이후(모델 메모리 해제 포함).
 
-## 0. Claude 세션이 지킬 것
-
-이 레포에는 프로젝트 규칙 파일(`CLAUDE.md`)이 들어 있지 않다(비공개 하네스 레포에서 따로 관리). Windows에서 이 문서로 작업하는 Claude 세션은 아래를 따른다.
-
-- **언어**: 사용자에게 보이는 글은 모두 한국어 존댓말로 쓴다. 코드 주석·커밋 메시지도 한국어다. 질문은 선택형 질문 도구 대신 텍스트로 한다(도구 화면에서 한글이 깨진 적이 있다).
-- **승인**: 커밋·머지·푸시는 사용자가 승인한 뒤에만 한다. 작업 브랜치 커밋도 마찬가지다.
-- **브랜치**: `main`에서 직접 작업하지 않는다. `origin/main`에서 `chore/windows-check` 같은 브랜치를 따서 작업한다.
-- **커밋 메시지**: 한국어 제목 한 줄만 쓴다. 본문과 `Co-Authored-By` 같은 트레일러는 넣지 않는다.
-- **음원·가사**: 음원·결과물(mp3·mp4·wav 등)은 커밋하지 않는다(`.gitignore`에도 막혀 있다). 사용자 음원·가사의 내용(가사 문장, 곡 제목, 파일 이름)은 코드·테스트·로그·보고에 옮기지 않는다. 처리는 이 PC 안에서만 한다.
-- **검증**: 명령 성공 여부는 종료 코드로 판단한다(PowerShell `cmd; "EXIT=$LASTEXITCODE"`). 출력이 비었거나 마지막 줄만 보고 통과로 판단하지 않는다.
-- **고칠 때**: 확인하다 막혀 코드를 고쳐야 하면, 원인과 수정안을 먼저 사용자에게 설명하고 동의를 받는다. Windows 전용 문제를 고치다가 macOS 동작을 바꾸지 않는다(바뀌면 before/after를 그대로 알린다).
-- **결과 남기기**: 6절 보고 내용을 작업 브랜치의 `docs/windows-results.md`에 쓴다. 사용자 승인을 받아 그 브랜치를 푸시하면 맥 쪽 세션이 읽어 이어 간다. 원격 `main`에는 직접 머지하지 않는다.
+음원·결과물(mp3·mp4·wav 등)은 커밋하지 않는다. 확인 결과를 남길 때 음원·가사의 내용(가사 문장, 곡 제목, 파일 이름)은 옮기지 않는다.
 
 ## 1. 준비물
 
@@ -25,8 +14,6 @@ Windows x64 데스크탑에서 thebooth를 처음 설치해 보고 동작을 확
 - [Node.js](https://nodejs.org/) 24 LTS. pnpm은 Node에 들어 있는 corepack으로 켠다(레포가 `pnpm@10.33.0`을 고정).
 - (CLI로 진단할 때만) [uv](https://docs.astral.sh/uv/getting-started/installation/): PowerShell에서 `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
 - (선택) NVIDIA GPU. 드라이버가 CUDA 13.2 이상을 지원하면(`nvidia-smi` 오른쪽 위 `CUDA Version`) 앱이 CUDA 빌드 torch(`cu132`)를 받고, 아니면 CPU 빌드를 받는다.
-
-레포는 비공개(`thewronghand/thebooth`)다. 이 PC에서 GitHub에 로그인돼 있어야 clone할 수 있다(`gh auth login` 또는 SSH 키).
 
 ## 2. 설치 파일 만들기
 
@@ -111,7 +98,7 @@ uv run thebooth make 곡.mp3 -m melband-roformer -o 반주.mp3 --guide --lyrics 
 
 ## 6. 결과 보고
 
-아래를 `docs/windows-results.md`에 적는다(0절의 결과 남기기 참고).
+아래를 `docs/windows-results.md`에 적는다.
 
 - Windows 버전, CPU, RAM, GPU와 드라이버(`nvidia-smi` 첫 줄), 고른 빌드(`cpu`/`cu132`)
 - 4-1·4-2 항목별 통과/실패. 실패는 화면 문구 그대로 + 어느 단계였는지

@@ -89,7 +89,7 @@
         "fits": "코러스·화음이 많은 곡에 맞아요. 이런 곡에서는 멜로디 가이드도 리드 선율을 더 잘 따라가요.",
         "speed": "가장 느림"
       },
-      "license": "명시 없음 (HF 레포에 라이선스 표기 없음, 커뮤니티 통용) — 개인 사용 기준, 공개 배포 시 저자 확인 필요",
+      "license": "명시 없음 (원 배포처에 라이선스 표기 없음 — 받기 전에 사용 조건을 직접 판단)",
       "source": "https://huggingface.co/becruily/mel-band-roformer-karaoke",
       "revision": "93a5634182cd8a291e0c4177505d5761c7e6dfe6",
       "config": {
