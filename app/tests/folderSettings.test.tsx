@@ -59,6 +59,15 @@ function helps(): WriteHelp[] {
   return found
 }
 
+describe('쓰기 안내', () => {
+  it('권한 차단 안내는 허용할 실행 파일과 기록 파일 위치를 보이고, 위치를 모르면 그 줄을 뺀다', () => {
+    const shown = text(WriteHelpView({ help: { message: WRITE_BLOCKED_WINDOWS, executables: ['thebooth.exe', 'python.exe'], logPath: 'C:\\Logs\\write-failures.log' } }))
+    expect(shown).toContain('python.exe')
+    expect(shown).toContain('기록 파일 위치: C:\\Logs\\write-failures.log')
+    expect(text(WriteHelpView({ help: { message: WRITE_BLOCKED_WINDOWS, executables: ['thebooth.exe', 'python.exe'] } }))).not.toContain('기록 파일 위치')
+  })
+})
+
 describe('첫 실행 폴더 정하기', () => {
   async function mountSetup(onSaved = vi.fn()) {
     harness = new HookHarness(() => FolderSettingsForm({ api: api as unknown as Api, state: unset, mode: 'setup', onSaved }))
@@ -84,7 +93,7 @@ describe('첫 실행 폴더 정하기', () => {
     click('이 위치로 시작'); await settle()
     expect(bridge.setFolderSettings).not.toHaveBeenCalled()
     expect(onSaved).not.toHaveBeenCalled()
-    expect(helps()).toEqual([{ message: WRITE_BLOCKED_WINDOWS, executables: ['C:\\Programs\\thebooth\\thebooth.exe', 'C:\\runtime\\python.exe'] }])
+    expect(helps()).toEqual([{ message: WRITE_BLOCKED_WINDOWS, executables: ['C:\\Programs\\thebooth\\thebooth.exe', 'C:\\runtime\\python.exe'], logPath: '/logs/write-failures.log' }])
     // 프로젝트 폴더 줄의 위치 바꾸기: 고른 폴더를 확인(만들지 않음)하고 통과하면 바꾼다.
     click('위치 바꾸기', harness!.tree, 0); await settle()
     expect(bridge.probeFolder).toHaveBeenLastCalledWith('/picked', {})
@@ -193,6 +202,26 @@ describe('내보내기 폴더', () => {
     const exported = { ...song, export_defaults: { output_dir: '/before' } } as unknown as Song
     harness = new HookHarness(() => ExportModal({ song: exported, ...props })); await settle()
     expect((await outputDir()).output_dir).toBe('/before')
+  })
+
+  it('내보내기 직전 확인이 막힌 뒤 [폴더 선택]으로 다시 고르면 모달 안내를 지우고, 새 폴더도 막히면 폴더 줄 안내 하나만 보인다', async () => {
+    const onExport = vi.fn(async () => true)
+    const exported = { ...song, export_defaults: { output_dir: '/before' } } as unknown as Song
+    const props = { models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport, api: api as unknown as Api }
+    harness = new HookHarness(() => ExportModal({ song: exported, ...props })); await settle()
+    click('다음', findElement(harness.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode); await settle()
+    const form = () => findElement(harness!.tree, (item) => item.type === ExportForm)!
+    api.probeFolder.mockRejectedValueOnce(blocked())
+    ;(form().props.onExport as (value: unknown) => void)(form().props.value); await settle()
+    expect(helps()).toHaveLength(1)
+    const choose = form().props.checkFolder as (path: string) => Promise<WriteHelp | null>
+    api.probeFolder.mockRejectedValueOnce(blocked())
+    const result = choose('/picked')
+    await settle()
+    // 다시 고르는 순간 모달 안내는 사라진다(새 폴더 안내는 ExportForm이 돌려받아 띄운다).
+    expect(helps()).toEqual([])
+    expect(await result).toEqual(expect.objectContaining({ message: WRITE_BLOCKED_WINDOWS }))
+    expect(onExport).not.toHaveBeenCalled()
   })
 
   it('곡에 저장된 폴더처럼 이번에 고르지 않은 폴더는 내보내기 직전에 한 번 확인하고, 막히면 내보내지 않고 안내한다', async () => {

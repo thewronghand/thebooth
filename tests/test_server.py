@@ -467,6 +467,7 @@ server.serve()
         assert terminated.read_text(encoding="utf-8") == "terminated"
         assert not (tmp_path / "song - 원키.mp4").exists()
         assert not list(tmp_path.glob(".thebooth-export-*"))
+        assert not list((tmp_path / "cache" / "exports").glob(".thebooth-export-*"))
     finally:
         if process.poll() is None:
             process.kill()

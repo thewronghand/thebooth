@@ -3,20 +3,24 @@ import { ApiError, errorMessage, NetworkError, type Api } from '@/lib/api'
 
 /**
  * 폴더 쓰기 실패 안내. executables는 Windows에서 권한 차단일 때만 채운다(허용 목록에 넣을 두 실행 파일).
- * 경로를 알면 경로, 모르면 이름만.
+ * 경로를 알면 경로, 모르면 이름만. logPath는 같은 경우에 원문 오류가 남는 기록 파일 위치(알 때만).
  */
-export interface WriteHelp { message: string; executables: string[] }
+export interface WriteHelp { message: string; executables: string[]; logPath?: string }
 
 const APP_EXECUTABLE = 'thebooth.exe'
 const PYTHON_EXECUTABLE = 'python.exe (thebooth 런타임)'
 
-async function appExecutable(): Promise<string> {
-  try { return (await window.thebooth.getFolderSettings()).appExecutable || APP_EXECUTABLE } catch { return APP_EXECUTABLE }
+async function appPaths(): Promise<{ appExecutable: string; logPath?: string }> {
+  try {
+    const settings = await window.thebooth.getFolderSettings()
+    return { appExecutable: settings.appExecutable || APP_EXECUTABLE, ...(settings.logPath ? { logPath: settings.logPath } : {}) }
+  } catch { return { appExecutable: APP_EXECUTABLE } }
 }
 
 async function help(message: string, blocked: boolean, python: string | null): Promise<WriteHelp> {
   if (!blocked || window.thebooth.platform !== 'win32') return { message, executables: [] }
-  return { message, executables: [await appExecutable(), python || PYTHON_EXECUTABLE] }
+  const { appExecutable, logPath } = await appPaths()
+  return { message, executables: [appExecutable, python || PYTHON_EXECUTABLE], ...(logPath ? { logPath } : {}) }
 }
 
 /** 사이드카 오류가 쓰기 차단(write_blocked)이면 안내를, 아니면 null. */

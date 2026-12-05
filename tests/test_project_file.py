@@ -264,12 +264,12 @@ def test_migrate_copy_failure_keeps_legacy(tmp_path: Path, monkeypatch: pytest.M
     out = tmp_path / "out"
     out.mkdir()
 
-    def broken(source: Any, target: Any) -> None:
-        Path(target).write_bytes(b"partial")
+    def broken(source: Any, target: Any, *_args: Any) -> None:
+        target.write(b"partial")
         raise OSError("복사 실패")
 
     with song_client(tmp_path) as client:
-        monkeypatch.setattr(project.shutil, "copyfile", broken)
+        monkeypatch.setattr(project.shutil, "copyfileobj", broken)
         assert _migrate(client, song_id, out).status_code == 400
         _assert_still_legacy(client, tmp_path, song_id, out)
         monkeypatch.undo()
@@ -356,10 +356,10 @@ def test_migrate_rejects_linked_song(tmp_path: Path, monkeypatch: pytest.MonkeyP
     out = tmp_path / "out"
     out.mkdir()
     copies: list[Any] = []
-    original = shutil.copyfile
+    original = shutil.copyfileobj
     with song_client(tmp_path) as client:
         # 처음 읽을 때 바로 거부해 원곡 복사도 하지 않는다.
-        monkeypatch.setattr(project.shutil, "copyfile", lambda *args: copies.append(args))
+        monkeypatch.setattr(project.shutil, "copyfileobj", lambda *args: copies.append(args))
         response = _migrate(client, linked.id, out)
         monkeypatch.undo()
         assert response.status_code == 400
@@ -371,12 +371,12 @@ def test_migrate_rejects_linked_song(tmp_path: Path, monkeypatch: pytest.MonkeyP
         # 원곡을 복사하는 사이 편집기 저장 등으로 연결되면 마지막 재확인에서 거부하고 사본을 지운다.
         song_id = _legacy_song(tmp_path)
 
-        def copy_then_link(source: Any, target: Any) -> Any:
-            result = original(source, target)
+        def copy_then_link(source: Any, target: Any, *args: Any) -> Any:
+            result = original(source, target, *args)
             project.save(make_library(tmp_path), song_id, tmp_path / "편집기 저장.booth")
             return result
 
-        monkeypatch.setattr(project.shutil, "copyfile", copy_then_link)
+        monkeypatch.setattr(project.shutil, "copyfileobj", copy_then_link)
         response = _migrate(client, song_id, out)
         monkeypatch.undo()
         assert response.status_code == 400

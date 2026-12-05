@@ -51,8 +51,10 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   const [folderHelp, setFolderHelp] = useState<WriteHelp | null>(null)
   async function checkChosen(path: string): Promise<WriteHelp | null> {
     if (!api) return null
+    // 다시 고르면 모달의 이전 안내는 지운다. 새 폴더도 막히면 ExportForm이 폴더 줄 아래에 안내를 띄운다(중복 방지).
+    setFolderHelp(null)
     const failure = await checkFolder(api, path)
-    if (!failure) { checkedFolder.current = path; setFolderHelp(null) }
+    if (!failure) checkedFolder.current = path
     return failure
   }
   // 내보내기 버튼은 모달 푸터에 둔다

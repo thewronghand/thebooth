@@ -292,6 +292,7 @@ def test_export_progress_cancel_partial_and_real_render_wrapper(
     assert progress.stages == [("export", 2)] and progress.advances == [1]
     assert any("MP4 렌더 중" in msg for msg in progress.messages)
     assert not list(tmp_path.glob(".thebooth-export-*"))
+    assert not list((tmp_path / "cache" / "exports").glob(".thebooth-export-*"))
     assert not (tmp_path / "song - 키 +1.mp3").exists()
 
 
@@ -577,6 +578,7 @@ def test_api_cancel_during_render_keeps_only_completed_outputs(tmp_path: Path) -
         assert all(Path(path).is_file() for path in partial.values())
         assert not (tmp_path / "song - 원키.mp4").exists()
         assert not list(tmp_path.glob(".thebooth-export-*"))
+        assert not list((tmp_path / "cache" / "exports").glob(".thebooth-export-*"))
 
 
 def test_api_failed_second_render_preserves_completed_outputs(
@@ -633,6 +635,7 @@ def test_api_failed_second_render_preserves_completed_outputs(
         assert "export_2_mp4" not in partial
         assert all(Path(path).is_file() for path in partial.values())
         assert not list(tmp_path.glob(".thebooth-export-*"))
+        assert not list((tmp_path / "cache" / "exports").glob(".thebooth-export-*"))
 
 
 def test_export_file_created_by_another_process_has_korean_error(

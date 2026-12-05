@@ -553,8 +553,13 @@ def export_legacy(lib: Library, song_id: str, directory: Path) -> Path:
                 fd, tmp_name = tempfile.mkstemp(prefix=".booth-", dir=directory)
             os.close(fd)
             try:
-                with write_access.guard(directory):
-                    shutil.copyfile(origin, tmp_name)
+                # 원곡은 guard 밖에서 먼저 연다 — 원본 열기 실패를 쓰기 차단으로 오인하지 않게.
+                with (
+                    origin.open("rb") as src,
+                    write_access.guard(directory),
+                    open(tmp_name, "wb") as dst,
+                ):
+                    shutil.copyfileobj(src, dst, 1024 * 1024)
                 if cache.file_sha256(Path(tmp_name)) != song.source.sha256:
                     raise ValueError("보관된 원곡이 변경되어 옮길 수 없습니다.")
                 if copy.exists():

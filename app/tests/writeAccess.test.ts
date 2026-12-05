@@ -68,10 +68,26 @@ describe('메인 쓰기 확인', () => {
     await expect(probeFolder('/docs/thebooth', 'darwin', { fs: other, create: true })).resolves.toEqual({ ok: false, kind: 'failed', message: FOLDER_CREATE_FAILED })
   })
 
-  it('폴더가 없으면 missing, 지우기 실패 같은 그 밖의 오류는 failed', async () => {
+  it('폴더가 없으면 missing, 시험 파일 쓰기의 그 밖의 오류는 failed', async () => {
     const missing = fakeFs({ stat: vi.fn(async () => { throw fsError('ENOENT') }) as unknown as ProbeFs['stat'] })
     await expect(probeFolder('/none', 'darwin', { fs: missing })).resolves.toEqual({ ok: false, kind: 'missing', message: FOLDER_MISSING })
-    const busy = fakeFs({ unlink: vi.fn(async () => { throw fsError('EBUSY') }) as unknown as ProbeFs['unlink'] })
-    await expect(probeFolder('/docs', 'darwin', { fs: busy })).resolves.toEqual({ ok: false, kind: 'failed', message: FOLDER_WRITE_FAILED })
+    const full = fakeFs({ writeFile: vi.fn(async () => { throw fsError('ENOSPC') }) as unknown as ProbeFs['writeFile'] })
+    await expect(probeFolder('/docs', 'darwin', { fs: full })).resolves.toEqual({ ok: false, kind: 'failed', message: FOLDER_WRITE_FAILED })
+  })
+  it('시험 파일 지우기가 실패하면 몇 번 다시 지워 보고, 끝내 안 돼도 쓰기는 됐으니 통과시키고 기록만 남긴다', async () => {
+    const error = fsError('EBUSY')
+    const onFailure = vi.fn()
+    const busy = fakeFs({ unlink: vi.fn(async () => { throw error }) as unknown as ProbeFs['unlink'] })
+    await expect(probeFolder('/docs', 'darwin', { fs: busy, onFailure })).resolves.toEqual({ ok: true })
+    expect(busy.unlink).toHaveBeenCalledTimes(3)
+    expect(vi.mocked(busy.unlink).mock.calls.every(([path]) => path === vi.mocked(busy.writeFile).mock.calls[0][0])).toBe(true)
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith(error)
+    // 잠깐 붙잡혔다 풀리면 기록도 남기지 않는다.
+    const once = vi.fn<ProbeFs['unlink']>().mockRejectedValueOnce(error).mockResolvedValue(undefined)
+    const transient = fakeFs({ unlink: once as unknown as ProbeFs['unlink'] })
+    const quiet = vi.fn()
+    await expect(probeFolder('/docs', 'darwin', { fs: transient, onFailure: quiet })).resolves.toEqual({ ok: true })
+    expect(once).toHaveBeenCalledTimes(2)
+    expect(quiet).not.toHaveBeenCalled()
   })
 })

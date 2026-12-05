@@ -246,15 +246,15 @@ def _error(text: str, status: int) -> JSONResponse:
 def _write_error(action: str, directory: Path, exc: Exception) -> JSONResponse:
     """쓰기 경로(.booth 저장·옮기기·쓰기 확인)의 실패 응답.
 
-    원문 예외는 기록 파일에만 남긴다.
+    기록 파일에는 파일 입출력 실패(guard가 바꾼 WriteBlocked·WriteFailed, 그 밖의 OSError)만
+    원문으로 남긴다. "원곡을 찾을 수 없음" 같은 일반 ValueError는 기록하지 않는다.
 
-    권한 차단(WriteBlocked·PermissionError)이면 code "write_blocked"와
-    허용할 파이썬 실행 파일을 같이 준다.
+    권한 차단은 실제 쓰기 지점(write_access.guard)이 판정한 WriteBlocked만 본다.
+    guard 밖의 PermissionError(원본 읽기 등)까지 차단으로 보면 허용 안내가 엉뚱하게 뜬다.
     """
-    write_access.log_failure(action, directory, write_access.original(exc))
-    # 상위 폴더가 있는 FileNotFoundError는 실제 쓰기 지점(write_access.guard)에서만 차단으로 본다.
-    # 여기서 보면 원본(보관함 원곡) 없음 같은 읽기 실패까지 차단으로 오인한다.
-    if isinstance(exc, (write_access.WriteBlocked, PermissionError)):
+    if isinstance(exc, (write_access.WriteBlocked, write_access.WriteFailed, OSError)):
+        write_access.log_failure(action, directory, write_access.original(exc))
+    if isinstance(exc, write_access.WriteBlocked):
         return JSONResponse(
             {
                 "error": write_access.message(),
@@ -571,13 +571,20 @@ def create_app(
     def save_project(body: ProjectSaveRequest) -> Any:
         try:
             song = project.save(song_library, body.song_id, body.path)
-            touch_recent(body.path, song)
-            with song_library.lock:
-                return song_detail(song)
         except library.SongNotFound as exc:
             return _error(str(exc), 404)
         except (ValueError, OSError) as exc:
             return _write_error("save", body.path.parent, exc)
+        # 저장은 끝났다. 최근 목록 기록 같은 부가 단계가 실패해도 실패로 세지 않게 로그만 남긴다.
+        try:
+            touch_recent(body.path, song)
+        except Exception as exc:  # 성공한 저장을 뒤집지 않는다
+            print(f"저장 뒤 최근 목록 기록 실패: {type(exc).__name__}", file=sys.stderr, flush=True)
+        try:
+            with song_library.lock:
+                return song_detail(song)
+        except library.SongNotFound as exc:
+            return _error(str(exc), 404)
 
     @app.post("/projects/open")
     def open_project(body: ProjectOpenRequest) -> Any:

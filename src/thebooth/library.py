@@ -18,7 +18,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal
 
 import numpy as np
 from pedalboard.io import AudioFile
@@ -405,16 +405,18 @@ def available_paths(folder: Path, title: str, variant: Variant) -> dict[str, Pat
 
 
 def _publish(source: Path, destination: Path, reporter: Progress) -> None:
+    # 내보내기 폴더에 쓰는 유일한 지점. 외부 도구(ffmpeg 등)는 앱 캐시의 작업 폴더에만 쓰고
+    # 결과는 여기서 이 프로세스(파이썬)가 복사해 넣는다 — 허용할 실행 파일이 파이썬 하나로 준다.
     # xb는 작업 중 다른 프로세스가 같은 이름을 만들더라도 덮어쓰지 않는다.
-    # 내보내기 폴더에 결과를 쓰는 지점이라 권한 차단·쓰기 실패를 guard로 가린다.
-    with write_access.guard(destination.parent, wrap_other=True):
-        _publish_into(source, destination, reporter)
+    # 작업 파일은 guard 밖에서 먼저 연다 — 원본 열기 실패를 내보내기 폴더 쓰기 실패로 오인하지 않게.
+    with source.open("rb") as src, write_access.guard(destination.parent, wrap_other=True):
+        _publish_into(src, destination, reporter)
 
 
-def _publish_into(source: Path, destination: Path, reporter: Progress) -> None:
+def _publish_into(src: BinaryIO, destination: Path, reporter: Progress) -> None:
     created = False
     try:
-        with source.open("rb") as src, destination.open("xb") as dst:
+        with destination.open("xb") as dst:
             created = True
             while data := src.read(1024 * 1024):
                 reporter.check_cancelled()
@@ -2112,6 +2114,7 @@ class Library:
         if cache.file_sha256(source) != require_source(song).sha256:
             raise ValueError("보관된 원곡이 변경되었습니다.")
         self._cleanup_exports(options.output_dir)
+        self._cleanup_exports(self._export_work_root())
         with self.lock:
             song = self.read(song_id)
             state = self.status(song, check_audio=False)
@@ -2234,13 +2237,9 @@ class Library:
                     shifted = pipeline.add_guide(
                         shifted, notes, stems.vocals, semitones, options.guide_level_db
                     )
-                # 내보내기 폴더에 처음 쓰는 지점.
-                # 권한 차단(Windows 랜섬웨어 방지 포함)을 여기서 가린다.
-                with write_access.guard(options.output_dir, wrap_other=True):
-                    workspace = tempfile.TemporaryDirectory(
-                        dir=options.output_dir, prefix=".thebooth-export-"
-                    )
-                with workspace as work:
+                # 작업 파일(오디오·자막·ffmpeg 출력)은 보호 폴더(문서 등) 밖인 앱 캐시에서 만든다.
+                # 내보내기 폴더에는 _publish만 쓴다. 성공·실패·취소 모두 with를 나가며 지운다.
+                with self._export_workspace() as work:
                     tmp = Path(work)
                     mr = tmp / "audio.mp3"
                     audio.write_mp3(mr, shifted)
@@ -2339,8 +2338,17 @@ class Library:
                 exc.__dict__["_thebooth_partial"] = partial.copy()
             raise
 
+    def _export_work_root(self) -> Path:
+        return self.cache_root / "exports"
+
+    def _export_workspace(self) -> tempfile.TemporaryDirectory[str]:
+        root = self._export_work_root()
+        root.mkdir(parents=True, exist_ok=True)
+        return tempfile.TemporaryDirectory(dir=root, prefix=".thebooth-export-")
+
     @staticmethod
     def _cleanup_exports(folder: Path) -> None:
+        # 남은 작업 폴더(강제 종료 등)를 정리한다. 내보내기 폴더 쪽은 이전 버전이 남긴 것이다.
         try:
             for path in folder.glob(".thebooth-export-*"):
                 try:

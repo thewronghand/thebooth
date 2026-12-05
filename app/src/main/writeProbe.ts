@@ -61,8 +61,21 @@ export async function probeFolder(folder: string, platform: string, options: { c
   try {
     await fs.writeFile(file, '', { flag: 'wx' })
   } catch (error) { return fail(error) }
-  try { await fs.unlink(file) } catch (error) { return fail(error) }
+  // 쓰기는 됐으니 폴더는 쓸 수 있다. 지우기 실패(백신·색인이 잠깐 붙잡는 경우 등)는 몇 번 다시 지워 보고 기록만 남긴다.
+  await removeProbeFile(fs, file, options.onFailure)
   return { ok: true }
+}
+
+const CLEANUP_ATTEMPTS = 3
+const CLEANUP_DELAY_MS = 50
+
+async function removeProbeFile(fs: ProbeFs, file: string, onFailure?: (error: unknown) => void): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try { await fs.unlink(file); return } catch (error) {
+      if (attempt >= CLEANUP_ATTEMPTS) { onFailure?.(error); return }
+    }
+    await new Promise((resolve) => setTimeout(resolve, CLEANUP_DELAY_MS))
+  }
 }
 
 const MAX_LOG_BYTES = 1024 * 1024
