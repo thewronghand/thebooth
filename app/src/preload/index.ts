@@ -12,6 +12,7 @@ const api: TheboothApi = {
   retryRuntime: () => ipcRenderer.invoke('runtime:retry'),
   cancelRuntime: () => ipcRenderer.invoke('runtime:cancel'),
   rebuildRuntime: () => ipcRenderer.invoke('runtime:rebuild'),
+  reconfigureRuntime: (variant) => ipcRenderer.invoke('runtime:reconfigure', variant),
   getSidecar: () => ipcRenderer.invoke('sidecar:get'),
   onSidecar(callback) {
     const listener = (_event: Electron.IpcRendererEvent, state: SidecarState) => callback(state)
@@ -25,6 +26,7 @@ const api: TheboothApi = {
   trashSong: (id) => ipcRenderer.invoke('song:trash', id),
   showInFolder: (path) => ipcRenderer.invoke('file:show', path),
   showAlignmentLog: (path) => ipcRenderer.invoke('alignment-log:show', path),
+  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
   pathForFile: (file) => webUtils.getPathForFile(file),
   openProjectDialog: () => ipcRenderer.invoke('project:open-dialog'),
   saveProjectDialog: (options) => ipcRenderer.invoke('project:save-dialog', options),

@@ -1,0 +1,172 @@
+"""모델 삭제·재설치 API. 모델 저장 위치는 임시 폴더만 쓴다."""
+
+import hashlib
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.conftest import FileServer
+from tests.test_guide_pipeline import FakePitch
+from tests.test_pipeline import FakeSeparator
+from tests.test_server import HEADERS, client_for, wait_for
+from tests.test_song_library import song_client
+from tests.test_timing_editor import _long_song
+from thebooth import audio, models
+
+
+def _spec(file_server: FileServer, payload: bytes = b"weights" * 100) -> models.ModelSpec:
+    file_server.files["w.bin"] = payload
+    file = models.ModelFile(
+        "w.bin", file_server.url("w.bin"), len(payload), hashlib.sha256(payload).hexdigest()
+    )
+    return models.ModelSpec("m", "test", "tool", "d", "MIT", (file,))
+
+
+def _install(root: Path, payload: bytes = b"weights" * 100) -> Path:
+    folder = root / "m"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "w.bin").write_bytes(payload)
+    return folder
+
+
+def test_delete_model_and_not_installed(
+    monkeypatch: pytest.MonkeyPatch, file_server: FileServer, tmp_path: Path
+) -> None:
+    spec = _spec(file_server)
+    monkeypatch.setattr(models, "get_spec", lambda _id: spec)
+    folder = _install(tmp_path / "models")
+    (tmp_path / "models" / "keep.bin").write_bytes(b"keep")
+    with client_for(tmp_path) as client:
+        response = client.delete("/models/m", headers=HEADERS)
+        assert response.status_code == 200
+        assert response.json() == {"deleted": 1}
+        assert not folder.exists()
+        assert (tmp_path / "models" / "keep.bin").read_bytes() == b"keep"
+        missing = client.delete("/models/m", headers=HEADERS)
+        assert missing.status_code == 404
+        assert missing.json()["error"] == "설치되지 않은 모델입니다."
+
+
+def test_delete_unknown_or_bundled_model_is_404(tmp_path: Path) -> None:
+    # FCPE처럼 패키지에 든 가중치는 manifest에 없어 지울 수 없다
+    with client_for(tmp_path) as client:
+        assert client.delete("/models/fcpe", headers=HEADERS).status_code == 404
+
+
+def test_delete_refuses_path_outside_models_root(
+    monkeypatch: pytest.MonkeyPatch, file_server: FileServer, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "w.bin").write_bytes(b"keep")
+    root = tmp_path / "models"
+    root.mkdir()
+    (root / "m").symlink_to(outside, target_is_directory=True)
+    spec = _spec(file_server)
+    monkeypatch.setattr(models, "get_spec", lambda _id: spec)
+    with client_for(tmp_path) as client:
+        assert client.delete("/models/m", headers=HEADERS).status_code == 400
+        assert client.post("/models/m/pull?force=true", headers=HEADERS).status_code == 400
+    assert (outside / "w.bin").read_bytes() == b"keep"
+
+
+def test_delete_and_reinstall_refused_while_model_is_downloading(
+    monkeypatch: pytest.MonkeyPatch, file_server: FileServer, tmp_path: Path
+) -> None:
+    spec = _spec(file_server)
+    monkeypatch.setattr(models, "get_spec", lambda _id: spec)
+    started, release = threading.Event(), threading.Event()
+    original = models.pull
+
+    def slow_pull(spec: models.ModelSpec, root: Path, **kwargs: Any) -> Path:
+        started.set()
+        assert release.wait(5)
+        return original(spec, root, **kwargs)
+
+    monkeypatch.setattr(models, "pull", slow_pull)
+    folder = _install(tmp_path / "models")
+    with client_for(tmp_path) as client:
+        job = client.post("/models/m/pull", headers=HEADERS).json()["job_id"]
+        try:
+            assert started.wait(5)
+            deleting = client.delete("/models/m", headers=HEADERS)
+            assert deleting.status_code == 409
+            assert "받는 중" in deleting.json()["error"]
+            assert client.post("/models/m/pull?force=true", headers=HEADERS).status_code == 409
+            assert (folder / "w.bin").exists()
+        finally:
+            release.set()
+        wait_for(client, job, "done")
+        assert client.delete("/models/m", headers=HEADERS).status_code == 200
+
+
+def test_delete_refused_while_song_job_runs(
+    monkeypatch: pytest.MonkeyPatch, file_server: FileServer, tmp_path: Path
+) -> None:
+    started, release = threading.Event(), threading.Event()
+    separator = FakeSeparator()
+
+    def factory() -> tuple[Any, str]:
+        run, device = separator.factory()
+
+        def slow(mix: audio.Audio) -> Any:
+            started.set()
+            assert release.wait(5)
+            return run(mix)
+
+        return slow, device
+
+    with song_client(
+        tmp_path, separator_factory=factory, pitch_factory=FakePitch().factory
+    ) as client:
+        song_id = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_long_song(tmp_path))}
+        ).json()["id"]
+        job = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+        spec = _spec(file_server)
+        monkeypatch.setattr(models, "get_spec", lambda _id: spec)
+        folder = _install(tmp_path / "models")
+        try:
+            assert started.wait(5)
+            response = client.delete("/models/m", headers=HEADERS)
+            assert response.status_code == 409
+            assert "진행 중인 작업" in response.json()["error"]
+            assert client.post("/models/m/pull?force=true", headers=HEADERS).status_code == 409
+            assert (folder / "w.bin").exists()
+        finally:
+            release.set()
+        wait_for(client, job, "done")
+        assert client.delete("/models/m", headers=HEADERS).status_code == 200
+
+
+def test_reinstall_deletes_then_downloads_again(
+    monkeypatch: pytest.MonkeyPatch, file_server: FileServer, tmp_path: Path
+) -> None:
+    payload = b"fresh weights" * 50
+    spec = _spec(file_server, payload)
+    monkeypatch.setattr(models, "get_spec", lambda _id: spec)
+    folder = tmp_path / "models" / "m"
+    folder.mkdir(parents=True)
+    # 크기는 맞지만 내용이 다른(손상된) 파일: 일반 받기는 건너뛰고, 재설치는 지우고 다시 받는다
+    (folder / "w.bin").write_bytes(b"x" * len(payload))
+    (folder / "mine.txt").write_text("사용자 파일")
+    with client_for(tmp_path) as client:
+        plain = client.post("/models/m/pull", headers=HEADERS).json()["job_id"]
+        wait_for(client, plain, "done")
+        assert (folder / "w.bin").read_bytes() == b"x" * len(payload)
+        response = client.post("/models/m/pull?force=true", headers=HEADERS)
+        assert response.status_code == 202
+        wait_for(client, response.json()["job_id"], "done")
+    assert (folder / "w.bin").read_bytes() == payload
+    assert (folder / "mine.txt").read_text() == "사용자 파일"
+
+
+def test_model_list_has_short_license(tmp_path: Path) -> None:
+    with client_for(tmp_path) as client:
+        listing = {item["id"]: item for item in client.get("/models", headers=HEADERS).json()}
+    assert listing["htdemucs"]["license_name"] == "MIT"
+    assert listing["htdemucs"]["license_url"].startswith("https://")
+    assert listing["melband-roformer-karaoke"]["license_name"] is None
+    assert listing["melband-roformer-karaoke"]["license_url"] is None

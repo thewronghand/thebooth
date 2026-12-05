@@ -26,6 +26,8 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const engines: FakeSidecar[] = []
   const runtimeStart = vi.fn(async () => {})
   const runtimeCancel = vi.fn(async () => {})
+  const chooseVariant = vi.fn()
+  const openExternal = vi.fn(async () => {})
   const quit = vi.fn()
   const trashItem = vi.fn(async () => {})
   const showOpenDialog = vi.fn(async () => ({ canceled: false, filePaths: ['/tmp/output'] }))
@@ -51,6 +53,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     env = {}
     start = runtimeStart
     cancel = runtimeCancel
+    chooseVariant = chooseVariant
     getState() { return runtimeState }
   }
 
@@ -85,7 +88,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
-    dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, shell: { trashItem }
+    dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, shell: { trashItem, openExternal }
   }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
@@ -104,7 +107,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { addRecentDocument, beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
+  return { addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
 }
 
 afterEach(async () => {
@@ -144,6 +147,51 @@ describe('곡 휴지통 IPC', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('환경 설정의 실행 환경 재구성·외부 링크 IPC', () => {
+  it('고른 실행 환경을 기록하게 한 뒤 살아 있는 처리 엔진도 멈추고 강제로 다시 구성한다', async () => {
+    const { chooseVariant, engines, event, handlers, runtimeStart } = await createHarness()
+    const reconfigure = handlers.get('runtime:reconfigure')
+    if (!reconfigure) throw new Error('재구성 핸들러가 없습니다.')
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    engines[0].state = { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'old' }
+    const running = reconfigure(event, choice)
+    await vi.waitFor(() => { expect(engines[0].stop).toHaveBeenCalledOnce() })
+    expect(chooseVariant).toHaveBeenCalledWith(choice)
+    engines[0].finishStop()
+    await running
+    expect(runtimeStart).toHaveBeenLastCalledWith(true)
+    expect(engines).toHaveLength(2)
+  })
+
+  it('이 플랫폼이 지원하지 않는 실행 환경·준비되지 않은 실행 환경·다른 화면의 요청은 거부한다', async () => {
+    const { chooseVariant, engines, event, handlers, runtimeStart, setRuntimeState } = await createHarness()
+    const reconfigure = handlers.get('runtime:reconfigure')!
+    const unsupported = process.platform === 'win32' ? 'default' : 'cu132'
+    await expect(reconfigure(event, unsupported)).rejects.toThrow('지원하지 않는 실행 환경')
+    await expect(reconfigure(event, 'gpu; rm -rf')).rejects.toThrow('지원하지 않는 실행 환경')
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    await expect(reconfigure({ sender: {}, senderFrame: {} }, choice)).rejects.toThrow('허용되지 않은')
+    setRuntimeState({ status: 'checking', startedAt: 1 })
+    await expect(reconfigure(event, choice)).rejects.toThrow('다시 구성할 수 없습니다')
+    expect(chooseVariant).not.toHaveBeenCalled()
+    expect(engines[0].stop).not.toHaveBeenCalled()
+    expect(runtimeStart).toHaveBeenCalledOnce()
+  })
+
+  it('외부 열기는 http(s) 주소만 기본 브라우저로 연다', async () => {
+    const { event, handlers, openExternal } = await createHarness()
+    const open = handlers.get('shell:open-external')
+    if (!open) throw new Error('외부 열기 핸들러가 없습니다.')
+    await open(event, 'https://github.com/openai/whisper/blob/main/LICENSE')
+    expect(openExternal).toHaveBeenCalledWith('https://github.com/openai/whisper/blob/main/LICENSE')
+    for (const value of ['file:///etc/passwd', 'javascript:alert(1)', 'smb://host/share', 'https://user:pw@example.com/', 42, null]) {
+      await expect(open(event, value)).rejects.toThrow('http(s) 주소만')
+    }
+    await expect(open({ sender: {}, senderFrame: {} }, 'https://example.com')).rejects.toThrow('허용되지 않은')
+    expect(openExternal).toHaveBeenCalledOnce()
   })
 })
 

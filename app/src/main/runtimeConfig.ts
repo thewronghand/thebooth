@@ -49,6 +49,15 @@ export function recordedWindowsVariant(value: unknown): 'cpu' | 'cu132' | undefi
   return value.variant === 'cpu' || value.variant === 'cu132' ? value.variant : undefined
 }
 
+/**
+ * 환경 설정에서 고른 실행 환경 기록(runtime/variant-choice.json의 variant)이 있으면 그것을 쓰고 nvidia-smi는 돌리지 않는다.
+ * 없으면 지금처럼 nvidia-smi 판정(windowsVariant)을 쓴다.
+ */
+export function chosenWindowsVariant(choice: unknown, probe: () => Promise<NvidiaProbe>, previous?: 'cpu' | 'cu132'): Promise<'cpu' | 'cu132'> {
+  const chosen = recordedWindowsVariant(choice)
+  return chosen ? Promise.resolve(chosen) : probe().then((result) => windowsVariant(result, previous))
+}
+
 export function recordedReconfigurationReason(value: unknown): 'update' | 'rebuild' {
   // 원인이 없던 이전 표식은 기존 업데이트 재시도로 취급한다.
   return typeof value === 'object' && value !== null && 'reason' in value && value.reason === 'rebuild'

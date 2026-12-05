@@ -34,7 +34,7 @@ function openedAt(value: string): string {
 }
 
 /**
- * 앱을 켜면 보이는 화면: 최근 프로젝트, 새로 만들기·열기, 이전 버전 곡 옮기기. 환경 설정 진입은 App 헤더에 있다.
+ * 앱을 켜면 보이는 화면: 최근 프로젝트, 새로 만들기·열기, 이전 버전 곡 옮기기. 환경 설정 진입은 App 헤더의 톱니바퀴(모달)다.
  * 프로젝트·내보내기 폴더를 아직 정하지 않았으면(첫 실행·기존 사용자 한 번) 먼저 폴더 정하기 단계(FolderSetup)를 보인다.
  * 폴더 설정을 읽지 못하면 막지 않고 시작 화면을 보인다.
  */
@@ -94,9 +94,9 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
       <h3 className="text-sm font-semibold text-slate-700">최근 프로젝트</h3>
       {error && <div role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{error} <Button type="button" appearance="link" color="inherit" onClick={() => void load()}>다시 불러오기</Button></div>}
       {!recent && !error && <p className="text-sm text-slate-500">최근 프로젝트를 불러오는 중…</p>}
-      {recent && recent.length === 0 && <p className="rounded-lg bg-white p-6 text-sm text-slate-500">아직 연 프로젝트가 없습니다. 새로 만들기로 시작해 보세요.</p>}
-      {recent && recent.length > 0 && <ul className="divide-y divide-slate-100 overflow-hidden rounded-lg bg-white" aria-label="최근 프로젝트">
-        {recent.map((item) => <li key={item.path} className="flex items-center gap-3 px-4 py-3">
+      {recent && recent.length === 0 && <p className="text-sm text-slate-500">아직 연 프로젝트가 없습니다. 새로 만들기로 시작해 보세요.</p>}
+      {recent && recent.length > 0 && <ul className="divide-y divide-slate-100 border-y border-slate-100" aria-label="최근 프로젝트">
+        {recent.map((item) => <li key={item.path} className="flex items-center gap-3 py-3">
           {/* 없는 파일은 제목 쪽만 흐리게 하고 "목록에서 빼기"는 그대로 또렷하게 둔다 */}
           <button type="button" className={`min-w-0 flex-1 text-left disabled:cursor-default ${item.exists ? '' : 'opacity-50'}`} disabled={!item.exists || busy} title={item.path} onClick={() => onOpenPath(item.path)}>
             <span className="block truncate font-semibold">{item.title}{item.artist ? <span className="font-normal text-slate-500"> · {item.artist}</span> : null}</span>

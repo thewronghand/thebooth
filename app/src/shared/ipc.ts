@@ -9,6 +9,14 @@ export type SidecarState =
   | { status: 'exited'; code: number | null; signal: string | null; stderrTail: string[] }
 
 export type RuntimeVariant = 'default' | 'cpu' | 'cu132'
+
+/**
+ * 환경 설정에서 고를 수 있는 실행 환경. 지금 구성 로직(syncArgs)이 지원하는 것만.
+ * Windows는 NVIDIA GPU(CUDA 13.2)·CPU, 그 밖(macOS Apple Silicon)은 기본 하나뿐이다.
+ */
+export function runtimeVariantChoices(platform: string): RuntimeVariant[] {
+  return platform === 'win32' ? ['cu132', 'cpu'] : ['default']
+}
 export type RuntimeSyncReason = 'initial' | 'update' | 'rebuild'
 export type RuntimeState =
   | { status: 'checking'; startedAt: number }
@@ -75,6 +83,11 @@ export interface TheboothApi {
   retryRuntime(): Promise<void>
   cancelRuntime(): Promise<void>
   rebuildRuntime(): Promise<void>
+  /**
+   * 고른 실행 환경으로 다시 구성한다(처리 엔진을 멈추고 기존 Python·패키지를 지운 뒤 첫 실행 구성과 같은 과정).
+   * 실행 환경이 준비된 상태에서만 할 수 있다. 끝나면 처리 엔진을 다시 시작한다.
+   */
+  reconfigureRuntime(variant: RuntimeVariant): Promise<void>
   getSidecar(): Promise<SidecarState>
   onSidecar(callback: (state: SidecarState) => void): () => void
   restartSidecar(): Promise<void>
@@ -84,6 +97,8 @@ export interface TheboothApi {
   trashSong(id: string): Promise<void>
   showInFolder(path: string): Promise<void>
   showAlignmentLog(path: string): Promise<void>
+  /** http(s) 주소를 기본 브라우저로 연다. 그 밖의 주소는 메인이 거부한다. */
+  openExternal(url: string): Promise<void>
   pathForFile(file: File): string
   /** .booth 열기 대화상자. 취소면 null. */
   openProjectDialog(): Promise<string | null>

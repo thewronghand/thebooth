@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, errorMessage, type Model } from '@/lib/api'
 import { initialJobEventsState } from '@/lib/jobEvents'
-import { canPullModel, downloadProgressLabel, formatSize, modelDisplayState, purposeLabel, supportedModels } from '@/features/prepare/modelDisplay'
+import { canPullModel, downloadProgressLabel, formatSize, licenseLabel, licenseLink, modelDisplayState, modelSections, purposeLabel, supportedModels } from '@/features/prepare/modelDisplay'
 import { snapshot } from './fixtures'
-import { runtimeDisplay, runtimeDownloadNotice, variantLabel } from '@/features/prepare/runtimeDisplay'
-import { appView, canRebuildRuntime, INITIAL_TAB } from '@/features/prepare/appView'
+import { runtimeDisplay, runtimeDownloadNotice, variantLabel, variantName } from '@/features/prepare/runtimeDisplay'
+import { appView, canRebuildRuntime } from '@/features/prepare/appView'
+import { runtimeVariantChoices } from '@shared/ipc'
 
 const model: Model = {
   id: 'model', arch: 'test', purpose: 'vocal-separation', description: '설명', details: null,
@@ -12,17 +13,16 @@ const model: Model = {
 }
 
 describe('준비 화면 표시', () => {
-  it('실행 환경이 준비되지 않으면 준비 화면을 먼저 표시한다', () => {
+  it('실행 환경이 준비되지 않으면(첫 실행·재구성·실패) 실행 환경 준비 화면만 표시한다', () => {
     const checking = { status: 'checking' as const, startedAt: 1 }
-    expect(INITIAL_TAB).toBe('songs')
-    expect(appView(checking, INITIAL_TAB)).toEqual({ showRuntime: true, showEngine: false, showPrepare: false, showSongs: false })
+    expect(appView(checking)).toEqual({ showRuntime: true, showEngine: false, showSongs: false })
+    expect(appView({ status: 'failed', message: '오류', logs: [] })).toEqual({ showRuntime: true, showEngine: false, showSongs: false })
   })
-  it('준비된 환경은 곡 목록에서 시작하고 준비 화면으로 이동할 수 있다', () => {
+  it('준비된 환경은 시작 화면을 보이고(환경 설정은 모달), 처리 엔진 오류면 다시 구성할 수 있다', () => {
     const ready = { status: 'ready' as const, variant: 'default' as const }
     const failure = { status: 'failed' as const, message: '오류', stderrTail: [] }
     const exited = { status: 'exited' as const, code: 1, signal: null, stderrTail: [] }
-    expect(appView(ready, 'prepare')).toMatchObject({ showEngine: true, showPrepare: true, showSongs: false })
-    expect(appView(ready, 'songs')).toMatchObject({ showEngine: true, showPrepare: false, showSongs: true })
+    expect(appView(ready)).toEqual({ showRuntime: false, showEngine: true, showSongs: true })
     expect(canRebuildRuntime(ready, failure)).toBe(true)
     expect(canRebuildRuntime(ready, exited)).toBe(true)
     expect(canRebuildRuntime({ status: 'ready', variant: 'development' }, failure)).toBe(false)
@@ -46,6 +46,26 @@ describe('준비 화면 표시', () => {
     expect(variantLabel('cu132')).toContain('CUDA 13.2')
     expect(variantLabel('default')).toContain('MPS')
     expect(variantLabel('development')).toContain('개발')
+    expect(variantName('cu132')).toBe('NVIDIA GPU (CUDA 13.2)')
+    expect(variantName('cpu')).toBe('CPU')
+  })
+  it('고를 수 있는 실행 환경은 지금 구성 로직이 지원하는 것만이다', () => {
+    expect(runtimeVariantChoices('win32')).toEqual(['cu132', 'cpu'])
+    expect(runtimeVariantChoices('darwin')).toEqual(['default'])
+  })
+  it('모델을 유형별 섹션으로 나누고 모르는 유형은 맨 뒤에 둔다', () => {
+    const items = [{ ...model, id: 'f', purpose: 'tool' }, { ...model, id: 'x', purpose: 'other' }, { ...model, id: 'a' }, { ...model, id: 'w', purpose: 'lyrics-alignment' }, { ...model, id: 'b' }]
+    expect(modelSections(items).map((section) => [section.label, section.models.map((item) => item.id)])).toEqual([
+      ['보컬 분리', ['a', 'b']], ['가사 정렬', ['w']], ['도구', ['f']], ['other', ['x']]
+    ])
+  })
+  it('라이선스는 짧은 이름만 보이고 http(s) 페이지만 링크한다', () => {
+    expect(licenseLabel({ ...model, license_name: 'MIT' })).toBe('License – MIT')
+    expect(licenseLabel({ ...model, license_name: null })).toBe('License – 명시 없음')
+    expect(licenseLabel(model)).toBe('License – 명시 없음')
+    expect(licenseLink({ ...model, license_name: 'MIT', license_url: 'https://example.com/LICENSE' })).toBe('https://example.com/LICENSE')
+    expect(licenseLink({ ...model, license_name: 'MIT', license_url: 'file:///etc/passwd' })).toBeNull()
+    expect(licenseLink({ ...model, license_name: null, license_url: 'https://example.com' })).toBeNull()
   })
   it('플랫폼에 맞는 ffmpeg만 표시한다', () => {
     const mac = { ...model, id: 'ffmpeg-macos-arm64', arch: 'ffmpeg' }

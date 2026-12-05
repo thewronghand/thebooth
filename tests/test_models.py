@@ -191,3 +191,78 @@ def test_pull_skips_installed_and_reports(file_server: FileServer, tmp_path: Pat
     models.pull(spec, tmp_path, on_file=lambda f: pulled.append(f.name))
     assert pulled == []
     assert len(file_server.range_headers) == 2
+
+
+def _local_spec(model_id: str = "m", *, extract: str | None = None) -> models.ModelSpec:
+    files = (
+        models.ModelFile("w.bin", "http://127.0.0.1/w.bin", 3, "0" * 64),
+        models.ModelFile(
+            "tool.zip",
+            "http://127.0.0.1/tool.zip",
+            3,
+            "0" * 64,
+            extract=models.ExtractedFile(extract, "0" * 64) if extract else None,
+        ),
+    )
+    return models.ModelSpec(model_id, "test", "tool", "d", "MIT", files)
+
+
+def test_manifest_license_short_name_and_https_page() -> None:
+    for spec in models.load_manifest():
+        if spec.license_url is not None:
+            assert spec.license_url.startswith("https://")
+            assert spec.license_name
+    karaoke = models.get_spec("melband-roformer-karaoke")
+    assert karaoke.license_name is None and karaoke.license_url is None
+    assert models.get_spec("htdemucs").license_name == "MIT"
+
+
+def test_delete_model_removes_only_manifest_files(tmp_path: Path) -> None:
+    root = tmp_path / "models"
+    folder = root / "m"
+    folder.mkdir(parents=True)
+    for name in ("w.bin", "tool.zip.part", "tool"):
+        (folder / name).write_bytes(b"abc")
+    (folder / "mine.txt").write_text("사용자 파일")
+    (root / "other").mkdir()
+    (root / "other" / "w.bin").write_bytes(b"abc")
+
+    deleted = models.delete_model(_local_spec(extract="tool"), root)
+
+    assert sorted(path.name for path in deleted) == ["tool", "tool.zip.part", "w.bin"]
+    assert sorted(path.name for path in folder.iterdir()) == ["mine.txt"]
+    assert (root / "other" / "w.bin").exists()
+    (folder / "mine.txt").unlink()
+    (folder / "w.bin").write_bytes(b"abc")
+    models.delete_model(_local_spec(), root)
+    assert not folder.exists()  # 비워진 모델 폴더는 함께 지운다
+    assert models.delete_model(_local_spec(), root) == []  # 설치되지 않은 모델
+
+
+def test_delete_model_never_leaves_models_root(tmp_path: Path) -> None:
+    root = tmp_path / "models"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "w.bin").write_bytes(b"keep")
+    # 모델 폴더가 루트 밖을 가리키는 링크면 아무것도 지우지 않는다
+    (root / "m").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ValueError):
+        models.delete_model(_local_spec(), root)
+    assert (outside / "w.bin").read_bytes() == b"keep"
+    # 파일 자리의 링크는 링크만 지우고 대상은 남긴다
+    (root / "m").unlink()
+    (root / "m").mkdir()
+    (root / "m" / "w.bin").symlink_to(outside / "w.bin")
+    models.delete_model(_local_spec(), root)
+    assert (outside / "w.bin").read_bytes() == b"keep"
+    assert not (root / "m").exists()
+    # 경로처럼 생긴 id·파일 이름은 하나도 지우지 않고 거부한다
+    (root / "w.bin").write_bytes(b"keep")
+    for bad in ("..", "../outside", "a/b", "a\\b"):
+        with pytest.raises(ValueError):
+            models.delete_model(_local_spec(bad), root)
+    with pytest.raises(ValueError):
+        models.delete_model(_local_spec(extract="../w.bin"), root)
+    assert (root / "w.bin").read_bytes() == b"keep"
+    assert (outside / "w.bin").read_bytes() == b"keep"

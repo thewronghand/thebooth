@@ -338,6 +338,8 @@ def create_app(
     # 맛보기 작업은 곡의 편집 작업(song_jobs)과 따로 둔다 — 타이밍·화면 설정 저장을 막지 않는다.
     taste_jobs: dict[str, dict[str, str]] = {}
     proxy_jobs: dict[str, str] = {}
+    # 모델 id → 마지막 받기 작업 id. 받는 중인 모델은 지우지 않는다.
+    pull_jobs: dict[str, str] = {}
     key_preview_lock = threading.Lock()
     peak_cache = playback.PeakCache()
 
@@ -454,6 +456,30 @@ def create_app(
     def health() -> dict[str, Any]:
         return {"ok": True, "version": package_version()}
 
+    def model_busy(model_id: str) -> str | None:
+        """모델을 지우면 안 되는 이유.
+
+        그 모델을 받는 중이거나, 모델을 쓸 수 있는 작업이 남아 있으면 이유를 돌려준다.
+
+        곡 작업(만들기·내보내기·미리보기 영상·맛보기)은 어떤 모델을 쓸지 작업 안에서 정해지므로
+        종류와 상관없이 대기·실행 중인 작업이 하나라도 있으면 막는다(보수적 판정).
+        """
+
+        def active(job_id: str | None) -> bool:
+            snapshot = queue.get(job_id) if job_id is not None else None
+            return snapshot is not None and snapshot["status"] in ("queued", "running")
+
+        if active(pull_jobs.get(model_id)):
+            return "이 모델을 받는 중입니다. 받기가 끝나거나 취소한 뒤 다시 시도해 주세요."
+        song_job_ids = [*song_jobs.values(), *proxy_jobs.values()]
+        song_job_ids += [job for jobs in taste_jobs.values() for job in jobs.values()]
+        if any(active(job_id) for job_id in song_job_ids):
+            return (
+                "진행 중인 작업이 있어 지금은 모델을 지울 수 없습니다. "
+                "작업이 끝난 뒤 다시 시도해 주세요."
+            )
+        return None
+
     @app.get("/models")
     def model_list() -> list[dict[str, Any]]:
         return [
@@ -464,6 +490,8 @@ def create_app(
                 "description": spec.description,
                 "details": dataclasses.asdict(spec.details) if spec.details else None,
                 "license": spec.license,
+                "license_name": spec.license_name,
+                "license_url": spec.license_url,
                 "size": spec.total_size,
                 "installed": models.is_installed(spec, model_dir),
                 "supported": models.supports_platform(spec),
@@ -472,17 +500,51 @@ def create_app(
         ]
 
     @app.post("/models/{model_id}/pull", status_code=202)
-    def pull(model_id: str) -> Any:
+    def pull(model_id: str, force: bool = False) -> Any:
+        """모델을 받는다. force면 manifest가 아는 기존 파일을 지우고 다시 받는다(재설치)."""
         try:
             spec = models.get_spec(model_id)
         except KeyError as exc:
             return _error(str(exc.args[0]), 404)
         if not models.supports_platform(spec):
             return _error(f"{model_id}: 이 플랫폼을 지원하지 않습니다.", 400)
-        job_id = queue.submit(
-            "pull", lambda progress: models.pull(spec, model_dir, progress=progress)
-        )
+        # 곡 작업 시작과 같은 잠금 안에서 확인·삭제·등록해 그 사이에 작업이 끼어들지 않게 한다.
+        with song_library.lock:
+            if force:
+                busy = model_busy(model_id)
+                if busy is not None:
+                    return _error(busy, 409)
+                try:
+                    models.delete_model(spec, model_dir)
+                except (ValueError, OSError) as exc:
+                    return _error(str(exc), 400)
+            job_id = queue.submit(
+                "pull", lambda progress: models.pull(spec, model_dir, progress=progress)
+            )
+            pull_jobs[model_id] = job_id
         return {"job_id": job_id}
+
+    @app.delete("/models/{model_id}")
+    def delete_model(model_id: str) -> Any:
+        """manifest가 아는 그 모델 파일만 지운다.
+
+        패키지에 들어 있는 가중치(FCPE)는 manifest에 없어 404가 된다.
+        """
+        try:
+            spec = models.get_spec(model_id)
+        except KeyError as exc:
+            return _error(str(exc.args[0]), 404)
+        with song_library.lock:
+            busy = model_busy(model_id)
+            if busy is not None:
+                return _error(busy, 409)
+            try:
+                deleted = models.delete_model(spec, model_dir)
+            except (ValueError, OSError) as exc:
+                return _error(str(exc), 400)
+        if not deleted:
+            return _error("설치되지 않은 모델입니다.", 404)
+        return {"deleted": len(deleted)}
 
     def active_job(song_id: str) -> dict[str, Any] | None:
         for jobs in (song_jobs, proxy_jobs):

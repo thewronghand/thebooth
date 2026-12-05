@@ -2,12 +2,13 @@ import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
-import { NOT_BOOTH_FILE_MESSAGE, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeState, type SidecarState } from '@shared/ipc'
+import { NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeState, type RuntimeVariant, type SidecarState } from '@shared/ipc'
 import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
 import { appMenuTemplate } from './appMenu'
 import { isFolderSettingsPatch, readFolderSettings, writeFolderSettings } from './appSettings'
 import { CloseGuard } from './closeGuard'
 import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv, writeFailureLogPath } from './dataPaths'
+import { externalUrl } from './externalUrl'
 import { isOpenFileOptions } from './fileOptions'
 import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
 import { songBackground } from './songBackground'
@@ -198,27 +199,23 @@ function registerIpc(): void {
     assertRenderer(event)
     if (runtimeOperation) await runtimeOperation
     if (quitStarted) return
-    const previous = sidecar
-    const status = previous?.getState().status
-    if (!runtime || runtime.getState().status !== 'ready' || !previous || (status !== 'failed' && status !== 'exited')) {
+    const status = sidecar?.getState().status
+    if (!runtime || runtime.getState().status !== 'ready' || !sidecar || (status !== 'failed' && status !== 'exited')) {
       throw new Error('실행 환경을 다시 구성할 수 없습니다.')
     }
-    sidecar = undefined
-    sidecarStateChanged({ status: 'starting' })
-    const stopping = previous.stop()
-    stoppingSidecar = stopping
-    try {
-      await stopping
-    } catch (error) {
-      if (!quitStarted) {
-        sidecar = previous
-        sidecarStateChanged(previous.getState())
-      }
-      throw error
-    } finally {
-      if (stoppingSidecar === stopping) stoppingSidecar = undefined
-    }
-    if (!quitStarted) await startRuntime(true)
+    await rebuildWithSidecarStopped()
+  })
+  // 환경 설정의 [적용]: 고른 실행 환경으로 다시 구성한다. 처리 엔진이 살아 있어도 멈추고 진행한다
+  // (진행 중인 작업이 없는지는 렌더러가 먼저 확인한다).
+  ipcMain.handle('runtime:reconfigure', async (event, variant: unknown): Promise<void> => {
+    assertRenderer(event)
+    const choices: readonly unknown[] = runtimeVariantChoices(process.platform)
+    if (!choices.includes(variant)) throw new Error('지원하지 않는 실행 환경입니다.')
+    if (runtimeOperation) await runtimeOperation
+    if (quitStarted) return
+    if (!runtime || runtime.getState().status !== 'ready') throw new Error('실행 환경을 다시 구성할 수 없습니다.')
+    runtime.chooseVariant(variant as RuntimeVariant)
+    await rebuildWithSidecarStopped()
   })
   ipcMain.handle('sidecar:get', (event): SidecarState => {
     assertRenderer(event)
@@ -247,6 +244,12 @@ function registerIpc(): void {
     const [info, actualPath, actualFolder] = await Promise.all([lstat(path), realpath(path), realpath(dirname(path))])
     if (!info.isFile() || info.isSymbolicLink() || dirname(actualPath) !== actualFolder) throw new Error('정렬 기록 경로가 올바르지 않습니다.')
     shell.showItemInFolder(actualPath)
+  })
+  ipcMain.handle('shell:open-external', async (event, value: unknown): Promise<void> => {
+    assertRenderer(event)
+    const url = externalUrl(value)
+    if (!url) throw new Error('http(s) 주소만 열 수 있습니다.')
+    await shell.openExternal(url)
   })
   ipcMain.handle('folder:open', async (event): Promise<string | null> => {
     assertRenderer(event)
@@ -378,6 +381,32 @@ function registerIpc(): void {
 
 function sidecarStateChanged(state: SidecarState): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('sidecar:state', state)
+}
+
+/**
+ * 처리 엔진을 멈춘 뒤 실행 환경을 강제로 다시 구성하고 처리 엔진을 새로 띄운다(runtime:rebuild·runtime:reconfigure 공통).
+ * 멈추기에 실패하면 이전 처리 엔진을 되돌려 놓고 오류를 낸다. 처리 엔진이 없으면 바로 구성한다.
+ */
+async function rebuildWithSidecarStopped(): Promise<void> {
+  const previous = sidecar
+  sidecar = undefined
+  sidecarStateChanged({ status: 'starting' })
+  if (previous) {
+    const stopping = previous.stop()
+    stoppingSidecar = stopping
+    try {
+      await stopping
+    } catch (error) {
+      if (!quitStarted) {
+        sidecar = previous
+        sidecarStateChanged(previous.getState())
+      }
+      throw error
+    } finally {
+      if (stoppingSidecar === stopping) stoppingSidecar = undefined
+    }
+  }
+  if (!quitStarted) await startRuntime(true)
 }
 
 function startRuntime(force = false): Promise<void> {

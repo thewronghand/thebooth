@@ -5,6 +5,7 @@
 그래서 최종 이름의 파일이 있으면 검증을 통과한 파일이다.
 """
 
+import contextlib
 import hashlib
 import http.client
 import json
@@ -74,6 +75,9 @@ class ModelSpec:
     config: dict[str, Any] = field(default_factory=dict)
     platform: str | None = None
     details: ModelDetails | None = None
+    # 화면에 짧게 보일 라이선스 이름(MIT 등)과 라이선스 페이지. 표기가 없는 모델은 비운다
+    license_name: str | None = None
+    license_url: str | None = None
 
     @property
     def total_size(self) -> int:
@@ -113,6 +117,8 @@ def _parse_spec(raw: dict[str, Any]) -> ModelSpec:
             if raw.get("details")
             else None
         ),
+        license_name=raw.get("license_name"),
+        license_url=raw.get("license_url"),
     )
 
 
@@ -152,6 +158,56 @@ def is_installed(spec: ModelSpec, root: Path) -> bool:
         and (f.extract is None or (folder / f.extract.name).is_file())
         for f in spec.files
     )
+
+
+def _plain_name(name: str) -> bool:
+    """폴더 구분자·상위 이동이 없는 파일 이름 하나인지."""
+    return (
+        name not in ("", ".", "..")
+        and Path(name).name == name
+        and PurePosixPath(name).name == name
+        and PureWindowsPath(name).name == name
+    )
+
+
+def model_file_names(spec: ModelSpec) -> list[str]:
+    """manifest가 아는 이 모델의 파일 이름: 받은 파일·받는 중 조각(.part)·압축에서 꺼낸 파일."""
+    names: list[str] = []
+    for file in spec.files:
+        names += [file.name, file.name + ".part"]
+        if file.extract is not None:
+            names.append(file.extract.name)
+    return names
+
+
+def delete_model(spec: ModelSpec, root: Path) -> list[Path]:
+    """manifest가 아는 이 모델의 파일만 지우고 지운 경로를 돌려준다(없으면 빈 목록).
+
+    모델 폴더는 모델 저장 루트 바로 아래 실제 폴더여야 한다. 링크로 루트 밖을 가리키거나
+    이름이 경로처럼 생긴 항목은 하나도 지우지 않고 ValueError를 낸다. 파일 자리에 있는 링크는
+    링크 자체만 지운다(가리키는 대상은 건드리지 않는다). 비워진 모델 폴더는 함께 지운다.
+    """
+    names = model_file_names(spec)
+    if not _plain_name(spec.id) or not all(_plain_name(name) for name in names):
+        raise ValueError(f"'{spec.id}': 모델 파일 이름이 안전하지 않습니다.")
+    folder = model_path(spec, root)
+    if not os.path.lexists(folder):
+        return []
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError(f"'{spec.id}': 모델 폴더가 올바르지 않습니다.")
+    if folder.resolve().parent != root.resolve():
+        raise ValueError(f"'{spec.id}': 모델 폴더가 모델 저장 위치 밖에 있습니다.")
+    targets = [folder / name for name in names if os.path.lexists(folder / name)]
+    if any(target.is_dir() and not target.is_symlink() for target in targets):
+        raise ValueError(f"'{spec.id}': 모델 파일 자리에 폴더가 있습니다.")
+    deleted: list[Path] = []
+    for target in targets:
+        target.unlink()
+        deleted.append(target)
+    # 모르는 파일이 남아 있으면 폴더는 그대로 둔다
+    with contextlib.suppress(OSError):
+        folder.rmdir()
+    return deleted
 
 
 def require_installed(model_id: str, root: Path) -> ModelSpec:

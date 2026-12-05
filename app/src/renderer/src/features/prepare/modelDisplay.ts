@@ -29,6 +29,30 @@ export function purposeLabel(purpose: string): string {
   }
 }
 
+/** 환경 설정 모델 목록의 유형별 섹션 순서. 모르는 유형은 맨 뒤에 그 이름으로 붙인다. */
+const SECTION_ORDER = ['vocal-separation', 'pitch-extraction', 'lyrics-alignment', 'tool']
+
+export interface ModelSection { purpose: string; label: string; models: Model[] }
+
+/** 모델을 유형별 섹션(보컬 분리 / 음높이 추출 / 가사 정렬 / 도구)으로 나눈다. 빈 섹션은 뺀다. 섹션 안 순서는 manifest 순서. */
+export function modelSections(models: Model[]): ModelSection[] {
+  const purposes = [...SECTION_ORDER, ...models.map((model) => model.purpose).filter((purpose) => !SECTION_ORDER.includes(purpose))]
+  return [...new Set(purposes)]
+    .map((purpose) => ({ purpose, label: purposeLabel(purpose), models: models.filter((model) => model.purpose === purpose) }))
+    .filter((section) => section.models.length > 0)
+}
+
+/** "License – MIT". 원 배포처에 표기가 없으면 "License – 명시 없음". */
+export function licenseLabel(model: Model): string {
+  return `License – ${model.license_name || '명시 없음'}`
+}
+
+/** 브라우저로 열 라이선스 페이지. 이름이 있고 http(s) 주소일 때만. */
+export function licenseLink(model: Model): string | null {
+  const url = model.license_url
+  return model.license_name && url && /^https?:\/\//.test(url) ? url : null
+}
+
 export type ModelDisplayState =
   | 'installed' | 'available' | 'requesting' | 'connecting'
   | 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'connection-error'

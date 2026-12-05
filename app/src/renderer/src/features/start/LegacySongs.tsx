@@ -166,7 +166,7 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
     <p>옮기는 중 {progress.done + 1}/{progress.total} · {progress.title}</p>
     <ProgressBar value={progress.done / progress.total} label="이전 곡 옮기기 진행" />
   </div>
-  const resultView = result && <div role="status" className="rounded-xl bg-white p-4 text-sm text-slate-700">
+  const resultView = result && <div role="status" className="text-sm text-slate-700">
     <p>{result.moved}곡을 프로젝트 파일로 옮겼어요.{result.failures.length > 0 ? ` ${result.failures.length}곡은 옮기지 못했어요.` : ''}{result.stopped ? ' 저장 위치에 쓸 수 없어 나머지는 옮기지 않고 멈췄어요.' : ''}</p>
     {result.failures.length > 0 && <ul aria-label="옮기지 못한 곡" className="mt-2 list-disc space-y-1 pl-5 text-rose-700">
       {result.failures.map((failure) => <li key={failure.id}>{failure.title}: {failure.message}</li>)}
@@ -205,8 +205,8 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
     {resultView}
     {count > 0 && <div className="text-sm text-slate-600">{folderRow}</div>}
     {progressView}
-    {songs && count > 0 && <ul className="divide-y divide-slate-100 overflow-hidden rounded-lg bg-white" aria-label="이전 곡 목록">
-      {songs.map((song) => <li key={song.id} className="flex items-center gap-3 px-4 py-3">
+    {songs && count > 0 && <ul className="divide-y divide-slate-100 border-y border-slate-100" aria-label="이전 곡 목록">
+      {songs.map((song) => <li key={song.id} className="flex items-center gap-3 py-3">
         <div className="min-w-0 flex-1">
           <span className="block truncate font-semibold">{song.title}{song.artist ? <span className="font-normal text-slate-500"> · {song.artist}</span> : null}</span>
           <span className="block text-xs text-slate-500">추가한 날짜 {addedDate(song.added_at)}</span>

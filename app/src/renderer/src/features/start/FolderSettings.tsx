@@ -106,7 +106,7 @@ export function FolderPreferences({ api }: { api: Api }) {
     return () => { active = false }
   }, [])
   return <section aria-label="폴더" className="space-y-3">
-    <h2 className="text-xl font-bold">폴더</h2>
+    <h3 className="text-base font-semibold">폴더</h3>
     {error && <p role="alert" className="text-sm text-rose-700">폴더 설정을 불러오지 못했습니다.</p>}
     {!state && !error && <p className="text-sm text-slate-500" role="status">폴더 설정을 불러오는 중…</p>}
     {state && <FolderSettingsForm api={api} state={state} mode="settings" onSaved={setState} />}
