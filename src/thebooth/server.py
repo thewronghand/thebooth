@@ -615,15 +615,18 @@ def create_app(
             with song_library.lock:
                 no_active_job(body.song_id)
             path = project.export_legacy(song_library, body.song_id, body.directory)
-            song = song_library.read(body.song_id)
-            touch_recent(path, song)
-            return {"path": str(path)}
         except JobConflict:
             return _error("작업이 끝난 뒤에 옮길 수 있습니다.", 409)
         except library.SongNotFound as exc:
             return _error(str(exc), 404)
         except (ValueError, OSError) as exc:
             return _error(str(exc), 400)
+        # 옮기기는 끝났다. 최근 목록 기록 같은 부가 단계가 실패해도 실패로 세지 않게 로그만 남긴다.
+        try:
+            touch_recent(path, song_library.read(body.song_id))
+        except Exception as exc:  # 성공한 옮기기를 뒤집지 않는다
+            print(f"옮긴 곡 최근 목록 기록 실패: {type(exc).__name__}", file=sys.stderr, flush=True)
+        return {"path": str(path)}
 
     @app.get("/songs")
     def list_songs() -> list[dict[str, Any]]:
