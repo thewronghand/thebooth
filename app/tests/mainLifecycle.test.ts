@@ -226,12 +226,14 @@ describe('환경 설정의 실행 환경 재구성·외부 링크 IPC', () => {
   })
 
   it('실패·취소 뒤 다시 시도는 고른 실행 환경을 넘겨 구성하고, 지원하지 않는 값은 거부한다', async () => {
-    const { chooseVariant, event, handlers, runtimeStart, setRuntimeState } = await createHarness()
+    const { chooseVariant, event, handlers, messages, runtimeStart, setRuntimeState } = await createHarness()
     const retry = handlers.get('runtime:retry')!
     const choice = process.platform === 'win32' ? 'cpu' : 'default'
-    // 준비된 상태에서는 아무것도 하지 않는다
+    // 준비된 상태에서는 구성하지 않고, 렌더러가 회복하도록 지금 상태만 다시 보낸다
+    messages.splice(0)
     await retry(event, choice)
     expect(chooseVariant).not.toHaveBeenCalled()
+    expect(messages).toEqual([{ channel: 'runtime:state', state: { status: 'ready', variant: 'default' } }])
     setRuntimeState({ status: 'failed', message: '실패', logs: [], variant: process.platform === 'win32' ? 'cu132' : 'default' })
     await expect(retry(event, 'gpu; rm -rf')).rejects.toThrow('지원하지 않는 실행 환경')
     expect(runtimeStart).toHaveBeenCalledOnce()

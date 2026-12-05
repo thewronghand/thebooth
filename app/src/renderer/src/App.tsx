@@ -100,10 +100,14 @@ export const FOLDER_SETUP_QUEUED = '먼저 저장 폴더를 정해 주세요. �
 export const FOLDER_SETUP_RESUME = '먼저 저장 폴더를 정해 주세요. 폴더를 정하면 놓은 음원으로 새 프로젝트를 만듭니다.'
 /** 열 파일과 음원을 함께 보관했을 때의 안내. 파일을 열면 음원은 버린다(queuedSource 정책). */
 export const FOLDER_SETUP_QUEUED_WITH_SOURCE = '먼저 저장 폴더를 정해 주세요. 폴더를 정하면 파일을 엽니다. 함께 놓은 음원은 쓰지 않으니 필요하면 다시 놓아 주세요.'
-/** 보관한 음원을 버릴 때(다른 파일로 편집기가 열림) 알리는 문구. */
+/** 보관한 음원을 버릴 때(보관한 파일을 열거나 다른 파일로 편집기가 열림) 알리는 문구. */
 export function droppedSourceNotice(path: string): string {
-  return `끌어다 놓은 음원(${projectFileName(path)})은 다른 파일을 열어 쓰지 않았어요. 필요하면 다시 놓아 주세요.`
+  return `다른 파일을 열어서 끌어다 놓은 음원(${projectFileName(path)})은 쓰지 않았어요. 필요하면 다시 놓아 주세요.`
 }
+/** 실행 환경이 준비되지 않아 시작 화면이 안 보일 때(처리 엔진은 있음) 열기 요청을 보관했다는 안내. */
+export const RUNTIME_PENDING_OPEN = '실행 환경이 준비되면 파일을 엽니다.'
+/** 같은 상황에서 메뉴 새로 만들기를 눌렀을 때의 안내(보관하지 않는다). */
+export const RUNTIME_PENDING_NEW = '실행 환경이 준비되면 다시 시도해 주세요.'
 const LEAVE_FAILED = '닫기 확인 중 문제가 생겼어요. 다시 시도해 주세요.'
 /** 막혀서 남겨 둔 메인 닫기 대기를, 막힘이 풀렸는지 확인해 비우는 간격(ms). 대기를 남겨 둔 동안에만 돈다. */
 const HELD_CLOSE_POLL_MS = 250
@@ -144,10 +148,12 @@ export default function App() {
     void syncMigrating(running).catch(logRejection('옮기기 상태 알리기'))
   }, [])
   /**
-   * 시작 화면이 알린 폴더 단계(FolderGate). 시작 화면이 보일 때만(처리 엔진 준비·편집기 없음) 의미가 있고,
+   * 시작 화면이 알린 폴더 단계(FolderGate). 실제 판정은 gateOf가 한다 — 시작 화면이 보일 때만(처리 엔진 준비·편집기 없음) 이 값을 쓰고,
+   * 처리 엔진은 있는데 시작 화면이 안 보이면(실행 환경 준비 전) 'loading'이다.
    * 알리기 전(처음 마운트·다시 돌아옴)은 'loading'으로 본다 — 부모·자식 effect 순서와 상관없이 판정 전에 보관된 열기가 풀리지 않게.
-   * - 'loading'(설정 읽는 중, 보통 아주 짧다): 안내 없이 기다린다. 열기 요청·열기 대화상자 결과·끌어다 놓은 파일은 보관했다가
-   *   판정이 끝나면 처리하고, 메뉴 새로 만들기·환경 설정은 조용히 무시한다. 톱니바퀴는 숨긴다.
+   * - 'loading': 열기 요청·열기 대화상자 결과·끌어다 놓은 파일은 보관했다가 판정이 끝나면 처리하고, 메뉴 새로 만들기는 하지 않는다.
+   *   시작 화면에서 설정을 읽는 중(보통 아주 짧다)이면 안내 없이 기다리고, 실행 환경 준비 전(오래 걸릴 수 있다)이면 한 줄로 알린다
+   *   (RUNTIME_PENDING_OPEN·RUNTIME_PENDING_NEW). 환경 설정·톱니바퀴는 막는다.
    * - 'setup'(FolderSetup 표시): 톱니바퀴를 숨기고 새로 만들기·열기·끌어다 놓기·환경 설정은 안내만 한다(환경 설정에서 폴더를
    *   바꿔도 FolderSetup의 제안값이 남아 [이 위치로 시작]이 덮어쓰는 일을 막는다). 열기 요청은 보관하고 폴더를 정한 뒤 연다.
    */
@@ -194,6 +200,8 @@ export default function App() {
   const gateNow = (): FolderGate => gateOf(reportedGateRef.current)
   // 처리 엔진 준비 전이나 다른 요청 중에 들어온 열기 요청(Finder·시작 인자)은 순서대로 보관했다가 연다.
   const [queuedOpens, setQueuedOpens] = useState<readonly string[]>([])
+  const queuedOpensRef = useRef(queuedOpens)
+  useEffect(() => { queuedOpensRef.current = queuedOpens })
   useEffect(() => {
     const preventFileNavigation = (event: DragEvent) => event.preventDefault()
     window.addEventListener('dragover', preventFileNavigation)
@@ -316,6 +324,8 @@ export default function App() {
     if (!api || busy || gate) {
       if (migratingRef.current) showNotice('이전 곡을 옮기는 중이에요. 옮기기가 끝나면 파일을 엽니다.')
       else if (gate === 'setup') showNotice(FOLDER_SETUP_QUEUED)
+      // 실행 환경 준비 전이면 오래 걸릴 수 있어 알린다(같은 파일을 다시 보관할 때는 다시 알리지 않는다).
+      else if (gate === 'loading' && api && !view.showSongs && !queuedOpensRef.current.includes(path)) showNotice(RUNTIME_PENDING_OPEN)
       setQueuedOpens((current) => current.includes(path) ? current : [...current, path])
       return
     }
@@ -329,8 +339,12 @@ export default function App() {
     // 대기열 맨 앞 하나를 꺼내 연다. 여는 동안 busy가 되므로 나머지는 끝난 뒤 차례로 열린다.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setQueuedOpens((current) => current.slice(1))
+    // 함께 보관한 음원은 열기를 꺼내는 지금 버린다(안내 문구대로). 열기가 실패·취소돼도 그 음원으로 몰래 만들지 않고
+    // 열기 실패 오류도 지우지 않게.
+    const dropped = queuedSourceRef.current
+    if (dropped) { setQueuedSource(null); showNotice(droppedSourceNotice(dropped)) }
     requestOpenRef.current(nextQueued)
-  }, [nextQueued])
+  }, [nextQueued, setQueuedSource])
   // 판정 결과가 폴더 정하기면, 판정 중에 보관한 것이 있을 때 한 번 알린다(판정 중에는 조용히 보관만 했으므로).
   const queuedNotice = queuedOpens.length > 0 ? (queuedSource !== null ? FOLDER_SETUP_QUEUED_WITH_SOURCE : FOLDER_SETUP_QUEUED) : queuedSource !== null ? FOLDER_SETUP_RESUME : null
   const previousGate = useRef<FolderGate>(folderGate)
@@ -347,7 +361,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setQueuedSource(null)
     void createRef.current(nextSource)
-  }, [nextSource])
+  }, [nextSource, setQueuedSource])
   /** 새 프로젝트. sourcePath가 있으면 그 음원을 넣어 만든다(끌어다 놓기). */
   async function create(sourcePath?: string): Promise<void> {
     if (!api || createRequest.current || opener.pending) return
@@ -378,8 +392,9 @@ export default function App() {
     if (command.type === 'new') {
       const gate = gateNow()
       if (gate === 'setup') { showNotice(FOLDER_SETUP_FIRST); return }
-      // 판정 중(보통 아주 짧다)에는 조용히 무시한다 — 잃을 입력이 없다.
-      if (gate === 'loading') return
+      // 'loading'이면 만들지 않는다(보관하지 않는다 — 잃을 입력이 없다). 시작 화면의 설정 읽기(보통 아주 짧다)면 조용히,
+      // 실행 환경 준비 전이면 오래 걸릴 수 있어 한 줄로 알린다.
+      if (gate === 'loading') { if (api && !view.showSongs) showNotice(RUNTIME_PENDING_NEW); return }
     }
     switch (command.type) {
       // 처리 엔진이 없으면 떠나기 확인 전에 안내하고 멈춘다(확인하고 나서 만들지 못하는 일이 없게).

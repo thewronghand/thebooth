@@ -196,7 +196,11 @@ function registerIpc(): void {
     if (quitStarted || !runtime) return
     if (runtimeOperation) await runtimeOperation
     if (quitStarted) return
-    if (runtime.getState().status === 'ready') return
+    // 이미 준비됐으면 지금 상태를 다시 보낸다 — 렌더러가 상태 읽기(runtime:get)에 실패해 'failed'로 멈춰 있어도 회복하게.
+    if (runtime.getState().status === 'ready') {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('runtime:state', runtime.getState())
+      return
+    }
     if (variant !== undefined) runtime.chooseVariant(variant as RuntimeVariant)
     await startRuntime()
   })

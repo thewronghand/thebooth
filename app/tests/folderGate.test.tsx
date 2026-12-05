@@ -16,7 +16,9 @@ vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [], error: n
 const notice = vi.hoisted(() => vi.fn())
 vi.mock('@/components/notice', () => ({ showNotice: notice }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), createApi: () => mocks.api }))
-import App, { droppedSourceNotice, FOLDER_SETUP_QUEUED, FOLDER_SETUP_QUEUED_WITH_SOURCE, FOLDER_SETUP_RESUME } from '@/App'
+import App, { droppedSourceNotice, FOLDER_SETUP_QUEUED, FOLDER_SETUP_QUEUED_WITH_SOURCE, FOLDER_SETUP_RESUME, RUNTIME_PENDING_NEW, RUNTIME_PENDING_OPEN } from '@/App'
+import { Modal } from '@thewrong/ui'
+import { ApiError } from '@/lib/api'
 import { FOLDER_SETTINGS_TIMEOUT_MS, StartScreen } from '@/features/start/StartScreen'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { FolderSetup } from '@/features/start/FolderSettings'
@@ -233,17 +235,63 @@ it('처리 엔진은 있지만 시작 화면이 안 보이면(실행 환경 준�
   await settle()
   expect(startProps()).toBeUndefined()
   command!({ type: 'open-path', path: '/finder/a.booth' }); command!({ type: 'new' }); await settle()
+  // 같은 파일을 다시 열어 달라고 해도 안내를 되풀이하지 않는다
+  command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
   expect(mocks.api.openProject).not.toHaveBeenCalled()
   expect(mocks.api.createProject).not.toHaveBeenCalled()
   expect(editorId()).toBeUndefined()
-  expect(notice).not.toHaveBeenCalled()
+  expect(notice.mock.calls).toEqual([[RUNTIME_PENDING_OPEN], [RUNTIME_PENDING_NEW]])
   // 실행 환경이 준비되면 시작 화면이 마운트돼 판정이 끝나고(갇히지 않음) 보관한 열기를 처리한다
   mocks.runtime = { status: 'ready', variant: 'development' }
   app.rerender(); await settle()
   expect(startProps()).toBeDefined()
   expect(mocks.api.openProject).not.toHaveBeenCalled()
   answerFolders(decided); await settle()
+  expect(mocks.api.openProject).toHaveBeenCalledOnce()
   expect(mocks.api.openProject).toHaveBeenCalledWith('/finder/a.booth', {})
   expect(mocks.api.createProject).not.toHaveBeenCalled()
+  expect(notice).toHaveBeenCalledTimes(2)
+})
+
+it('시작 화면이 보이고 설정을 읽는 중의 새로 만들기는 안내 없이 무시한다(실행 환경 안내는 시작 화면이 안 보일 때만)', async () => {
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+  await settle()
+  command!({ type: 'new' }); command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
+  expect(mocks.api.createProject).not.toHaveBeenCalled()
   expect(notice).not.toHaveBeenCalled()
+})
+
+// 판정 중 .booth 열기와 음원을 함께 보관했는데 열기가 편집기까지 못 간 경우
+async function queueOpenWithSource(): Promise<void> {
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+  await settle()
+  ;(findElement(app.tree, (item) => item.type === 'main')!.props.onDrop as (event: object) => void)({ preventDefault: () => {}, dataTransfer: { files: [{ name: '새 노래.mp3' }] } })
+  command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
+}
+const alertText = () => findElement(app.tree, (item) => item.type === 'p' && item.props.role === 'alert')?.props.children
+
+it('보관한 열기가 실패하면 열기 오류가 남고, 함께 보관한 음원으로 만들지 않으며 버린 것을 알린다', async () => {
+  await queueOpenWithSource()
+  mocks.api.openProject.mockRejectedValueOnce(new Error('프로젝트 파일이 깨졌습니다.'))
+  answerFolders(decided); await settle(); await settle()
+  expect(mocks.api.openProject).toHaveBeenCalledOnce()
+  expect(editorId()).toBeUndefined()
+  expect(alertText()).toBe('프로젝트를 열지 못했습니다.')
+  expect(mocks.api.addSong).not.toHaveBeenCalled()
+  expect(mocks.api.createProject).not.toHaveBeenCalled()
+  expect(notice.mock.calls).toEqual([[droppedSourceNotice('/drop/새 노래.mp3')]])
+})
+
+it('보관한 열기에서 저장 안 한 작업 충돌 확인을 취소하면 새 프로젝트가 생기지 않는다', async () => {
+  await queueOpenWithSource()
+  mocks.api.openProject.mockRejectedValueOnce(new ApiError(409, '저장하지 않은 변경', [], { error: '저장하지 않은 변경', code: 'workspace_dirty', song_id: 'old', other_source: false }))
+  answerFolders(decided); await settle()
+  const dialog = findElement(app.tree, (item) => item.type === Modal && item.props.isOpen === true)
+  expect(dialog?.props.title).toBe('저장하지 않은 작업이 있어요')
+  ;(dialog!.props.onClose as () => void)(); await settle(); await settle()
+  expect(mocks.api.openProject).toHaveBeenCalledOnce()
+  expect(editorId()).toBeUndefined()
+  expect(mocks.api.addSong).not.toHaveBeenCalled()
+  expect(mocks.api.createProject).not.toHaveBeenCalled()
+  expect(notice.mock.calls).toEqual([[droppedSourceNotice('/drop/새 노래.mp3')]])
 })
