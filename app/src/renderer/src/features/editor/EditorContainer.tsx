@@ -8,9 +8,10 @@ import { errorMessage, type Api, type Song } from '@/lib/api'
 import { isTerminal } from '@/lib/jobEvents'
 import { useModels } from '@/lib/modelsContext'
 import { EditorScreen, type TasteBridge } from './EditorScreen'
+import type { RegisterLeaveGuard } from './leaveGuards'
 import { MakeModal } from './MakeModal'
 
-interface Props { api: Api; id: string; visible: boolean; onBack: () => void; onPrepare: () => void; firstMakePending?: boolean; onFirstMake?: () => void; onFirstMakeDone?: () => void }
+interface Props { api: Api; id: string; visible: boolean; onBack: () => void; onPrepare: () => void; firstMakePending?: boolean; onFirstMake?: () => void; onFirstMakeDone?: () => void; registerLeaveGuard?: RegisterLeaveGuard }
 
 export function EditorContainer(props: Props) {
   const session = useSongController(props.api, props.id)
@@ -20,7 +21,7 @@ export function EditorContainer(props: Props) {
   return <EditorContent {...props} key={session.song.id} song={session.song} session={session} />
 }
 
-function EditorContent({ api, visible, onBack, onPrepare, firstMakePending, onFirstMake, onFirstMakeDone, song, session }: Props & { song: Song; session: ReturnType<typeof useSongController> }) {
+function EditorContent({ api, visible, onBack, onPrepare, firstMakePending, onFirstMake, onFirstMakeDone, registerLeaveGuard, song, session }: Props & { song: Song; session: ReturnType<typeof useSongController> }) {
   const initial = song.status.separation === 'none' && song.status.notes === 'none'
   const activeMake = song.job?.kind === 'make'
   const [firstMakeMandatory, setMandatory] = useState(() => initial || Boolean(firstMakePending && activeMake))
@@ -41,8 +42,8 @@ function EditorContent({ api, visible, onBack, onPrepare, firstMakePending, onFi
   useEffect(() => { if (firstMakePending && !activeMake && !initial) onFirstMakeDone?.() }, [firstMakePending, activeMake, initial, onFirstMakeDone])
   const finished = useCallback((attention: boolean) => { setMakeOpen(false); setMandatory(false); onFirstMakeDone?.(); if (attention) setFocusLyrics((value) => value + 1) }, [onFirstMakeDone])
   return <>
-    <EditorScreen api={api} song={song} visible={visible} busy={busy} makeOpen={showMake} exportOpen={exportOpen} initialIndex={null} reloadKey={timingSnapshot ? `${timingSnapshot.id}:${timingSnapshot.status}` : null} jobProgress={session.jobId && session.jobKind ? <SongJobProgress state={session.job} fallback={session.snapshot} compact onCancel={() => void session.cancel()} /> : null} jobError={session.error} alignmentFailure={alignmentFailure} onBack={onBack} onSaved={session.setSong} onChanged={() => void session.refresh()} onMake={() => session.start('make')} onStartProxy={session.startProxy} onOpenMake={() => { const bridge = tasteBridge.current; setMakePlayhead(bridge ? { position: bridge.position, duration: bridge.duration } : undefined); setMandatory(false); setMakeOpen(true) }} onTasteBridge={(bridge) => { tasteBridge.current = bridge }} onOpenExport={() => setExportOpen(true)} focusLyricsToken={focusLyrics} />
-    {showMake && <MakeModal api={api} song={song} models={models} modelsError={modelsError} visible={visible} mandatory={mandatory} pending={session.pending} error={session.error} snapshot={session.snapshot} job={session.job} onSaved={session.setSong} onUpdate={(settings) => session.update({ make_settings: settings })} onMake={() => session.start('make')} onCancel={() => void session.cancel()} onClose={() => setMakeOpen(false)} onBack={onBack} onPrepare={onPrepare} onFinished={finished} playhead={makePlayhead} onBeforeTaste={() => tasteBridge.current?.pause()} onModelsChanged={refreshModels} />}
+    <EditorScreen api={api} song={song} visible={visible} busy={busy} makeOpen={showMake} exportOpen={exportOpen} initialIndex={null} reloadKey={timingSnapshot ? `${timingSnapshot.id}:${timingSnapshot.status}` : null} jobProgress={session.jobId && session.jobKind ? <SongJobProgress state={session.job} fallback={session.snapshot} compact onCancel={() => void session.cancel()} /> : null} jobError={session.error} alignmentFailure={alignmentFailure} onBack={onBack} onSaved={session.setSong} onChanged={() => void session.refresh()} onMake={() => session.start('make')} onStartProxy={session.startProxy} onOpenMake={() => { const bridge = tasteBridge.current; setMakePlayhead(bridge ? { position: bridge.position, duration: bridge.duration } : undefined); setMandatory(false); setMakeOpen(true) }} onTasteBridge={(bridge) => { tasteBridge.current = bridge }} onOpenExport={() => setExportOpen(true)} focusLyricsToken={focusLyrics} registerLeaveGuard={registerLeaveGuard} />
+    {showMake && <MakeModal api={api} song={song} models={models} modelsError={modelsError} visible={visible} mandatory={mandatory} pending={session.pending} error={session.error} snapshot={session.snapshot} job={session.job} onSaved={session.setSong} onUpdate={(settings) => session.update({ make_settings: settings })} onMake={() => session.start('make')} onCancel={() => void session.cancel()} onClose={() => setMakeOpen(false)} onBack={onBack} onPrepare={onPrepare} onFinished={finished} playhead={makePlayhead} onBeforeTaste={() => tasteBridge.current?.pause()} onModelsChanged={refreshModels} registerLeaveGuard={registerLeaveGuard} />}
     {exportOpen && <ExportModal song={song} models={models} busy={session.pending || Boolean(song.job && song.job.kind !== 'proxy' && song.job.kind !== 'export')} visible={visible} error={session.error} job={session.job} snapshot={session.snapshot} variants={session.variants} onClose={() => setExportOpen(false)} onPrepare={onPrepare} onCancel={() => void session.cancel()} onExport={(form) => session.start('export', form)} />}
   </>
 }

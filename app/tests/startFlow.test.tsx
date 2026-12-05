@@ -214,3 +214,135 @@ describe('파일 메뉴 명령', () => {
     expect(editorId()).toBe('opened')
   })
 })
+
+describe('편집기 떠나기 확인 체인', () => {
+  async function editorWithGuard(answer: boolean) {
+    mocks.api.createProject.mockResolvedValueOnce({ id: 'first' }).mockResolvedValue({ id: 'second' })
+    mocks.api.openProject.mockResolvedValue(opened)
+    await mount()
+    command!({ type: 'new' }); await settle()
+    expect(editorId()).toBe('first')
+    const guard = vi.fn(async () => answer)
+    const register = findElement(harness!.tree, (item) => item.type === EditorContainer)!.props.registerLeaveGuard as (value: () => Promise<boolean>) => () => void
+    register(guard)
+    return guard
+  }
+
+  it.each([
+    ['new', { type: 'new' }],
+    ['open-path', { type: 'open-path', path: '/finder/b.booth' }],
+    ['close', { type: 'close' }]
+  ] as const)('%s 명령은 확인을 거치고, 취소하면 편집기를 그대로 둔다', async (_, value) => {
+    const guard = await editorWithGuard(false)
+    command!(value); await settle()
+    expect(guard).toHaveBeenCalledOnce()
+    expect(editorId()).toBe('first')
+    expect(mocks.api.createProject).toHaveBeenCalledOnce()
+    expect(mocks.api.openProject).not.toHaveBeenCalled()
+    expect(bridge.closeWindow).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['new', { type: 'new' }, 'second'],
+    ['open-path', { type: 'open-path', path: '/finder/b.booth' }, 'opened'],
+    ['close', { type: 'close' }, undefined]
+  ] as const)('%s 명령은 확인하면 이동한다', async (_, value, expected) => {
+    const guard = await editorWithGuard(true)
+    command!(value); await settle()
+    expect(guard).toHaveBeenCalledOnce()
+    expect(editorId()).toBe(expected)
+    expect(bridge.closeWindow).not.toHaveBeenCalled()
+  })
+
+  it('open 명령은 파일을 고른 뒤 확인을 묻고, 대화상자를 취소하면 묻지 않는다', async () => {
+    const guard = await editorWithGuard(false)
+    bridge.openProjectDialog.mockResolvedValueOnce(null)
+    command!({ type: 'open' }); await settle()
+    expect(guard).not.toHaveBeenCalled()
+    command!({ type: 'open' }); await settle()
+    expect(guard).toHaveBeenCalledOnce()
+    expect(mocks.api.openProject).not.toHaveBeenCalled()
+    expect(editorId()).toBe('first')
+  })
+
+  it('편집기의 시작 화면 돌아가기도 같은 확인을 거친다', async () => {
+    const guard = await editorWithGuard(false)
+    const back = () => (findElement(harness!.tree, (item) => item.type === EditorContainer)!.props.onBack as () => void)()
+    back(); await settle()
+    expect(guard).toHaveBeenCalledOnce()
+    expect(editorId()).toBe('first')
+    guard.mockResolvedValue(true)
+    back(); await settle()
+    expect(editorId()).toBeUndefined()
+  })
+})
+
+describe('열기 요청 대기열·실패 안내', () => {
+  it('열기 중에 들어온 open-path는 끝난 뒤 순서대로 열고 같은 경로는 한 번만 연다', async () => {
+    let finish!: (value: typeof opened) => void
+    mocks.api.openProject.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve })).mockResolvedValue(opened)
+    await mount()
+    command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
+    command!({ type: 'open-path', path: '/finder/b.booth' })
+    command!({ type: 'open-path', path: '/finder/c.booth' })
+    command!({ type: 'open-path', path: '/finder/b.booth' }); await settle()
+    expect(mocks.api.openProject).toHaveBeenCalledOnce()
+    finish(opened); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/a.booth', '/finder/b.booth', '/finder/c.booth'])
+  })
+
+  it('처리 엔진 준비 전 여러 열기 요청을 순서대로 보관한다', async () => {
+    mocks.sidecar = { status: 'starting' }
+    mocks.api.openProject.mockResolvedValue(opened)
+    await mount()
+    command!({ type: 'open-path', path: '/finder/1.booth' })
+    command!({ type: 'open-path', path: '/finder/2.booth' }); await settle()
+    mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+    harness!.rerender(); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/1.booth', '/finder/2.booth'])
+  })
+
+  it.each([
+    [new Error("Error invoking remote method 'project:open-dialog': Error: .booth 파일만 열 수 있습니다."), '.booth 프로젝트 파일만 열 수 있습니다. 프로젝트 파일을 골라 주세요.'],
+    [new Error('IPC 실패'), '열기 대화상자를 띄우지 못했습니다. 다시 시도해 주세요.']
+  ])('열기 대화상자 실패를 이유에 따라 안내한다', async (reason, text) => {
+    bridge.openProjectDialog.mockRejectedValueOnce(reason)
+    await mount()
+    ;(start().props.onOpenDialog as () => void)(); await settle()
+    expect(findElement(harness!.tree, (item) => item.props.role === 'alert')?.props.children).toBe(text)
+  })
+
+  it('창 닫기·닫기 진행 IPC가 실패하면 콘솔에 남긴다', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    bridge.closeWindow.mockRejectedValueOnce(new Error('닫기 실패'))
+    bridge.proceedClose.mockRejectedValueOnce(new Error('진행 실패'))
+    await mount()
+    command!({ type: 'close' }); command!({ type: 'close-request', reason: 'close' }); await settle()
+    expect(log).toHaveBeenCalledTimes(2)
+    log.mockRestore()
+  })
+})
+
+describe('환경 설정 진입', () => {
+  const header = () => findElement(harness!.tree, (item) => item.type === 'header')!
+  const prepareButton = () => findElement(header(), (item) => item.props.children === '환경 설정')
+  it('헤더의 환경 설정으로 갔다가 돌아가기를 누르면 열려 있던 편집기로 돌아온다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
+    await mount()
+    expect(prepareButton()).toBeDefined()
+    command!({ type: 'new' }); await settle()
+    ;(prepareButton()!.props.onClick as () => void)(); await settle()
+    expect(findElement(harness!.tree, (item) => item.type === EditorContainer)?.props.visible).toBe(false)
+    expect(prepareButton()).toBeUndefined()
+    ;(findElement(harness!.tree, (item) => item.props.children === '돌아가기')!.props.onClick as () => void)(); await settle()
+    expect(findElement(harness!.tree, (item) => item.type === EditorContainer)?.props.visible).toBe(true)
+    expect(editorId()).toBe('empty')
+  })
+
+  it('처리 엔진이 없을 때 안내 옆에도 환경 설정 버튼이 있다', async () => {
+    mocks.sidecar = { status: 'failed', message: '오류', stderrTail: [] }
+    await mount()
+    const main = findElement(harness!.tree, (item) => item.type === 'main')!
+    expect(findElement(main, (item) => item.props.children === '환경 설정')).toBeDefined()
+  })
+})

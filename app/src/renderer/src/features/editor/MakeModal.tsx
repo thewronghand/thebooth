@@ -10,6 +10,7 @@ import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { initialSetup } from '@/features/songs/songSetup'
 import { errorMessage, type Api, type JobSnapshot, type Model, type Song } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
+import type { RegisterLeaveGuard } from './leaveGuards'
 import { TastePanel } from './TastePanel'
 
 const karaoke = 'melband-roformer-karaoke'
@@ -39,9 +40,11 @@ interface Props {
   playhead?: { position: number; duration: number }
   onBeforeTaste?: () => void
   onModelsChanged?: () => unknown
+  /** 편집기 떠나기 확인 체인에 저장 안 한 가사 확인을 등록한다. 등록하면 "시작 화면으로"의 가사 확인은 체인이 한다. */
+  registerLeaveGuard?: RegisterLeaveGuard
 }
 
-export function MakeModal({ api, song, models, modelsError, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished, playhead, onBeforeTaste, onModelsChanged }: Props) {
+export function MakeModal({ api, song, models, modelsError, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished, playhead, onBeforeTaste, onModelsChanged, registerLeaveGuard }: Props) {
   const [form, setForm] = useState(() => initialSetup(song))
   const [previousModel, setPreviousModel] = useState(form.modelId === karaoke ? 'htdemucs' : form.modelId)
   const [step, setStep] = useState<'settings' | 'lyrics' | 'progress'>(() => song.job?.kind === 'make' ? 'progress' : 'settings')
@@ -131,11 +134,21 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
       await start()
     } finally { request.current = false; setSubmitting(false) }
   }
+  /** 떠나기 확인 체인용: 제출 중이면 떠나지 않고, 저장 안 한 가사가 있으면 묻는다. */
+  async function confirmLeave(): Promise<boolean> {
+    // "시작 화면으로" 버튼(leave)이 request를 잡은 채로 체인을 부르므로 request는 보지 않는다. 겹친 확인은 useConfirm이 거절한다.
+    if (lyricsSubmitting.current || submitting || pending) return false
+    return !dirty || await confirm({ title: '만들기 닫기', message: '저장하지 않은 가사가 있습니다. 버리고 이동할까요?', action: '버리고 이동' })
+  }
+  const leaveGuard = useRef(confirmLeave)
+  useEffect(() => { leaveGuard.current = confirmLeave })
+  useEffect(() => registerLeaveGuard?.(() => leaveGuard.current()), [registerLeaveGuard])
   async function leave(back: boolean): Promise<void> {
     if (request.current || lyricsSubmitting.current || submitting || pending || !visible) return
     request.current = true
     try {
-      if (dirty && !await confirm({ title: '만들기 닫기', message: `저장하지 않은 가사가 있습니다. ${back ? '시작 화면으로 돌아갈까요?' : '닫을까요?'}`, action: back ? '시작 화면으로' : '닫기' })) return
+      // 체인이 있으면 시작 화면으로 갈 때의 가사 확인은 체인(confirmLeave)이 한다(두 번 묻지 않게).
+      if (dirty && !(back && registerLeaveGuard) && !await confirm({ title: '만들기 닫기', message: `저장하지 않은 가사가 있습니다. ${back ? '시작 화면으로 돌아갈까요?' : '닫을까요?'}`, action: back ? '시작 화면으로' : '닫기' })) return
       const close = () => { if (back) onBack(); else if (alignmentFailure) onFinished(true); else onClose() }
       // 만들기가 도는 중에 닫으면 한 번 알린다(작업은 계속된다)
       if (running && song.job?.kind === 'make') { warnCloseWhileRunning({ label: '만들기', onClose: close, onCancelJob: onCancel }); return }

@@ -18,6 +18,7 @@ import { SubtitleFontCache } from './subtitleRenderer'
 import { Mixer } from './Mixer'
 import { useMixer } from './useMixer'
 import { SeekBar } from './SeekBar'
+import type { RegisterLeaveGuard } from './leaveGuards'
 import { PanelSeparator } from './PanelSeparator'
 import { clamp, INSPECTOR_DEFAULT, INSPECTOR_MIN, inspectorMax, layoutStorage, readLayout, timelineDefault, timelineMax, timelineMin, writeLayout, type PanelLayout } from './panelLayout'
 
@@ -44,6 +45,11 @@ interface Props {
   focusLyricsToken?: number
   /** 만들기 Modal의 맛보기가 편집기 재생 위치를 읽고 믹서를 멈추는 통로. */
   onTasteBridge?: (bridge: TasteBridge) => void
+  /**
+   * 편집기를 떠나기 전 확인 체인에 저장 안 한 타이밍 확인을 등록한다. 등록하면 "← 시작 화면"은 확인 없이 onBack을 부르고
+   * 확인은 체인(App의 떠나기 요청)이 한다. 등록하지 않으면 예전처럼 이 화면이 직접 확인한다.
+   */
+  registerLeaveGuard?: RegisterLeaveGuard
 }
 
 export interface TasteBridge { position: number; duration: number; pause: () => void }
@@ -119,7 +125,7 @@ function SecondsInput({ label, value, min, max, disabled, onCommit }: { label: s
   return <input aria-label={label} type="number" min={min} max={max} step="0.5" disabled={disabled} className="w-20 rounded border p-1" value={draft ?? String(value)} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
 }
 
-export function EditorScreen({ api, song, visible, busy, makeOpen = false, exportOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken, onTasteBridge }: Props) {
+export function EditorScreen({ api, song, visible, busy, makeOpen = false, exportOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken, onTasteBridge, registerLeaveGuard }: Props) {
   const [rows, setRows] = useState<TimingBlock[]>([])
   const [waveform, setWaveform] = useState<Waveform | null>(null)
   const [drafts, setDraftState] = useState<Drafts>({})
@@ -351,13 +357,23 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     else if (block.modified) next[block.index] = null
     record(next, null)
   }
-  async function back(): Promise<void> {
-    if (!visible || request.current || saveRequest.current) return
+  /** 떠나도 되는지 묻는다. 저장 중이거나 다른 확인이 떠 있으면 떠나지 않는다. */
+  async function confirmLeave(): Promise<boolean> {
+    if (request.current || saveRequest.current) return false
     request.current = true
     try {
-      if (dirtyCount && !await confirm({ title: '편집기 닫기', message: '저장하지 않은 타이밍을 버리고 시작 화면으로 돌아갈까요?', action: '버리고 이동' })) return
-      mixer.pause(); onBack()
+      if (dirtyCount && !await confirm({ title: '편집기 닫기', message: '저장하지 않은 타이밍을 버리고 이동할까요?', action: '버리고 이동' })) return false
+      mixer.pause()
+      return true
     } finally { request.current = false }
+  }
+  const leaveGuard = useRef(confirmLeave)
+  useEffect(() => { leaveGuard.current = confirmLeave })
+  useEffect(() => registerLeaveGuard?.(() => leaveGuard.current()), [registerLeaveGuard])
+  async function back(): Promise<void> {
+    if (!visible || request.current || saveRequest.current) return
+    if (registerLeaveGuard) { onBack(); return }
+    if (await confirmLeave()) onBack()
   }
   async function openAction(action: 'make' | 'export'): Promise<void> {
     if (!visible || mixer.guideSaving || screenRequest.current || titleRequest.current || (busy && !(action === 'export' && song.job?.kind === 'export')) || request.current || saveRequest.current) return

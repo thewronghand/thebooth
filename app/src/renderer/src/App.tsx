@@ -2,6 +2,7 @@ import { Button } from '@thewrong/ui'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from 'react'
 import { PrepareSession } from '@/features/prepare/PrepareSession'
 import { EditorContainer } from '@/features/editor/EditorContainer'
+import { createLeaveGuards } from '@/features/editor/leaveGuards'
 import { StartScreen } from '@/features/start/StartScreen'
 import { useProjectOpen } from '@/features/start/useProjectOpen'
 import { defaultTitle, isSourceFile } from '@/features/songs/songSetup'
@@ -78,12 +79,26 @@ function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
   )
 }
 
+/** 열기 대화상자 실패 안내. 메인이 .booth가 아닌 파일을 거부한 경우와 그 밖의 실패를 나눈다. */
+export function openDialogFailure(reason: unknown): string {
+  return reason instanceof Error && reason.message.includes('.booth 파일만')
+    ? '.booth 프로젝트 파일만 열 수 있습니다. 프로젝트 파일을 골라 주세요.'
+    : '열기 대화상자를 띄우지 못했습니다. 다시 시도해 주세요.'
+}
+
+function logRejection(label: string): (reason: unknown) => void {
+  return (reason) => console.error(`[project] ${label} 실패`, reason)
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>(INITIAL_TAB)
   const [songId, setSongId] = useState<string | null>(null)
   const [firstMakeSongs, setFirstMakeSongs] = useState<ReadonlySet<string>>(() => new Set())
   const [createPending, setCreatePending] = useState(false)
   const createRequest = useRef(false)
+  const [leaving, setLeaving] = useState(false)
+  const leaveRequest = useRef(false)
+  const [leaveGuards] = useState(createLeaveGuards)
   const [message, setMessage] = useState<string | null>(null)
   const sidecar = useSidecar()
   const runtime = useRuntime()
@@ -94,9 +109,9 @@ export default function App() {
   const sessionKey = baseUrl && token ? JSON.stringify([baseUrl, token]) : 'not-ready'
   const openEditor = useCallback((id: string) => { setMessage(null); setSongId(id); setTab('songs') }, [])
   const opener = useProjectOpen(api, openEditor)
-  const busy = createPending || opener.pending
-  // 처리 엔진이 준비되기 전에 들어온 열기 요청(Finder·시작 인자)은 보관했다가 준비되면 연다.
-  const queuedOpen = useRef<string | null>(null)
+  const busy = createPending || opener.pending || leaving
+  // 처리 엔진 준비 전이나 다른 요청 중에 들어온 열기 요청(Finder·시작 인자)은 순서대로 보관했다가 연다.
+  const [queuedOpens, setQueuedOpens] = useState<readonly string[]>([])
   useEffect(() => {
     const preventFileNavigation = (event: DragEvent) => event.preventDefault()
     window.addEventListener('dragover', preventFileNavigation)
@@ -108,16 +123,36 @@ export default function App() {
   }, [])
   const openPath = opener.open
   const openProject = useCallback((path: string) => { setMessage(null); return openPath(path) }, [openPath])
-  useEffect(() => {
-    if (!api || !queuedOpen.current) return
-    const path = queuedOpen.current
-    queuedOpen.current = null
-    void openProject(path)
-  }, [api, openProject])
-  function requestOpen(path: string): void {
-    if (!api) { queuedOpen.current = path; return }
-    void openProject(path)
+  /**
+   * 편집기를 떠나는 모든 경로(시작 화면 돌아가기, 메뉴 새로 만들기·열기·닫기)의 공통 입구.
+   * 열린 편집기가 있으면 떠나기 확인 체인을 거치고, 승인되면 next를 실행한다. 취소면 아무것도 하지 않는다.
+   */
+  async function leaveThen(next: () => void | Promise<void>): Promise<void> {
+    if (!songId) { await next(); return }
+    if (leaveRequest.current) return
+    leaveRequest.current = true; setLeaving(true)
+    // 환경 설정 화면에 있으면 편집기를 보여야 확인 창이 보인다.
+    setTab('songs')
+    try { if (!await leaveGuards.confirm()) return }
+    finally { leaveRequest.current = false; setLeaving(false) }
+    await next()
   }
+  const goStart = () => { setMessage(null); setSongId(null) }
+  /** 열기 요청(Finder·메뉴 최근 항목). 처리 엔진이 없거나 다른 요청 중이면 대기열에 넣는다. */
+  function requestOpen(path: string): void {
+    if (!api || busy) { setQueuedOpens((current) => current.includes(path) ? current : [...current, path]); return }
+    void leaveThen(() => openProject(path))
+  }
+  const requestOpenRef = useRef(requestOpen)
+  useEffect(() => { requestOpenRef.current = requestOpen })
+  const nextQueued = api && !busy ? queuedOpens[0] : undefined
+  useEffect(() => {
+    if (!nextQueued) return
+    // 대기열 맨 앞 하나를 꺼내 연다. 여는 동안 busy가 되므로 나머지는 끝난 뒤 차례로 열린다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setQueuedOpens((current) => current.slice(1))
+    requestOpenRef.current(nextQueued)
+  }, [nextQueued])
   /** 새 프로젝트. sourcePath가 있으면 그 음원을 넣어 만든다(끌어다 놓기). */
   async function create(sourcePath?: string): Promise<void> {
     if (!api || createRequest.current || opener.pending) return
@@ -131,20 +166,21 @@ export default function App() {
   }
   async function openDialog(): Promise<void> {
     if (!api || busy) return
-    try {
-      const path = await chooseProjectToOpen()
-      if (path) await openProject(path)
-    } catch { setMessage('프로젝트 파일을 고르지 못했습니다. .booth 파일을 골라 주세요.') }
+    let path: string | null
+    try { path = await chooseProjectToOpen() }
+    catch (reason) { setMessage(openDialogFailure(reason)); return }
+    // 파일을 고른 뒤에 떠나기를 묻는다(대화상자를 취소하면 편집기를 그대로 둔다).
+    if (path) await leaveThen(() => openProject(path))
   }
   useProjectCommands((command) => {
     switch (command.type) {
-      case 'new': void create(); break
+      case 'new': if (!busy) void leaveThen(() => create()); break
       case 'open': void openDialog(); break
       case 'open-path': requestOpen(command.path); break
-      // 열린 프로젝트가 있으면 시작 화면으로, 없으면 창을 닫는다(저장 확인은 T3).
-      case 'close': if (songId) { setMessage(null); setSongId(null) } else void closeWindow(); break
+      // 열린 프로젝트가 있으면 (확인 후) 시작 화면으로, 없으면 창을 닫는다(.booth 저장 확인은 T3에서 체인에 더한다).
+      case 'close': if (songId) void leaveThen(goStart); else void closeWindow().catch(logRejection('창 닫기')); break
       // 아직 dirty를 보내지 않아 오지 않지만, 받으면 창이 영영 안 닫히지 않게 바로 진행한다.
-      case 'close-request': void proceedClose(); break
+      case 'close-request': void proceedClose().catch(logRejection('닫기 진행')); break
       case 'save': case 'save-as': break
     }
   })
@@ -164,20 +200,22 @@ export default function App() {
       else void create(path)
     } catch { setMessage('파일 경로를 확인할 수 없습니다.') }
   }
+  const showPrepare = () => { setMessage(null); setTab('prepare') }
   const error = message ?? opener.error
   return <div className="min-h-screen bg-slate-50 text-slate-900">
     {opener.dialogs}
     <header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-5xl items-center justify-between gap-8 px-8 py-5">
       <div className="min-w-0"><p className="break-all text-xs font-semibold tracking-widest text-indigo-600">난이제TJ가내가원하는노래를넣어주길기다리지않겠어왜냐면내길은내힘으로찾아가는거니까</p><h1 className="mt-1 text-xl font-bold">나만의 노래방 연습</h1></div>
+      {!view.showRuntime && <nav className="flex shrink-0 gap-2" aria-label="화면 선택"><Button variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></nav>}
     </div></header>
     <main className="mx-auto min-h-[calc(100vh-8rem)] max-w-5xl px-8 py-10" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
       {view.showRuntime && <><div className="flex items-center gap-4"><h2 className="text-2xl font-bold">환경 설정</h2>{runtime.status === 'ready' && <Button size="small" variant="secondary" appearance="outlined" onClick={() => setTab('songs')}>{songId ? '돌아가기' : '시작 화면'}</Button>}</div><RuntimePanel state={runtime} /></>}
       {view.showEngine && <div className={view.showRuntime ? 'mt-6' : undefined}><EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} /></div>}
       <PrepareSession key={sessionKey} active={view.showPrepare} sidecar={sidecar} />
       {error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>}
-      {api && songId && <div hidden={!view.showSongs}><EditorContainer key={songId} api={api} id={songId} visible={view.showSongs} firstMakePending={firstMakeSongs.has(songId)} onFirstMake={() => setFirstMakeSongs((current) => current.has(songId) ? current : new Set(current).add(songId))} onFirstMakeDone={() => setFirstMakeSongs((current) => { if (!current.has(songId)) return current; const next = new Set(current); next.delete(songId); return next })} onBack={() => { setMessage(null); setSongId(null) }} onPrepare={() => { setMessage(null); setTab('prepare') }} /></div>}
-      {view.showSongs && api && !songId && <StartScreen api={api} busy={busy} onNew={() => void create()} onOpenDialog={() => void openDialog()} onOpenPath={(path) => void openProject(path)} onPrepare={() => { setMessage(null); setTab('prepare') }} />}
-      {view.showSongs && !api && <p className="mt-8 text-sm text-slate-500">처리 엔진이 준비되면 프로젝트를 만들거나 열 수 있습니다.</p>}
+      {api && songId && <div hidden={!view.showSongs}><EditorContainer key={songId} api={api} id={songId} visible={view.showSongs} firstMakePending={firstMakeSongs.has(songId)} onFirstMake={() => setFirstMakeSongs((current) => current.has(songId) ? current : new Set(current).add(songId))} onFirstMakeDone={() => setFirstMakeSongs((current) => { if (!current.has(songId)) return current; const next = new Set(current); next.delete(songId); return next })} registerLeaveGuard={leaveGuards.register} onBack={() => void leaveThen(goStart)} onPrepare={showPrepare} /></div>}
+      {view.showSongs && api && !songId && <StartScreen api={api} busy={busy} onNew={() => void create()} onOpenDialog={() => void openDialog()} onOpenPath={(path) => void openProject(path)} onPrepare={showPrepare} />}
+      {view.showSongs && !api && <div className="mt-8 flex flex-wrap items-center gap-3 text-sm text-slate-500"><p>처리 엔진이 준비되면 프로젝트를 만들거나 열 수 있습니다.</p><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
     </main>
   </div>
 }

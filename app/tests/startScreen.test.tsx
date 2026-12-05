@@ -36,8 +36,11 @@ it('최근 목록을 보이고 없는 파일은 흐리게·열 수 없게 두며
   const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath, onPrepare: () => {} }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
   const [present, missing] = items(harness.tree)
-  expect(present.props.className).not.toContain('opacity-50')
-  expect(missing.props.className).toContain('opacity-50')
+  const title = (row: Element) => findElement(row, (item) => item.type === 'button')!
+  expect(title(present).props.className).not.toContain('opacity-50')
+  expect(title(missing).props.className).toContain('opacity-50')
+  // 행 전체가 아니라 제목만 흐리게 해서 "목록에서 빼기"는 또렷하게 둔다
+  expect(missing.props.className).not.toContain('opacity')
   expect(text(present)).toContain('있는 곡')
   expect(text(present)).toContain('/docs/thebooth')
   expect(text(missing)).toContain('파일을 찾을 수 없습니다')

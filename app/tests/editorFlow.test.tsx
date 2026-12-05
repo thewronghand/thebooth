@@ -16,6 +16,7 @@ import { Mixer } from '@/features/editor/Mixer'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { IconAction } from '@/features/songs/IconAction'
 import { moveBlock } from '@/features/editor/timelineLogic'
+import { createLeaveGuards, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 
 const song: Song = { id: '20261113-abcdef', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
 const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
@@ -33,6 +34,7 @@ let busy = false
 const onBack = vi.fn()
 const onChanged = vi.fn()
 let exportOpen = false
+let registerLeaveGuard: RegisterLeaveGuard | undefined
 function element(tree: ReactNode, predicate: (item: Element) => boolean): Element {
   const result = findElement(tree, predicate)
   if (!result) throw new Error('요소가 없습니다.')
@@ -47,14 +49,14 @@ function renderChild(parentTree: ReactNode, component: typeof Timeline): ReactNo
 
 beforeEach(() => {
   vi.useFakeTimers()
-  narrow = false; visible = true; busy = false; exportOpen = false; onBack.mockClear(); onChanged.mockClear()
+  narrow = false; visible = true; busy = false; exportOpen = false; registerLeaveGuard = undefined; onBack.mockClear(); onChanged.mockClear()
   vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout, matchMedia: () => ({ get matches() { return narrow }, addEventListener: (_: string, callback: () => void) => { changeMedia = callback }, removeEventListener: () => {} }), addEventListener: () => {}, removeEventListener: () => {} })
   save = vi.fn().mockResolvedValue({ blocks: [row], problems: [warning] })
   api = { getTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getWaveform: vi.fn().mockResolvedValue(wave), getWaveformRange: vi.fn().mockResolvedValue({ ...wave, start: 0, end: 10 }), saveTimingBlocks: save, audioUrl: () => '' } as unknown as Api
 })
 afterEach(() => { child?.unmount(); parent?.unmount(); child = undefined; parent = undefined; changeMedia = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
 async function mount(currentSong: Song = song): Promise<void> {
-  parent = new HookHarness(() => EditorScreen({ api, song: currentSong, busy, visible, exportOpen, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true }))
+  parent = new HookHarness(() => EditorScreen({ api, song: currentSong, busy, visible, exportOpen, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, registerLeaveGuard }))
   await parent.flush()
   child = new HookHarness(() => renderChild(parent!.tree, Timeline))
   await child.flush()
@@ -214,6 +216,27 @@ describe('편집기 흐름', () => {
     visible = false; parent!.rerender(); await sync()
     expect(element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '편집기 닫기').props.isOpen).toBe(false)
     expect(onBack).not.toHaveBeenCalled()
+  })
+  it('떠나기 확인 체인에 등록하면 저장 안 한 타이밍을 체인에서 묻고, 시작 화면 버튼은 체인(onBack)으로 넘긴다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    await mount()
+    await expect(guards.confirm()).resolves.toBe(true)
+    await moveKey()
+    const first = guards.confirm(); await sync()
+    const dialog = () => element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '편집기 닫기')
+    expect(dialog().props.isOpen).toBe(true)
+    click(element(dialog().props.footer as ReactNode, (entry) => entry.props.children === '취소' && typeof entry.props.onClick === 'function'))
+    await expect(first).resolves.toBe(false)
+    await sync()
+    const second = guards.confirm(); await sync()
+    click(element(dialog().props.footer as ReactNode, (entry) => entry.props.children === '버리고 이동' && typeof entry.props.onClick === 'function'))
+    await expect(second).resolves.toBe(true)
+    await sync()
+    click(button(parent!.tree, '← 시작 화면')); await sync()
+    expect(onBack).toHaveBeenCalledOnce()
+    expect(dialog().props.isOpen).toBe(false)
+    parent!.unmount(); parent = undefined
+    await expect(guards.confirm()).resolves.toBe(true)
   })
   it('글자 경계의 접근성 이름과 키보드 이동을 유지한다', async () => {
     await mount()

@@ -31,7 +31,9 @@ const rows = () => [...document.querySelectorAll<HTMLElement>('#list li')]
 async function run() {
   await waitFor(() => rows().length === 2)
   const list = document.querySelector<HTMLElement>('#list')!
-  const opacity = rows().map((row) => getComputedStyle(row).opacity)
+  const opacity = rows().map((row) => getComputedStyle(row.querySelector('button')!).opacity)
+  // "목록에서 빼기"와 그 행은 흐려지지 않는다
+  const removeOpacity = [getComputedStyle(rows()[1]).opacity, getComputedStyle(button('목록에서 빼기')).opacity]
   const overflow = Math.max(0, ...rows().map((row) => row.getBoundingClientRect().right - list.getBoundingClientRect().right))
   await waitFor(() => Boolean(list.textContent?.includes('이전 버전의 곡 5개')))
   rows()[1].querySelector<HTMLButtonElement>('button')!.click()
@@ -89,6 +91,6 @@ async function run() {
   icon.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await waitFor(() => escaped)
   window.removeEventListener('keydown', observeKey); keyRoot.unmount(); keyHost.remove()
-  return { opacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped }
+  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped }
 }
 void run().then((result) => Object.assign(window, { uiTestResult: { result } })).catch((error: unknown) => Object.assign(window, { uiTestResult: { error: String(error) } }))

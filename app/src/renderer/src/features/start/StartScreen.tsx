@@ -23,7 +23,7 @@ function openedAt(value: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-/** 앱을 켜면 보이는 화면: 최근 프로젝트, 새로 만들기·열기, 환경 설정 진입, 이전 버전 곡 개수. */
+/** 앱을 켜면 보이는 화면: 최근 프로젝트, 새로 만들기·열기, 이전 버전 곡 개수. 환경 설정 진입은 App 헤더에 있다. */
 export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrepare }: Props) {
   const [recent, setRecent] = useState<RecentProject[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -54,7 +54,6 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
       <div className="flex shrink-0 gap-2">
         <Button disabled={busy} onClick={onNew}>새로 만들기</Button>
         <Button variant="secondary" appearance="outlined" disabled={busy} onClick={onOpenDialog}>열기…</Button>
-        <Button variant="secondary" appearance="outlined" onClick={onPrepare}>환경 설정</Button>
       </div>
     </div>
     {models && !models.some((model) => model.id === 'htdemucs' && model.installed && model.supported) && <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">기본 분리 모델이 없습니다. <Button type="button" appearance="link" color="inherit" className="font-semibold" onClick={onPrepare}>환경 설정에서 받기</Button></div>}
@@ -64,8 +63,9 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
       {!recent && !error && <p className="text-sm text-slate-500">최근 프로젝트를 불러오는 중…</p>}
       {recent && recent.length === 0 && <p className="rounded-lg bg-white p-6 text-sm text-slate-500">아직 연 프로젝트가 없습니다. 새로 만들기로 시작해 보세요.</p>}
       {recent && recent.length > 0 && <ul className="divide-y divide-slate-100 overflow-hidden rounded-lg bg-white" aria-label="최근 프로젝트">
-        {recent.map((item) => <li key={item.path} className={`flex items-center gap-3 px-4 py-3 ${item.exists ? '' : 'opacity-50'}`}>
-          <button type="button" className="min-w-0 flex-1 text-left disabled:cursor-default" disabled={!item.exists || busy} title={item.path} onClick={() => onOpenPath(item.path)}>
+        {recent.map((item) => <li key={item.path} className="flex items-center gap-3 px-4 py-3">
+          {/* 없는 파일은 제목 쪽만 흐리게 하고 "목록에서 빼기"는 그대로 또렷하게 둔다 */}
+          <button type="button" className={`min-w-0 flex-1 text-left disabled:cursor-default ${item.exists ? '' : 'opacity-50'}`} disabled={!item.exists || busy} title={item.path} onClick={() => onOpenPath(item.path)}>
             <span className="block truncate font-semibold">{item.title}{item.artist ? <span className="font-normal text-slate-500"> · {item.artist}</span> : null}</span>
             <span className="block truncate text-xs text-slate-500">{item.exists ? openedAt(item.opened_at) : '파일을 찾을 수 없습니다'} · {folderOf(item.path)}</span>
           </button>
