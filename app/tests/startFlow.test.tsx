@@ -56,14 +56,16 @@ beforeEach(() => {
 afterEach(() => { harness?.unmount(); harness = undefined; command = undefined; vi.unstubAllGlobals() })
 
 // 이 하네스는 자식(StartScreen)을 그리지 않는다. 실제 StartScreen처럼 알린다: 시작 화면이 사라지면 'loading'(언마운트),
-// 다시 보이면 설정을 읽은 결과로 폴더가 정해져 있다고(false). 폴더 단계를 바꾸는 테스트는 그 뒤에 직접 알린다.
+// 다시 보이면 마운트 직후 'loading'(설정 읽는 중) → 읽은 결과로 폴더가 정해져 있다고(false). 폴더 단계를 바꾸는 테스트는 그 뒤에 직접 알린다.
 let shownStart: Element | undefined
 async function reportFolders(): Promise<void> {
   if (!harness) return
   const found = findElement(harness.tree, (item) => item.type === StartScreen)
   if (found && !shownStart) {
     shownStart = found
-    ;(found.props.onFolderSetupChange as (gate: FolderGate) => void)(false); await harness.flush()
+    const report = found.props.onFolderSetupChange as (gate: FolderGate) => void
+    report('loading'); await harness.flush()
+    report(false); await harness.flush()
   } else if (!found && shownStart) {
     const gone = shownStart
     shownStart = undefined

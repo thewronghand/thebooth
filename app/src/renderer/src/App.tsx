@@ -97,7 +97,13 @@ export const FOLDER_SETUP_FIRST = '먼저 저장 폴더를 정해 주세요. [�
 /** 폴더 정하기 단계라 열기·만들기 요청을 보관했을 때의 안내. */
 export const FOLDER_SETUP_QUEUED = '먼저 저장 폴더를 정해 주세요. 폴더를 정하면 파일을 엽니다.'
 /** 판정 중 끌어다 놓은 음원만 보관했을 때의 안내(열 파일이 아니라 새 프로젝트를 만들 음원이라 문구를 나눈다). */
-export const FOLDER_SETUP_RESUME = '먼저 저장 폴더를 정해 주세요. 폴더를 정하면 이어서 진행합니다.'
+export const FOLDER_SETUP_RESUME = '먼저 저장 폴더를 정해 주세요. 폴더를 정하면 놓은 음원으로 새 프로젝트를 만듭니다.'
+/** 열 파일과 음원을 함께 보관했을 때의 안내. 파일을 열면 음원은 버린다(queuedSource 정책). */
+export const FOLDER_SETUP_QUEUED_WITH_SOURCE = '먼저 저장 폴더를 정해 주세요. 폴더를 정하면 파일을 엽니다. 함께 놓은 음원은 쓰지 않으니 필요하면 다시 놓아 주세요.'
+/** 보관한 음원을 버릴 때(다른 파일로 편집기가 열림) 알리는 문구. */
+export function droppedSourceNotice(path: string): string {
+  return `끌어다 놓은 음원(${projectFileName(path)})은 다른 파일을 열어 쓰지 않았어요. 필요하면 다시 놓아 주세요.`
+}
 const LEAVE_FAILED = '닫기 확인 중 문제가 생겼어요. 다시 시도해 주세요.'
 /** 막혀서 남겨 둔 메인 닫기 대기를, 막힘이 풀렸는지 확인해 비우는 간격(ms). 대기를 남겨 둔 동안에만 돈다. */
 const HELD_CLOSE_POLL_MS = 250
@@ -163,17 +169,29 @@ export default function App() {
   // 열기 오류는 열기 훅이 새 요청을 시작할 때 지우고, 성공하면 남지 않는다. 새로 만들기는 create에서 지운다.
   /**
    * 판정 중 끌어다 놓은 음원. 판정이 끝나(폴더를 정한 뒤 포함) 시작 화면이 풀리면 그 음원으로 새 프로젝트를 만든다.
-   * 정책: 편집기가 열리면(보관한 .booth 열기 포함, 어떤 경로로든) 버린다 — 나중에 시작 화면으로 돌아왔을 때 예고 없이 만들어지지 않게.
+   * 정책: 편집기가 열리면(보관한 .booth 열기 포함, 어떤 경로로든) 버리고 한 줄로 알린다 — 나중에 시작 화면으로 돌아왔을 때
+   * 예고 없이 만들어지지 않게. 보관한 음원으로 만들 때(nextSource)는 편집기를 열기 전에 비우므로 알리지 않는다.
    */
-  const [queuedSource, setQueuedSource] = useState<string | null>(null)
-  const openEditor = useCallback((id: string) => { setMessage(null); setSongId(id); setEditorNonce((value) => value + 1); setSettingsOpen(false); setQueuedSource(null) }, [])
+  const [queuedSource, setQueuedSourceState] = useState<string | null>(null)
+  const queuedSourceRef = useRef<string | null>(null)
+  const setQueuedSource = useCallback((path: string | null) => { queuedSourceRef.current = path; setQueuedSourceState(path) }, [])
+  const openEditor = useCallback((id: string) => {
+    setMessage(null); setSongId(id); setEditorNonce((value) => value + 1); setSettingsOpen(false)
+    const dropped = queuedSourceRef.current
+    if (dropped) { setQueuedSource(null); showNotice(droppedSourceNotice(dropped)) }
+  }, [setQueuedSource])
   const opener = useProjectOpen(api, openEditor)
   const busy = createPending || opener.pending || leaving || migrating
-  // StartScreen을 그리는 조건(view.showSongs && api && !songId)과 같을 때만 폴더 단계를 본다 — 시작 화면이 안 보이는데 'loading'에 갇히지 않게.
-  const startVisible = view.showSongs && Boolean(api) && !songId
-  const folderGate: FolderGate = startVisible ? reportedGate : false
+  /**
+   * 폴더 단계를 보는 범위. 편집기가 열려 있거나 처리 엔진이 없으면 막지 않는다(처리 엔진이 없을 때는 기존 대기열 규칙이 보관한다).
+   * 처리 엔진은 있는데 시작 화면이 안 보이면(실행 환경이 아직 ready가 아닌 틈 등) 'loading'으로 본다 — 열기·새로 만들기를
+   * 숨은 편집기로 실행하지 않고, 열기는 보관했다가 시작 화면이 보여 StartScreen이 마운트되고 판정이 끝나면 처리한다.
+   * 이때 StartScreen이 마운트되며 다시 읽으므로 'loading'에 계속 갇히지 않는다(시작 화면이 끝내 안 보이면 열 화면도 없다).
+   */
+  const gateOf = (reported: FolderGate): FolderGate => !api || songId ? false : view.showSongs ? reported : 'loading'
+  const folderGate = gateOf(reportedGate)
   /** 핸들러(오래된 클로저일 수 있음)에서 쓰는 지금의 폴더 단계. */
-  const gateNow = (): FolderGate => startVisible ? reportedGateRef.current : false
+  const gateNow = (): FolderGate => gateOf(reportedGateRef.current)
   // 처리 엔진 준비 전이나 다른 요청 중에 들어온 열기 요청(Finder·시작 인자)은 순서대로 보관했다가 연다.
   const [queuedOpens, setQueuedOpens] = useState<readonly string[]>([])
   useEffect(() => {
@@ -314,7 +332,7 @@ export default function App() {
     requestOpenRef.current(nextQueued)
   }, [nextQueued])
   // 판정 결과가 폴더 정하기면, 판정 중에 보관한 것이 있을 때 한 번 알린다(판정 중에는 조용히 보관만 했으므로).
-  const queuedNotice = queuedOpens.length > 0 ? FOLDER_SETUP_QUEUED : queuedSource !== null ? FOLDER_SETUP_RESUME : null
+  const queuedNotice = queuedOpens.length > 0 ? (queuedSource !== null ? FOLDER_SETUP_QUEUED_WITH_SOURCE : FOLDER_SETUP_QUEUED) : queuedSource !== null ? FOLDER_SETUP_RESUME : null
   const previousGate = useRef<FolderGate>(folderGate)
   useEffect(() => {
     if (previousGate.current === 'loading' && folderGate === 'setup' && queuedNotice) showNotice(queuedNotice)
