@@ -268,7 +268,9 @@ def align_lyrics(
         alignment_report._describe(report, cli=source == "cli")
         aligned = []
     else:
+        aligned, trims = alignment_report.trim_tails(aligned, mono)
         report = alignment_report.analyze(aligned, units, mono, cli=source == "cli")
+        alignment_report.review_blocks(report, aligned, units, mono, trims)
     counts = align.warning_counts([str(w.message) for w in caught])
     inner_counts = getattr(aligner, "warning_counts", {})
     if isinstance(inner_counts, dict):
@@ -649,9 +651,9 @@ def make(
             if aligned is not None:
                 from thebooth import align, alignment_report
 
-                cached_report = alignment_report.analyze(
-                    aligned, units, align._mono16(stems.vocals), cli=True
-                )
+                cached_mono = align._mono16(stems.vocals)
+                aligned, _ = alignment_report.trim_tails(aligned, cached_mono)
+                cached_report = alignment_report.analyze(aligned, units, cached_mono, cli=True)
                 if cached_report.failed_blocks or cached_report.result == "failure":
                     aligned = None
             alignment_cache_hit = aligned is not None

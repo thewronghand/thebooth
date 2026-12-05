@@ -60,6 +60,16 @@ def write(
             for suspect in report.suspects:
                 if suspect.get("reason") == "unstable":
                     stream.write(f"확인 권장: {suspect['block']}번, 길이 0 단어가 절반 이상\n")
+                elif suspect.get("reason") == "stretched":
+                    stream.write(
+                        f"확인 권장: {suspect['block']}번, 늘어진 음절 끝을 "
+                        f"{suspect['trimmed']:.3f}초 줄임\n"
+                    )
+                elif suspect.get("reason") == "quiet":
+                    stream.write(
+                        f"확인 권장: {suspect['block']}번, 보컬이 있는 구간 "
+                        f"{suspect['voiced'] * 100:.0f}%\n"
+                    )
                 else:
                     stream.write(
                         f"확인 권장: {suspect['block']}번, 무음: "

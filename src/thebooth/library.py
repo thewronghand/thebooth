@@ -1736,7 +1736,11 @@ class Library:
             if aligned is not None:
                 from thebooth import align, alignment_report
 
-                report = alignment_report.analyze(aligned, units, align._mono16(stems.vocals))
+                # 이전 버전이 남긴 정렬 캐시도 늘어진 음절 끝을 다시 자른다.
+                cached_mono = align._mono16(stems.vocals)
+                aligned, trims = alignment_report.trim_tails(aligned, cached_mono)
+                report = alignment_report.analyze(aligned, units, cached_mono)
+                alignment_report.review_blocks(report, aligned, units, cached_mono, trims)
                 if report.failed_blocks or report.result == "failure":
                     aligned, report = None, None
             if aligned is None:

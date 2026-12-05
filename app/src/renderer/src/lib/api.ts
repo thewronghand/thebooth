@@ -89,7 +89,9 @@ export interface AlignmentIssues {
   failed_blocks: number[]
   suspects: {
     block: number
-    reason?: 'silence' | 'unstable'
+    reason?: 'silence' | 'unstable' | 'stretched' | 'quiet'
+    trimmed?: number
+    voiced?: number
     silence_start?: number
     silence_end?: number
   }[]
