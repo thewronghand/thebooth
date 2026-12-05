@@ -223,13 +223,6 @@ def _workspace_digest(lib: Library, song: Song) -> str:
     return digest
 
 
-def _ensure_link(lib: Library, song: Song) -> Song:
-    if song.project is None:
-        song.project = ProjectLink(id=uuid.uuid4().hex)
-        lib.save(song)
-    return song
-
-
 def state(lib: Library, song: Song) -> dict[str, Any]:
     """편집기에 보여 줄 프로젝트 상태(파일 위치·저장 안 된 변경)."""
     link = song.project
@@ -243,21 +236,27 @@ def state(lib: Library, song: Song) -> dict[str, Any]:
 
 
 def save(lib: Library, song_id: str, path: Path) -> Song:
-    """작업 공간을 프로젝트 파일로 저장한다. 다른 파일로 저장하면 새 프로젝트가 된다."""
+    """작업 공간을 프로젝트 파일로 저장한다. 다른 파일로 저장하면 새 프로젝트가 된다.
+
+    곡 기록(project 링크)은 .booth 쓰기가 성공한 뒤에만 한 번 저장한다. 실패하면 곡 기록은
+    이전 그대로다(링크 없는 이전 곡이 저장에 실패해도 이전 곡 목록에서 빠지지 않게).
+    """
     check_path(path)
     if not path.parent.is_dir():
         raise ValueError("저장할 폴더가 없습니다.")
     with lib.lock:
-        song = _ensure_link(lib, lib.read(song_id))
-        assert song.project is not None
-        if song.project.path is not None and Path(song.project.path) != path:
-            # 다른 이름으로 저장: 원래 파일은 원래 프로젝트로 남긴다
-            song.project = ProjectLink(id=uuid.uuid4().hex)
+        song = lib.read(song_id)
+        link = song.project
+        if link is None or (link.path is not None and Path(link.path) != path):
+            # 처음 저장하거나 다른 이름으로 저장: 새 프로젝트(원래 파일은 원래 프로젝트로 남긴다)
+            link = ProjectLink(id=uuid.uuid4().hex)
+        # payload에는 project id만 쓴다. 디스크의 곡 기록은 아래 lib.save 전까지 바뀌지 않는다.
+        song.project = ProjectLink(id=link.id)
         payload = _payload(lib, song)
         digest = _digest(payload)
         payload["saved_at"] = datetime.now(UTC).isoformat()
         _write_json(path, json.dumps(payload, ensure_ascii=False, indent=2))
-        song.project = ProjectLink(id=song.project.id, path=str(path), saved_digest=digest)
+        song.project = ProjectLink(id=link.id, path=str(path), saved_digest=digest)
         lib.save(song)
         return song
 
@@ -458,7 +457,10 @@ def open_file(
             stale = existing.id
     result = _restore(lib, project, path, digest, relink)
     if stale is not None:
-        # 원곡이 다른 작업 공간은 새 작업 공간을 만든 뒤에 이 파일과 끊는다
+        # 원곡이 다른 작업 공간은 새 작업 공간을 만든 뒤에 이 파일과 끊는다.
+        # 제약: 끊긴 작업 공간(새 project id, path 없음)은 내용은 남지만
+        # 최근 목록에도 /projects/legacy(링크 없는 곡만)에도 나오지 않아 UI로 다시 열 수 없다.
+        # 정리·복구 목록은 4단계(파일 연결·복구·정리)에서 다룬다.
         with lib.lock:
             try:
                 old = lib.read(stale)
@@ -519,33 +521,71 @@ def _restore(
     return OpenResult(song_id=song_id, restored=True)
 
 
+_ALREADY_MIGRATED = "이미 프로젝트 파일로 옮긴 곡입니다."
+
+
 def export_legacy(lib: Library, song_id: str, directory: Path) -> Path:
-    """예전 보관함 곡을 프로젝트 파일로 꺼낸다. 원곡 사본도 파일 옆에 둔다."""
+    """예전 보관함 곡을 프로젝트 파일로 꺼낸다. 원곡 사본도 파일 옆에 둔다.
+
+    모두 성공해야 곡 기록(project 링크·origin_path)을 바꾼다. 중간에 실패하면 곡 기록은
+    그대로이고(이전 곡 목록에 남는다), 이번 시도에서 만든 원곡 사본·임시 파일·.booth는 지운다.
+    이미 있던 파일은 건드리지 않는다.
+    """
     if not directory.is_absolute() or not directory.is_dir():
         raise ValueError("저장할 폴더가 없습니다.")
     with lib.lock:
-        song = _ensure_link(lib, lib.read(song_id))
+        song = lib.read(song_id)
+    if song.project is not None:
+        raise ValueError(_ALREADY_MIGRATED)
     base = _available_base(directory, song)
-    target = directory / (base + SUFFIX)
-    if song.source is not None:
-        origin = lib.folder(song.id) / song.source.filename
-        suffix = Path(song.source.original_name).suffix or Path(song.source.filename).suffix
-        copy = directory / f"{base} 원곡{suffix.lower()}"
-        fd, tmp_name = tempfile.mkstemp(prefix=".booth-", dir=directory)
-        os.close(fd)
-        try:
-            shutil.copyfile(origin, tmp_name)
-            if cache.file_sha256(Path(tmp_name)) != song.source.sha256:
-                raise ValueError("보관된 원곡이 변경되어 옮길 수 없습니다.")
-            os.replace(tmp_name, copy)
-        finally:
-            Path(tmp_name).unlink(missing_ok=True)
+    target = check_path(directory / (base + SUFFIX))
+    created: list[Path] = []
+    try:
+        if song.source is not None:
+            origin = lib.folder(song.id) / song.source.filename
+            suffix = Path(song.source.original_name).suffix or Path(song.source.filename).suffix
+            copy = directory / f"{base} 원곡{suffix.lower()}"
+            fd, tmp_name = tempfile.mkstemp(prefix=".booth-", dir=directory)
+            os.close(fd)
+            try:
+                shutil.copyfile(origin, tmp_name)
+                if cache.file_sha256(Path(tmp_name)) != song.source.sha256:
+                    raise ValueError("보관된 원곡이 변경되어 옮길 수 없습니다.")
+                if copy.exists():
+                    raise ValueError("원곡 사본을 둘 이름이 이미 있습니다. 다시 시도해 주세요.")
+                os.replace(tmp_name, copy)
+                created.append(copy)
+            finally:
+                Path(tmp_name).unlink(missing_ok=True)
         with lib.lock:
-            song = lib.read(song_id)
-            assert song.source is not None
-            song.source.origin_path = str(copy)
-            lib.save(song)
-    save(lib, song_id, target)
+            # 복사하는 동안 바뀐 기록(제목 등)을 반영하되 원곡이 바뀌었으면 멈춘다.
+            current = lib.read(song_id)
+            if current.project is not None:
+                # 복사하는 동안 편집기에서 저장되는 등으로 이미 프로젝트 파일에 연결됐다.
+                raise ValueError(_ALREADY_MIGRATED)
+            if (current.source is None) != (song.source is None) or (
+                current.source is not None
+                and song.source is not None
+                and current.source.sha256 != song.source.sha256
+            ):
+                raise ValueError("옮기는 중에 원곡이 바뀌었습니다. 다시 시도해 주세요.")
+            if current.source is not None:
+                current.source.origin_path = str(created[0])
+            link = ProjectLink(id=uuid.uuid4().hex)
+            current.project = ProjectLink(id=link.id)
+            payload = _payload(lib, current)
+            digest = _digest(payload)
+            payload["saved_at"] = datetime.now(UTC).isoformat()
+            if target.exists():
+                raise ValueError("프로젝트 파일 이름이 이미 있습니다. 다시 시도해 주세요.")
+            _write_json(target, json.dumps(payload, ensure_ascii=False, indent=2))
+            created.append(target)
+            current.project = ProjectLink(id=link.id, path=str(target), saved_digest=digest)
+            lib.save(current)
+    except BaseException:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
     return target
 
 

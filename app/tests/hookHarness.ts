@@ -98,6 +98,9 @@ export function useEffect(effect: () => Cleanup, deps?: readonly unknown[]): voi
   })
 }
 
+/** 하네스에는 레이아웃 단계가 없어 useEffect와 같은 시점에 실행한다. */
+export const useLayoutEffect = useEffect
+
 export function useSyncExternalStore(subscribe: (listener: () => void) => () => void, getSnapshot: () => unknown): unknown {
   const [, setVersion] = useState(0)
   useEffect(() => subscribe(() => setVersion((version) => version + 1)), [subscribe])

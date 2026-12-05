@@ -1,4 +1,4 @@
-import type { ExportDefaults, ExportSettings, Gender, JobSnapshot, Model, Song, SongSummary, Variant, VideoBackground } from '@/lib/api'
+import type { ExportDefaults, ExportSettings, Gender, Model, Song, SongSummary, Variant, VideoBackground } from '@/lib/api'
 
 export function unresolvedAlignmentCount(song: SongSummary): number {
   const issues = song.alignment_issues
@@ -60,8 +60,8 @@ export function exportRequest(form: ExportSettings): ExportSettings {
 }
 
 export function selectedBackground(form: ExportSettings, song: Song): VideoBackground {
-  if (!song.source.video && form.background === 'source') return song.background ? 'image' : 'solid'
-  return form.background ?? (song.source.video ? 'source' : song.background ? 'image' : 'solid')
+  if (!song.source?.video && form.background === 'source') return song.background ? 'image' : 'solid'
+  return form.background ?? (song.source?.video ? 'source' : song.background ? 'image' : 'solid')
 }
 
 function hasSongDetails(song: SongSummary): song is Song {
@@ -104,28 +104,13 @@ export function exportProblem(song: SongSummary, form: ExportSettings, models: M
     const reason = mp4Reason(song, models, form.lyrics !== false)
     if (reason) return reason
     if (hasSongDetails(song)) {
-      if (form.background === 'source' && !song.source.video) return '원본 영상 배경은 영상 원본 곡에서만 선택할 수 있습니다.'
+      if (form.background === 'source' && !song.source?.video) return '원본 영상 배경은 영상 원본 곡에서만 선택할 수 있습니다.'
       if (selectedBackground(form, song) === 'image' && !song.background) return '배경 이미지를 먼저 선택해 주세요.'
     }
   }
   if (!form.variants.length || form.variants.length > 12) return '키를 1개 이상 선택해 주세요.'
   if (!form.output_dir) return '저장 폴더를 선택해 주세요.'
   return null
-}
-
-export function songStatus(song: SongSummary, snapshot: JobSnapshot | null): string {
-  if (song.unreadable) return '읽을 수 없는 곡'
-  const active = snapshot && snapshot.id === song.job?.job_id ? snapshot : null
-  if (song.job && !active) return song.job.status === 'queued' ? '대기 중' : song.job.kind === 'export' ? '내보내는 중' : '만드는 중'
-  if (song.job && active?.status === 'queued') return '대기 중'
-  if (song.job && active?.status === 'running') {
-    const percent = active.progress === null ? '' : ` ${Math.round(active.progress * 100)}%`
-    return `${song.job.kind === 'export' ? '내보내는 중' : '만드는 중'}${percent}`
-  }
-  const steps = [song.status.separation, song.status.notes, ...(song.has_lyrics ? [song.status.alignment] : [])]
-  if (steps.every((step) => step === 'ready')) return '만들기 완료'
-  if (steps.every((step) => step === 'none')) return '만들기 전'
-  return '다시 만들기 필요'
 }
 
 export function currentJobId(song: Song, requested: string | null): string | null {

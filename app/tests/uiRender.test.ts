@@ -16,7 +16,7 @@ const electronPath: unknown = createRequire(import.meta.url)('electron')
 const supported = ['darwin', 'win32'].includes(process.platform) && typeof electronPath === 'string' && existsSync(electronPath)
 
 describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () => {
-  it('곡 목록을 클릭해 정렬하고 링크의 색과 동작을 유지한다', async () => {
+  it('시작 화면 최근 목록을 그리고 없는 파일은 흐리게 보이며 목록에서 뺄 수 있다', async () => {
     const temporary = await mkdtemp(join(tmpdir(), 'thebooth-ui-test-'))
     const server = await createServer({
       configFile: false, root: process.cwd(), cacheDir: join(temporary, 'vite'), logLevel: 'silent',
@@ -46,21 +46,14 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
       expect(payload).not.toHaveProperty('error')
       expect(payload).toHaveProperty('result')
       if (typeof payload !== 'object' || payload === null || !('result' in payload)) throw new Error('테스트 결과가 없습니다.')
-      const result = payload.result as { initial: string[]; titleAsc: string[]; titleDesc: string[]; overflow: number; iconOverflow: number; modalCenterError: number; labels: string[]; titles: (string | null)[]; openedAfterEnter: string[]; openedAfterExport: string[]; openedAfterDelete: string[]; opened: string[]; deleted: string[]; modalTitle: boolean; afterEscape: boolean; afterBackdrop: boolean; back: boolean; keptLyrics: boolean; seenKeys: string[]; escaped: boolean }
-      expect(result.initial).toEqual(['가 2', '가 10', '다', '나', '라'])
-      expect(result.titleAsc).toEqual(['가 2', '가 10', '나', '다', '라'])
-      expect(result.titleDesc).toEqual(['라', '다', '나', '가 10', '가 2'])
+      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; afterEscape: boolean; afterBackdrop: boolean; back: boolean; keptLyrics: boolean; seenKeys: string[]; escaped: boolean }
+      expect(result.opacity).toEqual(['1', '0.5'])
+      expect(result.removeOpacity).toEqual(['1', '1'])
       expect(result.overflow).toBeLessThanOrEqual(1)
-      expect(result.iconOverflow).toBeLessThanOrEqual(1)
+      expect(result.openedMissing).toEqual([])
+      expect(result.opened).toEqual(['/Users/me/노래/아주 긴 이름의 프로젝트 폴더/그 아래 폴더/가 2.booth'])
+      expect(result.removed).toEqual(['/Users/me/옛 폴더/없는 곡.booth'])
       expect(result.modalCenterError).toBeLessThanOrEqual(1)
-      expect(result.labels).toEqual(['‘가 2’ 내보내기', '‘가 2’ 삭제'])
-      expect(result.titles).toEqual([null, null])
-      expect(result.openedAfterEnter).toEqual([])
-      expect(result.openedAfterExport).toEqual([])
-      expect(result.openedAfterDelete).toEqual([])
-      expect(result.opened).toEqual(['later'])
-      expect(result.deleted).toEqual([])
-      expect(result.modalTitle).toBe(true)
       expect(result.afterEscape).toBe(true)
       expect(result.afterBackdrop).toBe(true)
       expect(result.back).toBe(true)

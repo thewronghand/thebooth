@@ -602,7 +602,16 @@ def create_app(
 
     @app.get("/projects/legacy")
     def legacy_songs() -> list[dict[str, Any]]:
-        """프로젝트 파일이 생기기 전에 보관함에 만든 곡."""
+        """프로젝트 파일이 생기기 전에 보관함에 만든 곡.
+
+        제약: project 링크가 있는데 .booth가 없는 작업 공간은 여기에도 최근 목록에도
+        나오지 않아 UI로 다시 갈 수 없다.
+        - 새로 만들기(링크 path 없음) 후 떠날 때 "저장 안 함"을 고른 작업 공간
+        - 열기 use_file(원곡이 다름)로 파일과 연결이 끊긴 기존 작업 공간
+          (새 project id, path 없음)
+        이 목록은 "옮길 이전 곡"만 보여 주므로 이들을 섞지 않는다.
+        남은 작업 공간의 정리(복구 목록·삭제)는 4단계(파일 연결·복구·정리)에서 한다.
+        """
         return [
             item
             for item in song_library.list()
@@ -615,15 +624,18 @@ def create_app(
             with song_library.lock:
                 no_active_job(body.song_id)
             path = project.export_legacy(song_library, body.song_id, body.directory)
-            song = song_library.read(body.song_id)
-            touch_recent(path, song)
-            return {"path": str(path)}
-        except JobConflict as exc:
-            return _error(str(exc), 409)
+        except JobConflict:
+            return _error("작업이 끝난 뒤에 옮길 수 있습니다.", 409)
         except library.SongNotFound as exc:
             return _error(str(exc), 404)
         except (ValueError, OSError) as exc:
             return _error(str(exc), 400)
+        # 옮기기는 끝났다. 최근 목록 기록 같은 부가 단계가 실패해도 실패로 세지 않게 로그만 남긴다.
+        try:
+            touch_recent(path, song_library.read(body.song_id))
+        except Exception as exc:  # 성공한 옮기기를 뒤집지 않는다
+            print(f"옮긴 곡 최근 목록 기록 실패: {type(exc).__name__}", file=sys.stderr, flush=True)
+        return {"path": str(path)}
 
     @app.get("/songs")
     def list_songs() -> list[dict[str, Any]]:

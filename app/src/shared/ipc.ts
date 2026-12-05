@@ -13,6 +13,9 @@ export type RuntimeState =
   | { status: 'failed'; message: string; logs: string[]; variant?: RuntimeVariant }
   | { status: 'cancelled'; variant?: RuntimeVariant }
 
+/** project:open-dialog가 .booth가 아닌 파일을 거부할 때의 오류 문구. 렌더러는 이 문구로 거부를 알아본다. */
+export const NOT_BOOTH_FILE_MESSAGE = '.booth 파일만 열 수 있습니다.'
+
 export interface FileFilter {
   name: string
   extensions: string[]
@@ -21,6 +24,44 @@ export interface FileFilter {
 export interface OpenFileOptions {
   title: string
   filters: FileFilter[]
+}
+
+/**
+ * 파일 메뉴(단축키 포함)에서 렌더러로 보내는 명령.
+ * 'close'(Cmd/Ctrl+W)는 창 닫기가 아니라 프로젝트 닫기다. 열린 프로젝트가 없을 때 창을 닫을지는 렌더러가 정한다.
+ */
+export type ProjectMenuCommand = 'new' | 'open' | 'save' | 'save-as' | 'close'
+/** 'close'는 창 닫기, 'quit'은 앱 종료(Cmd+Q 등). */
+export type CloseReason = 'close' | 'quit'
+export type ProjectCommand =
+  | { type: ProjectMenuCommand }
+  /**
+   * 저장 안 된 변경이 있어 닫기·종료를 멈췄다. 확인 후 저장(또는 저장 안 함)이면 proceedClose(), 취소면 cancelClose()를 부른다.
+   * 저장 완료로 dirty:false를 먼저 알려도 proceedClose()하면 닫힌다. 답을 기다리는 중에 닫기·종료가 다시 들어오면
+   * 렌더러에 다시 보내지 않고 메인이 네이티브 확인 창을 띄운다(렌더러가 멈춰도 닫을 수 있게). 닫기 대기 중 종료가 오면 종료로 올린다.
+   */
+  | { type: 'close-request'; reason: CloseReason }
+  /** 시작 인자·Finder 등에서 .booth 파일 열기를 요청했다. */
+  | { type: 'open-path'; path: string }
+
+/** 렌더러가 메인에 알리는 열린 프로젝트 상태. 열린 프로젝트가 없으면 null을 보낸다. */
+export interface ProjectWindowState {
+  /** 저장된 .booth 절대 경로. 아직 저장한 적 없으면 null. */
+  path: string | null
+  /** 경로가 없을 때 창 제목에 쓸 이름(없으면 "제목 없음"). */
+  title: string | null
+  /** 프로젝트 파일 기준 저장 안 된 변경. 창 제목 •·macOS 문서 편집 표시에 쓴다. */
+  dirty: boolean
+  /**
+   * 편집기 안에 아직 서버에 반영하지 않은 편집(타이밍·가사)이 있는지. 창 표시는 바꾸지 않고
+   * 창 닫기·종료 가로채기에만 쓴다(dirty || unsaved면 가로챈다). 없으면 false.
+   */
+  unsaved?: boolean
+}
+
+export interface SaveProjectOptions {
+  /** 확장자 없는 기본 이름. 예: "<제목> - <가수>". 금지 문자는 메인이 바꾼다. */
+  defaultName: string
 }
 
 export interface TheboothApi {
@@ -40,4 +81,33 @@ export interface TheboothApi {
   showInFolder(path: string): Promise<void>
   showAlignmentLog(path: string): Promise<void>
   pathForFile(file: File): string
+  /** .booth 열기 대화상자. 취소면 null. */
+  openProjectDialog(): Promise<string | null>
+  /** .booth 저장 대화상자. 기본 폴더 문서/thebooth(없으면 문서). 확장자를 보장한 경로, 취소면 null. */
+  saveProjectDialog(options: SaveProjectOptions): Promise<string | null>
+  /** 이전 곡 옮기기의 기본 저장 폴더(문서/thebooth). 아직 없을 수 있다. */
+  defaultProjectFolder(): Promise<string>
+  /**
+   * 옮기기 직전 저장 폴더를 확인한다. 기본 폴더(문서/thebooth)면 없을 때 만들고, 그 밖의 폴더는 있어야 한다.
+   * 쓸 수 있는 폴더 경로를 돌려준다.
+   */
+  prepareProjectFolder(path: string): Promise<string>
+  /**
+   * 이전 곡을 옮기는 중인지 알린다. true인 동안 메인은 창 닫기·앱 종료를 가로채 네이티브 확인을 띄운다.
+   * 창 제목·문서 편집 표시는 바꾸지 않는다.
+   */
+  setMigrating(running: boolean): Promise<void>
+  /** 창 제목·저장 안 됨 표시를 갱신하고 닫기 가로채기의 dirty 상태를 맞춘다. */
+  setProjectWindow(state: ProjectWindowState | null): Promise<void>
+  /** Dock·점프 목록 최근 항목에 등록한다. 앱 안 최근 목록(recent.json)은 사이드카가 정본이다. */
+  addRecentProject(path: string): Promise<void>
+  /** 창을 닫는다. 창 닫기와 같은 가드('close')를 거친다. 열린 프로젝트가 없을 때 Cmd/Ctrl+W에 쓴다. */
+  closeWindow(): Promise<void>
+  /** close-request를 받은 뒤 닫기(또는 종료)를 진행한다. */
+  proceedClose(): Promise<void>
+  /** close-request를 받은 뒤 사용자가 취소했다. 기다리던 요청을 비운다. */
+  cancelClose(): Promise<void>
+  onProjectCommand(callback: (command: ProjectCommand) => void): () => void
+  /** 명령 구독 준비가 끝났음을 알린다. 그 전에 온 열기 요청이 이때 전달된다. */
+  projectReady(): Promise<void>
 }

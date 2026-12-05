@@ -1,5 +1,5 @@
 import { Button, Modal, Tabs } from '@thewrong/ui'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useConfirm } from '@/components/useConfirm'
 import { AlignmentNotice } from '@/features/songs/AlignmentNotice'
 import { BoxOpacityInput } from '@/features/songs/BoxOpacityInput'
@@ -18,6 +18,8 @@ import { SubtitleFontCache } from './subtitleRenderer'
 import { Mixer } from './Mixer'
 import { useMixer } from './useMixer'
 import { SeekBar } from './SeekBar'
+import type { LeaveDecision, LeaveGuardRegistration, LeaveReason, RegisterLeaveGuard } from './leaveGuards'
+import { ProjectFileLabel, type ProjectStatus } from './projectSave'
 import { PanelSeparator } from './PanelSeparator'
 import { clamp, INSPECTOR_DEFAULT, INSPECTOR_MIN, inspectorMax, layoutStorage, readLayout, timelineDefault, timelineMax, timelineMin, writeLayout, type PanelLayout } from './panelLayout'
 
@@ -44,6 +46,13 @@ interface Props {
   focusLyricsToken?: number
   /** 만들기 Modal의 맛보기가 편집기 재생 위치를 읽고 믹서를 멈추는 통로. */
   onTasteBridge?: (bridge: TasteBridge) => void
+  /**
+   * 편집기를 떠나기 전 확인 체인에 저장 안 한 타이밍 확인을 등록한다. 등록하면 "← 시작 화면"은 확인 없이 onBack을 부르고
+   * 확인은 체인(App의 떠나기 요청)이 한다. 등록하지 않으면 예전처럼 이 화면이 직접 확인한다.
+   */
+  registerLeaveGuard?: RegisterLeaveGuard
+  /** .booth 저장 상태. 제목 옆에 •(저장 안 된 변경)와 파일 이름을 보인다. */
+  project?: ProjectStatus
 }
 
 export interface TasteBridge { position: number; duration: number; pause: () => void }
@@ -95,31 +104,49 @@ function typingTarget(target: EventTarget | null): boolean {
   return Boolean(element && (element.isContentEditable === true || (typeof element.tagName === 'string' && ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName))))
 }
 
-function TimeInput({ label, value, disabled, onCommit }: { label: string; value: number; disabled: boolean; onCommit: (value: number) => boolean }) {
+/** 입력란이 반영 전 값(원래 값과 다른 draft)을 들고 있는지 알린다. 언마운트하면 false로 돌린다. */
+type EditingReporter = (key: string, editing: boolean) => void
+/**
+ * 입력란 상태를 편집기에 알린다.
+ * - editing: 반영 전 초안이 있는지(렌더 후 effect로 알림 → unsaved).
+ * - invalid: 커밋(blur)에 실패해 초안이 남았는지. 떠나기 체인 settle이 blur 직후 바로 읽어야 하므로 커밋 안에서 동기로 알린다.
+ * 언마운트되면 둘 다 false로 알린다.
+ */
+function useEditingReport(editKey: string | undefined, editing: boolean, onEditing: EditingReporter | undefined, onInvalid: EditingReporter | undefined): (invalid: boolean) => void {
+  useEffect(() => { if (editKey) onEditing?.(editKey, editing) }, [editKey, editing, onEditing])
+  useEffect(() => () => { if (editKey) { onEditing?.(editKey, false); onInvalid?.(editKey, false) } }, [editKey, onEditing, onInvalid])
+  return (invalid) => { if (editKey) onInvalid?.(editKey, invalid) }
+}
+
+function TimeInput({ label, value, disabled, onCommit, editKey, onEditing, onInvalid }: { label: string; value: number; disabled: boolean; onCommit: (value: number) => boolean; editKey?: string; onEditing?: EditingReporter; onInvalid?: EditingReporter }) {
   const [text, setText] = useState<string | null>(null)
   const [error, setError] = useState<'format' | 'range' | null>(null)
+  const reportInvalid = useEditingReport(editKey, text !== null && text !== formatTime(value), onEditing, onInvalid)
   function commit(): void {
     if (text === null) return
     const parsed = parseTime(text)
-    if (parsed === null) { setError('format'); return }
-    if (!onCommit(parsed)) { setError('range'); return }
-    setText(null); setError(null)
+    if (parsed === null) { setError('format'); reportInvalid(true); return }
+    if (!onCommit(parsed)) { setError('range'); reportInvalid(true); return }
+    setText(null); setError(null); reportInvalid(false)
   }
-  return <label className="block text-sm font-semibold">{label}<input aria-label={label} aria-invalid={Boolean(error)} disabled={disabled} className="mt-1 w-full rounded border border-slate-300 px-2 py-1 font-normal" value={text ?? formatTime(value)} onChange={(event) => setText(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />{error && <span className="block text-xs text-rose-700">{error === 'format' ? '시각을 분:초 또는 초 형식으로 입력해 주세요.' : '곡 범위 안에서 글자마다 20ms 이상이어야 합니다.'}</span>}</label>
+  // 고쳐 쓰는 중이면 실패(invalid) 알림을 내린다. 다시 blur(커밋)할 때 판정한다. 화면의 오류 문구는 그대로 둔다.
+  return <label className="block text-sm font-semibold">{label}<input aria-label={label} aria-invalid={Boolean(error)} disabled={disabled} className="mt-1 w-full rounded border border-slate-300 px-2 py-1 font-normal" value={text ?? formatTime(value)} onChange={(event) => { setText(event.target.value); reportInvalid(false) }} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />{error && <span className="block text-xs text-rose-700">{error === 'format' ? '시각을 분:초 또는 초 형식으로 입력해 주세요.' : '곡 범위 안에서 글자마다 20ms 이상이어야 합니다.'}</span>}</label>
 }
 
-function SecondsInput({ label, value, min, max, disabled, onCommit }: { label: string; value: number; min: number; max: number; disabled: boolean; onCommit: (value: number) => boolean }) {
+function SecondsInput({ label, value, min, max, disabled, onCommit, editKey, onEditing, onInvalid }: { label: string; value: number; min: number; max: number; disabled: boolean; onCommit: (value: number) => boolean; editKey?: string; onEditing?: EditingReporter; onInvalid?: EditingReporter }) {
   const [draft, setDraft] = useState<string | null>(null)
+  const reportInvalid = useEditingReport(editKey, draft !== null && draft !== String(value), onEditing, onInvalid)
   function commit(): void {
     if (draft === null || disabled) return
     const number = Number(draft)
-    if (draft.trim() && Number.isFinite(number) && number >= min && number <= max && !onCommit(number)) return
-    setDraft(null)
+    // 범위 밖·형식 오류는 원래 값으로 되돌린다. 반영(onCommit)에 실패하면 초안이 남는다.
+    if (draft.trim() && Number.isFinite(number) && number >= min && number <= max && !onCommit(number)) { reportInvalid(true); return }
+    setDraft(null); reportInvalid(false)
   }
-  return <input aria-label={label} type="number" min={min} max={max} step="0.5" disabled={disabled} className="w-20 rounded border p-1" value={draft ?? String(value)} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
+  return <input aria-label={label} type="number" min={min} max={max} step="0.5" disabled={disabled} className="w-20 rounded border p-1" value={draft ?? String(value)} onChange={(event) => { setDraft(event.target.value); reportInvalid(false) }} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
 }
 
-export function EditorScreen({ api, song, visible, busy, makeOpen = false, exportOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken, onTasteBridge }: Props) {
+export function EditorScreen({ api, song, visible, busy, makeOpen = false, exportOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken, onTasteBridge, registerLeaveGuard, project }: Props) {
   const [rows, setRows] = useState<TimingBlock[]>([])
   const [waveform, setWaveform] = useState<Waveform | null>(null)
   const [drafts, setDraftState] = useState<Drafts>({})
@@ -134,6 +161,17 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [screen, setScreen] = useState(() => initialMonitorSettings(song))
   const [fontCache] = useState(() => new SubtitleFontCache())
   const [opacityDraft, setOpacityDraft] = useState(() => String(initialMonitorSettings(song).boxOpacity))
+  // 반영 전 값을 들고 있는 하위 입력란(시각·초 입력). key로 구분한다.
+  const [editingInputs, setEditingInputs] = useState<ReadonlySet<string>>(() => new Set())
+  const markEditing = useCallback<EditingReporter>((key, editing) => setEditingInputs((current) => {
+    if (current.has(key) === editing) return current
+    const next = new Set(current)
+    if (editing) next.add(key); else next.delete(key)
+    return next
+  }), [])
+  // 커밋에 실패해 초안이 남은 하위 입력란(시각·초 입력). settle이 blur 직후 읽으므로 ref로 둔다.
+  const invalidInputs = useRef(new Set<string>())
+  const markInvalid = useCallback<EditingReporter>((key, invalid) => { if (invalid) invalidInputs.current.add(key); else invalidInputs.current.delete(key) }, [])
   const [screenError, setScreenError] = useState<string | null>(null)
   const [screenPending, setScreenPending] = useState(false)
   const [backgroundRevision, setBackgroundRevision] = useState(0)
@@ -191,6 +229,17 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const monitorOpen = monitorFits && (monitorOverride ?? true)
   const drawerMode = narrow || !monitorOpen
   const dirtyCount = Object.keys(drafts).length
+  const pendingWrites = useRef(new Set<Promise<boolean>>())
+  // settleWrites가 쓰기 응답이 반영된 커밋을 기다릴 때 쓴다(nextCommit).
+  const [commitTick, setCommitTick] = useState(0)
+  const commitWaiters = useRef<(() => void)[]>([])
+  useEffect(() => { for (const resolve of commitWaiters.current.splice(0)) resolve() }, [commitTick])
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    const waiters = commitWaiters.current
+    return () => { mounted.current = false; for (const resolve of waiters.splice(0)) resolve() }
+  }, [])
   const timingKey = JSON.stringify([song.id, song.lyrics_revision, song.status.alignment, reloadKey])
   const waveKey = JSON.stringify([song.id, song.status.separation])
   const timingStatus = timingLoad?.key === timingKey && timingLoad.api === api ? timingLoad.status : 'loading'
@@ -231,12 +280,12 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   useEffect(() => {
     if (proxyCycle.current !== workCycle) { proxyCycle.current = workCycle; proxyAttempted.current = false; retryAfterWork.current = true }
     if (song.job?.kind === 'proxy') { proxyAttempted.current = true; retryAfterWork.current = false; return }
-    if (!visible || !song.source.video || song.status.separation !== 'ready' || song.preview_video === 'ready' || busy || makeOpen || song.job || proxyAttempted.current || !onStartProxy) return
+    if (!visible || !song.source?.video || song.status.separation !== 'ready' || song.preview_video === 'ready' || busy || makeOpen || song.job || proxyAttempted.current || !onStartProxy) return
     if (song.last_proxy_job?.status === 'failed' && !retryAfterWork.current) return
     proxyAttempted.current = true
     retryAfterWork.current = false
     void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) })
-  }, [visible, busy, makeOpen, workCycle, song.source.video, song.status.separation, song.preview_video, song.job, song.last_proxy_job, onStartProxy])
+  }, [visible, busy, makeOpen, workCycle, song.source?.video, song.status.separation, song.preview_video, song.job, song.last_proxy_job, onStartProxy])
   useEffect(() => {
     if (!drawerMode || !drawer) return
     drawerRef.current?.focus()
@@ -351,13 +400,29 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     else if (block.modified) next[block.index] = null
     record(next, null)
   }
-  async function back(): Promise<void> {
-    if (!visible || request.current || saveRequest.current) return
+  /**
+   * 떠나도 되는지 묻는다(부수효과 없음). 재생 멈춤은 체인이 모두 승인한 뒤 onLeave에서 한다.
+   * 저장 안 한 타이밍과 가사 편집 창의 저장 안 한 가사를 함께 묻는다. 창 닫기·종료(close)면 "닫기"로 말한다.
+   */
+  async function confirmLeave(reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
+    if (saveRequest.current) return { blocked: '타이밍을 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.' }
+    // 다른 확인 창이 이미 떠 있으면(request) 그 창이 화면에 보이므로 안내 없이 막는다(빈 blocked).
+    // 사용자 취소(false)와 구분해야 창 닫기에서 메인 대기가 남아 다음 닫기가 네이티브 강제 닫기 확인으로 간다.
+    if (request.current) return { blocked: '' }
+    const timing = dirtyCount > 0
+    const lyrics = lyricsOpen && lyricsDirty
+    if (!timing && !lyrics) return true
     request.current = true
     try {
-      if (dirtyCount && !await confirm({ title: '편집기 닫기', message: '저장하지 않은 타이밍을 버리고 목록으로 돌아갈까요?', action: '버리고 이동' })) return
-      mixer.pause(); onBack()
+      const what = timing && lyrics ? '타이밍과 가사를' : timing ? '타이밍을' : '가사를'
+      const close = reason === 'close'
+      return await confirm({ title: '편집기 닫기', message: `저장하지 않은 ${what} 버리고 ${close ? '닫을까요?' : '이동할까요?'}`, action: close ? '버리고 닫기' : '버리고 이동' })
     } finally { request.current = false }
+  }
+  async function back(): Promise<void> {
+    if (!visible || request.current || saveRequest.current) return
+    if (registerLeaveGuard) { onBack(); return }
+    if (await confirmLeave() === true) { mixer.pause(); onBack() }
   }
   async function openAction(action: 'make' | 'export'): Promise<void> {
     if (!visible || mixer.guideSaving || screenRequest.current || titleRequest.current || (busy && !(action === 'export' && song.job?.kind === 'export')) || request.current || saveRequest.current) return
@@ -367,25 +432,62 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       if (action === 'export') onOpenExport?.(); else onOpenMake?.()
     } finally { request.current = false }
   }
-  async function saveTitle(): Promise<void> {
-    if (titleCancelled.current) { titleCancelled.current = false; return }
+  /**
+   * onBlur로 시작한 설정 저장(제목·가수·화면 설정)을 기록한다. .booth 저장 직전 flush가 이 저장이 끝날 때까지 기다린다.
+   * 값은 반영했거나 반영할 것이 없으면 true, 반영하지 못했으면 false.
+   */
+  function trackWrite(write: Promise<boolean>): Promise<boolean> {
+    pendingWrites.current.add(write)
+    void write.finally(() => { pendingWrites.current.delete(write) })
+    return write
+  }
+  /** 다음 커밋(이번 렌더가 화면·부모 상태에 반영되고 effect까지 돈 뒤)을 기다린다. 언마운트되면 바로 풀린다. */
+  function nextCommit(): Promise<void> {
+    // 언마운트 뒤에는 커밋이 다시 오지 않으므로 바로 끝낸다.
+    if (!mounted.current) return Promise.resolve()
+    return new Promise((resolve) => { commitWaiters.current.push(resolve); setCommitTick((value) => value + 1) })
+  }
+  /**
+   * 진행 중인 onBlur 쓰기(제목·가수·화면 설정)가 끝나고 그 응답(onSaved → 곡 상태)이 반영될 때까지 기다린다.
+   * 떠나기 체인 시작(settle)과 .booth 저장 직전(flushForProjectSave)이 같이 쓴다. 모두 반영했으면(또는 쓸 것이 없으면) true.
+   * 응답이 상태에 반영된 뒤 진행해야 떠나기 확인이 바뀐 저장 상태(dirty)를 보고 묻는다.
+   */
+  async function settleWrites(): Promise<boolean> {
+    const writes = [...pendingWrites.current]
+    if (writes.length === 0) return true
+    const results = await Promise.all(writes)
+    await nextCommit()
+    return !results.includes(false)
+  }
+  /**
+   * 체인 settle용: 반영하지 못했으면 안내 문구. 체인이 먼저 blur했으므로 포커스 중이던 시각·초 입력란의 커밋 결과도
+   * invalidInputs에 들어와 있다. 잘못 입력해 남은 초안이 있으면 떠나면 사라지므로 막는다.
+   */
+  async function settleForChain(): Promise<string | null> {
+    const notes: string[] = []
+    if (!await settleWrites()) notes.push('제목·가수·화면 설정 수정을 저장하지 못했어요.')
+    if (invalidInputs.current.size > 0) notes.push('잘못 입력했거나 반영하지 못한 시각·초 값이 있어요.')
+    return notes.length > 0 ? notes.join(' ') : null
+  }
+  async function saveTitle(): Promise<boolean> {
+    if (titleCancelled.current) { titleCancelled.current = false; return true }
     const value = title.trim()
-    if (!value) { setTitleError('곡 제목은 비워 둘 수 없습니다.'); return }
-    if (value === song.title) { setTitleEditing(false); setTitleError(null); return }
-    if (titleRequest.current || screenRequest.current) { setTitleError('설정 저장이 끝난 뒤 다시 시도해 주세요.'); return }
+    if (!value) { setTitleError('곡 제목은 비워 둘 수 없습니다.'); return false }
+    if (value === song.title) { setTitleEditing(false); setTitleError(null); return true }
+    if (titleRequest.current || screenRequest.current) { setTitleError('설정 저장이 끝난 뒤 다시 시도해 주세요.'); return false }
     titleRequest.current = true; setTitlePending(true)
-    try { onSaved(await api.updateSong(song.id, { title: value })); setTitleEditing(false); setTitleError(null) }
-    catch (reason) { setTitleError(errorMessage(reason, '제목을 저장하지 못했습니다.')) }
+    try { onSaved(await api.updateSong(song.id, { title: value })); setTitleEditing(false); setTitleError(null); return true }
+    catch (reason) { setTitleError(errorMessage(reason, '제목을 저장하지 못했습니다.')); return false }
     finally { titleRequest.current = false; setTitlePending(false) }
   }
-  async function saveArtist(): Promise<void> {
-    if (artistCancelled.current) { artistCancelled.current = false; return }
+  async function saveArtist(): Promise<boolean> {
+    if (artistCancelled.current) { artistCancelled.current = false; return true }
     const value = artist.trim()
-    if (value === (song.artist ?? '')) { setArtistEditing(false); setTitleError(null); return }
-    if (titleRequest.current || screenRequest.current) { setTitleError('설정 저장이 끝난 뒤 다시 시도해 주세요.'); return }
+    if (value === (song.artist ?? '')) { setArtistEditing(false); setTitleError(null); return true }
+    if (titleRequest.current || screenRequest.current) { setTitleError('설정 저장이 끝난 뒤 다시 시도해 주세요.'); return false }
     titleRequest.current = true; setTitlePending(true)
-    try { onSaved(await api.updateSong(song.id, { artist: value })); setArtistEditing(false); setTitleError(null) }
-    catch (reason) { setTitleError(errorMessage(reason, '가수를 저장하지 못했습니다.')) }
+    try { onSaved(await api.updateSong(song.id, { artist: value })); setArtistEditing(false); setTitleError(null); return true }
+    catch (reason) { setTitleError(errorMessage(reason, '가수를 저장하지 못했습니다.')); return false }
     finally { titleRequest.current = false; setTitlePending(false) }
   }
   function saveScreen(next: typeof screen, patch: ScreenSettingsPatch): boolean {
@@ -393,11 +495,11 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     screenRequest.current = true; setScreenPending(true); setScreenError(null)
     const previous = screen
     setScreen(next)
-    void (async () => {
-      try { onSaved(await api.updateSong(song.id, { export_defaults: patch })) }
-      catch (reason) { setScreen(previous); setOpacityDraft(String(previous.boxOpacity)); setScreenError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.')) }
+    void trackWrite((async () => {
+      try { onSaved(await api.updateSong(song.id, { export_defaults: patch })); return true }
+      catch (reason) { setScreen(previous); setOpacityDraft(String(previous.boxOpacity)); setScreenError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.')); return false }
       finally { screenRequest.current = false; setScreenPending(false) }
-    })()
+    })())
     return true
   }
   async function changeBackground(remove: boolean): Promise<void> {
@@ -414,7 +516,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       setScreen(persisted); setOpacityDraft(String(persisted.boxOpacity))
       // 지우기 전에 고른 배경이 이미지가 아니면(원본 영상·단색) 그 선택을 그대로 둔다
       if (remove && screen.background !== 'image') return
-      const background = remove ? (changed.source.video ? 'source' : 'solid') : 'image'
+      const background = remove ? (changed.source?.video ? 'source' : 'solid') : 'image'
       const saved = await api.updateSong(song.id, { export_defaults: { background, box: screen.box } })
       onSaved(saved); setScreen((current) => ({ ...current, background }))
     } catch (reason) { setScreenError(imageSaved ? `${remove ? '배경 이미지는 지웠지만' : '배경 이미지는 저장했지만'} 화면 설정을 저장하지 못했습니다. ${errorMessage(reason, '')}`.trim() : errorMessage(reason, remove ? '배경 이미지를 지우지 못했습니다.' : '배경 이미지를 선택하지 못했습니다.')) }
@@ -445,21 +547,68 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       setLyricsOpen(false)
     } finally { request.current = false }
   }
-  async function save(): Promise<void> {
-    if (!dirtyCount || pending || busy || !visible || saveRequest.current) return
+  /** 저장 안 한 타이밍을 저장한다. 저장했으면 true. */
+  async function save(): Promise<boolean> {
+    // draft는 ref로 읽는다. .booth 저장 직전 blur로 막 커밋된 시각 입력은 아직 다시 렌더되기 전일 수 있다.
+    const current = draftsRef.current
+    if (Object.keys(current).length === 0 || pending || busy || !visible || saveRequest.current) return false
     saveRequest.current = true
     timingSequence.current += 1
     setPending(true); setError(null)
     try {
-      const result = await api.saveTimingBlocks(song.id, draftUpdates(drafts))
+      const result = await api.saveTimingBlocks(song.id, draftUpdates(current))
       timingSequence.current += 1
       setTimingLoad({ key: timingKey, api, status: 'ready' })
       setRows(result.blocks); setDrafts({}); setProblems(result.problems); onChanged()
+      return true
     } catch (reason) {
       setProblems(reason instanceof ApiError ? reason.problems : [])
       setError(errorMessage(reason, '타이밍을 저장하지 못했습니다.'))
+      return false
     } finally { saveRequest.current = false; setPending(false) }
   }
+  /**
+   * .booth 저장 직전: 저장 안 한 타이밍이 있으면 먼저 저장(작업 공간에 반영)한다. 반영하지 못했거나(작업 중·오류)
+   * 가사 편집 창에 저장 안 한 가사가 있으면 프로젝트 파일에 들어가지 않았다고 안내할 문구를 돌려준다.
+   */
+  async function flushForProjectSave(): Promise<string | null> {
+    const notes: string[] = []
+    // 체인 flush가 먼저 입력란을 blur했다. 그 onBlur 커밋(제목·가수·화면 설정 저장)이 끝날 때까지 기다린다.
+    if (!await settleWrites()) notes.push('저장하지 못한 제목·가수·화면 설정 수정은 프로젝트 파일에 들어가지 않았어요.')
+    if (Object.keys(draftsRef.current).length > 0 && !await save()) notes.push('반영하지 못한 타이밍 수정은 프로젝트 파일에 들어가지 않았어요.')
+    if (lyricsOpen && lyricsDirty) notes.push('저장하지 않은 가사 편집은 프로젝트 파일에 들어가지 않았어요.')
+    return notes.length > 0 ? notes.join(' ') : null
+  }
+  const leaveGuard = useRef(confirmLeave)
+  const pauseMixer = useRef(() => mixer.pause())
+  const flushGuard = useRef(flushForProjectSave)
+  const settleGuard = useRef(settleForChain)
+  /**
+   * 지금 떠나기를 물으면 막힐 일이 남았는지(창 닫기 대기를 남겨 둔 App이 풀렸는지 본다).
+   * 타이밍 저장 중·다른 확인 창이 떠 있음(confirmLeave의 blocked)과, settle이 막는 진행 중 입력란 쓰기·실패한 제목/가수 입력·
+   * 잘못 입력한 시각·초 입력.
+   */
+  const busyGuard = useRef((): boolean => false)
+  useEffect(() => {
+    leaveGuard.current = confirmLeave; pauseMixer.current = () => mixer.pause(); flushGuard.current = flushForProjectSave; settleGuard.current = settleForChain
+    busyGuard.current = () => saveRequest.current || request.current || pendingWrites.current.size > 0 || invalidInputs.current.size > 0 || ((titleEditing || artistEditing) && titleError !== null)
+  })
+  // 서버에 반영하지 않은 편집이 있는지. 바뀌면 체인에 알려 App이 창 닫기·종료 가로채기에 반영한다.
+  // 입력란에 타이핑만 하고 아직 반영(blur 커밋)하지 않은 값도 포함한다. 프로젝트가 저장된 상태여도 창 닫기·종료를
+  // 가로채야 체인이 settle(blur 반영) → 저장 확인으로 이어져 입력이 사라지지 않는다. 창 제목 •는 바꾸지 않는다(dirty만 따름).
+  const typing = editingInputs.size > 0
+    || (titleEditing && title.trim() !== song.title)
+    || (artistEditing && artist.trim() !== (song.artist ?? ''))
+    || opacityDraft !== String(screen.boxOpacity)
+  const unsaved = dirtyCount > 0 || (lyricsOpen && lyricsDirty) || typing
+  const unsavedRef = useRef(unsaved)
+  const registration = useRef<LeaveGuardRegistration | null>(null)
+  useEffect(() => {
+    const registered = registerLeaveGuard?.({ ask: (reason) => leaveGuard.current(reason), onLeave: () => pauseMixer.current(), settle: () => settleGuard.current(), beforeSave: () => flushGuard.current(), unsaved: () => unsavedRef.current, busy: () => busyGuard.current() }) ?? null
+    registration.current = registered
+    return () => { registered?.(); registration.current = null }
+  }, [registerLeaveGuard])
+  useEffect(() => { unsavedRef.current = unsaved; registration.current?.changed() }, [unsaved])
   async function openLog(): Promise<void> {
     if (!song.last_alignment_log) return
     try { await window.thebooth.showAlignmentLog(song.last_alignment_log); setLogError(null) }
@@ -469,8 +618,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const nextAttention = needsAttention.find((row) => row.index > (selected ?? -1)) ?? needsAttention[0]
   const blockPanel = block && range ? <div className="space-y-3 pt-3 text-sm">
     <strong>{block.index + 1}번째 블록</strong><p className="break-words">{block.text}</p>
-    <TimeInput key={`${block.index}-start`} label="줄 시작(첫 글자)" value={range[0]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, value, range[1], duration); if (!next) return false; update(next); return true }} />
-    <TimeInput key={`${block.index}-end`} label="줄 끝(마지막 글자)" value={range[1]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, range[0], value, duration); if (!next) return false; update(next); return true }} />
+    <TimeInput key={`${block.index}-start`} label="줄 시작(첫 글자)" editKey="block-start" onEditing={markEditing} onInvalid={markInvalid} value={range[0]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, value, range[1], duration); if (!next) return false; update(next); return true }} />
+    <TimeInput key={`${block.index}-end`} label="줄 끝(마지막 글자)" editKey="block-end" onEditing={markEditing} onInvalid={markInvalid} value={range[1]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, range[0], value, duration); if (!next) return false; update(next); return true }} />
     {!activeWaveform && <p role="status" className="text-slate-600">{waveStatus === 'error' ? '파형을 불러오지 못해 시각을 바꿀 수 없습니다.' : '파형을 불러오는 동안 시각을 바꿀 수 없습니다.'}</p>}
     <ul className="max-h-36 space-y-1 overflow-auto" aria-label="글자별 시각">{block.chars.map((char, index) => <li key={index}>{char.text} · {formatTime(char.start)} ~ {formatTime(char.end)}</li>)}</ul>
     <p>{block.issue && !block.resolved ? block.issue === 'failed' ? '손으로 맞춰야 함' : '확인 권장' : block.modified ? '수정됨' : '자동 타이밍'}{block.index in drafts ? drafts[block.index] === null ? ' · 자동값 복원 예정 · 저장 안 됨' : ' · 저장 안 됨' : ''}</p>
@@ -482,7 +631,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><p>{lyricsStatus(song)}</p><AlignmentNotice issue={lyricsIssue} />{song.last_alignment_log && !lyricsIssue?.log_path && <Button size="small" variant="secondary" appearance="outlined" onClick={() => void openLog()}>정렬 기록 열기</Button>}{logError && <p role="alert">{logError}</p>}<Button size="small" disabled={busy} onClick={() => void openLyrics()}>가사 편집</Button><h3 className="font-semibold">맞춰야 할 줄</h3>{needsAttention.length ? <ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><button type="button" className="text-left text-indigo-700 underline" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</button></li>)}</ul> : <p className="text-slate-500">맞춰야 할 줄이 없습니다.</p>}</div>
   const screenPanel = <div className="space-y-3 pt-3 text-sm">
     <label className="block">해상도 <select aria-label="미리보기 해상도" disabled={busy || screenPending || titlePending} value={screen.resolution} onChange={(event) => { const resolution = event.target.value === '1920x1080' ? '1920x1080' : '1280x720'; void saveScreen({ ...screen, resolution }, { resolution }) }} className="w-full rounded border p-1"><option value="1280x720">1280×720</option><option value="1920x1080">1920×1080</option></select></label>
-    <label className="block">배경 <select aria-label="미리보기 배경" disabled={busy || screenPending || titlePending} value={screen.background} onChange={(event) => { const value = event.target.value; if (value === 'source' || value === 'image' || value === 'solid') void saveScreen({ ...screen, background: value }, { background: value, box: screen.box }) }} className="w-full rounded border p-1">{song.source.video && <option value="source">원본 영상</option>}{song.background && <option value="image">배경 이미지</option>}<option value="solid">단색</option></select></label>
+    <label className="block">배경 <select aria-label="미리보기 배경" disabled={busy || screenPending || titlePending} value={screen.background} onChange={(event) => { const value = event.target.value; if (value === 'source' || value === 'image' || value === 'solid') void saveScreen({ ...screen, background: value }, { background: value, box: screen.box }) }} className="w-full rounded border p-1">{song.source?.video && <option value="source">원본 영상</option>}{song.background && <option value="image">배경 이미지</option>}<option value="solid">단색</option></select></label>
     {song.background && <p className="break-all">{song.background.original_name}</p>}
     <div className="flex gap-2"><Button size="small" variant="secondary" appearance="outlined" disabled={busy || screenPending || titlePending} onClick={() => void changeBackground(false)}>{song.background ? '배경 이미지 바꾸기' : '배경 이미지 고르기'}</Button>{song.background && <IconAction label="배경 이미지 지우기" icon="trash" disabled={busy || screenPending || titlePending} onClick={() => void changeBackground(true)} />}</div>
     <label className="flex items-center gap-2"><input type="checkbox" disabled={busy || screenPending || titlePending} checked={screen.box} onChange={(event) => { const box = event.target.checked; void saveScreen({ ...screen, box }, { box }) }} />자막 박스</label>
@@ -490,9 +639,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <label className="flex items-center gap-2"><input type="checkbox" aria-label="루비 표시" disabled={!song.has_ruby || busy || screenPending || titlePending} checked={Boolean(song.has_ruby && screen.ruby)} onChange={(event) => { const ruby = event.target.checked; void saveScreen({ ...screen, ruby }, { ruby }) }} />루비 표시</label>
     {!song.has_ruby && <p className="text-slate-500">이 곡 가사에 루비가 없습니다</p>}
     <label className="flex items-center gap-2"><input type="checkbox" aria-label="곡 정보 카드" disabled={busy || screenPending || titlePending} checked={Boolean(screen.titleCard)} onChange={(event) => { const titleCard = event.target.checked ? { seconds: 5 } : null; void saveScreen({ ...screen, titleCard }, { title_card: titleCard }) }} />곡 정보 카드</label>
-    <label className="block">카드 길이 <SecondsInput label="곡 정보 카드 길이" value={screen.titleCard?.seconds ?? 5} min={2} max={15} disabled={!screen.titleCard || busy || screenPending || titlePending} onCommit={(seconds) => { const titleCard = { seconds }; return saveScreen({ ...screen, titleCard }, { title_card: titleCard }) }} /> 초</label>
+    <label className="block">카드 길이 <SecondsInput label="곡 정보 카드 길이" editKey="title-card-seconds" onEditing={markEditing} onInvalid={markInvalid} value={screen.titleCard?.seconds ?? 5} min={2} max={15} disabled={!screen.titleCard || busy || screenPending || titlePending} onCommit={(seconds) => { const titleCard = { seconds }; return saveScreen({ ...screen, titleCard }, { title_card: titleCard }) }} /> 초</label>
     <label className="flex items-center gap-2"><input type="checkbox" aria-label="카운트다운" disabled={busy || screenPending || titlePending} checked={Boolean(screen.countdown)} onChange={(event) => { const countdown = event.target.checked ? { min_gap: 5 } : null; void saveScreen({ ...screen, countdown }, { countdown }) }} />카운트다운</label>
-    <label className="block">앞 공백 <SecondsInput label="카운트다운 앞 공백" value={screen.countdown?.min_gap ?? 5} min={3} max={60} disabled={!screen.countdown || busy || screenPending || titlePending} onCommit={(min_gap) => { const countdown = { min_gap }; return saveScreen({ ...screen, countdown }, { countdown }) }} /> 초 이상</label>
+    <label className="block">앞 공백 <SecondsInput label="카운트다운 앞 공백" editKey="countdown-gap" onEditing={markEditing} onInvalid={markInvalid} value={screen.countdown?.min_gap ?? 5} min={3} max={60} disabled={!screen.countdown || busy || screenPending || titlePending} onCommit={(min_gap) => { const countdown = { min_gap }; return saveScreen({ ...screen, countdown }, { countdown }) }} /> 초 이상</label>
     {screenError && <p role="alert" className="text-rose-700">{screenError}</p>}
   </div>
   const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 w-[min(360px,90vw)] overflow-y-auto border-l bg-white p-4 shadow-xl' : 'shrink-0 overflow-y-auto border-l bg-white p-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>
@@ -503,8 +652,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     {dialog}
     <header ref={headerRef} className="shrink-0 border-b bg-white px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
-      <Button size="small" variant="secondary" appearance="outlined" disabled={pending} onClick={() => void back()}>← 목록</Button>{titleEditing ? <input aria-label="곡 제목" autoFocus className="w-48 rounded border px-2 py-1" value={title} onChange={(event) => { setTitle(event.target.value); setTitleError(null) }} onBlur={() => void saveTitle()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { titleCancelled.current = true; setTitle(song.title); setTitleEditing(false); setTitleError(null) } }} /> : <button type="button" aria-label={`곡 제목: ${song.title}, 수정`} className="max-w-48 truncate font-bold" title="곡 제목 수정" onClick={() => { titleCancelled.current = false; setTitle(song.title); setTitleEditing(true) }}>{song.title}</button>}
-      {artistEditing ? <input aria-label="가수" autoFocus maxLength={200} className="w-40 rounded border px-2 py-1" value={artist} onChange={(event) => { setArtist(event.target.value); setTitleError(null) }} onBlur={() => void saveArtist()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { artistCancelled.current = true; setArtist(song.artist ?? ''); setArtistEditing(false); setTitleError(null) } }} /> : <button type="button" aria-label={`가수: ${song.artist || '없음'}, 수정`} className="max-w-40 truncate text-sm" title="가수 수정" onClick={() => { artistCancelled.current = false; setArtist(song.artist ?? ''); setArtistEditing(true) }}>{song.artist || '가수 추가'}</button>}
+      <Button size="small" variant="secondary" appearance="outlined" disabled={pending} onClick={() => void back()}>← 시작 화면</Button>{titleEditing ? <input aria-label="곡 제목" autoFocus className="w-48 rounded border px-2 py-1" value={title} onChange={(event) => { setTitle(event.target.value); setTitleError(null) }} onBlur={() => void trackWrite(saveTitle())} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { titleCancelled.current = true; setTitle(song.title); setTitleEditing(false); setTitleError(null) } }} /> : <button type="button" aria-label={`곡 제목: ${song.title}, 수정`} className="max-w-48 truncate font-bold" title="곡 제목 수정" onClick={() => { titleCancelled.current = false; setTitle(song.title); setTitleEditing(true) }}>{song.title}</button>}
+      {artistEditing ? <input aria-label="가수" autoFocus maxLength={200} className="w-40 rounded border px-2 py-1" value={artist} onChange={(event) => { setArtist(event.target.value); setTitleError(null) }} onBlur={() => void trackWrite(saveArtist())} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { artistCancelled.current = true; setArtist(song.artist ?? ''); setArtistEditing(false); setTitleError(null) } }} /> : <button type="button" aria-label={`가수: ${song.artist || '없음'}, 수정`} className="max-w-40 truncate text-sm" title="가수 수정" onClick={() => { artistCancelled.current = false; setArtist(song.artist ?? ''); setArtistEditing(true) }}>{song.artist || '가수 추가'}</button>}
+      {project && <ProjectFileLabel status={project} />}
       <span className="text-xs text-slate-600">분리 {statusLabel[song.status.separation]} · 음표 {statusLabel[song.status.notes]} · 정렬 {statusLabel[song.status.alignment]}</span>
       {jobProgress}
       {onOpenMake && <Button size="small" variant="secondary" appearance="outlined" disabled={busy || screenPending || titlePending} onClick={() => void openAction('make')}>다시 만들기</Button>}

@@ -1,10 +1,13 @@
-import { access, lstat, realpath, stat } from 'node:fs/promises'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
-import type { RuntimeState, SidecarState } from '@shared/ipc'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { NOT_BOOTH_FILE_MESSAGE, type CloseReason, type ProjectCommand, type RuntimeState, type SidecarState } from '@shared/ipc'
+import { appMenuTemplate } from './appMenu'
+import { CloseGuard } from './closeGuard'
 import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv } from './dataPaths'
 import { isOpenFileOptions } from './fileOptions'
+import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
 import { songBackground } from './songBackground'
 import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from './rendererProtocol'
 import { RuntimeManager } from './runtime'
@@ -24,6 +27,98 @@ let runtimeOperation: Promise<void> | undefined
 let rendererUrl: string | undefined
 let quitStarted = false
 let cleanupFinished = false
+const closeGuard = new CloseGuard()
+const openRequests = new OpenRequestQueue()
+const BOOTH_FILTERS = [{ name: 'thebooth 프로젝트', extensions: ['booth'] }]
+let nativeCloseConfirmOpen = false
+
+function sendProjectCommand(command: ProjectCommand): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('project:command', command)
+}
+
+/** .booth 열기 요청을 렌더러에 보낸다. 렌더러가 준비 전이면 보관했다가 project:ready 때 보낸다. */
+function requestOpenProject(path: string): void {
+  if (openRequests.push(path)) sendProjectCommand({ type: 'open-path', path })
+}
+
+function performClose(reason: CloseReason | null): void {
+  if (reason === 'quit') app.quit()
+  else if (reason === 'close' && mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
+}
+
+/**
+ * 닫기·종료 시도를 가드에 묻는다. true면 막았으니 호출부가 preventDefault한다.
+ * 처음엔 렌더러에 close-request를 보내고, 답을 기다리는 중에 또 시도하면 네이티브 확인 창을 띄운다(closeGuard 주석 참고).
+ */
+function guardClose(reason: CloseReason): boolean {
+  const decision = closeGuard.intercept(reason)
+  if (decision.action === 'allow') return false
+  if (decision.action === 'ask-renderer') sendProjectCommand({ type: 'close-request', reason: decision.reason })
+  else if (decision.action === 'ask-busy') void confirmCloseWhileMigrating()
+  else void confirmCloseNatively(decision.reason)
+  return true
+}
+
+async function confirmCloseNatively(reason: CloseReason): Promise<void> {
+  if (nativeCloseConfirmOpen || !mainWindow || mainWindow.isDestroyed()) return
+  nativeCloseConfirmOpen = true
+  try {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'warning', message: '저장하지 않은 변경이 있습니다. 저장하지 않고 닫을까요?', buttons: ['닫기', '취소'], defaultId: 1, cancelId: 1
+    })
+    // 창이 떠 있는 동안 종료 요청이 오면 가드가 이유를 quit로 올려 두므로 proceed가 최신 이유를 돌려준다.
+    // 그사이 렌더러가 막힘이 풀려 대기를 비웠어도(cancel) "닫기"를 골랐으므로 창을 띄운 이유로 닫는다.
+    if (response === 0) performClose(closeGuard.proceed(reason))
+  } finally {
+    nativeCloseConfirmOpen = false
+  }
+}
+
+/**
+ * 이전 곡을 옮기는 중 창 닫기·종료: 닫으면 남은 곡은 옮겨지지 않는다고 묻는다(기본 취소).
+ * 제약: "닫기"를 고르면 앱이 끝나며 사이드카의 진행 중인 옮기기 요청이 끊긴다. 백엔드 정리 코드가 돌지 않으므로
+ * 저장 위치에 임시 파일(원곡 복사용 .booth-*, .booth 쓰기용 tmp*.tmp)·원곡 사본, 드물게 .booth(쓰기는 끝났고 곡 기록
+ * 저장 전에 끊긴 경우)가 남을 수 있다. 곡 기록은 마지막 저장 전이면 그대로라 이전 곡 목록에 남는다.
+ */
+async function confirmCloseWhileMigrating(): Promise<void> {
+  if (nativeCloseConfirmOpen || !mainWindow || mainWindow.isDestroyed()) return
+  nativeCloseConfirmOpen = true
+  try {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'warning', message: '이전 곡을 옮기는 중이에요. 지금 닫으면 남은 곡은 옮겨지지 않아요.', buttons: ['닫기', '취소'], defaultId: 1, cancelId: 1
+    })
+    if (response === 0) performClose(closeGuard.proceed())
+    else closeGuard.cancel()
+  } finally {
+    nativeCloseConfirmOpen = false
+  }
+}
+
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await access(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 프로젝트 파일 기본 폴더 문서/thebooth(있는지는 따지지 않는다). */
+function projectHomeFolder(): string {
+  return join(app.getPath('documents'), 'thebooth')
+}
+
+/** 저장 대화상자 기본 폴더: 문서/thebooth가 있으면 거기, 없으면 문서 폴더(만들지 않는다). */
+async function defaultProjectFolder(): Promise<string> {
+  const documents = app.getPath('documents')
+  const folder = projectHomeFolder()
+  try {
+    if ((await stat(folder)).isDirectory()) return folder
+  } catch {
+    // 없으면 문서 폴더를 쓴다.
+  }
+  return documents
+}
 
 function assertRenderer(event: IpcMainInvokeEvent): void {
   const frame = event.senderFrame
@@ -127,6 +222,89 @@ function registerIpc(): void {
     if (!info.isDirectory() || info.isSymbolicLink() || !parentInfo.isDirectory() || parentInfo.isSymbolicLink() || dirname(actualPath) !== actualParent) throw new Error('삭제할 곡 폴더가 없습니다.')
     await shell.trashItem(path)
   })
+  ipcMain.handle('project:open-dialog', async (event): Promise<string | null> => {
+    assertRenderer(event)
+    const result = await dialog.showOpenDialog(mainWindow!, { title: '프로젝트 열기', filters: BOOTH_FILTERS, properties: ['openFile'] })
+    const path = result.canceled ? null : (result.filePaths[0] ?? null)
+    // 필터를 우회해 고른 파일(모든 파일 보기 등)은 렌더러에 넘기지 않는다.
+    if (path !== null && !isBoothPath(path)) throw new Error(NOT_BOOTH_FILE_MESSAGE)
+    return path
+  })
+  ipcMain.handle('project:save-dialog', async (event, options: unknown): Promise<string | null> => {
+    assertRenderer(event)
+    if (!isSaveProjectOptions(options)) throw new Error('저장 옵션이 올바르지 않습니다.')
+    const defaultPath = join(await defaultProjectFolder(), ensureBoothExtension(sanitizeFileName(options.defaultName)))
+    const result = await dialog.showSaveDialog(mainWindow!, {
+      title: '프로젝트 저장', defaultPath, filters: BOOTH_FILTERS, properties: ['createDirectory', 'showOverwriteConfirmation']
+    })
+    if (result.canceled || !result.filePath) return null
+    const path = ensureBoothExtension(result.filePath)
+    if (needsOverwriteConfirm(result.filePath, path, await pathExists(path))) {
+      const { response } = await dialog.showMessageBox(mainWindow!, {
+        type: 'warning', message: `${basename(path)}이(가) 이미 있습니다. 바꿀까요?`, buttons: ['바꾸기', '취소'], defaultId: 1, cancelId: 1
+      })
+      if (response !== 0) return null
+    }
+    return path
+  })
+  ipcMain.handle('project:default-folder', (event): string => {
+    assertRenderer(event)
+    return projectHomeFolder()
+  })
+  // 이전 곡 옮기기 직전: 기본 폴더(문서/thebooth)만 없으면 만든다. 사용자가 고른 폴더는 대화상자로 고른 이미 있는 폴더라
+  // 만들지 않고 폴더인지 확인만 한다(렌더러가 넘긴 임의 경로에 폴더를 만들지 않게).
+  ipcMain.handle('project:prepare-folder', async (event, path: unknown): Promise<string> => {
+    assertRenderer(event)
+    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('폴더 절대 경로가 필요합니다.')
+    if (resolve(path) === resolve(projectHomeFolder())) await mkdir(path, { recursive: true })
+    let info: Awaited<ReturnType<typeof stat>>
+    try {
+      info = await stat(path)
+    } catch {
+      throw new Error('저장할 폴더가 없습니다.')
+    }
+    if (!info.isDirectory()) throw new Error('저장할 폴더가 없습니다.')
+    return path
+  })
+  // 이전 곡을 옮기는 중인지. 그동안 창 닫기·앱 종료를 가로챈다(closeGuard busy). 창 제목에는 영향이 없다.
+  ipcMain.handle('app:migrating', (event, running: unknown): void => {
+    assertRenderer(event)
+    if (typeof running !== 'boolean') throw new Error('옮기기 상태가 올바르지 않습니다.')
+    closeGuard.setBusy(running)
+  })
+  ipcMain.handle('project:window', (event, state: unknown): void => {
+    assertRenderer(event)
+    if (state !== null && !isProjectWindowState(state)) throw new Error('프로젝트 창 상태가 올바르지 않습니다.')
+    closeGuard.setDirty(closeGuardDirty(state))
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    mainWindow.setTitle(windowTitle(state))
+    if (process.platform === 'darwin') {
+      mainWindow.setDocumentEdited(state?.dirty ?? false)
+      mainWindow.setRepresentedFilename(state?.path ?? '')
+    }
+  })
+  ipcMain.handle('project:add-recent', (event, path: unknown): void => {
+    assertRenderer(event)
+    if (typeof path !== 'string' || !isAbsolute(path) || !isBoothPath(path)) throw new Error('.booth 절대 경로가 필요합니다.')
+    app.addRecentDocument(path)
+  })
+  // 창 닫기 버튼과 같은 'close' 이벤트를 거치므로 저장 안 된 변경 가드가 그대로 적용된다.
+  ipcMain.handle('window:close', (event): void => {
+    assertRenderer(event)
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
+  })
+  ipcMain.handle('project:close-proceed', (event): void => {
+    assertRenderer(event)
+    performClose(closeGuard.proceed())
+  })
+  ipcMain.handle('project:close-cancel', (event): void => {
+    assertRenderer(event)
+    closeGuard.cancel()
+  })
+  ipcMain.handle('project:ready', (event): void => {
+    assertRenderer(event)
+    for (const path of openRequests.ready()) sendProjectCommand({ type: 'open-path', path })
+  })
 }
 
 function sidecarStateChanged(state: SidecarState): void {
@@ -173,6 +351,19 @@ async function createWindow(): Promise<void> {
     }
   })
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault())
+  // 창 제목은 메인이 프로젝트 상태로 정한다(index.html의 <title>이 덮어쓰지 않게).
+  mainWindow.on('page-title-updated', (event) => event.preventDefault())
+  // 저장 안 된 변경이 있으면 바로 닫지 않고 확인을 받는다. 종료 정리 중에는 막지 않는다.
+  mainWindow.on('close', (event) => {
+    if (!quitStarted && guardClose('close')) event.preventDefault()
+  })
+  // 화면이 다시 읽히거나 죽으면 렌더러 상태(편집 내용·확인 창)가 사라졌으므로 준비 신호를 다시 기다리고 가로채기 상태를 비운다.
+  const rendererReset = () => {
+    openRequests.reset()
+    closeGuard.reset()
+  }
+  mainWindow.webContents.on('did-start-loading', rendererReset)
+  mainWindow.webContents.on('render-process-gone', rendererReset)
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   if (rendererUrl) {
     const engine = new SidecarManager({
@@ -202,12 +393,21 @@ async function createWindow(): Promise<void> {
 
 const hasInstanceLock = app.requestSingleInstanceLock()
 if (!hasInstanceLock) app.quit()
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv: string[], workingDirectory: string) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.focus()
   }
+  for (const path of boothPathsFromArgv(argv.slice(1), workingDirectory)) requestOpenProject(path)
 })
+// macOS Finder·Dock에서 .booth를 열면 오는 이벤트. 준비 전에도 올 수 있어 최상단에서 등록한다.
+app.on('open-file', (event, path: string) => {
+  event.preventDefault()
+  if (isBoothPath(path)) requestOpenProject(path)
+})
+if (hasInstanceLock) {
+  for (const path of boothPathsFromArgv(process.argv.slice(1), process.cwd())) requestOpenProject(path)
+}
 
 if (hasInstanceLock) void app.whenReady().then(async () => {
   const rendererRoot = join(app.getAppPath(), 'out/renderer')
@@ -225,6 +425,7 @@ if (hasInstanceLock) void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
   registerIpc()
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, app.isPackaged, (type) => sendProjectCommand({ type }))))
   await createWindow()
 }).catch((error: unknown) => {
   console.error('[app] 창을 열지 못했습니다.', error)
@@ -236,6 +437,8 @@ app.on('before-quit', (event) => {
   if (cleanupFinished) return
   event.preventDefault()
   if (quitStarted) return
+  // 저장 안 된 변경이 있으면 종료 정리를 시작하지 않고 확인을 받는다. 진행하면 app.quit()으로 다시 들어온다.
+  if (guardClose('quit')) return
   quitStarted = true
   void Promise.allSettled([runtime?.cancel(), sidecar?.stop(), stoppingSidecar]).then((results) => {
     for (const result of results) {

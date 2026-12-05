@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ExportSettings, Model, Song, SongSummary, Variant } from '@/lib/api'
-import { addVariant, boxEnabled, currentJobId, exportDisabledReason, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Reason, previousRegularModel, removeVariant, songStatus, totalSemitones, variantLabel } from '@/features/songs/songLogic'
+import type { ExportSettings, Model, Song, Variant } from '@/lib/api'
+import { addVariant, boxEnabled, currentJobId, exportDisabledReason, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Reason, previousRegularModel, removeVariant, totalSemitones, variantLabel } from '@/features/songs/songLogic'
 import { snapshot } from './fixtures'
 
 const song: Song = {
@@ -20,17 +20,6 @@ describe('곡 보관함 표시와 내보내기', () => {
     expect(exportDisabledReason({ ...song, job: { job_id: 'j', kind: 'make', status: 'running' } })).toContain('만드는 중')
     expect(exportDisabledReason({ ...song, job: { job_id: 'j', kind: 'export', status: 'running' } })).toBeNull()
     expect(exportDisabledReason({ ...song, job: { job_id: 'j', kind: 'proxy', status: 'running' } })).toBeNull()
-  })
-  it('없는 단계, 완료, 낡음과 진행 중 상태를 표시한다', () => {
-    expect(songStatus({ ...song, unreadable: true }, null)).toBe('읽을 수 없는 곡')
-    expect(songStatus({ ...song, status: { separation: 'none', notes: 'none', alignment: 'none' } }, null)).toBe('만들기 전')
-    expect(songStatus(song, null)).toBe('만들기 완료')
-    expect(songStatus({ ...song, status: { ...song.status, notes: 'stale' } }, null)).toBe('다시 만들기 필요')
-    const working: SongSummary = { ...song, job: { job_id: 'job-1', kind: 'make', status: 'queued' } }
-    expect(songStatus(working, null)).toBe('대기 중')
-    expect(songStatus({ ...working, job: { job_id: 'job-1', kind: 'make', status: 'running' } }, null)).toBe('만드는 중')
-    expect(songStatus(working, snapshot({ status: 'running', progress: 0.4 }))).toBe('만드는 중 40%')
-    expect(songStatus({ ...working, job: { job_id: 'job-1', kind: 'export', status: 'running' } }, snapshot({ kind: 'export', status: 'running', progress: 0.5 }))).toBe('내보내는 중 50%')
   })
   it('키 칩의 중복, 개수와 최종 반음을 검사한다', () => {
     const origin: Variant[] = [{ key: 0, gender: null }]

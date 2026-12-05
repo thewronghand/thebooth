@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Modal, Select, Textarea } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import type { Api, JobSnapshot, Model, Song } from '@/lib/api'
@@ -11,24 +11,28 @@ vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, 
 import { MakeModal } from '@/features/editor/MakeModal'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
+import { createLeaveGuards, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 
 const model = (id: string): Model => ({ id, arch: 'x', purpose: id === 'htdemucs' ? 'vocal-separation' : 'alignment', description: '', license: '', size: 1, installed: true, supported: true })
 const song: Song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
 let current: Song; let job: JobSnapshot | null; let mandatory: boolean; let parent: HookHarness | undefined; let child: HookHarness | undefined
 let onFinished: ReturnType<typeof vi.fn>; let onBack: ReturnType<typeof vi.fn>; let onClose: ReturnType<typeof vi.fn>; let onUpdate: ReturnType<typeof vi.fn>; let onMake: ReturnType<typeof vi.fn>; let api: Api
 let modelsError: string | null
+let onCancel: ReturnType<typeof vi.fn>
+let pending: boolean
+let registerLeaveGuard: RegisterLeaveGuard | undefined
 function element(tree: ReactNode, test: (item: Element) => boolean): Element { const value = findElement(tree, test); if (!value) throw new Error('요소가 없습니다.'); return value }
 function modal(tree: ReactNode): Element { return element(tree, (item) => item.type === Modal && (item.props.title === '만들기' || item.props.title === '다시 만들기')) }
 function button(tree: ReactNode, name: string): Element { return element(tree, (item) => item.props.children === name && typeof item.props.onClick === 'function') }
 function footer(name: string): Element { return button(modal(parent!.tree).props.footer as ReactNode, name) }
 function click(item: Element): void { (item.props.onClick as () => void)() }
 async function mount() {
-  parent = new HookHarness(() => MakeModal({ api, song: current, models: [model('htdemucs'), { ...model('other'), purpose: 'vocal-separation' }, model('whisper-large-v3')], modelsError, visible: true, mandatory, pending: false, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel: () => {}, onClose, onBack, onPrepare: () => {}, onFinished }))
+  parent = new HookHarness(() => MakeModal({ api, song: current, models: [model('htdemucs'), { ...model('other'), purpose: 'vocal-separation' }, model('whisper-large-v3')], modelsError, visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
   await parent.flush()
 }
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('window', { setTimeout, clearTimeout })
-  current = song; job = null; mandatory = true; modelsError = null; onFinished = vi.fn(); onBack = vi.fn(); onClose = vi.fn()
+  current = song; job = null; mandatory = true; modelsError = null; registerLeaveGuard = undefined; onCancel = vi.fn(); pending = false; onFinished = vi.fn(); onBack = vi.fn(); onClose = vi.fn()
   onUpdate = vi.fn(async () => song); onMake = vi.fn(async () => true)
   api = { getLyricsEditor: async () => ({ text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] }), parseLyrics: async (text: string) => ({ blocks: text ? [{ number: 1, original: text, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null }] : [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }), saveLyricsEditor: vi.fn(async () => ({ ...song, has_lyrics: true })) } as unknown as Api
 })
@@ -65,7 +69,7 @@ it('정렬만 실패하면 편집기로 갈 수 있고 분리 실패는 설정�
 })
 it('다시 만들기는 닫을 수 있고 첫 만들기에는 목록으로 나갈 수 있다', async () => {
   mandatory = false; await mount(); expect(modal(parent!.tree).props.dismissible).toBe(true); click(footer('닫기')); await parent!.flush(); expect(onClose).toHaveBeenCalledOnce()
-  parent!.unmount(); mandatory = true; await mount(); click(footer('목록으로')); await parent!.flush(); expect(onBack).toHaveBeenCalledOnce()
+  parent!.unmount(); mandatory = true; await mount(); click(footer('시작 화면으로')); await parent!.flush(); expect(onBack).toHaveBeenCalledOnce()
 })
 it('이미 만들어진 설정은 안내하고 변경할 때만 가사 없이 만들 수 있다', async () => {
   mandatory = false; current = { ...song, status: { separation: 'ready', notes: 'ready', alignment: 'none' } }
@@ -113,13 +117,13 @@ it('가사 없이 만들기 요청 중 목록 버튼이 비활성이고 요청 �
   onUpdate.mockImplementationOnce(() => new Promise<Song>((done) => { resolve = done }))
   onMake.mockImplementationOnce(() => new Promise<boolean>((done) => { resolveMake = done }))
   await mount(); click(footer('다음')); await parent!.flush(); click(footer('가사 없이 만들기')); await parent!.flush()
-  expect(footer('목록으로').props.disabled).toBe(true)
-  click(footer('목록으로')); expect(onBack).not.toHaveBeenCalled()
+  expect(footer('시작 화면으로').props.disabled).toBe(true)
+  click(footer('시작 화면으로')); expect(onBack).not.toHaveBeenCalled()
   resolve(song); await parent!.flush(); await parent!.flush()
-  expect(footer('목록으로').props.disabled).toBe(true)
+  expect(footer('시작 화면으로').props.disabled).toBe(true)
   resolveMake(true); await parent!.flush(); await parent!.flush()
-  expect(footer('목록으로').props.disabled).toBe(false)
-  click(footer('목록으로')); await parent!.flush(); expect(onBack).toHaveBeenCalledOnce()
+  expect(footer('시작 화면으로').props.disabled).toBe(false)
+  click(footer('시작 화면으로')); await parent!.flush(); expect(onBack).toHaveBeenCalledOnce()
 })
 it('가사 저장과 만들기 요청 중에도 목록 버튼이 비활성이다', async () => {
   let resolve!: (value: Song) => void
@@ -129,9 +133,9 @@ it('가사 저장과 만들기 요청 중에도 목록 버튼이 비활성이다
   child = new HookHarness(() => LyricsEditor(lyrics().props as unknown as Parameters<typeof LyricsEditor>[0])); await child.flush()
   ;(element(child.tree, (item) => item.type === Textarea).props.onChange as (event: object) => void)({ target: { value: '가사' } }); await child.flush(); await vi.advanceTimersByTimeAsync(180); await child.flush(); await parent!.flush(); child.rerender(); await child.flush()
   click(button(child.tree, '만들기')); await child.flush(); await parent!.flush()
-  expect(footer('목록으로').props.disabled).toBe(true); click(footer('목록으로')); expect(onBack).not.toHaveBeenCalled()
+  expect(footer('시작 화면으로').props.disabled).toBe(true); click(footer('시작 화면으로')); expect(onBack).not.toHaveBeenCalled()
   resolve({ ...song, has_lyrics: true }); await child.flush(); await parent!.flush()
-  expect(footer('목록으로').props.disabled).toBe(false)
+  expect(footer('시작 화면으로').props.disabled).toBe(false)
 })
 it('모델 목록 오류를 보여 준다', async () => {
   modelsError = '모델 목록을 불러오지 못했습니다.'; await mount()
@@ -167,8 +171,136 @@ it('가사 단계의 이동 버튼은 모달 푸터에 두고, 루비 확인 단
 it('만들기가 도는 중에 목록으로·닫기를 누르면 경고 토스트로 확인한다', async () => {
   warn.mockClear()
   job = snapshot({ id: 'new', status: 'running' }); current = { ...song, job: { job_id: 'new', kind: 'make', status: 'running' } }; await mount()
-  click(footer('목록으로')); await parent!.flush(); await parent!.flush()
+  click(footer('시작 화면으로')); await parent!.flush(); await parent!.flush()
   expect(onBack).not.toHaveBeenCalled(); expect(warn).toHaveBeenCalledOnce()
   expect(warn.mock.calls[0][0]).toMatchObject({ label: '만들기' })
   ;(warn.mock.calls[0][0] as { onClose: () => void }).onClose(); expect(onBack).toHaveBeenCalledOnce()
+})
+
+describe('떠나기 확인 체인에 등록한 만들기 창', () => {
+  // App처럼 onBack이 체인을 거쳐 승인되면 떠난다.
+  async function mountChained() {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    const left = vi.fn()
+    onBack = vi.fn(() => { void guards.confirm().then((decision) => { if (decision === true) left() }) })
+    await mount(); click(footer('다음')); await parent!.flush()
+    const lyrics = () => element(parent!.tree, (item) => item.type === LyricsEditor)
+    ;(lyrics().props.onDirtyChange as (dirty: boolean) => void)(true); await parent!.flush()
+    const confirmDialog = () => findElement(parent!.tree, (item) => item.type === Modal && item.props.title === '만들기 닫기')
+    const answer = (label: string) => click(button(confirmDialog()!.props.footer as ReactNode, label))
+    return { guards, left, lyrics, confirmDialog, answer }
+  }
+  const flush = async () => { for (let i = 0; i < 4; i += 1) await parent!.flush() }
+
+  it('시작 화면으로는 가사 확인을 한 번만 묻고, 버리고 이동하면 떠난다', async () => {
+    const { left, confirmDialog, answer } = await mountChained()
+    click(footer('시작 화면으로')); await flush()
+    expect(onBack).toHaveBeenCalledOnce()
+    expect(confirmDialog()?.props.isOpen).toBe(true)
+    answer('버리고 이동'); await flush()
+    expect(left).toHaveBeenCalledOnce()
+    expect(confirmDialog()?.props.isOpen).toBe(false)
+  })
+
+  it('가사 확인을 취소하면 만들기 창에 머문다', async () => {
+    const { left, confirmDialog, answer } = await mountChained()
+    click(footer('시작 화면으로')); await flush()
+    answer('취소'); await flush()
+    expect(left).not.toHaveBeenCalled()
+    expect(confirmDialog()?.props.isOpen).toBe(false)
+    expect(modal(parent!.tree).props.isOpen).not.toBe(false)
+  })
+
+  it('가사를 제출하는 중이면 체인이 이유와 함께 막는다', async () => {
+    const { guards, lyrics, confirmDialog } = await mountChained()
+    ;(lyrics().props.onSubmittingChange as (value: boolean) => void)(true); await parent!.flush()
+    await expect(guards.confirm()).resolves.toEqual({ blocked: expect.stringContaining('가사를 저장하는 중') })
+    expect(confirmDialog()?.props.isOpen ?? false).toBe(false)
+  })
+
+  // 가사 편집기가 dirty를 알린 채로 만들기가 시작돼 진행 단계로 간 상태(실제로는 가사 저장 뒤 dirty가 풀리므로 드묾)
+  async function runningWithLyrics(context: Awaited<ReturnType<typeof mountChained>>) {
+    await (context.lyrics().props.onMake as () => Promise<unknown>)(); await flush()
+    job = snapshot({ id: 'new', status: 'running' }); current = { ...song, job: { job_id: 'new', kind: 'make', status: 'running' } }
+    parent!.rerender(); await flush()
+  }
+  const runningDialog = () => findElement(parent!.tree, (item) => item.type === Modal && item.props.title === '만들기 진행 중')
+  const answerRunning = (label: string) => click(button(runningDialog()!.props.footer as ReactNode, label))
+
+  it('만들기가 도는 중이면 시작 화면으로는 체인에서 진행 중 안내를 먼저 묻고(토스트 없이), 이동하면 그다음 가사 확인을 묻는다', async () => {
+    warn.mockClear()
+    const context = await mountChained()
+    await runningWithLyrics(context)
+    click(footer('시작 화면으로')); await flush()
+    expect(warn).not.toHaveBeenCalled()
+    expect(runningDialog()?.props.isOpen).toBe(true)
+    expect(context.confirmDialog()?.props.isOpen ?? false).toBe(false)
+    answerRunning('이동'); await flush()
+    expect(context.confirmDialog()?.props.isOpen).toBe(true)
+    context.answer('버리고 이동'); await flush()
+    expect(context.left).toHaveBeenCalledOnce()
+    expect(onCancel).not.toHaveBeenCalled()
+  })
+
+  it('메뉴 경로(체인 직접 호출)에서도 진행 중 안내를 묻고, 계속 보기면 머문다', async () => {
+    warn.mockClear()
+    const context = await mountChained()
+    await runningWithLyrics(context)
+    const decision = context.guards.confirm(); await flush()
+    expect(runningDialog()?.props.isOpen).toBe(true)
+    answerRunning('계속 보기'); await flush()
+    await expect(decision).resolves.toBe(false)
+    expect(context.confirmDialog()?.props.isOpen ?? false).toBe(false)
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('만들기 취소하고 이동은 모두 승인한 뒤에만 취소를 요청하고, 뒤 확인을 취소하면 요청하지 않는다', async () => {
+    const context = await mountChained()
+    await runningWithLyrics(context)
+    let decision = context.guards.confirm(); await flush()
+    answerRunning('만들기 취소하고 이동'); await flush()
+    expect(onCancel).not.toHaveBeenCalled()
+    context.answer('취소'); await flush()
+    await expect(decision).resolves.toBe(false)
+    expect(onCancel).not.toHaveBeenCalled()
+    decision = context.guards.confirm(); await flush()
+    answerRunning('만들기 취소하고 이동'); await flush()
+    context.answer('버리고 이동'); await flush()
+    await expect(decision).resolves.toBe(true)
+    expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  it('창 닫기·종료(close)로 들어오면 만들기가 중단된다고 알리고 버튼을 닫기로 말하며, 취소 선택지는 두지 않는다', async () => {
+    const context = await mountChained()
+    await runningWithLyrics(context)
+    const decision = context.guards.confirm(undefined, 'close'); await flush()
+    expect(JSON.stringify(runningDialog()!.props.children)).toContain('만들기가 중단돼요')
+    expect(findElement(runningDialog()!.props.footer as ReactNode, (item) => item.props.children === '만들기 취소하고 이동')).toBeUndefined()
+    answerRunning('닫기'); await flush()
+    expect(JSON.stringify(context.confirmDialog()!.props.children)).toContain('버리고 닫을까요?')
+    context.answer('버리고 닫기'); await flush()
+    await expect(decision).resolves.toBe(true)
+    expect(onCancel).not.toHaveBeenCalled()
+  })
+
+  it('저장 안 한 가사 여부를 체인에 알린다(창 닫기 가로채기용)', async () => {
+    const context = await mountChained()
+    expect(context.guards.unsaved()).toBe(true)
+    ;(context.lyrics().props.onDirtyChange as (dirty: boolean) => void)(false); await flush()
+    expect(context.guards.unsaved()).toBe(false)
+  })
+
+  it('요청 처리 중(pending)이면 일반화한 문구로 막는다', async () => {
+    const context = await mountChained()
+    pending = true; parent!.rerender(); await flush()
+    await expect(context.guards.confirm()).resolves.toEqual({ blocked: '요청을 처리하는 중이라 지금은 이동할 수 없어요. 잠시 후 다시 시도해 주세요.' })
+  })
+
+  it('.booth 저장 직전 저장 안 한 가사가 있으면 프로젝트 파일에 들어가지 않는다는 안내를 돌려준다', async () => {
+    const context = await mountChained()
+    await expect(context.guards.flush()).resolves.toEqual(['만들기 창에서 저장하지 않은 가사는 프로젝트 파일에 들어가지 않았어요.'])
+    ;(context.lyrics().props.onDirtyChange as (dirty: boolean) => void)(false); await flush()
+    await expect(context.guards.flush()).resolves.toEqual([])
+  })
 })

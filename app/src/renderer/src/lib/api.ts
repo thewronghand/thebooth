@@ -68,7 +68,8 @@ export interface Song extends SongSummary {
   guide_playback_revision?: string | null
   results?: { separation: Record<string, string | number> | null; notes: Record<string, string | number> | null }
   background: { filename: string; original_name: string } | null
-  source: { filename: string; original_name: string; sha256: string; size: number; video?: boolean }
+  /** 새로 만들기로 만든 곡은 음원을 넣기 전까지 null이다. */
+  source: { filename: string; original_name: string; sha256: string; size: number; video?: boolean } | null
   make_settings: { model_id: string; pitch_extractor: 'fcpe' | 'rmvpe'; lyrics_lang: string }
   has_lyrics_extra: boolean
   export_defaults: ExportDefaults | null
@@ -80,7 +81,10 @@ export interface Song extends SongSummary {
   lyrics_revision?: string | null
   last_alignment_log?: string | null
   last_alignment_result?: 'success' | 'partial' | 'failure' | null
+  /** .booth 프로젝트 파일 상태. 저장한 적 없으면 path null·dirty true. dirty는 작업 공간이 마지막 저장과 다른지다. */
+  project_state?: ProjectState
 }
+export interface ProjectState { id: string | null; path: string | null; dirty: boolean }
 export interface AlignmentIssues {
   kind: 'alignment'
   reason: string
@@ -124,8 +128,19 @@ export interface JobSnapshot {
   partial: PartialOutputs | null
 }
 
+/** 시작 화면 최근 목록 항목(/projects/recent). opened_at은 마지막으로 열거나 저장한 시각이다. */
+export interface RecentProject { path: string; title: string; artist: string | null; opened_at: string; exists: boolean }
+/**
+ * 프로젝트 파일이 생기기 전 보관함에 만든 곡(/projects/legacy). 읽을 수 없는 곡은 빠지고,
+ * 진행 중 작업은 채우지 않아 job은 늘 null이다(작업 중이면 옮기기·삭제 요청이 409로 거절된다).
+ */
+export type LegacySong = Omit<SongSummary, 'job' | 'unreadable'> & { artist: string | null; job: null; unreadable: false }
+export interface OpenProjectOptions { relink?: string; on_conflict?: 'keep_workspace' | 'use_file' }
+export interface OpenProjectResult { song: Song; recovered: boolean; restored: boolean }
+
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string, public readonly problems: TimingProblem[] = []) {
+  /** body: 오류 응답 본문(JSON). /projects/open의 code·song_id·other_source 등을 호출부가 읽는다. */
+  constructor(public readonly status: number, message: string, public readonly problems: TimingProblem[] = [], public readonly body: unknown = null) {
     super(message)
     this.name = 'ApiError'
   }
@@ -161,8 +176,9 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     if (!response.ok) {
       let message = '요청을 처리하지 못했습니다.'
       let problems: TimingProblem[] = []
+      let body: unknown = null
       try {
-        const body: unknown = await response.json()
+        body = await response.json()
         if (typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string') message = body.error
         if (typeof body === 'object' && body !== null && 'problems' in body && Array.isArray(body.problems)) {
           problems = body.problems.filter((item: unknown): item is TimingProblem => typeof item === 'object' && item !== null && 'index' in item && typeof item.index === 'number' && 'level' in item && (item.level === 'error' || item.level === 'warning') && 'code' in item && typeof item.code === 'string' && 'message' in item && typeof item.message === 'string')
@@ -170,7 +186,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
       } catch {
         // 형식이 다른 오류 응답은 기본 안내로 표시한다.
       }
-      throw new ApiError(response.status, message, problems)
+      throw new ApiError(response.status, message, problems, body)
     }
     return response
   }
@@ -195,7 +211,6 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     health: () => request<Health>('/health'),
     listModels: () => request<Model[]>('/models'),
     pullModel: (id: string) => request<{ job_id: string }>(`/models/${encodeURIComponent(id)}/pull`, { method: 'POST' }),
-    listSongs: () => request<SongSummary[]>('/songs'),
     getSong: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}`),
     getFonts: () => request<{ default_font: string; fonts: { key: string; family: string }[] }>('/fonts'),
     getFont: async (key: string) => new Uint8Array(await (await responseFor(`/fonts/${encodeURIComponent(key)}`)).arrayBuffer()),
@@ -207,6 +222,29 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     previewBackgroundUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/background`),
     addSong: (sourcePath: string, title?: string) => request<Song>('/songs', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source_path: sourcePath, title })
+    }),
+    /** 음원 없는 새 프로젝트(작업 공간)를 만든다. */
+    createProject: () => request<Song>('/songs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({})
+    }),
+    setSource: (id: string, path: string) => request<Song>(`/songs/${encodeURIComponent(id)}/source`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path })
+    }),
+    openProject: (path: string, options: OpenProjectOptions = {}) => request<OpenProjectResult>('/projects/open', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, ...options })
+    }),
+    /** 작업 공간을 .booth로 저장한다. 저장한 경로와 다르면(다른 이름으로 저장) 새 프로젝트가 된다. */
+    saveProject: (songId: string, path: string) => request<Song>('/projects/save', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: songId, path })
+    }),
+    recentProjects: () => request<RecentProject[]>('/projects/recent'),
+    removeRecentProject: (path: string) => request<RecentProject[]>('/projects/recent/remove', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path })
+    }),
+    legacySongs: () => request<LegacySong[]>('/projects/legacy'),
+    /** 이전 보관함 곡을 directory에 .booth로 꺼낸다(원곡 사본을 옆에 두고 최근 목록에 등록). 작업 중이면 409. */
+    migrateSong: (songId: string, directory: string) => request<{ path: string }>('/projects/migrate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: songId, directory })
     }),
     updateSong: (id: string, body: { title?: string; artist?: string | null; make_settings?: Partial<Song['make_settings']>; export_defaults?: ScreenSettingsPatch; mixer_key?: Variant }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)

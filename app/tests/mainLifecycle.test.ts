@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
@@ -8,17 +8,20 @@ import type { RuntimeState, SidecarState } from '@shared/ipc'
 type QuitEvent = { preventDefault: () => void }
 type IpcHandler = (event: unknown, ...args: unknown[]) => Promise<unknown>
 
-async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
+async function createHarness(options: { quitBeforeReady?: boolean; documents?: string } = {}) {
   vi.resetModules()
   const handlers = new Map<string, IpcHandler>()
   const listeners = new Map<string, (event: QuitEvent) => void>()
-  const messages: { channel: string; state: SidecarState }[] = []
+  const messages: { channel: string; state: unknown }[] = []
   const engines: FakeSidecar[] = []
   const runtimeStart = vi.fn(async () => {})
   const runtimeCancel = vi.fn(async () => {})
   const quit = vi.fn()
   const trashItem = vi.fn(async () => {})
   const showOpenDialog = vi.fn(async () => ({ canceled: false, filePaths: ['/tmp/output'] }))
+  const showMessageBox = vi.fn(async () => ({ response: 1, checkboxChecked: false }))
+  const showSaveDialog = vi.fn(async (): Promise<{ canceled: boolean; filePath?: string }> => ({ canceled: true }))
+  const addRecentDocument = vi.fn()
   let runtimeState: RuntimeState = { status: 'ready', variant: 'default' }
   let finishReady: () => void = () => {}
   const ready = options.quitBeforeReady ? new Promise<void>((resolve) => { finishReady = resolve }) : Promise.resolve()
@@ -42,26 +45,37 @@ async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
   }
 
   class FakeWindow {
+    windowListeners = new Map<string, (event: QuitEvent) => void>()
+    contentsListeners = new Map<string, () => void>()
     webContents = {
       mainFrame: { url: 'app://thebooth/index.html' },
-      on: vi.fn(), setWindowOpenHandler: vi.fn(),
-      send: (channel: string, state: SidecarState) => { messages.push({ channel, state }) }
+      on: (event: string, listener: () => void) => { this.contentsListeners.set(event, listener) }, setWindowOpenHandler: vi.fn(),
+      send: (channel: string, state: unknown) => { messages.push({ channel, state }) }
     }
+    on(event: string, listener: (event: QuitEvent) => void) { this.windowListeners.set(event, listener) }
+    close = vi.fn()
+    setTitle = vi.fn()
+    setDocumentEdited = vi.fn()
+    setRepresentedFilename = vi.fn()
+    isMinimized() { return false }
+    restore = vi.fn()
+    focus = vi.fn()
     isDestroyed() { return false }
     async loadURL() {}
   }
   const windows: FakeWindow[] = []
   vi.doMock('electron', () => ({
     app: {
-      setName: vi.fn(), setPath: vi.fn(), getPath: () => '/tmp', getAppPath: () => '/tmp/app',
+      setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : '/tmp', getAppPath: () => '/tmp/app', addRecentDocument,
       requestSingleInstanceLock: () => true, whenReady: () => ready, isPackaged: true,
       on: (event: string, listener: (event: QuitEvent) => void) => { listeners.set(event, listener) }, quit
     },
     BrowserWindow: class extends FakeWindow { constructor() { super(); windows.push(this) } },
+    Menu: { setApplicationMenu: vi.fn(), buildFromTemplate: vi.fn() },
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
-    dialog: { showOpenDialog }, net: {}, shell: { trashItem }
+    dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, shell: { trashItem }
   }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
@@ -80,7 +94,7 @@ async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showOpenDialog, trashItem }
+  return { addRecentDocument, beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
 }
 
 afterEach(() => {
@@ -189,5 +203,356 @@ describe('재구성 중 사이드카 수명주기', () => {
     await rebuilding
     await vi.waitFor(() => { expect(quit).toHaveBeenCalledOnce() })
     expect(engines).toHaveLength(1)
+  })
+})
+
+describe('저장 안 된 변경이 있을 때 창 닫기·종료 가로채기', () => {
+  async function setup() {
+    const harness = await createHarness()
+    const call = async (channel: string, ...args: unknown[]) => {
+      const handler = harness.handlers.get(channel)
+      if (!handler) throw new Error(`${channel} 핸들러가 없습니다.`)
+      return handler(harness.event, ...args)
+    }
+    const close = harness.window.windowListeners.get('close')
+    if (!close) throw new Error('창 닫기 핸들러가 없습니다.')
+    const commands = () => harness.messages.filter((message) => message.channel === 'project:command').map((message) => message.state)
+    return { ...harness, call, close, commands }
+  }
+
+  it('dirty가 아니면 창 닫기·종료를 막지 않는다', async () => {
+    const { beforeQuit, call, close, commands, runtimeCancel } = await setup()
+    await call('project:window', { path: null, title: '노래', dirty: false })
+    const closeEvent = { preventDefault: vi.fn() }
+    close(closeEvent)
+    expect(closeEvent.preventDefault).not.toHaveBeenCalled()
+    beforeQuit({ preventDefault: vi.fn() })
+    expect(runtimeCancel).toHaveBeenCalledOnce()
+    expect(commands()).toEqual([])
+  })
+
+  it('프로젝트는 깨끗해도 편집기에 반영 안 된 편집(unsaved)이 있으면 창 닫기를 막되, 창 표시는 프로젝트 dirty만 따른다', async () => {
+    const { call, close, commands, window } = await setup()
+    await call('project:window', { path: '/tmp/a.booth', title: null, dirty: false, unsaved: true })
+    expect(window.setTitle).toHaveBeenLastCalledWith('a.booth - thebooth')
+    const closeEvent = { preventDefault: vi.fn() }
+    close(closeEvent)
+    expect(closeEvent.preventDefault).toHaveBeenCalledOnce()
+    expect(commands()).toEqual([{ type: 'close-request', reason: 'close' }])
+    await call('project:close-cancel')
+    await call('project:window', { path: '/tmp/a.booth', title: null, dirty: false, unsaved: false })
+    const again = { preventDefault: vi.fn() }
+    close(again)
+    expect(again.preventDefault).not.toHaveBeenCalled()
+    await expect(call('project:window', { path: null, title: null, dirty: false, unsaved: 'yes' })).rejects.toThrow('창 상태')
+  })
+
+  it('dirty면 창 닫기를 막고 close-request를 보낸 뒤, 진행 IPC에서 창을 닫는다', async () => {
+    const { call, close, commands, window, quit } = await setup()
+    await call('project:window', { path: '/tmp/a.booth', title: null, dirty: true })
+    const closeEvent = { preventDefault: vi.fn() }
+    close(closeEvent)
+    expect(closeEvent.preventDefault).toHaveBeenCalledOnce()
+    expect(commands()).toEqual([{ type: 'close-request', reason: 'close' }])
+    expect(window.close).not.toHaveBeenCalled()
+    await call('project:close-proceed')
+    expect(window.close).toHaveBeenCalledOnce()
+    expect(quit).not.toHaveBeenCalled()
+    const again = { preventDefault: vi.fn() }
+    close(again)
+    expect(again.preventDefault).not.toHaveBeenCalled()
+  })
+
+  it('dirty면 종료 요청을 막고 종료 정리를 시작하지 않으며, 진행 IPC에서 종료한다', async () => {
+    const { beforeQuit, call, commands, quit, runtimeCancel, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    beforeQuit({ preventDefault: vi.fn() })
+    expect(runtimeCancel).not.toHaveBeenCalled()
+    expect(commands()).toEqual([{ type: 'close-request', reason: 'quit' }])
+    await call('project:close-proceed')
+    expect(quit).toHaveBeenCalledOnce()
+    expect(window.close).not.toHaveBeenCalled()
+    beforeQuit({ preventDefault: vi.fn() })
+    expect(runtimeCancel).toHaveBeenCalledOnce()
+  })
+
+  it('저장 완료로 dirty:false가 진행 IPC보다 먼저 와도 창을 닫는다', async () => {
+    const { call, close, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    await call('project:window', { path: '/tmp/a.booth', title: null, dirty: false })
+    await call('project:close-proceed')
+    expect(window.close).toHaveBeenCalledOnce()
+  })
+
+  it('이전 곡을 옮기는 중이면 창 닫기를 네이티브 확인으로 가로채고(기본 취소), 닫기를 고르면 닫는다. 창 제목은 바꾸지 않는다', async () => {
+    const { call, close, commands, showMessageBox, window } = await setup()
+    await call('app:migrating', true)
+    expect(window.setTitle).not.toHaveBeenCalled()
+    const first = { preventDefault: vi.fn() }
+    close(first)
+    expect(first.preventDefault).toHaveBeenCalledOnce()
+    await vi.waitFor(() => { expect(showMessageBox).toHaveBeenCalledOnce() })
+    expect(showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ message: '이전 곡을 옮기는 중이에요. 지금 닫으면 남은 곡은 옮겨지지 않아요.', buttons: ['닫기', '취소'], defaultId: 1, cancelId: 1 }))
+    await vi.waitFor(() => { expect(showMessageBox.mock.results[0]?.type).toBe('return') })
+    await Promise.resolve()
+    expect(window.close).not.toHaveBeenCalled()
+    expect(commands()).toEqual([])
+    showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
+    const second = { preventDefault: vi.fn() }
+    close(second)
+    expect(second.preventDefault).toHaveBeenCalledOnce()
+    await vi.waitFor(() => { expect(window.close).toHaveBeenCalledOnce() })
+    expect(commands()).toEqual([])
+  })
+
+  it('옮기는 중 앱 종료(Cmd+Q)도 확인하고 닫기면 종료하며, 끝나면 막지 않는다. 잘못된 값은 거부한다', async () => {
+    const { call, beforeQuit, showMessageBox, quit, runtimeCancel } = await setup()
+    await expect(call('app:migrating', 'yes')).rejects.toThrow('옮기기 상태')
+    await call('app:migrating', true)
+    showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
+    const quitEvent = { preventDefault: vi.fn() }
+    beforeQuit(quitEvent)
+    expect(quitEvent.preventDefault).toHaveBeenCalledOnce()
+    expect(runtimeCancel).not.toHaveBeenCalled()
+    await vi.waitFor(() => { expect(quit).toHaveBeenCalledOnce() })
+    expect(showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ message: expect.stringContaining('이전 곡을 옮기는 중') }))
+  })
+
+  it('옮기기가 끝나면(false) 창 닫기를 가로채지 않는다', async () => {
+    const { call, close, showMessageBox } = await setup()
+    await call('app:migrating', true)
+    await call('app:migrating', false)
+    const event = { preventDefault: vi.fn() }
+    close(event)
+    expect(event.preventDefault).not.toHaveBeenCalled()
+    expect(showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('취소 IPC 뒤 다시 닫으면 네이티브 창이 아니라 렌더러에 다시 묻는다', async () => {
+    const { call, close, commands, showMessageBox, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    await call('project:close-cancel')
+    await call('project:close-proceed')
+    expect(window.close).not.toHaveBeenCalled()
+    const again = { preventDefault: vi.fn() }
+    close(again)
+    expect(again.preventDefault).toHaveBeenCalledOnce()
+    expect(commands()).toEqual([{ type: 'close-request', reason: 'close' }, { type: 'close-request', reason: 'close' }])
+    expect(showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('답을 기다리는 중 다시 닫으면 네이티브 확인 창을 띄우고, 취소면 그대로, 닫기면 닫는다', async () => {
+    const { call, close, commands, showMessageBox, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    const second = { preventDefault: vi.fn() }
+    close(second)
+    expect(second.preventDefault).toHaveBeenCalledOnce()
+    await vi.waitFor(() => { expect(showMessageBox).toHaveBeenCalledOnce() })
+    expect(showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ buttons: ['닫기', '취소'], defaultId: 1, cancelId: 1 }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(window.close).not.toHaveBeenCalled()
+    showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
+    close({ preventDefault: vi.fn() })
+    await vi.waitFor(() => { expect(window.close).toHaveBeenCalledOnce() })
+    expect(commands()).toEqual([{ type: 'close-request', reason: 'close' }])
+  })
+
+  it('네이티브 확인 창이 떠 있는 동안 렌더러가 대기를 비워도(막힘 해소) 닫기를 고르면 창을 띄운 이유로 닫는다', async () => {
+    const { call, close, showMessageBox, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    let answer!: (value: { response: number; checkboxChecked: boolean }) => void
+    showMessageBox.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+    close({ preventDefault: vi.fn() })
+    await vi.waitFor(() => { expect(showMessageBox).toHaveBeenCalledOnce() })
+    await call('project:close-cancel')
+    answer({ response: 0, checkboxChecked: false })
+    await vi.waitFor(() => { expect(window.close).toHaveBeenCalledOnce() })
+  })
+
+  it('닫기 확인을 기다리는 중 종료가 오면 네이티브 확인 후 종료한다', async () => {
+    const { beforeQuit, call, close, quit, runtimeCancel, showMessageBox, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
+    beforeQuit({ preventDefault: vi.fn() })
+    expect(runtimeCancel).not.toHaveBeenCalled()
+    await vi.waitFor(() => { expect(quit).toHaveBeenCalledOnce() })
+    expect(window.close).not.toHaveBeenCalled()
+  })
+
+  it('렌더러가 다시 읽히면 dirty와 기다리던 요청을 비워 닫기를 막지 않는다', async () => {
+    const { call, close, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    window.contentsListeners.get('did-start-loading')?.()
+    await call('project:close-proceed')
+    expect(window.close).not.toHaveBeenCalled()
+    const after = { preventDefault: vi.fn() }
+    close(after)
+    expect(after.preventDefault).not.toHaveBeenCalled()
+  })
+
+  it('요청 없이 온 진행 IPC는 아무것도 하지 않고, 창 상태 값을 검사한다', async () => {
+    const { call, quit, window } = await setup()
+    await call('project:close-proceed')
+    expect(quit).not.toHaveBeenCalled()
+    expect(window.close).not.toHaveBeenCalled()
+    await expect(call('project:window', { path: 'relative.booth', title: null, dirty: true })).rejects.toThrow('창 상태')
+    await call('project:window', { path: '/tmp/곡.booth', title: null, dirty: true })
+    expect(window.setTitle).toHaveBeenLastCalledWith('곡.booth • - thebooth')
+  })
+})
+
+describe('외부 .booth 열기 요청', () => {
+  it('준비 전 요청은 보관했다가 준비 신호 때 보내고, 이후 요청은 바로 보낸다', async () => {
+    const { event, handlers, listeners, messages } = await createHarness()
+    const openFile = listeners.get('open-file') as unknown as ((event: QuitEvent, path: string) => void) | undefined
+    const ready = handlers.get('project:ready')
+    if (!openFile || !ready) throw new Error('열기 요청 핸들러가 없습니다.')
+    const opened = () => messages.filter((message) => message.channel === 'project:command')
+    openFile({ preventDefault: vi.fn() }, '/tmp/a.booth')
+    openFile({ preventDefault: vi.fn() }, '/tmp/song.mp3')
+    expect(opened()).toEqual([])
+    await ready(event)
+    expect(opened().map((message) => message.state)).toEqual([{ type: 'open-path', path: '/tmp/a.booth' }])
+    openFile({ preventDefault: vi.fn() }, '/tmp/b.booth')
+    expect(opened().at(-1)?.state).toEqual({ type: 'open-path', path: '/tmp/b.booth' })
+  })
+})
+
+describe('외부 .booth 열기 요청 — 두 번째 인스턴스·다시 읽기', () => {
+  it('second-instance는 첫 인자를 빼고 workingDirectory 기준으로 절대 경로를 만든다', async () => {
+    const { event, handlers, listeners, messages } = await createHarness()
+    const secondInstance = listeners.get('second-instance') as unknown as ((event: QuitEvent, argv: string[], cwd: string) => void) | undefined
+    const ready = handlers.get('project:ready')
+    if (!secondInstance || !ready) throw new Error('두 번째 인스턴스 핸들러가 없습니다.')
+    await ready(event)
+    secondInstance({ preventDefault: vi.fn() }, ['/work/first.booth', 'rel.booth', '--flag', '/abs/b.booth'], '/work')
+    const opened = messages.filter((message) => message.channel === 'project:command').map((message) => message.state)
+    expect(opened).toEqual([{ type: 'open-path', path: '/work/rel.booth' }, { type: 'open-path', path: '/abs/b.booth' }])
+  })
+
+  it('렌더러가 다시 읽히면(did-start-loading) 열기 요청을 다시 보관한다', async () => {
+    const { event, handlers, listeners, messages, window } = await createHarness()
+    const openFile = listeners.get('open-file') as unknown as ((event: QuitEvent, path: string) => void) | undefined
+    const ready = handlers.get('project:ready')
+    if (!openFile || !ready) throw new Error('열기 요청 핸들러가 없습니다.')
+    const opened = () => messages.filter((message) => message.channel === 'project:command')
+    await ready(event)
+    window.contentsListeners.get('did-start-loading')?.()
+    openFile({ preventDefault: vi.fn() }, '/tmp/c.booth')
+    expect(opened()).toEqual([])
+    await ready(event)
+    expect(opened().map((message) => message.state)).toEqual([{ type: 'open-path', path: '/tmp/c.booth' }])
+  })
+})
+
+describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () => {
+  async function setup(documents?: string) {
+    const harness = await createHarness({ documents })
+    const call = async (channel: string, ...args: unknown[]) => {
+      const handler = harness.handlers.get(channel)
+      if (!handler) throw new Error(`${channel} 핸들러가 없습니다.`)
+      return handler(harness.event, ...args)
+    }
+    return { ...harness, call }
+  }
+  const temporary: string[] = []
+  afterEach(async () => { for (const path of temporary.splice(0)) await rm(path, { recursive: true, force: true }) })
+  async function documentsFolder(withThebooth: boolean): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), 'thebooth-docs-'))
+    temporary.push(root)
+    if (withThebooth) await mkdir(join(root, 'thebooth'))
+    return root
+  }
+
+  it.each([[true, 'thebooth'], [false, '']] as const)('저장 대화상자 기본 경로는 문서/thebooth(있으면 %s)와 정리한 이름.booth다', async (withThebooth, sub) => {
+    const documents = await documentsFolder(withThebooth)
+    const { call, showSaveDialog } = await setup(documents)
+    await expect(call('project:save-dialog', { defaultName: '노래: 1 - 가수' })).resolves.toBeNull()
+    const folder = sub ? join(documents, sub) : documents
+    expect(showSaveDialog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ defaultPath: join(folder, '노래_ 1 - 가수.booth') }))
+    await expect(call('project:save-dialog', { name: 'x' })).rejects.toThrow('저장 옵션')
+  })
+
+  it('확장자를 덧붙인 파일이 이미 있으면 덮어쓰기를 확인하고, 취소면 null·바꾸기면 경로를 돌려준다', async () => {
+    const documents = await documentsFolder(false)
+    await writeFile(join(documents, '곡.booth'), '{}')
+    const { call, showSaveDialog, showMessageBox } = await setup(documents)
+    showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(documents, '곡') })
+    await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBeNull()
+    expect(showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ message: '곡.booth이(가) 이미 있습니다. 바꿀까요?', buttons: ['바꾸기', '취소'], defaultId: 1, cancelId: 1 }))
+    showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
+    await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBe(join(documents, '곡.booth'))
+    // 대화상자가 고른 이름에 이미 .booth가 있으면(대화상자가 확인했으므로) 다시 묻지 않는다.
+    showMessageBox.mockClear()
+    showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(documents, '곡.booth') })
+    await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBe(join(documents, '곡.booth'))
+    // 덧붙인 파일이 없으면 묻지 않는다.
+    showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(documents, '새 곡') })
+    await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBe(join(documents, '새 곡.booth'))
+    expect(showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('이전 곡 옮기기 기본 폴더는 문서/thebooth이고, 준비하면 그 폴더만 없을 때 만든다', async () => {
+    const documents = await documentsFolder(false)
+    const { call } = await setup(documents)
+    const home = join(documents, 'thebooth')
+    await expect(call('project:default-folder')).resolves.toBe(home)
+    await expect(stat(home)).rejects.toThrow()
+    await expect(call('project:prepare-folder', home)).resolves.toBe(home)
+    expect((await stat(home)).isDirectory()).toBe(true)
+    // 이미 있으면 그대로 쓴다.
+    await expect(call('project:prepare-folder', home)).resolves.toBe(home)
+  })
+
+  it('사용자가 고른 폴더는 만들지 않고 폴더인지 확인만 하며, 잘못된 값은 거부한다', async () => {
+    const documents = await documentsFolder(false)
+    const { call, handlers } = await setup(documents)
+    await expect(call('project:prepare-folder', documents)).resolves.toBe(documents)
+    const missing = join(documents, '없는 폴더')
+    await expect(call('project:prepare-folder', missing)).rejects.toThrow('저장할 폴더가 없습니다')
+    await expect(stat(missing)).rejects.toThrow()
+    await writeFile(join(documents, '파일'), 'x')
+    await expect(call('project:prepare-folder', join(documents, '파일'))).rejects.toThrow('저장할 폴더가 없습니다')
+    for (const value of ['relative', 42, null, undefined]) await expect(call('project:prepare-folder', value)).rejects.toThrow('폴더 절대 경로')
+    await expect(handlers.get('project:prepare-folder')!({ sender: {}, senderFrame: {} }, documents)).rejects.toThrow('허용되지 않은')
+    expect(() => handlers.get('project:default-folder')!({ sender: {}, senderFrame: {} })).toThrow('허용되지 않은')
+  })
+
+  it('저장 대화상자를 취소하면 null이다', async () => {
+    const { call, showSaveDialog } = await setup(await documentsFolder(false))
+    showSaveDialog.mockResolvedValue({ canceled: true, filePath: '' })
+    await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBeNull()
+  })
+
+  it('최근 항목 등록은 .booth 절대 경로만 받는다', async () => {
+    const { call, addRecentDocument } = await setup()
+    for (const value of ['relative.booth', '/tmp/a.wav', 42, null]) await expect(call('project:add-recent', value)).rejects.toThrow('.booth 절대 경로')
+    expect(addRecentDocument).not.toHaveBeenCalled()
+    await call('project:add-recent', '/tmp/a.booth')
+    expect(addRecentDocument).toHaveBeenCalledWith('/tmp/a.booth')
+  })
+
+  it('열기 대화상자 결과가 .booth가 아니면 거부하고, 취소면 null이다', async () => {
+    const { call, showOpenDialog } = await setup()
+    showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['/tmp/a.BOOTH'] })
+    await expect(call('project:open-dialog')).resolves.toBe('/tmp/a.BOOTH')
+    showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['/tmp/a.wav'] })
+    await expect(call('project:open-dialog')).rejects.toThrow('.booth 파일만')
+    showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+    await expect(call('project:open-dialog')).resolves.toBeNull()
+  })
+
+  it('창 닫기 IPC는 창의 close를 불러 닫기 가드를 거치게 한다', async () => {
+    const { call, handlers, window } = await setup()
+    expect(() => handlers.get('window:close')!({ sender: {}, senderFrame: {} })).toThrow('허용되지 않은')
+    expect(window.close).not.toHaveBeenCalled()
+    await call('window:close')
+    expect(window.close).toHaveBeenCalledOnce()
   })
 })

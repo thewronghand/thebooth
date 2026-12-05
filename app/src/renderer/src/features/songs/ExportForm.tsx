@@ -18,7 +18,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const [error, setError] = useState<string | null>(null)
   const lyricsReady = song.has_lyrics && song.status.alignment === 'ready'
   const reason = mp4Reason(song, models, lyricsReady && form.lyrics !== false)
-  const normalizedForm = !song.source.video && form.background === 'source' ? { ...form, background: null } : form
+  const normalizedForm = !song.source?.video && form.background === 'source' ? { ...form, background: null } : form
   const effectiveForm = lyricsReady ? normalizedForm : { ...normalizedForm, lyrics: false }
   const problem = exportProblem(song, effectiveForm, models)
   const made = song.status.separation === 'ready'
