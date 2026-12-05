@@ -6,6 +6,12 @@ import type { FolderSettingsState } from '@shared/writeAccess'
 import { FolderSetup } from './FolderSettings'
 import { LegacySongs } from './LegacySongs'
 
+/** 시작 화면의 폴더 단계. loading: 폴더 설정을 읽는 중(판정 전), setup: 폴더 정하기(FolderSetup) 표시, false: 막지 않음. */
+export type FolderGate = 'loading' | 'setup' | false
+
+/** 폴더 설정 읽기 시간 제한(ms). 넘기면 읽지 못한 것(null)처럼 막지 않는다 — 판정 중 막힘이 끝나지 않는 일이 없게. */
+export const FOLDER_SETTINGS_TIMEOUT_MS = 5_000
+
 interface Props {
   api: Api
   /** 새로 만들기·열기 요청이 진행 중이면 버튼을 막는다. */
@@ -21,8 +27,8 @@ interface Props {
   onOpenSong: (id: string) => void
   /** 이전 곡 옮기기 시작·끝(App이 그동안 떠나기를 막는다). */
   onMigratingChange: (running: boolean) => void
-  /** 폴더 정하기 단계(FolderSetup)를 보이거나 폴더 설정을 읽는 중인지. App이 그동안 환경 설정·만들기·열기를 막는다. */
-  onFolderSetupChange?: (active: boolean) => void
+  /** 폴더 단계가 바뀔 때 알린다(FolderGate). 사라질 때는 'loading'(다시 마운트되면 다시 읽으므로 판정 전). */
+  onFolderSetupChange?: (gate: FolderGate) => void
 }
 
 function folderOf(path: string): string {
@@ -49,16 +55,20 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
   const [folders, setFolders] = useState<FolderSettingsState | null | undefined>(undefined)
   useEffect(() => {
     let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('폴더 설정 읽기 시간 초과')), FOLDER_SETTINGS_TIMEOUT_MS)
+    })
     void (async () => {
       try {
-        const value = await window.thebooth.getFolderSettings()
+        const value = await Promise.race([window.thebooth.getFolderSettings(), timeout])
         if (active) setFolders(value)
       } catch (reason) {
         console.error('[start] 폴더 설정 읽기 실패', reason)
         if (active) setFolders(null)
-      }
+      } finally { clearTimeout(timer) }
     })()
-    return () => { active = false }
+    return () => { active = false; clearTimeout(timer) }
   }, [])
   /** 최근 목록을 불러온다. active가 false가 되면(화면이 사라지면) 응답을 버린다. 마운트와 "다시 불러오기"가 같이 쓴다. */
   const load = useCallback(async (active: () => boolean = () => true) => {
@@ -82,13 +92,13 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
     finally { setRemoving(null) }
   }
   const setupNeeded = Boolean(folders && (!folders.projectFolder || !folders.exportFolder))
-  // 설정을 읽는 중(판정 전)에도 막힘으로 알린다 — 첫 실행을 .booth 더블클릭으로 하면 보관된 열기 요청이
-  // 판정 전에 풀려 폴더 정하기를 건너뛰고 열리지 않게. 읽지 못했으면(null) 지금처럼 막지 않는다.
-  const blocking = folders === undefined || setupNeeded
+  // 설정을 읽는 중(판정 전)은 'loading'으로 알린다 — 첫 실행을 .booth 더블클릭으로 하면 보관된 열기 요청이
+  // 판정 전에 풀려 폴더 정하기를 건너뛰고 열리지 않게. 읽지 못했으면(null·시간 초과) 막지 않는다.
+  const gate: FolderGate = folders === undefined ? 'loading' : setupNeeded ? 'setup' : false
   useEffect(() => {
-    onFolderSetupChange?.(blocking)
-    return () => onFolderSetupChange?.(false)
-  }, [blocking, onFolderSetupChange])
+    onFolderSetupChange?.(gate)
+    return () => onFolderSetupChange?.('loading')
+  }, [gate, onFolderSetupChange])
   if (folders === undefined) return <p className="mt-2 text-sm text-slate-500" role="status">설정을 불러오는 중…</p>
   if (folders && setupNeeded) return <FolderSetup api={api} state={folders} onSaved={setFolders} />
   return <section className="mt-2 space-y-8">

@@ -16,7 +16,7 @@ vi.mock('@/components/notice', () => ({ showNotice: notice }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), createApi: () => mocks.api }))
 import App, { EngineStatus, FOLDER_SETUP_FIRST } from '@/App'
 import { EditorContainer } from '@/features/editor/EditorContainer'
-import { StartScreen } from '@/features/start/StartScreen'
+import { StartScreen, type FolderGate } from '@/features/start/StartScreen'
 import { SettingsModal } from '@/features/prepare/SettingsModal'
 import { IconAction } from '@/features/songs/IconAction'
 import { AppIcon } from '@/components/AppIcon'
@@ -46,6 +46,7 @@ let intervalId = 0
 function tickIntervals(): void { for (const callback of [...intervals.values()]) callback() }
 beforeEach(() => {
   intervals.clear()
+  foldersReported = false
   notice.mockClear()
   for (const fn of Object.values(bridge)) fn.mockClear()
   mocks.api = { createProject: vi.fn(), addSong: vi.fn(), openProject: vi.fn() }
@@ -54,11 +55,21 @@ beforeEach(() => {
 })
 afterEach(() => { harness?.unmount(); harness = undefined; command = undefined; vi.unstubAllGlobals() })
 
+// 이 하네스는 자식(StartScreen)을 그리지 않는다. 시작 화면이 처음 보일 때 한 번, 폴더가 정해져 있다고(false) 대신 알린다.
+// (App은 알림 전을 'loading'으로 본다.) 폴더 단계를 바꾸는 테스트는 그 뒤에 직접 알린다.
+let foldersReported = false
+async function reportFolders(): Promise<void> {
+  if (foldersReported || !harness) return
+  const found = findElement(harness.tree, (item) => item.type === StartScreen)
+  if (!found) return
+  foldersReported = true
+  ;(found.props.onFolderSetupChange as (gate: FolderGate) => void)(false); await harness.flush()
+}
 async function mount(): Promise<HookHarness> {
-  harness = new HookHarness(() => App()); await harness.flush()
+  harness = new HookHarness(() => App()); await harness.flush(); await reportFolders()
   return harness
 }
-async function settle(): Promise<void> { for (let i = 0; i < 4; i += 1) await harness!.flush() }
+async function settle(): Promise<void> { for (let i = 0; i < 4; i += 1) { await harness!.flush(); await reportFolders() } }
 function start(): Element {
   const found = findElement(harness!.tree, (item) => item.type === StartScreen)
   if (!found) throw new Error('시작 화면이 없습니다.')
@@ -402,7 +413,7 @@ describe('폴더 정하기 단계 동안 막기', () => {
   const settings = () => findElement(harness!.tree, (item) => item.type === SettingsModal)!
   async function enterSetup(): Promise<void> {
     await mount()
-    ;(start().props.onFolderSetupChange as (active: boolean) => void)(true); await settle()
+    ;(start().props.onFolderSetupChange as (gate: FolderGate) => void)('setup'); await settle()
   }
   it('톱니바퀴를 숨기고, 환경 설정 링크·메뉴 새로 만들기·열기·끌어다 놓기는 안내만 한다', async () => {
     await enterSetup()
@@ -421,7 +432,7 @@ describe('폴더 정하기 단계 동안 막기', () => {
     await enterSetup()
     command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
     expect(mocks.api.openProject).not.toHaveBeenCalled()
-    ;(start().props.onFolderSetupChange as (active: boolean) => void)(false); await settle()
+    ;(start().props.onFolderSetupChange as (gate: FolderGate) => void)(false); await settle()
     expect(gear()).toBeDefined()
     expect(mocks.api.openProject).toHaveBeenCalledWith('/finder/a.booth', {})
   })

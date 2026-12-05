@@ -121,7 +121,7 @@ describe('첫 실행 폴더 정하기', () => {
     harness = new HookHarness(render); await settle()
     const setup = findElement(harness.tree, (item) => item.type === FolderSetup)
     expect(setup?.props.state).toEqual(unset)
-    expect(onFolderSetupChange).toHaveBeenLastCalledWith(true)
+    expect(onFolderSetupChange).toHaveBeenLastCalledWith('setup')
     // 저장하면 시작 화면으로 넘어간다.
     ;(setup!.props.onSaved as (state: FolderSettingsState) => void)({ ...unset, projectFolder: '/a', exportFolder: '/b' }); await settle()
     expect(findElement(harness.tree, (item) => item.type === FolderSetup)).toBeUndefined()
