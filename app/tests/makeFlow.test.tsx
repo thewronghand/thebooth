@@ -153,3 +153,12 @@ it('목록에서 실패한 첫 만들기로 돌아오면 오류와 설정 단계
   expect(footer('다음')).toBeDefined()
   expect(findElement(parent!.tree, (item) => Array.isArray(item.props.children) && item.props.children.includes('분리 실패'))).toBeDefined()
 })
+it('가사 단계의 이동 버튼은 모달 푸터에 두고, 루비 확인 단계에서는 설정으로 가는 이전을 숨긴다', async () => {
+  await mount(); click(footer('다음')); await parent!.flush()
+  const lyrics = () => element(parent!.tree, (item) => item.type === LyricsEditor)
+  const slot = findElement(modal(parent!.tree).props.footer as ReactNode, (item) => typeof item.props.ref === 'function')
+  expect(slot).toBeDefined()
+  expect(footer('이전')).toBeDefined()
+  ;(lyrics().props.onStepChange as (step: 'paste' | 'ruby') => void)('ruby'); await parent!.flush()
+  expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '이전')).toBeUndefined()
+})

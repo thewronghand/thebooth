@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type JASSUB from 'jassub'
+import { Spinner } from '@/components/Spinner'
 import { ApiError, type Api, type Song, type TimingUpdate } from '@/lib/api'
 import { createSubtitleRenderer, type SubtitleFontCache } from './subtitleRenderer'
 import type { MonitorSettings } from './monitorSettings'
@@ -157,7 +158,7 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
   return <div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className="relative aspect-video h-full min-h-40 w-auto max-w-full overflow-hidden rounded text-sm text-white" style={{ backgroundColor: '#101418' }}>
     {settings.background === 'source' && song.preview_video === 'ready' && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
-    {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<button type="button" className="underline" onClick={onRetryProxy}>미리보기 영상 다시 만들기</button></> : '미리보기 영상을 만드는 중입니다.'}</div>}
+    {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<button type="button" className="underline" onClick={onRetryProxy}>미리보기 영상 다시 만들기</button></> : <span className="flex items-center gap-2"><Spinner className="border-white/40 border-t-white" />미리보기 영상을 만드는 중입니다.</span>}</div>}
     {previewable && ass !== null && <SubtitleCanvas key={`${song.id}-${rendererAttempt}`} api={api} ass={ass} renderer={renderer} stage={stage} fontCache={fontCache} onError={() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') }} onReady={() => { rendererBroken.current = false; setRenderError(null); drawRef.current() }} />}
     {previewable && (previewError || renderError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{previewError ?? renderError}</p>}
   </div>

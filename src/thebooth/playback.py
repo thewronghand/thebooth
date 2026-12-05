@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -205,9 +206,72 @@ def _verify(
     raise ValueError("결과가 변경되었습니다. 다시 시도해 주세요.")
 
 
+# 편집기에서 곡 전체를 바꾼 키(0 제외)를 종류별로 몇 개까지 남길지. 내보내기도 이 결과를 다시 쓴다.
+KEY_TRACK_COUNT = 4
+_MAX_SEMITONES = 12
+
+
+def _track_name(kind: TrackKind, semitones: int, fingerprint: str) -> str:
+    # 키 0은 이전 이름을 그대로 써서 기존 캐시를 살린다
+    if semitones == 0:
+        return f"mixer-{kind}-{fingerprint}.wav"
+    return f"mixer-{kind}-k{semitones:+d}-{fingerprint}.wav"
+
+
+def _track_key(path: Path, kind: TrackKind) -> tuple[int, str] | None:
+    """캐시 파일 이름에서 (키, 지문)을 읽는다. 형식이 다르면 None."""
+    stem = path.stem.removeprefix(f"mixer-{kind}-")
+    if stem == path.stem:
+        return None
+    semitones = 0
+    if stem.startswith("k"):
+        value, _, stem = stem[1:].partition("-")
+        try:
+            semitones = int(value)
+        except ValueError:
+            return None
+    return (semitones, stem) if len(stem) == 64 else None
+
+
+def _check_semitones(semitones: int) -> None:
+    if not -_MAX_SEMITONES <= semitones <= _MAX_SEMITONES:
+        raise ValueError("최종 키는 -12~+12반음이어야 합니다.")
+
+
+def _prune_tracks(folder: Path, kind: TrackKind, fingerprint: str, keep: Path) -> None:
+    """지문이 바뀐 결과는 모두, 키를 바꾼 결과는 최근 KEY_TRACK_COUNT개만 남긴다."""
+    shifted: list[Path] = []
+    for old in folder.glob(f"mixer-{kind}-*.wav"):
+        parsed = _track_key(old, kind)
+        if old == keep:
+            continue
+        if parsed is None or parsed[1] != fingerprint:
+            _remove_old(old)
+        elif parsed[0] != 0:
+            shifted.append(old)
+    if keep.name != _track_name(kind, 0, fingerprint):
+        shifted.append(keep)
+
+    def recent(path: Path) -> int:
+        try:
+            return path.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    shifted.sort(key=recent, reverse=True)
+    for old in shifted[KEY_TRACK_COUNT:]:
+        if old != keep:
+            _remove_old(old)
+
+
 def track(
-    lib: library.Library, song: library.Song, kind: TrackKind, method: MrMethod
+    lib: library.Library,
+    song: library.Song,
+    kind: TrackKind,
+    method: MrMethod,
+    semitones: int = 0,
 ) -> tuple[Path, float]:
+    _check_semitones(semitones)
     if kind == "mr" and method == "subtract":
         _check_recovered_source(lib, song)
     need_guide = kind == "guide"
@@ -216,18 +280,24 @@ def track(
         song = _checked(lib, song, need_guide)
         folder = lib.folder(song.id)
         fingerprint = _fingerprint(song, folder, key_method, need_guide)
-        path = folder / ".playback" / f"mixer-{kind}-{fingerprint}.wav"
+        path = folder / ".playback" / _track_name(kind, semitones, fingerprint)
         found = _cached(path)
         if found:
+            if semitones:
+                # 최근에 쓴 키를 오래 남긴다
+                with contextlib.suppress(OSError):
+                    os.utime(path, None)
             return found
         stems, notes = _data(lib, song, need_guide, copy_stems=True)
     if kind == "vocals":
-        samples = stems.vocals
+        samples = audio.shift_key(stems.vocals, semitones) if semitones else stems.vocals
     elif kind == "guide":
         assert notes is not None
-        samples = melody.guide_track(notes, stems.vocals, 0, 0.0)[:1]
+        samples = melody.guide_track(notes, stems.vocals, semitones, 0.0)[:1]
     elif method == "stems":
-        samples = stems.accompaniment
+        samples = (
+            audio.shift_key(stems.accompaniment, semitones) if semitones else stems.accompaniment
+        )
     else:
         old_sha = song.source.audio_sha256
         mix = lib.load_source_audio(song)
@@ -239,17 +309,71 @@ def track(
         if mix.shape != stems.vocals.shape:
             raise ValueError("원곡과 분리 결과의 길이가 다릅니다.")
         samples = make_mr(mix, stems, method)
+        if semitones:
+            samples = audio.shift_key(samples, semitones)
     temp, gain = _wav(lib.root, samples)
     try:
         with lib.lock:
             _verify(lib, song, key_method, need_guide, fingerprint)
             _publish_wav(temp, path, gain)
-            for old in path.parent.glob(f"mixer-{kind}-*.wav"):
-                if old != path:
-                    _remove_old(old)
+            _prune_tracks(path.parent, kind, fingerprint, path)
     finally:
         temp.unlink(missing_ok=True)
     return path, gain
+
+
+def cached_keys(lib: library.Library, song: library.Song, method: MrMethod) -> list[int]:
+    """MR·보컬이 모두 지금 결과로 만들어져 있는 키(최종 반음) 목록. 바로 바꿔 들을 수 있다."""
+    with lib.lock:
+        try:
+            song = _checked(lib, song, False)
+        except ValueError:
+            return []
+        folder = lib.folder(song.id)
+        mr_print = _fingerprint(song, folder, method, False)
+        vocal_print = _fingerprint(song, folder, None, False)
+        found: dict[TrackKind, set[int]] = {"mr": set(), "vocals": set()}
+        for kind, fingerprint in (("mr", mr_print), ("vocals", vocal_print)):
+            for path in (folder / ".playback").glob(f"mixer-{kind}-*.wav"):
+                parsed = _track_key(path, kind)  # type: ignore[arg-type]
+                if parsed and parsed[1] == fingerprint and _cached(path):
+                    found[kind].add(parsed[0])  # type: ignore[index]
+    return sorted(found["mr"] & found["vocals"])
+
+
+def load_cached(
+    lib: library.Library,
+    song: library.Song,
+    kind: Literal["mr", "vocals"],
+    method: MrMethod,
+    semitones: int,
+) -> audio.Audio | None:
+    """편집기에서 만들어 둔 키 변경 결과를 읽는다.
+
+    없거나 결과가 바뀌었으면 None을 돌려주고, 내보내기가 새로 만든다.
+    """
+    with lib.lock:
+        try:
+            current = _checked(lib, song, False)
+        except ValueError:
+            return None
+        folder = lib.folder(current.id)
+        fingerprint = _fingerprint(current, folder, None if kind == "vocals" else method, False)
+        found = _cached(folder / ".playback" / _track_name(kind, semitones, fingerprint))
+        if found is None:
+            return None
+        path, gain = found
+        try:
+            with wave.open(str(path), "rb") as stream:
+                if stream.getsampwidth() != 2 or stream.getframerate() != audio.SAMPLE_RATE:
+                    return None
+                channels = stream.getnchannels()
+                frames = stream.readframes(stream.getnframes())
+        except (OSError, EOFError, wave.Error):
+            return None
+    data = np.frombuffer(frames, dtype="<i2").astype(np.float32)
+    samples = data.reshape(-1, channels).T / np.float32(32767) * np.float32(gain)
+    return np.ascontiguousarray(samples, dtype=np.float32)
 
 
 def reduction(

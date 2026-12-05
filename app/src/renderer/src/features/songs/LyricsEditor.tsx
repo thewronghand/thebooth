@@ -1,17 +1,23 @@
 import { Button, Checkbox, Select, Stepper, Textarea } from '@thewrong/ui'
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useConfirm } from '@/components/useConfirm'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { errorMessage, type Api, type LyricsEditorState, type LyricsFormat, type ParsedLyrics, type Song } from '@/lib/api'
 import { initialChoices, saveBody, type RubyChoice } from './lyricsEditorLogic'
 import { RubyPreview } from './RubyPreview'
-interface Props { api: Api; song: Song; busy: boolean; visible: boolean; onSaved: (song: Song) => void; onMake: () => Promise<void>; onDirtyChange?: (dirty: boolean) => void; onSubmittingChange?: (submitting: boolean) => void; beforeSave?: () => Promise<boolean>; submitLabel?: string; submitDisabled?: boolean; reuseSavedForMake?: boolean }
+interface Props {
+  api: Api; song: Song; busy: boolean; visible: boolean; onSaved: (song: Song) => void; onMake: () => Promise<void>; onDirtyChange?: (dirty: boolean) => void; onSubmittingChange?: (submitting: boolean) => void; beforeSave?: () => Promise<boolean>; submitLabel?: string; submitDisabled?: boolean; reuseSavedForMake?: boolean
+  /** 단계 이동 버튼을 놓을 곳(모달 푸터). 없으면 본문 맨 아래에 둔다. */
+  actionsTarget?: HTMLElement | null
+  onStepChange?: (step: 'paste' | 'ruby') => void
+}
 
 function inputSignature(text: string, language: string, format: LyricsFormat, ruby: boolean): string {
   return JSON.stringify([text, language, format, ruby])
 }
 
-export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirtyChange, onSubmittingChange, beforeSave, submitLabel = '저장하고 정렬', submitDisabled = false, reuseSavedForMake = false }: Props) {
+export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirtyChange, onSubmittingChange, beforeSave, submitLabel = '저장하고 정렬', submitDisabled = false, reuseSavedForMake = false, actionsTarget, onStepChange }: Props) {
   const [text, setText] = useState('')
   const [language, setLanguage] = useState(song.make_settings.lyrics_lang)
   const [format, setFormat] = useState<LyricsFormat>('auto')
@@ -72,6 +78,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirt
   const dirty = reuseSavedForMake ? inputSignature(text, language, format, ruby) !== savedInput || Boolean(savedSignature && signature !== savedSignature) : !valid || signature !== savedSignature
   const useSaved = reuseSavedForMake && loaded && song.has_lyrics && !dirty
   useEffect(() => { onDirtyChange?.(loaded && dirty && (Boolean(text.trim()) || song.has_lyrics)) }, [loaded, dirty, text, song.has_lyrics, onDirtyChange])
+  useEffect(() => { onStepChange?.(step === 1 ? 'ruby' : 'paste') }, [step, onStepChange])
 
   async function fromFile(event: ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = event.currentTarget.files?.[0]
@@ -83,9 +90,14 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirt
     } catch { setError('파일을 UTF-8 텍스트로 읽지 못했습니다.') }
   }
   async function saveAndMake(): Promise<void> {
-    if ((!useSaved && (!valid || (rubyStep && remaining))) || pendingRequest.current || clearRequest.current || busy || submitDisabled) return
+    if ((!useSaved && !valid) || pendingRequest.current || clearRequest.current || busy || submitDisabled) return
     pendingRequest.current = true; setPending(true); onSubmittingChange?.(true); setError(null)
     try {
+      // 추정은 대부분 맞으므로 막지 않는다. 확인하지 않은 곳이 남았으면 한 번만 묻고 추정대로 쓴다.
+      if (!useSaved && rubyStep && remaining > 0) {
+        if (!await confirm({ title: '추정 그대로 쓰기', message: `확인하지 않은 루비 추정 ${remaining}곳을 그대로 쓸까요? 나중에 다시 고칠 수 있습니다.`, action: `그대로 쓰고 ${submitLabel}` })) return
+        confirmAll()
+      }
       if (beforeSave && !await beforeSave()) return
       if (!useSaved) {
         const body = saveBody(text, language, choices, rubyStep, format)
@@ -95,6 +107,9 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirt
       await onMake()
     } catch (reason) { setError(errorMessage(reason, '가사를 저장하지 못했습니다.')) }
     finally { pendingRequest.current = false; setPending(false); onSubmittingChange?.(false) }
+  }
+  function confirmAll(): void {
+    setChoices((previous) => previous.map((choice) => choice.confirmed.every(Boolean) ? choice : { ...choice, confirmed: choice.confirmed.map(() => true) }))
   }
   function updateChoice(index: number, choice: RubyChoice): void {
     setChoices((previous) => previous.map((item, i) => i === index ? choice : item))
@@ -113,6 +128,9 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirt
     finally { clearRequest.current = false; if (started) setPending(false) }
   }
 
+  const actions: ReactNode = !loaded ? null : step === 0
+    ? <>{!text.trim() && song.has_lyrics && <Button variant="danger" appearance="outlined" disabled={busy || pending} onClick={() => void clearLyrics()}>저장된 가사 지우기</Button>}{useSaved && <Button disabled={busy || pending || submitDisabled} onClick={() => void saveAndMake()}>저장된 가사로 만들기</Button>}{rubyStep ? <Button disabled={!valid} onClick={() => setStep(1)}>다음 · 루비 확인</Button> : !useSaved && <Button disabled={!valid || busy || pending || submitDisabled} onClick={() => void saveAndMake()}>{submitLabel}</Button>}</>
+    : <><Button variant="secondary" appearance="outlined" onClick={() => setStep(0)}>이전</Button><Button disabled={!valid || busy || pending || submitDisabled} onClick={() => void saveAndMake()}>{submitLabel}</Button></>
   return <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
     {dialog}
     <h2 className="text-xl font-bold">가사</h2>
@@ -124,12 +142,11 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirt
       <div className="grid gap-4 lg:grid-cols-2"><div className="space-y-2"><label htmlFor="lyrics-text" className="block text-sm font-semibold">가사 붙여넣기</label><Textarea id="lyrics-text" className="min-h-80" resize value={text} maxLength={200000} onChange={(event) => { setParsed(null); setText(event.target.value) }} placeholder={language === 'ja' && format !== 'lines' ? '원문, 발음, 선택 번역을 차례로 입력하고 블록 사이는 빈 줄로 구분하세요.' : '가사를 그대로 붙여넣으세요. 한 줄이 화면의 한 블록이 됩니다.'} /><input ref={input} type="file" accept=".txt,text/plain" className="sr-only" aria-label="가사 텍스트 파일" onChange={(event) => void fromFile(event)} /><Button size="small" variant="secondary" appearance="outlined" onClick={() => input.current?.click()}>파일에서 불러오기</Button></div>
         <div className="space-y-3"><h3 className="text-sm font-semibold">나눈 결과</h3>{parsed ? <><p className="text-sm text-slate-600">{parsed.blocks.length}블록 · {format === 'auto' ? '자동: ' : ''}{parsed.format === 'three_line' ? '원문·발음·번역 세 줄 형식' : '한 줄이 한 블록'} · 섹션 {parsed.removed_sections}개, 각주 {parsed.removed_notes}개 제거</p><div className="max-h-96 space-y-2 overflow-y-auto">{parsed.blocks.map((block) => <article key={block.number} className="rounded-lg bg-slate-50 p-3 text-sm"><strong>{block.number}번째 블록</strong>{block.error && <p className="text-rose-700">{block.error}</p>}<p className="mt-1 break-words">{block.original}</p><p className="break-words text-slate-600">{block.pronunciation}</p>{block.translation && <p className="break-words text-slate-500">{block.translation}</p>}</article>)}</div></> : <p className="text-sm text-slate-500">입력 내용을 확인하는 중…</p>}</div></div>
       {language === 'ja' && (parsed?.format ?? lastFormat) === 'three_line' && <label className="flex items-start gap-2 text-sm"><Checkbox.Line size={20} className={`mt-1 ${CHECKBOX_CLASS_NAME}`} checked={ruby} onChange={(event) => { setParsed(null); setRuby(event.target.checked) }} /><span><span className="font-semibold">루비 처리</span><span className="block text-slate-600">나무위키처럼 한자 뒤에 읽기(후리가나)가 섞여 붙은 가사일 때 켜세요. 다음 단계에서 루비를 확인합니다.</span></span></label>}
-      <div className="flex flex-wrap gap-2">{useSaved && <Button disabled={busy || pending || submitDisabled} onClick={() => void saveAndMake()}>저장된 가사로 만들기</Button>}{rubyStep ? <Button disabled={!valid} onClick={() => setStep(1)}>다음 · 루비 확인</Button> : !useSaved && <Button disabled={!valid || busy || pending || submitDisabled} onClick={() => void saveAndMake()}>{submitLabel}</Button>}{!text.trim() && song.has_lyrics && <Button variant="danger" appearance="outlined" disabled={busy || pending} onClick={() => void clearLyrics()}>저장된 가사 지우기</Button>}</div>
     </> : <>
-      <p className="text-sm text-slate-600">한자 뒤 가나를 눌러 루비와 가사의 경계를 정하세요. 점선은 확인이 필요한 추정입니다.</p>
-      <label className="flex items-center gap-2 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={onlyUncertain} onChange={(event) => setOnlyUncertain(event.target.checked)} />확인 필요만 보기</label><p className="text-sm text-slate-600">확인 필요 {remaining}곳</p>
+      <p className="text-sm text-slate-600">한자 뒤 가나를 눌러 루비와 가사의 경계를 정하세요. 점선은 추정이라 틀린 곳만 고치면 됩니다. 확인하지 않은 추정은 그대로 씁니다.</p>
+      <div className="flex flex-wrap items-center gap-3"><label className="flex items-center gap-2 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={onlyUncertain} onChange={(event) => setOnlyUncertain(event.target.checked)} />확인 필요만 보기</label><p className="text-sm text-slate-600">확인 필요 {remaining}곳</p>{remaining > 0 && <Button size="small" variant="secondary" appearance="outlined" onClick={confirmAll}>추정대로 전부 확정</Button>}</div>
       <div className="space-y-3">{parsed?.blocks.map((block, index) => choices[index] && (!onlyUncertain || touched.has(index) || choices[index].confirmed.some((value) => !value)) ? <RubyPreview key={block.number} block={block} choice={choices[index]} onChange={(choice) => updateChoice(index, choice)} /> : null)}{onlyUncertain && remaining === 0 && <p className="text-sm text-slate-600">확인이 필요한 곳이 없습니다. 전체를 보려면 체크를 해제하세요.</p>}</div>
-      <div className="flex flex-wrap gap-2"><Button variant="secondary" appearance="outlined" onClick={() => setStep(0)}>이전</Button><Button disabled={!valid || remaining > 0 || busy || pending || submitDisabled} onClick={() => void saveAndMake()}>{submitLabel}</Button></div>
     </>}
+    {actionsTarget ? visible && createPortal(actions, actionsTarget) : <div className="flex flex-wrap gap-2">{actions}</div>}
   </section>
 }

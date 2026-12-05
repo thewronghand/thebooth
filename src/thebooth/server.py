@@ -670,14 +670,17 @@ def create_app(
         kind: Literal["vocals", "mix", "mr", "guide"] = "mix",
         mr_method: Literal["stems", "subtract"] = "stems",
         scaled: bool = False,
+        semitones: int = 0,
     ) -> Any:
         try:
+            if semitones and not (kind in ("mr", "guide") or (kind == "vocals" and scaled)):
+                raise ValueError("키를 바꾼 재생은 믹서 트랙에서만 쓸 수 있습니다.")
             if kind in ("mr", "guide") or (kind == "vocals" and scaled):
                 # 결과 교체와 파일 열기 사이 삭제될 수 있으므로 필요한 경우 다시 조회한다.
                 for _ in range(3):
                     with song_library.lock:
                         song = song_library.read(song_id)
-                    path, gain = playback.track(song_library, song, kind, mr_method)
+                    path, gain = playback.track(song_library, song, kind, mr_method, semitones)
                     with song_library.lock:
                         if path.is_file():
                             return _playback_response(path, gain)
@@ -704,20 +707,35 @@ def create_app(
         guide_db: float = pipeline.GUIDE_LEVEL_DEFAULT_DB,
         mr_method: Literal["stems", "subtract"] = "stems",
         guide: bool = False,
+        semitones: int = 0,
     ) -> Any:
         if (
             not math.isfinite(guide_db)
             or not pipeline.GUIDE_LEVEL_MIN_DB <= guide_db <= pipeline.GUIDE_LEVEL_MAX_DB
         ):
             return _error("가이드 음량 범위가 올바르지 않습니다.", 400)
+        if not -12 <= semitones <= 12:
+            return _error("최종 키는 -12~+12반음이어야 합니다.", 400)
         try:
             with song_library.lock:
                 song = song_library.read(song_id)
             return {
                 "reduction_db": playback.reduction(
-                    song_library, song, mr_method, guide, guide_db, peak_cache
+                    song_library, song, mr_method, guide, guide_db, peak_cache, semitones
                 )
             }
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return _error(str(exc), 400)
+
+    @app.get("/songs/{song_id}/playback/keys")
+    def playback_keys(song_id: str, mr_method: Literal["stems", "subtract"] = "stems") -> Any:
+        """편집기에서 곡 전체를 이미 만들어 둔 키(최종 반음). 바로 바꿔 들을 수 있다."""
+        try:
+            with song_library.lock:
+                song = song_library.read(song_id)
+            return {"semitones": playback.cached_keys(song_library, song, mr_method)}
         except (ValueError, OSError) as exc:
             if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
                 raise

@@ -2021,6 +2021,8 @@ class Library:
             )
             if notes is None:
                 raise ValueError("음표 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
+        from thebooth import playback  # playback이 library를 가져오므로 여기서 가져온다
+
         completed: list[dict[str, Any]] = []
         partial: dict[str, Path] = {}
         reporter.stage("export", len(options.variants))
@@ -2040,7 +2042,19 @@ class Library:
                 }
                 completed.append(item)
                 semitones = keys.total_semitones(variant.gender, variant.key)
-                shifted = pipeline.mix_audio(mix, stems, semitones, options.mr_method)
+                # 편집기 믹서에서 이 키로 곡 전체를 들어 봤다면 그 결과를 다시 쓴다
+                # (키 변경이 내보내기에서 가장 오래 걸린다)
+                reused = (
+                    playback.load_cached(self, song, "mr", options.mr_method, semitones)
+                    if semitones
+                    else None
+                )
+                shifted = (
+                    reused
+                    if reused is not None and reused.shape == mix.shape
+                    else pipeline.mix_audio(mix, stems, semitones, options.mr_method)
+                )
+                del reused
                 if notes is not None:
                     shifted = pipeline.add_guide(
                         shifted, notes, stems.vocals, semitones, options.guide_level_db
@@ -2058,7 +2072,19 @@ class Library:
                         partial[f"export_{index + 1}_mp3"] = targets["mp3"]
                     if options.save_vocals:
                         vocal = tmp / "vocals.mp3"
-                        audio.write_mp3(vocal, audio.shift_key(stems.vocals, semitones))
+                        cached_vocals = (
+                            playback.load_cached(self, song, "vocals", options.mr_method, semitones)
+                            if semitones
+                            else None
+                        )
+                        audio.write_mp3(
+                            vocal,
+                            cached_vocals
+                            if cached_vocals is not None
+                            and cached_vocals.shape == stems.vocals.shape
+                            else audio.shift_key(stems.vocals, semitones),
+                        )
+                        del cached_vocals
                         reporter.check_cancelled()
                         _publish(vocal, targets["vocals"], reporter)
                         item["paths"]["vocals"] = targets["vocals"]

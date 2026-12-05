@@ -228,8 +228,10 @@ export function createApi({ baseUrl, token }: ApiOptions) {
       url.searchParams.set('token', token)
       return url.toString()
     },
-    mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide', method: MrMethod, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&mr_method=${method}&scaled=true`, { signal })),
-    previewPeak: (id: string, method: MrMethod, guide: boolean, db: number, signal?: AbortSignal) => request<{ reduction_db: number }>(`/songs/${encodeURIComponent(id)}/preview/peak?mr_method=${method}&guide=${guide}${guide ? `&guide_db=${db}` : ''}`, { signal }),
+    // semitones: 편집기에서 곡 전체를 바꾼 최종 키(0이면 원키). 사이드카가 키별로 캐시하고 내보내기에서 다시 쓴다.
+    mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide', method: MrMethod, signal?: AbortSignal, semitones = 0) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&mr_method=${method}&scaled=true${semitones ? `&semitones=${semitones}` : ''}`, { signal })),
+    previewPeak: (id: string, method: MrMethod, guide: boolean, db: number, signal?: AbortSignal, semitones = 0) => request<{ reduction_db: number }>(`/songs/${encodeURIComponent(id)}/preview/peak?mr_method=${method}&guide=${guide}${guide ? `&guide_db=${db}` : ''}${semitones ? `&semitones=${semitones}` : ''}`, { signal }),
+    playbackKeys: (id: string, method: MrMethod, signal?: AbortSignal) => request<{ semitones: number[] }>(`/songs/${encodeURIComponent(id)}/playback/keys?mr_method=${method}`, { signal }),
     previewKey: async (id: string, body: PreviewKeyRequest, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/preview/key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }), true),
     startTaste: (id: string, modelId: string, start: number) => request<{ taste_id: string; job_id: string | null }>(`/songs/${encodeURIComponent(id)}/taste`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model_id: modelId, start })

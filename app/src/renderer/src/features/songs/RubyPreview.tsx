@@ -1,4 +1,5 @@
 import { Button } from '@thewrong/ui'
+import { Check } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { LyricsBlock } from '@/lib/api'
 import { syllables, syllablesMatch, toggleRuby, type RubyChoice } from './lyricsEditorLogic'
@@ -25,6 +26,6 @@ export function RubyPreview({ block, choice, onChange }: { block: LyricsBlock; c
   return <article className="space-y-3 rounded-xl border border-slate-200 p-4">
     <div className="flex flex-wrap items-center justify-between gap-2"><strong>{block.number}번째 블록</strong><span className={`text-sm ${matches ? 'text-emerald-700' : 'text-amber-700'}`}>{matches ? '✓' : '차이'} 원문 약 {count}음절 · 발음 {block.pronunciation_syllables}음절</span></div>
     <p className="break-words text-2xl leading-loose">{nodes}</p><p className="text-sm text-slate-600">{block.pronunciation}</p>{block.translation && <p className="text-sm text-slate-500">{block.translation}</p>}
-    {remaining > 0 && <Button type="button" appearance="link" className="text-sm font-medium text-amber-800" onClick={() => onChange({ ...choice, confirmed: choice.confirmed.map(() => true) })}>이 블록의 추정 확인 ({remaining}곳)</Button>}
+    {remaining > 0 && <div className="flex items-center justify-between gap-2"><span className="text-sm text-amber-800">추정 {remaining}곳</span><Button type="button" size="small" variant="secondary" appearance="outlined" aria-label={`${block.number}번째 블록 추정 확정`} onClick={() => onChange({ ...choice, confirmed: choice.confirmed.map(() => true) })}><Check size={16} aria-hidden="true" />확정</Button></div>}
   </article>
 }

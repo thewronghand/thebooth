@@ -4,7 +4,7 @@ import { errorMessage, type Api, type Gender, type Song, type Variant } from '@/
 import { MixerEngine, type PlaybackClock, type TrackControls, type TrackName } from './mixerEngine'
 
 type Controls = Record<TrackName, TrackControls>
-export type MixerErrorKind = 'load' | 'peak' | 'preview' | 'guide' | 'save' | 'mixerSave' | 'playback'
+export type MixerErrorKind = 'load' | 'peak' | 'preview' | 'guide' | 'save' | 'mixerSave' | 'playback' | 'key'
 type Props = {
   api: Api; song: Song; visible: boolean
   position: number; duration: number; setPosition: Dispatch<SetStateAction<number>>
@@ -59,11 +59,22 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const [guideLoading, setGuideLoading] = useState(false)
   const [guideSaving, setGuideSaving] = useState(false)
   const [reduction, setReduction] = useState<number | null>(null)
-  const [errors, setErrors] = useState<Record<MixerErrorKind, string | null>>({ load: null, peak: null, preview: null, guide: null, save: null, mixerSave: null, playback: null })
+  const [errors, setErrors] = useState<Record<MixerErrorKind, string | null>>({ load: null, peak: null, preview: null, guide: null, save: null, mixerSave: null, playback: null, key: null })
   const setError = useCallback((kind: MixerErrorKind, message: string | null) => setErrors((old) => old[kind] === message ? old : { ...old, [kind]: message }), [])
   const [key, setKeyState] = useState(() => song.export_defaults?.variants?.[0]?.key ?? 0)
   const [gender, setGenderState] = useState<Gender>(() => song.export_defaults?.variants?.[0]?.gender ?? null)
   const [preview, setPreview] = useState<'idle' | 'loading' | 'playing'>('idle')
+  // 편집기 재생에 실제로 쓰는 최종 키(곡 전체를 그 키로 만든 트랙). 고른 키(key·gender)와 다를 수 있다.
+  const [playKey, setPlayKey] = useState(0)
+  const playKeyRef = useRef(0)
+  const [keyLoading, setKeyLoading] = useState<number | null>(null)
+  const keyRequest = useRef<AbortController | null>(null)
+  const lastKeyRequest = useRef(0)
+  // 사이드카에 곡 전체가 만들어져 있어 바로 바꿔 들을 수 있는 키
+  const [readyKeys, setReadyKeys] = useState<number[]>([])
+  const [keysAttempt, setKeysAttempt] = useState(0)
+  const autoKey = useRef(false)
+  const applyKeyRef = useRef<(total: number) => Promise<void>>(async () => {})
   const method = song.export_defaults?.mr_method ?? 'stems'
   const revision = song.playback_revision ?? JSON.stringify(song.results?.separation ?? null)
   const guideRevision = song.guide_playback_revision !== undefined ? song.guide_playback_revision : song.status.notes === 'ready' && song.note_count !== 0 ? JSON.stringify(song.results?.notes ?? null) : null
@@ -109,6 +120,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       if (wasPreview) { setPreview('idle'); modeRef.current = 'mix'; setMode('mix') }
     }
     setLoad('1/2'); setError('load', null)
+    playKeyRef.current = 0; setPlayKey(0); setKeyLoading(null); setError('key', null); autoKey.current = false
     void (async () => {
       try {
         await current.loadTrack(api, song.id, 'mr', method, abort.signal)
@@ -121,13 +133,15 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     const player = audio.current
     const stopPlayback = callbacks.current
     return () => {
-      abort.abort(); guideRequest.current?.abort(); previewRequest.current?.abort()
+      abort.abort(); guideRequest.current?.abort(); previewRequest.current?.abort(); keyRequest.current?.abort()
       if (engine.current === current) engine.current = null
       player?.pause(); stopPlayback.setPlaying(false); stopPlayback.setRepeating(false); setPreview('idle'); setLoad('idle')
       void current.close()
     }
   }, [api, song.id, visible, method, readyRevision, loadAttempt, setError])
   useEffect(() => { engine.current?.setControls(controls) }, [controls, load])
+  // 가이드도 재생 키에 맞춘 트랙을 쓴다
+  const guideTrackKey = readyGuideRevision === null ? null : `${readyGuideRevision}@${playKey}`
   useEffect(() => {
     const current = engine.current
     if (!current || load !== 'ready' || !current.hasTrack('mr') || !current.hasTrack('vocals')) return
@@ -139,18 +153,18 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       if (controls.guide.enabled) setControls((old) => ({ ...old, guide: { ...old.guide, enabled: false } }))
       return
     }
-    if (loadedGuideRevision.current === readyGuideRevision) return
+    if (loadedGuideRevision.current === guideTrackKey || keyLoading !== null) return
     current.removeTrack('guide'); loadedGuideRevision.current = null
     if (!controls.guide.enabled) return
     const abort = new AbortController()
     guideRequest.current?.abort(); guideRequest.current = abort
     setGuideLoading(true)
-    void current.loadTrack(api, song.id, 'guide', method, abort.signal)
-      .then(() => { if (!abort.signal.aborted && engine.current === current) { loadedGuideRevision.current = readyGuideRevision; setError('guide', null) } })
+    void current.loadTrack(api, song.id, 'guide', method, abort.signal, playKeyRef.current)
+      .then(() => { if (!abort.signal.aborted && engine.current === current) { loadedGuideRevision.current = guideTrackKey; setError('guide', null) } })
       .catch((reason: unknown) => { if (!abort.signal.aborted) setError('guide', errorMessage(reason, '가이드를 불러오지 못했습니다.')) })
       .finally(() => { if (guideRequest.current === abort) { guideRequest.current = null; setGuideLoading(false) } })
     return () => { abort.abort() }
-  }, [api, song.id, method, load, readyGuideRevision, controls.guide.enabled, guideAttempt, setError])
+  }, [api, song.id, method, load, readyGuideRevision, guideTrackKey, keyLoading, controls.guide.enabled, guideAttempt, setError])
   useEffect(() => { if (reduction !== null) engine.current?.setReduction(reduction) }, [reduction, load])
   const peakDb = controls.guide.enabled ? controls.guide.db : -6
   const peakGuideRevision = controls.guide.enabled ? readyGuideRevision : null
@@ -158,12 +172,27 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     if (!visible || readyRevision === null) return
     const abort = new AbortController()
     const timer = window.setTimeout(() => {
-      void api.previewPeak(song.id, method, controls.guide.enabled, peakDb, abort.signal)
+      void (playKey ? api.previewPeak(song.id, method, controls.guide.enabled, peakDb, abort.signal, playKey) : api.previewPeak(song.id, method, controls.guide.enabled, peakDb, abort.signal))
         .then((result) => { if (!abort.signal.aborted) { setReduction(result.reduction_db); setError('peak', null) } })
         .catch((reason: unknown) => { if (!abort.signal.aborted) { setReduction(null); setError('peak', errorMessage(reason, '내보내기 음량을 계산하지 못했습니다.')) } })
     }, 250)
     return () => { window.clearTimeout(timer); abort.abort() }
-  }, [api, song.id, readyRevision, peakGuideRevision, visible, method, controls.guide.enabled, peakDb, peakAttempt, setError])
+  }, [api, song.id, readyRevision, peakGuideRevision, visible, method, controls.guide.enabled, peakDb, peakAttempt, playKey, setError])
+  // 이미 만들어 둔 키 목록. 처음 열 때 저장된 키가 만들어져 있으면 그 키로 바로 듣는다.
+  useEffect(() => {
+    if (!visible || load !== 'ready') return
+    const abort = new AbortController()
+    void Promise.resolve().then(() => api.playbackKeys(song.id, method, abort.signal))
+      .then((result) => { if (!abort.signal.aborted) setReadyKeys(result.semitones.filter((value) => Number.isInteger(value))) })
+      .catch(() => { if (!abort.signal.aborted) setReadyKeys([]) })
+    return () => { abort.abort() }
+  }, [api, song.id, method, visible, load, readyRevision, keysAttempt])
+  const savedTotal = totalSemitones({ key: song.export_defaults?.variants?.[0]?.key ?? 0, gender: song.export_defaults?.variants?.[0]?.gender ?? null })
+  useEffect(() => {
+    if (autoKey.current || load !== 'ready' || savedTotal === 0 || !readyKeys.includes(savedTotal)) return
+    autoKey.current = true
+    void applyKeyRef.current(savedTotal)
+  }, [load, readyKeys, savedTotal])
   useEffect(() => {
     if (!playing || !visible) return
     let frame = 0
@@ -289,12 +318,13 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     if (song.status.notes !== 'ready' || song.note_count === 0 || readyGuideRevision === null || load !== 'ready') return
     const current = engine.current
     if (!current) return
-    if (!current.hasTrack('guide') || loadedGuideRevision.current !== readyGuideRevision) {
+    if (keyLoading !== null) return
+    if (!current.hasTrack('guide') || loadedGuideRevision.current !== guideTrackKey) {
       const abort = new AbortController(); guideRequest.current = abort; setGuideLoading(true)
       try {
-        await current.loadTrack(api, song.id, 'guide', method, abort.signal)
+        await current.loadTrack(api, song.id, 'guide', method, abort.signal, playKeyRef.current)
         if (abort.signal.aborted || engine.current !== current) return
-        loadedGuideRevision.current = readyGuideRevision
+        loadedGuideRevision.current = guideTrackKey
       } catch (reason) { if (!abort.signal.aborted) setError('guide', errorMessage(reason, '가이드를 불러오지 못했습니다.')); return }
       finally { if (guideRequest.current === abort) { guideRequest.current = null; setGuideLoading(false) } }
     }
@@ -401,7 +431,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   }
   async function hearKey(): Promise<void> {
     const current = engine.current; const total = totalSemitones({ key, gender })
-    if (!current || load !== 'ready' || reduction === null || total === 0 || Math.abs(total) > 12 || preview !== 'idle') return
+    if (!current || load !== 'ready' || reduction === null || total === playKey || Math.abs(total) > 12 || preview !== 'idle' || keyLoading !== null) return
     const time = pause()
     if (time >= current.duration) { setError('preview', '곡 끝에서는 재생 위치를 옮긴 뒤 미리 들어 주세요.'); return }
     const activation = current.activate()
@@ -417,6 +447,41 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       if (!abort.signal.aborted && current.playing) { playingRef.current = true; setPosition(time); setPreview('playing'); setPlaying(true) }
     } catch (reason) { if (!abort.signal.aborted) { setPreview('idle'); setError('preview', errorMessage(reason, '키 미리듣기를 만들지 못했습니다.')) } }
     finally { if (previewRequest.current === abort) previewRequest.current = null }
+  }
+  /** 곡 전체를 최종 키 total로 바꿔 편집기 재생에 쓴다. 처음 만드는 키는 시간이 걸리고, 만든 결과는 내보내기에서도 다시 쓴다. */
+  async function applyKey(total: number): Promise<void> {
+    const current = engine.current
+    lastKeyRequest.current = total
+    if (!current || load !== 'ready' || !Number.isInteger(total) || Math.abs(total) > 12 || preview !== 'idle' || guideLoading) return
+    if (total === playKeyRef.current) { keyRequest.current?.abort(); keyRequest.current = null; setKeyLoading(null); return }
+    keyRequest.current?.abort()
+    const abort = new AbortController(); keyRequest.current = abort
+    setKeyLoading(total); setError('key', null)
+    // 가이드가 켜져 있으면 가이드도 같은 키로 함께 바꾼다. 꺼져 있으면 켤 때 그 키로 받는다.
+    const withGuide = controlsRef.current.guide.enabled && current.hasTrack('guide') && readyGuideRevision !== null
+    try {
+      const names: TrackName[] = withGuide ? ['mr', 'vocals', 'guide'] : ['mr', 'vocals']
+      if (!await current.replaceTracks(api, song.id, names, method, total, abort.signal) || engine.current !== current) return
+      if (!withGuide) current.removeTrack('guide')
+      loadedGuideRevision.current = withGuide ? `${readyGuideRevision}@${total}` : null
+      playKeyRef.current = total; setPlayKey(total)
+      setReadyKeys((old) => old.includes(total) ? old : [...old, total].sort((a, b) => a - b))
+      setKeysAttempt((value) => value + 1)
+    } catch (reason) {
+      if (!abort.signal.aborted) setError('key', errorMessage(reason, '이 키로 곡 전체를 만들지 못했습니다.'))
+    } finally {
+      if (keyRequest.current === abort) { keyRequest.current = null; setKeyLoading(null) }
+    }
+  }
+  function cancelKey(): void { keyRequest.current?.abort(); keyRequest.current = null; setKeyLoading(null) }
+  /** 만들어 둔 키를 고르면 고른 키(내보내기 첫 키)도 그 최종 키로 맞추고 바로 바꿔 듣는다. */
+  function chooseReadyKey(total: number): void {
+    if (Math.abs(total) > 12) return
+    const shift = gender === 'm2f' ? 5 : gender === 'f2m' ? -5 : 0
+    const nextGender = Math.abs(total - shift) <= 12 ? gender : null
+    const nextKey = total - (nextGender === null ? 0 : shift)
+    if (nextKey !== key || nextGender !== gender) { setKeyState(nextKey); setGenderState(nextGender); saveKey({ key: nextKey, gender: nextGender }) }
+    void applyKey(total)
   }
   function stopPreview(): void { const at = pause(); engine.current?.seek(at); setPreview('idle'); setRepeating(false) }
   function audioPlay(): void { if (modeRef.current === 'original') { playingRef.current = true; setPlaying(true) } }
@@ -438,15 +503,17 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     if (repeating && block && loopEnd !== undefined && time >= loopEnd && audio.current) { audio.current.currentTime = block.show; time = block.show }
     setPosition(time)
   }
+  applyKeyRef.current = applyKey
   function retry(kind: MixerErrorKind): void {
     if (kind === 'load') setLoadAttempt((value) => value + 1)
+    else if (kind === 'key') void applyKey(lastKeyRequest.current)
     else if (kind === 'peak') setPeakAttempt((value) => value + 1)
     else if (kind === 'guide') { if (controls.guide.enabled) setGuideAttempt((value) => value + 1); else void toggleGuide() }
     else if (kind === 'save') commitGuide(controls.guide.db)
     else if (kind === 'mixerSave') { if (failedMixer.current) saveMixer(failedMixer.current) }
     else setError(kind, null)
   }
-  return { audio, clock, mixer: { mode, controls, load, guideLoading, guideSaving, reduction, errors, key, gender, preview, method,
-    setTrack, commitGuide, toggleGuide, playAll, repeat, seek, beginScrub, scrubTo, endScrub, selectMode, hearKey, stopPreview, setKey, setGender,
+  return { audio, clock, mixer: { mode, controls, load, guideLoading, guideSaving, reduction, errors, key, gender, preview, method, playKey, keyLoading, readyKeys,
+    setTrack, commitGuide, toggleGuide, playAll, repeat, seek, beginScrub, scrubTo, endScrub, selectMode, hearKey, stopPreview, setKey, setGender, applyKey, cancelKey, chooseReadyKey,
     retry, pause, audioPlay, audioPause, audioEnd, audioTime } }
 }
