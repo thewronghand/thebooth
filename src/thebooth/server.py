@@ -243,6 +243,9 @@ def _error(text: str, status: int) -> JSONResponse:
     return JSONResponse({"error": " ".join(text.splitlines())}, status_code=status)
 
 
+SAVED_BUT_UNREADABLE = "저장은 됐지만 곡 정보를 다시 읽지 못했어요. 프로젝트를 다시 열어 주세요."
+
+
 def _write_error(action: str, directory: Path, exc: Exception) -> JSONResponse:
     """쓰기 경로(.booth 저장·옮기기·쓰기 확인)의 실패 응답.
 
@@ -585,6 +588,11 @@ def create_app(
                 return song_detail(song)
         except library.SongNotFound as exc:
             return _error(str(exc), 404)
+        except (ValueError, OSError) as exc:
+            # .booth와 링크 저장은 이미 끝났다. 원문은 stderr에만, 사용자에게는 줄인 문구.
+            # 쓰기 실패가 아니므로 write-failures.log에는 남기지 않는다.
+            print(f"저장 뒤 곡 정보 읽기 실패: {type(exc).__name__}", file=sys.stderr, flush=True)
+            return _error(SAVED_BUT_UNREADABLE, 400)
 
     @app.post("/projects/open")
     def open_project(body: ProjectOpenRequest) -> Any:

@@ -1,6 +1,8 @@
 """폴더 쓰기 차단(Windows 랜섬웨어 방지 포함) 분류·안내·기록과 쓰기 확인 API."""
 
+import errno
 import os
+import shutil
 import time
 from pathlib import Path
 from typing import Any, NoReturn
@@ -21,7 +23,7 @@ from tests.test_song_library import (
     renderer,
     song_client,
 )
-from thebooth import library, paths, project, recent, write_access
+from thebooth import library, paths, project, recent, server, write_access
 from thebooth.progress import JobCancelled, NullProgress
 
 TMP_NAME = "tmpq1w2e3r4.tmp"
@@ -507,3 +509,153 @@ def test_migrate_origin_open_failure_is_not_write_blocked(
         _assert_still_legacy(client, tmp_path, song_id, out)
     assert response.status_code == 400
     assert "code" not in response.json()
+
+
+def _stuck_rmtree(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """TemporaryDirectory 정리를 Windows 공유 위반(WinError 32)처럼 실패시킨다."""
+    calls: list[str] = []
+    real = shutil.rmtree
+
+    def rmtree(path: Any, *args: Any, onexc: Any = None, **kwargs: Any) -> None:
+        if onexc is None:  # 그 밖의 정리(_cleanup_exports 등)는 그대로
+            real(path, *args, **kwargs)
+            return
+        calls.append(str(path))
+        # 실제 rmtree처럼 예외 처리 중에 onexc를 부른다(onexc의 bare raise가 이 예외를 다시 던진다).
+        try:
+            raise OSError(errno.EBUSY, "The process cannot access the file", str(path))
+        except OSError as busy:
+            onexc(os.rmdir, path, busy)
+
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
+    return calls
+
+
+def test_export_cleanup_failure_keeps_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """결과를 다 넣은 뒤 작업 폴더 정리가 실패해도 성공은 성공이다(남은 폴더는 다음에 정리)."""
+    lib, song_id = _export_song(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    calls = _stuck_rmtree(monkeypatch)
+    settings = options(out, formats=["mp3", "mp4"])
+    prepared = lib.prepare_export(song_id, settings, video_renderer=renderer)
+    result = lib.export(song_id, settings, prepared, video_renderer=renderer)
+    monkeypatch.undo()
+    assert calls
+    published = result.variants[0]["paths"].values()
+    assert {path.suffix for path in published} == {".mp3", ".ass", ".mp4"}
+    assert all(path.is_file() for path in published)
+
+
+def test_export_cleanup_failure_keeps_cancel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib, song_id = _export_song(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+
+    def render(ass: Path | None, sound: Path, output: Path) -> None:
+        output.write_bytes(b"half")
+        raise JobCancelled()
+
+    calls = _stuck_rmtree(monkeypatch)
+    settings = options(out, formats=["mp3", "mp4"])
+    prepared = lib.prepare_export(song_id, settings, video_renderer=render)
+    with pytest.raises(JobCancelled) as caught:
+        lib.export(song_id, settings, prepared, video_renderer=render)
+    monkeypatch.undo()
+    assert calls
+    assert caught.value.partial is not None and "export_1_mp3" in caught.value.partial
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (errno.ENOSPC, library.EXPORT_WORK_NO_SPACE),
+        (errno.EIO, "내보내기 작업 파일을 만들지 못했어요(Input/output error)."),
+    ],
+)
+def test_export_work_folder_failure_hides_cache_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: int, expected: str
+) -> None:
+    """앱 캐시 작업 폴더의 입출력 실패는 줄인 문구로, 캐시 경로·Errno는 작업 오류에 안 나온다."""
+    out = tmp_path / "exports"
+    out.mkdir()
+    with fixtures(tmp_path) as client:
+        song_id, _ = prepare(client, tmp_path)
+        cache_file = tmp_path / "cache" / "exports" / ".thebooth-export-x" / "audio.mp3"
+
+        def broken(*_args: Any, **_kwargs: Any) -> NoReturn:
+            raise OSError(error, os.strerror(error), str(cache_file))
+
+        monkeypatch.setattr(library.audio, "write_mp3", broken)
+        before = _log()
+        options_ = {"formats": ["mp3"], "variants": [{"key": 0}], "output_dir": str(out)}
+        job = client.post(f"/songs/{song_id}/export", headers=HEADERS, json=options_).json()
+        snapshot = wait_for(client, job["job_id"], "failed")
+    assert snapshot["error"] == f"실패: {expected}"
+    assert str(tmp_path) not in snapshot["error"] and "Errno" not in snapshot["error"]
+    assert _log() == before  # 쓰기 차단 기록과 섞지 않는다
+
+
+def test_export_work_folder_create_failure_is_reduced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib, song_id = _export_song(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    (tmp_path / "cache").mkdir(exist_ok=True)
+    (tmp_path / "cache" / "exports").write_bytes(b"")  # 폴더 자리에 파일 → mkdir 실패
+    settings = options(out)
+    with pytest.raises(library.ExportWorkFailed) as caught:
+        lib.export(song_id, settings, lib.prepare_export(song_id, settings))
+    assert str(tmp_path) not in str(caught.value) and "Errno" not in str(caught.value)
+
+
+def test_save_succeeded_but_detail_failed_is_reduced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """.booth 저장 뒤 곡 정보 읽기만 실패하면 500이 아니라 줄인 400, 저장 결과는 남는다."""
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    target = tmp_path / "곡.booth"
+
+    def broken(*_args: Any, **_kwargs: Any) -> NoReturn:
+        raise OSError(5, "Input/output error", str(tmp_path / "songs"))
+
+    with song_client(tmp_path) as client:
+        before = _log()
+        monkeypatch.setattr(library.Library, "detail", broken)
+        response = _save(client, song.id, target)
+        monkeypatch.undo()
+    assert response.status_code == 400
+    assert response.json()["error"] == server.SAVED_BUT_UNREADABLE
+    assert target.is_file()
+    link = make_library(tmp_path).read(song.id).project
+    assert link is not None and link.path == str(target)
+    assert _log() == before
+
+
+def test_probe_cleanup_failure_passes_and_is_logged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """사이드카 쓰기 확인도 메인과 같게: 지우기만 끝내 실패하면 다시 시도 뒤 통과 + 기록."""
+    folder = tmp_path / "out"
+    folder.mkdir()
+    calls: list[str] = []
+
+    def stuck(path: Any) -> NoReturn:
+        calls.append(str(path))
+        raise PermissionError(13, "Access is denied", str(path))
+
+    monkeypatch.setattr(write_access, "PROBE_CLEANUP_DELAY", 0)
+    with song_client(tmp_path) as client:
+        _on(monkeypatch, "win32")
+        monkeypatch.setattr(write_access.os, "unlink", stuck)
+        response = client.post("/fs/probe", headers=HEADERS, json={"directory": str(folder)})
+        monkeypatch.setattr(write_access.os, "unlink", os.remove)
+    assert response.status_code == 200 and response.json()["ok"] is True
+    assert len(calls) == write_access.PROBE_CLEANUP_ATTEMPTS == 3
+    assert f"probe {folder}" in _log() and "PermissionError" in _log()

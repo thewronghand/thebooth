@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
@@ -129,13 +130,30 @@ def guard(
         raise
 
 
+PROBE_CLEANUP_ATTEMPTS = 3
+PROBE_CLEANUP_DELAY = 0.05
+
+
 def probe(directory: Path, *, platform: str | None = None) -> None:
-    """폴더에 시험 파일을 만들고 지운다. 폴더가 없으면 ValueError, 막히면 WriteBlocked."""
+    """폴더에 시험 파일을 만들고 지운다. 폴더가 없으면 ValueError, 막히면 WriteBlocked.
+
+    지우기만 끝내 실패하면 기록만 남기고 통과한다.
+    """
     if not directory.is_absolute():
         raise ValueError("폴더 절대 경로가 필요합니다.")
     if not directory.is_dir():
         raise ValueError("폴더가 없어요. 다른 위치를 골라 주세요.")
     with guard(directory, platform=platform):
         fd, name = tempfile.mkstemp(prefix=".thebooth-probe-", suffix=".tmp", dir=directory)
-        os.close(fd)
-        os.unlink(name)
+    os.close(fd)
+    # 쓰기는 됐으니 폴더는 쓸 수 있다. 지우기는 guard 밖에서 몇 번 시도하고, 끝내 실패하면 기록만
+    # 남기고 통과시킨다(메인 프로세스의 쓰기 확인과 같은 판정).
+    for attempt in range(1, PROBE_CLEANUP_ATTEMPTS + 1):
+        try:
+            os.unlink(name)
+            return
+        except OSError as exc:
+            if attempt == PROBE_CLEANUP_ATTEMPTS:
+                log_failure("probe", directory, exc)
+                return
+        time.sleep(PROBE_CLEANUP_DELAY)
