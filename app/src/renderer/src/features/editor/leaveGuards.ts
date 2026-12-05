@@ -9,6 +9,9 @@
  * .booth 저장 확인처럼 실제 저장(부수효과)이 따르는 확인은 등록하지 않고 confirm(last)로 맨 끝에 넘긴다.
  * 앞의 ask(저장 안 한 타이밍·가사 확인)가 모두 승인한 뒤에만 묻고 저장하므로, 저장한 뒤 뒤 확인이 취소하는 일이 없다.
  *
+ * settle: 진행 중인 입력란 커밋(onBlur로 시작한 제목·가수·화면 설정 저장)이 끝나고 그 응답이 화면 상태에 반영될 때까지
+ * 기다린다. 반영하지 못한 것이 있으면 안내 문구(없으면 null). 떠나기 체인 시작과 저장 확인의 "저장" 직전에 부른다.
+ *
  * beforeSave: .booth 저장(Cmd/Ctrl+S) 직전에 부른다. 아직 서버에 반영하지 않은 편집을 반영하고,
  * 반영하지 못한 것이 있으면 안내 문구를 돌려준다(없으면 null).
  *
@@ -22,6 +25,7 @@ export interface LeaveGuard {
   /** true면 승인, false면 조용히 취소(이미 확인 창이 떠 있는 등), blocked면 이유를 안내하고 취소. */
   ask: (reason: LeaveReason) => Promise<LeaveDecision>
   onLeave?: () => void
+  settle?: () => Promise<string | null>
   beforeSave?: () => Promise<string | null>
   unsaved?: () => boolean
 }
@@ -31,15 +35,25 @@ export type RegisterLeaveGuard = (guard: LeaveGuard) => LeaveGuardRegistration
 
 /** 포커스 중인 입력란을 blur해 onBlur 커밋(제목·가수·화면 설정·시각 입력)을 먼저 일으킨다. */
 function blurActiveElement(): void {
-  if (typeof document === 'undefined') return
-  const active = document.activeElement as { blur?: () => void } | null
-  active?.blur?.()
+  if (typeof document === 'undefined' || typeof HTMLElement === 'undefined') return
+  const active = document.activeElement
+  if (active instanceof HTMLElement) active.blur()
 }
 
 export function createLeaveGuards() {
   const guards = new Set<LeaveGuard>()
   const listeners = new Set<() => void>()
   const emit = () => { for (const listener of [...listeners]) listener() }
+  /** 포커스 중인 입력란을 blur하고, 각 화면의 진행 중 쓰기가 끝날 때까지 기다린다. 반영하지 못한 것의 안내 문구를 모은다. */
+  async function settle(): Promise<string[]> {
+    blurActiveElement()
+    const notes: string[] = []
+    for (const guard of [...guards]) {
+      const note = await guard.settle?.()
+      if (note) notes.push(note)
+    }
+    return notes
+  }
   return {
     register: ((guard) => {
       guards.add(guard)
@@ -48,10 +62,12 @@ export function createLeaveGuards() {
       return Object.assign(unregister, { changed: emit })
     }) as RegisterLeaveGuard,
     /**
-     * 등록된 확인을 차례로 묻고, 모두 승인하면 last(있으면)를 묻는다. 모두 승인하면 onLeave를 부르고 true.
-     * 아니면 처음 거절한 결정(false 또는 blocked)을 돌려준다.
+     * 먼저 포커스 중인 입력란을 반영(settle)한 뒤, 등록된 확인을 차례로 묻고, 모두 승인하면 last(있으면)를 묻는다.
+     * 모두 승인하면 onLeave를 부르고 true. 아니면 처음 거절한 결정(false 또는 blocked)을 돌려준다.
+     * 입력란을 먼저 반영해야 그 편집으로 생긴 저장 안 된 변경을 last(프로젝트 저장 확인)가 보고 묻는다.
      */
     async confirm(last?: (reason: LeaveReason) => Promise<LeaveDecision>, reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
+      await settle()
       const current = [...guards]
       for (const guard of current) {
         const decision = await guard.ask(reason)
@@ -64,9 +80,10 @@ export function createLeaveGuards() {
       for (const guard of current) guard.onLeave?.()
       return true
     },
+    settle,
     /**
      * .booth 저장 직전: 포커스 중인 입력란을 blur해 그 커밋을 일으킨 뒤, 각 화면이 반영 안 된 편집을 반영(커밋 끝까지 기다림)하게 하고
-     * 반영하지 못한 것의 안내 문구를 모은다.
+     * 반영하지 못한 것의 안내 문구를 모은다. 각 화면의 beforeSave가 settle과 같은 대기를 거친다.
      */
     async flush(): Promise<string[]> {
       blurActiveElement()

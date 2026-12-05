@@ -62,6 +62,14 @@ async function mount(currentSong: Song = song): Promise<void> {
   child = new HookHarness(() => renderChild(parent!.tree, Timeline))
   await child.flush()
 }
+/** document.activeElement를 HTMLElement인 입력란으로 꾸민다. blur하면 onBlur를 부른다. */
+function focusInput(onBlur: () => void): ReturnType<typeof vi.fn> {
+  const blur = vi.fn(onBlur)
+  class FakeElement { blur = blur }
+  vi.stubGlobal('HTMLElement', FakeElement)
+  vi.stubGlobal('document', { activeElement: new FakeElement() })
+  return blur
+}
 async function sync(): Promise<void> { await parent!.flush(); child!.rerender(); await child!.flush() }
 
 async function moveKey(): Promise<void> {
@@ -303,8 +311,7 @@ describe('편집기 흐름', () => {
     click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
     const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목')
     ;(input().props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await sync()
-    const blur = vi.fn(() => (input().props.onBlur as () => void)())
-    vi.stubGlobal('document', { activeElement: { blur } })
+    const blur = focusInput(() => (input().props.onBlur as () => void)())
     let settled = false
     const flushed = guards.flush().then((notes) => { settled = true; return notes })
     await sync()
@@ -312,13 +319,56 @@ describe('편집기 흐름', () => {
     expect(updateSong).toHaveBeenCalledWith(song.id, { title: '새 제목' })
     expect(settled).toBe(false)
     finish({ ...song, title: '새 제목' })
+    // 쓰기 응답이 화면 상태에 반영된(다음 커밋) 뒤에 끝난다.
+    for (let tick = 0; tick < 20; tick += 1) await Promise.resolve()
+    expect(settled).toBe(false)
+    await sync()
     await expect(flushed).resolves.toEqual([])
     // 실패하면 기다린 뒤 프로젝트 파일에 들어가지 않았다고 안내한다.
     await sync()
     click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
     ;(input().props.onChange as (event: object) => void)({ target: { value: '또 다른 제목' } }); await sync()
     updateSong.mockImplementationOnce(async () => { throw new Error('저장 실패') })
-    await expect(guards.flush()).resolves.toEqual(['저장하지 못한 제목·가수·화면 설정 수정은 프로젝트 파일에 들어가지 않았어요.'])
+    const failed = guards.flush(); await sync()
+    await expect(failed).resolves.toEqual(['저장하지 못한 제목·가수·화면 설정 수정은 프로젝트 파일에 들어가지 않았어요.'])
+  })
+  it('떠나기 체인은 먼저 입력란을 blur하고 그 저장이 끝나 반영될 때까지 기다린 뒤 묻는다(settle)', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    let finish!: (value: Song) => void
+    const updateSong = vi.fn(() => new Promise<Song>((resolve) => { finish = resolve }))
+    api = { ...api, updateSong } as unknown as Api
+    const saved = vi.fn()
+    parent = new HookHarness(() => EditorScreen({ api, song, busy, visible, exportOpen, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: saved, onChanged, onMake: async () => true, registerLeaveGuard }))
+    await parent.flush()
+    child = new HookHarness(() => renderChild(parent!.tree, Timeline)); await child.flush()
+    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('가수:'))); await sync()
+    const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '가수')
+    ;(input().props.onChange as (event: object) => void)({ target: { value: '새 가수' } }); await sync()
+    const blur = focusInput(() => (input().props.onBlur as () => void)())
+    // 마지막 확인(프로젝트 저장 확인)이 불릴 때 쓰기 응답이 이미 반영(onSaved)되어 있어야 한다.
+    const last = vi.fn(async () => { expect(saved).toHaveBeenCalledWith({ ...song, artist: '새 가수' }); return true as const })
+    let done = false
+    const leaving = guards.confirm(last).then((decision) => { done = true; return decision })
+    await sync()
+    expect(blur).toHaveBeenCalledOnce()
+    expect(updateSong).toHaveBeenCalledWith(song.id, { artist: '새 가수' })
+    expect(last).not.toHaveBeenCalled()
+    finish({ ...song, artist: '새 가수' }); await sync()
+    await expect(leaving).resolves.toBe(true)
+    expect(done).toBe(true)
+    expect(last).toHaveBeenCalledOnce()
+    // 포커스가 없고 진행 중 쓰기가 없으면 settle은 바로 끝난다.
+    vi.stubGlobal('document', { activeElement: null })
+    await expect(guards.settle()).resolves.toEqual([])
+  })
+  it('포커스가 HTMLElement가 아니면 blur하지 않는다', async () => {
+    const guards = createLeaveGuards()
+    const blur = vi.fn()
+    vi.stubGlobal('HTMLElement', class {})
+    vi.stubGlobal('document', { activeElement: { blur } })
+    await expect(guards.settle()).resolves.toEqual([])
+    await expect(guards.flush()).resolves.toEqual([])
+    expect(blur).not.toHaveBeenCalled()
   })
   it('제목 옆에 저장 안 된 변경(•)과 파일 이름을 보인다', async () => {
     const render = (project: { path: string | null; title: string; dirty: boolean }) => {

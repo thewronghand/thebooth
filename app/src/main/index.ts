@@ -1,4 +1,4 @@
-import { access, lstat, realpath, stat } from 'node:fs/promises'
+import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
@@ -81,10 +81,15 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
+/** 프로젝트 파일 기본 폴더 문서/thebooth(있는지는 따지지 않는다). */
+function projectHomeFolder(): string {
+  return join(app.getPath('documents'), 'thebooth')
+}
+
 /** 저장 대화상자 기본 폴더: 문서/thebooth가 있으면 거기, 없으면 문서 폴더(만들지 않는다). */
 async function defaultProjectFolder(): Promise<string> {
   const documents = app.getPath('documents')
-  const folder = join(documents, 'thebooth')
+  const folder = projectHomeFolder()
   try {
     if ((await stat(folder)).isDirectory()) return folder
   } catch {
@@ -218,6 +223,25 @@ function registerIpc(): void {
       })
       if (response !== 0) return null
     }
+    return path
+  })
+  ipcMain.handle('project:default-folder', (event): string => {
+    assertRenderer(event)
+    return projectHomeFolder()
+  })
+  // 이전 곡 옮기기 직전: 기본 폴더(문서/thebooth)만 없으면 만든다. 사용자가 고른 폴더는 대화상자로 고른 이미 있는 폴더라
+  // 만들지 않고 폴더인지 확인만 한다(렌더러가 넘긴 임의 경로에 폴더를 만들지 않게).
+  ipcMain.handle('project:prepare-folder', async (event, path: unknown): Promise<string> => {
+    assertRenderer(event)
+    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('폴더 절대 경로가 필요합니다.')
+    if (resolve(path) === resolve(projectHomeFolder())) await mkdir(path, { recursive: true })
+    let info: Awaited<ReturnType<typeof stat>>
+    try {
+      info = await stat(path)
+    } catch {
+      throw new Error('저장할 폴더가 없습니다.')
+    }
+    if (!info.isDirectory()) throw new Error('저장할 폴더가 없습니다.')
     return path
   })
   ipcMain.handle('project:window', (event, state: unknown): void => {

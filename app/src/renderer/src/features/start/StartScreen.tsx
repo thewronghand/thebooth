@@ -2,6 +2,7 @@ import { Button } from '@thewrong/ui'
 import { useCallback, useEffect, useState } from 'react'
 import { errorMessage, type Api, type RecentProject } from '@/lib/api'
 import { useModels } from '@/lib/modelsContext'
+import { LegacySongs } from './LegacySongs'
 
 interface Props {
   api: Api
@@ -11,6 +12,13 @@ interface Props {
   onOpenDialog: () => void
   onOpenPath: (path: string) => void
   onPrepare: () => void
+  /** 이전 곡 안내에서 "나중에"를 골랐는지(이번 실행 동안 App이 기억). */
+  legacyDeferred: boolean
+  onDeferLegacy: () => void
+  /** 이전 곡을 편집기로 바로 연다. */
+  onOpenSong: (id: string) => void
+  /** 이전 곡 옮기기 시작·끝(App이 그동안 떠나기를 막는다). */
+  onMigratingChange: (running: boolean) => void
 }
 
 function folderOf(path: string): string {
@@ -23,11 +31,10 @@ function openedAt(value: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-/** 앱을 켜면 보이는 화면: 최근 프로젝트, 새로 만들기·열기, 이전 버전 곡 개수. 환경 설정 진입은 App 헤더에 있다. */
-export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrepare }: Props) {
+/** 앱을 켜면 보이는 화면: 최근 프로젝트, 새로 만들기·열기, 이전 버전 곡 옮기기. 환경 설정 진입은 App 헤더에 있다. */
+export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrepare, legacyDeferred, onDeferLegacy, onOpenSong, onMigratingChange }: Props) {
   const [recent, setRecent] = useState<RecentProject[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [legacyCount, setLegacyCount] = useState(0)
   const [removing, setRemoving] = useState<string | null>(null)
   const { models } = useModels()
   /** 최근 목록을 불러온다. active가 false가 되면(화면이 사라지면) 응답을 버린다. 마운트와 "다시 불러오기"가 같이 쓴다. */
@@ -42,10 +49,8 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
     // 외부 API 조회이며 상태 변경은 응답이 도착한 뒤에만 일어난다.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load(() => active)
-    // 이전 버전 곡은 개수만 보인다(옮기기는 다음 단계에서 연결).
-    void api.legacySongs().then((items) => { if (active) setLegacyCount(items.length) }).catch(() => {})
     return () => { active = false }
-  }, [api, load])
+  }, [load])
   async function remove(path: string): Promise<void> {
     if (removing) return
     setRemoving(path)
@@ -78,6 +83,6 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
         </li>)}
       </ul>}
     </div>
-    {legacyCount > 0 && <p className="rounded-xl bg-indigo-50 p-4 text-sm text-indigo-900">이전 버전의 곡 {legacyCount}개</p>}
+    <LegacySongs api={api} busy={busy} deferred={legacyDeferred} onDefer={onDeferLegacy} onOpenSong={onOpenSong} onMigratingChange={onMigratingChange} onMigrated={() => void load()} />
   </section>
 }

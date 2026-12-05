@@ -47,3 +47,13 @@ export function proceedClose(): Promise<void> {
 export function cancelClose(): Promise<void> {
   return window.thebooth.cancelClose()
 }
+
+/** 이전 곡 옮기기의 기본 저장 폴더(문서/thebooth). 아직 없을 수 있다. */
+export function defaultProjectFolder(): Promise<string> {
+  return window.thebooth.defaultProjectFolder()
+}
+
+/** 옮기기 직전 저장 폴더를 확인한다(기본 폴더면 없을 때 메인이 만든다). 쓸 폴더 경로를 돌려준다. */
+export function prepareProjectFolder(path: string): Promise<string> {
+  return window.thebooth.prepareProjectFolder(path)
+}

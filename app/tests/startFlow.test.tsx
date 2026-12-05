@@ -552,7 +552,7 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     expect(saveDialog()?.props.isOpen).toBe(true)
     expect(editorId()).toBe('first')
     choose('저장하지 않은 변경', '저장'); await settle()
-    expect(save).toHaveBeenCalledWith()
+    expect(save).toHaveBeenCalledWith({ prepare: expect.any(Function) })
     expect(editorId()).toBe(expected)
   })
 
@@ -718,7 +718,7 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     expect(save).not.toHaveBeenCalled()
     choose('저장하지 않은 변경', '저장'); await settle()
     expect(save).toHaveBeenCalledOnce()
-    expect(save).toHaveBeenCalledWith()
+    expect(save).toHaveBeenCalledWith({ prepare: expect.any(Function) })
     expect(editorId()).toBeUndefined()
   })
 
@@ -751,5 +751,77 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     expect(mocks.api.openProject).toHaveBeenCalledOnce()
     finish(opened); await settle(); await settle()
     expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/a.booth', '/docs/b.booth'])
+  })
+})
+
+describe('T4: 이전 곡 옮기기·입력란 반영 대기', () => {
+  const container = () => findElement(harness!.tree, (item) => item.type === EditorContainer)
+  const register = () => container()!.props.registerLeaveGuard as RegisterLeaveGuard
+  const saveDialog = () => findElement(harness!.tree, (item) => item.type === Modal && item.props.title === '저장하지 않은 변경')
+  const MIGRATING = '이전 곡을 옮기는 중이라 지금은 할 수 없어요. 옮기기가 끝난 뒤 다시 시도해 주세요.'
+  const migrating = (running: boolean) => (start().props.onMigratingChange as (value: boolean) => void)(running)
+
+  it('옮기는 중에는 시작 화면을 떠나는 동작을 막고 안내하며, 열기 요청은 끝난 뒤 연다', async () => {
+    mocks.api.openProject.mockResolvedValue(opened)
+    await mount()
+    migrating(true); await settle()
+    expect(start().props.busy).toBe(true)
+    command!({ type: 'new' }); await settle()
+    expect(mocks.api.createProject).not.toHaveBeenCalled()
+    command!({ type: 'close' }); await settle()
+    expect(bridge.closeWindow).not.toHaveBeenCalled()
+    command!({ type: 'open' }); await settle()
+    expect(bridge.openProjectDialog).not.toHaveBeenCalled()
+    ;(findElement(harness!.tree, (item) => item.type === 'main')!.props.onDrop as (event: object) => void)({ preventDefault: () => {}, dataTransfer: { files: [{ name: '곡.wav' }] } }); await settle()
+    expect(mocks.api.addSong).not.toHaveBeenCalled()
+    ;(findElement(findElement(harness!.tree, (item) => item.type === 'header')!, (item) => item.props.children === '환경 설정')!.props.onClick as () => void)(); await settle()
+    expect(findElement(harness!.tree, (item) => item.type === StartScreen)).toBeDefined()
+    expect(notice.mock.calls.filter((call) => call[0] === MIGRATING)).toHaveLength(5)
+    command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
+    expect(notice).toHaveBeenLastCalledWith('이전 곡을 옮기는 중이에요. 옮기기가 끝나면 파일을 엽니다.')
+    expect(mocks.api.openProject).not.toHaveBeenCalled()
+    migrating(false); await settle()
+    expect(mocks.api.openProject).toHaveBeenCalledWith('/finder/a.booth', {})
+    expect(editorId()).toBe('opened')
+  })
+
+  it('"나중에"는 이번 실행 동안 기억하고, 이전 곡 열기는 그 곡 id로 편집기를 바로 연다', async () => {
+    await mount()
+    expect(start().props.legacyDeferred).toBe(false)
+    ;(start().props.onDeferLegacy as () => void)(); await settle()
+    expect(start().props.legacyDeferred).toBe(true)
+    ;(start().props.onOpenSong as (id: string) => void)('legacy-1'); await settle()
+    expect(editorId()).toBe('legacy-1')
+    expect(mocks.api.openProject).not.toHaveBeenCalled()
+    command!({ type: 'close' }); await settle()
+    expect(editorId()).toBeUndefined()
+    expect(start().props.legacyDeferred).toBe(true)
+  })
+
+  it('떠나기는 입력란 쓰기(settle)가 끝난 뒤 묻고, 그 사이 바뀐 저장 상태를 보며, 저장 확인의 "저장"도 쓰기를 기다린다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'first' })
+    await mount()
+    command!({ type: 'new' }); await settle()
+    // 입력란 커밋이 끝나야 작업 공간이 달라진다(저장 안 된 변경이 생긴다).
+    let status: ProjectStatus = { path: '/docs/곡.booth', title: '곡', dirty: false }
+    const save = vi.fn(async (): Promise<boolean> => true)
+    ;(container()!.props.registerProject as RegisterProject)({ status: () => status, saving: () => false, save })
+    let finish!: () => void
+    const settleWrites = vi.fn(() => new Promise<string | null>((resolve) => { finish = () => { status = { ...status, dirty: true }; resolve(null) } }))
+    const ask = vi.fn(async (): Promise<LeaveDecision> => true)
+    register()({ ask, settle: settleWrites })
+    command!({ type: 'close' }); await settle()
+    expect(settleWrites).toHaveBeenCalledOnce()
+    expect(ask).not.toHaveBeenCalled()
+    expect(saveDialog()?.props.isOpen).not.toBe(true)
+    finish(); await settle()
+    expect(ask).toHaveBeenCalledOnce()
+    expect(saveDialog()?.props.isOpen).toBe(true)
+    choose('저장하지 않은 변경', '저장'); await settle()
+    expect(editorId()).toBeUndefined()
+    const prepare = (save.mock.calls[0] as unknown as [{ prepare: () => Promise<string[]> }])[0].prepare
+    settleWrites.mockResolvedValueOnce('제목 안내')
+    await expect(prepare()).resolves.toEqual(['제목 안내'])
+    expect(settleWrites).toHaveBeenCalledTimes(2)
   })
 })

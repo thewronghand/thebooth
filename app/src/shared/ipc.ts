@@ -85,6 +85,13 @@ export interface TheboothApi {
   openProjectDialog(): Promise<string | null>
   /** .booth 저장 대화상자. 기본 폴더 문서/thebooth(없으면 문서). 확장자를 보장한 경로, 취소면 null. */
   saveProjectDialog(options: SaveProjectOptions): Promise<string | null>
+  /** 이전 곡 옮기기의 기본 저장 폴더(문서/thebooth). 아직 없을 수 있다. */
+  defaultProjectFolder(): Promise<string>
+  /**
+   * 옮기기 직전 저장 폴더를 확인한다. 기본 폴더(문서/thebooth)면 없을 때 만들고, 그 밖의 폴더는 있어야 한다.
+   * 쓸 수 있는 폴더 경로를 돌려준다.
+   */
+  prepareProjectFolder(path: string): Promise<string>
   /** 창 제목·저장 안 됨 표시를 갱신하고 닫기 가로채기의 dirty 상태를 맞춘다. */
   setProjectWindow(state: ProjectWindowState | null): Promise<void>
   /** Dock·점프 목록 최근 항목에 등록한다. 앱 안 최근 목록(recent.json)은 사이드카가 정본이다. */

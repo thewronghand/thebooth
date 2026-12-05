@@ -130,6 +130,8 @@ export interface JobSnapshot {
 
 /** 시작 화면 최근 목록 항목(/projects/recent). opened_at은 마지막으로 열거나 저장한 시각이다. */
 export interface RecentProject { path: string; title: string; artist: string | null; opened_at: string; exists: boolean }
+/** 프로젝트 파일이 생기기 전 보관함에 만든 곡(/projects/legacy). */
+export interface LegacySong extends SongSummary { artist?: string | null }
 export interface OpenProjectOptions { relink?: string; on_conflict?: 'keep_workspace' | 'use_file' }
 export interface OpenProjectResult { song: Song; recovered: boolean; restored: boolean }
 
@@ -206,7 +208,6 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     health: () => request<Health>('/health'),
     listModels: () => request<Model[]>('/models'),
     pullModel: (id: string) => request<{ job_id: string }>(`/models/${encodeURIComponent(id)}/pull`, { method: 'POST' }),
-    listSongs: () => request<SongSummary[]>('/songs'),
     getSong: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}`),
     getFonts: () => request<{ default_font: string; fonts: { key: string; family: string }[] }>('/fonts'),
     getFont: async (key: string) => new Uint8Array(await (await responseFor(`/fonts/${encodeURIComponent(key)}`)).arrayBuffer()),
@@ -237,7 +238,11 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     removeRecentProject: (path: string) => request<RecentProject[]>('/projects/recent/remove', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path })
     }),
-    legacySongs: () => request<SongSummary[]>('/projects/legacy'),
+    legacySongs: () => request<LegacySong[]>('/projects/legacy'),
+    /** 이전 보관함 곡을 directory에 .booth로 꺼낸다(원곡 사본을 옆에 두고 최근 목록에 등록). 작업 중이면 409. */
+    migrateSong: (songId: string, directory: string) => request<{ path: string }>('/projects/migrate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: songId, directory })
+    }),
     updateSong: (id: string, body: { title?: string; artist?: string | null; make_settings?: Partial<Song['make_settings']>; export_defaults?: ScreenSettingsPatch; mixer_key?: Variant }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),

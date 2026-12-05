@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
@@ -439,6 +439,32 @@ describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () =
     showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(documents, '새 곡') })
     await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBe(join(documents, '새 곡.booth'))
     expect(showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('이전 곡 옮기기 기본 폴더는 문서/thebooth이고, 준비하면 그 폴더만 없을 때 만든다', async () => {
+    const documents = await documentsFolder(false)
+    const { call } = await setup(documents)
+    const home = join(documents, 'thebooth')
+    await expect(call('project:default-folder')).resolves.toBe(home)
+    await expect(stat(home)).rejects.toThrow()
+    await expect(call('project:prepare-folder', home)).resolves.toBe(home)
+    expect((await stat(home)).isDirectory()).toBe(true)
+    // 이미 있으면 그대로 쓴다.
+    await expect(call('project:prepare-folder', home)).resolves.toBe(home)
+  })
+
+  it('사용자가 고른 폴더는 만들지 않고 폴더인지 확인만 하며, 잘못된 값은 거부한다', async () => {
+    const documents = await documentsFolder(false)
+    const { call, handlers } = await setup(documents)
+    await expect(call('project:prepare-folder', documents)).resolves.toBe(documents)
+    const missing = join(documents, '없는 폴더')
+    await expect(call('project:prepare-folder', missing)).rejects.toThrow('저장할 폴더가 없습니다')
+    await expect(stat(missing)).rejects.toThrow()
+    await writeFile(join(documents, '파일'), 'x')
+    await expect(call('project:prepare-folder', join(documents, '파일'))).rejects.toThrow('저장할 폴더가 없습니다')
+    for (const value of ['relative', 42, null, undefined]) await expect(call('project:prepare-folder', value)).rejects.toThrow('폴더 절대 경로')
+    await expect(handlers.get('project:prepare-folder')!({ sender: {}, senderFrame: {} }, documents)).rejects.toThrow('허용되지 않은')
+    expect(() => handlers.get('project:default-folder')!({ sender: {}, senderFrame: {} })).toThrow('허용되지 않은')
   })
 
   it('저장 대화상자를 취소하면 null이다', async () => {

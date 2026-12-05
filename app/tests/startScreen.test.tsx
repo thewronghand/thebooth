@@ -8,12 +8,14 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 vi.mock('@/features/songs/useSongController', () => ({ useSongController: () => shared.session }))
 import { StartScreen } from '@/features/start/StartScreen'
+import { LegacySongs } from '@/features/start/LegacySongs'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { MakeModal } from '@/features/editor/MakeModal'
 import { createLeaveGuards } from '@/features/editor/leaveGuards'
 import { ProjectFileLabel, type ProjectHandle } from '@/features/editor/projectSave'
 
+const legacyProps = { legacyDeferred: false, onDeferLegacy: vi.fn(), onOpenSong: vi.fn(), onMigratingChange: vi.fn() }
 const harnesses: HookHarness[] = []
 afterEach(() => { for (const harness of harnesses.splice(0)) harness.unmount(); vi.unstubAllGlobals() })
 const recent: RecentProject[] = [
@@ -35,7 +37,7 @@ it('최근 목록을 보이고 없는 파일은 흐리게·열 수 없게 두며
   const removeRecentProject = vi.fn(async () => [recent[0]])
   const api = { recentProjects: async () => recent, legacySongs: async () => [{}, {}, {}], removeRecentProject } as unknown as Api
   const onOpenPath = vi.fn()
-  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath, onPrepare: () => {} }))
+  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
   const [present, missing] = items(harness.tree)
   const title = (row: Element) => findElement(row, (item) => item.type === 'button')!
@@ -55,15 +57,21 @@ it('최근 목록을 보이고 없는 파일은 흐리게·열 수 없게 두며
   await harness.flush(); await harness.flush()
   expect(removeRecentProject).toHaveBeenCalledWith('/old/없는 곡.booth')
   expect(items(harness.tree)).toHaveLength(1)
-  expect(text(harness.tree)).toContain('이전 버전의 곡 3개')
+  // 이전 곡 안내는 LegacySongs가 맡는다. 옮기기가 끝나면 최근 목록을 다시 불러온다.
+  const legacy = findElement(harness.tree, (item) => item.type === LegacySongs)!
+  expect(legacy.props).toMatchObject({ api, busy: false, deferred: false, onDefer: legacyProps.onDeferLegacy, onOpenSong: legacyProps.onOpenSong, onMigratingChange: legacyProps.onMigratingChange })
+  const reloads = vi.fn(async () => recent)
+  ;(api as unknown as { recentProjects: typeof reloads }).recentProjects = reloads
+  ;(legacy.props.onMigrated as () => void)(); await harness.flush(); await harness.flush()
+  expect(reloads).toHaveBeenCalledOnce()
+  expect(items(harness.tree)).toHaveLength(2)
 })
 
 it('최근 목록이 비면 안내하고 이전 버전 곡이 없으면 개수 자리를 숨긴다', async () => {
   const api = { recentProjects: async () => [], legacySongs: async () => [] } as unknown as Api
-  const harness = new HookHarness(() => StartScreen({ api, busy: true, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {} }))
+  const harness = new HookHarness(() => StartScreen({ api, busy: true, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
   expect(text(harness.tree)).toContain('아직 연 프로젝트가 없습니다')
-  expect(text(harness.tree)).not.toContain('이전 버전의 곡')
   expect(findElement(harness.tree, (item) => item.props.children === '새로 만들기')?.props.disabled).toBe(true)
   expect(findElement(harness.tree, (item) => item.props.children === '열기…')?.props.disabled).toBe(true)
 })
@@ -155,7 +163,7 @@ it('빈 상태에서 음원을 넣는 중에는 메뉴로 떠나는 것도 막�
 it('최근 목록을 불러오지 못하면 오류를 보이고, 다시 불러오기는 마운트와 같은 load로 다시 조회한다', async () => {
   const recentProjects = vi.fn().mockRejectedValueOnce(new Error('연결 실패')).mockResolvedValue(recent)
   const api = { recentProjects, legacySongs: async () => [] } as unknown as Api
-  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {} }))
+  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
   expect(findElement(harness.tree, (item) => item.props.role === 'alert')).toBeDefined()
   ;(findElement(harness.tree, (item) => item.props.children === '다시 불러오기')!.props.onClick as () => void)()

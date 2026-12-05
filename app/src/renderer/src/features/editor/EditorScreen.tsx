@@ -201,6 +201,11 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const drawerMode = narrow || !monitorOpen
   const dirtyCount = Object.keys(drafts).length
   const pendingWrites = useRef(new Set<Promise<boolean>>())
+  // settleWrites가 쓰기 응답이 반영된 커밋을 기다릴 때 쓴다(nextCommit).
+  const [commitTick, setCommitTick] = useState(0)
+  const commitWaiters = useRef<(() => void)[]>([])
+  useEffect(() => { for (const resolve of commitWaiters.current.splice(0)) resolve() }, [commitTick])
+  useEffect(() => () => { for (const resolve of commitWaiters.current.splice(0)) resolve() }, [])
   const timingKey = JSON.stringify([song.id, song.lyrics_revision, song.status.alignment, reloadKey])
   const waveKey = JSON.stringify([song.id, song.status.separation])
   const timingStatus = timingLoad?.key === timingKey && timingLoad.api === api ? timingLoad.status : 'loading'
@@ -401,6 +406,22 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     void write.finally(() => { pendingWrites.current.delete(write) })
     return write
   }
+  /** 다음 커밋(이번 렌더가 화면·부모 상태에 반영되고 effect까지 돈 뒤)을 기다린다. 언마운트되면 바로 풀린다. */
+  function nextCommit(): Promise<void> {
+    return new Promise((resolve) => { commitWaiters.current.push(resolve); setCommitTick((value) => value + 1) })
+  }
+  /**
+   * 진행 중인 onBlur 쓰기(제목·가수·화면 설정)가 끝나고 그 응답(onSaved → 곡 상태)이 반영될 때까지 기다린다.
+   * 떠나기 체인 시작(settle)과 .booth 저장 직전(flushForProjectSave)이 같이 쓴다. 반영하지 못한 것이 있으면 안내 문구.
+   * 응답이 상태에 반영된 뒤 진행해야 떠나기 확인이 바뀐 저장 상태(dirty)를 보고 묻는다.
+   */
+  async function settleWrites(): Promise<string | null> {
+    const writes = [...pendingWrites.current]
+    if (writes.length === 0) return null
+    const results = await Promise.all(writes)
+    await nextCommit()
+    return results.includes(false) ? '저장하지 못한 제목·가수·화면 설정 수정은 프로젝트 파일에 들어가지 않았어요.' : null
+  }
   async function saveTitle(): Promise<boolean> {
     if (titleCancelled.current) { titleCancelled.current = false; return true }
     const value = title.trim()
@@ -506,8 +527,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   async function flushForProjectSave(): Promise<string | null> {
     const notes: string[] = []
     // 체인 flush가 먼저 입력란을 blur했다. 그 onBlur 커밋(제목·가수·화면 설정 저장)이 끝날 때까지 기다린다.
-    const writes = await Promise.all([...pendingWrites.current])
-    if (writes.includes(false)) notes.push('저장하지 못한 제목·가수·화면 설정 수정은 프로젝트 파일에 들어가지 않았어요.')
+    const written = await settleWrites()
+    if (written) notes.push(written)
     if (Object.keys(draftsRef.current).length > 0 && !await save()) notes.push('반영하지 못한 타이밍 수정은 프로젝트 파일에 들어가지 않았어요.')
     if (lyricsOpen && lyricsDirty) notes.push('저장하지 않은 가사 편집은 프로젝트 파일에 들어가지 않았어요.')
     return notes.length > 0 ? notes.join(' ') : null
@@ -515,13 +536,14 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const leaveGuard = useRef(confirmLeave)
   const pauseMixer = useRef(() => mixer.pause())
   const flushGuard = useRef(flushForProjectSave)
-  useEffect(() => { leaveGuard.current = confirmLeave; pauseMixer.current = () => mixer.pause(); flushGuard.current = flushForProjectSave })
+  const settleGuard = useRef(settleWrites)
+  useEffect(() => { leaveGuard.current = confirmLeave; pauseMixer.current = () => mixer.pause(); flushGuard.current = flushForProjectSave; settleGuard.current = settleWrites })
   // 서버에 반영하지 않은 편집이 있는지. 바뀌면 체인에 알려 App이 창 닫기·종료 가로채기에 반영한다.
   const unsaved = dirtyCount > 0 || (lyricsOpen && lyricsDirty)
   const unsavedRef = useRef(unsaved)
   const registration = useRef<LeaveGuardRegistration | null>(null)
   useEffect(() => {
-    const registered = registerLeaveGuard?.({ ask: (reason) => leaveGuard.current(reason), onLeave: () => pauseMixer.current(), beforeSave: () => flushGuard.current(), unsaved: () => unsavedRef.current }) ?? null
+    const registered = registerLeaveGuard?.({ ask: (reason) => leaveGuard.current(reason), onLeave: () => pauseMixer.current(), settle: () => settleGuard.current(), beforeSave: () => flushGuard.current(), unsaved: () => unsavedRef.current }) ?? null
     registration.current = registered
     return () => { registered?.(); registration.current = null }
   }, [registerLeaveGuard])
