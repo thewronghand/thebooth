@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from thebooth import cache
+from thebooth import cache, write_access
 from thebooth.library import (
     ID_RE,
     PROJECT_ID_RE,
@@ -255,7 +255,8 @@ def save(lib: Library, song_id: str, path: Path) -> Song:
         payload = _payload(lib, song)
         digest = _digest(payload)
         payload["saved_at"] = datetime.now(UTC).isoformat()
-        _write_json(path, json.dumps(payload, ensure_ascii=False, indent=2))
+        with write_access.guard(path.parent):
+            _write_json(path, json.dumps(payload, ensure_ascii=False, indent=2))
         song.project = ProjectLink(id=link.id, path=str(path), saved_digest=digest)
         lib.save(song)
         return song
@@ -545,7 +546,8 @@ def export_legacy(lib: Library, song_id: str, directory: Path) -> Path:
             origin = lib.folder(song.id) / song.source.filename
             suffix = Path(song.source.original_name).suffix or Path(song.source.filename).suffix
             copy = directory / f"{base} 원곡{suffix.lower()}"
-            fd, tmp_name = tempfile.mkstemp(prefix=".booth-", dir=directory)
+            with write_access.guard(directory):
+                fd, tmp_name = tempfile.mkstemp(prefix=".booth-", dir=directory)
             os.close(fd)
             try:
                 shutil.copyfile(origin, tmp_name)
@@ -578,7 +580,8 @@ def export_legacy(lib: Library, song_id: str, directory: Path) -> Path:
             payload["saved_at"] = datetime.now(UTC).isoformat()
             if target.exists():
                 raise ValueError("프로젝트 파일 이름이 이미 있습니다. 다시 시도해 주세요.")
-            _write_json(target, json.dumps(payload, ensure_ascii=False, indent=2))
+            with write_access.guard(directory):
+                _write_json(target, json.dumps(payload, ensure_ascii=False, indent=2))
             created.append(target)
             current.project = ProjectLink(id=link.id, path=str(target), saved_digest=digest)
             lib.save(current)

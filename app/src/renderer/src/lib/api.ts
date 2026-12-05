@@ -246,6 +246,10 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     migrateSong: (songId: string, directory: string) => request<{ path: string }>('/projects/migrate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: songId, directory })
     }),
+    /** 사이드카 프로세스로 폴더에 시험 파일을 쓰고 지운다. 막히면 ApiError(body.code 'write_blocked', body.executable). */
+    probeFolder: (directory: string) => request<{ ok: true; executable: string }>('/fs/probe', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ directory })
+    }),
     updateSong: (id: string, body: { title?: string; artist?: string | null; make_settings?: Partial<Song['make_settings']>; export_defaults?: ScreenSettingsPatch; mixer_key?: Variant }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),

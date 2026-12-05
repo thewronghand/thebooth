@@ -39,6 +39,7 @@ from thebooth import (
     recent,
     taste,
     timing,
+    write_access,
 )
 from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
 from thebooth.progress import Progress
@@ -119,6 +120,12 @@ class MigrateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     song_id: str
+    directory: Path
+
+
+class ProbeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     directory: Path
 
 
@@ -234,6 +241,29 @@ class JobConflict(ValueError):
 
 def _error(text: str, status: int) -> JSONResponse:
     return JSONResponse({"error": " ".join(text.splitlines())}, status_code=status)
+
+
+def _write_error(action: str, directory: Path, exc: Exception) -> JSONResponse:
+    """쓰기 경로(.booth 저장·옮기기·쓰기 확인)의 실패 응답.
+
+    원문 예외는 기록 파일에만 남긴다.
+
+    권한 차단(WriteBlocked·PermissionError)이면 code "write_blocked"와
+    허용할 파이썬 실행 파일을 같이 준다.
+    """
+    write_access.log_failure(action, directory, write_access.original(exc))
+    # 상위 폴더가 있는 FileNotFoundError는 실제 쓰기 지점(write_access.guard)에서만 차단으로 본다.
+    # 여기서 보면 원본(보관함 원곡) 없음 같은 읽기 실패까지 차단으로 오인한다.
+    if isinstance(exc, (write_access.WriteBlocked, PermissionError)):
+        return JSONResponse(
+            {
+                "error": write_access.message(),
+                "code": write_access.CODE,
+                "executable": write_access.executable(),
+            },
+            status_code=400,
+        )
+    return _error(write_access.user_message(exc, directory), 400)
 
 
 def _playback_response(
@@ -547,7 +577,7 @@ def create_app(
         except library.SongNotFound as exc:
             return _error(str(exc), 404)
         except (ValueError, OSError) as exc:
-            return _error(str(exc), 400)
+            return _write_error("save", body.path.parent, exc)
 
     @app.post("/projects/open")
     def open_project(body: ProjectOpenRequest) -> Any:
@@ -629,13 +659,25 @@ def create_app(
         except library.SongNotFound as exc:
             return _error(str(exc), 404)
         except (ValueError, OSError) as exc:
-            return _error(str(exc), 400)
+            return _write_error("migrate", body.directory, exc)
         # 옮기기는 끝났다. 최근 목록 기록 같은 부가 단계가 실패해도 실패로 세지 않게 로그만 남긴다.
         try:
             touch_recent(path, song_library.read(body.song_id))
         except Exception as exc:  # 성공한 옮기기를 뒤집지 않는다
             print(f"옮긴 곡 최근 목록 기록 실패: {type(exc).__name__}", file=sys.stderr, flush=True)
         return {"path": str(path)}
+
+    @app.post("/fs/probe")
+    def probe_folder(body: ProbeRequest) -> Any:
+        """사이드카 프로세스로 폴더에 시험 파일을 쓰고 지운다.
+
+        폴더를 고를 때마다 렌더러가 부른다.
+        """
+        try:
+            write_access.probe(body.directory)
+        except (ValueError, OSError) as exc:
+            return _write_error("probe", body.directory, exc)
+        return {"ok": True, "executable": write_access.executable()}
 
     @app.get("/songs")
     def list_songs() -> list[dict[str, Any]]:
@@ -1092,14 +1134,26 @@ def create_app(
                 return _error(str(exc), 400)
 
             def run(progress: Progress) -> library.ExportResult:
-                return song_library.export(
-                    song_id,
-                    body,
-                    prepared,
-                    progress=progress,
-                    video_renderer=video_renderer,
-                    guide_revision=guide_revision,
-                )
+                try:
+                    return song_library.export(
+                        song_id,
+                        body,
+                        prepared,
+                        progress=progress,
+                        video_renderer=video_renderer,
+                        guide_revision=guide_revision,
+                    )
+                except (OSError, write_access.WriteBlocked) as exc:
+                    # 원문(임시 파일 이름 포함)은 기록 파일에만 남긴다.
+                    # 작업 오류에는 안내 문구만 보인다.
+                    write_access.log_failure("export", body.output_dir, write_access.original(exc))
+                    if not isinstance(exc, PermissionError):
+                        raise
+                    blocked = write_access.WriteBlocked()
+                    partial = exc.__dict__.get("_thebooth_partial")
+                    if partial is not None:
+                        blocked.__dict__["_thebooth_partial"] = partial
+                    raise blocked from exc
 
             guide_revision = song_library.guide_revision(song_id)
             proxy_id = proxy_jobs.get(song_id)

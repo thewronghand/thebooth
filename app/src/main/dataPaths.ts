@@ -64,3 +64,9 @@ export function alignmentLogPath(platform: NodeJS.Platform, env: NodeJS.ProcessE
   if (!path.isAbsolute(input) || path.resolve(path.dirname(input)) !== path.resolve(folder) || !/^align-\d{8}-\d{6}-(?:cli|\d{8}-[0-9a-f]{6})(?:-\d+)?\.log$/.test(name)) throw new Error('정렬 기록 경로가 올바르지 않습니다.')
   return path.join(folder, name)
 }
+
+/** 쓰기 실패 기록 파일(Logs/write-failures.log). 사이드카 paths.log_dir()와 같은 폴더·이름. */
+export function writeFailureLogPath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
+  const path = platform === 'win32' ? win32 : posix
+  return path.join(path.dirname(alignmentLogDir(platform, env, home)), 'write-failures.log')
+}

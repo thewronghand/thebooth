@@ -2,10 +2,12 @@ import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
-import { NOT_BOOTH_FILE_MESSAGE, type CloseReason, type ProjectCommand, type RuntimeState, type SidecarState } from '@shared/ipc'
+import { NOT_BOOTH_FILE_MESSAGE, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeState, type SidecarState } from '@shared/ipc'
+import { classifyWriteError, failureMessage } from '@shared/writeAccess'
 import { appMenuTemplate } from './appMenu'
+import { isFolderSettingsPatch, readFolderSettings, writeFolderSettings } from './appSettings'
 import { CloseGuard } from './closeGuard'
-import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv } from './dataPaths'
+import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv, writeFailureLogPath } from './dataPaths'
 import { isOpenFileOptions } from './fileOptions'
 import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
 import { songBackground } from './songBackground'
@@ -14,6 +16,7 @@ import { RuntimeManager } from './runtime'
 import { packagedSidecarLaunch } from './runtimeConfig'
 import { SidecarManager } from './sidecar'
 import { rendererOrigin } from './sidecarUtils'
+import { logWriteFailure, probeFolder } from './writeProbe'
 
 app.setName('thebooth')
 app.setPath('userData', electronDataPath(process.platform, process.env, app.getPath('home')))
@@ -103,21 +106,52 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-/** 프로젝트 파일 기본 폴더 문서/thebooth(있는지는 따지지 않는다). */
+/** 프로젝트 파일 기본 폴더 문서/thebooth(있는지는 따지지 않는다). 첫 실행 폴더 설정의 제안값이다. */
 function projectHomeFolder(): string {
   return join(app.getPath('documents'), 'thebooth')
 }
 
-/** 저장 대화상자 기본 폴더: 문서/thebooth가 있으면 거기, 없으면 문서 폴더(만들지 않는다). */
-async function defaultProjectFolder(): Promise<string> {
-  const documents = app.getPath('documents')
-  const folder = projectHomeFolder()
+/** 내보내기 폴더 제안값 문서/thebooth/내보내기(.booth와 섞이지 않게 하위 폴더). */
+function exportHomeFolder(): string {
+  return join(projectHomeFolder(), '내보내기')
+}
+
+function settingsFile(): string {
+  return join(app.getPath('userData'), 'settings.json')
+}
+
+function writeLogPath(): string {
+  return writeFailureLogPath(process.platform, process.env, app.getPath('home'))
+}
+
+async function isDirectory(path: string): Promise<boolean> {
   try {
-    if ((await stat(folder)).isDirectory()) return folder
+    return (await stat(path)).isDirectory()
   } catch {
-    // 없으면 문서 폴더를 쓴다.
+    return false
   }
-  return documents
+}
+
+async function folderSettingsState(): Promise<FolderSettingsState> {
+  return {
+    ...await readFolderSettings(settingsFile()),
+    suggested: { projectFolder: projectHomeFolder(), exportFolder: exportHomeFolder() },
+    appExecutable: process.execPath,
+    logPath: writeLogPath()
+  }
+}
+
+/** 설정한 프로젝트 폴더. 정하지 않았으면 문서/thebooth(있는지는 따지지 않는다). */
+async function projectFolder(): Promise<string> {
+  return (await readFolderSettings(settingsFile())).projectFolder ?? projectHomeFolder()
+}
+
+/** 저장 대화상자 기본 폴더: 설정한 프로젝트 폴더가 있으면 거기, 아니면 문서/thebooth, 그것도 없으면 문서 폴더(만들지 않는다). */
+async function defaultProjectFolder(): Promise<string> {
+  const configured = (await readFolderSettings(settingsFile())).projectFolder
+  if (configured && await isDirectory(configured)) return configured
+  const folder = projectHomeFolder()
+  return await isDirectory(folder) ? folder : app.getPath('documents')
 }
 
 function assertRenderer(event: IpcMainInvokeEvent): void {
@@ -247,16 +281,45 @@ function registerIpc(): void {
     }
     return path
   })
-  ipcMain.handle('project:default-folder', (event): string => {
+  ipcMain.handle('project:default-folder', async (event): Promise<string> => {
     assertRenderer(event)
-    return projectHomeFolder()
+    return projectFolder()
+  })
+  ipcMain.handle('folders:get', async (event): Promise<FolderSettingsState> => {
+    assertRenderer(event)
+    return folderSettingsState()
+  })
+  ipcMain.handle('folders:set', async (event, patch: unknown): Promise<FolderSettingsState> => {
+    assertRenderer(event)
+    if (!isFolderSettingsPatch(patch)) throw new Error('폴더 설정이 올바르지 않습니다.')
+    for (const path of Object.values(patch)) {
+      if (!path || !await isDirectory(path)) throw new Error('폴더가 없습니다.')
+    }
+    await writeFolderSettings(settingsFile(), { ...await readFolderSettings(settingsFile()), ...patch })
+    return folderSettingsState()
+  })
+  // 폴더를 고를 때마다 렌더러가 부른다(사이드카 /fs/probe와 함께). 폴더 만들기는 제안한 기본 폴더에만 한다
+  // (렌더러가 넘긴 임의 경로에 폴더를 만들지 않게).
+  ipcMain.handle('folder:probe', async (event, path: unknown, options: unknown): Promise<FolderCheck> => {
+    assertRenderer(event)
+    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('폴더 절대 경로가 필요합니다.')
+    const wantsCreate = typeof options === 'object' && options !== null && 'create' in options && options.create === true
+    const create = wantsCreate && [projectHomeFolder(), exportHomeFolder()].some((folder) => resolve(folder) === resolve(path))
+    return probeFolder(path, process.platform, { create, onFailure: (error) => void logWriteFailure(writeLogPath(), 'probe', path, error) })
   })
   // 이전 곡 옮기기 직전: 기본 폴더(문서/thebooth)만 없으면 만든다. 사용자가 고른 폴더는 대화상자로 고른 이미 있는 폴더라
   // 만들지 않고 폴더인지 확인만 한다(렌더러가 넘긴 임의 경로에 폴더를 만들지 않게).
   ipcMain.handle('project:prepare-folder', async (event, path: unknown): Promise<string> => {
     assertRenderer(event)
     if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('폴더 절대 경로가 필요합니다.')
-    if (resolve(path) === resolve(projectHomeFolder())) await mkdir(path, { recursive: true })
+    if (resolve(path) === resolve(projectHomeFolder())) {
+      try {
+        await mkdir(path, { recursive: true })
+      } catch (error) {
+        void logWriteFailure(writeLogPath(), 'migrate-prepare', path, error)
+        throw new Error(failureMessage(classifyWriteError(error, process.platform, await isDirectory(dirname(path))), process.platform), { cause: error })
+      }
+    }
     let info: Awaited<ReturnType<typeof stat>>
     try {
       info = await stat(path)

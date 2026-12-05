@@ -2,6 +2,8 @@ import { Button } from '@thewrong/ui'
 import { useCallback, useEffect, useState } from 'react'
 import { errorMessage, type Api, type RecentProject } from '@/lib/api'
 import { useModels } from '@/lib/modelsContext'
+import type { FolderSettingsState } from '@shared/writeAccess'
+import { FolderSetup } from './FolderSettings'
 import { LegacySongs } from './LegacySongs'
 
 interface Props {
@@ -31,12 +33,31 @@ function openedAt(value: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-/** 앱을 켜면 보이는 화면: 최근 프로젝트, 새로 만들기·열기, 이전 버전 곡 옮기기. 환경 설정 진입은 App 헤더에 있다. */
+/**
+ * 앱을 켜면 보이는 화면: 최근 프로젝트, 새로 만들기·열기, 이전 버전 곡 옮기기. 환경 설정 진입은 App 헤더에 있다.
+ * 프로젝트·내보내기 폴더를 아직 정하지 않았으면(첫 실행·기존 사용자 한 번) 먼저 폴더 정하기 단계(FolderSetup)를 보인다.
+ * 폴더 설정을 읽지 못하면 막지 않고 시작 화면을 보인다.
+ */
 export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrepare, legacyDeferred, onDeferLegacy, onOpenSong, onMigratingChange }: Props) {
   const [recent, setRecent] = useState<RecentProject[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
   const { models } = useModels()
+  // undefined: 읽는 중, null: 읽지 못함(막지 않는다)
+  const [folders, setFolders] = useState<FolderSettingsState | null | undefined>(undefined)
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const value = await window.thebooth.getFolderSettings()
+        if (active) setFolders(value)
+      } catch (reason) {
+        console.error('[start] 폴더 설정 읽기 실패', reason)
+        if (active) setFolders(null)
+      }
+    })()
+    return () => { active = false }
+  }, [])
   /** 최근 목록을 불러온다. active가 false가 되면(화면이 사라지면) 응답을 버린다. 마운트와 "다시 불러오기"가 같이 쓴다. */
   const load = useCallback(async (active: () => boolean = () => true) => {
     try {
@@ -58,6 +79,8 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
     catch (reason) { setError(errorMessage(reason, '목록에서 빼지 못했습니다.')) }
     finally { setRemoving(null) }
   }
+  if (folders === undefined) return <p className="mt-2 text-sm text-slate-500" role="status">설정을 불러오는 중…</p>
+  if (folders && (!folders.projectFolder || !folders.exportFolder)) return <FolderSetup api={api} state={folders} onSaved={setFolders} />
   return <section className="mt-2 space-y-8">
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div><h2 className="text-2xl font-bold">시작하기</h2><p className="mt-2 text-sm text-slate-600">프로젝트를 새로 만들거나 열어 주세요. 음원 파일이나 .booth 파일을 창에 끌어다 놓아도 됩니다.</p></div>

@@ -4,12 +4,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
+import { writeBlockedMessage } from '@shared/writeAccess'
 
 type QuitEvent = { preventDefault: () => void }
 type IpcHandler = (event: unknown, ...args: unknown[]) => Promise<unknown>
 
-async function createHarness(options: { quitBeforeReady?: boolean; documents?: string } = {}) {
+const userDataFolders: string[] = []
+
+async function createHarness(options: { quitBeforeReady?: boolean; documents?: string; userData?: string } = {}) {
   vi.resetModules()
+  // 앱 설정(settings.json)은 테스트마다 빈 임시 폴더에 둔다.
+  const userData = options.userData ?? await mkdtemp(join(tmpdir(), 'thebooth-userdata-'))
+  if (!options.userData) userDataFolders.push(userData)
   const handlers = new Map<string, IpcHandler>()
   const listeners = new Map<string, (event: QuitEvent) => void>()
   const messages: { channel: string; state: unknown }[] = []
@@ -66,7 +72,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const windows: FakeWindow[] = []
   vi.doMock('electron', () => ({
     app: {
-      setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : '/tmp', getAppPath: () => '/tmp/app', addRecentDocument,
+      setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : name === 'userData' ? userData : '/tmp', getAppPath: () => '/tmp/app', addRecentDocument,
       requestSingleInstanceLock: () => true, whenReady: () => ready, isPackaged: true,
       on: (event: string, listener: (event: QuitEvent) => void) => { listeners.set(event, listener) }, quit
     },
@@ -97,7 +103,8 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   return { addRecentDocument, beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
 }
 
-afterEach(() => {
+afterEach(async () => {
+  for (const path of userDataFolders.splice(0)) await rm(path, { recursive: true, force: true })
   vi.doUnmock('electron')
   vi.doUnmock('@main/runtime')
   vi.doUnmock('@main/sidecar')
@@ -452,8 +459,8 @@ describe('외부 .booth 열기 요청 — 두 번째 인스턴스·다시 읽기
 })
 
 describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () => {
-  async function setup(documents?: string) {
-    const harness = await createHarness({ documents })
+  async function setup(documents?: string, userData?: string) {
+    const harness = await createHarness({ documents, userData })
     const call = async (channel: string, ...args: unknown[]) => {
       const handler = harness.handlers.get(channel)
       if (!handler) throw new Error(`${channel} 핸들러가 없습니다.`)
@@ -521,7 +528,73 @@ describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () =
     await expect(call('project:prepare-folder', join(documents, '파일'))).rejects.toThrow('저장할 폴더가 없습니다')
     for (const value of ['relative', 42, null, undefined]) await expect(call('project:prepare-folder', value)).rejects.toThrow('폴더 절대 경로')
     await expect(handlers.get('project:prepare-folder')!({ sender: {}, senderFrame: {} }, documents)).rejects.toThrow('허용되지 않은')
-    expect(() => handlers.get('project:default-folder')!({ sender: {}, senderFrame: {} })).toThrow('허용되지 않은')
+    await expect(handlers.get('project:default-folder')!({ sender: {}, senderFrame: {} })).rejects.toThrow('허용되지 않은')
+  })
+
+  it('폴더 설정: 처음엔 비어 있고 제안값(문서/thebooth, 그 아래 내보내기)과 앱 실행 파일을 준다', async () => {
+    const documents = await documentsFolder(false)
+    const { call } = await setup(documents)
+    await expect(call('folders:get')).resolves.toMatchObject({
+      projectFolder: null, exportFolder: null,
+      suggested: { projectFolder: join(documents, 'thebooth'), exportFolder: join(documents, 'thebooth', '내보내기') },
+      appExecutable: process.execPath
+    })
+  })
+
+  it('폴더 설정을 저장하면 다시 읽고, 옮기기 기본 위치·저장 대화상자 기본 폴더가 그 폴더를 쓴다', async () => {
+    const documents = await documentsFolder(true)
+    const userData = await documentsFolder(false)
+    const chosen = join(documents, '고른 폴더')
+    await mkdir(chosen)
+    const { call, showSaveDialog } = await setup(documents, userData)
+    await expect(call('folders:set', { projectFolder: chosen })).resolves.toMatchObject({ projectFolder: chosen, exportFolder: null })
+    await expect(call('folders:set', { exportFolder: documents })).resolves.toMatchObject({ projectFolder: chosen, exportFolder: documents })
+    await expect(call('project:default-folder')).resolves.toBe(chosen)
+    await call('project:save-dialog', { defaultName: '곡' })
+    expect(showSaveDialog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ defaultPath: join(chosen, '곡.booth') }))
+    // 다시 켜도(새 메인) 남아 있다.
+    const again = await setup(documents, userData)
+    await expect(again.call('folders:get')).resolves.toMatchObject({ projectFolder: chosen, exportFolder: documents })
+    // 설정한 폴더가 사라지면 저장 대화상자는 예전 기본값(문서/thebooth)으로 돌아간다.
+    await rm(chosen, { recursive: true })
+    await again.call('project:save-dialog', { defaultName: '곡' })
+    expect(again.showSaveDialog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ defaultPath: join(documents, 'thebooth', '곡.booth') }))
+  })
+
+  it('폴더 설정은 있는 폴더의 절대 경로만 받는다', async () => {
+    const documents = await documentsFolder(false)
+    const { call } = await setup(documents)
+    for (const value of [{}, { projectFolder: 'relative' }, { other: documents }, { projectFolder: 42 }, null]) await expect(call('folders:set', value)).rejects.toThrow('폴더 설정이 올바르지')
+    await expect(call('folders:set', { projectFolder: join(documents, '없음') })).rejects.toThrow('폴더가 없습니다')
+  })
+
+  it('쓰기 확인: 제안한 기본 폴더만 만들고, 다른 없는 폴더는 만들지 않고 missing으로 답한다', async () => {
+    const documents = await documentsFolder(false)
+    vi.stubEnv('XDG_DATA_HOME', await documentsFolder(false))
+    const { call } = await setup(documents)
+    const suggested = join(documents, 'thebooth', '내보내기')
+    await expect(call('folder:probe', suggested, { create: true })).resolves.toEqual({ ok: true })
+    expect((await stat(suggested)).isDirectory()).toBe(true)
+    const other = join(documents, '다른 폴더')
+    await expect(call('folder:probe', other, { create: true })).resolves.toMatchObject({ ok: false, kind: 'missing' })
+    await expect(stat(other)).rejects.toThrow()
+    await expect(call('folder:probe', 'relative')).rejects.toThrow('폴더 절대 경로')
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('쓰기 확인이 권한으로 막히면 write_blocked 문구를 주고 기록 파일에 원문을 남긴다', async () => {
+    const documents = await documentsFolder(false)
+    const logs = await documentsFolder(false)
+    vi.stubEnv('XDG_DATA_HOME', logs)
+    const locked = join(documents, '잠긴 폴더')
+    await mkdir(locked)
+    const { chmod, readFile } = await import('node:fs/promises')
+    await chmod(locked, 0o555)
+    try {
+      const { call } = await setup(documents)
+      await expect(call('folder:probe', locked)).resolves.toEqual({ ok: false, kind: 'write_blocked', message: writeBlockedMessage(process.platform) })
+      const log = join(logs, 'thebooth', 'Logs', 'write-failures.log')
+      await vi.waitFor(async () => { expect(await readFile(log, 'utf8')).toContain(`[main] probe ${locked} :: EACCES`) })
+    } finally { await chmod(locked, 0o755) }
   })
 
   it('저장 대화상자를 취소하면 null이다', async () => {

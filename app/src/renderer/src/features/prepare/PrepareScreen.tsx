@@ -1,6 +1,7 @@
 import { Button } from '@thewrong/ui'
 import { useMemo } from 'react'
 import { createApi } from '@/lib/api'
+import { FolderPreferences } from '@/features/start/FolderSettings'
 import { useModels } from '@/lib/modelsContext'
 import { ModelRow } from './ModelRow'
 import { supportedModels } from './modelDisplay'
@@ -19,6 +20,7 @@ export function PrepareScreen({ baseUrl, token, jobs, onJob }: Props) {
 
   return (
     <section className="mt-8 space-y-6">
+      <FolderPreferences api={api} />
       <div>
         <h2 className="text-xl font-bold">모델</h2>
         <p className="mt-3 text-sm text-slate-600">모델은 한 번만 받으면 됩니다. 받은 모델은 CLI와 함께 씁니다.</p>

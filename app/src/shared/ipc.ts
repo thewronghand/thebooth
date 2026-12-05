@@ -1,3 +1,7 @@
+import type { FolderCheck, FolderSettings, FolderSettingsState } from './writeAccess'
+
+export type { FolderCheck, FolderSettings, FolderSettingsState } from './writeAccess'
+
 export type SidecarState =
   | { status: 'starting' }
   | { status: 'ready'; baseUrl: string; token: string }
@@ -83,10 +87,22 @@ export interface TheboothApi {
   pathForFile(file: File): string
   /** .booth 열기 대화상자. 취소면 null. */
   openProjectDialog(): Promise<string | null>
-  /** .booth 저장 대화상자. 기본 폴더 문서/thebooth(없으면 문서). 확장자를 보장한 경로, 취소면 null. */
+  /**
+   * .booth 저장 대화상자. 기본 폴더는 설정한 프로젝트 폴더(없거나 사라졌으면 문서/thebooth, 그것도 없으면 문서).
+   * 확장자를 보장한 경로, 취소면 null. 고른 폴더의 쓰기 확인은 호출부가 한다(probeFolder + 사이드카 /fs/probe).
+   */
   saveProjectDialog(options: SaveProjectOptions): Promise<string | null>
-  /** 이전 곡 옮기기의 기본 저장 폴더(문서/thebooth). 아직 없을 수 있다. */
+  /** 이전 곡 옮기기의 기본 저장 폴더(설정한 프로젝트 폴더, 없으면 문서/thebooth). 아직 없을 수 있다. */
   defaultProjectFolder(): Promise<string>
+  /** 앱 설정의 프로젝트·내보내기 폴더와 제안값·허용할 앱 실행 파일·기록 파일 위치. */
+  getFolderSettings(): Promise<FolderSettingsState>
+  /** 폴더 설정을 바꾼다(있는 폴더만). 쓰기 확인은 호출부가 먼저 한다. 바뀐 상태를 돌려준다. */
+  setFolderSettings(patch: Partial<FolderSettings>): Promise<FolderSettingsState>
+  /**
+   * 메인 프로세스로 폴더에 시험 파일을 쓰고 지운다. create는 제안한 기본 폴더일 때만 없으면 만든다.
+   * 실패는 기록 파일에 남기고 분류한 문구를 돌려준다.
+   */
+  probeFolder(path: string, options?: { create?: boolean }): Promise<FolderCheck>
   /**
    * 옮기기 직전 저장 폴더를 확인한다. 기본 폴더(문서/thebooth)면 없을 때 만들고, 그 밖의 폴더는 있어야 한다.
    * 쓸 수 있는 폴더 경로를 돌려준다.

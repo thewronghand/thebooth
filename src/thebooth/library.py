@@ -38,6 +38,7 @@ from thebooth import (
     subtitles,
     timing,
     video_options,
+    write_access,
 )
 from thebooth.progress import JobCancelled, NullProgress, Progress
 from thebooth.stems import Stems
@@ -2227,9 +2228,13 @@ class Library:
                     shifted = pipeline.add_guide(
                         shifted, notes, stems.vocals, semitones, options.guide_level_db
                     )
-                with tempfile.TemporaryDirectory(
-                    dir=options.output_dir, prefix=".thebooth-export-"
-                ) as work:
+                # 내보내기 폴더에 처음 쓰는 지점.
+                # 권한 차단(Windows 랜섬웨어 방지 포함)을 여기서 가린다.
+                with write_access.guard(options.output_dir):
+                    workspace = tempfile.TemporaryDirectory(
+                        dir=options.output_dir, prefix=".thebooth-export-"
+                    )
+                with workspace as work:
                     tmp = Path(work)
                     mr = tmp / "audio.mp3"
                     audio.write_mp3(mr, shifted)
