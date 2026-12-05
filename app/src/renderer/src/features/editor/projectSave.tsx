@@ -42,9 +42,12 @@ export function projectFileName(path: string): string {
   return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
 }
 
-/** 경로의 폴더(폴더 구분자는 / 또는 \). */
+/** 경로의 폴더(폴더 구분자는 / 또는 \). 루트에 있으면 루트 자체(/, C:\)를 돌려준다 — 잘라 낸 ''·'C:'는 상대 경로라 쓰기 확인이 거부한다. */
 export function projectFolderOf(path: string): string {
-  return path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')))
+  const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  const folder = path.slice(0, index)
+  if (index === 0 || /^[A-Za-z]:$/.test(folder)) return path.slice(0, index + 1)
+  return folder
 }
 
 /** 편집기 제목 옆 표시: 저장 안 된 변경이면 •, 그 옆에 파일 이름(저장한 적 없으면 "저장 안 됨"). */

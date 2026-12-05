@@ -47,7 +47,7 @@ export function licenseLabel(model: Model): string {
   return `License – ${model.license_name || '명시 없음'}`
 }
 
-/** 브라우저로 열 라이선스 페이지. 이름이 있고 http(s) 주소일 때만. */
+/** 브라우저로 열 라이선스 페이지. 이름이 있고 https 주소일 때만. */
 export function licenseLink(model: Model): string | null {
   const url = model.license_url
   return model.license_name && url && /^https:\/\//.test(url) ? url : null

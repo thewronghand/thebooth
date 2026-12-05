@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import errno
 import hmac
 import json
 import math
@@ -241,6 +242,28 @@ class JobConflict(ValueError):
 
 def _error(text: str, status: int) -> JSONResponse:
     return JSONResponse({"error": " ".join(text.splitlines())}, status_code=status)
+
+
+MODEL_FILE_IN_USE = (
+    "다른 프로그램이 모델 파일을 쓰고 있어요. 그 프로그램(백신 검사·탐색기 미리보기 등)을 닫은 뒤 "
+    "다시 시도해 주세요."
+)
+MODEL_DELETE_FAILED = "모델 파일을 지우지 못했어요. 잠시 후 다시 시도해 주세요."
+
+
+def _model_delete_error(exc: ValueError | OSError) -> JSONResponse:
+    """모델 파일 삭제(삭제·재설치) 실패 응답.
+
+    ValueError는 경로 검사 거부라 모델 id만 담긴 문구를 그대로 보인다. OSError 원문(전체 경로,
+    WinError 32 등)은 stderr에만 남기고 사용자에게는 줄인 문구를 보인다. Windows 공유 위반(32·33)과
+    사용 중(EBUSY)·권한 거부는 다른 프로그램이 파일을 잡고 있는 경우로 본다.
+    """
+    if not isinstance(exc, OSError):
+        return _error(str(exc), 400)
+    print(f"모델 파일 삭제 실패: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+    winerror = getattr(exc, "winerror", None)
+    in_use = winerror in (32, 33) or exc.errno == errno.EBUSY or isinstance(exc, PermissionError)
+    return _error(MODEL_FILE_IN_USE if in_use else MODEL_DELETE_FAILED, 409 if in_use else 400)
 
 
 SAVED_BUT_UNREADABLE = "저장은 됐지만 곡 정보를 다시 읽지 못했어요. 프로젝트를 다시 열어 주세요."
@@ -517,7 +540,7 @@ def create_app(
                 try:
                     models.delete_model(spec, model_dir)
                 except (ValueError, OSError) as exc:
-                    return _error(str(exc), 400)
+                    return _model_delete_error(exc)
             job_id = queue.submit(
                 "pull", lambda progress: models.pull(spec, model_dir, progress=progress)
             )
@@ -541,7 +564,7 @@ def create_app(
             try:
                 deleted = models.delete_model(spec, model_dir)
             except (ValueError, OSError) as exc:
-                return _error(str(exc), 400)
+                return _model_delete_error(exc)
         if not deleted:
             return _error("설치되지 않은 모델입니다.", 404)
         return {"deleted": len(deleted)}

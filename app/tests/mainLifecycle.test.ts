@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
-import { RECONFIGURE_BUSY, RECONFIGURE_JOBS_UNKNOWN } from '@main/sidecarJobs'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
 import { FOLDER_MISSING, writeBlockedMessage } from '@shared/writeAccess'
 
@@ -167,7 +166,7 @@ describe('환경 설정의 실행 환경 재구성·외부 링크 IPC', () => {
       // 처리 엔진을 멈추기 전에는 선택을 넘기지 않는다
       expect(chooseVariant).not.toHaveBeenCalled()
       engines[0].finishStop()
-      await running
+      await expect(running).resolves.toEqual({ ok: true })
       expect(chooseVariant).toHaveBeenCalledWith(choice)
       expect(runtimeStart).toHaveBeenLastCalledWith(true)
       expect(engines).toHaveLength(2)
@@ -182,16 +181,38 @@ describe('환경 설정의 실행 환경 재구성·외부 링크 IPC', () => {
     try {
       for (const status of ['queued', 'running']) {
         vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([{ id: 'a', status: 'done' }, { id: 'b', status }]))))
-        await expect(reconfigure(event, choice)).rejects.toThrow(RECONFIGURE_BUSY)
+        await expect(reconfigure(event, choice)).resolves.toEqual({ ok: false, reason: 'busy' })
       }
       vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('연결 거부') }))
-      await expect(reconfigure(event, choice)).rejects.toThrow(RECONFIGURE_JOBS_UNKNOWN)
+      await expect(reconfigure(event, choice)).resolves.toEqual({ ok: false, reason: 'jobs-unknown' })
       vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 401 })))
-      await expect(reconfigure(event, choice)).rejects.toThrow(RECONFIGURE_JOBS_UNKNOWN)
+      await expect(reconfigure(event, choice)).resolves.toEqual({ ok: false, reason: 'jobs-unknown' })
     } finally { vi.unstubAllGlobals() }
     expect(engines[0].stop).not.toHaveBeenCalled()
     expect(chooseVariant).not.toHaveBeenCalled()
     expect(runtimeStart).toHaveBeenCalledOnce()
+  })
+
+  it('작업 확인을 기다리는 동안 들어온 두 번째 재구성 요청은 거부하고, 끝나면 다시 받는다', async () => {
+    const { chooseVariant, engines, event, handlers } = await createHarness()
+    const reconfigure = handlers.get('runtime:reconfigure')!
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    engines[0].state = { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'old' }
+    let answer: (response: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve })))
+    try {
+      const first = reconfigure(event, choice)
+      await expect(reconfigure(event, choice)).resolves.toEqual({ ok: false, reason: 'in-progress' })
+      answer(new Response(JSON.stringify([{ id: 'a', status: 'running' }])))
+      await expect(first).resolves.toEqual({ ok: false, reason: 'busy' })
+      // 잠금이 풀려 다음 요청은 다시 확인한다
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('[]')))
+      const second = reconfigure(event, choice)
+      await vi.waitFor(() => { expect(engines[0].stop).toHaveBeenCalledOnce() })
+      engines[0].finishStop()
+      await expect(second).resolves.toEqual({ ok: true })
+      expect(chooseVariant).toHaveBeenCalledOnce()
+    } finally { vi.unstubAllGlobals() }
   })
 
   it('처리 엔진을 멈추지 못하면 고른 실행 환경을 넘기지 않는다(다음 구성에 남지 않음)', async () => {

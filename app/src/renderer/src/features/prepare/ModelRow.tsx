@@ -51,6 +51,8 @@ export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Pr
       onJob(model.id, result.job_id)
     } catch (error) {
       setActionError(errorMessage(error, force ? '모델을 다시 설치할 수 없습니다.' : '모델을 받을 수 없습니다.'))
+      // 재설치는 받기 전에 파일을 지우므로 일부만 지운 채 실패했을 수 있다 — 설치 상태를 다시 읽는다.
+      if (force) void onCompleted()
     } finally {
       setRequesting(false)
     }
@@ -70,6 +72,8 @@ export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Pr
       await onCompleted()
     } catch (error) {
       setActionError(errorMessage(error, '모델을 지우지 못했습니다.'))
+      // 일부 파일만 지운 채 실패했을 수 있어 실패해도 설치 상태를 다시 읽는다.
+      void onCompleted()
     } finally {
       setDeleting(false)
     }
@@ -100,8 +104,10 @@ export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Pr
   const installable = !model.installed && !deleting && canPullModel(status, jobId, verification, revision)
   // 요청·삭제 중, 작업 상태 확인 중, 받기를 마치고 목록을 다시 읽는 중에는 버튼 대신 회전 표시만 둔다.
   const waiting = !working && !installed && !installable
-  // 회전 표시는 aria-hidden이라 스크린 리더에는 이 문구로 상태를 알린다.
-  const waitingLabel = deleting ? `${model.id} 삭제하는 중` : requesting ? `${model.id} 요청하는 중` : `${model.id} 상태 확인하는 중`
+  // 회전 표시는 aria-hidden이라 스크린 리더에는 이 문구로 알린다. 라이브 리전은 행마다 항상 마운트해 두고 문구만 바꾼다
+  // (새로 마운트되며 문구가 함께 들어오면 읽히지 않을 수 있다). 사용자가 누른 삭제·요청만 알리고,
+  // 목록 재확인 등 "상태 확인 중"은 모든 행이 한꺼번에 알리게 되므로 알리지 않는다.
+  const announcement = deleting ? `${model.id} 삭제하는 중` : requesting ? `${model.id} 요청하는 중` : ''
   const link = licenseLink(model)
 
   return (
@@ -120,7 +126,8 @@ export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Pr
             <IconAction label="삭제" ariaLabel={`${model.id} 삭제`} icon="trash" danger onClick={() => void remove()} />
           </>}
           {installable && <IconAction label="설치" ariaLabel={`${model.id} 설치`} icon="plus" onClick={() => void pull(false)} />}
-          {waiting && <span role="status" className="inline-flex"><Spinner /><span className="sr-only">{waitingLabel}</span></span>}
+          <span role="status" className="sr-only">{announcement}</span>
+          {waiting && <Spinner />}
         </div>
       </div>
       <ModelDetailList model={model} className="mt-2 text-xs text-slate-600" />

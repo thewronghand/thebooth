@@ -35,7 +35,7 @@ pnpm dist:win
 
 1. `thebooth-0.1.0-win-x64.exe`를 실행해 설치한다.
 2. 앱을 열면 **준비** 화면에서 실행 환경을 자동으로 구성한다(Python 3.12와 패키지를 `%LOCALAPPDATA%\thebooth\runtime`에 설치). CPU 빌드는 수백 MB~1GB, CUDA 빌드는 수 GB를 받는다. 3분 넘게 진행이 없으면 정지 안내가 뜨고, 취소 후 다시 시도할 수 있다.
-3. 준비 화면에서 모델을 받는다. 확인에 필요한 것:
+3. 환경 설정(톱니바퀴)에서 모델을 받는다. 확인에 필요한 것:
    - `melband-roformer`(913MB) — 분리
    - `whisper-large-v3`(3.09GB) — 가사 정렬
    - `ffmpeg-windows-x64`(115MB) — 영상

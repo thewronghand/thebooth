@@ -2,7 +2,7 @@ import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
-import { NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeState, type RuntimeVariant, type SidecarState } from '@shared/ipc'
+import { NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState } from '@shared/ipc'
 import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
 import { appMenuTemplate } from './appMenu'
 import { isFolderSettingsPatch, readFolderSettings, writeFolderSettings } from './appSettings'
@@ -16,7 +16,7 @@ import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from '.
 import { RuntimeManager } from './runtime'
 import { packagedSidecarLaunch } from './runtimeConfig'
 import { SidecarManager } from './sidecar'
-import { assertNoActiveJobs } from './sidecarJobs'
+import { activeJobsRefusal } from './sidecarJobs'
 import { rendererOrigin } from './sidecarUtils'
 import { classifyCreateFailure, logWriteFailure, probeFolder } from './writeProbe'
 
@@ -29,6 +29,8 @@ let sidecar: SidecarManager | undefined
 let stoppingSidecar: Promise<void> | undefined
 let runtime: RuntimeManager | undefined
 let runtimeOperation: Promise<void> | undefined
+/** runtime:reconfigure를 처리하는 중인지(재진입 거부). */
+let reconfiguring = false
 let rendererUrl: string | undefined
 let quitStarted = false
 let cleanupFinished = false
@@ -185,7 +187,7 @@ function registerIpc(): void {
     assertRenderer(event)
     return runtime?.getState() ?? { status: 'ready', variant: 'development' }
   })
-  // 준비 화면의 [다시 시도]. 실패·취소 상태에서 실행 환경을 다시 고르면(variant) 그 값으로 기록하고 구성한다
+  // 실행 환경 준비 화면(RuntimePanel)의 [다시 시도]. 실패·취소 상태에서 실행 환경을 다시 고르면(variant) 그 값으로 기록하고 구성한다
   // — 환경 설정에서 고른 값이 실패해도 여기서 바꿀 수 있어야 같은 선택만 반복하며 갇히지 않는다.
   ipcMain.handle('runtime:retry', async (event, variant?: unknown): Promise<void> => {
     assertRenderer(event)
@@ -214,18 +216,28 @@ function registerIpc(): void {
   })
   // 환경 설정의 [적용]: 고른 실행 환경으로 다시 구성한다. 처리 엔진이 살아 있어도 멈추고 진행한다
   // (진행 중인 작업이 없는지는 렌더러가 먼저 확인하고, 여기서 처리 엔진 /jobs로 한 번 더 확인한다).
-  ipcMain.handle('runtime:reconfigure', async (event, variant: unknown): Promise<void> => {
+  // 거부 이유(작업 진행 중·확인 실패·이미 진행 중)는 결과로 돌려주고, 잘못된 요청·준비 안 됨은 오류로 낸다.
+  ipcMain.handle('runtime:reconfigure', async (event, variant: unknown): Promise<RuntimeReconfigureResult> => {
     assertRenderer(event)
     const choices: readonly unknown[] = runtimeVariantChoices(process.platform)
     if (!choices.includes(variant)) throw new Error('지원하지 않는 실행 환경입니다.')
-    if (runtimeOperation) await runtimeOperation
-    if (quitStarted) return
-    const manager = runtime
-    if (!manager || manager.getState().status !== 'ready') throw new Error('실행 환경을 다시 구성할 수 없습니다.')
-    await assertNoActiveJobs(sidecar?.getState())
-    if (quitStarted) return
-    // 선택은 처리 엔진을 멈춘 뒤에만 넘긴다 — 멈추기에 실패하면 고른 값이 다음 구성에 남지 않는다.
-    await rebuildWithSidecarStopped(() => manager.chooseVariant(variant as RuntimeVariant))
+    // 작업 확인(최대 5초) 동안 두 번째 요청이 들어와 이전 처리 엔진이 멈추기 전에 재구성을 시작하지 않도록 동기로 잠근다.
+    if (reconfiguring) return { ok: false, reason: 'in-progress' }
+    reconfiguring = true
+    try {
+      if (runtimeOperation) await runtimeOperation
+      if (quitStarted) return { ok: true }
+      const manager = runtime
+      if (!manager || manager.getState().status !== 'ready') throw new Error('실행 환경을 다시 구성할 수 없습니다.')
+      const refusal = await activeJobsRefusal(sidecar?.getState())
+      if (refusal) return { ok: false, reason: refusal }
+      if (quitStarted) return { ok: true }
+      // 선택은 처리 엔진을 멈춘 뒤에만 넘긴다 — 멈추기에 실패하면 고른 값이 다음 구성에 남지 않는다.
+      await rebuildWithSidecarStopped(() => manager.chooseVariant(variant as RuntimeVariant))
+      return { ok: true }
+    } finally {
+      reconfiguring = false
+    }
   })
   ipcMain.handle('sidecar:get', (event): SidecarState => {
     assertRenderer(event)

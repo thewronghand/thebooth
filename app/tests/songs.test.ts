@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ExportSettings, Model, Song, Variant } from '@/lib/api'
-import { addVariant, boxEnabled, currentJobId, exportDisabledReason, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Reason, previousRegularModel, removeVariant, totalSemitones, variantLabel } from '@/features/songs/songLogic'
+import { addVariant, boxEnabled, currentJobId, exportDisabledReason, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Problem, previousRegularModel, removeVariant, totalSemitones, variantLabel } from '@/features/songs/songLogic'
 import { snapshot } from './fixtures'
 
 const song: Song = {
@@ -53,11 +53,12 @@ describe('곡 보관함 표시와 내보내기', () => {
     expect(exportRequest({ ...form, box: true, resolution: '1920x1080', box_opacity: 75 })).toMatchObject({ box: true, resolution: '1920x1080', box_opacity: 75 })
   })
   it('MP4에 가사, 정렬과 설치된 ffmpeg를 요구한다', () => {
-    expect(mp4Reason(song, [ffmpeg])).toContain('가사')
+    expect(mp4Problem(song, [ffmpeg])).toEqual({ message: expect.stringContaining('가사'), settings: false })
     const aligned = { ...song, has_lyrics: true, status: { ...song.status, alignment: 'ready' as const } }
-    expect(mp4Reason(aligned, [])).toContain('ffmpeg')
-    expect(mp4Reason(aligned, [{ ...ffmpeg, supported: false }])).toContain('ffmpeg')
-    expect(mp4Reason(aligned, [ffmpeg])).toBeNull()
+    expect(mp4Problem(aligned, [])).toEqual({ message: expect.stringContaining('환경 설정에서 ffmpeg'), settings: true })
+    expect(mp4Problem(aligned, [{ ...ffmpeg, supported: false }])?.settings).toBe(true)
+    expect(mp4Problem(aligned, null)?.settings).toBe(false)
+    expect(mp4Problem(aligned, [ffmpeg])).toBeNull()
   })
   it('정렬이 낡아도 MP3는 가능하고 MP4만 비활성화한다', () => {
     const stale = { ...song, has_lyrics: true, status: { ...song.status, alignment: 'stale' as const, notes: 'stale' as const } }

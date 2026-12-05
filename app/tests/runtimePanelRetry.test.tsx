@@ -38,10 +38,15 @@ describe('실행 환경 구성 실패·취소 뒤 다시 고르기', () => {
     expect(bridge.retryRuntime).toHaveBeenCalledWith('cpu')
   })
 
-  it('고르지 않고 다시 시도하면 실행 환경을 넘기지 않는다(기록된 선택·자동 판정 그대로)', async () => {
+  it('고르지 않고 다시 시도하면 실행 환경을 넘기지 않고, 안내는 중립 문구(지난 선택 그대로)다', async () => {
     await mount({ status: 'failed', message: '실패', logs: [] })
     expect(select()?.props.value).toBe('')
-    expect(select()?.props.placeholder).toBe('자동 판정')
+    expect(select()?.props.placeholder).toBe('지난 선택 그대로')
+    // 보이는 라벨이 셀렉트와 연결된다
+    const label = findElement(harness!.tree, (item) => item.type === 'label')
+    expect(select()?.props.id).toBeTruthy()
+    expect(label?.props.htmlFor).toBe(select()?.props.id)
+    expect(label?.props.children).toBe('다시 시도할 실행 환경')
     await press('다시 시도')
     expect(bridge.retryRuntime).toHaveBeenCalledWith()
   })

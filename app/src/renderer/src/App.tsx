@@ -92,6 +92,8 @@ type LeaveOutcome = 'left' | 'cancelled' | 'blocked'
 
 const ENGINE_NOT_READY = '처리 엔진이 준비되면 프로젝트를 만들거나 열 수 있습니다.'
 const MIGRATING = '이전 곡을 옮기는 중이라 지금은 할 수 없어요. 옮기기가 끝난 뒤 다시 시도해 주세요.'
+/** 폴더 정하기 단계 동안 다른 길(환경 설정·만들기·열기·끌어다 놓기)로 건너뛰지 않게 막을 때의 안내. */
+export const FOLDER_SETUP_FIRST = '먼저 저장 폴더를 정해 주세요. [이 위치로 시작]을 누른 뒤에 할 수 있어요.'
 const LEAVE_FAILED = '닫기 확인 중 문제가 생겼어요. 다시 시도해 주세요.'
 /** 막혀서 남겨 둔 메인 닫기 대기를, 막힘이 풀렸는지 확인해 비우는 간격(ms). 대기를 남겨 둔 동안에만 돈다. */
 const HELD_CLOSE_POLL_MS = 250
@@ -131,6 +133,14 @@ export default function App() {
     migratingRef.current = running; setMigrating(running)
     void syncMigrating(running).catch(logRejection('옮기기 상태 알리기'))
   }, [])
+  /**
+   * 시작 화면이 폴더 정하기 단계(FolderSetup)를 보이는지. 그동안 톱니바퀴를 숨기고 메뉴 새로 만들기·열기, 끌어다 놓기는
+   * 안내만 한다(환경 설정에서 폴더를 바꿔도 FolderSetup의 제안값이 그대로 남아 [이 위치로 시작]이 덮어쓰는 일을 막는다).
+   * 열기 요청(Finder·메뉴 최근 항목)은 대기열에 넣고 폴더를 정한 뒤 연다.
+   */
+  const [folderSetup, setFolderSetup] = useState(false)
+  const folderSetupRef = useRef(false)
+  const changeFolderSetup = useCallback((active: boolean) => { folderSetupRef.current = active; setFolderSetup(active) }, [])
   const [message, setMessage] = useState<string | null>(null)
   const sidecar = useSidecar()
   const runtime = useRuntime()
@@ -267,8 +277,9 @@ export default function App() {
   const goStart = () => { setMessage(null); opener.clearError(); setSongId(null) }
   /** 열기 요청(Finder·메뉴 최근 항목). 처리 엔진이 없거나 다른 요청 중이면 대기열에 넣는다(옮기는 중이면 끝난 뒤 연다). */
   function requestOpen(path: string): void {
-    if (!api || busy) {
+    if (!api || busy || folderSetupRef.current) {
       if (migratingRef.current) showNotice('이전 곡을 옮기는 중이에요. 옮기기가 끝나면 파일을 엽니다.')
+      else if (folderSetupRef.current) showNotice('먼저 저장 폴더를 정해 주세요. 폴더를 정하면 파일을 엽니다.')
       setQueuedOpens((current) => current.includes(path) ? current : [...current, path])
       return
     }
@@ -276,7 +287,7 @@ export default function App() {
   }
   const requestOpenRef = useRef(requestOpen)
   useEffect(() => { requestOpenRef.current = requestOpen })
-  const nextQueued = api && !busy ? queuedOpens[0] : undefined
+  const nextQueued = api && !busy && !folderSetup ? queuedOpens[0] : undefined
   useEffect(() => {
     if (!nextQueued) return
     // 대기열 맨 앞 하나를 꺼내 연다. 여는 동안 busy가 되므로 나머지는 끝난 뒤 차례로 열린다.
@@ -298,6 +309,7 @@ export default function App() {
   async function openDialog(): Promise<void> {
     if (!api) { setMessage(ENGINE_NOT_READY); return }
     if (migratingRef.current) { showNotice(MIGRATING); return }
+    if (folderSetupRef.current) { showNotice(FOLDER_SETUP_FIRST); return }
     if (busy) return
     let path: string | null
     try { path = await chooseProjectToOpen() }
@@ -309,6 +321,7 @@ export default function App() {
   useProjectCommands((command) => {
     // 이전 곡을 옮기는 중에는 시작 화면을 떠나는 메뉴 명령을 막고 안내한다. 열기 요청(open-path)은 끝난 뒤 연다.
     if (migratingRef.current && (command.type === 'new' || command.type === 'close')) { showNotice(MIGRATING); return }
+    if (folderSetupRef.current && command.type === 'new') { showNotice(FOLDER_SETUP_FIRST); return }
     switch (command.type) {
       // 처리 엔진이 없으면 떠나기 확인 전에 안내하고 멈춘다(확인하고 나서 만들지 못하는 일이 없게).
       case 'new': if (!api) setMessage(ENGINE_NOT_READY); else if (!busy) void leaveThen(() => create()); break
@@ -327,6 +340,7 @@ export default function App() {
   function drop(event: ReactDragEvent<HTMLElement>): void {
     event.preventDefault()
     if (migratingRef.current) { showNotice(MIGRATING); return }
+    if (folderSetupRef.current) { showNotice(FOLDER_SETUP_FIRST); return }
     if (!view.showSongs || settingsOpen || songId || busy || !api) return
     const file = event.dataTransfer.files[0]
     const booth = file ? isBoothFileName(file.name) : false
@@ -344,6 +358,7 @@ export default function App() {
   /** 환경 설정 모달을 연다. 헤더 톱니바퀴·시작 화면 안내·만들기/내보내기의 "환경 설정" 링크가 같이 쓴다. */
   const showPrepare = () => {
     if (migratingRef.current) { showNotice(MIGRATING); return }
+    if (folderSetupRef.current) { showNotice(FOLDER_SETUP_FIRST); return }
     setMessage(null); opener.clearError(); setSettingsOpen(true)
   }
   const error = message ?? opener.error
@@ -357,7 +372,7 @@ export default function App() {
         <AppIcon className="size-10 shrink-0" />
         <div className="min-w-0"><h1 className="text-xl font-bold">thebooth</h1><p className="break-all text-sm text-slate-500">난이제TJ가내가원하는노래를넣어주길기다리지않겠어왜냐면내길은내힘으로찾아가는거니까</p></div>
       </div>
-      {view.showSongs && <nav className="shrink-0" aria-label="화면 선택"><IconAction label="환경 설정" icon="settings" onClick={showPrepare} /></nav>}
+      {view.showSongs && !folderSetup && <nav className="shrink-0" aria-label="화면 선택"><IconAction label="환경 설정" icon="settings" onClick={showPrepare} /></nav>}
     </div></header>
     <main className="mx-auto min-h-[calc(100vh-8rem)] max-w-5xl px-8 py-10" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
       {view.showRuntime && <><h2 className="text-2xl font-bold">실행 환경 준비</h2><RuntimePanel state={runtime} /></>}
@@ -365,7 +380,7 @@ export default function App() {
       <SettingsModal key={sessionKey} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} />
       {error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>}
       {api && songId && <div hidden={!editorVisible}><EditorContainer key={`${songId}:${editorNonce}`} api={api} id={songId} visible={editorVisible} firstMakePending={firstMakeSongs.has(songId)} onFirstMake={() => setFirstMakeSongs((current) => current.has(songId) ? current : new Set(current).add(songId))} onFirstMakeDone={() => setFirstMakeSongs((current) => { if (!current.has(songId)) return current; const next = new Set(current); next.delete(songId); return next })} registerLeaveGuard={leaveGuards.register} registerProject={registerProject} onProjectStatus={setProjectWindow} onBack={() => void leaveThen(goStart)} onPrepare={showPrepare} /></div>}
-      {view.showSongs && api && !songId && <StartScreen api={api} busy={busy} onNew={() => void create()} onOpenDialog={() => void openDialog()} onOpenPath={(path) => void openProject(path)} onPrepare={showPrepare} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!busy) openEditor(id) }} onMigratingChange={changeMigrating} />}
+      {view.showSongs && api && !songId && <StartScreen api={api} busy={busy} onNew={() => void create()} onOpenDialog={() => void openDialog()} onOpenPath={(path) => void openProject(path)} onPrepare={showPrepare} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!busy) openEditor(id) }} onMigratingChange={changeMigrating} onFolderSetupChange={changeFolderSetup} />}
       {view.showSongs && !api && <div className="mt-8 flex flex-wrap items-center gap-3 text-sm text-slate-500"><p>{ENGINE_NOT_READY}</p><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
     </main>
   </div>

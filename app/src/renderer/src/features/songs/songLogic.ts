@@ -88,10 +88,6 @@ export function mp4Problem(song: SongSummary, models: Model[] | null, requireLyr
   return null
 }
 
-export function mp4Reason(song: SongSummary, models: Model[] | null, requireLyrics = true): string | null {
-  return mp4Problem(song, models, requireLyrics)?.message ?? null
-}
-
 export function missingMakeModels(song: Song, models: Model[] | null): boolean {
   const needSeparation = song.status.separation !== 'ready'
   const needPitch = song.status.notes !== 'ready' && song.make_settings.pitch_extractor === 'rmvpe'
@@ -108,8 +104,8 @@ export function exportProblem(song: SongSummary, form: ExportSettings, models: M
   if (form.guide && song.status.notes !== 'ready') return '가이드에 필요한 음표를 먼저 만들어 주세요.'
   if (!form.formats.length) return '내보낼 형식을 선택해 주세요.'
   if (form.formats.includes('mp4')) {
-    const reason = mp4Reason(song, models, form.lyrics !== false)
-    if (reason) return reason
+    const reason = mp4Problem(song, models, form.lyrics !== false)
+    if (reason) return reason.message
     if (hasSongDetails(song)) {
       if (form.background === 'source' && !song.source?.video) return '원본 영상 배경은 영상 원본 곡에서만 선택할 수 있습니다.'
       if (selectedBackground(form, song) === 'image' && !song.background) return '배경 이미지를 먼저 선택해 주세요.'

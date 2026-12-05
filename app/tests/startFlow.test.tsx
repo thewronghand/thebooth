@@ -14,7 +14,7 @@ vi.mock('@/lib/runtimeContext', () => ({ useRuntime: () => ({ status: 'ready', v
 const notice = vi.hoisted(() => vi.fn())
 vi.mock('@/components/notice', () => ({ showNotice: notice }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), createApi: () => mocks.api }))
-import App, { EngineStatus } from '@/App'
+import App, { EngineStatus, FOLDER_SETUP_FIRST } from '@/App'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { StartScreen } from '@/features/start/StartScreen'
 import { SettingsModal } from '@/features/prepare/SettingsModal'
@@ -393,6 +393,37 @@ describe('환경 설정 진입', () => {
     const main = findElement(harness!.tree, (item) => item.type === 'main')!
     ;(findElement(main, (item) => item.props.children === '환경 설정')!.props.onClick as () => void)(); await settle()
     expect(settings().props.open).toBe(true)
+  })
+})
+
+describe('폴더 정하기 단계 동안 막기', () => {
+  const header = () => findElement(harness!.tree, (item) => item.type === 'header')!
+  const gear = () => findElement(header(), (item) => item.type === IconAction && item.props.label === '환경 설정')
+  const settings = () => findElement(harness!.tree, (item) => item.type === SettingsModal)!
+  async function enterSetup(): Promise<void> {
+    await mount()
+    ;(start().props.onFolderSetupChange as (active: boolean) => void)(true); await settle()
+  }
+  it('톱니바퀴를 숨기고, 환경 설정 링크·메뉴 새로 만들기·열기·끌어다 놓기는 안내만 한다', async () => {
+    await enterSetup()
+    expect(gear()).toBeUndefined()
+    ;(start().props.onPrepare as () => void)(); await settle()
+    expect(settings().props.open).toBe(false)
+    command!({ type: 'new' }); command!({ type: 'open' }); await settle()
+    ;(findElement(harness!.tree, (item) => item.type === 'main')!.props.onDrop as (event: object) => void)({ preventDefault: () => {}, dataTransfer: { files: [{ name: '새 노래.mp3' }] } }); await settle()
+    expect(mocks.api.createProject).not.toHaveBeenCalled()
+    expect(mocks.api.addSong).not.toHaveBeenCalled()
+    expect(bridge.openProjectDialog).not.toHaveBeenCalled()
+    expect(notice.mock.calls.filter(([text]) => text === FOLDER_SETUP_FIRST)).toHaveLength(4)
+  })
+  it('Finder 열기 요청은 보관했다가 폴더를 정하면 연다', async () => {
+    mocks.api.openProject.mockResolvedValue(opened)
+    await enterSetup()
+    command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
+    expect(mocks.api.openProject).not.toHaveBeenCalled()
+    ;(start().props.onFolderSetupChange as (active: boolean) => void)(false); await settle()
+    expect(gear()).toBeDefined()
+    expect(mocks.api.openProject).toHaveBeenCalledWith('/finder/a.booth', {})
   })
 })
 

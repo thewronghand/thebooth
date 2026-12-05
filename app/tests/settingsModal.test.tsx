@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Api, JobSnapshot, Model } from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import { initialJobEventsState, type JobEventsState } from '@/lib/jobEvents'
-import type { RuntimeState } from '@shared/ipc'
+import type { RuntimeReconfigureResult, RuntimeState } from '@shared/ipc'
 import { snapshot } from './fixtures'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -15,23 +15,24 @@ const mocks = vi.hoisted(() => ({
 vi.mock('react', async (original) => { const harness = await import('./hookHarness'); return { ...await original<typeof import('react')>(), ...harness, useMemo: (factory: () => unknown, deps: unknown[]) => harness.useCallback(factory, deps)() } })
 vi.mock('@/hooks/useJob', () => ({ useJob: (id: string | null) => (id && mocks.jobs[id]) ?? initialJobEventsState }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => mocks.models }))
-import { RuntimeSetting, RUNTIME_APPLY_FAILED, RUNTIME_BUSY } from '@/features/prepare/RuntimeSetting'
+import { RuntimeSetting, RUNTIME_APPLY_FAILED, RUNTIME_BUSY, RUNTIME_REFUSALS } from '@/features/prepare/RuntimeSetting'
 import { ModelRow } from '@/features/prepare/ModelRow'
 import { ModelSettings } from '@/features/prepare/ModelSettings'
 import { ModelDetailList, ModelDetails } from '@/features/prepare/ModelDetails'
 import { RUNTIME_PROJECT_OPEN, SettingsModal } from '@/features/prepare/SettingsModal'
 import { FolderPreferences } from '@/features/start/FolderSettings'
 import { IconAction } from '@/features/songs/IconAction'
+import { Spinner } from '@/components/Spinner'
 
 const bridge = {
   platform: 'win32' as string,
-  reconfigureRuntime: vi.fn(async () => {}),
+  reconfigureRuntime: vi.fn(async (): Promise<RuntimeReconfigureResult> => ({ ok: true })),
   openExternal: vi.fn(async () => {})
 }
 let harness: HookHarness | undefined
 beforeEach(() => {
   bridge.platform = 'win32'
-  bridge.reconfigureRuntime.mockReset().mockResolvedValue(undefined)
+  bridge.reconfigureRuntime.mockReset().mockResolvedValue({ ok: true })
   bridge.openExternal.mockReset().mockResolvedValue(undefined)
   mocks.jobs = {}
   mocks.models = { models: null, error: null, revision: 1, refresh: vi.fn(async () => true) }
@@ -101,7 +102,7 @@ describe('실행 환경: 셀렉트 + 적용', () => {
 
   it('적용은 진행 중 작업이 없을 때 확인을 받아 고른 실행 환경으로 재구성을 요청하고, 그동안 진행 표시를 보인다', async () => {
     let finish: () => void = () => {}
-    bridge.reconfigureRuntime.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve }))
+    bridge.reconfigureRuntime.mockImplementation(() => new Promise<RuntimeReconfigureResult>((resolve) => { finish = () => resolve({ ok: true }) }))
     await mount()
     ;(select().props.onChange as (value: string) => void)('cu132'); await settle()
     ;(apply().props.onClick as () => void)(); await settle()
@@ -148,6 +149,20 @@ describe('실행 환경: 셀렉트 + 적용', () => {
     ;(apply().props.onClick as () => void)(); await settle()
     choose('실행 환경 다시 구성', '적용'); await settle()
     expect(alertText()).toBe(RUNTIME_APPLY_FAILED)
+  })
+
+  it('메인이 거부하면 이유별로 안내한다(문구 비교 없이 결과의 reason으로)', async () => {
+    for (const reason of ['busy', 'jobs-unknown', 'in-progress'] as const) {
+      bridge.reconfigureRuntime.mockResolvedValueOnce({ ok: false, reason })
+      await mount(); await pickGpu()
+      ;(apply().props.onClick as () => void)(); await settle()
+      choose('실행 환경 다시 구성', '적용'); await settle()
+      expect(alertText()).toBe(RUNTIME_REFUSALS[reason])
+      harness!.unmount()
+    }
+    expect(RUNTIME_REFUSALS.busy).toBe(RUNTIME_BUSY)
+    expect(new Set(Object.values(RUNTIME_REFUSALS)).size).toBe(3)
+    harness = undefined
   })
 
   it('개발 실행은 실행 환경을 고를 수 없다', async () => {
@@ -225,6 +240,19 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     expect(alertText()).toBe('진행 중인 작업이 있어 지금은 모델을 지울 수 없습니다.')
   })
 
+  it('삭제·재설치가 실패해도(일부만 지웠을 수 있음) 설치 상태를 다시 읽는다', async () => {
+    api.deleteModel.mockRejectedValue(new ApiError(409, '다른 프로그램이 모델 파일을 쓰고 있어요.'))
+    await mount(model({ installed: true }))
+    ;(icon('삭제')!.props.onClick as () => void)(); await settle()
+    choose('모델 삭제', '삭제'); await settle()
+    expect(alertText()).toBe('다른 프로그램이 모델 파일을 쓰고 있어요.')
+    expect(onCompleted).toHaveBeenCalledOnce()
+    api.pullModel.mockRejectedValue(new ApiError(409, '다른 프로그램이 모델 파일을 쓰고 있어요.'))
+    ;(icon('재설치')!.props.onClick as () => void)(); await settle()
+    choose('모델 재설치', '재설치'); await settle()
+    expect(onCompleted).toHaveBeenCalledTimes(2)
+  })
+
   it('받는 중이면 설치·삭제 대신 진행률과 받기 취소를 보인다', async () => {
     mocks.jobs['job-1'] = { ...initialJobEventsState, snapshot: snapshot({ id: 'job-1', kind: 'pull', status: 'running', stage: 'download', progress: 0.5 }) } satisfies JobEventsState
     await mount(model({ installed: true }), 'job-1')
@@ -267,10 +295,15 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     let finishDelete: () => void = () => {}
     api.deleteModel.mockImplementation(() => new Promise((resolve) => { finishDelete = () => resolve({ deleted: 2 }) }))
     await mount(model({ installed: true }))
+    // 라이브 리전은 처음부터 (빈 문구로) 마운트되어 있고 같은 요소의 문구만 바뀐다
+    const region = findElement(harness!.tree, (item) => item.props.role === 'status')
+    expect(region).toBeDefined()
+    expect(status()).toBe('')
     ;(icon('삭제')!.props.onClick as () => void)(); await settle()
     choose('모델 삭제', '삭제'); await settle()
     expect(icon('삭제')).toBeUndefined()
     expect(status()).toBe('htdemucs 삭제하는 중')
+    expect(findElement(harness!.tree, (item) => item.type === Spinner)).toBeDefined()
     finishDelete(); await settle()
     harness!.unmount()
     let finishPull: () => void = () => {}
@@ -279,6 +312,11 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     ;(icon('설치')!.props.onClick as () => void)(); await settle()
     expect(status()).toBe('htdemucs 요청하는 중')
     finishPull(); await settle()
+    harness!.unmount()
+    // 받기 작업 상태를 확인하는 중(회전 표시만)은 알리지 않는다
+    await mount(model(), 'job-unknown')
+    expect(findElement(harness!.tree, (item) => item.type === Spinner)).toBeDefined()
+    expect(status()).toBe('')
   })
 })
 

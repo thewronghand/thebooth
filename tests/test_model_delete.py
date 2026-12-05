@@ -170,3 +170,65 @@ def test_model_list_has_short_license(tmp_path: Path) -> None:
     assert listing["htdemucs"]["license_url"].startswith("https://")
     assert listing["melband-roformer-karaoke"]["license_name"] is None
     assert listing["melband-roformer-karaoke"]["license_url"] is None
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "message"),
+    [
+        (
+            PermissionError(13, "Access is denied", "C:\\Users\\me\\models\\m\\w.bin"),
+            409,
+            "다른 프로그램이",
+        ),
+        (OSError(16, "Device or resource busy", "/home/me/models/m/w.bin"), 409, "다른 프로그램이"),
+        (OSError(5, "I/O error", "/home/me/models/m/w.bin"), 400, "지우지 못했어요"),
+    ],
+)
+def test_delete_and_reinstall_hide_os_error_details(
+    monkeypatch: pytest.MonkeyPatch,
+    file_server: FileServer,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    error: OSError,
+    status: int,
+    message: str,
+) -> None:
+    spec = _spec(file_server)
+    monkeypatch.setattr(models, "get_spec", lambda _id: spec)
+    _install(tmp_path / "models")
+
+    def fail(_spec: models.ModelSpec, _root: Path) -> list[Path]:
+        raise error
+
+    monkeypatch.setattr(models, "delete_model", fail)
+    with client_for(tmp_path) as client:
+        for response in (
+            client.delete("/models/m", headers=HEADERS),
+            client.post("/models/m/pull?force=true", headers=HEADERS),
+        ):
+            assert response.status_code == status
+            text = response.json()["error"]
+            assert message in text
+            assert "models" not in text
+            assert "Error" not in text
+    # 원문(경로 포함)은 stderr에만 남긴다
+    assert "w.bin" in capsys.readouterr().err
+
+
+def test_windows_sharing_violation_is_in_use(
+    monkeypatch: pytest.MonkeyPatch, file_server: FileServer, tmp_path: Path
+) -> None:
+    spec = _spec(file_server)
+    monkeypatch.setattr(models, "get_spec", lambda _id: spec)
+    _install(tmp_path / "models")
+    error = OSError(5, "The process cannot access the file", "C:\\m\\w.bin")
+    error.winerror = 32  # type: ignore[attr-defined]
+
+    def fail(_spec: models.ModelSpec, _root: Path) -> list[Path]:
+        raise error
+
+    monkeypatch.setattr(models, "delete_model", fail)
+    with client_for(tmp_path) as client:
+        response = client.delete("/models/m", headers=HEADERS)
+        assert response.status_code == 409
+        assert "다른 프로그램이" in response.json()["error"]

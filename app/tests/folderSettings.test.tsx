@@ -116,14 +116,17 @@ describe('첫 실행 폴더 정하기', () => {
 
   it('시작 화면은 폴더를 정하지 않았으면 폴더 정하기를, 정했으면 시작 화면을, 설정을 읽지 못하면 막지 않고 시작 화면을 보인다', async () => {
     const startApi = { ...api, recentProjects: async () => [], legacySongs: async () => [] } as unknown as Api
-    const render = () => StartScreen({ api: startApi, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {} })
+    const onFolderSetupChange = vi.fn()
+    const render = () => StartScreen({ api: startApi, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {}, onFolderSetupChange })
     harness = new HookHarness(render); await settle()
     const setup = findElement(harness.tree, (item) => item.type === FolderSetup)
     expect(setup?.props.state).toEqual(unset)
+    expect(onFolderSetupChange).toHaveBeenLastCalledWith(true)
     // 저장하면 시작 화면으로 넘어간다.
     ;(setup!.props.onSaved as (state: FolderSettingsState) => void)({ ...unset, projectFolder: '/a', exportFolder: '/b' }); await settle()
     expect(findElement(harness.tree, (item) => item.type === FolderSetup)).toBeUndefined()
     expect(text(harness.tree)).toContain('시작하기')
+    expect(onFolderSetupChange).toHaveBeenLastCalledWith(false)
     harness.unmount()
     // 하나만 정해져 있어도 다시 묻는다(기존 사용자 한 번).
     bridge.getFolderSettings.mockResolvedValueOnce({ ...unset, projectFolder: '/a' })

@@ -6,7 +6,7 @@ import { HookHarness } from './hookHarness'
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const notice = vi.hoisted(() => vi.fn())
 vi.mock('@/components/notice', () => ({ showNotice: notice }))
-import { projectStatus, useProjectSave, type ProjectHandle } from '@/features/editor/projectSave'
+import { projectFolderOf, projectStatus, useProjectSave, type ProjectHandle } from '@/features/editor/projectSave'
 
 const base: Song = { id: 'song', title: '곡', artist: '가수', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
 const saved = (path: string): Song => ({ ...base, project_state: { id: 'p', path, dirty: false } })
@@ -164,5 +164,15 @@ describe('프로젝트 저장', () => {
     const handle = await mount({ ...base, job: { job_id: 'j', kind: 'make', status: 'running' }, project_state: { id: 'p', path: '/docs/곡.booth', dirty: true } })
     await expect(handle.save()).resolves.toBe(true)
     expect(saveProject).toHaveBeenCalledOnce()
+  })
+})
+
+describe('저장 위치의 폴더', () => {
+  it('일반 경로는 상위 폴더, 드라이브 루트·/ 에 저장하면 루트 자체(절대 경로)를 돌려준다', () => {
+    expect(projectFolderOf('/Users/me/노래.booth')).toBe('/Users/me')
+    expect(projectFolderOf('C:\\Users\\me\\노래.booth')).toBe('C:\\Users\\me')
+    expect(projectFolderOf('/노래.booth')).toBe('/')
+    expect(projectFolderOf('C:\\노래.booth')).toBe('C:\\')
+    expect(projectFolderOf('D:/노래.booth')).toBe('D:/')
   })
 })

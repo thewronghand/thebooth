@@ -1,5 +1,5 @@
 import { Button, Select } from '@thewrong/ui'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { runtimeVariantChoices, type RuntimeState, type RuntimeVariant } from '@shared/ipc'
 import { ProgressBar } from '@/components/ProgressBar'
 import { cancelAndRetryRuntime, runtimeDisplay, runtimeDownloadNotice, variantLabel, variantName } from './runtimeDisplay'
@@ -9,7 +9,8 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
   const [actionError, setActionError] = useState<string | null>(null)
   const [restarting, setRestarting] = useState(false)
   const restartLock = useRef(false)
-  // 실패·취소 뒤 [다시 시도]에 쓸 실행 환경. 사용자가 고르기 전엔 null — 기록된 선택(또는 자동 판정)을 그대로 쓴다.
+  // 실패·취소 뒤 [다시 시도]에 쓸 실행 환경. 사용자가 고르기 전엔 null — 지난 선택(기록이 없으면 자동 판정)을 그대로 쓴다.
+  const retrySelectId = useId()
   const [retryChoice, setRetryChoice] = useState<RuntimeVariant | null>(null)
   const startedAt = state.status === 'checking' || state.status === 'syncing' ? state.startedAt : null
   useEffect(() => {
@@ -62,8 +63,9 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
       </div>}
       {logs.length > 0 && <details><summary className="cursor-pointer text-sm text-slate-600">자세히</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs text-slate-600">{logs.join('\n')}</pre></details>}
       {canChoose && <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span>다시 시도할 실행 환경</span>
-        <Select aria-label="다시 시도할 실행 환경" variant="box" selectSize="small" containerProps={{ className: 'w-60' }} placeholder="자동 판정" value={shownChoice} options={retryChoices.map((value) => ({ value, label: variantName(value) }))} onChange={(value) => { const choice = retryChoices.find((item) => item === value); if (choice) setRetryChoice(choice) }} />
+        <label htmlFor={retrySelectId}>다시 시도할 실행 환경</label>
+        {/* 기록된 선택이 있으면 그 값을, 없으면 자동 판정을 쓰므로 고르기 전 안내는 중립 문구로 둔다 */}
+        <Select id={retrySelectId} variant="box" selectSize="small" containerProps={{ className: 'w-60' }} placeholder="지난 선택 그대로" value={shownChoice} options={retryChoices.map((value) => ({ value, label: variantName(value) }))} onChange={(value) => { const choice = retryChoices.find((item) => item === value); if (choice) setRetryChoice(choice) }} />
       </div>}
       {display.action && <Button size="small" variant="secondary" appearance="outlined" disabled={restarting} onClick={() => {
         setActionError(null)

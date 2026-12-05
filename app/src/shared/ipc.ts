@@ -18,6 +18,13 @@ export function runtimeVariantChoices(platform: string): RuntimeVariant[] {
   return platform === 'win32' ? ['cu132', 'cpu'] : ['default']
 }
 export type RuntimeSyncReason = 'initial' | 'update' | 'rebuild'
+/**
+ * 메인이 실행 환경 재구성을 거부한 이유(오류 문구를 문자열로 비교하지 않도록 구조화).
+ * busy: 처리 엔진에 대기·진행 중인 작업이 있음. jobs-unknown: 작업을 확인하지 못함. in-progress: 이미 재구성 요청을 처리하는 중.
+ */
+export type RuntimeReconfigureRefusal = 'busy' | 'jobs-unknown' | 'in-progress'
+export type RuntimeReconfigureResult = { ok: true } | { ok: false; reason: RuntimeReconfigureRefusal }
+
 export type RuntimeState =
   | { status: 'checking'; startedAt: number }
   | { status: 'syncing'; startedAt: number; stage: 'resetting' | 'copying' | 'installing'; variant: RuntimeVariant; reason: RuntimeSyncReason; logs: string[]; stalled?: boolean }
@@ -80,7 +87,10 @@ export interface TheboothApi {
   platform: 'darwin' | 'win32' | 'other'
   getRuntime(): Promise<RuntimeState>
   onRuntime(callback: (state: RuntimeState) => void): () => void
-  /** 실패·취소된 실행 환경 구성을 다시 시도한다. variant를 주면 그 실행 환경으로 기록하고 구성한다(Windows: cu132·cpu). */
+  /**
+   * 실패·취소된 실행 환경 구성을 다시 시도한다. variant를 주면 그 실행 환경으로 기록하고 구성한다(Windows: cu132·cpu).
+   * 주지 않으면 지난 선택(기록이 없으면 nvidia-smi 자동 판정)을 쓴다. 한 번 기록한 선택은 자동 판정으로 되돌릴 수 없다.
+   */
   retryRuntime(variant?: RuntimeVariant): Promise<void>
   cancelRuntime(): Promise<void>
   rebuildRuntime(): Promise<void>
@@ -88,7 +98,7 @@ export interface TheboothApi {
    * 고른 실행 환경으로 다시 구성한다(처리 엔진을 멈추고 기존 Python·패키지를 지운 뒤 첫 실행 구성과 같은 과정).
    * 실행 환경이 준비된 상태에서만 할 수 있다. 끝나면 처리 엔진을 다시 시작한다.
    */
-  reconfigureRuntime(variant: RuntimeVariant): Promise<void>
+  reconfigureRuntime(variant: RuntimeVariant): Promise<RuntimeReconfigureResult>
   getSidecar(): Promise<SidecarState>
   onSidecar(callback: (state: SidecarState) => void): () => void
   restartSidecar(): Promise<void>
@@ -98,7 +108,7 @@ export interface TheboothApi {
   trashSong(id: string): Promise<void>
   showInFolder(path: string): Promise<void>
   showAlignmentLog(path: string): Promise<void>
-  /** http(s) 주소를 기본 브라우저로 연다. 그 밖의 주소는 메인이 거부한다. */
+  /** https 주소를 기본 브라우저로 연다. 그 밖의 주소는 메인이 거부한다. */
   openExternal(url: string): Promise<void>
   pathForFile(file: File): string
   /** .booth 열기 대화상자. 취소면 null. */

@@ -1,6 +1,6 @@
 import { Button, Select, type SelectOption } from '@thewrong/ui'
 import { useState } from 'react'
-import { runtimeVariantChoices, type RuntimeState, type RuntimeVariant } from '@shared/ipc'
+import { runtimeVariantChoices, type RuntimeReconfigureRefusal, type RuntimeState, type RuntimeVariant } from '@shared/ipc'
 import { Spinner } from '@/components/Spinner'
 import { useConfirm } from '@/components/useConfirm'
 import type { Api } from '@/lib/api'
@@ -16,6 +16,13 @@ interface Props {
 
 export const RUNTIME_BUSY = '진행 중인 작업(만들기·내보내기·모델 받기 등)이 끝난 뒤 적용할 수 있어요.'
 export const RUNTIME_APPLY_FAILED = '실행 환경을 다시 구성하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+export const RUNTIME_JOBS_UNKNOWN = '진행 중인 작업을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+/** 메인이 거부한 이유별 안내. */
+export const RUNTIME_REFUSALS: Record<RuntimeReconfigureRefusal, string> = {
+  busy: RUNTIME_BUSY,
+  'jobs-unknown': RUNTIME_JOBS_UNKNOWN,
+  'in-progress': '이미 실행 환경을 다시 구성하고 있어요.'
+}
 
 /**
  * 환경 설정의 실행 환경 한 줄: "실행 환경" [셀렉트] [적용].
@@ -47,7 +54,7 @@ export function RuntimeSetting({ state, api, blockedReason }: Props) {
       try {
         const jobs = await api.listJobs()
         if (jobs.some((job) => job.status === 'queued' || job.status === 'running')) { setError(RUNTIME_BUSY); return }
-      } catch { setError('진행 중인 작업을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return }
+      } catch { setError(RUNTIME_JOBS_UNKNOWN); return }
     }
     const ok = await confirm({
       title: '실행 환경 다시 구성',
@@ -56,7 +63,10 @@ export function RuntimeSetting({ state, api, blockedReason }: Props) {
     })
     if (!ok) return
     setPending(true)
-    try { await window.thebooth.reconfigureRuntime(selected) }
+    try {
+      const result = await window.thebooth.reconfigureRuntime(selected)
+      if (!result.ok) setError(RUNTIME_REFUSALS[result.reason])
+    }
     catch { setError(RUNTIME_APPLY_FAILED) }
     finally { setPending(false) }
   }

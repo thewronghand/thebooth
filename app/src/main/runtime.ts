@@ -124,7 +124,7 @@ export class RuntimeManager {
   private variant?: RuntimeVariant
   private phase: RuntimeFailurePhase = 'files'
   private rebuildRequested = false
-  /** 다음 구성에서 기록할 실행 환경 선택(환경 설정의 [적용]·준비 화면의 [다시 시도]). 기록한 뒤 비운다. */
+  /** 다음 구성에서 기록할 실행 환경 선택(환경 설정의 [적용]·실행 환경 준비 화면의 [다시 시도]). 기록한 뒤 비운다. */
   private pendingChoice?: 'cpu' | 'cu132'
 
   constructor(private readonly options: RuntimeOptions) {
@@ -138,6 +138,7 @@ export class RuntimeManager {
   /**
    * 다음 start에서 쓸 실행 환경을 고른다. 구성 전에 runtime/variant-choice.json에 기록하고,
    * 그 뒤로는 Windows nvidia-smi 자동 판정 대신 이 값을 쓴다. 'default'(macOS)는 고를 것이 없어 기록하지 않는다.
+   * 제약: 한 번 기록하면 앱 안에서 자동 판정으로 되돌릴 수 없다(variant-choice.json을 지워야 한다). 다른 값을 고를 수만 있다.
    */
   chooseVariant(variant: RuntimeVariant): void {
     this.pendingChoice = variant === 'cpu' || variant === 'cu132' ? variant : undefined
