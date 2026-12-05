@@ -14,6 +14,7 @@ import os
 import shutil
 import tempfile
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -93,6 +94,20 @@ class SourceMissing(ValueError):
         self.ref = ref
 
 
+class WorkspaceDirty(ValueError):
+    """작업 공간에 저장 안 한 변경이 있는데 파일 내용이 다르다. 사용자가 고르게 한다."""
+
+    def __init__(self, song_id: str) -> None:
+        super().__init__(
+            "이 프로젝트의 작업 공간에 저장하지 않은 변경이 있고, 파일 내용과 다릅니다."
+        )
+        self.song_id = song_id
+
+
+# 작업 공간이 dirty인데 파일 내용이 다를 때 사용자의 선택
+OnConflict = Literal["keep_workspace", "use_file"]
+
+
 class OpenResult(BaseModel):
     song_id: str
     # 저장 안 된 작업 공간 변경을 그대로 이어서 연 경우
@@ -109,8 +124,11 @@ def check_path(path: Path) -> Path:
     return path
 
 
-def _payload(lib: Library, song: Song) -> dict[str, Any]:
-    """저장할 내용. saved_at은 넣지 않는다(내용 해시에서 빼기 위해)."""
+def _payload(lib: Library, song: Song, *, embed_background: bool = True) -> dict[str, Any]:
+    """저장할 내용. saved_at은 넣지 않는다(내용 해시에서 빼기 위해).
+
+    embed_background=False면 배경을 바이트 대신 sha256으로 담는다(내용 해시 전용).
+    """
     folder = lib.folder(song.id)
     files: dict[str, str] = {}
     for name in SMALL_FILES:
@@ -128,8 +146,11 @@ def _payload(lib: Library, song: Song) -> dict[str, Any]:
         background = {
             "filename": song.background.filename,
             "original_name": song.background.original_name,
-            "data": base64.b64encode(data).decode("ascii"),
         }
+        if embed_background:
+            background["data"] = base64.b64encode(data).decode("ascii")
+        else:
+            background["sha256"] = hashlib.sha256(data).hexdigest()
     source: dict[str, Any] | None = None
     if song.source is not None:
         source = {
@@ -154,9 +175,50 @@ def _payload(lib: Library, song: Song) -> dict[str, Any]:
 
 
 def _digest(payload: dict[str, Any]) -> str:
+    """저장 여부 판정용 내용 해시. 배경은 바이트 대신 sha256으로 넣는다."""
     body = {k: v for k, v in payload.items() if k != "saved_at"}
+    background = body.get("background")
+    if isinstance(background, dict) and "data" in background:
+        try:
+            data = base64.b64decode(background["data"], validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("프로젝트의 배경 이미지를 읽을 수 없습니다.") from exc
+        body["background"] = {
+            **{k: v for k, v in background.items() if k != "data"},
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
     text = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# 작업 공간 폴더 → (파일 상태 키, 내용 해시). song_detail마다 전체를 다시 읽지 않게 한다.
+_digest_cache: dict[Path, tuple[tuple[object, ...], str]] = {}
+
+
+def _stat_key(path: Path, *, follow: bool) -> tuple[object, ...] | None:
+    try:
+        info = path.stat() if follow else path.lstat()
+    except OSError:
+        return None
+    return (info.st_mode, info.st_size, info.st_mtime_ns, info.st_ino)
+
+
+def _workspace_digest(lib: Library, song: Song) -> str:
+    """작업 공간 내용 해시. song.json과 담는 파일의 크기·mtime이 같으면 캐시를 쓴다."""
+    folder = lib.folder(song.id)
+    key: tuple[object, ...] = (
+        song.model_dump_json(),
+        tuple(_stat_key(folder / name, follow=False) for name in SMALL_FILES),
+        _stat_key(folder / song.background.filename, follow=True)
+        if song.background is not None
+        else None,
+    )
+    cached = _digest_cache.get(folder)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    digest = _digest(_payload(lib, song, embed_background=False))
+    _digest_cache[folder] = (key, digest)
+    return digest
 
 
 def _ensure_link(lib: Library, song: Song) -> Song:
@@ -172,7 +234,7 @@ def state(lib: Library, song: Song) -> dict[str, Any]:
     if link is None:
         return {"id": None, "path": None, "dirty": True}
     try:
-        dirty = _digest(_payload(lib, song)) != link.saved_digest
+        dirty = _workspace_digest(lib, song) != link.saved_digest
     except (OSError, ValueError):
         dirty = True
     return {"id": link.id, "path": link.path, "dirty": dirty}
@@ -304,10 +366,22 @@ def _song_from(project: ProjectFile, base: dict[str, Any]) -> Song:
         raise ValueError("프로젝트 파일의 곡 정보가 올바르지 않습니다.") from exc
 
 
-def open_file(lib: Library, path: Path, relink: Path | None = None) -> OpenResult:
-    """프로젝트 파일을 연다. 작업 공간이 있으면 이어서 쓰고, 없으면 파일 내용으로 만든다."""
+def open_file(
+    lib: Library,
+    path: Path,
+    relink: Path | None = None,
+    on_conflict: OnConflict | None = None,
+    guard: Callable[[str], None] | None = None,
+) -> OpenResult:
+    """프로젝트 파일을 연다. 작업 공간이 있으면 이어서 쓰고, 없으면 파일 내용으로 만든다.
+
+    작업 공간에 저장 안 한 변경이 있는데 파일 내용과 다르면 덮어쓰지 않고 WorkspaceDirty를
+    낸다. on_conflict로 작업 공간 유지(keep_workspace)·파일 내용 사용(use_file)을 고른다.
+    guard는 작업 공간 내용을 바꾸기 전에 그 곡 id로 부른다(작업 중이면 예외를 내게).
+    """
     project = read(path)
-    digest = _digest({k: v for k, v in project.model_dump(mode="json").items()})
+    digest = _digest(project.model_dump(mode="json"))
+    stale: str | None = None
     with lib.lock:
         existing = _find_workspace(lib, project.project_id)
         if existing is not None and existing.project is not None:
@@ -325,6 +399,25 @@ def open_file(lib: Library, path: Path, relink: Path | None = None) -> OpenResul
                 and project.source.sha256 == existing.source.sha256
             )
             if same_source:
+                try:
+                    current: str | None = _workspace_digest(lib, existing)
+                except (OSError, ValueError):
+                    current = None
+                if current == digest:
+                    # 작업 공간 내용이 이미 파일과 같다 → 연결만 맞춘다
+                    existing.project = ProjectLink(id=link.id, path=str(path), saved_digest=digest)
+                    lib.save(existing)
+                    return OpenResult(song_id=existing.id)
+                dirty = current is None or current != link.saved_digest
+                if dirty and on_conflict is None:
+                    raise WorkspaceDirty(existing.id)
+                if dirty and on_conflict == "keep_workspace":
+                    # 작업 공간을 그대로 연다. 파일과 다르므로 저장 안 된 상태로 보인다.
+                    existing.project = ProjectLink(id=link.id, path=str(path), saved_digest=digest)
+                    lib.save(existing)
+                    return OpenResult(song_id=existing.id, recovered=True)
+                if guard is not None:
+                    guard(existing.id)
                 # 파일이 작업 공간과 다르다(다른 곳에서 고쳤거나 예전 사본) → 파일 내용으로 맞춘다
                 folder = lib.folder(existing.id)
                 background = _write_contents(folder, project)
@@ -344,10 +437,21 @@ def open_file(lib: Library, path: Path, relink: Path | None = None) -> OpenResul
                 )
                 lib.save(song)
                 return OpenResult(song_id=existing.id, restored=True)
-            # 원곡이 다른 작업 공간은 이 파일과 끊고 새로 만든다
-            existing.project = ProjectLink(id=uuid.uuid4().hex)
-            lib.save(existing)
-    return _restore(lib, project, path, digest, relink)
+            if guard is not None:
+                guard(existing.id)
+            stale = existing.id
+    result = _restore(lib, project, path, digest, relink)
+    if stale is not None:
+        # 원곡이 다른 작업 공간은 새 작업 공간을 만든 뒤에 이 파일과 끊는다
+        with lib.lock:
+            try:
+                old = lib.read(stale)
+            except ValueError:
+                old = None
+            if old is not None and old.project is not None and old.project.id == project.project_id:
+                old.project = ProjectLink(id=uuid.uuid4().hex)
+                lib.save(old)
+    return result
 
 
 def _restore(
@@ -376,6 +480,8 @@ def _restore(
             assert source_path is not None
             record = lib._ingest_source(source_path, incoming, expected_sha=project.source.sha256)
         background = _write_contents(incoming, project)
+        # 원곡 위치만 바뀌었어도 saved_digest는 파일 내용으로 둔다. 작업 공간에는 새 위치가
+        # 기록돼 저장 안 된 상태로 보이고(저장하면 반영), 같은 파일을 다시 열면 덮어쓰지 않는다.
         song = _song_from(
             project,
             {
@@ -383,7 +489,7 @@ def _restore(
                 "added_at": datetime.now(UTC).isoformat(),
                 "source": record.model_dump() if record else None,
                 "background": background.model_dump() if background else None,
-                "project": {"id": project.project_id, "path": str(path), "saved_digest": None},
+                "project": {"id": project.project_id, "path": str(path), "saved_digest": digest},
             },
         )
         stems = _reusable_stems(lib, song, exclude=song_id)
@@ -394,19 +500,6 @@ def _restore(
     except BaseException:
         shutil.rmtree(incoming, ignore_errors=True)
         raise
-    with lib.lock:
-        song = lib.read(song_id)
-        # 원곡 위치가 바뀌었으면 새 위치가 기록돼 내용이 달라진다(저장하면 반영)
-        assert song.project is not None
-        link = song.project
-        saved = (
-            digest
-            if record is None
-            or record.origin_path == (project.source.path if project.source else None)
-            else None
-        )
-        song.project = ProjectLink(id=link.id, path=link.path, saved_digest=saved)
-        lib.save(song)
     return OpenResult(song_id=song_id, restored=True)
 
 

@@ -211,7 +211,7 @@ def _verify(
 
 # 편집기에서 곡 전체를 바꾼 키(0 제외)를 종류별로 몇 개까지 남길지. 내보내기도 이 결과를 다시 쓴다.
 KEY_TRACK_COUNT = 4
-_MAX_SEMITONES = 12
+MAX_SEMITONES = 12
 
 
 def _track_name(kind: TrackKind, semitones: int, fingerprint: str) -> str:
@@ -236,8 +236,8 @@ def _track_key(path: Path, kind: TrackKind) -> tuple[int, str] | None:
     return (semitones, stem) if len(stem) == 64 else None
 
 
-def _check_semitones(semitones: int) -> None:
-    if not -_MAX_SEMITONES <= semitones <= _MAX_SEMITONES:
+def check_semitones(semitones: int) -> None:
+    if not -MAX_SEMITONES <= semitones <= MAX_SEMITONES:
         raise ValueError("최종 키는 -12~+12반음이어야 합니다.")
 
 
@@ -274,7 +274,7 @@ def track(
     method: MrMethod,
     semitones: int = 0,
 ) -> tuple[Path, float]:
-    _check_semitones(semitones)
+    check_semitones(semitones)
     if kind == "mr" and method == "subtract":
         _check_recovered_source(lib, song)
     need_guide = kind == "guide"
@@ -336,11 +336,12 @@ def cached_keys(lib: library.Library, song: library.Song, method: MrMethod) -> l
         mr_print = _fingerprint(song, folder, method, False)
         vocal_print = _fingerprint(song, folder, None, False)
         found: dict[TrackKind, set[int]] = {"mr": set(), "vocals": set()}
-        for kind, fingerprint in (("mr", mr_print), ("vocals", vocal_print)):
+        kinds: tuple[tuple[TrackKind, str], ...] = (("mr", mr_print), ("vocals", vocal_print))
+        for kind, fingerprint in kinds:
             for path in (folder / ".playback").glob(f"mixer-{kind}-*.wav"):
-                parsed = _track_key(path, kind)  # type: ignore[arg-type]
+                parsed = _track_key(path, kind)
                 if parsed and parsed[1] == fingerprint and _cached(path):
-                    found[kind].add(parsed[0])  # type: ignore[index]
+                    found[kind].add(parsed[0])
     return sorted(found["mr"] & found["vocals"])
 
 
@@ -401,22 +402,30 @@ def reduction(
         if hit is not None:
             return hit
         stems, notes = _data(lib, song, guide, copy_stems=True)
-    if method == "stems":
-        mix = stems.accompaniment
+    # 키를 바꿨으면 편집기가 만들어 둔 같은 키의 MR을 다시 쓴다. 가이드 음량만 바꿀 때마다
+    # 곡 전체 키 변환을 다시 돌지 않게 한다(없으면 직접 만든다).
+    shifted = load_cached(lib, song, "mr", method, semitones) if semitones else None
+    if shifted is not None and shifted.shape == stems.vocals.shape:
+        result = shifted
     else:
-        old_sha = library.require_source(song).audio_sha256
-        mix = lib.load_source_audio(song)
-        if library.require_source(song).audio_sha256 != old_sha:
-            raise ValueError(
-                "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
-                "만들기를 다시 해 주세요."
-            )
-        if mix.shape != stems.vocals.shape:
-            raise ValueError("원곡과 분리 결과의 길이가 다릅니다.")
-    result = pipeline.mix_audio(mix, stems, semitones, method)
+        if method == "stems":
+            mix = stems.accompaniment
+        else:
+            old_sha = library.require_source(song).audio_sha256
+            mix = lib.load_source_audio(song)
+            if library.require_source(song).audio_sha256 != old_sha:
+                raise ValueError(
+                    "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
+                    "만들기를 다시 해 주세요."
+                )
+            if mix.shape != stems.vocals.shape:
+                raise ValueError("원곡과 분리 결과의 길이가 다릅니다.")
+        result = pipeline.mix_audio(mix, stems, semitones, method)
+        del mix
+    del shifted
     if notes is not None:
         result = pipeline.add_guide(result, notes, stems.vocals, semitones, db)
-    del mix, stems, notes
+    del stems, notes
     gain = audio.peak_gain(result)
     value = 20 * math.log10(gain) if gain < 1 else 0.0
     with lib.lock:

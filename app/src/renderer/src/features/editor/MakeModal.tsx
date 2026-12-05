@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { useConfirm } from '@/components/useConfirm'
-import { warnCloseWhileRunning } from '@/components/runningCloseToast'
+import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { ModelDetails, modelFacts } from '@/features/prepare/ModelDetails'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
@@ -72,6 +72,8 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
   }, [editorHost])
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
   const running = step === 'progress' && !alignmentFailure
+  // 만들기가 끝나면(또는 모달이 사라지면) 닫기 경고 토스트도 닫는다
+  const warnCloseWhileRunning = useRunningCloseToast(running && song.job?.kind === 'make')
   const settingsChanged = form.modelId !== song.make_settings.model_id || form.pitchExtractor !== song.make_settings.pitch_extractor
   const needsWork = song.status.separation !== 'ready' || song.status.notes !== 'ready' || (song.has_lyrics && song.status.alignment !== 'ready')
   const unchanged = !needsWork && !settingsChanged && !dirty

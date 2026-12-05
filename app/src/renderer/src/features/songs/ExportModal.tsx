@@ -1,7 +1,7 @@
 import { AnimatedHeight, Button, Modal, Radio, Stepper } from '@thewrong/ui'
 import { useEffect, useRef, useState } from 'react'
 import { useConfirm } from '@/components/useConfirm'
-import { warnCloseWhileRunning } from '@/components/runningCloseToast'
+import { useRunningCloseToast } from '@/components/runningCloseToast'
 import type { ExportSettings, JobSnapshot, Model, Song, Variant } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { ExportForm } from './ExportForm'
@@ -37,6 +37,8 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   const unresolved = unresolvedAlignmentCount(song)
   const exportSnapshot = snapshot?.kind === 'export' ? snapshot : song.last_job?.kind === 'export' ? song.last_job : null
   const active = Boolean(song.job?.kind === 'export' || (exportSnapshot && !isTerminal(exportSnapshot.status)))
+  // 내보내기가 끝나면(또는 모달이 사라지면) 닫기 경고 토스트도 닫는다
+  const warnCloseWhileRunning = useRunningCloseToast(active)
   const targetState = JSON.stringify([song.has_lyrics, song.lyrics_revision, song.status.alignment, song.alignment_issues?.failed_blocks, song.alignment_issues?.resolved_blocks])
   useEffect(() => { if (!visible || busy) cancelConfirmation() }, [visible, busy, cancelConfirmation])
   useEffect(() => { cancelConfirmation() }, [song.id, targetState, form, step, cancelConfirmation])

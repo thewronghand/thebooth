@@ -121,3 +121,38 @@ def test_export_reuses_shifted_tracks_from_editor(
         # +2는 편집기 결과를 쓰고, 만들어 두지 않은 -1만 새로 바꾼다
         assert calls == [-1]
         assert len(list((tmp_path / "out").glob("*.mp3"))) == 4
+
+
+def test_peak_reuses_shifted_mr_from_editor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+    original = pipeline.mix_audio
+
+    def record(mix: audio.Audio, stems: Any, semitones: int, method: Any) -> audio.Audio:
+        calls.append(semitones)
+        return original(mix, stems, semitones, method)
+
+    monkeypatch.setattr(pipeline, "mix_audio", record)
+    with fixtures(tmp_path) as client:
+        song_id, _ = prepare(client, tmp_path)
+        base = f"/songs/{song_id}"
+        peak = f"{base}/preview/peak"
+        params: dict[str, Any] = {"guide": True, "semitones": 2, "guide_db": -6}
+        # 편집기가 그 키의 MR을 만들기 전에는 직접 키를 바꿔 계산한다
+        fresh = client.get(peak, headers=HEADERS, params=params)
+        assert fresh.status_code == 200 and calls == [2]
+        lib = make_library(tmp_path)
+        direct = playback.reduction(lib, lib.read(song_id), "stems", True, -6.5, None, 2)
+        calls.clear()
+        response = client.get(
+            f"{base}/audio", headers=HEADERS, params={"kind": "mr", "semitones": 2}
+        )
+        assert response.status_code == 200
+        calls.clear()
+        # 가이드 음량을 바꿔도 곡 전체 키 변환을 다시 돌지 않는다
+        for db in (-3, -9, -6.5):
+            result = client.get(peak, headers=HEADERS, params={**params, "guide_db": db})
+            assert result.status_code == 200, result.text
+        assert calls == []
+        assert result.json()["reduction_db"] == pytest.approx(direct, abs=0.01)

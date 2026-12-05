@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -73,6 +74,8 @@ DERIVED_FROM_SOURCE = (
     "preview",
     "taste",
 )
+# 음원 바꾸기 임시 폴더 접두사(같은 접두사의 .source-audio-*.wav는 파일이라 구분된다)
+_SOURCE_TEMP_PREFIX = ".source-"
 SOURCE_EXTENSIONS = frozenset(
     {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".webm", ".mp4", ".m4v", ".mov", ".mkv"}
 )
@@ -471,6 +474,32 @@ class PreparedBackground:
     original_name: str
 
 
+def sweep_source_temp(root: Path, max_age: float, now: float | None = None) -> int:
+    """강제 종료로 곡 폴더에 남은 음원 바꾸기 임시 폴더(.source-*)를 지운다.
+
+    다른 사이드카가 쓰는 중일 수 있어 max_age초보다 오래된 것만 지운다. 지운 개수를 돌려준다.
+    """
+    limit = (time.time() if now is None else now) - max_age
+    removed = 0
+    try:
+        candidates = list(root.glob(f"*/{_SOURCE_TEMP_PREFIX}*"))
+    except OSError:
+        return 0
+    for path in candidates:
+        try:
+            if (
+                ID_RE.fullmatch(path.parent.name)
+                and path.is_dir()
+                and not path.is_symlink()
+                and path.stat().st_mtime < limit
+            ):
+                shutil.rmtree(path)
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 class Library:
     def __init__(self, root: Path, cache_root: Path, models_root: Path) -> None:
         self.root = root.absolute()
@@ -799,11 +828,17 @@ class Library:
     def set_source(
         self, song_id: str, source: Path, guard: Callable[[], None] | None = None
     ) -> Song:
-        """음원을 넣거나 바꾼다. 이전 음원의 처리 결과는 지우고 가사·타이밍은 남긴다."""
+        """음원을 넣거나 바꾼다. 이전 음원의 처리 결과는 지우고 가사·타이밍은 남긴다.
+
+        새 원곡을 먼저 넣고 song.json을 저장한 뒤 이전 원곡과 파생 파일(DERIVED_FROM_SOURCE:
+        분리 결과·음표·정렬 결과 alignment.json·미리보기·맛보기)을 지운다. 정렬 결과는 원곡에
+        맞춘 것이라 함께 지워지므로 새 음원에서는 정렬을 다시 해야 한다. 정리에 실패한 파일은
+        남을 수 있지만 song.json은 새 원곡을 가리킨다.
+        """
         self._check_source_path(source)
         folder = self.folder(song_id)
         self.read(song_id)
-        staged = Path(tempfile.mkdtemp(prefix=".source-", dir=folder))
+        staged = Path(tempfile.mkdtemp(prefix=_SOURCE_TEMP_PREFIX, dir=folder))
         try:
             record = self._ingest_source(source, staged)
             with self.lock:
@@ -811,14 +846,6 @@ class Library:
                     guard()
                 song = self.read(song_id)
                 previous = song.source
-                for name in DERIVED_FROM_SOURCE:
-                    path = folder / name
-                    if path.is_dir() and not path.is_symlink():
-                        shutil.rmtree(path)
-                    else:
-                        path.unlink(missing_ok=True)
-                if previous is not None:
-                    (folder / previous.filename).unlink(missing_ok=True)
                 os.replace(staged / record.filename, folder / record.filename)
                 if record.video:
                     os.replace(staged / "source-audio.wav", folder / "source-audio.wav")
@@ -828,9 +855,34 @@ class Library:
                 song.source = record
                 song.results = ResultKeys(separation=None, notes=None, alignment=None)
                 self.save(song)
+                self._remove_derived(folder, previous, record)
                 return song
         finally:
             shutil.rmtree(staged, ignore_errors=True)
+
+    @staticmethod
+    def _remove_derived(folder: Path, previous: Source | None, record: Source) -> None:
+        """음원을 바꾼 뒤 이전 원곡·파생 파일을 지운다. 실패해도 기록은 이미 일관하다."""
+        targets = [
+            folder / name
+            for name in DERIVED_FROM_SOURCE
+            # 새 원곡이 영상이면 방금 넣은 추출 음원은 남긴다
+            if not (record.video and name == "source-audio.wav")
+        ]
+        if previous is not None and previous.filename != record.filename:
+            targets.append(folder / previous.filename)
+        for path in targets:
+            try:
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink(missing_ok=True)
+            except OSError as exc:
+                print(
+                    f"이전 음원 파일 정리 실패: {path.name} ({type(exc).__name__})",
+                    file=sys.stderr,
+                    flush=True,
+                )
 
     def update(
         self,

@@ -4,7 +4,7 @@ import { useConfirm } from '@/components/useConfirm'
 import { AlignmentNotice } from '@/features/songs/AlignmentNotice'
 import { BoxOpacityInput } from '@/features/songs/BoxOpacityInput'
 import { Spinner } from '@/components/Spinner'
-import { warnCloseWhileRunning } from '@/components/runningCloseToast'
+import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { IconAction } from '@/features/songs/IconAction'
 import { exportDisabledReason, lyricsStatus } from '@/features/songs/songLogic'
@@ -154,6 +154,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   // 가사 편집 창의 다음 동작 버튼은 모달 푸터에 둔다
   const [lyricsActions, setLyricsActions] = useState<HTMLDivElement | null>(null)
   const [lyricsSubmitting, setLyricsSubmitting] = useState(false)
+  // 가사 저장 요청이 끝나거나 가사 편집이 닫히면 닫기 경고 토스트도 닫는다
+  const warnCloseWhileRunning = useRunningCloseToast(lyricsOpen && lyricsSubmitting)
   const [lyricsDirty, setLyricsDirty] = useState(false)
   const [position, setPosition] = useState(0)
   const [playing, setPlaying] = useState(false)

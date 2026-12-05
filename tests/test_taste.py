@@ -63,6 +63,12 @@ def unpack(response: Any) -> tuple[np.ndarray, float]:
     return data.astype(np.float32) * (gain / 32767), gain
 
 
+def _other_source(tmp_path: Path) -> Path:
+    folder = tmp_path / "other"
+    folder.mkdir(exist_ok=True)
+    return _source(folder, 30)
+
+
 def clients(tmp_path: Path, separator: Separator, **kwargs: Any) -> Any:
     return song_client(
         tmp_path, separator_factory=separator.factory, pitch_factory=FakePitch().factory, **kwargs
@@ -301,6 +307,13 @@ def test_delete_and_make_rules_during_taste(tmp_path: Path) -> None:
         assert start(client, song_id, 5).json()["job_id"] == job
         deleted = client.delete(f"/songs/{song_id}", headers=HEADERS)
         assert deleted.status_code == 409 and "맛보기" in deleted.json()["error"]
+        # 음원 바꾸기도 곡 삭제처럼 맛보기가 끝날 때까지 막는다.
+        replaced = client.put(
+            f"/songs/{song_id}/source",
+            headers=HEADERS,
+            json={"path": str(_other_source(tmp_path))},
+        )
+        assert replaced.status_code == 409 and "맛보기" in replaced.json()["error"]
         # 맛보기 작업은 곡 목록의 작업 상태·화면 설정·타이밍 저장을 막지 않는다.
         assert client.get("/songs", headers=HEADERS).json()[0]["job"] is None
         assert client.get(f"/songs/{song_id}", headers=HEADERS).json()["job"] is None

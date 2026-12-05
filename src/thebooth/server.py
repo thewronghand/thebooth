@@ -98,6 +98,8 @@ class ProjectSaveRequest(SourceRequest):
 class ProjectOpenRequest(SourceRequest):
     # 원곡을 찾지 못했을 때 사용자가 고른 파일
     relink: Path | None = None
+    # 저장 안 한 작업 공간과 파일 내용이 다를 때(workspace_dirty) 사용자가 고른 쪽
+    on_conflict: Literal["keep_workspace", "use_file"] | None = None
 
     @field_validator("relink")
     @classmethod
@@ -297,6 +299,7 @@ def create_app(
     recent_path = song_library.root.parent / "recent.json"
     playback.sweep_temp(song_library.root)
     taste.sweep_temp(song_library.root)
+    library.sweep_source_temp(song_library.root, playback.TEMP_SWEEP_AGE_SECONDS)
     queue = JobQueue()
     song_jobs: dict[str, str] = {}
     # 맛보기 작업은 곡의 편집 작업(song_jobs)과 따로 둔다 — 타이밍·화면 설정 저장을 막지 않는다.
@@ -498,13 +501,33 @@ def create_app(
         if active_job(song_id) is not None:
             raise JobConflict("작업이 끝난 뒤에 음원을 바꿀 수 있습니다.")
 
+    def no_source_change(song_id: str) -> None:
+        no_active_job(song_id)
+        if active_tastes(song_id):
+            raise JobConflict("맛보기 작업이 끝난 뒤에 음원을 바꿀 수 있습니다.")
+
+    def no_project_overwrite(song_id: str) -> None:
+        if active_job(song_id) is not None:
+            raise JobConflict("이 프로젝트의 작업이 끝난 뒤에 다시 열어 주세요.")
+        if active_tastes(song_id):
+            raise JobConflict("맛보기 작업이 끝난 뒤에 다시 열어 주세요.")
+
+    def touch_recent(path: Path, song: library.Song) -> None:
+        # 최근 목록 기록 실패가 저장·열기 성공을 뒤집지 않게 한다
+        try:
+            recent.touch(recent_path, path, song.title, song.artist)
+        except (OSError, ValueError) as exc:
+            print(f"최근 프로젝트 기록 실패: {type(exc).__name__}", file=sys.stderr, flush=True)
+
     @app.put("/songs/{song_id}/source")
     def set_source(song_id: str, body: SourceRequest) -> Any:
         try:
             with song_library.lock:
                 song_library.read(song_id)
-                no_active_job(song_id)
-            song = song_library.set_source(song_id, body.path, guard=lambda: no_active_job(song_id))
+                no_source_change(song_id)
+            song = song_library.set_source(
+                song_id, body.path, guard=lambda: no_source_change(song_id)
+            )
             with song_library.lock:
                 return song_detail(song)
         except JobConflict as exc:
@@ -518,7 +541,7 @@ def create_app(
     def save_project(body: ProjectSaveRequest) -> Any:
         try:
             song = project.save(song_library, body.song_id, body.path)
-            recent.touch(recent_path, body.path, song.title, song.artist)
+            touch_recent(body.path, song)
             with song_library.lock:
                 return song_detail(song)
         except library.SongNotFound as exc:
@@ -529,7 +552,20 @@ def create_app(
     @app.post("/projects/open")
     def open_project(body: ProjectOpenRequest) -> Any:
         try:
-            result = project.open_file(song_library, body.path, body.relink)
+            result = project.open_file(
+                song_library,
+                body.path,
+                body.relink,
+                on_conflict=body.on_conflict,
+                guard=no_project_overwrite,
+            )
+        except project.WorkspaceDirty as exc:
+            return JSONResponse(
+                {"error": str(exc), "code": "workspace_dirty", "song_id": exc.song_id},
+                status_code=409,
+            )
+        except JobConflict as exc:
+            return _error(str(exc), 409)
         except project.SourceMissing as exc:
             return JSONResponse(
                 {
@@ -543,7 +579,7 @@ def create_app(
             return _error(str(exc), 400)
         with song_library.lock:
             song = song_library.read(result.song_id)
-            recent.touch(recent_path, body.path, song.title, song.artist)
+            touch_recent(body.path, song)
             return {
                 "song": song_detail(song),
                 "recovered": result.recovered,
@@ -575,7 +611,7 @@ def create_app(
                 no_active_job(body.song_id)
             path = project.export_legacy(song_library, body.song_id, body.directory)
             song = song_library.read(body.song_id)
-            recent.touch(recent_path, path, song.title, song.artist)
+            touch_recent(path, song)
             return {"path": str(path)}
         except JobConflict as exc:
             return _error(str(exc), 409)
@@ -855,8 +891,10 @@ def create_app(
             or not pipeline.GUIDE_LEVEL_MIN_DB <= guide_db <= pipeline.GUIDE_LEVEL_MAX_DB
         ):
             return _error("가이드 음량 범위가 올바르지 않습니다.", 400)
-        if not -12 <= semitones <= 12:
-            return _error("최종 키는 -12~+12반음이어야 합니다.", 400)
+        try:
+            playback.check_semitones(semitones)
+        except ValueError as exc:
+            return _error(str(exc), 400)
         try:
             with song_library.lock:
                 song = song_library.read(song_id)

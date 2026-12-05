@@ -7,6 +7,7 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 | 대상 | 위치 | 출처 | 라이선스 |
 |---|---|---|---|
 | RMVPE 추론 신경망·멜 스펙트로그램 | `src/thebooth/rmvpe_model.py` | RVC-Project/Retrieval-based-Voice-Conversion-WebUI `infer/rmvpe.py` (수정함) | MIT — 저작권·허가문 전문은 파일 머리에 있다 |
+| 앱 아이콘 | `app/build/icon.*` | Lucide `mic` 아이콘 (배경·크기를 바꿔 수정함) | ISC — 전문은 `app/licenses/lucide/LICENSE`(설치 파일의 `resources/licenses/lucide/`) |
 | jassub 렌더러 패치 | `app/patches/jassub@2.5.34.patch` | jassub 2.5.34 배포본 `dist/worker/renderers/*-renderer.js` (`desynchronized`를 `false`로 수정) | jassub와 같음: LGPL-2.1-or-later AND (FTL OR GPL-2.0-or-later) AND MIT AND MIT-Modern-Variant AND ISC AND NTP AND Zlib AND BSL-1.0 |
 
 ## 설치 파일에 함께 넣는 것

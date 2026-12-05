@@ -74,7 +74,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const [readyKeys, setReadyKeys] = useState<number[]>([])
   const [keysAttempt, setKeysAttempt] = useState(0)
   const autoKey = useRef(false)
-  const applyKeyRef = useRef<(total: number) => Promise<void>>(async () => {})
+  const applyKeyRef = useRef<(total: number) => Promise<boolean>>(async () => false)
   const method = song.export_defaults?.mr_method ?? 'stems'
   const revision = song.playback_revision ?? JSON.stringify(song.results?.separation ?? null)
   const guideRevision = song.guide_playback_revision !== undefined ? song.guide_playback_revision : song.status.notes === 'ready' && song.note_count !== 0 ? JSON.stringify(song.results?.notes ?? null) : null
@@ -172,7 +172,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     if (!visible || readyRevision === null) return
     const abort = new AbortController()
     const timer = window.setTimeout(() => {
-      void (playKey ? api.previewPeak(song.id, method, controls.guide.enabled, peakDb, abort.signal, playKey) : api.previewPeak(song.id, method, controls.guide.enabled, peakDb, abort.signal))
+      void api.previewPeak(song.id, method, controls.guide.enabled, peakDb, abort.signal, playKey)
         .then((result) => { if (!abort.signal.aborted) { setReduction(result.reduction_db); setError('peak', null) } })
         .catch((reason: unknown) => { if (!abort.signal.aborted) { setReduction(null); setError('peak', errorMessage(reason, '내보내기 음량을 계산하지 못했습니다.')) } })
     }, 250)
@@ -188,11 +188,12 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     return () => { abort.abort() }
   }, [api, song.id, method, visible, load, readyRevision, keysAttempt])
   const savedTotal = totalSemitones({ key: song.export_defaults?.variants?.[0]?.key ?? 0, gender: song.export_defaults?.variants?.[0]?.gender ?? null })
+  // 미리듣기·가이드 로딩 중이라 시작하지 못했으면 그 조건이 풀릴 때(preview·guideLoading 변화) 다시 시도한다.
   useEffect(() => {
     if (autoKey.current || load !== 'ready' || savedTotal === 0 || !readyKeys.includes(savedTotal)) return
     autoKey.current = true
-    void applyKeyRef.current(savedTotal)
-  }, [load, readyKeys, savedTotal])
+    void applyKeyRef.current(savedTotal).then((started) => { if (!started) autoKey.current = false })
+  }, [load, readyKeys, savedTotal, preview, guideLoading])
   useEffect(() => {
     if (!playing || !visible) return
     let frame = 0
@@ -448,12 +449,15 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     } catch (reason) { if (!abort.signal.aborted) { setPreview('idle'); setError('preview', errorMessage(reason, '키 미리듣기를 만들지 못했습니다.')) } }
     finally { if (previewRequest.current === abort) previewRequest.current = null }
   }
-  /** 곡 전체를 최종 키 total로 바꿔 편집기 재생에 쓴다. 처음 만드는 키는 시간이 걸리고, 만든 결과는 내보내기에서도 다시 쓴다. */
-  async function applyKey(total: number): Promise<void> {
+  /**
+   * 곡 전체를 최종 키 total로 바꿔 편집기 재생에 쓴다. 처음 만드는 키는 시간이 걸리고, 만든 결과는 내보내기에서도 다시 쓴다.
+   * 지금 시작할 수 없어(미리듣기·가이드 로딩 중 등) 아무것도 안 했으면 false를 돌려준다.
+   */
+  async function applyKey(total: number): Promise<boolean> {
     const current = engine.current
     lastKeyRequest.current = total
-    if (!current || load !== 'ready' || !Number.isInteger(total) || Math.abs(total) > 12 || preview !== 'idle' || guideLoading) return
-    if (total === playKeyRef.current) { keyRequest.current?.abort(); keyRequest.current = null; setKeyLoading(null); return }
+    if (!current || load !== 'ready' || !Number.isInteger(total) || Math.abs(total) > 12 || preview !== 'idle' || guideLoading) return false
+    if (total === playKeyRef.current) { keyRequest.current?.abort(); keyRequest.current = null; setKeyLoading(null); return true }
     keyRequest.current?.abort()
     const abort = new AbortController(); keyRequest.current = abort
     setKeyLoading(total); setError('key', null)
@@ -461,7 +465,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     const withGuide = controlsRef.current.guide.enabled && current.hasTrack('guide') && readyGuideRevision !== null
     try {
       const names: TrackName[] = withGuide ? ['mr', 'vocals', 'guide'] : ['mr', 'vocals']
-      if (!await current.replaceTracks(api, song.id, names, method, total, abort.signal) || engine.current !== current) return
+      if (!await current.replaceTracks(api, song.id, names, method, total, abort.signal) || engine.current !== current) return true
       if (!withGuide) current.removeTrack('guide')
       loadedGuideRevision.current = withGuide ? `${readyGuideRevision}@${total}` : null
       playKeyRef.current = total; setPlayKey(total)
@@ -472,6 +476,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     } finally {
       if (keyRequest.current === abort) { keyRequest.current = null; setKeyLoading(null) }
     }
+    return true
   }
   function cancelKey(): void { keyRequest.current?.abort(); keyRequest.current = null; setKeyLoading(null) }
   /** 만들어 둔 키를 고르면 고른 키(내보내기 첫 키)도 그 최종 키로 맞추고 바로 바꿔 듣는다. */
