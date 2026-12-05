@@ -2,7 +2,7 @@ import { Modal } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError, type Api, type LegacySong } from '@/lib/api'
-import { WRITE_BLOCKED_WINDOWS, type FolderCheck } from '@shared/writeAccess'
+import { FOLDER_MISSING, WRITE_BLOCKED_WINDOWS, type FolderCheck, type PrepareFolderResult } from '@shared/writeAccess'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import type { WriteHelp } from '@/lib/folderCheck'
 import { findElement, HookHarness, type Element } from './hookHarness'
@@ -18,7 +18,7 @@ const bridge = {
   probeFolder: vi.fn(async (): Promise<FolderCheck> => ({ ok: true })),
   getFolderSettings: vi.fn(async () => ({ appExecutable: 'C:\\Programs\\thebooth\\thebooth.exe' })),
   defaultProjectFolder: vi.fn(async () => '/docs/thebooth'),
-  prepareProjectFolder: vi.fn(async (path: string) => path),
+  prepareProjectFolder: vi.fn(async (path: string): Promise<PrepareFolderResult> => ({ ok: true, path })),
   openFolder: vi.fn(async (): Promise<string | null> => '/picked'),
   trashSong: vi.fn(async () => {}),
   addRecentProject: vi.fn(async () => {})
@@ -32,7 +32,7 @@ beforeEach(() => {
   for (const fn of Object.values(bridge)) if (typeof fn === 'function') fn.mockClear()
   bridge.probeFolder.mockImplementation(async () => ({ ok: true }))
   bridge.defaultProjectFolder.mockImplementation(async () => '/docs/thebooth')
-  bridge.prepareProjectFolder.mockImplementation(async (path: string) => path)
+  bridge.prepareProjectFolder.mockImplementation(async (path: string) => ({ ok: true, path }))
   for (const fn of [props.onDefer, props.onOpenSong, props.onMigratingChange, props.onMigrated]) fn.mockClear()
   props.busy = false; props.deferred = false
   legacy = [first, second, third]
@@ -294,10 +294,20 @@ it('둘째 곡 이후의 다른 실패는 지금처럼 모아서 계속하고, �
 })
 
 it('기본 폴더를 만들다 쓰기 차단으로 실패하면 일반 안내 대신 쓰기 차단 안내를 보인다', async () => {
-  bridge.prepareProjectFolder.mockRejectedValueOnce(new Error(`Error invoking remote method 'project:prepare-folder': Error: ${WRITE_BLOCKED_WINDOWS}`))
+  bridge.prepareProjectFolder.mockResolvedValueOnce({ ok: false, kind: 'write_blocked', message: WRITE_BLOCKED_WINDOWS })
   await mount()
   click('옮기기'); await settle()
   expect(api.migrateSong).not.toHaveBeenCalled()
   expect(alertText()).toContain(WRITE_BLOCKED_WINDOWS)
+  // 메인이 준 kind(write_blocked)로 차단을 알아 허용할 실행 파일(이름만, 파이썬 경로는 모름)을 함께 보인다.
+  expect((helpElement()!.props.help as WriteHelp).executables).toEqual(['C:\\Programs\\thebooth\\thebooth.exe', 'python.exe (thebooth 런타임)'])
   expect(text(harness!.tree)).not.toContain('저장 위치를 준비하지 못했습니다')
+})
+
+it('기본 폴더가 없다는 결과(missing)는 메인 문구를 위치 바꾸기와 함께 보이고 옮기지 않는다', async () => {
+  bridge.prepareProjectFolder.mockResolvedValueOnce({ ok: false, kind: 'missing', message: FOLDER_MISSING })
+  await mount()
+  click('옮기기'); await settle()
+  expect(api.migrateSong).not.toHaveBeenCalled()
+  expect(helpElement()!.props.help).toEqual({ message: FOLDER_MISSING, executables: [] })
 })

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute } from 'node:path'
 import type { FolderSettings } from '@shared/writeAccess'
@@ -26,7 +27,7 @@ export async function readFolderSettings(file: string): Promise<FolderSettings> 
 /** 임시 파일에 쓴 뒤 바꿔 끼운다(쓰다 끊겨도 이전 설정이 남게). */
 export async function writeFolderSettings(file: string, settings: FolderSettings): Promise<void> {
   await mkdir(dirname(file), { recursive: true })
-  const temporary = `${file}.${process.pid}.tmp`
+  const temporary = `${file}.${process.pid}-${randomUUID()}.tmp`
   await writeFile(temporary, JSON.stringify(settings, null, 2) + '\n')
   await rename(temporary, file)
 }

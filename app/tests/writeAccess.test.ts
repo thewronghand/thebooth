@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Stats } from 'node:fs'
 import { probeFolder, type ProbeFs } from '@main/writeProbe'
-import { classifyWriteError, FOLDER_MISSING, FOLDER_WRITE_FAILED, WRITE_BLOCKED_OTHER, WRITE_BLOCKED_WINDOWS } from '@shared/writeAccess'
+import { classifyWriteError, FOLDER_CREATE_FAILED, FOLDER_MISSING, FOLDER_WRITE_FAILED, WRITE_BLOCKED_OTHER, WRITE_BLOCKED_WINDOWS } from '@shared/writeAccess'
 
 const fsError = (code: string) => Object.assign(new Error(`${code}: 'C:\\Users\\me\\Documents\\thebooth\\.thebooth-probe-x.tmp'`), { code })
 
@@ -53,6 +53,21 @@ describe('메인 쓰기 확인', () => {
     await expect(probeFolder('/docs/thebooth', 'darwin', { fs, create: true })).resolves.toEqual({ ok: false, kind: 'write_blocked', message: WRITE_BLOCKED_OTHER })
     expect(fs.writeFile).not.toHaveBeenCalled()
   })
+  it('Windows에서 폴더 만들기(create)가 ENOENT로 실패해도 상위 폴더가 있으면 차단으로 본다(제안 폴더가 아직 없을 때)', async () => {
+    // 만들려던 C:\\docs\\thebooth는 없고 C:\\docs는 있다.
+    const stat = vi.fn(async (path: string) => {
+      if (path.endsWith('thebooth')) throw fsError('ENOENT')
+      return { isDirectory: () => true } as Stats
+    }) as unknown as ProbeFs['stat']
+    const onFailure = vi.fn()
+    const fs = fakeFs({ stat, mkdir: vi.fn(async () => { throw fsError('ENOENT') }) as unknown as ProbeFs['mkdir'] })
+    await expect(probeFolder('C:/docs/thebooth', 'win32', { fs, create: true, onFailure })).resolves.toEqual({ ok: false, kind: 'write_blocked', message: WRITE_BLOCKED_WINDOWS })
+    expect(onFailure).toHaveBeenCalledOnce()
+    // 그 밖의 만들기 실패는 시험 파일 문구가 아니라 만들기 실패 문구
+    const other = fakeFs({ mkdir: vi.fn(async () => { throw fsError('ENOSPC') }) as unknown as ProbeFs['mkdir'] })
+    await expect(probeFolder('/docs/thebooth', 'darwin', { fs: other, create: true })).resolves.toEqual({ ok: false, kind: 'failed', message: FOLDER_CREATE_FAILED })
+  })
+
   it('폴더가 없으면 missing, 지우기 실패 같은 그 밖의 오류는 failed', async () => {
     const missing = fakeFs({ stat: vi.fn(async () => { throw fsError('ENOENT') }) as unknown as ProbeFs['stat'] })
     await expect(probeFolder('/none', 'darwin', { fs: missing })).resolves.toEqual({ ok: false, kind: 'missing', message: FOLDER_MISSING })

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { appendFile, mkdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { classifyWriteError, failureMessage, type FolderCheck } from '@shared/writeAccess'
+import { classifyWriteError, failureMessage, type FolderCheck, type FolderFailure } from '@shared/writeAccess'
 
 export interface ProbeFs {
   stat: typeof stat
@@ -16,6 +16,26 @@ async function isDirectory(fs: ProbeFs, path: string): Promise<boolean> {
   try { return (await fs.stat(path)).isDirectory() } catch { return false }
 }
 
+/** path 또는 그 위로 가장 가까운 있는 폴더. 루트까지 없으면 null. */
+export async function nearestExistingFolder(path: string, fs: ProbeFs = realFs): Promise<string | null> {
+  let current = path
+  for (;;) {
+    if (await isDirectory(fs, current)) return current
+    const parent = dirname(current)
+    if (parent === current) return null
+    current = parent
+  }
+}
+
+/**
+ * 폴더 만들기(mkdir recursive) 실패 분류. 만들려던 폴더는 아직 없으므로 가장 가까운 있는 상위 폴더를 기준으로 본다
+ * (Windows 랜섬웨어 방지가 문서\thebooth 만들기를 ENOENT로 막는 경우를 missing이 아닌 차단으로).
+ */
+export async function classifyCreateFailure(error: unknown, folder: string, platform: string, fs: ProbeFs = realFs): Promise<FolderFailure> {
+  const kind = classifyWriteError(error, platform, await nearestExistingFolder(folder, fs) !== null)
+  return { ok: false, kind, message: failureMessage(kind, platform, true) }
+}
+
 /**
  * 메인 프로세스(앱 실행 파일)로 폴더에 시험 파일을 만들고 지운다.
  * create면 폴더가 없을 때 먼저 만든다(제안한 기본 폴더에만 쓴다). 실패는 onFailure로 원문을 넘기고 분류한 문구를 돌려준다.
@@ -28,7 +48,10 @@ export async function probeFolder(folder: string, platform: string, options: { c
     return { ok: false, kind, message: failureMessage(kind, platform) }
   }
   if (options.create) {
-    try { await fs.mkdir(folder, { recursive: true }) } catch (error) { return fail(error) }
+    try { await fs.mkdir(folder, { recursive: true }) } catch (error) {
+      options.onFailure?.(error)
+      return classifyCreateFailure(error, folder, platform, fs)
+    }
   }
   if (!await isDirectory(fs, folder)) {
     options.onFailure?.(new Error('폴더가 없습니다.'))

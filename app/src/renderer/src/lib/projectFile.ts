@@ -1,4 +1,4 @@
-import type { ProjectWindowState } from '@shared/ipc'
+import type { PrepareFolderResult, ProjectWindowState } from '@shared/ipc'
 
 // 메인 프로세스의 .booth 파일 IPC를 감싼 얇은 래퍼. 화면 상태·사이드카 저장은 호출부가 맡는다.
 
@@ -53,8 +53,8 @@ export function defaultProjectFolder(): Promise<string> {
   return window.thebooth.defaultProjectFolder()
 }
 
-/** 옮기기 직전 저장 폴더를 확인한다(기본 폴더면 없을 때 메인이 만든다). 쓸 폴더 경로를 돌려준다. */
-export function prepareProjectFolder(path: string): Promise<string> {
+/** 옮기기 직전 저장 폴더를 확인한다(기본 폴더면 없을 때 메인이 만든다). 실패는 분류한 결과로 돌려준다. */
+export function prepareProjectFolder(path: string): Promise<PrepareFolderResult> {
   return window.thebooth.prepareProjectFolder(path)
 }
 

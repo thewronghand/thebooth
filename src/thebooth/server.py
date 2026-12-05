@@ -263,7 +263,7 @@ def _write_error(action: str, directory: Path, exc: Exception) -> JSONResponse:
             },
             status_code=400,
         )
-    return _error(write_access.user_message(exc, directory), 400)
+    return _error(write_access.user_message(exc), 400)
 
 
 def _playback_response(
@@ -1143,17 +1143,12 @@ def create_app(
                         video_renderer=video_renderer,
                         guide_revision=guide_revision,
                     )
-                except (OSError, write_access.WriteBlocked) as exc:
-                    # 원문(임시 파일 이름 포함)은 기록 파일에만 남긴다.
-                    # 작업 오류에는 안내 문구만 보인다.
+                except (write_access.WriteBlocked, write_access.WriteFailed) as exc:
+                    # 내보내기 폴더 쓰기 지점(library의 guard)에서 난 실패만 기록한다.
+                    # 원문(임시 파일 이름 포함)은 기록 파일에만, 작업 오류에는 줄인 문구만.
+                    # 읽기·ffmpeg 실패는 쓰기 실패 기록에 섞지 않는다.
                     write_access.log_failure("export", body.output_dir, write_access.original(exc))
-                    if not isinstance(exc, PermissionError):
-                        raise
-                    blocked = write_access.WriteBlocked()
-                    partial = exc.__dict__.get("_thebooth_partial")
-                    if partial is not None:
-                        blocked.__dict__["_thebooth_partial"] = partial
-                    raise blocked from exc
+                    raise
 
             guide_revision = song_library.guide_revision(song_id)
             proxy_id = proxy_jobs.get(song_id)

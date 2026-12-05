@@ -1,6 +1,6 @@
-import type { FolderCheck, FolderSettings, FolderSettingsState } from './writeAccess'
+import type { FolderCheck, FolderSettings, FolderSettingsState, PrepareFolderResult } from './writeAccess'
 
-export type { FolderCheck, FolderSettings, FolderSettingsState } from './writeAccess'
+export type { FolderCheck, FolderSettings, FolderSettingsState, PrepareFolderResult } from './writeAccess'
 
 export type SidecarState =
   | { status: 'starting' }
@@ -105,9 +105,10 @@ export interface TheboothApi {
   probeFolder(path: string, options?: { create?: boolean }): Promise<FolderCheck>
   /**
    * 옮기기 직전 저장 폴더를 확인한다. 기본 폴더(문서/thebooth)면 없을 때 만들고, 그 밖의 폴더는 있어야 한다.
-   * 쓸 수 있는 폴더 경로를 돌려준다.
+   * 성공이면 { ok: true, path }, 폴더 없음·만들기 실패(쓰기 차단 포함)는 { ok: false, kind, message }.
+   * 절대 경로가 아닌 값만 예외로 거부한다.
    */
-  prepareProjectFolder(path: string): Promise<string>
+  prepareProjectFolder(path: string): Promise<PrepareFolderResult>
   /**
    * 이전 곡을 옮기는 중인지 알린다. true인 동안 메인은 창 닫기·앱 종료를 가로채 네이티브 확인을 띄운다.
    * 창 제목·문서 편집 표시는 바꾸지 않는다.

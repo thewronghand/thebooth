@@ -1,4 +1,4 @@
-import { FOLDER_WRITE_FAILED, WRITE_BLOCKED_CODE, WRITE_BLOCKED_OTHER, WRITE_BLOCKED_WINDOWS, type FolderCheck } from '@shared/writeAccess'
+import { FOLDER_WRITE_FAILED, WRITE_BLOCKED_CODE, type FolderCheck, type FolderFailure } from '@shared/writeAccess'
 import { ApiError, errorMessage, NetworkError, type Api } from '@/lib/api'
 
 /**
@@ -27,11 +27,9 @@ export async function writeHelpFromError(error: unknown): Promise<WriteHelp | nu
   return help(error.message, true, typeof body.executable === 'string' ? body.executable : null)
 }
 
-/** 메인 IPC 오류(Electron이 앞에 "Error invoking remote method…"를 붙인다)가 쓰기 차단 문구면 안내를, 아니면 null. */
-export async function writeHelpFromMainError(error: unknown): Promise<WriteHelp | null> {
-  const text = error instanceof Error ? error.message : ''
-  const message = [WRITE_BLOCKED_WINDOWS, WRITE_BLOCKED_OTHER].find((item) => text.includes(item))
-  return message ? help(message, true, null) : null
+/** 메인이 돌려준 분류된 실패(kind)를 안내로 바꾼다. */
+export function writeHelpFromFailure(failure: FolderFailure): Promise<WriteHelp> {
+  return help(failure.message, failure.kind === 'write_blocked', null)
 }
 
 /**
@@ -42,7 +40,7 @@ export async function checkFolder(api: Api, path: string, options: { create?: bo
   let main: FolderCheck
   try { main = await window.thebooth.probeFolder(path, options) }
   catch { main = { ok: false, kind: 'failed', message: FOLDER_WRITE_FAILED } }
-  if (!main.ok) return help(main.message, main.kind === 'write_blocked', null)
+  if (!main.ok) return writeHelpFromFailure(main)
   try {
     await api.probeFolder(path)
     return null

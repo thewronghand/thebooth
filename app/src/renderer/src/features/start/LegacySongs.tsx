@@ -4,7 +4,7 @@ import { ProgressBar } from '@/components/ProgressBar'
 import { useConfirm } from '@/components/useConfirm'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { errorMessage, type Api, type LegacySong } from '@/lib/api'
-import { checkFolder, writeHelpFromError, writeHelpFromMainError, type WriteHelp } from '@/lib/folderCheck'
+import { checkFolder, writeHelpFromError, writeHelpFromFailure, type WriteHelp } from '@/lib/folderCheck'
 import { addRecentProject, chooseFolder, defaultProjectFolder, prepareProjectFolder, trashSongFolder } from '@/lib/projectFile'
 
 interface Props {
@@ -107,13 +107,15 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
     setProgress({ done: 0, total: targets.length, title: targets[0].title })
     try {
       let directory: string
-      try { directory = await prepareProjectFolder(folder) }
-      catch (reason) {
-        const blocked = await writeHelpFromMainError(reason)
-        if (blocked) setWriteHelp(blocked)
-        else setError('저장 위치를 준비하지 못했습니다. 위치를 확인하거나 바꿔 주세요.')
-        return
-      }
+      try {
+        const prepared = await prepareProjectFolder(folder)
+        if (!prepared.ok) {
+          // 쓰기 차단이면 허용 안내와 위치 바꾸기를, 폴더 없음·만들기 실패는 메인 문구를 같은 자리에 보인다.
+          setWriteHelp(await writeHelpFromFailure(prepared))
+          return
+        }
+        directory = prepared.path
+      } catch { setError('저장 위치를 준비하지 못했습니다. 위치를 확인하거나 바꿔 주세요.'); return }
       const failures: MigrationFailure[] = []
       let moved = 0
       let stopped = false

@@ -67,17 +67,24 @@ def is_write_blocked(exc: BaseException, directory: Path, *, platform: str | Non
     return False
 
 
-def user_message(exc: BaseException, directory: Path, *, platform: str | None = None) -> str:
-    """사용자에게 보일 문구.
+def user_message(exc: BaseException) -> str:
+    """차단이 아닌 실패의 사용자 문구. OSError는 경로·임시 파일 이름 없이 줄인다.
 
-    권한 차단이면 안내 문구, 다른 OSError는 경로·임시 파일 이름 없이 줄인다.
+    차단 판정은 하지 않는다(쓰기 지점 guard만 한다). 여기서 상위 폴더 기준으로 판정하면
+    원곡 없음 같은 읽기 실패에도 랜섬웨어 방지 문구가 나간다.
     """
     if isinstance(exc, OSError):
-        if is_write_blocked(exc, directory, platform=platform):
-            return message(platform)
         reason = exc.strerror or type(exc).__name__
-        return f"파일을 쓰지 못했어요({reason})."
+        return f"파일을 읽거나 쓰지 못했어요({reason})."
     return " ".join(str(exc).splitlines())
+
+
+class WriteFailed(ValueError):
+    """쓰기 지점의 차단 아닌 OSError. 문구는 줄인 것만 보이고 원문은 __cause__에 둔다."""
+
+    def __init__(self, exc: OSError) -> None:
+        reason = exc.strerror or type(exc).__name__
+        super().__init__(f"파일을 쓰지 못했어요({reason}).")
 
 
 def log_failure(action: str, path: Path | str, exc: BaseException) -> None:
@@ -96,24 +103,29 @@ def log_failure(action: str, path: Path | str, exc: BaseException) -> None:
 
 
 def original(exc: BaseException) -> BaseException:
-    """기록할 원래 예외. WriteBlocked면 바꾸기 전 OSError."""
-    if isinstance(exc, WriteBlocked) and exc.__cause__ is not None:
+    """기록할 원래 예외. WriteBlocked·WriteFailed면 바꾸기 전 OSError."""
+    if isinstance(exc, (WriteBlocked, WriteFailed)) and exc.__cause__ is not None:
         return exc.__cause__
     return exc
 
 
 @contextmanager
-def guard(directory: Path, *, platform: str | None = None) -> Iterator[None]:
+def guard(
+    directory: Path, *, platform: str | None = None, wrap_other: bool = False
+) -> Iterator[None]:
     """실제 쓰기 지점을 감싼다. 권한 차단이면 WriteBlocked(원래 예외는 __cause__)로 바꾼다.
 
     상위 폴더가 있는 FileNotFoundError를 차단으로 보는 판단은 여기(쓰기 지점)에서만 한다.
-    기록은 호출부(서버 응답 지점)가 original()로 한 번 남긴다.
+    wrap_other면 차단이 아닌 OSError도 WriteFailed(줄인 문구)로 바꾼다(작업 오류처럼
+    예외 문구가 그대로 사용자에게 가는 곳). 기록은 호출부가 original()로 한 번 남긴다.
     """
     try:
         yield
     except OSError as exc:
         if is_write_blocked(exc, directory, platform=platform):
             raise WriteBlocked(platform) from exc
+        if wrap_other:
+            raise WriteFailed(exc) from exc
         raise
 
 

@@ -3,7 +3,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { NOT_BOOTH_FILE_MESSAGE, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeState, type SidecarState } from '@shared/ipc'
-import { classifyWriteError, failureMessage } from '@shared/writeAccess'
+import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
 import { appMenuTemplate } from './appMenu'
 import { isFolderSettingsPatch, readFolderSettings, writeFolderSettings } from './appSettings'
 import { CloseGuard } from './closeGuard'
@@ -16,7 +16,7 @@ import { RuntimeManager } from './runtime'
 import { packagedSidecarLaunch } from './runtimeConfig'
 import { SidecarManager } from './sidecar'
 import { rendererOrigin } from './sidecarUtils'
-import { logWriteFailure, probeFolder } from './writeProbe'
+import { classifyCreateFailure, logWriteFailure, probeFolder } from './writeProbe'
 
 app.setName('thebooth')
 app.setPath('userData', electronDataPath(process.platform, process.env, app.getPath('home')))
@@ -130,6 +130,17 @@ async function isDirectory(path: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+let settingsWrite: Promise<void> = Promise.resolve()
+
+/** 설정 읽기-합치기-쓰기를 한 줄로 세운다(동시에 바꿔도 서로 덮어쓰지 않게). */
+function updateFolderSettings(patch: Partial<FolderSettings>): Promise<void> {
+  const next = settingsWrite.then(async () => {
+    await writeFolderSettings(settingsFile(), { ...await readFolderSettings(settingsFile()), ...patch })
+  })
+  settingsWrite = next.catch(() => {})
+  return next
 }
 
 async function folderSettingsState(): Promise<FolderSettingsState> {
@@ -295,7 +306,7 @@ function registerIpc(): void {
     for (const path of Object.values(patch)) {
       if (!path || !await isDirectory(path)) throw new Error('폴더가 없습니다.')
     }
-    await writeFolderSettings(settingsFile(), { ...await readFolderSettings(settingsFile()), ...patch })
+    await updateFolderSettings(patch)
     return folderSettingsState()
   })
   // 폴더를 고를 때마다 렌더러가 부른다(사이드카 /fs/probe와 함께). 폴더 만들기는 제안한 기본 폴더에만 한다
@@ -309,7 +320,8 @@ function registerIpc(): void {
   })
   // 이전 곡 옮기기 직전: 기본 폴더(문서/thebooth)만 없으면 만든다. 사용자가 고른 폴더는 대화상자로 고른 이미 있는 폴더라
   // 만들지 않고 폴더인지 확인만 한다(렌더러가 넘긴 임의 경로에 폴더를 만들지 않게).
-  ipcMain.handle('project:prepare-folder', async (event, path: unknown): Promise<string> => {
+  // 실패(폴더 없음·만들기 막힘)는 예외 대신 분류한 결과로 돌려준다. IPC 오류는 문자열만 건너가 렌더러가 코드를 알 수 없어서.
+  ipcMain.handle('project:prepare-folder', async (event, path: unknown): Promise<PrepareFolderResult> => {
     assertRenderer(event)
     if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('폴더 절대 경로가 필요합니다.')
     if (resolve(path) === resolve(projectHomeFolder())) {
@@ -317,17 +329,11 @@ function registerIpc(): void {
         await mkdir(path, { recursive: true })
       } catch (error) {
         void logWriteFailure(writeLogPath(), 'migrate-prepare', path, error)
-        throw new Error(failureMessage(classifyWriteError(error, process.platform, await isDirectory(dirname(path))), process.platform), { cause: error })
+        return classifyCreateFailure(error, path, process.platform)
       }
     }
-    let info: Awaited<ReturnType<typeof stat>>
-    try {
-      info = await stat(path)
-    } catch {
-      throw new Error('저장할 폴더가 없습니다.')
-    }
-    if (!info.isDirectory()) throw new Error('저장할 폴더가 없습니다.')
-    return path
+    if (!await isDirectory(path)) return { ok: false, kind: 'missing', message: FOLDER_MISSING }
+    return { ok: true, path }
   })
   // 이전 곡을 옮기는 중인지. 그동안 창 닫기·앱 종료를 가로챈다(closeGuard busy). 창 제목에는 영향이 없다.
   ipcMain.handle('app:migrating', (event, running: unknown): void => {

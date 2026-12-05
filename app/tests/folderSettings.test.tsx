@@ -194,4 +194,30 @@ describe('내보내기 폴더', () => {
     harness = new HookHarness(() => ExportModal({ song: exported, ...props })); await settle()
     expect((await outputDir()).output_dir).toBe('/before')
   })
+
+  it('곡에 저장된 폴더처럼 이번에 고르지 않은 폴더는 내보내기 직전에 한 번 확인하고, 막히면 내보내지 않고 안내한다', async () => {
+    const onExport = vi.fn(async () => true)
+    const exported = { ...song, export_defaults: { output_dir: '/before' } } as unknown as Song
+    const props = { models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport, api: api as unknown as Api }
+    harness = new HookHarness(() => ExportModal({ song: exported, ...props })); await settle()
+    click('다음', findElement(harness.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode); await settle()
+    const form = () => findElement(harness!.tree, (item) => item.type === ExportForm)!
+    const submit = async () => { (form().props.onExport as (value: unknown) => void)(form().props.value); await settle() }
+    api.probeFolder.mockRejectedValueOnce(blocked())
+    await submit()
+    expect(bridge.probeFolder).toHaveBeenCalledWith('/before', {})
+    expect(onExport).not.toHaveBeenCalled()
+    expect(helps()).toHaveLength(1)
+    await submit()
+    expect(onExport).toHaveBeenCalledOnce()
+    expect(helps()).toEqual([])
+    // 한 번 통과한 폴더는 다시 확인하지 않는다(새로 내보내기).
+    bridge.probeFolder.mockClear()
+    const footer = () => findElement(harness!.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode
+    click('새로 내보내기', footer()); await settle()
+    click('다음', footer()); await settle()
+    await submit()
+    expect(bridge.probeFolder).not.toHaveBeenCalled()
+    expect(onExport).toHaveBeenCalledTimes(2)
+  })
 })

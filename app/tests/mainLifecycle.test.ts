@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
-import { writeBlockedMessage } from '@shared/writeAccess'
+import { FOLDER_MISSING, writeBlockedMessage } from '@shared/writeAccess'
 
 type QuitEvent = { preventDefault: () => void }
 type IpcHandler = (event: unknown, ...args: unknown[]) => Promise<unknown>
@@ -16,6 +16,10 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   // 앱 설정(settings.json)은 테스트마다 빈 임시 폴더에 둔다.
   const userData = options.userData ?? await mkdtemp(join(tmpdir(), 'thebooth-userdata-'))
   if (!options.userData) userDataFolders.push(userData)
+  // 쓰기 실패 기록(Logs/write-failures.log)이 실제 사용자 폴더에 쓰이지 않게, 테스트가 따로 정하지 않았으면 임시 폴더로 돌린다.
+  for (const key of ['XDG_DATA_HOME', 'WIN_PD_OVERRIDE_LOCAL_APPDATA']) {
+    if (!process.env[key]?.startsWith(tmpdir())) vi.stubEnv(key, userData)
+  }
   const handlers = new Map<string, IpcHandler>()
   const listeners = new Map<string, (event: QuitEvent) => void>()
   const messages: { channel: string; state: unknown }[] = []
@@ -511,21 +515,31 @@ describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () =
     const home = join(documents, 'thebooth')
     await expect(call('project:default-folder')).resolves.toBe(home)
     await expect(stat(home)).rejects.toThrow()
-    await expect(call('project:prepare-folder', home)).resolves.toBe(home)
+    await expect(call('project:prepare-folder', home)).resolves.toEqual({ ok: true, path: home })
     expect((await stat(home)).isDirectory()).toBe(true)
     // 이미 있으면 그대로 쓴다.
-    await expect(call('project:prepare-folder', home)).resolves.toBe(home)
+    await expect(call('project:prepare-folder', home)).resolves.toEqual({ ok: true, path: home })
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('기본 폴더를 만들다 권한으로 막히면 예외 대신 write_blocked 결과를 준다', async () => {
+    const documents = await documentsFolder(false)
+    const { chmod } = await import('node:fs/promises')
+    await chmod(documents, 0o555)
+    try {
+      const { call } = await setup(documents)
+      await expect(call('project:prepare-folder', join(documents, 'thebooth'))).resolves.toEqual({ ok: false, kind: 'write_blocked', message: writeBlockedMessage(process.platform) })
+    } finally { await chmod(documents, 0o755) }
   })
 
   it('사용자가 고른 폴더는 만들지 않고 폴더인지 확인만 하며, 잘못된 값은 거부한다', async () => {
     const documents = await documentsFolder(false)
     const { call, handlers } = await setup(documents)
-    await expect(call('project:prepare-folder', documents)).resolves.toBe(documents)
+    await expect(call('project:prepare-folder', documents)).resolves.toEqual({ ok: true, path: documents })
     const missing = join(documents, '없는 폴더')
-    await expect(call('project:prepare-folder', missing)).rejects.toThrow('저장할 폴더가 없습니다')
+    await expect(call('project:prepare-folder', missing)).resolves.toEqual({ ok: false, kind: 'missing', message: FOLDER_MISSING })
     await expect(stat(missing)).rejects.toThrow()
     await writeFile(join(documents, '파일'), 'x')
-    await expect(call('project:prepare-folder', join(documents, '파일'))).rejects.toThrow('저장할 폴더가 없습니다')
+    await expect(call('project:prepare-folder', join(documents, '파일'))).resolves.toMatchObject({ ok: false, kind: 'missing' })
     for (const value of ['relative', 42, null, undefined]) await expect(call('project:prepare-folder', value)).rejects.toThrow('폴더 절대 경로')
     await expect(handlers.get('project:prepare-folder')!({ sender: {}, senderFrame: {} }, documents)).rejects.toThrow('허용되지 않은')
     await expect(handlers.get('project:default-folder')!({ sender: {}, senderFrame: {} })).rejects.toThrow('허용되지 않은')

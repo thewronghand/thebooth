@@ -406,6 +406,12 @@ def available_paths(folder: Path, title: str, variant: Variant) -> dict[str, Pat
 
 def _publish(source: Path, destination: Path, reporter: Progress) -> None:
     # xb는 작업 중 다른 프로세스가 같은 이름을 만들더라도 덮어쓰지 않는다.
+    # 내보내기 폴더에 결과를 쓰는 지점이라 권한 차단·쓰기 실패를 guard로 가린다.
+    with write_access.guard(destination.parent, wrap_other=True):
+        _publish_into(source, destination, reporter)
+
+
+def _publish_into(source: Path, destination: Path, reporter: Progress) -> None:
     created = False
     try:
         with source.open("rb") as src, destination.open("xb") as dst:
@@ -2230,7 +2236,7 @@ class Library:
                     )
                 # 내보내기 폴더에 처음 쓰는 지점.
                 # 권한 차단(Windows 랜섬웨어 방지 포함)을 여기서 가린다.
-                with write_access.guard(options.output_dir):
+                with write_access.guard(options.output_dir, wrap_other=True):
                     workspace = tempfile.TemporaryDirectory(
                         dir=options.output_dir, prefix=".thebooth-export-"
                     )

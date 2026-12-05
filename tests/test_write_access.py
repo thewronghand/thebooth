@@ -50,12 +50,14 @@ def test_classification_permission_and_windows_not_found(tmp_path: Path) -> None
     assert write_access.message("darwin") == write_access.MESSAGE_OTHER
 
 
-def test_user_message_hides_raw_error(tmp_path: Path) -> None:
+def test_user_message_hides_raw_error_and_never_claims_blocked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _on(monkeypatch, "win32")
     raw = FileNotFoundError(2, "No such file or directory", str(tmp_path / TMP_NAME))
-    text = write_access.user_message(raw, tmp_path, platform="win32")
-    assert text == write_access.MESSAGE_WINDOWS
-    other = write_access.user_message(raw, tmp_path, platform="darwin")
-    assert TMP_NAME not in other and "Errno" not in other and str(tmp_path) not in other
+    text = write_access.user_message(raw)
+    assert text != write_access.MESSAGE_WINDOWS
+    assert TMP_NAME not in text and "Errno" not in text and str(tmp_path) not in text
 
 
 def test_probe_api_success_missing_and_blocked(
@@ -165,6 +167,49 @@ def test_migrate_missing_origin_is_not_write_blocked(
         response = _migrate(client, song_id, out)
     assert response.status_code == 400
     assert "code" not in response.json()
+    assert response.json()["error"] != write_access.MESSAGE_WINDOWS
+    assert "원곡을 찾을 수 없어" in response.json()["error"]
+    assert list(out.iterdir()) == []
+
+
+def test_save_read_failure_on_windows_is_not_write_blocked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """저장 중 작업 공간 읽기 실패(FileNotFoundError)는 폴더가 있어도 차단 문구를 내지 않는다."""
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    out = tmp_path / "docs"
+    out.mkdir()
+    with song_client(tmp_path) as client:
+        _on(monkeypatch, "win32")
+        monkeypatch.setattr(project, "_payload", _not_found)
+        response = client.post(
+            "/projects/save",
+            headers=HEADERS,
+            json={"song_id": song.id, "path": str(out / "곡.booth")},
+        )
+    assert response.status_code == 400
+    assert "code" not in response.json()
+    assert response.json()["error"] != write_access.MESSAGE_WINDOWS
+    assert TMP_NAME not in response.json()["error"]
+
+
+def test_migrate_copy_blocked_on_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """원곡 사본 쓰기(copyfile·replace)가 막혀도 write_blocked로 알리고 임시 파일을 안 남긴다."""
+    for target in ("copyfile", "replace"):
+        root = tmp_path / target
+        root.mkdir()
+        song_id = _legacy_song(root)
+        out = root / "out"
+        out.mkdir()
+        with song_client(root) as client:
+            _on(monkeypatch, "win32")
+            module = project.shutil if target == "copyfile" else project.os
+            monkeypatch.setattr(module, target, _not_found)
+            response = _migrate(client, song_id, out)
+            monkeypatch.undo()
+            assert response.json().get("code") == write_access.CODE, target
+            _assert_still_legacy(client, root, song_id, out)
 
 
 @pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX 권한 검사")
@@ -213,3 +258,53 @@ def test_export_windows_not_found_is_write_blocked(
         snapshot = wait_for(client, response.json()["job_id"], "failed")
     assert snapshot["error"] == f"실패: {write_access.MESSAGE_WINDOWS}"
     assert TMP_NAME in _log()
+
+
+def test_export_publish_failures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """결과를 내보내기 폴더에 옮겨 쓰는 단계: 차단은 안내, 그 밖은 줄인 문구(원문은 기록)."""
+    out = tmp_path / "exports"
+    out.mkdir()
+    original_open = Path.open
+
+    def failing(error: OSError) -> Any:
+        def opener(self: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+            if mode == "xb":
+                raise error
+            return original_open(self, mode, *args, **kwargs)
+
+        return opener
+
+    with fixtures(tmp_path) as client:
+        song_id, _ = prepare(client, tmp_path)
+        options = {"formats": ["mp3"], "variants": [{"key": 0}], "output_dir": str(out)}
+        _on(monkeypatch, "win32")
+        monkeypatch.setattr(
+            Path, "open", failing(FileNotFoundError(2, "No such file", str(out / TMP_NAME)))
+        )
+        job = client.post(f"/songs/{song_id}/export", headers=HEADERS, json=options).json()
+        blocked = wait_for(client, job["job_id"], "failed")
+        monkeypatch.setattr(Path, "open", failing(OSError(28, "No space left on device", TMP_NAME)))
+        job = client.post(f"/songs/{song_id}/export", headers=HEADERS, json=options).json()
+        full = wait_for(client, job["job_id"], "failed")
+        monkeypatch.setattr(Path, "open", original_open)
+    assert blocked["error"] == f"실패: {write_access.MESSAGE_WINDOWS}"
+    assert full["error"] == "실패: 파일을 쓰지 못했어요(No space left on device)."
+    assert TMP_NAME in _log() and "OSError" in _log()
+
+
+def test_export_read_failure_is_not_logged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """쓰기 지점(guard) 밖 실패(오디오 인코딩 등)는 쓰기 실패 기록에 섞지 않는다."""
+    out = tmp_path / "exports"
+    out.mkdir()
+    with fixtures(tmp_path) as client:
+        song_id, _ = prepare(client, tmp_path)
+
+        def broken(*_args: Any, **_kwargs: Any) -> NoReturn:
+            raise OSError(5, "Input/output error")
+
+        monkeypatch.setattr(library.audio, "write_mp3", broken)
+        before = _log()
+        options = {"formats": ["mp3"], "variants": [{"key": 0}], "output_dir": str(out)}
+        job = client.post(f"/songs/{song_id}/export", headers=HEADERS, json=options).json()
+        wait_for(client, job["job_id"], "failed")
+    assert _log() == before
