@@ -46,7 +46,7 @@ let intervalId = 0
 function tickIntervals(): void { for (const callback of [...intervals.values()]) callback() }
 beforeEach(() => {
   intervals.clear()
-  foldersReported = false
+  shownStart = undefined
   notice.mockClear()
   for (const fn of Object.values(bridge)) fn.mockClear()
   mocks.api = { createProject: vi.fn(), addSong: vi.fn(), openProject: vi.fn() }
@@ -55,15 +55,20 @@ beforeEach(() => {
 })
 afterEach(() => { harness?.unmount(); harness = undefined; command = undefined; vi.unstubAllGlobals() })
 
-// 이 하네스는 자식(StartScreen)을 그리지 않는다. 시작 화면이 처음 보일 때 한 번, 폴더가 정해져 있다고(false) 대신 알린다.
-// (App은 알림 전을 'loading'으로 본다.) 폴더 단계를 바꾸는 테스트는 그 뒤에 직접 알린다.
-let foldersReported = false
+// 이 하네스는 자식(StartScreen)을 그리지 않는다. 실제 StartScreen처럼 알린다: 시작 화면이 사라지면 'loading'(언마운트),
+// 다시 보이면 설정을 읽은 결과로 폴더가 정해져 있다고(false). 폴더 단계를 바꾸는 테스트는 그 뒤에 직접 알린다.
+let shownStart: Element | undefined
 async function reportFolders(): Promise<void> {
-  if (foldersReported || !harness) return
+  if (!harness) return
   const found = findElement(harness.tree, (item) => item.type === StartScreen)
-  if (!found) return
-  foldersReported = true
-  ;(found.props.onFolderSetupChange as (gate: FolderGate) => void)(false); await harness.flush()
+  if (found && !shownStart) {
+    shownStart = found
+    ;(found.props.onFolderSetupChange as (gate: FolderGate) => void)(false); await harness.flush()
+  } else if (!found && shownStart) {
+    const gone = shownStart
+    shownStart = undefined
+    ;(gone.props.onFolderSetupChange as (gate: FolderGate) => void)('loading'); await harness.flush()
+  }
 }
 async function mount(): Promise<HookHarness> {
   harness = new HookHarness(() => App()); await harness.flush(); await reportFolders()

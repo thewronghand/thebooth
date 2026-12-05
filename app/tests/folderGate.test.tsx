@@ -6,16 +6,17 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 // App과 실제 StartScreen을 각각 하네스로 그리고, StartScreen에는 App이 내려 준 props(onFolderSetupChange 등)를 그대로 넘긴다.
 const mocks = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
-  sidecar: { status: 'starting' } as Record<string, unknown>
+  sidecar: { status: 'starting' } as Record<string, unknown>,
+  runtime: { status: 'ready', variant: 'development' } as Record<string, unknown>
 }))
 vi.mock('react', async (original) => { const harness = await import('./hookHarness'); return { ...await original<typeof import('react')>(), ...harness, useMemo: (factory: () => unknown, deps: unknown[]) => harness.useCallback(factory, deps)() } })
 vi.mock('@/lib/sidecarContext', () => ({ useSidecar: () => mocks.sidecar }))
-vi.mock('@/lib/runtimeContext', () => ({ useRuntime: () => ({ status: 'ready', variant: 'development' }) }))
+vi.mock('@/lib/runtimeContext', () => ({ useRuntime: () => mocks.runtime }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [], error: null, revision: 1, refresh: async () => true }) }))
 const notice = vi.hoisted(() => vi.fn())
 vi.mock('@/components/notice', () => ({ showNotice: notice }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), createApi: () => mocks.api }))
-import App, { FOLDER_SETUP_QUEUED } from '@/App'
+import App, { FOLDER_SETUP_QUEUED, FOLDER_SETUP_RESUME } from '@/App'
 import { FOLDER_SETTINGS_TIMEOUT_MS, StartScreen } from '@/features/start/StartScreen'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { FolderSetup } from '@/features/start/FolderSettings'
@@ -43,6 +44,7 @@ beforeEach(() => {
   notice.mockClear()
   bridge.getFolderSettings.mockClear()
   mocks.sidecar = { status: 'starting' }
+  mocks.runtime = { status: 'ready', variant: 'development' }
   mocks.api = {
     openProject: vi.fn(async () => ({ song: { id: 'opened' }, recovered: false, restored: false })),
     addSong: vi.fn(async () => ({ id: 'dropped' })),
@@ -170,3 +172,36 @@ it('시작 화면이 사라질 때는 판정 전(loading)으로 알린다 — �
 function startPropsFor(): Parameters<typeof StartScreen>[0] {
   return { api: mocks.api as never, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {} }
 }
+
+it('판정 중 보관한 .booth로 편집기가 열리면 보관한 음원은 버린다 — 나중에 시작 화면으로 돌아와도 만들어지지 않는다', async () => {
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+  await settle()
+  ;(findElement(app.tree, (item) => item.type === 'main')!.props.onDrop as (event: object) => void)({ preventDefault: () => {}, dataTransfer: { files: [{ name: '새 노래.mp3' }] } })
+  command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
+  answerFolders(decided); await settle()
+  expect(editorId()).toBe('opened')
+  command!({ type: 'close' }); await settle()
+  expect(editorId()).toBeUndefined()
+  expect(startProps()).toBeDefined()
+  expect(mocks.api.addSong).not.toHaveBeenCalled()
+})
+
+it('판정 결과가 폴더 정하기이고 음원만 보관했으면 "이어서 진행" 안내를 한 번 보인다', async () => {
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+  await settle()
+  ;(findElement(app.tree, (item) => item.type === 'main')!.props.onDrop as (event: object) => void)({ preventDefault: () => {}, dataTransfer: { files: [{ name: '새 노래.mp3' }] } }); await settle()
+  answerFolders(unset); await settle()
+  expect(notice.mock.calls).toEqual([[FOLDER_SETUP_RESUME]])
+  const setup = findElement(start.tree, (item) => item.type === FolderSetup) as Element | undefined
+  ;(setup!.props.onSaved as (state: FolderSettingsState) => void)(decided); await settle()
+  expect(mocks.api.addSong).toHaveBeenCalledWith('/drop/새 노래.mp3', '새 노래')
+})
+
+it('시작 화면이 보이지 않으면(실행 환경 준비 전 등) 폴더 판정 중으로 갇히지 않는다', async () => {
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+  mocks.runtime = { status: 'checking', startedAt: 1 }
+  await settle()
+  expect(startProps()).toBeUndefined()
+  command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
+  expect(mocks.api.openProject).toHaveBeenCalledWith('/finder/a.booth', {})
+})

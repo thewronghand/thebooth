@@ -96,6 +96,8 @@ const MIGRATING = '이전 곡을 옮기는 중이라 지금은 할 수 없어요
 export const FOLDER_SETUP_FIRST = '먼저 저장 폴더를 정해 주세요. [이 위치로 시작]을 누른 뒤에 할 수 있어요.'
 /** 폴더 정하기 단계라 열기·만들기 요청을 보관했을 때의 안내. */
 export const FOLDER_SETUP_QUEUED = '먼저 저장 폴더를 정해 주세요. 폴더를 정하면 파일을 엽니다.'
+/** 판정 중 끌어다 놓은 음원만 보관했을 때의 안내(열 파일이 아니라 새 프로젝트를 만들 음원이라 문구를 나눈다). */
+export const FOLDER_SETUP_RESUME = '먼저 저장 폴더를 정해 주세요. 폴더를 정하면 이어서 진행합니다.'
 const LEAVE_FAILED = '닫기 확인 중 문제가 생겼어요. 다시 시도해 주세요.'
 /** 막혀서 남겨 둔 메인 닫기 대기를, 막힘이 풀렸는지 확인해 비우는 간격(ms). 대기를 남겨 둔 동안에만 돈다. */
 const HELD_CLOSE_POLL_MS = 250
@@ -159,14 +161,19 @@ export default function App() {
   // 파일 내용으로 바뀌었어도 옛 화면 상태가 남아 저장·PATCH로 되돌린 내용을 덮어쓰지 않게 한다.
   const [editorNonce, setEditorNonce] = useState(0)
   // 열기 오류는 열기 훅이 새 요청을 시작할 때 지우고, 성공하면 남지 않는다. 새로 만들기는 create에서 지운다.
-  const openEditor = useCallback((id: string) => { setMessage(null); setSongId(id); setEditorNonce((value) => value + 1); setSettingsOpen(false) }, [])
+  /**
+   * 판정 중 끌어다 놓은 음원. 판정이 끝나(폴더를 정한 뒤 포함) 시작 화면이 풀리면 그 음원으로 새 프로젝트를 만든다.
+   * 정책: 편집기가 열리면(보관한 .booth 열기 포함, 어떤 경로로든) 버린다 — 나중에 시작 화면으로 돌아왔을 때 예고 없이 만들어지지 않게.
+   */
+  const [queuedSource, setQueuedSource] = useState<string | null>(null)
+  const openEditor = useCallback((id: string) => { setMessage(null); setSongId(id); setEditorNonce((value) => value + 1); setSettingsOpen(false); setQueuedSource(null) }, [])
   const opener = useProjectOpen(api, openEditor)
   const busy = createPending || opener.pending || leaving || migrating
-  const folderGate: FolderGate = api && !songId ? reportedGate : false
+  // StartScreen을 그리는 조건(view.showSongs && api && !songId)과 같을 때만 폴더 단계를 본다 — 시작 화면이 안 보이는데 'loading'에 갇히지 않게.
+  const startVisible = view.showSongs && Boolean(api) && !songId
+  const folderGate: FolderGate = startVisible ? reportedGate : false
   /** 핸들러(오래된 클로저일 수 있음)에서 쓰는 지금의 폴더 단계. */
-  const gateNow = (): FolderGate => api && !songId ? reportedGateRef.current : false
-  // 판정 중 끌어다 놓은 음원. 판정이 끝나(폴더를 정한 뒤 포함) 시작 화면이 풀리면 그 음원으로 새 프로젝트를 만든다.
-  const [queuedSource, setQueuedSource] = useState<string | null>(null)
+  const gateNow = (): FolderGate => startVisible ? reportedGateRef.current : false
   // 처리 엔진 준비 전이나 다른 요청 중에 들어온 열기 요청(Finder·시작 인자)은 순서대로 보관했다가 연다.
   const [queuedOpens, setQueuedOpens] = useState<readonly string[]>([])
   useEffect(() => {
@@ -307,12 +314,12 @@ export default function App() {
     requestOpenRef.current(nextQueued)
   }, [nextQueued])
   // 판정 결과가 폴더 정하기면, 판정 중에 보관한 것이 있을 때 한 번 알린다(판정 중에는 조용히 보관만 했으므로).
-  const hasQueued = queuedOpens.length > 0 || queuedSource !== null
+  const queuedNotice = queuedOpens.length > 0 ? FOLDER_SETUP_QUEUED : queuedSource !== null ? FOLDER_SETUP_RESUME : null
   const previousGate = useRef<FolderGate>(folderGate)
   useEffect(() => {
-    if (previousGate.current === 'loading' && folderGate === 'setup' && hasQueued) showNotice(FOLDER_SETUP_QUEUED)
+    if (previousGate.current === 'loading' && folderGate === 'setup' && queuedNotice) showNotice(queuedNotice)
     previousGate.current = folderGate
-  }, [folderGate, hasQueued])
+  }, [folderGate, queuedNotice])
   // 시작 화면에서만 만든다(편집기가 열려 있으면 떠나기 확인 없이 바꾸지 않도록 시작 화면으로 돌아올 때까지 둔다).
   const nextSource = api && !busy && !songId && !folderGate && queuedOpens.length === 0 ? queuedSource : null
   const createRef = useRef(create)
