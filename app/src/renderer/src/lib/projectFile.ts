@@ -32,3 +32,8 @@ export function addRecentProject(path: string): Promise<void> {
 export function proceedClose(): Promise<void> {
   return window.thebooth.proceedClose()
 }
+
+/** close-request를 받고 사용자가 취소를 고르면 부른다. */
+export function cancelClose(): Promise<void> {
+  return window.thebooth.cancelClose()
+}

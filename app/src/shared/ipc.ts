@@ -23,13 +23,20 @@ export interface OpenFileOptions {
   filters: FileFilter[]
 }
 
-/** 파일 메뉴(단축키 포함)에서 렌더러로 보내는 명령. */
+/**
+ * 파일 메뉴(단축키 포함)에서 렌더러로 보내는 명령.
+ * 'close'(Cmd/Ctrl+W)는 창 닫기가 아니라 프로젝트 닫기다. 열린 프로젝트가 없을 때 창을 닫을지는 렌더러가 정한다.
+ */
 export type ProjectMenuCommand = 'new' | 'open' | 'save' | 'save-as' | 'close'
 /** 'close'는 창 닫기, 'quit'은 앱 종료(Cmd+Q 등). */
 export type CloseReason = 'close' | 'quit'
 export type ProjectCommand =
   | { type: ProjectMenuCommand }
-  /** 저장 안 된 변경이 있어 닫기·종료를 멈췄다. 확인 후 proceedClose()를 부르면 닫힌다. 취소면 아무것도 부르지 않는다. */
+  /**
+   * 저장 안 된 변경이 있어 닫기·종료를 멈췄다. 확인 후 저장(또는 저장 안 함)이면 proceedClose(), 취소면 cancelClose()를 부른다.
+   * 저장 완료로 dirty:false를 먼저 알려도 proceedClose()하면 닫힌다. 답을 기다리는 중에 닫기·종료가 다시 들어오면
+   * 렌더러에 다시 보내지 않고 메인이 네이티브 확인 창을 띄운다(렌더러가 멈춰도 닫을 수 있게). 닫기 대기 중 종료가 오면 종료로 올린다.
+   */
   | { type: 'close-request'; reason: CloseReason }
   /** 시작 인자·Finder 등에서 .booth 파일 열기를 요청했다. */
   | { type: 'open-path'; path: string }
@@ -75,6 +82,8 @@ export interface TheboothApi {
   addRecentProject(path: string): Promise<void>
   /** close-request를 받은 뒤 닫기(또는 종료)를 진행한다. */
   proceedClose(): Promise<void>
+  /** close-request를 받은 뒤 사용자가 취소했다. 기다리던 요청을 비운다. */
+  cancelClose(): Promise<void>
   onProjectCommand(callback: (command: ProjectCommand) => void): () => void
   /** 명령 구독 준비가 끝났음을 알린다. 그 전에 온 열기 요청이 이때 전달된다. */
   projectReady(): Promise<void>

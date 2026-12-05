@@ -19,6 +19,7 @@ async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
   const quit = vi.fn()
   const trashItem = vi.fn(async () => {})
   const showOpenDialog = vi.fn(async () => ({ canceled: false, filePaths: ['/tmp/output'] }))
+  const showMessageBox = vi.fn(async () => ({ response: 1, checkboxChecked: false }))
   let runtimeState: RuntimeState = { status: 'ready', variant: 'default' }
   let finishReady: () => void = () => {}
   const ready = options.quitBeforeReady ? new Promise<void>((resolve) => { finishReady = resolve }) : Promise.resolve()
@@ -43,9 +44,10 @@ async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
 
   class FakeWindow {
     windowListeners = new Map<string, (event: QuitEvent) => void>()
+    contentsListeners = new Map<string, () => void>()
     webContents = {
       mainFrame: { url: 'app://thebooth/index.html' },
-      on: vi.fn(), setWindowOpenHandler: vi.fn(),
+      on: (event: string, listener: () => void) => { this.contentsListeners.set(event, listener) }, setWindowOpenHandler: vi.fn(),
       send: (channel: string, state: unknown) => { messages.push({ channel, state }) }
     }
     on(event: string, listener: (event: QuitEvent) => void) { this.windowListeners.set(event, listener) }
@@ -53,6 +55,9 @@ async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
     setTitle = vi.fn()
     setDocumentEdited = vi.fn()
     setRepresentedFilename = vi.fn()
+    isMinimized() { return false }
+    restore = vi.fn()
+    focus = vi.fn()
     isDestroyed() { return false }
     async loadURL() {}
   }
@@ -68,7 +73,7 @@ async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
-    dialog: { showOpenDialog }, net: {}, shell: { trashItem }
+    dialog: { showOpenDialog, showMessageBox }, net: {}, shell: { trashItem }
   }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
@@ -87,7 +92,7 @@ async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showOpenDialog, trashItem, window, listeners }
+  return { beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, trashItem, window, listeners }
 }
 
 afterEach(() => {
@@ -253,6 +258,69 @@ describe('저장 안 된 변경이 있을 때 창 닫기·종료 가로채기', 
     expect(runtimeCancel).toHaveBeenCalledOnce()
   })
 
+  it('저장 완료로 dirty:false가 진행 IPC보다 먼저 와도 창을 닫는다', async () => {
+    const { call, close, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    await call('project:window', { path: '/tmp/a.booth', title: null, dirty: false })
+    await call('project:close-proceed')
+    expect(window.close).toHaveBeenCalledOnce()
+  })
+
+  it('취소 IPC 뒤 다시 닫으면 네이티브 창이 아니라 렌더러에 다시 묻는다', async () => {
+    const { call, close, commands, showMessageBox, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    await call('project:close-cancel')
+    await call('project:close-proceed')
+    expect(window.close).not.toHaveBeenCalled()
+    const again = { preventDefault: vi.fn() }
+    close(again)
+    expect(again.preventDefault).toHaveBeenCalledOnce()
+    expect(commands()).toEqual([{ type: 'close-request', reason: 'close' }, { type: 'close-request', reason: 'close' }])
+    expect(showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('답을 기다리는 중 다시 닫으면 네이티브 확인 창을 띄우고, 취소면 그대로, 닫기면 닫는다', async () => {
+    const { call, close, commands, showMessageBox, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    const second = { preventDefault: vi.fn() }
+    close(second)
+    expect(second.preventDefault).toHaveBeenCalledOnce()
+    await vi.waitFor(() => { expect(showMessageBox).toHaveBeenCalledOnce() })
+    expect(showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ buttons: ['닫기', '취소'], defaultId: 1, cancelId: 1 }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(window.close).not.toHaveBeenCalled()
+    showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
+    close({ preventDefault: vi.fn() })
+    await vi.waitFor(() => { expect(window.close).toHaveBeenCalledOnce() })
+    expect(commands()).toEqual([{ type: 'close-request', reason: 'close' }])
+  })
+
+  it('닫기 확인을 기다리는 중 종료가 오면 네이티브 확인 후 종료한다', async () => {
+    const { beforeQuit, call, close, quit, runtimeCancel, showMessageBox, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
+    beforeQuit({ preventDefault: vi.fn() })
+    expect(runtimeCancel).not.toHaveBeenCalled()
+    await vi.waitFor(() => { expect(quit).toHaveBeenCalledOnce() })
+    expect(window.close).not.toHaveBeenCalled()
+  })
+
+  it('렌더러가 다시 읽히면 dirty와 기다리던 요청을 비워 닫기를 막지 않는다', async () => {
+    const { call, close, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    window.contentsListeners.get('did-start-loading')?.()
+    await call('project:close-proceed')
+    expect(window.close).not.toHaveBeenCalled()
+    const after = { preventDefault: vi.fn() }
+    close(after)
+    expect(after.preventDefault).not.toHaveBeenCalled()
+  })
+
   it('요청 없이 온 진행 IPC는 아무것도 하지 않고, 창 상태 값을 검사한다', async () => {
     const { call, quit, window } = await setup()
     await call('project:close-proceed')
@@ -278,5 +346,32 @@ describe('외부 .booth 열기 요청', () => {
     expect(opened().map((message) => message.state)).toEqual([{ type: 'open-path', path: '/tmp/a.booth' }])
     openFile({ preventDefault: vi.fn() }, '/tmp/b.booth')
     expect(opened().at(-1)?.state).toEqual({ type: 'open-path', path: '/tmp/b.booth' })
+  })
+})
+
+describe('외부 .booth 열기 요청 — 두 번째 인스턴스·다시 읽기', () => {
+  it('second-instance는 첫 인자를 빼고 workingDirectory 기준으로 절대 경로를 만든다', async () => {
+    const { event, handlers, listeners, messages } = await createHarness()
+    const secondInstance = listeners.get('second-instance') as unknown as ((event: QuitEvent, argv: string[], cwd: string) => void) | undefined
+    const ready = handlers.get('project:ready')
+    if (!secondInstance || !ready) throw new Error('두 번째 인스턴스 핸들러가 없습니다.')
+    await ready(event)
+    secondInstance({ preventDefault: vi.fn() }, ['/work/first.booth', 'rel.booth', '--flag', '/abs/b.booth'], '/work')
+    const opened = messages.filter((message) => message.channel === 'project:command').map((message) => message.state)
+    expect(opened).toEqual([{ type: 'open-path', path: '/work/rel.booth' }, { type: 'open-path', path: '/abs/b.booth' }])
+  })
+
+  it('렌더러가 다시 읽히면(did-start-loading) 열기 요청을 다시 보관한다', async () => {
+    const { event, handlers, listeners, messages, window } = await createHarness()
+    const openFile = listeners.get('open-file') as unknown as ((event: QuitEvent, path: string) => void) | undefined
+    const ready = handlers.get('project:ready')
+    if (!openFile || !ready) throw new Error('열기 요청 핸들러가 없습니다.')
+    const opened = () => messages.filter((message) => message.channel === 'project:command')
+    await ready(event)
+    window.contentsListeners.get('did-start-loading')?.()
+    openFile({ preventDefault: vi.fn() }, '/tmp/c.booth')
+    expect(opened()).toEqual([])
+    await ready(event)
+    expect(opened().map((message) => message.state)).toEqual([{ type: 'open-path', path: '/tmp/c.booth' }])
   })
 })

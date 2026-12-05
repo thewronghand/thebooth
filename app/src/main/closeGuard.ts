@@ -1,11 +1,20 @@
 import type { CloseReason } from '@shared/ipc'
 
+/** intercept 결과: 통과 / 렌더러에 확인 요청(close-request) / 메인이 네이티브 확인 창을 띄움. */
+export type CloseDecision =
+  | { action: 'allow' }
+  | { action: 'ask-renderer'; reason: CloseReason }
+  | { action: 'ask-native'; reason: CloseReason }
+
 /**
  * 저장 안 된 변경이 있을 때 창 닫기·앱 종료를 가로채는 상태 기계.
- * - dirty가 아니면 닫기·종료를 그대로 통과시킨다.
- * - dirty면 막고(intercept가 이유를 돌려줌) 렌더러의 확인을 기다린다. 마지막 요청의 이유가 남는다.
- * - 렌더러가 proceed를 부르면 그 뒤로는 모두 통과시키고, 기다리던 이유(닫기/종료)를 돌려준다.
- * 렌더러가 '취소'를 고르면 아무것도 부르지 않는다. 다음 닫기 시도 때 다시 묻는다.
+ * - dirty가 아니거나 이미 진행을 허용했으면 통과시킨다.
+ * - dirty고 기다리는 요청이 없으면 막고 렌더러에 확인을 맡긴다(ask-renderer).
+ * - 렌더러 확인을 기다리는 중에 닫기·종료가 다시 들어오면 렌더러에 다시 보내지 않고 메인이 네이티브 확인 창을 띄운다(ask-native).
+ *   렌더러가 멈췄어도 닫을 수 있게 하기 위함이다. 이유가 다르면 종료(quit)로 올린다(닫기 대기 중 종료 요청 → 종료).
+ * - pending은 proceed(진행)·cancel(취소)·intercept에서만 바뀐다. setDirty(false)는 pending을 지우지 않는다
+ *   (저장 완료로 dirty:false가 proceed보다 먼저 와도 "저장 후 닫기"가 동작해야 하므로).
+ * - reset은 렌더러가 다시 읽힐 때 부른다(렌더러 상태가 사라졌으므로 dirty·pending 모두 비운다).
  */
 export class CloseGuard {
   private dirty = false
@@ -14,14 +23,21 @@ export class CloseGuard {
 
   setDirty(dirty: boolean): void {
     this.dirty = dirty
-    if (!dirty) this.pending = null
   }
 
-  /** 막아야 하면 렌더러에 보낼 이유를, 통과시키면 null을 돌려준다. */
-  intercept(reason: CloseReason): CloseReason | null {
-    if (this.allowed || !this.dirty) return null
-    this.pending = reason
-    return reason
+  reset(): void {
+    this.dirty = false
+    this.pending = null
+  }
+
+  intercept(reason: CloseReason): CloseDecision {
+    if (this.allowed || !this.dirty) return { action: 'allow' }
+    if (this.pending === null) {
+      this.pending = reason
+      return { action: 'ask-renderer', reason }
+    }
+    if (reason === 'quit') this.pending = 'quit'
+    return { action: 'ask-native', reason: this.pending }
   }
 
   /** 기다리던 닫기·종료가 있으면 허용 상태로 바꾸고 그 이유를 돌려준다. 없으면 아무것도 하지 않는다. */
@@ -31,5 +47,10 @@ export class CloseGuard {
     this.pending = null
     this.allowed = true
     return reason
+  }
+
+  /** 렌더러가 '취소'를 골랐다. 기다리던 요청을 비운다. 다음 닫기 시도 때 다시 묻는다. */
+  cancel(): void {
+    this.pending = null
   }
 }

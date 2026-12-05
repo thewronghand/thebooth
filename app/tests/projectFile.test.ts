@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MenuItemConstructorOptions } from 'electron'
 import { appMenuTemplate } from '@main/appMenu'
 import { CloseGuard } from '@main/closeGuard'
-import { boothPathsFromArgv, ensureBoothExtension, isProjectWindowState, OpenRequestQueue, sanitizeFileName, windowTitle } from '@main/projectFile'
+import { boothPathsFromArgv, ensureBoothExtension, isProjectWindowState, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from '@main/projectFile'
 import type { ProjectMenuCommand } from '@shared/ipc'
 
 describe('.booth 파일 이름', () => {
@@ -41,33 +41,59 @@ describe('창 제목', () => {
 })
 
 describe('닫기 가로채기 상태 기계', () => {
+  const allow = { action: 'allow' }
   it('dirty가 아니면 통과시킨다', () => {
     const guard = new CloseGuard()
-    expect(guard.intercept('close')).toBeNull()
-    expect(guard.intercept('quit')).toBeNull()
+    expect(guard.intercept('close')).toEqual(allow)
+    expect(guard.intercept('quit')).toEqual(allow)
   })
-  it('dirty면 막고, 진행하면 마지막 요청 이유를 돌려준 뒤 통과시킨다', () => {
+  it('dirty면 처음엔 렌더러에 묻고, 진행하면 이유를 돌려준 뒤 통과시킨다', () => {
     const guard = new CloseGuard()
     guard.setDirty(true)
-    expect(guard.intercept('close')).toBe('close')
-    expect(guard.intercept('quit')).toBe('quit')
-    expect(guard.proceed()).toBe('quit')
-    expect(guard.intercept('close')).toBeNull()
+    expect(guard.intercept('close')).toEqual({ action: 'ask-renderer', reason: 'close' })
+    expect(guard.proceed()).toBe('close')
+    expect(guard.intercept('quit')).toEqual(allow)
   })
-  it('요청 없는 진행은 무시하고, 취소(무응답) 뒤에는 다시 묻는다', () => {
+  it('답을 기다리는 중 다시 시도하면 네이티브 확인으로 넘기고, 닫기 대기 중 종료면 종료로 올린다', () => {
+    const guard = new CloseGuard()
+    guard.setDirty(true)
+    expect(guard.intercept('close')).toEqual({ action: 'ask-renderer', reason: 'close' })
+    expect(guard.intercept('close')).toEqual({ action: 'ask-native', reason: 'close' })
+    expect(guard.intercept('quit')).toEqual({ action: 'ask-native', reason: 'quit' })
+    expect(guard.intercept('close')).toEqual({ action: 'ask-native', reason: 'quit' })
+    expect(guard.proceed()).toBe('quit')
+  })
+  it('요청 없는 진행은 무시하고, 취소하면 요청을 비워 다음 시도 때 다시 렌더러에 묻는다', () => {
     const guard = new CloseGuard()
     guard.setDirty(true)
     expect(guard.proceed()).toBeNull()
-    expect(guard.intercept('close')).toBe('close')
-    expect(guard.intercept('close')).toBe('close')
+    guard.intercept('close')
+    guard.cancel()
+    expect(guard.proceed()).toBeNull()
+    expect(guard.intercept('close')).toEqual({ action: 'ask-renderer', reason: 'close' })
   })
-  it('저장해서 dirty가 풀리면 기다리던 요청을 지운다', () => {
+  it('저장 후 dirty:false가 진행보다 먼저 와도 진행하면 닫는다', () => {
+    const guard = new CloseGuard()
+    guard.setDirty(true)
+    guard.intercept('quit')
+    guard.setDirty(false)
+    expect(guard.proceed()).toBe('quit')
+  })
+  it('렌더러가 다시 읽히면(reset) dirty와 기다리던 요청을 모두 비운다', () => {
     const guard = new CloseGuard()
     guard.setDirty(true)
     guard.intercept('close')
-    guard.setDirty(false)
+    guard.reset()
     expect(guard.proceed()).toBeNull()
-    expect(guard.intercept('close')).toBeNull()
+    expect(guard.intercept('close')).toEqual(allow)
+  })
+})
+
+describe('덮어쓰기 확인 판단', () => {
+  it('메인이 확장자를 덧붙여 경로가 바뀌었고 그 파일이 있을 때만 확인한다', () => {
+    expect(needsOverwriteConfirm('/a/노래', '/a/노래.booth', true)).toBe(true)
+    expect(needsOverwriteConfirm('/a/노래', '/a/노래.booth', false)).toBe(false)
+    expect(needsOverwriteConfirm('/a/노래.booth', '/a/노래.booth', true)).toBe(false)
   })
 })
 
@@ -85,9 +111,9 @@ describe('열기 요청 보관', () => {
 })
 
 describe('파일 메뉴', () => {
-  function fileItems(platform: NodeJS.Platform) {
+  function fileItems(platform: NodeJS.Platform, packaged = true) {
     const sent: ProjectMenuCommand[] = []
-    const template = appMenuTemplate(platform, (command) => sent.push(command))
+    const template = appMenuTemplate(platform, packaged, (command) => sent.push(command))
     const file = template.find((item) => item.label === '파일')
     const items = (file?.submenu ?? []) as MenuItemConstructorOptions[]
     return { template, items, sent }
@@ -108,6 +134,15 @@ describe('파일 메뉴', () => {
     expect(win.template.some((item) => item.role === 'appMenu')).toBe(false)
     expect(win.items.at(-1)).toEqual({ role: 'quit' })
     const windowMenu = win.template.find((item) => item.role === 'window')
-    expect((windowMenu?.submenu as MenuItemConstructorOptions[]).some((item) => item.role === 'close')).toBe(false)
+    const winRoles = (windowMenu?.submenu as MenuItemConstructorOptions[]).map((item) => item.role)
+    expect(winRoles).toEqual(['minimize'])
+  })
+  it('보기 메뉴: 배포 빌드는 새로고침·개발자 도구를 빼고, 개발 빌드는 유지한다', () => {
+    const viewRoles = (packaged: boolean) => {
+      const view = fileItems('darwin', packaged).template.find((item) => item.label === '보기')
+      return (view?.submenu as MenuItemConstructorOptions[]).map((item) => item.role).filter(Boolean)
+    }
+    expect(viewRoles(true)).toEqual(['resetZoom', 'zoomIn', 'zoomOut', 'togglefullscreen'])
+    expect(viewRoles(false)).toEqual(['reload', 'forceReload', 'toggleDevTools', 'resetZoom', 'zoomIn', 'zoomOut', 'togglefullscreen'])
   })
 })

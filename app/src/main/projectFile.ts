@@ -36,6 +36,11 @@ export function windowTitle(state: ProjectWindowState | null): string {
   return `${name}${state.dirty ? ' •' : ''} - thebooth`
 }
 
+/** 대화상자가 고른 경로에 메인이 .booth를 덧붙였고 그 파일이 이미 있으면 덮어쓰기 확인이 필요하다(대화상자의 확인은 원래 이름에만 걸렸다). */
+export function needsOverwriteConfirm(chosen: string, final: string, finalExists: boolean): boolean {
+  return chosen !== final && finalExists
+}
+
 export function isProjectWindowState(value: unknown): value is ProjectWindowState {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   return 'path' in value && (value.path === null || (typeof value.path === 'string' && isAbsolute(value.path))) &&

@@ -31,6 +31,7 @@ const api: TheboothApi = {
   setProjectWindow: (state) => ipcRenderer.invoke('project:window', state),
   addRecentProject: (path) => ipcRenderer.invoke('project:add-recent', path),
   proceedClose: () => ipcRenderer.invoke('project:close-proceed'),
+  cancelClose: () => ipcRenderer.invoke('project:close-cancel'),
   onProjectCommand(callback) {
     const listener = (_event: Electron.IpcRendererEvent, command: ProjectCommand) => callback(command)
     ipcRenderer.on('project:command', listener)
