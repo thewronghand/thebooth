@@ -5,6 +5,8 @@ export type CloseDecision =
   | { action: 'allow' }
   | { action: 'ask-renderer'; reason: CloseReason }
   | { action: 'ask-native'; reason: CloseReason }
+  /** 이전 곡을 옮기는 중이다. 메인이 "옮기는 중" 네이티브 확인 창을 띄운다(렌더러를 거치지 않는다). */
+  | { action: 'ask-busy'; reason: CloseReason }
 
 /**
  * 저장 안 된 변경이 있을 때 창 닫기·앱 종료를 가로채는 상태 기계.
@@ -14,10 +16,13 @@ export type CloseDecision =
  *   렌더러가 멈췄어도 닫을 수 있게 하기 위함이다. 이유가 다르면 종료(quit)로 올린다(닫기 대기 중 종료 요청 → 종료).
  * - pending은 proceed(진행)·cancel(취소)·intercept에서만 바뀐다. setDirty(false)는 pending을 지우지 않는다
  *   (저장 완료로 dirty:false가 proceed보다 먼저 와도 "저장 후 닫기"가 동작해야 하므로).
- * - reset은 렌더러가 다시 읽힐 때 부른다(렌더러 상태가 사라졌으므로 dirty·pending 모두 비운다).
+ * - busy(이전 곡 옮기는 중)면 dirty보다 먼저 ask-busy로 막는다. 메인이 바로 확인 창을 띄우고, 닫기면 proceed, 취소면 cancel한다.
+ *   창 표시(제목·•)와는 무관하다.
+ * - reset은 렌더러가 다시 읽힐 때 부른다(렌더러 상태가 사라졌으므로 dirty·busy·pending 모두 비운다).
  */
 export class CloseGuard {
   private dirty = false
+  private busy = false
   private allowed = false
   private pending: CloseReason | null = null
 
@@ -25,13 +30,24 @@ export class CloseGuard {
     this.dirty = dirty
   }
 
+  setBusy(busy: boolean): void {
+    this.busy = busy
+  }
+
   reset(): void {
     this.dirty = false
+    this.busy = false
     this.pending = null
   }
 
   intercept(reason: CloseReason): CloseDecision {
-    if (this.allowed || !this.dirty) return { action: 'allow' }
+    if (this.allowed) return { action: 'allow' }
+    if (this.busy) {
+      // 확인 창이 떠 있는 중에 종료 요청이 오면 종료로 올린다.
+      this.pending = this.pending === 'quit' || reason === 'quit' ? 'quit' : reason
+      return { action: 'ask-busy', reason: this.pending }
+    }
+    if (!this.dirty) return { action: 'allow' }
     if (this.pending === null) {
       this.pending = reason
       return { action: 'ask-renderer', reason }

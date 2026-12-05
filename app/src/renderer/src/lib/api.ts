@@ -130,8 +130,11 @@ export interface JobSnapshot {
 
 /** 시작 화면 최근 목록 항목(/projects/recent). opened_at은 마지막으로 열거나 저장한 시각이다. */
 export interface RecentProject { path: string; title: string; artist: string | null; opened_at: string; exists: boolean }
-/** 프로젝트 파일이 생기기 전 보관함에 만든 곡(/projects/legacy). */
-export interface LegacySong extends SongSummary { artist?: string | null }
+/**
+ * 프로젝트 파일이 생기기 전 보관함에 만든 곡(/projects/legacy). 읽을 수 없는 곡은 빠지고,
+ * 진행 중 작업은 채우지 않아 job은 늘 null이다(작업 중이면 옮기기·삭제 요청이 409로 거절된다).
+ */
+export type LegacySong = Omit<SongSummary, 'job' | 'unreadable'> & { artist: string | null; job: null; unreadable: false }
 export interface OpenProjectOptions { relink?: string; on_conflict?: 'keep_workspace' | 'use_file' }
 export interface OpenProjectResult { song: Song; recovered: boolean; restored: boolean }
 

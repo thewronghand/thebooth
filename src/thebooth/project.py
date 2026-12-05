@@ -520,32 +520,64 @@ def _restore(
 
 
 def export_legacy(lib: Library, song_id: str, directory: Path) -> Path:
-    """예전 보관함 곡을 프로젝트 파일로 꺼낸다. 원곡 사본도 파일 옆에 둔다."""
+    """예전 보관함 곡을 프로젝트 파일로 꺼낸다. 원곡 사본도 파일 옆에 둔다.
+
+    모두 성공해야 곡 기록(project 링크·origin_path)을 바꾼다. 중간에 실패하면 곡 기록은
+    그대로이고(이전 곡 목록에 남는다), 이번 시도에서 만든 원곡 사본·임시 파일·.booth는 지운다.
+    이미 있던 파일은 건드리지 않는다.
+    """
     if not directory.is_absolute() or not directory.is_dir():
         raise ValueError("저장할 폴더가 없습니다.")
     with lib.lock:
-        song = _ensure_link(lib, lib.read(song_id))
+        song = lib.read(song_id)
     base = _available_base(directory, song)
-    target = directory / (base + SUFFIX)
-    if song.source is not None:
-        origin = lib.folder(song.id) / song.source.filename
-        suffix = Path(song.source.original_name).suffix or Path(song.source.filename).suffix
-        copy = directory / f"{base} 원곡{suffix.lower()}"
-        fd, tmp_name = tempfile.mkstemp(prefix=".booth-", dir=directory)
-        os.close(fd)
-        try:
-            shutil.copyfile(origin, tmp_name)
-            if cache.file_sha256(Path(tmp_name)) != song.source.sha256:
-                raise ValueError("보관된 원곡이 변경되어 옮길 수 없습니다.")
-            os.replace(tmp_name, copy)
-        finally:
-            Path(tmp_name).unlink(missing_ok=True)
+    target = check_path(directory / (base + SUFFIX))
+    created: list[Path] = []
+    try:
+        if song.source is not None:
+            origin = lib.folder(song.id) / song.source.filename
+            suffix = Path(song.source.original_name).suffix or Path(song.source.filename).suffix
+            copy = directory / f"{base} 원곡{suffix.lower()}"
+            fd, tmp_name = tempfile.mkstemp(prefix=".booth-", dir=directory)
+            os.close(fd)
+            try:
+                shutil.copyfile(origin, tmp_name)
+                if cache.file_sha256(Path(tmp_name)) != song.source.sha256:
+                    raise ValueError("보관된 원곡이 변경되어 옮길 수 없습니다.")
+                if copy.exists():
+                    raise ValueError("원곡 사본을 둘 이름이 이미 있습니다. 다시 시도해 주세요.")
+                os.replace(tmp_name, copy)
+                created.append(copy)
+            finally:
+                Path(tmp_name).unlink(missing_ok=True)
         with lib.lock:
-            song = lib.read(song_id)
-            assert song.source is not None
-            song.source.origin_path = str(copy)
-            lib.save(song)
-    save(lib, song_id, target)
+            # 복사하는 동안 바뀐 기록(제목 등)을 반영하되 원곡이 바뀌었으면 멈춘다.
+            current = lib.read(song_id)
+            if (current.source is None) != (song.source is None) or (
+                current.source is not None
+                and song.source is not None
+                and current.source.sha256 != song.source.sha256
+            ):
+                raise ValueError("옮기는 중에 원곡이 바뀌었습니다. 다시 시도해 주세요.")
+            if current.source is not None:
+                current.source.origin_path = str(created[0])
+            link = current.project
+            if link is None or (link.path is not None and Path(link.path) != target):
+                link = ProjectLink(id=uuid.uuid4().hex)
+            current.project = ProjectLink(id=link.id)
+            payload = _payload(lib, current)
+            digest = _digest(payload)
+            payload["saved_at"] = datetime.now(UTC).isoformat()
+            if target.exists():
+                raise ValueError("프로젝트 파일 이름이 이미 있습니다. 다시 시도해 주세요.")
+            _write_json(target, json.dumps(payload, ensure_ascii=False, indent=2))
+            created.append(target)
+            current.project = ProjectLink(id=link.id, path=str(target), saved_digest=digest)
+            lib.save(current)
+    except BaseException:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
     return target
 
 

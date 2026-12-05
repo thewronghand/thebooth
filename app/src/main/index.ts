@@ -54,6 +54,7 @@ function guardClose(reason: CloseReason): boolean {
   const decision = closeGuard.intercept(reason)
   if (decision.action === 'allow') return false
   if (decision.action === 'ask-renderer') sendProjectCommand({ type: 'close-request', reason: decision.reason })
+  else if (decision.action === 'ask-busy') void confirmCloseWhileMigrating()
   else void confirmCloseNatively()
   return true
 }
@@ -67,6 +68,21 @@ async function confirmCloseNatively(): Promise<void> {
     })
     // 창이 떠 있는 동안 종료 요청이 오면 가드가 이유를 quit로 올려 두므로 proceed가 최신 이유를 돌려준다.
     if (response === 0) performClose(closeGuard.proceed())
+  } finally {
+    nativeCloseConfirmOpen = false
+  }
+}
+
+/** 이전 곡을 옮기는 중 창 닫기·종료: 닫으면 남은 곡은 옮겨지지 않는다고 묻는다(기본 취소). */
+async function confirmCloseWhileMigrating(): Promise<void> {
+  if (nativeCloseConfirmOpen || !mainWindow || mainWindow.isDestroyed()) return
+  nativeCloseConfirmOpen = true
+  try {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'warning', message: '이전 곡을 옮기는 중이에요. 지금 닫으면 남은 곡은 옮겨지지 않아요.', buttons: ['닫기', '취소'], defaultId: 1, cancelId: 1
+    })
+    if (response === 0) performClose(closeGuard.proceed())
+    else closeGuard.cancel()
   } finally {
     nativeCloseConfirmOpen = false
   }
@@ -243,6 +259,12 @@ function registerIpc(): void {
     }
     if (!info.isDirectory()) throw new Error('저장할 폴더가 없습니다.')
     return path
+  })
+  // 이전 곡을 옮기는 중인지. 그동안 창 닫기·앱 종료를 가로챈다(closeGuard busy). 창 제목에는 영향이 없다.
+  ipcMain.handle('app:migrating', (event, running: unknown): void => {
+    assertRenderer(event)
+    if (typeof running !== 'boolean') throw new Error('옮기기 상태가 올바르지 않습니다.')
+    closeGuard.setBusy(running)
   })
   ipcMain.handle('project:window', (event, state: unknown): void => {
     assertRenderer(event)

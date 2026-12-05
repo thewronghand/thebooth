@@ -65,9 +65,12 @@ export function createLeaveGuards() {
      * 먼저 포커스 중인 입력란을 반영(settle)한 뒤, 등록된 확인을 차례로 묻고, 모두 승인하면 last(있으면)를 묻는다.
      * 모두 승인하면 onLeave를 부르고 true. 아니면 처음 거절한 결정(false 또는 blocked)을 돌려준다.
      * 입력란을 먼저 반영해야 그 편집으로 생긴 저장 안 된 변경을 last(프로젝트 저장 확인)가 보고 묻는다.
+     * 입력란 반영이 실패하면(빈 제목·서버 오류 등) 떠나면 그 입력값이 사라지므로 blocked로 막는다.
+     * 창 닫기 경로면 App이 cancelClose로 이어 창이 남는다(다시 닫기를 시도하면 메인이 네이티브 확인으로 강제 닫기를 묻는다).
      */
     async confirm(last?: (reason: LeaveReason) => Promise<LeaveDecision>, reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
-      await settle()
+      const unsettled = await settle()
+      if (unsettled.length > 0) return { blocked: `${unsettled.join(' ')} 입력란을 확인한 뒤 다시 시도해 주세요.` }
       const current = [...guards]
       for (const guard of current) {
         const decision = await guard.ask(reason)

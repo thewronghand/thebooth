@@ -92,6 +92,11 @@ export interface TheboothApi {
    * 쓸 수 있는 폴더 경로를 돌려준다.
    */
   prepareProjectFolder(path: string): Promise<string>
+  /**
+   * 이전 곡을 옮기는 중인지 알린다. true인 동안 메인은 창 닫기·앱 종료를 가로채 네이티브 확인을 띄운다.
+   * 창 제목·문서 편집 표시는 바꾸지 않는다.
+   */
+  setMigrating(running: boolean): Promise<void>
   /** 창 제목·저장 안 됨 표시를 갱신하고 닫기 가로채기의 dirty 상태를 맞춘다. */
   setProjectWindow(state: ProjectWindowState | null): Promise<void>
   /** Dock·점프 목록 최근 항목에 등록한다. 앱 안 최근 목록(recent.json)은 사이드카가 정본이다. */

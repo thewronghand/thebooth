@@ -214,6 +214,120 @@ def test_export_legacy_song(tmp_path: Path) -> None:
     assert project.export_legacy(lib, song.id, out) == out / "옛 곡 (2).booth"
 
 
+def _legacy_song(tmp_path: Path) -> str:
+    """프로젝트 링크·원곡 위치가 없는 예전 보관함 곡을 만든다."""
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path), "옛 곡")
+    folder = lib.folder(song.id)
+    raw = json.loads((folder / "song.json").read_text(encoding="utf-8"))
+    raw.pop("project")
+    raw["source"].pop("origin_path")
+    (folder / "song.json").write_text(json.dumps(raw), encoding="utf-8")
+    return song.id
+
+
+def _assert_still_legacy(client: Any, tmp_path: Path, song_id: str, out: Path) -> None:
+    legacy = client.get("/projects/legacy", headers=HEADERS).json()
+    assert [item["id"] for item in legacy] == [song_id]
+    song = make_library(tmp_path).read(song_id)
+    assert song.project is None
+    assert song.source is not None and song.source.origin_path is None
+    assert sorted(path.name for path in out.iterdir()) == []
+
+
+def _migrate(client: Any, song_id: str, out: Path) -> Any:
+    return client.post(
+        "/projects/migrate", headers=HEADERS, json={"song_id": song_id, "directory": str(out)}
+    )
+
+
+def test_migrate_copy_failure_keeps_legacy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    song_id = _legacy_song(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+
+    def broken(source: Any, target: Any) -> None:
+        Path(target).write_bytes(b"partial")
+        raise OSError("복사 실패")
+
+    with song_client(tmp_path) as client:
+        monkeypatch.setattr(project.shutil, "copyfile", broken)
+        assert _migrate(client, song_id, out).status_code == 400
+        _assert_still_legacy(client, tmp_path, song_id, out)
+        monkeypatch.undo()
+        # 다시 옮기면 번호 없는 이름으로 들어간다(고아 사본이 없다).
+        response = _migrate(client, song_id, out)
+        assert response.status_code == 200 and response.json()["path"] == str(out / "옛 곡.booth")
+        assert sorted(path.name for path in out.iterdir()) == ["옛 곡 원곡.wav", "옛 곡.booth"]
+        assert client.get("/projects/legacy", headers=HEADERS).json() == []
+
+
+def test_migrate_changed_source_keeps_legacy(tmp_path: Path) -> None:
+    song_id = _legacy_song(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    lib = make_library(tmp_path)
+    (lib.folder(song_id) / "source.wav").write_bytes(b"changed")
+    with song_client(tmp_path) as client:
+        response = _migrate(client, song_id, out)
+        assert response.status_code == 400 and "변경" in response.json()["error"]
+        _assert_still_legacy(client, tmp_path, song_id, out)
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX 권한 검사")
+def test_migrate_without_permission_keeps_legacy(tmp_path: Path) -> None:
+    song_id = _legacy_song(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    out.chmod(0o555)
+    try:
+        with song_client(tmp_path) as client:
+            assert _migrate(client, song_id, out).status_code == 400
+            _assert_still_legacy(client, tmp_path, song_id, out)
+    finally:
+        out.chmod(0o755)
+
+
+def test_migrate_save_failure_keeps_legacy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    song_id = _legacy_song(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    original = library.Library.save
+
+    def broken(self: library.Library, song: library.Song) -> None:
+        # .booth를 쓴 뒤 곡 기록에 저장 위치를 남기는 마지막 단계에서 실패한다.
+        if song.project is not None and song.project.path is not None:
+            raise OSError("기록 실패")
+        original(self, song)
+
+    with song_client(tmp_path) as client:
+        monkeypatch.setattr(library.Library, "save", broken)
+        assert _migrate(client, song_id, out).status_code == 400
+        monkeypatch.undo()
+        _assert_still_legacy(client, tmp_path, song_id, out)
+
+
+def test_migrate_booth_write_failure_keeps_existing_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    song_id = _legacy_song(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "다른 파일.txt").write_text("그대로", encoding="utf-8")
+
+    def broken(path: Path, value: str) -> None:
+        raise OSError("쓰기 실패")
+
+    with song_client(tmp_path) as client:
+        monkeypatch.setattr(project, "_write_json", broken)
+        assert _migrate(client, song_id, out).status_code == 400
+        monkeypatch.undo()
+        assert sorted(path.name for path in out.iterdir()) == ["다른 파일.txt"]
+        assert (out / "다른 파일.txt").read_text(encoding="utf-8") == "그대로"
+        (out / "다른 파일.txt").unlink()
+        _assert_still_legacy(client, tmp_path, song_id, out)
+
+
 def test_recent_list(tmp_path: Path) -> None:
     store = tmp_path / "recent.json"
     recent.touch(store, tmp_path / "a.booth", "A", None)

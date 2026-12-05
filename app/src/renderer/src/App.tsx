@@ -10,7 +10,7 @@ import { StartScreen } from '@/features/start/StartScreen'
 import { useProjectOpen } from '@/features/start/useProjectOpen'
 import { defaultTitle, isSourceFile } from '@/features/songs/songSetup'
 import { useProjectCommands } from '@/hooks/useProjectCommands'
-import { cancelClose, chooseProjectToOpen, closeWindow, isBoothFileName, proceedClose, syncProjectWindow } from '@/lib/projectFile'
+import { cancelClose, chooseProjectToOpen, closeWindow, isBoothFileName, proceedClose, syncMigrating, syncProjectWindow } from '@/lib/projectFile'
 import { RuntimePanel } from '@/features/prepare/RuntimePanel'
 import { appView, canRebuildRuntime, INITIAL_TAB, type Tab } from '@/features/prepare/appView'
 import { ApiError, createApi, errorMessage } from '@/lib/api'
@@ -115,10 +115,18 @@ export default function App() {
   const saveChoice = useChoice<'save' | 'discard'>()
   // 이전 곡 안내에서 "나중에"를 골랐는지. 이번 실행 동안만 기억한다(다음 실행 때 다시 안내).
   const [legacyDeferred, setLegacyDeferred] = useState(false)
-  // 이전 곡을 옮기는 중이면 시작 화면을 떠나는 동작(메뉴 명령·끌어다 놓기·환경 설정)을 막는다.
+  /**
+   * 이전 곡을 옮기는 중인지. 그동안 시작 화면을 떠나는 동작을 막는다.
+   * - 렌더러가 막고 안내: 메뉴 새로 만들기·열기·닫기(Cmd/Ctrl+W), 끌어다 놓기, 헤더 "환경 설정", 시작 화면 버튼(busy)
+   * - 렌더러가 미룸: 열기 요청(Finder·메뉴 최근 항목)은 대기열에 넣고 끝난 뒤 연다
+   * - 메인이 막음: 창 닫기·앱 종료(Cmd+Q)는 setMigrating으로 알린 closeGuard가 네이티브 확인 창으로 묻는다
+   */
   const [migrating, setMigrating] = useState(false)
   const migratingRef = useRef(false)
-  const changeMigrating = useCallback((running: boolean) => { migratingRef.current = running; setMigrating(running) }, [])
+  const changeMigrating = useCallback((running: boolean) => {
+    migratingRef.current = running; setMigrating(running)
+    void syncMigrating(running).catch(logRejection('옮기기 상태 알리기'))
+  }, [])
   const [message, setMessage] = useState<string | null>(null)
   const sidecar = useSidecar()
   const runtime = useRuntime()

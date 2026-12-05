@@ -57,3 +57,18 @@ export function defaultProjectFolder(): Promise<string> {
 export function prepareProjectFolder(path: string): Promise<string> {
   return window.thebooth.prepareProjectFolder(path)
 }
+
+/** 폴더 선택 대화상자(새 폴더 만들기 가능). 취소면 null. */
+export function chooseFolder(): Promise<string | null> {
+  return window.thebooth.openFolder()
+}
+
+/** 보관함에서 지운 곡 폴더를 휴지통으로 보낸다(삭제 API 성공 뒤에 부른다). */
+export function trashSongFolder(id: string): Promise<void> {
+  return window.thebooth.trashSong(id)
+}
+
+/** 이전 곡을 옮기는 중인지 메인에 알린다. 그동안 메인은 창 닫기·앱 종료를 네이티브 확인으로 가로챈다. */
+export function syncMigrating(running: boolean): Promise<void> {
+  return window.thebooth.setMigrating(running)
+}

@@ -116,7 +116,7 @@ it('옮기기는 폴더를 준비한 뒤 곡을 하나씩 순서대로 옮기고
   pending[0].resolve(); await settle()
   expect(pending.map((item) => item.id)).toEqual(['a', 'b'])
   expect(status()).toContain('옮기는 중 2/3 · 둘째 곡')
-  pending[1].reject(new ApiError(409, '작업 중에는 옮길 수 없습니다.', [], { error: '작업 중에는 옮길 수 없습니다.' })); await settle()
+  pending[1].reject(new ApiError(409, '작업이 끝난 뒤에 옮길 수 있습니다.', [], { error: '작업이 끝난 뒤에 옮길 수 있습니다.' })); await settle()
   expect(pending.map((item) => item.id)).toEqual(['a', 'b', 'c'])
   expect(props.onMigrated).not.toHaveBeenCalled()
   pending[2].reject(new ApiError(400, '저장할 폴더가 없습니다.', [], { error: '저장할 폴더가 없습니다.' })); await settle()
@@ -127,7 +127,7 @@ it('옮기기는 폴더를 준비한 뒤 곡을 하나씩 순서대로 옮기고
   const result = text(findElement(harness!.tree, (item) => item.props.role === 'status'))
   expect(result).toContain('1곡을 프로젝트 파일로 옮겼어요. 2곡은 옮기지 못했어요.')
   const failures = findElement(harness!.tree, (item) => item.type === 'ul' && item.props['aria-label'] === '옮기지 못한 곡')!
-  expect(text(failures)).toBe('둘째 곡: 작업 중에는 옮길 수 없습니다.셋째 곡: 저장할 폴더가 없습니다.')
+  expect(text(failures)).toBe('둘째 곡: 작업이 끝난 뒤에 옮길 수 있습니다.셋째 곡: 저장할 폴더가 없습니다.')
   // 남은 곡으로 안내가 바뀐다.
   expect(text(harness!.tree)).toContain('이전 버전의 곡 2개를')
 })
@@ -192,6 +192,33 @@ it('묶음의 삭제는 확인을 받고, 취소면 지우지 않고 승인하�
   click('삭제', rows()[0]); await settle()
   click('삭제', deleteDialog().props.footer as ReactNode); await settle()
   expect(text(harness!.tree)).toContain('곡은 목록에서 빠졌지만 휴지통에 보내지 못했습니다.')
+})
+
+it('삭제 확인·요청 중에는 열기·옮기기·모두 옮기기·위치 바꾸기를 막고, 끝나면 푼다', async () => {
+  props.deferred = true
+  let finishDelete!: () => void
+  api.deleteSong.mockImplementationOnce((id: string) => new Promise((resolve) => { finishDelete = () => { legacy = legacy.filter((song) => song.id !== id); resolve({ deleted_path: `/trash/${id}` }) } }))
+  await mount()
+  click('삭제', rows()[0]); await settle()
+  const lockedNow = () => {
+    for (const label of ['열기', '옮기기', '삭제']) expect(button(label, rows()[1]).props.disabled).toBe(true)
+    expect(button('모두 옮기기').props.disabled).toBe(true)
+    expect(button('위치 바꾸기').props.disabled).toBe(true)
+  }
+  lockedNow()
+  // 막힌 버튼의 동작을 직접 불러도 옮기지 않는다.
+  click('모두 옮기기'); click('옮기기', rows()[1]); await settle()
+  expect(api.migrateSong).not.toHaveBeenCalled()
+  click('삭제', deleteDialog().props.footer as ReactNode); await settle()
+  lockedNow()
+  click('모두 옮기기'); await settle()
+  expect(api.migrateSong).not.toHaveBeenCalled()
+  finishDelete(); await settle()
+  expect(rows()).toHaveLength(2)
+  expect(button('열기', rows()[0]).props.disabled).toBe(false)
+  expect(button('모두 옮기기').props.disabled).toBe(false)
+  click('모두 옮기기'); await settle()
+  expect(api.migrateSong.mock.calls.map((call) => call[0])).toEqual(['b', 'c'])
 })
 
 it('App이 바쁘면(열기·만들기 중) 묶음의 버튼을 막는다', async () => {

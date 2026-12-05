@@ -30,6 +30,7 @@ const api: TheboothApi = {
   saveProjectDialog: (options) => ipcRenderer.invoke('project:save-dialog', options),
   defaultProjectFolder: () => ipcRenderer.invoke('project:default-folder'),
   prepareProjectFolder: (path) => ipcRenderer.invoke('project:prepare-folder', path),
+  setMigrating: (running) => ipcRenderer.invoke('app:migrating', running),
   setProjectWindow: (state) => ipcRenderer.invoke('project:window', state),
   addRecentProject: (path) => ipcRenderer.invoke('project:add-recent', path),
   closeWindow: () => ipcRenderer.invoke('window:close'),

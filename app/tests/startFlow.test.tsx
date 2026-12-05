@@ -34,7 +34,8 @@ const bridge = {
   proceedClose: vi.fn(async () => {}),
   cancelClose: vi.fn(async () => {}),
   setProjectWindow: vi.fn(async () => {}),
-  saveProjectDialog: vi.fn(async (): Promise<string | null> => '/docs/저장.booth')
+  saveProjectDialog: vi.fn(async (): Promise<string | null> => '/docs/저장.booth'),
+  setMigrating: vi.fn(async () => {})
 }
 beforeEach(() => {
   notice.mockClear()
@@ -781,6 +782,8 @@ describe('T4: 이전 곡 옮기기·입력란 반영 대기', () => {
     expect(notice).toHaveBeenLastCalledWith('이전 곡을 옮기는 중이에요. 옮기기가 끝나면 파일을 엽니다.')
     expect(mocks.api.openProject).not.toHaveBeenCalled()
     migrating(false); await settle()
+    // 메인에도 알려 창 닫기·종료를 그동안 가로채게 한다.
+    expect(bridge.setMigrating.mock.calls).toEqual([[true], [false]])
     expect(mocks.api.openProject).toHaveBeenCalledWith('/finder/a.booth', {})
     expect(editorId()).toBe('opened')
   })
@@ -823,5 +826,20 @@ describe('T4: 이전 곡 옮기기·입력란 반영 대기', () => {
     settleWrites.mockResolvedValueOnce('제목 안내')
     await expect(prepare()).resolves.toEqual(['제목 안내'])
     expect(settleWrites).toHaveBeenCalledTimes(2)
+  })
+
+  it('입력란 반영이 실패하면 떠나기를 막고 안내하며, 창 닫기면 닫기를 취소한다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'first' })
+    await mount()
+    command!({ type: 'new' }); await settle()
+    const ask = vi.fn(async (): Promise<LeaveDecision> => true)
+    register()({ ask, settle: async () => '제목·가수·화면 설정 수정을 저장하지 못했어요.' })
+    command!({ type: 'close-request', reason: 'close' }); await settle()
+    expect(ask).not.toHaveBeenCalled()
+    expect(notice).toHaveBeenCalledWith('제목·가수·화면 설정 수정을 저장하지 못했어요. 입력란을 확인한 뒤 다시 시도해 주세요.')
+    expect(bridge.cancelClose).toHaveBeenCalledOnce()
+    expect(bridge.proceedClose).not.toHaveBeenCalled()
+    command!({ type: 'close' }); await settle()
+    expect(editorId()).toBe('first')
   })
 })

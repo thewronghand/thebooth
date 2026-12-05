@@ -285,6 +285,50 @@ describe('저장 안 된 변경이 있을 때 창 닫기·종료 가로채기', 
     expect(window.close).toHaveBeenCalledOnce()
   })
 
+  it('이전 곡을 옮기는 중이면 창 닫기를 네이티브 확인으로 가로채고(기본 취소), 닫기를 고르면 닫는다. 창 제목은 바꾸지 않는다', async () => {
+    const { call, close, commands, showMessageBox, window } = await setup()
+    await call('app:migrating', true)
+    expect(window.setTitle).not.toHaveBeenCalled()
+    const first = { preventDefault: vi.fn() }
+    close(first)
+    expect(first.preventDefault).toHaveBeenCalledOnce()
+    await vi.waitFor(() => { expect(showMessageBox).toHaveBeenCalledOnce() })
+    expect(showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ message: '이전 곡을 옮기는 중이에요. 지금 닫으면 남은 곡은 옮겨지지 않아요.', buttons: ['닫기', '취소'], defaultId: 1, cancelId: 1 }))
+    await vi.waitFor(() => { expect(showMessageBox.mock.results[0]?.type).toBe('return') })
+    await Promise.resolve()
+    expect(window.close).not.toHaveBeenCalled()
+    expect(commands()).toEqual([])
+    showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
+    const second = { preventDefault: vi.fn() }
+    close(second)
+    expect(second.preventDefault).toHaveBeenCalledOnce()
+    await vi.waitFor(() => { expect(window.close).toHaveBeenCalledOnce() })
+    expect(commands()).toEqual([])
+  })
+
+  it('옮기는 중 앱 종료(Cmd+Q)도 확인하고 닫기면 종료하며, 끝나면 막지 않는다. 잘못된 값은 거부한다', async () => {
+    const { call, beforeQuit, showMessageBox, quit, runtimeCancel } = await setup()
+    await expect(call('app:migrating', 'yes')).rejects.toThrow('옮기기 상태')
+    await call('app:migrating', true)
+    showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
+    const quitEvent = { preventDefault: vi.fn() }
+    beforeQuit(quitEvent)
+    expect(quitEvent.preventDefault).toHaveBeenCalledOnce()
+    expect(runtimeCancel).not.toHaveBeenCalled()
+    await vi.waitFor(() => { expect(quit).toHaveBeenCalledOnce() })
+    expect(showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ message: expect.stringContaining('이전 곡을 옮기는 중') }))
+  })
+
+  it('옮기기가 끝나면(false) 창 닫기를 가로채지 않는다', async () => {
+    const { call, close, showMessageBox } = await setup()
+    await call('app:migrating', true)
+    await call('app:migrating', false)
+    const event = { preventDefault: vi.fn() }
+    close(event)
+    expect(event.preventDefault).not.toHaveBeenCalled()
+    expect(showMessageBox).not.toHaveBeenCalled()
+  })
+
   it('취소 IPC 뒤 다시 닫으면 네이티브 창이 아니라 렌더러에 다시 묻는다', async () => {
     const { call, close, commands, showMessageBox, window } = await setup()
     await call('project:window', { path: null, title: null, dirty: true })

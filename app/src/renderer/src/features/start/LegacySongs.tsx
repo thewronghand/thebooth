@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ProgressBar } from '@/components/ProgressBar'
 import { useConfirm } from '@/components/useConfirm'
 import { errorMessage, type Api, type LegacySong } from '@/lib/api'
-import { addRecentProject, defaultProjectFolder, prepareProjectFolder } from '@/lib/projectFile'
+import { addRecentProject, chooseFolder, defaultProjectFolder, prepareProjectFolder, trashSongFolder } from '@/lib/projectFile'
 
 interface Props {
   api: Api
@@ -45,6 +45,8 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const running = useRef(false)
+  // 삭제 확인·요청 중인 곡. 그동안 옮기기·열기·다른 삭제를 막는다(ref는 같은 틱의 중복 클릭 방지용).
+  const [removingId, setRemovingId] = useState<string | null>(null)
   const removing = useRef(false)
   const { confirm, dialog } = useConfirm()
   const load = useCallback(async (active: () => boolean = () => true) => {
@@ -71,19 +73,19 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
     })()
     return () => { active = false }
   }, [])
-  const locked = busy || progress !== null
+  const locked = busy || progress !== null || removingId !== null
 
   async function changeFolder(): Promise<void> {
-    if (running.current) return
+    if (running.current || removing.current) return
     try {
-      const path = await window.thebooth.openFolder()
+      const path = await chooseFolder()
       if (path) { setFolder(path); setFolderUnknown(false) }
     } catch { setError('폴더 선택 창을 띄우지 못했습니다. 다시 시도해 주세요.') }
   }
 
   /** targets를 순서대로 옮긴다. 옮기는 중에 다시 누르면 무시한다. */
   async function migrate(targets: readonly LegacySong[]): Promise<void> {
-    if (running.current || busy || !folder || targets.length === 0) return
+    if (running.current || removing.current || busy || !folder || targets.length === 0) return
     running.current = true
     onMigratingChange(true)
     setResult(null); setError(null); setNotice(null)
@@ -117,16 +119,16 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
   /** 예전 곡 목록과 같은 확인 후 보관함에서 지우고 곡 폴더를 휴지통으로 보낸다. */
   async function remove(song: LegacySong): Promise<void> {
     if (removing.current || running.current || busy) return
-    removing.current = true
+    removing.current = true; setRemovingId(song.id)
     try {
       if (!await confirm({ title: '곡 삭제', message: '이 곡을 삭제할까요? 되살리려면 휴지통에서 꺼내야 합니다.', action: '삭제' })) return
       setError(null); setNotice(null)
       await api.deleteSong(song.id)
-      try { await window.thebooth.trashSong(song.id) }
+      try { await trashSongFolder(song.id) }
       catch { setNotice('곡은 목록에서 빠졌지만 휴지통에 보내지 못했습니다.') }
       await load()
     } catch (reason) { setError(errorMessage(reason, '곡을 삭제하지 못했습니다.')) }
-    finally { removing.current = false }
+    finally { removing.current = false; setRemovingId(null) }
   }
 
   const count = songs?.length ?? 0

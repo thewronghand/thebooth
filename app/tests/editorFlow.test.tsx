@@ -16,7 +16,7 @@ import { Mixer } from '@/features/editor/Mixer'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { IconAction } from '@/features/songs/IconAction'
 import { moveBlock } from '@/features/editor/timelineLogic'
-import { createLeaveGuards, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
+import { createLeaveGuards, type LeaveGuard, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import { ProjectFileLabel } from '@/features/editor/projectSave'
 
 const song: Song = { id: '20261113-abcdef', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
@@ -231,13 +231,13 @@ describe('편집기 흐름', () => {
     await mount()
     await expect(guards.confirm()).resolves.toBe(true)
     await moveKey()
-    const first = guards.confirm(); await sync()
+    const first = guards.confirm(); await sync(); await sync()
     const dialog = () => element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '편집기 닫기')
     expect(dialog().props.isOpen).toBe(true)
     click(element(dialog().props.footer as ReactNode, (entry) => entry.props.children === '취소' && typeof entry.props.onClick === 'function'))
     await expect(first).resolves.toBe(false)
     await sync()
-    const second = guards.confirm(); await sync()
+    const second = guards.confirm(); await sync(); await sync()
     click(element(dialog().props.footer as ReactNode, (entry) => entry.props.children === '버리고 이동' && typeof entry.props.onClick === 'function'))
     await expect(second).resolves.toBe(true)
     await sync()
@@ -284,7 +284,7 @@ describe('편집기 흐름', () => {
     expect(guards.unsaved()).toBe(true)
     expect(changes).toHaveBeenCalled()
     const dialog = () => element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '편집기 닫기')
-    const closing = guards.confirm(undefined, 'close'); await sync()
+    const closing = guards.confirm(undefined, 'close'); await sync(); await sync()
     expect(dialog().props.children).toBeDefined()
     expect(JSON.stringify(dialog().props.children)).toContain('저장하지 않은 타이밍을 버리고 닫을까요?')
     click(element(dialog().props.footer as ReactNode, (entry) => entry.props.children === '버리고 닫기' && typeof entry.props.onClick === 'function'))
@@ -297,7 +297,7 @@ describe('편집기 흐름', () => {
     click(button(parent!.tree, '가사 편집')); await sync()
     ;(element(parent!.tree, (entry) => entry.type === LyricsEditor).props.onDirtyChange as (dirty: boolean) => void)(true); await sync()
     expect(guards.unsaved()).toBe(true)
-    const leaving = guards.confirm(); await sync()
+    const leaving = guards.confirm(); await sync(); await sync()
     expect(JSON.stringify(dialog().props.children)).toContain('저장하지 않은 가사를 버리고 이동할까요?')
     click(element(dialog().props.footer as ReactNode, (entry) => entry.props.children === '취소' && typeof entry.props.onClick === 'function'))
     await expect(leaving).resolves.toBe(false)
@@ -361,6 +361,35 @@ describe('편집기 흐름', () => {
     vi.stubGlobal('document', { activeElement: null })
     await expect(guards.settle()).resolves.toEqual([])
   })
+  it('입력란 저장이 실패하면 떠나기 체인이 blocked로 막는다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    const updateSong = vi.fn(async () => { throw new Error('저장 실패') })
+    api = { ...api, updateSong } as unknown as Api
+    await mount()
+    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
+    const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목')
+    ;(input().props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await sync()
+    focusInput(() => (input().props.onBlur as () => void)())
+    const last = vi.fn(async () => true as const)
+    const leaving = guards.confirm(last); await sync(); await sync()
+    await expect(leaving).resolves.toEqual({ blocked: '제목·가수·화면 설정 수정을 저장하지 못했어요. 입력란을 확인한 뒤 다시 시도해 주세요.' })
+    expect(last).not.toHaveBeenCalled()
+  })
+  it('언마운트된 뒤의 settle은 커밋을 기다리지 않고 끝난다', async () => {
+    let guard: LeaveGuard | undefined
+    registerLeaveGuard = (value) => { guard = value; return Object.assign(() => {}, { changed: () => {} }) }
+    let finish!: (value: Song) => void
+    api = { ...api, updateSong: vi.fn(() => new Promise<Song>((resolve) => { finish = resolve })) } as unknown as Api
+    await mount()
+    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
+    const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목')
+    ;(input().props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await sync()
+    ;(input().props.onBlur as () => void)(); await sync()
+    const settling = guard!.settle!()
+    child!.unmount(); parent!.unmount(); child = undefined; parent = undefined
+    finish({ ...song, title: '새 제목' })
+    await expect(settling).resolves.toBeNull()
+  }, 1000)
   it('포커스가 HTMLElement가 아니면 blur하지 않는다', async () => {
     const guards = createLeaveGuards()
     const blur = vi.fn()

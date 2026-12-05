@@ -618,8 +618,8 @@ def create_app(
             song = song_library.read(body.song_id)
             touch_recent(path, song)
             return {"path": str(path)}
-        except JobConflict as exc:
-            return _error(str(exc), 409)
+        except JobConflict:
+            return _error("작업이 끝난 뒤에 옮길 수 있습니다.", 409)
         except library.SongNotFound as exc:
             return _error(str(exc), 404)
         except (ValueError, OSError) as exc:
