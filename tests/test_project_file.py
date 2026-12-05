@@ -298,7 +298,7 @@ def test_reopen_does_not_overwrite_unsaved_workspace(tmp_path: Path) -> None:
 
     with pytest.raises(project.WorkspaceDirty) as caught:
         project.open_file(lib, target)
-    assert caught.value.song_id == song.id
+    assert caught.value.song_id == song.id and not caught.value.other_source
     assert lib.read(song.id).title == "저장 안 한 제목"
 
     result = project.open_file(lib, target, on_conflict="keep_workspace")
@@ -414,7 +414,7 @@ def test_reopen_other_source_does_not_drop_unsaved_workspace(
     if choice is None:
         with pytest.raises(project.WorkspaceDirty) as caught:
             project.open_file(lib, target)
-        assert caught.value.song_id == song_id
+        assert caught.value.song_id == song_id and caught.value.other_source
         link = lib.read(song_id).project
         assert link is not None and link.id == project_id
     elif choice == "keep_workspace":
@@ -424,6 +424,9 @@ def test_reopen_other_source_does_not_drop_unsaved_workspace(
     else:
         used = project.open_file(lib, target, on_conflict=choice)
         assert used.restored and used.song_id != song_id
+        restored = lib.read(used.song_id).source
+        file_source = json.loads(target.read_text(encoding="utf-8"))["source"]
+        assert restored is not None and restored.sha256 == file_source["sha256"]
         old = lib.read(song_id)
         assert old.title == "저장 안 한 제목"  # 작업 공간 파일은 지우지 않는다
         assert old.project is not None and old.project.id != project_id
@@ -577,6 +580,7 @@ def test_server_open_workspace_dirty_and_choice(tmp_path: Path) -> None:
         assert response.status_code == 409
         body = response.json()
         assert body["code"] == "workspace_dirty" and body["song_id"] == song_id
+        assert body["other_source"] is False
         assert (
             client.post(
                 "/projects/open",

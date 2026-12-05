@@ -97,11 +97,13 @@ class SourceMissing(ValueError):
 class WorkspaceDirty(ValueError):
     """작업 공간에 저장 안 한 변경이 있는데 파일 내용이 다르다. 사용자가 고르게 한다."""
 
-    def __init__(self, song_id: str) -> None:
+    def __init__(self, song_id: str, other_source: bool = False) -> None:
         super().__init__(
             "이 프로젝트의 작업 공간에 저장하지 않은 변경이 있고, 파일 내용과 다릅니다."
         )
         self.song_id = song_id
+        # 파일의 원곡이 작업 공간과 다르면 use_file은 덮어쓰지 않고 새 작업 공간을 만든다
+        self.other_source = other_source
 
 
 # 작업 공간이 dirty인데 파일 내용이 다를 때 사용자의 선택
@@ -377,6 +379,8 @@ def open_file(
 
     작업 공간에 저장 안 한 변경이 있는데 파일 내용과 다르면 덮어쓰지 않고 WorkspaceDirty를
     낸다. on_conflict로 작업 공간 유지(keep_workspace)·파일 내용 사용(use_file)을 고른다.
+    use_file은 원곡이 같으면 작업 공간을 파일 내용으로 덮어쓰고, 원곡이 다르면 새 작업 공간을
+    만들고 기존 작업 공간은 내용을 지우지 않은 채 파일과의 연결만 끊는다(other_source).
     guard는 작업 공간 내용을 바꾸기 전에 그 곡 id로 부른다(작업 중이면 예외를 내게).
     """
     project = read(path)
@@ -444,7 +448,7 @@ def open_file(
                 other = None
             if other is None or other != link.saved_digest:
                 if on_conflict is None:
-                    raise WorkspaceDirty(existing.id)
+                    raise WorkspaceDirty(existing.id, other_source=True)
                 if on_conflict == "keep_workspace":
                     existing.project = ProjectLink(id=link.id, path=str(path), saved_digest=digest)
                     lib.save(existing)

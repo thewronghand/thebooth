@@ -561,7 +561,12 @@ def create_app(
             )
         except project.WorkspaceDirty as exc:
             return JSONResponse(
-                {"error": str(exc), "code": "workspace_dirty", "song_id": exc.song_id},
+                {
+                    "error": str(exc),
+                    "code": "workspace_dirty",
+                    "song_id": exc.song_id,
+                    "other_source": exc.other_source,
+                },
                 status_code=409,
             )
         except JobConflict as exc:
