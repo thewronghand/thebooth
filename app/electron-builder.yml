@@ -3,6 +3,7 @@ productName: thebooth
 artifactName: thebooth-${version}-${os}-${arch}.${ext}
 directories:
   output: dist
+  buildResources: build
 files:
   - out/**/*
   - package.json
@@ -25,6 +26,7 @@ extraResources:
   - from: licenses
     to: licenses
 mac:
+  icon: build/icon.icns
   target:
     - target: dmg
       arch: [arm64]
@@ -34,6 +36,7 @@ mac:
     - from: build/uv/macos-arm64/uv
       to: uv/uv
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch: [x64]

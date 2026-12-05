@@ -155,12 +155,16 @@ function startRuntime(force = false): Promise<void> {
 
 async function createWindow(): Promise<void> {
   rendererUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
+  // 패키지 앱은 electron-builder가 넣은 아이콘을 쓰고, 개발 모드만 build/icon.png 를 직접 지정한다
+  const devIcon = app.isPackaged ? undefined : join(app.getAppPath(), 'build/icon.png')
+  if (devIcon && process.platform === 'darwin') app.dock?.setIcon(devIcon)
   mainWindow = new BrowserWindow({
     width: 1100,
     height: 760,
     minWidth: 720,
     minHeight: 520,
     title: 'thebooth',
+    ...(devIcon && process.platform !== 'darwin' ? { icon: devIcon } : {}),
     webPreferences: {
       preload: join(app.getAppPath(), 'out/preload/index.cjs'),
       contextIsolation: true,
