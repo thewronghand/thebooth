@@ -2,7 +2,7 @@ import { access, lstat, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
-import type { CloseReason, ProjectCommand, RuntimeState, SidecarState } from '@shared/ipc'
+import { NOT_BOOTH_FILE_MESSAGE, type CloseReason, type ProjectCommand, type RuntimeState, type SidecarState } from '@shared/ipc'
 import { appMenuTemplate } from './appMenu'
 import { CloseGuard } from './closeGuard'
 import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv } from './dataPaths'
@@ -200,7 +200,7 @@ function registerIpc(): void {
     const result = await dialog.showOpenDialog(mainWindow!, { title: '프로젝트 열기', filters: BOOTH_FILTERS, properties: ['openFile'] })
     const path = result.canceled ? null : (result.filePaths[0] ?? null)
     // 필터를 우회해 고른 파일(모든 파일 보기 등)은 렌더러에 넘기지 않는다.
-    if (path !== null && !isBoothPath(path)) throw new Error('.booth 파일만 열 수 있습니다.')
+    if (path !== null && !isBoothPath(path)) throw new Error(NOT_BOOTH_FILE_MESSAGE)
     return path
   })
   ipcMain.handle('project:save-dialog', async (event, options: unknown): Promise<string | null> => {

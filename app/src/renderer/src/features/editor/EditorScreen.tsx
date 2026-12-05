@@ -18,7 +18,7 @@ import { SubtitleFontCache } from './subtitleRenderer'
 import { Mixer } from './Mixer'
 import { useMixer } from './useMixer'
 import { SeekBar } from './SeekBar'
-import type { RegisterLeaveGuard } from './leaveGuards'
+import type { LeaveDecision, RegisterLeaveGuard } from './leaveGuards'
 import { PanelSeparator } from './PanelSeparator'
 import { clamp, INSPECTOR_DEFAULT, INSPECTOR_MIN, inspectorMax, layoutStorage, readLayout, timelineDefault, timelineMax, timelineMin, writeLayout, type PanelLayout } from './panelLayout'
 
@@ -357,23 +357,24 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     else if (block.modified) next[block.index] = null
     record(next, null)
   }
-  /** 떠나도 되는지 묻는다. 저장 중이거나 다른 확인이 떠 있으면 떠나지 않는다. */
-  async function confirmLeave(): Promise<boolean> {
-    if (request.current || saveRequest.current) return false
+  /** 떠나도 되는지 묻는다(부수효과 없음). 재생 멈춤은 체인이 모두 승인한 뒤 onLeave에서 한다. */
+  async function confirmLeave(): Promise<LeaveDecision> {
+    if (saveRequest.current) return { blocked: '타이밍을 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.' }
+    // 다른 확인 창이 이미 떠 있으면(request) 그 창이 화면에 보이므로 따로 안내하지 않고 조용히 취소한다.
+    if (request.current) return false
     request.current = true
     try {
-      if (dirtyCount && !await confirm({ title: '편집기 닫기', message: '저장하지 않은 타이밍을 버리고 이동할까요?', action: '버리고 이동' })) return false
-      mixer.pause()
-      return true
+      return !dirtyCount || await confirm({ title: '편집기 닫기', message: '저장하지 않은 타이밍을 버리고 이동할까요?', action: '버리고 이동' })
     } finally { request.current = false }
   }
   const leaveGuard = useRef(confirmLeave)
-  useEffect(() => { leaveGuard.current = confirmLeave })
-  useEffect(() => registerLeaveGuard?.(() => leaveGuard.current()), [registerLeaveGuard])
+  const pauseMixer = useRef(() => mixer.pause())
+  useEffect(() => { leaveGuard.current = confirmLeave; pauseMixer.current = () => mixer.pause() })
+  useEffect(() => registerLeaveGuard?.({ ask: () => leaveGuard.current(), onLeave: () => pauseMixer.current() }), [registerLeaveGuard])
   async function back(): Promise<void> {
     if (!visible || request.current || saveRequest.current) return
     if (registerLeaveGuard) { onBack(); return }
-    if (await confirmLeave()) onBack()
+    if (await confirmLeave() === true) { mixer.pause(); onBack() }
   }
   async function openAction(action: 'make' | 'export'): Promise<void> {
     if (!visible || mixer.guideSaving || screenRequest.current || titleRequest.current || (busy && !(action === 'export' && song.job?.kind === 'export')) || request.current || saveRequest.current) return

@@ -238,6 +238,15 @@ describe('편집기 흐름', () => {
     parent!.unmount(); parent = undefined
     await expect(guards.confirm()).resolves.toBe(true)
   })
+  it('타이밍 저장 중에는 체인이 이유와 함께 막는다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    let finish!: (value: unknown) => void
+    save.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    await mount(); await moveKey(); click(button(parent!.tree, '저장')); await sync()
+    await expect(guards.confirm()).resolves.toEqual({ blocked: expect.stringContaining('저장하는 중') })
+    finish({ blocks: [row], problems: [] }); await sync()
+    await expect(guards.confirm()).resolves.toBe(true)
+  })
   it('글자 경계의 접근성 이름과 키보드 이동을 유지한다', async () => {
     await mount()
     const handle = element(child!.tree, (entry) => entry.props['aria-label'] === '1번째 글자 끝 경계')

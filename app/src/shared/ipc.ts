@@ -13,6 +13,9 @@ export type RuntimeState =
   | { status: 'failed'; message: string; logs: string[]; variant?: RuntimeVariant }
   | { status: 'cancelled'; variant?: RuntimeVariant }
 
+/** project:open-dialog가 .booth가 아닌 파일을 거부할 때의 오류 문구. 렌더러는 이 문구로 거부를 알아본다. */
+export const NOT_BOOTH_FILE_MESSAGE = '.booth 파일만 열 수 있습니다.'
+
 export interface FileFilter {
   name: string
   extensions: string[]

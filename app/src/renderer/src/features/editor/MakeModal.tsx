@@ -10,7 +10,7 @@ import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { initialSetup } from '@/features/songs/songSetup'
 import { errorMessage, type Api, type JobSnapshot, type Model, type Song } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
-import type { RegisterLeaveGuard } from './leaveGuards'
+import type { LeaveDecision, RegisterLeaveGuard } from './leaveGuards'
 import { TastePanel } from './TastePanel'
 
 const karaoke = 'melband-roformer-karaoke'
@@ -134,15 +134,16 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
       await start()
     } finally { request.current = false; setSubmitting(false) }
   }
-  /** 떠나기 확인 체인용: 제출 중이면 떠나지 않고, 저장 안 한 가사가 있으면 묻는다. */
-  async function confirmLeave(): Promise<boolean> {
-    // "시작 화면으로" 버튼(leave)이 request를 잡은 채로 체인을 부르므로 request는 보지 않는다. 겹친 확인은 useConfirm이 거절한다.
-    if (lyricsSubmitting.current || submitting || pending) return false
+  /** 떠나기 확인 체인용: 제출 중이면 이유를 알려 막고, 저장 안 한 가사가 있으면 묻는다. */
+  async function confirmLeave(): Promise<LeaveDecision> {
+    if (lyricsSubmitting.current || submitting) return { blocked: '가사를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.' }
+    if (pending) return { blocked: '만들기를 시작하는 중이라 지금은 이동할 수 없어요. 잠시 후 다시 시도해 주세요.' }
+    // "시작 화면으로" 버튼(leave)이 request를 잡은 채로 체인을 부르므로 request는 보지 않는다. 겹친 확인은 useConfirm이 거절(false)한다.
     return !dirty || await confirm({ title: '만들기 닫기', message: '저장하지 않은 가사가 있습니다. 버리고 이동할까요?', action: '버리고 이동' })
   }
   const leaveGuard = useRef(confirmLeave)
   useEffect(() => { leaveGuard.current = confirmLeave })
-  useEffect(() => registerLeaveGuard?.(() => leaveGuard.current()), [registerLeaveGuard])
+  useEffect(() => registerLeaveGuard?.({ ask: () => leaveGuard.current() }), [registerLeaveGuard])
   async function leave(back: boolean): Promise<void> {
     if (request.current || lyricsSubmitting.current || submitting || pending || !visible) return
     request.current = true

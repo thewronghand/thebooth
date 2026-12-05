@@ -11,11 +11,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('react', async (original) => { const harness = await import('./hookHarness'); return { ...await original<typeof import('react')>(), ...harness, useMemo: (factory: () => unknown, deps: unknown[]) => harness.useCallback(factory, deps)() } })
 vi.mock('@/lib/sidecarContext', () => ({ useSidecar: () => mocks.sidecar }))
 vi.mock('@/lib/runtimeContext', () => ({ useRuntime: () => ({ status: 'ready', variant: 'development' }) }))
+const notice = vi.hoisted(() => vi.fn())
+vi.mock('@/components/notice', () => ({ showNotice: notice }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), createApi: () => mocks.api }))
 import App from '@/App'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { StartScreen } from '@/features/start/StartScreen'
 import { ApiError } from '@/lib/api'
+import { createLeaveGuards, type LeaveDecision, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 
 let harness: HookHarness | undefined
 let command: ((value: ProjectCommand) => void) | undefined
@@ -30,6 +33,7 @@ const bridge = {
   proceedClose: vi.fn(async () => {})
 }
 beforeEach(() => {
+  notice.mockClear()
   for (const fn of Object.values(bridge)) fn.mockClear()
   mocks.api = { createProject: vi.fn(), addSong: vi.fn(), openProject: vi.fn() }
   mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
@@ -222,9 +226,9 @@ describe('편집기 떠나기 확인 체인', () => {
     await mount()
     command!({ type: 'new' }); await settle()
     expect(editorId()).toBe('first')
-    const guard = vi.fn(async () => answer)
-    const register = findElement(harness!.tree, (item) => item.type === EditorContainer)!.props.registerLeaveGuard as (value: () => Promise<boolean>) => () => void
-    register(guard)
+    const guard = vi.fn(async (): Promise<LeaveDecision> => answer)
+    const register = findElement(harness!.tree, (item) => item.type === EditorContainer)!.props.registerLeaveGuard as RegisterLeaveGuard
+    register({ ask: guard })
     return guard
   }
 
@@ -344,5 +348,101 @@ describe('환경 설정 진입', () => {
     await mount()
     const main = findElement(harness!.tree, (item) => item.type === 'main')!
     expect(findElement(main, (item) => item.props.children === '환경 설정')).toBeDefined()
+  })
+})
+
+describe('r3: 다시 마운트·오류 정리·막힘 안내·탭 복귀·엔진 없음', () => {
+  const container = () => findElement(harness!.tree, (item) => item.type === EditorContainer)
+  const alert = () => findElement(harness!.tree, (item) => item.props.role === 'alert')
+  const register = () => container()!.props.registerLeaveGuard as RegisterLeaveGuard
+
+  it('같은 곡 id를 다시 열어도 편집기를 다시 마운트한다(key가 바뀜)', async () => {
+    mocks.api.openProject.mockResolvedValue(opened)
+    mocks.api.createProject.mockResolvedValue({ id: 'opened' })
+    await mount()
+    command!({ type: 'open-path', path: '/docs/a.booth' }); await settle()
+    const first = container()!.key
+    command!({ type: 'open-path', path: '/docs/a.booth' }); await settle()
+    const second = container()!.key
+    expect(container()!.props.id).toBe('opened')
+    expect(second).not.toBe(first)
+    command!({ type: 'new' }); await settle()
+    expect(container()!.key).not.toBe(second)
+  })
+
+  it('열기 오류는 시작 화면으로 돌아가거나 환경 설정으로 가면 지운다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
+    mocks.api.openProject.mockRejectedValue(new ApiError(400, '프로젝트 파일을 읽을 수 없습니다.'))
+    await mount()
+    command!({ type: 'new' }); await settle()
+    command!({ type: 'open-path', path: '/docs/bad.booth' }); await settle()
+    expect(alert()?.props.children).toBe('프로젝트 파일을 읽을 수 없습니다.')
+    command!({ type: 'close' }); await settle()
+    expect(alert()).toBeUndefined()
+    ;(start().props.onOpenPath as (path: string) => void)('/docs/bad.booth'); await settle()
+    expect(alert()).toBeDefined()
+    ;(start().props.onPrepare as () => void)(); await settle()
+    expect(alert()).toBeUndefined()
+  })
+
+  it('확인 체인이 막히면(blocked) 이유를 안내하고, 조용한 취소(false)는 안내하지 않는다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
+    await mount()
+    command!({ type: 'new' }); await settle()
+    const ask = vi.fn(async (): Promise<LeaveDecision> => ({ blocked: '저장 중이라 지금은 이동할 수 없어요.' }))
+    register()({ ask })
+    command!({ type: 'close' }); await settle()
+    expect(notice).toHaveBeenCalledWith('저장 중이라 지금은 이동할 수 없어요.')
+    expect(editorId()).toBe('empty')
+    ask.mockResolvedValue(false)
+    command!({ type: 'close' }); await settle()
+    expect(notice).toHaveBeenCalledOnce()
+    expect(editorId()).toBe('empty')
+  })
+
+  it('환경 설정 화면에서 떠나기를 취소하면 환경 설정 화면으로 돌아간다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
+    await mount()
+    command!({ type: 'new' }); await settle()
+    let answer!: (value: LeaveDecision) => void
+    register()({ ask: () => new Promise((resolve) => { answer = resolve }) })
+    ;(findElement(findElement(harness!.tree, (item) => item.type === 'header')!, (item) => item.props.children === '환경 설정')!.props.onClick as () => void)(); await settle()
+    expect(container()!.props.visible).toBe(false)
+    command!({ type: 'close' }); await settle()
+    // 확인 창이 보이게 편집기로 돌아와 있다.
+    expect(container()!.props.visible).toBe(true)
+    answer(false); await settle()
+    expect(container()!.props.visible).toBe(false)
+    expect(editorId()).toBe('empty')
+  })
+
+  it('처리 엔진이 없으면 새로 만들기·열기… 명령은 확인 전에 안내하고 멈춘다', async () => {
+    mocks.sidecar = { status: 'starting' }
+    await mount()
+    command!({ type: 'new' }); await settle()
+    expect(alert()?.props.children).toBe('처리 엔진이 준비되면 프로젝트를 만들거나 열 수 있습니다.')
+    command!({ type: 'open' }); await settle()
+    expect(bridge.openProjectDialog).not.toHaveBeenCalled()
+    expect(mocks.api.createProject).not.toHaveBeenCalled()
+  })
+})
+
+describe('떠나기 확인 체인 단위', () => {
+  it('모두 승인했을 때만 onLeave를 부르고, 뒤 확인이 취소하면 앞의 onLeave도 부르지 않는다', async () => {
+    const guards = createLeaveGuards()
+    const leftA = vi.fn(); const leftB = vi.fn()
+    let second: LeaveDecision = false
+    guards.register({ ask: async () => true, onLeave: leftA })
+    const remove = guards.register({ ask: async () => second, onLeave: leftB })
+    await expect(guards.confirm()).resolves.toBe(false)
+    expect(leftA).not.toHaveBeenCalled()
+    second = { blocked: '막힘' }
+    await expect(guards.confirm()).resolves.toEqual({ blocked: '막힘' })
+    second = true
+    await expect(guards.confirm()).resolves.toBe(true)
+    expect(leftA).toHaveBeenCalledOnce(); expect(leftB).toHaveBeenCalledOnce()
+    remove()
+    await expect(guards.confirm()).resolves.toBe(true)
+    expect(leftB).toHaveBeenCalledOnce()
   })
 })

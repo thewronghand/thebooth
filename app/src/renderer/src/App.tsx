@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as Re
 import { PrepareSession } from '@/features/prepare/PrepareSession'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { createLeaveGuards } from '@/features/editor/leaveGuards'
+import { showNotice } from '@/components/notice'
 import { StartScreen } from '@/features/start/StartScreen'
 import { useProjectOpen } from '@/features/start/useProjectOpen'
 import { defaultTitle, isSourceFile } from '@/features/songs/songSetup'
@@ -13,6 +14,7 @@ import { appView, canRebuildRuntime, INITIAL_TAB, type Tab } from '@/features/pr
 import { ApiError, createApi, errorMessage } from '@/lib/api'
 import { useSidecar } from '@/lib/sidecarContext'
 import { useRuntime } from '@/lib/runtimeContext'
+import { NOT_BOOTH_FILE_MESSAGE } from '@shared/ipc'
 
 function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
   const sidecar = useSidecar()
@@ -81,10 +83,12 @@ function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
 
 /** 열기 대화상자 실패 안내. 메인이 .booth가 아닌 파일을 거부한 경우와 그 밖의 실패를 나눈다. */
 export function openDialogFailure(reason: unknown): string {
-  return reason instanceof Error && reason.message.includes('.booth 파일만')
+  return reason instanceof Error && reason.message.includes(NOT_BOOTH_FILE_MESSAGE)
     ? '.booth 프로젝트 파일만 열 수 있습니다. 프로젝트 파일을 골라 주세요.'
     : '열기 대화상자를 띄우지 못했습니다. 다시 시도해 주세요.'
 }
+
+const ENGINE_NOT_READY = '처리 엔진이 준비되면 프로젝트를 만들거나 열 수 있습니다.'
 
 function logRejection(label: string): (reason: unknown) => void {
   return (reason) => console.error(`[project] ${label} 실패`, reason)
@@ -107,7 +111,11 @@ export default function App() {
   const token = sidecar.status === 'ready' ? sidecar.token : null
   const api = useMemo(() => baseUrl && token ? createApi({ baseUrl, token }) : null, [baseUrl, token])
   const sessionKey = baseUrl && token ? JSON.stringify([baseUrl, token]) : 'not-ready'
-  const openEditor = useCallback((id: string) => { setMessage(null); setSongId(id); setTab('songs') }, [])
+  // 열거나 만들 때마다 올려 EditorContainer를 항상 다시 마운트한다. 같은 곡 id를 다시 열어(use_file 등) 작업 공간이
+  // 파일 내용으로 바뀌었어도 옛 화면 상태가 남아 저장·PATCH로 되돌린 내용을 덮어쓰지 않게 한다.
+  const [editorNonce, setEditorNonce] = useState(0)
+  // 열기 오류는 열기 훅이 새 요청을 시작할 때 지우고, 성공하면 남지 않는다. 새로 만들기는 create에서 지운다.
+  const openEditor = useCallback((id: string) => { setMessage(null); setSongId(id); setEditorNonce((value) => value + 1); setTab('songs') }, [])
   const opener = useProjectOpen(api, openEditor)
   const busy = createPending || opener.pending || leaving
   // 처리 엔진 준비 전이나 다른 요청 중에 들어온 열기 요청(Finder·시작 인자)은 순서대로 보관했다가 연다.
@@ -131,13 +139,20 @@ export default function App() {
     if (!songId) { await next(); return }
     if (leaveRequest.current) return
     leaveRequest.current = true; setLeaving(true)
-    // 환경 설정 화면에 있으면 편집기를 보여야 확인 창이 보인다.
+    // 환경 설정 화면에 있으면 편집기를 보여야 확인 창이 보인다. 취소하면 원래 화면으로 돌린다.
+    const previousTab = tab
     setTab('songs')
-    try { if (!await leaveGuards.confirm()) return }
+    let decision: Awaited<ReturnType<typeof leaveGuards.confirm>>
+    try { decision = await leaveGuards.confirm() }
     finally { leaveRequest.current = false; setLeaving(false) }
+    if (decision !== true) {
+      setTab(previousTab)
+      if (typeof decision === 'object') showNotice(decision.blocked)
+      return
+    }
     await next()
   }
-  const goStart = () => { setMessage(null); setSongId(null) }
+  const goStart = () => { setMessage(null); opener.clearError(); setSongId(null) }
   /** 열기 요청(Finder·메뉴 최근 항목). 처리 엔진이 없거나 다른 요청 중이면 대기열에 넣는다. */
   function requestOpen(path: string): void {
     if (!api || busy) { setQueuedOpens((current) => current.includes(path) ? current : [...current, path]); return }
@@ -165,7 +180,8 @@ export default function App() {
     finally { createRequest.current = false; setCreatePending(false) }
   }
   async function openDialog(): Promise<void> {
-    if (!api || busy) return
+    if (!api) { setMessage(ENGINE_NOT_READY); return }
+    if (busy) return
     let path: string | null
     try { path = await chooseProjectToOpen() }
     catch (reason) { setMessage(openDialogFailure(reason)); return }
@@ -174,7 +190,8 @@ export default function App() {
   }
   useProjectCommands((command) => {
     switch (command.type) {
-      case 'new': if (!busy) void leaveThen(() => create()); break
+      // 처리 엔진이 없으면 떠나기 확인 전에 안내하고 멈춘다(확인하고 나서 만들지 못하는 일이 없게).
+      case 'new': if (!api) setMessage(ENGINE_NOT_READY); else if (!busy) void leaveThen(() => create()); break
       case 'open': void openDialog(); break
       case 'open-path': requestOpen(command.path); break
       // 열린 프로젝트가 있으면 (확인 후) 시작 화면으로, 없으면 창을 닫는다(.booth 저장 확인은 T3에서 체인에 더한다).
@@ -200,7 +217,7 @@ export default function App() {
       else void create(path)
     } catch { setMessage('파일 경로를 확인할 수 없습니다.') }
   }
-  const showPrepare = () => { setMessage(null); setTab('prepare') }
+  const showPrepare = () => { setMessage(null); opener.clearError(); setTab('prepare') }
   const error = message ?? opener.error
   return <div className="min-h-screen bg-slate-50 text-slate-900">
     {opener.dialogs}
@@ -213,9 +230,9 @@ export default function App() {
       {view.showEngine && <div className={view.showRuntime ? 'mt-6' : undefined}><EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} /></div>}
       <PrepareSession key={sessionKey} active={view.showPrepare} sidecar={sidecar} />
       {error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>}
-      {api && songId && <div hidden={!view.showSongs}><EditorContainer key={songId} api={api} id={songId} visible={view.showSongs} firstMakePending={firstMakeSongs.has(songId)} onFirstMake={() => setFirstMakeSongs((current) => current.has(songId) ? current : new Set(current).add(songId))} onFirstMakeDone={() => setFirstMakeSongs((current) => { if (!current.has(songId)) return current; const next = new Set(current); next.delete(songId); return next })} registerLeaveGuard={leaveGuards.register} onBack={() => void leaveThen(goStart)} onPrepare={showPrepare} /></div>}
+      {api && songId && <div hidden={!view.showSongs}><EditorContainer key={`${songId}:${editorNonce}`} api={api} id={songId} visible={view.showSongs} firstMakePending={firstMakeSongs.has(songId)} onFirstMake={() => setFirstMakeSongs((current) => current.has(songId) ? current : new Set(current).add(songId))} onFirstMakeDone={() => setFirstMakeSongs((current) => { if (!current.has(songId)) return current; const next = new Set(current); next.delete(songId); return next })} registerLeaveGuard={leaveGuards.register} onBack={() => void leaveThen(goStart)} onPrepare={showPrepare} /></div>}
       {view.showSongs && api && !songId && <StartScreen api={api} busy={busy} onNew={() => void create()} onOpenDialog={() => void openDialog()} onOpenPath={(path) => void openProject(path)} onPrepare={showPrepare} />}
-      {view.showSongs && !api && <div className="mt-8 flex flex-wrap items-center gap-3 text-sm text-slate-500"><p>처리 엔진이 준비되면 프로젝트를 만들거나 열 수 있습니다.</p><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
+      {view.showSongs && !api && <div className="mt-8 flex flex-wrap items-center gap-3 text-sm text-slate-500"><p>{ENGINE_NOT_READY}</p><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
     </main>
   </div>
 }
