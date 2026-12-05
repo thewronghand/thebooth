@@ -52,14 +52,14 @@ def _fingerprint(song: library.Song, folder: Path, method: MrMethod | None, guid
     paths = [folder / "stems" / "vocals.npy", folder / "stems" / "accompaniment.npy"]
     if guide:
         paths.append(folder / "notes.json")
-    if song.source.video and method == "subtract":
+    if library.require_source(song).video and method == "subtract":
         paths.append(folder / "source-audio.wav")
     stats = [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in paths]
     value = [
         song.results.separation,
         song.results.notes if guide else None,
-        song.source.sha256,
-        song.source.audio_sha256,
+        library.require_source(song).sha256,
+        library.require_source(song).audio_sha256,
         method,
         stats,
     ]
@@ -164,18 +164,21 @@ def _remove_old(path: Path) -> None:
 
 def _check_recovered_source(lib: library.Library, song: library.Song) -> None:
     """캐시 적중 시에는 추출 파일의 stat만 확인한다. 복구와 해시는 잠금 밖에서 한다."""
-    if not song.source.video:
+    if not library.require_source(song).video:
         return
     path = lib.folder(song.id) / "source-audio.wav"
     try:
         stat = path.stat()
-        if (stat.st_size, stat.st_mtime_ns) == (song.source.audio_size, song.source.audio_mtime_ns):
+        if (stat.st_size, stat.st_mtime_ns) == (
+            library.require_source(song).audio_size,
+            library.require_source(song).audio_mtime_ns,
+        ):
             return
     except FileNotFoundError:
         pass
-    old_sha = song.source.audio_sha256
+    old_sha = library.require_source(song).audio_sha256
     lib.ensure_source_audio(song)
-    if song.source.audio_sha256 != old_sha:
+    if library.require_source(song).audio_sha256 != old_sha:
         raise ValueError(
             "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
             "만들기를 다시 해 주세요."
@@ -299,9 +302,9 @@ def track(
             audio.shift_key(stems.accompaniment, semitones) if semitones else stems.accompaniment
         )
     else:
-        old_sha = song.source.audio_sha256
+        old_sha = library.require_source(song).audio_sha256
         mix = lib.load_source_audio(song)
-        if song.source.audio_sha256 != old_sha:
+        if library.require_source(song).audio_sha256 != old_sha:
             raise ValueError(
                 "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
                 "만들기를 다시 해 주세요."
@@ -401,9 +404,9 @@ def reduction(
     if method == "stems":
         mix = stems.accompaniment
     else:
-        old_sha = song.source.audio_sha256
+        old_sha = library.require_source(song).audio_sha256
         mix = lib.load_source_audio(song)
-        if song.source.audio_sha256 != old_sha:
+        if library.require_source(song).audio_sha256 != old_sha:
             raise ValueError(
                 "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
                 "만들기를 다시 해 주세요."
@@ -474,9 +477,9 @@ def key_preview(
         if method == "stems":
             mix = stems.accompaniment
         else:
-            old_sha = song.source.audio_sha256
+            old_sha = library.require_source(song).audio_sha256
             mix = lib.load_source_audio(song)
-            if song.source.audio_sha256 != old_sha:
+            if library.require_source(song).audio_sha256 != old_sha:
                 raise ValueError(
                     "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
                     "만들기를 다시 해 주세요."
