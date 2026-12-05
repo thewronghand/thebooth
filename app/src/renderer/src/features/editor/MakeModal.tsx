@@ -166,15 +166,18 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
   const leaveGuard = useRef(confirmLeave)
   const leftGuard = useRef(leftWithChain)
   const flushGuard = useRef(async (): Promise<string | null> => null)
+  // confirmLeave가 blocked로 막는 조건과 같다(가사 제출·요청 처리 중).
+  const busyGuard = useRef((): boolean => false)
   useEffect(() => {
     leaveGuard.current = confirmLeave; leftGuard.current = leftWithChain
+    busyGuard.current = () => lyricsSubmitting.current || submitting || pending
     flushGuard.current = async () => dirty ? '만들기 창에서 저장하지 않은 가사는 프로젝트 파일에 들어가지 않았어요.' : null
   })
   // 저장 안 한 가사가 있는지. 바뀌면 체인에 알려 App이 창 닫기·종료 가로채기에 반영한다.
   const dirtyRef = useRef(dirty)
   const registration = useRef<LeaveGuardRegistration | null>(null)
   useEffect(() => {
-    const registered = registerLeaveGuard?.({ ask: (reason) => leaveGuard.current(reason), onLeave: () => leftGuard.current(), beforeSave: () => flushGuard.current(), unsaved: () => dirtyRef.current }) ?? null
+    const registered = registerLeaveGuard?.({ ask: (reason) => leaveGuard.current(reason), onLeave: () => leftGuard.current(), beforeSave: () => flushGuard.current(), unsaved: () => dirtyRef.current, busy: () => busyGuard.current() }) ?? null
     registration.current = registered
     return () => { registered?.(); registration.current = null }
   }, [registerLeaveGuard])

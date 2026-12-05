@@ -94,6 +94,9 @@ type LeaveOutcome = 'left' | 'cancelled' | 'blocked'
 
 const ENGINE_NOT_READY = '처리 엔진이 준비되면 프로젝트를 만들거나 열 수 있습니다.'
 const MIGRATING = '이전 곡을 옮기는 중이라 지금은 할 수 없어요. 옮기기가 끝난 뒤 다시 시도해 주세요.'
+const LEAVE_FAILED = '닫기 확인 중 문제가 생겼어요. 다시 시도해 주세요.'
+/** 막혀서 남겨 둔 메인 닫기 대기를, 막힘이 풀렸는지 확인해 비우는 간격(ms). 대기를 남겨 둔 동안에만 돈다. */
+const HELD_CLOSE_POLL_MS = 250
 
 function logRejection(label: string): (reason: unknown) => void {
   return (reason) => console.error(`[project] ${label} 실패`, reason)
@@ -202,8 +205,8 @@ export default function App() {
    * 편집기를 떠나는 모든 경로(시작 화면 돌아가기, 메뉴 새로 만들기·열기·닫기, 창 닫기·앱 종료)의 공통 입구.
    * 열린 편집기가 있으면 떠나기 확인 체인(저장 안 한 타이밍·가사 → 프로젝트 저장)을 거치고, 승인되면 next를 실행한다.
    * 결과: 'left'(떠남), 'cancelled'(사용자가 확인 창에서 취소), 'blocked'(저장 중 등으로 막힘·다른 떠나기 확인이 이미 진행 중·확인 중 예외).
-   * 창 닫기(close-request)는 'cancelled'일 때만 메인 대기를 비운다(cancelClose). 'blocked'면 대기를 남겨, 다시 닫으면
-   * 메인이 렌더러를 거치지 않고 네이티브 확인(강제 닫기)을 띄운다. 사이드카 요청이 멈춰 막힘이 풀리지 않아도 앱을 끌 수 있게.
+   * 창 닫기(close-request)는 'cancelled'면 바로 메인 대기를 비운다(cancelClose). 'blocked'면 holdClose로 대기를 남긴다
+   * (holdClose 주석: 막힌 동안 다시 닫으면 네이티브 강제 닫기 확인, 막힘이 풀리면 대기를 비워 다시 렌더러 확인으로).
    */
   async function leaveThen(next: () => void | Promise<void>, reason: LeaveReason = 'navigate'): Promise<LeaveOutcome> {
     if (!songId) { await next(); return 'left' }
@@ -214,7 +217,7 @@ export default function App() {
     setTab('songs')
     let decision: LeaveDecision
     try { decision = await leaveGuards.confirm(confirmProjectLeave, reason) }
-    catch (reason) { console.error('[project] 떠나기 확인 실패', reason); decision = { blocked: '' } }
+    catch (reason) { console.error('[project] 떠나기 확인 실패', reason); decision = { blocked: LEAVE_FAILED } }
     finally { leaveRequest.current = false; setLeaving(false) }
     if (decision !== true) {
       setTab(previousTab)
@@ -231,6 +234,32 @@ export default function App() {
    * 메뉴 저장·다른 이름으로 저장. 저장 직전 편집기의 반영 안 된 편집(입력란·타이밍)을 먼저 반영한다.
    * 떠나기 확인 중(저장 확인 창이 떠 있을 수 있음)에는 무시한다. 확인 창의 "저장"과 겹쳐 그쪽이 조용히 실패하지 않게.
    */
+  /** 떠나기(닫기)를 막는 일이 진행 중인지. 떠나기 확인 진행 중·프로젝트 저장 중(저장 대화상자 포함)·각 화면의 막힘(busy). */
+  function leaveBlocked(): boolean {
+    return leaveRequest.current || (project.current?.saving() ?? false) || leaveGuards.busy()
+  }
+  const leaveBlockedRef = useRef(leaveBlocked)
+  useEffect(() => { leaveBlockedRef.current = leaveBlocked })
+  const heldClose = useRef<number | null>(null)
+  /**
+   * 창 닫기가 막혀(blocked) 메인 대기(pending)를 남긴 상태를 관리한다.
+   * - 막힌 동안 다시 닫으면 메인이 렌더러를 거치지 않고 네이티브 강제 닫기 확인을 띄운다. 막힘(사이드카 요청이 멈춤 등)이
+   *   풀리지 않아도 앱을 끌 수 있게.
+   * - 막힘이 풀리면(leaveBlocked가 false) cancelClose로 대기를 비운다. 다음 닫기는 다시 렌더러의 저장/저장 안 함/취소 확인.
+   *   막힘 원인이 여러 화면의 ref에 흩어져 있어, 끝나는 지점마다 알리는 대신 대기를 남긴 동안에만 짧게 확인한다.
+   *   막힘이 아닌 이유(입력란 저장 실패·예외 안내)로 막혔으면 첫 확인에서 바로 비운다.
+   */
+  function holdClose(): void {
+    if (heldClose.current !== null) return
+    const check = () => {
+      if (leaveBlockedRef.current()) return
+      if (heldClose.current !== null) { window.clearInterval(heldClose.current); heldClose.current = null }
+      void cancelClose().catch(logRejection('닫기 대기 비우기'))
+    }
+    heldClose.current = window.setInterval(check, HELD_CLOSE_POLL_MS)
+    check()
+  }
+  useEffect(() => () => { if (heldClose.current !== null) window.clearInterval(heldClose.current) }, [])
   async function saveProject(as: boolean): Promise<void> {
     if (leaveRequest.current) return
     await project.current?.save({ as, prepare: leaveGuards.flush })
@@ -289,8 +318,8 @@ export default function App() {
       case 'close': if (songId) void leaveThen(goStart); else void closeWindow().catch(logRejection('창 닫기')); break
       // 저장 안 된 변경이 있어 메인이 창 닫기·종료를 멈췄다. 떠나기 확인과 같은 질문을 거쳐 진행하거나 취소한다.
       // 편집기가 없으면 바로 진행한다. 저장 후 dirty:false가 먼저 메인에 닿아도 proceed하면 닫힌다(closeGuard 계약).
-      // 사용자가 취소했을 때만 메인 대기를 비운다. 막힘이면 남겨 다음 닫기가 네이티브 확인(강제 닫기)으로 가게 한다(leaveThen 주석).
-      case 'close-request': void leaveThen(proceedClose, 'close').then((outcome) => outcome === 'cancelled' ? cancelClose() : undefined).catch(logRejection('닫기 처리')); break
+      // 사용자가 취소했으면 메인 대기를 바로 비운다. 막힘이면 막힘이 풀릴 때까지 남긴다(holdClose 주석).
+      case 'close-request': void leaveThen(proceedClose, 'close').then((outcome) => { if (outcome === 'cancelled') return cancelClose(); if (outcome === 'blocked') holdClose() }).catch(logRejection('닫기 처리')); break
       case 'save': void saveProject(false); break
       case 'save-as': void saveProject(true); break
     }

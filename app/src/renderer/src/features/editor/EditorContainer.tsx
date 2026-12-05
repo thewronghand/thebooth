@@ -75,7 +75,7 @@ function SourceEmpty({ api, song, project, onBack, onSaved, registerLeaveGuard }
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
   // 음원을 넣는 중에는 "← 시작 화면" 버튼이 꺼져 있다. 메뉴(새로 만들기·열기·닫기)로 떠날 때도 같은 이유로 막는다.
-  useEffect(() => registerLeaveGuard?.({ ask: async () => busy.current ? { blocked: '음원을 넣는 중이라 지금은 이동할 수 없어요. 끝난 뒤 다시 시도해 주세요.' } : true }), [registerLeaveGuard])
+  useEffect(() => registerLeaveGuard?.({ ask: async () => busy.current ? { blocked: '음원을 넣는 중이라 지금은 이동할 수 없어요. 끝난 뒤 다시 시도해 주세요.' } : true, busy: () => busy.current }), [registerLeaveGuard])
   async function put(path: string): Promise<void> {
     if (busy.current) return
     busy.current = true; setPending(true); setError(null)

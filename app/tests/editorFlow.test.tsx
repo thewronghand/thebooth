@@ -443,6 +443,78 @@ describe('편집기 흐름', () => {
     report('countdown-gap', false); await sync()
     expect(guards.unsaved()).toBe(false)
   })
+  it('시각 입력란에 잘못 입력한 초안이 남아 있으면 떠나기 체인이 안내와 함께 막고(busy), 고치면 풀린다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    await mount()
+    const getInput = () => element(parent!.tree, (entry) => entry.props.label === '줄 시작(첫 글자)')
+    const input = new HookHarness(() => (getInput().type as (props: Record<string, unknown>) => ReactNode)(getInput().props))
+    try {
+      await input.flush()
+      const field = () => element(input.tree, (entry) => entry.type === 'input')
+      ;(field().props.onChange as (event: object) => void)({ target: { value: 'abc' } }); await input.flush(); await sync()
+      expect(guards.unsaved()).toBe(true)
+      focusInput(() => (field().props.onBlur as () => void)())
+      const leaving = guards.confirm(); await sync(); await sync()
+      await expect(leaving).resolves.toEqual({ blocked: '잘못 입력했거나 반영하지 못한 시각·초 값이 있어요. 입력란을 확인한 뒤 다시 시도해 주세요.' })
+      expect(guards.busy()).toBe(true)
+      // 고쳐 쓰기 시작하면 막힘(busy)은 풀린다. 다시 blur할 때 판정한다.
+      ;(field().props.onChange as (event: object) => void)({ target: { value: '0:01.5' } }); await input.flush()
+      expect(guards.busy()).toBe(false)
+    } finally { input.unmount() }
+    expect(guards.busy()).toBe(false)
+  })
+  it('초 입력란 반영이 실패해 초안이 남으면 떠나기 체인이 막는다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    await mount()
+    const getInput = () => element(parent!.tree, (entry) => entry.props.label === '카운트다운 앞 공백')
+    const props = { ...getInput().props, disabled: false, onCommit: () => false }
+    const input = new HookHarness(() => (getInput().type as (props: Record<string, unknown>) => ReactNode)(props))
+    try {
+      await input.flush()
+      const field = () => element(input.tree, (entry) => entry.type === 'input')
+      ;(field().props.onChange as (event: object) => void)({ target: { value: '10' } }); await input.flush()
+      ;(field().props.onBlur as () => void)(); await input.flush()
+      await expect(guards.confirm()).resolves.toEqual({ blocked: expect.stringContaining('잘못 입력했거나 반영하지 못한 시각·초 값이 있어요.') })
+    } finally { input.unmount() }
+    await expect(guards.confirm()).resolves.toBe(true)
+  })
+  it('시각 입력 초안은 떠나기 체인의 blur로 타이밍에 반영되고, 이어서 저장 안 한 타이밍을 버릴지 묻는다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    await mount()
+    const getInput = () => element(parent!.tree, (entry) => entry.props.label === '줄 시작(첫 글자)')
+    const input = new HookHarness(() => (getInput().type as (props: Record<string, unknown>) => ReactNode)(getInput().props))
+    try {
+      await input.flush()
+      const field = () => element(input.tree, (entry) => entry.type === 'input')
+      ;(field().props.onChange as (event: object) => void)({ target: { value: '1.2' } }); await input.flush(); await sync()
+      focusInput(() => (field().props.onBlur as () => void)())
+      const leaving = guards.confirm(); await sync(); await sync(); await sync()
+      const dialog = element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '편집기 닫기')
+      expect(dialog.props.isOpen).toBe(true)
+      expect(JSON.stringify(dialog.props.children)).toContain('저장하지 않은 타이밍을 버리고 이동할까요?')
+      click(element(dialog.props.footer as ReactNode, (entry) => entry.props.children === '취소' && typeof entry.props.onClick === 'function'))
+      await expect(leaving).resolves.toBe(false)
+      expect(button(parent!.tree, '저장').props.disabled).toBe(false)
+    } finally { input.unmount() }
+  })
+  it('타이밍 저장 중·제목 저장 실패가 남은 동안 체인의 busy가 참이다(막힌 창 닫기 대기 해제 판정)', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    let finish!: (value: unknown) => void
+    save.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    await mount()
+    expect(guards.busy()).toBe(false)
+    await moveKey(); click(button(parent!.tree, '저장')); await sync()
+    expect(guards.busy()).toBe(true)
+    finish({ blocks: [row], problems: [] }); await sync()
+    expect(guards.busy()).toBe(false)
+    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
+    const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목')
+    ;(input().props.onChange as (event: object) => void)({ target: { value: '  ' } }); await sync()
+    ;(input().props.onBlur as () => void)(); await sync()
+    expect(guards.busy()).toBe(true)
+    ;(input().props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await sync()
+    expect(guards.busy()).toBe(false)
+  })
   it('언마운트된 뒤의 settle은 커밋을 기다리지 않고 끝난다', async () => {
     let guard: LeaveGuard | undefined
     registerLeaveGuard = (value) => { guard = value; return Object.assign(() => {}, { changed: () => {} }) }

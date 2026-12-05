@@ -55,11 +55,11 @@ function guardClose(reason: CloseReason): boolean {
   if (decision.action === 'allow') return false
   if (decision.action === 'ask-renderer') sendProjectCommand({ type: 'close-request', reason: decision.reason })
   else if (decision.action === 'ask-busy') void confirmCloseWhileMigrating()
-  else void confirmCloseNatively()
+  else void confirmCloseNatively(decision.reason)
   return true
 }
 
-async function confirmCloseNatively(): Promise<void> {
+async function confirmCloseNatively(reason: CloseReason): Promise<void> {
   if (nativeCloseConfirmOpen || !mainWindow || mainWindow.isDestroyed()) return
   nativeCloseConfirmOpen = true
   try {
@@ -67,7 +67,8 @@ async function confirmCloseNatively(): Promise<void> {
       type: 'warning', message: '저장하지 않은 변경이 있습니다. 저장하지 않고 닫을까요?', buttons: ['닫기', '취소'], defaultId: 1, cancelId: 1
     })
     // 창이 떠 있는 동안 종료 요청이 오면 가드가 이유를 quit로 올려 두므로 proceed가 최신 이유를 돌려준다.
-    if (response === 0) performClose(closeGuard.proceed())
+    // 그사이 렌더러가 막힘이 풀려 대기를 비웠어도(cancel) "닫기"를 골랐으므로 창을 띄운 이유로 닫는다.
+    if (response === 0) performClose(closeGuard.proceed(reason))
   } finally {
     nativeCloseConfirmOpen = false
   }

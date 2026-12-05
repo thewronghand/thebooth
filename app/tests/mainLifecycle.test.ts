@@ -360,6 +360,19 @@ describe('저장 안 된 변경이 있을 때 창 닫기·종료 가로채기', 
     expect(commands()).toEqual([{ type: 'close-request', reason: 'close' }])
   })
 
+  it('네이티브 확인 창이 떠 있는 동안 렌더러가 대기를 비워도(막힘 해소) 닫기를 고르면 창을 띄운 이유로 닫는다', async () => {
+    const { call, close, showMessageBox, window } = await setup()
+    await call('project:window', { path: null, title: null, dirty: true })
+    close({ preventDefault: vi.fn() })
+    let answer!: (value: { response: number; checkboxChecked: boolean }) => void
+    showMessageBox.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+    close({ preventDefault: vi.fn() })
+    await vi.waitFor(() => { expect(showMessageBox).toHaveBeenCalledOnce() })
+    await call('project:close-cancel')
+    answer({ response: 0, checkboxChecked: false })
+    await vi.waitFor(() => { expect(window.close).toHaveBeenCalledOnce() })
+  })
+
   it('닫기 확인을 기다리는 중 종료가 오면 네이티브 확인 후 종료한다', async () => {
     const { beforeQuit, call, close, quit, runtimeCancel, showMessageBox, window } = await setup()
     await call('project:window', { path: null, title: null, dirty: true })

@@ -17,6 +17,9 @@
  *
  * unsaved: 서버에 반영하지 않은 편집(타이밍 draft·가사 편집)이 있는지. App이 프로젝트 dirty와 합쳐
  * 메인의 창 닫기·종료 가로채기에 보낸다. 값이 바뀌면 등록 결과의 changed()로 알린다.
+ *
+ * busy: 지금 물으면 blocked가 될 일(저장·요청 진행 중, 잘못 입력한 값 등)이 남아 있는지. 창 닫기가 막혀 메인 대기를
+ * 남겨 둔 동안 App이 이 값으로 막힘이 풀렸는지 보고 대기를 비운다(App holdClose). 부수효과 없이 바로 답해야 한다.
  */
 export type LeaveDecision = boolean | { blocked: string }
 /** navigate: 편집기에서 다른 화면·프로젝트로 이동. close: 창 닫기·앱 종료(창이 하나라 앱이 끝나고 작업도 중단된다). */
@@ -24,13 +27,15 @@ export type LeaveReason = 'navigate' | 'close'
 export interface LeaveGuard {
   /**
    * true면 승인, false면 사용자가 확인 창에서 취소, blocked면 막힘(이유를 안내하고 머묾. 빈 문자열이면 안내 없이 —
-   * 다른 확인 창이 이미 떠 있는 등). 창 닫기에서 false면 메인 대기를 비우고, blocked면 남겨 다음 닫기가 네이티브 강제 닫기 확인으로 간다.
+   * 다른 확인 창이 이미 떠 있는 등). 창 닫기에서 false면 메인 대기를 바로 비우고, blocked면 busy가 풀릴 때까지 남겨
+   * 그동안의 닫기는 네이티브 강제 닫기 확인으로 간다.
    */
   ask: (reason: LeaveReason) => Promise<LeaveDecision>
   onLeave?: () => void
   settle?: () => Promise<string | null>
   beforeSave?: () => Promise<string | null>
   unsaved?: () => boolean
+  busy?: () => boolean
 }
 /** 등록 해제 함수. changed()는 unsaved 값이 바뀌었음을 알린다. */
 export interface LeaveGuardRegistration { (): void; changed: () => void }
@@ -69,8 +74,8 @@ export function createLeaveGuards() {
      * 모두 승인하면 onLeave를 부르고 true. 아니면 처음 거절한 결정(false 또는 blocked)을 돌려준다.
      * 입력란을 먼저 반영해야 그 편집으로 생긴 저장 안 된 변경을 last(프로젝트 저장 확인)가 보고 묻는다.
      * 입력란 반영이 실패하면(빈 제목·서버 오류 등) 떠나면 그 입력값이 사라지므로 blocked로 막는다.
-     * 창 닫기 경로면 창이 남고 메인의 닫기 대기도 남는다(App은 사용자 취소 때만 cancelClose). 그래서 다시 닫기를 시도하면
-     * 메인이 렌더러를 거치지 않고 네이티브 확인으로 강제 닫기를 묻는다.
+     * 창 닫기 경로에서 blocked면 App이 메인 닫기 대기를 막힘(busy)이 풀릴 때까지 남긴다. 그동안 다시 닫으면 메인이
+     * 렌더러를 거치지 않고 네이티브 확인으로 강제 닫기를 묻고, 풀리면 대기를 비워 다음 닫기는 다시 이 체인을 거친다.
      */
     async confirm(last?: (reason: LeaveReason) => Promise<LeaveDecision>, reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
       const unsettled = await settle()
@@ -104,6 +109,10 @@ export function createLeaveGuards() {
     /** 등록된 화면 중 서버에 반영하지 않은 편집이 있는 곳이 있는지. */
     unsaved(): boolean {
       return [...guards].some((guard) => guard.unsaved?.() ?? false)
+    },
+    /** 등록된 화면 중 떠나기를 막는 일(busy)이 남은 곳이 있는지. */
+    busy(): boolean {
+      return [...guards].some((guard) => guard.busy?.() ?? false)
     },
     /** 등록·해제·unsaved 변화를 구독한다. */
     subscribe(listener: () => void): () => void {

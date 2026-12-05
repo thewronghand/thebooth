@@ -37,12 +37,17 @@ const bridge = {
   saveProjectDialog: vi.fn(async (): Promise<string | null> => '/docs/저장.booth'),
   setMigrating: vi.fn(async () => {})
 }
+// window.setInterval을 손으로 돌린다(막힌 닫기 대기 해제 확인). tickIntervals()가 등록된 콜백을 한 번씩 부른다.
+const intervals = new Map<number, () => void>()
+let intervalId = 0
+function tickIntervals(): void { for (const callback of [...intervals.values()]) callback() }
 beforeEach(() => {
+  intervals.clear()
   notice.mockClear()
   for (const fn of Object.values(bridge)) fn.mockClear()
   mocks.api = { createProject: vi.fn(), addSong: vi.fn(), openProject: vi.fn() }
   mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
-  vi.stubGlobal('window', { thebooth: bridge, addEventListener: () => {}, removeEventListener: () => {} })
+  vi.stubGlobal('window', { thebooth: bridge, addEventListener: () => {}, removeEventListener: () => {}, setInterval: (callback: () => void) => { intervalId += 1; intervals.set(intervalId, callback); return intervalId }, clearInterval: (id: number) => { intervals.delete(id) } })
 })
 afterEach(() => { harness?.unmount(); harness = undefined; command = undefined; vi.unstubAllGlobals() })
 
@@ -407,23 +412,43 @@ describe('r3: 다시 마운트·오류 정리·막힘 안내·탭 복귀·엔진
     expect(editorId()).toBe('empty')
   })
 
-  it('close-request: 확인 체인이 막히거나(blocked) 예외로 끝나면 cancelClose를 부르지 않고, 사용자 취소(false)만 cancelClose한다', async () => {
+  it('close-request: 막힘(blocked)이면 막힘이 남은 동안 cancelClose를 미루고, 사용자 취소(false)는 바로 cancelClose한다', async () => {
     mocks.api.createProject.mockResolvedValue({ id: 'empty' })
     await mount()
     command!({ type: 'new' }); await settle()
+    let busy = true
     const ask = vi.fn(async (): Promise<LeaveDecision> => ({ blocked: '저장 중이라 지금은 닫을 수 없어요.' }))
-    register()({ ask })
+    register()({ ask, busy: () => busy })
     command!({ type: 'close-request', reason: 'close' }); await settle()
     expect(notice).toHaveBeenCalledWith('저장 중이라 지금은 닫을 수 없어요.')
-    ask.mockRejectedValueOnce(new Error('터짐'))
-    command!({ type: 'close-request', reason: 'quit' }); await settle()
+    tickIntervals(); await settle()
     expect(bridge.cancelClose).not.toHaveBeenCalled()
     expect(bridge.proceedClose).not.toHaveBeenCalled()
+    busy = false
+    tickIntervals(); await settle()
+    expect(bridge.cancelClose).toHaveBeenCalledOnce()
     ask.mockResolvedValueOnce(false)
     command!({ type: 'close-request', reason: 'close' }); await settle()
-    expect(bridge.cancelClose).toHaveBeenCalledOnce()
+    expect(bridge.cancelClose).toHaveBeenCalledTimes(2)
+    expect(intervals.size).toBe(0)
     expect(bridge.proceedClose).not.toHaveBeenCalled()
     expect(editorId()).toBe('empty')
+  })
+
+  it('떠나기 확인 중 예외가 나면 일반 안내를 띄우고, 창 닫기면 대기를 비운다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
+    await mount()
+    command!({ type: 'new' }); await settle()
+    register()({ ask: async () => { throw new Error('터짐') } })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    command!({ type: 'close-request', reason: 'quit' }); await settle()
+    expect(notice).toHaveBeenCalledWith('닫기 확인 중 문제가 생겼어요. 다시 시도해 주세요.')
+    expect(bridge.cancelClose).toHaveBeenCalledOnce()
+    expect(bridge.proceedClose).not.toHaveBeenCalled()
+    command!({ type: 'close' }); await settle()
+    expect(notice).toHaveBeenCalledTimes(2)
+    expect(editorId()).toBe('empty')
+    error.mockRestore()
   })
 
   it('환경 설정 화면에서 떠나기를 취소하면 환경 설정 화면으로 돌아간다', async () => {
@@ -676,13 +701,49 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     bridge.proceedClose.mockReset(); bridge.proceedClose.mockImplementation(async () => {})
   })
 
-  it('close-request는 이미 떠나기 확인 중이면 겹쳐 묻지 않고, 메인의 닫기 대기를 남기려 cancelClose도 부르지 않는다', async () => {
+  it('close-request는 이미 떠나기 확인 중이면 겹쳐 묻지 않고 메인의 닫기 대기를 남기며, 그 확인이 끝나면 대기를 비운다', async () => {
     await editorWithProject(dirtySaved)
     command!({ type: 'close' }); await settle()
     command!({ type: 'close-request', reason: 'close' }); await settle()
+    tickIntervals(); await settle()
     expect(bridge.cancelClose).not.toHaveBeenCalled()
     expect(bridge.proceedClose).not.toHaveBeenCalled()
     choose('저장하지 않은 변경', '취소'); await settle()
+    expect(bridge.cancelClose).not.toHaveBeenCalled()
+    tickIntervals(); await settle()
+    expect(bridge.cancelClose).toHaveBeenCalledOnce()
+    expect(intervals.size).toBe(0)
+  })
+
+  it('저장 대화상자 중(저장 중) 닫기는 막혀 대기를 남기고, 저장이 끝나면 대기를 비워 다음 닫기는 다시 저장 확인을 묻는다', async () => {
+    const { setSaving } = await editorWithProject(dirtySaved)
+    setSaving(true)
+    command!({ type: 'close-request', reason: 'quit' }); await settle()
+    expect(notice).toHaveBeenCalledWith('프로젝트를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.')
+    expect(saveDialog()?.props.isOpen).not.toBe(true)
+    // 막힌 동안에는 대기가 남는다(이때 다시 닫으면 메인이 네이티브 강제 닫기 확인을 띄운다 — mainLifecycle 테스트).
+    tickIntervals(); tickIntervals(); await settle()
+    expect(bridge.cancelClose).not.toHaveBeenCalled()
+    setSaving(false)
+    tickIntervals(); await settle()
+    expect(bridge.cancelClose).toHaveBeenCalledOnce()
+    expect(intervals.size).toBe(0)
+    // 메인이 대기를 비웠으므로 다음 닫기는 다시 close-request로 온다. 렌더러의 저장 확인을 묻는다.
+    command!({ type: 'close-request', reason: 'quit' }); await settle()
+    expect(saveDialog()?.props.isOpen).toBe(true)
+    choose('저장하지 않은 변경', '저장 안 함'); await settle()
+    expect(bridge.proceedClose).toHaveBeenCalledOnce()
+  })
+
+  it('화면이 막힘(busy)을 알리는 동안 대기를 남기고, 편집기가 내려가(등록 해제) 막힘이 없어지면 대기를 비운다', async () => {
+    await editorWithProject(dirtySaved)
+    const unregister = register()({ ask: async () => ({ blocked: '음원을 넣는 중' }), busy: () => true })
+    command!({ type: 'close-request', reason: 'close' }); await settle()
+    tickIntervals(); await settle()
+    expect(bridge.cancelClose).not.toHaveBeenCalled()
+    unregister()
+    tickIntervals(); await settle()
+    expect(bridge.cancelClose).toHaveBeenCalledOnce()
   })
 
   it('편집기의 저장 상태로 창 상태를 맞추고, 편집기가 없으면 null로 맞춘다', async () => {
@@ -847,7 +908,7 @@ describe('T4: 이전 곡 옮기기·입력란 반영 대기', () => {
     expect(settleWrites).toHaveBeenCalledTimes(2)
   })
 
-  it('입력란 반영이 실패하면 떠나기를 막고 안내하며, 창 닫기면 cancelClose 없이 메인의 닫기 대기를 남긴다', async () => {
+  it('입력란 반영이 실패하면 떠나기를 막고 안내하며, 창 닫기면 진행 중인 막힘이 없으므로 대기를 바로 비운다', async () => {
     mocks.api.createProject.mockResolvedValue({ id: 'first' })
     await mount()
     command!({ type: 'new' }); await settle()
@@ -856,7 +917,8 @@ describe('T4: 이전 곡 옮기기·입력란 반영 대기', () => {
     command!({ type: 'close-request', reason: 'close' }); await settle()
     expect(ask).not.toHaveBeenCalled()
     expect(notice).toHaveBeenCalledWith('제목·가수·화면 설정 수정을 저장하지 못했어요. 입력란을 확인한 뒤 다시 시도해 주세요.')
-    expect(bridge.cancelClose).not.toHaveBeenCalled()
+    expect(bridge.cancelClose).toHaveBeenCalledOnce()
+    expect(intervals.size).toBe(0)
     expect(bridge.proceedClose).not.toHaveBeenCalled()
     command!({ type: 'close' }); await settle()
     expect(editorId()).toBe('first')
