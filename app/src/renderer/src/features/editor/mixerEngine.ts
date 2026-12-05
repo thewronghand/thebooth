@@ -63,24 +63,43 @@ export class MixerEngine implements PlaybackClock {
     try { if (this.closed) throw new Error('믹서가 닫혔습니다.'); return await task() }
     finally { release() }
   }
-  async loadTrack(api: Api, id: string, name: TrackName, method: MrMethod, signal: AbortSignal): Promise<void> {
+  async loadTrack(api: Api, id: string, name: TrackName, method: MrMethod, signal: AbortSignal, semitones = 0): Promise<void> {
     await this.serial(async () => {
       if (signal.aborted) return
-      const decoded = await this.decode(await api.mixerTrack(id, name, method, signal))
+      const decoded = await this.decode(await api.mixerTrack(id, name, method, signal, semitones))
       if (this.closed || signal.aborted) return
-      const node = this.context.createGain()
-      node.connect(this.master)
-      this.removeTrack(name)
-      this.tracks.set(name, { ...decoded, node })
-      this.updateGains()
-      if (this.running && !this.preview) {
-        const source = this.context.createBufferSource()
-        source.buffer = decoded.buffer; source.connect(node)
-        if (this.loop) { source.loop = true; source.loopStart = this.loop[0]; source.loopEnd = this.loop[1] }
-        this.trackSources.set(name, source); this.sources.push(source)
-        source.start(Math.max(this.context.currentTime, this.startedAt), this.currentTime)
-      }
+      this.install(name, decoded)
     })
+  }
+  /** 여러 트랙을 모두 받은 뒤 한 번에 바꾼다(재생 중에 키가 섞여 들리지 않게). 바꿨으면 true. */
+  async replaceTracks(api: Api, id: string, names: TrackName[], method: MrMethod, semitones: number, signal: AbortSignal): Promise<boolean> {
+    return this.serial(async () => {
+      const decoded: [TrackName, { buffer: AudioBuffer; gain: number }][] = []
+      for (const name of names) {
+        if (signal.aborted) return false
+        decoded.push([name, await this.decode(await api.mixerTrack(id, name, method, signal, semitones))])
+      }
+      if (this.closed || signal.aborted) return false
+      const at = this.currentTime
+      for (const [name, value] of decoded) this.install(name, value, at)
+      return true
+    })
+  }
+  private install(name: TrackName, decoded: { buffer: AudioBuffer; gain: number }, at = this.currentTime): void {
+    const node = this.context.createGain()
+    node.connect(this.master)
+    this.removeTrack(name)
+    this.tracks.set(name, { ...decoded, node })
+    this.updateGains()
+    if (this.running && !this.preview) {
+      const source = this.context.createBufferSource()
+      source.buffer = decoded.buffer; source.connect(node)
+      if (this.loop) { source.loop = true; source.loopStart = this.loop[0]; source.loopEnd = this.loop[1] }
+      // 재생 중 MR을 바꾸면 곡 끝 알림도 새 소스로 옮긴다
+      if (name === 'mr') source.onended = this.endHandler(this.generation)
+      this.trackSources.set(name, source); this.sources.push(source)
+      source.start(Math.max(this.context.currentTime, this.startedAt), at)
+    }
   }
   async loadPreview(api: Api, id: string, body: PreviewKeyRequest, signal: AbortSignal): Promise<{ buffer: AudioBuffer; gain: number; reduction: number }> {
     return this.serial(async () => {
@@ -147,6 +166,12 @@ export class MixerEngine implements PlaybackClock {
     if (this.closed || requested !== this.generation) return
     this.startSources(position, loop)
   }
+  private endHandler(generation: number): () => void {
+    return () => {
+      if (generation !== this.generation || !this.running || this.loop) return
+      this.running = false; this.offset = this.duration; this.stopSources(); this.onEnd?.(this.offset, false)
+    }
+  }
   private startSources(position: number, loop: [number, number] | null): void {
     if (loop) loop = [loop[0], Math.min(loop[1], this.duration)]
     if (loop && loop[1] <= loop[0]) loop = null
@@ -160,10 +185,7 @@ export class MixerEngine implements PlaybackClock {
       const source = this.context.createBufferSource(); source.buffer = track.buffer
       source.connect(track.node)
       if (loop) { source.loop = true; source.loopStart = loop[0]; source.loopEnd = loop[1] }
-      if (name === 'mr') source.onended = () => {
-        if (generation !== this.generation || !this.running || this.loop) return
-        this.running = false; this.offset = this.duration; this.stopSources(); this.onEnd?.(this.offset, false)
-      }
+      if (name === 'mr') source.onended = this.endHandler(generation)
       this.sources.push(source); this.trackSources.set(name, source); source.start(this.startedAt, this.offset)
     }
   }

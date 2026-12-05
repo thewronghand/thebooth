@@ -7,6 +7,8 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null }) }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
+const warn = vi.hoisted(() => vi.fn())
+vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 
 import { EditorScreen, historyKey } from '@/features/editor/EditorScreen'
 import { Timeline } from '@/features/editor/Timeline'
@@ -228,6 +230,18 @@ describe('편집기 흐름', () => {
     const lyrics = element(parent!.tree, (entry) => entry.type === LyricsEditor)
     expect(lyrics.props.showTiming).toBeUndefined()
     expect(element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '가사 편집').props.isOpen).toBe(true)
+  })
+  it('가사 저장 요청 중에 가사 편집을 닫으려 하면 경고 토스트를 띄우고 고른 뒤에만 닫는다', async () => {
+    warn.mockClear()
+    await mount(); click(button(parent!.tree, '가사 편집')); await sync()
+    const lyrics = element(parent!.tree, (entry) => entry.type === LyricsEditor)
+    ;(lyrics.props.onSubmittingChange as (value: boolean) => void)(true); await sync()
+    const opened = (): Element => element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '가사 편집')
+    ;(opened().props.onClose as () => void)(); await sync()
+    expect(warn).toHaveBeenCalledOnce(); expect(opened().props.isOpen).toBe(true)
+    expect(warn.mock.calls[0][0]).toMatchObject({ label: '가사 저장하기' })
+    ;(warn.mock.calls[0][0] as { onClose: () => void }).onClose(); await sync()
+    expect(opened().props.isOpen).toBe(false)
   })
   it('미저장 타이밍 확인 후 가사가 저장되면 정렬 시작 실패와 무관하게 이전 수정 대기를 버린다', async () => {
     await mount(); await moveKey(); click(button(parent!.tree, '가사 편집')); await sync()

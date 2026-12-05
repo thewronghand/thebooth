@@ -1,6 +1,7 @@
 import { AnimatedHeight, Button, Modal, Radio, Stepper } from '@thewrong/ui'
 import { useEffect, useRef, useState } from 'react'
 import { useConfirm } from '@/components/useConfirm'
+import { useRunningCloseToast } from '@/components/runningCloseToast'
 import type { ExportSettings, JobSnapshot, Model, Song, Variant } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { ExportForm } from './ExportForm'
@@ -29,11 +30,15 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   const [step, setStep] = useState<'format' | 'settings'>('format')
   const [progress, setProgress] = useState(() => song.job?.kind === 'export' || song.last_job?.kind === 'export')
   const request = useRef(false)
+  // 내보내기 버튼은 모달 푸터에 둔다
+  const [actions, setActions] = useState<HTMLDivElement | null>(null)
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
   const videoReason = mp4Reason(song, models, false)
   const unresolved = unresolvedAlignmentCount(song)
   const exportSnapshot = snapshot?.kind === 'export' ? snapshot : song.last_job?.kind === 'export' ? song.last_job : null
   const active = Boolean(song.job?.kind === 'export' || (exportSnapshot && !isTerminal(exportSnapshot.status)))
+  // 내보내기가 끝나면(또는 모달이 사라지면) 닫기 경고 토스트도 닫는다
+  const warnCloseWhileRunning = useRunningCloseToast(active)
   const targetState = JSON.stringify([song.has_lyrics, song.lyrics_revision, song.status.alignment, song.alignment_issues?.failed_blocks, song.alignment_issues?.resolved_blocks])
   useEffect(() => { if (!visible || busy) cancelConfirmation() }, [visible, busy, cancelConfirmation])
   useEffect(() => { cancelConfirmation() }, [song.id, targetState, form, step, cancelConfirmation])
@@ -52,16 +57,20 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
       if (await onExport(value)) setProgress(true)
     } finally { request.current = false }
   }
+  function close(): void {
+    if (active) { warnCloseWhileRunning({ label: '내보내기', onClose, onCancelJob: onCancel }); return }
+    onClose()
+  }
   return <div className="contents" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { event.preventDefault(); event.stopPropagation() }}>
     {dialog}
-    <Modal isOpen={visible} onClose={onClose} title="내보내기" widthPx={680}
-      footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4"><Button variant="secondary" appearance="outlined" onClick={onClose}>닫기</Button>{progress ? !active && <Button onClick={() => { setProgress(false); setStep('format') }}>새로 내보내기</Button> : <div className="flex gap-2">{step === 'settings' && <Button variant="secondary" appearance="outlined" onClick={() => setStep('format')}>이전</Button>}{step === 'format' && <Button disabled={(format === 'mp4' && Boolean(videoReason)) || busy} onClick={() => setStep('settings')}>다음</Button>}</div>}</div>}>
+    <Modal isOpen={visible} onClose={close} title="내보내기" widthPx={680}
+      footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4"><Button variant="secondary" appearance="outlined" onClick={close}>닫기</Button>{progress ? !active && <Button onClick={() => { setProgress(false); setStep('format') }}>새로 내보내기</Button> : <div className="flex gap-2">{step === 'settings' && <Button variant="secondary" appearance="outlined" onClick={() => setStep('format')}>이전</Button>}{step === 'format' && <Button disabled={(format === 'mp4' && Boolean(videoReason)) || busy} onClick={() => setStep('settings')}>다음</Button>}{step === 'settings' && <div ref={setActions} className="flex gap-2" />}</div>}</div>}>
       <AnimatedHeight><div className="space-y-5 px-5 pb-5">
         {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
         {progress ? <SongJobProgress state={{ ...job, snapshot: exportSnapshot, error: (job.snapshot?.kind ?? song.job?.kind) === 'export' ? job.error : null }} fallback={exportSnapshot} variants={variants} onCancel={onCancel} /> : <>
           <Stepper aria-label="내보내기 단계" currentStep={step === 'format' ? 0 : 1} steps={[{ id: 'format', label: '형식' }, { id: 'settings', label: '설정' }]} />
           {step === 'format' && <fieldset className="space-y-3"><legend className="font-semibold">출력 형식</legend><Radio.Group className="space-y-3"><Radio.Item name="export-format" value="mp4" checked={format === 'mp4'} disabled={Boolean(videoReason)} onChange={() => selectFormat('mp4')}>영상 (MP4)</Radio.Item><Radio.Item name="export-format" value="mp3" checked={format === 'mp3'} onChange={() => selectFormat('mp3')}>음성 (MP3)</Radio.Item></Radio.Group>{videoReason && <p className="text-sm text-slate-600">{videoReason} {videoReason.includes('준비 화면') && <Button appearance="link" color="inherit" onClick={onPrepare}>준비 화면</Button>}</p>}</fieldset>}
-          {step === 'settings' && <ExportForm song={song} models={models} busy={busy} onPrepare={onPrepare} onExport={(value) => void exportNow(value)} value={form} onChange={setForm} />}
+          {step === 'settings' && <ExportForm song={song} models={models} busy={busy} onPrepare={onPrepare} onExport={(value) => void exportNow(value)} value={form} onChange={setForm} actionsTarget={actions} />}
         </>}
       </div></AnimatedHeight>
     </Modal>

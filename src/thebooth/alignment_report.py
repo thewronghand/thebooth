@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+import math
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -19,6 +20,22 @@ SILENCE_MARGIN = 0.5
 MIN_SILENCE_OVERLAP = 1.0
 SHORT_WORD = 0.02
 TAIL_EPSILON = 0.05
+
+# 늘어진 음절 끝 자르기: 0.05초 RMS 창으로 단어 첫 0.4초의 세기를 기준 삼아,
+# 그 15%(약 -16dB) 아래가 0.3초 이어지는 곳을 노래가 끝난 지점으로 본다.
+ENVELOPE_HOP = 800
+LONG_WORD = 1.0
+HEAD = 0.4
+MIN_KEEP = 0.3
+TAIL_RATIO = 0.15
+TAIL_HOLD = 0.3
+TAIL_KEEP = 0.1
+MIN_TRIM = 0.3
+# 확인 권장: 자동으로 3초 넘게 잘린 블록, 보컬이 거의 없는 자리에 놓인 블록.
+STRETCH_FLAG = 3.0
+QUIET_RATIO = 0.1
+QUIET_SHARE = 0.25
+QUIET_MIN_SPAN = 0.5
 
 
 @dataclass
@@ -84,6 +101,97 @@ def _silences(mono: npt.NDArray[np.float32]) -> list[tuple[float, float]]:
                 result.append((left, right))
             start = None
     return result
+
+
+def _envelope(mono: npt.NDArray[np.float32]) -> npt.NDArray[np.float64]:
+    count = len(mono) // ENVELOPE_HOP
+    if count == 0:
+        return np.zeros(0, dtype=np.float64)
+    windows = mono[: count * ENVELOPE_HOP].reshape(count, ENVELOPE_HOP)
+    return np.sqrt(np.mean(np.square(windows, dtype=np.float64), axis=1))
+
+
+def _tail_end(envelope: npt.NDArray[np.float64], word: Word) -> float | None:
+    """단어 뒤쪽에서 보컬이 끊긴 시각. 끊긴 곳이 없으면 None."""
+    hop = ENVELOPE_HOP / SAMPLE_RATE
+    first = int(word.start / hop)
+    last = min(math.ceil(word.end / hop), len(envelope))
+    head = envelope[first : min(first + math.ceil(HEAD / hop), last)]
+    if len(head) == 0:
+        return None
+    limit = float(head.max()) * TAIL_RATIO
+    if limit <= 0:
+        return None
+    hold = math.ceil(TAIL_HOLD / hop)
+    quiet = envelope[:last] < limit
+    for index in range(first + math.ceil(MIN_KEEP / hop), last - hold + 1):
+        if quiet[index : index + hold].all():
+            return index * hop + TAIL_KEEP
+    return None
+
+
+def trim_tails(
+    alignment: Alignment, mono16: npt.NDArray[np.float32]
+) -> tuple[Alignment, list[dict[str, Any]]]:
+    """보컬이 끊긴 뒤까지 늘어진 단어의 끝을 끊긴 지점으로 당긴다.
+
+    stable-ts는 줄의 마지막 음절을 다음 줄 직전까지 늘이는 일이 잦아 간주 내내 자막이 남는다.
+    시작 시각과 단어 순서는 그대로 두고 끝만 줄이므로 다시 적용해도 결과가 같다.
+    """
+    envelope = _envelope(mono16)
+    trims: list[dict[str, Any]] = []
+    result: Alignment = []
+    for line_index, words in enumerate(alignment):
+        row: list[Word] = []
+        for word in words:
+            end = _tail_end(envelope, word) if word.end - word.start > LONG_WORD else None
+            if end is not None and word.end - end >= MIN_TRIM:
+                trims.append({"line": line_index, "before": word.end, "after": end})
+                word = replace(word, end=end)
+            row.append(word)
+        result.append(row)
+    return result, trims
+
+
+def review_blocks(
+    report: AlignmentReport,
+    alignment: Alignment,
+    units: list[LyricUnit],
+    mono16: npt.NDArray[np.float32],
+    trims: list[dict[str, Any]],
+) -> None:
+    """자동으로 크게 잘렸거나 보컬이 거의 없는 자리에 놓인 블록을 확인 권장으로 표시한다."""
+    flagged = set(report.failed_blocks) | {int(item["block"]) for item in report.suspects}
+    cut: dict[int, float] = {}
+    for item in trims:
+        cut[int(item["line"])] = cut.get(int(item["line"]), 0.0) + item["before"] - item["after"]
+    envelope = _envelope(mono16)
+    hop = ENVELOPE_HOP / SAMPLE_RATE
+    voiced = envelope[envelope > 0]
+    level = float(np.percentile(voiced, 95)) * QUIET_RATIO if len(voiced) else 0.0
+    added: list[dict[str, Any]] = []
+    for index, unit in enumerate(units):
+        number = index + 1
+        if number in flagged:
+            continue
+        removed = sum(cut.get(line, 0.0) for line in unit.line_indices)
+        if removed >= STRETCH_FLAG:
+            added.append({"block": number, "reason": "stretched", "trimmed": round(removed, 3)})
+            continue
+        words = [w for line in unit.line_indices for w in alignment[line] if w.end > w.start]
+        if not words or level <= 0:
+            continue
+        first = int(min(w.start for w in words) / hop)
+        last = min(math.ceil(max(w.end for w in words) / hop), len(envelope))
+        if (last - first) * hop < QUIET_MIN_SPAN:
+            continue
+        share = float(np.mean(envelope[first:last] > level))
+        if share < QUIET_SHARE:
+            added.append({"block": number, "reason": "quiet", "voiced": round(share, 3)})
+    for item in added:
+        report.suspects.append(item)
+        report.blocks[int(item["block"]) - 1]["status"] = "suspect"
+    report.suspects.sort(key=lambda item: int(item["block"]))
 
 
 def _range(numbers: list[int]) -> str:

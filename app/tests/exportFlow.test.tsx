@@ -6,6 +6,8 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 import { snapshot } from './fixtures'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
+const warn = vi.hoisted(() => vi.fn())
+vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 import { ExportModal } from '@/features/songs/ExportModal'
 import { ExportForm } from '@/features/songs/ExportForm'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
@@ -49,6 +51,25 @@ describe('내보내기 흐름', () => {
     harness.rerender(); await harness.flush()
     click(footer(harness.tree, '새로 내보내기')); await harness.flush()
     expect(element(harness.tree, (item) => item.type === Stepper)).toBeDefined()
+  })
+  it('내보내기 중에 닫으려 하면 바로 닫지 않고 경고 토스트로 닫기·취소를 고르게 한다', async () => {
+    warn.mockClear()
+    const running = snapshot({ kind: 'export', status: 'running' })
+    const current: Song = { ...song, job: { job_id: running.id, kind: 'export', status: 'running' } }
+    const onClose = vi.fn(); const onCancel = vi.fn()
+    harness = new HookHarness(() => ExportModal({ song: current, models: [ffmpeg], busy: false, visible: true, error: null, job: { snapshot: running, lastSequence: 0, error: null }, snapshot: running, variants: [], onClose, onPrepare: () => {}, onCancel, onExport: async () => true }))
+    await harness.flush()
+    click(footer(harness.tree, '닫기'))
+    ;(modal(harness.tree, '내보내기').props.onClose as () => void)()
+    expect(onClose).not.toHaveBeenCalled(); expect(warn).toHaveBeenCalledTimes(2)
+    expect(warn.mock.calls[0][0]).toMatchObject({ label: '내보내기', onClose, onCancelJob: onCancel })
+  })
+  it('설정 단계의 내보내기 버튼은 모달 푸터 자리로 보낸다', async () => {
+    harness = new HookHarness(() => ExportModal({ song, models: [ffmpeg], busy: false, visible: true, error: null, job: { snapshot: null, lastSequence: 0, error: null }, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport: async () => true }))
+    await harness.flush()
+    click(footer(harness.tree, '다음')); await harness.flush()
+    expect(findElement(modal(harness.tree, '내보내기').props.footer as ReactNode, (item) => typeof item.props.ref === 'function')).toBeDefined()
+    expect(element(harness.tree, (item) => item.type === ExportForm).props).toHaveProperty('actionsTarget')
   })
   it('proxy가 진행 중이어도 마지막 내보내기 결과를 다시 보여 준다', async () => {
     const done = snapshot({ id: 'export', kind: 'export', status: 'done' })

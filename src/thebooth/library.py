@@ -7,10 +7,12 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import tempfile
 import threading
 import time
 import unicodedata
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -59,6 +61,21 @@ if TYPE_CHECKING:
 
 ID_RE = re.compile(r"^[0-9]{8}-[0-9a-f]{6}$", re.ASCII)
 SHA_RE = re.compile(r"^[0-9a-f]{64}$", re.ASCII)
+PROJECT_ID_RE = re.compile(r"^[0-9a-f]{32}$", re.ASCII)
+NO_SOURCE = "음원을 먼저 넣어 주세요."
+UNTITLED = "제목 없음"
+# 음원을 바꾸면 의미가 없어지는 작업 공간 파일(다시 처리하면 생긴다)
+DERIVED_FROM_SOURCE = (
+    "source-audio.wav",
+    "stems",
+    "notes.json",
+    "alignment.json",
+    "last_alignment_log.json",
+    "preview",
+    "taste",
+)
+# 음원 바꾸기 임시 폴더 접두사(같은 접두사의 .source-audio-*.wav는 파일이라 구분된다)
+_SOURCE_TEMP_PREFIX = ".source-"
 SOURCE_EXTENSIONS = frozenset(
     {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".webm", ".mp4", ".m4v", ".mov", ".mkv"}
 )
@@ -81,6 +98,8 @@ class Source(StrictModel):
     audio_size: int | None = Field(default=None, ge=0)
     audio_mtime_ns: int | None = Field(default=None, ge=0)
     audio_sha256: str | None = Field(default=None, pattern=SHA_RE.pattern)
+    # 프로젝트 파일이 참조하는 원본 위치(작업 공간 사본이 아닌 사용자가 고른 파일)
+    origin_path: str | None = None
 
     @model_validator(mode="after")
     def check_video_audio(self) -> Source:
@@ -253,13 +272,25 @@ class ResultKeys(StrictModel):
         return self
 
 
+class ProjectLink(StrictModel):
+    """작업 공간이 연결된 프로젝트 파일."""
+
+    id: str = Field(pattern=PROJECT_ID_RE.pattern)
+    path: str | None = None
+    # 마지막으로 저장(또는 열기)한 시점의 프로젝트 내용 해시.
+    # 현재 내용과 다르면 저장 안 된 변경이 있다.
+    saved_digest: str | None = Field(default=None, pattern=SHA_RE.pattern)
+
+
 class Song(StrictModel):
     version: Literal[1]
     id: str = Field(pattern=ID_RE.pattern)
     title: str = Field(min_length=1)
     artist: str | None = Field(default=None, max_length=200)
     added_at: str = Field(min_length=1)
-    source: Source
+    # 새로 만들기 직후의 작업 공간에는 음원이 없다
+    source: Source | None = None
+    project: ProjectLink | None = None
     background: Background | None = None
     make_settings: MakeSettings
     has_lyrics: bool
@@ -295,6 +326,17 @@ class Song(StrictModel):
 
 class SongNotFound(ValueError):
     pass
+
+
+class NoSource(ValueError):
+    pass
+
+
+def require_source(song: Song) -> Source:
+    """음원이 필요한 처리에서 쓴다. 음원이 없는 작업 공간이면 안내 문구로 실패한다."""
+    if song.source is None:
+        raise NoSource(NO_SOURCE)
+    return song.source
 
 
 class UnreadableSong(ValueError):
@@ -432,6 +474,32 @@ class PreparedBackground:
     original_name: str
 
 
+def sweep_source_temp(root: Path, max_age: float, now: float | None = None) -> int:
+    """강제 종료로 곡 폴더에 남은 음원 바꾸기 임시 폴더(.source-*)를 지운다.
+
+    다른 사이드카가 쓰는 중일 수 있어 max_age초보다 오래된 것만 지운다. 지운 개수를 돌려준다.
+    """
+    limit = (time.time() if now is None else now) - max_age
+    removed = 0
+    try:
+        candidates = list(root.glob(f"*/{_SOURCE_TEMP_PREFIX}*"))
+    except OSError:
+        return 0
+    for path in candidates:
+        try:
+            if (
+                ID_RE.fullmatch(path.parent.name)
+                and path.is_dir()
+                and not path.is_symlink()
+                and path.stat().st_mtime < limit
+            ):
+                shutil.rmtree(path)
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 class Library:
     def __init__(self, root: Path, cache_root: Path, models_root: Path) -> None:
         self.root = root.absolute()
@@ -474,14 +542,14 @@ class Library:
     def source_audio_path(self, song: Song) -> Path:
         """영상 곡의 추출 파일을 검사하고 모든 음원 사용처에 같은 경로를 제공한다."""
         folder = self.folder(song.id)
-        if not song.source.video:
-            return folder / song.source.filename
+        if not require_source(song).video:
+            return folder / require_source(song).filename
         path = folder / "source-audio.wav"
         try:
             stat = path.stat()
             if (
-                stat.st_size != song.source.audio_size
-                or stat.st_mtime_ns != song.source.audio_mtime_ns
+                stat.st_size != require_source(song).audio_size
+                or stat.st_mtime_ns != require_source(song).audio_mtime_ns
             ):
                 raise ValueError("추출 음원이 변경되었습니다.")
         except (OSError, ValueError) as exc:
@@ -490,7 +558,7 @@ class Library:
 
     def ensure_source_audio(self, song: Song) -> Path:
         """추출 음원의 무결성을 확인하고 필요하면 원본 영상에서 복구한다."""
-        if not song.source.video:
+        if not require_source(song).video:
             return self.source_audio_path(song)
         folder = self.folder(song.id)
         path = folder / "source-audio.wav"
@@ -510,23 +578,23 @@ class Library:
             raise ValueError(
                 "추출 음원을 읽지 못했습니다. 파일이 사용 중인지 확인해 주세요."
             ) from exc
-        if before is None or digest != song.source.audio_sha256:
+        if before is None or digest != require_source(song).audio_sha256:
             self._restore_source_audio(song, path)
             before = path.stat()
         elif (before.st_size, before.st_mtime_ns) != (
-            song.source.audio_size,
-            song.source.audio_mtime_ns,
+            require_source(song).audio_size,
+            require_source(song).audio_mtime_ns,
         ):
             with self.lock:
                 current = self.read(song.id)
                 stat = path.stat()
-                if current.source.sha256 != song.source.sha256 or (
+                if require_source(current).sha256 != require_source(song).sha256 or (
                     stat.st_size,
                     stat.st_mtime_ns,
                 ) != (before.st_size, before.st_mtime_ns):
                     raise ValueError("추출 음원을 확인하는 중 파일이 변경되었습니다.")
-                current.source.audio_size = stat.st_size
-                current.source.audio_mtime_ns = stat.st_mtime_ns
+                require_source(current).audio_size = stat.st_size
+                require_source(current).audio_mtime_ns = stat.st_mtime_ns
                 self.save(current)
                 song.source = current.source
         return path
@@ -534,7 +602,7 @@ class Library:
     def load_source_audio(self, song: Song) -> audio.Audio:
         """작업 시작 시 추출 음원을 확인하고 필요하면 원본 영상에서 복구한다."""
         path = self.ensure_source_audio(song)
-        if not song.source.video:
+        if not require_source(song).video:
             return audio.load_audio(path)
         before = path.stat()
         mix = audio.load_audio(path)
@@ -542,8 +610,8 @@ class Library:
         if (
             before.st_size != after.st_size
             or before.st_mtime_ns != after.st_mtime_ns
-            or after.st_size != song.source.audio_size
-            or after.st_mtime_ns != song.source.audio_mtime_ns
+            or after.st_size != require_source(song).audio_size
+            or after.st_mtime_ns != require_source(song).audio_mtime_ns
         ):
             raise ValueError("보관된 추출 음원이 변경되었습니다.")
         return mix
@@ -558,14 +626,14 @@ class Library:
                         old.unlink(missing_ok=True)
             except OSError as exc:
                 raise ValueError("추출 음원의 임시 파일을 정리하지 못했습니다.") from exc
-        original = self.folder(song.id) / song.source.filename
+        original = self.folder(song.id) / require_source(song).filename
         try:
             before = original.stat()
             digest = cache.file_sha256(original)
             after = original.stat()
         except OSError as exc:
             raise ValueError("보관된 원곡이 없거나 변경되었습니다.") from exc
-        if digest != song.source.sha256 or (before.st_size, before.st_mtime_ns) != (
+        if digest != require_source(song).sha256 or (before.st_size, before.st_mtime_ns) != (
             after.st_size,
             after.st_mtime_ns,
         ):
@@ -589,7 +657,7 @@ class Library:
             with self.lock:
                 current = self.read(song.id)
                 stat = original.stat()
-                if current.source.sha256 != song.source.sha256 or (
+                if require_source(current).sha256 != require_source(song).sha256 or (
                     stat.st_size,
                     stat.st_mtime_ns,
                 ) != (before.st_size, before.st_mtime_ns):
@@ -601,9 +669,9 @@ class Library:
                         "추출 음원을 복구하지 못했습니다. 파일이 사용 중인지 확인해 주세요."
                     ) from exc
                 restored = target.stat()
-                current.source.audio_size = restored.st_size
-                current.source.audio_mtime_ns = restored.st_mtime_ns
-                current.source.audio_sha256 = audio_sha
+                require_source(current).audio_size = restored.st_size
+                require_source(current).audio_mtime_ns = restored.st_mtime_ns
+                require_source(current).audio_sha256 = audio_sha
                 self.save(current)
                 song.source = current.source
             failed = False
@@ -640,15 +708,57 @@ class Library:
             shutil.rmtree(staged)
         journal.unlink()
 
-    def create(self, source: Path, title: str | None = None) -> Song:
+    @staticmethod
+    def _check_source_path(source: Path) -> str:
         if not source.is_absolute() or not source.is_file():
             raise ValueError("원곡은 존재하는 절대 파일 경로여야 합니다.")
-        if title is not None and not title.strip():
-            raise ValueError("곡 제목은 비워 둘 수 없습니다.")
         suffix = source.suffix.lower()
         if suffix not in SOURCE_EXTENSIONS:
             raise ValueError("지원하지 않는 원곡 확장자입니다. 오디오·영상 파일을 선택해 주세요.")
         Source.valid_filename("source" + suffix)
+        return suffix
+
+    def _ingest_source(
+        self, source: Path, target: Path, *, expected_sha: str | None = None
+    ) -> Source:
+        """원곡을 target 폴더에 복사하고(영상이면 음원 추출) 기록을 만든다."""
+        suffix = self._check_source_path(source)
+        filename = "source" + suffix
+        copied = target / filename
+        shutil.copyfile(source, copied)
+        sha = cache.file_sha256(copied)
+        if expected_sha is not None and sha != expected_sha:
+            raise ValueError("프로젝트에 기록된 원곡과 다른 파일입니다.")
+        is_video, ffmpeg = detect_video(copied, self.models_root)
+        audio_stat = None
+        audio_sha = None
+        if is_video:
+            assert ffmpeg is not None
+            extracted = target / "source-audio.wav"
+            extract_video_audio(copied, extracted, ffmpeg)
+            audio_stat = extracted.stat()
+            try:
+                with AudioFile(str(extracted)) as extracted_audio:
+                    if extracted_audio.frames <= 0:
+                        raise ValueError(VIDEO_UNREADABLE)
+            except (OSError, RuntimeError) as exc:
+                raise ValueError(VIDEO_UNREADABLE) from exc
+            audio_sha = cache.file_sha256(extracted)
+        stat = copied.stat()
+        return Source(
+            filename=filename,
+            original_name=source.name,
+            sha256=sha,
+            size=stat.st_size,
+            mtime_ns=stat.st_mtime_ns,
+            video=is_video,
+            audio_size=audio_stat.st_size if audio_stat is not None else None,
+            audio_mtime_ns=audio_stat.st_mtime_ns if audio_stat is not None else None,
+            audio_sha256=audio_sha,
+            origin_path=str(source),
+        )
+
+    def _allocate(self) -> tuple[str, Path, Path, Path]:
         with self.lock:
             self.root.mkdir(parents=True, exist_ok=True)
             while True:
@@ -660,46 +770,44 @@ class Library:
                     continue
                 try:
                     incoming.mkdir()
-                    break
+                    return song_id, folder, incoming, deleted
                 except FileExistsError:
                     continue
+
+    def _publish_incoming(self, incoming: Path, folder: Path, deleted: Path) -> None:
+        with self.lock:
+            if folder.exists() or folder.is_symlink() or deleted.exists() or deleted.is_symlink():
+                raise FileExistsError("곡 id가 이미 존재합니다.")
+            os.rename(incoming, folder)
+
+    def create(
+        self,
+        source: Path | None,
+        title: str | None = None,
+        *,
+        project_id: str | None = None,
+    ) -> Song:
+        """작업 공간을 만든다. source가 없으면 음원 없는 빈 작업 공간이다."""
+        if title is not None and not title.strip():
+            raise ValueError("곡 제목은 비워 둘 수 없습니다.")
+        if source is not None:
+            self._check_source_path(source)
+        song_id, folder, incoming, deleted = self._allocate()
         try:
-            filename = "source" + suffix
-            copied = incoming / filename
-            shutil.copyfile(source, copied)
-            is_video, ffmpeg = detect_video(copied, self.models_root)
-            audio_stat = None
-            audio_sha = None
-            if is_video:
-                assert ffmpeg is not None
-                extracted = incoming / "source-audio.wav"
-                extract_video_audio(copied, extracted, ffmpeg)
-                audio_stat = extracted.stat()
-                try:
-                    with AudioFile(str(extracted)) as extracted_audio:
-                        if extracted_audio.frames <= 0:
-                            raise ValueError(VIDEO_UNREADABLE)
-                except (OSError, RuntimeError) as exc:
-                    raise ValueError(VIDEO_UNREADABLE) from exc
-                audio_sha = cache.file_sha256(extracted)
-            sha = cache.file_sha256(copied)
-            stat = copied.stat()
+            record = self._ingest_source(source, incoming) if source is not None else None
+            if title is not None:
+                name = title.strip()
+            elif source is not None:
+                name = source.stem or UNTITLED
+            else:
+                name = UNTITLED
             song = Song(
                 version=1,
                 id=song_id,
-                title=title.strip() if title is not None else (source.stem or "제목 없음"),
+                title=name,
                 added_at=datetime.now(UTC).isoformat(),
-                source=Source(
-                    filename=filename,
-                    original_name=source.name,
-                    sha256=sha,
-                    size=stat.st_size,
-                    mtime_ns=stat.st_mtime_ns,
-                    video=is_video,
-                    audio_size=audio_stat.st_size if audio_stat is not None else None,
-                    audio_mtime_ns=audio_stat.st_mtime_ns if audio_stat is not None else None,
-                    audio_sha256=audio_sha,
-                ),
+                source=record,
+                project=ProjectLink(id=project_id or uuid.uuid4().hex),
                 make_settings=MakeSettings(
                     model_id=pipeline.DEFAULT_MODEL_ID, pitch_extractor="fcpe", lyrics_lang="ja"
                 ),
@@ -711,19 +819,70 @@ class Library:
                 ),
             )
             _write_json(incoming / "song.json", song.model_dump_json(indent=2))
-            with self.lock:
-                if (
-                    folder.exists()
-                    or folder.is_symlink()
-                    or deleted.exists()
-                    or deleted.is_symlink()
-                ):
-                    raise FileExistsError("곡 id가 이미 존재합니다.")
-                os.rename(incoming, folder)
+            self._publish_incoming(incoming, folder, deleted)
             return song
         except BaseException:
             shutil.rmtree(incoming, ignore_errors=True)
             raise
+
+    def set_source(
+        self, song_id: str, source: Path, guard: Callable[[], None] | None = None
+    ) -> Song:
+        """음원을 넣거나 바꾼다. 이전 음원의 처리 결과는 지우고 가사·타이밍은 남긴다.
+
+        새 원곡을 먼저 넣고 song.json을 저장한 뒤 이전 원곡과 파생 파일(DERIVED_FROM_SOURCE:
+        분리 결과·음표·정렬 결과 alignment.json·미리보기·맛보기)을 지운다. 정렬 결과는 원곡에
+        맞춘 것이라 함께 지워지므로 새 음원에서는 정렬을 다시 해야 한다. 정리에 실패한 파일은
+        남을 수 있지만 song.json은 새 원곡을 가리킨다.
+        """
+        self._check_source_path(source)
+        folder = self.folder(song_id)
+        self.read(song_id)
+        staged = Path(tempfile.mkdtemp(prefix=_SOURCE_TEMP_PREFIX, dir=folder))
+        try:
+            record = self._ingest_source(source, staged)
+            with self.lock:
+                if guard is not None:
+                    guard()
+                song = self.read(song_id)
+                previous = song.source
+                os.replace(staged / record.filename, folder / record.filename)
+                if record.video:
+                    os.replace(staged / "source-audio.wav", folder / "source-audio.wav")
+                    # rename은 mtime을 유지하므로 기록한 stat이 그대로 맞는다
+                if previous is None and song.title == UNTITLED:
+                    song.title = source.stem or UNTITLED
+                song.source = record
+                song.results = ResultKeys(separation=None, notes=None, alignment=None)
+                self.save(song)
+                self._remove_derived(folder, previous, record)
+                return song
+        finally:
+            shutil.rmtree(staged, ignore_errors=True)
+
+    @staticmethod
+    def _remove_derived(folder: Path, previous: Source | None, record: Source) -> None:
+        """음원을 바꾼 뒤 이전 원곡·파생 파일을 지운다. 실패해도 기록은 이미 일관하다."""
+        targets = [
+            folder / name
+            for name in DERIVED_FROM_SOURCE
+            # 새 원곡이 영상이면 방금 넣은 추출 음원은 남긴다
+            if not (record.video and name == "source-audio.wav")
+        ]
+        if previous is not None and previous.filename != record.filename:
+            targets.append(folder / previous.filename)
+        for path in targets:
+            try:
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink(missing_ok=True)
+            except OSError as exc:
+                print(
+                    f"이전 음원 파일 정리 실패: {path.name} ({type(exc).__name__})",
+                    file=sys.stderr,
+                    flush=True,
+                )
 
     def update(
         self,
@@ -1274,15 +1433,18 @@ class Library:
     def _separation_input_sha(song: Song) -> str:
         """분리 입력의 sha. 영상 곡은 실제 분리에 들어가는 추출 음원 기준이라,
         다른 ffmpeg로 다시 추출해 소리가 달라지면 이전 처리 결과가 낡은 것으로 판정된다."""
-        if song.source.video:
-            assert song.source.audio_sha256 is not None
-            return song.source.audio_sha256
-        return song.source.sha256
+        source = require_source(song)
+        if source.video:
+            assert source.audio_sha256 is not None
+            return source.audio_sha256
+        return source.sha256
 
     def _keys(
         self, song: Song
     ) -> tuple[dict[str, str | int], dict[str, str | int], dict[str, str | int] | None]:
-        model_key = pipeline._cache_key(song.make_settings.model_id, video_source=song.source.video)
+        model_key = pipeline._cache_key(
+            song.make_settings.model_id, video_source=require_source(song).video
+        )
         source_sha = self._separation_input_sha(song)
         separation: dict[str, str | int] = {"input_sha": source_sha, "model_key": model_key}
         note_key = pitch.extractor_key(song.make_settings.pitch_extractor)
@@ -1314,14 +1476,16 @@ class Library:
             key: "none" if getattr(records, key) is None else "stale"
             for key in ("separation", "notes", "alignment")
         }
+        if song.source is None:
+            return status
         try:
-            source = folder / song.source.filename
+            source = folder / require_source(song).filename
             source_stat = source.stat()
             if check_audio:
                 self.source_audio_path(song)
             if (
-                source_stat.st_size != song.source.size
-                or source_stat.st_mtime_ns != song.source.mtime_ns
+                source_stat.st_size != require_source(song).size
+                or source_stat.st_mtime_ns != require_source(song).mtime_ns
             ):
                 return status
             separation, notes, alignment = self._keys(song)
@@ -1549,8 +1713,8 @@ class Library:
         with self.lock:
             song = self.read(song_id)
             self._validate_settings(song.make_settings)
-            source = self.folder(song_id) / song.source.filename
-            if not source.is_file() or source.stat().st_size != song.source.size:
+            source = self.folder(song_id) / require_source(song).filename
+            if not source.is_file() or source.stat().st_size != require_source(song).size:
                 raise ValueError("보관된 원곡이 없거나 변경되었습니다.")
             state = self.status(song, check_audio=False)
             file_paths: list[Path] = [source]
@@ -1634,7 +1798,7 @@ class Library:
             folder = self.folder(song_id)
         reporter.stage("load")
         reporter.check_cancelled()
-        source = folder / song.source.filename
+        source = folder / require_source(song).filename
         source_before = source.stat()
         mix = self.load_source_audio(song)
         if mix.shape[1] == 0:
@@ -1642,15 +1806,15 @@ class Library:
         digest = cache.file_sha256(source)
         source_stat = source.stat()
         if (
-            digest != song.source.sha256
+            digest != require_source(song).sha256
             or source_before.st_size != source_stat.st_size
             or source_before.st_mtime_ns != source_stat.st_mtime_ns
         ):
             raise ValueError("보관된 원곡이 변경되었습니다.")
         with self.lock:
             song = self.read(song_id)
-            if song.source.mtime_ns != source_stat.st_mtime_ns:
-                song.source.mtime_ns = source_stat.st_mtime_ns
+            if require_source(song).mtime_ns != source_stat.st_mtime_ns:
+                require_source(song).mtime_ns = source_stat.st_mtime_ns
                 self.save(song)
             state = self.status(song)
             separation_key, note_key, alignment_key = self._keys(song)
@@ -1736,7 +1900,11 @@ class Library:
             if aligned is not None:
                 from thebooth import align, alignment_report
 
-                report = alignment_report.analyze(aligned, units, align._mono16(stems.vocals))
+                # 이전 버전이 남긴 정렬 캐시도 늘어진 음절 끝을 다시 자른다.
+                cached_mono = align._mono16(stems.vocals)
+                aligned, trims = alignment_report.trim_tails(aligned, cached_mono)
+                report = alignment_report.analyze(aligned, units, cached_mono)
+                alignment_report.review_blocks(report, aligned, units, cached_mono, trims)
                 if report.failed_blocks or report.result == "failure":
                     aligned, report = None, None
             if aligned is None:
@@ -1787,7 +1955,7 @@ class Library:
             "cache_hit": hits,
             "status": self.status(self.read(song_id)),
         }
-        if song.source.video and preview_video.status(folder, song) != "ready":
+        if require_source(song).video and preview_video.status(folder, song) != "ready":
             reporter.check_cancelled()
             # 이 지점 이후에는 만들기 결과가 이미 저장되어 사본 취소만 경고로 남긴다.
             reporter.stage("proxy")
@@ -1819,12 +1987,12 @@ class Library:
             folder = self.folder(song_id)
             chosen_background = (
                 selected_background(
-                    options.background, song.source.video, song.background is not None
+                    options.background, require_source(song).video, song.background is not None
                 )
                 if "mp4" in options.formats
                 else None
             )
-            source = folder / song.source.filename
+            source = folder / require_source(song).filename
             try:
                 source_stat = source.stat()
             except OSError as exc:
@@ -1901,8 +2069,8 @@ class Library:
         with self.lock:
             current = self.read(song_id)
             if (
-                current.source.filename != song.source.filename
-                or current.source.sha256 != song.source.sha256
+                require_source(current).filename != require_source(song).filename
+                or require_source(current).sha256 != require_source(song).sha256
             ):
                 raise ValueError("준비된 원곡이 변경되었습니다.")
             if image is not None and current.background != song.background:
@@ -1932,9 +2100,9 @@ class Library:
         self.recheck(prepared)
         with self.lock:
             song = self.read(song_id)
-            source = self.folder(song_id) / song.source.filename
+            source = self.folder(song_id) / require_source(song).filename
         source_before = source.stat()
-        if cache.file_sha256(source) != song.source.sha256:
+        if cache.file_sha256(source) != require_source(song).sha256:
             raise ValueError("보관된 원곡이 변경되었습니다.")
         self._cleanup_exports(options.output_dir)
         with self.lock:
@@ -1998,9 +2166,9 @@ class Library:
             else:
                 song.export_defaults = saved_options
             self.save(song)
-        audio_sha_before = song.source.audio_sha256
+        audio_sha_before = require_source(song).audio_sha256
         mix = self.load_source_audio(song)
-        if song.source.audio_sha256 != audio_sha_before:
+        if require_source(song).audio_sha256 != audio_sha_before:
             raise ValueError(
                 "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
                 "만들기를 다시 해 주세요."
@@ -2021,6 +2189,8 @@ class Library:
             )
             if notes is None:
                 raise ValueError("음표 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
+        from thebooth import playback  # playback이 library를 가져오므로 여기서 가져온다
+
         completed: list[dict[str, Any]] = []
         partial: dict[str, Path] = {}
         reporter.stage("export", len(options.variants))
@@ -2040,7 +2210,19 @@ class Library:
                 }
                 completed.append(item)
                 semitones = keys.total_semitones(variant.gender, variant.key)
-                shifted = pipeline.mix_audio(mix, stems, semitones, options.mr_method)
+                # 편집기 믹서에서 이 키로 곡 전체를 들어 봤다면 그 결과를 다시 쓴다
+                # (키 변경이 내보내기에서 가장 오래 걸린다)
+                reused = (
+                    playback.load_cached(self, song, "mr", options.mr_method, semitones)
+                    if semitones
+                    else None
+                )
+                shifted = (
+                    reused
+                    if reused is not None and reused.shape == mix.shape
+                    else pipeline.mix_audio(mix, stems, semitones, options.mr_method)
+                )
+                del reused
                 if notes is not None:
                     shifted = pipeline.add_guide(
                         shifted, notes, stems.vocals, semitones, options.guide_level_db
@@ -2058,7 +2240,19 @@ class Library:
                         partial[f"export_{index + 1}_mp3"] = targets["mp3"]
                     if options.save_vocals:
                         vocal = tmp / "vocals.mp3"
-                        audio.write_mp3(vocal, audio.shift_key(stems.vocals, semitones))
+                        cached_vocals = (
+                            playback.load_cached(self, song, "vocals", options.mr_method, semitones)
+                            if semitones
+                            else None
+                        )
+                        audio.write_mp3(
+                            vocal,
+                            cached_vocals
+                            if cached_vocals is not None
+                            and cached_vocals.shape == stems.vocals.shape
+                            else audio.shift_key(stems.vocals, semitones),
+                        )
+                        del cached_vocals
                         reporter.check_cancelled()
                         _publish(vocal, targets["vocals"], reporter)
                         item["paths"]["vocals"] = targets["vocals"]
