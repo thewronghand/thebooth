@@ -164,3 +164,15 @@ it('최근 목록을 불러오지 못하면 오류를 보이고, 다시 불러�
   expect(findElement(harness.tree, (item) => item.props.role === 'alert')).toBeUndefined()
   expect(items(harness.tree)).toHaveLength(2)
 })
+
+it('곡을 불러오기 전·불러오지 못했을 때와 언마운트 때는 저장 상태를 null로 알린다', async () => {
+  const onProjectStatus = vi.fn()
+  shared.session = { ...session(empty, () => {}), song: null, error: '곡을 불러오지 못했습니다.' }
+  const parent = new HookHarness(() => EditorContainer({ api: {} as Api, id: 'b', visible: true, onBack: () => {}, onPrepare: () => {}, onProjectStatus }))
+  harnesses.push(parent); await parent.flush()
+  expect(onProjectStatus).toHaveBeenLastCalledWith(null)
+  shared.session = session(empty, () => {}); parent.rerender(); await parent.flush()
+  expect(onProjectStatus).toHaveBeenLastCalledWith({ path: null, title: '제목 없음', dirty: false })
+  parent.unmount()
+  expect(onProjectStatus).toHaveBeenLastCalledWith(null)
+})

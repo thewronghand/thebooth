@@ -231,6 +231,22 @@ describe('저장 안 된 변경이 있을 때 창 닫기·종료 가로채기', 
     expect(commands()).toEqual([])
   })
 
+  it('프로젝트는 깨끗해도 편집기에 반영 안 된 편집(unsaved)이 있으면 창 닫기를 막되, 창 표시는 프로젝트 dirty만 따른다', async () => {
+    const { call, close, commands, window } = await setup()
+    await call('project:window', { path: '/tmp/a.booth', title: null, dirty: false, unsaved: true })
+    expect(window.setTitle).toHaveBeenLastCalledWith('a.booth - thebooth')
+    const closeEvent = { preventDefault: vi.fn() }
+    close(closeEvent)
+    expect(closeEvent.preventDefault).toHaveBeenCalledOnce()
+    expect(commands()).toEqual([{ type: 'close-request', reason: 'close' }])
+    await call('project:close-cancel')
+    await call('project:window', { path: '/tmp/a.booth', title: null, dirty: false, unsaved: false })
+    const again = { preventDefault: vi.fn() }
+    close(again)
+    expect(again.preventDefault).not.toHaveBeenCalled()
+    await expect(call('project:window', { path: null, title: null, dirty: false, unsaved: 'yes' })).rejects.toThrow('창 상태')
+  })
+
   it('dirty면 창 닫기를 막고 close-request를 보낸 뒤, 진행 IPC에서 창을 닫는다', async () => {
     const { call, close, commands, window, quit } = await setup()
     await call('project:window', { path: '/tmp/a.booth', title: null, dirty: true })

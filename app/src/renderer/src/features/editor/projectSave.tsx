@@ -44,7 +44,7 @@ export function projectFileName(path: string): string {
 /** 편집기 제목 옆 표시: 저장 안 된 변경이면 •, 그 옆에 파일 이름(저장한 적 없으면 "저장 안 됨"). */
 export function ProjectFileLabel({ status }: { status: ProjectStatus }) {
   return <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500" title={status.path ?? undefined}>
-    {status.dirty && <span className="font-bold text-indigo-600" aria-label="저장하지 않은 변경 있음" title="저장하지 않은 변경 있음">•</span>}
+    {status.dirty && <><span className="font-bold text-indigo-600" aria-hidden="true" title="저장하지 않은 변경 있음">•</span><span className="sr-only">저장하지 않은 변경 있음</span></>}
     <span className="max-w-48 truncate">{status.path ? projectFileName(status.path) : '저장 안 됨'}</span>
   </span>
 }

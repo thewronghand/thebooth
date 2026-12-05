@@ -16,8 +16,11 @@ interface Props {
   api: Api; id: string; visible: boolean; onBack: () => void; onPrepare: () => void; firstMakePending?: boolean; onFirstMake?: () => void; onFirstMakeDone?: () => void; registerLeaveGuard?: RegisterLeaveGuard
   /** 곡을 불러오면 .booth 저장 손잡이를 App에 등록한다(메뉴 저장·떠나기 확인·창 닫기용). */
   registerProject?: RegisterProject
-  /** 저장 상태(경로·제목·dirty)가 바뀌면 알린다. App이 창 제목·문서 편집 표시를 맞춘다. */
-  onProjectStatus?: (status: ProjectStatus) => void
+  /**
+   * 저장 상태(경로·제목·dirty)가 바뀌면 알린다. App이 창 제목·문서 편집 표시·닫기 가로채기를 맞춘다.
+   * 곡을 불러오기 전·불러오지 못했을 때와 언마운트 때는 null(이전 프로젝트 상태가 창에 남지 않게).
+   */
+  onProjectStatus?: (status: ProjectStatus | null) => void
 }
 
 export function EditorContainer(props: Props) {
@@ -31,7 +34,8 @@ export function EditorContainer(props: Props) {
   const dirty = status?.dirty ?? false
   useEffect(() => loaded ? registerProject?.(project) : undefined, [loaded, registerProject, project])
   // 저장 상태는 곡 상세(편집 응답·재조회·저장 응답)의 project_state를 따른다. 따로 묻지 않는다.
-  useEffect(() => { if (loaded) onProjectStatus?.({ path, title, dirty }) }, [loaded, path, title, dirty, onProjectStatus])
+  useEffect(() => { onProjectStatus?.(loaded ? { path, title, dirty } : null) }, [loaded, path, title, dirty, onProjectStatus])
+  useEffect(() => () => onProjectStatus?.(null), [onProjectStatus])
   if (!session.song || !status) return <section className="mt-8 space-y-4"><Button variant="secondary" appearance="outlined" onClick={props.onBack}>시작 화면으로</Button><p className="text-sm text-slate-600">{session.error ?? '곡을 불러오는 중…'}</p></section>
   // 새로 만들기로 연 음원 없는 프로젝트: 음원을 넣기 전에는 만들기 창·편집기를 띄우지 않는다.
   if (!session.song.source) return <SourceEmpty api={props.api} song={session.song} project={status} onBack={props.onBack} onSaved={session.setSong} registerLeaveGuard={props.registerLeaveGuard} />

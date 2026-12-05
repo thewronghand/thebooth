@@ -271,6 +271,26 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     expect(onCancel).toHaveBeenCalledOnce()
   })
 
+  it('창 닫기·종료(close)로 들어오면 만들기가 중단된다고 알리고 버튼을 닫기로 말하며, 취소 선택지는 두지 않는다', async () => {
+    const context = await mountChained()
+    await runningWithLyrics(context)
+    const decision = context.guards.confirm(undefined, 'close'); await flush()
+    expect(JSON.stringify(runningDialog()!.props.children)).toContain('만들기가 중단돼요')
+    expect(findElement(runningDialog()!.props.footer as ReactNode, (item) => item.props.children === '만들기 취소하고 이동')).toBeUndefined()
+    answerRunning('닫기'); await flush()
+    expect(JSON.stringify(context.confirmDialog()!.props.children)).toContain('버리고 닫을까요?')
+    context.answer('버리고 닫기'); await flush()
+    await expect(decision).resolves.toBe(true)
+    expect(onCancel).not.toHaveBeenCalled()
+  })
+
+  it('저장 안 한 가사 여부를 체인에 알린다(창 닫기 가로채기용)', async () => {
+    const context = await mountChained()
+    expect(context.guards.unsaved()).toBe(true)
+    ;(context.lyrics().props.onDirtyChange as (dirty: boolean) => void)(false); await flush()
+    expect(context.guards.unsaved()).toBe(false)
+  })
+
   it('요청 처리 중(pending)이면 일반화한 문구로 막는다', async () => {
     const context = await mountChained()
     pending = true; parent!.rerender(); await flush()

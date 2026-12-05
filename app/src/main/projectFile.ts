@@ -45,7 +45,13 @@ export function isProjectWindowState(value: unknown): value is ProjectWindowStat
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   return 'path' in value && (value.path === null || (typeof value.path === 'string' && isAbsolute(value.path))) &&
     'title' in value && (value.title === null || typeof value.title === 'string') &&
-    'dirty' in value && typeof value.dirty === 'boolean'
+    'dirty' in value && typeof value.dirty === 'boolean' &&
+    (!('unsaved' in value) || value.unsaved === undefined || typeof value.unsaved === 'boolean')
+}
+
+/** 창 닫기·종료를 가로챌지: 프로젝트가 dirty거나 편집기에 반영 안 된 편집이 있으면. */
+export function closeGuardDirty(state: ProjectWindowState | null): boolean {
+  return Boolean(state && (state.dirty || state.unsaved))
 }
 
 export function isSaveProjectOptions(value: unknown): value is SaveProjectOptions {

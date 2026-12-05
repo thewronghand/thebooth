@@ -7,7 +7,7 @@ import { appMenuTemplate } from './appMenu'
 import { CloseGuard } from './closeGuard'
 import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv } from './dataPaths'
 import { isOpenFileOptions } from './fileOptions'
-import { boothPathsFromArgv, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
+import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
 import { songBackground } from './songBackground'
 import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from './rendererProtocol'
 import { RuntimeManager } from './runtime'
@@ -223,7 +223,7 @@ function registerIpc(): void {
   ipcMain.handle('project:window', (event, state: unknown): void => {
     assertRenderer(event)
     if (state !== null && !isProjectWindowState(state)) throw new Error('프로젝트 창 상태가 올바르지 않습니다.')
-    closeGuard.setDirty(state?.dirty ?? false)
+    closeGuard.setDirty(closeGuardDirty(state))
     if (!mainWindow || mainWindow.isDestroyed()) return
     mainWindow.setTitle(windowTitle(state))
     if (process.platform === 'darwin') {

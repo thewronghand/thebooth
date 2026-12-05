@@ -2,7 +2,7 @@ import { Button } from '@thewrong/ui'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from 'react'
 import { PrepareSession } from '@/features/prepare/PrepareSession'
 import { EditorContainer } from '@/features/editor/EditorContainer'
-import { createLeaveGuards, type LeaveDecision } from '@/features/editor/leaveGuards'
+import { createLeaveGuards, type LeaveDecision, type LeaveReason } from '@/features/editor/leaveGuards'
 import { projectFileName, type ProjectHandle, type ProjectStatus, type RegisterProject } from '@/features/editor/projectSave'
 import { showNotice } from '@/components/notice'
 import { useChoice } from '@/components/useChoice'
@@ -139,14 +139,28 @@ export default function App() {
     }
   }, [])
   // 창 제목·macOS 문서 편집 표시·닫기 가로채기(dirty)를 맞춘다. 편집기가 없으면 null(dirty 아님·경로 없음).
-  const syncWindow = useCallback((status: ProjectStatus) => { void syncProjectWindow(status).catch(logRejection('창 상태 맞추기')) }, [])
-  useEffect(() => { if (!songId) void syncProjectWindow(null).catch(logRejection('창 상태 맞추기')) }, [songId])
+  // 창 제목·•·대표 파일은 프로젝트 저장 상태(dirty)만 따르고, 닫기 가로채기는 편집기의 반영 안 된 편집(unsaved)도 본다.
+  const [projectWindow, setProjectWindow] = useState<ProjectStatus | null>(null)
+  const [editorUnsaved, setEditorUnsaved] = useState(false)
+  useEffect(() => leaveGuards.subscribe(() => setEditorUnsaved(leaveGuards.unsaved())), [leaveGuards])
+  const windowState = songId ? projectWindow : null
+  const windowOpen = windowState !== null
+  const windowPath = windowState?.path ?? null
+  const windowTitle = windowState?.title ?? null
+  const windowDirty = windowState?.dirty ?? false
+  const windowUnsaved = windowOpen && editorUnsaved
+  useEffect(() => {
+    void syncProjectWindow(windowOpen ? { path: windowPath, title: windowTitle, dirty: windowDirty, unsaved: windowUnsaved } : null).catch(logRejection('창 상태 맞추기'))
+  }, [windowOpen, windowPath, windowTitle, windowDirty, windowUnsaved])
   const openPath = opener.open
   const openProject = useCallback((path: string) => { setMessage(null); return openPath(path) }, [openPath])
   /**
    * 떠나기 확인의 마지막 단계: 프로젝트에 저장 안 된 변경이 있으면 "저장 / 저장 안 함 / 취소"를 묻는다.
    * 체인의 다른 확인(저장 안 한 타이밍·가사)이 모두 승인한 뒤에만 불리므로, 여기서 저장해도 뒤에서 취소되지 않는다.
-   * 저장은 위치가 없으면 저장 대화상자를 띄우고, 대화상자 취소·저장 실패면 떠나지 않는다.
+   * 저장은 위치가 없으면 저장 대화상자를 띄우고, 대화상자 취소·저장 실패면 떠나지 않는다. 문구는 이동·닫기에 공통이다.
+   *
+   * "저장"은 메뉴 저장과 달리 반영(prepare = 체인 flush) 없이 저장한다. 이 단계에 왔다는 것은 앞의 확인에서
+   * 저장 안 한 타이밍·가사를 "버리고 이동/닫기"로 승인했다는 뜻이므로, 그 편집을 반영하지 않고 작업 공간 그대로 저장한다.
    */
   async function confirmProjectLeave(): Promise<LeaveDecision> {
     const handle = project.current
@@ -169,7 +183,7 @@ export default function App() {
    * 열린 편집기가 있으면 떠나기 확인 체인(저장 안 한 타이밍·가사 → 프로젝트 저장)을 거치고, 승인되면 next를 실행한다.
    * 떠났으면 true, 취소·막힘이면 false.
    */
-  async function leaveThen(next: () => void | Promise<void>): Promise<boolean> {
+  async function leaveThen(next: () => void | Promise<void>, reason: LeaveReason = 'navigate'): Promise<boolean> {
     if (!songId) { await next(); return true }
     if (leaveRequest.current) return false
     leaveRequest.current = true; setLeaving(true)
@@ -177,7 +191,7 @@ export default function App() {
     const previousTab = tab
     setTab('songs')
     let decision: LeaveDecision
-    try { decision = await leaveGuards.confirm(confirmProjectLeave) }
+    try { decision = await leaveGuards.confirm(confirmProjectLeave, reason) }
     catch (reason) { console.error('[project] 떠나기 확인 실패', reason); decision = false }
     finally { leaveRequest.current = false; setLeaving(false) }
     if (decision !== true) {
@@ -188,8 +202,12 @@ export default function App() {
     await next()
     return true
   }
-  /** 메뉴 저장·다른 이름으로 저장. 저장 직전 편집기의 반영 안 된 편집(타이밍)을 먼저 반영한다. */
+  /**
+   * 메뉴 저장·다른 이름으로 저장. 저장 직전 편집기의 반영 안 된 편집(입력란·타이밍)을 먼저 반영한다.
+   * 떠나기 확인 중(저장 확인 창이 떠 있을 수 있음)에는 무시한다. 확인 창의 "저장"과 겹쳐 그쪽이 조용히 실패하지 않게.
+   */
   async function saveProject(as: boolean): Promise<void> {
+    if (leaveRequest.current) return
     await project.current?.save({ as, prepare: leaveGuards.flush })
   }
   const goStart = () => { setMessage(null); opener.clearError(); setSongId(null) }
@@ -239,7 +257,7 @@ export default function App() {
       case 'close': if (songId) void leaveThen(goStart); else void closeWindow().catch(logRejection('창 닫기')); break
       // 저장 안 된 변경이 있어 메인이 창 닫기·종료를 멈췄다. 떠나기 확인과 같은 질문을 거쳐 진행하거나 취소한다.
       // 편집기가 없으면 바로 진행한다. 저장 후 dirty:false가 먼저 메인에 닿아도 proceed하면 닫힌다(closeGuard 계약).
-      case 'close-request': void leaveThen(proceedClose).then((left) => left ? undefined : cancelClose()).catch(logRejection('닫기 처리')); break
+      case 'close-request': void leaveThen(proceedClose, 'close').then((left) => left ? undefined : cancelClose()).catch(logRejection('닫기 처리')); break
       case 'save': void saveProject(false); break
       case 'save-as': void saveProject(true); break
     }
@@ -274,7 +292,7 @@ export default function App() {
       {view.showEngine && <div className={view.showRuntime ? 'mt-6' : undefined}><EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} /></div>}
       <PrepareSession key={sessionKey} active={view.showPrepare} sidecar={sidecar} />
       {error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>}
-      {api && songId && <div hidden={!view.showSongs}><EditorContainer key={`${songId}:${editorNonce}`} api={api} id={songId} visible={view.showSongs} firstMakePending={firstMakeSongs.has(songId)} onFirstMake={() => setFirstMakeSongs((current) => current.has(songId) ? current : new Set(current).add(songId))} onFirstMakeDone={() => setFirstMakeSongs((current) => { if (!current.has(songId)) return current; const next = new Set(current); next.delete(songId); return next })} registerLeaveGuard={leaveGuards.register} registerProject={registerProject} onProjectStatus={syncWindow} onBack={() => void leaveThen(goStart)} onPrepare={showPrepare} /></div>}
+      {api && songId && <div hidden={!view.showSongs}><EditorContainer key={`${songId}:${editorNonce}`} api={api} id={songId} visible={view.showSongs} firstMakePending={firstMakeSongs.has(songId)} onFirstMake={() => setFirstMakeSongs((current) => current.has(songId) ? current : new Set(current).add(songId))} onFirstMakeDone={() => setFirstMakeSongs((current) => { if (!current.has(songId)) return current; const next = new Set(current); next.delete(songId); return next })} registerLeaveGuard={leaveGuards.register} registerProject={registerProject} onProjectStatus={setProjectWindow} onBack={() => void leaveThen(goStart)} onPrepare={showPrepare} /></div>}
       {view.showSongs && api && !songId && <StartScreen api={api} busy={busy} onNew={() => void create()} onOpenDialog={() => void openDialog()} onOpenPath={(path) => void openProject(path)} onPrepare={showPrepare} />}
       {view.showSongs && !api && <div className="mt-8 flex flex-wrap items-center gap-3 text-sm text-slate-500"><p>{ENGINE_NOT_READY}</p><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
     </main>

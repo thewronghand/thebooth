@@ -50,7 +50,13 @@ export interface ProjectWindowState {
   path: string | null
   /** 경로가 없을 때 창 제목에 쓸 이름(없으면 "제목 없음"). */
   title: string | null
+  /** 프로젝트 파일 기준 저장 안 된 변경. 창 제목 •·macOS 문서 편집 표시에 쓴다. */
   dirty: boolean
+  /**
+   * 편집기 안에 아직 서버에 반영하지 않은 편집(타이밍·가사)이 있는지. 창 표시는 바꾸지 않고
+   * 창 닫기·종료 가로채기에만 쓴다(dirty || unsaved면 가로챈다). 없으면 false.
+   */
+  unsaved?: boolean
 }
 
 export interface SaveProjectOptions {

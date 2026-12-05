@@ -11,48 +11,80 @@
  *
  * beforeSave: .booth 저장(Cmd/Ctrl+S) 직전에 부른다. 아직 서버에 반영하지 않은 편집을 반영하고,
  * 반영하지 못한 것이 있으면 안내 문구를 돌려준다(없으면 null).
+ *
+ * unsaved: 서버에 반영하지 않은 편집(타이밍 draft·가사 편집)이 있는지. App이 프로젝트 dirty와 합쳐
+ * 메인의 창 닫기·종료 가로채기에 보낸다. 값이 바뀌면 등록 결과의 changed()로 알린다.
  */
 export type LeaveDecision = boolean | { blocked: string }
+/** navigate: 편집기에서 다른 화면·프로젝트로 이동. close: 창 닫기·앱 종료(창이 하나라 앱이 끝나고 작업도 중단된다). */
+export type LeaveReason = 'navigate' | 'close'
 export interface LeaveGuard {
   /** true면 승인, false면 조용히 취소(이미 확인 창이 떠 있는 등), blocked면 이유를 안내하고 취소. */
-  ask: () => Promise<LeaveDecision>
+  ask: (reason: LeaveReason) => Promise<LeaveDecision>
   onLeave?: () => void
   beforeSave?: () => Promise<string | null>
+  unsaved?: () => boolean
 }
-export type RegisterLeaveGuard = (guard: LeaveGuard) => () => void
+/** 등록 해제 함수. changed()는 unsaved 값이 바뀌었음을 알린다. */
+export interface LeaveGuardRegistration { (): void; changed: () => void }
+export type RegisterLeaveGuard = (guard: LeaveGuard) => LeaveGuardRegistration
+
+/** 포커스 중인 입력란을 blur해 onBlur 커밋(제목·가수·화면 설정·시각 입력)을 먼저 일으킨다. */
+function blurActiveElement(): void {
+  if (typeof document === 'undefined') return
+  const active = document.activeElement as { blur?: () => void } | null
+  active?.blur?.()
+}
 
 export function createLeaveGuards() {
   const guards = new Set<LeaveGuard>()
+  const listeners = new Set<() => void>()
+  const emit = () => { for (const listener of [...listeners]) listener() }
   return {
     register: ((guard) => {
       guards.add(guard)
-      return () => { guards.delete(guard) }
+      emit()
+      const unregister = () => { if (guards.delete(guard)) emit() }
+      return Object.assign(unregister, { changed: emit })
     }) as RegisterLeaveGuard,
     /**
      * 등록된 확인을 차례로 묻고, 모두 승인하면 last(있으면)를 묻는다. 모두 승인하면 onLeave를 부르고 true.
      * 아니면 처음 거절한 결정(false 또는 blocked)을 돌려준다.
      */
-    async confirm(last?: () => Promise<LeaveDecision>): Promise<LeaveDecision> {
+    async confirm(last?: (reason: LeaveReason) => Promise<LeaveDecision>, reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
       const current = [...guards]
       for (const guard of current) {
-        const decision = await guard.ask()
+        const decision = await guard.ask(reason)
         if (decision !== true) return decision
       }
       if (last) {
-        const decision = await last()
+        const decision = await last(reason)
         if (decision !== true) return decision
       }
       for (const guard of current) guard.onLeave?.()
       return true
     },
-    /** .booth 저장 직전: 각 화면의 반영 안 된 편집을 반영하고, 반영하지 못한 것의 안내 문구를 모은다. */
+    /**
+     * .booth 저장 직전: 포커스 중인 입력란을 blur해 그 커밋을 일으킨 뒤, 각 화면이 반영 안 된 편집을 반영(커밋 끝까지 기다림)하게 하고
+     * 반영하지 못한 것의 안내 문구를 모은다.
+     */
     async flush(): Promise<string[]> {
+      blurActiveElement()
       const notes: string[] = []
       for (const guard of [...guards]) {
         const note = await guard.beforeSave?.()
         if (note) notes.push(note)
       }
       return notes
+    },
+    /** 등록된 화면 중 서버에 반영하지 않은 편집이 있는 곳이 있는지. */
+    unsaved(): boolean {
+      return [...guards].some((guard) => guard.unsaved?.() ?? false)
+    },
+    /** 등록·해제·unsaved 변화를 구독한다. */
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
     }
   }
 }

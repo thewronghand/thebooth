@@ -266,6 +266,60 @@ describe('편집기 흐름', () => {
     await expect(guards.flush()).resolves.toEqual(['반영하지 못한 타이밍 수정은 프로젝트 파일에 들어가지 않았어요.'])
     expect(save).toHaveBeenCalledOnce()
   })
+  it('반영 안 된 편집(타이밍·가사 편집) 여부를 체인에 알리고, 창 닫기(close)면 닫기 문구로 함께 묻는다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    const changes = vi.fn(); guards.subscribe(changes)
+    await mount()
+    expect(guards.unsaved()).toBe(false)
+    changes.mockClear()
+    await moveKey()
+    expect(guards.unsaved()).toBe(true)
+    expect(changes).toHaveBeenCalled()
+    const dialog = () => element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '편집기 닫기')
+    const closing = guards.confirm(undefined, 'close'); await sync()
+    expect(dialog().props.children).toBeDefined()
+    expect(JSON.stringify(dialog().props.children)).toContain('저장하지 않은 타이밍을 버리고 닫을까요?')
+    click(element(dialog().props.footer as ReactNode, (entry) => entry.props.children === '버리고 닫기' && typeof entry.props.onClick === 'function'))
+    await expect(closing).resolves.toBe(true)
+    await sync()
+    click(button(parent!.tree, '모두 되돌리기')); await sync()
+    click(element(element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '모두 되돌리기').props.footer as ReactNode, (entry) => entry.props.children === '모두 되돌리기' && typeof entry.props.onClick === 'function')); await sync()
+    expect(guards.unsaved()).toBe(false)
+    // 가사 편집 창의 저장 안 한 가사도 반영 안 된 편집이고, 떠날 때 묻는다.
+    click(button(parent!.tree, '가사 편집')); await sync()
+    ;(element(parent!.tree, (entry) => entry.type === LyricsEditor).props.onDirtyChange as (dirty: boolean) => void)(true); await sync()
+    expect(guards.unsaved()).toBe(true)
+    const leaving = guards.confirm(); await sync()
+    expect(JSON.stringify(dialog().props.children)).toContain('저장하지 않은 가사를 버리고 이동할까요?')
+    click(element(dialog().props.footer as ReactNode, (entry) => entry.props.children === '취소' && typeof entry.props.onClick === 'function'))
+    await expect(leaving).resolves.toBe(false)
+  })
+  it('.booth 저장 직전 포커스 중인 입력란을 blur해 그 저장(제목)이 끝날 때까지 기다리고, 실패하면 안내한다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    let finish!: (value: Song) => void
+    const updateSong = vi.fn(() => new Promise<Song>((resolve) => { finish = resolve }))
+    api = { ...api, updateSong } as unknown as Api
+    await mount()
+    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
+    const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목')
+    ;(input().props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await sync()
+    const blur = vi.fn(() => (input().props.onBlur as () => void)())
+    vi.stubGlobal('document', { activeElement: { blur } })
+    let settled = false
+    const flushed = guards.flush().then((notes) => { settled = true; return notes })
+    await sync()
+    expect(blur).toHaveBeenCalledOnce()
+    expect(updateSong).toHaveBeenCalledWith(song.id, { title: '새 제목' })
+    expect(settled).toBe(false)
+    finish({ ...song, title: '새 제목' })
+    await expect(flushed).resolves.toEqual([])
+    // 실패하면 기다린 뒤 프로젝트 파일에 들어가지 않았다고 안내한다.
+    await sync()
+    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
+    ;(input().props.onChange as (event: object) => void)({ target: { value: '또 다른 제목' } }); await sync()
+    updateSong.mockImplementationOnce(async () => { throw new Error('저장 실패') })
+    await expect(guards.flush()).resolves.toEqual(['저장하지 못한 제목·가수·화면 설정 수정은 프로젝트 파일에 들어가지 않았어요.'])
+  })
   it('제목 옆에 저장 안 된 변경(•)과 파일 이름을 보인다', async () => {
     const render = (project: { path: string | null; title: string; dirty: boolean }) => {
       const harness = new HookHarness(() => EditorScreen({ api, song, busy, visible, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, project }))
@@ -278,11 +332,13 @@ describe('편집기 흐름', () => {
     const header = element(parent.tree, (entry) => entry.type === 'header')
     expect(element(header, (entry) => entry.type === ProjectFileLabel).props.status).toBe(status)
     const label = (value: typeof status) => ProjectFileLabel({ status: value })
-    expect(findElement(label(status), (entry) => entry.props['aria-label'] === '저장하지 않은 변경 있음')?.props.children).toBe('•')
+    // •는 보조 기술에서 숨기고, 같은 뜻을 sr-only 글자로 읽게 한다.
+    expect(findElement(label(status), (entry) => entry.props.children === '•')?.props['aria-hidden']).toBe('true')
+    expect(findElement(label(status), (entry) => entry.props.className === 'sr-only')?.props.children).toBe('저장하지 않은 변경 있음')
     expect(text(label(status))).toContain('곡 - 가수.booth')
     expect(text(label(status))).not.toContain('/docs')
     const unsaved = { path: null, title: '곡', dirty: false }
-    expect(findElement(label(unsaved), (entry) => entry.props['aria-label'] === '저장하지 않은 변경 있음')).toBeUndefined()
+    expect(findElement(label(unsaved), (entry) => entry.props.children === '•' || entry.props.className === 'sr-only')).toBeUndefined()
     expect(text(label(unsaved))).toContain('저장 안 됨')
     expect(text(label({ path: 'C:\\docs\\윈도.booth', title: '곡', dirty: false }))).toBe('윈도.booth')
   })

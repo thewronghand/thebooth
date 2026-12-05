@@ -18,7 +18,7 @@ import App from '@/App'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { StartScreen } from '@/features/start/StartScreen'
 import { ApiError } from '@/lib/api'
-import { createLeaveGuards, type LeaveDecision, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
+import { createLeaveGuards, type LeaveDecision, type LeaveReason, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import type { ProjectHandle, ProjectStatus, RegisterProject } from '@/features/editor/projectSave'
 
 let harness: HookHarness | undefined
@@ -452,6 +452,38 @@ describe('떠나기 확인 체인 단위', () => {
     expect(left).toHaveBeenCalledOnce()
   })
 
+  it('unsaved는 등록된 확인 중 하나라도 반영 안 된 편집이 있으면 true이고, 등록·해제·changed를 구독자에게 알린다', () => {
+    const guards = createLeaveGuards()
+    const listener = vi.fn()
+    const off = guards.subscribe(listener)
+    let dirty = false
+    const registration = guards.register({ ask: async () => true, unsaved: () => dirty })
+    guards.register({ ask: async () => true })
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(guards.unsaved()).toBe(false)
+    dirty = true; registration.changed()
+    expect(listener).toHaveBeenCalledTimes(3)
+    expect(guards.unsaved()).toBe(true)
+    registration()
+    expect(listener).toHaveBeenCalledTimes(4)
+    expect(guards.unsaved()).toBe(false)
+    registration()
+    expect(listener).toHaveBeenCalledTimes(4)
+    off(); guards.register({ ask: async () => true })
+    expect(listener).toHaveBeenCalledTimes(4)
+  })
+
+  it('confirm은 이유(navigate·close)를 각 확인과 last에 넘긴다', async () => {
+    const guards = createLeaveGuards()
+    const ask = vi.fn(async (): Promise<LeaveDecision> => true)
+    const last = vi.fn(async (): Promise<LeaveDecision> => true)
+    guards.register({ ask })
+    await guards.confirm(last)
+    await guards.confirm(last, 'close')
+    expect(ask.mock.calls).toEqual([['navigate'], ['close']])
+    expect(last.mock.calls).toEqual([['navigate'], ['close']])
+  })
+
   it('flush는 등록 순서대로 beforeSave를 부르고 안내 문구만 모은다', async () => {
     const guards = createLeaveGuards()
     const order: string[] = []
@@ -638,10 +670,56 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     expect(bridge.setProjectWindow).toHaveBeenLastCalledWith(null)
     mocks.api.createProject.mockResolvedValue({ id: 'first' })
     command!({ type: 'new' }); await settle()
-    ;(container()!.props.onProjectStatus as (status: ProjectStatus) => void)(dirtySaved)
-    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith(dirtySaved)
+    ;(container()!.props.onProjectStatus as (status: ProjectStatus | null) => void)(dirtySaved); await settle()
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith({ ...dirtySaved, unsaved: false })
     command!({ type: 'close' }); await settle()
     expect(bridge.setProjectWindow).toHaveBeenLastCalledWith(null)
+  })
+
+  it('다른 프로젝트로 넘어가며 새 편집기가 곡을 불러오기 전(null 알림)에는 이전 프로젝트 상태를 지운다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'first' })
+    mocks.api.openProject.mockResolvedValue(opened)
+    await mount()
+    command!({ type: 'new' }); await settle()
+    ;(container()!.props.onProjectStatus as (status: ProjectStatus | null) => void)({ path: '/docs/a.booth', title: 'A', dirty: false }); await settle()
+    command!({ type: 'open-path', path: '/finder/b.booth' }); await settle()
+    expect(editorId()).toBe('opened')
+    ;(container()!.props.onProjectStatus as (status: ProjectStatus | null) => void)(null); await settle()
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith(null)
+  })
+
+  it('프로젝트는 깨끗해도 편집기에 반영 안 된 편집(unsaved)이 있으면 닫기 가로채기용 unsaved를 보내고, close-request에서 그 확인을 닫기 문구로 묻는다', async () => {
+    const clean: ProjectStatus = { path: '/docs/곡.booth', title: '곡', dirty: false }
+    await editorWithProject(clean)
+    ;(container()!.props.onProjectStatus as (status: ProjectStatus | null) => void)(clean); await settle()
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith({ ...clean, unsaved: false })
+    let unsaved = false
+    const reasons: string[] = []
+    const ask = vi.fn(async (reason: LeaveReason): Promise<LeaveDecision> => { reasons.push(reason); return !unsaved })
+    const registration = register()({ ask, unsaved: () => unsaved })
+    unsaved = true; registration.changed(); await settle()
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith({ ...clean, unsaved: true })
+    command!({ type: 'close-request', reason: 'quit' }); await settle()
+    expect(reasons).toEqual(['close'])
+    expect(bridge.cancelClose).toHaveBeenCalledOnce()
+    expect(bridge.proceedClose).not.toHaveBeenCalled()
+    command!({ type: 'close' }); await settle()
+    expect(reasons).toEqual(['close', 'navigate'])
+    unsaved = false; registration.changed(); await settle()
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith({ ...clean, unsaved: false })
+    registration()
+  })
+
+  it('떠나기 확인 중에는 메뉴 save·save-as를 무시해 확인 창의 저장과 겹치지 않는다', async () => {
+    const { save } = await editorWithProject(dirtySaved)
+    command!({ type: 'close' }); await settle()
+    expect(saveDialog()?.props.isOpen).toBe(true)
+    command!({ type: 'save' }); command!({ type: 'save-as' }); await settle()
+    expect(save).not.toHaveBeenCalled()
+    choose('저장하지 않은 변경', '저장'); await settle()
+    expect(save).toHaveBeenCalledOnce()
+    expect(save).toHaveBeenCalledWith()
+    expect(editorId()).toBeUndefined()
   })
 
   it('떠나기 확인이 예외로 끝나면 콘솔에 남기고 머물며 원래 화면으로 돌린다', async () => {
