@@ -21,7 +21,7 @@ interface Props {
   onOpenSong: (id: string) => void
   /** 이전 곡 옮기기 시작·끝(App이 그동안 떠나기를 막는다). */
   onMigratingChange: (running: boolean) => void
-  /** 폴더 정하기 단계(FolderSetup)를 보이는지. App이 그동안 환경 설정·만들기·열기를 막는다. */
+  /** 폴더 정하기 단계(FolderSetup)를 보이거나 폴더 설정을 읽는 중인지. App이 그동안 환경 설정·만들기·열기를 막는다. */
   onFolderSetupChange?: (active: boolean) => void
 }
 
@@ -82,10 +82,13 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
     finally { setRemoving(null) }
   }
   const setupNeeded = Boolean(folders && (!folders.projectFolder || !folders.exportFolder))
+  // 설정을 읽는 중(판정 전)에도 막힘으로 알린다 — 첫 실행을 .booth 더블클릭으로 하면 보관된 열기 요청이
+  // 판정 전에 풀려 폴더 정하기를 건너뛰고 열리지 않게. 읽지 못했으면(null) 지금처럼 막지 않는다.
+  const blocking = folders === undefined || setupNeeded
   useEffect(() => {
-    onFolderSetupChange?.(setupNeeded)
+    onFolderSetupChange?.(blocking)
     return () => onFolderSetupChange?.(false)
-  }, [setupNeeded, onFolderSetupChange])
+  }, [blocking, onFolderSetupChange])
   if (folders === undefined) return <p className="mt-2 text-sm text-slate-500" role="status">설정을 불러오는 중…</p>
   if (folders && setupNeeded) return <FolderSetup api={api} state={folders} onSaved={setFolders} />
   return <section className="mt-2 space-y-8">

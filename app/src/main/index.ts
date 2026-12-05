@@ -226,6 +226,7 @@ function registerIpc(): void {
     reconfiguring = true
     try {
       if (runtimeOperation) await runtimeOperation
+      // 종료 중이면 아무것도 하지 않는다. ok: true는 '거부 안 함'(RuntimeReconfigureResult 주석) — 창이 닫히는 중이라 안내할 곳이 없다.
       if (quitStarted) return { ok: true }
       const manager = runtime
       if (!manager || manager.getState().status !== 'ready') throw new Error('실행 환경을 다시 구성할 수 없습니다.')

@@ -42,9 +42,11 @@ export function projectFileName(path: string): string {
   return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
 }
 
-/** 경로의 폴더(폴더 구분자는 / 또는 \). 루트에 있으면 루트 자체(/, C:\)를 돌려준다 — 잘라 낸 ''·'C:'는 상대 경로라 쓰기 확인이 거부한다. */
+/** 경로의 폴더(폴더 구분자는 / 또는 \). 루트에 있으면 루트 자체(/, C:\)를, 구분자가 없으면 ''를 돌려준다 — 잘라 낸 ''·'C:'는 상대 경로라 쓰기 확인이 거부한다. */
 export function projectFolderOf(path: string): string {
   const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  // 구분자가 없으면(파일 이름만) 폴더를 알 수 없다 — 빈 문자열을 돌려 쓰기 확인이 거부하게 한다(저장 대화상자는 항상 절대 경로를 준다).
+  if (index < 0) return ''
   const folder = path.slice(0, index)
   if (index === 0 || /^[A-Za-z]:$/.test(folder)) return path.slice(0, index + 1)
   return folder

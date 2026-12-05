@@ -23,6 +23,10 @@ export type RuntimeSyncReason = 'initial' | 'update' | 'rebuild'
  * busy: 처리 엔진에 대기·진행 중인 작업이 있음. jobs-unknown: 작업을 확인하지 못함. in-progress: 이미 재구성 요청을 처리하는 중.
  */
 export type RuntimeReconfigureRefusal = 'busy' | 'jobs-unknown' | 'in-progress'
+/**
+ * 재구성 요청 결과. ok: true는 "거부하지 않았다"는 뜻이다 — 보통은 재구성을 마쳤다는 뜻이지만,
+ * 앱이 종료 중이면 아무것도 하지 않고 ok: true로 돌아온다(창이 닫히는 중이라 렌더러가 보일 안내가 없다).
+ */
 export type RuntimeReconfigureResult = { ok: true } | { ok: false; reason: RuntimeReconfigureRefusal }
 
 export type RuntimeState =

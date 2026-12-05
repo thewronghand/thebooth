@@ -31,7 +31,7 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 
 ## 사용자가 받는 모델·도구
 
-레포와 설치 파일에는 모델 가중치와 ffmpeg가 들어 있지 않다. 사용자가 준비 화면이나 `thebooth models pull`로 원 배포처에서 직접 받는다. 각 항목의 라이선스는 `src/thebooth/manifest.json`의 `license`와 README 모델 표에 있다.
+레포와 설치 파일에는 모델 가중치와 ffmpeg가 들어 있지 않다. 사용자가 환경 설정이나 `thebooth models pull`로 원 배포처에서 직접 받는다. 각 항목의 라이선스는 `src/thebooth/manifest.json`의 `license`와 README 모델 표에 있다.
 
 - ffmpeg 빌드(macOS arm64·Windows x64)는 GPLv3 빌드다.
 - `melband-roformer-karaoke`는 원 배포처에 라이선스가 명시되어 있지 않다.
