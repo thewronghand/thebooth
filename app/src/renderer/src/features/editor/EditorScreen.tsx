@@ -4,6 +4,7 @@ import { useConfirm } from '@/components/useConfirm'
 import { AlignmentNotice } from '@/features/songs/AlignmentNotice'
 import { BoxOpacityInput } from '@/features/songs/BoxOpacityInput'
 import { Spinner } from '@/components/Spinner'
+import { warnCloseWhileRunning } from '@/components/runningCloseToast'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { IconAction } from '@/features/songs/IconAction'
 import { exportDisabledReason, lyricsStatus } from '@/features/songs/songLogic'
@@ -152,6 +153,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [lyricsOpen, setLyricsOpen] = useState(false)
   // 가사 편집 창의 다음 동작 버튼은 모달 푸터에 둔다
   const [lyricsActions, setLyricsActions] = useState<HTMLDivElement | null>(null)
+  const [lyricsSubmitting, setLyricsSubmitting] = useState(false)
   const [lyricsDirty, setLyricsDirty] = useState(false)
   const [position, setPosition] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -428,13 +430,15 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     request.current = true
     try {
       if (dirtyCount && !await confirm({ title: '가사 편집', message: '가사를 정렬하면 저장하지 않은 타이밍이 바뀔 수 있습니다. 가사 편집을 열까요?', action: '열기' })) return
-      setLyricsDirty(false); setLyricsOpen(true)
+      setLyricsDirty(false); setLyricsSubmitting(false); setLyricsOpen(true)
     } finally { request.current = false }
   }
   async function closeLyrics(): Promise<void> {
     if (request.current) return
     request.current = true
     try {
+      // 저장·정렬 시작 요청 중이면 닫아도 요청은 이어진다고 알리고 고르게 한다.
+      if (lyricsSubmitting) { warnCloseWhileRunning({ label: '가사 저장하기', onClose: () => setLyricsOpen(false) }); return }
       if (lyricsDirty && !await confirm({ title: '가사 편집 닫기', message: '저장하지 않은 가사가 있습니다. 닫을까요?', action: '닫기' })) return
       setLyricsOpen(false)
     } finally { request.current = false }
@@ -533,7 +537,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     </div>
     <Modal isOpen={lyricsOpen && visible} onClose={() => void closeLyrics()} title="가사 편집" widthPx={960} footer={<div className="flex justify-between gap-2 border-t p-4"><Button variant="secondary" appearance="outlined" onClick={() => void closeLyrics()}>닫기</Button><div ref={setLyricsActions} className="flex gap-2" /></div>}>
       {jobError && <p role="alert" className="rounded bg-rose-50 p-3 text-sm text-rose-700">{jobError}</p>}
-      {lyricsOpen && <LyricsEditor api={api} song={song} busy={busy} visible={lyricsOpen && visible} onSaved={(value) => { setDrafts({}); setProblems([]); onSaved(value) }} onMake={async () => { if (await onMake()) setLyricsOpen(false) }} onDirtyChange={setLyricsDirty} actionsTarget={lyricsActions} />}
+      {lyricsOpen && <LyricsEditor api={api} song={song} busy={busy} visible={lyricsOpen && visible} onSaved={(value) => { setDrafts({}); setProblems([]); onSaved(value) }} onMake={async () => { if (await onMake()) setLyricsOpen(false) }} onDirtyChange={setLyricsDirty} onSubmittingChange={setLyricsSubmitting} actionsTarget={lyricsActions} />}
     </Modal>
   </div>
 }
