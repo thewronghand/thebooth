@@ -17,6 +17,7 @@ import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { IconAction } from '@/features/songs/IconAction'
 import { moveBlock } from '@/features/editor/timelineLogic'
 import { createLeaveGuards, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
+import { ProjectFileLabel } from '@/features/editor/projectSave'
 
 const song: Song = { id: '20261113-abcdef', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
 const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
@@ -246,6 +247,44 @@ describe('편집기 흐름', () => {
     await expect(guards.confirm()).resolves.toEqual({ blocked: expect.stringContaining('저장하는 중') })
     finish({ blocks: [row], problems: [] }); await sync()
     await expect(guards.confirm()).resolves.toBe(true)
+  })
+  it('.booth 저장 직전(beforeSave) 저장 안 한 타이밍을 먼저 저장하고, 저장하지 못하면 안내 문구를 돌려준다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    await mount()
+    await expect(guards.flush()).resolves.toEqual([])
+    expect(save).not.toHaveBeenCalled()
+    await moveKey()
+    const flushed = guards.flush(); await sync()
+    await expect(flushed).resolves.toEqual([])
+    expect(save).toHaveBeenCalledOnce()
+    expect(onChanged).toHaveBeenCalledOnce()
+    await sync()
+    expect(button(parent!.tree, '저장').props.disabled).toBe(true)
+    // 작업 중(busy)에는 타이밍을 저장할 수 없으므로 반영하지 못했다고 알린다.
+    await moveKey()
+    busy = true; parent!.rerender(); await sync()
+    await expect(guards.flush()).resolves.toEqual(['반영하지 못한 타이밍 수정은 프로젝트 파일에 들어가지 않았어요.'])
+    expect(save).toHaveBeenCalledOnce()
+  })
+  it('제목 옆에 저장 안 된 변경(•)과 파일 이름을 보인다', async () => {
+    const render = (project: { path: string | null; title: string; dirty: boolean }) => {
+      const harness = new HookHarness(() => EditorScreen({ api, song, busy, visible, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, project }))
+      return harness
+    }
+    const text = (node: ReactNode): string => typeof node === 'string' ? node : Array.isArray(node) ? node.map(text).join('') : node && typeof node === 'object' && 'props' in node ? text((node as Element).props.children as ReactNode) : ''
+    // 편집기 상단(제목·가수 옆)에 저장 상태 표시를 둔다.
+    const status = { path: '/docs/thebooth/곡 - 가수.booth', title: '곡', dirty: true }
+    parent = render(status); await parent.flush()
+    const header = element(parent.tree, (entry) => entry.type === 'header')
+    expect(element(header, (entry) => entry.type === ProjectFileLabel).props.status).toBe(status)
+    const label = (value: typeof status) => ProjectFileLabel({ status: value })
+    expect(findElement(label(status), (entry) => entry.props['aria-label'] === '저장하지 않은 변경 있음')?.props.children).toBe('•')
+    expect(text(label(status))).toContain('곡 - 가수.booth')
+    expect(text(label(status))).not.toContain('/docs')
+    const unsaved = { path: null, title: '곡', dirty: false }
+    expect(findElement(label(unsaved), (entry) => entry.props['aria-label'] === '저장하지 않은 변경 있음')).toBeUndefined()
+    expect(text(label(unsaved))).toContain('저장 안 됨')
+    expect(text(label({ path: 'C:\\docs\\윈도.booth', title: '곡', dirty: false }))).toBe('윈도.booth')
   })
   it('글자 경계의 접근성 이름과 키보드 이동을 유지한다', async () => {
     await mount()

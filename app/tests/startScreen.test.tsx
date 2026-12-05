@@ -11,6 +11,8 @@ import { StartScreen } from '@/features/start/StartScreen'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { MakeModal } from '@/features/editor/MakeModal'
+import { createLeaveGuards } from '@/features/editor/leaveGuards'
+import { ProjectFileLabel, type ProjectHandle } from '@/features/editor/projectSave'
 
 const harnesses: HookHarness[] = []
 afterEach(() => { for (const harness of harnesses.splice(0)) harness.unmount(); vi.unstubAllGlobals() })
@@ -70,10 +72,10 @@ const empty: Song = { id: 'empty', title: '제목 없음', added_at: null, unrea
 function session(song: Song, setSong: (value: Song) => void) {
   return { song, pending: false, jobId: null, jobKind: null, job: { snapshot: null, error: null, lastSequence: 0 }, snapshot: null, error: null, variants: [], setSong, refresh: async () => song, update: async () => song, start: async () => true, cancel: async () => {}, startProxy: async () => true }
 }
-async function mountEmpty(api: Partial<Api>, setSong: (value: Song) => void) {
+async function mountEmpty(api: Partial<Api>, setSong: (value: Song) => void, extra: Partial<Parameters<typeof EditorContainer>[0]> = {}) {
   shared.session = session(empty, setSong)
   const onFirstMake = vi.fn()
-  const parent = new HookHarness(() => EditorContainer({ api: api as Api, id: empty.id, visible: true, onFirstMake, onBack: () => {}, onPrepare: () => {} }))
+  const parent = new HookHarness(() => EditorContainer({ api: api as Api, id: empty.id, visible: true, onFirstMake, onBack: () => {}, onPrepare: () => {}, ...extra }))
   harnesses.push(parent); await parent.flush()
   const child = findElement(parent.tree, (item) => typeof item.type === 'function' && item.props.song === empty)!
   const content = new HookHarness(() => (child.type as (props: Record<string, unknown>) => ReactNode)(child.props))
@@ -116,4 +118,49 @@ it('빈 상태에 음원을 끌어다 놓으면 넣고, 지원하지 않는 파�
   expect(findElement(content.tree, (item) => item.props.role === 'alert')).toBeDefined()
   ;(zone().props.onDrop as (value: object) => void)(event('노래.flac')); await content.flush(); await content.flush()
   expect(setSource).toHaveBeenCalledWith('empty', '/drop/노래.flac')
+})
+
+it('곡을 불러오면 저장 손잡이를 등록하고 저장 상태를 알리며, 빈 새 프로젝트는 dirty가 아니다', async () => {
+  const handles: ProjectHandle[] = []
+  const registerProject = vi.fn((handle: ProjectHandle) => { handles.push(handle); return () => {} })
+  const onProjectStatus = vi.fn()
+  const { parent, content } = await mountEmpty({}, () => {}, { registerProject, onProjectStatus })
+  expect(registerProject).toHaveBeenCalledOnce()
+  expect(handles[0].status()).toEqual({ path: null, title: '제목 없음', dirty: false })
+  expect(onProjectStatus).toHaveBeenLastCalledWith({ path: null, title: '제목 없음', dirty: false })
+  expect(findElement(content.tree, (item) => item.type === ProjectFileLabel)?.props.status).toEqual({ path: null, title: '제목 없음', dirty: false })
+  // 편집 응답·재조회로 곡 상세가 바뀌면 그 project_state를 따라 다시 알린다.
+  const edited: Song = { ...empty, title: '새 곡', source: { filename: 'source.wav', original_name: '원곡.wav', sha256: 'a', size: 1 }, project_state: { id: 'p', path: '/docs/새 곡.booth', dirty: true } }
+  shared.session = session(edited, () => {}); parent.rerender(); await parent.flush()
+  expect(onProjectStatus).toHaveBeenLastCalledWith({ path: '/docs/새 곡.booth', title: '새 곡', dirty: true })
+  expect(registerProject).toHaveBeenCalledOnce()
+})
+
+it('빈 상태에서 음원을 넣는 중에는 메뉴로 떠나는 것도 막는다(버튼이 꺼진 것과 같게)', async () => {
+  let finish!: (value: Song) => void
+  const setSource = vi.fn(() => new Promise<Song>((resolve) => { finish = resolve }))
+  vi.stubGlobal('window', { thebooth: { openFile: async () => '/music/원곡.wav' } })
+  const guards = createLeaveGuards()
+  const { content } = await mountEmpty({ setSource }, () => {}, { registerLeaveGuard: guards.register })
+  // content가 SourceEmpty를 렌더한 하네스라 그 확인이 체인에 등록돼 있다.
+  await expect(guards.confirm()).resolves.toBe(true)
+  ;(findElement(content.tree, (item) => item.props.children === '음원 선택')!.props.onClick as () => void)()
+  await content.flush(); await content.flush()
+  expect(findElement(content.tree, (item) => item.props.children === '← 시작 화면')?.props.disabled).toBe(true)
+  await expect(guards.confirm()).resolves.toEqual({ blocked: '음원을 넣는 중이라 지금은 이동할 수 없어요. 끝난 뒤 다시 시도해 주세요.' })
+  finish(empty); await content.flush(); await content.flush()
+  await expect(guards.confirm()).resolves.toBe(true)
+})
+
+it('최근 목록을 불러오지 못하면 오류를 보이고, 다시 불러오기는 마운트와 같은 load로 다시 조회한다', async () => {
+  const recentProjects = vi.fn().mockRejectedValueOnce(new Error('연결 실패')).mockResolvedValue(recent)
+  const api = { recentProjects, legacySongs: async () => [] } as unknown as Api
+  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {} }))
+  harnesses.push(harness); await harness.flush(); await harness.flush()
+  expect(findElement(harness.tree, (item) => item.props.role === 'alert')).toBeDefined()
+  ;(findElement(harness.tree, (item) => item.props.children === '다시 불러오기')!.props.onClick as () => void)()
+  await harness.flush(); await harness.flush()
+  expect(recentProjects).toHaveBeenCalledTimes(2)
+  expect(findElement(harness.tree, (item) => item.props.role === 'alert')).toBeUndefined()
+  expect(items(harness.tree)).toHaveLength(2)
 })

@@ -19,6 +19,7 @@ import { Mixer } from './Mixer'
 import { useMixer } from './useMixer'
 import { SeekBar } from './SeekBar'
 import type { LeaveDecision, RegisterLeaveGuard } from './leaveGuards'
+import { ProjectFileLabel, type ProjectStatus } from './projectSave'
 import { PanelSeparator } from './PanelSeparator'
 import { clamp, INSPECTOR_DEFAULT, INSPECTOR_MIN, inspectorMax, layoutStorage, readLayout, timelineDefault, timelineMax, timelineMin, writeLayout, type PanelLayout } from './panelLayout'
 
@@ -50,6 +51,8 @@ interface Props {
    * 확인은 체인(App의 떠나기 요청)이 한다. 등록하지 않으면 예전처럼 이 화면이 직접 확인한다.
    */
   registerLeaveGuard?: RegisterLeaveGuard
+  /** .booth 저장 상태. 제목 옆에 •(저장 안 된 변경)와 파일 이름을 보인다. */
+  project?: ProjectStatus
 }
 
 export interface TasteBridge { position: number; duration: number; pause: () => void }
@@ -125,7 +128,7 @@ function SecondsInput({ label, value, min, max, disabled, onCommit }: { label: s
   return <input aria-label={label} type="number" min={min} max={max} step="0.5" disabled={disabled} className="w-20 rounded border p-1" value={draft ?? String(value)} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
 }
 
-export function EditorScreen({ api, song, visible, busy, makeOpen = false, exportOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken, onTasteBridge, registerLeaveGuard }: Props) {
+export function EditorScreen({ api, song, visible, busy, makeOpen = false, exportOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken, onTasteBridge, registerLeaveGuard, project }: Props) {
   const [rows, setRows] = useState<TimingBlock[]>([])
   const [waveform, setWaveform] = useState<Waveform | null>(null)
   const [drafts, setDraftState] = useState<Drafts>({})
@@ -367,10 +370,6 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       return !dirtyCount || await confirm({ title: '편집기 닫기', message: '저장하지 않은 타이밍을 버리고 이동할까요?', action: '버리고 이동' })
     } finally { request.current = false }
   }
-  const leaveGuard = useRef(confirmLeave)
-  const pauseMixer = useRef(() => mixer.pause())
-  useEffect(() => { leaveGuard.current = confirmLeave; pauseMixer.current = () => mixer.pause() })
-  useEffect(() => registerLeaveGuard?.({ ask: () => leaveGuard.current(), onLeave: () => pauseMixer.current() }), [registerLeaveGuard])
   async function back(): Promise<void> {
     if (!visible || request.current || saveRequest.current) return
     if (registerLeaveGuard) { onBack(); return }
@@ -462,8 +461,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       setLyricsOpen(false)
     } finally { request.current = false }
   }
-  async function save(): Promise<void> {
-    if (!dirtyCount || pending || busy || !visible || saveRequest.current) return
+  /** 저장 안 한 타이밍을 저장한다. 저장했으면 true. */
+  async function save(): Promise<boolean> {
+    if (!dirtyCount || pending || busy || !visible || saveRequest.current) return false
     saveRequest.current = true
     timingSequence.current += 1
     setPending(true); setError(null)
@@ -472,11 +472,28 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       timingSequence.current += 1
       setTimingLoad({ key: timingKey, api, status: 'ready' })
       setRows(result.blocks); setDrafts({}); setProblems(result.problems); onChanged()
+      return true
     } catch (reason) {
       setProblems(reason instanceof ApiError ? reason.problems : [])
       setError(errorMessage(reason, '타이밍을 저장하지 못했습니다.'))
+      return false
     } finally { saveRequest.current = false; setPending(false) }
   }
+  /**
+   * .booth 저장 직전: 저장 안 한 타이밍이 있으면 먼저 저장(작업 공간에 반영)한다. 반영하지 못했거나(작업 중·오류)
+   * 가사 편집 창에 저장 안 한 가사가 있으면 프로젝트 파일에 들어가지 않았다고 안내할 문구를 돌려준다.
+   */
+  async function flushForProjectSave(): Promise<string | null> {
+    const notes: string[] = []
+    if (Object.keys(draftsRef.current).length > 0 && !await save()) notes.push('반영하지 못한 타이밍 수정은 프로젝트 파일에 들어가지 않았어요.')
+    if (lyricsOpen && lyricsDirty) notes.push('저장하지 않은 가사 편집은 프로젝트 파일에 들어가지 않았어요.')
+    return notes.length > 0 ? notes.join(' ') : null
+  }
+  const leaveGuard = useRef(confirmLeave)
+  const pauseMixer = useRef(() => mixer.pause())
+  const flushGuard = useRef(flushForProjectSave)
+  useEffect(() => { leaveGuard.current = confirmLeave; pauseMixer.current = () => mixer.pause(); flushGuard.current = flushForProjectSave })
+  useEffect(() => registerLeaveGuard?.({ ask: () => leaveGuard.current(), onLeave: () => pauseMixer.current(), beforeSave: () => flushGuard.current() }), [registerLeaveGuard])
   async function openLog(): Promise<void> {
     if (!song.last_alignment_log) return
     try { await window.thebooth.showAlignmentLog(song.last_alignment_log); setLogError(null) }
@@ -522,6 +539,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       <div className="flex flex-wrap items-center gap-2">
       <Button size="small" variant="secondary" appearance="outlined" disabled={pending} onClick={() => void back()}>← 시작 화면</Button>{titleEditing ? <input aria-label="곡 제목" autoFocus className="w-48 rounded border px-2 py-1" value={title} onChange={(event) => { setTitle(event.target.value); setTitleError(null) }} onBlur={() => void saveTitle()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { titleCancelled.current = true; setTitle(song.title); setTitleEditing(false); setTitleError(null) } }} /> : <button type="button" aria-label={`곡 제목: ${song.title}, 수정`} className="max-w-48 truncate font-bold" title="곡 제목 수정" onClick={() => { titleCancelled.current = false; setTitle(song.title); setTitleEditing(true) }}>{song.title}</button>}
       {artistEditing ? <input aria-label="가수" autoFocus maxLength={200} className="w-40 rounded border px-2 py-1" value={artist} onChange={(event) => { setArtist(event.target.value); setTitleError(null) }} onBlur={() => void saveArtist()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { artistCancelled.current = true; setArtist(song.artist ?? ''); setArtistEditing(false); setTitleError(null) } }} /> : <button type="button" aria-label={`가수: ${song.artist || '없음'}, 수정`} className="max-w-40 truncate text-sm" title="가수 수정" onClick={() => { artistCancelled.current = false; setArtist(song.artist ?? ''); setArtistEditing(true) }}>{song.artist || '가수 추가'}</button>}
+      {project && <ProjectFileLabel status={project} />}
       <span className="text-xs text-slate-600">분리 {statusLabel[song.status.separation]} · 음표 {statusLabel[song.status.notes]} · 정렬 {statusLabel[song.status.alignment]}</span>
       {jobProgress}
       {onOpenMake && <Button size="small" variant="secondary" appearance="outlined" disabled={busy || screenPending || titlePending} onClick={() => void openAction('make')}>다시 만들기</Button>}

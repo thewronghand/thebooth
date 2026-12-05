@@ -30,17 +30,22 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
   const [legacyCount, setLegacyCount] = useState(0)
   const [removing, setRemoving] = useState<string | null>(null)
   const { models } = useModels()
-  const load = useCallback(async () => {
-    try { setRecent(await api.recentProjects()); setError(null) }
-    catch (reason) { setError(errorMessage(reason, '최근 프로젝트를 불러오지 못했습니다.')) }
+  /** 최근 목록을 불러온다. active가 false가 되면(화면이 사라지면) 응답을 버린다. 마운트와 "다시 불러오기"가 같이 쓴다. */
+  const load = useCallback(async (active: () => boolean = () => true) => {
+    try {
+      const items = await api.recentProjects()
+      if (active()) { setRecent(items); setError(null) }
+    } catch (reason) { if (active()) setError(errorMessage(reason, '최근 프로젝트를 불러오지 못했습니다.')) }
   }, [api])
   useEffect(() => {
     let active = true
-    void api.recentProjects().then((items) => { if (active) setRecent(items) }).catch((reason: unknown) => { if (active) setError(errorMessage(reason, '최근 프로젝트를 불러오지 못했습니다.')) })
+    // 외부 API 조회이며 상태 변경은 응답이 도착한 뒤에만 일어난다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load(() => active)
     // 이전 버전 곡은 개수만 보인다(옮기기는 다음 단계에서 연결).
     void api.legacySongs().then((items) => { if (active) setLegacyCount(items.length) }).catch(() => {})
     return () => { active = false }
-  }, [api])
+  }, [api, load])
   async function remove(path: string): Promise<void> {
     if (removing) return
     setRemoving(path)

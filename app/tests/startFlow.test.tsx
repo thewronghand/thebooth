@@ -19,6 +19,7 @@ import { EditorContainer } from '@/features/editor/EditorContainer'
 import { StartScreen } from '@/features/start/StartScreen'
 import { ApiError } from '@/lib/api'
 import { createLeaveGuards, type LeaveDecision, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
+import type { ProjectHandle, ProjectStatus, RegisterProject } from '@/features/editor/projectSave'
 
 let harness: HookHarness | undefined
 let command: ((value: ProjectCommand) => void) | undefined
@@ -30,7 +31,10 @@ const bridge = {
   openFile: vi.fn(async (): Promise<string | null> => '/music/원곡.wav'),
   pathForFile: vi.fn((file: { name: string }) => `/drop/${file.name}`),
   closeWindow: vi.fn(async () => {}),
-  proceedClose: vi.fn(async () => {})
+  proceedClose: vi.fn(async () => {}),
+  cancelClose: vi.fn(async () => {}),
+  setProjectWindow: vi.fn(async () => {}),
+  saveProjectDialog: vi.fn(async (): Promise<string | null> => '/docs/저장.booth')
 }
 beforeEach(() => {
   notice.mockClear()
@@ -198,11 +202,13 @@ describe('파일 메뉴 명령', () => {
     expect(bridge.closeWindow).toHaveBeenCalledOnce()
   })
 
-  it('close-request는 바로 진행하고 save·save-as는 아직 아무것도 하지 않는다', async () => {
+  it('편집기가 없으면 close-request는 바로 진행하고 save·save-as는 아무것도 하지 않는다', async () => {
     await mount()
     command!({ type: 'close-request', reason: 'close' })
     command!({ type: 'save' }); command!({ type: 'save-as' }); await settle()
     expect(bridge.proceedClose).toHaveBeenCalledOnce()
+    expect(bridge.cancelClose).not.toHaveBeenCalled()
+    expect(bridge.saveProjectDialog).not.toHaveBeenCalled()
     expect(Object.values(mocks.api).every((fn) => fn.mock.calls.length === 0)).toBe(true)
   })
 
@@ -428,6 +434,34 @@ describe('r3: 다시 마운트·오류 정리·막힘 안내·탭 복귀·엔진
 })
 
 describe('떠나기 확인 체인 단위', () => {
+  it('last(프로젝트 저장 확인)는 등록된 확인이 모두 승인한 뒤에만 묻고, last가 거절하면 onLeave를 부르지 않는다', async () => {
+    const guards = createLeaveGuards()
+    const left = vi.fn()
+    let first: LeaveDecision = false
+    guards.register({ ask: async () => first, onLeave: left })
+    const last = vi.fn(async (): Promise<LeaveDecision> => false)
+    await expect(guards.confirm(last)).resolves.toBe(false)
+    expect(last).not.toHaveBeenCalled()
+    first = true
+    await expect(guards.confirm(last)).resolves.toBe(false)
+    expect(last).toHaveBeenCalledOnce(); expect(left).not.toHaveBeenCalled()
+    last.mockResolvedValue({ blocked: '저장 중' })
+    await expect(guards.confirm(last)).resolves.toEqual({ blocked: '저장 중' })
+    last.mockResolvedValue(true)
+    await expect(guards.confirm(last)).resolves.toBe(true)
+    expect(left).toHaveBeenCalledOnce()
+  })
+
+  it('flush는 등록 순서대로 beforeSave를 부르고 안내 문구만 모은다', async () => {
+    const guards = createLeaveGuards()
+    const order: string[] = []
+    guards.register({ ask: async () => true, beforeSave: async () => { order.push('a'); return null } })
+    guards.register({ ask: async () => true })
+    guards.register({ ask: async () => true, beforeSave: async () => { order.push('b'); return '안내' } })
+    await expect(guards.flush()).resolves.toEqual(['안내'])
+    expect(order).toEqual(['a', 'b'])
+  })
+
   it('모두 승인했을 때만 onLeave를 부르고, 뒤 확인이 취소하면 앞의 onLeave도 부르지 않는다', async () => {
     const guards = createLeaveGuards()
     const leftA = vi.fn(); const leftB = vi.fn()
@@ -444,5 +478,200 @@ describe('떠나기 확인 체인 단위', () => {
     remove()
     await expect(guards.confirm()).resolves.toBe(true)
     expect(leftB).toHaveBeenCalledOnce()
+  })
+})
+
+describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
+  const container = () => findElement(harness!.tree, (item) => item.type === EditorContainer)
+  const register = () => container()!.props.registerLeaveGuard as RegisterLeaveGuard
+  const saveDialog = () => findElement(harness!.tree, (item) => item.type === Modal && item.props.title === '저장하지 않은 변경')
+  async function editorWithProject(status: ProjectStatus | null, save = vi.fn(async (): Promise<boolean> => true)) {
+    mocks.api.createProject.mockResolvedValueOnce({ id: 'first' }).mockResolvedValue({ id: 'second' })
+    mocks.api.openProject.mockResolvedValue(opened)
+    await mount()
+    command!({ type: 'new' }); await settle()
+    let saving = false
+    const handle: ProjectHandle = { status: () => status, saving: () => saving, save }
+    const unregister = (container()!.props.registerProject as RegisterProject)(handle)
+    return { save, handle, unregister, setSaving: (value: boolean) => { saving = value } }
+  }
+  const dirtyNew: ProjectStatus = { path: null, title: '새 곡', dirty: true }
+  const dirtySaved: ProjectStatus = { path: '/docs/곡.booth', title: '곡', dirty: true }
+
+  it('save는 열린 프로젝트를 저장하고 save-as는 다른 이름으로 저장한다(저장 직전 반영은 떠나기 체인의 beforeSave)', async () => {
+    const { save } = await editorWithProject(dirtySaved)
+    const beforeSave = vi.fn(async () => '타이밍 안내')
+    register()({ ask: async () => true, beforeSave })
+    command!({ type: 'save' }); await settle()
+    expect(save).toHaveBeenLastCalledWith({ as: false, prepare: expect.any(Function) })
+    command!({ type: 'save-as' }); await settle()
+    expect(save).toHaveBeenLastCalledWith({ as: true, prepare: expect.any(Function) })
+    const prepare = (save.mock.calls[0] as unknown as [{ prepare: () => Promise<string[]> }])[0].prepare
+    await expect(prepare()).resolves.toEqual(['타이밍 안내'])
+  })
+
+  it.each([
+    ['close', { type: 'close' }, undefined],
+    ['new', { type: 'new' }, 'second'],
+    ['open-path', { type: 'open-path', path: '/finder/b.booth' }, 'opened']
+  ] as const)('%s: 저장 안 된 변경이면 묻고, 저장을 고르면 저장한 뒤 떠난다', async (_, value, expected) => {
+    const { save } = await editorWithProject(dirtyNew)
+    command!(value); await settle()
+    expect(saveDialog()?.props.isOpen).toBe(true)
+    expect(editorId()).toBe('first')
+    choose('저장하지 않은 변경', '저장'); await settle()
+    expect(save).toHaveBeenCalledWith()
+    expect(editorId()).toBe(expected)
+  })
+
+  it.each([
+    ['close', { type: 'close' }, undefined],
+    ['new', { type: 'new' }, 'second'],
+    ['open-path', { type: 'open-path', path: '/finder/b.booth' }, 'opened']
+  ] as const)('%s: 저장 안 함이면 저장하지 않고 떠나고, 취소면 머문다', async (_, value, expected) => {
+    const { save } = await editorWithProject(dirtySaved)
+    command!(value); await settle()
+    choose('저장하지 않은 변경', '취소'); await settle()
+    expect(editorId()).toBe('first')
+    command!(value); await settle()
+    choose('저장하지 않은 변경', '저장 안 함'); await settle()
+    expect(save).not.toHaveBeenCalled()
+    expect(editorId()).toBe(expected)
+  })
+
+  it('편집기의 시작 화면 돌아가기와 메뉴 open(대화상자)도 저장을 묻는다', async () => {
+    const { save } = await editorWithProject(dirtySaved)
+    ;(container()!.props.onBack as () => void)(); await settle()
+    expect(saveDialog()?.props.isOpen).toBe(true)
+    choose('저장하지 않은 변경', '취소'); await settle()
+    command!({ type: 'open' }); await settle()
+    expect(saveDialog()?.props.isOpen).toBe(true)
+    choose('저장하지 않은 변경', '저장'); await settle()
+    expect(save).toHaveBeenCalledOnce()
+    expect(editorId()).toBe('opened')
+  })
+
+  it('저장이 실패하거나 대화상자를 취소하면(save false) 떠나지 않는다', async () => {
+    const { save } = await editorWithProject(dirtyNew, vi.fn(async () => false))
+    command!({ type: 'close' }); await settle()
+    choose('저장하지 않은 변경', '저장'); await settle()
+    expect(save).toHaveBeenCalledOnce()
+    expect(editorId()).toBe('first')
+  })
+
+  it('저장 안 된 변경이 없거나 프로젝트를 아직 불러오지 못했으면 묻지 않는다', async () => {
+    const { unregister } = await editorWithProject({ path: '/docs/곡.booth', title: '곡', dirty: false })
+    command!({ type: 'close' }); await settle()
+    expect(saveDialog()?.props.isOpen ?? false).toBe(false)
+    expect(editorId()).toBeUndefined()
+    command!({ type: 'new' }); await settle()
+    unregister()
+    command!({ type: 'close' }); await settle()
+    expect(editorId()).toBeUndefined()
+  })
+
+  it('프로젝트를 저장하는 중이면 떠나기를 이유와 함께 막는다', async () => {
+    const { setSaving } = await editorWithProject(dirtySaved)
+    setSaving(true)
+    command!({ type: 'close' }); await settle()
+    expect(notice).toHaveBeenCalledWith(expect.stringContaining('프로젝트를 저장하는 중'))
+    expect(saveDialog()?.props.isOpen ?? false).toBe(false)
+    expect(editorId()).toBe('first')
+  })
+
+  it('저장 안 한 타이밍·가사 확인을 먼저 묻고, 모두 승인한 뒤에만 프로젝트 저장을 묻는다', async () => {
+    const { save } = await editorWithProject(dirtySaved)
+    let answer!: (value: LeaveDecision) => void
+    const onLeave = vi.fn()
+    register()({ ask: () => new Promise((resolve) => { answer = resolve }), onLeave })
+    command!({ type: 'close' }); await settle()
+    expect(saveDialog()?.props.isOpen ?? false).toBe(false)
+    answer(false); await settle()
+    expect(saveDialog()?.props.isOpen ?? false).toBe(false)
+    expect(editorId()).toBe('first')
+    command!({ type: 'close' }); await settle()
+    answer(true); await settle()
+    expect(saveDialog()?.props.isOpen).toBe(true)
+    expect(onLeave).not.toHaveBeenCalled()
+    choose('저장하지 않은 변경', '저장'); await settle()
+    expect(save).toHaveBeenCalledOnce()
+    expect(onLeave).toHaveBeenCalledOnce()
+    expect(editorId()).toBeUndefined()
+  })
+
+  it('close-request: 저장하면 저장 후 닫기를 진행하고, 저장 안 함도 진행, 취소·저장 실패면 cancelClose', async () => {
+    const order: string[] = []
+    const save = vi.fn(async () => { order.push('save'); return true })
+    bridge.proceedClose.mockImplementation(async () => { order.push('proceed') })
+    await editorWithProject(dirtySaved, save)
+    command!({ type: 'close-request', reason: 'close' }); await settle()
+    expect(saveDialog()?.props.isOpen).toBe(true)
+    choose('저장하지 않은 변경', '저장'); await settle()
+    expect(order).toEqual(['save', 'proceed'])
+    expect(bridge.cancelClose).not.toHaveBeenCalled()
+    command!({ type: 'close-request', reason: 'quit' }); await settle()
+    choose('저장하지 않은 변경', '취소'); await settle()
+    expect(bridge.cancelClose).toHaveBeenCalledOnce()
+    expect(bridge.proceedClose).toHaveBeenCalledOnce()
+    command!({ type: 'close-request', reason: 'close' }); await settle()
+    choose('저장하지 않은 변경', '저장 안 함'); await settle()
+    expect(bridge.proceedClose).toHaveBeenCalledTimes(2)
+    save.mockResolvedValueOnce(false)
+    command!({ type: 'close-request', reason: 'close' }); await settle()
+    choose('저장하지 않은 변경', '저장'); await settle()
+    expect(bridge.cancelClose).toHaveBeenCalledTimes(2)
+    expect(bridge.proceedClose).toHaveBeenCalledTimes(2)
+    bridge.proceedClose.mockReset(); bridge.proceedClose.mockImplementation(async () => {})
+  })
+
+  it('close-request는 이미 떠나기 확인 중이면 겹쳐 묻지 않고 취소한다', async () => {
+    await editorWithProject(dirtySaved)
+    command!({ type: 'close' }); await settle()
+    command!({ type: 'close-request', reason: 'close' }); await settle()
+    expect(bridge.cancelClose).toHaveBeenCalledOnce()
+    expect(bridge.proceedClose).not.toHaveBeenCalled()
+    choose('저장하지 않은 변경', '취소'); await settle()
+  })
+
+  it('편집기의 저장 상태로 창 상태를 맞추고, 편집기가 없으면 null로 맞춘다', async () => {
+    await mount()
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith(null)
+    mocks.api.createProject.mockResolvedValue({ id: 'first' })
+    command!({ type: 'new' }); await settle()
+    ;(container()!.props.onProjectStatus as (status: ProjectStatus) => void)(dirtySaved)
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith(dirtySaved)
+    command!({ type: 'close' }); await settle()
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith(null)
+  })
+
+  it('떠나기 확인이 예외로 끝나면 콘솔에 남기고 머물며 원래 화면으로 돌린다', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mocks.api.createProject.mockResolvedValue({ id: 'first' })
+    await mount()
+    command!({ type: 'new' }); await settle()
+    register()({ ask: async () => { throw new Error('확인 실패') } })
+    ;(findElement(findElement(harness!.tree, (item) => item.type === 'header')!, (item) => item.props.children === '환경 설정')!.props.onClick as () => void)(); await settle()
+    command!({ type: 'close' }); await settle()
+    expect(log).toHaveBeenCalledWith('[project] 떠나기 확인 실패', expect.any(Error))
+    expect(editorId()).toBe('first')
+    expect(container()!.props.visible).toBe(false)
+    // 다시 떠날 수 있다(진행 중 표시가 풀렸다).
+    command!({ type: 'new' }); await settle()
+    expect(log).toHaveBeenCalledTimes(2)
+    log.mockRestore()
+  })
+
+  it('열기 대화상자로 고른 경로도 다른 열기가 진행 중이면 대기열에 넣어 끝난 뒤 연다', async () => {
+    let pick!: (value: string | null) => void
+    bridge.openProjectDialog.mockImplementationOnce(() => new Promise((resolve) => { pick = resolve }))
+    let finish!: (value: typeof opened) => void
+    mocks.api.openProject.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve })).mockResolvedValue(opened)
+    await mount()
+    command!({ type: 'open' }); await settle()
+    command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
+    pick('/docs/b.booth'); await settle()
+    expect(mocks.api.openProject).toHaveBeenCalledOnce()
+    finish(opened); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/a.booth', '/docs/b.booth'])
   })
 })

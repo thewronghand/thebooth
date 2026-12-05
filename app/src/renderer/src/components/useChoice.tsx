@@ -14,6 +14,8 @@ interface ChoiceContent<T extends string> {
   /** 메시지 아래 덧붙이는 안내(없으면 생략). */
   note?: string
   options: ChoiceOption<T>[]
+  /** 취소 버튼 이름(기본 "취소"). 취소·닫기는 늘 null을 돌려준다. */
+  cancelLabel?: string
 }
 
 /**
@@ -43,7 +45,7 @@ export function useChoice<T extends string>() {
   const dialog = <div className="contents" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { event.preventDefault(); event.stopPropagation() }}>
     <Modal isOpen={content !== null} onClose={() => settle(null)} title={content?.title} widthPx={480} initialFocus={cancelButton} describedBy={messageId}
       footer={<div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-4">
-        <Button ref={cancelButton} type="button" variant="secondary" appearance="outlined" onClick={() => settle(null)}>취소</Button>
+        <Button ref={cancelButton} type="button" variant="secondary" appearance="outlined" onClick={() => settle(null)}>{content?.cancelLabel ?? '취소'}</Button>
         {content?.options.map((option) => option.primary
           ? <Button key={option.value} type="button" onClick={() => settle(option.value)}>{option.label}</Button>
           : <Button key={option.value} type="button" variant="secondary" appearance="outlined" onClick={() => settle(option.value)}>{option.label}</Button>)}

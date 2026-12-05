@@ -81,7 +81,10 @@ export interface Song extends SongSummary {
   lyrics_revision?: string | null
   last_alignment_log?: string | null
   last_alignment_result?: 'success' | 'partial' | 'failure' | null
+  /** .booth 프로젝트 파일 상태. 저장한 적 없으면 path null·dirty true. dirty는 작업 공간이 마지막 저장과 다른지다. */
+  project_state?: ProjectState
 }
+export interface ProjectState { id: string | null; path: string | null; dirty: boolean }
 export interface AlignmentIssues {
   kind: 'alignment'
   reason: string
@@ -225,6 +228,10 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     }),
     openProject: (path: string, options: OpenProjectOptions = {}) => request<OpenProjectResult>('/projects/open', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, ...options })
+    }),
+    /** 작업 공간을 .booth로 저장한다. 저장한 경로와 다르면(다른 이름으로 저장) 새 프로젝트가 된다. */
+    saveProject: (songId: string, path: string) => request<Song>('/projects/save', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: songId, path })
     }),
     recentProjects: () => request<RecentProject[]>('/projects/recent'),
     removeRecentProject: (path: string) => request<RecentProject[]>('/projects/recent/remove', {
