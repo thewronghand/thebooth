@@ -388,6 +388,47 @@ def test_other_source_workspace_stays_linked_when_restore_fails(tmp_path: Path) 
     assert link is not None and link.id == project_id
 
 
+def _other_source_conflict(tmp_path: Path) -> tuple[library.Library, str, Path, str]:
+    """작업 공간에 저장 안 한 변경이 있는데, 파일은 다른 곳에서 원곡을 바꿔 저장된 상태."""
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path), "원래 제목")
+    target = tmp_path / "곡.booth"
+    project.save(lib, song.id, target)
+    lib.update(song.id, title="저장 안 한 제목")
+    other = _song_copy(tmp_path, "다른 원곡.wav")
+    with other.open("ab") as handle:
+        handle.write(b"\0" * 16)
+    scratch = tmp_path / "임시.booth"
+    project.save(lib, lib.create(other).id, scratch)
+    changed = json.loads(scratch.read_text(encoding="utf-8"))
+    project_id = json.loads(target.read_text(encoding="utf-8"))["project_id"]
+    _edit_file(target, source=changed["source"])
+    return lib, song.id, target, project_id
+
+
+@pytest.mark.parametrize("choice", [None, "keep_workspace", "use_file"])
+def test_reopen_other_source_does_not_drop_unsaved_workspace(
+    tmp_path: Path, choice: project.OnConflict | None
+) -> None:
+    lib, song_id, target, project_id = _other_source_conflict(tmp_path)
+    if choice is None:
+        with pytest.raises(project.WorkspaceDirty) as caught:
+            project.open_file(lib, target)
+        assert caught.value.song_id == song_id
+        link = lib.read(song_id).project
+        assert link is not None and link.id == project_id
+    elif choice == "keep_workspace":
+        kept = project.open_file(lib, target, on_conflict=choice)
+        assert kept.song_id == song_id and kept.recovered
+        assert lib.read(song_id).title == "저장 안 한 제목"
+    else:
+        used = project.open_file(lib, target, on_conflict=choice)
+        assert used.restored and used.song_id != song_id
+        old = lib.read(song_id)
+        assert old.title == "저장 안 한 제목"  # 작업 공간 파일은 지우지 않는다
+        assert old.project is not None and old.project.id != project_id
+
+
 def test_open_guard_blocks_overwrite(tmp_path: Path) -> None:
     lib = make_library(tmp_path)
     song = lib.create(_song(tmp_path), "원래 제목")

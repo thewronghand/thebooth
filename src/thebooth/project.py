@@ -437,6 +437,18 @@ def open_file(
                 )
                 lib.save(song)
                 return OpenResult(song_id=existing.id, restored=True)
+            # 원곡이 다른 작업 공간도 저장 안 한 변경이 있으면 끊기 전에 사용자가 고르게 한다
+            try:
+                other: str | None = _workspace_digest(lib, existing)
+            except (OSError, ValueError):
+                other = None
+            if other is None or other != link.saved_digest:
+                if on_conflict is None:
+                    raise WorkspaceDirty(existing.id)
+                if on_conflict == "keep_workspace":
+                    existing.project = ProjectLink(id=link.id, path=str(path), saved_digest=digest)
+                    lib.save(existing)
+                    return OpenResult(song_id=existing.id, recovered=True)
             if guard is not None:
                 guard(existing.id)
             stale = existing.id
