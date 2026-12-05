@@ -85,7 +85,7 @@ def _input_sha(song: library.Song) -> str:
 
 
 def _source_stat(lib: library.Library, song: library.Song) -> tuple[int, int]:
-    stat = (lib.folder(song.id) / song.source.filename).stat()
+    stat = (lib.folder(song.id) / library.require_source(song).filename).stat()
     return stat.st_size, stat.st_mtime_ns
 
 
@@ -128,7 +128,7 @@ def plan(
         frames = None
     if frames is not None:
         _span(start_cs, frames)
-    model_key = pipeline._cache_key(model_id, video_source=song.source.video)
+    model_key = pipeline._cache_key(model_id, video_source=library.require_source(song).video)
     method = mr_method(song)
     input_sha = _input_sha(song)
     material = json.dumps([VERSION, input_sha, model_key, method, start_cs, SECONDS])
@@ -151,7 +151,8 @@ def unchanged(lib: library.Library, song: library.Song, item: Plan) -> bool:
         return (
             _input_sha(song) == item.input_sha
             and _source_stat(lib, song) == item.source_stat
-            and pipeline._cache_key(item.model_id, video_source=song.source.video) == item.model_key
+            and pipeline._cache_key(item.model_id, video_source=library.require_source(song).video)
+            == item.model_key
             and mr_method(song) == item.mr_method
         )
     except (OSError, KeyError):
@@ -178,7 +179,9 @@ def _read_meta(folder: Path) -> dict[str, Any] | None:
 
 def _valid(lib: library.Library, song: library.Song, meta: dict[str, Any], folder: Path) -> bool:
     try:
-        model_key = pipeline._cache_key(str(meta["model_id"]), video_source=song.source.video)
+        model_key = pipeline._cache_key(
+            str(meta["model_id"]), video_source=library.require_source(song).video
+        )
         stat = list(_source_stat(lib, song))
     except (KeyError, OSError, ValueError):
         return False
@@ -206,7 +209,8 @@ def _check_unchanged(lib: library.Library, item: Plan) -> library.Song:
     if (
         _input_sha(song) != item.input_sha
         or _source_stat(lib, song) != item.source_stat
-        or pipeline._cache_key(item.model_id, video_source=song.source.video) != item.model_key
+        or pipeline._cache_key(item.model_id, video_source=library.require_source(song).video)
+        != item.model_key
         or mr_method(song) != item.mr_method
     ):
         raise ValueError("맛보기 중 원곡이나 설정이 바뀌었습니다. 다시 맛보기를 해 주세요.")
@@ -241,8 +245,11 @@ def run(
     if factory is None:
         models.require_installed(item.model_id, lib.models_root)
     mix = lib.load_source_audio(song)
-    source = lib.folder(song.id) / song.source.filename
-    if not song.source.video and cache.file_sha256(source) != song.source.sha256:
+    source = lib.folder(song.id) / library.require_source(song).filename
+    if (
+        not library.require_source(song).video
+        and cache.file_sha256(source) != library.require_source(song).sha256
+    ):
         raise ValueError("보관된 원곡이 변경되었습니다.")
     if _input_sha(song) != item.input_sha:
         raise ValueError("맛보기 중 원곡이 바뀌었습니다. 다시 맛보기를 해 주세요.")

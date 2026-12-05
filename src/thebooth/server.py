@@ -35,6 +35,8 @@ from thebooth import (
     pipeline,
     playback,
     preview_video,
+    project,
+    recent,
     taste,
     timing,
 )
@@ -64,15 +66,58 @@ def allowed_origins(value: str) -> list[str]:
 class SongCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    source_path: Path
+    # 없으면 음원 없는 새 프로젝트
+    source_path: Path | None = None
     title: str | None = None
 
     @field_validator("source_path")
+    @classmethod
+    def absolute_path(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("경로는 절대 경로여야 합니다.")
+        return value
+
+
+class SourceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: Path
+
+    @field_validator("path")
     @classmethod
     def absolute_path(cls, value: Path) -> Path:
         if not value.is_absolute():
             raise ValueError("경로는 절대 경로여야 합니다.")
         return value
+
+
+class ProjectSaveRequest(SourceRequest):
+    song_id: str
+
+
+class ProjectOpenRequest(SourceRequest):
+    # 원곡을 찾지 못했을 때 사용자가 고른 파일
+    relink: Path | None = None
+
+    @field_validator("relink")
+    @classmethod
+    def absolute_relink(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("경로는 절대 경로여야 합니다.")
+        return value
+
+
+class RecentRemoveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+
+
+class MigrateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    song_id: str
+    directory: Path
 
 
 class MakeSettingsPatch(BaseModel):
@@ -181,6 +226,10 @@ class TasteRequest(library.StrictModel):
     start: float = Field(ge=0, le=86400)
 
 
+class JobConflict(ValueError):
+    pass
+
+
 def _error(text: str, status: int) -> JSONResponse:
     return JSONResponse({"error": " ".join(text.splitlines())}, status_code=status)
 
@@ -245,6 +294,7 @@ def create_app(
     song_library = library.Library(
         songs_root if songs_root is not None else paths.songs_dir(), cache_dir, model_dir
     )
+    recent_path = song_library.root.parent / "recent.json"
     playback.sweep_temp(song_library.root)
     taste.sweep_temp(song_library.root)
     queue = JobQueue()
@@ -441,7 +491,98 @@ def create_app(
         detail["last_job"] = queue.get(job_id) if job_id is not None else None
         proxy_id = proxy_jobs.get(song.id)
         detail["last_proxy_job"] = queue.get(proxy_id) if proxy_id is not None else None
+        detail["project_state"] = project.state(song_library, song)
         return detail
+
+    def no_active_job(song_id: str) -> None:
+        if active_job(song_id) is not None:
+            raise JobConflict("작업이 끝난 뒤에 음원을 바꿀 수 있습니다.")
+
+    @app.put("/songs/{song_id}/source")
+    def set_source(song_id: str, body: SourceRequest) -> Any:
+        try:
+            with song_library.lock:
+                song_library.read(song_id)
+                no_active_job(song_id)
+            song = song_library.set_source(song_id, body.path, guard=lambda: no_active_job(song_id))
+            with song_library.lock:
+                return song_detail(song)
+        except JobConflict as exc:
+            return _error(str(exc), 409)
+        except library.SongNotFound as exc:
+            return _error(str(exc), 404)
+        except (ValueError, OSError) as exc:
+            return _error(str(exc), 400)
+
+    @app.post("/projects/save")
+    def save_project(body: ProjectSaveRequest) -> Any:
+        try:
+            song = project.save(song_library, body.song_id, body.path)
+            recent.touch(recent_path, body.path, song.title, song.artist)
+            with song_library.lock:
+                return song_detail(song)
+        except library.SongNotFound as exc:
+            return _error(str(exc), 404)
+        except (ValueError, OSError) as exc:
+            return _error(str(exc), 400)
+
+    @app.post("/projects/open")
+    def open_project(body: ProjectOpenRequest) -> Any:
+        try:
+            result = project.open_file(song_library, body.path, body.relink)
+        except project.SourceMissing as exc:
+            return JSONResponse(
+                {
+                    "error": str(exc),
+                    "code": "source_missing",
+                    "source": exc.ref.model_dump(mode="json"),
+                },
+                status_code=409,
+            )
+        except (ValueError, OSError) as exc:
+            return _error(str(exc), 400)
+        with song_library.lock:
+            song = song_library.read(result.song_id)
+            recent.touch(recent_path, body.path, song.title, song.artist)
+            return {
+                "song": song_detail(song),
+                "recovered": result.recovered,
+                "restored": result.restored,
+            }
+
+    @app.get("/projects/recent")
+    def recent_projects() -> list[dict[str, Any]]:
+        return recent.entries(recent_path)
+
+    @app.post("/projects/recent/remove")
+    def remove_recent(body: RecentRemoveRequest) -> list[dict[str, Any]]:
+        recent.remove(recent_path, body.path)
+        return recent.entries(recent_path)
+
+    @app.get("/projects/legacy")
+    def legacy_songs() -> list[dict[str, Any]]:
+        """프로젝트 파일이 생기기 전에 보관함에 만든 곡."""
+        return [
+            item
+            for item in song_library.list()
+            if not item.get("unreadable") and item.get("project") is None
+        ]
+
+    @app.post("/projects/migrate")
+    def migrate_song(body: MigrateRequest) -> Any:
+        try:
+            with song_library.lock:
+                no_active_job(body.song_id)
+            path = project.export_legacy(song_library, body.song_id, body.directory)
+            song = song_library.read(body.song_id)
+            recent.touch(recent_path, path, song.title, song.artist)
+            return {"path": str(path)}
+        except JobConflict as exc:
+            return _error(str(exc), 409)
+        except library.SongNotFound as exc:
+            return _error(str(exc), 404)
+        except (ValueError, OSError) as exc:
+            return _error(str(exc), 400)
 
     @app.get("/songs")
     def list_songs() -> list[dict[str, Any]]:
@@ -823,7 +964,7 @@ def create_app(
     def start_preview_video(song_id: str) -> Any:
         with song_library.lock:
             song = song_library.read(song_id)
-            if not song.source.video:
+            if not library.require_source(song).video:
                 return _error("영상 원본 곡에서만 미리보기 영상을 만들 수 있습니다.", 400)
             if preview_video.status(song_library.folder(song_id), song) == "ready":
                 return {"ready": True}

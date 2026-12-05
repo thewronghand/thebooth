@@ -37,17 +37,20 @@ def _replace(source: Path, target: Path, reporter: Progress) -> None:
 
 
 def identity(folder: Path, song: Song) -> dict[str, Any]:
-    stat = (folder / song.source.filename).stat()
+    source = song.source
+    if source is None:
+        raise ValueError("음원이 없습니다.")
+    stat = (folder / source.filename).stat()
     return {
         "version": VERSION,
-        "sha256": song.source.sha256,
+        "sha256": source.sha256,
         "size": stat.st_size,
         "mtime_ns": stat.st_mtime_ns,
     }
 
 
 def status(folder: Path, song: Song) -> str | None:
-    if not song.source.video:
+    if song.source is None or not song.source.video:
         return None
     target = folder / "preview" / "video.mp4"
     if not target.is_file():
@@ -78,11 +81,12 @@ class _ProxyProgress:
 
 def create(library: Library, song: Song, reporter: Progress) -> None:
     folder = library.folder(song.id)
-    if not song.source.video:
+    origin = song.source
+    if origin is None or not origin.video:
         raise ValueError("영상 원본 곡에서만 미리보기 영상을 만들 수 있습니다.")
-    source = folder / song.source.filename
+    source = folder / origin.filename
     before = identity(folder, song)
-    if before["size"] != song.source.size or cache.file_sha256(source) != song.source.sha256:
+    if before["size"] != origin.size or cache.file_sha256(source) != origin.sha256:
         raise ValueError("보관된 원본 영상이 변경되었습니다.")
     ffmpeg = tools.ffmpeg_path(library.models_root)
     duration = video._audio_duration(library.source_audio_path(song), progress=reporter)
