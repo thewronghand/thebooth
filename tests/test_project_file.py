@@ -247,6 +247,18 @@ def _migrate(client: Any, song_id: str, out: Path) -> Any:
     )
 
 
+def test_legacy_list_response_shape(tmp_path: Path) -> None:
+    """렌더러 LegacySong 타입(job: null, unreadable: false, artist 키)과 실제 응답을 맞춘다."""
+    song_id = _legacy_song(tmp_path)
+    with song_client(tmp_path) as client:
+        [item] = client.get("/projects/legacy", headers=HEADERS).json()
+    assert item["id"] == song_id
+    assert "job" in item and item["job"] is None
+    assert "artist" in item
+    assert item["unreadable"] is False
+    assert item["project"] is None
+
+
 def test_migrate_copy_failure_keeps_legacy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     song_id = _legacy_song(tmp_path)
     out = tmp_path / "out"

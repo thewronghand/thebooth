@@ -22,7 +22,10 @@ export type LeaveDecision = boolean | { blocked: string }
 /** navigate: 편집기에서 다른 화면·프로젝트로 이동. close: 창 닫기·앱 종료(창이 하나라 앱이 끝나고 작업도 중단된다). */
 export type LeaveReason = 'navigate' | 'close'
 export interface LeaveGuard {
-  /** true면 승인, false면 조용히 취소(이미 확인 창이 떠 있는 등), blocked면 이유를 안내하고 취소. */
+  /**
+   * true면 승인, false면 사용자가 확인 창에서 취소, blocked면 막힘(이유를 안내하고 머묾. 빈 문자열이면 안내 없이 —
+   * 다른 확인 창이 이미 떠 있는 등). 창 닫기에서 false면 메인 대기를 비우고, blocked면 남겨 다음 닫기가 네이티브 강제 닫기 확인으로 간다.
+   */
   ask: (reason: LeaveReason) => Promise<LeaveDecision>
   onLeave?: () => void
   settle?: () => Promise<string | null>
@@ -66,7 +69,8 @@ export function createLeaveGuards() {
      * 모두 승인하면 onLeave를 부르고 true. 아니면 처음 거절한 결정(false 또는 blocked)을 돌려준다.
      * 입력란을 먼저 반영해야 그 편집으로 생긴 저장 안 된 변경을 last(프로젝트 저장 확인)가 보고 묻는다.
      * 입력란 반영이 실패하면(빈 제목·서버 오류 등) 떠나면 그 입력값이 사라지므로 blocked로 막는다.
-     * 창 닫기 경로면 App이 cancelClose로 이어 창이 남는다(다시 닫기를 시도하면 메인이 네이티브 확인으로 강제 닫기를 묻는다).
+     * 창 닫기 경로면 창이 남고 메인의 닫기 대기도 남는다(App은 사용자 취소 때만 cancelClose). 그래서 다시 닫기를 시도하면
+     * 메인이 렌더러를 거치지 않고 네이티브 확인으로 강제 닫기를 묻는다.
      */
     async confirm(last?: (reason: LeaveReason) => Promise<LeaveDecision>, reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
       const unsettled = await settle()

@@ -375,6 +375,74 @@ describe('편집기 흐름', () => {
     await expect(leaving).resolves.toEqual({ blocked: '제목·가수·화면 설정 수정을 저장하지 못했어요. 입력란을 확인한 뒤 다시 시도해 주세요.' })
     expect(last).not.toHaveBeenCalled()
   })
+  it('이미 확인 창이 떠 있으면 겹친 ask는 사용자 취소(false)가 아니라 조용한 막힘(빈 blocked)이다', async () => {
+    let guard: LeaveGuard | undefined
+    registerLeaveGuard = (value) => { guard = value; return Object.assign(() => {}, { changed: () => {} }) }
+    await mount(); await moveKey()
+    const first = guard!.ask!('close'); await sync(); await sync()
+    await expect(guard!.ask!('close')).resolves.toEqual({ blocked: '' })
+    const dialog = element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '편집기 닫기')
+    click(element(dialog.props.footer as ReactNode, (entry) => entry.props.children === '취소' && typeof entry.props.onClick === 'function'))
+    await expect(first).resolves.toBe(false)
+  })
+  it('제목·가수 입력란에 타이핑만 하고 blur하지 않아도 unsaved이고, 원래 값으로 되돌리면 unsaved가 아니다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    const changes = vi.fn(); guards.subscribe(changes)
+    await mount()
+    expect(guards.unsaved()).toBe(false)
+    for (const name of ['곡 제목', '가수']) {
+      click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith(`${name}:`))); await sync()
+      const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === name)
+      expect(guards.unsaved()).toBe(false)
+      changes.mockClear()
+      ;(input().props.onChange as (event: object) => void)({ target: { value: '새 값' } }); await sync()
+      expect(guards.unsaved()).toBe(true)
+      expect(changes).toHaveBeenCalled()
+      ;(input().props.onChange as (event: object) => void)({ target: { value: name === '곡 제목' ? song.title : '' } }); await sync()
+      expect(guards.unsaved()).toBe(false)
+      ;(input().props.onKeyDown as (event: object) => void)({ key: 'Escape' }); await sync()
+    }
+  })
+  it('박스 불투명도 입력 초안이 반영 전이면 unsaved다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    await mount()
+    const opacity = () => element(parent!.tree, (entry) => typeof entry.props.onDraft === 'function' && 'value' in entry.props)
+    const original = opacity().props.value as string
+    ;(opacity().props.onDraft as (value: string) => void)('55'); await sync()
+    expect(guards.unsaved()).toBe(true)
+    ;(opacity().props.onDraft as (value: string) => void)(original); await sync()
+    expect(guards.unsaved()).toBe(false)
+  })
+  it('시각·초 입력란은 반영 전 초안이 있는 동안 editKey로 편집 중을 알리고, 되돌리거나 언마운트하면 끝났다고 알린다', async () => {
+    await mount()
+    for (const [label, editKey] of [['줄 시작(첫 글자)', 'block-start'], ['곡 정보 카드 길이', 'title-card-seconds']] as const) {
+      const found = element(parent!.tree, (entry) => (entry.props.label === label) && typeof entry.type === 'function')
+      expect(found.props.editKey).toBe(editKey)
+      const onEditing = vi.fn()
+      const harness = new HookHarness(() => (found.type as (props: Record<string, unknown>) => ReactNode)({ ...found.props, disabled: false, onEditing }))
+      try {
+        await harness.flush()
+        expect(onEditing).toHaveBeenLastCalledWith(editKey, false)
+        const original = element(harness.tree, (entry) => entry.type === 'input').props.value as string
+        ;(element(harness.tree, (entry) => entry.type === 'input').props.onChange as (event: object) => void)({ target: { value: '7' } }); await harness.flush()
+        expect(onEditing).toHaveBeenLastCalledWith(editKey, true)
+        ;(element(harness.tree, (entry) => entry.type === 'input').props.onChange as (event: object) => void)({ target: { value: original } }); await harness.flush()
+        expect(onEditing).toHaveBeenLastCalledWith(editKey, false)
+        ;(element(harness.tree, (entry) => entry.type === 'input').props.onChange as (event: object) => void)({ target: { value: '7' } }); await harness.flush()
+        expect(onEditing).toHaveBeenLastCalledWith(editKey, true)
+      } finally { harness.unmount() }
+      expect(onEditing).toHaveBeenLastCalledWith(editKey, false)
+    }
+  })
+  it('하위 입력란이 편집 중을 알리면 unsaved이고, 끝나면 아니다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    await mount()
+    const report = element(parent!.tree, (entry) => entry.props.editKey === 'countdown-gap').props.onEditing as (key: string, editing: boolean) => void
+    report('countdown-gap', true); await sync()
+    expect(guards.unsaved()).toBe(true)
+    report('countdown-gap', false); await sync()
+    expect(guards.unsaved()).toBe(false)
+  })
   it('언마운트된 뒤의 settle은 커밋을 기다리지 않고 끝난다', async () => {
     let guard: LeaveGuard | undefined
     registerLeaveGuard = (value) => { guard = value; return Object.assign(() => {}, { changed: () => {} }) }

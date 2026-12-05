@@ -1,5 +1,5 @@
 import { Button, Modal, Tabs } from '@thewrong/ui'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useConfirm } from '@/components/useConfirm'
 import { AlignmentNotice } from '@/features/songs/AlignmentNotice'
 import { BoxOpacityInput } from '@/features/songs/BoxOpacityInput'
@@ -104,9 +104,17 @@ function typingTarget(target: EventTarget | null): boolean {
   return Boolean(element && (element.isContentEditable === true || (typeof element.tagName === 'string' && ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName))))
 }
 
-function TimeInput({ label, value, disabled, onCommit }: { label: string; value: number; disabled: boolean; onCommit: (value: number) => boolean }) {
+/** 입력란이 반영 전 값(원래 값과 다른 draft)을 들고 있는지 알린다. 언마운트하면 false로 돌린다. */
+type EditingReporter = (key: string, editing: boolean) => void
+function useEditingReport(editKey: string | undefined, editing: boolean, onEditing: EditingReporter | undefined): void {
+  useEffect(() => { if (editKey) onEditing?.(editKey, editing) }, [editKey, editing, onEditing])
+  useEffect(() => () => { if (editKey) onEditing?.(editKey, false) }, [editKey, onEditing])
+}
+
+function TimeInput({ label, value, disabled, onCommit, editKey, onEditing }: { label: string; value: number; disabled: boolean; onCommit: (value: number) => boolean; editKey?: string; onEditing?: EditingReporter }) {
   const [text, setText] = useState<string | null>(null)
   const [error, setError] = useState<'format' | 'range' | null>(null)
+  useEditingReport(editKey, text !== null && text !== formatTime(value), onEditing)
   function commit(): void {
     if (text === null) return
     const parsed = parseTime(text)
@@ -117,8 +125,9 @@ function TimeInput({ label, value, disabled, onCommit }: { label: string; value:
   return <label className="block text-sm font-semibold">{label}<input aria-label={label} aria-invalid={Boolean(error)} disabled={disabled} className="mt-1 w-full rounded border border-slate-300 px-2 py-1 font-normal" value={text ?? formatTime(value)} onChange={(event) => setText(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />{error && <span className="block text-xs text-rose-700">{error === 'format' ? '시각을 분:초 또는 초 형식으로 입력해 주세요.' : '곡 범위 안에서 글자마다 20ms 이상이어야 합니다.'}</span>}</label>
 }
 
-function SecondsInput({ label, value, min, max, disabled, onCommit }: { label: string; value: number; min: number; max: number; disabled: boolean; onCommit: (value: number) => boolean }) {
+function SecondsInput({ label, value, min, max, disabled, onCommit, editKey, onEditing }: { label: string; value: number; min: number; max: number; disabled: boolean; onCommit: (value: number) => boolean; editKey?: string; onEditing?: EditingReporter }) {
   const [draft, setDraft] = useState<string | null>(null)
+  useEditingReport(editKey, draft !== null && draft !== String(value), onEditing)
   function commit(): void {
     if (draft === null || disabled) return
     const number = Number(draft)
@@ -143,6 +152,14 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [screen, setScreen] = useState(() => initialMonitorSettings(song))
   const [fontCache] = useState(() => new SubtitleFontCache())
   const [opacityDraft, setOpacityDraft] = useState(() => String(initialMonitorSettings(song).boxOpacity))
+  // 반영 전 값을 들고 있는 하위 입력란(시각·초 입력). key로 구분한다.
+  const [editingInputs, setEditingInputs] = useState<ReadonlySet<string>>(() => new Set())
+  const markEditing = useCallback<EditingReporter>((key, editing) => setEditingInputs((current) => {
+    if (current.has(key) === editing) return current
+    const next = new Set(current)
+    if (editing) next.add(key); else next.delete(key)
+    return next
+  }), [])
   const [screenError, setScreenError] = useState<string | null>(null)
   const [screenPending, setScreenPending] = useState(false)
   const [backgroundRevision, setBackgroundRevision] = useState(0)
@@ -377,8 +394,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
    */
   async function confirmLeave(reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
     if (saveRequest.current) return { blocked: '타이밍을 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.' }
-    // 다른 확인 창이 이미 떠 있으면(request) 그 창이 화면에 보이므로 따로 안내하지 않고 조용히 취소한다.
-    if (request.current) return false
+    // 다른 확인 창이 이미 떠 있으면(request) 그 창이 화면에 보이므로 안내 없이 막는다(빈 blocked).
+    // 사용자 취소(false)와 구분해야 창 닫기에서 메인 대기가 남아 다음 닫기가 네이티브 강제 닫기 확인으로 간다.
+    if (request.current) return { blocked: '' }
     const timing = dirtyCount > 0
     const lyrics = lyricsOpen && lyricsDirty
     if (!timing && !lyrics) return true
@@ -549,7 +567,13 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const settleGuard = useRef(settleForChain)
   useEffect(() => { leaveGuard.current = confirmLeave; pauseMixer.current = () => mixer.pause(); flushGuard.current = flushForProjectSave; settleGuard.current = settleForChain })
   // 서버에 반영하지 않은 편집이 있는지. 바뀌면 체인에 알려 App이 창 닫기·종료 가로채기에 반영한다.
-  const unsaved = dirtyCount > 0 || (lyricsOpen && lyricsDirty)
+  // 입력란에 타이핑만 하고 아직 반영(blur 커밋)하지 않은 값도 포함한다. 프로젝트가 저장된 상태여도 창 닫기·종료를
+  // 가로채야 체인이 settle(blur 반영) → 저장 확인으로 이어져 입력이 사라지지 않는다. 창 제목 •는 바꾸지 않는다(dirty만 따름).
+  const typing = editingInputs.size > 0
+    || (titleEditing && title.trim() !== song.title)
+    || (artistEditing && artist.trim() !== (song.artist ?? ''))
+    || opacityDraft !== String(screen.boxOpacity)
+  const unsaved = dirtyCount > 0 || (lyricsOpen && lyricsDirty) || typing
   const unsavedRef = useRef(unsaved)
   const registration = useRef<LeaveGuardRegistration | null>(null)
   useEffect(() => {
@@ -567,8 +591,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const nextAttention = needsAttention.find((row) => row.index > (selected ?? -1)) ?? needsAttention[0]
   const blockPanel = block && range ? <div className="space-y-3 pt-3 text-sm">
     <strong>{block.index + 1}번째 블록</strong><p className="break-words">{block.text}</p>
-    <TimeInput key={`${block.index}-start`} label="줄 시작(첫 글자)" value={range[0]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, value, range[1], duration); if (!next) return false; update(next); return true }} />
-    <TimeInput key={`${block.index}-end`} label="줄 끝(마지막 글자)" value={range[1]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, range[0], value, duration); if (!next) return false; update(next); return true }} />
+    <TimeInput key={`${block.index}-start`} label="줄 시작(첫 글자)" editKey="block-start" onEditing={markEditing} value={range[0]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, value, range[1], duration); if (!next) return false; update(next); return true }} />
+    <TimeInput key={`${block.index}-end`} label="줄 끝(마지막 글자)" editKey="block-end" onEditing={markEditing} value={range[1]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, range[0], value, duration); if (!next) return false; update(next); return true }} />
     {!activeWaveform && <p role="status" className="text-slate-600">{waveStatus === 'error' ? '파형을 불러오지 못해 시각을 바꿀 수 없습니다.' : '파형을 불러오는 동안 시각을 바꿀 수 없습니다.'}</p>}
     <ul className="max-h-36 space-y-1 overflow-auto" aria-label="글자별 시각">{block.chars.map((char, index) => <li key={index}>{char.text} · {formatTime(char.start)} ~ {formatTime(char.end)}</li>)}</ul>
     <p>{block.issue && !block.resolved ? block.issue === 'failed' ? '손으로 맞춰야 함' : '확인 권장' : block.modified ? '수정됨' : '자동 타이밍'}{block.index in drafts ? drafts[block.index] === null ? ' · 자동값 복원 예정 · 저장 안 됨' : ' · 저장 안 됨' : ''}</p>
@@ -588,9 +612,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <label className="flex items-center gap-2"><input type="checkbox" aria-label="루비 표시" disabled={!song.has_ruby || busy || screenPending || titlePending} checked={Boolean(song.has_ruby && screen.ruby)} onChange={(event) => { const ruby = event.target.checked; void saveScreen({ ...screen, ruby }, { ruby }) }} />루비 표시</label>
     {!song.has_ruby && <p className="text-slate-500">이 곡 가사에 루비가 없습니다</p>}
     <label className="flex items-center gap-2"><input type="checkbox" aria-label="곡 정보 카드" disabled={busy || screenPending || titlePending} checked={Boolean(screen.titleCard)} onChange={(event) => { const titleCard = event.target.checked ? { seconds: 5 } : null; void saveScreen({ ...screen, titleCard }, { title_card: titleCard }) }} />곡 정보 카드</label>
-    <label className="block">카드 길이 <SecondsInput label="곡 정보 카드 길이" value={screen.titleCard?.seconds ?? 5} min={2} max={15} disabled={!screen.titleCard || busy || screenPending || titlePending} onCommit={(seconds) => { const titleCard = { seconds }; return saveScreen({ ...screen, titleCard }, { title_card: titleCard }) }} /> 초</label>
+    <label className="block">카드 길이 <SecondsInput label="곡 정보 카드 길이" editKey="title-card-seconds" onEditing={markEditing} value={screen.titleCard?.seconds ?? 5} min={2} max={15} disabled={!screen.titleCard || busy || screenPending || titlePending} onCommit={(seconds) => { const titleCard = { seconds }; return saveScreen({ ...screen, titleCard }, { title_card: titleCard }) }} /> 초</label>
     <label className="flex items-center gap-2"><input type="checkbox" aria-label="카운트다운" disabled={busy || screenPending || titlePending} checked={Boolean(screen.countdown)} onChange={(event) => { const countdown = event.target.checked ? { min_gap: 5 } : null; void saveScreen({ ...screen, countdown }, { countdown }) }} />카운트다운</label>
-    <label className="block">앞 공백 <SecondsInput label="카운트다운 앞 공백" value={screen.countdown?.min_gap ?? 5} min={3} max={60} disabled={!screen.countdown || busy || screenPending || titlePending} onCommit={(min_gap) => { const countdown = { min_gap }; return saveScreen({ ...screen, countdown }, { countdown }) }} /> 초 이상</label>
+    <label className="block">앞 공백 <SecondsInput label="카운트다운 앞 공백" editKey="countdown-gap" onEditing={markEditing} value={screen.countdown?.min_gap ?? 5} min={3} max={60} disabled={!screen.countdown || busy || screenPending || titlePending} onCommit={(min_gap) => { const countdown = { min_gap }; return saveScreen({ ...screen, countdown }, { countdown }) }} /> 초 이상</label>
     {screenError && <p role="alert" className="text-rose-700">{screenError}</p>}
   </div>
   const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 w-[min(360px,90vw)] overflow-y-auto border-l bg-white p-4 shadow-xl' : 'shrink-0 overflow-y-auto border-l bg-white p-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>

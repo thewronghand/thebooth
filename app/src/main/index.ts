@@ -76,7 +76,8 @@ async function confirmCloseNatively(): Promise<void> {
 /**
  * 이전 곡을 옮기는 중 창 닫기·종료: 닫으면 남은 곡은 옮겨지지 않는다고 묻는다(기본 취소).
  * 제약: "닫기"를 고르면 앱이 끝나며 사이드카의 진행 중인 옮기기 요청이 끊긴다. 백엔드 정리 코드가 돌지 않으므로
- * 저장 위치에 임시 파일(.booth-*)·원곡 사본이 남을 수 있다(곡 기록은 마지막 저장 전이면 그대로라 이전 곡 목록에 남는다).
+ * 저장 위치에 임시 파일(원곡 복사용 .booth-*, .booth 쓰기용 tmp*.tmp)·원곡 사본, 드물게 .booth(쓰기는 끝났고 곡 기록
+ * 저장 전에 끊긴 경우)가 남을 수 있다. 곡 기록은 마지막 저장 전이면 그대로라 이전 곡 목록에 남는다.
  */
 async function confirmCloseWhileMigrating(): Promise<void> {
   if (nativeCloseConfirmOpen || !mainWindow || mainWindow.isDestroyed()) return

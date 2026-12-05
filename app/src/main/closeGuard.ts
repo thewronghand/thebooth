@@ -14,6 +14,8 @@ export type CloseDecision =
  * - dirty고 기다리는 요청이 없으면 막고 렌더러에 확인을 맡긴다(ask-renderer).
  * - 렌더러 확인을 기다리는 중에 닫기·종료가 다시 들어오면 렌더러에 다시 보내지 않고 메인이 네이티브 확인 창을 띄운다(ask-native).
  *   렌더러가 멈췄어도 닫을 수 있게 하기 위함이다. 이유가 다르면 종료(quit)로 올린다(닫기 대기 중 종료 요청 → 종료).
+ * - 렌더러는 사용자가 확인 창에서 취소했을 때만 cancel을 부른다. 저장 중 등으로 막혔거나 다른 확인이 진행 중이면
+ *   pending을 그대로 두므로, 다시 닫으면 ask-native(강제 닫기 확인)가 된다. 렌더러 쪽 막힘이 풀리지 않아도 끌 수 있게.
  * - pending은 proceed(진행)·cancel(취소)·intercept에서만 바뀐다. setDirty(false)는 pending을 지우지 않는다
  *   (저장 완료로 dirty:false가 proceed보다 먼저 와도 "저장 후 닫기"가 동작해야 하므로).
  * - busy(이전 곡 옮기는 중)면 dirty보다 먼저 ask-busy로 막는다. 메인이 바로 확인 창을 띄우고, 닫기면 proceed, 취소면 cancel한다.

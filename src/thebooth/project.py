@@ -457,7 +457,10 @@ def open_file(
             stale = existing.id
     result = _restore(lib, project, path, digest, relink)
     if stale is not None:
-        # 원곡이 다른 작업 공간은 새 작업 공간을 만든 뒤에 이 파일과 끊는다
+        # 원곡이 다른 작업 공간은 새 작업 공간을 만든 뒤에 이 파일과 끊는다.
+        # 제약: 끊긴 작업 공간(새 project id, path 없음)은 내용은 남지만
+        # 최근 목록에도 /projects/legacy(링크 없는 곡만)에도 나오지 않아 UI로 다시 열 수 없다.
+        # 정리·복구 목록은 4단계(파일 연결·복구·정리)에서 다룬다.
         with lib.lock:
             try:
                 old = lib.read(stale)

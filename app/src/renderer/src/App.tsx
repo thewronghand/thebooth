@@ -90,6 +90,8 @@ export function openDialogFailure(reason: unknown): string {
     : '열기 대화상자를 띄우지 못했습니다. 다시 시도해 주세요.'
 }
 
+type LeaveOutcome = 'left' | 'cancelled' | 'blocked'
+
 const ENGINE_NOT_READY = '처리 엔진이 준비되면 프로젝트를 만들거나 열 수 있습니다.'
 const MIGRATING = '이전 곡을 옮기는 중이라 지금은 할 수 없어요. 옮기기가 끝난 뒤 다시 시도해 주세요.'
 
@@ -192,31 +194,38 @@ export default function App() {
       options: [{ value: 'discard', label: '저장 안 함' }, { value: 'save', label: '저장', primary: true }]
     })
     if (choice === 'save') return handle.save({ prepare: leaveGuards.settle })
+    // 제약: 한 번도 저장하지 않은 새 프로젝트에서 "저장 안 함"을 고르면 작업 공간은 앱 데이터에 남지만 최근 목록에도
+    // 이전 곡 목록(링크 없는 곡만)에도 나오지 않아 다시 열 수 없다. 정리·복구는 4단계(파일 연결·복구·정리)에서 한다.
     return choice === 'discard'
   }
   /**
    * 편집기를 떠나는 모든 경로(시작 화면 돌아가기, 메뉴 새로 만들기·열기·닫기, 창 닫기·앱 종료)의 공통 입구.
    * 열린 편집기가 있으면 떠나기 확인 체인(저장 안 한 타이밍·가사 → 프로젝트 저장)을 거치고, 승인되면 next를 실행한다.
-   * 떠났으면 true, 취소·막힘이면 false.
+   * 결과: 'left'(떠남), 'cancelled'(사용자가 확인 창에서 취소), 'blocked'(저장 중 등으로 막힘·다른 떠나기 확인이 이미 진행 중·확인 중 예외).
+   * 창 닫기(close-request)는 'cancelled'일 때만 메인 대기를 비운다(cancelClose). 'blocked'면 대기를 남겨, 다시 닫으면
+   * 메인이 렌더러를 거치지 않고 네이티브 확인(강제 닫기)을 띄운다. 사이드카 요청이 멈춰 막힘이 풀리지 않아도 앱을 끌 수 있게.
    */
-  async function leaveThen(next: () => void | Promise<void>, reason: LeaveReason = 'navigate'): Promise<boolean> {
-    if (!songId) { await next(); return true }
-    if (leaveRequest.current) return false
+  async function leaveThen(next: () => void | Promise<void>, reason: LeaveReason = 'navigate'): Promise<LeaveOutcome> {
+    if (!songId) { await next(); return 'left' }
+    if (leaveRequest.current) return 'blocked'
     leaveRequest.current = true; setLeaving(true)
     // 환경 설정 화면에 있으면 편집기를 보여야 확인 창이 보인다. 취소하면 원래 화면으로 돌린다.
     const previousTab = tab
     setTab('songs')
     let decision: LeaveDecision
     try { decision = await leaveGuards.confirm(confirmProjectLeave, reason) }
-    catch (reason) { console.error('[project] 떠나기 확인 실패', reason); decision = false }
+    catch (reason) { console.error('[project] 떠나기 확인 실패', reason); decision = { blocked: '' } }
     finally { leaveRequest.current = false; setLeaving(false) }
     if (decision !== true) {
       setTab(previousTab)
-      if (typeof decision === 'object') showNotice(decision.blocked)
-      return false
+      if (typeof decision === 'object') {
+        if (decision.blocked) showNotice(decision.blocked)
+        return 'blocked'
+      }
+      return 'cancelled'
     }
     await next()
-    return true
+    return 'left'
   }
   /**
    * 메뉴 저장·다른 이름으로 저장. 저장 직전 편집기의 반영 안 된 편집(입력란·타이밍)을 먼저 반영한다.
@@ -280,7 +289,8 @@ export default function App() {
       case 'close': if (songId) void leaveThen(goStart); else void closeWindow().catch(logRejection('창 닫기')); break
       // 저장 안 된 변경이 있어 메인이 창 닫기·종료를 멈췄다. 떠나기 확인과 같은 질문을 거쳐 진행하거나 취소한다.
       // 편집기가 없으면 바로 진행한다. 저장 후 dirty:false가 먼저 메인에 닿아도 proceed하면 닫힌다(closeGuard 계약).
-      case 'close-request': void leaveThen(proceedClose, 'close').then((left) => left ? undefined : cancelClose()).catch(logRejection('닫기 처리')); break
+      // 사용자가 취소했을 때만 메인 대기를 비운다. 막힘이면 남겨 다음 닫기가 네이티브 확인(강제 닫기)으로 가게 한다(leaveThen 주석).
+      case 'close-request': void leaveThen(proceedClose, 'close').then((outcome) => outcome === 'cancelled' ? cancelClose() : undefined).catch(logRejection('닫기 처리')); break
       case 'save': void saveProject(false); break
       case 'save-as': void saveProject(true); break
     }
