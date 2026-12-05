@@ -1,5 +1,6 @@
 import { Badge, Button, Checkbox, Radio, Select, Slider, type SelectOption } from '@thewrong/ui'
 import { useState, type Dispatch, type SetStateAction } from 'react'
+import { createPortal } from 'react-dom'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import type { ExportSettings, Gender, Model, Song } from '@/lib/api'
 import { IconAction } from './IconAction'
@@ -11,7 +12,7 @@ const GENDER_OPTIONS: SelectOption[] = [
   { value: 'none', label: '전환 없음' }, { value: 'm2f', label: '남→여 +5' }, { value: 'f2m', label: '여→남 -5' }
 ]
 
-export function ExportForm({ song, models, busy, exportBlocked = false, onPrepare, onExport, value: form, onChange: setForm }: { song: Song; models: Model[] | null; busy: boolean; exportBlocked?: boolean; onPrepare: () => void; onExport: (form: ExportSettings) => void; value: ExportSettings; onChange: Dispatch<SetStateAction<ExportSettings>> }) {
+export function ExportForm({ song, models, busy, exportBlocked = false, onPrepare, onExport, value: form, onChange: setForm, actionsTarget }: { song: Song; models: Model[] | null; busy: boolean; exportBlocked?: boolean; onPrepare: () => void; onExport: (form: ExportSettings) => void; value: ExportSettings; onChange: Dispatch<SetStateAction<ExportSettings>>; /** 내보내기 버튼을 놓을 곳(모달 푸터). 없으면 본문 맨 아래. */ actionsTarget?: HTMLElement | null }) {
   const [key, setKey] = useState(0)
   const [gender, setGender] = useState<Gender>(null)
   const [error, setError] = useState<string | null>(null)
@@ -36,6 +37,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
     setForm((previous) => ({ ...previous, variants: next.variants }))
     setError(next.error)
   }
+  const exportButton = <Button type="button" disabled={busy || exportBlocked || Boolean(problem)} onClick={() => onExport(exportRequest(effectiveForm))}>내보내기</Button>
   return <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
     <fieldset disabled={busy || !made} className="space-y-5 disabled:opacity-60">
       {mp4Selected && <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
@@ -59,6 +61,6 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
     <p className="text-xs text-slate-500">파일 이름은 자동으로 정하며, 같은 이름이 있으면 번호를 붙입니다.</p>
     {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
     {problem && <p className="text-sm text-slate-600">{problem}</p>}
-    <Button type="button" disabled={busy || exportBlocked || Boolean(problem)} onClick={() => onExport(exportRequest(effectiveForm))}>내보내기</Button>
+    {actionsTarget ? createPortal(exportButton, actionsTarget) : exportButton}
   </section>
 }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { useConfirm } from '@/components/useConfirm'
+import { warnCloseWhileRunning } from '@/components/runningCloseToast'
 import { ModelDetails, modelFacts } from '@/features/prepare/ModelDetails'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
@@ -133,7 +134,10 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
     request.current = true
     try {
       if (dirty && !await confirm({ title: '만들기 닫기', message: `저장하지 않은 가사가 있습니다. ${back ? '목록으로 돌아갈까요?' : '닫을까요?'}`, action: back ? '목록으로' : '닫기' })) return
-      if (back) onBack(); else if (alignmentFailure) onFinished(true); else onClose()
+      const close = () => { if (back) onBack(); else if (alignmentFailure) onFinished(true); else onClose() }
+      // 만들기가 도는 중에 닫으면 한 번 알린다(작업은 계속된다)
+      if (running && song.job?.kind === 'make') { warnCloseWhileRunning({ label: '만들기', onClose: close, onCancelJob: onCancel }); return }
+      close()
     } finally { request.current = false }
   }
   const dismissible = (!mandatory || alignmentFailure) && !submitting && !pending

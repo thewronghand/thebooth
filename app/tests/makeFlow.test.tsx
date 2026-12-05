@@ -6,6 +6,8 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 import { snapshot } from './fixtures'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
+const warn = vi.hoisted(() => vi.fn())
+vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn }))
 import { MakeModal } from '@/features/editor/MakeModal'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
@@ -161,4 +163,12 @@ it('가사 단계의 이동 버튼은 모달 푸터에 두고, 루비 확인 단
   expect(footer('이전')).toBeDefined()
   ;(lyrics().props.onStepChange as (step: 'paste' | 'ruby') => void)('ruby'); await parent!.flush()
   expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '이전')).toBeUndefined()
+})
+it('만들기가 도는 중에 목록으로·닫기를 누르면 경고 토스트로 확인한다', async () => {
+  warn.mockClear()
+  job = snapshot({ id: 'new', status: 'running' }); current = { ...song, job: { job_id: 'new', kind: 'make', status: 'running' } }; await mount()
+  click(footer('목록으로')); await parent!.flush(); await parent!.flush()
+  expect(onBack).not.toHaveBeenCalled(); expect(warn).toHaveBeenCalledOnce()
+  expect(warn.mock.calls[0][0]).toMatchObject({ label: '만들기' })
+  ;(warn.mock.calls[0][0] as { onClose: () => void }).onClose(); expect(onBack).toHaveBeenCalledOnce()
 })
