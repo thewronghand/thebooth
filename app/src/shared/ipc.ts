@@ -23,6 +23,31 @@ export interface OpenFileOptions {
   filters: FileFilter[]
 }
 
+/** 파일 메뉴(단축키 포함)에서 렌더러로 보내는 명령. */
+export type ProjectMenuCommand = 'new' | 'open' | 'save' | 'save-as' | 'close'
+/** 'close'는 창 닫기, 'quit'은 앱 종료(Cmd+Q 등). */
+export type CloseReason = 'close' | 'quit'
+export type ProjectCommand =
+  | { type: ProjectMenuCommand }
+  /** 저장 안 된 변경이 있어 닫기·종료를 멈췄다. 확인 후 proceedClose()를 부르면 닫힌다. 취소면 아무것도 부르지 않는다. */
+  | { type: 'close-request'; reason: CloseReason }
+  /** 시작 인자·Finder 등에서 .booth 파일 열기를 요청했다. */
+  | { type: 'open-path'; path: string }
+
+/** 렌더러가 메인에 알리는 열린 프로젝트 상태. 열린 프로젝트가 없으면 null을 보낸다. */
+export interface ProjectWindowState {
+  /** 저장된 .booth 절대 경로. 아직 저장한 적 없으면 null. */
+  path: string | null
+  /** 경로가 없을 때 창 제목에 쓸 이름(없으면 "제목 없음"). */
+  title: string | null
+  dirty: boolean
+}
+
+export interface SaveProjectOptions {
+  /** 확장자 없는 기본 이름. 예: "<제목> - <가수>". 금지 문자는 메인이 바꾼다. */
+  defaultName: string
+}
+
 export interface TheboothApi {
   platform: 'darwin' | 'win32' | 'other'
   getRuntime(): Promise<RuntimeState>
@@ -40,4 +65,17 @@ export interface TheboothApi {
   showInFolder(path: string): Promise<void>
   showAlignmentLog(path: string): Promise<void>
   pathForFile(file: File): string
+  /** .booth 열기 대화상자. 취소면 null. */
+  openProjectDialog(): Promise<string | null>
+  /** .booth 저장 대화상자. 기본 폴더 문서/thebooth(없으면 문서). 확장자를 보장한 경로, 취소면 null. */
+  saveProjectDialog(options: SaveProjectOptions): Promise<string | null>
+  /** 창 제목·저장 안 됨 표시를 갱신하고 닫기 가로채기의 dirty 상태를 맞춘다. */
+  setProjectWindow(state: ProjectWindowState | null): Promise<void>
+  /** Dock·점프 목록 최근 항목에 등록한다. 앱 안 최근 목록(recent.json)은 사이드카가 정본이다. */
+  addRecentProject(path: string): Promise<void>
+  /** close-request를 받은 뒤 닫기(또는 종료)를 진행한다. */
+  proceedClose(): Promise<void>
+  onProjectCommand(callback: (command: ProjectCommand) => void): () => void
+  /** 명령 구독 준비가 끝났음을 알린다. 그 전에 온 열기 요청이 이때 전달된다. */
+  projectReady(): Promise<void>
 }

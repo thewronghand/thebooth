@@ -1,0 +1,34 @@
+import type { ProjectWindowState } from '@shared/ipc'
+
+// 메인 프로세스의 .booth 파일 IPC를 감싼 얇은 래퍼. 화면 상태·사이드카 저장은 호출부가 맡는다.
+
+/** .booth 열기 대화상자. 취소면 null. */
+export function chooseProjectToOpen(): Promise<string | null> {
+  return window.thebooth.openProjectDialog()
+}
+
+/** 저장 위치를 고른다. defaultName은 확장자 없이(예: "<제목> - <가수>"). 취소면 null. */
+export function chooseProjectSavePath(defaultName: string): Promise<string | null> {
+  return window.thebooth.saveProjectDialog({ defaultName })
+}
+
+/** 저장 대화상자 기본 이름: "<제목> - <가수>", 빈 값은 빼고 둘 다 없으면 "제목 없음". */
+export function defaultProjectName(title: string | null | undefined, artist: string | null | undefined): string {
+  const parts = [title, artist].map((part) => part?.trim() ?? '').filter(Boolean)
+  return parts.length > 0 ? parts.join(' - ') : '제목 없음'
+}
+
+/** 창 제목·저장 안 됨 표시·닫기 가로채기 상태를 맞춘다. 열린 프로젝트가 없으면 null. */
+export function syncProjectWindow(state: ProjectWindowState | null): Promise<void> {
+  return window.thebooth.setProjectWindow(state)
+}
+
+/** Dock·점프 목록 최근 항목에 등록한다(앱 안 최근 목록은 사이드카 /projects/recent가 정본). */
+export function addRecentProject(path: string): Promise<void> {
+  return window.thebooth.addRecentProject(path)
+}
+
+/** close-request를 받고 사용자가 저장 또는 저장 안 함을 고른 뒤 부른다. 취소면 부르지 않는다. */
+export function proceedClose(): Promise<void> {
+  return window.thebooth.proceedClose()
+}

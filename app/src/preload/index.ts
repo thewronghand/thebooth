@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { RuntimeState, SidecarState, TheboothApi } from '@shared/ipc'
+import type { ProjectCommand, RuntimeState, SidecarState, TheboothApi } from '@shared/ipc'
 
 const api: TheboothApi = {
   platform: process.platform === 'darwin' || process.platform === 'win32' ? process.platform : 'other',
@@ -25,7 +25,18 @@ const api: TheboothApi = {
   trashSong: (id) => ipcRenderer.invoke('song:trash', id),
   showInFolder: (path) => ipcRenderer.invoke('file:show', path),
   showAlignmentLog: (path) => ipcRenderer.invoke('alignment-log:show', path),
-  pathForFile: (file) => webUtils.getPathForFile(file)
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  openProjectDialog: () => ipcRenderer.invoke('project:open-dialog'),
+  saveProjectDialog: (options) => ipcRenderer.invoke('project:save-dialog', options),
+  setProjectWindow: (state) => ipcRenderer.invoke('project:window', state),
+  addRecentProject: (path) => ipcRenderer.invoke('project:add-recent', path),
+  proceedClose: () => ipcRenderer.invoke('project:close-proceed'),
+  onProjectCommand(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, command: ProjectCommand) => callback(command)
+    ipcRenderer.on('project:command', listener)
+    return () => ipcRenderer.removeListener('project:command', listener)
+  },
+  projectReady: () => ipcRenderer.invoke('project:ready')
 }
 
 contextBridge.exposeInMainWorld('thebooth', api)
