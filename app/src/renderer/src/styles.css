@@ -8,6 +8,30 @@
   color-scheme: light;
 }
 
+/* 앱 아이콘(인디고)과 맞추려고 @thewrong/ui 기본 accent(violet)를 참조하는 라이트 시맨틱 토큰만 같은 단계의 Tailwind indigo로 덮는다 */
+:root {
+  --color-primary: #4f46e5; /* indigo-600 */
+  --color-primary-hover: #4338ca; /* indigo-700 */
+  --color-primary-active: #3730a3; /* indigo-800 */
+  --color-primary-fg: #4f46e5; /* indigo-600 */
+  --color-primary-subtle: #eef2ff; /* indigo-50 */
+  --color-primary-border: #a5b4fc; /* indigo-300 */
+  --color-focus-primary: #3730a3; /* indigo-800 */
+  --color-button-secondary-hover: color-mix(in srgb, #a5b4fc var(--p-alpha-20), transparent);
+  --color-button-secondary-active: color-mix(in srgb, #a5b4fc var(--p-alpha-30), transparent);
+  --color-icon-button-primary-active: color-mix(in srgb, #eef2ff var(--p-alpha-70), transparent);
+  --color-input-clear-ring: color-mix(in srgb, #a5b4fc var(--p-alpha-40), transparent);
+  --color-fg-accent: #3730a3; /* indigo-800 */
+  --color-border-primary: #a5b4fc; /* indigo-300 */
+  --color-info: #4f46e5; /* indigo-600 */
+  --color-info-subtle: #eef2ff; /* indigo-50 */
+  --color-info-fg: #4f46e5; /* indigo-600 */
+  --color-info-border: #a5b4fc; /* indigo-300 */
+  --color-toast-tone-info: #818cf8; /* indigo-400 */
+  --color-bg-table-row-selected: #eef2ff; /* indigo-50 */
+  --color-bg-table-row-selected-hover: #e0e7ff; /* indigo-100 */
+}
+
 body {
   margin: 0;
 }
