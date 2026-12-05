@@ -100,6 +100,8 @@ export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Pr
   const installable = !model.installed && !deleting && canPullModel(status, jobId, verification, revision)
   // 요청·삭제 중, 작업 상태 확인 중, 받기를 마치고 목록을 다시 읽는 중에는 버튼 대신 회전 표시만 둔다.
   const waiting = !working && !installed && !installable
+  // 회전 표시는 aria-hidden이라 스크린 리더에는 이 문구로 상태를 알린다.
+  const waitingLabel = deleting ? `${model.id} 삭제하는 중` : requesting ? `${model.id} 요청하는 중` : `${model.id} 상태 확인하는 중`
   const link = licenseLink(model)
 
   return (
@@ -112,19 +114,19 @@ export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Pr
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <span className="text-xs text-slate-500">{formatSize(model.size)}</span>
-          {working && <IconAction label="받기 취소" icon="close" disabled={cancelling} onClick={() => void cancel()} />}
+          {working && <IconAction label="받기 취소" ariaLabel={`${model.id} 받기 취소`} icon="close" disabled={cancelling} onClick={() => void cancel()} />}
           {installed && <>
-            <IconAction label="재설치" icon="reinstall" onClick={() => void reinstall()} />
-            <IconAction label="삭제" icon="trash" danger onClick={() => void remove()} />
+            <IconAction label="재설치" ariaLabel={`${model.id} 재설치`} icon="reinstall" onClick={() => void reinstall()} />
+            <IconAction label="삭제" ariaLabel={`${model.id} 삭제`} icon="trash" danger onClick={() => void remove()} />
           </>}
-          {installable && <IconAction label="설치" icon="plus" onClick={() => void pull(false)} />}
-          {waiting && <Spinner />}
+          {installable && <IconAction label="설치" ariaLabel={`${model.id} 설치`} icon="plus" onClick={() => void pull(false)} />}
+          {waiting && <span role="status" className="inline-flex"><Spinner /><span className="sr-only">{waitingLabel}</span></span>}
         </div>
       </div>
       <ModelDetailList model={model} className="mt-2 text-xs text-slate-600" />
       <div className="mt-2 flex items-center gap-1 text-xs text-slate-500">
         <span>{licenseLabel(model)}</span>
-        {link && <IconAction label="브라우저에서 열기" icon="link" compact onClick={() => openLicense(link)} />}
+        {link && <IconAction label="브라우저에서 열기" ariaLabel={`${model.id} 라이선스 열기`} icon="link" compact onClick={() => openLicense(link)} />}
       </div>
       {snapshot?.status === 'queued' && !job.error && <p className="mt-3 text-xs text-slate-500" role="status">대기 중</p>}
       {snapshot?.status === 'running' && !job.error && (

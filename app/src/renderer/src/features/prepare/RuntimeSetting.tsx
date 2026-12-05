@@ -23,6 +23,7 @@ export const RUNTIME_APPLY_FAILED = '실행 환경을 다시 구성하지 못했
  * [적용]은 진행 중인 작업이 없을 때만 확인을 받아 메인에 재구성을 요청한다(처리 엔진을 멈추고 첫 실행 구성과 같은 과정).
  * 실행 환경이 준비 상태를 벗어나면 App이 모달을 닫고 실행 환경 준비 화면(진행·취소·기록)을 보인다.
  * 개발 실행(electron-vite dev)은 실행 환경을 구성하지 않으므로 고를 수 없다.
+ * 지금과 같은 실행 환경을 고르면 [적용]은 꺼져 있다. 선택지가 하나뿐이면(macOS) 셀렉트도 꺼 둔다 — 지금 값만 보여 준다.
  */
 export function RuntimeSetting({ state, api, blockedReason }: Props) {
   const choices = runtimeVariantChoices(window.thebooth.platform)
@@ -32,12 +33,14 @@ export function RuntimeSetting({ state, api, blockedReason }: Props) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { confirm, dialog } = useConfirm()
+  const unchanged = selected === current
+  const single = choices.length < 2
   const options: SelectOption[] = development
     ? [{ value: 'development', label: variantName('development') }]
     : choices.map((value) => ({ value, label: variantName(value) }))
 
   async function apply(): Promise<void> {
-    if (pending || development) return
+    if (pending || development || unchanged) return
     setError(null)
     if (blockedReason) { setError(blockedReason); return }
     if (api) {
@@ -62,8 +65,8 @@ export function RuntimeSetting({ state, api, blockedReason }: Props) {
     {dialog}
     <div className="flex flex-wrap items-center gap-3">
       <h3 className="text-base font-semibold">실행 환경</h3>
-      <Select aria-label="실행 환경 선택" variant="box" selectSize="small" containerProps={{ className: 'w-60' }} value={development ? 'development' : selected} disabled={development || pending} options={options} onChange={(value) => { const choice = choices.find((item) => item === value); if (choice) setSelected(choice) }} />
-      <Button size="small" disabled={development || pending} onClick={() => void apply()}>적용</Button>
+      <Select aria-label="실행 환경 선택" variant="box" selectSize="small" containerProps={{ className: 'w-60' }} value={development ? 'development' : selected} disabled={development || single || pending} options={options} onChange={(value) => { const choice = choices.find((item) => item === value); if (choice) setSelected(choice) }} />
+      <Button size="small" disabled={development || unchanged || pending} onClick={() => void apply()}>적용</Button>
       {pending && <span role="status" className="flex items-center gap-2 text-sm text-slate-500"><Spinner />다시 구성하는 중…</span>}
     </div>
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}

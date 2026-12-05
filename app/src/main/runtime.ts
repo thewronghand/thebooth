@@ -124,7 +124,7 @@ export class RuntimeManager {
   private variant?: RuntimeVariant
   private phase: RuntimeFailurePhase = 'files'
   private rebuildRequested = false
-  /** 다음 구성에서 기록할 실행 환경 선택(환경 설정의 [적용]). 기록한 뒤 비운다. */
+  /** 다음 구성에서 기록할 실행 환경 선택(환경 설정의 [적용]·준비 화면의 [다시 시도]). 기록한 뒤 비운다. */
   private pendingChoice?: 'cpu' | 'cu132'
 
   constructor(private readonly options: RuntimeOptions) {

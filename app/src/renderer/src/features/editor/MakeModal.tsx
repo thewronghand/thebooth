@@ -68,7 +68,7 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
   const lyricsSubmitting = useRef(false)
   const priorJob = useRef<string | null>(song.job?.kind === 'make' ? null : song.last_job?.id ?? null)
   const handled = useRef(new Set<string>())
-  // 준비 화면으로 잠시 이동해도 가사 입력을 보관한다.
+  // 환경 설정을 잠시 열어도 가사 입력을 보관한다.
   const [editorHost] = useState(() => typeof document === 'undefined' ? null : document.createElement('div'))
   const editorParking = useRef<HTMLDivElement>(null)
   const placeEditor = useCallback((target: HTMLDivElement | null) => {
@@ -113,7 +113,7 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
   const missing = [!available(form.modelId) && form.modelId, form.pitchExtractor === 'rmvpe' && !available('rmvpe') && 'rmvpe'].filter((value): value is string => Boolean(value))
   async function saveSettings(withLyrics: boolean): Promise<boolean> {
     if (!models || missing.length || (withLyrics && !available('whisper-large-v3'))) {
-      setLocalError('필요한 모델을 준비 화면에서 받아 주세요.')
+      setLocalError('필요한 모델을 환경 설정에서 받아 주세요.')
       return false
     }
     setLocalError(null)
@@ -206,7 +206,7 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
       footer={<div className="flex justify-between gap-2 border-t p-4">{mandatory ? <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void leave(true)}>시작 화면으로</Button> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void leave(false)}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <Button onClick={() => onFinished(true)}>편집기로</Button>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}<Button variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} onClick={() => void withoutLyrics()}>가사 없이 만들기</Button><div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
       <div className="space-y-5 px-5 pb-5">
         <Stepper aria-label="만들기 단계" currentStep={step === 'settings' ? 0 : step === 'lyrics' ? 1 : 2} steps={[{ id: 'settings', label: '설정' }, { id: 'lyrics', label: '가사(선택)' }, { id: 'progress', label: '만들기' }]} />
-        {(localError || error) && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{localError ?? error} {localError?.includes('모델') && <Button appearance="link" color="inherit" onClick={onPrepare}>준비 화면</Button>}</p>}
+        {(localError || error) && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{localError ?? error} {localError?.includes('모델') && <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
         {step !== 'progress' && unchanged && <p className="text-sm text-slate-600">이미 이 설정으로 만들어져 있습니다.</p>}
         {step === 'settings' && <fieldset disabled={pending} className="space-y-5">
           <p className="break-all text-sm text-slate-600">원곡: {song.source?.original_name ?? '없음'}</p>
@@ -214,7 +214,7 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
           <label className="flex items-center gap-2 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.modelId === karaoke} onChange={(event) => { if (event.target.checked) setPreviousModel(form.modelId); setForm((current) => ({ ...current, modelId: event.target.checked ? karaoke : previousModel })) }} />가라오케 모드</label><p className="text-xs text-slate-500">가라오케 모드는 리드 보컬만 빼고 코러스는 남깁니다.</p>
           {selectedModel && <div className="rounded-lg bg-slate-50 p-3 text-sm"><p className="text-slate-700">{selectedModel.description} <span className="text-xs text-slate-500">({modelFacts(selectedModel)})</span></p><ModelDetails model={selectedModel} /></div>}
           <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm font-semibold">고급 · 음높이 추출기</summary><fieldset className="mt-3"><legend className="sr-only">음높이 추출기</legend><Radio.Group className="flex gap-4"><Radio.Item name="make-extractor" value="fcpe" checked={form.pitchExtractor === 'fcpe'} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'fcpe' }))}>FCPE</Radio.Item><Radio.Item name="make-extractor" value="rmvpe" checked={form.pitchExtractor === 'rmvpe'} disabled={!available('rmvpe')} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'rmvpe' }))}>RMVPE{!available('rmvpe') && ' (미설치)'}</Radio.Item></Radio.Group><p className="mt-2 text-xs text-slate-600">{form.pitchExtractor === 'rmvpe' ? rmvpe?.description : FCPE_HINT}</p>{form.pitchExtractor === 'rmvpe' && rmvpe && <ModelDetails model={rmvpe} />}<p className="mt-1 text-xs text-slate-500">음높이 추출기는 멜로디 가이드 음표를 만들 때 써요.</p></fieldset></details>
-          {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>준비 화면</Button></p>}
+          {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
         </fieldset>}
         {step !== 'progress' && <div hidden={step !== 'settings'}><TastePanel api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} active={visible && step === 'settings'} stopToken={tasteStop} onBeforePlay={() => onBeforeTaste?.()} onModelsChanged={() => onModelsChanged?.()} /></div>}
         {lyricsMounted && <div ref={placeEditor} hidden={step !== 'lyrics'}>{editorHost ? null : editor}</div>}

@@ -12,7 +12,7 @@ VIDEO_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".mkv", ".webm"})
 VIDEO_FORMAT_WHITELIST = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
 VIDEO_UNREADABLE = "영상 파일을 읽을 수 없습니다. 올바른 영상 파일을 선택해 주세요."
 VIDEO_NO_AUDIO = "영상에 소리 트랙이 없습니다. 소리가 있는 영상을 선택해 주세요."
-VIDEO_FFMPEG_MISSING = "영상 파일을 쓰려면 먼저 준비 화면에서 ffmpeg를 받으세요."
+VIDEO_FFMPEG_MISSING = "영상 파일을 쓰려면 먼저 환경 설정에서 ffmpeg를 받으세요."
 Background = Literal["source", "image", "solid"]
 
 

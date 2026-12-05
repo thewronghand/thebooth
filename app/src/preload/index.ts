@@ -9,7 +9,7 @@ const api: TheboothApi = {
     ipcRenderer.on('runtime:state', listener)
     return () => ipcRenderer.removeListener('runtime:state', listener)
   },
-  retryRuntime: () => ipcRenderer.invoke('runtime:retry'),
+  retryRuntime: (variant) => variant === undefined ? ipcRenderer.invoke('runtime:retry') : ipcRenderer.invoke('runtime:retry', variant),
   cancelRuntime: () => ipcRenderer.invoke('runtime:cancel'),
   rebuildRuntime: () => ipcRenderer.invoke('runtime:rebuild'),
   reconfigureRuntime: (variant) => ipcRenderer.invoke('runtime:reconfigure', variant),

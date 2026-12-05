@@ -16,6 +16,7 @@ import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from '.
 import { RuntimeManager } from './runtime'
 import { packagedSidecarLaunch } from './runtimeConfig'
 import { SidecarManager } from './sidecar'
+import { assertNoActiveJobs } from './sidecarJobs'
 import { rendererOrigin } from './sidecarUtils'
 import { classifyCreateFailure, logWriteFailure, probeFolder } from './writeProbe'
 
@@ -184,12 +185,18 @@ function registerIpc(): void {
     assertRenderer(event)
     return runtime?.getState() ?? { status: 'ready', variant: 'development' }
   })
-  ipcMain.handle('runtime:retry', async (event): Promise<void> => {
+  // 준비 화면의 [다시 시도]. 실패·취소 상태에서 실행 환경을 다시 고르면(variant) 그 값으로 기록하고 구성한다
+  // — 환경 설정에서 고른 값이 실패해도 여기서 바꿀 수 있어야 같은 선택만 반복하며 갇히지 않는다.
+  ipcMain.handle('runtime:retry', async (event, variant?: unknown): Promise<void> => {
     assertRenderer(event)
+    const choices: readonly unknown[] = runtimeVariantChoices(process.platform)
+    if (variant !== undefined && !choices.includes(variant)) throw new Error('지원하지 않는 실행 환경입니다.')
     if (quitStarted || !runtime) return
     if (runtimeOperation) await runtimeOperation
     if (quitStarted) return
-    if (runtime.getState().status !== 'ready') await startRuntime()
+    if (runtime.getState().status === 'ready') return
+    if (variant !== undefined) runtime.chooseVariant(variant as RuntimeVariant)
+    await startRuntime()
   })
   ipcMain.handle('runtime:cancel', async (event): Promise<void> => {
     assertRenderer(event)
@@ -206,16 +213,19 @@ function registerIpc(): void {
     await rebuildWithSidecarStopped()
   })
   // 환경 설정의 [적용]: 고른 실행 환경으로 다시 구성한다. 처리 엔진이 살아 있어도 멈추고 진행한다
-  // (진행 중인 작업이 없는지는 렌더러가 먼저 확인한다).
+  // (진행 중인 작업이 없는지는 렌더러가 먼저 확인하고, 여기서 처리 엔진 /jobs로 한 번 더 확인한다).
   ipcMain.handle('runtime:reconfigure', async (event, variant: unknown): Promise<void> => {
     assertRenderer(event)
     const choices: readonly unknown[] = runtimeVariantChoices(process.platform)
     if (!choices.includes(variant)) throw new Error('지원하지 않는 실행 환경입니다.')
     if (runtimeOperation) await runtimeOperation
     if (quitStarted) return
-    if (!runtime || runtime.getState().status !== 'ready') throw new Error('실행 환경을 다시 구성할 수 없습니다.')
-    runtime.chooseVariant(variant as RuntimeVariant)
-    await rebuildWithSidecarStopped()
+    const manager = runtime
+    if (!manager || manager.getState().status !== 'ready') throw new Error('실행 환경을 다시 구성할 수 없습니다.')
+    await assertNoActiveJobs(sidecar?.getState())
+    if (quitStarted) return
+    // 선택은 처리 엔진을 멈춘 뒤에만 넘긴다 — 멈추기에 실패하면 고른 값이 다음 구성에 남지 않는다.
+    await rebuildWithSidecarStopped(() => manager.chooseVariant(variant as RuntimeVariant))
   })
   ipcMain.handle('sidecar:get', (event): SidecarState => {
     assertRenderer(event)
@@ -248,7 +258,7 @@ function registerIpc(): void {
   ipcMain.handle('shell:open-external', async (event, value: unknown): Promise<void> => {
     assertRenderer(event)
     const url = externalUrl(value)
-    if (!url) throw new Error('http(s) 주소만 열 수 있습니다.')
+    if (!url) throw new Error('https 주소만 열 수 있습니다.')
     await shell.openExternal(url)
   })
   ipcMain.handle('folder:open', async (event): Promise<string | null> => {
@@ -386,8 +396,9 @@ function sidecarStateChanged(state: SidecarState): void {
 /**
  * 처리 엔진을 멈춘 뒤 실행 환경을 강제로 다시 구성하고 처리 엔진을 새로 띄운다(runtime:rebuild·runtime:reconfigure 공통).
  * 멈추기에 실패하면 이전 처리 엔진을 되돌려 놓고 오류를 낸다. 처리 엔진이 없으면 바로 구성한다.
+ * beforeStart는 멈추기에 성공한 뒤 구성 직전에만 부른다(실행 환경 선택 등).
  */
-async function rebuildWithSidecarStopped(): Promise<void> {
+async function rebuildWithSidecarStopped(beforeStart?: () => void): Promise<void> {
   const previous = sidecar
   sidecar = undefined
   sidecarStateChanged({ status: 'starting' })
@@ -406,7 +417,9 @@ async function rebuildWithSidecarStopped(): Promise<void> {
       if (stoppingSidecar === stopping) stoppingSidecar = undefined
     }
   }
-  if (!quitStarted) await startRuntime(true)
+  if (quitStarted) return
+  beforeStart?.()
+  await startRuntime(true)
 }
 
 function startRuntime(force = false): Promise<void> {

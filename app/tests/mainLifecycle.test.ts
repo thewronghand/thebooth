@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
+import { RECONFIGURE_BUSY, RECONFIGURE_JOBS_UNKNOWN } from '@main/sidecarJobs'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
 import { FOLDER_MISSING, writeBlockedMessage } from '@shared/writeAccess'
 
@@ -157,13 +158,69 @@ describe('환경 설정의 실행 환경 재구성·외부 링크 IPC', () => {
     if (!reconfigure) throw new Error('재구성 핸들러가 없습니다.')
     const choice = process.platform === 'win32' ? 'cpu' : 'default'
     engines[0].state = { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'old' }
-    const running = reconfigure(event, choice)
-    await vi.waitFor(() => { expect(engines[0].stop).toHaveBeenCalledOnce() })
+    const fetchJobs = vi.fn(async () => new Response(JSON.stringify([{ id: 'a', status: 'done' }, { id: 'b', status: 'failed' }])))
+    vi.stubGlobal('fetch', fetchJobs)
+    try {
+      const running = reconfigure(event, choice)
+      await vi.waitFor(() => { expect(engines[0].stop).toHaveBeenCalledOnce() })
+      expect(fetchJobs).toHaveBeenCalledWith('http://127.0.0.1:1/jobs', expect.objectContaining({ headers: { Authorization: 'Bearer old' } }))
+      // 처리 엔진을 멈추기 전에는 선택을 넘기지 않는다
+      expect(chooseVariant).not.toHaveBeenCalled()
+      engines[0].finishStop()
+      await running
+      expect(chooseVariant).toHaveBeenCalledWith(choice)
+      expect(runtimeStart).toHaveBeenLastCalledWith(true)
+      expect(engines).toHaveLength(2)
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('처리 엔진에 대기·진행 중인 작업이 있거나 확인하지 못하면 재구성을 거부한다', async () => {
+    const { chooseVariant, engines, event, handlers, runtimeStart } = await createHarness()
+    const reconfigure = handlers.get('runtime:reconfigure')!
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    engines[0].state = { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'old' }
+    try {
+      for (const status of ['queued', 'running']) {
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([{ id: 'a', status: 'done' }, { id: 'b', status }]))))
+        await expect(reconfigure(event, choice)).rejects.toThrow(RECONFIGURE_BUSY)
+      }
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('연결 거부') }))
+      await expect(reconfigure(event, choice)).rejects.toThrow(RECONFIGURE_JOBS_UNKNOWN)
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 401 })))
+      await expect(reconfigure(event, choice)).rejects.toThrow(RECONFIGURE_JOBS_UNKNOWN)
+    } finally { vi.unstubAllGlobals() }
+    expect(engines[0].stop).not.toHaveBeenCalled()
+    expect(chooseVariant).not.toHaveBeenCalled()
+    expect(runtimeStart).toHaveBeenCalledOnce()
+  })
+
+  it('처리 엔진을 멈추지 못하면 고른 실행 환경을 넘기지 않는다(다음 구성에 남지 않음)', async () => {
+    const { chooseVariant, engines, event, handlers, runtimeStart } = await createHarness()
+    const reconfigure = handlers.get('runtime:reconfigure')!
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    engines[0].stop.mockRejectedValueOnce(new Error('멈춤 실패'))
+    await expect(reconfigure(event, choice)).rejects.toThrow('멈춤 실패')
+    expect(chooseVariant).not.toHaveBeenCalled()
+    expect(runtimeStart).toHaveBeenCalledOnce()
+  })
+
+  it('실패·취소 뒤 다시 시도는 고른 실행 환경을 넘겨 구성하고, 지원하지 않는 값은 거부한다', async () => {
+    const { chooseVariant, event, handlers, runtimeStart, setRuntimeState } = await createHarness()
+    const retry = handlers.get('runtime:retry')!
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    // 준비된 상태에서는 아무것도 하지 않는다
+    await retry(event, choice)
+    expect(chooseVariant).not.toHaveBeenCalled()
+    setRuntimeState({ status: 'failed', message: '실패', logs: [], variant: process.platform === 'win32' ? 'cu132' : 'default' })
+    await expect(retry(event, 'gpu; rm -rf')).rejects.toThrow('지원하지 않는 실행 환경')
+    expect(runtimeStart).toHaveBeenCalledOnce()
+    await retry(event, choice)
     expect(chooseVariant).toHaveBeenCalledWith(choice)
-    engines[0].finishStop()
-    await running
-    expect(runtimeStart).toHaveBeenLastCalledWith(true)
-    expect(engines).toHaveLength(2)
+    expect(runtimeStart).toHaveBeenCalledTimes(2)
+    setRuntimeState({ status: 'cancelled' })
+    await retry(event)
+    expect(chooseVariant).toHaveBeenCalledOnce()
+    expect(runtimeStart).toHaveBeenCalledTimes(3)
   })
 
   it('이 플랫폼이 지원하지 않는 실행 환경·준비되지 않은 실행 환경·다른 화면의 요청은 거부한다', async () => {
@@ -181,14 +238,14 @@ describe('환경 설정의 실행 환경 재구성·외부 링크 IPC', () => {
     expect(runtimeStart).toHaveBeenCalledOnce()
   })
 
-  it('외부 열기는 http(s) 주소만 기본 브라우저로 연다', async () => {
+  it('외부 열기는 https 주소만 기본 브라우저로 연다', async () => {
     const { event, handlers, openExternal } = await createHarness()
     const open = handlers.get('shell:open-external')
     if (!open) throw new Error('외부 열기 핸들러가 없습니다.')
     await open(event, 'https://github.com/openai/whisper/blob/main/LICENSE')
     expect(openExternal).toHaveBeenCalledWith('https://github.com/openai/whisper/blob/main/LICENSE')
-    for (const value of ['file:///etc/passwd', 'javascript:alert(1)', 'smb://host/share', 'https://user:pw@example.com/', 42, null]) {
-      await expect(open(event, value)).rejects.toThrow('http(s) 주소만')
+    for (const value of ['http://example.com/LICENSE', 'file:///etc/passwd', 'javascript:alert(1)', 'smb://host/share', 'https://user:pw@example.com/', 42, null]) {
+      await expect(open(event, value)).rejects.toThrow('https 주소만')
     }
     await expect(open({ sender: {}, senderFrame: {} }, 'https://example.com')).rejects.toThrow('허용되지 않은')
     expect(openExternal).toHaveBeenCalledOnce()

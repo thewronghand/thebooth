@@ -341,7 +341,7 @@ export default function App() {
       else void create(path)
     } catch { setMessage('파일 경로를 확인할 수 없습니다.') }
   }
-  /** 환경 설정 모달을 연다. 헤더 톱니바퀴·시작 화면 안내·만들기/내보내기의 "준비 화면" 링크가 같이 쓴다. */
+  /** 환경 설정 모달을 연다. 헤더 톱니바퀴·시작 화면 안내·만들기/내보내기의 "환경 설정" 링크가 같이 쓴다. */
   const showPrepare = () => {
     if (migratingRef.current) { showNotice(MIGRATING); return }
     setMessage(null); opener.clearError(); setSettingsOpen(true)

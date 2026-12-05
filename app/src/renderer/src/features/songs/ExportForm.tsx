@@ -6,7 +6,7 @@ import { WriteHelpView } from '@/components/WriteHelpView'
 import type { WriteHelp } from '@/lib/folderCheck'
 import type { ExportSettings, Gender, Model, Song } from '@/lib/api'
 import { IconAction } from './IconAction'
-import { MR_METHODS, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, mp4Reason, removeVariant, selectedBackground, totalSemitones, variantLabel } from './songLogic'
+import { MR_METHODS, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, mp4Problem, removeVariant, selectedBackground, totalSemitones, variantLabel } from './songLogic'
 
 const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50'
 // Select는 빈 값을 '선택 안 함'으로 다루므로 전환 없음은 별도 값으로 둔다
@@ -20,7 +20,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const [error, setError] = useState<string | null>(null)
   const [writeHelp, setWriteHelp] = useState<WriteHelp | null>(null)
   const lyricsReady = song.has_lyrics && song.status.alignment === 'ready'
-  const reason = mp4Reason(song, models, lyricsReady && form.lyrics !== false)
+  const reason = mp4Problem(song, models, lyricsReady && form.lyrics !== false)
   const normalizedForm = !song.source?.video && form.background === 'source' ? { ...form, background: null } : form
   const effectiveForm = lyricsReady ? normalizedForm : { ...normalizedForm, lyrics: false }
   const problem = exportProblem(song, effectiveForm, models)
@@ -63,7 +63,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
       <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer text-sm font-semibold">고급</summary><div className="mt-4 space-y-3 text-sm"><fieldset><legend>MR 방식</legend><Radio.Group className="mt-2 flex flex-wrap gap-4"><Radio.Item name="mr-method" value="stems" checked={form.mr_method === 'stems'} onChange={() => setForm((previous) => ({ ...previous, mr_method: 'stems' }))}>{MR_METHODS.stems.label}</Radio.Item><Radio.Item name="mr-method" value="subtract" checked={form.mr_method === 'subtract'} onChange={() => setForm((previous) => ({ ...previous, mr_method: 'subtract' }))}>{MR_METHODS.subtract.label}</Radio.Item></Radio.Group><p className="mt-2 text-xs text-slate-500">{MR_METHODS[form.mr_method].hint}</p></fieldset><label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.save_vocals} onChange={(event) => setForm((previous) => ({ ...previous, save_vocals: event.target.checked }))} />분리한 보컬도 저장</label></div></details>
       <div className="space-y-2"><div className="flex items-center gap-3"><span className="text-sm font-semibold">저장 폴더</span><Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void chooseFolder()}>폴더 선택</Button></div><p className="break-all text-xs text-slate-500">{form.output_dir || '저장 폴더를 선택해 주세요.'}</p>{writeHelp && <WriteHelpView help={writeHelp} />}</div>
     </fieldset>
-    {mp4Selected && reason && <p className="text-xs text-slate-500">{reason} {reason.includes('준비 화면') && <Button type="button" appearance="link" color="inherit" onClick={onPrepare}>준비 화면</Button>}</p>}
+    {mp4Selected && reason && <p className="text-xs text-slate-500">{reason.message} {reason.settings && <Button type="button" appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
     <p className="text-xs text-slate-500">파일 이름은 자동으로 정하며, 같은 이름이 있으면 번호를 붙입니다.</p>
     {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
     {problem && <p className="text-sm text-slate-600">{problem}</p>}

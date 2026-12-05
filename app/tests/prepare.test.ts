@@ -65,6 +65,7 @@ describe('준비 화면 표시', () => {
     expect(licenseLabel(model)).toBe('License – 명시 없음')
     expect(licenseLink({ ...model, license_name: 'MIT', license_url: 'https://example.com/LICENSE' })).toBe('https://example.com/LICENSE')
     expect(licenseLink({ ...model, license_name: 'MIT', license_url: 'file:///etc/passwd' })).toBeNull()
+    expect(licenseLink({ ...model, license_name: 'MIT', license_url: 'http://example.com/LICENSE' })).toBeNull()
     expect(licenseLink({ ...model, license_name: null, license_url: 'https://example.com' })).toBeNull()
   })
   it('플랫폼에 맞는 ffmpeg만 표시한다', () => {

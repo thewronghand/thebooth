@@ -18,7 +18,7 @@ interface Props {
 export const RUNTIME_PROJECT_OPEN = '열린 프로젝트를 닫은 뒤 적용할 수 있어요.'
 
 /**
- * 환경 설정 모달: 실행 환경 · 폴더 · 모델. 시작 화면 톱니바퀴와 다른 화면의 "준비 화면" 링크가 연다.
+ * 환경 설정 모달: 실행 환경 · 폴더 · 모델. 시작 화면 톱니바퀴와 다른 화면의 "환경 설정" 링크가 연다.
  * 모델 받기 작업 id는 모달을 닫았다 열어도 이어 보이게 여기(항상 마운트)서 가진다. App이 처리 엔진 연결마다 key로 새로 만든다.
  */
 export function SettingsModal({ open, onClose, runtime, sidecar, projectOpen }: Props) {

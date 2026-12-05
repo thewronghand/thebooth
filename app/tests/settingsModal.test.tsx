@@ -82,6 +82,21 @@ describe('실행 환경: 셀렉트 + 적용', () => {
     bridge.platform = 'darwin'
     await mount({ status: 'ready', variant: 'default' })
     expect(select().props.options).toEqual([{ value: 'default', label: 'Apple Silicon (MPS)' }])
+    // 선택지가 하나면 셀렉트·적용 모두 꺼 둔다
+    expect(select().props.disabled).toBe(true)
+    expect(apply().props.disabled).toBe(true)
+  })
+
+  it('지금과 같은 실행 환경이면 [적용]이 꺼져 있고, 다른 것을 고르면 켜진다', async () => {
+    await mount()
+    expect(select().props.disabled).toBe(false)
+    expect(apply().props.disabled).toBe(true)
+    ;(apply().props.onClick as () => void)(); await settle()
+    expect(api.listJobs).not.toHaveBeenCalled()
+    ;(select().props.onChange as (value: string) => void)('cu132'); await settle()
+    expect(apply().props.disabled).toBe(false)
+    ;(select().props.onChange as (value: string) => void)('cpu'); await settle()
+    expect(apply().props.disabled).toBe(true)
   })
 
   it('적용은 진행 중 작업이 없을 때 확인을 받아 고른 실행 환경으로 재구성을 요청하고, 그동안 진행 표시를 보인다', async () => {
@@ -101,8 +116,10 @@ describe('실행 환경: 셀렉트 + 적용', () => {
     expect(apply().props.disabled).toBe(false)
   })
 
+  const pickGpu = async () => { ;(select().props.onChange as (value: string) => void)('cu132'); await settle() }
+
   it('확인에서 취소하면 요청하지 않는다', async () => {
-    await mount()
+    await mount(); await pickGpu()
     ;(apply().props.onClick as () => void)(); await settle()
     choose('실행 환경 다시 구성', '취소'); await settle()
     expect(bridge.reconfigureRuntime).not.toHaveBeenCalled()
@@ -110,7 +127,7 @@ describe('실행 환경: 셀렉트 + 적용', () => {
 
   it('작업(분리·받기 등)이 진행 중이면 막고 안내한다', async () => {
     api.listJobs.mockResolvedValue([snapshot({ kind: 'make', status: 'running' }), snapshot({ id: 'b', status: 'done' })])
-    await mount()
+    await mount(); await pickGpu()
     ;(apply().props.onClick as () => void)(); await settle()
     expect(alertText()).toBe(RUNTIME_BUSY)
     expect(confirmDialog('실행 환경 다시 구성')).toBeUndefined()
@@ -121,13 +138,13 @@ describe('실행 환경: 셀렉트 + 적용', () => {
   })
 
   it('열린 프로젝트가 있으면 막고, 재구성 요청이 실패하면 안내한다', async () => {
-    await mount(ready, RUNTIME_PROJECT_OPEN)
+    await mount(ready, RUNTIME_PROJECT_OPEN); await pickGpu()
     ;(apply().props.onClick as () => void)(); await settle()
     expect(alertText()).toBe(RUNTIME_PROJECT_OPEN)
     expect(api.listJobs).not.toHaveBeenCalled()
     harness!.unmount()
     bridge.reconfigureRuntime.mockRejectedValue(new Error('실패'))
-    await mount()
+    await mount(); await pickGpu()
     ;(apply().props.onClick as () => void)(); await settle()
     choose('실행 환경 다시 구성', '적용'); await settle()
     expect(alertText()).toBe(RUNTIME_APPLY_FAILED)
@@ -229,6 +246,39 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     expect(text(harness!.tree)).toContain('License – 명시 없음')
     expect(text(harness!.tree)).not.toContain('직접 판단')
     expect(icon('브라우저에서 열기')).toBeUndefined()
+  })
+
+  it('아이콘 버튼의 접근 가능한 이름에 모델 이름을 넣어 행마다 구분하고, 툴팁(label)은 짧게 둔다', async () => {
+    await mount(model())
+    expect(icon('설치')?.props.ariaLabel).toBe('htdemucs 설치')
+    expect(icon('브라우저에서 열기')?.props.ariaLabel).toBe('htdemucs 라이선스 열기')
+    harness!.unmount()
+    await mount(model({ installed: true }))
+    expect(icon('재설치')?.props.ariaLabel).toBe('htdemucs 재설치')
+    expect(icon('삭제')?.props.ariaLabel).toBe('htdemucs 삭제')
+    harness!.unmount()
+    mocks.jobs['job-1'] = { ...initialJobEventsState, snapshot: snapshot({ id: 'job-1', kind: 'pull', status: 'running', stage: 'download', progress: 0.5 }) } satisfies JobEventsState
+    await mount(model(), 'job-1')
+    expect(icon('받기 취소')?.props.ariaLabel).toBe('htdemucs 받기 취소')
+  })
+
+  it('요청·삭제 중 회전 표시에는 스크린 리더용 상태 문구가 붙는다', async () => {
+    const status = () => text(findElement(harness!.tree, (item) => item.props.role === 'status')?.props.children as ReactNode)
+    let finishDelete: () => void = () => {}
+    api.deleteModel.mockImplementation(() => new Promise((resolve) => { finishDelete = () => resolve({ deleted: 2 }) }))
+    await mount(model({ installed: true }))
+    ;(icon('삭제')!.props.onClick as () => void)(); await settle()
+    choose('모델 삭제', '삭제'); await settle()
+    expect(icon('삭제')).toBeUndefined()
+    expect(status()).toBe('htdemucs 삭제하는 중')
+    finishDelete(); await settle()
+    harness!.unmount()
+    let finishPull: () => void = () => {}
+    api.pullModel.mockImplementation(() => new Promise((resolve) => { finishPull = () => resolve({ job_id: 'job-new' }) }))
+    await mount(model())
+    ;(icon('설치')!.props.onClick as () => void)(); await settle()
+    expect(status()).toBe('htdemucs 요청하는 중')
+    finishPull(); await settle()
   })
 })
 

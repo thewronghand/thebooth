@@ -8,7 +8,7 @@ import { checkFolder, type WriteHelp } from '@/lib/folderCheck'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { ExportForm } from './ExportForm'
 import { SongJobProgress } from './SongJobProgress'
-import { initialExport, mp4Reason, unresolvedAlignmentCount } from './songLogic'
+import { initialExport, mp4Problem, unresolvedAlignmentCount } from './songLogic'
 
 interface Props {
   song: Song
@@ -60,7 +60,7 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   // 내보내기 버튼은 모달 푸터에 둔다
   const [actions, setActions] = useState<HTMLDivElement | null>(null)
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
-  const videoReason = mp4Reason(song, models, false)
+  const videoReason = mp4Problem(song, models, false)
   const unresolved = unresolvedAlignmentCount(song)
   const exportSnapshot = snapshot?.kind === 'export' ? snapshot : song.last_job?.kind === 'export' ? song.last_job : null
   const active = Boolean(song.job?.kind === 'export' || (exportSnapshot && !isTerminal(exportSnapshot.status)))
@@ -102,7 +102,7 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
         {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
         {progress ? <SongJobProgress state={{ ...job, snapshot: exportSnapshot, error: (job.snapshot?.kind ?? song.job?.kind) === 'export' ? job.error : null }} fallback={exportSnapshot} variants={variants} onCancel={onCancel} /> : <>
           <Stepper aria-label="내보내기 단계" currentStep={step === 'format' ? 0 : 1} steps={[{ id: 'format', label: '형식' }, { id: 'settings', label: '설정' }]} />
-          {step === 'format' && <fieldset className="space-y-3"><legend className="font-semibold">출력 형식</legend><Radio.Group className="space-y-3"><Radio.Item name="export-format" value="mp4" checked={format === 'mp4'} disabled={Boolean(videoReason)} onChange={() => selectFormat('mp4')}>영상 (MP4)</Radio.Item><Radio.Item name="export-format" value="mp3" checked={format === 'mp3'} onChange={() => selectFormat('mp3')}>음성 (MP3)</Radio.Item></Radio.Group>{videoReason && <p className="text-sm text-slate-600">{videoReason} {videoReason.includes('준비 화면') && <Button appearance="link" color="inherit" onClick={onPrepare}>준비 화면</Button>}</p>}</fieldset>}
+          {step === 'format' && <fieldset className="space-y-3"><legend className="font-semibold">출력 형식</legend><Radio.Group className="space-y-3"><Radio.Item name="export-format" value="mp4" checked={format === 'mp4'} disabled={Boolean(videoReason)} onChange={() => selectFormat('mp4')}>영상 (MP4)</Radio.Item><Radio.Item name="export-format" value="mp3" checked={format === 'mp3'} onChange={() => selectFormat('mp3')}>음성 (MP3)</Radio.Item></Radio.Group>{videoReason && <p className="text-sm text-slate-600">{videoReason.message} {videoReason.settings && <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}</fieldset>}
           {step === 'settings' && folderHelp && <WriteHelpView help={folderHelp}><p>저장 폴더에 쓸 수 없어 내보내지 않았어요. 아래 [폴더 선택]으로 다른 폴더를 골라 주세요.</p></WriteHelpView>}
           {step === 'settings' && <ExportForm song={song} models={models} busy={busy} onPrepare={onPrepare} onExport={(value) => void exportNow(value)} value={form} onChange={setForm} actionsTarget={actions} checkFolder={api ? checkChosen : undefined} />}
         </>}

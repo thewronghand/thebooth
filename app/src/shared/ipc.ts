@@ -80,7 +80,8 @@ export interface TheboothApi {
   platform: 'darwin' | 'win32' | 'other'
   getRuntime(): Promise<RuntimeState>
   onRuntime(callback: (state: RuntimeState) => void): () => void
-  retryRuntime(): Promise<void>
+  /** 실패·취소된 실행 환경 구성을 다시 시도한다. variant를 주면 그 실행 환경으로 기록하고 구성한다(Windows: cu132·cpu). */
+  retryRuntime(variant?: RuntimeVariant): Promise<void>
   cancelRuntime(): Promise<void>
   rebuildRuntime(): Promise<void>
   /**
