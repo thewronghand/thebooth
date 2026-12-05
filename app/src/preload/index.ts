@@ -30,6 +30,7 @@ const api: TheboothApi = {
   saveProjectDialog: (options) => ipcRenderer.invoke('project:save-dialog', options),
   setProjectWindow: (state) => ipcRenderer.invoke('project:window', state),
   addRecentProject: (path) => ipcRenderer.invoke('project:add-recent', path),
+  closeWindow: () => ipcRenderer.invoke('window:close'),
   proceedClose: () => ipcRenderer.invoke('project:close-proceed'),
   cancelClose: () => ipcRenderer.invoke('project:close-cancel'),
   onProjectCommand(callback) {

@@ -1,9 +1,10 @@
 import { Button } from '@thewrong/ui'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { ExportModal } from '@/features/songs/ExportModal'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { useSongController } from '@/features/songs/useSongController'
-import type { Api, Song } from '@/lib/api'
+import { isSourceFile, SOURCE_EXTENSIONS } from '@/features/songs/songSetup'
+import { errorMessage, type Api, type Song } from '@/lib/api'
 import { isTerminal } from '@/lib/jobEvents'
 import { useModels } from '@/lib/modelsContext'
 import { EditorScreen, type TasteBridge } from './EditorScreen'
@@ -13,7 +14,9 @@ interface Props { api: Api; id: string; visible: boolean; onBack: () => void; on
 
 export function EditorContainer(props: Props) {
   const session = useSongController(props.api, props.id)
-  if (!session.song) return <section className="mt-8 space-y-4"><Button variant="secondary" appearance="outlined" onClick={props.onBack}>목록으로</Button><p className="text-sm text-slate-600">{session.error ?? '곡을 불러오는 중…'}</p></section>
+  if (!session.song) return <section className="mt-8 space-y-4"><Button variant="secondary" appearance="outlined" onClick={props.onBack}>시작 화면으로</Button><p className="text-sm text-slate-600">{session.error ?? '곡을 불러오는 중…'}</p></section>
+  // 새로 만들기로 연 음원 없는 프로젝트: 음원을 넣기 전에는 만들기 창·편집기를 띄우지 않는다.
+  if (!session.song.source) return <SourceEmpty api={props.api} song={session.song} onBack={props.onBack} onSaved={session.setSong} />
   return <EditorContent {...props} key={session.song.id} song={session.song} session={session} />
 }
 
@@ -42,4 +45,45 @@ function EditorContent({ api, visible, onBack, onPrepare, firstMakePending, onFi
     {showMake && <MakeModal api={api} song={song} models={models} modelsError={modelsError} visible={visible} mandatory={mandatory} pending={session.pending} error={session.error} snapshot={session.snapshot} job={session.job} onSaved={session.setSong} onUpdate={(settings) => session.update({ make_settings: settings })} onMake={() => session.start('make')} onCancel={() => void session.cancel()} onClose={() => setMakeOpen(false)} onBack={onBack} onPrepare={onPrepare} onFinished={finished} playhead={makePlayhead} onBeforeTaste={() => tasteBridge.current?.pause()} onModelsChanged={refreshModels} />}
     {exportOpen && <ExportModal song={song} models={models} busy={session.pending || Boolean(song.job && song.job.kind !== 'proxy' && song.job.kind !== 'export')} visible={visible} error={session.error} job={session.job} snapshot={session.snapshot} variants={session.variants} onClose={() => setExportOpen(false)} onPrepare={onPrepare} onCancel={() => void session.cancel()} onExport={(form) => session.start('export', form)} />}
   </>
+}
+
+/** 음원 없는 프로젝트의 빈 편집기. 음원을 고르거나 끌어다 놓으면 PUT /songs/{id}/source 후 편집기로 바뀐다. */
+function SourceEmpty({ api, song, onBack, onSaved }: { api: Api; song: Song; onBack: () => void; onSaved: (song: Song) => void }) {
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const busy = useRef(false)
+  async function put(path: string): Promise<void> {
+    if (busy.current) return
+    busy.current = true; setPending(true); setError(null)
+    try { onSaved(await api.setSource(song.id, path)) }
+    catch (reason) { setError(errorMessage(reason, '음원을 넣지 못했습니다.')) }
+    finally { busy.current = false; setPending(false) }
+  }
+  async function choose(): Promise<void> {
+    if (busy.current) return
+    try {
+      const path = await window.thebooth.openFile({ title: '음원 파일 선택', filters: [{ name: '오디오·영상 파일', extensions: SOURCE_EXTENSIONS }] })
+      if (path) await put(path)
+    } catch { setError('파일을 선택하지 못했습니다.') }
+  }
+  function drop(event: DragEvent<HTMLElement>): void {
+    event.preventDefault(); event.stopPropagation()
+    if (busy.current) return
+    const file = event.dataTransfer.files[0]
+    if (!file || !isSourceFile(file.name)) { setError('지원하는 오디오·영상 파일을 놓아 주세요.'); return }
+    try {
+      const path = window.thebooth.pathForFile(file)
+      if (path) void put(path)
+      else setError('파일 경로를 확인할 수 없습니다.')
+    } catch { setError('파일 경로를 확인할 수 없습니다.') }
+  }
+  return <section className="mt-2 space-y-6">
+    <div className="flex items-center gap-3"><Button size="small" variant="secondary" appearance="outlined" disabled={pending} onClick={onBack}>← 시작 화면</Button><h2 className="truncate text-xl font-bold">{song.title}</h2></div>
+    <div className="flex flex-col items-center gap-4 rounded-2xl border-2 border-dashed border-slate-300 bg-white px-8 py-16 text-center" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={drop}>
+      <p className="font-semibold">음원 파일을 끌어다 놓거나 선택해 주세요</p>
+      <p className="text-sm text-slate-500">{SOURCE_EXTENSIONS.join(' · ')}</p>
+      <Button disabled={pending} onClick={() => void choose()}>{pending ? '음원을 넣는 중…' : '음원 선택'}</Button>
+    </div>
+    {error && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error}</p>}
+  </section>
 }

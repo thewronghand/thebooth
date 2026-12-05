@@ -231,12 +231,12 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   useEffect(() => {
     if (proxyCycle.current !== workCycle) { proxyCycle.current = workCycle; proxyAttempted.current = false; retryAfterWork.current = true }
     if (song.job?.kind === 'proxy') { proxyAttempted.current = true; retryAfterWork.current = false; return }
-    if (!visible || !song.source.video || song.status.separation !== 'ready' || song.preview_video === 'ready' || busy || makeOpen || song.job || proxyAttempted.current || !onStartProxy) return
+    if (!visible || !song.source?.video || song.status.separation !== 'ready' || song.preview_video === 'ready' || busy || makeOpen || song.job || proxyAttempted.current || !onStartProxy) return
     if (song.last_proxy_job?.status === 'failed' && !retryAfterWork.current) return
     proxyAttempted.current = true
     retryAfterWork.current = false
     void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) })
-  }, [visible, busy, makeOpen, workCycle, song.source.video, song.status.separation, song.preview_video, song.job, song.last_proxy_job, onStartProxy])
+  }, [visible, busy, makeOpen, workCycle, song.source?.video, song.status.separation, song.preview_video, song.job, song.last_proxy_job, onStartProxy])
   useEffect(() => {
     if (!drawerMode || !drawer) return
     drawerRef.current?.focus()
@@ -355,7 +355,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     if (!visible || request.current || saveRequest.current) return
     request.current = true
     try {
-      if (dirtyCount && !await confirm({ title: '편집기 닫기', message: '저장하지 않은 타이밍을 버리고 목록으로 돌아갈까요?', action: '버리고 이동' })) return
+      if (dirtyCount && !await confirm({ title: '편집기 닫기', message: '저장하지 않은 타이밍을 버리고 시작 화면으로 돌아갈까요?', action: '버리고 이동' })) return
       mixer.pause(); onBack()
     } finally { request.current = false }
   }
@@ -414,7 +414,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       setScreen(persisted); setOpacityDraft(String(persisted.boxOpacity))
       // 지우기 전에 고른 배경이 이미지가 아니면(원본 영상·단색) 그 선택을 그대로 둔다
       if (remove && screen.background !== 'image') return
-      const background = remove ? (changed.source.video ? 'source' : 'solid') : 'image'
+      const background = remove ? (changed.source?.video ? 'source' : 'solid') : 'image'
       const saved = await api.updateSong(song.id, { export_defaults: { background, box: screen.box } })
       onSaved(saved); setScreen((current) => ({ ...current, background }))
     } catch (reason) { setScreenError(imageSaved ? `${remove ? '배경 이미지는 지웠지만' : '배경 이미지는 저장했지만'} 화면 설정을 저장하지 못했습니다. ${errorMessage(reason, '')}`.trim() : errorMessage(reason, remove ? '배경 이미지를 지우지 못했습니다.' : '배경 이미지를 선택하지 못했습니다.')) }
@@ -482,7 +482,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><p>{lyricsStatus(song)}</p><AlignmentNotice issue={lyricsIssue} />{song.last_alignment_log && !lyricsIssue?.log_path && <Button size="small" variant="secondary" appearance="outlined" onClick={() => void openLog()}>정렬 기록 열기</Button>}{logError && <p role="alert">{logError}</p>}<Button size="small" disabled={busy} onClick={() => void openLyrics()}>가사 편집</Button><h3 className="font-semibold">맞춰야 할 줄</h3>{needsAttention.length ? <ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><button type="button" className="text-left text-indigo-700 underline" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</button></li>)}</ul> : <p className="text-slate-500">맞춰야 할 줄이 없습니다.</p>}</div>
   const screenPanel = <div className="space-y-3 pt-3 text-sm">
     <label className="block">해상도 <select aria-label="미리보기 해상도" disabled={busy || screenPending || titlePending} value={screen.resolution} onChange={(event) => { const resolution = event.target.value === '1920x1080' ? '1920x1080' : '1280x720'; void saveScreen({ ...screen, resolution }, { resolution }) }} className="w-full rounded border p-1"><option value="1280x720">1280×720</option><option value="1920x1080">1920×1080</option></select></label>
-    <label className="block">배경 <select aria-label="미리보기 배경" disabled={busy || screenPending || titlePending} value={screen.background} onChange={(event) => { const value = event.target.value; if (value === 'source' || value === 'image' || value === 'solid') void saveScreen({ ...screen, background: value }, { background: value, box: screen.box }) }} className="w-full rounded border p-1">{song.source.video && <option value="source">원본 영상</option>}{song.background && <option value="image">배경 이미지</option>}<option value="solid">단색</option></select></label>
+    <label className="block">배경 <select aria-label="미리보기 배경" disabled={busy || screenPending || titlePending} value={screen.background} onChange={(event) => { const value = event.target.value; if (value === 'source' || value === 'image' || value === 'solid') void saveScreen({ ...screen, background: value }, { background: value, box: screen.box }) }} className="w-full rounded border p-1">{song.source?.video && <option value="source">원본 영상</option>}{song.background && <option value="image">배경 이미지</option>}<option value="solid">단색</option></select></label>
     {song.background && <p className="break-all">{song.background.original_name}</p>}
     <div className="flex gap-2"><Button size="small" variant="secondary" appearance="outlined" disabled={busy || screenPending || titlePending} onClick={() => void changeBackground(false)}>{song.background ? '배경 이미지 바꾸기' : '배경 이미지 고르기'}</Button>{song.background && <IconAction label="배경 이미지 지우기" icon="trash" disabled={busy || screenPending || titlePending} onClick={() => void changeBackground(true)} />}</div>
     <label className="flex items-center gap-2"><input type="checkbox" disabled={busy || screenPending || titlePending} checked={screen.box} onChange={(event) => { const box = event.target.checked; void saveScreen({ ...screen, box }, { box }) }} />자막 박스</label>
@@ -503,7 +503,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     {dialog}
     <header ref={headerRef} className="shrink-0 border-b bg-white px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
-      <Button size="small" variant="secondary" appearance="outlined" disabled={pending} onClick={() => void back()}>← 목록</Button>{titleEditing ? <input aria-label="곡 제목" autoFocus className="w-48 rounded border px-2 py-1" value={title} onChange={(event) => { setTitle(event.target.value); setTitleError(null) }} onBlur={() => void saveTitle()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { titleCancelled.current = true; setTitle(song.title); setTitleEditing(false); setTitleError(null) } }} /> : <button type="button" aria-label={`곡 제목: ${song.title}, 수정`} className="max-w-48 truncate font-bold" title="곡 제목 수정" onClick={() => { titleCancelled.current = false; setTitle(song.title); setTitleEditing(true) }}>{song.title}</button>}
+      <Button size="small" variant="secondary" appearance="outlined" disabled={pending} onClick={() => void back()}>← 시작 화면</Button>{titleEditing ? <input aria-label="곡 제목" autoFocus className="w-48 rounded border px-2 py-1" value={title} onChange={(event) => { setTitle(event.target.value); setTitleError(null) }} onBlur={() => void saveTitle()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { titleCancelled.current = true; setTitle(song.title); setTitleEditing(false); setTitleError(null) } }} /> : <button type="button" aria-label={`곡 제목: ${song.title}, 수정`} className="max-w-48 truncate font-bold" title="곡 제목 수정" onClick={() => { titleCancelled.current = false; setTitle(song.title); setTitleEditing(true) }}>{song.title}</button>}
       {artistEditing ? <input aria-label="가수" autoFocus maxLength={200} className="w-40 rounded border px-2 py-1" value={artist} onChange={(event) => { setArtist(event.target.value); setTitleError(null) }} onBlur={() => void saveArtist()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { artistCancelled.current = true; setArtist(song.artist ?? ''); setArtistEditing(false); setTitleError(null) } }} /> : <button type="button" aria-label={`가수: ${song.artist || '없음'}, 수정`} className="max-w-40 truncate text-sm" title="가수 수정" onClick={() => { artistCancelled.current = false; setArtist(song.artist ?? ''); setArtistEditing(true) }}>{song.artist || '가수 추가'}</button>}
       <span className="text-xs text-slate-600">분리 {statusLabel[song.status.separation]} · 음표 {statusLabel[song.status.notes]} · 정렬 {statusLabel[song.status.alignment]}</span>
       {jobProgress}

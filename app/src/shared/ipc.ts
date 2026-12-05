@@ -80,6 +80,8 @@ export interface TheboothApi {
   setProjectWindow(state: ProjectWindowState | null): Promise<void>
   /** Dock·점프 목록 최근 항목에 등록한다. 앱 안 최근 목록(recent.json)은 사이드카가 정본이다. */
   addRecentProject(path: string): Promise<void>
+  /** 창을 닫는다. 창 닫기와 같은 가드('close')를 거친다. 열린 프로젝트가 없을 때 Cmd/Ctrl+W에 쓴다. */
+  closeWindow(): Promise<void>
   /** close-request를 받은 뒤 닫기(또는 종료)를 진행한다. */
   proceedClose(): Promise<void>
   /** close-request를 받은 뒤 사용자가 취소했다. 기다리던 요청을 비운다. */

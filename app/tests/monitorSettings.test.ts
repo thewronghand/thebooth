@@ -17,7 +17,7 @@ describe('미리보기 화면 설정', () => {
     expect(() => selectedBackground('source', false, false)).toThrow()
     expect(() => selectedBackground('image', true, false)).toThrow()
     expect(initialMonitorSettings(song)).toMatchObject({ background: 'solid', box: false, boxOpacity: 60, resolution: '1280x720' })
-    expect(initialMonitorSettings({ ...song, source: { ...song.source, video: true } })).toMatchObject({ background: 'source', box: true })
+    expect(initialMonitorSettings({ ...song, source: { ...song.source!, video: true } })).toMatchObject({ background: 'source', box: true })
     expect(initialMonitorSettings({ ...song, background: { filename: 'x', original_name: 'x' } })).toMatchObject({ background: 'image', box: true })
   })
   it('CSP는 지정한 두 항목만 추가하고 개발 치환도 wasm 옵션을 보존한다', () => {

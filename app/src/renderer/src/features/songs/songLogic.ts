@@ -60,8 +60,8 @@ export function exportRequest(form: ExportSettings): ExportSettings {
 }
 
 export function selectedBackground(form: ExportSettings, song: Song): VideoBackground {
-  if (!song.source.video && form.background === 'source') return song.background ? 'image' : 'solid'
-  return form.background ?? (song.source.video ? 'source' : song.background ? 'image' : 'solid')
+  if (!song.source?.video && form.background === 'source') return song.background ? 'image' : 'solid'
+  return form.background ?? (song.source?.video ? 'source' : song.background ? 'image' : 'solid')
 }
 
 function hasSongDetails(song: SongSummary): song is Song {
@@ -104,7 +104,7 @@ export function exportProblem(song: SongSummary, form: ExportSettings, models: M
     const reason = mp4Reason(song, models, form.lyrics !== false)
     if (reason) return reason
     if (hasSongDetails(song)) {
-      if (form.background === 'source' && !song.source.video) return '원본 영상 배경은 영상 원본 곡에서만 선택할 수 있습니다.'
+      if (form.background === 'source' && !song.source?.video) return '원본 영상 배경은 영상 원본 곡에서만 선택할 수 있습니다.'
       if (selectedBackground(form, song) === 'image' && !song.background) return '배경 이미지를 먼저 선택해 주세요.'
     }
   }

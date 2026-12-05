@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
@@ -8,7 +8,7 @@ import type { RuntimeState, SidecarState } from '@shared/ipc'
 type QuitEvent = { preventDefault: () => void }
 type IpcHandler = (event: unknown, ...args: unknown[]) => Promise<unknown>
 
-async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
+async function createHarness(options: { quitBeforeReady?: boolean; documents?: string } = {}) {
   vi.resetModules()
   const handlers = new Map<string, IpcHandler>()
   const listeners = new Map<string, (event: QuitEvent) => void>()
@@ -20,6 +20,8 @@ async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
   const trashItem = vi.fn(async () => {})
   const showOpenDialog = vi.fn(async () => ({ canceled: false, filePaths: ['/tmp/output'] }))
   const showMessageBox = vi.fn(async () => ({ response: 1, checkboxChecked: false }))
+  const showSaveDialog = vi.fn(async (): Promise<{ canceled: boolean; filePath?: string }> => ({ canceled: true }))
+  const addRecentDocument = vi.fn()
   let runtimeState: RuntimeState = { status: 'ready', variant: 'default' }
   let finishReady: () => void = () => {}
   const ready = options.quitBeforeReady ? new Promise<void>((resolve) => { finishReady = resolve }) : Promise.resolve()
@@ -64,7 +66,7 @@ async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
   const windows: FakeWindow[] = []
   vi.doMock('electron', () => ({
     app: {
-      setName: vi.fn(), setPath: vi.fn(), getPath: () => '/tmp', getAppPath: () => '/tmp/app',
+      setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : '/tmp', getAppPath: () => '/tmp/app', addRecentDocument,
       requestSingleInstanceLock: () => true, whenReady: () => ready, isPackaged: true,
       on: (event: string, listener: (event: QuitEvent) => void) => { listeners.set(event, listener) }, quit
     },
@@ -73,7 +75,7 @@ async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
-    dialog: { showOpenDialog, showMessageBox }, net: {}, shell: { trashItem }
+    dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, shell: { trashItem }
   }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
@@ -92,7 +94,7 @@ async function createHarness(options: { quitBeforeReady?: boolean } = {}) {
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, trashItem, window, listeners }
+  return { addRecentDocument, beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
 }
 
 afterEach(() => {
@@ -373,5 +375,85 @@ describe('외부 .booth 열기 요청 — 두 번째 인스턴스·다시 읽기
     expect(opened()).toEqual([])
     await ready(event)
     expect(opened().map((message) => message.state)).toEqual([{ type: 'open-path', path: '/tmp/c.booth' }])
+  })
+})
+
+describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () => {
+  async function setup(documents?: string) {
+    const harness = await createHarness({ documents })
+    const call = async (channel: string, ...args: unknown[]) => {
+      const handler = harness.handlers.get(channel)
+      if (!handler) throw new Error(`${channel} 핸들러가 없습니다.`)
+      return handler(harness.event, ...args)
+    }
+    return { ...harness, call }
+  }
+  const temporary: string[] = []
+  afterEach(async () => { for (const path of temporary.splice(0)) await rm(path, { recursive: true, force: true }) })
+  async function documentsFolder(withThebooth: boolean): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), 'thebooth-docs-'))
+    temporary.push(root)
+    if (withThebooth) await mkdir(join(root, 'thebooth'))
+    return root
+  }
+
+  it.each([[true, 'thebooth'], [false, '']] as const)('저장 대화상자 기본 경로는 문서/thebooth(있으면 %s)와 정리한 이름.booth다', async (withThebooth, sub) => {
+    const documents = await documentsFolder(withThebooth)
+    const { call, showSaveDialog } = await setup(documents)
+    await expect(call('project:save-dialog', { defaultName: '노래: 1 - 가수' })).resolves.toBeNull()
+    const folder = sub ? join(documents, sub) : documents
+    expect(showSaveDialog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ defaultPath: join(folder, '노래_ 1 - 가수.booth') }))
+    await expect(call('project:save-dialog', { name: 'x' })).rejects.toThrow('저장 옵션')
+  })
+
+  it('확장자를 덧붙인 파일이 이미 있으면 덮어쓰기를 확인하고, 취소면 null·바꾸기면 경로를 돌려준다', async () => {
+    const documents = await documentsFolder(false)
+    await writeFile(join(documents, '곡.booth'), '{}')
+    const { call, showSaveDialog, showMessageBox } = await setup(documents)
+    showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(documents, '곡') })
+    await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBeNull()
+    expect(showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ message: '곡.booth이(가) 이미 있습니다. 바꿀까요?', buttons: ['바꾸기', '취소'], defaultId: 1, cancelId: 1 }))
+    showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
+    await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBe(join(documents, '곡.booth'))
+    // 대화상자가 고른 이름에 이미 .booth가 있으면(대화상자가 확인했으므로) 다시 묻지 않는다.
+    showMessageBox.mockClear()
+    showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(documents, '곡.booth') })
+    await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBe(join(documents, '곡.booth'))
+    // 덧붙인 파일이 없으면 묻지 않는다.
+    showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(documents, '새 곡') })
+    await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBe(join(documents, '새 곡.booth'))
+    expect(showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('저장 대화상자를 취소하면 null이다', async () => {
+    const { call, showSaveDialog } = await setup(await documentsFolder(false))
+    showSaveDialog.mockResolvedValue({ canceled: true, filePath: '' })
+    await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBeNull()
+  })
+
+  it('최근 항목 등록은 .booth 절대 경로만 받는다', async () => {
+    const { call, addRecentDocument } = await setup()
+    for (const value of ['relative.booth', '/tmp/a.wav', 42, null]) await expect(call('project:add-recent', value)).rejects.toThrow('.booth 절대 경로')
+    expect(addRecentDocument).not.toHaveBeenCalled()
+    await call('project:add-recent', '/tmp/a.booth')
+    expect(addRecentDocument).toHaveBeenCalledWith('/tmp/a.booth')
+  })
+
+  it('열기 대화상자 결과가 .booth가 아니면 거부하고, 취소면 null이다', async () => {
+    const { call, showOpenDialog } = await setup()
+    showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['/tmp/a.BOOTH'] })
+    await expect(call('project:open-dialog')).resolves.toBe('/tmp/a.BOOTH')
+    showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['/tmp/a.wav'] })
+    await expect(call('project:open-dialog')).rejects.toThrow('.booth 파일만')
+    showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+    await expect(call('project:open-dialog')).resolves.toBeNull()
+  })
+
+  it('창 닫기 IPC는 창의 close를 불러 닫기 가드를 거치게 한다', async () => {
+    const { call, handlers, window } = await setup()
+    expect(() => handlers.get('window:close')!({ sender: {}, senderFrame: {} })).toThrow('허용되지 않은')
+    expect(window.close).not.toHaveBeenCalled()
+    await call('window:close')
+    expect(window.close).toHaveBeenCalledOnce()
   })
 })

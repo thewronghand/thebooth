@@ -198,7 +198,10 @@ function registerIpc(): void {
   ipcMain.handle('project:open-dialog', async (event): Promise<string | null> => {
     assertRenderer(event)
     const result = await dialog.showOpenDialog(mainWindow!, { title: '프로젝트 열기', filters: BOOTH_FILTERS, properties: ['openFile'] })
-    return result.canceled ? null : (result.filePaths[0] ?? null)
+    const path = result.canceled ? null : (result.filePaths[0] ?? null)
+    // 필터를 우회해 고른 파일(모든 파일 보기 등)은 렌더러에 넘기지 않는다.
+    if (path !== null && !isBoothPath(path)) throw new Error('.booth 파일만 열 수 있습니다.')
+    return path
   })
   ipcMain.handle('project:save-dialog', async (event, options: unknown): Promise<string | null> => {
     assertRenderer(event)
@@ -232,6 +235,11 @@ function registerIpc(): void {
     assertRenderer(event)
     if (typeof path !== 'string' || !isAbsolute(path) || !isBoothPath(path)) throw new Error('.booth 절대 경로가 필요합니다.')
     app.addRecentDocument(path)
+  })
+  // 창 닫기 버튼과 같은 'close' 이벤트를 거치므로 저장 안 된 변경 가드가 그대로 적용된다.
+  ipcMain.handle('window:close', (event): void => {
+    assertRenderer(event)
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
   })
   ipcMain.handle('project:close-proceed', (event): void => {
     assertRenderer(event)

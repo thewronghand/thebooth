@@ -18,7 +18,7 @@ export function selectedBackground(choice: VideoBackground | null | undefined, v
 }
 
 export function initialMonitorSettings(song: Song): MonitorSettings {
-  const video = Boolean(song.source.video); const image = Boolean(song.background)
+  const video = Boolean(song.source?.video); const image = Boolean(song.background)
   let background: VideoBackground
   try { background = selectedBackground(song.export_defaults?.background, video, image) }
   catch { background = selectedBackground(null, video, image) }

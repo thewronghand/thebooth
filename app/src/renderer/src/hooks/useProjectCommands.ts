@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { ProjectCommand } from '@shared/ipc'
 
 /**
@@ -8,7 +8,8 @@ import type { ProjectCommand } from '@shared/ipc'
  */
 export function useProjectCommands(handler: (command: ProjectCommand) => void): void {
   const latest = useRef(handler)
-  useEffect(() => { latest.current = handler }, [handler])
+  // 렌더 직후(명령이 들어오기 전) 최신 핸들러로 바꾼다.
+  useLayoutEffect(() => { latest.current = handler }, [handler])
   useEffect(() => {
     const unsubscribe = window.thebooth.onProjectCommand((command) => latest.current(command))
     void window.thebooth.projectReady().catch((error: unknown) => console.error('[project] 준비 신호 실패', error))

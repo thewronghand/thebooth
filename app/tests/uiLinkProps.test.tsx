@@ -5,8 +5,7 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [] }) }))
-vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null }) }))
-import { SongList } from '@/features/songs/SongList'
+import { StartScreen } from '@/features/start/StartScreen'
 import { ExportForm } from '@/features/songs/ExportForm'
 import { initialExport } from '@/features/songs/songLogic'
 
@@ -14,10 +13,10 @@ const song = { id: 'song', title: '곡', added_at: null, unreadable: false, stat
 const harnesses: HookHarness[] = []
 afterEach(() => { for (const harness of harnesses.splice(0)) harness.unmount() })
 function link(tree: ReactNode, text: string): Element { const result = findElement(tree, (item) => item.props.appearance === 'link' && item.props.children === text); if (!result) throw new Error(`링크가 없습니다: ${text}`); return result }
-it('목록과 내보내기의 링크는 문장 색을 상속한다', async () => {
-  const api = { listSongs: async () => { throw new Error('오류') } } as unknown as Api
-  const list = new HookHarness(() => SongList({ api, onOpen: () => {}, onPrepare: () => {} }))
+it('시작 화면과 내보내기의 링크는 문장 색을 상속한다', async () => {
+  const api = { recentProjects: async () => { throw new Error('오류') }, legacySongs: async () => [] } as unknown as Api
+  const list = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {} }))
   const form = new HookHarness(() => ExportForm({ song, models: [], busy: false, onPrepare: () => {}, onExport: () => {}, value: { ...initialExport(null), formats: ['mp4'] }, onChange: () => {} }))
   harnesses.push(list, form); await list.flush(); await form.flush()
-  for (const item of [link(list.tree, '준비 화면에서 받기'), link(list.tree, '다시 불러오기'), link(form.tree, '준비 화면')]) expect(item.props.color).toBe('inherit')
+  for (const item of [link(list.tree, '환경 설정에서 받기'), link(list.tree, '다시 불러오기'), link(form.tree, '준비 화면')]) expect(item.props.color).toBe('inherit')
 })

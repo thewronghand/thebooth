@@ -65,7 +65,7 @@ it('정렬만 실패하면 편집기로 갈 수 있고 분리 실패는 설정�
 })
 it('다시 만들기는 닫을 수 있고 첫 만들기에는 목록으로 나갈 수 있다', async () => {
   mandatory = false; await mount(); expect(modal(parent!.tree).props.dismissible).toBe(true); click(footer('닫기')); await parent!.flush(); expect(onClose).toHaveBeenCalledOnce()
-  parent!.unmount(); mandatory = true; await mount(); click(footer('목록으로')); await parent!.flush(); expect(onBack).toHaveBeenCalledOnce()
+  parent!.unmount(); mandatory = true; await mount(); click(footer('시작 화면으로')); await parent!.flush(); expect(onBack).toHaveBeenCalledOnce()
 })
 it('이미 만들어진 설정은 안내하고 변경할 때만 가사 없이 만들 수 있다', async () => {
   mandatory = false; current = { ...song, status: { separation: 'ready', notes: 'ready', alignment: 'none' } }
@@ -113,13 +113,13 @@ it('가사 없이 만들기 요청 중 목록 버튼이 비활성이고 요청 �
   onUpdate.mockImplementationOnce(() => new Promise<Song>((done) => { resolve = done }))
   onMake.mockImplementationOnce(() => new Promise<boolean>((done) => { resolveMake = done }))
   await mount(); click(footer('다음')); await parent!.flush(); click(footer('가사 없이 만들기')); await parent!.flush()
-  expect(footer('목록으로').props.disabled).toBe(true)
-  click(footer('목록으로')); expect(onBack).not.toHaveBeenCalled()
+  expect(footer('시작 화면으로').props.disabled).toBe(true)
+  click(footer('시작 화면으로')); expect(onBack).not.toHaveBeenCalled()
   resolve(song); await parent!.flush(); await parent!.flush()
-  expect(footer('목록으로').props.disabled).toBe(true)
+  expect(footer('시작 화면으로').props.disabled).toBe(true)
   resolveMake(true); await parent!.flush(); await parent!.flush()
-  expect(footer('목록으로').props.disabled).toBe(false)
-  click(footer('목록으로')); await parent!.flush(); expect(onBack).toHaveBeenCalledOnce()
+  expect(footer('시작 화면으로').props.disabled).toBe(false)
+  click(footer('시작 화면으로')); await parent!.flush(); expect(onBack).toHaveBeenCalledOnce()
 })
 it('가사 저장과 만들기 요청 중에도 목록 버튼이 비활성이다', async () => {
   let resolve!: (value: Song) => void
@@ -129,9 +129,9 @@ it('가사 저장과 만들기 요청 중에도 목록 버튼이 비활성이다
   child = new HookHarness(() => LyricsEditor(lyrics().props as unknown as Parameters<typeof LyricsEditor>[0])); await child.flush()
   ;(element(child.tree, (item) => item.type === Textarea).props.onChange as (event: object) => void)({ target: { value: '가사' } }); await child.flush(); await vi.advanceTimersByTimeAsync(180); await child.flush(); await parent!.flush(); child.rerender(); await child.flush()
   click(button(child.tree, '만들기')); await child.flush(); await parent!.flush()
-  expect(footer('목록으로').props.disabled).toBe(true); click(footer('목록으로')); expect(onBack).not.toHaveBeenCalled()
+  expect(footer('시작 화면으로').props.disabled).toBe(true); click(footer('시작 화면으로')); expect(onBack).not.toHaveBeenCalled()
   resolve({ ...song, has_lyrics: true }); await child.flush(); await parent!.flush()
-  expect(footer('목록으로').props.disabled).toBe(false)
+  expect(footer('시작 화면으로').props.disabled).toBe(false)
 })
 it('모델 목록 오류를 보여 준다', async () => {
   modelsError = '모델 목록을 불러오지 못했습니다.'; await mount()
@@ -167,7 +167,7 @@ it('가사 단계의 이동 버튼은 모달 푸터에 두고, 루비 확인 단
 it('만들기가 도는 중에 목록으로·닫기를 누르면 경고 토스트로 확인한다', async () => {
   warn.mockClear()
   job = snapshot({ id: 'new', status: 'running' }); current = { ...song, job: { job_id: 'new', kind: 'make', status: 'running' } }; await mount()
-  click(footer('목록으로')); await parent!.flush(); await parent!.flush()
+  click(footer('시작 화면으로')); await parent!.flush(); await parent!.flush()
   expect(onBack).not.toHaveBeenCalled(); expect(warn).toHaveBeenCalledOnce()
   expect(warn.mock.calls[0][0]).toMatchObject({ label: '만들기' })
   ;(warn.mock.calls[0][0] as { onClose: () => void }).onClose(); expect(onBack).toHaveBeenCalledOnce()

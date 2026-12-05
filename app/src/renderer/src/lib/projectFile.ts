@@ -28,6 +28,16 @@ export function addRecentProject(path: string): Promise<void> {
   return window.thebooth.addRecentProject(path)
 }
 
+/** 창을 닫는다(창 닫기 가드를 거친다). 열린 프로젝트가 없을 때 'close' 명령에 쓴다. */
+export function closeWindow(): Promise<void> {
+  return window.thebooth.closeWindow()
+}
+
+/** 끌어다 놓은 파일 이름이 .booth인지(대소문자 무시). */
+export function isBoothFileName(name: string): boolean {
+  return name.toLowerCase().endsWith('.booth')
+}
+
 /** close-request를 받고 사용자가 저장 또는 저장 안 함을 고른 뒤 부른다. 취소면 부르지 않는다. */
 export function proceedClose(): Promise<void> {
   return window.thebooth.proceedClose()
