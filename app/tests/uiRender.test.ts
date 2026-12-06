@@ -46,7 +46,7 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
       expect(payload).not.toHaveProperty('error')
       expect(payload).toHaveProperty('result')
       if (typeof payload !== 'object' || payload === null || !('result' in payload)) throw new Error('테스트 결과가 없습니다.')
-      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; afterEscape: boolean; afterBackdrop: boolean; back: boolean; keptLyrics: boolean; seenKeys: string[]; escaped: boolean }
+      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; afterEscape: boolean; afterBackdrop: boolean; back: boolean; keptLyrics: boolean; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; karaokeTooltip: { focusable: boolean; text: string | null } }
       expect(result.opacity).toEqual(['1', '0.5'])
       expect(result.removeOpacity).toEqual(['1', '1'])
       expect(result.overflow).toBeLessThanOrEqual(1)
@@ -60,6 +60,12 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
       expect(result.keptLyrics).toBe(true)
       expect(result.seenKeys).toEqual(['Tab', 'Escape'])
       expect(result.escaped).toBe(true)
+      expect(result.footerBorder.color).toBe(result.footerBorder.expected)
+      expect(result.stepper).toBe(false)
+      expect(result.tasteBarError.left).toBeLessThanOrEqual(1)
+      expect(result.tasteBarError.width).toBeLessThanOrEqual(1)
+      expect(result.tasteBarError.above).toBe(true)
+      expect(result.karaokeTooltip).toEqual({ focusable: true, text: '리드 보컬만 빼고 코러스는 남깁니다' })
       expect(payload).toHaveProperty('reducedMotion.animationName', 'none')
       expect(payload).toHaveProperty('reducedMotion.backgroundImage', expect.stringContaining('repeating-linear-gradient'))
       }

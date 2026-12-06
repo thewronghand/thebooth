@@ -45,9 +45,31 @@ async function run() {
   const makeRoot = createRoot(host)
   let back = false; let closed = false
   const unmade: Song = { ...song, has_lyrics: false, status: { separation: 'none', notes: 'none', alignment: 'none' } }
-  makeRoot.render(<MakeModal api={{} as Api} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }]} visible mandatory pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => { closed = true }} onBack={() => { back = true }} onPrepare={() => {}} onFinished={() => {}} />)
-  await waitFor(() => [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.textContent?.includes('분리 모델')))
+  const tasteApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '' } as unknown as Api
+  makeRoot.render(<MakeModal api={tasteApi} playhead={{ position: 30, duration: 300 }} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }]} visible mandatory pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => { closed = true }} onBack={() => { back = true }} onPrepare={() => {}} onFinished={() => {}} />)
+  await waitFor(() => [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.textContent?.includes('보컬 분리')))
   await new Promise((resolve) => setTimeout(resolve, 350))
+  // 푸터 구분선은 다른 모달과 같은 slate-200(글자색 currentColor가 아님)
+  const dialogElement = document.querySelector<HTMLElement>('[role="dialog"]')!
+  const footerElement = [...dialogElement.querySelectorAll<HTMLElement>('div')].find((item) => item.className.includes('border-t') && item.textContent?.includes('시작 화면으로'))!
+  const probe = document.createElement('div'); probe.className = 'border-t border-slate-200'; document.body.appendChild(probe)
+  const footerBorder = { color: getComputedStyle(footerElement).borderTopColor, expected: getComputedStyle(probe).borderTopColor }
+  probe.remove()
+  // 스테퍼가 없다
+  const stepper = Boolean(dialogElement.querySelector('[aria-label="만들기 단계"]'))
+  // "여기서부터 20초" 바는 원곡 진행 바의 재생 위치 점(30/300초) 위에서 시작한다
+  const slider = dialogElement.querySelector<HTMLInputElement>('input[aria-label="원곡 재생 위치"]')!.getBoundingClientRect()
+  const tasteBar = dialogElement.querySelector<HTMLElement>('[data-taste-window]')!.getBoundingClientRect()
+  const thumbCenter = slider.left + 8 + (slider.width - 16) * 0.1
+  const tasteBarError = { left: Math.abs(tasteBar.left - thumbCenter), width: Math.abs(tasteBar.width - (slider.width - 16) * (20 / 300)), above: tasteBar.bottom <= slider.top + 1 }
+  // 가라오케 설명 아이콘은 탭으로 닿고(키보드 포커스로 여는 건 floating-ui useFocus), 올리면 툴팁이 뜬다
+  const karaokeIcon = dialogElement.querySelector<HTMLElement>('[aria-label="가라오케 모드 설명"]')!
+  const karaokeFocusable = karaokeIcon.tabIndex === 0
+  karaokeIcon.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+  karaokeIcon.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+  await waitFor(() => Boolean(document.querySelector('[role="tooltip"]')))
+  const karaokeTooltip = { focusable: karaokeFocusable, text: document.querySelector('[role="tooltip"]')!.textContent }
+  karaokeIcon.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }))
   const dialogRect = document.querySelector<HTMLElement>('[role="dialog"]')!.getBoundingClientRect()
   const modalCenterError = Math.abs(dialogRect.left + dialogRect.width / 2 - window.innerWidth / 2)
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
@@ -61,7 +83,7 @@ async function run() {
   const preparationHost = document.createElement('div'); document.body.appendChild(preparationHost)
   const preparationRoot = createRoot(preparationHost)
   let reads = 0
-  const lyricsApi = { getLyricsEditor: async () => { reads += 1; return { text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] } }, parseLyrics: async (text: string) => ({ blocks: text ? [{ number: 1, original: text, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null }] : [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }) } as unknown as Api
+  const lyricsApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '', getLyricsEditor: async () => { reads += 1; return { text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] } }, parseLyrics: async (text: string) => ({ blocks: text ? [{ number: 1, original: text, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null }] : [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }) } as unknown as Api
   function PreparationFixture() {
     const [visible, setVisible] = useState(true)
     return <><button type="button" onClick={() => setVisible(true)}>준비에서 돌아가기</button><MakeModal api={lyricsApi} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }]} visible={visible} mandatory pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onBack={() => {}} onPrepare={() => setVisible(false)} onFinished={() => {}} /></>
@@ -91,6 +113,6 @@ async function run() {
   icon.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await waitFor(() => escaped)
   window.removeEventListener('keydown', observeKey); keyRoot.unmount(); keyHost.remove()
-  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped }
+  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped, footerBorder, stepper, tasteBarError, karaokeTooltip }
 }
 void run().then((result) => Object.assign(window, { uiTestResult: { result } })).catch((error: unknown) => Object.assign(window, { uiTestResult: { error: String(error) } }))

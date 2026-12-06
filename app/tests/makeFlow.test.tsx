@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Modal, Select, Textarea } from '@thewrong/ui'
+import { Checkbox, Modal, Select, Stepper, Textarea, Tooltip } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import type { Api, JobSnapshot, Model, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
@@ -12,6 +12,7 @@ import { MakeModal } from '@/features/editor/MakeModal'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { createLeaveGuards, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
+import { TastePanel } from '@/features/editor/TastePanel'
 
 const model = (id: string): Model => ({ id, arch: 'x', purpose: id === 'htdemucs' ? 'vocal-separation' : 'alignment', description: '', license: '', size: 1, installed: true, supported: true })
 const song: Song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
@@ -26,8 +27,8 @@ function modal(tree: ReactNode): Element { return element(tree, (item) => item.t
 function button(tree: ReactNode, name: string): Element { return element(tree, (item) => item.props.children === name && typeof item.props.onClick === 'function') }
 function footer(name: string): Element { return button(modal(parent!.tree).props.footer as ReactNode, name) }
 function click(item: Element): void { (item.props.onClick as () => void)() }
-async function mount() {
-  parent = new HookHarness(() => MakeModal({ api, song: current, models: [model('htdemucs'), { ...model('other'), purpose: 'vocal-separation' }, model('whisper-large-v3')], modelsError, visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
+async function mount(models: Model[] = [model('htdemucs'), { ...model('other'), purpose: 'vocal-separation' }, model('whisper-large-v3')]) {
+  parent = new HookHarness(() => MakeModal({ api, song: current, models, modelsError, visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
   await parent.flush()
 }
 beforeEach(() => {
@@ -302,5 +303,91 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     await expect(context.guards.flush()).resolves.toEqual(['만들기 창에서 저장하지 않은 가사는 프로젝트 파일에 들어가지 않았어요.'])
     ;(context.lyrics().props.onDirtyChange as (dirty: boolean) => void)(false); await flush()
     await expect(context.guards.flush()).resolves.toEqual([])
+  })
+})
+
+describe('음원 처리(설정) 화면', () => {
+  const separator = (id: string, size: number, changes: Partial<Model> = {}): Model => ({ ...model(id), purpose: 'vocal-separation', size, ...changes })
+  const full = [separator('htdemucs', 84_025_461), separator('melband-roformer', 913_000_000), separator('melband-roformer-karaoke', 1_700_000_000), { ...model('rmvpe'), purpose: 'pitch-extraction', size: 181_000_000 }, model('whisper-large-v3')]
+  const select = (id: string) => element(parent!.tree, (item) => item.type === Select && item.props.id === id)
+  const text = (value: string) => findElement(parent!.tree, (item) => item.props.children === value)
+
+  it('스테퍼가 없고 설정 → 가사 단계로 넘어가는 흐름은 그대로다', async () => {
+    await mount(full)
+    expect(findElement(parent!.tree, (item) => item.type === Stepper)).toBeUndefined()
+    click(footer('다음')); await parent!.flush()
+    expect(findElement(parent!.tree, (item) => item.type === LyricsEditor)).toBeDefined()
+    expect(findElement(parent!.tree, (item) => item.type === Stepper)).toBeUndefined()
+    click(footer('이전')); await parent!.flush()
+    expect(select('make-model')).toBeDefined()
+  })
+
+  it('보컬 분리 드롭다운 항목은 이름 + 용량 + 한 줄 설명이고 설명 카드·본문 설명은 없다', async () => {
+    await mount([...full, separator('unknown', 1_000, { description: 'manifest 설명', installed: false })])
+    expect(text('보컬 분리')).toBeDefined()
+    const options = select('make-model').props.options as Array<Record<string, unknown>>
+    expect(select('make-model').props.label).toBe('모델')
+    expect(options).toEqual([
+      { value: 'htdemucs', label: 'htdemucs', trailing: '84MB', description: '보컬 전체를 빼는 기본 모델. 빠르고 가벼워 독창 위주 곡에 무난', disabled: false },
+      { value: 'melband-roformer', label: 'melband-roformer', trailing: '913MB', description: '보컬 전체를 더 깨끗하게 빼는 모델. MR에 남는 보컬이 거슬리는 곡에 적합', disabled: false },
+      { value: 'melband-roformer-karaoke', label: 'melband-roformer-karaoke', trailing: '1.7GB', description: '리드 보컬만 빼는 가라오케 모델. 코러스/화음이 많은 곡에 적합', disabled: false },
+      { value: 'unknown', label: 'unknown (미설치)', trailing: '1KB', description: 'manifest 설명', disabled: true }
+    ])
+    expect(findElement(parent!.tree, (item) => item.type === 'details')).toBeUndefined()
+    expect(findElement(parent!.tree, (item) => typeof item.props.children === 'string' && item.props.children.includes('가라오케 모드는 리드 보컬만'))).toBeUndefined()
+  })
+
+  it('가라오케 모드 설명은 체크박스 옆 툴팁 아이콘이고 키보드로 닿는다', async () => {
+    await mount(full)
+    const tooltip = element(parent!.tree, (item) => item.type === Tooltip)
+    expect(tooltip.props.content).toBe('리드 보컬만 빼고 코러스는 남깁니다')
+    const icon = element(tooltip.props.children as ReactNode, (item) => item.props['aria-label'] === '가라오케 모드 설명')
+    expect(icon.props.tabIndex).toBe(0)
+    // 체크하면 가라오케 모델을 고르고 드롭다운을 잠근다
+    ;(element(parent!.tree, (item) => item.type === Checkbox.Line).props.onChange as (event: object) => void)({ target: { checked: true } }); await parent!.flush()
+    expect(select('make-model').props.value).toBe('melband-roformer-karaoke'); expect(select('make-model').props.disabled).toBe(true)
+  })
+
+  it('드롭다운 선택이 맛보기 모델과 만들기 요청에 반영된다', async () => {
+    await mount(full)
+    ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer'); await parent!.flush()
+    expect(select('make-model').props.value).toBe('melband-roformer')
+    expect(element(parent!.tree, (item) => item.type === TastePanel).props.selectedModel).toBe('melband-roformer')
+    click(footer('다음')); await parent!.flush(); click(footer('가사 없이 만들기')); await parent!.flush(); await parent!.flush()
+    expect(onUpdate).toHaveBeenCalledWith({ model_id: 'melband-roformer', pitch_extractor: 'fcpe' })
+  })
+
+  it('음높이 추출은 접지 않은 섹션 + 모델 드롭다운(FCPE/RMVPE)이고 고른 값이 만들기 요청에 반영된다', async () => {
+    await mount(full)
+    expect(text('음높이 추출')).toBeDefined()
+    const pitch = select('make-extractor')
+    expect(pitch.props.label).toBe('모델'); expect(pitch.props.value).toBe('fcpe')
+    expect(pitch.props.options).toEqual([
+      { value: 'fcpe', label: 'FCPE', trailing: '43MB', description: '기본 추출기. 가볍고 빠르지만 쉬는 구간의 잔향도 음으로 잡을 수 있음' },
+      { value: 'rmvpe', label: 'RMVPE', trailing: '181MB', description: '쉬는 구간을 음으로 잘못 잡는 일이 적은 추출기. 아주 짙은 잔향에는 불리', disabled: false }
+    ])
+    ;(pitch.props.onChange as (value: string) => void)('rmvpe'); await parent!.flush()
+    expect(select('make-extractor').props.value).toBe('rmvpe')
+    click(footer('다음')); await parent!.flush(); click(footer('가사 없이 만들기')); await parent!.flush(); await parent!.flush()
+    expect(onUpdate).toHaveBeenCalledWith({ model_id: 'htdemucs', pitch_extractor: 'rmvpe' }); expect(onMake).toHaveBeenCalledOnce()
+  })
+
+  it('RMVPE를 받지 않았으면 항목을 끄고, 목록이 없으면 확인 중으로 끈다', async () => {
+    await mount([...full.filter((item) => item.id !== 'rmvpe'), { ...model('rmvpe'), purpose: 'pitch-extraction', size: 181_000_000, installed: false }])
+    expect((select('make-extractor').props.options as Array<Record<string, unknown>>)[1]).toMatchObject({ label: 'RMVPE (미설치)', disabled: true })
+    parent!.unmount(); await mount(full.filter((item) => item.id !== 'rmvpe'))
+    expect((select('make-extractor').props.options as Array<Record<string, unknown>>)[1]).toMatchObject({ label: 'RMVPE (목록 확인 중)', disabled: true })
+  })
+
+  it('맛보기는 접지 않고 설정 단계에 바로 보인다', async () => {
+    await mount(full)
+    expect(element(parent!.tree, (item) => item.type === TastePanel).props.active).toBe(true)
+  })
+
+  it('푸터 구분선은 다른 모달처럼 border-slate-200이고 본문 아래 여백이 있다', async () => {
+    await mount(full)
+    const footerElement = modal(parent!.tree).props.footer as Element
+    expect(footerElement.props.className).toContain('border-t border-slate-200')
+    expect(element(modal(parent!.tree).props.children as ReactNode, (item) => typeof item.props.className === 'string' && item.props.className.includes('px-5')).props.className).toContain('pb-5')
   })
 })

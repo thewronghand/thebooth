@@ -39,6 +39,8 @@ export interface PlayerState {
 export type PlayerEvent =
   | { type: 'play' }
   | { type: 'pause'; position: number }
+  /** 결과 안의 위치로 옮긴다. 멈춰 있으면 다음 ▶ 위치만, 재생 중이면 지금 소리를 그 위치에서 다시 시작한다. */
+  | { type: 'seek'; position: number }
   /** 축별 선택: 듣기만(`listen`) 또는 모델만(`tasteId`). 리듀서가 대기 중인 소리(없으면 지금 소리)에 합친다. */
   | { type: 'choose'; listen?: TasteListen; tasteId?: string | null; position: number }
   | { type: 'loaded'; key: string; gain: number; position: number }
@@ -165,6 +167,14 @@ export function reduce(state: PlayerState, event: PlayerEvent): { state: PlayerS
     case 'stop': {
       if (phase.kind === 'idle') return { state, effects: [] }
       return { state: toIdle(state, phase.kind === 'loading' ? phase.startAt : event.position), effects: phase.kind === 'playing' ? [{ type: 'stop' }] : [] }
+    }
+    case 'seek': {
+      const position = Math.max(0, event.position)
+      if (phase.kind === 'idle') return { state: { ...state, position }, effects: [] }
+      if (phase.kind === 'loading') return { state: { ...state, phase: { ...phase, startAt: position } }, effects: [] }
+      if (state.segment === null) return { state, effects: [] }
+      const started = startEffect(state, keyOf(phase.sel, state.segment), position)
+      return { state: started.state, effects: [started.effect] }
     }
     case 'ended':
       return phase.kind === 'playing' ? { state: toIdle(state, 0), effects: [] } : { state, effects: [] }

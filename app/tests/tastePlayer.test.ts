@@ -228,3 +228,21 @@ describe('r7: 기다리는 소리·축별 선택·시작 실패·오류 지우�
     expect(run(errored, { type: 'choose', tasteId: 'b2', position: 0 }).state.error).toBeNull()
   })
 })
+
+describe('탐색(seek)', () => {
+  it('멈춘 상태면 다음 ▶ 위치만 바꾸고, 받는 중이면 시작 위치를 바꾼다', () => {
+    const idle = run(base(), { type: 'seek', position: 7 })
+    expect(idle.effects).toEqual([]); expect(idle.state.position).toBe(7)
+    expect(starts(run(idle.state, { type: 'play' }, { type: 'loaded', key: 'taste:a1:mr', gain: 1, position: 0 }).effects)[0].position).toBe(7)
+    const loading = run(run(base(), { type: 'play' }).state, { type: 'seek', position: 4 })
+    expect(loading.effects).toEqual([])
+    expect(starts(run(loading.state, { type: 'loaded', key: 'taste:a1:mr', gain: 1, position: 0 }).effects)[0].position).toBe(4)
+    expect(run(base(), { type: 'seek', position: -3 }).state.position).toBe(0)
+  })
+  it('재생 중이면 지금 소리를 그 위치에서 같은 감쇠로 다시 시작한다', () => {
+    const playing = run(base(), { type: 'play' }, { type: 'loaded', key: 'taste:a1:mr', gain: 1, position: 0 }).state
+    const out = run(playing, { type: 'seek', position: 9 })
+    expect(starts(out.effects)).toEqual([{ type: 'start', key: 'taste:a1:mr', position: 9, loop: false, attenuation: playing.last!.attenuation }])
+    expect(out.state.phase).toEqual(playing.phase)
+  })
+})

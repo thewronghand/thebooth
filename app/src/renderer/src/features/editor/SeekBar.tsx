@@ -6,6 +6,8 @@ interface Props {
   position: number
   duration: number
   disabled?: boolean
+  /** 접근 가능한 이름. 한 화면에 탐색 바가 여럿이면 구분되게 준다. */
+  label?: string
   onBegin: () => void
   onMove: (time: number) => void
   onEnd: (time: number) => void
@@ -14,7 +16,7 @@ interface Props {
 const SEEK_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'])
 
 /** 곡 전체 탐색 바. 끄는 동안(포인터·키를 누르고 있는 동안)은 onMove만, 놓을 때 onEnd를 부른다. */
-export function SeekBar({ position, duration, disabled = false, onBegin, onMove, onEnd }: Props) {
+export function SeekBar({ position, duration, disabled = false, label = '재생 위치', onBegin, onMove, onEnd }: Props) {
   const active = useRef<'pointer' | 'key' | null>(null)
   const latest = useRef(position)
   const release = useRef<(() => void) | null>(null)
@@ -74,7 +76,7 @@ export function SeekBar({ position, duration, disabled = false, onBegin, onMove,
   }
 
   return <Slider
-    aria-label="재생 위치"
+    aria-label={label}
     className="min-w-32 flex-1"
     min={0}
     max={Math.max(0, duration)}
