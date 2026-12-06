@@ -395,10 +395,15 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
         <div className="min-w-32 flex-1"><SeekBar label="맛보기 결과 재생 위치" position={resultPosition} duration={segmentEnd} disabled={!ready} onBegin={beginResultSeek} onMove={setResultDrag} onEnd={endResultSeek} /></div>
         <span className="shrink-0 tabular-nums text-slate-600" aria-label="맛보기 결과 재생 시간">{formatTime(resultPosition)} / {formatTime(segmentEnd)}</span>
       </div>
-      <fieldset className="flex items-center gap-3"><legend className="sr-only">들을 소리</legend><Radio.Group className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+      <fieldset><legend className="sr-only">들을 소리</legend><Radio.Group className="flex flex-wrap gap-3">
         <Radio.Item name="taste-listen" value="mr" checked={ready && shown.listen === 'mr'} disabled={!ready} onChange={() => chooseListen('mr')}>MR</Radio.Item>
         <Radio.Item name="taste-listen" value="vocals" checked={ready && shown.listen === 'vocals'} disabled={!ready} onChange={() => chooseListen('vocals')}>보컬</Radio.Item>
+        <Radio.Item name="taste-listen" value="source" checked={ready && shown.listen === 'source'} disabled={!ready} onChange={() => chooseListen('source')}>원곡</Radio.Item>
       </Radio.Group></fieldset>
+        {/* 반복은 지금 소스의 loop만 바꾼다(다시 시작하지 않음). 원곡도 같은 구간·같은 감쇠로 비교한다 */}
+        <Button size="small" variant="secondary" appearance={player.loop ? 'filled' : 'outlined'} aria-label="맛보기 반복" aria-pressed={player.loop} disabled={!ready} onClick={() => dispatch({ type: 'toggleLoop' })}>반복 {player.loop ? '켬' : '끔'}</Button>
+      </div>
       {/* 상태 영역은 늘 두고 내용만 바꾼다(새로 생기는 live region은 읽히지 않을 수 있다) */}
       <p role="status" className="flex flex-wrap gap-2 text-xs text-slate-600">{rowLabel && <span data-taste-status>{rowLabel}</span>}{pendingLabel && <span>{pendingLabel}</span>}</p>
       {row?.status === 'failed' && row.error && <p className="text-xs text-rose-700" role="alert">{row.error}</p>}

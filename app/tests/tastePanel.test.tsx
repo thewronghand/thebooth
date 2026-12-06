@@ -442,3 +442,41 @@ it('원곡을 읽지 못하고 곡 길이도 모르면 [생성]을 끄고 안내
   audio().onerror?.(); await settle()
   expect(generateButton().props.disabled).toBe(false)
 })
+
+it('결과 플레이어에서 원곡을 같은 구간·같은 위치·같은 감쇠로 비교한다', async () => {
+  api.startTaste.mockResolvedValue({ taste_id: 'a1', job_id: null }); results = [result('a1', 'htdemucs', 30, true, { mr: 1.2, vocals: 3, mix: 1.5 })]
+  api.tasteTrack.mockImplementation(async (_id: string, tasteId: string, kind: string) => ({ data: Uint8Array.of(tasteId.length + (kind === 'vocals' ? 100 : 0)).buffer, gain: kind === 'vocals' ? 3 : 1.2 }))
+  api.tasteSource.mockImplementation(async () => ({ data: Uint8Array.of(7).buffer, gain: 1.5 }))
+  await mount()
+  expect(radio('source').props.disabled).toBe(true)
+  await click(generateButton())
+  expect(radio('source').props.disabled).toBe(false)
+  await click(named('맛보기 결과 재생'))
+  const context = FakeContext.all[0]
+  const master = context.gains[0]
+  expect(master.gain.value).toBeCloseTo(1 / 3)
+  context.currentTime = 6.02
+  await (radio('source').props.onChange as () => Promise<void>)(); await settle()
+  expect(api.tasteSource).toHaveBeenCalledWith(song.id, 30)
+  expect(tag(playingSource(context))).toBe(7)
+  expect(playingSource(context)!.start.mock.calls[0][1]).toBeCloseTo(6, 5)
+  expect(master.gain.value).toBeCloseTo(1 / 3)
+  expect(radio('source').props.checked).toBe(true); expect(radio('mr').props.checked).toBe(false)
+})
+
+it('반복 토글은 소스를 다시 시작하지 않고 loop만 바꾸며, 결과가 없으면 꺼져 있다', async () => {
+  api.startTaste.mockResolvedValue({ taste_id: 'a1', job_id: null }); results = [result('a1', 'htdemucs')]
+  await mount()
+  expect(labelled('맛보기 반복').props.disabled).toBe(true)
+  await click(generateButton())
+  await click(named('맛보기 결과 재생'))
+  const context = FakeContext.all[0]
+  const before = context.sources.length
+  await click(labelled('맛보기 반복'))
+  expect(context.sources.length).toBe(before)
+  expect(playingSource(context)!.loop).toBe(true)
+  expect(labelled('맛보기 반복').props['aria-pressed']).toBe(true)
+  await click(labelled('맛보기 반복'))
+  expect(playingSource(context)!.loop).toBe(false)
+  expect(labelled('맛보기 반복').props['aria-pressed']).toBe(false)
+})
