@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from thebooth import cache
+from thebooth import cache, write_access
 from thebooth.library import (
     ID_RE,
     PROJECT_ID_RE,
@@ -255,7 +255,8 @@ def save(lib: Library, song_id: str, path: Path) -> Song:
         payload = _payload(lib, song)
         digest = _digest(payload)
         payload["saved_at"] = datetime.now(UTC).isoformat()
-        _write_json(path, json.dumps(payload, ensure_ascii=False, indent=2))
+        with write_access.guard(path.parent):
+            _write_json(path, json.dumps(payload, ensure_ascii=False, indent=2))
         song.project = ProjectLink(id=link.id, path=str(path), saved_digest=digest)
         lib.save(song)
         return song
@@ -545,15 +546,26 @@ def export_legacy(lib: Library, song_id: str, directory: Path) -> Path:
             origin = lib.folder(song.id) / song.source.filename
             suffix = Path(song.source.original_name).suffix or Path(song.source.filename).suffix
             copy = directory / f"{base} 원곡{suffix.lower()}"
-            fd, tmp_name = tempfile.mkstemp(prefix=".booth-", dir=directory)
+            # 읽기 실패(보관된 원곡 없음)를 쓰기 차단과 구분한다. 쓰기 지점만 guard로 감싼다.
+            if not origin.is_file():
+                raise ValueError("보관된 원곡을 찾을 수 없어 옮길 수 없습니다.")
+            with write_access.guard(directory):
+                fd, tmp_name = tempfile.mkstemp(prefix=".booth-", dir=directory)
             os.close(fd)
             try:
-                shutil.copyfile(origin, tmp_name)
+                # 원곡은 guard 밖에서 먼저 연다 — 원본 열기 실패를 쓰기 차단으로 오인하지 않게.
+                with (
+                    origin.open("rb") as src,
+                    write_access.guard(directory),
+                    open(tmp_name, "wb") as dst,
+                ):
+                    shutil.copyfileobj(src, dst, 1024 * 1024)
                 if cache.file_sha256(Path(tmp_name)) != song.source.sha256:
                     raise ValueError("보관된 원곡이 변경되어 옮길 수 없습니다.")
                 if copy.exists():
                     raise ValueError("원곡 사본을 둘 이름이 이미 있습니다. 다시 시도해 주세요.")
-                os.replace(tmp_name, copy)
+                with write_access.guard(directory):
+                    os.replace(tmp_name, copy)
                 created.append(copy)
             finally:
                 Path(tmp_name).unlink(missing_ok=True)
@@ -578,7 +590,8 @@ def export_legacy(lib: Library, song_id: str, directory: Path) -> Path:
             payload["saved_at"] = datetime.now(UTC).isoformat()
             if target.exists():
                 raise ValueError("프로젝트 파일 이름이 이미 있습니다. 다시 시도해 주세요.")
-            _write_json(target, json.dumps(payload, ensure_ascii=False, indent=2))
+            with write_access.guard(directory):
+                _write_json(target, json.dumps(payload, ensure_ascii=False, indent=2))
             created.append(target)
             current.project = ProjectLink(id=link.id, path=str(target), saved_digest=digest)
             lib.save(current)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -18,7 +19,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal
 
 import numpy as np
 from pedalboard.io import AudioFile
@@ -38,6 +39,7 @@ from thebooth import (
     subtitles,
     timing,
     video_options,
+    write_access,
 )
 from thebooth.progress import JobCancelled, NullProgress, Progress
 from thebooth.stems import Stems
@@ -404,10 +406,18 @@ def available_paths(folder: Path, title: str, variant: Variant) -> dict[str, Pat
 
 
 def _publish(source: Path, destination: Path, reporter: Progress) -> None:
+    # 내보내기 폴더에 쓰는 유일한 지점. 외부 도구(ffmpeg 등)는 앱 캐시의 작업 폴더에만 쓰고
+    # 결과는 여기서 이 프로세스(파이썬)가 복사해 넣는다 — 허용할 실행 파일이 파이썬 하나로 준다.
     # xb는 작업 중 다른 프로세스가 같은 이름을 만들더라도 덮어쓰지 않는다.
+    # 작업 파일은 guard 밖에서 먼저 연다 — 원본 열기 실패를 내보내기 폴더 쓰기 실패로 오인하지 않게.
+    with source.open("rb") as src, write_access.guard(destination.parent, wrap_other=True):
+        _publish_into(src, destination, reporter)
+
+
+def _publish_into(src: BinaryIO, destination: Path, reporter: Progress) -> None:
     created = False
     try:
-        with source.open("rb") as src, destination.open("xb") as dst:
+        with destination.open("xb") as dst:
             created = True
             while data := src.read(1024 * 1024):
                 reporter.check_cancelled()
@@ -420,6 +430,35 @@ def _publish(source: Path, destination: Path, reporter: Progress) -> None:
         if created:
             destination.unlink(missing_ok=True)
         raise
+
+
+EXPORT_WORK_NO_SPACE = (
+    "앱 캐시 드라이브 공간이 부족해 내보내지 못했어요. 공간을 비운 뒤 다시 시도해 주세요."
+)
+
+
+class ExportWorkFailed(ValueError):
+    """앱 캐시 작업 폴더에서 난 입출력 실패. 사용자 문구에는 캐시 경로·Errno를 넣지 않는다."""
+
+    def __init__(self, exc: OSError) -> None:
+        if exc.errno == errno.ENOSPC:
+            text = EXPORT_WORK_NO_SPACE
+        else:
+            detail = f"({exc.strerror})" if exc.strerror else ""
+            text = f"내보내기 작업 파일을 만들지 못했어요{detail}."
+        super().__init__(text)
+
+
+@contextmanager
+def _export_work_errors() -> Iterator[None]:
+    # 원문(캐시 경로 포함)은 stderr(사이드카 로그)에만 남긴다.
+    # 내보내기 폴더 쓰기 실패 기록(write-failures.log)과 섞지 않는다.
+    try:
+        yield
+    except OSError as exc:
+        detail = " ".join(f"{type(exc).__name__}: {exc}".splitlines())
+        print(f"[export] 앱 캐시 작업 실패: {detail}", file=sys.stderr, flush=True)
+        raise ExportWorkFailed(exc) from exc
 
 
 class _InnerProgress:
@@ -2105,6 +2144,7 @@ class Library:
         if cache.file_sha256(source) != require_source(song).sha256:
             raise ValueError("보관된 원곡이 변경되었습니다.")
         self._cleanup_exports(options.output_dir)
+        self._cleanup_exports(self._export_work_root())
         with self.lock:
             song = self.read(song_id)
             state = self.status(song, check_audio=False)
@@ -2227,9 +2267,10 @@ class Library:
                     shifted = pipeline.add_guide(
                         shifted, notes, stems.vocals, semitones, options.guide_level_db
                     )
-                with tempfile.TemporaryDirectory(
-                    dir=options.output_dir, prefix=".thebooth-export-"
-                ) as work:
+                # 작업 파일(오디오·자막·ffmpeg 출력)은 보호 폴더(문서 등) 밖인 앱 캐시에서 만든다.
+                # 내보내기 폴더에는 _publish만 쓴다. 성공·실패·취소 모두 with를 나가며 지운다.
+                # 작업 폴더의 입출력 실패는 줄인 문구로 바꾼다(캐시 경로·원문은 stderr에만).
+                with _export_work_errors(), self._export_workspace() as work:
                     tmp = Path(work)
                     mr = tmp / "audio.mp3"
                     audio.write_mp3(mr, shifted)
@@ -2328,8 +2369,31 @@ class Library:
                 exc.__dict__["_thebooth_partial"] = partial.copy()
             raise
 
+    def _export_work_root(self) -> Path:
+        return self.cache_root / "exports"
+
+    def _export_workspace(self) -> tempfile.TemporaryDirectory[str]:
+        """내보내기 한 건(키 하나)의 작업 폴더를 앱 캐시 아래에 만든다.
+
+        ffmpeg·mp3 인코딩 같은 외부 도구 출력과 중간 파일을 여기에 두는 이유:
+        내보내기 폴더는 보통 문서 폴더라 Windows 랜섬웨어 방지(제어된 폴더 액세스)가
+        허용한 실행 파일만 쓸 수 있다. 앱 캐시는 보호 폴더 밖이라 ffmpeg.exe를 허용 목록에
+        넣지 않아도 되고, 내보내기 폴더에는 _publish(이 파이썬 프로세스)만 쓴다.
+        대신 중간 파일은 앱 캐시가 있는 드라이브의 공간을 쓴다.
+
+        정리 실패(Windows에서 백신·색인이 방금 쓴 파일을 붙잡는 WinError 32 등)는 무시한다.
+        이미 결과를 넣은 내보내기를 실패로 바꾸거나 취소를 덮지 않게 하고, 남은 폴더는
+        다음 내보내기의 _cleanup_exports(한 시간 지난 것)가 지운다.
+        """
+        root = self._export_work_root()
+        root.mkdir(parents=True, exist_ok=True)
+        return tempfile.TemporaryDirectory(
+            dir=root, prefix=".thebooth-export-", ignore_cleanup_errors=True
+        )
+
     @staticmethod
     def _cleanup_exports(folder: Path) -> None:
+        # 남은 작업 폴더(강제 종료 등)를 정리한다. 내보내기 폴더 쪽은 이전 버전이 남긴 것이다.
         try:
             for path in folder.glob(".thebooth-export-*"):
                 try:

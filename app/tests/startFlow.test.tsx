@@ -14,9 +14,12 @@ vi.mock('@/lib/runtimeContext', () => ({ useRuntime: () => ({ status: 'ready', v
 const notice = vi.hoisted(() => vi.fn())
 vi.mock('@/components/notice', () => ({ showNotice: notice }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), createApi: () => mocks.api }))
-import App from '@/App'
+import App, { EngineStatus, FOLDER_SETUP_FIRST } from '@/App'
 import { EditorContainer } from '@/features/editor/EditorContainer'
-import { StartScreen } from '@/features/start/StartScreen'
+import { StartScreen, type FolderGate } from '@/features/start/StartScreen'
+import { SettingsModal } from '@/features/prepare/SettingsModal'
+import { IconAction } from '@/features/songs/IconAction'
+import { AppIcon } from '@/components/AppIcon'
 import { ApiError } from '@/lib/api'
 import { createLeaveGuards, type LeaveDecision, type LeaveReason, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import type { ProjectHandle, ProjectStatus, RegisterProject } from '@/features/editor/projectSave'
@@ -43,6 +46,7 @@ let intervalId = 0
 function tickIntervals(): void { for (const callback of [...intervals.values()]) callback() }
 beforeEach(() => {
   intervals.clear()
+  shownStart = undefined
   notice.mockClear()
   for (const fn of Object.values(bridge)) fn.mockClear()
   mocks.api = { createProject: vi.fn(), addSong: vi.fn(), openProject: vi.fn() }
@@ -51,11 +55,28 @@ beforeEach(() => {
 })
 afterEach(() => { harness?.unmount(); harness = undefined; command = undefined; vi.unstubAllGlobals() })
 
+// 이 하네스는 자식(StartScreen)을 그리지 않는다. 실제 StartScreen처럼 알린다: 시작 화면이 사라지면 'loading'(언마운트),
+// 다시 보이면 마운트 직후 'loading'(설정 읽는 중) → 읽은 결과로 폴더가 정해져 있다고(false). 폴더 단계를 바꾸는 테스트는 그 뒤에 직접 알린다.
+let shownStart: Element | undefined
+async function reportFolders(): Promise<void> {
+  if (!harness) return
+  const found = findElement(harness.tree, (item) => item.type === StartScreen)
+  if (found && !shownStart) {
+    shownStart = found
+    const report = found.props.onFolderSetupChange as (gate: FolderGate) => void
+    report('loading'); await harness.flush()
+    report(false); await harness.flush()
+  } else if (!found && shownStart) {
+    const gone = shownStart
+    shownStart = undefined
+    ;(gone.props.onFolderSetupChange as (gate: FolderGate) => void)('loading'); await harness.flush()
+  }
+}
 async function mount(): Promise<HookHarness> {
-  harness = new HookHarness(() => App()); await harness.flush()
+  harness = new HookHarness(() => App()); await harness.flush(); await reportFolders()
   return harness
 }
-async function settle(): Promise<void> { for (let i = 0; i < 4; i += 1) await harness!.flush() }
+async function settle(): Promise<void> { for (let i = 0; i < 4; i += 1) { await harness!.flush(); await reportFolders() } }
 function start(): Element {
   const found = findElement(harness!.tree, (item) => item.type === StartScreen)
   if (!found) throw new Error('시작 화면이 없습니다.')
@@ -341,25 +362,86 @@ describe('열기 요청 대기열·실패 안내', () => {
 
 describe('환경 설정 진입', () => {
   const header = () => findElement(harness!.tree, (item) => item.type === 'header')!
-  const prepareButton = () => findElement(header(), (item) => item.props.children === '환경 설정')
-  it('헤더의 환경 설정으로 갔다가 돌아가기를 누르면 열려 있던 편집기로 돌아온다', async () => {
+  const prepareButton = () => findElement(header(), (item) => item.type === IconAction && item.props.label === '환경 설정')
+  const settings = () => findElement(harness!.tree, (item) => item.type === SettingsModal)!
+  it('헤더는 앱 아이콘·thebooth 제목·회색 부제와 톱니바퀴 버튼이고, 예전 머리글 문구는 없다', async () => {
+    await mount()
+    const html = JSON.stringify(header(), (key, value: unknown) => key === '_owner' || key === '_store' ? undefined : typeof value === 'function' ? (value as { name?: string }).name : value)
+    expect(findElement(header(), (item) => item.type === AppIcon)).toBeDefined()
+    expect(findElement(header(), (item) => item.type === 'h1')?.props.children).toBe('thebooth')
+    const subtitle = findElement(header(), (item) => item.type === 'p')!
+    expect(subtitle.props.className).toContain('text-slate-500')
+    expect(String(subtitle.props.children)).toContain('난이제TJ가')
+    expect(html).not.toContain('나만의 노래방 연습')
+    expect(prepareButton()?.props.icon).toBe('settings')
+    // 시작 화면 전체의 회색 배경을 쓰지 않는다
+    expect(String((harness!.tree as Element).props.className)).not.toContain('bg-slate-50')
+  })
+
+  it('톱니바퀴는 환경 설정 모달을 열고, 닫으면 열려 있던 편집기로 돌아온다', async () => {
     mocks.api.createProject.mockResolvedValue({ id: 'empty' })
     await mount()
-    expect(prepareButton()).toBeDefined()
+    expect(settings().props.open).toBe(false)
     command!({ type: 'new' }); await settle()
     ;(prepareButton()!.props.onClick as () => void)(); await settle()
+    expect(settings().props.open).toBe(true)
+    expect(settings().props.projectOpen).toBe(true)
     expect(findElement(harness!.tree, (item) => item.type === EditorContainer)?.props.visible).toBe(false)
-    expect(prepareButton()).toBeUndefined()
-    ;(findElement(harness!.tree, (item) => item.props.children === '돌아가기')!.props.onClick as () => void)(); await settle()
+    ;(settings().props.onClose as () => void)(); await settle()
+    expect(settings().props.open).toBe(false)
     expect(findElement(harness!.tree, (item) => item.type === EditorContainer)?.props.visible).toBe(true)
     expect(editorId()).toBe('empty')
+  })
+
+  it('편집기(만들기 모달 등)의 준비 경로와 시작 화면 안내도 같은 모달을 연다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
+    await mount()
+    ;(start().props.onPrepare as () => void)(); await settle()
+    expect(settings().props.open).toBe(true)
+    expect(settings().props.projectOpen).toBe(false)
+    ;(settings().props.onClose as () => void)(); await settle()
+    command!({ type: 'new' }); await settle()
+    ;(findElement(harness!.tree, (item) => item.type === EditorContainer)!.props.onPrepare as () => void)(); await settle()
+    expect(settings().props.open).toBe(true)
   })
 
   it('처리 엔진이 없을 때 안내 옆에도 환경 설정 버튼이 있다', async () => {
     mocks.sidecar = { status: 'failed', message: '오류', stderrTail: [] }
     await mount()
     const main = findElement(harness!.tree, (item) => item.type === 'main')!
-    expect(findElement(main, (item) => item.props.children === '환경 설정')).toBeDefined()
+    ;(findElement(main, (item) => item.props.children === '환경 설정')!.props.onClick as () => void)(); await settle()
+    expect(settings().props.open).toBe(true)
+  })
+})
+
+describe('폴더 정하기 단계 동안 막기', () => {
+  const header = () => findElement(harness!.tree, (item) => item.type === 'header')!
+  const gear = () => findElement(header(), (item) => item.type === IconAction && item.props.label === '환경 설정')
+  const settings = () => findElement(harness!.tree, (item) => item.type === SettingsModal)!
+  async function enterSetup(): Promise<void> {
+    await mount()
+    ;(start().props.onFolderSetupChange as (gate: FolderGate) => void)('setup'); await settle()
+  }
+  it('톱니바퀴를 숨기고, 환경 설정 링크·메뉴 새로 만들기·열기·끌어다 놓기는 안내만 한다', async () => {
+    await enterSetup()
+    expect(gear()).toBeUndefined()
+    ;(start().props.onPrepare as () => void)(); await settle()
+    expect(settings().props.open).toBe(false)
+    command!({ type: 'new' }); command!({ type: 'open' }); await settle()
+    ;(findElement(harness!.tree, (item) => item.type === 'main')!.props.onDrop as (event: object) => void)({ preventDefault: () => {}, dataTransfer: { files: [{ name: '새 노래.mp3' }] } }); await settle()
+    expect(mocks.api.createProject).not.toHaveBeenCalled()
+    expect(mocks.api.addSong).not.toHaveBeenCalled()
+    expect(bridge.openProjectDialog).not.toHaveBeenCalled()
+    expect(notice.mock.calls.filter(([text]) => text === FOLDER_SETUP_FIRST)).toHaveLength(4)
+  })
+  it('Finder 열기 요청은 보관했다가 폴더를 정하면 연다', async () => {
+    mocks.api.openProject.mockResolvedValue(opened)
+    await enterSetup()
+    command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
+    expect(mocks.api.openProject).not.toHaveBeenCalled()
+    ;(start().props.onFolderSetupChange as (gate: FolderGate) => void)(false); await settle()
+    expect(gear()).toBeDefined()
+    expect(mocks.api.openProject).toHaveBeenCalledWith('/finder/a.booth', {})
   })
 })
 
@@ -451,19 +533,22 @@ describe('r3: 다시 마운트·오류 정리·막힘 안내·탭 복귀·엔진
     error.mockRestore()
   })
 
-  it('환경 설정 화면에서 떠나기를 취소하면 환경 설정 화면으로 돌아간다', async () => {
+  it('환경 설정 모달에서 떠나기를 취소하면 모달을 다시 연다', async () => {
     mocks.api.createProject.mockResolvedValue({ id: 'empty' })
     await mount()
     command!({ type: 'new' }); await settle()
     let answer!: (value: LeaveDecision) => void
     register()({ ask: () => new Promise((resolve) => { answer = resolve }) })
-    ;(findElement(findElement(harness!.tree, (item) => item.type === 'header')!, (item) => item.props.children === '환경 설정')!.props.onClick as () => void)(); await settle()
+    ;(findElement(findElement(harness!.tree, (item) => item.type === 'header')!, (item) => item.props.label === '환경 설정')!.props.onClick as () => void)(); await settle()
+    const settings = () => findElement(harness!.tree, (item) => item.type === SettingsModal)!
     expect(container()!.props.visible).toBe(false)
     command!({ type: 'close' }); await settle()
-    // 확인 창이 보이게 편집기로 돌아와 있다.
+    // 확인 창이 보이게 모달을 닫고 편집기로 돌아와 있다.
     expect(container()!.props.visible).toBe(true)
+    expect(settings().props.open).toBe(false)
     answer(false); await settle()
     expect(container()!.props.visible).toBe(false)
+    expect(settings().props.open).toBe(true)
     expect(editorId()).toBe('empty')
   })
 
@@ -809,7 +894,7 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     await mount()
     command!({ type: 'new' }); await settle()
     register()({ ask: async () => { throw new Error('확인 실패') } })
-    ;(findElement(findElement(harness!.tree, (item) => item.type === 'header')!, (item) => item.props.children === '환경 설정')!.props.onClick as () => void)(); await settle()
+    ;(findElement(findElement(harness!.tree, (item) => item.type === 'header')!, (item) => item.props.label === '환경 설정')!.props.onClick as () => void)(); await settle()
     command!({ type: 'close' }); await settle()
     expect(log).toHaveBeenCalledWith('[project] 떠나기 확인 실패', expect.any(Error))
     expect(editorId()).toBe('first')
@@ -855,7 +940,7 @@ describe('T4: 이전 곡 옮기기·입력란 반영 대기', () => {
     expect(bridge.openProjectDialog).not.toHaveBeenCalled()
     ;(findElement(harness!.tree, (item) => item.type === 'main')!.props.onDrop as (event: object) => void)({ preventDefault: () => {}, dataTransfer: { files: [{ name: '곡.wav' }] } }); await settle()
     expect(mocks.api.addSong).not.toHaveBeenCalled()
-    ;(findElement(findElement(harness!.tree, (item) => item.type === 'header')!, (item) => item.props.children === '환경 설정')!.props.onClick as () => void)(); await settle()
+    ;(findElement(findElement(harness!.tree, (item) => item.type === 'header')!, (item) => item.props.label === '환경 설정')!.props.onClick as () => void)(); await settle()
     expect(findElement(harness!.tree, (item) => item.type === StartScreen)).toBeDefined()
     expect(notice.mock.calls.filter((call) => call[0] === MIGRATING)).toHaveLength(5)
     command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
@@ -922,5 +1007,29 @@ describe('T4: 이전 곡 옮기기·입력란 반영 대기', () => {
     expect(bridge.proceedClose).not.toHaveBeenCalled()
     command!({ type: 'close' }); await settle()
     expect(editorId()).toBe('first')
+  })
+})
+
+describe('처리 엔진 상태: 오류일 때만 알린다', () => {
+  async function render(): Promise<HookHarness> {
+    harness = new HookHarness(() => EngineStatus({ canRebuild: false })); await settle()
+    return harness
+  }
+  it('준비되면 "처리 엔진 준비됨 · 버전" 라벨 없이 아무것도 보이지 않는다', async () => {
+    mocks.api.health = vi.fn(async () => ({ ok: true, version: '0.1.0' }))
+    await render()
+    expect(mocks.api.health).toHaveBeenCalledOnce()
+    expect(harness!.tree).toBeNull()
+  })
+  it('연결 확인이 실패하거나 처리 엔진이 멈추면 오류로 알린다', async () => {
+    mocks.api.health = vi.fn(async () => { throw new ApiError(500, '연결 실패') })
+    await render()
+    expect((harness!.tree as Element).props.role).toBe('alert')
+    expect((harness!.tree as Element).props.children).toBe('연결 실패')
+    harness!.unmount()
+    mocks.sidecar = { status: 'failed', message: '시작하지 못했습니다.', stderrTail: [] }
+    await render()
+    expect((harness!.tree as Element).props.role).toBe('alert')
+    expect(findElement(harness!.tree, (item) => item.props.children === '다시 시작')).toBeDefined()
   })
 })

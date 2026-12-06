@@ -35,4 +35,12 @@ describe('삭제와 선택 취소 아이콘 버튼', () => {
     expect(html.match(/aria-describedby=/g)).toHaveLength(1)
     expect(html.match(/<button\b[^>]*>/)?.[0]).toContain('aria-hidden="true"')
   })
+  it('ariaLabel이 있으면 접근 가능한 이름만 길게 바꾸고 툴팁은 짧은 이름을 유지한다', () => {
+    const html = renderToStaticMarkup(<IconAction label="삭제" ariaLabel="htdemucs 삭제" icon="trash" danger onClick={vi.fn()} />)
+    expect(html).toContain('aria-label="htdemucs 삭제"')
+    expect(html).not.toContain('aria-label="삭제"')
+    expect(html.match(/htdemucs/g)).toHaveLength(1)
+    const explained = renderToStaticMarkup(<IconAction label="삭제" ariaLabel="htdemucs 삭제" icon="trash" disabled reason="작업 중" onClick={vi.fn()} />)
+    expect(explained.match(/<span\b[^>]*tabindex="0"[^>]*>/)?.[0]).toContain('aria-label="htdemucs 삭제"')
+  })
 })

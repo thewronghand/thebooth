@@ -78,10 +78,13 @@ export function committedBoxOpacity(draft: string, previous: number): number {
   return Number.isFinite(value) ? Math.max(10, Math.min(100, Math.round(value))) : previous
 }
 
-export function mp4Reason(song: SongSummary, models: Model[] | null, requireLyrics = true): string | null {
-  if (requireLyrics && (!song.has_lyrics || song.status.alignment !== 'ready')) return 'MP4는 가사를 추가하고 만들기를 마쳐야 합니다.'
-  if (!models) return '처리 도구 상태를 확인하는 중입니다.'
-  if (!models.some((model) => model.arch === 'ffmpeg' && model.installed && model.supported)) return 'MP4를 사용하려면 준비 화면에서 ffmpeg를 받아 주세요.'
+/** MP4를 쓸 수 없는 이유. settings가 true면 환경 설정에서 해결한다(ffmpeg 미설치) — 화면이 [환경 설정] 링크를 붙인다. */
+export interface Mp4Problem { message: string; settings: boolean }
+
+export function mp4Problem(song: SongSummary, models: Model[] | null, requireLyrics = true): Mp4Problem | null {
+  if (requireLyrics && (!song.has_lyrics || song.status.alignment !== 'ready')) return { message: 'MP4는 가사를 추가하고 만들기를 마쳐야 합니다.', settings: false }
+  if (!models) return { message: '처리 도구 상태를 확인하는 중입니다.', settings: false }
+  if (!models.some((model) => model.arch === 'ffmpeg' && model.installed && model.supported)) return { message: 'MP4를 사용하려면 환경 설정에서 ffmpeg를 받아 주세요.', settings: true }
   return null
 }
 
@@ -101,8 +104,8 @@ export function exportProblem(song: SongSummary, form: ExportSettings, models: M
   if (form.guide && song.status.notes !== 'ready') return '가이드에 필요한 음표를 먼저 만들어 주세요.'
   if (!form.formats.length) return '내보낼 형식을 선택해 주세요.'
   if (form.formats.includes('mp4')) {
-    const reason = mp4Reason(song, models, form.lyrics !== false)
-    if (reason) return reason
+    const reason = mp4Problem(song, models, form.lyrics !== false)
+    if (reason) return reason.message
     if (hasSongDetails(song)) {
       if (form.background === 'source' && !song.source?.video) return '원본 영상 배경은 영상 원본 곡에서만 선택할 수 있습니다.'
       if (selectedBackground(form, song) === 'image' && !song.background) return '배경 이미지를 먼저 선택해 주세요.'

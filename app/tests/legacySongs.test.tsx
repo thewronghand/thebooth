@@ -2,6 +2,9 @@ import { Modal } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError, type Api, type LegacySong } from '@/lib/api'
+import { FOLDER_MISSING, WRITE_BLOCKED_WINDOWS, type FolderCheck, type PrepareFolderResult } from '@shared/writeAccess'
+import { WriteHelpView } from '@/components/WriteHelpView'
+import type { WriteHelp } from '@/lib/folderCheck'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -11,28 +14,33 @@ const first: LegacySong = { id: 'a', title: '첫 곡', artist: '가수 A', added
 const second: LegacySong = { ...first, id: 'b', title: '둘째 곡', artist: null, added_at: null }
 const third: LegacySong = { ...first, id: 'c', title: '셋째 곡', artist: '가수 C' }
 const bridge = {
+  platform: 'win32',
+  probeFolder: vi.fn(async (): Promise<FolderCheck> => ({ ok: true })),
+  getFolderSettings: vi.fn(async () => ({ appExecutable: 'C:\\Programs\\thebooth\\thebooth.exe' })),
   defaultProjectFolder: vi.fn(async () => '/docs/thebooth'),
-  prepareProjectFolder: vi.fn(async (path: string) => path),
+  prepareProjectFolder: vi.fn(async (path: string): Promise<PrepareFolderResult> => ({ ok: true, path })),
   openFolder: vi.fn(async (): Promise<string | null> => '/picked'),
   trashSong: vi.fn(async () => {}),
   addRecentProject: vi.fn(async () => {})
 }
 let harness: HookHarness | undefined
 let legacy: LegacySong[]
-let api: { legacySongs: ReturnType<typeof vi.fn>; migrateSong: ReturnType<typeof vi.fn>; deleteSong: ReturnType<typeof vi.fn> }
+let api: { legacySongs: ReturnType<typeof vi.fn>; migrateSong: ReturnType<typeof vi.fn>; deleteSong: ReturnType<typeof vi.fn>; probeFolder: ReturnType<typeof vi.fn> }
 const props = { busy: false, deferred: false, onDefer: vi.fn(), onOpenSong: vi.fn(), onMigratingChange: vi.fn(), onMigrated: vi.fn() }
 
 beforeEach(() => {
-  for (const fn of Object.values(bridge)) fn.mockClear()
+  for (const fn of Object.values(bridge)) if (typeof fn === 'function') fn.mockClear()
+  bridge.probeFolder.mockImplementation(async () => ({ ok: true }))
   bridge.defaultProjectFolder.mockImplementation(async () => '/docs/thebooth')
-  bridge.prepareProjectFolder.mockImplementation(async (path: string) => path)
+  bridge.prepareProjectFolder.mockImplementation(async (path: string) => ({ ok: true, path }))
   for (const fn of [props.onDefer, props.onOpenSong, props.onMigratingChange, props.onMigrated]) fn.mockClear()
   props.busy = false; props.deferred = false
   legacy = [first, second, third]
   api = {
     legacySongs: vi.fn(async () => legacy),
     migrateSong: vi.fn(async (id: string, directory: string) => { legacy = legacy.filter((song) => song.id !== id); return { path: `${directory}/${id}.booth` } }),
-    deleteSong: vi.fn(async (id: string) => { legacy = legacy.filter((song) => song.id !== id); return { deleted_path: `/trash/${id}` } })
+    deleteSong: vi.fn(async (id: string) => { legacy = legacy.filter((song) => song.id !== id); return { deleted_path: `/trash/${id}` } }),
+    probeFolder: vi.fn(async () => ({ ok: true, executable: 'C:\\runtime\\python.exe' }))
   }
   vi.stubGlobal('window', { thebooth: bridge })
 })
@@ -228,4 +236,78 @@ it('App이 바쁘면(열기·만들기 중) 묶음의 버튼을 막는다', asyn
   expect(button('모두 옮기기').props.disabled).toBe(true)
   click('모두 옮기기'); await settle()
   expect(api.migrateSong).not.toHaveBeenCalled()
+})
+
+const blockedError = () => new ApiError(400, WRITE_BLOCKED_WINDOWS, [], { error: WRITE_BLOCKED_WINDOWS, code: 'write_blocked', executable: 'C:\\runtime\\cpython-3.12\\python.exe' })
+function helpElement(): Element | undefined { return findElement(harness!.tree, (item) => item.type === WriteHelpView) }
+function alertText(): string {
+  const help = helpElement()
+  return help ? `${(help.props.help as WriteHelp).message}${text(help.props.children as ReactNode)}` : ''
+}
+
+it('위치 바꾸기로 고른 폴더는 메인·사이드카 쓰기 확인을 통과해야 바뀌고, 막히면 안내와 허용할 실행 파일 두 개를 보인다', async () => {
+  await mount()
+  api.probeFolder.mockRejectedValueOnce(blockedError())
+  click('위치 바꾸기'); await settle()
+  expect(bridge.probeFolder).toHaveBeenCalledWith('/picked', {})
+  expect(api.probeFolder).toHaveBeenCalledWith('/picked')
+  expect(text(harness!.tree)).toContain('저장 위치: /docs/thebooth')
+  expect(alertText()).toContain(WRITE_BLOCKED_WINDOWS)
+  expect((helpElement()!.props.help as WriteHelp).executables).toEqual(['C:\\Programs\\thebooth\\thebooth.exe', 'C:\\runtime\\cpython-3.12\\python.exe'])
+  // 메인 쪽이 막히면 사이드카는 묻지 않는다.
+  api.probeFolder.mockClear()
+  bridge.probeFolder.mockResolvedValueOnce({ ok: false, kind: 'write_blocked', message: WRITE_BLOCKED_WINDOWS })
+  click('위치 바꾸기'); await settle()
+  expect(api.probeFolder).not.toHaveBeenCalled()
+  expect(text(harness!.tree)).toContain('저장 위치: /docs/thebooth')
+  // 통과하면 바뀌고 안내가 사라진다.
+  click('위치 바꾸기'); await settle()
+  expect(text(harness!.tree)).toContain('저장 위치: /picked')
+  expect(helpElement()).toBeUndefined()
+})
+
+it('옮기다 쓰기 차단(write_blocked)이 나면 남은 곡을 시도하지 않고 멈춘 뒤 안내와 위치 바꾸기를 보인다', async () => {
+  api.migrateSong.mockRejectedValueOnce(blockedError())
+  await mount()
+  click('옮기기'); await settle()
+  expect(api.migrateSong.mock.calls.map((call) => call[0])).toEqual(['a'])
+  expect(alertText()).toContain(WRITE_BLOCKED_WINDOWS)
+  expect(alertText()).toContain('다른 위치를 골라 다시 옮겨 주세요.')
+  expect(text(findElement(harness!.tree, (item) => item.props.role === 'status'))).toContain('0곡을 프로젝트 파일로 옮겼어요. 저장 위치에 쓸 수 없어 나머지는 옮기지 않고 멈췄어요.')
+  expect(findElement(harness!.tree, (item) => item.type === 'ul' && item.props['aria-label'] === '옮기지 못한 곡')).toBeUndefined()
+  expect(props.onMigratingChange).toHaveBeenLastCalledWith(false)
+  // 안내 안의 위치 바꾸기로 다른 폴더를 고르면 안내가 사라지고 다시 옮길 수 있다.
+  click('위치 바꾸기', helpElement()!.props.children as ReactNode); await settle()
+  expect(text(harness!.tree)).toContain('저장 위치: /picked')
+  click('옮기기'); await settle()
+  expect(api.migrateSong.mock.calls.slice(1).map((call) => call[0])).toEqual(['a', 'b', 'c'])
+})
+
+it('둘째 곡 이후의 다른 실패는 지금처럼 모아서 계속하고, 그 뒤 write_blocked가 나면 거기서 멈춘다', async () => {
+  api.migrateSong
+    .mockRejectedValueOnce(new ApiError(409, '작업이 끝난 뒤에 옮길 수 있습니다.', [], { error: '작업이 끝난 뒤에 옮길 수 있습니다.' }))
+    .mockRejectedValueOnce(blockedError())
+  await mount()
+  click('옮기기'); await settle()
+  expect(api.migrateSong.mock.calls.map((call) => call[0])).toEqual(['a', 'b'])
+  expect(text(findElement(harness!.tree, (item) => item.type === 'ul' && item.props['aria-label'] === '옮기지 못한 곡'))).toBe('첫 곡: 작업이 끝난 뒤에 옮길 수 있습니다.')
+})
+
+it('기본 폴더를 만들다 쓰기 차단으로 실패하면 일반 안내 대신 쓰기 차단 안내를 보인다', async () => {
+  bridge.prepareProjectFolder.mockResolvedValueOnce({ ok: false, kind: 'write_blocked', message: WRITE_BLOCKED_WINDOWS })
+  await mount()
+  click('옮기기'); await settle()
+  expect(api.migrateSong).not.toHaveBeenCalled()
+  expect(alertText()).toContain(WRITE_BLOCKED_WINDOWS)
+  // 메인이 준 kind(write_blocked)로 차단을 알아 허용할 실행 파일(이름만, 파이썬 경로는 모름)을 함께 보인다.
+  expect((helpElement()!.props.help as WriteHelp).executables).toEqual(['C:\\Programs\\thebooth\\thebooth.exe', 'python.exe (thebooth 런타임)'])
+  expect(text(harness!.tree)).not.toContain('저장 위치를 준비하지 못했습니다')
+})
+
+it('기본 폴더가 없다는 결과(missing)는 메인 문구를 위치 바꾸기와 함께 보이고 옮기지 않는다', async () => {
+  bridge.prepareProjectFolder.mockResolvedValueOnce({ ok: false, kind: 'missing', message: FOLDER_MISSING })
+  await mount()
+  click('옮기기'); await settle()
+  expect(api.migrateSong).not.toHaveBeenCalled()
+  expect(helpElement()!.props.help).toEqual({ message: FOLDER_MISSING, executables: [] })
 })

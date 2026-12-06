@@ -1,16 +1,15 @@
 import type { RuntimeState, SidecarState } from '@shared/ipc'
 
-export type Tab = 'prepare' | 'songs'
-export const INITIAL_TAB: Tab = 'songs'
-
-export function appView(runtime: RuntimeState, tab: Tab) {
+/**
+ * 실행 환경이 준비되지 않았으면(첫 실행 구성·재구성·실패) 실행 환경 준비 화면만 보인다 — 처리 엔진이 없어
+ * 모달로 대신할 수 없는 필수 흐름이다. 준비되면 시작 화면(또는 편집기)을 보이고, 환경 설정은 모달로 연다.
+ */
+export function appView(runtime: RuntimeState) {
   const ready = runtime.status === 'ready'
-  const prepare = tab === 'prepare' || !ready
   return {
-    showRuntime: prepare,
+    showRuntime: !ready,
     showEngine: ready,
-    showPrepare: prepare && ready,
-    showSongs: !prepare && ready
+    showSongs: ready
   }
 }
 

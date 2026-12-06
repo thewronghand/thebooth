@@ -107,6 +107,8 @@ def test_guide_off_matches_original_mr(
 
 
 def test_guide_off_does_not_import_pitch_modules_in_fresh_process(tmp_path: Path) -> None:
+    from tests.test_server import isolated_env  # 순환 import를 피해 여기서 가져온다
+
     song = _song(tmp_path)
     code = """
 import sys
@@ -130,6 +132,7 @@ assert not ({"thebooth.pitch", "thebooth.melody", "torchfcpe"} & sys.modules.key
 """
     result = subprocess.run(
         [sys.executable, "-c", code, str(tmp_path), str(song)],
+        env=isolated_env(tmp_path / "env"),
         capture_output=True,
         text=True,
         check=False,

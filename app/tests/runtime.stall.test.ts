@@ -157,4 +157,35 @@ describe('실행 환경 설치 정지 감지', () => {
       await rm(temporary, { recursive: true, force: true })
     }
   })
+
+  it('환경 설정에서 고른 실행 환경은 구성 전에 기록하고 한 번만 쓴다', async () => {
+    const temporary = await mkdtemp(join(tmpdir(), 'thebooth-runtime-choice-'))
+    const resources = join(temporary, 'resources')
+    await cp(resolve('tests/fixtures/runtime_project'), join(resources, 'python'), { recursive: true })
+    const child = new FakeUv()
+    vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcessWithoutNullStreams)
+    vi.mocked(killTree).mockImplementation(async () => { child.emit('close', null) })
+    let installed: () => void = () => {}
+    const installing = new Promise<void>((resolveInstalling) => { installed = resolveInstalling })
+    const manager = new RuntimeManager({
+      platform: process.platform, data: join(temporary, 'data'), cache: join(temporary, 'cache'), resources,
+      uvPath: 'fake-uv', env: { HOME: temporary },
+      onState: (state) => { if (state.status === 'syncing' && state.stage === 'installing') installed() }
+    })
+    const choice = join(manager.paths.root, 'variant-choice.json')
+    manager.chooseVariant('default')
+    manager.chooseVariant('cpu')
+    const operation = manager.start(true)
+    try {
+      await installing
+      expect(JSON.parse(await readFile(choice, 'utf8'))).toEqual({ format: 1, variant: 'cpu' })
+      // macOS 기본(default)은 고를 것이 없어 기록을 지우거나 바꾸지 않는다
+      manager.chooseVariant('default')
+      expect(JSON.parse(await readFile(choice, 'utf8'))).toEqual({ format: 1, variant: 'cpu' })
+    } finally {
+      await manager.cancel()
+      await operation
+      await rm(temporary, { recursive: true, force: true })
+    }
+  })
 })

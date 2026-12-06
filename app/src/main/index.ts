@@ -2,10 +2,13 @@ import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
-import { NOT_BOOTH_FILE_MESSAGE, type CloseReason, type ProjectCommand, type RuntimeState, type SidecarState } from '@shared/ipc'
+import { NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState } from '@shared/ipc'
+import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
 import { appMenuTemplate } from './appMenu'
+import { isFolderSettingsPatch, readFolderSettings, writeFolderSettings } from './appSettings'
 import { CloseGuard } from './closeGuard'
-import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv } from './dataPaths'
+import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv, writeFailureLogPath } from './dataPaths'
+import { externalUrl } from './externalUrl'
 import { isOpenFileOptions } from './fileOptions'
 import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
 import { songBackground } from './songBackground'
@@ -13,7 +16,9 @@ import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from '.
 import { RuntimeManager } from './runtime'
 import { packagedSidecarLaunch } from './runtimeConfig'
 import { SidecarManager } from './sidecar'
+import { activeJobsRefusal } from './sidecarJobs'
 import { rendererOrigin } from './sidecarUtils'
+import { classifyCreateFailure, logWriteFailure, probeFolder } from './writeProbe'
 
 app.setName('thebooth')
 app.setPath('userData', electronDataPath(process.platform, process.env, app.getPath('home')))
@@ -24,6 +29,8 @@ let sidecar: SidecarManager | undefined
 let stoppingSidecar: Promise<void> | undefined
 let runtime: RuntimeManager | undefined
 let runtimeOperation: Promise<void> | undefined
+/** runtime:reconfigure를 처리하는 중인지(재진입 거부). */
+let reconfiguring = false
 let rendererUrl: string | undefined
 let quitStarted = false
 let cleanupFinished = false
@@ -103,21 +110,63 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-/** 프로젝트 파일 기본 폴더 문서/thebooth(있는지는 따지지 않는다). */
+/** 프로젝트 파일 기본 폴더 문서/thebooth(있는지는 따지지 않는다). 첫 실행 폴더 설정의 제안값이다. */
 function projectHomeFolder(): string {
   return join(app.getPath('documents'), 'thebooth')
 }
 
-/** 저장 대화상자 기본 폴더: 문서/thebooth가 있으면 거기, 없으면 문서 폴더(만들지 않는다). */
-async function defaultProjectFolder(): Promise<string> {
-  const documents = app.getPath('documents')
-  const folder = projectHomeFolder()
+/** 내보내기 폴더 제안값 문서/thebooth/내보내기(.booth와 섞이지 않게 하위 폴더). */
+function exportHomeFolder(): string {
+  return join(projectHomeFolder(), '내보내기')
+}
+
+function settingsFile(): string {
+  return join(app.getPath('userData'), 'settings.json')
+}
+
+function writeLogPath(): string {
+  return writeFailureLogPath(process.platform, process.env, app.getPath('home'))
+}
+
+async function isDirectory(path: string): Promise<boolean> {
   try {
-    if ((await stat(folder)).isDirectory()) return folder
+    return (await stat(path)).isDirectory()
   } catch {
-    // 없으면 문서 폴더를 쓴다.
+    return false
   }
-  return documents
+}
+
+let settingsWrite: Promise<void> = Promise.resolve()
+
+/** 설정 읽기-합치기-쓰기를 한 줄로 세운다(동시에 바꿔도 서로 덮어쓰지 않게). */
+function updateFolderSettings(patch: Partial<FolderSettings>): Promise<void> {
+  const next = settingsWrite.then(async () => {
+    await writeFolderSettings(settingsFile(), { ...await readFolderSettings(settingsFile()), ...patch })
+  })
+  settingsWrite = next.catch(() => {})
+  return next
+}
+
+async function folderSettingsState(): Promise<FolderSettingsState> {
+  return {
+    ...await readFolderSettings(settingsFile()),
+    suggested: { projectFolder: projectHomeFolder(), exportFolder: exportHomeFolder() },
+    appExecutable: process.execPath,
+    logPath: writeLogPath()
+  }
+}
+
+/** 설정한 프로젝트 폴더. 정하지 않았으면 문서/thebooth(있는지는 따지지 않는다). */
+async function projectFolder(): Promise<string> {
+  return (await readFolderSettings(settingsFile())).projectFolder ?? projectHomeFolder()
+}
+
+/** 저장 대화상자 기본 폴더: 설정한 프로젝트 폴더가 있으면 거기, 아니면 문서/thebooth, 그것도 없으면 문서 폴더(만들지 않는다). */
+async function defaultProjectFolder(): Promise<string> {
+  const configured = (await readFolderSettings(settingsFile())).projectFolder
+  if (configured && await isDirectory(configured)) return configured
+  const folder = projectHomeFolder()
+  return await isDirectory(folder) ? folder : app.getPath('documents')
 }
 
 function assertRenderer(event: IpcMainInvokeEvent): void {
@@ -138,12 +187,22 @@ function registerIpc(): void {
     assertRenderer(event)
     return runtime?.getState() ?? { status: 'ready', variant: 'development' }
   })
-  ipcMain.handle('runtime:retry', async (event): Promise<void> => {
+  // 실행 환경 준비 화면(RuntimePanel)의 [다시 시도]. 실패·취소 상태에서 실행 환경을 다시 고르면(variant) 그 값으로 기록하고 구성한다
+  // — 환경 설정에서 고른 값이 실패해도 여기서 바꿀 수 있어야 같은 선택만 반복하며 갇히지 않는다.
+  ipcMain.handle('runtime:retry', async (event, variant?: unknown): Promise<void> => {
     assertRenderer(event)
+    const choices: readonly unknown[] = runtimeVariantChoices(process.platform)
+    if (variant !== undefined && !choices.includes(variant)) throw new Error('지원하지 않는 실행 환경입니다.')
     if (quitStarted || !runtime) return
     if (runtimeOperation) await runtimeOperation
     if (quitStarted) return
-    if (runtime.getState().status !== 'ready') await startRuntime()
+    // 이미 준비됐으면 지금 상태를 다시 보낸다 — 렌더러가 상태 읽기(runtime:get)에 실패해 'failed'로 멈춰 있어도 회복하게.
+    if (runtime.getState().status === 'ready') {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('runtime:state', runtime.getState())
+      return
+    }
+    if (variant !== undefined) runtime.chooseVariant(variant as RuntimeVariant)
+    await startRuntime()
   })
   ipcMain.handle('runtime:cancel', async (event): Promise<void> => {
     assertRenderer(event)
@@ -153,27 +212,37 @@ function registerIpc(): void {
     assertRenderer(event)
     if (runtimeOperation) await runtimeOperation
     if (quitStarted) return
-    const previous = sidecar
-    const status = previous?.getState().status
-    if (!runtime || runtime.getState().status !== 'ready' || !previous || (status !== 'failed' && status !== 'exited')) {
+    const status = sidecar?.getState().status
+    if (!runtime || runtime.getState().status !== 'ready' || !sidecar || (status !== 'failed' && status !== 'exited')) {
       throw new Error('실행 환경을 다시 구성할 수 없습니다.')
     }
-    sidecar = undefined
-    sidecarStateChanged({ status: 'starting' })
-    const stopping = previous.stop()
-    stoppingSidecar = stopping
+    await rebuildWithSidecarStopped()
+  })
+  // 환경 설정의 [적용]: 고른 실행 환경으로 다시 구성한다. 처리 엔진이 살아 있어도 멈추고 진행한다
+  // (진행 중인 작업이 없는지는 렌더러가 먼저 확인하고, 여기서 처리 엔진 /jobs로 한 번 더 확인한다).
+  // 거부 이유(작업 진행 중·확인 실패·이미 진행 중)는 결과로 돌려주고, 잘못된 요청·준비 안 됨은 오류로 낸다.
+  ipcMain.handle('runtime:reconfigure', async (event, variant: unknown): Promise<RuntimeReconfigureResult> => {
+    assertRenderer(event)
+    const choices: readonly unknown[] = runtimeVariantChoices(process.platform)
+    if (!choices.includes(variant)) throw new Error('지원하지 않는 실행 환경입니다.')
+    // 작업 확인(최대 5초) 동안 두 번째 요청이 들어와 이전 처리 엔진이 멈추기 전에 재구성을 시작하지 않도록 동기로 잠근다.
+    if (reconfiguring) return { ok: false, reason: 'in-progress' }
+    reconfiguring = true
     try {
-      await stopping
-    } catch (error) {
-      if (!quitStarted) {
-        sidecar = previous
-        sidecarStateChanged(previous.getState())
-      }
-      throw error
+      if (runtimeOperation) await runtimeOperation
+      // 종료 중이면 아무것도 하지 않는다. ok: true는 '거부 안 함'(RuntimeReconfigureResult 주석) — 창이 닫히는 중이라 안내할 곳이 없다.
+      if (quitStarted) return { ok: true }
+      const manager = runtime
+      if (!manager || manager.getState().status !== 'ready') throw new Error('실행 환경을 다시 구성할 수 없습니다.')
+      const refusal = await activeJobsRefusal(sidecar?.getState())
+      if (refusal) return { ok: false, reason: refusal }
+      if (quitStarted) return { ok: true }
+      // 선택은 처리 엔진을 멈춘 뒤에만 넘긴다 — 멈추기에 실패하면 고른 값이 다음 구성에 남지 않는다.
+      await rebuildWithSidecarStopped(() => manager.chooseVariant(variant as RuntimeVariant))
+      return { ok: true }
     } finally {
-      if (stoppingSidecar === stopping) stoppingSidecar = undefined
+      reconfiguring = false
     }
-    if (!quitStarted) await startRuntime(true)
   })
   ipcMain.handle('sidecar:get', (event): SidecarState => {
     assertRenderer(event)
@@ -202,6 +271,12 @@ function registerIpc(): void {
     const [info, actualPath, actualFolder] = await Promise.all([lstat(path), realpath(path), realpath(dirname(path))])
     if (!info.isFile() || info.isSymbolicLink() || dirname(actualPath) !== actualFolder) throw new Error('정렬 기록 경로가 올바르지 않습니다.')
     shell.showItemInFolder(actualPath)
+  })
+  ipcMain.handle('shell:open-external', async (event, value: unknown): Promise<void> => {
+    assertRenderer(event)
+    const url = externalUrl(value)
+    if (!url) throw new Error('https 주소만 열 수 있습니다.')
+    await shell.openExternal(url)
   })
   ipcMain.handle('folder:open', async (event): Promise<string | null> => {
     assertRenderer(event)
@@ -247,24 +322,48 @@ function registerIpc(): void {
     }
     return path
   })
-  ipcMain.handle('project:default-folder', (event): string => {
+  ipcMain.handle('project:default-folder', async (event): Promise<string> => {
     assertRenderer(event)
-    return projectHomeFolder()
+    return projectFolder()
+  })
+  ipcMain.handle('folders:get', async (event): Promise<FolderSettingsState> => {
+    assertRenderer(event)
+    return folderSettingsState()
+  })
+  ipcMain.handle('folders:set', async (event, patch: unknown): Promise<FolderSettingsState> => {
+    assertRenderer(event)
+    if (!isFolderSettingsPatch(patch)) throw new Error('폴더 설정이 올바르지 않습니다.')
+    for (const path of Object.values(patch)) {
+      if (!path || !await isDirectory(path)) throw new Error('폴더가 없습니다.')
+    }
+    await updateFolderSettings(patch)
+    return folderSettingsState()
+  })
+  // 폴더를 고를 때마다 렌더러가 부른다(사이드카 /fs/probe와 함께). 폴더 만들기는 제안한 기본 폴더에만 한다
+  // (렌더러가 넘긴 임의 경로에 폴더를 만들지 않게).
+  ipcMain.handle('folder:probe', async (event, path: unknown, options: unknown): Promise<FolderCheck> => {
+    assertRenderer(event)
+    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('폴더 절대 경로가 필요합니다.')
+    const wantsCreate = typeof options === 'object' && options !== null && 'create' in options && options.create === true
+    const create = wantsCreate && [projectHomeFolder(), exportHomeFolder()].some((folder) => resolve(folder) === resolve(path))
+    return probeFolder(path, process.platform, { create, onFailure: (error) => void logWriteFailure(writeLogPath(), 'probe', path, error) })
   })
   // 이전 곡 옮기기 직전: 기본 폴더(문서/thebooth)만 없으면 만든다. 사용자가 고른 폴더는 대화상자로 고른 이미 있는 폴더라
   // 만들지 않고 폴더인지 확인만 한다(렌더러가 넘긴 임의 경로에 폴더를 만들지 않게).
-  ipcMain.handle('project:prepare-folder', async (event, path: unknown): Promise<string> => {
+  // 실패(폴더 없음·만들기 막힘)는 예외 대신 분류한 결과로 돌려준다. IPC 오류는 문자열만 건너가 렌더러가 코드를 알 수 없어서.
+  ipcMain.handle('project:prepare-folder', async (event, path: unknown): Promise<PrepareFolderResult> => {
     assertRenderer(event)
     if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('폴더 절대 경로가 필요합니다.')
-    if (resolve(path) === resolve(projectHomeFolder())) await mkdir(path, { recursive: true })
-    let info: Awaited<ReturnType<typeof stat>>
-    try {
-      info = await stat(path)
-    } catch {
-      throw new Error('저장할 폴더가 없습니다.')
+    if (resolve(path) === resolve(projectHomeFolder())) {
+      try {
+        await mkdir(path, { recursive: true })
+      } catch (error) {
+        void logWriteFailure(writeLogPath(), 'migrate-prepare', path, error)
+        return classifyCreateFailure(error, path, process.platform)
+      }
     }
-    if (!info.isDirectory()) throw new Error('저장할 폴더가 없습니다.')
-    return path
+    if (!await isDirectory(path)) return { ok: false, kind: 'missing', message: FOLDER_MISSING }
+    return { ok: true, path }
   })
   // 이전 곡을 옮기는 중인지. 그동안 창 닫기·앱 종료를 가로챈다(closeGuard busy). 창 제목에는 영향이 없다.
   ipcMain.handle('app:migrating', (event, running: unknown): void => {
@@ -309,6 +408,35 @@ function registerIpc(): void {
 
 function sidecarStateChanged(state: SidecarState): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('sidecar:state', state)
+}
+
+/**
+ * 처리 엔진을 멈춘 뒤 실행 환경을 강제로 다시 구성하고 처리 엔진을 새로 띄운다(runtime:rebuild·runtime:reconfigure 공통).
+ * 멈추기에 실패하면 이전 처리 엔진을 되돌려 놓고 오류를 낸다. 처리 엔진이 없으면 바로 구성한다.
+ * beforeStart는 멈추기에 성공한 뒤 구성 직전에만 부른다(실행 환경 선택 등).
+ */
+async function rebuildWithSidecarStopped(beforeStart?: () => void): Promise<void> {
+  const previous = sidecar
+  sidecar = undefined
+  sidecarStateChanged({ status: 'starting' })
+  if (previous) {
+    const stopping = previous.stop()
+    stoppingSidecar = stopping
+    try {
+      await stopping
+    } catch (error) {
+      if (!quitStarted) {
+        sidecar = previous
+        sidecarStateChanged(previous.getState())
+      }
+      throw error
+    } finally {
+      if (stoppingSidecar === stopping) stoppingSidecar = undefined
+    }
+  }
+  if (quitStarted) return
+  beforeStart?.()
+  await startRuntime(true)
 }
 
 function startRuntime(force = false): Promise<void> {

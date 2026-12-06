@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import errno
 import hmac
 import json
 import math
@@ -39,6 +40,7 @@ from thebooth import (
     recent,
     taste,
     timing,
+    write_access,
 )
 from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
 from thebooth.progress import Progress
@@ -119,6 +121,12 @@ class MigrateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     song_id: str
+    directory: Path
+
+
+class ProbeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     directory: Path
 
 
@@ -236,6 +244,54 @@ def _error(text: str, status: int) -> JSONResponse:
     return JSONResponse({"error": " ".join(text.splitlines())}, status_code=status)
 
 
+MODEL_FILE_IN_USE = (
+    "다른 프로그램이 모델 파일을 쓰고 있어요. 그 프로그램(백신 검사·탐색기 미리보기 등)을 닫은 뒤 "
+    "다시 시도해 주세요."
+)
+MODEL_DELETE_FAILED = "모델 파일을 지우지 못했어요. 잠시 후 다시 시도해 주세요."
+
+
+def _model_delete_error(exc: ValueError | OSError) -> JSONResponse:
+    """모델 파일 삭제(삭제·재설치) 실패 응답.
+
+    ValueError는 경로 검사 거부라 모델 id만 담긴 문구를 그대로 보인다. OSError 원문(전체 경로,
+    WinError 32 등)은 stderr에만 남기고 사용자에게는 줄인 문구를 보인다. Windows 공유 위반(32·33)과
+    사용 중(EBUSY)·권한 거부는 다른 프로그램이 파일을 잡고 있는 경우로 본다.
+    """
+    if not isinstance(exc, OSError):
+        return _error(str(exc), 400)
+    print(f"모델 파일 삭제 실패: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+    winerror = getattr(exc, "winerror", None)
+    in_use = winerror in (32, 33) or exc.errno == errno.EBUSY or isinstance(exc, PermissionError)
+    return _error(MODEL_FILE_IN_USE if in_use else MODEL_DELETE_FAILED, 409 if in_use else 400)
+
+
+SAVED_BUT_UNREADABLE = "저장은 됐지만 곡 정보를 다시 읽지 못했어요. 프로젝트를 다시 열어 주세요."
+
+
+def _write_error(action: str, directory: Path, exc: Exception) -> JSONResponse:
+    """쓰기 경로(.booth 저장·옮기기·쓰기 확인)의 실패 응답.
+
+    기록 파일에는 파일 입출력 실패(guard가 바꾼 WriteBlocked·WriteFailed, 그 밖의 OSError)만
+    원문으로 남긴다. "원곡을 찾을 수 없음" 같은 일반 ValueError는 기록하지 않는다.
+
+    권한 차단은 실제 쓰기 지점(write_access.guard)이 판정한 WriteBlocked만 본다.
+    guard 밖의 PermissionError(원본 읽기 등)까지 차단으로 보면 허용 안내가 엉뚱하게 뜬다.
+    """
+    if isinstance(exc, (write_access.WriteBlocked, write_access.WriteFailed, OSError)):
+        write_access.log_failure(action, directory, write_access.original(exc))
+    if isinstance(exc, write_access.WriteBlocked):
+        return JSONResponse(
+            {
+                "error": write_access.message(),
+                "code": write_access.CODE,
+                "executable": write_access.executable(),
+            },
+            status_code=400,
+        )
+    return _error(write_access.user_message(exc), 400)
+
+
 def _playback_response(
     path: Path, gain: float, reduction: float | None = None
 ) -> StreamingResponse:
@@ -305,6 +361,8 @@ def create_app(
     # 맛보기 작업은 곡의 편집 작업(song_jobs)과 따로 둔다 — 타이밍·화면 설정 저장을 막지 않는다.
     taste_jobs: dict[str, dict[str, str]] = {}
     proxy_jobs: dict[str, str] = {}
+    # 모델 id → 마지막 받기 작업 id. 받는 중인 모델은 지우지 않는다.
+    pull_jobs: dict[str, str] = {}
     key_preview_lock = threading.Lock()
     peak_cache = playback.PeakCache()
 
@@ -421,6 +479,30 @@ def create_app(
     def health() -> dict[str, Any]:
         return {"ok": True, "version": package_version()}
 
+    def model_busy(model_id: str) -> str | None:
+        """모델을 지우면 안 되는 이유.
+
+        그 모델을 받는 중이거나, 모델을 쓸 수 있는 작업이 남아 있으면 이유를 돌려준다.
+
+        곡 작업(만들기·내보내기·미리보기 영상·맛보기)은 어떤 모델을 쓸지 작업 안에서 정해지므로
+        종류와 상관없이 대기·실행 중인 작업이 하나라도 있으면 막는다(보수적 판정).
+        """
+
+        def active(job_id: str | None) -> bool:
+            snapshot = queue.get(job_id) if job_id is not None else None
+            return snapshot is not None and snapshot["status"] in ("queued", "running")
+
+        if active(pull_jobs.get(model_id)):
+            return "이 모델을 받는 중입니다. 받기가 끝나거나 취소한 뒤 다시 시도해 주세요."
+        song_job_ids = [*song_jobs.values(), *proxy_jobs.values()]
+        song_job_ids += [job for jobs in taste_jobs.values() for job in jobs.values()]
+        if any(active(job_id) for job_id in song_job_ids):
+            return (
+                "진행 중인 작업이 있어 지금은 모델을 지울 수 없습니다. "
+                "작업이 끝난 뒤 다시 시도해 주세요."
+            )
+        return None
+
     @app.get("/models")
     def model_list() -> list[dict[str, Any]]:
         return [
@@ -431,6 +513,8 @@ def create_app(
                 "description": spec.description,
                 "details": dataclasses.asdict(spec.details) if spec.details else None,
                 "license": spec.license,
+                "license_name": spec.license_name,
+                "license_url": spec.license_url,
                 "size": spec.total_size,
                 "installed": models.is_installed(spec, model_dir),
                 "supported": models.supports_platform(spec),
@@ -439,17 +523,51 @@ def create_app(
         ]
 
     @app.post("/models/{model_id}/pull", status_code=202)
-    def pull(model_id: str) -> Any:
+    def pull(model_id: str, force: bool = False) -> Any:
+        """모델을 받는다. force면 manifest가 아는 기존 파일을 지우고 다시 받는다(재설치)."""
         try:
             spec = models.get_spec(model_id)
         except KeyError as exc:
             return _error(str(exc.args[0]), 404)
         if not models.supports_platform(spec):
             return _error(f"{model_id}: 이 플랫폼을 지원하지 않습니다.", 400)
-        job_id = queue.submit(
-            "pull", lambda progress: models.pull(spec, model_dir, progress=progress)
-        )
+        # 곡 작업 시작과 같은 잠금 안에서 확인·삭제·등록해 그 사이에 작업이 끼어들지 않게 한다.
+        with song_library.lock:
+            if force:
+                busy = model_busy(model_id)
+                if busy is not None:
+                    return _error(busy, 409)
+                try:
+                    models.delete_model(spec, model_dir)
+                except (ValueError, OSError) as exc:
+                    return _model_delete_error(exc)
+            job_id = queue.submit(
+                "pull", lambda progress: models.pull(spec, model_dir, progress=progress)
+            )
+            pull_jobs[model_id] = job_id
         return {"job_id": job_id}
+
+    @app.delete("/models/{model_id}")
+    def delete_model(model_id: str) -> Any:
+        """manifest가 아는 그 모델 파일만 지운다.
+
+        패키지에 들어 있는 가중치(FCPE)는 manifest에 없어 404가 된다.
+        """
+        try:
+            spec = models.get_spec(model_id)
+        except KeyError as exc:
+            return _error(str(exc.args[0]), 404)
+        with song_library.lock:
+            busy = model_busy(model_id)
+            if busy is not None:
+                return _error(busy, 409)
+            try:
+                deleted = models.delete_model(spec, model_dir)
+            except (ValueError, OSError) as exc:
+                return _model_delete_error(exc)
+        if not deleted:
+            return _error("설치되지 않은 모델입니다.", 404)
+        return {"deleted": len(deleted)}
 
     def active_job(song_id: str) -> dict[str, Any] | None:
         for jobs in (song_jobs, proxy_jobs):
@@ -541,13 +659,25 @@ def create_app(
     def save_project(body: ProjectSaveRequest) -> Any:
         try:
             song = project.save(song_library, body.song_id, body.path)
+        except library.SongNotFound as exc:
+            return _error(str(exc), 404)
+        except (ValueError, OSError) as exc:
+            return _write_error("save", body.path.parent, exc)
+        # 저장은 끝났다. 최근 목록 기록 같은 부가 단계가 실패해도 실패로 세지 않게 로그만 남긴다.
+        try:
             touch_recent(body.path, song)
+        except Exception as exc:  # 성공한 저장을 뒤집지 않는다
+            print(f"저장 뒤 최근 목록 기록 실패: {type(exc).__name__}", file=sys.stderr, flush=True)
+        try:
             with song_library.lock:
                 return song_detail(song)
         except library.SongNotFound as exc:
             return _error(str(exc), 404)
         except (ValueError, OSError) as exc:
-            return _error(str(exc), 400)
+            # .booth와 링크 저장은 이미 끝났다. 원문은 stderr에만, 사용자에게는 줄인 문구.
+            # 쓰기 실패가 아니므로 write-failures.log에는 남기지 않는다.
+            print(f"저장 뒤 곡 정보 읽기 실패: {type(exc).__name__}", file=sys.stderr, flush=True)
+            return _error(SAVED_BUT_UNREADABLE, 400)
 
     @app.post("/projects/open")
     def open_project(body: ProjectOpenRequest) -> Any:
@@ -629,13 +759,25 @@ def create_app(
         except library.SongNotFound as exc:
             return _error(str(exc), 404)
         except (ValueError, OSError) as exc:
-            return _error(str(exc), 400)
+            return _write_error("migrate", body.directory, exc)
         # 옮기기는 끝났다. 최근 목록 기록 같은 부가 단계가 실패해도 실패로 세지 않게 로그만 남긴다.
         try:
             touch_recent(path, song_library.read(body.song_id))
         except Exception as exc:  # 성공한 옮기기를 뒤집지 않는다
             print(f"옮긴 곡 최근 목록 기록 실패: {type(exc).__name__}", file=sys.stderr, flush=True)
         return {"path": str(path)}
+
+    @app.post("/fs/probe")
+    def probe_folder(body: ProbeRequest) -> Any:
+        """사이드카 프로세스로 폴더에 시험 파일을 쓰고 지운다.
+
+        폴더를 고를 때마다 렌더러가 부른다.
+        """
+        try:
+            write_access.probe(body.directory)
+        except (ValueError, OSError) as exc:
+            return _write_error("probe", body.directory, exc)
+        return {"ok": True, "executable": write_access.executable()}
 
     @app.get("/songs")
     def list_songs() -> list[dict[str, Any]]:
@@ -1092,14 +1234,21 @@ def create_app(
                 return _error(str(exc), 400)
 
             def run(progress: Progress) -> library.ExportResult:
-                return song_library.export(
-                    song_id,
-                    body,
-                    prepared,
-                    progress=progress,
-                    video_renderer=video_renderer,
-                    guide_revision=guide_revision,
-                )
+                try:
+                    return song_library.export(
+                        song_id,
+                        body,
+                        prepared,
+                        progress=progress,
+                        video_renderer=video_renderer,
+                        guide_revision=guide_revision,
+                    )
+                except (write_access.WriteBlocked, write_access.WriteFailed) as exc:
+                    # 내보내기 폴더 쓰기 지점(library의 guard)에서 난 실패만 기록한다.
+                    # 원문(임시 파일 이름 포함)은 기록 파일에만, 작업 오류에는 줄인 문구만.
+                    # 읽기·ffmpeg 실패는 쓰기 실패 기록에 섞지 않는다.
+                    write_access.log_failure("export", body.output_dir, write_access.original(exc))
+                    raise
 
             guide_revision = song_library.guide_revision(song_id)
             proxy_id = proxy_jobs.get(song_id)

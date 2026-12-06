@@ -153,9 +153,28 @@ def test_model_list_marks_only_platform_ffmpeg_supported(
         assert supported == [expected]
 
 
-def test_serve_subprocess_ready_health_shutdown(tmp_path: Path) -> None:
+def isolated_env(root: Path) -> dict[str, str]:
+    """하위 프로세스(사이드카 등)의 데이터·기록·캐시 경로를 root 아래로 격리한 환경.
+
+    conftest의 경로 패치는 하위 프로세스에 안 넘어가므로 platformdirs가 읽는 변수로 넘긴다
+    (macOS·Linux: XDG_*, Windows: WIN_PD_OVERRIDE_*).
+    사용자 실제 기록(Logs/align 등)을 건드리지 않는다.
+    """
+    root.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
-    env.update(THEBOOTH_TOKEN=TOKEN, THEBOOTH_ALLOWED_ORIGINS="")
+    env.update(
+        THEBOOTH_TOKEN=TOKEN,
+        THEBOOTH_ALLOWED_ORIGINS="",
+        XDG_DATA_HOME=str(root / "xdg-data"),
+        XDG_CACHE_HOME=str(root / "xdg-cache"),
+        WIN_PD_OVERRIDE_LOCAL_APPDATA=str(root / "local-appdata"),
+        WIN_PD_OVERRIDE_APPDATA=str(root / "roaming-appdata"),
+    )
+    return env
+
+
+def test_serve_subprocess_ready_health_shutdown(tmp_path: Path) -> None:
+    env = isolated_env(tmp_path)
     process = subprocess.Popen(
         [sys.executable, "-c", "from thebooth.cli import app; app()", "serve", "--port", "0"],
         stdin=subprocess.PIPE,
@@ -298,9 +317,8 @@ def test_sse_running_snapshot_only_sends_new_events(
         release.set()
 
 
-def start_sidecar() -> tuple[subprocess.Popen[str], dict[str, Any]]:
-    env = os.environ.copy()
-    env.update(THEBOOTH_TOKEN=TOKEN, THEBOOTH_ALLOWED_ORIGINS="")
+def start_sidecar(root: Path) -> tuple[subprocess.Popen[str], dict[str, Any]]:
+    env = isolated_env(root)
     process = subprocess.Popen(
         [sys.executable, "-c", "from thebooth.cli import app; app()", "serve", "--port", "0"],
         stdin=subprocess.PIPE,
@@ -323,8 +341,8 @@ def start_sidecar() -> tuple[subprocess.Popen[str], dict[str, Any]]:
     return process, cast(dict[str, Any], ready)
 
 
-def test_stdin_eof_stops_sidecar() -> None:
-    process, ready = start_sidecar()
+def test_stdin_eof_stops_sidecar(tmp_path: Path) -> None:
+    process, ready = start_sidecar(tmp_path)
     assert process.stdin is not None
     try:
         health = urllib.request.Request(f"http://127.0.0.1:{ready['port']}/health", headers=HEADERS)
@@ -342,10 +360,10 @@ def test_stdin_eof_stops_sidecar() -> None:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows에는 POSIX SIGTERM 종료가 없습니다")
-def test_sigterm_stops_sidecar_gracefully() -> None:
+def test_sigterm_stops_sidecar_gracefully(tmp_path: Path) -> None:
     import signal
 
-    process, _ready = start_sidecar()
+    process, _ready = start_sidecar(tmp_path)
     try:
         process.send_signal(signal.SIGTERM)
         process.wait(timeout=10)
@@ -404,8 +422,7 @@ server.serve()
     source = _song(tmp_path)
     lyric = tmp_path / "lyrics.txt"
     lyric.write_text(chr(65), encoding="utf-8")
-    env = os.environ.copy()
-    env.update(THEBOOTH_TOKEN=TOKEN, THEBOOTH_ALLOWED_ORIGINS="")
+    env = isolated_env(tmp_path / "env")
     process = subprocess.Popen(
         [
             sys.executable,
@@ -451,6 +468,8 @@ server.serve()
                 break
             time.sleep(0.02)
         assert job["status"] == "done"
+        # 하위 프로세스의 정렬 기록은 격리한 경로에만 남는다(사용자 실제 Logs/align 아님).
+        assert list((tmp_path / "env").rglob("align-*.log"))
         request(
             f"/songs/{song_id}/export",
             "POST",
@@ -467,6 +486,7 @@ server.serve()
         assert terminated.read_text(encoding="utf-8") == "terminated"
         assert not (tmp_path / "song - 원키.mp4").exists()
         assert not list(tmp_path.glob(".thebooth-export-*"))
+        assert not list((tmp_path / "cache" / "exports").glob(".thebooth-export-*"))
     finally:
         if process.poll() is None:
             process.kill()

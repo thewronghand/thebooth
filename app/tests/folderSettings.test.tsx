@@ -1,0 +1,255 @@
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, type Api, type Song } from '@/lib/api'
+import { WRITE_BLOCKED_WINDOWS, type FolderCheck, type FolderSettingsState } from '@shared/writeAccess'
+import { findElement, HookHarness, type Element } from './hookHarness'
+
+vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
+vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
+import { WriteHelpView } from '@/components/WriteHelpView'
+import { FolderPreferences, FolderSettingsForm, FolderSetup } from '@/features/start/FolderSettings'
+import { StartScreen } from '@/features/start/StartScreen'
+import { ExportForm } from '@/features/songs/ExportForm'
+import { ExportModal } from '@/features/songs/ExportModal'
+import { initialExport } from '@/features/songs/songLogic'
+import type { WriteHelp } from '@/lib/folderCheck'
+
+const unset: FolderSettingsState = {
+  projectFolder: null, exportFolder: null,
+  suggested: { projectFolder: '/docs/thebooth', exportFolder: '/docs/thebooth/내보내기' },
+  appExecutable: 'C:\\Programs\\thebooth\\thebooth.exe', logPath: '/logs/write-failures.log'
+}
+const bridge = {
+  platform: 'win32',
+  openFolder: vi.fn(async (): Promise<string | null> => '/picked'),
+  probeFolder: vi.fn<(path: string, options?: { create?: boolean }) => Promise<FolderCheck>>(async () => ({ ok: true })),
+  getFolderSettings: vi.fn(async (): Promise<FolderSettingsState> => unset),
+  setFolderSettings: vi.fn(async (patch: Partial<FolderSettingsState>): Promise<FolderSettingsState> => ({ ...unset, ...patch }))
+}
+let harness: HookHarness | undefined
+let api: { probeFolder: ReturnType<typeof vi.fn> }
+const blocked = () => new ApiError(400, WRITE_BLOCKED_WINDOWS, [], { error: WRITE_BLOCKED_WINDOWS, code: 'write_blocked', executable: 'C:\\runtime\\python.exe' })
+
+beforeEach(() => {
+  for (const fn of Object.values(bridge)) if (typeof fn === 'function') fn.mockClear()
+  bridge.openFolder.mockImplementation(async () => '/picked')
+  bridge.probeFolder.mockImplementation(async () => ({ ok: true }))
+  bridge.getFolderSettings.mockImplementation(async () => unset)
+  api = { probeFolder: vi.fn(async () => ({ ok: true, executable: 'C:\\runtime\\python.exe' })) }
+  vi.stubGlobal('window', { thebooth: bridge })
+})
+afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals() })
+
+async function settle(): Promise<void> { for (let i = 0; i < 6; i += 1) await harness!.flush() }
+function text(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(text).join('')
+  if (typeof node === 'object' && node !== null && 'props' in node) return text((node as Element).props.children as ReactNode)
+  return ''
+}
+function click(label: string, scope: ReactNode = harness!.tree, nth = 0): void {
+  const found: Element[] = []
+  findElement(scope, (item) => { if (item.props.children === label && typeof item.props.onClick === 'function') found.push(item); return false })
+  if (!found[nth]) throw new Error(`버튼이 없습니다: ${label}`)
+  ;(found[nth].props.onClick as () => void)()
+}
+function helps(): WriteHelp[] {
+  const found: WriteHelp[] = []
+  findElement(harness!.tree, (item) => { if (item.type === WriteHelpView) found.push(item.props.help as WriteHelp); return false })
+  return found
+}
+
+describe('쓰기 안내', () => {
+  it('권한 차단 안내는 허용할 실행 파일과 기록 파일 위치를 보이고, 위치를 모르면 그 줄을 뺀다', () => {
+    const shown = text(WriteHelpView({ help: { message: WRITE_BLOCKED_WINDOWS, executables: ['thebooth.exe', 'python.exe'], logPath: 'C:\\Logs\\write-failures.log' } }))
+    expect(shown).toContain('python.exe')
+    expect(shown).toContain('기록 파일 위치: C:\\Logs\\write-failures.log')
+    expect(text(WriteHelpView({ help: { message: WRITE_BLOCKED_WINDOWS, executables: ['thebooth.exe', 'python.exe'] } }))).not.toContain('기록 파일 위치')
+  })
+})
+
+describe('첫 실행 폴더 정하기', () => {
+  async function mountSetup(onSaved = vi.fn()) {
+    harness = new HookHarness(() => FolderSettingsForm({ api: api as unknown as Api, state: unset, mode: 'setup', onSaved }))
+    await settle()
+    return onSaved
+  }
+
+  it('제안값(문서/thebooth, 그 아래 내보내기)을 보이고, [이 위치로 시작]은 두 폴더를 메인(없으면 만들기)·사이드카로 확인한 뒤 저장한다', async () => {
+    const onSaved = await mountSetup()
+    expect(text(harness!.tree)).toContain('/docs/thebooth')
+    expect(text(harness!.tree)).toContain('/docs/thebooth/내보내기')
+    click('이 위치로 시작'); await settle()
+    expect(bridge.probeFolder.mock.calls).toEqual([['/docs/thebooth', { create: true }], ['/docs/thebooth/내보내기', { create: true }]])
+    expect(api.probeFolder.mock.calls).toEqual([['/docs/thebooth'], ['/docs/thebooth/내보내기']])
+    expect(bridge.setFolderSettings).toHaveBeenCalledWith({ projectFolder: '/docs/thebooth', exportFolder: '/docs/thebooth/내보내기' })
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ projectFolder: '/docs/thebooth', exportFolder: '/docs/thebooth/내보내기' }))
+    expect(helps()).toEqual([])
+  })
+
+  it('쓰기 확인이 막히면 그 자리에서 안내(허용할 실행 파일 두 개)를 보이고 저장하지 않으며, 다른 위치를 고르면 확인 후 저장한다', async () => {
+    api.probeFolder.mockRejectedValueOnce(blocked())
+    const onSaved = await mountSetup()
+    click('이 위치로 시작'); await settle()
+    expect(bridge.setFolderSettings).not.toHaveBeenCalled()
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(helps()).toEqual([{ message: WRITE_BLOCKED_WINDOWS, executables: ['C:\\Programs\\thebooth\\thebooth.exe', 'C:\\runtime\\python.exe'], logPath: '/logs/write-failures.log' }])
+    // 프로젝트 폴더 줄의 위치 바꾸기: 고른 폴더를 확인(만들지 않음)하고 통과하면 바꾼다.
+    click('위치 바꾸기', harness!.tree, 0); await settle()
+    expect(bridge.probeFolder).toHaveBeenLastCalledWith('/picked', {})
+    expect(text(harness!.tree)).toContain('/picked')
+    expect(helps()).toEqual([])
+    click('이 위치로 시작'); await settle()
+    expect(bridge.probeFolder).toHaveBeenCalledWith('/picked', { create: false })
+    expect(bridge.setFolderSettings).toHaveBeenCalledWith({ projectFolder: '/picked', exportFolder: '/docs/thebooth/내보내기' })
+    expect(onSaved).toHaveBeenCalledOnce()
+  })
+
+  it('위치 바꾸기로 고른 폴더가 막히면 값을 바꾸지 않는다', async () => {
+    bridge.probeFolder.mockResolvedValueOnce({ ok: false, kind: 'write_blocked', message: WRITE_BLOCKED_WINDOWS })
+    await mountSetup()
+    click('위치 바꾸기', harness!.tree, 1); await settle()
+    expect(text(harness!.tree)).not.toContain('/picked')
+    expect(helps()).toHaveLength(1)
+    expect(api.probeFolder).not.toHaveBeenCalled()
+  })
+
+  it('시작 화면은 폴더를 정하지 않았으면 폴더 정하기를, 정했으면 시작 화면을, 설정을 읽지 못하면 막지 않고 시작 화면을 보인다', async () => {
+    const startApi = { ...api, recentProjects: async () => [], legacySongs: async () => [] } as unknown as Api
+    const onFolderSetupChange = vi.fn()
+    const render = () => StartScreen({ api: startApi, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {}, onFolderSetupChange })
+    harness = new HookHarness(render); await settle()
+    const setup = findElement(harness.tree, (item) => item.type === FolderSetup)
+    expect(setup?.props.state).toEqual(unset)
+    expect(onFolderSetupChange).toHaveBeenLastCalledWith('setup')
+    // 저장하면 시작 화면으로 넘어간다.
+    ;(setup!.props.onSaved as (state: FolderSettingsState) => void)({ ...unset, projectFolder: '/a', exportFolder: '/b' }); await settle()
+    expect(findElement(harness.tree, (item) => item.type === FolderSetup)).toBeUndefined()
+    expect(text(harness.tree)).toContain('시작하기')
+    expect(onFolderSetupChange).toHaveBeenLastCalledWith(false)
+    harness.unmount()
+    // 하나만 정해져 있어도 다시 묻는다(기존 사용자 한 번).
+    bridge.getFolderSettings.mockResolvedValueOnce({ ...unset, projectFolder: '/a' })
+    harness = new HookHarness(render); await settle()
+    expect(findElement(harness.tree, (item) => item.type === FolderSetup)).toBeDefined()
+    harness.unmount()
+    bridge.getFolderSettings.mockRejectedValueOnce(new Error('IPC 실패'))
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    harness = new HookHarness(render); await settle()
+    expect(findElement(harness.tree, (item) => item.type === FolderSetup)).toBeUndefined()
+    expect(text(harness.tree)).toContain('시작하기')
+    error.mockRestore()
+  })
+})
+
+describe('환경 설정의 폴더', () => {
+  it('바꾸기로 고른 폴더는 확인을 통과하면 바로 저장하고, 막히면 저장하지 않고 안내한다', async () => {
+    const saved = { ...unset, projectFolder: '/docs/thebooth', exportFolder: '/docs/thebooth/내보내기' }
+    bridge.getFolderSettings.mockResolvedValue(saved)
+    harness = new HookHarness(() => FolderPreferences({ api: api as unknown as Api })); await settle()
+    const form = () => findElement(harness!.tree, (item) => item.type === FolderSettingsForm)!
+    expect(form().props.mode).toBe('settings')
+    // 폼을 직접 그려 바꾸기를 누른다(같은 하네스에서 FolderPreferences는 자식 컴포넌트를 펼치지 않는다).
+    const onSaved = vi.fn()
+    harness.unmount()
+    harness = new HookHarness(() => FolderSettingsForm({ api: api as unknown as Api, state: saved, mode: 'settings', onSaved })); await settle()
+    expect(text(harness.tree)).toContain('/docs/thebooth/내보내기')
+    api.probeFolder.mockRejectedValueOnce(blocked())
+    click('바꾸기', harness.tree, 1); await settle()
+    expect(bridge.setFolderSettings).not.toHaveBeenCalled()
+    expect(helps()).toHaveLength(1)
+    click('바꾸기', harness.tree, 1); await settle()
+    expect(bridge.setFolderSettings).toHaveBeenCalledWith({ exportFolder: '/picked' })
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ exportFolder: '/picked' }))
+    expect(helps()).toEqual([])
+    // 폴더 선택을 취소하면 아무것도 하지 않는다.
+    bridge.openFolder.mockResolvedValueOnce(null); bridge.probeFolder.mockClear()
+    click('바꾸기', harness.tree, 0); await settle()
+    expect(bridge.probeFolder).not.toHaveBeenCalled()
+  })
+})
+
+describe('내보내기 폴더', () => {
+  const song = {
+    id: 's', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null,
+    background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' },
+    has_lyrics_extra: false, export_defaults: null, last_job: null
+  } as unknown as Song
+
+  it('저장 폴더 선택은 쓰기 확인을 통과해야 바뀌고, 막히면 안내를 보인다', async () => {
+    let form = initialExport(null)
+    const onChange = vi.fn((next: typeof form | ((previous: typeof form) => typeof form)) => { form = typeof next === 'function' ? next(form) : next })
+    const check = vi.fn(async (): Promise<WriteHelp | null> => ({ message: WRITE_BLOCKED_WINDOWS, executables: ['thebooth.exe', 'python.exe'] }))
+    harness = new HookHarness(() => ExportForm({ song, models: [], busy: false, onPrepare: () => {}, onExport: () => {}, value: form, onChange, checkFolder: check }))
+    await settle()
+    click('폴더 선택'); await settle()
+    expect(check).toHaveBeenCalledWith('/picked')
+    expect(form.output_dir).toBe('')
+    expect(helps()).toHaveLength(1)
+    check.mockResolvedValueOnce(null)
+    click('폴더 선택'); await settle()
+    expect(form.output_dir).toBe('/picked')
+    expect(helps()).toEqual([])
+  })
+
+  it('이 곡에서 내보낸 적이 없으면 설정한 내보내기 폴더로 채우고, 저장된 폴더가 있으면 그대로 둔다', async () => {
+    bridge.getFolderSettings.mockResolvedValue({ ...unset, exportFolder: '/exports' })
+    const props = { models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport: async () => true }
+    const outputDir = () => {
+      // 형식 단계 → 설정 단계로 넘어가 ExportForm의 value를 본다.
+      click('다음', (findElement(harness!.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode)); return harness!.flush().then(() => findElement(harness!.tree, (item) => item.type === ExportForm)!.props.value as { output_dir: string })
+    }
+    harness = new HookHarness(() => ExportModal({ song, ...props })); await settle()
+    expect((await outputDir()).output_dir).toBe('/exports')
+    harness.unmount()
+    const exported = { ...song, export_defaults: { output_dir: '/before' } } as unknown as Song
+    harness = new HookHarness(() => ExportModal({ song: exported, ...props })); await settle()
+    expect((await outputDir()).output_dir).toBe('/before')
+  })
+
+  it('내보내기 직전 확인이 막힌 뒤 [폴더 선택]으로 다시 고르면 모달 안내를 지우고, 새 폴더도 막히면 폴더 줄 안내 하나만 보인다', async () => {
+    const onExport = vi.fn(async () => true)
+    const exported = { ...song, export_defaults: { output_dir: '/before' } } as unknown as Song
+    const props = { models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport, api: api as unknown as Api }
+    harness = new HookHarness(() => ExportModal({ song: exported, ...props })); await settle()
+    click('다음', findElement(harness.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode); await settle()
+    const form = () => findElement(harness!.tree, (item) => item.type === ExportForm)!
+    api.probeFolder.mockRejectedValueOnce(blocked())
+    ;(form().props.onExport as (value: unknown) => void)(form().props.value); await settle()
+    expect(helps()).toHaveLength(1)
+    const choose = form().props.checkFolder as (path: string) => Promise<WriteHelp | null>
+    api.probeFolder.mockRejectedValueOnce(blocked())
+    const result = choose('/picked')
+    await settle()
+    // 다시 고르는 순간 모달 안내는 사라진다(새 폴더 안내는 ExportForm이 돌려받아 띄운다).
+    expect(helps()).toEqual([])
+    expect(await result).toEqual(expect.objectContaining({ message: WRITE_BLOCKED_WINDOWS }))
+    expect(onExport).not.toHaveBeenCalled()
+  })
+
+  it('곡에 저장된 폴더처럼 이번에 고르지 않은 폴더는 내보내기 직전에 한 번 확인하고, 막히면 내보내지 않고 안내한다', async () => {
+    const onExport = vi.fn(async () => true)
+    const exported = { ...song, export_defaults: { output_dir: '/before' } } as unknown as Song
+    const props = { models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport, api: api as unknown as Api }
+    harness = new HookHarness(() => ExportModal({ song: exported, ...props })); await settle()
+    click('다음', findElement(harness.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode); await settle()
+    const form = () => findElement(harness!.tree, (item) => item.type === ExportForm)!
+    const submit = async () => { (form().props.onExport as (value: unknown) => void)(form().props.value); await settle() }
+    api.probeFolder.mockRejectedValueOnce(blocked())
+    await submit()
+    expect(bridge.probeFolder).toHaveBeenCalledWith('/before', {})
+    expect(onExport).not.toHaveBeenCalled()
+    expect(helps()).toHaveLength(1)
+    await submit()
+    expect(onExport).toHaveBeenCalledOnce()
+    expect(helps()).toEqual([])
+    // 한 번 통과한 폴더는 다시 확인하지 않는다(새로 내보내기).
+    bridge.probeFolder.mockClear()
+    const footer = () => findElement(harness!.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode
+    click('새로 내보내기', footer()); await settle()
+    click('다음', footer()); await settle()
+    await submit()
+    expect(bridge.probeFolder).not.toHaveBeenCalled()
+    expect(onExport).toHaveBeenCalledTimes(2)
+  })
+})

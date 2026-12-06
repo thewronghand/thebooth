@@ -33,3 +33,8 @@ def align_log_dir() -> Path:
     if override and Path(override).is_absolute():
         return data_dir() / "Logs" / "align"
     return user_log_path(APP_NAME, appauthor=False) / "align"
+
+
+def log_dir() -> Path:
+    """기록 파일 폴더. 정렬 기록 폴더(Logs/align)의 상위 Logs를 같이 쓴다."""
+    return align_log_dir().parent

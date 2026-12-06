@@ -9,9 +9,10 @@ const api: TheboothApi = {
     ipcRenderer.on('runtime:state', listener)
     return () => ipcRenderer.removeListener('runtime:state', listener)
   },
-  retryRuntime: () => ipcRenderer.invoke('runtime:retry'),
+  retryRuntime: (variant) => variant === undefined ? ipcRenderer.invoke('runtime:retry') : ipcRenderer.invoke('runtime:retry', variant),
   cancelRuntime: () => ipcRenderer.invoke('runtime:cancel'),
   rebuildRuntime: () => ipcRenderer.invoke('runtime:rebuild'),
+  reconfigureRuntime: (variant) => ipcRenderer.invoke('runtime:reconfigure', variant),
   getSidecar: () => ipcRenderer.invoke('sidecar:get'),
   onSidecar(callback) {
     const listener = (_event: Electron.IpcRendererEvent, state: SidecarState) => callback(state)
@@ -25,11 +26,15 @@ const api: TheboothApi = {
   trashSong: (id) => ipcRenderer.invoke('song:trash', id),
   showInFolder: (path) => ipcRenderer.invoke('file:show', path),
   showAlignmentLog: (path) => ipcRenderer.invoke('alignment-log:show', path),
+  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
   pathForFile: (file) => webUtils.getPathForFile(file),
   openProjectDialog: () => ipcRenderer.invoke('project:open-dialog'),
   saveProjectDialog: (options) => ipcRenderer.invoke('project:save-dialog', options),
   defaultProjectFolder: () => ipcRenderer.invoke('project:default-folder'),
   prepareProjectFolder: (path) => ipcRenderer.invoke('project:prepare-folder', path),
+  getFolderSettings: () => ipcRenderer.invoke('folders:get'),
+  setFolderSettings: (patch) => ipcRenderer.invoke('folders:set', patch),
+  probeFolder: (path, options) => ipcRenderer.invoke('folder:probe', path, options),
   setMigrating: (running) => ipcRenderer.invoke('app:migrating', running),
   setProjectWindow: (state) => ipcRenderer.invoke('project:window', state),
   addRecentProject: (path) => ipcRenderer.invoke('project:add-recent', path),

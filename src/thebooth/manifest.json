@@ -12,6 +12,8 @@
         "speed": "빠름"
       },
       "license": "MIT (Demucs, Meta Platforms — github.com/adefossez/demucs LICENSE)",
+      "license_name": "MIT",
+      "license_url": "https://github.com/adefossez/demucs/blob/main/LICENSE",
       "source": "https://huggingface.co/adefossez/HTDemucs",
       "revision": "cbc8a9b1a87023b7fd74e7b3412e6321c0eab003",
       "files": [
@@ -40,6 +42,8 @@
         "speed": "느림"
       },
       "license": "MIT (HF 모델 카드 — huggingface.co/KimberleyJSN/melbandroformer)",
+      "license_name": "MIT",
+      "license_url": "https://huggingface.co/KimberleyJSN/melbandroformer",
       "source": "https://huggingface.co/KimberleyJSN/melbandroformer",
       "revision": "ac9b0614ab3cd7f77219e18ba494dfd93956c348",
       "config": {
@@ -141,6 +145,8 @@
         "speed": "보통"
       },
       "license": "MIT (RVC-Project — huggingface.co/lj1995/VoiceConversionWebUI)",
+      "license_name": "MIT",
+      "license_url": "https://huggingface.co/lj1995/VoiceConversionWebUI",
       "source": "https://huggingface.co/lj1995/VoiceConversionWebUI",
       "revision": "e6d0c1a17da07c33557852f9dfa2bd44cc75737d",
       "files": [
@@ -162,6 +168,8 @@
         "fits": "가사 영상을 만들 곡에만 필요해요. 음성(MP3)이나 가사 없는 영상만 만들 곡이라면 받지 않아도 돼요."
       },
       "license": "MIT (OpenAI Whisper)",
+      "license_name": "MIT",
+      "license_url": "https://github.com/openai/whisper/blob/main/LICENSE",
       "files": [
         {
           "name": "large-v3.pt",
@@ -178,6 +186,8 @@
       "platform": "darwin-arm64",
       "description": "libass·libx264가 포함된 macOS arm64 FFmpeg이에요. MP4 영상을 만들거나 영상 원곡을 가져올 때 필요해요.",
       "license": "GPLv3 빌드 (FFmpeg 9.0.2 + libass·libx264, Martin Riedl 정적 빌드) — 남에게 배포 시 소스 제공 의무",
+      "license_name": "GPLv3",
+      "license_url": "https://ffmpeg.org/legal.html",
       "files": [
         {
           "name": "ffmpeg.zip",
@@ -198,6 +208,8 @@
       "platform": "win32-x86_64",
       "description": "libass·libx264가 포함된 Windows x64 FFmpeg이에요. MP4 영상을 만들거나 영상 원곡을 가져올 때 필요해요.",
       "license": "GPLv3 빌드 (FFmpeg 9.0.2 + libass·libx264, gyan.dev essentials 빌드) — 남에게 배포 시 소스 제공 의무",
+      "license_name": "GPLv3",
+      "license_url": "https://ffmpeg.org/legal.html",
       "files": [
         {
           "name": "ffmpeg.zip",

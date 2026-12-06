@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { packagedSidecarLaunch, recordedReconfigurationReason, recordedWindowsVariant, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash, windowsVariant } from '@main/runtimeConfig'
+import { chosenWindowsVariant, packagedSidecarLaunch, recordedReconfigurationReason, recordedWindowsVariant, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash, windowsVariant } from '@main/runtimeConfig'
 
 describe('실행 환경 설정', () => {
   const windows = runtimePaths('win32', 'C:\\Local\\thebooth', 'C:\\Local\\thebooth\\Cache', 'C:\\Program Files\\thebooth\\resources')
@@ -63,5 +63,16 @@ describe('실행 환경 설정', () => {
     expect(runtimeFailureMessage('reset')).toContain('기존 실행 환경을 지우지 못했습니다')
     expect(runtimeFailureMessage('install', { exitCode: 2 })).toContain('종료 코드 2')
     expect(runtimeFailureMessage('record')).toBe('실행 환경의 설치 기록을 저장하지 못했습니다.')
+  })
+
+  it('환경 설정에서 고른 실행 환경 기록이 있으면 nvidia-smi를 돌리지 않고 그것을 쓴다', async () => {
+    let probed = 0
+    const probe = async () => { probed += 1; return { status: 'success' as const, output: 'CUDA Version: 13.2' } }
+    await expect(chosenWindowsVariant({ format: 1, variant: 'cpu' }, probe, 'cu132')).resolves.toBe('cpu')
+    await expect(chosenWindowsVariant({ format: 1, variant: 'cu132' }, probe)).resolves.toBe('cu132')
+    expect(probed).toBe(0)
+    await expect(chosenWindowsVariant(null, probe)).resolves.toBe('cu132')
+    await expect(chosenWindowsVariant({ variant: 'default' }, probe)).resolves.toBe('cu132')
+    expect(probed).toBe(2)
   })
 })

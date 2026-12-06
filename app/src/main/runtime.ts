@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import type { RuntimeState, RuntimeVariant } from '@shared/ipc'
 import { killTree } from './processTree'
-import { recordedReconfigurationReason, recordedWindowsVariant, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash, windowsVariant, type NvidiaProbe, type RuntimeFailurePhase, type RuntimeFingerprint, type RuntimePaths } from './runtimeConfig'
+import { chosenWindowsVariant, recordedReconfigurationReason, recordedWindowsVariant, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash, type NvidiaProbe, type RuntimeFailurePhase, type RuntimeFingerprint, type RuntimePaths } from './runtimeConfig'
 import { RuntimeStallDetector, RuntimeVolumeActivity } from './runtimeProgress'
 
 const execFileAsync = promisify(execFile)
@@ -124,6 +124,8 @@ export class RuntimeManager {
   private variant?: RuntimeVariant
   private phase: RuntimeFailurePhase = 'files'
   private rebuildRequested = false
+  /** 다음 구성에서 기록할 실행 환경 선택(환경 설정의 [적용]·실행 환경 준비 화면의 [다시 시도]). 기록한 뒤 비운다. */
+  private pendingChoice?: 'cpu' | 'cu132'
 
   constructor(private readonly options: RuntimeOptions) {
     this.paths = runtimePaths(options.platform, options.data, options.cache, options.resources)
@@ -132,6 +134,15 @@ export class RuntimeManager {
   }
 
   getState(): RuntimeState { return this.state }
+
+  /**
+   * 다음 start에서 쓸 실행 환경을 고른다. 구성 전에 runtime/variant-choice.json에 기록하고,
+   * 그 뒤로는 Windows nvidia-smi 자동 판정 대신 이 값을 쓴다. 'default'(macOS)는 고를 것이 없어 기록하지 않는다.
+   * 제약: 한 번 기록하면 앱 안에서 자동 판정으로 되돌릴 수 없다(variant-choice.json을 지워야 한다). 다른 값을 고를 수만 있다.
+   */
+  chooseVariant(variant: RuntimeVariant): void {
+    this.pendingChoice = variant === 'cpu' || variant === 'cu132' ? variant : undefined
+  }
   get processId(): number | undefined { return this.child?.pid }
 
   start(force = false): Promise<void> {
@@ -206,6 +217,15 @@ export class RuntimeManager {
     const reason = force ? 'rebuild' : pending.exists ? recordedReconfigurationReason(pending.value)
       : previous.exists ? 'update' : 'initial'
     let hasPending = pending.exists
+    const choicePath = join(this.paths.root, 'variant-choice.json')
+    const pendingChoice = this.pendingChoice
+    if (pendingChoice) {
+      this.phase = 'record'
+      await writeRecord(choicePath, { format: 1, variant: pendingChoice }, new AbortController().signal)
+      this.pendingChoice = undefined
+      signal.throwIfAborted()
+    }
+    const choice = await readRecord(choicePath)
     // 강제 재구성이 확인 단계에서 중단되더라도 다음 시도에서 기존 환경을 재사용하지 않는다.
     if (force && (!hasPending || recordedReconfigurationReason(pending.value) !== 'rebuild')) {
       this.phase = 'record'
@@ -221,15 +241,15 @@ export class RuntimeManager {
     this.variant = 'default'
     this.phase = 'files'
     if (this.options.platform === 'win32') {
-      let probe: NvidiaProbe
-      try {
-        const nvidia = await execFileAsync('nvidia-smi', [], { env: this.env, timeout: 5_000, signal, windowsHide: true })
-        probe = { status: 'success', output: nvidia.stdout }
-      } catch (error) {
-        signal.throwIfAborted()
-        probe = { status: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'failed' }
-      }
-      this.variant = windowsVariant(probe, previousVariant)
+      this.variant = await chosenWindowsVariant(choice.value, async (): Promise<NvidiaProbe> => {
+        try {
+          const nvidia = await execFileAsync('nvidia-smi', [], { env: this.env, timeout: 5_000, signal, windowsHide: true })
+          return { status: 'success', output: nvidia.stdout }
+        } catch (error) {
+          signal.throwIfAborted()
+          return { status: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'failed' }
+        }
+      }, previousVariant)
     }
     const args = syncArgs(this.paths, this.variant, this.options.python, this.options.managedPython !== false)
     const fingerprint: RuntimeFingerprint = {

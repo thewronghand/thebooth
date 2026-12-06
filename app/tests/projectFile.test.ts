@@ -129,10 +129,10 @@ describe('파일 메뉴', () => {
     expect(sent).toEqual(['new', 'open', 'save', 'save-as', 'close'])
   })
   it('macOS는 앱 메뉴를, 다른 운영체제는 파일 메뉴 끝 종료를 두고 창 메뉴에 Ctrl+W 닫기를 넣지 않는다', () => {
-    expect(fileItems('darwin').template[0]).toEqual({ role: 'appMenu' })
+    expect(fileItems('darwin').template[0].label).toBe('thebooth')
     const win = fileItems('win32')
-    expect(win.template.some((item) => item.role === 'appMenu')).toBe(false)
-    expect(win.items.at(-1)).toEqual({ role: 'quit' })
+    expect(win.template.some((item) => item.label === 'thebooth')).toBe(false)
+    expect(win.items.at(-1)).toEqual({ role: 'quit', label: '끝내기' })
     const windowMenu = win.template.find((item) => item.role === 'window')
     const winRoles = (windowMenu?.submenu as MenuItemConstructorOptions[]).map((item) => item.role)
     expect(winRoles).toEqual(['minimize'])
@@ -144,5 +144,17 @@ describe('파일 메뉴', () => {
     }
     expect(viewRoles(true)).toEqual(['resetZoom', 'zoomIn', 'zoomOut', 'togglefullscreen'])
     expect(viewRoles(false)).toEqual(['reload', 'forceReload', 'toggleDevTools', 'resetZoom', 'zoomIn', 'zoomOut', 'togglefullscreen'])
+  })
+  it.each(['darwin', 'win32'] as const)('편집·창·보기·앱 메뉴는 한국어 라벨이고, role 항목은 모두 label이 있다(%s)', (platform) => {
+    const { template } = fileItems(platform)
+    expect(template.map((item) => item.label)).toEqual([...(platform === 'darwin' ? ['thebooth'] : []), '파일', '편집', '보기', '창'])
+    const edit = (template.find((item) => item.label === '편집')?.submenu ?? []) as MenuItemConstructorOptions[]
+    expect(edit.filter((item) => item.role).map((item) => item.label)).toEqual(['실행 취소', '다시 실행', '잘라내기', '복사하기', '붙여넣기', ...(platform === 'darwin' ? ['붙여넣기 및 스타일 일치'] : []), '삭제', '모두 선택'])
+    const roleItems = (items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] =>
+      items.flatMap((item) => [item, ...roleItems(Array.isArray(item.submenu) ? item.submenu : [])]).filter((item) => item.role)
+    const unlabeled = roleItems(template).filter((item) => !item.label || !/[가-힣]/.test(item.label))
+    expect(unlabeled).toEqual([])
+    // 역할 메뉴(editMenu·windowMenu·appMenu)는 Electron이 영어 하위 항목을 채우므로 쓰지 않는다.
+    expect(roleItems(template).some((item) => item.role === 'editMenu' || item.role === 'windowMenu' || item.role === 'appMenu')).toBe(false)
   })
 })

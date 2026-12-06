@@ -4,18 +4,30 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
+import { FOLDER_MISSING, writeBlockedMessage } from '@shared/writeAccess'
 
 type QuitEvent = { preventDefault: () => void }
 type IpcHandler = (event: unknown, ...args: unknown[]) => Promise<unknown>
 
-async function createHarness(options: { quitBeforeReady?: boolean; documents?: string } = {}) {
+const userDataFolders: string[] = []
+
+async function createHarness(options: { quitBeforeReady?: boolean; documents?: string; userData?: string } = {}) {
   vi.resetModules()
+  // 앱 설정(settings.json)은 테스트마다 빈 임시 폴더에 둔다.
+  const userData = options.userData ?? await mkdtemp(join(tmpdir(), 'thebooth-userdata-'))
+  if (!options.userData) userDataFolders.push(userData)
+  // 쓰기 실패 기록(Logs/write-failures.log)이 실제 사용자 폴더에 쓰이지 않게, 테스트가 따로 정하지 않았으면 임시 폴더로 돌린다.
+  for (const key of ['XDG_DATA_HOME', 'WIN_PD_OVERRIDE_LOCAL_APPDATA']) {
+    if (!process.env[key]?.startsWith(tmpdir())) vi.stubEnv(key, userData)
+  }
   const handlers = new Map<string, IpcHandler>()
   const listeners = new Map<string, (event: QuitEvent) => void>()
   const messages: { channel: string; state: unknown }[] = []
   const engines: FakeSidecar[] = []
   const runtimeStart = vi.fn(async () => {})
   const runtimeCancel = vi.fn(async () => {})
+  const chooseVariant = vi.fn()
+  const openExternal = vi.fn(async () => {})
   const quit = vi.fn()
   const trashItem = vi.fn(async () => {})
   const showOpenDialog = vi.fn(async () => ({ canceled: false, filePaths: ['/tmp/output'] }))
@@ -41,6 +53,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     env = {}
     start = runtimeStart
     cancel = runtimeCancel
+    chooseVariant = chooseVariant
     getState() { return runtimeState }
   }
 
@@ -66,7 +79,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const windows: FakeWindow[] = []
   vi.doMock('electron', () => ({
     app: {
-      setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : '/tmp', getAppPath: () => '/tmp/app', addRecentDocument,
+      setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : name === 'userData' ? userData : '/tmp', getAppPath: () => '/tmp/app', addRecentDocument,
       requestSingleInstanceLock: () => true, whenReady: () => ready, isPackaged: true,
       on: (event: string, listener: (event: QuitEvent) => void) => { listeners.set(event, listener) }, quit
     },
@@ -75,7 +88,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
-    dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, shell: { trashItem }
+    dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, shell: { trashItem, openExternal }
   }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
@@ -94,10 +107,11 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { addRecentDocument, beforeQuit, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
+  return { addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
 }
 
-afterEach(() => {
+afterEach(async () => {
+  for (const path of userDataFolders.splice(0)) await rm(path, { recursive: true, force: true })
   vi.doUnmock('electron')
   vi.doUnmock('@main/runtime')
   vi.doUnmock('@main/sidecar')
@@ -133,6 +147,131 @@ describe('곡 휴지통 IPC', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('환경 설정의 실행 환경 재구성·외부 링크 IPC', () => {
+  it('고른 실행 환경을 기록하게 한 뒤 살아 있는 처리 엔진도 멈추고 강제로 다시 구성한다', async () => {
+    const { chooseVariant, engines, event, handlers, runtimeStart } = await createHarness()
+    const reconfigure = handlers.get('runtime:reconfigure')
+    if (!reconfigure) throw new Error('재구성 핸들러가 없습니다.')
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    engines[0].state = { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'old' }
+    const fetchJobs = vi.fn(async () => new Response(JSON.stringify([{ id: 'a', status: 'done' }, { id: 'b', status: 'failed' }])))
+    vi.stubGlobal('fetch', fetchJobs)
+    try {
+      const running = reconfigure(event, choice)
+      await vi.waitFor(() => { expect(engines[0].stop).toHaveBeenCalledOnce() })
+      expect(fetchJobs).toHaveBeenCalledWith('http://127.0.0.1:1/jobs', expect.objectContaining({ headers: { Authorization: 'Bearer old' } }))
+      // 처리 엔진을 멈추기 전에는 선택을 넘기지 않는다
+      expect(chooseVariant).not.toHaveBeenCalled()
+      engines[0].finishStop()
+      await expect(running).resolves.toEqual({ ok: true })
+      expect(chooseVariant).toHaveBeenCalledWith(choice)
+      expect(runtimeStart).toHaveBeenLastCalledWith(true)
+      expect(engines).toHaveLength(2)
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('처리 엔진에 대기·진행 중인 작업이 있거나 확인하지 못하면 재구성을 거부한다', async () => {
+    const { chooseVariant, engines, event, handlers, runtimeStart } = await createHarness()
+    const reconfigure = handlers.get('runtime:reconfigure')!
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    engines[0].state = { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'old' }
+    try {
+      for (const status of ['queued', 'running']) {
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([{ id: 'a', status: 'done' }, { id: 'b', status }]))))
+        await expect(reconfigure(event, choice)).resolves.toEqual({ ok: false, reason: 'busy' })
+      }
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('연결 거부') }))
+      await expect(reconfigure(event, choice)).resolves.toEqual({ ok: false, reason: 'jobs-unknown' })
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 401 })))
+      await expect(reconfigure(event, choice)).resolves.toEqual({ ok: false, reason: 'jobs-unknown' })
+    } finally { vi.unstubAllGlobals() }
+    expect(engines[0].stop).not.toHaveBeenCalled()
+    expect(chooseVariant).not.toHaveBeenCalled()
+    expect(runtimeStart).toHaveBeenCalledOnce()
+  })
+
+  it('작업 확인을 기다리는 동안 들어온 두 번째 재구성 요청은 거부하고, 끝나면 다시 받는다', async () => {
+    const { chooseVariant, engines, event, handlers } = await createHarness()
+    const reconfigure = handlers.get('runtime:reconfigure')!
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    engines[0].state = { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'old' }
+    let answer: (response: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve })))
+    try {
+      const first = reconfigure(event, choice)
+      await expect(reconfigure(event, choice)).resolves.toEqual({ ok: false, reason: 'in-progress' })
+      answer(new Response(JSON.stringify([{ id: 'a', status: 'running' }])))
+      await expect(first).resolves.toEqual({ ok: false, reason: 'busy' })
+      // 잠금이 풀려 다음 요청은 다시 확인한다
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('[]')))
+      const second = reconfigure(event, choice)
+      await vi.waitFor(() => { expect(engines[0].stop).toHaveBeenCalledOnce() })
+      engines[0].finishStop()
+      await expect(second).resolves.toEqual({ ok: true })
+      expect(chooseVariant).toHaveBeenCalledOnce()
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('처리 엔진을 멈추지 못하면 고른 실행 환경을 넘기지 않는다(다음 구성에 남지 않음)', async () => {
+    const { chooseVariant, engines, event, handlers, runtimeStart } = await createHarness()
+    const reconfigure = handlers.get('runtime:reconfigure')!
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    engines[0].stop.mockRejectedValueOnce(new Error('멈춤 실패'))
+    await expect(reconfigure(event, choice)).rejects.toThrow('멈춤 실패')
+    expect(chooseVariant).not.toHaveBeenCalled()
+    expect(runtimeStart).toHaveBeenCalledOnce()
+  })
+
+  it('실패·취소 뒤 다시 시도는 고른 실행 환경을 넘겨 구성하고, 지원하지 않는 값은 거부한다', async () => {
+    const { chooseVariant, event, handlers, messages, runtimeStart, setRuntimeState } = await createHarness()
+    const retry = handlers.get('runtime:retry')!
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    // 준비된 상태에서는 구성하지 않고, 렌더러가 회복하도록 지금 상태만 다시 보낸다
+    messages.splice(0)
+    await retry(event, choice)
+    expect(chooseVariant).not.toHaveBeenCalled()
+    expect(messages).toEqual([{ channel: 'runtime:state', state: { status: 'ready', variant: 'default' } }])
+    setRuntimeState({ status: 'failed', message: '실패', logs: [], variant: process.platform === 'win32' ? 'cu132' : 'default' })
+    await expect(retry(event, 'gpu; rm -rf')).rejects.toThrow('지원하지 않는 실행 환경')
+    expect(runtimeStart).toHaveBeenCalledOnce()
+    await retry(event, choice)
+    expect(chooseVariant).toHaveBeenCalledWith(choice)
+    expect(runtimeStart).toHaveBeenCalledTimes(2)
+    setRuntimeState({ status: 'cancelled' })
+    await retry(event)
+    expect(chooseVariant).toHaveBeenCalledOnce()
+    expect(runtimeStart).toHaveBeenCalledTimes(3)
+  })
+
+  it('이 플랫폼이 지원하지 않는 실행 환경·준비되지 않은 실행 환경·다른 화면의 요청은 거부한다', async () => {
+    const { chooseVariant, engines, event, handlers, runtimeStart, setRuntimeState } = await createHarness()
+    const reconfigure = handlers.get('runtime:reconfigure')!
+    const unsupported = process.platform === 'win32' ? 'default' : 'cu132'
+    await expect(reconfigure(event, unsupported)).rejects.toThrow('지원하지 않는 실행 환경')
+    await expect(reconfigure(event, 'gpu; rm -rf')).rejects.toThrow('지원하지 않는 실행 환경')
+    const choice = process.platform === 'win32' ? 'cpu' : 'default'
+    await expect(reconfigure({ sender: {}, senderFrame: {} }, choice)).rejects.toThrow('허용되지 않은')
+    setRuntimeState({ status: 'checking', startedAt: 1 })
+    await expect(reconfigure(event, choice)).rejects.toThrow('다시 구성할 수 없습니다')
+    expect(chooseVariant).not.toHaveBeenCalled()
+    expect(engines[0].stop).not.toHaveBeenCalled()
+    expect(runtimeStart).toHaveBeenCalledOnce()
+  })
+
+  it('외부 열기는 https 주소만 기본 브라우저로 연다', async () => {
+    const { event, handlers, openExternal } = await createHarness()
+    const open = handlers.get('shell:open-external')
+    if (!open) throw new Error('외부 열기 핸들러가 없습니다.')
+    await open(event, 'https://github.com/openai/whisper/blob/main/LICENSE')
+    expect(openExternal).toHaveBeenCalledWith('https://github.com/openai/whisper/blob/main/LICENSE')
+    for (const value of ['http://example.com/LICENSE', 'file:///etc/passwd', 'javascript:alert(1)', 'smb://host/share', 'https://user:pw@example.com/', 42, null]) {
+      await expect(open(event, value)).rejects.toThrow('https 주소만')
+    }
+    await expect(open({ sender: {}, senderFrame: {} }, 'https://example.com')).rejects.toThrow('허용되지 않은')
+    expect(openExternal).toHaveBeenCalledOnce()
   })
 })
 
@@ -452,8 +591,8 @@ describe('외부 .booth 열기 요청 — 두 번째 인스턴스·다시 읽기
 })
 
 describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () => {
-  async function setup(documents?: string) {
-    const harness = await createHarness({ documents })
+  async function setup(documents?: string, userData?: string) {
+    const harness = await createHarness({ documents, userData })
     const call = async (channel: string, ...args: unknown[]) => {
       const handler = harness.handlers.get(channel)
       if (!handler) throw new Error(`${channel} 핸들러가 없습니다.`)
@@ -504,24 +643,100 @@ describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () =
     const home = join(documents, 'thebooth')
     await expect(call('project:default-folder')).resolves.toBe(home)
     await expect(stat(home)).rejects.toThrow()
-    await expect(call('project:prepare-folder', home)).resolves.toBe(home)
+    await expect(call('project:prepare-folder', home)).resolves.toEqual({ ok: true, path: home })
     expect((await stat(home)).isDirectory()).toBe(true)
     // 이미 있으면 그대로 쓴다.
-    await expect(call('project:prepare-folder', home)).resolves.toBe(home)
+    await expect(call('project:prepare-folder', home)).resolves.toEqual({ ok: true, path: home })
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('기본 폴더를 만들다 권한으로 막히면 예외 대신 write_blocked 결과를 준다', async () => {
+    const documents = await documentsFolder(false)
+    const { chmod } = await import('node:fs/promises')
+    await chmod(documents, 0o555)
+    try {
+      const { call } = await setup(documents)
+      await expect(call('project:prepare-folder', join(documents, 'thebooth'))).resolves.toEqual({ ok: false, kind: 'write_blocked', message: writeBlockedMessage(process.platform) })
+    } finally { await chmod(documents, 0o755) }
   })
 
   it('사용자가 고른 폴더는 만들지 않고 폴더인지 확인만 하며, 잘못된 값은 거부한다', async () => {
     const documents = await documentsFolder(false)
     const { call, handlers } = await setup(documents)
-    await expect(call('project:prepare-folder', documents)).resolves.toBe(documents)
+    await expect(call('project:prepare-folder', documents)).resolves.toEqual({ ok: true, path: documents })
     const missing = join(documents, '없는 폴더')
-    await expect(call('project:prepare-folder', missing)).rejects.toThrow('저장할 폴더가 없습니다')
+    await expect(call('project:prepare-folder', missing)).resolves.toEqual({ ok: false, kind: 'missing', message: FOLDER_MISSING })
     await expect(stat(missing)).rejects.toThrow()
     await writeFile(join(documents, '파일'), 'x')
-    await expect(call('project:prepare-folder', join(documents, '파일'))).rejects.toThrow('저장할 폴더가 없습니다')
+    await expect(call('project:prepare-folder', join(documents, '파일'))).resolves.toMatchObject({ ok: false, kind: 'missing' })
     for (const value of ['relative', 42, null, undefined]) await expect(call('project:prepare-folder', value)).rejects.toThrow('폴더 절대 경로')
     await expect(handlers.get('project:prepare-folder')!({ sender: {}, senderFrame: {} }, documents)).rejects.toThrow('허용되지 않은')
-    expect(() => handlers.get('project:default-folder')!({ sender: {}, senderFrame: {} })).toThrow('허용되지 않은')
+    await expect(handlers.get('project:default-folder')!({ sender: {}, senderFrame: {} })).rejects.toThrow('허용되지 않은')
+  })
+
+  it('폴더 설정: 처음엔 비어 있고 제안값(문서/thebooth, 그 아래 내보내기)과 앱 실행 파일을 준다', async () => {
+    const documents = await documentsFolder(false)
+    const { call } = await setup(documents)
+    await expect(call('folders:get')).resolves.toMatchObject({
+      projectFolder: null, exportFolder: null,
+      suggested: { projectFolder: join(documents, 'thebooth'), exportFolder: join(documents, 'thebooth', '내보내기') },
+      appExecutable: process.execPath
+    })
+  })
+
+  it('폴더 설정을 저장하면 다시 읽고, 옮기기 기본 위치·저장 대화상자 기본 폴더가 그 폴더를 쓴다', async () => {
+    const documents = await documentsFolder(true)
+    const userData = await documentsFolder(false)
+    const chosen = join(documents, '고른 폴더')
+    await mkdir(chosen)
+    const { call, showSaveDialog } = await setup(documents, userData)
+    await expect(call('folders:set', { projectFolder: chosen })).resolves.toMatchObject({ projectFolder: chosen, exportFolder: null })
+    await expect(call('folders:set', { exportFolder: documents })).resolves.toMatchObject({ projectFolder: chosen, exportFolder: documents })
+    await expect(call('project:default-folder')).resolves.toBe(chosen)
+    await call('project:save-dialog', { defaultName: '곡' })
+    expect(showSaveDialog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ defaultPath: join(chosen, '곡.booth') }))
+    // 다시 켜도(새 메인) 남아 있다.
+    const again = await setup(documents, userData)
+    await expect(again.call('folders:get')).resolves.toMatchObject({ projectFolder: chosen, exportFolder: documents })
+    // 설정한 폴더가 사라지면 저장 대화상자는 예전 기본값(문서/thebooth)으로 돌아간다.
+    await rm(chosen, { recursive: true })
+    await again.call('project:save-dialog', { defaultName: '곡' })
+    expect(again.showSaveDialog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ defaultPath: join(documents, 'thebooth', '곡.booth') }))
+  })
+
+  it('폴더 설정은 있는 폴더의 절대 경로만 받는다', async () => {
+    const documents = await documentsFolder(false)
+    const { call } = await setup(documents)
+    for (const value of [{}, { projectFolder: 'relative' }, { other: documents }, { projectFolder: 42 }, null]) await expect(call('folders:set', value)).rejects.toThrow('폴더 설정이 올바르지')
+    await expect(call('folders:set', { projectFolder: join(documents, '없음') })).rejects.toThrow('폴더가 없습니다')
+  })
+
+  it('쓰기 확인: 제안한 기본 폴더만 만들고, 다른 없는 폴더는 만들지 않고 missing으로 답한다', async () => {
+    const documents = await documentsFolder(false)
+    vi.stubEnv('XDG_DATA_HOME', await documentsFolder(false))
+    const { call } = await setup(documents)
+    const suggested = join(documents, 'thebooth', '내보내기')
+    await expect(call('folder:probe', suggested, { create: true })).resolves.toEqual({ ok: true })
+    expect((await stat(suggested)).isDirectory()).toBe(true)
+    const other = join(documents, '다른 폴더')
+    await expect(call('folder:probe', other, { create: true })).resolves.toMatchObject({ ok: false, kind: 'missing' })
+    await expect(stat(other)).rejects.toThrow()
+    await expect(call('folder:probe', 'relative')).rejects.toThrow('폴더 절대 경로')
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('쓰기 확인이 권한으로 막히면 write_blocked 문구를 주고 기록 파일에 원문을 남긴다', async () => {
+    const documents = await documentsFolder(false)
+    const logs = await documentsFolder(false)
+    vi.stubEnv('XDG_DATA_HOME', logs)
+    const locked = join(documents, '잠긴 폴더')
+    await mkdir(locked)
+    const { chmod, readFile } = await import('node:fs/promises')
+    await chmod(locked, 0o555)
+    try {
+      const { call } = await setup(documents)
+      await expect(call('folder:probe', locked)).resolves.toEqual({ ok: false, kind: 'write_blocked', message: writeBlockedMessage(process.platform) })
+      const log = join(logs, 'thebooth', 'Logs', 'write-failures.log')
+      await vi.waitFor(async () => { expect(await readFile(log, 'utf8')).toContain(`[main] probe ${locked} :: EACCES`) })
+    } finally { await chmod(locked, 0o755) }
   })
 
   it('저장 대화상자를 취소하면 null이다', async () => {

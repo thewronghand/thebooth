@@ -1,3 +1,7 @@
+import type { FolderCheck, FolderSettings, FolderSettingsState, PrepareFolderResult } from './writeAccess'
+
+export type { FolderCheck, FolderSettings, FolderSettingsState, PrepareFolderResult } from './writeAccess'
+
 export type SidecarState =
   | { status: 'starting' }
   | { status: 'ready'; baseUrl: string; token: string }
@@ -5,7 +9,26 @@ export type SidecarState =
   | { status: 'exited'; code: number | null; signal: string | null; stderrTail: string[] }
 
 export type RuntimeVariant = 'default' | 'cpu' | 'cu132'
+
+/**
+ * 환경 설정에서 고를 수 있는 실행 환경. 지금 구성 로직(syncArgs)이 지원하는 것만.
+ * Windows는 NVIDIA GPU(CUDA 13.2)·CPU, 그 밖(macOS Apple Silicon)은 기본 하나뿐이다.
+ */
+export function runtimeVariantChoices(platform: string): RuntimeVariant[] {
+  return platform === 'win32' ? ['cu132', 'cpu'] : ['default']
+}
 export type RuntimeSyncReason = 'initial' | 'update' | 'rebuild'
+/**
+ * 메인이 실행 환경 재구성을 거부한 이유(오류 문구를 문자열로 비교하지 않도록 구조화).
+ * busy: 처리 엔진에 대기·진행 중인 작업이 있음. jobs-unknown: 작업을 확인하지 못함. in-progress: 이미 재구성 요청을 처리하는 중.
+ */
+export type RuntimeReconfigureRefusal = 'busy' | 'jobs-unknown' | 'in-progress'
+/**
+ * 재구성 요청 결과. ok: true는 "거부하지 않았다"는 뜻이다 — 보통은 재구성을 마쳤다는 뜻이지만,
+ * 앱이 종료 중이면 아무것도 하지 않고 ok: true로 돌아온다(창이 닫히는 중이라 렌더러가 보일 안내가 없다).
+ */
+export type RuntimeReconfigureResult = { ok: true } | { ok: false; reason: RuntimeReconfigureRefusal }
+
 export type RuntimeState =
   | { status: 'checking'; startedAt: number }
   | { status: 'syncing'; startedAt: number; stage: 'resetting' | 'copying' | 'installing'; variant: RuntimeVariant; reason: RuntimeSyncReason; logs: string[]; stalled?: boolean }
@@ -68,9 +91,18 @@ export interface TheboothApi {
   platform: 'darwin' | 'win32' | 'other'
   getRuntime(): Promise<RuntimeState>
   onRuntime(callback: (state: RuntimeState) => void): () => void
-  retryRuntime(): Promise<void>
+  /**
+   * 실패·취소된 실행 환경 구성을 다시 시도한다. variant를 주면 그 실행 환경으로 기록하고 구성한다(Windows: cu132·cpu).
+   * 주지 않으면 지난 선택(기록이 없으면 nvidia-smi 자동 판정)을 쓴다. 한 번 기록한 선택은 자동 판정으로 되돌릴 수 없다.
+   */
+  retryRuntime(variant?: RuntimeVariant): Promise<void>
   cancelRuntime(): Promise<void>
   rebuildRuntime(): Promise<void>
+  /**
+   * 고른 실행 환경으로 다시 구성한다(처리 엔진을 멈추고 기존 Python·패키지를 지운 뒤 첫 실행 구성과 같은 과정).
+   * 실행 환경이 준비된 상태에서만 할 수 있다. 끝나면 처리 엔진을 다시 시작한다.
+   */
+  reconfigureRuntime(variant: RuntimeVariant): Promise<RuntimeReconfigureResult>
   getSidecar(): Promise<SidecarState>
   onSidecar(callback: (state: SidecarState) => void): () => void
   restartSidecar(): Promise<void>
@@ -80,18 +112,33 @@ export interface TheboothApi {
   trashSong(id: string): Promise<void>
   showInFolder(path: string): Promise<void>
   showAlignmentLog(path: string): Promise<void>
+  /** https 주소를 기본 브라우저로 연다. 그 밖의 주소는 메인이 거부한다. */
+  openExternal(url: string): Promise<void>
   pathForFile(file: File): string
   /** .booth 열기 대화상자. 취소면 null. */
   openProjectDialog(): Promise<string | null>
-  /** .booth 저장 대화상자. 기본 폴더 문서/thebooth(없으면 문서). 확장자를 보장한 경로, 취소면 null. */
+  /**
+   * .booth 저장 대화상자. 기본 폴더는 설정한 프로젝트 폴더(없거나 사라졌으면 문서/thebooth, 그것도 없으면 문서).
+   * 확장자를 보장한 경로, 취소면 null. 고른 폴더의 쓰기 확인은 호출부가 한다(probeFolder + 사이드카 /fs/probe).
+   */
   saveProjectDialog(options: SaveProjectOptions): Promise<string | null>
-  /** 이전 곡 옮기기의 기본 저장 폴더(문서/thebooth). 아직 없을 수 있다. */
+  /** 이전 곡 옮기기의 기본 저장 폴더(설정한 프로젝트 폴더, 없으면 문서/thebooth). 아직 없을 수 있다. */
   defaultProjectFolder(): Promise<string>
+  /** 앱 설정의 프로젝트·내보내기 폴더와 제안값·허용할 앱 실행 파일·기록 파일 위치. */
+  getFolderSettings(): Promise<FolderSettingsState>
+  /** 폴더 설정을 바꾼다(있는 폴더만). 쓰기 확인은 호출부가 먼저 한다. 바뀐 상태를 돌려준다. */
+  setFolderSettings(patch: Partial<FolderSettings>): Promise<FolderSettingsState>
+  /**
+   * 메인 프로세스로 폴더에 시험 파일을 쓰고 지운다. create는 제안한 기본 폴더일 때만 없으면 만든다.
+   * 실패는 기록 파일에 남기고 분류한 문구를 돌려준다.
+   */
+  probeFolder(path: string, options?: { create?: boolean }): Promise<FolderCheck>
   /**
    * 옮기기 직전 저장 폴더를 확인한다. 기본 폴더(문서/thebooth)면 없을 때 만들고, 그 밖의 폴더는 있어야 한다.
-   * 쓸 수 있는 폴더 경로를 돌려준다.
+   * 성공이면 { ok: true, path }, 폴더 없음·만들기 실패(쓰기 차단 포함)는 { ok: false, kind, message }.
+   * 절대 경로가 아닌 값만 예외로 거부한다.
    */
-  prepareProjectFolder(path: string): Promise<string>
+  prepareProjectFolder(path: string): Promise<PrepareFolderResult>
   /**
    * 이전 곡을 옮기는 중인지 알린다. true인 동안 메인은 창 닫기·앱 종료를 가로채 네이티브 확인을 띄운다.
    * 창 제목·문서 편집 표시는 바꾸지 않는다.

@@ -11,6 +11,10 @@ export interface Model {
   /** 고를 때 보는 설명: 남기고 빼는 것 / 어울리는 곡 / 상대 속도(재 보지 않았으면 없음) */
   details: { keeps: string; fits: string; speed: string | null } | null
   license: string
+  /** 짧은 라이선스 이름(MIT 등). 원 배포처에 표기가 없으면 null(또는 없음). */
+  license_name?: string | null
+  /** 라이선스 페이지(https). 없으면 null(또는 없음). */
+  license_url?: string | null
   size: number
   installed: boolean
   supported: boolean
@@ -210,7 +214,11 @@ export function createApi({ baseUrl, token }: ApiOptions) {
   return {
     health: () => request<Health>('/health'),
     listModels: () => request<Model[]>('/models'),
-    pullModel: (id: string) => request<{ job_id: string }>(`/models/${encodeURIComponent(id)}/pull`, { method: 'POST' }),
+    /** force면 manifest가 아는 기존 파일을 지우고 다시 받는다(재설치). 진행 중 작업이 있으면 409. */
+    pullModel: (id: string, options: { force?: boolean } = {}) => request<{ job_id: string }>(`/models/${encodeURIComponent(id)}/pull${options.force ? '?force=true' : ''}`, { method: 'POST' }),
+    /** manifest가 아는 그 모델 파일만 지운다. 설치되지 않았으면 404, 진행 중 작업이 있으면 409. */
+    deleteModel: (id: string) => request<{ deleted: number }>(`/models/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    listJobs: () => request<JobSnapshot[]>('/jobs'),
     getSong: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}`),
     getFonts: () => request<{ default_font: string; fonts: { key: string; family: string }[] }>('/fonts'),
     getFont: async (key: string) => new Uint8Array(await (await responseFor(`/fonts/${encodeURIComponent(key)}`)).arrayBuffer()),
@@ -245,6 +253,10 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     /** 이전 보관함 곡을 directory에 .booth로 꺼낸다(원곡 사본을 옆에 두고 최근 목록에 등록). 작업 중이면 409. */
     migrateSong: (songId: string, directory: string) => request<{ path: string }>('/projects/migrate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: songId, directory })
+    }),
+    /** 사이드카 프로세스로 폴더에 시험 파일을 쓰고 지운다. 막히면 ApiError(body.code 'write_blocked', body.executable). */
+    probeFolder: (directory: string) => request<{ ok: true; executable: string }>('/fs/probe', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ directory })
     }),
     updateSong: (id: string, body: { title?: string; artist?: string | null; make_settings?: Partial<Song['make_settings']>; export_defaults?: ScreenSettingsPatch; mixer_key?: Variant }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)

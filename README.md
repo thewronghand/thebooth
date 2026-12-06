@@ -375,7 +375,7 @@ ffmpeg로 첫 소리 트랙을 44.1kHz 스테레오 부동소수점 WAV `source-
 내용이 달라졌으면 보관된 원본 영상을 확인한 뒤 소리를 다시 추출해 복구한다. 다시 추출한 소리가
 이전과 다르면(예: ffmpeg 교체) 처리 결과가 오래된 상태가 되고, 내보내기는 만들기를 다시 하라는 오류로 멈춘다. 영상 검사에는 ffmpeg가 필요하며,
 설치되지 않은 상태의 mp4·webm은 기존처럼 오디오 원본으로 처리한다. mov·m4v·mkv를 쓰려면
-준비 화면에서 ffmpeg를 먼저 받아야 한다. 기존에 보관한 mp4 곡은 다시 판정하지 않는다.
+환경 설정에서 ffmpeg를 먼저 받아야 한다. 기존에 보관한 mp4 곡은 다시 판정하지 않는다.
 상세의 `status`에는 `separation`, `notes`, `alignment`별로 `none`, `ready`, `stale`이 들어가고,
 `has_lyrics`, `has_lyrics_extra`, `make_settings`, `export_defaults`, `unreadable`, `job`도 제공한다. `job`은
 없으면 `null`, 있으면 `{"job_id":"...","kind":"make|export","status":"queued|running"}`이다.

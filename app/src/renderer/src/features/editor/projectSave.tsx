@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { showNotice } from '@/components/notice'
 import { errorMessage, type Api, type Song } from '@/lib/api'
+import { checkFolder, writeHelpFromError, writeHelpText } from '@/lib/folderCheck'
 import { addRecentProject, chooseProjectSavePath, defaultProjectName } from '@/lib/projectFile'
 
 /** 편집기 프로젝트의 저장 상태. 창 제목·macOS 문서 편집 표시(ProjectWindowState)와 같은 모양이다. */
@@ -41,6 +42,16 @@ export function projectFileName(path: string): string {
   return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
 }
 
+/** 경로의 폴더(폴더 구분자는 / 또는 \). 루트에 있으면 루트 자체(/, C:\)를, 구분자가 없으면 ''를 돌려준다 — 잘라 낸 ''·'C:'는 상대 경로라 쓰기 확인이 거부한다. */
+export function projectFolderOf(path: string): string {
+  const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  // 구분자가 없으면(파일 이름만) 폴더를 알 수 없다 — 빈 문자열을 돌려 쓰기 확인이 거부하게 한다(저장 대화상자는 항상 절대 경로를 준다).
+  if (index < 0) return ''
+  const folder = path.slice(0, index)
+  if (index === 0 || /^[A-Za-z]:$/.test(folder)) return path.slice(0, index + 1)
+  return folder
+}
+
 /** 편집기 제목 옆 표시: 저장 안 된 변경이면 •, 그 옆에 파일 이름(저장한 적 없으면 "저장 안 됨"). */
 export function ProjectFileLabel({ status }: { status: ProjectStatus }) {
   return <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500" title={status.path ?? undefined}>
@@ -54,6 +65,8 @@ function logRecentFailure(reason: unknown): void { console.error('[project] 최�
 /**
  * 열린 곡의 .booth 저장. 경로가 있으면 그 경로에, 없거나 다른 이름으로 저장이면 저장 대화상자로 위치를 고른다
  * (기본 이름 "<제목> - <가수>"). 저장 응답(곡 상세)으로 상태를 바꾸고 Dock·점프 목록 최근 항목에 등록한다.
+ * 대화상자로 고른 폴더는 저장 전에 쓰기 확인(메인·사이드카)을 하고, 실패하면 저장하지 않고 안내한다.
+ * 저장이 쓰기 차단(write_blocked)으로 실패해도 같은 안내를 띄운다(Windows는 허용할 실행 파일 이름 포함).
  * 손잡이는 한 번 만들어 계속 쓴다(최신 곡·api는 ref로 읽는다).
  */
 export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song) => void): ProjectHandle {
@@ -72,6 +85,8 @@ export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song
         if (!path) {
           path = await chooseProjectSavePath(defaultProjectName(current.title, current.artist))
           if (!path) return false
+          const failure = await checkFolder(latest.current.api, projectFolderOf(path))
+          if (failure) { showNotice(writeHelpText(failure), 'danger'); return false }
         }
         const notes = prepare ? await prepare() : []
         const saved = await latest.current.api.saveProject(current.id, path)
@@ -80,7 +95,8 @@ export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song
         if (notes.length > 0) showNotice(notes.join(' '))
         return true
       } catch (reason) {
-        showNotice(errorMessage(reason, '프로젝트를 저장하지 못했습니다.'), 'danger')
+        const blocked = await writeHelpFromError(reason)
+        showNotice(blocked ? writeHelpText(blocked) : errorMessage(reason, '프로젝트를 저장하지 못했습니다.'), 'danger')
         return false
       } finally { saving.current = false }
     }
