@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ExportSettings, Model, Song, Variant } from '@/lib/api'
-import { addVariant, boxEnabled, currentJobId, exportDisabledReason, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Problem, previousRegularModel, removeVariant, totalSemitones, variantLabel } from '@/features/songs/songLogic'
+import { addVariant, boxEnabled, currentJobId, exportDisabledReason, exportProblem, exportRequest, initialExport, missingMakeModels, mp4Problem, removeVariant, totalSemitones, variantLabel } from '@/features/songs/songLogic'
 import { snapshot } from './fixtures'
 
 const song: Song = {
@@ -82,11 +82,5 @@ describe('곡 보관함 표시와 내보내기', () => {
     expect(currentJobId({ ...song, job: { job_id: 'active', kind: 'make', status: 'running' } }, 'old')).toBe('active')
     expect(currentJobId({ ...song, last_job: snapshot({ id: 'finished', status: 'failed' }) }, null)).toBe('finished')
     expect(currentJobId(song, 'new')).toBe('new')
-  })
-  it('모델 목록에서 가라오케를 선택해도 전환 전 모델을 기억한다', () => {
-    const karaoke = 'melband-roformer-karaoke'
-    expect(previousRegularModel('htdemucs', karaoke, 'htdemucs')).toBe('htdemucs')
-    expect(previousRegularModel(karaoke, karaoke, 'melband-roformer')).toBe('melband-roformer')
-    expect(previousRegularModel('htdemucs', 'melband-roformer', 'htdemucs')).toBe('melband-roformer')
   })
 })

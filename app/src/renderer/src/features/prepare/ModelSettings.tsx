@@ -6,13 +6,14 @@ import { modelSections, supportedModels } from './modelDisplay'
 
 interface Props {
   api: Api
-  /** 모델 id → 받기 작업 id. 모달을 닫았다 열어도 진행 상태를 이어 보이도록 모달 바깥(SettingsModal)이 가진다. */
+  /** 모델 id → 받기 작업 id. 모달을 닫았다 열어도·만들기 창에서 시작해도 진행 상태를 이어 보이도록 모델 목록 컨텍스트가 가진다. */
   jobs: Record<string, string>
   onJob: (modelId: string, jobId: string) => void
+  onForget: (modelId: string, jobId: string) => void
 }
 
 /** 환경 설정의 모델 목록. 유형별 섹션(보컬 분리 / 음높이 추출 / 가사 정렬 / 도구)으로 나눈다. */
-export function ModelSettings({ api, jobs, onJob }: Props) {
+export function ModelSettings({ api, jobs, onJob, onForget }: Props) {
   const { models, error, revision, refresh } = useModels()
   const sections = models ? modelSections(supportedModels(models)) : null
   return <section aria-label="모델" className="space-y-4">
@@ -25,7 +26,7 @@ export function ModelSettings({ api, jobs, onJob }: Props) {
     {sections?.map((section) => <section key={section.purpose} aria-label={section.label}>
       <h4 className="text-sm font-semibold text-slate-500">{section.label}</h4>
       <ul className="divide-y divide-slate-100">{section.models.map((model) => (
-        <ModelRow key={model.id} model={model} api={api} jobId={jobs[model.id]} onJob={onJob} onCompleted={refresh} revision={revision} />
+        <ModelRow key={model.id} model={model} api={api} jobId={jobs[model.id]} onJob={onJob} onForget={onForget} onCompleted={refresh} revision={revision} />
       ))}</ul>
     </section>)}
   </section>

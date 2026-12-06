@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ModelDetails, modelFacts } from '@/features/prepare/ModelDetails'
+import { ModelDetailList } from '@/features/prepare/ModelDetails'
 import { ExportForm } from '@/features/songs/ExportForm'
 import { initialExport } from '@/features/songs/songLogic'
 import type { Model, Song } from '@/lib/api'
@@ -16,15 +16,12 @@ const song: Song = {
 }
 
 describe('모델 설명', () => {
-  it('크기와 잰 속도만 한 줄로 보이고 자세한 설명은 접어 둔다', () => {
-    expect(modelFacts(model)).toBe('84MB · 속도 빠름')
-    expect(modelFacts({ ...model, details: { ...model.details!, speed: null } })).toBe('84MB')
-    expect(modelFacts({ ...model, details: null })).toBe('84MB')
-    const html = renderToStaticMarkup(<ModelDetails model={model} />)
-    expect(html).toMatch(/^<details\b(?![^>]*\bopen\b)/)
+  it('하는 일·어울리는 곡을 펼친 목록으로 보이고 설명이 없으면 그리지 않는다', () => {
+    const html = renderToStaticMarkup(<ModelDetailList model={model} />)
+    expect(html).toMatch(/^<dl\b/)
     expect(html).toContain('보컬 전체를 빼요.')
     expect(html).toContain('독창 위주 곡.')
-    expect(renderToStaticMarkup(<ModelDetails model={{ ...model, details: null }} />)).toBe('')
+    expect(renderToStaticMarkup(<ModelDetailList model={{ ...model, details: null }} />)).toBe('')
   })
 })
 

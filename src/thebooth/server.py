@@ -524,7 +524,12 @@ def create_app(
 
     @app.post("/models/{model_id}/pull", status_code=202)
     def pull(model_id: str, force: bool = False) -> Any:
-        """모델을 받는다. force면 manifest가 아는 기존 파일을 지우고 다시 받는다(재설치)."""
+        """모델을 받는다. force면 manifest가 아는 기존 파일을 지우고 다시 받는다(재설치).
+
+        같은 모델을 받는 중(대기·실행)이면 새 작업 없이 그 작업 id를 돌려준다(202).
+        force도 마찬가지로 받는 중인 작업에 합류하며 파일을 지우지 않는다.
+        받는 중이어도 취소를 요청한 작업이면 곧 끝나므로 합류시키지 않고 409로 거절한다.
+        """
         try:
             spec = models.get_spec(model_id)
         except KeyError as exc:
@@ -533,6 +538,16 @@ def create_app(
             return _error(f"{model_id}: 이 플랫폼을 지원하지 않습니다.", 400)
         # 곡 작업 시작과 같은 잠금 안에서 확인·삭제·등록해 그 사이에 작업이 끼어들지 않게 한다.
         with song_library.lock:
+            # 같은 모델을 받는 중이면(만들기 창·환경 설정에서 각각 눌러도) 새 작업 대신
+            # 그 작업을 돌려준다. 재설치(force)도 마찬가지 — 받는 중인 파일을 지우지 않는다.
+            current = pull_jobs.get(model_id)
+            snapshot = queue.get(current) if current is not None else None
+            if snapshot is not None and snapshot["status"] in ("queued", "running"):
+                if snapshot["cancel_requested"]:
+                    return _error(
+                        "이 모델 받기를 취소하는 중입니다. 취소가 끝난 뒤 다시 시도해 주세요.", 409
+                    )
+                return {"job_id": current}
             if force:
                 busy = model_busy(model_id)
                 if busy is not None:

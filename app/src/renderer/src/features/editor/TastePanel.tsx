@@ -1,11 +1,10 @@
-import { Button, Checkbox, Radio } from '@thewrong/ui'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
-import { formatSize } from '@/features/prepare/modelDisplay'
+import { Button, Radio } from '@thewrong/ui'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useJob } from '@/hooks/useJob'
 import { errorMessage, type Api, type Model, type Song, type TasteResult } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
-import { formatTime, parseTime } from './timeFormat'
+import { SeekBar } from './SeekBar'
+import { formatTime } from './timeFormat'
 import { TasteEngine } from './tasteEngine'
 import { initialPlayer, pending, reduce, visible, type PlayerEffect, type PlayerEvent, type PlayerState, type TasteListen, type ValidResult } from './tastePlayer'
 
@@ -25,41 +24,68 @@ export function initialTasteStart(position: number, duration: number): number {
   return duration > 0 ? Math.max(0, Math.min(floored, Math.floor(duration - TASTE_SECONDS))) : floored
 }
 
+/**
+ * 원곡 진행 바 위 "여기서부터 20초" 바의 위치·폭(진행 바 대비 %). 곡 끝을 넘지 않게 폭을 줄인다.
+ * 곡 길이를 모르면 null(바를 그리지 않는다).
+ */
+export function tasteWindow(start: number, duration: number): { left: number; width: number } | null {
+  if (!(duration > 0)) return null
+  const at = Math.max(0, Math.min(start, duration))
+  return { left: (at / duration) * 100, width: (Math.min(TASTE_SECONDS, duration - at) / duration) * 100 }
+}
+
 const centis = (seconds: number) => Math.round(seconds * 100)
 const rowKey = (modelId: string, start: number) => `${modelId}@${centis(start)}`
 const listenLabel: Record<TasteListen, string> = { mr: 'MR', vocals: '보컬', source: '원곡' }
-function validFor(items: TasteResult[], segment: number | null): ValidResult[] {
+/** 결과 플레이어가 들려줄 결과: 지금 구간 + 위에서 고른 모델의 유효 결과만. */
+function validFor(items: TasteResult[], segment: number | null, model: string): ValidResult[] {
   if (segment === null) return []
-  return items.filter((item) => item.valid && centis(item.start) === centis(segment)).map((item) => ({ id: item.taste_id, model: item.model_id, gains: [item.gains.mr, item.gains.vocals, item.gains.mix] }))
+  return items.filter((item) => item.valid && item.model_id === model && centis(item.start) === centis(segment)).map((item) => ({ id: item.taste_id, model: item.model_id, gains: [item.gains.mr, item.gains.vocals, item.gains.mix] }))
 }
-/** 맛볼 수 있는 구간 시작(초). 입력이 틀렸거나 곡 끝에서 5초 안쪽이면 null. */
-function segmentOf(start: number | null, songDuration: number): number | null {
-  return start !== null && !(songDuration > 0 && start > songDuration - 5) ? start : null
+/** 맛볼 수 있는 구간 시작(초). 곡 끝에서 5초 안쪽이면 null. */
+function segmentOf(start: number, songDuration: number): number | null {
+  return songDuration > 0 && start > songDuration - 5 ? null : start
 }
 
 interface Props {
   api: Api
   song: Song
   models: Model[] | null
+  /** 만들기 모달에서 고른 분리 모델. 맛보기는 이 모델로 만든다. */
   selectedModel: string
   position: number
   duration: number
   active: boolean
   stopToken: number
   onBeforePlay: () => void
-  onModelsChanged: () => unknown
 }
 
-export function TastePanel({ api, song, models, selectedModel, position, duration, active, stopToken, onBeforePlay, onModelsChanged }: Props) {
-  // 접혀 있는 동안은 아무것도 요청하지 않는다(설정 단계가 무거워지지 않게).
-  const [opened, setOpened] = useState(false)
+/**
+ * 맛보기: 원곡 플레이어로 시작 위치를 고르고(재생 위치에서 20초), [생성]으로 고른 모델의 결과를 만들어
+ * 결과 플레이어로 듣는다. 결과 플레이어는 결과가 생기기 전까지 꺼져 있다.
+ */
+export function TastePanel({ api, song, models, selectedModel, position, duration, active, stopToken, onBeforePlay }: Props) {
   const [metaDuration, setMetaDuration] = useState(0)
   const songDuration = duration > 0 ? duration : metaDuration
-  const [startText, setStartText] = useState(() => formatTime(initialTasteStart(position, duration)))
-  const edited = useRef(false)
-  // 사용자가 체크를 손대기 전까지는 Modal에서 지금 고른 모델 하나를 따라간다.
-  const [picked, setPicked] = useState<string[] | null>(null)
-  const checked = picked ?? [selectedModel]
+  // 원곡 플레이어(전체 곡). 재생 위치가 곧 맛보기 시작 위치다.
+  const [sourcePosition, setSourcePosition] = useState(() => initialTasteStart(position, duration))
+  const [sourcePlaying, setSourcePlaying] = useState(false)
+  const [sourceError, setSourceError] = useState<string | null>(null)
+  // 원곡을 읽지 못함(메타데이터를 읽기 전 실패). 곡 길이도 모르면 시작 위치를 정할 수 없어 [생성]을 끈다.
+  // 메타데이터를 읽은 뒤의 오류는 일시적일 수 있어 ▶를 끄지 않고 다시 누르면 새로 읽는다. 메타데이터·재생이 되면 해제한다.
+  const [sourceFailed, setSourceFailed] = useState(false)
+  // 원곡 ▶를 눌러 재생을 요청했고 아직 멈추지 않았다. 메타데이터 뒤 오류를 알릴지 정한다.
+  const sourceRequested = useRef(false)
+  const sourceNoteId = useId()
+  const sourceAudio = useRef<HTMLAudioElement | null>(null)
+  const sourceScrub = useRef<{ resume: boolean } | null>(null)
+  // 사용자가 원곡 위치를 건드리기 전까지는 메타데이터로 곡 길이를 알게 될 때 기본 위치를 다시 잡는다.
+  const touched = useRef(false)
+  const initialPosition = useRef(position)
+  // 결과 플레이어가 가리키는 구간. [생성]을 누르기 전에는 없다.
+  const [resultStart, setResultStart] = useState<number | null>(null)
+  const [resultDrag, setResultDrag] = useState<number | null>(null)
+  const resultScrub = useRef<{ resume: boolean } | null>(null)
   const [rows, setRows] = useState<Record<string, TasteRow>>({})
   const queue = useRef<QueueItem[]>([])
   const [current, setCurrent] = useState<{ modelId: string; start: number; jobId: string; tasteId: string } | null>(null)
@@ -69,14 +95,13 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   const draining = useRef(false)
   const [requesting, setRequesting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
-  const [pull, setPull] = useState<{ modelId: string; jobId: string } | null>(null)
-  const [pullError, setPullError] = useState<string | null>(null)
   const [results, setResults] = useState<TasteResult[]>([])
   const [listError, setListError] = useState<string | null>(null)
   // 재생기 상태는 상태 기계(tastePlayer) 하나에만 있다. 엔진 호출·받기는 그 effects로만 한다.
-  const [player, setPlayer] = useState<PlayerState>(() => initialPlayer(segmentOf(parseTime(formatTime(initialTasteStart(position, duration))), duration), selectedModel))
+  const [player, setPlayer] = useState<PlayerState>(() => initialPlayer(null, selectedModel))
   const playerRef = useRef(player)
   const segmentRef = useRef<number | null>(player.segment)
+  const modelRef = useRef(selectedModel)
   const resultsRef = useRef<TasteResult[]>([])
   const [playhead, setPlayhead] = useState(0)
   const engine = useRef<TasteEngine | null>(null)
@@ -90,13 +115,11 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   const handled = useRef(new Set<string>())
   const next = useRef<() => Promise<void>>(async () => {})
   const refreshRef = useRef<() => Promise<TasteResult[] | null>>(async () => null)
-  const modelsChanged = useRef(onModelsChanged)
   const currentRef = useRef(current)
-  const pullRef = useRef(pull)
-  useEffect(() => { currentRef.current = current; pullRef.current = pull; modelsChanged.current = onModelsChanged })
+  useEffect(() => { currentRef.current = current })
   // 새 결과는 상태 기계가 멈춘 상태에서만 고른다(재생·받는 중에는 버림).
   const preferResult = useCallback((tasteId: string) => dispatch({ type: 'prefer', tasteId }), [dispatch])
-  // 상태 줄은 (모델, 구간)마다 따로 둔다 — 구간을 바꾸면 그 구간의 줄만 보인다.
+  // 상태 줄은 (모델, 구간)마다 따로 둔다.
   const setRow = useCallback((modelId: string, at: number, row: Partial<TasteRow>) => setRows((old) => { const key = rowKey(modelId, at); return { ...old, [key]: { ...(old[key] ?? { status: 'waiting', start: at, progress: null, error: null }), ...row } } }), [])
   // 작업 스트림의 상태를 모델별 줄에 반영한다(콜백은 useJob의 구독 쪽에서 불린다).
   const onJob = useCallback((state: JobEventsState) => {
@@ -134,65 +157,75 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
       void next.current()
     }
   }, [setRow, preferResult])
-  const onPull = useCallback((state: JobEventsState) => {
-    const active = pullRef.current
-    const snapshot = state.snapshot
-    if (active && state.error && !handled.current.has(active.jobId)) {
-      handled.current.add(active.jobId)
-      setPullError(state.error); setPull(null)
-      return
-    }
-    if (!active || !snapshot || snapshot.id !== active.jobId || !isTerminal(snapshot.status) || handled.current.has(active.jobId)) return
-    handled.current.add(active.jobId)
-    if (snapshot.status === 'done') void Promise.resolve(modelsChanged.current()).then(() => setPull(null))
-    else { setPullError(snapshot.error ?? '모델을 받지 못했습니다.'); setPull(null) }
-  }, [])
   useJob(current?.jobId ?? null, onJob)
-  const pullJob = useJob(pull?.jobId ?? null, onPull)
 
-  const start = parseTime(startText)
-  const tooLate = start !== null && songDuration > 0 && start > songDuration - 5
-  const startError = start === null ? '시작 위치는 m:ss 또는 초로 입력하세요.' : tooLate ? '곡 끝에서 5초 이상 앞에서 시작해 주세요.' : null
-  const segment = segmentOf(start, songDuration)
+  const start = Math.floor(sourcePosition)
+  const tooLate = songDuration > 0 && start > songDuration - 5
+  const noStart = sourceFailed && songDuration <= 0
+  const generateAt = noStart ? null : segmentOf(start, songDuration)
+  const bar = tasteWindow(start, songDuration)
+  const segment = resultStart
   const shown = visible(player)
   const playing = player.phase.kind === 'playing'
   const waiting = pending(player)
-  const others = [...new Map(results.filter((item) => item.valid && (segment === null || centis(item.start) !== centis(segment))).map((item) => [centis(item.start), item.start])).values()]
-  const hidden = results.filter((item) => !item.valid).length
-  const separators = models?.filter((model) => model.purpose === 'vocal-separation') ?? []
+  const ready = player.valid.length > 0
+  const usable = models?.some((model) => model.id === selectedModel && model.purpose === 'vocal-separation' && model.installed && model.supported) ?? false
   const working = current !== null || requesting
   const segmentEnd = segment === null ? 0 : songDuration > 0 ? Math.min(TASTE_SECONDS, songDuration - segment) : TASTE_SECONDS
+  const row = segment === null ? undefined : rows[rowKey(selectedModel, segment)]
 
   const refresh = useCallback(async () => {
     try {
       const value = await api.listTastes(song.id)
-      // 목록과 재생기의 유효 결과를 같은 곳에서 함께 바꿔 한 렌더에 맞춘다(라디오는 player.valid로 그린다).
+      // 목록과 재생기의 유효 결과를 같은 곳에서 함께 바꿔 한 렌더에 맞춘다.
       setResults(value.items); setListError(null)
-      dispatch({ type: 'resultsChanged', valid: validFor(value.items, segmentRef.current), position: engine.current?.position ?? 0 })
+      dispatch({ type: 'resultsChanged', valid: validFor(value.items, segmentRef.current, modelRef.current), position: engine.current?.position ?? 0 })
       return value.items
     }
     catch (reason) { setListError(errorMessage(reason, '맛보기 결과를 불러오지 못했습니다.')); return null }
   }, [api, song.id, dispatch])
 
-  // 저장된 맛보기 결과 목록을 사이드카에서 받아 온다.
+  // 저장된 맛보기 결과 목록을 사이드카에서 받아 온다(같은 구간·모델이면 [생성]이 바로 다시 쓴다).
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { if (opened) void refresh() }, [opened, refresh])
+  useEffect(() => { void refresh() }, [refresh])
   useEffect(() => { refreshRef.current = refresh }, [refresh])
-  // 곡 길이를 모르면(분리 전) 원곡 메타데이터에서 읽어 기본 시작 위치를 1/3로 잡는다.
+  // 원곡 플레이어. 곡 길이를 모르면(분리 전) 메타데이터에서 읽어 기본 시작 위치를 1/3로 잡는다.
   useEffect(() => {
-    if (!opened || duration > 0 || typeof Audio === 'undefined') return
+    if (typeof Audio === 'undefined') return
     const element = new Audio()
     element.preload = 'metadata'
+    let metadataLoaded = false
     element.onloadedmetadata = () => {
+      metadataLoaded = true
+      setSourceFailed(false)
       if (!Number.isFinite(element.duration) || element.duration <= 0) return
       setMetaDuration(element.duration)
-      // 메타데이터가 늦게 오므로 사용자가 고치지 않았을 때만 기본값을 바꾼다.
+      // 메타데이터가 늦게 오므로 사용자가 건드리지 않았을 때만 기본값을 바꾼다.
       // 재생 위치가 있어도 곡 길이를 알게 되면 20초가 곡 안에 들어가게 상한을 적용한다.
-      if (!edited.current) setStartText(formatTime(initialTasteStart(position, element.duration)))
+      if (!touched.current) setSourcePosition(initialTasteStart(initialPosition.current, element.duration))
+    }
+    element.ontimeupdate = () => { if (!sourceScrub.current) setSourcePosition(element.currentTime) }
+    element.onplay = () => setSourcePlaying(true)
+    element.onplaying = () => setSourceFailed(false)
+    element.onpause = () => { sourceRequested.current = false; setSourcePlaying(false) }
+    element.onended = () => { sourceRequested.current = false; setSourcePlaying(false) }
+    element.onerror = () => {
+      // 메타데이터를 읽은 뒤의 오류는 재생 중이거나 재생을 요청한 뒤에만 알린다(가만히 있을 때 난 오류로 경고를 띄우지 않는다).
+      // 실측(Electron Chromium, uiRender): 재생 중 연결이 깨지면 pause 없이 paused=false인 채 error만 온다 — pause에서 요청 표시를 풀어도 이 경고를 놓치지 않는다.
+      const wanted = sourceRequested.current || !element.paused
+      sourceRequested.current = false
+      setSourcePlaying(false)
+      if (!metadataLoaded) setSourceFailed(true)
+      else if (wanted) setSourceError('원곡을 재생하지 못했습니다.')
     }
     element.src = api.audioUrl(song.id, 'mix')
-    return () => { element.onloadedmetadata = null; element.removeAttribute('src'); element.load() }
-  }, [opened, api, song.id, duration, position])
+    sourceAudio.current = element
+    return () => {
+      element.onloadedmetadata = null; element.ontimeupdate = null; element.onplay = null; element.onplaying = null; element.onpause = null; element.onended = null; element.onerror = null
+      element.pause(); element.removeAttribute('src'); element.load()
+      sourceAudio.current = null
+    }
+  }, [api, song.id])
   // effects 실행기: 상태 기계가 정한 것만 엔진·사이드카에 한다.
   useEffect(() => {
     const getEngine = () => {
@@ -208,7 +241,8 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     }
     runRef.current = (effects) => {
       for (const effect of effects) {
-        if (effect.type === 'beforePlay') onBeforePlay()
+        // 결과를 틀면 원곡 플레이어는 멈춘다(두 소리가 겹치지 않게).
+        if (effect.type === 'beforePlay') { sourceAudio.current?.pause(); onBeforePlay() }
         else if (effect.type === 'load') {
           const value = getEngine()
           void value.load(effect.key, fetcher(effect.key)).then(
@@ -233,20 +267,26 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     const at = segmentKey === null ? null : segmentKey / 100
     segmentRef.current = at
     dispatch({ type: 'changeStart', segment: at })
-    dispatch({ type: 'resultsChanged', valid: validFor(resultsRef.current, at), position: engine.current?.position ?? 0 })
+    dispatch({ type: 'resultsChanged', valid: validFor(resultsRef.current, at, modelRef.current), position: engine.current?.position ?? 0 })
   }, [segmentKey, dispatch])
   useEffect(() => { resultsRef.current = results }, [results])
-  useEffect(() => { dispatch({ type: 'preferredModel', model: selectedModel }) }, [selectedModel, dispatch])
+  // 위에서 모델을 바꾸면 결과 플레이어도 그 모델의 결과만 가리킨다(없으면 꺼진다).
+  useEffect(() => {
+    modelRef.current = selectedModel
+    dispatch({ type: 'preferredModel', model: selectedModel })
+    dispatch({ type: 'resultsChanged', valid: validFor(resultsRef.current, segmentRef.current, selectedModel), position: engine.current?.position ?? 0 })
+  }, [selectedModel, dispatch])
   // 설정 단계를 벗어나거나 숨겨지거나 만들기를 누르면 멈춘다(받는 중인 요청도 버린다).
   useEffect(() => {
     if (active && stopToken === 0) return
+    sourceAudio.current?.pause()
     dispatch({ type: 'stop', position: engine.current?.position ?? 0 })
   }, [active, stopToken, dispatch])
   useEffect(() => () => dispatch({ type: 'close' }), [dispatch])
   useEffect(() => {
     if (!playing) return
-    const timer = window.setInterval(() => { if (engine.current) setPlayhead(engine.current.position) }, 100)
-    return () => window.clearInterval(timer)
+    const timer = globalThis.setInterval(() => { if (engine.current) setPlayhead(engine.current.position) }, 100)
+    return () => globalThis.clearInterval(timer)
   }, [playing])
 
   const runNext = useCallback(async (): Promise<void> => {
@@ -276,23 +316,57 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   }, [api, song.id, refresh, setRow, preferResult])
   useEffect(() => { next.current = runNext }, [runNext])
 
-  // 구간이 바뀌면 상태 기계가 엔진을 멈추고 처음 위치로 돌린다(위 changeStart effect).
-  function changeStart(text: string): void {
-    edited.current = true
-    setStartText(text)
+  function playSource(): void {
+    const element = sourceAudio.current
+    if (!element) return
+    touched.current = true
+    setSourceError(null)
+    onBeforePlay()
+    dispatch({ type: 'stop', position: enginePosition() })
+    sourceRequested.current = true
+    // 재생 중 오류로 멈춘 요소는 다시 읽어야 재생할 수 있다.
+    if (element.error) element.load()
+    if (Math.abs(element.currentTime - sourcePosition) > 0.25) element.currentTime = sourcePosition
+    void Promise.resolve(element.play()).catch(() => setSourceError('원곡을 재생하지 못했습니다.'))
+  }
+  function beginSourceSeek(): void {
+    touched.current = true
+    const element = sourceAudio.current
+    sourceScrub.current = { resume: Boolean(element && !element.paused) }
+    element?.pause()
+  }
+  function endSourceSeek(time: number): void {
+    const resume = sourceScrub.current?.resume ?? false
+    sourceScrub.current = null
+    setSourcePosition(time)
+    if (sourceAudio.current) sourceAudio.current.currentTime = time
+    if (resume) playSource()
+  }
+  function beginResultSeek(): void {
+    const resume = player.phase.kind !== 'idle'
+    resultScrub.current = { resume }
+    if (resume) dispatch({ type: 'pause', position: enginePosition() })
+  }
+  function endResultSeek(time: number): void {
+    const resume = resultScrub.current?.resume ?? false
+    resultScrub.current = null
+    setResultDrag(null)
+    dispatch({ type: 'seek', position: time })
+    if (resume) dispatch({ type: 'play' })
   }
   function enqueue(items: QueueItem[]): void {
     for (const item of items) setRow(item.modelId, item.start, { status: 'waiting', start: item.start, progress: null, error: null })
     queue.current.push(...items)
     if (!draining.current) void runNext()
   }
-  function taste(): void {
-    if (segment === null || !checked.length) return
+  /** 지금 원곡 재생 위치에서 20초를 위에서 고른 모델로 만든다. 이미 만든 결과면 사이드카가 바로 돌려준다. */
+  function generate(): void {
+    if (generateAt === null || !usable) return
     onBeforePlay()
-    const usable = checked.filter((id) => separators.some((model) => model.id === id && model.installed && model.supported))
-    const at = segment
-    const same = (item: { modelId: string; start: number } | null, id: string) => item !== null && item.modelId === id && centis(item.start) === centis(at)
-    enqueue(usable.filter((id) => !queue.current.some((item) => same(item, id)) && !same(current, id)).map((modelId) => ({ modelId, start: at })))
+    const at = generateAt
+    setResultStart(at)
+    const same = (item: QueueItem | null) => item !== null && item.modelId === selectedModel && centis(item.start) === centis(at)
+    if (!same(current) && !queue.current.some(same)) enqueue([{ modelId: selectedModel, start: at }])
   }
   async function cancel(): Promise<void> {
     for (const item of queue.current.splice(0)) setRow(item.modelId, item.start, { status: 'cancelled' })
@@ -303,67 +377,65 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     setCancelling(true)
     try { await api.cancelJob(current.jobId) } catch { /* 이미 끝난 작업이면 종료 이벤트가 온다 */ }
   }
-  async function download(modelId: string): Promise<void> {
-    setPullError(null)
-    try { setPull({ modelId, jobId: (await api.pullModel(modelId)).job_id }) }
-    catch (reason) { setPullError(errorMessage(reason, '모델을 받을 수 없습니다.')) }
-  }
-  // 축별로 보낸다: 받는 동안 다른 축을 눌러도 앞서 고른 축이 사라지지 않는다.
   function chooseListen(listen: TasteListen): void { dispatch({ type: 'choose', listen, position: enginePosition() }) }
-  function chooseModel(tasteId: string): void { dispatch({ type: 'choose', tasteId, position: enginePosition() }) }
-  const pendingLabel = waiting && `${listenLabel[waiting.listen]}${waiting.listen !== 'source' && waiting.tasteId ? ` · ${player.valid.find((item) => item.id === waiting.tasteId)?.model ?? ''}` : ''} 불러오는 중…`
+  const pendingLabel = waiting && `${listenLabel[waiting.listen]} 불러오는 중…`
+  const resultPosition = resultDrag ?? (playing ? playhead : player.position)
+  // 상태(role=status)에는 단계 변화만 둔다. 진행률은 자주 바뀌어 낭독이 잦으므로 status 밖에 둔다(가상 커서로는 읽힌다).
+  const rowLabel = row && (row.status === 'waiting' ? '대기' : row.status === 'running' ? '진행 중' : row.status === 'done' ? '완료' : row.status === 'cancelled' ? '취소됨' : '실패')
+  const progressLabel = row?.status === 'running' && row.progress !== null ? `${Math.round(row.progress * 100)}%` : null
+  const statusEmpty = !rowLabel && !pendingLabel && !progressLabel
+  const resultHint = ready ? null : resultStart === null ? '[생성]을 누르면 만든 결과를 여기서 들을 수 있어요.' : working ? '맛보기를 만드는 중이에요.' : '이 구간을 지금 고른 모델로 만든 결과가 없어요.'
 
-  return <details className="rounded-xl border p-4" onToggle={(event) => { if (event.currentTarget.open) setOpened(true) }}>
-    <summary className="cursor-pointer text-sm font-semibold">맛보기 · 구간을 분리해 들어 보기</summary>
-    <div className="mt-3 space-y-4 text-sm">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="block font-semibold">시작 위치<input aria-label="맛보기 시작 위치" aria-invalid={Boolean(startError)} className="mt-1 block w-28 rounded border border-slate-300 px-2 py-1 font-normal" value={startText} onChange={(event) => changeStart(event.target.value)} /></label>
-        <span className="pb-1 text-slate-600">길이 {TASTE_SECONDS}초{segment !== null && songDuration > 0 && segmentEnd < TASTE_SECONDS ? ` (곡 끝까지 ${segmentEnd.toFixed(1)}초)` : ''}</span>
-      </div>
-      {startError && <p className="text-xs text-rose-700" role="alert">{startError}</p>}
-      <fieldset className="space-y-2"><legend className="font-semibold">맛볼 모델</legend>
-        {models === null && <p className="text-slate-500">모델 상태를 확인하는 중입니다.</p>}
-        {separators.map((model) => {
-          const row = segment === null ? undefined : rows[rowKey(model.id, segment)]
-          const usable = model.installed && model.supported
-          const pulling = pull?.modelId === model.id
-          const pullSnapshot = pulling && pullJob.snapshot?.id === pull?.jobId ? pullJob.snapshot : null
-          return <div key={model.id} className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label={`${model.id} 맛보기`} disabled={!usable} checked={usable && checked.includes(model.id)} onChange={(event) => setPicked(event.target.checked ? [...checked.filter((id) => id !== model.id), model.id] : checked.filter((id) => id !== model.id))} />{model.id}</label>
-            {!model.supported ? <span className="text-xs text-slate-500">이 컴퓨터에서 지원하지 않아 맛볼 수 없습니다.</span>
-              : !model.installed && (pulling
-                ? <span className="text-xs text-slate-600" role="status">{pullSnapshot?.status === 'running' ? `받는 중 ${pullSnapshot.progress === null ? '' : `${Math.round(pullSnapshot.progress * 100)}%`}` : '받기 대기 중'}</span>
-                : <><span className="text-xs text-slate-500">미설치 · {formatSize(model.size)}</span><Button size="small" appearance="outlined" variant="secondary" aria-label={`${model.id} 받기`} disabled={pull !== null} onClick={() => void download(model.id)}>받기</Button></>)}
-            {row && <span className="text-xs" role="status" aria-label={`${model.id} 맛보기 상태`}>{row.status === 'waiting' ? '대기' : row.status === 'running' ? `진행 ${row.progress === null ? '중' : `${Math.round(row.progress * 100)}%`}` : row.status === 'done' ? '완료' : row.status === 'cancelled' ? '취소됨' : '실패'}</span>}
-            {row?.status === 'failed' && row.error && <span className="text-xs text-rose-700" role="alert">{row.error}</span>}
-            {(row?.status === 'failed' || row?.status === 'cancelled') && usable && <Button size="small" appearance="outlined" variant="secondary" aria-label={`${model.id} 다시 시도`} onClick={() => enqueue([{ modelId: model.id, start: row.start }])}>다시 시도</Button>}
+  return <section aria-labelledby="make-taste" className="space-y-3 text-sm">
+    <h3 id="make-taste" className="font-semibold">맛보기</h3>
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        {sourcePlaying
+          ? <Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 일시정지" onClick={() => sourceAudio.current?.pause()}>⏸</Button>
+          : <Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 재생" disabled={sourceFailed} aria-describedby={sourceFailed ? sourceNoteId : undefined} onClick={playSource}>▶</Button>}
+        <div className="min-w-32 flex-1">
+          {/* 재생 위치 점(슬라이더 thumb 16px의 가운데) 위에 "여기서부터 20초" 바 */}
+          <div className="relative mx-2 h-1.5" aria-hidden="true">
+            {bar && <div data-taste-window className="absolute inset-y-0 rounded-full bg-amber-400" style={{ left: `${bar.left}%`, width: `${bar.width}%` }} />}
           </div>
-        })}
-        {pullError && <p className="text-xs text-rose-700" role="alert">{pullError}</p>}
-      </fieldset>
-      <div className="flex flex-wrap gap-2">
-        <Button size="small" disabled={segment === null || !checked.some((id) => separators.some((model) => model.id === id && model.installed && model.supported))} onClick={taste}>맛보기</Button>
-        {working && <Button size="small" variant="danger" appearance="outlined" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? '취소하는 중…' : '맛보기 취소'}</Button>}
-      </div>
-      <section aria-label="맛보기 재생기" className="space-y-2 rounded-lg bg-slate-50 p-3">
-        {player.valid.length > 0 && <fieldset><legend className="text-xs font-semibold">모델</legend><Radio.Group className="flex flex-wrap gap-3">{player.valid.map((item) => <Radio.Item key={item.id} name="taste-model" value={item.id} checked={shown.tasteId === item.id} onChange={() => chooseModel(item.id)}>{item.model}</Radio.Item>)}</Radio.Group></fieldset>}
-        <fieldset><legend className="text-xs font-semibold">듣기</legend><Radio.Group className="flex flex-wrap gap-3">
-          <Radio.Item name="taste-listen" value="mr" checked={shown.listen === 'mr'} disabled={!shown.tasteId} onChange={() => chooseListen('mr')}>MR</Radio.Item>
-          <Radio.Item name="taste-listen" value="vocals" checked={shown.listen === 'vocals'} disabled={!shown.tasteId} onChange={() => chooseListen('vocals')}>보컬</Radio.Item>
-          <Radio.Item name="taste-listen" value="source" checked={shown.listen === 'source'} onChange={() => chooseListen('source')}>원곡</Radio.Item>
-        </Radio.Group></fieldset>
-        <div className="flex flex-wrap items-center gap-2">
-          {player.phase.kind !== 'idle' ? <Button size="small" variant="secondary" appearance="outlined" aria-label="맛보기 멈춤" onClick={() => dispatch({ type: 'pause', position: enginePosition() })}>⏸</Button> : <Button size="small" variant="secondary" appearance="outlined" aria-label="맛보기 재생" disabled={segment === null} onClick={() => dispatch({ type: 'play' })}>▶</Button>}
-          <Button size="small" variant="secondary" appearance={player.loop ? 'filled' : 'outlined'} aria-label="맛보기 반복" aria-pressed={player.loop} onClick={() => dispatch({ type: 'toggleLoop' })}>반복 {player.loop ? '켬' : '끔'}</Button>
-          <span className="tabular-nums text-slate-600" aria-label="맛보기 재생 위치">{formatTime(playing ? playhead : player.position)} / {formatTime(segmentEnd)}</span>
-          {pendingLabel && <span className="text-xs text-slate-500" role="status">{pendingLabel}</span>}
+          <SeekBar label="원곡 재생 위치" position={sourcePosition} duration={songDuration} onBegin={beginSourceSeek} onMove={(time) => { touched.current = true; setSourcePosition(time) }} onEnd={endSourceSeek} />
         </div>
-        {player.valid.length === 0 && <p className="text-xs text-slate-500">맛보기를 실행하기 전에는 이 구간의 원곡만 들을 수 있습니다.</p>}
-        {player.error && <p className="text-xs text-rose-700" role="alert">{player.error}</p>}
-      </section>
-      {others.length > 0 && <div className="space-y-1"><p className="text-xs font-semibold">이전 구간 결과</p><div className="flex flex-wrap gap-2">{others.map((at) => <Button key={centis(at)} size="small" appearance="outlined" variant="secondary" onClick={() => changeStart(formatTime(at))}>{`${formatTime(at)}부터`}</Button>)}</div></div>}
-      {hidden > 0 && <p className="text-xs text-slate-500">원곡·모델·MR 방식이 바뀌어 맞지 않는 이전 결과 {hidden}개는 숨겼습니다.</p>}
-      {listError && <p className="text-xs text-rose-700" role="alert">{listError}</p>}
+        <span className="shrink-0 tabular-nums text-slate-600">{formatTime(sourcePosition)} / {formatTime(songDuration)}</span>
+        {working
+          ? <Button size="small" variant="danger" appearance="outlined" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? '취소하는 중…' : '맛보기 취소'}</Button>
+          : <Button size="small" aria-label={`여기서부터 ${TASTE_SECONDS}초 맛보기 생성`} disabled={generateAt === null || !usable} onClick={generate}>생성</Button>}
+      </div>
+      <p id={noStart ? sourceNoteId : undefined} className="text-xs text-slate-500">{noStart ? '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.' : tooLate ? '곡 끝에서 5초 이상 앞에서 시작해 주세요.' : `여기서부터 ${TASTE_SECONDS}초: ${formatTime(start)} ~ ${formatTime(songDuration > 0 ? Math.min(songDuration, start + TASTE_SECONDS) : start + TASTE_SECONDS)}`}</p>
+      {sourceFailed && !noStart && <p id={sourceNoteId} className="text-xs text-rose-700">원곡을 읽지 못해 위 원곡 플레이어로는 들을 수 없어요. 맛보기 생성은 할 수 있어요.</p>}
+      {sourceError && <p className="text-xs text-rose-700" role="alert">{sourceError}</p>}
     </div>
-  </details>
+    <section aria-label="맛보기 결과" className="space-y-2 rounded-lg bg-slate-50 p-3">
+      {segment !== null && <p data-taste-range className="text-xs font-semibold text-slate-600">{`${formatTime(segment)}부터 ${Number(segmentEnd.toFixed(1))}초`}</p>}
+      <div className="flex items-center gap-2">
+        {player.phase.kind !== 'idle'
+          ? <Button size="small" variant="secondary" appearance="outlined" aria-label="맛보기 결과 일시정지" onClick={() => dispatch({ type: 'pause', position: enginePosition() })}>⏸</Button>
+          : <Button size="small" variant="secondary" appearance="outlined" aria-label="맛보기 결과 재생" disabled={!ready} onClick={() => dispatch({ type: 'play' })}>▶</Button>}
+        <div className="min-w-32 flex-1"><SeekBar label="맛보기 결과 재생 위치" position={resultPosition} duration={segmentEnd} disabled={!ready} onBegin={beginResultSeek} onMove={setResultDrag} onEnd={endResultSeek} /></div>
+        <span className="shrink-0 tabular-nums text-slate-600" aria-label="맛보기 결과 재생 시간">{formatTime(resultPosition)} / {formatTime(segmentEnd)}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <fieldset><legend className="sr-only">들을 소리</legend><Radio.Group className="flex flex-wrap gap-3">
+          <Radio.Item name="taste-listen" value="mr" checked={ready && shown.listen === 'mr'} disabled={!ready} onChange={() => chooseListen('mr')}>MR</Radio.Item>
+          <Radio.Item name="taste-listen" value="vocals" checked={ready && shown.listen === 'vocals'} disabled={!ready} onChange={() => chooseListen('vocals')}>보컬</Radio.Item>
+          <Radio.Item name="taste-listen" value="source" checked={ready && shown.listen === 'source'} disabled={!ready} onChange={() => chooseListen('source')}>원곡</Radio.Item>
+        </Radio.Group></fieldset>
+        {/* 반복은 지금 소스의 loop만 바꾼다(다시 시작하지 않음). 원곡도 같은 구간·같은 감쇠로 비교한다 */}
+        <Button size="small" variant="secondary" appearance={player.loop ? 'filled' : 'outlined'} aria-label="맛보기 반복" aria-pressed={player.loop} disabled={!ready} onClick={() => dispatch({ type: 'toggleLoop' })}>반복 {player.loop ? '켬' : '끔'}</Button>
+      </div>
+      {/* 상태 영역은 늘 두고 내용만 바꾼다(새로 생기는 live region은 읽히지 않을 수 있다). 비었을 때는 여백도 없앤다 */}
+      <div data-taste-status-row className={`flex flex-wrap gap-2 text-xs text-slate-600${statusEmpty ? ' m-0' : ''}`}>
+        <p role="status" className="flex flex-wrap gap-2">{rowLabel && <span data-taste-status>{rowLabel}</span>}{pendingLabel && <span>{pendingLabel}</span>}</p>
+        {progressLabel && <span data-taste-progress className="tabular-nums">{progressLabel}</span>}
+      </div>
+      {row?.status === 'failed' && row.error && <p className="text-xs text-rose-700" role="alert">{row.error}</p>}
+      {resultHint && <p className="text-xs text-slate-500">{resultHint}</p>}
+      {player.error && <p className="text-xs text-rose-700" role="alert">{player.error}</p>}
+    </section>
+    {listError && <p className="text-xs text-rose-700" role="alert">{listError}</p>}
+  </section>
 }

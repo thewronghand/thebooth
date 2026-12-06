@@ -1,11 +1,11 @@
-import { Button, Checkbox, Modal, Radio, Select, Stepper, type SelectOption } from '@thewrong/ui'
+import { Button, Modal, Select, type SelectOption } from '@thewrong/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { useChoice } from '@/components/useChoice'
 import { useConfirm } from '@/components/useConfirm'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
-import { ModelDetails, modelFacts } from '@/features/prepare/ModelDetails'
+import { FCPE_SIZE, MODEL_SUMMARIES, formatSize, modelOption } from '@/features/prepare/modelDisplay'
+import { useModelInstalls, type ModelPullBinding } from '@/features/prepare/useModelInstalls'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { initialSetup } from '@/features/songs/songSetup'
@@ -14,15 +14,13 @@ import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import type { LeaveDecision, LeaveGuardRegistration, LeaveReason, RegisterLeaveGuard } from './leaveGuards'
 import { TastePanel } from './TastePanel'
 
-const karaoke = 'melband-roformer-karaoke'
-// FCPE는 패키지에 들어 있어 manifest에 없다(설명은 측정 기록 근거)
-const FCPE_HINT = '기본 추출기예요. 가볍고 따로 받을 것이 없지만, 잔향·반주가 남은 쉬는 구간도 음으로 잡는 경향이 있어요.'
-
 interface Props {
   api: Api
   song: Song
   models: Model[] | null
   modelsError?: string | null
+  /** 드롭다운의 + 설치: 받기 작업 표(환경 설정과 공유)와 목록 새로 고침 */
+  modelPull: ModelPullBinding
   visible: boolean
   mandatory: boolean
   pending: boolean
@@ -40,14 +38,12 @@ interface Props {
   /** 맛보기 기본 구간: 편집기 재생 위치와 곡 길이(모르면 0). */
   playhead?: { position: number; duration: number }
   onBeforeTaste?: () => void
-  onModelsChanged?: () => unknown
   /** 편집기 떠나기 확인 체인에 저장 안 한 가사 확인을 등록한다. 등록하면 "시작 화면으로"의 가사 확인은 체인이 한다. */
   registerLeaveGuard?: RegisterLeaveGuard
 }
 
-export function MakeModal({ api, song, models, modelsError, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished, playhead, onBeforeTaste, onModelsChanged, registerLeaveGuard }: Props) {
+export function MakeModal({ api, song, models, modelsError, modelPull, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
   const [form, setForm] = useState(() => initialSetup(song))
-  const [previousModel, setPreviousModel] = useState(form.modelId === karaoke ? 'htdemucs' : form.modelId)
   const [step, setStep] = useState<'settings' | 'lyrics' | 'progress'>(() => song.job?.kind === 'make' ? 'progress' : 'settings')
   const [lyricsMounted, setLyricsMounted] = useState(false)
   // 가사 단계의 이동 버튼은 모달 푸터에 둔다(블록이 많아도 스크롤하지 않고 넘어가게)
@@ -106,11 +102,18 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
   }, [running, snapshot, song, onFinished])
   const available = (id: string) => models?.some((model) => model.id === id && model.installed && model.supported) ?? false
   const separators = models?.filter((model) => model.purpose === 'vocal-separation') ?? []
-  const options: SelectOption[] = separators.map((model) => ({ value: model.id, label: `${model.id}${!model.installed ? ' (미설치)' : !model.supported ? ' (지원하지 않음)' : ''}`, disabled: !model.installed || !model.supported }))
+  const installs = useModelInstalls(api, modelPull, models)
+  const options: SelectOption[] = separators.map((model) => installs.decorate(modelOption(model), model))
   if (!separators.some((model) => model.id === form.modelId)) options.unshift({ value: form.modelId, label: `${form.modelId} (목록 확인 중)`, disabled: true })
-  const selectedModel = separators.find((model) => model.id === form.modelId)
   const rmvpe = models?.find((model) => model.id === 'rmvpe')
+  // FCPE는 패키지에 들어 있어 manifest에 없다. RMVPE는 목록을 받기 전이면 확인 중으로 끈다.
+  const pitchOptions: SelectOption[] = [
+    { value: 'fcpe', label: 'FCPE', trailing: formatSize(FCPE_SIZE), description: MODEL_SUMMARIES.fcpe },
+    rmvpe ? installs.decorate(modelOption(rmvpe, 'RMVPE'), rmvpe) : { value: 'rmvpe', label: models ? 'RMVPE (목록에 없음)' : 'RMVPE (목록 확인 중)', description: MODEL_SUMMARIES.rmvpe, disabled: true }
+  ]
   const missing = [!available(form.modelId) && form.modelId, form.pitchExtractor === 'rmvpe' && !available('rmvpe') && 'rmvpe'].filter((value): value is string => Boolean(value))
+  // 빠진 모델이 모두 드롭다운에서 받을 수 있는 것(목록에 있고 지원됨)이면 + 경로도 알린다. 미지원·목록에 없는 모델은 환경 설정만 안내한다
+  const installableHere = missing.length > 0 && missing.every((id) => models?.some((model) => model.id === id && model.supported))
   async function saveSettings(withLyrics: boolean): Promise<boolean> {
     if (!models || missing.length || (withLyrics && !available('whisper-large-v3'))) {
       setLocalError('필요한 모델을 환경 설정에서 받아 주세요.')
@@ -202,21 +205,28 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
     {runningDialog}
     <div ref={editorParking} hidden />
     {editor && editorHost && createPortal(editor, editorHost)}
-    <Modal isOpen={visible} onClose={() => { if (dismissible) void leave(false) }} dismissible={dismissible} title={mandatory ? '만들기' : '다시 만들기'} widthPx={step === 'lyrics' ? 960 : 680}
-      footer={<div className="flex justify-between gap-2 border-t p-4">{mandatory ? <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void leave(true)}>시작 화면으로</Button> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void leave(false)}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <Button onClick={() => onFinished(true)}>편집기로</Button>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}<Button variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} onClick={() => void withoutLyrics()}>가사 없이 만들기</Button><div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
+    <Modal isOpen={visible} onClose={() => { if (dismissible) void leave(false) }} dismissible={dismissible} title={step === 'lyrics' ? '가사 넣기' : mandatory ? '만들기' : '다시 만들기'} widthPx={step === 'lyrics' ? 960 : 680}
+      footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">{mandatory ? <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void leave(true)}>시작 화면으로</Button> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void leave(false)}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <Button onClick={() => onFinished(true)}>편집기로</Button>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}{/* 루비 확인 단계에서는 숨긴다 — "루비 확인 건너뛰기"로 읽히지만 실제로는 가사 없이 만들기다(가사를 빼려면 이전으로) */}{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} onClick={() => void withoutLyrics()}>건너뛰기</Button>}<div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
       <div className="space-y-5 px-5 pb-5">
-        <Stepper aria-label="만들기 단계" currentStep={step === 'settings' ? 0 : step === 'lyrics' ? 1 : 2} steps={[{ id: 'settings', label: '설정' }, { id: 'lyrics', label: '가사(선택)' }, { id: 'progress', label: '만들기' }]} />
         {(localError || error) && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{localError ?? error} {localError?.includes('모델') && <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
         {step !== 'progress' && unchanged && <p className="text-sm text-slate-600">이미 이 설정으로 만들어져 있습니다.</p>}
         {step === 'settings' && <fieldset disabled={pending} className="space-y-5">
           <p className="break-all text-sm text-slate-600">원곡: {song.source?.original_name ?? '없음'}</p>
-          <Select id="make-model" variant="box" label="분리 모델" labelOption="sustain" value={form.modelId} disabled={!models || form.modelId === karaoke} options={options} onChange={(value) => { if (value !== karaoke) setPreviousModel(value); setForm((current) => ({ ...current, modelId: value })) }} />
-          <label className="flex items-center gap-2 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.modelId === karaoke} onChange={(event) => { if (event.target.checked) setPreviousModel(form.modelId); setForm((current) => ({ ...current, modelId: event.target.checked ? karaoke : previousModel })) }} />가라오케 모드</label><p className="text-xs text-slate-500">가라오케 모드는 리드 보컬만 빼고 코러스는 남깁니다.</p>
-          {selectedModel && <div className="rounded-lg bg-slate-50 p-3 text-sm"><p className="text-slate-700">{selectedModel.description} <span className="text-xs text-slate-500">({modelFacts(selectedModel)})</span></p><ModelDetails model={selectedModel} /></div>}
-          <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm font-semibold">고급 · 음높이 추출기</summary><fieldset className="mt-3"><legend className="sr-only">음높이 추출기</legend><Radio.Group className="flex gap-4"><Radio.Item name="make-extractor" value="fcpe" checked={form.pitchExtractor === 'fcpe'} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'fcpe' }))}>FCPE</Radio.Item><Radio.Item name="make-extractor" value="rmvpe" checked={form.pitchExtractor === 'rmvpe'} disabled={!available('rmvpe')} onChange={() => setForm((current) => ({ ...current, pitchExtractor: 'rmvpe' }))}>RMVPE{!available('rmvpe') && ' (미설치)'}</Radio.Item></Radio.Group><p className="mt-2 text-xs text-slate-600">{form.pitchExtractor === 'rmvpe' ? rmvpe?.description : FCPE_HINT}</p>{form.pitchExtractor === 'rmvpe' && rmvpe && <ModelDetails model={rmvpe} />}<p className="mt-1 text-xs text-slate-500">음높이 추출기는 멜로디 가이드 음표를 만들 때 써요.</p></fieldset></details>
-          {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
+          <section aria-labelledby="make-separation" className="space-y-3">
+            <h3 id="make-separation" className="text-sm font-semibold">보컬 분리</h3>
+            {/* 가라오케 모델(melband-roformer-karaoke)도 다른 모델과 같은 일반 항목이다. 따로 켜는 모드는 없다 */}
+            <Select id="make-model" variant="box" label="모델" labelOption="sustain" value={form.modelId} disabled={!models} options={options} onChange={(value) => setForm((current) => ({ ...current, modelId: value }))} />
+          </section>
+          <section aria-labelledby="make-pitch" className="space-y-3">
+            <h3 id="make-pitch" className="text-sm font-semibold">음높이 추출</h3>
+            <Select id="make-extractor" variant="box" label="모델" labelOption="sustain" value={form.pitchExtractor} disabled={!models} options={pitchOptions} onChange={(value) => setForm((current) => ({ ...current, pitchExtractor: value === 'rmvpe' ? 'rmvpe' : 'fcpe' }))} />
+          </section>
+          {installs.error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{installs.error}</p>}
+          {/* 받기 시작·완료·취소만 알린다(진행률 %는 항목 안 표시만). live region은 늘 마운트해 둔다 */}
+          <span role="status" className="sr-only">{installs.announcement}</span>
+          {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}${installableHere ? '. 드롭다운 항목의 + 로도 받을 수 있어요.' : ''}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
         </fieldset>}
-        {step !== 'progress' && <div hidden={step !== 'settings'}><TastePanel api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} active={visible && step === 'settings'} stopToken={tasteStop} onBeforePlay={() => onBeforeTaste?.()} onModelsChanged={() => onModelsChanged?.()} /></div>}
+        {step !== 'progress' && <div hidden={step !== 'settings'}><TastePanel api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} active={visible && step === 'settings'} stopToken={tasteStop} onBeforePlay={() => onBeforeTaste?.()} /></div>}
         {lyricsMounted && <div ref={placeEditor} hidden={step !== 'lyrics'}>{editorHost ? null : editor}</div>}
         {step === 'progress' && <SongJobProgress state={job} fallback={snapshot} onCancel={onCancel} />}
       </div>

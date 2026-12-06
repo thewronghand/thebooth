@@ -72,7 +72,7 @@ def test_delete_refuses_path_outside_models_root(
     assert (outside / "w.bin").read_bytes() == b"keep"
 
 
-def test_delete_and_reinstall_refused_while_model_is_downloading(
+def test_delete_refused_and_reinstall_reuses_job_while_downloading(
     monkeypatch: pytest.MonkeyPatch, file_server: FileServer, tmp_path: Path
 ) -> None:
     spec = _spec(file_server)
@@ -94,12 +94,90 @@ def test_delete_and_reinstall_refused_while_model_is_downloading(
             deleting = client.delete("/models/m", headers=HEADERS)
             assert deleting.status_code == 409
             assert "받는 중" in deleting.json()["error"]
-            assert client.post("/models/m/pull?force=true", headers=HEADERS).status_code == 409
+            # 재설치도 받는 중이면 지우지 않고 그 받기 작업을 돌려준다
+            again = client.post("/models/m/pull?force=true", headers=HEADERS)
+            assert again.status_code == 202 and again.json() == {"job_id": job}
             assert (folder / "w.bin").exists()
         finally:
             release.set()
         wait_for(client, job, "done")
         assert client.delete("/models/m", headers=HEADERS).status_code == 200
+
+
+def test_pull_reuses_running_job_for_same_model(
+    monkeypatch: pytest.MonkeyPatch, file_server: FileServer, tmp_path: Path
+) -> None:
+    spec = _spec(file_server)
+    blocker = models.ModelSpec("blocker", "test", "tool", "d", "MIT", spec.files)
+    monkeypatch.setattr(models, "get_spec", lambda id_: blocker if id_ == "blocker" else spec)
+    started = {"blocker": threading.Event(), "m": threading.Event()}
+    release = {"blocker": threading.Event(), "m": threading.Event()}
+    calls: list[str] = []
+    original = models.pull
+
+    def slow_pull(spec: models.ModelSpec, root: Path, **kwargs: Any) -> Path:
+        calls.append(spec.id)
+        started[spec.id].set()
+        assert release[spec.id].wait(5)
+        return original(spec, root, **kwargs)
+
+    monkeypatch.setattr(models, "pull", slow_pull)
+    with client_for(tmp_path) as client:
+        # 작업 큐는 하나씩 돌므로 앞 작업(blocker)이 막고 있는 동안 m 받기는 대기(queued)로 남는다
+        blocking = client.post("/models/blocker/pull", headers=HEADERS).json()["job_id"]
+        try:
+            assert started["blocker"].wait(5)
+            first = client.post("/models/m/pull", headers=HEADERS)
+            assert first.status_code == 202
+            job = first.json()["job_id"]
+            assert client.get(f"/jobs/{job}", headers=HEADERS).json()["status"] == "queued"
+            again = client.post("/models/m/pull", headers=HEADERS)
+            assert again.status_code == 202 and again.json() == {"job_id": job}
+            release["blocker"].set()
+            # 실행 중이어도 같은 작업을 돌려준다
+            assert started["m"].wait(5)
+            second = client.post("/models/m/pull", headers=HEADERS)
+            assert second.status_code == 202 and second.json() == {"job_id": job}
+            job_ids = sorted(item["id"] for item in client.get("/jobs", headers=HEADERS).json())
+            assert job_ids == sorted([blocking, job])
+        finally:
+            for event in release.values():
+                event.set()
+        wait_for(client, job, "done")
+        assert calls == ["blocker", "m"]
+        # 끝난 뒤에는 새 작업을 만든다
+        after = client.post("/models/m/pull", headers=HEADERS).json()["job_id"]
+        assert after != job
+        wait_for(client, after, "done")
+
+
+def test_pull_refuses_while_running_pull_is_being_cancelled(
+    monkeypatch: pytest.MonkeyPatch, file_server: FileServer, tmp_path: Path
+) -> None:
+    spec = _spec(file_server)
+    monkeypatch.setattr(models, "get_spec", lambda _id: spec)
+    started, release = threading.Event(), threading.Event()
+    original = models.pull
+
+    def slow_pull(spec: models.ModelSpec, root: Path, **kwargs: Any) -> Path:
+        started.set()
+        assert release.wait(5)
+        return original(spec, root, **kwargs)
+
+    monkeypatch.setattr(models, "pull", slow_pull)
+    with client_for(tmp_path) as client:
+        job = client.post("/models/m/pull", headers=HEADERS).json()["job_id"]
+        try:
+            assert started.wait(5)
+            assert client.post(f"/jobs/{job}/cancel", headers=HEADERS).status_code == 202
+            # 취소를 요청한 작업은 곧 끝나므로 합류시키지 않는다(재설치도 같다)
+            for path in ("/models/m/pull", "/models/m/pull?force=true"):
+                refused = client.post(path, headers=HEADERS)
+                assert refused.status_code == 409
+                assert "취소하는 중" in refused.json()["error"]
+            assert [item["id"] for item in client.get("/jobs", headers=HEADERS).json()] == [job]
+        finally:
+            release.set()
 
 
 def test_delete_refused_while_song_job_runs(

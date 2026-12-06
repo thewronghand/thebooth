@@ -575,7 +575,11 @@ describe('편집기 흐름', () => {
     click(button(parent!.tree, '가사 편집')); await parent!.flush()
     const lyrics = element(parent!.tree, (entry) => entry.type === LyricsEditor)
     expect(lyrics.props.showTiming).toBeUndefined()
-    expect(element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '가사 편집').props.isOpen).toBe(true)
+    const editModal = element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '가사 편집')
+    expect(editModal.props.isOpen).toBe(true)
+    // 푸터 구분선은 다른 모달처럼 border-slate-200, 본문은 아래 여백을 두어 카드 테두리가 푸터 선에 붙지 않는다
+    expect((editModal.props.footer as Element).props.className).toContain('border-t border-slate-200')
+    expect(element(editModal.props.children as ReactNode, (entry) => typeof entry.props.className === 'string' && entry.props.className.includes('pb-5') && findElement(entry.props.children as ReactNode, (inner) => inner.type === LyricsEditor) !== undefined)).toBeDefined()
   })
   it('가사 저장 요청 중에 가사 편집을 닫으려 하면 경고 토스트를 띄우고 고른 뒤에만 닫는다', async () => {
     warn.mockClear()

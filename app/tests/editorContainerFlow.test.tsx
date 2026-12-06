@@ -5,7 +5,8 @@ import { findElement, HookHarness } from './hookHarness'
 
 const shared = vi.hoisted(() => ({ session: {} as Record<string, unknown> }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
-vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [] }) }))
+vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [], pullJobs: {}, setPullJob: () => {}, forgetPullJob: () => {}, refresh: async () => 'ok' }) }))
+vi.mock('@/hooks/useJobs', () => ({ useJobs: () => ({}), useJobRestart: () => () => {} }))
 vi.mock('@/features/songs/useSongController', () => ({ useSongController: () => shared.session }))
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { MakeModal } from '@/features/editor/MakeModal'

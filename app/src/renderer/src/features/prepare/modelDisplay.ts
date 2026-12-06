@@ -1,3 +1,4 @@
+import type { SelectOption } from '@thewrong/ui'
 import type { Model } from '@/lib/api'
 import type { JobEventsState } from '@/lib/jobEvents'
 
@@ -17,6 +18,30 @@ export function formatSize(bytes: number): string {
   }
   if (size >= 1_000) return `${Number((size / 1_000).toFixed(1))}KB`
   return `${Math.round(size)}B`
+}
+
+/**
+ * 만들기 모달 드롭다운 항목의 한 줄 설명(라벨 없이). 모델마다 하나, 여기 한 곳에만 둔다.
+ * manifest 설명·"하는 일"·"어울리는 곡"을 줄여 만들었다. 없는 모델은 manifest 설명을 쓴다.
+ */
+export const MODEL_SUMMARIES: Readonly<Record<string, string>> = {
+  htdemucs: '보컬 전체를 빼는 기본 모델. 빠르고 가벼워 독창 위주 곡에 무난',
+  'melband-roformer': '보컬 전체를 더 깨끗하게 빼는 모델. MR에 남는 보컬이 거슬리는 곡에 적합',
+  'melband-roformer-karaoke': '리드 보컬만 빼는 가라오케 모델. 코러스/화음이 많은 곡에 적합',
+  fcpe: '기본 추출기. 가볍고 빠르지만 쉬는 구간의 잔향도 음으로 잡을 수 있음',
+  rmvpe: '쉬는 구간을 음으로 잘못 잡는 일이 적은 추출기. 아주 짙은 잔향에는 불리'
+}
+
+/** FCPE는 torchfcpe 패키지에 들어 있어 manifest에 없다. 크기는 기획 결정 기록(동봉 가중치 43MB) 기준. */
+export const FCPE_SIZE = 43_000_000
+
+/**
+ * 드롭다운 항목: 모델명(미지원·미설치 표시) + 오른쪽 용량 + 아래 한 줄 설명. 쓸 수 없는 모델은 끈다.
+ * 미지원은 받아도 쓸 수 없으므로(설치 액션도 없다) 미설치보다 먼저 표시한다.
+ */
+export function modelOption(model: Model, label = model.id): SelectOption {
+  const note = !model.supported ? ' (지원하지 않음)' : !model.installed ? ' (미설치)' : ''
+  return { value: model.id, label: `${label}${note}`, trailing: formatSize(model.size), description: MODEL_SUMMARIES[model.id] ?? model.description, disabled: !model.installed || !model.supported }
 }
 
 export function purposeLabel(purpose: string): string {

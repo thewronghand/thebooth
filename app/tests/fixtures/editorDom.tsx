@@ -184,5 +184,6 @@ Object.assign(window, { editorReady: async () => {
   button('열기').click()
   await waitFor(() => Boolean(document.querySelector('[role="dialog"] #lyrics-text')))
   const steps = document.querySelector<HTMLElement>('ol[aria-label="가사 편집 단계"]')?.textContent ?? ''
-  return { width: window.innerWidth, height: window.innerHeight, timelineWidth: timeline.width, timelineBottom: timeline.bottom, drawerHeight, returnedFocus, steps }
+  const inputLabel = document.querySelector<HTMLElement>('[role="dialog"] label[for="lyrics-text"]')?.textContent ?? ''
+  return { width: window.innerWidth, height: window.innerHeight, timelineWidth: timeline.width, timelineBottom: timeline.bottom, drawerHeight, returnedFocus, steps, inputLabel }
 } })

@@ -87,6 +87,12 @@ export function useCallback<T>(callback: T, deps: readonly unknown[]): T {
   return slot.value as T
 }
 
+export function useMemo<T>(factory: () => T, deps: readonly unknown[]): T {
+  const slot = harness().slot()
+  if (!sameDeps(slot.deps, deps)) { slot.value = factory(); slot.deps = deps }
+  return slot.value as T
+}
+
 export function useEffect(effect: () => Cleanup, deps?: readonly unknown[]): void {
   const owner = harness()
   const slot = owner.slot()

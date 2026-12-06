@@ -4,21 +4,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Api, JobSnapshot, Model } from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import { initialJobEventsState, type JobEventsState } from '@/lib/jobEvents'
+import type { RefreshResult } from '@/lib/modelsContext'
 import type { RuntimeReconfigureResult, RuntimeState } from '@shared/ipc'
 import { snapshot } from './fixtures'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 const mocks = vi.hoisted(() => ({
   jobs: {} as Record<string, unknown>,
-  models: { models: null as unknown, error: null as string | null, revision: 1, refresh: async () => true }
+  restarted: [] as string[],
+  models: { models: null as unknown, error: null as string | null, revision: 1, refresh: async (): Promise<string> => 'ok', pullJobs: {} as Record<string, string>, setPullJob: (() => {}) as (modelId: string, jobId: string) => void }
 }))
 vi.mock('react', async (original) => { const harness = await import('./hookHarness'); return { ...await original<typeof import('react')>(), ...harness, useMemo: (factory: () => unknown, deps: unknown[]) => harness.useCallback(factory, deps)() } })
 vi.mock('@/hooks/useJob', () => ({ useJob: (id: string | null) => (id && mocks.jobs[id]) ?? initialJobEventsState }))
+// 실제 jobStream처럼 오류로 끝난 연결만 처음 상태로 되돌린다
+vi.mock('@/hooks/useJobs', () => ({ useJobRestart: () => (id: string) => { mocks.restarted.push(id); if ((mocks.jobs[id] as { error?: unknown } | undefined)?.error) delete mocks.jobs[id] } }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => mocks.models }))
 import { RuntimeSetting, RUNTIME_APPLY_FAILED, RUNTIME_BUSY, RUNTIME_REFUSALS } from '@/features/prepare/RuntimeSetting'
 import { ModelRow } from '@/features/prepare/ModelRow'
 import { ModelSettings } from '@/features/prepare/ModelSettings'
-import { ModelDetailList, ModelDetails } from '@/features/prepare/ModelDetails'
+import { ModelDetailList } from '@/features/prepare/ModelDetails'
 import { RUNTIME_PROJECT_OPEN, SettingsModal } from '@/features/prepare/SettingsModal'
 import { FolderPreferences } from '@/features/start/FolderSettings'
 import { IconAction } from '@/features/songs/IconAction'
@@ -35,7 +39,8 @@ beforeEach(() => {
   bridge.reconfigureRuntime.mockReset().mockResolvedValue({ ok: true })
   bridge.openExternal.mockReset().mockResolvedValue(undefined)
   mocks.jobs = {}
-  mocks.models = { models: null, error: null, revision: 1, refresh: vi.fn(async () => true) }
+  mocks.restarted = []
+  mocks.models = { models: null, error: null, revision: 1, refresh: vi.fn(async (): Promise<string> => 'ok'), pullJobs: {}, setPullJob: () => {} }
   vi.stubGlobal('window', { thebooth: bridge })
 })
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals() })
@@ -182,14 +187,16 @@ const model = (changes: Partial<Model> = {}): Model => ({
 describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () => {
   let api: { pullModel: ReturnType<typeof vi.fn>; deleteModel: ReturnType<typeof vi.fn>; cancelJob: ReturnType<typeof vi.fn> }
   const onJob = vi.fn()
-  let onCompleted: ReturnType<typeof vi.fn<() => Promise<boolean>>>
+  const onForget = vi.fn()
+  let onCompleted: ReturnType<typeof vi.fn<() => Promise<RefreshResult>>>
   beforeEach(() => {
     api = { pullModel: vi.fn(async () => ({ job_id: 'job-new' })), deleteModel: vi.fn(async () => ({ deleted: 2 })), cancelJob: vi.fn(async () => ({ ok: true })) }
     onJob.mockClear()
-    onCompleted = vi.fn(async () => true)
+    onForget.mockClear()
+    onCompleted = vi.fn(async (): Promise<RefreshResult> => 'ok')
   })
   async function mount(value: Model, jobId?: string): Promise<void> {
-    harness = new HookHarness(() => ModelRow({ model: value, api: api as unknown as Api, jobId, onJob, onCompleted, revision: 1 })); await settle()
+    harness = new HookHarness(() => ModelRow({ model: value, api: api as unknown as Api, jobId, onJob, onForget, onCompleted, revision: 1 })); await settle()
   }
 
   it('미설치는 + 설치 버튼, 용량은 버튼 묶음 맨 왼쪽, 유형 태그·속도 라벨 없이 설명을 펼쳐 보인다', async () => {
@@ -204,7 +211,7 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     // 하는 일 / 어울리는 곡은 접지 않고(details 없이) 펼친 목록으로 둔다
     const detail = findElement(harness!.tree, (item) => item.type === ModelDetailList)!
     expect(text(ModelDetailList(detail.props as Parameters<typeof ModelDetailList>[0]))).toBe('하는 일 · 리드 보컬을 빼요.어울리는 곡 · 독창 위주 곡.')
-    expect(findElement(harness!.tree, (item) => item.type === 'details' || item.type === ModelDetails)).toBeUndefined()
+    expect(findElement(harness!.tree, (item) => item.type === 'details')).toBeUndefined()
     expect(all).not.toContain('속도')
     expect(all).not.toContain('보컬 분리')
     ;(icon('설치')!.props.onClick as () => void)(); await settle()
@@ -290,6 +297,68 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     expect(icon('받기 취소')?.props.ariaLabel).toBe('htdemucs 받기 취소')
   })
 
+  it('진행 연결이 끊긴 뒤 설치를 다시 눌러 같은 작업 id가 돌아와도 연결을 다시 열어 진행·완료를 보인다(만들기 창과 같음)', async () => {
+    let jobId = 'job-7'
+    const lost = '작업 진행 상황에 다시 연결할 수 없습니다.'
+    api.pullModel.mockResolvedValue({ job_id: 'job-7' })
+    mocks.jobs['job-7'] = { ...initialJobEventsState, snapshot: snapshot({ id: 'job-7', kind: 'pull', status: 'running', stage: 'download', progress: 0.2 }) } satisfies JobEventsState
+    const sameOnJob = (_modelId: string, id: string) => { jobId = id; harness!.rerender() }
+    harness = new HookHarness(() => ModelRow({ model: model(), api: api as unknown as Api, jobId, onJob: sameOnJob, onForget, onCompleted, revision: 1 })); await settle()
+    mocks.jobs['job-7'] = { ...(mocks.jobs['job-7'] as JobEventsState), error: lost }; harness.rerender(); await settle()
+    expect(alertText()).toBe(lost)
+    ;(icon('설치')!.props.onClick as () => void)(); await settle()
+    expect(api.pullModel).toHaveBeenCalledOnce()
+    expect(mocks.restarted).toEqual(['job-7'])
+    // 다시 연 연결은 처음 상태(확인 중)에서 진행률·완료로 이어진다
+    expect(alertText()).toBe('')
+    expect(findElement(harness.tree, (item) => item.type === Spinner)).toBeDefined()
+    mocks.jobs['job-7'] = { ...initialJobEventsState, snapshot: snapshot({ id: 'job-7', kind: 'pull', status: 'running', stage: 'download', progress: 0.6 }) } satisfies JobEventsState
+    harness.rerender(); await settle()
+    expect(text(harness.tree)).toContain('60%')
+    mocks.jobs['job-7'] = { ...initialJobEventsState, snapshot: snapshot({ id: 'job-7', kind: 'pull', status: 'done' }) } satisfies JobEventsState
+    harness.rerender(); await settle()
+    expect(onCompleted).toHaveBeenCalledOnce()
+    expect(onForget).not.toHaveBeenCalled()
+  })
+
+  it('처리 엔진에 기록이 없는(404) 옛 작업은 오류 줄을 남기지 않고 표에서 지운다. 이 줄에서 지켜본 작업은 지우지 않는다', async () => {
+    mocks.jobs.old = { ...initialJobEventsState, error: '작업 기록을 찾을 수 없습니다.' } satisfies JobEventsState
+    await mount(model({ installed: true }), 'old')
+    expect(onForget).toHaveBeenCalledExactlyOnceWith('htdemucs', 'old')
+    harness!.unmount(); onForget.mockClear()
+    mocks.jobs.seen = { ...initialJobEventsState, snapshot: snapshot({ id: 'seen', kind: 'pull', status: 'running' }) } satisfies JobEventsState
+    await mount(model(), 'seen')
+    mocks.jobs.seen = { ...(mocks.jobs.seen as JobEventsState), error: '작업 기록을 찾을 수 없습니다.' }; harness!.rerender(); await settle()
+    expect(onForget).not.toHaveBeenCalled()
+    expect(alertText()).toBe('작업 기록을 찾을 수 없습니다.')
+  })
+
+  it.each(['failed', 'stale'] as const)('받기가 끝난 뒤 목록 다시 읽기가 %s면 설치(+) 대신 회전 표시를 두고, 목록이 실제로 갱신되면(revision 증가) +를 준다', async (result) => {
+    let revision = 1
+    onCompleted.mockResolvedValue(result)
+    mocks.jobs['job-d'] = { ...initialJobEventsState, snapshot: snapshot({ id: 'job-d', kind: 'pull', status: 'done' }) } satisfies JobEventsState
+    harness = new HookHarness(() => ModelRow({ model: model(), api: api as unknown as Api, jobId: 'job-d', onJob, onForget, onCompleted, revision })); await settle()
+    expect(onCompleted).toHaveBeenCalledOnce()
+    expect(icon('설치')).toBeUndefined()
+    expect(findElement(harness.tree, (item) => item.type === Spinner)).toBeDefined()
+    revision = 2; harness.rerender(); await settle()
+    expect(icon('설치')).toBeDefined()
+  })
+
+  it('받기가 끝난 뒤 목록 다시 읽기가 ok인데 여전히 미설치면 바로 설치(+)를 다시 준다', async () => {
+    mocks.jobs['job-d'] = { ...initialJobEventsState, snapshot: snapshot({ id: 'job-d', kind: 'pull', status: 'done' }) } satisfies JobEventsState
+    await mount(model(), 'job-d')
+    expect(onCompleted).toHaveBeenCalledOnce()
+    expect(icon('설치')).toBeDefined()
+  })
+
+  it('설치를 같은 순간에 두 번 눌러도(다시 그리기 전) 받기 요청은 한 번이다', async () => {
+    await mount(model())
+    const install = icon('설치')!.props.onClick as () => void
+    install(); install(); await settle()
+    expect(api.pullModel).toHaveBeenCalledOnce()
+  })
+
   it('요청·삭제 중 회전 표시에는 스크린 리더용 상태 문구가 붙는다', async () => {
     const status = () => text(findElement(harness!.tree, (item) => item.props.role === 'status')?.props.children as ReactNode)
     let finishDelete: () => void = () => {}
@@ -327,7 +396,7 @@ describe('모델 목록과 환경 설정 모달', () => {
       model({ id: 'htdemucs' }), model({ id: 'rmvpe', purpose: 'pitch-extraction' }), model({ id: 'melband-roformer' }),
       model({ id: 'ffmpeg-windows-x64', purpose: 'tool', supported: false })
     ]
-    harness = new HookHarness(() => ModelSettings({ api: {} as Api, jobs: {}, onJob: () => {} })); await settle()
+    harness = new HookHarness(() => ModelSettings({ api: {} as Api, jobs: {}, onJob: () => {}, onForget: () => {} })); await settle()
     const sections = (findElement(harness.tree, (item) => item.type === 'section')!.props.children as ReactNode[]).flat().filter((item): item is Element => typeof item === 'object' && item !== null && 'type' in item && (item as Element).type === 'section')
     expect(sections.map((section) => section.props['aria-label'])).toEqual(['보컬 분리', '음높이 추출', '가사 정렬', '도구'])
     const ids = (section: Element) => ((findElement(section, (item) => item.type === 'ul')!.props.children as Element[])).map((row) => row.props.model as Model).map((value) => value.id)
@@ -354,13 +423,19 @@ describe('모델 목록과 환경 설정 모달', () => {
     expect(text(harness.tree)).toContain('처리 엔진이 준비되면')
   })
 
-  it('모델 받기 작업 id는 모달을 닫아도 남는다', async () => {
+  it('모델 받기 작업 id는 모델 목록 컨텍스트의 표를 쓴다(모달을 닫아도·만들기 창에서 시작해도 이어 보인다)', async () => {
     let open = true
+    const setPullJob = vi.fn((modelId: string, jobId: string) => { mocks.models.pullJobs = { ...mocks.models.pullJobs, [modelId]: jobId } })
+    mocks.models.setPullJob = setPullJob
+    // 만들기 창 드롭다운에서 먼저 시작한 받기
+    mocks.models.pullJobs = { rmvpe: 'job-from-make' }
     harness = new HookHarness(() => SettingsModal({ open, onClose: () => {}, runtime: { status: 'ready', variant: 'cpu' }, sidecar: { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 't' }, projectOpen: false })); await settle()
     const models = () => findElement(harness!.tree, (item) => item.type === ModelSettings)!
+    expect(models().props.jobs).toEqual({ rmvpe: 'job-from-make' })
     ;(models().props.onJob as (id: string, job: string) => void)('htdemucs', 'job-9'); await settle()
+    expect(setPullJob).toHaveBeenCalledWith('htdemucs', 'job-9')
     open = false; harness.rerender(); await settle()
     open = true; harness.rerender(); await settle()
-    expect(models().props.jobs).toEqual({ htdemucs: 'job-9' })
+    expect(models().props.jobs).toEqual({ rmvpe: 'job-from-make', htdemucs: 'job-9' })
   })
 })

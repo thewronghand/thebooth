@@ -123,9 +123,3 @@ export function currentJobId(song: Song, requested: string | null): string | nul
 export function genderFromValue(value: string): Gender {
   return value === 'm2f' || value === 'f2m' ? value : null
 }
-
-export function previousRegularModel(current: string, next: string, previous: string): string {
-  const karaoke = 'melband-roformer-karaoke'
-  if (next !== karaoke) return next
-  return current === karaoke ? previous : current
-}

@@ -190,7 +190,7 @@ manifest의 macOS ffmpeg는 Martin Riedl 정적 빌드, Windows ffmpeg는 gyan.d
 |----|------|------|------|----------|
 | `htdemucs` (기본) | 보컬 분리 | 84MB | 빠름 (3분 곡 약 17초, M4) | MIT |
 | `melband-roformer` | 보컬 분리 | 913MB | 간주 구간에 보컬로 새는 소리가 거의 없다 | MIT |
-| `melband-roformer-karaoke` | 보컬 분리 | 1.7GB | **가라오케 모드** — 리드 보컬만 빼고 코러스·백보컬은 MR에 남긴다. 느림 | 명시 없음 (아래 참고) |
+| `melband-roformer-karaoke` | 보컬 분리 | 1.7GB | **가라오케 모델** — 리드 보컬만 빼고 코러스·백보컬은 MR에 남긴다. 느림 | 명시 없음 (아래 참고) |
 | `rmvpe` | 음높이 추출 | 181MB | `--pitch rmvpe`로 선택 | MIT |
 | `whisper-large-v3` | 가사 정렬 | 3.09GB | CPU 또는 CUDA | MIT |
 | `ffmpeg-macos-arm64` | 영상 도구 | 28.4MB | macOS arm64, libass·libx264 | GPLv3 |
