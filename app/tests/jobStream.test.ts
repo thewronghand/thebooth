@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getJobStreamState, subscribeJobStream } from '@/lib/jobStream'
+import { getJobStreamState, restartJobStream, subscribeJobStream } from '@/lib/jobStream'
 import { snapshot } from './fixtures'
 
 class FakeEventSource {
@@ -259,5 +259,33 @@ describe('작업 이벤트 연결', () => {
       expect(source.close).toHaveBeenCalled()
       unsubscribe()
     }
+  })
+  it('오류로 끝난 연결은 다시 열고(상태를 비우고 구독자에게 알림), 정상 연결은 다시 열지 않는다', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')))
+    const listener = vi.fn()
+    const unsubscribe = subscribeJobStream(base, token, job, listener)
+    const first = FakeEventSource.instances[0]
+    first.onopen?.()
+    first.emit('status', snapshot({ kind: 'pull', status: 'running', progress: 0.2 }), '1')
+    // 정상 연결은 그대로
+    restartJobStream(base, token, job)
+    expect(FakeEventSource.instances).toHaveLength(1)
+    first.readyState = FakeEventSource.CLOSED
+    first.onerror?.()
+    await vi.waitFor(() => expect(getJobStreamState(base, token, job).error).toBe('작업 상태를 확인할 수 없습니다.'))
+    listener.mockClear()
+    restartJobStream(base, token, job)
+    expect(listener).toHaveBeenCalled()
+    expect(getJobStreamState(base, token, job)).toEqual({ snapshot: null, lastSequence: 0, error: null })
+    expect(FakeEventSource.instances).toHaveLength(2)
+    const second = FakeEventSource.instances[1]
+    second.onopen?.()
+    second.emit('status', snapshot({ kind: 'pull', status: 'running', progress: 0.6 }), '5')
+    expect(getJobStreamState(base, token, job).snapshot?.progress).toBe(0.6)
+    unsubscribe()
+    // 구독이 없으면 아무것도 하지 않는다
+    restartJobStream(base, token, job)
+    expect(FakeEventSource.instances).toHaveLength(2)
   })
 })

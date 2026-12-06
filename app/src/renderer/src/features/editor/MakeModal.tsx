@@ -109,7 +109,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   }, [running, snapshot, song, onFinished])
   const available = (id: string) => models?.some((model) => model.id === id && model.installed && model.supported) ?? false
   const separators = models?.filter((model) => model.purpose === 'vocal-separation') ?? []
-  const installs = useModelInstalls(api, modelPull)
+  const installs = useModelInstalls(api, modelPull, models)
   const options: SelectOption[] = separators.map((model) => installs.decorate(modelOption(model), model))
   if (!separators.some((model) => model.id === form.modelId)) options.unshift({ value: form.modelId, label: `${form.modelId} (목록 확인 중)`, disabled: true })
   const rmvpe = models?.find((model) => model.id === 'rmvpe')

@@ -13,10 +13,12 @@ interface ModelsState {
    */
   pullJobs: Record<string, string>
   setPullJob: (modelId: string, jobId: string) => void
+  /** 표의 그 모델 칸이 아직 이 작업이면 지운다(처리 엔진이 기록을 잃은 옛 작업 정리). */
+  forgetPullJob: (modelId: string, jobId: string) => void
 }
 
 const noPullJobs: Record<string, string> = {}
-const ModelsContext = createContext<ModelsState>({ models: null, error: null, revision: 0, refresh: async () => false, pullJobs: noPullJobs, setPullJob: () => {} })
+const ModelsContext = createContext<ModelsState>({ models: null, error: null, revision: 0, refresh: async () => false, pullJobs: noPullJobs, setPullJob: () => {}, forgetPullJob: () => {} })
 
 export function ModelsProvider({ children }: { children: ReactNode }) {
   const sidecar = useSidecar()
@@ -27,9 +29,21 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<{ key: string; models: Model[] | null; error: string | null; revision: number } | null>(null)
   const latestRequest = useRef(0)
   const [pulls, setPulls] = useState<{ key: string; jobs: Record<string, string> } | null>(null)
+  // 다시 연결(key 바뀜) 전에 만든 콜백이 늦게 불려도 새 연결의 표를 옛 key로 덮지 않게, 갱신 시점의 key와 비교한다.
+  const latestKey = useRef(key)
+  useEffect(() => { latestKey.current = key }, [key])
   const setPullJob = useCallback((modelId: string, jobId: string) => {
     if (!key) return
-    setPulls((previous) => ({ key, jobs: { ...(previous?.key === key ? previous.jobs : {}), [modelId]: jobId } }))
+    setPulls((previous) => latestKey.current !== key ? previous : { key, jobs: { ...(previous?.key === key ? previous.jobs : {}), [modelId]: jobId } })
+  }, [key])
+  const forgetPullJob = useCallback((modelId: string, jobId: string) => {
+    if (!key) return
+    setPulls((previous) => {
+      if (latestKey.current !== key || previous?.key !== key || previous.jobs[modelId] !== jobId) return previous
+      const jobs = { ...previous.jobs }
+      delete jobs[modelId]
+      return { key, jobs }
+    })
   }, [key])
 
   const refresh = useCallback(async (): Promise<boolean> => {
@@ -54,7 +68,7 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
 
   const current = state?.key === key ? state : null
   const pullJobs = pulls?.key === key ? pulls.jobs : noPullJobs
-  const value = useMemo(() => ({ models: current?.models ?? null, error: current?.error ?? null, revision: current?.revision ?? 0, refresh, pullJobs, setPullJob }), [current, refresh, pullJobs, setPullJob])
+  const value = useMemo(() => ({ models: current?.models ?? null, error: current?.error ?? null, revision: current?.revision ?? 0, refresh, pullJobs, setPullJob, forgetPullJob }), [current, refresh, pullJobs, setPullJob, forgetPullJob])
   return <ModelsContext.Provider value={value}>{children}</ModelsContext.Provider>
 }
 

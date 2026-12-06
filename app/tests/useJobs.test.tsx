@@ -7,6 +7,7 @@ const store = vi.hoisted(() => ({
   states: new Map<string, JobEventsState>(),
   listeners: new Map<string, Set<() => void>>(),
   subscribed: [] as string[],
+  released: [] as string[],
   empty: { snapshot: null, lastSequence: 0, error: null } as JobEventsState
 }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -18,13 +19,13 @@ vi.mock('@/lib/jobStream', () => ({
     store.subscribed.push(id)
     const set = store.listeners.get(id) ?? new Set()
     set.add(listener); store.listeners.set(id, set)
-    return () => { set.delete(listener) }
+    return () => { store.released.push(id); set.delete(listener) }
   }
 }))
 import { useJobs } from '@/hooks/useJobs'
 
 let harness: HookHarness | undefined
-beforeEach(() => { store.states.clear(); store.listeners.clear(); store.subscribed = [] })
+beforeEach(() => { store.states.clear(); store.listeners.clear(); store.subscribed = []; store.released = [] })
 afterEach(() => { harness?.unmount(); harness = undefined })
 
 function emit(id: string, state: JobEventsState): void {
@@ -52,4 +53,29 @@ it('여러 작업을 한 번씩 구독하고, 상태가 그대로면 같은 객�
   expect(store.listeners.get('b')?.size ?? 0).toBe(0)
   harness.unmount(); harness = undefined
   expect(store.listeners.get('a')?.size ?? 0).toBe(0)
+})
+
+it('받는 중인 작업 A가 있을 때 B가 더해지거나 빠져도 A의 구독(연결)과 상태는 그대로다', async () => {
+  let ids = ['a']
+  const seen: Array<Readonly<Record<string, JobEventsState>>> = []
+  harness = new HookHarness(() => { seen.push(useJobs(ids)); return null })
+  await harness.flush()
+  const running: JobEventsState = { snapshot: snapshot({ id: 'a', kind: 'pull', status: 'running', progress: 0.4 }), lastSequence: 3, error: null }
+  emit('a', running); await harness.flush()
+  ids = ['a', 'b']; harness.rerender(); await harness.flush()
+  // 더해진 B만 구독하고 A는 놓지 않는다(놓으면 마지막 구독이 끝나 스트림이 닫히고 다시 열린다)
+  expect(store.subscribed).toEqual(['a', 'b'])
+  expect(store.released).toEqual([])
+  expect(seen.at(-1)!.a).toBe(running)
+  // B가 받는 중에 바뀌어도 알림이 온다
+  const b: JobEventsState = { snapshot: snapshot({ id: 'b', kind: 'pull', status: 'queued' }), lastSequence: 1, error: null }
+  emit('b', b); await harness.flush()
+  expect(seen.at(-1)!.b).toBe(b)
+  ids = ['a']; harness.rerender(); await harness.flush()
+  expect(store.released).toEqual(['b'])
+  expect(store.subscribed).toEqual(['a', 'b'])
+  expect(seen.at(-1)!.a).toBe(running)
+  const later: JobEventsState = { ...running, lastSequence: 4 }
+  emit('a', later); await harness.flush()
+  expect(seen.at(-1)!.a).toBe(later)
 })

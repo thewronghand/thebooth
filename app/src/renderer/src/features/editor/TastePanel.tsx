@@ -74,6 +74,8 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   // 원곡을 읽지 못함(메타데이터를 읽기 전 실패). 곡 길이도 모르면 시작 위치를 정할 수 없어 [생성]을 끈다.
   // 메타데이터를 읽은 뒤의 오류는 일시적일 수 있어 ▶를 끄지 않고 다시 누르면 새로 읽는다. 메타데이터·재생이 되면 해제한다.
   const [sourceFailed, setSourceFailed] = useState(false)
+  // 원곡 ▶를 눌러 재생을 요청했고 아직 멈추지 않았다. 메타데이터 뒤 오류를 알릴지 정한다.
+  const sourceRequested = useRef(false)
   const sourceNoteId = useId()
   const sourceAudio = useRef<HTMLAudioElement | null>(null)
   const sourceScrub = useRef<{ resume: boolean } | null>(null)
@@ -205,12 +207,15 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     element.ontimeupdate = () => { if (!sourceScrub.current) setSourcePosition(element.currentTime) }
     element.onplay = () => setSourcePlaying(true)
     element.onplaying = () => setSourceFailed(false)
-    element.onpause = () => setSourcePlaying(false)
-    element.onended = () => setSourcePlaying(false)
+    element.onpause = () => { sourceRequested.current = false; setSourcePlaying(false) }
+    element.onended = () => { sourceRequested.current = false; setSourcePlaying(false) }
     element.onerror = () => {
+      // 메타데이터를 읽은 뒤의 오류는 재생 중이거나 재생을 요청한 뒤에만 알린다(가만히 있을 때 난 오류로 경고를 띄우지 않는다).
+      const wanted = sourceRequested.current || !element.paused
+      sourceRequested.current = false
       setSourcePlaying(false)
-      if (metadataLoaded) setSourceError('원곡을 재생하지 못했습니다.')
-      else setSourceFailed(true)
+      if (!metadataLoaded) setSourceFailed(true)
+      else if (wanted) setSourceError('원곡을 재생하지 못했습니다.')
     }
     element.src = api.audioUrl(song.id, 'mix')
     sourceAudio.current = element
@@ -317,6 +322,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     setSourceError(null)
     onBeforePlay()
     dispatch({ type: 'stop', position: enginePosition() })
+    sourceRequested.current = true
     // 재생 중 오류로 멈춘 요소는 다시 읽어야 재생할 수 있다.
     if (element.error) element.load()
     if (Math.abs(element.currentTime - sourcePosition) > 0.25) element.currentTime = sourcePosition

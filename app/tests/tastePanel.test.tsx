@@ -481,6 +481,25 @@ it('메타데이터를 읽은 뒤의 원곡 오류는 ▶를 끄지 않고, 다�
   await click(named('원곡 재생')); expect(audio().load).not.toHaveBeenCalled()
 })
 
+it('메타데이터를 읽은 뒤 재생하지 않거나 멈춘 상태에서 난 원곡 오류는 경고하지 않는다', async () => {
+  const failure = () => findElement(harness!.tree, (item) => item.props.role === 'alert' && item.props.children === '원곡을 재생하지 못했습니다.')
+  await mount()
+  audio().duration = 300; audio().onloadedmetadata?.(); await settle()
+  // 한 번도 재생하지 않았다
+  audio().error = { code: 2 }; audio().onerror?.(); await settle()
+  expect(failure()).toBeUndefined()
+  expect(named('원곡 재생').props.disabled).toBe(false)
+  // 재생했다가 멈춘 뒤
+  await click(named('원곡 재생'))
+  await click(named('원곡 일시정지'))
+  audio().error = { code: 2 }; audio().onerror?.(); await settle()
+  expect(failure()).toBeUndefined()
+  // 재생 중이면 알린다(재생 요청 직후 오류는 앞 테스트)
+  await click(named('원곡 재생'))
+  audio().error = { code: 2 }; audio().onerror?.(); await settle()
+  expect(failure()).toBeDefined()
+})
+
 it('결과 플레이어에서 원곡을 같은 구간·같은 위치·같은 감쇠로 비교한다', async () => {
   api.startTaste.mockResolvedValue({ taste_id: 'a1', job_id: null }); results = [result('a1', 'htdemucs', 30, true, { mr: 1.2, vocals: 3, mix: 1.5 })]
   api.tasteTrack.mockImplementation(async (_id: string, tasteId: string, kind: string) => ({ data: Uint8Array.of(tasteId.length + (kind === 'vocals' ? 100 : 0)).buffer, gain: kind === 'vocals' ? 3 : 1.2 }))

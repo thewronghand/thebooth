@@ -7,7 +7,7 @@ import { snapshot } from './fixtures'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const warn = vi.hoisted(() => vi.fn())
-const pulls = vi.hoisted(() => ({ states: new Map<string, import('@/lib/jobEvents').JobEventsState>(), cache: null as { key: string; value: Record<string, unknown> } | null }))
+const pulls = vi.hoisted(() => ({ states: new Map<string, import('@/lib/jobEvents').JobEventsState>(), cache: null as { key: string; value: Record<string, unknown> } | null, restarted: [] as string[] }))
 vi.mock('@/hooks/useJobs', () => ({
   // 작업 상태가 그대로면 같은 객체를 돌려준다(실제 useJobs처럼)
   useJobs: (ids: readonly string[]) => {
@@ -16,7 +16,9 @@ vi.mock('@/hooks/useJobs', () => ({
     const key = JSON.stringify(value)
     if (pulls.cache?.key !== key) pulls.cache = { key, value }
     return pulls.cache.value
-  }
+  },
+  // 실제 jobStream처럼 오류로 끝난 연결만 처음 상태로 되돌린다
+  useJobRestart: () => (id: string) => { pulls.restarted.push(id); if (pulls.states.get(id)?.error) pulls.states.delete(id) }
 }))
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 import { MakeModal } from '@/features/editor/MakeModal'
@@ -35,7 +37,8 @@ let pending: boolean
 let registerLeaveGuard: RegisterLeaveGuard | undefined
 let pullJobs: Record<string, string>
 let refreshModels: ReturnType<typeof vi.fn>
-const modelPull = () => ({ jobs: pullJobs, onJob: (modelId: string, jobId: string) => { pullJobs = { ...pullJobs, [modelId]: jobId }; parent?.rerender() }, refresh: refreshModels })
+let forgotten: string[]
+const modelPull = () => ({ jobs: pullJobs, onJob: (modelId: string, jobId: string) => { pullJobs = { ...pullJobs, [modelId]: jobId }; parent?.rerender() }, onForget: (modelId: string, jobId: string) => { forgotten.push(jobId); if (pullJobs[modelId] === jobId) pullJobs = Object.fromEntries(Object.entries(pullJobs).filter(([id]) => id !== modelId)); parent?.rerender() }, refresh: refreshModels })
 function element(tree: ReactNode, test: (item: Element) => boolean): Element { const value = findElement(tree, test); if (!value) throw new Error('요소가 없습니다.'); return value }
 function modal(tree: ReactNode): Element { return element(tree, (item) => item.type === Modal && (item.props.title === '만들기' || item.props.title === '다시 만들기' || item.props.title === '가사 넣기')) }
 function button(tree: ReactNode, name: string): Element { return element(tree, (item) => item.props.children === name && typeof item.props.onClick === 'function') }
@@ -47,7 +50,7 @@ async function mount(models: Model[] = [model('htdemucs'), { ...model('other'), 
 }
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('window', { setTimeout, clearTimeout })
-  pullJobs = {}; refreshModels = vi.fn(async () => true); pulls.states.clear(); pulls.cache = null
+  pullJobs = {}; refreshModels = vi.fn(async () => true); pulls.states.clear(); pulls.cache = null; pulls.restarted = []; forgotten = []
   current = song; job = null; mandatory = true; modelsError = null; registerLeaveGuard = undefined; onCancel = vi.fn(); pending = false; onFinished = vi.fn(); onBack = vi.fn(); onClose = vi.fn()
   onUpdate = vi.fn(async () => song); onMake = vi.fn(async () => true)
   api = { getLyricsEditor: async () => ({ text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] }), parseLyrics: async (text: string) => ({ blocks: text ? [{ number: 1, original: text, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null }] : [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }), saveLyricsEditor: vi.fn(async () => ({ ...song, has_lyrics: true })) } as unknown as Api
@@ -429,6 +432,8 @@ describe('음원 처리(설정) 화면', () => {
     const option = (selectId: string, value: string) => (select(selectId).props.options as Option[]).find((item) => item.value === value)!
     const alert = () => findElement(parent!.tree, (item) => item.props.role === 'alert' && typeof item.props.children === 'string')?.props.children
     const live = () => findElement(parent!.tree, (item) => item.props.role === 'status' && item.type === 'span')!.props.children
+    // 낭독 문구는 비웠다가 잠시 뒤 넣는다
+    const announced = async () => { await parent!.flush(); vi.advanceTimersByTime(100); await parent!.flush() }
     const pullJob = (id: string, changes: Parameters<typeof snapshot>[0], error: string | null = null) => {
       pulls.states.set(id, { snapshot: snapshot({ id, kind: 'pull', ...changes }), lastSequence: 1, error }); parent!.rerender()
     }
@@ -459,6 +464,8 @@ describe('음원 처리(설정) 화면', () => {
       expect(api.pullModel).toHaveBeenCalledExactlyOnceWith('melband-roformer')
       resolvePull({ job_id: 'pull-1' }); await parent.flush(); await parent.flush()
       expect(pullJobs).toEqual({ 'melband-roformer': 'pull-1' })
+      expect(live()).toBe('')
+      await announced()
       expect(live()).toBe('melband-roformer 받는 중')
       pullJob('pull-1', { status: 'queued' }); await parent.flush()
       expect(option('make-model', 'melband-roformer').status).toBe('대기 중')
@@ -471,7 +478,7 @@ describe('음원 처리(설정) 화면', () => {
       pullJob('pull-1', { status: 'done' }); await parent.flush()
       expect(refreshModels).toHaveBeenCalledOnce()
       expect(option('make-model', 'melband-roformer').status).toBe('확인 중')
-      finishRefresh(); await parent.flush(); await parent.flush(); parent.rerender(); await parent.flush()
+      finishRefresh(); await parent.flush(); await parent.flush(); parent.rerender(); await announced()
       expect(option('make-model', 'melband-roformer')).toMatchObject({ disabled: false, label: 'melband-roformer' })
       expect(option('make-model', 'melband-roformer').status).toBeUndefined(); expect(option('make-model', 'melband-roformer').action).toBeUndefined()
       expect(live()).toBe('melband-roformer 설치를 마쳤어요')
@@ -499,6 +506,82 @@ describe('음원 처리(설정) 화면', () => {
       pullJob('pull-3', { status: 'running' }, '작업 진행 상황에 다시 연결할 수 없습니다.'); await parent!.flush()
       expect(alert()).toBe('melband-roformer: 작업 진행 상황에 다시 연결할 수 없습니다.')
       expect(option('make-model', 'melband-roformer').action).toBeDefined()
+    })
+
+    it('진행 연결이 끊긴 뒤 다시 +를 눌러 같은 작업 id가 돌아와도 다시 지켜보고, 끝나면 목록을 새로 고친다', async () => {
+      api = { ...api, pullModel: vi.fn(async () => ({ job_id: 'pull-7' })) } as unknown as Api
+      let models = withRoformer()
+      parent = new HookHarness(() => MakeModal({ api, song: current, models, modelsError, modelPull: modelPull(), visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
+      await parent.flush()
+      option('make-model', 'melband-roformer').action!.onAction(); await parent.flush(); await parent.flush()
+      pullJob('pull-7', { status: 'running', stage: 'download', progress: 0.2 }); await parent.flush()
+      pullJob('pull-7', { status: 'running', stage: 'download', progress: 0.2 }, '작업 진행 상황에 다시 연결할 수 없습니다.'); await parent.flush()
+      expect(alert()).toBe('melband-roformer: 작업 진행 상황에 다시 연결할 수 없습니다.')
+      const refreshes = refreshModels.mock.calls.length
+      // 서버는 아직 받는 중인 같은 작업을 돌려준다
+      option('make-model', 'melband-roformer').action!.onAction(); await parent.flush(); await parent.flush()
+      expect(api.pullModel).toHaveBeenCalledTimes(2)
+      expect(pulls.restarted).toContain('pull-7')
+      expect(alert()).toBeUndefined()
+      expect(option('make-model', 'melband-roformer')).toMatchObject({ status: '준비 중' })
+      pullJob('pull-7', { status: 'running', stage: 'download', progress: 0.6 }); await parent.flush()
+      expect(option('make-model', 'melband-roformer').status).toBe('60%')
+      refreshModels.mockImplementation(async () => { models = withRoformer({ installed: true }); return true })
+      pullJob('pull-7', { status: 'done' }); await parent.flush()
+      expect(refreshModels.mock.calls.length).toBe(refreshes + 1)
+      await parent.flush(); parent.rerender(); await announced()
+      expect(option('make-model', 'melband-roformer')).toMatchObject({ disabled: false, label: 'melband-roformer' })
+      expect(live()).toBe('melband-roformer 설치를 마쳤어요')
+      expect(alert()).toBeUndefined()
+    })
+
+    it('받기는 끝났는데 목록을 다시 읽지 못했거나 여전히 미설치면 설치를 마쳤다고 하지 않고 실패로 안내한다', async () => {
+      api = { ...api, pullModel: vi.fn(async () => ({ job_id: 'pull-8' })) } as unknown as Api
+      await mount(withRoformer())
+      option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()
+      pullJob('pull-8', { status: 'running' }); await parent!.flush()
+      // 다시 읽기는 됐지만 목록에서 여전히 미설치
+      pullJob('pull-8', { status: 'done' }); await announced(); await announced()
+      expect(alert()).toBe('melband-roformer: 받기는 끝났지만 설치된 것으로 확인되지 않았습니다.')
+      expect(live()).not.toBe('melband-roformer 설치를 마쳤어요')
+      expect(option('make-model', 'melband-roformer').action).toBeDefined()
+      // 목록 다시 읽기 실패
+      ;(api.pullModel as ReturnType<typeof vi.fn>).mockResolvedValue({ job_id: 'pull-9' })
+      refreshModels.mockResolvedValue(false)
+      option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()
+      expect(alert()).toBeUndefined()
+      pullJob('pull-9', { status: 'running' }); await parent!.flush()
+      pullJob('pull-9', { status: 'done' }); await announced(); await announced()
+      expect(alert()).toBe('melband-roformer: 받기는 끝났지만 모델 목록을 다시 읽지 못해 설치를 확인하지 못했습니다.')
+      expect(live()).not.toBe('melband-roformer 설치를 마쳤어요')
+    })
+
+    it('같은 낭독 문구를 다시 넣을 때도 한 번 비웠다가 넣어 다시 읽히게 한다', async () => {
+      api = { ...api, pullModel: vi.fn(async () => ({ job_id: 'pull-a' })) } as unknown as Api
+      await mount(withRoformer())
+      const seen: unknown[] = []
+      const record = async () => { await parent!.flush(); seen.push(live()); vi.advanceTimersByTime(100); await parent!.flush(); seen.push(live()) }
+      option('make-model', 'melband-roformer').action!.onAction(); await record()
+      pullJob('pull-a', { status: 'running' }); await parent!.flush()
+      pullJob('pull-a', { status: 'cancelled' }); await parent!.flush()
+      ;(api.pullModel as ReturnType<typeof vi.fn>).mockResolvedValue({ job_id: 'pull-b' })
+      option('make-model', 'melband-roformer').action!.onAction(); await record()
+      expect(seen).toEqual(['', 'melband-roformer 받는 중', '', 'melband-roformer 받는 중'])
+    })
+
+    it('창을 열 때 끝난 작업이 여럿이어도 목록은 한 번만 다시 읽고, 기록이 없는(404) 옛 작업은 알리지 않고 표에서 지운다', async () => {
+      api = { ...api, pullModel: vi.fn() } as unknown as Api
+      pullJobs = { 'melband-roformer': 'old-done', rmvpe: 'old-failed', 'melband-roformer-karaoke': 'old-gone' }
+      pulls.states.set('old-done', { snapshot: snapshot({ id: 'old-done', kind: 'pull', status: 'done' }), lastSequence: 1, error: null })
+      pulls.states.set('old-failed', { snapshot: snapshot({ id: 'old-failed', kind: 'pull', status: 'failed', error: '옛 실패' }), lastSequence: 1, error: null })
+      pulls.states.set('old-gone', { snapshot: null, lastSequence: 0, error: '작업 기록을 찾을 수 없습니다.' })
+      await mount(withRoformer().map((item) => item.id === 'rmvpe' || item.id === 'melband-roformer-karaoke' ? { ...item, installed: false } : item))
+      await announced()
+      expect(refreshModels).toHaveBeenCalledOnce()
+      expect(forgotten).toEqual(['old-gone'])
+      expect(pullJobs).toEqual({ 'melband-roformer': 'old-done', rmvpe: 'old-failed' })
+      expect(alert()).toBeUndefined(); expect(live()).toBe('')
+      expect(option('make-model', 'melband-roformer-karaoke').action).toBeDefined()
     })
 
     it('환경 설정에서 받는 중인 모델은 같은 작업으로 보이고 +를 주지 않는다. 열기 전에 끝난 실패는 다시 알리지 않는다', async () => {
