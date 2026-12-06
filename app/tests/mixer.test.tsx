@@ -502,7 +502,9 @@ it('음표만 바뀌면 MR·보컬은 계속 재생하고 가이드만 현재 �
 
 it('가이드가 꺼져 있으면 음표가 바뀌어도 켤 때까지 새 가이드를 요청하지 않는다', async () => {
   currentSong = { ...song, playback_revision: 'stem-1', guide_playback_revision: 'note-1' }
-  await mount(); await flush(); await mixer.toggleGuide(); await flush()
+  await mount(); await flush()
+  for (let i = 0; i < 8 && mixer.load !== 'ready'; i += 1) await flush()
+  await mixer.toggleGuide(); await flush()
   await mixer.toggleGuide(); await flush()
   currentSong = { ...currentSong, guide_playback_revision: 'note-2' }; harness!.rerender(); await flush()
   const track = api.mixerTrack as ReturnType<typeof vi.fn>

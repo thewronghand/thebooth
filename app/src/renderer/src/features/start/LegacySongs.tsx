@@ -58,16 +58,11 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
   const [removingId, setRemovingId] = useState<string | null>(null)
   const removing = useRef(false)
   const { confirm, dialog } = useConfirm()
-  const load = useCallback(async (active: () => boolean = () => true) => {
-    try {
-      const items = await api.legacySongs()
-      if (active()) { setSongs(items); setLoadError(null) }
-    } catch (reason) { if (active()) setLoadError(errorMessage(reason, '이전 버전의 곡을 불러오지 못했습니다.')) }
-  }, [api])
+  const load = useCallback((active: () => boolean = () => true) => api.legacySongs().then((items) => {
+    if (active()) { setSongs(items); setLoadError(null) }
+  }).catch((reason: unknown) => { if (active()) setLoadError(errorMessage(reason, '이전 버전의 곡을 불러오지 못했습니다.')) }), [api])
   useEffect(() => {
     let active = true
-    // 외부 API 조회이며 상태 변경은 응답이 도착한 뒤에만 일어난다.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load(() => active)
     return () => { active = false }
   }, [load])

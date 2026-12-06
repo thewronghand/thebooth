@@ -338,7 +338,6 @@ export default function App() {
   useEffect(() => {
     if (!nextQueued) return
     // 대기열 맨 앞 하나를 꺼내 연다. 여는 동안 busy가 되므로 나머지는 끝난 뒤 차례로 열린다.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setQueuedOpens((current) => current.slice(1))
     // 함께 보관한 음원은 열기를 꺼내는 지금 버린다(안내 문구대로). 열기가 실패·취소돼도 그 음원으로 몰래 만들지 않고
     // 열기 실패 오류도 지우지 않게.
@@ -359,7 +358,6 @@ export default function App() {
   useEffect(() => { createRef.current = create })
   useEffect(() => {
     if (!nextSource) return
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setQueuedSource(null)
     void createRef.current(nextSource)
   }, [nextSource, setQueuedSource])

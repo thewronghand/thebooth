@@ -5,7 +5,6 @@ export const BOOTH_EXTENSION = '.booth'
 export const UNTITLED_NAME = '제목 없음'
 
 // 파일 이름에 쓸 수 없는 문자(Windows 금지 문자 + 경로 구분자 + 제어 문자)
-// eslint-disable-next-line no-control-regex
 const FORBIDDEN_NAME_CHARS = /[/\\:*?"<>|\u0000-\u001f]/g
 
 /** 렌더러가 넘긴 기본 이름(예: "<제목> - <가수>")을 파일 이름으로 쓸 수 있게 정리한다. 확장자는 붙이지 않는다. */

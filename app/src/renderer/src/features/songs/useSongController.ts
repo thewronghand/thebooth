@@ -16,25 +16,22 @@ export function useSongController(api: Api, id: string) {
   const completed = useRef(new Set<string>())
   const inFlight = useRef(false)
   const setSong = useCallback((value: Song) => { revision.current += 1; setSongState(value) }, [])
-  const refresh = useCallback(async () => {
+  const refresh = useCallback((): Promise<Song | null> => {
     const sequence = ++revision.current
-    try {
-      const value = await api.getSong(id)
+    return api.getSong(id).then((value) => {
       if (sequence !== revision.current) return null
       setSongState(value); setError(null)
       setRequested((current) => current && (value.job?.job_id === current || value.last_job?.id === current || value.last_proxy_job?.id === current) ? null : current)
       return value
-    } catch (reason) {
+    }).catch((reason: unknown) => {
       if (sequence === revision.current) {
         if (reason instanceof ApiError && (reason.status === 404 || reason.status === 400)) setSongState(null)
         setError(errorMessage(reason, '곡을 불러오지 못했습니다.'))
       }
       return null
-    }
+    })
   }, [api, id])
   useEffect(() => {
-    // 외부 API 조회이며 상태 변경은 응답이 도착한 뒤에만 일어난다.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh()
     return () => { revision.current += 1 }
   }, [refresh])

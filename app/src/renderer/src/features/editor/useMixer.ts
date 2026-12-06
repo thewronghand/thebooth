@@ -49,10 +49,9 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   // 가이드 켜기·키 저장: 대기 중인 저장이 있으면 곡 응답으로 화면 값을 덮지 않는다
   const mixerPending = useRef(0)
   const failedMixer = useRef<MixerPatch | null>(null)
-  const songRef = useRef(song)
   const controlsRef = useRef(controls)
   const guideDirty = useRef(false)
-  const [load, setLoad] = useState<'idle' | '1/2' | '2/2' | 'ready' | 'error'>('idle')
+  const [load, setLoad] = useState<'idle' | '1/2' | '2/2' | 'ready' | 'error'>(() => visible && song.status.separation === 'ready' ? '1/2' : 'idle')
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [peakAttempt, setPeakAttempt] = useState(0)
   const [guideAttempt, setGuideAttempt] = useState(0)
@@ -84,33 +83,39 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     if (modeRef.current === 'original') return audio.current?.currentTime ?? positionRef.current
     return engine.current?.currentTime ?? positionRef.current
   } })
-  useEffect(() => { positionRef.current = position; playingRef.current = playing; savedRef.current = onSaved; controlsRef.current = controls; songRef.current = song })
-  useEffect(() => {
-    if (song.job?.kind === 'make') return
-    // 만들기 종료 후에는 작업 결과와 관계없이 실제 결과 교체를 반영한다.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setReadyRevision(song.status.separation === 'ready' ? revision : null)
+  useEffect(() => { positionRef.current = position; playingRef.current = playing; savedRef.current = onSaved; controlsRef.current = controls })
+  const liveRevision = song.status.separation === 'ready' ? revision : null
+  // 만들기 종료 후에는 작업 결과와 관계없이 실제 결과 교체를 반영한다.
+  if (song.job?.kind !== 'make' && (readyRevision !== liveRevision || readyGuideRevision !== guideRevision)) {
+    setReadyRevision(liveRevision)
     setReadyGuideRevision(guideRevision)
-  }, [song.id, song.job?.kind, song.status.separation, revision, guideRevision])
+  }
+  const [wasVisible, setWasVisible] = useState(visible)
+  if (visible !== wasVisible) {
+    setWasVisible(visible)
+    // 다음에 편집기를 열 때는 트랙 조작을 기본값으로 시작한다.
+    // 다시 열 때는 저장된 값으로 시작하므로 이전 저장 실패를 다시 시도하지 않는다.
+    if (!visible) { setMode('mix'); setControls(initialControls(controls.guide.db, song.export_defaults?.guide ?? false)); setPreview('idle'); setError('mixerSave', null) }
+  }
+  const [loadSession, setLoadSession] = useState({ api, songId: song.id, visible, method, readyRevision, loadAttempt })
+  if (loadSession.api !== api || loadSession.songId !== song.id || loadSession.visible !== visible || loadSession.method !== method || loadSession.readyRevision !== readyRevision || loadSession.loadAttempt !== loadAttempt) {
+    setLoadSession({ api, songId: song.id, visible, method, readyRevision, loadAttempt })
+    if (visible && readyRevision !== null) { setLoad('1/2'); setError('load', null); setPlayKey(0); setKeyLoading(null); setError('key', null) }
+    else setLoad('idle')
+  }
   const loopEnd = block ? Math.min(block.hide, duration > 0 ? duration : Infinity) : undefined
   useEffect(() => {
     if (visible) return
     scrubbing.current = null
     audio.current?.pause()
     modeRef.current = 'mix'
-    // 다음에 편집기를 열 때는 트랙 조작을 기본값으로 시작한다.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMode('mix'); setControls(initialControls(controlsRef.current.guide.db, songRef.current.export_defaults?.guide ?? false)); setPreview('idle')
-    // 다시 열 때는 저장된 값으로 시작하므로 이전 저장 실패를 다시 시도하지 않는다.
-    failedMixer.current = null; setError('mixerSave', null)
+    failedMixer.current = null
     callbacks.current.setPlaying(false); callbacks.current.setRepeating(false)
-  }, [visible, setError])
+  }, [visible])
   useEffect(() => {
     if (!visible || readyRevision === null) return
     const abort = new AbortController()
     let current: MixerEngine
-    // 컨텍스트 생성 오류와 로딩 단계는 외부 오디오 장치 상태를 표시한다.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     try { current = new MixerEngine() } catch { setLoad('error'); setError('load', '믹서를 준비하지 못했습니다.'); return }
     engine.current = current
     loadedGuideRevision.current = null
@@ -119,8 +124,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       callbacks.current.setPosition(at); callbacks.current.setPlaying(false); callbacks.current.setRepeating(false)
       if (wasPreview) { setPreview('idle'); modeRef.current = 'mix'; setMode('mix') }
     }
-    setLoad('1/2'); setError('load', null)
-    playKeyRef.current = 0; setPlayKey(0); setKeyLoading(null); setError('key', null); autoKey.current = false
+    playKeyRef.current = 0; autoKey.current = false
     void (async () => {
       try {
         await current.loadTrack(api, song.id, 'mr', method, abort.signal)
@@ -135,11 +139,14 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     return () => {
       abort.abort(); guideRequest.current?.abort(); previewRequest.current?.abort(); keyRequest.current?.abort()
       if (engine.current === current) engine.current = null
-      player?.pause(); stopPlayback.setPlaying(false); stopPlayback.setRepeating(false); setPreview('idle'); setLoad('idle')
+      player?.pause(); stopPlayback.setPlaying(false); stopPlayback.setRepeating(false); setPreview('idle')
       void current.close()
     }
   }, [api, song.id, visible, method, readyRevision, loadAttempt, setError])
   useEffect(() => { engine.current?.setControls(controls) }, [controls, load])
+  // 음표가 사라지면 켜져 있던 가이드 상태를 실제 트랙과 맞춘다.
+  // 저장된 켜기 값은 그대로 둔다 — 다시 만들어 음표가 생기면 돌아오고, 그 전에 내보내면 내보내기 화면이 음표가 필요하다고 알린다.
+  if (load === 'ready' && readyGuideRevision === null && controls.guide.enabled) setControls((old) => ({ ...old, guide: { ...old.guide, enabled: false } }))
   // 가이드도 재생 키에 맞춘 트랙을 쓴다
   const guideTrackKey = readyGuideRevision === null ? null : `${readyGuideRevision}@${playKey}`
   useEffect(() => {
@@ -147,10 +154,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     if (!current || load !== 'ready' || !current.hasTrack('mr') || !current.hasTrack('vocals')) return
     if (readyGuideRevision === null) {
       current.removeTrack('guide'); loadedGuideRevision.current = null
-      // 음표가 사라지면 켜져 있던 가이드 상태를 실제 트랙과 맞춘다.
-      // 저장된 켜기 값은 그대로 둔다 — 다시 만들어 음표가 생기면 돌아오고, 그 전에 내보내면 내보내기 화면이 음표가 필요하다고 알린다.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (controls.guide.enabled) setControls((old) => ({ ...old, guide: { ...old.guide, enabled: false } }))
       return
     }
     if (loadedGuideRevision.current === guideTrackKey || keyLoading !== null) return

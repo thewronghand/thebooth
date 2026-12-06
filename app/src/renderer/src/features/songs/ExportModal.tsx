@@ -34,17 +34,16 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   const [form, setForm] = useState<ExportSettings>(() => ({ ...initialExport(song.export_defaults), lyrics: song.has_lyrics && song.status.alignment === 'ready' ? song.export_defaults?.lyrics ?? true : false }))
   const [step, setStep] = useState<'format' | 'settings'>('format')
   // 이 곡에서 내보낸 적이 없어 저장 폴더가 비어 있으면 설정한 내보내기 폴더를 기본값으로 채운다(사용자가 그새 고른 값은 두기).
+  const [openedWithoutFolder] = useState(() => !form.output_dir)
   useEffect(() => {
-    if (form.output_dir) return
+    if (!openedWithoutFolder) return
     let active = true
     void bridge().getFolderSettings().then((settings) => {
       const folder = settings.exportFolder
       if (active && folder) setForm((previous) => previous.output_dir ? previous : { ...previous, output_dir: folder })
     }).catch((reason: unknown) => console.error('[export] 폴더 설정 읽기 실패', reason))
     return () => { active = false }
-    // 처음 열 때 한 번만 채운다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [openedWithoutFolder])
   const [progress, setProgress] = useState(() => song.job?.kind === 'export' || song.last_job?.kind === 'export')
   const request = useRef(false)
   // 이번에 쓰기 확인을 통과한 저장 폴더. 곡에 저장된 폴더·설정 기본값처럼 고르지 않은 폴더는 내보내기 직전에 한 번 확인한다.

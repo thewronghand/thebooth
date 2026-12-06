@@ -42,6 +42,13 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
   const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, draft })
   const aligned = song.has_lyrics && song.status.alignment === 'ready'
   const previewable = aligned || Boolean(settings.titleCard)
+  const previewDeps = { api, songId: song.id, title: song.title, artist: song.artist, previewable, aligned, input, reloadKey }
+  const [seenPreviewDeps, setSeenPreviewDeps] = useState(previewDeps)
+  if ((Object.keys(previewDeps) as (keyof typeof previewDeps)[]).some((name) => !Object.is(previewDeps[name], seenPreviewDeps[name]))) {
+    setSeenPreviewDeps(previewDeps)
+    // A previous track must not reappear when a later alignment becomes ready.
+    if (!previewable) { setAss(null); setPreviewError(null); setRenderError(null) }
+  }
 
   useEffect(() => {
     epoch.current += 1
@@ -56,9 +63,6 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
       if (timer.current !== null) window.clearTimeout(timer.current)
       timer.current = null; pending.current = null
       lastAss.current = null; rendererBroken.current = false
-      // A previous track must not reappear when a later alignment becomes ready.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setAss(null); setPreviewError(null); setRenderError(null)
       return
     }
     pending.current = JSON.parse(input) as Parameters<Api['previewSubtitles']>[1]

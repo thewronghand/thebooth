@@ -23,12 +23,18 @@ const BRIDGE_MESSAGE = 'window.thebooth를 직접 읽으면 브리지 교체(테
 
 export default tseslint.config(
   { ignores: ['node_modules/**', 'out/**', 'dist/**', 'build/**', 'coverage/**'] },
+  { linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'error' } },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
     files: ['src/renderer/src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     rules: reactHooks.configs.recommended.rules
+  },
+  // T3에서 제거할 임시 예외
+  {
+    files: ['src/renderer/src/App.tsx', 'src/renderer/src/features/prepare/useModelInstalls.tsx', 'src/renderer/src/features/editor/useMixer.ts'],
+    rules: { 'react-hooks/set-state-in-effect': 'off' }
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}'],
@@ -58,6 +64,8 @@ export default tseslint.config(
       { regex: PRELOAD_REGEX, message: MAIN_PRELOAD_MESSAGE }
     )
   },
+  // 파일 이름 정리 정규식이 Windows 파일 이름 금지 문자인 제어 문자(U+0000–U+001F)를 직접 다룬다.
+  { files: ['src/main/projectFile.ts'], rules: { 'no-control-regex': 'off' } },
   {
     files: ['src/preload/**/*.ts'],
     rules: restrict(

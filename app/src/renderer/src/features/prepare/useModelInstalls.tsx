@@ -94,8 +94,6 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
       // 실패·취소·연결 오류: 일부만 받았을 수 있어 설치 상태를 다시 읽는다.
       reread = true
       if (!seen) continue
-      // 작업 스트림(외부 구독)의 종료 상태를 안내 문구에 반영한다.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       if (state.error) setError(`${modelId}: ${state.error}`)
       else if (snapshot?.status === 'failed') setError(`${modelId}: ${snapshot.error ?? '모델을 받지 못했습니다.'}`)
       else announce(`${modelId} 받기를 취소했어요`)
@@ -120,7 +118,6 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
       reported.current.add(jobId)
       if (!item.seen) continue
       const installed = item.refreshed && Boolean(models?.some((model) => model.id === item.modelId && model.installed))
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       if (installed) announce(`${item.modelId} 설치를 마쳤어요`)
       else if (!item.refreshed) setError(`${item.modelId}: 받기는 끝났지만 모델 목록을 다시 읽지 못해 설치를 확인하지 못했습니다.`)
       else setError(`${item.modelId}: 받기는 끝났지만 설치된 것으로 확인되지 않았습니다.`)

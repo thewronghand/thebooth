@@ -185,7 +185,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [artistEditing, setArtistEditing] = useState(false)
   const [artist, setArtist] = useState(song.artist ?? '')
   const artistCancelled = useRef(false)
-  const seenFocusLyrics = useRef(0)
+  const [seenFocusLyrics, setSeenFocusLyrics] = useState(0)
   const screenRequest = useRef(false)
   const [proxyFailureCycle, setProxyFailureCycle] = useState<string | null>(null)
   const [drawer, setDrawer] = useState(false)
@@ -229,6 +229,10 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const shortHeight = useShortHeight()
   const monitorOpen = monitorFits && (monitorOverride ?? true)
   const drawerMode = narrow || !monitorOpen
+  if (focusLyricsToken && focusLyricsToken !== seenFocusLyrics) {
+    setSeenFocusLyrics(focusLyricsToken)
+    setTab('lyrics'); if (drawerMode) setDrawer(true)
+  }
   const dirtyCount = Object.keys(drafts).length
   const pendingWrites = useRef(new Set<Promise<boolean>>())
   // settleWrites가 쓰기 응답이 반영된 커밋을 기다릴 때 쓴다(nextCommit).
@@ -271,13 +275,6 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     onTasteBridge?.({ position, duration, pause: () => { if (playing) mixer.pause() } })
   })
   useEffect(() => { cancelConfirmation() }, [api, song.id, song.has_lyrics, song.lyrics_revision, song.status.alignment, busy, visible, drafts, rows, selected, lyricsOpen, lyricsDirty, cancelConfirmation])
-  useEffect(() => {
-    if (!focusLyricsToken || focusLyricsToken === seenFocusLyrics.current) return
-    seenFocusLyrics.current = focusLyricsToken
-    // 작업 완료 알림이 외부 작업 스트림에서 오므로 인스펙터를 해당 탭으로 전환한다.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setTab('lyrics'); if (drawerMode) setDrawer(true)
-  }, [focusLyricsToken, drawerMode])
   useEffect(() => {
     if (proxyCycle.current !== workCycle) { proxyCycle.current = workCycle; proxyAttempted.current = false; retryAfterWork.current = true }
     if (song.job?.kind === 'proxy') { proxyAttempted.current = true; retryAfterWork.current = false; return }

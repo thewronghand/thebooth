@@ -62,7 +62,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   const [tastePlayhead] = useState(() => playhead ?? { position: 0, duration: 0 })
   const request = useRef(false)
   const lyricsSubmitting = useRef(false)
-  const priorJob = useRef<string | null>(song.job?.kind === 'make' ? null : song.last_job?.id ?? null)
+  const [priorJob, setPriorJob] = useState<string | null>(() => song.job?.kind === 'make' ? null : song.last_job?.id ?? null)
   const handled = useRef(new Set<string>())
   // 환경 설정을 잠시 열어도 가사 입력을 보관한다.
   const [editorHost] = useState(() => typeof document === 'undefined' ? null : document.createElement('div'))
@@ -84,22 +84,23 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   const targetState = JSON.stringify([song.has_lyrics, song.lyrics_revision, song.status, song.make_settings, song.job?.job_id, form.modelId, form.pitchExtractor])
   useEffect(() => { if (!visible || pending) cancelConfirmation() }, [visible, pending, cancelConfirmation])
   useEffect(() => { cancelConfirmation() }, [api, song.id, targetState, dirty, step, cancelConfirmation])
-  useEffect(() => {
-    if (!running || !snapshot || snapshot.kind !== 'make' || !isTerminal(snapshot.status) || snapshot.id === priorJob.current || song.last_job?.id !== snapshot.id || handled.current.has(snapshot.id)) return
-    handled.current.add(snapshot.id)
-    if (snapshot.status === 'done') {
-      onFinished(Boolean(song.alignment_issues?.failed_blocks?.some((number) => !song.alignment_issues?.resolved_blocks?.includes(number))))
-    } else if (snapshot.status === 'failed' && song.status.separation === 'ready' && song.status.notes === 'ready' && (snapshot.detail?.kind === 'alignment' || song.has_lyrics)) {
+  const finishedJob = running && snapshot && snapshot.kind === 'make' && isTerminal(snapshot.status) && snapshot.id !== priorJob && song.last_job?.id === snapshot.id ? snapshot : null
+  if (finishedJob && finishedJob.status !== 'done') {
+    if (finishedJob.status === 'failed' && song.status.separation === 'ready' && song.status.notes === 'ready' && (finishedJob.detail?.kind === 'alignment' || song.has_lyrics)) {
       // 분리·음표가 끝났는데 실패했다면 정렬 단계 실패로 본다(정렬기 일반 예외는 detail이 없다).
       // 한계: 다시 만들 때 앞 단계가 이미 ready면 원곡 불러오기 실패도 여기로 온다 — 오류 문구는 그대로 보이고 편집기는 기존 결과로 열린다.
-      // 작업 스트림의 종료 상태를 모달 단계에 반영한다.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setAlignmentFailure(true)
     } else {
-      setLocalError(snapshot.error ?? (snapshot.status === 'cancelled' ? '만들기가 취소되었습니다.' : '만들기에 실패했습니다.'))
+      setLocalError(finishedJob.error ?? (finishedJob.status === 'cancelled' ? '만들기가 취소되었습니다.' : '만들기에 실패했습니다.'))
       setStep('settings')
     }
-  }, [running, snapshot, song, onFinished])
+  }
+  const doneJob = finishedJob?.status === 'done' ? finishedJob.id : null
+  useEffect(() => {
+    if (!doneJob || handled.current.has(doneJob)) return
+    handled.current.add(doneJob)
+    onFinished(Boolean(song.alignment_issues?.failed_blocks?.some((number) => !song.alignment_issues?.resolved_blocks?.includes(number))))
+  }, [doneJob, song, onFinished])
   const available = (id: string) => models?.some((model) => model.id === id && model.installed && model.supported) ?? false
   const separators = models?.filter((model) => model.purpose === 'vocal-separation') ?? []
   const installs = useModelInstalls(api, modelPull, models)
@@ -123,7 +124,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
     return Boolean(await onUpdate({ model_id: form.modelId, pitch_extractor: form.pitchExtractor }))
   }
   async function start(): Promise<void> {
-    priorJob.current = song.last_job?.id ?? null
+    setPriorJob(song.last_job?.id ?? null)
     setTasteStop((value) => value + 1)
     if (await onMake()) { setAlignmentFailure(false); setStep('progress') }
   }

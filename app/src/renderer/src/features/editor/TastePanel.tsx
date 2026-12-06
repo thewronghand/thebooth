@@ -174,19 +174,14 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   const segmentEnd = segment === null ? 0 : songDuration > 0 ? Math.min(TASTE_SECONDS, songDuration - segment) : TASTE_SECONDS
   const row = segment === null ? undefined : rows[rowKey(selectedModel, segment)]
 
-  const refresh = useCallback(async () => {
-    try {
-      const value = await api.listTastes(song.id)
-      // 목록과 재생기의 유효 결과를 같은 곳에서 함께 바꿔 한 렌더에 맞춘다.
-      setResults(value.items); setListError(null)
-      dispatch({ type: 'resultsChanged', valid: validFor(value.items, segmentRef.current, modelRef.current), position: engine.current?.position ?? 0 })
-      return value.items
-    }
-    catch (reason) { setListError(errorMessage(reason, '맛보기 결과를 불러오지 못했습니다.')); return null }
-  }, [api, song.id, dispatch])
+  const refresh = useCallback(() => api.listTastes(song.id).then((value) => {
+    // 목록과 재생기의 유효 결과를 같은 곳에서 함께 바꿔 한 렌더에 맞춘다.
+    setResults(value.items); setListError(null)
+    dispatch({ type: 'resultsChanged', valid: validFor(value.items, segmentRef.current, modelRef.current), position: engine.current?.position ?? 0 })
+    return value.items
+  }).catch((reason: unknown) => { setListError(errorMessage(reason, '맛보기 결과를 불러오지 못했습니다.')); return null }), [api, song.id, dispatch])
 
   // 저장된 맛보기 결과 목록을 사이드카에서 받아 온다(같은 구간·모델이면 [생성]이 바로 다시 쓴다).
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => { refreshRef.current = refresh }, [refresh])
   // 원곡 플레이어. 곡 길이를 모르면(분리 전) 메타데이터에서 읽어 기본 시작 위치를 1/3로 잡는다.

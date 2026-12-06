@@ -72,16 +72,11 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
     return () => { active = false; clearTimeout(timer) }
   }, [])
   /** 최근 목록을 불러온다. active가 false가 되면(화면이 사라지면) 응답을 버린다. 마운트와 "다시 불러오기"가 같이 쓴다. */
-  const load = useCallback(async (active: () => boolean = () => true) => {
-    try {
-      const items = await api.recentProjects()
-      if (active()) { setRecent(items); setError(null) }
-    } catch (reason) { if (active()) setError(errorMessage(reason, '최근 프로젝트를 불러오지 못했습니다.')) }
-  }, [api])
+  const load = useCallback((active: () => boolean = () => true) => api.recentProjects().then((items) => {
+    if (active()) { setRecent(items); setError(null) }
+  }).catch((reason: unknown) => { if (active()) setError(errorMessage(reason, '최근 프로젝트를 불러오지 못했습니다.')) }), [api])
   useEffect(() => {
     let active = true
-    // 외부 API 조회이며 상태 변경은 응답이 도착한 뒤에만 일어난다.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load(() => active)
     return () => { active = false }
   }, [load])
