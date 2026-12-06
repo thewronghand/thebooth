@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { ProgressBar } from '@/components/ProgressBar'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { RubyHowTo, RUBY_HOWTO_LABEL, RUBY_HOWTO_ROUNDS } from '@/features/songs/RubyHowTo'
-import { RubyPreview, UNCERTAIN_CLASS_NAME } from '@/features/songs/RubyPreview'
+import { KANA_BORDER_CLASS_NAME, RubyPreview, UNCERTAIN_CLASS_NAME } from '@/features/songs/RubyPreview'
 import type { Api, Song } from '@/lib/api'
 
 const song: Song = {
@@ -69,10 +69,16 @@ describe('진행률과 가사 단계 표시', () => {
     const block = { number: 1, original: '星ほし空そら', pronunciation: '호시소라', translation: null, error: null, syllables: 4, pronunciation_syllables: 4, ruby: [group, { ...group, kanji_start: 3, kanji_end: 4, start: 4, end: 6, uncertain: false }] }
     const dashed = (html: string) => [...html.matchAll(/<button\b[^>]*aria-label="([^"]+)"[^>]*class="([^"]*)"/g)].filter((match) => match[2].includes(UNCERTAIN_CLASS_NAME)).map((match) => match[1].replace(/^.*한자 묶음의 루비 경계 /, '').replace(/^/, match[1].includes(' 1번째 한자') ? 'g1-' : 'g2-'))
     // 약하게: 1px 회색 점선, 경고색(호박색) 글자·굵은 선 없음
-    expect(UNCERTAIN_CLASS_NAME).toBe('border-b border-dashed border-slate-400')
+    expect(KANA_BORDER_CLASS_NAME).toBe('border-b border-dashed')
+    expect(UNCERTAIN_CLASS_NAME).toBe('border-slate-400')
     const html = renderToStaticMarkup(<RubyPreview block={block} choice={{ selected: [1, 1] }} onChange={() => {}} />)
     // 불확실한 1번 묶음의 가나 둘(루비 ほ, 본문 し)만 긋고, 확실한 2번 묶음은 긋지 않는다
     expect(dashed(html)).toEqual(['g1-1', 'g1-2'])
+    // 높이가 흔들리지 않게 확실한 묶음을 포함한 모든 가나가 같은 점선 테두리 클래스를 갖고, 색만 다르다
+    const kana = [...html.matchAll(/<button\b[^>]*class="([^"]*)"/g)].map((match) => match[1].split(' '))
+    expect(kana).toHaveLength(4)
+    for (const classes of kana) expect(classes).toEqual(expect.arrayContaining(['border-b', 'border-dashed']))
+    expect(kana.map((classes) => classes.includes('border-slate-400') ? 'shown' : classes.includes('border-transparent') ? 'hidden' : 'none')).toEqual(['shown', 'shown', 'hidden', 'hidden'])
     expect(html).not.toMatch(/amber|border-b-2/)
     expect(dashed(renderToStaticMarkup(<RubyPreview block={block} choice={{ selected: [1, 1] }} edited={new Set([0])} onChange={() => {}} />))).toEqual([])
   })
