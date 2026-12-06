@@ -46,7 +46,7 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
       expect(payload).not.toHaveProperty('error')
       expect(payload).toHaveProperty('result')
       if (typeof payload !== 'object' || payload === null || !('result' in payload)) throw new Error('테스트 결과가 없습니다.')
-      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; afterEscape: boolean; afterBackdrop: boolean; back: boolean; keptLyrics: boolean; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; karaokeTooltip: { focusable: boolean; text: string | null; described: string | null; describedHidden: boolean | null }; emptyStatus: { height: number; margin: string; live: boolean } }
+      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; afterEscape: boolean; afterBackdrop: boolean; back: boolean; keptLyrics: boolean; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; karaokeTooltip: { focusable: boolean; text: string | null; described: string | null; describedHidden: boolean | null }; emptyStatus: { height: number; margin: string; live: boolean }; install: { title: string | null; shortcut: string | null; width: number; pulled: string[]; listOpen: boolean; selected: string | null }; floatingLabel: { text: string | null; clip: number; above: number; height: number } }
       expect(result.opacity).toEqual(['1', '0.5'])
       expect(result.removeOpacity).toEqual(['1', '1'])
       expect(result.overflow).toBeLessThanOrEqual(1)
@@ -63,6 +63,14 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
       expect(result.footerBorder.color).toBe(result.footerBorder.expected)
       expect(result.stepper).toBe(false)
       expect(result.emptyStatus).toEqual({ height: 0, margin: '0px', live: true })
+      // 드롭다운 안 + 설치: 아이콘이 보이고 Shift+Enter 단축키가 붙으며, 눌러도 선택·닫힘 없이 받기만 요청한다
+      expect(result.install).toMatchObject({ title: '설치', shortcut: 'Shift+Enter', pulled: ['melband-roformer'], listOpen: true })
+      expect(result.install.width).toBeGreaterThan(0)
+      expect(result.install.selected).toContain('htdemucs')
+      // 가사 넣기 언어 셀렉트의 떠오른 라벨은 필드 위로 나오되 잘리지 않는다
+      expect(result.floatingLabel.text).toBe('언어')
+      expect(result.floatingLabel.clip).toBeLessThanOrEqual(0)
+      expect(result.floatingLabel.above).toBeGreaterThan(0)
       expect(result.tasteBarError.left).toBeLessThanOrEqual(1)
       expect(result.tasteBarError.width).toBeLessThanOrEqual(1)
       expect(result.tasteBarError.above).toBe(true)

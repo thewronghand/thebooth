@@ -255,7 +255,11 @@ describe('유효 결과가 모두 빠질 때', () => {
     expect(out.state.phase.kind).toBe('idle'); expect(out.state.position).toBe(3)
     expect(out.effects).toContainEqual({ type: 'stop' })
     const loading = run(base(), { type: 'choose', listen: 'source', position: 0 }, { type: 'play' }).state
-    expect(run(loading, { type: 'resultsChanged', valid: [], position: 0 }).state.phase.kind).toBe('idle')
+    const emptied = run(loading, { type: 'resultsChanged', valid: [], position: 0 })
+    expect(emptied.state.phase.kind).toBe('idle')
+    // 멈춘 뒤 늦게 온 원곡 받기는 재생하지 않는다
+    const late = run(emptied.state, { type: 'loaded', key: SRC, gain: 1, position: 0 })
+    expect(late.state.phase.kind).toBe('idle'); expect(starts(late.effects)).toHaveLength(0)
     // 하나라도 남으면 원곡은 그대로
     expect(run(playing, { type: 'resultsChanged', valid: [B], position: 3 }).state.phase).toMatchObject({ kind: 'playing', sel: { listen: 'source', tasteId: 'b2' } })
   })

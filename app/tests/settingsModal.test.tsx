@@ -10,7 +10,7 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 
 const mocks = vi.hoisted(() => ({
   jobs: {} as Record<string, unknown>,
-  models: { models: null as unknown, error: null as string | null, revision: 1, refresh: async () => true }
+  models: { models: null as unknown, error: null as string | null, revision: 1, refresh: async () => true, pullJobs: {} as Record<string, string>, setPullJob: (() => {}) as (modelId: string, jobId: string) => void }
 }))
 vi.mock('react', async (original) => { const harness = await import('./hookHarness'); return { ...await original<typeof import('react')>(), ...harness, useMemo: (factory: () => unknown, deps: unknown[]) => harness.useCallback(factory, deps)() } })
 vi.mock('@/hooks/useJob', () => ({ useJob: (id: string | null) => (id && mocks.jobs[id]) ?? initialJobEventsState }))
@@ -35,7 +35,7 @@ beforeEach(() => {
   bridge.reconfigureRuntime.mockReset().mockResolvedValue({ ok: true })
   bridge.openExternal.mockReset().mockResolvedValue(undefined)
   mocks.jobs = {}
-  mocks.models = { models: null, error: null, revision: 1, refresh: vi.fn(async () => true) }
+  mocks.models = { models: null, error: null, revision: 1, refresh: vi.fn(async () => true), pullJobs: {}, setPullJob: () => {} }
   vi.stubGlobal('window', { thebooth: bridge })
 })
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals() })
@@ -354,13 +354,19 @@ describe('모델 목록과 환경 설정 모달', () => {
     expect(text(harness.tree)).toContain('처리 엔진이 준비되면')
   })
 
-  it('모델 받기 작업 id는 모달을 닫아도 남는다', async () => {
+  it('모델 받기 작업 id는 모델 목록 컨텍스트의 표를 쓴다(모달을 닫아도·만들기 창에서 시작해도 이어 보인다)', async () => {
     let open = true
+    const setPullJob = vi.fn((modelId: string, jobId: string) => { mocks.models.pullJobs = { ...mocks.models.pullJobs, [modelId]: jobId } })
+    mocks.models.setPullJob = setPullJob
+    // 만들기 창 드롭다운에서 먼저 시작한 받기
+    mocks.models.pullJobs = { rmvpe: 'job-from-make' }
     harness = new HookHarness(() => SettingsModal({ open, onClose: () => {}, runtime: { status: 'ready', variant: 'cpu' }, sidecar: { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 't' }, projectOpen: false })); await settle()
     const models = () => findElement(harness!.tree, (item) => item.type === ModelSettings)!
+    expect(models().props.jobs).toEqual({ rmvpe: 'job-from-make' })
     ;(models().props.onJob as (id: string, job: string) => void)('htdemucs', 'job-9'); await settle()
+    expect(setPullJob).toHaveBeenCalledWith('htdemucs', 'job-9')
     open = false; harness.rerender(); await settle()
     open = true; harness.rerender(); await settle()
-    expect(models().props.jobs).toEqual({ htdemucs: 'job-9' })
+    expect(models().props.jobs).toEqual({ rmvpe: 'job-from-make', htdemucs: 'job-9' })
   })
 })

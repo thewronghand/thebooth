@@ -9,10 +9,9 @@ import { initialChoices, saveBody, type RubyChoice } from './lyricsEditorLogic'
 import { RubyHowTo } from './RubyHowTo'
 import { RubyPreview } from './RubyPreview'
 
-// 루비 처리 체크박스 툴팁(불릿 두 개). Tooltip은 한 줄 문자열만 받으므로 불릿을 한 줄에 잇는다
+// 루비 처리 체크박스 툴팁(불릿 두 개). Tooltip은 ReactNode면 여러 줄(최대 20rem)로 그리므로 진짜 목록으로 둔다
 export const RUBY_HINTS = ['일본어 가사 입력 시 후리가나 표시 지원', '가사 정렬 후 루비 처리 확인 및 수정 가능'] as const
-// 일반 공백은 한 칸으로 합쳐지므로 줄바꿈 없는 공백(U+00A0) 세 칸으로 불릿 사이를 띄운다
-export const RUBY_HINT = RUBY_HINTS.map((hint) => `• ${hint}`).join('\u00a0\u00a0\u00a0')
+export const RUBY_HINT: ReactNode = <ul className="list-disc space-y-0.5 pl-4">{RUBY_HINTS.map((hint) => <li key={hint}>{hint}</li>)}</ul>
 /**
  * 받침이 없거나 ㄹ 받침이면 "로", 그 밖의 받침이면 "으로".
  * 한글 라벨 전제 — 마지막 글자가 한글 음절이 아니면(영문·숫자 등) 받침 없음으로 보고 "로"를 붙인다.
@@ -147,8 +146,8 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirt
     {dialog}
     {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700" role="alert">{error}</p>}
     {!loaded ? <p className="text-sm text-slate-500">가사를 불러오는 중…</p> : step === 0 ? <>
-      <div className="flex flex-wrap items-end gap-4"><div className="w-full max-w-xs"><label htmlFor="lyrics-language" className="text-sm font-semibold">언어</label><Select id="lyrics-language" variant="box" value={language} options={[{ value: 'ja', label: '일본어' }, { value: 'ko', label: '한국어' }, { value: 'en', label: '영어' }, { value: 'zh', label: '중국어' }]} onChange={(value) => { if (value !== language) { setParsed(null); setLanguage(value); if (value !== 'ja') { setRuby(false); setFormat('auto') } } }} /></div>
-      {language === 'ja' && <div className="w-full max-w-xs"><label htmlFor="lyrics-format" className="text-sm font-semibold">형식</label><Select id="lyrics-format" variant="box" value={format} options={[{ value: 'auto', label: '자동 판별' }, { value: 'three_line', label: '원문·발음·번역 세 줄' }, { value: 'lines', label: '한 줄이 한 블록' }]} onChange={(value) => { const next = value === 'three_line' || value === 'lines' ? value : 'auto'; if (next !== format) { setParsed(null); setFormat(next); if (next === 'lines') setRuby(false) } }} /></div>}
+      <div className="flex flex-wrap items-end gap-4"><Select id="lyrics-language" variant="box" label="언어" labelMode="floating" containerProps={{ className: 'w-full max-w-xs' }} value={language} options={[{ value: 'ja', label: '일본어' }, { value: 'ko', label: '한국어' }, { value: 'en', label: '영어' }, { value: 'zh', label: '중국어' }]} onChange={(value) => { if (value !== language) { setParsed(null); setLanguage(value); if (value !== 'ja') { setRuby(false); setFormat('auto') } } }} />
+      {language === 'ja' && <Select id="lyrics-format" variant="box" label="형식" labelMode="floating" containerProps={{ className: 'w-full max-w-xs' }} value={format} options={[{ value: 'auto', label: '자동 판별' }, { value: 'three_line', label: '원문·발음·번역 세 줄' }, { value: 'lines', label: '한 줄이 한 블록' }]} onChange={(value) => { const next = value === 'three_line' || value === 'lines' ? value : 'auto'; if (next !== format) { setParsed(null); setFormat(next); if (next === 'lines') setRuby(false) } }} />}
       {language === 'ja' && (parsed?.format ?? lastFormat) === 'three_line' && <div data-ruby-option className="flex h-control-medium items-center gap-1.5 text-sm">
         <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={ruby} onChange={(event) => { setParsed(null); setRuby(event.target.checked) }} />루비 처리</label>
         <Tooltip content={RUBY_HINT}><span role="img" tabIndex={0} aria-label="루비 처리 설명" aria-describedby={rubyHintId} className="inline-flex rounded-full text-slate-500 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"><Info size={16} aria-hidden="true" /></span></Tooltip>

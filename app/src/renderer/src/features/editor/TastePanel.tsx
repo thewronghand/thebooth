@@ -1,5 +1,5 @@
 import { Button, Radio } from '@thewrong/ui'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useJob } from '@/hooks/useJob'
 import { errorMessage, type Api, type Model, type Song, type TasteResult } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
@@ -71,8 +71,10 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   const [sourcePosition, setSourcePosition] = useState(() => initialTasteStart(position, duration))
   const [sourcePlaying, setSourcePlaying] = useState(false)
   const [sourceError, setSourceError] = useState<string | null>(null)
-  // 원곡을 읽지 못함(메타데이터 실패). 곡 길이도 모르면 시작 위치를 정할 수 없어 [생성]을 끈다.
+  // 원곡을 읽지 못함(메타데이터를 읽기 전 실패). 곡 길이도 모르면 시작 위치를 정할 수 없어 [생성]을 끈다.
+  // 메타데이터를 읽은 뒤의 오류는 일시적일 수 있어 ▶를 끄지 않고 다시 누르면 새로 읽는다. 메타데이터·재생이 되면 해제한다.
   const [sourceFailed, setSourceFailed] = useState(false)
+  const sourceNoteId = useId()
   const sourceAudio = useRef<HTMLAudioElement | null>(null)
   const sourceScrub = useRef<{ resume: boolean } | null>(null)
   // 사용자가 원곡 위치를 건드리기 전까지는 메타데이터로 곡 길이를 알게 될 때 기본 위치를 다시 잡는다.
@@ -190,7 +192,10 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     if (typeof Audio === 'undefined') return
     const element = new Audio()
     element.preload = 'metadata'
+    let metadataLoaded = false
     element.onloadedmetadata = () => {
+      metadataLoaded = true
+      setSourceFailed(false)
       if (!Number.isFinite(element.duration) || element.duration <= 0) return
       setMetaDuration(element.duration)
       // 메타데이터가 늦게 오므로 사용자가 건드리지 않았을 때만 기본값을 바꾼다.
@@ -199,13 +204,18 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     }
     element.ontimeupdate = () => { if (!sourceScrub.current) setSourcePosition(element.currentTime) }
     element.onplay = () => setSourcePlaying(true)
+    element.onplaying = () => setSourceFailed(false)
     element.onpause = () => setSourcePlaying(false)
     element.onended = () => setSourcePlaying(false)
-    element.onerror = () => { setSourceFailed(true); setSourcePlaying(false) }
+    element.onerror = () => {
+      setSourcePlaying(false)
+      if (metadataLoaded) setSourceError('원곡을 재생하지 못했습니다.')
+      else setSourceFailed(true)
+    }
     element.src = api.audioUrl(song.id, 'mix')
     sourceAudio.current = element
     return () => {
-      element.onloadedmetadata = null; element.ontimeupdate = null; element.onplay = null; element.onpause = null; element.onended = null; element.onerror = null
+      element.onloadedmetadata = null; element.ontimeupdate = null; element.onplay = null; element.onplaying = null; element.onpause = null; element.onended = null; element.onerror = null
       element.pause(); element.removeAttribute('src'); element.load()
       sourceAudio.current = null
     }
@@ -307,6 +317,8 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     setSourceError(null)
     onBeforePlay()
     dispatch({ type: 'stop', position: enginePosition() })
+    // 재생 중 오류로 멈춘 요소는 다시 읽어야 재생할 수 있다.
+    if (element.error) element.load()
     if (Math.abs(element.currentTime - sourcePosition) > 0.25) element.currentTime = sourcePosition
     void Promise.resolve(element.play()).catch(() => setSourceError('원곡을 재생하지 못했습니다.'))
   }
@@ -361,7 +373,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   function chooseListen(listen: TasteListen): void { dispatch({ type: 'choose', listen, position: enginePosition() }) }
   const pendingLabel = waiting && `${listenLabel[waiting.listen]} 불러오는 중…`
   const resultPosition = resultDrag ?? (playing ? playhead : player.position)
-  // 상태(role=status)에는 단계 변화만 둔다. 진행률은 자주 바뀌어 낭독이 잦으므로 status 밖에 시각 표시만 한다.
+  // 상태(role=status)에는 단계 변화만 둔다. 진행률은 자주 바뀌어 낭독이 잦으므로 status 밖에 둔다(가상 커서로는 읽힌다).
   const rowLabel = row && (row.status === 'waiting' ? '대기' : row.status === 'running' ? '진행 중' : row.status === 'done' ? '완료' : row.status === 'cancelled' ? '취소됨' : '실패')
   const progressLabel = row?.status === 'running' && row.progress !== null ? `${Math.round(row.progress * 100)}%` : null
   const statusEmpty = !rowLabel && !pendingLabel && !progressLabel
@@ -373,7 +385,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
       <div className="flex items-center gap-2">
         {sourcePlaying
           ? <Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 일시정지" onClick={() => sourceAudio.current?.pause()}>⏸</Button>
-          : <Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 재생" disabled={sourceFailed} onClick={playSource}>▶</Button>}
+          : <Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 재생" disabled={sourceFailed} aria-describedby={sourceFailed ? sourceNoteId : undefined} onClick={playSource}>▶</Button>}
         <div className="min-w-32 flex-1">
           {/* 재생 위치 점(슬라이더 thumb 16px의 가운데) 위에 "여기서부터 20초" 바 */}
           <div className="relative mx-2 h-1.5" aria-hidden="true">
@@ -386,8 +398,8 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
           ? <Button size="small" variant="danger" appearance="outlined" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? '취소하는 중…' : '맛보기 취소'}</Button>
           : <Button size="small" aria-label={`여기서부터 ${TASTE_SECONDS}초 맛보기 생성`} disabled={generateAt === null || !usable} onClick={generate}>생성</Button>}
       </div>
-      <p className="text-xs text-slate-500">{noStart ? '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.' : tooLate ? '곡 끝에서 5초 이상 앞에서 시작해 주세요.' : `여기서부터 ${TASTE_SECONDS}초: ${formatTime(start)} ~ ${formatTime(songDuration > 0 ? Math.min(songDuration, start + TASTE_SECONDS) : start + TASTE_SECONDS)}`}</p>
-      {sourceFailed && !noStart && <p className="text-xs text-rose-700">원곡을 읽지 못해 원곡을 들을 수 없어요. 맛보기 생성은 할 수 있어요.</p>}
+      <p id={noStart ? sourceNoteId : undefined} className="text-xs text-slate-500">{noStart ? '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.' : tooLate ? '곡 끝에서 5초 이상 앞에서 시작해 주세요.' : `여기서부터 ${TASTE_SECONDS}초: ${formatTime(start)} ~ ${formatTime(songDuration > 0 ? Math.min(songDuration, start + TASTE_SECONDS) : start + TASTE_SECONDS)}`}</p>
+      {sourceFailed && !noStart && <p id={sourceNoteId} className="text-xs text-rose-700">원곡을 읽지 못해 위 원곡 플레이어로는 들을 수 없어요. 맛보기 생성은 할 수 있어요.</p>}
       {sourceError && <p className="text-xs text-rose-700" role="alert">{sourceError}</p>}
     </div>
     <section aria-label="맛보기 결과" className="space-y-2 rounded-lg bg-slate-50 p-3">
@@ -411,7 +423,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
       {/* 상태 영역은 늘 두고 내용만 바꾼다(새로 생기는 live region은 읽히지 않을 수 있다). 비었을 때는 여백도 없앤다 */}
       <div data-taste-status-row className={`flex flex-wrap gap-2 text-xs text-slate-600${statusEmpty ? ' m-0' : ''}`}>
         <p role="status" className="flex flex-wrap gap-2">{rowLabel && <span data-taste-status>{rowLabel}</span>}{pendingLabel && <span>{pendingLabel}</span>}</p>
-        {progressLabel && <span aria-hidden="true" data-taste-progress className="tabular-nums">{progressLabel}</span>}
+        {progressLabel && <span data-taste-progress className="tabular-nums">{progressLabel}</span>}
       </div>
       {row?.status === 'failed' && row.error && <p className="text-xs text-rose-700" role="alert">{row.error}</p>}
       {resultHint && <p className="text-xs text-slate-500">{resultHint}</p>}

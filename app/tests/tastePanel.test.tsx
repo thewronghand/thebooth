@@ -66,11 +66,12 @@ class FakeAudio {
   static all: FakeAudio[] = []
   preload = ''; src = ''; duration = 0; currentTime = 0; paused = true
   onloadedmetadata: (() => void) | null = null; ontimeupdate: (() => void) | null = null
-  onplay: (() => void) | null = null; onpause: (() => void) | null = null; onended: (() => void) | null = null; onerror: (() => void) | null = null
+  onplay: (() => void) | null = null; onplaying: (() => void) | null = null; onpause: (() => void) | null = null; onended: (() => void) | null = null; onerror: (() => void) | null = null
+  error: { code: number } | null = null
   play = vi.fn(async () => { this.paused = false; this.onplay?.() })
   pause = vi.fn(() => { if (!this.paused) { this.paused = true; this.onpause?.() } })
   constructor() { FakeAudio.all.push(this) }
-  removeAttribute() {} load() {}
+  removeAttribute() {} load = vi.fn(() => { this.error = null })
 }
 
 const model = (id: string, changes: Partial<Model> = {}): Model => ({ id, arch: 'x', purpose: 'vocal-separation', description: '', license: '', size: 1_500_000_000, installed: true, supported: true, ...changes })
@@ -195,9 +196,10 @@ it('결과 플레이어는 처음에 꺼져 있고 [생성]이 끝나면 켜진�
   expect(onBeforePlay).toHaveBeenCalled()
   expect(api.startTaste).toHaveBeenLastCalledWith(song.id, 'htdemucs', 30)
   setJob('job-a', { status: 'running', stage: 'separate', progress: 0.42 }); await settle()
-  // 진행률은 status 밖 시각 표시, status에는 단계만
+  // 진행률은 status 밖 일반 텍스트(가상 커서로 읽힘), status에는 단계만
   expect(status()).toBe('진행 중')
-  expect(element((item) => item.props['data-taste-progress'] === true).props).toMatchObject({ 'aria-hidden': 'true', children: '42%' })
+  const progress = element((item) => item.props['data-taste-progress'] === true).props
+  expect(progress.children).toBe('42%'); expect(progress['aria-hidden']).toBeUndefined()
   expect(findElement(statusRegion()!.props.children as ReactNode, (item) => item.props['data-taste-progress'] === true)).toBeUndefined()
   expect(named('맛보기 결과 재생').props.disabled).toBe(true)
   results = [result('a1', 'htdemucs')]
@@ -444,15 +446,39 @@ it('원곡을 읽지 못하고 곡 길이도 모르면 [생성]을 끄고 안내
   expect(generateButton().props.disabled).toBe(false)
   audio().onerror?.(); await settle()
   expect(generateButton().props.disabled).toBe(true)
-  expect(findElement(harness!.tree, (item) => item.props.children === '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.')).toBeDefined()
+  const startNote = element((item) => item.props.children === '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.')
   expect(named('원곡 재생').props.disabled).toBe(true)
+  // 꺼진 ▶에서 이유를 설명으로 읽는다
+  expect(named('원곡 재생').props['aria-describedby']).toBe(startNote.props.id)
   harness!.unmount(); await mount()
   expect(named('원곡 재생').props.disabled).toBe(false)
   audio().onerror?.(); await settle()
   // 곡 길이를 알면 생성은 그대로, 원곡 ▶만 끄고 안내한다
   expect(generateButton().props.disabled).toBe(false)
   expect(named('원곡 재생').props.disabled).toBe(true)
-  expect(findElement(harness!.tree, (item) => item.props.children === '원곡을 읽지 못해 원곡을 들을 수 없어요. 맛보기 생성은 할 수 있어요.')).toBeDefined()
+  const note = element((item) => item.props.children === '원곡을 읽지 못해 위 원곡 플레이어로는 들을 수 없어요. 맛보기 생성은 할 수 있어요.')
+  expect(named('원곡 재생').props['aria-describedby']).toBe(note.props.id); expect(note.props.id).toBeTruthy()
+  // 나중에라도 메타데이터를 읽으면 다시 켠다
+  audio().duration = 300; audio().onloadedmetadata?.(); await settle()
+  expect(named('원곡 재생').props.disabled).toBe(false); expect(named('원곡 재생').props['aria-describedby']).toBeUndefined()
+  expect(findElement(harness!.tree, (item) => item.props.id === note.props.id)).toBeUndefined()
+})
+
+it('메타데이터를 읽은 뒤의 원곡 오류는 ▶를 끄지 않고, 다시 누르면 새로 읽어 재생한다', async () => {
+  await mount()
+  audio().duration = 300; audio().onloadedmetadata?.(); await settle()
+  await click(named('원곡 재생'))
+  expect(named('원곡 일시정지')).toBeDefined()
+  audio().error = { code: 2 }; audio().paused = true; audio().onerror?.(); await settle()
+  expect(named('원곡 재생').props.disabled).toBe(false)
+  expect(findElement(harness!.tree, (item) => item.props.role === 'alert' && item.props.children === '원곡을 재생하지 못했습니다.')).toBeDefined()
+  audio().load.mockClear(); audio().play.mockClear()
+  await click(named('원곡 재생'))
+  expect(audio().load).toHaveBeenCalledOnce(); expect(audio().play).toHaveBeenCalledOnce()
+  expect(findElement(harness!.tree, (item) => item.props.role === 'alert' && item.props.children === '원곡을 재생하지 못했습니다.')).toBeUndefined()
+  // 오류가 없으면 다시 읽지 않는다
+  audio().pause(); await settle(); audio().load.mockClear()
+  await click(named('원곡 재생')); expect(audio().load).not.toHaveBeenCalled()
 })
 
 it('결과 플레이어에서 원곡을 같은 구간·같은 위치·같은 감쇠로 비교한다', async () => {

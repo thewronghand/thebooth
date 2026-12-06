@@ -7,6 +7,17 @@ import { snapshot } from './fixtures'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const warn = vi.hoisted(() => vi.fn())
+const pulls = vi.hoisted(() => ({ states: new Map<string, import('@/lib/jobEvents').JobEventsState>(), cache: null as { key: string; value: Record<string, unknown> } | null }))
+vi.mock('@/hooks/useJobs', () => ({
+  // 작업 상태가 그대로면 같은 객체를 돌려준다(실제 useJobs처럼)
+  useJobs: (ids: readonly string[]) => {
+    const empty = { snapshot: null, lastSequence: 0, error: null }
+    const value = Object.fromEntries(ids.map((id) => [id, pulls.states.get(id) ?? empty]))
+    const key = JSON.stringify(value)
+    if (pulls.cache?.key !== key) pulls.cache = { key, value }
+    return pulls.cache.value
+  }
+}))
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 import { MakeModal } from '@/features/editor/MakeModal'
 import { LyricsEditor, rubyStepDescription } from '@/features/songs/LyricsEditor'
@@ -22,17 +33,21 @@ let modelsError: string | null
 let onCancel: ReturnType<typeof vi.fn>
 let pending: boolean
 let registerLeaveGuard: RegisterLeaveGuard | undefined
+let pullJobs: Record<string, string>
+let refreshModels: ReturnType<typeof vi.fn>
+const modelPull = () => ({ jobs: pullJobs, onJob: (modelId: string, jobId: string) => { pullJobs = { ...pullJobs, [modelId]: jobId }; parent?.rerender() }, refresh: refreshModels })
 function element(tree: ReactNode, test: (item: Element) => boolean): Element { const value = findElement(tree, test); if (!value) throw new Error('요소가 없습니다.'); return value }
 function modal(tree: ReactNode): Element { return element(tree, (item) => item.type === Modal && (item.props.title === '만들기' || item.props.title === '다시 만들기' || item.props.title === '가사 넣기')) }
 function button(tree: ReactNode, name: string): Element { return element(tree, (item) => item.props.children === name && typeof item.props.onClick === 'function') }
 function footer(name: string): Element { return button(modal(parent!.tree).props.footer as ReactNode, name) }
 function click(item: Element): void { (item.props.onClick as () => void)() }
 async function mount(models: Model[] = [model('htdemucs'), { ...model('other'), purpose: 'vocal-separation' }, model('whisper-large-v3')]) {
-  parent = new HookHarness(() => MakeModal({ api, song: current, models, modelsError, visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
+  parent = new HookHarness(() => MakeModal({ api, song: current, models, modelsError, modelPull: modelPull(), visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
   await parent.flush()
 }
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('window', { setTimeout, clearTimeout })
+  pullJobs = {}; refreshModels = vi.fn(async () => true); pulls.states.clear(); pulls.cache = null
   current = song; job = null; mandatory = true; modelsError = null; registerLeaveGuard = undefined; onCancel = vi.fn(); pending = false; onFinished = vi.fn(); onBack = vi.fn(); onClose = vi.fn()
   onUpdate = vi.fn(async () => song); onMake = vi.fn(async () => true)
   api = { getLyricsEditor: async () => ({ text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] }), parseLyrics: async (text: string) => ({ blocks: text ? [{ number: 1, original: text, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null }] : [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }), saveLyricsEditor: vi.fn(async () => ({ ...song, has_lyrics: true })) } as unknown as Api
@@ -346,7 +361,8 @@ describe('음원 처리(설정) 화면', () => {
     expect(text('보컬 분리')).toBeDefined()
     const options = select('make-model').props.options as Array<Record<string, unknown>>
     expect(select('make-model').props.label).toBe('모델')
-    expect(options).toEqual([
+    // 미설치 항목의 + 설치 액션은 아래 설치 테스트에서 따로 본다
+    expect(options.map((option) => Object.fromEntries(Object.entries(option).filter(([key]) => key !== 'action')))).toEqual([
       { value: 'htdemucs', label: 'htdemucs', trailing: '84MB', description: '보컬 전체를 빼는 기본 모델. 빠르고 가벼워 독창 위주 곡에 무난', disabled: false },
       { value: 'melband-roformer', label: 'melband-roformer', trailing: '913MB', description: '보컬 전체를 더 깨끗하게 빼는 모델. MR에 남는 보컬이 거슬리는 곡에 적합', disabled: false },
       { value: 'melband-roformer-karaoke', label: 'melband-roformer-karaoke', trailing: '1.7GB', description: '리드 보컬만 빼는 가라오케 모델. 코러스/화음이 많은 곡에 적합', disabled: false },
@@ -399,13 +415,103 @@ describe('음원 처리(설정) 화면', () => {
     expect((select('make-extractor').props.options as Array<Record<string, unknown>>)[1]).toMatchObject({ label: 'RMVPE (미설치)', disabled: true })
     parent!.unmount(); await mount(full.filter((item) => item.id !== 'rmvpe'))
     expect((select('make-extractor').props.options as Array<Record<string, unknown>>)[1]).toMatchObject({ label: 'RMVPE (목록에 없음)', disabled: true })
-    parent!.unmount(); parent = new HookHarness(() => MakeModal({ api, song: current, models: null, modelsError, visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard })); await parent.flush()
+    parent!.unmount(); parent = new HookHarness(() => MakeModal({ api, song: current, models: null, modelsError, modelPull: modelPull(), visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard })); await parent.flush()
     expect((select('make-extractor').props.options as Array<Record<string, unknown>>)[1]).toMatchObject({ label: 'RMVPE (목록 확인 중)', disabled: true })
   })
 
   it('맛보기는 접지 않고 설정 단계에 바로 보인다', async () => {
     await mount(full)
     expect(element(parent!.tree, (item) => item.type === TastePanel).props.active).toBe(true)
+  })
+
+  describe('드롭다운 안 + 설치', () => {
+    type Option = { value: string; label: string; disabled?: boolean; status?: unknown; action?: { label: string; onAction: () => void } }
+    const option = (selectId: string, value: string) => (select(selectId).props.options as Option[]).find((item) => item.value === value)!
+    const alert = () => findElement(parent!.tree, (item) => item.props.role === 'alert' && typeof item.props.children === 'string')?.props.children
+    const live = () => findElement(parent!.tree, (item) => item.props.role === 'status' && item.type === 'span')!.props.children
+    const pullJob = (id: string, changes: Parameters<typeof snapshot>[0], error: string | null = null) => {
+      pulls.states.set(id, { snapshot: snapshot({ id, kind: 'pull', ...changes }), lastSequence: 1, error }); parent!.rerender()
+    }
+    const roformer = separator('melband-roformer', 913_000_000, { installed: false })
+    const withRoformer = (changes: Partial<Model> = {}) => full.map((item) => item.id === 'melband-roformer' ? { ...roformer, ...changes } : item)
+
+    it('받을 수 있는 미설치 모델만 + 설치 액션이 있고(선택은 불가), 설치된 모델·미지원 모델에는 없다', async () => {
+      await mount([...withRoformer().filter((item) => item.id !== 'rmvpe'), separator('mac-only', 1_000, { installed: false, supported: false }), { ...model('rmvpe'), purpose: 'pitch-extraction', size: 181_000_000, installed: false }])
+      expect(option('make-model', 'melband-roformer')).toMatchObject({ disabled: true, label: 'melband-roformer (미설치)', action: { label: '설치' } })
+      expect(option('make-model', 'htdemucs').action).toBeUndefined()
+      // 플랫폼에서 못 쓰는 모델은 서버가 받기를 거절하므로 액션이 없고, 미설치보다 미지원을 먼저 표시한다
+      expect(option('make-model', 'mac-only')).toMatchObject({ disabled: true, label: 'mac-only (지원하지 않음)' })
+      expect(option('make-model', 'mac-only').action).toBeUndefined()
+      // 음높이 추출 드롭다운(RMVPE)도 같다. 패키지에 든 FCPE에는 없다
+      expect(option('make-extractor', 'rmvpe')).toMatchObject({ disabled: true, action: { label: '설치' } })
+      expect(option('make-extractor', 'fcpe').action).toBeUndefined()
+    })
+
+    it('+를 누르면 받기를 시작하고 진행 중엔 진행률을, 끝나면 목록을 새로 고쳐 선택할 수 있게 한다(자동 선택 안 함)', async () => {
+      let resolvePull!: (value: { job_id: string }) => void
+      api = { ...api, pullModel: vi.fn(() => new Promise((done) => { resolvePull = done })) } as unknown as Api
+      let models = withRoformer()
+      parent = new HookHarness(() => MakeModal({ api, song: current, models, modelsError, modelPull: modelPull(), visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
+      await parent.flush()
+      option('make-model', 'melband-roformer').action!.onAction(); await parent.flush()
+      // 요청 중에는 액션 대신 상태 — 다시 눌러도 요청은 하나
+      expect(option('make-model', 'melband-roformer')).toMatchObject({ status: '준비 중' }); expect(option('make-model', 'melband-roformer').action).toBeUndefined()
+      expect(api.pullModel).toHaveBeenCalledExactlyOnceWith('melband-roformer')
+      resolvePull({ job_id: 'pull-1' }); await parent.flush(); await parent.flush()
+      expect(pullJobs).toEqual({ 'melband-roformer': 'pull-1' })
+      expect(live()).toBe('melband-roformer 받는 중')
+      pullJob('pull-1', { status: 'queued' }); await parent.flush()
+      expect(option('make-model', 'melband-roformer').status).toBe('대기 중')
+      pullJob('pull-1', { status: 'running', stage: 'download', progress: 0.37 }); await parent.flush()
+      expect(option('make-model', 'melband-roformer').status).toBe('37%')
+      // 진행률은 항목 안에만, live region에는 넣지 않는다
+      expect(live()).toBe('melband-roformer 받는 중')
+      let finishRefresh!: () => void
+      refreshModels.mockImplementation(() => new Promise<boolean>((done) => { finishRefresh = () => { models = withRoformer({ installed: true }); done(true) } }))
+      pullJob('pull-1', { status: 'done' }); await parent.flush()
+      expect(refreshModels).toHaveBeenCalledOnce()
+      expect(option('make-model', 'melband-roformer').status).toBe('확인 중')
+      finishRefresh(); await parent.flush(); await parent.flush(); parent.rerender(); await parent.flush()
+      expect(option('make-model', 'melband-roformer')).toMatchObject({ disabled: false, label: 'melband-roformer' })
+      expect(option('make-model', 'melband-roformer').status).toBeUndefined(); expect(option('make-model', 'melband-roformer').action).toBeUndefined()
+      expect(live()).toBe('melband-roformer 설치를 마쳤어요')
+      expect(select('make-model').props.value).toBe('htdemucs')
+    })
+
+    it('받기에 실패하면 안내하고 다시 +를 줄 수 있다(요청 거절·작업 실패·연결 오류)', async () => {
+      api = { ...api, pullModel: vi.fn(async () => { throw new Error('x') }) } as unknown as Api
+      await mount(withRoformer())
+      option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()
+      expect(alert()).toBe('melband-roformer: 모델을 받을 수 없습니다.')
+      expect(option('make-model', 'melband-roformer').action).toBeDefined()
+      ;(api.pullModel as ReturnType<typeof vi.fn>).mockResolvedValue({ job_id: 'pull-2' })
+      option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()
+      expect(alert()).toBeUndefined()
+      pullJob('pull-2', { status: 'running', stage: 'download', progress: 0.1 }); await parent!.flush()
+      pullJob('pull-2', { status: 'failed', error: '해시가 맞지 않습니다.' }); await parent!.flush()
+      expect(alert()).toBe('melband-roformer: 해시가 맞지 않습니다.')
+      // 일부만 받았을 수 있어 설치 상태를 다시 읽는다
+      expect(refreshModels).toHaveBeenCalled()
+      expect(option('make-model', 'melband-roformer').action).toBeDefined()
+      ;(api.pullModel as ReturnType<typeof vi.fn>).mockResolvedValue({ job_id: 'pull-3' })
+      option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()
+      pullJob('pull-3', { status: 'running' }); await parent!.flush()
+      pullJob('pull-3', { status: 'running' }, '작업 진행 상황에 다시 연결할 수 없습니다.'); await parent!.flush()
+      expect(alert()).toBe('melband-roformer: 작업 진행 상황에 다시 연결할 수 없습니다.')
+      expect(option('make-model', 'melband-roformer').action).toBeDefined()
+    })
+
+    it('환경 설정에서 받는 중인 모델은 같은 작업으로 보이고 +를 주지 않는다. 열기 전에 끝난 실패는 다시 알리지 않는다', async () => {
+      api = { ...api, pullModel: vi.fn() } as unknown as Api
+      pullJobs = { 'melband-roformer': 'from-settings', rmvpe: 'old-failure' }
+      pulls.states.set('from-settings', { snapshot: snapshot({ id: 'from-settings', kind: 'pull', status: 'running', stage: 'download', progress: 0.5 }), lastSequence: 1, error: null })
+      pulls.states.set('old-failure', { snapshot: snapshot({ id: 'old-failure', kind: 'pull', status: 'failed', error: '옛 실패' }), lastSequence: 1, error: null })
+      await mount([...withRoformer().filter((item) => item.id !== 'rmvpe'), { ...model('rmvpe'), purpose: 'pitch-extraction', size: 181_000_000, installed: false }])
+      expect(option('make-model', 'melband-roformer')).toMatchObject({ status: '50%' }); expect(option('make-model', 'melband-roformer').action).toBeUndefined()
+      expect(alert()).toBeUndefined()
+      expect(option('make-extractor', 'rmvpe').action).toBeDefined()
+      expect(api.pullModel).not.toHaveBeenCalled()
+    })
   })
 
   it('푸터 구분선은 다른 모달처럼 border-slate-200이고 본문 아래 여백이 있다', async () => {

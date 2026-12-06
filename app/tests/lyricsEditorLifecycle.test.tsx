@@ -236,7 +236,12 @@ describe('가사 저장과 dirty 상태', () => {
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
     const label = (id: string) => findElement(harness!.tree, (element) => element.type === 'label' && element.props.htmlFor === id)?.props.children
-    expect([label('lyrics-language'), label('lyrics-format'), label('lyrics-text')]).toEqual(['언어', '형식', '입력'])
+    expect(label('lyrics-text')).toBe('입력')
+    // 언어·형식은 셀렉트의 떠오르는 라벨(box variant 전용)로 둔다
+    for (const [id, name] of [['lyrics-language', '언어'], ['lyrics-format', '형식']] as const) {
+      expect(byId(harness.tree, id).props).toMatchObject({ label: name, labelMode: 'floating', variant: 'box' })
+      expect(label(id)).toBeUndefined()
+    }
     expect(findElement(harness.tree, (element) => element.type === 'h3' && element.props.children === '미리보기')).toBeDefined()
     expect(findElement(harness.tree, (element) => element.type === 'p' && Array.isArray(element.props.children) && element.props.children.join('') === '총 1개')).toBeDefined()
     expect(findElement(harness.tree, (element) => element.type === 'strong' && element.props.children === 7)).toBeDefined()
@@ -246,9 +251,13 @@ describe('가사 저장과 dirty 상태', () => {
     expect(row).toBeDefined()
     // 툴팁은 불릿 두 개, 포커스 요소는 hidden 설명을 aria-describedby로 잇는다
     const tooltip = findElement(row!.props.children as ReactNode, (item) => item.type === Tooltip)!
-    // 불릿 사이는 합쳐지지 않는 공백(U+00A0) 세 칸으로 띄운다
+    // 툴팁 내용은 불릿 문자 흉내가 아니라 진짜 목록(ul > li)이다
     expect(tooltip.props.content).toBe(RUBY_HINT)
-    expect(RUBY_HINT).toBe('• 일본어 가사 입력 시 후리가나 표시 지원\u00a0\u00a0\u00a0• 가사 정렬 후 루비 처리 확인 및 수정 가능')
+    const list = RUBY_HINT as Element
+    expect(list.type).toBe('ul'); expect(list.props.className).toContain('list-disc')
+    const shown: unknown[] = []
+    findElement(list, (item) => { if (item.type === 'li') shown.push(item.props.children); return false })
+    expect(shown).toEqual([...RUBY_HINTS])
     expect(RUBY_HINTS).toEqual(['일본어 가사 입력 시 후리가나 표시 지원', '가사 정렬 후 루비 처리 확인 및 수정 가능'])
     const icon = findElement(tooltip.props.children as ReactNode, (item) => item.props['aria-label'] === '루비 처리 설명')!
     expect(icon.props.tabIndex).toBe(0)
@@ -297,7 +306,7 @@ describe('가사 저장과 dirty 상태', () => {
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
     expect(byId(harness.tree, 'lyrics-format').props.value).toBe('three_line')
-    expect(findElement(harness.tree, (element) => element.type === 'label' && element.props.htmlFor === 'lyrics-format')?.props.children).toBe('형식')
+    expect(byId(harness.tree, 'lyrics-format').props).toMatchObject({ label: '형식', labelMode: 'floating' })
     expect(byId(harness.tree, 'lyrics-format').props.options).toEqual([
       { value: 'auto', label: '자동 판별' }, { value: 'three_line', label: '원문·발음·번역 세 줄' }, { value: 'lines', label: '한 줄이 한 블록' }
     ])

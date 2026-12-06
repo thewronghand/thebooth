@@ -45,8 +45,10 @@ async function run() {
   const makeRoot = createRoot(host)
   let back = false; let closed = false
   const unmade: Song = { ...song, has_lyrics: false, status: { separation: 'none', notes: 'none', alignment: 'none' } }
-  const tasteApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '' } as unknown as Api
-  makeRoot.render(<MakeModal api={tasteApi} playhead={{ position: 30, duration: 300 }} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }]} visible mandatory pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => { closed = true }} onBack={() => { back = true }} onPrepare={() => {}} onFinished={() => {}} />)
+  let pulled: string[] = []
+  const tasteApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '', pullModel: async (id: string) => { pulled = [...pulled, id]; return { job_id: 'pull-ui' } } } as unknown as Api
+  let pullJobs: Record<string, string> = {}
+  makeRoot.render(<MakeModal api={tasteApi} playhead={{ position: 30, duration: 300 }} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }, { id: 'melband-roformer', arch: 'roformer', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: false, supported: true }]} modelPull={{ jobs: pullJobs, onJob: (modelId, jobId) => { pullJobs = { ...pullJobs, [modelId]: jobId } }, refresh: async () => true }} visible mandatory pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => { closed = true }} onBack={() => { back = true }} onPrepare={() => {}} onFinished={() => {}} />)
   await waitFor(() => [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.textContent?.includes('보컬 분리')))
   await new Promise((resolve) => setTimeout(resolve, 350))
   // 푸터 구분선은 다른 모달과 같은 slate-200(글자색 currentColor가 아님)
@@ -73,6 +75,19 @@ async function run() {
   await waitFor(() => Boolean(document.querySelector('[role="tooltip"]')))
   const karaokeTooltip = { focusable: karaokeFocusable, text: document.querySelector('[role="tooltip"]')!.textContent, described: document.getElementById(karaokeIcon.getAttribute('aria-describedby') ?? '')?.textContent ?? null, describedHidden: document.getElementById(karaokeIcon.getAttribute('aria-describedby') ?? '')?.hidden ?? null }
   karaokeIcon.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }))
+  // 드롭다운 안 + 설치: 미설치 항목 끝의 아이콘을 누르면 받기만 요청하고 목록은 열린 채, 선택은 그대로다
+  document.querySelector<HTMLButtonElement>('#make-model')!.click()
+  await waitFor(() => Boolean(document.querySelector('[role="option"][aria-disabled="true"]')))
+  const missingOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent?.includes('melband-roformer'))!
+  const installIcon = missingOption.querySelector<HTMLElement>('[data-select-option-action]')
+  const installBefore = { title: installIcon?.getAttribute('title') ?? null, shortcut: missingOption.getAttribute('aria-keyshortcuts'), width: installIcon?.getBoundingClientRect().width ?? 0 }
+  installIcon?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); installIcon?.click()
+  await waitFor(() => pulled.length === 1)
+  const installAfter = { pulled, listOpen: Boolean(document.querySelector('[role="listbox"]')), selected: document.querySelector<HTMLElement>('#make-model')!.textContent }
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  document.querySelector<HTMLElement>('#make-model')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await waitFor(() => !document.querySelector('[role="listbox"]'))
+  const install = { ...installBefore, ...installAfter }
   const dialogRect = document.querySelector<HTMLElement>('[role="dialog"]')!.getBoundingClientRect()
   const modalCenterError = Math.abs(dialogRect.left + dialogRect.width / 2 - window.innerWidth / 2)
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
@@ -89,11 +104,21 @@ async function run() {
   const lyricsApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '', getLyricsEditor: async () => { reads += 1; return { text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] } }, parseLyrics: async (text: string) => ({ blocks: text ? [{ number: 1, original: text, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null }] : [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }) } as unknown as Api
   function PreparationFixture() {
     const [visible, setVisible] = useState(true)
-    return <><button type="button" onClick={() => setVisible(true)}>준비에서 돌아가기</button><MakeModal api={lyricsApi} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }]} visible={visible} mandatory pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onBack={() => {}} onPrepare={() => setVisible(false)} onFinished={() => {}} /></>
+    return <><button type="button" onClick={() => setVisible(true)}>준비에서 돌아가기</button><MakeModal api={lyricsApi} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }]} modelPull={{ jobs: {}, onJob: () => {}, refresh: async () => true }} visible={visible} mandatory pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onBack={() => {}} onPrepare={() => setVisible(false)} onFinished={() => {}} /></>
   }
   preparationRoot.render(<PreparationFixture />)
   await waitFor(() => Boolean([...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === '다음')))
   button('다음').click(); await waitFor(() => Boolean(document.querySelector('#lyrics-text')))
+  // 언어 셀렉트의 떠오른 라벨이 스크롤·잘림 영역(조상 중 overflow가 visible이 아닌 것) 위로 넘치지 않는다
+  const languageLabel = document.querySelector<HTMLElement>('label[for="lyrics-language"]')!
+  const labelRect = languageLabel.getBoundingClientRect()
+  let clip = 0
+  for (let node = languageLabel.parentElement; node; node = node.parentElement) {
+    const style = getComputedStyle(node)
+    if (style.overflowY !== 'visible' || style.overflowX !== 'visible') clip = Math.max(clip, node.getBoundingClientRect().top - labelRect.top)
+  }
+  const trigger = document.querySelector<HTMLElement>('#lyrics-language')!.getBoundingClientRect()
+  const floatingLabel = { text: languageLabel.textContent, clip, above: trigger.top - labelRect.top, height: labelRect.height }
   const lyricInput = document.querySelector<HTMLTextAreaElement>('#lyrics-text')!
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(lyricInput, '저장 전 가사')
   lyricInput.dispatchEvent(new Event('input', { bubbles: true }))
@@ -116,6 +141,6 @@ async function run() {
   icon.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await waitFor(() => escaped)
   window.removeEventListener('keydown', observeKey); keyRoot.unmount(); keyHost.remove()
-  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped, footerBorder, stepper, tasteBarError, karaokeTooltip, emptyStatus }
+  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped, footerBorder, stepper, tasteBarError, karaokeTooltip, emptyStatus, install, floatingLabel }
 }
 void run().then((result) => Object.assign(window, { uiTestResult: { result } })).catch((error: unknown) => Object.assign(window, { uiTestResult: { error: String(error) } }))

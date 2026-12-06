@@ -7,6 +7,7 @@ import { useChoice } from '@/components/useChoice'
 import { useConfirm } from '@/components/useConfirm'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { FCPE_SIZE, MODEL_SUMMARIES, formatSize, modelOption } from '@/features/prepare/modelDisplay'
+import { useModelInstalls, type ModelPullBinding } from '@/features/prepare/useModelInstalls'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { initialSetup } from '@/features/songs/songSetup'
@@ -23,6 +24,8 @@ interface Props {
   song: Song
   models: Model[] | null
   modelsError?: string | null
+  /** 드롭다운의 + 설치: 받기 작업 표(환경 설정과 공유)와 목록 새로 고침 */
+  modelPull: ModelPullBinding
   visible: boolean
   mandatory: boolean
   pending: boolean
@@ -44,7 +47,7 @@ interface Props {
   registerLeaveGuard?: RegisterLeaveGuard
 }
 
-export function MakeModal({ api, song, models, modelsError, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
+export function MakeModal({ api, song, models, modelsError, modelPull, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
   const [form, setForm] = useState(() => initialSetup(song))
   const karaokeHintId = useId()
   const [previousModel, setPreviousModel] = useState(form.modelId === karaoke ? 'htdemucs' : form.modelId)
@@ -106,13 +109,14 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
   }, [running, snapshot, song, onFinished])
   const available = (id: string) => models?.some((model) => model.id === id && model.installed && model.supported) ?? false
   const separators = models?.filter((model) => model.purpose === 'vocal-separation') ?? []
-  const options: SelectOption[] = separators.map((model) => modelOption(model))
+  const installs = useModelInstalls(api, modelPull)
+  const options: SelectOption[] = separators.map((model) => installs.decorate(modelOption(model), model))
   if (!separators.some((model) => model.id === form.modelId)) options.unshift({ value: form.modelId, label: `${form.modelId} (목록 확인 중)`, disabled: true })
   const rmvpe = models?.find((model) => model.id === 'rmvpe')
   // FCPE는 패키지에 들어 있어 manifest에 없다. RMVPE는 목록을 받기 전이면 확인 중으로 끈다.
   const pitchOptions: SelectOption[] = [
     { value: 'fcpe', label: 'FCPE', trailing: formatSize(FCPE_SIZE), description: MODEL_SUMMARIES.fcpe },
-    rmvpe ? modelOption(rmvpe, 'RMVPE') : { value: 'rmvpe', label: models ? 'RMVPE (목록에 없음)' : 'RMVPE (목록 확인 중)', description: MODEL_SUMMARIES.rmvpe, disabled: true }
+    rmvpe ? installs.decorate(modelOption(rmvpe, 'RMVPE'), rmvpe) : { value: 'rmvpe', label: models ? 'RMVPE (목록에 없음)' : 'RMVPE (목록 확인 중)', description: MODEL_SUMMARIES.rmvpe, disabled: true }
   ]
   const missing = [!available(form.modelId) && form.modelId, form.pitchExtractor === 'rmvpe' && !available('rmvpe') && 'rmvpe'].filter((value): value is string => Boolean(value))
   async function saveSettings(withLyrics: boolean): Promise<boolean> {
@@ -228,6 +232,9 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
             <h3 id="make-pitch" className="text-sm font-semibold">음높이 추출</h3>
             <Select id="make-extractor" variant="box" label="모델" labelOption="sustain" value={form.pitchExtractor} disabled={!models} options={pitchOptions} onChange={(value) => setForm((current) => ({ ...current, pitchExtractor: value === 'rmvpe' ? 'rmvpe' : 'fcpe' }))} />
           </section>
+          {installs.error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{installs.error}</p>}
+          {/* 받기 시작·완료·취소만 알린다(진행률 %는 항목 안 표시만). live region은 늘 마운트해 둔다 */}
+          <span role="status" className="sr-only">{installs.announcement}</span>
           {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
         </fieldset>}
         {step !== 'progress' && <div hidden={step !== 'settings'}><TastePanel api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} active={visible && step === 'settings'} stopToken={tasteStop} onBeforePlay={() => onBeforeTaste?.()} /></div>}

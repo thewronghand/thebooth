@@ -6,7 +6,7 @@ import { modelSections, supportedModels } from './modelDisplay'
 
 interface Props {
   api: Api
-  /** 모델 id → 받기 작업 id. 모달을 닫았다 열어도 진행 상태를 이어 보이도록 모달 바깥(SettingsModal)이 가진다. */
+  /** 모델 id → 받기 작업 id. 모달을 닫았다 열어도·만들기 창에서 시작해도 진행 상태를 이어 보이도록 모델 목록 컨텍스트가 가진다. */
   jobs: Record<string, string>
   onJob: (modelId: string, jobId: string) => void
 }

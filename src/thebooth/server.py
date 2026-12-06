@@ -533,6 +533,12 @@ def create_app(
             return _error(f"{model_id}: 이 플랫폼을 지원하지 않습니다.", 400)
         # 곡 작업 시작과 같은 잠금 안에서 확인·삭제·등록해 그 사이에 작업이 끼어들지 않게 한다.
         with song_library.lock:
+            # 같은 모델을 받는 중이면(만들기 창·환경 설정에서 각각 눌러도) 새 작업 대신
+            # 그 작업을 돌려준다. 재설치(force)도 마찬가지 — 받는 중인 파일을 지우지 않는다.
+            current = pull_jobs.get(model_id)
+            snapshot = queue.get(current) if current is not None else None
+            if snapshot is not None and snapshot["status"] in ("queued", "running"):
+                return {"job_id": current}
             if force:
                 busy = model_busy(model_id)
                 if busy is not None:
