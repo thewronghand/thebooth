@@ -69,14 +69,6 @@ async function run() {
   // 빈 상태 줄은 live region을 두되 높이·여백이 없다(space-y-2 여백을 m-0이 이긴다)
   const statusRow = dialogElement.querySelector<HTMLElement>('[data-taste-status-row]')!
   const emptyStatus = { height: statusRow.getBoundingClientRect().height, margin: getComputedStyle(statusRow).marginBottom, live: Boolean(statusRow.querySelector('[role="status"]')) }
-  // 가라오케 설명 아이콘은 탭으로 닿고(키보드 포커스로 여는 건 floating-ui useFocus), 올리면 툴팁이 뜬다
-  const karaokeIcon = dialogElement.querySelector<HTMLElement>('[aria-label="가라오케 모드 설명"]')!
-  const karaokeFocusable = karaokeIcon.tabIndex === 0
-  karaokeIcon.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
-  karaokeIcon.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
-  await waitFor(() => Boolean(document.querySelector('[role="tooltip"]')))
-  const karaokeTooltip = { focusable: karaokeFocusable, text: document.querySelector('[role="tooltip"]')!.textContent, described: document.getElementById(karaokeIcon.getAttribute('aria-describedby') ?? '')?.textContent ?? null, describedHidden: document.getElementById(karaokeIcon.getAttribute('aria-describedby') ?? '')?.hidden ?? null }
-  karaokeIcon.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }))
   // 드롭다운 안 + 설치: 미설치 항목 끝의 아이콘을 누르면 받기만 요청하고 목록은 열린 채, 선택은 그대로다
   document.querySelector<HTMLButtonElement>('#make-model')!.click()
   await waitFor(() => Boolean(document.querySelector('[role="option"][aria-disabled="true"]')))
@@ -145,7 +137,7 @@ async function run() {
   window.removeEventListener('keydown', observeKey); keyRoot.unmount(); keyHost.remove()
   const tasteBreak = await breakTasteSource()
   const strictJobs = await strictModeJobs()
-  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped, footerBorder, stepper, tasteBarError, karaokeTooltip, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
+  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
 }
 
 /** 맛보기 원곡을 실제로 재생하다가 연결을 깨뜨려, 미디어 이벤트 순서(pause·error)와 경고를 잰다. */

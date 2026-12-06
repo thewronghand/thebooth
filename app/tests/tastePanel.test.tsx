@@ -496,10 +496,23 @@ it('메타데이터를 읽은 뒤 재생하지 않거나 멈춘 상태에서 난
   await click(named('원곡 일시정지'))
   audio().error = { code: 2 }; audio().onerror?.(); await settle()
   expect(failure()).toBeUndefined()
-  // 재생 중이면 알린다(재생 요청 직후 오류는 앞 테스트)
+  // 재생 중이면(paused=false) 알린다. 재생을 요청했지만 아직 paused=true인 경로는 다음 테스트
   await click(named('원곡 재생'))
   audio().error = { code: 2 }; audio().onerror?.(); await settle()
   expect(failure()).toBeDefined()
+})
+
+it('▶를 눌러 재생을 요청한 직후 아직 멈춘 상태(paused=true)에서 난 원곡 오류도 경고한다', async () => {
+  const failure = () => findElement(harness!.tree, (item) => item.props.role === 'alert' && item.props.children === '원곡을 재생하지 못했습니다.')
+  await mount()
+  audio().duration = 300; audio().onloadedmetadata?.(); await settle()
+  // play()가 아직 끝나지 않아 paused=true 그대로다(재생 요청 표시만 켜진 상태)
+  audio().play.mockImplementationOnce(() => new Promise<void>(() => {}))
+  await click(named('원곡 재생'))
+  expect(audio().paused).toBe(true)
+  audio().error = { code: 2 }; audio().onerror?.(); await settle()
+  expect(failure()).toBeDefined()
+  expect(named('원곡 재생').props.disabled).toBe(false)
 })
 
 it('결과 플레이어에서 원곡을 같은 구간·같은 위치·같은 감쇠로 비교한다', async () => {

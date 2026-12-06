@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Checkbox, Modal, Select, Stepper, Textarea, Tooltip } from '@thewrong/ui'
+import { Checkbox, Modal, Select, Stepper, Textarea, Tooltip, type SelectOption } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import type { Api, JobSnapshot, Model, Song } from '@/lib/api'
 import type { RefreshResult } from '@/lib/modelsContext'
@@ -349,6 +349,8 @@ describe('음원 처리(설정) 화면', () => {
   const full = [separator('htdemucs', 84_025_461), separator('melband-roformer', 913_000_000), separator('melband-roformer-karaoke', 1_700_000_000), { ...model('rmvpe'), purpose: 'pitch-extraction', size: 181_000_000 }, model('whisper-large-v3')]
   const select = (id: string) => element(parent!.tree, (item) => item.type === Select && item.props.id === id)
   const text = (value: string) => findElement(parent!.tree, (item) => item.props.children === value)
+  // 설정 단계 아래 "필요한 모델 … [환경 설정]" 안내의 문구(첫 자식)
+  const notice = () => { const children = findElement(parent!.tree, (item) => item.type === 'p' && Array.isArray(item.props.children) && typeof item.props.children[0] === 'string' && item.props.children[0].startsWith('필요한 모델'))?.props.children; return Array.isArray(children) ? children[0] as string : undefined }
 
   it('스테퍼가 없고 설정 → 가사 단계로 넘어가는 흐름은 그대로다', async () => {
     await mount(full)
@@ -376,18 +378,38 @@ describe('음원 처리(설정) 화면', () => {
     expect(findElement(parent!.tree, (item) => typeof item.props.children === 'string' && item.props.children.includes('가라오케 모드는 리드 보컬만'))).toBeUndefined()
   })
 
-  it('가라오케 모드 설명은 체크박스 옆 툴팁 아이콘이고 키보드로 닿는다', async () => {
+  it('가라오케 모델은 드롭다운의 일반 항목이다. 따로 켜는 체크박스·툴팁이 없고 골라도 드롭다운이 잠기지 않는다', async () => {
     await mount(full)
-    const tooltip = element(parent!.tree, (item) => item.type === Tooltip)
-    expect(tooltip.props.content).toBe('리드 보컬만 빼고 코러스는 남깁니다')
-    const icon = element(tooltip.props.children as ReactNode, (item) => item.props['aria-label'] === '가라오케 모드 설명')
-    expect(icon.props.tabIndex).toBe(0)
-    // 포커스 받는 아이콘에서 설명 문구가 읽힌다(aria-describedby → sr-only 문구)
-    const hint = element(parent!.tree, (item) => item.props.id === icon.props['aria-describedby'])
-    expect(hint.props.children).toBe('리드 보컬만 빼고 코러스는 남깁니다'); expect(hint.props.hidden).toBe(true)
-    // 체크하면 가라오케 모델을 고르고 드롭다운을 잠근다
-    ;(element(parent!.tree, (item) => item.type === Checkbox.Line).props.onChange as (event: object) => void)({ target: { checked: true } }); await parent!.flush()
-    expect(select('make-model').props.value).toBe('melband-roformer-karaoke'); expect(select('make-model').props.disabled).toBe(true)
+    expect(findElement(parent!.tree, (item) => item.type === Checkbox.Line)).toBeUndefined()
+    expect(findElement(parent!.tree, (item) => item.type === Tooltip)).toBeUndefined()
+    expect(findElement(parent!.tree, (item) => typeof item.props.children === 'string' && item.props.children.includes('가라오케 모드'))).toBeUndefined()
+    ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer-karaoke'); await parent!.flush()
+    expect(select('make-model').props.value).toBe('melband-roformer-karaoke'); expect(select('make-model').props.disabled).toBe(false)
+    expect(element(parent!.tree, (item) => item.type === TastePanel).props.selectedModel).toBe('melband-roformer-karaoke')
+    // 다른 모델로 바로 바꿀 수 있다(이전 모델로 되돌리는 기억 없이 고른 값 그대로)
+    ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer'); await parent!.flush()
+    expect(select('make-model').props.value).toBe('melband-roformer'); expect(select('make-model').props.disabled).toBe(false)
+  })
+
+  it('저장된 설정이 가라오케 모델이면 그대로 선택돼 보이고, 미설치면 그 항목에 + 설치가 붙고 + 경로도 안내한다', async () => {
+    current = { ...song, make_settings: { ...song.make_settings, model_id: 'melband-roformer-karaoke' } }
+    await mount(full)
+    expect(select('make-model').props.value).toBe('melband-roformer-karaoke'); expect(select('make-model').props.disabled).toBe(false)
+    expect(notice()).toBeUndefined()
+    parent!.unmount()
+    await mount(full.map((item) => item.id === 'melband-roformer-karaoke' ? { ...item, installed: false } : item))
+    expect(select('make-model').props.value).toBe('melband-roformer-karaoke'); expect(select('make-model').props.disabled).toBe(false)
+    const karaokeOption = (select('make-model').props.options as SelectOption[]).find((item) => item.value === 'melband-roformer-karaoke')!
+    expect(karaokeOption).toMatchObject({ label: 'melband-roformer-karaoke (미설치)', disabled: true, description: '리드 보컬만 빼는 가라오케 모델. 코러스/화음이 많은 곡에 적합' })
+    expect(karaokeOption.action).toBeDefined()
+    expect(notice()).toBe('필요한 모델: melband-roformer-karaoke. 드롭다운 항목의 + 로도 받을 수 있어요.')
+    expect(footer('다음').props.disabled).toBe(true)
+  })
+
+  it('지원하지 않는 모델이 빠졌으면 + 경로 없이 환경 설정만 안내한다', async () => {
+    current = { ...song, make_settings: { ...song.make_settings, model_id: 'melband-roformer-karaoke' } }
+    await mount(full.map((item) => item.id === 'melband-roformer-karaoke' ? { ...item, installed: false, supported: false } : item))
+    expect(notice()).toBe('필요한 모델: melband-roformer-karaoke')
   })
 
   it('드롭다운 선택이 맛보기 모델과 만들기 요청에 반영된다', async () => {

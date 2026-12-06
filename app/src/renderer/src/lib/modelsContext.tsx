@@ -4,7 +4,7 @@ import { useSidecar } from './sidecarContext'
 
 /**
  * 목록 다시 읽기 결과. 더 새 읽기에 밀린 요청은 그 새 읽기의 결과를 따른다(밀렸다고 실패로 보지 않는다).
- * 'stale'은 이어 받을 새 읽기 없이 버려진 경우(처리 엔진 다시 연결·언마운트)뿐이다.
+ * 'stale'은 이어 받을 새 읽기 없이 버려진 경우(처리 엔진 다시 연결·언마운트)와, 다시 연결 전에 만든 옛 콜백이 늦게 불린 경우(읽지 않음)다.
  */
 export type RefreshResult = 'ok' | 'failed' | 'stale'
 
@@ -56,6 +56,8 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback((): Promise<RefreshResult> => {
     if (!api || !key) return Promise.resolve('failed')
+    // 다시 연결 전에 만든 옛 콜백이 늦게 불리면 읽지 않는다. 읽으면 번호를 올려 새 연결의 진행 중 읽기를 밀어내고, 그 결과는 옛 key라 버려져 새 목록이 비게 된다
+    if (latestKey.current !== key) return Promise.resolve('stale')
     const request = ++latestRequest.current
     // 같은 연결의 더 새 읽기가 있으면 그 결과를 따른다. 그런 읽기 없이 밀렸으면(다시 연결·언마운트) 버려진 것이다.
     const follow = (): Promise<RefreshResult> => {

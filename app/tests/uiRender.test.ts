@@ -85,7 +85,7 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
       expect(payload).not.toHaveProperty('error')
       expect(payload).toHaveProperty('result')
       if (typeof payload !== 'object' || payload === null || !('result' in payload)) throw new Error('테스트 결과가 없습니다.')
-      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; afterEscape: boolean; afterBackdrop: boolean; back: boolean; keptLyrics: boolean; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; karaokeTooltip: { focusable: boolean; text: string | null; described: string | null; describedHidden: boolean | null }; emptyStatus: { height: number; margin: string; live: boolean }; install: { title: string | null; shortcut: string | null; width: number; pulled: string[]; listOpen: boolean; selected: string | null }; floatingLabel: { text: string | null; clip: number; above: number; height: number }; tasteBreak: { events: Array<{ name: string; paused: boolean; error: number | null }>; warned: boolean }; strictJobs: { opened: Record<string, number>; live: Array<Record<string, number>>; statuses: string[] } }
+      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; afterEscape: boolean; afterBackdrop: boolean; back: boolean; keptLyrics: boolean; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; emptyStatus: { height: number; margin: string; live: boolean }; install: { title: string | null; shortcut: string | null; width: number; pulled: string[]; listOpen: boolean; selected: string | null }; floatingLabel: { text: string | null; clip: number; above: number; height: number }; tasteBreak: { events: Array<{ name: string; paused: boolean; error: number | null }>; warned: boolean }; strictJobs: { opened: Record<string, number>; live: Array<Record<string, number>>; statuses: string[] } }
       expect(result.opacity).toEqual(['1', '0.5'])
       expect(result.removeOpacity).toEqual(['1', '1'])
       expect(result.overflow).toBeLessThanOrEqual(1)
@@ -125,7 +125,6 @@ describe.skipIf(!supported)('실제 화면의 정렬과 텍스트 버튼', () =>
       expect(result.strictJobs.live).toEqual([{ 'probe-a': 1 }, { 'probe-a': 1, 'probe-b': 1 }, { 'probe-a': 0, 'probe-b': 1 }, { 'probe-a': 0, 'probe-b': 0 }])
       // StrictMode의 개발용 이중 효과(마운트→정리→마운트) 때문에 처음 마운트할 때만 한 번 닫았다 다시 연다. B를 더할 때 A를 다시 열지는 않는다
       expect(result.strictJobs.opened).toEqual({ 'probe-a': 2, 'probe-b': 1 })
-      expect(result.karaokeTooltip).toEqual({ focusable: true, text: '리드 보컬만 빼고 코러스는 남깁니다', described: '리드 보컬만 빼고 코러스는 남깁니다', describedHidden: true })
       expect(payload).toHaveProperty('reducedMotion.animationName', 'none')
       expect(payload).toHaveProperty('reducedMotion.backgroundImage', expect.stringContaining('repeating-linear-gradient'))
       }

@@ -73,3 +73,32 @@ it('이어 받을 새 읽기 없이 버려진 읽기(처리 엔진 다시 연결
   old.resolve([{ id: 'old' }]); await settle()
   expect(result).toBe('stale')
 })
+
+it('다시 연결 전에 만든 옛 refresh가 늦게 불려도 읽지 않고(stale) 새 연결의 진행 중 읽기를 밀어내지 않는다', async () => {
+  harness = new HookHarness(() => ModelsProvider({ children: null }))
+  await settle()
+  reads.pending.shift()!.resolve([]); await settle()
+  const old = value().refresh
+  sidecar.value = { status: 'ready', baseUrl: 'http://127.0.0.1:2', token: 'b' }
+  harness.rerender(); await settle()
+  expect(reads.pending).toHaveLength(1)
+  let result: RefreshResult | undefined
+  void old().then((value) => { result = value }); await settle()
+  expect(result).toBe('stale')
+  expect(reads.pending).toHaveLength(1)
+  reads.pending.shift()!.resolve([{ id: 'new' }]); await settle()
+  expect(value().models).toEqual([{ id: 'new' }])
+})
+
+it('Provider가 언마운트되면 진행 중이던 읽기는 stale로 끝난다', async () => {
+  harness = new HookHarness(() => ModelsProvider({ children: null }))
+  await settle()
+  reads.pending.shift()!.resolve([]); await settle()
+  let result: RefreshResult | undefined
+  void value().refresh().then((value) => { result = value })
+  const pending = reads.pending.shift()!
+  harness.unmount(); harness = undefined
+  pending.resolve([{ id: 'late' }])
+  for (let i = 0; i < 10; i += 1) await Promise.resolve()
+  expect(result).toBe('stale')
+})

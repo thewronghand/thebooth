@@ -1,8 +1,6 @@
-import { Button, Checkbox, Modal, Select, Tooltip, type SelectOption } from '@thewrong/ui'
-import { Info } from 'lucide-react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Button, Modal, Select, type SelectOption } from '@thewrong/ui'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { useChoice } from '@/components/useChoice'
 import { useConfirm } from '@/components/useConfirm'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
@@ -15,9 +13,6 @@ import { errorMessage, type Api, type JobSnapshot, type Model, type Song } from 
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import type { LeaveDecision, LeaveGuardRegistration, LeaveReason, RegisterLeaveGuard } from './leaveGuards'
 import { TastePanel } from './TastePanel'
-
-const karaoke = 'melband-roformer-karaoke'
-const KARAOKE_HINT = '리드 보컬만 빼고 코러스는 남깁니다'
 
 interface Props {
   api: Api
@@ -49,8 +44,6 @@ interface Props {
 
 export function MakeModal({ api, song, models, modelsError, modelPull, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
   const [form, setForm] = useState(() => initialSetup(song))
-  const karaokeHintId = useId()
-  const [previousModel, setPreviousModel] = useState(form.modelId === karaoke ? 'htdemucs' : form.modelId)
   const [step, setStep] = useState<'settings' | 'lyrics' | 'progress'>(() => song.job?.kind === 'make' ? 'progress' : 'settings')
   const [lyricsMounted, setLyricsMounted] = useState(false)
   // 가사 단계의 이동 버튼은 모달 푸터에 둔다(블록이 많아도 스크롤하지 않고 넘어가게)
@@ -119,6 +112,8 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
     rmvpe ? installs.decorate(modelOption(rmvpe, 'RMVPE'), rmvpe) : { value: 'rmvpe', label: models ? 'RMVPE (목록에 없음)' : 'RMVPE (목록 확인 중)', description: MODEL_SUMMARIES.rmvpe, disabled: true }
   ]
   const missing = [!available(form.modelId) && form.modelId, form.pitchExtractor === 'rmvpe' && !available('rmvpe') && 'rmvpe'].filter((value): value is string => Boolean(value))
+  // 빠진 모델이 모두 드롭다운에서 받을 수 있는 것(목록에 있고 지원됨)이면 + 경로도 알린다. 미지원·목록에 없는 모델은 환경 설정만 안내한다
+  const installableHere = missing.length > 0 && missing.every((id) => models?.some((model) => model.id === id && model.supported))
   async function saveSettings(withLyrics: boolean): Promise<boolean> {
     if (!models || missing.length || (withLyrics && !available('whisper-large-v3'))) {
       setLocalError('필요한 모델을 환경 설정에서 받아 주세요.')
@@ -219,14 +214,8 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
           <p className="break-all text-sm text-slate-600">원곡: {song.source?.original_name ?? '없음'}</p>
           <section aria-labelledby="make-separation" className="space-y-3">
             <h3 id="make-separation" className="text-sm font-semibold">보컬 분리</h3>
-            <Select id="make-model" variant="box" label="모델" labelOption="sustain" value={form.modelId} disabled={!models || form.modelId === karaoke} options={options} onChange={(value) => { if (value !== karaoke) setPreviousModel(value); setForm((current) => ({ ...current, modelId: value })) }} />
-            <div className="flex items-center gap-1.5 text-sm">
-              <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.modelId === karaoke} onChange={(event) => { if (event.target.checked) setPreviousModel(form.modelId); setForm((current) => ({ ...current, modelId: event.target.checked ? karaoke : previousModel })) }} />가라오케 모드</label>
-              <Tooltip content={KARAOKE_HINT}><span role="img" tabIndex={0} aria-label="가라오케 모드 설명" aria-describedby={karaokeHintId} className="inline-flex rounded-full text-slate-500 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"><Info size={16} aria-hidden="true" /></span></Tooltip>
-              {/* 툴팁의 aria-describedby는 바깥 wrapper에 붙어 포커스 요소에서 읽히지 않으므로 같은 문구를 직접 잇는다.
-                  hidden이라 가상 커서로 따로 읽히지 않고, aria-describedby는 hidden 요소도 참조할 수 있다 */}
-              <span id={karaokeHintId} hidden>{KARAOKE_HINT}</span>
-            </div>
+            {/* 가라오케 모델(melband-roformer-karaoke)도 다른 모델과 같은 일반 항목이다. 따로 켜는 모드는 없다 */}
+            <Select id="make-model" variant="box" label="모델" labelOption="sustain" value={form.modelId} disabled={!models} options={options} onChange={(value) => setForm((current) => ({ ...current, modelId: value }))} />
           </section>
           <section aria-labelledby="make-pitch" className="space-y-3">
             <h3 id="make-pitch" className="text-sm font-semibold">음높이 추출</h3>
@@ -235,7 +224,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
           {installs.error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{installs.error}</p>}
           {/* 받기 시작·완료·취소만 알린다(진행률 %는 항목 안 표시만). live region은 늘 마운트해 둔다 */}
           <span role="status" className="sr-only">{installs.announcement}</span>
-          {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
+          {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}${installableHere ? '. 드롭다운 항목의 + 로도 받을 수 있어요.' : ''}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
         </fieldset>}
         {step !== 'progress' && <div hidden={step !== 'settings'}><TastePanel api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} active={visible && step === 'settings'} stopToken={tasteStop} onBeforePlay={() => onBeforeTaste?.()} /></div>}
         {lyricsMounted && <div ref={placeEditor} hidden={step !== 'lyrics'}>{editorHost ? null : editor}</div>}

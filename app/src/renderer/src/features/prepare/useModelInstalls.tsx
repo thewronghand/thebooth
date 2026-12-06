@@ -57,6 +57,7 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
   const [announcement, setAnnouncement] = useState('')
   const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // 이 화면에서 진행 중인 모습을 봤거나 이 화면에서 시작한 작업. 열기 전에 이미 끝난 작업의 결과는 다시 알리지 않는다.
+  // 화면마다 따로 센다(ModelRow의 watched와 공유하지 않음). 404 정리 기준이 화면별인 이유는 ModelRow 주석 참고.
   const watched = useRef(new Set<string>())
   const handled = useRef(new Set<string>())
   const reported = useRef(new Set<string>())

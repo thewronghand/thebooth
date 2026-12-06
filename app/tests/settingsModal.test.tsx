@@ -333,6 +333,25 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     expect(alertText()).toBe('작업 기록을 찾을 수 없습니다.')
   })
 
+  it.each(['failed', 'stale'] as const)('받기가 끝난 뒤 목록 다시 읽기가 %s면 설치(+) 대신 회전 표시를 두고, 목록이 실제로 갱신되면(revision 증가) +를 준다', async (result) => {
+    let revision = 1
+    onCompleted.mockResolvedValue(result)
+    mocks.jobs['job-d'] = { ...initialJobEventsState, snapshot: snapshot({ id: 'job-d', kind: 'pull', status: 'done' }) } satisfies JobEventsState
+    harness = new HookHarness(() => ModelRow({ model: model(), api: api as unknown as Api, jobId: 'job-d', onJob, onForget, onCompleted, revision })); await settle()
+    expect(onCompleted).toHaveBeenCalledOnce()
+    expect(icon('설치')).toBeUndefined()
+    expect(findElement(harness.tree, (item) => item.type === Spinner)).toBeDefined()
+    revision = 2; harness.rerender(); await settle()
+    expect(icon('설치')).toBeDefined()
+  })
+
+  it('받기가 끝난 뒤 목록 다시 읽기가 ok인데 여전히 미설치면 바로 설치(+)를 다시 준다', async () => {
+    mocks.jobs['job-d'] = { ...initialJobEventsState, snapshot: snapshot({ id: 'job-d', kind: 'pull', status: 'done' }) } satisfies JobEventsState
+    await mount(model(), 'job-d')
+    expect(onCompleted).toHaveBeenCalledOnce()
+    expect(icon('설치')).toBeDefined()
+  })
+
   it('설치를 같은 순간에 두 번 눌러도(다시 그리기 전) 받기 요청은 한 번이다', async () => {
     await mount(model())
     const install = icon('설치')!.props.onClick as () => void

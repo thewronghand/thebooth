@@ -37,6 +37,8 @@ export function ModelRow({ model, api, jobId, onJob, onForget, onCompleted, revi
   // 받기 요청을 보냈다. 상태(requesting)는 다음 렌더에야 보이므로 빠른 두 번 클릭은 이 ref로 막는다.
   const pulling = useRef(false)
   // 이 줄에서 진행 중인 모습을 봤거나 이 줄에서 시작한 작업. 본 적 없는 작업의 기록이 없으면(404) 옛 작업이라 표에서 지운다.
+  // 정책: 지켜본 작업은 화면(인스턴스)마다 따로 센다. 만들기 창에서 지켜본 작업이 404가 되면 만들기 창은 오류를 한 번 보이고(그 안내는
+  // 그 창 상태에 남는다), 이 줄은 본 적이 없으니 표에서 지운다. 표에서 빠져도 만들기 창의 안내·+ 상태는 그대로라 공유하지 않는다.
   const watched = useRef(new Set<string>())
   const restart = useJobRestart()
   const [verification, setVerification] = useState<{ jobId: string; revision: number } | null>(null)
