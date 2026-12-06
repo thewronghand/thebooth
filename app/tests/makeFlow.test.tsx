@@ -23,7 +23,7 @@ let onCancel: ReturnType<typeof vi.fn>
 let pending: boolean
 let registerLeaveGuard: RegisterLeaveGuard | undefined
 function element(tree: ReactNode, test: (item: Element) => boolean): Element { const value = findElement(tree, test); if (!value) throw new Error('요소가 없습니다.'); return value }
-function modal(tree: ReactNode): Element { return element(tree, (item) => item.type === Modal && (item.props.title === '만들기' || item.props.title === '다시 만들기')) }
+function modal(tree: ReactNode): Element { return element(tree, (item) => item.type === Modal && (item.props.title === '만들기' || item.props.title === '다시 만들기' || item.props.title === '가사 넣기')) }
 function button(tree: ReactNode, name: string): Element { return element(tree, (item) => item.props.children === name && typeof item.props.onClick === 'function') }
 function footer(name: string): Element { return button(modal(parent!.tree).props.footer as ReactNode, name) }
 function click(item: Element): void { (item.props.onClick as () => void)() }
@@ -42,7 +42,7 @@ afterEach(() => { child?.unmount(); parent?.unmount(); child = undefined; parent
 it('첫 만들기는 닫을 수 없고 가사 없이 시작하면 완료까지 진행을 유지한다', async () => {
   await mount(); expect(modal(parent!.tree).props.dismissible).toBe(false)
   ;(modal(parent!.tree).props.onClose as () => void)(); expect(onClose).not.toHaveBeenCalled()
-  click(footer('다음')); await parent!.flush(); click(footer('가사 없이 만들기')); await parent!.flush(); await parent!.flush()
+  click(footer('다음')); await parent!.flush(); click(footer('건너뛰기')); await parent!.flush(); await parent!.flush()
   expect(onUpdate).toHaveBeenCalledWith({ model_id: 'htdemucs', pitch_extractor: 'fcpe' }); expect(onMake).toHaveBeenCalledOnce()
   expect(findElement(parent!.tree, (item) => item.type === SongJobProgress)).toBeDefined()
   job = snapshot({ id: 'new', status: 'done' }); current = { ...song, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: job }
@@ -76,11 +76,11 @@ it('이미 만들어진 설정은 안내하고 변경할 때만 가사 없이 �
   mandatory = false; current = { ...song, status: { separation: 'ready', notes: 'ready', alignment: 'none' } }
   await mount()
   expect(findElement(parent!.tree, (item) => item.props.children === '이미 이 설정으로 만들어져 있습니다.')).toBeDefined()
-  click(footer('다음')); await parent!.flush(); expect(footer('가사 없이 만들기').props.disabled).toBe(true)
+  click(footer('다음')); await parent!.flush(); expect(footer('건너뛰기').props.disabled).toBe(true)
   click(footer('이전')); await parent!.flush()
   ;(element(parent!.tree, (item) => item.type === Select && item.props.id === 'make-model').props.onChange as (value: string) => void)('other'); await parent!.flush()
-  click(footer('다음')); await parent!.flush(); expect(footer('가사 없이 만들기').props.disabled).toBe(false)
-  click(footer('가사 없이 만들기')); await parent!.flush(); await parent!.flush()
+  click(footer('다음')); await parent!.flush(); expect(footer('건너뛰기').props.disabled).toBe(false)
+  click(footer('건너뛰기')); await parent!.flush(); await parent!.flush()
   expect(onUpdate).toHaveBeenCalledWith({ model_id: 'other', pitch_extractor: 'fcpe' }); expect(onMake).toHaveBeenCalledOnce()
 })
 it('다시 만들기에서 저장된 가사를 복원하고 수정하지 않은 만들기는 끈다', async () => {
@@ -107,7 +107,7 @@ it.each([['saved', 'stale'], ['legacy', 'stale'], ['saved', 'settings'], ['legac
   child = new HookHarness(() => LyricsEditor(lyrics().props as unknown as Parameters<typeof LyricsEditor>[0])); await child.flush()
   await vi.advanceTimersByTimeAsync(180); await child.flush(); await parent!.flush(); child.rerender(); await child.flush()
   const saved = button(child.tree, '저장된 가사로 만들기')
-  if (ruby) expect(button(child.tree, '다음 · 루비 확인').props.disabled).toBe(false)
+  if (ruby) expect(button(child.tree, '다음').props.disabled).toBe(false)
   expect(saved.props.disabled).toBe(false); click(saved); await child.flush(); await parent!.flush()
   expect(onUpdate).toHaveBeenCalledWith({ model_id: reason === 'settings' ? 'other' : 'htdemucs', pitch_extractor: 'fcpe' })
   expect(onMake).toHaveBeenCalledOnce(); expect(saveLyricsEditor).not.toHaveBeenCalled()
@@ -117,7 +117,7 @@ it('가사 없이 만들기 요청 중 목록 버튼이 비활성이고 요청 �
   let resolveMake!: (value: boolean) => void
   onUpdate.mockImplementationOnce(() => new Promise<Song>((done) => { resolve = done }))
   onMake.mockImplementationOnce(() => new Promise<boolean>((done) => { resolveMake = done }))
-  await mount(); click(footer('다음')); await parent!.flush(); click(footer('가사 없이 만들기')); await parent!.flush()
+  await mount(); click(footer('다음')); await parent!.flush(); click(footer('건너뛰기')); await parent!.flush()
   expect(footer('시작 화면으로').props.disabled).toBe(true)
   click(footer('시작 화면으로')); expect(onBack).not.toHaveBeenCalled()
   resolve(song); await parent!.flush(); await parent!.flush()
@@ -159,6 +159,17 @@ it('목록에서 실패한 첫 만들기로 돌아오면 오류와 설정 단계
   await mount()
   expect(footer('다음')).toBeDefined()
   expect(findElement(parent!.tree, (item) => Array.isArray(item.props.children) && item.props.children.includes('분리 실패'))).toBeDefined()
+})
+it.each([true, false])('가사 단계는 모달 제목이 "가사 넣기"이고 이전으로 돌아가면 원래 제목으로 돌아온다(첫 만들기 %s)', async (first) => {
+  mandatory = first; await mount()
+  const title = () => modal(parent!.tree).props.title
+  expect(title()).toBe(first ? '만들기' : '다시 만들기')
+  click(footer('다음')); await parent!.flush()
+  expect(title()).toBe('가사 넣기')
+  expect(footer('건너뛰기')).toBeDefined()
+  expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '가사 없이 만들기')).toBeUndefined()
+  click(footer('이전')); await parent!.flush()
+  expect(title()).toBe(first ? '만들기' : '다시 만들기')
 })
 it('가사 단계의 이동 버튼은 모달 푸터에 두고, 루비 확인 단계에서는 설정으로 가는 이전을 숨긴다', async () => {
   await mount(); click(footer('다음')); await parent!.flush()
@@ -356,7 +367,7 @@ describe('음원 처리(설정) 화면', () => {
     ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer'); await parent!.flush()
     expect(select('make-model').props.value).toBe('melband-roformer')
     expect(element(parent!.tree, (item) => item.type === TastePanel).props.selectedModel).toBe('melband-roformer')
-    click(footer('다음')); await parent!.flush(); click(footer('가사 없이 만들기')); await parent!.flush(); await parent!.flush()
+    click(footer('다음')); await parent!.flush(); click(footer('건너뛰기')); await parent!.flush(); await parent!.flush()
     expect(onUpdate).toHaveBeenCalledWith({ model_id: 'melband-roformer', pitch_extractor: 'fcpe' })
   })
 
@@ -371,7 +382,7 @@ describe('음원 처리(설정) 화면', () => {
     ])
     ;(pitch.props.onChange as (value: string) => void)('rmvpe'); await parent!.flush()
     expect(select('make-extractor').props.value).toBe('rmvpe')
-    click(footer('다음')); await parent!.flush(); click(footer('가사 없이 만들기')); await parent!.flush(); await parent!.flush()
+    click(footer('다음')); await parent!.flush(); click(footer('건너뛰기')); await parent!.flush(); await parent!.flush()
     expect(onUpdate).toHaveBeenCalledWith({ model_id: 'htdemucs', pitch_extractor: 'rmvpe' }); expect(onMake).toHaveBeenCalledOnce()
   })
 

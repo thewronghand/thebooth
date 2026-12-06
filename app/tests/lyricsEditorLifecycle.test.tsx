@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { Checkbox, Modal, Textarea } from '@thewrong/ui'
+import { Checkbox, Modal, Textarea, Tooltip } from '@thewrong/ui'
 import type { Api, ParsedLyrics, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -9,7 +9,9 @@ vi.mock('react', async (importOriginal) => ({
   ...await import('./hookHarness')
 }))
 
-import { LyricsEditor } from '@/features/songs/LyricsEditor'
+import { LyricsEditor, RUBY_HINTS, RUBY_STEP_DESCRIPTION } from '@/features/songs/LyricsEditor'
+import { RubyHowTo } from '@/features/songs/RubyHowTo'
+import { RubyPreview } from '@/features/songs/RubyPreview'
 
 const song: Song = {
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
@@ -156,7 +158,7 @@ describe('가사 저장과 dirty 상태', () => {
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
-    ;(button(harness.tree, '다음 · 루비 확인')!.props.onClick as () => void)()
+    ;(button(harness.tree, '다음')!.props.onClick as () => void)()
     await harness.flush()
     ;(button(harness.tree, '저장하고 정렬')!.props.onClick as () => void)()
     await harness.flush()
@@ -166,17 +168,18 @@ describe('가사 저장과 dirty 상태', () => {
     expect(onDirty).toHaveBeenLastCalledWith(false)
   })
 
-  it('확인하지 않은 루비 추정이 남아도 넘어갈 수 있고, 한 번만 묻고 추정대로 저장한다', async () => {
+  it('루비 확인은 확정 없이 바로 넘어가고, 추정과 고친 루비를 보이는 그대로 저장한다', async () => {
     harness!.unmount()
     currentSong = { ...song, has_lyrics: false, make_settings: { ...song.make_settings, lyrics_lang: 'ja' } }
-    const group = { kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 2, uncertain: true, reading: 2 }
+    const uncertain = { kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 2, uncertain: true, reading: 2 }
+    const certain = { ...uncertain, selected: 1, uncertain: false }
     const japanese: ParsedLyrics = {
       ...parsed, format: 'three_line', ruby: true,
-      blocks: [{ ...parsed.blocks[0], original: '星ほし', pronunciation: '호시', ruby: [group] }, { ...parsed.blocks[0], number: 2, original: '星ほし', pronunciation: '호시', ruby: [group] }]
+      blocks: [{ ...parsed.blocks[0], original: '星ほし', pronunciation: '호시', ruby: [uncertain] }, { ...parsed.blocks[0], number: 2, original: '星ほし', pronunciation: '호시', ruby: [certain] }, { ...parsed.blocks[0], number: 3, original: '星ほし', pronunciation: '호시', ruby: [uncertain] }]
     }
     const saveLyricsEditor = vi.fn().mockResolvedValue(currentSong)
     const api = {
-      getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시\n\n星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [] }),
+      getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시\n\n星ほし\n호시\n\n星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [] }),
       parseLyrics: vi.fn().mockResolvedValue(japanese),
       saveLyricsEditor
     } as unknown as Api
@@ -184,44 +187,63 @@ describe('가사 저장과 dirty 상태', () => {
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
-    ;(button(harness.tree, '다음 · 루비 확인')!.props.onClick as () => void)()
+    ;(button(harness.tree, '다음')!.props.onClick as () => void)()
+    await harness.flush()
+    // 설명 한 줄과 사용법 애니메이션만 두고, 확정·필터 UI는 없다
+    expect(findElement(harness.tree, (item) => item.props.children === RUBY_STEP_DESCRIPTION)).toBeDefined()
+    expect(findElement(harness.tree, (item) => item.type === RubyHowTo)).toBeDefined()
+    expect(findElement(harness.tree, (item) => item.type === Checkbox.Line)).toBeUndefined()
+    expect(button(harness.tree, '추정대로 전부 확정')).toBeUndefined()
+    // 불확실 여부와 상관없이 모든 블록을 보여 준다
+    const previews = () => { const found: Element[] = []; findElement(harness!.tree, (item) => { if (item.type === RubyPreview) found.push(item); return false }); return found }
+    expect(previews().map((item) => (item.props.block as { number: number }).number)).toEqual([1, 2, 3])
+    // 3번 블록의 루비를 하나 내린다(ほし → ほ)
+    ;(previews()[2].props.onChange as (choice: { selected: number[] }) => void)({ selected: [1] })
     await harness.flush()
     const submit = button(harness.tree, '저장하고 정렬')!
     expect(submit.props.disabled).toBe(false)
     ;(submit.props.onClick as () => void)()
-    await harness.flush()
-    expect(findElement(harness.tree, (item) => item.type === Modal)?.props.isOpen).toBe(true)
-    expect(saveLyricsEditor).not.toHaveBeenCalled()
-    const dialog = findElement(harness.tree, (item) => item.type === Modal)!
-    ;(button(dialog.props.footer as ReactNode, '그대로 쓰고 저장하고 정렬')!.props.onClick as () => void)()
     await harness.flush(); await harness.flush()
+    expect(findElement(harness.tree, (item) => item.type === Modal)?.props.isOpen).toBe(false)
     expect(saveLyricsEditor).toHaveBeenCalledOnce()
-    expect(saveLyricsEditor.mock.calls[0][1]).toMatchObject({ ruby: true, blocks: [{ ruby: [2] }, { ruby: [2] }] })
+    expect(saveLyricsEditor.mock.calls[0][1]).toMatchObject({ ruby: true, blocks: [{ ruby: [2] }, { ruby: [1] }, { ruby: [1] }] })
   })
 
-  it('추정대로 전부 확정하면 확인 필요가 0이 되고 묻지 않고 저장한다', async () => {
+  it('가사 입력 라벨·미리보기 요약·블록 번호를 짧게 보이고, 루비 처리는 언어·형식 옆에 툴팁과 함께 둔다', async () => {
     harness!.unmount()
-    currentSong = { ...song, has_lyrics: false, make_settings: { ...song.make_settings, lyrics_lang: 'ja' } }
-    const group = { kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 2, uncertain: true, reading: 2 }
-    const japanese: ParsedLyrics = { ...parsed, format: 'three_line', ruby: true, blocks: [{ ...parsed.blocks[0], original: '星ほし', pronunciation: '호시', ruby: [group] }] }
-    const saveLyricsEditor = vi.fn().mockResolvedValue(currentSong)
+    currentSong = { ...song, make_settings: { ...song.make_settings, lyrics_lang: 'ja' } }
+    const group = { kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 2, uncertain: false, reading: 2 }
+    const japanese: ParsedLyrics = { ...parsed, format: 'three_line', ruby: true, removed_sections: 2, removed_notes: 1, blocks: [{ ...parsed.blocks[0], number: 7, original: '星ほし', pronunciation: '호시', ruby: [group] }] }
     const api = {
-      getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [] }),
-      parseLyrics: vi.fn().mockResolvedValue(japanese),
-      saveLyricsEditor
+      getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [2] }] }),
+      parseLyrics: vi.fn().mockResolvedValue(japanese)
     } as unknown as Api
     harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {} }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
-    ;(button(harness.tree, '다음 · 루비 확인')!.props.onClick as () => void)()
-    await harness.flush()
-    ;(button(harness.tree, '추정대로 전부 확정')!.props.onClick as () => void)()
-    await harness.flush()
-    expect(findElement(harness.tree, (item) => item.props.children?.[0] === '확인 필요 ' && item.props.children?.[1] === 0)).toBeDefined()
-    ;(button(harness.tree, '저장하고 정렬')!.props.onClick as () => void)()
-    await harness.flush(); await harness.flush()
-    expect(saveLyricsEditor).toHaveBeenCalledOnce()
+    const label = (id: string) => findElement(harness!.tree, (element) => element.type === 'label' && element.props.htmlFor === id)?.props.children
+    expect([label('lyrics-language'), label('lyrics-format'), label('lyrics-text')]).toEqual(['언어', '형식', '입력'])
+    expect(findElement(harness.tree, (element) => element.type === 'h3' && element.props.children === '미리보기')).toBeDefined()
+    expect(findElement(harness.tree, (element) => element.type === 'p' && Array.isArray(element.props.children) && element.props.children.join('') === '총 1개')).toBeDefined()
+    expect(findElement(harness.tree, (element) => element.type === 'strong' && element.props.children === 7)).toBeDefined()
+    expect(findElement(harness.tree, (element) => typeof element.props['aria-label'] === 'string' && element.props['aria-label'] === '가사 편집 단계')).toBeUndefined()
+    // 루비 처리 체크박스는 언어 셀렉트와 같은 줄(행) 안에 있다
+    const row = findElement(harness.tree, (element) => element.type === 'div' && Boolean(findElement(element.props.children as ReactNode, (item) => item.props.id === 'lyrics-language')) && Boolean(findElement(element.props.children as ReactNode, (item) => item.type === Checkbox.Line)) && !findElement(element.props.children as ReactNode, (item) => item.type === Textarea))
+    expect(row).toBeDefined()
+    // 툴팁은 불릿 두 개, 포커스 요소는 hidden 설명을 aria-describedby로 잇는다
+    const tooltip = findElement(row!.props.children as ReactNode, (item) => item.type === Tooltip)!
+    expect(tooltip.props.content).toBe(RUBY_HINTS.map((hint) => `• ${hint}`).join('  '))
+    expect(RUBY_HINTS).toEqual(['일본어 가사 입력 시 후리가나 표시 지원', '가사 정렬 후 루비 처리 확인 및 수정 가능'])
+    const icon = findElement(tooltip.props.children as ReactNode, (item) => item.props['aria-label'] === '루비 처리 설명')!
+    expect(icon.props.tabIndex).toBe(0)
+    const described = findElement(row!.props.children as ReactNode, (item) => item.props.id === icon.props['aria-describedby'])!
+    expect(described.props.hidden).toBe(true)
+    expect(findElement(described.props.children as ReactNode, (item) => item.props.children === RUBY_HINTS[1])).toBeDefined()
+    // 예전 설명문은 없다
+    expect(findElement(harness.tree, (element) => typeof element.props.children === 'string' && element.props.children.includes('나무위키'))).toBeUndefined()
+    expect(button(harness.tree, '다음')).toBeDefined()
+    expect(button(harness.tree, '다음 · 루비 확인')).toBeUndefined()
   })
 
   it.each([{ blocks: [] }, { blocks: [{ ruby: [] }, { ruby: [] }] }])('복원할 결정의 개수가 다르면 저장된 상태로 표시하지 않는다: %j', async ({ blocks }) => {
@@ -257,7 +279,7 @@ describe('가사 저장과 dirty 상태', () => {
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
     expect(byId(harness.tree, 'lyrics-format').props.value).toBe('three_line')
-    expect(findElement(harness.tree, (element) => element.type === 'label' && element.props.htmlFor === 'lyrics-format')?.props.children).toBe('가사 형식')
+    expect(findElement(harness.tree, (element) => element.type === 'label' && element.props.htmlFor === 'lyrics-format')?.props.children).toBe('형식')
     expect(byId(harness.tree, 'lyrics-format').props.options).toEqual([
       { value: 'auto', label: '자동 판별' }, { value: 'three_line', label: '원문·발음·번역 세 줄' }, { value: 'lines', label: '한 줄이 한 블록' }
     ])
@@ -271,7 +293,7 @@ describe('가사 저장과 dirty 상태', () => {
     expect(saveLyricsEditor.mock.calls[0][1]).toEqual({ text: '星\nhoshi', language: 'ja', ruby: false, format: 'three_line', blocks: [{ ruby: [] }] })
   })
 
-  it('형식이 한 줄로 바뀌거나 언어를 바꾸면 루비 선택을 끄고 자동 표기를 보여 준다', async () => {
+  it('형식이 한 줄로 바뀌거나 언어를 바꾸면 루비 선택을 끈다', async () => {
     harness!.unmount()
     currentSong = { ...song, make_settings: { ...song.make_settings, lyrics_lang: 'ja' } }
     const group = { kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 2, uncertain: false, reading: 2 }
@@ -287,15 +309,12 @@ describe('가사 저장과 dirty 상태', () => {
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
-    const summary = () => findElement(harness!.tree, (element) => element.type === 'p' && Array.isArray(element.props.children) && element.props.children.includes('자동: '))
     const rubyInput = () => findElement(harness!.tree, (element) => element.type === Checkbox.Line)
-    expect(summary()).toBeDefined()
     expect(rubyInput()?.props.checked).toBe(true)
     ;(byId(harness.tree, 'lyrics-format').props.onChange as (value: string) => void)('lines')
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
-    expect(summary()).toBeUndefined()
     expect(rubyInput()).toBeUndefined()
     expect(parseLyrics).toHaveBeenLastCalledWith('星ほし\n호시', 'ja', false, 'lines')
     ;(byId(harness.tree, 'lyrics-format').props.onChange as (value: string) => void)('three_line')

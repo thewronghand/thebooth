@@ -35,3 +35,26 @@
 body {
   margin: 0;
 }
+
+/* 루비 확인 사용법 애니메이션(RubyHowTo). 커서가 본문 가나를 눌러 루비로 올리고, 루비를 눌러 다시 내린다.
+   prefers-reduced-motion이면 요소의 motion-reduce:animate-none으로 멈추고 기본 상태(누르기 전 + 커서가 본문 가나 위)가 보인다 */
+@keyframes ruby-howto-cursor {
+  0%, 10% { transform: translate(170px, 70px); }
+  26% { transform: translate(96px, 64px); }
+  29% { transform: translate(96px, 64px) scale(0.8); }
+  32%, 40% { transform: translate(96px, 64px); }
+  58% { transform: translate(66px, 34px); }
+  61% { transform: translate(66px, 34px) scale(0.8); }
+  64%, 72% { transform: translate(66px, 34px); }
+  92%, 100% { transform: translate(170px, 70px); }
+}
+@keyframes ruby-howto-before {
+  0%, 29% { opacity: 1; }
+  30%, 61% { opacity: 0; }
+  62%, 100% { opacity: 1; }
+}
+@keyframes ruby-howto-after {
+  0%, 29% { opacity: 0; }
+  30%, 61% { opacity: 1; }
+  62%, 100% { opacity: 0; }
+}

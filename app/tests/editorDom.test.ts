@@ -21,7 +21,7 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
     const address = server.httpServer?.address()
     if (!address || typeof address === 'string' || typeof electronPath !== 'string') throw new Error('시험 환경을 열 수 없습니다.')
     const { stdout } = await promisify(execFile)(electronPath, [resolve('tests/fixtures/editorDom.mjs'), `http://127.0.0.1:${address.port}/tests/fixtures/editorDom.html`], { timeout: 40000, env: { ...process.env, HOME: temporary, UI_TEST_TMP: temporary } })
-    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { stability: { before: { focused: boolean; headerHeight: number }; after: { focused: boolean; connected: boolean; monitor: boolean; drawer: boolean; headerHeight: number } }; threshold: number; wide: { width: number; timelineWidth: number; timelineBottom: number; canvasCount: number; inspectorWidth: number; layout: Layout; collapsed: Layout; collapsedInspector: boolean; expanded: Layout; update: { index: number; span: number[] } }; large: Layout; compact: Layout; heights: { height: number; layout: Layout }[]; narrowLayout: { automatic: Layout; blocked: boolean; reason: boolean; afterAttempt: Layout }; jitter: Drag; body: Drag; start: Drag; end: Drag; narrow: { width: number; height: number; timelineWidth: number; timelineBottom: number; drawerHeight: number; returnedFocus: string; steps: string } }
+    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { stability: { before: { focused: boolean; headerHeight: number }; after: { focused: boolean; connected: boolean; monitor: boolean; drawer: boolean; headerHeight: number } }; threshold: number; wide: { width: number; timelineWidth: number; timelineBottom: number; canvasCount: number; inspectorWidth: number; layout: Layout; collapsed: Layout; collapsedInspector: boolean; expanded: Layout; update: { index: number; span: number[] } }; large: Layout; compact: Layout; heights: { height: number; layout: Layout }[]; narrowLayout: { automatic: Layout; blocked: boolean; reason: boolean; afterAttempt: Layout }; jitter: Drag; body: Drag; start: Drag; end: Drag; narrow: { width: number; height: number; timelineWidth: number; timelineBottom: number; drawerHeight: number; returnedFocus: string; steps: string; inputLabel: string } }
     expect(result.stability.before.focused).toBe(true)
     expect(result.stability.after).toMatchObject({ focused: true, connected: true, monitor: true, drawer: false })
     expect(result.stability.after.headerHeight).toBe(result.stability.before.headerHeight)
@@ -82,8 +82,9 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
     expect(result.narrow.timelineWidth).toBeGreaterThan(710)
     expect(result.narrow.timelineBottom).toBeLessThanOrEqual(488)
     expect(result.narrow.drawerHeight).toBe(488)
-    expect(result.narrow.steps).toContain('붙여넣기')
-    expect(result.narrow.steps).not.toContain('타이밍')
+    // 가사 편집 모달에는 단계 표시가 없고 입력 라벨은 "입력"이다
+    expect(result.narrow.steps).toBe('')
+    expect(result.narrow.inputLabel).toBe('입력')
   } finally {
     await server.close()
     await rm(temporary, { recursive: true, force: true })
