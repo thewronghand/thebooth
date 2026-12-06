@@ -5,6 +5,7 @@ import { Spinner } from '@/components/Spinner'
 import { useConfirm } from '@/components/useConfirm'
 import type { Api } from '@/lib/api'
 import { variantName } from './runtimeDisplay'
+import { bridge } from '@/lib/bridge'
 
 interface Props {
   state: RuntimeState
@@ -33,7 +34,7 @@ export const RUNTIME_REFUSALS: Record<RuntimeReconfigureRefusal, string> = {
  * 지금과 같은 실행 환경을 고르면 [적용]은 꺼져 있다. 선택지가 하나뿐이면(macOS) 셀렉트도 꺼 둔다 — 지금 값만 보여 준다.
  */
 export function RuntimeSetting({ state, api, blockedReason }: Props) {
-  const choices = runtimeVariantChoices(window.thebooth.platform)
+  const choices = runtimeVariantChoices(bridge().platform)
   const current = state.status === 'ready' ? state.variant : undefined
   const development = current === 'development'
   const [selected, setSelected] = useState<RuntimeVariant>(() => choices.find((choice) => choice === current) ?? choices[0])
@@ -64,7 +65,7 @@ export function RuntimeSetting({ state, api, blockedReason }: Props) {
     if (!ok) return
     setPending(true)
     try {
-      const result = await window.thebooth.reconfigureRuntime(selected)
+      const result = await bridge().reconfigureRuntime(selected)
       if (!result.ok) setError(RUNTIME_REFUSALS[result.reason])
     }
     catch { setError(RUNTIME_APPLY_FAILED) }

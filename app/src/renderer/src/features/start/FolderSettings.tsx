@@ -5,6 +5,7 @@ import { WriteHelpView } from '@/components/WriteHelpView'
 import type { Api } from '@/lib/api'
 import { checkFolder, type WriteHelp } from '@/lib/folderCheck'
 import { chooseFolder } from '@/lib/projectFile'
+import { bridge } from '@/lib/bridge'
 
 type Key = keyof FolderSettings
 const ROWS: { key: Key; label: string; hint: string }[] = [
@@ -48,7 +49,7 @@ export function FolderSettingsForm({ api, state, mode, onSaved }: Props) {
       setHelp((previous) => ({ ...previous, [key]: failure ?? undefined }))
       if (failure) return
       if (mode === 'setup') setDraft((previous) => ({ ...previous, [key]: path }))
-      else onSaved(await window.thebooth.setFolderSettings({ [key]: path }))
+      else onSaved(await bridge().setFolderSettings({ [key]: path }))
     } catch { setError('폴더 설정을 저장하지 못했습니다. 다시 시도해 주세요.') }
     finally { setPending(false) }
   }
@@ -65,7 +66,7 @@ export function FolderSettingsForm({ api, state, mode, onSaved }: Props) {
       }
       setHelp(failures)
       if (Object.keys(failures).length > 0) return
-      onSaved(await window.thebooth.setFolderSettings({ projectFolder: draft.projectFolder, exportFolder: draft.exportFolder }))
+      onSaved(await bridge().setFolderSettings({ projectFolder: draft.projectFolder, exportFolder: draft.exportFolder }))
     } catch { setError('폴더 설정을 저장하지 못했습니다. 다시 시도해 주세요.') }
     finally { setPending(false) }
   }
@@ -102,7 +103,7 @@ export function FolderPreferences({ api }: { api: Api }) {
   const [error, setError] = useState(false)
   useEffect(() => {
     let active = true
-    void window.thebooth.getFolderSettings().then((value) => { if (active) setState(value) }).catch(() => { if (active) setError(true) })
+    void bridge().getFolderSettings().then((value) => { if (active) setState(value) }).catch(() => { if (active) setError(true) })
     return () => { active = false }
   }, [])
   return <section aria-label="폴더" className="space-y-3">

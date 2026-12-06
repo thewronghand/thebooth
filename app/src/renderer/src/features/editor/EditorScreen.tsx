@@ -22,6 +22,7 @@ import type { LeaveDecision, LeaveGuardRegistration, LeaveReason, RegisterLeaveG
 import { ProjectFileLabel, type ProjectStatus } from './projectSave'
 import { PanelSeparator } from './PanelSeparator'
 import { clamp, INSPECTOR_DEFAULT, INSPECTOR_MIN, inspectorMax, layoutStorage, readLayout, timelineDefault, timelineMax, timelineMin, writeLayout, type PanelLayout } from './panelLayout'
+import { bridge } from '@/lib/bridge'
 
 interface Props {
   api: Api
@@ -507,7 +508,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     screenRequest.current = true; setScreenPending(true); setScreenError(null)
     let imageSaved = false
     try {
-      const path = remove ? null : await window.thebooth.openFile({ title: '배경 이미지 선택', filters: [{ name: '이미지', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] })
+      const path = remove ? null : await bridge().openFile({ title: '배경 이미지 선택', filters: [{ name: '이미지', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] })
       if (!remove && !path) return
       const changed = remove ? await api.deleteBackground(song.id) : await api.setBackground(song.id, path!)
       imageSaved = true
@@ -611,7 +612,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   useEffect(() => { unsavedRef.current = unsaved; registration.current?.changed() }, [unsaved])
   async function openLog(): Promise<void> {
     if (!song.last_alignment_log) return
-    try { await window.thebooth.showAlignmentLog(song.last_alignment_log); setLogError(null) }
+    try { await bridge().showAlignmentLog(song.last_alignment_log); setLogError(null) }
     catch { setLogError('정렬 기록을 열 수 없습니다.') }
   }
   const needsAttention = blocks.filter((row) => row.issue && !row.resolved)

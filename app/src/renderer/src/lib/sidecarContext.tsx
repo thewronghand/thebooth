@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { SidecarState } from '@shared/ipc'
+import { bridge } from '@/lib/bridge'
 
 const SidecarContext = createContext<SidecarState>({ status: 'starting' })
 
@@ -9,11 +10,11 @@ export function SidecarProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true
     let receivedUpdate = false
-    const unsubscribe = window.thebooth.onSidecar((next) => {
+    const unsubscribe = bridge().onSidecar((next) => {
       receivedUpdate = true
       if (active) setState(next)
     })
-    void window.thebooth.getSidecar().then((next) => {
+    void bridge().getSidecar().then((next) => {
       if (active && !receivedUpdate) setState(next)
     }).catch(() => {
       if (active && !receivedUpdate) setState({ status: 'failed', message: '처리 엔진 상태를 확인할 수 없습니다.', stderrTail: [] })

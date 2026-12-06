@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { runtimeVariantChoices, type RuntimeState, type RuntimeVariant } from '@shared/ipc'
 import { ProgressBar } from '@/components/ProgressBar'
 import { cancelAndRetryRuntime, runtimeDisplay, runtimeDownloadNotice, variantLabel, variantName } from './runtimeDisplay'
+import { bridge } from '@/lib/bridge'
 
 export function RuntimePanel({ state }: { state: RuntimeState }) {
   const [now, setNow] = useState(() => Date.now())
@@ -25,7 +26,7 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
   const elapsed = startedAt === null ? null : Math.max(0, Math.floor((now - startedAt) / 1000))
   const stalled = state.status === 'syncing' && state.stage === 'installing' && state.stalled === true
   // 고른 실행 환경으로 구성하다 실패·취소돼도 여기서 바꿔 다시 시도할 수 있다(선택지가 둘 이상일 때만 — Windows).
-  const retryChoices = display.action === 'retry' ? runtimeVariantChoices(window.thebooth.platform) : []
+  const retryChoices = display.action === 'retry' ? runtimeVariantChoices(bridge().platform) : []
   const canChoose = retryChoices.length > 1
   const shownChoice = retryChoice ?? retryChoices.find((choice) => choice === variant) ?? ''
 
@@ -41,7 +42,7 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
       restartLock.current = false
       setRestarting(false)
     }
-    try { await cancelAndRetryRuntime(window.thebooth, release) }
+    try { await cancelAndRetryRuntime(bridge(), release) }
     catch { setActionError('요청을 처리하지 못했습니다. 다시 시도해 주세요.') }
     finally { release() }
   }
@@ -69,8 +70,8 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
       </div>}
       {display.action && <Button size="small" variant="secondary" appearance="outlined" disabled={restarting} onClick={() => {
         setActionError(null)
-        const action = display.action === 'cancel' ? window.thebooth.cancelRuntime()
-          : canChoose && retryChoice ? window.thebooth.retryRuntime(retryChoice) : window.thebooth.retryRuntime()
+        const action = display.action === 'cancel' ? bridge().cancelRuntime()
+          : canChoose && retryChoice ? bridge().retryRuntime(retryChoice) : bridge().retryRuntime()
         void action.catch(() => setActionError('요청을 처리하지 못했습니다. 다시 시도해 주세요.'))
       }}>{display.action === 'cancel' ? '취소' : state.status === 'cancelled' ? '다시 시작' : '다시 시도'}</Button>}
       {actionError && <p className="text-sm text-rose-700" role="alert">{actionError}</p>}

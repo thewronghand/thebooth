@@ -1,5 +1,6 @@
 import { FOLDER_WRITE_FAILED, WRITE_BLOCKED_CODE, type FolderCheck, type FolderFailure } from '@shared/writeAccess'
 import { ApiError, errorMessage, NetworkError, type Api } from '@/lib/api'
+import { bridge } from '@/lib/bridge'
 
 /**
  * 폴더 쓰기 실패 안내. executables는 Windows에서 권한 차단일 때만 채운다(허용 목록에 넣을 두 실행 파일).
@@ -12,13 +13,13 @@ const PYTHON_EXECUTABLE = 'python.exe (thebooth 런타임)'
 
 async function appPaths(): Promise<{ appExecutable: string; logPath?: string }> {
   try {
-    const settings = await window.thebooth.getFolderSettings()
+    const settings = await bridge().getFolderSettings()
     return { appExecutable: settings.appExecutable || APP_EXECUTABLE, ...(settings.logPath ? { logPath: settings.logPath } : {}) }
   } catch { return { appExecutable: APP_EXECUTABLE } }
 }
 
 async function help(message: string, blocked: boolean, python: string | null): Promise<WriteHelp> {
-  if (!blocked || window.thebooth.platform !== 'win32') return { message, executables: [] }
+  if (!blocked || bridge().platform !== 'win32') return { message, executables: [] }
   const { appExecutable, logPath } = await appPaths()
   return { message, executables: [appExecutable, python || PYTHON_EXECUTABLE], ...(logPath ? { logPath } : {}) }
 }
@@ -42,7 +43,7 @@ export function writeHelpFromFailure(failure: FolderFailure): Promise<WriteHelp>
  */
 export async function checkFolder(api: Api, path: string, options: { create?: boolean } = {}): Promise<WriteHelp | null> {
   let main: FolderCheck
-  try { main = await window.thebooth.probeFolder(path, options) }
+  try { main = await bridge().probeFolder(path, options) }
   catch { main = { ok: false, kind: 'failed', message: FOLDER_WRITE_FAILED } }
   if (!main.ok) return writeHelpFromFailure(main)
   try {

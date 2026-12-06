@@ -19,6 +19,7 @@ import { ApiError, createApi, errorMessage } from '@/lib/api'
 import { useSidecar } from '@/lib/sidecarContext'
 import { useRuntime } from '@/lib/runtimeContext'
 import { NOT_BOOTH_FILE_MESSAGE } from '@shared/ipc'
+import { bridge } from '@/lib/bridge'
 
 export function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
   const sidecar = useSidecar()
@@ -62,14 +63,14 @@ export function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
       <div className="flex flex-wrap gap-2">
         <Button size="small" variant="secondary" appearance="outlined" onClick={() => {
           setRestartError(false)
-          void window.thebooth.restartSidecar().catch(() => setRestartError(true))
+          void bridge().restartSidecar().catch(() => setRestartError(true))
         }}>다시 시작</Button>
         {canRebuild && <Button size="small" variant="secondary" appearance="outlined" disabled={rebuildPending} onClick={() => {
           if (rebuildRequest.current) return
           rebuildRequest.current = true
           setRebuildPending(true)
           setRebuildError(false)
-          void window.thebooth.rebuildRuntime().catch(() => setRebuildError(true)).finally(() => {
+          void bridge().rebuildRuntime().catch(() => setRebuildError(true)).finally(() => {
             rebuildRequest.current = false
             setRebuildPending(false)
           })
@@ -424,7 +425,7 @@ export default function App() {
       return
     }
     try {
-      const path = window.thebooth.pathForFile(file)
+      const path = bridge().pathForFile(file)
       if (!path) setMessage('파일 경로를 확인할 수 없습니다.')
       // 판정 중에 놓은 파일은 보관했다가 판정이 끝나면 처리한다.
       else if (gate === 'loading' && booth) requestOpen(path)

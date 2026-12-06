@@ -9,6 +9,7 @@ import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { ExportForm } from './ExportForm'
 import { SongJobProgress } from './SongJobProgress'
 import { initialExport, mp4Problem, unresolvedAlignmentCount } from './songLogic'
+import { bridge } from '@/lib/bridge'
 
 interface Props {
   song: Song
@@ -36,7 +37,7 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   useEffect(() => {
     if (form.output_dir) return
     let active = true
-    void window.thebooth.getFolderSettings().then((settings) => {
+    void bridge().getFolderSettings().then((settings) => {
       const folder = settings.exportFolder
       if (active && folder) setForm((previous) => previous.output_dir ? previous : { ...previous, output_dir: folder })
     }).catch((reason: unknown) => console.error('[export] 폴더 설정 읽기 실패', reason))

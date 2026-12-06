@@ -7,6 +7,7 @@ import type { WriteHelp } from '@/lib/folderCheck'
 import type { ExportSettings, Gender, Model, Song } from '@/lib/api'
 import { IconAction } from './IconAction'
 import { MR_METHODS, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, mp4Problem, removeVariant, selectedBackground, totalSemitones, variantLabel } from './songLogic'
+import { bridge } from '@/lib/bridge'
 
 const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50'
 // Select는 빈 값을 '선택 안 함'으로 다루므로 전환 없음은 별도 값으로 둔다
@@ -31,7 +32,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const boxLabel = boxEnabled(form, selected !== 'solid') ? `박스 ${form.box_opacity}%` : '박스 없음'
   async function chooseFolder(): Promise<void> {
     try {
-      const folder = await window.thebooth.openFolder()
+      const folder = await bridge().openFolder()
       if (!folder) return
       const failure = checkFolder ? await checkFolder(folder) : null
       setWriteHelp(failure)

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { ProjectCommand } from '@shared/ipc'
+import { bridge } from '@/lib/bridge'
 
 /**
  * 파일 메뉴·단축키·닫기 요청·외부 열기 요청을 구독한다. 구독을 건 뒤 메인에 준비 신호를 보내
@@ -11,8 +12,8 @@ export function useProjectCommands(handler: (command: ProjectCommand) => void): 
   // 렌더 직후(명령이 들어오기 전) 최신 핸들러로 바꾼다.
   useLayoutEffect(() => { latest.current = handler }, [handler])
   useEffect(() => {
-    const unsubscribe = window.thebooth.onProjectCommand((command) => latest.current(command))
-    void window.thebooth.projectReady().catch((error: unknown) => console.error('[project] 준비 신호 실패', error))
+    const unsubscribe = bridge().onProjectCommand((command) => latest.current(command))
+    void bridge().projectReady().catch((error: unknown) => console.error('[project] 준비 신호 실패', error))
     return unsubscribe
   }, [])
 }

@@ -3,6 +3,7 @@ import { useChoice } from '@/components/useChoice'
 import { SOURCE_EXTENSIONS } from '@/features/songs/songSetup'
 import { ApiError, errorMessage, type Api, type OpenProjectOptions } from '@/lib/api'
 import { addRecentProject } from '@/lib/projectFile'
+import { bridge } from '@/lib/bridge'
 
 type ConflictChoice = NonNullable<OpenProjectOptions['on_conflict']>
 
@@ -61,7 +62,7 @@ export function useProjectOpen(api: Api | null, onOpened: (songId: string) => vo
               options: [{ value: 'pick', label: '원곡 파일 고르기', primary: true }]
             })
             if (!picked) return
-            const source = await window.thebooth.openFile({ title: '원곡 파일 다시 연결', filters: [{ name: '오디오·영상 파일', extensions: SOURCE_EXTENSIONS }] })
+            const source = await bridge().openFile({ title: '원곡 파일 다시 연결', filters: [{ name: '오디오·영상 파일', extensions: SOURCE_EXTENSIONS }] })
             if (!source) return
             options.relink = source
             continue

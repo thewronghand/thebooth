@@ -5,6 +5,7 @@ import { useModels } from '@/lib/modelsContext'
 import type { FolderSettingsState } from '@shared/writeAccess'
 import { FolderSetup } from './FolderSettings'
 import { LegacySongs } from './LegacySongs'
+import { bridge } from '@/lib/bridge'
 
 /** 시작 화면의 폴더 단계. loading: 폴더 설정을 읽는 중(판정 전), setup: 폴더 정하기(FolderSetup) 표시, false: 막지 않음. */
 export type FolderGate = 'loading' | 'setup' | false
@@ -61,7 +62,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
     })
     void (async () => {
       try {
-        const value = await Promise.race([window.thebooth.getFolderSettings(), timeout])
+        const value = await Promise.race([bridge().getFolderSettings(), timeout])
         if (active) setFolders(value)
       } catch (reason) {
         console.error('[start] 폴더 설정 읽기 실패', reason)

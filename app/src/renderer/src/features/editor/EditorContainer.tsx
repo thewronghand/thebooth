@@ -11,6 +11,7 @@ import { EditorScreen, type TasteBridge } from './EditorScreen'
 import type { RegisterLeaveGuard } from './leaveGuards'
 import { MakeModal } from './MakeModal'
 import { ProjectFileLabel, projectStatus, useProjectSave, type ProjectStatus, type RegisterProject } from './projectSave'
+import { bridge } from '@/lib/bridge'
 
 interface Props {
   api: Api; id: string; visible: boolean; onBack: () => void; onPrepare: () => void; firstMakePending?: boolean; onFirstMake?: () => void; onFirstMakeDone?: () => void; registerLeaveGuard?: RegisterLeaveGuard
@@ -86,7 +87,7 @@ function SourceEmpty({ api, song, project, onBack, onSaved, registerLeaveGuard }
   async function choose(): Promise<void> {
     if (busy.current) return
     try {
-      const path = await window.thebooth.openFile({ title: '음원 파일 선택', filters: [{ name: '오디오·영상 파일', extensions: SOURCE_EXTENSIONS }] })
+      const path = await bridge().openFile({ title: '음원 파일 선택', filters: [{ name: '오디오·영상 파일', extensions: SOURCE_EXTENSIONS }] })
       if (path) await put(path)
     } catch { setError('파일을 선택하지 못했습니다.') }
   }
@@ -96,7 +97,7 @@ function SourceEmpty({ api, song, project, onBack, onSaved, registerLeaveGuard }
     const file = event.dataTransfer.files[0]
     if (!file || !isSourceFile(file.name)) { setError('지원하는 오디오·영상 파일을 놓아 주세요.'); return }
     try {
-      const path = window.thebooth.pathForFile(file)
+      const path = bridge().pathForFile(file)
       if (path) void put(path)
       else setError('파일 경로를 확인할 수 없습니다.')
     } catch { setError('파일 경로를 확인할 수 없습니다.') }

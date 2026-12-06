@@ -11,6 +11,7 @@ import { JOB_NOT_FOUND_MESSAGE } from '@/lib/jobStream'
 import type { RefreshResult } from '@/lib/modelsContext'
 import { canPullModel, downloadProgressLabel, formatSize, licenseLabel, licenseLink, modelDisplayState } from './modelDisplay'
 import { ModelDetailList } from './ModelDetails'
+import { bridge } from '@/lib/bridge'
 
 interface Props {
   model: Model
@@ -119,7 +120,7 @@ export function ModelRow({ model, api, jobId, onJob, onForget, onCompleted, revi
   }
 
   function openLicense(url: string): void {
-    void window.thebooth.openExternal(url).catch(() => setActionError('브라우저를 열지 못했습니다.'))
+    void bridge().openExternal(url).catch(() => setActionError('브라우저를 열지 못했습니다.'))
   }
 
   const working = snapshot?.status === 'queued' || snapshot?.status === 'running'
