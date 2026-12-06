@@ -1,6 +1,6 @@
 import { Button, Checkbox, Modal, Select, Tooltip, type SelectOption } from '@thewrong/ui'
 import { Info } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { useChoice } from '@/components/useChoice'
@@ -46,6 +46,7 @@ interface Props {
 
 export function MakeModal({ api, song, models, modelsError, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
   const [form, setForm] = useState(() => initialSetup(song))
+  const karaokeHintId = useId()
   const [previousModel, setPreviousModel] = useState(form.modelId === karaoke ? 'htdemucs' : form.modelId)
   const [step, setStep] = useState<'settings' | 'lyrics' | 'progress'>(() => song.job?.kind === 'make' ? 'progress' : 'settings')
   const [lyricsMounted, setLyricsMounted] = useState(false)
@@ -111,7 +112,7 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
   // FCPE는 패키지에 들어 있어 manifest에 없다. RMVPE는 목록을 받기 전이면 확인 중으로 끈다.
   const pitchOptions: SelectOption[] = [
     { value: 'fcpe', label: 'FCPE', trailing: formatSize(FCPE_SIZE), description: MODEL_SUMMARIES.fcpe },
-    rmvpe ? modelOption(rmvpe, 'RMVPE') : { value: 'rmvpe', label: 'RMVPE (목록 확인 중)', description: MODEL_SUMMARIES.rmvpe, disabled: true }
+    rmvpe ? modelOption(rmvpe, 'RMVPE') : { value: 'rmvpe', label: models ? 'RMVPE (목록에 없음)' : 'RMVPE (목록 확인 중)', description: MODEL_SUMMARIES.rmvpe, disabled: true }
   ]
   const missing = [!available(form.modelId) && form.modelId, form.pitchExtractor === 'rmvpe' && !available('rmvpe') && 'rmvpe'].filter((value): value is string => Boolean(value))
   async function saveSettings(withLyrics: boolean): Promise<boolean> {
@@ -217,7 +218,9 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
             <Select id="make-model" variant="box" label="모델" labelOption="sustain" value={form.modelId} disabled={!models || form.modelId === karaoke} options={options} onChange={(value) => { if (value !== karaoke) setPreviousModel(value); setForm((current) => ({ ...current, modelId: value })) }} />
             <div className="flex items-center gap-1.5 text-sm">
               <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.modelId === karaoke} onChange={(event) => { if (event.target.checked) setPreviousModel(form.modelId); setForm((current) => ({ ...current, modelId: event.target.checked ? karaoke : previousModel })) }} />가라오케 모드</label>
-              <Tooltip content={KARAOKE_HINT}><span role="img" tabIndex={0} aria-label="가라오케 모드 설명" className="inline-flex rounded-full text-slate-500 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"><Info size={16} aria-hidden="true" /></span></Tooltip>
+              <Tooltip content={KARAOKE_HINT}><span role="img" tabIndex={0} aria-label="가라오케 모드 설명" aria-describedby={karaokeHintId} className="inline-flex rounded-full text-slate-500 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"><Info size={16} aria-hidden="true" /></span></Tooltip>
+              {/* 툴팁의 aria-describedby는 바깥 wrapper에 붙어 포커스 요소에서 읽히지 않으므로 같은 문구를 직접 잇는다 */}
+              <span id={karaokeHintId} className="sr-only">{KARAOKE_HINT}</span>
             </div>
           </section>
           <section aria-labelledby="make-pitch" className="space-y-3">

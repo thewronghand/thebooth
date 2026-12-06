@@ -68,7 +68,7 @@ async function run() {
   karaokeIcon.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
   karaokeIcon.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
   await waitFor(() => Boolean(document.querySelector('[role="tooltip"]')))
-  const karaokeTooltip = { focusable: karaokeFocusable, text: document.querySelector('[role="tooltip"]')!.textContent }
+  const karaokeTooltip = { focusable: karaokeFocusable, text: document.querySelector('[role="tooltip"]')!.textContent, described: document.getElementById(karaokeIcon.getAttribute('aria-describedby') ?? '')?.textContent ?? null }
   karaokeIcon.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }))
   const dialogRect = document.querySelector<HTMLElement>('[role="dialog"]')!.getBoundingClientRect()
   const modalCenterError = Math.abs(dialogRect.left + dialogRect.width / 2 - window.innerWidth / 2)

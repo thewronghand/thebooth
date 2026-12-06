@@ -71,6 +71,8 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   const [sourcePosition, setSourcePosition] = useState(() => initialTasteStart(position, duration))
   const [sourcePlaying, setSourcePlaying] = useState(false)
   const [sourceError, setSourceError] = useState<string | null>(null)
+  // 원곡을 읽지 못함(메타데이터 실패). 곡 길이도 모르면 시작 위치를 정할 수 없어 [생성]을 끈다.
+  const [sourceFailed, setSourceFailed] = useState(false)
   const sourceAudio = useRef<HTMLAudioElement | null>(null)
   const sourceScrub = useRef<{ resume: boolean } | null>(null)
   // 사용자가 원곡 위치를 건드리기 전까지는 메타데이터로 곡 길이를 알게 될 때 기본 위치를 다시 잡는다.
@@ -155,7 +157,8 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
 
   const start = Math.floor(sourcePosition)
   const tooLate = songDuration > 0 && start > songDuration - 5
-  const generateAt = segmentOf(start, songDuration)
+  const noStart = sourceFailed && songDuration <= 0
+  const generateAt = noStart ? null : segmentOf(start, songDuration)
   const bar = tasteWindow(start, songDuration)
   const segment = resultStart
   const shown = visible(player)
@@ -198,10 +201,11 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     element.onplay = () => setSourcePlaying(true)
     element.onpause = () => setSourcePlaying(false)
     element.onended = () => setSourcePlaying(false)
+    element.onerror = () => { setSourceFailed(true); setSourcePlaying(false) }
     element.src = api.audioUrl(song.id, 'mix')
     sourceAudio.current = element
     return () => {
-      element.onloadedmetadata = null; element.ontimeupdate = null; element.onplay = null; element.onpause = null; element.onended = null
+      element.onloadedmetadata = null; element.ontimeupdate = null; element.onplay = null; element.onpause = null; element.onended = null; element.onerror = null
       element.pause(); element.removeAttribute('src'); element.load()
       sourceAudio.current = null
     }
@@ -379,10 +383,11 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
           ? <Button size="small" variant="danger" appearance="outlined" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? '취소하는 중…' : '맛보기 취소'}</Button>
           : <Button size="small" aria-label={`여기서부터 ${TASTE_SECONDS}초 맛보기 생성`} disabled={generateAt === null || !usable} onClick={generate}>생성</Button>}
       </div>
-      <p className="text-xs text-slate-500">{tooLate ? '곡 끝에서 5초 이상 앞에서 시작해 주세요.' : `여기서부터 ${TASTE_SECONDS}초: ${formatTime(start)} ~ ${formatTime(songDuration > 0 ? Math.min(songDuration, start + TASTE_SECONDS) : start + TASTE_SECONDS)}`}</p>
+      <p className="text-xs text-slate-500">{noStart ? '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.' : tooLate ? '곡 끝에서 5초 이상 앞에서 시작해 주세요.' : `여기서부터 ${TASTE_SECONDS}초: ${formatTime(start)} ~ ${formatTime(songDuration > 0 ? Math.min(songDuration, start + TASTE_SECONDS) : start + TASTE_SECONDS)}`}</p>
       {sourceError && <p className="text-xs text-rose-700" role="alert">{sourceError}</p>}
     </div>
     <section aria-label="맛보기 결과" className="space-y-2 rounded-lg bg-slate-50 p-3">
+      {segment !== null && <p data-taste-range className="text-xs font-semibold text-slate-600">{`${formatTime(segment)}부터 ${Number(segmentEnd.toFixed(1))}초`}</p>}
       <div className="flex items-center gap-2">
         {player.phase.kind !== 'idle'
           ? <Button size="small" variant="secondary" appearance="outlined" aria-label="맛보기 결과 일시정지" onClick={() => dispatch({ type: 'pause', position: enginePosition() })}>⏸</Button>
@@ -394,10 +399,8 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
         <Radio.Item name="taste-listen" value="mr" checked={ready && shown.listen === 'mr'} disabled={!ready} onChange={() => chooseListen('mr')}>MR</Radio.Item>
         <Radio.Item name="taste-listen" value="vocals" checked={ready && shown.listen === 'vocals'} disabled={!ready} onChange={() => chooseListen('vocals')}>보컬</Radio.Item>
       </Radio.Group></fieldset>
-      {(rowLabel || pendingLabel) && <p className="flex flex-wrap gap-2 text-xs text-slate-600">
-        {rowLabel && <span role="status" aria-label="맛보기 상태">{rowLabel}</span>}
-        {pendingLabel && <span role="status">{pendingLabel}</span>}
-      </p>}
+      {/* 상태 영역은 늘 두고 내용만 바꾼다(새로 생기는 live region은 읽히지 않을 수 있다) */}
+      <p role="status" className="flex flex-wrap gap-2 text-xs text-slate-600">{rowLabel && <span data-taste-status>{rowLabel}</span>}{pendingLabel && <span>{pendingLabel}</span>}</p>
       {row?.status === 'failed' && row.error && <p className="text-xs text-rose-700" role="alert">{row.error}</p>}
       {resultHint && <p className="text-xs text-slate-500">{resultHint}</p>}
       {player.error && <p className="text-xs text-rose-700" role="alert">{player.error}</p>}

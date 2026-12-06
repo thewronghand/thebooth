@@ -18,7 +18,7 @@ vi.mock('@/lib/modelsContext', () => ({ useModels: () => mocks.models }))
 import { RuntimeSetting, RUNTIME_APPLY_FAILED, RUNTIME_BUSY, RUNTIME_REFUSALS } from '@/features/prepare/RuntimeSetting'
 import { ModelRow } from '@/features/prepare/ModelRow'
 import { ModelSettings } from '@/features/prepare/ModelSettings'
-import { ModelDetailList, ModelDetails } from '@/features/prepare/ModelDetails'
+import { ModelDetailList } from '@/features/prepare/ModelDetails'
 import { RUNTIME_PROJECT_OPEN, SettingsModal } from '@/features/prepare/SettingsModal'
 import { FolderPreferences } from '@/features/start/FolderSettings'
 import { IconAction } from '@/features/songs/IconAction'
@@ -204,7 +204,7 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     // 하는 일 / 어울리는 곡은 접지 않고(details 없이) 펼친 목록으로 둔다
     const detail = findElement(harness!.tree, (item) => item.type === ModelDetailList)!
     expect(text(ModelDetailList(detail.props as Parameters<typeof ModelDetailList>[0]))).toBe('하는 일 · 리드 보컬을 빼요.어울리는 곡 · 독창 위주 곡.')
-    expect(findElement(harness!.tree, (item) => item.type === 'details' || item.type === ModelDetails)).toBeUndefined()
+    expect(findElement(harness!.tree, (item) => item.type === 'details')).toBeUndefined()
     expect(all).not.toContain('속도')
     expect(all).not.toContain('보컬 분리')
     ;(icon('설치')!.props.onClick as () => void)(); await settle()

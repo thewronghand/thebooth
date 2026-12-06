@@ -343,6 +343,9 @@ describe('음원 처리(설정) 화면', () => {
     expect(tooltip.props.content).toBe('리드 보컬만 빼고 코러스는 남깁니다')
     const icon = element(tooltip.props.children as ReactNode, (item) => item.props['aria-label'] === '가라오케 모드 설명')
     expect(icon.props.tabIndex).toBe(0)
+    // 포커스 받는 아이콘에서 설명 문구가 읽힌다(aria-describedby → sr-only 문구)
+    const hint = element(parent!.tree, (item) => item.props.id === icon.props['aria-describedby'])
+    expect(hint.props.children).toBe('리드 보컬만 빼고 코러스는 남깁니다'); expect(hint.props.className).toContain('sr-only')
     // 체크하면 가라오케 모델을 고르고 드롭다운을 잠근다
     ;(element(parent!.tree, (item) => item.type === Checkbox.Line).props.onChange as (event: object) => void)({ target: { checked: true } }); await parent!.flush()
     expect(select('make-model').props.value).toBe('melband-roformer-karaoke'); expect(select('make-model').props.disabled).toBe(true)
@@ -372,10 +375,12 @@ describe('음원 처리(설정) 화면', () => {
     expect(onUpdate).toHaveBeenCalledWith({ model_id: 'htdemucs', pitch_extractor: 'rmvpe' }); expect(onMake).toHaveBeenCalledOnce()
   })
 
-  it('RMVPE를 받지 않았으면 항목을 끄고, 목록이 없으면 확인 중으로 끈다', async () => {
+  it('RMVPE를 받지 않았거나 목록에 없거나 목록을 받기 전이면 항목을 끄고 구분해 보인다', async () => {
     await mount([...full.filter((item) => item.id !== 'rmvpe'), { ...model('rmvpe'), purpose: 'pitch-extraction', size: 181_000_000, installed: false }])
     expect((select('make-extractor').props.options as Array<Record<string, unknown>>)[1]).toMatchObject({ label: 'RMVPE (미설치)', disabled: true })
     parent!.unmount(); await mount(full.filter((item) => item.id !== 'rmvpe'))
+    expect((select('make-extractor').props.options as Array<Record<string, unknown>>)[1]).toMatchObject({ label: 'RMVPE (목록에 없음)', disabled: true })
+    parent!.unmount(); parent = new HookHarness(() => MakeModal({ api, song: current, models: null, modelsError, visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard })); await parent.flush()
     expect((select('make-extractor').props.options as Array<Record<string, unknown>>)[1]).toMatchObject({ label: 'RMVPE (목록 확인 중)', disabled: true })
   })
 

@@ -66,7 +66,7 @@ class FakeAudio {
   static all: FakeAudio[] = []
   preload = ''; src = ''; duration = 0; currentTime = 0; paused = true
   onloadedmetadata: (() => void) | null = null; ontimeupdate: (() => void) | null = null
-  onplay: (() => void) | null = null; onpause: (() => void) | null = null; onended: (() => void) | null = null
+  onplay: (() => void) | null = null; onpause: (() => void) | null = null; onended: (() => void) | null = null; onerror: (() => void) | null = null
   play = vi.fn(async () => { this.paused = false; this.onplay?.() })
   pause = vi.fn(() => { if (!this.paused) { this.paused = true; this.onpause?.() } })
   constructor() { FakeAudio.all.push(this) }
@@ -94,7 +94,9 @@ const seek = (label: string) => element((item) => item.type === SeekBar && item.
 const generateButton = () => named(`여기서부터 20초 맛보기 생성`)
 const settle = async () => { for (let i = 0; i < 6; i += 1) await harness!.flush() }
 const click = async (item: Element) => { await (item.props.onClick as () => unknown)(); await settle() }
-const status = () => findElement(harness!.tree, (item) => item.props['aria-label'] === '맛보기 상태')?.props.children
+const status = () => findElement(harness!.tree, (item) => item.props['data-taste-status'] === true)?.props.children
+const statusRegion = () => findElement(harness!.tree, (item) => item.props.role === 'status')
+const range = () => findElement(harness!.tree, (item) => item.props['data-taste-range'] === true)?.props.children
 const audio = () => FakeAudio.all.at(-1)!
 const bar = () => element((item) => item.props['data-taste-window'] === true).props.style as { left: string; width: string }
 async function moveSource(time: number) {
@@ -403,4 +405,40 @@ it('재생 위치가 있고 곡 길이를 메타데이터로 알게 되면 기�
   await moveSource(50)
   audio().duration = 100; audio().onloadedmetadata?.(); await settle()
   expect(seek('원곡 재생 위치').props.position).toBe(50)
+})
+
+it('상태 영역(role=status)은 처음부터 있고 내용만 바뀐다', async () => {
+  api.startTaste.mockResolvedValue({ taste_id: 'a1', job_id: 'job-s' })
+  await mount()
+  expect(statusRegion()).toBeDefined(); expect(status()).toBeUndefined()
+  await click(generateButton())
+  expect(statusRegion()).toBeDefined(); expect(status()).toBe('진행 중')
+})
+
+it('결과 플레이어에 결과 구간을 보이고, [생성] 뒤 원곡을 옮겨도 그대로다', async () => {
+  api.startTaste.mockResolvedValue({ taste_id: 'a1', job_id: null }); results = [result('a1', 'htdemucs', 62)]
+  await mount()
+  expect(range()).toBeUndefined()
+  await moveSource(62.4)
+  await click(generateButton())
+  expect(range()).toBe('1:02.00부터 20초')
+  await moveSource(150)
+  expect(range()).toBe('1:02.00부터 20초')
+  // 곡 끝에 가까우면 남은 길이만큼
+  harness!.unmount(); api.startTaste.mockResolvedValue({ taste_id: 'b1', job_id: null })
+  await mount({ position: 0, duration: 100 })
+  await moveSource(88)
+  await click(generateButton())
+  expect(range()).toBe('1:28.00부터 12초')
+})
+
+it('원곡을 읽지 못하고 곡 길이도 모르면 [생성]을 끄고 안내한다(길이를 알면 그대로 둔다)', async () => {
+  await mount({ duration: 0 })
+  expect(generateButton().props.disabled).toBe(false)
+  audio().onerror?.(); await settle()
+  expect(generateButton().props.disabled).toBe(true)
+  expect(findElement(harness!.tree, (item) => item.props.children === '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.')).toBeDefined()
+  harness!.unmount(); await mount()
+  audio().onerror?.(); await settle()
+  expect(generateButton().props.disabled).toBe(false)
 })
