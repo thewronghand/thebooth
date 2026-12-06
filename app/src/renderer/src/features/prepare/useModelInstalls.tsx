@@ -5,6 +5,7 @@ import { useJobRestart, useJobs } from '@/hooks/useJobs'
 import { errorMessage, type Api, type JobSnapshot, type Model } from '@/lib/api'
 import { isTerminal } from '@/lib/jobEvents'
 import { JOB_NOT_FOUND_MESSAGE } from '@/lib/jobStream'
+import type { RefreshResult } from '@/lib/modelsContext'
 
 /** 모델 받기 작업 표(모델 목록 컨텍스트)와 목록 새로 고침. 환경 설정 모델 목록과 같은 표를 쓴다. */
 export interface ModelPullBinding {
@@ -12,7 +13,8 @@ export interface ModelPullBinding {
   onJob: (modelId: string, jobId: string) => void
   /** 표에서 그 작업을 지운다(처리 엔진이 기록을 잃은 옛 작업). */
   onForget: (modelId: string, jobId: string) => void
-  refresh: () => Promise<boolean>
+  /** 더 새 읽기에 밀리면 그 결과를 따른다. 'stale'은 다시 연결 등으로 버려진 경우. */
+  refresh: () => Promise<RefreshResult>
 }
 
 export interface ModelInstalls {
@@ -58,6 +60,8 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
   const watched = useRef(new Set<string>())
   const handled = useRef(new Set<string>())
   const reported = useRef(new Set<string>())
+  // 받기 요청을 보낸 모델. 상태(requesting)는 다음 렌더에야 보이므로 빠른 두 번 클릭은 이 ref로 막는다.
+  const pulling = useRef(new Set<string>())
   const states = useJobs(Object.values(jobs))
   const restart = useJobRestart()
 
@@ -71,7 +75,8 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
   }
 
   useEffect(() => {
-    // 끝난 작업이 여럿이어도(창을 열 때 등) 목록은 한 번만 다시 읽는다.
+    // 같은 렌더에 끝난 것으로 보인 작업들(창을 열 때 등)은 목록을 한 번만 다시 읽는다. 다른 렌더에 끝난 작업은 따로 읽지만,
+    // 앞선 읽기가 뒤 읽기에 밀리면 뒤 읽기 결과를 따르므로(modelsContext refresh) 확인 결과가 어긋나지 않는다.
     const done: Array<{ jobId: string; modelId: string; seen: boolean }> = []
     let reread = false
     for (const [modelId, jobId] of Object.entries(jobs)) {
@@ -95,8 +100,10 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
       else announce(`${modelId} 받기를 취소했어요`)
     }
     if (!done.length && !reread) return
-    void refresh().then((refreshed) => {
-      if (!done.length) return
+    void refresh().then((result) => {
+      // 버려진 읽기(처리 엔진 다시 연결)는 판정하지 않는다. 다시 연결하면 받기 작업 표도 비워진다.
+      if (!done.length || result === 'stale') return
+      const refreshed = result === 'ok'
       setChecked((previous) => {
         const next = { ...previous }
         for (const item of done) next[item.jobId] = { modelId: item.modelId, refreshed, seen: item.seen }
@@ -132,7 +139,8 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
   }
 
   async function install(modelId: string): Promise<void> {
-    if (phaseOf(modelId).phase !== 'idle') return
+    if (phaseOf(modelId).phase !== 'idle' || pulling.current.has(modelId)) return
+    pulling.current.add(modelId)
     setError(null)
     setRequesting((previous) => new Set(previous).add(modelId))
     try {
@@ -148,6 +156,7 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
     } catch (reason) {
       setError(`${modelId}: ${errorMessage(reason, '모델을 받을 수 없습니다.')}`)
     } finally {
+      pulling.current.delete(modelId)
       setRequesting((previous) => { const next = new Set(previous); next.delete(modelId); return next })
     }
   }

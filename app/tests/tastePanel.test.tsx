@@ -469,7 +469,9 @@ it('메타데이터를 읽은 뒤의 원곡 오류는 ▶를 끄지 않고, 다�
   audio().duration = 300; audio().onloadedmetadata?.(); await settle()
   await click(named('원곡 재생'))
   expect(named('원곡 일시정지')).toBeDefined()
-  audio().error = { code: 2 }; audio().paused = true; audio().onerror?.(); await settle()
+  // 실제 Chromium(uiRender 실측)은 재생 중 연결이 깨지면 pause 이벤트 없이 paused=false인 채 error(code 2)만 낸다
+  audio().error = { code: 2 }; audio().onerror?.(); await settle()
+  expect(audio().pause).not.toHaveBeenCalled()
   expect(named('원곡 재생').props.disabled).toBe(false)
   expect(findElement(harness!.tree, (item) => item.props.role === 'alert' && item.props.children === '원곡을 재생하지 못했습니다.')).toBeDefined()
   audio().load.mockClear(); audio().play.mockClear()

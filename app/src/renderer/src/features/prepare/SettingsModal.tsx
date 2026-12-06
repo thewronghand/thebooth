@@ -27,13 +27,13 @@ export function SettingsModal({ open, onClose, runtime, sidecar, projectOpen }: 
   const baseUrl = sidecar.status === 'ready' ? sidecar.baseUrl : null
   const token = sidecar.status === 'ready' ? sidecar.token : null
   const api = useMemo(() => baseUrl && token ? createApi({ baseUrl, token }) : null, [baseUrl, token])
-  const { pullJobs, setPullJob } = useModels()
+  const { pullJobs, setPullJob, forgetPullJob } = useModels()
   return <Modal isOpen={open} onClose={onClose} title="환경 설정" widthPx={720}>
     <div className="space-y-8 px-5 pb-6">
       <RuntimeSetting state={runtime} api={api} blockedReason={projectOpen ? RUNTIME_PROJECT_OPEN : null} />
       {api ? <>
         <FolderPreferences api={api} />
-        <ModelSettings api={api} jobs={pullJobs} onJob={setPullJob} />
+        <ModelSettings api={api} jobs={pullJobs} onJob={setPullJob} onForget={forgetPullJob} />
       </> : <p className="text-sm text-slate-500" role="status">처리 엔진이 준비되면 폴더와 모델을 확인할 수 있습니다.</p>}
     </div>
   </Modal>

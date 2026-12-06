@@ -211,6 +211,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     element.onended = () => { sourceRequested.current = false; setSourcePlaying(false) }
     element.onerror = () => {
       // 메타데이터를 읽은 뒤의 오류는 재생 중이거나 재생을 요청한 뒤에만 알린다(가만히 있을 때 난 오류로 경고를 띄우지 않는다).
+      // 실측(Electron Chromium, uiRender): 재생 중 연결이 깨지면 pause 없이 paused=false인 채 error만 온다 — pause에서 요청 표시를 풀어도 이 경고를 놓치지 않는다.
       const wanted = sourceRequested.current || !element.paused
       sourceRequested.current = false
       setSourcePlaying(false)

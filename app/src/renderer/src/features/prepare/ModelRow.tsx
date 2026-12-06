@@ -4,7 +4,11 @@ import { Spinner } from '@/components/Spinner'
 import { useConfirm } from '@/components/useConfirm'
 import { IconAction } from '@/features/songs/IconAction'
 import { useJob } from '@/hooks/useJob'
+import { useJobRestart } from '@/hooks/useJobs'
 import { errorMessage, type Api, type Model } from '@/lib/api'
+import { isTerminal } from '@/lib/jobEvents'
+import { JOB_NOT_FOUND_MESSAGE } from '@/lib/jobStream'
+import type { RefreshResult } from '@/lib/modelsContext'
 import { canPullModel, downloadProgressLabel, formatSize, licenseLabel, licenseLink, modelDisplayState } from './modelDisplay'
 import { ModelDetailList } from './ModelDetails'
 
@@ -13,7 +17,9 @@ interface Props {
   api: Api
   jobId?: string
   onJob: (modelId: string, jobId: string) => void
-  onCompleted: () => Promise<boolean>
+  /** 표에서 그 작업을 지운다(처리 엔진이 기록을 잃은 옛 작업). */
+  onForget: (modelId: string, jobId: string) => void
+  onCompleted: () => Promise<RefreshResult>
   revision: number
 }
 
@@ -21,13 +27,18 @@ interface Props {
  * 환경 설정 모델 목록의 한 줄. 오른쪽 버튼 묶음은 [용량] + 설치(+) 또는 재설치·삭제, 받는 중이면 진행률과 취소.
  * 설명(하는 일 / 어울리는 곡)은 펼친 채로, 라이선스는 "License – MIT"와 브라우저로 여는 링크 버튼.
  */
-export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Props) {
+export function ModelRow({ model, api, jobId, onJob, onForget, onCompleted, revision }: Props) {
   const job = useJob(jobId ?? null)
   const [requesting, setRequesting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [cancelForId, setCancelForId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const refreshedJob = useRef<string | null>(null)
+  // 받기 요청을 보냈다. 상태(requesting)는 다음 렌더에야 보이므로 빠른 두 번 클릭은 이 ref로 막는다.
+  const pulling = useRef(false)
+  // 이 줄에서 진행 중인 모습을 봤거나 이 줄에서 시작한 작업. 본 적 없는 작업의 기록이 없으면(404) 옛 작업이라 표에서 지운다.
+  const watched = useRef(new Set<string>())
+  const restart = useJobRestart()
   const [verification, setVerification] = useState<{ jobId: string; revision: number } | null>(null)
   const { confirm, dialog } = useConfirm()
   const status = modelDisplayState(model, jobId, job, requesting)
@@ -38,22 +49,36 @@ export function ModelRow({ model, api, jobId, onJob, onCompleted, revision }: Pr
     if (jobId && finished && refreshedJob.current !== jobId) {
       refreshedJob.current = jobId
       // 재설치는 받기 전에 파일을 지우므로 실패·취소로 끝나도 설치 상태를 다시 읽는다.
-      if (snapshot?.status === 'done') void onCompleted().then((ok) => setVerification({ jobId, revision: ok ? -1 : revision }))
+      if (snapshot?.status === 'done') void onCompleted().then((result) => setVerification({ jobId, revision: result === 'ok' ? -1 : revision }))
       else void onCompleted()
     }
   }, [jobId, snapshot?.status, onCompleted, revision])
 
+  useEffect(() => {
+    if (!jobId) return
+    if (snapshot && !isTerminal(snapshot.status) && !job.error) watched.current.add(jobId)
+    // 처리 엔진이 기록을 잃은 옛 작업은 "작업 기록을 찾을 수 없습니다." 줄을 남기지 않고 표에서 지운다(만들기 창과 같은 정리).
+    else if (job.error === JOB_NOT_FOUND_MESSAGE && !watched.current.has(jobId)) onForget(model.id, jobId)
+  }, [jobId, snapshot, job.error, onForget, model.id])
+
   async function pull(force: boolean): Promise<void> {
+    if (pulling.current) return
+    pulling.current = true
     setActionError(null)
     setRequesting(true)
     try {
       const result = await api.pullModel(model.id, force ? { force: true } : {})
+      // 진행 연결이 끊긴 뒤 다시 누르면 서버는 아직 받는 중인 같은 작업을 돌려준다. 그 연결을 다시 열어 처음부터 지켜본다(만들기 창과 같음).
+      if (refreshedJob.current === result.job_id) refreshedJob.current = null
+      watched.current.add(result.job_id)
+      restart(result.job_id)
       onJob(model.id, result.job_id)
     } catch (error) {
       setActionError(errorMessage(error, force ? '모델을 다시 설치할 수 없습니다.' : '모델을 받을 수 없습니다.'))
       // 재설치는 받기 전에 파일을 지우므로 일부만 지운 채 실패했을 수 있다 — 설치 상태를 다시 읽는다.
       if (force) void onCompleted()
     } finally {
+      pulling.current = false
       setRequesting(false)
     }
   }

@@ -2,11 +2,17 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createApi, errorMessage, type Model } from './api'
 import { useSidecar } from './sidecarContext'
 
+/**
+ * 목록 다시 읽기 결과. 더 새 읽기에 밀린 요청은 그 새 읽기의 결과를 따른다(밀렸다고 실패로 보지 않는다).
+ * 'stale'은 이어 받을 새 읽기 없이 버려진 경우(처리 엔진 다시 연결·언마운트)뿐이다.
+ */
+export type RefreshResult = 'ok' | 'failed' | 'stale'
+
 interface ModelsState {
   models: Model[] | null
   error: string | null
   revision: number
-  refresh: () => Promise<boolean>
+  refresh: () => Promise<RefreshResult>
   /**
    * 모델 id → 마지막 받기 작업 id. 환경 설정 모델 목록과 만들기 창 드롭다운이 같은 표를 써서
    * 한쪽에서 시작한 받기를 다른 쪽도 이어 보인다. 처리 엔진에 다시 연결하면 비운다.
@@ -18,7 +24,7 @@ interface ModelsState {
 }
 
 const noPullJobs: Record<string, string> = {}
-const ModelsContext = createContext<ModelsState>({ models: null, error: null, revision: 0, refresh: async () => false, pullJobs: noPullJobs, setPullJob: () => {}, forgetPullJob: () => {} })
+const ModelsContext = createContext<ModelsState>({ models: null, error: null, revision: 0, refresh: async () => 'failed', pullJobs: noPullJobs, setPullJob: () => {}, forgetPullJob: () => {} })
 
 export function ModelsProvider({ children }: { children: ReactNode }) {
   const sidecar = useSidecar()
@@ -28,6 +34,8 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
   const api = useMemo(() => baseUrl && token ? createApi({ baseUrl, token }) : null, [baseUrl, token])
   const [state, setState] = useState<{ key: string; models: Model[] | null; error: string | null; revision: number } | null>(null)
   const latestRequest = useRef(0)
+  // 가장 최근 읽기. 같은 연결에서 밀린 요청이 이 결과를 따른다.
+  const latestRead = useRef<{ request: number; key: string; result: Promise<RefreshResult> } | null>(null)
   const [pulls, setPulls] = useState<{ key: string; jobs: Record<string, string> } | null>(null)
   // 다시 연결(key 바뀜) 전에 만든 콜백이 늦게 불려도 새 연결의 표를 옛 key로 덮지 않게, 갱신 시점의 key와 비교한다.
   const latestKey = useRef(key)
@@ -46,19 +54,28 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
     })
   }, [key])
 
-  const refresh = useCallback(async (): Promise<boolean> => {
-    if (!api || !key) return false
+  const refresh = useCallback((): Promise<RefreshResult> => {
+    if (!api || !key) return Promise.resolve('failed')
     const request = ++latestRequest.current
-    try {
-      const models = await api.listModels()
-      if (request !== latestRequest.current) return false
-      setState((previous) => ({ key, models, error: null, revision: previous?.key === key ? previous.revision + 1 : 1 }))
-      return true
-    } catch (error) {
-      if (request !== latestRequest.current) return false
-      setState((previous) => ({ key, models: previous?.key === key ? previous.models : null, revision: previous?.key === key ? previous.revision : 0, error: errorMessage(error, '모델 목록을 불러올 수 없습니다.') }))
-      return false
+    // 같은 연결의 더 새 읽기가 있으면 그 결과를 따른다. 그런 읽기 없이 밀렸으면(다시 연결·언마운트) 버려진 것이다.
+    const follow = (): Promise<RefreshResult> => {
+      const latest = latestRead.current
+      return latest && latest.key === key && latest.request === latestRequest.current && latest.request !== request ? latest.result : Promise.resolve('stale')
     }
+    const result = (async (): Promise<RefreshResult> => {
+      try {
+        const models = await api.listModels()
+        if (request !== latestRequest.current) return follow()
+        setState((previous) => ({ key, models, error: null, revision: previous?.key === key ? previous.revision + 1 : 1 }))
+        return 'ok'
+      } catch (error) {
+        if (request !== latestRequest.current) return follow()
+        setState((previous) => ({ key, models: previous?.key === key ? previous.models : null, revision: previous?.key === key ? previous.revision : 0, error: errorMessage(error, '모델 목록을 불러올 수 없습니다.') }))
+        return 'failed'
+      }
+    })()
+    latestRead.current = { request, key, result }
+    return result
   }, [api, key])
 
   useEffect(() => {

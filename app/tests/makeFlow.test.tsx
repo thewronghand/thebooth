@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Checkbox, Modal, Select, Stepper, Textarea, Tooltip } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import type { Api, JobSnapshot, Model, Song } from '@/lib/api'
+import type { RefreshResult } from '@/lib/modelsContext'
 import { findElement, HookHarness, type Element } from './hookHarness'
 import { snapshot } from './fixtures'
 
@@ -50,7 +51,7 @@ async function mount(models: Model[] = [model('htdemucs'), { ...model('other'), 
 }
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('window', { setTimeout, clearTimeout })
-  pullJobs = {}; refreshModels = vi.fn(async () => true); pulls.states.clear(); pulls.cache = null; pulls.restarted = []; forgotten = []
+  pullJobs = {}; refreshModels = vi.fn(async (): Promise<RefreshResult> => 'ok'); pulls.states.clear(); pulls.cache = null; pulls.restarted = []; forgotten = []
   current = song; job = null; mandatory = true; modelsError = null; registerLeaveGuard = undefined; onCancel = vi.fn(); pending = false; onFinished = vi.fn(); onBack = vi.fn(); onClose = vi.fn()
   onUpdate = vi.fn(async () => song); onMake = vi.fn(async () => true)
   api = { getLyricsEditor: async () => ({ text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] }), parseLyrics: async (text: string) => ({ blocks: text ? [{ number: 1, original: text, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null }] : [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }), saveLyricsEditor: vi.fn(async () => ({ ...song, has_lyrics: true })) } as unknown as Api
@@ -474,7 +475,7 @@ describe('음원 처리(설정) 화면', () => {
       // 진행률은 항목 안에만, live region에는 넣지 않는다
       expect(live()).toBe('melband-roformer 받는 중')
       let finishRefresh!: () => void
-      refreshModels.mockImplementation(() => new Promise<boolean>((done) => { finishRefresh = () => { models = withRoformer({ installed: true }); done(true) } }))
+      refreshModels.mockImplementation(() => new Promise<RefreshResult>((done) => { finishRefresh = () => { models = withRoformer({ installed: true }); done('ok') } }))
       pullJob('pull-1', { status: 'done' }); await parent.flush()
       expect(refreshModels).toHaveBeenCalledOnce()
       expect(option('make-model', 'melband-roformer').status).toBe('확인 중')
@@ -526,7 +527,7 @@ describe('음원 처리(설정) 화면', () => {
       expect(option('make-model', 'melband-roformer')).toMatchObject({ status: '준비 중' })
       pullJob('pull-7', { status: 'running', stage: 'download', progress: 0.6 }); await parent.flush()
       expect(option('make-model', 'melband-roformer').status).toBe('60%')
-      refreshModels.mockImplementation(async () => { models = withRoformer({ installed: true }); return true })
+      refreshModels.mockImplementation(async (): Promise<RefreshResult> => { models = withRoformer({ installed: true }); return 'ok' })
       pullJob('pull-7', { status: 'done' }); await parent.flush()
       expect(refreshModels.mock.calls.length).toBe(refreshes + 1)
       await parent.flush(); parent.rerender(); await announced()
@@ -547,12 +548,32 @@ describe('음원 처리(설정) 화면', () => {
       expect(option('make-model', 'melband-roformer').action).toBeDefined()
       // 목록 다시 읽기 실패
       ;(api.pullModel as ReturnType<typeof vi.fn>).mockResolvedValue({ job_id: 'pull-9' })
-      refreshModels.mockResolvedValue(false)
+      refreshModels.mockResolvedValue('failed')
       option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()
       expect(alert()).toBeUndefined()
       pullJob('pull-9', { status: 'running' }); await parent!.flush()
       pullJob('pull-9', { status: 'done' }); await announced(); await announced()
       expect(alert()).toBe('melband-roformer: 받기는 끝났지만 모델 목록을 다시 읽지 못해 설치를 확인하지 못했습니다.')
+      expect(live()).not.toBe('melband-roformer 설치를 마쳤어요')
+    })
+
+    it('+를 같은 순간에 두 번 눌러도(다시 그리기 전) 받기 요청은 한 번이다', async () => {
+      api = { ...api, pullModel: vi.fn(async () => ({ job_id: 'pull-d' })) } as unknown as Api
+      await mount(withRoformer())
+      const install = option('make-model', 'melband-roformer').action!.onAction
+      install(); install(); await parent!.flush(); await parent!.flush()
+      expect(api.pullModel).toHaveBeenCalledOnce()
+    })
+
+    it('목록 다시 읽기가 버려졌으면(stale, 처리 엔진 다시 연결) 실패로 안내하지 않는다', async () => {
+      api = { ...api, pullModel: vi.fn(async () => ({ job_id: 'pull-s' })) } as unknown as Api
+      refreshModels.mockResolvedValue('stale')
+      await mount(withRoformer())
+      option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()
+      pullJob('pull-s', { status: 'running' }); await parent!.flush()
+      pullJob('pull-s', { status: 'done' }); await announced(); await announced()
+      expect(refreshModels).toHaveBeenCalled()
+      expect(alert()).toBeUndefined()
       expect(live()).not.toBe('melband-roformer 설치를 마쳤어요')
     })
 
