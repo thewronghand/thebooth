@@ -246,3 +246,17 @@ describe('탐색(seek)', () => {
     expect(out.state.phase).toEqual(playing.phase)
   })
 })
+
+describe('유효 결과가 모두 빠질 때', () => {
+  it('원곡을 듣는 중이거나 받는 중이어도 멈춘다(MR·보컬과 같게)', () => {
+    const playing = run(base(), { type: 'choose', listen: 'source', position: 0 }, { type: 'play' }, { type: 'loaded', key: SRC, gain: 1, position: 0 }).state
+    expect(playing.phase.kind).toBe('playing')
+    const out = run(playing, { type: 'resultsChanged', valid: [], position: 3 })
+    expect(out.state.phase.kind).toBe('idle'); expect(out.state.position).toBe(3)
+    expect(out.effects).toContainEqual({ type: 'stop' })
+    const loading = run(base(), { type: 'choose', listen: 'source', position: 0 }, { type: 'play' }).state
+    expect(run(loading, { type: 'resultsChanged', valid: [], position: 0 }).state.phase.kind).toBe('idle')
+    // 하나라도 남으면 원곡은 그대로
+    expect(run(playing, { type: 'resultsChanged', valid: [B], position: 3 }).state.phase).toMatchObject({ kind: 'playing', sel: { listen: 'source', tasteId: 'b2' } })
+  })
+})

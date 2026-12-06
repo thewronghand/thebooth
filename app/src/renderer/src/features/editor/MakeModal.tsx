@@ -219,8 +219,9 @@ export function MakeModal({ api, song, models, modelsError, visible, mandatory, 
             <div className="flex items-center gap-1.5 text-sm">
               <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.modelId === karaoke} onChange={(event) => { if (event.target.checked) setPreviousModel(form.modelId); setForm((current) => ({ ...current, modelId: event.target.checked ? karaoke : previousModel })) }} />가라오케 모드</label>
               <Tooltip content={KARAOKE_HINT}><span role="img" tabIndex={0} aria-label="가라오케 모드 설명" aria-describedby={karaokeHintId} className="inline-flex rounded-full text-slate-500 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"><Info size={16} aria-hidden="true" /></span></Tooltip>
-              {/* 툴팁의 aria-describedby는 바깥 wrapper에 붙어 포커스 요소에서 읽히지 않으므로 같은 문구를 직접 잇는다 */}
-              <span id={karaokeHintId} className="sr-only">{KARAOKE_HINT}</span>
+              {/* 툴팁의 aria-describedby는 바깥 wrapper에 붙어 포커스 요소에서 읽히지 않으므로 같은 문구를 직접 잇는다.
+                  hidden이라 가상 커서로 따로 읽히지 않고, aria-describedby는 hidden 요소도 참조할 수 있다 */}
+              <span id={karaokeHintId} hidden>{KARAOKE_HINT}</span>
             </div>
           </section>
           <section aria-labelledby="make-pitch" className="space-y-3">

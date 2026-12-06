@@ -239,6 +239,8 @@ export function reduce(state: PlayerState, event: PlayerEvent): { state: PlayerS
       let next: PlayerState = { ...state, valid: event.valid }
       const effects: PlayerEffect[] = []
       const fit = (sel: Selection): Selection | null => {
+        // 이 구간의 유효 결과가 하나도 없으면 원곡 듣기도 멈춘다(결과 플레이어가 꺼지므로 MR·보컬과 같게).
+        if (next.valid.length === 0) return null
         if (sel.listen === 'source') return isValid(next, sel.tasteId) ? sel : { listen: 'source', tasteId: fallback(next) }
         return isValid(next, sel.tasteId) ? sel : null
       }

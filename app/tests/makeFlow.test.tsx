@@ -345,7 +345,7 @@ describe('음원 처리(설정) 화면', () => {
     expect(icon.props.tabIndex).toBe(0)
     // 포커스 받는 아이콘에서 설명 문구가 읽힌다(aria-describedby → sr-only 문구)
     const hint = element(parent!.tree, (item) => item.props.id === icon.props['aria-describedby'])
-    expect(hint.props.children).toBe('리드 보컬만 빼고 코러스는 남깁니다'); expect(hint.props.className).toContain('sr-only')
+    expect(hint.props.children).toBe('리드 보컬만 빼고 코러스는 남깁니다'); expect(hint.props.hidden).toBe(true)
     // 체크하면 가라오케 모델을 고르고 드롭다운을 잠근다
     ;(element(parent!.tree, (item) => item.type === Checkbox.Line).props.onChange as (event: object) => void)({ target: { checked: true } }); await parent!.flush()
     expect(select('make-model').props.value).toBe('melband-roformer-karaoke'); expect(select('make-model').props.disabled).toBe(true)

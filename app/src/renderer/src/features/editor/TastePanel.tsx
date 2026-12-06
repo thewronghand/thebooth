@@ -361,7 +361,10 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   function chooseListen(listen: TasteListen): void { dispatch({ type: 'choose', listen, position: enginePosition() }) }
   const pendingLabel = waiting && `${listenLabel[waiting.listen]} 불러오는 중…`
   const resultPosition = resultDrag ?? (playing ? playhead : player.position)
-  const rowLabel = row && (row.status === 'waiting' ? '대기' : row.status === 'running' ? `진행 ${row.progress === null ? '중' : `${Math.round(row.progress * 100)}%`}` : row.status === 'done' ? '완료' : row.status === 'cancelled' ? '취소됨' : '실패')
+  // 상태(role=status)에는 단계 변화만 둔다. 진행률은 자주 바뀌어 낭독이 잦으므로 status 밖에 시각 표시만 한다.
+  const rowLabel = row && (row.status === 'waiting' ? '대기' : row.status === 'running' ? '진행 중' : row.status === 'done' ? '완료' : row.status === 'cancelled' ? '취소됨' : '실패')
+  const progressLabel = row?.status === 'running' && row.progress !== null ? `${Math.round(row.progress * 100)}%` : null
+  const statusEmpty = !rowLabel && !pendingLabel && !progressLabel
   const resultHint = ready ? null : resultStart === null ? '[생성]을 누르면 만든 결과를 여기서 들을 수 있어요.' : working ? '맛보기를 만드는 중이에요.' : '이 구간을 지금 고른 모델로 만든 결과가 없어요.'
 
   return <section aria-labelledby="make-taste" className="space-y-3 text-sm">
@@ -370,7 +373,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
       <div className="flex items-center gap-2">
         {sourcePlaying
           ? <Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 일시정지" onClick={() => sourceAudio.current?.pause()}>⏸</Button>
-          : <Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 재생" onClick={playSource}>▶</Button>}
+          : <Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 재생" disabled={sourceFailed} onClick={playSource}>▶</Button>}
         <div className="min-w-32 flex-1">
           {/* 재생 위치 점(슬라이더 thumb 16px의 가운데) 위에 "여기서부터 20초" 바 */}
           <div className="relative mx-2 h-1.5" aria-hidden="true">
@@ -384,6 +387,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
           : <Button size="small" aria-label={`여기서부터 ${TASTE_SECONDS}초 맛보기 생성`} disabled={generateAt === null || !usable} onClick={generate}>생성</Button>}
       </div>
       <p className="text-xs text-slate-500">{noStart ? '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.' : tooLate ? '곡 끝에서 5초 이상 앞에서 시작해 주세요.' : `여기서부터 ${TASTE_SECONDS}초: ${formatTime(start)} ~ ${formatTime(songDuration > 0 ? Math.min(songDuration, start + TASTE_SECONDS) : start + TASTE_SECONDS)}`}</p>
+      {sourceFailed && !noStart && <p className="text-xs text-rose-700">원곡을 읽지 못해 원곡을 들을 수 없어요. 맛보기 생성은 할 수 있어요.</p>}
       {sourceError && <p className="text-xs text-rose-700" role="alert">{sourceError}</p>}
     </div>
     <section aria-label="맛보기 결과" className="space-y-2 rounded-lg bg-slate-50 p-3">
@@ -396,16 +400,19 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
         <span className="shrink-0 tabular-nums text-slate-600" aria-label="맛보기 결과 재생 시간">{formatTime(resultPosition)} / {formatTime(segmentEnd)}</span>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-      <fieldset><legend className="sr-only">들을 소리</legend><Radio.Group className="flex flex-wrap gap-3">
-        <Radio.Item name="taste-listen" value="mr" checked={ready && shown.listen === 'mr'} disabled={!ready} onChange={() => chooseListen('mr')}>MR</Radio.Item>
-        <Radio.Item name="taste-listen" value="vocals" checked={ready && shown.listen === 'vocals'} disabled={!ready} onChange={() => chooseListen('vocals')}>보컬</Radio.Item>
-        <Radio.Item name="taste-listen" value="source" checked={ready && shown.listen === 'source'} disabled={!ready} onChange={() => chooseListen('source')}>원곡</Radio.Item>
-      </Radio.Group></fieldset>
+        <fieldset><legend className="sr-only">들을 소리</legend><Radio.Group className="flex flex-wrap gap-3">
+          <Radio.Item name="taste-listen" value="mr" checked={ready && shown.listen === 'mr'} disabled={!ready} onChange={() => chooseListen('mr')}>MR</Radio.Item>
+          <Radio.Item name="taste-listen" value="vocals" checked={ready && shown.listen === 'vocals'} disabled={!ready} onChange={() => chooseListen('vocals')}>보컬</Radio.Item>
+          <Radio.Item name="taste-listen" value="source" checked={ready && shown.listen === 'source'} disabled={!ready} onChange={() => chooseListen('source')}>원곡</Radio.Item>
+        </Radio.Group></fieldset>
         {/* 반복은 지금 소스의 loop만 바꾼다(다시 시작하지 않음). 원곡도 같은 구간·같은 감쇠로 비교한다 */}
         <Button size="small" variant="secondary" appearance={player.loop ? 'filled' : 'outlined'} aria-label="맛보기 반복" aria-pressed={player.loop} disabled={!ready} onClick={() => dispatch({ type: 'toggleLoop' })}>반복 {player.loop ? '켬' : '끔'}</Button>
       </div>
-      {/* 상태 영역은 늘 두고 내용만 바꾼다(새로 생기는 live region은 읽히지 않을 수 있다) */}
-      <p role="status" className="flex flex-wrap gap-2 text-xs text-slate-600">{rowLabel && <span data-taste-status>{rowLabel}</span>}{pendingLabel && <span>{pendingLabel}</span>}</p>
+      {/* 상태 영역은 늘 두고 내용만 바꾼다(새로 생기는 live region은 읽히지 않을 수 있다). 비었을 때는 여백도 없앤다 */}
+      <div data-taste-status-row className={`flex flex-wrap gap-2 text-xs text-slate-600${statusEmpty ? ' m-0' : ''}`}>
+        <p role="status" className="flex flex-wrap gap-2">{rowLabel && <span data-taste-status>{rowLabel}</span>}{pendingLabel && <span>{pendingLabel}</span>}</p>
+        {progressLabel && <span aria-hidden="true" data-taste-progress className="tabular-nums">{progressLabel}</span>}
+      </div>
       {row?.status === 'failed' && row.error && <p className="text-xs text-rose-700" role="alert">{row.error}</p>}
       {resultHint && <p className="text-xs text-slate-500">{resultHint}</p>}
       {player.error && <p className="text-xs text-rose-700" role="alert">{player.error}</p>}

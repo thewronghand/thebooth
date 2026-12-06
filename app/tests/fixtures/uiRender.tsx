@@ -62,13 +62,16 @@ async function run() {
   const tasteBar = dialogElement.querySelector<HTMLElement>('[data-taste-window]')!.getBoundingClientRect()
   const thumbCenter = slider.left + 8 + (slider.width - 16) * 0.1
   const tasteBarError = { left: Math.abs(tasteBar.left - thumbCenter), width: Math.abs(tasteBar.width - (slider.width - 16) * (20 / 300)), above: tasteBar.bottom <= slider.top + 1 }
+  // 빈 상태 줄은 live region을 두되 높이·여백이 없다(space-y-2 여백을 m-0이 이긴다)
+  const statusRow = dialogElement.querySelector<HTMLElement>('[data-taste-status-row]')!
+  const emptyStatus = { height: statusRow.getBoundingClientRect().height, margin: getComputedStyle(statusRow).marginBottom, live: Boolean(statusRow.querySelector('[role="status"]')) }
   // 가라오케 설명 아이콘은 탭으로 닿고(키보드 포커스로 여는 건 floating-ui useFocus), 올리면 툴팁이 뜬다
   const karaokeIcon = dialogElement.querySelector<HTMLElement>('[aria-label="가라오케 모드 설명"]')!
   const karaokeFocusable = karaokeIcon.tabIndex === 0
   karaokeIcon.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
   karaokeIcon.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
   await waitFor(() => Boolean(document.querySelector('[role="tooltip"]')))
-  const karaokeTooltip = { focusable: karaokeFocusable, text: document.querySelector('[role="tooltip"]')!.textContent, described: document.getElementById(karaokeIcon.getAttribute('aria-describedby') ?? '')?.textContent ?? null }
+  const karaokeTooltip = { focusable: karaokeFocusable, text: document.querySelector('[role="tooltip"]')!.textContent, described: document.getElementById(karaokeIcon.getAttribute('aria-describedby') ?? '')?.textContent ?? null, describedHidden: document.getElementById(karaokeIcon.getAttribute('aria-describedby') ?? '')?.hidden ?? null }
   karaokeIcon.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }))
   const dialogRect = document.querySelector<HTMLElement>('[role="dialog"]')!.getBoundingClientRect()
   const modalCenterError = Math.abs(dialogRect.left + dialogRect.width / 2 - window.innerWidth / 2)
@@ -113,6 +116,6 @@ async function run() {
   icon.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await waitFor(() => escaped)
   window.removeEventListener('keydown', observeKey); keyRoot.unmount(); keyHost.remove()
-  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped, footerBorder, stepper, tasteBarError, karaokeTooltip }
+  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped, footerBorder, stepper, tasteBarError, karaokeTooltip, emptyStatus }
 }
 void run().then((result) => Object.assign(window, { uiTestResult: { result } })).catch((error: unknown) => Object.assign(window, { uiTestResult: { error: String(error) } }))

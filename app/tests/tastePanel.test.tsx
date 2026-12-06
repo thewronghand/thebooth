@@ -195,7 +195,10 @@ it('결과 플레이어는 처음에 꺼져 있고 [생성]이 끝나면 켜진�
   expect(onBeforePlay).toHaveBeenCalled()
   expect(api.startTaste).toHaveBeenLastCalledWith(song.id, 'htdemucs', 30)
   setJob('job-a', { status: 'running', stage: 'separate', progress: 0.42 }); await settle()
-  expect(status()).toBe('진행 42%')
+  // 진행률은 status 밖 시각 표시, status에는 단계만
+  expect(status()).toBe('진행 중')
+  expect(element((item) => item.props['data-taste-progress'] === true).props).toMatchObject({ 'aria-hidden': 'true', children: '42%' })
+  expect(findElement(statusRegion()!.props.children as ReactNode, (item) => item.props['data-taste-progress'] === true)).toBeUndefined()
   expect(named('맛보기 결과 재생').props.disabled).toBe(true)
   results = [result('a1', 'htdemucs')]
   setJob('job-a', { status: 'done', result: { taste_id: 'a1' } }); await settle()
@@ -410,9 +413,13 @@ it('재생 위치가 있고 곡 길이를 메타데이터로 알게 되면 기�
 it('상태 영역(role=status)은 처음부터 있고 내용만 바뀐다', async () => {
   api.startTaste.mockResolvedValue({ taste_id: 'a1', job_id: 'job-s' })
   await mount()
+  const row = () => element((item) => item.props['data-taste-status-row'] === true)
   expect(statusRegion()).toBeDefined(); expect(status()).toBeUndefined()
+  // 비었을 때는 space-y 여백을 받지 않는다
+  expect(row().props.className).toContain(' m-0')
   await click(generateButton())
   expect(statusRegion()).toBeDefined(); expect(status()).toBe('진행 중')
+  expect(row().props.className).not.toContain(' m-0')
 })
 
 it('결과 플레이어에 결과 구간을 보이고, [생성] 뒤 원곡을 옮겨도 그대로다', async () => {
@@ -438,9 +445,14 @@ it('원곡을 읽지 못하고 곡 길이도 모르면 [생성]을 끄고 안내
   audio().onerror?.(); await settle()
   expect(generateButton().props.disabled).toBe(true)
   expect(findElement(harness!.tree, (item) => item.props.children === '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.')).toBeDefined()
+  expect(named('원곡 재생').props.disabled).toBe(true)
   harness!.unmount(); await mount()
+  expect(named('원곡 재생').props.disabled).toBe(false)
   audio().onerror?.(); await settle()
+  // 곡 길이를 알면 생성은 그대로, 원곡 ▶만 끄고 안내한다
   expect(generateButton().props.disabled).toBe(false)
+  expect(named('원곡 재생').props.disabled).toBe(true)
+  expect(findElement(harness!.tree, (item) => item.props.children === '원곡을 읽지 못해 원곡을 들을 수 없어요. 맛보기 생성은 할 수 있어요.')).toBeDefined()
 })
 
 it('결과 플레이어에서 원곡을 같은 구간·같은 위치·같은 감쇠로 비교한다', async () => {
@@ -479,4 +491,17 @@ it('반복 토글은 소스를 다시 시작하지 않고 loop만 바꾸며, 결
   await click(labelled('맛보기 반복'))
   expect(playingSource(context)!.loop).toBe(false)
   expect(labelled('맛보기 반복').props['aria-pressed']).toBe(false)
+})
+
+it('결과 플레이어에서 원곡을 듣다가 이 구간 결과가 없는 모델로 바꾸면 원곡도 멈춘다', async () => {
+  api.startTaste.mockResolvedValue({ taste_id: 'a1', job_id: null }); results = [result('a1', 'htdemucs')]
+  await mount()
+  await click(generateButton())
+  await click(named('맛보기 결과 재생'))
+  await (radio('source').props.onChange as () => Promise<void>)(); await settle()
+  const context = FakeContext.all[0]
+  expect(tag(playingSource(context))).toBe(7)
+  props = { ...props, selectedModel: 'melband-roformer' }; harness!.rerender(); await settle()
+  expect(playingSource(context)).toBeUndefined()
+  expect(labelled('맛보기 결과 재생').props.disabled).toBe(true)
 })
