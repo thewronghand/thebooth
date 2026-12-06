@@ -11,8 +11,18 @@ import { RubyPreview } from './RubyPreview'
 
 // 루비 처리 체크박스 툴팁(불릿 두 개). Tooltip은 한 줄 문자열만 받으므로 불릿을 한 줄에 잇는다
 export const RUBY_HINTS = ['일본어 가사 입력 시 후리가나 표시 지원', '가사 정렬 후 루비 처리 확인 및 수정 가능'] as const
-const RUBY_HINT = RUBY_HINTS.map((hint) => `• ${hint}`).join('  ')
-export const RUBY_STEP_DESCRIPTION = "자동으로 루비 처리된 결과를 확인하고, 수동으로 수정할 수 있습니다. 수정할 게 없으면 '다음'으로 넘어가 주세요."
+// 일반 공백은 한 칸으로 합쳐지므로 줄바꿈 없는 공백(U+00A0) 세 칸으로 불릿 사이를 띄운다
+export const RUBY_HINT = RUBY_HINTS.map((hint) => `• ${hint}`).join('\u00a0\u00a0\u00a0')
+// 받침이 없거나 ㄹ 받침이면 "로", 그 밖의 받침이면 "으로"
+function towards(word: string): string {
+  const code = word.charCodeAt(word.length - 1) - 0xac00
+  const batchim = code >= 0 && code < 11172 ? code % 28 : 0
+  return batchim === 0 || batchim === 8 ? '로' : '으로'
+}
+/** 루비 확인 설명. 이 단계의 진행 버튼 이름(만들기·저장하고 정렬)을 그대로 넣는다. */
+export function rubyStepDescription(action: string): string {
+  return `자동으로 루비 처리된 결과를 확인하고, 수동으로 수정할 수 있습니다. 수정할 게 없으면 '${action}'${towards(action)} 넘어가 주세요.`
+}
 interface Props {
   api: Api; song: Song; busy: boolean; visible: boolean; onSaved: (song: Song) => void; onMake: () => Promise<void>; onDirtyChange?: (dirty: boolean) => void; onSubmittingChange?: (submitting: boolean) => void; beforeSave?: () => Promise<boolean>; submitLabel?: string; submitDisabled?: boolean; reuseSavedForMake?: boolean
   /** 단계 이동 버튼을 놓을 곳(모달 푸터). 없으면 본문 맨 아래에 둔다. */
@@ -137,12 +147,12 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirt
         <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={ruby} onChange={(event) => { setParsed(null); setRuby(event.target.checked) }} />루비 처리</label>
         <Tooltip content={RUBY_HINT}><span role="img" tabIndex={0} aria-label="루비 처리 설명" aria-describedby={rubyHintId} className="inline-flex rounded-full text-slate-500 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"><Info size={16} aria-hidden="true" /></span></Tooltip>
         {/* 툴팁의 aria-describedby는 바깥 wrapper에 붙어 포커스 요소에서 읽히지 않으므로 같은 문구를 직접 잇는다(만들기 모달 가라오케 아이콘과 같은 방식) */}
-        <ul id={rubyHintId} hidden>{RUBY_HINTS.map((hint) => <li key={hint}>{hint}</li>)}</ul>
+        <ul id={rubyHintId} hidden>{RUBY_HINTS.map((hint) => <li key={hint}>{hint}.</li>)}</ul>
       </div>}</div>
       <div className="grid gap-4 lg:grid-cols-2"><div className="space-y-2"><label htmlFor="lyrics-text" className="block text-sm font-semibold">입력</label><Textarea id="lyrics-text" className="min-h-80" resize value={text} maxLength={200000} onChange={(event) => { setParsed(null); setText(event.target.value) }} placeholder={language === 'ja' && format !== 'lines' ? '원문, 발음, 선택 번역을 차례로 입력하고 블록 사이는 빈 줄로 구분하세요.' : '가사를 그대로 붙여넣으세요. 한 줄이 화면의 한 블록이 됩니다.'} /><input ref={input} type="file" accept=".txt,text/plain" className="sr-only" aria-label="가사 텍스트 파일" onChange={(event) => void fromFile(event)} /><Button size="small" variant="secondary" appearance="outlined" onClick={() => input.current?.click()}>파일에서 불러오기</Button></div>
         <div className="space-y-3"><h3 className="text-sm font-semibold">미리보기</h3>{parsed ? <><p className="text-sm text-slate-600">총 {parsed.blocks.length}개</p><div className="max-h-96 space-y-2 overflow-y-auto">{parsed.blocks.map((block) => <article key={block.number} className="rounded-lg bg-slate-50 p-3 text-sm"><strong>{block.number}</strong>{block.error && <p className="text-rose-700">{block.error}</p>}<p className="mt-1 break-words">{block.original}</p><p className="break-words text-slate-600">{block.pronunciation}</p>{block.translation && <p className="break-words text-slate-500">{block.translation}</p>}</article>)}</div></> : <p className="text-sm text-slate-500">입력 내용을 확인하는 중…</p>}</div></div>
     </> : <>
-      <div className="flex flex-wrap items-center gap-4"><RubyHowTo /><p className="min-w-0 flex-1 text-sm text-slate-600">{RUBY_STEP_DESCRIPTION}</p></div>
+      <div className="flex flex-wrap items-center gap-4"><RubyHowTo /><p className="min-w-0 flex-1 text-sm text-slate-600">{rubyStepDescription(submitLabel)}</p></div>
       <div className="space-y-3">{parsed?.blocks.map((block, index) => choices[index] ? <RubyPreview key={block.number} block={block} choice={choices[index]} onChange={(choice) => updateChoice(index, choice)} /> : null)}</div>
     </>}
     {actionsTarget ? visible && createPortal(actions, actionsTarget) : <div className="flex flex-wrap gap-2">{actions}</div>}

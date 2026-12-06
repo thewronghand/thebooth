@@ -9,7 +9,7 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 const warn = vi.hoisted(() => vi.fn())
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 import { MakeModal } from '@/features/editor/MakeModal'
-import { LyricsEditor } from '@/features/songs/LyricsEditor'
+import { LyricsEditor, rubyStepDescription } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { createLeaveGuards, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import { TastePanel } from '@/features/editor/TastePanel'
@@ -177,8 +177,16 @@ it('가사 단계의 이동 버튼은 모달 푸터에 두고, 루비 확인 단
   const slot = findElement(modal(parent!.tree).props.footer as ReactNode, (item) => typeof item.props.ref === 'function')
   expect(slot).toBeDefined()
   expect(footer('이전')).toBeDefined()
+  expect(footer('건너뛰기')).toBeDefined()
+  // 만들기 모달의 루비 확인 설명은 이 단계 버튼 이름 "만들기"를 가리킨다
+  expect(lyrics().props.submitLabel).toBe('만들기')
+  expect(rubyStepDescription(lyrics().props.submitLabel as string)).toContain("'만들기'로 넘어가 주세요.")
   ;(lyrics().props.onStepChange as (step: 'paste' | 'ruby') => void)('ruby'); await parent!.flush()
   expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '이전')).toBeUndefined()
+  // 루비 확인 단계에서는 건너뛰기(=가사 없이 만들기)를 숨긴다
+  expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '건너뛰기')).toBeUndefined()
+  ;(lyrics().props.onStepChange as (step: 'paste' | 'ruby') => void)('paste'); await parent!.flush()
+  expect(footer('건너뛰기')).toBeDefined()
 })
 it('만들기가 도는 중에 목록으로·닫기를 누르면 경고 토스트로 확인한다', async () => {
   warn.mockClear()

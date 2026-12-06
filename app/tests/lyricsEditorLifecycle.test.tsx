@@ -9,7 +9,7 @@ vi.mock('react', async (importOriginal) => ({
   ...await import('./hookHarness')
 }))
 
-import { LyricsEditor, RUBY_HINTS, RUBY_STEP_DESCRIPTION } from '@/features/songs/LyricsEditor'
+import { LyricsEditor, RUBY_HINT, RUBY_HINTS, rubyStepDescription } from '@/features/songs/LyricsEditor'
 import { RubyHowTo } from '@/features/songs/RubyHowTo'
 import { RubyPreview } from '@/features/songs/RubyPreview'
 
@@ -190,7 +190,9 @@ describe('가사 저장과 dirty 상태', () => {
     ;(button(harness.tree, '다음')!.props.onClick as () => void)()
     await harness.flush()
     // 설명 한 줄과 사용법 애니메이션만 두고, 확정·필터 UI는 없다
-    expect(findElement(harness.tree, (item) => item.props.children === RUBY_STEP_DESCRIPTION)).toBeDefined()
+    // 설명은 이 단계의 실제 진행 버튼 이름을 가리킨다(가사 편집 모달: 저장하고 정렬)
+    expect(findElement(harness.tree, (item) => item.props.children === "자동으로 루비 처리된 결과를 확인하고, 수동으로 수정할 수 있습니다. 수정할 게 없으면 '저장하고 정렬'로 넘어가 주세요.")).toBeDefined()
+    expect(button(harness.tree, '저장하고 정렬')).toBeDefined()
     expect(findElement(harness.tree, (item) => item.type === RubyHowTo)).toBeDefined()
     expect(findElement(harness.tree, (item) => item.type === Checkbox.Line)).toBeUndefined()
     expect(button(harness.tree, '추정대로 전부 확정')).toBeUndefined()
@@ -233,13 +235,18 @@ describe('가사 저장과 dirty 상태', () => {
     expect(row).toBeDefined()
     // 툴팁은 불릿 두 개, 포커스 요소는 hidden 설명을 aria-describedby로 잇는다
     const tooltip = findElement(row!.props.children as ReactNode, (item) => item.type === Tooltip)!
-    expect(tooltip.props.content).toBe(RUBY_HINTS.map((hint) => `• ${hint}`).join('  '))
+    // 불릿 사이는 합쳐지지 않는 공백(U+00A0) 세 칸으로 띄운다
+    expect(tooltip.props.content).toBe(RUBY_HINT)
+    expect(RUBY_HINT).toBe('• 일본어 가사 입력 시 후리가나 표시 지원\u00a0\u00a0\u00a0• 가사 정렬 후 루비 처리 확인 및 수정 가능')
     expect(RUBY_HINTS).toEqual(['일본어 가사 입력 시 후리가나 표시 지원', '가사 정렬 후 루비 처리 확인 및 수정 가능'])
     const icon = findElement(tooltip.props.children as ReactNode, (item) => item.props['aria-label'] === '루비 처리 설명')!
     expect(icon.props.tabIndex).toBe(0)
     const described = findElement(row!.props.children as ReactNode, (item) => item.props.id === icon.props['aria-describedby'])!
     expect(described.props.hidden).toBe(true)
-    expect(findElement(described.props.children as ReactNode, (item) => item.props.children === RUBY_HINTS[1])).toBeDefined()
+    // 스크린리더가 두 항목을 붙여 읽지 않게 항목 끝에 마침표를 둔다
+    const items: unknown[] = []
+    findElement(described.props.children as ReactNode, (item) => { if (item.type === 'li') items.push(item.props.children); return false })
+    expect(items).toEqual([[RUBY_HINTS[0], '.'], [RUBY_HINTS[1], '.']])
     // 예전 설명문은 없다
     expect(findElement(harness.tree, (element) => typeof element.props.children === 'string' && element.props.children.includes('나무위키'))).toBeUndefined()
     expect(button(harness.tree, '다음')).toBeDefined()
@@ -364,5 +371,43 @@ describe('가사 저장과 dirty 상태', () => {
     await typeLyrics('星ほし\n호시')
     const rubyInput = findElement(harness.tree, (element) => element.type === Checkbox.Line)
     expect(rubyInput?.props.checked).toBe(false)
+  })
+})
+
+describe('루비 확인 설명 문구', () => {
+  it('진행 버튼 이름에 맞춰 조사를 붙인다', () => {
+    expect(rubyStepDescription('만들기')).toBe("자동으로 루비 처리된 결과를 확인하고, 수동으로 수정할 수 있습니다. 수정할 게 없으면 '만들기'로 넘어가 주세요.")
+    expect(rubyStepDescription('저장하고 정렬')).toContain("'저장하고 정렬'로 넘어가")
+    expect(rubyStepDescription('저장')).toContain("'저장'으로 넘어가")
+  })
+})
+
+describe('루비 사용법 애니메이션 조작', () => {
+  it('누르면 일시정지·재생하고, 3회가 끝나면 다시 보기로 처음부터 돌린다', async () => {
+    harness!.unmount()
+    const how = new HookHarness(() => RubyHowTo())
+    await how.flush()
+    const control = () => findElement(how.tree, (item) => item.type === 'button')!
+    const animated = () => { const found: Element[] = []; findElement(how.tree, (item) => { if (typeof item.props.className === 'string' && item.props.className.includes('animate-[')) found.push(item); return false }); return found }
+    const svgKey = () => findElement(how.tree, (item) => item.type === 'svg')!.key
+    expect(animated()).toHaveLength(3)
+    for (const item of animated()) expect(item.props.className).toMatch(/animate-\[ruby-howto-[a-z]+_4\.8s_[a-z-]+_3\] motion-reduce:animate-none/)
+    expect(control().props['aria-label']).toBe('사용법 애니메이션 일시정지')
+    expect(control().props.type).toBe('button')
+    expect(control().props.className).toContain('motion-reduce:hidden')
+    ;(control().props.onClick as () => void)(); await how.flush()
+    expect(control().props['aria-label']).toBe('사용법 애니메이션 재생')
+    for (const item of animated()) expect(item.props.className).toContain('[animation-play-state:paused]')
+    ;(control().props.onClick as () => void)(); await how.flush()
+    expect(control().props['aria-label']).toBe('사용법 애니메이션 일시정지')
+    for (const item of animated()) expect(item.props.className).not.toContain('paused')
+    const firstKey = svgKey()
+    const cursor = findElement(how.tree, (item) => item.props['data-cursor'] === true)!
+    ;(cursor.props.onAnimationEnd as () => void)(); await how.flush()
+    expect(control().props['aria-label']).toBe('사용법 애니메이션 다시 보기')
+    ;(control().props.onClick as () => void)(); await how.flush()
+    expect(control().props['aria-label']).toBe('사용법 애니메이션 일시정지')
+    expect(svgKey()).not.toBe(firstKey)
+    how.unmount()
   })
 })

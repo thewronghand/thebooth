@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ProgressBar } from '@/components/ProgressBar'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
-import { RubyHowTo, RUBY_HOWTO_LABEL } from '@/features/songs/RubyHowTo'
+import { RubyHowTo, RUBY_HOWTO_LABEL, RUBY_HOWTO_ROUNDS } from '@/features/songs/RubyHowTo'
 import { RubyPreview } from '@/features/songs/RubyPreview'
 import type { Api, Song } from '@/lib/api'
 
@@ -64,15 +64,16 @@ describe('진행률과 가사 단계 표시', () => {
     for (const text of ['번째 블록</strong>', '음절', '추정', '확정', 'border-dashed']) expect(html).not.toContain(text)
   })
 
-  it('루비 사용법 애니메이션은 반복 재생하고, 모션을 줄이면 누르기 전 장면에서 멈춘다', () => {
+  it('루비 사용법 애니메이션은 3회 반복하고, 모션을 줄이면 누르기 전 장면에서 멈춘다', () => {
     const html = renderToStaticMarkup(<RubyHowTo />)
     expect(html).toContain(`aria-label="${RUBY_HOWTO_LABEL}"`)
     const css = readFileSync('src/renderer/src/styles.css', 'utf8')
     const animated = [...html.matchAll(/<g\b[^>]*class="([^"]*animate-\[([a-z-]+)_[^"]*)"[^>]*>/g)]
-    // 커서·누르기 전·누른 뒤 세 요소가 각자 무한 반복 키프레임을 쓰고, 그 키프레임이 styles.css에 있다
+    // 커서·누르기 전·누른 뒤 세 요소가 각자 3회 반복 키프레임을 쓰고, 그 키프레임이 styles.css에 있다
     expect(animated.map((match) => match[2]).sort()).toEqual(['ruby-howto-after', 'ruby-howto-before', 'ruby-howto-cursor'])
     for (const [, classes, name] of animated) {
-      expect(classes).toContain('_infinite]')
+      expect(classes).toContain(`_${RUBY_HOWTO_ROUNDS}]`)
+      expect(classes).not.toContain('infinite')
       expect(classes.split(' ')).toContain('motion-reduce:animate-none')
       expect(css).toContain(`@keyframes ${name} {`)
     }
