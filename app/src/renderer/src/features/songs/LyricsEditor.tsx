@@ -13,7 +13,10 @@ import { RubyPreview } from './RubyPreview'
 export const RUBY_HINTS = ['일본어 가사 입력 시 후리가나 표시 지원', '가사 정렬 후 루비 처리 확인 및 수정 가능'] as const
 // 일반 공백은 한 칸으로 합쳐지므로 줄바꿈 없는 공백(U+00A0) 세 칸으로 불릿 사이를 띄운다
 export const RUBY_HINT = RUBY_HINTS.map((hint) => `• ${hint}`).join('\u00a0\u00a0\u00a0')
-// 받침이 없거나 ㄹ 받침이면 "로", 그 밖의 받침이면 "으로"
+/**
+ * 받침이 없거나 ㄹ 받침이면 "로", 그 밖의 받침이면 "으로".
+ * 한글 라벨 전제 — 마지막 글자가 한글 음절이 아니면(영문·숫자 등) 받침 없음으로 보고 "로"를 붙인다.
+ */
 function towards(word: string): string {
   const code = word.charCodeAt(word.length - 1) - 0xac00
   const batchim = code >= 0 && code < 11172 ? code % 28 : 0

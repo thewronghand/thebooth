@@ -395,6 +395,8 @@ describe('루비 사용법 애니메이션 조작', () => {
     expect(control().props['aria-label']).toBe('사용법 애니메이션 일시정지')
     expect(control().props.type).toBe('button')
     expect(control().props.className).toContain('motion-reduce:hidden')
+    // 조작 버튼은 최소 24×24px(WCAG 2.5.8)
+    expect(String(control().props.className).split(' ')).toContain('size-6')
     ;(control().props.onClick as () => void)(); await how.flush()
     expect(control().props['aria-label']).toBe('사용법 애니메이션 재생')
     for (const item of animated()) expect(item.props.className).toContain('[animation-play-state:paused]')
@@ -405,9 +407,14 @@ describe('루비 사용법 애니메이션 조작', () => {
     const cursor = findElement(how.tree, (item) => item.props['data-cursor'] === true)!
     ;(cursor.props.onAnimationEnd as () => void)(); await how.flush()
     expect(control().props['aria-label']).toBe('사용법 애니메이션 다시 보기')
+    // 끝나면 애니메이션 클래스가 빠져 숨겼다 다시 보여도 또 돌지 않고, 기본 장면(누르기 전 + 커서 본문 위)에 멈춘다
+    expect(animated()).toHaveLength(0)
+    expect(findElement(how.tree, (item) => item.props['data-frame'] === 'after')!.props.opacity).toBe(0)
+    expect(findElement(how.tree, (item) => item.props['data-cursor'] === true)!.props.style).toEqual({ transform: 'translate(96px, 64px)' })
     ;(control().props.onClick as () => void)(); await how.flush()
     expect(control().props['aria-label']).toBe('사용법 애니메이션 일시정지')
     expect(svgKey()).not.toBe(firstKey)
+    expect(animated()).toHaveLength(3)
     how.unmount()
   })
 })

@@ -25,7 +25,9 @@ export function RubyHowTo() {
   const [state, setState] = useState<State>('playing')
   // 다시 보기는 SVG를 새로 그려 애니메이션을 처음부터 돌린다
   const [round, setRound] = useState(0)
-  const motion = (part: keyof typeof MOTION) => state === 'paused' ? `${MOTION[part]} [animation-play-state:paused]` : MOTION[part]
+  // 끝나면 애니메이션 클래스를 빼 기본 장면에 멈춘다. 남겨 두면 display:none(만들기 모달의 보관 div·숨긴 단계)을 거쳐 다시 보일 때
+  // 애니메이션이 처음부터 다시 3회 도는데 버튼은 "다시 보기"라 멈출 수 없다. 다시 보기는 key로 SVG를 새로 그려 재시작한다
+  const motion = (part: keyof typeof MOTION) => state === 'ended' ? undefined : state === 'paused' ? `${MOTION[part]} [animation-play-state:paused]` : MOTION[part]
   const control = CONTROL[state]
   const Icon = control.icon
   return <div className="relative shrink-0">
@@ -42,12 +44,13 @@ export function RubyHowTo() {
         <text x={78} y={80} fontSize={36} className="fill-slate-900">が</text>
       </g>
       {/* 커서 끝(0,0)이 누르는 지점. 기본 위치(정지·끝 장면)는 본문 し */}
+      {/* 커서 애니메이션 끝을 전체 끝으로 본다 — 세 애니메이션(MOTION)의 길이(4.8s)·반복 횟수(3)가 같아야 한다 */}
       <g data-cursor style={{ transform: 'translate(96px, 64px)' }} className={motion('cursor')} onAnimationEnd={() => setState('ended')}>
         <path d="M0 0 L0 17 L4.5 13 L7.5 20 L10 19 L7 12 L13 12 Z" className="fill-white stroke-slate-900" strokeWidth={1.2} strokeLinejoin="round" />
       </g>
     </svg>
     {/* 모션을 줄이면 처음부터 멈춰 있으므로 조작 버튼도 숨긴다 */}
-    <button type="button" aria-label={control.label} title={control.label} className="absolute right-1 bottom-1 inline-flex rounded-full bg-white/80 p-1 text-slate-600 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] motion-reduce:hidden"
+    <button type="button" aria-label={control.label} title={control.label} className="absolute right-1 bottom-1 inline-flex size-6 items-center justify-center rounded-full bg-white/80 text-slate-600 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] motion-reduce:hidden"
       onClick={() => { if (state === 'ended') { setRound((value) => value + 1); setState('playing') } else setState(state === 'playing' ? 'paused' : 'playing') }}>
       <Icon size={14} aria-hidden="true" />
     </button>
