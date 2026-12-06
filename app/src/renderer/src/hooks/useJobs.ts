@@ -17,7 +17,7 @@ function release(held: Held | null): void {
  * 같은 작업을 다른 화면이 구독해도 스트림은 하나다(jobStream이 공유).
  * id 목록이 바뀌면 더해진 작업만 구독하고 빠진 작업만 놓는다 — 그대로 남은 작업의 연결·상태는 유지된다.
  */
-export function useJobs(jobIds: readonly string[]): JobStates {
+export function useJobs(jobIds: readonly string[], onUpdate?: (states: JobStates) => void): JobStates {
   const sidecar = useSidecar()
   const baseUrl = sidecar.status === 'ready' ? sidecar.baseUrl : null
   const token = sidecar.status === 'ready' ? sidecar.token : null
@@ -58,7 +58,9 @@ export function useJobs(jobIds: readonly string[]): JobStates {
     cache.current = { key: cacheKey, states, value }
     return value
   }, [baseUrl, token, key])
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const states = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  useEffect(() => { onUpdate?.(states) }, [onUpdate, states])
+  return states
 }
 
 /** 오류로 끝난 작업 연결을 다시 연다(같은 작업 id를 다시 지켜볼 때). */

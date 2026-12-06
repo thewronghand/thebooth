@@ -1,7 +1,8 @@
 import { Button } from '@thewrong/ui'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { FolderSettings, FolderSettingsState } from '@shared/writeAccess'
 import { WriteHelpView } from '@/components/WriteHelpView'
+import { useAbortableTask } from '@/hooks/useAbortableTask'
 import type { Api } from '@/lib/api'
 import { checkFolder, type WriteHelp } from '@/lib/folderCheck'
 import { chooseFolder } from '@/lib/projectFile'
@@ -101,11 +102,9 @@ export function FolderSetup(props: Omit<Props, 'mode'>) {
 export function FolderPreferences({ api }: { api: Api }) {
   const [state, setState] = useState<FolderSettingsState | null>(null)
   const [error, setError] = useState(false)
-  useEffect(() => {
-    let active = true
-    void bridge().getFolderSettings().then((value) => { if (active) setState(value) }).catch(() => { if (active) setError(true) })
-    return () => { active = false }
-  }, [])
+  useAbortableTask((signal) => {
+    void bridge().getFolderSettings().then((value) => { if (!signal.aborted) setState(value) }).catch(() => { if (!signal.aborted) setError(true) })
+  })
   return <section aria-label="폴더" className="space-y-3">
     <h3 className="text-base font-semibold">폴더</h3>
     {error && <p role="alert" className="text-sm text-rose-700">폴더 설정을 불러오지 못했습니다.</p>}

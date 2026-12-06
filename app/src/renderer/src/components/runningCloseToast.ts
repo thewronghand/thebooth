@@ -1,5 +1,6 @@
 import { dismissActionToast, isActionToastActive, showActionToast } from '@thewrong/ui'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useRef } from 'react'
+import { useReleaseOnChange } from '@/hooks/useReleaseOnChange'
 
 interface Options {
   /** 진행 중인 작업 이름(예: '만들기', '내보내기'). */
@@ -46,10 +47,6 @@ export function dismissRunningCloseToast(owner: symbol | null): void {
  */
 export function useRunningCloseToast(active: boolean): (options: Options) => void {
   const owner = useRef<symbol | null>(null)
-  useEffect(() => { if (!active) dismissRunningCloseToast(owner.current) }, [active])
-  useEffect(() => {
-    const ref = owner
-    return () => dismissRunningCloseToast(ref.current)
-  }, [])
+  useReleaseOnChange(active, () => dismissRunningCloseToast(owner.current))
   return useCallback((options: Options) => { owner.current = warnCloseWhileRunning(options) }, [])
 }

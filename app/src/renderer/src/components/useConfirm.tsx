@@ -1,5 +1,6 @@
 import { Button, Modal } from '@thewrong/ui'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
+import { useUnmount } from '@/hooks/useUnmount'
 
 interface Confirmation {
   title: string
@@ -11,15 +12,11 @@ export function useConfirm() {
   const [isOpen, setOpen] = useState(false)
   const [content, setContent] = useState<Confirmation | null>(null)
   const waiting = useRef(false)
-  const mounted = useRef(true)
   const generation = useRef(0)
   const resolve = useRef<((confirmed: boolean) => void) | null>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
   const messageId = useId()
-  useEffect(() => {
-    mounted.current = true
-    return () => { mounted.current = false; resolve.current?.(false); resolve.current = null }
-  }, [])
+  useUnmount(() => { generation.current += 1; resolve.current?.(false); resolve.current = null })
   const settle = useCallback((confirmed: boolean) => {
     if (!resolve.current) return
     const finish = resolve.current
@@ -34,7 +31,7 @@ export function useConfirm() {
     const started = generation.current
     setContent(next)
     setOpen(true)
-    try { return await new Promise<boolean>((done) => { resolve.current = done }) && mounted.current && generation.current === started }
+    try { return await new Promise<boolean>((done) => { resolve.current = done }) && generation.current === started }
     finally { waiting.current = false }
   }, [])
 

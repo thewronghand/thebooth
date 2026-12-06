@@ -1,5 +1,6 @@
 import { Button, Modal } from '@thewrong/ui'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
+import { useUnmount } from '@/hooks/useUnmount'
 
 export interface ChoiceOption<T extends string> {
   value: T
@@ -27,7 +28,7 @@ export function useChoice<T extends string>() {
   const resolve = useRef<((value: T | null) => void) | null>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
   const messageId = useId()
-  useEffect(() => () => { resolve.current?.(null); resolve.current = null }, [])
+  useUnmount(() => { resolve.current?.(null); resolve.current = null })
   const settle = useCallback((value: T | null) => {
     const finish = resolve.current
     if (!finish) return

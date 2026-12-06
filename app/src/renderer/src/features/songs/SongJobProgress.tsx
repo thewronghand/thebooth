@@ -1,5 +1,5 @@
 import { Button } from '@thewrong/ui'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ProgressBar } from '@/components/ProgressBar'
 import { Spinner } from '@/components/Spinner'
 import type { JobSnapshot, Variant } from '@/lib/api'
@@ -7,15 +7,13 @@ import type { JobEventsState } from '@/lib/jobEvents'
 import { outputGroups, outputPathParts, progressMessage, revealLabel } from './songOutput'
 import { AlignmentNotice } from './AlignmentNotice'
 import { bridge } from '@/lib/bridge'
+import { useInterval } from '@/hooks/useInterval'
 
 const stages: Record<string, string> = { load: '불러오기', separate: '보컬 분리', pitch: '음높이 추출', align: '가사 정렬', export: '내보내기', render: '영상 만들기', write: '저장', download: '받기', proxy: '미리보기 영상 만드는 중' }
 
 function Elapsed({ createdAt }: { createdAt: string }) {
   const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
+  useInterval(() => setNow(Date.now()), 1000)
   const start = Date.parse(createdAt)
   if (!Number.isFinite(start)) return null
   const seconds = Math.max(0, Math.floor((now - start) / 1000))

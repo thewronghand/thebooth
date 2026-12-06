@@ -9,18 +9,23 @@ import { snapshot } from './fixtures'
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const warn = vi.hoisted(() => vi.fn())
 const pulls = vi.hoisted(() => ({ states: new Map<string, import('@/lib/jobEvents').JobEventsState>(), cache: null as { key: string; value: Record<string, unknown> } | null, restarted: [] as string[] }))
-vi.mock('@/hooks/useJobs', () => ({
-  // 작업 상태가 그대로면 같은 객체를 돌려준다(실제 useJobs처럼)
-  useJobs: (ids: readonly string[]) => {
-    const empty = { snapshot: null, lastSequence: 0, error: null }
-    const value = Object.fromEntries(ids.map((id) => [id, pulls.states.get(id) ?? empty]))
-    const key = JSON.stringify(value)
-    if (pulls.cache?.key !== key) pulls.cache = { key, value }
-    return pulls.cache.value
-  },
-  // 실제 jobStream처럼 오류로 끝난 연결만 처음 상태로 되돌린다
-  useJobRestart: () => (id: string) => { pulls.restarted.push(id); if (pulls.states.get(id)?.error) pulls.states.delete(id) }
-}))
+vi.mock('@/hooks/useJobs', async () => {
+  const { useEffect } = await import('./hookHarness')
+  return {
+    // 작업 상태가 그대로면 같은 객체를 돌려준다(실제 useJobs처럼)
+    useJobs: (ids: readonly string[], onUpdate?: (states: Record<string, unknown>) => void) => {
+      const empty = { snapshot: null, lastSequence: 0, error: null }
+      const value = Object.fromEntries(ids.map((id) => [id, pulls.states.get(id) ?? empty]))
+      const key = JSON.stringify(value)
+      if (pulls.cache?.key !== key) pulls.cache = { key, value }
+      const states = pulls.cache.value
+      useEffect(() => { onUpdate?.(states) }, [onUpdate, states])
+      return states
+    },
+    // 실제 jobStream처럼 오류로 끝난 연결만 처음 상태로 되돌린다
+    useJobRestart: () => (id: string) => { pulls.restarted.push(id); if (pulls.states.get(id)?.error) pulls.states.delete(id) }
+  }
+})
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 import { MakeModal } from '@/features/editor/MakeModal'
 import { LyricsEditor, rubyStepDescription } from '@/features/songs/LyricsEditor'

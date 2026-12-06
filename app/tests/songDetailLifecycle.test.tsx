@@ -6,7 +6,10 @@ import { snapshot } from './fixtures'
 
 const shared = vi.hoisted(() => ({ job: { snapshot: null, error: null, lastSequence: 0 } as JobEventsState }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
-vi.mock('@/hooks/useJob', () => ({ useJob: () => shared.job }))
+vi.mock('@/hooks/useJob', async () => {
+  const { useEffect } = await import('./hookHarness')
+  return { useJob: (_id: string | null, onUpdate?: (state: JobEventsState) => void) => { const state = shared.job; useEffect(() => { onUpdate?.(state) }, [onUpdate, state]); return state } }
+})
 import { useSongController } from '@/features/songs/useSongController'
 import { initialExport } from '@/features/songs/songLogic'
 

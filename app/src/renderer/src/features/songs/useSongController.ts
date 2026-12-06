@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { useAbortableTask } from '@/hooks/useAbortableTask'
 import { useJob } from '@/hooks/useJob'
-import { ApiError, errorMessage, type Api, type ExportSettings, type Song, type Variant } from '@/lib/api'
-import { isTerminal } from '@/lib/jobEvents'
+import { ApiError, errorMessage, type Api, type ExportSettings, type JobSnapshot, type Song, type Variant } from '@/lib/api'
+import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { currentJobId } from './songLogic'
+
+function snapshotOf(jobId: string | null, state: JobEventsState, lastJob: JobSnapshot | null | undefined, lastProxyJob: JobSnapshot | null | undefined): JobSnapshot | null {
+  const streamed = state.snapshot?.id === jobId ? state.snapshot : null
+  const last = lastJob?.id === jobId ? lastJob : lastProxyJob?.id === jobId ? lastProxyJob : null
+  return last && isTerminal(last.status) ? last : streamed ?? last
+}
 
 // 목록과 편집기가 같은 조회 순번과 작업 추적 규칙을 사용한다.
 export function useSongController(api: Api, id: string) {
@@ -31,29 +38,30 @@ export function useSongController(api: Api, id: string) {
       return null
     })
   }, [api, id])
-  useEffect(() => {
+  useAbortableTask((signal) => {
     void refresh()
-    return () => { revision.current += 1 }
-  }, [refresh])
+    signal.addEventListener('abort', () => { revision.current += 1 })
+  }, refresh)
   const jobId = song ? currentJobId(song, requested) : requested
-  const job = useJob(jobId)
-  const streamed = job.snapshot?.id === jobId ? job.snapshot : null
-  const last = song?.last_job?.id === jobId ? song.last_job : song?.last_proxy_job?.id === jobId ? song.last_proxy_job : null
-  const snapshot = last && isTerminal(last.status) ? last : streamed ?? last
-  useEffect(() => {
+  const lastJob = song?.last_job
+  const lastProxyJob = song?.last_proxy_job
+  const refreshWhenFinished = useCallback((state: JobEventsState) => {
+    const snapshot = snapshotOf(jobId, state, lastJob, lastProxyJob)
     if (!snapshot || snapshot.id !== jobId || !isTerminal(snapshot.status) || completed.current.has(snapshot.id)) return
     completed.current.add(snapshot.id)
     void refresh()
-  }, [jobId, snapshot, refresh])
+  }, [jobId, lastJob, lastProxyJob, refresh])
+  const job = useJob(jobId, refreshWhenFinished)
+  const snapshot = snapshotOf(jobId, job, lastJob, lastProxyJob)
   const activeJobId = song?.job?.job_id
-  useEffect(() => {
-    if (!activeJobId) return
-    let active = true
+  const polling = useMemo(() => activeJobId ? { activeJobId, refresh } : null, [activeJobId, refresh])
+  useAbortableTask((signal) => {
+    if (!polling) return
     let timer: number
-    const poll = async () => { await refresh(); if (active) timer = window.setTimeout(() => void poll(), 5000) }
+    const poll = async () => { await polling.refresh(); if (!signal.aborted) timer = window.setTimeout(() => void poll(), 5000) }
     timer = window.setTimeout(() => void poll(), 5000)
-    return () => { active = false; window.clearTimeout(timer) }
-  }, [activeJobId, refresh])
+    signal.addEventListener('abort', () => window.clearTimeout(timer))
+  }, polling)
   const update = useCallback(async (body: Parameters<Api['updateSong']>[1]) => {
     setError(null)
     try { const value = await api.updateSong(id, body); setSong(value); return value }

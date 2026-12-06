@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { ProgressBar } from '@/components/ProgressBar'
 import { Spinner } from '@/components/Spinner'
 import { useConfirm } from '@/components/useConfirm'
@@ -6,7 +6,7 @@ import { IconAction } from '@/features/songs/IconAction'
 import { useJob } from '@/hooks/useJob'
 import { useJobRestart } from '@/hooks/useJobs'
 import { errorMessage, type Api, type Model } from '@/lib/api'
-import { isTerminal } from '@/lib/jobEvents'
+import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { JOB_NOT_FOUND_MESSAGE } from '@/lib/jobStream'
 import type { RefreshResult } from '@/lib/modelsContext'
 import { canPullModel, downloadProgressLabel, formatSize, licenseLabel, licenseLink, modelDisplayState } from './modelDisplay'
@@ -29,11 +29,6 @@ interface Props {
  * 설명(하는 일 / 어울리는 곡)은 펼친 채로, 라이선스는 "License – MIT"와 브라우저로 여는 링크 버튼.
  */
 export function ModelRow({ model, api, jobId, onJob, onForget, onCompleted, revision }: Props) {
-  const job = useJob(jobId ?? null)
-  const [requesting, setRequesting] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const [cancelForId, setCancelForId] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
   const refreshedJob = useRef<string | null>(null)
   // 받기 요청을 보냈다. 상태(requesting)는 다음 렌더에야 보이므로 빠른 두 번 클릭은 이 ref로 막는다.
   const pulling = useRef(false)
@@ -41,28 +36,30 @@ export function ModelRow({ model, api, jobId, onJob, onForget, onCompleted, revi
   // 정책: 지켜본 작업은 화면(인스턴스)마다 따로 센다. 만들기 창에서 지켜본 작업이 404가 되면 만들기 창은 오류를 한 번 보이고(그 안내는
   // 그 창 상태에 남는다), 이 줄은 본 적이 없으니 표에서 지운다. 표에서 빠져도 만들기 창의 안내·+ 상태는 그대로라 공유하지 않는다.
   const watched = useRef(new Set<string>())
-  const restart = useJobRestart()
   const [verification, setVerification] = useState<{ jobId: string; revision: number } | null>(null)
-  const { confirm, dialog } = useConfirm()
-  const status = modelDisplayState(model, jobId, job, requesting)
-  const snapshot = job.snapshot?.id === jobId ? job.snapshot : null
-
-  useEffect(() => {
+  const settle = useCallback((state: JobEventsState) => {
+    if (!jobId) return
+    const snapshot = state.snapshot?.id === jobId ? state.snapshot : null
     const finished = snapshot?.status === 'done' || snapshot?.status === 'failed' || snapshot?.status === 'cancelled'
-    if (jobId && finished && refreshedJob.current !== jobId) {
+    if (finished && refreshedJob.current !== jobId) {
       refreshedJob.current = jobId
       // 재설치는 받기 전에 파일을 지우므로 실패·취소로 끝나도 설치 상태를 다시 읽는다.
       if (snapshot?.status === 'done') void onCompleted().then((result) => setVerification({ jobId, revision: result === 'ok' ? -1 : revision }))
       else void onCompleted()
     }
-  }, [jobId, snapshot?.status, onCompleted, revision])
-
-  useEffect(() => {
-    if (!jobId) return
-    if (snapshot && !isTerminal(snapshot.status) && !job.error) watched.current.add(jobId)
+    if (snapshot && !isTerminal(snapshot.status) && !state.error) watched.current.add(jobId)
     // 처리 엔진이 기록을 잃은 옛 작업은 "작업 기록을 찾을 수 없습니다." 줄을 남기지 않고 표에서 지운다(만들기 창과 같은 정리).
-    else if (job.error === JOB_NOT_FOUND_MESSAGE && !watched.current.has(jobId)) onForget(model.id, jobId)
-  }, [jobId, snapshot, job.error, onForget, model.id])
+    else if (state.error === JOB_NOT_FOUND_MESSAGE && !watched.current.has(jobId)) onForget(model.id, jobId)
+  }, [jobId, onCompleted, revision, onForget, model.id])
+  const job = useJob(jobId ?? null, settle)
+  const [requesting, setRequesting] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [cancelForId, setCancelForId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const restart = useJobRestart()
+  const { confirm, dialog } = useConfirm()
+  const status = modelDisplayState(model, jobId, job, requesting)
+  const snapshot = job.snapshot?.id === jobId ? job.snapshot : null
 
   async function pull(force: boolean): Promise<void> {
     if (pulling.current) return

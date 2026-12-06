@@ -1,9 +1,11 @@
 import type { SelectOption } from '@thewrong/ui'
 import { Plus } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { useAbortableTask } from '@/hooks/useAbortableTask'
+import { useUnmount } from '@/hooks/useUnmount'
 import { useJobRestart, useJobs } from '@/hooks/useJobs'
 import { errorMessage, type Api, type JobSnapshot, type Model } from '@/lib/api'
-import { isTerminal } from '@/lib/jobEvents'
+import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { JOB_NOT_FOUND_MESSAGE } from '@/lib/jobStream'
 import type { RefreshResult } from '@/lib/modelsContext'
 
@@ -56,28 +58,28 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
   const [error, setError] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [judgedAnnouncement, setJudgedAnnouncement] = useState<{ text: string } | null>(null)
   // 이 화면에서 진행 중인 모습을 봤거나 이 화면에서 시작한 작업. 열기 전에 이미 끝난 작업의 결과는 다시 알리지 않는다.
   // 화면마다 따로 센다(ModelRow의 watched와 공유하지 않음). 404 정리 기준이 화면별인 이유는 ModelRow 주석 참고.
   const watched = useRef(new Set<string>())
   const handled = useRef(new Set<string>())
-  const reported = useRef(new Set<string>())
+  const [reported, setReported] = useState<ReadonlySet<string>>(() => new Set())
   // 받기 요청을 보낸 모델. 상태(requesting)는 다음 렌더에야 보이므로 빠른 두 번 클릭은 이 ref로 막는다.
   const pulling = useRef(new Set<string>())
-  const states = useJobs(Object.values(jobs))
   const restart = useJobRestart()
 
-  useEffect(() => () => clearTimeout(announceTimer.current), [])
+  useUnmount(() => clearTimeout(announceTimer.current))
 
-  function announce(text: string): void {
+  const announce = useCallback((text: string): void => {
     // live region에 같은 문구를 다시 넣으면 바뀐 게 없어 읽히지 않으므로 비웠다가 넣는다.
     clearTimeout(announceTimer.current)
     setAnnouncement('')
     announceTimer.current = setTimeout(() => setAnnouncement(text), ANNOUNCE_DELAY_MS)
-  }
+  }, [])
 
-  useEffect(() => {
-    // 같은 렌더에 끝난 것으로 보인 작업들(창을 열 때 등)은 목록을 한 번만 다시 읽는다. 다른 렌더에 끝난 작업은 따로 읽지만,
-    // 앞선 읽기가 뒤 읽기에 밀리면 뒤 읽기 결과를 따르므로(modelsContext refresh) 확인 결과가 어긋나지 않는다.
+  // 같은 렌더에 끝난 것으로 보인 작업들(창을 열 때 등)은 목록을 한 번만 다시 읽는다. 다른 렌더에 끝난 작업은 따로 읽지만,
+  // 앞선 읽기가 뒤 읽기에 밀리면 뒤 읽기 결과를 따르므로(modelsContext refresh) 확인 결과가 어긋나지 않는다.
+  const settle = useCallback((states: Readonly<Record<string, JobEventsState>>) => {
     const done: Array<{ jobId: string; modelId: string; seen: boolean }> = []
     let reread = false
     for (const [modelId, jobId] of Object.entries(jobs)) {
@@ -109,20 +111,26 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
         return next
       })
     })
-  }, [jobs, states, refresh, onForget])
+  }, [jobs, refresh, onForget, announce])
+  const states = useJobs(Object.values(jobs), settle)
+  useAbortableTask(() => { if (judgedAnnouncement) announce(judgedAnnouncement.text) }, judgedAnnouncement)
 
-  useEffect(() => {
-    // 다시 읽은 목록에서 실제로 설치됐는지 보고 알린다. 목록을 못 읽었거나 여전히 미설치면 실패로 안내한다.
+  // 다시 읽은 목록에서 실제로 설치됐는지 보고 알린다. 목록을 못 읽었거나 여전히 미설치면 실패로 안내한다.
+  const [judged, setJudged] = useState({ checked, models })
+  if (judged.checked !== checked || judged.models !== models) {
+    setJudged({ checked, models })
+    const nextReported = new Set(reported)
     for (const [jobId, item] of Object.entries(checked)) {
-      if (reported.current.has(jobId)) continue
-      reported.current.add(jobId)
+      if (nextReported.has(jobId)) continue
+      nextReported.add(jobId)
       if (!item.seen) continue
       const installed = item.refreshed && Boolean(models?.some((model) => model.id === item.modelId && model.installed))
-      if (installed) announce(`${item.modelId} 설치를 마쳤어요`)
+      if (installed) setJudgedAnnouncement({ text: `${item.modelId} 설치를 마쳤어요` })
       else if (!item.refreshed) setError(`${item.modelId}: 받기는 끝났지만 모델 목록을 다시 읽지 못해 설치를 확인하지 못했습니다.`)
       else setError(`${item.modelId}: 받기는 끝났지만 설치된 것으로 확인되지 않았습니다.`)
     }
-  }, [checked, models])
+    if (nextReported.size !== reported.size) setReported(nextReported)
+  }
 
   function phaseOf(modelId: string): { phase: Phase; snapshot: JobSnapshot | null } {
     if (requesting.has(modelId)) return { phase: 'requesting', snapshot: null }
@@ -146,7 +154,7 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
       const jobId = result.job_id
       // 진행 연결이 끊긴 뒤 다시 누르면 서버는 아직 받는 중인 같은 작업을 돌려준다. 그 작업을 처음부터 다시 지켜본다.
       handled.current.delete(jobId)
-      reported.current.delete(jobId)
+      setReported((previous) => { if (!previous.has(jobId)) return previous; const next = new Set(previous); next.delete(jobId); return next })
       watched.current.add(jobId)
       restart(jobId)
       onJob(modelId, jobId)

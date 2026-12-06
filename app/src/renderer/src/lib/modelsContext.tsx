@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useAbortableTask } from '@/hooks/useAbortableTask'
+import { useLatestRef } from '@/hooks/useLatestRef'
 import { createApi, errorMessage, type Model } from './api'
 import { useSidecar } from './sidecarContext'
 
@@ -38,12 +40,11 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
   const latestRead = useRef<{ request: number; key: string; result: Promise<RefreshResult> } | null>(null)
   const [pulls, setPulls] = useState<{ key: string; jobs: Record<string, string> } | null>(null)
   // 다시 연결(key 바뀜) 전에 만든 콜백이 늦게 불려도 새 연결의 표를 옛 key로 덮지 않게, 갱신 시점의 key와 비교한다.
-  const latestKey = useRef(key)
-  useEffect(() => { latestKey.current = key }, [key])
+  const latestKey = useLatestRef(key)
   const setPullJob = useCallback((modelId: string, jobId: string) => {
     if (!key) return
     setPulls((previous) => latestKey.current !== key ? previous : { key, jobs: { ...(previous?.key === key ? previous.jobs : {}), [modelId]: jobId } })
-  }, [key])
+  }, [key, latestKey])
   const forgetPullJob = useCallback((modelId: string, jobId: string) => {
     if (!key) return
     setPulls((previous) => {
@@ -52,7 +53,7 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
       delete jobs[modelId]
       return { key, jobs }
     })
-  }, [key])
+  }, [key, latestKey])
 
   const refresh = useCallback((): Promise<RefreshResult> => {
     if (!api || !key) return Promise.resolve('failed')
@@ -78,12 +79,12 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
     })()
     latestRead.current = { request, key, result }
     return result
-  }, [api, key])
+  }, [api, key, latestKey])
 
-  useEffect(() => {
+  useAbortableTask((signal) => {
     void refresh()
-    return () => { latestRequest.current += 1 }
-  }, [refresh])
+    signal.addEventListener('abort', () => { latestRequest.current += 1 })
+  }, refresh)
 
   const current = state?.key === key ? state : null
   const pullJobs = pulls?.key === key ? pulls.jobs : noPullJobs

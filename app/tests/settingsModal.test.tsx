@@ -15,7 +15,10 @@ const mocks = vi.hoisted(() => ({
   models: { models: null as unknown, error: null as string | null, revision: 1, refresh: async (): Promise<string> => 'ok', pullJobs: {} as Record<string, string>, setPullJob: (() => {}) as (modelId: string, jobId: string) => void }
 }))
 vi.mock('react', async (original) => { const harness = await import('./hookHarness'); return { ...await original<typeof import('react')>(), ...harness, useMemo: (factory: () => unknown, deps: unknown[]) => harness.useCallback(factory, deps)() } })
-vi.mock('@/hooks/useJob', () => ({ useJob: (id: string | null) => (id && mocks.jobs[id]) ?? initialJobEventsState }))
+vi.mock('@/hooks/useJob', async () => {
+  const { useEffect } = await import('./hookHarness')
+  return { useJob: (id: string | null, onUpdate?: (state: JobEventsState) => void) => { const state = ((id && mocks.jobs[id]) ?? initialJobEventsState) as JobEventsState; useEffect(() => { onUpdate?.(state) }, [onUpdate, state]); return state } }
+})
 // 실제 jobStream처럼 오류로 끝난 연결만 처음 상태로 되돌린다
 vi.mock('@/hooks/useJobs', () => ({ useJobRestart: () => (id: string) => { mocks.restarted.push(id); if ((mocks.jobs[id] as { error?: unknown } | undefined)?.error) delete mocks.jobs[id] } }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => mocks.models }))

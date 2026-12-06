@@ -1,12 +1,18 @@
 import { Button, Select } from '@thewrong/ui'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { runtimeVariantChoices, type RuntimeState, type RuntimeVariant } from '@shared/ipc'
 import { ProgressBar } from '@/components/ProgressBar'
 import { cancelAndRetryRuntime, runtimeDisplay, runtimeDownloadNotice, variantLabel, variantName } from './runtimeDisplay'
 import { bridge } from '@/lib/bridge'
+import { useInterval } from '@/hooks/useInterval'
+
+function RuntimeElapsed({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useInterval(() => setNow(Date.now()), 1000)
+  return <p className="text-xs text-slate-500">경과 시간: {Math.max(0, Math.floor((now - startedAt) / 1000))}초</p>
+}
 
 export function RuntimePanel({ state }: { state: RuntimeState }) {
-  const [now, setNow] = useState(() => Date.now())
   const [actionError, setActionError] = useState<string | null>(null)
   const [restarting, setRestarting] = useState(false)
   const restartLock = useRef(false)
@@ -14,16 +20,10 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
   const retrySelectId = useId()
   const [retryChoice, setRetryChoice] = useState<RuntimeVariant | null>(null)
   const startedAt = state.status === 'checking' || state.status === 'syncing' ? state.startedAt : null
-  useEffect(() => {
-    if (startedAt === null) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [startedAt])
   const display = runtimeDisplay(state)
   const notice = runtimeDownloadNotice(state)
   const logs = state.status === 'syncing' || state.status === 'failed' ? state.logs : []
   const variant = state.status === 'checking' ? undefined : state.variant
-  const elapsed = startedAt === null ? null : Math.max(0, Math.floor((now - startedAt) / 1000))
   const stalled = state.status === 'syncing' && state.stage === 'installing' && state.stalled === true
   // 고른 실행 환경으로 구성하다 실패·취소돼도 여기서 바꿔 다시 시도할 수 있다(선택지가 둘 이상일 때만 — Windows).
   const retryChoices = display.action === 'retry' ? runtimeVariantChoices(bridge().platform) : []
@@ -55,7 +55,7 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
       {(state.status === 'checking' || state.status === 'syncing') && <>
         {notice && <p className="text-sm text-slate-500">{notice}</p>}
         <ProgressBar value={null} label="실행 환경 구성 진행 중" />
-        <p className="text-xs text-slate-500">경과 시간: {elapsed}초</p>
+        {startedAt !== null && <RuntimeElapsed key={startedAt} startedAt={startedAt} />}
       </>}
       {stalled && <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
         <p role="status">몇 분째 진행 신호가 없습니다. 설치가 멈췄을 수 있습니다. 네트워크 상태를 확인하거나 ‘취소 후 다시 시도’를 눌러 보세요.</p>

@@ -1,8 +1,9 @@
 import { Button } from '@thewrong/ui'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { ProgressBar } from '@/components/ProgressBar'
 import { useConfirm } from '@/components/useConfirm'
 import { WriteHelpView } from '@/components/WriteHelpView'
+import { useAbortableTask } from '@/hooks/useAbortableTask'
 import { errorMessage, type Api, type LegacySong } from '@/lib/api'
 import { checkFolder, writeHelpFromError, writeHelpFromFailure, type WriteHelp } from '@/lib/folderCheck'
 import { addRecentProject, chooseFolder, defaultProjectFolder, prepareProjectFolder, trashSongFolder } from '@/lib/projectFile'
@@ -61,22 +62,16 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
   const load = useCallback((active: () => boolean = () => true) => api.legacySongs().then((items) => {
     if (active()) { setSongs(items); setLoadError(null) }
   }).catch((reason: unknown) => { if (active()) setLoadError(errorMessage(reason, '이전 버전의 곡을 불러오지 못했습니다.')) }), [api])
-  useEffect(() => {
-    let active = true
-    void load(() => active)
-    return () => { active = false }
-  }, [load])
-  useEffect(() => {
-    let active = true
+  useAbortableTask((signal) => { void load(() => !signal.aborted) }, load)
+  useAbortableTask((signal) => {
     void (async () => {
       try {
         const value = await defaultProjectFolder()
         // 사용자가 그 사이 위치를 바꿨으면 덮어쓰지 않는다.
-        if (active) setFolder((current) => current ?? value)
-      } catch { if (active) setFolderUnknown(true) }
+        if (!signal.aborted) setFolder((current) => current ?? value)
+      } catch { if (!signal.aborted) setFolderUnknown(true) }
     })()
-    return () => { active = false }
-  }, [])
+  })
   const locked = busy || progress !== null || removingId !== null || checking
 
   async function changeFolder(): Promise<void> {

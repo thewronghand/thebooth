@@ -1,11 +1,13 @@
 import { Button } from '@thewrong/ui'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { errorMessage, type Api, type RecentProject } from '@/lib/api'
 import { useModels } from '@/lib/modelsContext'
 import type { FolderSettingsState } from '@shared/writeAccess'
 import { FolderSetup } from './FolderSettings'
 import { LegacySongs } from './LegacySongs'
 import { bridge } from '@/lib/bridge'
+import { useAbortableTask } from '@/hooks/useAbortableTask'
+import { useLatestRef } from '@/hooks/useLatestRef'
 
 /** 시작 화면의 폴더 단계. loading: 폴더 설정을 읽는 중(판정 전), setup: 폴더 정하기(FolderSetup) 표시, false: 막지 않음. */
 export type FolderGate = 'loading' | 'setup' | false
@@ -32,6 +34,13 @@ interface Props {
   onFolderSetupChange?: (gate: FolderGate) => void
 }
 
+// 설정을 읽는 중(판정 전)은 'loading'이다 — 첫 실행을 .booth 더블클릭으로 하면 보관된 열기 요청이
+// 판정 전에 풀려 폴더 정하기를 건너뛰고 열리지 않게. 읽지 못했으면(null·시간 초과) 막지 않는다.
+function gateOf(folders: FolderSettingsState | null | undefined): FolderGate {
+  if (folders === undefined) return 'loading'
+  return folders && (!folders.projectFolder || !folders.exportFolder) ? 'setup' : false
+}
+
 function folderOf(path: string): string {
   const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
   return index > 0 ? path.slice(0, index) : path
@@ -53,33 +62,39 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
   const [removing, setRemoving] = useState<string | null>(null)
   const { models } = useModels()
   // undefined: 읽는 중, null: 읽지 못함(막지 않는다)
-  const [folders, setFolders] = useState<FolderSettingsState | null | undefined>(undefined)
-  useEffect(() => {
-    let active = true
+  const [folders, setFoldersState] = useState<FolderSettingsState | null | undefined>(undefined)
+  const notifyGate = useLatestRef(onFolderSetupChange)
+  const lifetime = useRef<AbortSignal | null>(null)
+  const setFolders = (value: FolderSettingsState | null) => {
+    setFoldersState(value)
+    if (lifetime.current && !lifetime.current.aborted) notifyGate.current?.(gateOf(value))
+  }
+  useAbortableTask((signal) => {
+    lifetime.current = signal
+    notifyGate.current?.(gateOf(folders))
+    signal.addEventListener('abort', () => notifyGate.current?.('loading'))
+  })
+  useAbortableTask((signal) => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error('폴더 설정 읽기 시간 초과')), FOLDER_SETTINGS_TIMEOUT_MS)
     })
+    signal.addEventListener('abort', () => clearTimeout(timer))
     void (async () => {
       try {
         const value = await Promise.race([bridge().getFolderSettings(), timeout])
-        if (active) setFolders(value)
+        if (!signal.aborted) setFolders(value)
       } catch (reason) {
         console.error('[start] 폴더 설정 읽기 실패', reason)
-        if (active) setFolders(null)
+        if (!signal.aborted) setFolders(null)
       } finally { clearTimeout(timer) }
     })()
-    return () => { active = false; clearTimeout(timer) }
-  }, [])
+  })
   /** 최근 목록을 불러온다. active가 false가 되면(화면이 사라지면) 응답을 버린다. 마운트와 "다시 불러오기"가 같이 쓴다. */
   const load = useCallback((active: () => boolean = () => true) => api.recentProjects().then((items) => {
     if (active()) { setRecent(items); setError(null) }
   }).catch((reason: unknown) => { if (active()) setError(errorMessage(reason, '최근 프로젝트를 불러오지 못했습니다.')) }), [api])
-  useEffect(() => {
-    let active = true
-    void load(() => active)
-    return () => { active = false }
-  }, [load])
+  useAbortableTask((signal) => { void load(() => !signal.aborted) }, load)
   async function remove(path: string): Promise<void> {
     if (removing) return
     setRemoving(path)
@@ -87,16 +102,9 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
     catch (reason) { setError(errorMessage(reason, '목록에서 빼지 못했습니다.')) }
     finally { setRemoving(null) }
   }
-  const setupNeeded = Boolean(folders && (!folders.projectFolder || !folders.exportFolder))
-  // 설정을 읽는 중(판정 전)은 'loading'으로 알린다 — 첫 실행을 .booth 더블클릭으로 하면 보관된 열기 요청이
-  // 판정 전에 풀려 폴더 정하기를 건너뛰고 열리지 않게. 읽지 못했으면(null·시간 초과) 막지 않는다.
-  const gate: FolderGate = folders === undefined ? 'loading' : setupNeeded ? 'setup' : false
-  useEffect(() => {
-    onFolderSetupChange?.(gate)
-    return () => onFolderSetupChange?.('loading')
-  }, [gate, onFolderSetupChange])
+  const gate = gateOf(folders)
   if (folders === undefined) return <p className="mt-2 text-sm text-slate-500" role="status">설정을 불러오는 중…</p>
-  if (folders && setupNeeded) return <FolderSetup api={api} state={folders} onSaved={setFolders} />
+  if (folders && gate === 'setup') return <FolderSetup api={api} state={folders} onSaved={setFolders} />
   return <section className="mt-2 space-y-8">
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div><h2 className="text-2xl font-bold">시작하기</h2><p className="mt-2 text-sm text-slate-600">프로젝트를 새로 만들거나 열어 주세요. 음원 파일이나 .booth 파일을 창에 끌어다 놓아도 됩니다.</p></div>

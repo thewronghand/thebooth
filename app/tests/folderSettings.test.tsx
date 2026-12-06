@@ -140,6 +140,23 @@ describe('첫 실행 폴더 정하기', () => {
     expect(text(harness.tree)).toContain('시작하기')
     error.mockRestore()
   })
+
+  it('시작 화면은 마운트할 때마다 폴더 단계를 먼저 loading으로 알리고, 사라지면 loading을 알린 뒤 늦게 온 저장으로는 알리지 않는다', async () => {
+    const startApi = { ...api, recentProjects: async () => [], legacySongs: async () => [] } as unknown as Api
+    const onFolderSetupChange = vi.fn()
+    const render = () => StartScreen({ api: startApi, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {}, onFolderSetupChange })
+    harness = new HookHarness(render); await settle()
+    expect(onFolderSetupChange.mock.calls).toEqual([['loading'], ['setup']])
+    const onSaved = findElement(harness.tree, (item) => item.type === FolderSetup)!.props.onSaved as (state: FolderSettingsState) => void
+    harness.unmount()
+    expect(onFolderSetupChange).toHaveBeenLastCalledWith('loading')
+    onFolderSetupChange.mockClear()
+    onSaved({ ...unset, projectFolder: '/a', exportFolder: '/b' })
+    expect(onFolderSetupChange).not.toHaveBeenCalled()
+    harness = new HookHarness(render); await settle()
+    expect(onFolderSetupChange.mock.calls).toEqual([['loading'], ['setup']])
+    harness.unmount()
+  })
 })
 
 describe('환경 설정의 폴더', () => {

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { showNotice } from '@/components/notice'
+import { useLatestRef } from '@/hooks/useLatestRef'
 import { errorMessage, type Api, type Song } from '@/lib/api'
 import { checkFolder, writeHelpFromError, writeHelpText } from '@/lib/folderCheck'
 import { addRecentProject, chooseProjectSavePath, defaultProjectName } from '@/lib/projectFile'
@@ -70,8 +71,7 @@ function logRecentFailure(reason: unknown): void { console.error('[project] 최�
  * 손잡이는 한 번 만들어 계속 쓴다(최신 곡·api는 ref로 읽는다).
  */
 export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song) => void): ProjectHandle {
-  const latest = useRef({ api, song, setSong })
-  useEffect(() => { latest.current = { api, song, setSong } })
+  const latest = useLatestRef({ api, song, setSong })
   const saving = useRef(false)
   const [handle] = useState<ProjectHandle>(() => ({
     status: () => latest.current.song ? projectStatus(latest.current.song) : null,
