@@ -48,6 +48,8 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirt
   // 다시 나누는 동안(parsed=null)에도 루비 처리 체크가 사라져 포커스를 잃지 않게 마지막 형식을 기억한다
   const [lastFormat, setLastFormat] = useState<ParsedLyrics['format'] | null>(null)
   const [choices, setChoices] = useState<RubyChoice[]>([])
+  // 블록별로 사용자가 한 번이라도 고친 한자 묶음. 불확실 점선을 떼는 데만 쓰고 저장하지 않는다(다시 나누면 비운다)
+  const [edited, setEdited] = useState<ReadonlyMap<number, ReadonlySet<number>>>(new Map())
   const [savedSignature, setSavedSignature] = useState('')
   const [savedInput, setSavedInput] = useState<string | null>(null)
   const [step, setStep] = useState(0)
@@ -81,7 +83,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirt
         const previous = sameInput && restored.current?.blocks.length === result.blocks.length ? restored.current : undefined
         restored.current = null
         const next = initialChoices(result, previous)
-        setParsed(result); setLastFormat(result.format); setChoices(next); setError(null)
+        setParsed(result); setLastFormat(result.format); setChoices(next); setEdited(new Map()); setError(null)
         if (result.format === 'lines' && ruby) setRuby(false)
         if (sameInput && (previous || reuseSavedForMake)) setSavedSignature(JSON.stringify(saveBody(text, language, next, result.ruby, format)))
       }).catch((reason: unknown) => { if (active) setError(errorMessage(reason, '가사를 나누지 못했습니다.')) })
@@ -121,8 +123,9 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirt
     } catch (reason) { setError(errorMessage(reason, '가사를 저장하지 못했습니다.')) }
     finally { pendingRequest.current = false; setPending(false); onSubmittingChange?.(false) }
   }
-  function updateChoice(index: number, choice: RubyChoice): void {
+  function updateChoice(index: number, choice: RubyChoice, group: number): void {
     setChoices((previous) => previous.map((item, i) => i === index ? choice : item))
+    setEdited((previous) => new Map(previous).set(index, new Set(previous.get(index)).add(group)))
   }
   async function clearLyrics(): Promise<void> {
     if (pendingRequest.current || busy || !visible || clearRequest.current) return
@@ -156,7 +159,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDirt
         <div className="space-y-3"><h3 className="text-sm font-semibold">미리보기</h3>{parsed ? <><p className="text-sm text-slate-600">총 {parsed.blocks.length}개</p><div className="max-h-96 space-y-2 overflow-y-auto">{parsed.blocks.map((block) => <article key={block.number} className="rounded-lg bg-slate-50 p-3 text-sm"><strong>{block.number}</strong>{block.error && <p className="text-rose-700">{block.error}</p>}<p className="mt-1 break-words">{block.original}</p><p className="break-words text-slate-600">{block.pronunciation}</p>{block.translation && <p className="break-words text-slate-500">{block.translation}</p>}</article>)}</div></> : <p className="text-sm text-slate-500">입력 내용을 확인하는 중…</p>}</div></div>
     </> : <>
       <div className="flex flex-wrap items-center gap-4"><RubyHowTo /><p className="min-w-0 flex-1 text-sm text-slate-600">{rubyStepDescription(submitLabel)}</p></div>
-      <div className="space-y-3">{parsed?.blocks.map((block, index) => choices[index] ? <RubyPreview key={block.number} block={block} choice={choices[index]} onChange={(choice) => updateChoice(index, choice)} /> : null)}</div>
+      <div className="space-y-3">{parsed?.blocks.map((block, index) => choices[index] ? <RubyPreview key={block.number} block={block} choice={choices[index]} edited={edited.get(index)} onChange={(choice, group) => updateChoice(index, choice, group)} /> : null)}</div>
     </>}
     {actionsTarget ? visible && createPortal(actions, actionsTarget) : <div className="flex flex-wrap gap-2">{actions}</div>}
   </section>

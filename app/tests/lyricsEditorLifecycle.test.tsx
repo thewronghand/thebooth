@@ -200,15 +200,26 @@ describe('가사 저장과 dirty 상태', () => {
     const previews = () => { const found: Element[] = []; findElement(harness!.tree, (item) => { if (item.type === RubyPreview) found.push(item); return false }); return found }
     expect(previews().map((item) => (item.props.block as { number: number }).number)).toEqual([1, 2, 3])
     // 3번 블록의 루비를 하나 내린다(ほし → ほ)
-    ;(previews()[2].props.onChange as (choice: { selected: number[] }) => void)({ selected: [1] })
+    expect(previews().map((item) => item.props.edited)).toEqual([undefined, undefined, undefined])
+    ;(previews()[2].props.onChange as (choice: { selected: number[] }, group: number) => void)({ selected: [1] }, 0)
     await harness.flush()
+    // 고친 묶음만 점선을 떼도록 표시 상태에 기록한다(저장 요청에는 들어가지 않는다)
+    expect(previews().map((item) => item.props.edited)).toEqual([undefined, undefined, new Set([0])])
     const submit = button(harness.tree, '저장하고 정렬')!
     expect(submit.props.disabled).toBe(false)
     ;(submit.props.onClick as () => void)()
     await harness.flush(); await harness.flush()
     expect(findElement(harness.tree, (item) => item.type === Modal)?.props.isOpen).toBe(false)
     expect(saveLyricsEditor).toHaveBeenCalledOnce()
-    expect(saveLyricsEditor.mock.calls[0][1]).toMatchObject({ ruby: true, blocks: [{ ruby: [2] }, { ruby: [1] }, { ruby: [1] }] })
+    // 저장 형식은 그대로다(고친 묶음·불확실 표시는 들어가지 않는다)
+    expect(saveLyricsEditor.mock.calls[0][1]).toEqual({ text: '星ほし\n호시\n\n星ほし\n호시\n\n星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [2] }, { ruby: [1] }, { ruby: [1] }] })
+    // 가사를 다시 나누면 고친 묶음 기록을 비워 점선이 추정 기준으로 돌아온다
+    ;(button(harness.tree, '이전')!.props.onClick as () => void)()
+    await harness.flush()
+    await typeLyrics('星ほし\n호시\n\n星ほし\n호시\n\n星ほし\n호시\n')
+    ;(button(harness.tree, '다음')!.props.onClick as () => void)()
+    await harness.flush()
+    expect(previews().map((item) => item.props.edited)).toEqual([undefined, undefined, undefined])
   })
 
   it('가사 입력 라벨·미리보기 요약·블록 번호를 짧게 보이고, 루비 처리는 언어·형식 옆에 툴팁과 함께 둔다', async () => {
