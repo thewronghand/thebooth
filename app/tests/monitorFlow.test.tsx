@@ -113,7 +113,6 @@ it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처
   audio.current.currentTime = 4; position = 4
   parent.rerender(); await parent.flush()
   expect(video.currentTime).toBe(4)
-  // 멈춘 상태에서 앞선 탐색이 끝나기 전에 다시 탐색하면, 탐색이 끝날 때(seeked) 새 위치로 맞춘다.
   video.seeking = true
   audio.current.currentTime = 6; position = 6
   parent.rerender(); await parent.flush()
@@ -126,7 +125,6 @@ it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처
   parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(32)
   expect(video.currentTime).toBe(2)
   expect(draw).toHaveBeenCalledWith(expect.objectContaining({ mediaTime: 2 }))
-  // 같은 시계 인터페이스를 다른 재생원으로 바꾸면 자막과 영상도 새 시각을 읽는다.
   const firstClock = audio.current
   audio.current = { currentTime: 7 } as HTMLAudioElement
   await vi.advanceTimersByTimeAsync(16)
@@ -139,7 +137,6 @@ it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처
   video.seeking = true; video.currentTime = 1
   await vi.advanceTimersByTimeAsync(16)
   expect(video.currentTime).toBe(1)
-  // 재생 중 위치 갱신(편집기 rAF의 setPosition)은 rAF 루프와 별도로 다시 그리지 않는다.
   const drawsBefore = draw.mock.calls.length
   audio.current.currentTime = 2.5; position = 2.5
   parent.rerender(); await parent.flush()

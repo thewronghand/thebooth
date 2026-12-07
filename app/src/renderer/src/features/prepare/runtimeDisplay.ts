@@ -10,7 +10,6 @@ export async function cancelAndRetryRuntime(
   await retry
 }
 
-/** 환경 설정 실행 환경 셀렉트에 보이는 짧은 이름. */
 export function variantName(variant: RuntimeVariant | 'development'): string {
   switch (variant) {
     case 'development': return '개발 환경'

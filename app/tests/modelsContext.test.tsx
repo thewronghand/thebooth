@@ -4,7 +4,6 @@ import { HookHarness } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const sidecar = vi.hoisted(() => ({ value: { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'a' } as { status: string; baseUrl?: string; token?: string } }))
-// 목록 읽기를 테스트가 끝내는 순서대로 끝낸다
 const reads = vi.hoisted(() => ({ pending: [] as Array<{ resolve: (models: unknown[]) => void; reject: (reason: unknown) => void }> }))
 vi.mock('@/lib/sidecarContext', () => ({ useSidecar: () => sidecar.value }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), createApi: () => ({ listModels: () => new Promise((resolve, reject) => { reads.pending.push({ resolve, reject }) }) }) }))
@@ -45,7 +44,6 @@ it('더 새 읽기에 밀린 목록 읽기는 실패로 끝나지 않고 그 새
   await settle()
   reads.pending.shift()!.resolve([]); await settle()
   const outcome = (promise: Promise<RefreshResult>) => { const box: { value?: RefreshResult } = {}; void promise.then((value) => { box.value = value }); return box }
-  // 앞 읽기가 먼저 성공해도 밀렸으니 뒤 읽기를 기다려 그 결과를 따른다
   const first = outcome(value().refresh()); const second = outcome(value().refresh())
   const [a, b] = reads.pending.splice(0)
   a.resolve([{ id: 'old' }]); await settle()
@@ -53,7 +51,6 @@ it('더 새 읽기에 밀린 목록 읽기는 실패로 끝나지 않고 그 새
   b.resolve([{ id: 'new' }]); await settle()
   expect(second.value).toBe('ok'); expect(first.value).toBe('ok')
   expect(value().models).toEqual([{ id: 'new' }])
-  // 뒤 읽기가 실패하면 앞 읽기도 실패다
   const third = outcome(value().refresh()); const fourth = outcome(value().refresh())
   const [c, d] = reads.pending.splice(0)
   d.reject(new Error('x')); await settle()

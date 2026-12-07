@@ -25,12 +25,9 @@ interface Props {
   problems: TimingProblem[]
   position: number
   playing: boolean
-  /** 상세 트랙 높이(px). 없으면 기본 높이(CSS). `fill`이면 무시. */
   detailHeight?: number
-  /** 탐색 바로 위치를 옮길 때마다 바뀌는 값. 바뀌었을 때 재생 헤드가 보는 구간 밖이면 따라간다. */
   reveal?: number
   onSelect: (index: number, openInspector: boolean) => void
-  /** gesture가 같은 연속 변경(끌기 한 번)은 실행 취소 한 단계로 묶인다. */
   onChange: (change: TimingBlock | TimingBlock[], gesture?: string) => void
   onSeek: (time: number) => void
   onAddLyrics: () => void
@@ -40,7 +37,6 @@ interface Props {
 type View = [number, number]
 type PointerPosition = Pick<PointerEvent<HTMLElement>, 'pointerId' | 'clientX' | 'clientY'>
 type Drag = { pointer: number; x: number; y: number; block: TimingBlock; members: TimingBlock[]; kind: 'move' | 'start' | 'end'; dragged: boolean; shift: boolean; gesture: string }
-/** 선택한 블록 안에서 고른 글자 범위(연속). anchor는 Shift+클릭의 기준 글자. */
 type CharSelection = { block: number; first: number; last: number; anchor: number }
 type CharDrag = { pointer: number; x: number; y: number; block: TimingBlock; first: number; last: number; index: number; collapse: boolean; dragged: boolean; gesture: string }
 type Band = { pointer: number; from: number; to: number }
@@ -191,7 +187,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     event.currentTarget.setPointerCapture(event.pointerId)
     const members = kind === 'move' && grouped(block.index) ? blocks.filter((item) => group.has(item.index)) : [block]
     drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, block, members, kind, dragged: false, shift: event.shiftKey, gesture: nextGesture() }
-    // 캡처가 브라우저에서 해제되더라도 창 안에서 놓은 마지막 위치까지 처리한다.
+    // 외부 제약: 브라우저가 포인터 캡처를 놓기 전에 해제할 수 있다.
     const fallbackMove = (next: globalThis.PointerEvent) => { if (!handledPointerEvents.current.has(next)) movePointer(next) }
     const fallbackEnd = (next: globalThis.PointerEvent) => endPointer(next)
     const fallbackCancel = (next: globalThis.PointerEvent) => { if (drag.current?.pointer === next.pointerId) cancelPointer() }
@@ -230,7 +226,6 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     if (!state || state.pointer !== event.pointerId) return
     movePointer(event)
     if (!state.dragged) {
-      // Shift+클릭은 블록을 함께 옮길 묶음에 더한다. 그냥 클릭하면 묶음을 푼다.
       if (state.shift && state.kind === 'move') setGroup(new Set([...(group.size ? group : selected !== null ? [selected] : []), state.block.index]))
       else if (group.size) setGroup(new Set())
       choose(state.block.index, true)

@@ -17,17 +17,10 @@ const ROWS: { key: Key; label: string; hint: string }[] = [
 interface Props {
   api: Api
   state: FolderSettingsState
-  /** setup: 첫 실행에서 두 폴더를 함께 정한다. settings: 환경 설정에서 하나씩 바꾼다. */
   mode: 'setup' | 'settings'
   onSaved: (state: FolderSettingsState) => void
 }
 
-/**
- * 프로젝트·내보내기 폴더 정하기. 폴더를 고를 때마다 메인·사이드카 양쪽으로 쓰기를 확인하고(checkFolder),
- * 실패하면 그 자리에 안내를 보이고 값을 바꾸지 않는다.
- * - setup: 제안값(문서/thebooth 등)으로 시작하고 [이 위치로 시작]을 누르면 두 폴더를 확인(제안값이면 없을 때 만든다)한 뒤 저장한다.
- * - settings: [바꾸기]로 고르면 확인 후 바로 저장한다.
- */
 export function FolderSettingsForm({ api, state, mode, onSaved }: Props) {
   const [draft, setDraft] = useState<Record<Key, string>>(() => ({
     projectFolder: state.projectFolder ?? state.suggested.projectFolder,
@@ -87,7 +80,6 @@ export function FolderSettingsForm({ api, state, mode, onSaved }: Props) {
   </div>
 }
 
-/** 첫 실행(또는 폴더를 정하지 않은 기존 사용자)에 시작 화면 대신 보이는 폴더 정하기 단계. */
 export function FolderSetup(props: Omit<Props, 'mode'>) {
   return <section aria-label="폴더 정하기" className="mt-2 space-y-4">
     <div>
@@ -98,7 +90,6 @@ export function FolderSetup(props: Omit<Props, 'mode'>) {
   </section>
 }
 
-/** 환경 설정의 폴더 섹션. 설정을 읽어 하나씩 바꾸게 한다. */
 export function FolderPreferences({ api }: { api: Api }) {
   const [state, setState] = useState<FolderSettingsState | null>(null)
   const [error, setError] = useState(false)

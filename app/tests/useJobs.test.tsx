@@ -13,7 +13,6 @@ const store = vi.hoisted(() => ({
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('@/lib/sidecarContext', () => ({ useSidecar: () => ({ status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 't' }) }))
 vi.mock('@/lib/jobStream', () => ({
-  // 실제 jobStream처럼 아직 상태가 없으면 같은 초기 객체를 돌려준다
   getJobStreamState: (_baseUrl: string, _token: string, id: string) => store.states.get(id) ?? store.empty,
   subscribeJobStream: (_baseUrl: string, _token: string, id: string, listener: () => void) => {
     store.subscribed.push(id)
@@ -47,7 +46,6 @@ it('여러 작업을 한 번씩 구독하고, 상태가 그대로면 같은 객�
   emit('a', running); await harness.flush()
   expect(seen.at(-1)).not.toBe(first)
   expect(seen.at(-1)!.a).toBe(running); expect(seen.at(-1)!.b).toBe(first.b)
-  // 목록이 바뀌면 다시 구독하고 빠진 작업은 놓는다
   ids = ['a']; harness.rerender(); await harness.flush()
   expect(Object.keys(seen.at(-1)!)).toEqual(['a'])
   expect(store.listeners.get('b')?.size ?? 0).toBe(0)
@@ -63,11 +61,9 @@ it('받는 중인 작업 A가 있을 때 B가 더해지거나 빠져도 A의 구
   const running: JobEventsState = { snapshot: snapshot({ id: 'a', kind: 'pull', status: 'running', progress: 0.4 }), lastSequence: 3, error: null }
   emit('a', running); await harness.flush()
   ids = ['a', 'b']; harness.rerender(); await harness.flush()
-  // 더해진 B만 구독하고 A는 놓지 않는다(놓으면 마지막 구독이 끝나 스트림이 닫히고 다시 열린다)
   expect(store.subscribed).toEqual(['a', 'b'])
   expect(store.released).toEqual([])
   expect(seen.at(-1)!.a).toBe(running)
-  // B가 받는 중에 바뀌어도 알림이 온다
   const b: JobEventsState = { snapshot: snapshot({ id: 'b', kind: 'pull', status: 'queued' }), lastSequence: 1, error: null }
   emit('b', b); await harness.flush()
   expect(seen.at(-1)!.b).toBe(b)

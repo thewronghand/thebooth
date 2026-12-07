@@ -37,7 +37,7 @@ export type NvidiaProbe =
 export function windowsVariant(probe: NvidiaProbe, previous?: 'cpu' | 'cu132'): 'cpu' | 'cu132' {
   if (probe.status === 'missing') return 'cpu'
   if (probe.status === 'failed') return previous ?? 'cpu'
-  // 드라이버 621부터 nvidia-smi 머리글이 "CUDA Version" 대신 "CUDA UMD Version"으로 표기한다.
+  // 외부 제약: nvidia-smi는 드라이버 621부터 머리글을 "CUDA Version" 대신 "CUDA UMD Version"으로 표기한다.
   const match = /CUDA (?:UMD )?Version:\s*(\d+)\.(\d+)/i.exec(probe.output)
   if (!match) return previous ?? 'cpu'
   const major = Number(match[1]); const minor = Number(match[2])
@@ -49,26 +49,22 @@ export function recordedWindowsVariant(value: unknown): 'cpu' | 'cu132' | undefi
   return value.variant === 'cpu' || value.variant === 'cu132' ? value.variant : undefined
 }
 
-/**
- * 환경 설정에서 고른 실행 환경 기록(runtime/variant-choice.json의 variant)이 있으면 그것을 쓰고 nvidia-smi는 돌리지 않는다.
- * 없으면 지금처럼 nvidia-smi 판정(windowsVariant)을 쓴다.
- */
 export function chosenWindowsVariant(choice: unknown, probe: () => Promise<NvidiaProbe>, previous?: 'cpu' | 'cu132'): Promise<'cpu' | 'cu132'> {
   const chosen = recordedWindowsVariant(choice)
   return chosen ? Promise.resolve(chosen) : probe().then((result) => windowsVariant(result, previous))
 }
 
 export function recordedReconfigurationReason(value: unknown): 'update' | 'rebuild' {
-  // 원인이 없던 이전 표식은 기존 업데이트 재시도로 취급한다.
   return typeof value === 'object' && value !== null && 'reason' in value && value.reason === 'rebuild'
     ? 'rebuild' : 'update'
 }
+
+const BUNDLED_UV_HTTP_DEFAULTS = { UV_HTTP_TIMEOUT: '30', UV_HTTP_CONNECT_TIMEOUT: '10', UV_HTTP_RETRIES: '3' } as const
 
 export function runtimeEnv(base: NodeJS.ProcessEnv, platform: NodeJS.Platform, data: string, paths: RuntimePaths): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   for (const [key, value] of Object.entries(base)) {
     const upper = key.toUpperCase()
-    // 이 환경은 사이드카 Python에도 전달되므로 HTTP_TIMEOUT도 함께 차단된다.
     if (upper.startsWith('UV_') || ['HTTP_TIMEOUT', 'VIRTUAL_ENV', 'PYTHONPATH', 'PYTHONHOME', 'CONDA_PREFIX'].includes(upper) ||
       (platform === 'win32' && upper === 'WIN_PD_OVERRIDE_LOCAL_APPDATA')) continue
     env[key] = value
@@ -80,17 +76,14 @@ export function runtimeEnv(base: NodeJS.ProcessEnv, platform: NodeJS.Platform, d
     UV_PROJECT_ENVIRONMENT: paths.venv,
     UV_PYTHON_INSTALL_DIR: paths.python,
     UV_CACHE_DIR: paths.cache,
-    // 동봉 uv 0.13.7의 기본값을 고정한다. 정지 자체의 재발을 막는 별도 설정은 아니다.
-    UV_HTTP_TIMEOUT: '30',
-    UV_HTTP_CONNECT_TIMEOUT: '10',
-    UV_HTTP_RETRIES: '3'
+    ...BUNDLED_UV_HTTP_DEFAULTS
   }
 }
 
 export function syncArgs(paths: RuntimePaths, variant: RuntimeVariant, python = '3.12', managed = true): string[] {
   const args = ['sync', '--frozen', '--no-dev']
   if (managed) args.push('--managed-python')
-  // 앱 소스만 바뀐 경우에도 같은 버전의 로컬 wheel을 반드시 다시 만든다.
+  // 외부 제약: uv는 로컬 패키지를 버전이 아니라 cache-keys(기본값에 pyproject.toml 포함) 변경으로 다시 빌드하므로, 소스(.py)만 바뀌면 다시 빌드하지 않는다.
   args.push('--python', python, '--no-editable', '--project', paths.project, '--reinstall-package', 'thebooth')
   if (variant !== 'default') args.push('--extra', variant)
   return args

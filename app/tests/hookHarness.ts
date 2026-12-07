@@ -162,7 +162,6 @@ export function findElement(node: ReactNode, predicate: (element: Element) => bo
     if (predicate(element)) return element
     const child = findElement(element.props.children as ReactNode, predicate)
     if (child) return child
-    // Tabs처럼 items[].content로 자식을 받는 컴포넌트도 안까지 찾는다
     if (Array.isArray(element.props.items)) {
       for (const item of element.props.items as unknown[]) {
         if (typeof item !== 'object' || item === null || !('content' in item)) continue

@@ -12,25 +12,19 @@ import { initialChoices, saveBody, type RubyChoice } from './lyricsEditorLogic'
 import { RubyHowTo } from './RubyHowTo'
 import { RubyPreview } from './RubyPreview'
 
-// 루비 처리 체크박스 툴팁(불릿 두 개). Tooltip은 ReactNode면 여러 줄(최대 20rem)로 그리므로 진짜 목록으로 둔다
+// 외부 제약: @thewrong/ui Tooltip은 ReactNode 내용을 여러 줄(최대 20rem)로 그린다.
 export const RUBY_HINTS = ['일본어 가사 입력 시 후리가나 표시 지원', '가사 정렬 후 루비 처리 확인 및 수정 가능'] as const
 export const RUBY_HINT: ReactNode = <ul className="list-disc space-y-0.5 pl-4">{RUBY_HINTS.map((hint) => <li key={hint}>{hint}</li>)}</ul>
-/**
- * 받침이 없거나 ㄹ 받침이면 "로", 그 밖의 받침이면 "으로".
- * 한글 라벨 전제 — 마지막 글자가 한글 음절이 아니면(영문·숫자 등) 받침 없음으로 보고 "로"를 붙인다.
- */
 function towards(word: string): string {
   const code = word.charCodeAt(word.length - 1) - 0xac00
   const batchim = code >= 0 && code < 11172 ? code % 28 : 0
   return batchim === 0 || batchim === 8 ? '로' : '으로'
 }
-/** 루비 확인 설명. 이 단계의 진행 버튼 이름(만들기·저장하고 정렬)을 그대로 넣는다. */
 export function rubyStepDescription(action: string): string {
   return `자동으로 루비 처리된 결과를 확인하고, 수동으로 수정할 수 있습니다. 수정할 게 없으면 '${action}'${towards(action)} 넘어가 주세요.`
 }
 interface Props {
   api: Api; song: Song; busy: boolean; visible: boolean; onSaved: (song: Song) => void; onMake: () => Promise<void>; onDraftChange?: (draft: LyricsDraftStatus) => void; onSubmittingChange?: (submitting: boolean) => void; beforeSave?: () => Promise<boolean>; submitLabel?: string; submitDisabled?: boolean; reuseSavedForMake?: boolean
-  /** 단계 이동 버튼을 놓을 곳(모달 푸터). 없으면 본문 맨 아래에 둔다. */
   actionsTarget?: HTMLElement | null
   onStepChange?: (step: 'paste' | 'ruby') => void
 }
@@ -41,7 +35,6 @@ function inputSignature(text: string, language: string, format: LyricsFormat, ru
 
 interface Draft {
   text: string; language: string; format: LyricsFormat
-  // 루비 처리는 옵트인 — 나무위키처럼 한자 뒤에 읽기가 섞인 가사를 붙였을 때만 켠다
   ruby: boolean
   loaded: boolean; parsed: ParsedLyrics | null; choices: RubyChoice[]
   savedSignature: string; savedInput: string | null
@@ -68,10 +61,8 @@ export function lyricsUnsaved(draft: LyricsDraftStatus, hasLyrics: boolean): boo
 export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraftChange, onSubmittingChange, beforeSave, submitLabel = '저장하고 정렬', submitDisabled = false, reuseSavedForMake = false, actionsTarget, onStepChange }: Props) {
   const [draft, setDraft] = useState<Draft>(() => ({ text: '', language: song.make_settings.lyrics_lang, format: 'auto', ruby: false, loaded: false, parsed: null, choices: [], savedSignature: '', savedInput: null }))
   const { text, language, format, ruby, loaded, parsed, choices } = draft
-  // 다시 나누는 동안(parsed=null)에도 루비 처리 체크가 사라져 포커스를 잃지 않게 마지막 형식을 기억한다
   const [lastFormat, setLastFormat] = useState<ParsedLyrics['format'] | null>(null)
-  // 블록별로 사용자가 한 번이라도 고친 한자 묶음. 불확실 점선을 떼는 데만 쓰고 저장하지 않는다(다시 나누면 비운다)
-  const [edited, setEdited] = useState<ReadonlyMap<number, ReadonlySet<number>>>(new Map())
+  const [editedGroups, setEditedGroups] = useState<ReadonlyMap<number, ReadonlySet<number>>>(new Map())
   const [step, setStep] = useState(0)
   const rubyHintId = useId()
   const [pending, setPending] = useState(false)
@@ -114,7 +105,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
         const previous = sameInput && restored.current?.blocks.length === result.blocks.length ? restored.current : undefined
         restored.current = null
         const next = initialChoices(result, previous)
-        setLastFormat(result.format); setEdited(new Map()); setError(null)
+        setLastFormat(result.format); setEditedGroups(new Map()); setError(null)
         update({
           parsed: result, choices: next,
           ...(result.format === 'lines' && ruby ? { ruby: false } : {}),
@@ -144,7 +135,6 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
     if ((!useSaved && !valid) || pendingRequest.current || clearRequest.current || busy || submitDisabled) return
     pendingRequest.current = true; setPending(true); onSubmittingChange?.(true); setError(null)
     try {
-      // 루비는 확정 단계가 없다 — 지금 보이는 값(추정 + 고친 곳)을 그대로 저장한다
       if (beforeSave && !await beforeSave()) return
       if (!useSaved) {
         const body = saveBody(text, language, choices, rubyStep, format)
@@ -157,7 +147,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
   }
   function updateChoice(index: number, choice: RubyChoice, group: number): void {
     update((old) => ({ choices: old.choices.map((item, i) => i === index ? choice : item) }))
-    setEdited((previous) => new Map(previous).set(index, new Set(previous.get(index)).add(group)))
+    setEditedGroups((previous) => new Map(previous).set(index, new Set(previous.get(index)).add(group)))
   }
   async function clearLyrics(): Promise<void> {
     if (pendingRequest.current || busy || !visible || clearRequest.current) return
@@ -184,14 +174,14 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
       {language === 'ja' && (parsed?.format ?? lastFormat) === 'three_line' && <div data-ruby-option className="flex h-control-medium items-center gap-1.5 text-sm">
         <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={ruby} onChange={(event) => update({ parsed: null, ruby: event.target.checked })} />루비 처리</label>
         <Tooltip content={RUBY_HINT}><span role="img" tabIndex={0} aria-label="루비 처리 설명" aria-describedby={rubyHintId} className="inline-flex rounded-full text-slate-500 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"><Info size={16} aria-hidden="true" /></span></Tooltip>
-        {/* 툴팁의 aria-describedby는 바깥 wrapper에 붙어 포커스 요소에서 읽히지 않으므로 같은 문구를 직접 잇는다 */}
+        {/* 외부 제약: @thewrong/ui Tooltip의 aria-describedby는 바깥 wrapper에 붙어 포커스 요소에서 읽히지 않는다. */}
         <ul id={rubyHintId} hidden>{RUBY_HINTS.map((hint) => <li key={hint}>{hint}.</li>)}</ul>
       </div>}</div>
       <div className="grid gap-4 lg:grid-cols-2"><div className="space-y-2"><label htmlFor="lyrics-text" className="block text-sm font-semibold">입력</label><Textarea id="lyrics-text" className="min-h-80" resize value={text} maxLength={200000} onChange={(event) => update({ parsed: null, text: event.target.value })} placeholder={language === 'ja' && format !== 'lines' ? '원문, 발음, 선택 번역을 차례로 입력하고 블록 사이는 빈 줄로 구분하세요.' : '가사를 그대로 붙여넣으세요. 한 줄이 화면의 한 블록이 됩니다.'} /><input ref={input} type="file" accept=".txt,text/plain" className="sr-only" aria-label="가사 텍스트 파일" onChange={(event) => void fromFile(event)} /><Button size="small" variant="secondary" appearance="outlined" onClick={() => input.current?.click()}>파일에서 불러오기</Button></div>
         <div className="space-y-3"><h3 className="text-sm font-semibold">미리보기</h3>{parsed ? <><p className="text-sm text-slate-600">총 {parsed.blocks.length}개</p><div className="max-h-96 space-y-2 overflow-y-auto">{parsed.blocks.map((block) => <article key={block.number} className="rounded-lg bg-slate-50 p-3 text-sm"><strong>{block.number}</strong>{block.error && <p className="text-rose-700">{block.error}</p>}<p className="mt-1 break-words">{block.original}</p><p className="break-words text-slate-600">{block.pronunciation}</p>{block.translation && <p className="break-words text-slate-500">{block.translation}</p>}</article>)}</div></> : <p className="text-sm text-slate-500">입력 내용을 확인하는 중…</p>}</div></div>
     </> : <>
       <div className="flex flex-wrap items-center gap-4"><RubyHowTo /><p className="min-w-0 flex-1 text-sm text-slate-600">{rubyStepDescription(submitLabel)}</p></div>
-      <div className="space-y-3">{parsed?.blocks.map((block, index) => choices[index] ? <RubyPreview key={block.number} block={block} choice={choices[index]} edited={edited.get(index)} onChange={(choice, group) => updateChoice(index, choice, group)} /> : null)}</div>
+      <div className="space-y-3">{parsed?.blocks.map((block, index) => choices[index] ? <RubyPreview key={block.number} block={block} choice={choices[index]} editedGroups={editedGroups.get(index)} onChange={(choice, group) => updateChoice(index, choice, group)} /> : null)}</div>
     </>}
     {actionsTarget ? visible && createPortal(actions, actionsTarget) : <div className="flex flex-wrap gap-2">{actions}</div>}
   </section>

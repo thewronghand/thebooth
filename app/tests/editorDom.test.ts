@@ -82,7 +82,6 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
     expect(result.narrow.timelineWidth).toBeGreaterThan(710)
     expect(result.narrow.timelineBottom).toBeLessThanOrEqual(488)
     expect(result.narrow.drawerHeight).toBe(488)
-    // 가사 편집 모달에는 단계 표시가 없고 입력 라벨은 "입력"이다
     expect(result.narrow.steps).toBe('')
     expect(result.narrow.inputLabel).toBe('입력')
   } finally {

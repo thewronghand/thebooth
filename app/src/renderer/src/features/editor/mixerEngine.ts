@@ -7,7 +7,6 @@ export interface PlaybackClock { readonly currentTime: number }
 type Track = { buffer: AudioBuffer; gain: number; node: GainNode }
 const linear = (db: number) => 10 ** (db / 20)
 
-/** 모든 소스는 같은 컨텍스트 시각에 시작하고 시계도 그 컨텍스트에서 읽는다. */
 export class MixerEngine implements PlaybackClock {
   private readonly context = new AudioContext({ sampleRate: 44100 })
   private readonly master = this.context.createGain()
@@ -47,7 +46,6 @@ export class MixerEngine implements PlaybackClock {
   private async decode(value: PlaybackData): Promise<{ buffer: AudioBuffer; gain: number }> {
     const gain = value.gain
     let data: ArrayBuffer | null = value.data
-    // 전달 객체에도 원본이 남지 않도록 디코드 호출 직후 참조를 비운다.
     value.data = new ArrayBuffer(0)
     try {
       const buffer = await this.context.decodeAudioData(data)
@@ -71,7 +69,6 @@ export class MixerEngine implements PlaybackClock {
       this.install(name, decoded)
     })
   }
-  /** 여러 트랙을 모두 받은 뒤 한 번에 바꾼다(재생 중에 키가 섞여 들리지 않게). 바꿨으면 true. */
   async replaceTracks(api: Api, id: string, names: TrackName[], method: MrMethod, semitones: number, signal: AbortSignal): Promise<boolean> {
     return this.serial(async () => {
       const decoded: [TrackName, { buffer: AudioBuffer; gain: number }][] = []
@@ -95,7 +92,6 @@ export class MixerEngine implements PlaybackClock {
       const source = this.context.createBufferSource()
       source.buffer = decoded.buffer; source.connect(node)
       if (this.loop) { source.loop = true; source.loopStart = this.loop[0]; source.loopEnd = this.loop[1] }
-      // 재생 중 MR을 바꾸면 곡 끝 알림도 새 소스로 옮긴다
       if (name === 'mr') source.onended = this.endHandler(this.generation)
       this.trackSources.set(name, source); this.sources.push(source)
       source.start(Math.max(this.context.currentTime, this.startedAt), at)
@@ -114,7 +110,7 @@ export class MixerEngine implements PlaybackClock {
     const source = this.trackSources.get(name)
     if (source) {
       source.onended = null
-      try { source.stop() } catch { /* already stopped */ }
+      try { source.stop() } catch { /* 외부 제약: AudioBufferSourceNode.stop()은 시작하지 않은 소스에 InvalidStateError를 던진다. */ }
       source.disconnect()
       this.sources = this.sources.filter((item) => item !== source)
       this.trackSources.delete(name)
@@ -133,7 +129,7 @@ export class MixerEngine implements PlaybackClock {
   }
   private stopSources(): void {
     this.generation += 1
-    for (const source of this.sources) { source.onended = null; try { source.stop() } catch { /* already stopped */ }; source.disconnect() }
+    for (const source of this.sources) { source.onended = null; try { source.stop() } catch { /* 외부 제약: AudioBufferSourceNode.stop()은 시작하지 않은 소스에 InvalidStateError를 던진다. */ }; source.disconnect() }
     this.sources = []
     this.trackSources.clear()
     this.previewGain?.disconnect(); this.previewGain = null

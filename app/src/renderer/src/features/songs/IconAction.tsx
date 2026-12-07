@@ -3,9 +3,7 @@ import { Download, ExternalLink, Plus, RotateCw, Settings, Trash2, X } from 'luc
 import { useId } from 'react'
 
 interface Props {
-  /** 툴팁에 보이는 짧은 이름. ariaLabel이 없으면 접근 가능한 이름으로도 쓴다. */
   label: string
-  /** 목록처럼 같은 버튼이 반복될 때 스크린 리더가 구분할 수 있는 긴 이름(예: "htdemucs 삭제"). */
   ariaLabel?: string
   icon: 'trash' | 'close' | 'export' | 'plus' | 'reinstall' | 'link' | 'settings'
   danger?: boolean

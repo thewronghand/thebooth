@@ -59,7 +59,7 @@ function running(pid: number): boolean {
 
 function terminate(pid: number | undefined): void {
   if (pid === undefined) return
-  try { process.kill(pid, 'SIGKILL') } catch { /* 이미 종료됐다. */ }
+  try { process.kill(pid, 'SIGKILL') } catch { /* 외부 제약: process.kill은 이미 끝난 프로세스에 ESRCH를 던진다. */ }
 }
 
 async function cancelWithin(manager: RuntimeManager, timeoutMs: number): Promise<void> {

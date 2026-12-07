@@ -31,6 +31,24 @@ const EFFECT_SIGNAL_MESSAGE = 'useAbortableEffect는 signal을 실제로 쓰는 
 const EFFECT_NOTIFY_MESSAGE = 'useApplyEffect·useAbortableEffect 콜백에서 부모 알림(on… prop)을 동기로 부르면 이름만 바꾼 useEffect다. 알림은 상태를 바꾸는 그 핸들러에서 부른다. 외부 작업을 시작하고 결과를 이어 받는 호출(onX().then·catch·finally(…))은 허용한다.'
 const BRIDGE_MESSAGE = 'window.thebooth를 직접 읽으면 브리지 교체(테스트 stub)·검사 지점이 흩어진다. @/lib/bridge의 bridge()로 접근한다.'
 const TIMER_MESSAGE = '타이머는 정리(abort·stop)가 보장되는 @/lib/scheduler 한 통로로만 쓴다. 렌더 뒤 작업은 렌더 중 계산으로, effect 안 예약은 scheduler에 그 effect의 signal을 넘겨서, 핸들러에서 시작한 예약은 scheduler가 돌려준 stop으로 멈추고, 화면 주기 갱신(경과 시간 등)은 @/hooks/useInterval을 쓴다.'
+const COMMENT_MESSAGE = '주석은 강제되지 않고 금방 낡으며, 규칙을 안 지킨 이유를 적는 통로가 된다. 코드·이름·타입·테스트로 말한다. 외부 제약(라이브러리·Electron/Chromium·OS·파일 포맷·프로토콜·라이선스)만 `// 외부 제약:`으로 남긴다. 규칙 우회의 이유를 주석으로 쓰지 않는다.'
+const EXTERNAL_CONSTRAINT = '외부 제약:'
+const NODE_SHEBANG = /^\/usr\/bin\/env node$/
+const commentPolicy = {
+  rules: {
+    'external-constraint-only': {
+      meta: { type: 'problem', schema: [], messages: { comment: COMMENT_MESSAGE } },
+      create: (context) => ({
+        Program() {
+          for (const comment of context.sourceCode.getAllComments()) {
+            const allowed = comment.type === 'Shebang' ? NODE_SHEBANG.test(comment.value) : comment.value.trim().startsWith(EXTERNAL_CONSTRAINT)
+            if (!allowed) context.report({ loc: comment.loc, messageId: 'comment' })
+          }
+        }
+      })
+    }
+  }
+}
 const RENDERER_IMPORTS = [
   { regex: NODE_REGEX, message: RENDERER_NODE_MESSAGE },
   { regex: ELECTRON_REGEX, message: RENDERER_NODE_MESSAGE },
@@ -65,7 +83,7 @@ const WRAPPER_SYNTAX = [
   ...WRAPPERS.map((name) => ({ selector: `ImportSpecifier[imported.name='${name}'][local.name!='${name}']`, message: WRAPPER_IMPORT_MESSAGE })),
   { selector: `ImportDeclaration[source.value=/(${WRAPPERS.join('|')})$/] > ImportNamespaceSpecifier`, message: WRAPPER_IMPORT_MESSAGE }
 ]
-// flat config는 같은 규칙을 뒤 설정 객체가 통째로 덮으므로, 렌더러 파일을 겹치지 않는 묶음으로 나눠 묶음마다 규칙 목록 전체를 넣는다.
+// 외부 제약: flat config는 같은 규칙을 뒤 설정 객체가 통째로 덮는다.
 const rendererRules = (owns = {}) => ({
   'no-restricted-imports': ['error', { patterns: RENDERER_IMPORTS, paths: owns.effects ? [] : [EFFECT_IMPORT] }],
   'no-restricted-properties': ['error', ...(owns.effects ? [] : EFFECT_PROPERTIES), ...(owns.timers ? [] : TIMER_PROPERTIES)],
@@ -76,6 +94,7 @@ const rendererRules = (owns = {}) => ({
 export default tseslint.config(
   { ignores: ['node_modules/**', 'out/**', 'dist/**', 'build/**', 'coverage/**'] },
   { linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'error' } },
+  { plugins: { policy: commentPolicy }, rules: { 'policy/external-constraint-only': 'error' } },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -86,7 +105,7 @@ export default tseslint.config(
       'react-hooks/exhaustive-deps': ['warn', { additionalHooks: '(useAbortableEffect|useReleaseEffect|useApplyEffect)' }]
     }
   },
-  // 호출부가 넘긴 deps를 그대로 useEffect에 전달하는 래퍼라 래퍼 안에서는 정적 검사를 하지 않는다(호출부는 additionalHooks로 검사한다).
+  // 외부 제약: react-hooks/exhaustive-deps는 배열 리터럴이 아닌 deps를 검사하지 못한다.
   {
     files: ['src/renderer/src/hooks/useAbortableEffect.ts', 'src/renderer/src/hooks/useReleaseEffect.ts', 'src/renderer/src/hooks/useApplyEffect.ts'],
     rules: { 'react-hooks/exhaustive-deps': 'off' }
@@ -102,8 +121,6 @@ export default tseslint.config(
       { regex: PRELOAD_REGEX, message: MAIN_PRELOAD_MESSAGE }
     )
   },
-  // 파일 이름 정리 정규식이 Windows 파일 이름 금지 문자인 제어 문자(U+0000–U+001F)를 직접 다룬다.
-  { files: ['src/main/projectFile.ts'], rules: { 'no-control-regex': 'off' } },
   {
     files: ['src/preload/**/*.ts'],
     rules: restrict(
@@ -122,7 +139,7 @@ export default tseslint.config(
     )
   },
   {
-    files: ['**/*.{ts,tsx,js,mjs}'],
+    files: ['**/*.{ts,tsx,js,jsx,mjs}'],
     languageOptions: {
       globals: {
         console: 'readonly',

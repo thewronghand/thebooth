@@ -12,7 +12,6 @@ const pulls = vi.hoisted(() => ({ states: new Map<string, import('@/lib/jobEvent
 vi.mock('@/hooks/useJobs', async () => {
   const { useEffect } = await import('./hookHarness')
   return {
-    // 작업 상태가 그대로면 같은 객체를 돌려준다(실제 useJobs처럼)
     useJobs: (ids: readonly string[], onUpdate?: (states: Record<string, unknown>) => void) => {
       const empty = { snapshot: null, lastSequence: 0, error: null }
       const value = Object.fromEntries(ids.map((id) => [id, pulls.states.get(id) ?? empty]))
@@ -22,7 +21,6 @@ vi.mock('@/hooks/useJobs', async () => {
       useEffect(() => { onUpdate?.(states) }, [onUpdate, states])
       return states
     },
-    // 실제 jobStream처럼 오류로 끝난 연결만 처음 상태로 되돌린다
     useJobRestart: () => (id: string) => { pulls.restarted.push(id); if (pulls.states.get(id)?.error) pulls.states.delete(id) }
   }
 })
@@ -203,12 +201,10 @@ it('가사 단계의 이동 버튼은 모달 푸터에 두고, 루비 확인 단
   expect(slot).toBeDefined()
   expect(footer('이전')).toBeDefined()
   expect(footer('건너뛰기')).toBeDefined()
-  // 만들기 모달의 루비 확인 설명은 이 단계 버튼 이름 "만들기"를 가리킨다
   expect(lyrics().props.submitLabel).toBe('만들기')
   expect(rubyStepDescription(lyrics().props.submitLabel as string)).toContain("'만들기'로 넘어가 주세요.")
   ;(lyrics().props.onStepChange as (step: 'paste' | 'ruby') => void)('ruby'); await parent!.flush()
   expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '이전')).toBeUndefined()
-  // 루비 확인 단계에서는 건너뛰기(=가사 없이 만들기)를 숨긴다
   expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '건너뛰기')).toBeUndefined()
   ;(lyrics().props.onStepChange as (step: 'paste' | 'ruby') => void)('paste'); await parent!.flush()
   expect(footer('건너뛰기')).toBeDefined()
@@ -223,7 +219,6 @@ it('만들기가 도는 중에 목록으로·닫기를 누르면 경고 토스�
 })
 
 describe('떠나기 확인 체인에 등록한 만들기 창', () => {
-  // App처럼 onBack이 체인을 거쳐 승인되면 떠난다.
   async function mountChained() {
     const guards = createLeaveGuards(); registerLeaveGuard = guards.register
     const left = vi.fn()
@@ -263,7 +258,6 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     expect(confirmDialog()?.props.isOpen ?? false).toBe(false)
   })
 
-  // 가사 편집기가 dirty를 알린 채로 만들기가 시작돼 진행 단계로 간 상태(실제로는 가사 저장 뒤 dirty가 풀리므로 드묾)
   async function runningWithLyrics(context: Awaited<ReturnType<typeof mountChained>>) {
     await (context.lyrics().props.onMake as () => Promise<unknown>)(); await flush()
     job = snapshot({ id: 'new', status: 'running' }); current = { ...song, job: { job_id: 'new', kind: 'make', status: 'running' } }
@@ -366,7 +360,6 @@ describe('음원 처리(설정) 화면', () => {
   const full = [separator('htdemucs', 84_025_461), separator('melband-roformer', 913_000_000), separator('melband-roformer-karaoke', 1_700_000_000), { ...model('rmvpe'), purpose: 'pitch-extraction', size: 181_000_000 }, model('whisper-large-v3')]
   const select = (id: string) => element(parent!.tree, (item) => item.type === Select && item.props.id === id)
   const text = (value: string) => findElement(parent!.tree, (item) => item.props.children === value)
-  // 설정 단계 아래 "필요한 모델 … [환경 설정]" 안내의 문구(첫 자식)
   const notice = () => { const children = findElement(parent!.tree, (item) => item.type === 'p' && Array.isArray(item.props.children) && typeof item.props.children[0] === 'string' && item.props.children[0].startsWith('필요한 모델'))?.props.children; return Array.isArray(children) ? children[0] as string : undefined }
 
   it('스테퍼가 없고 설정 → 가사 단계로 넘어가는 흐름은 그대로다', async () => {
@@ -384,7 +377,6 @@ describe('음원 처리(설정) 화면', () => {
     expect(text('보컬 분리')).toBeDefined()
     const options = select('make-model').props.options as Array<Record<string, unknown>>
     expect(select('make-model').props.label).toBe('모델')
-    // 미설치 항목의 + 설치 액션은 아래 설치 테스트에서 따로 본다
     expect(options.map((option) => Object.fromEntries(Object.entries(option).filter(([key]) => key !== 'action')))).toEqual([
       { value: 'htdemucs', label: 'htdemucs', trailing: '84MB', description: '보컬 전체를 빼는 기본 모델. 빠르고 가벼워 독창 위주 곡에 무난', disabled: false },
       { value: 'melband-roformer', label: 'melband-roformer', trailing: '913MB', description: '보컬 전체를 더 깨끗하게 빼는 모델. MR에 남는 보컬이 거슬리는 곡에 적합', disabled: false },
@@ -403,7 +395,6 @@ describe('음원 처리(설정) 화면', () => {
     ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer-karaoke'); await parent!.flush()
     expect(select('make-model').props.value).toBe('melband-roformer-karaoke'); expect(select('make-model').props.disabled).toBe(false)
     expect(element(parent!.tree, (item) => item.type === TastePanel).props.selectedModel).toBe('melband-roformer-karaoke')
-    // 다른 모델로 바로 바꿀 수 있다(이전 모델로 되돌리는 기억 없이 고른 값 그대로)
     ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer'); await parent!.flush()
     expect(select('make-model').props.value).toBe('melband-roformer'); expect(select('make-model').props.disabled).toBe(false)
   })
@@ -493,7 +484,6 @@ describe('음원 처리(설정) 화면', () => {
     const option = (selectId: string, value: string) => (select(selectId).props.options as Option[]).find((item) => item.value === value)!
     const alert = () => findElement(parent!.tree, (item) => item.props.role === 'alert' && typeof item.props.children === 'string')?.props.children
     const live = () => findElement(parent!.tree, (item) => item.props.role === 'status' && item.type === 'span')!.props.children
-    // 낭독 문구는 비웠다가 잠시 뒤 넣는다
     const announced = async () => { await parent!.flush(); vi.advanceTimersByTime(100); await parent!.flush() }
     const pullJob = (id: string, changes: Parameters<typeof snapshot>[0], error: string | null = null) => {
       pulls.states.set(id, { snapshot: snapshot({ id, kind: 'pull', ...changes }), lastSequence: 1, error }); parent!.rerender()
@@ -505,10 +495,8 @@ describe('음원 처리(설정) 화면', () => {
       await mount([...withRoformer().filter((item) => item.id !== 'rmvpe'), separator('mac-only', 1_000, { installed: false, supported: false }), { ...model('rmvpe'), purpose: 'pitch-extraction', size: 181_000_000, installed: false }])
       expect(option('make-model', 'melband-roformer')).toMatchObject({ disabled: true, label: 'melband-roformer (미설치)', action: { label: '설치' } })
       expect(option('make-model', 'htdemucs').action).toBeUndefined()
-      // 플랫폼에서 못 쓰는 모델은 서버가 받기를 거절하므로 액션이 없고, 미설치보다 미지원을 먼저 표시한다
       expect(option('make-model', 'mac-only')).toMatchObject({ disabled: true, label: 'mac-only (지원하지 않음)' })
       expect(option('make-model', 'mac-only').action).toBeUndefined()
-      // 음높이 추출 드롭다운(RMVPE)도 같다. 패키지에 든 FCPE에는 없다
       expect(option('make-extractor', 'rmvpe')).toMatchObject({ disabled: true, action: { label: '설치' } })
       expect(option('make-extractor', 'fcpe').action).toBeUndefined()
     })
@@ -520,7 +508,6 @@ describe('음원 처리(설정) 화면', () => {
       parent = new HookHarness(() => MakeModal({ api, song: current, models, modelsError, modelPull: modelPull(), visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
       await parent.flush()
       option('make-model', 'melband-roformer').action!.onAction(); await parent.flush()
-      // 요청 중에는 액션 대신 상태 — 다시 눌러도 요청은 하나
       expect(option('make-model', 'melband-roformer')).toMatchObject({ status: '준비 중' }); expect(option('make-model', 'melband-roformer').action).toBeUndefined()
       expect(api.pullModel).toHaveBeenCalledExactlyOnceWith('melband-roformer')
       resolvePull({ job_id: 'pull-1' }); await parent.flush(); await parent.flush()
@@ -532,7 +519,6 @@ describe('음원 처리(설정) 화면', () => {
       expect(option('make-model', 'melband-roformer').status).toBe('대기 중')
       pullJob('pull-1', { status: 'running', stage: 'download', progress: 0.37 }); await parent.flush()
       expect(option('make-model', 'melband-roformer').status).toBe('37%')
-      // 진행률은 항목 안에만, live region에는 넣지 않는다
       expect(live()).toBe('melband-roformer 받는 중')
       let finishRefresh!: () => void
       refreshModels.mockImplementation(() => new Promise<RefreshResult>((done) => { finishRefresh = () => { models = withRoformer({ installed: true }); done('ok') } }))
@@ -558,7 +544,6 @@ describe('음원 처리(설정) 화면', () => {
       pullJob('pull-2', { status: 'running', stage: 'download', progress: 0.1 }); await parent!.flush()
       pullJob('pull-2', { status: 'failed', error: '해시가 맞지 않습니다.' }); await parent!.flush()
       expect(alert()).toBe('melband-roformer: 해시가 맞지 않습니다.')
-      // 일부만 받았을 수 있어 설치 상태를 다시 읽는다
       expect(refreshModels).toHaveBeenCalled()
       expect(option('make-model', 'melband-roformer').action).toBeDefined()
       ;(api.pullModel as ReturnType<typeof vi.fn>).mockResolvedValue({ job_id: 'pull-3' })
@@ -579,7 +564,6 @@ describe('음원 처리(설정) 화면', () => {
       pullJob('pull-7', { status: 'running', stage: 'download', progress: 0.2 }, '작업 진행 상황에 다시 연결할 수 없습니다.'); await parent.flush()
       expect(alert()).toBe('melband-roformer: 작업 진행 상황에 다시 연결할 수 없습니다.')
       const refreshes = refreshModels.mock.calls.length
-      // 서버는 아직 받는 중인 같은 작업을 돌려준다
       option('make-model', 'melband-roformer').action!.onAction(); await parent.flush(); await parent.flush()
       expect(api.pullModel).toHaveBeenCalledTimes(2)
       expect(pulls.restarted).toContain('pull-7')
@@ -601,12 +585,10 @@ describe('음원 처리(설정) 화면', () => {
       await mount(withRoformer())
       option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()
       pullJob('pull-8', { status: 'running' }); await parent!.flush()
-      // 다시 읽기는 됐지만 목록에서 여전히 미설치
       pullJob('pull-8', { status: 'done' }); await announced(); await announced()
       expect(alert()).toBe('melband-roformer: 받기는 끝났지만 설치된 것으로 확인되지 않았습니다.')
       expect(live()).not.toBe('melband-roformer 설치를 마쳤어요')
       expect(option('make-model', 'melband-roformer').action).toBeDefined()
-      // 목록 다시 읽기 실패
       ;(api.pullModel as ReturnType<typeof vi.fn>).mockResolvedValue({ job_id: 'pull-9' })
       refreshModels.mockResolvedValue('failed')
       option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()

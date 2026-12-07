@@ -127,7 +127,6 @@ describe('저장된 가사 지우기 확인', () => {
     screen = new HookHarness(() => LyricsEditor({ api, song, busy, visible, onSaved: () => {}, onMake: async () => {} }))
     await screen.flush()
     inputChange(screen!.tree, 'lyrics-text', '시험 가사 한 줄')
-    // 가사 나누기는 입력 뒤 180ms 지연 후 요청된다
     await new Promise((resolve) => setTimeout(resolve, 250))
     await screen!.flush()
     const trigger = button(screen!.tree, '저장하고 정렬')

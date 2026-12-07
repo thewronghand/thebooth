@@ -12,17 +12,11 @@ interface Props {
   onClose: () => void
   runtime: RuntimeState
   sidecar: SidecarState
-  /** 편집기에 프로젝트가 열려 있으면 실행 환경 [적용]을 막는다(처리 엔진이 다시 시작되면 편집 중인 상태가 끊긴다). */
   projectOpen: boolean
 }
 
 export const RUNTIME_PROJECT_OPEN = '열린 프로젝트를 닫은 뒤 적용할 수 있어요.'
 
-/**
- * 환경 설정 모달: 실행 환경 · 폴더 · 모델. 시작 화면 톱니바퀴와 다른 화면의 "환경 설정" 링크가 연다.
- * 모델 받기 작업 id는 모달을 닫았다 열어도, 만들기 창 드롭다운에서 시작해도 이어 보이게 모델 목록 컨텍스트가 가진다.
- * App이 처리 엔진 연결마다 key로 새로 만든다.
- */
 export function SettingsModal({ open, onClose, runtime, sidecar, projectOpen }: Props) {
   const baseUrl = sidecar.status === 'ready' ? sidecar.baseUrl : null
   const token = sidecar.status === 'ready' ? sidecar.token : null

@@ -46,7 +46,6 @@ describe('패널 경계', () => {
     fire('onPointerMove', pointer(480, 0)); fire('onPointerMove', pointer(450, 0))
     expect(onPreview).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(16)
-    // 왼쪽으로 50px 끌면 인스펙터가 50px 넓어진다.
     expect(onPreview).toHaveBeenCalledExactlyOnceWith(370)
     fire('onPointerMove', pointer(100, 0)); await vi.advanceTimersByTimeAsync(16)
     expect(onPreview).toHaveBeenLastCalledWith(560)
@@ -65,7 +64,6 @@ describe('패널 경계', () => {
   })
   it('최대에 묶인 값 쪽으로 끌거나 3px 미만으로 흔들리면 저장하지 않는다', async () => {
     await mount(900)
-    // 화면 값은 최대 560. 더 넓히려고 왼쪽으로 끌어도 값은 그대로다.
     fire('onPointerDown', pointer(500, 0)); fire('onPointerMove', pointer(300, 0)); fire('onPointerUp', pointer(300, 0))
     fire('onPointerDown', pointer(500, 0)); fire('onPointerMove', pointer(502, 0)); fire('onPointerUp', pointer(502, 0))
     expect(onCommit).not.toHaveBeenCalled()

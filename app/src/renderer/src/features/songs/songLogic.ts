@@ -7,7 +7,6 @@ export function unresolvedAlignmentCount(song: SongSummary): number {
 
 export function exportDisabledReason(song: SongSummary): string | null {
   if (song.unreadable) return '읽을 수 없는 곡입니다.'
-  // 내보내는 중에는 아이콘으로 진행 표시를 다시 연다(사용자 결정 4)
   if (song.job && song.job.kind !== 'proxy' && song.job.kind !== 'export') return '만드는 중입니다. 작업이 끝난 뒤 내보낼 수 있습니다.'
   if (song.status.separation !== 'ready' || song.status.notes !== 'ready') return '먼저 만들기를 마쳐 주세요.'
   return null
@@ -21,7 +20,6 @@ export function lyricsStatus(song: Song): string {
   return prefix + (unresolved ? `${unresolved}줄 손으로 맞춰야 함` : '정렬 완료')
 }
 
-/** MR 방식 이름과 한 줄 설명(내보내기 설정·믹서 공통). */
 export const MR_METHODS = {
   stems: { label: '스템', hint: '분리 모델이 만든 반주를 그대로 MR로 써요. 보통 더 깨끗해요.' },
   subtract: { label: '원곡에서 보컬 빼기', hint: '원곡에서 분리한 보컬을 빼요. 모델이 놓친 잔향 같은 소리까지 MR에 남아요.' }
@@ -78,7 +76,6 @@ export function committedBoxOpacity(draft: string, previous: number): number {
   return Number.isFinite(value) ? Math.max(10, Math.min(100, Math.round(value))) : previous
 }
 
-/** MP4를 쓸 수 없는 이유. settings가 true면 환경 설정에서 해결한다(ffmpeg 미설치) — 화면이 [환경 설정] 링크를 붙인다. */
 export interface Mp4Problem { message: string; settings: boolean }
 
 export function mp4Problem(song: SongSummary, models: Model[] | null, requireLyrics = true): Mp4Problem | null {

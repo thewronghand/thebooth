@@ -13,7 +13,6 @@ function snapshotOf(jobId: string | null, state: JobEventsState, lastJob: JobSna
   return last && isTerminal(last.status) ? last : streamed ?? last
 }
 
-// 목록과 편집기가 같은 조회 순번과 작업 추적 규칙을 사용한다.
 export function useSongController(api: Api, id: string, onSong?: (song: Song | null) => void) {
   const [song, setSongValue] = useState<Song | null>(null)
   const notify = useLatestRef(onSong)

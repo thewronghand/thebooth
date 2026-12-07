@@ -195,7 +195,6 @@ describe('타임라인 포인터', () => {
     fire(labelled('선택 블록 글자 경계'), 'onPointerMove', event(24)); await harness!.flush()
     fire(labelled('선택 블록 글자 경계'), 'onPointerUp', event(24)); await harness!.flush()
     expect(findElement(harness!.tree, (item) => item.props['data-char-selected'] === true)).toBeDefined()
-    // 글자 위아래 빈 띠를 그 글자 시간 범위 안에서 짧게 눌러도 선택을 푼다.
     fire(labelled('선택 블록 글자 경계'), 'onPointerDown', event(18)); await harness!.flush()
     fire(labelled('선택 블록 글자 경계'), 'onPointerUp', event(18)); await harness!.flush()
     expect(findElement(harness!.tree, (item) => item.props['data-char-selected'] === true)).toBeUndefined()

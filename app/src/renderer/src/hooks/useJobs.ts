@@ -12,17 +12,11 @@ function release(held: Held | null): void {
   for (const stop of held?.stops.values() ?? []) stop()
 }
 
-/**
- * 여러 작업의 진행 상태를 한꺼번에 구독한다(useJob의 여러 개 판). 작업 id → 상태.
- * 같은 작업을 다른 화면이 구독해도 스트림은 하나다(jobStream이 공유).
- * id 목록이 바뀌면 더해진 작업만 구독하고 빠진 작업만 놓는다 — 그대로 남은 작업의 연결·상태는 유지된다.
- */
 export function useJobs(jobIds: readonly string[], onUpdate?: (states: JobStates) => void): JobStates {
   const sidecar = useSidecar()
   const baseUrl = sidecar.status === 'ready' ? sidecar.baseUrl : null
   const token = sidecar.status === 'ready' ? sidecar.token : null
   const key = JSON.stringify([...new Set(jobIds)].sort())
-  // 작업별 구독은 아래 효과가 id 차이만큼 걸고 놓는다. 외부 저장소 구독은 알림 함수 하나만 바꿔 끼운다.
   const notify = useRef<() => void>(noop)
   const held = useRef<Held | null>(null)
   const subscribe = useCallback((listener: () => void) => {
@@ -42,11 +36,10 @@ export function useJobs(jobIds: readonly string[], onUpdate?: (states: JobStates
     for (const id of ids) {
       if (!current.stops.has(id)) current.stops.set(id, subscribeJobStream(baseUrl, token, id, () => notify.current()))
     }
-    // 렌더와 구독 사이에 바뀐 상태를 놓치지 않게 한 번 확인시킨다.
     notify.current()
   }, [baseUrl, token, key])
   useEffect(() => () => { release(held.current); held.current = null }, [])
-  // 각 작업 상태가 그대로면 같은 객체를 돌려줘야 useSyncExternalStore가 다시 그리기를 멈춘다.
+  // 외부 제약: useSyncExternalStore는 getSnapshot이 같은 객체를 돌려줘야 다시 그리기를 멈춘다.
   const cache = useRef<{ key: string; states: JobEventsState[]; value: JobStates } | null>(null)
   const getSnapshot = useCallback((): JobStates => {
     const ids = JSON.parse(key) as string[]
@@ -63,7 +56,6 @@ export function useJobs(jobIds: readonly string[], onUpdate?: (states: JobStates
   return states
 }
 
-/** 오류로 끝난 작업 연결을 다시 연다(같은 작업 id를 다시 지켜볼 때). */
 export function useJobRestart(): (jobId: string) => void {
   const sidecar = useSidecar()
   const baseUrl = sidecar.status === 'ready' ? sidecar.baseUrl : null

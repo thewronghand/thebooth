@@ -5,10 +5,7 @@ import { ESLint } from 'eslint'
 import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 
-// react-hooks/set-state-in-effect는 내장 useEffect류만 검사한다. 래퍼 호출을 useEffect로 바꾼 사본에 그 규칙만 돌려
-// 래퍼 콜백 안의 동기 setState를 잡는다. async 콜백은 바꾸지 않는다(exhaustive-deps가 경고로 막고 lint는 경고 0만 통과시킨다).
-// 컴파일러가 분석을 포기한 함수는 조용히 0건이 되므로, 콜백마다 탐침 setState를 넣은 사본도 돌려 모두 걸리는지 본다.
-// 규칙이 effect 하나에 첫 setState만 알려 탐침이 실제 위반을 가리므로 두 사본을 따로 검사한다.
+// 외부 제약: react-hooks/set-state-in-effect는 내장 useEffect류만 검사하고, 컴파일러가 분석을 포기한 함수는 조용히 0건이 되며, effect 하나에 첫 setState만 알린다.
 const root = fileURLToPath(new URL('..', import.meta.url))
 const source = join(root, 'src/renderer/src')
 const WRAPPERS = ['useAbortableEffect', 'useApplyEffect', 'useReleaseEffect']

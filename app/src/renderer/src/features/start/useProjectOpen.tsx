@@ -7,7 +7,6 @@ import { bridge } from '@/lib/bridge'
 
 type ConflictChoice = NonNullable<OpenProjectOptions['on_conflict']>
 
-/** /projects/open 409 응답 본문을 읽는다. */
 export function openConflict(error: unknown): { kind: 'workspace_dirty'; otherSource: boolean } | { kind: 'source_missing'; name: string } | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null
   const body = error.body
@@ -21,10 +20,6 @@ export function openConflict(error: unknown): { kind: 'workspace_dirty'; otherSo
   return null
 }
 
-/**
- * .booth 열기 흐름. 저장 안 한 작업 공간 충돌이면 앱 안 확인 창으로 고르게 하고,
- * 원곡을 찾지 못하면 다시 연결할 파일을 고르게 한 뒤 다시 요청한다. 성공하면 onOpened(곡 id)와 Dock·점프 목록 등록.
- */
 export function useProjectOpen(api: Api | null, onOpened: (songId: string) => void) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -67,7 +62,6 @@ export function useProjectOpen(api: Api | null, onOpened: (songId: string) => vo
             options.relink = source
             continue
           }
-          // 다시 연결한 파일이 프로젝트의 원곡과 다르면 사이드카가 400과 안내 문구를 돌려준다.
           setError(errorMessage(reason, '프로젝트를 열지 못했습니다.'))
           return
         }

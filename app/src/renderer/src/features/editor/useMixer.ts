@@ -38,7 +38,6 @@ function createFailureStore(): FailureStore {
   }
 }
 
-// 가이드 켜기와 믹서 키(서버가 내보내기 키 목록의 첫 항목으로 병합한다)
 type MixerPatch = { guide?: boolean; mixer_key?: Variant }
 
 export function useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block, onSaved }: Props) {
@@ -61,7 +60,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const guideQueue = useRef(Promise.resolve())
   const [mode, setMode] = useState<'mix' | 'original'>('mix')
   const [controls, setControls] = useState<Controls>(() => initialControls(song.export_defaults?.guide_level_db ?? -6, song.export_defaults?.guide ?? false))
-  // 가이드 켜기·키 저장: 대기 중인 저장이 있으면 곡 응답으로 화면 값을 덮지 않는다
   const mixerPending = useRef(0)
   const [mixerBusy, setMixerBusy] = useState(false)
   const failedMixer = useRef<MixerPatch | null>(null)
@@ -79,14 +77,12 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const [key, setKeyState] = useState(() => song.export_defaults?.variants?.[0]?.key ?? 0)
   const [gender, setGenderState] = useState<Gender>(() => song.export_defaults?.variants?.[0]?.gender ?? null)
   const [preview, setPreview] = useState<'idle' | 'loading' | 'playing'>('idle')
-  // 편집기 재생에 실제로 쓰는 최종 키(곡 전체를 그 키로 만든 트랙). 고른 키(key·gender)와 다를 수 있다.
   const [playKey, setPlayKey] = useState(0)
   const playKeyRef = useRef(0)
   const [keyJob, setKeyJob] = useState<{ total: number } | null>(null)
   const keyLoading = keyJob?.total ?? null
   const keyRequest = useRef<AbortController | null>(null)
   const [lastKeyRequest, setLastKeyRequest] = useState(0)
-  // 사이드카에 곡 전체가 만들어져 있어 바로 바꿔 들을 수 있는 키
   const [readyKeys, setReadyKeys] = useState<number[]>([])
   const [keysAttempt, setKeysAttempt] = useState(0)
   const [autoKeySession, setAutoKeySession] = useState<object | null>(null)
@@ -101,7 +97,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     return engine.current?.currentTime ?? latest.current.position
   } })
   const liveRevision = song.status.separation === 'ready' ? revision : null
-  // 만들기 종료 후에는 작업 결과와 관계없이 실제 결과 교체를 반영한다.
   if (song.job?.kind !== 'make' && (readyRevision !== liveRevision || readyGuideRevision !== guideRevision)) {
     setReadyRevision(liveRevision)
     setReadyGuideRevision(guideRevision)
@@ -109,8 +104,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const [wasVisible, setWasVisible] = useState(visible)
   if (visible !== wasVisible) {
     setWasVisible(visible)
-    // 다음에 편집기를 열 때는 트랙 조작을 기본값으로 시작한다.
-    // 다시 열 때는 저장된 값으로 시작하므로 이전 저장 실패를 다시 시도하지 않는다.
     if (!visible) { setMode('mix'); setControls(initialControls(controls.guide.db, song.export_defaults?.guide ?? false)); setPreview('idle'); setError('mixerSave', null); setPlaying(false); setRepeating(false) }
   }
   const [loadSession, setLoadSession] = useState({ api, songId: song.id, visible, method, readyRevision, loadAttempt })
@@ -164,10 +157,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     })
   }, [api, song.id, visible, method, readyRevision, loadAttempt, setError, latest, engineFailure, loadSession])
   useApplyEffect(() => { engine.current?.setControls(controls) }, [controls, load])
-  // 음표가 사라지면 켜져 있던 가이드 상태를 실제 트랙과 맞춘다.
-  // 저장된 켜기 값은 그대로 둔다 — 다시 만들어 음표가 생기면 돌아오고, 그 전에 내보내면 내보내기 화면이 음표가 필요하다고 알린다.
   if (load === 'ready' && readyGuideRevision === null && controls.guide.enabled) setControls((old) => ({ ...old, guide: { ...old.guide, enabled: false } }))
-  // 가이드도 재생 키에 맞춘 트랙을 쓴다
   const guideTrackKey = readyGuideRevision === null ? null : `${readyGuideRevision}@${playKey}`
   if (load === 'ready' && loadedGuideKey !== null && (guideTrackKey === null || (keyLoading === null && loadedGuideKey !== guideTrackKey))) setLoadedGuideKey(null)
   const guideRun = useMemo(() => JSON.stringify([song.id, method, load, readyGuideRevision, guideTrackKey, keyLoading, controls.guide.enabled, guideAttempt]), [song.id, method, load, readyGuideRevision, guideTrackKey, keyLoading, controls.guide.enabled, guideAttempt])
@@ -205,7 +195,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     }, 250, signal)
     signal.addEventListener('abort', () => abort.abort())
   }, [api, song.id, readyRevision, peakGuideRevision, visible, method, controls.guide.enabled, peakDb, peakAttempt, playKey, setError])
-  // 이미 만들어 둔 키 목록. 처음 열 때 저장된 키가 만들어져 있으면 그 키로 바로 듣는다.
   useAbortableEffect((signal) => {
     if (!visible || load !== 'ready') return
     void Promise.resolve().then(() => api.playbackKeys(song.id, method, signal))
@@ -214,7 +203,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   }, [api, song.id, method, visible, load, readyRevision, keysAttempt])
   const savedTotal = totalSemitones({ key: song.export_defaults?.variants?.[0]?.key ?? 0, gender: song.export_defaults?.variants?.[0]?.gender ?? null })
   const canApplyKey = (total: number) => load === 'ready' && Number.isInteger(total) && Math.abs(total) <= 12 && preview === 'idle' && !guideLoading
-  // 미리듣기·가이드 로딩 중이라 시작하지 못했으면 그 조건이 풀릴 때(preview·guideLoading 변화) 다시 시도한다.
   if (autoKeySession !== loadSession && load === 'ready' && savedTotal !== 0 && readyKeys.includes(savedTotal) && canApplyKey(savedTotal)) {
     setAutoKeySession(loadSession); setLastKeyRequest(savedTotal)
     if (savedTotal === playKey) setKeyJob(null)
@@ -226,7 +214,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     const abort = new AbortController(); keyRequest.current = abort
     signal.addEventListener('abort', () => abort.abort())
     const total = keyJob.total
-    // 가이드가 켜져 있으면 가이드도 같은 키로 함께 바꾼다. 꺼져 있으면 켤 때 그 키로 받는다.
     const guideRevisionNow = latest.current.readyGuideRevision
     const withGuide = latest.current.controls.guide.enabled && current.hasTrack('guide') && guideRevisionNow !== null
     const names: TrackName[] = withGuide ? ['mr', 'vocals', 'guide'] : ['mr', 'vocals']
@@ -267,7 +254,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       if (player && (player.currentTime < loop[0] || player.currentTime >= loop[1])) player.currentTime = loop[0]
     }
   }, [repeating, playing, mode, preview, loopShow, loopHide])
-  // 다른 화면에서 저장된 내보내기 설정을 반영한다.
   const savedGuideDb = song.export_defaults?.guide_level_db ?? -6
   const [seenGuideDb, setSeenGuideDb] = useState({ songId: song.id, db: savedGuideDb })
   const [adoptedGuideDb, setAdoptedGuideDb] = useState<{ db: number } | null>(null)
@@ -288,7 +274,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const savedGuide = song.export_defaults?.guide ?? false
   const savedKey = song.export_defaults?.variants?.[0]?.key ?? 0
   const savedGender = song.export_defaults?.variants?.[0]?.gender ?? null
-  // 내보내기 화면에서 내보낸 값 등 다른 곳에서 저장된 가이드 켜기·키를 반영한다.
   const [seenMixer, setSeenMixer] = useState({ songId: song.id, savedGuide, savedKey, savedGender })
   if (seenMixer.songId !== song.id || seenMixer.savedGuide !== savedGuide || seenMixer.savedKey !== savedKey || seenMixer.savedGender !== savedGender) {
     setSeenMixer({ songId: song.id, savedGuide, savedKey, savedGender })
@@ -304,7 +289,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     guideQueue.current = guideQueue.current.then(async () => {
       try {
         const updated = await api.updateSong(song.id, { ...(patch.guide === undefined ? {} : { export_defaults: { guide: patch.guide } }), ...(patch.mixer_key ? { mixer_key: patch.mixer_key } : {}) })
-        // 이번에 저장한 항목만 실패 기록에서 지운다(다른 항목의 실패는 다시 시도할 수 있게 남긴다)
         const left = { ...failedMixer.current }
         for (const name of Object.keys(patch) as (keyof MixerPatch)[]) delete left[name]
         failedMixer.current = Object.keys(left).length ? left : null
@@ -321,7 +305,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     })
   }
   function saveKey(next: { key: number; gender: Gender }): void {
-    // 최종 키가 범위를 벗어나면 저장하지 않는다(믹서가 경고를 보인다).
     if (Math.abs(totalSemitones(next)) > 12) return
     saveMixer({ mixer_key: { key: next.key, gender: next.gender } })
   }
@@ -395,7 +378,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
         const player = audio.current
         if (!player) return
         player.currentTime = at; await player.play()
-        // 재생을 기다리는 사이 탐색 바 끌기가 시작됐으면 소리를 내지 않는다.
         if (modeRef.current === 'original' && !scrubbing.current) { playingRef.current = true; setPlaying(true) }
         else player.pause()
       } else {
@@ -406,7 +388,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       }
       setError('playback', null)
     } catch (reason) {
-      // 뒤에 시작한 재생이 있거나 끄는 중이면 앞선 재생의 거부(늦게 오는 AbortError 포함)는 무시한다.
       if (sequence !== startSequence.current || scrubbing.current) return
       playingRef.current = false; setPlaying(false); setError('playback', errorMessage(reason, '오디오를 재생하지 못했습니다.'))
     }
@@ -437,16 +418,13 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     if (modeRef.current === 'original' && audio.current) audio.current.currentTime = at
     else if (engine.current) {
       engine.current.pause()
-      // 멈춘 엔진의 시계도 탐색 위치로 바꾼다.
       engine.current.seek(at)
       if (wasPlaying && preview === 'idle') void start(at, repeating && block && loopEnd !== undefined ? [block.show, loopEnd] : null)
     }
     setPosition(at)
   }
-  // 탐색 바 끌기: 소리를 멈추고 시계만 옮기다가 놓을 때 재생 중이었으면 이어 재생한다.
   function beginScrub(): void {
     if (scrubbing.current) return
-    // 앞선 끌기를 놓은 뒤 이어 재생을 시작하는 중이면 재생 중으로 본다(같은 틱에 다시 누른 경우).
     const wasPlaying = playingRef.current || resuming.current !== null
     const resume = wasPlaying && preview === 'idle'
     if (preview !== 'idle') setRepeating(false)
@@ -468,7 +446,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     const loop = repeating && block && loopEnd !== undefined && loopEnd > block.show ? [block.show, loopEnd] as [number, number] : null
     const time = moveClock(state.resume && loop && (at < loop[0] || at >= loop[1]) ? loop[0] : at)
     if (!state.resume) return
-    // 이어 재생이 겹쳐도 가장 나중 것만 '시작 중'으로 남도록 토큰으로 표시한다.
     const token = {}
     resuming.current = token
     try { await start(time, loop) } finally { if (resuming.current === token) resuming.current = null }
@@ -503,10 +480,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     } catch (reason) { if (!abort.signal.aborted) { setPreview('idle'); setError('preview', errorMessage(reason, '키 미리듣기를 만들지 못했습니다.')) } }
     finally { if (previewRequest.current === abort) previewRequest.current = null }
   }
-  /**
-   * 곡 전체를 최종 키 total로 바꿔 편집기 재생에 쓴다. 처음 만드는 키는 시간이 걸리고, 만든 결과는 내보내기에서도 다시 쓴다.
-   * 지금 시작할 수 없어(미리듣기·가이드 로딩 중 등) 아무것도 안 했으면 false를 돌려준다.
-   */
   function applyKey(total: number): void {
     setLastKeyRequest(total)
     if (!engine.current || !canApplyKey(total)) return
@@ -515,7 +488,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     setKeyJob({ total }); setError('key', null)
   }
   function cancelKey(): void { keyRequest.current?.abort(); keyRequest.current = null; setKeyJob(null) }
-  /** 만들어 둔 키를 고르면 고른 키(내보내기 첫 키)도 그 최종 키로 맞추고 바로 바꿔 듣는다. */
   function chooseReadyKey(total: number): void {
     if (Math.abs(total) > 12) return
     const shift = gender === 'm2f' ? 5 : gender === 'f2m' ? -5 : 0
@@ -528,7 +500,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   function audioPlay(): void { if (modeRef.current === 'original') { playingRef.current = true; setPlaying(true) } }
   function audioPause(): void { if (modeRef.current === 'original') { playingRef.current = false; setPlaying(false) } }
   function audioEnd(): void {
-    // 끄는 동안 곡 끝으로 옮겨 생긴 종료는 반복 재시작으로 처리하지 않는다.
     if (modeRef.current !== 'original' || scrubbing.current) return
     if (repeating && block && loopEnd !== undefined && loopEnd > block.show && audio.current) {
       audio.current.currentTime = block.show
@@ -539,7 +510,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     playingRef.current = false; setPlaying(false); setRepeating(false)
   }
   function audioTime(time: number): void {
-    // 끄는 동안은 탐색 바가 위치를 정한다(반복 구간 밖으로 끌어도 되돌리지 않는다).
     if (modeRef.current !== 'original' || scrubbing.current) return
     if (repeating && block && loopEnd !== undefined && time >= loopEnd && audio.current) { audio.current.currentTime = block.show; time = block.show }
     setPosition(time)

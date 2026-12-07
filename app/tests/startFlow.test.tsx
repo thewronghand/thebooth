@@ -40,7 +40,6 @@ const bridge = {
   saveProjectDialog: vi.fn(async (): Promise<string | null> => '/docs/저장.booth'),
   setMigrating: vi.fn(async () => {})
 }
-// setInterval을 손으로 돌린다(막힌 닫기 대기 해제 확인). tickIntervals()가 등록된 콜백을 한 번씩 부른다.
 const intervals = new Map<number, () => void>()
 let intervalId = 0
 function tickIntervals(): void { for (const callback of [...intervals.values()]) callback() }
@@ -57,8 +56,6 @@ beforeEach(() => {
 })
 afterEach(() => { harness?.unmount(); harness = undefined; command = undefined; vi.unstubAllGlobals() })
 
-// 이 하네스는 자식(StartScreen)을 그리지 않는다. 실제 StartScreen처럼 알린다: 시작 화면이 사라지면 'loading'(언마운트),
-// 다시 보이면 읽은 결과로 폴더가 정해져 있다고(false). 폴더 단계를 바꾸는 테스트는 그 뒤에 직접 알린다.
 let shownStart: Element | undefined
 async function reportFolders(): Promise<void> {
   if (!harness) return
@@ -495,7 +492,6 @@ describe('환경 설정 진입', () => {
     expect(String(subtitle.props.children)).toContain('난이제TJ가')
     expect(html).not.toContain('나만의 노래방 연습')
     expect(prepareButton()?.props.icon).toBe('settings')
-    // 시작 화면 전체의 회색 배경을 쓰지 않는다
     expect(String((harness!.tree as Element).props.className)).not.toContain('bg-slate-50')
   })
 
@@ -664,7 +660,6 @@ describe('r3: 다시 마운트·오류 정리·막힘 안내·탭 복귀·엔진
     const settings = () => findElement(harness!.tree, (item) => item.type === SettingsModal)!
     expect(container()!.props.visible).toBe(false)
     command!({ type: 'close' }); await settle()
-    // 확인 창이 보이게 모달을 닫고 편집기로 돌아와 있다.
     expect(container()!.props.visible).toBe(true)
     expect(settings().props.open).toBe(false)
     answer(false); await settle()
@@ -950,14 +945,12 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     command!({ type: 'close-request', reason: 'quit' }); await settle()
     expect(notice).toHaveBeenCalledWith('프로젝트를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.')
     expect(saveDialog()?.props.isOpen).not.toBe(true)
-    // 막힌 동안에는 대기가 남는다(이때 다시 닫으면 메인이 네이티브 강제 닫기 확인을 띄운다 — mainLifecycle 테스트).
     tickIntervals(); tickIntervals(); await settle()
     expect(bridge.cancelClose).not.toHaveBeenCalled()
     setSaving(false)
     tickIntervals(); await settle()
     expect(bridge.cancelClose).toHaveBeenCalledOnce()
     expect(intervals.size).toBe(0)
-    // 메인이 대기를 비웠으므로 다음 닫기는 다시 close-request로 온다. 렌더러의 저장 확인을 묻는다.
     command!({ type: 'close-request', reason: 'quit' }); await settle()
     expect(saveDialog()?.props.isOpen).toBe(true)
     choose('저장하지 않은 변경', '저장 안 함'); await settle()
@@ -1059,7 +1052,6 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     expect(log).toHaveBeenCalledWith('[project] 떠나기 확인 실패', expect.any(Error))
     expect(editorId()).toBe('first')
     expect(container()!.props.visible).toBe(false)
-    // 다시 떠날 수 있다(진행 중 표시가 풀렸다).
     command!({ type: 'new' }); await settle()
     expect(log).toHaveBeenCalledTimes(2)
     log.mockRestore()
@@ -1107,7 +1099,6 @@ describe('T4: 이전 곡 옮기기·입력란 반영 대기', () => {
     expect(notice).toHaveBeenLastCalledWith('이전 곡을 옮기는 중이에요. 옮기기가 끝나면 파일을 엽니다.')
     expect(mocks.api.openProject).not.toHaveBeenCalled()
     migrating(false); await settle()
-    // 메인에도 알려 창 닫기·종료를 그동안 가로채게 한다.
     expect(bridge.setMigrating.mock.calls).toEqual([[true], [false]])
     expect(mocks.api.openProject).toHaveBeenCalledWith('/finder/a.booth', {})
     expect(editorId()).toBe('opened')
@@ -1130,7 +1121,6 @@ describe('T4: 이전 곡 옮기기·입력란 반영 대기', () => {
     mocks.api.createProject.mockResolvedValue({ id: 'first' })
     await mount()
     command!({ type: 'new' }); await settle()
-    // 입력란 커밋이 끝나야 작업 공간이 달라진다(저장 안 된 변경이 생긴다).
     let status: ProjectStatus = { path: '/docs/곡.booth', title: '곡', dirty: false }
     const save = vi.fn(async (): Promise<boolean> => true)
     ;(container()!.props.registerProject as RegisterProject)({ status: () => status, saving: () => false, save })

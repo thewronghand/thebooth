@@ -64,7 +64,6 @@ async function mount(currentSong: Song | (() => Song) = song): Promise<void> {
   child = new HookHarness(() => renderChild(parent!.tree, Timeline))
   await child.flush()
 }
-/** document.activeElement를 HTMLElement인 입력란으로 꾸민다. blur하면 onBlur를 부른다. */
 function focusInput(onBlur: () => void): ReturnType<typeof vi.fn> {
   const blur = vi.fn(onBlur)
   class FakeElement { blur = blur }
@@ -118,7 +117,6 @@ describe('편집기 흐름', () => {
     await mount(); await moveKey()
     const press = async (key: string, mods: { shiftKey?: boolean; target?: object } = {}) => {
       const preventDefault = vi.fn()
-      // 편집기와 같은 기준으로 운영체제를 판별해 그에 맞는 조합을 보낸다(맥: ⌘, 그 밖: Ctrl).
       const mac = /Mac/i.test(navigator.platform || navigator.userAgent)
       keys.get('keydown')?.({ key, ctrlKey: !mac, metaKey: mac, altKey: false, shiftKey: mods.shiftKey ?? false, target: mods.target ?? null, preventDefault })
       await sync()
@@ -146,7 +144,6 @@ describe('편집기 흐름', () => {
     keys.get('keydown')?.({ key: 'z', ctrlKey: !mac, metaKey: mac, altKey: false, shiftKey: false, target: null, preventDefault: () => {} })
     await sync()
     expect(button(parent!.tree, '다시 실행').props.disabled).toBe(true)
-    // 편집이 그대로 남아 있다(되돌렸다면 1.50으로 돌아간다).
     expect(findElement(child!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('1번째 블록 가나 0:01.55'))).toBeDefined()
   })
   it('실행 취소 단축키는 운영체제에 맞는 조합만 받는다', () => {
@@ -270,7 +267,6 @@ describe('편집기 흐름', () => {
     expect(onChanged).toHaveBeenCalledOnce()
     await sync()
     expect(button(parent!.tree, '저장').props.disabled).toBe(true)
-    // 작업 중(busy)에는 타이밍을 저장할 수 없으므로 반영하지 못했다고 알린다.
     await moveKey()
     busy = true; parent!.rerender(); await sync()
     await expect(guards.flush()).resolves.toEqual(['반영하지 못한 타이밍 수정은 프로젝트 파일에 들어가지 않았어요.'])
@@ -316,7 +312,6 @@ describe('편집기 흐름', () => {
     click(button(parent!.tree, '모두 되돌리기')); await sync()
     click(element(element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '모두 되돌리기').props.footer as ReactNode, (entry) => entry.props.children === '모두 되돌리기' && typeof entry.props.onClick === 'function')); await sync()
     expect(guards.unsaved()).toBe(false)
-    // 가사 편집 창의 저장 안 한 가사도 반영 안 된 편집이고, 떠날 때 묻는다.
     click(button(parent!.tree, '가사 편집')); await sync()
     ;(element(parent!.tree, (entry) => entry.type === LyricsEditor).props.onDraftChange as (draft: LyricsDraftStatus) => void)({ edited: true, empty: false }); await sync()
     expect(guards.unsaved()).toBe(true)
@@ -345,7 +340,6 @@ describe('편집기 흐름', () => {
     for (let tick = 0; tick < 20; tick += 1) await Promise.resolve()
     expect(settled).toBe(true)
     await expect(flushed).resolves.toEqual([])
-    // 실패하면 기다린 뒤 프로젝트 파일에 들어가지 않았다고 안내한다.
     await sync()
     click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
     ;(input().props.onChange as (event: object) => void)({ target: { value: '또 다른 제목' } }); await sync()
@@ -366,7 +360,6 @@ describe('편집기 흐름', () => {
     const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '가수')
     ;(input().props.onChange as (event: object) => void)({ target: { value: '새 가수' } }); await sync()
     const blur = focusInput(() => (input().props.onBlur as () => void)())
-    // 마지막 확인(프로젝트 저장 확인)이 불릴 때 쓰기 응답이 이미 반영(onSaved)되어 있어야 한다.
     const last = vi.fn(async () => { expect(saved).toHaveBeenCalledWith({ ...song, artist: '새 가수' }); return true as const })
     let done = false
     const leaving = guards.confirm(last).then((decision) => { done = true; return decision })
@@ -378,7 +371,6 @@ describe('편집기 흐름', () => {
     await expect(leaving).resolves.toBe(true)
     expect(done).toBe(true)
     expect(last).toHaveBeenCalledOnce()
-    // 포커스가 없고 진행 중 쓰기가 없으면 settle은 바로 끝난다.
     vi.stubGlobal('document', { activeElement: null })
     await expect(guards.settle()).resolves.toEqual([])
   })
@@ -563,7 +555,6 @@ describe('편집기 흐름', () => {
       const leaving = guards.confirm(); await sync(); await sync()
       await expect(leaving).resolves.toEqual({ blocked: '잘못 입력했거나 반영하지 못한 시각·초 값이 있어요. 입력란을 확인한 뒤 다시 시도해 주세요.' })
       expect(guards.busy()).toBe(true)
-      // 고쳐 쓰기 시작하면 막힘(busy)은 풀린다. 다시 blur할 때 판정한다.
       ;(field().props.onChange as (event: object) => void)({ target: { value: '0:01.5' } }); await input.flush()
       expect(guards.busy()).toBe(false)
     } finally { input.unmount() }
@@ -651,13 +642,11 @@ describe('편집기 흐름', () => {
       return harness
     }
     const text = (node: ReactNode): string => typeof node === 'string' ? node : Array.isArray(node) ? node.map(text).join('') : node && typeof node === 'object' && 'props' in node ? text((node as Element).props.children as ReactNode) : ''
-    // 편집기 상단(제목·가수 옆)에 저장 상태 표시를 둔다.
     const status = { path: '/docs/thebooth/곡 - 가수.booth', title: '곡', dirty: true }
     parent = render(status); await parent.flush()
     const header = element(parent.tree, (entry) => entry.type === 'header')
     expect(element(header, (entry) => entry.type === ProjectFileLabel).props.status).toBe(status)
     const label = (value: typeof status) => ProjectFileLabel({ status: value })
-    // •는 보조 기술에서 숨기고, 같은 뜻을 sr-only 글자로 읽게 한다.
     expect(findElement(label(status), (entry) => entry.props.children === '•')?.props['aria-hidden']).toBe('true')
     expect(findElement(label(status), (entry) => entry.props.className === 'sr-only')?.props.children).toBe('저장하지 않은 변경 있음')
     expect(text(label(status))).toContain('곡 - 가수.booth')
@@ -683,7 +672,6 @@ describe('편집기 흐름', () => {
     expect(lyrics.props.showTiming).toBeUndefined()
     const editModal = element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '가사 편집')
     expect(editModal.props.isOpen).toBe(true)
-    // 푸터 구분선은 다른 모달처럼 border-slate-200, 본문은 아래 여백을 두어 카드 테두리가 푸터 선에 붙지 않는다
     expect((editModal.props.footer as Element).props.className).toContain('border-t border-slate-200')
     expect(element(editModal.props.children as ReactNode, (entry) => typeof entry.props.className === 'string' && entry.props.className.includes('pb-5') && findElement(entry.props.children as ReactNode, (inner) => inner.type === LyricsEditor) !== undefined)).toBeDefined()
   })

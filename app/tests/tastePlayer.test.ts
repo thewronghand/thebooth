@@ -24,7 +24,6 @@ describe('불변식 1: 보이는 선택', () => {
     expect(visible(state)).toEqual(mr('b2'))
     state = run(state, { type: 'play' }).state
     expect(state.phase.kind).toBe('loading')
-    // 받는 중 Modal 선택 모델의 결과가 바뀌어도 기다리는 소리 그대로
     state = run(state, { type: 'preferredModel', model: 'htdemucs' }, { type: 'prefer', tasteId: 'a1' }).state
     expect(visible(state)).toEqual(mr('b2'))
     state = run(state, { type: 'loaded', key: 'taste:b2:mr', gain: 1.2, position: 0 }).state
@@ -97,7 +96,6 @@ describe('불변식 5: 감쇠', () => {
     let out = run(state, { type: 'choose', ...(source()), position: 0 }, { type: 'play' }, { type: 'loaded', key: SRC, gain: 1.5, position: 0 })
     expect(starts(out.effects)[0].attenuation).toBeCloseTo(1 / 1.5)
     state = run(out.state, { type: 'pause', position: 3 }, { type: 'resultsChanged', valid: [A], position: 3 }).state
-    // 멈춘 사이 배율 3인 결과가 와도 같은 원곡을 다시 틀면 감쇠 그대로(−9.5dB로 떨어지지 않음)
     out = run(state, { type: 'play' })
     expect(starts(out.effects)[0]).toEqual(expect.objectContaining({ key: SRC, position: 3, attenuation: 1 / 1.5 }))
     out = run(out.state, { type: 'loaded', key: 'taste:a1:vocals', gain: 3, position: 4 }, { type: 'choose', ...({ listen: 'vocals', tasteId: 'a1' }), position: 4 })
@@ -114,11 +112,10 @@ describe('불변식 6·7: 구간 변경과 닫기', () => {
     expect(moved.effects[1]).toEqual({ type: 'release', keep: ['source:4000'] })
     expect(run(playing, { type: 'changeStart', segment: 30.001 }).effects).toEqual([])
     const closed = run(playing, { type: 'close' })
-    expect(closed.effects).toEqual([{ type: 'close' }]); expect(closed.state.loaded).toEqual({}); expect(closed.state.phase.kind).toBe('idle')
+    expect(closed.effects).toEqual([{ type: 'close' }]); expect(closed.state.loadedGains).toEqual({}); expect(closed.state.phase.kind).toBe('idle')
   })
 })
 
-// 시드 고정 의사 난수(mulberry32)
 function random(seed: number): () => number {
   let value = seed
   return () => {
@@ -147,7 +144,6 @@ describe('무작위 이벤트 순서', () => {
       let event: PlayerEvent
       if (roll < 0.15) event = { type: 'play' }
       else if (roll < 0.3) {
-        // 화면처럼 한 축씩(듣기만 또는 모델만) 보낸다
         const chosen = pick(selections)
         event = next() < 0.5 ? { type: 'choose', listen: chosen.listen, position: next() * 20 } : { type: 'choose', tasteId: chosen.tasteId, position: next() * 20 }
       }
@@ -170,25 +166,20 @@ describe('무작위 이벤트 순서', () => {
       if (event.type === 'stop' || event.type === 'pause') stoppedSinceStart = true
       if (event.type === 'play') stoppedSinceStart = false
       if (event.type === 'changeStart' && effects.length) last = null
-      // 1: 보이는 선택은 유효 목록 안(원곡의 가리키는 결과도 있으면 유효)
       const shown = visible(state)
       if (shown.listen !== 'source') expect(state.valid.some((item) => item.id === shown.tasteId)).toBe(true)
       else if (shown.tasteId !== null) expect(state.valid.some((item) => item.id === shown.tasteId)).toBe(true)
-      // 2: idle에서 choose는 아무 effect도 없다
       if (event.type === 'choose' && before.phase.kind === 'idle') expect(effects).toEqual([])
-      // 3: 멈춘 뒤(다시 play 전) loaded는 시작하지 않고, loadFailed 오류는 기다리던 key일 때만
       if (event.type === 'loaded' && stoppedSinceStart) { seen.lateLoaded += 1; expect(starts(effects)).toHaveLength(0) }
       if (event.type === 'loadFailed' && event.key !== waitingKey) expect(state.error).toBe(before.error)
-      // 5: 같은 key 재시작은 같은 감쇠, 시작하는 소리는 클리핑 없음
       for (const effect of starts(effects)) {
         seen.starts += 1
         if (last && last.key === effect.key) { seen.reused += 1; expect(effect.attenuation).toBe(last.attenuation) } else if (last) seen.switches += 1
         expect(effect.attenuation * gainOf(effect.key)).toBeLessThanOrEqual(1 + 1e-9)
         last = { key: effect.key, attenuation: effect.attenuation }
       }
-      if (state.phase.kind === 'playing') expect(state.loaded).toHaveProperty(keyOf(state.phase.sel, state.segment ?? 30))
+      if (state.phase.kind === 'playing') expect(state.loadedGains).toHaveProperty(keyOf(state.phase.sel, state.segment ?? 30))
     }
-    // 무작위 순서가 실제로 각 경우를 지나갔는지(시드가 바뀌어도 의미 있는 검사가 되게)
     expect(seen.starts).toBeGreaterThan(10); expect(seen.reused).toBeGreaterThan(0); expect(seen.switches).toBeGreaterThan(0); expect(seen.lateLoaded).toBeGreaterThan(0)
   })
 })
@@ -242,7 +233,7 @@ describe('탐색(seek)', () => {
   it('재생 중이면 지금 소리를 그 위치에서 같은 감쇠로 다시 시작한다', () => {
     const playing = run(base(), { type: 'play' }, { type: 'loaded', key: 'taste:a1:mr', gain: 1, position: 0 }).state
     const out = run(playing, { type: 'seek', position: 9 })
-    expect(starts(out.effects)).toEqual([{ type: 'start', key: 'taste:a1:mr', position: 9, loop: false, attenuation: playing.last!.attenuation }])
+    expect(starts(out.effects)).toEqual([{ type: 'start', key: 'taste:a1:mr', position: 9, loop: false, attenuation: playing.lastStart!.attenuation }])
     expect(out.state.phase).toEqual(playing.phase)
   })
 })
@@ -257,10 +248,8 @@ describe('유효 결과가 모두 빠질 때', () => {
     const loading = run(base(), { type: 'choose', listen: 'source', position: 0 }, { type: 'play' }).state
     const emptied = run(loading, { type: 'resultsChanged', valid: [], position: 0 })
     expect(emptied.state.phase.kind).toBe('idle')
-    // 멈춘 뒤 늦게 온 원곡 받기는 재생하지 않는다
     const late = run(emptied.state, { type: 'loaded', key: SRC, gain: 1, position: 0 })
     expect(late.state.phase.kind).toBe('idle'); expect(starts(late.effects)).toHaveLength(0)
-    // 하나라도 남으면 원곡은 그대로
     expect(run(playing, { type: 'resultsChanged', valid: [B], position: 3 }).state.phase).toMatchObject({ kind: 'playing', sel: { listen: 'source', tasteId: 'b2' } })
   })
 })

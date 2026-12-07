@@ -41,7 +41,6 @@ describe('탐색 바로 옮긴 위치 따라가기', () => {
   it('탐색 바로 보는 구간 밖으로 옮기면 재생 중 따라가기와 같은 규칙으로 옮긴다', async () => {
     await mount()
     position = 50; reveal = 1; await update()
-    // 보는 폭 20초, 위치 50초 → 시작 50 - 2 = 48초
     expect(viewLeft()).toBeCloseTo(48)
     position = 55; reveal = 2; await update()
     expect(viewLeft()).toBeCloseTo(48)

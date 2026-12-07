@@ -13,10 +13,8 @@ const userDataFolders: string[] = []
 
 async function createHarness(options: { quitBeforeReady?: boolean; documents?: string; userData?: string } = {}) {
   vi.resetModules()
-  // 앱 설정(settings.json)은 테스트마다 빈 임시 폴더에 둔다.
   const userData = options.userData ?? await mkdtemp(join(tmpdir(), 'thebooth-userdata-'))
   if (!options.userData) userDataFolders.push(userData)
-  // 쓰기 실패 기록(Logs/write-failures.log)이 실제 사용자 폴더에 쓰이지 않게, 테스트가 따로 정하지 않았으면 임시 폴더로 돌린다.
   for (const key of ['XDG_DATA_HOME', 'WIN_PD_OVERRIDE_LOCAL_APPDATA']) {
     if (!process.env[key]?.startsWith(tmpdir())) vi.stubEnv(key, userData)
   }
@@ -163,7 +161,6 @@ describe('환경 설정의 실행 환경 재구성·외부 링크 IPC', () => {
       const running = reconfigure(event, choice)
       await vi.waitFor(() => { expect(engines[0].stop).toHaveBeenCalledOnce() })
       expect(fetchJobs).toHaveBeenCalledWith('http://127.0.0.1:1/jobs', expect.objectContaining({ headers: { Authorization: 'Bearer old' } }))
-      // 처리 엔진을 멈추기 전에는 선택을 넘기지 않는다
       expect(chooseVariant).not.toHaveBeenCalled()
       engines[0].finishStop()
       await expect(running).resolves.toEqual({ ok: true })
@@ -205,7 +202,6 @@ describe('환경 설정의 실행 환경 재구성·외부 링크 IPC', () => {
       await expect(reconfigure(event, choice)).resolves.toEqual({ ok: false, reason: 'in-progress' })
       answer(new Response(JSON.stringify([{ id: 'a', status: 'running' }])))
       await expect(first).resolves.toEqual({ ok: false, reason: 'busy' })
-      // 잠금이 풀려 다음 요청은 다시 확인한다
       vi.stubGlobal('fetch', vi.fn(async () => new Response('[]')))
       const second = reconfigure(event, choice)
       await vi.waitFor(() => { expect(engines[0].stop).toHaveBeenCalledOnce() })
@@ -229,7 +225,6 @@ describe('환경 설정의 실행 환경 재구성·외부 링크 IPC', () => {
     const { chooseVariant, event, handlers, messages, runtimeStart, setRuntimeState } = await createHarness()
     const retry = handlers.get('runtime:retry')!
     const choice = process.platform === 'win32' ? 'cpu' : 'default'
-    // 준비된 상태에서는 구성하지 않고, 렌더러가 회복하도록 지금 상태만 다시 보낸다
     messages.splice(0)
     await retry(event, choice)
     expect(chooseVariant).not.toHaveBeenCalled()
@@ -335,7 +330,6 @@ describe('재구성 중 사이드카 수명주기', () => {
     beforeQuit({ preventDefault })
     expect(preventDefault).toHaveBeenCalledOnce()
     expect(runtimeCancel).toHaveBeenCalledOnce()
-    // 마이크로태스크 몇 틱으로는 대기 누락 회귀를 잡지 못한다(변이로 확인) — 실제 시간을 흘려보낸다.
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(quit).not.toHaveBeenCalled()
     old.finishStop()
@@ -627,11 +621,9 @@ describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () =
     expect(showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ message: '곡.booth이(가) 이미 있습니다. 바꿀까요?', buttons: ['바꾸기', '취소'], defaultId: 1, cancelId: 1 }))
     showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
     await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBe(join(documents, '곡.booth'))
-    // 대화상자가 고른 이름에 이미 .booth가 있으면(대화상자가 확인했으므로) 다시 묻지 않는다.
     showMessageBox.mockClear()
     showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(documents, '곡.booth') })
     await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBe(join(documents, '곡.booth'))
-    // 덧붙인 파일이 없으면 묻지 않는다.
     showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(documents, '새 곡') })
     await expect(call('project:save-dialog', { defaultName: '곡' })).resolves.toBe(join(documents, '새 곡.booth'))
     expect(showMessageBox).not.toHaveBeenCalled()
@@ -645,7 +637,6 @@ describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () =
     await expect(stat(home)).rejects.toThrow()
     await expect(call('project:prepare-folder', home)).resolves.toEqual({ ok: true, path: home })
     expect((await stat(home)).isDirectory()).toBe(true)
-    // 이미 있으면 그대로 쓴다.
     await expect(call('project:prepare-folder', home)).resolves.toEqual({ ok: true, path: home })
   })
 
@@ -694,10 +685,8 @@ describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () =
     await expect(call('project:default-folder')).resolves.toBe(chosen)
     await call('project:save-dialog', { defaultName: '곡' })
     expect(showSaveDialog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ defaultPath: join(chosen, '곡.booth') }))
-    // 다시 켜도(새 메인) 남아 있다.
     const again = await setup(documents, userData)
     await expect(again.call('folders:get')).resolves.toMatchObject({ projectFolder: chosen, exportFolder: documents })
-    // 설정한 폴더가 사라지면 저장 대화상자는 예전 기본값(문서/thebooth)으로 돌아간다.
     await rm(chosen, { recursive: true })
     await again.call('project:save-dialog', { defaultName: '곡' })
     expect(again.showSaveDialog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ defaultPath: join(documents, 'thebooth', '곡.booth') }))

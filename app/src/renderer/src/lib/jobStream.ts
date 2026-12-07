@@ -8,7 +8,6 @@ const terminalEvents = new Set<string>(['done', 'failed', 'cancelled'])
 const streams = new Map<string, JobStream>()
 const RECONNECT_DELAY_MS = 1_000
 const MAX_RECONNECT_ATTEMPTS = 3
-/** 서버에 작업 기록이 없을 때(404)의 오류 문구. 처리 엔진이 작업 기록을 잃은 옛 작업을 가려낼 때 쓴다. */
 export const JOB_NOT_FOUND_MESSAGE = '작업 기록을 찾을 수 없습니다.'
 
 function streamKey(baseUrl: string, token: string, jobId: string): string {
@@ -63,7 +62,7 @@ class JobStream {
         source.addEventListener(name, (event) => this.receive(name, event as MessageEvent<string>))
       }
       source.onerror = () => {
-        // 네트워크 단절은 EventSource가 재연결하며 CLOSED(HTTP 오류)만 직접 복구한다.
+        // 외부 제약: EventSource는 네트워크 단절이면 스스로 다시 연결하고, HTTP 오류면 CLOSED로 멈춘다.
         if (this.source === source && source.readyState === EventSource.CLOSED && !this.recovering) {
           this.recovering = true
           source.close()
@@ -75,7 +74,6 @@ class JobStream {
     }
   }
 
-  /** 오류로 끝난 연결만 처음부터 다시 연다(상태도 비운다). 정상 연결은 건드리지 않는다. */
   restart(): void {
     if (this.disposed || !this.state.error) return
     this.stopReconnect?.()
@@ -151,7 +149,6 @@ export function getJobStreamState(baseUrl: string, token: string, jobId: string)
   return streams.get(streamKey(baseUrl, token, jobId))?.getState() ?? initialJobEventsState
 }
 
-/** 구독 중인 작업 연결이 오류로 끝났으면 다시 연다(같은 작업을 다시 지켜볼 때). 구독이 없으면 아무것도 안 한다. */
 export function restartJobStream(baseUrl: string, token: string, jobId: string): void {
   streams.get(streamKey(baseUrl, token, jobId))?.restart()
 }

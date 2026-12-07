@@ -3,7 +3,6 @@ import type { ProjectCommand } from '@shared/ipc'
 import type { FolderSettingsState } from '@shared/writeAccess'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
-// App과 실제 StartScreen을 각각 하네스로 그리고, StartScreen에는 App이 내려 준 props(onFolderSetupChange 등)를 그대로 넘긴다.
 const mocks = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   sidecar: { status: 'starting' } as Record<string, unknown>,
@@ -59,8 +58,6 @@ beforeEach(() => {
 })
 afterEach(() => { app.unmount(); start?.unmount(); command = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
 
-// 하네스는 부모 effect를 자식보다 먼저 돌린다(실제 React와 반대). App은 시작 화면의 첫 알림 전을 'loading'으로 보므로 순서와 상관없다.
-// StartScreen이 App 트리에 나타나면 새 하네스로 마운트하고, 사라지면 언마운트한다(정리 함수가 'loading'을 알림) — 실제 언마운트·재마운트처럼.
 async function settle(): Promise<void> {
   for (let i = 0; i < 6; i += 1) {
     await app.flush()
@@ -74,7 +71,6 @@ async function settle(): Promise<void> {
 }
 async function coldStart(): Promise<void> {
   await settle()
-  // 앱이 꺼진 상태에서 .booth를 더블클릭: 처리 엔진이 뜨기 전에 열기 요청이 온다
   command!({ type: 'open-path', path: '/finder/first.booth' }); await settle()
   mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
   app.rerender(); await settle()
@@ -84,7 +80,6 @@ const gear = () => findElement(app.tree, (item) => item.type === IconAction && i
 
 it('콜드 스타트: 폴더가 이미 정해져 있으면 안내 없이 연다', async () => {
   await coldStart()
-  // 설정을 읽는 중: 아직 열지 않고 안내도 없다
   expect(mocks.api.openProject).not.toHaveBeenCalled()
   expect(gear()).toBeUndefined()
   answerFolders(decided); await settle()
@@ -116,7 +111,6 @@ it('설정을 읽는 중에 끌어다 놓은 파일·열기 대화상자 결과�
   expect(notice).not.toHaveBeenCalled()
   answerFolders(decided); await settle()
   expect(mocks.api.createProject).not.toHaveBeenCalled()
-  // 보관한 열기가 먼저 열리고, 함께 보관한 음원은 버리며 그때 한 줄로 알린다(판정 중에는 안내 없음)
   expect(mocks.api.openProject).toHaveBeenCalledWith('/docs/고른.booth', {})
   expect(editorId()).toBe('opened')
   expect(mocks.api.addSong).not.toHaveBeenCalled()
@@ -194,7 +188,6 @@ it('판정 중 보관한 .booth로 편집기가 열리면 보관한 음원은 �
   expect(droppedSourceNotice('/drop/새 노래.mp3')).toContain('새 노래.mp3')
   command!({ type: 'close' }); await settle()
   expect(editorId()).toBeUndefined()
-  // 시작 화면이 다시 마운트되어 설정을 다시 읽는다
   expect(startProps()).toBeDefined()
   answerFolders(decided); await settle()
   expect(mocks.api.addSong).not.toHaveBeenCalled()
@@ -235,13 +228,11 @@ it('처리 엔진은 있지만 시작 화면이 안 보이면(실행 환경 준�
   await settle()
   expect(startProps()).toBeUndefined()
   command!({ type: 'open-path', path: '/finder/a.booth' }); command!({ type: 'new' }); await settle()
-  // 같은 파일을 다시 열어 달라고 해도 안내를 되풀이하지 않는다
   command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
   expect(mocks.api.openProject).not.toHaveBeenCalled()
   expect(mocks.api.createProject).not.toHaveBeenCalled()
   expect(editorId()).toBeUndefined()
   expect(notice.mock.calls).toEqual([[RUNTIME_PENDING_OPEN], [RUNTIME_PENDING_NEW]])
-  // 실행 환경이 준비되면 시작 화면이 마운트돼 판정이 끝나고(갇히지 않음) 보관한 열기를 처리한다
   mocks.runtime = { status: 'ready', variant: 'development' }
   app.rerender(); await settle()
   expect(startProps()).toBeDefined()
@@ -261,7 +252,6 @@ it('시작 화면이 보이고 설정을 읽는 중의 새로 만들기는 안�
   expect(notice).not.toHaveBeenCalled()
 })
 
-// 판정 중 .booth 열기와 음원을 함께 보관했는데 열기가 편집기까지 못 간 경우
 async function queueOpenWithSource(): Promise<void> {
   mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
   await settle()

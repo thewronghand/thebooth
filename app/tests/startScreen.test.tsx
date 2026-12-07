@@ -49,7 +49,6 @@ it('최근 목록을 보이고 없는 파일은 흐리게·열 수 없게 두며
   const title = (row: Element) => findElement(row, (item) => item.type === 'button')!
   expect(title(present).props.className).not.toContain('opacity-50')
   expect(title(missing).props.className).toContain('opacity-50')
-  // 행 전체가 아니라 제목만 흐리게 해서 "목록에서 빼기"는 또렷하게 둔다
   expect(missing.props.className).not.toContain('opacity')
   expect(text(present)).toContain('있는 곡')
   expect(text(present)).toContain('/docs/thebooth')
@@ -63,7 +62,6 @@ it('최근 목록을 보이고 없는 파일은 흐리게·열 수 없게 두며
   await harness.flush(); await harness.flush()
   expect(removeRecentProject).toHaveBeenCalledWith('/old/없는 곡.booth')
   expect(items(harness.tree)).toHaveLength(1)
-  // 이전 곡 안내는 LegacySongs가 맡는다. 옮기기가 끝나면 최근 목록을 다시 불러온다.
   const legacy = findElement(harness.tree, (item) => item.type === LegacySongs)!
   expect(legacy.props).toMatchObject({ api, busy: false, deferred: false, onDefer: legacyProps.onDeferLegacy, onOpenSong: legacyProps.onOpenSong, onMigratingChange: legacyProps.onMigratingChange })
   const reloads = vi.fn(async () => recent)
@@ -111,7 +109,6 @@ it('음원 없는 프로젝트는 만들기 창·편집기 대신 빈 상태를 
   expect(setSource).toHaveBeenCalledWith('empty', '/music/원곡.wav')
   expect(setSong).toHaveBeenCalledWith(withSource)
   shared.session = session(withSource, setSong); parent.rerender(); await parent.flush()
-  // 음원이 들어오면 기존 흐름대로 첫 만들기 창을 띄운다.
   const editor = findElement(parent.tree, (item) => typeof item.type === 'function' && item.props.song === withSource)!
   const next = new HookHarness(() => (editor.type as (props: Record<string, unknown>) => ReactNode)(editor.props))
   await next.flush()
@@ -144,7 +141,6 @@ it('곡을 불러오면 저장 손잡이를 등록하고 저장 상태를 알리
   expect(handles[0].status()).toEqual({ path: null, title: '제목 없음', dirty: false })
   expect(onProjectStatus).toHaveBeenLastCalledWith({ path: null, title: '제목 없음', dirty: false })
   expect(findElement(content.tree, (item) => item.type === ProjectFileLabel)?.props.status).toEqual({ path: null, title: '제목 없음', dirty: false })
-  // 편집 응답·재조회로 곡 상세가 바뀌면 그 project_state를 따라 다시 알린다.
   const edited: Song = { ...empty, title: '새 곡', source: { filename: 'source.wav', original_name: '원곡.wav', sha256: 'a', size: 1 }, project_state: { id: 'p', path: '/docs/새 곡.booth', dirty: true } }
   shared.session = session(edited, () => {}); parent.rerender(); await parent.flush()
   expect(onProjectStatus).toHaveBeenLastCalledWith({ path: '/docs/새 곡.booth', title: '새 곡', dirty: true })
@@ -157,7 +153,6 @@ it('빈 상태에서 음원을 넣는 중에는 메뉴로 떠나는 것도 막�
   vi.stubGlobal('window', { thebooth: { openFile: async () => '/music/원곡.wav' } })
   const guards = createLeaveGuards()
   const { content } = await mountEmpty({ setSource }, () => {}, { registerLeaveGuard: guards.register })
-  // content가 SourceEmpty를 렌더한 하네스라 그 확인이 체인에 등록돼 있다.
   await expect(guards.confirm()).resolves.toBe(true)
   ;(findElement(content.tree, (item) => item.props.children === '음원 선택')!.props.onClick as () => void)()
   await content.flush(); await content.flush()

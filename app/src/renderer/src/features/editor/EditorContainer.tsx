@@ -22,18 +22,12 @@ function makePriorOf(song: Song): string | null {
 interface Props {
   api: Api; id: string; visible: boolean; onBack: () => void; onPrepare: () => void; registerLeaveGuard?: RegisterLeaveGuard
   firstMakes?: Set<string>
-  /** 곡을 불러오면 .booth 저장 손잡이를 App에 등록한다(메뉴 저장·떠나기 확인·창 닫기용). */
   registerProject?: RegisterProject
-  /**
-   * 저장 상태(경로·제목·dirty)가 바뀌면 알린다. App이 창 제목·문서 편집 표시·닫기 가로채기를 맞춘다.
-   * 곡을 불러오기 전·불러오지 못했을 때와 언마운트 때는 null(이전 프로젝트 상태가 창에 남지 않게).
-   */
   onProjectStatus?: (status: ProjectStatus | null) => void
 }
 
 export function EditorContainer(props: Props) {
   const { registerProject, onProjectStatus } = props
-  // 저장 상태는 곡 상세(편집 응답·재조회·저장 응답)의 project_state를 따른다. 따로 묻지 않는다.
   const session = useSongController(props.api, props.id, (song) => onProjectStatus?.(song ? projectStatus(song) : null))
   const project = useProjectSave(props.api, session.song, session.setSong, session.current)
   const status = session.song ? projectStatus(session.song) : null
@@ -45,7 +39,6 @@ export function EditorContainer(props: Props) {
   }, [loaded, registerProject, project])
   useUnmount(() => onProjectStatus?.(null))
   if (!session.song || !status) return <section className="mt-8 space-y-4"><Button variant="secondary" appearance="outlined" onClick={props.onBack}>시작 화면으로</Button><p className="text-sm text-slate-600">{session.error ?? '곡을 불러오는 중…'}</p></section>
-  // 새로 만들기로 연 음원 없는 프로젝트: 음원을 넣기 전에는 만들기 창·편집기를 띄우지 않는다.
   if (!session.song.source) return <SourceEmpty api={props.api} song={session.song} project={status} onBack={props.onBack} onSaved={session.setSong} registerLeaveGuard={props.registerLeaveGuard} />
   return <EditorContent {...props} key={session.song.id} song={session.song} session={session} project={status} />
 }
@@ -67,7 +60,6 @@ function EditorContent({ api, visible, onBack, onPrepare, firstMakes, registerLe
   const needsLyricsAttention = Boolean(song.alignment_issues?.failed_blocks?.some((number) => !song.alignment_issues?.resolved_blocks?.includes(number)) || alignmentFailure)
   const [focusLyrics, setFocusLyrics] = useState(() => firstMakePending && !activeMake && !initial && needsLyricsAttention ? 1 : 0)
   const { models, error: modelsError, pullJobs, setPullJob, forgetPullJob, refresh: refreshModels } = useModels()
-  // 맛보기 기본 구간은 Modal을 여는 순간의 편집기 재생 위치·곡 길이로 정한다.
   const tasteBridge = useRef<TasteBridge | null>(null)
   const registerTasteBridge = useCallback((bridge: TasteBridge) => {
     tasteBridge.current = bridge
@@ -95,12 +87,10 @@ function EditorContent({ api, visible, onBack, onPrepare, firstMakes, registerLe
   </>
 }
 
-/** 음원 없는 프로젝트의 빈 편집기. 음원을 고르거나 끌어다 놓으면 PUT /songs/{id}/source 후 편집기로 바뀐다. */
 function SourceEmpty({ api, song, project, onBack, onSaved, registerLeaveGuard }: { api: Api; song: Song; project: ProjectStatus; onBack: () => void; onSaved: (song: Song) => void; registerLeaveGuard?: RegisterLeaveGuard }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
-  // 음원을 넣는 중에는 "← 시작 화면" 버튼이 꺼져 있다. 메뉴(새로 만들기·열기·닫기)로 떠날 때도 같은 이유로 막는다.
   useAbortableEffect((signal) => {
     const unregister = registerLeaveGuard?.({ ask: async () => busy.current ? { blocked: '음원을 넣는 중이라 지금은 이동할 수 없어요. 끝난 뒤 다시 시도해 주세요.' } : true, busy: () => busy.current })
     if (unregister) signal.addEventListener('abort', () => unregister())

@@ -1,4 +1,3 @@
-/** 앱 아이콘(build/icon.svg와 같은 그림). 시작 화면 제목 옆에 쓴다. */
 export function AppIcon({ className = '' }: { className?: string }) {
   return <svg aria-hidden="true" viewBox="0 0 1024 1024" className={className}>
     <defs><linearGradient id="thebooth-app-icon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#6366f1" /><stop offset="1" stopColor="#4338ca" /></linearGradient></defs>

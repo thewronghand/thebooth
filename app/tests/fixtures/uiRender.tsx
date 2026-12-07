@@ -34,7 +34,6 @@ async function run() {
   await waitFor(() => rows().length === 2)
   const list = document.querySelector<HTMLElement>('#list')!
   const opacity = rows().map((row) => getComputedStyle(row.querySelector('button')!).opacity)
-  // "목록에서 빼기"와 그 행은 흐려지지 않는다
   const removeOpacity = [getComputedStyle(rows()[1]).opacity, getComputedStyle(button('목록에서 빼기')).opacity]
   const overflow = Math.max(0, ...rows().map((row) => row.getBoundingClientRect().right - list.getBoundingClientRect().right))
   await waitFor(() => Boolean(list.textContent?.includes('이전 버전의 곡 5개')))
@@ -53,23 +52,18 @@ async function run() {
   makeRoot.render(<MakeModal api={tasteApi} playhead={{ position: 30, duration: 300 }} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }, { id: 'melband-roformer', arch: 'roformer', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: false, supported: true }]} modelPull={{ jobs: pullJobs, onJob: (modelId, jobId) => { pullJobs = { ...pullJobs, [modelId]: jobId } }, onForget: () => {}, refresh: async () => 'ok' as const }} visible mandatory pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => { closed = true }} onBack={() => { back = true }} onPrepare={() => {}} onFinished={() => {}} />)
   await waitFor(() => [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.textContent?.includes('보컬 분리')))
   await new Promise((resolve) => setTimeout(resolve, 350))
-  // 푸터 구분선은 다른 모달과 같은 slate-200(글자색 currentColor가 아님)
   const dialogElement = document.querySelector<HTMLElement>('[role="dialog"]')!
   const footerElement = [...dialogElement.querySelectorAll<HTMLElement>('div')].find((item) => item.className.includes('border-t') && item.textContent?.includes('시작 화면으로'))!
   const probe = document.createElement('div'); probe.className = 'border-t border-slate-200'; document.body.appendChild(probe)
   const footerBorder = { color: getComputedStyle(footerElement).borderTopColor, expected: getComputedStyle(probe).borderTopColor }
   probe.remove()
-  // 스테퍼가 없다
   const stepper = Boolean(dialogElement.querySelector('[aria-label="만들기 단계"]'))
-  // "여기서부터 20초" 바는 원곡 진행 바의 재생 위치 점(30/300초) 위에서 시작한다
   const slider = dialogElement.querySelector<HTMLInputElement>('input[aria-label="원곡 재생 위치"]')!.getBoundingClientRect()
   const tasteBar = dialogElement.querySelector<HTMLElement>('[data-taste-window]')!.getBoundingClientRect()
   const thumbCenter = slider.left + 8 + (slider.width - 16) * 0.1
   const tasteBarError = { left: Math.abs(tasteBar.left - thumbCenter), width: Math.abs(tasteBar.width - (slider.width - 16) * (20 / 300)), above: tasteBar.bottom <= slider.top + 1 }
-  // 빈 상태 줄은 live region을 두되 높이·여백이 없다(space-y-2 여백을 m-0이 이긴다)
   const statusRow = dialogElement.querySelector<HTMLElement>('[data-taste-status-row]')!
   const emptyStatus = { height: statusRow.getBoundingClientRect().height, margin: getComputedStyle(statusRow).marginBottom, live: Boolean(statusRow.querySelector('[role="status"]')) }
-  // 드롭다운 안 + 설치: 미설치 항목 끝의 아이콘을 누르면 받기만 요청하고 목록은 열린 채, 선택은 그대로다
   document.querySelector<HTMLButtonElement>('#make-model')!.click()
   await waitFor(() => Boolean(document.querySelector('[role="option"][aria-disabled="true"]')))
   const missingOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent?.includes('melband-roformer'))!
@@ -103,7 +97,6 @@ async function run() {
   preparationRoot.render(<PreparationFixture />)
   await waitFor(() => Boolean([...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === '다음')))
   button('다음').click(); await waitFor(() => Boolean(document.querySelector('#lyrics-text')))
-  // 언어 셀렉트의 떠오른 라벨이 스크롤·잘림 영역(조상 중 overflow가 visible이 아닌 것) 위로 넘치지 않는다
   const languageLabel = document.querySelector<HTMLElement>('label[for="lyrics-language"]')!
   const labelRect = languageLabel.getBoundingClientRect()
   let clip = 0
@@ -140,11 +133,9 @@ async function run() {
   return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
 }
 
-/** 맛보기 원곡을 실제로 재생하다가 연결을 깨뜨려, 미디어 이벤트 순서(pause·error)와 경고를 잰다. */
 async function breakTasteSource() {
   const events: Array<{ name: string; paused: boolean; error: number | null }> = []
   const NativeAudio = window.Audio
-  // TastePanel이 만드는 원곡 요소에 기록용 리스너를 붙인다(동작은 그대로)
   window.Audio = class extends NativeAudio {
     constructor(src?: string) {
       super(src)
@@ -170,7 +161,6 @@ async function breakTasteSource() {
   }
 }
 
-/** 실제 React StrictMode로 useJobs를 그려 작업별 진행 연결(EventSource)이 몇 개 열리고 닫히는지 센다. */
 async function strictModeJobs() {
   const NativeEventSource = window.EventSource
   const opened: Record<string, number> = {}
@@ -193,7 +183,6 @@ async function strictModeJobs() {
     const states = useJobs(ids)
     return <pre id="jobs-probe">{JSON.stringify(Object.fromEntries(Object.entries(states).map(([id, state]) => [id, state.snapshot?.status ?? null])))}</pre>
   }
-  // 처리 엔진 연결이 준비된 뒤 처음 마운트해야 StrictMode의 이중 효과(마운트→정리→마운트)가 실제 구독에 걸린다
   function Ready({ ids }: { ids: string[] }) { return useSidecar().status === 'ready' ? <Probe ids={ids} /> : null }
   const host = document.createElement('div'); document.body.appendChild(host)
   const root = createRoot(host)

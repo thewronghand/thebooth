@@ -46,7 +46,6 @@ class FakeContext {
     this.decodeActive -= 1
     return { duration: new Uint8Array(data)[0] === 3 ? 20 : 100 } as AudioBuffer
   }
-  // 테스트가 켜면 resume 약속을 호출마다 붙잡아 두었다가 하나씩 풀 수 있다.
   static hold = false
   static pending: Array<() => void> = []
   async resume() { if (FakeContext.hold) await new Promise<void>((resolve) => FakeContext.pending.push(resolve)) }
@@ -657,7 +656,6 @@ describe('탐색 바 끌기', () => {
     await ready()
     await mixer.selectMode('original'); await flush()
     await mixer.playAll(); await flush()
-    // 재생 약속이 이미 풀린 경우(이어 재생의 나머지가 아직 안 돈 상태)
     mixer.beginScrub(); mixer.scrubTo(20); await flush()
     const first = mixer.endScrub(20); mixer.beginScrub()
     await first; await flush()
@@ -665,7 +663,7 @@ describe('탐색 바 끌기', () => {
     await mixer.endScrub(25); await flush()
     expect(latestPlaying).toBe(true)
     mixer.beginScrub(); mixer.scrubTo(30); await flush()
-    // 브라우저처럼: 재생 약속이 끝나기 전에 pause하면 AbortError로 거부된다.
+    // 외부 제약: HTMLMediaElement.play() 약속은 끝나기 전에 pause하면 AbortError로 거부된다.
     let pending: { resolve: () => void; reject: (reason: unknown) => void } | null = null
     original.play = vi.fn(() => new Promise<void>((resolve, reject) => { pending = { resolve, reject } }))
     original.pause = vi.fn(() => { pending?.reject(new DOMException('재생 중단', 'AbortError')); pending = null })
@@ -763,19 +761,16 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     }))
     onSaved = (value) => { currentSong = value; harness!.rerender() }
     await ready()
-    // 키 +1 저장 → 음량 저장 → 키 +2 저장 순으로 대기열에 들어간다
     mixer.setKey(1); await flush()
     mixer.setTrack('guide', { db: -3 }); await flush(); mixer.commitGuide(-3); await flush()
     mixer.setKey(2); await flush()
     held.shift()!(); for (let i = 0; i < 4; i += 1) await flush()
-    // 음량 응답은 서버의 키 +1을 담고 있지만 키 +2 저장이 남아 있으면 화면은 +2를 유지한다
     held.shift()!(); for (let i = 0; i < 4; i += 1) await flush()
     expect(currentSong.export_defaults?.variants?.[0]?.key).toBe(1)
     expect(mixer.key).toBe(2)
     held.shift()!(); for (let i = 0; i < 4; i += 1) await flush()
     expect(mixer.key).toBe(2); expect(mixer.guideSaving).toBe(false)
     expect(currentSong.export_defaults?.variants?.[0]?.key).toBe(2)
-    // 내보내기가 끝나 곡 설정이 바뀌면 믹서가 따른다
     currentSong = { ...currentSong, export_defaults: { ...currentSong.export_defaults, guide: true, variants: [{ key: -4, gender: null }] } }
     harness!.rerender(); await flush()
     expect(mixer.key).toBe(-4); expect(mixer.controls.guide.enabled).toBe(true)
@@ -789,7 +784,6 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     expect(mixer.errors.mixerSave).toBeTruthy()
     mixer.setKey(1); await flush(); await flush()
     expect(mixer.errors.mixerSave).toBeTruthy()
-    // 가이드 음량 저장이 성공해도 믹서 저장 실패는 지우지 않는다
     mixer.setTrack('guide', { db: -3 }); await flush(); mixer.commitGuide(-3); await flush(); await flush()
     expect(mixer.errors.mixerSave).toBeTruthy()
     mixer.retry('mixerSave'); await flush(); await flush()
@@ -830,12 +824,10 @@ describe('편집기 안 키 변환', () => {
     expect(mixer.playKey).toBe(0)
     keys.mockResolvedValue({ semitones: [0, 2] })
     const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
-    // 보이는 글자가 곧 접근 이름이다
     const apply = findElement(render(), (item) => item.props.children === '곡 전체 이 키로')!
     expect(apply.props['aria-label']).toBeUndefined()
     const applied = mixer.applyKey(2); await flush()
     expect(mixer.keyLoading).toBe(2)
-    // 키를 만드는 동안 가이드 스위치는 눌러도 반응이 없으니 막고, 진행 표시는 공용 Spinner를 쓴다
     expect(findElement(render(), (item) => item.props['aria-label'] === '가이드')!.props.disabled).toBe(true)
     expect(findElement(render(), (item) => item.type === Spinner)).toBeDefined()
     await applied; await flush()
@@ -845,7 +837,6 @@ describe('편집기 안 키 변환', () => {
     expect(mixer.readyKeys).toContain(2); expect(keys.mock.calls.length).toBeGreaterThan(1)
     await vi.advanceTimersByTimeAsync(300); await flush()
     expect((api.previewPeak as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[5]).toBe(2)
-    // 재생 키와 같은 키는 20초 미리듣기를 하지 않는다
     await mixer.hearKey()
     expect(api.previewKey).not.toHaveBeenCalled()
   })

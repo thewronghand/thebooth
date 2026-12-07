@@ -50,7 +50,6 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
   const [seenPreviewDeps, setSeenPreviewDeps] = useState(previewDeps)
   if ((Object.keys(previewDeps) as (keyof typeof previewDeps)[]).some((name) => !Object.is(previewDeps[name], seenPreviewDeps[name]))) {
     setSeenPreviewDeps(previewDeps)
-    // A previous track must not reappear when a later alignment becomes ready.
     if (!previewable) { setAss(null); setPreviewError(null); setRenderError(null) }
   }
 
@@ -128,7 +127,6 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
       else if (player.paused) void player.play().catch(() => {})
     }
     sync()
-    // 멈춘 상태에서 탐색이 이어지면 앞선 탐색 중에는 맞추기를 건너뛰므로, 탐색이 끝날 때 한 번 더 맞춘다.
     const seeked = () => { if (!playing) sync() }
     player.addEventListener('seeked', seeked)
     if (playing) frameLoop(() => { sync(); drawRef.current() }, signal)
@@ -142,7 +140,6 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
     frameLoop(() => drawRef.current(), signal)
   }, [playing, settings.background, song.preview_video, drawRef])
   useApplyEffect(() => {
-    // 재생 중에는 위의 rAF 루프가 프레임마다 맞추고 그리므로, 멈춘 상태의 탐색·트랙 교체만 여기서 처리한다.
     if (playing) return
     const player = video.current; const clock = audio.current
     if (player && clock && !player.seeking && Math.abs(player.currentTime - clock.currentTime) > VIDEO_TOLERANCE_SECONDS) player.currentTime = clock.currentTime

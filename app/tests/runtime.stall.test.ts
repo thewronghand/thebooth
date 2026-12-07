@@ -179,7 +179,6 @@ describe('실행 환경 설치 정지 감지', () => {
     try {
       await installing
       expect(JSON.parse(await readFile(choice, 'utf8'))).toEqual({ format: 1, variant: 'cpu' })
-      // macOS 기본(default)은 고를 것이 없어 기록을 지우거나 바꾸지 않는다
       manager.chooseVariant('default')
       expect(JSON.parse(await readFile(choice, 'utf8'))).toEqual({ format: 1, variant: 'cpu' })
     } finally {

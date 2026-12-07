@@ -41,7 +41,6 @@ describe('블록 편집', () => {
   })
   it('마지막 글자만 긴 블록의 끝을 줄이면 마지막 글자부터 줄이고 거부하지 않는다', () => {
     const long: TimingBlock = { ...block, chars: [{ text: '가', start: 1, end: 1.1 }, { text: '나', start: 1.1, end: 1.2 }, { text: '다', start: 1.2, end: 6 }] }
-    // 비율로 줄이면 앞 글자가 20ms 아래가 되는 위치
     const shorter = resizeBlock(long, 1, 1.5, 10)
     expect(shorter).not.toBe(long)
     expect(shorter.chars.slice(0, 2)).toEqual(long.chars.slice(0, 2))

@@ -5,7 +5,6 @@ import type { SidecarState } from '@shared/ipc'
 import { killTree } from './processTree'
 import { parseReadyLine, rendererOrigin } from './sidecarUtils'
 
-// 개발 환경의 첫 uv 동기화가 길면 이 제한을 넘을 수 있다.
 const STARTUP_TIMEOUT_MS = 60_000
 
 interface SidecarOptions {
@@ -97,7 +96,6 @@ export class SidecarManager {
       cwd,
       env: { ...(inheritEnv === false ? {} : process.env), ...env, THEBOOTH_TOKEN: token, THEBOOTH_ALLOWED_ORIGINS: this.origin },
       stdio: ['pipe', 'pipe', 'pipe'],
-      // 지원 대상은 macOS와 Windows이며 macOS에서만 별도 프로세스 그룹을 만든다.
       detached: process.platform === 'darwin',
       windowsHide: true
     })
@@ -171,15 +169,11 @@ export class SidecarManager {
     clearTimeout(run.timer)
     run.stopping = (async () => {
       if (run.baseUrl) {
-        try {
-          await fetch(`${run.baseUrl}/shutdown`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${run.token}` },
-            signal: AbortSignal.timeout(2_000)
-          })
-        } catch {
-          // 응답이 없어도 종료 대기 후 프로세스 트리를 정리한다.
-        }
+        await fetch(`${run.baseUrl}/shutdown`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${run.token}` },
+          signal: AbortSignal.timeout(2_000)
+        }).catch(() => undefined)
       } else {
         run.child.stdin.end()
       }
@@ -194,13 +188,8 @@ export class SidecarManager {
       if (!await waitForExit(run.finished, 3_000)) throw new Error('처리 엔진이 종료되지 않았습니다.')
     })().catch(async (error: unknown) => {
       if (run.child.pid !== undefined && !await waitForExit(run.finished, 100)) {
-        try {
-          await killTree(run.child.pid)
-        } catch {
-          // 강제 종료에도 실패하면 실패 상태를 남기고 다음 재시작은 허용한다.
-        }
+        await killTree(run.child.pid).catch(() => undefined)
       }
-      // 정리가 실패한 이전 프로세스도 앱 종료로 stdin이 닫히면 EOF 감시가 종료를 요청한다.
       if (this.current === run) this.current = undefined
       if (!this.current) {
         this.setState({ status: 'failed', message: '처리 엔진을 종료하지 못했습니다.', stderrTail: [...run.stderrTail] })

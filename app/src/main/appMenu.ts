@@ -1,13 +1,7 @@
 import type { MenuItemConstructorOptions } from 'electron'
 import type { ProjectMenuCommand } from '@shared/ipc'
 
-/**
- * 앱 메뉴 템플릿. 파일 메뉴만 프로젝트 명령으로 바꾸고, 앱(macOS)·편집·보기·창 메뉴는 Electron 역할(role)을 쓴다.
- * role 항목은 Electron 기본 라벨이 영어라 한국어 label을 직접 붙인다(역할의 동작·단축키는 그대로).
- * 파일 메뉴 클릭은 send로 렌더러에 명령만 보낸다. 실제 저장·열기는 렌더러가 한다.
- * Cmd/Ctrl+W는 창 닫기가 아니라 '프로젝트 닫기' 명령이다(열린 프로젝트가 없을 때 창을 닫을지는 렌더러가 정한다).
- * 보기 메뉴: 배포 빌드(packaged)는 확대·축소·전체 화면만 둔다. 새로고침은 저장 안 된 편집 상태를 경고 없이 날리므로 개발 빌드에만 둔다.
- */
+// 외부 제약: Electron role 메뉴 항목의 기본 라벨은 영어다.
 export function appMenuTemplate(platform: NodeJS.Platform, packaged: boolean, send: (command: ProjectMenuCommand) => void): MenuItemConstructorOptions[] {
   const item = (label: string, accelerator: string, command: ProjectMenuCommand): MenuItemConstructorOptions =>
     ({ label, accelerator, click: () => send(command) })
@@ -23,11 +17,10 @@ export function appMenuTemplate(platform: NodeJS.Platform, packaged: boolean, se
       item('다른 이름으로 저장…', 'Shift+CmdOrCtrl+S', 'save-as'),
       separator,
       item('닫기', 'CmdOrCtrl+W', 'close'),
-      // macOS는 앱 메뉴에 종료가 있다. 다른 운영체제는 파일 메뉴 끝에 둔다.
       ...(darwin ? [] : [separator, { role: 'quit', label: '끝내기' } as const])
     ]
   }
-  // macOS 첫 메뉴는 이름과 상관없이 앱 메뉴로 보인다. role 'appMenu'는 submenu를 영어 기본값으로 채우므로 직접 구성한다.
+  // 외부 제약: macOS는 첫 메뉴를 이름과 상관없이 앱 메뉴로 보이고, role 'appMenu'는 submenu를 영어 기본값으로 채운다.
   const appMenu: MenuItemConstructorOptions = {
     label: 'thebooth',
     submenu: [
@@ -73,7 +66,7 @@ export function appMenuTemplate(platform: NodeJS.Platform, packaged: boolean, se
         { role: 'togglefullscreen', label: '전체 화면' }
       ]
     },
-    // 기본 windowMenu는 Windows에서 Ctrl+W 창 닫기(role close)를 넣어 파일 > 닫기와 겹치므로 직접 구성한다.
+    // 외부 제약: Electron 기본 windowMenu는 Windows에서 Ctrl+W 창 닫기(role close)를 넣어 파일 > 닫기와 겹친다.
     {
       role: 'window',
       label: '창',
