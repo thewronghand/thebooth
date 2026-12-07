@@ -5,6 +5,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { ApiError, type Api, type Song, type TimingUpdate } from '@/lib/api'
+import { frameLoop, timeout } from '@/lib/scheduler'
 import { createSubtitleRenderer, type SubtitleFontCache } from './subtitleRenderer'
 import type { MonitorSettings } from './monitorSettings'
 import type { PlaybackClock } from './mixerEngine'
@@ -36,7 +37,7 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
   const epoch = useRef(0)
   const lastAss = useRef<string | null>(null)
   const rendererBroken = useRef(false)
-  const timer = useRef<number | null>(null)
+  const timer = useRef<(() => void) | null>(null)
   const pending = useRef<Parameters<Api['previewSubtitles']>[1] | null>(null)
   const [ass, setAss] = useState<string | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
@@ -56,20 +57,20 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
   useAbortableEffect((signal) => {
     signal.addEventListener('abort', () => {
       epoch.current += 1
-      if (timer.current !== null) window.clearTimeout(timer.current)
+      timer.current?.()
       timer.current = null
     })
   }, [api, song.id, previewable, aligned])
   useApplyEffect(() => {
     if (!previewable) {
-      if (timer.current !== null) window.clearTimeout(timer.current)
+      timer.current?.()
       timer.current = null; pending.current = null
       lastAss.current = null; rendererBroken.current = false
       return
     }
     pending.current = JSON.parse(input) as Parameters<Api['previewSubtitles']>[1]
     if (timer.current === null) {
-      timer.current = window.setTimeout(() => {
+      timer.current = timeout(() => {
         timer.current = null
         const current = pending.current
         if (!current) return
@@ -130,22 +131,15 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
     // 멈춘 상태에서 탐색이 이어지면 앞선 탐색 중에는 맞추기를 건너뛰므로, 탐색이 끝날 때 한 번 더 맞춘다.
     const seeked = () => { if (!playing) sync() }
     player.addEventListener('seeked', seeked)
-    let frame = 0
-    const tick = () => { if (document.hidden) { player.pause(); return }; sync(); drawRef.current(); frame = window.requestAnimationFrame(tick) }
-    if (playing && !document.hidden) frame = window.requestAnimationFrame(tick)
-    const visibility = () => { window.cancelAnimationFrame(frame); sync(); if (playing && !document.hidden) frame = window.requestAnimationFrame(tick); else drawRef.current() }
+    if (playing) frameLoop(() => { sync(); drawRef.current() }, signal)
+    const visibility = () => { sync(); if (!playing || document.hidden) drawRef.current() }
     document.addEventListener('visibilitychange', visibility)
-    signal.addEventListener('abort', () => { window.cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', visibility); player.removeEventListener('seeked', seeked); player.pause() })
+    signal.addEventListener('abort', () => { document.removeEventListener('visibilitychange', visibility); player.removeEventListener('seeked', seeked); player.pause() })
   }, [api, audio, playing, settings.background, song.preview_video, drawRef])
   useAbortableEffect((signal) => {
     if (settings.background === 'source' && song.preview_video === 'ready') return
     if (!playing || document.hidden) { drawRef.current(); return }
-    let frame = 0
-    const tick = () => { if (document.hidden) return; drawRef.current(); frame = window.requestAnimationFrame(tick) }
-    frame = window.requestAnimationFrame(tick)
-    const visibility = () => { window.cancelAnimationFrame(frame); if (!document.hidden) frame = window.requestAnimationFrame(tick) }
-    document.addEventListener('visibilitychange', visibility)
-    signal.addEventListener('abort', () => { window.cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', visibility) })
+    frameLoop(() => drawRef.current(), signal)
   }, [playing, settings.background, song.preview_video, drawRef])
   useApplyEffect(() => {
     // 재생 중에는 위의 rAF 루프가 프레임마다 맞추고 그리므로, 멈춘 상태의 탐색·트랙 교체만 여기서 처리한다.

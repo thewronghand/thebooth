@@ -1,5 +1,6 @@
 import { ApiError, createApi, type Api, type JobSnapshot } from './api'
 import { initialJobEventsState, isTerminal, jobEventsReducer, type JobEventAction, type JobEventsState } from './jobEvents'
+import { timeout } from './scheduler'
 
 const eventNames = ['status', 'progress', 'message', 'done', 'failed', 'cancelled'] as const
 type JobEventName = typeof eventNames[number]
@@ -33,7 +34,7 @@ class JobStream {
   private expectingSnapshot = true
   private recovering = false
   private reconnectAttempts = 0
-  private reconnectTimer?: ReturnType<typeof setTimeout>
+  private stopReconnect?: () => void
   private disposed = false
 
   constructor(private readonly api: Api, private readonly jobId: string) {}
@@ -77,7 +78,7 @@ class JobStream {
   /** 오류로 끝난 연결만 처음부터 다시 연다(상태도 비운다). 정상 연결은 건드리지 않는다. */
   restart(): void {
     if (this.disposed || !this.state.error) return
-    clearTimeout(this.reconnectTimer)
+    this.stopReconnect?.()
     this.source?.close()
     this.source = undefined
     this.expectingSnapshot = true
@@ -90,7 +91,7 @@ class JobStream {
 
   dispose(): void {
     this.disposed = true
-    clearTimeout(this.reconnectTimer)
+    this.stopReconnect?.()
     this.source?.close()
   }
 
@@ -133,7 +134,7 @@ class JobStream {
         return
       }
       this.reconnectAttempts += 1
-      this.reconnectTimer = setTimeout(() => {
+      this.stopReconnect = timeout(() => {
         this.recovering = false
         this.start()
       }, RECONNECT_DELAY_MS)

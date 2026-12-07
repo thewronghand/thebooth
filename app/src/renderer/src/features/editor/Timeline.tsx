@@ -2,6 +2,7 @@ import { Button } from '@thewrong/ui'
 import { useRef, useState, type PointerEvent } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
+import { timeout } from '@/lib/scheduler'
 import { formatTime } from './timeFormat'
 import { characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, resizeBlock, sameSlotIssues, windowAt, type Drafts } from './timelineLogic'
 
@@ -95,8 +96,8 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const [band, setBand] = useState<Band | null>(null)
   const [notice, setNotice] = useState<{ block: number; text: string } | null>(null)
   const blockRefs = useRef<Record<number, HTMLButtonElement | null>>({})
-  const handledSelection = useRef('')
-  const handledReveal = useRef(reveal)
+  const [handledSelection, setHandledSelection] = useState('')
+  const [handledReveal, setHandledReveal] = useState(reveal)
   const selectedBlock = blocks.find((block) => block.index === selected)
   const picked = selectedBlock && charSelection?.block === selectedBlock.index && charSelection.last < selectedBlock.chars.length ? charSelection : null
   const grouped = (index: number) => group.size > 1 && group.has(index)
@@ -109,6 +110,17 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     const issues = issuesFor(index)
     return issues.some((item) => item.level === 'error') ? 'error' : issues.some((item) => item.level === 'warning') ? 'warning' : undefined
   }
+  let target = view
+  const selectionKey = selectedBlock ? `${selectedBlock.index}:${selectionVersion}` : ''
+  const selectionRange = selectedBlock && handledSelection !== selectionKey ? characterRange(selectedBlock) : null
+  if (selectionRange) {
+    setHandledSelection(selectionKey)
+    if (!(selectionRange[1] >= view[0] && selectionRange[0] <= view[1])) target = windowAt((selectionRange[0] + selectionRange[1] - span) / 2, span, duration)
+  }
+  const revealing = handledReveal !== reveal
+  if (revealing) setHandledReveal(reveal)
+  if ((playing || revealing) && !(position >= target[0] && position <= target[1])) target = windowAt(position - span * 0.1, span, duration)
+  if (!Object.is(target[0], view[0]) || !Object.is(target[1], view[1])) setView(target)
 
   useAbortableEffect((signal) => { signal.addEventListener('abort', () => releaseDragListeners.current?.()) }, [])
 
@@ -122,35 +134,12 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     signal.addEventListener('abort', () => observer?.disconnect())
   }, [])
   useAbortableEffect((signal) => {
-    const timer = window.setTimeout(() => {
+    timeout(() => {
       void api.getWaveformRange(songId, view[0], view[1], Math.min(10000, Math.max(1, width))).then((result) => {
         if (!signal.aborted) { setDetail(result); setWaveError(null) }
       }).catch(() => { if (!signal.aborted) { setDetail(null); setWaveError('상세 파형을 불러오지 못했습니다.') } })
-    }, 150)
-    signal.addEventListener('abort', () => window.clearTimeout(timer))
+    }, 150, signal)
   }, [api, songId, view, width])
-  useAbortableEffect((signal) => {
-    if (!playing || (position >= view[0] && position <= view[1])) return
-    const frame = window.requestAnimationFrame(() => setView(windowAt(position - span * 0.1, span, duration)))
-    signal.addEventListener('abort', () => window.cancelAnimationFrame(frame))
-  }, [playing, position, view, span, duration])
-  useAbortableEffect((signal) => {
-    if (handledReveal.current === reveal) return
-    if (position >= view[0] && position <= view[1]) { handledReveal.current = reveal; return }
-    // 재생 중 따라가기와 같은 규칙. 처리 전에 위치가 또 바뀌면 다음 실행이 다시 잡는다.
-    const frame = window.requestAnimationFrame(() => { handledReveal.current = reveal; setView(windowAt(position - span * 0.1, span, duration)) })
-    signal.addEventListener('abort', () => window.cancelAnimationFrame(frame))
-  }, [reveal, position, view, span, duration])
-  useAbortableEffect((signal) => {
-    if (!selectedBlock) return
-    const key = `${selectedBlock.index}:${selectionVersion}`
-    if (handledSelection.current === key) return
-    const range = characterRange(selectedBlock)
-    if (!range) return
-    if (range[1] >= view[0] && range[0] <= view[1]) { handledSelection.current = key; return }
-    const timer = window.setTimeout(() => { handledSelection.current = key; setView(windowAt((range[0] + range[1] - span) / 2, span, duration)) }, 0)
-    signal.addEventListener('abort', () => window.clearTimeout(timer))
-  }, [selectedBlock, selectionVersion, view, span, duration])
 
   function choose(index: number, openInspector: boolean): void {
     onSelect(index, openInspector)

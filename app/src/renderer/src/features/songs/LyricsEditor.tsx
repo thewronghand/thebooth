@@ -7,6 +7,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { errorMessage, type Api, type LyricsEditorState, type LyricsFormat, type ParsedLyrics, type Song } from '@/lib/api'
+import { timeout } from '@/lib/scheduler'
 import { initialChoices, saveBody, type RubyChoice } from './lyricsEditorLogic'
 import { RubyHowTo } from './RubyHowTo'
 import { RubyPreview } from './RubyPreview'
@@ -105,7 +106,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
   }, [api, song.id, update])
   useAbortableEffect((signal) => {
     if (!loaded) return
-    const timer = window.setTimeout(() => {
+    timeout(() => {
       void api.parseLyrics(text, language, ruby, format).then((result) => {
         if (signal.aborted) return
         const sameInput = restored.current?.text === text && restored.current.language === language &&
@@ -120,8 +121,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
           ...(sameInput && (previous || reuseSavedForMake) ? { savedSignature: JSON.stringify(saveBody(text, language, next, result.ruby, format)) } : {})
         })
       }).catch((reason: unknown) => { if (!signal.aborted) setError(errorMessage(reason, '가사를 나누지 못했습니다.')) })
-    }, 180)
-    signal.addEventListener('abort', () => window.clearTimeout(timer))
+    }, 180, signal)
   }, [api, loaded, text, language, ruby, format, reuseSavedForMake, update])
 
   const { valid, rubyStep, dirty } = draftState(draft, reuseSavedForMake)

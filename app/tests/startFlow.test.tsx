@@ -40,7 +40,7 @@ const bridge = {
   saveProjectDialog: vi.fn(async (): Promise<string | null> => '/docs/저장.booth'),
   setMigrating: vi.fn(async () => {})
 }
-// window.setInterval을 손으로 돌린다(막힌 닫기 대기 해제 확인). tickIntervals()가 등록된 콜백을 한 번씩 부른다.
+// setInterval을 손으로 돌린다(막힌 닫기 대기 해제 확인). tickIntervals()가 등록된 콜백을 한 번씩 부른다.
 const intervals = new Map<number, () => void>()
 let intervalId = 0
 function tickIntervals(): void { for (const callback of [...intervals.values()]) callback() }
@@ -51,7 +51,9 @@ beforeEach(() => {
   for (const fn of Object.values(bridge)) fn.mockClear()
   mocks.api = { createProject: vi.fn(), addSong: vi.fn(), openProject: vi.fn() }
   mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
-  vi.stubGlobal('window', { thebooth: bridge, addEventListener: () => {}, removeEventListener: () => {}, setInterval: (callback: () => void) => { intervalId += 1; intervals.set(intervalId, callback); return intervalId }, clearInterval: (id: number) => { intervals.delete(id) } })
+  vi.stubGlobal('window', { thebooth: bridge, addEventListener: () => {}, removeEventListener: () => {} })
+  vi.stubGlobal('setInterval', (callback: () => void) => { intervalId += 1; intervals.set(intervalId, callback); return intervalId })
+  vi.stubGlobal('clearInterval', (id: number) => { intervals.delete(id) })
 })
 afterEach(() => { harness?.unmount(); harness = undefined; command = undefined; vi.unstubAllGlobals() })
 

@@ -5,6 +5,7 @@ import { useJob } from '@/hooks/useJob'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { errorMessage, type Api, type Model, type Song, type TasteResult } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
+import { interval } from '@/lib/scheduler'
 import { SeekBar } from './SeekBar'
 import { formatTime } from './timeFormat'
 import { TasteEngine } from './tasteEngine'
@@ -273,8 +274,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   useAbortableEffect((signal) => { signal.addEventListener('abort', () => dispatch({ type: 'close' })) }, [dispatch])
   useAbortableEffect((signal) => {
     if (!playing) return
-    const timer = globalThis.setInterval(() => { if (engine.current) setPlayhead(engine.current.position) }, 100)
-    signal.addEventListener('abort', () => globalThis.clearInterval(timer))
+    interval(() => { if (engine.current) setPlayhead(engine.current.position) }, 100, signal)
   }, [playing])
 
   async function runNext(): Promise<void> {

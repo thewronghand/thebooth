@@ -25,6 +25,7 @@ import { useSidecar, useSidecarSubscribe } from '@/lib/sidecarContext'
 import { useRuntime } from '@/lib/runtimeContext'
 import { NOT_BOOTH_FILE_MESSAGE } from '@shared/ipc'
 import { bridge } from '@/lib/bridge'
+import { interval } from '@/lib/scheduler'
 
 export function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
   const sidecar = useSidecar()
@@ -326,7 +327,7 @@ export default function App() {
     return leaveRequest.current || (project.current?.saving() ?? false) || leaveGuards.busy()
   }
   const leaveBlockedRef = useLatestRef(leaveBlocked)
-  const heldClose = useRef<number | null>(null)
+  const heldClose = useRef<(() => void) | null>(null)
   /**
    * 창 닫기가 막혀(blocked) 메인 대기(pending)를 남긴 상태를 관리한다.
    * - 막힌 동안 다시 닫으면 메인이 렌더러를 거치지 않고 네이티브 강제 닫기 확인을 띄운다. 막힘(사이드카 요청이 멈춤 등)이
@@ -339,13 +340,13 @@ export default function App() {
     if (heldClose.current !== null) return
     const check = () => {
       if (leaveBlockedRef.current()) return
-      if (heldClose.current !== null) { window.clearInterval(heldClose.current); heldClose.current = null }
+      heldClose.current?.(); heldClose.current = null
       void cancelClose().catch(logRejection('닫기 대기 비우기'))
     }
-    heldClose.current = window.setInterval(check, HELD_CLOSE_POLL_MS)
+    heldClose.current = interval(check, HELD_CLOSE_POLL_MS)
     check()
   }
-  useUnmount(() => { if (heldClose.current !== null) window.clearInterval(heldClose.current) })
+  useUnmount(() => heldClose.current?.())
   async function saveProject(as: boolean): Promise<void> {
     if (leaveRequest.current) return
     await project.current?.save({ as, prepare: leaveGuards.flush })

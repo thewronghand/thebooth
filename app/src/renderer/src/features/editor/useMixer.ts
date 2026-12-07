@@ -4,6 +4,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { errorMessage, type Api, type Gender, type Song, type Variant } from '@/lib/api'
+import { frameLoop, timeout } from '@/lib/scheduler'
 import { MixerEngine, type PlaybackClock, type TrackControls, type TrackName } from './mixerEngine'
 
 type Controls = Record<TrackName, TrackControls>
@@ -56,7 +57,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const guideSaved = useRef(song.export_defaults?.guide_level_db ?? -6)
   const guideDraft = useRef(song.export_defaults?.guide_level_db ?? -6)
   const guidePending = useRef(0)
-  const guideTimer = useRef<number | null>(null)
+  const guideTimer = useRef<(() => void) | null>(null)
   const guideQueue = useRef(Promise.resolve())
   const [mode, setMode] = useState<'mix' | 'original'>('mix')
   const [controls, setControls] = useState<Controls>(() => initialControls(song.export_defaults?.guide_level_db ?? -6, song.export_defaults?.guide ?? false))
@@ -197,12 +198,12 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   useAbortableEffect((signal) => {
     if (!visible || readyRevision === null) return
     const abort = new AbortController()
-    const timer = window.setTimeout(() => {
+    timeout(() => {
       void api.previewPeak(song.id, method, controls.guide.enabled, peakDb, abort.signal, playKey)
         .then((result) => { if (!abort.signal.aborted) { setReduction(result.reduction_db); setError('peak', null) } })
         .catch((reason: unknown) => { if (!abort.signal.aborted) { setReduction(null); setError('peak', errorMessage(reason, '내보내기 음량을 계산하지 못했습니다.')) } })
-    }, 250)
-    signal.addEventListener('abort', () => { window.clearTimeout(timer); abort.abort() })
+    }, 250, signal)
+    signal.addEventListener('abort', () => abort.abort())
   }, [api, song.id, readyRevision, peakGuideRevision, visible, method, controls.guide.enabled, peakDb, peakAttempt, playKey, setError])
   // 이미 만들어 둔 키 목록. 처음 열 때 저장된 키가 만들어져 있으면 그 키로 바로 듣는다.
   useAbortableEffect((signal) => {
@@ -243,17 +244,11 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   }, [api, song.id, method, keyJob, setError, latest])
   useAbortableEffect((signal) => {
     if (!playing || !visible) return
-    let frame = 0
-    const tick = () => {
+    frameLoop(() => {
       const time = clock.current.currentTime
       if (modeRef.current === 'original' && repeating && block && loopEnd !== undefined && time >= loopEnd && audio.current) audio.current.currentTime = block.show
       callbacks.current.setPosition(clock.current.currentTime)
-      if (!document.hidden) frame = window.requestAnimationFrame(tick)
-    }
-    const visibility = () => { window.cancelAnimationFrame(frame); if (!document.hidden) frame = window.requestAnimationFrame(tick) }
-    if (!document.hidden) frame = window.requestAnimationFrame(tick)
-    document.addEventListener('visibilitychange', visibility)
-    signal.addEventListener('abort', () => { window.cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', visibility) })
+    }, signal)
   }, [playing, repeating, block, loopEnd, visible])
   const loopShow = block?.show; const loopHide = loopEnd
   const [loopDropped, setLoopDropped] = useState(0)
@@ -344,14 +339,14 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     if (name === 'guide' && patch.db !== undefined) {
       takeAdoptedGuideDb()
       guideDraft.current = patch.db; markGuide({ dirty: true, saving: true })
-      if (guideTimer.current !== null) window.clearTimeout(guideTimer.current)
+      guideTimer.current?.()
       const db = patch.db
-      guideTimer.current = window.setTimeout(() => { guideTimer.current = null; commitGuide(db) }, 600)
+      guideTimer.current = timeout(() => { guideTimer.current = null; commitGuide(db) }, 600)
     }
     setControls((old) => ({ ...old, [name]: { ...old[name], ...patch } }))
   }
   function commitGuide(db: number): void {
-    if (guideTimer.current !== null) { window.clearTimeout(guideTimer.current); guideTimer.current = null }
+    guideTimer.current?.(); guideTimer.current = null
     takeAdoptedGuideDb()
     if (guideSaved.current === db) { markGuide(!guidePending.current && !mixerPending.current ? { dirty: false, saving: false } : { dirty: false }); return }
     guideSaved.current = db

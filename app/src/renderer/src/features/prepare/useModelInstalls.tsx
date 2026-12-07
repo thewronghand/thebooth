@@ -7,6 +7,7 @@ import { errorMessage, type Api, type JobSnapshot, type Model } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { JOB_NOT_FOUND_MESSAGE } from '@/lib/jobStream'
 import type { RefreshResult } from '@/lib/modelsContext'
+import { timeout } from '@/lib/scheduler'
 
 /** 모델 받기 작업 표(모델 목록 컨텍스트)와 목록 새로 고침. 환경 설정 모델 목록과 같은 표를 쓴다. */
 export interface ModelPullBinding {
@@ -68,8 +69,7 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
 
   useAbortableEffect((signal) => {
     if (!pendingAnnouncement) return
-    const timer = setTimeout(() => setAnnouncement(pendingAnnouncement.text), ANNOUNCE_DELAY_MS)
-    signal.addEventListener('abort', () => clearTimeout(timer))
+    timeout(() => setAnnouncement(pendingAnnouncement.text), ANNOUNCE_DELAY_MS, signal)
   }, [pendingAnnouncement])
 
   const announce = useCallback((text: string): void => {

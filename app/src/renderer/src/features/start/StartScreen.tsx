@@ -6,6 +6,7 @@ import type { FolderSettingsState } from '@shared/writeAccess'
 import { FolderSetup } from './FolderSettings'
 import { LegacySongs } from './LegacySongs'
 import { bridge } from '@/lib/bridge'
+import { timeout } from '@/lib/scheduler'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 
@@ -74,19 +75,18 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
     signal.addEventListener('abort', () => notifyGate.current?.('loading'))
   }, [notifyGate])
   useAbortableEffect((signal) => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('폴더 설정 읽기 시간 초과')), FOLDER_SETTINGS_TIMEOUT_MS)
+    let stopDeadline = () => {}
+    const deadline = new Promise<never>((_resolve, reject) => {
+      stopDeadline = timeout(() => reject(new Error('폴더 설정 읽기 시간 초과')), FOLDER_SETTINGS_TIMEOUT_MS, signal)
     })
-    signal.addEventListener('abort', () => clearTimeout(timer))
     void (async () => {
       try {
-        const value = await Promise.race([bridge().getFolderSettings(), timeout])
+        const value = await Promise.race([bridge().getFolderSettings(), deadline])
         if (!signal.aborted) setFolders(value)
       } catch (reason) {
         console.error('[start] 폴더 설정 읽기 실패', reason)
         if (!signal.aborted) setFolders(null)
-      } finally { clearTimeout(timer) }
+      } finally { stopDeadline() }
     })()
   }, [setFolders])
   /** 최근 목록을 불러온다. active가 false가 되면(화면이 사라지면) 응답을 버린다. 마운트와 "다시 불러오기"가 같이 쓴다. */

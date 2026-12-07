@@ -30,12 +30,48 @@ const SHARED_MESSAGE = 'shared는 main·preload·renderer가 함께 쓰므로 �
 const EFFECT_SIGNAL_MESSAGE = 'useAbortableEffect는 signal을 실제로 쓰는 작업(비동기 응답 버리기, 구독·리스너 해제)에만 쓴다. 매개변수 없는 콜백은 이름만 바꾼 useEffect다. 부모에 알리기는 상태를 바꾸는 그 핸들러에서 호출하고, 값에서 나오는 것은 렌더 중에 계산하거나 상태를 끌어올린다.'
 const EFFECT_NOTIFY_MESSAGE = 'useApplyEffect·useAbortableEffect 콜백에서 부모 알림(on… prop)을 동기로 부르면 이름만 바꾼 useEffect다. 알림은 상태를 바꾸는 그 핸들러에서 부른다. 외부 작업을 시작하고 결과를 이어 받는 호출(onX().then·catch·finally(…))은 허용한다.'
 const BRIDGE_MESSAGE = 'window.thebooth를 직접 읽으면 브리지 교체(테스트 stub)·검사 지점이 흩어진다. @/lib/bridge의 bridge()로 접근한다.'
+const TIMER_MESSAGE = '타이머는 정리(abort·stop)가 보장되는 @/lib/scheduler 한 통로로만 쓴다. 렌더 뒤 작업은 렌더 중 계산으로, effect 안 예약은 scheduler에 그 effect의 signal을 넘겨서, 핸들러에서 시작한 예약은 scheduler가 돌려준 stop으로 멈추고, 화면 주기 갱신(경과 시간 등)은 @/hooks/useInterval을 쓴다.'
 const RENDERER_IMPORTS = [
   { regex: NODE_REGEX, message: RENDERER_NODE_MESSAGE },
   { regex: ELECTRON_REGEX, message: RENDERER_NODE_MESSAGE },
   { regex: MAIN_REGEX, message: RENDERER_MAIN_MESSAGE },
   { regex: PRELOAD_REGEX, message: RENDERER_MAIN_MESSAGE }
 ]
+
+const RENDERER_FILES = 'src/renderer/**/*.{ts,tsx}'
+const HOOKS_FILES = 'src/renderer/src/hooks/**/*.{ts,tsx}'
+const SCHEDULER_FILE = 'src/renderer/src/lib/scheduler.ts'
+const BRIDGE_FILE = 'src/renderer/src/lib/bridge.ts'
+const TIMERS = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'queueMicrotask']
+const EFFECT_IMPORT = { name: 'react', importNames: EFFECT_HOOKS, message: EFFECT_MESSAGE }
+const EFFECT_PROPERTIES = EFFECT_HOOKS.map((property) => ({ property, message: EFFECT_MESSAGE }))
+const TIMER_GLOBALS = TIMERS.map((name) => ({ name, message: TIMER_MESSAGE }))
+const TIMER_OBJECTS = ['window', 'globalThis', 'self', 'top', 'parent', 'frames']
+const TIMER_PROPERTIES = TIMER_OBJECTS.flatMap((object) => TIMERS.map((property) => ({ object, property, message: TIMER_MESSAGE })))
+const TIMER_NAME = `/^(${TIMERS.join('|')})$/`
+const TIMER_OBJECT_NAME = `/^(${TIMER_OBJECTS.join('|')})$/`
+const TIMER_SYNTAX = [
+  { selector: `MemberExpression[object.type='MemberExpression'][object.property.name=${TIMER_OBJECT_NAME}][property.name=${TIMER_NAME}]`, message: TIMER_MESSAGE },
+  { selector: `VariableDeclarator[init.type='MemberExpression'][init.property.name=${TIMER_OBJECT_NAME}] > ObjectPattern > Property[key.name=${TIMER_NAME}]`, message: TIMER_MESSAGE }
+]
+const BRIDGE_SYNTAX = [
+  { selector: "MemberExpression[object.name='window'][property.name='thebooth']", message: BRIDGE_MESSAGE },
+  { selector: "MemberExpression[object.name='window'][property.value='thebooth']", message: BRIDGE_MESSAGE },
+  { selector: "VariableDeclarator[init.name='window'] > ObjectPattern > Property[key.name='thebooth']", message: BRIDGE_MESSAGE }
+]
+const WRAPPER_SYNTAX = [
+  { selector: "CallExpression[callee.name='useAbortableEffect'] > :function.arguments:first-child[params.length=0]", message: EFFECT_SIGNAL_MESSAGE },
+  { selector: `${NOTIFY_WRAPPER} > :function ${NOTIFY_CALL}:not(${NOTIFY_WRAPPER} > :function :function ${NOTIFY_CALL}):not(${NOTIFY_RESULT} > ${NOTIFY_CALL})`, message: EFFECT_NOTIFY_MESSAGE },
+  ...WRAPPERS.map((name) => ({ selector: `ImportSpecifier[imported.name='${name}'][local.name!='${name}']`, message: WRAPPER_IMPORT_MESSAGE })),
+  { selector: `ImportDeclaration[source.value=/(${WRAPPERS.join('|')})$/] > ImportNamespaceSpecifier`, message: WRAPPER_IMPORT_MESSAGE }
+]
+// flat config는 같은 규칙을 뒤 설정 객체가 통째로 덮으므로, 렌더러 파일을 겹치지 않는 묶음으로 나눠 묶음마다 규칙 목록 전체를 넣는다.
+const rendererRules = (owns = {}) => ({
+  'no-restricted-imports': ['error', { patterns: RENDERER_IMPORTS, paths: owns.effects ? [] : [EFFECT_IMPORT] }],
+  'no-restricted-properties': ['error', ...(owns.effects ? [] : EFFECT_PROPERTIES), ...(owns.timers ? [] : TIMER_PROPERTIES)],
+  'no-restricted-globals': ['error', ...(owns.timers ? [] : TIMER_GLOBALS)],
+  'no-restricted-syntax': ['error', ...(owns.bridge ? [] : BRIDGE_SYNTAX), ...(owns.timers ? [] : TIMER_SYNTAX), ...WRAPPER_SYNTAX]
+})
 
 export default tseslint.config(
   { ignores: ['node_modules/**', 'out/**', 'dist/**', 'build/**', 'coverage/**'] },
@@ -55,34 +91,10 @@ export default tseslint.config(
     files: ['src/renderer/src/hooks/useAbortableEffect.ts', 'src/renderer/src/hooks/useReleaseEffect.ts', 'src/renderer/src/hooks/useApplyEffect.ts'],
     rules: { 'react-hooks/exhaustive-deps': 'off' }
   },
-  {
-    files: ['src/renderer/**/*.{ts,tsx}'],
-    rules: restrict(...RENDERER_IMPORTS)
-  },
-  {
-    files: ['src/renderer/**/*.{ts,tsx}'],
-    ignores: ['src/renderer/src/hooks/**'],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: RENDERER_IMPORTS, paths: [{ name: 'react', importNames: EFFECT_HOOKS, message: EFFECT_MESSAGE }] }],
-      'no-restricted-properties': ['error', ...EFFECT_HOOKS.map((property) => ({ property, message: EFFECT_MESSAGE }))]
-    }
-  },
-  {
-    files: ['src/renderer/**/*.{ts,tsx}'],
-    ignores: ['src/renderer/src/lib/bridge.ts'],
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        { selector: "MemberExpression[object.name='window'][property.name='thebooth']", message: BRIDGE_MESSAGE },
-        { selector: "MemberExpression[object.name='window'][property.value='thebooth']", message: BRIDGE_MESSAGE },
-        { selector: "VariableDeclarator[init.name='window'] > ObjectPattern > Property[key.name='thebooth']", message: BRIDGE_MESSAGE },
-        { selector: "CallExpression[callee.name='useAbortableEffect'] > :function.arguments:first-child[params.length=0]", message: EFFECT_SIGNAL_MESSAGE },
-        { selector: `${NOTIFY_WRAPPER} > :function ${NOTIFY_CALL}:not(${NOTIFY_WRAPPER} > :function :function ${NOTIFY_CALL}):not(${NOTIFY_RESULT} > ${NOTIFY_CALL})`, message: EFFECT_NOTIFY_MESSAGE },
-        ...WRAPPERS.map((name) => ({ selector: `ImportSpecifier[imported.name='${name}'][local.name!='${name}']`, message: WRAPPER_IMPORT_MESSAGE })),
-        { selector: `ImportDeclaration[source.value=/(${WRAPPERS.join('|')})$/] > ImportNamespaceSpecifier`, message: WRAPPER_IMPORT_MESSAGE }
-      ]
-    }
-  },
+  { files: [RENDERER_FILES], ignores: [HOOKS_FILES, SCHEDULER_FILE, BRIDGE_FILE], rules: rendererRules() },
+  { files: [HOOKS_FILES], rules: rendererRules({ effects: true }) },
+  { files: [SCHEDULER_FILE], rules: rendererRules({ timers: true }) },
+  { files: [BRIDGE_FILE], rules: rendererRules({ bridge: true }) },
   {
     files: ['src/main/**/*.ts'],
     rules: restrict(

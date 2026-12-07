@@ -4,6 +4,7 @@ import { useJob } from '@/hooks/useJob'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { ApiError, errorMessage, type Api, type ExportSettings, type JobSnapshot, type Song, type Variant } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
+import { timeout } from '@/lib/scheduler'
 import { currentJobId } from './songLogic'
 
 function snapshotOf(jobId: string | null, state: JobEventsState, lastJob: JobSnapshot | null | undefined, lastProxyJob: JobSnapshot | null | undefined): JobSnapshot | null {
@@ -67,10 +68,8 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
   const activeJobId = song?.job?.job_id
   useAbortableEffect((signal) => {
     if (!activeJobId) return
-    let timer: number
-    const poll = async () => { await refresh(); if (!signal.aborted) timer = window.setTimeout(() => void poll(), 5000) }
-    timer = window.setTimeout(() => void poll(), 5000)
-    signal.addEventListener('abort', () => window.clearTimeout(timer))
+    const poll = () => timeout(() => void refresh().then(poll), 5000, signal)
+    poll()
   }, [activeJobId, refresh])
   const update = useCallback(async (body: Parameters<Api['updateSong']>[1]) => {
     setError(null)

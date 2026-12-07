@@ -1,11 +1,11 @@
 import { useEffect } from 'react'
+import { interval } from '@/lib/scheduler'
 import { useLatestRef } from './useLatestRef'
 
 export function useInterval(callback: () => void, delayMs: number | null): void {
   const latest = useLatestRef(callback)
   useEffect(() => {
     if (delayMs === null) return
-    const timer = setInterval(() => latest.current(), delayMs)
-    return () => clearInterval(timer)
+    return interval(() => latest.current(), delayMs)
   }, [delayMs, latest])
 }
