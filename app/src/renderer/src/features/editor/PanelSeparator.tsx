@@ -1,4 +1,6 @@
-import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useLatestRef } from '@/hooks/useLatestRef'
 import { clamp } from './panelLayout'
 
 interface Props {
@@ -33,8 +35,7 @@ type Drag = { pointer: number; start: number; value: number; latest: number; mov
 export function PanelSeparator({ orientation, label, value, min, max, className = '', style, onPreview, onCommit, onReset }: Props) {
   const drag = useRef<Drag | null>(null)
   const frame = useRef<number | null>(null)
-  const handlers = useRef({ onPreview, onCommit })
-  useEffect(() => { handlers.current = { onPreview, onCommit } })
+  const handlers = useLatestRef({ onPreview, onCommit })
   const vertical = orientation === 'vertical'
   const shown = clamp(value, min, max)
 
@@ -42,10 +43,12 @@ export function PanelSeparator({ orientation, label, value, min, max, className 
   function cancelFrame(): void {
     if (frame.current !== null) { window.cancelAnimationFrame(frame.current); frame.current = null }
   }
-  useEffect(() => () => {
+  useAbortableEffect((signal) => {
     // 끄는 중에 화면에서 사라져도 커서·선택 막기를 남기지 않는다.
-    if (frame.current !== null) window.cancelAnimationFrame(frame.current)
-    if (drag.current) setDocumentDragging(null)
+    signal.addEventListener('abort', () => {
+      if (frame.current !== null) window.cancelAnimationFrame(frame.current)
+      if (drag.current) setDocumentDragging(null)
+    })
   }, [])
 
   function down(event: PointerEvent<HTMLDivElement>): void {

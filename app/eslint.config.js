@@ -12,6 +12,9 @@ const MAIN_REGEX = '^(@main/|(\\.\\./)+main(/|$))'
 const PRELOAD_REGEX = '^(\\.\\./)+preload(/|$)'
 const RENDERER_REGEX = '^(@/|(\\.\\./)+renderer(/|$))'
 
+const NOTIFY_WRAPPER = 'CallExpression[callee.name=/^(useAbortableEffect|useApplyEffect)$/]'
+const NOTIFY_CALL = "CallExpression:matches([callee.name=/^on[A-Z]/], [callee.object.name='props'][callee.property.name=/^on[A-Z]/])"
+
 const restrict = (...patterns) => ({ 'no-restricted-imports': ['error', { patterns }] })
 
 const RENDERER_NODE_MESSAGE = 'renderer는 sandbox·nodeIntegration off라 Node·Electron 모듈이 없어 번들이 깨지거나 실행 시 실패한다. 프로세스 기능은 @/lib/bridge의 bridge()로 IPC를 거쳐 쓴다.'
@@ -19,6 +22,8 @@ const RENDERER_MAIN_MESSAGE = 'renderer가 main·preload 코드를 끌어오면 
 const BACKEND_RENDERER_MESSAGE = 'main·preload가 renderer 코드를 끌어오면 React·DOM 의존이 Node 프로세스에 섞인다. 양쪽이 쓰는 타입·로직은 @shared/로 옮겨 쓴다.'
 const MAIN_PRELOAD_MESSAGE = 'main과 preload는 다른 프로세스·번들이라 서로 import하면 한쪽 코드가 다른 쪽에 복제되어 실행된다. 공용 타입·IPC 정의는 @shared/로 옮겨 쓴다.'
 const SHARED_MESSAGE = 'shared는 main·preload·renderer가 함께 쓰므로 특정 프로세스 의존이 섞이면 다른 쪽 번들이 깨진다. 순수 타입·로직만 두고, 프로세스 전용 코드는 해당 프로세스 폴더에 둔다.'
+const EFFECT_SIGNAL_MESSAGE = 'useAbortableEffect는 signal을 실제로 쓰는 작업(비동기 응답 버리기, 구독·리스너 해제)에만 쓴다. 매개변수 없는 콜백은 이름만 바꾼 useEffect다. 부모에 알리기는 상태를 바꾸는 그 핸들러에서 호출하고, 값에서 나오는 것은 렌더 중에 계산하거나 상태를 끌어올린다.'
+const EFFECT_NOTIFY_MESSAGE = 'useApplyEffect·useAbortableEffect 콜백에서 부모 알림(on… prop)을 동기로 부르면 이름만 바꾼 useEffect다. 알림은 상태를 바꾸는 그 핸들러에서 부른다. 외부 작업을 시작하고 결과를 이어 받는 호출(onX().then(…))은 허용한다.'
 const BRIDGE_MESSAGE = 'window.thebooth를 직접 읽으면 브리지 교체(테스트 stub)·검사 지점이 흩어진다. @/lib/bridge의 bridge()로 접근한다.'
 
 export default tseslint.config(
@@ -29,12 +34,15 @@ export default tseslint.config(
   {
     files: ['src/renderer/src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
-    rules: reactHooks.configs.recommended.rules
+    rules: {
+      ...reactHooks.configs.recommended.rules,
+      'react-hooks/exhaustive-deps': ['warn', { additionalHooks: '(useAbortableEffect|useReleaseEffect|useApplyEffect)' }]
+    }
   },
-  // T3에서 제거할 임시 예외
+  // 호출부가 넘긴 deps를 그대로 useEffect에 전달하는 래퍼라 래퍼 안에서는 정적 검사를 하지 않는다(호출부는 additionalHooks로 검사한다).
   {
-    files: ['src/renderer/src/App.tsx', 'src/renderer/src/features/prepare/useModelInstalls.tsx', 'src/renderer/src/features/editor/useMixer.ts'],
-    rules: { 'react-hooks/set-state-in-effect': 'off' }
+    files: ['src/renderer/src/hooks/useAbortableEffect.ts', 'src/renderer/src/hooks/useReleaseEffect.ts', 'src/renderer/src/hooks/useApplyEffect.ts'],
+    rules: { 'react-hooks/exhaustive-deps': 'off' }
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}'],
@@ -53,7 +61,9 @@ export default tseslint.config(
         'error',
         { selector: "MemberExpression[object.name='window'][property.name='thebooth']", message: BRIDGE_MESSAGE },
         { selector: "MemberExpression[object.name='window'][property.value='thebooth']", message: BRIDGE_MESSAGE },
-        { selector: "VariableDeclarator[init.name='window'] > ObjectPattern > Property[key.name='thebooth']", message: BRIDGE_MESSAGE }
+        { selector: "VariableDeclarator[init.name='window'] > ObjectPattern > Property[key.name='thebooth']", message: BRIDGE_MESSAGE },
+        { selector: "CallExpression[callee.name='useAbortableEffect'] > :function.arguments:first-child[params.length=0]", message: EFFECT_SIGNAL_MESSAGE },
+        { selector: `${NOTIFY_WRAPPER} > :function ${NOTIFY_CALL}:not(${NOTIFY_WRAPPER} > :function :function ${NOTIFY_CALL}):not(MemberExpression > ${NOTIFY_CALL})`, message: EFFECT_NOTIFY_MESSAGE }
       ]
     }
   },

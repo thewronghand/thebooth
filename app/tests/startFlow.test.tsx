@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   sidecar: { status: 'ready', baseUrl: 'http://localhost', token: 'token' } as Record<string, unknown>
 }))
 vi.mock('react', async (original) => { const harness = await import('./hookHarness'); return { ...await original<typeof import('react')>(), ...harness, useMemo: (factory: () => unknown, deps: unknown[]) => harness.useCallback(factory, deps)() } })
-vi.mock('@/lib/sidecarContext', () => ({ useSidecar: () => mocks.sidecar }))
+vi.mock('@/lib/sidecarContext', async () => (await import('./sidecarMock')).sidecarMock(() => mocks.sidecar))
 vi.mock('@/lib/runtimeContext', () => ({ useRuntime: () => ({ status: 'ready', variant: 'development' }) }))
 const notice = vi.hoisted(() => vi.fn())
 vi.mock('@/components/notice', () => ({ showNotice: notice }))
@@ -56,16 +56,14 @@ beforeEach(() => {
 afterEach(() => { harness?.unmount(); harness = undefined; command = undefined; vi.unstubAllGlobals() })
 
 // 이 하네스는 자식(StartScreen)을 그리지 않는다. 실제 StartScreen처럼 알린다: 시작 화면이 사라지면 'loading'(언마운트),
-// 다시 보이면 마운트 직후 'loading'(설정 읽는 중) → 읽은 결과로 폴더가 정해져 있다고(false). 폴더 단계를 바꾸는 테스트는 그 뒤에 직접 알린다.
+// 다시 보이면 읽은 결과로 폴더가 정해져 있다고(false). 폴더 단계를 바꾸는 테스트는 그 뒤에 직접 알린다.
 let shownStart: Element | undefined
 async function reportFolders(): Promise<void> {
   if (!harness) return
   const found = findElement(harness.tree, (item) => item.type === StartScreen)
   if (found && !shownStart) {
     shownStart = found
-    const report = found.props.onFolderSetupChange as (gate: FolderGate) => void
-    report('loading'); await harness.flush()
-    report(false); await harness.flush()
+    ;(found.props.onFolderSetupChange as (gate: FolderGate) => void)(false); await harness.flush()
   } else if (!found && shownStart) {
     const gone = shownStart
     shownStart = undefined
@@ -107,7 +105,7 @@ describe('시작 화면', () => {
     expect(mocks.api.createProject).toHaveBeenCalledOnce()
     expect(mocks.api.addSong).not.toHaveBeenCalled()
     expect(editorId()).toBe('empty')
-    expect(findElement(harness!.tree, (item) => item.type === EditorContainer)?.props.firstMakePending).toBe(false)
+    expect((findElement(harness!.tree, (item) => item.type === EditorContainer)?.props.firstMakes as Set<string>).has('empty')).toBe(false)
   })
 
   it('열기… 대화상자로 고른 .booth를 열고 Dock 최근 항목에 등록한 뒤 편집기를 연다', async () => {
@@ -191,7 +189,7 @@ describe('시작 화면', () => {
     drop('새 노래.mp3'); await settle()
     expect(mocks.api.addSong).toHaveBeenCalledWith('/drop/새 노래.mp3', '새 노래')
     expect(editorId()).toBe('dropped')
-    expect(findElement(harness!.tree, (item) => item.type === EditorContainer)?.props.firstMakePending).toBe(true)
+    expect((findElement(harness!.tree, (item) => item.type === EditorContainer)?.props.firstMakes as Set<string>).has('dropped')).toBe(true)
   })
 
   it('지원하지 않는 파일을 놓으면 안내만 한다', async () => {
@@ -326,6 +324,127 @@ describe('열기 요청 대기열·실패 안내', () => {
     expect(mocks.api.openProject).toHaveBeenCalledOnce()
     finish(opened); await settle(); await settle()
     expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/a.booth', '/finder/b.booth', '/finder/c.booth'])
+  })
+
+  it('대기열은 한 번에 하나만 꺼내 연다: 앞 열기가 끝나기 전에는 다음 열기 IPC를 보내지 않는다', async () => {
+    const finishes: Array<(value: typeof opened) => void> = []
+    mocks.api.openProject.mockImplementation(() => new Promise((resolve) => { finishes.push(resolve) }))
+    await mount()
+    command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
+    command!({ type: 'open-path', path: '/finder/b.booth' })
+    command!({ type: 'open-path', path: '/finder/c.booth' }); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/a.booth'])
+    finishes[0]!(opened); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/a.booth', '/finder/b.booth'])
+    finishes[1]!(opened); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/a.booth', '/finder/b.booth', '/finder/c.booth'])
+    finishes[2]!(opened); await settle(); await settle()
+    expect(mocks.api.openProject).toHaveBeenCalledTimes(3)
+  })
+
+  it('시작 화면에서 연 파일을 여는 동안 온 열기 요청은 그 열기가 실패해 시작 화면에 남아도 끝나면 연다', async () => {
+    let fail!: (reason: unknown) => void
+    mocks.api.openProject.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject })).mockResolvedValue(opened)
+    await mount()
+    ;(start().props.onOpenPath as (path: string) => void)('/recent/a.booth'); await settle()
+    command!({ type: 'open-path', path: '/finder/b.booth' }); await settle()
+    expect(mocks.api.openProject).toHaveBeenCalledOnce()
+    fail(new Error('열기 실패')); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/recent/a.booth', '/finder/b.booth'])
+  })
+
+  it('시작 화면에서 새로 만드는 동안 온 열기 요청은 만들기가 실패해 시작 화면에 남아도 끝나면 연다', async () => {
+    let fail!: (reason: unknown) => void
+    mocks.api.createProject.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+    mocks.api.openProject.mockResolvedValue(opened)
+    await mount()
+    ;(start().props.onNew as () => void)(); await settle()
+    command!({ type: 'open-path', path: '/finder/b.booth' }); await settle()
+    expect(mocks.api.openProject).not.toHaveBeenCalled()
+    fail(new Error('만들기 실패')); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/b.booth'])
+    expect(editorId()).toBe('opened')
+  })
+
+  it('떠나기 확인 중에 온 열기 요청은 확인을 취소하면 꺼내 다시 묻는다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'first' })
+    mocks.api.openProject.mockResolvedValue(opened)
+    await mount()
+    command!({ type: 'new' }); await settle()
+    let answer!: (value: LeaveDecision) => void
+    const guard = vi.fn((): Promise<LeaveDecision> => new Promise((resolve) => { answer = resolve }))
+    ;(findElement(harness!.tree, (item) => item.type === EditorContainer)!.props.registerLeaveGuard as RegisterLeaveGuard)({ ask: guard })
+    command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
+    command!({ type: 'open-path', path: '/finder/b.booth' }); await settle()
+    expect(guard).toHaveBeenCalledOnce()
+    answer(false); await settle(); await settle()
+    expect(guard).toHaveBeenCalledTimes(2)
+    answer(true); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/b.booth'])
+  })
+
+  it('같은 틈에 연달아 온 열기 요청은 앞 열기가 진행 중이면 뒤 요청을 버린다', async () => {
+    const finishes: Array<(value: typeof opened) => void> = []
+    mocks.api.openProject.mockImplementation(() => new Promise((resolve) => { finishes.push(resolve) }))
+    await mount()
+    command!({ type: 'open-path', path: '/finder/a.booth' })
+    command!({ type: 'open-path', path: '/finder/b.booth' }); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/a.booth'])
+    finishes[0]!(opened); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/a.booth'])
+    expect(editorId()).toBe('opened')
+  })
+
+  it('열기를 시작한 직후(다시 그리기 전) 온 새로 만들기는 무시하고 그 열기만 연다', async () => {
+    let finish!: (value: typeof opened) => void
+    mocks.api.openProject.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
+    await mount()
+    command!({ type: 'open-path', path: '/finder/a.booth' })
+    command!({ type: 'new' }); await settle()
+    finish(opened); await settle(); await settle()
+    expect(mocks.api.createProject).not.toHaveBeenCalled()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/a.booth'])
+    expect(editorId()).toBe('opened')
+  })
+
+  it('편집기가 열린 채 같은 틈에 연달아 온 열기 요청은 앞 요청이 떠나기 확인 중이라 뒤 요청이 막혀 버려진다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'first' })
+    mocks.api.openProject.mockImplementation(async (path: string) => ({ song: { id: path === '/finder/a.booth' ? 'a' : 'b' }, recovered: false, restored: false }))
+    await mount()
+    command!({ type: 'new' }); await settle()
+    expect(editorId()).toBe('first')
+    command!({ type: 'open-path', path: '/finder/a.booth' })
+    command!({ type: 'open-path', path: '/finder/b.booth' }); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/a.booth'])
+    expect(editorId()).toBe('a')
+  })
+
+  it('편집기가 열린 채 처리 엔진이 다시 시작되는 동안 온 열기 요청은 엔진이 돌아오면 연다', async () => {
+    mocks.api.openProject.mockResolvedValue(opened)
+    await mount()
+    command!({ type: 'open-path', path: '/finder/first.booth' }); await settle()
+    expect(editorId()).toBe('opened')
+    mocks.sidecar = { status: 'starting' }
+    harness!.rerender(); await settle()
+    command!({ type: 'open-path', path: '/finder/during.booth' }); await settle()
+    expect(mocks.api.openProject).toHaveBeenCalledOnce()
+    mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token2' }
+    harness!.rerender(); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/first.booth', '/finder/during.booth'])
+  })
+
+  it('편집기가 열린 채 처리 엔진이 돌아온 직후 다시 그리기 전에 온 열기 요청도 돌아온 엔진으로 연다', async () => {
+    mocks.api.openProject.mockResolvedValue(opened)
+    await mount()
+    command!({ type: 'open-path', path: '/finder/first.booth' }); await settle()
+    mocks.sidecar = { status: 'starting' }
+    harness!.rerender(); await settle()
+    const ready = { status: 'ready', baseUrl: 'http://localhost', token: 'token2' }
+    mocks.sidecar = ready
+    ;(await import('@/lib/sidecarContext') as unknown as { emitSidecar: (state: unknown) => void }).emitSidecar(ready)
+    command!({ type: 'open-path', path: '/finder/now.booth' }); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/first.booth', '/finder/now.booth'])
   })
 
   it('처리 엔진 준비 전 여러 열기 요청을 순서대로 보관한다', async () => {
@@ -701,6 +820,29 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     expect(editorId()).toBe(expected)
   })
 
+  it.each([['확인', true], ['저장 손잡이', false]] as const)('dirty 편집기에서 다른 파일을 여는 중 온 열기 요청은 이전 편집기의 등록 해제가 모두 끝난 뒤 열고, 이전 편집기의 확인·저장 질문을 다시 묻지 않는다(%s 먼저 해제)', async (_, guardFirst) => {
+    const { unregister } = await editorWithProject(dirtySaved)
+    const ask = vi.fn(async (): Promise<LeaveDecision> => true)
+    const unregisterGuard = register()({ ask })
+    let finish!: (value: typeof opened) => void
+    mocks.api.openProject.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve })).mockResolvedValue({ song: { id: 'c' }, recovered: false, restored: false })
+    command!({ type: 'open-path', path: '/finder/b.booth' }); await settle()
+    choose('저장하지 않은 변경', '저장 안 함'); await settle()
+    command!({ type: 'open-path', path: '/finder/c.booth' }); await settle()
+    finish({ song: { id: 'b' }, recovered: false, restored: false }); await settle(); await settle()
+    expect(editorId()).toBe('b')
+    expect(ask).toHaveBeenCalledOnce()
+    expect(saveDialog()?.props.isOpen).not.toBe(true)
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/b.booth'])
+    ;(guardFirst ? unregisterGuard : unregister)(); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/b.booth'])
+    ;(guardFirst ? unregister : unregisterGuard)(); await settle(); await settle()
+    expect(mocks.api.openProject.mock.calls.map((call) => call[0])).toEqual(['/finder/b.booth', '/finder/c.booth'])
+    expect(editorId()).toBe('c')
+    expect(ask).toHaveBeenCalledOnce()
+    expect(saveDialog()?.props.isOpen).not.toBe(true)
+  })
+
   it('편집기의 시작 화면 돌아가기와 메뉴 open(대화상자)도 저장을 묻는다', async () => {
     const { save } = await editorWithProject(dirtySaved)
     ;(container()!.props.onBack as () => void)(); await settle()
@@ -842,16 +984,32 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     expect(bridge.setProjectWindow).toHaveBeenLastCalledWith(null)
   })
 
-  it('다른 프로젝트로 넘어가며 새 편집기가 곡을 불러오기 전(null 알림)에는 이전 프로젝트 상태를 지운다', async () => {
+  it('다른 프로젝트로 넘어가면 새 편집기가 곡을 불러와 알리기 전까지 이전 프로젝트 상태를 지운다', async () => {
     mocks.api.createProject.mockResolvedValue({ id: 'first' })
     mocks.api.openProject.mockResolvedValue(opened)
     await mount()
     command!({ type: 'new' }); await settle()
     ;(container()!.props.onProjectStatus as (status: ProjectStatus | null) => void)({ path: '/docs/a.booth', title: 'A', dirty: false }); await settle()
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith({ path: '/docs/a.booth', title: 'A', dirty: false, unsaved: false })
     command!({ type: 'open-path', path: '/finder/b.booth' }); await settle()
     expect(editorId()).toBe('opened')
-    ;(container()!.props.onProjectStatus as (status: ProjectStatus | null) => void)(null); await settle()
     expect(bridge.setProjectWindow).toHaveBeenLastCalledWith(null)
+  })
+
+  it('편집기가 같은 저장 상태를 다시 알리면(재조회) App을 다시 그리지 않고 창 상태도 다시 보내지 않는다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'first' })
+    let renders = 0
+    harness = new HookHarness(() => { renders += 1; return App() }); await harness.flush(); await reportFolders()
+    command!({ type: 'new' }); await settle()
+    const report = container()!.props.onProjectStatus as (status: ProjectStatus | null) => void
+    report({ path: '/docs/a.booth', title: 'A', dirty: false }); await settle()
+    const sent = bridge.setProjectWindow.mock.calls.length
+    const rendered = renders
+    report({ path: '/docs/a.booth', title: 'A', dirty: false }); await settle()
+    expect(renders).toBe(rendered)
+    expect(bridge.setProjectWindow).toHaveBeenCalledTimes(sent)
+    report({ path: '/docs/a.booth', title: 'A', dirty: true }); await settle()
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith({ path: '/docs/a.booth', title: 'A', dirty: true, unsaved: false })
   })
 
   it('프로젝트는 깨끗해도 편집기에 반영 안 된 편집(unsaved)이 있으면 닫기 가로채기용 unsaved를 보내고, close-request에서 그 확인을 닫기 문구로 묻는다', async () => {

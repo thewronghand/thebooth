@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HookHarness, useEffect, useLayoutEffect, useState } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
-import { useAbortableTask } from '@/hooks/useAbortableTask'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useEventListener } from '@/hooks/useEventListener'
 import { useInterval } from '@/hooks/useInterval'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { useReleaseOnChange } from '@/hooks/useReleaseOnChange'
+import { useReleaseEffect } from '@/hooks/useReleaseEffect'
 import { useUnmount } from '@/hooks/useUnmount'
 
 let harness: HookHarness | undefined
@@ -25,7 +26,7 @@ describe('하네스', () => {
     await mount(() => {
       const [copied, setCopied] = useState(0)
       if (copied !== source) setCopied(source)
-      useAbortableTask(() => { seen.push(copied) }, copied)
+      useAbortableEffect(() => { seen.push(copied) }, [copied])
     })
     expect(seen).toEqual([1])
     source = 2; harness!.rerender(); await harness!.flush()
@@ -57,25 +58,50 @@ describe('하네스', () => {
 })
 
 describe('hooks 래퍼', () => {
-  it('useAbortableTask: key가 바뀌면 이전 signal을 abort하고 새로 부르며, null이면 부르지 않는다', async () => {
+  it('useAbortableEffect: deps가 바뀔 때만 이전 signal을 abort하고 최신 task를 부르며, 언마운트 때 abort한다', async () => {
+    const calls: string[] = []
     const signals: AbortSignal[] = []
-    let key: string | null = 'a'
-    const view = await mount(() => useAbortableTask((signal) => { signals.push(signal) }, key))
-    expect(signals).toHaveLength(1)
-    view.rerender(); await view.flush()
-    expect(signals).toHaveLength(1)
+    let key = 'a'
+    let label = 'first'
+    const view = await mount(() => useAbortableEffect((signal) => { calls.push(`${label}:${key}`); signals.push(signal) }, [key]))
+    expect(calls).toEqual(['first:a'])
+    label = 'second'; view.rerender(); await view.flush()
+    expect(calls).toEqual(['first:a'])
     key = 'b'; view.rerender(); await view.flush()
+    expect(calls).toEqual(['first:a', 'second:b'])
     expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
-    key = null; view.rerender(); await view.flush()
+    view.unmount(); harness = undefined
     expect(signals.map((signal) => signal.aborted)).toEqual([true, true])
   })
 
-  it('useReleaseOnChange·useUnmount: 처음에는 부르지 않고, key 변경·언마운트 때 최신 함수를 부른다', async () => {
+  it('useAbortableEffect: 빈 deps는 마운트 때 한 번만 부른다', async () => {
+    let calls = 0
+    const view = await mount(() => useAbortableEffect(() => { calls += 1 }, []))
+    view.rerender(); await view.flush()
+    view.rerender(); await view.flush()
+    expect(calls).toBe(1)
+  })
+
+  it('useApplyEffect: deps가 바뀔 때만 그 렌더의 apply를 부르고, 반환값을 정리로 쓰지 않는다', async () => {
+    const calls: string[] = []
+    let key = 'a'
+    let label = 'first'
+    const view = await mount(() => useApplyEffect(() => { calls.push(`${label}:${key}`); return () => { calls.push(`cleanup:${key}`) } }, [key]))
+    expect(calls).toEqual(['first:a'])
+    label = 'second'; view.rerender(); await view.flush()
+    expect(calls).toEqual(['first:a'])
+    key = 'b'; view.rerender(); await view.flush()
+    expect(calls).toEqual(['first:a', 'second:b'])
+    view.unmount(); harness = undefined
+    expect(calls).toEqual(['first:a', 'second:b'])
+  })
+
+  it('useReleaseEffect·useUnmount: 처음에는 부르지 않고, key 변경·언마운트 때 최신 함수를 부른다', async () => {
     const calls: string[] = []
     let key = 1
     let label = 'first'
     const view = await mount(() => {
-      useReleaseOnChange(key, () => calls.push(`release:${label}`))
+      useReleaseEffect(() => calls.push(`release:${label}`), [key])
       useUnmount(() => calls.push(`unmount:${label}`))
     })
     expect(calls).toEqual([])

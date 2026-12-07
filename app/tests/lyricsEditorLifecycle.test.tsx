@@ -9,7 +9,7 @@ vi.mock('react', async (importOriginal) => ({
   ...await import('./hookHarness')
 }))
 
-import { LyricsEditor, RUBY_HINT, RUBY_HINTS, rubyStepDescription } from '@/features/songs/LyricsEditor'
+import { LyricsEditor, lyricsUnsaved, RUBY_HINT, RUBY_HINTS, rubyStepDescription } from '@/features/songs/LyricsEditor'
 import { RubyHowTo } from '@/features/songs/RubyHowTo'
 import { RubyPreview } from '@/features/songs/RubyPreview'
 
@@ -51,7 +51,7 @@ beforeEach(() => {
     parseLyrics: vi.fn().mockResolvedValue(parsed),
     saveLyricsEditor: save
   } as unknown as Api
-  harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
+  harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDraftChange: (draft) => onDirty(lyricsUnsaved(draft, currentSong.has_lyrics)) }))
 })
 afterEach(() => { harness?.unmount(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
@@ -118,6 +118,38 @@ describe('가사 저장과 dirty 상태', () => {
     expect(onDirty).toHaveBeenLastCalledWith(false)
   })
 
+  it('저장된 가사가 있는 곡에서 입력을 모두 지우면 저장하지 않은 편집으로 알린다', async () => {
+    await harness!.flush()
+    await vi.advanceTimersByTimeAsync(180); await harness!.flush()
+    await typeLyrics('')
+    expect(onDirty).toHaveBeenLastCalledWith(true)
+  })
+
+  it('루비 확인 단계에서 루비를 고치면 저장하지 않은 편집으로 알린다', async () => {
+    harness!.unmount()
+    currentSong = { ...song, make_settings: { ...song.make_settings, lyrics_lang: 'ja' } }
+    const japanese: ParsedLyrics = {
+      ...parsed, format: 'three_line', ruby: true,
+      blocks: [{ ...parsed.blocks[0], original: '星ほし', pronunciation: '호시', ruby: [{ kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 2, uncertain: false, reading: 2 }] }]
+    }
+    const api = {
+      getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, blocks: [{ ruby: [2] }] }),
+      parseLyrics: vi.fn().mockResolvedValue(japanese),
+      saveLyricsEditor: vi.fn().mockResolvedValue(currentSong)
+    } as unknown as Api
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDraftChange: (draft) => onDirty(lyricsUnsaved(draft, currentSong.has_lyrics)) }))
+    await harness.flush()
+    await vi.advanceTimersByTimeAsync(180)
+    await harness.flush()
+    expect(onDirty).toHaveBeenLastCalledWith(false)
+    ;(button(harness.tree, '다음')!.props.onClick as () => void)()
+    await harness.flush()
+    const preview = findElement(harness.tree, (item) => item.type === RubyPreview)!
+    ;(preview.props.onChange as (choice: { selected: number[] }, group: number) => void)({ selected: [1] }, 0)
+    await harness.flush()
+    expect(onDirty).toHaveBeenLastCalledWith(true)
+  })
+
   it('이전 가사 복원 전에 새 가사를 저장한 뒤 예전 내용으로 되돌리면 수정된 상태로 남는다', async () => {
     await harness!.flush()
     await typeLyrics('새 가사')
@@ -154,7 +186,7 @@ describe('가사 저장과 dirty 상태', () => {
       parseLyrics: vi.fn().mockResolvedValue(japanese),
       saveLyricsEditor: vi.fn().mockResolvedValue(currentSong)
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDraftChange: (draft) => onDirty(lyricsUnsaved(draft, currentSong.has_lyrics)) }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
@@ -166,6 +198,31 @@ describe('가사 저장과 dirty 상태', () => {
     harness.rerender()
     await harness.flush()
     expect(onDirty).toHaveBeenLastCalledWith(false)
+  })
+
+  it('다음·이전으로 단계를 옮기면 그때마다 onStepChange로 알린다', async () => {
+    harness!.unmount()
+    currentSong = { ...song, make_settings: { ...song.make_settings, lyrics_lang: 'ja' } }
+    const japanese: ParsedLyrics = {
+      ...parsed, format: 'three_line', ruby: true,
+      blocks: [{ ...parsed.blocks[0], original: '星ほし', pronunciation: '호시', ruby: [{ kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 2, uncertain: false, reading: 2 }] }]
+    }
+    const api = {
+      getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, blocks: [{ ruby: [2] }] }),
+      parseLyrics: vi.fn().mockResolvedValue(japanese),
+      saveLyricsEditor: vi.fn().mockResolvedValue(currentSong)
+    } as unknown as Api
+    const onStep = vi.fn()
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onStepChange: onStep }))
+    await harness.flush()
+    await vi.advanceTimersByTimeAsync(180)
+    await harness.flush()
+    ;(button(harness.tree, '다음')!.props.onClick as () => void)()
+    await harness.flush()
+    expect(onStep).toHaveBeenLastCalledWith('ruby')
+    ;(button(harness.tree, '이전')!.props.onClick as () => void)()
+    await harness.flush()
+    expect(onStep).toHaveBeenLastCalledWith('paste')
   })
 
   it('루비 확인은 확정 없이 바로 넘어가고, 추정과 고친 루비를 보이는 그대로 저장한다', async () => {
@@ -280,7 +337,7 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '현재 가사', language: 'ko', ruby: false, format: 'auto', blocks }),
       parseLyrics: vi.fn().mockResolvedValue(parsed)
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDraftChange: (draft) => onDirty(lyricsUnsaved(draft, currentSong.has_lyrics)) }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
@@ -301,7 +358,7 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '星\nhoshi', language: 'ja', ruby: false, format: 'three_line', blocks: [{ ruby: [] }] }),
       parseLyrics, saveLyricsEditor
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDraftChange: (draft) => onDirty(lyricsUnsaved(draft, currentSong.has_lyrics)) }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
@@ -332,7 +389,7 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [2] }] }),
       parseLyrics
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDraftChange: (draft) => onDirty(lyricsUnsaved(draft, currentSong.has_lyrics)) }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()
@@ -380,7 +437,7 @@ describe('가사 저장과 dirty 상태', () => {
       getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [2] }] }),
       parseLyrics
     } as unknown as Api
-    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDirtyChange: onDirty }))
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDraftChange: (draft) => onDirty(lyricsUnsaved(draft, currentSong.has_lyrics)) }))
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180)
     await harness.flush()

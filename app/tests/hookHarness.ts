@@ -134,6 +134,15 @@ function scheduleEffect(effect: () => Cleanup, deps: readonly unknown[] | undefi
 
 export function useEffect(effect: () => Cleanup, deps?: readonly unknown[]): void { scheduleEffect(effect, deps, false) }
 export function useLayoutEffect(effect: () => Cleanup, deps?: readonly unknown[]): void { scheduleEffect(effect, deps, true) }
+export function useImperativeHandle<T>(ref: { current: T | null } | ((value: T | null) => void) | null | undefined, create: () => T, deps?: readonly unknown[]): void {
+  scheduleEffect(() => {
+    if (!ref) return
+    const value = create()
+    if (typeof ref === 'function') { ref(value); return () => ref(null) }
+    ref.current = value
+    return () => { ref.current = null }
+  }, deps, true)
+}
 
 export function useSyncExternalStore(subscribe: (listener: () => void) => () => void, getSnapshot: () => unknown): unknown {
   const [, setVersion] = useState(0)

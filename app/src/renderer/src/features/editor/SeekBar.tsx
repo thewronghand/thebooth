@@ -1,5 +1,7 @@
 import { Slider } from '@thewrong/ui'
-import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { useRef, type KeyboardEvent } from 'react'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useLatestRef } from '@/hooks/useLatestRef'
 import { formatTime } from './timeFormat'
 
 interface Props {
@@ -21,11 +23,10 @@ export function SeekBar({ position, duration, disabled = false, label = '재생 
   const latest = useRef(position)
   const release = useRef<(() => void) | null>(null)
   // 창 리스너는 누른 순간의 렌더에서 만들어지므로 콜백은 항상 최신 것을 부른다.
-  const handlers = useRef({ onBegin, onMove, onEnd })
-  useEffect(() => { handlers.current = { onBegin, onMove, onEnd } })
+  const handlers = useLatestRef({ onBegin, onMove, onEnd })
   const off = disabled || duration <= 0
 
-  useEffect(() => () => { release.current?.() }, [])
+  useAbortableEffect((signal) => { signal.addEventListener('abort', () => release.current?.()) }, [])
 
   function begin(kind: 'pointer' | 'key'): void {
     if (active.current) return

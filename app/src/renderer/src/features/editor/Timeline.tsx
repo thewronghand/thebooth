@@ -1,5 +1,6 @@
 import { Button } from '@thewrong/ui'
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useRef, useState, type PointerEvent } from 'react'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
 import { formatTime } from './timeFormat'
 import { characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, resizeBlock, sameSlotIssues, windowAt, type Drafts } from './timelineLogic'
@@ -46,7 +47,7 @@ type MapDrag = { pointer: number; x: number; view: View; kind: 'move' | 'start' 
 
 function WaveCanvas({ wave, height }: { wave: Waveform | null; height: number }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
+  useAbortableEffect((signal) => {
     const element = canvas.current
     if (!element || !wave) return
     const draw = () => {
@@ -69,7 +70,7 @@ function WaveCanvas({ wave, height }: { wave: Waveform | null; height: number })
     draw()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw)
     observer?.observe(element)
-    return () => observer?.disconnect()
+    signal.addEventListener('abort', () => observer?.disconnect())
   }, [wave, height])
   return <canvas ref={canvas} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" />
 }
@@ -109,39 +110,38 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     return issues.some((item) => item.level === 'error') ? 'error' : issues.some((item) => item.level === 'warning') ? 'warning' : undefined
   }
 
-  useEffect(() => () => { releaseDragListeners.current?.() }, [])
+  useAbortableEffect((signal) => { signal.addEventListener('abort', () => releaseDragListeners.current?.()) }, [])
 
-  useEffect(() => {
+  useAbortableEffect((signal) => {
     const element = track.current
     if (!element) return
     const measure = () => setWidth(Math.max(1, Math.round(element.getBoundingClientRect().width)))
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     observer?.observe(element)
-    return () => observer?.disconnect()
+    signal.addEventListener('abort', () => observer?.disconnect())
   }, [])
-  useEffect(() => {
-    let active = true
+  useAbortableEffect((signal) => {
     const timer = window.setTimeout(() => {
       void api.getWaveformRange(songId, view[0], view[1], Math.min(10000, Math.max(1, width))).then((result) => {
-        if (active) { setDetail(result); setWaveError(null) }
-      }).catch(() => { if (active) { setDetail(null); setWaveError('상세 파형을 불러오지 못했습니다.') } })
+        if (!signal.aborted) { setDetail(result); setWaveError(null) }
+      }).catch(() => { if (!signal.aborted) { setDetail(null); setWaveError('상세 파형을 불러오지 못했습니다.') } })
     }, 150)
-    return () => { active = false; window.clearTimeout(timer) }
+    signal.addEventListener('abort', () => window.clearTimeout(timer))
   }, [api, songId, view, width])
-  useEffect(() => {
+  useAbortableEffect((signal) => {
     if (!playing || (position >= view[0] && position <= view[1])) return
     const frame = window.requestAnimationFrame(() => setView(windowAt(position - span * 0.1, span, duration)))
-    return () => window.cancelAnimationFrame(frame)
+    signal.addEventListener('abort', () => window.cancelAnimationFrame(frame))
   }, [playing, position, view, span, duration])
-  useEffect(() => {
+  useAbortableEffect((signal) => {
     if (handledReveal.current === reveal) return
     if (position >= view[0] && position <= view[1]) { handledReveal.current = reveal; return }
     // 재생 중 따라가기와 같은 규칙. 처리 전에 위치가 또 바뀌면 다음 실행이 다시 잡는다.
     const frame = window.requestAnimationFrame(() => { handledReveal.current = reveal; setView(windowAt(position - span * 0.1, span, duration)) })
-    return () => window.cancelAnimationFrame(frame)
+    signal.addEventListener('abort', () => window.cancelAnimationFrame(frame))
   }, [reveal, position, view, span, duration])
-  useEffect(() => {
+  useAbortableEffect((signal) => {
     if (!selectedBlock) return
     const key = `${selectedBlock.index}:${selectionVersion}`
     if (handledSelection.current === key) return
@@ -149,7 +149,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     if (!range) return
     if (range[1] >= view[0] && range[0] <= view[1]) { handledSelection.current = key; return }
     const timer = window.setTimeout(() => { handledSelection.current = key; setView(windowAt((range[0] + range[1] - span) / 2, span, duration)) }, 0)
-    return () => window.clearTimeout(timer)
+    signal.addEventListener('abort', () => window.clearTimeout(timer))
   }, [selectedBlock, selectionVersion, view, span, duration])
 
   function choose(index: number, openInspector: boolean): void {
@@ -160,7 +160,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     const next = Math.min(duration, Math.max(Math.min(2, duration), span * factor))
     setView(windowAt(center - next * (center - view[0]) / span, next, duration))
   }
-  useEffect(() => {
+  useAbortableEffect((signal) => {
     const element = track.current
     if (!element) return
     const wheel = (event: WheelEvent) => {
@@ -173,7 +173,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       } else setView(windowAt(view[0] + (event.deltaX || event.deltaY) / Math.max(1, width) * span, span, duration))
     }
     element.addEventListener('wheel', wheel, { passive: false })
-    return () => element.removeEventListener('wheel', wheel)
+    signal.addEventListener('abort', () => element.removeEventListener('wheel', wheel))
   }, [duration, span, view, width])
   function beginMap(event: PointerEvent<HTMLElement>, kind: MapDrag['kind']): void {
     event.preventDefault(); event.stopPropagation()

@@ -1,10 +1,10 @@
 import { AnimatedHeight, Button, Modal, Radio, Stepper } from '@thewrong/ui'
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useConfirm } from '@/components/useConfirm'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { WriteHelpView } from '@/components/WriteHelpView'
-import { useAbortableTask } from '@/hooks/useAbortableTask'
-import { useReleaseOnChange } from '@/hooks/useReleaseOnChange'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useReleaseEffect } from '@/hooks/useReleaseEffect'
 import type { Api, ExportSettings, JobSnapshot, Model, Song, Variant } from '@/lib/api'
 import { checkFolder, type WriteHelp } from '@/lib/folderCheck'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
@@ -37,13 +37,13 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   const [step, setStep] = useState<'format' | 'settings'>('format')
   // 이 곡에서 내보낸 적이 없어 저장 폴더가 비어 있으면 설정한 내보내기 폴더를 기본값으로 채운다(사용자가 그새 고른 값은 두기).
   const [openedWithoutFolder] = useState(() => !form.output_dir)
-  useAbortableTask((signal) => {
+  useAbortableEffect((signal) => {
     if (!openedWithoutFolder) return
     void bridge().getFolderSettings().then((settings) => {
       const folder = settings.exportFolder
       if (!signal.aborted && folder) setForm((previous) => previous.output_dir ? previous : { ...previous, output_dir: folder })
     }).catch((reason: unknown) => console.error('[export] 폴더 설정 읽기 실패', reason))
-  })
+  }, [openedWithoutFolder])
   const [progress, setProgress] = useState(() => song.job?.kind === 'export' || song.last_job?.kind === 'export')
   const request = useRef(false)
   // 이번에 쓰기 확인을 통과한 저장 폴더. 곡에 저장된 폴더·설정 기본값처럼 고르지 않은 폴더는 내보내기 직전에 한 번 확인한다.
@@ -67,9 +67,10 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   // 내보내기가 끝나면(또는 모달이 사라지면) 닫기 경고 토스트도 닫는다
   const warnCloseWhileRunning = useRunningCloseToast(active)
   const targetState = JSON.stringify([song.has_lyrics, song.lyrics_revision, song.status.alignment, song.alignment_issues?.failed_blocks, song.alignment_issues?.resolved_blocks])
-  const confirmationBasis = useMemo(() => [song.id, targetState, form, step], [song.id, targetState, form, step])
-  useReleaseOnChange(confirmationBasis, cancelConfirmation)
-  useReleaseOnChange(`${visible}:${busy}`, () => { if (!visible || busy) cancelConfirmation() })
+  useAbortableEffect((signal) => {
+    signal.addEventListener('abort', () => cancelConfirmation())
+  }, [song.id, targetState, form, step, cancelConfirmation])
+  useReleaseEffect(() => { if (!visible || busy) cancelConfirmation() }, [visible, busy, cancelConfirmation])
 
   function selectFormat(next: 'mp3' | 'mp4'): void {
     if (next === 'mp4' && videoReason) return

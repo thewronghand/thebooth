@@ -114,6 +114,9 @@ export function createLeaveGuards() {
     busy(): boolean {
       return [...guards].some((guard) => guard.busy?.() ?? false)
     },
+    registered(): LeaveGuard[] {
+      return [...guards]
+    },
     /** 등록·해제·unsaved 변화를 구독한다. */
     subscribe(listener: () => void): () => void {
       listeners.add(listener)

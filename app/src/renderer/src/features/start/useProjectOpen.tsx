@@ -31,14 +31,14 @@ export function useProjectOpen(api: Api | null, onOpened: (songId: string) => vo
   const busy = useRef(false)
   const { choose: chooseConflict, dialog: conflictDialog } = useChoice<ConflictChoice>()
   const { choose: chooseRelink, dialog: relinkDialog } = useChoice<'pick'>()
-  const open = useCallback(async (path: string): Promise<void> => {
-    if (!api || busy.current) return
+  const open = useCallback(async (path: string, target: Api | null = api): Promise<void> => {
+    if (!target || busy.current) return
     busy.current = true; setPending(true); setError(null)
     const options: OpenProjectOptions = {}
     try {
       for (;;) {
         try {
-          const result = await api.openProject(path, options)
+          const result = await target.openProject(path, options)
           void addRecentProject(path).catch((reason: unknown) => console.error('[project] 최근 항목 등록 실패', reason))
           onOpened(result.song.id)
           return
@@ -78,5 +78,5 @@ export function useProjectOpen(api: Api | null, onOpened: (songId: string) => vo
       busy.current = false; setPending(false)
     }
   }, [api, onOpened, chooseConflict, chooseRelink])
-  return { open, pending, error, clearError: () => setError(null), dialogs: <>{conflictDialog}{relinkDialog}</> }
+  return { open, pending, busy: () => busy.current, error, clearError: () => setError(null), dialogs: <>{conflictDialog}{relinkDialog}</> }
 }

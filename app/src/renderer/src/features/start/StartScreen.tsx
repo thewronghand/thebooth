@@ -6,7 +6,7 @@ import type { FolderSettingsState } from '@shared/writeAccess'
 import { FolderSetup } from './FolderSettings'
 import { LegacySongs } from './LegacySongs'
 import { bridge } from '@/lib/bridge'
-import { useAbortableTask } from '@/hooks/useAbortableTask'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 
 /** 시작 화면의 폴더 단계. loading: 폴더 설정을 읽는 중(판정 전), setup: 폴더 정하기(FolderSetup) 표시, false: 막지 않음. */
@@ -65,16 +65,15 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
   const [folders, setFoldersState] = useState<FolderSettingsState | null | undefined>(undefined)
   const notifyGate = useLatestRef(onFolderSetupChange)
   const lifetime = useRef<AbortSignal | null>(null)
-  const setFolders = (value: FolderSettingsState | null) => {
+  const setFolders = useCallback((value: FolderSettingsState | null) => {
     setFoldersState(value)
     if (lifetime.current && !lifetime.current.aborted) notifyGate.current?.(gateOf(value))
-  }
-  useAbortableTask((signal) => {
+  }, [notifyGate])
+  useAbortableEffect((signal) => {
     lifetime.current = signal
-    notifyGate.current?.(gateOf(folders))
     signal.addEventListener('abort', () => notifyGate.current?.('loading'))
-  })
-  useAbortableTask((signal) => {
+  }, [notifyGate])
+  useAbortableEffect((signal) => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error('폴더 설정 읽기 시간 초과')), FOLDER_SETTINGS_TIMEOUT_MS)
@@ -89,12 +88,12 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
         if (!signal.aborted) setFolders(null)
       } finally { clearTimeout(timer) }
     })()
-  })
+  }, [setFolders])
   /** 최근 목록을 불러온다. active가 false가 되면(화면이 사라지면) 응답을 버린다. 마운트와 "다시 불러오기"가 같이 쓴다. */
   const load = useCallback((active: () => boolean = () => true) => api.recentProjects().then((items) => {
     if (active()) { setRecent(items); setError(null) }
   }).catch((reason: unknown) => { if (active()) setError(errorMessage(reason, '최근 프로젝트를 불러오지 못했습니다.')) }), [api])
-  useAbortableTask((signal) => { void load(() => !signal.aborted) }, load)
+  useAbortableEffect((signal) => { void load(() => !signal.aborted) }, [load])
   async function remove(path: string): Promise<void> {
     if (removing) return
     setRemoving(path)

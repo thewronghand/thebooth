@@ -70,14 +70,14 @@ function logRecentFailure(reason: unknown): void { console.error('[project] 최�
  * 저장이 쓰기 차단(write_blocked)으로 실패해도 같은 안내를 띄운다(Windows는 허용할 실행 파일 이름 포함).
  * 손잡이는 한 번 만들어 계속 쓴다(최신 곡·api는 ref로 읽는다).
  */
-export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song) => void): ProjectHandle {
-  const latest = useLatestRef({ api, song, setSong })
+export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song) => void, current?: () => Song | null): ProjectHandle {
+  const latest = useLatestRef({ api, song: current ?? (() => song), setSong })
   const saving = useRef(false)
   const [handle] = useState<ProjectHandle>(() => ({
-    status: () => latest.current.song ? projectStatus(latest.current.song) : null,
+    status: () => { const value = latest.current.song(); return value ? projectStatus(value) : null },
     saving: () => saving.current,
     async save({ as = false, prepare }: ProjectSaveOptions = {}): Promise<boolean> {
-      const current = latest.current.song
+      const current = latest.current.song()
       if (!current || saving.current) return false
       saving.current = true
       try {

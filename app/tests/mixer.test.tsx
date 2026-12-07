@@ -255,7 +255,7 @@ it('반복 중 경계를 바꾸거나 다른 블록을 고르면 소스와 시�
   expect(oldSources.every((source) => source.loopStart === 2.5 && source.loopEnd === 4)).toBe(true)
   context.currentTime = 2.52
   expect(mixerClock.current.currentTime).toBeCloseTo(3)
-  activeBlock = { show: 8, hide: 10 }; harness!.rerender(); await flush()
+  activeBlock = { show: 8, hide: 10 }; harness!.rerender(); await flush(); await vi.advanceTimersByTimeAsync(16); await flush()
   expect(latestPosition).toBe(8)
   expect(context.sources.at(-1)?.start.mock.calls[0]).toEqual([2.54, 8])
   context.currentTime = 4.84
@@ -425,6 +425,17 @@ it.each(['mix', 'original'] as const)('블록 선택이 사라지면 %s 모드�
     expect(context.sources.at(-1)?.loop).toBe(false)
     context.currentTime = 4.02; expect(mixerClock.current.currentTime).toBeCloseTo(6)
   }
+})
+
+it('원곡 모드 반복 중 다른 블록을 고르면 원곡을 새 구간 시작으로 옮기고 위치도 따라간다', async () => {
+  await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  await mixer.selectMode('original'); await flush()
+  await mixer.repeat(); await flush()
+  original.currentTime = 3
+  activeBlock = { show: 8, hide: 10 }; harness!.rerender(); await flush()
+  expect(original.currentTime).toBe(8)
+  await vi.advanceTimersByTimeAsync(16); await flush()
+  expect(latestPosition).toBe(8); expect(latestRepeating).toBe(true); expect(latestPlaying).toBe(true)
 })
 
 it.each(['mix', 'original'] as const)('곡 끝을 넘는 반복 구간을 %s 모드에서 곡 끝으로 자른다', async (mode) => {
@@ -874,13 +885,87 @@ describe('편집기 안 키 변환', () => {
     for (let i = 0; i < 6 && mixer.playKey !== 2; i += 1) await flush()
     expect(mixer.playKey).toBe(2)
   })
+  it('키를 바꾸는 중 다른 키를 고르면 앞 키의 늦은 결과는 버리고 마지막 키만 쓴다', async () => {
+    ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [] })
+    await ready()
+    const track = api.mixerTrack as ReturnType<typeof vi.fn>
+    const base = track.getMockImplementation() as (id: string, name: string) => Promise<unknown>
+    const held = new Map<number, () => void>()
+    track.mockImplementation(async (id: string, name: string, _method: string, _signal: AbortSignal, semitones: number) => {
+      if (name === 'vocals' && (semitones === 1 || semitones === 2)) await new Promise<void>((resolve) => held.set(semitones, resolve))
+      return base(id, name)
+    })
+    mixer.applyKey(1); for (let i = 0; i < 6 && !held.has(1); i += 1) await flush()
+    expect(mixer.keyLoading).toBe(1)
+    mixer.applyKey(2)
+    held.get(1)!()
+    for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    for (let i = 0; i < 6 && !held.has(2); i += 1) await flush()
+    expect(mixer.playKey).toBe(0); expect(mixer.keyLoading).toBe(2)
+    held.get(2)!()
+    for (let i = 0; i < 6 && mixer.playKey !== 2; i += 1) await flush()
+    expect(mixer.playKey).toBe(2); expect(mixer.keyLoading).toBeNull()
+  })
   it('키 변환이 실패하면 알리고 다시 시도할 수 있다', async () => {
     ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [] })
     await ready()
     ;(api.mixerTrack as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('shift'))
-    await mixer.applyKey(1); await flush()
+    mixer.applyKey(1); for (let i = 0; i < 6 && !mixer.errors.key; i += 1) await flush()
     expect(mixer.playKey).toBe(0); expect(mixer.errors.key).toBeTruthy()
     mixer.retry('key'); for (let i = 0; i < 6 && mixer.playKey !== 1; i += 1) await flush()
     expect(mixer.playKey).toBe(1); expect(mixer.errors.key).toBeNull()
   })
+})
+
+it('오디오 엔진을 만들지 못하면 믹서를 오류로 보이고, 다시 시도하면 새로 만든다', async () => {
+  vi.stubGlobal('AudioContext', class { constructor() { throw new Error('no audio') } })
+  await mount(); await flush()
+  expect(mixer.load).toBe('error')
+  expect(mixer.errors.load).toBe('믹서를 준비하지 못했습니다.')
+  vi.stubGlobal('AudioContext', FakeContext)
+  mixer.retry('load'); await flush(); await flush(); await flush()
+  expect(mixer.load).toBe('ready')
+  expect(mixer.errors.load).toBeNull()
+})
+
+it('저장된 가이드 켜기로 가이드를 받는 동안 로딩 중으로 보이고, 실패하면 같은 조건에서 다시 받지 않는다', async () => {
+  currentSong = { ...song, export_defaults: { ...song.export_defaults, guide: true } }
+  const track = api.mixerTrack as ReturnType<typeof vi.fn>
+  let finish!: () => void
+  const base = track.getMockImplementation() as (id: string, name: string) => Promise<unknown>
+  track.mockImplementation(async (id: string, name: string) => {
+    if (name === 'guide') { await new Promise<void>((resolve) => { finish = resolve }); throw new Error('guide') }
+    return base(id, name)
+  })
+  await mount(); await flush(); await flush(); await flush()
+  expect(mixer.load).toBe('ready')
+  expect(mixer.guideLoading).toBe(true)
+  finish(); await flush(); await flush()
+  expect(mixer.guideLoading).toBe(false)
+  expect(mixer.errors.guide).toBeTruthy()
+  await flush()
+  expect(track.mock.calls.filter((call: unknown[]) => call[1] === 'guide')).toHaveLength(1)
+  mixer.retry('guide'); await flush()
+  expect(track.mock.calls.filter((call: unknown[]) => call[1] === 'guide')).toHaveLength(2)
+  expect(mixer.guideLoading).toBe(true)
+})
+
+it('다른 곳에서 저장된 가이드 음량으로 슬라이더를 옮기면 이미 저장된 값이라 다시 저장하지 않는다', async () => {
+  await mount(); await flush()
+  currentSong = { ...currentSong, export_defaults: { ...currentSong.export_defaults, guide_level_db: -2 } }
+  harness!.rerender(); await flush()
+  mixer.setTrack('guide', { db: -2 }); await vi.advanceTimersByTimeAsync(600); await flush()
+  expect(api.updateSong).not.toHaveBeenCalled()
+  expect(mixer.guideSaving).toBe(false)
+})
+
+it('다른 곳에서 저장된 가이드 음량을 반영하되, 음량을 고치는 중에는 덮지 않는다', async () => {
+  await mount(); await flush()
+  currentSong = { ...currentSong, export_defaults: { ...currentSong.export_defaults, guide_level_db: -2 } }
+  harness!.rerender(); await flush()
+  expect(mixer.controls.guide.db).toBe(-2)
+  mixer.setTrack('guide', { db: -4 }); await flush()
+  currentSong = { ...currentSong, export_defaults: { ...currentSong.export_defaults, guide_level_db: -1 } }
+  harness!.rerender(); await flush()
+  expect(mixer.controls.guide.db).toBe(-4)
 })

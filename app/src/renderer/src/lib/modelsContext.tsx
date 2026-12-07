@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useAbortableTask } from '@/hooks/useAbortableTask'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { createApi, errorMessage, type Model } from './api'
 import { useSidecar } from './sidecarContext'
@@ -73,7 +73,8 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
         return 'ok'
       } catch (error) {
         if (request !== latestRequest.current) return follow()
-        setState((previous) => ({ key, models: previous?.key === key ? previous.models : null, revision: previous?.key === key ? previous.revision : 0, error: errorMessage(error, '모델 목록을 불러올 수 없습니다.') }))
+        const message = errorMessage(error, '모델 목록을 불러올 수 없습니다.')
+        setState((previous) => ({ key, models: previous?.key === key ? previous.models : null, revision: previous?.key === key ? previous.revision : 0, error: message }))
         return 'failed'
       }
     })()
@@ -81,10 +82,10 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
     return result
   }, [api, key, latestKey])
 
-  useAbortableTask((signal) => {
+  useAbortableEffect((signal) => {
     void refresh()
     signal.addEventListener('abort', () => { latestRequest.current += 1 })
-  }, refresh)
+  }, [refresh])
 
   const current = state?.key === key ? state : null
   const pullJobs = pulls?.key === key ? pulls.jobs : noPullJobs

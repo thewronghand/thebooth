@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from 'react'
 import { ProgressBar } from '@/components/ProgressBar'
 import { useConfirm } from '@/components/useConfirm'
 import { WriteHelpView } from '@/components/WriteHelpView'
-import { useAbortableTask } from '@/hooks/useAbortableTask'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { errorMessage, type Api, type LegacySong } from '@/lib/api'
 import { checkFolder, writeHelpFromError, writeHelpFromFailure, type WriteHelp } from '@/lib/folderCheck'
 import { addRecentProject, chooseFolder, defaultProjectFolder, prepareProjectFolder, trashSongFolder } from '@/lib/projectFile'
@@ -62,8 +62,8 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
   const load = useCallback((active: () => boolean = () => true) => api.legacySongs().then((items) => {
     if (active()) { setSongs(items); setLoadError(null) }
   }).catch((reason: unknown) => { if (active()) setLoadError(errorMessage(reason, '이전 버전의 곡을 불러오지 못했습니다.')) }), [api])
-  useAbortableTask((signal) => { void load(() => !signal.aborted) }, load)
-  useAbortableTask((signal) => {
+  useAbortableEffect((signal) => { void load(() => !signal.aborted) }, [load])
+  useAbortableEffect((signal) => {
     void (async () => {
       try {
         const value = await defaultProjectFolder()
@@ -71,7 +71,7 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
         if (!signal.aborted) setFolder((current) => current ?? value)
       } catch { if (!signal.aborted) setFolderUnknown(true) }
     })()
-  })
+  }, [])
   const locked = busy || progress !== null || removingId !== null || checking
 
   async function changeFolder(): Promise<void> {

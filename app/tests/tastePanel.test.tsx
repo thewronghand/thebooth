@@ -19,7 +19,7 @@ vi.mock('@/hooks/useJob', async () => {
     }
   }
 })
-import { initialTasteStart, TastePanel, tasteWindow } from '@/features/editor/TastePanel'
+import { initialTasteStart, TastePanel, tasteWindow, type TasteCommands } from '@/features/editor/TastePanel'
 import { SeekBar } from '@/features/editor/SeekBar'
 
 type ParamEvent = { kind: 'set'; time: number; value: number } | { kind: 'target'; time: number; value: number; constant: number }
@@ -106,8 +106,12 @@ async function moveSource(time: number) {
   ;(seek('원곡 재생 위치').props.onEnd as (time: number) => void)(time); await settle()
 }
 
+const commands: { current: TasteCommands | null } = { current: null }
+async function chooseModel(id: string) {
+  props = { ...props, selectedModel: id }; commands.current!.selectModel(id); harness!.rerender(); await settle()
+}
 async function mount(changes: Partial<Parameters<typeof TastePanel>[0]> = {}) {
-  props = { api, song, models, selectedModel: 'htdemucs', position: 30, duration: 300, active: true, stopToken: 0, onBeforePlay, ...changes }
+  props = { api, song, models, selectedModel: 'htdemucs', position: 30, duration: 300, onBeforePlay, ref: commands, ...changes }
   harness = new HookHarness(() => TastePanel(props as Parameters<typeof TastePanel>[0]))
   await settle()
 }
@@ -151,6 +155,16 @@ it('접지 않고 열자마자 원곡을 붙이고 결과 목록을 받는다', 
   expect(api.audioUrl).toHaveBeenCalledWith(song.id, 'mix')
   expect(audio().src).toBe('http://x/mix')
   expect(findElement(harness!.tree, (item) => item.type === 'details')).toBeUndefined()
+})
+
+it('곡이 바뀐 뒤 늦게 온 이전 곡의 목록 응답은 버린다', async () => {
+  let fail!: (reason: Error) => void
+  api.listTastes.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+  await mount()
+  props = { ...props, song: { ...song, id: '20261124-other' } }; harness!.rerender(); await settle()
+  expect(api.listTastes).toHaveBeenLastCalledWith('20261124-other')
+  fail(new Error('늦은 실패')); await settle()
+  expect(findElement(harness!.tree, (item) => item.props.role === 'alert')).toBeUndefined()
 })
 
 it('20초 바는 진행 바 비율로 재생 위치에서 시작하고 곡 끝에서 넘치지 않는다', async () => {
@@ -234,10 +248,10 @@ it('[생성]은 위에서 고른 모델과 원곡 재생 위치로 만들고, �
   await click(generateButton())
   expect(api.startTaste).toHaveBeenLastCalledWith(song.id, 'melband-roformer', 61)
   expect(named('맛보기 결과 재생').props.disabled).toBe(false)
-  props = { ...props, selectedModel: 'htdemucs' }; harness!.rerender(); await settle()
+  await chooseModel('htdemucs')
   expect(named('맛보기 결과 재생').props.disabled).toBe(true)
   expect(findElement(harness!.tree, (item) => item.props.children === '이 구간을 지금 고른 모델로 만든 결과가 없어요.')).toBeDefined()
-  props = { ...props, selectedModel: 'melband-roformer' }; harness!.rerender(); await settle()
+  await chooseModel('melband-roformer')
   expect(named('맛보기 결과 재생').props.disabled).toBe(false)
 })
 
@@ -360,12 +374,12 @@ it('만들기를 누르거나 설정 단계를 벗어나면 두 플레이어를 
   await mount()
   await click(generateButton())
   await click(named('맛보기 결과 재생'))
-  props = { ...props, stopToken: 1 }; harness!.rerender(); await settle()
+  commands.current!.stop(); await settle()
   expect(FakeContext.all[0].sources.at(-1)!.stop).toHaveBeenCalled()
   expect(labelled('맛보기 결과 재생')).toBeDefined()
   harness!.unmount(); await mount()
   await click(named('원곡 재생'))
-  props = { ...props, active: false }; harness!.rerender(); await settle()
+  commands.current!.stop(); await settle()
   expect(audio().paused).toBe(true)
 })
 
@@ -376,7 +390,7 @@ it('음원을 받는 중 설정 단계를 벗어나면 응답 뒤에도 재생�
   await mount()
   await click(generateButton())
   void (named('맛보기 결과 재생').props.onClick as () => void)(); await settle()
-  props = { ...props, active: false }; harness!.rerender(); await settle()
+  commands.current!.stop(); await settle()
   resolve(bytes(2)); await settle()
   expect(FakeContext.all[0].sources.filter((item) => item.start.mock.calls.length && !item.stop.mock.calls.length)).toHaveLength(0)
   expect(findElement(harness!.tree, (item) => item.props['aria-label'] === '맛보기 결과 일시정지')).toBeUndefined()
@@ -561,7 +575,7 @@ it('결과 플레이어에서 원곡을 듣다가 이 구간 결과가 없는 �
   await (radio('source').props.onChange as () => Promise<void>)(); await settle()
   const context = FakeContext.all[0]
   expect(tag(playingSource(context))).toBe(7)
-  props = { ...props, selectedModel: 'melband-roformer' }; harness!.rerender(); await settle()
+  await chooseModel('melband-roformer')
   expect(playingSource(context)).toBeUndefined()
   expect(labelled('맛보기 결과 재생').props.disabled).toBe(true)
 })

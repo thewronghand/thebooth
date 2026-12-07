@@ -1,6 +1,8 @@
 import { Button, Radio } from '@thewrong/ui'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useJob } from '@/hooks/useJob'
+import { useLatestRef } from '@/hooks/useLatestRef'
 import { errorMessage, type Api, type Model, type Song, type TasteResult } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { SeekBar } from './SeekBar'
@@ -55,16 +57,20 @@ interface Props {
   selectedModel: string
   position: number
   duration: number
-  active: boolean
-  stopToken: number
   onBeforePlay: () => void
+  ref?: Ref<TasteCommands>
+}
+
+export interface TasteCommands {
+  selectModel: (model: string) => void
+  stop: () => void
 }
 
 /**
  * 맛보기: 원곡 플레이어로 시작 위치를 고르고(재생 위치에서 20초), [생성]으로 고른 모델의 결과를 만들어
  * 결과 플레이어로 듣는다. 결과 플레이어는 결과가 생기기 전까지 꺼져 있다.
  */
-export function TastePanel({ api, song, models, selectedModel, position, duration, active, stopToken, onBeforePlay }: Props) {
+export function TastePanel({ api, song, models, selectedModel, position, duration, onBeforePlay, ref }: Props) {
   const [metaDuration, setMetaDuration] = useState(0)
   const songDuration = duration > 0 ? duration : metaDuration
   // 원곡 플레이어(전체 곡). 재생 위치가 곧 맛보기 시작 위치다.
@@ -102,35 +108,30 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   const playerRef = useRef(player)
   const segmentRef = useRef<number | null>(player.segment)
   const modelRef = useRef(selectedModel)
-  const resultsRef = useRef<TasteResult[]>([])
   const [playhead, setPlayhead] = useState(0)
   const engine = useRef<TasteEngine | null>(null)
-  const runRef = useRef<(effects: PlayerEffect[]) => void>(() => {})
+  const latestRef = useLatestRef({ current, results, run, runNext, refresh })
   const dispatch = useCallback((event: PlayerEvent) => {
     const { state, effects } = reduce(playerRef.current, event)
     playerRef.current = state
     setPlayer(state)
-    runRef.current(effects)
-  }, [])
+    latestRef.current.run(effects)
+  }, [latestRef])
   const handled = useRef(new Set<string>())
-  const next = useRef<() => Promise<void>>(async () => {})
-  const refreshRef = useRef<() => Promise<TasteResult[] | null>>(async () => null)
-  const currentRef = useRef(current)
-  useEffect(() => { currentRef.current = current })
   // 새 결과는 상태 기계가 멈춘 상태에서만 고른다(재생·받는 중에는 버림).
   const preferResult = useCallback((tasteId: string) => dispatch({ type: 'prefer', tasteId }), [dispatch])
   // 상태 줄은 (모델, 구간)마다 따로 둔다.
   const setRow = useCallback((modelId: string, at: number, row: Partial<TasteRow>) => setRows((old) => { const key = rowKey(modelId, at); return { ...old, [key]: { ...(old[key] ?? { status: 'waiting', start: at, progress: null, error: null }), ...row } } }), [])
   // 작업 스트림의 상태를 모델별 줄에 반영한다(콜백은 useJob의 구독 쪽에서 불린다).
   const onJob = useCallback((state: JobEventsState) => {
-    const running = currentRef.current
+    const running = latestRef.current.current
     if (!running) return
     const snapshot = state.snapshot
     if (state.error) {
       if (handled.current.has(running.jobId)) return
       handled.current.add(running.jobId)
       setRow(running.modelId, running.start, { status: 'failed', error: state.error })
-      void next.current()
+      void latestRef.current.runNext()
       return
     }
     if (!snapshot || snapshot.id !== running.jobId) return
@@ -143,20 +144,20 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     if (snapshot.status === 'done') {
       setRow(running.modelId, running.start, { status: 'done', progress: 1 })
       preferResult(running.tasteId)
-      void refreshRef.current().then(() => next.current())
+      void latestRef.current.refresh().then(() => latestRef.current.runNext())
     } else if (snapshot.status === 'cancelled') {
       // 게시 직후에 취소가 오면 결과는 저장돼 있을 수 있다 — 목록을 다시 받아 확인한다.
-      void refreshRef.current().then((items) => {
+      void latestRef.current.refresh().then((items) => {
         const saved = items?.some((item) => item.taste_id === running.tasteId && item.valid)
         setRow(running.modelId, running.start, saved ? { status: 'done', progress: 1 } : { status: 'cancelled' })
         if (saved) preferResult(running.tasteId)
-        return next.current()
+        return latestRef.current.runNext()
       })
     } else {
       setRow(running.modelId, running.start, { status: 'failed', error: snapshot.error ?? '맛보기에 실패했습니다.' })
-      void next.current()
+      void latestRef.current.runNext()
     }
-  }, [setRow, preferResult])
+  }, [setRow, preferResult, latestRef])
   useJob(current?.jobId ?? null, onJob)
 
   const start = Math.floor(sourcePosition)
@@ -174,18 +175,20 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   const segmentEnd = segment === null ? 0 : songDuration > 0 ? Math.min(TASTE_SECONDS, songDuration - segment) : TASTE_SECONDS
   const row = segment === null ? undefined : rows[rowKey(selectedModel, segment)]
 
-  const refresh = useCallback(() => api.listTastes(song.id).then((value) => {
-    // 목록과 재생기의 유효 결과를 같은 곳에서 함께 바꿔 한 렌더에 맞춘다.
-    setResults(value.items); setListError(null)
-    dispatch({ type: 'resultsChanged', valid: validFor(value.items, segmentRef.current, modelRef.current), position: engine.current?.position ?? 0 })
-    return value.items
-  }).catch((reason: unknown) => { setListError(errorMessage(reason, '맛보기 결과를 불러오지 못했습니다.')); return null }), [api, song.id, dispatch])
+  function refresh(signal?: AbortSignal): Promise<TasteResult[] | null> {
+    return api.listTastes(song.id).then((value) => {
+      if (signal?.aborted) return null
+      // 목록과 재생기의 유효 결과를 같은 곳에서 함께 바꿔 한 렌더에 맞춘다.
+      setResults(value.items); setListError(null)
+      dispatch({ type: 'resultsChanged', valid: validFor(value.items, segmentRef.current, modelRef.current), position: engine.current?.position ?? 0 })
+      return value.items
+    }).catch((reason: unknown) => { if (!signal?.aborted) setListError(errorMessage(reason, '맛보기 결과를 불러오지 못했습니다.')); return null })
+  }
 
   // 저장된 맛보기 결과 목록을 사이드카에서 받아 온다(같은 구간·모델이면 [생성]이 바로 다시 쓴다).
-  useEffect(() => { void refresh() }, [refresh])
-  useEffect(() => { refreshRef.current = refresh }, [refresh])
+  useAbortableEffect((signal) => { void latestRef.current.refresh(signal) }, [api, song.id, latestRef])
   // 원곡 플레이어. 곡 길이를 모르면(분리 전) 메타데이터에서 읽어 기본 시작 위치를 1/3로 잡는다.
-  useEffect(() => {
+  useAbortableEffect((signal) => {
     if (typeof Audio === 'undefined') return
     const element = new Audio()
     element.preload = 'metadata'
@@ -215,14 +218,14 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     }
     element.src = api.audioUrl(song.id, 'mix')
     sourceAudio.current = element
-    return () => {
+    signal.addEventListener('abort', () => {
       element.onloadedmetadata = null; element.ontimeupdate = null; element.onplay = null; element.onplaying = null; element.onpause = null; element.onended = null; element.onerror = null
       element.pause(); element.removeAttribute('src'); element.load()
       sourceAudio.current = null
-    }
+    })
   }, [api, song.id])
   // effects 실행기: 상태 기계가 정한 것만 엔진·사이드카에 한다.
-  useEffect(() => {
+  function run(effects: PlayerEffect[]): void {
     const getEngine = () => {
       if (!engine.current) {
         engine.current = new TasteEngine()
@@ -234,57 +237,47 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
       const [kind, id, listen] = key.split(':')
       return () => kind === 'source' ? api.tasteSource(song.id, Number(id) / 100) : api.tasteTrack(song.id, id, listen === 'vocals' ? 'vocals' : 'mr')
     }
-    runRef.current = (effects) => {
-      for (const effect of effects) {
-        // 결과를 틀면 원곡 플레이어는 멈춘다(두 소리가 겹치지 않게).
-        if (effect.type === 'beforePlay') { sourceAudio.current?.pause(); onBeforePlay() }
-        else if (effect.type === 'load') {
-          const value = getEngine()
-          void value.load(effect.key, fetcher(effect.key)).then(
-            (gain) => dispatch({ type: 'loaded', key: effect.key, gain, position: value.position }),
-            (reason: unknown) => dispatch({ type: 'loadFailed', key: effect.key, message: errorMessage(reason, reason instanceof Error ? reason.message : '맛보기를 재생하지 못했습니다.') }))
-        } else if (effect.type === 'start') {
-          const value = getEngine()
-          // 시작 실패(컨텍스트 resume·오디오 장치)는 상태 기계로 돌려 playing에 머물지 않게 한다.
-          void value.start(effect.key, effect.position, effect.loop, effect.attenuation).catch((reason: unknown) => dispatch({ type: 'startFailed', key: effect.key, message: errorMessage(reason, '맛보기를 재생하지 못했습니다.'), position: effect.position }))
-        }
-        else if (effect.type === 'stop') engine.current?.stop()
-        else if (effect.type === 'setLoop') engine.current?.setLoop(effect.loop)
-        else if (effect.type === 'release') engine.current?.release(effect.keep)
-        else { void engine.current?.close(); engine.current = null }
+    for (const effect of effects) {
+      // 결과를 틀면 원곡 플레이어는 멈춘다(두 소리가 겹치지 않게).
+      if (effect.type === 'beforePlay') { sourceAudio.current?.pause(); onBeforePlay() }
+      else if (effect.type === 'load') {
+        const value = getEngine()
+        void value.load(effect.key, fetcher(effect.key)).then(
+          (gain) => dispatch({ type: 'loaded', key: effect.key, gain, position: value.position }),
+          (reason: unknown) => dispatch({ type: 'loadFailed', key: effect.key, message: errorMessage(reason, reason instanceof Error ? reason.message : '맛보기를 재생하지 못했습니다.') }))
+      } else if (effect.type === 'start') {
+        const value = getEngine()
+        // 시작 실패(컨텍스트 resume·오디오 장치)는 상태 기계로 돌려 playing에 머물지 않게 한다.
+        void value.start(effect.key, effect.position, effect.loop, effect.attenuation).catch((reason: unknown) => dispatch({ type: 'startFailed', key: effect.key, message: errorMessage(reason, '맛보기를 재생하지 못했습니다.'), position: effect.position }))
       }
+      else if (effect.type === 'stop') engine.current?.stop()
+      else if (effect.type === 'setLoop') engine.current?.setLoop(effect.loop)
+      else if (effect.type === 'release') engine.current?.release(effect.keep)
+      else { void engine.current?.close(); engine.current = null }
     }
-  })
+  }
   const enginePosition = () => engine.current?.position ?? 0
-  // 아래 effect들은 외부 변화(구간·결과 목록·Modal 선택·단계)를 상태 기계 이벤트로 넘긴다.
-  const segmentKey = segment === null ? null : centis(segment)
-  useEffect(() => {
-    const at = segmentKey === null ? null : segmentKey / 100
-    segmentRef.current = at
-    dispatch({ type: 'changeStart', segment: at })
-    dispatch({ type: 'resultsChanged', valid: validFor(resultsRef.current, at, modelRef.current), position: engine.current?.position ?? 0 })
-  }, [segmentKey, dispatch])
-  useEffect(() => { resultsRef.current = results }, [results])
-  // 위에서 모델을 바꾸면 결과 플레이어도 그 모델의 결과만 가리킨다(없으면 꺼진다).
-  useEffect(() => {
-    modelRef.current = selectedModel
-    dispatch({ type: 'preferredModel', model: selectedModel })
-    dispatch({ type: 'resultsChanged', valid: validFor(resultsRef.current, segmentRef.current, selectedModel), position: engine.current?.position ?? 0 })
-  }, [selectedModel, dispatch])
-  // 설정 단계를 벗어나거나 숨겨지거나 만들기를 누르면 멈춘다(받는 중인 요청도 버린다).
-  useEffect(() => {
-    if (active && stopToken === 0) return
-    sourceAudio.current?.pause()
-    dispatch({ type: 'stop', position: engine.current?.position ?? 0 })
-  }, [active, stopToken, dispatch])
-  useEffect(() => () => dispatch({ type: 'close' }), [dispatch])
-  useEffect(() => {
+  useImperativeHandle(ref, () => ({
+    // 위에서 모델을 바꾸면 결과 플레이어도 그 모델의 결과만 가리킨다(없으면 꺼진다).
+    selectModel: (model) => {
+      modelRef.current = model
+      dispatch({ type: 'preferredModel', model })
+      dispatch({ type: 'resultsChanged', valid: validFor(latestRef.current.results, segmentRef.current, model), position: engine.current?.position ?? 0 })
+    },
+    // 설정 단계를 벗어나거나 숨겨지거나 만들기를 누르면 멈춘다(받는 중인 요청도 버린다).
+    stop: () => {
+      sourceAudio.current?.pause()
+      dispatch({ type: 'stop', position: engine.current?.position ?? 0 })
+    }
+  }), [dispatch, latestRef])
+  useAbortableEffect((signal) => { signal.addEventListener('abort', () => dispatch({ type: 'close' })) }, [dispatch])
+  useAbortableEffect((signal) => {
     if (!playing) return
     const timer = globalThis.setInterval(() => { if (engine.current) setPlayhead(engine.current.position) }, 100)
-    return () => globalThis.clearInterval(timer)
+    signal.addEventListener('abort', () => globalThis.clearInterval(timer))
   }, [playing])
 
-  const runNext = useCallback(async (): Promise<void> => {
+  async function runNext(): Promise<void> {
     const item = queue.current.shift()
     if (!item) { draining.current = false; setCurrent(null); setCancelling(false); cancelAsked.current = false; return }
     draining.current = true
@@ -297,7 +290,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
         await refresh()
         preferResult(response.taste_id)
         setRequesting(false)
-        await next.current()
+        await latestRef.current.runNext()
         return
       }
       setCurrent({ modelId: item.modelId, start: item.start, jobId: response.job_id, tasteId: response.taste_id })
@@ -306,10 +299,9 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     } catch (reason) {
       setRow(item.modelId, item.start, { status: 'failed', error: errorMessage(reason, '맛보기를 시작하지 못했습니다.') })
       setRequesting(false)
-      await next.current()
+      await latestRef.current.runNext()
     }
-  }, [api, song.id, refresh, setRow, preferResult])
-  useEffect(() => { next.current = runNext }, [runNext])
+  }
 
   function playSource(): void {
     const element = sourceAudio.current
@@ -360,6 +352,12 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     onBeforePlay()
     const at = generateAt
     setResultStart(at)
+    if (segment === null || centis(segment) !== centis(at)) {
+      const changed = centis(at) / 100
+      segmentRef.current = changed
+      dispatch({ type: 'changeStart', segment: changed })
+      dispatch({ type: 'resultsChanged', valid: validFor(results, changed, modelRef.current), position: engine.current?.position ?? 0 })
+    }
     const same = (item: QueueItem | null) => item !== null && item.modelId === selectedModel && centis(item.start) === centis(at)
     if (!same(current) && !queue.current.some(same)) enqueue([{ modelId: selectedModel, start: at }])
   }
