@@ -12,19 +12,30 @@ const MAIN_REGEX = '^(@main/|(\\.\\./)+main(/|$))'
 const PRELOAD_REGEX = '^(\\.\\./)+preload(/|$)'
 const RENDERER_REGEX = '^(@/|(\\.\\./)+renderer(/|$))'
 
+const EFFECT_HOOKS = ['useEffect', 'useLayoutEffect', 'useInsertionEffect']
+const WRAPPERS = ['useAbortableEffect', 'useApplyEffect', 'useReleaseEffect']
 const NOTIFY_WRAPPER = 'CallExpression[callee.name=/^(useAbortableEffect|useApplyEffect)$/]'
-const NOTIFY_CALL = "CallExpression:matches([callee.name=/^on[A-Z]/], [callee.object.name='props'][callee.property.name=/^on[A-Z]/])"
+const NOTIFY_CALL = "CallExpression:matches([callee.name=/^on[A-Z]/], [callee.object.name='props'][callee.property.name=/^on[A-Z]/], [callee.expression.name=/^on[A-Z]/], [callee.expression.object.name='props'][callee.expression.property.name=/^on[A-Z]/])"
+const NOTIFY_RESULT = 'MemberExpression[property.name=/^(then|catch|finally)$/]'
 
 const restrict = (...patterns) => ({ 'no-restricted-imports': ['error', { patterns }] })
 
+const EFFECT_MESSAGE = '에이전트가 베끼는 코드베이스라 판단이 필요한 effect API는 src/renderer/src/hooks/ 래퍼에만 둔다. 파생 값은 렌더 중 계산·useMemo, 사용자 행동은 이벤트 핸들러, prop 따라 초기화는 key나 렌더 중 이전 값 비교, 외부 저장소는 useSyncExternalStore, DOM 준비는 ref 콜백, 진짜 외부 동기화는 hooks/ 래퍼를 쓴다.'
+const WRAPPER_IMPORT_MESSAGE = 'effect 래퍼는 이름 그대로 import한다. 별칭·네임스페이스로 부르면 래퍼 콜백 검사(lint-effect-wrappers·exhaustive-deps·부모 알림 규칙)가 그 호출을 보지 못한다.'
 const RENDERER_NODE_MESSAGE = 'renderer는 sandbox·nodeIntegration off라 Node·Electron 모듈이 없어 번들이 깨지거나 실행 시 실패한다. 프로세스 기능은 @/lib/bridge의 bridge()로 IPC를 거쳐 쓴다.'
 const RENDERER_MAIN_MESSAGE = 'renderer가 main·preload 코드를 끌어오면 Node 의존이 UI 번들에 섞여 깨진다. 공용 타입·로직은 @shared/로, 프로세스 기능은 @/lib/bridge의 bridge()로 쓴다.'
 const BACKEND_RENDERER_MESSAGE = 'main·preload가 renderer 코드를 끌어오면 React·DOM 의존이 Node 프로세스에 섞인다. 양쪽이 쓰는 타입·로직은 @shared/로 옮겨 쓴다.'
 const MAIN_PRELOAD_MESSAGE = 'main과 preload는 다른 프로세스·번들이라 서로 import하면 한쪽 코드가 다른 쪽에 복제되어 실행된다. 공용 타입·IPC 정의는 @shared/로 옮겨 쓴다.'
 const SHARED_MESSAGE = 'shared는 main·preload·renderer가 함께 쓰므로 특정 프로세스 의존이 섞이면 다른 쪽 번들이 깨진다. 순수 타입·로직만 두고, 프로세스 전용 코드는 해당 프로세스 폴더에 둔다.'
 const EFFECT_SIGNAL_MESSAGE = 'useAbortableEffect는 signal을 실제로 쓰는 작업(비동기 응답 버리기, 구독·리스너 해제)에만 쓴다. 매개변수 없는 콜백은 이름만 바꾼 useEffect다. 부모에 알리기는 상태를 바꾸는 그 핸들러에서 호출하고, 값에서 나오는 것은 렌더 중에 계산하거나 상태를 끌어올린다.'
-const EFFECT_NOTIFY_MESSAGE = 'useApplyEffect·useAbortableEffect 콜백에서 부모 알림(on… prop)을 동기로 부르면 이름만 바꾼 useEffect다. 알림은 상태를 바꾸는 그 핸들러에서 부른다. 외부 작업을 시작하고 결과를 이어 받는 호출(onX().then(…))은 허용한다.'
+const EFFECT_NOTIFY_MESSAGE = 'useApplyEffect·useAbortableEffect 콜백에서 부모 알림(on… prop)을 동기로 부르면 이름만 바꾼 useEffect다. 알림은 상태를 바꾸는 그 핸들러에서 부른다. 외부 작업을 시작하고 결과를 이어 받는 호출(onX().then·catch·finally(…))은 허용한다.'
 const BRIDGE_MESSAGE = 'window.thebooth를 직접 읽으면 브리지 교체(테스트 stub)·검사 지점이 흩어진다. @/lib/bridge의 bridge()로 접근한다.'
+const RENDERER_IMPORTS = [
+  { regex: NODE_REGEX, message: RENDERER_NODE_MESSAGE },
+  { regex: ELECTRON_REGEX, message: RENDERER_NODE_MESSAGE },
+  { regex: MAIN_REGEX, message: RENDERER_MAIN_MESSAGE },
+  { regex: PRELOAD_REGEX, message: RENDERER_MAIN_MESSAGE }
+]
 
 export default tseslint.config(
   { ignores: ['node_modules/**', 'out/**', 'dist/**', 'build/**', 'coverage/**'] },
@@ -46,12 +57,15 @@ export default tseslint.config(
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}'],
-    rules: restrict(
-      { regex: NODE_REGEX, message: RENDERER_NODE_MESSAGE },
-      { regex: ELECTRON_REGEX, message: RENDERER_NODE_MESSAGE },
-      { regex: MAIN_REGEX, message: RENDERER_MAIN_MESSAGE },
-      { regex: PRELOAD_REGEX, message: RENDERER_MAIN_MESSAGE }
-    )
+    rules: restrict(...RENDERER_IMPORTS)
+  },
+  {
+    files: ['src/renderer/**/*.{ts,tsx}'],
+    ignores: ['src/renderer/src/hooks/**'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: RENDERER_IMPORTS, paths: [{ name: 'react', importNames: EFFECT_HOOKS, message: EFFECT_MESSAGE }] }],
+      'no-restricted-properties': ['error', ...EFFECT_HOOKS.map((property) => ({ property, message: EFFECT_MESSAGE }))]
+    }
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}'],
@@ -63,7 +77,9 @@ export default tseslint.config(
         { selector: "MemberExpression[object.name='window'][property.value='thebooth']", message: BRIDGE_MESSAGE },
         { selector: "VariableDeclarator[init.name='window'] > ObjectPattern > Property[key.name='thebooth']", message: BRIDGE_MESSAGE },
         { selector: "CallExpression[callee.name='useAbortableEffect'] > :function.arguments:first-child[params.length=0]", message: EFFECT_SIGNAL_MESSAGE },
-        { selector: `${NOTIFY_WRAPPER} > :function ${NOTIFY_CALL}:not(${NOTIFY_WRAPPER} > :function :function ${NOTIFY_CALL}):not(MemberExpression > ${NOTIFY_CALL})`, message: EFFECT_NOTIFY_MESSAGE }
+        { selector: `${NOTIFY_WRAPPER} > :function ${NOTIFY_CALL}:not(${NOTIFY_WRAPPER} > :function :function ${NOTIFY_CALL}):not(${NOTIFY_RESULT} > ${NOTIFY_CALL})`, message: EFFECT_NOTIFY_MESSAGE },
+        ...WRAPPERS.map((name) => ({ selector: `ImportSpecifier[imported.name='${name}'][local.name!='${name}']`, message: WRAPPER_IMPORT_MESSAGE })),
+        { selector: `ImportDeclaration[source.value=/(${WRAPPERS.join('|')})$/] > ImportNamespaceSpecifier`, message: WRAPPER_IMPORT_MESSAGE }
       ]
     }
   },

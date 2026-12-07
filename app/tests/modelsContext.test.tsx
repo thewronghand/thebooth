@@ -11,7 +11,7 @@ vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/l
 import { ModelsProvider, type RefreshResult } from '@/lib/modelsContext'
 import { ApiError } from '@/lib/api'
 
-type Value = { models: unknown[] | null; error: string | null; refresh: () => Promise<RefreshResult>; pullJobs: Record<string, string>; setPullJob: (modelId: string, jobId: string) => void; forgetPullJob: (modelId: string, jobId: string) => void }
+type Value = { models: unknown[] | null; error: string | null; revision: number; refresh: () => Promise<RefreshResult>; pullJobs: Record<string, string>; setPullJob: (modelId: string, jobId: string) => void; forgetPullJob: (modelId: string, jobId: string) => void }
 let harness: HookHarness | undefined
 afterEach(() => { harness?.unmount(); harness = undefined; reads.pending = []; sidecar.value = { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'a' } })
 const value = () => (harness!.tree as ReactElement<{ value: Value }>).props.value
@@ -104,16 +104,19 @@ it('Provider가 언마운트되면 진행 중이던 읽기는 stale로 끝난다
   expect(result).toBe('stale')
 })
 
-it('목록 읽기가 실패하면 이전 목록은 남기고 오류 문구를 둔다(처리 엔진 오류는 그 메시지, 그 밖은 기본 문구)', async () => {
+it('목록 읽기가 실패하면 이전 목록·revision은 남기고 오류 문구를 둔다(처리 엔진 오류는 그 메시지, 그 밖은 기본 문구)', async () => {
   harness = new HookHarness(() => ModelsProvider({ children: null }))
   await settle()
   reads.pending.shift()!.resolve([{ id: 'kept' }]); await settle()
+  expect(value().revision).toBe(1)
   void value().refresh()
   reads.pending.shift()!.reject(new ApiError(503, '처리 엔진이 바쁩니다.', [], null)); await settle()
   expect(value().models).toEqual([{ id: 'kept' }])
+  expect(value().revision).toBe(1)
   expect(value().error).toBe('처리 엔진이 바쁩니다.')
   void value().refresh()
   reads.pending.shift()!.reject(new Error('x')); await settle()
   expect(value().models).toEqual([{ id: 'kept' }])
+  expect(value().revision).toBe(1)
   expect(value().error).toBe('모델 목록을 불러올 수 없습니다.')
 })
