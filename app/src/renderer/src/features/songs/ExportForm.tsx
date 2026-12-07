@@ -7,14 +7,15 @@ import type { WriteHelp } from '@/lib/folderCheck'
 import type { ExportSettings, Gender, Model, Song } from '@/lib/api'
 import { IconAction } from './IconAction'
 import { MR_METHODS, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, mp4Problem, removeVariant, selectedBackground, totalSemitones, variantLabel } from './songLogic'
+import { bridge } from '@/lib/bridge'
 
 const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50'
-// Select는 빈 값을 '선택 안 함'으로 다루므로 전환 없음은 별도 값으로 둔다
+// 외부 제약: @thewrong/ui Select는 빈 값을 '선택 안 함'으로 다룬다.
 const GENDER_OPTIONS: SelectOption[] = [
   { value: 'none', label: '전환 없음' }, { value: 'm2f', label: '남→여 +5' }, { value: 'f2m', label: '여→남 -5' }
 ]
 
-export function ExportForm({ song, models, busy, exportBlocked = false, onPrepare, onExport, value: form, onChange: setForm, actionsTarget, checkFolder }: { song: Song; models: Model[] | null; busy: boolean; exportBlocked?: boolean; onPrepare: () => void; onExport: (form: ExportSettings) => void; value: ExportSettings; onChange: Dispatch<SetStateAction<ExportSettings>>; /** 내보내기 버튼을 놓을 곳(모달 푸터). 없으면 본문 맨 아래. */ actionsTarget?: HTMLElement | null; /** 고른 저장 폴더의 쓰기 확인(메인·사이드카). 실패 안내를 돌려주면 폴더를 바꾸지 않는다. */ checkFolder?: (path: string) => Promise<WriteHelp | null> }) {
+export function ExportForm({ song, models, busy, exportBlocked = false, onPrepare, onExport, value: form, onChange: setForm, actionsTarget, checkFolder }: { song: Song; models: Model[] | null; busy: boolean; exportBlocked?: boolean; onPrepare: () => void; onExport: (form: ExportSettings) => void; value: ExportSettings; onChange: Dispatch<SetStateAction<ExportSettings>>; actionsTarget?: HTMLElement | null; checkFolder?: (path: string) => Promise<WriteHelp | null> }) {
   const [key, setKey] = useState(0)
   const [gender, setGender] = useState<Gender>(null)
   const [error, setError] = useState<string | null>(null)
@@ -31,7 +32,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const boxLabel = boxEnabled(form, selected !== 'solid') ? `박스 ${form.box_opacity}%` : '박스 없음'
   async function chooseFolder(): Promise<void> {
     try {
-      const folder = await window.thebooth.openFolder()
+      const folder = await bridge().openFolder()
       if (!folder) return
       const failure = checkFolder ? await checkFolder(folder) : null
       setWriteHelp(failure)

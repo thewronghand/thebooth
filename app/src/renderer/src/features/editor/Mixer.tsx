@@ -21,7 +21,6 @@ export function Mixer({ mixer, song, compact, position, duration }: Props) {
     <div className={`flex items-center gap-1 ${compact ? 'flex-nowrap' : 'flex-wrap'}`}>
       {(['mr', 'vocals', 'guide'] as const).map((name) => {
         const track = mixer.controls[name]; const label = names[name]
-        // 꺼진 가이드는 음량·뮤트·솔로를 흐리게 두어 켜진 것으로 보이지 않게 한다
         const off = name === 'guide' && !track.enabled
         return <div key={name} className="flex min-w-0 items-center gap-1">
           {name === 'guide' ? <span title={noNotes ? '가이드에 사용할 음표가 없습니다.' : track.enabled ? '가이드 끄기' : '가이드 켜기'}><Switch size="small" aria-label="가이드" checked={track.enabled} disabled={noNotes || mixer.load !== 'ready' || mixer.guideLoading || previewing || keyBusy} onCheckedChange={() => void mixer.toggleGuide()} label={compact ? '가이드' : `가이드 ${track.enabled ? '켜짐' : '꺼짐'}`} className="gap-1 font-semibold [&_[data-switch-label]]:text-xs" /></span> : <span className="font-semibold">{label}</span>}

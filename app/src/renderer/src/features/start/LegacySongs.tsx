@@ -1,30 +1,25 @@
 import { Button } from '@thewrong/ui'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { ProgressBar } from '@/components/ProgressBar'
 import { useConfirm } from '@/components/useConfirm'
 import { WriteHelpView } from '@/components/WriteHelpView'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { errorMessage, type Api, type LegacySong } from '@/lib/api'
 import { checkFolder, writeHelpFromError, writeHelpFromFailure, type WriteHelp } from '@/lib/folderCheck'
 import { addRecentProject, chooseFolder, defaultProjectFolder, prepareProjectFolder, trashSongFolder } from '@/lib/projectFile'
 
 interface Props {
   api: Api
-  /** 새로 만들기·열기 요청 중이거나 옮기는 중이면 열기·옮기기·삭제를 막는다. */
   busy: boolean
-  /** "나중에"를 골랐는지(이번 실행 동안 App이 기억한다). 고르면 안내 카드 대신 "이전 곡" 묶음을 보인다. */
   deferred: boolean
   onDefer: () => void
-  /** 이전 곡을 편집기로 바로 연다(프로젝트 파일 없는 작업 공간이라 저장하면 위치를 묻는다). */
   onOpenSong: (id: string) => void
-  /** 옮기기 시작·끝. App이 그동안 떠나기(메뉴 명령·끌어다 놓기·환경 설정)를 막는다. */
   onMigratingChange: (running: boolean) => void
-  /** 옮기기가 끝났다. 시작 화면이 최근 목록을 새로 불러온다. */
   onMigrated: () => void
 }
 
 interface MigrationProgress { done: number; total: number; title: string }
 interface MigrationFailure { id: string; title: string; message: string }
-/** stopped: 저장 위치에 쓸 수 없어(write_blocked) 남은 곡을 시도하지 않고 멈췄다. */
 interface MigrationResult { moved: number; failures: MigrationFailure[]; stopped: boolean }
 
 function addedDate(value: string | null): string {
@@ -33,14 +28,6 @@ function addedDate(value: string | null): string {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('ko-KR')
 }
 
-/**
- * 프로젝트 파일이 생기기 전 보관함에 만든 곡을 .booth로 옮기는 안내와 "이전 곡" 묶음.
- * 곡마다 POST /projects/migrate를 순서대로 부르고(백엔드가 이름 겹침 번호·원곡 사본·최근 목록 등록을 맡는다),
- * 곡별 실패는 모아 끝에 보인다. 보관함 폴더는 지우지 않는다(삭제는 묶음의 [삭제]로만).
- * 저장 위치는 설정한 프로젝트 폴더가 기본이고, [위치 바꾸기]로 고른 폴더는 쓰기 확인(메인·사이드카)을 통과해야 바뀐다.
- * 옮기다 쓰기 차단(write_blocked, Windows 랜섬웨어 방지 등)이 나면 나머지 곡도 같은 이유로 실패하므로 바로 멈추고
- * 안내와 함께 위치 바꾸기를 권한다. 다른 실패는 모아서 계속한다.
- */
 export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigratingChange, onMigrated }: Props) {
   const [songs, setSongs] = useState<LegacySong[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -50,37 +37,23 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
   const [result, setResult] = useState<MigrationResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  // 위치 바꾸기 쓰기 확인 실패·옮기기 쓰기 차단 안내
   const [writeHelp, setWriteHelp] = useState<WriteHelp | null>(null)
   const [checking, setChecking] = useState(false)
   const running = useRef(false)
-  // 삭제 확인·요청 중인 곡. 그동안 옮기기·열기·다른 삭제를 막는다(ref는 같은 틱의 중복 클릭 방지용).
   const [removingId, setRemovingId] = useState<string | null>(null)
   const removing = useRef(false)
   const { confirm, dialog } = useConfirm()
-  const load = useCallback(async (active: () => boolean = () => true) => {
-    try {
-      const items = await api.legacySongs()
-      if (active()) { setSongs(items); setLoadError(null) }
-    } catch (reason) { if (active()) setLoadError(errorMessage(reason, '이전 버전의 곡을 불러오지 못했습니다.')) }
-  }, [api])
-  useEffect(() => {
-    let active = true
-    // 외부 API 조회이며 상태 변경은 응답이 도착한 뒤에만 일어난다.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load(() => active)
-    return () => { active = false }
-  }, [load])
-  useEffect(() => {
-    let active = true
+  const load = useCallback((active: () => boolean = () => true) => api.legacySongs().then((items) => {
+    if (active()) { setSongs(items); setLoadError(null) }
+  }).catch((reason: unknown) => { if (active()) setLoadError(errorMessage(reason, '이전 버전의 곡을 불러오지 못했습니다.')) }), [api])
+  useAbortableEffect((signal) => { void load(() => !signal.aborted) }, [load])
+  useAbortableEffect((signal) => {
     void (async () => {
       try {
         const value = await defaultProjectFolder()
-        // 사용자가 그 사이 위치를 바꿨으면 덮어쓰지 않는다.
-        if (active) setFolder((current) => current ?? value)
-      } catch { if (active) setFolderUnknown(true) }
+        if (!signal.aborted) setFolder((current) => current ?? value)
+      } catch { if (!signal.aborted) setFolderUnknown(true) }
     })()
-    return () => { active = false }
   }, [])
   const locked = busy || progress !== null || removingId !== null || checking
 
@@ -98,7 +71,6 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
     } finally { setChecking(false) }
   }
 
-  /** targets를 순서대로 옮긴다. 옮기는 중에 다시 누르면 무시한다. */
   async function migrate(targets: readonly LegacySong[]): Promise<void> {
     if (running.current || removing.current || busy || !folder || targets.length === 0) return
     running.current = true
@@ -110,7 +82,6 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
       try {
         const prepared = await prepareProjectFolder(folder)
         if (!prepared.ok) {
-          // 쓰기 차단이면 허용 안내와 위치 바꾸기를, 폴더 없음·만들기 실패는 메인 문구를 같은 자리에 보인다.
           setWriteHelp(await writeHelpFromFailure(prepared))
           return
         }
@@ -141,7 +112,6 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
     }
   }
 
-  /** 예전 곡 목록과 같은 확인 후 보관함에서 지우고 곡 폴더를 휴지통으로 보낸다. */
   async function remove(song: LegacySong): Promise<void> {
     if (removing.current || running.current || busy) return
     removing.current = true; setRemovingId(song.id)

@@ -20,10 +20,6 @@ export function formatSize(bytes: number): string {
   return `${Math.round(size)}B`
 }
 
-/**
- * 만들기 모달 드롭다운 항목의 한 줄 설명(라벨 없이). 모델마다 하나, 여기 한 곳에만 둔다.
- * manifest 설명·"하는 일"·"어울리는 곡"을 줄여 만들었다. 없는 모델은 manifest 설명을 쓴다.
- */
 export const MODEL_SUMMARIES: Readonly<Record<string, string>> = {
   htdemucs: '보컬 전체를 빼는 기본 모델. 빠르고 가벼워 독창 위주 곡에 무난',
   'melband-roformer': '보컬 전체를 더 깨끗하게 빼는 모델. MR에 남는 보컬이 거슬리는 곡에 적합',
@@ -32,13 +28,9 @@ export const MODEL_SUMMARIES: Readonly<Record<string, string>> = {
   rmvpe: '쉬는 구간을 음으로 잘못 잡는 일이 적은 추출기. 아주 짙은 잔향에는 불리'
 }
 
-/** FCPE는 torchfcpe 패키지에 들어 있어 manifest에 없다. 크기는 기획 결정 기록(동봉 가중치 43MB) 기준. */
+// 외부 제약: FCPE 가중치는 torchfcpe pip 패키지에 동봉돼 manifest에 없다(43MB).
 export const FCPE_SIZE = 43_000_000
 
-/**
- * 드롭다운 항목: 모델명(미지원·미설치 표시) + 오른쪽 용량 + 아래 한 줄 설명. 쓸 수 없는 모델은 끈다.
- * 미지원은 받아도 쓸 수 없으므로(설치 액션도 없다) 미설치보다 먼저 표시한다.
- */
 export function modelOption(model: Model, label = model.id): SelectOption {
   const note = !model.supported ? ' (지원하지 않음)' : !model.installed ? ' (미설치)' : ''
   return { value: model.id, label: `${label}${note}`, trailing: formatSize(model.size), description: MODEL_SUMMARIES[model.id] ?? model.description, disabled: !model.installed || !model.supported }
@@ -54,12 +46,10 @@ export function purposeLabel(purpose: string): string {
   }
 }
 
-/** 환경 설정 모델 목록의 유형별 섹션 순서. 모르는 유형은 맨 뒤에 그 이름으로 붙인다. */
 const SECTION_ORDER = ['vocal-separation', 'pitch-extraction', 'lyrics-alignment', 'tool']
 
 export interface ModelSection { purpose: string; label: string; models: Model[] }
 
-/** 모델을 유형별 섹션(보컬 분리 / 음높이 추출 / 가사 정렬 / 도구)으로 나눈다. 빈 섹션은 뺀다. 섹션 안 순서는 manifest 순서. */
 export function modelSections(models: Model[]): ModelSection[] {
   const purposes = [...SECTION_ORDER, ...models.map((model) => model.purpose).filter((purpose) => !SECTION_ORDER.includes(purpose))]
   return [...new Set(purposes)]
@@ -67,12 +57,10 @@ export function modelSections(models: Model[]): ModelSection[] {
     .filter((section) => section.models.length > 0)
 }
 
-/** "License – MIT". 원 배포처에 표기가 없으면 "License – 명시 없음". */
 export function licenseLabel(model: Model): string {
   return `License – ${model.license_name || '명시 없음'}`
 }
 
-/** 브라우저로 열 라이선스 페이지. 이름이 있고 https 주소일 때만. */
 export function licenseLink(model: Model): string | null {
   const url = model.license_url
   return model.license_name && url && /^https:\/\//.test(url) ? url : null

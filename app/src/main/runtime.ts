@@ -10,7 +10,7 @@ import { chosenWindowsVariant, recordedReconfigurationReason, recordedWindowsVar
 import { RuntimeStallDetector, RuntimeVolumeActivity } from './runtimeProgress'
 
 const execFileAsync = promisify(execFile)
-// Windows는 프로세스 종료 직후에도 파일 핸들·백신 검사로 잠시 EBUSY·EPERM이 날 수 있어 몇 번 다시 시도한다.
+// 외부 제약: Windows는 프로세스 종료 직후에도 파일 핸들·백신 검사로 잠시 EBUSY·EPERM을 낸다.
 const REMOVE_OPTIONS = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 } as const
 
 class UvSyncExitError extends Error {
@@ -26,7 +26,6 @@ interface RuntimeOptions {
   resources: string
   env: NodeJS.ProcessEnv
   onState?: (state: RuntimeState) => void
-  // 테스트에서는 설치된 3.12 인터프리터를 명시해 Python 다운로드를 피한다.
   uvPath?: string
   python?: string
   managedPython?: boolean
@@ -77,12 +76,8 @@ async function writeRecord(path: string, value: unknown, signal: AbortSignal): P
 }
 
 async function cleanupProjectTemps(root: string): Promise<void> {
-  try {
-    const entries = await readdir(root)
-    await Promise.all(entries.filter((entry) => entry.startsWith('.project-')).map(async (entry) => {
-      try { await rm(join(root, entry), { recursive: true, force: true }) } catch { /* 정리에 실패해도 동기화한다. */ }
-    }))
-  } catch { /* 정리에 실패해도 동기화한다. */ }
+  const entries = await readdir(root).catch((): string[] => [])
+  await Promise.allSettled(entries.filter((entry) => entry.startsWith('.project-')).map((entry) => rm(join(root, entry), { recursive: true, force: true })))
 }
 
 async function replaceProject(source: string, paths: RuntimePaths, signal: AbortSignal): Promise<void> {
@@ -124,7 +119,6 @@ export class RuntimeManager {
   private variant?: RuntimeVariant
   private phase: RuntimeFailurePhase = 'files'
   private rebuildRequested = false
-  /** 다음 구성에서 기록할 실행 환경 선택(환경 설정의 [적용]·실행 환경 준비 화면의 [다시 시도]). 기록한 뒤 비운다. */
   private pendingChoice?: 'cpu' | 'cu132'
 
   constructor(private readonly options: RuntimeOptions) {
@@ -135,11 +129,6 @@ export class RuntimeManager {
 
   getState(): RuntimeState { return this.state }
 
-  /**
-   * 다음 start에서 쓸 실행 환경을 고른다. 구성 전에 runtime/variant-choice.json에 기록하고,
-   * 그 뒤로는 Windows nvidia-smi 자동 판정 대신 이 값을 쓴다. 'default'(macOS)는 고를 것이 없어 기록하지 않는다.
-   * 제약: 한 번 기록하면 앱 안에서 자동 판정으로 되돌릴 수 없다(variant-choice.json을 지워야 한다). 다른 값을 고를 수만 있다.
-   */
   chooseVariant(variant: RuntimeVariant): void {
     this.pendingChoice = variant === 'cpu' || variant === 'cu132' ? variant : undefined
   }
@@ -226,7 +215,6 @@ export class RuntimeManager {
       signal.throwIfAborted()
     }
     const choice = await readRecord(choicePath)
-    // 강제 재구성이 확인 단계에서 중단되더라도 다음 시도에서 기존 환경을 재사용하지 않는다.
     if (force && (!hasPending || recordedReconfigurationReason(pending.value) !== 'rebuild')) {
       this.phase = 'record'
       await writeRecord(pendingPath, { format: 2, reason, variant: previousVariant }, new AbortController().signal)
@@ -272,7 +260,6 @@ export class RuntimeManager {
       this.phase = 'record'
       await writeRecord(pendingPath, { format: 2, reason, variant: previousVariant }, signal)
     }
-    // 중단된 재구성을 기존 성공 기록으로 오인하지 않는다.
     this.phase = 'files'
     await rm(this.paths.state, { force: true })
     signal.throwIfAborted()

@@ -69,7 +69,6 @@ describe('탐색 바', () => {
     expect(count('blur')).toBe(1)
     fireWindow('blur')
     expect(onEnd).toHaveBeenCalledExactlyOnceWith(20); expect(total()).toBe(0)
-    // 놓기를 받지 못한 채 다시 누르면 앞선 끌기를 끝내고 새로 시작한다.
     call('onPointerDown'); call('onValueChange', 30); await rerender()
     call('onPointerDown')
     expect(onEnd).toHaveBeenLastCalledWith(30); expect(onBegin).toHaveBeenCalledTimes(3)
@@ -87,7 +86,6 @@ describe('탐색 바', () => {
     call('onKeyDown', right); await rerender()
     expect(right.preventDefault).toHaveBeenCalled()
     expect(onBegin).toHaveBeenCalledOnce(); expect(onMove).toHaveBeenLastCalledWith(55)
-    // 누르고 있는 동안(자동 반복)은 시작을 다시 부르지 않는다.
     call('onKeyDown', right); await rerender()
     expect(onBegin).toHaveBeenCalledOnce(); expect(onMove).toHaveBeenLastCalledWith(60)
     call('onKeyUp', key('ArrowRight'))

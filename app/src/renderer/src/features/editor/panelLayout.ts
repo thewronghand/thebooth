@@ -1,4 +1,3 @@
-/** 편집기 패널 크기(앱 설정, 곡별 아님). 렌더러 localStorage 키 하나에 둔다. */
 export const LAYOUT_KEY = 'thebooth.editor.layout.v1'
 
 export interface PanelLayout { inspectorWidth?: number; timelineHeight?: number }
@@ -6,12 +5,11 @@ export interface PanelLayout { inspectorWidth?: number; timelineHeight?: number 
 export const INSPECTOR_DEFAULT = 320
 export const INSPECTOR_MIN = 260
 export const INSPECTOR_MAX = 560
-/** 인스펙터를 넓혀도 왼쪽 열(모니터·재생 컨트롤·믹서)에 남겨 둘 폭. */
 export const LEFT_COLUMN_MIN = 480
-/** 창이 줄어 화면 값만 줄어든 저장값도 받아 두기 위한 넉넉한 상한(깨진 값 거르기용). */
 const TIMELINE_STORED_MAX = 4000
-/** 모니터 최소 높이 160px + 모니터 칸 위아래 여백(p-2) 16px. */
-export const MONITOR_RESERVE = 176
+const MONITOR_MIN_HEIGHT = 160
+const MONITOR_CELL_PADDING = 16
+export const MONITOR_RESERVE = MONITOR_MIN_HEIGHT + MONITOR_CELL_PADDING
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
@@ -29,12 +27,10 @@ export function inspectorMax(windowWidth: number): number {
 
 export function timelineMin(shortHeight: boolean): number { return shortHeight ? 80 : 112 }
 
-/** 지금 CSS 기본값(`clamp(112px,20vh,220px)` / 높이 640 미만 80px)을 숫자로. */
 export function timelineDefault(windowHeight: number, shortHeight: boolean): number {
   return shortHeight ? 80 : clamp(Math.round(windowHeight * 0.2), 112, 220)
 }
 
-/** 모니터가 최소 높이를 지키는 상세 트랙 최대 높이. `monitorFits`와 같은 기준(나머지 높이 + 176). */
 export function timelineMax(windowHeight: number, otherHeight: number, shortHeight: boolean): number {
   return Math.max(timelineMin(shortHeight), Math.floor(windowHeight - otherHeight - MONITOR_RESERVE))
 }
@@ -68,5 +64,5 @@ export function writeLayout(storage: StorageLike | null, layout: PanelLayout): v
   try {
     if (clean.inspectorWidth === undefined && clean.timelineHeight === undefined) storage.removeItem(LAYOUT_KEY)
     else storage.setItem(LAYOUT_KEY, JSON.stringify(clean))
-  } catch { /* 저장소를 쓸 수 없으면 이번 실행에서만 유지한다 */ }
+  } catch { /* 외부 제약: localStorage는 차단·용량 초과면 예외를 던진다. */ }
 }

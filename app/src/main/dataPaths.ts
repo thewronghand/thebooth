@@ -1,6 +1,5 @@
 import { posix, win32 } from 'node:path'
 
-// Windows에서는 TS가 선택한 LocalAppData를 하위 Python의 platformdirs override에도 전달한다.
 export function dataRoot(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
   if (platform === 'darwin') {
     const xdg = env.XDG_DATA_HOME
@@ -65,7 +64,6 @@ export function alignmentLogPath(platform: NodeJS.Platform, env: NodeJS.ProcessE
   return path.join(folder, name)
 }
 
-/** 쓰기 실패 기록 파일(Logs/write-failures.log). 사이드카 paths.log_dir()와 같은 폴더·이름. */
 export function writeFailureLogPath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
   const path = platform === 'win32' ? win32 : posix
   return path.join(path.dirname(alignmentLogDir(platform, env, home)), 'write-failures.log')

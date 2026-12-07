@@ -29,7 +29,6 @@ let sidecar: SidecarManager | undefined
 let stoppingSidecar: Promise<void> | undefined
 let runtime: RuntimeManager | undefined
 let runtimeOperation: Promise<void> | undefined
-/** runtime:reconfigure를 처리하는 중인지(재진입 거부). */
 let reconfiguring = false
 let rendererUrl: string | undefined
 let quitStarted = false
@@ -43,7 +42,6 @@ function sendProjectCommand(command: ProjectCommand): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('project:command', command)
 }
 
-/** .booth 열기 요청을 렌더러에 보낸다. 렌더러가 준비 전이면 보관했다가 project:ready 때 보낸다. */
 function requestOpenProject(path: string): void {
   if (openRequests.push(path)) sendProjectCommand({ type: 'open-path', path })
 }
@@ -53,10 +51,6 @@ function performClose(reason: CloseReason | null): void {
   else if (reason === 'close' && mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
 }
 
-/**
- * 닫기·종료 시도를 가드에 묻는다. true면 막았으니 호출부가 preventDefault한다.
- * 처음엔 렌더러에 close-request를 보내고, 답을 기다리는 중에 또 시도하면 네이티브 확인 창을 띄운다(closeGuard 주석 참고).
- */
 function guardClose(reason: CloseReason): boolean {
   const decision = closeGuard.intercept(reason)
   if (decision.action === 'allow') return false
@@ -73,20 +67,12 @@ async function confirmCloseNatively(reason: CloseReason): Promise<void> {
     const { response } = await dialog.showMessageBox(mainWindow, {
       type: 'warning', message: '저장하지 않은 변경이 있습니다. 저장하지 않고 닫을까요?', buttons: ['닫기', '취소'], defaultId: 1, cancelId: 1
     })
-    // 창이 떠 있는 동안 종료 요청이 오면 가드가 이유를 quit로 올려 두므로 proceed가 최신 이유를 돌려준다.
-    // 그사이 렌더러가 막힘이 풀려 대기를 비웠어도(cancel) "닫기"를 골랐으므로 창을 띄운 이유로 닫는다.
     if (response === 0) performClose(closeGuard.proceed(reason))
   } finally {
     nativeCloseConfirmOpen = false
   }
 }
 
-/**
- * 이전 곡을 옮기는 중 창 닫기·종료: 닫으면 남은 곡은 옮겨지지 않는다고 묻는다(기본 취소).
- * 제약: "닫기"를 고르면 앱이 끝나며 사이드카의 진행 중인 옮기기 요청이 끊긴다. 백엔드 정리 코드가 돌지 않으므로
- * 저장 위치에 임시 파일(원곡 복사용 .booth-*, .booth 쓰기용 tmp*.tmp)·원곡 사본, 드물게 .booth(쓰기는 끝났고 곡 기록
- * 저장 전에 끊긴 경우)가 남을 수 있다. 곡 기록은 마지막 저장 전이면 그대로라 이전 곡 목록에 남는다.
- */
 async function confirmCloseWhileMigrating(): Promise<void> {
   if (nativeCloseConfirmOpen || !mainWindow || mainWindow.isDestroyed()) return
   nativeCloseConfirmOpen = true
@@ -110,12 +96,10 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-/** 프로젝트 파일 기본 폴더 문서/thebooth(있는지는 따지지 않는다). 첫 실행 폴더 설정의 제안값이다. */
 function projectHomeFolder(): string {
   return join(app.getPath('documents'), 'thebooth')
 }
 
-/** 내보내기 폴더 제안값 문서/thebooth/내보내기(.booth와 섞이지 않게 하위 폴더). */
 function exportHomeFolder(): string {
   return join(projectHomeFolder(), '내보내기')
 }
@@ -138,7 +122,6 @@ async function isDirectory(path: string): Promise<boolean> {
 
 let settingsWrite: Promise<void> = Promise.resolve()
 
-/** 설정 읽기-합치기-쓰기를 한 줄로 세운다(동시에 바꿔도 서로 덮어쓰지 않게). */
 function updateFolderSettings(patch: Partial<FolderSettings>): Promise<void> {
   const next = settingsWrite.then(async () => {
     await writeFolderSettings(settingsFile(), { ...await readFolderSettings(settingsFile()), ...patch })
@@ -156,12 +139,10 @@ async function folderSettingsState(): Promise<FolderSettingsState> {
   }
 }
 
-/** 설정한 프로젝트 폴더. 정하지 않았으면 문서/thebooth(있는지는 따지지 않는다). */
 async function projectFolder(): Promise<string> {
   return (await readFolderSettings(settingsFile())).projectFolder ?? projectHomeFolder()
 }
 
-/** 저장 대화상자 기본 폴더: 설정한 프로젝트 폴더가 있으면 거기, 아니면 문서/thebooth, 그것도 없으면 문서 폴더(만들지 않는다). */
 async function defaultProjectFolder(): Promise<string> {
   const configured = (await readFolderSettings(settingsFile())).projectFolder
   if (configured && await isDirectory(configured)) return configured
@@ -171,15 +152,13 @@ async function defaultProjectFolder(): Promise<string> {
 
 function assertRenderer(event: IpcMainInvokeEvent): void {
   const frame = event.senderFrame
-  if (!mainWindow || !rendererUrl || !frame || event.sender !== mainWindow.webContents || frame !== mainWindow.webContents.mainFrame) {
+  if (!mainWindow || !rendererUrl || !frame || event.sender !== mainWindow.webContents || frame !== mainWindow.webContents.mainFrame || !sameOrigin(frame.url, rendererUrl)) {
     throw new Error('허용되지 않은 화면의 요청입니다.')
   }
-  try {
-    if (rendererOrigin(frame.url) === rendererOrigin(rendererUrl)) return
-  } catch {
-    // 출처를 확인할 수 없으면 요청을 거부한다.
-  }
-  throw new Error('허용되지 않은 화면의 요청입니다.')
+}
+
+function sameOrigin(url: string, expected: string): boolean {
+  try { return rendererOrigin(url) === rendererOrigin(expected) } catch { return false }
 }
 
 function registerIpc(): void {
@@ -187,8 +166,6 @@ function registerIpc(): void {
     assertRenderer(event)
     return runtime?.getState() ?? { status: 'ready', variant: 'development' }
   })
-  // 실행 환경 준비 화면(RuntimePanel)의 [다시 시도]. 실패·취소 상태에서 실행 환경을 다시 고르면(variant) 그 값으로 기록하고 구성한다
-  // — 환경 설정에서 고른 값이 실패해도 여기서 바꿀 수 있어야 같은 선택만 반복하며 갇히지 않는다.
   ipcMain.handle('runtime:retry', async (event, variant?: unknown): Promise<void> => {
     assertRenderer(event)
     const choices: readonly unknown[] = runtimeVariantChoices(process.platform)
@@ -196,7 +173,6 @@ function registerIpc(): void {
     if (quitStarted || !runtime) return
     if (runtimeOperation) await runtimeOperation
     if (quitStarted) return
-    // 이미 준비됐으면 지금 상태를 다시 보낸다 — 렌더러가 상태 읽기(runtime:get)에 실패해 'failed'로 멈춰 있어도 회복하게.
     if (runtime.getState().status === 'ready') {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('runtime:state', runtime.getState())
       return
@@ -218,26 +194,20 @@ function registerIpc(): void {
     }
     await rebuildWithSidecarStopped()
   })
-  // 환경 설정의 [적용]: 고른 실행 환경으로 다시 구성한다. 처리 엔진이 살아 있어도 멈추고 진행한다
-  // (진행 중인 작업이 없는지는 렌더러가 먼저 확인하고, 여기서 처리 엔진 /jobs로 한 번 더 확인한다).
-  // 거부 이유(작업 진행 중·확인 실패·이미 진행 중)는 결과로 돌려주고, 잘못된 요청·준비 안 됨은 오류로 낸다.
   ipcMain.handle('runtime:reconfigure', async (event, variant: unknown): Promise<RuntimeReconfigureResult> => {
     assertRenderer(event)
     const choices: readonly unknown[] = runtimeVariantChoices(process.platform)
     if (!choices.includes(variant)) throw new Error('지원하지 않는 실행 환경입니다.')
-    // 작업 확인(최대 5초) 동안 두 번째 요청이 들어와 이전 처리 엔진이 멈추기 전에 재구성을 시작하지 않도록 동기로 잠근다.
     if (reconfiguring) return { ok: false, reason: 'in-progress' }
     reconfiguring = true
     try {
       if (runtimeOperation) await runtimeOperation
-      // 종료 중이면 아무것도 하지 않는다. ok: true는 '거부 안 함'(RuntimeReconfigureResult 주석) — 창이 닫히는 중이라 안내할 곳이 없다.
       if (quitStarted) return { ok: true }
       const manager = runtime
       if (!manager || manager.getState().status !== 'ready') throw new Error('실행 환경을 다시 구성할 수 없습니다.')
       const refusal = await activeJobsRefusal(sidecar?.getState())
       if (refusal) return { ok: false, reason: refusal }
       if (quitStarted) return { ok: true }
-      // 선택은 처리 엔진을 멈춘 뒤에만 넘긴다 — 멈추기에 실패하면 고른 값이 다음 구성에 남지 않는다.
       await rebuildWithSidecarStopped(() => manager.chooseVariant(variant as RuntimeVariant))
       return { ok: true }
     } finally {
@@ -301,7 +271,7 @@ function registerIpc(): void {
     assertRenderer(event)
     const result = await dialog.showOpenDialog(mainWindow!, { title: '프로젝트 열기', filters: BOOTH_FILTERS, properties: ['openFile'] })
     const path = result.canceled ? null : (result.filePaths[0] ?? null)
-    // 필터를 우회해 고른 파일(모든 파일 보기 등)은 렌더러에 넘기지 않는다.
+    // 외부 제약: 운영체제 열기 대화상자는 필터 밖 파일(모든 파일 보기)도 고를 수 있다.
     if (path !== null && !isBoothPath(path)) throw new Error(NOT_BOOTH_FILE_MESSAGE)
     return path
   })
@@ -339,8 +309,6 @@ function registerIpc(): void {
     await updateFolderSettings(patch)
     return folderSettingsState()
   })
-  // 폴더를 고를 때마다 렌더러가 부른다(사이드카 /fs/probe와 함께). 폴더 만들기는 제안한 기본 폴더에만 한다
-  // (렌더러가 넘긴 임의 경로에 폴더를 만들지 않게).
   ipcMain.handle('folder:probe', async (event, path: unknown, options: unknown): Promise<FolderCheck> => {
     assertRenderer(event)
     if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('폴더 절대 경로가 필요합니다.')
@@ -348,9 +316,7 @@ function registerIpc(): void {
     const create = wantsCreate && [projectHomeFolder(), exportHomeFolder()].some((folder) => resolve(folder) === resolve(path))
     return probeFolder(path, process.platform, { create, onFailure: (error) => void logWriteFailure(writeLogPath(), 'probe', path, error) })
   })
-  // 이전 곡 옮기기 직전: 기본 폴더(문서/thebooth)만 없으면 만든다. 사용자가 고른 폴더는 대화상자로 고른 이미 있는 폴더라
-  // 만들지 않고 폴더인지 확인만 한다(렌더러가 넘긴 임의 경로에 폴더를 만들지 않게).
-  // 실패(폴더 없음·만들기 막힘)는 예외 대신 분류한 결과로 돌려준다. IPC 오류는 문자열만 건너가 렌더러가 코드를 알 수 없어서.
+  // 외부 제약: ipcMain.handle에서 던진 오류는 메시지 문자열만 렌더러로 건너간다.
   ipcMain.handle('project:prepare-folder', async (event, path: unknown): Promise<PrepareFolderResult> => {
     assertRenderer(event)
     if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('폴더 절대 경로가 필요합니다.')
@@ -365,7 +331,6 @@ function registerIpc(): void {
     if (!await isDirectory(path)) return { ok: false, kind: 'missing', message: FOLDER_MISSING }
     return { ok: true, path }
   })
-  // 이전 곡을 옮기는 중인지. 그동안 창 닫기·앱 종료를 가로챈다(closeGuard busy). 창 제목에는 영향이 없다.
   ipcMain.handle('app:migrating', (event, running: unknown): void => {
     assertRenderer(event)
     if (typeof running !== 'boolean') throw new Error('옮기기 상태가 올바르지 않습니다.')
@@ -387,7 +352,6 @@ function registerIpc(): void {
     if (typeof path !== 'string' || !isAbsolute(path) || !isBoothPath(path)) throw new Error('.booth 절대 경로가 필요합니다.')
     app.addRecentDocument(path)
   })
-  // 창 닫기 버튼과 같은 'close' 이벤트를 거치므로 저장 안 된 변경 가드가 그대로 적용된다.
   ipcMain.handle('window:close', (event): void => {
     assertRenderer(event)
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
@@ -410,11 +374,6 @@ function sidecarStateChanged(state: SidecarState): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('sidecar:state', state)
 }
 
-/**
- * 처리 엔진을 멈춘 뒤 실행 환경을 강제로 다시 구성하고 처리 엔진을 새로 띄운다(runtime:rebuild·runtime:reconfigure 공통).
- * 멈추기에 실패하면 이전 처리 엔진을 되돌려 놓고 오류를 낸다. 처리 엔진이 없으면 바로 구성한다.
- * beforeStart는 멈추기에 성공한 뒤 구성 직전에만 부른다(실행 환경 선택 등).
- */
 async function rebuildWithSidecarStopped(beforeStart?: () => void): Promise<void> {
   const previous = sidecar
   sidecar = undefined
@@ -461,7 +420,6 @@ function startRuntime(force = false): Promise<void> {
 
 async function createWindow(): Promise<void> {
   rendererUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
-  // 패키지 앱은 electron-builder가 넣은 아이콘을 쓰고, 개발 모드만 build/icon.png 를 직접 지정한다
   const devIcon = app.isPackaged ? undefined : join(app.getAppPath(), 'build/icon.png')
   if (devIcon && process.platform === 'darwin') app.dock?.setIcon(devIcon)
   mainWindow = new BrowserWindow({
@@ -479,13 +437,11 @@ async function createWindow(): Promise<void> {
     }
   })
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault())
-  // 창 제목은 메인이 프로젝트 상태로 정한다(index.html의 <title>이 덮어쓰지 않게).
+  // 외부 제약: Electron은 창 제목을 문서 <title>로 바꾼다.
   mainWindow.on('page-title-updated', (event) => event.preventDefault())
-  // 저장 안 된 변경이 있으면 바로 닫지 않고 확인을 받는다. 종료 정리 중에는 막지 않는다.
   mainWindow.on('close', (event) => {
     if (!quitStarted && guardClose('close')) event.preventDefault()
   })
-  // 화면이 다시 읽히거나 죽으면 렌더러 상태(편집 내용·확인 창)가 사라졌으므로 준비 신호를 다시 기다리고 가로채기 상태를 비운다.
   const rendererReset = () => {
     openRequests.reset()
     closeGuard.reset()
@@ -528,7 +484,7 @@ app.on('second-instance', (_event, argv: string[], workingDirectory: string) => 
   }
   for (const path of boothPathsFromArgv(argv.slice(1), workingDirectory)) requestOpenProject(path)
 })
-// macOS Finder·Dock에서 .booth를 열면 오는 이벤트. 준비 전에도 올 수 있어 최상단에서 등록한다.
+// 외부 제약: macOS open-file은 app ready 전에도 온다.
 app.on('open-file', (event, path: string) => {
   event.preventDefault()
   if (isBoothPath(path)) requestOpenProject(path)
@@ -565,7 +521,6 @@ app.on('before-quit', (event) => {
   if (cleanupFinished) return
   event.preventDefault()
   if (quitStarted) return
-  // 저장 안 된 변경이 있으면 종료 정리를 시작하지 않고 확인을 받는다. 진행하면 app.quit()으로 다시 들어온다.
   if (guardClose('quit')) return
   quitStarted = true
   void Promise.allSettled([runtime?.cancel(), sidecar?.stop(), stoppingSidecar]).then((results) => {

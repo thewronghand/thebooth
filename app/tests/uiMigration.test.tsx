@@ -68,19 +68,16 @@ describe('진행률과 가사 단계 표시', () => {
     const group = { kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 1, uncertain: true, reading: 2 }
     const block = { number: 1, original: '星ほし空そら', pronunciation: '호시소라', translation: null, error: null, syllables: 4, pronunciation_syllables: 4, ruby: [group, { ...group, kanji_start: 3, kanji_end: 4, start: 4, end: 6, uncertain: false }] }
     const dashed = (html: string) => [...html.matchAll(/<button\b[^>]*aria-label="([^"]+)"[^>]*class="([^"]*)"/g)].filter((match) => match[2].includes(UNCERTAIN_CLASS_NAME)).map((match) => match[1].replace(/^.*한자 묶음의 루비 경계 /, '').replace(/^/, match[1].includes(' 1번째 한자') ? 'g1-' : 'g2-'))
-    // 약하게: 1px 회색 점선, 경고색(호박색) 글자·굵은 선 없음
     expect(KANA_BORDER_CLASS_NAME).toBe('border-b border-dashed')
     expect(UNCERTAIN_CLASS_NAME).toBe('border-slate-400')
     const html = renderToStaticMarkup(<RubyPreview block={block} choice={{ selected: [1, 1] }} onChange={() => {}} />)
-    // 불확실한 1번 묶음의 가나 둘(루비 ほ, 본문 し)만 긋고, 확실한 2번 묶음은 긋지 않는다
     expect(dashed(html)).toEqual(['g1-1', 'g1-2'])
-    // 높이가 흔들리지 않게 확실한 묶음을 포함한 모든 가나가 같은 점선 테두리 클래스를 갖고, 색만 다르다
     const kana = [...html.matchAll(/<button\b[^>]*class="([^"]*)"/g)].map((match) => match[1].split(' '))
     expect(kana).toHaveLength(4)
     for (const classes of kana) expect(classes).toEqual(expect.arrayContaining(['border-b', 'border-dashed']))
     expect(kana.map((classes) => classes.includes('border-slate-400') ? 'shown' : classes.includes('border-transparent') ? 'hidden' : 'none')).toEqual(['shown', 'shown', 'hidden', 'hidden'])
     expect(html).not.toMatch(/amber|border-b-2/)
-    expect(dashed(renderToStaticMarkup(<RubyPreview block={block} choice={{ selected: [1, 1] }} edited={new Set([0])} onChange={() => {}} />))).toEqual([])
+    expect(dashed(renderToStaticMarkup(<RubyPreview block={block} choice={{ selected: [1, 1] }} editedGroups={new Set([0])} onChange={() => {}} />))).toEqual([])
   })
 
   it('루비 사용법 애니메이션은 3회 반복하고, 모션을 줄이면 누르기 전 장면에서 멈춘다', () => {
@@ -88,15 +85,15 @@ describe('진행률과 가사 단계 표시', () => {
     expect(html).toContain(`aria-label="${RUBY_HOWTO_LABEL}"`)
     const css = readFileSync('src/renderer/src/styles.css', 'utf8')
     const animated = [...html.matchAll(/<g\b[^>]*class="([^"]*animate-\[([a-z-]+)_[^"]*)"[^>]*>/g)]
-    // 커서·누르기 전·누른 뒤 세 요소가 각자 3회 반복 키프레임을 쓰고, 그 키프레임이 styles.css에 있다
     expect(animated.map((match) => match[2]).sort()).toEqual(['ruby-howto-after', 'ruby-howto-before', 'ruby-howto-cursor'])
+    const durations = animated.map(([, classes]) => /animate-\[[a-z-]+_([\d.]+m?s)_/.exec(classes)?.[1])
+    expect(durations).toEqual([expect.stringMatching(/^[\d.]+m?s$/), durations[0], durations[0]])
     for (const [, classes, name] of animated) {
       expect(classes).toContain(`_${RUBY_HOWTO_ROUNDS}]`)
       expect(classes).not.toContain('infinite')
       expect(classes.split(' ')).toContain('motion-reduce:animate-none')
       expect(css).toContain(`@keyframes ${name} {`)
     }
-    // 정지 프레임(애니메이션 없음)은 누르기 전 장면 + 커서가 본문 가나 위
     expect(html).toMatch(/<g\b[^>]*data-frame="after"[^>]*opacity="0"/)
     expect(html).not.toMatch(/<g\b[^>]*data-frame="before"[^>]*opacity=/)
     expect(html).toMatch(/<g\b[^>]*data-cursor[^>]*style="transform:translate\(96px, 64px\)"/)

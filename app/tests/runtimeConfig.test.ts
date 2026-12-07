@@ -12,10 +12,9 @@ describe('실행 환경 설정', () => {
   it('NVIDIA 드라이버의 CUDA 지원 버전으로 변형을 고른다', () => {
     for (const value of ['CUDA Version: 13.2', '| CUDA Version: 13.3 |', 'CUDA Version: 14.0']) expect(windowsVariant({ status: 'success', output: value }, 'cpu')).toBe('cu132')
     for (const value of ['CUDA Version: 13.1', 'CUDA Version: 12.9']) expect(windowsVariant({ status: 'success', output: value }, 'cu132')).toBe('cpu')
-    // 드라이버 621.24(Windows 실기)의 머리글 형식
-    const umd = (version: string) => `| NVIDIA-SMI 621.24                 KMD Version: 621.24        CUDA UMD Version: ${version}     |`
-    expect(windowsVariant({ status: 'success', output: umd('13.5') }, 'cpu')).toBe('cu132')
-    expect(windowsVariant({ status: 'success', output: umd('13.1') }, 'cu132')).toBe('cpu')
+    const driver621Header = (version: string) => `| NVIDIA-SMI 621.24                 KMD Version: 621.24        CUDA UMD Version: ${version}     |`
+    expect(windowsVariant({ status: 'success', output: driver621Header('13.5') }, 'cpu')).toBe('cu132')
+    expect(windowsVariant({ status: 'success', output: driver621Header('13.1') }, 'cu132')).toBe('cpu')
     for (const value of ['', 'CUDA Version: invalid', 'nvidia-smi not found']) {
       expect(windowsVariant({ status: 'success', output: value }, 'cu132')).toBe('cu132')
       expect(windowsVariant({ status: 'success', output: value })).toBe('cpu')
@@ -42,7 +41,6 @@ describe('실행 환경 설정', () => {
   })
   it('완료된 동일 기록만 다시 사용한다', () => {
     const args = syncArgs(mac, 'default')
-    // 네트워크 환경변수는 기존 동기화 명령과 완료 기록의 해시를 바꾸지 않는다.
     expect(syncArgsHash(args)).toBe('84b32e3549432149a8ad2d9507d67d5183a71f94d4ff0b118414e48e969ccf16')
     const expected = { format: 2 as const, lockHash: 'lock', resourceHash: 'files', syncArgsHash: syncArgsHash(args), uvVersion: '0.13.7', variant: 'default' as const }
     const record = { ...expected, completedAt: '2026-11-13T00:00:00.000Z' }

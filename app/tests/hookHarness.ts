@@ -1,7 +1,8 @@
 import type { ReactElement, ReactNode } from 'react'
 
 type Cleanup = void | (() => void)
-type Slot = { value?: unknown; deps?: readonly unknown[]; cleanup?: Cleanup }
+type Slot = { value?: unknown; deps?: readonly unknown[]; cleanup?: Cleanup; layout?: boolean }
+type Effect = { destroy: () => void; create: () => void }
 let current: HookHarness | undefined
 function setCurrent(value: HookHarness | undefined): void { current = value }
 
@@ -12,8 +13,11 @@ function sameDeps(a: readonly unknown[] | undefined, b: readonly unknown[] | und
 export class HookHarness {
   private slots: Slot[] = []
   private index = 0
-  private effects: (() => void)[] = []
+  private layoutEffects: Effect[] = []
+  private passiveEffects: Effect[] = []
   private dirty = true
+  private rendering = false
+  private renderPhaseUpdate = false
   private mounted = true
   tree: ReactNode = null
 
@@ -24,18 +28,41 @@ export class HookHarness {
     return this.slots[index] ?? (this.slots[index] = {})
   }
 
-  changed(): void { if (this.mounted) this.dirty = true }
-  schedule(effect: () => void): void { this.effects.push(effect) }
+  changed(): void {
+    if (!this.mounted) return
+    this.dirty = true
+    if (this.rendering) this.renderPhaseUpdate = true
+  }
+
+  schedule(effect: Effect, layout: boolean): void { (layout ? this.layoutEffects : this.passiveEffects).push(effect) }
+
+  private renderUntilStable(): void {
+    for (let pass = 0; ; pass += 1) {
+      if (pass >= 25) throw new Error('렌더 중 상태 변경이 멈추지 않습니다.')
+      this.dirty = false
+      this.renderPhaseUpdate = false
+      this.layoutEffects = []
+      this.passiveEffects = []
+      this.index = 0
+      this.rendering = true
+      setCurrent(this)
+      try { this.tree = this.render() } finally { setCurrent(undefined); this.rendering = false }
+      if (!this.renderPhaseUpdate) return
+    }
+  }
+
+  private commit(): void {
+    for (const effects of [this.layoutEffects.splice(0), this.passiveEffects.splice(0)]) {
+      for (const effect of effects) effect.destroy()
+      for (const effect of effects) effect.create()
+    }
+  }
 
   async flush(): Promise<void> {
     for (let iteration = 0; iteration < 25; iteration += 1) {
       if (this.dirty) {
-        this.dirty = false
-        this.index = 0
-        setCurrent(this)
-        try { this.tree = this.render() } finally { setCurrent(undefined) }
-        const effects = this.effects.splice(0)
-        for (const effect of effects) effect()
+        this.renderUntilStable()
+        this.commit()
       }
       await Promise.resolve()
       await Promise.resolve()
@@ -47,7 +74,9 @@ export class HookHarness {
   rerender(): void { this.changed() }
   unmount(): void {
     this.mounted = false
-    for (const slot of this.slots) if (typeof slot.cleanup === 'function') slot.cleanup()
+    for (const layout of [true, false]) {
+      for (const slot of this.slots) if (Boolean(slot.layout) === layout && typeof slot.cleanup === 'function') slot.cleanup()
+    }
   }
 }
 
@@ -93,19 +122,27 @@ export function useMemo<T>(factory: () => T, deps: readonly unknown[]): T {
   return slot.value as T
 }
 
-export function useEffect(effect: () => Cleanup, deps?: readonly unknown[]): void {
+function scheduleEffect(effect: () => Cleanup, deps: readonly unknown[] | undefined, layout: boolean): void {
   const owner = harness()
   const slot = owner.slot()
   if (sameDeps(slot.deps, deps)) return
-  slot.deps = deps
-  owner.schedule(() => {
-    if (typeof slot.cleanup === 'function') slot.cleanup()
-    slot.cleanup = effect()
-  })
+  owner.schedule({
+    destroy: () => { if (typeof slot.cleanup === 'function') slot.cleanup(); slot.cleanup = undefined },
+    create: () => { slot.deps = deps; slot.layout = layout; slot.cleanup = effect() }
+  }, layout)
 }
 
-/** 하네스에는 레이아웃 단계가 없어 useEffect와 같은 시점에 실행한다. */
-export const useLayoutEffect = useEffect
+export function useEffect(effect: () => Cleanup, deps?: readonly unknown[]): void { scheduleEffect(effect, deps, false) }
+export function useLayoutEffect(effect: () => Cleanup, deps?: readonly unknown[]): void { scheduleEffect(effect, deps, true) }
+export function useImperativeHandle<T>(ref: { current: T | null } | ((value: T | null) => void) | null | undefined, create: () => T, deps?: readonly unknown[]): void {
+  scheduleEffect(() => {
+    if (!ref) return
+    const value = create()
+    if (typeof ref === 'function') { ref(value); return () => ref(null) }
+    ref.current = value
+    return () => { ref.current = null }
+  }, deps, true)
+}
 
 export function useSyncExternalStore(subscribe: (listener: () => void) => () => void, getSnapshot: () => unknown): unknown {
   const [, setVersion] = useState(0)
@@ -125,7 +162,6 @@ export function findElement(node: ReactNode, predicate: (element: Element) => bo
     if (predicate(element)) return element
     const child = findElement(element.props.children as ReactNode, predicate)
     if (child) return child
-    // Tabs처럼 items[].content로 자식을 받는 컴포넌트도 안까지 찾는다
     if (Array.isArray(element.props.items)) {
       for (const item of element.props.items as unknown[]) {
         if (typeof item !== 'object' || item === null || !('content' in item)) continue

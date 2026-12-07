@@ -113,7 +113,6 @@ it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처
   audio.current.currentTime = 4; position = 4
   parent.rerender(); await parent.flush()
   expect(video.currentTime).toBe(4)
-  // 멈춘 상태에서 앞선 탐색이 끝나기 전에 다시 탐색하면, 탐색이 끝날 때(seeked) 새 위치로 맞춘다.
   video.seeking = true
   audio.current.currentTime = 6; position = 6
   parent.rerender(); await parent.flush()
@@ -126,7 +125,6 @@ it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처
   parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(32)
   expect(video.currentTime).toBe(2)
   expect(draw).toHaveBeenCalledWith(expect.objectContaining({ mediaTime: 2 }))
-  // 같은 시계 인터페이스를 다른 재생원으로 바꾸면 자막과 영상도 새 시각을 읽는다.
   const firstClock = audio.current
   audio.current = { currentTime: 7 } as HTMLAudioElement
   await vi.advanceTimersByTimeAsync(16)
@@ -139,7 +137,6 @@ it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처
   video.seeking = true; video.currentTime = 1
   await vi.advanceTimersByTimeAsync(16)
   expect(video.currentTime).toBe(1)
-  // 재생 중 위치 갱신(편집기 rAF의 setPosition)은 rAF 루프와 별도로 다시 그리지 않는다.
   const drawsBefore = draw.mock.calls.length
   audio.current.currentTime = 2.5; position = 2.5
   parent.rerender(); await parent.flush()
@@ -149,6 +146,47 @@ it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처
   parent.unmount(); parent = undefined
   expect(video.removeAttribute).toHaveBeenCalledWith('src')
   expect(video.load).toHaveBeenCalledOnce()
+})
+
+it('재생 중 문서가 숨으면 영상을 멈추고 한 번 그리며 루프를 멈추고, 다시 보이면 시계에 맞춰 재생과 그리기를 잇는다', async () => {
+  const listeners = new Map<string, Set<() => void>>()
+  let hidden = false
+  vi.stubGlobal('document', {
+    get hidden() { return hidden },
+    addEventListener: (type: string, listener: () => void) => { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type)!.add(listener) },
+    removeEventListener: (type: string, listener: () => void) => { listeners.get(type)?.delete(listener) },
+    createElement: () => canvas
+  })
+  const visibilityChange = () => { for (const listener of [...listeners.get('visibilitychange') ?? []]) listener() }
+  const draw = vi.fn().mockResolvedValue(undefined)
+  const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: 'a', overflow: 0 }), previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let playing = false
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings, draft: [], audio, playing, position: 2, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    const subtitles = findElement(tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas')
+    if (subtitles) (subtitles.props.renderer as { current: unknown }).current = { manualRender: draw }
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  playing = true; parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(32)
+  expect(video.play).toHaveBeenCalled()
+  expect(draw).toHaveBeenCalled()
+  video.pause.mockClear(); draw.mockClear()
+  hidden = true; visibilityChange()
+  expect(video.pause).toHaveBeenCalled()
+  expect(draw).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(100)
+  expect(draw).toHaveBeenCalledOnce()
+  video.play.mockClear(); draw.mockClear(); video.currentTime = 0; audio.current.currentTime = 3
+  hidden = false; visibilityChange()
+  expect(video.currentTime).toBe(3)
+  expect(video.play).toHaveBeenCalledOnce()
+  expect(draw).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(16)
+  expect(draw).toHaveBeenCalledWith(expect.objectContaining({ mediaTime: 3 }))
 })
 
 it('사본이 없는 영상 곡을 열면 사본 작업을 자동 요청한다', async () => {

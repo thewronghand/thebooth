@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Api, Song } from '@/lib/api'
+import { ApiError, type Api, type Song } from '@/lib/api'
 import type { JobEventsState } from '@/lib/jobEvents'
 import { HookHarness } from './hookHarness'
 import { snapshot } from './fixtures'
 
 const shared = vi.hoisted(() => ({ job: { snapshot: null, error: null, lastSequence: 0 } as JobEventsState }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
-vi.mock('@/hooks/useJob', () => ({ useJob: () => shared.job }))
+vi.mock('@/hooks/useJob', async () => {
+  const { useEffect } = await import('./hookHarness')
+  return { useJob: (_id: string | null, onUpdate?: (state: JobEventsState) => void) => { const state = shared.job; useEffect(() => { onUpdate?.(state) }, [onUpdate, state]); return state } }
+})
 import { useSongController } from '@/features/songs/useSongController'
 import { initialExport } from '@/features/songs/songLogic'
 
@@ -21,6 +24,25 @@ afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals()
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((done) => { resolve = done }); return { promise, resolve } }
 async function mount(api: Api) { harness = new HookHarness(() => { state = useSongController(api, song.id); return null }); await harness.flush() }
 
+it('곡 상세를 바꾸는 그 자리(불러오기·setSong·404)에서 onSong으로 알리고 다시 그리기 전에도 current로 읽히며, 언마운트 뒤 늦게 온 응답·setSong은 알리지 않는다', async () => {
+  const late = deferred<Song>()
+  const getSong = vi.fn().mockResolvedValueOnce(song).mockRejectedValueOnce(new ApiError(404, '없음', [], null)).mockImplementationOnce(() => late.promise)
+  const onSong = vi.fn()
+  const api = { getSong } as unknown as Api
+  harness = new HookHarness(() => { state = useSongController(api, song.id, onSong); return null }); await harness.flush()
+  expect(onSong.mock.calls).toEqual([[song]])
+  state.setSong(ready)
+  expect(onSong).toHaveBeenLastCalledWith(ready)
+  expect(state.current()).toBe(ready)
+  expect(state.song).toBe(song)
+  await state.refresh(); await harness.flush()
+  expect(onSong).toHaveBeenLastCalledWith(null)
+  const pending = state.refresh()
+  harness.unmount(); harness = undefined
+  late.resolve(running); await pending
+  state.setSong(song)
+  expect(onSong).toHaveBeenCalledTimes(3)
+})
 it('끝난 작업 이벤트를 받으면 곡을 다시 조회한다', async () => {
   const getSong = vi.fn().mockResolvedValueOnce(running).mockResolvedValue(ready)
   await mount({ getSong } as unknown as Api)

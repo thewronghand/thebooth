@@ -1,6 +1,5 @@
 import type { LyricsEditorState, LyricsFormat, ParsedLyrics } from '@/lib/api'
 
-// 블록의 한자 묶음마다 루비로 올린 가나 수. 추정이든 사용자가 고친 값이든 지금 보이는 값을 그대로 저장·결과에 쓴다
 export interface RubyChoice { selected: number[] }
 
 export function initialChoices(parsed: ParsedLyrics, saved?: LyricsEditorState): RubyChoice[] {

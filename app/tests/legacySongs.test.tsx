@@ -115,7 +115,6 @@ it('옮기기는 폴더를 준비한 뒤 곡을 하나씩 순서대로 옮기고
   expect(pending.map((item) => item.id)).toEqual(['a'])
   const status = () => text(findElement(harness!.tree, (item) => item.props.role === 'status'))
   expect(status()).toContain('옮기는 중 1/3 · 첫 곡')
-  // 옮기는 중에는 버튼이 막히고, 눌러도 다시 시작하지 않는다.
   expect(button('옮기기').props.disabled).toBe(true)
   expect(button('나중에').props.disabled).toBe(true)
   expect(button('위치 바꾸기').props.disabled).toBe(true)
@@ -136,7 +135,6 @@ it('옮기기는 폴더를 준비한 뒤 곡을 하나씩 순서대로 옮기고
   expect(result).toContain('1곡을 프로젝트 파일로 옮겼어요. 2곡은 옮기지 못했어요.')
   const failures = findElement(harness!.tree, (item) => item.type === 'ul' && item.props['aria-label'] === '옮기지 못한 곡')!
   expect(text(failures)).toBe('둘째 곡: 작업이 끝난 뒤에 옮길 수 있습니다.셋째 곡: 저장할 폴더가 없습니다.')
-  // 남은 곡으로 안내가 바뀐다.
   expect(text(harness!.tree)).toContain('이전 버전의 곡 2개를')
 })
 
@@ -171,11 +169,9 @@ it('"나중에"는 App에 알리고, 묶음에서는 제목·가수·추가일�
   expect(text(rows()[1])).toContain('추가한 날짜 —')
   click('열기', rows()[1])
   expect(props.onOpenSong).toHaveBeenCalledWith('b')
-  // 한 곡만 옮긴다.
   click('옮기기', rows()[2]); await settle()
   expect(api.migrateSong.mock.calls).toEqual([['c', '/docs/thebooth']])
   expect(rows()).toHaveLength(2)
-  // 묶음의 모두 옮기기는 남은 곡을 순서대로 옮긴다.
   click('모두 옮기기'); await settle()
   expect(api.migrateSong.mock.calls.map((call) => call[0])).toEqual(['c', 'a', 'b'])
   expect(rows()).toHaveLength(0)
@@ -195,7 +191,6 @@ it('묶음의 삭제는 확인을 받고, 취소면 지우지 않고 승인하�
   expect(api.deleteSong).toHaveBeenCalledWith('a')
   expect(bridge.trashSong).toHaveBeenCalledWith('a')
   expect(rows()).toHaveLength(2)
-  // 휴지통으로 보내지 못하면 안내한다.
   bridge.trashSong.mockRejectedValueOnce(new Error('실패'))
   click('삭제', rows()[0]); await settle()
   click('삭제', deleteDialog().props.footer as ReactNode); await settle()
@@ -214,7 +209,6 @@ it('삭제 확인·요청 중에는 열기·옮기기·모두 옮기기·위치 
     expect(button('위치 바꾸기').props.disabled).toBe(true)
   }
   lockedNow()
-  // 막힌 버튼의 동작을 직접 불러도 옮기지 않는다.
   click('모두 옮기기'); click('옮기기', rows()[1]); await settle()
   expect(api.migrateSong).not.toHaveBeenCalled()
   click('삭제', deleteDialog().props.footer as ReactNode); await settle()
@@ -254,13 +248,11 @@ it('위치 바꾸기로 고른 폴더는 메인·사이드카 쓰기 확인을 �
   expect(text(harness!.tree)).toContain('저장 위치: /docs/thebooth')
   expect(alertText()).toContain(WRITE_BLOCKED_WINDOWS)
   expect((helpElement()!.props.help as WriteHelp).executables).toEqual(['C:\\Programs\\thebooth\\thebooth.exe', 'C:\\runtime\\cpython-3.12\\python.exe'])
-  // 메인 쪽이 막히면 사이드카는 묻지 않는다.
   api.probeFolder.mockClear()
   bridge.probeFolder.mockResolvedValueOnce({ ok: false, kind: 'write_blocked', message: WRITE_BLOCKED_WINDOWS })
   click('위치 바꾸기'); await settle()
   expect(api.probeFolder).not.toHaveBeenCalled()
   expect(text(harness!.tree)).toContain('저장 위치: /docs/thebooth')
-  // 통과하면 바뀌고 안내가 사라진다.
   click('위치 바꾸기'); await settle()
   expect(text(harness!.tree)).toContain('저장 위치: /picked')
   expect(helpElement()).toBeUndefined()
@@ -276,7 +268,6 @@ it('옮기다 쓰기 차단(write_blocked)이 나면 남은 곡을 시도하지 
   expect(text(findElement(harness!.tree, (item) => item.props.role === 'status'))).toContain('0곡을 프로젝트 파일로 옮겼어요. 저장 위치에 쓸 수 없어 나머지는 옮기지 않고 멈췄어요.')
   expect(findElement(harness!.tree, (item) => item.type === 'ul' && item.props['aria-label'] === '옮기지 못한 곡')).toBeUndefined()
   expect(props.onMigratingChange).toHaveBeenLastCalledWith(false)
-  // 안내 안의 위치 바꾸기로 다른 폴더를 고르면 안내가 사라지고 다시 옮길 수 있다.
   click('위치 바꾸기', helpElement()!.props.children as ReactNode); await settle()
   expect(text(harness!.tree)).toContain('저장 위치: /picked')
   click('옮기기'); await settle()
@@ -299,7 +290,6 @@ it('기본 폴더를 만들다 쓰기 차단으로 실패하면 일반 안내 �
   click('옮기기'); await settle()
   expect(api.migrateSong).not.toHaveBeenCalled()
   expect(alertText()).toContain(WRITE_BLOCKED_WINDOWS)
-  // 메인이 준 kind(write_blocked)로 차단을 알아 허용할 실행 파일(이름만, 파이썬 경로는 모름)을 함께 보인다.
   expect((helpElement()!.props.help as WriteHelp).executables).toEqual(['C:\\Programs\\thebooth\\thebooth.exe', 'python.exe (thebooth 런타임)'])
   expect(text(harness!.tree)).not.toContain('저장 위치를 준비하지 못했습니다')
 })

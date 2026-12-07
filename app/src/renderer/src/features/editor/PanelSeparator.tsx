@@ -1,8 +1,10 @@
-import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useLatestRef } from '@/hooks/useLatestRef'
+import { nextFrame } from '@/lib/scheduler'
 import { clamp } from './panelLayout'
 
 interface Props {
-  /** vertical: 세로 경계(좌우로 끌어 폭 조절), horizontal: 가로 경계(위아래로 끌어 높이 조절). */
   orientation: 'vertical' | 'horizontal'
   label: string
   value: number
@@ -10,14 +12,11 @@ interface Props {
   max: number
   className?: string
   style?: CSSProperties
-  /** 끄는 동안 화면 값(프레임당 한 번 이하). 놓으면 null. */
   onPreview: (value: number | null) => void
-  /** 놓을 때·키보드 조작 뒤 저장할 값. */
   onCommit: (value: number) => void
   onReset: () => void
 }
 
-/** 끄는 동안 창 전체 커서를 바꾸고 텍스트 선택을 막는다. */
 function setDocumentDragging(cursor: 'col-resize' | 'row-resize' | null): void {
   if (typeof document === 'undefined' || !document.body) return
   document.body.style.cursor = cursor ?? ''
@@ -25,27 +24,24 @@ function setDocumentDragging(cursor: 'col-resize' | 'row-resize' | null): void {
 }
 
 type Drag = { pointer: number; start: number; value: number; latest: number; moved: boolean }
+const DRAG_THRESHOLD_PX = 3
 
-/**
- * 패널 크기 경계. 경계 오른쪽(아래쪽) 패널의 크기를 다루므로 왼쪽(위쪽)으로 끌거나
- * ←(↑) 키를 누르면 값이 커진다.
- */
 export function PanelSeparator({ orientation, label, value, min, max, className = '', style, onPreview, onCommit, onReset }: Props) {
   const drag = useRef<Drag | null>(null)
-  const frame = useRef<number | null>(null)
-  const handlers = useRef({ onPreview, onCommit })
-  useEffect(() => { handlers.current = { onPreview, onCommit } })
+  const frame = useRef<(() => void) | null>(null)
+  const handlers = useLatestRef({ onPreview, onCommit })
   const vertical = orientation === 'vertical'
   const shown = clamp(value, min, max)
 
   function setBodyDragging(on: boolean): void { setDocumentDragging(on ? (vertical ? 'col-resize' : 'row-resize') : null) }
   function cancelFrame(): void {
-    if (frame.current !== null) { window.cancelAnimationFrame(frame.current); frame.current = null }
+    frame.current?.(); frame.current = null
   }
-  useEffect(() => () => {
-    // 끄는 중에 화면에서 사라져도 커서·선택 막기를 남기지 않는다.
-    if (frame.current !== null) window.cancelAnimationFrame(frame.current)
-    if (drag.current) setDocumentDragging(null)
+  useAbortableEffect((signal) => {
+    signal.addEventListener('abort', () => {
+      frame.current?.()
+      if (drag.current) setDocumentDragging(null)
+    })
   }, [])
 
   function down(event: PointerEvent<HTMLDivElement>): void {
@@ -58,11 +54,10 @@ export function PanelSeparator({ orientation, label, value, min, max, className 
   function move(event: PointerEvent<HTMLDivElement>): void {
     const state = drag.current
     if (!state || state.pointer !== event.pointerId) return
-    // 손떨림(3px 미만)은 끌기로 보지 않는다.
-    if (Math.abs((vertical ? event.clientX : event.clientY) - state.start) >= 3) state.moved = true
+    if (Math.abs((vertical ? event.clientX : event.clientY) - state.start) >= DRAG_THRESHOLD_PX) state.moved = true
     state.latest = clamp(state.value - ((vertical ? event.clientX : event.clientY) - state.start), min, max)
     if (frame.current !== null) return
-    frame.current = window.requestAnimationFrame(() => {
+    frame.current = nextFrame(() => {
       frame.current = null
       if (drag.current) handlers.current.onPreview(drag.current.latest)
     })
@@ -73,7 +68,6 @@ export function PanelSeparator({ orientation, label, value, min, max, className 
     drag.current = null
     cancelFrame(); setBodyDragging(false)
     handlers.current.onPreview(null)
-    // 끌지 않았거나 값이 그대로면 저장하지 않는다(창에 맞춰 줄여 보이던 값이 저장값을 덮지 않게).
     if (state.moved && state.latest !== state.value) handlers.current.onCommit(state.latest)
   }
   function key(event: KeyboardEvent<HTMLDivElement>): void {
@@ -83,7 +77,6 @@ export function PanelSeparator({ orientation, label, value, min, max, className 
     event.preventDefault()
     const step = event.shiftKey ? 64 : 16
     const next = clamp(shown + (event.key === grow ? step : -step), min, max)
-    // 최대·최소에 묶여 값이 그대로면 저장하지 않는다(창에 맞춰 줄인 값이 저장값을 덮지 않게).
     if (next !== shown) onCommit(next)
   }
 

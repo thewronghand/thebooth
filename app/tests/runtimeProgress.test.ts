@@ -41,8 +41,6 @@ afterEach(() => {
 })
 
 describe('설치 활동 신호', () => {
-  // 큰 wheel 하나가 커지는 동안(파일 이름·개수는 그대로) 볼륨 여유 공간만 줄어드는 상황 —
-  // 감지기를 실제 볼륨 측정에 연결해 타이머로 판정한다(statfs는 모의)
   it('볼륨 여유 공간이 줄면 출력이 없어도 진행으로 보고, 멈추면 3분 뒤 정지로 표시한다', async () => {
     const temporary = await mkdtemp(join(tmpdir(), 'thebooth-progress-large-'))
     const paths = runtimePaths(process.platform, join(temporary, 'data'), join(temporary, 'cache'), join(temporary, 'resources'))
@@ -52,7 +50,6 @@ describe('설치 활동 신호', () => {
     await activity.sample()
     vi.useFakeTimers()
     const changes: boolean[] = []
-    // 측정은 실제 파일시스템(stat)을 거치므로, 가짜 시간을 10초씩 넘기며 매번 측정이 끝나기를 기다린다
     let pending: Promise<boolean> = Promise.resolve(false)
     const detector = new RuntimeStallDetector(() => (pending = activity.sample()), (stalled) => changes.push(stalled))
     const elapse = async (ms: number) => {

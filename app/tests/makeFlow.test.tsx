@@ -9,21 +9,24 @@ import { snapshot } from './fixtures'
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const warn = vi.hoisted(() => vi.fn())
 const pulls = vi.hoisted(() => ({ states: new Map<string, import('@/lib/jobEvents').JobEventsState>(), cache: null as { key: string; value: Record<string, unknown> } | null, restarted: [] as string[] }))
-vi.mock('@/hooks/useJobs', () => ({
-  // 작업 상태가 그대로면 같은 객체를 돌려준다(실제 useJobs처럼)
-  useJobs: (ids: readonly string[]) => {
-    const empty = { snapshot: null, lastSequence: 0, error: null }
-    const value = Object.fromEntries(ids.map((id) => [id, pulls.states.get(id) ?? empty]))
-    const key = JSON.stringify(value)
-    if (pulls.cache?.key !== key) pulls.cache = { key, value }
-    return pulls.cache.value
-  },
-  // 실제 jobStream처럼 오류로 끝난 연결만 처음 상태로 되돌린다
-  useJobRestart: () => (id: string) => { pulls.restarted.push(id); if (pulls.states.get(id)?.error) pulls.states.delete(id) }
-}))
+vi.mock('@/hooks/useJobs', async () => {
+  const { useEffect } = await import('./hookHarness')
+  return {
+    useJobs: (ids: readonly string[], onUpdate?: (states: Record<string, unknown>) => void) => {
+      const empty = { snapshot: null, lastSequence: 0, error: null }
+      const value = Object.fromEntries(ids.map((id) => [id, pulls.states.get(id) ?? empty]))
+      const key = JSON.stringify(value)
+      if (pulls.cache?.key !== key) pulls.cache = { key, value }
+      const states = pulls.cache.value
+      useEffect(() => { onUpdate?.(states) }, [onUpdate, states])
+      return states
+    },
+    useJobRestart: () => (id: string) => { pulls.restarted.push(id); if (pulls.states.get(id)?.error) pulls.states.delete(id) }
+  }
+})
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 import { MakeModal } from '@/features/editor/MakeModal'
-import { LyricsEditor, rubyStepDescription } from '@/features/songs/LyricsEditor'
+import { LyricsEditor, rubyStepDescription, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { createLeaveGuards, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import { TastePanel } from '@/features/editor/TastePanel'
@@ -38,6 +41,7 @@ let pending: boolean
 let registerLeaveGuard: RegisterLeaveGuard | undefined
 let pullJobs: Record<string, string>
 let refreshModels: ReturnType<typeof vi.fn>
+let onSaved: (value: Song) => void
 let forgotten: string[]
 const modelPull = () => ({ jobs: pullJobs, onJob: (modelId: string, jobId: string) => { pullJobs = { ...pullJobs, [modelId]: jobId }; parent?.rerender() }, onForget: (modelId: string, jobId: string) => { forgotten.push(jobId); if (pullJobs[modelId] === jobId) pullJobs = Object.fromEntries(Object.entries(pullJobs).filter(([id]) => id !== modelId)); parent?.rerender() }, refresh: refreshModels })
 function element(tree: ReactNode, test: (item: Element) => boolean): Element { const value = findElement(tree, test); if (!value) throw new Error('요소가 없습니다.'); return value }
@@ -46,26 +50,26 @@ function button(tree: ReactNode, name: string): Element { return element(tree, (
 function footer(name: string): Element { return button(modal(parent!.tree).props.footer as ReactNode, name) }
 function click(item: Element): void { (item.props.onClick as () => void)() }
 async function mount(models: Model[] = [model('htdemucs'), { ...model('other'), purpose: 'vocal-separation' }, model('whisper-large-v3')]) {
-  parent = new HookHarness(() => MakeModal({ api, song: current, models, modelsError, modelPull: modelPull(), visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
+  parent = new HookHarness(() => MakeModal({ api, song: current, models, modelsError, modelPull: modelPull(), visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: (value: Song) => onSaved(value), onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
   await parent.flush()
 }
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('window', { setTimeout, clearTimeout })
   pullJobs = {}; refreshModels = vi.fn(async (): Promise<RefreshResult> => 'ok'); pulls.states.clear(); pulls.cache = null; pulls.restarted = []; forgotten = []
   current = song; job = null; mandatory = true; modelsError = null; registerLeaveGuard = undefined; onCancel = vi.fn(); pending = false; onFinished = vi.fn(); onBack = vi.fn(); onClose = vi.fn()
-  onUpdate = vi.fn(async () => song); onMake = vi.fn(async () => true)
+  onUpdate = vi.fn(async () => song); onMake = vi.fn(async () => true); onSaved = () => {}
   api = { getLyricsEditor: async () => ({ text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] }), parseLyrics: async (text: string) => ({ blocks: text ? [{ number: 1, original: text, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null }] : [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }), saveLyricsEditor: vi.fn(async () => ({ ...song, has_lyrics: true })) } as unknown as Api
 })
 afterEach(() => { child?.unmount(); parent?.unmount(); child = undefined; parent = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
 
-it('첫 만들기는 닫을 수 없고 가사 없이 시작하면 완료까지 진행을 유지한다', async () => {
+it('첫 만들기는 닫을 수 없고 가사 없이 시작하면 완료까지 진행을 유지하며, 완료돼도 모달이 스스로 끝내지 않는다', async () => {
   await mount(); expect(modal(parent!.tree).props.dismissible).toBe(false)
   ;(modal(parent!.tree).props.onClose as () => void)(); expect(onClose).not.toHaveBeenCalled()
   click(footer('다음')); await parent!.flush(); click(footer('건너뛰기')); await parent!.flush(); await parent!.flush()
   expect(onUpdate).toHaveBeenCalledWith({ model_id: 'htdemucs', pitch_extractor: 'fcpe' }); expect(onMake).toHaveBeenCalledOnce()
   expect(findElement(parent!.tree, (item) => item.type === SongJobProgress)).toBeDefined()
   job = snapshot({ id: 'new', status: 'done' }); current = { ...song, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: job }
-  parent!.rerender(); await parent!.flush(); expect(onFinished).toHaveBeenCalledWith(false)
+  parent!.rerender(); await parent!.flush(); expect(onFinished).not.toHaveBeenCalled()
 })
 it('가사가 있으면 설정 저장 후 가사를 저장하고 만들기를 요청한다', async () => {
   const order: string[] = []; onUpdate.mockImplementation(async () => { order.push('settings'); return song }); onMake.mockImplementation(async () => { order.push('make'); return true })
@@ -197,12 +201,10 @@ it('가사 단계의 이동 버튼은 모달 푸터에 두고, 루비 확인 단
   expect(slot).toBeDefined()
   expect(footer('이전')).toBeDefined()
   expect(footer('건너뛰기')).toBeDefined()
-  // 만들기 모달의 루비 확인 설명은 이 단계 버튼 이름 "만들기"를 가리킨다
   expect(lyrics().props.submitLabel).toBe('만들기')
   expect(rubyStepDescription(lyrics().props.submitLabel as string)).toContain("'만들기'로 넘어가 주세요.")
   ;(lyrics().props.onStepChange as (step: 'paste' | 'ruby') => void)('ruby'); await parent!.flush()
   expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '이전')).toBeUndefined()
-  // 루비 확인 단계에서는 건너뛰기(=가사 없이 만들기)를 숨긴다
   expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '건너뛰기')).toBeUndefined()
   ;(lyrics().props.onStepChange as (step: 'paste' | 'ruby') => void)('paste'); await parent!.flush()
   expect(footer('건너뛰기')).toBeDefined()
@@ -217,14 +219,13 @@ it('만들기가 도는 중에 목록으로·닫기를 누르면 경고 토스�
 })
 
 describe('떠나기 확인 체인에 등록한 만들기 창', () => {
-  // App처럼 onBack이 체인을 거쳐 승인되면 떠난다.
   async function mountChained() {
     const guards = createLeaveGuards(); registerLeaveGuard = guards.register
     const left = vi.fn()
     onBack = vi.fn(() => { void guards.confirm().then((decision) => { if (decision === true) left() }) })
     await mount(); click(footer('다음')); await parent!.flush()
     const lyrics = () => element(parent!.tree, (item) => item.type === LyricsEditor)
-    ;(lyrics().props.onDirtyChange as (dirty: boolean) => void)(true); await parent!.flush()
+    ;(lyrics().props.onDraftChange as (draft: LyricsDraftStatus) => void)({ edited: true, empty: false }); await parent!.flush()
     const confirmDialog = () => findElement(parent!.tree, (item) => item.type === Modal && item.props.title === '만들기 닫기')
     const answer = (label: string) => click(button(confirmDialog()!.props.footer as ReactNode, label))
     return { guards, left, lyrics, confirmDialog, answer }
@@ -257,7 +258,6 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     expect(confirmDialog()?.props.isOpen ?? false).toBe(false)
   })
 
-  // 가사 편집기가 dirty를 알린 채로 만들기가 시작돼 진행 단계로 간 상태(실제로는 가사 저장 뒤 dirty가 풀리므로 드묾)
   async function runningWithLyrics(context: Awaited<ReturnType<typeof mountChained>>) {
     await (context.lyrics().props.onMake as () => Promise<unknown>)(); await flush()
     job = snapshot({ id: 'new', status: 'running' }); current = { ...song, job: { job_id: 'new', kind: 'make', status: 'running' } }
@@ -326,8 +326,19 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
   it('저장 안 한 가사 여부를 체인에 알린다(창 닫기 가로채기용)', async () => {
     const context = await mountChained()
     expect(context.guards.unsaved()).toBe(true)
-    ;(context.lyrics().props.onDirtyChange as (dirty: boolean) => void)(false); await flush()
+    ;(context.lyrics().props.onDraftChange as (draft: LyricsDraftStatus) => void)({ edited: false, empty: false }); await flush()
     expect(context.guards.unsaved()).toBe(false)
+  })
+
+  it('곡의 저장된 가사 유무만 바뀌어도 저장 안 한 가사 여부를 체인에 알린다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    const seen: boolean[] = []; guards.subscribe(() => seen.push(guards.unsaved()))
+    current = { ...song, has_lyrics: true }
+    await mount(); click(footer('다음')); await parent!.flush()
+    ;(element(parent!.tree, (item) => item.type === LyricsEditor).props.onDraftChange as (draft: LyricsDraftStatus) => void)({ edited: true, empty: true }); await flush()
+    expect(seen.at(-1)).toBe(true)
+    current = { ...song, has_lyrics: false }; parent!.rerender(); await flush()
+    expect(seen.at(-1)).toBe(false)
   })
 
   it('요청 처리 중(pending)이면 일반화한 문구로 막는다', async () => {
@@ -339,7 +350,7 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
   it('.booth 저장 직전 저장 안 한 가사가 있으면 프로젝트 파일에 들어가지 않는다는 안내를 돌려준다', async () => {
     const context = await mountChained()
     await expect(context.guards.flush()).resolves.toEqual(['만들기 창에서 저장하지 않은 가사는 프로젝트 파일에 들어가지 않았어요.'])
-    ;(context.lyrics().props.onDirtyChange as (dirty: boolean) => void)(false); await flush()
+    ;(context.lyrics().props.onDraftChange as (draft: LyricsDraftStatus) => void)({ edited: false, empty: false }); await flush()
     await expect(context.guards.flush()).resolves.toEqual([])
   })
 })
@@ -349,7 +360,6 @@ describe('음원 처리(설정) 화면', () => {
   const full = [separator('htdemucs', 84_025_461), separator('melband-roformer', 913_000_000), separator('melband-roformer-karaoke', 1_700_000_000), { ...model('rmvpe'), purpose: 'pitch-extraction', size: 181_000_000 }, model('whisper-large-v3')]
   const select = (id: string) => element(parent!.tree, (item) => item.type === Select && item.props.id === id)
   const text = (value: string) => findElement(parent!.tree, (item) => item.props.children === value)
-  // 설정 단계 아래 "필요한 모델 … [환경 설정]" 안내의 문구(첫 자식)
   const notice = () => { const children = findElement(parent!.tree, (item) => item.type === 'p' && Array.isArray(item.props.children) && typeof item.props.children[0] === 'string' && item.props.children[0].startsWith('필요한 모델'))?.props.children; return Array.isArray(children) ? children[0] as string : undefined }
 
   it('스테퍼가 없고 설정 → 가사 단계로 넘어가는 흐름은 그대로다', async () => {
@@ -367,7 +377,6 @@ describe('음원 처리(설정) 화면', () => {
     expect(text('보컬 분리')).toBeDefined()
     const options = select('make-model').props.options as Array<Record<string, unknown>>
     expect(select('make-model').props.label).toBe('모델')
-    // 미설치 항목의 + 설치 액션은 아래 설치 테스트에서 따로 본다
     expect(options.map((option) => Object.fromEntries(Object.entries(option).filter(([key]) => key !== 'action')))).toEqual([
       { value: 'htdemucs', label: 'htdemucs', trailing: '84MB', description: '보컬 전체를 빼는 기본 모델. 빠르고 가벼워 독창 위주 곡에 무난', disabled: false },
       { value: 'melband-roformer', label: 'melband-roformer', trailing: '913MB', description: '보컬 전체를 더 깨끗하게 빼는 모델. MR에 남는 보컬이 거슬리는 곡에 적합', disabled: false },
@@ -386,7 +395,6 @@ describe('음원 처리(설정) 화면', () => {
     ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer-karaoke'); await parent!.flush()
     expect(select('make-model').props.value).toBe('melband-roformer-karaoke'); expect(select('make-model').props.disabled).toBe(false)
     expect(element(parent!.tree, (item) => item.type === TastePanel).props.selectedModel).toBe('melband-roformer-karaoke')
-    // 다른 모델로 바로 바꿀 수 있다(이전 모델로 되돌리는 기억 없이 고른 값 그대로)
     ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer'); await parent!.flush()
     expect(select('make-model').props.value).toBe('melband-roformer'); expect(select('make-model').props.disabled).toBe(false)
   })
@@ -447,7 +455,28 @@ describe('음원 처리(설정) 화면', () => {
 
   it('맛보기는 접지 않고 설정 단계에 바로 보인다', async () => {
     await mount(full)
-    expect(element(parent!.tree, (item) => item.type === TastePanel).props.active).toBe(true)
+    expect(element(parent!.tree, (item) => item.props.hidden === false && findElement(item.props.children as ReactNode, (inner) => inner.type === TastePanel) !== undefined)).toBeDefined()
+  })
+
+  it('모델을 바꾸거나 다음·만들기로 넘어가거나 모달이 숨겨지면 맛보기에 바로 알린다', async () => {
+    let shown = true
+    parent = new HookHarness(() => MakeModal({ api, song: current, models: full, modelsError, modelPull: modelPull(), visible: shown, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
+    await parent.flush()
+    const commands = { selectModel: vi.fn(), stop: vi.fn() }
+    ;(element(parent!.tree, (item) => item.type === TastePanel).props.ref as { current: unknown }).current = commands
+    ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer'); await parent!.flush()
+    expect(commands.selectModel).toHaveBeenCalledWith('melband-roformer'); expect(commands.stop).not.toHaveBeenCalled()
+    click(footer('다음')); await parent!.flush()
+    expect(commands.stop).toHaveBeenCalledTimes(1)
+    click(footer('건너뛰기')); await parent!.flush(); await parent!.flush()
+    expect(onMake).toHaveBeenCalledOnce(); expect(commands.stop).toHaveBeenCalledTimes(2)
+    parent!.unmount(); shown = true
+    parent = new HookHarness(() => MakeModal({ api, song: current, models: full, modelsError, modelPull: modelPull(), visible: shown, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
+    await parent.flush()
+    const hidden = { selectModel: vi.fn(), stop: vi.fn() }
+    ;(element(parent!.tree, (item) => item.type === TastePanel).props.ref as { current: unknown }).current = hidden
+    shown = false; parent.rerender(); await parent.flush()
+    expect(hidden.stop).toHaveBeenCalledOnce()
   })
 
   describe('드롭다운 안 + 설치', () => {
@@ -455,7 +484,6 @@ describe('음원 처리(설정) 화면', () => {
     const option = (selectId: string, value: string) => (select(selectId).props.options as Option[]).find((item) => item.value === value)!
     const alert = () => findElement(parent!.tree, (item) => item.props.role === 'alert' && typeof item.props.children === 'string')?.props.children
     const live = () => findElement(parent!.tree, (item) => item.props.role === 'status' && item.type === 'span')!.props.children
-    // 낭독 문구는 비웠다가 잠시 뒤 넣는다
     const announced = async () => { await parent!.flush(); vi.advanceTimersByTime(100); await parent!.flush() }
     const pullJob = (id: string, changes: Parameters<typeof snapshot>[0], error: string | null = null) => {
       pulls.states.set(id, { snapshot: snapshot({ id, kind: 'pull', ...changes }), lastSequence: 1, error }); parent!.rerender()
@@ -467,10 +495,8 @@ describe('음원 처리(설정) 화면', () => {
       await mount([...withRoformer().filter((item) => item.id !== 'rmvpe'), separator('mac-only', 1_000, { installed: false, supported: false }), { ...model('rmvpe'), purpose: 'pitch-extraction', size: 181_000_000, installed: false }])
       expect(option('make-model', 'melband-roformer')).toMatchObject({ disabled: true, label: 'melband-roformer (미설치)', action: { label: '설치' } })
       expect(option('make-model', 'htdemucs').action).toBeUndefined()
-      // 플랫폼에서 못 쓰는 모델은 서버가 받기를 거절하므로 액션이 없고, 미설치보다 미지원을 먼저 표시한다
       expect(option('make-model', 'mac-only')).toMatchObject({ disabled: true, label: 'mac-only (지원하지 않음)' })
       expect(option('make-model', 'mac-only').action).toBeUndefined()
-      // 음높이 추출 드롭다운(RMVPE)도 같다. 패키지에 든 FCPE에는 없다
       expect(option('make-extractor', 'rmvpe')).toMatchObject({ disabled: true, action: { label: '설치' } })
       expect(option('make-extractor', 'fcpe').action).toBeUndefined()
     })
@@ -482,7 +508,6 @@ describe('음원 처리(설정) 화면', () => {
       parent = new HookHarness(() => MakeModal({ api, song: current, models, modelsError, modelPull: modelPull(), visible: true, mandatory, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate, onMake, onCancel, onClose, onBack, onPrepare: () => {}, onFinished, registerLeaveGuard }))
       await parent.flush()
       option('make-model', 'melband-roformer').action!.onAction(); await parent.flush()
-      // 요청 중에는 액션 대신 상태 — 다시 눌러도 요청은 하나
       expect(option('make-model', 'melband-roformer')).toMatchObject({ status: '준비 중' }); expect(option('make-model', 'melband-roformer').action).toBeUndefined()
       expect(api.pullModel).toHaveBeenCalledExactlyOnceWith('melband-roformer')
       resolvePull({ job_id: 'pull-1' }); await parent.flush(); await parent.flush()
@@ -494,7 +519,6 @@ describe('음원 처리(설정) 화면', () => {
       expect(option('make-model', 'melband-roformer').status).toBe('대기 중')
       pullJob('pull-1', { status: 'running', stage: 'download', progress: 0.37 }); await parent.flush()
       expect(option('make-model', 'melband-roformer').status).toBe('37%')
-      // 진행률은 항목 안에만, live region에는 넣지 않는다
       expect(live()).toBe('melband-roformer 받는 중')
       let finishRefresh!: () => void
       refreshModels.mockImplementation(() => new Promise<RefreshResult>((done) => { finishRefresh = () => { models = withRoformer({ installed: true }); done('ok') } }))
@@ -520,7 +544,6 @@ describe('음원 처리(설정) 화면', () => {
       pullJob('pull-2', { status: 'running', stage: 'download', progress: 0.1 }); await parent!.flush()
       pullJob('pull-2', { status: 'failed', error: '해시가 맞지 않습니다.' }); await parent!.flush()
       expect(alert()).toBe('melband-roformer: 해시가 맞지 않습니다.')
-      // 일부만 받았을 수 있어 설치 상태를 다시 읽는다
       expect(refreshModels).toHaveBeenCalled()
       expect(option('make-model', 'melband-roformer').action).toBeDefined()
       ;(api.pullModel as ReturnType<typeof vi.fn>).mockResolvedValue({ job_id: 'pull-3' })
@@ -541,7 +564,6 @@ describe('음원 처리(설정) 화면', () => {
       pullJob('pull-7', { status: 'running', stage: 'download', progress: 0.2 }, '작업 진행 상황에 다시 연결할 수 없습니다.'); await parent.flush()
       expect(alert()).toBe('melband-roformer: 작업 진행 상황에 다시 연결할 수 없습니다.')
       const refreshes = refreshModels.mock.calls.length
-      // 서버는 아직 받는 중인 같은 작업을 돌려준다
       option('make-model', 'melband-roformer').action!.onAction(); await parent.flush(); await parent.flush()
       expect(api.pullModel).toHaveBeenCalledTimes(2)
       expect(pulls.restarted).toContain('pull-7')
@@ -563,12 +585,10 @@ describe('음원 처리(설정) 화면', () => {
       await mount(withRoformer())
       option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()
       pullJob('pull-8', { status: 'running' }); await parent!.flush()
-      // 다시 읽기는 됐지만 목록에서 여전히 미설치
       pullJob('pull-8', { status: 'done' }); await announced(); await announced()
       expect(alert()).toBe('melband-roformer: 받기는 끝났지만 설치된 것으로 확인되지 않았습니다.')
       expect(live()).not.toBe('melband-roformer 설치를 마쳤어요')
       expect(option('make-model', 'melband-roformer').action).toBeDefined()
-      // 목록 다시 읽기 실패
       ;(api.pullModel as ReturnType<typeof vi.fn>).mockResolvedValue({ job_id: 'pull-9' })
       refreshModels.mockResolvedValue('failed')
       option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()
@@ -612,6 +632,19 @@ describe('음원 처리(설정) 화면', () => {
       expect(seen).toEqual(['', 'melband-roformer 받는 중', '', 'melband-roformer 받는 중'])
     })
 
+    it('알리기 전에 새 문구가 오면 앞 문구는 내보내지 않고 새 문구만 정해진 시간 뒤에 넣는다', async () => {
+      api = { ...api, pullModel: vi.fn(async () => ({ job_id: 'pull-a' })) } as unknown as Api
+      await mount(withRoformer())
+      option('make-model', 'melband-roformer').action!.onAction(); await parent!.flush(); await parent!.flush()
+      vi.advanceTimersByTime(50)
+      pullJob('pull-a', { status: 'running' }); await parent!.flush()
+      pullJob('pull-a', { status: 'cancelled' }); await parent!.flush()
+      vi.advanceTimersByTime(60); await parent!.flush()
+      expect(live()).toBe('')
+      vi.advanceTimersByTime(60); await parent!.flush()
+      expect(live()).toBe('melband-roformer 받기를 취소했어요')
+    })
+
     it('창을 열 때 끝난 작업이 여럿이어도 목록은 한 번만 다시 읽고, 기록이 없는(404) 옛 작업은 알리지 않고 표에서 지운다', async () => {
       api = { ...api, pullModel: vi.fn() } as unknown as Api
       pullJobs = { 'melband-roformer': 'old-done', rmvpe: 'old-failed', 'melband-roformer-karaoke': 'old-gone' }
@@ -645,5 +678,56 @@ describe('음원 처리(설정) 화면', () => {
     const footerElement = modal(parent!.tree).props.footer as Element
     expect(footerElement.props.className).toContain('border-t border-slate-200')
     expect(element(modal(parent!.tree).props.children as ReactNode, (item) => typeof item.props.className === 'string' && item.props.className.includes('px-5')).props.className).toContain('pb-5')
+  })
+})
+
+describe('건너뛰기 뒤에도 실제 가사 편집기의 입력을 저장 안 한 가사로 본다', () => {
+  const flush = async () => { for (let i = 0; i < 4; i += 1) await parent!.flush(); child?.rerender(); await child?.flush(); await parent!.flush() }
+  const textarea = () => element(child!.tree, (item) => item.type === Textarea)
+  async function openLyrics() {
+    click(footer('다음')); await parent!.flush()
+    child = new HookHarness(() => LyricsEditor(element(parent!.tree, (item) => item.type === LyricsEditor).props as unknown as Parameters<typeof LyricsEditor>[0]))
+    await child.flush(); await vi.advanceTimersByTimeAsync(180); await flush()
+  }
+  async function type(value: string) {
+    ;(textarea().props.onChange as (event: object) => void)({ target: { value } }); await child!.flush(); await vi.advanceTimersByTimeAsync(180); await flush()
+  }
+  async function skip() {
+    click(footer('건너뛰기')); await flush()
+    const dialog = element(parent!.tree, (item) => item.type === Modal && item.props.title === '가사 없이 만들기')
+    click(button(dialog.props.footer as ReactNode, '가사 없이 만들기')); await flush()
+  }
+
+  it('저장된 가사가 있는 곡에서 입력 후 건너뛰어 가사가 지워지면 떠나기 확인과 .booth 저장 안내가 남는다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    mandatory = false; current = { ...song, has_lyrics: true, status: { separation: 'ready', notes: 'ready', alignment: 'ready' } }
+    onSaved = (value) => { current = value; parent?.rerender() }
+    api = { ...api, getLyricsEditor: vi.fn(async () => ({ text: '저장된 가사', language: 'ko', ruby: false, format: 'lines', blocks: [{ ruby: [] }] })), saveLyricsEditor: vi.fn(async () => ({ ...current, has_lyrics: false })) } as unknown as Api
+    await mount(); await openLyrics()
+    await type('바꾼 가사')
+    expect(guards.unsaved()).toBe(true)
+    await skip()
+    expect(api.saveLyricsEditor).toHaveBeenCalledOnce(); expect(onMake).toHaveBeenCalledOnce(); expect(current.has_lyrics).toBe(false)
+    expect(guards.unsaved()).toBe(true)
+    await expect(guards.flush()).resolves.toEqual(['만들기 창에서 저장하지 않은 가사는 프로젝트 파일에 들어가지 않았어요.'])
+    const decision = guards.confirm(); await flush()
+    const confirmDialog = element(parent!.tree, (item) => item.type === Modal && item.props.title === '만들기 닫기')
+    expect(confirmDialog.props.isOpen).toBe(true)
+    click(button(confirmDialog.props.footer as ReactNode, '취소')); await flush()
+    await expect(decision).resolves.toBe(false)
+  })
+
+  it('건너뛴 뒤 늦은 단계에서 실패해 설정으로 돌아와 다시 가사를 고치면 만들기 버튼이 켜진다', async () => {
+    await mount(); await openLyrics()
+    await type('가사')
+    expect(button(child!.tree, '만들기').props.disabled).toBe(false)
+    await skip()
+    expect(onMake).toHaveBeenCalledOnce(); expect(findElement(parent!.tree, (item) => item.type === SongJobProgress)).toBeDefined()
+    job = snapshot({ id: 'new', status: 'failed', error: '렌더 실패' }); current = { ...current, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: job }
+    parent!.rerender(); await flush()
+    click(footer('다음')); await flush()
+    expect(button(child!.tree, '만들기').props.disabled).toBe(true)
+    await type('가사 고침')
+    expect(button(child!.tree, '만들기').props.disabled).toBe(false)
   })
 })

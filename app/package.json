@@ -11,7 +11,7 @@
     "dist:mac": "node scripts/fetch-uv.mjs macos-arm64 && electron-vite build && electron-builder --mac dmg --arm64",
     "dist:win": "node scripts/fetch-uv.mjs windows-x64 && electron-vite build && electron-builder --win nsis --x64",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0 && node scripts/lint-effect-wrappers.mjs",
     "test": "vitest run",
     "postinstall": "install-electron"
   },

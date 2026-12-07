@@ -54,7 +54,6 @@ describe('메인 쓰기 확인', () => {
     expect(fs.writeFile).not.toHaveBeenCalled()
   })
   it('Windows에서 폴더 만들기(create)가 ENOENT로 실패해도 상위 폴더가 있으면 차단으로 본다(제안 폴더가 아직 없을 때)', async () => {
-    // 만들려던 C:\\docs\\thebooth는 없고 C:\\docs는 있다.
     const stat = vi.fn(async (path: string) => {
       if (path.endsWith('thebooth')) throw fsError('ENOENT')
       return { isDirectory: () => true } as Stats
@@ -63,7 +62,6 @@ describe('메인 쓰기 확인', () => {
     const fs = fakeFs({ stat, mkdir: vi.fn(async () => { throw fsError('ENOENT') }) as unknown as ProbeFs['mkdir'] })
     await expect(probeFolder('C:/docs/thebooth', 'win32', { fs, create: true, onFailure })).resolves.toEqual({ ok: false, kind: 'write_blocked', message: WRITE_BLOCKED_WINDOWS })
     expect(onFailure).toHaveBeenCalledOnce()
-    // 그 밖의 만들기 실패는 시험 파일 문구가 아니라 만들기 실패 문구
     const other = fakeFs({ mkdir: vi.fn(async () => { throw fsError('ENOSPC') }) as unknown as ProbeFs['mkdir'] })
     await expect(probeFolder('/docs/thebooth', 'darwin', { fs: other, create: true })).resolves.toEqual({ ok: false, kind: 'failed', message: FOLDER_CREATE_FAILED })
   })
@@ -82,7 +80,6 @@ describe('메인 쓰기 확인', () => {
     expect(busy.unlink).toHaveBeenCalledTimes(3)
     expect(vi.mocked(busy.unlink).mock.calls.every(([path]) => path === vi.mocked(busy.writeFile).mock.calls[0][0])).toBe(true)
     expect(onFailure).toHaveBeenCalledExactlyOnceWith(error)
-    // 잠깐 붙잡혔다 풀리면 기록도 남기지 않는다.
     const once = vi.fn<ProbeFs['unlink']>().mockRejectedValueOnce(error).mockResolvedValue(undefined)
     const transient = fakeFs({ unlink: once as unknown as ProbeFs['unlink'] })
     const quiet = vi.fn()

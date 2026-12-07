@@ -19,15 +19,12 @@ export function moveBlock(block: TimingBlock, delta: number, duration: number): 
     chars: block.chars.map((char) => ({ ...char, start: char.start + amount, end: char.end + amount })) }
 }
 
-// 끝 핸들로 줄일 때: 마지막 글자를 먼저 줄이고, 그 글자가 20ms에 닿으면 앞 글자와 사이 간격을 비례로 줄인다.
-// 20ms에 닿은 글자는 그 길이에서 멈추고 나머지만 계속 줄어든다. 모두 20ms면 그 위치에서 고정한다.
 function shrinkEnd(chars: TimedCharacter[], end: number): TimedCharacter[] {
   const result = chars.map((char) => ({ ...char }))
   const last = result[result.length - 1]
   const start = result[0].start
   end = Math.max(end, start + result.length * MIN_CHAR)
   if (end - last.start >= MIN_CHAR - EPSILON) { last.end = end; return result }
-  // 마지막 글자 앞 구간을 글자(최소 20ms)·간격(최소 0)으로 나눠 목표 길이에 맞게 줄인다.
   const segments: { length: number; minimum: number }[] = []
   for (let index = 0; index < result.length - 1; index += 1) {
     const length = result[index].end - result[index].start
@@ -66,8 +63,6 @@ function stretch(chars: TimedCharacter[], from: [number, number], to: [number, n
   return chars.map((char) => ({ ...char, start: to[0] + (char.start - from[0]) * scale, end: to[0] + (char.end - from[0]) * scale }))
 }
 
-// 시작과 끝은 표시 여유가 아닌 첫 글자 시작과 마지막 글자 끝이다.
-// 늘이면 글자를 비율대로 늘이고, 줄이면 가장자리 글자부터 줄인다. 더 줄일 수 없으면 가능한 위치에서 멈춘다.
 export function resizeBlock(block: TimingBlock, start: number, end: number, duration: number): TimingBlock {
   const range = characterRange(block)
   if (!range || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > duration || range[1] <= range[0]) return block
@@ -78,20 +73,17 @@ export function resizeBlock(block: TimingBlock, start: number, end: number, dura
   const middle = characterRange({ ...block, chars })!
   if (end > middle[1]) chars = stretch(chars, middle, [middle[0], end])
   else if (end < middle[1]) chars = shrinkEnd(chars, end)
-  // 부동소수 오차로 곡 처음(0)보다 아주 조금 앞이 되면 저장 검증(span[0] >= 0)에 걸리므로 0에 맞춘다.
   if (chars[0].start < 0) chars = chars.map((char, index) => index === 0 ? { ...char, start: 0 } : char)
   const [first, last] = characterRange({ ...block, chars })!
   return { ...block, show: Math.max(0, Math.min(first, block.show + first - range[0])), hide: Math.max(last, block.hide + last - range[1]), chars }
 }
 
-// 요청한 시각 그대로 맞출 수 있을 때만 결과를 돌려준다(입력 칸용).
 export function resizeBlockExactly(block: TimingBlock, start: number, end: number, duration: number): TimingBlock | null {
   const next = resizeBlock(block, start, end, duration)
   const range = characterRange(next)
   return range && Math.abs(range[0] - start) < 1e-6 && Math.abs(range[1] - end) < 1e-6 ? next : null
 }
 
-// 여러 블록을 같은 거리만큼 옮긴다. 곡 범위를 넘으면 모두 함께 멈춘다.
 export function moveBlocks(blocks: TimingBlock[], delta: number, duration: number): TimingBlock[] {
   const ranges = blocks.map(characterRange).filter((range): range is [number, number] => range !== null)
   if (!ranges.length) return blocks
@@ -103,7 +95,6 @@ function withChars(block: TimingBlock, chars: TimedCharacter[]): TimingBlock {
   return { ...block, chars, show: Math.min(block.show, chars[0].start), hide: Math.max(block.hide, chars[chars.length - 1].end) }
 }
 
-// first~last 글자를 길이를 유지한 채 옮긴다. 앞뒤 글자(첫·마지막이면 곡 범위)에 닿으면 멈춘다.
 export function moveCharacters(block: TimingBlock, first: number, last: number, delta: number, duration: number): TimingBlock {
   const chars = block.chars
   if (!Number.isFinite(delta) || first < 0 || last >= chars.length || first > last) return block
@@ -114,7 +105,6 @@ export function moveCharacters(block: TimingBlock, first: number, last: number, 
   return withChars(block, chars.map((char, index) => index >= first && index <= last ? { ...char, start: char.start + amount, end: char.end + amount } : char))
 }
 
-// first~last 글자의 첫 시작~마지막 끝을 글자 수로 똑같이 나눈다. 글자마다 20ms가 안 되면 null.
 export function distributeCharacters(block: TimingBlock, first: number, last: number): TimingBlock | null {
   const chars = block.chars
   if (first < 0 || last >= chars.length || first >= last) return null
@@ -154,11 +144,9 @@ export function sameSlotIssues(blocks: TimingBlock[], drafts: Drafts = {}): Timi
     const before = previous && outputRange(previous, drafts)
     const after = outputRange(current, drafts)
     if (!previous || !before || !after) continue
-    // 내보내기의 첫 계산은 span 없는 기존 chars를 제외하고 자동 시각을 사용한다.
     const firstBefore = firstPassRange(previous, drafts)
     const firstAfter = firstPassRange(current, drafts)
     const firstInvalid = firstBefore && firstAfter && outputShow(firstAfter[0], firstBefore[1]).show > firstAfter[1]
-    // 두 계산 모두 subtitles._blocks와 같은 순서와 엄격한 show > end 비교를 사용한다.
     const originalHide = before[1] + 0.6
     const { show, hide } = outputShow(after[0], before[1])
     if (firstInvalid || show > after[1]) {

@@ -15,8 +15,10 @@ const mocks = vi.hoisted(() => ({
   models: { models: null as unknown, error: null as string | null, revision: 1, refresh: async (): Promise<string> => 'ok', pullJobs: {} as Record<string, string>, setPullJob: (() => {}) as (modelId: string, jobId: string) => void }
 }))
 vi.mock('react', async (original) => { const harness = await import('./hookHarness'); return { ...await original<typeof import('react')>(), ...harness, useMemo: (factory: () => unknown, deps: unknown[]) => harness.useCallback(factory, deps)() } })
-vi.mock('@/hooks/useJob', () => ({ useJob: (id: string | null) => (id && mocks.jobs[id]) ?? initialJobEventsState }))
-// 실제 jobStream처럼 오류로 끝난 연결만 처음 상태로 되돌린다
+vi.mock('@/hooks/useJob', async () => {
+  const { useEffect } = await import('./hookHarness')
+  return { useJob: (id: string | null, onUpdate?: (state: JobEventsState) => void) => { const state = ((id && mocks.jobs[id]) ?? initialJobEventsState) as JobEventsState; useEffect(() => { onUpdate?.(state) }, [onUpdate, state]); return state } }
+})
 vi.mock('@/hooks/useJobs', () => ({ useJobRestart: () => (id: string) => { mocks.restarted.push(id); if ((mocks.jobs[id] as { error?: unknown } | undefined)?.error) delete mocks.jobs[id] } }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => mocks.models }))
 import { RuntimeSetting, RUNTIME_APPLY_FAILED, RUNTIME_BUSY, RUNTIME_REFUSALS } from '@/features/prepare/RuntimeSetting'
@@ -88,7 +90,6 @@ describe('실행 환경: 셀렉트 + 적용', () => {
     bridge.platform = 'darwin'
     await mount({ status: 'ready', variant: 'default' })
     expect(select().props.options).toEqual([{ value: 'default', label: 'Apple Silicon (MPS)' }])
-    // 선택지가 하나면 셀렉트·적용 모두 꺼 둔다
     expect(select().props.disabled).toBe(true)
     expect(apply().props.disabled).toBe(true)
   })
@@ -208,7 +209,6 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     expect(icon('재설치')).toBeUndefined()
     expect(icon('삭제')).toBeUndefined()
     const all = text(harness!.tree)
-    // 하는 일 / 어울리는 곡은 접지 않고(details 없이) 펼친 목록으로 둔다
     const detail = findElement(harness!.tree, (item) => item.type === ModelDetailList)!
     expect(text(ModelDetailList(detail.props as Parameters<typeof ModelDetailList>[0]))).toBe('하는 일 · 리드 보컬을 빼요.어울리는 곡 · 독창 위주 곡.')
     expect(findElement(harness!.tree, (item) => item.type === 'details')).toBeUndefined()
@@ -309,7 +309,6 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     ;(icon('설치')!.props.onClick as () => void)(); await settle()
     expect(api.pullModel).toHaveBeenCalledOnce()
     expect(mocks.restarted).toEqual(['job-7'])
-    // 다시 연 연결은 처음 상태(확인 중)에서 진행률·완료로 이어진다
     expect(alertText()).toBe('')
     expect(findElement(harness.tree, (item) => item.type === Spinner)).toBeDefined()
     mocks.jobs['job-7'] = { ...initialJobEventsState, snapshot: snapshot({ id: 'job-7', kind: 'pull', status: 'running', stage: 'download', progress: 0.6 }) } satisfies JobEventsState
@@ -364,7 +363,6 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     let finishDelete: () => void = () => {}
     api.deleteModel.mockImplementation(() => new Promise((resolve) => { finishDelete = () => resolve({ deleted: 2 }) }))
     await mount(model({ installed: true }))
-    // 라이브 리전은 처음부터 (빈 문구로) 마운트되어 있고 같은 요소의 문구만 바뀐다
     const region = findElement(harness!.tree, (item) => item.props.role === 'status')
     expect(region).toBeDefined()
     expect(status()).toBe('')
@@ -382,7 +380,6 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     expect(status()).toBe('htdemucs 요청하는 중')
     finishPull(); await settle()
     harness!.unmount()
-    // 받기 작업 상태를 확인하는 중(회전 표시만)은 알리지 않는다
     await mount(model(), 'job-unknown')
     expect(findElement(harness!.tree, (item) => item.type === Spinner)).toBeDefined()
     expect(status()).toBe('')
@@ -427,7 +424,6 @@ describe('모델 목록과 환경 설정 모달', () => {
     let open = true
     const setPullJob = vi.fn((modelId: string, jobId: string) => { mocks.models.pullJobs = { ...mocks.models.pullJobs, [modelId]: jobId } })
     mocks.models.setPullJob = setPullJob
-    // 만들기 창 드롭다운에서 먼저 시작한 받기
     mocks.models.pullJobs = { rmvpe: 'job-from-make' }
     harness = new HookHarness(() => SettingsModal({ open, onClose: () => {}, runtime: { status: 'ready', variant: 'cpu' }, sidecar: { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 't' }, projectOpen: false })); await settle()
     const models = () => findElement(harness!.tree, (item) => item.type === ModelSettings)!

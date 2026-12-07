@@ -6,7 +6,7 @@ import type { Plugin } from 'vite'
 
 const shared = resolve('src/shared')
 
-// React Fast Refresh injects its development preamble as an inline script.
+// 외부 제약: React Fast Refresh는 개발용 preamble을 인라인 스크립트로 넣는다.
 function developmentCsp(): Plugin {
   return {
     name: 'development-csp',

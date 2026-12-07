@@ -1,10 +1,6 @@
 import type { ReactNode } from 'react'
 import type { WriteHelp } from '@/lib/folderCheck'
 
-/**
- * 폴더 쓰기 실패 안내. Windows 권한 차단이면 허용할 실행 파일 두 개와 허용 방법, 기록 파일 위치를 펼쳐 볼 수 있게 둔다.
- * children은 안내 아래 둘 버튼(예: 위치 바꾸기).
- */
 export function WriteHelpView({ help, children }: { help: WriteHelp; children?: ReactNode }) {
   return <div role="alert" className="space-y-2 rounded-xl bg-rose-50 p-4 text-sm text-rose-800">
     <p>{help.message}</p>

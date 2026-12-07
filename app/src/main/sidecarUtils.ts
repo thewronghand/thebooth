@@ -18,7 +18,7 @@ export function parseReadyLine(line: string): ReadyMessage {
 
 export function rendererOrigin(rendererUrl: string): string {
   const url = new URL(rendererUrl)
-  // Node URL은 사용자 정의 스킴의 origin을 null로 계산하므로 직접 구성한다.
+  // 외부 제약: Node URL은 사용자 정의 스킴의 origin을 null로 계산한다.
   if (url.protocol === 'app:' && url.host === 'thebooth' && !url.username && !url.password) {
     return 'app://thebooth'
   }
@@ -34,7 +34,6 @@ export type TreeKillCommand =
 
 export function treeKillCommand(platform: NodeJS.Platform, pid: number): TreeKillCommand {
   if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('프로세스 번호가 올바르지 않습니다.')
-  // 프로세스 트리 종료는 지원 대상인 macOS와 Windows만 다룬다.
   if (platform === 'darwin') return { kind: 'process-group', pid: -pid, signal: 'SIGKILL' }
   if (platform === 'win32') {
     return { kind: 'command', command: 'taskkill', args: ['/pid', String(pid), '/T', '/F'] }

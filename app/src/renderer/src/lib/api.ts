@@ -8,12 +8,9 @@ export interface Model {
   arch: string
   purpose: string
   description: string
-  /** 고를 때 보는 설명: 남기고 빼는 것 / 어울리는 곡 / 상대 속도(재 보지 않았으면 없음) */
   details: { keeps: string; fits: string; speed: string | null } | null
   license: string
-  /** 짧은 라이선스 이름(MIT 등). 원 배포처에 표기가 없으면 null(또는 없음). */
   license_name?: string | null
-  /** 라이선스 페이지(https). 없으면 null(또는 없음). */
   license_url?: string | null
   size: number
   installed: boolean
@@ -46,7 +43,6 @@ export interface ExportSettings {
   countdown?: { min_gap: number } | null
 }
 export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'ruby' | 'title_card' | 'countdown' | 'guide_level_db' | 'guide'>>
-// 내보내기 전 곡은 믹서에서 키를 정하기 전까지 variants가 null이다
 export type ExportDefaults = Omit<Partial<ExportSettings>, 'variants'> & ScreenSettingsPatch & { variants?: Variant[] | null }
 export type MrMethod = ExportSettings['mr_method']
 export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; peak_guide: boolean; guide_db: number }
@@ -72,7 +68,6 @@ export interface Song extends SongSummary {
   guide_playback_revision?: string | null
   results?: { separation: Record<string, string | number> | null; notes: Record<string, string | number> | null }
   background: { filename: string; original_name: string } | null
-  /** 새로 만들기로 만든 곡은 음원을 넣기 전까지 null이다. */
   source: { filename: string; original_name: string; sha256: string; size: number; video?: boolean } | null
   make_settings: { model_id: string; pitch_extractor: 'fcpe' | 'rmvpe'; lyrics_lang: string }
   has_lyrics_extra: boolean
@@ -85,7 +80,6 @@ export interface Song extends SongSummary {
   lyrics_revision?: string | null
   last_alignment_log?: string | null
   last_alignment_result?: 'success' | 'partial' | 'failure' | null
-  /** .booth 프로젝트 파일 상태. 저장한 적 없으면 path null·dirty true. dirty는 작업 공간이 마지막 저장과 다른지다. */
   project_state?: ProjectState
 }
 export interface ProjectState { id: string | null; path: string | null; dirty: boolean }
@@ -132,18 +126,12 @@ export interface JobSnapshot {
   partial: PartialOutputs | null
 }
 
-/** 시작 화면 최근 목록 항목(/projects/recent). opened_at은 마지막으로 열거나 저장한 시각이다. */
 export interface RecentProject { path: string; title: string; artist: string | null; opened_at: string; exists: boolean }
-/**
- * 프로젝트 파일이 생기기 전 보관함에 만든 곡(/projects/legacy). 읽을 수 없는 곡은 빠지고,
- * 진행 중 작업은 채우지 않아 job은 늘 null이다(작업 중이면 옮기기·삭제 요청이 409로 거절된다).
- */
 export type LegacySong = Omit<SongSummary, 'job' | 'unreadable'> & { artist: string | null; job: null; unreadable: false }
 export interface OpenProjectOptions { relink?: string; on_conflict?: 'keep_workspace' | 'use_file' }
 export interface OpenProjectResult { song: Song; recovered: boolean; restored: boolean }
 
 export class ApiError extends Error {
-  /** body: 오류 응답 본문(JSON). /projects/open의 code·song_id·other_source 등을 호출부가 읽는다. */
   constructor(public readonly status: number, message: string, public readonly problems: TimingProblem[] = [], public readonly body: unknown = null) {
     super(message)
     this.name = 'ApiError'
@@ -180,15 +168,10 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     if (!response.ok) {
       let message = '요청을 처리하지 못했습니다.'
       let problems: TimingProblem[] = []
-      let body: unknown = null
-      try {
-        body = await response.json()
-        if (typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string') message = body.error
-        if (typeof body === 'object' && body !== null && 'problems' in body && Array.isArray(body.problems)) {
-          problems = body.problems.filter((item: unknown): item is TimingProblem => typeof item === 'object' && item !== null && 'index' in item && typeof item.index === 'number' && 'level' in item && (item.level === 'error' || item.level === 'warning') && 'code' in item && typeof item.code === 'string' && 'message' in item && typeof item.message === 'string')
-        }
-      } catch {
-        // 형식이 다른 오류 응답은 기본 안내로 표시한다.
+      const body: unknown = await response.json().catch(() => null)
+      if (typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string') message = body.error
+      if (typeof body === 'object' && body !== null && 'problems' in body && Array.isArray(body.problems)) {
+        problems = body.problems.filter((item: unknown): item is TimingProblem => typeof item === 'object' && item !== null && 'index' in item && typeof item.index === 'number' && 'level' in item && (item.level === 'error' || item.level === 'warning') && 'code' in item && typeof item.code === 'string' && 'message' in item && typeof item.message === 'string')
       }
       throw new ApiError(response.status, message, problems, body)
     }
@@ -214,9 +197,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
   return {
     health: () => request<Health>('/health'),
     listModels: () => request<Model[]>('/models'),
-    /** force면 manifest가 아는 기존 파일을 지우고 다시 받는다(재설치). 진행 중 작업이 있으면 409. */
     pullModel: (id: string, options: { force?: boolean } = {}) => request<{ job_id: string }>(`/models/${encodeURIComponent(id)}/pull${options.force ? '?force=true' : ''}`, { method: 'POST' }),
-    /** manifest가 아는 그 모델 파일만 지운다. 설치되지 않았으면 404, 진행 중 작업이 있으면 409. */
     deleteModel: (id: string) => request<{ deleted: number }>(`/models/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     listJobs: () => request<JobSnapshot[]>('/jobs'),
     getSong: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}`),
@@ -231,7 +212,6 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     addSong: (sourcePath: string, title?: string) => request<Song>('/songs', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source_path: sourcePath, title })
     }),
-    /** 음원 없는 새 프로젝트(작업 공간)를 만든다. */
     createProject: () => request<Song>('/songs', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({})
     }),
@@ -241,7 +221,6 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     openProject: (path: string, options: OpenProjectOptions = {}) => request<OpenProjectResult>('/projects/open', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, ...options })
     }),
-    /** 작업 공간을 .booth로 저장한다. 저장한 경로와 다르면(다른 이름으로 저장) 새 프로젝트가 된다. */
     saveProject: (songId: string, path: string) => request<Song>('/projects/save', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: songId, path })
     }),
@@ -250,11 +229,9 @@ export function createApi({ baseUrl, token }: ApiOptions) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path })
     }),
     legacySongs: () => request<LegacySong[]>('/projects/legacy'),
-    /** 이전 보관함 곡을 directory에 .booth로 꺼낸다(원곡 사본을 옆에 두고 최근 목록에 등록). 작업 중이면 409. */
     migrateSong: (songId: string, directory: string) => request<{ path: string }>('/projects/migrate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: songId, directory })
     }),
-    /** 사이드카 프로세스로 폴더에 시험 파일을 쓰고 지운다. 막히면 ApiError(body.code 'write_blocked', body.executable). */
     probeFolder: (directory: string) => request<{ ok: true; executable: string }>('/fs/probe', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ directory })
     }),
@@ -280,7 +257,6 @@ export function createApi({ baseUrl, token }: ApiOptions) {
       url.searchParams.set('token', token)
       return url.toString()
     },
-    // semitones: 편집기에서 곡 전체를 바꾼 최종 키(0이면 원키). 사이드카가 키별로 캐시하고 내보내기에서 다시 쓴다.
     mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide', method: MrMethod, signal?: AbortSignal, semitones = 0) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&mr_method=${method}&scaled=true${semitones ? `&semitones=${semitones}` : ''}`, { signal })),
     previewPeak: (id: string, method: MrMethod, guide: boolean, db: number, signal?: AbortSignal, semitones = 0) => request<{ reduction_db: number }>(`/songs/${encodeURIComponent(id)}/preview/peak?mr_method=${method}&guide=${guide}${guide ? `&guide_db=${db}` : ''}${semitones ? `&semitones=${semitones}` : ''}`, { signal }),
     playbackKeys: (id: string, method: MrMethod, signal?: AbortSignal) => request<{ semitones: number[] }>(`/songs/${encodeURIComponent(id)}/playback/keys?mr_method=${method}`, { signal }),

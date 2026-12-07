@@ -58,7 +58,6 @@ describe('작업 중 닫기 경고 토스트', () => {
     warn?.({ label: '만들기', onClose })
     toast.actions.find((item) => item.label === '닫기')?.onClick()
     expect(onClose).toHaveBeenCalledOnce()
-    // 버튼을 누르면 라이브러리가 닫는다(여기서는 흉내)
     toast.active = false
     warnCloseWhileRunning({ label: '가사 저장하기', onClose: vi.fn() })
     active = false

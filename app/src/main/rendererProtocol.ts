@@ -2,7 +2,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path'
 
 export const PACKAGED_RENDERER_URL = 'app://thebooth/index.html'
 
-// URL 파서의 점 경로 정규화 전에 입력을 검사한다. 파일 존재 여부는 호출자가 확인한다.
+// 외부 제약: URL 파서는 점 경로(..)를 정규화한다.
 export function rendererFilePath(requestUrl: string, rendererRoot: string): string | null {
   const match = /^app:\/\/thebooth(\/[^?#]*)?(?:[?#].*)?$/i.exec(requestUrl)
   if (!match) return null

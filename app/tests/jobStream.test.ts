@@ -268,7 +268,6 @@ describe('작업 이벤트 연결', () => {
     const first = FakeEventSource.instances[0]
     first.onopen?.()
     first.emit('status', snapshot({ kind: 'pull', status: 'running', progress: 0.2 }), '1')
-    // 정상 연결은 그대로
     restartJobStream(base, token, job)
     expect(FakeEventSource.instances).toHaveLength(1)
     first.readyState = FakeEventSource.CLOSED
@@ -284,7 +283,6 @@ describe('작업 이벤트 연결', () => {
     second.emit('status', snapshot({ kind: 'pull', status: 'running', progress: 0.6 }), '5')
     expect(getJobStreamState(base, token, job).snapshot?.progress).toBe(0.6)
     unsubscribe()
-    // 구독이 없으면 아무것도 하지 않는다
     restartJobStream(base, token, job)
     expect(FakeEventSource.instances).toHaveLength(2)
   })

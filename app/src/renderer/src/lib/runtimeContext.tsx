@@ -1,23 +1,24 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import type { RuntimeState } from '@shared/ipc'
+import { bridge } from '@/lib/bridge'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 
 const RuntimeContext = createContext<RuntimeState>({ status: 'checking', startedAt: Date.now() })
 
 export function RuntimeProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<RuntimeState>(() => ({ status: 'checking', startedAt: Date.now() }))
-  useEffect(() => {
-    let active = true
+  useAbortableEffect((signal) => {
     let receivedUpdate = false
-    const unsubscribe = window.thebooth.onRuntime((next) => {
+    const unsubscribe = bridge().onRuntime((next) => {
       receivedUpdate = true
-      if (active) setState(next)
+      if (!signal.aborted) setState(next)
     })
-    void window.thebooth.getRuntime().then((next) => {
-      if (active && !receivedUpdate) setState(next)
+    signal.addEventListener('abort', unsubscribe)
+    void bridge().getRuntime().then((next) => {
+      if (!signal.aborted && !receivedUpdate) setState(next)
     }).catch(() => {
-      if (active && !receivedUpdate) setState({ status: 'failed', message: '실행 환경 상태를 확인할 수 없습니다.', logs: [] })
+      if (!signal.aborted && !receivedUpdate) setState({ status: 'failed', message: '실행 환경 상태를 확인할 수 없습니다.', logs: [] })
     })
-    return () => { active = false; unsubscribe() }
   }, [])
   return <RuntimeContext.Provider value={state}>{children}</RuntimeContext.Provider>
 }

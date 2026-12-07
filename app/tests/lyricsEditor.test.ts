@@ -27,7 +27,6 @@ describe('가사 편집 단계', () => {
     expect(initialChoices(parsed, { text: '', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [10] }] })[0]).toEqual({ selected: [2] })
   })
   it('예전 저장 형식(버전 1, 블록별 ruby 배열)을 그대로 읽는다', () => {
-    // 확정 여부는 예전에도 저장하지 않았다 — 블록별 고른 경계만 있으므로 읽기 형식은 바뀌지 않는다
     const legacy = { version: 1, text: '星ほしが\n호시가', language: 'ja', ruby: true, format: 'three_line' as const, blocks: [{ ruby: [3] }] }
     expect(initialChoices(parsed, legacy)).toEqual([{ selected: [3] }])
     expect(saveBody(legacy.text, legacy.language, initialChoices(parsed, legacy), legacy.ruby, legacy.format)).toEqual({ text: legacy.text, language: 'ja', ruby: true, format: 'three_line', blocks: [{ ruby: [3] }] })

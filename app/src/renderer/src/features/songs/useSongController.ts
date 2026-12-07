@@ -1,12 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useJob } from '@/hooks/useJob'
-import { ApiError, errorMessage, type Api, type ExportSettings, type Song, type Variant } from '@/lib/api'
-import { isTerminal } from '@/lib/jobEvents'
+import { useLatestRef } from '@/hooks/useLatestRef'
+import { ApiError, errorMessage, type Api, type ExportSettings, type JobSnapshot, type Song, type Variant } from '@/lib/api'
+import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
+import { timeout } from '@/lib/scheduler'
 import { currentJobId } from './songLogic'
 
-// 목록과 편집기가 같은 조회 순번과 작업 추적 규칙을 사용한다.
-export function useSongController(api: Api, id: string) {
-  const [song, setSongState] = useState<Song | null>(null)
+function snapshotOf(jobId: string | null, state: JobEventsState, lastJob: JobSnapshot | null | undefined, lastProxyJob: JobSnapshot | null | undefined): JobSnapshot | null {
+  const streamed = state.snapshot?.id === jobId ? state.snapshot : null
+  const last = lastJob?.id === jobId ? lastJob : lastProxyJob?.id === jobId ? lastProxyJob : null
+  return last && isTerminal(last.status) ? last : streamed ?? last
+}
+
+export function useSongController(api: Api, id: string, onSong?: (song: Song | null) => void) {
+  const [song, setSongValue] = useState<Song | null>(null)
+  const notify = useLatestRef(onSong)
+  const live = useRef(false)
+  const songRef = useRef<Song | null>(null)
+  const current = useCallback(() => songRef.current, [])
+  const setSongState = useCallback((value: Song | null) => {
+    songRef.current = value
+    setSongValue(value)
+    if (live.current) notify.current?.(value)
+  }, [notify])
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [requested, setRequested] = useState<string | null>(null)
@@ -15,47 +32,43 @@ export function useSongController(api: Api, id: string) {
   const revision = useRef(0)
   const completed = useRef(new Set<string>())
   const inFlight = useRef(false)
-  const setSong = useCallback((value: Song) => { revision.current += 1; setSongState(value) }, [])
-  const refresh = useCallback(async () => {
+  const setSong = useCallback((value: Song) => { revision.current += 1; setSongState(value) }, [setSongState])
+  const refresh = useCallback((): Promise<Song | null> => {
     const sequence = ++revision.current
-    try {
-      const value = await api.getSong(id)
+    return api.getSong(id).then((value) => {
       if (sequence !== revision.current) return null
       setSongState(value); setError(null)
       setRequested((current) => current && (value.job?.job_id === current || value.last_job?.id === current || value.last_proxy_job?.id === current) ? null : current)
       return value
-    } catch (reason) {
+    }).catch((reason: unknown) => {
       if (sequence === revision.current) {
         if (reason instanceof ApiError && (reason.status === 404 || reason.status === 400)) setSongState(null)
         setError(errorMessage(reason, '곡을 불러오지 못했습니다.'))
       }
       return null
-    }
-  }, [api, id])
-  useEffect(() => {
-    // 외부 API 조회이며 상태 변경은 응답이 도착한 뒤에만 일어난다.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    })
+  }, [api, id, setSongState])
+  useAbortableEffect((signal) => {
+    live.current = true
     void refresh()
-    return () => { revision.current += 1 }
+    signal.addEventListener('abort', () => { live.current = false; revision.current += 1 })
   }, [refresh])
   const jobId = song ? currentJobId(song, requested) : requested
-  const job = useJob(jobId)
-  const streamed = job.snapshot?.id === jobId ? job.snapshot : null
-  const last = song?.last_job?.id === jobId ? song.last_job : song?.last_proxy_job?.id === jobId ? song.last_proxy_job : null
-  const snapshot = last && isTerminal(last.status) ? last : streamed ?? last
-  useEffect(() => {
+  const lastJob = song?.last_job
+  const lastProxyJob = song?.last_proxy_job
+  const refreshWhenFinished = useCallback((state: JobEventsState) => {
+    const snapshot = snapshotOf(jobId, state, lastJob, lastProxyJob)
     if (!snapshot || snapshot.id !== jobId || !isTerminal(snapshot.status) || completed.current.has(snapshot.id)) return
     completed.current.add(snapshot.id)
     void refresh()
-  }, [jobId, snapshot, refresh])
+  }, [jobId, lastJob, lastProxyJob, refresh])
+  const job = useJob(jobId, refreshWhenFinished)
+  const snapshot = snapshotOf(jobId, job, lastJob, lastProxyJob)
   const activeJobId = song?.job?.job_id
-  useEffect(() => {
+  useAbortableEffect((signal) => {
     if (!activeJobId) return
-    let active = true
-    let timer: number
-    const poll = async () => { await refresh(); if (active) timer = window.setTimeout(() => void poll(), 5000) }
-    timer = window.setTimeout(() => void poll(), 5000)
-    return () => { active = false; window.clearTimeout(timer) }
+    const poll = () => timeout(() => void refresh().then(poll), 5000, signal)
+    poll()
   }, [activeJobId, refresh])
   const update = useCallback(async (body: Parameters<Api['updateSong']>[1]) => {
     setError(null)
@@ -86,5 +99,5 @@ export function useSongController(api: Api, id: string) {
     try { await api.cancelJob(jobId) }
     catch (reason) { setError(errorMessage(reason, '취소를 요청하지 못했습니다.')) }
   }, [api, jobId])
-  return { song, setSong, error, setError, pending, jobId, job: { ...job, snapshot }, snapshot, jobKind: snapshot?.kind ?? song?.job?.kind ?? requestedKind, variants: variants ?? song?.export_defaults?.variants ?? [], refresh, update, start, startProxy, cancel }
+  return { song, current, setSong, error, setError, pending, jobId, job: { ...job, snapshot }, snapshot, jobKind: snapshot?.kind ?? song?.job?.kind ?? requestedKind, variants: variants ?? song?.export_defaults?.variants ?? [], refresh, update, start, startProxy, cancel }
 }

@@ -11,6 +11,9 @@ describe('.booth 파일 이름', () => {
     expect(sanitizeFileName('  노래 - 가수.. ')).toBe('노래 - 가수')
     expect(sanitizeFileName('줄\n바꿈')).toBe('줄_바꿈')
   })
+  it('제어 문자 U+0000–U+001F만 _로 바꾼다', () => {
+    expect(sanitizeFileName('a\u0000b\u001fc d\u007fe')).toBe('a_b_c d\u007fe')
+  })
   it('빈 이름은 "제목 없음"이 된다', () => {
     expect(sanitizeFileName('')).toBe('제목 없음')
     expect(sanitizeFileName(' . ')).toBe('제목 없음')
@@ -154,7 +157,6 @@ describe('파일 메뉴', () => {
       items.flatMap((item) => [item, ...roleItems(Array.isArray(item.submenu) ? item.submenu : [])]).filter((item) => item.role)
     const unlabeled = roleItems(template).filter((item) => !item.label || !/[가-힣]/.test(item.label))
     expect(unlabeled).toEqual([])
-    // 역할 메뉴(editMenu·windowMenu·appMenu)는 Electron이 영어 하위 항목을 채우므로 쓰지 않는다.
     expect(roleItems(template).some((item) => item.role === 'editMenu' || item.role === 'windowMenu' || item.role === 'appMenu')).toBe(false)
   })
 })

@@ -3,10 +3,10 @@ import { useChoice } from '@/components/useChoice'
 import { SOURCE_EXTENSIONS } from '@/features/songs/songSetup'
 import { ApiError, errorMessage, type Api, type OpenProjectOptions } from '@/lib/api'
 import { addRecentProject } from '@/lib/projectFile'
+import { bridge } from '@/lib/bridge'
 
 type ConflictChoice = NonNullable<OpenProjectOptions['on_conflict']>
 
-/** /projects/open 409 응답 본문을 읽는다. */
 export function openConflict(error: unknown): { kind: 'workspace_dirty'; otherSource: boolean } | { kind: 'source_missing'; name: string } | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null
   const body = error.body
@@ -20,24 +20,20 @@ export function openConflict(error: unknown): { kind: 'workspace_dirty'; otherSo
   return null
 }
 
-/**
- * .booth 열기 흐름. 저장 안 한 작업 공간 충돌이면 앱 안 확인 창으로 고르게 하고,
- * 원곡을 찾지 못하면 다시 연결할 파일을 고르게 한 뒤 다시 요청한다. 성공하면 onOpened(곡 id)와 Dock·점프 목록 등록.
- */
 export function useProjectOpen(api: Api | null, onOpened: (songId: string) => void) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
   const { choose: chooseConflict, dialog: conflictDialog } = useChoice<ConflictChoice>()
   const { choose: chooseRelink, dialog: relinkDialog } = useChoice<'pick'>()
-  const open = useCallback(async (path: string): Promise<void> => {
-    if (!api || busy.current) return
+  const open = useCallback(async (path: string, target: Api | null = api): Promise<void> => {
+    if (!target || busy.current) return
     busy.current = true; setPending(true); setError(null)
     const options: OpenProjectOptions = {}
     try {
       for (;;) {
         try {
-          const result = await api.openProject(path, options)
+          const result = await target.openProject(path, options)
           void addRecentProject(path).catch((reason: unknown) => console.error('[project] 최근 항목 등록 실패', reason))
           onOpened(result.song.id)
           return
@@ -61,12 +57,11 @@ export function useProjectOpen(api: Api | null, onOpened: (songId: string) => vo
               options: [{ value: 'pick', label: '원곡 파일 고르기', primary: true }]
             })
             if (!picked) return
-            const source = await window.thebooth.openFile({ title: '원곡 파일 다시 연결', filters: [{ name: '오디오·영상 파일', extensions: SOURCE_EXTENSIONS }] })
+            const source = await bridge().openFile({ title: '원곡 파일 다시 연결', filters: [{ name: '오디오·영상 파일', extensions: SOURCE_EXTENSIONS }] })
             if (!source) return
             options.relink = source
             continue
           }
-          // 다시 연결한 파일이 프로젝트의 원곡과 다르면 사이드카가 400과 안내 문구를 돌려준다.
           setError(errorMessage(reason, '프로젝트를 열지 못했습니다.'))
           return
         }
@@ -77,5 +72,5 @@ export function useProjectOpen(api: Api | null, onOpened: (songId: string) => vo
       busy.current = false; setPending(false)
     }
   }, [api, onOpened, chooseConflict, chooseRelink])
-  return { open, pending, error, clearError: () => setError(null), dialogs: <>{conflictDialog}{relinkDialog}</> }
+  return { open, pending, busy: () => busy.current, error, clearError: () => setError(null), dialogs: <>{conflictDialog}{relinkDialog}</> }
 }

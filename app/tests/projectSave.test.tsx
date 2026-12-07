@@ -174,7 +174,6 @@ describe('저장 위치의 폴더', () => {
     expect(projectFolderOf('/노래.booth')).toBe('/')
     expect(projectFolderOf('C:\\노래.booth')).toBe('C:\\')
     expect(projectFolderOf('D:/노래.booth')).toBe('D:/')
-    // 구분자가 없으면 폴더를 알 수 없다(마지막 글자를 잘라 낸 값을 돌려주지 않는다)
     expect(projectFolderOf('노래.booth')).toBe('')
   })
 })

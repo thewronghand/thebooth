@@ -42,7 +42,6 @@ describe('실행 환경 구성 실패·취소 뒤 다시 고르기', () => {
     await mount({ status: 'failed', message: '실패', logs: [] })
     expect(select()?.props.value).toBe('')
     expect(select()?.props.placeholder).toBe('지난 선택 그대로')
-    // 보이는 라벨이 셀렉트와 연결된다
     const label = findElement(harness!.tree, (item) => item.type === 'label')
     expect(select()?.props.id).toBeTruthy()
     expect(label?.props.htmlFor).toBe(select()?.props.id)
