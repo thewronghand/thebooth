@@ -1,5 +1,6 @@
 import type { PrepareFolderResult, ProjectWindowState, WindowLayout } from '@shared/ipc'
 import { bridge } from '@/lib/bridge'
+import { fitBeforeLayout } from '@/lib/windowFit'
 
 export function chooseProjectToOpen(): Promise<string | null> {
   return bridge().openProjectDialog()
@@ -59,5 +60,5 @@ export function syncMigrating(running: boolean): Promise<void> {
 }
 
 export function syncWindowLayout(layout: WindowLayout): Promise<void> {
-  return bridge().setWindowLayout(layout)
+  return Promise.all([fitBeforeLayout(layout), bridge().setWindowLayout(layout)]).then(() => undefined)
 }

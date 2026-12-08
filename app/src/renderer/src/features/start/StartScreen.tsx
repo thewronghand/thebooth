@@ -2,6 +2,7 @@ import { Button } from '@thewrong/ui'
 import { FileAudio, FolderOpen, Plus } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { AppIcon } from '@/components/AppIcon'
+import { WindowFit } from '@/components/WindowFit'
 import { IconAction } from '@/features/songs/IconAction'
 import { errorMessage, type Api, type RecentProject } from '@/lib/api'
 import { useModels } from '@/lib/modelsContext'
@@ -90,7 +91,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
   }
   const gate = gateOf(folders)
   if (folders === undefined) return <p className="p-8 text-sm text-slate-500" role="status">설정을 불러오는 중…</p>
-  if (folders && gate === 'setup') return <div className="h-full overflow-y-auto"><div className="mx-auto max-w-xl px-8 py-10"><FolderSetup api={api} state={folders} onSaved={setFolders} /></div></div>
+  if (folders && gate === 'setup') return <div className="h-full overflow-y-auto"><WindowFit layout="folders"><FolderSetup api={api} state={folders} onSaved={setFolders} /></WindowFit></div>
   return <div className="flex h-full">
     <aside className="flex w-56 shrink-0 flex-col gap-6 border-r border-slate-200 bg-slate-50 px-5 py-6" aria-label="시작하기">
       <div className="flex items-center gap-3">

@@ -1,4 +1,4 @@
-import { WINDOW_LAYOUTS, type WindowLayout } from '@shared/ipc'
+import { isFittedLayout, WINDOW_LAYOUTS, type FittedLayout, type WindowLayout } from '@shared/ipc'
 
 export interface Rect {
   x: number
@@ -18,12 +18,14 @@ interface LayoutSpec {
 }
 
 export const LAYOUT_SPECS: Record<ShownLayout, LayoutSpec> = {
-  setup: { width: 460, height: 560, minWidth: 460, minHeight: 560, resizable: false },
+  setup: { width: 460, height: 560, minWidth: 460, minHeight: 200, resizable: false },
+  folders: { width: 460, height: 420, minWidth: 460, minHeight: 200, resizable: false },
   start: { width: 880, height: 580, minWidth: 720, minHeight: 480, resizable: true },
   editor: { width: 1280, height: 820, minWidth: 720, minHeight: 520, resizable: true }
 }
 
 export const SPLASH_SIZE = { width: 660, height: 460 }
+export const FITTED_MAX_HEIGHT = 760
 
 export function isWindowLayout(value: unknown): value is WindowLayout {
   return (WINDOW_LAYOUTS as readonly unknown[]).includes(value)
@@ -53,6 +55,7 @@ export function fitsIn(bounds: Rect, workArea: Rect): boolean {
 
 export interface LayoutTarget {
   getBounds(): Rect
+  getContentBounds(): Rect
   getNormalBounds(): Rect
   isVisible(): boolean
   isMaximized(): boolean
@@ -73,6 +76,7 @@ export class WindowLayoutController {
   private current: ShownLayout | null = null
   private editorBounds: { bounds: Rect; maximized: boolean } | null = null
   private waitingFullScreen: WindowLayout | null = null
+  private readonly contentHeights: Partial<Record<FittedLayout, number>> = {}
 
   constructor(
     private readonly target: LayoutTarget,
@@ -107,7 +111,8 @@ export class WindowLayoutController {
     const anchor = this.target.getBounds()
     const workArea = this.workAreaOf(anchor)
     const saved = layout === 'editor' ? this.editorBounds : null
-    const bounds = saved && fitsIn(saved.bounds, workArea) ? saved.bounds : centeredBounds(spec, workArea, visible ? anchor : undefined)
+    const size = { width: spec.width, height: this.heightFor(layout, workArea) }
+    const bounds = saved && fitsIn(saved.bounds, workArea) ? saved.bounds : centeredBounds(size, workArea, visible ? anchor : undefined)
     this.target.setMinimumSize(Math.min(spec.minWidth, workArea.width), Math.min(spec.minHeight, workArea.height))
     this.target.setResizable(spec.resizable)
     this.target.setMaximizable(spec.resizable)
@@ -116,6 +121,25 @@ export class WindowLayoutController {
     if (saved?.maximized) this.target.maximize()
     this.current = layout
     if (!visible) this.reveal()
+  }
+
+  fit(layout: FittedLayout, contentHeight: number): void {
+    this.contentHeights[layout] = contentHeight
+    if (layout !== this.current || this.waitingFullScreen !== null) return
+    const bounds = this.target.getBounds()
+    const workArea = this.workAreaOf(bounds)
+    const height = this.heightFor(layout, workArea)
+    if (height === bounds.height) return
+    const y = clamp(bounds.y, workArea.y, workArea.y + workArea.height - height)
+    this.target.setBounds({ ...bounds, y, height }, this.target.isVisible())
+  }
+
+  private heightFor(layout: ShownLayout, workArea: Rect): number {
+    const spec = LAYOUT_SPECS[layout]
+    const content = isFittedLayout(layout) ? this.contentHeights[layout] : undefined
+    if (content === undefined) return spec.height
+    const frame = this.target.getBounds().height - this.target.getContentBounds().height
+    return clamp(Math.ceil(content) + frame, spec.minHeight, Math.min(FITTED_MAX_HEIGHT, workArea.height))
   }
 
   reveal(): void {

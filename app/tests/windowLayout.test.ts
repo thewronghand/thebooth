@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
-import { centeredBounds, isWindowLayout, WindowLayoutController, type LayoutTarget, type Rect } from '@main/windowLayout'
+import { centeredBounds, FITTED_MAX_HEIGHT, isWindowLayout, WindowLayoutController, type LayoutTarget, type Rect } from '@main/windowLayout'
 
 const WORK_AREA: Rect = { x: 0, y: 25, width: 1440, height: 875 }
+const TITLE_BAR = 28
 
 function fakeTarget(options: { fullScreen?: boolean } = {}) {
   let fullScreenListener: (() => void) | null = null
   const state = { bounds: { x: 490, y: 195, width: 460, height: 560 } as Rect, visible: false, maximized: false, fullScreen: options.fullScreen ?? false }
   const target: LayoutTarget & { leaveFullScreen: () => void } = {
     getBounds: () => state.bounds,
+    getContentBounds: () => ({ ...state.bounds, y: state.bounds.y + TITLE_BAR, height: state.bounds.height - TITLE_BAR }),
     getNormalBounds: () => state.bounds,
     isVisible: () => state.visible,
     isMaximized: () => state.maximized,
@@ -35,7 +37,7 @@ describe('창 배치 계산', () => {
   })
 
   it('알려진 배치 이름만 받는다', () => {
-    expect(['splash', 'setup', 'start', 'editor'].every(isWindowLayout)).toBe(true)
+    expect(['splash', 'setup', 'folders', 'start', 'editor'].every(isWindowLayout)).toBe(true)
     expect(isWindowLayout('full')).toBe(false)
     expect(isWindowLayout(1)).toBe(false)
   })
@@ -106,6 +108,59 @@ describe('창 배치 전환', () => {
     controller.apply('splash')
     target.leaveFullScreen()
     expect(controller.layout()).toBe('editor')
+    expect(state.bounds).toMatchObject({ width: 1280, height: 820 })
+  })
+})
+
+describe('작은 창 높이를 내용에 맞추기', () => {
+  it('띄우기 전에 받은 내용 높이로 제목 표시줄까지 더한 높이의 창을 가운데에 띄운다', () => {
+    const { target, state } = fakeTarget()
+    const controller = new WindowLayoutController(target, () => WORK_AREA, () => {})
+    controller.apply('splash')
+    controller.fit('folders', 331.4)
+    expect(target.setBounds).not.toHaveBeenCalled()
+    controller.apply('folders')
+    expect(state.bounds).toEqual(centeredBounds({ width: 460, height: 332 + TITLE_BAR }, WORK_AREA))
+    expect(target.setResizable).toHaveBeenLastCalledWith(false)
+    expect(target.show).toHaveBeenCalledOnce()
+  })
+
+  it('보이는 동안 내용 높이가 바뀌면 위쪽을 그대로 두고 높이만 바꾸며, 같은 높이면 건드리지 않는다', () => {
+    const { target, state } = fakeTarget()
+    const controller = new WindowLayoutController(target, () => WORK_AREA, () => {})
+    controller.apply('setup')
+    const top = state.bounds.y
+    controller.fit('setup', 300)
+    expect(state.bounds).toMatchObject({ y: top, width: 460, height: 300 + TITLE_BAR })
+    expect(target.setBounds).toHaveBeenLastCalledWith(state.bounds, true)
+    controller.fit('setup', 452)
+    expect(state.bounds).toMatchObject({ y: top, height: 452 + TITLE_BAR })
+    const calls = vi.mocked(target.setBounds).mock.calls.length
+    controller.fit('setup', 452)
+    expect(target.setBounds).toHaveBeenCalledTimes(calls)
+  })
+
+  it('내용이 아주 짧거나 길면 최소·최대 높이에서 멈추고, 늘어난 창이 작업 영역 아래로 나가면 위로 올린다', () => {
+    const { target, state } = fakeTarget()
+    const controller = new WindowLayoutController(target, () => WORK_AREA, () => {})
+    controller.apply('setup')
+    controller.fit('setup', 40)
+    expect(state.bounds.height).toBe(200)
+    state.bounds = { ...state.bounds, y: 600 }
+    controller.fit('setup', 5000)
+    expect(state.bounds.height).toBe(FITTED_MAX_HEIGHT)
+    expect(state.bounds.y + state.bounds.height).toBe(WORK_AREA.y + WORK_AREA.height)
+  })
+
+  it('다른 배치가 보이는 동안 받은 높이는 기억만 하고, 그 배치로 돌아올 때 쓴다', () => {
+    const { target, state } = fakeTarget()
+    const controller = new WindowLayoutController(target, () => WORK_AREA, () => {})
+    controller.apply('start')
+    controller.fit('setup', 400)
+    expect(state.bounds).toMatchObject({ width: 880, height: 580 })
+    controller.apply('setup')
+    expect(state.bounds).toMatchObject({ width: 460, height: 400 + TITLE_BAR })
+    controller.apply('editor')
     expect(state.bounds).toMatchObject({ width: 1280, height: 820 })
   })
 })

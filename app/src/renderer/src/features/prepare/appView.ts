@@ -22,14 +22,17 @@ export function appScreen(runtime: RuntimeState, sidecar: SidecarState, projectO
 }
 
 export interface LayoutContext {
-  folderLoading: boolean
+  folderGate: 'loading' | 'setup' | false
   revealed: boolean
   settingsOpen: boolean
 }
 
-export function windowLayoutOf(screen: AppScreen, runtime: RuntimeState, sidecar: SidecarState, { folderLoading, revealed, settingsOpen }: LayoutContext): WindowLayout {
+export function windowLayoutOf(screen: AppScreen, runtime: RuntimeState, sidecar: SidecarState, { folderGate, revealed, settingsOpen }: LayoutContext): WindowLayout {
   if (screen === 'editor') return 'editor'
-  if (screen === 'start') return folderLoading && !revealed ? 'splash' : 'start'
+  if (screen === 'start') {
+    if (folderGate === 'loading') return revealed ? 'start' : 'splash'
+    return folderGate === 'setup' ? 'folders' : 'start'
+  }
   if (settingsOpen) return 'start'
   if (runtime.status === 'checking' || (runtime.status === 'ready' && sidecar.status === 'starting')) return 'splash'
   return 'setup'
