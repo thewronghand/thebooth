@@ -9,6 +9,7 @@ interface Props {
   danger?: boolean
   primary?: boolean
   quiet?: boolean
+  inverse?: boolean
   compact?: boolean
   disabled?: boolean
   reason?: string | null
@@ -20,7 +21,7 @@ interface Props {
 
 const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, settings: Settings, rebuild: Wrench, save: Save, reset: RotateCcw, undo: Undo2, redo: Redo2, back: ArrowLeft, open: FolderOpen } as const
 
-export function IconAction({ label, ariaLabel, icon, danger = false, primary = false, quiet = false, compact = false, disabled, reason, description, keyshortcuts, stopRowPropagation = false, onClick }: Props) {
+export function IconAction({ label, ariaLabel, icon, danger = false, primary = false, quiet = false, inverse = false, compact = false, disabled, reason, description, keyshortcuts, stopRowPropagation = false, onClick }: Props) {
   const describedBy = useId()
   const Icon = ICONS[icon]
   const detail = reason ?? description
@@ -28,5 +29,5 @@ export function IconAction({ label, ariaLabel, icon, danger = false, primary = f
   const explained = Boolean(disabled && reason)
   const described = !explained && Boolean(description)
   const name = ariaLabel ?? label
-  return <><Tooltip content={tip}><span className="inline-flex" tabIndex={explained ? 0 : undefined} role={explained ? 'button' : undefined} aria-label={explained ? name : undefined} aria-disabled={explained ? true : undefined} aria-describedby={explained ? describedBy : undefined} onClick={stopRowPropagation ? (event) => event.stopPropagation() : undefined} onKeyDown={stopRowPropagation ? (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } : undefined}><Button type="button" size={compact ? 'mini' : 'small'} variant={danger ? 'danger' : primary ? 'primary' : 'secondary'} appearance={compact || quiet ? 'transparent' : primary ? 'filled' : 'outlined'} disabled={disabled} aria-label={explained ? undefined : name} aria-hidden={explained ? true : undefined} aria-describedby={described ? describedBy : undefined} aria-keyshortcuts={keyshortcuts} onClick={onClick}><Icon size={16} aria-hidden="true" /></Button></span></Tooltip>{(explained || described) && <span id={describedBy} hidden>{explained ? reason : description}</span>}</>
+  return <><Tooltip content={tip}><span className="inline-flex" tabIndex={explained ? 0 : undefined} role={explained ? 'button' : undefined} aria-label={explained ? name : undefined} aria-disabled={explained ? true : undefined} aria-describedby={explained ? describedBy : undefined} onClick={stopRowPropagation ? (event) => event.stopPropagation() : undefined} onKeyDown={stopRowPropagation ? (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } : undefined}><Button type="button" size={compact ? 'mini' : 'small'} variant={danger ? 'danger' : primary ? 'primary' : 'secondary'} appearance={compact || quiet ? 'transparent' : primary ? 'filled' : 'outlined'} disabled={disabled} aria-label={explained ? undefined : name} aria-hidden={explained ? true : undefined} aria-describedby={described ? describedBy : undefined} aria-keyshortcuts={keyshortcuts} className={inverse ? 'text-white hover:bg-white/15 active:bg-white/25 focus-visible:ring-white' : undefined} onClick={onClick}><Icon size={16} aria-hidden="true" /></Button></span></Tooltip>{(explained || described) && <span id={describedBy} hidden>{explained ? reason : description}</span>}</>
 }

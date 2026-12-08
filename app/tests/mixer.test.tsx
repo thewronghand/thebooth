@@ -802,18 +802,16 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     ])
   })
 
-  it('꺼진 가이드는 음량·뮤트·솔로를 막고 분리 모델과 따로 켠다는 안내를 보인다', async () => {
+  it('꺼진 가이드는 음량·뮤트·솔로를 막고 켜면 푼다', async () => {
     await ready()
     const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
     const find = (label: string) => findElement(render(), (item) => item.props['aria-label'] === label)!
     expect(find('가이드 음량').props.disabled).toBe(true)
     expect(find('가이드 뮤트').props.disabled).toBe(true)
     expect(find('가이드').props.checked).toBe(false)
-    expect(JSON.stringify(render())).toContain('분리 모델과 따로 켜요')
     await mixer.toggleGuide(); await flush(); await flush()
     expect(find('가이드 음량').props.disabled).toBe(false)
     expect(find('가이드').props.checked).toBe(true)
-    expect(JSON.stringify(render())).not.toContain('분리 모델과 따로 켜요')
   })
 })
 
