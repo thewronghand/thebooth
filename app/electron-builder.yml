@@ -32,11 +32,22 @@ mac:
       arch: [arm64]
   identity: null
   hardenedRuntime: false
+  fileAssociations:
+    - ext: booth
+      name: thebooth 프로젝트
+      role: Editor
+      rank: Owner
+      icon: booth-file
   extraResources:
     - from: build/uv/macos-arm64/uv
       to: uv/uv
 win:
   icon: build/icon.ico
+  fileAssociations:
+    - ext: booth
+      name: thebooth.project
+      description: thebooth 프로젝트
+      icon: booth-file
   target:
     - target: nsis
       arch: [x64]
