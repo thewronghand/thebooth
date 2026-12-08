@@ -110,8 +110,9 @@ async function run() {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(lyricInput, '저장 전 가사')
   lyricInput.dispatchEvent(new Event('input', { bubbles: true }))
   await waitFor(() => !button('만들기').disabled)
-  button('만들기').click(); await waitFor(() => Boolean([...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === '환경 설정')))
-  button('환경 설정').click(); await waitFor(() => !document.querySelector('[role="dialog"]'))
+  const dialogSettings = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((item) => item.textContent?.trim() === '환경 설정')
+  button('만들기').click(); await waitFor(() => Boolean(dialogSettings()))
+  dialogSettings()!.click(); await waitFor(() => !document.querySelector('[role="dialog"]'))
   button('준비에서 돌아가기').click(); await waitFor(() => Boolean(document.querySelector('[role="dialog"] #lyrics-text')))
   const restoredLyrics = document.querySelector<HTMLTextAreaElement>('[role="dialog"] #lyrics-text')
   const keptLyrics = restoredLyrics === lyricInput && restoredLyrics.value === '저장 전 가사' && reads === 1

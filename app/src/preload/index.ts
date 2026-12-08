@@ -46,7 +46,8 @@ const api: TheboothApi = {
     ipcRenderer.on('project:command', listener)
     return () => ipcRenderer.removeListener('project:command', listener)
   },
-  projectReady: () => ipcRenderer.invoke('project:ready')
+  projectReady: () => ipcRenderer.invoke('project:ready'),
+  setWindowLayout: (layout) => ipcRenderer.invoke('window:layout', layout)
 }
 
 contextBridge.exposeInMainWorld('thebooth', api)

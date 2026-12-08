@@ -29,6 +29,7 @@ let command: ((value: ProjectCommand) => void) | undefined
 const bridge = {
   onProjectCommand: vi.fn((callback: (value: ProjectCommand) => void) => { command = callback; return () => {} }),
   projectReady: vi.fn(async () => {}),
+  setWindowLayout: vi.fn(async () => {}),
   openProjectDialog: vi.fn(async (): Promise<string | null> => '/docs/노래.booth'),
   addRecentProject: vi.fn(async () => {}),
   openFile: vi.fn(async (): Promise<string | null> => '/music/원곡.wav'),
@@ -482,8 +483,11 @@ describe('환경 설정 진입', () => {
   const header = () => findElement(harness!.tree, (item) => item.type === 'header')!
   const prepareButton = () => findElement(header(), (item) => item.type === IconAction && item.props.label === '환경 설정')
   const settings = () => findElement(harness!.tree, (item) => item.type === SettingsModal)!
-  it('헤더는 앱 아이콘·thebooth 제목·회색 부제와 톱니바퀴 버튼이고, 예전 머리글 문구는 없다', async () => {
+  it('시작 화면에는 앱 머리글이 없고(시작 화면이 자기 사이드바를 그린다), 편집 화면 헤더는 앱 아이콘·thebooth 제목·회색 부제와 톱니바퀴 버튼이며 예전 머리글 문구는 없다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
     await mount()
+    expect(findElement(harness!.tree, (item) => item.type === 'header')).toBeUndefined()
+    command!({ type: 'new' }); await settle()
     const html = JSON.stringify(header(), (key, value: unknown) => key === '_owner' || key === '_store' ? undefined : typeof value === 'function' ? (value as { name?: string }).name : value)
     expect(findElement(header(), (item) => item.type === AppIcon)).toBeDefined()
     expect(findElement(header(), (item) => item.type === 'h1')?.props.children).toBe('thebooth')
@@ -1092,7 +1096,7 @@ describe('T4: 이전 곡 옮기기·입력란 반영 대기', () => {
     expect(bridge.openProjectDialog).not.toHaveBeenCalled()
     ;(findElement(harness!.tree, (item) => item.type === 'main')!.props.onDrop as (event: object) => void)({ preventDefault: () => {}, dataTransfer: { files: [{ name: '곡.wav' }] } }); await settle()
     expect(mocks.api.addSong).not.toHaveBeenCalled()
-    ;(findElement(findElement(harness!.tree, (item) => item.type === 'header')!, (item) => item.props.label === '환경 설정')!.props.onClick as () => void)(); await settle()
+    ;(start().props.onPrepare as () => void)(); await settle()
     expect(findElement(harness!.tree, (item) => item.type === StartScreen)).toBeDefined()
     expect(notice.mock.calls.filter((call) => call[0] === MIGRATING)).toHaveLength(5)
     command!({ type: 'open-path', path: '/finder/a.booth' }); await settle()
@@ -1181,5 +1185,16 @@ describe('처리 엔진 상태: 오류일 때만 알린다', () => {
     await render()
     expect((harness!.tree as Element).props.role).toBe('alert')
     expect(findElement(harness!.tree, (item) => item.props.children === '다시 시작')).toBeDefined()
+  })
+})
+
+describe('창 배치 알리기', () => {
+  it('폴더 설정을 읽는 동안은 스플래시, 시작 화면, 프로젝트를 열면 편집 창, 닫으면 곧바로 시작 화면 크기를 알린다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
+    await mount()
+    command!({ type: 'new' }); await settle()
+    expect(editorId()).toBe('empty')
+    command!({ type: 'close' }); await settle()
+    expect(bridge.setWindowLayout.mock.calls.map(([layout]) => layout)).toEqual(['splash', 'start', 'editor', 'start'])
   })
 })

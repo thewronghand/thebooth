@@ -50,6 +50,9 @@ export interface ProjectWindowState {
   unsaved?: boolean
 }
 
+export const WINDOW_LAYOUTS = ['splash', 'setup', 'start', 'editor'] as const
+export type WindowLayout = typeof WINDOW_LAYOUTS[number]
+
 export interface SaveProjectOptions {
   defaultName: string
 }
@@ -88,4 +91,5 @@ export interface TheboothApi {
   cancelClose(): Promise<void>
   onProjectCommand(callback: (command: ProjectCommand) => void): () => void
   projectReady(): Promise<void>
+  setWindowLayout(layout: WindowLayout): Promise<void>
 }

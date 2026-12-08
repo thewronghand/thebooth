@@ -123,7 +123,7 @@ describe('첫 실행 폴더 정하기', () => {
     expect(onFolderSetupChange).toHaveBeenLastCalledWith('setup')
     ;(setup!.props.onSaved as (state: FolderSettingsState) => void)({ ...unset, projectFolder: '/a', exportFolder: '/b' }); await settle()
     expect(findElement(harness.tree, (item) => item.type === FolderSetup)).toBeUndefined()
-    expect(text(harness.tree)).toContain('시작하기')
+    expect(text(harness.tree)).toContain('최근 프로젝트')
     expect(onFolderSetupChange).toHaveBeenLastCalledWith(false)
     harness.unmount()
     bridge.getFolderSettings.mockResolvedValueOnce({ ...unset, projectFolder: '/a' })
@@ -134,7 +134,7 @@ describe('첫 실행 폴더 정하기', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     harness = new HookHarness(render); await settle()
     expect(findElement(harness.tree, (item) => item.type === FolderSetup)).toBeUndefined()
-    expect(text(harness.tree)).toContain('시작하기')
+    expect(text(harness.tree)).toContain('최근 프로젝트')
     error.mockRestore()
   })
 

@@ -16,9 +16,9 @@ import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useEventListener } from '@/hooks/useEventListener'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { useUnmount } from '@/hooks/useUnmount'
-import { cancelClose, chooseProjectToOpen, closeWindow, isBoothFileName, proceedClose, syncMigrating, syncProjectWindow } from '@/lib/projectFile'
+import { cancelClose, chooseProjectToOpen, closeWindow, isBoothFileName, proceedClose, syncMigrating, syncProjectWindow, syncWindowLayout } from '@/lib/projectFile'
 import { RuntimePanel } from '@/features/prepare/RuntimePanel'
-import { appView, canRebuildRuntime } from '@/features/prepare/appView'
+import { appScreen, appView, canRebuildRuntime, windowLayoutOf } from '@/features/prepare/appView'
 import { IconAction } from '@/features/songs/IconAction'
 import { ApiError, createApi, errorMessage, type Api } from '@/lib/api'
 import { useSidecar, useSidecarSubscribe } from '@/lib/sidecarContext'
@@ -392,6 +392,37 @@ export default function App() {
   }
   const error = message ?? opener.error
   const editorVisible = view.showSongs && !settingsOpen
+  const screen = appScreen(runtime, sidecar, songId !== null)
+  const [revealed, setRevealed] = useState(false)
+  const layout = windowLayoutOf(screen, runtime, sidecar, { folderLoading: folderGate === 'loading', revealed, settingsOpen: settingsOpen && view.showSongs })
+  if (layout !== 'splash' && !revealed) setRevealed(true)
+  useApplyEffect(() => {
+    void syncWindowLayout(layout).catch(logRejection('창 배치 맞추기'))
+  }, [layout])
+  const settingsModal = <SettingsModal key={sessionKey} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} />
+  const errorAlert = error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>
+  if (screen === 'prepare') return <div className="flex h-screen flex-col bg-white text-slate-900">
+    {opener.dialogs}
+    {saveChoice.dialog}
+    <header className="flex shrink-0 items-center gap-4 border-b border-slate-200 px-8 py-6">
+      <AppIcon className="size-12 shrink-0" />
+      <div className="min-w-0"><h1 className="text-2xl font-bold">thebooth</h1><p className="text-sm text-slate-500">노래방 반주 만들기</p></div>
+    </header>
+    <main className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
+      {view.showRuntime && <><h2 className="text-lg font-bold">실행 환경 준비</h2><p className="mt-1 text-sm text-slate-600">처음 한 번만 필요해요. 음원을 처리할 프로그램을 이 컴퓨터에 설치합니다.</p><RuntimePanel state={runtime} /></>}
+      {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
+      {settingsModal}
+      {errorAlert}
+      {view.showSongs && !api && sidecar.status !== 'starting' && <div className="mt-6 flex flex-wrap items-center gap-3 text-sm text-slate-500"><p>{ENGINE_NOT_READY}</p><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
+    </main>
+  </div>
+  if (screen === 'start' && api) return <main className="h-screen bg-white text-slate-900" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
+    {opener.dialogs}
+    {saveChoice.dialog}
+    {settingsModal}
+    {error && <p className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-lg rounded-xl bg-amber-50 p-4 text-sm text-amber-900 shadow-lg" role="alert">{error}</p>}
+    <StartScreen api={api} busy={busy} onNew={() => void create()} onOpenDialog={() => void openDialog()} onOpenPath={(path) => void openProject(path)} onPrepare={showPrepare} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!busy) openEditor(id) }} onMigratingChange={changeMigrating} onFolderSetupChange={changeFolderGate} />
+  </main>
   return <div className="min-h-screen bg-white text-slate-900">
     {opener.dialogs}
     {saveChoice.dialog}
@@ -405,10 +436,9 @@ export default function App() {
     <main className="mx-auto min-h-[calc(100vh-8rem)] max-w-5xl px-8 py-10" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
       {view.showRuntime && <><h2 className="text-2xl font-bold">실행 환경 준비</h2><RuntimePanel state={runtime} /></>}
       {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
-      <SettingsModal key={sessionKey} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} />
-      {error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>}
+      {settingsModal}
+      {errorAlert}
       {api && songId && <div hidden={!editorVisible}><EditorContainer key={`${songId}:${editorNonce}`} api={api} id={songId} visible={editorVisible} firstMakes={firstMakes} registerLeaveGuard={registerLeaveGuard} registerProject={registerProject} onProjectStatus={changeProjectWindow} onBack={() => void leaveThen(goStart)} onPrepare={showPrepare} /></div>}
-      {view.showSongs && api && !songId && <StartScreen api={api} busy={busy} onNew={() => void create()} onOpenDialog={() => void openDialog()} onOpenPath={(path) => void openProject(path)} onPrepare={showPrepare} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!busy) openEditor(id) }} onMigratingChange={changeMigrating} onFolderSetupChange={changeFolderGate} />}
       {view.showSongs && !api && <div className="mt-8 flex flex-wrap items-center gap-3 text-sm text-slate-500"><p>{ENGINE_NOT_READY}</p><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
     </main>
   </div>

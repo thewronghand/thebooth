@@ -73,11 +73,30 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     focus = vi.fn()
     isDestroyed() { return false }
     async loadURL() {}
+    visible = false
+    bounds = { x: 0, y: 0, width: 460, height: 560 }
+    isVisible() { return this.visible }
+    show = vi.fn(() => { this.visible = true })
+    getBounds() { return this.bounds }
+    getNormalBounds() { return this.bounds }
+    isMaximized() { return false }
+    isFullScreen() { return false }
+    maximize = vi.fn()
+    unmaximize = vi.fn()
+    setFullScreen = vi.fn()
+    once = vi.fn()
+    setMinimumSize = vi.fn()
+    setResizable = vi.fn()
+    setMaximizable = vi.fn()
+    setFullScreenable = vi.fn()
+    setBounds = vi.fn((bounds: { x: number; y: number; width: number; height: number }) => { this.bounds = bounds })
   }
   const windows: FakeWindow[] = []
+  const splashListeners = new Map<string, () => void>()
+  const splash = { close: vi.fn(), focus: vi.fn(), isDestroyed: vi.fn(() => false), on: (event: string, listener: () => void) => { splashListeners.set(event, listener) } }
   vi.doMock('electron', () => ({
     app: {
-      setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : name === 'userData' ? userData : '/tmp', getAppPath: () => '/tmp/app', addRecentDocument,
+      setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : name === 'userData' ? userData : '/tmp', getAppPath: () => '/tmp/app', getVersion: () => '0.1.0', addRecentDocument,
       requestSingleInstanceLock: () => true, whenReady: () => ready, isPackaged: true,
       on: (event: string, listener: (event: QuitEvent) => void) => { listeners.set(event, listener) }, quit
     },
@@ -86,8 +105,10 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
-    dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, shell: { trashItem, openExternal }
+    dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, shell: { trashItem, openExternal },
+    screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) }
   }))
+  vi.doMock('@main/splash', () => ({ createSplash: vi.fn(() => splash) }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
   await import('@main/index')
@@ -105,7 +126,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
+  return { splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
 }
 
 afterEach(async () => {
@@ -113,6 +134,7 @@ afterEach(async () => {
   vi.doUnmock('electron')
   vi.doUnmock('@main/runtime')
   vi.doUnmock('@main/sidecar')
+  vi.doUnmock('@main/splash')
   vi.resetModules()
   vi.unstubAllEnvs()
 })
@@ -758,5 +780,51 @@ describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () =
     expect(window.close).not.toHaveBeenCalled()
     await call('window:close')
     expect(window.close).toHaveBeenCalledOnce()
+  })
+})
+
+describe('창 배치 IPC', () => {
+  it('준비 화면(splash)에서는 창을 숨겨 두고, 보일 화면이 오면 그 크기로 띄운 뒤 스플래시를 닫는다', async () => {
+    const { event, handlers, splash, window } = await createHarness()
+    const layout = handlers.get('window:layout')
+    if (!layout) throw new Error('창 배치 핸들러가 없습니다.')
+    await layout(event, 'splash')
+    expect(window.show).not.toHaveBeenCalled()
+    expect(splash.close).not.toHaveBeenCalled()
+    await layout(event, 'start')
+    expect(window.setBounds).toHaveBeenLastCalledWith({ x: 280, y: 160, width: 880, height: 580 }, false)
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(splash.close).toHaveBeenCalledOnce()
+    expect(() => layout(event, 'huge')).toThrow('창 배치가 올바르지 않습니다.')
+    expect(() => layout({ sender: {}, senderFrame: window.webContents.mainFrame }, 'editor')).toThrow('허용되지 않은 화면의 요청입니다.')
+  })
+
+  it('스플래시가 (Alt+F4 등으로) 먼저 닫히면 숨은 창을 띄운다. 종료 중에는 띄우지 않는다', async () => {
+    const { splashListeners, window } = await createHarness()
+    splashListeners.get('closed')?.()
+    expect(window.show).toHaveBeenCalledOnce()
+    const quitting = await createHarness()
+    quitting.beforeQuit({ preventDefault: vi.fn() })
+    quitting.splashListeners.get('closed')?.()
+    expect(quitting.window.show).not.toHaveBeenCalled()
+  })
+
+  it('창이 숨어 있고 스플래시도 없을 때 다시 실행하면 숨은 창을 띄운다', async () => {
+    const { listeners, splash, window } = await createHarness()
+    const secondInstance = listeners.get('second-instance') as unknown as ((event: unknown, argv: string[], cwd: string) => void) | undefined
+    if (!secondInstance) throw new Error('두 번째 인스턴스 핸들러가 없습니다.')
+    secondInstance({}, ['thebooth'], '/tmp')
+    expect(splash.focus).toHaveBeenCalledOnce()
+    expect(window.show).not.toHaveBeenCalled()
+    splash.isDestroyed.mockReturnValue(true)
+    secondInstance({}, ['thebooth'], '/tmp')
+    expect(window.show).toHaveBeenCalledOnce()
+  })
+
+  it('렌더러가 화면을 알리기 전에 읽기에 실패하면 창을 그대로 띄우고 스플래시를 닫는다', async () => {
+    const { splash, window } = await createHarness()
+    window.contentsListeners.get('did-fail-load')?.()
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(splash.close).toHaveBeenCalledOnce()
   })
 })
