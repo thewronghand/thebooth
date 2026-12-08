@@ -5,7 +5,7 @@ const MIC = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"
 
 const TAGLINE = '난이제TJ가내가원하는노래를넣어주길기다리지않겠어왜냐면내길은내힘으로찾아가는거니까'
 
-const LYRICS = ['내 길은 내 힘으로 찾아가', '오늘 밤 이 노래는 내 거야']
+const LYRICS = ['내 길은 내 힘으로', '찾아가는 거니까']
 
 function lyricLine(text: string, index: number): string {
   return `<div class="line l${index}">${text}<span>${text}</span></div>`
@@ -40,13 +40,15 @@ h1{margin:0;font-size:64px;line-height:1;font-weight:800;letter-spacing:-.045em}
 .notes{left:396px;top:268px;width:176px;height:112px;background:#fef3c7;transform:rotate(3deg)}
 .notes i{position:absolute;height:9px;border-radius:5px;background:#e11d48}
 .notes b{position:absolute;left:0;right:0;top:50%;border-top:1px dashed #fca5a5}
-.lyrics{left:214px;top:236px;width:270px;height:124px;background:#1f2a3a;transform:rotate(-2deg);padding:24px 20px;display:flex;flex-direction:column;justify-content:center;gap:12px}
+.lyrics{left:210px;top:250px;width:260px;height:116px;background:#1f2a3a;transform:rotate(-2deg);padding:22px 20px;display:flex;flex-direction:column;justify-content:center;gap:12px}
 .line{position:relative;white-space:nowrap;font-size:18px;font-weight:800;color:#fff;letter-spacing:-.01em}
 .line span{position:absolute;left:0;top:0;width:0;overflow:hidden;color:#7dd3fc}
-.l1{align-self:flex-end}
+.l1 span{left:26px}
+.l1{padding-left:26px}
 .l0 span{animation:sing0 6s linear infinite}.l1 span{animation:sing1 6s linear infinite}
 @keyframes sing0{0%{width:0}45%,100%{width:100%}}
 @keyframes sing1{0%,50%{width:0}95%,100%{width:100%}}
+@media (prefers-reduced-motion:reduce){.line span{animation:none;width:100%}}
 .dot{position:absolute;left:560px;top:300px;width:46px;height:46px;border-radius:50%;background:#e11d48;box-shadow:0 10px 22px rgba(17,24,39,.2)}
 </style></head><body>
 <div class="card">

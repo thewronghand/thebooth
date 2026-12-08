@@ -117,15 +117,15 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
           <p>아직 연 프로젝트가 없습니다. 새로 만들기로 시작해 보세요.</p>
         </div>}
         {recent && recent.length > 0 && <ul className="space-y-2">
-          {recent.map((item) => <li key={item.path} className="group relative flex items-center gap-2 overflow-hidden rounded-xl border border-slate-200 bg-white pr-3">
-            <button type="button" className={`peer flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left disabled:cursor-default ${item.exists ? '' : 'opacity-50'}`} disabled={!item.exists || busy} title={item.path} onClick={() => onOpenPath(item.path)}>
+          {recent.map((item) => <li key={item.path} className="group relative flex items-center gap-2 overflow-hidden rounded-xl border border-slate-200 bg-white pr-3 has-[button:focus-visible]:border-brand-500 has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-brand-200">
+            <button type="button" className={`peer flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left outline-none disabled:cursor-default ${item.exists ? '' : 'opacity-50'}`} disabled={!item.exists || busy} title={item.path} onClick={() => onOpenPath(item.path)}>
               <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600"><FileAudio size={18} aria-hidden="true" /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">{item.title}{item.artist ? <span className="font-normal text-slate-500"> · {item.artist}</span> : null}</span>
                 <span className="block truncate text-xs text-slate-500">{item.exists ? openedAt(item.opened_at) : '파일을 찾을 수 없습니다'} · {folderOf(item.path)}</span>
               </span>
             </button>
-            <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/60 text-sm font-semibold text-brand-800 opacity-0 backdrop-blur-[2px] transition-opacity peer-enabled:group-hover:opacity-100 peer-focus-visible:opacity-100">이 프로젝트 편집하기</span>
+            <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/60 text-sm font-semibold text-brand-800 opacity-0 backdrop-blur-[2px] transition-opacity peer-enabled:group-hover:opacity-100">이 프로젝트 편집하기</span>
             {!item.exists && <IconAction label="목록에서 빼기" icon="close" compact disabled={removing !== null} onClick={() => void remove(item.path)} />}
           </li>)}
         </ul>}

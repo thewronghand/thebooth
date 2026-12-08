@@ -73,7 +73,7 @@ export function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
         <p className="font-medium">{sidecar.status === 'failed' ? '처리 엔진에 문제가 생겼습니다.' : '처리 엔진이 예기치 않게 종료되었습니다.'}</p>
         <div className="flex shrink-0 gap-1">
           <IconAction label="다시 시작" icon="reinstall" onClick={restart} />
-          {canRebuild && <IconAction label="실행 환경 다시 구성" icon="rebuild" disabled={rebuildPending} onClick={rebuild} />}
+          {canRebuild && <IconAction label="실행 환경 다시 구성" icon="rebuild" disabled={rebuildPending} reason={rebuildPending ? '다시 구성하는 중…' : null} onClick={rebuild} />}
         </div>
       </div>
       {sidecar.status === 'failed' && <p>{sidecar.message}</p>}
