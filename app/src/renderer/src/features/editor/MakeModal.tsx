@@ -151,7 +151,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   const guards = useLatestRef({
     blocked: leaveBlocked,
     ask: confirmLeave,
-    busy: () => lyricsSubmitting.current || submitting || pending,
+    busy: () => lyricsSubmitting.current || submitting || pending || request.current,
     flush: async () => dirty ? '만들기 창에서 저장하지 않은 가사는 프로젝트 파일에 들어가지 않았어요.' : null,
     unsaved: dirty
   })

@@ -371,6 +371,7 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     pending = false; parent!.rerender(); await flush()
     click(footer('닫기')); await flush()
     expect(context.confirmDialog()?.props.isOpen).toBe(true)
+    expect(context.guards.busy()).toBe(true)
     const overlapping = context.guards.confirm(undefined, 'close'); await flush()
     expect(runningOpen()).toBe(false)
     await expect(overlapping).resolves.toEqual({ blocked: '' })

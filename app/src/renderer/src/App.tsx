@@ -213,10 +213,14 @@ export default function App() {
   }, [windowOpen, windowPath, windowTitle, windowDirty, windowUnsaved])
   const openPath = opener.open
   function openProject(path: string, target?: Api): Promise<void> { setMessage(null); return openPath(path, target).finally(() => drainRef.current()) }
+  function projectLeaveBlocked(): string | null {
+    return project.current?.saving() ? '프로젝트를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.' : null
+  }
   async function confirmProjectLeave(): Promise<LeaveDecision> {
     const handle = project.current
     if (!handle) return true
-    if (handle.saving()) return { blocked: '프로젝트를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.' }
+    const blocked = projectLeaveBlocked()
+    if (blocked !== null) return { blocked }
     const status = handle.status()
     if (!status?.dirty) return true
     const name = status.path ? projectFileName(status.path) : status.title.trim() || '제목 없음'
@@ -241,7 +245,7 @@ export default function App() {
     const previousSettings = settingsOpen
     setSettingsOpen(false)
     let decision: LeaveDecision
-    try { decision = await leaveGuards.confirm(confirmProjectLeave, reason) }
+    try { decision = await leaveGuards.confirm(confirmProjectLeave, reason, projectLeaveBlocked) }
     catch (reason) { console.error('[project] 떠나기 확인 실패', reason); decision = { blocked: LEAVE_FAILED } }
     finally { leaveRequest.current = false; setLeaving(false) }
     if (decision !== true) {

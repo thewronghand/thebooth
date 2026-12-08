@@ -883,6 +883,17 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     expect(editorId()).toBe('first')
   })
 
+  it('프로젝트를 저장하는 중이면 편집기·만들기 확인을 묻기 전에 먼저 막는다', async () => {
+    const { setSaving } = await editorWithProject(dirtySaved)
+    const ask = vi.fn(async (): Promise<LeaveDecision> => true)
+    register()({ ask })
+    setSaving(true)
+    command!({ type: 'close-request', reason: 'close' }); await settle()
+    expect(ask).not.toHaveBeenCalled()
+    expect(notice).toHaveBeenCalledWith('프로젝트를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.')
+    expect(bridge.proceedClose).not.toHaveBeenCalled()
+  })
+
   it('저장 안 한 타이밍·가사 확인을 먼저 묻고, 모두 승인한 뒤에만 프로젝트 저장을 묻는다', async () => {
     const { save } = await editorWithProject(dirtySaved)
     let answer!: (value: LeaveDecision) => void
