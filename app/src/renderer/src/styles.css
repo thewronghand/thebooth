@@ -9,20 +9,20 @@
 }
 
 @theme {
-  --color-brand-50: #f3f5f8;
-  --color-brand-100: #e4e9f0;
-  --color-brand-200: #c9d2df;
-  --color-brand-300: #a2b1c6;
-  --color-brand-400: #7286a3;
-  --color-brand-500: #526886;
-  --color-brand-600: #3d526f;
-  --color-brand-700: #32445c;
-  --color-brand-800: #2a394c;
-  --color-brand-900: #232f3f;
-  --color-brand-950: #151c26;
+  --color-brand-50: #f2f7ff;
+  --color-brand-100: #e1ecfd;
+  --color-brand-200: #c5dbfa;
+  --color-brand-300: #99bbeb;
+  --color-brand-400: #6794d2;
+  --color-brand-500: #4574b5;
+  --color-brand-600: #285695;
+  --color-brand-700: #1c467e;
+  --color-brand-800: #143766;
+  --color-brand-900: #112c52;
+  --color-brand-950: #061933;
 }
 
-/* 앱 테마(채도 낮은 남색 brand)에 맞추려고 @thewrong/ui 기본 accent(violet)를 참조하는 라이트 시맨틱 토큰만 같은 단계의 brand로 덮는다 */
+/* 앱 테마(남색 brand)에 맞추려고 @thewrong/ui 기본 accent(violet)를 참조하는 라이트 시맨틱 토큰만 같은 단계의 brand로 덮는다 */
 :root {
   --color-primary: var(--color-brand-600);
   --color-primary-hover: var(--color-brand-700);
