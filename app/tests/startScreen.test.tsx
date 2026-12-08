@@ -20,7 +20,8 @@ import { EditorScreen } from '@/features/editor/EditorScreen'
 import { MakeModal } from '@/features/editor/MakeModal'
 import { createLeaveGuards } from '@/features/editor/leaveGuards'
 import type { ProjectHandle } from '@/features/editor/projectSave'
-import { Modal } from '@thewrong/ui'
+import { Button, Modal } from '@thewrong/ui'
+import { Mic } from 'lucide-react'
 
 const legacyProps = { legacyDeferred: false, onDeferLegacy: vi.fn(), onOpenSong: vi.fn(), onMigratingChange: vi.fn() }
 const harnesses: HookHarness[] = []
@@ -79,6 +80,35 @@ it('최근 목록이 비면 안내하고 이전 버전 곡이 없으면 개수 �
   expect(text(harness.tree)).toContain('아직 연 프로젝트가 없습니다')
   expect(findElement(harness.tree, (item) => item.props.disabled !== undefined && text(item).includes('새로 만들기'))?.props.disabled).toBe(true)
   expect(findElement(harness.tree, (item) => item.props.disabled !== undefined && text(item).includes('열기…'))?.props.disabled).toBe(true)
+})
+
+it('사이드바는 테마색 배너에 흰 마이크·thebooth를 두고, 새로 만들기·열기는 테마색 없는 같은 네모 버튼(흰 바탕·회색 글자·외곽선 없음)이며, 최근 목록 행은 테두리·둥근 모서리 없이 꽉 찬다', async () => {
+  const api = { recentProjects: async () => recent, legacySongs: async () => [] } as unknown as Api
+  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, ...legacyProps }))
+  harnesses.push(harness); await harness.flush(); await harness.flush()
+  const [banner, create, open] = findElement(harness.tree, (item) => item.type === 'aside')!.props.children as Element[]
+  expect(banner.props.className).toContain('bg-brand-600')
+  expect(banner.props.className).toContain('text-white')
+  expect(findElement(banner, (item) => item.type === Mic)).toBeDefined()
+  expect(findElement(banner, (item) => item.type === 'h1')?.props.children).toBe('thebooth')
+  expect(findElement(banner, (item) => item.props.label === '환경 설정')?.props.inverse).toBe(true)
+  expect(text(create)).toContain('새로 만들기')
+  expect(text(open)).toContain('열기…')
+  for (const button of [create, open]) {
+    expect(button.type).toBe(Button)
+    expect(button.props.variant).toBe('secondary')
+    expect(button.props.appearance).toBe('outlined')
+    expect(button.props.className).toContain('border-transparent')
+    expect(button.props.className).toContain('rounded-none')
+    expect(button.props.className).toContain('w-full')
+  }
+  expect({ ...create.props, children: null, onClick: null }).toEqual({ ...open.props, children: null, onClick: null })
+  const list = findElement(harness.tree, (item) => item.type === 'ul')!
+  expect(String(list.props.className ?? '')).not.toMatch(/\bdivide-|\bspace-[xy]-|\bgap-/)
+  for (const row of items(harness.tree)) {
+    const classes = `${String(row.props.className)} ${String(findElement(row, (item) => item.type === 'button')!.props.className)}`
+    expect(classes).not.toMatch(/\b(border|rounded|divide)\b|\bborder-|\brounded-|\bm[xy]?-\d/)
+  }
 })
 
 it('사이드바 톱니바퀴는 환경 설정을 연다', async () => {

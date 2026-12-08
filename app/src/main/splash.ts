@@ -34,7 +34,7 @@ h1{margin:0;font-size:64px;line-height:1;font-weight:800;letter-spacing:-.045em}
 .sub{margin-top:14px;width:330px;font-size:13px;line-height:1.5;color:#4b5563;word-break:break-all}
 .foot{font-size:11px;color:#6b7280}
 .tile{position:absolute;border-radius:14px;box-shadow:0 12px 28px rgba(17,24,39,.22);overflow:hidden;box-sizing:border-box}
-.mic{left:416px;top:40px;width:128px;height:128px;background:#3d526f;transform:rotate(6deg);display:flex;align-items:center;justify-content:center}.mic svg{width:62px;height:62px}
+.mic{left:416px;top:40px;width:128px;height:128px;background:#285695;transform:rotate(6deg);display:flex;align-items:center;justify-content:center}.mic svg{width:62px;height:62px}
 .wave{left:470px;top:150px;width:166px;height:118px;background:#111827;transform:rotate(-4deg);display:flex;align-items:center;gap:4px;padding:0 14px}
 .wave i{flex:1;border-radius:3px;background:#facc15}
 .notes{left:396px;top:268px;width:176px;height:112px;background:#fef3c7;transform:rotate(3deg)}
