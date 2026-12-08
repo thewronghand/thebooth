@@ -148,6 +148,24 @@ it('음원 넣기 창을 닫으면 편집기 빈 상태에 음원 넣기 버튼�
   expect(setSource).toHaveBeenCalledWith('empty', '/drop/노래.mp3')
 })
 
+it('편집기가 숨겨져 있으면 음원 넣기 창도 띄우지 않는다', async () => {
+  const { content } = await mountEmpty({}, () => {}, { visible: false })
+  expect(findElement(content.tree, (item) => item.type === Modal && item.props.title === '음원 넣기')?.props.isOpen).toBe(false)
+})
+
+it('음원 넣기 창을 다시 열면 앞서 보인 오류를 지운다', async () => {
+  vi.stubGlobal('window', { thebooth: { pathForFile: (file: { name: string }) => `/drop/${file.name}` } })
+  const { content } = await mountEmpty({}, () => {})
+  const dialog = () => findElement(content.tree, (item) => item.type === Modal && item.props.title === '음원 넣기')!
+  ;(dialog().props.onClose as () => void)(); await content.flush()
+  const editorArea = findElement(content.tree, (item) => typeof item.props.onDrop === 'function')!
+  ;(editorArea.props.onDrop as (value: object) => void)({ preventDefault: vi.fn(), stopPropagation: vi.fn(), dataTransfer: { files: [{ name: 'memo.txt' }] } }); await content.flush()
+  expect(findElement(content.tree, (item) => item.props.role === 'alert')).toBeDefined()
+  ;(findElement(content.tree, (item) => typeof item.props.onClick === 'function' && text(item).includes('음원 넣기'))!.props.onClick as () => void)(); await content.flush()
+  expect(dialog().props.isOpen).toBe(true)
+  expect(findElement(content.tree, (item) => item.props.role === 'alert')).toBeUndefined()
+})
+
 it('빈 상태에 음원을 끌어다 놓으면 넣고, 지원하지 않는 파일이면 안내한다', async () => {
   const setSource = vi.fn(async () => empty)
   vi.stubGlobal('window', { thebooth: { pathForFile: (file: { name: string }) => `/drop/${file.name}` } })

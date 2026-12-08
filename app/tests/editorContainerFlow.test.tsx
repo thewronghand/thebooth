@@ -10,6 +10,8 @@ vi.mock('@/hooks/useJobs', () => ({ useJobs: () => ({}), useJobRestart: () => ()
 vi.mock('@/features/songs/useSongController', () => ({ useSongController: () => shared.session }))
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { MakeModal } from '@/features/editor/MakeModal'
+import { RunningMakeGuard } from '@/features/editor/RunningMakeGuard'
+import { createLeaveGuards } from '@/features/editor/leaveGuards'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { snapshot } from './fixtures'
@@ -95,8 +97,8 @@ it('다시 만들기를 열 때 편집기 재생 위치·곡 길이를 맛보기
 function session(current: Song, last: ReturnType<typeof snapshot> | null) {
   return { song: current, pending: false, jobId: last?.id ?? null, jobKind: last ? 'make' : null, job: { snapshot: last, error: null, lastSequence: 0 }, snapshot: last, error: null, variants: [], setSong: () => {}, refresh: async () => current, update: async () => current, start: async () => true, cancel: async () => {}, startProxy: async () => true }
 }
-async function mountContent(current: () => Song, firstMakes?: Set<string>) {
-  parent = new HookHarness(() => EditorContainer({ api: {} as Api, id: current().id, visible: true, firstMakes, onBack: () => {}, onPrepare: () => {} })); await parent.flush()
+async function mountContent(current: () => Song, firstMakes?: Set<string>, extra: Partial<Parameters<typeof EditorContainer>[0]> = {}) {
+  parent = new HookHarness(() => EditorContainer({ api: {} as Api, id: current().id, visible: true, firstMakes, onBack: () => {}, onPrepare: () => {}, ...extra })); await parent.flush()
   content = new HookHarness(() => { const child = findElement(parent!.tree, (item) => typeof item.type === 'function' && item.props.song === current())!; return (child.type as (props: Record<string, unknown>) => ReactNode)(child.props) }); await content.flush()
 }
 async function update(): Promise<void> { parent!.rerender(); await parent!.flush(); content!.rerender(); await content!.flush() }
@@ -172,4 +174,63 @@ it('만들기가 도는 중에 만들기 창을 닫으면 편집기 위쪽에 �
   const progress = findElement(content!.tree, (item) => item.type === EditorScreen)!.props.jobProgress as ReactElement<{ fallback: unknown }>
   expect(progress.type).toBe(SongJobProgress)
   expect(progress.props.fallback).toBe(running)
+})
+
+it('만들기가 도는 중이면 만들기 창을 닫아도 떠나기 확인 체인이 진행 중 안내를 맨 먼저 묻고, 작업이 끝나면 묻지 않는다', async () => {
+  const running = snapshot({ id: 'j1', kind: 'make', status: 'running' })
+  let current: Song = { ...song, status: { separation: 'none', notes: 'none', alignment: 'none' } }
+  const cancel = vi.fn(async () => {})
+  const guards = createLeaveGuards()
+  shared.session = { ...session(current, running), cancel }
+  await mountContent(() => current, undefined, { registerLeaveGuard: guards.register })
+  const children = () => (content!.tree as ReactElement<{ children: ReactElement[] }>).props.children
+  expect(children()[0].type).toBe(RunningMakeGuard)
+  ;(findElement(content!.tree, (item) => item.type === MakeModal)!.props.onClose as () => void)(); await content!.flush()
+  expect(findElement(content!.tree, (item) => item.type === MakeModal)).toBeUndefined()
+  const guard = () => findElement(content!.tree, (item) => item.type === RunningMakeGuard)!
+  expect(guard().props).toMatchObject({ running: true, registerLeaveGuard: guards.register })
+  const guardHarness = new HookHarness(() => RunningMakeGuard(guard().props as unknown as Parameters<typeof RunningMakeGuard>[0]))
+  const flush = async () => { for (let i = 0; i < 3; i += 1) { await content!.flush(); await guardHarness.flush() } }
+  try {
+    await flush()
+    const dialog = () => findElement(guardHarness.tree, (item) => item.type === Modal)!
+    const answer = (label: string) => (findElement(dialog().props.footer as ReactNode, (item) => item.props.children === label)!.props.onClick as () => void)()
+    let decision = guards.confirm(undefined, 'close'); await flush()
+    expect(dialog().props.isOpen).toBe(true)
+    expect(JSON.stringify(dialog().props.children)).toContain('만들기가 중단돼요')
+    answer('계속 보기'); await flush()
+    await expect(decision).resolves.toBe(false)
+    decision = guards.confirm(); await flush()
+    expect(dialog().props.title).toBe('만들기 진행 중')
+    answer('만들기 취소하고 이동'); await flush()
+    await expect(decision).resolves.toBe(true)
+    expect(cancel).toHaveBeenCalledOnce()
+    current = { ...current, job: null }
+    shared.session = { ...session(current, null), cancel }; await update(); guardHarness.rerender(); await flush()
+    expect(guard().props.running).toBe(false)
+    await expect(guards.confirm()).resolves.toBe(true)
+    expect(dialog().props.isOpen).toBe(false)
+  } finally { guardHarness.unmount() }
+})
+
+it.each([
+  ['첫 만들기는 만들기 창을 닫아 둔 채 끝나도 완료로 처리해 가사로 안내하고', true, 1],
+  ['다시 만들기는 만들기 창을 닫아 둔 채 끝나면 지금처럼 그대로 두고', false, 0]
+] as const)('%s 만들기 창은 다시 띄우지 않는다', async (_, first, focus) => {
+  const issues = { kind: 'alignment' as const, reason: 'partial', message: '', suggestions: [], failed_blocks: [2], suspects: [], log_path: null }
+  let current: Song = { ...song, job: null, status: first ? { separation: 'none', notes: 'none', alignment: 'none' } : { separation: 'ready', notes: 'ready', alignment: 'ready' } }
+  shared.session = session(current, null)
+  await mountContent(() => current)
+  const modal = () => findElement(content!.tree, (item) => item.type === MakeModal)
+  const editor = () => findElement(content!.tree, (item) => item.type === EditorScreen)!
+  if (!first) { (editor().props.onOpenMake as () => void)(); await content!.flush() }
+  ;(modal()!.props.onClose as () => void)(); await content!.flush()
+  expect(modal()).toBeUndefined()
+  current = { ...current, job: { job_id: 'made', kind: 'make', status: 'running' } }
+  shared.session = session(current, snapshot({ id: 'made', kind: 'make', status: 'running' })); await update()
+  const done = snapshot({ id: 'made', kind: 'make', status: 'done' })
+  current = { ...current, job: null, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, last_job: done, alignment_issues: issues }
+  shared.session = session(current, done); await update()
+  expect(editor().props.focusLyricsToken).toBe(focus)
+  expect(modal()).toBeUndefined()
 })

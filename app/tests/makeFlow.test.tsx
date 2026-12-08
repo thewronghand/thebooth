@@ -26,6 +26,7 @@ vi.mock('@/hooks/useJobs', async () => {
 })
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 import { MakeModal } from '@/features/editor/MakeModal'
+import { RunningMakeGuard } from '@/features/editor/RunningMakeGuard'
 import { LyricsEditor, rubyStepDescription, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { createLeaveGuards, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
@@ -227,6 +228,7 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     const guards = createLeaveGuards(); registerLeaveGuard = guards.register
     const left = vi.fn()
     const back = () => { void guards.confirm().then((decision) => { if (decision === true) left() }) }
+    child = new HookHarness(() => RunningMakeGuard({ running: current.job?.kind === 'make', registerLeaveGuard: guards.register, onCancel })); await child.flush()
     await mount(); click(footer('다음')); await parent!.flush()
     const lyrics = () => element(parent!.tree, (item) => item.type === LyricsEditor)
     ;(lyrics().props.onDraftChange as (draft: LyricsDraftStatus) => void)({ edited: true, empty: false }); await parent!.flush()
@@ -234,7 +236,7 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     const answer = (label: string) => click(button(confirmDialog()!.props.footer as ReactNode, label))
     return { guards, left, back, lyrics, confirmDialog, answer }
   }
-  const flush = async () => { for (let i = 0; i < 4; i += 1) await parent!.flush() }
+  const flush = async () => { for (let i = 0; i < 4; i += 1) { await parent!.flush(); await child?.flush() } }
 
   it('편집기에서 시작 화면으로 가면 체인이 가사 확인을 묻고, 버리고 이동하면 떠난다', async () => {
     const { left, back, confirmDialog, answer } = await mountChained()
@@ -276,9 +278,9 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
   async function runningWithLyrics(context: Awaited<ReturnType<typeof mountChained>>) {
     await (context.lyrics().props.onMake as () => Promise<unknown>)(); await flush()
     job = snapshot({ id: 'new', status: 'running' }); current = { ...song, job: { job_id: 'new', kind: 'make', status: 'running' } }
-    parent!.rerender(); await flush()
+    parent!.rerender(); child!.rerender(); await flush()
   }
-  const runningDialog = () => findElement(parent!.tree, (item) => item.type === Modal && item.props.title === '만들기 진행 중')
+  const runningDialog = () => findElement(child!.tree, (item) => item.type === Modal && item.props.title === '만들기 진행 중')
   const answerRunning = (label: string) => click(button(runningDialog()!.props.footer as ReactNode, label))
 
   it('만들기가 도는 중에 편집기에서 시작 화면으로 가면 체인에서 진행 중 안내를 먼저 묻고(토스트 없이), 이동하면 그다음 가사 확인을 묻는다', async () => {
@@ -288,8 +290,10 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     context.back(); await flush()
     expect(warn).not.toHaveBeenCalled()
     expect(runningDialog()?.props.isOpen).toBe(true)
+    expect(findElement(parent!.tree, (item) => item.type === Modal && item.props.title === '만들기 진행 중')).toBeUndefined()
     expect(context.confirmDialog()?.props.isOpen ?? false).toBe(false)
     answerRunning('이동'); await flush()
+    expect(findElement(child!.tree, (item) => item.type === Modal)?.props.isOpen).toBe(false)
     expect(context.confirmDialog()?.props.isOpen).toBe(true)
     context.answer('버리고 이동'); await flush()
     expect(context.left).toHaveBeenCalledOnce()

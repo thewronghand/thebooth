@@ -1,7 +1,6 @@
 import { Button, Modal, Select, type SelectOption } from '@thewrong/ui'
 import { useCallback, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useChoice } from '@/components/useChoice'
 import { useConfirm } from '@/components/useConfirm'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { FCPE_SIZE, MODEL_SUMMARIES, formatSize, modelOption } from '@/features/prepare/modelDisplay'
@@ -76,8 +75,6 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
     if (editorHost) (target ?? editorParking.current)?.appendChild(editorHost)
   }, [editorHost])
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
-  const { choose: chooseRunning, dialog: runningDialog } = useChoice<'leave' | 'cancel-job'>()
-  const cancelJobOnLeave = useRef(false)
   const running = step === 'progress' && !alignmentFailure
   const warnCloseWhileRunning = useRunningCloseToast(running && song.job?.kind === 'make')
   const settingsChanged = form.modelId !== song.make_settings.model_id || form.pitchExtractor !== song.make_settings.pitch_extractor
@@ -142,32 +139,18 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   }
   async function confirmLeave(reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
     const close = reason === 'close'
-    cancelJobOnLeave.current = false
     if (lyricsSubmitting.current || submitting) return { blocked: '가사를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.' }
     if (pending) return { blocked: '요청을 처리하는 중이라 지금은 이동할 수 없어요. 잠시 후 다시 시도해 주세요.' }
-    if (running && song.job?.kind === 'make') {
-      const choice = await chooseRunning(close
-        ? { title: '만들기 진행 중', message: '만들기가 진행 중이에요. 창을 닫으면 앱이 종료되어 만들기가 중단돼요.', cancelLabel: '계속 보기', options: [{ value: 'leave', label: '닫기', primary: true }] }
-        : { title: '만들기 진행 중', message: '만들기가 진행 중이에요. 이동해도 작업은 계속돼요.', cancelLabel: '계속 보기', options: [{ value: 'cancel-job', label: '만들기 취소하고 이동' }, { value: 'leave', label: '이동', primary: true }] })
-      if (choice === null) return false
-      cancelJobOnLeave.current = choice === 'cancel-job'
-    }
     return !dirty || await confirm({ title: '만들기 닫기', message: `저장하지 않은 가사가 있습니다. 버리고 ${close ? '닫을까요?' : '이동할까요?'}`, action: close ? '버리고 닫기' : '버리고 이동' })
-  }
-  function leftWithChain(): void {
-    if (!cancelJobOnLeave.current) return
-    cancelJobOnLeave.current = false
-    onCancel()
   }
   const guards = useLatestRef({
     ask: confirmLeave,
-    left: leftWithChain,
     busy: () => lyricsSubmitting.current || submitting || pending,
     flush: async () => dirty ? '만들기 창에서 저장하지 않은 가사는 프로젝트 파일에 들어가지 않았어요.' : null,
     unsaved: dirty
   })
   useAbortableEffect((signal) => {
-    const registered = registerLeaveGuard?.({ ask: (reason) => guards.current.ask(reason), onLeave: () => guards.current.left(), beforeSave: () => guards.current.flush(), unsaved: () => guards.current.unsaved, busy: () => guards.current.busy() }) ?? null
+    const registered = registerLeaveGuard?.({ ask: (reason) => guards.current.ask(reason), beforeSave: () => guards.current.flush(), unsaved: () => guards.current.unsaved, busy: () => guards.current.busy() }) ?? null
     registration.current = registered
     signal.addEventListener('abort', () => { registered?.(); registration.current = null })
   }, [registerLeaveGuard, guards])
@@ -186,7 +169,6 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   const editor = lyricsMounted && <LyricsEditor api={api} song={song} busy={pending} submitDisabled={unchanged} reuseSavedForMake visible={visible && step === 'lyrics'} onSaved={onSaved} beforeSave={() => saveSettings(true)} onMake={start} onDraftChange={setLyricsDraft} onSubmittingChange={(value) => { lyricsSubmitting.current = value; setSubmitting(value) }} submitLabel="만들기" actionsTarget={lyricsActions} onStepChange={setLyricsStep} />
   return <>
     {dialog}
-    {runningDialog}
     <div ref={editorParking} hidden />
     {editor && editorHost && createPortal(editor, editorHost)}
     <Modal isOpen={visible} onClose={() => { if (dismissible) void close() }} dismissible={dismissible} title={step === 'lyrics' ? '가사 넣기' : first ? '만들기' : '다시 만들기'} widthPx={step === 'lyrics' ? 960 : 680}
