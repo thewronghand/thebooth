@@ -1,7 +1,7 @@
 import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState } from '@shared/ipc'
 import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
 import { appMenuTemplate } from './appMenu'
@@ -18,6 +18,8 @@ import { packagedSidecarLaunch } from './runtimeConfig'
 import { SidecarManager } from './sidecar'
 import { activeJobsRefusal } from './sidecarJobs'
 import { rendererOrigin } from './sidecarUtils'
+import { createSplash } from './splash'
+import { isWindowLayout, LAYOUT_SPECS, WindowLayoutController } from './windowLayout'
 import { classifyCreateFailure, logWriteFailure, probeFolder } from './writeProbe'
 
 app.setName('thebooth')
@@ -25,6 +27,8 @@ app.setPath('userData', electronDataPath(process.platform, process.env, app.getP
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 
 let mainWindow: BrowserWindow | undefined
+let splashWindow: BrowserWindow | undefined
+let windowLayout: WindowLayoutController | undefined
 let sidecar: SidecarManager | undefined
 let stoppingSidecar: Promise<void> | undefined
 let runtime: RuntimeManager | undefined
@@ -364,6 +368,11 @@ function registerIpc(): void {
     assertRenderer(event)
     closeGuard.cancel()
   })
+  ipcMain.handle('window:layout', (event, layout: unknown): void => {
+    assertRenderer(event)
+    if (!isWindowLayout(layout)) throw new Error('창 배치가 올바르지 않습니다.')
+    windowLayout?.apply(layout)
+  })
   ipcMain.handle('project:ready', (event): void => {
     assertRenderer(event)
     for (const path of openRequests.ready()) sendProjectCommand({ type: 'open-path', path })
@@ -422,11 +431,18 @@ async function createWindow(): Promise<void> {
   rendererUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
   const devIcon = app.isPackaged ? undefined : join(app.getAppPath(), 'build/icon.png')
   if (devIcon && process.platform === 'darwin') app.dock?.setIcon(devIcon)
+  const workArea = screen.getPrimaryDisplay().workArea
+  splashWindow = createSplash(app.getVersion(), workArea)
+  const initial = LAYOUT_SPECS.setup
   mainWindow = new BrowserWindow({
-    width: 1100,
-    height: 760,
-    minWidth: 720,
-    minHeight: 520,
+    width: initial.width,
+    height: initial.height,
+    minWidth: initial.minWidth,
+    minHeight: initial.minHeight,
+    resizable: initial.resizable,
+    maximizable: initial.resizable,
+    fullscreenable: initial.resizable,
+    show: false,
     title: 'thebooth',
     ...(devIcon && process.platform !== 'darwin' ? { icon: devIcon } : {}),
     webPreferences: {
@@ -436,6 +452,11 @@ async function createWindow(): Promise<void> {
       nodeIntegration: false
     }
   })
+  const win = mainWindow
+  windowLayout = new WindowLayoutController(win, (bounds) => screen.getDisplayMatching(bounds).workArea, closeSplash)
+  const revealWindow = () => { if (!win.isDestroyed()) windowLayout?.reveal() }
+  win.webContents.on('did-fail-load', revealWindow)
+  win.webContents.on('render-process-gone', revealWindow)
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault())
   // 외부 제약: Electron은 창 제목을 문서 <title>로 바꾼다.
   mainWindow.on('page-title-updated', (event) => event.preventDefault())
@@ -475,13 +496,18 @@ async function createWindow(): Promise<void> {
   }
 }
 
+function closeSplash(): void {
+  if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close()
+  splashWindow = undefined
+}
+
 const hasInstanceLock = app.requestSingleInstanceLock()
 if (!hasInstanceLock) app.quit()
 app.on('second-instance', (_event, argv: string[], workingDirectory: string) => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.focus()
-  }
+  } else if (splashWindow && !splashWindow.isDestroyed()) splashWindow.focus()
   for (const path of boothPathsFromArgv(argv.slice(1), workingDirectory)) requestOpenProject(path)
 })
 // 외부 제약: macOS open-file은 app ready 전에도 온다.

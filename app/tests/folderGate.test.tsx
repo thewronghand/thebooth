@@ -31,6 +31,7 @@ let answerFolders: (value: FolderSettingsState) => void = () => {}
 const bridge = {
   onProjectCommand: vi.fn((callback: (value: ProjectCommand) => void) => { command = callback; return () => {} }),
   projectReady: vi.fn(async () => {}),
+  setWindowLayout: vi.fn(async () => {}),
   addRecentProject: vi.fn(async () => {}),
   setProjectWindow: vi.fn(async () => {}),
   setMigrating: vi.fn(async () => {}),

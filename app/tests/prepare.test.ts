@@ -4,7 +4,7 @@ import { initialJobEventsState } from '@/lib/jobEvents'
 import { canPullModel, downloadProgressLabel, formatSize, licenseLabel, licenseLink, modelDisplayState, modelSections, purposeLabel, supportedModels } from '@/features/prepare/modelDisplay'
 import { snapshot } from './fixtures'
 import { runtimeDisplay, runtimeDownloadNotice, variantLabel, variantName } from '@/features/prepare/runtimeDisplay'
-import { appView, canRebuildRuntime } from '@/features/prepare/appView'
+import { appScreen, appView, canRebuildRuntime, windowLayoutOf } from '@/features/prepare/appView'
 import { runtimeVariantChoices } from '@shared/ipc'
 
 const model: Model = {
@@ -110,5 +110,33 @@ describe('준비 화면 표시', () => {
     expect(downloadProgressLabel(0)).toBe('0%')
     expect(downloadProgressLabel(1)).toBe('확인하는 중…')
     expect(downloadProgressLabel(null)).toBe('진행률 확인 중…')
+  })
+})
+
+describe('창 배치', () => {
+  const ready = { status: 'ready' as const, variant: 'default' as const }
+  const checking = { status: 'checking' as const, startedAt: 1 }
+  const syncing = { status: 'syncing' as const, startedAt: 1, stage: 'installing' as const, variant: 'default' as const, reason: 'initial' as const, logs: [] }
+  const engine = { status: 'ready' as const, baseUrl: 'http://127.0.0.1:1', token: 't' }
+  const starting = { status: 'starting' as const }
+  const failed = { status: 'failed' as const, message: '오류', stderrTail: [] }
+
+  it('프로젝트가 열려 있으면 실행 환경·엔진 상태와 상관없이 편집 화면이다', () => {
+    expect(appScreen(syncing, starting, true)).toBe('editor')
+    expect(windowLayoutOf('editor', syncing, starting, false)).toBe('editor')
+  })
+
+  it('확인 중·엔진 시작 중은 스플래시, 설치·실패는 작은 준비 창이다', () => {
+    expect(windowLayoutOf(appScreen(checking, starting, false), checking, starting, false)).toBe('splash')
+    expect(windowLayoutOf(appScreen(ready, starting, false), ready, starting, false)).toBe('splash')
+    expect(windowLayoutOf(appScreen(syncing, starting, false), syncing, starting, false)).toBe('setup')
+    expect(windowLayoutOf(appScreen(ready, failed, false), ready, failed, false)).toBe('setup')
+    expect(windowLayoutOf(appScreen({ status: 'cancelled' }, starting, false), { status: 'cancelled' }, starting, false)).toBe('setup')
+  })
+
+  it('엔진이 준비되면 시작 화면이고, 폴더 설정을 읽는 동안은 스플래시로 둔다', () => {
+    expect(appScreen(ready, engine, false)).toBe('start')
+    expect(windowLayoutOf('start', ready, engine, true)).toBe('splash')
+    expect(windowLayoutOf('start', ready, engine, false)).toBe('start')
   })
 })

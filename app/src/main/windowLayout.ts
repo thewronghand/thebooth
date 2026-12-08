@@ -1,0 +1,124 @@
+import { WINDOW_LAYOUTS, type WindowLayout } from '@shared/ipc'
+
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+type ShownLayout = Exclude<WindowLayout, 'splash'>
+
+interface LayoutSpec {
+  width: number
+  height: number
+  minWidth: number
+  minHeight: number
+  resizable: boolean
+}
+
+export const LAYOUT_SPECS: Record<ShownLayout, LayoutSpec> = {
+  setup: { width: 460, height: 560, minWidth: 460, minHeight: 560, resizable: false },
+  start: { width: 880, height: 580, minWidth: 720, minHeight: 480, resizable: true },
+  editor: { width: 1280, height: 820, minWidth: 720, minHeight: 520, resizable: true }
+}
+
+export const SPLASH_SIZE = { width: 520, height: 300 }
+
+export function isWindowLayout(value: unknown): value is WindowLayout {
+  return (WINDOW_LAYOUTS as readonly unknown[]).includes(value)
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(value, max))
+}
+
+export function centeredBounds(size: { width: number; height: number }, workArea: Rect, anchor?: Rect): Rect {
+  const width = Math.min(size.width, workArea.width)
+  const height = Math.min(size.height, workArea.height)
+  const centerX = anchor ? anchor.x + anchor.width / 2 : workArea.x + workArea.width / 2
+  const centerY = anchor ? anchor.y + anchor.height / 2 : workArea.y + workArea.height / 2
+  return {
+    x: clamp(Math.round(centerX - width / 2), workArea.x, workArea.x + workArea.width - width),
+    y: clamp(Math.round(centerY - height / 2), workArea.y, workArea.y + workArea.height - height),
+    width,
+    height
+  }
+}
+
+export function fitsIn(bounds: Rect, workArea: Rect): boolean {
+  return bounds.x >= workArea.x && bounds.y >= workArea.y &&
+    bounds.x + bounds.width <= workArea.x + workArea.width && bounds.y + bounds.height <= workArea.y + workArea.height
+}
+
+export interface LayoutTarget {
+  getBounds(): Rect
+  getNormalBounds(): Rect
+  isVisible(): boolean
+  isMaximized(): boolean
+  isFullScreen(): boolean
+  maximize(): void
+  unmaximize(): void
+  setFullScreen(flag: boolean): void
+  once(event: 'leave-full-screen', listener: () => void): unknown
+  setMinimumSize(width: number, height: number): void
+  setResizable(resizable: boolean): void
+  setMaximizable(maximizable: boolean): void
+  setFullScreenable(fullscreenable: boolean): void
+  setBounds(bounds: Rect, animate?: boolean): void
+  show(): void
+}
+
+export class WindowLayoutController {
+  private current: ShownLayout | null = null
+  private editorBounds: { bounds: Rect; maximized: boolean } | null = null
+  private waitingFullScreen: WindowLayout | null = null
+
+  constructor(
+    private readonly target: LayoutTarget,
+    private readonly workAreaOf: (bounds: Rect) => Rect,
+    private readonly onShown: () => void
+  ) {}
+
+  layout(): ShownLayout | null {
+    return this.current
+  }
+
+  apply(layout: WindowLayout): void {
+    if (layout === 'splash' || layout === this.current) return
+    if (this.waitingFullScreen !== null) { this.waitingFullScreen = layout; return }
+    if (this.target.isFullScreen()) {
+      this.waitingFullScreen = layout
+      this.target.once('leave-full-screen', () => {
+        const next = this.waitingFullScreen
+        this.waitingFullScreen = null
+        if (next !== null) this.apply(next)
+      })
+      this.target.setFullScreen(false)
+      return
+    }
+    if (this.current === 'editor') {
+      this.editorBounds = { bounds: this.target.getNormalBounds(), maximized: this.target.isMaximized() }
+    }
+    if (this.target.isMaximized()) this.target.unmaximize()
+    const spec = LAYOUT_SPECS[layout]
+    const visible = this.target.isVisible()
+    const anchor = this.target.getBounds()
+    const workArea = this.workAreaOf(anchor)
+    const saved = layout === 'editor' ? this.editorBounds : null
+    const bounds = saved && fitsIn(saved.bounds, workArea) ? saved.bounds : centeredBounds(spec, workArea, visible ? anchor : undefined)
+    this.target.setMinimumSize(Math.min(spec.minWidth, workArea.width), Math.min(spec.minHeight, workArea.height))
+    this.target.setResizable(spec.resizable)
+    this.target.setMaximizable(spec.resizable)
+    this.target.setFullScreenable(spec.resizable)
+    this.target.setBounds(bounds, visible)
+    if (saved?.maximized) this.target.maximize()
+    this.current = layout
+    if (!visible) this.reveal()
+  }
+
+  reveal(): void {
+    if (!this.target.isVisible()) this.target.show()
+    this.onShown()
+  }
+}

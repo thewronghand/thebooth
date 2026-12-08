@@ -1,4 +1,4 @@
-import type { PrepareFolderResult, ProjectWindowState } from '@shared/ipc'
+import type { PrepareFolderResult, ProjectWindowState, WindowLayout } from '@shared/ipc'
 import { bridge } from '@/lib/bridge'
 
 export function chooseProjectToOpen(): Promise<string | null> {
@@ -56,4 +56,8 @@ export function trashSongFolder(id: string): Promise<void> {
 
 export function syncMigrating(running: boolean): Promise<void> {
   return bridge().setMigrating(running)
+}
+
+export function syncWindowLayout(layout: WindowLayout): Promise<void> {
+  return bridge().setWindowLayout(layout)
 }
