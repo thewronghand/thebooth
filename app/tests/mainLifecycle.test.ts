@@ -92,7 +92,8 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     setBounds = vi.fn((bounds: { x: number; y: number; width: number; height: number }) => { this.bounds = bounds })
   }
   const windows: FakeWindow[] = []
-  const splash = { close: vi.fn(), focus: vi.fn(), isDestroyed: vi.fn(() => false) }
+  const splashListeners = new Map<string, () => void>()
+  const splash = { close: vi.fn(), focus: vi.fn(), isDestroyed: vi.fn(() => false), on: (event: string, listener: () => void) => { splashListeners.set(event, listener) } }
   vi.doMock('electron', () => ({
     app: {
       setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : name === 'userData' ? userData : '/tmp', getAppPath: () => '/tmp/app', getVersion: () => '0.1.0', addRecentDocument,
@@ -125,7 +126,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { splash, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
+  return { splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
 }
 
 afterEach(async () => {
@@ -796,6 +797,28 @@ describe('창 배치 IPC', () => {
     expect(splash.close).toHaveBeenCalledOnce()
     expect(() => layout(event, 'huge')).toThrow('창 배치가 올바르지 않습니다.')
     expect(() => layout({ sender: {}, senderFrame: window.webContents.mainFrame }, 'editor')).toThrow('허용되지 않은 화면의 요청입니다.')
+  })
+
+  it('스플래시가 (Alt+F4 등으로) 먼저 닫히면 숨은 창을 띄운다. 종료 중에는 띄우지 않는다', async () => {
+    const { splashListeners, window } = await createHarness()
+    splashListeners.get('closed')?.()
+    expect(window.show).toHaveBeenCalledOnce()
+    const quitting = await createHarness()
+    quitting.beforeQuit({ preventDefault: vi.fn() })
+    quitting.splashListeners.get('closed')?.()
+    expect(quitting.window.show).not.toHaveBeenCalled()
+  })
+
+  it('창이 숨어 있고 스플래시도 없을 때 다시 실행하면 숨은 창을 띄운다', async () => {
+    const { listeners, splash, window } = await createHarness()
+    const secondInstance = listeners.get('second-instance') as unknown as ((event: unknown, argv: string[], cwd: string) => void) | undefined
+    if (!secondInstance) throw new Error('두 번째 인스턴스 핸들러가 없습니다.')
+    secondInstance({}, ['thebooth'], '/tmp')
+    expect(splash.focus).toHaveBeenCalledOnce()
+    expect(window.show).not.toHaveBeenCalled()
+    splash.isDestroyed.mockReturnValue(true)
+    secondInstance({}, ['thebooth'], '/tmp')
+    expect(window.show).toHaveBeenCalledOnce()
   })
 
   it('렌더러가 화면을 알리기 전에 읽기에 실패하면 창을 그대로 띄우고 스플래시를 닫는다', async () => {

@@ -85,8 +85,9 @@ export class WindowLayoutController {
   }
 
   apply(layout: WindowLayout): void {
-    if (layout === 'splash' || layout === this.current) return
+    if (layout === 'splash') return
     if (this.waitingFullScreen !== null) { this.waitingFullScreen = layout; return }
+    if (layout === this.current) return
     if (this.target.isFullScreen()) {
       this.waitingFullScreen = layout
       this.target.once('leave-full-screen', () => {

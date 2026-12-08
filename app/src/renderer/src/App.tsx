@@ -393,7 +393,9 @@ export default function App() {
   const error = message ?? opener.error
   const editorVisible = view.showSongs && !settingsOpen
   const screen = appScreen(runtime, sidecar, songId !== null)
-  const layout = windowLayoutOf(screen, runtime, sidecar, folderGate === 'loading')
+  const [revealed, setRevealed] = useState(false)
+  const layout = windowLayoutOf(screen, runtime, sidecar, { folderLoading: folderGate === 'loading', revealed, settingsOpen: settingsOpen && view.showSongs })
+  if (layout !== 'splash' && !revealed) setRevealed(true)
   useApplyEffect(() => {
     void syncWindowLayout(layout).catch(logRejection('창 배치 맞추기'))
   }, [layout])

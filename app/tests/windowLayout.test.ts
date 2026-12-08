@@ -95,4 +95,17 @@ describe('창 배치 전환', () => {
     expect(controller.layout()).toBe('setup')
     expect(state.bounds).toMatchObject({ width: 460, height: 560 })
   })
+
+  it('전체 화면을 빠져나오는 동안 원래 배치로 되돌아오는 요청이 와도 그 요청을 마지막 값으로 따른다', () => {
+    const { target, state } = fakeTarget()
+    const controller = new WindowLayoutController(target, () => WORK_AREA, () => {})
+    controller.apply('editor')
+    state.fullScreen = true
+    controller.apply('start')
+    controller.apply('editor')
+    controller.apply('splash')
+    target.leaveFullScreen()
+    expect(controller.layout()).toBe('editor')
+    expect(state.bounds).toMatchObject({ width: 1280, height: 820 })
+  })
 })

@@ -1187,3 +1187,14 @@ describe('처리 엔진 상태: 오류일 때만 알린다', () => {
     expect(findElement(harness!.tree, (item) => item.props.children === '다시 시작')).toBeDefined()
   })
 })
+
+describe('창 배치 알리기', () => {
+  it('폴더 설정을 읽는 동안은 스플래시, 시작 화면, 프로젝트를 열면 편집 창, 닫으면 곧바로 시작 화면 크기를 알린다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
+    await mount()
+    command!({ type: 'new' }); await settle()
+    expect(editorId()).toBe('empty')
+    command!({ type: 'close' }); await settle()
+    expect(bridge.setWindowLayout.mock.calls.map(([layout]) => layout)).toEqual(['splash', 'start', 'editor', 'start'])
+  })
+})

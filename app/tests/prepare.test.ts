@@ -123,20 +123,28 @@ describe('창 배치', () => {
 
   it('프로젝트가 열려 있으면 실행 환경·엔진 상태와 상관없이 편집 화면이다', () => {
     expect(appScreen(syncing, starting, true)).toBe('editor')
-    expect(windowLayoutOf('editor', syncing, starting, false)).toBe('editor')
+    expect(windowLayoutOf('editor', syncing, starting, { folderLoading: false, revealed: false, settingsOpen: false })).toBe('editor')
   })
 
   it('확인 중·엔진 시작 중은 스플래시, 설치·실패는 작은 준비 창이다', () => {
-    expect(windowLayoutOf(appScreen(checking, starting, false), checking, starting, false)).toBe('splash')
-    expect(windowLayoutOf(appScreen(ready, starting, false), ready, starting, false)).toBe('splash')
-    expect(windowLayoutOf(appScreen(syncing, starting, false), syncing, starting, false)).toBe('setup')
-    expect(windowLayoutOf(appScreen(ready, failed, false), ready, failed, false)).toBe('setup')
-    expect(windowLayoutOf(appScreen({ status: 'cancelled' }, starting, false), { status: 'cancelled' }, starting, false)).toBe('setup')
+    expect(windowLayoutOf(appScreen(checking, starting, false), checking, starting, { folderLoading: false, revealed: false, settingsOpen: false })).toBe('splash')
+    expect(windowLayoutOf(appScreen(ready, starting, false), ready, starting, { folderLoading: false, revealed: false, settingsOpen: false })).toBe('splash')
+    expect(windowLayoutOf(appScreen(syncing, starting, false), syncing, starting, { folderLoading: false, revealed: false, settingsOpen: false })).toBe('setup')
+    expect(windowLayoutOf(appScreen(ready, failed, false), ready, failed, { folderLoading: false, revealed: false, settingsOpen: false })).toBe('setup')
+    expect(windowLayoutOf(appScreen({ status: 'cancelled' }, starting, false), { status: 'cancelled' }, starting, { folderLoading: false, revealed: false, settingsOpen: false })).toBe('setup')
   })
 
   it('엔진이 준비되면 시작 화면이고, 폴더 설정을 읽는 동안은 스플래시로 둔다', () => {
     expect(appScreen(ready, engine, false)).toBe('start')
-    expect(windowLayoutOf('start', ready, engine, true)).toBe('splash')
-    expect(windowLayoutOf('start', ready, engine, false)).toBe('start')
+    expect(windowLayoutOf('start', ready, engine, { folderLoading: true, revealed: false, settingsOpen: false })).toBe('splash')
+    expect(windowLayoutOf('start', ready, engine, { folderLoading: false, revealed: false, settingsOpen: false })).toBe('start')
+  })
+
+  it('이미 창을 띄운 뒤(편집 화면에서 돌아올 때)에는 폴더 설정을 읽는 중이어도 바로 시작 화면 크기로 줄인다', () => {
+    expect(windowLayoutOf('start', ready, engine, { folderLoading: true, revealed: true, settingsOpen: false })).toBe('start')
+  })
+
+  it('작은 준비 창에서 환경 설정을 열면 모달이 들어가도록 시작 화면 크기로 키운다', () => {
+    expect(windowLayoutOf(appScreen(ready, failed, false), ready, failed, { folderLoading: false, revealed: true, settingsOpen: true })).toBe('start')
   })
 })

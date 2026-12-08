@@ -432,7 +432,12 @@ async function createWindow(): Promise<void> {
   const devIcon = app.isPackaged ? undefined : join(app.getAppPath(), 'build/icon.png')
   if (devIcon && process.platform === 'darwin') app.dock?.setIcon(devIcon)
   const workArea = screen.getPrimaryDisplay().workArea
-  splashWindow = createSplash(app.getVersion(), workArea)
+  const splash = createSplash(app.getVersion(), workArea)
+  splashWindow = splash
+  splash.on('closed', () => {
+    if (splashWindow === splash) splashWindow = undefined
+    if (!quitStarted && mainWindow && !mainWindow.isDestroyed()) windowLayout?.reveal()
+  })
   const initial = LAYOUT_SPECS.setup
   mainWindow = new BrowserWindow({
     width: initial.width,
@@ -508,6 +513,7 @@ app.on('second-instance', (_event, argv: string[], workingDirectory: string) => 
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.focus()
   } else if (splashWindow && !splashWindow.isDestroyed()) splashWindow.focus()
+  else if (mainWindow && !mainWindow.isDestroyed()) windowLayout?.reveal()
   for (const path of boothPathsFromArgv(argv.slice(1), workingDirectory)) requestOpenProject(path)
 })
 // 외부 제약: macOS open-file은 app ready 전에도 온다.
