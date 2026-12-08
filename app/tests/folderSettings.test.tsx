@@ -49,7 +49,7 @@ function text(node: ReactNode): string {
 }
 function click(label: string, scope: ReactNode = harness!.tree, nth = 0): void {
   const found: Element[] = []
-  findElement(scope, (item) => { if (item.props.children === label && typeof item.props.onClick === 'function') found.push(item); return false })
+  findElement(scope, (item) => { if ((item.props.children === label || item.props.ariaLabel === label) && typeof item.props.onClick === 'function') found.push(item); return false })
   if (!found[nth]) throw new Error(`버튼이 없습니다: ${label}`)
   ;(found[nth].props.onClick as () => void)()
 }
@@ -94,7 +94,7 @@ describe('첫 실행 폴더 정하기', () => {
     expect(bridge.setFolderSettings).not.toHaveBeenCalled()
     expect(onSaved).not.toHaveBeenCalled()
     expect(helps()).toEqual([{ message: WRITE_BLOCKED_WINDOWS, executables: ['C:\\Programs\\thebooth\\thebooth.exe', 'C:\\runtime\\python.exe'], logPath: '/logs/write-failures.log' }])
-    click('위치 바꾸기', harness!.tree, 0); await settle()
+    click('프로젝트 폴더 위치 바꾸기'); await settle()
     expect(bridge.probeFolder).toHaveBeenLastCalledWith('/picked', {})
     expect(text(harness!.tree)).toContain('/picked')
     expect(helps()).toEqual([])
@@ -107,7 +107,7 @@ describe('첫 실행 폴더 정하기', () => {
   it('위치 바꾸기로 고른 폴더가 막히면 값을 바꾸지 않는다', async () => {
     bridge.probeFolder.mockResolvedValueOnce({ ok: false, kind: 'write_blocked', message: WRITE_BLOCKED_WINDOWS })
     await mountSetup()
-    click('위치 바꾸기', harness!.tree, 1); await settle()
+    click('내보내기 폴더 위치 바꾸기'); await settle()
     expect(text(harness!.tree)).not.toContain('/picked')
     expect(helps()).toHaveLength(1)
     expect(api.probeFolder).not.toHaveBeenCalled()
@@ -157,7 +157,7 @@ describe('첫 실행 폴더 정하기', () => {
 })
 
 describe('환경 설정의 폴더', () => {
-  it('바꾸기로 고른 폴더는 확인을 통과하면 바로 저장하고, 막히면 저장하지 않고 안내한다', async () => {
+  it('위치 바꾸기로 고른 폴더는 확인을 통과하면 바로 저장하고, 막히면 저장하지 않고 안내한다', async () => {
     const saved = { ...unset, projectFolder: '/docs/thebooth', exportFolder: '/docs/thebooth/내보내기' }
     bridge.getFolderSettings.mockResolvedValue(saved)
     harness = new HookHarness(() => FolderPreferences({ api: api as unknown as Api })); await settle()
@@ -168,15 +168,15 @@ describe('환경 설정의 폴더', () => {
     harness = new HookHarness(() => FolderSettingsForm({ api: api as unknown as Api, state: saved, mode: 'settings', onSaved })); await settle()
     expect(text(harness.tree)).toContain('/docs/thebooth/내보내기')
     api.probeFolder.mockRejectedValueOnce(blocked())
-    click('바꾸기', harness.tree, 1); await settle()
+    click('내보내기 폴더 위치 바꾸기'); await settle()
     expect(bridge.setFolderSettings).not.toHaveBeenCalled()
     expect(helps()).toHaveLength(1)
-    click('바꾸기', harness.tree, 1); await settle()
+    click('내보내기 폴더 위치 바꾸기'); await settle()
     expect(bridge.setFolderSettings).toHaveBeenCalledWith({ exportFolder: '/picked' })
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ exportFolder: '/picked' }))
     expect(helps()).toEqual([])
     bridge.openFolder.mockResolvedValueOnce(null); bridge.probeFolder.mockClear()
-    click('바꾸기', harness.tree, 0); await settle()
+    click('프로젝트 폴더 위치 바꾸기'); await settle()
     expect(bridge.probeFolder).not.toHaveBeenCalled()
   })
 })

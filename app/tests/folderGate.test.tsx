@@ -21,6 +21,7 @@ import { ApiError } from '@/lib/api'
 import { FOLDER_SETTINGS_TIMEOUT_MS, StartScreen } from '@/features/start/StartScreen'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { FolderSetup } from '@/features/start/FolderSettings'
+import { WindowFit } from '@/components/WindowFit'
 import { IconAction } from '@/features/songs/IconAction'
 import { SettingsModal } from '@/features/prepare/SettingsModal'
 
@@ -78,6 +79,19 @@ async function coldStart(): Promise<void> {
 }
 const editorId = () => findElement(app.tree, (item) => item.type === EditorContainer)?.props.id
 const gear = () => findElement(app.tree, (item) => item.type === IconAction && item.props.label === '환경 설정')
+
+it('첫 실행: 작은 준비 창을 띄운 뒤 폴더가 미정이면 큰 시작 창을 거치지 않고 작은 폴더 창으로 간다', async () => {
+  bridge.setWindowLayout.mockClear()
+  mocks.sidecar = { status: 'failed', message: '시작하지 못했습니다.', stderrTail: [] }
+  await settle()
+  expect(findElement(app.tree, (item) => item.type === WindowFit)?.props.layout).toBe('setup')
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+  app.rerender(); await settle()
+  answerFolders(unset); await settle()
+  expect(findElement(start!.tree, (item) => item.type === WindowFit)?.props.layout).toBe('folders')
+  ;(findElement(start!.tree, (item) => item.type === FolderSetup)!.props.onSaved as (state: FolderSettingsState) => void)(decided); await settle()
+  expect(bridge.setWindowLayout.mock.calls.map(([layout]) => layout)).toEqual(['setup', 'splash', 'folders', 'start'])
+})
 
 it('콜드 스타트: 폴더가 이미 정해져 있으면 안내 없이 연다', async () => {
   await coldStart()

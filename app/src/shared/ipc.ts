@@ -50,8 +50,14 @@ export interface ProjectWindowState {
   unsaved?: boolean
 }
 
-export const WINDOW_LAYOUTS = ['splash', 'setup', 'start', 'editor'] as const
+export const WINDOW_LAYOUTS = ['splash', 'setup', 'folders', 'start', 'editor'] as const
 export type WindowLayout = typeof WINDOW_LAYOUTS[number]
+export const FITTED_LAYOUTS = ['setup', 'folders'] as const satisfies readonly WindowLayout[]
+export type FittedLayout = typeof FITTED_LAYOUTS[number]
+
+export function isFittedLayout(value: unknown): value is FittedLayout {
+  return (FITTED_LAYOUTS as readonly unknown[]).includes(value)
+}
 
 export interface SaveProjectOptions {
   defaultName: string
@@ -92,4 +98,5 @@ export interface TheboothApi {
   onProjectCommand(callback: (command: ProjectCommand) => void): () => void
   projectReady(): Promise<void>
   setWindowLayout(layout: WindowLayout): Promise<void>
+  fitWindow(layout: FittedLayout, contentHeight: number): Promise<void>
 }

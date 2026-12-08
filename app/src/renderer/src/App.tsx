@@ -6,6 +6,7 @@ import { createLeaveGuards, type LeaveDecision, type LeaveGuard, type LeaveReaso
 import { projectFileName, type ProjectHandle, type ProjectStatus, type RegisterProject } from '@/features/editor/projectSave'
 import { AppIcon } from '@/components/AppIcon'
 import { showNotice } from '@/components/notice'
+import { WindowFit } from '@/components/WindowFit'
 import { useChoice } from '@/components/useChoice'
 import { StartScreen, type FolderGate } from '@/features/start/StartScreen'
 import { useProjectOpen } from '@/features/start/useProjectOpen'
@@ -68,23 +69,20 @@ export function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
     })
   }
   return (
-    <div className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900" role="alert">
+    <div className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
       <div className="flex items-start justify-between gap-3">
-        <p className="font-medium">{sidecar.status === 'failed' ? '처리 엔진에 문제가 생겼습니다.' : '처리 엔진이 예기치 않게 종료되었습니다.'}</p>
+        <div role="alert" className="min-w-0 space-y-3">
+          <p className="font-medium">{sidecar.status === 'failed' ? '처리 엔진에 문제가 생겼습니다.' : '처리 엔진이 예기치 않게 종료되었습니다.'}</p>
+          {sidecar.status === 'failed' && <p>{sidecar.message}</p>}
+        </div>
         <div className="flex shrink-0 gap-1">
           <IconAction label="다시 시작" icon="reinstall" onClick={restart} />
           {canRebuild && <IconAction label="실행 환경 다시 구성" icon="rebuild" disabled={rebuildPending} reason={rebuildPending ? '다시 구성하는 중…' : null} onClick={rebuild} />}
         </div>
       </div>
-      {sidecar.status === 'failed' && <p>{sidecar.message}</p>}
-      {sidecar.stderrTail.length > 0 && (
-        <details>
-          <summary className="cursor-pointer">오류 기록 보기</summary>
-          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{sidecar.stderrTail.slice(-12).join('\n')}</pre>
-        </details>
-      )}
-      {restartError && <p>다시 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.</p>}
-      {rebuildError && <p>실행 환경을 다시 구성하지 못했습니다. 잠시 후 다시 시도해 주세요.</p>}
+      {sidecar.stderrTail.length > 0 && <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{sidecar.stderrTail.slice(-12).join('\n')}</pre>}
+      {restartError && <p role="alert">다시 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.</p>}
+      {rebuildError && <p role="alert">실행 환경을 다시 구성하지 못했습니다. 잠시 후 다시 시도해 주세요.</p>}
     </div>
   )
 }
@@ -153,6 +151,7 @@ export default function App() {
     if (!running) drainRef.current()
   }
   const [reportedGate, setReportedGate] = useState<FolderGate>('loading')
+  const [foldersDecided, setFoldersDecided] = useState(false)
   const reportedGateRef = useRef<FolderGate>('loading')
   const [message, setMessage] = useState<string | null>(null)
   const sidecar = useSidecar()
@@ -192,6 +191,7 @@ export default function App() {
   const changeFolderGate = (gate: FolderGate) => {
     const previous = gateNow()
     reportedGateRef.current = gate; setReportedGate(gate)
+    if (gate === false) setFoldersDecided(true)
     if (previous === 'loading' && gateNow() === 'setup') {
       const queuedNotice = queuedOpensRef.current.length > 0 ? (queuedSourceRef.current !== null ? FOLDER_SETUP_QUEUED_WITH_SOURCE : FOLDER_SETUP_QUEUED) : queuedSourceRef.current !== null ? FOLDER_SETUP_RESUME : null
       if (queuedNotice) showNotice(queuedNotice)
@@ -402,27 +402,29 @@ export default function App() {
   const editorVisible = view.showSongs && !settingsOpen
   const screen = appScreen(runtime, sidecar, songId !== null)
   const [revealed, setRevealed] = useState(false)
-  const layout = windowLayoutOf(screen, runtime, sidecar, { folderLoading: folderGate === 'loading', revealed, settingsOpen: settingsOpen && view.showSongs })
+  const layout = windowLayoutOf(screen, runtime, sidecar, { folderGate, foldersDecided, revealed, settingsOpen: settingsOpen && view.showSongs })
   if (layout !== 'splash' && !revealed) setRevealed(true)
   useApplyEffect(() => {
     void syncWindowLayout(layout).catch(logRejection('창 배치 맞추기'))
   }, [layout])
   const settingsModal = <SettingsModal key={sessionKey} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} />
   const errorAlert = error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>
-  if (screen === 'prepare') return <div className="flex h-screen flex-col bg-white text-slate-900">
+  if (screen === 'prepare') return <div className="h-screen overflow-y-auto bg-white text-slate-900">
     {opener.dialogs}
     {saveChoice.dialog}
-    <header className="flex shrink-0 items-center gap-3 border-b border-slate-200 px-8 py-5">
-      <AppIcon className="size-10 shrink-0" />
-      <h1 className="min-w-0 flex-1 text-xl font-bold">thebooth</h1>
-      {view.showSongs && <IconAction label="환경 설정" icon="settings" onClick={showPrepare} />}
-    </header>
-    <main className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-      {view.showRuntime && <><h2 className="text-lg font-bold">실행 환경 준비</h2><p className="mt-1 text-sm text-slate-600">처음 한 번만 설치합니다.</p><RuntimePanel state={runtime} /></>}
-      {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
-      {settingsModal}
-      {errorAlert}
-    </main>
+    <WindowFit layout="setup">
+      <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-slate-200 bg-white px-8 py-5">
+        <AppIcon className="size-10 shrink-0" />
+        <h1 className="min-w-0 flex-1 text-xl font-bold">thebooth</h1>
+        {view.showSongs && <IconAction label="환경 설정" icon="settings" onClick={showPrepare} />}
+      </header>
+      <main className="px-8 py-6">
+        {view.showRuntime && <><h2 className="text-lg font-bold">실행 환경 준비</h2><p className="mt-1 text-sm text-slate-600">처음 한 번만 설치합니다.</p><RuntimePanel state={runtime} /></>}
+        {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
+        {settingsModal}
+        {errorAlert}
+      </main>
+    </WindowFit>
   </div>
   if (screen === 'start' && api) return <main className="h-screen bg-white text-slate-900" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
     {opener.dialogs}

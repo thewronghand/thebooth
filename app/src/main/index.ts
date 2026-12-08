@@ -2,7 +2,7 @@ import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, type IpcMainInvokeEvent } from 'electron'
-import { NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState } from '@shared/ipc'
+import { isFittedLayout, NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState } from '@shared/ipc'
 import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
 import { appMenuTemplate } from './appMenu'
 import { isFolderSettingsPatch, readFolderSettings, writeFolderSettings } from './appSettings'
@@ -372,6 +372,11 @@ function registerIpc(): void {
     assertRenderer(event)
     if (!isWindowLayout(layout)) throw new Error('창 배치가 올바르지 않습니다.')
     windowLayout?.apply(layout)
+  })
+  ipcMain.handle('window:fit', (event, layout: unknown, contentHeight: unknown): void => {
+    assertRenderer(event)
+    if (!isFittedLayout(layout) || typeof contentHeight !== 'number' || !Number.isFinite(contentHeight) || contentHeight <= 0) throw new Error('창 높이 요청이 올바르지 않습니다.')
+    windowLayout?.fit(layout, contentHeight * event.sender.getZoomFactor())
   })
   ipcMain.handle('project:ready', (event): void => {
     assertRenderer(event)

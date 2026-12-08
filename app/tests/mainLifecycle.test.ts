@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
+import { ROUNDING_SLACK } from '@main/windowLayout'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
 import { FOLDER_MISSING, writeBlockedMessage } from '@shared/writeAccess'
 
@@ -61,7 +62,8 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     webContents = {
       mainFrame: { url: 'app://thebooth/index.html' },
       on: (event: string, listener: () => void) => { this.contentsListeners.set(event, listener) }, setWindowOpenHandler: vi.fn(),
-      send: (channel: string, state: unknown) => { messages.push({ channel, state }) }
+      send: (channel: string, state: unknown) => { messages.push({ channel, state }) },
+      getZoomFactor: vi.fn(() => 1)
     }
     on(event: string, listener: (event: QuitEvent) => void) { this.windowListeners.set(event, listener) }
     close = vi.fn()
@@ -78,6 +80,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     isVisible() { return this.visible }
     show = vi.fn(() => { this.visible = true })
     getBounds() { return this.bounds }
+    getContentBounds() { return this.bounds }
     getNormalBounds() { return this.bounds }
     isMaximized() { return false }
     isFullScreen() { return false }
@@ -797,6 +800,21 @@ describe('창 배치 IPC', () => {
     expect(splash.close).toHaveBeenCalledOnce()
     expect(() => layout(event, 'huge')).toThrow('창 배치가 올바르지 않습니다.')
     expect(() => layout({ sender: {}, senderFrame: window.webContents.mainFrame }, 'editor')).toThrow('허용되지 않은 화면의 요청입니다.')
+  })
+
+  it('작은 창 높이 요청은 내용 높이를 맞추는 배치와 양수 높이만 받고, 페이지 배율을 곱해 그 배치를 띄울 때 높이로 쓴다', async () => {
+    const { event, handlers, window } = await createHarness()
+    const layout = handlers.get('window:layout')
+    const fit = handlers.get('window:fit')
+    if (!layout || !fit) throw new Error('창 배치·높이 핸들러가 없습니다.')
+    window.webContents.getZoomFactor.mockReturnValue(1.25)
+    await fit(event, 'folders', 240)
+    await layout(event, 'folders')
+    expect(window.setBounds).toHaveBeenLastCalledWith({ x: 490, y: 300, width: 460, height: 300 + ROUNDING_SLACK }, false)
+    for (const [name, height] of [['start', 300], ['folders', 0], ['folders', Number.NaN], ['folders', '300']] as const) {
+      expect(() => fit(event, name, height)).toThrow('창 높이 요청이 올바르지 않습니다.')
+    }
+    expect(() => fit({ sender: {}, senderFrame: window.webContents.mainFrame }, 'folders', 300)).toThrow('허용되지 않은 화면의 요청입니다.')
   })
 
   it('스플래시가 (Alt+F4 등으로) 먼저 닫히면 숨은 창을 띄운다. 종료 중에는 띄우지 않는다', async () => {

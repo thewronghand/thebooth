@@ -1,7 +1,9 @@
 import { Button } from '@thewrong/ui'
 import { useState } from 'react'
 import type { FolderSettings, FolderSettingsState } from '@shared/writeAccess'
+import { AppIcon } from '@/components/AppIcon'
 import { WriteHelpView } from '@/components/WriteHelpView'
+import { IconAction } from '@/features/songs/IconAction'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import type { Api } from '@/lib/api'
 import { checkFolder, type WriteHelp } from '@/lib/folderCheck'
@@ -9,9 +11,9 @@ import { chooseFolder } from '@/lib/projectFile'
 import { bridge } from '@/lib/bridge'
 
 type Key = keyof FolderSettings
-const ROWS: { key: Key; label: string; hint: string }[] = [
-  { key: 'projectFolder', label: '프로젝트 폴더', hint: '.booth 저장과 이전 곡 옮기기의 기본 위치' },
-  { key: 'exportFolder', label: '내보내기 폴더', hint: '반주기에 넣을 MP3·MP4를 만드는 기본 위치' }
+const ROWS: { key: Key; label: string }[] = [
+  { key: 'projectFolder', label: '프로젝트 폴더' },
+  { key: 'exportFolder', label: '내보내기 폴더' }
 ]
 
 interface Props {
@@ -66,27 +68,29 @@ export function FolderSettingsForm({ api, state, mode, onSaved }: Props) {
   }
 
   return <div className="space-y-4">
-    {ROWS.map(({ key, label, hint }) => <div key={key} className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-semibold">{label}</span>
-        <span className="min-w-0 truncate" title={current(key) ?? undefined}>{current(key) ?? '정하지 않음'}</span>
-        <Button size="small" variant="secondary" appearance="outlined" disabled={pending} onClick={() => void change(key)}>{mode === 'setup' ? '위치 바꾸기' : '바꾸기'}</Button>
+    {ROWS.map(({ key, label }) => <div key={key} className="space-y-1.5">
+      <p className="text-sm font-semibold">{label}</p>
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 break-all rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">{current(key) ?? '정하지 않음'}</p>
+        <IconAction label="위치 바꾸기" ariaLabel={`${label} 위치 바꾸기`} icon="open" disabled={pending} onClick={() => void change(key)} />
       </div>
-      <p className="text-xs text-slate-500">{hint}</p>
       {help[key] && <WriteHelpView help={help[key]} />}
     </div>)}
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
-    {mode === 'setup' && <Button disabled={pending} onClick={() => void confirm()}>이 위치로 시작</Button>}
+    {mode === 'setup' && <Button className="w-full" disabled={pending} onClick={() => void confirm()}>이 위치로 시작</Button>}
   </div>
 }
 
 export function FolderSetup(props: Omit<Props, 'mode'>) {
-  return <section aria-label="폴더 정하기" className="mt-2 space-y-4">
-    <div>
-      <h2 className="text-2xl font-bold">저장 폴더 정하기</h2>
-      <p className="mt-2 text-sm text-slate-600">프로젝트와 내보낸 파일을 둘 폴더를 정해 주세요. 정한 폴더에 실제로 쓸 수 있는지 확인합니다. 환경 설정에서 언제든 바꿀 수 있어요.</p>
+  return <section aria-label="폴더 정하기">
+    <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-slate-200 bg-white px-8 py-5">
+      <AppIcon className="size-10 shrink-0" />
+      <h1 className="min-w-0 flex-1 text-xl font-bold">thebooth</h1>
+    </header>
+    <div className="space-y-4 px-8 py-6">
+      <h2 className="text-lg font-bold">저장 폴더 정하기</h2>
+      <FolderSettingsForm {...props} mode="setup" />
     </div>
-    <FolderSettingsForm {...props} mode="setup" />
   </section>
 }
 
