@@ -53,9 +53,29 @@ export function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
     const failure = health?.baseUrl === baseUrl ? health.error : undefined
     return failure ? <p className="text-sm text-rose-700" role="alert">{failure}</p> : null
   }
+  const restart = () => {
+    setRestartError(false)
+    void bridge().restartSidecar().catch(() => setRestartError(true))
+  }
+  const rebuild = () => {
+    if (rebuildRequest.current) return
+    rebuildRequest.current = true
+    setRebuildPending(true)
+    setRebuildError(false)
+    void bridge().rebuildRuntime().catch(() => setRebuildError(true)).finally(() => {
+      rebuildRequest.current = false
+      setRebuildPending(false)
+    })
+  }
   return (
     <div className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900" role="alert">
-      <p className="font-medium">{sidecar.status === 'failed' ? '처리 엔진에 문제가 생겼습니다.' : '처리 엔진이 예기치 않게 종료되었습니다.'}</p>
+      <div className="flex items-start justify-between gap-3">
+        <p className="font-medium">{sidecar.status === 'failed' ? '처리 엔진에 문제가 생겼습니다.' : '처리 엔진이 예기치 않게 종료되었습니다.'}</p>
+        <div className="flex shrink-0 gap-1">
+          <IconAction label="다시 시작" icon="reinstall" onClick={restart} />
+          {canRebuild && <IconAction label="실행 환경 다시 구성" icon="rebuild" disabled={rebuildPending} onClick={rebuild} />}
+        </div>
+      </div>
       {sidecar.status === 'failed' && <p>{sidecar.message}</p>}
       {sidecar.stderrTail.length > 0 && (
         <details>
@@ -63,22 +83,6 @@ export function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
           <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{sidecar.stderrTail.slice(-12).join('\n')}</pre>
         </details>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button size="small" variant="secondary" appearance="outlined" onClick={() => {
-          setRestartError(false)
-          void bridge().restartSidecar().catch(() => setRestartError(true))
-        }}>다시 시작</Button>
-        {canRebuild && <Button size="small" variant="secondary" appearance="outlined" disabled={rebuildPending} onClick={() => {
-          if (rebuildRequest.current) return
-          rebuildRequest.current = true
-          setRebuildPending(true)
-          setRebuildError(false)
-          void bridge().rebuildRuntime().catch(() => setRebuildError(true)).finally(() => {
-            rebuildRequest.current = false
-            setRebuildPending(false)
-          })
-        }}>실행 환경 다시 구성</Button>}
-      </div>
       {restartError && <p>다시 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.</p>}
       {rebuildError && <p>실행 환경을 다시 구성하지 못했습니다. 잠시 후 다시 시도해 주세요.</p>}
     </div>
@@ -404,16 +408,16 @@ export default function App() {
   if (screen === 'prepare') return <div className="flex h-screen flex-col bg-white text-slate-900">
     {opener.dialogs}
     {saveChoice.dialog}
-    <header className="flex shrink-0 items-center gap-4 border-b border-slate-200 px-8 py-6">
-      <AppIcon className="size-12 shrink-0" />
-      <div className="min-w-0"><h1 className="text-2xl font-bold">thebooth</h1><p className="text-sm text-slate-500">노래방 반주 만들기</p></div>
+    <header className="flex shrink-0 items-center gap-3 border-b border-slate-200 px-8 py-5">
+      <AppIcon className="size-10 shrink-0" />
+      <h1 className="min-w-0 flex-1 text-xl font-bold">thebooth</h1>
+      {view.showSongs && <IconAction label="환경 설정" icon="settings" onClick={showPrepare} />}
     </header>
     <main className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-      {view.showRuntime && <><h2 className="text-lg font-bold">실행 환경 준비</h2><p className="mt-1 text-sm text-slate-600">처음 한 번만 필요해요. 음원을 처리할 프로그램을 이 컴퓨터에 설치합니다.</p><RuntimePanel state={runtime} /></>}
+      {view.showRuntime && <><h2 className="text-lg font-bold">실행 환경 준비</h2><p className="mt-1 text-sm text-slate-600">처음 한 번만 설치합니다.</p><RuntimePanel state={runtime} /></>}
       {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
       {settingsModal}
       {errorAlert}
-      {view.showSongs && !api && sidecar.status !== 'starting' && <div className="mt-6 flex flex-wrap items-center gap-3 text-sm text-slate-500"><p>{ENGINE_NOT_READY}</p><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
     </main>
   </div>
   if (screen === 'start' && api) return <main className="h-screen bg-white text-slate-900" onDragOver={(event) => event.preventDefault()} onDrop={drop}>

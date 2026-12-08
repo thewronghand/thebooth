@@ -28,7 +28,7 @@ const root = document.getElementById('root')
 if (!root) throw new Error('테스트 루트가 없습니다.')
 createRoot(root).render(<><SidecarProvider><ModelsProvider><main id="list" style={{ width: 'min(calc(100vw - 64px), 960px)' }}><StartScreen api={api} busy={false} onNew={() => {}} onOpenDialog={() => {}} onOpenPath={(path) => opened.push(path)} onPrepare={() => {}} /></main></ModelsProvider></SidecarProvider><div id="progress"><ProgressBar value={null} label="처리 진행률" /></div></>)
 const waitFor = async (test: () => boolean) => { for (let i = 0; i < 500; i += 1) { if (test()) return; await new Promise((resolve) => setTimeout(resolve, 20)) }; throw new Error(`화면을 기다리는 중: ${test.toString()}`) }
-const button = (name: string) => { const found = [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent?.trim() === name); if (!found) throw new Error(`버튼 없음: ${name}`); return found }
+const button = (name: string) => { const found = [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent?.trim() === name || item.getAttribute('aria-label') === name); if (!found) throw new Error(`버튼 없음: ${name}`); return found }
 const rows = () => [...document.querySelectorAll<HTMLElement>('#list li')]
 async function run() {
   await waitFor(() => rows().length === 2)

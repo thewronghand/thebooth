@@ -4,6 +4,7 @@ import { runtimeVariantChoices, type RuntimeState, type RuntimeVariant } from '@
 import { ProgressBar } from '@/components/ProgressBar'
 import { cancelAndRetryRuntime, runtimeDisplay, runtimeDownloadNotice, variantLabel, variantName } from './runtimeDisplay'
 import { bridge } from '@/lib/bridge'
+import { IconAction } from '@/features/songs/IconAction'
 import { useInterval } from '@/hooks/useInterval'
 
 function RuntimeElapsed({ startedAt }: { startedAt: number }) {
@@ -47,7 +48,15 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
 
   return (
     <section className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-white p-5" aria-label="실행 환경">
-      <h3 className="font-semibold">실행 환경</h3>
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="font-semibold">실행 환경</h3>
+        {display.action && <IconAction label={display.action === 'cancel' ? '취소' : state.status === 'cancelled' ? '다시 시작' : '다시 시도'} icon={display.action === 'cancel' ? 'close' : 'reinstall'} disabled={restarting} onClick={() => {
+          setActionError(null)
+          const action = display.action === 'cancel' ? bridge().cancelRuntime()
+            : canChoose && retryChoice ? bridge().retryRuntime(retryChoice) : bridge().retryRuntime()
+          void action.catch(() => setActionError('요청을 처리하지 못했습니다. 다시 시도해 주세요.'))
+        }} />}
+      </div>
       <p className="text-sm text-slate-700" role="status">{display.message}</p>
       {variant && <p className="text-sm text-slate-600">{variantLabel(variant)}</p>}
       {(state.status === 'checking' || state.status === 'syncing') && <>
@@ -65,12 +74,6 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
         <label htmlFor={retrySelectId}>다시 시도할 실행 환경</label>
         <Select id={retrySelectId} variant="box" selectSize="small" containerProps={{ className: 'w-60' }} placeholder="지난 선택 그대로" value={shownChoice} options={retryChoices.map((value) => ({ value, label: variantName(value) }))} onChange={(value) => { const choice = retryChoices.find((item) => item === value); if (choice) setRetryChoice(choice) }} />
       </div>}
-      {display.action && <Button size="small" variant="secondary" appearance="outlined" disabled={restarting} onClick={() => {
-        setActionError(null)
-        const action = display.action === 'cancel' ? bridge().cancelRuntime()
-          : canChoose && retryChoice ? bridge().retryRuntime(retryChoice) : bridge().retryRuntime()
-        void action.catch(() => setActionError('요청을 처리하지 못했습니다. 다시 시도해 주세요.'))
-      }}>{display.action === 'cancel' ? '취소' : state.status === 'cancelled' ? '다시 시작' : '다시 시도'}</Button>}
       {actionError && <p className="text-sm text-rose-700" role="alert">{actionError}</p>}
     </section>
   )

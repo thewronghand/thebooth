@@ -1,10 +1,11 @@
-import { Button, Select } from '@thewrong/ui'
+import { Select } from '@thewrong/ui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeState } from '@shared/ipc'
 import { findElement, HookHarness } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 import { RuntimePanel } from '@/features/prepare/RuntimePanel'
+import { IconAction } from '@/features/songs/IconAction'
 
 const bridge = {
   platform: 'win32' as string,
@@ -24,7 +25,7 @@ async function mount(state: RuntimeState): Promise<void> {
   harness = new HookHarness(() => RuntimePanel({ state })); await harness.flush()
 }
 const select = () => findElement(harness!.tree, (item) => item.type === Select)
-const button = (label: string) => findElement(harness!.tree, (item) => item.type === Button && item.props.children === label)
+const button = (label: string) => findElement(harness!.tree, (item) => item.type === IconAction && item.props.label === label)
 async function pick(value: string): Promise<void> { ;(select()!.props.onChange as (value: string) => void)(value); await harness!.flush() }
 async function press(label: string): Promise<void> { ;(button(label)!.props.onClick as () => void)(); await harness!.flush() }
 

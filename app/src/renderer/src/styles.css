@@ -8,28 +8,42 @@
   color-scheme: light;
 }
 
-/* 앱 아이콘(인디고)과 맞추려고 @thewrong/ui 기본 accent(violet)를 참조하는 라이트 시맨틱 토큰만 같은 단계의 Tailwind indigo로 덮는다 */
+@theme {
+  --color-brand-50: #f3f5f8;
+  --color-brand-100: #e4e9f0;
+  --color-brand-200: #c9d2df;
+  --color-brand-300: #a2b1c6;
+  --color-brand-400: #7286a3;
+  --color-brand-500: #526886;
+  --color-brand-600: #3d526f;
+  --color-brand-700: #32445c;
+  --color-brand-800: #2a394c;
+  --color-brand-900: #232f3f;
+  --color-brand-950: #151c26;
+}
+
+/* 앱 테마(채도 낮은 남색 brand)에 맞추려고 @thewrong/ui 기본 accent(violet)를 참조하는 라이트 시맨틱 토큰만 같은 단계의 brand로 덮는다 */
 :root {
-  --color-primary: #4f46e5; /* indigo-600 */
-  --color-primary-hover: #4338ca; /* indigo-700 */
-  --color-primary-active: #3730a3; /* indigo-800 */
-  --color-primary-fg: #4f46e5; /* indigo-600 */
-  --color-primary-subtle: #eef2ff; /* indigo-50 */
-  --color-primary-border: #a5b4fc; /* indigo-300 */
-  --color-focus-primary: #3730a3; /* indigo-800 */
-  --color-button-secondary-hover: color-mix(in srgb, #a5b4fc var(--p-alpha-20), transparent);
-  --color-button-secondary-active: color-mix(in srgb, #a5b4fc var(--p-alpha-30), transparent);
-  --color-icon-button-primary-active: color-mix(in srgb, #eef2ff var(--p-alpha-70), transparent);
-  --color-input-clear-ring: color-mix(in srgb, #a5b4fc var(--p-alpha-40), transparent);
-  --color-fg-accent: #3730a3; /* indigo-800 */
-  --color-border-primary: #a5b4fc; /* indigo-300 */
-  --color-info: #4f46e5; /* indigo-600 */
-  --color-info-subtle: #eef2ff; /* indigo-50 */
-  --color-info-fg: #4f46e5; /* indigo-600 */
-  --color-info-border: #a5b4fc; /* indigo-300 */
-  --color-toast-tone-info: #818cf8; /* indigo-400 */
-  --color-bg-table-row-selected: #eef2ff; /* indigo-50 */
-  --color-bg-table-row-selected-hover: #e0e7ff; /* indigo-100 */
+  --color-primary: var(--color-brand-600);
+  --color-primary-hover: var(--color-brand-700);
+  --color-primary-active: var(--color-brand-800);
+  --color-primary-fg: var(--color-brand-600);
+  --color-primary-subtle: var(--color-brand-50);
+  --color-primary-border: var(--color-brand-300);
+  --color-focus-primary: var(--color-brand-800);
+  --color-button-secondary-hover: color-mix(in srgb, var(--color-brand-300) var(--p-alpha-20), transparent);
+  --color-button-secondary-active: color-mix(in srgb, var(--color-brand-300) var(--p-alpha-30), transparent);
+  --color-icon-button-primary-active: color-mix(in srgb, var(--color-brand-50) var(--p-alpha-70), transparent);
+  --color-input-clear-ring: color-mix(in srgb, var(--color-brand-300) var(--p-alpha-40), transparent);
+  --color-fg-accent: var(--color-brand-800);
+  --color-border-primary: var(--color-brand-300);
+  --color-info: var(--color-brand-600);
+  --color-info-subtle: var(--color-brand-50);
+  --color-info-fg: var(--color-brand-600);
+  --color-info-border: var(--color-brand-300);
+  --color-toast-tone-info: var(--color-brand-400);
+  --color-bg-table-row-selected: var(--color-brand-50);
+  --color-bg-table-row-selected-hover: var(--color-brand-100);
 }
 
 body {
