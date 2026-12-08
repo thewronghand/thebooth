@@ -17,7 +17,7 @@ export type FolderGate = 'loading' | 'setup' | false
 
 export const FOLDER_SETTINGS_TIMEOUT_MS = 5_000
 
-const SIDE_ACTION = 'h-14 w-full justify-start rounded-none px-5 focus-visible:ring-inset focus-visible:ring-offset-0'
+const SIDE_ACTION = 'h-14 w-full justify-start rounded-none border-transparent px-5 focus-visible:ring-inset focus-visible:ring-offset-0'
 
 interface Props {
   api: Api
@@ -100,8 +100,8 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
         <h1 className="min-w-0 flex-1 text-lg font-bold">thebooth</h1>
         <IconAction label="환경 설정" icon="settings" compact inverse onClick={onPrepare} />
       </div>
-      <Button size="large" variant="secondary" className={SIDE_ACTION} disabled={busy} onClick={onNew}><Plus size={18} aria-hidden="true" />새로 만들기</Button>
-      <Button size="large" variant="secondary" className={SIDE_ACTION} disabled={busy} onClick={onOpenDialog}><FolderOpen size={18} aria-hidden="true" />열기…</Button>
+      <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} disabled={busy} onClick={onNew}><Plus size={18} aria-hidden="true" />새로 만들기</Button>
+      <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} disabled={busy} onClick={onOpenDialog}><FolderOpen size={18} aria-hidden="true" />열기…</Button>
     </aside>
     <section className="flex min-w-0 flex-1 flex-col" aria-label="최근 프로젝트">
       <header className="flex items-baseline justify-between pt-6 pr-14 pb-3 pl-6">

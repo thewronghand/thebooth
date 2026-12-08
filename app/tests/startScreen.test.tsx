@@ -82,7 +82,7 @@ it('최근 목록이 비면 안내하고 이전 버전 곡이 없으면 개수 �
   expect(findElement(harness.tree, (item) => item.props.disabled !== undefined && text(item).includes('열기…'))?.props.disabled).toBe(true)
 })
 
-it('사이드바는 테마색 배너에 흰 마이크·thebooth를 두고, 새로 만들기도 열기와 같은 secondary 네모 버튼이며, 최근 목록 행은 테두리·둥근 모서리 없이 꽉 찬다', async () => {
+it('사이드바는 테마색 배너에 흰 마이크·thebooth를 두고, 새로 만들기·열기는 테마색 없는 같은 네모 버튼(흰 바탕·회색 글자·외곽선 없음)이며, 최근 목록 행은 테두리·둥근 모서리 없이 꽉 찬다', async () => {
   const api = { recentProjects: async () => recent, legacySongs: async () => [] } as unknown as Api
   const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
@@ -97,10 +97,14 @@ it('사이드바는 테마색 배너에 흰 마이크·thebooth를 두고, 새�
   for (const button of [create, open]) {
     expect(button.type).toBe(Button)
     expect(button.props.variant).toBe('secondary')
+    expect(button.props.appearance).toBe('outlined')
+    expect(button.props.className).toContain('border-transparent')
     expect(button.props.className).toContain('rounded-none')
     expect(button.props.className).toContain('w-full')
   }
   expect({ ...create.props, children: null, onClick: null }).toEqual({ ...open.props, children: null, onClick: null })
+  const list = findElement(harness.tree, (item) => item.type === 'ul')!
+  expect(String(list.props.className ?? '')).not.toMatch(/\bdivide-|\bspace-[xy]-|\bgap-/)
   for (const row of items(harness.tree)) {
     const classes = `${String(row.props.className)} ${String(findElement(row, (item) => item.type === 'button')!.props.className)}`
     expect(classes).not.toMatch(/\b(border|rounded|divide)\b|\bborder-|\brounded-|\bm[xy]?-\d/)
