@@ -1,7 +1,8 @@
 import { Button } from '@thewrong/ui'
-import { FileAudio, FolderOpen, Settings } from 'lucide-react'
+import { FileAudio, FolderOpen, Plus } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { AppIcon } from '@/components/AppIcon'
+import { IconAction } from '@/features/songs/IconAction'
 import { errorMessage, type Api, type RecentProject } from '@/lib/api'
 import { useModels } from '@/lib/modelsContext'
 import type { FolderSettingsState } from '@shared/writeAccess'
@@ -94,14 +95,13 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
     <aside className="flex w-56 shrink-0 flex-col gap-6 border-r border-slate-200 bg-slate-50 px-5 py-6" aria-label="시작하기">
       <div className="flex items-center gap-3">
         <AppIcon className="size-9 shrink-0" />
-        <div className="min-w-0"><h1 className="font-bold">thebooth</h1><p className="text-xs text-slate-500">노래방 반주 만들기</p></div>
+        <h1 className="min-w-0 flex-1 font-bold">thebooth</h1>
+        <IconAction label="환경 설정" icon="settings" compact onClick={onPrepare} />
       </div>
       <div className="flex flex-col gap-2">
-        <Button disabled={busy} onClick={onNew}>새로 만들기</Button>
-        <Button variant="secondary" appearance="outlined" disabled={busy} onClick={onOpenDialog}>열기…</Button>
+        <Button disabled={busy} onClick={onNew}><Plus size={16} aria-hidden="true" />새로 만들기</Button>
+        <Button variant="secondary" appearance="outlined" disabled={busy} onClick={onOpenDialog}><FolderOpen size={16} aria-hidden="true" />열기…</Button>
       </div>
-      <p className="mt-auto text-xs leading-relaxed text-slate-500">음원 파일이나 .booth 파일을 이 창에 끌어다 놓아도 돼요.</p>
-      <Button size="small" variant="secondary" appearance="outlined" onClick={onPrepare}><Settings size={14} aria-hidden="true" />환경 설정</Button>
     </aside>
     <section className="flex min-w-0 flex-1 flex-col" aria-label="최근 프로젝트">
       <header className="flex items-baseline justify-between border-b border-slate-200 px-6 py-4">
@@ -116,16 +116,17 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
           <FolderOpen size={32} aria-hidden="true" className="text-slate-300" />
           <p>아직 연 프로젝트가 없습니다. 새로 만들기로 시작해 보세요.</p>
         </div>}
-        {recent && recent.length > 0 && <ul className="space-y-0.5">
-          {recent.map((item) => <li key={item.path} className="flex items-center gap-2 rounded-lg pr-2 hover:bg-slate-100">
-            <button type="button" className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2 text-left disabled:cursor-default ${item.exists ? '' : 'opacity-50'}`} disabled={!item.exists || busy} title={item.path} onClick={() => onOpenPath(item.path)}>
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"><FileAudio size={18} aria-hidden="true" /></span>
+        {recent && recent.length > 0 && <ul className="space-y-2">
+          {recent.map((item) => <li key={item.path} className="group relative flex items-center gap-2 overflow-hidden rounded-xl border border-slate-200 bg-white pr-3 has-[button:focus-visible]:border-brand-500 has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-brand-200">
+            <button type="button" className={`peer flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left outline-none disabled:cursor-default ${item.exists ? '' : 'opacity-50'}`} disabled={!item.exists || busy} title={item.path} onClick={() => onOpenPath(item.path)}>
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600"><FileAudio size={18} aria-hidden="true" /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">{item.title}{item.artist ? <span className="font-normal text-slate-500"> · {item.artist}</span> : null}</span>
                 <span className="block truncate text-xs text-slate-500">{item.exists ? openedAt(item.opened_at) : '파일을 찾을 수 없습니다'} · {folderOf(item.path)}</span>
               </span>
             </button>
-            {!item.exists && <Button size="small" variant="secondary" appearance="outlined" disabled={removing !== null} onClick={() => void remove(item.path)}>목록에서 빼기</Button>}
+            <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/60 text-sm font-semibold text-brand-800 opacity-0 backdrop-blur-[2px] transition-opacity peer-enabled:group-hover:opacity-100">이 프로젝트 편집하기</span>
+            {!item.exists && <IconAction label="목록에서 빼기" icon="close" compact disabled={removing !== null} onClick={() => void remove(item.path)} />}
           </li>)}
         </ul>}
         <LegacySongs api={api} busy={busy} deferred={legacyDeferred} onDefer={onDeferLegacy} onOpenSong={onOpenSong} onMigratingChange={onMigratingChange} onMigrated={() => void load()} />

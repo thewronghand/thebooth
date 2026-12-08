@@ -40,7 +40,7 @@ export function projectFolderOf(path: string): string {
 
 export function ProjectFileLabel({ status }: { status: ProjectStatus }) {
   return <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500" title={status.path ?? undefined}>
-    {status.dirty && <><span className="font-bold text-indigo-600" aria-hidden="true" title="저장하지 않은 변경 있음">•</span><span className="sr-only">저장하지 않은 변경 있음</span></>}
+    {status.dirty && <><span className="font-bold text-brand-600" aria-hidden="true" title="저장하지 않은 변경 있음">•</span><span className="sr-only">저장하지 않은 변경 있음</span></>}
     <span className="max-w-48 truncate">{status.path ? projectFileName(status.path) : '저장 안 됨'}</span>
   </span>
 }

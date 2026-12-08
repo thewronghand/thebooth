@@ -14,7 +14,7 @@ describe('실행 환경 정지 안내', () => {
     expect(stalled).toContain('네트워크 상태를 확인')
     expect(stalled).toContain('받기를 마친 패키지는 캐시에 남아')
     expect(stalled).toContain('취소 후 다시 시도</button>')
-    expect(stalled).toContain('>취소</button>')
+    expect(stalled).toContain('aria-label="취소"')
     const active = renderToStaticMarkup(<RuntimePanel state={installing} />)
     expect(active).not.toContain('몇 분째 진행 신호가 없습니다')
     expect(active).not.toContain('취소 후 다시 시도')

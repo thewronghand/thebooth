@@ -1,11 +1,11 @@
 import { Button, Tooltip } from '@thewrong/ui'
-import { Download, ExternalLink, Plus, RotateCw, Settings, Trash2, X } from 'lucide-react'
+import { Download, ExternalLink, Plus, RotateCw, Settings, Trash2, Wrench, X } from 'lucide-react'
 import { useId } from 'react'
 
 interface Props {
   label: string
   ariaLabel?: string
-  icon: 'trash' | 'close' | 'export' | 'plus' | 'reinstall' | 'link' | 'settings'
+  icon: 'trash' | 'close' | 'export' | 'plus' | 'reinstall' | 'link' | 'settings' | 'rebuild'
   danger?: boolean
   compact?: boolean
   disabled?: boolean
@@ -14,7 +14,7 @@ interface Props {
   onClick: () => void
 }
 
-const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, settings: Settings } as const
+const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, settings: Settings, rebuild: Wrench } as const
 
 export function IconAction({ label, ariaLabel, icon, danger = false, compact = false, disabled, reason, stopRowPropagation = false, onClick }: Props) {
   const description = useId()

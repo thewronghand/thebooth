@@ -154,7 +154,7 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
     {dialog}
     {alerts}
     {resultView}
-    {count > 0 && <section aria-label="이전 버전의 곡 옮기기" className="space-y-3 rounded-xl bg-indigo-50 p-5 text-sm text-indigo-900">
+    {count > 0 && <section aria-label="이전 버전의 곡 옮기기" className="space-y-3 rounded-xl bg-brand-50 p-5 text-sm text-brand-900">
       <p className="font-semibold">이전 버전의 곡 {count}개를 프로젝트 파일로 옮길까요?</p>
       <p>곡마다 .booth 파일과 원곡 사본을 저장 위치에 만들고 최근 목록에 넣어요. 만들어 둔 분리 결과는 그대로 쓰고, 보관함의 곡은 지우지 않아요.</p>
       {folderRow}

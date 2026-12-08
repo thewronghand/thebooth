@@ -57,8 +57,8 @@ it('최근 목록을 보이고 없는 파일은 흐리게·열 수 없게 두며
   expect(open(missing).props.disabled).toBe(true)
   ;(open(present).props.onClick as () => void)()
   expect(onOpenPath).toHaveBeenCalledWith('/docs/thebooth/있는 곡.booth')
-  expect(findElement(present, (item) => item.props.children === '목록에서 빼기')).toBeUndefined()
-  ;(findElement(missing, (item) => item.props.children === '목록에서 빼기')!.props.onClick as () => void)()
+  expect(findElement(present, (item) => item.props.label === '목록에서 빼기')).toBeUndefined()
+  ;(findElement(missing, (item) => item.props.label === '목록에서 빼기')!.props.onClick as () => void)()
   await harness.flush(); await harness.flush()
   expect(removeRecentProject).toHaveBeenCalledWith('/old/없는 곡.booth')
   expect(items(harness.tree)).toHaveLength(1)
@@ -76,8 +76,17 @@ it('최근 목록이 비면 안내하고 이전 버전 곡이 없으면 개수 �
   const harness = new HookHarness(() => StartScreen({ api, busy: true, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
   expect(text(harness.tree)).toContain('아직 연 프로젝트가 없습니다')
-  expect(findElement(harness.tree, (item) => item.props.children === '새로 만들기')?.props.disabled).toBe(true)
-  expect(findElement(harness.tree, (item) => item.props.children === '열기…')?.props.disabled).toBe(true)
+  expect(findElement(harness.tree, (item) => item.props.disabled !== undefined && text(item).includes('새로 만들기'))?.props.disabled).toBe(true)
+  expect(findElement(harness.tree, (item) => item.props.disabled !== undefined && text(item).includes('열기…'))?.props.disabled).toBe(true)
+})
+
+it('사이드바 톱니바퀴는 환경 설정을 연다', async () => {
+  const api = { recentProjects: async () => [], legacySongs: async () => [] } as unknown as Api
+  const onPrepare = vi.fn()
+  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare, ...legacyProps }))
+  harnesses.push(harness); await harness.flush(); await harness.flush()
+  ;(findElement(harness.tree, (item) => item.props.label === '환경 설정')!.props.onClick as () => void)()
+  expect(onPrepare).toHaveBeenCalledOnce()
 })
 
 const empty: Song = { id: 'empty', title: '제목 없음', added_at: null, unreadable: false, status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: null, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' }, has_lyrics_extra: false, export_defaults: null, last_job: null }

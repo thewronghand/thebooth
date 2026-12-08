@@ -526,11 +526,10 @@ describe('환경 설정 진입', () => {
     expect(settings().props.open).toBe(true)
   })
 
-  it('처리 엔진이 없을 때 안내 옆에도 환경 설정 버튼이 있다', async () => {
+  it('처리 엔진이 없을 때 준비 창 헤더의 톱니바퀴로 환경 설정을 연다', async () => {
     mocks.sidecar = { status: 'failed', message: '오류', stderrTail: [] }
     await mount()
-    const main = findElement(harness!.tree, (item) => item.type === 'main')!
-    ;(findElement(main, (item) => item.props.children === '환경 설정')!.props.onClick as () => void)(); await settle()
+    ;(prepareButton()!.props.onClick as () => void)(); await settle()
     expect(settings().props.open).toBe(true)
   })
 })
@@ -1184,7 +1183,7 @@ describe('처리 엔진 상태: 오류일 때만 알린다', () => {
     mocks.sidecar = { status: 'failed', message: '시작하지 못했습니다.', stderrTail: [] }
     await render()
     expect((harness!.tree as Element).props.role).toBe('alert')
-    expect(findElement(harness!.tree, (item) => item.props.children === '다시 시작')).toBeDefined()
+    expect(findElement(harness!.tree, (item) => item.type === IconAction && item.props.label === '다시 시작')).toBeDefined()
   })
 })
 

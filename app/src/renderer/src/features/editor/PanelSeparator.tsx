@@ -99,6 +99,6 @@ export function PanelSeparator({ orientation, label, value, min, max, className 
     onDoubleClick={() => { if (!drag.current) onReset() }}
     onKeyDown={key}
   >
-    <div className={`pointer-events-none absolute bg-indigo-500 opacity-0 transition-opacity group-hover:opacity-60 group-focus-visible:opacity-100 ${vertical ? 'inset-y-0 left-1/2 w-0.5 -translate-x-1/2' : 'inset-x-0 top-1/2 h-0.5 -translate-y-1/2'}`} />
+    <div className={`pointer-events-none absolute bg-brand-500 opacity-0 transition-opacity group-hover:opacity-60 group-focus-visible:opacity-100 ${vertical ? 'inset-y-0 left-1/2 w-0.5 -translate-x-1/2' : 'inset-x-0 top-1/2 h-0.5 -translate-y-1/2'}`} />
   </div>
 }

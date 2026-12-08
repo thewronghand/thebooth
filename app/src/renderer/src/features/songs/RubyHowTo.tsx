@@ -30,11 +30,11 @@ export function RubyHowTo() {
     <svg key={round} role="img" aria-label={RUBY_HOWTO_LABEL} viewBox="0 0 200 96" width={200} height={96} className="rounded-lg bg-slate-50">
       <text x={40} y={80} fontSize={36} className="fill-slate-900">星</text>
       <g data-frame="before" className={motion('before')}>
-        <text x={58} y={40} fontSize={15} textAnchor="middle" className="fill-indigo-600">ほ</text>
+        <text x={58} y={40} fontSize={15} textAnchor="middle" className="fill-brand-600">ほ</text>
         <text x={78} y={80} fontSize={36} className="fill-slate-900">しが</text>
       </g>
       <g data-frame="after" opacity={0} className={motion('after')}>
-        <text x={58} y={40} fontSize={15} textAnchor="middle" className="fill-indigo-600">ほし</text>
+        <text x={58} y={40} fontSize={15} textAnchor="middle" className="fill-brand-600">ほし</text>
         <text x={78} y={80} fontSize={36} className="fill-slate-900">が</text>
       </g>
       <g data-cursor style={{ transform: 'translate(96px, 64px)' }} className={motion('cursor')} onAnimationEnd={() => setState('ended')}>
