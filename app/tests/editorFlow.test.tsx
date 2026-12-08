@@ -705,7 +705,7 @@ describe('편집기 흐름', () => {
     await expect(guards.flush()).resolves.toEqual([])
     expect(blur).not.toHaveBeenCalled()
   })
-  it('상단 작업 상태는 프로젝트 파일·분리·음표·정렬을 아이콘과 표시로 보이고, 툴팁에 파일 경로까지 보인다', async () => {
+  it('상단 작업 상태는 프로젝트 파일·분리·음표·정렬을 아이콘과 표시로 보이고, 툴팁과 접근성 설명에 파일 경로까지 보인다', async () => {
     const status = { path: '/docs/thebooth/곡 - 가수.booth', title: '곡', dirty: true }
     parent = new HookHarness(() => EditorScreen({ api, song, busy, visible, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, project: status }))
     await parent.flush()
@@ -724,10 +724,10 @@ describe('편집기 흐름', () => {
       }
       walk(EditorStatus({ song: target, project }))
       const text = (node: ReactNode): string => typeof node === 'string' ? node : Array.isArray(node) ? node.map(text).filter(Boolean).join(' ') : node && typeof node === 'object' && 'props' in node ? text((node as Element).props.children as ReactNode) : ''
-      return found.flatMap((props, index) => 'tooltip' in props ? [] : [[props['aria-label'], props['data-mark'], text(found[index - 1]?.tooltip as ReactNode)]])
+      return found.flatMap((props, index) => 'tooltip' in props ? [] : [[props['aria-label'], props['data-mark'], text(found[index - 1]?.tooltip as ReactNode), ...(props['aria-description'] ? [props['aria-description']] : [])]])
     }
     expect(icons(song, status)).toEqual([
-      ['프로젝트 파일: 곡 - 가수.booth · 저장하지 않은 변경 있음', 'warn', '프로젝트 파일 곡 - 가수.booth · 저장하지 않은 변경 있음 /docs/thebooth/곡 - 가수.booth'],
+      ['프로젝트 파일: 곡 - 가수.booth · 저장하지 않은 변경 있음', 'warn', '프로젝트 파일 곡 - 가수.booth · 저장하지 않은 변경 있음 /docs/thebooth/곡 - 가수.booth', '/docs/thebooth/곡 - 가수.booth'],
       ['보컬 분리: 완료', 'done', '보컬 분리 완료'], ['음표: 완료', 'done', '음표 완료'], ['가사 정렬: 완료', 'done', '가사 정렬 완료']
     ])
     const unmade: Song = { ...song, status: { separation: 'none', notes: 'stale', alignment: 'none' } }
@@ -735,7 +735,7 @@ describe('편집기 흐름', () => {
       ['프로젝트 파일: 저장 안 됨', 'todo', '프로젝트 파일 저장 안 됨'],
       ['보컬 분리: 아직 안 함', 'todo', '보컬 분리 아직 안 함'], ['음표: 다시 필요', 'warn', '음표 다시 필요'], ['가사 정렬: 아직 안 함', 'todo', '가사 정렬 아직 안 함']
     ])
-    expect(icons(song, { path: 'C:\\docs\\윈도.booth', title: '곡', dirty: false })[0]).toEqual(['프로젝트 파일: 윈도.booth', 'done', '프로젝트 파일 윈도.booth C:\\docs\\윈도.booth'])
+    expect(icons(song, { path: 'C:\\docs\\윈도.booth', title: '곡', dirty: false })[0]).toEqual(['프로젝트 파일: 윈도.booth', 'done', '프로젝트 파일 윈도.booth C:\\docs\\윈도.booth', 'C:\\docs\\윈도.booth'])
     expect(icons(song)).toHaveLength(3)
   })
   it('글자 경계의 접근성 이름과 키보드 이동을 유지한다', async () => {

@@ -50,8 +50,15 @@ describe('삭제와 선택 취소 아이콘 버튼', () => {
     const button = html.match(/<button\b[^>]*>/)?.[0] ?? ''
     const id = button.match(/aria-describedby="([^"]+)"/)?.[1]
     expect(id).toBeTruthy()
-    expect(html).toContain(`<span id="${id}" class="sr-only">블록 2개의 수정을 저장합니다</span>`)
+    expect(html).toContain(`<span id="${id}" hidden="">블록 2개의 수정을 저장합니다</span>`)
     expect(renderToStaticMarkup(<IconAction label="저장" icon="save" onClick={vi.fn()} />)).not.toContain('aria-describedby')
+  })
+  it('꺼진 버튼은 설명이 있어도 꺼진 이유를 접근성 설명으로 읽힌다', () => {
+    const html = renderToStaticMarkup(<IconAction label="저장" icon="save" primary disabled reason="작업 중에는 저장할 수 없습니다" description="블록 2개의 수정을 저장합니다" onClick={vi.fn()} />)
+    const id = html.match(/<span\b[^>]*tabindex="0"[^>]*>/)?.[0].match(/aria-describedby="([^"]+)"/)?.[1]
+    expect(html).toContain(`<span id="${id}" hidden="">작업 중에는 저장할 수 없습니다</span>`)
+    expect(html).not.toContain('블록 2개의 수정을 저장합니다</span>')
+    expect(html.match(/aria-describedby=/g)).toHaveLength(1)
   })
   it('ariaLabel이 있으면 접근 가능한 이름만 길게 바꾸고 툴팁은 짧은 이름을 유지한다', () => {
     const html = renderToStaticMarkup(<IconAction label="삭제" ariaLabel="htdemucs 삭제" icon="trash" danger onClick={vi.fn()} />)

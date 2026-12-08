@@ -16,7 +16,7 @@ const TOOLBAR_LABELS = ['＋', '－', '블록에 맞춤', '곡 전체', '균등 
 
 const SKELETON_BARS = Array.from({ length: 72 }, (_, index) => Math.round((0.2 + 0.7 * Math.abs(Math.sin(index * 0.45) * Math.cos(index * 0.13))) * 100))
 
-export type PlaceholderWave = 'idle' | 'loading' | 'error'
+type PlaceholderWave = 'idle' | 'loading' | 'error'
 const WAVE_STATUS: Record<PlaceholderWave, string> = { idle: '아직 파형이 없습니다', loading: '파형을 준비하는 중', error: '파형을 불러오지 못했습니다.' }
 
 function WaveformSkeleton({ active }: { active: boolean }) {
