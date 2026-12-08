@@ -404,9 +404,9 @@ export default function App() {
   if (screen === 'prepare') return <div className="flex h-screen flex-col bg-white text-slate-900">
     {opener.dialogs}
     {saveChoice.dialog}
-    <header className="flex h-36 shrink-0 items-center gap-4 bg-gradient-to-br from-indigo-500 to-indigo-800 px-8">
-      <AppIcon className="size-16 shrink-0 drop-shadow-lg" />
-      <div className="min-w-0 text-white"><h1 className="text-2xl font-bold">thebooth</h1><p className="text-sm text-indigo-100">노래방 반주 만들기</p></div>
+    <header className="flex shrink-0 items-center gap-4 border-b border-slate-200 px-8 py-6">
+      <AppIcon className="size-12 shrink-0" />
+      <div className="min-w-0"><h1 className="text-2xl font-bold">thebooth</h1><p className="text-sm text-slate-500">노래방 반주 만들기</p></div>
     </header>
     <main className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
       {view.showRuntime && <><h2 className="text-lg font-bold">실행 환경 준비</h2><p className="mt-1 text-sm text-slate-600">처음 한 번만 필요해요. 음원을 처리할 프로그램을 이 컴퓨터에 설치합니다.</p><RuntimePanel state={runtime} /></>}

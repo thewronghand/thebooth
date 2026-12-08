@@ -23,7 +23,7 @@ export const LAYOUT_SPECS: Record<ShownLayout, LayoutSpec> = {
   editor: { width: 1280, height: 820, minWidth: 720, minHeight: 520, resizable: true }
 }
 
-export const SPLASH_SIZE = { width: 520, height: 300 }
+export const SPLASH_SIZE = { width: 660, height: 420 }
 
 export function isWindowLayout(value: unknown): value is WindowLayout {
   return (WINDOW_LAYOUTS as readonly unknown[]).includes(value)

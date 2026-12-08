@@ -1,44 +1,61 @@
 import { BrowserWindow } from 'electron'
 import { centeredBounds, SPLASH_SIZE, type Rect } from './windowLayout'
 
-const ICON = `<svg aria-hidden="true" viewBox="0 0 1024 1024"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#4338ca"/></linearGradient></defs><rect x="32" y="32" width="960" height="960" rx="200" fill="url(#g)"/><g transform="translate(243.2,243.2) scale(22.4)" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></g></svg>`
+const MIC = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>`
 
-const BARS = [0.55, 0.9, 0.7, 1, 0.6, 0.8, 0.45]
+const WAVE = [18, 34, 52, 30, 64, 42, 24, 56, 70, 38, 22, 48, 60, 28, 16, 40, 54, 32]
+
+const NOTES = [[8, 62, 26], [40, 48, 22], [68, 54, 18], [92, 34, 30], [128, 42, 20]]
+
+function waveTile(): string {
+  return WAVE.map((height) => `<i style="height:${height}%"></i>`).join('')
+}
+
+function notesTile(): string {
+  return NOTES.map(([left, top, width]) => `<i style="left:${left}px;top:${top}%;width:${width}px"></i>`).join('')
+}
 
 export function splashHtml(version: string): string {
-  const bars = BARS.map((height, index) => `<i style="height:${Math.round(height * 100)}%;animation-delay:${index * 0.12}s"></i>`).join('')
   return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>thebooth</title><style>
-html,body{margin:0;height:100%;overflow:hidden}
-body{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;cursor:default;-webkit-app-region:drag;color:#1e1b4b;
-background:radial-gradient(circle at 88% 18%,#c7d2fe 0,rgba(199,210,254,0) 46%),radial-gradient(circle at 70% 110%,#e0e7ff 0,rgba(224,231,255,0) 50%),#fff}
-main{box-sizing:border-box;height:100%;padding:40px 44px 30px;display:flex;flex-direction:column;justify-content:space-between;position:relative}
-.brand{display:flex;align-items:center;gap:18px}.brand svg{width:68px;height:68px;filter:drop-shadow(0 8px 18px rgba(67,56,202,.28))}
-h1{margin:0;font-size:36px;font-weight:800;letter-spacing:-.03em}.sub{margin-top:4px;font-size:13px;color:#64748b}
-.eq{position:absolute;right:48px;top:46px;height:72px;display:flex;align-items:flex-end;gap:7px}
-.eq i{display:block;width:9px;border-radius:5px;background:linear-gradient(#818cf8,#4338ca);transform-origin:bottom;animation:pulse 1.1s ease-in-out infinite alternate}
-@keyframes pulse{from{transform:scaleY(.35)}to{transform:scaleY(1)}}
-.status{display:flex;justify-content:space-between;font-size:12px;color:#475569;margin-bottom:10px}
-.bar{height:3px;border-radius:2px;background:#e0e7ff;overflow:hidden}.bar i{display:block;width:32%;height:100%;border-radius:2px;background:#4f46e5;animation:slide 1.4s ease-in-out infinite}
-@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(320%)}}
-</style></head><body><main>
-<div class="brand">${ICON}<div><h1>thebooth</h1><div class="sub">노래방 반주 만들기</div></div></div>
-<div class="eq">${bars}</div>
-<div><div class="status"><span>준비하는 중…</span><span>v${version}</span></div><div class="bar"><i></i></div></div>
-</main></body></html>`
+html,body{margin:0;height:100%;overflow:hidden;background:transparent}
+body{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;cursor:default;-webkit-app-region:drag;color:#111827}
+.card{position:absolute;left:24px;top:84px;width:470px;height:270px;box-sizing:border-box;padding:44px 40px 30px;background:#fff;border:1px solid #e5e7eb;border-radius:22px;box-shadow:0 18px 40px rgba(17,24,39,.18);display:flex;flex-direction:column;justify-content:space-between}
+h1{margin:0;font-size:64px;line-height:1;font-weight:800;letter-spacing:-.045em}
+.sub{margin-top:12px;font-size:14px;color:#4b5563}
+.foot{font-size:11px;color:#6b7280}
+.tile{position:absolute;border-radius:14px;box-shadow:0 12px 28px rgba(17,24,39,.22);overflow:hidden;box-sizing:border-box}
+.mic{left:416px;top:40px;width:128px;height:128px;background:#4f46e5;transform:rotate(6deg);display:flex;align-items:center;justify-content:center}.mic svg{width:62px;height:62px}
+.wave{left:470px;top:150px;width:166px;height:118px;background:#111827;transform:rotate(-4deg);display:flex;align-items:center;gap:4px;padding:0 14px}
+.wave i{flex:1;border-radius:3px;background:#facc15}
+.notes{left:396px;top:268px;width:176px;height:112px;background:#fef3c7;transform:rotate(3deg)}
+.notes i{position:absolute;height:9px;border-radius:5px;background:#e11d48}
+.notes b{position:absolute;left:0;right:0;top:50%;border-top:1px dashed #fca5a5}
+.dot{position:absolute;left:560px;top:300px;width:46px;height:46px;border-radius:50%;background:#e11d48;box-shadow:0 10px 22px rgba(17,24,39,.2)}
+</style></head><body>
+<div class="card">
+<div><h1>thebooth</h1><div class="sub">노래방 반주 만들기</div></div>
+<div class="foot">준비하는 중… · v${version}</div>
+</div>
+<div class="tile mic">${MIC}</div>
+<div class="tile wave">${waveTile()}</div>
+<div class="tile notes"><b></b>${notesTile()}</div>
+<div class="dot"></div>
+</body></html>`
 }
 
 export function createSplash(version: string, workArea: Rect): BrowserWindow {
   const splash = new BrowserWindow({
     ...centeredBounds(SPLASH_SIZE, workArea),
     frame: false,
+    transparent: true,
+    hasShadow: false,
     resizable: false,
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
     show: false,
-    backgroundColor: '#ffffff',
     title: 'thebooth',
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, javascript: false }
   })
