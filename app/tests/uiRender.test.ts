@@ -81,7 +81,7 @@ describe.skipIf(!electronWindowAvailable)('실제 화면의 정렬과 텍스트 
       expect(payload).not.toHaveProperty('error')
       expect(payload).toHaveProperty('result')
       if (typeof payload !== 'object' || payload === null || !('result' in payload)) throw new Error('테스트 결과가 없습니다.')
-      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; dropdownEscape: boolean; afterEscape: boolean; afterBackdrop: boolean; footerClose: boolean; keptLyrics: boolean; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; emptyStatus: { height: number; margin: string; live: boolean }; install: { title: string | null; shortcut: string | null; width: number; pulled: string[]; listOpen: boolean; selected: string | null }; floatingLabel: { text: string | null; clip: number; above: number; height: number }; tasteBreak: { events: Array<{ name: string; paused: boolean; error: number | null }>; warned: boolean }; strictJobs: { opened: Record<string, number>; live: Array<Record<string, number>>; statuses: string[] } }
+      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; dropdownEscape: boolean; afterEscape: boolean; afterBackdrop: boolean; footerClose: boolean; keptLyrics: boolean; typingLayout: Array<{ section: number; preview: number; blocks: number; empty: boolean }>; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; emptyStatus: { height: number; margin: string; live: boolean }; install: { title: string | null; shortcut: string | null; width: number; pulled: string[]; listOpen: boolean; selected: string | null }; floatingLabel: { text: string | null; clip: number; above: number; height: number }; tasteBreak: { events: Array<{ name: string; paused: boolean; error: number | null }>; warned: boolean }; strictJobs: { opened: Record<string, number>; live: Array<Record<string, number>>; statuses: string[] } }
       expect(result.opacity).toEqual(['1', '0.5'])
       expect(result.removeOpacity).toEqual(['1', '1'])
       expect(result.overflow).toBeLessThanOrEqual(1)
@@ -94,6 +94,9 @@ describe.skipIf(!electronWindowAvailable)('실제 화면의 정렬과 텍스트 
       expect(result.afterBackdrop).toBe(true)
       expect(result.footerClose).toBe(true)
       expect(result.keptLyrics).toBe(true)
+      expect(result.typingLayout.map((layout) => [layout.blocks, layout.empty])).toEqual([[40, false], [40, false], [41, false], [41, false], [0, true]])
+      expect(new Set(result.typingLayout.map((layout) => layout.section)).size).toBe(1)
+      expect(new Set(result.typingLayout.map((layout) => layout.preview)).size).toBe(1)
       expect(result.seenKeys).toEqual(['Tab', 'Escape'])
       expect(result.escaped).toBe(true)
       expect(result.footerBorder.color).toBe(result.footerBorder.expected)

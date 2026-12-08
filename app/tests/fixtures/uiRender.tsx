@@ -90,7 +90,7 @@ async function run() {
   const preparationHost = document.createElement('div'); document.body.appendChild(preparationHost)
   const preparationRoot = createRoot(preparationHost)
   let reads = 0
-  const lyricsApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '', getLyricsEditor: async () => { reads += 1; return { text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] } }, parseLyrics: async (text: string) => ({ blocks: text ? [{ number: 1, original: text, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null }] : [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }) } as unknown as Api
+  const lyricsApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '', getLyricsEditor: async () => { reads += 1; return { text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] } }, parseLyrics: async (text: string) => ({ blocks: text.split('\n').filter(Boolean).map((line, index) => ({ number: index + 1, original: line, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null })), format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }) } as unknown as Api
   function PreparationFixture() {
     const [visible, setVisible] = useState(true)
     return <><button type="button" onClick={() => setVisible(true)}>준비에서 돌아가기</button><MakeModal api={lyricsApi} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }]} modelPull={{ jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }} visible={visible} first pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onPrepare={() => setVisible(false)} onFinished={() => {}} /></>
@@ -108,8 +108,18 @@ async function run() {
   const trigger = document.querySelector<HTMLElement>('#lyrics-language')!.getBoundingClientRect()
   const floatingLabel = { text: languageLabel.textContent, clip, above: trigger.top - labelRect.top, height: labelRect.height }
   const lyricInput = document.querySelector<HTMLTextAreaElement>('#lyrics-text')!
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(lyricInput, '저장 전 가사')
-  lyricInput.dispatchEvent(new Event('input', { bubbles: true }))
+  const typeLyrics = (value: string) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(lyricInput, value); lyricInput.dispatchEvent(new Event('input', { bubbles: true })) }
+  const previewBox = () => document.querySelector<HTMLElement>('[data-lyrics-preview]')
+  const lyricsLayout = () => ({ section: Math.round(lyricInput.closest('section')!.getBoundingClientRect().height), preview: Math.round(previewBox()?.getBoundingClientRect().height ?? 0), blocks: previewBox()?.querySelectorAll('article').length ?? 0, empty: Boolean(previewBox()?.textContent?.includes('가사를 입력하면 여기에 보입니다.')) })
+  const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+  const manyLines = Array.from({ length: 40 }, (_, index) => `가사 ${index + 1}`).join('\n')
+  const typingLayout: Array<ReturnType<typeof lyricsLayout>> = []
+  typeLyrics(manyLines); await waitFor(() => lyricsLayout().blocks === 40); typingLayout.push(lyricsLayout())
+  typeLyrics(`${manyLines}\n가사 41`); await nextFrame(); typingLayout.push(lyricsLayout())
+  await waitFor(() => lyricsLayout().blocks === 41); typingLayout.push(lyricsLayout())
+  typeLyrics(''); await nextFrame(); typingLayout.push(lyricsLayout())
+  await waitFor(() => lyricsLayout().empty); typingLayout.push(lyricsLayout())
+  typeLyrics('저장 전 가사')
   await waitFor(() => !button('만들기').disabled)
   const dialogSettings = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((item) => item.textContent?.trim() === '환경 설정')
   button('만들기').click(); await waitFor(() => Boolean(dialogSettings()))
@@ -132,7 +142,7 @@ async function run() {
   window.removeEventListener('keydown', observeKey); keyRoot.unmount(); keyHost.remove()
   const tasteBreak = await breakTasteSource()
   const strictJobs = await strictModeJobs()
-  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, dropdownEscape, afterEscape, afterBackdrop, footerClose, keptLyrics, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
+  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, dropdownEscape, afterEscape, afterBackdrop, footerClose, keptLyrics, typingLayout, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
 }
 
 async function breakTasteSource() {

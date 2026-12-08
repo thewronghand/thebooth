@@ -22,6 +22,7 @@ def test_empty_workspace_then_add_source(tmp_path: Path) -> None:
     lib = make_library(tmp_path)
     song = lib.create(None)
     assert song.source is None and song.title == library.UNTITLED
+    assert song.make_settings.lyrics_lang == "ko"
     assert song.project is not None and library.PROJECT_ID_RE.fullmatch(song.project.id)
     assert lib.status(song) == {"separation": "none", "notes": "none", "alignment": "none"}
     detail = lib.detail(song)

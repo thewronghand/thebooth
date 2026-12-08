@@ -9,7 +9,7 @@ vi.mock('react', async (importOriginal) => ({
   ...await import('./hookHarness')
 }))
 
-import { LyricsEditor, lyricsUnsaved, RUBY_HINT, RUBY_HINTS, rubyStepDescription } from '@/features/songs/LyricsEditor'
+import { LYRICS_LANGUAGES, LyricsEditor, lyricsUnsaved, RUBY_HINT, RUBY_HINTS, rubyStepDescription } from '@/features/songs/LyricsEditor'
 import { RubyHowTo } from '@/features/songs/RubyHowTo'
 import { RubyPreview } from '@/features/songs/RubyPreview'
 
@@ -444,6 +444,74 @@ describe('루비 확인 설명 문구', () => {
     expect(rubyStepDescription('만들기')).toBe("자동으로 루비 처리된 결과를 확인하고, 수동으로 수정할 수 있습니다. 수정할 게 없으면 '만들기'로 넘어가 주세요.")
     expect(rubyStepDescription('저장하고 정렬')).toContain("'저장하고 정렬'로 넘어가")
     expect(rubyStepDescription('저장')).toContain("'저장'으로 넘어가")
+  })
+})
+
+describe('가사 입력 미리보기', () => {
+  const articles = (tree: ReactNode): Element[] => { const found: Element[] = []; findElement(tree, (item) => { if (item.type === 'article') found.push(item); return false }); return found }
+  const text = (tree: ReactNode, value: string): Element | undefined => findElement(tree, (item) => item.props.children === value)
+
+  it('입력을 다시 나누는 동안 이전 블록을 그대로 보이고, 나눈 뒤 바꾼다', async () => {
+    harness!.unmount()
+    const second: ParsedLyrics = { ...parsed, blocks: [parsed.blocks[0], { ...parsed.blocks[0], number: 2, original: '새 줄' }] }
+    const parseLyrics = vi.fn().mockResolvedValueOnce(parsed).mockResolvedValueOnce(second).mockResolvedValueOnce({ ...parsed, blocks: [] })
+    const api = { getLyricsEditor: vi.fn().mockResolvedValue({ text: '가사', language: 'ko', ruby: false, blocks: [{ ruby: [] }] }), parseLyrics } as unknown as Api
+    harness = new HookHarness(() => LyricsEditor({ api, song, busy: false, visible: true, onSaved: () => {}, onMake: async () => {} }))
+    await harness.flush()
+    await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    expect(articles(harness.tree)).toHaveLength(1)
+    ;(input(harness.tree).props.onChange as (event: object) => void)({ target: { value: '가사\n새 줄' } })
+    await harness.flush()
+    expect(articles(harness.tree)).toHaveLength(1)
+    expect(button(harness.tree, '저장하고 정렬')?.props.disabled).toBe(true)
+    await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    expect(articles(harness.tree)).toHaveLength(2)
+    expect(button(harness.tree, '저장하고 정렬')?.props.disabled).toBe(false)
+    expect(text(harness.tree, '가사를 입력하면 여기에 보입니다.')).toBeUndefined()
+    await typeLyrics('')
+    expect(articles(harness.tree)).toHaveLength(0)
+    expect(text(harness.tree, '가사를 입력하면 여기에 보입니다.')).toBeDefined()
+    expect(findElement(harness.tree, (item) => item.type === 'p' && Array.isArray(item.props.children) && String(item.props.children.join('')).startsWith('총 '))).toBeUndefined()
+  })
+
+  it('루비 처리 중 입력해도 다시 나누는 동안 다음 버튼을 그대로 두고 비활성만 한다', async () => {
+    harness!.unmount()
+    currentSong = { ...song, make_settings: { ...song.make_settings, lyrics_lang: 'ja' } }
+    const japanese: ParsedLyrics = { ...parsed, format: 'three_line', ruby: true, blocks: [{ ...parsed.blocks[0], original: '星ほし', pronunciation: '호시', ruby: [{ kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 2, uncertain: false, reading: 2 }] }] }
+    const api = { getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [2] }] }), parseLyrics: vi.fn().mockResolvedValue(japanese) } as unknown as Api
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {} }))
+    await harness.flush()
+    await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    expect(button(harness.tree, '다음')?.props.disabled).toBe(false)
+    ;(input(harness.tree).props.onChange as (event: object) => void)({ target: { value: '星ほし\n호시\n별' } })
+    await harness.flush()
+    expect(button(harness.tree, '다음')?.props.disabled).toBe(true)
+    expect(button(harness.tree, '저장하고 정렬')).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    expect(button(harness.tree, '다음')?.props.disabled).toBe(false)
+  })
+
+  it('입력이 모두 지워질 줄뿐이면 따로 알리고, 나누기에 실패하면 이전 블록을 흐리게 둔다', async () => {
+    harness!.unmount()
+    const parseLyrics = vi.fn().mockResolvedValueOnce(parsed).mockRejectedValueOnce(new Error('연결 끊김')).mockResolvedValueOnce({ ...parsed, blocks: [], removed_sections: 1 })
+    const api = { getLyricsEditor: vi.fn().mockResolvedValue({ text: '가사', language: 'ko', ruby: false, blocks: [{ ruby: [] }] }), parseLyrics } as unknown as Api
+    harness = new HookHarness(() => LyricsEditor({ api, song, busy: false, visible: true, onSaved: () => {}, onMake: async () => {} }))
+    const box = () => findElement(harness!.tree, (item) => item.props['data-lyrics-preview'] === true)!
+    await harness.flush()
+    await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    expect(box().props.className).not.toContain('opacity-50')
+    await typeLyrics('가사 고침')
+    expect(articles(harness.tree)).toHaveLength(1)
+    expect(box().props.className).toContain('opacity-50')
+    await typeLyrics('[Chorus]')
+    expect(box().props.className).not.toContain('opacity-50')
+    expect(text(harness.tree, '표시할 가사가 없습니다.')).toBeDefined()
+  })
+
+  it('언어는 한국어·영어·일본어 순서로 고르고 중국어는 없다', async () => {
+    await harness!.flush()
+    expect(byId(harness!.tree, 'lyrics-language').props.options).toBe(LYRICS_LANGUAGES)
+    expect(LYRICS_LANGUAGES.map((option) => [option.value, option.label])).toEqual([['ko', '한국어'], ['en', '영어'], ['ja', '일본어']])
   })
 })
 
