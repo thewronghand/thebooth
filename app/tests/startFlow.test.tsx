@@ -1193,8 +1193,18 @@ describe('처리 엔진 상태: 오류일 때만 알린다', () => {
     harness!.unmount()
     mocks.sidecar = { status: 'failed', message: '시작하지 못했습니다.', stderrTail: [] }
     await render()
-    expect((harness!.tree as Element).props.role).toBe('alert')
+    const alert = findElement(harness!.tree, (item) => item.props.role === 'alert')
+    expect(JSON.stringify(alert?.props.children)).toContain('시작하지 못했습니다.')
     expect(findElement(harness!.tree, (item) => item.type === IconAction && item.props.label === '다시 시작')).toBeDefined()
+  })
+  it('오류 기록은 접고 펴지 않고 늘 보이되, 화면 읽기 알림에는 넣지 않는다', async () => {
+    mocks.sidecar = { status: 'exited', code: 1, signal: null, stderrTail: Array.from({ length: 14 }, (_, index) => `줄 ${index + 1}`) }
+    await render()
+    expect(findElement(harness!.tree, (item) => item.type === 'details' || item.type === 'summary')).toBeUndefined()
+    const log = findElement(harness!.tree, (item) => item.type === 'pre')
+    expect(log?.props.children).toBe(Array.from({ length: 12 }, (_, index) => `줄 ${index + 3}`).join('\n'))
+    const alert = findElement(harness!.tree, (item) => item.props.role === 'alert')
+    expect(findElement(alert?.props.children as ReactNode, (item) => item.type === 'pre')).toBeUndefined()
   })
 })
 

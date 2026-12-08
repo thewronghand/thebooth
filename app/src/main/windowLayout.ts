@@ -26,6 +26,8 @@ export const LAYOUT_SPECS: Record<ShownLayout, LayoutSpec> = {
 
 export const SPLASH_SIZE = { width: 660, height: 460 }
 export const FITTED_MAX_HEIGHT = 760
+// 외부 제약: Windows 배율(125%·150%)에서는 DIP와 물리 픽셀 사이 반올림으로 내용 영역이 1px 미만 작아져 스크롤바가 생길 수 있다.
+export const ROUNDING_SLACK = 1
 
 export function isWindowLayout(value: unknown): value is WindowLayout {
   return (WINDOW_LAYOUTS as readonly unknown[]).includes(value)
@@ -108,15 +110,15 @@ export class WindowLayoutController {
     if (this.target.isMaximized()) this.target.unmaximize()
     const spec = LAYOUT_SPECS[layout]
     const visible = this.target.isVisible()
+    this.target.setResizable(spec.resizable)
+    this.target.setMaximizable(spec.resizable)
+    this.target.setFullScreenable(spec.resizable)
     const anchor = this.target.getBounds()
     const workArea = this.workAreaOf(anchor)
     const saved = layout === 'editor' ? this.editorBounds : null
     const size = { width: spec.width, height: this.heightFor(layout, workArea) }
     const bounds = saved && fitsIn(saved.bounds, workArea) ? saved.bounds : centeredBounds(size, workArea, visible ? anchor : undefined)
     this.target.setMinimumSize(Math.min(spec.minWidth, workArea.width), Math.min(spec.minHeight, workArea.height))
-    this.target.setResizable(spec.resizable)
-    this.target.setMaximizable(spec.resizable)
-    this.target.setFullScreenable(spec.resizable)
     this.target.setBounds(bounds, visible)
     if (saved?.maximized) this.target.maximize()
     this.current = layout
@@ -125,7 +127,7 @@ export class WindowLayoutController {
 
   fit(layout: FittedLayout, contentHeight: number): void {
     this.contentHeights[layout] = contentHeight
-    if (layout !== this.current || this.waitingFullScreen !== null) return
+    if (layout !== this.current) return
     const bounds = this.target.getBounds()
     const workArea = this.workAreaOf(bounds)
     const height = this.heightFor(layout, workArea)
@@ -139,7 +141,7 @@ export class WindowLayoutController {
     const content = isFittedLayout(layout) ? this.contentHeights[layout] : undefined
     if (content === undefined) return spec.height
     const frame = this.target.getBounds().height - this.target.getContentBounds().height
-    return clamp(Math.ceil(content) + frame, spec.minHeight, Math.min(FITTED_MAX_HEIGHT, workArea.height))
+    return clamp(Math.ceil(content) + ROUNDING_SLACK + frame, spec.minHeight, Math.min(FITTED_MAX_HEIGHT, workArea.height))
   }
 
   reveal(): void {

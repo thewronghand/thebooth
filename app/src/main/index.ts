@@ -376,7 +376,7 @@ function registerIpc(): void {
   ipcMain.handle('window:fit', (event, layout: unknown, contentHeight: unknown): void => {
     assertRenderer(event)
     if (!isFittedLayout(layout) || typeof contentHeight !== 'number' || !Number.isFinite(contentHeight) || contentHeight <= 0) throw new Error('창 높이 요청이 올바르지 않습니다.')
-    windowLayout?.fit(layout, contentHeight)
+    windowLayout?.fit(layout, contentHeight * event.sender.getZoomFactor())
   })
   ipcMain.handle('project:ready', (event): void => {
     assertRenderer(event)

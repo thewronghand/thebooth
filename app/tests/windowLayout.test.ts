@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { centeredBounds, FITTED_MAX_HEIGHT, isWindowLayout, WindowLayoutController, type LayoutTarget, type Rect } from '@main/windowLayout'
+import { centeredBounds, FITTED_MAX_HEIGHT, isWindowLayout, ROUNDING_SLACK, WindowLayoutController, type LayoutTarget, type Rect } from '@main/windowLayout'
 
 const WORK_AREA: Rect = { x: 0, y: 25, width: 1440, height: 875 }
 const TITLE_BAR = 28
+const EXTRA = ROUNDING_SLACK + TITLE_BAR
 
 function fakeTarget(options: { fullScreen?: boolean } = {}) {
   let fullScreenListener: (() => void) | null = null
@@ -120,7 +121,7 @@ describe('작은 창 높이를 내용에 맞추기', () => {
     controller.fit('folders', 331.4)
     expect(target.setBounds).not.toHaveBeenCalled()
     controller.apply('folders')
-    expect(state.bounds).toEqual(centeredBounds({ width: 460, height: 332 + TITLE_BAR }, WORK_AREA))
+    expect(state.bounds).toEqual(centeredBounds({ width: 460, height: 332 + EXTRA }, WORK_AREA))
     expect(target.setResizable).toHaveBeenLastCalledWith(false)
     expect(target.show).toHaveBeenCalledOnce()
   })
@@ -131,10 +132,10 @@ describe('작은 창 높이를 내용에 맞추기', () => {
     controller.apply('setup')
     const top = state.bounds.y
     controller.fit('setup', 300)
-    expect(state.bounds).toMatchObject({ y: top, width: 460, height: 300 + TITLE_BAR })
+    expect(state.bounds).toMatchObject({ y: top, width: 460, height: 300 + EXTRA })
     expect(target.setBounds).toHaveBeenLastCalledWith(state.bounds, true)
     controller.fit('setup', 452)
-    expect(state.bounds).toMatchObject({ y: top, height: 452 + TITLE_BAR })
+    expect(state.bounds).toMatchObject({ y: top, height: 452 + EXTRA })
     const calls = vi.mocked(target.setBounds).mock.calls.length
     controller.fit('setup', 452)
     expect(target.setBounds).toHaveBeenCalledTimes(calls)
@@ -159,8 +160,32 @@ describe('작은 창 높이를 내용에 맞추기', () => {
     controller.fit('setup', 400)
     expect(state.bounds).toMatchObject({ width: 880, height: 580 })
     controller.apply('setup')
-    expect(state.bounds).toMatchObject({ width: 460, height: 400 + TITLE_BAR })
+    expect(state.bounds).toMatchObject({ width: 460, height: 400 + EXTRA })
     controller.apply('editor')
     expect(state.bounds).toMatchObject({ width: 1280, height: 820 })
+  })
+
+  it('전체 화면을 빠져나오길 기다리는 동안 받은 높이는 기억만 하고, 빠져나온 뒤 그 배치를 띄울 때 쓴다', () => {
+    const { target, state } = fakeTarget()
+    const controller = new WindowLayoutController(target, () => WORK_AREA, () => {})
+    controller.apply('editor')
+    state.fullScreen = true
+    controller.apply('setup')
+    vi.mocked(target.setBounds).mockClear()
+    controller.fit('setup', 300)
+    expect(target.setBounds).not.toHaveBeenCalled()
+    target.leaveFullScreen()
+    expect(state.bounds).toMatchObject({ width: 460, height: 300 + EXTRA })
+  })
+
+  it('크기 조절 가능 여부를 먼저 바꾼 뒤 제목 표시줄 두께를 잰다', () => {
+    const { target } = fakeTarget()
+    const controller = new WindowLayoutController(target, () => WORK_AREA, () => {})
+    controller.apply('start')
+    controller.fit('folders', 300)
+    vi.mocked(target.setResizable).mockClear()
+    const measured = vi.spyOn(target, 'getContentBounds')
+    controller.apply('folders')
+    expect(vi.mocked(target.setResizable).mock.invocationCallOrder[0]).toBeLessThan(measured.mock.invocationCallOrder[0] ?? 0)
   })
 })

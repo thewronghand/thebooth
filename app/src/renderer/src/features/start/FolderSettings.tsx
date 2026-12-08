@@ -83,7 +83,7 @@ export function FolderSettingsForm({ api, state, mode, onSaved }: Props) {
 
 export function FolderSetup(props: Omit<Props, 'mode'>) {
   return <section aria-label="폴더 정하기">
-    <header className="flex items-center gap-3 border-b border-slate-200 px-8 py-5">
+    <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-slate-200 bg-white px-8 py-5">
       <AppIcon className="size-10 shrink-0" />
       <h1 className="min-w-0 flex-1 text-xl font-bold">thebooth</h1>
     </header>

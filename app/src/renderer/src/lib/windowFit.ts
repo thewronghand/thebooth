@@ -13,17 +13,20 @@ function logFailure(reason: unknown): void {
 
 export function observeWindowFit(layout: FittedLayout, node: HTMLElement): () => void {
   targets.set(layout, node)
-  let sent: number | null = null
+  let sent: string | null = null
   const send = () => {
     const height = contentHeight(node)
-    if (height <= 0 || height === sent) return
-    sent = height
+    const key = `${height}@${window.devicePixelRatio}`
+    if (height <= 0 || key === sent) return
+    sent = key
     void bridge().fitWindow(layout, height).catch(logFailure)
   }
   const observer = new ResizeObserver(send)
   observer.observe(node)
+  window.addEventListener('resize', send)
   return () => {
     observer.disconnect()
+    window.removeEventListener('resize', send)
     if (targets.get(layout) === node) targets.delete(layout)
   }
 }
