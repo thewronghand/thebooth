@@ -49,7 +49,6 @@ export function Mixer({ mixer, song, compact, position, duration }: Props) {
       <span title={MR_METHODS[mixer.method].hint}>MR: {MR_METHODS[mixer.method].label}</span>
       {!noNotes && !mixer.controls.guide.enabled && <span>멜로디 가이드는 분리 모델과 따로 켜요. 켜 두면 내보내기에도 들어가요.</span>}
       {(song.status.separation === 'ready' || mixer.load === 'ready') && <span>{mixer.reduction === null ? mixer.errors.peak ? '내보내기 음량 계산 실패' : '내보내기 음량 계산 중' : Number(mixer.reduction.toFixed(1)) === 0 ? `내보내면 음량 감소 없음 (키 ${signed(mixer.playKey)} 기준)` : `내보내면 전체 ${mixer.reduction.toFixed(1)} dB (키 ${signed(mixer.playKey)} 기준)`}</span>}
-      {noNotes && <span>가이드에 사용할 음표가 없습니다.</span>}
       {(mixer.load === '1/2' || mixer.load === '2/2') && <span>믹서 준비 중 {mixer.load}</span>}
       {mixer.guideLoading && <span>가이드를 불러오는 중</span>}
       {mixer.preview === 'loading' && <span>키 미리듣기를 만드는 중</span>}

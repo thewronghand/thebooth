@@ -138,7 +138,7 @@ it('MR과 보컬을 차례로 디코드하고 가이드는 켤 때만 요청하�
   expect(FakeContext.all[0].closed).toBe(true)
 })
 
-it('가이드 페이더는 드래그 중 요청하지 않고 놓을 때 저장하며 음표 없으면 켤 수 없다', async () => {
+it('가이드 페이더는 드래그 중 요청하지 않고 놓을 때 저장하며 음표 없으면 켤 수 없고 그 이유는 툴팁에만 보인다', async () => {
   await mount(); await flush()
   const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
   for (const db of [-5, -4, -3]) { mixer.setTrack('guide', { db }); await flush() }
@@ -151,6 +151,8 @@ it('가이드 페이더는 드래그 중 요청하지 않고 놓을 때 저장�
   currentSong = { ...song, note_count: 0 }; harness!.rerender(); await flush()
   const guide = findElement(render(), (item) => item.props['aria-label'] === '가이드')!
   expect(guide.props.disabled).toBe(true)
+  expect(findElement(render(), (item) => item.props.title === '가이드에 사용할 음표가 없습니다.')).toBeDefined()
+  expect(findElement(render(), (item) => item.props.children === '가이드에 사용할 음표가 없습니다.')).toBeUndefined()
 })
 
 it('앞선 저장 응답이 다음 드래그 값을 덮지 않는다', async () => {
