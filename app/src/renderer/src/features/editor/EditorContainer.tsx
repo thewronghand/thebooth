@@ -1,17 +1,16 @@
 import { Button } from '@thewrong/ui'
-import { useCallback, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { ExportModal } from '@/features/songs/ExportModal'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { useSongController } from '@/features/songs/useSongController'
-import { isSourceFile, SOURCE_EXTENSIONS } from '@/features/songs/songSetup'
-import { errorMessage, type Api, type Song } from '@/lib/api'
+import type { Api, Song } from '@/lib/api'
 import { isTerminal } from '@/lib/jobEvents'
 import { useModels } from '@/lib/modelsContext'
 import { EditorScreen, type TasteBridge } from './EditorScreen'
 import type { RegisterLeaveGuard } from './leaveGuards'
 import { MakeModal } from './MakeModal'
-import { ProjectFileLabel, projectStatus, useProjectSave, type ProjectStatus, type RegisterProject } from './projectSave'
-import { bridge } from '@/lib/bridge'
+import { projectStatus, useProjectSave, type ProjectStatus, type RegisterProject } from './projectSave'
+import { SourceEmpty } from './SourceEmpty'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useUnmount } from '@/hooks/useUnmount'
 
@@ -51,10 +50,8 @@ function EditorContent({ api, visible, onBack, onPrepare, firstMakes, registerLe
   if (initial && !firstMake) setFirstMake(true)
   else if (firstMake && !activeMake && !initial) setFirstMake(false)
   useUnmount(() => { if (firstMake) firstMakes?.add(song.id); else firstMakes?.delete(song.id) })
-  const [firstMakeMandatory, setMandatory] = useState(() => initial || (firstMakePending && activeMake))
+  const [firstMakeModal, setFirstMakeModal] = useState(() => initial || (firstMakePending && activeMake))
   const [makeOpen, setMakeOpen] = useState(() => initial || activeMake)
-  const mandatory = initial || firstMakeMandatory
-  const showMake = initial || makeOpen
   const [exportOpen, setExportOpen] = useState(false)
   const alignmentFailure = song.last_job?.kind === 'make' && song.last_job.status === 'failed' && song.last_job.detail?.kind === 'alignment' ? song.last_job.detail : null
   const needsLyricsAttention = Boolean(song.alignment_issues?.failed_blocks?.some((number) => !song.alignment_issues?.resolved_blocks?.includes(number)) || alignmentFailure)
@@ -68,65 +65,21 @@ function EditorContent({ api, visible, onBack, onPrepare, firstMakes, registerLe
   const [makePlayhead, setMakePlayhead] = useState<{ position: number; duration: number } | undefined>(undefined)
   const busy = session.pending || Boolean(song.job && song.job.kind !== 'proxy')
   const timingSnapshot = session.snapshot && session.snapshot.kind !== 'proxy' && isTerminal(session.snapshot.status) ? session.snapshot : song.last_job && isTerminal(song.last_job.status) ? song.last_job : null
-  const finished = useCallback((attention: boolean) => { setMakeOpen(false); setMandatory(false); setFirstMake(false); if (attention) setFocusLyrics((value) => value + 1) }, [])
+  const finished = useCallback((attention: boolean) => { setMakeOpen(false); setFirstMakeModal(false); setFirstMake(false); if (attention) setFocusLyrics((value) => value + 1) }, [])
   const [makePrior, setMakePrior] = useState(() => makePriorOf(song))
-  const [makeShown, setMakeShown] = useState(showMake)
+  const [makeShown, setMakeShown] = useState(makeOpen)
   let prior = makePrior
-  if (makeShown !== showMake) { setMakeShown(showMake); if (showMake) { prior = makePriorOf(song); setMakePrior(prior) } }
+  if (makeShown !== makeOpen) { setMakeShown(makeOpen); if (makeOpen) { prior = makePriorOf(song); setMakePrior(prior) } }
   const snapshot = session.snapshot
-  const doneJob = showMake && snapshot?.kind === 'make' && snapshot.status === 'done' && snapshot.id !== prior && song.last_job?.id === snapshot.id ? snapshot.id : null
+  const doneJob = makeOpen && snapshot?.kind === 'make' && snapshot.status === 'done' && snapshot.id !== prior && song.last_job?.id === snapshot.id ? snapshot.id : null
   const [handledDone, setHandledDone] = useState<string | null>(null)
   if (doneJob && doneJob !== handledDone) {
     setHandledDone(doneJob)
     finished(Boolean(song.alignment_issues?.failed_blocks?.some((number) => !song.alignment_issues?.resolved_blocks?.includes(number))))
   }
   return <>
-    <EditorScreen api={api} song={song} visible={visible} busy={busy} makeOpen={showMake} exportOpen={exportOpen} initialIndex={null} reloadKey={timingSnapshot ? `${timingSnapshot.id}:${timingSnapshot.status}` : null} jobProgress={session.jobId && session.jobKind ? <SongJobProgress state={session.job} fallback={session.snapshot} compact onCancel={() => void session.cancel()} /> : null} jobError={session.error} alignmentFailure={alignmentFailure} onBack={onBack} onSaved={session.setSong} onChanged={() => void session.refresh()} onMake={() => session.start('make')} onStartProxy={session.startProxy} onOpenMake={() => { const bridge = tasteBridge.current; setMakePlayhead(bridge ? { position: bridge.position, duration: bridge.duration } : undefined); setMandatory(false); setMakeOpen(true) }} registerTasteBridge={registerTasteBridge} onOpenExport={() => setExportOpen(true)} focusLyricsToken={focusLyrics} registerLeaveGuard={registerLeaveGuard} project={project} />
-    {showMake && <MakeModal api={api} song={song} models={models} modelsError={modelsError} modelPull={{ jobs: pullJobs, onJob: setPullJob, onForget: forgetPullJob, refresh: refreshModels }} visible={visible} mandatory={mandatory} pending={session.pending} error={session.error} snapshot={session.snapshot} job={session.job} onSaved={session.setSong} onUpdate={(settings) => session.update({ make_settings: settings })} onMake={() => session.start('make')} onCancel={() => void session.cancel()} onClose={() => setMakeOpen(false)} onBack={onBack} onPrepare={onPrepare} onFinished={finished} playhead={makePlayhead} onBeforeTaste={() => tasteBridge.current?.pause()} registerLeaveGuard={registerLeaveGuard} />}
+    <EditorScreen api={api} song={song} visible={visible} busy={busy} makeOpen={makeOpen} exportOpen={exportOpen} initialIndex={null} reloadKey={timingSnapshot ? `${timingSnapshot.id}:${timingSnapshot.status}` : null} jobProgress={session.jobId && session.jobKind ? <SongJobProgress state={session.job} fallback={session.snapshot} compact onCancel={() => void session.cancel()} /> : null} jobError={session.error} alignmentFailure={alignmentFailure} onBack={onBack} onSaved={session.setSong} onChanged={() => void session.refresh()} onMake={() => session.start('make')} onStartProxy={session.startProxy} onOpenMake={() => { const bridge = tasteBridge.current; setMakePlayhead(bridge ? { position: bridge.position, duration: bridge.duration } : undefined); setFirstMakeModal(false); setMakeOpen(true) }} registerTasteBridge={registerTasteBridge} onOpenExport={() => setExportOpen(true)} focusLyricsToken={focusLyrics} registerLeaveGuard={registerLeaveGuard} project={project} />
+    {makeOpen && <MakeModal api={api} song={song} models={models} modelsError={modelsError} modelPull={{ jobs: pullJobs, onJob: setPullJob, onForget: forgetPullJob, refresh: refreshModels }} visible={visible} first={initial || firstMakeModal} pending={session.pending} error={session.error} snapshot={session.snapshot} job={session.job} onSaved={session.setSong} onUpdate={(settings) => session.update({ make_settings: settings })} onMake={() => session.start('make')} onCancel={() => void session.cancel()} onClose={() => setMakeOpen(false)} onPrepare={onPrepare} onFinished={finished} playhead={makePlayhead} onBeforeTaste={() => tasteBridge.current?.pause()} registerLeaveGuard={registerLeaveGuard} />}
     {exportOpen && <ExportModal song={song} models={models} busy={session.pending || Boolean(song.job && song.job.kind !== 'proxy' && song.job.kind !== 'export')} visible={visible} error={session.error} job={session.job} snapshot={session.snapshot} variants={session.variants} onClose={() => setExportOpen(false)} onPrepare={onPrepare} onCancel={() => void session.cancel()} onExport={(form) => session.start('export', form)} api={api} />}
   </>
-}
-
-function SourceEmpty({ api, song, project, onBack, onSaved, registerLeaveGuard }: { api: Api; song: Song; project: ProjectStatus; onBack: () => void; onSaved: (song: Song) => void; registerLeaveGuard?: RegisterLeaveGuard }) {
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const busy = useRef(false)
-  useAbortableEffect((signal) => {
-    const unregister = registerLeaveGuard?.({ ask: async () => busy.current ? { blocked: '음원을 넣는 중이라 지금은 이동할 수 없어요. 끝난 뒤 다시 시도해 주세요.' } : true, busy: () => busy.current })
-    if (unregister) signal.addEventListener('abort', () => unregister())
-  }, [registerLeaveGuard])
-  async function put(path: string): Promise<void> {
-    if (busy.current) return
-    busy.current = true; setPending(true); setError(null)
-    try { onSaved(await api.setSource(song.id, path)) }
-    catch (reason) { setError(errorMessage(reason, '음원을 넣지 못했습니다.')) }
-    finally { busy.current = false; setPending(false) }
-  }
-  async function choose(): Promise<void> {
-    if (busy.current) return
-    try {
-      const path = await bridge().openFile({ title: '음원 파일 선택', filters: [{ name: '오디오·영상 파일', extensions: SOURCE_EXTENSIONS }] })
-      if (path) await put(path)
-    } catch { setError('파일을 선택하지 못했습니다.') }
-  }
-  function drop(event: DragEvent<HTMLElement>): void {
-    event.preventDefault(); event.stopPropagation()
-    if (busy.current) return
-    const file = event.dataTransfer.files[0]
-    if (!file || !isSourceFile(file.name)) { setError('지원하는 오디오·영상 파일을 놓아 주세요.'); return }
-    try {
-      const path = bridge().pathForFile(file)
-      if (path) void put(path)
-      else setError('파일 경로를 확인할 수 없습니다.')
-    } catch { setError('파일 경로를 확인할 수 없습니다.') }
-  }
-  return <section className="mt-2 space-y-6">
-    <div className="flex items-center gap-3"><Button size="small" variant="secondary" appearance="outlined" disabled={pending} onClick={onBack}>← 시작 화면</Button><h2 className="truncate text-xl font-bold">{song.title}</h2><ProjectFileLabel status={project} /></div>
-    <div className="flex flex-col items-center gap-4 rounded-2xl border-2 border-dashed border-slate-300 bg-white px-8 py-16 text-center" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={drop}>
-      <p className="font-semibold">음원 파일을 끌어다 놓거나 선택해 주세요</p>
-      <p className="text-sm text-slate-500">{SOURCE_EXTENSIONS.join(' · ')}</p>
-      <Button disabled={pending} onClick={() => void choose()}>{pending ? '음원을 넣는 중…' : '음원 선택'}</Button>
-    </div>
-    {error && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{error}</p>}
-  </section>
 }

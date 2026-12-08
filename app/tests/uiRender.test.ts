@@ -81,7 +81,7 @@ describe.skipIf(!electronWindowAvailable)('실제 화면의 정렬과 텍스트 
       expect(payload).not.toHaveProperty('error')
       expect(payload).toHaveProperty('result')
       if (typeof payload !== 'object' || payload === null || !('result' in payload)) throw new Error('테스트 결과가 없습니다.')
-      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; afterEscape: boolean; afterBackdrop: boolean; back: boolean; keptLyrics: boolean; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; emptyStatus: { height: number; margin: string; live: boolean }; install: { title: string | null; shortcut: string | null; width: number; pulled: string[]; listOpen: boolean; selected: string | null }; floatingLabel: { text: string | null; clip: number; above: number; height: number }; tasteBreak: { events: Array<{ name: string; paused: boolean; error: number | null }>; warned: boolean }; strictJobs: { opened: Record<string, number>; live: Array<Record<string, number>>; statuses: string[] } }
+      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; dropdownEscape: boolean; afterEscape: boolean; afterBackdrop: boolean; footerClose: boolean; keptLyrics: boolean; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; emptyStatus: { height: number; margin: string; live: boolean }; install: { title: string | null; shortcut: string | null; width: number; pulled: string[]; listOpen: boolean; selected: string | null }; floatingLabel: { text: string | null; clip: number; above: number; height: number }; tasteBreak: { events: Array<{ name: string; paused: boolean; error: number | null }>; warned: boolean }; strictJobs: { opened: Record<string, number>; live: Array<Record<string, number>>; statuses: string[] } }
       expect(result.opacity).toEqual(['1', '0.5'])
       expect(result.removeOpacity).toEqual(['1', '1'])
       expect(result.overflow).toBeLessThanOrEqual(1)
@@ -89,9 +89,10 @@ describe.skipIf(!electronWindowAvailable)('실제 화면의 정렬과 텍스트 
       expect(result.opened).toEqual(['/Users/me/노래/아주 긴 이름의 프로젝트 폴더/그 아래 폴더/가 2.booth'])
       expect(result.removed).toEqual(['/Users/me/옛 폴더/없는 곡.booth'])
       expect(result.modalCenterError).toBeLessThanOrEqual(1)
+      expect(result.dropdownEscape).toBe(true)
       expect(result.afterEscape).toBe(true)
       expect(result.afterBackdrop).toBe(true)
-      expect(result.back).toBe(true)
+      expect(result.footerClose).toBe(true)
       expect(result.keptLyrics).toBe(true)
       expect(result.seenKeys).toEqual(['Tab', 'Escape'])
       expect(result.escaped).toBe(true)

@@ -218,6 +218,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [lyricsDraft, setLyricsDraft, lyricsDraftNow] = useNotifiedState(CLEAN_LYRICS_DRAFT, notifyUnsaved)
   const lyricsDirty = lyricsUnsaved(lyricsDraft, song.has_lyrics)
   const [position, setPosition] = useState(0)
+  const [sourceDuration, setSourceDuration] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [repeating, setRepeating] = useState(false)
   const [monitorOverride, setMonitorOverride] = useState<boolean | null>(null)
@@ -255,6 +256,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     setTab('lyrics'); if (drawerMode) setDrawer(true)
   }
   const dirtyCount = Object.keys(drafts).length
+  const unmade = song.status.separation === 'none' && song.status.notes === 'none'
+  const makeLabel = unmade ? '만들기' : '다시 만들기'
   const pendingWrites = useRef(new Set<Promise<boolean>>())
   const timingKey = JSON.stringify([song.id, song.lyrics_revision, song.status.alignment, reloadKey])
   const waveKey = JSON.stringify([song.id, song.status.separation])
@@ -270,7 +273,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const firstProblem = problems[0]
   const problemBlockExists = firstProblem ? rows.some((row) => row.index === firstProblem.index) : false
   const emptyState = !song.has_lyrics ? 'no-lyrics' : song.status.alignment !== 'ready' ? 'needs-alignment' : timingStatus === 'ready' ? 'empty' : timingStatus
-  const duration = activeWaveform?.duration ?? 0
+  const duration = activeWaveform?.duration ?? sourceDuration
   const { audio: mixerAudio, clock: mixerClock, mixer } = useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block, onSaved })
   const windowWidth = typeof window !== 'undefined' && typeof window.innerWidth === 'number' ? window.innerWidth : 1280
   const windowHeight = typeof window !== 'undefined' && typeof window.innerHeight === 'number' ? window.innerHeight : 800
@@ -420,7 +423,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     if (!visible || mixer.guideSaving || screenRequest.current || titleRequest.current || (busy && !(action === 'export' && song.job?.kind === 'export')) || request.current || saveRequest.current) return
     request.current = true
     try {
-      if (dirtyCount && !await confirm(action === 'export' ? { title: '내보내기', message: '저장하지 않은 타이밍은 내보내기에 반영되지 않습니다. 계속할까요?', action: '계속' } : { title: '다시 만들기', message: '저장하지 않은 타이밍이 있습니다. 다시 만들기를 열까요?', action: '열기' })) return
+      if (dirtyCount && !await confirm(action === 'export' ? { title: '내보내기', message: '저장하지 않은 타이밍은 내보내기에 반영되지 않습니다. 계속할까요?', action: '계속' } : { title: makeLabel, message: `저장하지 않은 타이밍이 있습니다. ${makeLabel}를 열까요?`, action: '열기' })) return
       if (action === 'export') onOpenExport?.(); else onOpenMake?.()
     } finally { request.current = false }
   }
@@ -638,7 +641,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       {project && <ProjectFileLabel status={project} />}
       <span className="text-xs text-slate-600">분리 {statusLabel[song.status.separation]} · 음표 {statusLabel[song.status.notes]} · 정렬 {statusLabel[song.status.alignment]}</span>
       {jobProgress}
-      {onOpenMake && <Button size="small" variant="secondary" appearance="outlined" disabled={busy || screenPending || titlePending} onClick={() => void openAction('make')}>다시 만들기</Button>}
+      {onOpenMake && <Button size="small" variant={unmade ? 'primary' : 'secondary'} appearance={unmade ? 'filled' : 'outlined'} disabled={busy || screenPending || titlePending} onClick={() => void openAction('make')}>{makeLabel}</Button>}
       {onOpenExport && <IconAction label="내보내기" icon="export" disabled={mixer.guideSaving || screenPending || titlePending || (busy && song.job?.kind !== 'export') || Boolean(exportDisabledReason(song))} reason={mixer.guideSaving || screenPending || titlePending ? '설정을 저장하는 중입니다.' : busy && song.job?.kind !== 'export' ? '작업이 끝난 뒤 내보낼 수 있습니다.' : exportDisabledReason(song)} onClick={() => void openAction('export')} />}
       <span className="text-xs">저장 안 한 블록 {dirtyCount}개</span>
       <Button size="small" disabled={!dirtyCount || busy || pending} onClick={() => void save()}>저장</Button>
@@ -659,7 +662,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
         </div>}
         <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><Button size="small" variant="secondary" appearance="outlined" disabled={!monitorOpen && !monitorFits} onClick={() => { setDrawer(false); setMonitorOverride(!monitorOpen) }}>{monitorOpen ? '모니터 접기' : '모니터 펼치기'}</Button>{!monitorOpen && !monitorFits && <span className="text-xs text-slate-600">공간이 부족해 펼칠 수 없습니다.</span>}<Button size="small" disabled={mixer.mode === 'mix' && (mixer.load !== 'ready' || mixer.reduction === null)} onClick={() => void mixer.playAll()}>{playing && !repeating ? '⏸ 일시 정지' : '▶ 곡 전체 재생'}</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!block || (mixer.mode === 'mix' && (mixer.load !== 'ready' || mixer.reduction === null))} aria-pressed={repeating} onClick={() => void mixer.repeat()}>{repeating ? '블록 반복 중지' : '블록 반복'}</Button><span>{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
         <div ref={mixerRef}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} /></div>
-        <audio ref={mixerAudio} src={api.audioUrl(song.id, 'mix')} preload="metadata" onPlay={() => mixer.audioPlay()} onPause={() => mixer.audioPause()} onEnded={() => mixer.audioEnd()} onTimeUpdate={(event) => mixer.audioTime(event.currentTarget.currentTime)} />
+        <audio ref={mixerAudio} src={api.audioUrl(song.id, 'mix')} preload="metadata" onLoadedMetadata={(event) => setSourceDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} onPlay={() => mixer.audioPlay()} onPause={() => mixer.audioPause()} onEnded={() => mixer.audioEnd()} onTimeUpdate={(event) => mixer.audioTime(event.currentTarget.currentTime)} />
       </div>
       {!drawerMode && <PanelSeparator orientation="vertical" label="인스펙터 폭 조절" value={inspectorWidth} min={INSPECTOR_MIN} max={inspectorLimit} className="inset-y-0" style={{ right: inspectorWidth - 4 }} onPreview={setInspectorDrag} onCommit={(value) => saveLayout({ inspectorWidth: value })} onReset={() => { setInspectorDrag(null); saveLayout({ inspectorWidth: undefined }) }} />}
       {!drawerMode && inspector}{drawerMode && drawer && inspector}

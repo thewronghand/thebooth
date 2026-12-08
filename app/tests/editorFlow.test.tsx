@@ -975,6 +975,20 @@ describe('편집기 상단과 화면 설정', () => {
     expect(getWaveform).not.toHaveBeenCalled()
     expect(findElement(parent.tree, (item) => item.props.children === '만들면 여기에 파형이 보입니다.')).toBeDefined()
   })
+  it('아직 만들지 않은 곡은 만들기 진입 버튼을 강조된 만들기로 보이고, 원곡 길이는 오디오 메타데이터로 채운다', async () => {
+    const openMake = vi.fn()
+    const unmade: Song = { ...song, has_lyrics: false, status: { separation: 'none', notes: 'none', alignment: 'none' } }
+    parent = new HookHarness(() => EditorScreen({ api, song: unmade, busy: false, visible: true, initialIndex: null, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, onOpenMake: openMake }))
+    await parent.flush()
+    expect(findElement(parent.tree, (item) => item.props.children === '다시 만들기')).toBeUndefined()
+    const make = button(parent.tree, '만들기')
+    expect(make.props).toMatchObject({ disabled: false, variant: 'primary', appearance: 'filled' })
+    click(make); await parent.flush(); expect(openMake).toHaveBeenCalledOnce()
+    const time = () => (element(parent!.tree, (item) => Array.isArray(item.props.children) && item.props.children[1] === ' / ').props.children as string[]).join('')
+    expect(time()).toBe('0:00.00 / 0:00.00')
+    ;(element(parent.tree, (item) => item.type === 'audio').props.onLoadedMetadata as (event: object) => void)({ currentTarget: { duration: 185.5 } }); await parent.flush()
+    expect(time()).toBe('0:00.00 / 3:05.50')
+  })
   it('분리된 곡은 기본 캐시를 사용하는 전체 파형을 요청한다', async () => {
     await mount()
     expect(api.getWaveform).toHaveBeenCalledWith(song.id, 10000)
@@ -984,7 +998,7 @@ describe('편집기 상단과 화면 설정', () => {
     parent = new HookHarness(() => EditorScreen({ api, song, busy: false, visible: true, initialIndex: null, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, onOpenMake: openMake }))
     await parent.flush()
     const remake = button(parent.tree, '다시 만들기')
-    expect(remake.props.disabled).toBe(false)
+    expect(remake.props).toMatchObject({ disabled: false, variant: 'secondary', appearance: 'outlined' })
     click(remake); await parent.flush(); expect(openMake).toHaveBeenCalledOnce()
   })
   it('배경 이미지를 선택하고 곡 화면 설정으로 저장한다', async () => {

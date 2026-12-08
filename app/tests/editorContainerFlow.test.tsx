@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import type { Api, Song } from '@/lib/api'
 import { findElement, HookHarness } from './hookHarness'
 
@@ -11,20 +11,21 @@ vi.mock('@/features/songs/useSongController', () => ({ useSongController: () => 
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { MakeModal } from '@/features/editor/MakeModal'
 import { EditorScreen } from '@/features/editor/EditorScreen'
+import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { snapshot } from './fixtures'
 import { Modal } from '@thewrong/ui'
 
 const song: Song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'none', alignment: 'none' }, has_lyrics: false, job: { job_id: 'j1', kind: 'make', status: 'running' }, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
 let parent: HookHarness | undefined; let content: HookHarness | undefined
 afterEach(() => { content?.unmount(); parent?.unmount(); content = undefined; parent = undefined })
-it('첫 만들기 도중 목록에서 다시 열면 분리가 끝났어도 모달을 계속 강제한다', async () => {
+it('첫 만들기 도중 목록에서 다시 열면 분리가 끝났어도 만들기 창을 첫 만들기로 다시 띄운다', async () => {
   const firstMakes = new Set([song.id])
   shared.session = { song, pending: false, jobId: 'j1', jobKind: 'make', job: { snapshot: null, error: null, lastSequence: 0 }, snapshot: null, error: null, variants: [], setSong: () => {}, refresh: async () => song, update: async () => song, start: async () => true, cancel: async () => {}, startProxy: async () => true }
   parent = new HookHarness(() => EditorContainer({ api: {} as Api, id: song.id, visible: true, firstMakes, onBack: () => {}, onPrepare: () => {} }))
   await parent.flush()
   content = new HookHarness(() => { const child = findElement(parent!.tree, (item) => typeof item.type === 'function' && item.props.song === song)!; return (child.type as (props: Record<string, unknown>) => ReactNode)(child.props) }); await content.flush()
   const modal = findElement(content.tree, (item) => item.type === MakeModal)!
-  expect(modal.props.mandatory).toBe(true)
+  expect(modal.props.first).toBe(true)
   ;(modal.props.onFinished as (attention: boolean) => void)(true); await content.flush()
   expect(findElement(content.tree, (item) => item.type === MakeModal)).toBeUndefined()
   expect(findElement(content.tree, (item) => item.type === EditorScreen)?.props.focusLyricsToken).toBe(1)
@@ -33,24 +34,25 @@ it('첫 만들기 도중 목록에서 다시 열면 분리가 끝났어도 모�
   expect(firstMakes.has(song.id)).toBe(false)
 })
 
-it('다시 만들기 실패로 분리와 음표가 없어지면 열린 모달을 닫을 수 없게 바꾸고, 내려가면 다시 열 때 만들기 창을 강제하도록 적어 둔다', async () => {
+it('다시 만들기 실패로 분리와 음표가 없어지면 열린 창을 첫 만들기로 바꾸되 닫을 수 있고, 내려가면 다시 열 때 만들기 창을 띄우도록 적어 둔다', async () => {
   let current: Song = { ...song, job: null, status: { separation: 'ready', notes: 'ready', alignment: 'none' } }
   shared.session = { song: current, pending: false, jobId: null, jobKind: null, job: { snapshot: null, error: null, lastSequence: 0 }, snapshot: null, error: null, variants: [], setSong: () => {}, refresh: async () => current, update: async () => current, start: async () => true, cancel: async () => {}, startProxy: async () => true }
   const firstMakes = new Set<string>()
   parent = new HookHarness(() => EditorContainer({ api: {} as Api, id: current.id, visible: true, firstMakes, onBack: () => {}, onPrepare: () => {} })); await parent.flush()
   content = new HookHarness(() => { const child = findElement(parent!.tree, (item) => typeof item.type === 'function' && item.props.song === current)!; return (child.type as (props: Record<string, unknown>) => ReactNode)(child.props) }); await content.flush()
   ;(findElement(content.tree, (item) => item.type === EditorScreen)!.props.onOpenMake as () => void)(); await content.flush()
-  expect(findElement(content.tree, (item) => item.type === MakeModal)?.props.mandatory).toBe(false)
+  expect(findElement(content.tree, (item) => item.type === MakeModal)?.props.first).toBe(false)
   current = { ...current, status: { separation: 'none', notes: 'none', alignment: 'none' }, last_job: snapshot({ id: 'failed', status: 'failed', error: '분리 실패' }) }
   shared.session.song = current; parent.rerender(); await parent.flush(); content.rerender(); await content.flush()
   const make = findElement(content.tree, (item) => item.type === MakeModal)!
-  expect(make.props.mandatory).toBe(true)
+  expect(make.props.first).toBe(true)
   const modalHarness = new HookHarness(() => MakeModal(make.props as unknown as Parameters<typeof MakeModal>[0])); await modalHarness.flush()
   try {
     const dialog = findElement(modalHarness.tree, (item) => item.type === Modal && item.props.title === '만들기')!
-    expect(dialog.props.dismissible).toBe(false)
-    ;(dialog.props.onClose as () => void)(); await content.flush()
-    expect(findElement(content.tree, (item) => item.type === MakeModal)).toBeDefined()
+    expect(dialog.props.dismissible).toBe(true)
+    ;(dialog.props.onClose as () => void)(); await modalHarness.flush(); await content.flush()
+    expect(findElement(content.tree, (item) => item.type === MakeModal)).toBeUndefined()
+    expect(findElement(content.tree, (item) => item.type === EditorScreen)).toBeDefined()
   } finally { modalHarness.unmount() }
   content.unmount(); content = undefined
   expect(firstMakes.has(current.id)).toBe(true)
@@ -67,7 +69,7 @@ it.each(['success', 'partial', 'alignment-failed', 'separation-failed'] as const
   const modal = findElement(content.tree, (item) => item.type === MakeModal)
   const editor = findElement(content.tree, (item) => item.type === EditorScreen)!
   content.unmount(); content = undefined
-  if (outcome === 'separation-failed') { expect(modal?.props.mandatory).toBe(true); expect(firstMakes.has(current.id)).toBe(true) }
+  if (outcome === 'separation-failed') { expect(modal?.props.first).toBe(true); expect(firstMakes.has(current.id)).toBe(true) }
   else {
     expect(modal).toBeUndefined(); expect(firstMakes.has(current.id)).toBe(false)
     expect(editor.props.focusLyricsToken).toBe(outcome === 'success' ? 0 : 1)
@@ -108,7 +110,7 @@ it.each([
   shared.session = session(current, null)
   await mountContent(() => current, firstMakes)
   const modal = () => findElement(content!.tree, (item) => item.type === MakeModal)
-  expect(modal()?.props.mandatory).toBe(true)
+  expect(modal()?.props.first).toBe(true)
   await (modal()!.props.onMake as () => Promise<boolean>)()
   const done = snapshot({ id: 'made', kind: 'make', status: 'done' })
   current = { ...current, job: { job_id: 'made', kind: 'make', status: 'running' } }
@@ -133,7 +135,7 @@ it('만들기 창을 열 때 이미 끝나 있던 만들기 작업은 새 완료
   expect(findElement(content!.tree, (item) => item.type === MakeModal)).toBeDefined()
 })
 
-it('만들기가 done인데 곡 상세가 분리·음표가 없다고 와서 창이 남아도 같은 작업으로는 한 번만 끝낸다', async () => {
+it('만들기가 done인데 곡 상세가 분리·음표가 없다고 와도 창을 닫고, 같은 작업으로는 한 번만 끝낸다', async () => {
   const done = snapshot({ id: 'made', kind: 'make', status: 'done' })
   const issues = { kind: 'alignment' as const, reason: 'partial', message: '', suggestions: [], failed_blocks: [2], suspects: [], log_path: null }
   let current: Song = { ...song, job: null, status: { separation: 'none', notes: 'none', alignment: 'none' } }
@@ -141,6 +143,33 @@ it('만들기가 done인데 곡 상세가 분리·음표가 없다고 와서 창
   await mountContent(() => current)
   current = { ...current, last_job: done, alignment_issues: issues }
   shared.session = session(current, done); await update(); await update()
-  expect(findElement(content!.tree, (item) => item.type === MakeModal)).toBeDefined()
+  expect(findElement(content!.tree, (item) => item.type === MakeModal)).toBeUndefined()
   expect(findElement(content!.tree, (item) => item.type === EditorScreen)?.props.focusLyricsToken).toBe(1)
+})
+
+it('아직 만들지 않은 곡을 열면 만들기 창이 첫 만들기로 뜨지만 닫을 수 있고, 닫으면 편집기가 남으며 편집기의 만들기로 다시 연다', async () => {
+  const current: Song = { ...song, job: null, status: { separation: 'none', notes: 'none', alignment: 'none' } }
+  shared.session = session(current, null)
+  await mountContent(() => current)
+  const modal = () => findElement(content!.tree, (item) => item.type === MakeModal)
+  const editor = () => findElement(content!.tree, (item) => item.type === EditorScreen)!
+  expect(modal()?.props.first).toBe(true)
+  expect(editor().props.makeOpen).toBe(true)
+  ;(modal()!.props.onClose as () => void)(); await content!.flush()
+  expect(modal()).toBeUndefined()
+  expect(editor().props.makeOpen).toBe(false)
+  ;(editor().props.onOpenMake as () => void)(); await content!.flush()
+  expect(modal()?.props.first).toBe(true)
+})
+
+it('만들기가 도는 중에 만들기 창을 닫으면 편집기 위쪽에 진행 상황을 넘긴다', async () => {
+  const running = snapshot({ id: 'j1', kind: 'make', status: 'running' })
+  const current: Song = { ...song, status: { separation: 'none', notes: 'none', alignment: 'none' } }
+  shared.session = session(current, running)
+  await mountContent(() => current)
+  ;(findElement(content!.tree, (item) => item.type === MakeModal)!.props.onClose as () => void)(); await content!.flush()
+  expect(findElement(content!.tree, (item) => item.type === MakeModal)).toBeUndefined()
+  const progress = findElement(content!.tree, (item) => item.type === EditorScreen)!.props.jobProgress as ReactElement<{ fallback: unknown }>
+  expect(progress.type).toBe(SongJobProgress)
+  expect(progress.props.fallback).toBe(running)
 })
