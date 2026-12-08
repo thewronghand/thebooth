@@ -15,6 +15,7 @@ vi.mock('@thewrong/ui', () => ({
 }))
 
 import { useConfirmToast } from '@/components/confirmToast'
+import { showNotice } from '@/components/notice'
 
 let harness: HookHarness | undefined
 let releaseKey: unknown = 'a'
@@ -62,4 +63,22 @@ it('이미 고른 확인이나 다른 곳이 띄운 토스트는 닫지 않는�
   toast.active = true
   releaseKey = 'b'; view.rerender(); await view.flush()
   expect(toast.dismissed).toBe(0)
+})
+
+it('Esc·바깥 클릭으로 닫힌 확인 뒤에 뜬 알림은, 기준 값이 바뀌어도 닫지 않는다', async () => {
+  const view = await mount()
+  ask?.({ message: '되돌릴까요?', action: '초기화', onConfirm: vi.fn() })
+  toast.active = false
+  showNotice('프로젝트 파일을 저장하지 못했어요.', 'danger')
+  expect(toast).toMatchObject({ active: true, message: '프로젝트 파일을 저장하지 못했어요.' })
+  releaseKey = 'b'; view.rerender(); await view.flush()
+  expect(toast).toMatchObject({ active: true, dismissed: 0 })
+})
+
+it('확인이 떠 있는 동안 알림이 덮어쓰면 그 알림은 닫지 않는다', async () => {
+  const view = await mount()
+  ask?.({ message: '되돌릴까요?', action: '초기화', onConfirm: vi.fn() })
+  showNotice('파일을 옮기는 중이에요.')
+  releaseKey = 'b'; view.rerender(); await view.flush()
+  expect(toast).toMatchObject({ active: true, message: '파일을 옮기는 중이에요.', dismissed: 0 })
 })

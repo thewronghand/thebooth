@@ -19,7 +19,7 @@ async function render(job: JobSnapshot, compact = false): Promise<{ tree: ReactN
   return { tree: harness.tree, onCancel }
 }
 function progressRow(tree: ReactNode): Element {
-  return findElement(tree, (item) => item.type === 'div' && Array.isArray(item.props.children) && findElement(item.props.children as ReactNode, (child) => child.type === ProgressBar) !== undefined && findElement(item.props.children as ReactNode, (child) => child.type === IconAction) !== undefined && item.props.className === 'flex items-center gap-2')!
+  return findElement(tree, (item) => item.type === 'div' && Array.isArray(item.props.children) && (item.props.children as unknown[]).some((child) => (child as Element | null)?.type === IconAction) && findElement(item.props.children as ReactNode, (child) => child.type === ProgressBar) !== undefined)!
 }
 
 it('만들기 진행 중에는 진행 막대 오른쪽에 아이콘 취소 버튼을 두고, 누르면 취소한다', async () => {

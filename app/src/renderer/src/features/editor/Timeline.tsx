@@ -19,7 +19,7 @@ const SKELETON_BARS = Array.from({ length: 72 }, (_, index) => Math.round((0.2 +
 export type PlaceholderWave = 'idle' | 'loading' | 'error'
 const WAVE_STATUS: Record<PlaceholderWave, string> = { idle: '아직 파형이 없습니다', loading: '파형을 준비하는 중', error: '파형을 불러오지 못했습니다.' }
 
-export function WaveformSkeleton({ active }: { active: boolean }) {
+function WaveformSkeleton({ active }: { active: boolean }) {
   return <div aria-hidden="true" data-wave-skeleton={active ? 'loading' : 'idle'} className="flex h-12 w-full items-center gap-[3px] px-3">
     {SKELETON_BARS.map((height, index) => <span key={index} className={`min-w-0 flex-1 rounded-full ${active ? 'bg-slate-300 motion-safe:animate-pulse' : 'bg-slate-200'}`} style={{ height: `${height}%`, animationDelay: active ? `${(index % 24) * 60}ms` : undefined }} />)}
   </div>

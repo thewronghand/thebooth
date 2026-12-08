@@ -7,8 +7,8 @@ type Mark = 'done' | 'todo' | 'warn'
 const STEP_DETAIL: Record<StageStatus, string> = { none: '아직 안 함', ready: '완료', stale: '다시 필요' }
 const STEP_MARK: Record<StageStatus, Mark> = { none: 'todo', ready: 'done', stale: 'warn' }
 
-function StatusIcon({ icon: Icon, label, detail, mark }: { icon: LucideIcon; label: string; detail: string; mark: Mark }) {
-  return <Tooltip content={<span className="flex flex-col gap-0.5"><span className="font-semibold">{label}</span><span>{detail}</span></span>}>
+function StatusIcon({ icon: Icon, label, detail, path, mark }: { icon: LucideIcon; label: string; detail: string; path?: string; mark: Mark }) {
+  return <Tooltip content={<span className="flex flex-col gap-0.5"><span className="font-semibold">{label}</span><span>{detail}</span>{path && <span className="break-all opacity-70">{path}</span>}</span>}>
     <span role="img" tabIndex={0} aria-label={`${label}: ${detail}`} data-mark={mark} className={`relative inline-flex size-6 items-center justify-center rounded outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${mark === 'todo' ? 'text-slate-300' : 'text-slate-600'}`}>
       <Icon size={16} aria-hidden="true" />
       {mark === 'done' && <span className="absolute -bottom-0.5 -right-0.5 flex size-3 items-center justify-center rounded-full bg-emerald-600 text-white ring-2 ring-white"><Check size={8} strokeWidth={4} aria-hidden="true" /></span>}
@@ -17,10 +17,11 @@ function StatusIcon({ icon: Icon, label, detail, mark }: { icon: LucideIcon; lab
   </Tooltip>
 }
 
-function projectDetail(status: ProjectStatus): { detail: string; mark: Mark } {
+function projectDetail(status: ProjectStatus): { detail: string; path?: string; mark: Mark } {
   const name = status.path ? projectFileName(status.path) : '저장 안 됨'
-  if (status.dirty) return { detail: `${name} · 저장하지 않은 변경 있음`, mark: 'warn' }
-  return { detail: name, mark: status.path ? 'done' : 'todo' }
+  const path = status.path ?? undefined
+  if (status.dirty) return { detail: `${name} · 저장하지 않은 변경 있음`, path, mark: 'warn' }
+  return { detail: name, path, mark: status.path ? 'done' : 'todo' }
 }
 
 export function EditorStatus({ song, project }: { song: Song; project?: ProjectStatus }) {

@@ -10,7 +10,8 @@ vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 const warn = vi.hoisted(() => vi.fn())
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 const confirmToast = vi.hoisted(() => vi.fn())
-vi.mock('@/components/confirmToast', () => ({ useConfirmToast: () => confirmToast }))
+const confirmKeys = vi.hoisted(() => [] as unknown[])
+vi.mock('@/components/confirmToast', () => ({ useConfirmToast: (key: unknown) => { confirmKeys.push(key); return confirmToast } }))
 
 import { EditorScreen, historyKey } from '@/features/editor/EditorScreen'
 import { Timeline } from '@/features/editor/Timeline'
@@ -57,7 +58,7 @@ function renderChild(parentTree: ReactNode, component: typeof Timeline): ReactNo
 
 beforeEach(() => {
   vi.useFakeTimers()
-  confirmToast.mockReset()
+  confirmToast.mockReset(); confirmKeys.length = 0
   narrow = false; visible = true; busy = false; exportOpen = false; registerLeaveGuard = undefined; onBack.mockClear(); onChanged.mockClear()
   vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout, matchMedia: () => ({ get matches() { return narrow }, addEventListener: (_: string, callback: () => void) => { changeMedia = callback }, removeEventListener: () => {} }), addEventListener: () => {}, removeEventListener: () => {} })
   save = vi.fn().mockResolvedValue({ blocks: [row], problems: [warning] })
@@ -241,8 +242,18 @@ describe('편집기 흐름', () => {
     ;(confirmToast.mock.calls[0][0] as { onConfirm: () => void }).onConfirm(); await sync()
     fail(new Error('저장 실패')); await sync()
     expect(button(parent!.tree, '저장').props.disabled).toBe(false)
-    ;(confirmToast.mock.calls[0][0] as { onConfirm: () => void }).onConfirm(); await sync()
+    reset(); await sync()
     expect(button(parent!.tree, '저장').props.disabled).toBe(true)
+  })
+  it('초기화 확인은 수정이 바뀌거나 편집기가 숨으면 닫히도록 그 기준을 넘긴다', async () => {
+    await mount()
+    const before = confirmKeys.at(-1)
+    expect(before).toEqual({})
+    await moveKey()
+    const edited = confirmKeys.at(-1)
+    expect(edited).not.toBe(before); expect(Object.keys(edited as object)).toHaveLength(1)
+    visible = false; parent!.rerender(); await sync()
+    expect(confirmKeys.at(-1)).toBeNull()
   })
   it('미저장 상태에서 곡 상세로 돌아갈 때 확인하고 화면 숨김 시 확인을 취소한다', async () => {
     await mount(); await moveKey(); click(button(parent!.tree, '시작 화면')); await sync()
@@ -694,7 +705,7 @@ describe('편집기 흐름', () => {
     await expect(guards.flush()).resolves.toEqual([])
     expect(blur).not.toHaveBeenCalled()
   })
-  it('상단 작업 상태는 프로젝트 파일·분리·음표·정렬을 아이콘과 표시로 보이고, 파일은 이름만 보인다', async () => {
+  it('상단 작업 상태는 프로젝트 파일·분리·음표·정렬을 아이콘과 표시로 보이고, 툴팁에 파일 경로까지 보인다', async () => {
     const status = { path: '/docs/thebooth/곡 - 가수.booth', title: '곡', dirty: true }
     parent = new HookHarness(() => EditorScreen({ api, song, busy, visible, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, project: status }))
     await parent.flush()
@@ -712,11 +723,11 @@ describe('편집기 흐름', () => {
         walk(item.props.children as ReactNode)
       }
       walk(EditorStatus({ song: target, project }))
-      const text = (node: ReactNode): string => typeof node === 'string' ? node : Array.isArray(node) ? node.map(text).join(' ') : node && typeof node === 'object' && 'props' in node ? text((node as Element).props.children as ReactNode) : ''
+      const text = (node: ReactNode): string => typeof node === 'string' ? node : Array.isArray(node) ? node.map(text).filter(Boolean).join(' ') : node && typeof node === 'object' && 'props' in node ? text((node as Element).props.children as ReactNode) : ''
       return found.flatMap((props, index) => 'tooltip' in props ? [] : [[props['aria-label'], props['data-mark'], text(found[index - 1]?.tooltip as ReactNode)]])
     }
     expect(icons(song, status)).toEqual([
-      ['프로젝트 파일: 곡 - 가수.booth · 저장하지 않은 변경 있음', 'warn', '프로젝트 파일 곡 - 가수.booth · 저장하지 않은 변경 있음'],
+      ['프로젝트 파일: 곡 - 가수.booth · 저장하지 않은 변경 있음', 'warn', '프로젝트 파일 곡 - 가수.booth · 저장하지 않은 변경 있음 /docs/thebooth/곡 - 가수.booth'],
       ['보컬 분리: 완료', 'done', '보컬 분리 완료'], ['음표: 완료', 'done', '음표 완료'], ['가사 정렬: 완료', 'done', '가사 정렬 완료']
     ])
     const unmade: Song = { ...song, status: { separation: 'none', notes: 'stale', alignment: 'none' } }
@@ -724,7 +735,7 @@ describe('편집기 흐름', () => {
       ['프로젝트 파일: 저장 안 됨', 'todo', '프로젝트 파일 저장 안 됨'],
       ['보컬 분리: 아직 안 함', 'todo', '보컬 분리 아직 안 함'], ['음표: 다시 필요', 'warn', '음표 다시 필요'], ['가사 정렬: 아직 안 함', 'todo', '가사 정렬 아직 안 함']
     ])
-    expect(icons(song, { path: 'C:\\docs\\윈도.booth', title: '곡', dirty: false })[0]).toEqual(['프로젝트 파일: 윈도.booth', 'done', '프로젝트 파일 윈도.booth'])
+    expect(icons(song, { path: 'C:\\docs\\윈도.booth', title: '곡', dirty: false })[0]).toEqual(['프로젝트 파일: 윈도.booth', 'done', '프로젝트 파일 윈도.booth C:\\docs\\윈도.booth'])
     expect(icons(song)).toHaveLength(3)
   })
   it('글자 경계의 접근성 이름과 키보드 이동을 유지한다', async () => {
@@ -1078,7 +1089,7 @@ describe('편집기 상단과 화면 설정', () => {
     expect(entry.props.disabled).toBe(false)
     click(entry); expect(onOpen).toHaveBeenCalledOnce()
     expect(button(parent.tree, '만들기').props).toMatchObject({ disabled: true, variant: 'secondary', appearance: 'outlined' })
-    expect(findElement(parent.tree, (item) => item.type === IconAction && item.props.label === '내보내기')?.props.disabled).toBe(true)
+    expect(findElement(parent.tree, (item) => item.type === IconAction && item.props.label === '내보내기')?.props).toMatchObject({ disabled: true, reason: '먼저 음원을 넣어 주세요.' })
     expect(button(parent.tree, '가사 편집').props.disabled).toBe(true)
     expect(findElement(parent.tree, (item) => item.type === 'fieldset')?.props.disabled).toBe(true)
     expect(element(parent.tree, (item) => item.type === 'audio').props.src).toBeUndefined()

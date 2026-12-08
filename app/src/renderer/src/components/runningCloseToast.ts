@@ -14,7 +14,7 @@ export function warnCloseWhileRunning({ label, onClose, onCancelJob }: Options):
     message: `${label}가 진행 중이에요. 창을 닫아도 작업은 계속되고, 편집기 위쪽에서 진행 상황을 볼 수 있어요.`,
     actions: [
       { label: '닫기', appearance: 'filled', onClick: onClose },
-      ...(onCancelJob ? [{ label: '버리기', ariaLabel: `${label} 취소하고 닫기`, appearance: 'filled' as const, variant: 'danger' as const, onClick: () => { onCancelJob(); onClose() } }] : []),
+      ...(onCancelJob ? [{ label: '버리기', ariaLabel: `버리기(${label} 취소하고 닫기)`, appearance: 'filled' as const, variant: 'danger' as const, onClick: () => { onCancelJob(); onClose() } }] : []),
       { label: '계속 보기', appearance: 'filled', variant: 'secondary', onClick: () => {} }
     ]
   })
