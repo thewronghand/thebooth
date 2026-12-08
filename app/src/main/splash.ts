@@ -40,11 +40,11 @@ h1{margin:0;font-size:64px;line-height:1;font-weight:800;letter-spacing:-.045em}
 .notes{left:396px;top:268px;width:176px;height:112px;background:#fef3c7;transform:rotate(3deg)}
 .notes i{position:absolute;height:9px;border-radius:5px;background:#e11d48}
 .notes b{position:absolute;left:0;right:0;top:50%;border-top:1px dashed #fca5a5}
-.lyrics{left:196px;top:250px;width:236px;height:186px;background:#1f2a3a;transform:rotate(-2deg);padding:30px 20px;display:flex;flex-direction:column;justify-content:flex-start;gap:12px}
-.line{position:relative;white-space:nowrap;font-size:18px;font-weight:800;color:#fff;letter-spacing:-.01em}
+.lyrics{left:172px;top:250px;width:260px;height:186px;background:#1f2a3a;transform:rotate(-2deg);padding:24px 22px;display:flex;flex-direction:column;justify-content:center;gap:34px}
+.line{position:relative;white-space:nowrap;font-size:24px;font-weight:800;color:#fff;letter-spacing:-.01em}
 .line span{position:absolute;left:0;top:0;width:0;overflow:hidden;color:#7dd3fc}
-.l1 span{left:26px}
-.l1{padding-left:26px}
+.l1 span{left:24px}
+.l1{padding-left:24px}
 .l0 span{width:100%}.l1 span{width:52%;animation:sing 2.4s ease-out both}
 @keyframes sing{from{width:18%}to{width:52%}}
 @media (prefers-reduced-motion:reduce){.l1 span{animation:none}}
