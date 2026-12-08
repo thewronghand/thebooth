@@ -137,20 +137,26 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
       await start()
     } finally { request.current = false; setSubmitting(false) }
   }
+  function leaveBlocked(): string | null {
+    if (lyricsSubmitting.current || submitting) return '가사를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.'
+    if (pending) return '요청을 처리하는 중이라 지금은 이동할 수 없어요. 잠시 후 다시 시도해 주세요.'
+    return request.current ? '' : null
+  }
   async function confirmLeave(reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
     const close = reason === 'close'
-    if (lyricsSubmitting.current || submitting) return { blocked: '가사를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.' }
-    if (pending) return { blocked: '요청을 처리하는 중이라 지금은 이동할 수 없어요. 잠시 후 다시 시도해 주세요.' }
+    const blocked = leaveBlocked()
+    if (blocked !== null) return { blocked }
     return !dirty || await confirm({ title: '만들기 닫기', message: `저장하지 않은 가사가 있습니다. 버리고 ${close ? '닫을까요?' : '이동할까요?'}`, action: close ? '버리고 닫기' : '버리고 이동' })
   }
   const guards = useLatestRef({
+    blocked: leaveBlocked,
     ask: confirmLeave,
     busy: () => lyricsSubmitting.current || submitting || pending,
     flush: async () => dirty ? '만들기 창에서 저장하지 않은 가사는 프로젝트 파일에 들어가지 않았어요.' : null,
     unsaved: dirty
   })
   useAbortableEffect((signal) => {
-    const registered = registerLeaveGuard?.({ ask: (reason) => guards.current.ask(reason), beforeSave: () => guards.current.flush(), unsaved: () => guards.current.unsaved, busy: () => guards.current.busy() }) ?? null
+    const registered = registerLeaveGuard?.({ blocked: () => guards.current.blocked(), ask: (reason) => guards.current.ask(reason), beforeSave: () => guards.current.flush(), unsaved: () => guards.current.unsaved, busy: () => guards.current.busy() }) ?? null
     registration.current = registered
     signal.addEventListener('abort', () => { registered?.(); registration.current = null })
   }, [registerLeaveGuard, guards])

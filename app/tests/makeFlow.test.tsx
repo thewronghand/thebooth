@@ -228,7 +228,7 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     const guards = createLeaveGuards(); registerLeaveGuard = guards.register
     const left = vi.fn()
     const back = () => { void guards.confirm().then((decision) => { if (decision === true) left() }) }
-    child = new HookHarness(() => RunningMakeGuard({ running: current.job?.kind === 'make', registerLeaveGuard: guards.register, onCancel })); await child.flush()
+    child = new HookHarness(() => RunningMakeGuard({ job: current.job?.kind === 'make' ? current.job.job_id : null, registerLeaveGuard: guards.register, onCancel })); await child.flush()
     await mount(); click(footer('다음')); await parent!.flush()
     const lyrics = () => element(parent!.tree, (item) => item.type === LyricsEditor)
     ;(lyrics().props.onDraftChange as (draft: LyricsDraftStatus) => void)({ edited: true, empty: false }); await parent!.flush()
@@ -358,6 +358,23 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     expect(seen.at(-1)).toBe(true)
     current = { ...song, has_lyrics: false }; parent!.rerender(); await flush()
     expect(seen.at(-1)).toBe(false)
+  })
+
+  it('만들기가 도는 중에도 요청 처리 중(pending)이거나 만들기 창의 확인 창이 떠 있으면 진행 중 확인 없이 먼저 막는다', async () => {
+    const context = await mountChained()
+    await runningWithLyrics(context)
+    const runningOpen = () => findElement(child!.tree, (item) => item.type === Modal)?.props.isOpen
+    pending = true; parent!.rerender(); await flush()
+    const busy = context.guards.confirm(); await flush()
+    expect(runningOpen()).toBe(false)
+    await expect(busy).resolves.toEqual({ blocked: '요청을 처리하는 중이라 지금은 이동할 수 없어요. 잠시 후 다시 시도해 주세요.' })
+    pending = false; parent!.rerender(); await flush()
+    click(footer('닫기')); await flush()
+    expect(context.confirmDialog()?.props.isOpen).toBe(true)
+    const overlapping = context.guards.confirm(undefined, 'close'); await flush()
+    expect(runningOpen()).toBe(false)
+    await expect(overlapping).resolves.toEqual({ blocked: '' })
+    expect(onCancel).not.toHaveBeenCalled()
   })
 
   it('요청 처리 중(pending)이면 일반화한 문구로 막는다', async () => {

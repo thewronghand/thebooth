@@ -401,9 +401,13 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     else if (block.modified) next[block.index] = null
     record(next, null)
   }
+  function leaveBlocked(): string | null {
+    if (saveRequest.current) return '타이밍을 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.'
+    return request.current ? '' : null
+  }
   async function confirmLeave(reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
-    if (saveRequest.current) return { blocked: '타이밍을 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.' }
-    if (request.current) return { blocked: '' }
+    const blocked = leaveBlocked()
+    if (blocked !== null) return { blocked }
     const timing = dirtyCount > 0
     const lyrics = lyricsOpen && lyricsDirty
     if (!timing && !lyrics) return true
@@ -565,6 +569,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     playing,
     mixer,
     historyKeydown,
+    blocked: leaveBlocked,
     ask: confirmLeave,
     pause: () => mixer.pause(),
     flush: flushForProjectSave,
@@ -573,7 +578,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     busy: () => saveRequest.current || request.current || pendingWrites.current.size > 0 || invalidInputs.current.size > 0 || ((titleEditing || artistEditing) && titleError !== null)
   })
   useAbortableEffect((signal) => {
-    const registered = registerLeaveGuard?.({ ask: (reason) => latest.current.ask(reason), onLeave: () => latest.current.pause(), settle: () => latest.current.settle(), beforeSave: () => latest.current.flush(), unsaved: () => latest.current.unsaved(), busy: () => latest.current.busy() }) ?? null
+    const registered = registerLeaveGuard?.({ blocked: () => latest.current.blocked(), ask: (reason) => latest.current.ask(reason), onLeave: () => latest.current.pause(), settle: () => latest.current.settle(), beforeSave: () => latest.current.flush(), unsaved: () => latest.current.unsaved(), busy: () => latest.current.busy() }) ?? null
     registration.current = registered
     signal.addEventListener('abort', () => { registered?.(); registration.current = null })
   }, [registerLeaveGuard, latest])

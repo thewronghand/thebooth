@@ -19,6 +19,7 @@ import { moveBlock } from '@/features/editor/timelineLogic'
 import { createLeaveGuards, type LeaveGuard, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import { ProjectFileLabel, type ProjectHandle } from '@/features/editor/projectSave'
 import { EditorContainer } from '@/features/editor/EditorContainer'
+import { RunningMakeGuard } from '@/features/editor/RunningMakeGuard'
 
 const song: Song = { id: '20261113-abcdef', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
 const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
@@ -254,6 +255,38 @@ describe('편집기 흐름', () => {
     await expect(guards.confirm()).resolves.toEqual({ blocked: expect.stringContaining('저장하는 중') })
     finish({ blocks: [row], problems: [] }); await sync()
     await expect(guards.confirm()).resolves.toBe(true)
+  })
+  it('만들기 진행 중 확인과 같은 체인에 있어도, 편집기의 다른 확인 창이 떠 있거나 타이밍을 저장하는 중이면 진행 중 확인 없이 먼저 막고, 아니면 진행 중 → 타이밍 순으로 묻는다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    const running = new HookHarness(() => RunningMakeGuard({ job: 'make-1', registerLeaveGuard: guards.register, onCancel: () => {} }))
+    try {
+      await running.flush()
+      await mount(); await moveKey()
+      const settle = async () => { for (let i = 0; i < 3; i += 1) { await sync(); await running.flush() } }
+      const runningDialog = () => element(running.tree, (entry) => entry.type === Modal)
+      const editorDialog = () => findElement(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '편집기 닫기')
+      click(button(parent!.tree, '모두 되돌리기')); await sync()
+      const discardDialog = () => element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '모두 되돌리기')
+      const closing = guards.confirm(undefined, 'close'); await settle()
+      expect(runningDialog().props.isOpen).toBe(false)
+      await expect(closing).resolves.toEqual({ blocked: '' })
+      click(element(discardDialog().props.footer as ReactNode, (entry) => entry.props.children === '취소' && typeof entry.props.onClick === 'function')); await sync()
+      let finish!: (value: unknown) => void
+      save.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+      click(button(parent!.tree, '저장')); await sync()
+      const saving = guards.confirm(); await settle()
+      expect(runningDialog().props.isOpen).toBe(false)
+      await expect(saving).resolves.toEqual({ blocked: expect.stringContaining('타이밍을 저장하는 중') })
+      finish({ blocks: [row], problems: [] }); await sync()
+      await moveKey()
+      const leaving = guards.confirm(); await settle()
+      expect(runningDialog().props.isOpen).toBe(true)
+      expect(editorDialog()?.props.isOpen ?? false).toBe(false)
+      click(element(runningDialog().props.footer as ReactNode, (entry) => entry.props.children === '이동')); await settle()
+      expect(editorDialog()?.props.isOpen).toBe(true)
+      click(element(editorDialog()!.props.footer as ReactNode, (entry) => entry.props.children === '버리고 이동' && typeof entry.props.onClick === 'function'))
+      await expect(leaving).resolves.toBe(true)
+    } finally { running.unmount() }
   })
   it('.booth 저장 직전(beforeSave) 저장 안 한 타이밍을 먼저 저장하고, 저장하지 못하면 안내 문구를 돌려준다', async () => {
     const guards = createLeaveGuards(); registerLeaveGuard = guards.register

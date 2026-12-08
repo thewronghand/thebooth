@@ -1,6 +1,7 @@
 export type LeaveDecision = boolean | { blocked: string }
 export type LeaveReason = 'navigate' | 'close'
 export interface LeaveGuard {
+  blocked?: () => string | null
   ask: (reason: LeaveReason) => Promise<LeaveDecision>
   onLeave?: () => void
   settle?: () => Promise<string | null>
@@ -41,6 +42,10 @@ export function createLeaveGuards() {
       const unsettled = await settle()
       if (unsettled.length > 0) return { blocked: `${unsettled.join(' ')} 입력란을 확인한 뒤 다시 시도해 주세요.` }
       const current = [...guards]
+      for (const guard of current) {
+        const blocked = guard.blocked?.() ?? null
+        if (blocked !== null) return { blocked }
+      }
       for (const guard of current) {
         const decision = await guard.ask(reason)
         if (decision !== true) return decision

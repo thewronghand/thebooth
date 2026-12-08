@@ -94,9 +94,10 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
       await refresh(); return true
     } catch (reason) { setError(errorMessage(reason, '미리보기 영상을 만들지 못했습니다.')); return false }
   }, [api, id, refresh])
-  const cancel = useCallback(async () => {
-    if (!jobId) return
-    try { await api.cancelJob(jobId) }
+  const cancel = useCallback(async (target?: string) => {
+    const id = target ?? jobId
+    if (!id) return
+    try { await api.cancelJob(id) }
     catch (reason) { setError(errorMessage(reason, '취소를 요청하지 못했습니다.')) }
   }, [api, jobId])
   return { song, current, setSong, error, setError, pending, jobId, job: { ...job, snapshot }, snapshot, jobKind: snapshot?.kind ?? song?.job?.kind ?? requestedKind, variants: variants ?? song?.export_defaults?.variants ?? [], refresh, update, start, startProxy, cancel }

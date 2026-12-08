@@ -176,7 +176,7 @@ it('만들기가 도는 중에 만들기 창을 닫으면 편집기 위쪽에 �
   expect(progress.props.fallback).toBe(running)
 })
 
-it('만들기가 도는 중이면 만들기 창을 닫아도 떠나기 확인 체인이 진행 중 안내를 맨 먼저 묻고, 작업이 끝나면 묻지 않는다', async () => {
+it('만들기가 도는 중이면 만들기 창을 닫아도 떠나기 확인 체인이 진행 중 안내를 맨 먼저 묻고 취소는 그 작업 id로 보내며, 작업이 끝나면(곡 상세보다 작업 스트림이 먼저 알려도) 묻지 않는다', async () => {
   const running = snapshot({ id: 'j1', kind: 'make', status: 'running' })
   let current: Song = { ...song, status: { separation: 'none', notes: 'none', alignment: 'none' } }
   const cancel = vi.fn(async () => {})
@@ -188,7 +188,7 @@ it('만들기가 도는 중이면 만들기 창을 닫아도 떠나기 확인 �
   ;(findElement(content!.tree, (item) => item.type === MakeModal)!.props.onClose as () => void)(); await content!.flush()
   expect(findElement(content!.tree, (item) => item.type === MakeModal)).toBeUndefined()
   const guard = () => findElement(content!.tree, (item) => item.type === RunningMakeGuard)!
-  expect(guard().props).toMatchObject({ running: true, registerLeaveGuard: guards.register })
+  expect(guard().props).toMatchObject({ job: 'j1', registerLeaveGuard: guards.register })
   const guardHarness = new HookHarness(() => RunningMakeGuard(guard().props as unknown as Parameters<typeof RunningMakeGuard>[0]))
   const flush = async () => { for (let i = 0; i < 3; i += 1) { await content!.flush(); await guardHarness.flush() } }
   try {
@@ -204,10 +204,12 @@ it('만들기가 도는 중이면 만들기 창을 닫아도 떠나기 확인 �
     expect(dialog().props.title).toBe('만들기 진행 중')
     answer('만들기 취소하고 이동'); await flush()
     await expect(decision).resolves.toBe(true)
-    expect(cancel).toHaveBeenCalledOnce()
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('j1')
+    shared.session = { ...session(current, snapshot({ id: 'j1', kind: 'make', status: 'done' })), cancel }; await update(); guardHarness.rerender(); await flush()
+    expect(guard().props.job).toBeNull()
     current = { ...current, job: null }
     shared.session = { ...session(current, null), cancel }; await update(); guardHarness.rerender(); await flush()
-    expect(guard().props.running).toBe(false)
+    expect(guard().props.job).toBeNull()
     await expect(guards.confirm()).resolves.toBe(true)
     expect(dialog().props.isOpen).toBe(false)
   } finally { guardHarness.unmount() }

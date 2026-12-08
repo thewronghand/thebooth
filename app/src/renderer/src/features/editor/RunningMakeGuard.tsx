@@ -1,37 +1,44 @@
 import { useRef } from 'react'
 import { useChoice } from '@/components/useChoice'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import type { LeaveDecision, LeaveReason, RegisterLeaveGuard } from './leaveGuards'
+import { useReleaseEffect } from '@/hooks/useReleaseEffect'
+import type { LeaveDecision, LeaveGuardRegistration, LeaveReason, RegisterLeaveGuard } from './leaveGuards'
 
 interface Props {
-  running: boolean
+  job: string | null
   registerLeaveGuard?: RegisterLeaveGuard
-  onCancel: () => void
+  onCancel: (job: string) => void
 }
 
-export function RunningMakeGuard({ running, registerLeaveGuard, onCancel }: Props) {
-  const { choose, dialog } = useChoice<'leave' | 'cancel-job'>()
-  const cancelOnLeave = useRef(false)
+export function RunningMakeGuard({ job, registerLeaveGuard, onCancel }: Props) {
+  const { choose, cancel: dismiss, dialog } = useChoice<'leave' | 'cancel-job'>()
+  const cancelOnLeave = useRef<string | null>(null)
+  const registration = useRef<LeaveGuardRegistration | null>(null)
   async function ask(reason: LeaveReason): Promise<LeaveDecision> {
-    cancelOnLeave.current = false
-    if (!running) return true
+    cancelOnLeave.current = null
+    if (job === null) return true
+    const asked = job
     const choice = await choose(reason === 'close'
       ? { title: '만들기 진행 중', message: '만들기가 진행 중이에요. 창을 닫으면 앱이 종료되어 만들기가 중단돼요.', cancelLabel: '계속 보기', options: [{ value: 'leave', label: '닫기', primary: true }] }
       : { title: '만들기 진행 중', message: '만들기가 진행 중이에요. 이동해도 작업은 계속돼요.', cancelLabel: '계속 보기', options: [{ value: 'cancel-job', label: '만들기 취소하고 이동' }, { value: 'leave', label: '이동', primary: true }] })
     if (choice === null) return false
-    cancelOnLeave.current = choice === 'cancel-job'
+    if (choice === 'cancel-job') cancelOnLeave.current = asked
     return true
   }
   function left(): void {
-    if (!cancelOnLeave.current) return
-    cancelOnLeave.current = false
-    onCancel()
+    const target = cancelOnLeave.current
+    cancelOnLeave.current = null
+    if (target !== null && target === job) onCancel(target)
   }
-  const latest = useLatestRef({ ask, left })
+  const latest = useLatestRef({ ask, left, running: job !== null })
   useAbortableEffect((signal) => {
-    const registered = registerLeaveGuard?.({ ask: (reason) => latest.current.ask(reason), onLeave: () => latest.current.left() })
-    if (registered) signal.addEventListener('abort', () => registered())
+    const registered = registerLeaveGuard?.({ ask: (reason) => latest.current.ask(reason), onLeave: () => latest.current.left(), unsaved: () => latest.current.running }) ?? null
+    registration.current = registered
+    signal.addEventListener('abort', () => { registered?.(); registration.current = null })
   }, [registerLeaveGuard, latest])
+  useApplyEffect(() => registration.current?.changed(), [job])
+  useReleaseEffect(dismiss, [job, dismiss])
   return dialog
 }
