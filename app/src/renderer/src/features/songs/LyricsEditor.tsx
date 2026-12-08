@@ -1,4 +1,4 @@
-import { Button, Checkbox, Select, Textarea, Tooltip } from '@thewrong/ui'
+import { Button, Checkbox, Select, Textarea, Tooltip, type SelectOption } from '@thewrong/ui'
 import { Info } from 'lucide-react'
 import { useCallback, useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -8,10 +8,12 @@ import { useLatestRef } from '@/hooks/useLatestRef'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { errorMessage, type Api, type LyricsEditorState, type LyricsFormat, type ParsedLyrics, type Song } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
+import { IconAction } from './IconAction'
 import { initialChoices, saveBody, type RubyChoice } from './lyricsEditorLogic'
 import { RubyHowTo } from './RubyHowTo'
 import { RubyPreview } from './RubyPreview'
 
+export const LYRICS_LANGUAGES: SelectOption[] = [{ value: 'ko', label: '한국어' }, { value: 'en', label: '영어' }, { value: 'ja', label: '일본어' }]
 // 외부 제약: @thewrong/ui Tooltip은 ReactNode 내용을 여러 줄(최대 20rem)로 그린다.
 export const RUBY_HINTS = ['일본어 가사 입력 시 후리가나 표시 지원', '가사 정렬 후 루비 처리 확인 및 수정 가능'] as const
 export const RUBY_HINT: ReactNode = <ul className="list-disc space-y-0.5 pl-4">{RUBY_HINTS.map((hint) => <li key={hint}>{hint}</li>)}</ul>
@@ -61,7 +63,7 @@ export function lyricsUnsaved(draft: LyricsDraftStatus, hasLyrics: boolean): boo
 export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraftChange, onSubmittingChange, beforeSave, submitLabel = '저장하고 정렬', submitDisabled = false, reuseSavedForMake = false, actionsTarget, onStepChange }: Props) {
   const [draft, setDraft] = useState<Draft>(() => ({ text: '', language: song.make_settings.lyrics_lang, format: 'auto', ruby: false, loaded: false, parsed: null, choices: [], savedSignature: '', savedInput: null }))
   const { text, language, format, ruby, loaded, parsed, choices } = draft
-  const [lastFormat, setLastFormat] = useState<ParsedLyrics['format'] | null>(null)
+  const [preview, setPreview] = useState<ParsedLyrics | null>(null)
   const [editedGroups, setEditedGroups] = useState<ReadonlyMap<number, ReadonlySet<number>>>(new Map())
   const [step, setStep] = useState(0)
   const rubyHintId = useId()
@@ -105,7 +107,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
         const previous = sameInput && restored.current?.blocks.length === result.blocks.length ? restored.current : undefined
         restored.current = null
         const next = initialChoices(result, previous)
-        setLastFormat(result.format); setEditedGroups(new Map()); setError(null)
+        setPreview(result); setEditedGroups(new Map()); setError(null)
         update({
           parsed: result, choices: next,
           ...(result.format === 'lines' && ruby ? { ruby: false } : {}),
@@ -116,6 +118,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
   }, [api, loaded, text, language, ruby, format, reuseSavedForMake, update])
 
   const { valid, rubyStep, dirty } = draftState(draft, reuseSavedForMake)
+  const blockCount = preview?.blocks.length ?? 0
   const useSaved = reuseSavedForMake && loaded && song.has_lyrics && !dirty
 
   function goToStep(next: 0 | 1): void {
@@ -169,16 +172,18 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
     {dialog}
     {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700" role="alert">{error}</p>}
     {!loaded ? <p className="text-sm text-slate-500">가사를 불러오는 중…</p> : step === 0 ? <>
-      <div className="flex flex-wrap items-end gap-4"><Select id="lyrics-language" variant="box" label="언어" labelMode="floating" containerProps={{ className: 'w-full max-w-xs' }} value={language} options={[{ value: 'ja', label: '일본어' }, { value: 'ko', label: '한국어' }, { value: 'en', label: '영어' }, { value: 'zh', label: '중국어' }]} onChange={(value) => { if (value !== language) update({ parsed: null, language: value, ...(value !== 'ja' ? { ruby: false, format: 'auto' as const } : {}) }) }} />
+      <div className="flex flex-wrap items-end gap-4"><Select id="lyrics-language" variant="box" label="언어" labelMode="floating" containerProps={{ className: 'w-full max-w-xs' }} value={language} options={LYRICS_LANGUAGES} onChange={(value) => { if (value !== language) update({ parsed: null, language: value, ...(value !== 'ja' ? { ruby: false, format: 'auto' as const } : {}) }) }} />
       {language === 'ja' && <Select id="lyrics-format" variant="box" label="형식" labelMode="floating" containerProps={{ className: 'w-full max-w-xs' }} value={format} options={[{ value: 'auto', label: '자동 판별' }, { value: 'three_line', label: '원문·발음·번역 세 줄' }, { value: 'lines', label: '한 줄이 한 블록' }]} onChange={(value) => { const next = value === 'three_line' || value === 'lines' ? value : 'auto'; if (next !== format) update({ parsed: null, format: next, ...(next === 'lines' ? { ruby: false } : {}) }) }} />}
-      {language === 'ja' && (parsed?.format ?? lastFormat) === 'three_line' && <div data-ruby-option className="flex h-control-medium items-center gap-1.5 text-sm">
+      {language === 'ja' && preview?.format === 'three_line' && <div data-ruby-option className="flex h-control-medium items-center gap-1.5 text-sm">
         <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={ruby} onChange={(event) => update({ parsed: null, ruby: event.target.checked })} />루비 처리</label>
         <Tooltip content={RUBY_HINT}><span role="img" tabIndex={0} aria-label="루비 처리 설명" aria-describedby={rubyHintId} className="inline-flex rounded-full text-slate-500 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"><Info size={16} aria-hidden="true" /></span></Tooltip>
         {/* 외부 제약: @thewrong/ui Tooltip의 aria-describedby는 바깥 wrapper에 붙어 포커스 요소에서 읽히지 않는다. */}
         <ul id={rubyHintId} hidden>{RUBY_HINTS.map((hint) => <li key={hint}>{hint}.</li>)}</ul>
       </div>}</div>
-      <div className="grid gap-4 lg:grid-cols-2"><div className="space-y-2"><label htmlFor="lyrics-text" className="block text-sm font-semibold">입력</label><Textarea id="lyrics-text" className="min-h-80" resize value={text} maxLength={200000} onChange={(event) => update({ parsed: null, text: event.target.value })} placeholder={language === 'ja' && format !== 'lines' ? '원문, 발음, 선택 번역을 차례로 입력하고 블록 사이는 빈 줄로 구분하세요.' : '가사를 그대로 붙여넣으세요. 한 줄이 화면의 한 블록이 됩니다.'} /><input ref={input} type="file" accept=".txt,text/plain" className="sr-only" aria-label="가사 텍스트 파일" onChange={(event) => void fromFile(event)} /><Button size="small" variant="secondary" appearance="outlined" onClick={() => input.current?.click()}>파일에서 불러오기</Button></div>
-        <div className="space-y-3"><h3 className="text-sm font-semibold">미리보기</h3>{parsed ? <><p className="text-sm text-slate-600">총 {parsed.blocks.length}개</p><div className="max-h-96 space-y-2 overflow-y-auto">{parsed.blocks.map((block) => <article key={block.number} className="rounded-lg bg-slate-50 p-3 text-sm"><strong>{block.number}</strong>{block.error && <p className="text-rose-700">{block.error}</p>}<p className="mt-1 break-words">{block.original}</p><p className="break-words text-slate-600">{block.pronunciation}</p>{block.translation && <p className="break-words text-slate-500">{block.translation}</p>}</article>)}</div></> : <p className="text-sm text-slate-500">입력 내용을 확인하는 중…</p>}</div></div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="flex flex-col gap-2"><div className="flex h-control-mini items-center justify-between"><label htmlFor="lyrics-text" className="text-sm font-semibold">입력</label><IconAction label="파일에서 불러오기" icon="open" compact onClick={() => input.current?.click()} /></div><Textarea id="lyrics-text" className="min-h-80" resize value={text} maxLength={200000} onChange={(event) => update({ parsed: null, text: event.target.value })} placeholder={language === 'ja' && format !== 'lines' ? '원문, 발음, 선택 번역을 차례로 입력하고 블록 사이는 빈 줄로 구분하세요.' : '가사를 그대로 붙여넣으세요. 한 줄이 화면의 한 블록이 됩니다.'} /><input ref={input} type="file" accept=".txt,text/plain" className="sr-only" aria-label="가사 텍스트 파일" onChange={(event) => void fromFile(event)} /></div>
+        <div className="flex flex-col gap-2"><div className="flex h-control-mini items-center justify-between"><h3 className="text-sm font-semibold">미리보기</h3>{blockCount > 0 && <p className="text-sm text-slate-600">총 {blockCount}개</p>}</div>
+          <div className="relative min-h-80 flex-1 rounded-control-medium border border-border-subtle"><div data-lyrics-preview className="absolute inset-0 space-y-2 overflow-y-auto p-2 [scrollbar-gutter:stable]">{preview && (blockCount ? preview.blocks.map((block) => <article key={block.number} className="rounded-lg bg-slate-50 p-3 text-sm"><strong>{block.number}</strong>{block.error && <p className="text-rose-700">{block.error}</p>}<p className="mt-1 break-words">{block.original}</p><p className="break-words text-slate-600">{block.pronunciation}</p>{block.translation && <p className="break-words text-slate-500">{block.translation}</p>}</article>) : <p className="flex h-full items-center justify-center text-sm text-slate-500">가사를 입력하면 여기에 보입니다.</p>)}</div></div></div></div>
     </> : <>
       <div className="flex flex-wrap items-center gap-4"><RubyHowTo /><p className="min-w-0 flex-1 text-sm text-slate-600">{rubyStepDescription(submitLabel)}</p></div>
       <div className="space-y-3">{parsed?.blocks.map((block, index) => choices[index] ? <RubyPreview key={block.number} block={block} choice={choices[index]} editedGroups={editedGroups.get(index)} onChange={(choice, group) => updateChoice(index, choice, group)} /> : null)}</div>

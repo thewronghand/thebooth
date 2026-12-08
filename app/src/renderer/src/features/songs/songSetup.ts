@@ -15,7 +15,7 @@ export interface SetupForm {
 }
 
 export const DEFAULT_MAKE_SETTINGS: Song['make_settings'] = {
-  model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja'
+  model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko'
 }
 
 export function filename(path: string): string {

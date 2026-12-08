@@ -848,7 +848,7 @@ class Library:
                 source=record,
                 project=ProjectLink(id=project_id or uuid.uuid4().hex),
                 make_settings=MakeSettings(
-                    model_id=pipeline.DEFAULT_MODEL_ID, pitch_extractor="fcpe", lyrics_lang="ja"
+                    model_id=pipeline.DEFAULT_MODEL_ID, pitch_extractor="fcpe", lyrics_lang="ko"
                 ),
                 has_lyrics=False,
                 has_lyrics_extra=False,

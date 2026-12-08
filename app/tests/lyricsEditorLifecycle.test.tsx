@@ -9,7 +9,7 @@ vi.mock('react', async (importOriginal) => ({
   ...await import('./hookHarness')
 }))
 
-import { LyricsEditor, lyricsUnsaved, RUBY_HINT, RUBY_HINTS, rubyStepDescription } from '@/features/songs/LyricsEditor'
+import { LYRICS_LANGUAGES, LyricsEditor, lyricsUnsaved, RUBY_HINT, RUBY_HINTS, rubyStepDescription } from '@/features/songs/LyricsEditor'
 import { RubyHowTo } from '@/features/songs/RubyHowTo'
 import { RubyPreview } from '@/features/songs/RubyPreview'
 
@@ -444,6 +444,40 @@ describe('루비 확인 설명 문구', () => {
     expect(rubyStepDescription('만들기')).toBe("자동으로 루비 처리된 결과를 확인하고, 수동으로 수정할 수 있습니다. 수정할 게 없으면 '만들기'로 넘어가 주세요.")
     expect(rubyStepDescription('저장하고 정렬')).toContain("'저장하고 정렬'로 넘어가")
     expect(rubyStepDescription('저장')).toContain("'저장'으로 넘어가")
+  })
+})
+
+describe('가사 입력 미리보기', () => {
+  const articles = (tree: ReactNode): Element[] => { const found: Element[] = []; findElement(tree, (item) => { if (item.type === 'article') found.push(item); return false }); return found }
+  const text = (tree: ReactNode, value: string): Element | undefined => findElement(tree, (item) => item.props.children === value)
+
+  it('입력을 다시 나누는 동안 이전 블록을 그대로 보이고, 나눈 뒤 바꾼다', async () => {
+    harness!.unmount()
+    const second: ParsedLyrics = { ...parsed, blocks: [parsed.blocks[0], { ...parsed.blocks[0], number: 2, original: '새 줄' }] }
+    const parseLyrics = vi.fn().mockResolvedValueOnce(parsed).mockResolvedValueOnce(second).mockResolvedValueOnce({ ...parsed, blocks: [] })
+    const api = { getLyricsEditor: vi.fn().mockResolvedValue({ text: '가사', language: 'ko', ruby: false, blocks: [{ ruby: [] }] }), parseLyrics } as unknown as Api
+    harness = new HookHarness(() => LyricsEditor({ api, song, busy: false, visible: true, onSaved: () => {}, onMake: async () => {} }))
+    await harness.flush()
+    await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    expect(articles(harness.tree)).toHaveLength(1)
+    ;(input(harness.tree).props.onChange as (event: object) => void)({ target: { value: '가사\n새 줄' } })
+    await harness.flush()
+    expect(articles(harness.tree)).toHaveLength(1)
+    expect(button(harness.tree, '저장하고 정렬')?.props.disabled).toBe(true)
+    await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    expect(articles(harness.tree)).toHaveLength(2)
+    expect(button(harness.tree, '저장하고 정렬')?.props.disabled).toBe(false)
+    expect(text(harness.tree, '가사를 입력하면 여기에 보입니다.')).toBeUndefined()
+    await typeLyrics('')
+    expect(articles(harness.tree)).toHaveLength(0)
+    expect(text(harness.tree, '가사를 입력하면 여기에 보입니다.')).toBeDefined()
+    expect(findElement(harness.tree, (item) => item.type === 'p' && Array.isArray(item.props.children) && String(item.props.children.join('')).startsWith('총 '))).toBeUndefined()
+  })
+
+  it('언어는 한국어·영어·일본어 순서로 고르고 중국어는 없다', async () => {
+    await harness!.flush()
+    expect(byId(harness!.tree, 'lyrics-language').props.options).toBe(LYRICS_LANGUAGES)
+    expect(LYRICS_LANGUAGES.map((option) => [option.value, option.label])).toEqual([['ko', '한국어'], ['en', '영어'], ['ja', '일본어']])
   })
 })
 
