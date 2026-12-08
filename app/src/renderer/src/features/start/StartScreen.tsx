@@ -17,7 +17,7 @@ export type FolderGate = 'loading' | 'setup' | false
 
 export const FOLDER_SETTINGS_TIMEOUT_MS = 5_000
 
-const SIDE_ACTION = 'h-14 w-full justify-start rounded-none border-transparent px-5 focus-visible:ring-inset focus-visible:ring-offset-0'
+const SIDE_ACTION = 'h-14 w-full justify-start rounded-none border-transparent px-5 disabled:border-transparent focus-visible:ring-inset focus-visible:ring-offset-0'
 
 interface Props {
   api: Api
