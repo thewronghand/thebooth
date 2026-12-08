@@ -6,7 +6,7 @@ vi.mock('react', async (importOriginal) => ({
   ...await import('./hookHarness')
 }))
 
-interface ShownAction { label: string; onClick: () => void }
+interface ShownAction { label: string; ariaLabel?: string; onClick: () => void }
 const toast = vi.hoisted(() => ({ active: false, actions: [] as ShownAction[], dismissed: 0 }))
 vi.mock('@thewrong/ui', () => ({
   showActionToast: ({ actions }: { actions: ShownAction[] }) => { toast.active = true; toast.actions = actions; return 'action-toast' },
@@ -29,6 +29,17 @@ beforeEach(() => { toast.active = false; toast.actions = []; toast.dismissed = 0
 afterEach(() => { harness?.unmount(); harness = undefined })
 
 describe('작업 중 닫기 경고 토스트', () => {
+  it('닫기·버리기·계속 보기 순으로 두고, 버리기는 작업을 취소하고 닫는다', () => {
+    const onClose = vi.fn(); const onCancelJob = vi.fn()
+    warnCloseWhileRunning({ label: '만들기', onClose, onCancelJob })
+    expect(toast.actions.map((item) => item.label)).toEqual(['닫기', '버리기', '계속 보기'])
+    expect(toast.actions[1].ariaLabel).toBe('버리기(만들기 취소하고 닫기)')
+    toast.actions.find((item) => item.label === '버리기')?.onClick()
+    expect(onCancelJob).toHaveBeenCalledOnce(); expect(onClose).toHaveBeenCalledOnce()
+    warnCloseWhileRunning({ label: '가사 저장하기', onClose: vi.fn() })
+    expect(toast.actions.map((item) => item.label)).toEqual(['닫기', '계속 보기'])
+  })
+
   it('작업이 끝나면 떠 있던 경고를 닫아 끝난 작업의 취소를 부르지 않게 한다', async () => {
     const view = mount()
     await view.flush()

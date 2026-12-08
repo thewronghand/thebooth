@@ -53,9 +53,13 @@ const waitFor = async (predicate: () => boolean): Promise<void> => {
   throw new Error(`화면이 준비되지 않았습니다: ${predicate.toString()}`)
 }
 function button(label: string): HTMLButtonElement {
-  const found = [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent?.trim() === label && item.getClientRects().length > 0)
+  const found = [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => (item.textContent?.trim() === label || item.getAttribute('aria-label') === label) && item.getClientRects().length > 0)
   if (!found) throw new Error(`버튼이 없습니다: ${label}`)
   return found
+}
+function canSave(): boolean {
+  const save = document.querySelector<HTMLButtonElement>('button[aria-label="저장"]')
+  return Boolean(save && !save.disabled)
 }
 function blockButton(): HTMLButtonElement {
   const found = document.querySelector<HTMLButtonElement>('button[aria-label^="1번째 블록 가나 0:"]')
@@ -115,7 +119,7 @@ Object.assign(window, { editorReady: async () => {
   const inspectorWidth = inspector.getBoundingClientRect().width
   blockButton().focus()
   blockButton().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
-  await waitFor(() => document.body.textContent?.includes('저장 안 한 블록 1개') === true)
+  await waitFor(canSave)
   button('저장').click()
   await waitFor(() => updates.length > 0 && document.body.textContent?.includes('1번째 블록이 일찍 사라집니다.') === true)
   const wideLayout = layout()
@@ -148,6 +152,7 @@ Object.assign(window, { editorReady: async () => {
 }, editorNarrowStart: async () => {
   await waitFor(() => window.innerWidth < 1100 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '설정'))
   await waitFor(() => window.innerHeight === 488 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '모니터 펼치기'))
+  await waitFor(() => ![...document.querySelectorAll('[aria-label="믹서"] output')].some((item) => item.textContent?.endsWith(' dB')))
   const automatic = layout()
   const blocked = button('모니터 펼치기').disabled
   const reason = document.body.textContent?.includes('공간이 부족해 펼칠 수 없습니다.') === true
@@ -162,7 +167,7 @@ Object.assign(window, { editorReady: async () => {
   const label = blockButton().getAttribute('aria-label') ?? ''
   const match = /(\d+):(\d+\.\d+)부터 (\d+):(\d+\.\d+)까지/.exec(label)
   if (!match) throw new Error('블록 시각을 읽지 못했습니다.')
-  return { start: Number(match[1]) * 60 + Number(match[2]), end: Number(match[3]) * 60 + Number(match[4]), captures, pointerTarget, captureActive: captured?.element.hasPointerCapture(captured.pointerId), drawer: Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')), dirty: document.body.textContent?.includes('저장 안 한 블록 1개') === true }
+  return { start: Number(match[1]) * 60 + Number(match[2]), end: Number(match[3]) * 60 + Number(match[4]), captures, pointerTarget, captureActive: captured?.element.hasPointerCapture(captured.pointerId), drawer: Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')), dirty: canSave() }
 }, editorCloseDrawer: () => button('설정 닫기').click(), editorNarrowFinish: async () => {
   const timeline = section()
   button('설정').click()

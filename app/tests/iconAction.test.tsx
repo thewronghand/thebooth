@@ -35,6 +35,31 @@ describe('삭제와 선택 취소 아이콘 버튼', () => {
     expect(html.match(/aria-describedby=/g)).toHaveLength(1)
     expect(html.match(/<button\b[^>]*>/)?.[0]).toContain('aria-hidden="true"')
   })
+  it('조용한 위험 버튼은 테두리 없이 연한 빨강 호버만 두고, 주요 버튼은 채운 색과 단축키를 알린다', () => {
+    const button = (html: string) => html.match(/<button\b[^>]*>/)?.[0] ?? ''
+    const quiet = button(renderToStaticMarkup(<IconAction label="취소" icon="close" danger quiet onClick={vi.fn()} />))
+    expect(quiet).toContain('border-transparent bg-transparent')
+    expect(quiet).toContain('hover:bg-error-subtle')
+    expect(quiet).not.toContain('border-border-danger')
+    const primary = button(renderToStaticMarkup(<IconAction label="저장" icon="save" primary keyshortcuts="Meta+S" onClick={vi.fn()} />))
+    expect(primary).toContain('bg-primary')
+    expect(primary).toContain('aria-keyshortcuts="Meta+S"')
+  })
+  it('켜져 있는 버튼의 설명도 접근성 설명으로 연결한다', () => {
+    const html = renderToStaticMarkup(<IconAction label="저장" icon="save" primary description="블록 2개의 수정을 저장합니다" onClick={vi.fn()} />)
+    const button = html.match(/<button\b[^>]*>/)?.[0] ?? ''
+    const id = button.match(/aria-describedby="([^"]+)"/)?.[1]
+    expect(id).toBeTruthy()
+    expect(html).toContain(`<span id="${id}" hidden="">블록 2개의 수정을 저장합니다</span>`)
+    expect(renderToStaticMarkup(<IconAction label="저장" icon="save" onClick={vi.fn()} />)).not.toContain('aria-describedby')
+  })
+  it('꺼진 버튼은 설명이 있어도 꺼진 이유를 접근성 설명으로 읽힌다', () => {
+    const html = renderToStaticMarkup(<IconAction label="저장" icon="save" primary disabled reason="작업 중에는 저장할 수 없습니다" description="블록 2개의 수정을 저장합니다" onClick={vi.fn()} />)
+    const id = html.match(/<span\b[^>]*tabindex="0"[^>]*>/)?.[0].match(/aria-describedby="([^"]+)"/)?.[1]
+    expect(html).toContain(`<span id="${id}" hidden="">작업 중에는 저장할 수 없습니다</span>`)
+    expect(html).not.toContain('블록 2개의 수정을 저장합니다</span>')
+    expect(html.match(/aria-describedby=/g)).toHaveLength(1)
+  })
   it('ariaLabel이 있으면 접근 가능한 이름만 길게 바꾸고 툴팁은 짧은 이름을 유지한다', () => {
     const html = renderToStaticMarkup(<IconAction label="삭제" ariaLabel="htdemucs 삭제" icon="trash" danger onClick={vi.fn()} />)
     expect(html).toContain('aria-label="htdemucs 삭제"')

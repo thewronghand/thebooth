@@ -1,4 +1,5 @@
 import { useRef, useState, type RefObject } from 'react'
+import { Clapperboard, LoaderCircle } from 'lucide-react'
 import type JASSUB from 'jassub'
 import { Spinner } from '@/components/Spinner'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
@@ -11,6 +12,8 @@ import type { MonitorSettings } from './monitorSettings'
 import type { PlaybackClock } from './mixerEngine'
 
 const VIDEO_TOLERANCE_SECONDS = 0.08
+const STAGE_CLASS = 'relative aspect-video h-full min-h-40 w-auto max-w-full overflow-hidden rounded text-sm'
+const STAGE_STYLE = { backgroundColor: '#101418' }
 const PREVIEW_DELAY_MS = 150
 
 interface Props {
@@ -26,6 +29,13 @@ interface Props {
   onRetryProxy?: () => void
   fontCache: SubtitleFontCache
   backgroundRevision?: number
+}
+
+export function MonitorPlaceholder({ busy }: { busy: boolean }) {
+  return <div role="status" className={`${STAGE_CLASS} flex items-center justify-center`} style={STAGE_STYLE}>
+    {busy ? <LoaderCircle size={28} aria-hidden="true" className="animate-spin text-white/40" /> : <Clapperboard size={32} aria-hidden="true" className="text-white/20" />}
+    <span className="sr-only">{busy ? '미리보기를 준비하는 중' : '아직 미리보기가 없습니다'}</span>
+  </div>
 }
 
 export function Monitor({ api, song, settings, draft, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0 }: Props) {
@@ -146,7 +156,7 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
     drawRef.current()
   }, [position, ass, audio, playing, drawRef])
 
-  return <div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className="relative aspect-video h-full min-h-40 w-auto max-w-full overflow-hidden rounded text-sm text-white" style={{ backgroundColor: '#101418' }}>
+  return <div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${STAGE_CLASS} text-white`} style={STAGE_STYLE}>
     {settings.background === 'source' && song.preview_video === 'ready' && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<button type="button" className="underline" onClick={onRetryProxy}>미리보기 영상 다시 만들기</button></> : <span className="flex items-center gap-2"><Spinner className="border-white/40 border-t-white" />미리보기 영상을 만드는 중입니다.</span>}</div>}

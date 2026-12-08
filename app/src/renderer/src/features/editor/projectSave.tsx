@@ -38,13 +38,6 @@ export function projectFolderOf(path: string): string {
   return folder
 }
 
-export function ProjectFileLabel({ status }: { status: ProjectStatus }) {
-  return <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500" title={status.path ?? undefined}>
-    {status.dirty && <><span className="font-bold text-brand-600" aria-hidden="true" title="저장하지 않은 변경 있음">•</span><span className="sr-only">저장하지 않은 변경 있음</span></>}
-    <span className="max-w-48 truncate">{status.path ? projectFileName(status.path) : '저장 안 됨'}</span>
-  </span>
-}
-
 function logRecentFailure(reason: unknown): void { console.error('[project] 최근 항목 등록 실패', reason) }
 
 export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song) => void, current?: () => Song | null): ProjectHandle {

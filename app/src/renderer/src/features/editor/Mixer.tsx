@@ -17,8 +17,8 @@ export function Mixer({ mixer, song, compact, position, duration }: Props) {
   const atEnd = duration > 0 && position >= duration
   const keyBusy = mixer.keyLoading !== null
   const keyOutOfRange = Math.abs(total) > 12
-  return <section aria-label="믹서" className="shrink-0 border-y bg-slate-50 px-2 py-1 text-xs">
-    <div className={`flex items-center gap-1 ${compact ? 'flex-nowrap' : 'flex-wrap'}`}>
+  return <section aria-label="믹서" className="shrink-0 border-y border-slate-200 bg-slate-50 px-2 py-1 text-xs">
+    <fieldset disabled={!song.source} className={`flex min-w-0 items-center gap-1 ${compact ? 'flex-nowrap' : 'flex-wrap'}`}>
       {(['mr', 'vocals', 'guide'] as const).map((name) => {
         const track = mixer.controls[name]; const label = names[name]
         const off = name === 'guide' && !track.enabled
@@ -44,13 +44,11 @@ export function Mixer({ mixer, song, compact, position, duration }: Props) {
         {mixer.readyKeys.filter((value) => value !== mixer.playKey).length > 0 && <span className="text-slate-500">· 만든 키</span>}
         {mixer.readyKeys.filter((value) => value !== mixer.playKey).map((value) => <button key={value} type="button" className={buttonClass} aria-label={`만든 키 ${signed(value)}로 바꿔 듣기`} disabled={keyBusy || previewing || mixer.guideLoading} onClick={() => mixer.chooseReadyKey(value)}>{signed(value)}</button>)}
       </div>}
-    </div>
+    </fieldset>
     <div className="flex flex-wrap gap-x-3 text-slate-600" role="status">
       <span title={MR_METHODS[mixer.method].hint}>MR: {MR_METHODS[mixer.method].label}</span>
       {!noNotes && !mixer.controls.guide.enabled && <span>멜로디 가이드는 분리 모델과 따로 켜요. 켜 두면 내보내기에도 들어가요.</span>}
       {(song.status.separation === 'ready' || mixer.load === 'ready') && <span>{mixer.reduction === null ? mixer.errors.peak ? '내보내기 음량 계산 실패' : '내보내기 음량 계산 중' : Number(mixer.reduction.toFixed(1)) === 0 ? `내보내면 음량 감소 없음 (키 ${signed(mixer.playKey)} 기준)` : `내보내면 전체 ${mixer.reduction.toFixed(1)} dB (키 ${signed(mixer.playKey)} 기준)`}</span>}
-      {song.status.separation !== 'ready' && mixer.load !== 'ready' && <span>만들면 믹서로 들을 수 있습니다. 원곡은 A/B로 들을 수 있습니다.</span>}
-      {noNotes && <span>가이드에 사용할 음표가 없습니다.</span>}
       {(mixer.load === '1/2' || mixer.load === '2/2') && <span>믹서 준비 중 {mixer.load}</span>}
       {mixer.guideLoading && <span>가이드를 불러오는 중</span>}
       {mixer.preview === 'loading' && <span>키 미리듣기를 만드는 중</span>}

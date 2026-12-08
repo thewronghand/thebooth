@@ -1,10 +1,40 @@
 import { Button } from '@thewrong/ui'
-import { useRef, useState, type PointerEvent } from 'react'
+import { useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
 import { formatTime } from './timeFormat'
 import { characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, resizeBlock, sameSlotIssues, windowAt, type Drafts } from './timelineLogic'
+
+function detailTrackSize(fill: boolean, detailHeight: number | undefined, compact: 'normal' | 'short'): { className: string; style?: CSSProperties } {
+  if (fill) return { className: 'min-h-20 flex-1' }
+  if (detailHeight !== undefined) return { className: 'shrink-0', style: { height: detailHeight } }
+  return { className: compact === 'short' ? 'h-20 shrink-0' : 'h-[clamp(112px,20vh,220px)] shrink-0' }
+}
+
+const TOOLBAR_LABELS = ['＋', '－', '블록에 맞춤', '곡 전체', '균등 분배'] as const
+
+const SKELETON_BARS = Array.from({ length: 72 }, (_, index) => Math.round((0.2 + 0.7 * Math.abs(Math.sin(index * 0.45) * Math.cos(index * 0.13))) * 100))
+
+type PlaceholderWave = 'idle' | 'loading' | 'error'
+const WAVE_STATUS: Record<PlaceholderWave, string> = { idle: '아직 파형이 없습니다', loading: '파형을 준비하는 중', error: '파형을 불러오지 못했습니다.' }
+
+function WaveformSkeleton({ active }: { active: boolean }) {
+  return <div aria-hidden="true" data-wave-skeleton={active ? 'loading' : 'idle'} className="flex h-12 w-full items-center gap-[3px] px-3">
+    {SKELETON_BARS.map((height, index) => <span key={index} className={`min-w-0 flex-1 rounded-full ${active ? 'bg-slate-300 motion-safe:animate-pulse' : 'bg-slate-200'}`} style={{ height: `${height}%`, animationDelay: active ? `${(index % 24) * 60}ms` : undefined }} />)}
+  </div>
+}
+
+export function TimelinePlaceholder({ wave, fill, detailHeight, compact }: { wave: PlaceholderWave; fill: boolean; detailHeight?: number; compact: 'normal' | 'short' }) {
+  const trackSize = detailTrackSize(fill, detailHeight, compact)
+  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 pb-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인">
+    <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>{TOOLBAR_LABELS.map((label) => <Button key={label} size="small" variant="secondary" appearance="outlined" disabled>{label}</Button>)}</div>
+    <div className="h-14 shrink-0 rounded border border-slate-200 bg-slate-100" aria-hidden="true" />
+    <div role="status" aria-label="상세 타임라인" className={`flex items-center justify-center rounded border border-slate-200 bg-slate-50 text-sm text-slate-500 ${trackSize.className}`} style={trackSize.style}>
+      {wave === 'error' ? WAVE_STATUS.error : <><WaveformSkeleton active={wave === 'loading'} /><span className="sr-only">{WAVE_STATUS[wave]}</span></>}
+    </div>
+  </section>
+}
 
 export type EmptyTimeline = 'no-lyrics' | 'needs-alignment' | 'loading' | 'error' | 'empty'
 
@@ -293,6 +323,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     if (!next) { setNotice({ block: selectedBlock.index, text: '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.' }); return }
     setNotice(null); onChange(next)
   }
+  const trackSize = detailTrackSize(fill, detailHeight, compact)
   const tight = selectedBlock?.chars.some((char) => (char.end - char.start) / span * width < 12) ?? false
   return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 pb-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDown={(event) => { if (event.key === 'Escape' && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
@@ -305,7 +336,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       {notice && notice.block === selected && <span role="status" className="text-rose-700">{notice.text}</span>}
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
     </div>
-    <div ref={map} className="relative h-14 shrink-0 overflow-hidden rounded border bg-slate-100" aria-label="곡 전체 미니맵" onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) setView(windowAt((event.clientX - rect.left) / rect.width * duration - span / 2, span, duration)) }}>
+    <div ref={map} className="relative h-14 shrink-0 overflow-hidden rounded border border-slate-200 bg-slate-100" aria-label="곡 전체 미니맵" onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) setView(windowAt((event.clientX - rect.left) / rect.width * duration - span / 2, span, duration)) }}>
       <WaveCanvas wave={waveform} height={56} />
       {blocks.map((block) => { const range = characterRange(block); const level = levelFor(block.index); return range && <div key={block.index} data-minimap-index={block.index} data-problem-level={level} className={`pointer-events-none absolute bottom-0 h-2 ${level === 'error' ? 'bg-rose-700' : level === 'warning' ? 'bg-amber-600' : 'bg-brand-500/60'} ${resetIndices.has(block.index) ? 'border border-dashed opacity-40' : ''}`} style={{ left: `${mapPercent(range[0])}%`, width: `${mapPercent(range[1] - range[0])}%` }} /> })}
       <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${mapPercent(position)}%` }} />
@@ -314,7 +345,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       </div>
     </div>
     <div className="flex shrink-0 justify-between text-xs text-slate-500"><span>{formatTime(view[0])}</span><span>{formatTime((view[0] + view[1]) / 2)}</span><span>{formatTime(view[1])}</span></div>
-    <div ref={track} className={`relative ${fill ? 'min-h-20 flex-1' : detailHeight !== undefined ? 'shrink-0' : compact === 'short' ? 'h-20 shrink-0' : 'h-[clamp(112px,20vh,220px)] shrink-0'} overflow-hidden rounded border bg-slate-50`} style={!fill && detailHeight !== undefined ? { height: detailHeight } : undefined} aria-label="상세 타임라인" onDoubleClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) onSeek(Math.max(0, Math.min(duration, view[0] + (event.clientX - rect.left) / rect.width * span))) }}>
+    <div ref={track} className={`relative ${trackSize.className} overflow-hidden rounded border border-slate-200 bg-slate-50`} style={trackSize.style} aria-label="상세 타임라인" onDoubleClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) onSeek(Math.max(0, Math.min(duration, view[0] + (event.clientX - rect.left) / rect.width * span))) }}>
       <div className="pointer-events-none absolute inset-x-0 top-[38%] h-[24%]"><WaveCanvas wave={detail} height={48} /></div>
       <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-slate-200" />
       {blocks.filter((block) => { const range = characterRange(block); return range && range[1] >= view[0] && range[0] <= view[1] }).map((block) => {

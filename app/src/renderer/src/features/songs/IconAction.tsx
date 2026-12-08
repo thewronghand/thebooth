@@ -1,26 +1,32 @@
 import { Button, Tooltip } from '@thewrong/ui'
-import { Download, ExternalLink, FolderOpen, Plus, RotateCw, Settings, Trash2, Wrench, X } from 'lucide-react'
+import { ArrowLeft, Download, ExternalLink, FolderOpen, Plus, Redo2, RotateCcw, RotateCw, Save, Settings, Trash2, Undo2, Wrench, X } from 'lucide-react'
 import { useId } from 'react'
 
 interface Props {
   label: string
   ariaLabel?: string
-  icon: 'trash' | 'close' | 'export' | 'plus' | 'reinstall' | 'link' | 'settings' | 'rebuild' | 'open'
+  icon: 'trash' | 'close' | 'export' | 'plus' | 'reinstall' | 'link' | 'settings' | 'rebuild' | 'save' | 'reset' | 'undo' | 'redo' | 'back' | 'open'
   danger?: boolean
+  primary?: boolean
+  quiet?: boolean
   compact?: boolean
   disabled?: boolean
   reason?: string | null
+  description?: string
+  keyshortcuts?: string
   stopRowPropagation?: boolean
   onClick: () => void
 }
 
-const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, settings: Settings, rebuild: Wrench, open: FolderOpen } as const
+const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, settings: Settings, rebuild: Wrench, save: Save, reset: RotateCcw, undo: Undo2, redo: Redo2, back: ArrowLeft, open: FolderOpen } as const
 
-export function IconAction({ label, ariaLabel, icon, danger = false, compact = false, disabled, reason, stopRowPropagation = false, onClick }: Props) {
-  const description = useId()
+export function IconAction({ label, ariaLabel, icon, danger = false, primary = false, quiet = false, compact = false, disabled, reason, description, keyshortcuts, stopRowPropagation = false, onClick }: Props) {
+  const describedBy = useId()
   const Icon = ICONS[icon]
-  const hint = reason ?? label
+  const detail = reason ?? description
+  const tip = detail ? <span className="flex flex-col gap-0.5"><span className="font-semibold">{label}</span><span>{detail}</span></span> : label
   const explained = Boolean(disabled && reason)
+  const described = !explained && Boolean(description)
   const name = ariaLabel ?? label
-  return <><Tooltip content={hint}><span className="inline-flex" tabIndex={explained ? 0 : undefined} role={explained ? 'button' : undefined} aria-label={explained ? name : undefined} aria-disabled={explained ? true : undefined} aria-describedby={explained ? description : undefined} onClick={stopRowPropagation ? (event) => event.stopPropagation() : undefined} onKeyDown={stopRowPropagation ? (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } : undefined}><Button type="button" size={compact ? 'mini' : 'small'} variant={danger ? 'danger' : 'secondary'} appearance={compact ? 'transparent' : 'outlined'} disabled={disabled} aria-label={explained ? undefined : name} aria-hidden={explained ? true : undefined} onClick={onClick}><Icon size={16} aria-hidden="true" /></Button></span></Tooltip>{explained && <span id={description} className="sr-only">{reason}</span>}</>
+  return <><Tooltip content={tip}><span className="inline-flex" tabIndex={explained ? 0 : undefined} role={explained ? 'button' : undefined} aria-label={explained ? name : undefined} aria-disabled={explained ? true : undefined} aria-describedby={explained ? describedBy : undefined} onClick={stopRowPropagation ? (event) => event.stopPropagation() : undefined} onKeyDown={stopRowPropagation ? (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } : undefined}><Button type="button" size={compact ? 'mini' : 'small'} variant={danger ? 'danger' : primary ? 'primary' : 'secondary'} appearance={compact || quiet ? 'transparent' : primary ? 'filled' : 'outlined'} disabled={disabled} aria-label={explained ? undefined : name} aria-hidden={explained ? true : undefined} aria-describedby={described ? describedBy : undefined} aria-keyshortcuts={keyshortcuts} onClick={onClick}><Icon size={16} aria-hidden="true" /></Button></span></Tooltip>{(explained || described) && <span id={describedBy} hidden>{explained ? reason : description}</span>}</>
 }

@@ -19,7 +19,7 @@ import { EditorContainer } from '@/features/editor/EditorContainer'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { MakeModal } from '@/features/editor/MakeModal'
 import { createLeaveGuards } from '@/features/editor/leaveGuards'
-import { ProjectFileLabel, type ProjectHandle } from '@/features/editor/projectSave'
+import type { ProjectHandle } from '@/features/editor/projectSave'
 import { Modal } from '@thewrong/ui'
 
 const legacyProps = { legacyDeferred: false, onDeferLegacy: vi.fn(), onOpenSong: vi.fn(), onMigratingChange: vi.fn() }
@@ -94,6 +94,12 @@ const empty: Song = { id: 'empty', title: '제목 없음', added_at: null, unrea
 function session(song: Song, setSong: (value: Song) => void) {
   return { song, pending: false, jobId: null, jobKind: null, job: { snapshot: null, error: null, lastSequence: 0 }, snapshot: null, error: null, variants: [], setSong, refresh: async () => song, update: async () => song, start: async () => true, cancel: async () => {}, startProxy: async () => true }
 }
+function shell(content: HookHarness): Element {
+  return findElement(content.tree, (item) => item.type === EditorScreen)!
+}
+function reopen(content: HookHarness): void {
+  (shell(content).props.sourceEntry as { onOpen: () => void }).onOpen()
+}
 async function mountEmpty(api: Partial<Api>, setSong: (value: Song) => void, extra: Partial<Parameters<typeof EditorContainer>[0]> = {}) {
   shared.session = session(empty, setSong)
   const firstMakes = new Set<string>()
@@ -111,9 +117,9 @@ it('음원 없는 프로젝트는 편집기 틀 위에 음원 넣기 창을 띄�
   const setSong = vi.fn()
   vi.stubGlobal('window', { thebooth: { openFile: async () => '/music/원곡.wav' } })
   const { parent, content, firstMakes } = await mountEmpty({ setSource }, setSong)
-  expect(findElement(parent.tree, (item) => item.type === MakeModal || item.type === EditorScreen)).toBeUndefined()
+  expect(findElement(parent.tree, (item) => item.type === MakeModal)).toBeUndefined()
   expect(firstMakes.has(empty.id)).toBe(false)
-  expect(findElement(content.tree, (item) => item.type === ProjectFileLabel)).toBeDefined()
+  expect(shell(content).props).toMatchObject({ song: empty, busy: false, project: { path: null, title: '제목 없음', dirty: false }, sourceEntry: { pending: false } })
   expect(findElement(content.tree, (item) => item.type === Modal && item.props.title === '음원 넣기')?.props.isOpen).toBe(true)
   expect(text(content.tree)).toContain('음원 파일을 끌어다 놓거나 선택해 주세요')
   ;(findElement(content.tree, (item) => item.props.children === '파일 선택')!.props.onClick as () => void)()
@@ -129,7 +135,7 @@ it('음원 없는 프로젝트는 편집기 틀 위에 음원 넣기 창을 띄�
   expect(firstMakes.has(empty.id)).toBe(true)
 })
 
-it('음원 넣기 창을 닫으면 편집기 빈 상태에 음원 넣기 버튼이 남아 다시 열 수 있고, 창을 닫은 채 편집기에 끌어다 놓아도 넣는다', async () => {
+it('음원 넣기 창을 닫으면 편집기 머리의 음원 넣기로 다시 열 수 있고, 창을 닫은 채 편집기에 지원하지 않는 파일을 놓으면 창을 다시 열어 알리며, 음원을 놓으면 넣는다', async () => {
   const setSource = vi.fn(async () => empty)
   vi.stubGlobal('window', { thebooth: { pathForFile: (file: { name: string }) => `/drop/${file.name}` } })
   const { content } = await mountEmpty({ setSource }, () => {})
@@ -137,13 +143,15 @@ it('음원 넣기 창을 닫으면 편집기 빈 상태에 음원 넣기 버튼�
   expect(dialog().props.dismissible).toBe(true)
   ;(dialog().props.onClose as () => void)(); await content.flush()
   expect(dialog().props.isOpen).toBe(false)
-  const reopen = findElement(content.tree, (item) => typeof item.props.onClick === 'function' && text(item).includes('음원 넣기'))!
-  ;(reopen.props.onClick as () => void)(); await content.flush()
+  reopen(content); await content.flush()
   expect(dialog().props.isOpen).toBe(true)
   ;(dialog().props.onClose as () => void)(); await content.flush()
   const editorArea = findElement(content.tree, (item) => typeof item.props.onDrop === 'function')!
+  expect(findElement(editorArea, (item) => item.type === EditorScreen)).toBeDefined()
   ;(editorArea.props.onDrop as (value: object) => void)({ preventDefault: vi.fn(), stopPropagation: vi.fn(), dataTransfer: { files: [{ name: 'memo.txt' }] } }); await content.flush()
-  expect(findElement(content.tree, (item) => item.props.role === 'alert')).toBeDefined()
+  expect(dialog().props.isOpen).toBe(true)
+  expect(text(findElement(content.tree, (item) => item.props.role === 'alert'))).toBe('지원하는 오디오·영상 파일을 놓아 주세요.')
+  ;(dialog().props.onClose as () => void)(); await content.flush()
   ;(editorArea.props.onDrop as (value: object) => void)({ preventDefault: vi.fn(), stopPropagation: vi.fn(), dataTransfer: { files: [{ name: '노래.mp3' }] } }); await content.flush(); await content.flush()
   expect(setSource).toHaveBeenCalledWith('empty', '/drop/노래.mp3')
 })
@@ -161,7 +169,8 @@ it('음원 넣기 창을 다시 열면 앞서 보인 오류를 지운다', async
   const editorArea = findElement(content.tree, (item) => typeof item.props.onDrop === 'function')!
   ;(editorArea.props.onDrop as (value: object) => void)({ preventDefault: vi.fn(), stopPropagation: vi.fn(), dataTransfer: { files: [{ name: 'memo.txt' }] } }); await content.flush()
   expect(findElement(content.tree, (item) => item.props.role === 'alert')).toBeDefined()
-  ;(findElement(content.tree, (item) => typeof item.props.onClick === 'function' && text(item).includes('음원 넣기'))!.props.onClick as () => void)(); await content.flush()
+  ;(dialog().props.onClose as () => void)(); await content.flush()
+  reopen(content); await content.flush()
   expect(dialog().props.isOpen).toBe(true)
   expect(findElement(content.tree, (item) => item.props.role === 'alert')).toBeUndefined()
 })
@@ -189,7 +198,7 @@ it('곡을 불러오면 저장 손잡이를 등록하고 저장 상태를 알리
   expect(registerProject).toHaveBeenCalledOnce()
   expect(handles[0].status()).toEqual({ path: null, title: '제목 없음', dirty: false })
   expect(onProjectStatus).toHaveBeenLastCalledWith({ path: null, title: '제목 없음', dirty: false })
-  expect(findElement(content.tree, (item) => item.type === ProjectFileLabel)?.props.status).toEqual({ path: null, title: '제목 없음', dirty: false })
+  expect(shell(content).props.project).toEqual({ path: null, title: '제목 없음', dirty: false })
   const edited: Song = { ...empty, title: '새 곡', source: { filename: 'source.wav', original_name: '원곡.wav', sha256: 'a', size: 1 }, project_state: { id: 'p', path: '/docs/새 곡.booth', dirty: true } }
   shared.session = session(edited, () => {}); parent.rerender(); await parent.flush()
   expect(onProjectStatus).toHaveBeenLastCalledWith({ path: '/docs/새 곡.booth', title: '새 곡', dirty: true })
@@ -205,7 +214,7 @@ it('빈 상태에서 음원을 넣는 중에는 메뉴로 떠나는 것도 막�
   await expect(guards.confirm()).resolves.toBe(true)
   ;(findElement(content.tree, (item) => item.props.children === '파일 선택')!.props.onClick as () => void)()
   await content.flush(); await content.flush()
-  expect(findElement(content.tree, (item) => item.props.children === '← 시작 화면')?.props.disabled).toBe(true)
+  expect(shell(content).props).toMatchObject({ busy: true, sourceEntry: { pending: true } })
   expect(findElement(content.tree, (item) => item.type === Modal && item.props.title === '음원 넣기')?.props.dismissible).toBe(false)
   await expect(guards.confirm()).resolves.toEqual({ blocked: '음원을 넣는 중이라 지금은 이동할 수 없어요. 끝난 뒤 다시 시도해 주세요.' })
   finish(empty); await content.flush(); await content.flush()

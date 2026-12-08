@@ -50,6 +50,7 @@ function modal(tree: ReactNode): Element { return element(tree, (item) => item.t
 function button(tree: ReactNode, name: string): Element { return element(tree, (item) => item.props.children === name && typeof item.props.onClick === 'function') }
 function footer(name: string): Element { return button(modal(parent!.tree).props.footer as ReactNode, name) }
 function click(item: Element): void { (item.props.onClick as () => void)() }
+function closeModal(): void { (modal(parent!.tree).props.onClose as () => void)() }
 async function mount(models: Model[] = [model('htdemucs'), { ...model('other'), purpose: 'vocal-separation' }, model('whisper-large-v3')]) {
   parent = new HookHarness(() => MakeModal({ api, song: current, models, modelsError, modelPull: modelPull(), visible: true, first, pending, error: null, snapshot: job, job: { snapshot: job, error: null, lastSequence: 0 }, onSaved: (value: Song) => onSaved(value), onUpdate, onMake, onCancel, onClose, onPrepare: () => {}, onFinished, registerLeaveGuard }))
   await parent.flush()
@@ -138,7 +139,7 @@ it.each([['saved', 'stale'], ['legacy', 'stale'], ['saved', 'settings'], ['legac
   expect(onUpdate).toHaveBeenCalledWith({ model_id: reason === 'settings' ? 'other' : 'htdemucs', pitch_extractor: 'fcpe' })
   expect(onMake).toHaveBeenCalledOnce(); expect(saveLyricsEditor).not.toHaveBeenCalled()
 })
-it('가사 없이 만들기 요청 중 닫기 버튼이 비활성이고 요청 후 다시 켜진다', async () => {
+it('가사 없이 만들기 요청 중 닫기 버튼이 비활성이고, 요청 후 진행 화면에서는 닫기 버튼 없이 창의 X로 닫는다', async () => {
   let resolve!: (value: Song) => void
   let resolveMake!: (value: boolean) => void
   onUpdate.mockImplementationOnce(() => new Promise<Song>((done) => { resolve = done }))
@@ -149,8 +150,8 @@ it('가사 없이 만들기 요청 중 닫기 버튼이 비활성이고 요청 �
   resolve(song); await parent!.flush(); await parent!.flush()
   expect(footer('닫기').props.disabled).toBe(true)
   resolveMake(true); await parent!.flush(); await parent!.flush()
-  expect(footer('닫기').props.disabled).toBe(false)
-  click(footer('닫기')); await parent!.flush(); expect(onClose).toHaveBeenCalledOnce()
+  expect(modal(parent!.tree).props.footer).toBeUndefined(); expect(modal(parent!.tree).props.dismissible).toBe(true)
+  closeModal(); await parent!.flush(); expect(onClose).toHaveBeenCalledOnce()
 })
 it('가사 저장과 만들기 요청 중에도 닫기 버튼이 비활성이다', async () => {
   let resolve!: (value: Song) => void
@@ -162,7 +163,7 @@ it('가사 저장과 만들기 요청 중에도 닫기 버튼이 비활성이다
   click(button(child.tree, '만들기')); await child.flush(); await parent!.flush()
   expect(footer('닫기').props.disabled).toBe(true); click(footer('닫기')); expect(onClose).not.toHaveBeenCalled()
   resolve({ ...song, has_lyrics: true }); await child.flush(); await parent!.flush()
-  expect(footer('닫기').props.disabled).toBe(false)
+  expect(modal(parent!.tree).props.dismissible).toBe(true)
 })
 it('모델 목록 오류를 보여 준다', async () => {
   modelsError = '모델 목록을 불러오지 못했습니다.'; await mount()
@@ -217,7 +218,7 @@ it('만들기가 도는 중에 닫기를 누르면 경고 토스트로 확인하
   warn.mockClear()
   job = snapshot({ id: 'new', status: 'running' }); current = { ...song, job: { job_id: 'new', kind: 'make', status: 'running' } }; await mount()
   expect(modal(parent!.tree).props.dismissible).toBe(true)
-  click(footer('닫기')); await parent!.flush(); await parent!.flush()
+  closeModal(); await parent!.flush(); await parent!.flush()
   expect(onClose).not.toHaveBeenCalled(); expect(warn).toHaveBeenCalledOnce()
   expect(warn.mock.calls[0][0]).toMatchObject({ label: '만들기', onCancelJob: onCancel })
   ;(warn.mock.calls[0][0] as { onClose: () => void }).onClose(); expect(onClose).toHaveBeenCalledOnce(); expect(onCancel).not.toHaveBeenCalled()
@@ -369,7 +370,7 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     expect(runningOpen()).toBe(false)
     await expect(busy).resolves.toEqual({ blocked: '요청을 처리하는 중이라 지금은 이동할 수 없어요. 잠시 후 다시 시도해 주세요.' })
     pending = false; parent!.rerender(); await flush()
-    click(footer('닫기')); await flush()
+    closeModal(); await flush()
     expect(context.confirmDialog()?.props.isOpen).toBe(true)
     expect(context.guards.busy()).toBe(true)
     const overlapping = context.guards.confirm(undefined, 'close'); await flush()
