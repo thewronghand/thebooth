@@ -809,9 +809,11 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     expect(find('가이드 음량').props.disabled).toBe(true)
     expect(find('가이드 뮤트').props.disabled).toBe(true)
     expect(find('가이드').props.checked).toBe(false)
+    expect(JSON.stringify(render())).not.toContain('분리 모델과 따로 켜요')
     await mixer.toggleGuide(); await flush(); await flush()
     expect(find('가이드 음량').props.disabled).toBe(false)
     expect(find('가이드').props.checked).toBe(true)
+    expect(JSON.stringify(render())).not.toContain('분리 모델과 따로 켜요')
   })
 })
 
