@@ -474,6 +474,40 @@ describe('가사 입력 미리보기', () => {
     expect(findElement(harness.tree, (item) => item.type === 'p' && Array.isArray(item.props.children) && String(item.props.children.join('')).startsWith('총 '))).toBeUndefined()
   })
 
+  it('루비 처리 중 입력해도 다시 나누는 동안 다음 버튼을 그대로 두고 비활성만 한다', async () => {
+    harness!.unmount()
+    currentSong = { ...song, make_settings: { ...song.make_settings, lyrics_lang: 'ja' } }
+    const japanese: ParsedLyrics = { ...parsed, format: 'three_line', ruby: true, blocks: [{ ...parsed.blocks[0], original: '星ほし', pronunciation: '호시', ruby: [{ kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 2, uncertain: false, reading: 2 }] }] }
+    const api = { getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [{ ruby: [2] }] }), parseLyrics: vi.fn().mockResolvedValue(japanese) } as unknown as Api
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {} }))
+    await harness.flush()
+    await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    expect(button(harness.tree, '다음')?.props.disabled).toBe(false)
+    ;(input(harness.tree).props.onChange as (event: object) => void)({ target: { value: '星ほし\n호시\n별' } })
+    await harness.flush()
+    expect(button(harness.tree, '다음')?.props.disabled).toBe(true)
+    expect(button(harness.tree, '저장하고 정렬')).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    expect(button(harness.tree, '다음')?.props.disabled).toBe(false)
+  })
+
+  it('입력이 모두 지워질 줄뿐이면 따로 알리고, 나누기에 실패하면 이전 블록을 흐리게 둔다', async () => {
+    harness!.unmount()
+    const parseLyrics = vi.fn().mockResolvedValueOnce(parsed).mockRejectedValueOnce(new Error('연결 끊김')).mockResolvedValueOnce({ ...parsed, blocks: [], removed_sections: 1 })
+    const api = { getLyricsEditor: vi.fn().mockResolvedValue({ text: '가사', language: 'ko', ruby: false, blocks: [{ ruby: [] }] }), parseLyrics } as unknown as Api
+    harness = new HookHarness(() => LyricsEditor({ api, song, busy: false, visible: true, onSaved: () => {}, onMake: async () => {} }))
+    const box = () => findElement(harness!.tree, (item) => item.props['data-lyrics-preview'] === true)!
+    await harness.flush()
+    await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    expect(box().props.className).not.toContain('opacity-50')
+    await typeLyrics('가사 고침')
+    expect(articles(harness.tree)).toHaveLength(1)
+    expect(box().props.className).toContain('opacity-50')
+    await typeLyrics('[Chorus]')
+    expect(box().props.className).not.toContain('opacity-50')
+    expect(text(harness.tree, '표시할 가사가 없습니다.')).toBeDefined()
+  })
+
   it('언어는 한국어·영어·일본어 순서로 고르고 중국어는 없다', async () => {
     await harness!.flush()
     expect(byId(harness!.tree, 'lyrics-language').props.options).toBe(LYRICS_LANGUAGES)
