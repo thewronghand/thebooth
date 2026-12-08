@@ -22,9 +22,8 @@
 
 ## 시작하기
 
-미리 만든 설치 파일은 배포하지 않는다. 소스에서 설치 파일을 만들거나 CLI로 쓴다.
-
-- **앱**: Node.js 24와 pnpm으로 설치 파일을 만든다 — 아래 [앱 패키징](#앱-패키징). 설치한 앱을 처음 열면 실행 환경을 자동으로 구성하고, **준비** 화면에서 필요한 모델을 받는다.
+- **앱**: [Releases](https://github.com/thewronghand/thebooth/releases/latest)에서 macOS(`.dmg`)나 Windows(`.exe`) 설치 파일을 받는다. 소스에서 직접 만들 수도 있다 — 아래 [앱 패키징](#앱-패키징). 설치한 앱을 처음 열면 실행 환경을 자동으로 구성하고, **준비** 화면에서 필요한 모델을 받는다.
+  - 서명·공증하지 않은 빌드다. macOS에서 "손상되어 열 수 없습니다"로 차단되면 앱을 응용 프로그램 폴더로 옮긴 뒤 `xattr -cr /Applications/thebooth.app`을 실행한다. Windows SmartScreen이 막으면 **추가 정보** → **실행**을 누른다.
 - **CLI**: [uv](https://docs.astral.sh/uv/)로 바로 실행한다 — 아래 [Python CLI 코어](#python-cli-코어).
 
 라이선스는 [GPL-3.0-or-later](LICENSE), 외부 코드·의존성·모델 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있다.
@@ -298,6 +297,20 @@ Windows에서는 `nvidia-smi`가 5초 안에 보고한 CUDA 지원 버전이 13.
 macOS는 기본 PyPI torch를 사용한다.
 Windows 실기에서 설치, 실행 환경 구성(`cpu`·`cu132`), CUDA 인식, 모델 받기, 분리·음표 만들기를 확인했다.
 가사 영상 MP4 내보내기와 Windows 글꼴의 자막 박스 폭은 아직 확인하지 않았다.
+
+### 릴리스
+
+`v*.*.*` 태그를 push하면 GitHub Actions(`.github/workflows/release.yml`)가 macOS arm64 DMG와
+Windows x64 설치 파일을 각 플랫폼 러너에서 만들어 GitHub Release에 올린다. 태그는
+`app/package.json`의 `version`과 같아야 한다(다르면 빌드가 실패한다). 릴리스 본문의 설치 안내는
+`.github/release-notes.md`이고, 그 아래에 변경 목록이 자동으로 붙는다. Actions 탭에서 수동 실행하면
+릴리스 없이 설치 파일만 워크플로 아티팩트로 만든다.
+
+```sh
+# app/package.json의 version을 올려 커밋한 뒤
+git tag v0.1.0
+git push origin v0.1.0
+```
 
 ## 앱용 사이드카
 
