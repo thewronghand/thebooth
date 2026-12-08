@@ -389,15 +389,21 @@ it('오류별 다시 시도는 해당 요청만 재시도하고 다른 오류를
   expect((api.mixerTrack as ReturnType<typeof vi.fn>).mock.calls.length).toBe(trackCalls)
 })
 
-it('표시가 0.0dB로 반올림되면 감소 없음으로 표시하고 미분리 곡에는 이유를 표시한다', async () => {
+it('표시가 0.0dB로 반올림되면 감소 없음으로 표시하고 미분리 곡에는 음량 계산을 띄우지 않는다', async () => {
   ;(api.previewPeak as ReturnType<typeof vi.fn>).mockResolvedValue({ reduction_db: -0.02 })
   await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
   let tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
   expect(findElement(tree, (item) => item.props.children === '내보내면 음량 감소 없음 (키 0 기준)')).toBeDefined()
   currentSong = { ...song, status: { ...song.status, separation: 'none' } }; harness!.rerender(); await flush()
   tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
-  expect(findElement(tree, (item) => item.props.children === '만들면 믹서로 들을 수 있습니다. 원곡은 A/B로 들을 수 있습니다.')).toBeDefined()
   expect(findElement(tree, (item) => item.props.children === '내보내기 음량 계산 중')).toBeUndefined()
+})
+
+it('음원이 없으면 믹서 조작을 모두 끈다', async () => {
+  await mount(); await flush()
+  const controls = (target: Song) => findElement(Mixer({ mixer, song: target, compact: false, position: 0, duration: 100 }), (item) => item.type === 'fieldset')
+  expect(controls(currentSong)?.props.disabled).toBe(false)
+  expect(controls({ ...currentSong, source: null })?.props.disabled).toBe(true)
 })
 
 it('멈춘 원곡에서 탐색한 위치로 믹스 시계를 옮긴다', async () => {

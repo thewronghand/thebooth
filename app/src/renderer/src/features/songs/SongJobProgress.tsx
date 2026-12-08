@@ -6,6 +6,7 @@ import type { JobSnapshot, Variant } from '@/lib/api'
 import type { JobEventsState } from '@/lib/jobEvents'
 import { outputGroups, outputPathParts, progressMessage, revealLabel } from './songOutput'
 import { AlignmentNotice } from './AlignmentNotice'
+import { IconAction } from './IconAction'
 import { bridge } from '@/lib/bridge'
 import { useInterval } from '@/hooks/useInterval'
 
@@ -35,7 +36,7 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel, comp
     {snapshot?.status === 'running' && <span className="w-24"><ProgressBar value={snapshot.progress} label={`${label} 진행률`} /></span>}
     {(state.error || snapshot?.error) && <span role="alert" className="text-rose-700">{state.error ?? snapshot?.error}</span>}
     {warning && <span role="status" className="text-amber-700">{warning}</span>}
-    {active && <Button size="small" variant="danger" appearance="outlined" disabled={snapshot?.cancel_requested} onClick={onCancel}>{snapshot?.cancel_requested ? '취소하는 중…' : '취소'}</Button>}
+    {active && <IconAction label="취소" icon="close" danger disabled={snapshot?.cancel_requested} reason={snapshot?.cancel_requested ? '취소하는 중…' : null} onClick={onCancel} />}
   </div>
   async function show(path: string): Promise<void> {
     try { await bridge().showInFolder(path); setShowError(null) }
@@ -45,13 +46,17 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel, comp
     <p className="flex items-center gap-2 text-sm font-semibold">{active && <Spinner />}{label} {!snapshot ? '상태 확인 실패' : snapshot.status === 'queued' ? '대기 중' : snapshot.status === 'running' ? '진행 중' : snapshot.status === 'done' ? '완료' : snapshot.status === 'failed' ? '실패' : '취소됨'}</p>
     {active && snapshot && <Elapsed createdAt={snapshot.created_at} />}
     {snapshot?.stage && snapshot.status === 'running' && <p className="text-sm text-slate-600">{stages[snapshot.stage]}</p>}
-    {snapshot?.status === 'running' && <><ProgressBar value={snapshot.progress} label={`${label} 진행률`} />{snapshot.progress !== null && <p className="text-xs text-slate-500">{Math.round(snapshot.progress * 100)}%</p>}</>}
+    {active && <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1"><ProgressBar value={snapshot?.status === 'running' ? snapshot.progress : null} label={`${label} 진행률`} /></div>
+      {snapshot?.status === 'running' && snapshot.progress !== null && <span className="shrink-0 text-xs tabular-nums text-slate-500">{Math.round(snapshot.progress * 100)}%</span>}
+      <IconAction label="취소" icon="close" danger quiet disabled={snapshot?.cancel_requested} reason={snapshot?.cancel_requested ? '취소하는 중…' : null} onClick={onCancel} />
+    </div>}
     {snapshot && progressMessage(snapshot) && <p className="text-sm text-slate-600">{progressMessage(snapshot)}</p>}
     {state.error && <p className="text-sm text-rose-700" role="alert">{state.error}</p>}
     {snapshot?.error && snapshot.detail?.kind !== 'alignment' && <p className="text-sm text-rose-700" role="alert">{snapshot.error}</p>}
     {warning && <p className="text-sm text-amber-700" role="status">{warning}</p>}
     {snapshot?.detail?.kind === 'alignment' && <AlignmentNotice issue={snapshot.detail} />}
-    {active && <>{snapshot?.kind === 'export' && <p className="text-xs text-slate-500">취소해도 완성된 파일은 남습니다.</p>}<Button size="small" variant="danger" appearance="outlined" disabled={snapshot?.cancel_requested} onClick={onCancel}>{snapshot?.cancel_requested ? '취소하는 중…' : '취소'}</Button></>}
+    {active && snapshot?.kind === 'export' && <p className="text-xs text-slate-500">취소해도 완성된 파일은 남습니다.</p>}
     {groups.length > 0 && <><p className="text-sm font-medium">{snapshot?.status === 'done' ? '만들어진 파일' : '완성되어 남은 파일'}</p>{folder && <p className="break-all text-xs text-slate-500">저장 폴더: {folder}</p>}<ul className="space-y-2">{groups.map((group, index) => <li key={`${group.label}-${index}`} className="flex items-start gap-3 rounded-lg bg-white p-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{group.label}</p><ul className="mt-1 space-y-1">{group.paths.map((path) => <li key={path} className="break-all text-xs text-slate-600">{outputPathParts(path).name}</li>)}</ul></div><div className="shrink-0"><Button size="small" variant="secondary" appearance="outlined" onClick={() => void show(group.paths[0])}>{revealLabel(bridge().platform)}</Button></div></li>)}</ul></>}
     {showError && <p className="text-sm text-rose-700" role="alert">{showError}</p>}
   </section>

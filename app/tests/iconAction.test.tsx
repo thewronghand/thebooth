@@ -35,6 +35,16 @@ describe('삭제와 선택 취소 아이콘 버튼', () => {
     expect(html.match(/aria-describedby=/g)).toHaveLength(1)
     expect(html.match(/<button\b[^>]*>/)?.[0]).toContain('aria-hidden="true"')
   })
+  it('조용한 위험 버튼은 테두리 없이 연한 빨강 호버만 두고, 주요 버튼은 채운 색과 단축키를 알린다', () => {
+    const button = (html: string) => html.match(/<button\b[^>]*>/)?.[0] ?? ''
+    const quiet = button(renderToStaticMarkup(<IconAction label="취소" icon="close" danger quiet onClick={vi.fn()} />))
+    expect(quiet).toContain('border-transparent bg-transparent')
+    expect(quiet).toContain('hover:bg-error-subtle')
+    expect(quiet).not.toContain('border-border-danger')
+    const primary = button(renderToStaticMarkup(<IconAction label="저장" icon="save" primary keyshortcuts="Meta+S" onClick={vi.fn()} />))
+    expect(primary).toContain('bg-primary')
+    expect(primary).toContain('aria-keyshortcuts="Meta+S"')
+  })
   it('ariaLabel이 있으면 접근 가능한 이름만 길게 바꾸고 툴팁은 짧은 이름을 유지한다', () => {
     const html = renderToStaticMarkup(<IconAction label="삭제" ariaLabel="htdemucs 삭제" icon="trash" danger onClick={vi.fn()} />)
     expect(html).toContain('aria-label="htdemucs 삭제"')
