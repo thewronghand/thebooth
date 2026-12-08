@@ -31,7 +31,7 @@ describe('만들기 창이 떠나기 체인에 알리는 것', () => {
     visible = true; pending = false
     const models = [model('htdemucs'), model('whisper-large-v3')]
     const pull = { jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }
-    parent = new HookHarness(() => MakeModal({ api, song, models, modelPull: pull, visible, mandatory: true, pending, error: null, snapshot: null, job: { snapshot: null, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate: async () => song, onMake: async () => true, onCancel: () => {}, onClose: () => {}, onBack: () => {}, onPrepare: () => {}, onFinished: () => {}, registerLeaveGuard: guards.register }))
+    parent = new HookHarness(() => MakeModal({ api, song, models, modelPull: pull, visible, first: true, pending, error: null, snapshot: null, job: { snapshot: null, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate: async () => song, onMake: async () => true, onCancel: () => {}, onClose: () => {}, onPrepare: () => {}, onFinished: () => {}, registerLeaveGuard: guards.register }))
     await parent.flush()
     const next = element(element(parent.tree, (item) => item.type === Modal && item.props.title === '만들기').props.footer as ReactNode, (item) => item.props.children === '다음')
     ;(next.props.onClick as () => void)(); await parent.flush()

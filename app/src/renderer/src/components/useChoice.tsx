@@ -29,6 +29,7 @@ export function useChoice<T extends string>() {
     setContent(null)
     finish(value)
   }, [])
+  const cancel = useCallback(() => settle(null), [settle])
   const choose = useCallback((next: ChoiceContent<T>): Promise<T | null> => {
     if (resolve.current) return Promise.resolve(null)
     setContent(next)
@@ -50,5 +51,5 @@ export function useChoice<T extends string>() {
     </Modal>
   </div>
 
-  return { choose, dialog }
+  return { choose, cancel, dialog }
 }

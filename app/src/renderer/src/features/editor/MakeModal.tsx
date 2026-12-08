@@ -1,7 +1,6 @@
 import { Button, Modal, Select, type SelectOption } from '@thewrong/ui'
 import { useCallback, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useChoice } from '@/components/useChoice'
 import { useConfirm } from '@/components/useConfirm'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { FCPE_SIZE, MODEL_SUMMARIES, formatSize, modelOption } from '@/features/prepare/modelDisplay'
@@ -25,7 +24,7 @@ interface Props {
   modelsError?: string | null
   modelPull: ModelPullBinding
   visible: boolean
-  mandatory: boolean
+  first: boolean
   pending: boolean
   error: string | null
   snapshot: JobSnapshot | null
@@ -35,7 +34,6 @@ interface Props {
   onMake: () => Promise<boolean>
   onCancel: () => void
   onClose: () => void
-  onBack: () => void
   onPrepare: () => void
   onFinished: (attention: boolean) => void
   playhead?: { position: number; duration: number }
@@ -43,7 +41,7 @@ interface Props {
   registerLeaveGuard?: RegisterLeaveGuard
 }
 
-export function MakeModal({ api, song, models, modelsError, modelPull, visible, mandatory, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onBack, onPrepare, onFinished, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
+export function MakeModal({ api, song, models, modelsError, modelPull, visible, first, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onPrepare, onFinished, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
   const [form, setForm] = useState(() => initialSetup(song))
   const [step, setStep] = useState<'settings' | 'lyrics' | 'progress'>(() => song.job?.kind === 'make' ? 'progress' : 'settings')
   const [lyricsMounted, setLyricsMounted] = useState(false)
@@ -60,7 +58,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   }, [])
   const [localError, setLocalError] = useState<string | null>(() => {
     const last = song.last_job
-    if (!mandatory || song.job?.kind === 'make' || last?.kind !== 'make') return null
+    if (!first || song.job?.kind === 'make' || last?.kind !== 'make') return null
     if (last.status === 'failed') return last.error ?? '만들기에 실패했습니다.'
     return last.status === 'cancelled' ? '만들기가 취소되었습니다.' : null
   })
@@ -77,8 +75,6 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
     if (editorHost) (target ?? editorParking.current)?.appendChild(editorHost)
   }, [editorHost])
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
-  const { choose: chooseRunning, dialog: runningDialog } = useChoice<'leave' | 'cancel-job'>()
-  const cancelJobOnLeave = useRef(false)
   const running = step === 'progress' && !alignmentFailure
   const warnCloseWhileRunning = useRunningCloseToast(running && song.job?.kind === 'make')
   const settingsChanged = form.modelId !== song.make_settings.model_id || form.pitchExtractor !== song.make_settings.pitch_extractor
@@ -141,58 +137,48 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
       await start()
     } finally { request.current = false; setSubmitting(false) }
   }
+  function leaveBlocked(): string | null {
+    if (lyricsSubmitting.current || submitting) return '가사를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.'
+    if (pending) return '요청을 처리하는 중이라 지금은 이동할 수 없어요. 잠시 후 다시 시도해 주세요.'
+    return request.current ? '' : null
+  }
   async function confirmLeave(reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
     const close = reason === 'close'
-    cancelJobOnLeave.current = false
-    if (lyricsSubmitting.current || submitting) return { blocked: '가사를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.' }
-    if (pending) return { blocked: '요청을 처리하는 중이라 지금은 이동할 수 없어요. 잠시 후 다시 시도해 주세요.' }
-    if (running && song.job?.kind === 'make') {
-      const choice = await chooseRunning(close
-        ? { title: '만들기 진행 중', message: '만들기가 진행 중이에요. 창을 닫으면 앱이 종료되어 만들기가 중단돼요.', cancelLabel: '계속 보기', options: [{ value: 'leave', label: '닫기', primary: true }] }
-        : { title: '만들기 진행 중', message: '만들기가 진행 중이에요. 이동해도 작업은 계속돼요.', cancelLabel: '계속 보기', options: [{ value: 'cancel-job', label: '만들기 취소하고 이동' }, { value: 'leave', label: '이동', primary: true }] })
-      if (choice === null) return false
-      cancelJobOnLeave.current = choice === 'cancel-job'
-    }
+    const blocked = leaveBlocked()
+    if (blocked !== null) return { blocked }
     return !dirty || await confirm({ title: '만들기 닫기', message: `저장하지 않은 가사가 있습니다. 버리고 ${close ? '닫을까요?' : '이동할까요?'}`, action: close ? '버리고 닫기' : '버리고 이동' })
   }
-  function leftWithChain(): void {
-    if (!cancelJobOnLeave.current) return
-    cancelJobOnLeave.current = false
-    onCancel()
-  }
   const guards = useLatestRef({
+    blocked: leaveBlocked,
     ask: confirmLeave,
-    left: leftWithChain,
-    busy: () => lyricsSubmitting.current || submitting || pending,
+    busy: () => lyricsSubmitting.current || submitting || pending || request.current,
     flush: async () => dirty ? '만들기 창에서 저장하지 않은 가사는 프로젝트 파일에 들어가지 않았어요.' : null,
     unsaved: dirty
   })
   useAbortableEffect((signal) => {
-    const registered = registerLeaveGuard?.({ ask: (reason) => guards.current.ask(reason), onLeave: () => guards.current.left(), beforeSave: () => guards.current.flush(), unsaved: () => guards.current.unsaved, busy: () => guards.current.busy() }) ?? null
+    const registered = registerLeaveGuard?.({ blocked: () => guards.current.blocked(), ask: (reason) => guards.current.ask(reason), beforeSave: () => guards.current.flush(), unsaved: () => guards.current.unsaved, busy: () => guards.current.busy() }) ?? null
     registration.current = registered
     signal.addEventListener('abort', () => { registered?.(); registration.current = null })
   }, [registerLeaveGuard, guards])
   useApplyEffect(() => registration.current?.changed(), [dirty])
-  async function leave(back: boolean): Promise<void> {
+  async function close(): Promise<void> {
     if (request.current || lyricsSubmitting.current || submitting || pending || !visible) return
-    if (back && registerLeaveGuard) { onBack(); return }
     request.current = true
     try {
-      if (dirty && !await confirm({ title: '만들기 닫기', message: `저장하지 않은 가사가 있습니다. ${back ? '시작 화면으로 돌아갈까요?' : '닫을까요?'}`, action: back ? '시작 화면으로' : '닫기' })) return
-      const close = () => { if (back) onBack(); else if (alignmentFailure) onFinished(true); else onClose() }
-      if (running && song.job?.kind === 'make') { warnCloseWhileRunning({ label: '만들기', onClose: close, onCancelJob: onCancel }); return }
-      close()
+      if (dirty && !await confirm({ title: '만들기 닫기', message: '저장하지 않은 가사가 있습니다. 닫을까요?', action: '닫기' })) return
+      const done = () => { if (alignmentFailure) onFinished(true); else onClose() }
+      if (running && song.job?.kind === 'make') { warnCloseWhileRunning({ label: '만들기', onClose: done, onCancelJob: onCancel }); return }
+      done()
     } finally { request.current = false }
   }
-  const dismissible = (!mandatory || alignmentFailure) && !submitting && !pending
+  const dismissible = !submitting && !pending
   const editor = lyricsMounted && <LyricsEditor api={api} song={song} busy={pending} submitDisabled={unchanged} reuseSavedForMake visible={visible && step === 'lyrics'} onSaved={onSaved} beforeSave={() => saveSettings(true)} onMake={start} onDraftChange={setLyricsDraft} onSubmittingChange={(value) => { lyricsSubmitting.current = value; setSubmitting(value) }} submitLabel="만들기" actionsTarget={lyricsActions} onStepChange={setLyricsStep} />
   return <>
     {dialog}
-    {runningDialog}
     <div ref={editorParking} hidden />
     {editor && editorHost && createPortal(editor, editorHost)}
-    <Modal isOpen={visible} onClose={() => { if (dismissible) void leave(false) }} dismissible={dismissible} title={step === 'lyrics' ? '가사 넣기' : mandatory ? '만들기' : '다시 만들기'} widthPx={step === 'lyrics' ? 960 : 680}
-      footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">{mandatory ? <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void leave(true)}>시작 화면으로</Button> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void leave(false)}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <Button onClick={() => onFinished(true)}>편집기로</Button>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { taste.current?.stop(); setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} onClick={() => void withoutLyrics()}>건너뛰기</Button>}<div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
+    <Modal isOpen={visible} onClose={() => { if (dismissible) void close() }} dismissible={dismissible} title={step === 'lyrics' ? '가사 넣기' : first ? '만들기' : '다시 만들기'} widthPx={step === 'lyrics' ? 960 : 680}
+      footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4"><Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void close()}>닫기</Button><div className="flex gap-2">{alignmentFailure && <Button onClick={() => onFinished(true)}>편집기로</Button>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { taste.current?.stop(); setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} onClick={() => void withoutLyrics()}>건너뛰기</Button>}<div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
       <div className="space-y-5 px-5 pb-5">
         {(localError || error) && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{localError ?? error} {localError?.includes('모델') && <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
         {step !== 'progress' && unchanged && <p className="text-sm text-slate-600">이미 이 설정으로 만들어져 있습니다.</p>}

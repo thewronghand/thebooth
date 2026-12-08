@@ -44,16 +44,16 @@ async function run() {
   button('목록에서 빼기').click(); await waitFor(() => rows().length === 1)
   const host = document.createElement('div'); document.body.appendChild(host)
   const makeRoot = createRoot(host)
-  let back = false; let closed = false
+  let closes = 0
   const unmade: Song = { ...song, has_lyrics: false, status: { separation: 'none', notes: 'none', alignment: 'none' } }
   let pulled: string[] = []
   const tasteApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '', pullModel: async (id: string) => { pulled = [...pulled, id]; return { job_id: 'pull-ui' } } } as unknown as Api
   let pullJobs: Record<string, string> = {}
-  makeRoot.render(<MakeModal api={tasteApi} playhead={{ position: 30, duration: 300 }} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }, { id: 'melband-roformer', arch: 'roformer', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: false, supported: true }]} modelPull={{ jobs: pullJobs, onJob: (modelId, jobId) => { pullJobs = { ...pullJobs, [modelId]: jobId } }, onForget: () => {}, refresh: async () => 'ok' as const }} visible mandatory pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => { closed = true }} onBack={() => { back = true }} onPrepare={() => {}} onFinished={() => {}} />)
+  makeRoot.render(<MakeModal api={tasteApi} playhead={{ position: 30, duration: 300 }} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }, { id: 'melband-roformer', arch: 'roformer', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: false, supported: true }]} modelPull={{ jobs: pullJobs, onJob: (modelId, jobId) => { pullJobs = { ...pullJobs, [modelId]: jobId } }, onForget: () => {}, refresh: async () => 'ok' as const }} visible first pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => { closes += 1 }} onPrepare={() => {}} onFinished={() => {}} />)
   await waitFor(() => [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.textContent?.includes('보컬 분리')))
   await new Promise((resolve) => setTimeout(resolve, 350))
   const dialogElement = document.querySelector<HTMLElement>('[role="dialog"]')!
-  const footerElement = [...dialogElement.querySelectorAll<HTMLElement>('div')].find((item) => item.className.includes('border-t') && item.textContent?.includes('시작 화면으로'))!
+  const footerElement = [...dialogElement.querySelectorAll<HTMLElement>('div')].find((item) => item.className.includes('border-t') && item.textContent?.includes('닫기') && item.textContent.includes('다음'))!
   const probe = document.createElement('div'); probe.className = 'border-t border-slate-200'; document.body.appendChild(probe)
   const footerBorder = { color: getComputedStyle(footerElement).borderTopColor, expected: getComputedStyle(probe).borderTopColor }
   probe.remove()
@@ -72,19 +72,20 @@ async function run() {
   installIcon?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); installIcon?.click()
   await waitFor(() => pulled.length === 1)
   const installAfter = { pulled, listOpen: Boolean(document.querySelector('[role="listbox"]')), selected: document.querySelector<HTMLElement>('#make-model')!.textContent }
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-  document.querySelector<HTMLElement>('#make-model')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  ;(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
   await waitFor(() => !document.querySelector('[role="listbox"]'))
+  const dropdownEscape = closes === 0
   const install = { ...installBefore, ...installAfter }
   const dialogRect = document.querySelector<HTMLElement>('[role="dialog"]')!.getBoundingClientRect()
   const modalCenterError = Math.abs(dialogRect.left + dialogRect.width / 2 - window.innerWidth / 2)
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await new Promise((resolve) => setTimeout(resolve, 50))
-  const afterEscape = Boolean(document.querySelector('[role="dialog"]')) && !closed
+  const afterEscape = closes === 1
   document.querySelector<HTMLElement>('.fixed.inset-0.z-overlay')?.click()
   await new Promise((resolve) => setTimeout(resolve, 50))
-  const afterBackdrop = Boolean(document.querySelector('[role="dialog"]')) && !closed
-  button('시작 화면으로').click(); await waitFor(() => back)
+  const afterBackdrop = closes === 2
+  ;[...footerElement.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent?.trim() === '닫기')?.click(); await waitFor(() => closes === 3)
+  const footerClose = !footerElement.textContent?.includes('시작 화면으로')
   makeRoot.unmount(); host.remove()
   const preparationHost = document.createElement('div'); document.body.appendChild(preparationHost)
   const preparationRoot = createRoot(preparationHost)
@@ -92,7 +93,7 @@ async function run() {
   const lyricsApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '', getLyricsEditor: async () => { reads += 1; return { text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] } }, parseLyrics: async (text: string) => ({ blocks: text ? [{ number: 1, original: text, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null }] : [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }) } as unknown as Api
   function PreparationFixture() {
     const [visible, setVisible] = useState(true)
-    return <><button type="button" onClick={() => setVisible(true)}>준비에서 돌아가기</button><MakeModal api={lyricsApi} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }]} modelPull={{ jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }} visible={visible} mandatory pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onBack={() => {}} onPrepare={() => setVisible(false)} onFinished={() => {}} /></>
+    return <><button type="button" onClick={() => setVisible(true)}>준비에서 돌아가기</button><MakeModal api={lyricsApi} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', license: '', size: 1, installed: true, supported: true }]} modelPull={{ jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }} visible={visible} first pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onPrepare={() => setVisible(false)} onFinished={() => {}} /></>
   }
   preparationRoot.render(<PreparationFixture />)
   await waitFor(() => Boolean([...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === '다음')))
@@ -131,7 +132,7 @@ async function run() {
   window.removeEventListener('keydown', observeKey); keyRoot.unmount(); keyHost.remove()
   const tasteBreak = await breakTasteSource()
   const strictJobs = await strictModeJobs()
-  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, afterEscape, afterBackdrop, back, keptLyrics, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
+  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, dropdownEscape, afterEscape, afterBackdrop, footerClose, keptLyrics, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
 }
 
 async function breakTasteSource() {
