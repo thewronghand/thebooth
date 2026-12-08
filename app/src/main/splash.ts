@@ -5,7 +5,7 @@ const MIC = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"
 
 const TAGLINE = '난이제TJ가내가원하는노래를넣어주길기다리지않겠어왜냐면내길은내힘으로찾아가는거니까'
 
-const LYRICS = ['Sing it like you mean it', 'The night is ours']
+const LYRICS = ["Never gonna give you up", "Never gonna let you down"]
 
 function lyricLine(text: string, index: number): string {
   return `<div class="line l${index}">${text}<span>${text}</span></div>`
