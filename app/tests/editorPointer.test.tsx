@@ -153,12 +153,11 @@ describe('타임라인 포인터', () => {
   it('도구 막대는 위아래 여백을 두고, 아이콘 버튼마다 이름과 기능 설명을 툴팁으로 보인다', async () => {
     await mount()
     const tool = (label: string) => element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === label)
-    expect(['확대', '축소', '블록에 맞춤', '곡 전체', '균등 분배'].map((label) => [tool(label).props.description, tool(label).props.disabled ?? false])).toEqual([
+    expect(['확대', '축소', '블록에 맞춤', '곡 전체'].map((label) => [tool(label).props.description, tool(label).props.disabled ?? false])).toEqual([
       ['아래 상세 타임라인을 두 배로 확대합니다.', false],
       ['상세 타임라인을 두 배 넓은 구간으로 봅니다.', false],
       ['선택한 블록이 꽉 차게 상세 타임라인을 확대합니다.', false],
-      ['상세 타임라인에 곡 처음부터 끝까지 보이게 합니다.', false],
-      ['선택한 블록의 음절들을 같은 길이로 나눕니다.', false]
+      ['상세 타임라인에 곡 처음부터 끝까지 보이게 합니다.', false]
     ])
     expect(labelled('타임라인').props.className).toContain('py-2')
     const placeholder = TimelinePlaceholder({ wave: 'loading', fill: false, compact: 'normal' })
@@ -166,6 +165,34 @@ describe('타임라인 포인터', () => {
     const placeholderTool = findElement(placeholder, (entry) => entry.type === IconAction && entry.props.label === '곡 전체')
     expect(placeholderTool?.props.disabled).toBe(true)
     expect(placeholderTool?.props.reason).toBe('상세 타임라인에 곡 처음부터 끝까지 보이게 합니다. 파형이 준비되면 쓸 수 있습니다.')
+    expect(findElement(placeholder, (entry) => entry.type === IconAction && entry.props.label === '균등 분배')).toBeUndefined()
+  })
+  it('균등 분배는 도구 막대가 아니라 선택한 블록의 음절 줄에, 블록의 마지막 음절 바로 옆에 떠 있다', async () => {
+    blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }, { text: '다', start: 2.5, end: 3 }] }]
+    await mount()
+    const toolbar = element(harness!.tree, (entry) => entry.type === 'div' && findElement(entry.props.children as ReactNode, (child) => child.type === 'strong' && child.props.children === '타임라인') !== undefined && String(entry.props.className).includes('items-center'))
+    expect(findElement(toolbar.props.children as ReactNode, (entry) => entry.type === IconAction && String(entry.props.label).startsWith('균등 분배'))).toBeUndefined()
+    const floating = () => element(harness!.tree, (entry) => entry.props['data-floating-tool'] === 'distribute')
+    const width = 800
+    expect(floating().props['data-floating-place']).toBe('beside')
+    expect((floating().props.style as { left: number }).left).toBe(3 / 10 * width + 10)
+    fire(labelled('1번째 글자 가 0:01.50부터 0:02.00까지'), 'onPointerDown', pointer(20, 0, { setPointerCapture: vi.fn() }))
+    fire(labelled('1번째 글자 가 0:01.50부터 0:02.00까지'), 'onPointerUp', pointer(20, 0, { setPointerCapture: vi.fn() }))
+    await harness!.flush()
+    expect(labelled('1번째 글자 가 0:01.50부터 0:02.00까지').props['aria-pressed']).toBe(true)
+    expect((floating().props.style as { left: number }).left).toBe(3 / 10 * width + 10)
+    expect(element(floating().props.children as ReactNode, (entry) => entry.type === IconAction).props).toMatchObject({ label: '균등 분배', compact: true, disabled: true })
+  })
+  it('블록 음절이 보는 구간을 다 덮어 옆자리가 없으면 균등 분배는 아무것도 덮지 않게 음절 줄 아래 오른쪽 끝으로 간다', async () => {
+    blocks = [{ ...row, show: 0, hide: 10, chars: [{ text: '가', start: 0, end: 5 }, { text: '나', start: 5, end: 10 }] }]
+    await mount()
+    const floating = element(harness!.tree, (entry) => entry.props['data-floating-tool'] === 'distribute')
+    expect(floating.props['data-floating-place']).toBe('below')
+    expect(floating.props.style).toBeUndefined()
+    expect(String(floating.props.className)).toContain('ml-auto')
+    expect(String(floating.props.className)).not.toContain('absolute')
+    const laneWrapper = element(harness!.tree, (entry) => entry.type === 'div' && findElement(entry.props.children as ReactNode, (child) => child.props['aria-label'] === '선택 블록 글자 경계') !== undefined && String(entry.props.className).includes('shrink-0'))
+    expect(findElement(laneWrapper.props.children as ReactNode, (entry) => entry.props['data-floating-tool'] === 'distribute')).toBeUndefined()
   })
   it('균등 분배를 못 쓰면 기능 설명과 이유를 함께 알린다', async () => {
     blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 2.5 }] }]
@@ -181,6 +208,8 @@ describe('타임라인 포인터', () => {
     await harness!.flush()
     expect(onChange).not.toHaveBeenCalled()
     expect(findElement(harness!.tree, (entry) => entry.props.children === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeDefined()
+    const toolbar = element(harness!.tree, (entry) => entry.type === 'div' && findElement(entry.props.children as ReactNode, (child) => child.type === 'strong' && child.props.children === '타임라인') !== undefined && String(entry.props.className).includes('items-center'))
+    expect(findElement(toolbar.props.children as ReactNode, (entry) => entry.props.children === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeUndefined()
   })
   it('Shift+클릭으로 블록을 묶어 함께 옮긴다', async () => {
     const second: TimingBlock = { ...row, index: 1, key: 'b', text: '둘째 줄', show: 4, hide: 7, chars: [{ text: '다', start: 5, end: 6 }] }
