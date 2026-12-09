@@ -133,7 +133,7 @@
 - 임시 타이밍 줄이 있으면 확인 대화상자 「임시 타이밍 내보내기」. 저장 폴더에 쓸 수 없으면 「저장 폴더에 쓸 수 없어 내보내지 않았어요. 아래 [폴더 선택]으로 다른 폴더를 골라 주세요.」
 - 진행·완료: 진행 막대, 「취소해도 완성된 파일은 남습니다.」, 「취소」, 끝나면 「만들어진 파일」(취소·실패 시 「완성되어 남은 파일」)과 「저장 폴더: …」, 버튼 「새로 내보내기」.
 - 코드: `features/songs/ExportModal.tsx`, `features/songs/ExportForm.tsx`, `features/songs/songLogic.ts`
-- 캡처: `11-export-format`, `11-export-settings`(한 화면으로 바뀌기 전 캡처)
+- 캡처: `11-export-settings`
 
 ### 확인 대화상자와 선택 대화상자
 
@@ -320,8 +320,7 @@
 | 10a-inspector-lyrics-tab | 인스펙터 「가사」 탭 |
 | 10-lyrics-editor | 가사 편집 모달 |
 | 10b-inspector-screen-tab | 인스펙터 「화면」 탭 |
-| 11-export-format | 내보내기 모달 형식 단계 |
-| 11-export-settings | 내보내기 모달 설정 단계 |
+| 11-export-settings | 내보내기 모달(한 화면) |
 | 12-separator-before / 12-separator-after | 인스펙터 폭 조절·타임라인 높이 조절 경계를 끌기 전후 |
 
 `texts.json`의 영역 키는 편집기 단계에서 header(헤더)·monitor(모니터)·controls(재생 컨트롤)·mixer(믹서)·inspector(인스펙터)·timeline(타임라인), 모달 단계에서 dialog(모달 본문)다.
