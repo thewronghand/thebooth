@@ -54,13 +54,23 @@ describe('내보내기 영상 설정', () => {
     expect(html).not.toContain('박스 60%')
   })
 
+  it('키 태그는 남녀 전환·키·총 반음을 작은 뱃지로 보이고 안내 문구는 두지 않는다', () => {
+    const form = { ...initialExport(null), variants: [{ key: 0, gender: null }, { key: 4, gender: 'm2f' as const }, { key: -2, gender: null }, { key: 0, gender: 'f2m' as const }] }
+    const html = renderToStaticMarkup(<ExportForm song={song} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={form} onChange={() => {}} />)
+    const tags = [...html.matchAll(/<li>(.*?)<\/li>/g)].map((match) => match[1].replace(/<button\b.*?<\/button>/g, '').replace(/<[^>]+>/g, '|').split('|').filter(Boolean))
+    expect(tags).toEqual([['원키'], ['남→여', '+4', '총 +9'], ['-2'], ['여→남', '총 -5']])
+    expect(html).not.toContain('최종 +9반음')
+    expect(html).not.toContain('첫 번째 키는')
+    expect(html).not.toContain('파일 이름은 자동으로')
+  })
+
   it('남녀 전환의 조합 상자와 가이드 슬라이더에 이름과 단위를 연결한다', () => {
     const withGuide: Song = { ...song, export_defaults: { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6.5, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
     const html = renderToStaticMarkup(<ExportForm song={withGuide} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(withGuide.export_defaults)} onChange={() => {}} />)
     const gender = html.match(/<button\b[^>]*id="export-gender"[^>]*>/)?.[0]
     expect(gender).toContain('role="combobox"')
     expect(gender).toContain('aria-label="남녀 전환"')
-    expect(html).toMatch(/<div class="[^"]*\bw-40\b[^"]*"><button\b[^>]*id="export-gender"/)
+    expect(html).toMatch(/<div class="[^"]*\bw-36\b[^"]*"><button\b[^>]*id="export-gender"/)
     expect(html).not.toContain('for="export-gender"')
     expect(html).toMatch(/<label\b[^>]*for="guide-level"[^>]*>음량<\/label>/)
     const slider = html.match(/<input\b[^>]*id="guide-level"[^>]*>/)?.[0]
@@ -70,8 +80,8 @@ describe('내보내기 영상 설정', () => {
     expect(slider).toContain('step="0.5"')
     expect(slider).toContain('aria-valuetext="-6.5 dB"')
     expect(slider).toContain('ui-slider')
-    expect(slider).toMatch(/class="[^"]*\bw-32\b/)
-    expect(slider).not.toContain('width:8rem')
+    expect(slider).toMatch(/class="[^"]*\bw-28\b/)
+    expect(slider).not.toContain('width:7rem')
   })
 
 })

@@ -36,7 +36,9 @@ describe('곡 보관함 표시와 내보내기', () => {
   it('지난 내보내기 설정을 복사해 요청 본문으로 만든다', () => {
     const defaults: ExportSettings = { formats: ['mp3', 'mp4'], variants: [{ key: 2, gender: 'f2m' }], guide: true, guide_level_db: -8, mr_method: 'subtract', save_vocals: true, output_dir: '/tmp/out', resolution: '1920x1080', box: false, box_opacity: 70 }
     const form = initialExport(defaults)
-    expect(exportRequest(form)).toEqual(defaults)
+    expect(exportRequest(form)).toEqual({ ...defaults, file_name: null })
+    expect(exportRequest({ ...form, file_name: '  연습 버전 ' }).file_name).toBe('연습 버전')
+    expect(exportRequest({ ...form, file_name: '   ' }).file_name).toBeNull()
     form.variants[0].key = 1
     expect(defaults.variants[0].key).toBe(2)
     expect(initialExport(null)).toMatchObject({ formats: ['mp3'], variants: [{ key: 0, gender: null }], output_dir: '' })

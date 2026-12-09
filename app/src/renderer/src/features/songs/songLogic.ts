@@ -29,6 +29,18 @@ export function totalSemitones(variant: Variant): number {
   return variant.key + (variant.gender === 'm2f' ? 5 : variant.gender === 'f2m' ? -5 : 0)
 }
 
+export function signedSemitones(value: number): string {
+  return value > 0 ? `+${value}` : `${value}`
+}
+
+export function genderName(gender: Gender): string | null {
+  return gender === 'm2f' ? '남→여' : gender === 'f2m' ? '여→남' : null
+}
+
+export function toggleFormat(formats: ExportSettings['formats'], format: 'mp3' | 'mp4', on: boolean): ExportSettings['formats'] {
+  return (['mp3', 'mp4'] as const).filter((item) => item === format ? on : formats.includes(item))
+}
+
 export function variantLabel(variant: Variant): string {
   const signed = (value: number) => value > 0 ? `+${value}` : `${value}`
   const base = variant.gender === 'm2f' ? '남→여 +5' : variant.gender === 'f2m' ? '여→남 -5' : ''
@@ -54,7 +66,7 @@ export function initialExport(defaults: ExportDefaults | null): ExportSettings {
 
 export function exportRequest(form: ExportSettings): ExportSettings {
   const { box, background, ...other } = form
-  return { ...other, ...(box == null ? {} : { box }), ...(background == null ? {} : { background }), formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })) }
+  return { ...other, ...(box == null ? {} : { box }), ...(background == null ? {} : { background }), formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })), file_name: form.file_name?.trim() || null }
 }
 
 export function selectedBackground(form: ExportSettings, song: Song): VideoBackground {

@@ -32,10 +32,11 @@ describe('믹서 값과 내보내기 기본값', () => {
     expect(initialExport({ guide: false, variants: null }).variants).toEqual([{ key: 0, gender: null }])
   })
 
-  it('내보내기 설정에 첫 키 안내와 MR 방식 설명을 보인다', () => {
+  it('내보내기 설정에 MR 방식 설명을 보이고 첫 키 안내 문구는 두지 않는다', () => {
     const form = { ...initialExport(null), output_dir: '/tmp' }
     const html = renderToStaticMarkup(<ExportForm song={song} models={[]} busy={false} onPrepare={() => {}} onExport={() => {}} value={form} onChange={() => {}} />)
-    expect(html).toContain('첫 번째 키는 편집기 믹서의 키예요.')
+    expect(html).not.toContain('첫 번째 키는 편집기 믹서의 키예요.')
+    expect(html).not.toContain('<details')
     expect(html).toContain('분리 모델이 만든 반주를 그대로 MR로 써요.')
     const subtract = renderToStaticMarkup(<ExportForm song={song} models={[]} busy={false} onPrepare={() => {}} onExport={() => {}} value={{ ...form, mr_method: 'subtract' }} onChange={() => {}} />)
     expect(subtract).toContain('원곡에서 분리한 보컬을 빼요.')

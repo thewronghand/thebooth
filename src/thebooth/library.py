@@ -173,6 +173,8 @@ class ExportSettings(StrictModel):
     mr_method: Literal["stems", "subtract"] = "stems"
     save_vocals: bool = False
     output_dir: Path = Field(strict=False)
+    # 내보낼 파일 이름의 앞부분(뒤에 키 이름이 붙는다). 비우면 곡 제목을 쓴다
+    file_name: str | None = Field(default=None, max_length=200)
     resolution: Resolution = "1280x720"
     background: video_options.Background | None = None
     box: bool | None = None
@@ -188,6 +190,13 @@ class ExportSettings(StrictModel):
         if not value.is_absolute():
             raise ValueError("저장 폴더는 절대 경로여야 합니다.")
         return value
+
+    @field_validator("file_name")
+    @classmethod
+    def blank_file_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
 
     @model_validator(mode="after")
     def unique_items(self) -> ExportSettings:
@@ -2177,7 +2186,8 @@ class Library:
                 if aligned is None:
                     raise ValueError("가사 정렬 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
                 timing_overrides, _ = self._subtitle_overrides(song_id, units, aligned)
-            saved_options = options
+            # 파일 이름은 그때그때 곡 제목에서 다시 채우므로 기본값에 남기지 않는다
+            saved_options = options.model_copy(update={"file_name": None})
             if (
                 guide_revision is not None
                 and self._guide_revisions.get(song_id, 0) != guide_revision
@@ -2195,7 +2205,7 @@ class Library:
                 if "variants" in kept:
                     # 믹서는 첫 항목만 바꾼다 — 내보낸 나머지 키는 남긴다
                     kept["variants"] = with_mixer_key(options.variants, kept["variants"][0])
-                saved_options = options.model_copy(update=kept)
+                saved_options = saved_options.model_copy(update=kept)
             if not song.has_lyrics or state["alignment"] != "ready":
                 previous_lyrics = (
                     song.export_defaults.lyrics
@@ -2241,7 +2251,9 @@ class Library:
                 reporter.message(
                     f"{index + 1}/{len(options.variants)} · {label} · 오디오 만드는 중"
                 )
-                targets = available_paths(options.output_dir, song.title, variant)
+                targets = available_paths(
+                    options.output_dir, options.file_name or song.title, variant
+                )
                 item: dict[str, Any] = {
                     "key": variant.key,
                     "gender": variant.gender,

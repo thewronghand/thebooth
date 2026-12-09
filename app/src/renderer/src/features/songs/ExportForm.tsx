@@ -1,25 +1,62 @@
-import { Badge, Button, Checkbox, Radio, Select, Slider, type SelectOption } from '@thewrong/ui'
-import { useState, type Dispatch, type SetStateAction } from 'react'
+import { Badge, Button, Checkbox, Input, Radio, Select, Slider, type SelectOption } from '@thewrong/ui'
+import { Plus } from 'lucide-react'
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
+import { Spinner } from '@/components/Spinner'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import type { WriteHelp } from '@/lib/folderCheck'
-import type { ExportSettings, Gender, Model, Song } from '@/lib/api'
+import type { Api, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
 import { IconAction } from './IconAction'
-import { MR_METHODS, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, mp4Problem, removeVariant, selectedBackground, totalSemitones, variantLabel } from './songLogic'
+import { MR_METHODS, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, genderName, mp4Problem, removeVariant, selectedBackground, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
+import { useGuidePreview, type GuidePreviewSettings } from './useGuidePreview'
 import { bridge } from '@/lib/bridge'
 
 const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50'
+const heading = 'text-sm font-semibold'
 // 외부 제약: @thewrong/ui Select는 빈 값을 '선택 안 함'으로 다룬다.
 const GENDER_OPTIONS: SelectOption[] = [
-  { value: 'none', label: '전환 없음' }, { value: 'm2f', label: '남→여 +5' }, { value: 'f2m', label: '여→남 -5' }
+  { value: 'none', label: '전환 없음' }, { value: 'm2f', label: '남→여 (+5)' }, { value: 'f2m', label: '여→남 (-5)' }
 ]
+const NO_VARIANT: Variant = { key: 0, gender: null }
 
-export function ExportForm({ song, models, busy, exportBlocked = false, onPrepare, onExport, value: form, onChange: setForm, actionsTarget, checkFolder }: { song: Song; models: Model[] | null; busy: boolean; exportBlocked?: boolean; onPrepare: () => void; onExport: (form: ExportSettings) => void; value: ExportSettings; onChange: Dispatch<SetStateAction<ExportSettings>>; actionsTarget?: HTMLElement | null; checkFolder?: (path: string) => Promise<WriteHelp | null> }) {
+function FormatOption({ checked, disabled, onChange, children }: { checked: boolean; disabled: boolean; onChange: (checked: boolean) => void; children: ReactNode }) {
+  return <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary-subtle has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />{children}</label>
+}
+
+function VariantTag({ variant, onRemove }: { variant: Variant; onRemove: () => void }) {
+  const gender = genderName(variant.gender)
+  return <Badge variant="weak" color="primary" className="gap-1">
+    {gender && <Badge size="xsmall" variant="weak" color="neutral">{gender}</Badge>}
+    {variant.key !== 0 && <Badge size="xsmall" variant="weak" color="neutral">{signedSemitones(variant.key)}</Badge>}
+    {!gender && variant.key === 0 && '원키'}
+    {gender && <Badge size="xsmall" variant="fill" color="primary">총 {signedSemitones(totalSemitones(variant))}</Badge>}
+    <IconAction label={`${variantLabel(variant)} 삭제`} icon="close" compact onClick={onRemove} />
+  </Badge>
+}
+
+interface Props {
+  song: Song
+  models: Model[] | null
+  busy: boolean
+  exportBlocked?: boolean
+  onPrepare: () => void
+  onExport: (form: ExportSettings) => void
+  value: ExportSettings
+  onChange: Dispatch<SetStateAction<ExportSettings>>
+  actionsTarget?: HTMLElement | null
+  checkFolder?: (path: string) => Promise<WriteHelp | null>
+  api?: Api
+  previewStart?: number
+  onBeforePreview?: () => void
+}
+
+export function ExportForm({ song, models, busy, exportBlocked = false, onPrepare, onExport, value: form, onChange: setForm, actionsTarget, checkFolder, api, previewStart = 0, onBeforePreview }: Props) {
   const [key, setKey] = useState(0)
   const [gender, setGender] = useState<Gender>(null)
   const [error, setError] = useState<string | null>(null)
   const [writeHelp, setWriteHelp] = useState<WriteHelp | null>(null)
+  const preview = useGuidePreview(api, song.id, previewStart, () => onBeforePreview?.())
   const lyricsReady = song.has_lyrics && song.status.alignment === 'ready'
   const reason = mp4Problem(song, models, lyricsReady && form.lyrics !== false)
   const normalizedForm = !song.source?.video && form.background === 'source' ? { ...form, background: null } : form
@@ -30,6 +67,11 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const selected = selectedBackground(normalizedForm, song)
   const backgroundLabel = selected === 'source' ? '원본 영상' : selected === 'image' ? '배경 이미지' : '단색'
   const boxLabel = boxEnabled(form, selected !== 'solid') ? `박스 ${form.box_opacity}%` : '박스 없음'
+  const total = totalSemitones({ key, gender })
+  const first = form.variants[0] ?? NO_VARIANT
+  const fileSuffix = form.variants.length ? ` - ${variantLabel(first)}${form.variants.length > 1 ? ` 외 ${form.variants.length - 1}개` : ''}` : undefined
+  const guideReady = song.status.notes === 'ready' && song.note_count !== 0
+  const previewSettings = (patch: Partial<GuidePreviewSettings> = {}): GuidePreviewSettings => ({ variant: first, mr_method: form.mr_method, guide_db: form.guide_level_db, ...patch })
   async function chooseFolder(): Promise<void> {
     try {
       const folder = await bridge().openFolder()
@@ -44,28 +86,50 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
     setForm((previous) => ({ ...previous, variants: next.variants }))
     setError(next.error)
   }
-  const exportButton = <Button type="button" disabled={busy || exportBlocked || Boolean(problem)} onClick={() => onExport(exportRequest(effectiveForm))}>내보내기</Button>
-  return <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+  function setGuideLevel(db: number): void {
+    setForm((previous) => ({ ...previous, guide_level_db: db }))
+    preview.retune(previewSettings({ guide_db: db }))
+  }
+  function setGuide(on: boolean): void {
+    setForm((previous) => ({ ...previous, guide: on }))
+    if (!on) preview.stop()
+  }
+  function setMethod(method: ExportSettings['mr_method']): void {
+    setForm((previous) => ({ ...previous, mr_method: method }))
+    preview.retune(previewSettings({ mr_method: method }))
+  }
+  const exportButton = <Button type="button" disabled={busy || exportBlocked || Boolean(problem)} onClick={() => { preview.stop(); onExport(exportRequest(effectiveForm)) }}>내보내기</Button>
+  return <section className="space-y-5">
     <fieldset disabled={busy || !made} className="space-y-5 disabled:opacity-60">
-      {mp4Selected && <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="출력 형식">
+          <FormatOption checked={mp4Selected} disabled={!mp4Selected && Boolean(reason)} onChange={(on) => setForm((previous) => ({ ...previous, formats: toggleFormat(previous.formats, 'mp4', on) }))}>영상 (MP4)</FormatOption>
+          <FormatOption checked={form.formats.includes('mp3')} disabled={false} onChange={(on) => setForm((previous) => ({ ...previous, formats: toggleFormat(previous.formats, 'mp3', on) }))}>음성 (MP3)</FormatOption>
+        </div>
+        {reason && <p className="text-xs text-slate-500">{reason.message} {reason.settings && <Button type="button" appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
+      </div>
+      <fieldset disabled={!mp4Selected} aria-label="영상 설정" className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-sm disabled:opacity-50">
         {lyricsReady ? <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.lyrics !== false} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label> : <p>{song.has_lyrics ? "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다." : "가사는 편집기 '가사' 탭에서 넣을 수 있습니다."}</p>}
         <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{lyricsReady && form.lyrics !== false && <> · {boxLabel}{form.ruby && song.has_ruby && ' · 루비'}{form.countdown && ' · 카운트다운'}</>}{form.title_card && ' · 곡 정보 카드'}</p>
         <p className="text-slate-600">편집기 '화면' 탭에서 바꿀 수 있습니다.</p>
-      </div>}
-      {mp4Selected && <label className="flex items-center gap-2 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.formats.includes('mp3')} onChange={(event) => setForm((previous) => ({ ...previous, formats: event.target.checked ? ['mp3', 'mp4'] : ['mp4'] }))} />같은 키로 MP3도 함께 만들기</label>}
-      <div className="space-y-3"><h3 className="text-sm font-semibold">키 목록</h3><div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 낮추기" disabled={key <= -12} onClick={() => setKey((value) => value - 1)}>-</Button><output aria-label="키 단계" className="w-8 text-center text-sm">{key > 0 ? `+${key}` : key}</output><Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 높이기" disabled={key >= 12} onClick={() => setKey((value) => value + 1)}>+</Button>
-        <Select id="export-gender" aria-label="남녀 전환" variant="box" selectSize="small" containerProps={{ className: 'w-40' }} value={gender ?? 'none'} disabled={busy || !made} options={GENDER_OPTIONS} onChange={(value) => setGender(genderFromValue(value === 'none' ? '' : value))} />
-        <span className="text-sm text-slate-600">최종 {totalSemitones({ key, gender }) > 0 ? '+' : ''}{totalSemitones({ key, gender })}반음</span>
-        <Button type="button" size="small" variant="secondary" appearance="outlined" onClick={add}>키 추가</Button>
-      </div><p className="text-xs text-slate-500">첫 번째 키는 편집기 믹서의 키예요.</p><ul className="flex flex-wrap gap-2">{form.variants.map((variant) => <li key={`${variant.gender}:${variant.key}`}><Badge variant="weak" color="primary" className="gap-2">{variantLabel(variant)} · 최종 {totalSemitones(variant) > 0 ? '+' : ''}{totalSemitones(variant)}반음 <IconAction label={`${variantLabel(variant)} 삭제`} icon="close" compact onClick={() => setForm((previous) => ({ ...previous, variants: removeVariant(previous.variants, variant) }))} /></Badge></li>)}</ul></div>
-      <div className="space-y-3 rounded-xl bg-slate-50 p-4"><label className="flex items-center gap-2 text-sm font-semibold"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.guide} onChange={(event) => setForm((previous) => ({ ...previous, guide: event.target.checked }))} />멜로디 가이드</label>
-        {form.guide && <div className="flex flex-wrap items-center gap-3"><label htmlFor="guide-level" className="text-sm">음량</label><Slider id="guide-level" min={-30} max={6} step={0.5} value={form.guide_level_db} onValueChange={(value) => setForm((previous) => ({ ...previous, guide_level_db: value }))} formatValue={(value) => `${value} dB`} className="w-32" /><input className={`${control} w-20`} aria-label="가이드 음량 숫자" type="number" min={-30} max={6} step={0.5} value={form.guide_level_db} onChange={(event) => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) setForm((previous) => ({ ...previous, guide_level_db: Math.max(-30, Math.min(6, value)) })) }} /><span className="text-sm">dB</span></div>}</div>
-      <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer text-sm font-semibold">고급</summary><div className="mt-4 space-y-3 text-sm"><fieldset><legend>MR 방식</legend><Radio.Group className="mt-2 flex flex-wrap gap-4"><Radio.Item name="mr-method" value="stems" checked={form.mr_method === 'stems'} onChange={() => setForm((previous) => ({ ...previous, mr_method: 'stems' }))}>{MR_METHODS.stems.label}</Radio.Item><Radio.Item name="mr-method" value="subtract" checked={form.mr_method === 'subtract'} onChange={() => setForm((previous) => ({ ...previous, mr_method: 'subtract' }))}>{MR_METHODS.subtract.label}</Radio.Item></Radio.Group><p className="mt-2 text-xs text-slate-500">{MR_METHODS[form.mr_method].hint}</p></fieldset><label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.save_vocals} onChange={(event) => setForm((previous) => ({ ...previous, save_vocals: event.target.checked }))} />분리한 보컬도 저장</label></div></details>
-      <div className="space-y-2"><div className="flex items-center gap-3"><span className="text-sm font-semibold">저장 폴더</span><Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void chooseFolder()}>폴더 선택</Button></div><p className="break-all text-xs text-slate-500">{form.output_dir || '저장 폴더를 선택해 주세요.'}</p>{writeHelp && <WriteHelpView help={writeHelp} />}</div>
+      </fieldset>
+      <div className="space-y-3"><h3 className={heading}>키 목록</h3><div className="flex items-center gap-2">
+        <Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 낮추기" disabled={key <= -12} onClick={() => setKey((value) => value - 1)}>-</Button><output aria-label="키 단계" className="w-8 text-center text-sm">{signedSemitones(key)}</output><Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 높이기" disabled={key >= 12} onClick={() => setKey((value) => value + 1)}>+</Button>
+        <Select id="export-gender" aria-label="남녀 전환" variant="box" selectSize="small" containerProps={{ className: 'w-36' }} value={gender ?? 'none'} disabled={busy || !made} options={GENDER_OPTIONS} onChange={(value) => setGender(genderFromValue(value === 'none' ? '' : value))} />
+        <span className="whitespace-nowrap text-sm text-slate-600">최종 {signedSemitones(total)}반음</span>
+        <Button type="button" size="small" variant="secondary" appearance="outlined" className="ml-auto" leadingIcon={<Plus size={14} aria-hidden="true" />} onClick={add}>키 추가</Button>
+      </div><ul className="flex flex-wrap gap-2">{form.variants.map((variant) => <li key={`${variant.gender}:${variant.key}`}><VariantTag variant={variant} onRemove={() => setForm((previous) => ({ ...previous, variants: removeVariant(previous.variants, variant) }))} /></li>)}</ul></div>
+      <div className="space-y-2 rounded-xl bg-slate-50 px-4 py-3"><div className="flex items-center gap-3"><label className="flex items-center gap-2 text-sm font-semibold"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.guide} onChange={(event) => setGuide(event.target.checked)} />멜로디 가이드</label>
+        <fieldset disabled={!form.guide} className="ml-auto flex items-center gap-2 disabled:opacity-50"><label htmlFor="guide-level" className="text-sm">음량</label><Slider id="guide-level" min={-30} max={6} step={0.5} value={form.guide_level_db} onValueChange={setGuideLevel} formatValue={(value) => `${value} dB`} className="w-28" /><input className={`${control} w-20`} aria-label="가이드 음량 숫자" type="number" min={-30} max={6} step={0.5} value={form.guide_level_db} onChange={(event) => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) setGuideLevel(Math.max(-30, Math.min(6, value))) }} /><span className="text-sm">dB</span>
+          {api && (preview.state === 'idle' ? <IconAction label="가이드 음량 미리듣기" description="편집기 재생 위치부터 20초, 첫 번째 키로 들려줘요." icon="play" disabled={!guideReady} reason={guideReady ? null : '가이드에 사용할 음표가 없습니다.'} onClick={() => preview.play(previewSettings())} /> : <>{preview.state === 'loading' && <Spinner />}<IconAction label="미리듣기 멈춤" icon="stop" onClick={preview.stop} /></>)}
+        </fieldset></div>
+        {preview.error && <p className="text-sm text-rose-700" role="alert">{preview.error}</p>}
+      </div>
+      <fieldset className="space-y-2"><legend className={`${heading} mb-2`}>MR 방식</legend><Radio.Group className="space-y-2">{(['stems', 'subtract'] as const).map((method) => <Radio.Item key={method} name="mr-method" value={method} checked={form.mr_method === method} onChange={() => setMethod(method)} className="w-full"><span className="flex flex-col gap-0.5 whitespace-normal py-0.5"><span className="text-sm font-medium">{MR_METHODS[method].label}</span><span className="text-xs text-slate-500">{MR_METHODS[method].hint}</span></span></Radio.Item>)}</Radio.Group>
+        <label className="flex items-center gap-2 pt-1 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.save_vocals} onChange={(event) => setForm((previous) => ({ ...previous, save_vocals: event.target.checked }))} />분리한 보컬도 저장</label></fieldset>
+      <div className="space-y-2"><label htmlFor="export-file-name" className={`${heading} block`}>파일 이름</label><Input id="export-file-name" variant="box" inputSize="small" value={form.file_name ?? ''} placeholder={song.title} suffix={fileSuffix} onChange={(event) => { const next = event.target.value; setForm((previous) => ({ ...previous, file_name: next })) }} /></div>
+      <div className="space-y-2"><div className="flex items-center gap-3"><span className={heading}>저장 폴더</span><Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void chooseFolder()}>폴더 선택</Button></div><p className="break-all text-xs text-slate-500">{form.output_dir || '저장 폴더를 선택해 주세요.'}</p>{writeHelp && <WriteHelpView help={writeHelp} />}</div>
     </fieldset>
-    {mp4Selected && reason && <p className="text-xs text-slate-500">{reason.message} {reason.settings && <Button type="button" appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
-    <p className="text-xs text-slate-500">파일 이름은 자동으로 정하며, 같은 이름이 있으면 번호를 붙입니다.</p>
     {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
     {problem && <p className="text-sm text-slate-600">{problem}</p>}
     {actionsTarget ? createPortal(exportButton, actionsTarget) : exportButton}

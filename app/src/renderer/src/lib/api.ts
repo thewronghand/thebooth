@@ -33,6 +33,7 @@ export interface ExportSettings {
   mr_method: 'stems' | 'subtract'
   save_vocals: boolean
   output_dir: string
+  file_name?: string | null
   resolution: '1280x720' | '1920x1080'
   background?: VideoBackground | null
   box?: boolean | null

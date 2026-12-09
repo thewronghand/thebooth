@@ -208,7 +208,7 @@ describe('내보내기 폴더', () => {
     bridge.getFolderSettings.mockResolvedValue({ ...unset, exportFolder: '/exports' })
     const props = { models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport: async () => true }
     const outputDir = () => {
-      click('다음', (findElement(harness!.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode)); return harness!.flush().then(() => findElement(harness!.tree, (item) => item.type === ExportForm)!.props.value as { output_dir: string })
+      return harness!.flush().then(() => findElement(harness!.tree, (item) => item.type === ExportForm)!.props.value as { output_dir: string })
     }
     harness = new HookHarness(() => ExportModal({ song, ...props })); await settle()
     expect((await outputDir()).output_dir).toBe('/exports')
@@ -223,7 +223,6 @@ describe('내보내기 폴더', () => {
     const exported = { ...song, export_defaults: { output_dir: '/before' } } as unknown as Song
     const props = { models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport, api: api as unknown as Api }
     harness = new HookHarness(() => ExportModal({ song: exported, ...props })); await settle()
-    click('다음', findElement(harness.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode); await settle()
     const form = () => findElement(harness!.tree, (item) => item.type === ExportForm)!
     api.probeFolder.mockRejectedValueOnce(blocked())
     ;(form().props.onExport as (value: unknown) => void)(form().props.value); await settle()
@@ -242,7 +241,6 @@ describe('내보내기 폴더', () => {
     const exported = { ...song, export_defaults: { output_dir: '/before' } } as unknown as Song
     const props = { models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport, api: api as unknown as Api }
     harness = new HookHarness(() => ExportModal({ song: exported, ...props })); await settle()
-    click('다음', findElement(harness.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode); await settle()
     const form = () => findElement(harness!.tree, (item) => item.type === ExportForm)!
     const submit = async () => { (form().props.onExport as (value: unknown) => void)(form().props.value); await settle() }
     api.probeFolder.mockRejectedValueOnce(blocked())
@@ -256,7 +254,6 @@ describe('내보내기 폴더', () => {
     bridge.probeFolder.mockClear()
     const footer = () => findElement(harness!.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode
     click('새로 내보내기', footer()); await settle()
-    click('다음', footer()); await settle()
     await submit()
     expect(bridge.probeFolder).not.toHaveBeenCalled()
     expect(onExport).toHaveBeenCalledTimes(2)
