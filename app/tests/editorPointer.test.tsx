@@ -4,7 +4,8 @@ import type { Api, TimingBlock } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
-import { Timeline, type EmptyTimeline } from '@/features/editor/Timeline'
+import { Timeline, TimelinePlaceholder, type EmptyTimeline } from '@/features/editor/Timeline'
+import { IconAction } from '@/features/songs/IconAction'
 
 const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '첫째 줄', show: 1, hide: 4, modified: true, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
 const api = { getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
@@ -15,6 +16,7 @@ let onChange: ReturnType<typeof vi.fn>
 let emptyState: EmptyTimeline = 'empty'
 let blocks: TimingBlock[] = [row]
 let busy = false
+let editable = true
 let resets = new Set<number>()
 let listeners = new Map<string, (event: object) => void>()
 function element(tree: ReactNode, predicate: (item: Element) => boolean): Element {
@@ -29,12 +31,13 @@ function pointer(x: number, y: number, target: { setPointerCapture: ReturnType<t
 }
 function fire(item: Element, event: string, value: object): void { (item.props[event] as (value: object) => void)(value) }
 async function mount(): Promise<void> {
-  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected: 0, selectionVersion: 0, editable: true, busy, emptyState, resetIndices: resets, drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected: 0, selectionVersion: 0, editable, busy, emptyState, resetIndices: resets, drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
   await harness.flush()
   const track = labelled('상세 타임라인')
   ;(track.props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ width: 100, left: 0 }), addEventListener: () => {}, removeEventListener: () => {} }
 }
 beforeEach(() => {
+  editable = true
   vi.useFakeTimers()
   listeners = new Map()
   vi.stubGlobal('window', { setTimeout, clearTimeout, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, addEventListener: (name: string, handler: (event: object) => void) => listeners.set(name, handler), removeEventListener: (name: string) => listeners.delete(name) })
@@ -135,14 +138,46 @@ describe('타임라인 포인터', () => {
     expect(moved.chars[0].start).toBeCloseTo(2.5); expect(moved.chars[1].end).toBeCloseTo(3.5)
     fire(item, 'onPointerUp', pointer(30, 0, target)); await harness!.flush()
     onChange.mockClear()
-    const even = element(harness!.tree, (entry) => entry.props.children === '균등 분배(음절 2개)')
+    const even = element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === '균등 분배(음절 2개)')
     ;(even.props.onClick as () => void)()
     expect((onChange.mock.calls.at(-1)![0] as TimingBlock).chars[0].end).toBeCloseTo(2)
+  })
+  it('저장 중에는 블록에서 ←/→를 눌러도 옮기지 않고, 창의 재생 단축키로도 넘기지 않는다', async () => {
+    editable = false
+    await mount()
+    const preventDefault = vi.fn()
+    fire(body(), 'onKeyDown', { key: 'ArrowRight', shiftKey: false, preventDefault })
+    expect(preventDefault).toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+  it('도구 막대는 위아래 여백을 두고, 아이콘 버튼마다 이름과 기능 설명을 툴팁으로 보인다', async () => {
+    await mount()
+    const tool = (label: string) => element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === label)
+    expect(['확대', '축소', '블록에 맞춤', '곡 전체', '균등 분배'].map((label) => [tool(label).props.description, tool(label).props.disabled ?? false])).toEqual([
+      ['아래 상세 타임라인을 두 배로 확대합니다.', false],
+      ['상세 타임라인을 두 배 넓은 구간으로 봅니다.', false],
+      ['선택한 블록이 꽉 차게 상세 타임라인을 확대합니다.', false],
+      ['상세 타임라인에 곡 처음부터 끝까지 보이게 합니다.', false],
+      ['선택한 블록의 음절들을 같은 길이로 나눕니다.', false]
+    ])
+    expect(labelled('타임라인').props.className).toContain('py-2')
+    const placeholder = TimelinePlaceholder({ wave: 'loading', fill: false, compact: 'normal' })
+    expect(findElement(placeholder, (entry) => entry.props['aria-label'] === '타임라인')?.props.className).toContain('py-2')
+    const placeholderTool = findElement(placeholder, (entry) => entry.type === IconAction && entry.props.label === '곡 전체')
+    expect(placeholderTool?.props.disabled).toBe(true)
+    expect(placeholderTool?.props.reason).toBe('상세 타임라인에 곡 처음부터 끝까지 보이게 합니다. 파형이 준비되면 쓸 수 있습니다.')
+  })
+  it('균등 분배를 못 쓰면 기능 설명과 이유를 함께 알린다', async () => {
+    blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 2.5 }] }]
+    await mount()
+    const even = element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === '균등 분배')
+    expect(even.props.disabled).toBe(true)
+    expect(even.props.reason).toBe('선택한 블록의 음절들을 같은 길이로 나눕니다. 음절이 두 개 이상인 블록만 나눌 수 있습니다.')
   })
   it('음절마다 20ms가 안 되면 균등 분배하지 않고 이유를 알린다', async () => {
     blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 1.51 }, { text: '나', start: 1.51, end: 1.53 }] }]
     await mount()
-    ;(element(harness!.tree, (entry) => entry.props.children === '균등 분배').props.onClick as () => void)()
+    ;(element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === '균등 분배').props.onClick as () => void)()
     await harness!.flush()
     expect(onChange).not.toHaveBeenCalled()
     expect(findElement(harness!.tree, (entry) => entry.props.children === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeDefined()

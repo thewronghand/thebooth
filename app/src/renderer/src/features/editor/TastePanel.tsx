@@ -1,4 +1,5 @@
-import { Button, Radio } from '@thewrong/ui'
+import { Button, Radio, Tooltip } from '@thewrong/ui'
+import { Pause, Play } from 'lucide-react'
 import { useCallback, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useJob } from '@/hooks/useJob'
@@ -342,8 +343,8 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
     <div className="space-y-1">
       <div className="flex items-center gap-2">
         {sourcePlaying
-          ? <Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 일시정지" onClick={() => sourceAudio.current?.pause()}>⏸</Button>
-          : <Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 재생" disabled={sourceFailed} aria-describedby={sourceFailed ? sourceNoteId : undefined} onClick={playSource}>▶</Button>}
+          ? <Tooltip content="원곡 일시정지"><Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 일시정지" onClick={() => sourceAudio.current?.pause()}><Pause size={16} aria-hidden="true" /></Button></Tooltip>
+          : <Tooltip content="원곡 재생"><Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 재생" disabled={sourceFailed} aria-describedby={sourceFailed ? sourceNoteId : undefined} onClick={playSource}><Play size={16} aria-hidden="true" /></Button></Tooltip>}
         <div className="min-w-32 flex-1">
           <div className="relative mx-2 h-1.5" aria-hidden="true">
             {bar && <div data-taste-window className="absolute inset-y-0 rounded-full bg-amber-400" style={{ left: `${bar.left}%`, width: `${bar.width}%` }} />}
@@ -363,8 +364,8 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
       {segment !== null && <p data-taste-range className="text-xs font-semibold text-slate-600">{`${formatTime(segment)}부터 ${Number(segmentEnd.toFixed(1))}초`}</p>}
       <div className="flex items-center gap-2">
         {player.phase.kind !== 'idle'
-          ? <Button size="small" variant="secondary" appearance="outlined" aria-label="맛보기 결과 일시정지" onClick={() => dispatch({ type: 'pause', position: enginePosition() })}>⏸</Button>
-          : <Button size="small" variant="secondary" appearance="outlined" aria-label="맛보기 결과 재생" disabled={!ready} onClick={() => dispatch({ type: 'play' })}>▶</Button>}
+          ? <Tooltip content="맛보기 결과 일시정지"><Button size="small" variant="secondary" appearance="outlined" aria-label="맛보기 결과 일시정지" onClick={() => dispatch({ type: 'pause', position: enginePosition() })}><Pause size={16} aria-hidden="true" /></Button></Tooltip>
+          : <Tooltip content="맛보기 결과 재생"><Button size="small" variant="secondary" appearance="outlined" aria-label="맛보기 결과 재생" disabled={!ready} onClick={() => dispatch({ type: 'play' })}><Play size={16} aria-hidden="true" /></Button></Tooltip>}
         <div className="min-w-32 flex-1"><SeekBar label="맛보기 결과 재생 위치" position={resultPosition} duration={segmentEnd} disabled={!ready} onBegin={beginResultSeek} onMove={setResultDrag} onEnd={endResultSeek} /></div>
         <span className="shrink-0 tabular-nums text-slate-600" aria-label="맛보기 결과 재생 시간">{formatTime(resultPosition)} / {formatTime(segmentEnd)}</span>
       </div>

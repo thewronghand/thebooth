@@ -1,4 +1,4 @@
-import { Button, Modal, Tabs } from '@thewrong/ui'
+import { Button, Modal, Tabs, Tooltip } from '@thewrong/ui'
 import { MousePointerClick, Upload } from 'lucide-react'
 import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useConfirm } from '@/components/useConfirm'
@@ -19,6 +19,7 @@ import { SubtitleFontCache } from './subtitleRenderer'
 import { Mixer } from './Mixer'
 import { useMixer } from './useMixer'
 import { SeekBar } from './SeekBar'
+import { PLAYBACK_KEYS_HINT, usePlaybackKeys, type PlaybackHandlers } from './playbackKeys'
 import type { LeaveDecision, LeaveGuardRegistration, LeaveReason, RegisterLeaveGuard } from './leaveGuards'
 import type { ProjectStatus } from './projectSave'
 import { EditorStatus } from './EditorStatus'
@@ -100,6 +101,7 @@ function shortHeightNow(): boolean {
 }
 
 const HISTORY_LIMIT = 200
+const EDITABLE_TEXT = 'rounded px-1 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]'
 const MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent)
 const undoKeys = MAC ? 'Meta+Z' : 'Control+Z'
 const redoKeys = MAC ? 'Meta+Shift+Z' : 'Control+Y Control+Shift+Z'
@@ -278,6 +280,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const emptyState = !song.has_lyrics ? 'no-lyrics' : song.status.alignment !== 'ready' ? 'needs-alignment' : timingStatus === 'ready' ? 'empty' : timingStatus
   const duration = activeWaveform?.duration ?? sourceDuration
   const { audio: mixerAudio, clock: mixerClock, mixer } = useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block, onSaved })
+  const playable = !(mixer.mode === 'mix' && (mixer.load !== 'ready' || mixer.reduction === null))
   const windowWidth = typeof window !== 'undefined' && typeof window.innerWidth === 'number' ? window.innerWidth : 1280
   const windowHeight = typeof window !== 'undefined' && typeof window.innerHeight === 'number' ? window.innerHeight : 800
   const inspectorLimit = inspectorMax(windowWidth)
@@ -563,7 +566,17 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       || opacityDraftNow.current !== String(currentScreen.boxOpacity)
     return Object.keys(draftsRef.current).length > 0 || (lyricsOpenNow.current && lyricsUnsaved(lyricsDraftNow.current, song.has_lyrics)) || typing
   }
+  const playback: PlaybackHandlers = {
+    playable,
+    duration,
+    now: () => mixerClock.current.currentTime,
+    toggle: () => { if (playing) { setRepeating(false); mixer.pause() } else void mixer.playAll() },
+    beginSeek: () => mixer.beginScrub(),
+    moveSeek: (time) => { mixer.scrubTo(time); setReveal((value) => value + 1) },
+    endSeek: (time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }
+  }
   const latest = useLatestRef({
+    playback,
     position,
     duration,
     playing,
@@ -591,13 +604,14 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     })
     if (unregister) signal.addEventListener('abort', unregister)
   }, [registerTasteBridge, latest])
-  const historyEnabled = visible && !lyricsOpen && !makeOpen && !exportOpen
+  const keysEnabled = visible && !lyricsOpen && !makeOpen && !exportOpen
   useAbortableEffect((signal) => {
-    if (!historyEnabled) return
+    if (!keysEnabled) return
     const keydown = (event: KeyboardEvent) => latest.current.historyKeydown(event)
     window.addEventListener('keydown', keydown)
     signal.addEventListener('abort', () => window.removeEventListener('keydown', keydown))
-  }, [historyEnabled, latest])
+  }, [keysEnabled, latest])
+  usePlaybackKeys(keysEnabled, latest)
   async function openLog(): Promise<void> {
     if (!song.last_alignment_log) return
     try { await bridge().showAlignmentLog(song.last_alignment_log); setLogError(null) }
@@ -641,18 +655,20 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     {dialog}
     <header ref={headerRef} className="shrink-0 border-b border-slate-200 bg-white px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
-      <IconAction label="시작 화면" icon="back" disabled={pending || Boolean(sourceEntry?.pending)} onClick={() => void back()} />{titleEditing ? <input aria-label="곡 제목" autoFocus className="w-48 rounded border border-slate-300 px-2 py-1" value={title} onChange={(event) => { setTitle(event.target.value); setTitleError(null) }} onBlur={() => void trackWrite(saveTitle())} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { titleCancelled.current = true; setTitle(song.title); setTitleEditing(false); setTitleError(null) } }} /> : <button type="button" aria-label={`곡 제목: ${song.title}, 수정`} className="max-w-48 truncate font-bold" title="곡 제목 수정" onClick={() => { titleCancelled.current = false; setTitle(song.title); setTitleEditing(true) }}>{song.title}</button>}
-      {artistEditing ? <input aria-label="가수" autoFocus maxLength={200} className="w-40 rounded border border-slate-300 px-2 py-1" value={artist} onChange={(event) => { setArtist(event.target.value); setTitleError(null) }} onBlur={() => void trackWrite(saveArtist())} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { artistCancelled.current = true; setArtist(song.artist ?? ''); setArtistEditing(false); setTitleError(null) } }} /> : <button type="button" aria-label={`가수: ${song.artist || '없음'}, 수정`} className="max-w-40 truncate text-sm" title="가수 수정" onClick={() => { artistCancelled.current = false; setArtist(song.artist ?? ''); setArtistEditing(true) }}>{song.artist || '가수 추가'}</button>}
+      <IconAction label="시작 화면" icon="back" disabled={pending || Boolean(sourceEntry?.pending)} onClick={() => void back()} />{titleEditing ? <input aria-label="곡 제목" autoFocus className="w-48 rounded border border-slate-300 px-2 py-1" value={title} onChange={(event) => { setTitle(event.target.value); setTitleError(null) }} onBlur={() => void trackWrite(saveTitle())} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { titleCancelled.current = true; setTitle(song.title); setTitleEditing(false); setTitleError(null) } }} /> : <Tooltip content="클릭하여 편집"><button type="button" aria-label={`곡 제목: ${song.title}, 수정`} className={`max-w-48 truncate font-bold ${EDITABLE_TEXT}`} onClick={() => { titleCancelled.current = false; setTitle(song.title); setTitleEditing(true) }}>{song.title}</button></Tooltip>}
+      {artistEditing ? <input aria-label="가수" autoFocus maxLength={200} className="w-40 rounded border border-slate-300 px-2 py-1" value={artist} onChange={(event) => { setArtist(event.target.value); setTitleError(null) }} onBlur={() => void trackWrite(saveArtist())} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { artistCancelled.current = true; setArtist(song.artist ?? ''); setArtistEditing(false); setTitleError(null) } }} /> : <Tooltip content="클릭하여 편집"><button type="button" aria-label={`가수: ${song.artist || '없음'}, 수정`} className={`max-w-40 truncate text-sm ${EDITABLE_TEXT}`} onClick={() => { artistCancelled.current = false; setArtist(song.artist ?? ''); setArtistEditing(true) }}>{song.artist || '가수 추가'}</button></Tooltip>}
       <EditorStatus song={song} project={project} />
       {jobProgress}
       {sourceEntry && <Button size="small" disabled={sourceEntry.pending} onClick={sourceEntry.onOpen}><Upload size={16} aria-hidden="true" />{sourceEntry.pending ? '음원을 넣는 중…' : '음원 넣기'}</Button>}
       {(onOpenMake || sourceless) && <Button size="small" variant={unmade && !sourceless ? 'primary' : 'secondary'} appearance={unmade && !sourceless ? 'filled' : 'outlined'} disabled={sourceless || busy || screenPending || titlePending} onClick={() => void openAction('make')}>{makeLabel}</Button>}
-      {(onOpenExport || sourceless) && <IconAction label="내보내기" icon="export" disabled={sourceless || mixer.guideSaving || screenPending || titlePending || (busy && song.job?.kind !== 'export') || Boolean(exportDisabledReason(song))} reason={sourceless ? '먼저 음원을 넣어 주세요.' : mixer.guideSaving || screenPending || titlePending ? '설정을 저장하는 중입니다.' : busy && song.job?.kind !== 'export' ? '작업이 끝난 뒤 내보낼 수 있습니다.' : exportDisabledReason(song)} onClick={() => void openAction('export')} />}
-      <IconAction label="저장" icon="save" primary disabled={!dirtyCount || busy || pending} reason={busy ? '작업 중에는 저장할 수 없습니다' : pending ? '저장하는 중입니다' : !dirtyCount ? '저장할 수정이 없습니다' : null} description={`블록 ${dirtyCount}개의 수정을 저장합니다`} onClick={() => void save()} />
-      <IconAction label="초기화" icon="reset" danger disabled={!dirtyCount || pending} reason={pending ? '저장하는 중입니다' : !dirtyCount ? '되돌릴 수정이 없습니다' : null} description="저장 전 상태로 되돌립니다" onClick={discard} />
-      <IconAction label="실행 취소" icon="undo" keyshortcuts={undoKeys} description={undoLabel} disabled={!historySize.past || pending} onClick={() => step('undo')} />
-      <IconAction label="다시 실행" icon="redo" keyshortcuts={redoKeys} description={redoLabel} disabled={!historySize.future || pending} onClick={() => step('redo')} />
-      {drawerMode && <Button ref={settingsButton} size="small" variant="secondary" appearance="outlined" aria-expanded={drawer} onClick={() => { if (drawer) { setDrawer(false); settingsButton.current?.focus() } else setDrawer(true) }}>설정</Button>}
+      <div className="ml-auto flex items-center gap-2">
+        <IconAction label="실행 취소" icon="undo" quiet keyshortcuts={undoKeys} description={undoLabel} disabled={!historySize.past || pending} onClick={() => step('undo')} />
+        <IconAction label="다시 실행" icon="redo" quiet keyshortcuts={redoKeys} description={redoLabel} disabled={!historySize.future || pending} onClick={() => step('redo')} />
+        <IconAction label="초기화" icon="reset" danger filled disabled={!dirtyCount || pending} reason={pending ? '저장하는 중입니다' : !dirtyCount ? '되돌릴 수정이 없습니다' : null} description="저장 전 상태로 되돌립니다" onClick={discard} />
+        {(onOpenExport || sourceless) && <IconAction label="내보내기" icon="export" showLabel disabled={sourceless || mixer.guideSaving || screenPending || titlePending || (busy && song.job?.kind !== 'export') || Boolean(exportDisabledReason(song))} reason={sourceless ? '먼저 음원을 넣어 주세요.' : mixer.guideSaving || screenPending || titlePending ? '설정을 저장하는 중입니다.' : busy && song.job?.kind !== 'export' ? '작업이 끝난 뒤 내보낼 수 있습니다.' : exportDisabledReason(song)} onClick={() => void openAction('export')} />}
+        <IconAction label="저장" icon="save" primary showLabel disabled={!dirtyCount || busy || pending} reason={busy ? '작업 중에는 저장할 수 없습니다' : pending ? '저장하는 중입니다' : !dirtyCount ? '저장할 수정이 없습니다' : null} description={`블록 ${dirtyCount}개의 수정을 저장합니다`} onClick={() => void save()} />
+        {drawerMode && <Button ref={settingsButton} size="small" variant="secondary" appearance="outlined" aria-expanded={drawer} onClick={() => { if (drawer) { setDrawer(false); settingsButton.current?.focus() } else setDrawer(true) }}>설정</Button>}
+      </div>
       </div>
       <div aria-label="편집기 상태" className="flex h-8 items-center gap-2 overflow-x-auto whitespace-nowrap text-xs">
         {error && <span role="alert" className="text-rose-700">{error}</span>}{titleError && <span role="alert" className="text-rose-700">{titleError}</span>}{jobError && <span role="alert" className="text-rose-700">{jobError}</span>}
@@ -664,7 +680,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
         {monitorOpen && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
           {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={song.job?.kind === 'make'} /> : visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} audio={mixerClock} playing={playing} position={position} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />}
         </div>}
-        <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><Button size="small" variant="secondary" appearance="outlined" disabled={!monitorOpen && !monitorFits} onClick={() => { setDrawer(false); setMonitorOverride(!monitorOpen) }}>{monitorOpen ? '모니터 접기' : '모니터 펼치기'}</Button>{!monitorOpen && !monitorFits && <span className="text-xs text-slate-600">공간이 부족해 펼칠 수 없습니다.</span>}<Button size="small" disabled={mixer.mode === 'mix' && (mixer.load !== 'ready' || mixer.reduction === null)} onClick={() => void mixer.playAll()}>{playing && !repeating ? '⏸ 일시 정지' : '▶ 곡 전체 재생'}</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!block || (mixer.mode === 'mix' && (mixer.load !== 'ready' || mixer.reduction === null))} aria-pressed={repeating} onClick={() => void mixer.repeat()}>{repeating ? '블록 반복 중지' : '블록 반복'}</Button><span>{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
+        <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><Button size="small" variant="secondary" appearance="outlined" disabled={!monitorOpen && !monitorFits} onClick={() => { setDrawer(false); setMonitorOverride(!monitorOpen) }}>{monitorOpen ? '모니터 접기' : '모니터 펼치기'}</Button>{!monitorOpen && !monitorFits && <span className="text-xs text-slate-600">공간이 부족해 펼칠 수 없습니다.</span>}<IconAction label={playing && !repeating ? '일시 정지' : '곡 전체 재생'} icon={playing && !repeating ? 'pause' : 'play'} primary keyshortcuts={playing && repeating ? undefined : 'Space'} description={PLAYBACK_KEYS_HINT} disabled={!playable} onClick={() => void mixer.playAll()} /><IconAction label="블록 반복" icon="repeat" pressed={repeating} description={repeating ? '선택한 블록을 반복하는 중입니다. 누르면 멈춥니다.' : '선택한 블록만 계속 반복해서 재생합니다.'} disabled={!block || !playable} onClick={() => void mixer.repeat()} /><span>{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
         <div ref={mixerRef}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} /></div>
         <audio ref={mixerAudio} src={sourceless ? undefined : api.audioUrl(song.id, 'mix')} preload="metadata" onLoadedMetadata={(event) => setSourceDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} onPlay={() => mixer.audioPlay()} onPause={() => mixer.audioPause()} onEnded={() => mixer.audioEnd()} onTimeUpdate={(event) => mixer.audioTime(event.currentTarget.currentTime)} />
       </div>

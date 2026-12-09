@@ -45,6 +45,19 @@ describe('삭제와 선택 취소 아이콘 버튼', () => {
     expect(primary).toContain('bg-primary')
     expect(primary).toContain('aria-keyshortcuts="Meta+S"')
   })
+  it('이름을 함께 쓰는 버튼은 아이콘 옆에 글자를 두고, 채운 위험 버튼과 눌림 버튼은 채운 색을 쓴다', () => {
+    const button = (html: string) => html.match(/<button\b[^>]*>/)?.[0] ?? ''
+    const labelled = renderToStaticMarkup(<IconAction label="내보내기" icon="export" showLabel onClick={vi.fn()} />)
+    expect(labelled).toContain('lucide-download')
+    expect(labelled).toContain('내보내기</button>')
+    expect(renderToStaticMarkup(<IconAction label="내보내기" icon="export" onClick={vi.fn()} />)).not.toContain('내보내기</button>')
+    expect(button(renderToStaticMarkup(<IconAction label="초기화" icon="reset" danger filled onClick={vi.fn()} />))).toContain('bg-error ')
+    expect(button(renderToStaticMarkup(<IconAction label="초기화" icon="reset" danger onClick={vi.fn()} />))).not.toContain('bg-error ')
+    const pressed = button(renderToStaticMarkup(<IconAction label="블록 반복" icon="repeat" pressed onClick={vi.fn()} />))
+    expect(pressed).toContain('aria-pressed="true"')
+    expect(pressed).toContain('bg-primary-subtle')
+    expect(button(renderToStaticMarkup(<IconAction label="블록 반복" icon="repeat" pressed={false} onClick={vi.fn()} />))).toContain('aria-pressed="false"')
+  })
   it('켜져 있는 버튼의 설명도 접근성 설명으로 연결한다', () => {
     const html = renderToStaticMarkup(<IconAction label="저장" icon="save" primary description="블록 2개의 수정을 저장합니다" onClick={vi.fn()} />)
     const button = html.match(/<button\b[^>]*>/)?.[0] ?? ''
