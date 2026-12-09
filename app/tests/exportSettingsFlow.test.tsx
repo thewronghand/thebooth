@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Pencil } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Api, ExportSettings, Model, PlaybackData, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
@@ -96,7 +97,10 @@ describe('영상 내보내기 설정', () => {
     await harness.flush()
     const input = () => element(harness!.tree, (item) => item.props.id === 'export-file-name')
     expect(input().props.placeholder).toBe('곡')
-    expect(input().props.suffix).toBe(' - 남→여 +5 키 +4 외 1개')
+    expect(input().props.suffix).toBeUndefined()
+    expect(element(harness.tree, (item) => item.props.id === 'export-file-suffix').props.children).toBe('- 남→여 +5 키 +4 외 1개')
+    expect(input().props['aria-describedby']).toBe('export-file-suffix')
+    expect(findElement(harness.tree, (item) => item.type === Pencil)).toBeDefined()
     ;(input().props.onChange as (event: object) => void)({ target: { value: ' 연습용 ' } }); await harness.flush()
     ;(button(harness.tree, '내보내기').props.onClick as () => void)()
     expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ file_name: '연습용' }))
