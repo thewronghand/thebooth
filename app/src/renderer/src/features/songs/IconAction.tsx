@@ -1,11 +1,11 @@
 import { Button, Tooltip } from '@thewrong/ui'
-import { ArrowLeft, Download, ExternalLink, FolderOpen, Plus, Redo2, RotateCcw, RotateCw, Save, Settings, Trash2, Undo2, Wrench, X } from 'lucide-react'
+import { ArrowLeft, Download, ExternalLink, FolderOpen, Play, Plus, Redo2, RotateCcw, RotateCw, Save, Settings, Square, Trash2, Undo2, Wrench, X } from 'lucide-react'
 import { useId } from 'react'
 
 interface Props {
   label: string
   ariaLabel?: string
-  icon: 'trash' | 'close' | 'export' | 'plus' | 'reinstall' | 'link' | 'settings' | 'rebuild' | 'save' | 'reset' | 'undo' | 'redo' | 'back' | 'open'
+  icon: 'trash' | 'close' | 'export' | 'plus' | 'reinstall' | 'link' | 'settings' | 'rebuild' | 'save' | 'reset' | 'undo' | 'redo' | 'back' | 'open' | 'play' | 'stop'
   danger?: boolean
   primary?: boolean
   quiet?: boolean
@@ -19,7 +19,7 @@ interface Props {
   onClick: () => void
 }
 
-const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, settings: Settings, rebuild: Wrench, save: Save, reset: RotateCcw, undo: Undo2, redo: Redo2, back: ArrowLeft, open: FolderOpen } as const
+const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, settings: Settings, rebuild: Wrench, save: Save, reset: RotateCcw, undo: Undo2, redo: Redo2, back: ArrowLeft, open: FolderOpen, play: Play, stop: Square } as const
 
 export function IconAction({ label, ariaLabel, icon, danger = false, primary = false, quiet = false, inverse = false, compact = false, disabled, reason, description, keyshortcuts, stopRowPropagation = false, onClick }: Props) {
   const describedBy = useId()

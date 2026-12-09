@@ -26,8 +26,6 @@ afterEach(() => { harness?.unmount(); harness = undefined })
 async function exportWithUnresolvedTiming(): Promise<void> {
   harness = new HookHarness(() => ExportModal({ song, models: [ffmpeg], busy: state.busy, visible: state.visible, error: null, job: { snapshot: null, lastSequence: 0, error: null }, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport: async () => true, api: {} as Api }))
   await harness.flush()
-  const next = element(element(harness.tree, (item) => item.type === Modal && item.props.title === '내보내기').props.footer as ReactNode, (item) => item.props.children === '다음')
-  ;(next.props.onClick as () => void)(); await harness.flush()
   const form = element(harness.tree, (item) => item.type === ExportForm)
   ;(form.props.onExport as (value: ExportSettings) => void)(form.props.value as ExportSettings)
 }

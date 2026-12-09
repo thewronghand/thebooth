@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Checkbox } from '@thewrong/ui'
 import type { ReactNode } from 'react'
-import type { ExportSettings, Model, Song } from '@/lib/api'
+import type { Api, ExportSettings, Model, PlaybackData, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 import { useExportFormHarness } from './fixtures/exportFormHarness'
 
@@ -11,28 +10,166 @@ const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', descripti
 const settings: ExportSettings = { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box_opacity: 60, lyrics: false }
 const song: Song = { id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, unreadable: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: settings, last_job: null }
 let harness: HookHarness | undefined
-afterEach(() => { harness?.unmount(); harness = undefined })
+afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals(); audio.sources = []; audio.closed = 0; audio.resume = () => Promise.resolve() })
 function element(tree: ReactNode, predicate: (item: Element) => boolean): Element { const item = findElement(tree, predicate); if (!item) throw new Error('요소가 없습니다.'); return item }
 function button(tree: ReactNode, text: string): Element { return element(tree, (item) => item.props.children === text && typeof item.props.onClick === 'function') }
 
+function format(tree: ReactNode, label: string): Element { return element(tree, (item) => item.props.children === label && typeof item.props.onChange === 'function') }
+function iconAction(tree: ReactNode, label: string): Element | undefined { return findElement(tree, (item) => item.props.label === label && typeof item.props.onClick === 'function') }
+async function settle(): Promise<void> { for (let i = 0; i < 6; i += 1) await harness!.flush() }
+
+interface FakeSource { buffer: unknown; onended: (() => void) | null; started: number; stopped: number; connect(): void; disconnect(): void; start(): void; stop(): void }
+const audio = { sources: [] as FakeSource[], closed: 0, resume: (): Promise<void> => Promise.resolve() }
+class FakeAudioContext {
+  destination = {}
+  resume(): Promise<void> { return audio.resume() }
+  async close(): Promise<void> { audio.closed += 1 }
+  async decodeAudioData(): Promise<object> { return { duration: 20 } }
+  createGain(): object { return { gain: { value: 1 }, connect() {}, disconnect() {} } }
+  createBufferSource(): FakeSource {
+    const source: FakeSource = { buffer: null, onended: null, started: 0, stopped: 0, connect() {}, disconnect() {}, start() { source.started += 1 }, stop() { source.stopped += 1 } }
+    audio.sources.push(source)
+    return source
+  }
+}
+const clip = (): PlaybackData => ({ data: new ArrayBuffer(8), gain: 1, reduction: 0 })
+function guidedForm(previewKey: Api['previewKey']): HookHarness {
+  const guided = { ...song, export_defaults: { ...settings, guide: true } }
+  return new HookHarness(() => useExportFormHarness({ song: guided, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {}, api: { previewKey } as unknown as Api, previewStart: 0, onBeforePreview: () => {} }))
+}
+function guideCheckbox(tree: ReactNode): Element {
+  const label = element(tree, (item) => item.type === 'label' && Array.isArray(item.props.children) && (item.props.children as unknown[]).includes('멜로디 가이드'))
+  return (label.props.children as Element[])[0]
+}
+
 describe('영상 내보내기 설정', () => {
-  it('가사 없는 영상의 박스를 감추고 같은 키 MP3를 추가한다', async () => {
+  it('영상과 음성을 함께 고를 수 있다', async () => {
     const onExport = vi.fn()
     harness = new HookHarness(() => useExportFormHarness({ song, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport }))
     await harness.flush()
-    expect(findElement(harness.tree, (item) => item.props.id === 'export-resolution')).toBeUndefined()
-    expect(findElement(harness.tree, (item) => Array.isArray(item.props.children) && item.props.children.includes('자막 박스'))).toBeUndefined()
-    const label = element(harness.tree, (item) => Array.isArray(item.props.children) && item.props.children.includes('같은 키로 MP3도 함께 만들기'))
-    const checkbox = element(label.props.children as ReactNode, (item) => item.type === Checkbox.Line)
-    ;(checkbox.props.onChange as (event: object) => void)({ target: { checked: true } }); await harness.flush()
+    expect(format(harness.tree, '영상 (MP4)').props.checked).toBe(true)
+    expect(format(harness.tree, '음성 (MP3)').props.checked).toBe(false)
+    ;(format(harness.tree, '음성 (MP3)').props.onChange as (on: boolean) => void)(true); await harness.flush()
     ;(button(harness.tree, '내보내기').props.onClick as () => void)()
     expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ formats: ['mp3', 'mp4'], lyrics: false }))
   })
-  it('음성 설정에는 영상 전용 항목이 없다', async () => {
+  it('음성만 고르면 영상 설정을 숨기지 않고 회색으로 잠근다', async () => {
     const audioSong = { ...song, export_defaults: { ...settings, formats: ['mp3'] as ('mp3' | 'mp4')[] } }
     harness = new HookHarness(() => useExportFormHarness({ song: audioSong, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {} }))
     await harness.flush()
+    const video = () => element(harness!.tree, (item) => item.type === 'fieldset' && item.props['aria-label'] === '영상 설정')
+    expect(video().props.disabled).toBe(true)
     expect(findElement(harness.tree, (item) => item.props.id === 'export-resolution')).toBeUndefined()
-    expect(findElement(harness.tree, (item) => Array.isArray(item.props.children) && item.props.children.includes('같은 키로 MP3도 함께 만들기'))).toBeUndefined()
+    ;(format(harness.tree, '영상 (MP4)').props.onChange as (on: boolean) => void)(true); await harness.flush()
+    expect(video().props.disabled).toBe(false)
+  })
+  it('형식을 모두 끄면 내보내기를 막고 형식을 고르라고 알린다', async () => {
+    harness = new HookHarness(() => useExportFormHarness({ song, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {} }))
+    await harness.flush()
+    ;(format(harness.tree, '영상 (MP4)').props.onChange as (on: boolean) => void)(false); await harness.flush()
+    expect(button(harness.tree, '내보내기').props.disabled).toBe(true)
+    expect(findElement(harness.tree, (item) => item.props.children === '내보낼 형식을 선택해 주세요.')).toBeDefined()
+  })
+  it('MP4를 쓸 수 없으면 새로 고르지는 못하지만 이미 고른 MP4는 끌 수 있다', async () => {
+    const audioSong = { ...song, export_defaults: { ...settings, formats: ['mp3'] as ('mp3' | 'mp4')[] } }
+    harness = new HookHarness(() => useExportFormHarness({ song: audioSong, models: [], busy: false, onPrepare: () => {}, onExport: () => {} }))
+    await harness.flush()
+    expect(format(harness.tree, '영상 (MP4)').props.disabled).toBe(true)
+    harness.unmount()
+    harness = new HookHarness(() => useExportFormHarness({ song, models: [], busy: false, onPrepare: () => {}, onExport: () => {} }))
+    await harness.flush()
+    expect(format(harness.tree, '영상 (MP4)').props.disabled).toBe(false)
+  })
+  it('남녀 전환 선택지는 반음을 괄호로 붙이고, 키 추가는 + 아이콘을 단다', async () => {
+    harness = new HookHarness(() => useExportFormHarness({ song, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {} }))
+    await harness.flush()
+    const select = element(harness.tree, (item) => item.props.id === 'export-gender')
+    expect((select.props.options as { label: string }[]).map((option) => option.label)).toEqual(['전환 없음', '남→여 (+5)', '여→남 (-5)'])
+    const add = button(harness.tree, '키 추가')
+    expect(add.props.leadingIcon).toBeDefined()
+    expect(add.props.className).toContain('ml-auto')
+  })
+  it('파일 이름 입력칸은 뒤에 붙을 키 이름을 보여 주고, 고친 이름을 다듬어 보낸다', async () => {
+    const onExport = vi.fn()
+    const named = { ...song, export_defaults: { ...settings, variants: [{ key: 4, gender: 'm2f' as const }, { key: 0, gender: null }] } }
+    harness = new HookHarness(() => useExportFormHarness({ song: named, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport }))
+    await harness.flush()
+    const input = () => element(harness!.tree, (item) => item.props.id === 'export-file-name')
+    expect(input().props.placeholder).toBe('곡')
+    expect(input().props.suffix).toBe(' - 남→여 +5 키 +4 외 1개')
+    ;(input().props.onChange as (event: object) => void)({ target: { value: ' 연습용 ' } }); await harness.flush()
+    ;(button(harness.tree, '내보내기').props.onClick as () => void)()
+    expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ file_name: '연습용' }))
+  })
+  it('가이드 음량 미리듣기는 첫 번째 키·MR 방식·음량으로 20초를 만들고, 듣는 중 음량을 바꾸면 새 음량으로 다시 든다', async () => {
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    const previewKey = vi.fn(async () => ({ data: new ArrayBuffer(8), gain: 1, reduction: 0 }))
+    const onBeforePreview = vi.fn()
+    const guided = { ...song, export_defaults: { ...settings, guide: true, mr_method: 'subtract' as const, variants: [{ key: 2, gender: 'm2f' as const }, { key: 0, gender: null }] } }
+    harness = new HookHarness(() => useExportFormHarness({ song: guided, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {}, api: { previewKey } as unknown as Api, previewStart: 42, onBeforePreview }))
+    await harness.flush()
+    ;(iconAction(harness.tree, '가이드 음량 미리듣기')!.props.onClick as () => void)(); await settle()
+    expect(onBeforePreview).toHaveBeenCalledOnce()
+    expect(previewKey).toHaveBeenCalledWith(song.id, { semitones: 2, gender: 'm2f', start: 42, duration: 20, mr_method: 'subtract', guide: true, peak_guide: true, guide_db: -6 }, expect.any(AbortSignal))
+    expect(iconAction(harness.tree, '미리듣기 멈춤')).toBeDefined()
+    expect(audio.sources.map((source) => [source.started, source.stopped])).toEqual([[1, 0]])
+    ;(element(harness.tree, (item) => item.props.id === 'guide-level').props.onValueChange as (value: number) => void)(-10); await settle()
+    expect(previewKey).toHaveBeenCalledTimes(2)
+    expect(previewKey).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ guide_db: -10 }), expect.any(AbortSignal))
+    expect(audio.sources.map((source) => [source.started, source.stopped])).toEqual([[1, 1], [1, 0]])
+    ;(iconAction(harness.tree, '미리듣기 멈춤')!.props.onClick as () => void)(); await settle()
+    expect(audio.sources[1].stopped).toBe(1)
+    expect(iconAction(harness.tree, '가이드 음량 미리듣기')).toBeDefined()
+    ;(element(harness.tree, (item) => item.props.id === 'guide-level').props.onValueChange as (value: number) => void)(-12); await settle()
+    expect(previewKey).toHaveBeenCalledTimes(2)
+    harness.unmount(); harness = undefined
+    expect(audio.closed).toBe(1)
+  })
+  it('끝까지 들으면 다시 재생 아이콘으로 돌아온다', async () => {
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    harness = guidedForm(vi.fn(async () => clip()))
+    await harness.flush()
+    ;(iconAction(harness.tree, '가이드 음량 미리듣기')!.props.onClick as () => void)(); await settle()
+    audio.sources[0].onended?.(); await settle()
+    expect(iconAction(harness.tree, '가이드 음량 미리듣기')).toBeDefined()
+  })
+  it('미리듣기를 만드는 중에 멈추면 늦게 도착한 소리를 틀지 않는다', async () => {
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    let arrive: (value: PlaybackData) => void = () => {}
+    harness = guidedForm(vi.fn(() => new Promise<PlaybackData>((done) => { arrive = done })))
+    await harness.flush()
+    ;(iconAction(harness.tree, '가이드 음량 미리듣기')!.props.onClick as () => void)(); await settle()
+    ;(iconAction(harness.tree, '미리듣기 멈춤')!.props.onClick as () => void)(); await settle()
+    arrive(clip()); await settle()
+    expect(audio.sources).toEqual([])
+    expect(iconAction(harness.tree, '가이드 음량 미리듣기')).toBeDefined()
+  })
+  it('재생 장치를 깨우는 사이에 멈추면 소리를 틀지 않는다', async () => {
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    let wake: () => void = () => {}
+    audio.resume = () => new Promise<void>((done) => { wake = done })
+    harness = guidedForm(vi.fn(async () => clip()))
+    await harness.flush()
+    ;(iconAction(harness.tree, '가이드 음량 미리듣기')!.props.onClick as () => void)(); await settle()
+    ;(iconAction(harness.tree, '미리듣기 멈춤')!.props.onClick as () => void)(); await settle()
+    wake(); await settle()
+    expect(audio.sources).toEqual([])
+    expect(iconAction(harness.tree, '가이드 음량 미리듣기')).toBeDefined()
+  })
+  it('미리듣기 오류는 멜로디 가이드를 끄면 사라진다', async () => {
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    harness = guidedForm(vi.fn(async () => { throw new Error('실패') }))
+    await harness.flush()
+    const alert = () => findElement(harness!.tree, (item) => item.props.role === 'alert' && item.props.children === '가이드 미리듣기를 만들지 못했습니다.')
+    ;(iconAction(harness.tree, '가이드 음량 미리듣기')!.props.onClick as () => void)(); await settle()
+    expect(alert()).toBeDefined()
+    ;(guideCheckbox(harness.tree).props.onChange as (event: object) => void)({ target: { checked: false } }); await settle()
+    expect(alert()).toBeUndefined()
+  })
+  it('음표가 없으면 가이드 미리듣기를 누를 수 없다', async () => {
+    const noNotes = { ...song, note_count: 0, export_defaults: { ...settings, guide: true } }
+    harness = new HookHarness(() => useExportFormHarness({ song: noNotes, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {}, api: {} as Api }))
+    await harness.flush()
+    expect(iconAction(harness.tree, '가이드 음량 미리듣기')!.props.disabled).toBe(true)
   })
 })

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Checkbox, Modal, Stepper } from '@thewrong/ui'
+import { Checkbox, Modal } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import type { ExportSettings, Model, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
@@ -25,15 +25,14 @@ function click(item: Element): void { (item.props.onClick as () => void)() }
 function footer(tree: ReactNode, label: string, title = '내보내기'): Element { return button(modal(tree, title).props.footer as ReactNode, label) }
 
 describe('내보내기 흐름', () => {
-  it('형식과 설정 두 단계에서 시작해 창을 유지한다', async () => {
+  it('단계 없이 한 화면에서 형식·설정을 고르고 내보낸 뒤 창을 유지한다', async () => {
     const onClose = vi.fn(); const onCancel = vi.fn(); const onExport = vi.fn(async () => true)
     harness = new HookHarness(() => ExportModal({ song, models: [ffmpeg], busy: false, visible: true, error: null, job: { snapshot: null, lastSequence: 0, error: null }, snapshot: null, variants: [], onClose, onPrepare: () => {}, onCancel, onExport }))
     await harness.flush()
-    const steps = element(harness.tree, (item) => item.type === Stepper).props.steps as { label: string }[]
-    expect(steps.map((step) => step.label)).toEqual(['형식', '설정'])
-    click(footer(harness.tree, '다음')); await harness.flush()
+    expect(findElement(modal(harness.tree, '내보내기').props.footer as ReactNode, (item) => item.props.children === '다음')).toBeUndefined()
+    expect(modal(harness.tree, '내보내기').props.widthPx).toBe(560)
     const form = element(harness.tree, (item) => item.type === ExportForm)
-    expect(form.props.value).toMatchObject({ resolution: '1920x1080', box_opacity: 75, lyrics: true })
+    expect(form.props.value).toMatchObject({ formats: ['mp4'], resolution: '1920x1080', box_opacity: 75, lyrics: true, file_name: '곡' })
     ;(form.props.onExport as (value: ExportSettings) => void)(form.props.value as ExportSettings); await harness.flush()
     expect(onExport).toHaveBeenCalledOnce(); expect(onClose).not.toHaveBeenCalled()
     expect(findElement(harness.tree, (item) => item.type === SongJobProgress)).toBeDefined()
@@ -50,7 +49,7 @@ describe('내보내기 흐름', () => {
     current = { ...song, last_job: done }; job = done as typeof job
     harness.rerender(); await harness.flush()
     click(footer(harness.tree, '새로 내보내기')); await harness.flush()
-    expect(element(harness.tree, (item) => item.type === Stepper)).toBeDefined()
+    expect(element(harness.tree, (item) => item.type === ExportForm)).toBeDefined()
   })
   it('내보내기 중에 닫으려 하면 바로 닫지 않고 경고 토스트로 닫기·취소를 고르게 한다', async () => {
     warn.mockClear()
@@ -64,10 +63,9 @@ describe('내보내기 흐름', () => {
     expect(onClose).not.toHaveBeenCalled(); expect(warn).toHaveBeenCalledTimes(2)
     expect(warn.mock.calls[0][0]).toMatchObject({ label: '내보내기', onClose, onCancelJob: onCancel })
   })
-  it('설정 단계의 내보내기 버튼은 모달 푸터 자리로 보낸다', async () => {
+  it('내보내기 버튼은 모달 푸터 자리로 보낸다', async () => {
     harness = new HookHarness(() => ExportModal({ song, models: [ffmpeg], busy: false, visible: true, error: null, job: { snapshot: null, lastSequence: 0, error: null }, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport: async () => true }))
     await harness.flush()
-    click(footer(harness.tree, '다음')); await harness.flush()
     expect(findElement(modal(harness.tree, '내보내기').props.footer as ReactNode, (item) => typeof item.props.ref === 'function')).toBeDefined()
     expect(element(harness.tree, (item) => item.type === ExportForm).props).toHaveProperty('actionsTarget')
   })
@@ -83,7 +81,7 @@ describe('내보내기 흐름', () => {
     let current: Song = { ...song, alignment_issues: { kind: 'alignment', reason: 'partial', message: '확인', suggestions: [], failed_blocks: [1], suspects: [], resolved_blocks: [], log_path: null } }
     const onExport = vi.fn(async () => true)
     harness = new HookHarness(() => ExportModal({ song: current, models: [ffmpeg], busy: false, visible: true, error: null, job: { snapshot: null, lastSequence: 0, error: null }, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport }))
-    await harness.flush(); click(footer(harness.tree, '다음')); await harness.flush()
+    await harness.flush()
     const form = element(harness.tree, (item) => item.type === ExportForm)
     ;(form.props.onExport as (value: ExportSettings) => void)(form.props.value as ExportSettings); await harness.flush()
     expect(modal(harness.tree, '임시 타이밍 내보내기').props.isOpen).toBe(true)
@@ -113,7 +111,7 @@ describe('내보내기 흐름', () => {
   it.each([[null, true], [true, true], [false, false]] as const)('정렬된 곡에서 가사 기본값 %s를 %s로 복원한다', async (saved, expected) => {
     const current: Song = { ...song, export_defaults: { ...defaults, lyrics: saved } }
     harness = new HookHarness(() => ExportModal({ song: current, models: [ffmpeg], busy: false, visible: true, error: null, job: { snapshot: null, lastSequence: 0, error: null }, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport: async () => true }))
-    await harness.flush(); click(footer(harness.tree, '다음')); await harness.flush()
+    await harness.flush()
     expect((element(harness.tree, (item) => item.type === ExportForm).props.value as ExportSettings).lyrics).toBe(expected)
   })
   it.each(['mp3', 'mp4'] as const)('가사 정렬 전 %s 요청은 가사를 제외한다', async (format) => {
