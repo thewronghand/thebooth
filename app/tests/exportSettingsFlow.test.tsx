@@ -100,6 +100,7 @@ describe('영상 내보내기 설정', () => {
     expect(input().props.suffix).toBeUndefined()
     expect(element(harness.tree, (item) => item.props.id === 'export-file-suffix').props.children).toBe('- 남→여 +5 키 +4 외 1개')
     expect(input().props['aria-describedby']).toBe('export-file-suffix')
+    expect(element(harness.tree, (item) => item.type === 'label' && item.props.className === 'relative block' && item.props.htmlFor === 'export-file-name')).toBeDefined()
     expect(findElement(harness.tree, (item) => item.type === Pencil)).toBeDefined()
     ;(input().props.onChange as (event: object) => void)({ target: { value: ' 연습용 ' } }); await harness.flush()
     ;(button(harness.tree, '내보내기').props.onClick as () => void)()
