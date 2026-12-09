@@ -252,11 +252,21 @@ def test_export_file_name_replaces_title_and_is_not_saved(tmp_path: Path) -> Non
     names = [item["paths"]["mp3"].name for item in result.variants]
     assert names == ["연습_버전 - 원키.mp3", "연습_버전 - 키 +2.mp3"]
     saved = lib.read(song.id).export_defaults
-    assert saved is not None and saved.file_name is None
+    assert isinstance(saved, library.ExportSettings) and saved.file_name is None
     assert options(tmp_path, file_name="   ").file_name is None
     blank = options(tmp_path, file_name=" ")
     result = lib.export(song.id, blank, lib.prepare_export(song.id, blank))
     assert result.variants[0]["paths"]["mp3"].name == "곡 제목 - 원키.mp3"
+
+
+def test_export_long_file_name_is_cut_like_title(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    long_title = "가" * 250
+    song = lib.create(_song(tmp_path), long_title)
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+    settings = options(tmp_path, file_name=long_title)
+    result = lib.export(song.id, settings, lib.prepare_export(song.id, settings))
+    assert result.variants[0]["paths"]["mp3"].name == f"{'가' * 40} - 원키.mp3"
 
 
 def test_export_progress_cancel_partial_and_real_render_wrapper(

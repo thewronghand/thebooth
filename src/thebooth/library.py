@@ -174,7 +174,7 @@ class ExportSettings(StrictModel):
     save_vocals: bool = False
     output_dir: Path = Field(strict=False)
     # 내보낼 파일 이름의 앞부분(뒤에 키 이름이 붙는다). 비우면 곡 제목을 쓴다
-    file_name: str | None = Field(default=None, max_length=200)
+    file_name: str | None = None
     resolution: Resolution = "1280x720"
     background: video_options.Background | None = None
     box: bool | None = None

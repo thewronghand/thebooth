@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
+import { TASTE_SECONDS } from '@/features/editor/TastePanel'
 import { useUnmount } from '@/hooks/useUnmount'
 import { errorMessage, type Api, type MrMethod, type Variant } from '@/lib/api'
 import { GuidePreviewPlayer } from './guidePreviewPlayer'
 
-export const GUIDE_PREVIEW_SECONDS = 20
 export interface GuidePreviewSettings { variant: Variant; mr_method: MrMethod; guide_db: number }
 export type GuidePreviewState = 'idle' | 'loading' | 'playing'
 
@@ -19,14 +19,14 @@ export function useGuidePreview(api: Api | undefined, songId: string, start: num
     if (!api || id !== latest.current) return
     const abort = new AbortController(); request.current = abort
     try {
-      const data = await api.previewKey(songId, { semitones: settings.variant.key, gender: settings.variant.gender, start, duration: GUIDE_PREVIEW_SECONDS, mr_method: settings.mr_method, guide: true, peak_guide: true, guide_db: settings.guide_db }, abort.signal)
+      const data = await api.previewKey(songId, { semitones: settings.variant.key, gender: settings.variant.gender, start, duration: TASTE_SECONDS, mr_method: settings.mr_method, guide: true, peak_guide: true, guide_db: settings.guide_db }, abort.signal)
       if (id !== latest.current) return
       player.current ??= new GuidePreviewPlayer()
       const current = player.current
       const clip = await current.decode(data)
       if (id !== latest.current) return
-      await current.start(clip, () => { if (id === latest.current) setState('idle') })
-      if (id === latest.current) setState('playing')
+      const started = await current.start(clip, () => { if (id === latest.current) setState('idle') })
+      if (started && id === latest.current) setState('playing')
     } catch (reason) {
       if (id === latest.current && !abort.signal.aborted) { setState('idle'); setError(errorMessage(reason, '가이드 미리듣기를 만들지 못했습니다.')) }
     } finally { if (request.current === abort) request.current = null }
@@ -45,7 +45,7 @@ export function useGuidePreview(api: Api | undefined, songId: string, start: num
   function stop(): void {
     latest.current += 1
     player.current?.stop()
-    setState('idle')
+    setState('idle'); setError(null)
   }
   useUnmount(() => {
     latest.current += 1
