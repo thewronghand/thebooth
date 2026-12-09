@@ -2,6 +2,7 @@ import { Slider } from '@thewrong/ui'
 import { useRef, type KeyboardEvent } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
+import { SEEK_STEP } from './playbackKeys'
 import { formatTime } from './timeFormat'
 
 interface Props {
@@ -61,7 +62,7 @@ export function SeekBar({ position, duration, disabled = false, label = '재생 
     event.preventDefault()
     if (active.current === 'pointer') return
     begin('key')
-    const step = event.shiftKey ? 1 : 5
+    const step = event.shiftKey ? 1 : SEEK_STEP
     const base = latest.current
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? duration : base + (event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -step : step)
     move(next)

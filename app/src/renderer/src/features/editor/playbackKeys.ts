@@ -3,7 +3,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 
 export type PlaybackKey = 'toggle' | 'back' | 'forward'
 export const SEEK_STEP = 5
-export const PLAYBACK_KEYS_HINT = 'Space 재생·일시 정지 · ←/→ 5초 이동'
+export const PLAYBACK_KEYS_HINT = `Space 재생·일시 정지 · ←/→ ${SEEK_STEP}초 이동`
 
 type KeyInput = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'defaultPrevented' | 'isComposing' | 'target'>
 interface KeyTarget { tagName?: string; type?: string; isContentEditable?: boolean; closest?: (selector: string) => unknown }

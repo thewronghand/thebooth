@@ -16,6 +16,7 @@ let onChange: ReturnType<typeof vi.fn>
 let emptyState: EmptyTimeline = 'empty'
 let blocks: TimingBlock[] = [row]
 let busy = false
+let editable = true
 let resets = new Set<number>()
 let listeners = new Map<string, (event: object) => void>()
 function element(tree: ReactNode, predicate: (item: Element) => boolean): Element {
@@ -30,12 +31,13 @@ function pointer(x: number, y: number, target: { setPointerCapture: ReturnType<t
 }
 function fire(item: Element, event: string, value: object): void { (item.props[event] as (value: object) => void)(value) }
 async function mount(): Promise<void> {
-  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected: 0, selectionVersion: 0, editable: true, busy, emptyState, resetIndices: resets, drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected: 0, selectionVersion: 0, editable, busy, emptyState, resetIndices: resets, drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
   await harness.flush()
   const track = labelled('상세 타임라인')
   ;(track.props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ width: 100, left: 0 }), addEventListener: () => {}, removeEventListener: () => {} }
 }
 beforeEach(() => {
+  editable = true
   vi.useFakeTimers()
   listeners = new Map()
   vi.stubGlobal('window', { setTimeout, clearTimeout, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, addEventListener: (name: string, handler: (event: object) => void) => listeners.set(name, handler), removeEventListener: (name: string) => listeners.delete(name) })
@@ -139,6 +141,14 @@ describe('타임라인 포인터', () => {
     const even = element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === '균등 분배(음절 2개)')
     ;(even.props.onClick as () => void)()
     expect((onChange.mock.calls.at(-1)![0] as TimingBlock).chars[0].end).toBeCloseTo(2)
+  })
+  it('저장 중에는 블록에서 ←/→를 눌러도 옮기지 않고, 창의 재생 단축키로도 넘기지 않는다', async () => {
+    editable = false
+    await mount()
+    const preventDefault = vi.fn()
+    fire(body(), 'onKeyDown', { key: 'ArrowRight', shiftKey: false, preventDefault })
+    expect(preventDefault).toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
   })
   it('도구 막대는 위아래 여백을 두고, 아이콘 버튼마다 이름과 기능 설명을 툴팁으로 보인다', async () => {
     await mount()
