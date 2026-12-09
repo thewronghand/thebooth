@@ -1,6 +1,7 @@
 import { Button } from '@thewrong/ui'
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { IconAction } from '@/features/songs/IconAction'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
 import { formatTime } from './timeFormat'
@@ -12,7 +13,15 @@ function detailTrackSize(fill: boolean, detailHeight: number | undefined, compac
   return { className: compact === 'short' ? 'h-20 shrink-0' : 'h-[clamp(112px,20vh,220px)] shrink-0' }
 }
 
-const TOOLBAR_LABELS = ['＋', '－', '블록에 맞춤', '곡 전체', '균등 분배'] as const
+const TOOLS = {
+  zoomIn: { label: '확대', icon: 'zoomIn', description: '아래 상세 타임라인을 두 배로 확대합니다.' },
+  zoomOut: { label: '축소', icon: 'zoomOut', description: '상세 타임라인을 두 배 넓은 구간으로 봅니다.' },
+  fitBlock: { label: '블록에 맞춤', icon: 'fitBlock', description: '선택한 블록이 꽉 차게 상세 타임라인을 확대합니다.' },
+  fitSong: { label: '곡 전체', icon: 'fitSong', description: '상세 타임라인에 곡 처음부터 끝까지 보이게 합니다.' },
+  distribute: { label: '균등 분배', icon: 'distribute', description: '선택한 블록의 음절들을 같은 길이로 나눕니다.' }
+} as const
+const PICKED_DISTRIBUTE = '고른 음절들을 같은 길이로 나눕니다.'
+const explain = (description: string, reason: string) => `${description} ${reason}`
 
 const SKELETON_BARS = Array.from({ length: 72 }, (_, index) => Math.round((0.2 + 0.7 * Math.abs(Math.sin(index * 0.45) * Math.cos(index * 0.13))) * 100))
 
@@ -27,8 +36,8 @@ function WaveformSkeleton({ active }: { active: boolean }) {
 
 export function TimelinePlaceholder({ wave, fill, detailHeight, compact }: { wave: PlaceholderWave; fill: boolean; detailHeight?: number; compact: 'normal' | 'short' }) {
   const trackSize = detailTrackSize(fill, detailHeight, compact)
-  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 pb-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인">
-    <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>{TOOLBAR_LABELS.map((label) => <Button key={label} size="small" variant="secondary" appearance="outlined" disabled>{label}</Button>)}</div>
+  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인">
+    <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>{Object.values(TOOLS).map((tool) => <IconAction key={tool.icon} {...tool} disabled reason={explain(tool.description, '파형이 준비되면 쓸 수 있습니다.')} onClick={() => {}} />)}</div>
     <div className="h-14 shrink-0 rounded border border-slate-200 bg-slate-100" aria-hidden="true" />
     <div role="status" aria-label="상세 타임라인" className={`flex items-center justify-center rounded border border-slate-200 bg-slate-50 text-sm text-slate-500 ${trackSize.className}`} style={trackSize.style}>
       {wave === 'error' ? WAVE_STATUS.error : <><WaveformSkeleton active={wave === 'loading'} /><span className="sr-only">{WAVE_STATUS[wave]}</span></>}
@@ -325,13 +334,15 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   }
   const trackSize = detailTrackSize(fill, detailHeight, compact)
   const tight = selectedBlock?.chars.some((char) => (char.end - char.start) / span * width < 12) ?? false
-  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 pb-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDown={(event) => { if (event.key === 'Escape' && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
+  const distributeReason = !editable ? '저장하는 중에는 바꿀 수 없습니다.' : !selectedBlock ? '먼저 블록을 선택해 주세요.' : picked ? picked.last <= picked.first ? '음절을 두 개 이상 골라 주세요.' : null : selectedBlock.chars.length < 2 ? '음절이 두 개 이상인 블록만 나눌 수 있습니다.' : null
+  const distributeDescription = picked ? PICKED_DISTRIBUTE : TOOLS.distribute.description
+  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDown={(event) => { if (event.key === 'Escape' && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
-      <Button size="small" variant="secondary" appearance="outlined" onClick={() => zoom(1 / 2)}>＋</Button>
-      <Button size="small" variant="secondary" appearance="outlined" onClick={() => zoom(2)}>－</Button>
-      <Button size="small" variant="secondary" appearance="outlined" disabled={!selectedBlock} onClick={() => { const range = selectedBlock && characterRange(selectedBlock); if (range) { const length = Math.max(2, (range[1] - range[0]) * 1.3); setView(windowAt((range[0] + range[1] - length) / 2, length, duration)) } }}>블록에 맞춤</Button>
-      <Button size="small" variant="secondary" appearance="outlined" onClick={() => setView([0, duration])}>곡 전체</Button>
-      <Button size="small" variant="secondary" appearance="outlined" disabled={!editable || !selectedBlock || (picked ? picked.last <= picked.first : selectedBlock.chars.length < 2)} title={picked ? '고른 음절을 같은 길이로 나눕니다' : '선택한 블록의 음절을 같은 길이로 나눕니다'} onClick={distribute}>{picked && picked.last > picked.first ? `균등 분배(음절 ${picked.last - picked.first + 1}개)` : '균등 분배'}</Button>
+      <IconAction {...TOOLS.zoomIn} onClick={() => zoom(1 / 2)} />
+      <IconAction {...TOOLS.zoomOut} onClick={() => zoom(2)} />
+      <IconAction {...TOOLS.fitBlock} disabled={!selectedBlock} reason={selectedBlock ? null : explain(TOOLS.fitBlock.description, '먼저 블록을 선택해 주세요.')} onClick={() => { const range = selectedBlock && characterRange(selectedBlock); if (range) { const length = Math.max(2, (range[1] - range[0]) * 1.3); setView(windowAt((range[0] + range[1] - length) / 2, length, duration)) } }} />
+      <IconAction {...TOOLS.fitSong} onClick={() => setView([0, duration])} />
+      <IconAction {...TOOLS.distribute} label={picked && picked.last > picked.first ? `균등 분배(음절 ${picked.last - picked.first + 1}개)` : TOOLS.distribute.label} description={distributeDescription} disabled={distributeReason !== null} reason={distributeReason && explain(distributeDescription, distributeReason)} onClick={distribute} />
       {group.size > 1 && <span role="status" className="text-slate-600">블록 {group.size}개 선택됨</span>}
       {notice && notice.block === selected && <span role="status" className="text-rose-700">{notice.text}</span>}
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}

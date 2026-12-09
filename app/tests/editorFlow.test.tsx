@@ -16,6 +16,7 @@ vi.mock('@/components/confirmToast', () => ({ useConfirmToast: (key: unknown) =>
 import { EditorScreen, historyKey } from '@/features/editor/EditorScreen'
 import { Timeline } from '@/features/editor/Timeline'
 import { Mixer } from '@/features/editor/Mixer'
+import { SeekBar } from '@/features/editor/SeekBar'
 import { LyricsEditor, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
 import { IconAction } from '@/features/songs/IconAction'
 import { moveBlock } from '@/features/editor/timelineLogic'
@@ -87,6 +88,11 @@ function reset(): void {
   ;(confirmToast.mock.calls[0][0] as { onConfirm: () => void }).onConfirm()
 }
 
+function captureWindow(): (name: string, event: object) => void {
+  const listeners = new Map<string, Set<(event: object) => void>>()
+  vi.stubGlobal('window', { ...window, addEventListener: (name: string, handler: (event: object) => void) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name)!.add(handler) }, removeEventListener: (name: string, handler: (event: object) => void) => { listeners.get(name)?.delete(handler) } })
+  return (name, event) => { for (const handler of [...(listeners.get(name) ?? [])]) handler(event) }
+}
 async function moveKey(): Promise<void> {
   const item = element(child!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('1번째 블록 가나 0:01.50'))
   ;(item.props.onKeyDown as (event: object) => void)({ key: 'ArrowRight', shiftKey: false, preventDefault: () => {} })
@@ -126,13 +132,12 @@ describe('편집기 흐름', () => {
     expect(button(parent!.tree, '저장').props.disabled).toBe(true)
   })
   it('창의 단축키로 실행 취소·다시 실행하고, 입력 칸에서는 가로채지 않으며, 새 편집은 다시 실행을 지운다', async () => {
-    const keys = new Map<string, (event: object) => void>()
-    vi.stubGlobal('window', { ...window, addEventListener: (name: string, handler: (event: object) => void) => { keys.set(name, handler) }, removeEventListener: (name: string, handler: (event: object) => void) => { if (keys.get(name) === handler) keys.delete(name) } })
+    const fire = captureWindow()
     await mount(); await moveKey()
     const press = async (key: string, mods: { shiftKey?: boolean; target?: object } = {}) => {
       const preventDefault = vi.fn()
       const mac = /Mac/i.test(navigator.platform || navigator.userAgent)
-      keys.get('keydown')?.({ key, ctrlKey: !mac, metaKey: mac, altKey: false, shiftKey: mods.shiftKey ?? false, target: mods.target ?? null, preventDefault })
+      fire('keydown', { key, ctrlKey: !mac, metaKey: mac, altKey: false, shiftKey: mods.shiftKey ?? false, target: mods.target ?? null, preventDefault })
       await sync()
       return preventDefault
     }
@@ -148,17 +153,43 @@ describe('편집기 흐름', () => {
     expect(button(parent!.tree, '저장').props.disabled).toBe(false)
   })
   it.each(['내보내기 창', '저장 중'] as const)('%s에는 실행 취소 단축키를 무시한다', async (state) => {
-    const keys = new Map<string, (event: object) => void>()
-    vi.stubGlobal('window', { ...window, addEventListener: (name: string, handler: (event: object) => void) => { keys.set(name, handler) }, removeEventListener: (name: string, handler: (event: object) => void) => { if (keys.get(name) === handler) keys.delete(name) } })
+    const fire = captureWindow()
     exportOpen = state === '내보내기 창'
     if (state === '저장 중') save.mockReturnValueOnce(new Promise(() => {}))
     await mount(); await moveKey()
     if (state === '저장 중') { click(button(parent!.tree, '저장')); await sync() }
     const mac = /Mac/i.test(navigator.platform || navigator.userAgent)
-    keys.get('keydown')?.({ key: 'z', ctrlKey: !mac, metaKey: mac, altKey: false, shiftKey: false, target: null, preventDefault: () => {} })
+    fire('keydown', { key: 'z', ctrlKey: !mac, metaKey: mac, altKey: false, shiftKey: false, target: null, preventDefault: () => {} })
     await sync()
     expect(button(parent!.tree, '다시 실행').props.disabled).toBe(true)
     expect(findElement(child!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('1번째 블록 가나 0:01.55'))).toBeDefined()
+  })
+  it('입력 칸 밖에서 ←/→는 5초씩 옮기고, Space는 포커스된 버튼을 누르지 않게 막는다', async () => {
+    const fire = captureWindow()
+    await mount()
+    const press = async (key: string, target: object | null = null) => {
+      const preventDefault = vi.fn()
+      fire('keydown', { key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, target, preventDefault })
+      fire('keyup', { key, target })
+      await sync()
+      return preventDefault
+    }
+    const seekPosition = () => element(parent!.tree, (item) => item.type === SeekBar).props.position
+    const focused = { tagName: 'BUTTON', closest: () => null }
+    expect(await press('ArrowRight', focused)).toHaveBeenCalled()
+    expect(seekPosition()).toBe(5)
+    await press('ArrowRight'); await press('ArrowRight')
+    expect(seekPosition()).toBe(10)
+    await press('ArrowLeft')
+    expect(seekPosition()).toBe(5)
+    expect(await press('ArrowLeft', { tagName: 'INPUT', type: 'text' })).not.toHaveBeenCalled()
+    expect(await press('ArrowLeft', { tagName: 'BUTTON', closest: (selector: string) => selector.includes('[role="tab"]') ? {} : null })).not.toHaveBeenCalled()
+    expect(seekPosition()).toBe(5)
+    expect(await press(' ', focused)).toHaveBeenCalled()
+    expect(await press(' ', { tagName: 'INPUT', type: 'range' })).toHaveBeenCalled()
+    expect(await press(' ', { tagName: 'TEXTAREA' })).not.toHaveBeenCalled()
+    expect(await press(' ', { tagName: 'INPUT', type: 'checkbox' })).not.toHaveBeenCalled()
+    expect(await press(' ', { tagName: 'BUTTON', closest: (selector: string) => selector.includes('[role="dialog"]') ? {} : null })).not.toHaveBeenCalled()
   })
   it('실행 취소 단축키는 운영체제에 맞는 조합만 받는다', () => {
     const key = (value: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey', boolean>> = {}) => ({ key: value, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods })
@@ -1161,6 +1192,19 @@ describe('편집기 상단과 화면 설정', () => {
     const message = remove ? '배경 이미지는 지웠지만 화면 설정을 저장하지 못했습니다.' : '배경 이미지는 저장했지만 화면 설정을 저장하지 못했습니다.'
     expect(findElement(parent!.tree, (item) => item.props.children === message)).toBeDefined()
     expect(element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 배경').props.value).toBe('solid')
+  })
+  it('제목·가수는 눌러서 고친다고 툴팁으로 알리고, 실행 취소·다시 실행·초기화·내보내기·저장을 오른쪽 끝에 둔다', async () => {
+    parent = new HookHarness(() => EditorScreen({ api, song, busy: false, visible: true, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, onOpenExport: vi.fn() }))
+    await parent.flush()
+    for (const prefix of ['곡 제목: ', '가수: ']) {
+      const tip = element(parent.tree, (item) => item.type === Tooltip && findElement(item.props.children as ReactNode, (entry) => entry.type === 'button' && String(entry.props['aria-label']).startsWith(prefix)) !== undefined)
+      expect(tip.props.content).toBe('클릭하여 편집')
+      expect(findElement(tip.props.children as ReactNode, (entry) => entry.type === 'button')?.props.className).toContain('hover:bg-slate-100')
+    }
+    const group = element(parent.tree, (item) => typeof item.props.className === 'string' && item.props.className.split(' ').includes('ml-auto'))
+    const actions = (group.props.children as unknown[]).filter((item): item is Element => typeof item === 'object' && item !== null && (item as Element).type === IconAction)
+    expect(actions.map((item) => item.props.label)).toEqual(['실행 취소', '다시 실행', '초기화', '내보내기', '저장'])
+    expect(actions.map((item) => [Boolean(item.props.quiet), Boolean(item.props.filled), Boolean(item.props.showLabel)])).toEqual([[true, false, false], [true, false, false], [false, true, false], [false, false, true], [false, false, true]])
   })
   it('저장하지 않은 타이밍이 있으면 내보내기 창을 열기 전에 확인한다', async () => {
     const openExport = vi.fn()
