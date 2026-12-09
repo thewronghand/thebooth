@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TimingBlock } from '@/lib/api'
 import { formatTime, parseTime } from '@/features/editor/timeFormat'
-import { characterRange, distributeCharacters, draftUpdates, moveBlock, moveBlocks, moveCharacters, resizeBlock, resizeBlockExactly, sameSlotIssues, sameSlotProblems, windowAt, type Drafts } from '@/features/editor/timelineLogic'
+import { besideRange, characterRange, distributeCharacters, draftUpdates, moveBlock, moveBlocks, moveCharacters, resizeBlock, resizeBlockExactly, sameSlotIssues, sameSlotProblems, windowAt, type Drafts } from '@/features/editor/timelineLogic'
 import sameSlotCases from './fixtures/sameSlotCases.json'
 import autoOpenCases from './fixtures/autoOpenCases.json'
 
@@ -109,6 +109,13 @@ describe('블록 편집', () => {
     const tight: TimingBlock = { ...block, chars: [{ text: '가', start: 1, end: 1.01 }, { text: '나', start: 1.01, end: 1.03 }] }
     expect(distributeCharacters(tight, 0, 1)).toBeNull()
     expect(distributeCharacters(line, 2, 2)).toBeNull()
+  })
+  it('떠 있는 도구는 음절 범위 오른쪽에 두고, 자리가 없으면 왼쪽, 양쪽 다 없으면 null', () => {
+    expect(besideRange([2, 4], [0, 10], 100, 30, 6)).toBe(46)
+    expect(besideRange([7, 9], [0, 10], 100, 30, 6)).toBe(34)
+    expect(besideRange([1, 9.5], [0, 10], 100, 30, 6)).toBeNull()
+    expect(besideRange([-5, -1], [0, 10], 100, 30, 6)).toBe(6)
+    expect(besideRange([12, 14], [0, 10], 100, 30, 6)).toBe(64)
   })
   it.each(sameSlotCases)('서버와 같은 글자 구간 판정: $name', (testCase) => {
     const { start, end, levels } = testCase

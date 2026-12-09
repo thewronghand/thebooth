@@ -10,6 +10,14 @@ export function characterRange(block: TimingBlock): [number, number] | null {
   return first && last ? [first.start, last.end] : null
 }
 
+export function besideRange(range: [number, number], view: [number, number], width: number, size: number, gap: number): number | null {
+  const toPixel = (time: number) => (time - view[0]) / (view[1] - view[0]) * width
+  const after = Math.max(0, toPixel(range[1])) + gap
+  if (after + size <= width) return after
+  const before = Math.min(width, toPixel(range[0])) - gap - size
+  return before >= 0 ? before : null
+}
+
 export function moveBlock(block: TimingBlock, delta: number, duration: number): TimingBlock {
   const range = characterRange(block)
   if (!range) return block

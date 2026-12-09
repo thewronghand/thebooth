@@ -5,7 +5,7 @@ import { IconAction } from '@/features/songs/IconAction'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
 import { formatTime } from './timeFormat'
-import { characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, resizeBlock, sameSlotIssues, windowAt, type Drafts } from './timelineLogic'
+import { besideRange, characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, resizeBlock, sameSlotIssues, windowAt, type Drafts } from './timelineLogic'
 
 function detailTrackSize(fill: boolean, detailHeight: number | undefined, compact: 'normal' | 'short'): { className: string; style?: CSSProperties } {
   if (fill) return { className: 'min-h-20 flex-1' }
@@ -17,9 +17,12 @@ const TOOLS = {
   zoomIn: { label: '확대', icon: 'zoomIn', description: '아래 상세 타임라인을 두 배로 확대합니다.' },
   zoomOut: { label: '축소', icon: 'zoomOut', description: '상세 타임라인을 두 배 넓은 구간으로 봅니다.' },
   fitBlock: { label: '블록에 맞춤', icon: 'fitBlock', description: '선택한 블록이 꽉 차게 상세 타임라인을 확대합니다.' },
-  fitSong: { label: '곡 전체', icon: 'fitSong', description: '상세 타임라인에 곡 처음부터 끝까지 보이게 합니다.' },
-  distribute: { label: '균등 분배', icon: 'distribute', description: '선택한 블록의 음절들을 같은 길이로 나눕니다.' }
+  fitSong: { label: '곡 전체', icon: 'fitSong', description: '상세 타임라인에 곡 처음부터 끝까지 보이게 합니다.' }
 } as const
+const DISTRIBUTE = { label: '균등 분배', icon: 'distribute', description: '선택한 블록의 음절들을 같은 길이로 나눕니다.' } as const
+const FLOATING_TOOL_WIDTH = 35
+const FLOATING_TOOL_GAP = 10
+const FLOATING_TOOL_CHIP = 'rounded-control-mini bg-white shadow-sm ring-1 ring-slate-300'
 const PICKED_DISTRIBUTE = '고른 음절들을 같은 길이로 나눕니다.'
 const explain = (description: string, reason: string) => `${description} ${reason}`
 
@@ -334,17 +337,17 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   }
   const trackSize = detailTrackSize(fill, detailHeight, compact)
   const tight = selectedBlock?.chars.some((char) => (char.end - char.start) / span * width < 12) ?? false
-  const distributeReason = !editable ? '저장하는 중에는 바꿀 수 없습니다.' : !selectedBlock ? '먼저 블록을 선택해 주세요.' : picked ? picked.last <= picked.first ? '음절을 두 개 이상 골라 주세요.' : null : selectedBlock.chars.length < 2 ? '음절이 두 개 이상인 블록만 나눌 수 있습니다.' : null
-  const distributeDescription = picked ? PICKED_DISTRIBUTE : TOOLS.distribute.description
+  const distributeDescription = picked ? PICKED_DISTRIBUTE : DISTRIBUTE.description
+  const distributeReason = !selectedBlock ? null : !editable ? '저장하는 중에는 바꿀 수 없습니다.' : picked ? picked.last <= picked.first ? '음절을 두 개 이상 골라 주세요.' : null : selectedBlock.chars.length < 2 ? '음절이 두 개 이상인 블록만 나눌 수 있습니다.' : null
+  const distributeTool = <IconAction {...DISTRIBUTE} compact label={picked && picked.last > picked.first ? `균등 분배(음절 ${picked.last - picked.first + 1}개)` : DISTRIBUTE.label} description={distributeDescription} disabled={distributeReason !== null} reason={distributeReason && explain(distributeDescription, distributeReason)} onClick={distribute} />
+  const floatingLeft = selectedBlock ? besideRange(characterRange(selectedBlock) ?? [selectedBlock.show, selectedBlock.hide], view, width, FLOATING_TOOL_WIDTH, FLOATING_TOOL_GAP) : null
   return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDown={(event) => { if (event.key === 'Escape' && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
       <IconAction {...TOOLS.zoomIn} onClick={() => zoom(1 / 2)} />
       <IconAction {...TOOLS.zoomOut} onClick={() => zoom(2)} />
       <IconAction {...TOOLS.fitBlock} disabled={!selectedBlock} reason={selectedBlock ? null : explain(TOOLS.fitBlock.description, '먼저 블록을 선택해 주세요.')} onClick={() => { const range = selectedBlock && characterRange(selectedBlock); if (range) { const length = Math.max(2, (range[1] - range[0]) * 1.3); setView(windowAt((range[0] + range[1] - length) / 2, length, duration)) } }} />
       <IconAction {...TOOLS.fitSong} onClick={() => setView([0, duration])} />
-      <IconAction {...TOOLS.distribute} label={picked && picked.last > picked.first ? `균등 분배(음절 ${picked.last - picked.first + 1}개)` : TOOLS.distribute.label} description={distributeDescription} disabled={distributeReason !== null} reason={distributeReason && explain(distributeDescription, distributeReason)} onClick={distribute} />
       {group.size > 1 && <span role="status" className="text-slate-600">블록 {group.size}개 선택됨</span>}
-      {notice && notice.block === selected && <span role="status" className="text-rose-700">{notice.text}</span>}
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
     </div>
     <div ref={map} className="relative h-14 shrink-0 overflow-hidden rounded border border-slate-200 bg-slate-100" aria-label="곡 전체 미니맵" onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) setView(windowAt((event.clientX - rect.left) / rect.width * duration - span / 2, span, duration)) }}>
@@ -373,7 +376,8 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       {!blocks.length && <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm" role="status">{emptyState === 'no-lyrics' ? <Button disabled={busy} onClick={onAddLyrics}>가사 넣기</Button> : emptyState === 'needs-alignment' ? <><span>정렬이 필요합니다.</span><Button size="small" variant="secondary" appearance="outlined" onClick={onShowLyrics}>가사 탭 열기</Button></> : emptyState === 'loading' ? '타이밍을 불러오는 중…' : emptyState === 'error' ? '타이밍을 불러오지 못했습니다.' : '정렬된 블록이 없습니다. 가사 탭에서 확인해 주세요.'}</div>}
       {position >= view[0] && position <= view[1] && <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${percent(position)}%` }} />}
     </div>
-    {selectedBlock && <div className="relative h-9 shrink-0 touch-none overflow-hidden rounded bg-brand-50" aria-label="선택 블록 글자 경계"
+    {selectedBlock && <div className="relative shrink-0">
+      <div className="relative h-9 touch-none overflow-hidden rounded bg-brand-50" aria-label="선택 블록 글자 경계"
       onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const at = timeAt(event.clientX); if (at === null) return; event.currentTarget.setPointerCapture(event.pointerId); updateBand({ pointer: event.pointerId, from: at, to: at }, selectedBlock) }}
       onPointerMove={(event) => { if (!band || band.pointer !== event.pointerId) return; const at = timeAt(event.clientX); if (at !== null) updateBand({ ...band, to: at }, selectedBlock) }}
       onPointerUp={(event) => { if (band?.pointer !== event.pointerId) return; if (band.from === band.to) setCharSelection(null); setBand(null) }}
@@ -382,7 +386,13 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       {selectedBlock.chars.map((char, index) => { const chosen = picked !== null && index >= picked.first && index <= picked.last; return <div key={index} data-char-selected={chosen || undefined} className={`absolute top-1 h-7 border text-center text-xs ${chosen ? 'border-brand-800 bg-brand-300' : 'border-brand-300'}`} style={{ left: `${percent(char.start)}%`, width: `${Math.max(0, (char.end - char.start) / span * 100)}%` }}>
         <button type="button" disabled={!editable} aria-label={`${index + 1}번째 글자 ${char.text} ${formatTime(char.start)}부터 ${formatTime(char.end)}까지`} aria-pressed={chosen} className="h-full w-full touch-none cursor-grab overflow-hidden" onPointerDown={(event) => beginChar(event, selectedBlock, index)} onPointerMove={moveChar} onPointerUp={endChar} onPointerCancel={() => { charDrag.current = null }} onLostPointerCapture={(event) => { if (charDrag.current?.pointer === event.pointerId) charDrag.current = null }} onKeyDown={(event) => { if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return; event.preventDefault(); const range = chosen && picked ? picked : { block: selectedBlock.index, first: index, last: index, anchor: index }; setCharSelection(range); onChange(moveCharacters(selectedBlock, range.first, range.last, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05), duration)) }}>{char.text}</button>
         {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`${index + 1}번째 글자 ${edge === 'start' ? '시작' : '끝'} 경계`} className={`absolute -top-1 h-9 w-3 touch-none cursor-ew-resize rounded bg-brand-600/70 ${edge === 'start' ? '-left-1.5' : '-right-1.5'}`} onPointerDown={(event) => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); boundaryGesture.current = nextGesture() }} onPointerMove={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const at = timeAt(event.clientX); if (at !== null) changeBoundary(selectedBlock, index, edge, at, boundaryGesture.current) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); changeBoundary(selectedBlock, index, edge, char[edge] + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }} />)}</div> })}
+    </div>
+      {floatingLeft !== null && <div data-floating-tool="distribute" data-floating-place="beside" className={`absolute top-1 z-20 ${FLOATING_TOOL_CHIP}`} style={{ left: floatingLeft }}>{distributeTool}</div>}
     </div>}
-    {tight && <p className="text-xs text-slate-600">확대하면 경계를 잡기 쉽습니다.</p>}
+    {((notice && notice.block === selected) || tight || (selectedBlock && floatingLeft === null)) && <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      {notice && notice.block === selected && <p role="status" className="text-rose-700">{notice.text}</p>}
+      {tight && <p className="text-slate-600">확대하면 경계를 잡기 쉽습니다.</p>}
+      {selectedBlock && floatingLeft === null && <div data-floating-tool="distribute" data-floating-place="below" className={`ml-auto ${FLOATING_TOOL_CHIP}`}>{distributeTool}</div>}
+    </div>}
   </section>
 }
