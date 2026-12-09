@@ -1,5 +1,5 @@
 import { Badge, Button, Checkbox, Input, Radio, Select, Slider, type SelectOption } from '@thewrong/ui'
-import { Plus } from 'lucide-react'
+import { Pencil, Plus } from 'lucide-react'
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
@@ -31,7 +31,7 @@ function VariantTag({ variant, onRemove }: { variant: Variant; onRemove: () => v
     {gender && <Badge size="xsmall" variant="weak" color="neutral">{gender}</Badge>}
     {variant.key !== 0 && <Badge size="xsmall" variant="weak" color="neutral">{signedSemitones(variant.key)}</Badge>}
     {!gender && variant.key === 0 && '원키'}
-    {gender && <Badge size="xsmall" variant="fill" color="primary">총 {signedSemitones(totalSemitones(variant))}</Badge>}
+    {gender && <Badge size="xsmall" variant="weak" color="primary" className="border-primary bg-transparent text-primary">총 {signedSemitones(totalSemitones(variant))}</Badge>}
     <IconAction label={`${variantLabel(variant)} 삭제`} icon="close" compact onClick={onRemove} />
   </Badge>
 }
@@ -70,7 +70,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const boxLabel = boxEnabled(form, selected !== 'solid') ? `박스 ${form.box_opacity}%` : '박스 없음'
   const total = totalSemitones({ key, gender })
   const first = form.variants[0] ?? NO_VARIANT
-  const fileSuffix = form.variants.length ? ` - ${variantLabel(first)}${form.variants.length > 1 ? ` 외 ${form.variants.length - 1}개` : ''}` : undefined
+  const fileSuffix = form.variants.length ? `- ${variantLabel(first)}${form.variants.length > 1 ? ` 외 ${form.variants.length - 1}개` : ''}` : null
   const guideReady = song.status.notes === 'ready' && song.note_count !== 0
   const previewSettings = (patch: Partial<GuidePreviewSettings> = {}): GuidePreviewSettings => ({ variant: first, mr_method: form.mr_method, guide_db: form.guide_level_db, ...patch })
   async function chooseFolder(): Promise<void> {
@@ -128,7 +128,10 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
       </div>
       <fieldset className="space-y-2"><legend className={`${heading} mb-2`}>MR 방식</legend><Radio.Group className="space-y-2">{(['stems', 'subtract'] as const).map((method) => <Radio.Item key={method} name="mr-method" value={method} checked={form.mr_method === method} onChange={() => setMethod(method)} className="w-full"><span className="flex flex-col gap-0.5 whitespace-normal py-0.5"><span className="text-sm font-medium">{MR_METHODS[method].label}</span><span className="text-xs text-slate-500">{MR_METHODS[method].hint}</span></span></Radio.Item>)}</Radio.Group>
         <label className="flex items-center gap-2 pt-1 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.save_vocals} onChange={(event) => setForm((previous) => ({ ...previous, save_vocals: event.target.checked }))} />분리한 보컬도 저장</label></fieldset>
-      <div className="space-y-2"><label htmlFor="export-file-name" className={`${heading} block`}>파일 이름</label><Input id="export-file-name" variant="box" inputSize="small" value={form.file_name ?? ''} placeholder={song.title} suffix={fileSuffix} onChange={(event) => { const next = event.target.value; setForm((previous) => ({ ...previous, file_name: next })) }} /></div>
+      <div className="space-y-2">
+        <div className="flex items-baseline gap-2"><label htmlFor="export-file-name" className={heading}>파일 이름</label>{fileSuffix && <span id="export-file-suffix" className="text-xs text-slate-500">{fileSuffix}</span>}</div>
+        <label htmlFor="export-file-name" className="relative block"><Pencil aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" /><Input id="export-file-name" variant="box" inputSize="small" className="pl-9" aria-describedby={fileSuffix ? 'export-file-suffix' : undefined} value={form.file_name ?? ''} placeholder={song.title} onChange={(event) => { const next = event.target.value; setForm((previous) => ({ ...previous, file_name: next })) }} /></label>
+      </div>
       <div className="space-y-2"><div className="flex items-center gap-3"><span className={heading}>저장 폴더</span><Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void chooseFolder()}>폴더 선택</Button></div><p className="break-all text-xs text-slate-500">{form.output_dir || '저장 폴더를 선택해 주세요.'}</p>{writeHelp && <WriteHelpView help={writeHelp} />}</div>
     </fieldset>
     {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
