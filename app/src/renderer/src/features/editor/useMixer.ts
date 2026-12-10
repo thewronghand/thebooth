@@ -463,7 +463,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     const time = pause()
     if (time >= current.duration) { setError('preview', '곡 끝에서는 재생 위치를 옮긴 뒤 미리 들어 주세요.'); return }
     const activation = current.activate()
-    modeRef.current = 'mix'; setMode('mix'); current.seek(time); setRepeating(false); setPreview('loading'); setError('preview', null)
+    modeRef.current = 'mix'; setMode('mix'); current.seek(time); setRepeating(false); setPreview('loading'); setError('preview', null); setError('key', null)
     const abort = new AbortController(); previewRequest.current = abort
     try {
       await activation
@@ -487,7 +487,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   }
   function makeKey(variant: Variant): void { requestKey({ total: totalSemitones(variant), keep: { key: variant.key, gender: variant.gender } }) }
   function cancelKey(): void { keyRequest.current?.abort(); keyRequest.current = null; setKeyJob(null) }
-  function chooseReadyKey(total: number): void { makeKey({ key: total, gender: null }) }
+  function chooseReadyKey(total: number): void { if (total !== playKey || total !== totalSemitones({ key, gender })) makeKey({ key: total, gender: null }) }
   function stopPreview(): void { const at = pause(); engine.current?.seek(at); setPreview('idle'); setRepeating(false) }
   function audioPlay(): void { if (modeRef.current === 'original') { playingRef.current = true; setPlaying(true) } }
   function audioPause(): void { if (modeRef.current === 'original') { playingRef.current = false; setPlaying(false) } }

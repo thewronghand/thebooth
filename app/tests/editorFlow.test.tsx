@@ -821,6 +821,34 @@ describe('편집기 흐름', () => {
     expect(element(parent!.tree, (entry) => entry.type === Tabs).props.value).toBe('block')
     expect(element(parent!.tree, (entry) => entry.props['aria-label'] === '편집기 설정').props.role).toBe('dialog')
   })
+  it.each(['내보내기 창', '키 전환 창', '가사 창'] as const)('%s이 열려 있으면 뒤의 설정 서랍은 Esc와 Tab을 처리하지 않는다', async (state) => {
+    const fire = captureWindow()
+    narrow = true; await mount()
+    click(button(parent!.tree, '설정')); await sync()
+    const drawer = element(parent!.tree, (entry) => entry.props['aria-label'] === '편집기 설정').props.ref as { current: unknown }
+    const querySelectorAll = vi.fn(() => []); const focus = vi.fn()
+    drawer.current = { focus, querySelectorAll }
+    const expanded = () => button(parent!.tree, '설정').props['aria-expanded']
+    const setKeyOpen = (open: boolean) => (element(parent!.tree, (item) => item.type === Mixer).props.onKeyOpenChange as (open: boolean) => void)(open)
+    if (state === '내보내기 창') { exportOpen = true; parent!.rerender() }
+    if (state === '키 전환 창') setKeyOpen(true)
+    if (state === '가사 창') click(button(parent!.tree, '가사 편집'))
+    await sync(); focus.mockClear()
+    for (const key of ['Tab', 'Escape']) { fire('keydown', { key, shiftKey: false, target: null, preventDefault: () => {} }); await sync() }
+    expect(querySelectorAll).not.toHaveBeenCalled(); expect(focus).not.toHaveBeenCalled(); expect(expanded()).toBe(true)
+    if (state !== '키 전환 창') return
+    setKeyOpen(false); await sync()
+    fire('keydown', { key: 'Escape', shiftKey: false, target: null, preventDefault: () => {} }); await sync()
+    expect(expanded()).toBe(false)
+  })
+  it('편집기가 숨으면 키 전환 창도 숨는다', async () => {
+    await mount()
+    const mixer = () => element(parent!.tree, (item) => item.type === Mixer).props
+    ;(mixer().onKeyOpenChange as (open: boolean) => void)(true); await sync()
+    expect(mixer().keyOpen).toBe(true)
+    visible = false; parent!.rerender(); await sync()
+    expect(mixer().keyOpen).toBe(false)
+  })
   it('늦은 이전 타이밍 조회는 일괄 저장 응답을 덮어쓰지 않는다', async () => {
     await mount(); await moveKey()
     let finish!: (value: { blocks: TimingBlock[] }) => void

@@ -779,6 +779,20 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     }
   })
 
+  it('재생 중인 키를 다시 고르면 저장된 남녀 전환을 지우지 않고, 저장된 키와 다르면 저장한다', async () => {
+    ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [0, 5] })
+    currentSong = { ...song, export_defaults: { ...song.export_defaults, variants: [{ key: 0, gender: 'm2f' }] } }
+    await ready()
+    for (let i = 0; i < 8 && mixer.playKey !== 5; i += 1) await flush()
+    mixer.chooseReadyKey(5); await flush(); await flush()
+    expect(bodies()).toEqual([]); expect(mixer.gender).toBe('m2f')
+    currentSong = { ...currentSong, export_defaults: { ...song.export_defaults, variants: [{ key: 2, gender: null }] } }
+    harness!.rerender(); await flush()
+    expect(mixer.key).toBe(2); expect(mixer.playKey).toBe(5)
+    mixer.chooseReadyKey(5); await flush(); await flush()
+    expect(bodies()).toEqual([{ mixer_key: { key: 5, gender: null } }])
+  })
+
   it('고른 키를 만드는 중에 앞서 저장한 키의 응답이 와도 고른 키로 바꾼다', async () => {
     const held: Array<() => void> = []
     ;(api.updateSong as ReturnType<typeof vi.fn>).mockImplementation((_id: string, body: { mixer_key: { key: number; gender: null } }) => new Promise<Song>((resolve) => { held.push(() => resolve({ ...song, export_defaults: { ...song.export_defaults, variants: [body.mixer_key] } })) }))
@@ -1002,6 +1016,36 @@ describe('편집기 안 키 변환', () => {
     expect(mixer.playKey).toBe(0); expect(mixer.errors.key).toBeTruthy()
     mixer.retry('key'); for (let i = 0; i < 6 && mixer.playKey !== 1; i += 1) await flush()
     expect(mixer.playKey).toBe(1); expect(mixer.errors.key).toBeNull()
+  })
+  it('키 만들기에 실패한 뒤 미리듣기를 시작하면 지난 실패를 지운다', async () => {
+    ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [] })
+    await ready(); await vi.advanceTimersByTimeAsync(300); await flush()
+    ;(api.mixerTrack as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('shift'))
+    mixer.makeKey({ key: 1, gender: null }); for (let i = 0; i < 6 && !mixer.errors.key; i += 1) await flush()
+    expect(mixer.errors.key).toBeTruthy()
+    await mixer.hearKey({ key: 1, gender: null }); await flush()
+    expect(api.previewKey).toHaveBeenCalledOnce(); expect(mixer.errors.key).toBeNull()
+  })
+  it('믹서 줄은 만드는 중에 취소할 수 있고, 저장된 키와 재생 키가 다르면 둘 다 보인다', async () => {
+    await ready()
+    const cancelKey = vi.fn()
+    const render = (patch: Partial<typeof mixer>) => Mixer({ mixer: { ...mixer, ...patch }, song: currentSong, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} })
+    const different = (tree: ReturnType<typeof render>) => findElement(tree, (item) => Array.isArray(item.props.children) && item.props.children.join('') === '내보내기 첫 번째 키 +2 · 재생 키 원키')
+    const making = render({ keyLoading: 2, key: 2, playKey: 0, cancelKey })
+    ;(findElement(making, (item) => item.props.children === '취소')!.props.onClick as () => void)()
+    expect(cancelKey).toHaveBeenCalledOnce(); expect(different(making)).toBeUndefined()
+    expect(different(render({ key: 2, playKey: 0 }))).toBeDefined()
+    expect(different(render({ key: 2, playKey: 2 }))).toBeUndefined()
+  })
+  it('뮤트·솔로 버튼은 그 트랙만 뒤집고, 원곡에서는 믹스를 쓸 수 있을 때만 A/B를 켠다', async () => {
+    await ready()
+    const setTrack = vi.fn()
+    const toggle = (label: string, patch: Partial<typeof mixer> = {}) => findElement(Mixer({ mixer: { ...mixer, setTrack, ...patch }, song: currentSong, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} }), (item) => item.props.label === label)!
+    for (const label of ['MR 뮤트', '보컬 솔로']) (toggle(label).props.onClick as () => void)()
+    expect(setTrack.mock.calls).toEqual([['mr', { muted: true }], ['vocals', { solo: true }]])
+    expect(toggle('원곡 A/B', { mode: 'mix', reduction: null }).props.disabled).toBe(false)
+    expect(toggle('원곡 A/B', { mode: 'original', reduction: null }).props.disabled).toBe(true)
+    expect(toggle('원곡 A/B', { mode: 'original', reduction: 0 }).props.disabled).toBe(false)
   })
 })
 

@@ -126,6 +126,26 @@ it('만든 키 목록은 재생 중인 키를 누른 상태로 보이고 다른 
   expect(mixer.chooseReadyKey).toHaveBeenCalledWith(0)
 })
 
+it('키는 −12~+12에서 멈추고, 재생 키와 반음 합이 같아도 남녀 전환이 다르면 전환할 수 있다', async () => {
+  const view = await modal(mixerWith({ key: 12, playKey: 12, readyKeys: [0, 12] }))
+  expect(named(view.body(), '키 한 반음 높이기')!.props.disabled).toBe(true)
+  expect(named(view.body(), '키 한 반음 낮추기')!.props.disabled).toBe(false)
+  const mixer = mixerWith({ key: 5, playKey: 5, readyKeys: [0, 5] })
+  const same = await modal(mixer)
+  for (let step = 0; step < 5; step += 1) { click(named(same.body(), '키 한 반음 낮추기')!); await harness!.flush() }
+  ;(named(same.body(), '남녀 전환')!.props.onChange as (value: string) => void)('m2f'); await harness!.flush()
+  expect(named(same.footer(), '미리듣기')!.props.disabled).toBe(true)
+  click(named(same.footer(), '이 키로 전환')!)
+  expect(named(same.footer(), '이 키로 전환')!.props.disabled).toBe(false)
+  expect(mixer.makeKey).toHaveBeenCalledWith({ key: 0, gender: 'm2f' })
+})
+
+it('저장된 키가 남녀 전환만 다르고 재생 키와 어긋나 있으면 재생 키로 맞춰 저장할 수 있다', async () => {
+  const view = await modal(mixerWith({ key: 0, gender: 'm2f', playKey: 0, readyKeys: [0] }))
+  ;(named(view.body(), '남녀 전환')!.props.onChange as (value: string) => void)('none'); await harness!.flush()
+  expect(named(view.footer(), '이 키로 전환')!.props.disabled).toBe(false)
+})
+
 it('최종 키가 12반음을 넘으면 만들기와 미리듣기를 잠그고 이유를 보인다', async () => {
   const view = await modal(mixerWith({ key: 10, gender: 'm2f', playKey: 0 }))
   const reason = '최종 키는 −12~+12반음이어야 합니다.'

@@ -304,22 +304,6 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) })
   }, [visible, busy, makeOpen, workCycle, song.source?.video, song.status.separation, song.preview_video, song.job, song.last_proxy_job, onStartProxy])
   useAbortableEffect((signal) => {
-    if (!drawerMode || !drawer) return
-    drawerRef.current?.focus()
-    const escape = (event: KeyboardEvent) => {
-      if (lyricsOpen || request.current) return
-      if (event.key === 'Escape') { setDrawer(false); settingsButton.current?.focus(); return }
-      if (event.key !== 'Tab' || !drawerRef.current) return
-      const items = Array.from(drawerRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]')).filter((item) => !item.closest('[hidden]') && item.getClientRects().length > 0)
-      if (!items.length) { event.preventDefault(); drawerRef.current.focus(); return }
-      const current = items.indexOf(document.activeElement as HTMLElement)
-      if (event.shiftKey && current <= 0) { event.preventDefault(); items[items.length - 1].focus() }
-      else if (!event.shiftKey && (current < 0 || current === items.length - 1)) { event.preventDefault(); items[0].focus() }
-    }
-    window.addEventListener('keydown', escape)
-    signal.addEventListener('abort', () => window.removeEventListener('keydown', escape))
-  }, [drawerMode, drawer, lyricsOpen])
-  useAbortableEffect((signal) => {
     if (song.status.separation !== 'ready') return
     void api.getWaveform(song.id, 10000).then((wave) => { if (!signal.aborted) { setWaveform(wave); setWaveLoad({ key: waveKey, api, status: 'ready' }) } }).catch((reason: unknown) => { if (!signal.aborted) { setWaveLoad({ key: waveKey, api, status: 'error' }); setError(errorMessage(reason, '파형을 불러오지 못했습니다.')) } })
   }, [api, song.id, song.status.separation, waveKey])
@@ -576,7 +560,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     moveSeek: (time) => { mixer.scrubTo(time); setReveal((value) => value + 1) },
     endSeek: (time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }
   }
+  const modalOpen = lyricsOpen || keyOpen || makeOpen || exportOpen
   const latest = useLatestRef({
+    modalOpen,
     playback,
     position,
     duration,
@@ -605,7 +591,23 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     })
     if (unregister) signal.addEventListener('abort', unregister)
   }, [registerTasteBridge, latest])
-  const keysEnabled = visible && !lyricsOpen && !keyOpen && !makeOpen && !exportOpen
+  useAbortableEffect((signal) => {
+    if (!drawerMode || !drawer) return
+    drawerRef.current?.focus()
+    const escape = (event: KeyboardEvent) => {
+      if (latest.current.modalOpen || request.current) return
+      if (event.key === 'Escape') { setDrawer(false); settingsButton.current?.focus(); return }
+      if (event.key !== 'Tab' || !drawerRef.current) return
+      const items = Array.from(drawerRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]')).filter((item) => !item.closest('[hidden]') && item.getClientRects().length > 0)
+      if (!items.length) { event.preventDefault(); drawerRef.current.focus(); return }
+      const current = items.indexOf(document.activeElement as HTMLElement)
+      if (event.shiftKey && current <= 0) { event.preventDefault(); items[items.length - 1].focus() }
+      else if (!event.shiftKey && (current < 0 || current === items.length - 1)) { event.preventDefault(); items[0].focus() }
+    }
+    window.addEventListener('keydown', escape)
+    signal.addEventListener('abort', () => window.removeEventListener('keydown', escape))
+  }, [drawerMode, drawer, latest])
+  const keysEnabled = visible && !modalOpen
   useAbortableEffect((signal) => {
     if (!keysEnabled) return
     const keydown = (event: KeyboardEvent) => latest.current.historyKeydown(event)
