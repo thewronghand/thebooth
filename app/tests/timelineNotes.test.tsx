@@ -9,7 +9,7 @@ import { Timeline } from '@/features/editor/Timeline'
 const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '첫째 줄', show: 1, hide: 4, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
 const notes: VocalNote[] = [[1.5, 2, 60], [2.1, 2.5, 62]]
 const waveform = { duration: 10, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
-const FAILED = '음정 막대를 불러오지 못했습니다.'
+const FAILED = '음표 결과가 없습니다.'
 const getNotes = vi.fn<Api['getNotes']>()
 const api = { getNotes, getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
 let harness: HookHarness | undefined
@@ -38,6 +38,10 @@ describe('음절 줄의 음정 막대', () => {
     expect(getNotes.mock.calls).toEqual([['one']])
     expect(canvas()?.props.notes).toBe(notes)
     expect(canvas()?.props.view).toEqual([0, 10])
+    const zoom = findElement(harness!.tree, (item) => item.props.label === '음절 줄 확대')!
+    ;(zoom.props.onClick as () => void)(); await harness!.flush()
+    const [from, to] = canvas()!.props.view as [number, number]
+    expect(to - from).toBeLessThan(10)
     selected = null; await update()
     expect(canvas()).toBeUndefined()
   })
@@ -59,10 +63,19 @@ describe('음절 줄의 음정 막대', () => {
     expect(getNotes).toHaveBeenCalledTimes(1)
     expect(canvas()).toBeDefined()
   })
-  it('받지 못하면 도구줄에 알리고 이유를 툴팁에 담으며 음절은 그대로 고칠 수 있다', async () => {
-    getNotes.mockRejectedValue(new ApiError(400, '음표 결과가 없습니다.'))
+  it('다시 만든 결과에 음표가 없으면 이전 막대를 지운다', async () => {
     await mount()
-    expect(failure()?.props.title).toBe('음표 결과가 없습니다.')
+    getNotes.mockResolvedValue({ notes: [] })
+    busy = true; await update(); busy = false; await update()
+    expect(getNotes).toHaveBeenCalledTimes(2)
+    expect(canvas()).toBeUndefined()
+    expect(failure()).toBeUndefined()
+  })
+  it('다시 받지 못하면 이전 막대를 지우고 이유를 도구줄에 알리며 음절은 그대로 고칠 수 있다', async () => {
+    await mount()
+    getNotes.mockRejectedValue(new ApiError(400, FAILED))
+    busy = true; await update(); busy = false; await update()
+    expect(failure()).toBeDefined()
     expect(canvas()).toBeUndefined()
     expect(findElement(harness!.tree, (item) => item.props['aria-label'] === '선택 블록 글자 경계')).toBeDefined()
   })
