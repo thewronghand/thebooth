@@ -167,6 +167,32 @@ describe('타임라인 포인터', () => {
     expect(placeholderTool?.props.reason).toBe('상세 타임라인에 곡 처음부터 끝까지 보이게 합니다. 파형이 준비되면 쓸 수 있습니다.')
     expect(findElement(placeholder, (entry) => entry.type === IconAction && entry.props.label === '균등 분배')).toBeUndefined()
   })
+  it('음절 줄은 따로 확대되고, 타임라인 확대율이 바뀌면 다시 타임라인을 따른다', async () => {
+    await mount()
+    const tool = (label: string) => element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === label)
+    const press = async (label: string) => { (tool(label).props.onClick as () => void)(); await harness!.flush() }
+    const style = (text: string) => element(harness!.tree, (entry) => typeof entry.props.className === 'string' && entry.props.className.includes('top-1 h-7') && findElement(entry.props.children as ReactNode, (item) => item.props.children === text) !== undefined).props.style as { left: string; width: string }
+    const blockLeft = () => (element(harness!.tree, (entry) => 'data-grouped' in entry.props).props.style as { left: string }).left
+    expect(style('가')).toEqual({ left: '15%', width: '5%' })
+    await press('음절 줄 확대'); await press('음절 줄 확대')
+    expect(style('가')).toEqual({ left: '30%', width: '20%' })
+    expect(blockLeft()).toBe('15%')
+    const item = element(harness!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('1번째 글자 가 '))
+    const target = { setPointerCapture: vi.fn() }
+    fire(item, 'onPointerDown', pointer(40, 0, target)); fire(item, 'onPointerMove', pointer(20, 0, target)); fire(item, 'onPointerUp', pointer(20, 0, target))
+    expect((onChange.mock.calls.at(-1)![0] as TimingBlock).chars[0].start).toBeCloseTo(1)
+    await press('확대')
+    expect(style('가').width).toBe('10%')
+  })
+  it('음절 줄을 확대했다가 타임라인과 같은 배율로 돌아오면 다시 타임라인과 줄을 맞춘다', async () => {
+    await mount()
+    const press = async (label: string) => { (element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === label).props.onClick as () => void)(); await harness!.flush() }
+    const first = () => (element(harness!.tree, (entry) => typeof entry.props.className === 'string' && entry.props.className.includes('top-1 h-7')).props.style as { left: string }).left
+    await press('음절 줄 확대')
+    expect(first()).toBe('30%')
+    await press('음절 줄 축소')
+    expect(first()).toBe('15%')
+  })
   it('균등 분배는 도구 막대가 아니라 선택한 블록의 음절 줄에, 블록의 마지막 음절 바로 옆에 떠 있다', async () => {
     blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }, { text: '다', start: 2.5, end: 3 }] }]
     await mount()

@@ -5,7 +5,7 @@ import { IconAction } from '@/features/songs/IconAction'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
 import { formatTime } from './timeFormat'
-import { besideRange, characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, resizeBlock, sameSlotIssues, windowAt, type Drafts } from './timelineLogic'
+import { besideRange, characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, keepSyllableZoom, MIN_SYLLABLE_WINDOW, resizeBlock, sameSlotIssues, syllableCenter, syllableZoomAt, windowAt, zoomAround, type Drafts, type SyllableZoom } from './timelineLogic'
 
 function detailTrackSize(fill: boolean, detailHeight: number | undefined, compact: 'normal' | 'short'): { className: string; style?: CSSProperties } {
   if (fill) return { className: 'min-h-20 flex-1' }
@@ -19,11 +19,16 @@ const TOOLS = {
   fitBlock: { label: '블록에 맞춤', icon: 'fitBlock', description: '선택한 블록이 꽉 차게 상세 타임라인을 확대합니다.' },
   fitSong: { label: '곡 전체', icon: 'fitSong', description: '상세 타임라인에 곡 처음부터 끝까지 보이게 합니다.' }
 } as const
+const SYLLABLE_TOOLS = {
+  zoomIn: { label: '음절 줄 확대', icon: 'zoomIn', description: '선택한 블록의 음절 줄만 두 배로 확대합니다.', factor: 1 / 2 },
+  zoomOut: { label: '음절 줄 축소', icon: 'zoomOut', description: '선택한 블록의 음절 줄만 두 배 넓은 구간으로 봅니다.', factor: 2 }
+} as const
 const DISTRIBUTE = { label: '균등 분배', icon: 'distribute', description: '선택한 블록의 음절들을 같은 길이로 나눕니다.' } as const
 const FLOATING_TOOL_WIDTH = 35
 const FLOATING_TOOL_GAP = 10
 const FLOATING_TOOL_CHIP = 'rounded-control-mini bg-white shadow-sm ring-1 ring-slate-300'
 const PICKED_DISTRIBUTE = '고른 음절들을 같은 길이로 나눕니다.'
+const WAITING = '파형이 준비되면 쓸 수 있습니다.'
 const explain = (description: string, reason: string) => `${description} ${reason}`
 
 const SKELETON_BARS = Array.from({ length: 72 }, (_, index) => Math.round((0.2 + 0.7 * Math.abs(Math.sin(index * 0.45) * Math.cos(index * 0.13))) * 100))
@@ -40,7 +45,9 @@ function WaveformSkeleton({ active }: { active: boolean }) {
 export function TimelinePlaceholder({ wave, fill, detailHeight, compact }: { wave: PlaceholderWave; fill: boolean; detailHeight?: number; compact: 'normal' | 'short' }) {
   const trackSize = detailTrackSize(fill, detailHeight, compact)
   return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인">
-    <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>{Object.values(TOOLS).map((tool) => <IconAction key={tool.icon} {...tool} disabled reason={explain(tool.description, '파형이 준비되면 쓸 수 있습니다.')} onClick={() => {}} />)}</div>
+    <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>{Object.values(TOOLS).map((tool) => <IconAction key={tool.icon} {...tool} disabled reason={explain(tool.description, WAITING)} onClick={() => {}} />)}
+      <div role="group" aria-label="음절 줄 보기" className="ml-auto flex items-center gap-1"><strong className="mr-1">음절 줄</strong>{Object.values(SYLLABLE_TOOLS).map(({ label, icon, description }) => <IconAction key={icon} label={label} icon={icon} description={description} disabled reason={explain(description, WAITING)} onClick={() => {}} />)}</div>
+    </div>
     <div className="h-14 shrink-0 rounded border border-slate-200 bg-slate-100" aria-hidden="true" />
     <div role="status" aria-label="상세 타임라인" className={`flex items-center justify-center rounded border border-slate-200 bg-slate-50 text-sm text-slate-500 ${trackSize.className}`} style={trackSize.style}>
       {wave === 'error' ? WAVE_STATUS.error : <><WaveformSkeleton active={wave === 'loading'} /><span className="sr-only">{WAVE_STATUS[wave]}</span></>}
@@ -122,6 +129,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const [waveError, setWaveError] = useState<string | null>(null)
   const map = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
+  const syllables = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
   const releaseDragListeners = useRef<(() => void) | null>(null)
   const handledPointerEvents = useRef(new WeakSet<Event>())
@@ -132,6 +140,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const [group, setGroup] = useState<ReadonlySet<number>>(() => new Set())
   const [charSelection, setCharSelection] = useState<CharSelection | null>(null)
   const [band, setBand] = useState<Band | null>(null)
+  const [syllableZoom, setSyllableZoom] = useState<SyllableZoom | null>(null)
   const [notice, setNotice] = useState<{ block: number; text: string } | null>(null)
   const blockRefs = useRef<Record<number, HTMLButtonElement | null>>({})
   const [handledSelection, setHandledSelection] = useState('')
@@ -160,6 +169,15 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   if ((playing || revealing) && !(position >= target[0] && position <= target[1])) target = windowAt(position - span * 0.1, span, duration)
   if (!Object.is(target[0], view[0]) || !Object.is(target[1], view[1])) setView(target)
 
+  const selectedRange = selectedBlock ? characterRange(selectedBlock) : null
+  if (syllableZoom && selectedBlock && selectedRange) {
+    const kept = keepSyllableZoom(syllableZoom, view, selectedBlock.index, selectedRange, duration)
+    if (kept !== syllableZoom) setSyllableZoom(kept)
+  }
+  const syllableView = syllableZoom?.view ?? view
+  const syllableSpan = syllableView[1] - syllableView[0]
+  const syllablePercent = (time: number) => (time - syllableView[0]) / syllableSpan * 100
+
   useAbortableEffect((signal) => { signal.addEventListener('abort', () => releaseDragListeners.current?.()) }, [])
 
   useAbortableEffect((signal) => {
@@ -183,9 +201,11 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     onSelect(index, openInspector)
     if (openInspector) blockRefs.current[index]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
-  function zoom(factor: number, center = (view[0] + view[1]) / 2): void {
-    const next = Math.min(duration, Math.max(Math.min(2, duration), span * factor))
-    setView(windowAt(center - next * (center - view[0]) / span, next, duration))
+  function zoom(factor: number): void { setView(zoomAround(view, factor, (view[0] + view[1]) / 2, duration)) }
+  function zoomSyllables(factor: number): void {
+    if (!selectedBlock || !selectedRange) return
+    const center = syllableCenter(syllableView, selectedRange)
+    setSyllableZoom(syllableZoomAt(windowAt(center - syllableSpan * factor / 2, syllableSpan * factor, duration, MIN_SYLLABLE_WINDOW), view, selectedBlock.index))
   }
   useAbortableEffect((signal) => {
     const element = track.current
@@ -195,13 +215,32 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       if (event.ctrlKey || event.metaKey) {
         const rect = element.getBoundingClientRect()
         const center = view[0] + Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width))) * span
-        const next = Math.min(duration, Math.max(Math.min(2, duration), span * (event.deltaY > 0 ? 1.2 : 1 / 1.2)))
-        setView(windowAt(center - next * (center - view[0]) / span, next, duration))
+        setView(zoomAround(view, event.deltaY > 0 ? 1.2 : 1 / 1.2, center, duration))
       } else setView(windowAt(view[0] + (event.deltaX || event.deltaY) / Math.max(1, width) * span, span, duration))
     }
     element.addEventListener('wheel', wheel, { passive: false })
     signal.addEventListener('abort', () => element.removeEventListener('wheel', wheel))
   }, [duration, span, view, width])
+  const syllableBlock = selectedBlock?.index
+  useAbortableEffect((signal) => {
+    const element = syllables.current
+    if (!element || syllableBlock === undefined) return
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      const rect = element.getBoundingClientRect()
+      const length = syllableView[1] - syllableView[0]
+      if (event.ctrlKey || event.metaKey) {
+        const center = syllableView[0] + Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width))) * length
+        setSyllableZoom(syllableZoomAt(zoomAround(syllableView, event.deltaY > 0 ? 1.2 : 1 / 1.2, center, duration, MIN_SYLLABLE_WINDOW), view, syllableBlock))
+        return
+      }
+      const start = syllableView[0] + (event.deltaX || event.deltaY) / Math.max(1, rect.width) * length
+      if (syllableZoom) setSyllableZoom({ ...syllableZoom, view: windowAt(start, length, duration, MIN_SYLLABLE_WINDOW) })
+      else setView(windowAt(start, length, duration))
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    signal.addEventListener('abort', () => element.removeEventListener('wheel', wheel))
+  }, [duration, view, syllableView, syllableZoom, syllableBlock])
   function beginMap(event: PointerEvent<HTMLElement>, kind: MapDrag['kind']): void {
     event.preventDefault(); event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -288,9 +327,9 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     onChange({ ...block, chars, show: Math.min(block.show, chars[0]?.start ?? block.show), hide: Math.max(block.hide, chars.at(-1)?.end ?? block.hide) }, gesture)
   }
   function nextGesture(): string { gestures.current += 1; return `timeline-${gestures.current}` }
-  function timeAt(clientX: number): number | null {
+  function syllableTimeAt(clientX: number): number | null {
     const rect = track.current?.getBoundingClientRect()
-    return rect?.width ? view[0] + (clientX - rect.left) / rect.width * span : null
+    return rect?.width ? syllableView[0] + (clientX - rect.left) / rect.width * syllableSpan : null
   }
   function moveGroupBy(block: TimingBlock, delta: number): void {
     choose(block.index, false)
@@ -314,7 +353,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     if (!state || state.pointer !== event.pointerId || !rect?.width || !editable) return
     if (!state.dragged && Math.hypot(event.clientX - state.x, event.clientY - state.y) <= 3) return
     state.dragged = true
-    onChange(moveCharacters(state.block, state.first, state.last, (event.clientX - state.x) / rect.width * span, duration), state.gesture)
+    onChange(moveCharacters(state.block, state.first, state.last, (event.clientX - state.x) / rect.width * syllableSpan, duration), state.gesture)
   }
   function endChar(event: PointerPosition): void {
     const state = charDrag.current
@@ -336,11 +375,11 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     setNotice(null); onChange(next)
   }
   const trackSize = detailTrackSize(fill, detailHeight, compact)
-  const tight = selectedBlock?.chars.some((char) => (char.end - char.start) / span * width < 12) ?? false
+  const tight = selectedBlock?.chars.some((char) => (char.end - char.start) / syllableSpan * width < 12) ?? false
   const distributeDescription = picked ? PICKED_DISTRIBUTE : DISTRIBUTE.description
   const distributeReason = !selectedBlock ? null : !editable ? '저장하는 중에는 바꿀 수 없습니다.' : picked ? picked.last <= picked.first ? '음절을 두 개 이상 골라 주세요.' : null : selectedBlock.chars.length < 2 ? '음절이 두 개 이상인 블록만 나눌 수 있습니다.' : null
   const distributeTool = <IconAction {...DISTRIBUTE} compact label={picked && picked.last > picked.first ? `균등 분배(음절 ${picked.last - picked.first + 1}개)` : DISTRIBUTE.label} description={distributeDescription} disabled={distributeReason !== null} reason={distributeReason && explain(distributeDescription, distributeReason)} onClick={distribute} />
-  const floatingLeft = selectedBlock ? besideRange(characterRange(selectedBlock) ?? [selectedBlock.show, selectedBlock.hide], view, width, FLOATING_TOOL_WIDTH, FLOATING_TOOL_GAP) : null
+  const floatingLeft = selectedBlock ? besideRange(selectedRange ?? [selectedBlock.show, selectedBlock.hide], syllableView, width, FLOATING_TOOL_WIDTH, FLOATING_TOOL_GAP) : null
   return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDown={(event) => { if (event.key === 'Escape' && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
       <IconAction {...TOOLS.zoomIn} onClick={() => zoom(1 / 2)} />
@@ -349,6 +388,9 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       <IconAction {...TOOLS.fitSong} onClick={() => setView([0, duration])} />
       {group.size > 1 && <span role="status" className="text-slate-600">블록 {group.size}개 선택됨</span>}
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
+      <div role="group" aria-label="음절 줄 보기" className="ml-auto flex items-center gap-1"><strong className="mr-1">음절 줄</strong>
+        {Object.values(SYLLABLE_TOOLS).map(({ factor, ...tool }) => <IconAction key={tool.icon} {...tool} disabled={!selectedRange} reason={selectedRange ? null : explain(tool.description, '먼저 블록을 선택해 주세요.')} onClick={() => zoomSyllables(factor)} />)}
+      </div>
     </div>
     <div ref={map} className="relative h-14 shrink-0 overflow-hidden rounded border border-slate-200 bg-slate-100" aria-label="곡 전체 미니맵" onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) setView(windowAt((event.clientX - rect.left) / rect.width * duration - span / 2, span, duration)) }}>
       <WaveCanvas wave={waveform} height={56} />
@@ -377,15 +419,15 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       {position >= view[0] && position <= view[1] && <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${percent(position)}%` }} />}
     </div>
     {selectedBlock && <div className="relative shrink-0">
-      <div className="relative h-9 touch-none overflow-hidden rounded bg-brand-50" aria-label="선택 블록 글자 경계"
-      onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const at = timeAt(event.clientX); if (at === null) return; event.currentTarget.setPointerCapture(event.pointerId); updateBand({ pointer: event.pointerId, from: at, to: at }, selectedBlock) }}
-      onPointerMove={(event) => { if (!band || band.pointer !== event.pointerId) return; const at = timeAt(event.clientX); if (at !== null) updateBand({ ...band, to: at }, selectedBlock) }}
+      <div ref={syllables} className="relative h-9 touch-none overflow-hidden rounded bg-brand-50" aria-label="선택 블록 글자 경계"
+      onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const at = syllableTimeAt(event.clientX); if (at === null) return; event.currentTarget.setPointerCapture(event.pointerId); updateBand({ pointer: event.pointerId, from: at, to: at }, selectedBlock) }}
+      onPointerMove={(event) => { if (!band || band.pointer !== event.pointerId) return; const at = syllableTimeAt(event.clientX); if (at !== null) updateBand({ ...band, to: at }, selectedBlock) }}
       onPointerUp={(event) => { if (band?.pointer !== event.pointerId) return; if (band.from === band.to) setCharSelection(null); setBand(null) }}
       onPointerCancel={() => setBand(null)} onLostPointerCapture={() => setBand(null)}>
-      {band && <div className="pointer-events-none absolute inset-y-0 bg-brand-400/30" style={{ left: `${percent(Math.min(band.from, band.to))}%`, width: `${Math.abs(band.to - band.from) / span * 100}%` }} />}
-      {selectedBlock.chars.map((char, index) => { const chosen = picked !== null && index >= picked.first && index <= picked.last; return <div key={index} data-char-selected={chosen || undefined} className={`absolute top-1 h-7 border text-center text-xs ${chosen ? 'border-brand-800 bg-brand-300' : 'border-brand-300'}`} style={{ left: `${percent(char.start)}%`, width: `${Math.max(0, (char.end - char.start) / span * 100)}%` }}>
+      {band && <div className="pointer-events-none absolute inset-y-0 bg-brand-400/30" style={{ left: `${syllablePercent(Math.min(band.from, band.to))}%`, width: `${Math.abs(band.to - band.from) / syllableSpan * 100}%` }} />}
+      {selectedBlock.chars.map((char, index) => { const chosen = picked !== null && index >= picked.first && index <= picked.last; return <div key={index} data-char-selected={chosen || undefined} className={`absolute top-1 h-7 border text-center text-xs ${chosen ? 'border-brand-800 bg-brand-300' : 'border-brand-300'}`} style={{ left: `${syllablePercent(char.start)}%`, width: `${Math.max(0, (char.end - char.start) / syllableSpan * 100)}%` }}>
         <button type="button" disabled={!editable} aria-label={`${index + 1}번째 글자 ${char.text} ${formatTime(char.start)}부터 ${formatTime(char.end)}까지`} aria-pressed={chosen} className="h-full w-full touch-none cursor-grab overflow-hidden" onPointerDown={(event) => beginChar(event, selectedBlock, index)} onPointerMove={moveChar} onPointerUp={endChar} onPointerCancel={() => { charDrag.current = null }} onLostPointerCapture={(event) => { if (charDrag.current?.pointer === event.pointerId) charDrag.current = null }} onKeyDown={(event) => { if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return; event.preventDefault(); const range = chosen && picked ? picked : { block: selectedBlock.index, first: index, last: index, anchor: index }; setCharSelection(range); onChange(moveCharacters(selectedBlock, range.first, range.last, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05), duration)) }}>{char.text}</button>
-        {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`${index + 1}번째 글자 ${edge === 'start' ? '시작' : '끝'} 경계`} className={`absolute -top-1 h-9 w-3 touch-none cursor-ew-resize rounded bg-brand-600/70 ${edge === 'start' ? '-left-1.5' : '-right-1.5'}`} onPointerDown={(event) => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); boundaryGesture.current = nextGesture() }} onPointerMove={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const at = timeAt(event.clientX); if (at !== null) changeBoundary(selectedBlock, index, edge, at, boundaryGesture.current) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); changeBoundary(selectedBlock, index, edge, char[edge] + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }} />)}</div> })}
+        {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`${index + 1}번째 글자 ${edge === 'start' ? '시작' : '끝'} 경계`} className={`absolute -top-1 h-9 w-3 touch-none cursor-ew-resize rounded bg-brand-600/70 ${edge === 'start' ? '-left-1.5' : '-right-1.5'}`} onPointerDown={(event) => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); boundaryGesture.current = nextGesture() }} onPointerMove={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const at = syllableTimeAt(event.clientX); if (at !== null) changeBoundary(selectedBlock, index, edge, at, boundaryGesture.current) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); changeBoundary(selectedBlock, index, edge, char[edge] + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }} />)}</div> })}
     </div>
       {floatingLeft !== null && <div data-floating-tool="distribute" data-floating-place="beside" className={`absolute top-1 z-20 ${FLOATING_TOOL_CHIP}`} style={{ left: floatingLeft }}>{distributeTool}</div>}
     </div>}
