@@ -26,7 +26,6 @@ const SYLLABLE_TOOLS = {
 } as const
 const SNAP = { label: '클립', icon: 'snap', description: '블록을 끌 때 다른 블록의 양 끝이나 멈춰 있는 재생 위치에 붙입니다.' } as const
 const SNAP_PIXELS = 8
-const TYPING_FIELDS = 'input:not([type=range], [type=checkbox], [type=radio]), textarea, [contenteditable]'
 const DISTRIBUTE = { label: '균등 분배', icon: 'distribute', description: '선택한 블록의 음절들을 같은 길이로 나눕니다.' } as const
 const FLOATING_TOOL_WIDTH = 35
 const FLOATING_TOOL_GAP = 10
@@ -254,7 +253,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   function leaveKeyboardFocus(pressed: HTMLElement): void {
     const element = track.current
     const active = element?.ownerDocument?.activeElement
-    if (active && active !== pressed && !active.matches(TYPING_FIELDS)) element.focus({ preventScroll: true })
+    if (active && active !== pressed) element.focus({ preventScroll: true })
   }
   function beginBlock(event: PointerEvent<HTMLElement>, block: TimingBlock, part: Drag['kind']): void {
     if (drag.current) return
@@ -277,12 +276,13 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       releaseDragListeners.current = null
     }
   }
+  function latestBlocks(members: TimingBlock[]): TimingBlock[] { return members.map((member) => blocks.find((block) => block.index === member.index) ?? member) }
   function movePointer(event: PointerPosition): void {
     const state = drag.current
     const rect = track.current?.getBoundingClientRect()
     if (!state || state.pointer !== event.pointerId || !rect?.width) return
     if (!state.dragged && Math.hypot(event.clientX - state.x, event.clientY - state.y) <= 3) return
-    if (!state.dragged) { state.dragged = true; if (state.members.length < 2 && group.size) setGroup(new Set()); if (editable) choose(state.block.index, false) }
+    if (!state.dragged) { state.dragged = true; state.members = latestBlocks(state.members); state.block = latestBlocks([state.block])[0]; if (state.members.length < 2 && group.size) setGroup(new Set()); if (editable) choose(state.block.index, false) }
     if (!editable) return
     const range = characterRange(state.block)
     if (!range) return

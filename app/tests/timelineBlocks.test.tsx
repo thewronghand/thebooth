@@ -47,8 +47,7 @@ async function mount(): Promise<void> {
     get ownerDocument() { return { activeElement: active } }, addEventListener: () => {}, removeEventListener: () => {}
   }
 }
-const elsewhere = { matches: () => false }
-const typing = { matches: () => true }
+const elsewhere = {}
 const track = () => labelled('상세 타임라인')
 const onTrack = (x: number, y: number, extra: object = {}) => { const self = { setPointerCapture: vi.fn() }; return pointer(11 + x, 21 + y, { currentTarget: self, target: self, button: 0, ...extra }) }
 const marqueeStyle = () => findElement(harness.tree, (item) => 'data-marquee' in item.props)?.props.style
@@ -69,7 +68,7 @@ beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks()
   vi.stubGlobal('window', { setTimeout, clearTimeout, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, addEventListener: () => {}, removeEventListener: () => {} })
   blocks = [line(0, 1, 2), line(1, 2.5, 3.5), line(2, 4, 5), line(3, 7, 8)]
-  selected = null; position = 0; snap = true; stopped = true; playing = false; active = typing
+  selected = null; position = 0; snap = true; stopped = true; playing = false; active = elsewhere
 })
 afterEach(() => { harness.unmount(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
@@ -170,6 +169,12 @@ describe('빈 곳을 끌어 블록 고르기', () => {
     selected = 3; harness.rerender(); await harness.flush()
     expect(grouped()).toEqual([])
   })
+  it('누르는 순간 입력 칸에 적던 시각이 저장되면, 바로 끌어도 저장된 시각에서 옮긴다', async () => {
+    snap = false; await mount()
+    trackFocus.mockImplementationOnce(() => { blocks = blocks.map((block) => block.index === 3 ? line(3, 6, 8) : block); harness.rerender() })
+    await drag(() => blockButton(4), 750, 800)
+    expect(lastBlocks()[0].chars[0].start).toBeCloseTo(6.5); expect(lastBlocks()[0].chars[0].end).toBeCloseTo(8.5)
+  })
   it('묶음을 끄는 중에는 Esc로 묶음이 풀리지 않는다', async () => {
     snap = false; await mount(); await marquee([50, 90], [450, 0])
     fire(blockButton(2), 'onPointerDown', pointer(300)); fire(blockButton(2), 'onPointerMove', pointer(340)); await harness.flush()
@@ -183,9 +188,9 @@ describe('빈 곳을 끌어 블록 고르기', () => {
     await drag(() => labelled('2번째 블록 끝 늘이기'), 350, 400)
     expect(starts().map((start) => Number(start.toFixed(3)))).toEqual([1.5, 3, 4.5])
   })
-  it('블록을 포인터로 잡으면 다른 곳에 남은 키보드 초점을 타임라인으로 옮기고, 글자 입력 칸의 초점은 두며, 자기 초점은 지킨다', async () => {
+  it('블록을 포인터로 잡으면 다른 곳에 남은 키보드 초점을 타임라인으로 옮기고, 자기 초점은 지킨다', async () => {
     await mount()
-    for (const [element, calls] of [[elsewhere, 1], [typing, 0], [capture, 0]] as const) {
+    for (const [element, calls] of [[elsewhere, 1], [capture, 0]] as const) {
       active = element; trackFocus.mockClear()
       fire(blockButton(4), 'onPointerDown', pointer(700)); fire(blockButton(4), 'onPointerCancel', {}); await harness.flush()
       expect(trackFocus).toHaveBeenCalledTimes(calls)

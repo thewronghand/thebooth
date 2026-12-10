@@ -32,7 +32,7 @@ it.skipIf(!supported)('Electron에서 빈 곳을 끌어 블록을 묶어 옮기�
     expect(result.marquee.after.focused).toBe('상세 타임라인')
     expect(result.group.after.blocks.map((block) => block.start)).toEqual([1.5, 3, 4.5, 7].map((start) => expect.closeTo(start, 1)))
     expect(grouped(result.picked)).toEqual([false, false, false, false]); expect(result.picked.focused).toBe('상세 타임라인')
-    expect(result.keptFocus).toEqual([true, true, true, false, false, false, false])
+    expect(result.keptFocus).toEqual([false, false, false])
     expect(result.arrow.blocks).toEqual(result.picked.blocks)
     expect(grouped(result.outside.after)).toEqual([true, true, false, false]); expect(result.outside.after.marquee).toBe(false)
     expect(grouped(result.escaped)).toEqual([false, false, false, false])

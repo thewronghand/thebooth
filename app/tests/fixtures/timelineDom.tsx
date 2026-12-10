@@ -25,7 +25,7 @@ Object.assign(window, {
   timelineReady: async () => { for (let attempt = 0; attempt < 300 && buttons().length < 4; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 20)) },
   timelineFocus: (number: number) => { buttons()[number - 1].focus() },
   timelineProbe: () => {
-    const fields = ['<input type="text">', '<input type="number">', '<textarea></textarea>', '<input type="range">', '<input type="checkbox">', '<select></select>', '<button>버튼</button>']
+    const fields = ['<input type="text">', '<input type="range">', '<button>버튼</button>']
     const block = buttons()[3]
     const at = block.getBoundingClientRect()
     return fields.map((html) => {
