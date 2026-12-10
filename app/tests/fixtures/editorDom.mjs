@@ -10,20 +10,24 @@ void app.whenReady().then(async () => {
   window.webContents.on('console-message', (_event, _level, message) => console.error(message))
   await window.loadURL(process.argv[2])
   await window.webContents.executeJavaScript('window.editorReady()')
-  let low = 488; let high = 760
-  while (high - low > 1) {
-    const height = Math.floor((low + high) / 2)
-    window.setContentSize(1100, height)
-    if (await window.webContents.executeJavaScript(`window.editorProbe(${height})`)) high = height
-    else low = height
+  async function lowestWithMonitor(width, low, high) {
+    while (high - low > 1) {
+      const height = Math.floor((low + high) / 2)
+      window.setContentSize(width, height)
+      if (await window.webContents.executeJavaScript(`window.editorProbe(${height})`)) high = height
+      else low = height
+    }
+    return high
   }
+  const high = await lowestWithMonitor(1100, 488, 760)
   const flips = []
   for (let height = 645; height <= 705; height += 12) {
     window.setContentSize(1100, height)
     flips.push(await window.webContents.executeJavaScript(`window.editorFlips(${height})`))
   }
-  window.setContentSize(1400, 650)
-  const mixerGrow = await window.webContents.executeJavaScript('window.editorMixerGrow(650)')
+  const tight = await lowestWithMonitor(1400, 640, 760) + 2
+  window.setContentSize(1400, tight)
+  const mixerGrow = await window.webContents.executeJavaScript(`window.editorMixerGrow(${tight})`)
   window.setContentSize(1100, high)
   if (!await window.webContents.executeJavaScript(`window.editorProbe(${high})`)) throw new Error('인스펙터 경계 높이를 찾지 못했습니다.')
   const stability = await window.webContents.executeJavaScript('window.editorStability()')
