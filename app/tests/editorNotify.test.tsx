@@ -84,7 +84,7 @@ describe('만들기 창이 떠나기 체인에 알리는 것', () => {
 describe('편집기가 만들기 창에 건네는 재생 위치', () => {
   it('건넨 통로는 지금의 곡 길이를 읽고, 편집기가 내려가면 등록을 푼다', async () => {
     const ready: Song = { ...song, status: { separation: 'ready', notes: 'ready', alignment: 'none' } }
-    const api = { getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]], start: 0, end: 10 }), audioUrl: () => '' } as unknown as Api
+    const api = { getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]], start: 0, end: 10 }), audioUrl: () => '' } as unknown as Api
     let bridge: TasteBridge | undefined
     const registerTasteBridge = (value: TasteBridge) => { bridge = value; return () => { bridge = undefined } }
     parent = new HookHarness(() => EditorScreen({ api, song: ready, busy: false, visible: true, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, registerTasteBridge }))
