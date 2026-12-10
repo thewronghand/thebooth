@@ -1,6 +1,7 @@
 import { Button } from '@thewrong/ui'
 import { useMemo, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useLatestRef } from '@/hooks/useLatestRef'
 import { IconAction } from '@/features/songs/IconAction'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
@@ -142,6 +143,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const track = useRef<HTMLDivElement>(null)
   const syllables = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
+  const currentBlocks = useLatestRef(blocks)
   const releaseDragListeners = useRef<(() => void) | null>(null)
   const handledPointerEvents = useRef(new WeakSet<Event>())
   const mapDrag = useRef<MapDrag | null>(null)
@@ -276,7 +278,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       releaseDragListeners.current = null
     }
   }
-  function latestBlocks(members: TimingBlock[]): TimingBlock[] { return members.map((member) => blocks.find((block) => block.index === member.index) ?? member) }
+  function latestBlocks(members: TimingBlock[]): TimingBlock[] { return members.map((member) => currentBlocks.current.find((block) => block.index === member.index) ?? member) }
   function movePointer(event: PointerPosition): void {
     const state = drag.current
     const rect = track.current?.getBoundingClientRect()

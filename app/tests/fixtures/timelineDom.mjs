@@ -53,6 +53,7 @@ void app.whenReady().then(async () => {
   const single = middle(alone.blocks[20])
   const songSingle = await drag([single[0] - 2, single[1]], [single[0] + 4, single[1]])
   window.webContents.debugger.detach()
-  console.log(JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle }))
+  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle })
+  await new Promise((written) => process.stdout.write(result, written))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

@@ -175,6 +175,21 @@ describe('빈 곳을 끌어 블록 고르기', () => {
     await drag(() => blockButton(4), 750, 800)
     expect(lastBlocks()[0].chars[0].start).toBeCloseTo(6.5); expect(lastBlocks()[0].chars[0].end).toBeCloseTo(8.5)
   })
+  it('묶음에서 잡지 않은 블록의 시각이 저장돼도 저장된 시각에서 함께 옮긴다', async () => {
+    snap = false; await mount(); await marquee([50, 90], [450, 0])
+    trackFocus.mockImplementationOnce(() => { blocks = blocks.map((block) => block.index === 2 ? line(2, 5, 6) : block); harness.rerender() })
+    await drag(() => blockButton(2), 300, 350)
+    expect(starts().map((start) => Number(start.toFixed(3)))).toEqual([1.5, 3, 5.5])
+  })
+  it('누르는 순간 캡처를 잃어 창에서 이동을 받아도 저장된 시각에서 옮긴다', async () => {
+    const listeners: Record<string, (event: object) => void> = {}
+    vi.stubGlobal('window', { ...window, addEventListener: (type: string, listener: (event: object) => void) => { listeners[type] = listener } })
+    snap = false; await mount()
+    trackFocus.mockImplementationOnce(() => { blocks = blocks.map((block) => block.index === 3 ? line(3, 6, 8) : block); harness.rerender() })
+    fire(blockButton(4), 'onPointerDown', pointer(750)); await harness.flush()
+    listeners.pointermove(pointer(800)); await harness.flush()
+    expect(lastBlocks()[0].chars[0].start).toBeCloseTo(6.5); expect(lastBlocks()[0].chars[0].end).toBeCloseTo(8.5)
+  })
   it('묶음을 끄는 중에는 Esc로 묶음이 풀리지 않는다', async () => {
     snap = false; await mount(); await marquee([50, 90], [450, 0])
     fire(blockButton(2), 'onPointerDown', pointer(300)); fire(blockButton(2), 'onPointerMove', pointer(340)); await harness.flush()
