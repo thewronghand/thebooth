@@ -50,14 +50,16 @@ EDGE: Paints = {"dark": ("#8EA0C4", 0xB0), "light": ("#8791A6", 0x40)}
 GRID: Paints = {"dark": ("#B8C6E6", 0xDC), "light": ("#8791A6", 0xB0)}
 OCTAVE: Paints = {"dark": ("#B8C6E6", 0xA0), "light": ("#6C7690", 0x60)}
 LABEL: Paints = {"dark": ("#A9B7D6", 0x18), "light": ("#59627A", 0x10)}
-UPCOMING: Paints = {"dark": ("#8FA6DA", 0x58), "light": ("#6E86D8", 0x50)}
-UPCOMING_LINK: Paints = {"dark": ("#8FA6DA", 0x98), "light": ("#6E86D8", 0x90)}
+UPCOMING: Paints = {"dark": ("#8FA6DA", 0x58), "light": ("#4C63C4", 0x50)}
+UPCOMING_LINK: Paints = {"dark": ("#8FA6DA", 0x98), "light": ("#4C63C4", 0x90)}
 SUNG: Paints = {"dark": ("#6F97FF", 0x00), "light": ("#2F49D1", 0x00)}
 SUNG_LINK: Paints = {"dark": ("#6F97FF", 0x90), "light": ("#2F49D1", 0x80)}
 GLOW: Paints = {"dark": ("#5B86FF", 0x10), "light": ("#2F49D1", 0x40)}
 NOW: Paints = {"dark": ("#DCE7FF", 0x00), "light": ("#2F49D1", 0x00)}
 INK: Paints = {"dark": ("#F2F6FF", 0x00), "light": ("#20242E", 0x00)}
 CLEAR: Paints = {"dark": ("#000000", 0xFF), "light": ("#000000", 0xFF)}
+# 바탕이 옅어도 글자가 배경에 묻히지 않게 하는 외곽선
+HALO: Paints = {tone: (value, 0x50) for tone, value in PANEL.items()}
 
 
 def mono_font() -> str:
@@ -238,14 +240,13 @@ class _Canvas:
         fill: Paints,
         body: str,
         tags: str = "",
-        outline: Paints | None = None,
     ) -> None:
         x, y = (value * self.factor for value in at)
         self.add(
             "BARTEXT",
             *span,
-            f"\\an4\\pos({x:g},{y:g})\\fs{size * self.factor:g}"
-            f"{self.paint(span, fill, outline, TEXT_CHANGE_SECONDS)}{tags}",
+            f"\\an4\\pos({x:g},{y:g})\\fs{size * self.factor:g}\\bord{1.6 * self.factor:g}"
+            f"{self.paint(span, fill, HALO, TEXT_CHANGE_SECONDS)}{tags}",
             body,
         )
 
@@ -344,11 +345,10 @@ def _frame(
     lines = [_rect(0, y - PANEL_TOP - 0.5, roll, 1) for midi, y in rows.items() if midi % 12]
     octaves = {midi: y - PANEL_TOP for midi, y in rows.items() if midi % 12 == 0}
     draw((left, PANEL_TOP), GRID, *lines)
-    halo = f"\\bord{2 * canvas.factor:g}{fade}"
     for midi, y in octaves.items():
         draw((left, PANEL_TOP), OCTAVE, _rect(0, y - 0.5, roll, 1))
         at = (left + 6, PANEL_TOP + min(max(y, 9), height - 9))
-        canvas.text(span, at, 13, LABEL, note_name(midi), halo, panel)
+        canvas.text(span, at, 13, LABEL, note_name(midi), fade)
     center = (DIAL_X, (PANEL_TOP + PANEL_BOTTOM) / 2)
     for ratio in (1, 2 / 3, 1 / 3):
         ring = f"\\bord{0.6 * canvas.factor:g}{fade}"

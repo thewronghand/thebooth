@@ -44,7 +44,15 @@ from thebooth import (
 from thebooth.pitch_bars import transpose
 from thebooth.progress import JobCancelled, NullProgress, Progress
 from thebooth.stems import Stems
-from thebooth.tone import DARK, LIGHT, Shade, ToneChoice, background_levels, follow
+from thebooth.tone import (
+    BRIGHTNESS_VERSION,
+    DARK,
+    LIGHT,
+    Shade,
+    ToneChoice,
+    background_levels,
+    follow,
+)
 from thebooth.video_options import (
     IMAGE_EXTENSIONS,
     VIDEO_FFMPEG_MISSING,
@@ -504,6 +512,29 @@ class _InnerProgress:
         self.outer.check_cancelled()
 
 
+_measuring = threading.Lock()
+
+
+def _saved_levels(background: Path, ffmpeg: Path, *, still: bool) -> tuple[float, ...]:
+    """배경 밝기. 긴 영상은 몇 초 걸리므로 곡 폴더에 남겨 한 번만 잰다."""
+    record = background.parent / "preview" / f"{background.name}.brightness.json"
+    # 편집 중 이어지는 미리보기 요청이 같은 영상을 동시에 재지 않게 한다.
+    with _measuring:
+        stat = background.stat()
+        identity = [BRIGHTNESS_VERSION, stat.st_size, stat.st_mtime_ns]
+        with suppress(OSError, ValueError, KeyError, TypeError):
+            saved = json.loads(record.read_text(encoding="utf-8"))
+            levels = tuple(float(level) for level in saved["levels"])
+            if saved["identity"] == identity and levels:
+                return levels
+        levels = background_levels(background, ffmpeg, still=still)
+        with suppress(OSError):
+            # 재는 동안 지운 곡의 폴더를 되살리지 않는다.
+            record.parent.mkdir(exist_ok=True)
+            _write_json(record, json.dumps({"identity": identity, "levels": levels}))
+        return levels
+
+
 def _shade(
     choice: ToneChoice | None, background: Path | None, ffmpeg: Path | None, *, still: bool = False
 ) -> Shade:
@@ -514,7 +545,11 @@ def _shade(
         return LIGHT
     if ffmpeg is None:
         raise ValueError(VIDEO_FFMPEG_MISSING)
-    return follow(background_levels(background, ffmpeg, still=still))
+    return follow(_saved_levels(background, ffmpeg, still=still))
+
+
+def _boxed(options: ExportSettings, background: video_options.Background | None) -> bool:
+    return options.box if options.box is not None else background != "solid"
 
 
 @dataclass(frozen=True)
@@ -1426,7 +1461,7 @@ class Library:
         box_tone: ToneChoice | None = None,
         background: video_options.Background | None = None,
     ) -> tuple[str, int, list[dict[str, Any]]]:
-        shade = self._preview_shade(song_id, box_tone, background)
+        shade = self._preview_shade(song_id, box_tone, background) if box or pitch_bars else DARK
         with self.lock:
             song = self.read(song_id)
             units: list[lyrics.LyricUnit]
@@ -2193,7 +2228,8 @@ class Library:
             assert ffmpeg is not None
             if not validate_video(source, ffmpeg):
                 raise ValueError(VIDEO_UNREADABLE)
-        if "mp4" in options.formats:
+        boxed = options.lyrics is not False and _boxed(options, chosen_background)
+        if "mp4" in options.formats and (draw_bars or boxed):
             behind = source if chosen_background == "source" else image
             prepared = replace(
                 prepared,
@@ -2431,9 +2467,7 @@ class Library:
                                 units,
                                 aligned or [],
                                 resolution=options.resolution,
-                                box=options.box
-                                if options.box is not None
-                                else chosen_background != "solid",
+                                box=_boxed(options, chosen_background),
                                 box_opacity=options.box_opacity,
                                 overrides=timing_overrides,
                                 bar_notes=transpose(bar_notes, semitones) if bar_notes else None,

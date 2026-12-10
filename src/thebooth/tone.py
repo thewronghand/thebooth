@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import os
 import subprocess
-import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -21,8 +19,8 @@ ToneChoice = Literal["dark", "light", "auto"]
 Paint = tuple[str, int]
 Paints = dict[Tone, Paint]
 
-_measuring = threading.Lock()
 IMAGE_UNREADABLE = "배경 이미지를 읽을 수 없습니다. 다른 이미지를 골라 주세요."
+BRIGHTNESS_VERSION = 1  # 재는 방법을 바꾸면 올린다(곡 폴더에 남긴 값을 다시 잰다)
 SAMPLES_PER_SECOND = 4
 GRID_WIDTH, GRID_HEIGHT = 64, 36
 # 배경이 이보다 밝아지면 어두운 바탕으로, 이보다 어두워지면 밝은 바탕으로 바꾼다.
@@ -104,14 +102,6 @@ def _merge(runs: list[tuple[int, Tone]], total: int) -> list[tuple[int, Tone]]:
 
 def background_levels(path: Path, ffmpeg: Path, *, still: bool) -> tuple[float, ...]:
     """화면에 보이는 부분의 평균 밝기. 이미지는 값이 하나다."""
-    stat = path.stat()
-    # 편집 중 이어지는 미리보기 요청이 같은 영상을 동시에 재지 않게 한다.
-    with _measuring:
-        return _levels(str(path.resolve()), stat.st_size, stat.st_mtime_ns, str(ffmpeg), still)
-
-
-@lru_cache(maxsize=8)
-def _levels(path: str, size: int, mtime_ns: int, ffmpeg: str, still: bool) -> tuple[float, ...]:
     source = (
         ["-f", "image2", "-pattern_type", "none"]
         if still
@@ -122,8 +112,9 @@ def _levels(path: str, size: int, mtime_ns: int, ffmpeg: str, still: bool) -> tu
         f"{'' if still else f'fps={SAMPLES_PER_SECOND}:start_time=0,scale=iw*sar:ih,setsar=1,'}"
         f"scale={grid}:force_original_aspect_ratio=increase:flags=area,crop={grid},format=gray"
     )
-    command = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", *source, "-i", path]
-    command += ["-map", "0:V:0", *(["-frames:v", "1"] if still else []), "-vf", filters]
+    command = [str(ffmpeg), "-nostdin", "-hide_banner", "-loglevel", "error", *source]
+    command += ["-i", str(path.resolve()), "-map", "0:V:0"]
+    command += [*(["-frames:v", "1"] if still else []), "-vf", filters]
     unreadable = IMAGE_UNREADABLE if still else VIDEO_UNREADABLE
     try:
         result = subprocess.run(

@@ -18,6 +18,7 @@ from tests.test_timing_editor import _long_song
 from thebooth import lyrics, pitch_bars, subtitles
 from thebooth.align import Word
 from thebooth.melody import Note
+from thebooth.tone import color
 from thebooth.video_options import Resolution, scale
 
 RESOLUTIONS: list[Resolution] = ["1280x720", "1920x1080"]
@@ -119,8 +120,8 @@ def test_wide_ranges_thin_out_the_grid() -> None:
     def rows(high: int) -> int:
         notes = [Note(0, 1, 48), Note(1, 2, high)]
         ass = subtitles.generate([], [], bar_notes=notes)
-        color = pitch_bars.color(pitch_bars.GRID["dark"])
-        grid = next(event for event in _events(ass, "BARPANEL") if color in event)
+        fill = color(pitch_bars.GRID["dark"])
+        grid = next(event for event in _events(ass, "BARPANEL") if fill in event)
         return grid.split("}", 1)[1].count("m ")
 
     assert rows(60) == 13
@@ -134,6 +135,32 @@ def test_transpose_moves_only_the_names() -> None:
     before, after = (subtitles.generate([], [], bar_notes=item) for item in (notes, moved))
     assert _events(before, "BAR") == _events(after, "BAR")
     assert "C4" in _texts(before, 1.5) and "D#4" in _texts(after, 1.5)
+
+
+def test_shapes_grow_with_the_resolution() -> None:
+    notes = [Note(1, 2, 60), Note(2.1, 3, 64)]
+    small, large = (
+        subtitles.generate([], [], resolution=resolution, bar_notes=notes)
+        for resolution in RESOLUTIONS
+    )
+    for style in ("BARPANEL", "BAR", "BARSUNG", "BARLINK", "BARNOW"):
+        assert all(r"\fscx" not in event for event in _events(small, style))
+        assert all(r"\fscx150\fscy150" in event for event in _events(large, style))
+
+
+def test_dial_is_a_clock_of_notes_with_c_on_top() -> None:
+    radius = pitch_bars.DIAL_RADIUS
+    for midi, expected in ((60, (0, -radius)), (63, (radius, 0)), (66, (0, radius))):
+        assert pitch_bars._dial(midi) == pytest.approx(expected)
+        assert pitch_bars._dial(midi + 12) == pytest.approx(expected)
+
+
+def test_close_notes_are_linked_and_distant_ones_are_not() -> None:
+    notes = [Note(1, 2, 60), Note(2.1, 3, 64), Note(5, 6, 60)]
+    links = _events(subtitles.generate([], [], bar_notes=notes), "BARLINK")
+    # 부를 선과 부른 선이 하나씩이다.
+    assert len(links) == 2
+    assert _x_at(links[0], 2) == pytest.approx(pitch_bars.LINE_X, abs=pitch_bars.BAR_GAP + 1)
 
 
 def test_single_pitch_song_has_finite_positions() -> None:
@@ -247,7 +274,12 @@ def test_export_matches_preview_and_leaves_the_sound_alone(tmp_path: Path) -> No
         )
         assert saved.status_code == 200
         wait_for(client, client.post(f"{base}/make", headers=HEADERS).json()["job_id"], "done")
-        screen = {"resolution": "1920x1080", "box": True, "box_opacity": 70}
+        screen = {
+            "resolution": "1920x1080",
+            "box": True,
+            "box_opacity": 70,
+            "box_tone": "light",
+        }
         preview = client.post(
             f"{base}/preview/subtitles",
             headers=HEADERS,
