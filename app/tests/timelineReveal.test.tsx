@@ -21,7 +21,7 @@ function labelled(label: string): Element {
 }
 const viewLeft = () => parseFloat((labelled('보는 구간').props.style as { left: string }).left)
 async function mount(): Promise<void> {
-  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks: [], selected: null, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill, problems: [], position, playing, detailHeight, reveal, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks: [], selected: null, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill, problems: [], position, playing, detailHeight, reveal, snap: false, stopped: true, onSnapChange: () => {}, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
   await harness.flush()
 }
 async function update(): Promise<void> { harness!.rerender(); await harness!.flush(); await vi.advanceTimersByTimeAsync(20); await harness!.flush() }

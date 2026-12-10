@@ -1,6 +1,6 @@
 export const LAYOUT_KEY = 'thebooth.editor.layout.v1'
 
-export interface PanelLayout { inspectorWidth?: number; timelineHeight?: number }
+export interface PanelLayout { inspectorWidth?: number; timelineHeight?: number; snap?: boolean }
 
 export const INSPECTOR_DEFAULT = 320
 export const INSPECTOR_MIN = 260
@@ -50,6 +50,7 @@ export function parseLayout(text: string | null): PanelLayout {
   const timelineHeight = valid(record.timelineHeight, 80, TIMELINE_STORED_MAX)
   if (inspectorWidth !== undefined) layout.inspectorWidth = inspectorWidth
   if (timelineHeight !== undefined) layout.timelineHeight = timelineHeight
+  if (typeof record.snap === 'boolean') layout.snap = record.snap
   return layout
 }
 
@@ -62,7 +63,7 @@ export function writeLayout(storage: StorageLike | null, layout: PanelLayout): v
   if (!storage) return
   const clean = parseLayout(JSON.stringify(layout))
   try {
-    if (clean.inspectorWidth === undefined && clean.timelineHeight === undefined) storage.removeItem(LAYOUT_KEY)
+    if (!Object.keys(clean).length) storage.removeItem(LAYOUT_KEY)
     else storage.setItem(LAYOUT_KEY, JSON.stringify(clean))
   } catch { /* 외부 제약: localStorage는 차단·용량 초과면 예외를 던진다. */ }
 }

@@ -1,8 +1,8 @@
 import { Button, Tooltip } from '@thewrong/ui'
-import { AlignHorizontalDistributeCenter, ArrowLeft, Download, ExternalLink, Focus, FolderOpen, Pause, Play, Plus, Redo2, Repeat1, RotateCcw, RotateCw, Save, Settings, Square, Trash2, Undo2, UnfoldHorizontal, Wrench, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { AlignHorizontalDistributeCenter, ArrowLeft, Download, ExternalLink, Focus, FolderOpen, Magnet, Pause, Play, Plus, Redo2, Repeat1, RotateCcw, RotateCw, Save, Settings, Square, Trash2, Undo2, UnfoldHorizontal, Wrench, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { useId } from 'react'
 
-const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, settings: Settings, rebuild: Wrench, save: Save, reset: RotateCcw, undo: Undo2, redo: Redo2, back: ArrowLeft, open: FolderOpen, play: Play, stop: Square, pause: Pause, repeat: Repeat1, zoomIn: ZoomIn, zoomOut: ZoomOut, fitBlock: Focus, fitSong: UnfoldHorizontal, distribute: AlignHorizontalDistributeCenter } as const
+const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, settings: Settings, rebuild: Wrench, save: Save, reset: RotateCcw, undo: Undo2, redo: Redo2, back: ArrowLeft, open: FolderOpen, play: Play, stop: Square, pause: Pause, repeat: Repeat1, zoomIn: ZoomIn, zoomOut: ZoomOut, fitBlock: Focus, fitSong: UnfoldHorizontal, distribute: AlignHorizontalDistributeCenter, snap: Magnet } as const
 
 interface Props {
   label: string
