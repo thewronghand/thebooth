@@ -122,7 +122,7 @@ describe('편집기 패널 크기', () => {
     let finish!: (value: typeof wave) => void
     ;(api.getWaveform as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
     await mount()
-    const rect = (height: number) => ({ getBoundingClientRect: () => ({ height, width: 800, left: 0 }) })
+    const rect = (height: number) => ({ style: {}, getBoundingClientRect: () => ({ height, width: 800, left: 0 }) })
     const attach = (predicate: (item: Element) => boolean, value: object) => { (get(predicate).props.ref as { current: unknown }).current = value }
     attach((item) => item.type === 'header', rect(headerHeight))
     attach((item) => item.props['aria-label'] === '재생 컨트롤', rect(40))

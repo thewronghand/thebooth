@@ -200,11 +200,11 @@ describe('내보내기 폴더', () => {
     expect(helps()).toHaveLength(1)
     check.mockResolvedValueOnce(null)
     click('폴더 선택'); await settle()
-    expect(form.output_dir).toBe('/picked')
+    expect(form).toMatchObject({ output_dir: '/picked', output_dir_picked: true })
     expect(helps()).toEqual([])
   })
 
-  it('이 곡에서 내보낸 적이 없으면 설정한 내보내기 폴더로 채우고, 저장된 폴더가 있으면 그대로 둔다', async () => {
+  it('이 곡에서 폴더를 직접 고른 적이 없으면 설정한 내보내기 폴더로, 설정이 없으면 지난 폴더로 채우고, 직접 고른 폴더는 그대로 둔다', async () => {
     bridge.getFolderSettings.mockResolvedValue({ ...unset, exportFolder: '/exports' })
     const props = { models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport: async () => true }
     const outputDir = () => {
@@ -215,7 +215,41 @@ describe('내보내기 폴더', () => {
     harness.unmount()
     const exported = { ...song, export_defaults: { output_dir: '/before' } } as unknown as Song
     harness = new HookHarness(() => ExportModal({ song: exported, ...props })); await settle()
+    expect((await outputDir()).output_dir).toBe('/exports')
+    harness.unmount()
+    const picked = { ...song, export_defaults: { output_dir: '/before', output_dir_picked: true } } as unknown as Song
+    harness = new HookHarness(() => ExportModal({ song: picked, ...props })); await settle()
     expect((await outputDir()).output_dir).toBe('/before')
+    harness.unmount()
+    bridge.getFolderSettings.mockResolvedValue({ ...unset })
+    harness = new HookHarness(() => ExportModal({ song: exported, ...props })); await settle()
+    expect((await outputDir()).output_dir).toBe('/before')
+  })
+
+  it('설정 폴더를 읽기 전에는 지난 폴더로 내보내지 못하게 비워 둔다', async () => {
+    let finish!: (value: unknown) => void
+    bridge.getFolderSettings.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    const exported = { ...song, export_defaults: { output_dir: '/before' } } as unknown as Song
+    harness = new HookHarness(() => ExportModal({ song: exported, models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport: async () => true })); await settle()
+    const outputDir = () => (findElement(harness!.tree, (item) => item.type === ExportForm)!.props.value as { output_dir: string }).output_dir
+    expect(outputDir()).toBe('')
+    finish({ ...unset, exportFolder: '/exports' }); await settle()
+    expect(outputDir()).toBe('/exports')
+  })
+
+  it('직접 고른 폴더는 골랐다고 표시해 내보내고, 설정 폴더를 고르면 다시 설정을 따르게 한다', async () => {
+    bridge.getFolderSettings.mockResolvedValue({ ...unset, exportFolder: '/exports' })
+    const onExport = vi.fn(async () => true)
+    harness = new HookHarness(() => ExportModal({ song, models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport })); await settle()
+    const form = () => findElement(harness!.tree, (item) => item.type === ExportForm)!
+    const submit = async (patch: object) => {
+      (form().props.onExport as (value: unknown) => void)({ ...form().props.value as object, ...patch }); await settle()
+    }
+    await submit({ output_dir: '/picked', output_dir_picked: true })
+    expect(onExport).toHaveBeenLastCalledWith(expect.objectContaining({ output_dir: '/picked', output_dir_picked: true }))
+    click('새로 내보내기', findElement(harness.tree, (item) => item.props.title === '내보내기')!.props.footer as ReactNode); await settle()
+    await submit({ output_dir: '/exports', output_dir_picked: true })
+    expect(onExport).toHaveBeenLastCalledWith(expect.objectContaining({ output_dir: '/exports', output_dir_picked: false }))
   })
 
   it('내보내기 직전 확인이 막힌 뒤 [폴더 선택]으로 다시 고르면 모달 안내를 지우고, 새 폴더도 막히면 폴더 줄 안내 하나만 보인다', async () => {

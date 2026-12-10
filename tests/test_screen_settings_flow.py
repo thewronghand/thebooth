@@ -94,7 +94,6 @@ def test_screen_patch_keeps_existing_export_options(tmp_path: Path) -> None:
             **settings,
             "resolution": "1920x1080",
             "box": True,
-            "file_name": None,
             "ruby": None,
             "title_card": None,
             "countdown": None,

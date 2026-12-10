@@ -8,6 +8,7 @@ import { snapshot } from './fixtures'
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const warn = vi.hoisted(() => vi.fn())
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
+vi.mock('@/lib/bridge', () => ({ bridge: () => ({ getFolderSettings: async () => ({ projectFolder: null, exportFolder: null }) }) }))
 import { ExportModal } from '@/features/songs/ExportModal'
 import { ExportForm } from '@/features/songs/ExportForm'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'

@@ -448,7 +448,7 @@ export default function App() {
       {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
       {settingsModal}
       {errorAlert}
-      {api && songId && <div hidden={!editorVisible}><EditorContainer key={`${songId}:${editorNonce}`} api={api} id={songId} visible={editorVisible} firstMakes={firstMakes} registerLeaveGuard={registerLeaveGuard} registerProject={registerProject} onProjectStatus={changeProjectWindow} onBack={() => void leaveThen(goStart)} onPrepare={showPrepare} /></div>}
+      {api && songId && <div hidden={!editorVisible}><EditorContainer key={`${songId}:${editorNonce}`} api={api} id={songId} visible={editorVisible} firstMakes={firstMakes} registerLeaveGuard={registerLeaveGuard} registerProject={registerProject} onSaveProject={() => void saveProject(false)} onProjectStatus={changeProjectWindow} onBack={() => void leaveThen(goStart)} onPrepare={showPrepare} /></div>}
       {view.showSongs && !api && <div className="mt-8 flex flex-wrap items-center gap-3 text-sm text-slate-500"><p>{ENGINE_NOT_READY}</p><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
     </main>
   </div>
