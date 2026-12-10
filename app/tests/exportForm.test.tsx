@@ -83,6 +83,7 @@ describe('내보내기 영상 설정', () => {
     expect(slider).toContain('step="0.5"')
     expect(slider).toContain('aria-valuetext="-6.5 dB"')
     expect(slider).toContain('ui-slider')
+    expect(slider).toContain('--slider-mark')
     expect(slider).toMatch(/class="[^"]*\bw-28\b/)
     expect(slider).not.toContain('width:7rem')
   })

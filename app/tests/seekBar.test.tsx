@@ -37,11 +37,12 @@ beforeEach(() => {
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals() })
 
 describe('탐색 바', () => {
-  it('접근성 이름과 읽기 값, 곡 전체 범위를 가진다', async () => {
+  it('접근성 이름과 읽기 값, 곡 전체 범위를 가지고 툴팁으로 위치를 보인다', async () => {
     position = 65.5; await mount()
     expect(slider().props['aria-label']).toBe('재생 위치')
     expect(slider().props.min).toBe(0); expect(slider().props.max).toBe(100); expect(slider().props.value).toBe(65.5)
-    expect((slider().props.formatValue as (value: number) => string)(65.5)).toBe('1:05.50 / 1:40.00')
+    expect((slider().props.formatValue as (value: number) => string)(65.5)).toBe('1:05.50')
+    expect(slider().props.valueTooltip).toBe(true)
     expect(slider().props.disabled).toBe(false)
   })
   it('길이가 0이면 꺼지고 조작해도 아무것도 부르지 않는다', async () => {

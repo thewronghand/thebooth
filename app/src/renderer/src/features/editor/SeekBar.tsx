@@ -79,7 +79,8 @@ export function SeekBar({ position, duration, disabled = false, label = '재생 
     step={0.01}
     value={Math.min(position, Math.max(0, duration))}
     disabled={off}
-    formatValue={(value) => `${formatTime(value)} / ${formatTime(duration)}`}
+    valueTooltip
+    formatValue={formatTime}
     onValueChange={(value) => { if (!off) move(value) }}
     onPointerDown={pointerDown}
     onKeyDown={keyDown}
