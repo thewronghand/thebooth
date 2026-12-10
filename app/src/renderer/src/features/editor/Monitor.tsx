@@ -5,6 +5,7 @@ import { Spinner } from '@/components/Spinner'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
+import { hasNotes } from '@/features/songs/songLogic'
 import { ApiError, type Api, type Song, type TimingUpdate } from '@/lib/api'
 import { frameLoop, timeout } from '@/lib/scheduler'
 import { createSubtitleRenderer, type SubtitleFontCache } from './subtitleRenderer'
@@ -53,9 +54,10 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
   const [rendererAttempt, setRendererAttempt] = useState(0)
-  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, draft })
+  const pitchBars = Boolean(settings.pitchBars) && hasNotes(song)
+  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, pitch_bars: pitchBars, draft })
   const aligned = song.has_lyrics && song.status.alignment === 'ready'
-  const previewable = aligned || Boolean(settings.titleCard)
+  const previewable = aligned || Boolean(settings.titleCard) || pitchBars
   const previewDeps = { api, songId: song.id, title: song.title, artist: song.artist, previewable, aligned, input, reloadKey }
   const [seenPreviewDeps, setSeenPreviewDeps] = useState(previewDeps)
   if ((Object.keys(previewDeps) as (keyof typeof previewDeps)[]).some((name) => !Object.is(previewDeps[name], seenPreviewDeps[name]))) {

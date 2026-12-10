@@ -214,6 +214,7 @@ class PreviewSubtitlesRequest(BaseModel):
     ruby: bool | None = None
     title_card: library.TitleCard | None = None
     countdown: library.Countdown | None = None
+    pitch_bars: bool | None = None
 
 
 class KeyPreviewRequest(library.StrictModel):
@@ -1136,6 +1137,7 @@ def create_app(
                 ruby=body.ruby,
                 title_card=body.title_card,
                 countdown=body.countdown,
+                pitch_bars=body.pitch_bars,
             )
             if any(item["level"] == "error" for item in problems):
                 return JSONResponse(

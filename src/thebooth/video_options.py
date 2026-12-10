@@ -263,3 +263,12 @@ def alpha(opacity: int) -> int:
         raise ValueError("박스 불투명도는 10~100 사이의 정수여야 합니다.")
     # ASS 알파는 0이 불투명. 0.5는 올림한다.
     return (255 * (100 - opacity) + 50) // 100
+
+
+def timestamp(seconds: float) -> str:
+    """ASS 이벤트 시각(1/100초)."""
+    cs = max(round(seconds * 100), 0)
+    hours, cs = divmod(cs, 360000)
+    minutes, cs = divmod(cs, 6000)
+    secs, cs = divmod(cs, 100)
+    return f"{hours}:{minutes:02d}:{secs:02d}.{cs:02d}"

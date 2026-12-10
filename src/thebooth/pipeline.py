@@ -320,6 +320,7 @@ def write_subtitles(
     artist: str | None = None,
     title_card: float | None = None,
     countdown: float | None = None,
+    bar_notes: list[Note] | None = None,
 ) -> tuple[Path | None, int]:
     from thebooth import subtitles
 
@@ -336,6 +337,7 @@ def write_subtitles(
         artist=artist,
         title_card=title_card,
         countdown=countdown,
+        bar_notes=bar_notes,
     )
 
 

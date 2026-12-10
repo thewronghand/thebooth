@@ -261,11 +261,12 @@ def test_export_file_name_replaces_title_and_is_not_saved(tmp_path: Path) -> Non
 
 def test_later_export_fields_are_absent_by_default_and_kept_when_set(tmp_path: Path) -> None:
     default = options(tmp_path).model_dump(mode="json")
-    assert not {"output_dir_picked", "file_name"} & default.keys()
-    changed = options(tmp_path, output_dir_picked=True, file_name="연습")
+    assert not {"output_dir_picked", "file_name", "pitch_bars"} & default.keys()
+    changed = options(tmp_path, output_dir_picked=True, file_name="연습", pitch_bars=True)
     dumped = changed.model_dump(mode="json")
     assert dumped["output_dir_picked"] is True
     assert dumped["file_name"] == "연습"
+    assert dumped["pitch_bars"] is True
     assert library.ExportSettings.model_validate(dumped) == changed
 
 
