@@ -24,6 +24,23 @@ const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('[aria-la
 Object.assign(window, {
   timelineReady: async () => { for (let attempt = 0; attempt < 300 && buttons().length < 4; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 20)) },
   timelineFocus: (number: number) => { buttons()[number - 1].focus() },
+  timelineProbe: () => {
+    const fields = ['<input type="text">', '<input type="number">', '<textarea></textarea>', '<input type="range">', '<input type="checkbox">', '<select></select>', '<button>버튼</button>']
+    const block = buttons()[3]
+    const at = block.getBoundingClientRect()
+    return fields.map((html) => {
+      const holder = document.createElement('div'); holder.innerHTML = html; document.body.append(holder)
+      const field = holder.firstElementChild as HTMLElement; field.focus()
+      const options = { bubbles: true, cancelable: true, pointerId: 1, clientX: at.left + 5, clientY: at.top + 5 }
+      const capture = Element.prototype.setPointerCapture
+      Element.prototype.setPointerCapture = () => {}
+      block.dispatchEvent(new PointerEvent('pointerdown', options)); block.dispatchEvent(new PointerEvent('pointercancel', options))
+      Element.prototype.setPointerCapture = capture
+      const kept = document.activeElement === field
+      holder.remove()
+      return kept
+    })
+  },
   timelineFit: () => { document.querySelector<HTMLButtonElement>('button[aria-label^="곡 전체"]')!.click() },
   timelineState: () => {
     const track = document.querySelector('[aria-label="상세 타임라인"]')!.getBoundingClientRect()

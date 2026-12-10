@@ -26,6 +26,7 @@ const SYLLABLE_TOOLS = {
 } as const
 const SNAP = { label: '클립', icon: 'snap', description: '블록을 끌 때 다른 블록의 양 끝이나 멈춰 있는 재생 위치에 붙입니다.' } as const
 const SNAP_PIXELS = 8
+const TYPING_FIELDS = 'input:not([type=range], [type=checkbox], [type=radio]), textarea, [contenteditable]'
 const DISTRIBUTE = { label: '균등 분배', icon: 'distribute', description: '선택한 블록의 음절들을 같은 길이로 나눕니다.' } as const
 const FLOATING_TOOL_WIDTH = 35
 const FLOATING_TOOL_GAP = 10
@@ -253,7 +254,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   function leaveKeyboardFocus(pressed: HTMLElement): void {
     const element = track.current
     const active = element?.ownerDocument?.activeElement
-    if (active && active !== pressed && (active.matches('body') || element.contains(active))) element.focus({ preventScroll: true })
+    if (active && active !== pressed && !active.matches(TYPING_FIELDS)) element.focus({ preventScroll: true })
   }
   function beginBlock(event: PointerEvent<HTMLElement>, block: TimingBlock, part: Drag['kind']): void {
     if (drag.current) return
@@ -434,7 +435,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const distributeReason = !selectedBlock ? null : !editable ? '저장하는 중에는 바꿀 수 없습니다.' : picked ? picked.last <= picked.first ? '음절을 두 개 이상 골라 주세요.' : null : selectedBlock.chars.length < 2 ? '음절이 두 개 이상인 블록만 나눌 수 있습니다.' : null
   const distributeTool = <IconAction {...DISTRIBUTE} compact label={picked && picked.last > picked.first ? `균등 분배(음절 ${picked.last - picked.first + 1}개)` : DISTRIBUTE.label} description={distributeDescription} disabled={distributeReason !== null} reason={distributeReason && explain(distributeDescription, distributeReason)} onClick={distribute} />
   const floatingLeft = selectedBlock ? besideRange(selectedRange ?? [selectedBlock.show, selectedBlock.hide], syllableView, width, FLOATING_TOOL_WIDTH, FLOATING_TOOL_GAP) : null
-  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDown={(event) => { if (event.key !== 'Escape') return; if (marquee) { event.stopPropagation(); setMarquee(null) } else if (group.size || charSelection) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
+  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDown={(event) => { if (event.key !== 'Escape') return; if (marquee) { event.stopPropagation(); setMarquee(null) } else if (!drag.current && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
       <IconAction {...TOOLS.zoomIn} onClick={() => zoom(1 / 2)} />
       <IconAction {...TOOLS.zoomOut} onClick={() => zoom(2)} />
