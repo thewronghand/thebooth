@@ -214,6 +214,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const screenRequest = useRef(false)
   const [proxyFailureCycle, setProxyFailureCycle] = useState<string | null>(null)
   const [drawer, setDrawer] = useState(false)
+  const [keyOpen, setKeyOpen] = useState(false)
   const [lyricsOpen, setLyricsOpen, lyricsOpenNow] = useNotifiedState(false, notifyUnsaved)
   const [lyricsActions, setLyricsActions] = useState<HTMLDivElement | null>(null)
   const [lyricsSubmitting, setLyricsSubmitting] = useState(false)
@@ -604,7 +605,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     })
     if (unregister) signal.addEventListener('abort', unregister)
   }, [registerTasteBridge, latest])
-  const keysEnabled = visible && !lyricsOpen && !makeOpen && !exportOpen
+  const keysEnabled = visible && !lyricsOpen && !keyOpen && !makeOpen && !exportOpen
   useAbortableEffect((signal) => {
     if (!keysEnabled) return
     const keydown = (event: KeyboardEvent) => latest.current.historyKeydown(event)
@@ -681,7 +682,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
           {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={song.job?.kind === 'make'} /> : visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} audio={mixerClock} playing={playing} position={position} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />}
         </div>}
         <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><Button size="small" variant="secondary" appearance="outlined" disabled={!monitorOpen && !monitorFits} onClick={() => { setDrawer(false); setMonitorOverride(!monitorOpen) }}>{monitorOpen ? '모니터 접기' : '모니터 펼치기'}</Button>{!monitorOpen && !monitorFits && <span className="text-xs text-slate-600">공간이 부족해 펼칠 수 없습니다.</span>}<IconAction label={playing && !repeating ? '일시 정지' : '곡 전체 재생'} icon={playing && !repeating ? 'pause' : 'play'} primary keyshortcuts={playing && repeating ? undefined : 'Space'} description={PLAYBACK_KEYS_HINT} disabled={!playable} onClick={() => void mixer.playAll()} /><IconAction label="블록 반복" icon="repeat" pressed={repeating} description={repeating ? '선택한 블록을 반복하는 중입니다. 누르면 멈춥니다.' : '선택한 블록만 계속 반복해서 재생합니다.'} disabled={!block || !playable} onClick={() => void mixer.repeat()} /><span>{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
-        <div ref={mixerRef}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} /></div>
+        <div ref={mixerRef}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} keyOpen={keyOpen && visible} onKeyOpenChange={setKeyOpen} /></div>
         <audio ref={mixerAudio} src={sourceless ? undefined : api.audioUrl(song.id, 'mix')} preload="metadata" onLoadedMetadata={(event) => setSourceDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} onPlay={() => mixer.audioPlay()} onPause={() => mixer.audioPause()} onEnded={() => mixer.audioEnd()} onTimeUpdate={(event) => mixer.audioTime(event.currentTarget.currentTime)} />
       </div>
       {!drawerMode && <PanelSeparator orientation="vertical" label="인스펙터 폭 조절" value={inspectorWidth} min={INSPECTOR_MIN} max={inspectorLimit} className="inset-y-0" style={{ right: inspectorWidth - 4 }} onPreview={setInspectorDrag} onCommit={(value) => saveLayout({ inspectorWidth: value })} onReset={() => { setInspectorDrag(null); saveLayout({ inspectorWidth: undefined }) }} />}

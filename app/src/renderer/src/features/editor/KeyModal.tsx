@@ -1,6 +1,7 @@
 import { Button, Modal, Select, type SelectOption } from '@thewrong/ui'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Spinner } from '@/components/Spinner'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { IconAction } from '@/features/songs/IconAction'
 import { genderFromValue, signedSemitones, totalSemitones } from '@/features/songs/songLogic'
 import type { Variant } from '@/lib/api'
@@ -27,8 +28,12 @@ export function KeyModal({ mixer, isOpen, atEnd, onClose }: Props) {
   const made = keys.includes(total)
   const current = total === mixer.playKey && variant.key === mixer.key && variant.gender === mixer.gender
   const makeReason = blocked ?? outOfRange ?? (making ? '다른 키를 만드는 중입니다.' : previewing ? '미리듣기를 멈춘 뒤 쓸 수 있습니다.' : current ? '지금 재생하는 키입니다.' : null)
-  const hearReason = blocked ?? outOfRange ?? (making ? '키를 만드는 중입니다.' : total === mixer.playKey ? '지금 재생하는 키입니다.' : mixer.reduction === null ? '내보내기 음량을 계산하는 중입니다.' : atEnd ? '곡 끝에서는 재생 위치를 옮긴 뒤 들을 수 있습니다.' : null)
-  const error = (['key', 'preview'] as const).find((kind) => mixer.errors[kind] !== null)
+  const hearReason = blocked ?? outOfRange ?? (making ? '키를 만드는 중입니다.' : total === mixer.playKey ? '지금 재생하는 키입니다.' : mixer.reduction === null ? mixer.errors.peak ?? '내보내기 음량을 계산하는 중입니다.' : atEnd ? '곡 끝에서는 재생 위치를 옮긴 뒤 들을 수 있습니다.' : null)
+  const playingKey = useRef<HTMLButtonElement>(null)
+  // 외부 제약: 브라우저는 포커스를 가진 버튼이 disabled가 되면 포커스를 body로 옮긴다.
+  useAbortableEffect(() => {
+    if (isOpen && !locked && document.activeElement === document.body) playingKey.current?.focus()
+  }, [isOpen, locked])
   return <Modal isOpen={isOpen} onClose={onClose} title="키 전환" widthPx={420}
     footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">
       <Button type="button" size="small" variant="secondary" appearance="outlined" onClick={onClose}>닫기</Button>
@@ -42,7 +47,7 @@ export function KeyModal({ mixer, isOpen, atEnd, onClose }: Props) {
     <div className="space-y-5 px-5 pb-5">
       <div className="space-y-2"><h3 className={heading}>만든 키</h3>
         <ul className="flex flex-wrap gap-2">{keys.map((value) => { const playing = value === mixer.playKey; return <li key={value}>
-          <Button type="button" size="small" variant={playing ? 'primary' : 'secondary'} appearance={playing ? 'filled' : 'outlined'} aria-pressed={playing} aria-label={playing ? `${keyName(value)} 재생 중` : `${keyName(value)}로 전환`} disabled={locked || blocked !== null} onClick={() => { if (!playing) mixer.chooseReadyKey(value) }}>{keyName(value)}</Button>
+          <Button ref={playing ? playingKey : undefined} type="button" size="small" variant={playing ? 'primary' : 'secondary'} appearance={playing ? 'filled' : 'outlined'} aria-pressed={playing} aria-label={playing ? `${keyName(value)} 재생 중` : `${keyName(value)}로 전환`} disabled={locked || blocked !== null} onClick={() => { if (!playing) mixer.chooseReadyKey(value) }}>{keyName(value)}</Button>
         </li> })}</ul>
       </div>
       <div className="space-y-2"><h3 className={heading}>새 키</h3>
@@ -58,7 +63,7 @@ export function KeyModal({ mixer, isOpen, atEnd, onClose }: Props) {
           {mixer.preview === 'loading' && <span className="inline-flex items-center gap-2"><Spinner />미리듣기를 만드는 중</span>}
           {!making && !previewing && outOfRange && <span>{outOfRange}</span>}
         </div>
-        {error && <p role="alert" className="text-sm text-rose-700">{mixer.errors[error]}</p>}
+        {(['key', 'preview'] as const).map((kind) => mixer.errors[kind] && <p key={kind} role="alert" className="text-sm text-rose-700">{mixer.errors[kind]}</p>)}
       </div>
     </div>
   </Modal>

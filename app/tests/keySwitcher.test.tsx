@@ -1,6 +1,6 @@
 import { Modal, Select } from '@thewrong/ui'
 import type { ReactNode } from 'react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({
@@ -16,6 +16,8 @@ import type { useMixer } from '@/features/editor/useMixer'
 type MixerApi = ReturnType<typeof useMixer>['mixer']
 
 let harness: HookHarness | null = null
+const page = { body: {}, activeElement: null as object | null }
+beforeEach(() => { page.activeElement = null; vi.stubGlobal('document', page) })
 afterEach(() => { harness?.unmount(); harness = null; vi.unstubAllGlobals() })
 
 function mixerWith(patch: Partial<MixerApi> = {}): MixerApi {
@@ -38,7 +40,8 @@ async function modal(mixer: MixerApi, atEnd = false) {
 }
 
 async function switcher(mixer: MixerApi) {
-  harness = new HookHarness(() => KeySwitcher({ mixer, atEnd: false }))
+  let open = false
+  harness = new HookHarness(() => KeySwitcher({ mixer, atEnd: false, open, onOpenChange: (next) => { open = next; harness!.rerender() } }))
   await harness.flush()
   return {
     select: () => findElement(harness!.tree, (item) => item.type === Select)!,
@@ -138,6 +141,49 @@ it('키를 만드는 중에는 나머지를 잠그고 취소할 수 있다', asy
   expect(named(view.footer(), '미리듣기')!.props.disabled).toBe(true)
   click(named(view.footer(), '취소')!)
   expect(mixer.cancelKey).toHaveBeenCalledOnce()
+})
+
+it('작업이 끝나 포커스를 잃으면 재생 중인 키 버튼으로 옮기고, 다른 곳에 있으면 그대로 둔다', async () => {
+  const mixer = mixerWith({ readyKeys: [0, 2] })
+  const view = await modal(mixer)
+  const focus = vi.fn()
+  const finish = async (active: object) => {
+    ;(named(view.body(), '원키 재생 중')!.props.ref as { current: unknown }).current = { focus }
+    page.activeElement = active; mixer.keyLoading = 2; harness!.rerender(); await harness!.flush()
+    expect(focus).not.toHaveBeenCalled()
+    mixer.keyLoading = null; harness!.rerender(); await harness!.flush()
+  }
+  await finish({}); expect(focus).not.toHaveBeenCalled()
+  await finish(page.body); expect(focus).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['믹서 준비 전', { load: 'loading' }, '믹서를 준비하는 중입니다.'],
+  ['가이드를 불러오는 중', { guideLoading: true }, '가이드를 불러오는 중입니다.'],
+  ['키를 만드는 중', { keyLoading: 5 }, null],
+  ['미리듣기 중', { preview: 'playing' }, null]
+] as const)('%s에는 드롭다운과 만든 키 버튼을 잠근다', async (_name, patch, reason) => {
+  const mixer = mixerWith({ readyKeys: [0, 5], key: 2, ...patch } as Partial<MixerApi>)
+  expect((await switcher(mixer)).select().props.disabled).toBe(true)
+  harness!.unmount()
+  const view = await modal(mixer)
+  expect(named(view.body(), '+5로 전환')!.props.disabled).toBe(true)
+  if (reason) for (const label of ['키 생성하기', '미리듣기']) expect(named(view.footer(), label)!.props).toMatchObject({ disabled: true, reason })
+})
+
+it('음량 계산에 실패했으면 계산하는 중이 아니라 실패를 미리듣기 이유로 보인다', async () => {
+  const mixer = mixerWith({ key: 2, reduction: null })
+  expect(named((await modal(mixer)).footer(), '미리듣기')!.props.reason).toBe('내보내기 음량을 계산하는 중입니다.')
+  mixer.errors.peak = '내보내기 음량을 계산하지 못했습니다.'
+  harness!.rerender(); await harness!.flush()
+  expect(named((await modal(mixer)).footer(), '미리듣기')!.props.reason).toBe('내보내기 음량을 계산하지 못했습니다.')
+})
+
+it('키 만들기와 미리듣기가 모두 실패하면 둘 다 보인다', async () => {
+  const mixer = mixerWith()
+  mixer.errors.key = '이 키로 곡 전체를 만들지 못했습니다.'; mixer.errors.preview = '키 미리듣기를 만들지 못했습니다.'
+  const view = await modal(mixer)
+  for (const message of ['이 키로 곡 전체를 만들지 못했습니다.', '키 미리듣기를 만들지 못했습니다.']) expect(text(view.body(), message)!.props.role).toBe('alert')
 })
 
 it('곡 끝에서는 미리듣기만 잠그고 실패 사유는 모달 안에 보인다', async () => {

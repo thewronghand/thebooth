@@ -140,7 +140,7 @@ it('MR과 보컬을 차례로 디코드하고 가이드는 켤 때만 요청하�
 
 it('가이드 페이더는 드래그 중 요청하지 않고 놓을 때 저장하며 음표 없으면 켤 수 없고 그 이유는 툴팁에만 보인다', async () => {
   await mount(); await flush()
-  const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
+  const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} })
   for (const db of [-5, -4, -3]) { mixer.setTrack('guide', { db }); await flush() }
   expect(api.updateSong).not.toHaveBeenCalled()
   const slider = findElement(render(), (item) => item.props['aria-label'] === '가이드 음량')!
@@ -392,16 +392,16 @@ it('오류별 다시 시도는 해당 요청만 재시도하고 다른 오류를
 it('표시가 0.0dB로 반올림되면 감소 없음으로 표시하고 미분리 곡에는 음량 계산을 띄우지 않는다', async () => {
   ;(api.previewPeak as ReturnType<typeof vi.fn>).mockResolvedValue({ reduction_db: -0.02 })
   await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
-  let tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
+  let tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} })
   expect(findElement(tree, (item) => item.props.children === '내보내면 음량 감소 없음 (원키 기준)')).toBeDefined()
   currentSong = { ...song, status: { ...song.status, separation: 'none' } }; harness!.rerender(); await flush()
-  tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
+  tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} })
   expect(findElement(tree, (item) => item.props.children === '내보내기 음량 계산 중')).toBeUndefined()
 })
 
 it('음원이 없으면 믹서 조작을 모두 끈다', async () => {
   await mount(); await flush()
-  const controls = (target: Song) => findElement(Mixer({ mixer, song: target, compact: false, position: 0, duration: 100 }), (item) => item.type === 'fieldset')
+  const controls = (target: Song) => findElement(Mixer({ mixer, song: target, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} }), (item) => item.type === 'fieldset')
   expect(controls(currentSong)?.props.disabled).toBe(false)
   expect(controls({ ...currentSong, source: null })?.props.disabled).toBe(true)
 })
@@ -747,6 +747,57 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     expect(mixer.key).toBe(3); expect(bodies()).toHaveLength(2)
   })
 
+  it('키를 만드는 동안과 실패·취소 때는 저장하지 않고, 다시 시도해 만들면 저장한다', async () => {
+    await ready()
+    const track = api.mixerTrack as ReturnType<typeof vi.fn>
+    const original = track.getMockImplementation()!
+    let release: () => void = () => {}
+    track.mockImplementation(async (...args: unknown[]) => { await new Promise<void>((resolve) => { release = resolve }); return original(...args) })
+    mixer.makeKey({ key: 3, gender: null }); await flush(); await flush()
+    expect(mixer.keyLoading).toBe(3); expect(mixer.key).toBe(0); expect(bodies()).toEqual([])
+    mixer.cancelKey(); await flush(); release(); await flush(); await flush()
+    expect(mixer.keyLoading).toBeNull(); expect(mixer.playKey).toBe(0); expect(mixer.key).toBe(0); expect(bodies()).toEqual([])
+    track.mockImplementation(async () => { throw new Error('만들기 실패') })
+    mixer.makeKey({ key: 4, gender: 'f2m' })
+    for (let i = 0; i < 8 && !mixer.errors.key; i += 1) await flush()
+    expect(mixer.errors.key).toBeTruthy(); expect(mixer.key).toBe(0); expect(bodies()).toEqual([])
+    track.mockImplementation(original)
+    mixer.retry('key')
+    for (let i = 0; i < 8 && mixer.playKey !== -1; i += 1) await flush()
+    await flush()
+    expect(mixer.errors.key).toBeNull(); expect(bodies()).toEqual([{ mixer_key: { key: 4, gender: 'f2m' } }])
+  })
+
+  it('만든 키를 고르면 보이는 이름 그대로 남녀 전환 없이 저장한다', async () => {
+    currentSong = { ...song, export_defaults: { ...song.export_defaults, variants: [{ key: 0, gender: 'm2f' }] } }
+    await ready()
+    for (const key of [2, 0]) {
+      mixer.chooseReadyKey(key)
+      for (let i = 0; i < 8 && mixer.playKey !== key; i += 1) await flush()
+      await flush()
+      expect(bodies().at(-1)).toEqual({ mixer_key: { key, gender: null } })
+    }
+  })
+
+  it('고른 키를 만드는 중에 앞서 저장한 키의 응답이 와도 고른 키로 바꾼다', async () => {
+    const held: Array<() => void> = []
+    ;(api.updateSong as ReturnType<typeof vi.fn>).mockImplementation((_id: string, body: { mixer_key: { key: number; gender: null } }) => new Promise<Song>((resolve) => { held.push(() => resolve({ ...song, export_defaults: { ...song.export_defaults, variants: [body.mixer_key] } })) }))
+    ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [0, 3] })
+    onSaved = (value) => { currentSong = value; harness!.rerender() }
+    await ready()
+    mixer.makeKey({ key: 3, gender: null })
+    for (let i = 0; i < 8 && mixer.playKey !== 3; i += 1) await flush()
+    const track = api.mixerTrack as ReturnType<typeof vi.fn>
+    const original = track.getMockImplementation()!
+    const releases: Array<() => void> = []
+    track.mockImplementation(async (...args: unknown[]) => { await new Promise<void>((resolve) => { releases.push(resolve) }); return original(...args) })
+    mixer.makeKey({ key: 5, gender: null }); await flush()
+    held.shift()!(); for (let i = 0; i < 4; i += 1) await flush()
+    expect(mixer.keyLoading).toBe(5)
+    for (let i = 0; i < 12 && mixer.playKey !== 5; i += 1) { releases.splice(0).forEach((release) => release()); await flush() }
+    expect(mixer.playKey).toBe(5)
+  })
+
   it('재생 키와 반음 합이 같은 조합은 다시 만들지 않고 저장만 바꾼다', async () => {
     await ready()
     mixer.makeKey({ key: 5, gender: null })
@@ -819,7 +870,7 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
 
   it('꺼진 가이드는 음량·뮤트·솔로를 막고 켜면 푼다', async () => {
     await ready()
-    const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
+    const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} })
     const find = (label: string) => findElement(render(), (item) => item.props['aria-label'] === label)!
     const toggle = (label: string) => findElement(render(), (item) => item.props.label === label)!
     expect(find('가이드 음량').props.disabled).toBe(true)
@@ -849,7 +900,7 @@ describe('편집기 안 키 변환', () => {
     const track = api.mixerTrack as ReturnType<typeof vi.fn>
     expect(mixer.playKey).toBe(0)
     keys.mockResolvedValue({ semitones: [0, 2] })
-    const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
+    const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} })
     mixer.makeKey({ key: 2, gender: null }); await flush()
     expect(mixer.keyLoading).toBe(2)
     expect(findElement(render(), (item) => item.props['aria-label'] === '가이드')!.props.disabled).toBe(true)

@@ -479,6 +479,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   function requestKey(job: KeyJob): void {
     setLastKeyJob(job)
     if (!engine.current || !canApplyKey(job.total)) return
+    setAutoKeySession(loadSession)
     keyRequest.current?.abort(); keyRequest.current = null
     setError('key', null)
     if (job.total === playKeyRef.current) { setKeyJob(null); if (job.keep) keepKey(job.keep); return }
@@ -486,12 +487,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   }
   function makeKey(variant: Variant): void { requestKey({ total: totalSemitones(variant), keep: { key: variant.key, gender: variant.gender } }) }
   function cancelKey(): void { keyRequest.current?.abort(); keyRequest.current = null; setKeyJob(null) }
-  function chooseReadyKey(total: number): void {
-    if (total === 0) { makeKey(ORIGINAL_KEY); return }
-    const shift = gender === 'm2f' ? 5 : gender === 'f2m' ? -5 : 0
-    const nextGender = Math.abs(total - shift) <= 12 ? gender : null
-    makeKey({ key: total - (nextGender === null ? 0 : shift), gender: nextGender })
-  }
+  function chooseReadyKey(total: number): void { makeKey({ key: total, gender: null }) }
   function stopPreview(): void { const at = pause(); engine.current?.seek(at); setPreview('idle'); setRepeating(false) }
   function audioPlay(): void { if (modeRef.current === 'original') { playingRef.current = true; setPlaying(true) } }
   function audioPause(): void { if (modeRef.current === 'original') { playingRef.current = false; setPlaying(false) } }

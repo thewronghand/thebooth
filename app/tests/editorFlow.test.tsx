@@ -152,11 +152,12 @@ describe('편집기 흐름', () => {
     if (/Mac/i.test(navigator.platform || navigator.userAgent)) await press('z', { shiftKey: true }); else await press('y')
     expect(button(parent!.tree, '저장').props.disabled).toBe(false)
   })
-  it.each(['내보내기 창', '저장 중'] as const)('%s에는 실행 취소 단축키를 무시한다', async (state) => {
+  it.each(['내보내기 창', '키 전환 창', '저장 중'] as const)('%s에는 실행 취소 단축키를 무시한다', async (state) => {
     const fire = captureWindow()
     exportOpen = state === '내보내기 창'
     if (state === '저장 중') save.mockReturnValueOnce(new Promise(() => {}))
     await mount(); await moveKey()
+    if (state === '키 전환 창') { (element(parent!.tree, (item) => item.type === Mixer).props.onKeyOpenChange as (open: boolean) => void)(true); await sync() }
     if (state === '저장 중') { click(button(parent!.tree, '저장')); await sync() }
     const mac = /Mac/i.test(navigator.platform || navigator.userAgent)
     fire('keydown', { key: 'z', ctrlKey: !mac, metaKey: mac, altKey: false, shiftKey: false, target: null, preventDefault: () => {} })
