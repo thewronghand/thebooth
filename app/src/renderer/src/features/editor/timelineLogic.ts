@@ -187,10 +187,66 @@ export function draftUpdates(drafts: Drafts): TimingUpdate[] {
   }).sort((a, b) => a.index - b.index)
 }
 
-export function windowAt(start: number, width: number, duration: number): [number, number] {
-  const length = Math.min(duration, Math.max(Math.min(2, duration), width))
+const MIN_WINDOW = 2
+export const MIN_SYLLABLE_WINDOW = 0.5
+
+export function windowAt(start: number, width: number, duration: number, minimum = MIN_WINDOW): [number, number] {
+  const length = Math.min(duration, Math.max(Math.min(minimum, duration), width))
   const left = Math.max(0, Math.min(start, duration - length))
   return [left, left + length]
+}
+
+export function zoomAround(view: [number, number], factor: number, center: number, duration: number, minimum = MIN_WINDOW): [number, number] {
+  const span = view[1] - view[0]
+  const next = Math.min(duration, Math.max(Math.min(minimum, duration), span * factor))
+  return windowAt(center - next * (center - view[0]) / span, next, duration, minimum)
+}
+
+export interface SyllableZoom { base: number; block: number; view: [number, number] }
+const sameSpan = (a: number, b: number) => Math.abs(a - b) < 1e-6
+const sameView = (a: [number, number], b: [number, number]) => sameSpan(a[0], b[0]) && sameSpan(a[1], b[1])
+const spanOf = (view: [number, number]) => view[1] - view[0]
+
+export function syllableZoomAt(next: [number, number], previous: [number, number], timeline: [number, number], block: number): SyllableZoom | null {
+  const base = spanOf(timeline)
+  const before = spanOf(previous) - base
+  const after = spanOf(next) - base
+  const crossed = !sameSpan(before, 0) && before * after <= 0
+  return sameSpan(after, 0) || crossed ? null : { base, block, view: next }
+}
+
+export function keepSyllableZoom(zoom: SyllableZoom, timeline: [number, number], block: number, range: [number, number], duration: number, held = false): SyllableZoom | null {
+  if (!sameSpan(zoom.base, spanOf(timeline))) return null
+  if (held) return zoom
+  const [from, to] = zoom.view
+  const changed = zoom.block !== block
+  const visible = changed ? range[0] >= from && range[1] <= to : range[1] > from && range[0] < to
+  const span = to - from
+  const length = range[1] - range[0]
+  const view = visible ? zoom.view : windowAt(length > span ? range[0] : range[0] - (span - length) / 2, span, duration, MIN_SYLLABLE_WINDOW)
+  if (sameView(view, zoom.view)) return changed ? { ...zoom, block } : zoom
+  return { ...zoom, block, view }
+}
+
+export function panKeeping(view: [number, number], delta: number, range: [number, number], duration: number): [number, number] {
+  const span = spanOf(view)
+  const visible = Math.min(span, range[1] - range[0]) * 0.1
+  const start = Math.max(range[0] + visible - span, Math.min(range[1] - visible, view[0] + delta))
+  return windowAt(start, span, duration, MIN_SYLLABLE_WINDOW)
+}
+
+export function revealRange(view: [number, number], range: [number, number], duration: number): [number, number] {
+  if (range[0] >= view[0] && range[1] <= view[1]) return view
+  const span = spanOf(view)
+  const margin = span * 0.05
+  const start = range[0] < view[0] || range[1] - range[0] > span - 2 * margin ? range[0] - margin : range[1] + margin - span
+  const next = windowAt(start, span, duration, MIN_SYLLABLE_WINDOW)
+  return sameView(next, view) ? view : next
+}
+
+export function syllableCenter(view: [number, number], range: [number, number]): number {
+  const from = Math.max(view[0], range[0]); const to = Math.min(view[1], range[1])
+  return to > from ? (from + to) / 2 : (range[0] + range[1]) / 2
 }
 
 export function moveBoundary(chars: TimedCharacter[], index: number, edge: 'start' | 'end', time: number, show: number, hide: number): TimedCharacter[] {

@@ -345,18 +345,23 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     const header = headerRef.current; const controls = controlsRef.current; const timeline = timelineRef.current; const mixerElement = mixerRef.current
     if (!header || !controls || !timeline || !mixerElement) return
     const measure = () => {
+      if (!narrow) mixerElement.style.width = `${window.innerWidth - inspectorWidth}px`
+      const mixerHeight = mixerElement.getBoundingClientRect().height
+      mixerElement.style.width = ''
       const detail = timeline.querySelector<HTMLElement>('[aria-label="상세 타임라인"]')
       const overhead = timeline.getBoundingClientRect().height - (detail?.getBoundingClientRect().height ?? 0)
-      const other = header.getBoundingClientRect().height + controls.getBoundingClientRect().height + mixerElement.getBoundingClientRect().height + overhead
+      const other = header.getBoundingClientRect().height + controls.getBoundingClientRect().height + mixerHeight + overhead
       setMonitorFits(window.innerHeight >= other + timelineMin(shortHeight) + MONITOR_RESERVE)
       setTimelineRoom(timelineMax(window.innerHeight, other, shortHeight))
     }
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     observer?.observe(header); observer?.observe(controls); observer?.observe(timeline); observer?.observe(mixerElement)
+    const contents = typeof MutationObserver === 'undefined' ? null : new MutationObserver(measure)
+    contents?.observe(mixerElement, { childList: true, characterData: true, subtree: true })
     window.addEventListener('resize', measure)
-    signal.addEventListener('abort', () => { observer?.disconnect(); window.removeEventListener('resize', measure) })
-  }, [waveform, shortHeight])
+    signal.addEventListener('abort', () => { observer?.disconnect(); contents?.disconnect(); window.removeEventListener('resize', measure) })
+  }, [waveform, shortHeight, narrow, inspectorWidth])
 
   function saveLayout(patch: PanelLayout): void {
     const next: PanelLayout = { ...layout, ...patch }

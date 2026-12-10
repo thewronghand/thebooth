@@ -1,11 +1,73 @@
 import { describe, expect, it } from 'vitest'
 import type { TimingBlock } from '@/lib/api'
 import { formatTime, parseTime } from '@/features/editor/timeFormat'
-import { besideRange, characterRange, distributeCharacters, draftUpdates, moveBlock, moveBlocks, moveCharacters, resizeBlock, resizeBlockExactly, sameSlotIssues, sameSlotProblems, windowAt, type Drafts } from '@/features/editor/timelineLogic'
+import { besideRange, characterRange, distributeCharacters, draftUpdates, keepSyllableZoom, moveBlock, panKeeping, moveBlocks, moveCharacters, resizeBlock, resizeBlockExactly, sameSlotIssues, revealRange, sameSlotProblems, syllableCenter, syllableZoomAt, windowAt, zoomAround, type Drafts } from '@/features/editor/timelineLogic'
 import sameSlotCases from './fixtures/sameSlotCases.json'
 import autoOpenCases from './fixtures/autoOpenCases.json'
 
 const block: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.4, end: 1.8 }, { text: '나', start: 1.8, end: 2.4 }] }
+
+describe('음절 줄 확대', () => {
+  const zoom = { base: 20, block: 0, view: [4, 6] as [number, number] }
+  it('타임라인 확대율이 같으면 유지하고, 구간만 옮긴 것은 확대율 변경으로 보지 않는다', () => {
+    expect(keepSyllableZoom(zoom, [0, 20], 0, [4, 6], 100)).toBe(zoom)
+    expect(keepSyllableZoom(zoom, [30.1, 50.1], 0, [4, 6], 100)).toBe(zoom)
+    expect(keepSyllableZoom(zoom, [0, 10], 0, [4, 6], 100)).toBeNull()
+  })
+  it('다른 블록을 고르면 배율은 두고 그 블록을 보이며, 이미 다 보이면 움직이지 않는다', () => {
+    expect(keepSyllableZoom(zoom, [0, 20], 1, [10, 11], 100)).toEqual({ base: 20, block: 1, view: [9.5, 11.5] })
+    expect(keepSyllableZoom(zoom, [0, 20], 1, [10, 15], 100)).toEqual({ base: 20, block: 1, view: [10, 12] })
+    expect(keepSyllableZoom(zoom, [0, 20], 1, [4.5, 5], 100)).toEqual({ base: 20, block: 1, view: [4, 6] })
+  })
+  it('같은 블록이 일부라도 보이면 두고, 완전히 벗어나면 다시 보인다', () => {
+    expect(keepSyllableZoom(zoom, [0, 20], 0, [5.5, 8], 100)).toBe(zoom)
+    expect(keepSyllableZoom(zoom, [0, 20], 0, [7, 8], 100)?.view).toEqual([6.5, 8.5])
+  })
+  it('타임라인과 배율이 같아지면 따로 보는 상태를 끝낸다', () => {
+    expect(syllableZoomAt([3, 23], [3, 13], [0, 20], 0)).toBeNull()
+    expect(syllableZoomAt([3, 13], [0, 20], [0, 20], 2)).toEqual({ base: 20, block: 2, view: [3, 13] })
+  })
+  it('배율이 타임라인 배율을 지나치면 그 자리에서 타임라인을 다시 따른다', () => {
+    expect(syllableZoomAt([0, 32], [0, 16], [0, 20], 0)).toBeNull()
+    expect(syllableZoomAt([0, 16], [0, 32], [0, 20], 0)).toBeNull()
+    expect(syllableZoomAt([0, 16], [0, 8], [0, 20], 0)).toEqual({ base: 20, block: 0, view: [0, 16] })
+  })
+  it('곡 끝을 넘어선 블록도 한 번 맞춘 뒤에는 같은 값을 돌려준다', () => {
+    for (const range of [[100, 100.04], [100.1, 100.2], [99, 99]] as [number, number][]) {
+      const first = keepSyllableZoom(zoom, [0, 20], 3, range, 100)!
+      expect(first.view).toEqual([98, 100])
+      expect(keepSyllableZoom(first, [0, 20], 3, range, 100)).toBe(first)
+    }
+  })
+  it('끄는 동안에는 블록이 벗어나도 다시 맞추지 않지만, 타임라인 배율 변경은 따른다', () => {
+    expect(keepSyllableZoom(zoom, [0, 20], 0, [7, 8], 100, true)).toBe(zoom)
+    expect(keepSyllableZoom(zoom, [0, 10], 0, [7, 8], 100, true)).toBeNull()
+  })
+  it('옆으로 옮겨도 블록이 조금은 남고, 남은 상태는 다시 맞추지 않는다', () => {
+    const right = panKeeping([4, 6], 50, [4, 8], 100)
+    const left = panKeeping([4, 6], -50, [4, 8], 100)
+    expect(right).toEqual([7.8, 9.8])
+    expect(left[0]).toBeCloseTo(2.2)
+    for (const view of [right, left]) { const at = { ...zoom, view }; expect(keepSyllableZoom(at, [0, 20], 0, [4, 8], 100)).toBe(at) }
+    expect(panKeeping([4, 6], 0.5, [4, 8], 100)).toEqual([4.5, 6.5])
+  })
+  it('초점이 간 글자가 안 보이면 보이는 만큼만 옮긴다', () => {
+    const view: [number, number] = [4, 6]
+    expect(revealRange(view, [5, 5.5], 100)).toBe(view)
+    expect(revealRange(view, [7, 7.4], 100)).toEqual([5.5, 7.5])
+    expect(revealRange(view, [2, 2.5], 100)[0]).toBeCloseTo(1.9)
+    expect(revealRange(view, [5, 9], 100)[0]).toBeCloseTo(4.9)
+  })
+  it('0.5초까지 확대하고 곡 길이까지 축소한다', () => {
+    expect(zoomAround([4, 5], 0.1, 4.5, 100, 0.5)).toEqual([4.25, 4.75])
+    expect(zoomAround([4, 5], 1000, 4.5, 100, 0.5)).toEqual([0, 100])
+    expect(zoomAround([4, 7], 0.1, 5.5, 100)).toEqual([4.5, 6.5])
+  })
+  it('확대 중심은 보이는 블록 부분의 가운데이고, 안 보이면 블록 가운데다', () => {
+    expect(syllableCenter([0, 10], [8, 14])).toBe(9)
+    expect(syllableCenter([0, 10], [20, 22])).toBe(21)
+  })
+})
 
 describe('편집기 시각', () => {
   it('센티초로 반올림하고 한 시간이 넘어도 분으로 표시한다', () => {
