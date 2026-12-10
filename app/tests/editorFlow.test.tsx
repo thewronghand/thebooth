@@ -1125,14 +1125,17 @@ describe('편집기 상단과 화면 설정', () => {
     expect(findElement(parent!.tree, (item) => item.props.children === '이 곡 가사에 루비가 없습니다')).toBeDefined()
   })
   it.each([
-    ['음표가 없으면', { status: { separation: 'ready', notes: 'none', alignment: 'ready' } }],
-    ['음표가 오래됐으면', { status: { separation: 'ready', notes: 'stale', alignment: 'ready' } }],
-    ['찾은 음표가 0개면', { note_count: 0 }]
-  ] as const)('%s 음정 막대를 잠근다', async (_name, patch) => {
+    ['음표가 없으면', { status: { separation: 'ready', notes: 'none', alignment: 'ready' } }, '먼저 만들기를 마쳐 주세요.'],
+    ['음표가 오래됐으면', { status: { separation: 'ready', notes: 'stale', alignment: 'ready' } }, '먼저 만들기를 마쳐 주세요.'],
+    ['찾은 음표가 0개면', { note_count: 0 }, '이 곡에 음표가 없습니다.']
+  ] as const)('%s 음정 막대를 잠그고 이유를 키보드로도 볼 수 있다', async (_name, patch, reason) => {
     await mount({ ...song, ...patch, export_defaults: { pitch_bars: true } })
     const checkbox = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '음정 막대')
     expect(checkbox.props.disabled).toBe(true)
     expect(checkbox.props.checked).toBe(false)
+    const label = element(parent!.tree, (item) => item.type === 'label' && item.props['aria-describedby'] === 'pitch-bars-lock')
+    expect(label.props.tabIndex).toBe(0)
+    expect(element(parent!.tree, (item) => item.props.id === 'pitch-bars-lock').props.children).toBe(reason)
   })
   it('저장한 음정 막대 설정을 켜진 채로 연다', async () => {
     await mount({ ...song, export_defaults: { pitch_bars: true } })

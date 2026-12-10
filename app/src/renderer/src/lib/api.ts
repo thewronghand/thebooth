@@ -43,7 +43,7 @@ export interface ExportSettings {
   ruby?: boolean | null
   title_card?: { seconds: number } | null
   countdown?: { min_gap: number } | null
-  pitch_bars?: boolean | null
+  pitch_bars?: boolean
 }
 export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'guide_level_db' | 'guide'>>
 export type ExportDefaults = Omit<Partial<ExportSettings>, 'variants'> & ScreenSettingsPatch & { variants?: Variant[] | null }

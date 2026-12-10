@@ -50,7 +50,8 @@ describe('내보내기 영상 설정', () => {
     const form = { ...initialExport(null), formats: ['mp4'] as ('mp3' | 'mp4')[], lyrics: false, pitch_bars: true }
     const render = (current: Song, value: ExportSettings) => renderToStaticMarkup(<ExportForm song={current} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={value} onChange={() => {}} />)
     expect(render(song, form)).toContain('음정 막대')
-    expect(render(song, { ...form, pitch_bars: false })).not.toContain('음정 막대')
+    expect(render(song, { ...form, box: true })).toContain('박스 60% · 음정 막대')
+    expect(render(song, { ...form, box: true, pitch_bars: false })).not.toMatch(/박스|음정 막대/)
     expect(render({ ...song, note_count: 0 }, form)).not.toContain('음정 막대')
   })
 
