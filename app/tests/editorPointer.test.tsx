@@ -15,6 +15,7 @@ let onSelect: ReturnType<typeof vi.fn>
 let onChange: ReturnType<typeof vi.fn>
 let emptyState: EmptyTimeline = 'empty'
 let blocks: TimingBlock[] = [row]
+let selected = 0
 let busy = false
 let editable = true
 let resets = new Set<number>()
@@ -31,7 +32,7 @@ function pointer(x: number, y: number, target: { setPointerCapture: ReturnType<t
 }
 function fire(item: Element, event: string, value: object): void { (item.props[event] as (value: object) => void)(value) }
 async function mount(): Promise<void> {
-  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected: 0, selectionVersion: 0, editable, busy, emptyState, resetIndices: resets, drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected, selectionVersion: 0, editable, busy, emptyState, resetIndices: resets, drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
   await harness.flush()
   const track = labelled('상세 타임라인')
   ;(track.props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ width: 100, left: 0 }), addEventListener: () => {}, removeEventListener: () => {} }
@@ -41,9 +42,135 @@ beforeEach(() => {
   vi.useFakeTimers()
   listeners = new Map()
   vi.stubGlobal('window', { setTimeout, clearTimeout, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, addEventListener: (name: string, handler: (event: object) => void) => listeners.set(name, handler), removeEventListener: (name: string) => listeners.delete(name) })
-  onSelect = vi.fn(); onChange = vi.fn(); emptyState = 'empty'; blocks = [row]; busy = false; resets = new Set()
+  onSelect = vi.fn(); onChange = vi.fn(); emptyState = 'empty'; blocks = [row]; selected = 0; busy = false; resets = new Set()
 })
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
+
+describe('음절 줄 확대', () => {
+  const press = async (label: string) => { (element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === label).props.onClick as () => void)(); await harness!.flush() }
+  const slots = () => {
+    const found: { left: number; width: number }[] = []
+    findElement(harness!.tree, (entry) => {
+      if (typeof entry.props.className === 'string' && entry.props.className.includes('top-1 h-7')) { const style = entry.props.style as { left: string; width: string }; found.push({ left: parseFloat(style.left), width: parseFloat(style.width) }) }
+      return false
+    })
+    return found
+  }
+  const near = (slot: { left: number; width: number }, left: number, width: number) => { expect(slot.left).toBeCloseTo(left); expect(slot.width).toBeCloseTo(width) }
+  const blockLeft = () => (element(harness!.tree, (entry) => 'data-grouped' in entry.props).props.style as { left: string }).left
+  const bar = () => labelled('선택 블록 글자 경계')
+  async function attachWheel(): Promise<(event: object) => Promise<void>> {
+    let wheel: ((event: object) => void) | undefined
+    ;(bar().props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ width: 100, left: 0 }), addEventListener: (_name: string, handler: (event: object) => void) => { wheel = handler } }
+    const current = blocks
+    blocks = []; harness!.rerender(); await harness!.flush()
+    blocks = current; harness!.rerender(); await harness!.flush()
+    return async (event) => { wheel!({ preventDefault: () => {}, ctrlKey: false, metaKey: false, deltaX: 0, deltaY: 0, clientX: 0, ...event }); await harness!.flush() }
+  }
+  it('음절 줄만 확대되고, 타임라인 확대율이 바뀌면 다시 타임라인을 따른다', async () => {
+    await mount()
+    near(slots()[0], 15, 5)
+    await press('음절 줄 확대'); await press('음절 줄 확대')
+    near(slots()[0], 30, 20)
+    expect(blockLeft()).toBe('15%')
+    await press('확대')
+    near(slots()[0], -20, 10)
+    expect(blockLeft()).toBe('-20%')
+  })
+  it('타임라인과 같은 배율로 돌아오거나 지나치면 타임라인과 다시 줄을 맞춘다', async () => {
+    await mount()
+    await press('음절 줄 확대'); near(slots()[0], 30, 10)
+    await press('음절 줄 축소'); near(slots()[0], 15, 5)
+    for (let index = 0; index < 6; index += 1) await press('음절 줄 확대')
+    expect(slots()[0].width).toBeCloseTo(100)
+    for (let index = 0; index < 5; index += 1) await press('음절 줄 축소')
+    near(slots()[0], 15, 5)
+  })
+  it('확대한 채 글자와 경계를 끌면 음절 줄 배율로 움직이고, 끄는 동안 구간을 다시 맞추지 않는다', async () => {
+    await mount()
+    for (let index = 0; index < 2; index += 1) await press('음절 줄 확대')
+    const item = element(harness!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('1번째 글자 가 '))
+    const target = { setPointerCapture: vi.fn(), hasPointerCapture: () => true }
+    fire(item, 'onPointerDown', pointer(40, 0, target)); fire(item, 'onPointerMove', pointer(20, 0, target)); fire(item, 'onPointerUp', pointer(20, 0, target))
+    expect((onChange.mock.calls.at(-1)![0] as TimingBlock).chars[0].start).toBeCloseTo(1)
+    fire(bar(), 'onLostPointerCapture', pointer(20, 0, target)); await harness!.flush()
+    fire(labelled('2번째 글자 끝 경계'), 'onPointerDown', pointer(70, 0, target)); await harness!.flush()
+    fire(labelled('2번째 글자 끝 경계'), 'onPointerMove', pointer(90, 0, target))
+    const moved = onChange.mock.calls.at(-1)![0] as TimingBlock
+    expect(moved.chars[1].end).toBeCloseTo(3)
+    const before = slots()[0].left
+    blocks = [{ ...row, chars: [{ text: '가', start: 6, end: 6.5 }, { text: '나', start: 6.5, end: 7 }] }]; harness!.rerender(); await harness!.flush()
+    expect(slots()[0].left).toBeCloseTo(before + 4.5 / 2.5 * 100)
+    fire(bar(), 'onLostPointerCapture', pointer(90, 0, target)); await harness!.flush()
+    near(slots()[0], 30, 20)
+  })
+  it('다른 블록을 고르면 배율은 두고 그 블록을 보이며, 곡 끝에 걸친 블록에서도 멈춘다', async () => {
+    const next: TimingBlock = { ...row, index: 1, key: 'b', chars: [{ text: '다', start: 7, end: 7.5 }, { text: '라', start: 7.5, end: 8 }] }
+    const last: TimingBlock = { ...row, index: 2, key: 'c', chars: [{ text: '마', start: 10, end: 10.02 }, { text: '바', start: 10.02, end: 10.04 }] }
+    blocks = [row, next, last]
+    await mount()
+    await press('음절 줄 확대'); await press('음절 줄 확대')
+    selected = 1; harness!.rerender(); await harness!.flush()
+    near(slots()[0], 30, 20)
+    selected = 2; harness!.rerender(); await harness!.flush()
+    expect(slots()[0].left).toBeCloseTo(100)
+    await press('음절 줄 확대')
+    expect(slots()[0].left).toBeCloseTo(100)
+  })
+  it('음절 줄 위 휠은 타임라인을 함께 옮기다가, 따로 확대한 뒤에는 음절 줄만 블록이 남는 데까지 옮긴다', async () => {
+    await mount()
+    await press('확대')
+    const wheel = await attachWheel()
+    await wheel({ deltaX: -30 })
+    near(slots()[0], 10, 10)
+    expect(parseFloat(blockLeft())).toBeCloseTo(slots()[0].left)
+    const timeline = blockLeft()
+    await wheel({ ctrlKey: true, deltaY: -1, clientX: 0 })
+    expect(slots()[0].width).toBeCloseTo(12)
+    expect(blockLeft()).toBe(timeline)
+    for (let index = 0; index < 5; index += 1) await wheel({ deltaX: 100 })
+    expect(slots()[1].left + slots()[1].width).toBeCloseTo(0.1 / (5 / 1.2) * 100)
+    expect(blockLeft()).toBe(timeline)
+    await wheel({ ctrlKey: true, deltaY: 1, clientX: 0 })
+    expect(slots()[0].width).toBeCloseTo(10)
+    expect(slots()[0].left).toBeCloseTo(parseFloat(timeline))
+  })
+  it('범위 선택 띠와 떠 있는 균등 분배 버튼도 음절 줄 배율을 따른다', async () => {
+    await mount()
+    const floating = () => element(harness!.tree, (entry) => entry.props['data-floating-tool'] === 'distribute')
+    expect((floating().props.style as { left: number }).left).toBeCloseTo(210)
+    await press('음절 줄 확대'); await press('음절 줄 확대')
+    expect((floating().props.style as { left: number }).left).toBeCloseTo(570)
+    const item = bar(); const target = { setPointerCapture: vi.fn() }
+    fire(item, 'onPointerDown', { ...pointer(60, 0, target), target, currentTarget: target }); await harness!.flush()
+    fire(bar(), 'onPointerMove', { ...pointer(80, 0, target), target, currentTarget: target }); await harness!.flush()
+    const band = element(harness!.tree, (entry) => typeof entry.props.className === 'string' && entry.props.className.includes('bg-brand-400/30'))
+    expect(parseFloat((band.props.style as { left: string }).left)).toBeCloseTo(60)
+    expect(parseFloat((band.props.style as { width: string }).width)).toBeCloseTo(20)
+    expect(element(harness!.tree, (entry) => entry.props['data-char-selected'] === true && findElement(entry.props.children as ReactNode, (inner) => inner.props.children === '나') !== undefined)).toBeDefined()
+  })
+  it('키보드로 안 보이는 글자에 초점이 가면 그 글자가 보이게 옮기고, 포인터 초점은 옮기지 않는다', async () => {
+    await mount()
+    for (let index = 0; index < 4; index += 1) await press('음절 줄 확대')
+    const focus = (visible: boolean) => fire(element(harness!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('2번째 글자 나 ')), 'onFocus', { currentTarget: { matches: () => visible } })
+    const before = slots()[1]
+    expect(before.left + before.width).toBeGreaterThan(100)
+    focus(false); await harness!.flush()
+    expect(slots()[1].left).toBeCloseTo(before.left)
+    focus(true); await harness!.flush()
+    expect(slots()[1].left + slots()[1].width).toBeLessThanOrEqual(100)
+    expect(slots()[1].left).toBeGreaterThanOrEqual(0)
+  })
+  it('고른 블록이 없으면 음절 줄 확대·축소를 끄고 이유를 보인다', async () => {
+    blocks = []
+    await mount()
+    for (const label of ['음절 줄 확대', '음절 줄 축소']) {
+      const tool = element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === label)
+      expect(tool.props.disabled).toBe(true)
+      expect(tool.props.reason).toContain('먼저 블록을 선택해 주세요.')
+    }
+  })
+})
 
 describe('타임라인 포인터', () => {
   it.each([
@@ -166,32 +293,6 @@ describe('타임라인 포인터', () => {
     expect(placeholderTool?.props.disabled).toBe(true)
     expect(placeholderTool?.props.reason).toBe('상세 타임라인에 곡 처음부터 끝까지 보이게 합니다. 파형이 준비되면 쓸 수 있습니다.')
     expect(findElement(placeholder, (entry) => entry.type === IconAction && entry.props.label === '균등 분배')).toBeUndefined()
-  })
-  it('음절 줄은 따로 확대되고, 타임라인 확대율이 바뀌면 다시 타임라인을 따른다', async () => {
-    await mount()
-    const tool = (label: string) => element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === label)
-    const press = async (label: string) => { (tool(label).props.onClick as () => void)(); await harness!.flush() }
-    const style = (text: string) => element(harness!.tree, (entry) => typeof entry.props.className === 'string' && entry.props.className.includes('top-1 h-7') && findElement(entry.props.children as ReactNode, (item) => item.props.children === text) !== undefined).props.style as { left: string; width: string }
-    const blockLeft = () => (element(harness!.tree, (entry) => 'data-grouped' in entry.props).props.style as { left: string }).left
-    expect(style('가')).toEqual({ left: '15%', width: '5%' })
-    await press('음절 줄 확대'); await press('음절 줄 확대')
-    expect(style('가')).toEqual({ left: '30%', width: '20%' })
-    expect(blockLeft()).toBe('15%')
-    const item = element(harness!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('1번째 글자 가 '))
-    const target = { setPointerCapture: vi.fn() }
-    fire(item, 'onPointerDown', pointer(40, 0, target)); fire(item, 'onPointerMove', pointer(20, 0, target)); fire(item, 'onPointerUp', pointer(20, 0, target))
-    expect((onChange.mock.calls.at(-1)![0] as TimingBlock).chars[0].start).toBeCloseTo(1)
-    await press('확대')
-    expect(style('가').width).toBe('10%')
-  })
-  it('음절 줄을 확대했다가 타임라인과 같은 배율로 돌아오면 다시 타임라인과 줄을 맞춘다', async () => {
-    await mount()
-    const press = async (label: string) => { (element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === label).props.onClick as () => void)(); await harness!.flush() }
-    const first = () => (element(harness!.tree, (entry) => typeof entry.props.className === 'string' && entry.props.className.includes('top-1 h-7')).props.style as { left: string }).left
-    await press('음절 줄 확대')
-    expect(first()).toBe('30%')
-    await press('음절 줄 축소')
-    expect(first()).toBe('15%')
   })
   it('균등 분배는 도구 막대가 아니라 선택한 블록의 음절 줄에, 블록의 마지막 음절 바로 옆에 떠 있다', async () => {
     blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }, { text: '다', start: 2.5, end: 3 }] }]
