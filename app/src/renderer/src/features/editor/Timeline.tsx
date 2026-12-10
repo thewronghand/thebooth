@@ -5,7 +5,7 @@ import { IconAction } from '@/features/songs/IconAction'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
 import { formatTime } from './timeFormat'
-import { besideRange, blockRows, characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, outerRange, resizeBlock, sameSlotIssues, snapDelta, touching, windowAt, zoomAround, type BlockRow, type Drafts } from './timelineLogic'
+import { besideRange, blockRows, blockSpan, blockStyle, characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, outerRange, resizeBlock, sameSlotIssues, snapDelta, touching, windowAt, zoomAround, type Drafts } from './timelineLogic'
 import { useSyllableView } from './useSyllableView'
 
 function detailTrackSize(fill: boolean, detailHeight: number | undefined, compact: 'normal' | 'short'): { className: string; style?: CSSProperties } {
@@ -26,15 +26,6 @@ const SYLLABLE_TOOLS = {
 } as const
 const SNAP = { label: '클립', icon: 'snap', description: '블록을 끌 때 다른 블록의 양 끝이나 멈춰 있는 재생 위치에 붙입니다.' } as const
 const SNAP_PIXELS = 8
-const HALF_HEIGHT = 'max(12.5%, 14px)'
-const HALF_TOPS = [
-  ['4%', `calc(4% + ${HALF_HEIGHT})`, `calc(4% + 2 * ${HALF_HEIGHT})`],
-  ['66%', `calc(66% + ${HALF_HEIGHT})`, `calc(66% - ${HALF_HEIGHT})`]
-] as const
-function blockPlace(index: number, { row, crowded }: BlockRow): CSSProperties {
-  const tops = HALF_TOPS[index % 2 === 0 ? 0 : 1]
-  return crowded ? { top: tops[Math.min(row, tops.length - 1)], height: HALF_HEIGHT } : { top: tops[0], height: 'max(25%, 28px)' }
-}
 const DISTRIBUTE = { label: '균등 분배', icon: 'distribute', description: '선택한 블록의 음절들을 같은 길이로 나눕니다.' } as const
 const FLOATING_TOOL_WIDTH = 35
 const FLOATING_TOOL_GAP = 10
@@ -105,10 +96,9 @@ type PointerPosition = Pick<PointerEvent<HTMLElement>, 'pointerId' | 'clientX' |
 type Drag = { pointer: number; x: number; y: number; block: TimingBlock; members: TimingBlock[]; kind: 'move' | 'start' | 'end'; dragged: boolean; shift: boolean; gesture: string }
 type CharSelection = { block: number; first: number; last: number; anchor: number }
 type CharDrag = { pointer: number; x: number; y: number; block: TimingBlock; first: number; last: number; index: number; collapse: boolean; dragged: boolean; gesture: string }
-type Marquee = { pointer: number; x: number; y: number; toX: number; toY: number; left: number; top: number; base: number[]; dragged: boolean }
-function marqueeStyle({ x, y, toX, toY, left, top }: Marquee): CSSProperties {
-  return { left: Math.min(x, toX) - left, top: Math.min(y, toY) - top, width: Math.abs(toX - x), height: Math.abs(toY - y) }
-}
+type TrackPoint = { across: number; y: number; height: number }
+type Marquee = { pointer: number; clientX: number; clientY: number; from: { time: number; y: number }; at: TrackPoint; base: number[]; dragged: boolean }
+const ordered = (one: number, other: number): [number, number] => one <= other ? [one, other] : [other, one]
 type Band = { pointer: number; from: number; to: number }
 type MapDrag = { pointer: number; x: number; view: View; kind: 'move' | 'start' | 'end' }
 
@@ -158,7 +148,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const gestures = useRef(0)
   const charDrag = useRef<CharDrag | null>(null)
   const boundaryGesture = useRef('')
-  const [group, setGroup] = useState<ReadonlySet<number>>(() => new Set())
+  const [keptGroup, setGroup] = useState<ReadonlySet<number>>(() => new Set())
   const [charSelection, setCharSelection] = useState<CharSelection | null>(null)
   const [band, setBand] = useState<Band | null>(null)
   const [marquee, setMarquee] = useState<Marquee | null>(null)
@@ -169,11 +159,14 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const [handledReveal, setHandledReveal] = useState(reveal)
   const selectedBlock = blocks.find((block) => block.index === selected)
   const picked = selectedBlock && charSelection?.block === selectedBlock.index && charSelection.last < selectedBlock.chars.length ? charSelection : null
-  const grouped = (index: number) => group.size > 1 && group.has(index)
   const span = view[1] - view[0]
   const percent = (time: number) => (time - view[0]) / span * 100
   const mapPercent = (time: number) => time / duration * 100
   const rows = useMemo(() => blockRows(blocks), [blocks])
+  const visibleBlocks = blocks.filter((block) => { const range = characterRange(block); return range && range[1] >= view[0] && range[0] <= view[1] })
+  const group = marquee?.dragged ? new Set([...marquee.base, ...blocksInside(marquee)]) : keptGroup
+  const grouped = (index: number) => group.size > 1 && group.has(index)
+  if (!marquee && keptGroup.size && (selected === null || !keptGroup.has(selected))) setGroup(new Set())
   const localIssues = sameSlotIssues(blocks, drafts)
   const issuesFor = (index: number) => [...problems.filter((item) => item.index === index), ...localIssues.filter((item) => item.index === index && !problems.some((server) => server.index === index && server.code === item.code))]
   const levelFor = (index: number) => {
@@ -189,7 +182,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   }
   const revealing = handledReveal !== reveal
   if (revealing) setHandledReveal(reveal)
-  if ((playing || revealing) && !(position >= target[0] && position <= target[1])) target = windowAt(position - span * 0.1, span, duration)
+  if ((playing && !marquee || revealing) && !(position >= target[0] && position <= target[1])) target = windowAt(position - span * 0.1, span, duration)
   if (!Object.is(target[0], view[0]) || !Object.is(target[1], view[1])) setView(target)
 
   const selectedRange = selectedBlock ? characterRange(selectedBlock) : null
@@ -257,10 +250,16 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       ? [Math.max(0, Math.min(previous[1] - min, previous[0] + delta)), previous[1]]
       : [previous[0], Math.min(duration, Math.max(previous[0] + min, previous[1] + delta))])
   }
-  function beginBlock(event: PointerEvent<HTMLElement>, block: TimingBlock, kind: Drag['kind']): void {
+  function leaveKeyboardFocus(pressed: HTMLElement): void {
+    const element = track.current
+    const active = element?.ownerDocument?.activeElement
+    if (active && active !== pressed && (active.matches('body') || element.contains(active))) element.focus({ preventScroll: true })
+  }
+  function beginBlock(event: PointerEvent<HTMLElement>, block: TimingBlock, part: Drag['kind']): void {
     if (drag.current) return
     event.preventDefault(); event.stopPropagation()
-    event.currentTarget.setPointerCapture(event.pointerId)
+    event.currentTarget.setPointerCapture(event.pointerId); leaveKeyboardFocus(event.currentTarget)
+    const kind = grouped(block.index) ? 'move' : part
     const members = kind === 'move' && grouped(block.index) ? blocks.filter((item) => group.has(item.index)) : [block]
     drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, block, members, kind, dragged: false, shift: event.shiftKey, gesture: nextGesture() }
     // 외부 제약: 브라우저가 포인터 캡처를 놓기 전에 해제할 수 있다.
@@ -289,7 +288,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     const outer = outerRange(state.members) ?? range
     const edges = state.kind === 'move' ? [...range, ...outer] : [range[state.kind === 'start' ? 0 : 1]]
     const moving = new Set(state.members.map((member) => member.index))
-    const targets = snap ? [...blocks.flatMap((other) => moving.has(other.index) ? [] : characterRange(other) ?? []), ...(stopped ? [position] : [])] : []
+    const targets = snap ? [...blocks.flatMap((other) => moving.has(other.index) ? [] : characterRange(other) ?? []), ...(stopped ? [position] : [])].filter((time) => time >= view[0] && time <= view[1]) : []
     const delta = snapDelta(edges, targets, (event.clientX - state.x) / rect.width * span, SNAP_PIXELS / rect.width * span)
     if (state.kind === 'move' && state.members.length > 1) {
       const moved = moveBlocks(state.members, delta, duration)
@@ -313,42 +312,58 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
     if (!state || state.pointer !== event.pointerId) return
     movePointer(event)
     if (!state.dragged) {
+      choose(state.block.index, true)
       if (state.shift && state.kind === 'move') setGroup(new Set([...(group.size ? group : selected !== null ? [selected] : []), state.block.index]))
       else if (group.size) setGroup(new Set())
-      choose(state.block.index, true)
     }
     cancelPointer()
   }
   function cancelPointer(): void { drag.current = null; setSnapLine(null); releaseDragListeners.current?.() }
+  function trackPoint(event: PointerPosition): TrackPoint | null {
+    const element = track.current
+    if (!element?.clientWidth) return null
+    const { left, top } = element.getBoundingClientRect()
+    return { across: Math.max(0, Math.min(1, (event.clientX - left - element.clientLeft) / element.clientWidth)), y: event.clientY - top - element.clientTop, height: element.clientHeight }
+  }
   function beginMarquee(event: PointerEvent<HTMLElement>): void {
     if (event.target !== event.currentTarget || event.button || drag.current || marquee) return
+    const at = trackPoint(event)
+    if (!at) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    const { left, top } = event.currentTarget.getBoundingClientRect()
-    setMarquee({ pointer: event.pointerId, x: event.clientX, y: event.clientY, toX: event.clientX, toY: event.clientY, left: left + event.currentTarget.clientLeft, top: top + event.currentTarget.clientTop, base: event.shiftKey ? group.size ? [...group] : selected !== null ? [selected] : [] : [], dragged: false })
+    setMarquee({ pointer: event.pointerId, clientX: event.clientX, clientY: event.clientY, from: { time: view[0] + at.across * span, y: at.y }, at, base: event.shiftKey ? group.size ? [...group] : selected !== null ? [selected] : [] : [], dragged: false })
   }
   function stretchMarquee(event: PointerPosition): Marquee | null {
-    if (!marquee || marquee.pointer !== event.pointerId) return null
-    return { ...marquee, toX: event.clientX, toY: event.clientY, dragged: marquee.dragged || Math.hypot(event.clientX - marquee.x, event.clientY - marquee.y) > 3 }
+    const at = trackPoint(event)
+    if (!at || !marquee || marquee.pointer !== event.pointerId) return null
+    return { ...marquee, at, dragged: marquee.dragged || Math.hypot(event.clientX - marquee.clientX, event.clientY - marquee.clientY) > 3 }
   }
   function moveMarquee(event: PointerPosition): void {
     const next = stretchMarquee(event)
-    if (!next?.dragged) return
-    setMarquee(next); setGroup(new Set([...next.base, ...blocksInside(next)]))
+    if (next?.dragged) setMarquee(next)
   }
-  function endMarquee(final: Marquee | null): void {
+  function endMarquee(event: PointerPosition): void {
+    const final = stretchMarquee(event)
     if (!final) return
     const chosen = [...new Set([...final.base, ...(final.dragged ? blocksInside(final) : [])])].sort((left, right) => left - right)
+    const lead = selected !== null && chosen.includes(selected) ? selected : visibleBlocks.find((block) => chosen.includes(block.index))?.index ?? chosen.at(0)
+    if (final.dragged && lead !== undefined && lead !== selected) choose(lead, false)
     setMarquee(null); setGroup(new Set(chosen.length > 1 ? chosen : []))
-    if (!final.dragged || !chosen.length) return
-    const lead = selected !== null && chosen.includes(selected) ? selected : chosen[0]
-    if (lead !== selected) choose(lead, false)
-    blockRefs.current[lead]?.focus({ preventScroll: true })
   }
-  function blocksInside({ x, y, toX, toY }: Marquee): number[] {
-    return blocks.map((block) => block.index).filter((index) => {
-      const rect = blockRefs.current[index]?.getBoundingClientRect()
-      return rect && rect.right > Math.min(x, toX) && rect.left < Math.max(x, toX) && rect.bottom > Math.min(y, toY) && rect.top < Math.max(y, toY)
-    })
+  function marqueeBox({ from, at }: Marquee): { times: [number, number]; heights: [number, number] } {
+    return { times: ordered(from.time, view[0] + at.across * span), heights: ordered(from.y, at.y) }
+  }
+  function marqueeStyle(current: Marquee): CSSProperties {
+    const { times, heights } = marqueeBox(current)
+    return { left: `${percent(times[0])}%`, width: `${(times[1] - times[0]) / span * 100}%`, top: heights[0], height: heights[1] - heights[0] }
+  }
+  function blocksInside(current: Marquee): number[] {
+    const { times, heights } = marqueeBox(current)
+    return blocks.filter((block) => {
+      const range = characterRange(block); const place = rows.get(block.index)
+      if (!range || !place) return false
+      const [top, bottom] = blockSpan(block.index, place, current.at.height)
+      return range[1] > times[0] && range[0] < times[1] && bottom > heights[0] && top < heights[1]
+    }).map((block) => block.index)
   }
   function adjustBlockEdge(block: TimingBlock, edge: 'start' | 'end', delta: number): void {
     const range = characterRange(block)
@@ -419,14 +434,14 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const distributeReason = !selectedBlock ? null : !editable ? '저장하는 중에는 바꿀 수 없습니다.' : picked ? picked.last <= picked.first ? '음절을 두 개 이상 골라 주세요.' : null : selectedBlock.chars.length < 2 ? '음절이 두 개 이상인 블록만 나눌 수 있습니다.' : null
   const distributeTool = <IconAction {...DISTRIBUTE} compact label={picked && picked.last > picked.first ? `균등 분배(음절 ${picked.last - picked.first + 1}개)` : DISTRIBUTE.label} description={distributeDescription} disabled={distributeReason !== null} reason={distributeReason && explain(distributeDescription, distributeReason)} onClick={distribute} />
   const floatingLeft = selectedBlock ? besideRange(selectedRange ?? [selectedBlock.show, selectedBlock.hide], syllableView, width, FLOATING_TOOL_WIDTH, FLOATING_TOOL_GAP) : null
-  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDown={(event) => { if (event.key === 'Escape' && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
+  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDown={(event) => { if (event.key !== 'Escape') return; if (marquee) { event.stopPropagation(); setMarquee(null) } else if (group.size || charSelection) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
       <IconAction {...TOOLS.zoomIn} onClick={() => zoom(1 / 2)} />
       <IconAction {...TOOLS.zoomOut} onClick={() => zoom(2)} />
       <IconAction {...TOOLS.fitBlock} disabled={!selectedBlock} reason={selectedBlock ? null : explain(TOOLS.fitBlock.description, '먼저 블록을 선택해 주세요.')} onClick={() => { const range = selectedBlock && characterRange(selectedBlock); if (range) { const length = Math.max(2, (range[1] - range[0]) * 1.3); setView(windowAt((range[0] + range[1] - length) / 2, length, duration)) } }} />
       <IconAction {...TOOLS.fitSong} onClick={() => setView([0, duration])} />
       <IconAction {...SNAP} pressed={snap} onClick={() => onSnapChange(!snap)} />
-      {group.size > 1 && <span role="status" className="text-slate-600">블록 {group.size}개 선택됨</span>}
+      {group.size > 1 && <span role="status" title={`블록 ${group.size}개 선택됨`} className="min-w-0 flex-1 truncate text-slate-600">블록 {group.size}개 선택됨</span>}
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
       {notice && notice.block === selected ? <span role="status" title={notice.text} className="min-w-0 flex-1 truncate text-right text-rose-700">{notice.text}</span> : tight && <span title={TIGHT_HINT} className="min-w-0 flex-1 truncate text-right text-slate-600">{TIGHT_HINT}</span>}
       <div role="group" aria-label="음절 줄 도구" className="ml-auto flex items-center gap-1">
@@ -444,19 +459,19 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       </div>
     </div>
     <div className="flex shrink-0 justify-between text-xs text-slate-500"><span>{formatTime(view[0])}</span><span>{formatTime((view[0] + view[1]) / 2)}</span><span>{formatTime(view[1])}</span></div>
-    <div ref={track} className={`relative ${trackSize.className} touch-none select-none overflow-hidden rounded border border-slate-200 bg-slate-50`} style={trackSize.style} aria-label="상세 타임라인" onPointerDown={beginMarquee} onPointerMove={moveMarquee} onPointerUp={(event) => endMarquee(stretchMarquee(event))} onPointerCancel={() => endMarquee(marquee)} onLostPointerCapture={() => endMarquee(marquee)} onDoubleClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) onSeek(Math.max(0, Math.min(duration, view[0] + (event.clientX - rect.left) / rect.width * span))) }}>
+    <div ref={track} role="group" tabIndex={-1} className={`relative ${trackSize.className} touch-none select-none overflow-hidden rounded outline-none border border-slate-200 bg-slate-50`} style={trackSize.style} aria-label="상세 타임라인" onPointerDown={beginMarquee} onPointerMove={moveMarquee} onPointerUp={endMarquee} onPointerCancel={() => setMarquee(null)} onLostPointerCapture={() => setMarquee(null)} onDoubleClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) onSeek(Math.max(0, Math.min(duration, view[0] + (event.clientX - rect.left) / rect.width * span))) }}>
       <div className="pointer-events-none absolute inset-x-0 top-[38%] h-[24%]"><WaveCanvas wave={detail} height={48} /></div>
       <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-slate-200" />
-      {blocks.filter((block) => { const range = characterRange(block); return range && range[1] >= view[0] && range[0] <= view[1] }).map((block) => {
+      {visibleBlocks.map((block) => {
         const range = characterRange(block)!
         const place = rows.get(block.index)!
         const problemLevel = levelFor(block.index)
         const color = problemLevel === 'error' ? 'border-rose-700 bg-rose-200' : problemLevel === 'warning' ? 'border-amber-600 bg-amber-100' : 'border-brand-500 bg-brand-100'
         const restoring = resetIndices.has(block.index)
         const note = `${restoring ? ' · 저장하면 자동값으로 돌아갑니다' : ''}${issuesFor(block.index).map((issue) => ` · ${issue.message}`).join('')}`
-        return <div key={block.index} data-reset-pending={restoring || undefined} data-problem-level={problemLevel} className={`absolute border ${color} ${restoring ? 'border-dashed opacity-50' : ''} ${block.index === selected ? 'ring-2 ring-brand-800' : grouped(block.index) || marquee && group.has(block.index) ? 'ring-2 ring-brand-400' : ''}`} data-grouped={grouped(block.index) || undefined} style={{ left: `${percent(range[0])}%`, width: `${Math.max(0.2, (range[1] - range[0]) / span * 100)}%`, ...blockPlace(block.index, place) }}>
+        return <div key={block.index} data-reset-pending={restoring || undefined} data-problem-level={problemLevel} className={`absolute border ${color} ${restoring ? 'border-dashed opacity-50' : ''} ${block.index === selected ? 'ring-2 ring-brand-800' : grouped(block.index) || marquee?.dragged && group.has(block.index) ? 'ring-2 ring-brand-400' : ''}`} data-grouped={grouped(block.index) || undefined} style={{ left: `${percent(range[0])}%`, width: `${Math.max(0.2, (range[1] - range[0]) / span * 100)}%`, ...blockStyle(block.index, place) }}>
           <button ref={(element) => { blockRefs.current[block.index] = element }} type="button" aria-label={`${block.index + 1}번째 블록 ${block.text} ${formatTime(range[0])}부터 ${formatTime(range[1])}까지${note}`} aria-pressed={block.index === selected || grouped(block.index)} title={`${block.text}${note}`} className={`block h-full w-full touch-none cursor-grab overflow-hidden truncate px-3 text-left ${place.crowded ? 'text-[10px] leading-none' : 'text-xs'}`} onClick={(event) => { if (event.detail === 0) choose(block.index, true) }} onPointerDown={(event) => beginBlock(event, block, 'move')} onPointerMove={localMove} onPointerUp={endPointer} onPointerCancel={cancelPointer} onKeyDown={(event) => { if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return; event.preventDefault(); if (editable) moveGroupBy(block, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) }}>{block.index + 1}. {block.text}{restoring ? ' · 자동값 복원 예정' : ''}</button>
-          {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" disabled={!editable} aria-label={`${block.index + 1}번째 블록 ${edge === 'start' ? '시작' : '끝'} 늘이기`} className={`absolute inset-y-0 w-2 touch-none cursor-ew-resize bg-brand-700/60 ${edge === 'start' ? 'left-0' : 'right-0'}`} onPointerDown={(event) => beginBlock(event, block, edge)} onPointerMove={localMove} onPointerUp={endPointer} onPointerCancel={cancelPointer} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); adjustBlockEdge(block, edge, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }} />)}
+          {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" disabled={!editable} aria-label={`${block.index + 1}번째 블록 ${edge === 'start' ? '시작' : '끝'} 늘이기`} className={`absolute inset-y-0 w-2 max-w-[25%] touch-none bg-brand-700/60 ${grouped(block.index) ? 'cursor-grab' : 'cursor-ew-resize'} ${edge === 'start' ? 'left-0' : 'right-0'}`} onPointerDown={(event) => beginBlock(event, block, edge)} onPointerMove={localMove} onPointerUp={endPointer} onPointerCancel={cancelPointer} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); adjustBlockEdge(block, edge, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }} />)}
         </div>
       })}
       {!blocks.length && <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm" role="status">{emptyState === 'no-lyrics' ? <Button disabled={busy} onClick={onAddLyrics}>가사 넣기</Button> : emptyState === 'needs-alignment' ? <><span>정렬이 필요합니다.</span><Button size="small" variant="secondary" appearance="outlined" onClick={onShowLyrics}>가사 탭 열기</Button></> : emptyState === 'loading' ? '타이밍을 불러오는 중…' : emptyState === 'error' ? '타이밍을 불러오지 못했습니다.' : '정렬된 블록이 없습니다. 가사 탭에서 확인해 주세요.'}</div>}

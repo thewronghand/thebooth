@@ -4,7 +4,7 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
 import { Timeline } from '@/features/editor/Timeline'
-import { blockRows, snapDelta } from '@/features/editor/timelineLogic'
+import { blockRows, blockSpan, snapDelta } from '@/features/editor/timelineLogic'
 import { IconAction } from '@/features/songs/IconAction'
 
 const line = (index: number, start: number, end: number): TimingBlock => ({ index, key: `k${index}`, occurrence: 0, text: `줄${index + 1}`, show: start, hide: end, modified: false, chars: [{ text: '가', start, end }] })
@@ -16,10 +16,12 @@ let selected: number | null
 let position: number
 let snap: boolean
 let stopped: boolean
+let playing: boolean
+let active: object
 const onSelect = vi.fn((index: number) => { selected = index; harness.rerender() })
 const onChange = vi.fn()
 const onSnapChange = vi.fn()
-const focused = vi.fn()
+const trackFocus = vi.fn()
 
 function find(predicate: (item: Element) => boolean): Element {
   const found = findElement(harness.tree, predicate)
@@ -38,21 +40,25 @@ const lastBlocks = () => { const value = onChange.mock.calls.at(-1)![0] as Timin
 const starts = () => lastBlocks().map((block) => block.chars[0].start)
 
 async function mount(): Promise<void> {
-  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill: false, problems: [], position, playing: false, snap, stopped, onSnapChange, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill: false, problems: [], position, playing, snap, stopped, onSnapChange, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
   await harness.flush()
-  ;(labelled('상세 타임라인').props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ width: 1000, left: 0 }), addEventListener: () => {}, removeEventListener: () => {} }
-  for (const block of blocks) {
-    const button = blockButton(block.index + 1)
-    ;(button.props.ref as (element: object) => void)({ getBoundingClientRect: () => ({ left: block.chars[0].start * 100, right: block.chars[0].end * 100, top: block.index % 2 ? 60 : 0, bottom: block.index % 2 ? 80 : 20 }), focus: () => focused(block.index), scrollIntoView: () => {} })
+  ;(labelled('상세 타임라인').props.ref as { current: unknown }).current = {
+    getBoundingClientRect: () => ({ width: 1000, left: 10, top: 20 }), clientLeft: 1, clientTop: 1, clientWidth: 1000, clientHeight: 100, focus: trackFocus,
+    contains: (element: object) => element === inside, get ownerDocument() { return { activeElement: active } }, addEventListener: () => {}, removeEventListener: () => {}
   }
 }
+const inside = { matches: () => false }
+const outside = { matches: () => false }
+const body = { matches: (selector: string) => selector === 'body' }
+const track = () => labelled('상세 타임라인')
+const onTrack = (x: number, y: number, extra: object = {}) => { const self = { setPointerCapture: vi.fn() }; return pointer(11 + x, 21 + y, { currentTarget: self, target: self, button: 0, ...extra }) }
+const marqueeStyle = () => findElement(harness.tree, (item) => 'data-marquee' in item.props)?.props.style
+const count = () => findElement(harness.tree, (item) => item.props.role === 'status' && String(item.props.title).endsWith('선택됨'))?.props.title
+const escape = () => { const stopPropagation = vi.fn(); fire(labelled('타임라인'), 'onKeyDown', { key: 'Escape', stopPropagation }); return stopPropagation }
 async function marquee(from: [number, number], to: [number, number], extra: object = {}): Promise<void> {
-  const track = () => labelled('상세 타임라인')
-  const self = { setPointerCapture: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0 }), clientLeft: 1, clientTop: 1 }
-  const at = ([x, y]: [number, number]) => pointer(x, y, { currentTarget: self, target: self, button: 0, ...extra })
-  fire(track(), 'onPointerDown', at(from)); await harness.flush()
-  fire(track(), 'onPointerMove', at(to)); await harness.flush()
-  fire(track(), 'onPointerUp', at(to)); await harness.flush()
+  fire(track(), 'onPointerDown', onTrack(...from, extra)); await harness.flush()
+  fire(track(), 'onPointerMove', onTrack(...to, extra)); await harness.flush()
+  fire(track(), 'onPointerUp', onTrack(...to, extra)); await harness.flush()
 }
 async function drag(item: () => Element, from: number, to: number): Promise<void> {
   fire(item(), 'onPointerDown', pointer(from)); await harness.flush()
@@ -60,21 +66,21 @@ async function drag(item: () => Element, from: number, to: number): Promise<void
 }
 
 beforeEach(() => {
+  waveform.duration = 10
   vi.useFakeTimers(); vi.clearAllMocks()
   vi.stubGlobal('window', { setTimeout, clearTimeout, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, addEventListener: () => {}, removeEventListener: () => {} })
   blocks = [line(0, 1, 2), line(1, 2.5, 3.5), line(2, 4, 5), line(3, 7, 8)]
-  selected = null; position = 0; snap = true; stopped = true
+  selected = null; position = 0; snap = true; stopped = true; playing = false; active = outside
 })
 afterEach(() => { harness.unmount(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('빈 곳을 끌어 블록 고르기', () => {
-  it('끌고 있는 상자에 닿은 블록만 묶고, 놓으면 첫 블록을 골라 초점을 준다', async () => {
+  it('끌고 있는 상자에 닿은 블록만 묶고, 놓으면 첫 블록을 고른다', async () => {
     await mount()
     await marquee([50, 90], [450, 5])
     expect(grouped()).toEqual([1, 2, 3])
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(0, false)
-    expect(focused).toHaveBeenLastCalledWith(0)
-    expect(findElement(harness.tree, (item) => 'data-marquee' in item.props)).toBeUndefined()
+    expect(marqueeStyle()).toBeUndefined()
     await marquee([50, 30], [450, 5])
     expect(grouped()).toEqual([1, 3])
   })
@@ -86,21 +92,58 @@ describe('빈 곳을 끌어 블록 고르기', () => {
   })
   it('끄는 동안 하나만 닿아도 표시하고, 놓으면 그 블록 하나만 고른다', async () => {
     await mount()
-    const self = { setPointerCapture: vi.fn(), getBoundingClientRect: () => ({ left: 10, top: 20 }), clientLeft: 1, clientTop: 1 }
-    const at = (x: number, y: number) => pointer(x, y, { currentTarget: self, target: self, button: 0 })
-    fire(labelled('상세 타임라인'), 'onPointerDown', at(650, 90)); await harness.flush()
-    expect(findElement(harness.tree, (item) => 'data-marquee' in item.props)).toBeUndefined()
-    fire(labelled('상세 타임라인'), 'onPointerMove', at(750, 50)); await harness.flush()
+    fire(track(), 'onPointerDown', onTrack(650, 90)); await harness.flush()
+    fire(track(), 'onPointerMove', onTrack(652, 89)); await harness.flush()
+    expect(marqueeStyle()).toBeUndefined()
+    fire(track(), 'onPointerMove', onTrack(750, 50)); await harness.flush()
     expect(ringed()).toEqual([4])
-    expect(find((item) => 'data-marquee' in item.props).props.style).toEqual({ left: 639, top: 29, width: 100, height: 40 })
-    fire(labelled('상세 타임라인'), 'onPointerCancel', pointer(0, 0)); await harness.flush()
+    expect(marqueeStyle()).toEqual({ left: '65%', width: '10%', top: 50, height: 40 })
+    fire(track(), 'onPointerUp', onTrack(750, 50)); await harness.flush()
     expect(selected).toBe(3); expect(grouped()).toEqual([])
+  })
+  it('타임라인 밖으로 끌면 보이는 곳까지만 고르고, 다른 포인터는 무시한다', async () => {
+    blocks = [line(0, 1, 2), line(2, 4, 5), line(4, 9, 14)]; await mount()
+    fire(track(), 'onPointerDown', onTrack(300, 90)); await harness.flush()
+    fire(track(), 'onPointerMove', onTrack(0, 0, { pointerId: 2 })); await harness.flush()
+    expect(marqueeStyle()).toBeUndefined()
+    fire(track(), 'onPointerMove', onTrack(1500, -300)); await harness.flush()
+    expect(marqueeStyle()).toMatchObject({ left: '30%', width: '70%' }); expect(grouped()).toEqual([3, 5])
+    fire(track(), 'onPointerUp', onTrack(0, 0, { pointerId: 2 })); await harness.flush()
+    expect(marqueeStyle()).toBeDefined()
+  })
+  it.each(['Esc', 'onPointerCancel', 'onLostPointerCapture'])('끄는 중 %s로 끊기면 고르던 것을 버리고 전에 고른 묶음을 남긴다', async (how) => {
+    await mount(); await marquee([50, 90], [450, 0])
+    fire(track(), 'onPointerDown', onTrack(650, 90)); await harness.flush()
+    fire(track(), 'onPointerMove', onTrack(950, 0)); await harness.flush()
+    expect(ringed()).toEqual([1, 4])
+    if (how === 'Esc') expect(escape()).toHaveBeenCalledOnce(); else fire(track(), how, onTrack(950, 0))
+    await harness.flush()
+    expect(marqueeStyle()).toBeUndefined(); expect(grouped()).toEqual([1, 2, 3]); expect(selected).toBe(0)
+    fire(track(), 'onPointerUp', onTrack(950, 0)); await harness.flush()
+    expect(grouped()).toEqual([1, 2, 3])
+    escape(); await harness.flush(); expect(grouped()).toEqual([])
+  })
+  it('끄는 중 보는 구간을 옮겨도 시작한 시각부터 고르고, 재생 위치를 따라 쪽을 넘기지 않는다', async () => {
+    waveform.duration = 60; blocks = [line(0, 1, 2), line(1, 5, 6), line(3, 25, 26)]
+    playing = true; await mount()
+    const at = (time: number) => onTrack(time * 50, 0)
+    fire(track(), 'onPointerDown', onTrack(25, 95)); await harness.flush()
+    fire(track(), 'onPointerMove', at(10)); await harness.flush()
+    position = 21; harness.rerender(); await harness.flush()
+    expect(marqueeStyle()).toMatchObject({ left: '2.5%', width: '47.5%' }); expect(grouped()).toEqual([1, 2])
+    playing = false; harness.rerender(); await harness.flush()
+    fire(labelled('보는 구간'), 'onPointerDown', pointer(0)); await harness.flush()
+    ;(labelled('곡 전체 미니맵').props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ width: 600, left: 0 }) }
+    fire(labelled('보는 구간'), 'onPointerMove', pointer(170)); await harness.flush()
+    expect(grouped()).toEqual([4]); expect(count()).toBe('블록 3개 선택됨')
+    fire(track(), 'onPointerUp', at(10)); await harness.flush()
+    expect(grouped()).toEqual([4]); expect(count()).toBe('블록 3개 선택됨'); expect(selected).toBe(3)
   })
   it('Shift를 누르고 끌면 고른 것에 더하고, 이미 고른 블록은 그대로 둔다', async () => {
     selected = 3; await mount()
     await marquee([50, 30], [450, 5], { shiftKey: true })
     expect(grouped()).toEqual([1, 3, 4])
-    expect(onSelect).not.toHaveBeenCalled(); expect(focused).toHaveBeenLastCalledWith(3)
+    expect(onSelect).not.toHaveBeenCalled()
     await marquee([240, 90], [300, 50], { shiftKey: true })
     expect(grouped()).toEqual([1, 2, 3, 4])
   })
@@ -108,15 +151,38 @@ describe('빈 곳을 끌어 블록 고르기', () => {
     await mount()
     await marquee([50, 90], [450, 0])
     onSelect.mockClear()
+    await marquee([600, 40], [601, 41], { shiftKey: true })
+    expect(grouped()).toEqual([1, 2, 3])
     await marquee([600, 40], [601, 41])
     expect(grouped()).toEqual([]); expect(selected).toBe(0); expect(onSelect).not.toHaveBeenCalled()
   })
   it('블록 위나 다른 버튼으로는 상자를 시작하지 않는다', async () => {
     await mount()
-    const self = { setPointerCapture: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0 }) }
-    fire(labelled('상세 타임라인'), 'onPointerDown', pointer(0, 0, { currentTarget: self, target: {}, button: 0 }))
-    fire(labelled('상세 타임라인'), 'onPointerDown', pointer(0, 0, { currentTarget: self, target: self, button: 2 }))
-    expect(self.setPointerCapture).not.toHaveBeenCalled()
+    for (const extra of [{ target: {} }, { button: 2 }]) {
+      fire(track(), 'onPointerDown', onTrack(50, 90, extra)); await harness.flush()
+      fire(track(), 'onPointerMove', onTrack(450, 0)); await harness.flush()
+      expect(marqueeStyle()).toBeUndefined()
+    }
+  })
+  it('묶음 밖 블록을 다른 곳에서 고르면 묶음을 푼다', async () => {
+    await mount(); await marquee([50, 90], [450, 0])
+    selected = 2; harness.rerender(); await harness.flush()
+    expect(grouped()).toEqual([1, 2, 3])
+    selected = 3; harness.rerender(); await harness.flush()
+    expect(grouped()).toEqual([])
+  })
+  it('묶인 블록은 좁아서 손잡이가 잡혀도 함께 옮긴다', async () => {
+    snap = false; await mount(); await marquee([50, 90], [450, 0])
+    await drag(() => labelled('2번째 블록 끝 늘이기'), 350, 400)
+    expect(starts().map((start) => Number(start.toFixed(3)))).toEqual([1.5, 3, 4.5])
+  })
+  it('블록을 포인터로 잡으면 다른 블록에 남은 키보드 초점을 타임라인으로 옮기고, 입력 칸의 초점은 두며, 자기 초점은 지킨다', async () => {
+    await mount()
+    for (const [element, calls] of [[inside, 1], [body, 1], [outside, 0], [capture, 0]] as const) {
+      active = element; trackFocus.mockClear()
+      fire(blockButton(4), 'onPointerDown', pointer(700)); fire(blockButton(4), 'onPointerCancel', {}); await harness.flush()
+      expect(trackFocus).toHaveBeenCalledTimes(calls)
+    }
   })
 })
 
@@ -160,6 +226,18 @@ describe('클립', () => {
     await drag(() => blockButton(2), 300, 375)
     expect(starts()[1]).toBeCloseTo(3.2); expect(snapLine()).toBe('32%')
   })
+  it('보는 구간 밖에 있는 끝에는 붙지 않고, 확대해도 화면에서 8px 안이면 붙는다', async () => {
+    blocks = [line(0, 7.46, 8), line(2, 9, 10), line(4, 11, 12)]; waveform.duration = 40; await mount()
+    for (let step = 0; step < 2; step += 1) { (find((item) => item.type === IconAction && item.props.label === '확대').props.onClick as () => void)(); await harness.flush() }
+    const at = (time: number) => (time - 7.5) * 200
+    await drag(() => blockButton(3), at(9), at(9.97))
+    expect(lastBlocks()[0].chars[0].end).toBe(11)
+    fire(blockButton(3), 'onPointerMove', pointer(at(9.93))); await harness.flush()
+    expect(lastBlocks()[0].chars[0].end).toBeCloseTo(10.93)
+    fire(blockButton(3), 'onPointerCancel', {})
+    await drag(() => labelled('3번째 블록 시작 늘이기'), at(9), at(7.49))
+    expect(starts()[0]).toBeCloseTo(7.49, 3)
+  })
   it('끄면 붙지 않고, 도구줄 버튼이 켜짐 상태를 보이며 바꾼다', async () => {
     snap = false; await mount()
     await drag(() => blockButton(1), 100, 145)
@@ -191,8 +269,17 @@ describe('같은 줄에서 겹친 블록', () => {
     blocks = [line(0, 1, 5), line(1, 1, 5), line(2, 2, 6), line(3, 2, 6), line(4, 3, 7), line(5, 3, 7), line(6, 8, 9)]
     await mount()
     const half = 'max(12.5%, 14px)'
-    expect([1, 3, 5].map(place)).toEqual([['4%', half], [`calc(4% + ${half})`, half], [`calc(4% + 2 * ${half})`, half]])
-    expect([2, 4, 6].map(place)).toEqual([['66%', half], [`calc(66% + ${half})`, half], [`calc(66% - ${half})`, half]])
-    expect(place(7)).toEqual(['4%', 'max(25%, 28px)'])
+    expect([1, 3, 5].map(place)).toEqual([0, 1, 2].map((step) => [`calc(4% + ${step} * ${half})`, half]))
+    expect([2, 4, 6].map(place)).toEqual([0, 1, -1].map((step) => [`calc(66% + ${step} * ${half})`, half]))
+    expect(place(7)).toEqual([`calc(4% + 0 * ${half})`, 'max(25%, 28px)'])
+  })
+  it('네 번째부터는 세 번째 칸을 함께 쓰고, 상자는 화면에 놓인 높이로 고른다', async () => {
+    blocks = [line(0, 1, 5), line(2, 2, 6), line(4, 3, 7), line(6, 4, 8)]
+    await mount()
+    expect(place(7)).toEqual(place(5))
+    await marquee([0, 2], [1000, 17]); expect(grouped()).toEqual([]); expect(selected).toBe(0)
+    await marquee([0, 2], [1000, 20]); expect(grouped()).toEqual([1, 3])
+    await marquee([0, 50], [1000, 33]); expect(grouped()).toEqual([5, 7])
+    expect(blockSpan(0, { row: 0, crowded: false }, 80)).toEqual([3.2, 31.2]); expect(blockSpan(1, { row: 1, crowded: true }, 400)).toEqual([314, 364])
   })
 })

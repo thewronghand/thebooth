@@ -13,10 +13,10 @@ import { expect, it } from 'vitest'
 const electronPath: unknown = createRequire(import.meta.url)('electron')
 const supported = ['darwin', 'win32'].includes(process.platform) && typeof electronPath === 'string' && existsSync(electronPath)
 
-interface State { focused: string | null; snapLine: boolean; marquee: boolean; blocks: { start: number; end: number; grouped: boolean; y: number; height: number; filled: boolean }[] }
+interface State { focused: string | null; snapLine: boolean; marquee: boolean; blocks: { start: number; end: number; grouped: boolean; y: number; width: number; height: number; filled: boolean }[] }
 interface Step { during: State; after: State }
 
-it.skipIf(!supported)('Electron에서 빈 곳을 끌어 블록을 묶어 옮기고, 클립으로 맞닿게 하고, 겹치면 절반 높이로 나눈다', async () => {
+it.skipIf(!supported)('Electron에서 빈 곳을 끌어 블록을 묶어 옮기고, 클립으로 맞닿게 하고, 겹치면 절반 높이로 나누며, 곡 전체를 볼 때도 묶음을 옮긴다', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'thebooth-timeline-ui-'))
   const server = await createServer({ configFile: false, root: process.cwd(), cacheDir: join(temporary, 'vite'), logLevel: 'silent', resolve: { alias: { '@': resolve('src/renderer/src'), '@shared': resolve('src/shared') } }, plugins: [react(), tailwindcss()], server: { host: '127.0.0.1', port: 0 } })
   try {
@@ -24,13 +24,17 @@ it.skipIf(!supported)('Electron에서 빈 곳을 끌어 블록을 묶어 옮기�
     const address = server.httpServer?.address()
     if (!address || typeof address === 'string' || typeof electronPath !== 'string') throw new Error('시험 환경을 열 수 없습니다.')
     const { stdout } = await promisify(execFile)(electronPath, [resolve('tests/fixtures/timelineDom.mjs'), `http://127.0.0.1:${address.port}/tests/fixtures/timelineDom.html`], { timeout: 40000, env: { ...process.env, HOME: temporary, UI_TEST_TMP: temporary } })
-    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { marquee: Step; group: Step; cleared: State; snapped: Step; overlapped: Step }
+    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { marquee: Step; group: Step; picked: State; arrow: State; outside: Step; escaped: State; all: Step; songGroup: Step; songEdge: Step; alone: State; songSingle: Step; cleared: State; snapped: Step; overlapped: Step }
     const grouped = (state: State) => state.blocks.map((block) => block.grouped)
     expect(result.marquee.during.marquee).toBe(true)
     expect(result.marquee.after.marquee).toBe(false)
     expect(grouped(result.marquee.after)).toEqual([true, true, true, false])
-    expect(result.marquee.after.focused).toContain('1번째 블록')
+    expect(result.marquee.after.focused).toBe('상세 타임라인')
     expect(result.group.after.blocks.map((block) => block.start)).toEqual([1.5, 3, 4.5, 7].map((start) => expect.closeTo(start, 1)))
+    expect(grouped(result.picked)).toEqual([false, false, false, false]); expect(result.picked.focused).toBe('상세 타임라인')
+    expect(result.arrow.blocks).toEqual(result.picked.blocks)
+    expect(grouped(result.outside.after)).toEqual([true, true, false, false]); expect(result.outside.after.marquee).toBe(false)
+    expect(grouped(result.escaped)).toEqual([false, false, false, false])
     expect(grouped(result.cleared)).toEqual([false, false, false, false])
     expect(result.cleared.blocks.every((block) => block.filled)).toBe(true)
     expect(result.snapped.during.snapLine).toBe(true)
@@ -42,5 +46,14 @@ it.skipIf(!supported)('Electron에서 빈 곳을 끌어 블록을 묶어 옮기�
     expect(third.height).toBe(first.height)
     expect(third.y).toBeGreaterThanOrEqual(first.y + first.height)
     expect([first.filled, third.filled]).toEqual([true, true])
+    const [narrow, shifted] = [result.alone, result.songSingle.after].map((state) => state.blocks[20])
+    expect(narrow.width).toBeLessThan(16); expect(shifted.start).toBeGreaterThan(narrow.start); expect(shifted.end).toBeGreaterThan(narrow.end)
+    const lengths = (state: State) => new Set(state.blocks.map((block) => Math.round((block.end - block.start) * 10) / 10))
+    const before = result.all.after.blocks
+    expect(before.length).toBe(55); expect(before.every((block) => block.grouped)).toBe(true)
+    for (const [step, moved] of [[result.songGroup, 1], [result.songEdge, 2]] as const) {
+      expect(step.after.blocks.every((block) => block.grouped)).toBe(true); expect([...lengths(step.after)]).toEqual([3])
+      expect(step.after.blocks[0].start - before[0].start).toBeCloseTo(moved * 12 / 1076 * 240, 0)
+    }
   } finally { await server.close(); await rm(temporary, { recursive: true, force: true }) }
 }, 60000)

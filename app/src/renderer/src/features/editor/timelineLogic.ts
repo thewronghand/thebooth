@@ -31,6 +31,29 @@ export function blockRows(blocks: TimingBlock[]): Map<number, BlockRow> {
   return result
 }
 
+type Measure = readonly [percent: number, pixels: number]
+const HALF: Measure = [12.5, 14]
+const FULL: Measure = [25, 28]
+const SLOTS = [{ top: 4, steps: [0, 1, 2] }, { top: 66, steps: [0, 1, -1] }] as const
+
+function blockBox(index: number, { row, crowded }: BlockRow): { top: number; step: number; size: Measure } {
+  const { top, steps } = SLOTS[index % 2 === 0 ? 0 : 1]
+  return crowded ? { top, step: steps[Math.min(row, steps.length - 1)], size: HALF } : { top, step: 0, size: FULL }
+}
+
+export function blockStyle(index: number, place: BlockRow): { top: string; height: string } {
+  const { top, step, size } = blockBox(index, place)
+  const css = ([percent, pixels]: Measure) => `max(${percent}%, ${pixels}px)`
+  return { top: `calc(${top}% + ${step} * ${css(HALF)})`, height: css(size) }
+}
+
+export function blockSpan(index: number, place: BlockRow, trackHeight: number): [number, number] {
+  const { top, step, size } = blockBox(index, place)
+  const pixels = ([percent, least]: Measure) => Math.max(percent / 100 * trackHeight, least)
+  const start = top / 100 * trackHeight + step * pixels(HALF)
+  return [start, start + pixels(size)]
+}
+
 export function snapDelta(edges: number[], targets: number[], delta: number, reach: number): number {
   let snapped = delta
   let nearest = reach
