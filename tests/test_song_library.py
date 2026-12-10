@@ -259,14 +259,14 @@ def test_export_file_name_replaces_title_and_is_not_saved(tmp_path: Path) -> Non
     assert result.variants[0]["paths"]["mp3"].name == "곡 제목 - 원키.mp3"
 
 
-def test_output_dir_picked_is_kept_and_absent_by_default(tmp_path: Path) -> None:
-    default = options(tmp_path)
-    assert default.output_dir_picked is False
-    assert "output_dir_picked" not in default.model_dump(mode="json")
-    picked = options(tmp_path, output_dir_picked=True)
-    dumped = picked.model_dump(mode="json")
+def test_later_export_fields_are_absent_by_default_and_kept_when_set(tmp_path: Path) -> None:
+    default = options(tmp_path).model_dump(mode="json")
+    assert not {"output_dir_picked", "file_name"} & default.keys()
+    changed = options(tmp_path, output_dir_picked=True, file_name="연습")
+    dumped = changed.model_dump(mode="json")
     assert dumped["output_dir_picked"] is True
-    assert library.ExportSettings.model_validate(dumped) == picked
+    assert dumped["file_name"] == "연습"
+    assert library.ExportSettings.model_validate(dumped) == changed
 
 
 def test_export_long_file_name_is_cut_like_title(tmp_path: Path) -> None:

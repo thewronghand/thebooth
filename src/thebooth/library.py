@@ -174,10 +174,11 @@ class ExportSettings(StrictModel):
     save_vocals: bool = False
     output_dir: Path = Field(strict=False)
     # 이 곡에서 저장 폴더를 직접 골랐는지. 아니면 앱은 환경 설정의 내보내기 폴더를 따른다.
-    # False는 직렬화하지 않는다. 이미 저장한 프로젝트의 내용 해시가 바뀌지 않게 한다.
+    # 기본값은 직렬화하지 않는다. 이 필드가 없던 때 저장한 프로젝트의 내용 해시가 바뀌지 않게 한다.
     output_dir_picked: bool = Field(default=False, exclude_if=lambda picked: not picked)
-    # 내보낼 파일 이름의 앞부분(뒤에 키 이름이 붙는다). 비우면 곡 제목을 쓴다
-    file_name: str | None = None
+    # 내보낼 파일 이름의 앞부분(뒤에 키 이름이 붙는다). 비우면 곡 제목을 쓴다.
+    # 기본값을 직렬화하지 않는 이유는 위와 같다.
+    file_name: str | None = Field(default=None, exclude_if=lambda name: name is None)
     resolution: Resolution = "1280x720"
     background: video_options.Background | None = None
     box: bool | None = None

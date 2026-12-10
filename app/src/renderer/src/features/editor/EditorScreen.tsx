@@ -192,12 +192,13 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [fontCache] = useState(() => new SubtitleFontCache())
   const [opacityDraft, setOpacityDraft, opacityDraftNow] = useNotifiedState(() => String(initialMonitorSettings(song).boxOpacity), notifyUnsaved)
   const inputDrafts = useRef<Readonly<Record<string, string>>>({})
+  const [inputDrafted, setInputDrafted] = useState(false)
   const markDraft = useCallback<DraftReporter>((key, draft) => {
     const current = inputDrafts.current
     if ((current[key] ?? null) === draft) return
     const next = { ...current }
     if (draft === null) delete next[key]; else next[key] = draft
-    inputDrafts.current = next; notifyUnsaved()
+    inputDrafts.current = next; setInputDrafted(Object.keys(next).length > 0); notifyUnsaved()
   }, [notifyUnsaved])
   const invalidInputs = useRef(new Set<string>())
   const markInvalid = useCallback<InvalidReporter>((key, invalid) => { if (invalid) invalidInputs.current.add(key); else invalidInputs.current.delete(key) }, [])
@@ -263,8 +264,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     setTab('lyrics'); if (drawerMode) setDrawer(true)
   }
   const dirtyCount = Object.keys(drafts).length
-  const projectDirty = Boolean(onSaveProject && project?.dirty)
-  const saveBlocked = pending ? '저장하는 중입니다' : busy && (dirtyCount > 0 || !projectDirty) ? '작업 중에는 저장할 수 없습니다' : !dirtyCount && !projectDirty ? '저장할 변경이 없습니다' : null
+  const typing = inputDrafted || (titleEditing && title.trim() !== song.title) || (artistEditing && artist.trim() !== (song.artist ?? '')) || opacityDraft !== String(screen.boxOpacity)
+  const projectChanged = Boolean(onSaveProject && (project?.dirty || typing))
+  const saveBlocked = pending ? '저장하는 중입니다' : busy && (dirtyCount > 0 || !projectChanged) ? '작업 중에는 저장할 수 없습니다' : !dirtyCount && !projectChanged ? '저장할 변경이 없습니다' : null
   const sourceless = !song.source
   const unmade = song.status.separation === 'none' && song.status.notes === 'none'
   const makeLabel = unmade ? '만들기' : '다시 만들기'

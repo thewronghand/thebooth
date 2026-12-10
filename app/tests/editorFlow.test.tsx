@@ -277,6 +277,25 @@ describe('편집기 흐름', () => {
     click(button(parent!.tree, '저장')); await sync()
     expect(onSaveProject).toHaveBeenCalledTimes(2)
   })
+  it('입력칸에 적고 아직 반영하지 않은 제목·시각도 저장할 변경으로 본다', async () => {
+    onSaveProject = vi.fn()
+    project = { path: '/docs/곡.booth', title: '곡', dirty: false }
+    await mount()
+    const disabled = () => button(parent!.tree, '저장').props.disabled
+    expect(disabled()).toBe(true)
+    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
+    expect(disabled()).toBe(true)
+    const type = async (value: string) => { (element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목').props.onChange as (event: object) => void)({ target: { value } }); await sync() }
+    await type('새 제목')
+    expect(disabled()).toBe(false)
+    await type(song.title)
+    expect(disabled()).toBe(true)
+    const start = element(parent!.tree, (entry) => entry.props.label === '줄 시작(첫 글자)')
+    ;(start.props.onInputDraft as (key: string, draft: string | null) => void)('block-start', '0:01.6'); await sync()
+    expect(disabled()).toBe(false)
+    ;(start.props.onInputDraft as (key: string, draft: string | null) => void)('block-start', null); await sync()
+    expect(disabled()).toBe(true)
+  })
   it('작업 중에는 프로젝트만 저장할 수 있고, 저장 안 한 타이밍이 있으면 저장 버튼을 잠근다', async () => {
     onSaveProject = vi.fn()
     project = { path: '/docs/곡.booth', title: '곡', dirty: true }
