@@ -16,8 +16,11 @@ import type { useMixer } from '@/features/editor/useMixer'
 type MixerApi = ReturnType<typeof useMixer>['mixer']
 
 let harness: HookHarness | null = null
-const page = { body: {}, activeElement: null as object | null }
-beforeEach(() => { page.activeElement = null; vi.stubGlobal('document', page) })
+let frame: () => void = () => undefined
+beforeEach(() => {
+  frame = () => undefined
+  vi.stubGlobal('window', { requestAnimationFrame: (callback: () => void) => { frame = callback; return 1 }, cancelAnimationFrame: () => { frame = () => undefined } })
+})
 afterEach(() => { harness?.unmount(); harness = null; vi.unstubAllGlobals() })
 
 function mixerWith(patch: Partial<MixerApi> = {}): MixerApi {
@@ -67,8 +70,6 @@ it('드롭다운에서 만든 키를 고르면 그 키로 바꾸고 키 생성�
   choose('5'); await harness!.flush()
   expect(mixer.chooseReadyKey).toHaveBeenCalledWith(5)
   expect(view.modal().props.isOpen).toBe(false)
-  let frame: () => void = () => undefined
-  vi.stubGlobal('window', { requestAnimationFrame: (callback: () => void) => { frame = callback; return 1 }, cancelAnimationFrame: () => undefined })
   choose('make'); await harness!.flush()
   expect(view.modal().props.isOpen).toBe(false)
   frame(); await harness!.flush()
@@ -147,14 +148,17 @@ it('작업이 끝나 포커스를 잃으면 재생 중인 키 버튼으로 옮�
   const mixer = mixerWith({ readyKeys: [0, 2] })
   const view = await modal(mixer)
   const focus = vi.fn()
-  const finish = async (active: object) => {
+  const finish = async (selector: string | null) => {
+    vi.stubGlobal('document', { activeElement: { matches: (list: string) => selector !== null && list.split(', ').includes(selector) } })
     ;(named(view.body(), '원키 재생 중')!.props.ref as { current: unknown }).current = { focus }
-    page.activeElement = active; mixer.keyLoading = 2; harness!.rerender(); await harness!.flush()
+    mixer.keyLoading = 2; harness!.rerender(); await harness!.flush(); frame()
     expect(focus).not.toHaveBeenCalled()
-    mixer.keyLoading = null; harness!.rerender(); await harness!.flush()
+    mixer.keyLoading = null; harness!.rerender(); await harness!.flush(); frame()
   }
-  await finish({}); expect(focus).not.toHaveBeenCalled()
-  await finish(page.body); expect(focus).toHaveBeenCalledOnce()
+  await finish(null); expect(focus).not.toHaveBeenCalled()
+  await finish('body'); expect(focus).toHaveBeenCalledOnce()
+  focus.mockClear()
+  await finish(':disabled'); expect(focus).toHaveBeenCalledOnce()
 })
 
 it.each([

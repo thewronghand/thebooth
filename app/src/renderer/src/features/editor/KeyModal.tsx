@@ -5,6 +5,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { IconAction } from '@/features/songs/IconAction'
 import { genderFromValue, signedSemitones, totalSemitones } from '@/features/songs/songLogic'
 import type { Variant } from '@/lib/api'
+import { nextFrame } from '@/lib/scheduler'
 import { keyName, keyProgress, playableKeys } from './keyLogic'
 import type { useMixer } from './useMixer'
 
@@ -30,9 +31,9 @@ export function KeyModal({ mixer, isOpen, atEnd, onClose }: Props) {
   const makeReason = blocked ?? outOfRange ?? (making ? '다른 키를 만드는 중입니다.' : previewing ? '미리듣기를 멈춘 뒤 쓸 수 있습니다.' : current ? '지금 재생하는 키입니다.' : null)
   const hearReason = blocked ?? outOfRange ?? (making ? '키를 만드는 중입니다.' : total === mixer.playKey ? '지금 재생하는 키입니다.' : mixer.reduction === null ? mixer.errors.peak ?? '내보내기 음량을 계산하는 중입니다.' : atEnd ? '곡 끝에서는 재생 위치를 옮긴 뒤 들을 수 있습니다.' : null)
   const playingKey = useRef<HTMLButtonElement>(null)
-  // 외부 제약: 브라우저는 포커스를 가진 버튼이 disabled가 되면 포커스를 body로 옮긴다.
-  useAbortableEffect(() => {
-    if (isOpen && !locked && document.activeElement === document.body) playingKey.current?.focus()
+  // 외부 제약: 브라우저는 포커스를 가진 버튼이 disabled가 되면 다음 화면 갱신 때 포커스를 body로 옮긴다.
+  useAbortableEffect((signal) => {
+    if (isOpen && !locked) nextFrame(() => { if (document.activeElement?.matches('body, :disabled')) playingKey.current?.focus() }, signal)
   }, [isOpen, locked])
   return <Modal isOpen={isOpen} onClose={onClose} title="키 전환" widthPx={420}
     footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">
