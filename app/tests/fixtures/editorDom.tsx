@@ -198,6 +198,7 @@ Object.assign(window, { editorReady: async () => {
   return { start: Number(match[1]) * 60 + Number(match[2]), end: Number(match[3]) * 60 + Number(match[4]), captures, pointerTarget, captureActive: captured?.element.hasPointerCapture(captured.pointerId), drawer: Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')), dirty: canSave() }
 }, editorCloseDrawer: () => button('설정 닫기').click(), editorNarrowFinish: async () => {
   const timeline = section()
+  const syllablesBottom = document.querySelector('[aria-label="선택 블록 글자 경계"]')!.getBoundingClientRect().bottom
   button('설정').click()
   await waitFor(() => Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')))
   const drawer = document.querySelector<HTMLElement>('[role="dialog"][aria-label="편집기 설정"]')
@@ -218,5 +219,5 @@ Object.assign(window, { editorReady: async () => {
   await waitFor(() => Boolean(document.querySelector('[role="dialog"] #lyrics-text')))
   const steps = document.querySelector<HTMLElement>('ol[aria-label="가사 편집 단계"]')?.textContent ?? ''
   const inputLabel = document.querySelector<HTMLElement>('[role="dialog"] label[for="lyrics-text"]')?.textContent ?? ''
-  return { width: window.innerWidth, height: window.innerHeight, timelineWidth: timeline.width, timelineBottom: timeline.bottom, drawerHeight, returnedFocus, steps, inputLabel }
+  return { width: window.innerWidth, height: window.innerHeight, timelineWidth: timeline.width, timelineBottom: timeline.bottom, syllablesBottom, drawerHeight, returnedFocus, steps, inputLabel }
 } })

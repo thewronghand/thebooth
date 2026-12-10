@@ -491,7 +491,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       {position >= view[0] && position <= view[1] && <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${percent(position)}%` }} />}
     </div>
     {selectedBlock && <div className="relative shrink-0">
-      <div ref={syllables} className={`relative ${compact === 'short' ? 'h-14' : 'h-20'} touch-none overflow-clip rounded bg-brand-50`} aria-label="선택 블록 글자 경계"
+      <div ref={syllables} className={`relative ${compact === 'short' ? 'h-12' : 'h-20'} touch-none overflow-clip rounded bg-brand-50`} aria-label="선택 블록 글자 경계"
       onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const at = syllableTimeAt(event.clientX); if (at === null) return; event.currentTarget.setPointerCapture(event.pointerId); updateBand({ pointer: event.pointerId, from: at, to: at }, selectedBlock) }}
       onPointerMove={(event) => { if (!band || band.pointer !== event.pointerId) return; const at = syllableTimeAt(event.clientX); if (at !== null) updateBand({ ...band, to: at }, selectedBlock) }}
       onPointerUp={(event) => { if (band?.pointer !== event.pointerId) return; if (band.from === band.to) setCharSelection(null); setBand(null) }}
