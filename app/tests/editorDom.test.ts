@@ -31,7 +31,7 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
     expect(result.wide.width).toBe(1100)
     expect(result.wide.timelineWidth).toBeGreaterThan(1090)
     expect(result.wide.timelineBottom).toBeLessThanOrEqual(760)
-    expect(result.wide.canvasCount).toBe(2)
+    expect(result.wide.canvasCount).toBe(3)
     expect(result.wide.inspectorWidth).toBe(320)
     expect(result.wide.layout.monitor).not.toBeNull()
     expectSeparated(result.wide.layout)

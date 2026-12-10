@@ -21,7 +21,7 @@ function silentWav(): ArrayBuffer {
 }
 const api = {
   getEditorTiming: async () => ({ blocks: [initial] }), getWaveform: async () => wave,
-  getWaveformRange: async (_id: string, start: number, end: number, points: number) => ({ ...wave, start, end, points, values: Array.from({ length: points }, () => [-0.2, 0.2]) }),
+  getNotes: async () => ({ notes: [] }), getWaveformRange: async (_id: string, start: number, end: number, points: number) => ({ ...wave, start, end, points, values: Array.from({ length: points }, () => [-0.2, 0.2]) }),
   saveTimingBlocks: async (_id: string, body: TimingUpdate[]) => {
     updates = body
     return { blocks: [{ ...initial, show: 1.05, hide: 3.05, modified: true, chars: initial.chars.map((char) => ({ ...char, start: char.start + 0.05, end: char.end + 0.05 })) }], problems: [{ index: 0, level: 'warning', code: 'hide_shortened', message: '1번째 블록이 일찍 사라집니다.', seconds: 0.1 }] }

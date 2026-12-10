@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, type Api, type TimingBlock, type VocalNote } from '@/lib/api'
+import { findElement, HookHarness } from './hookHarness'
+
+vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
+import { NoteCanvas } from '@/features/editor/NoteCanvas'
+import { Timeline } from '@/features/editor/Timeline'
+
+const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '첫째 줄', show: 1, hide: 4, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
+const notes: VocalNote[] = [[1.5, 2, 60], [2.1, 2.5, 62]]
+const waveform = { duration: 10, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
+const FAILED = '음정 막대를 불러오지 못했습니다.'
+const getNotes = vi.fn<Api['getNotes']>()
+const api = { getNotes, getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
+let harness: HookHarness | undefined
+let songId = 'one'
+let busy = false
+let selected: number | null = 0
+
+async function mount(): Promise<void> {
+  harness = new HookHarness(() => Timeline({ api, songId, waveform, blocks: [row], selected, selectionVersion: 0, editable: !busy, busy, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, snap: false, stopped: true, onSnapChange: () => {}, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  await harness.flush()
+}
+async function update(): Promise<void> { harness!.rerender(); await harness!.flush() }
+const canvas = () => findElement(harness!.tree, (item) => item.type === NoteCanvas)
+const failure = () => findElement(harness!.tree, (item) => item.props.role === 'status' && item.props.children === FAILED)
+
+beforeEach(() => {
+  songId = 'one'; busy = false; selected = 0
+  getNotes.mockReset().mockResolvedValue({ notes })
+  vi.stubGlobal('window', { setTimeout, clearTimeout, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, addEventListener: () => {}, removeEventListener: () => {} })
+})
+afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals() })
+
+describe('음절 줄의 음정 막대', () => {
+  it('고른 블록의 음절 줄에 음절 줄과 같은 구간의 막대를 깐다', async () => {
+    await mount()
+    expect(getNotes.mock.calls).toEqual([['one']])
+    expect(canvas()?.props.notes).toBe(notes)
+    expect(canvas()?.props.view).toEqual([0, 10])
+    selected = null; await update()
+    expect(canvas()).toBeUndefined()
+  })
+  it('곡을 바꾸면 새 곡의 음표를 받고, 늦게 온 옛 음표는 쓰지 않는다', async () => {
+    let finishOld: (value: { notes: VocalNote[] }) => void = () => {}
+    getNotes.mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve }))
+    const next: VocalNote[] = [[0, 1, 70]]
+    getNotes.mockResolvedValueOnce({ notes: next })
+    await mount()
+    songId = 'two'; await update()
+    finishOld({ notes }); await harness!.flush()
+    expect(getNotes.mock.calls).toEqual([['one'], ['two']])
+    expect(canvas()?.props.notes).toBe(next)
+  })
+  it('만들기 중에는 요청하지 않고 끝나면 새로 받는다', async () => {
+    busy = true; await mount()
+    expect(getNotes).not.toHaveBeenCalled()
+    busy = false; await update()
+    expect(getNotes).toHaveBeenCalledTimes(1)
+    expect(canvas()).toBeDefined()
+  })
+  it('받지 못하면 도구줄에 알리고 이유를 툴팁에 담으며 음절은 그대로 고칠 수 있다', async () => {
+    getNotes.mockRejectedValue(new ApiError(400, '음표 결과가 없습니다.'))
+    await mount()
+    expect(failure()?.props.title).toBe('음표 결과가 없습니다.')
+    expect(canvas()).toBeUndefined()
+    expect(findElement(harness!.tree, (item) => item.props['aria-label'] === '선택 블록 글자 경계')).toBeDefined()
+  })
+})

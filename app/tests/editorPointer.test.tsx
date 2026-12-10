@@ -8,7 +8,7 @@ import { Timeline, TimelinePlaceholder, type EmptyTimeline } from '@/features/ed
 import { IconAction } from '@/features/songs/IconAction'
 
 const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '첫째 줄', show: 1, hide: 4, modified: true, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
-const api = { getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
+const api = { getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
 const waveform = { duration: 10, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
 let harness: HookHarness | undefined
 let onSelect: ReturnType<typeof vi.fn>
@@ -51,7 +51,7 @@ describe('음절 줄 확대', () => {
   const slots = () => {
     const found: { left: number; width: number }[] = []
     findElement(harness!.tree, (entry) => {
-      if (typeof entry.props.className === 'string' && entry.props.className.includes('top-1 h-7')) { const style = entry.props.style as { left: string; width: string }; found.push({ left: parseFloat(style.left), width: parseFloat(style.width) }) }
+      if ('data-char-selected' in entry.props) { const style = entry.props.style as { left: string; width: string }; found.push({ left: parseFloat(style.left), width: parseFloat(style.width) }) }
       return false
     })
     return found
