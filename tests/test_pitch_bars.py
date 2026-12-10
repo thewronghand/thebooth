@@ -18,7 +18,7 @@ from tests.test_timing_editor import _long_song
 from thebooth import lyrics, pitch_bars, subtitles
 from thebooth.align import Word
 from thebooth.melody import Note
-from thebooth.tone import color
+from thebooth.tone import DARK, LIGHT, color
 from thebooth.video_options import Resolution, scale
 
 RESOLUTIONS: list[Resolution] = ["1280x720", "1920x1080"]
@@ -146,6 +146,18 @@ def test_shapes_grow_with_the_resolution() -> None:
     for style in ("BARPANEL", "BAR", "BARSUNG", "BARLINK", "BARNOW"):
         assert all(r"\fscx" not in event for event in _events(small, style))
         assert all(r"\fscx150\fscy150" in event for event in _events(large, style))
+
+
+def test_text_has_an_outline_that_does_not_fade_with_the_panel() -> None:
+    for shade, halo in ((DARK, pitch_bars.HALO["dark"]), (LIGHT, pitch_bars.HALO["light"])):
+        expected = color(halo, 3)
+        for opacity in (10, 90):
+            ass = subtitles.generate(
+                [], [], bar_notes=[Note(1, 2, 60)], box_opacity=opacity, shade=shade
+            )
+            texts = _events(ass, "BARTEXT")
+            assert texts
+            assert all(r"\bord1.6" in event and expected in event for event in texts)
 
 
 def test_dial_is_a_clock_of_notes_with_c_on_top() -> None:

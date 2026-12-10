@@ -135,8 +135,9 @@ def background_levels(path: Path, ffmpeg: Path, *, still: bool) -> tuple[float, 
         raise ValueError(unreadable) from exc
     pixels = GRID_WIDTH * GRID_HEIGHT
     frames = len(result.stdout) // pixels
-    # 일부만 깨진 영상은 렌더도 읽은 만큼 쓰므로 여기서도 읽은 만큼 쓴다.
-    if frames == 0:
+    # 일부만 깨진 영상은 ffmpeg가 정상으로 끝나고 렌더도 읽은 만큼 쓰므로 여기서도 그만큼 쓴다.
+    # 재다가 끊긴 값은 곡 폴더에 남으면 안 되므로 쓰지 않는다.
+    if result.returncode != 0 or frames == 0:
         raise ValueError(unreadable)
     values = np.frombuffer(result.stdout, np.uint8, frames * pixels).reshape(frames, pixels)
     return tuple(float(value) for value in values.mean(axis=1) / 255)

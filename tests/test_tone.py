@@ -1,8 +1,11 @@
 """가사 박스와 음정 계기판의 바탕 색을 직접 만든 밝기와 배경으로 검증한다."""
 
+import os
 import re
 import shutil
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -260,6 +263,52 @@ def test_automatic_tone_is_the_same_in_preview_and_export(
     assert calls == measured
 
 
+@pytest.mark.parametrize(
+    ("values", "box", "bars"),
+    [
+        ({"box": True, "pitch_bars": False}, True, False),
+        ({"box": False, "pitch_bars": True}, False, True),
+        # 정하지 않으면 단색이 아닌 배경에서 박스를 켠다.
+        ({"pitch_bars": False}, True, False),
+    ],
+)
+def test_tone_applies_to_whichever_is_drawn(
+    tmp_path: Path,
+    video_song: tuple[library.Library, str],
+    values: dict[str, bool],
+    box: bool,
+    bars: bool,
+) -> None:
+    lib, song_id = video_song
+
+    def preview(choice: ToneChoice) -> str:
+        return lib.preview_subtitles(
+            song_id, "1280x720", box, 60, [], pitch_bars=bars, box_tone=choice, background="source"
+        )[0]
+
+    settings = options(tmp_path, formats=["mp4"], box_tone="light", background="source", **values)
+    prepared = lib.prepare_export(song_id, settings)
+    result = lib.export(song_id, settings, prepared, video_renderer=renderer)
+    exported = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
+    assert exported == preview("light") != preview("dark")
+
+
+def test_tone_applies_to_bars_without_lyrics(
+    tmp_path: Path, video_song: tuple[library.Library, str]
+) -> None:
+    lib, song_id = video_song
+    settings = options(
+        tmp_path,
+        formats=["mp4"],
+        lyrics=False,
+        box=True,
+        pitch_bars=True,
+        box_tone="light",
+        background="source",
+    )
+    assert lib.prepare_export(song_id, settings).shade == LIGHT
+
+
 def test_brightness_is_measured_once_until_the_background_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, video_song: tuple[library.Library, str]
 ) -> None:
@@ -280,6 +329,55 @@ def test_brightness_is_measured_once_until_the_background_changes(
         assert [measure(), measure()] == [1, 0]
     source.write_bytes(source.read_bytes() + b"0")
     assert [measure(), measure()] == [1, 0]
+    # 크기가 같은 다른 영상으로 바뀌어도 다시 잰다.
+    stat = source.stat()
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    assert [measure(), measure()] == [1, 0]
+    monkeypatch.setattr(library, "BRIGHTNESS_VERSION", tone.BRIGHTNESS_VERSION + 1)
+    assert [measure(), measure()] == [1, 0]
+
+
+def test_simultaneous_requests_measure_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, video_song: tuple[library.Library, str]
+) -> None:
+    lib, song_id = video_song
+    calls: list[Path] = []
+
+    def background_levels(path: Path, _ffmpeg: Path, *, still: bool) -> tuple[float, ...]:
+        calls.append(path)
+        time.sleep(0.1)
+        return _levels((30, BRIGHT))
+
+    monkeypatch.setattr(library, "background_levels", background_levels)
+    source = lib.folder(song_id) / "source.mp4"
+    with ThreadPoolExecutor(4) as pool:
+        shades = [
+            pool.submit(library._shade, "auto", source, tmp_path / "ffmpeg") for _ in range(4)
+        ]
+    assert [shade.result() for shade in shades] == [DARK] * 4
+    assert len(calls) == 1
+
+
+def test_interrupted_measurement_is_not_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, video_song: tuple[library.Library, str]
+) -> None:
+    lib, song_id = video_song
+    source = lib.folder(song_id) / "source.mp4"
+    frames = bytes(tone.GRID_WIDTH * tone.GRID_HEIGHT * 40)
+
+    def run(code: int) -> None:
+        monkeypatch.setattr(
+            subprocess,
+            "run",
+            lambda command, **_: subprocess.CompletedProcess(command, code, frames),
+        )
+
+    for code in (-9, 255):
+        run(code)
+        with pytest.raises(ValueError, match="영상"):
+            library._shade("auto", source, tmp_path / "ffmpeg")
+    run(0)
+    assert library._shade("auto", source, tmp_path / "ffmpeg") == LIGHT
 
 
 def test_measuring_a_deleted_song_does_not_bring_its_folder_back(
