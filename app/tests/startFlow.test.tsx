@@ -791,6 +791,15 @@ describe('T3: 프로젝트 저장·저장 확인·창 상태', () => {
     await expect(prepare()).resolves.toEqual(['타이밍 안내'])
   })
 
+  it('편집기의 저장 버튼은 메뉴의 저장과 같은 경로로 저장한다', async () => {
+    const { save } = await editorWithProject(dirtySaved)
+    register()({ ask: async () => true, beforeSave: async () => '타이밍 안내' })
+    ;(container()!.props.onSaveProject as () => void)(); await settle()
+    expect(save).toHaveBeenLastCalledWith({ as: false, prepare: expect.any(Function) })
+    const prepare = (save.mock.calls[0] as unknown as [{ prepare: () => Promise<string[]> }])[0].prepare
+    await expect(prepare()).resolves.toEqual(['타이밍 안내'])
+  })
+
   it.each([
     ['close', { type: 'close' }, undefined],
     ['new', { type: 'new' }, 'second'],
