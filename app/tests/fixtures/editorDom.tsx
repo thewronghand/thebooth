@@ -111,9 +111,11 @@ Object.assign(window, { editorReady: async () => {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 150))
   await settle()
   const before = open()
+  const status = document.querySelector('[aria-label="믹서"] [role=status]')!
+  const wrapsOnlyBesideInspector = status.getBoundingClientRect().right - status.lastElementChild!.getBoundingClientRect().right + 100
   const extra = document.createElement('div')
-  extra.style.width = '200px'; extra.style.height = '16px'
-  document.querySelector('[aria-label="믹서"] fieldset')!.append(extra)
+  extra.style.width = `${wrapsOnlyBesideInspector}px`; extra.style.height = '16px'
+  status.append(extra)
   await settle()
   const grown = open()
   extra.remove()
