@@ -23,6 +23,7 @@ export interface SyllableView {
 export function useSyllableView({ bar, timeline, moveTimeline, block, range, duration }: Options): SyllableView {
   const [zoom, setZoom] = useState<SyllableZoom | null>(null)
   const [held, setHeld] = useState(false)
+  if (held && block === null) setHeld(false)
   if (zoom && block !== null && range) {
     const kept = keepSyllableZoom(zoom, timeline, block, range, duration, held)
     if (kept !== zoom) setZoom(kept)

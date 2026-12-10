@@ -59,13 +59,17 @@ describe('음절 줄 확대', () => {
   const near = (slot: { left: number; width: number }, left: number, width: number) => { expect(slot.left).toBeCloseTo(left); expect(slot.width).toBeCloseTo(width) }
   const blockLeft = () => (element(harness!.tree, (entry) => 'data-grouped' in entry.props).props.style as { left: string }).left
   const bar = () => labelled('선택 블록 글자 경계')
+  const far: TimingBlock = { ...row, chars: [{ text: '가', start: 6, end: 6.5 }, { text: '나', start: 6.5, end: 7 }] }
+  const key = (name: string) => ({ key: name, shiftKey: false, preventDefault: () => {} })
+  const keepChanges = () => onChange.mockImplementation((next: TimingBlock) => { blocks = [next]; harness!.rerender() })
+  const prevented = vi.fn()
   async function attachWheel(): Promise<(event: object) => Promise<void>> {
     let wheel: ((event: object) => void) | undefined
     ;(bar().props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ width: 100, left: 0 }), addEventListener: (_name: string, handler: (event: object) => void) => { wheel = handler } }
     const current = blocks
     blocks = []; harness!.rerender(); await harness!.flush()
     blocks = current; harness!.rerender(); await harness!.flush()
-    return async (event) => { wheel!({ preventDefault: () => {}, ctrlKey: false, metaKey: false, deltaX: 0, deltaY: 0, clientX: 0, ...event }); await harness!.flush() }
+    return async (event) => { wheel!({ preventDefault: prevented, ctrlKey: false, metaKey: false, deltaX: 0, deltaY: 0, clientX: 0, ...event }); await harness!.flush() }
   }
   it('음절 줄만 확대되고, 타임라인 확대율이 바뀌면 다시 타임라인을 따른다', async () => {
     await mount()
@@ -91,18 +95,72 @@ describe('음절 줄 확대', () => {
     for (let index = 0; index < 2; index += 1) await press('음절 줄 확대')
     const item = element(harness!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('1번째 글자 가 '))
     const target = { setPointerCapture: vi.fn(), hasPointerCapture: () => true }
-    fire(item, 'onPointerDown', pointer(40, 0, target)); fire(item, 'onPointerMove', pointer(20, 0, target)); fire(item, 'onPointerUp', pointer(20, 0, target))
+    fire(item, 'onPointerDown', pointer(40, 0, target)); await harness!.flush()
+    fire(item, 'onPointerMove', pointer(20, 0, target))
     expect((onChange.mock.calls.at(-1)![0] as TimingBlock).chars[0].start).toBeCloseTo(1)
+    const start = slots()[0].left
+    blocks = [far]; harness!.rerender(); await harness!.flush()
+    expect(slots()[0].left).toBeCloseTo(start + 4.5 / 2.5 * 100)
+    blocks = [row]; harness!.rerender(); await harness!.flush()
+    fire(item, 'onPointerUp', pointer(20, 0, target))
     fire(bar(), 'onLostPointerCapture', pointer(20, 0, target)); await harness!.flush()
     fire(labelled('2번째 글자 끝 경계'), 'onPointerDown', pointer(70, 0, target)); await harness!.flush()
     fire(labelled('2번째 글자 끝 경계'), 'onPointerMove', pointer(90, 0, target))
     const moved = onChange.mock.calls.at(-1)![0] as TimingBlock
     expect(moved.chars[1].end).toBeCloseTo(3)
     const before = slots()[0].left
-    blocks = [{ ...row, chars: [{ text: '가', start: 6, end: 6.5 }, { text: '나', start: 6.5, end: 7 }] }]; harness!.rerender(); await harness!.flush()
+    blocks = [far]; harness!.rerender(); await harness!.flush()
     expect(slots()[0].left).toBeCloseTo(before + 4.5 / 2.5 * 100)
     fire(bar(), 'onLostPointerCapture', pointer(90, 0, target)); await harness!.flush()
     near(slots()[0], 30, 20)
+  })
+  it('끄는 도중 블록이 사라지면 붙잡은 구간을 풀어, 다시 온 블록을 보이는 자리로 맞춘다', async () => {
+    await mount()
+    await press('음절 줄 확대'); await press('음절 줄 확대')
+    fire(labelled('2번째 글자 끝 경계'), 'onPointerDown', pointer(70, 0, { setPointerCapture: vi.fn() })); await harness!.flush()
+    blocks = []; harness!.rerender(); await harness!.flush()
+    blocks = [far]; harness!.rerender(); await harness!.flush()
+    near(slots()[0], 30, 20)
+  })
+  it('확대한 채 화살표로 글자와 경계를 옮기면 초점 잡힌 자리가 줄 안에 남는다', async () => {
+    await mount(); keepChanges()
+    for (let index = 0; index < 5; index += 1) await press('음절 줄 확대')
+    for (let index = 0; index < 8; index += 1) {
+      fire(labelled('2번째 글자 끝 경계'), 'onKeyDown', key('ArrowRight')); await harness!.flush()
+      const right = slots()[1].left + slots()[1].width
+      expect(right).toBeGreaterThanOrEqual(0); expect(right).toBeLessThanOrEqual(100)
+    }
+    expect(blocks[0].chars[1].end).toBeCloseTo(2.9)
+    for (let index = 0; index < 8; index += 1) {
+      fire(element(harness!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('1번째 글자 가 ')), 'onKeyDown', key('ArrowLeft')); await harness!.flush()
+      expect(slots()[0].left).toBeLessThan(100); expect(slots()[0].left + slots()[0].width).toBeGreaterThan(0)
+    }
+    expect(blocks[0].chars[0].start).toBeCloseTo(1.1)
+  })
+  it('타임라인을 따르는 동안에는 화살표로 옮긴 자리와 초점 간 경계를 타임라인까지 옮겨 보인다', async () => {
+    await mount(); keepChanges()
+    const window = () => parseFloat((labelled('보는 구간').props.style as { left: string }).left)
+    const right = () => slots()[1].left + slots()[1].width
+    for (let index = 0; index < 2; index += 1) await press('확대')
+    blocks = [far]; harness!.rerender(); await harness!.flush()
+    const before = window()
+    expect(right()).toBeGreaterThan(100)
+    fire(labelled('2번째 글자 끝 경계'), 'onFocus', { currentTarget: { matches: () => true } }); await harness!.flush()
+    const focused = window()
+    expect(focused).toBeGreaterThan(before)
+    expect(right()).toBeLessThanOrEqual(100)
+    for (let index = 0; index < 6; index += 1) { fire(labelled('2번째 글자 끝 경계'), 'onKeyDown', key('ArrowRight')); await harness!.flush() }
+    expect(window()).toBeGreaterThan(focused)
+    expect(right()).toBeLessThanOrEqual(100)
+    expect(parseFloat(blockLeft())).toBeCloseTo(slots()[0].left)
+  })
+  it('글자가 좁다는 안내는 음절 줄 배율로 판단한다', async () => {
+    blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 1.6 }, { text: '나', start: 1.6, end: 1.7 }] }]
+    await mount()
+    const hint = () => findElement(harness!.tree, (entry) => entry.props.children === '확대하면 경계를 잡기 쉽습니다.')
+    expect(hint()).toBeDefined()
+    await press('음절 줄 확대')
+    expect(hint()).toBeUndefined()
   })
   it('다른 블록을 고르면 배율은 두고 그 블록을 보이며, 곡 끝에 걸친 블록에서도 멈춘다', async () => {
     const next: TimingBlock = { ...row, index: 1, key: 'b', chars: [{ text: '다', start: 7, end: 7.5 }, { text: '라', start: 7.5, end: 8 }] }
@@ -122,6 +180,7 @@ describe('음절 줄 확대', () => {
     await press('확대')
     const wheel = await attachWheel()
     await wheel({ deltaX: -30 })
+    expect(prevented).toHaveBeenCalled()
     near(slots()[0], 10, 10)
     expect(parseFloat(blockLeft())).toBeCloseTo(slots()[0].left)
     const timeline = blockLeft()
@@ -325,6 +384,12 @@ describe('타임라인 포인터', () => {
     const before = below()
     for (let index = 0; index < 5; index += 1) { (element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === '음절 줄 확대').props.onClick as () => void)(); await harness!.flush() }
     expect(element(harness!.tree, (entry) => entry.props['data-floating-tool'] === 'distribute').props['data-floating-place']).toBe('toolbar')
+    expect(below()).toBe(before)
+    const even = element(harness!.tree, (entry) => entry.type === IconAction && String(entry.props.label).startsWith('균등 분배'))
+    blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 1.51 }, { text: '나', start: 1.51, end: 1.52 }] }]; harness!.rerender(); await harness!.flush()
+    expect(even.props.disabled).toBe(false)
+    ;(element(harness!.tree, (entry) => entry.type === IconAction && String(entry.props.label).startsWith('균등 분배')).props.onClick as () => void)(); await harness!.flush()
+    expect(findElement(harness!.tree, (entry) => entry.props.children === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeDefined()
     expect(below()).toBe(before)
   })
   it('균등 분배를 못 쓰면 기능 설명과 이유를 함께 알린다', async () => {

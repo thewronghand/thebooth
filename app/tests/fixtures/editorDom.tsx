@@ -105,6 +105,20 @@ Object.assign(window, { editorReady: async () => {
     if (open() !== last) { flips += 1; last = !last }
   }
   return flips
+}, editorMixerGrow: async (height: number) => {
+  await waitFor(() => window.innerHeight === height)
+  const open = () => Boolean(document.querySelector('[data-testid="editor-monitor-stage"]'))
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 150))
+  await settle()
+  const before = open()
+  const extra = document.createElement('div')
+  extra.style.width = '400px'; extra.style.height = '28px'
+  document.querySelector('[aria-label="믹서"] fieldset')!.append(extra)
+  await settle()
+  const grown = open()
+  extra.remove()
+  await settle()
+  return [before, grown, open()]
 }, editorStability: async () => {
   const input = document.querySelector<HTMLInputElement>('input[aria-label="줄 시작(첫 글자)"]')
   const header = document.querySelector<HTMLElement>('header')
