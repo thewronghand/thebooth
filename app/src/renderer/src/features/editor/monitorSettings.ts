@@ -8,6 +8,7 @@ export interface MonitorSettings {
   ruby?: boolean
   titleCard?: { seconds: number } | null
   countdown?: { min_gap: number } | null
+  pitchBars?: boolean
 }
 
 export function selectedBackground(choice: VideoBackground | null | undefined, video: boolean, image: boolean): VideoBackground {
@@ -29,6 +30,7 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     boxOpacity: song.export_defaults?.box_opacity ?? 60,
     ruby: song.export_defaults?.ruby ?? false,
     titleCard: song.export_defaults?.title_card ?? null,
-    countdown: song.export_defaults?.countdown ?? null
+    countdown: song.export_defaults?.countdown ?? null,
+    pitchBars: song.export_defaults?.pitch_bars ?? false
   }
 }

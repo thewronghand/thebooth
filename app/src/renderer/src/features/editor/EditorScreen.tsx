@@ -8,7 +8,7 @@ import { BoxOpacityInput } from '@/features/songs/BoxOpacityInput'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { CLEAN_LYRICS_DRAFT, LyricsEditor, lyricsUnsaved, sameLyricsDraft, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
 import { IconAction } from '@/features/songs/IconAction'
-import { exportDisabledReason, lyricsStatus } from '@/features/songs/songLogic'
+import { exportDisabledReason, hasNotes, lyricsStatus } from '@/features/songs/songLogic'
 import { ApiError, errorMessage, type AlignmentIssues, type Api, type ScreenSettingsPatch, type Song, type TimingBlock, type TimingProblem, type Waveform } from '@/lib/api'
 import { formatTime, parseTime } from './timeFormat'
 import { characterRange, draftUpdates, resizeBlockExactly, sameSlotIssues, type Drafts } from './timelineLogic'
@@ -660,6 +660,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <label className="block">카드 길이 <SecondsInput label="곡 정보 카드 길이" editKey="title-card-seconds" onInputDraft={markDraft} onInvalid={markInvalid} value={screen.titleCard?.seconds ?? 5} min={2} max={15} disabled={!screen.titleCard || busy || screenPending || titlePending} onCommit={(seconds) => { const titleCard = { seconds }; return saveScreen({ ...screen, titleCard }, { title_card: titleCard }) }} /> 초</label>
     <label className="flex items-center gap-2"><input type="checkbox" aria-label="카운트다운" disabled={busy || screenPending || titlePending} checked={Boolean(screen.countdown)} onChange={(event) => { const countdown = event.target.checked ? { min_gap: 5 } : null; void saveScreen({ ...screen, countdown }, { countdown }) }} />카운트다운</label>
     <label className="block">앞 공백 <SecondsInput label="카운트다운 앞 공백" editKey="countdown-gap" onInputDraft={markDraft} onInvalid={markInvalid} value={screen.countdown?.min_gap ?? 5} min={3} max={60} disabled={!screen.countdown || busy || screenPending || titlePending} onCommit={(min_gap) => { const countdown = { min_gap }; return saveScreen({ ...screen, countdown }, { countdown }) }} /> 초 이상</label>
+    <div><Tooltip content={!sourceless && !hasNotes(song) && '이 곡에 음표가 없습니다.'}><label className="inline-flex items-center gap-2"><input type="checkbox" aria-label="음정 막대" disabled={!hasNotes(song) || busy || screenPending || titlePending} checked={Boolean(hasNotes(song) && screen.pitchBars)} onChange={(event) => { const pitchBars = event.target.checked; void saveScreen({ ...screen, pitchBars }, { pitch_bars: pitchBars }) }} />음정 막대</label></Tooltip></div>
     {screenError && <p role="alert" className="text-rose-700">{screenError}</p>}
   </fieldset>
   const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 w-[min(360px,90vw)] overflow-y-auto border-l border-slate-200 bg-white p-4 shadow-xl' : 'shrink-0 overflow-y-auto border-l border-slate-200 bg-white p-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ExportForm } from '@/features/songs/ExportForm'
 import { initialExport } from '@/features/songs/songLogic'
-import { type Model, type Song } from '@/lib/api'
+import { type ExportSettings, type Model, type Song } from '@/lib/api'
 
 const song: Song = {
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
@@ -44,6 +44,14 @@ describe('내보내기 영상 설정', () => {
     expect(withoutLyrics).toContain('곡 정보 카드')
     expect(withoutLyrics).not.toContain('루비')
     expect(withoutLyrics).not.toContain('카운트다운')
+  })
+
+  it('음정 막대는 가사 없이도 요약에 나오고, 음표가 없으면 나오지 않는다', () => {
+    const form = { ...initialExport(null), formats: ['mp4'] as ('mp3' | 'mp4')[], lyrics: false, pitch_bars: true }
+    const render = (current: Song, value: ExportSettings) => renderToStaticMarkup(<ExportForm song={current} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={value} onChange={() => {}} />)
+    expect(render(song, form)).toContain('음정 막대')
+    expect(render(song, { ...form, pitch_bars: false })).not.toContain('음정 막대')
+    expect(render({ ...song, note_count: 0 }, form)).not.toContain('음정 막대')
   })
 
   it.each(['unchecked', 'unaligned', 'absent'] as const)('가사를 포함하지 않을 때 %s 요약에 박스를 표시하지 않는다', (condition) => {
