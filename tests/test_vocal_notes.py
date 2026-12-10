@@ -39,7 +39,7 @@ def test_notes_api_refuses_unreadable_notes(tmp_path: Path, broken: str) -> None
     with song_client(tmp_path) as client:
         response = client.get(f"/songs/{song_id}/notes", headers=HEADERS)
         assert response.status_code == 400
-        assert "읽을 수 없습니다" in response.json()["error"]
+        assert "음표 결과가 없습니다" in response.json()["error"]
 
 
 def test_notes_api_refuses_notes_of_other_extractor(tmp_path: Path) -> None:

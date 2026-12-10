@@ -1425,20 +1425,13 @@ class Library:
             )
             return self._decorate_timing_blocks(song_id, rows)
 
-    def vocal_notes(self, song_id: str) -> list[melody.Note]:
+    def vocal_notes(self, song_id: str) -> list[Note]:
         """만들기가 보컬에서 뽑아 둔 음표. 편집기 음절 줄에 막대로 보인다."""
         with self.lock:
-            song = self.read(song_id)
-            key = song.results.notes
-            ready = self.status(song, check_audio=False, check_notes=False)["notes"] == "ready"
-            if key is None or not ready:
-                raise ValueError("음표 결과가 없습니다. 먼저 만들기를 하세요.")
-            notes = cache.load_melody_file(
-                self.folder(song_id) / "notes.json", f"{key['extractor_key']}-v{key['version']}"
-            )
-            if notes is None:
-                raise ValueError("음표 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
-            return notes
+            notes = self._saved_notes(self.read(song_id))
+        if notes is None:
+            raise ValueError("음표 결과가 없습니다. 먼저 만들기를 하세요.")
+        return notes
 
     def _decorate_timing_blocks(
         self, song_id: str, rows: list[dict[str, Any]]
