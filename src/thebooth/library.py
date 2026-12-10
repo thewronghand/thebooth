@@ -59,6 +59,7 @@ from thebooth.video_options import (
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner, Alignment
+    from thebooth.melody import Note
     from thebooth.pitch import PitchExtractor
 
 ID_RE = re.compile(r"^[0-9]{8}-[0-9a-f]{6}$", re.ASCII)
@@ -187,6 +188,8 @@ class ExportSettings(StrictModel):
     ruby: bool | None = None
     title_card: TitleCard | None = None
     countdown: Countdown | None = None
+    # 정하지 않은 값은 직렬화하지 않는다(이 필드가 없던 때 저장한 프로젝트의 해시 유지).
+    pitch_bars: bool | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("output_dir")
     @classmethod
@@ -221,6 +224,8 @@ class ScreenSettings(StrictModel):
     ruby: bool | None = None
     title_card: TitleCard | None = None
     countdown: Countdown | None = None
+    # 정하지 않은 값은 직렬화하지 않는다(이 필드가 없던 때 저장한 프로젝트의 해시 유지).
+    pitch_bars: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
         default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
         ge=pipeline.GUIDE_LEVEL_MIN_DB,
@@ -504,6 +509,7 @@ class PreparedJob:
     background: video_options.Background | None = None
     background_image: Path | None = None
     background_mtime_ns: int | None = None
+    pitch_bars: bool = False
 
 
 @dataclass(frozen=True)
@@ -1336,6 +1342,15 @@ class Library:
             raise ValueError("가사 정렬 결과를 읽을 수 없습니다.")
         return units, aligned
 
+    def _saved_notes(self, song: Song) -> list[Note] | None:
+        """지금 설정과 맞는 만들기 결과의 음표. 없거나 오래됐으면 None."""
+        key = song.results.notes
+        if key is None or self.status(song, check_audio=False)["notes"] != "ready":
+            return None
+        return cache.load_melody_file(
+            self.folder(song.id) / "notes.json", f"{key['extractor_key']}-v{key['version']}"
+        )
+
     def _subtitle_overrides(
         self,
         song_id: str,
@@ -1359,6 +1374,7 @@ class Library:
         ruby: bool | None = None,
         title_card: TitleCard | None = None,
         countdown: Countdown | None = None,
+        pitch_bars: bool | None = None,
     ) -> tuple[str, int, list[dict[str, Any]]]:
         with self.lock:
             song = self.read(song_id)
@@ -1366,11 +1382,13 @@ class Library:
             aligned: Alignment
             overrides: dict[int, list[tuple[float, float]]]
             problems: list[dict[str, Any]]
+            bar_notes = self._saved_notes(song) if pitch_bars else None
+            without_lyrics = title_card is not None or bool(bar_notes)
             if not song.has_lyrics:
-                if title_card is None:
+                if not without_lyrics:
                     raise ValueError("미리보기할 가사가 없습니다.")
                 units, aligned, overrides, problems = [], [], {}, []
-            elif title_card is not None and self.status(song)["alignment"] != "ready":
+            elif without_lyrics and self.status(song)["alignment"] != "ready":
                 units, aligned, overrides, problems = [], [], {}, []
             else:
                 units, aligned = self._timing_alignment(song)
@@ -1389,6 +1407,7 @@ class Library:
                 artist=song.artist,
                 title_card=title_card.seconds if title_card else None,
                 countdown=countdown.min_gap if countdown else None,
+                bar_notes=bar_notes,
             )
             return ass, overflow, problems
 
@@ -2079,7 +2098,10 @@ class Library:
                 folder / "stems" / "vocals.npy",
                 folder / "stems" / "accompaniment.npy",
             ]
-            if options.guide:
+            draw_bars = (
+                "mp4" in options.formats and bool(options.pitch_bars) and state["notes"] == "ready"
+            )
+            if options.guide or draw_bars:
                 files.append(folder / "notes.json")
             image_mtime_ns = None
             if "mp4" in options.formats:
@@ -2116,7 +2138,7 @@ class Library:
                 if ffmpeg is None:
                     ffmpeg = tools.ffmpeg_path(self.models_root)
                 try:
-                    if options.lyrics is not False or options.title_card is not None:
+                    if options.lyrics is not False or options.title_card is not None or draw_bars:
                         tools.check_ass(ffmpeg)
                     file_sizes += ((ffmpeg, ffmpeg.stat().st_size),)
                 except OSError as exc:
@@ -2128,6 +2150,7 @@ class Library:
                 background=chosen_background,
                 background_image=image,
                 background_mtime_ns=image_mtime_ns,
+                pitch_bars=draw_bars,
             )
         if chosen_background == "source":
             assert ffmpeg is not None
@@ -2188,6 +2211,9 @@ class Library:
                 raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
             folder = self.folder(song_id)
             _, note_key, alignment_key = self._keys(song)
+            bar_notes = self._saved_notes(song) if prepared.pitch_bars else None
+            if prepared.pitch_bars and bar_notes is None:
+                raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
             units: list[lyrics.LyricUnit] = []
             aligned = None
             timing_overrides: dict[int, list[tuple[float, float]]] = {}
@@ -2332,7 +2358,9 @@ class Library:
                     if "mp4" in options.formats:
                         ass = (
                             tmp / "subtitles.ass"
-                            if options.lyrics is not False or options.title_card is not None
+                            if options.lyrics is not False
+                            or options.title_card is not None
+                            or bar_notes
                             else None
                         )
                         chosen_background = prepared.background
@@ -2365,6 +2393,7 @@ class Library:
                                 else chosen_background != "solid",
                                 box_opacity=options.box_opacity,
                                 overrides=timing_overrides,
+                                bar_notes=bar_notes,
                                 **extras,
                             )
                             reporter.check_cancelled()

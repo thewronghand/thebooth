@@ -1,5 +1,7 @@
 """ASS 자막: 가사와 발음의 글자별 채움 타이밍을 만든다."""
 
+from __future__ import annotations
+
 import math
 import os
 import re
@@ -9,8 +11,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from thebooth import output
+from thebooth import output, pitch_bars
 from thebooth.align import Alignment
 from thebooth.lyrics import LyricUnit
 from thebooth.video_options import (
@@ -20,7 +23,11 @@ from thebooth.video_options import (
     coordinate,
     dimensions,
     scale,
+    timestamp,
 )
+
+if TYPE_CHECKING:
+    from thebooth.melody import Note
 
 TimedChar = tuple[str, float, float]
 
@@ -49,14 +56,6 @@ def fonts() -> tuple[str, str, str]:
 
 def _escape(text: str) -> str:
     return text.replace("\\", "＼").replace("{", "｛").replace("}", "｝")
-
-
-def _timestamp(seconds: float) -> str:
-    cs = max(round(seconds * 100), 0)
-    hours, cs = divmod(cs, 360000)
-    minutes, cs = divmod(cs, 6000)
-    secs, cs = divmod(cs, 100)
-    return f"{hours}:{minutes:02d}:{secs:02d}.{cs:02d}"
 
 
 def _kara(items: list[TimedChar], show: float) -> str:
@@ -419,7 +418,7 @@ def _countdown_intervals(blocks: list[_Block], min_gap: float) -> dict[int, tupl
 
 
 def _countdown_position(
-    unit: LyricUnit, index: int, resolution: Resolution, ruby: bool
+    unit: LyricUnit, index: int, resolution: Resolution, ruby: bool, floor: int
 ) -> tuple[int, int, int] | None:
     anchor, x, y = (7, 80, 90) if index % 2 == 0 else (9, 1200, 400)
     lines = _line_specs(unit)
@@ -432,8 +431,7 @@ def _countdown_position(
     factor = scale(resolution)
     margin = math.ceil(8 * factor)
     dot_height = math.ceil(60 * factor)
-    _, height = dimensions(resolution)
-    if bottom + margin + dot_height <= height:
+    if bottom + margin + dot_height <= floor:
         return anchor, coordinate(x, resolution), bottom + margin
     if top >= margin + dot_height:
         return (1 if anchor == 7 else 3), coordinate(x, resolution), top - margin
@@ -453,6 +451,7 @@ def generate(
     artist: str | None = None,
     title_card: float | None = None,
     countdown: float | None = None,
+    bar_notes: list[Note] | None = None,
 ) -> str:
     return generate_with_warnings(
         units,
@@ -466,6 +465,7 @@ def generate(
         artist=artist,
         title_card=title_card,
         countdown=countdown,
+        bar_notes=bar_notes,
     )[0]
 
 
@@ -482,6 +482,7 @@ def generate_with_warnings(
     artist: str | None = None,
     title_card: float | None = None,
     countdown: float | None = None,
+    bar_notes: list[Note] | None = None,
 ) -> tuple[str, int]:
     width, height = dimensions(resolution)
     factor = scale(resolution)
@@ -529,6 +530,8 @@ def generate_with_warnings(
             f"Style: CARDSUB,{kr_font},{36 * factor:g},&H00E6E6E6,&H00E6E6E6,&H00000000,&H80000000,"
             f"-1,0,0,0,100,100,0,0,1,{3 * factor:g},{2 * factor:g},5,0,0,0,1\n"
         )
+    if bar_notes:
+        header += pitch_bars.styles(resolution)
     if countdown is not None and units:
         header += (
             f"Style: COUNTDOWN,{jp_font},{40 * factor:g},"
@@ -540,12 +543,13 @@ def generate_with_warnings(
         "MarginV, Effect, Text\n"
     )
     blocks = _blocks(units, alignment, overrides)
-    events: list[str] = []
+    events = pitch_bars.events(bar_notes or [], resolution, box=box)
+    floor = coordinate(pitch_bars.BAND_TOP, resolution) if bar_notes else height
     countdowns = _countdown_intervals(blocks, countdown) if countdown is not None else {}
     positions = {
         index: count_position
         for index in countdowns
-        if (count_position := _countdown_position(units[index], index, resolution, use_ruby))
+        if (count_position := _countdown_position(units[index], index, resolution, use_ruby, floor))
         is not None
     }
     countdowns = {index: interval for index, interval in countdowns.items() if index in positions}
@@ -558,7 +562,7 @@ def generate_with_warnings(
         card_end = min(card_end, *(begin for begin, _ in countdowns.values()))
     overflow_count = 0
     if card_end is not None and card_end >= 1 and title:
-        times = f"{_timestamp(0)},{_timestamp(card_end)}"
+        times = f"{timestamp(0)},{timestamp(card_end)}"
         size, overflow = _fit_card(title, 64)
         overflow_count += int(overflow)
         clip = f"{{\\clip(0,0,{width},{height})}}"
@@ -598,7 +602,7 @@ def generate_with_warnings(
             left, right = end_cs - dots * 100, end_cs - (dots - 1) * 100
             if left < begin_cs:
                 continue
-            times = f"{_timestamp(left / 100)},{_timestamp(right / 100)}"
+            times = f"{timestamp(left / 100)},{timestamp(right / 100)}"
             events.append(
                 _event(
                     times,
@@ -614,7 +618,7 @@ def generate_with_warnings(
         chars, show, hide = block.chars, block.show, block.hide
         top = index % 2 == 0
         anchor, x, y = (7, 80, 90) if top else (9, 1200, 400)
-        times = f"{_timestamp(show)},{_timestamp(hide)}"
+        times = f"{timestamp(show)},{timestamp(hide)}"
         lines = _line_specs(unit)
         fitted = [_fit_font(text, size, spacing) for _, text, size, spacing, _, _ in lines]
         overflow_count += sum(int(overflow) for _, overflow in fitted)
@@ -1179,7 +1183,7 @@ def configure_edited_ass(
             result.append(new_style)
         if desired and not has_box and line.strip().lower() == event_format.lower():
             for start, end, bounds in boxes:
-                times = f"{_timestamp(start / 100)},{_timestamp(end / 100)}"
+                times = f"{timestamp(start / 100)},{timestamp(end / 100)}"
                 result.append(_draw_box(times, bounds, resolution))
         fields = _dialogue_fields(line)
         if desired and not has_box and fields is not None:
@@ -1231,6 +1235,7 @@ def write(
     artist: str | None = None,
     title_card: float | None = None,
     countdown: float | None = None,
+    bar_notes: list[Note] | None = None,
 ) -> tuple[Path | None, int]:
     content, overflow_count = generate_with_warnings(
         units,
@@ -1244,6 +1249,7 @@ def write(
         artist=artist,
         title_card=title_card,
         countdown=countdown,
+        bar_notes=bar_notes,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file() and path.read_bytes() == content.encode("utf-8"):

@@ -41,6 +41,28 @@ beforeEach(() => {
 })
 afterEach(() => { child?.unmount(); parent?.unmount(); child = undefined; parent = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
 
+it('가사가 없어도 음표가 준비되면 음정 막대를 요청하고, 음표가 오래되면 멈춘다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: 'bars', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const withNotes = (notes: Song['status']['notes']): Song => ({ ...song, has_lyrics: false, status: { ...song.status, notes } })
+  let current = withNotes('stale')
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: current, settings: { ...settings, pitchBars: true }, draft: [], audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  await settle()
+  expect(preview).not.toHaveBeenCalled()
+  current = withNotes('ready'); parent.rerender(); await settle()
+  expect(preview).toHaveBeenCalledTimes(1)
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ pitch_bars: true }))
+  current = withNotes('stale'); parent.rerender(); await settle()
+  expect(preview).toHaveBeenCalledTimes(1)
+})
+
 it('추가 설정과 가수 변경을 미리보기에 반영하고 가사 없이도 카드를 요청한다', async () => {
   const preview = vi.fn().mockResolvedValue({ ass: 'card', overflow: 0 })
   const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
