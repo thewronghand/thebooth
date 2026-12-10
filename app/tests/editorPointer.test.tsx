@@ -310,16 +310,22 @@ describe('타임라인 포인터', () => {
     expect((floating().props.style as { left: number }).left).toBe(3 / 10 * width + 10)
     expect(element(floating().props.children as ReactNode, (entry) => entry.type === IconAction).props).toMatchObject({ label: '균등 분배', compact: true, disabled: true })
   })
-  it('블록 음절이 보는 구간을 다 덮어 옆자리가 없으면 균등 분배는 아무것도 덮지 않게 음절 줄 아래 오른쪽 끝으로 간다', async () => {
+  it('블록 음절이 보는 구간을 다 덮어 옆자리가 없으면 균등 분배는 아무것도 덮지 않게 도구줄의 음절 줄 도구로 간다', async () => {
     blocks = [{ ...row, show: 0, hide: 10, chars: [{ text: '가', start: 0, end: 5 }, { text: '나', start: 5, end: 10 }] }]
     await mount()
-    const floating = element(harness!.tree, (entry) => entry.props['data-floating-tool'] === 'distribute')
-    expect(floating.props['data-floating-place']).toBe('below')
+    const tools = labelled('음절 줄 도구')
+    const floating = element(tools.props.children as ReactNode, (entry) => entry.props['data-floating-tool'] === 'distribute')
+    expect(floating.props['data-floating-place']).toBe('toolbar')
     expect(floating.props.style).toBeUndefined()
-    expect(String(floating.props.className)).toContain('ml-auto')
     expect(String(floating.props.className)).not.toContain('absolute')
-    const laneWrapper = element(harness!.tree, (entry) => entry.type === 'div' && findElement(entry.props.children as ReactNode, (child) => child.props['aria-label'] === '선택 블록 글자 경계') !== undefined && String(entry.props.className).includes('shrink-0'))
-    expect(findElement(laneWrapper.props.children as ReactNode, (entry) => entry.props['data-floating-tool'] === 'distribute')).toBeUndefined()
+  })
+  it('균등 분배 자리나 안내가 바뀌어도 음절 줄 아래에 행이 생기지 않는다', async () => {
+    const below = () => { const children = (element(harness!.tree, (entry) => entry.props['aria-label'] === '타임라인').props.children as ReactNode[]).filter(Boolean); return children.length }
+    await mount()
+    const before = below()
+    for (let index = 0; index < 5; index += 1) { (element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === '음절 줄 확대').props.onClick as () => void)(); await harness!.flush() }
+    expect(element(harness!.tree, (entry) => entry.props['data-floating-tool'] === 'distribute').props['data-floating-place']).toBe('toolbar')
+    expect(below()).toBe(before)
   })
   it('균등 분배를 못 쓰면 기능 설명과 이유를 함께 알린다', async () => {
     blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 2.5 }] }]
@@ -335,8 +341,7 @@ describe('타임라인 포인터', () => {
     await harness!.flush()
     expect(onChange).not.toHaveBeenCalled()
     expect(findElement(harness!.tree, (entry) => entry.props.children === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeDefined()
-    const toolbar = element(harness!.tree, (entry) => entry.type === 'div' && findElement(entry.props.children as ReactNode, (child) => child.type === 'strong' && child.props.children === '타임라인') !== undefined && String(entry.props.className).includes('items-center'))
-    expect(findElement(toolbar.props.children as ReactNode, (entry) => entry.props.children === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeUndefined()
+    expect(findElement(harness!.tree, (entry) => entry.props.children === '확대하면 경계를 잡기 쉽습니다.')).toBeUndefined()
   })
   it('Shift+클릭으로 블록을 묶어 함께 옮긴다', async () => {
     const second: TimingBlock = { ...row, index: 1, key: 'b', text: '둘째 줄', show: 4, hide: 7, chars: [{ text: '다', start: 5, end: 6 }] }

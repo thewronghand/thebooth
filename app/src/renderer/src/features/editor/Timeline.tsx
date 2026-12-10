@@ -28,6 +28,7 @@ const DISTRIBUTE = { label: '균등 분배', icon: 'distribute', description: '�
 const FLOATING_TOOL_WIDTH = 35
 const FLOATING_TOOL_GAP = 10
 const FLOATING_TOOL_CHIP = 'rounded-control-mini bg-white shadow-sm ring-1 ring-slate-300'
+const TIGHT_HINT = '확대하면 경계를 잡기 쉽습니다.'
 const PICKED_DISTRIBUTE = '고른 음절들을 같은 길이로 나눕니다.'
 const WAITING = '파형이 준비되면 쓸 수 있습니다.'
 const explain = (description: string, reason: string) => `${description} ${reason}`
@@ -47,7 +48,7 @@ export function TimelinePlaceholder({ wave, fill, detailHeight, compact }: { wav
   const trackSize = detailTrackSize(fill, detailHeight, compact)
   return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인">
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>{Object.values(TOOLS).map((tool) => <IconAction key={tool.icon} {...tool} disabled reason={explain(tool.description, WAITING)} onClick={() => {}} />)}
-      <div role="group" aria-label="음절 줄 보기" className="ml-auto flex items-center gap-1"><strong className="mr-1">음절 줄</strong>{Object.values(SYLLABLE_TOOLS).map(({ label, icon, description }) => <IconAction key={icon} label={label} icon={icon} description={description} disabled reason={explain(description, WAITING)} onClick={() => {}} />)}</div>
+      <div role="group" aria-label="음절 줄 도구" className="ml-auto flex items-center gap-1"><strong className="mr-1">음절 줄</strong>{Object.values(SYLLABLE_TOOLS).map(({ label, icon, description }) => <IconAction key={icon} label={label} icon={icon} description={description} disabled reason={explain(description, WAITING)} onClick={() => {}} />)}</div>
     </div>
     <div className="h-14 shrink-0 rounded border border-slate-200 bg-slate-100" aria-hidden="true" />
     <div role="status" aria-label="상세 타임라인" className={`flex items-center justify-center rounded border border-slate-200 bg-slate-50 text-sm text-slate-500 ${trackSize.className}`} style={trackSize.style}>
@@ -363,7 +364,10 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       <IconAction {...TOOLS.fitSong} onClick={() => setView([0, duration])} />
       {group.size > 1 && <span role="status" className="text-slate-600">블록 {group.size}개 선택됨</span>}
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
-      <div role="group" aria-label="음절 줄 보기" className="ml-auto flex items-center gap-1"><strong className="mr-1">음절 줄</strong>
+      {notice && notice.block === selected ? <span role="status" title={notice.text} className="min-w-0 flex-1 truncate text-right text-rose-700">{notice.text}</span> : tight && <span title={TIGHT_HINT} className="min-w-0 flex-1 truncate text-right text-slate-600">{TIGHT_HINT}</span>}
+      <div role="group" aria-label="음절 줄 도구" className="ml-auto flex items-center gap-1">
+        {selectedBlock && floatingLeft === null && <div data-floating-tool="distribute" data-floating-place="toolbar" className={`mr-1 ${FLOATING_TOOL_CHIP}`}>{distributeTool}</div>}
+        <strong className="mr-1">음절 줄</strong>
         {Object.values(SYLLABLE_TOOLS).map(({ factor, ...tool }) => <IconAction key={tool.icon} {...tool} disabled={!selectedRange} reason={selectedRange ? null : explain(tool.description, '먼저 블록을 선택해 주세요.')} onClick={() => syllableBar.zoomBy(factor)} />)}
       </div>
     </div>
@@ -405,11 +409,6 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
         {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`${index + 1}번째 글자 ${edge === 'start' ? '시작' : '끝'} 경계`} className={`absolute -top-1 h-9 w-3 touch-none cursor-ew-resize rounded bg-brand-600/70 ${edge === 'start' ? '-left-1.5' : '-right-1.5'}`} onFocus={(event) => revealFocused(event, [char[edge], char[edge]])} onPointerDown={(event) => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); syllableBar.hold(); boundaryGesture.current = nextGesture() }} onPointerMove={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const at = syllableTimeAt(event.clientX); if (at !== null) changeBoundary(selectedBlock, index, edge, at, boundaryGesture.current) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); changeBoundary(selectedBlock, index, edge, char[edge] + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)) } }} />)}</div> })}
     </div>
       {floatingLeft !== null && <div data-floating-tool="distribute" data-floating-place="beside" className={`absolute top-1 z-20 ${FLOATING_TOOL_CHIP}`} style={{ left: floatingLeft }}>{distributeTool}</div>}
-    </div>}
-    {selectedBlock && <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-      {notice && notice.block === selected && <p role="status" className="text-rose-700">{notice.text}</p>}
-      {tight && <p className="text-slate-600">확대하면 경계를 잡기 쉽습니다.</p>}
-      {floatingLeft === null && <div data-floating-tool="distribute" data-floating-place="below" className={`ml-auto ${FLOATING_TOOL_CHIP}`}>{distributeTool}</div>}
     </div>}
   </section>
 }
