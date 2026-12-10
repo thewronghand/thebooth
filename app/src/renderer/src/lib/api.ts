@@ -112,6 +112,7 @@ export interface TimedCharacter { text: string; start: number; end: number }
 export interface TimingBlock { index: number; key: string; occurrence: number; text: string; show: number; hide: number; modified: boolean; chars: TimedCharacter[]; output_start?: number; output_end?: number; auto_start?: number; auto_end?: number; issue?: 'failed' | 'suspect' | null; resolved?: boolean; span?: [number, number] | null; allowed_start?: number; allowed_end?: number; save_issue?: string }
 export interface Waveform { duration: number; points: number; values: [number, number][] }
 export interface WaveformRange extends Waveform { start: number; end: number }
+export type VocalNote = [start: number, end: number, midi: number]
 export interface TimingUpdate { index: number; span?: [number, number]; chars?: [number, number][] }
 export interface TimingProblem { index: number; level: 'error' | 'warning'; code: string; message: string; seconds?: number }
 export interface JobSnapshot {
@@ -254,6 +255,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     }),
     getWaveform: (id: string, points = 1200) => request<Waveform>(`/songs/${encodeURIComponent(id)}/waveform?points=${points}`),
     getWaveformRange: (id: string, start: number, end: number, points: number) => request<WaveformRange>(`/songs/${encodeURIComponent(id)}/waveform?start=${start}&end=${end}&points=${points}`),
+    getNotes: (id: string) => request<{ notes: VocalNote[] }>(`/songs/${encodeURIComponent(id)}/notes`),
     audioUrl(id: string, kind: 'mix' | 'vocals') {
       const url = new URL(`/songs/${encodeURIComponent(id)}/audio`, baseUrl)
       url.searchParams.set('kind', kind)

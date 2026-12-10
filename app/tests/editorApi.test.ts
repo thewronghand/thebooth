@@ -30,6 +30,13 @@ it('전체 파형을 캐시 기본 동작으로 요청한다', async () => {
   expect(fetchMock.mock.calls[0][0].search).toBe('?points=10000')
 })
 
+it('보컬 음표를 곡 아이디로 요청한다', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response('{"notes":[[1,1.5,60]]}'))
+  vi.stubGlobal('fetch', fetchMock)
+  expect(await api.getNotes('a/b')).toEqual({ notes: [[1, 1.5, 60]] })
+  expect(fetchMock.mock.calls[0][0].pathname).toBe('/songs/a%2Fb/notes')
+})
+
 it('믹서 트랙 배율 헤더와 키 미리듣기 요청을 전송한다', async () => {
   const fetchMock = vi.fn().mockResolvedValueOnce(new Response(new Uint8Array([1]), { headers: { 'X-Thebooth-Gain': '1.75' } }))
     .mockResolvedValueOnce(new Response('{"reduction_db":-2.5}'))

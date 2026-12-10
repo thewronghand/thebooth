@@ -8,7 +8,7 @@ import type { Api, TimingBlock } from '@/lib/api'
 const DURATION = Number(new URLSearchParams(location.search).get('duration') ?? 10)
 const line = (index: number, start: number, end: number): TimingBlock => ({ index, key: `k${index}`, occurrence: 0, text: `가사 줄 ${index + 1}`, show: start, hide: end, modified: false, chars: [{ text: '가', start, end: (start + end) / 2 }, { text: '나', start: (start + end) / 2, end }] })
 const wave = { duration: DURATION, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] as [number, number][] }
-const api = { getWaveformRange: async () => wave } as unknown as Api
+const api = { getNotes: async () => ({ notes: [[7, 7.5, 60]] }), getWaveformRange: async () => wave } as unknown as Api
 const noDrafts = {}
 const noResets = new Set<number>()
 
@@ -40,6 +40,21 @@ Object.assign(window, {
       holder.remove()
       return kept
     })
+  },
+  timelinePress: (name: string) => { document.querySelector<HTMLButtonElement>(`button[aria-label^="${name}"]`)!.click() },
+  timelineNoteBar: () => {
+    const canvas = document.querySelector<HTMLCanvasElement>('[data-vocal-notes]')
+    if (!canvas) return null
+    const sample = document.createElement('canvas').getContext('2d')!
+    sample.fillStyle = getComputedStyle(canvas).getPropertyValue('--color-brand-400'); sample.fillRect(0, 0, 1, 1)
+    const color = sample.getImageData(0, 0, 1, 1).data
+    const { data, width } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+    const columns: number[] = []
+    for (let at = 0; at < data.length; at += 4) if (color.every((value, channel) => data[at + channel] === value)) columns.push(at / 4 % width)
+    const box = canvas.getBoundingClientRect()
+    const syllable = document.querySelector('[aria-label="선택 블록 글자 경계"] button')!.parentElement!.getBoundingClientRect()
+    const left = columns.reduce((least, column) => Math.min(least, column), width), right = columns.reduce((most, column) => Math.max(most, column), -1) + 1
+    return { bar: [box.left + left / width * box.width, box.left + right / width * box.width], syllable: [syllable.left, syllable.right] }
   },
   timelineFit: () => { document.querySelector<HTMLButtonElement>('button[aria-label^="곡 전체"]')!.click() },
   timelineState: () => {

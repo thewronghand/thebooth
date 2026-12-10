@@ -52,8 +52,15 @@ void app.whenReady().then(async () => {
   const alone = await key('Escape', 27)
   const single = middle(alone.blocks[20])
   const songSingle = await drag([single[0] - 2, single[1]], [single[0] + 4, single[1]])
+  await window.loadURL(process.argv[2])
+  await window.webContents.executeJavaScript('window.timelineReady()')
+  await click(middle((await state()).blocks[3]))
+  const noteBar = async () => { await state(); return window.webContents.executeJavaScript('window.timelineNoteBar()') }
+  const noteBars = [await noteBar()]
+  await window.webContents.executeJavaScript(`window.timelinePress('음절 줄 확대')`)
+  noteBars.push(await noteBar())
   window.webContents.debugger.detach()
-  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle })
+  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle, noteBars })
   await new Promise((written) => process.stdout.write(result, written))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

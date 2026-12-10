@@ -3,8 +3,9 @@ import { useMemo, useRef, useState, type CSSProperties, type FocusEvent, type Po
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { IconAction } from '@/features/songs/IconAction'
-import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
+import { errorMessage, type Api, type TimingBlock, type TimingProblem, type VocalNote, type Waveform } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
+import { NoteCanvas } from './NoteCanvas'
 import { formatTime } from './timeFormat'
 import { besideRange, blockRows, blockSpan, blockStyle, characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, outerRange, resizeBlock, sameSlotIssues, snapDelta, touching, windowAt, zoomAround, type Drafts } from './timelineLogic'
 import { useSyllableView } from './useSyllableView'
@@ -139,6 +140,8 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const [width, setWidth] = useState(800)
   const [detail, setDetail] = useState<Waveform | null>(null)
   const [waveError, setWaveError] = useState<string | null>(null)
+  const [notes, setNotes] = useState<VocalNote[] | null>(null)
+  const [notesError, setNotesError] = useState<string | null>(null)
   const map = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const syllables = useRef<HTMLDivElement>(null)
@@ -211,6 +214,10 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       }).catch(() => { if (!signal.aborted) { setDetail(null); setWaveError('상세 파형을 불러오지 못했습니다.') } })
     }, 150, signal)
   }, [api, songId, view, width])
+  useAbortableEffect((signal) => {
+    if (busy) return
+    void api.getNotes(songId).then((result) => { if (!signal.aborted) { setNotes(result.notes); setNotesError(null) } }).catch((reason: unknown) => { if (!signal.aborted) { setNotes(null); setNotesError(errorMessage(reason, '음정 막대를 불러오지 못했습니다.')) } })
+  }, [api, songId, busy])
 
   function choose(index: number, openInspector: boolean): void {
     onSelect(index, openInspector)
@@ -446,6 +453,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       <IconAction {...SNAP} pressed={snap} onClick={() => onSnapChange(!snap)} />
       {group.size > 1 && <span role="status" title={`블록 ${group.size}개 선택됨`} className="min-w-0 flex-1 truncate text-slate-600">블록 {group.size}개 선택됨</span>}
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
+      {notesError && <span role="status" title={notesError} className="min-w-0 truncate text-rose-700">{notesError}</span>}
       {notice && notice.block === selected ? <span role="status" title={notice.text} className="min-w-0 flex-1 truncate text-right text-rose-700">{notice.text}</span> : tight && <span title={TIGHT_HINT} className="min-w-0 flex-1 truncate text-right text-slate-600">{TIGHT_HINT}</span>}
       <div role="group" aria-label="음절 줄 도구" className="ml-auto flex items-center gap-1">
         {selectedBlock && floatingLeft === null && <div data-floating-tool="distribute" data-floating-place="toolbar" className={`mr-1 ${FLOATING_TOOL_CHIP}`}>{distributeTool}</div>}
@@ -483,15 +491,16 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       {position >= view[0] && position <= view[1] && <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${percent(position)}%` }} />}
     </div>
     {selectedBlock && <div className="relative shrink-0">
-      <div ref={syllables} className="relative h-9 touch-none overflow-clip rounded bg-brand-50" aria-label="선택 블록 글자 경계"
+      <div ref={syllables} className={`relative ${compact === 'short' ? 'h-12' : 'h-20'} touch-none overflow-clip rounded bg-brand-50`} aria-label="선택 블록 글자 경계"
       onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const at = syllableTimeAt(event.clientX); if (at === null) return; event.currentTarget.setPointerCapture(event.pointerId); updateBand({ pointer: event.pointerId, from: at, to: at }, selectedBlock) }}
       onPointerMove={(event) => { if (!band || band.pointer !== event.pointerId) return; const at = syllableTimeAt(event.clientX); if (at !== null) updateBand({ ...band, to: at }, selectedBlock) }}
       onPointerUp={(event) => { if (band?.pointer !== event.pointerId) return; if (band.from === band.to) setCharSelection(null); setBand(null) }}
       onPointerCancel={() => setBand(null)} onLostPointerCapture={() => { setBand(null); syllableBar.release() }}>
+      {notes && notes.length > 0 && <NoteCanvas notes={notes} view={syllableView} />}
       {band && <div className="pointer-events-none absolute inset-y-0 bg-brand-400/30" style={{ left: `${syllablePercent(Math.min(band.from, band.to))}%`, width: `${Math.abs(band.to - band.from) / syllableSpan * 100}%` }} />}
-      {selectedBlock.chars.map((char, index) => { const chosen = picked !== null && index >= picked.first && index <= picked.last; return <div key={index} data-char-selected={chosen || undefined} className={`absolute top-1 h-7 border text-center text-xs ${chosen ? 'border-brand-800 bg-brand-300' : 'border-brand-300'}`} style={{ left: `${syllablePercent(char.start)}%`, width: `${Math.max(0, (char.end - char.start) / syllableSpan * 100)}%` }}>
-        <button type="button" disabled={!editable} aria-label={`${index + 1}번째 글자 ${char.text} ${formatTime(char.start)}부터 ${formatTime(char.end)}까지`} aria-pressed={chosen} className="h-full w-full touch-none cursor-grab overflow-hidden" onFocus={(event) => revealFocused(event, [char.start, char.end])} onPointerDown={(event) => beginChar(event, selectedBlock, index)} onPointerMove={moveChar} onPointerUp={endChar} onPointerCancel={() => { charDrag.current = null }} onLostPointerCapture={(event) => { if (charDrag.current?.pointer === event.pointerId) charDrag.current = null }} onKeyDown={(event) => { if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return; event.preventDefault(); const range = chosen && picked ? picked : { block: selectedBlock.index, first: index, last: index, anchor: index }; setCharSelection(range); const next = moveCharacters(selectedBlock, range.first, range.last, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05), duration); onChange(next); syllableBar.reveal([next.chars[index].start, next.chars[index].end]) }}>{char.text}</button>
-        {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`${index + 1}번째 글자 ${edge === 'start' ? '시작' : '끝'} 경계`} className={`absolute -top-1 h-9 w-3 touch-none cursor-ew-resize rounded bg-brand-600/70 ${edge === 'start' ? '-left-1.5' : '-right-1.5'}`} onFocus={(event) => revealFocused(event, [char[edge], char[edge]])} onPointerDown={(event) => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); syllableBar.hold(); boundaryGesture.current = nextGesture() }} onPointerMove={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const at = syllableTimeAt(event.clientX); if (at !== null) changeBoundary(selectedBlock, index, edge, at, boundaryGesture.current) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); const at = changeBoundary(selectedBlock, index, edge, char[edge] + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)); syllableBar.reveal([at, at]) } }} />)}</div> })}
+      {selectedBlock.chars.map((char, index) => { const chosen = picked !== null && index >= picked.first && index <= picked.last; return <div key={index} data-char-selected={chosen || undefined} className={`absolute inset-y-1 border text-center text-xs ${chosen ? 'border-brand-800 bg-brand-400/40' : 'border-brand-300'}`} style={{ left: `${syllablePercent(char.start)}%`, width: `${Math.max(0, (char.end - char.start) / syllableSpan * 100)}%` }}>
+        <button type="button" disabled={!editable} aria-label={`${index + 1}번째 글자 ${char.text} ${formatTime(char.start)}부터 ${formatTime(char.end)}까지`} aria-pressed={chosen} className="flex h-full w-full touch-none cursor-grab items-start justify-center overflow-hidden" onFocus={(event) => revealFocused(event, [char.start, char.end])} onPointerDown={(event) => beginChar(event, selectedBlock, index)} onPointerMove={moveChar} onPointerUp={endChar} onPointerCancel={() => { charDrag.current = null }} onLostPointerCapture={(event) => { if (charDrag.current?.pointer === event.pointerId) charDrag.current = null }} onKeyDown={(event) => { if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return; event.preventDefault(); const range = chosen && picked ? picked : { block: selectedBlock.index, first: index, last: index, anchor: index }; setCharSelection(range); const next = moveCharacters(selectedBlock, range.first, range.last, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05), duration); onChange(next); syllableBar.reveal([next.chars[index].start, next.chars[index].end]) }}>{char.text}</button>
+        {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`${index + 1}번째 글자 ${edge === 'start' ? '시작' : '끝'} 경계`} className={`absolute -inset-y-1 w-3 touch-none cursor-ew-resize rounded bg-brand-600/70 bg-clip-content px-[5px] hover:bg-clip-border ${edge === 'start' ? '-left-1.5' : '-right-1.5'}`} onFocus={(event) => revealFocused(event, [char[edge], char[edge]])} onPointerDown={(event) => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); syllableBar.hold(); boundaryGesture.current = nextGesture() }} onPointerMove={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const at = syllableTimeAt(event.clientX); if (at !== null) changeBoundary(selectedBlock, index, edge, at, boundaryGesture.current) }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); const at = changeBoundary(selectedBlock, index, edge, char[edge] + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05)); syllableBar.reveal([at, at]) } }} />)}</div> })}
     </div>
       {floatingLeft !== null && <div data-floating-tool="distribute" data-floating-place="beside" className={`absolute top-1 z-20 ${FLOATING_TOOL_CHIP}`} style={{ left: floatingLeft }}>{distributeTool}</div>}
     </div>}

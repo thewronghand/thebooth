@@ -16,7 +16,7 @@ const supported = ['darwin', 'win32'].includes(process.platform) && typeof elect
 interface State { focused: string | null; snapLine: boolean; marquee: boolean; blocks: { start: number; end: number; grouped: boolean; y: number; width: number; height: number; filled: boolean }[] }
 interface Step { during: State; after: State }
 
-it.skipIf(!supported)('Electron에서 빈 곳을 끌어 블록을 묶어 옮기고, 클립으로 맞닿게 하고, 겹치면 절반 높이로 나누며, 곡 전체를 볼 때도 묶음을 옮긴다', async () => {
+it.skipIf(!supported)('Electron에서 빈 곳을 끌어 블록을 묶어 옮기고, 클립으로 맞닿게 하고, 겹치면 절반 높이로 나누며, 곡 전체를 볼 때도 묶음을 옮기며, 음정 막대가 음절과 같은 자리에 그려진다', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'thebooth-timeline-ui-'))
   const server = await createServer({ configFile: false, root: process.cwd(), cacheDir: join(temporary, 'vite'), logLevel: 'silent', resolve: { alias: { '@': resolve('src/renderer/src'), '@shared': resolve('src/shared') } }, plugins: [react(), tailwindcss()], server: { host: '127.0.0.1', port: 0 } })
   try {
@@ -24,7 +24,7 @@ it.skipIf(!supported)('Electron에서 빈 곳을 끌어 블록을 묶어 옮기�
     const address = server.httpServer?.address()
     if (!address || typeof address === 'string' || typeof electronPath !== 'string') throw new Error('시험 환경을 열 수 없습니다.')
     const { stdout } = await promisify(execFile)(electronPath, [resolve('tests/fixtures/timelineDom.mjs'), `http://127.0.0.1:${address.port}/tests/fixtures/timelineDom.html`], { timeout: 40000, env: { ...process.env, HOME: temporary, UI_TEST_TMP: temporary } })
-    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { keptFocus: boolean[]; marquee: Step; group: Step; picked: State; arrow: State; outside: Step; escaped: State; all: Step; songGroup: Step; songEdge: Step; alone: State; songSingle: Step; cleared: State; snapped: Step; overlapped: Step }
+    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { keptFocus: boolean[]; marquee: Step; group: Step; picked: State; arrow: State; outside: Step; escaped: State; all: Step; songGroup: Step; songEdge: Step; alone: State; songSingle: Step; noteBars: { bar: number[]; syllable: number[] }[]; cleared: State; snapped: Step; overlapped: Step }
     const grouped = (state: State) => state.blocks.map((block) => block.grouped)
     expect(result.marquee.during.marquee).toBe(true)
     expect(result.marquee.after.marquee).toBe(false)
@@ -52,6 +52,9 @@ it.skipIf(!supported)('Electron에서 빈 곳을 끌어 블록을 묶어 옮기�
     const lengths = (state: State) => new Set(state.blocks.map((block) => Math.round((block.end - block.start) * 10) / 10))
     const before = result.all.after.blocks
     expect(before.length).toBe(55); expect(before.every((block) => block.grouped)).toBe(true)
+    const [whole, zoomed] = result.noteBars
+    for (const { bar, syllable } of [whole, zoomed]) for (const side of [0, 1]) expect(Math.abs(bar[side] - syllable[side])).toBeLessThanOrEqual(1)
+    expect(zoomed.bar[1] - zoomed.bar[0]).toBeGreaterThan((whole.bar[1] - whole.bar[0]) * 1.2)
     for (const [step, moved] of [[result.songGroup, 1], [result.songEdge, 2]] as const) {
       expect(step.after.blocks.every((block) => block.grouped)).toBe(true); expect([...lengths(step.after)]).toEqual([3])
       expect(step.after.blocks[0].start - before[0].start).toBeCloseTo(moved * 12 / 1076 * 240, 0)

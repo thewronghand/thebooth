@@ -6,7 +6,7 @@ vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof imp
 import { Timeline } from '@/features/editor/Timeline'
 
 const waveform = { duration: 100, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
-const api = { getWaveformRange: vi.fn().mockResolvedValue(waveform) } as unknown as Api
+const api = { getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue(waveform) } as unknown as Api
 let harness: HookHarness | undefined
 let position = 0
 let playing = false

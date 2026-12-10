@@ -21,7 +21,7 @@ function silentWav(): ArrayBuffer {
 }
 const api = {
   getEditorTiming: async () => ({ blocks: [initial] }), getWaveform: async () => wave,
-  getWaveformRange: async (_id: string, start: number, end: number, points: number) => ({ ...wave, start, end, points, values: Array.from({ length: points }, () => [-0.2, 0.2]) }),
+  getNotes: async () => ({ notes: [] }), getWaveformRange: async (_id: string, start: number, end: number, points: number) => ({ ...wave, start, end, points, values: Array.from({ length: points }, () => [-0.2, 0.2]) }),
   saveTimingBlocks: async (_id: string, body: TimingUpdate[]) => {
     updates = body
     return { blocks: [{ ...initial, show: 1.05, hide: 3.05, modified: true, chars: initial.chars.map((char) => ({ ...char, start: char.start + 0.05, end: char.end + 0.05 })) }], problems: [{ index: 0, level: 'warning', code: 'hide_shortened', message: '1번째 블록이 일찍 사라집니다.', seconds: 0.1 }] }
@@ -198,6 +198,7 @@ Object.assign(window, { editorReady: async () => {
   return { start: Number(match[1]) * 60 + Number(match[2]), end: Number(match[3]) * 60 + Number(match[4]), captures, pointerTarget, captureActive: captured?.element.hasPointerCapture(captured.pointerId), drawer: Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')), dirty: canSave() }
 }, editorCloseDrawer: () => button('설정 닫기').click(), editorNarrowFinish: async () => {
   const timeline = section()
+  const syllablesBottom = document.querySelector('[aria-label="선택 블록 글자 경계"]')!.getBoundingClientRect().bottom
   button('설정').click()
   await waitFor(() => Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')))
   const drawer = document.querySelector<HTMLElement>('[role="dialog"][aria-label="편집기 설정"]')
@@ -218,5 +219,5 @@ Object.assign(window, { editorReady: async () => {
   await waitFor(() => Boolean(document.querySelector('[role="dialog"] #lyrics-text')))
   const steps = document.querySelector<HTMLElement>('ol[aria-label="가사 편집 단계"]')?.textContent ?? ''
   const inputLabel = document.querySelector<HTMLElement>('[role="dialog"] label[for="lyrics-text"]')?.textContent ?? ''
-  return { width: window.innerWidth, height: window.innerHeight, timelineWidth: timeline.width, timelineBottom: timeline.bottom, drawerHeight, returnedFocus, steps, inputLabel }
+  return { width: window.innerWidth, height: window.innerHeight, timelineWidth: timeline.width, timelineBottom: timeline.bottom, syllablesBottom, drawerHeight, returnedFocus, steps, inputLabel }
 } })

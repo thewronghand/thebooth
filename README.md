@@ -351,6 +351,7 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 | `POST /lyrics/parse` | 붙여넣은 가사의 형식과 루비 경계 미리보기 |
 | `GET /songs/{id}/lyrics/editor`, `PUT /songs/{id}/lyrics/editor` | 가사 에디터 상태 조회·저장 |
 | `GET /songs/{id}/timing`, `PUT /songs/{id}/timing` | 타이밍 조회와 여러 블록 일괄 저장·되돌리기 |
+| `GET /songs/{id}/notes` | 보컬 음표(`[시작, 끝, MIDI 번호]` 목록) 조회 |
 | `PUT /songs/{id}/background`, `DELETE /songs/{id}/background` | 곡의 배경 이미지 설정 또는 삭제 |
 | `POST /songs/{id}/make` | 분리·음표·가사 정렬 작업 생성 (202, `job_id`) |
 | `POST /songs/{id}/export` | 여러 키의 MP3·MP4 내보내기 작업 생성 (202, `job_id`) |

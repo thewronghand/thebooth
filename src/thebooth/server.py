@@ -1016,6 +1016,16 @@ def create_app(
                     raise
                 return _error(str(exc), 400)
 
+    @app.get("/songs/{song_id}/notes")
+    def get_notes(song_id: str) -> Any:
+        try:
+            notes = song_library.vocal_notes(song_id)
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return _error(str(exc), 400)
+        return {"notes": [[note.start, note.end, note.midi] for note in notes]}
+
     @app.get("/songs/{song_id}/audio")
     def get_audio(
         song_id: str,
