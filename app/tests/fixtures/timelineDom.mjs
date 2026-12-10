@@ -1,0 +1,59 @@
+import { app, BrowserWindow } from 'electron'
+import { join } from 'node:path'
+
+app.setPath('userData', join(process.env.UI_TEST_TMP, 'electron'))
+app.setPath('sessionData', join(process.env.UI_TEST_TMP, 'electron-session'))
+app.disableHardwareAcceleration()
+void app.whenReady().then(async () => {
+  if (process.platform === 'darwin') app.dock.hide()
+  const window = new BrowserWindow({ show: false, width: 1100, height: 400, useContentSize: true, webPreferences: { sandbox: true } })
+  window.webContents.on('console-message', (_event, _level, message) => console.error(message))
+  await window.loadURL(process.argv[2])
+  await window.webContents.executeJavaScript('window.timelineReady()')
+  window.webContents.debugger.attach('1.3')
+  const state = async () => { await new Promise((resolve) => setTimeout(resolve, 60)); return window.webContents.executeJavaScript('window.timelineState()') }
+  const send = (type, x, y, buttons) => window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 })
+  const key = async (name, code) => { for (const type of ['rawKeyDown', 'keyUp']) await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code }); return state() }
+  async function click(at) { await send('mousePressed', ...at, 1); await send('mouseReleased', ...at, 0); return state() }
+  async function drag(from, to) {
+    await send('mousePressed', ...from, 1)
+    await send('mouseMoved', (from[0] + to[0]) / 2, (from[1] + to[1]) / 2, 1)
+    await send('mouseMoved', ...to, 1)
+    const during = await state()
+    await send('mouseReleased', ...to, 0)
+    return { during, after: await state() }
+  }
+  const { track } = await state()
+  const at = (time) => track.x + time / 10 * track.width
+  const middle = (block) => [block.x + block.width / 2, block.y + block.height / 2]
+  const marquee = await drag([at(0.5), track.y + track.height - 3], [at(4.5), track.y + 3])
+  const second = middle(marquee.after.blocks[1])
+  const group = await drag(second, [second[0] + at(0.5) - at(0), second[1]])
+  await window.webContents.executeJavaScript('window.timelineFocus(1)')
+  const picked = await click(middle(group.after.blocks[3]))
+  const arrow = await key('ArrowRight', 39)
+  const outside = await drag([at(0.5), track.y + track.height - 3], [at(4), track.y - 40])
+  const escaped = await key('Escape', 27)
+  const cleared = await click([at(9), track.y + track.height / 2])
+  const keptFocus = await window.webContents.executeJavaScript('window.timelineProbe()')
+  const third = middle(cleared.blocks[2])
+  const snapped = await drag(third, [third[0] - (at(2) - at(0)) + 5, third[1]])
+  const again = middle(snapped.after.blocks[2])
+  const overlapped = await drag(again, [again[0] - (at(0.5) - at(0)), again[1]])
+  await window.loadURL(`${process.argv[2]}?duration=240`)
+  await window.webContents.executeJavaScript('window.timelineReady()')
+  await window.webContents.executeJavaScript('window.timelineFit()')
+  const song = (await state()).track
+  const all = await drag([song.x + song.width - 3, song.y + song.height - 3], [song.x + 3, song.y + 3])
+  const narrow = middle(all.after.blocks[10])
+  const songGroup = await drag(narrow, [narrow[0] + 12, narrow[1]])
+  const edge = songGroup.after.blocks[10]
+  const songEdge = await drag([edge.x + 1, edge.y + edge.height / 2], [edge.x + 13, edge.y + edge.height / 2])
+  const alone = await key('Escape', 27)
+  const single = middle(alone.blocks[20])
+  const songSingle = await drag([single[0] - 2, single[1]], [single[0] + 4, single[1]])
+  window.webContents.debugger.detach()
+  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle })
+  await new Promise((written) => process.stdout.write(result, written))
+  window.destroy(); app.exit(0)
+}).catch((error) => { console.error(error); app.exit(1) })

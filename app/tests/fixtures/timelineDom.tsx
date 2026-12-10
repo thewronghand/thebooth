@@ -1,0 +1,59 @@
+import { useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import '@thewrong/ui/styles.css'
+import '@/styles.css'
+import { Timeline } from '@/features/editor/Timeline'
+import type { Api, TimingBlock } from '@/lib/api'
+
+const DURATION = Number(new URLSearchParams(location.search).get('duration') ?? 10)
+const line = (index: number, start: number, end: number): TimingBlock => ({ index, key: `k${index}`, occurrence: 0, text: `가사 줄 ${index + 1}`, show: start, hide: end, modified: false, chars: [{ text: '가', start, end: (start + end) / 2 }, { text: '나', start: (start + end) / 2, end }] })
+const wave = { duration: DURATION, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] as [number, number][] }
+const api = { getWaveformRange: async () => wave } as unknown as Api
+const noDrafts = {}
+const noResets = new Set<number>()
+
+function Harness() {
+  const [blocks, setBlocks] = useState(() => DURATION > 10 ? Array.from({ length: DURATION / 4 - 5 }, (_, index) => line(index, index * 4 + 8, index * 4 + 11)) : [line(0, 1, 2), line(1, 2.5, 3.5), line(2, 4, 5), line(3, 7, 8)])
+  const [selected, setSelected] = useState<number | null>(null)
+  const [snap, setSnap] = useState(true)
+  return <Timeline api={api} songId="test" waveform={wave} blocks={blocks} selected={selected} selectionVersion={0} editable busy={false} emptyState="empty" resetIndices={noResets} drafts={noDrafts} compact="normal" fill={false} detailHeight={112} problems={[]} position={6} playing={false} snap={snap} stopped onSnapChange={setSnap} onSelect={setSelected} onChange={(change) => setBlocks((old) => old.map((block) => [change].flat().find((next) => next.index === block.index) ?? block))} onSeek={() => {}} onAddLyrics={() => {}} onShowLyrics={() => {}} />
+}
+createRoot(document.getElementById('root')!).render(<Harness />)
+
+const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="상세 타임라인"] button[aria-label*="번째 블록 가사"]')]
+Object.assign(window, {
+  timelineReady: async () => { for (let attempt = 0; attempt < 300 && buttons().length < 4; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 20)) },
+  timelineFocus: (number: number) => { buttons()[number - 1].focus() },
+  timelineProbe: () => {
+    const fields = ['<input type="text">', '<input type="range">', '<button>버튼</button>']
+    const block = buttons()[3]
+    const at = block.getBoundingClientRect()
+    return fields.map((html) => {
+      const holder = document.createElement('div'); holder.innerHTML = html; document.body.append(holder)
+      const field = holder.firstElementChild as HTMLElement; field.focus()
+      const options = { bubbles: true, cancelable: true, pointerId: 1, clientX: at.left + 5, clientY: at.top + 5 }
+      const capture = Element.prototype.setPointerCapture
+      Element.prototype.setPointerCapture = () => {}
+      block.dispatchEvent(new PointerEvent('pointerdown', options)); block.dispatchEvent(new PointerEvent('pointercancel', options))
+      Element.prototype.setPointerCapture = capture
+      const kept = document.activeElement === field
+      holder.remove()
+      return kept
+    })
+  },
+  timelineFit: () => { document.querySelector<HTMLButtonElement>('button[aria-label^="곡 전체"]')!.click() },
+  timelineState: () => {
+    const track = document.querySelector('[aria-label="상세 타임라인"]')!.getBoundingClientRect()
+    return {
+      track: { x: track.left, y: track.top, width: track.width, height: track.height },
+      focused: document.activeElement?.getAttribute('aria-label') ?? null,
+      snapLine: document.querySelector('[data-snap-line]') !== null,
+      marquee: document.querySelector('[data-marquee]') !== null,
+      blocks: buttons().map((button) => {
+        const box = button.parentElement!.getBoundingClientRect(); const inner = button.getBoundingClientRect()
+        const match = /(\d+):(\d+\.\d+)부터 (\d+):(\d+\.\d+)까지/.exec(button.getAttribute('aria-label') ?? '')!
+        return { start: Number(match[1]) * 60 + Number(match[2]), end: Number(match[3]) * 60 + Number(match[4]), grouped: button.parentElement!.dataset.grouped === 'true', x: box.left, y: box.top, width: box.width, height: box.height, filled: inner.top - box.top <= 1 && box.bottom - inner.bottom <= 1 && inner.bottom <= box.bottom }
+      })
+    }
+  }
+})

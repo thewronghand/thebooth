@@ -10,6 +10,69 @@ export function characterRange(block: TimingBlock): [number, number] | null {
   return first && last ? [first.start, last.end] : null
 }
 
+export type BlockRow = { row: number; crowded: boolean }
+
+export function blockRows(blocks: TimingBlock[]): Map<number, BlockRow> {
+  const result = new Map<number, BlockRow>()
+  for (const slot of [0, 1]) {
+    const placed: { range: [number, number]; row: number; index: number }[] = []
+    for (const block of blocks) {
+      const range = characterRange(block)
+      if (!range || block.index % 2 !== slot) continue
+      const overlapping = placed.filter((other) => other.range[0] < range[1] - EPSILON && range[0] < other.range[1] - EPSILON)
+      const taken = new Set(overlapping.map((other) => other.row))
+      let row = 0
+      while (taken.has(row)) row += 1
+      for (const other of overlapping) result.set(other.index, { row: other.row, crowded: true })
+      result.set(block.index, { row, crowded: overlapping.length > 0 })
+      placed.push({ range, row, index: block.index })
+    }
+  }
+  return result
+}
+
+type Measure = readonly [percent: number, pixels: number]
+const HALF: Measure = [12.5, 14]
+const FULL: Measure = [25, 28]
+const SLOTS = [{ top: 4, steps: [0, 1, 2] }, { top: 66, steps: [0, 1, -1] }] as const
+
+function blockBox(index: number, { row, crowded }: BlockRow): { top: number; step: number; size: Measure } {
+  const { top, steps } = SLOTS[index % 2 === 0 ? 0 : 1]
+  return crowded ? { top, step: steps[Math.min(row, steps.length - 1)], size: HALF } : { top, step: 0, size: FULL }
+}
+
+export function blockStyle(index: number, place: BlockRow): { top: string; height: string } {
+  const { top, step, size } = blockBox(index, place)
+  const css = ([percent, pixels]: Measure) => `max(${percent}%, ${pixels}px)`
+  return { top: `calc(${top}% + ${step} * ${css(HALF)})`, height: css(size) }
+}
+
+export function blockSpan(index: number, place: BlockRow, trackHeight: number): [number, number] {
+  const { top, step, size } = blockBox(index, place)
+  const pixels = ([percent, least]: Measure) => Math.max(percent / 100 * trackHeight, least)
+  const start = top / 100 * trackHeight + step * pixels(HALF)
+  return [start, start + pixels(size)]
+}
+
+export function snapDelta(edges: number[], targets: number[], delta: number, reach: number): number {
+  let snapped = delta
+  let nearest = reach
+  for (const edge of edges) for (const target of targets) {
+    const distance = Math.abs(edge + delta - target)
+    if (distance < nearest) { nearest = distance; snapped = target - edge }
+  }
+  return snapped
+}
+
+export function touching(edges: number[], targets: number[]): number | null {
+  return targets.find((target) => edges.some((edge) => Math.abs(edge - target) < 1e-6)) ?? null
+}
+
+export function outerRange(blocks: TimingBlock[]): [number, number] | null {
+  const ranges = blocks.map(characterRange).filter((range): range is [number, number] => range !== null)
+  return ranges.length ? [Math.min(...ranges.map((range) => range[0])), Math.max(...ranges.map((range) => range[1]))] : null
+}
+
 export function besideRange(range: [number, number], view: [number, number], width: number, size: number, gap: number): number | null {
   const toPixel = (time: number) => (time - view[0]) / (view[1] - view[0]) * width
   const after = Math.max(0, toPixel(range[1])) + gap
@@ -93,9 +156,9 @@ export function resizeBlockExactly(block: TimingBlock, start: number, end: numbe
 }
 
 export function moveBlocks(blocks: TimingBlock[], delta: number, duration: number): TimingBlock[] {
-  const ranges = blocks.map(characterRange).filter((range): range is [number, number] => range !== null)
-  if (!ranges.length) return blocks
-  const amount = Math.max(-Math.min(...ranges.map((range) => range[0])), Math.min(duration - Math.max(...ranges.map((range) => range[1])), delta))
+  const range = outerRange(blocks)
+  if (!range) return blocks
+  const amount = Math.max(-range[0], Math.min(duration - range[1], delta))
   return blocks.map((block) => moveBlock(block, amount, duration))
 }
 

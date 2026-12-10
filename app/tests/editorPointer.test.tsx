@@ -32,7 +32,7 @@ function pointer(x: number, y: number, target: { setPointerCapture: ReturnType<t
 }
 function fire(item: Element, event: string, value: object): void { (item.props[event] as (value: object) => void)(value) }
 async function mount(): Promise<void> {
-  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected, selectionVersion: 0, editable, busy, emptyState, resetIndices: resets, drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected, selectionVersion: 0, editable, busy, emptyState, resetIndices: resets, drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, snap: false, stopped: true, onSnapChange: () => {}, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
   await harness.flush()
   const track = labelled('상세 타임라인')
   ;(track.props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ width: 100, left: 0 }), addEventListener: () => {}, removeEventListener: () => {} }

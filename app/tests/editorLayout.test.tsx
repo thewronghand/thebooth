@@ -9,6 +9,7 @@ vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { Timeline } from '@/features/editor/Timeline'
+import { Mixer } from '@/features/editor/Mixer'
 import { SeekBar } from '@/features/editor/SeekBar'
 import { PanelSeparator } from '@/features/editor/PanelSeparator'
 import { LAYOUT_KEY } from '@/features/editor/panelLayout'
@@ -76,6 +77,27 @@ describe('편집기 패널 크기', () => {
     expect(JSON.parse(stored.get(LAYOUT_KEY)!)).toEqual({ inspectorWidth: 300, timelineHeight: 260 })
     call(separator('타임라인 높이 조절')!, 'onReset'); await sync()
     expect(timeline().props.detailHeight).toBeUndefined(); expect(JSON.parse(stored.get(LAYOUT_KEY)!)).toEqual({ inspectorWidth: 300 })
+  })
+  it('클립은 처음에 켜져 있고, 끄면 다른 저장값을 지우지 않고 저장해 다시 열어도 꺼져 있다', async () => {
+    stored.set(LAYOUT_KEY, JSON.stringify({ inspectorWidth: 300 }))
+    await mount()
+    expect(timeline().props.snap).toBe(true)
+    call(timeline(), 'onSnapChange', false); await sync()
+    expect(timeline().props.snap).toBe(false); expect(JSON.parse(stored.get(LAYOUT_KEY)!)).toEqual({ inspectorWidth: 300, snap: false })
+    harness!.unmount(); await mount()
+    expect(timeline().props.snap).toBe(false)
+  })
+  it('재생하는 동안에는 타임라인에 멈춰 있지 않다고 알린다', async () => {
+    await mount()
+    vi.stubGlobal('document', { hidden: false, addEventListener: () => {}, removeEventListener: () => {} })
+    expect(timeline().props.stopped).toBe(true)
+    const mixer = get((item) => item.type === Mixer).props.mixer as { selectMode: (mode: 'original') => Promise<void> }
+    await mixer.selectMode('original'); await sync()
+    const audio = () => get((item) => typeof item.props.onPlay === 'function')
+    call(audio(), 'onPlay'); await sync()
+    expect(timeline().props.stopped).toBe(false)
+    call(audio(), 'onPause'); await sync()
+    expect(timeline().props.stopped).toBe(true)
   })
   it('저장값으로 다시 열리고 큰 저장값은 화면에서만 최대 안으로 줄인다', async () => {
     stored.set(LAYOUT_KEY, JSON.stringify({ inspectorWidth: 500, timelineHeight: 3000 }))
