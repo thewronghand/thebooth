@@ -52,6 +52,8 @@ describe('내보내기 영상 설정', () => {
     expect(render(song, form)).toContain('음정 막대')
     expect(render(song, { ...form, box: true })).toContain('박스 60% · 음정 막대')
     expect(render(song, { ...form, box: true, pitch_bars: false })).not.toMatch(/박스|음정 막대/)
+    expect(render(song, { ...form, box: true, box_tone: 'light' })).toContain('밝은 박스 60%')
+    expect(render(song, { ...form, box: true, box_tone: 'auto' })).toContain('배경에 맞춘 박스 60%')
     expect(render({ ...song, note_count: 0 }, form)).not.toContain('음정 막대')
   })
 

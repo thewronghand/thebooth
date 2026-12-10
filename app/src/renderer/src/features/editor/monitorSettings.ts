@@ -1,10 +1,11 @@
-import type { ExportSettings, Song, VideoBackground } from '@/lib/api'
+import type { BoxTone, ExportSettings, Song, VideoBackground } from '@/lib/api'
 
 export interface MonitorSettings {
   background: VideoBackground
   resolution: ExportSettings['resolution']
   box: boolean
   boxOpacity: number
+  boxTone?: BoxTone
   ruby?: boolean
   titleCard?: { seconds: number } | null
   countdown?: { min_gap: number } | null
@@ -28,6 +29,7 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     resolution: song.export_defaults?.resolution ?? '1280x720',
     box: song.export_defaults?.box ?? (background !== 'solid'),
     boxOpacity: song.export_defaults?.box_opacity ?? 60,
+    boxTone: song.export_defaults?.box_tone ?? 'dark',
     ruby: song.export_defaults?.ruby ?? false,
     titleCard: song.export_defaults?.title_card ?? null,
     countdown: song.export_defaults?.countdown ?? null,

@@ -40,10 +40,12 @@ from thebooth import (
     recent,
     taste,
     timing,
+    video_options,
     write_access,
 )
 from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
 from thebooth.progress import Progress
+from thebooth.tone import ToneChoice
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner
@@ -215,6 +217,8 @@ class PreviewSubtitlesRequest(BaseModel):
     title_card: library.TitleCard | None = None
     countdown: library.Countdown | None = None
     pitch_bars: bool | None = None
+    box_tone: ToneChoice | None = None
+    background: video_options.Background | None = None
     semitones: int = Field(default=0, ge=-12, le=12)
 
 
@@ -1140,6 +1144,8 @@ def create_app(
                 countdown=body.countdown,
                 pitch_bars=body.pitch_bars,
                 semitones=body.semitones,
+                box_tone=body.box_tone,
+                background=body.background,
             )
             if any(item["level"] == "error" for item in problems):
                 return JSONResponse(

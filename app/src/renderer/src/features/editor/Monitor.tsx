@@ -56,9 +56,10 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const [renderError, setRenderError] = useState<string | null>(null)
   const [rendererAttempt, setRendererAttempt] = useState(0)
   const pitchBars = Boolean(settings.pitchBars) && hasNotes(song)
-  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, pitch_bars: pitchBars, semitones: pitchBars ? semitones : 0, draft })
+  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, pitch_bars: pitchBars, semitones: pitchBars ? semitones : 0, draft })
   const aligned = song.has_lyrics && song.status.alignment === 'ready'
   const previewable = aligned || Boolean(settings.titleCard) || pitchBars
+  const toneRevision = settings.boxTone === 'auto' ? backgroundRevision : 0
   const previewDeps = { api, songId: song.id, title: song.title, artist: song.artist, previewable, aligned, input, reloadKey }
   const [seenPreviewDeps, setSeenPreviewDeps] = useState(previewDeps)
   if ((Object.keys(previewDeps) as (keyof typeof previewDeps)[]).some((name) => !Object.is(previewDeps[name], seenPreviewDeps[name]))) {
@@ -101,7 +102,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
         })
       }, PREVIEW_DELAY_MS)
     }
-  }, [api, song.id, song.title, song.artist, previewable, aligned, input, reloadKey])
+  }, [api, song.id, song.title, song.artist, previewable, aligned, input, reloadKey, toneRevision])
 
   function draw(): void {
     const instance = renderer.current; const player = audio.current; const element = stage.current

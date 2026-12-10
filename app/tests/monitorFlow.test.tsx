@@ -7,6 +7,7 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 const mocks = vi.hoisted(() => ({ create: vi.fn() }))
 vi.mock('@/features/editor/subtitleRenderer', () => ({ createSubtitleRenderer: mocks.create, SubtitleFontCache: class {} }))
 import { Monitor } from '@/features/editor/Monitor'
+import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SubtitleFontCache } from '@/features/editor/subtitleRenderer'
 import { snapshot } from './fixtures'
@@ -85,6 +86,33 @@ it('음정 막대를 켰을 때만 재생 키를 미리보기에 반영한다', 
   semitones = 5; parent.rerender(); await settle()
   expect(preview).toHaveBeenCalledTimes(calls)
   expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ pitch_bars: false, semitones: 0 }))
+})
+
+it('배경에 맞추기에서만 배경과 바꾼 이미지를 미리보기에 반영한다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: 'box', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let current: MonitorSettings = { ...settings, boxTone: 'light' }
+  let backgroundRevision = 0
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: current, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache, backgroundRevision })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const last = () => preview.mock.lastCall?.[1]
+  await settle()
+  expect(last()).toMatchObject({ box_tone: 'light' })
+  expect(last()).not.toHaveProperty('background')
+  current = { ...current, background: 'image' }; backgroundRevision = 1; parent.rerender(); await settle()
+  expect(preview).toHaveBeenCalledTimes(1)
+  current = { ...current, boxTone: 'auto' }; parent.rerender(); await settle()
+  expect(last()).toMatchObject({ box_tone: 'auto', background: 'image' })
+  expect(preview).toHaveBeenCalledTimes(2)
+  backgroundRevision = 2; parent.rerender(); await settle()
+  expect(preview).toHaveBeenCalledTimes(3)
+  current = { ...current, background: 'solid' }; parent.rerender(); await settle()
+  expect(last()).toMatchObject({ background: 'solid' })
 })
 
 it('추가 설정과 가수 변경을 미리보기에 반영하고 가사 없이도 카드를 요청한다', async () => {

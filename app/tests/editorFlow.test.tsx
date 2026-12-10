@@ -18,6 +18,7 @@ import { Timeline } from '@/features/editor/Timeline'
 import { Mixer } from '@/features/editor/Mixer'
 import { SeekBar } from '@/features/editor/SeekBar'
 import { LyricsEditor, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
+import { BoxOpacityInput } from '@/features/songs/BoxOpacityInput'
 import { IconAction } from '@/features/songs/IconAction'
 import { moveBlock } from '@/features/editor/timelineLogic'
 import { createLeaveGuards, type LeaveGuard, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
@@ -1136,6 +1137,29 @@ describe('편집기 상단과 화면 설정', () => {
     const label = element(parent!.tree, (item) => item.type === 'label' && item.props['aria-describedby'] === 'pitch-bars-lock')
     expect(label.props.tabIndex).toBe(0)
     expect(element(parent!.tree, (item) => item.props.id === 'pitch-bars-lock').props.children).toBe(reason)
+  })
+  it('박스 색을 부분 저장한다', async () => {
+    const updateSong = vi.fn().mockResolvedValue(song)
+    api = { ...api, updateSong } as unknown as Api
+    await mount({ ...song, export_defaults: { box: true } })
+    const tone = () => element(parent!.tree, (item) => item.type === 'select' && item.props['aria-label'] === '박스 색')
+    expect(tone().props.value).toBe('dark')
+    for (const value of ['light', 'auto', 'dark']) {
+      ;(tone().props.onChange as (event: object) => void)({ target: { value } }); await parent!.flush(); await parent!.flush()
+      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { box_tone: value } })
+      expect(tone().props.value).toBe(value)
+    }
+  })
+  it.each([
+    ['자막 박스만 켜면', { box: true, pitch_bars: false }, {}, false],
+    ['음정 막대만 켜면', { box: false, pitch_bars: true }, {}, false],
+    ['둘 다 끄면', { box: false, pitch_bars: false }, {}, true],
+    ['음정 막대를 켰어도 음표가 없으면', { box: false, pitch_bars: true }, { note_count: 0 }, true]
+  ] as const)('%s 박스 색과 불투명도의 잠금이 정해진다', async (_name, export_defaults, patch, locked) => {
+    await mount({ ...song, ...patch, export_defaults })
+    expect(element(parent!.tree, (item) => item.props['aria-label'] === '박스 색').props.disabled).toBe(locked)
+    expect(element(parent!.tree, (item) => item.type === BoxOpacityInput).props.disabled).toBe(locked)
+    expect(findElement(parent!.tree, (item) => item.props.id === 'box-lock') !== undefined).toBe(locked)
   })
   it('저장한 음정 막대 설정을 켜진 채로 연다', async () => {
     await mount({ ...song, export_defaults: { pitch_bars: true } })

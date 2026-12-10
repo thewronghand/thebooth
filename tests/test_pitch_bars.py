@@ -119,7 +119,8 @@ def test_wide_ranges_thin_out_the_grid() -> None:
     def rows(high: int) -> int:
         notes = [Note(0, 1, 48), Note(1, 2, high)]
         ass = subtitles.generate([], [], bar_notes=notes)
-        grid = next(e for e in _events(ass, "BARPANEL") if pitch_bars._color(pitch_bars.GRID) in e)
+        color = pitch_bars.color(pitch_bars.GRID["dark"])
+        grid = next(event for event in _events(ass, "BARPANEL") if color in event)
         return grid.split("}", 1)[1].count("m ")
 
     assert rows(60) == 13

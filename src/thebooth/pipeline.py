@@ -17,6 +17,7 @@ from thebooth import audio, cache, models, tools
 from thebooth.models import ModelNotInstalledError as ModelNotInstalledError
 from thebooth.progress import ConsoleProgress, JobCancelled, NullProgress, Progress
 from thebooth.stems import MrMethod, Stems, make_mr
+from thebooth.tone import DARK, Shade
 from thebooth.validation import option_value
 from thebooth.video_options import (
     DEFAULT_RESOLUTION,
@@ -321,6 +322,7 @@ def write_subtitles(
     title_card: float | None = None,
     countdown: float | None = None,
     bar_notes: list[Note] | None = None,
+    shade: Shade = DARK,
 ) -> tuple[Path | None, int]:
     from thebooth import subtitles
 
@@ -338,6 +340,7 @@ def write_subtitles(
         title_card=title_card,
         countdown=countdown,
         bar_notes=bar_notes,
+        shade=shade,
     )
 
 

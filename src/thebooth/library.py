@@ -16,7 +16,7 @@ import unicodedata
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal
@@ -44,6 +44,7 @@ from thebooth import (
 from thebooth.pitch_bars import transpose
 from thebooth.progress import JobCancelled, NullProgress, Progress
 from thebooth.stems import Stems
+from thebooth.tone import DARK, LIGHT, Shade, ToneChoice, background_levels, follow
 from thebooth.video_options import (
     IMAGE_EXTENSIONS,
     VIDEO_FFMPEG_MISSING,
@@ -191,6 +192,8 @@ class ExportSettings(StrictModel):
     countdown: Countdown | None = None
     # 정하지 않은 값은 직렬화하지 않는다(이 필드가 없던 때 저장한 프로젝트의 해시 유지).
     pitch_bars: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
+    box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("output_dir")
     @classmethod
@@ -227,6 +230,8 @@ class ScreenSettings(StrictModel):
     countdown: Countdown | None = None
     # 정하지 않은 값은 직렬화하지 않는다(이 필드가 없던 때 저장한 프로젝트의 해시 유지).
     pitch_bars: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
+    box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
         default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
         ge=pipeline.GUIDE_LEVEL_MIN_DB,
@@ -499,6 +504,19 @@ class _InnerProgress:
         self.outer.check_cancelled()
 
 
+def _shade(
+    choice: ToneChoice | None, background: Path | None, ffmpeg: Path | None, *, still: bool = False
+) -> Shade:
+    """자막 박스와 계기판의 바탕. 배경 파일이 없는 단색 배경은 어두워서 밝은 바탕을 쓴다."""
+    if choice != "auto":
+        return LIGHT if choice == "light" else DARK
+    if background is None:
+        return LIGHT
+    if ffmpeg is None:
+        raise ValueError(VIDEO_FFMPEG_MISSING)
+    return follow(background_levels(background, ffmpeg, still=still))
+
+
 @dataclass(frozen=True)
 class PreparedJob:
     files: tuple[tuple[Path, int], ...]
@@ -511,6 +529,7 @@ class PreparedJob:
     background_image: Path | None = None
     background_mtime_ns: int | None = None
     pitch_bars: bool = False
+    shade: Shade = DARK
 
 
 @dataclass(frozen=True)
@@ -1365,6 +1384,33 @@ class Library:
         _, rows, problems = timing.prepare_batch(path, units, aligned, draft)
         return timing.overrides(rows), problems
 
+    def _preview_shade(
+        self,
+        song_id: str,
+        choice: ToneChoice | None,
+        background: video_options.Background | None,
+    ) -> Shade:
+        if choice != "auto":
+            return _shade(choice, None, None)
+        with self.lock:
+            song = self.read(song_id)
+            origin = require_source(song)
+            chosen = selected_background(background, origin.video, song.background is not None)
+            folder = self.folder(song_id)
+            path = folder / origin.filename if chosen == "source" else None
+            if chosen == "image" and song.background is not None:
+                path = folder / song.background.filename
+        # 처음 재는 영상은 몇 초 걸리므로 잠금 밖에서 잰다.
+        if path is None:
+            return _shade(choice, None, None)
+        from thebooth import tools
+
+        try:
+            ffmpeg = tools.ffmpeg_path(self.models_root)
+        except models.ModelNotInstalledError as exc:
+            raise ValueError(VIDEO_FFMPEG_MISSING) from exc
+        return _shade(choice, path, ffmpeg, still=chosen == "image")
+
     def preview_subtitles(
         self,
         song_id: str,
@@ -1377,7 +1423,10 @@ class Library:
         countdown: Countdown | None = None,
         pitch_bars: bool | None = None,
         semitones: int = 0,
+        box_tone: ToneChoice | None = None,
+        background: video_options.Background | None = None,
     ) -> tuple[str, int, list[dict[str, Any]]]:
+        shade = self._preview_shade(song_id, box_tone, background)
         with self.lock:
             song = self.read(song_id)
             units: list[lyrics.LyricUnit]
@@ -1410,6 +1459,7 @@ class Library:
                 title_card=title_card.seconds if title_card else None,
                 countdown=countdown.min_gap if countdown else None,
                 bar_notes=transpose(bar_notes, semitones) if bar_notes else None,
+                shade=shade,
             )
             return ass, overflow, problems
 
@@ -2143,6 +2193,12 @@ class Library:
             assert ffmpeg is not None
             if not validate_video(source, ffmpeg):
                 raise ValueError(VIDEO_UNREADABLE)
+        if "mp4" in options.formats:
+            behind = source if chosen_background == "source" else image
+            prepared = replace(
+                prepared,
+                shade=_shade(options.box_tone, behind, ffmpeg, still=chosen_background == "image"),
+            )
         with self.lock:
             current = self.read(song_id)
             if (
@@ -2381,6 +2437,7 @@ class Library:
                                 box_opacity=options.box_opacity,
                                 overrides=timing_overrides,
                                 bar_notes=transpose(bar_notes, semitones) if bar_notes else None,
+                                shade=prepared.shade,
                                 **extras,
                             )
                             reporter.check_cancelled()

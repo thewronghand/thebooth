@@ -12,7 +12,8 @@ import sys
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from thebooth.video_options import Resolution, scale, timestamp
+from thebooth.tone import CHANGE_SECONDS, TEXT_CHANGE_SECONDS, Paints, Shade, Tone, color
+from thebooth.video_options import Resolution, alpha, scale, timestamp
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -41,21 +42,22 @@ FADE_MS = 200
 NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 INTERVALS = ("", "m2", "M2", "m3", "M3", "P4", "TT", "P5", "m6", "M6", "m7", "M7", "P8")
 
-# (색 #RRGGBB, 투명도 0~255)
-Paint = tuple[str, int]
 Intervals = list[tuple[float, float]]
-PANEL: Paint = ("#0B0F18", 0x40)
-EDGE: Paint = ("#8EA0C4", 0xB0)
-GRID: Paint = ("#B8C6E6", 0xDC)
-OCTAVE: Paint = ("#B8C6E6", 0xA0)
-LABEL: Paint = ("#A9B7D6", 0x18)
-UPCOMING: Paint = ("#8FA6DA", 0x58)
-UPCOMING_LINK: Paint = ("#8FA6DA", 0x98)
-SUNG: Paint = ("#6F97FF", 0x00)
-SUNG_LINK: Paint = ("#6F97FF", 0x90)
-GLOW: Paint = ("#5B86FF", 0x10)
-NOW: Paint = ("#DCE7FF", 0x00)
-INK: Paint = ("#F2F6FF", 0x00)
+
+# 바탕의 투명도는 자막 박스와 같은 설정을 쓴다.
+PANEL: dict[Tone, str] = {"dark": "#0B0F18", "light": "#E9ECF2"}
+EDGE: Paints = {"dark": ("#8EA0C4", 0xB0), "light": ("#8791A6", 0x40)}
+GRID: Paints = {"dark": ("#B8C6E6", 0xDC), "light": ("#8791A6", 0xB0)}
+OCTAVE: Paints = {"dark": ("#B8C6E6", 0xA0), "light": ("#6C7690", 0x60)}
+LABEL: Paints = {"dark": ("#A9B7D6", 0x18), "light": ("#59627A", 0x10)}
+UPCOMING: Paints = {"dark": ("#8FA6DA", 0x58), "light": ("#6E86D8", 0x50)}
+UPCOMING_LINK: Paints = {"dark": ("#8FA6DA", 0x98), "light": ("#6E86D8", 0x90)}
+SUNG: Paints = {"dark": ("#6F97FF", 0x00), "light": ("#2F49D1", 0x00)}
+SUNG_LINK: Paints = {"dark": ("#6F97FF", 0x90), "light": ("#2F49D1", 0x80)}
+GLOW: Paints = {"dark": ("#5B86FF", 0x10), "light": ("#2F49D1", 0x40)}
+NOW: Paints = {"dark": ("#DCE7FF", 0x00), "light": ("#2F49D1", 0x00)}
+INK: Paints = {"dark": ("#F2F6FF", 0x00), "light": ("#20242E", 0x00)}
+CLEAR: Paints = {"dark": ("#000000", 0xFF), "light": ("#000000", 0xFF)}
 
 
 def mono_font() -> str:
@@ -90,12 +92,6 @@ def styles() -> str:
             ("BARTEXT", text),
         )
     )
-
-
-def _color(paint: Paint, channel: int = 1) -> str:
-    value, alpha = paint
-    red, green, blue = value[1:3], value[3:5], value[5:7]
-    return f"\\{channel}c&H{blue}{green}{red}&\\{channel}a&H{alpha:02X}&"
 
 
 def _range(notes: list[Note]) -> tuple[float, float]:
@@ -192,8 +188,9 @@ def _step_text(previous: int | None, midi: int) -> str:
 class _Canvas:
     """720p 좌표를 출력 해상도로 옮겨 이벤트를 쌓는다."""
 
-    def __init__(self, resolution: Resolution) -> None:
+    def __init__(self, resolution: Resolution, shade: Shade) -> None:
         self.factor = scale(resolution)
+        self.shade = shade
         self.lines: list[str] = []
 
     def add(self, style: str, start: float, end: float, tags: str, body: str) -> None:
@@ -202,20 +199,34 @@ class _Canvas:
                 f"Dialogue: 0,{timestamp(start)},{timestamp(end)},{style},,0,0,0,,{{{tags}}}{body}"
             )
 
+    def paint(
+        self,
+        span: tuple[float, float],
+        fill: Paints,
+        outline: Paints | None = None,
+        seconds: float = CHANGE_SECONDS,
+    ) -> str:
+        return self.shade.tags(
+            *span,
+            lambda tone: color(fill[tone]) + (color(outline[tone], 3) if outline else ""),
+            seconds,
+        )
+
     def shape(
         self,
         style: str,
         span: tuple[float, float],
         at: tuple[float, float],
-        paint: Paint,
+        fill: Paints,
         drawing: str,
         tags: str = "",
+        outline: Paints | None = None,
     ) -> None:
         x, y = (value * self.factor for value in at)
         self.add(
             style,
             *span,
-            f"\\an7\\pos({x:g},{y:g}){self._zoom()}{_color(paint)}{tags}\\p4",
+            f"\\an7\\pos({x:g},{y:g}){self._zoom()}{self.paint(span, fill, outline)}{tags}\\p4",
             drawing,
         )
 
@@ -224,15 +235,17 @@ class _Canvas:
         span: tuple[float, float],
         at: tuple[float, float],
         size: float,
-        paint: Paint,
+        fill: Paints,
         body: str,
         tags: str = "",
+        outline: Paints | None = None,
     ) -> None:
         x, y = (value * self.factor for value in at)
         self.add(
             "BARTEXT",
             *span,
-            f"\\an4\\pos({x:g},{y:g})\\fs{size * self.factor:g}{_color(paint)}{tags}",
+            f"\\an4\\pos({x:g},{y:g})\\fs{size * self.factor:g}"
+            f"{self.paint(span, fill, outline, TEXT_CHANGE_SECONDS)}{tags}",
             body,
         )
 
@@ -247,7 +260,7 @@ class _Canvas:
         start: float,
         y: float,
         window: tuple[float, float],
-        paint: Paint,
+        fill: Paints,
         drawing: str,
     ) -> None:
         """`start`에 왼쪽 끝이 재생선에 닿도록 흐르는 도형."""
@@ -260,7 +273,7 @@ class _Canvas:
             first,
             last,
             f"\\an7\\move({x1:.2f},{level:.2f},{x2:.2f},{level:.2f}){self.clip(*window)}"
-            f"{self._zoom()}{_color(paint)}\\p4",
+            f"{self._zoom()}{self.paint((first, last), fill)}\\p4",
             drawing,
         )
 
@@ -274,7 +287,7 @@ def _flow(canvas: _Canvas, notes: list[Note], level: Callable[[float], float]) -
     ahead, behind = (LINE_X, PANEL_RIGHT), (ROLL_LEFT, LINE_X)
 
     def draw(
-        style: str, start: float, width: float, y: float, paints: tuple[Paint, Paint], path: str
+        style: str, start: float, width: float, y: float, paints: tuple[Paints, Paints], path: str
     ) -> None:
         passed = start + width / SPEED
         upcoming, sung = paints
@@ -307,16 +320,17 @@ def _dial(midi: int, radius: float = DIAL_RADIUS) -> tuple[float, float]:
 
 
 def _frame(
-    canvas: _Canvas, span: tuple[float, float], low: int, high: int, step: float, bottom: float
+    canvas: _Canvas, span: tuple[float, float], rows: dict[int, float], opacity: int
 ) -> None:
     """계기판 바탕, 반음 격자, 음 시계 눈금."""
     fade = f"\\fad({FADE_MS},{FADE_MS})"
     width, height = PANEL_RIGHT - PANEL_LEFT, PANEL_BOTTOM - PANEL_TOP
 
-    def draw(at: tuple[float, float], paint: Paint, *paths: str) -> None:
-        canvas.shape("BARPANEL", span, at, paint, " ".join(paths), fade)
+    def draw(at: tuple[float, float], fill: Paints, *paths: str) -> None:
+        canvas.shape("BARPANEL", span, at, fill, " ".join(paths), fade)
 
-    draw((PANEL_LEFT, PANEL_TOP), PANEL, _rect(0, 0, width, height))
+    panel: Paints = {tone: (value, alpha(opacity)) for tone, value in PANEL.items()}
+    draw((PANEL_LEFT, PANEL_TOP), panel, _rect(0, 0, width, height))
     draw(
         (PANEL_LEFT, PANEL_TOP),
         EDGE,
@@ -326,24 +340,20 @@ def _frame(
         _rect(width - 1, 1, 1, height - 2),
         _rect(ROLL_LEFT - PANEL_LEFT, 1, 1, height - 2),
     )
-    every = 1 if step >= MIN_GRID_STEP else 2
-    rows = {
-        midi: PANEL_BOTTOM - ROLL_PADDING - (midi - bottom) * step - PANEL_TOP
-        for midi in range(low, high + 1)
-        if midi % 12 % every == 0
-    }
     left, roll = ROLL_LEFT + 1, PANEL_RIGHT - ROLL_LEFT - 2
-    lines = [_rect(0, y - 0.5, roll, 1) for midi, y in rows.items() if midi % 12]
-    octaves = {midi: y for midi, y in rows.items() if midi % 12 == 0}
+    lines = [_rect(0, y - PANEL_TOP - 0.5, roll, 1) for midi, y in rows.items() if midi % 12]
+    octaves = {midi: y - PANEL_TOP for midi, y in rows.items() if midi % 12 == 0}
     draw((left, PANEL_TOP), GRID, *lines)
+    halo = f"\\bord{2 * canvas.factor:g}{fade}"
     for midi, y in octaves.items():
         draw((left, PANEL_TOP), OCTAVE, _rect(0, y - 0.5, roll, 1))
         at = (left + 6, PANEL_TOP + min(max(y, 9), height - 9))
-        canvas.text(span, at, 13, LABEL, note_name(midi), fade + _halo(2 * canvas.factor))
+        canvas.text(span, at, 13, LABEL, note_name(midi), halo, panel)
     center = (DIAL_X, (PANEL_TOP + PANEL_BOTTOM) / 2)
     for ratio in (1, 2 / 3, 1 / 3):
-        ring = f"\\1a&HFF&\\bord{0.6 * canvas.factor:g}{_color(OCTAVE, 3)}{fade}"
-        canvas.shape("BARPANEL", span, center, OCTAVE, _circle(DIAL_RADIUS * ratio), ring)
+        ring = f"\\bord{0.6 * canvas.factor:g}{fade}"
+        path = _circle(DIAL_RADIUS * ratio)
+        canvas.shape("BARPANEL", span, center, CLEAR, path, ring, OCTAVE)
     draw(center, GRID, *(_stroke(0, 0, *_dial(midi), 1) for midi in range(12)))
     ticks = (_dial(midi) for midi in range(12))
     draw(center, LABEL, *(_rect(x - 1.5, y - 1.5, 3, 3) for x, y in ticks))
@@ -353,11 +363,6 @@ def _frame(
 
 def _row(index: int) -> float:
     return (PANEL_TOP + PANEL_BOTTOM) / 2 + (index - 1) * 27
-
-
-def _halo(width: float) -> str:
-    """막대 위에서도 글자가 읽히게 바탕색 테두리를 두른다."""
-    return f"\\bord{width:g}{_color((PANEL[0], 0x10), 3)}"
 
 
 def _now(
@@ -395,7 +400,7 @@ def _now(
     canvas.text(span, (VALUE_X, _row(2)), 15, INK, _step_text(previous, midi))
 
 
-def events(notes: list[Note], resolution: Resolution) -> list[str]:
+def events(notes: list[Note], resolution: Resolution, shade: Shade, opacity: int) -> list[str]:
     """계기판 이벤트. 가사보다 먼저 넣으면 같은 레이어에서 가사 아래에 그려진다."""
     if not notes:
         return []
@@ -403,15 +408,22 @@ def events(notes: list[Note], resolution: Resolution) -> list[str]:
     bottom, top = low - 1, high + 1
     step = (PANEL_BOTTOM - PANEL_TOP - 2 * ROLL_PADDING) / (top - bottom)
 
-    def level(midi: float) -> float:
-        return PANEL_BOTTOM - ROLL_PADDING - (min(max(midi, low), high) - bottom) * step
+    def row(midi: float) -> float:
+        return PANEL_BOTTOM - ROLL_PADDING - (midi - bottom) * step
 
-    flowing = _Canvas(resolution)
+    def level(midi: float) -> float:
+        return row(min(max(midi, low), high))
+
+    every = 1 if step >= MIN_GRID_STEP else 2
+    shown = range(math.ceil(bottom), math.floor(top) + 1)
+    rows = {midi: row(midi) for midi in shown if midi % 12 % every == 0}
+
+    flowing = _Canvas(resolution, shade)
     visible = _flow(flowing, notes, level)
-    frame = _Canvas(resolution)
+    frame = _Canvas(resolution, shade)
     for span in _spans(visible):
-        _frame(frame, span, math.ceil(bottom), math.floor(top), step, bottom)
-    now = _Canvas(resolution)
+        _frame(frame, span, rows, opacity)
+    now = _Canvas(resolution, shade)
     for span in _spans(visible):
         now.shape(
             "BARNOW",

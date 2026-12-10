@@ -7,7 +7,7 @@ import { Spinner } from '@/components/Spinner'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { TASTE_SECONDS } from '@/features/editor/TastePanel'
 import type { WriteHelp } from '@/lib/folderCheck'
-import type { Api, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
+import type { Api, BoxTone, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
 import { IconAction } from './IconAction'
 import { MR_METHODS, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, genderName, hasNotes, mp4Problem, removeVariant, selectedBackground, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
 import { useGuidePreview, type GuidePreviewSettings } from './useGuidePreview'
@@ -19,6 +19,7 @@ const heading = 'text-sm font-semibold'
 const GENDER_OPTIONS: SelectOption[] = [
   { value: 'none', label: '전환 없음' }, { value: 'm2f', label: '남→여 (+5)' }, { value: 'f2m', label: '여→남 (-5)' }
 ]
+const BOX_TONES: Record<BoxTone, string> = { dark: '박스', light: '밝은 박스', auto: '배경에 맞춘 박스' }
 const NO_VARIANT: Variant = { key: 0, gender: null }
 
 function FormatOption({ checked, disabled, onChange, children }: { checked: boolean; disabled: boolean; onChange: (checked: boolean) => void; children: ReactNode }) {
@@ -67,7 +68,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const mp4Selected = effectiveForm.formats.includes('mp4')
   const selected = selectedBackground(normalizedForm, song)
   const backgroundLabel = selected === 'source' ? '원본 영상' : selected === 'image' ? '배경 이미지' : '단색'
-  const boxLabel = boxEnabled(form, selected !== 'solid') ? `박스 ${form.box_opacity}%` : '박스 없음'
+  const boxLabel = boxEnabled(form, selected !== 'solid') ? `${BOX_TONES[form.box_tone ?? 'dark']} ${form.box_opacity}%` : '박스 없음'
   const total = totalSemitones({ key, gender })
   const first = form.variants[0] ?? NO_VARIANT
   const fileSuffix = form.variants.length ? `- ${variantLabel(first)}${form.variants.length > 1 ? ` 외 ${form.variants.length - 1}개` : ''}` : null
