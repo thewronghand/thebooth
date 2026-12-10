@@ -79,7 +79,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
       if (!folder) return
       const failure = checkFolder ? await checkFolder(folder) : null
       setWriteHelp(failure)
-      if (!failure) setForm((previous) => ({ ...previous, output_dir: folder }))
+      if (!failure) setForm((previous) => ({ ...previous, output_dir: folder, output_dir_picked: true }))
     } catch { setError('저장 폴더를 선택하지 못했습니다.') }
   }
   function add(): void {

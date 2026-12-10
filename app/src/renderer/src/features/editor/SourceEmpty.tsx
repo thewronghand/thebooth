@@ -9,11 +9,11 @@ import { EditorScreen } from './EditorScreen'
 import type { RegisterLeaveGuard } from './leaveGuards'
 import type { ProjectStatus } from './projectSave'
 
-interface Props { api: Api; song: Song; visible: boolean; project: ProjectStatus; onBack: () => void; onSaved: (song: Song) => void; registerLeaveGuard?: RegisterLeaveGuard }
+interface Props { api: Api; song: Song; visible: boolean; project: ProjectStatus; onBack: () => void; onSaveProject?: () => void; onSaved: (song: Song) => void; registerLeaveGuard?: RegisterLeaveGuard }
 
 function allowDrop(event: DragEvent<HTMLElement>): void { event.preventDefault(); event.stopPropagation() }
 
-export function SourceEmpty({ api, song, visible, project, onBack, onSaved, registerLeaveGuard }: Props) {
+export function SourceEmpty({ api, song, visible, project, onBack, onSaveProject, onSaved, registerLeaveGuard }: Props) {
   const [open, setOpen] = useState(true)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -56,7 +56,7 @@ export function SourceEmpty({ api, song, visible, project, onBack, onSaved, regi
     } catch { fail('파일 경로를 확인할 수 없습니다.') }
   }
   return <div className="contents" onDragOver={allowDrop} onDrop={drop}>
-    <EditorScreen api={api} song={song} visible={visible} busy={pending} initialIndex={null} reloadKey={null} jobProgress={null} onBack={onBack} onSaved={onSaved} onChanged={() => {}} onMake={async () => false} registerLeaveGuard={registerLeaveGuard} project={project} sourceEntry={{ pending, onOpen: reopen }} />
+    <EditorScreen api={api} song={song} visible={visible} busy={pending} initialIndex={null} reloadKey={null} jobProgress={null} onBack={onBack} onSaved={onSaved} onChanged={() => {}} onMake={async () => false} registerLeaveGuard={registerLeaveGuard} project={project} onSaveProject={onSaveProject} sourceEntry={{ pending, onOpen: reopen }} />
     <Modal isOpen={visible && open} onClose={() => { if (!busy.current) setOpen(false) }} dismissible={!pending} title="음원 넣기" widthPx={460}>
       <div className="space-y-4 px-5 pb-5">
         <div className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center" onDragOver={allowDrop} onDrop={drop}>
