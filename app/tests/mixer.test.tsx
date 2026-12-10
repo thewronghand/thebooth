@@ -151,7 +151,7 @@ it('가이드 페이더는 드래그 중 요청하지 않고 놓을 때 저장�
   currentSong = { ...song, note_count: 0 }; harness!.rerender(); await flush()
   const guide = findElement(render(), (item) => item.props['aria-label'] === '가이드')!
   expect(guide.props.disabled).toBe(true)
-  expect(findElement(render(), (item) => item.props.title === '가이드에 사용할 음표가 없습니다.')).toBeDefined()
+  expect(findElement(render(), (item) => item.props.content === '가이드에 사용할 음표가 없습니다.')).toBeDefined()
   expect(findElement(render(), (item) => item.props.children === '가이드에 사용할 음표가 없습니다.')).toBeUndefined()
 })
 
@@ -215,8 +215,7 @@ it('원곡 전환은 위치와 재생 상태를 유지하고 키 요청이 끝�
   await mixer.selectMode('mix'); await flush()
   expect(mixerClock.current.currentTime).toBeCloseTo(15)
   expect(latestPlaying).toBe(true)
-  mixer.setKey(2); mixer.setGender('m2f'); await flush()
-  await mixer.hearKey(); await flush()
+  await mixer.hearKey({ key: 2, gender: 'm2f' }); await flush()
   expect(api.previewKey).toHaveBeenCalledWith(song.id, { semitones: 2, gender: 'm2f', start: 15, duration: 20, mr_method: 'subtract', guide: false, peak_guide: false, guide_db: -6 }, expect.any(AbortSignal))
   const context = FakeContext.all[0]
   const source = context.sources.at(-1)!
@@ -331,8 +330,7 @@ it('키 렌더 대기 중 일반 재생을 누르면 늦은 키 응답은 재생
   let finish!: (value: { data: ArrayBuffer; gain: number }) => void
   ;(api.previewKey as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
   await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
-  mixer.setKey(2); await flush()
-  const preview = mixer.hearKey(); await flush()
+  const preview = mixer.hearKey({ key: 2, gender: null }); await flush()
   expect(mixer.preview).toBe('loading')
   const start = mixer.playAll(); await flush()
   finish({ data: bytes(3), gain: 1 }); await preview; await start; await flush()
@@ -353,20 +351,20 @@ it('가이드가 꺼진 상태에서 dB만 바꾸면 감소량을 재요청하�
 
 it('가이드가 실제 들릴 때만 키 미리듣기에 넣고 선택한 dB를 보낸다', async () => {
   await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
-  mixer.setKey(2); mixer.setTrack('guide', { db: -3 }); await flush()
+  mixer.setTrack('guide', { db: -3 }); await flush()
   await mixer.toggleGuide(); await flush()
   for (const [patch, expected] of [
     [{}, true], [{ muted: true }, false], [{ muted: false }, true]
   ] as const) {
     mixer.setTrack('guide', patch); await flush()
-    await mixer.hearKey(); await flush()
+    await mixer.hearKey({ key: 2, gender: null }); await flush()
     expect(api.previewKey).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ guide: expected, peak_guide: true, guide_db: -3 }), expect.any(AbortSignal))
     mixer.stopPreview(); await flush()
   }
-  mixer.setTrack('mr', { solo: true }); await flush(); await mixer.hearKey(); await flush()
+  mixer.setTrack('mr', { solo: true }); await flush(); await mixer.hearKey({ key: 2, gender: null }); await flush()
   expect(api.previewKey).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ guide: false, peak_guide: true, guide_db: -3 }), expect.any(AbortSignal))
   mixer.stopPreview(); await flush()
-  mixer.setTrack('guide', { solo: true }); await flush(); await mixer.hearKey(); await flush()
+  mixer.setTrack('guide', { solo: true }); await flush(); await mixer.hearKey({ key: 2, gender: null }); await flush()
   expect(api.previewKey).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ guide: true, peak_guide: true, guide_db: -3 }), expect.any(AbortSignal))
 })
 
@@ -383,7 +381,7 @@ it('오류별 다시 시도는 해당 요청만 재시도하고 다른 오류를
   expect(mixer.errors.peak).toBeNull()
   expect((api.mixerTrack as ReturnType<typeof vi.fn>).mock.calls.length).toBe(trackCalls)
   ;(api.previewKey as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('preview'))
-  mixer.setKey(2); await flush(); await mixer.hearKey(); await flush()
+  await mixer.hearKey({ key: 2, gender: null }); await flush()
   expect(mixer.errors.preview).toBeTruthy()
   mixer.retry('preview'); await flush()
   expect(mixer.errors.preview).toBeNull()
@@ -395,7 +393,7 @@ it('표시가 0.0dB로 반올림되면 감소 없음으로 표시하고 미분�
   ;(api.previewPeak as ReturnType<typeof vi.fn>).mockResolvedValue({ reduction_db: -0.02 })
   await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
   let tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
-  expect(findElement(tree, (item) => item.props.children === '내보내면 음량 감소 없음 (키 0 기준)')).toBeDefined()
+  expect(findElement(tree, (item) => item.props.children === '내보내면 음량 감소 없음 (원키 기준)')).toBeDefined()
   currentSong = { ...song, status: { ...song.status, separation: 'none' } }; harness!.rerender(); await flush()
   tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
   expect(findElement(tree, (item) => item.props.children === '내보내기 음량 계산 중')).toBeUndefined()
@@ -474,7 +472,7 @@ it('가이드 슬라이더의 종료 이벤트가 없어도 디바운스 저장�
 
 it('키 미리듣기는 키별 감소를 적용하고 키 0 마스터를 거치지 않는다', async () => {
   await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
-  mixer.setKey(2); await flush(); await mixer.hearKey(); await flush()
+  await mixer.hearKey({ key: 2, gender: null }); await flush()
   const context = FakeContext.all[0]
   expect(context.gains[0].gain.value).toBeCloseTo(10 ** (-3 / 20))
   const previewGain = context.gains.at(-1)!
@@ -638,8 +636,7 @@ describe('탐색 바 끌기', () => {
   })
   it('키 미리듣기 중 끌면 미리듣기를 끝내고 놓아도 다시 재생하지 않는다', async () => {
     await ready()
-    mixer.setKey(2); await flush()
-    await mixer.hearKey(); await flush()
+    await mixer.hearKey({ key: 2, gender: null }); await flush()
     expect(mixer.preview).toBe('playing'); expect(latestPlaying).toBe(true)
     mixer.beginScrub(); await flush()
     expect(mixer.preview).toBe('idle'); expect(latestPlaying).toBe(false)
@@ -737,14 +734,28 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     expect(bodies()).toEqual([{ export_defaults: { guide: true } }, { export_defaults: { guide: false } }])
   })
 
-  it('키와 남녀 전환은 믹서 키로 저장하고(목록 병합은 서버) 범위를 넘으면 저장하지 않는다', async () => {
+  it('만든 키로 바뀐 뒤에만 그 키와 남녀 전환을 믹서 키로 저장하고(목록 병합은 서버) 범위를 넘으면 바꾸지 않는다', async () => {
     await ready()
-    mixer.setKey((value) => value + 3); await flush(); await flush()
-    mixer.setGender('m2f'); await flush(); await flush()
+    mixer.makeKey({ key: 3, gender: null }); await flush()
+    for (let i = 0; i < 8 && mixer.playKey !== 3; i += 1) await flush()
+    mixer.makeKey({ key: 3, gender: 'm2f' })
+    for (let i = 0; i < 8 && mixer.playKey !== 8; i += 1) await flush()
+    await flush()
     expect(bodies()).toEqual([{ mixer_key: { key: 3, gender: null } }, { mixer_key: { key: 3, gender: 'm2f' } }])
-    mixer.setKey(10); await flush(); await flush()
-    expect(mixer.key).toBe(10)
-    expect(bodies()).toHaveLength(2)
+    mixer.makeKey({ key: 10, gender: 'm2f' }); await flush(); await flush()
+    expect(mixer.keyLoading).toBeNull(); expect(mixer.playKey).toBe(8)
+    expect(mixer.key).toBe(3); expect(bodies()).toHaveLength(2)
+  })
+
+  it('재생 키와 반음 합이 같은 조합은 다시 만들지 않고 저장만 바꾼다', async () => {
+    await ready()
+    mixer.makeKey({ key: 5, gender: null })
+    for (let i = 0; i < 8 && mixer.playKey !== 5; i += 1) await flush()
+    const calls = (api.mixerTrack as ReturnType<typeof vi.fn>).mock.calls.length
+    mixer.makeKey({ key: 0, gender: 'm2f' }); await flush(); await flush()
+    expect(mixer.playKey).toBe(5); expect(mixer.keyLoading).toBeNull()
+    expect((api.mixerTrack as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(calls)
+    expect(bodies().at(-1)).toEqual({ mixer_key: { key: 0, gender: 'm2f' } })
   })
 
   it('저장된 가이드 켜기·키로 시작하고 편집기를 다시 열어도 저장된 값으로 돌아온다', async () => {
@@ -769,9 +780,11 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     }))
     onSaved = (value) => { currentSong = value; harness!.rerender() }
     await ready()
-    mixer.setKey(1); await flush()
+    mixer.makeKey({ key: 1, gender: null })
+    for (let i = 0; i < 8 && mixer.playKey !== 1; i += 1) await flush()
     mixer.setTrack('guide', { db: -3 }); await flush(); mixer.commitGuide(-3); await flush()
-    mixer.setKey(2); await flush()
+    mixer.makeKey({ key: 2, gender: null })
+    for (let i = 0; i < 8 && mixer.playKey !== 2; i += 1) await flush()
     held.shift()!(); for (let i = 0; i < 4; i += 1) await flush()
     held.shift()!(); for (let i = 0; i < 4; i += 1) await flush()
     expect(currentSong.export_defaults?.variants?.[0]?.key).toBe(1)
@@ -790,7 +803,9 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     await ready()
     await mixer.toggleGuide(); await flush(); await flush()
     expect(mixer.errors.mixerSave).toBeTruthy()
-    mixer.setKey(1); await flush(); await flush()
+    mixer.makeKey({ key: 1, gender: null })
+    for (let i = 0; i < 8 && mixer.playKey !== 1; i += 1) await flush()
+    await flush()
     expect(mixer.errors.mixerSave).toBeTruthy()
     mixer.setTrack('guide', { db: -3 }); await flush(); mixer.commitGuide(-3); await flush(); await flush()
     expect(mixer.errors.mixerSave).toBeTruthy()
@@ -806,12 +821,16 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     await ready()
     const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
     const find = (label: string) => findElement(render(), (item) => item.props['aria-label'] === label)!
+    const toggle = (label: string) => findElement(render(), (item) => item.props.label === label)!
     expect(find('가이드 음량').props.disabled).toBe(true)
-    expect(find('가이드 뮤트').props.disabled).toBe(true)
+    expect(toggle('가이드 뮤트').props.disabled).toBe(true)
+    expect(toggle('가이드 솔로').props.disabled).toBe(true)
     expect(find('가이드').props.checked).toBe(false)
     expect(JSON.stringify(render())).not.toContain('분리 모델과 따로 켜요')
     await mixer.toggleGuide(); await flush(); await flush()
     expect(find('가이드 음량').props.disabled).toBe(false)
+    expect(toggle('가이드 뮤트').props.disabled).toBe(false)
+    expect(toggle('가이드 솔로').props.disabled).toBe(false)
     expect(find('가이드').props.checked).toBe(true)
     expect(JSON.stringify(render())).not.toContain('분리 모델과 따로 켜요')
   })
@@ -828,24 +847,22 @@ describe('편집기 안 키 변환', () => {
     ;(api as unknown as { playbackKeys: typeof keys }).playbackKeys = keys
     await ready()
     const track = api.mixerTrack as ReturnType<typeof vi.fn>
-    mixer.setKey(2); await flush()
     expect(mixer.playKey).toBe(0)
     keys.mockResolvedValue({ semitones: [0, 2] })
     const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100 })
-    const apply = findElement(render(), (item) => item.props.children === '곡 전체 이 키로')!
-    expect(apply.props['aria-label']).toBeUndefined()
-    const applied = mixer.applyKey(2); await flush()
+    mixer.makeKey({ key: 2, gender: null }); await flush()
     expect(mixer.keyLoading).toBe(2)
     expect(findElement(render(), (item) => item.props['aria-label'] === '가이드')!.props.disabled).toBe(true)
     expect(findElement(render(), (item) => item.type === Spinner)).toBeDefined()
-    await applied; await flush()
+    for (let i = 0; i < 8 && mixer.playKey !== 2; i += 1) await flush()
+    await flush()
     expect(findElement(render(), (item) => item.props['aria-label'] === '가이드')!.props.disabled).toBe(false)
     expect(track.mock.calls.slice(-2).map((call: unknown[]) => [call[1], call[4]])).toEqual([['mr', 2], ['vocals', 2]])
     expect(mixer.playKey).toBe(2); expect(mixer.keyLoading).toBeNull()
     expect(mixer.readyKeys).toContain(2); expect(keys.mock.calls.length).toBeGreaterThan(1)
     await vi.advanceTimersByTimeAsync(300); await flush()
     expect((api.previewPeak as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[5]).toBe(2)
-    await mixer.hearKey()
+    await mixer.hearKey({ key: 2, gender: null })
     expect(api.previewKey).not.toHaveBeenCalled()
   })
   it('가이드가 켜져 있으면 가이드도 같은 키로 함께 바꾼다', async () => {
@@ -853,7 +870,8 @@ describe('편집기 안 키 변환', () => {
     await ready()
     await mixer.toggleGuide(); await flush()
     const track = api.mixerTrack as ReturnType<typeof vi.fn>
-    await mixer.applyKey(-3); await flush()
+    mixer.makeKey({ key: -3, gender: null })
+    for (let i = 0; i < 8 && mixer.playKey !== -3; i += 1) await flush()
     expect(track.mock.calls.slice(-3).map((call: unknown[]) => [call[1], call[4]])).toEqual([['mr', -3], ['vocals', -3], ['guide', -3]])
     await flush()
     expect(track.mock.calls.filter((call: unknown[]) => call[1] === 'guide')).toHaveLength(2)
@@ -876,13 +894,33 @@ describe('편집기 안 키 변환', () => {
     await ready()
     await vi.advanceTimersByTimeAsync(300); await flush()
     expect(mixer.reduction).not.toBeNull()
-    await mixer.hearKey(); await flush()
+    await mixer.hearKey({ key: 4, gender: null }); await flush()
     expect(mixer.preview).not.toBe('idle')
     release({ semitones: [0, 2] }); await flush(); await flush()
     expect(mixer.readyKeys).toEqual([0, 2]); expect(mixer.playKey).toBe(0)
     mixer.stopPreview()
     for (let i = 0; i < 6 && mixer.playKey !== 2; i += 1) await flush()
     expect(mixer.playKey).toBe(2)
+  })
+  it('열 때 저장된 키를 불러오는 동안 첫 번째 키가 다른 곳에서 바뀌면 옛 키로 되돌려 저장하지 않는다', async () => {
+    currentSong = { ...song, export_defaults: { ...song.export_defaults, variants: [{ key: 2, gender: null }] } }
+    ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [0, 2] })
+    const track = api.mixerTrack as ReturnType<typeof vi.fn>
+    const base = track.getMockImplementation() as (id: string, name: string) => Promise<unknown>
+    let release: () => void = () => undefined
+    track.mockImplementation(async (id: string, name: string, _method: string, _signal: AbortSignal, semitones: number) => {
+      if (name === 'vocals' && semitones === 2) await new Promise<void>((resolve) => { release = resolve })
+      return base(id, name)
+    })
+    await ready()
+    for (let i = 0; i < 6 && mixer.keyLoading !== 2; i += 1) await flush()
+    expect(mixer.keyLoading).toBe(2)
+    currentSong = { ...currentSong, export_defaults: { ...currentSong.export_defaults, variants: [{ key: 4, gender: null }] } }
+    harness!.rerender(); await flush()
+    release()
+    for (let i = 0; i < 6 && mixer.playKey !== 2; i += 1) await flush()
+    expect(mixer.playKey).toBe(2); expect(mixer.key).toBe(4)
+    expect(api.updateSong).not.toHaveBeenCalled()
   })
   it('키를 바꾸는 중 다른 키를 고르면 앞 키의 늦은 결과는 버리고 마지막 키만 쓴다', async () => {
     ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [] })
@@ -894,9 +932,9 @@ describe('편집기 안 키 변환', () => {
       if (name === 'vocals' && (semitones === 1 || semitones === 2)) await new Promise<void>((resolve) => held.set(semitones, resolve))
       return base(id, name)
     })
-    mixer.applyKey(1); for (let i = 0; i < 6 && !held.has(1); i += 1) await flush()
+    mixer.makeKey({ key: 1, gender: null }); for (let i = 0; i < 6 && !held.has(1); i += 1) await flush()
     expect(mixer.keyLoading).toBe(1)
-    mixer.applyKey(2)
+    mixer.makeKey({ key: 2, gender: null })
     held.get(1)!()
     for (let i = 0; i < 10; i += 1) await Promise.resolve()
     for (let i = 0; i < 6 && !held.has(2); i += 1) await flush()
@@ -909,7 +947,7 @@ describe('편집기 안 키 변환', () => {
     ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [] })
     await ready()
     ;(api.mixerTrack as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('shift'))
-    mixer.applyKey(1); for (let i = 0; i < 6 && !mixer.errors.key; i += 1) await flush()
+    mixer.makeKey({ key: 1, gender: null }); for (let i = 0; i < 6 && !mixer.errors.key; i += 1) await flush()
     expect(mixer.playKey).toBe(0); expect(mixer.errors.key).toBeTruthy()
     mixer.retry('key'); for (let i = 0; i < 6 && mixer.playKey !== 1; i += 1) await flush()
     expect(mixer.playKey).toBe(1); expect(mixer.errors.key).toBeNull()

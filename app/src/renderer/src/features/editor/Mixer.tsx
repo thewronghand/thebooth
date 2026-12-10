@@ -1,14 +1,19 @@
-import { Switch } from '@thewrong/ui'
+import { Button, Slider, Switch, Tooltip } from '@thewrong/ui'
+import type { ReactNode } from 'react'
 import { Spinner } from '@/components/Spinner'
 import { MR_METHODS, totalSemitones } from '@/features/songs/songLogic'
-import type { Gender, Song } from '@/lib/api'
+import type { Song } from '@/lib/api'
+import { keyName, keyProgress, playableKeys } from './keyLogic'
+import { KeySwitcher } from './KeySwitcher'
 import type { TrackName } from './mixerEngine'
 import type { MixerErrorKind, useMixer } from './useMixer'
 
 interface Props { mixer: ReturnType<typeof useMixer>['mixer']; song: Song; compact: boolean; position: number; duration: number }
 const names: Record<TrackName, string> = { mr: 'MR', vocals: '보컬', guide: '가이드' }
-const buttonClass = 'rounded border border-slate-300 bg-white px-1 py-0.5 text-xs disabled:opacity-40 aria-pressed:bg-blue-100'
-const signed = (value: number) => value > 0 ? `+${value}` : `${value}`
+
+function BarToggle({ label, tip, pressed, disabled, onClick, children }: { label: string; tip: string; pressed: boolean; disabled: boolean; onClick: () => void; children: ReactNode }) {
+  return <Tooltip content={tip}><span className="inline-flex"><Button type="button" size="mini" variant={pressed ? 'primary' : 'secondary'} appearance={pressed ? 'filled' : 'outlined'} aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</Button></span></Tooltip>
+}
 
 export function Mixer({ mixer, song, compact, position, duration }: Props) {
   const total = totalSemitones({ key: mixer.key, gender: mixer.gender })
@@ -16,47 +21,32 @@ export function Mixer({ mixer, song, compact, position, duration }: Props) {
   const previewing = mixer.preview !== 'idle'
   const atEnd = duration > 0 && position >= duration
   const keyBusy = mixer.keyLoading !== null
-  const keyOutOfRange = Math.abs(total) > 12
   return <section aria-label="믹서" className="shrink-0 border-y border-slate-200 bg-slate-50 px-2 py-1 text-xs">
-    <fieldset disabled={!song.source} className={`flex min-w-0 items-center gap-1 ${compact ? 'flex-nowrap' : 'flex-wrap'}`}>
+    <fieldset disabled={!song.source} className={`flex min-w-0 items-center gap-y-1 ${compact ? 'flex-nowrap gap-x-1' : 'flex-wrap gap-x-4'}`}>
       {(['mr', 'vocals', 'guide'] as const).map((name) => {
         const track = mixer.controls[name]; const label = names[name]
         const off = name === 'guide' && !track.enabled
         return <div key={name} className="flex min-w-0 items-center gap-1">
-          {name === 'guide' ? <span title={noNotes ? '가이드에 사용할 음표가 없습니다.' : track.enabled ? '가이드 끄기' : '가이드 켜기'}><Switch size="small" aria-label="가이드" checked={track.enabled} disabled={noNotes || mixer.load !== 'ready' || mixer.guideLoading || previewing || keyBusy} onCheckedChange={() => void mixer.toggleGuide()} label={compact ? '가이드' : `가이드 ${track.enabled ? '켜짐' : '꺼짐'}`} className="gap-1 font-semibold [&_[data-switch-label]]:text-xs" /></span> : <span className="font-semibold">{label}</span>}
-          <input className={`${compact ? 'w-12' : 'w-20'} min-w-0 disabled:opacity-40`} aria-label={`${label} 음량`} aria-valuetext={`${track.db} dB`} type="range" min={-30} max={6} step={0.5} value={track.db} disabled={off || mixer.load !== 'ready' || previewing} onChange={(event) => mixer.setTrack(name, { db: event.currentTarget.valueAsNumber })} onPointerUp={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} onKeyUp={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} onBlur={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} />
-          {!compact && <output className={`w-12 ${off ? 'text-slate-400' : ''}`}>{track.db} dB</output>}
-          <button type="button" className={buttonClass} aria-label={`${label} 뮤트`} aria-pressed={track.muted} disabled={off || mixer.load !== 'ready' || previewing} onClick={() => mixer.setTrack(name, { muted: !track.muted })}>M</button>
-          <button type="button" className={buttonClass} aria-label={`${label} 솔로`} aria-pressed={track.solo} disabled={off || mixer.load !== 'ready' || previewing} onClick={() => mixer.setTrack(name, { solo: !track.solo })}>S</button>
+          {name === 'guide' ? <Tooltip content={noNotes ? '가이드에 사용할 음표가 없습니다.' : track.enabled ? '가이드 끄기' : '가이드 켜기'}><span className="inline-flex"><Switch size="small" aria-label="가이드" checked={track.enabled} disabled={noNotes || mixer.load !== 'ready' || mixer.guideLoading || previewing || keyBusy} onCheckedChange={() => void mixer.toggleGuide()} label={compact ? '가이드' : `가이드 ${track.enabled ? '켜짐' : '꺼짐'}`} className="gap-1 font-semibold [&_[data-switch-label]]:text-xs" /></span></Tooltip> : <span className="font-semibold">{label}</span>}
+          <Slider className={compact ? 'w-12' : 'w-24'} aria-label={`${label} 음량`} min={-30} max={6} step={0.5} value={track.db} formatValue={(value) => `${value} dB`} disabled={off || mixer.load !== 'ready' || previewing} onValueChange={(db) => mixer.setTrack(name, { db })} onPointerUp={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} onKeyUp={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} onBlur={(event) => { if (name === 'guide') mixer.commitGuide(event.currentTarget.valueAsNumber) }} />
+          {!compact && <output className={`w-10 ${off ? 'text-slate-400' : ''}`}>{track.db} dB</output>}
+          <BarToggle label={`${label} 뮤트`} tip="뮤트: 이 소리를 끕니다." pressed={track.muted} disabled={off || mixer.load !== 'ready' || previewing} onClick={() => mixer.setTrack(name, { muted: !track.muted })}>M</BarToggle>
+          <BarToggle label={`${label} 솔로`} tip="솔로: 솔로를 켠 소리만 들려줍니다." pressed={track.solo} disabled={off || mixer.load !== 'ready' || previewing} onClick={() => mixer.setTrack(name, { solo: !track.solo })}>S</BarToggle>
         </div>
       })}
-      <div className="flex items-center gap-1 whitespace-nowrap" title="키와 남녀 전환은 내보내기 첫 번째 키로 저장돼요(최종 −12~+12반음일 때). '곡 전체 이 키로'를 누르면 편집기 재생이 그 키로 바뀌고, 만든 결과는 내보내기에서 다시 써요.">
-        <button type="button" className={buttonClass} aria-label="원곡 A/B" title="원곡과 믹스 전환" aria-pressed={mixer.mode === 'original'} onClick={() => void mixer.selectMode(mixer.mode === 'original' ? 'mix' : 'original')} disabled={mixer.mode === 'original' && (mixer.load !== 'ready' || mixer.reduction === null)}>{mixer.mode === 'original' ? '원곡' : '믹스'} A/B</button>
-        <button type="button" className={buttonClass} aria-label="키 한 반음 낮추기" disabled={previewing || mixer.key <= -12} onClick={() => mixer.setKey((value) => value - 1)}>−</button>
-        <output aria-label="미리듣기 키">{mixer.key > 0 ? `+${mixer.key}` : mixer.key}</output>
-        <button type="button" className={buttonClass} aria-label="키 한 반음 높이기" disabled={previewing || mixer.key >= 12} onClick={() => mixer.setKey((value) => value + 1)}>+</button>
-        <select aria-label="미리듣기 남녀 전환" disabled={previewing} className="min-w-0 rounded border border-slate-300 bg-white" value={mixer.gender ?? 'none'} onChange={(event) => mixer.setGender(event.currentTarget.value === 'none' ? null : event.currentTarget.value as Gender)}><option value="none">전환 없음</option><option value="m2f">남→여 +5</option><option value="f2m">여→남 −5</option></select>
-        {mixer.preview === 'idle' ? <button type="button" className={buttonClass} aria-label="이 키로 20초 듣기" disabled={mixer.load !== 'ready' || mixer.reduction === null || atEnd || total === mixer.playKey || keyOutOfRange || keyBusy} onClick={() => void mixer.hearKey()}>{compact ? '20초 듣기' : '이 키로 20초 듣기'}</button> : <button type="button" className={buttonClass} onClick={mixer.stopPreview}>멈춤</button>}
-        {keyBusy ? <button type="button" className={buttonClass} onClick={mixer.cancelKey}>키 바꾸기 취소</button> : total !== mixer.playKey && <button type="button" className={`${buttonClass} font-semibold`} title="편집기 재생 전체를 이 키로 바꿔요. 처음 만드는 키는 시간이 걸려요." disabled={mixer.load !== 'ready' || previewing || keyOutOfRange || mixer.guideLoading} onClick={() => void mixer.applyKey(total)}>{compact ? '전체 적용' : '곡 전체 이 키로'}</button>}
+      <div className="flex items-center gap-1 whitespace-nowrap">
+        <BarToggle label="원곡 A/B" tip="원곡과 믹스를 번갈아 듣습니다." pressed={mixer.mode === 'original'} disabled={mixer.mode === 'original' && (mixer.load !== 'ready' || mixer.reduction === null)} onClick={() => void mixer.selectMode(mixer.mode === 'original' ? 'mix' : 'original')}>{mixer.mode === 'original' ? '원곡' : '믹스'} A/B</BarToggle>
+        <KeySwitcher mixer={mixer} atEnd={atEnd} />
       </div>
-      {mixer.load === 'ready' && <div role="group" aria-label="만든 키" className="flex items-center gap-1 whitespace-nowrap">
-        <span className="text-slate-600">재생 키 <strong>{signed(mixer.playKey)}</strong></span>
-        {mixer.readyKeys.filter((value) => value !== mixer.playKey).length > 0 && <span className="text-slate-500">· 만든 키</span>}
-        {mixer.readyKeys.filter((value) => value !== mixer.playKey).map((value) => <button key={value} type="button" className={buttonClass} aria-label={`만든 키 ${signed(value)}로 바꿔 듣기`} disabled={keyBusy || previewing || mixer.guideLoading} onClick={() => mixer.chooseReadyKey(value)}>{signed(value)}</button>)}
-      </div>}
     </fieldset>
     <div className="flex flex-wrap gap-x-3 text-slate-600" role="status">
-      <span title={MR_METHODS[mixer.method].hint}>MR: {MR_METHODS[mixer.method].label}</span>
-      {(song.status.separation === 'ready' || mixer.load === 'ready') && <span>{mixer.reduction === null ? mixer.errors.peak ? '내보내기 음량 계산 실패' : '내보내기 음량 계산 중' : Number(mixer.reduction.toFixed(1)) === 0 ? `내보내면 음량 감소 없음 (키 ${signed(mixer.playKey)} 기준)` : `내보내면 전체 ${mixer.reduction.toFixed(1)} dB (키 ${signed(mixer.playKey)} 기준)`}</span>}
+      <Tooltip content={MR_METHODS[mixer.method].hint}><span>MR: {MR_METHODS[mixer.method].label}</span></Tooltip>
+      {(song.status.separation === 'ready' || mixer.load === 'ready') && <span>{mixer.reduction === null ? mixer.errors.peak ? '내보내기 음량 계산 실패' : '내보내기 음량 계산 중' : Number(mixer.reduction.toFixed(1)) === 0 ? `내보내면 음량 감소 없음 (${keyName(mixer.playKey)} 기준)` : `내보내면 전체 ${mixer.reduction.toFixed(1)} dB (${keyName(mixer.playKey)} 기준)`}</span>}
       {(mixer.load === '1/2' || mixer.load === '2/2') && <span>믹서 준비 중 {mixer.load}</span>}
       {mixer.guideLoading && <span>가이드를 불러오는 중</span>}
-      {mixer.preview === 'loading' && <span>키 미리듣기를 만드는 중</span>}
-      {keyBusy && <span className="inline-flex items-center gap-1" aria-live="polite"><Spinner />키 {signed(mixer.keyLoading ?? 0)}로 곡 전체를 만드는 중(처음 만드는 키는 시간이 걸려요)</span>}
-      {!keyBusy && total !== mixer.playKey && !keyOutOfRange && mixer.load === 'ready' && <span>고른 키 {signed(total)} · 재생은 {signed(mixer.playKey)}</span>}
-      {mixer.preview === 'playing' && <span>키 {total > 0 ? '+' : ''}{total} 미리듣기 중</span>}
-      {Math.abs(total) > 12 && <span>최종 키는 −12~+12반음이어야 합니다.</span>}
-      {atEnd && total !== 0 && <span>곡 끝에서는 재생 위치를 옮긴 뒤 미리 들어 주세요.</span>}
-      {(Object.entries(mixer.errors) as [MixerErrorKind, string | null][]).filter(([, message]) => message !== null).map(([kind, message]) => <span key={kind} role="alert" className="text-rose-700">{message} <button type="button" className="underline" onClick={() => mixer.retry(kind)}>다시 시도</button></span>)}
+      {keyBusy && <span className="inline-flex items-center gap-1" aria-live="polite"><Spinner />{keyProgress(mixer.keyLoading ?? 0, playableKeys(mixer))} <Button type="button" appearance="link" onClick={mixer.cancelKey}>취소</Button></span>}
+      {!keyBusy && total !== mixer.playKey && mixer.load === 'ready' && <span>내보내기 첫 번째 키 {keyName(total)} · 재생 키 {keyName(mixer.playKey)}</span>}
+      {(Object.entries(mixer.errors) as [MixerErrorKind, string | null][]).filter(([, message]) => message !== null).map(([kind, message]) => <span key={kind} role="alert" className="text-rose-700">{message} <Button type="button" appearance="link" color="inherit" onClick={() => mixer.retry(kind)}>다시 시도</Button></span>)}
     </div>
   </section>
 }

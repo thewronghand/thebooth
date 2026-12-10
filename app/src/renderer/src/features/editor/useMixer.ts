@@ -39,6 +39,8 @@ function createFailureStore(): FailureStore {
 }
 
 type MixerPatch = { guide?: boolean; mixer_key?: Variant }
+type KeyJob = { total: number; keep: Variant | null }
+const ORIGINAL_KEY: Variant = { key: 0, gender: null }
 
 export function useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block, onSaved }: Props) {
   const audio = useRef<HTMLAudioElement>(null)
@@ -79,10 +81,10 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const [preview, setPreview] = useState<'idle' | 'loading' | 'playing'>('idle')
   const [playKey, setPlayKey] = useState(0)
   const playKeyRef = useRef(0)
-  const [keyJob, setKeyJob] = useState<{ total: number } | null>(null)
+  const [keyJob, setKeyJob] = useState<KeyJob | null>(null)
   const keyLoading = keyJob?.total ?? null
   const keyRequest = useRef<AbortController | null>(null)
-  const [lastKeyRequest, setLastKeyRequest] = useState(0)
+  const [lastKeyJob, setLastKeyJob] = useState<KeyJob | null>(null)
   const [readyKeys, setReadyKeys] = useState<number[]>([])
   const [keysAttempt, setKeysAttempt] = useState(0)
   const [autoKeySession, setAutoKeySession] = useState<object | null>(null)
@@ -91,7 +93,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const guideRevision = song.guide_playback_revision !== undefined ? song.guide_playback_revision : song.status.notes === 'ready' && song.note_count !== 0 ? JSON.stringify(song.results?.notes ?? null) : null
   const [readyRevision, setReadyRevision] = useState<string | null>(() => song.status.separation === 'ready' ? revision : null)
   const [readyGuideRevision, setReadyGuideRevision] = useState<string | null>(() => guideRevision)
-  const latest = useLatestRef({ position, onSaved, controls, readyGuideRevision })
+  const latest = useLatestRef({ position, onSaved, controls, readyGuideRevision, keepKey })
   const clock = useRef<PlaybackClock>({ get currentTime() {
     if (modeRef.current === 'original') return audio.current?.currentTime ?? latest.current.position
     return engine.current?.currentTime ?? latest.current.position
@@ -201,12 +203,13 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       .then((result) => { if (!signal.aborted) setReadyKeys(result.semitones.filter((value) => Number.isInteger(value))) })
       .catch(() => { if (!signal.aborted) setReadyKeys([]) })
   }, [api, song.id, method, visible, load, readyRevision, keysAttempt])
-  const savedTotal = totalSemitones({ key: song.export_defaults?.variants?.[0]?.key ?? 0, gender: song.export_defaults?.variants?.[0]?.gender ?? null })
+  const savedTotal = totalSemitones(song.export_defaults?.variants?.[0] ?? ORIGINAL_KEY)
   const canApplyKey = (total: number) => load === 'ready' && Number.isInteger(total) && Math.abs(total) <= 12 && preview === 'idle' && !guideLoading
   if (autoKeySession !== loadSession && load === 'ready' && savedTotal !== 0 && readyKeys.includes(savedTotal) && canApplyKey(savedTotal)) {
-    setAutoKeySession(loadSession); setLastKeyRequest(savedTotal)
+    const job: KeyJob = { total: savedTotal, keep: null }
+    setAutoKeySession(loadSession); setLastKeyJob(job)
     if (savedTotal === playKey) setKeyJob(null)
-    else { setKeyJob({ total: savedTotal }); setError('key', null) }
+    else { setKeyJob(job); setError('key', null) }
   }
   useAbortableEffect((signal) => {
     const current = engine.current
@@ -223,6 +226,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
         if (!withGuide) current.removeTrack('guide')
         setLoadedGuideKey(withGuide ? `${guideRevisionNow}@${total}` : null)
         playKeyRef.current = total; setPlayKey(total)
+        if (keyJob.keep) latest.current.keepKey(keyJob.keep)
         setReadyKeys((old) => old.includes(total) ? old : [...old, total].sort((a, b) => a - b))
         setKeysAttempt((value) => value + 1)
       })
@@ -304,18 +308,10 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       }
     })
   }
-  function saveKey(next: { key: number; gender: Gender }): void {
-    if (Math.abs(totalSemitones(next)) > 12) return
+  function keepKey(next: Variant): void {
+    if (next.key === key && next.gender === gender) return
+    setKeyState(next.key); setGenderState(next.gender)
     saveMixer({ mixer_key: { key: next.key, gender: next.gender } })
-  }
-  function setKey(update: number | ((value: number) => number)): void {
-    const next = typeof update === 'function' ? update(key) : update
-    if (next === key) return
-    setKeyState(next); saveKey({ key: next, gender })
-  }
-  function setGender(next: Gender): void {
-    if (next === gender) return
-    setGenderState(next); saveKey({ key, gender: next })
   }
 
   function setTrack(name: TrackName, patch: Partial<TrackControls>): void {
@@ -461,8 +457,8 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     setPosition(time)
     if (wasPlaying) await start(time, repeating && block && loopEnd !== undefined ? [block.show, loopEnd] : null)
   }
-  async function hearKey(): Promise<void> {
-    const current = engine.current; const total = totalSemitones({ key, gender })
+  async function hearKey(variant: Variant): Promise<void> {
+    const current = engine.current; const total = totalSemitones(variant)
     if (!current || load !== 'ready' || reduction === null || total === playKey || Math.abs(total) > 12 || preview !== 'idle' || keyLoading !== null) return
     const time = pause()
     if (time >= current.duration) { setError('preview', '곡 끝에서는 재생 위치를 옮긴 뒤 미리 들어 주세요.'); return }
@@ -473,28 +469,28 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
       await activation
       const anySolo = Object.values(controls).some((track) => track.enabled && track.solo)
       const guideAudible = controls.guide.enabled && !controls.guide.muted && (!anySolo || controls.guide.solo)
-      const data = await current.loadPreview(api, song.id, { semitones: key, gender, start: time, duration: 20, mr_method: method, guide: guideAudible, peak_guide: controls.guide.enabled, guide_db: controls.guide.db }, abort.signal)
+      const data = await current.loadPreview(api, song.id, { semitones: variant.key, gender: variant.gender, start: time, duration: 20, mr_method: method, guide: guideAudible, peak_guide: controls.guide.enabled, guide_db: controls.guide.db }, abort.signal)
       if (abort.signal.aborted || engine.current !== current) return
       await current.playPreview(data, time)
       if (!abort.signal.aborted && current.playing) { playingRef.current = true; setPosition(time); setPreview('playing'); setPlaying(true) }
     } catch (reason) { if (!abort.signal.aborted) { setPreview('idle'); setError('preview', errorMessage(reason, '키 미리듣기를 만들지 못했습니다.')) } }
     finally { if (previewRequest.current === abort) previewRequest.current = null }
   }
-  function applyKey(total: number): void {
-    setLastKeyRequest(total)
-    if (!engine.current || !canApplyKey(total)) return
+  function requestKey(job: KeyJob): void {
+    setLastKeyJob(job)
+    if (!engine.current || !canApplyKey(job.total)) return
     keyRequest.current?.abort(); keyRequest.current = null
-    if (total === playKeyRef.current) { setKeyJob(null); return }
-    setKeyJob({ total }); setError('key', null)
+    setError('key', null)
+    if (job.total === playKeyRef.current) { setKeyJob(null); if (job.keep) keepKey(job.keep); return }
+    setKeyJob(job)
   }
+  function makeKey(variant: Variant): void { requestKey({ total: totalSemitones(variant), keep: { key: variant.key, gender: variant.gender } }) }
   function cancelKey(): void { keyRequest.current?.abort(); keyRequest.current = null; setKeyJob(null) }
   function chooseReadyKey(total: number): void {
-    if (Math.abs(total) > 12) return
+    if (total === 0) { makeKey(ORIGINAL_KEY); return }
     const shift = gender === 'm2f' ? 5 : gender === 'f2m' ? -5 : 0
     const nextGender = Math.abs(total - shift) <= 12 ? gender : null
-    const nextKey = total - (nextGender === null ? 0 : shift)
-    if (nextKey !== key || nextGender !== gender) { setKeyState(nextKey); setGenderState(nextGender); saveKey({ key: nextKey, gender: nextGender }) }
-    applyKey(total)
+    makeKey({ key: total - (nextGender === null ? 0 : shift), gender: nextGender })
   }
   function stopPreview(): void { const at = pause(); engine.current?.seek(at); setPreview('idle'); setRepeating(false) }
   function audioPlay(): void { if (modeRef.current === 'original') { playingRef.current = true; setPlaying(true) } }
@@ -516,7 +512,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   }
   function retry(kind: MixerErrorKind): void {
     if (kind === 'load') setLoadAttempt((value) => value + 1)
-    else if (kind === 'key') applyKey(lastKeyRequest)
+    else if (kind === 'key') { if (lastKeyJob) requestKey(lastKeyJob) }
     else if (kind === 'peak') setPeakAttempt((value) => value + 1)
     else if (kind === 'guide') { if (controls.guide.enabled) setGuideAttempt((value) => value + 1); else void toggleGuide() }
     else if (kind === 'save') commitGuide(controls.guide.db)
@@ -524,6 +520,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     else setError(kind, null)
   }
   return { audio, clock, mixer: { mode, controls, load, guideLoading, guideSaving, reduction, errors, key, gender, preview, method, playKey, keyLoading, readyKeys,
-    setTrack, commitGuide, toggleGuide, playAll, repeat, seek, beginScrub, scrubTo, endScrub, selectMode, hearKey, stopPreview, setKey, setGender, applyKey, cancelKey, chooseReadyKey,
+    setTrack, commitGuide, toggleGuide, playAll, repeat, seek, beginScrub, scrubTo, endScrub, selectMode, hearKey, stopPreview, makeKey, cancelKey, chooseReadyKey,
     retry, pause, audioPlay, audioPause, audioEnd, audioTime } }
 }
