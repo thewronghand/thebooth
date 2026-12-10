@@ -245,6 +245,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const controlsRef = useRef<HTMLDivElement>(null)
   const mixerRef = useRef<HTMLDivElement>(null)
   const timelineRef = useRef<HTMLDivElement>(null)
+  const monitorCell = useRef<HTMLDivElement>(null)
   const proxyAttempted = useRef(false)
   const workCycle = song.job && song.job.kind !== 'proxy' ? song.job.job_id : song.last_job?.id ?? ''
   const proxyCycle = useRef(workCycle)
@@ -337,12 +338,16 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   useAbortableEffect((signal) => {
     const header = headerRef.current; const controls = controlsRef.current; const timeline = timelineRef.current; const mixerElement = mixerRef.current
     if (!header || !controls || !timeline || !mixerElement) return
+    let besideInspector: { width: number; height: number } | null = null
     const measure = () => {
+      const mixerHeight = mixerElement.getBoundingClientRect().height
+      if (monitorCell.current) besideInspector = { width: window.innerWidth, height: mixerHeight }
+      const neededMixer = besideInspector?.width === window.innerWidth ? Math.max(mixerHeight, besideInspector.height) : mixerHeight
       const detail = timeline.querySelector<HTMLElement>('[aria-label="상세 타임라인"]')
       const overhead = timeline.getBoundingClientRect().height - (detail?.getBoundingClientRect().height ?? 0)
-      const other = header.getBoundingClientRect().height + controls.getBoundingClientRect().height + mixerElement.getBoundingClientRect().height + overhead
-      setMonitorFits(window.innerHeight >= other + timelineMin(shortHeight) + MONITOR_RESERVE)
-      setTimelineRoom(timelineMax(window.innerHeight, other, shortHeight))
+      const fixed = header.getBoundingClientRect().height + controls.getBoundingClientRect().height + overhead
+      setMonitorFits(window.innerHeight >= fixed + neededMixer + timelineMin(shortHeight) + MONITOR_RESERVE)
+      setTimelineRoom(timelineMax(window.innerHeight, fixed + mixerHeight, shortHeight))
     }
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
@@ -677,7 +682,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     </header>
     <div className={`relative flex min-h-0 ${monitorOpen ? 'flex-1' : 'shrink-0'}`}>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {monitorOpen && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
+        {monitorOpen && <div ref={monitorCell} className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
           {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={song.job?.kind === 'make'} /> : visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} audio={mixerClock} playing={playing} position={position} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />}
         </div>}
         <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><Button size="small" variant="secondary" appearance="outlined" disabled={!monitorOpen && !monitorFits} onClick={() => { setDrawer(false); setMonitorOverride(!monitorOpen) }}>{monitorOpen ? '모니터 접기' : '모니터 펼치기'}</Button>{!monitorOpen && !monitorFits && <span className="text-xs text-slate-600">공간이 부족해 펼칠 수 없습니다.</span>}<IconAction label={playing && !repeating ? '일시 정지' : '곡 전체 재생'} icon={playing && !repeating ? 'pause' : 'play'} primary keyshortcuts={playing && repeating ? undefined : 'Space'} description={PLAYBACK_KEYS_HINT} disabled={!playable} onClick={() => void mixer.playAll()} /><IconAction label="블록 반복" icon="repeat" pressed={repeating} description={repeating ? '선택한 블록을 반복하는 중입니다. 누르면 멈춥니다.' : '선택한 블록만 계속 반복해서 재생합니다.'} disabled={!block || !playable} onClick={() => void mixer.repeat()} /><span>{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>

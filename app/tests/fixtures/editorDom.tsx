@@ -93,6 +93,18 @@ Object.assign(window, { editorReady: async () => {
   await waitFor(() => window.innerHeight === height)
   await new Promise((resolve) => setTimeout(resolve, 70))
   return Boolean(document.querySelector('[data-testid="editor-monitor-stage"]') && document.querySelector('input[aria-label="줄 시작(첫 글자)"]'))
+}, editorFlips: async (height: number) => {
+  await waitFor(() => window.innerHeight === height)
+  const open = () => Boolean(document.querySelector('[data-testid="editor-monitor-stage"]'))
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  let last = open()
+  let flips = 0
+  const until = performance.now() + 250
+  while (performance.now() < until) {
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    if (open() !== last) { flips += 1; last = !last }
+  }
+  return flips
 }, editorStability: async () => {
   const input = document.querySelector<HTMLInputElement>('input[aria-label="줄 시작(첫 글자)"]')
   const header = document.querySelector<HTMLElement>('header')

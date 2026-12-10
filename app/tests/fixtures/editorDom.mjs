@@ -17,6 +17,11 @@ void app.whenReady().then(async () => {
     if (await window.webContents.executeJavaScript(`window.editorProbe(${height})`)) high = height
     else low = height
   }
+  const flips = []
+  for (let height = 645; height <= 705; height += 12) {
+    window.setContentSize(1100, height)
+    flips.push(await window.webContents.executeJavaScript(`window.editorFlips(${height})`))
+  }
   window.setContentSize(1100, high)
   if (!await window.webContents.executeJavaScript(`window.editorProbe(${high})`)) throw new Error('인스펙터 경계 높이를 찾지 못했습니다.')
   const stability = await window.webContents.executeJavaScript('window.editorStability()')
@@ -56,6 +61,6 @@ void app.whenReady().then(async () => {
   const end = await drag('end', 8)
   window.webContents.debugger.detach()
   const narrow = await window.webContents.executeJavaScript('window.editorNarrowFinish()')
-  console.log(JSON.stringify({ stability, threshold: high, wide, large, compact, heights, narrowLayout, jitter, body, start, end, narrow }))
+  console.log(JSON.stringify({ stability, flips, threshold: high, wide, large, compact, heights, narrowLayout, jitter, body, start, end, narrow }))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })
