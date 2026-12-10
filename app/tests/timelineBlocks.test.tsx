@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ReactNode } from 'react'
 import type { Api, TimingBlock } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
