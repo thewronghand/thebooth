@@ -531,7 +531,7 @@ def generate_with_warnings(
             f"-1,0,0,0,100,100,0,0,1,{3 * factor:g},{2 * factor:g},5,0,0,0,1\n"
         )
     if bar_notes:
-        header += pitch_bars.styles(resolution)
+        header += pitch_bars.styles()
     if countdown is not None and units:
         header += (
             f"Style: COUNTDOWN,{jp_font},{40 * factor:g},"
@@ -543,8 +543,8 @@ def generate_with_warnings(
         "MarginV, Effect, Text\n"
     )
     blocks = _blocks(units, alignment, overrides)
-    events = pitch_bars.events(bar_notes or [], resolution, box=box)
-    floor = coordinate(pitch_bars.BAND_TOP, resolution) if bar_notes else height
+    events = pitch_bars.events(bar_notes or [], resolution)
+    floor = coordinate(pitch_bars.PANEL_TOP, resolution) if bar_notes else height
     countdowns = _countdown_intervals(blocks, countdown) if countdown is not None else {}
     positions = {
         index: count_position

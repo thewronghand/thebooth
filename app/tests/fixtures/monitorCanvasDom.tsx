@@ -16,7 +16,7 @@ if (!rootNode) throw new Error('test root missing')
 const root = createRoot(rootNode)
 let errors = 0
 window.addEventListener('error', () => { errors += 1 })
-const render = (api: Api, aligned: boolean) => root.render(<Monitor api={api} song={{ ...song, status: { ...song.status, alignment: aligned ? 'ready' : 'stale' } }} settings={settings} draft={[]} audio={audio} playing={false} position={0} reloadKey={null} proxyFailed={false} fontCache={fontCache} />)
+const render = (api: Api, aligned: boolean) => root.render(<Monitor api={api} song={{ ...song, status: { ...song.status, alignment: aligned ? 'ready' : 'stale' } }} settings={settings} draft={[]} semitones={0} audio={audio} playing={false} position={0} reloadKey={null} proxyFailed={false} fontCache={fontCache} />)
 const waitFor = async (predicate: () => boolean) => {
   for (let i = 0; i < 250; i += 1) { if (predicate()) return; await new Promise((resolve) => setTimeout(resolve, 20)) }
   throw new Error(`canvas fixture timed out: ${JSON.stringify({ created: state.canvases.length, destroyed: state.destroyed, connected: state.canvases.map((item) => item.isConnected), text: rootNode!.textContent })}`)

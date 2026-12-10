@@ -41,6 +41,7 @@ from thebooth import (
     video_options,
     write_access,
 )
+from thebooth.pitch_bars import transpose
 from thebooth.progress import JobCancelled, NullProgress, Progress
 from thebooth.stems import Stems
 from thebooth.video_options import (
@@ -1375,6 +1376,7 @@ class Library:
         title_card: TitleCard | None = None,
         countdown: Countdown | None = None,
         pitch_bars: bool | None = None,
+        semitones: int = 0,
     ) -> tuple[str, int, list[dict[str, Any]]]:
         with self.lock:
             song = self.read(song_id)
@@ -1407,7 +1409,7 @@ class Library:
                 artist=song.artist,
                 title_card=title_card.seconds if title_card else None,
                 countdown=countdown.min_gap if countdown else None,
-                bar_notes=bar_notes,
+                bar_notes=transpose(bar_notes, semitones) if bar_notes else None,
             )
             return ass, overflow, problems
 
@@ -2378,7 +2380,7 @@ class Library:
                                 else chosen_background != "solid",
                                 box_opacity=options.box_opacity,
                                 overrides=timing_overrides,
-                                bar_notes=bar_notes,
+                                bar_notes=transpose(bar_notes, semitones) if bar_notes else None,
                                 **extras,
                             )
                             reporter.check_cancelled()

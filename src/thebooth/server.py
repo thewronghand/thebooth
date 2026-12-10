@@ -215,6 +215,7 @@ class PreviewSubtitlesRequest(BaseModel):
     title_card: library.TitleCard | None = None
     countdown: library.Countdown | None = None
     pitch_bars: bool | None = None
+    semitones: int = Field(default=0, ge=-12, le=12)
 
 
 class KeyPreviewRequest(library.StrictModel):
@@ -1138,6 +1139,7 @@ def create_app(
                 title_card=body.title_card,
                 countdown=body.countdown,
                 pitch_bars=body.pitch_bars,
+                semitones=body.semitones,
             )
             if any(item["level"] == "error" for item in problems):
                 return JSONResponse(

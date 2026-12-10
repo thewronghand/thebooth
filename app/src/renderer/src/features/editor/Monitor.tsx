@@ -22,6 +22,7 @@ interface Props {
   song: Song
   settings: MonitorSettings
   draft: TimingUpdate[]
+  semitones: number
   audio: RefObject<PlaybackClock | null>
   playing: boolean
   position: number
@@ -39,7 +40,7 @@ export function MonitorPlaceholder({ busy }: { busy: boolean }) {
   </div>
 }
 
-export function Monitor({ api, song, settings, draft, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0 }: Props) {
+export function Monitor({ api, song, settings, draft, semitones, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0 }: Props) {
   const stage = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const renderer = useRef<JASSUB | null>(null)
@@ -55,7 +56,7 @@ export function Monitor({ api, song, settings, draft, audio, playing, position, 
   const [renderError, setRenderError] = useState<string | null>(null)
   const [rendererAttempt, setRendererAttempt] = useState(0)
   const pitchBars = Boolean(settings.pitchBars) && hasNotes(song)
-  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, pitch_bars: pitchBars, draft })
+  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, pitch_bars: pitchBars, semitones: pitchBars ? semitones : 0, draft })
   const aligned = song.has_lyrics && song.status.alignment === 'ready'
   const previewable = aligned || Boolean(settings.titleCard) || pitchBars
   const previewDeps = { api, songId: song.id, title: song.title, artist: song.artist, previewable, aligned, input, reloadKey }
