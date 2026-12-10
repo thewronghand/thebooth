@@ -112,7 +112,7 @@ Object.assign(window, { editorReady: async () => {
   await settle()
   const before = open()
   const extra = document.createElement('div')
-  extra.style.width = '400px'; extra.style.height = '28px'
+  extra.style.width = '200px'; extra.style.height = '16px'
   document.querySelector('[aria-label="믹서"] fieldset')!.append(extra)
   await settle()
   const grown = open()
