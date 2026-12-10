@@ -33,16 +33,17 @@ interface Props {
 }
 
 export function ExportModal({ song, models, busy, visible, error, job, snapshot, variants, onClose, onPrepare, onCancel, onExport, api, playhead, onBeforePreview }: Props) {
-  const [form, setForm] = useState<ExportSettings>(() => ({ ...initialExport(song.export_defaults), file_name: song.title, lyrics: song.has_lyrics && song.status.alignment === 'ready' ? song.export_defaults?.lyrics ?? true : false }))
+  const [savedFolder] = useState(() => song.export_defaults?.output_dir ?? '')
+  const [form, setForm] = useState<ExportSettings>(() => ({ ...initialExport(song.export_defaults), output_dir: song.export_defaults?.output_dir_picked ? savedFolder : '', file_name: song.title, lyrics: song.has_lyrics && song.status.alignment === 'ready' ? song.export_defaults?.lyrics ?? true : false }))
   const [previewStart] = useState(() => initialTasteStart(playhead?.position ?? 0, playhead?.duration ?? 0))
-  const [openedWithoutFolder] = useState(() => !form.output_dir)
+  const [defaultFolder, setDefaultFolder] = useState<string | null>(null)
   useAbortableEffect((signal) => {
-    if (!openedWithoutFolder) return
-    void bridge().getFolderSettings().then((settings) => {
-      const folder = settings.exportFolder
-      if (!signal.aborted && folder) setForm((previous) => previous.output_dir ? previous : { ...previous, output_dir: folder })
-    }).catch((reason: unknown) => console.error('[export] 폴더 설정 읽기 실패', reason))
-  }, [openedWithoutFolder])
+    void bridge().getFolderSettings().then((settings) => settings.exportFolder ?? null, (reason: unknown) => { console.error('[export] 폴더 설정 읽기 실패', reason); return null }).then((folder) => {
+      if (signal.aborted) return
+      setDefaultFolder(folder)
+      setForm((previous) => previous.output_dir ? previous : { ...previous, output_dir: folder ?? savedFolder })
+    })
+  }, [savedFolder])
   const [progress, setProgress] = useState(() => song.job?.kind === 'export' || song.last_job?.kind === 'export')
   const request = useRef(false)
   const checkedFolder = useRef<string | null>(null)
@@ -77,7 +78,7 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
         checkedFolder.current = value.output_dir
       }
       if (value.formats.includes('mp4') && value.lyrics !== false && unresolved > 0 && !await confirm({ title: '임시 타이밍 내보내기', message: `${unresolved}줄이 임시 타이밍입니다. 그대로 내보낼까요?`, action: '내보내기' })) return
-      if (await onExport(value)) setProgress(true)
+      if (await onExport({ ...value, output_dir_picked: Boolean(value.output_dir_picked) && value.output_dir !== defaultFolder })) setProgress(true)
     } finally { request.current = false }
   }
   function close(): void {

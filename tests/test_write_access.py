@@ -3,6 +3,7 @@
 import errno
 import os
 import shutil
+import sys
 import time
 from pathlib import Path
 from typing import Any, NoReturn
@@ -61,6 +62,18 @@ def test_classification_permission_and_windows_not_found(tmp_path: Path) -> None
     assert not write_access.is_write_blocked(OSError(28, "No space"), tmp_path, platform="win32")
     assert write_access.message("win32") == write_access.MESSAGE_WINDOWS
     assert write_access.message("darwin") == write_access.MESSAGE_OTHER
+
+
+def test_executable_resolves_linked_base_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "cpython-3.12.16"
+    real.mkdir()
+    (real / "python.exe").write_bytes(b"")
+    link = tmp_path / "cpython-3.12"
+    link.symlink_to(real, target_is_directory=True)
+    monkeypatch.setattr(sys, "_base_executable", str(link / "python.exe"), raising=False)
+    assert write_access.executable() == os.path.realpath(real / "python.exe")
 
 
 def test_user_message_hides_raw_error_and_never_claims_blocked(

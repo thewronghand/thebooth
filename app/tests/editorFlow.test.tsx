@@ -21,7 +21,7 @@ import { LyricsEditor, type LyricsDraftStatus } from '@/features/songs/LyricsEdi
 import { IconAction } from '@/features/songs/IconAction'
 import { moveBlock } from '@/features/editor/timelineLogic'
 import { createLeaveGuards, type LeaveGuard, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
-import type { ProjectHandle } from '@/features/editor/projectSave'
+import type { ProjectHandle, ProjectStatus } from '@/features/editor/projectSave'
 import { EditorStatus } from '@/features/editor/EditorStatus'
 import { MonitorPlaceholder } from '@/features/editor/Monitor'
 import { TimelinePlaceholder } from '@/features/editor/Timeline'
@@ -45,6 +45,8 @@ const onBack = vi.fn()
 const onChanged = vi.fn()
 let exportOpen = false
 let registerLeaveGuard: RegisterLeaveGuard | undefined
+let project: ProjectStatus | undefined
+let onSaveProject: (() => void) | undefined
 function element(tree: ReactNode, predicate: (item: Element) => boolean): Element {
   const result = findElement(tree, predicate)
   if (!result) throw new Error('요소가 없습니다.')
@@ -60,7 +62,7 @@ function renderChild(parentTree: ReactNode, component: typeof Timeline): ReactNo
 beforeEach(() => {
   vi.useFakeTimers()
   confirmToast.mockReset(); confirmKeys.length = 0
-  narrow = false; visible = true; busy = false; exportOpen = false; registerLeaveGuard = undefined; onBack.mockClear(); onChanged.mockClear()
+  narrow = false; visible = true; busy = false; exportOpen = false; registerLeaveGuard = undefined; project = undefined; onSaveProject = undefined; onBack.mockClear(); onChanged.mockClear()
   vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout, matchMedia: () => ({ get matches() { return narrow }, addEventListener: (_: string, callback: () => void) => { changeMedia = callback }, removeEventListener: () => {} }), addEventListener: () => {}, removeEventListener: () => {} })
   save = vi.fn().mockResolvedValue({ blocks: [row], problems: [warning] })
   api = { getTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getWaveform: vi.fn().mockResolvedValue(wave), getWaveformRange: vi.fn().mockResolvedValue({ ...wave, start: 0, end: 10 }), saveTimingBlocks: save, audioUrl: () => '' } as unknown as Api
@@ -68,7 +70,7 @@ beforeEach(() => {
 afterEach(() => { child?.unmount(); parent?.unmount(); child = undefined; parent = undefined; changeMedia = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
 async function mount(currentSong: Song | (() => Song) = song): Promise<void> {
   const songOf = typeof currentSong === 'function' ? currentSong : () => currentSong
-  parent = new HookHarness(() => EditorScreen({ api, song: songOf(), busy, visible, exportOpen, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, registerLeaveGuard }))
+  parent = new HookHarness(() => EditorScreen({ api, song: songOf(), busy, visible, exportOpen, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, registerLeaveGuard, project, onSaveProject }))
   await parent.flush()
   child = new HookHarness(() => renderChild(parent!.tree, Timeline))
   await child.flush()
@@ -152,11 +154,12 @@ describe('편집기 흐름', () => {
     if (/Mac/i.test(navigator.platform || navigator.userAgent)) await press('z', { shiftKey: true }); else await press('y')
     expect(button(parent!.tree, '저장').props.disabled).toBe(false)
   })
-  it.each(['내보내기 창', '저장 중'] as const)('%s에는 실행 취소 단축키를 무시한다', async (state) => {
+  it.each(['내보내기 창', '키 전환 창', '저장 중'] as const)('%s에는 실행 취소 단축키를 무시한다', async (state) => {
     const fire = captureWindow()
     exportOpen = state === '내보내기 창'
     if (state === '저장 중') save.mockReturnValueOnce(new Promise(() => {}))
     await mount(); await moveKey()
+    if (state === '키 전환 창') { (element(parent!.tree, (item) => item.type === Mixer).props.onKeyOpenChange as (open: boolean) => void)(true); await sync() }
     if (state === '저장 중') { click(button(parent!.tree, '저장')); await sync() }
     const mac = /Mac/i.test(navigator.platform || navigator.userAgent)
     fire('keydown', { key: 'z', ctrlKey: !mac, metaKey: mac, altKey: false, shiftKey: false, target: null, preventDefault: () => {} })
@@ -260,6 +263,50 @@ describe('편집기 흐름', () => {
     finish({ blocks: [row], problems: [] }); await sync()
     busy = true; parent!.rerender(); await sync()
     expect(button(parent!.tree, '저장').props).toMatchObject({ disabled: true, reason: '작업 중에는 저장할 수 없습니다' })
+  })
+  it('저장 버튼은 프로젝트 파일만 저장 안 된 상태에서도 켜지고, 타이밍 저장 대신 프로젝트 저장을 부른다', async () => {
+    onSaveProject = vi.fn()
+    project = { path: '/docs/곡.booth', title: '곡', dirty: true }
+    await mount()
+    expect(button(parent!.tree, '저장').props).toMatchObject({ disabled: false, reason: null })
+    click(button(parent!.tree, '저장')); await sync()
+    expect(onSaveProject).toHaveBeenCalledOnce()
+    expect(save).not.toHaveBeenCalled()
+    project = { ...project, dirty: false }; parent!.rerender(); await sync()
+    expect(button(parent!.tree, '저장').props).toMatchObject({ disabled: true, reason: '저장할 변경이 없습니다' })
+    await moveKey()
+    click(button(parent!.tree, '저장')); await sync()
+    expect(onSaveProject).toHaveBeenCalledTimes(2)
+  })
+  it('입력칸에 적고 아직 반영하지 않은 제목·시각도 저장할 변경으로 본다', async () => {
+    onSaveProject = vi.fn()
+    project = { path: '/docs/곡.booth', title: '곡', dirty: false }
+    await mount()
+    const disabled = () => button(parent!.tree, '저장').props.disabled
+    expect(disabled()).toBe(true)
+    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
+    expect(disabled()).toBe(true)
+    const type = async (value: string) => { (element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목').props.onChange as (event: object) => void)({ target: { value } }); await sync() }
+    await type('새 제목')
+    expect(disabled()).toBe(false)
+    await type(song.title)
+    expect(disabled()).toBe(true)
+    const start = element(parent!.tree, (entry) => entry.props.label === '줄 시작(첫 글자)')
+    ;(start.props.onInputDraft as (key: string, draft: string | null) => void)('block-start', '0:01.6'); await sync()
+    expect(disabled()).toBe(false)
+    ;(start.props.onInputDraft as (key: string, draft: string | null) => void)('block-start', null); await sync()
+    expect(disabled()).toBe(true)
+  })
+  it('작업 중에는 프로젝트만 저장할 수 있고, 저장 안 한 타이밍이 있으면 저장 버튼을 잠근다', async () => {
+    onSaveProject = vi.fn()
+    project = { path: '/docs/곡.booth', title: '곡', dirty: true }
+    await mount(); await moveKey()
+    busy = true; parent!.rerender(); await sync()
+    expect(button(parent!.tree, '저장').props).toMatchObject({ disabled: true, reason: '작업 중에는 저장할 수 없습니다' })
+    busy = false; parent!.rerender(); await sync()
+    reset(); await sync()
+    busy = true; parent!.rerender(); await sync()
+    expect(button(parent!.tree, '저장').props.disabled).toBe(false)
   })
   it('초기화는 확인 토스트에서 고른 뒤에만 되돌리고, 그사이 저장이 시작됐으면 되돌리지 않는다', async () => {
     let fail!: (reason: unknown) => void
@@ -819,6 +866,34 @@ describe('편집기 흐름', () => {
     expect(button(parent!.tree, '설정').props['aria-expanded']).toBe(true)
     expect(element(parent!.tree, (entry) => entry.type === Tabs).props.value).toBe('block')
     expect(element(parent!.tree, (entry) => entry.props['aria-label'] === '편집기 설정').props.role).toBe('dialog')
+  })
+  it.each(['내보내기 창', '키 전환 창', '가사 창'] as const)('%s이 열려 있으면 뒤의 설정 서랍은 Esc와 Tab을 처리하지 않는다', async (state) => {
+    const fire = captureWindow()
+    narrow = true; await mount()
+    click(button(parent!.tree, '설정')); await sync()
+    const drawer = element(parent!.tree, (entry) => entry.props['aria-label'] === '편집기 설정').props.ref as { current: unknown }
+    const querySelectorAll = vi.fn(() => []); const focus = vi.fn()
+    drawer.current = { focus, querySelectorAll }
+    const expanded = () => button(parent!.tree, '설정').props['aria-expanded']
+    const setKeyOpen = (open: boolean) => (element(parent!.tree, (item) => item.type === Mixer).props.onKeyOpenChange as (open: boolean) => void)(open)
+    if (state === '내보내기 창') { exportOpen = true; parent!.rerender() }
+    if (state === '키 전환 창') setKeyOpen(true)
+    if (state === '가사 창') click(button(parent!.tree, '가사 편집'))
+    await sync(); focus.mockClear()
+    for (const key of ['Tab', 'Escape']) { fire('keydown', { key, shiftKey: false, target: null, preventDefault: () => {} }); await sync() }
+    expect(querySelectorAll).not.toHaveBeenCalled(); expect(focus).not.toHaveBeenCalled(); expect(expanded()).toBe(true)
+    if (state !== '키 전환 창') return
+    setKeyOpen(false); await sync()
+    fire('keydown', { key: 'Escape', shiftKey: false, target: null, preventDefault: () => {} }); await sync()
+    expect(expanded()).toBe(false)
+  })
+  it('편집기가 숨으면 키 전환 창도 숨는다', async () => {
+    await mount()
+    const mixer = () => element(parent!.tree, (item) => item.type === Mixer).props
+    ;(mixer().onKeyOpenChange as (open: boolean) => void)(true); await sync()
+    expect(mixer().keyOpen).toBe(true)
+    visible = false; parent!.rerender(); await sync()
+    expect(mixer().keyOpen).toBe(false)
   })
   it('늦은 이전 타이밍 조회는 일괄 저장 응답을 덮어쓰지 않는다', async () => {
     await mount(); await moveKey()

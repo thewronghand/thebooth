@@ -9,6 +9,7 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: vi.fn(), useRunningCloseToast: () => vi.fn() }))
 const folder = vi.hoisted(() => ({ answer: Promise.resolve(null) as Promise<WriteHelp | null> }))
 vi.mock('@/lib/folderCheck', () => ({ checkFolder: () => folder.answer }))
+vi.mock('@/lib/bridge', () => ({ bridge: () => ({ getFolderSettings: async () => ({ projectFolder: null, exportFolder: null }) }) }))
 import { ExportModal } from '@/features/songs/ExportModal'
 import { ExportForm } from '@/features/songs/ExportForm'
 

@@ -51,10 +51,11 @@ def message(platform: str | None = None) -> str:
 def executable() -> str:
     """허용 목록에 넣을 파이썬 실행 파일.
 
-    venv 실행 파일은 기본 파이썬을 다시 띄우므로 그쪽을 알린다.
+    venv 실행 파일은 기본 파이썬을 다시 띄우므로 그쪽을 알린다. uv는 기본 파이썬을
+    버전 폴더로 가는 링크로 두는데 Windows는 실제 경로로 판정하므로 링크를 푼다.
     """
     base = getattr(sys, "_base_executable", None)
-    return base if isinstance(base, str) and base else sys.executable
+    return os.path.realpath(base if isinstance(base, str) and base else sys.executable)
 
 
 def is_write_blocked(exc: BaseException, directory: Path, *, platform: str | None = None) -> bool:
