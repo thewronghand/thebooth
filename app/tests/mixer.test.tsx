@@ -138,6 +138,12 @@ it('MR과 보컬을 차례로 디코드하고 가이드는 켤 때만 요청하�
   expect(FakeContext.all[0].closed).toBe(true)
 })
 
+it('음량 슬라이더는 0dB에 붙고, 슬라이더가 짧은 낮은 창에서는 붙지 않는다', async () => {
+  await mount(); await flush()
+  const snaps = (compact: boolean) => ['MR 음량', '보컬 음량', '가이드 음량'].map((label) => findElement(Mixer({ mixer, song: currentSong, compact, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} }), (item) => item.props['aria-label'] === label)!.props.snapPoints)
+  expect(snaps(false)).toEqual([[0], [0], [0]]); expect(snaps(true)).toEqual([undefined, undefined, undefined])
+})
+
 it('가이드 페이더는 드래그 중 요청하지 않고 놓을 때 저장하며 음표 없으면 켤 수 없고 그 이유는 툴팁에만 보인다', async () => {
   await mount(); await flush()
   const render = () => Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} })
