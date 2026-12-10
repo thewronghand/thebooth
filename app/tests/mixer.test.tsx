@@ -1013,7 +1013,7 @@ describe('편집기 안 키 변환', () => {
     await ready()
     ;(api.mixerTrack as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('shift'))
     mixer.makeKey({ key: 1, gender: null }); for (let i = 0; i < 6 && !mixer.errors.key; i += 1) await flush()
-    expect(mixer.playKey).toBe(0); expect(mixer.errors.key).toBeTruthy()
+    expect(mixer.playKey).toBe(0); expect(mixer.errors.key).toBe('키 +1 만들기에 실패했습니다.')
     mixer.retry('key'); for (let i = 0; i < 6 && mixer.playKey !== 1; i += 1) await flush()
     expect(mixer.playKey).toBe(1); expect(mixer.errors.key).toBeNull()
   })

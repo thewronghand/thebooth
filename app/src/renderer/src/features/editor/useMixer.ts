@@ -5,6 +5,7 @@ import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { errorMessage, type Api, type Gender, type Song, type Variant } from '@/lib/api'
 import { frameLoop, timeout } from '@/lib/scheduler'
+import { keyFailure } from './keyLogic'
 import { MixerEngine, type PlaybackClock, type TrackControls, type TrackName } from './mixerEngine'
 
 type Controls = Record<TrackName, TrackControls>
@@ -230,7 +231,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
         setReadyKeys((old) => old.includes(total) ? old : [...old, total].sort((a, b) => a - b))
         setKeysAttempt((value) => value + 1)
       })
-      .catch((reason: unknown) => { if (!abort.signal.aborted) setError('key', errorMessage(reason, '이 키로 곡 전체를 만들지 못했습니다.')) })
+      .catch((reason: unknown) => { if (!abort.signal.aborted) setError('key', errorMessage(reason, keyFailure(total))) })
       .finally(() => { if (keyRequest.current === abort) { keyRequest.current = null; setKeyJob((old) => old === keyJob ? null : old) } })
   }, [api, song.id, method, keyJob, setError, latest])
   useAbortableEffect((signal) => {

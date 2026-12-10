@@ -11,8 +11,14 @@ export function playableKeys({ playKey, readyKeys }: { playKey: number; readyKey
   return [...new Set([0, playKey, ...readyKeys])].sort((a, b) => a - b)
 }
 
+const keyLabel = (total: number) => total === 0 ? '원키' : `키 ${signedSemitones(total)}`
+
+export function keyFailure(total: number): string {
+  return `${keyLabel(total)} 만들기에 실패했습니다.`
+}
+
 export function keyProgress(total: number, made: number[]): string {
-  return `${total === 0 ? '원키' : `키 ${signedSemitones(total)}`} ${made.includes(total) ? '불러오는' : '만드는'} 중`
+  return `${keyLabel(total)} ${made.includes(total) ? '불러오는' : '만드는'} 중`
 }
 
 export function keyOptions(keys: number[]): SelectOption[] {

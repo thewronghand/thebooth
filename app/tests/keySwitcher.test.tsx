@@ -205,9 +205,9 @@ it('음량 계산에 실패했으면 계산하는 중이 아니라 실패를 미
 
 it('키 만들기와 미리듣기가 모두 실패하면 둘 다 보인다', async () => {
   const mixer = mixerWith()
-  mixer.errors.key = '이 키로 곡 전체를 만들지 못했습니다.'; mixer.errors.preview = '키 미리듣기를 만들지 못했습니다.'
+  mixer.errors.key = '키 +1 만들기에 실패했습니다.'; mixer.errors.preview = '키 미리듣기를 만들지 못했습니다.'
   const view = await modal(mixer)
-  for (const message of ['이 키로 곡 전체를 만들지 못했습니다.', '키 미리듣기를 만들지 못했습니다.']) expect(text(view.body(), message)!.props.role).toBe('alert')
+  for (const message of ['키 +1 만들기에 실패했습니다.', '키 미리듣기를 만들지 못했습니다.']) expect(text(view.body(), message)!.props.role).toBe('alert')
 })
 
 it('곡 끝에서는 미리듣기만 잠그고 실패 사유는 모달 안에 보인다', async () => {
