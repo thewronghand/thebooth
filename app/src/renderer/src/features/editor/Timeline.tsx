@@ -37,7 +37,6 @@ const FLOATING_TOOL_CHIP = 'rounded-control-mini bg-white shadow-sm ring-1 ring-
 const TIGHT_HINT = '확대하면 경계를 잡기 쉽습니다.'
 const PICKED_DISTRIBUTE = '고른 음절들을 같은 길이로 나눕니다.'
 const WAITING = '파형이 준비되면 쓸 수 있습니다.'
-const WAITING_LANES: LaneMutes = { muted: { vocals: false, mr: false, original: true }, reasons: { vocals: WAITING, mr: WAITING, original: WAITING }, onToggle: () => {} }
 const explain = (description: string, reason: string) => `${description} ${reason}`
 
 const SKELETON_BARS = Array.from({ length: 72 }, (_, index) => Math.round((0.2 + 0.7 * Math.abs(Math.sin(index * 0.45) * Math.cos(index * 0.13))) * 100))
@@ -51,14 +50,14 @@ function WaveformSkeleton({ active }: { active: boolean }) {
   </div>
 }
 
-export function TimelinePlaceholder({ wave, fill, detailHeight, compact }: { wave: PlaceholderWave; fill: boolean; detailHeight?: number; compact: 'normal' | 'short' }) {
+export function TimelinePlaceholder({ wave, mutes, fill, detailHeight, compact }: { wave: PlaceholderWave; mutes: LaneMutes; fill: boolean; detailHeight?: number; compact: 'normal' | 'short' }) {
   const trackSize = detailTrackSize(fill, detailHeight, compact)
   return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인">
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>{Object.values(TOOLS).map((tool) => <IconAction key={tool.icon} {...tool} disabled reason={explain(tool.description, WAITING)} onClick={() => {}} />)}
       <IconAction {...SNAP} disabled reason={explain(SNAP.description, WAITING)} onClick={() => {}} />
       <div role="group" aria-label="음절 줄 도구" className="ml-auto flex items-center gap-1"><strong className="mr-1">음절 줄</strong>{Object.values(SYLLABLE_TOOLS).map(({ label, icon, description }) => <IconAction key={icon} label={label} icon={icon} description={description} disabled reason={explain(description, WAITING)} onClick={() => {}} />)}</div>
     </div>
-    <div className="flex shrink-0 gap-2"><LaneHeads {...WAITING_LANES} /><div className="min-w-0 flex-1 rounded border border-slate-200 bg-slate-100" aria-hidden="true" /></div>
+    <div className="flex shrink-0 gap-2"><LaneHeads {...mutes} /><div className="min-w-0 flex-1 rounded border border-slate-200 bg-slate-100" aria-hidden="true" /></div>
     <div role="status" aria-label="상세 타임라인" className={`flex items-center justify-center rounded border border-slate-200 bg-slate-50 text-sm text-slate-500 ${trackSize.className}`} style={trackSize.style}>
       {wave === 'error' ? WAVE_STATUS.error : <><WaveformSkeleton active={wave === 'loading'} /><span className="sr-only">{WAVE_STATUS[wave]}</span></>}
     </div>
@@ -149,7 +148,7 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
   const mr = useLaneWave(api, songId, 'mr', waveform)
   const original = useLaneWave(api, songId, 'original', waveform)
   const lanes: Record<WaveformKind, Waveform | null> = { vocals: waveform, mr: mr.wave, original: original.wave }
-  const laneError = mr.error ?? original.error
+  const laneError = [mr.error, original.error].filter(Boolean).join(' ')
   const map = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const syllables = useRef<HTMLDivElement>(null)
@@ -470,15 +469,16 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
         {Object.values(SYLLABLE_TOOLS).map(({ factor, ...tool }) => <IconAction key={tool.icon} {...tool} disabled={!selectedRange} reason={selectedRange ? null : explain(tool.description, selectedBlock ? '글자가 없는 블록입니다.' : '먼저 블록을 선택해 주세요.')} onClick={() => syllableBar.zoomBy(factor)} />)}
       </div>
     </div>
-    <div className="flex shrink-0 gap-2"><LaneHeads {...mutes} />
-    <div ref={map} className="relative min-w-0 flex-1 overflow-hidden rounded border border-slate-200 bg-slate-100" aria-label="곡 전체 미니맵" onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) setView(windowAt((event.clientX - rect.left) / rect.width * duration - span / 2, span, duration)) }}>
-      {LANES.map(({ name }, index) => <div key={name} data-lane={name} data-muted={mutes.muted[name] || undefined} className={`pointer-events-none absolute inset-x-0 h-1/3 ${index ? 'border-t border-slate-200' : ''}`} style={{ top: `${index / LANES.length * 100}%` }}><div className={`relative h-full ${mutes.muted[name] ? 'opacity-40' : ''}`}><WaveCanvas wave={lanes[name]} height={24} /></div></div>)}
-      {blocks.map((block) => { const range = characterRange(block); const level = levelFor(block.index); return range && <div key={block.index} data-minimap-index={block.index} data-problem-level={level} className={`pointer-events-none absolute bottom-0 ${level ? 'h-2' : 'h-1'} ${level === 'error' ? 'bg-rose-700' : level === 'warning' ? 'bg-amber-600' : 'bg-brand-500/60'} ${resetIndices.has(block.index) ? 'border border-dashed opacity-40' : ''}`} style={{ left: `${mapPercent(range[0])}%`, width: `${mapPercent(range[1] - range[0])}%` }} /> })}
-      <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${mapPercent(position)}%` }} />
-      <div role="group" aria-label="보는 구간" className="absolute inset-y-0 border-2 border-brand-600 bg-brand-300/20" style={{ left: `${mapPercent(view[0])}%`, width: `${mapPercent(span)}%` }} onPointerDown={(event) => beginMap(event, 'move')} onPointerMove={moveMap} onPointerUp={() => { mapDrag.current = null }} onPointerCancel={() => { mapDrag.current = null }}>
-        {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`보는 구간 ${edge === 'start' ? '시작' : '끝'} 조절`} className={`absolute inset-y-0 w-3 cursor-ew-resize bg-brand-600/60 ${edge === 'start' ? '-left-1' : '-right-1'}`} onPointerDown={(event) => beginMap(event, edge)} onPointerMove={moveMap} onPointerUp={() => { mapDrag.current = null }} onPointerCancel={() => { mapDrag.current = null }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); adjustMapEdge(edge, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 0.5)) } }} />)}
+    <div className="flex shrink-0 gap-2">
+      <LaneHeads {...mutes} />
+      <div ref={map} className="relative min-w-0 flex-1 overflow-hidden rounded border border-slate-200 bg-slate-100" aria-label="곡 전체 미니맵" onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) setView(windowAt((event.clientX - rect.left) / rect.width * duration - span / 2, span, duration)) }}>
+        {LANES.map(({ name }, index) => <div key={name} data-lane={name} data-muted={mutes.muted[name] || undefined} className={`pointer-events-none absolute inset-x-0 h-1/3 ${index ? 'border-t border-slate-200' : ''}`} style={{ top: `${index / LANES.length * 100}%` }}><div className={`relative h-full ${mutes.muted[name] ? 'opacity-40' : ''}`}><WaveCanvas wave={lanes[name]} height={24} /></div></div>)}
+        {blocks.map((block) => { const range = characterRange(block); const level = levelFor(block.index); return range && <div key={block.index} data-minimap-index={block.index} data-problem-level={level} className={`pointer-events-none absolute bottom-0 ${level ? 'h-2' : 'h-1'} ${level === 'error' ? 'bg-rose-700' : level === 'warning' ? 'bg-amber-600' : 'bg-brand-500/60'} ${resetIndices.has(block.index) ? 'border border-dashed opacity-40' : ''}`} style={{ left: `${mapPercent(range[0])}%`, width: `${mapPercent(range[1] - range[0])}%` }} /> })}
+        <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${mapPercent(position)}%` }} />
+        <div role="group" aria-label="보는 구간" className="absolute inset-y-0 border-2 border-brand-600 bg-brand-300/20" style={{ left: `${mapPercent(view[0])}%`, width: `${mapPercent(span)}%` }} onPointerDown={(event) => beginMap(event, 'move')} onPointerMove={moveMap} onPointerUp={() => { mapDrag.current = null }} onPointerCancel={() => { mapDrag.current = null }}>
+          {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`보는 구간 ${edge === 'start' ? '시작' : '끝'} 조절`} className={`absolute inset-y-0 w-3 cursor-ew-resize bg-brand-600/60 ${edge === 'start' ? '-left-1' : '-right-1'}`} onPointerDown={(event) => beginMap(event, edge)} onPointerMove={moveMap} onPointerUp={() => { mapDrag.current = null }} onPointerCancel={() => { mapDrag.current = null }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); adjustMapEdge(edge, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 0.5)) } }} />)}
+        </div>
       </div>
-    </div>
     </div>
     <div className="flex shrink-0 justify-between text-xs text-slate-500"><span>{formatTime(view[0])}</span><span>{formatTime((view[0] + view[1]) / 2)}</span><span>{formatTime(view[1])}</span></div>
     <div ref={track} role="group" tabIndex={-1} className={`relative ${trackSize.className} touch-none select-none overflow-hidden rounded outline-none border border-slate-200 bg-slate-50`} style={trackSize.style} aria-label="상세 타임라인" onPointerDown={beginMarquee} onPointerMove={moveMarquee} onPointerUp={endMarquee} onPointerCancel={() => setMarquee(null)} onLostPointerCapture={() => setMarquee(null)} onDoubleClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) onSeek(Math.max(0, Math.min(duration, view[0] + (event.clientX - rect.left) / rect.width * span))) }}>

@@ -28,7 +28,7 @@ const mute = (tree: ReactNode, label: string) => findElement(heads(tree), (item)
 
 beforeEach(() => {
   vocals = waves.vocals; onToggle.mockReset()
-  mutes = { muted: { vocals: false, mr: true, original: true }, reasons: { vocals: null, mr: null, original: '원곡을 불러오는 중입니다.' }, onToggle }
+  mutes = { muted: { vocals: false, mr: true, original: true }, reason: null, onToggle }
   getWaveform.mockReset().mockImplementation(async (_id, _points, kind = 'vocals') => waves[kind])
   vi.stubGlobal('window', { setTimeout, clearTimeout, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, addEventListener: () => {}, removeEventListener: () => {} })
 })
@@ -40,11 +40,11 @@ describe('곡 전체 파형의 보컬·MR·원곡 줄', () => {
     expect([drawn('vocals'), drawn('mr'), drawn('original')]).toEqual([waves.vocals, waves.mr, waves.original])
     expect(['vocals', 'mr', 'original'].map((name) => lane(name as WaveformKind).props['data-muted'])).toEqual([undefined, true, true])
   })
-  it('음소거 버튼은 자기 줄만 바꾸고, 쓸 수 없으면 이유와 함께 잠근다', async () => {
+  it('음소거 버튼은 자기 줄만 바꾼다', async () => {
     await mount()
     expect(mute(harness!.tree, '보컬 음소거').props).toMatchObject({ icon: 'sound', pressed: false, disabled: false })
     expect(mute(harness!.tree, 'MR 음소거').props).toMatchObject({ icon: 'muted', pressed: true, disabled: false })
-    expect(mute(harness!.tree, '원곡 음소거').props).toMatchObject({ disabled: true, reason: '원곡을 불러오는 중입니다.' })
+    expect(mute(harness!.tree, '원곡 음소거').props).toMatchObject({ icon: 'muted', pressed: true, disabled: false })
     mute(harness!.tree, '보컬 음소거').props.onClick(); mute(harness!.tree, 'MR 음소거').props.onClick()
     expect(onToggle.mock.calls).toEqual([['vocals'], ['mr']])
   })
@@ -52,7 +52,12 @@ describe('곡 전체 파형의 보컬·MR·원곡 줄', () => {
     getWaveform.mockImplementation(async (_id, _points, kind = 'vocals') => { if (kind === 'original') throw new ApiError(400, FAILED); return waves[kind] })
     await mount()
     expect(drawn('mr')).toBe(waves.mr); expect(drawn('original')).toBeNull()
-    expect(findElement(harness!.tree, (item) => item.props.role === 'status' && item.props.children === FAILED)).toBeDefined()
+    expect(findElement(harness!.tree, (item) => item.props.role === 'status' && item.props.children === `원곡 파형: ${FAILED}`)).toBeDefined()
+  })
+  it('두 줄을 모두 못 받으면 어느 줄인지 둘 다 알린다', async () => {
+    getWaveform.mockRejectedValue(new Error('끊김'))
+    await mount()
+    expect(findElement(harness!.tree, (item) => item.props.role === 'status' && item.props.children === 'MR 파형: 불러오지 못했습니다. 원곡 파형: 불러오지 못했습니다.')).toBeDefined()
   })
   it('다시 만들어 보컬 파형이 바뀌면 MR·원곡 파형도 다시 받는다', async () => {
     await mount()
@@ -62,8 +67,11 @@ describe('곡 전체 파형의 보컬·MR·원곡 줄', () => {
     vocals = shape(0.9); harness!.rerender(); await harness!.flush()
     expect(getWaveform.mock.calls.map((call) => call[2])).toEqual(['mr', 'original', 'mr', 'original'])
   })
-  it('파형이 준비되기 전에도 세 줄 자리와 잠긴 버튼을 보인다', () => {
-    const tree = TimelinePlaceholder({ wave: 'loading', fill: false, compact: 'normal' })
-    for (const label of ['보컬 음소거', 'MR 음소거', '원곡 음소거']) expect(mute(tree, label).props).toMatchObject({ disabled: true, reason: '파형이 준비되면 쓸 수 있습니다.' })
+  it('파형이 없어도 세 줄 자리와 버튼을 믹서 상태대로 보인다', () => {
+    const placeholder = (reason: string | null) => TimelinePlaceholder({ wave: 'error', mutes: { ...mutes, reason }, fill: false, compact: 'normal' })
+    const waiting = '믹서가 준비되면 쓸 수 있습니다.'
+    for (const label of ['보컬 음소거', 'MR 음소거', '원곡 음소거']) expect(mute(placeholder(waiting), label).props).toMatchObject({ disabled: true, reason: waiting })
+    mute(placeholder(null), '원곡 음소거').props.onClick()
+    expect(onToggle.mock.calls).toEqual([['original']])
   })
 })

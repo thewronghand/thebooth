@@ -347,7 +347,7 @@ describe('타임라인 포인터', () => {
       ['상세 타임라인에 곡 처음부터 끝까지 보이게 합니다.', false]
     ])
     expect(labelled('타임라인').props.className).toContain('py-2')
-    const placeholder = TimelinePlaceholder({ wave: 'loading', fill: false, compact: 'normal' })
+    const placeholder = TimelinePlaceholder({ wave: 'loading', mutes: defaultMutes, fill: false, compact: 'normal' })
     expect(findElement(placeholder, (entry) => entry.props['aria-label'] === '타임라인')?.props.className).toContain('py-2')
     const placeholderTool = findElement(placeholder, (entry) => entry.type === IconAction && entry.props.label === '곡 전체')
     expect(placeholderTool?.props.disabled).toBe(true)

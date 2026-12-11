@@ -8,7 +8,7 @@ import { Spinner } from '@/components/Spinner'
 import { laneMutes } from '@/features/editor/LaneHeads'
 import { Mixer } from '@/features/editor/Mixer'
 import { MixerEngine } from '@/features/editor/mixerEngine'
-import { useMixer } from '@/features/editor/useMixer'
+import { useMixer, type LaneName } from '@/features/editor/useMixer'
 
 class FakeGain {
   gain = { value: 1 }
@@ -409,6 +409,12 @@ describe('보컬·MR·원곡 음소거', () => {
     return { mr: value(mr), vocals: value(vocals), original: third ? value(third) : 0 }
   }
   const master = 10 ** (-3 / 20)
+  const toggle = (name: LaneName) => laneMutes(mixer).onToggle(name)
+  const hold = () => {
+    const held: { signal?: AbortSignal; release: () => void; fail: () => void } = { release: () => {}, fail: () => {} }
+    ;(api.mixerTrack as ReturnType<typeof vi.fn>).mockImplementationOnce((_id: string, _name: string, _method: string, signal: AbortSignal) => new Promise((resolve, reject) => { held.signal = signal; held.release = () => resolve({ data: bytes(1), gain: 1.2 }); held.fail = () => reject(new Error('원곡')) }))
+    return held
+  }
 
   it('처음에는 보컬과 MR만 들리고 원곡은 받지도 않는다', async () => {
     await ready()
@@ -420,10 +426,10 @@ describe('보컬·MR·원곡 음소거', () => {
     const sources = [...FakeContext.all[0].sources]
     mixer.setTrack('vocals', { db: 6 }); await flush()
     const loud = heard().vocals
-    mixer.toggleMute('vocals'); await flush()
+    toggle('vocals'); await flush()
     expect(heard()).toEqual({ mr: expect.closeTo(1.5 * master), vocals: 0, original: 0 })
     expect(mixer.controls.vocals.db).toBe(6)
-    mixer.toggleMute('mr'); mixer.toggleMute('vocals'); await flush()
+    toggle('mr'); toggle('vocals'); await flush()
     expect(heard()).toEqual({ mr: 0, vocals: loud, original: 0 })
     expect(FakeContext.all[0].sources).toEqual(sources); expect(sources.every((source) => !source.stop.mock.calls.length)).toBe(true)
   })
@@ -431,54 +437,83 @@ describe('보컬·MR·원곡 음소거', () => {
     await ready(); mixer.seek(10); await mixer.playAll(); await flush()
     const context = FakeContext.all[0]
     context.currentTime = 3.02
-    mixer.toggleMute('original'); await flush(); await flush()
+    toggle('original'); await flush(); await flush()
     expect(laneMutes(mixer).muted.original).toBe(false)
     const [mr, , joined] = context.sources.map((source) => source.start.mock.calls[0] as [number, number])
     expect(joined[0]).toBeGreaterThan(3.02)
     expect(joined[1] - joined[0]).toBeCloseTo(mr[1] - mr[0], 9)
     expect(context.sources[0].stop).not.toHaveBeenCalled(); expect(latestPlaying).toBe(true)
-    mixer.toggleMute('original'); await flush()
+    toggle('original'); await flush()
     expect(heard().original).toBe(0)
-    mixer.toggleMute('original'); await flush()
+    toggle('original'); await flush()
     expect(heard().original).toBeGreaterThan(0); expect(requested()).toEqual(['mr', 'vocals', 'original'])
   })
   it('원곡만 켜면 원곡 크기 그대로, 믹스와 함께 켜면 둘 다 반으로 줄여 합이 넘치지 않는다', async () => {
     await ready()
-    mixer.toggleMute('original'); await flush(); await flush()
+    toggle('original'); await flush(); await flush()
     expect(heard()).toEqual({ mr: expect.closeTo(0.75 * master), vocals: expect.closeTo(master), original: expect.closeTo(0.6) })
-    mixer.toggleMute('vocals'); mixer.toggleMute('mr'); await flush()
+    toggle('vocals'); toggle('mr'); await flush()
     expect(heard()).toEqual({ mr: 0, vocals: 0, original: expect.closeTo(1.2) })
-    mixer.toggleMute('original'); mixer.toggleMute('vocals'); mixer.toggleMute('mr'); await flush()
+    toggle('original'); toggle('vocals'); toggle('mr'); await flush()
     expect(heard()).toEqual({ mr: expect.closeTo(1.5 * master), vocals: expect.closeTo(2 * master), original: 0 })
   })
-  it('원곡을 불러오는 동안 그 버튼만 잠그고, 실패하면 음소거로 남아 다시 시도할 수 있다', async () => {
-    await ready()
-    let fail!: (reason: Error) => void
-    ;(api.mixerTrack as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
-    mixer.toggleMute('original'); await flush()
-    expect(laneMutes(mixer).reasons).toEqual({ vocals: null, mr: null, original: '원곡을 불러오는 중입니다.' })
-    fail(new Error('원곡')); await flush(); await flush()
-    expect(mixer.errors.original).toBeTruthy(); expect(mixer.controls.original.enabled).toBe(false); expect(laneMutes(mixer).reasons.original).toBeNull()
-    mixer.retry('original'); await flush(); await flush()
-    expect(mixer.errors.original).toBeNull(); expect(mixer.controls.original.enabled).toBe(true)
+  it('가이드만 들리는 중에 원곡을 켜도 둘 다 반으로 줄인다', async () => {
+    await ready(); await mixer.toggleGuide(); await flush()
+    toggle('vocals'); toggle('mr'); await flush()
+    expect(FakeContext.all[0].gains[0].gain.value).toBeCloseTo(master)
+    toggle('original'); await flush(); await flush()
+    expect(FakeContext.all[0].gains[0].gain.value).toBeCloseTo(master / 2)
+    expect(FakeContext.all[0].gains.at(-1)!.gain.value).toBeCloseTo(0.6)
   })
-  it('편집기를 떠났다 오거나 결과가 새로 만들어지면 원곡은 다시 음소거된다', async () => {
+  it('원곡을 불러오는 동안에도 버튼이 열려 있고, 다시 누르면 취소되어 늦게 온 원곡을 올리지 않는다', async () => {
+    await ready(); await mixer.playAll(); await flush()
+    const late = hold()
+    toggle('original'); await flush()
+    expect(laneMutes(mixer)).toMatchObject({ muted: { original: false }, reason: null }); expect(mixer.originalLoading).toBe(true)
+    toggle('original'); await flush()
+    expect(late.signal?.aborted).toBe(true); expect(mixer.originalLoading).toBe(false)
+    late.release(); await flush(); await flush()
+    expect(FakeContext.all[0].sources).toHaveLength(2); expect(laneMutes(mixer).muted.original).toBe(true); expect(mixer.errors.original).toBeNull()
+  })
+  it('원곡을 못 불러오면 음소거로 돌아가고 다시 시도할 수 있다', async () => {
     await ready()
-    mixer.toggleMute('original'); mixer.toggleMute('vocals'); await flush(); await flush()
+    const broken = hold()
+    toggle('original'); await flush(); broken.fail(); await flush(); await flush()
+    expect(mixer.errors.original).toBeTruthy(); expect(laneMutes(mixer).muted.original).toBe(true)
+    mixer.retry('original'); await flush(); await flush()
+    expect(mixer.errors.original).toBeNull(); expect(heard().original).toBeGreaterThan(0)
+  })
+  it('키를 만드는 중에도 원곡은 기다리지 않고 바로 들린다', async () => {
+    await ready()
+    const key = hold()
+    mixer.makeKey({ key: 3, gender: null }); await flush()
+    toggle('original'); await flush(); await flush()
+    expect(mixer.keyLoading).toBe(3); expect(heard().original).toBeGreaterThan(0)
+    key.release()
+    for (let i = 0; i < 8 && mixer.playKey !== 3; i += 1) await flush()
+    expect(mixer.playKey).toBe(3); expect(heard().original).toBeGreaterThan(0)
+  })
+  it('원곡만 듣던 중 결과가 새로 만들어지면 원곡을 다시 불러와 이어 듣는다', async () => {
+    await ready()
+    toggle('original'); toggle('vocals'); toggle('mr'); await flush(); await flush()
     currentSong = { ...song, playback_revision: 'next' }; harness!.rerender()
-    for (let i = 0; i < 8 && (FakeContext.all.length < 2 || mixer.load !== 'ready'); i += 1) await flush()
-    expect(laneMutes(mixer).muted).toEqual({ vocals: true, mr: false, original: true })
-    mixer.toggleMute('original'); await flush(); await flush()
+    for (let i = 0; i < 12 && (FakeContext.all.length < 2 || mixer.load !== 'ready' || mixer.originalLoading); i += 1) await flush()
+    expect(FakeContext.all).toHaveLength(2)
+    expect(laneMutes(mixer).muted).toEqual({ vocals: true, mr: true, original: false })
+    expect(heard()).toEqual({ mr: 0, vocals: 0, original: expect.closeTo(1.2) })
+  })
+  it('편집기를 떠났다 오면 보컬·MR만 켜진 처음 상태로 돌아간다', async () => {
+    await ready()
+    toggle('original'); toggle('vocals'); await flush(); await flush()
     visible = false; harness!.rerender(); await flush()
     visible = true; harness!.rerender(); await flush(); await flush()
     expect(laneMutes(mixer).muted).toEqual({ vocals: false, mr: false, original: true })
   })
   it('믹서가 준비되기 전과 키 미리듣기 중에는 세 버튼을 이유와 함께 잠근다', async () => {
-    const reasons = (patch: Partial<typeof mixer>) => laneMutes({ ...mixer, ...patch }).reasons
+    const reason = (patch: Partial<typeof mixer>) => laneMutes({ ...mixer, ...patch }).reason
     await ready()
-    const all = (reason: string) => ({ vocals: reason, mr: reason, original: reason })
-    expect(reasons({ load: '2/2' })).toEqual(all('믹서가 준비되면 쓸 수 있습니다.'))
-    expect(reasons({ preview: 'playing' })).toEqual(all('미리 듣는 중에는 바꿀 수 없습니다.'))
+    expect(reason({ load: '2/2' })).toBe('믹서가 준비되면 쓸 수 있습니다.')
+    expect(reason({ preview: 'playing' })).toBe('미리 듣는 중에는 바꿀 수 없습니다.')
   })
 })
 
@@ -779,6 +814,21 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     expect(mixer.keyLoading).toBe(5)
     for (let i = 0; i < 12 && mixer.playKey !== 5; i += 1) { releases.splice(0).forEach((release) => release()); await flush() }
     expect(mixer.playKey).toBe(5)
+  })
+
+  it('재생 중 키를 바꾸면 이전 소리를 새 키가 시작하는 순간까지 이어 빈틈이 없다', async () => {
+    await ready(); await vi.advanceTimersByTimeAsync(250); await flush(); await mixer.playAll(); await flush()
+    const context = FakeContext.all[0]
+    const [mr, vocals] = context.sources
+    context.currentTime = 2.02
+    mixer.makeKey({ key: 3, gender: null })
+    for (let i = 0; i < 8 && mixer.playKey !== 3; i += 1) await flush()
+    const [nextMr, nextVocals] = context.sources.slice(-2)
+    const [when] = nextMr.start.mock.calls[0] as [number, number]
+    expect(when).toBeGreaterThan(2.02)
+    expect(nextVocals.start.mock.calls[0]).toEqual(nextMr.start.mock.calls[0])
+    for (const previous of [mr, vocals]) { expect(previous.stop.mock.calls).toEqual([[when]]); expect(previous.disconnect).not.toHaveBeenCalled(); previous.onended!(); expect(previous.disconnect).toHaveBeenCalledOnce() }
+    expect(latestPlaying).toBe(true)
   })
 
   it('재생 키와 반음 합이 같은 조합은 다시 만들지 않고 저장만 바꾼다', async () => {

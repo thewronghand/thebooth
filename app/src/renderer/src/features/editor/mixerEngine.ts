@@ -67,12 +67,13 @@ export class MixerEngine implements PlaybackClock {
     finally { release() }
   }
   async loadTrack(api: Api, id: string, name: TrackName, method: MrMethod, signal: AbortSignal, semitones = 0): Promise<void> {
-    await this.serial(async () => {
+    const load = async () => {
       if (signal.aborted) return
       const decoded = await this.decode(await api.mixerTrack(id, name, method, signal, semitones))
       if (this.closed || signal.aborted) return
       this.install(name, decoded)
-    })
+    }
+    await (name === 'original' ? load() : this.serial(load))
   }
   async replaceTracks(api: Api, id: string, names: TrackName[], method: MrMethod, semitones: number, signal: AbortSignal): Promise<boolean> {
     return this.serial(async () => {
@@ -91,6 +92,7 @@ export class MixerEngine implements PlaybackClock {
   private install(name: TrackName, decoded: { buffer: AudioBuffer; gain: number }, when = this.nextStart()): void {
     const node = this.context.createGain()
     node.connect(name === 'original' ? this.context.destination : this.master)
+    this.retire(name, when)
     this.removeTrack(name)
     this.tracks.set(name, { ...decoded, node })
     this.updateGains()
@@ -112,6 +114,13 @@ export class MixerEngine implements PlaybackClock {
     })
   }
   hasTrack(name: TrackName): boolean { return this.tracks.has(name) }
+  private retire(name: TrackName, when: number): void {
+    const source = this.trackSources.get(name); const node = this.tracks.get(name)?.node
+    if (!source || !node) return
+    source.onended = () => { source.disconnect(); node.disconnect(); this.sources = this.sources.filter((item) => item !== source) }
+    source.stop(when)
+    this.trackSources.delete(name); this.tracks.delete(name)
+  }
   removeTrack(name: TrackName): void {
     const source = this.trackSources.get(name)
     if (source) {

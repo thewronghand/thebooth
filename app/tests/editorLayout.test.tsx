@@ -10,6 +10,7 @@ vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { Timeline } from '@/features/editor/Timeline'
 import { SeekBar } from '@/features/editor/SeekBar'
+import type { LaneMutes } from '@/features/editor/LaneHeads'
 import { PanelSeparator } from '@/features/editor/PanelSeparator'
 import { IconAction } from '@/features/songs/IconAction'
 import { LAYOUT_KEY } from '@/features/editor/panelLayout'
@@ -87,7 +88,7 @@ describe('편집기 패널 크기', () => {
     harness!.unmount(); await mount()
     expect(timeline().props.snap).toBe(false)
   })
-  it('재생하는 동안에는 타임라인에 멈춰 있지 않다고 알린다', async () => {
+  it('재생 여부와 믹서의 음소거를 타임라인에 잇는다', async () => {
     vi.stubGlobal('document', { hidden: false, addEventListener: () => {}, removeEventListener: () => {} })
     const node = () => ({ gain: { value: 1 }, connect: () => {}, disconnect: () => {}, start: () => {}, stop: () => {} })
     vi.stubGlobal('AudioContext', class { currentTime = 0; destination = {}; createGain = node; createBufferSource = node; decodeAudioData = async () => ({ duration: 10 }); resume = async () => {}; close = async () => {} })
@@ -100,6 +101,10 @@ describe('편집기 패널 크기', () => {
     expect(timeline().props.stopped).toBe(false)
     press(); await sync()
     expect(timeline().props.stopped).toBe(true)
+    const mutes = () => timeline().props.mutes as LaneMutes
+    expect(mutes()).toMatchObject({ muted: { vocals: false, mr: false, original: true }, reason: null })
+    mutes().onToggle('vocals'); await sync()
+    expect(mutes().muted).toEqual({ vocals: true, mr: false, original: true })
   })
   it('저장값으로 다시 열리고 큰 저장값은 화면에서만 최대 안으로 줄인다', async () => {
     stored.set(LAYOUT_KEY, JSON.stringify({ inspectorWidth: 500, timelineHeight: 3000 }))
