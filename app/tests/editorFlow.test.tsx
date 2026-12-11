@@ -1310,7 +1310,7 @@ describe('편집기 상단과 화면 설정', () => {
   it.each([
     ['곡 정보 카드 길이', 2, 15],
     ['카운트다운 앞 공백', 3, 60]
-  ] as const)('%s 입력은 화살표 키로 0.5초씩 바꾸고, 완성되지 않은 글자로 벗어나면 저장한 값으로 돌아간다', async (label, min, max) => {
+  ] as const)('%s 입력은 0.5초 단위와 범위를 넘기고, 완성되지 않은 글자로 벗어나면 저장한 값으로 돌아간다', async (label, min, max) => {
     await mount({ ...song, export_defaults: { title_card: { seconds: 5 }, countdown: { min_gap: 5 } } })
     const found = element(parent!.tree, (entry) => entry.props.label === label)
     const onCommit = vi.fn(() => true)
