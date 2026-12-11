@@ -115,7 +115,7 @@ describe('영상 내보내기 설정', () => {
     await harness.flush()
     ;(iconAction(harness.tree, '가이드 음량 미리듣기')!.props.onClick as () => void)(); await settle()
     expect(onBeforePreview).toHaveBeenCalledOnce()
-    expect(previewKey).toHaveBeenCalledWith(song.id, { semitones: 2, gender: 'm2f', start: 42, duration: 20, mr_method: 'subtract', guide: true, peak_guide: true, guide_db: -6 }, expect.any(AbortSignal))
+    expect(previewKey).toHaveBeenCalledWith(song.id, { semitones: 2, gender: 'm2f', start: 42, duration: 20, mr_method: 'subtract', guide: true, guide_db: -6 }, expect.any(AbortSignal))
     expect(iconAction(harness.tree, '미리듣기 멈춤')).toBeDefined()
     expect(audio.sources.map((source) => [source.started, source.stopped])).toEqual([[1, 0]])
     ;(element(harness.tree, (item) => item.props.id === 'guide-level').props.onValueChange as (value: number) => void)(-10); await settle()

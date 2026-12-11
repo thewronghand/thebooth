@@ -539,7 +539,7 @@ def waveform_range(path: Path, key: str, start: float, end: float, points: int) 
     return {"duration": duration, "start": start, "end": end, "points": points, "values": values}
 
 
-def waveform(path: Path, cache_path: Path, key: str, points: int) -> dict[str, Any]:
+def cached_waveform(cache_path: Path, key: str, points: int) -> dict[str, Any] | None:
     if not 1 <= points <= 10000:
         raise ValueError("파형 크기는 1~10000이어야 합니다.")
     try:
@@ -548,11 +548,28 @@ def waveform(path: Path, cache_path: Path, key: str, points: int) -> dict[str, A
             return saved  # type: ignore[no-any-return]
     except (OSError, ValueError, AttributeError):
         pass
+    return None
+
+
+def waveform(path: Path, cache_path: Path, key: str, points: int) -> dict[str, Any]:
+    saved = cached_waveform(cache_path, key, points)
+    if saved is not None:
+        return saved
     samples = np.load(path, mmap_mode="r", allow_pickle=False)
     if samples.ndim != 2 or samples.shape[0] != 2 or samples.shape[1] == 0:
         raise ValueError("보컬 분리 결과를 읽을 수 없습니다.")
+    result = build_waveform(samples, key, points, _whole_peak(path, key))
+    del samples
+    save_waveform(cache_path, result)
+    return result
+
+
+def build_waveform(
+    samples: audio.Audio, key: str, points: int, peak: float | None = None
+) -> dict[str, Any]:
+    if peak is None:
+        peak = float(np.max(np.abs(samples)))
     count = samples.shape[1]
-    peak = _whole_peak(path, key)
     values = []
     for i in range(points):
         start = i * count // points
@@ -564,18 +581,19 @@ def waveform(path: Path, cache_path: Path, key: str, points: int) -> dict[str, A
                 float(np.max(chunk)) / peak if peak else 0.0,
             ]
         )
-    del samples
-    result = {
+    return {
         "version": 1,
         "key": key,
         "points": points,
         "duration": count / audio.SAMPLE_RATE,
         "values": values,
     }
+
+
+def save_waveform(cache_path: Path, result: dict[str, Any]) -> None:
     from thebooth.library import _write_json
 
     _write_json(cache_path, json.dumps(result, allow_nan=False))
-    return result
 
 
 def vocal_wav(path: Path, target: Path, key: str) -> Path:

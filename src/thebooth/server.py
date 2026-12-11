@@ -224,7 +224,6 @@ class KeyPreviewRequest(library.StrictModel):
     duration: float = Field(default=20, gt=0, le=20)
     mr_method: Literal["stems", "subtract"] = "stems"
     guide: bool = False
-    peak_guide: bool | None = None
     guide_db: float = Field(
         default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
         ge=pipeline.GUIDE_LEVEL_MIN_DB,
@@ -986,13 +985,36 @@ def create_app(
             except (ValueError, OSError) as exc:
                 return JSONResponse({"error": str(exc), "problems": []}, status_code=400)
 
-    def vocal_stem(song_id: str) -> tuple[Path, Path, str]:
+    def stem(
+        song_id: str, name: Literal["vocals", "accompaniment"] = "vocals"
+    ) -> tuple[Path, Path, str]:
         song = song_library.read(song_id)
         if song_library.status(song)["separation"] != "ready":
             raise ValueError("보컬 분리 결과가 없습니다. 먼저 만들기를 하세요.")
         folder = song_library.folder(song_id)
-        path = folder / "stems" / "vocals.npy"
+        path = folder / "stems" / f"{name}.npy"
         return folder, path, timing.stem_key(path, song.results.separation)
+
+    def original_waveform(song_id: str, points: int) -> dict[str, Any]:
+        def key(song: library.Song) -> str:
+            source = library.require_source(song)
+            return source.audio_sha256 or source.sha256
+
+        with song_library.lock:
+            song = song_library.read(song_id)
+            path = song_library.folder(song_id) / "waveform-original.json"
+            saved = timing.cached_waveform(path, key(song), points)
+        if saved is not None:
+            return saved
+        # 압축 음원은 디코딩에 몇 초가 걸려 잠금 밖에서 읽는다
+        mix = song_library.load_source_audio(song)
+        if mix.size == 0:
+            raise ValueError("원곡 음원을 읽을 수 없습니다.")
+        result = timing.build_waveform(mix, key(song), points)
+        with song_library.lock:
+            song_library.read(song_id)
+            timing.save_waveform(path, result)
+        return result
 
     @app.get("/songs/{song_id}/waveform")
     def get_waveform(
@@ -1000,21 +1022,30 @@ def create_app(
         points: int = 1200,
         start: float | None = None,
         end: float | None = None,
+        kind: Literal["vocals", "mr", "original"] = "vocals",
     ) -> Any:
-        # 스템을 읽는 동안 만들기 작업이 스템을 바꾸지 못하게 잠금 안에서 계산한다
-        # (Windows는 열린 파일을 os.replace로 바꾸지 못한다). 결과는 곡 폴더에 캐시된다.
-        with song_library.lock:
-            try:
-                folder, path, key = vocal_stem(song_id)
-                if start is not None or end is not None:
+        try:
+            ranged = start is not None or end is not None
+            if ranged and kind != "vocals":
+                raise ValueError("구간 파형은 보컬만 볼 수 있습니다.")
+            if kind == "original":
+                return original_waveform(song_id, points)
+            # 스템을 읽는 동안 만들기 작업이 스템을 바꾸지 못하게 잠금 안에서 계산한다
+            # (Windows는 열린 파일을 os.replace로 바꾸지 못한다). 결과는 곡 폴더에 캐시된다.
+            with song_library.lock:
+                if kind == "mr":
+                    folder, path, key = stem(song_id, "accompaniment")
+                    return timing.waveform(path, folder / "waveform-mr.json", key, points)
+                folder, path, key = stem(song_id)
+                if ranged:
                     if start is None or end is None:
                         raise ValueError("파형 구간의 시작과 끝을 모두 입력하세요.")
                     return timing.waveform_range(path, key, start, end, points)
                 return timing.waveform(path, folder / "waveform.json", key, points)
-            except (ValueError, OSError) as exc:
-                if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
-                    raise
-                return _error(str(exc), 400)
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return _error(str(exc), 400)
 
     @app.get("/songs/{song_id}/notes")
     def get_notes(song_id: str) -> Any:
@@ -1029,7 +1060,7 @@ def create_app(
     @app.get("/songs/{song_id}/audio")
     def get_audio(
         song_id: str,
-        kind: Literal["vocals", "mix", "mr", "guide"] = "mix",
+        kind: Literal["vocals", "mix", "mr", "guide", "original"] = "mix",
         mr_method: Literal["stems", "subtract"] = "stems",
         scaled: bool = False,
         semitones: int = 0,
@@ -1037,7 +1068,7 @@ def create_app(
         try:
             if semitones and not (kind in ("mr", "guide") or (kind == "vocals" and scaled)):
                 raise ValueError("키를 바꾼 재생은 믹서 트랙에서만 쓸 수 있습니다.")
-            if kind in ("mr", "guide") or (kind == "vocals" and scaled):
+            if kind in ("mr", "guide", "original") or (kind == "vocals" and scaled):
                 # 결과 교체와 파일 열기 사이 삭제될 수 있으므로 필요한 경우 다시 조회한다.
                 for _ in range(3):
                     with song_library.lock:
@@ -1051,7 +1082,7 @@ def create_app(
                 song = song_library.read(song_id)
                 folder = song_library.folder(song_id)
                 if kind == "vocals":
-                    folder, path, key = vocal_stem(song_id)
+                    folder, path, key = stem(song_id)
                     path = timing.vocal_wav(path, folder / ".playback" / "vocals.wav", key)
                 else:
                     path = song_library.source_audio_path(song)
@@ -1123,7 +1154,6 @@ def create_app(
                     body.mr_method,
                     body.guide,
                     body.guide_db,
-                    body.peak_guide,
                     peak_cache,
                 )
                 with song_library.lock:

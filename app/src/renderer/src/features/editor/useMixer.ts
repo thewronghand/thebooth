@@ -9,7 +9,8 @@ import { keyFailure } from './keyLogic'
 import { MixerEngine, type PlaybackClock, type TrackControls, type TrackName } from './mixerEngine'
 
 type Controls = Record<TrackName, TrackControls>
-export type MixerErrorKind = 'load' | 'peak' | 'preview' | 'guide' | 'save' | 'mixerSave' | 'playback' | 'key'
+export type LaneName = Exclude<TrackName, 'guide'>
+export type MixerErrorKind = 'load' | 'peak' | 'preview' | 'guide' | 'original' | 'save' | 'mixerSave' | 'playback' | 'key'
 type Props = {
   api: Api; song: Song; visible: boolean
   position: number; duration: number; setPosition: Dispatch<SetStateAction<number>>
@@ -21,9 +22,10 @@ type Props = {
 
 function initialControls(db: number, guide: boolean): Controls {
   return {
-    mr: { db: 0, muted: false, solo: false, enabled: true },
-    vocals: { db: 0, muted: false, solo: false, enabled: true },
-    guide: { db, muted: false, solo: false, enabled: guide }
+    mr: { db: 0, enabled: true },
+    vocals: { db: 0, enabled: true },
+    guide: { db, enabled: guide },
+    original: { db: 0, enabled: false }
   }
 }
 
@@ -44,16 +46,15 @@ type KeyJob = { total: number; keep: Variant | null }
 const ORIGINAL_KEY: Variant = { key: 0, gender: null }
 
 export function useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block, onSaved }: Props) {
-  const audio = useRef<HTMLAudioElement>(null)
   const engine = useRef<MixerEngine | null>(null)
-  const modeRef = useRef<'mix' | 'original'>('mix')
   const playingRef = useRef(playing)
   const callbacks = useRef({ setPosition, setPlaying, setRepeating })
   const previewRequest = useRef<AbortController | null>(null)
   const scrubbing = useRef<{ resume: boolean } | null>(null)
   const resuming = useRef<object | null>(null)
-  const startSequence = useRef(0)
   const guideRequest = useRef<AbortController | null>(null)
+  const originalRequest = useRef<AbortController | null>(null)
+  const [originalLoading, setOriginalLoading] = useState(false)
   const [loadedGuideKey, setLoadedGuideKey] = useState<string | null>(null)
   const [guideFailure, setGuideFailure] = useState<string | null>(null)
   const guideSaved = useRef(song.export_defaults?.guide_level_db ?? -6)
@@ -61,7 +62,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const guidePending = useRef(0)
   const guideTimer = useRef<(() => void) | null>(null)
   const guideQueue = useRef(Promise.resolve())
-  const [mode, setMode] = useState<'mix' | 'original'>('mix')
   const [controls, setControls] = useState<Controls>(() => initialControls(song.export_defaults?.guide_level_db ?? -6, song.export_defaults?.guide ?? false))
   const mixerPending = useRef(0)
   const [mixerBusy, setMixerBusy] = useState(false)
@@ -75,7 +75,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const guideSaving = guideSave.saving
   const markGuide = (patch: Partial<typeof guideSave>) => setGuideSave((old) => (patch.dirty ?? old.dirty) === old.dirty && (patch.saving ?? old.saving) === old.saving ? old : { ...old, ...patch })
   const [reduction, setReduction] = useState<number | null>(null)
-  const [errorState, setErrors] = useState<Record<MixerErrorKind, string | null>>({ load: null, peak: null, preview: null, guide: null, save: null, mixerSave: null, playback: null, key: null })
+  const [errorState, setErrors] = useState<Record<MixerErrorKind, string | null>>({ load: null, peak: null, preview: null, guide: null, original: null, save: null, mixerSave: null, playback: null, key: null })
   const setError = useCallback((kind: MixerErrorKind, message: string | null) => setErrors((old) => old[kind] === message ? old : { ...old, [kind]: message }), [])
   const [key, setKeyState] = useState(() => song.export_defaults?.variants?.[0]?.key ?? 0)
   const [gender, setGenderState] = useState<Gender>(() => song.export_defaults?.variants?.[0]?.gender ?? null)
@@ -95,10 +95,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const [readyRevision, setReadyRevision] = useState<string | null>(() => song.status.separation === 'ready' ? revision : null)
   const [readyGuideRevision, setReadyGuideRevision] = useState<string | null>(() => guideRevision)
   const latest = useLatestRef({ position, onSaved, controls, readyGuideRevision, keepKey })
-  const clock = useRef<PlaybackClock>({ get currentTime() {
-    if (modeRef.current === 'original') return audio.current?.currentTime ?? latest.current.position
-    return engine.current?.currentTime ?? latest.current.position
-  } })
+  const clock = useRef<PlaybackClock>({ get currentTime() { return engine.current?.currentTime ?? latest.current.position } })
   const liveRevision = song.status.separation === 'ready' ? revision : null
   if (song.job?.kind !== 'make' && (readyRevision !== liveRevision || readyGuideRevision !== guideRevision)) {
     setReadyRevision(liveRevision)
@@ -107,12 +104,13 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   const [wasVisible, setWasVisible] = useState(visible)
   if (visible !== wasVisible) {
     setWasVisible(visible)
-    if (!visible) { setMode('mix'); setControls(initialControls(controls.guide.db, song.export_defaults?.guide ?? false)); setPreview('idle'); setError('mixerSave', null); setPlaying(false); setRepeating(false) }
+    if (!visible) { setControls(initialControls(controls.guide.db, song.export_defaults?.guide ?? false)); setPreview('idle'); setError('mixerSave', null); setPlaying(false); setRepeating(false) }
   }
   const [loadSession, setLoadSession] = useState({ api, songId: song.id, visible, method, readyRevision, loadAttempt })
   if (loadSession.api !== api || loadSession.songId !== song.id || loadSession.visible !== visible || loadSession.method !== method || loadSession.readyRevision !== readyRevision || loadSession.loadAttempt !== loadAttempt) {
     setLoadSession({ api, songId: song.id, visible, method, readyRevision, loadAttempt })
-    setLoadedGuideKey(null)
+    setLoadedGuideKey(null); setError('original', null)
+    if (controls.original.enabled) setControls((old) => ({ ...old, original: { ...old.original, enabled: false } }))
     if (visible && readyRevision !== null) { setLoad('1/2'); setError('load', null); setPlayKey(0); setKeyJob(null); setError('key', null) }
     else setLoad('idle')
   }
@@ -124,8 +122,6 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   useApplyEffect(() => {
     if (visible) return
     scrubbing.current = null
-    audio.current?.pause()
-    modeRef.current = 'mix'
     failedMixer.current = null
     playingRef.current = false
   }, [visible])
@@ -138,7 +134,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     current.onEnd = (at, wasPreview) => {
       playingRef.current = false
       callbacks.current.setPosition(at); callbacks.current.setPlaying(false); callbacks.current.setRepeating(false)
-      if (wasPreview) { setPreview('idle'); modeRef.current = 'mix'; setMode('mix') }
+      if (wasPreview) setPreview('idle')
     }
     playKeyRef.current = 0
     void (async () => {
@@ -150,12 +146,11 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
         if (!abort.signal.aborted) { current.seek(latest.current.position); setLoad('ready') }
       } catch (reason) { if (!abort.signal.aborted) { setLoad('error'); setError('load', errorMessage(reason, '믹서를 준비하지 못했습니다.')) } }
     })()
-    const player = audio.current
     const stopPlayback = callbacks.current
     signal.addEventListener('abort', () => {
-      abort.abort(); guideRequest.current?.abort(); previewRequest.current?.abort(); keyRequest.current?.abort()
+      abort.abort(); guideRequest.current?.abort(); originalRequest.current?.abort(); previewRequest.current?.abort(); keyRequest.current?.abort()
       if (engine.current === current) engine.current = null
-      player?.pause(); playingRef.current = false; stopPlayback.setPlaying(false); stopPlayback.setRepeating(false); setPreview('idle')
+      playingRef.current = false; stopPlayback.setPlaying(false); stopPlayback.setRepeating(false); setPreview('idle')
       void current.close()
     })
   }, [api, song.id, visible, method, readyRevision, loadAttempt, setError, latest, engineFailure, loadSession])
@@ -236,12 +231,8 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   }, [api, song.id, method, keyJob, setError, latest])
   useAbortableEffect((signal) => {
     if (!playing || !visible) return
-    frameLoop(() => {
-      const time = clock.current.currentTime
-      if (modeRef.current === 'original' && repeating && block && loopEnd !== undefined && time >= loopEnd && audio.current) audio.current.currentTime = block.show
-      callbacks.current.setPosition(clock.current.currentTime)
-    }, signal)
-  }, [playing, repeating, block, loopEnd, visible])
+    frameLoop(() => { callbacks.current.setPosition(clock.current.currentTime) }, signal)
+  }, [playing, visible])
   const loopShow = block?.show; const loopHide = loopEnd
   const [loopDropped, setLoopDropped] = useState(0)
   if (repeating && preview === 'idle' && (loopShow === undefined || loopHide === undefined || loopHide <= loopShow)) {
@@ -250,15 +241,9 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   useApplyEffect(() => { if (loopDropped > 0) engine.current?.setLoop(null) }, [loopDropped])
   useApplyEffect(() => {
     if (!repeating || preview !== 'idle' || !playing || loopShow === undefined || loopHide === undefined || loopHide <= loopShow) return
-    const loop: [number, number] = [loopShow, loopHide]
-    if (mode === 'mix') {
-      const current = engine.current
-      if (current?.playing) current.setLoop(loop)
-    } else {
-      const player = audio.current
-      if (player && (player.currentTime < loop[0] || player.currentTime >= loop[1])) player.currentTime = loop[0]
-    }
-  }, [repeating, playing, mode, preview, loopShow, loopHide])
+    const current = engine.current
+    if (current?.playing) current.setLoop([loopShow, loopHide])
+  }, [repeating, playing, preview, loopShow, loopHide])
   const savedGuideDb = song.export_defaults?.guide_level_db ?? -6
   const [seenGuideDb, setSeenGuideDb] = useState({ songId: song.id, db: savedGuideDb })
   const [adoptedGuideDb, setAdoptedGuideDb] = useState<{ db: number } | null>(null)
@@ -365,35 +350,42 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     }
     setTrack('guide', { enabled: true }); setError('guide', null); saveMixer({ guide: true })
   }
+  async function toggleOriginal(): Promise<void> {
+    if (controls.original.enabled) { setTrack('original', { enabled: false }); return }
+    const current = engine.current
+    if (!current || load !== 'ready' || originalRequest.current) return
+    if (!current.hasTrack('original')) {
+      const abort = new AbortController(); originalRequest.current = abort; setOriginalLoading(true)
+      try {
+        await current.loadTrack(api, song.id, 'original', method, abort.signal)
+        if (abort.signal.aborted || engine.current !== current) return
+      } catch (reason) { if (!abort.signal.aborted) setError('original', errorMessage(reason, '원곡을 불러오지 못했습니다.')); return }
+      finally { if (originalRequest.current === abort) { originalRequest.current = null; setOriginalLoading(false) } }
+    }
+    setTrack('original', { enabled: true }); setError('original', null)
+  }
+  function toggleMute(name: LaneName): void {
+    if (name === 'original') void toggleOriginal()
+    else setTrack(name, { enabled: !controls[name].enabled })
+  }
   async function start(at: number, loop: [number, number] | null = null): Promise<void> {
     if (previewRequest.current) {
       previewRequest.current.abort(); previewRequest.current = null; engine.current?.pause(); setPreview('idle')
     }
-    const sequence = ++startSequence.current
     try {
-      if (modeRef.current === 'original') {
-        const player = audio.current
-        if (!player) return
-        player.currentTime = at; await player.play()
-        if (modeRef.current === 'original' && !scrubbing.current) { playingRef.current = true; setPlaying(true) }
-        else player.pause()
-      } else {
-        if (!engine.current || load !== 'ready' || reduction === null) return
-        const current = engine.current
-        await current.play(at, loop)
-        if (engine.current === current && modeRef.current === 'mix' && current.playing) { playingRef.current = true; setPlaying(true) }
-      }
+      const current = engine.current
+      if (!current || load !== 'ready' || reduction === null) return
+      await current.play(at, loop)
+      if (engine.current === current && current.playing) { playingRef.current = true; setPlaying(true) }
       setError('playback', null)
     } catch (reason) {
-      if (sequence !== startSequence.current || scrubbing.current) return
       playingRef.current = false; setPlaying(false); setError('playback', errorMessage(reason, '오디오를 재생하지 못했습니다.'))
     }
   }
   function pause(): number {
     previewRequest.current?.abort()
     const time = clock.current.currentTime
-    if (modeRef.current === 'original') audio.current?.pause()
-    else engine.current?.pause()
+    engine.current?.pause()
     if (preview !== 'idle') setPreview('idle')
     playingRef.current = false; setPosition(time); setPlaying(false)
     return time
@@ -412,8 +404,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     const wasPlaying = playing
     if (preview !== 'idle') { pause(); setPreview('idle'); setRepeating(false) }
     if (wasPlaying && repeating && block && loopEnd !== undefined && (at < block.show || at >= loopEnd)) at = block.show
-    if (modeRef.current === 'original' && audio.current) audio.current.currentTime = at
-    else if (engine.current) {
+    if (engine.current) {
       engine.current.pause()
       engine.current.seek(at)
       if (wasPlaying && preview === 'idle') void start(at, repeating && block && loopEnd !== undefined ? [block.show, loopEnd] : null)
@@ -430,8 +421,7 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   }
   function moveClock(at: number): number {
     const time = Math.max(0, Math.min(at, duration > 0 ? duration : at))
-    if (modeRef.current === 'original' && audio.current) audio.current.currentTime = time
-    else engine.current?.seek(time)
+    engine.current?.seek(time)
     setPosition(time)
     return time
   }
@@ -447,30 +437,17 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
     resuming.current = token
     try { await start(time, loop) } finally { if (resuming.current === token) resuming.current = null }
   }
-  async function selectMode(next: 'mix' | 'original'): Promise<void> {
-    if (next === modeRef.current && preview === 'idle') return
-    if (next === 'mix' && (load !== 'ready' || reduction === null)) return
-    const wasPlaying = playingRef.current
-    let time = pause(); modeRef.current = next; setMode(next)
-    if (wasPlaying && repeating && block && loopEnd !== undefined && (time < block.show || time >= loopEnd)) time = block.show
-    if (next === 'mix') engine.current?.seek(time)
-    else if (audio.current) audio.current.currentTime = time
-    setPosition(time)
-    if (wasPlaying) await start(time, repeating && block && loopEnd !== undefined ? [block.show, loopEnd] : null)
-  }
   async function hearKey(variant: Variant): Promise<void> {
     const current = engine.current; const total = totalSemitones(variant)
     if (!current || load !== 'ready' || reduction === null || total === playKey || Math.abs(total) > 12 || preview !== 'idle' || keyLoading !== null) return
     const time = pause()
     if (time >= current.duration) { setError('preview', '곡 끝에서는 재생 위치를 옮긴 뒤 미리 들어 주세요.'); return }
     const activation = current.activate()
-    modeRef.current = 'mix'; setMode('mix'); current.seek(time); setRepeating(false); setPreview('loading'); setError('preview', null); setError('key', null)
+    current.seek(time); setRepeating(false); setPreview('loading'); setError('preview', null); setError('key', null)
     const abort = new AbortController(); previewRequest.current = abort
     try {
       await activation
-      const anySolo = Object.values(controls).some((track) => track.enabled && track.solo)
-      const guideAudible = controls.guide.enabled && !controls.guide.muted && (!anySolo || controls.guide.solo)
-      const data = await current.loadPreview(api, song.id, { semitones: variant.key, gender: variant.gender, start: time, duration: 20, mr_method: method, guide: guideAudible, peak_guide: controls.guide.enabled, guide_db: controls.guide.db }, abort.signal)
+      const data = await current.loadPreview(api, song.id, { semitones: variant.key, gender: variant.gender, start: time, duration: 20, mr_method: method, guide: controls.guide.enabled, guide_db: controls.guide.db }, abort.signal)
       if (abort.signal.aborted || engine.current !== current) return
       await current.playPreview(data, time)
       if (!abort.signal.aborted && current.playing) { playingRef.current = true; setPosition(time); setPreview('playing'); setPlaying(true) }
@@ -490,33 +467,17 @@ export function useMixer({ api, song, visible, position, duration, setPosition, 
   function cancelKey(): void { keyRequest.current?.abort(); keyRequest.current = null; setKeyJob(null) }
   function chooseReadyKey(total: number): void { if (total !== playKey || total !== totalSemitones({ key, gender })) makeKey({ key: total, gender: null }) }
   function stopPreview(): void { const at = pause(); engine.current?.seek(at); setPreview('idle'); setRepeating(false) }
-  function audioPlay(): void { if (modeRef.current === 'original') { playingRef.current = true; setPlaying(true) } }
-  function audioPause(): void { if (modeRef.current === 'original') { playingRef.current = false; setPlaying(false) } }
-  function audioEnd(): void {
-    if (modeRef.current !== 'original' || scrubbing.current) return
-    if (repeating && block && loopEnd !== undefined && loopEnd > block.show && audio.current) {
-      audio.current.currentTime = block.show
-      setPosition(block.show)
-      void audio.current.play().catch((reason: unknown) => { playingRef.current = false; setPlaying(false); setRepeating(false); setError('playback', errorMessage(reason, '오디오를 재생하지 못했습니다.')) })
-      return
-    }
-    playingRef.current = false; setPlaying(false); setRepeating(false)
-  }
-  function audioTime(time: number): void {
-    if (modeRef.current !== 'original' || scrubbing.current) return
-    if (repeating && block && loopEnd !== undefined && time >= loopEnd && audio.current) { audio.current.currentTime = block.show; time = block.show }
-    setPosition(time)
-  }
   function retry(kind: MixerErrorKind): void {
     if (kind === 'load') setLoadAttempt((value) => value + 1)
     else if (kind === 'key') { if (lastKeyJob) requestKey(lastKeyJob) }
     else if (kind === 'peak') setPeakAttempt((value) => value + 1)
     else if (kind === 'guide') { if (controls.guide.enabled) setGuideAttempt((value) => value + 1); else void toggleGuide() }
+    else if (kind === 'original') void toggleOriginal()
     else if (kind === 'save') commitGuide(controls.guide.db)
     else if (kind === 'mixerSave') { if (failedMixer.current) saveMixer(failedMixer.current) }
     else setError(kind, null)
   }
-  return { audio, clock, mixer: { mode, controls, load, guideLoading, guideSaving, reduction, errors, key, gender, preview, method, playKey, keyLoading, readyKeys,
-    setTrack, commitGuide, toggleGuide, playAll, repeat, seek, beginScrub, scrubTo, endScrub, selectMode, hearKey, stopPreview, makeKey, cancelKey, chooseReadyKey,
-    retry, pause, audioPlay, audioPause, audioEnd, audioTime } }
+  return { clock, mixer: { controls, load, guideLoading, originalLoading, guideSaving, reduction, errors, key, gender, preview, method, playKey, keyLoading, readyKeys,
+    setTrack, commitGuide, toggleGuide, playAll, repeat, seek, beginScrub, scrubTo, endScrub, toggleMute, hearKey, stopPreview, makeKey, cancelKey, chooseReadyKey,
+    retry, pause } }
 }

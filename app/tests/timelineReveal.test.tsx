@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Api } from '@/lib/api'
+import { defaultMutes } from './fixtures/lanes'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
 import { Timeline } from '@/features/editor/Timeline'
 
 const waveform = { duration: 100, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
-const api = { getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue(waveform) } as unknown as Api
+const api = { getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue(waveform), getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
 let harness: HookHarness | undefined
 let position = 0
 let playing = false
@@ -21,7 +22,7 @@ function labelled(label: string): Element {
 }
 const viewLeft = () => parseFloat((labelled('보는 구간').props.style as { left: string }).left)
 async function mount(): Promise<void> {
-  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks: [], selected: null, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill, problems: [], position, playing, detailHeight, reveal, snap: false, stopped: true, onSnapChange: () => {}, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, mutes: defaultMutes, blocks: [], selected: null, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill, problems: [], position, playing, detailHeight, reveal, snap: false, stopped: true, onSnapChange: () => {}, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
   await harness.flush()
 }
 async function update(): Promise<void> { harness!.rerender(); await harness!.flush(); await vi.advanceTimersByTimeAsync(20); await harness!.flush() }

@@ -19,7 +19,7 @@ export function useGuidePreview(api: Api | undefined, songId: string, start: num
     if (!api || id !== latest.current) return
     const abort = new AbortController(); request.current = abort
     try {
-      const data = await api.previewKey(songId, { semitones: settings.variant.key, gender: settings.variant.gender, start, duration: TASTE_SECONDS, mr_method: settings.mr_method, guide: true, peak_guide: true, guide_db: settings.guide_db }, abort.signal)
+      const data = await api.previewKey(songId, { semitones: settings.variant.key, gender: settings.variant.gender, start, duration: TASTE_SECONDS, mr_method: settings.mr_method, guide: true, guide_db: settings.guide_db }, abort.signal)
       if (id !== latest.current) return
       player.current ??= new GuidePreviewPlayer()
       const current = player.current
