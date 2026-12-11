@@ -6,7 +6,9 @@ import '@/styles.css'
 import { ProgressBar } from '@/components/ProgressBar'
 import { StartScreen } from '@/features/start/StartScreen'
 import { IconAction } from '@/features/songs/IconAction'
+import { BoxOpacityInput } from '@/features/songs/BoxOpacityInput'
 import { RubyHowTo } from '@/features/songs/RubyHowTo'
+import { SecondsInput } from '@/features/editor/EditorScreen'
 import { MakeModal } from '@/features/editor/MakeModal'
 import { TastePanel } from '@/features/editor/TastePanel'
 import { useJobs } from '@/hooks/useJobs'
@@ -151,8 +153,9 @@ async function run() {
   const tasteBreak = await breakTasteSource()
   const strictJobs = await strictModeJobs()
   const guideLevels = await typeGuideLevel()
+  const committedNumbers = await commitNumbers()
   const howToControl = await measureHowToControl()
-  return { rowFill, guideLevels, howToControl, opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, dropdownEscape, afterEscape, afterBackdrop, footerClose, keptLyrics, typingLayout, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
+  return { rowFill, guideLevels, committedNumbers, howToControl, opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, dropdownEscape, afterEscape, afterBackdrop, footerClose, keptLyrics, typingLayout, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
 }
 
 async function measureHowToControl() {
@@ -182,7 +185,46 @@ async function typeGuideLevel() {
     const outside: string[][] = []
     for (const value of ['-30.5', '-31', '6.5', '7', '1.25', 'a']) outside.push(await type(value))
     const cleared = await type(''); field.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 30))
-    return { negative, outside, cleared, restored: [field.value, level.value] }
+    const restored = [field.value, level.value]
+    const stepped: string[][] = []
+    for (const [key, shiftKey] of [['ArrowUp', false], ['ArrowDown', false], ['ArrowUp', true], ['ArrowUp', true], ['ArrowUp', true], ['ArrowUp', true]] as const) {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true })); await new Promise((resolve) => setTimeout(resolve, 30))
+      stepped.push([field.value, level.value])
+    }
+    return { negative, outside, cleared, restored, stepped }
+  } finally { root.unmount(); host.remove() }
+}
+
+async function commitNumbers() {
+  const host = document.createElement('div'); document.body.appendChild(host)
+  const root = createRoot(host)
+  const saved: string[] = []
+  function Fields() {
+    const [seconds, setSeconds] = useState(5)
+    const [opacity, setOpacity] = useState('60')
+    return <>
+      <SecondsInput label="초" min={3} max={60} disabled={false} value={seconds} onCommit={(next) => { saved.push(`초 ${next}`); setSeconds(next); return true }} />
+      <BoxOpacityInput disabled={false} value={opacity} onDraft={setOpacity} onCommit={(next) => { saved.push(`불투명도 ${next}`) }} />
+    </>
+  }
+  root.render(<Fields />)
+  try {
+    await waitFor(() => host.querySelector('[aria-label="초"]') !== null)
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
+    const steps: Array<[string, number]> = []
+    const record = (field: HTMLInputElement) => steps.push([field.value, saved.length])
+    for (const label of ['초', '박스 불투명도 숫자']) {
+      const field = host.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!
+      const press = async (key: string) => { field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); await settle() }
+      const type = async (value: string) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value); field.dispatchEvent(new Event('input', { bubbles: true })); await settle() }
+      const leave = async () => { field.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); await settle() }
+      await press('ArrowUp'); record(field)
+      await leave(); record(field)
+      if (label !== '초') continue
+      await type('12'); await type('1'); record(field)
+      await leave(); record(field)
+    }
+    return { steps, saved }
   } finally { root.unmount(); host.remove() }
 }
 

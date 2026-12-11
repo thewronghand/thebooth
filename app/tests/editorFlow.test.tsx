@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Button, Checkbox, Input, Modal, Select, Tabs, Tooltip } from '@thewrong/ui'
+import { Button, Checkbox, DecimalInput, Input, Modal, Select, Tabs, Tooltip } from '@thewrong/ui'
 import { ApiError, type Api, type Song, type TimingBlock, type TimingProblem } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -58,7 +58,11 @@ function element(tree: ReactNode, predicate: (item: Element) => boolean): Elemen
   if (!result) throw new Error('요소가 없습니다.')
   return result
 }
-const isInput = (item: Element): boolean => item.type === 'input' || item.type === Input
+const isInput = (item: Element): boolean => item.type === 'input' || item.type === Input || item.type === DecimalInput
+function typeInto(input: Element, value: string): void {
+  (input.props.onChange as (next: unknown) => void)(input.type === DecimalInput ? value : { target: { value } })
+}
+function blurWith(input: Element, value: string): void { (input.props.onBlur as (event: object) => void)({ currentTarget: { value } }) }
 function button(tree: ReactNode, label: string): Element { return element(tree, (item) => (item.props.children === label || (item.type === IconAction && item.props.label === label)) && typeof item.props.onClick === 'function') }
 function click(item: Element): void { (item.props.onClick as () => void)() }
 function lockReason(label: string): unknown { return element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props['aria-label'] === label || child.props.label === label) !== undefined).props.reason }
@@ -683,12 +687,12 @@ describe('편집기 흐름', () => {
         await harness.flush()
         expect(onInputDraft).not.toHaveBeenCalled()
         const original = element(harness.tree, isInput).props.value as string
-        ;(element(harness.tree, isInput).props.onChange as (event: object) => void)({ target: { value: '7' } })
+        typeInto(element(harness.tree, isInput), '7')
         expect(onInputDraft).toHaveBeenLastCalledWith(editKey, '7')
         await harness.flush()
-        ;(element(harness.tree, isInput).props.onChange as (event: object) => void)({ target: { value: original } }); await harness.flush()
+        typeInto(element(harness.tree, isInput), original); await harness.flush()
         expect(onInputDraft).toHaveBeenLastCalledWith(editKey, original)
-        ;(element(harness.tree, isInput).props.onChange as (event: object) => void)({ target: { value: '7' } }); await harness.flush()
+        typeInto(element(harness.tree, isInput), '7'); await harness.flush()
         expect(onInputDraft).toHaveBeenLastCalledWith(editKey, '7')
       } finally { harness.unmount() }
       expect(onInputDraft).toHaveBeenLastCalledWith(editKey, null)
@@ -737,8 +741,8 @@ describe('편집기 흐름', () => {
     try {
       await input.flush()
       const field = () => element(input.tree, isInput)
-      ;(field().props.onChange as (event: object) => void)({ target: { value: '10' } }); await input.flush()
-      ;(field().props.onBlur as () => void)(); await input.flush()
+      typeInto(field(), '10'); await input.flush()
+      blurWith(field(), '10'); await input.flush()
       await expect(guards.confirm()).resolves.toEqual({ blocked: expect.stringContaining('잘못 입력했거나 반영하지 못한 시각·초 값이 있어요.') })
     } finally { input.unmount() }
     await expect(guards.confirm()).resolves.toBe(true)
@@ -1287,11 +1291,11 @@ describe('편집기 상단과 화면 설정', () => {
     })
     await child.flush()
     let input = element(child.tree, isInput)
-    ;(input.props.onChange as (event: object) => void)({ target: { value } }); await child.flush()
+    typeInto(input, value); await child.flush()
     input = element(child.tree, isInput)
     const resolution = element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
     ;(resolution.props.onChange as (value: string) => void)('1920x1080')
-    ;(input.props.onBlur as () => void)(); await child.flush()
+    blurWith(input, value); await child.flush()
     expect(element(child.tree, isInput).props.value).toBe(value)
     await parent!.flush(); child.rerender(); await child.flush()
     expect(element(child.tree, isInput).props.disabled).toBe(true)
@@ -1300,8 +1304,30 @@ describe('편집기 상단과 화면 설정', () => {
     input = element(child.tree, isInput)
     expect(input.props.disabled).toBe(false)
     expect(input.props.value).toBe(value)
-    ;(input.props.onBlur as () => void)(); await child.flush(); await parent!.flush()
+    blurWith(input, value); await child.flush(); await parent!.flush()
     expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: patch })
+  })
+  it.each([
+    ['곡 정보 카드 길이', 2, 15],
+    ['카운트다운 앞 공백', 3, 60]
+  ] as const)('%s 입력은 0.5초 단위와 범위를 넘기고, 완성되지 않은 글자로 벗어나면 저장한 값으로 돌아간다', async (label, min, max) => {
+    await mount({ ...song, export_defaults: { title_card: { seconds: 5 }, countdown: { min_gap: 5 } } })
+    const found = element(parent!.tree, (entry) => entry.props.label === label)
+    const onCommit = vi.fn(() => true)
+    const harness = new HookHarness(() => (found.type as (props: Record<string, unknown>) => ReactNode)({ ...found.props, disabled: false, onCommit }))
+    try {
+      await harness.flush()
+      const field = () => element(harness.tree, isInput)
+      expect(field().type).toBe(DecimalInput)
+      expect(field().props).toMatchObject({ step: 0.5, min, max, value: '5' })
+      typeInto(field(), '12'); await harness.flush()
+      blurWith(field(), ''); await harness.flush()
+      expect(onCommit).not.toHaveBeenCalled()
+      expect(field().props.value).toBe('5')
+      typeInto(field(), '5.5'); await harness.flush()
+      blurWith(field(), '5.5'); await harness.flush()
+      expect(onCommit).toHaveBeenCalledExactlyOnceWith(5.5)
+    } finally { harness.unmount() }
   })
   it('분리 전에는 파형 API를 부르지 않는다', async () => {
     const getWaveform = vi.fn()
