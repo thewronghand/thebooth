@@ -6,7 +6,7 @@ import { committedBoxOpacity } from '@/features/songs/songLogic'
 
 type DraftProps = Parameters<typeof BoxOpacityInput>[0]
 type InputEvents = {
-  onChange: (event: { target: { value: string } }) => void
+  onChange: (value: string) => void
   onBlur: (event: { currentTarget: { value: string } }) => void
   onKeyDown: (event: { key: string; preventDefault: () => void; currentTarget: { blur: () => void } }) => void
 }
@@ -24,20 +24,20 @@ describe('박스 불투명도 입력', () => {
     })
     const parts = () => controls().props.children as [unknown, ReactElement<RangeEvents>, ReactElement<DraftProps>, unknown]
     const input = () => BoxOpacityInput(parts()[2].props).props as InputEvents
-    input().onChange({ target: { value: '5' } })
+    input().onChange('5')
     expect(draft).toBe('5')
     expect(value).toBe(60)
-    input().onChange({ target: { value: '50' } })
+    input().onChange('50')
     input().onBlur({ currentTarget: { value: draft } })
     expect([value, draft, parts()[1].props.value]).toEqual([50, '50', 50])
     parts()[1].props.onValueChange(75)
     expect([value, draft]).toEqual([75, '75'])
-    input().onChange({ target: { value: '5' } })
+    input().onChange('5')
     const preventDefault = vi.fn()
     input().onKeyDown({ key: 'Enter', preventDefault, currentTarget: { blur: () => input().onBlur({ currentTarget: { value: draft } }) } })
     expect(preventDefault).toHaveBeenCalledOnce()
     expect([value, draft, parts()[1].props.value]).toEqual([10, '10', 10])
-    input().onChange({ target: { value: '' } })
+    input().onChange('')
     input().onBlur({ currentTarget: { value: draft } })
     expect([value, draft]).toEqual([10, '10'])
   })

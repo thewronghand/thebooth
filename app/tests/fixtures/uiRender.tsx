@@ -182,7 +182,13 @@ async function typeGuideLevel() {
     const outside: string[][] = []
     for (const value of ['-30.5', '-31', '6.5', '7', '1.25', 'a']) outside.push(await type(value))
     const cleared = await type(''); field.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 30))
-    return { negative, outside, cleared, restored: [field.value, level.value] }
+    const restored = [field.value, level.value]
+    const stepped: string[][] = []
+    for (const [key, shiftKey] of [['ArrowUp', false], ['ArrowDown', false], ['ArrowUp', true], ['ArrowUp', true], ['ArrowUp', true], ['ArrowUp', true]] as const) {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true })); await new Promise((resolve) => setTimeout(resolve, 30))
+      stepped.push([field.value, level.value])
+    }
+    return { negative, outside, cleared, restored, stepped }
   } finally { root.unmount(); host.remove() }
 }
 

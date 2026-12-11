@@ -1,4 +1,4 @@
-import { Button, Checkbox, Input, Modal, Select, Tabs, type SelectOption } from '@thewrong/ui'
+import { Button, Checkbox, DecimalInput, Input, Modal, Select, Tabs, type SelectOption } from '@thewrong/ui'
 import { MousePointerClick, Upload } from 'lucide-react'
 import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
@@ -169,13 +169,13 @@ function SecondsInput({ label, value, min, max, disabled, onCommit, editKey, onI
   const report = useEditingReport(editKey, onInputDraft, onInvalid)
   const reportInvalid = report.invalid
   const setDraft = (next: string | null) => { setDraftState(next); report.draft(next) }
-  function commit(): void {
+  function commit(typed: string): void {
     if (draft === null || disabled) return
-    const number = Number(draft)
-    if (draft.trim() && Number.isFinite(number) && number >= min && number <= max && !onCommit(number)) { reportInvalid(true); return }
+    const number = Number(typed)
+    if (typed.trim() && Number.isFinite(number) && number >= min && number <= max && !onCommit(number)) { reportInvalid(true); return }
     setDraft(null); reportInvalid(false)
   }
-  return <Input variant="box" inputSize="small" containerProps={{ className: 'w-20' }} aria-label={label} type="number" min={min} max={max} step="0.5" disabled={disabled} value={draft ?? String(value)} onChange={(event) => { setDraft(event.target.value); reportInvalid(false) }} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
+  return <DecimalInput variant="box" inputSize="small" containerProps={{ className: 'w-20' }} aria-label={label} min={min} max={max} step={0.5} disabled={disabled} value={draft ?? String(value)} onChange={(next) => { setDraft(next); reportInvalid(false) }} onBlur={(event) => commit(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
 }
 
 function useNotifiedState<T>(initial: T | (() => T), notify: () => void): [T, (next: T | ((previous: T) => T)) => void, { readonly current: T }] {

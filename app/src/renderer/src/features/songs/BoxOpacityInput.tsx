@@ -1,4 +1,4 @@
-import { Input, Slider } from '@thewrong/ui'
+import { DecimalInput, Slider } from '@thewrong/ui'
 
 interface Props {
   value: string
@@ -8,9 +8,9 @@ interface Props {
 }
 
 export function BoxOpacityInput({ value, disabled, onDraft, onCommit }: Props) {
-  return <Input variant="box" inputSize="small" containerProps={{ className: 'w-20' }}
-    aria-label="박스 불투명도 숫자" type="number" min={10} max={100} step={1} disabled={disabled}
-    value={value} onChange={(event) => onDraft(event.target.value)}
+  return <DecimalInput variant="box" inputSize="small" containerProps={{ className: 'w-20' }}
+    aria-label="박스 불투명도 숫자" decimalPlaces={0} min={10} max={100} step={1} disabled={disabled}
+    value={value} onChange={onDraft}
     onBlur={(event) => onCommit(event.currentTarget.value)}
     onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
 }
