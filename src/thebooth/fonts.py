@@ -16,7 +16,7 @@ from pathlib import Path
 
 from fontTools.ttLib import TTCollection, TTFont, TTLibError  # type: ignore[import-untyped]
 
-from thebooth import subtitles
+from thebooth import pitch_bars, subtitles
 
 _FONT_LOCK = threading.Lock()
 _FONT_LOG = logging.getLogger("fontTools.ttLib.tables.O_S_2f_2")
@@ -41,6 +41,7 @@ class FontFace:
 
 def candidates() -> list[FontFace]:
     jp, box, kr = subtitles.fonts()
+    mono = pitch_bars.mono_font()
     if sys.platform == "darwin":
         root = Path("/System/Library/Fonts")
         return [
@@ -48,6 +49,8 @@ def candidates() -> list[FontFace]:
             FontFace("box", box, 400, (root / "ヒラギノ角ゴシック W4.ttc",)),
             FontFace("kr", kr, 400, (root / "AppleSDGothicNeo.ttc",)),
             FontFace("kr-bold", kr, 700, (root / "AppleSDGothicNeo.ttc",)),
+            FontFace("mono", mono, 400, (root / "Menlo.ttc",)),
+            FontFace("mono-bold", mono, 700, (root / "Menlo.ttc",)),
         ]
     if sys.platform == "win32":
         # Windows 파일명과 family 레코드는 아직 실측하지 못했다.
@@ -57,6 +60,8 @@ def candidates() -> list[FontFace]:
             FontFace("box", box, 400, (root / "YuGothR.ttc",)),
             FontFace("kr", kr, 400, (root / "malgun.ttf",)),
             FontFace("kr-bold", kr, 700, (root / "malgunbd.ttf",)),
+            FontFace("mono", mono, 400, (root / "consola.ttf",)),
+            FontFace("mono-bold", mono, 700, (root / "consolab.ttf",)),
         ]
     return []
 

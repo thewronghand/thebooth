@@ -7,7 +7,7 @@ import { Spinner } from '@/components/Spinner'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { TASTE_SECONDS } from '@/features/editor/TastePanel'
 import type { WriteHelp } from '@/lib/folderCheck'
-import type { Api, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
+import type { Api, BoxTone, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
 import { IconAction } from './IconAction'
 import { MR_METHODS, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, genderName, hasNotes, mp4Problem, removeVariant, selectedBackground, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
 import { useGuidePreview, type GuidePreviewSettings } from './useGuidePreview'
@@ -19,6 +19,7 @@ const heading = 'text-sm font-semibold'
 const GENDER_OPTIONS: SelectOption[] = [
   { value: 'none', label: '전환 없음' }, { value: 'm2f', label: '남→여 (+5)' }, { value: 'f2m', label: '여→남 (-5)' }
 ]
+const BOX_TONES: Record<BoxTone, string> = { dark: '어두운', light: '밝은', auto: '배경에 맞춘' }
 const NO_VARIANT: Variant = { key: 0, gender: null }
 
 function FormatOption({ checked, disabled, onChange, children }: { checked: boolean; disabled: boolean; onChange: (checked: boolean) => void; children: ReactNode }) {
@@ -67,7 +68,10 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const mp4Selected = effectiveForm.formats.includes('mp4')
   const selected = selectedBackground(normalizedForm, song)
   const backgroundLabel = selected === 'source' ? '원본 영상' : selected === 'image' ? '배경 이미지' : '단색'
-  const boxLabel = boxEnabled(form, selected !== 'solid') ? `박스 ${form.box_opacity}%` : '박스 없음'
+  const boxed = boxEnabled(form, selected !== 'solid')
+  const boxTone = BOX_TONES[form.box_tone ?? 'dark']
+  const boxLabel = boxed ? `${boxTone} 박스 ${form.box_opacity}%` : '박스 없음'
+  const pitchBarsLabel = boxed ? '음정 막대' : `음정 막대(${boxTone} 바탕 ${form.box_opacity}%)`
   const total = totalSemitones({ key, gender })
   const first = form.variants[0] ?? NO_VARIANT
   const fileSuffix = form.variants.length ? `- ${variantLabel(first)}${form.variants.length > 1 ? ` 외 ${form.variants.length - 1}개` : ''}` : null
@@ -113,7 +117,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
       </div>
       <fieldset disabled={!mp4Selected} aria-label="영상 설정" className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-sm disabled:opacity-50">
         {lyricsReady ? <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.lyrics !== false} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label> : <p>{song.has_lyrics ? "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다." : "가사는 편집기 '가사' 탭에서 넣을 수 있습니다."}</p>}
-        <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{(withLyrics || withPitchBars) && ` · ${boxLabel}`}{withLyrics && form.ruby && song.has_ruby && ' · 루비'}{withLyrics && form.countdown && ' · 카운트다운'}{form.title_card && ' · 곡 정보 카드'}{withPitchBars && ' · 음정 막대'}</p>
+        <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{(withLyrics || withPitchBars) && ` · ${boxLabel}`}{withLyrics && form.ruby && song.has_ruby && ' · 루비'}{withLyrics && form.countdown && ' · 카운트다운'}{form.title_card && ' · 곡 정보 카드'}{withPitchBars && ` · ${pitchBarsLabel}`}</p>
         <p className="text-slate-600">편집기 '화면' 탭에서 바꿀 수 있습니다.</p>
       </fieldset>
       <div className="space-y-3"><h3 className={heading}>키 목록</h3><div className="flex items-center gap-2">
