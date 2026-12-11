@@ -75,7 +75,7 @@ void app.whenReady().then(async () => {
   await window.loadURL(`${process.argv[2]}?compact=short`)
   await window.webContents.executeJavaScript('window.timelineReady()')
   const last = middle((await state()).blocks[3])
-  await drag(last, [last[0] + at(1.4) - at(0), last[1]])
+  await drag(last, [last[0] + at(1.1) - at(0), last[1]])
   const shortTools = await window.webContents.executeJavaScript('window.timelineToolBoxes()')
   window.webContents.debugger.detach()
   const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle, noteBars, syllableTools, shortTools })
