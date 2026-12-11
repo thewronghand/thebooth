@@ -53,7 +53,7 @@ function WaveformSkeleton({ active }: { active: boolean }) {
 
 export function TimelinePlaceholder({ wave, mutes, fill, detailHeight, compact }: { wave: PlaceholderWave; mutes: LaneMutes; fill: boolean; detailHeight?: number; compact: 'normal' | 'short' }) {
   const trackSize = detailTrackSize(fill, detailHeight, compact)
-  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인">
+  return <section className={`flex shrink-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'grow' : ''}`} aria-label="타임라인">
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>{Object.values(TOOLS).map((tool) => <IconAction key={tool.icon} {...tool} disabled reason={explain(tool.description, WAITING)} onClick={() => {}} />)}
       <IconAction {...SNAP} disabled reason={explain(SNAP.description, WAITING)} onClick={() => {}} />
     </div>
@@ -452,7 +452,7 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
   const distributeReason = !selectedBlock ? null : !editable ? '저장하는 중에는 바꿀 수 없습니다.' : picked ? picked.last <= picked.first ? '음절을 두 개 이상 골라 주세요.' : null : selectedBlock.chars.length < 2 ? '음절이 두 개 이상인 블록만 나눌 수 있습니다.' : null
   const distributeTool = <IconAction {...DISTRIBUTE} compact label={picked && picked.last > picked.first ? `균등 분배(음절 ${picked.last - picked.first + 1}개)` : DISTRIBUTE.label} description={distributeDescription} disabled={distributeReason !== null} reason={distributeReason && explain(distributeDescription, distributeReason)} onClick={distribute} />
   const floatingLeft = selectedBlock ? besideRange(selectedRange ?? [selectedBlock.show, selectedBlock.hide], syllableView, width, FLOATING_TOOL_WIDTH, FLOATING_TOOL_GAP, compact === 'short' ? SYLLABLE_TOOLS_WIDTH : 0) : null
-  return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDownCapture={(event) => { if (event.key !== 'Escape') return; if (marquee) { event.stopPropagation(); setMarquee(null) } else if (!drag.current && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
+  return <section className={`flex shrink-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'grow' : ''}`} aria-label="타임라인" onKeyDownCapture={(event) => { if (event.key !== 'Escape') return; if (marquee) { event.stopPropagation(); setMarquee(null) } else if (!drag.current && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
       <IconAction {...TOOLS.zoomIn} onClick={() => zoom(1 / 2)} />
       <IconAction {...TOOLS.zoomOut} onClick={() => zoom(2)} />
