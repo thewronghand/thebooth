@@ -1,4 +1,4 @@
-import { Modal } from '@thewrong/ui'
+import { Button, Modal } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectCommand } from '@shared/ipc'
@@ -679,6 +679,19 @@ describe('r3: 다시 마운트·오류 정리·막힘 안내·탭 복귀·엔진
     command!({ type: 'open' }); await settle()
     expect(bridge.openProjectDialog).not.toHaveBeenCalled()
     expect(mocks.api.createProject).not.toHaveBeenCalled()
+  })
+
+  it('편집기를 연 채 처리 엔진이 꺼지면 설명 없이 [환경 설정] 버튼만 남긴다', async () => {
+    const texts = () => { const found: unknown[] = []; findElement(harness!.tree, (item) => { found.push(item.props.children); return false }); return found }
+    const prepare = () => findElement(harness!.tree, (item) => item.type === Button && item.props.children === '환경 설정')
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
+    await mount()
+    command!({ type: 'new' }); await settle()
+    expect(prepare()).toBeUndefined()
+    mocks.sidecar = { status: 'starting' }; harness!.rerender(); await settle()
+    expect(texts()).not.toContain('처리 엔진이 준비되면 프로젝트를 만들거나 열 수 있습니다.')
+    ;(prepare()!.props.onClick as () => void)(); await settle()
+    expect(findElement(harness!.tree, (item) => item.type === SettingsModal)!.props.open).toBe(true)
   })
 })
 

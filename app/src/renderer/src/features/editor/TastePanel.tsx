@@ -1,6 +1,8 @@
 import { Button, Radio, Tooltip } from '@thewrong/ui'
 import { Pause, Play } from 'lucide-react'
 import { useCallback, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { ReasonButton } from '@/components/ReasonButton'
+import { IconAction } from '@/features/songs/IconAction'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useJob } from '@/hooks/useJob'
 import { useLatestRef } from '@/hooks/useLatestRef'
@@ -336,7 +338,8 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   const rowLabel = row && (row.status === 'waiting' ? '대기' : row.status === 'running' ? '진행 중' : row.status === 'done' ? '완료' : row.status === 'cancelled' ? '취소됨' : '실패')
   const progressLabel = row?.status === 'running' && row.progress !== null ? `${Math.round(row.progress * 100)}%` : null
   const statusEmpty = !rowLabel && !pendingLabel && !progressLabel
-  const resultHint = ready ? null : resultStart === null ? '[생성]을 누르면 만든 결과를 여기서 들을 수 있어요.' : working ? '맛보기를 만드는 중이에요.' : '이 구간을 지금 고른 모델로 만든 결과가 없어요.'
+  const resultIdle = player.phase.kind === 'idle'
+  const resultLocked = !resultIdle || ready || (resultStart !== null && working) ? null : resultStart === null ? '먼저 [생성]을 눌러 주세요.' : '이 구간을 지금 고른 모델로 만든 결과가 없어요.'
 
   return <section aria-labelledby="make-taste" className="space-y-3 text-sm">
     <h3 id="make-taste" className="font-semibold">맛보기</h3>
@@ -353,19 +356,19 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
         </div>
         <span className="shrink-0 tabular-nums text-slate-600">{formatTime(sourcePosition)} / {formatTime(songDuration)}</span>
         {working
-          ? <Button size="small" variant="danger" appearance="outlined" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? '취소하는 중…' : '맛보기 취소'}</Button>
-          : <Button size="small" aria-label={`여기서부터 ${TASTE_SECONDS}초 맛보기 생성`} disabled={generateAt === null || !usable} onClick={generate}>생성</Button>}
+          ? <ReasonButton size="small" variant="danger" appearance="outlined" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? '취소하는 중…' : '맛보기 취소'}</ReasonButton>
+          : <ReasonButton size="small" aria-label={`여기서부터 ${TASTE_SECONDS}초 맛보기 생성`} disabled={generateAt === null || !usable} reason={tooLate ? '곡 끝에서 5초 이상 앞에서 시작해 주세요.' : null} onClick={generate}>생성</ReasonButton>}
       </div>
-      <p id={noStart ? sourceNoteId : undefined} className="text-xs text-slate-500">{noStart ? '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.' : tooLate ? '곡 끝에서 5초 이상 앞에서 시작해 주세요.' : `여기서부터 ${TASTE_SECONDS}초: ${formatTime(start)} ~ ${formatTime(songDuration > 0 ? Math.min(songDuration, start + TASTE_SECONDS) : start + TASTE_SECONDS)}`}</p>
+      <p id={noStart ? sourceNoteId : undefined} className="min-h-4 text-xs text-slate-500">{noStart ? '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.' : tooLate ? null : `여기서부터 ${TASTE_SECONDS}초: ${formatTime(start)} ~ ${formatTime(songDuration > 0 ? Math.min(songDuration, start + TASTE_SECONDS) : start + TASTE_SECONDS)}`}</p>
       {sourceFailed && !noStart && <p id={sourceNoteId} className="text-xs text-rose-700">원곡을 읽지 못해 위 원곡 플레이어로는 들을 수 없어요. 맛보기 생성은 할 수 있어요.</p>}
       {sourceError && <p className="text-xs text-rose-700" role="alert">{sourceError}</p>}
     </div>
     <section aria-label="맛보기 결과" className="space-y-2 rounded-lg bg-slate-50 p-3">
       {segment !== null && <p data-taste-range className="text-xs font-semibold text-slate-600">{`${formatTime(segment)}부터 ${Number(segmentEnd.toFixed(1))}초`}</p>}
       <div className="flex items-center gap-2">
-        {player.phase.kind !== 'idle'
-          ? <Tooltip content="맛보기 결과 일시정지"><Button size="small" variant="secondary" appearance="outlined" aria-label="맛보기 결과 일시정지" onClick={() => dispatch({ type: 'pause', position: enginePosition() })}><Pause size={16} aria-hidden="true" /></Button></Tooltip>
-          : <Tooltip content="맛보기 결과 재생"><Button size="small" variant="secondary" appearance="outlined" aria-label="맛보기 결과 재생" disabled={!ready} onClick={() => dispatch({ type: 'play' })}><Play size={16} aria-hidden="true" /></Button></Tooltip>}
+        {resultIdle
+          ? <IconAction label="맛보기 결과 재생" icon="play" disabled={!ready} reason={resultLocked} onClick={() => dispatch({ type: 'play' })} />
+          : <IconAction label="맛보기 결과 일시정지" icon="pause" onClick={() => dispatch({ type: 'pause', position: enginePosition() })} />}
         <div className="min-w-32 flex-1"><SeekBar label="맛보기 결과 재생 위치" position={resultPosition} duration={segmentEnd} disabled={!ready} onBegin={beginResultSeek} onMove={setResultDrag} onEnd={endResultSeek} /></div>
         <span className="shrink-0 tabular-nums text-slate-600" aria-label="맛보기 결과 재생 시간">{formatTime(resultPosition)} / {formatTime(segmentEnd)}</span>
       </div>
@@ -383,7 +386,6 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
         {progressLabel && <span data-taste-progress className="tabular-nums">{progressLabel}</span>}
       </div>
       {row?.status === 'failed' && row.error && <p className="text-xs text-rose-700" role="alert">{row.error}</p>}
-      {resultHint && <p className="text-xs text-slate-500">{resultHint}</p>}
       {player.error && <p className="text-xs text-rose-700" role="alert">{player.error}</p>}
     </section>
     {listError && <p className="text-xs text-rose-700" role="alert">{listError}</p>}

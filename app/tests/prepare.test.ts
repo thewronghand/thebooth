@@ -3,7 +3,7 @@ import { ApiError, errorMessage, type Model } from '@/lib/api'
 import { initialJobEventsState } from '@/lib/jobEvents'
 import { canPullModel, downloadProgressLabel, formatSize, licenseLabel, licenseLink, modelDisplayState, modelSections, purposeLabel, supportedModels } from '@/features/prepare/modelDisplay'
 import { snapshot } from './fixtures'
-import { runtimeDisplay, runtimeDownloadNotice, variantLabel, variantName } from '@/features/prepare/runtimeDisplay'
+import { runtimeDisplay, runtimeDownloadNotice, variantName } from '@/features/prepare/runtimeDisplay'
 import { appScreen, appView, canRebuildRuntime, windowLayoutOf } from '@/features/prepare/appView'
 import { runtimeVariantChoices } from '@shared/ipc'
 
@@ -42,10 +42,8 @@ describe('준비 화면 표시', () => {
     expect(runtimeDisplay({ status: 'ready', variant: 'default' }).action).toBeNull()
     expect(runtimeDisplay({ status: 'failed', message: '오류', logs: [] })).toEqual({ message: '오류', action: 'retry' })
     expect(runtimeDisplay({ status: 'cancelled' }).action).toBe('retry')
-    expect(variantLabel('cpu')).toContain('CPU')
-    expect(variantLabel('cu132')).toContain('CUDA 13.2')
-    expect(variantLabel('default')).toContain('MPS')
-    expect(variantLabel('development')).toContain('개발')
+    expect(variantName('default')).toBe('Apple Silicon (MPS)')
+    expect(variantName('development')).toBe('개발 환경')
     expect(variantName('cu132')).toBe('NVIDIA GPU (CUDA 13.2)')
     expect(variantName('cpu')).toBe('CPU')
   })

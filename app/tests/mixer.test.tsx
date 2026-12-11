@@ -362,11 +362,20 @@ it('오류별 다시 시도는 해당 요청만 재시도하고 다른 오류를
   expect((api.mixerTrack as ReturnType<typeof vi.fn>).mock.calls.length).toBe(trackCalls)
 })
 
-it('표시가 0.0dB로 반올림되면 감소 없음으로 표시하고 미분리 곡에는 음량 계산을 띄우지 않는다', async () => {
-  ;(api.previewPeak as ReturnType<typeof vi.fn>).mockResolvedValue({ reduction_db: -0.02 })
+it.each([[-0.02, null], [-0.06, '내보내면 전체 -0.1 dB (원키 기준)']] as const)('내보내기 음량이 %d dB 바뀌면 반올림한 값이 0이 아닐 때만 알린다', async (reduction_db, shown) => {
+  ;(api.previewPeak as ReturnType<typeof vi.fn>).mockResolvedValue({ reduction_db })
   await mount(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
+  expect(mixer.reduction).toBe(reduction_db)
+  const lines: string[] = []
+  findElement(Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} }), (item) => { if (item.type === 'span' && typeof item.props.children === 'string' && item.props.children.startsWith('내보내')) lines.push(item.props.children); return false })
+  expect(lines).toEqual(shown === null ? [] : [shown])
+})
+
+it('분리한 곡에는 내보내기 음량 계산 중을 띄우고 미분리 곡에는 띄우지 않는다', async () => {
+  ;(api.previewPeak as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}))
+  await mount(); await flush()
   let tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} })
-  expect(findElement(tree, (item) => item.props.children === '내보내면 음량 감소 없음 (원키 기준)')).toBeDefined()
+  expect(findElement(tree, (item) => item.props.children === '내보내기 음량 계산 중')).toBeDefined()
   currentSong = { ...song, status: { ...song.status, separation: 'none' } }; harness!.rerender(); await flush()
   tree = Mixer({ mixer, song: currentSong, compact: false, position: 0, duration: 100, keyOpen: false, onKeyOpenChange: () => {} })
   expect(findElement(tree, (item) => item.props.children === '내보내기 음량 계산 중')).toBeUndefined()

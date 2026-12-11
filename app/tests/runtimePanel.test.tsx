@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { RuntimePanel } from '@/features/prepare/RuntimePanel'
 import { cancelAndRetryRuntime } from '@/features/prepare/runtimeDisplay'
 import type { RuntimeState } from '@shared/ipc'
+import { screenText, tipOf } from './fixtures'
 
 describe('실행 환경 정지 안내', () => {
   const installing: RuntimeState = { status: 'syncing', stage: 'installing', startedAt: 1, variant: 'default', reason: 'initial', logs: [] }
@@ -20,6 +21,19 @@ describe('실행 환경 정지 안내', () => {
     expect(active).not.toContain('취소 후 다시 시도')
     const copying = renderToStaticMarkup(<RuntimePanel state={{ ...installing, stage: 'copying', stalled: true }} />)
     expect(copying).not.toContain('취소 후 다시 시도')
+  })
+
+  it('구성 안내는 제목 옆 인포 툴팁에만 두고, 화면에는 진행 상태와 짧은 환경 이름을 남긴다', () => {
+    const icon = /<span\b[^>]*role="img"[^>]*>/
+    const html = renderToStaticMarkup(<RuntimePanel state={installing} />)
+    expect(tipOf(html, icon)).toBe('처음 구성할 때는 수백 MB 이상을 받습니다. Windows NVIDIA 환경은 수 GB가 필요할 수 있습니다.')
+    expect(screenText(html)).not.toContain('수백 MB')
+    expect(html).toContain('>Python과 패키지를 설치하고 있습니다.</p>')
+    expect(html).toContain('>Apple Silicon (MPS)</p>')
+    expect(renderToStaticMarkup(<RuntimePanel state={{ status: 'checking', startedAt: 1 }} />)).not.toMatch(icon)
+    const failed = renderToStaticMarkup(<RuntimePanel state={{ status: 'ready', variant: 'cpu' }} />)
+    expect(failed).not.toMatch(icon)
+    expect(failed).toContain('>CPU</p>')
   })
 
   it('취소 완료를 기다려 한 번 재시도하고, 취소가 실패하면 재시도하지 않는다', async () => {

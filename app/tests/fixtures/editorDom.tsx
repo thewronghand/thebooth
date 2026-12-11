@@ -183,9 +183,16 @@ Object.assign(window, { editorReady: async () => {
   await waitFor(() => ![...document.querySelectorAll('[aria-label="믹서"] output')].some((item) => item.textContent?.endsWith(' dB')))
   const automatic = layout()
   const blocked = button('모니터 펼치기').disabled
-  const reason = document.body.textContent?.includes('공간이 부족해 펼칠 수 없습니다.') === true
+  const locked = button('모니터 펼치기').closest('[aria-disabled="true"]')
+  const reason = document.getElementById(locked?.getAttribute('aria-describedby') ?? '')?.textContent ?? null
+  const onScreen = document.body.innerText.includes('공간이 부족해')
+  const rect = button('모니터 펼치기').getBoundingClientRect()
+  const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
   button('모니터 펼치기').click()
-  return { automatic, blocked, reason, afterAttempt: layout() }
+  return { automatic, blocked, reason, onScreen, point, afterAttempt: layout() }
+}, editorTooltip: async () => {
+  await waitFor(() => Boolean(document.querySelector('[role="tooltip"]')))
+  return document.querySelector<HTMLElement>('[role="tooltip"]')?.innerText ?? null
 }, editorPointerTarget: (kind: 'body' | 'start' | 'end') => {
   const target = kind === 'body' ? blockButton() : document.querySelector<HTMLButtonElement>(`button[aria-label="1번째 블록 ${kind === 'start' ? '시작' : '끝'} 늘이기"]`)
   if (!target) throw new Error('끌기 대상이 없습니다.')

@@ -419,7 +419,7 @@ export default function App() {
         {view.showSongs && <IconAction label="환경 설정" icon="settings" onClick={showPrepare} />}
       </header>
       <main className="px-8 py-6">
-        {view.showRuntime && <><h2 className="text-lg font-bold">실행 환경 준비</h2><p className="mt-1 text-sm text-slate-600">처음 한 번만 설치합니다.</p><RuntimePanel state={runtime} /></>}
+        {view.showRuntime && <><h2 className="text-lg font-bold">실행 환경 준비</h2><RuntimePanel state={runtime} /></>}
         {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
         {settingsModal}
         {errorAlert}
@@ -449,7 +449,7 @@ export default function App() {
       {settingsModal}
       {errorAlert}
       {api && songId && <div hidden={!editorVisible}><EditorContainer key={`${songId}:${editorNonce}`} api={api} id={songId} visible={editorVisible} firstMakes={firstMakes} registerLeaveGuard={registerLeaveGuard} registerProject={registerProject} onSaveProject={() => void saveProject(false)} onProjectStatus={changeProjectWindow} onBack={() => void leaveThen(goStart)} onPrepare={showPrepare} /></div>}
-      {view.showSongs && !api && <div className="mt-8 flex flex-wrap items-center gap-3 text-sm text-slate-500"><p>{ENGINE_NOT_READY}</p><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
+      {view.showSongs && !api && <div className="mt-8"><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
     </main>
   </div>
 }

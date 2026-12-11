@@ -116,7 +116,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
         {!recent && !error && <p className="px-6 text-sm text-slate-500">최근 프로젝트를 불러오는 중…</p>}
         {recent && recent.length === 0 && <div className="flex flex-col items-center gap-2 px-6 py-16 text-center text-sm text-slate-500">
           <FolderOpen size={32} aria-hidden="true" className="text-slate-300" />
-          <p>아직 연 프로젝트가 없습니다. 새로 만들기로 시작해 보세요.</p>
+          <p>아직 연 프로젝트가 없습니다.</p>
         </div>}
         {recent && recent.length > 0 && <ul>
           {recent.map((item) => <li key={item.path} className="relative flex items-center">

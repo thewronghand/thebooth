@@ -7,6 +7,7 @@ vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof imp
 vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null }) }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 
+import { ReasonButton } from '@/components/ReasonButton'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { Timeline } from '@/features/editor/Timeline'
 import { SeekBar } from '@/features/editor/SeekBar'
@@ -162,7 +163,9 @@ describe('편집기 패널 크기', () => {
       expect(separator('타임라인 높이 조절')!.props.max).toBe(max)
       expect(timeline().props.detailHeight).toBe(max)
       expect(760 - headerHeight - 40 - 100 - 148 - (max ?? 0)).toBe(176)
+      expect(get((item) => item.type === ReasonButton).props).toMatchObject({ children: '모니터 접기', disabled: false, reason: null })
     } else {
+      expect(get((item) => item.type === ReasonButton).props).toMatchObject({ children: '모니터 펼치기', disabled: true, reason: '공간이 부족해 펼칠 수 없습니다.' })
       expect(separator('타임라인 높이 조절')).toBeUndefined()
       expect(timeline().props.fill).toBe(true)
     }

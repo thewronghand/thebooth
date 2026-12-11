@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { Checkbox, Modal, Textarea, Tooltip } from '@thewrong/ui'
+import { Checkbox, Modal, Textarea } from '@thewrong/ui'
 import type { Api, ParsedLyrics, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -9,7 +9,8 @@ vi.mock('react', async (importOriginal) => ({
   ...await import('./hookHarness')
 }))
 
-import { LYRICS_LANGUAGES, LyricsEditor, lyricsUnsaved, RUBY_HINT, RUBY_HINTS, rubyStepDescription } from '@/features/songs/LyricsEditor'
+import { InfoTip } from '@/components/InfoTip'
+import { LYRICS_LANGUAGES, LyricsEditor, lyricsUnsaved, RUBY_HINT, RUBY_HINTS } from '@/features/songs/LyricsEditor'
 import { RubyHowTo } from '@/features/songs/RubyHowTo'
 import { RubyPreview } from '@/features/songs/RubyPreview'
 
@@ -246,7 +247,7 @@ describe('가사 저장과 dirty 상태', () => {
     await harness.flush()
     ;(button(harness.tree, '다음')!.props.onClick as () => void)()
     await harness.flush()
-    expect(findElement(harness.tree, (item) => item.props.children === "자동으로 루비 처리된 결과를 확인하고, 수동으로 수정할 수 있습니다. 수정할 게 없으면 '저장하고 정렬'로 넘어가 주세요.")).toBeDefined()
+    expect(findElement(harness.tree, (item) => typeof item.props.children === 'string' && item.props.children.includes('수정할 게 없으면'))).toBeUndefined()
     expect(button(harness.tree, '저장하고 정렬')).toBeDefined()
     expect(findElement(harness.tree, (item) => item.type === RubyHowTo)).toBeDefined()
     expect(findElement(harness.tree, (item) => item.type === Checkbox.Line)).toBeUndefined()
@@ -297,22 +298,16 @@ describe('가사 저장과 dirty 상태', () => {
     expect(findElement(harness.tree, (element) => typeof element.props['aria-label'] === 'string' && element.props['aria-label'] === '가사 편집 단계')).toBeUndefined()
     const row = findElement(harness.tree, (element) => element.type === 'div' && Boolean(findElement(element.props.children as ReactNode, (item) => item.props.id === 'lyrics-language')) && Boolean(findElement(element.props.children as ReactNode, (item) => item.type === Checkbox.Line)) && !findElement(element.props.children as ReactNode, (item) => item.type === Textarea))
     expect(row).toBeDefined()
-    const tooltip = findElement(row!.props.children as ReactNode, (item) => item.type === Tooltip)!
-    expect(tooltip.props.content).toBe(RUBY_HINT)
+    const tip = findElement(row!.props.children as ReactNode, (item) => item.type === InfoTip)!
+    expect(tip.props.content).toBe(RUBY_HINT)
     const list = RUBY_HINT as Element
     expect(list.type).toBe('ul'); expect(list.props.className).toContain('list-disc')
     const shown: unknown[] = []
     findElement(list, (item) => { if (item.type === 'li') shown.push(item.props.children); return false })
     expect(shown).toEqual([...RUBY_HINTS])
     expect(RUBY_HINTS).toEqual(['일본어 가사 입력 시 후리가나 표시 지원', '가사 정렬 후 루비 처리 확인 및 수정 가능'])
-    const icon = findElement(tooltip.props.children as ReactNode, (item) => item.props['aria-label'] === '루비 처리 설명')!
-    expect(icon.props.tabIndex).toBe(0)
-    const described = findElement(row!.props.children as ReactNode, (item) => item.props.id === icon.props['aria-describedby'])!
-    expect(described.props.hidden).toBe(true)
-    // 외부 제약: aria-describedby 설명은 참조한 요소의 텍스트를 한 문자열로 이어 붙인다.
-    const items: unknown[] = []
-    findElement(described.props.children as ReactNode, (item) => { if (item.type === 'li') items.push(item.props.children); return false })
-    expect(items).toEqual([[RUBY_HINTS[0], '.'], [RUBY_HINTS[1], '.']])
+    expect(tip.props.label).toBe('루비 처리 설명')
+    expect(tip.props.description).toBe('일본어 가사 입력 시 후리가나 표시 지원. 가사 정렬 후 루비 처리 확인 및 수정 가능.')
     expect(findElement(harness.tree, (element) => typeof element.props.children === 'string' && element.props.children.includes('나무위키'))).toBeUndefined()
     expect(button(harness.tree, '다음')).toBeDefined()
     expect(button(harness.tree, '다음 · 루비 확인')).toBeUndefined()
@@ -439,17 +434,42 @@ describe('가사 저장과 dirty 상태', () => {
   })
 })
 
-describe('루비 확인 설명 문구', () => {
-  it('진행 버튼 이름에 맞춰 조사를 붙인다', () => {
-    expect(rubyStepDescription('만들기')).toBe("자동으로 루비 처리된 결과를 확인하고, 수동으로 수정할 수 있습니다. 수정할 게 없으면 '만들기'로 넘어가 주세요.")
-    expect(rubyStepDescription('저장하고 정렬')).toContain("'저장하고 정렬'로 넘어가")
-    expect(rubyStepDescription('저장')).toContain("'저장'으로 넘어가")
+describe('만들기를 막은 이유', () => {
+  const reason = '이미 이 설정으로 만들어져 있습니다.'
+  async function open(submitBlocked: string | null, onMake: () => Promise<void>): Promise<void> {
+    harness!.unmount()
+    currentSong = { ...song, status: { ...song.status, alignment: 'ready' } }
+    const api = { getLyricsEditor: vi.fn().mockResolvedValue({ text: '가사', language: 'ko', ruby: false, format: 'auto', blocks: [{ ruby: [] }] }), parseLyrics: vi.fn().mockResolvedValue(parsed), saveLyricsEditor: save } as unknown as Api
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake, submitLabel: '만들기', submitBlocked, reuseSavedForMake: true }))
+    await harness.flush(); await vi.advanceTimersByTimeAsync(180); await harness.flush()
+  }
+
+  it('꺼진 [저장된 가사로 만들기]와 [만들기]에 이유를 달고 화면 글로는 두지 않는다', async () => {
+    const onMake = vi.fn(async () => {})
+    await open(reason, onMake)
+    const saved = button(harness!.tree, '저장된 가사로 만들기')!
+    expect(saved.props).toMatchObject({ disabled: true, reason })
+    ;(saved.props.onClick as () => void)(); await harness!.flush()
+    expect(onMake).not.toHaveBeenCalled()
+    await typeLyrics('가사 고침')
+    expect(button(harness!.tree, '만들기')?.props).toMatchObject({ disabled: true, reason })
+    expect(findElement(harness!.tree, (item) => item.props.children === reason)).toBeUndefined()
+  })
+
+  it('막은 이유가 없으면 저장된 가사로 바로 만든다', async () => {
+    const onMake = vi.fn(async () => {})
+    await open(null, onMake)
+    const saved = button(harness!.tree, '저장된 가사로 만들기')!
+    expect(saved.props).toMatchObject({ disabled: false, reason: null })
+    ;(saved.props.onClick as () => void)(); await harness!.flush()
+    expect(onMake).toHaveBeenCalledOnce()
   })
 })
 
 describe('가사 입력 미리보기', () => {
   const articles = (tree: ReactNode): Element[] => { const found: Element[] = []; findElement(tree, (item) => { if (item.type === 'article') found.push(item); return false }); return found }
   const text = (tree: ReactNode, value: string): Element | undefined => findElement(tree, (item) => item.props.children === value)
+  const box = () => findElement(harness!.tree, (item) => item.props['data-lyrics-preview'] === true)!
 
   it('입력을 다시 나누는 동안 이전 블록을 그대로 보이고, 나눈 뒤 바꾼다', async () => {
     harness!.unmount()
@@ -467,10 +487,9 @@ describe('가사 입력 미리보기', () => {
     await vi.advanceTimersByTimeAsync(180); await harness.flush()
     expect(articles(harness.tree)).toHaveLength(2)
     expect(button(harness.tree, '저장하고 정렬')?.props.disabled).toBe(false)
-    expect(text(harness.tree, '가사를 입력하면 여기에 보입니다.')).toBeUndefined()
     await typeLyrics('')
     expect(articles(harness.tree)).toHaveLength(0)
-    expect(text(harness.tree, '가사를 입력하면 여기에 보입니다.')).toBeDefined()
+    expect(findElement(box().props.children as ReactNode, () => true)).toBeUndefined()
     expect(findElement(harness.tree, (item) => item.type === 'p' && Array.isArray(item.props.children) && String(item.props.children.join('')).startsWith('총 '))).toBeUndefined()
   })
 
@@ -496,7 +515,6 @@ describe('가사 입력 미리보기', () => {
     const parseLyrics = vi.fn().mockResolvedValueOnce(parsed).mockRejectedValueOnce(new Error('연결 끊김')).mockResolvedValueOnce({ ...parsed, blocks: [], removed_sections: 1 })
     const api = { getLyricsEditor: vi.fn().mockResolvedValue({ text: '가사', language: 'ko', ruby: false, blocks: [{ ruby: [] }] }), parseLyrics } as unknown as Api
     harness = new HookHarness(() => LyricsEditor({ api, song, busy: false, visible: true, onSaved: () => {}, onMake: async () => {} }))
-    const box = () => findElement(harness!.tree, (item) => item.props['data-lyrics-preview'] === true)!
     await harness.flush()
     await vi.advanceTimersByTimeAsync(180); await harness.flush()
     expect(box().props.className).not.toContain('opacity-50')

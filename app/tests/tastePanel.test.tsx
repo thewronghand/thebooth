@@ -21,6 +21,8 @@ vi.mock('@/hooks/useJob', async () => {
 })
 import { initialTasteStart, TastePanel, tasteWindow, type TasteCommands } from '@/features/editor/TastePanel'
 import { SeekBar } from '@/features/editor/SeekBar'
+import { IconAction } from '@/features/songs/IconAction'
+import { ReasonButton } from '@/components/ReasonButton'
 
 type ParamEvent = { kind: 'set'; time: number; value: number } | { kind: 'target'; time: number; value: number; constant: number }
 class FakeAudioParam {
@@ -87,8 +89,10 @@ const bytes = (value: number) => ({ data: Uint8Array.of(value).buffer, gain: 2 }
 function element(test: (item: Element) => boolean, tree: ReactNode = harness!.tree): Element {
   const value = findElement(tree, test); if (!value) throw new Error('요소가 없습니다.'); return value
 }
-const labelled = (label: string) => element((item) => item.props['aria-label'] === label)
-const named = (name: string) => element((item) => item.type === Button && (item.props.children === name || item.props['aria-label'] === name))
+const hasLabel = (item: Element, label: string) => item.props['aria-label'] === label || (item.type === IconAction && item.props.label === label)
+const labelled = (label: string) => element((item) => hasLabel(item, label))
+const named = (name: string) => element((item) => (item.type === Button || item.type === ReasonButton || item.type === IconAction) && (item.props.children === name || hasLabel(item, name)))
+const onScreen = (text: string) => findElement(harness!.tree, (item) => item.props.children === text) !== undefined
 const radio = (value: string) => element((item) => item.type === Radio.Item && item.props.name === 'taste-listen' && item.props.value === value)
 const seek = (label: string) => element((item) => item.type === SeekBar && item.props.label === label)
 const generateButton = () => named(`여기서부터 20초 맛보기 생성`)
@@ -201,7 +205,8 @@ it('결과 플레이어는 처음에 꺼져 있고 [생성]이 끝나면 켜진�
   results = [result('old', 'htdemucs', 90)]
   api.startTaste.mockResolvedValue({ taste_id: 'a1', job_id: 'job-a' })
   await mount()
-  expect(named('맛보기 결과 재생').props.disabled).toBe(true)
+  expect(named('맛보기 결과 재생').props).toMatchObject({ disabled: true, reason: '먼저 [생성]을 눌러 주세요.' })
+  expect(onScreen('먼저 [생성]을 눌러 주세요.')).toBe(false)
   expect(seek('맛보기 결과 재생 위치').props.disabled).toBe(true)
   expect(radio('mr').props.disabled).toBe(true)
   await click(generateButton())
@@ -212,11 +217,11 @@ it('결과 플레이어는 처음에 꺼져 있고 [생성]이 끝나면 켜진�
   const progress = element((item) => item.props['data-taste-progress'] === true).props
   expect(progress.children).toBe('42%'); expect(progress['aria-hidden']).toBeUndefined()
   expect(findElement(statusRegion()!.props.children as ReactNode, (item) => item.props['data-taste-progress'] === true)).toBeUndefined()
-  expect(named('맛보기 결과 재생').props.disabled).toBe(true)
+  expect(named('맛보기 결과 재생').props).toMatchObject({ disabled: true, reason: null })
   results = [result('a1', 'htdemucs')]
   setJob('job-a', { status: 'done', result: { taste_id: 'a1' } }); await settle()
   expect(status()).toBe('완료')
-  expect(named('맛보기 결과 재생').props.disabled).toBe(false)
+  expect(named('맛보기 결과 재생').props).toMatchObject({ disabled: false, reason: null })
   expect(seek('맛보기 결과 재생 위치').props.disabled).toBe(false)
   expect(seek('맛보기 결과 재생 위치').props.duration).toBe(20)
   expect(radio('mr').props.checked).toBe(true)
@@ -245,8 +250,8 @@ it('[생성]은 위에서 고른 모델과 원곡 재생 위치로 만들고, �
   expect(api.startTaste).toHaveBeenLastCalledWith(song.id, 'melband-roformer', 61)
   expect(named('맛보기 결과 재생').props.disabled).toBe(false)
   await chooseModel('htdemucs')
-  expect(named('맛보기 결과 재생').props.disabled).toBe(true)
-  expect(findElement(harness!.tree, (item) => item.props.children === '이 구간을 지금 고른 모델로 만든 결과가 없어요.')).toBeDefined()
+  expect(named('맛보기 결과 재생').props).toMatchObject({ disabled: true, reason: '이 구간을 지금 고른 모델로 만든 결과가 없어요.' })
+  expect(onScreen('이 구간을 지금 고른 모델로 만든 결과가 없어요.')).toBe(false)
   await chooseModel('melband-roformer')
   expect(named('맛보기 결과 재생').props.disabled).toBe(false)
 })
@@ -256,11 +261,16 @@ it('설치하지 않은 모델이면 [생성]을 끈다', async () => {
   expect(generateButton().props.disabled).toBe(true)
 })
 
-it('곡 끝에서 5초 안쪽이면 [생성]을 끄고 안내한다', async () => {
+it('곡 끝에서 5초 안쪽이면 [생성]을 끄고 이유를 버튼에 달며, 범위 줄은 자리를 지킨 채 비운다', async () => {
+  const reason = '곡 끝에서 5초 이상 앞에서 시작해 주세요.'
+  const rangeLine = () => element((item) => item.type === 'p' && typeof item.props.className === 'string' && item.props.className.includes('min-h-4'))
   await mount()
+  expect(generateButton().props).toMatchObject({ disabled: false, reason: null })
+  expect(rangeLine().props.children).toBe('여기서부터 20초: 0:30.00 ~ 0:50.00')
   await moveSource(297)
-  expect(generateButton().props.disabled).toBe(true)
-  expect(findElement(harness!.tree, (item) => item.props.children === '곡 끝에서 5초 이상 앞에서 시작해 주세요.')).toBeDefined()
+  expect(generateButton().props).toMatchObject({ disabled: true, reason })
+  expect(onScreen(reason)).toBe(false)
+  expect(rangeLine().props.children).toBeNull()
 })
 
 it('결과를 틀면 원곡이 멈추고, 원곡을 틀면 결과가 멈춘다', async () => {
@@ -388,7 +398,7 @@ it('음원을 받는 중 설정 단계를 벗어나면 응답 뒤에도 재생�
   commands.current!.stop(); await settle()
   resolve(bytes(2)); await settle()
   expect(FakeContext.all[0].sources.filter((item) => item.start.mock.calls.length && !item.stop.mock.calls.length)).toHaveLength(0)
-  expect(findElement(harness!.tree, (item) => item.props['aria-label'] === '맛보기 결과 일시정지')).toBeUndefined()
+  expect(findElement(harness!.tree, (item) => hasLabel(item, '맛보기 결과 일시정지'))).toBeUndefined()
 })
 
 it('재생을 시작하지 못하면 오류를 보이고 멈춘 상태로 돌아간다', async () => {

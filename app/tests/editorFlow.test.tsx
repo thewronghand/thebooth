@@ -13,6 +13,7 @@ const confirmToast = vi.hoisted(() => vi.fn())
 const confirmKeys = vi.hoisted(() => [] as unknown[])
 vi.mock('@/components/confirmToast', () => ({ useConfirmToast: (key: unknown) => { confirmKeys.push(key); return confirmToast } }))
 
+import { LockTip } from '@/components/LockTip'
 import { EditorScreen, historyKey } from '@/features/editor/EditorScreen'
 import { Timeline } from '@/features/editor/Timeline'
 import { Mixer } from '@/features/editor/Mixer'
@@ -57,6 +58,7 @@ function element(tree: ReactNode, predicate: (item: Element) => boolean): Elemen
 const isInput = (item: Element): boolean => item.type === 'input' || item.type === Input
 function button(tree: ReactNode, label: string): Element { return element(tree, (item) => (item.props.children === label || (item.type === IconAction && item.props.label === label)) && typeof item.props.onClick === 'function') }
 function click(item: Element): void { (item.props.onClick as () => void)() }
+function lockReason(label: string): unknown { return element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props['aria-label'] === label || child.props.label === label) !== undefined).props.reason }
 function renderChild(parentTree: ReactNode, component: typeof Timeline): ReactNode {
   const item = element(parentTree, (entry) => entry.type === component)
   return component(item.props as unknown as Parameters<typeof Timeline>[0])
@@ -1043,6 +1045,30 @@ describe('편집기 흐름', () => {
     expect(element(parent.tree, (entry) => entry.props.label === '줄 시작(첫 글자)').props.disabled).toBe(true)
     expect(element(parent.tree, (entry) => entry.props.label === '줄 끝(마지막 글자)').props.disabled).toBe(true)
     expect(findElement(parent.tree, (entry) => entry.props.children === '파형을 불러오지 못해 시각을 바꿀 수 없습니다.')).toBeDefined()
+    expect(lockReason('줄 시작(첫 글자)')).toBeNull()
+  })
+  it('파형을 불러오는 동안 꺼진 시각 입력칸 두 개를 묶어 이유를 달고, 다 불러오면 뗀다', async () => {
+    const reason = '파형을 불러오는 동안 시각을 바꿀 수 없습니다.'
+    let finish!: (value: typeof wave) => void
+    ;(api.getWaveform as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    parent = new HookHarness(() => EditorScreen({ api, song, busy, visible, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true }))
+    await parent.flush()
+    const inputs = () => ['줄 시작(첫 글자)', '줄 끝(마지막 글자)'].map((label) => ({ disabled: element(parent!.tree, (entry) => entry.props.label === label).props.disabled, reason: lockReason(label) }))
+    expect(inputs()).toEqual([{ disabled: true, reason }, { disabled: true, reason }])
+    expect(findElement(parent.tree, (entry) => entry.props.children === reason)).toBeUndefined()
+    finish(wave); await parent.flush()
+    expect(inputs()).toEqual([{ disabled: false, reason: null }, { disabled: false, reason: null }])
+  })
+  it('맞춰야 할 줄이 있을 때만 제목과 목록을 보인다', async () => {
+    const heading = () => findElement(parent!.tree, (entry) => entry.type === 'h3' && entry.props.children === '맞춰야 할 줄')
+    await mount()
+    expect(heading()).toBeUndefined()
+    expect(findElement(parent!.tree, (entry) => entry.props.children === '맞춰야 할 줄이 없습니다.')).toBeUndefined()
+    child!.unmount(); parent!.unmount()
+    ;(api.getEditorTiming as ReturnType<typeof vi.fn>).mockResolvedValue({ blocks: [{ ...row, issue: 'failed' }] })
+    await mount()
+    expect(heading()).toBeDefined()
+    expect(findElement(parent!.tree, (entry) => entry.type === 'button' && Array.isArray(entry.props.children) && entry.props.children.join('') === '1. 가나')).toBeDefined()
   })
   it('시각 입력은 잘못된 형식과 곡 범위 오류를 구분한다', async () => {
     await mount()
@@ -1145,20 +1171,22 @@ describe('편집기 상단과 화면 설정', () => {
     expect(checkbox.props.disabled).toBe(true)
     expect(checkbox.props.checked).toBe(false)
     expect(updateSong).not.toHaveBeenCalled()
-    expect(findElement(parent!.tree, (item) => item.props.children === '이 곡 가사에 루비가 없습니다')).toBeDefined()
+    expect(lockReason('루비 표시')).toBe('이 곡 가사에 루비가 없습니다')
+    expect(findElement(parent!.tree, (item) => item.props.children === '이 곡 가사에 루비가 없습니다')).toBeUndefined()
+    child!.unmount(); parent!.unmount()
+    await mount({ ...song, has_ruby: true })
+    expect(lockReason('루비 표시')).toBeNull()
   })
   it.each([
     ['음표가 없으면', { status: { separation: 'ready', notes: 'none', alignment: 'ready' } }, '먼저 만들기를 마쳐 주세요.'],
     ['음표가 오래됐으면', { status: { separation: 'ready', notes: 'stale', alignment: 'ready' } }, '먼저 만들기를 마쳐 주세요.'],
     ['찾은 음표가 0개면', { note_count: 0 }, '이 곡에 음표가 없습니다.']
-  ] as const)('%s 음정 막대를 잠그고 이유를 키보드로도 볼 수 있다', async (_name, patch, reason) => {
+  ] as const)('%s 음정 막대를 잠그고 이유를 단다', async (_name, patch, reason) => {
     await mount({ ...song, ...patch, export_defaults: { pitch_bars: true } })
     const checkbox = element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === '음정 막대')
     expect(checkbox.props.disabled).toBe(true)
     expect(checkbox.props.checked).toBe(false)
-    const label = element(parent!.tree, (item) => item.type === 'label' && item.props['aria-describedby'] === 'pitch-bars-lock')
-    expect(label.props.tabIndex).toBe(0)
-    expect(element(parent!.tree, (item) => item.props.id === 'pitch-bars-lock').props.children).toBe(reason)
+    expect(lockReason('음정 막대')).toBe(reason)
   })
   it('박스 색을 부분 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
@@ -1206,7 +1234,7 @@ describe('편집기 상단과 화면 설정', () => {
     await mount({ ...song, ...patch, export_defaults })
     expect(element(parent!.tree, (item) => item.type === Select && item.props.label === '박스 색').props.disabled).toBe(locked)
     expect(element(parent!.tree, (item) => item.type === BoxOpacityInput).props.disabled).toBe(locked)
-    expect(findElement(parent!.tree, (item) => item.props.id === 'box-lock') !== undefined).toBe(locked)
+    expect(lockReason('박스 색')).toBe(locked ? '자막 박스나 음정 막대를 켜면 바꿀 수 있습니다.' : null)
   })
   it('저장한 음정 막대 설정을 켜진 채로 연다', async () => {
     await mount({ ...song, export_defaults: { pitch_bars: true } })
