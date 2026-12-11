@@ -6,7 +6,9 @@ import { Timeline } from '@/features/editor/Timeline'
 import type { Api, TimingBlock } from '@/lib/api'
 import { defaultMutes } from './lanes'
 
-const DURATION = Number(new URLSearchParams(location.search).get('duration') ?? 10)
+const query = new URLSearchParams(location.search)
+const DURATION = Number(query.get('duration') ?? 10)
+const COMPACT = query.get('compact') === 'short' ? 'short' : 'normal'
 const line = (index: number, start: number, end: number): TimingBlock => ({ index, key: `k${index}`, occurrence: 0, text: `가사 줄 ${index + 1}`, show: start, hide: end, modified: false, chars: [{ text: '가', start, end: (start + end) / 2 }, { text: '나', start: (start + end) / 2, end }] })
 const wave = { duration: DURATION, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] as [number, number][] }
 const api = { getNotes: async () => ({ notes: [[7, 7.5, 60]] }), getWaveformRange: async () => wave, getWaveform: async () => wave } as unknown as Api
@@ -17,11 +19,12 @@ function Harness() {
   const [blocks, setBlocks] = useState(() => DURATION > 10 ? Array.from({ length: DURATION / 4 - 5 }, (_, index) => line(index, index * 4 + 8, index * 4 + 11)) : [line(0, 1, 2), line(1, 2.5, 3.5), line(2, 4, 5), line(3, 7, 8)])
   const [selected, setSelected] = useState<number | null>(null)
   const [snap, setSnap] = useState(true)
-  return <Timeline api={api} songId="test" waveform={wave} mutes={defaultMutes} blocks={blocks} selected={selected} selectionVersion={0} editable busy={false} emptyState="empty" resetIndices={noResets} drafts={noDrafts} compact="normal" fill={false} detailHeight={112} problems={[]} position={6} playing={false} snap={snap} stopped onSnapChange={setSnap} onSelect={setSelected} onChange={(change) => setBlocks((old) => old.map((block) => [change].flat().find((next) => next.index === block.index) ?? block))} onSeek={() => {}} onAddLyrics={() => {}} onShowLyrics={() => {}} />
+  return <Timeline api={api} songId="test" waveform={wave} mutes={defaultMutes} blocks={blocks} selected={selected} selectionVersion={0} editable busy={false} emptyState="empty" resetIndices={noResets} drafts={noDrafts} compact={COMPACT} fill={false} detailHeight={112} problems={[]} position={6} playing={false} snap={snap} stopped onSnapChange={setSnap} onSelect={setSelected} onChange={(change) => setBlocks((old) => old.map((block) => [change].flat().find((next) => next.index === block.index) ?? block))} onSeek={() => {}} onAddLyrics={() => {}} onShowLyrics={() => {}} />
 }
 createRoot(document.getElementById('root')!).render(<Harness />)
 
 const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="상세 타임라인"] button[aria-label*="번째 블록 가사"]')]
+const firstSyllable = () => document.querySelector('[aria-label="선택 블록 글자 경계"] button[aria-label^="1번째 글자"]')!.parentElement!
 Object.assign(window, {
   timelineReady: async () => { for (let attempt = 0; attempt < 300 && buttons().length < 4; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 20)) },
   timelineFocus: (number: number) => { buttons()[number - 1].focus() },
@@ -53,10 +56,17 @@ Object.assign(window, {
     const columns: number[] = []
     for (let at = 0; at < data.length; at += 4) if (color.every((value, channel) => data[at + channel] === value)) columns.push(at / 4 % width)
     const box = canvas.getBoundingClientRect()
-    const syllable = document.querySelector('[aria-label="선택 블록 글자 경계"] button')!.parentElement!.getBoundingClientRect()
+    const syllable = firstSyllable().getBoundingClientRect()
     const left = columns.reduce((least, column) => Math.min(least, column), width), right = columns.reduce((most, column) => Math.max(most, column), -1) + 1
     return { bar: [box.left + left / width * box.width, box.left + right / width * box.width], syllable: [syllable.left, syllable.right] }
   },
+  timelineSyllableTools: () => {
+    const row = document.querySelector('[aria-label="선택 블록 글자 경계"]')!.getBoundingClientRect()
+    const tools = document.querySelector('[aria-label="음절 줄 도구"]')!
+    const zoomIn = tools.querySelector('button[aria-label="음절 줄 확대"]')!.getBoundingClientRect()
+    return { shown: getComputedStyle(tools).opacity === '1', row: [row.left + 5, row.top + row.height / 2], zoomIn: [zoomIn.left + zoomIn.width / 2, zoomIn.top + zoomIn.height / 2], syllable: firstSyllable().getBoundingClientRect().width }
+  },
+  timelineToolBoxes: () => ['[data-floating-tool="distribute"]', '[aria-label="음절 줄 도구"]'].map((selector) => { const box = document.querySelector(selector)!.getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom } }),
   timelineFit: () => { document.querySelector<HTMLButtonElement>('button[aria-label^="곡 전체"]')!.click() },
   timelineState: () => {
     const track = document.querySelector('[aria-label="상세 타임라인"]')!.getBoundingClientRect()
