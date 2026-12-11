@@ -60,6 +60,20 @@ void app.whenReady().then(async () => {
   title.left = await titleState(300)
   await key('Tab', 9)
   title.tabbed = await titleState(300)
+  const clickAway = async () => { await send('mousePressed', away, 1); await send('mouseReleased', away) }
+  await startTitleEdit()
+  await window.webContents.debugger.sendCommand('Input.insertText', { text: ' 벗어남' })
+  await clickAway()
+  title.blurred = await titleState(300)
+  await page('window.editorFailTitle(true)')
+  await startTitleEdit()
+  await window.webContents.debugger.sendCommand('Input.insertText', { text: ' 실패' })
+  await clickAway()
+  title.failed = await titleState(300)
+  await page('window.editorFailTitle(false)')
+  await send('mousePressed', title.failed.point, 1); await send('mouseReleased', title.failed.point); await send('mouseMoved', away)
+  await key('Escape', 27)
+  title.abandoned = await titleState(300)
   await page('document.activeElement.blur(); window.editorRestoreTitle()')
   const separators = {}
   for (const label of ['인스펙터 폭 조절', '타임라인 높이 조절']) {
@@ -109,13 +123,18 @@ void app.whenReady().then(async () => {
     return { down, moved, up: await state() }
   }
   const jitter = await drag('body', 2)
-  await window.webContents.executeJavaScript('window.editorCloseDrawer()')
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  const block = await window.webContents.executeJavaScript(`window.editorPointerTarget('body')`)
+  await send('mouseMoved', { x: block.x, y: 5 }); await send('mouseMoved', block)
+  await pause(800)
+  const drawerEscape = { tooltip: await page('window.editorTooltipBox()'), before: (await state()).drawer }
+  await key('Escape', 27)
+  await pause(50)
+  drawerEscape.after = (await state()).drawer
   const body = await drag('body', 18)
   const start = await drag('start', 8)
   const end = await drag('end', 8)
   window.webContents.debugger.detach()
   const narrow = await window.webContents.executeJavaScript('window.editorNarrowFinish()')
-  console.log(JSON.stringify({ title, separators, truncated, stability, flips, mixerGrow, threshold: high, wide, large, compact, heights, narrowLayout, lockTooltip, jitter, body, start, end, narrow }))
+  console.log(JSON.stringify({ title, separators, truncated, stability, flips, mixerGrow, threshold: high, wide, large, compact, heights, narrowLayout, lockTooltip, jitter, drawerEscape, body, start, end, narrow }))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

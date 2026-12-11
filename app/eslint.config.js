@@ -99,10 +99,11 @@ const NATIVE_UI = {
   a: 'Button as="a"'
 }
 const NATIVE_UI_MESSAGE = (tag) => `<${tag}>는 OS·브라우저 기본 모양과 동작이 나와 앱 UI가 섞인다. @thewrong/ui 부품을 쓴다: ${NATIVE_UI[tag]}. 맞는 부품이 없으면 @thewrong/ui에 먼저 추가한다.`
-const TITLE_MESSAGE = 'title 속성은 OS 기본 툴팁(늦게 뜨고 모양이 다름)을 띄운다. @thewrong/ui Tooltip을 쓴다.'
+const HEADING_TITLE = ['Modal', 'Drawer']
+const TITLE_MESSAGE = 'title 속성은 OS 기본 툴팁(늦게 뜨고 모양이 다름)을 띄운다. @thewrong/ui Tooltip을 쓴다. 제목으로 쓰는 부품이면 HEADING_TITLE에 넣는다.'
 const NATIVE_UI_SYNTAX = [
   ...Object.keys(NATIVE_UI).map((tag) => ({ selector: `JSXOpeningElement[name.name='${tag}']`, message: NATIVE_UI_MESSAGE(tag) })),
-  { selector: "JSXOpeningElement[name.name=/^[a-z]/] > JSXAttribute[name.name='title']", message: TITLE_MESSAGE }
+  { selector: `JSXOpeningElement[name.name!=/^(${HEADING_TITLE.join('|')})$/] > JSXAttribute[name.name='title']`, message: TITLE_MESSAGE }
 ]
 // 외부 제약: flat config는 같은 규칙을 뒤 설정 객체가 통째로 덮는다.
 const rendererRules = (owns = {}) => ({

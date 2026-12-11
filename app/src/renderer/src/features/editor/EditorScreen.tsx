@@ -629,8 +629,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       if (event.shiftKey && current <= 0) { event.preventDefault(); items[items.length - 1].focus() }
       else if (!event.shiftKey && (current < 0 || current === items.length - 1)) { event.preventDefault(); items[0].focus() }
     }
-    window.addEventListener('keydown', escape)
-    signal.addEventListener('abort', () => window.removeEventListener('keydown', escape))
+    document.addEventListener('keydown', escape)
+    signal.addEventListener('abort', () => document.removeEventListener('keydown', escape))
   }, [drawerMode, drawer, latest])
   const keysEnabled = visible && !modalOpen
   useAbortableEffect((signal) => {

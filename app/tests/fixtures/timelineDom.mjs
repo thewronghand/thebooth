@@ -90,8 +90,12 @@ void app.whenReady().then(async () => {
   await send('mouseReleased', other[0] + 20, other[1], 0)
   await key('Tab', 9)
   const focusRing = await window.webContents.executeJavaScript('window.timelineFocusRing(2)')
+  const regrouped = await drag([at(0.5), track.y + track.height - 3], [at(4.5), track.y + 3])
+  await key('Tab', 9)
+  const tooltip = await tip(300)
+  const focusEscape = { before: regrouped.after, tooltip, after: await key('Escape', 27) }
   window.webContents.debugger.detach()
-  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle, noteBars, syllableTools, shortTools, blockTips, focusRing })
+  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle, noteBars, syllableTools, shortTools, blockTips, focusRing, focusEscape })
   await new Promise((written) => process.stdout.write(result, written))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

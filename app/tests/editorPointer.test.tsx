@@ -436,7 +436,7 @@ describe('타임라인 포인터', () => {
     await tap(2)
     expect([charButton(1).props['aria-pressed'], charButton(2).props['aria-pressed']]).toEqual([false, true])
     expect(onChange).not.toHaveBeenCalled()
-    fire(labelled('타임라인'), 'onKeyDown', { key: 'Escape', stopPropagation: vi.fn() }); await harness!.flush()
+    fire(labelled('타임라인'), 'onKeyDownCapture', { key: 'Escape', stopPropagation: vi.fn() }); await harness!.flush()
     expect(charButton(2).props['aria-pressed']).toBe(false)
   })
   it('글자 끌기 중 포인터 캡처를 잃으면 끌기를 끝내 다음 끌기를 받는다', async () => {

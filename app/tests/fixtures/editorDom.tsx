@@ -10,6 +10,7 @@ const initial: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나'
 let updates: TimingUpdate[] = []
 const originalSong = song
 const savedTitles: unknown[] = []
+let titleFails = false
 const wave = { duration: 10, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] }
 function silentWav(): ArrayBuffer {
   const samples = 44100
@@ -29,7 +30,7 @@ const api = {
     updates = body
     return { blocks: [{ ...initial, show: 1.05, hide: 3.05, modified: true, chars: initial.chars.map((char) => ({ ...char, start: char.start + 0.05, end: char.end + 0.05 })) }], problems: [{ index: 0, level: 'warning', code: 'hide_shortened', message: '1번째 블록이 일찍 사라집니다.', seconds: 0.1 }] }
   },
-  updateSong: async (_id: string, patch: Partial<Song>) => { savedTitles.push(patch.title); return { ...song, ...patch } },
+  updateSong: async (_id: string, patch: Partial<Song>) => { savedTitles.push(patch.title); if (titleFails) throw new Error('저장 실패'); return { ...song, ...patch } },
   getLyricsEditor: async () => ({ text: '가나', language: 'ko', ruby: false, format: 'lines', blocks: [{ ruby: [] }] }),
   parseLyrics: async () => ({ blocks: [{ number: 1, original: '가나', pronunciation: '', translation: null, ruby: [], syllables: 0, pronunciation_syllables: 0, error: null }], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }),
   audioUrl: () => '', mixerTrack: async () => ({ data: silentWav(), gain: 1 }),
@@ -182,7 +183,7 @@ Object.assign(window, { editorReady: async () => {
   const title = document.querySelector<HTMLElement>('header button[aria-label^="곡 제목:"], header input[aria-label="곡 제목"]')!
   const active = document.activeElement
   return { point: center(title), editing: title instanceof HTMLInputElement, focused: active === title, tooltip: document.querySelector('[role="tooltip"]')?.textContent ?? null, shown: title.textContent, savedTitles: [...savedTitles] }
-}, editorRestoreTitle: () => { song = originalSong; renderEditor() }, editorSeparator: (label: string) => {
+}, editorFailTitle: (fails: boolean) => { titleFails = fails }, editorRestoreTitle: () => { song = originalSong; renderEditor() }, editorSeparator: (label: string) => {
   const separator = document.querySelector<HTMLElement>(`[role="separator"][aria-label="${label}"]`)!
   const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]')
   return { point: center(separator), separator: bounds(separator), frame: bounds(separator.parentElement!.parentElement!), tooltip: tooltip ? { ...bounds(tooltip), text: tooltip.textContent } : null }
@@ -235,7 +236,7 @@ Object.assign(window, { editorReady: async () => {
   const match = /(\d+):(\d+\.\d+)부터 (\d+):(\d+\.\d+)까지/.exec(label)
   if (!match) throw new Error('블록 시각을 읽지 못했습니다.')
   return { start: Number(match[1]) * 60 + Number(match[2]), end: Number(match[3]) * 60 + Number(match[4]), captures, pointerTarget, captureActive: captured?.element.hasPointerCapture(captured.pointerId), drawer: Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')), dirty: canSave() }
-}, editorCloseDrawer: () => button('설정 닫기').click(), editorNarrowFinish: async () => {
+}, editorNarrowFinish: async () => {
   const timeline = section()
   const syllablesBottom = document.querySelector('[aria-label="선택 블록 글자 경계"]')!.getBoundingClientRect().bottom
   button('설정').click()
@@ -243,7 +244,7 @@ Object.assign(window, { editorReady: async () => {
   const drawer = document.querySelector<HTMLElement>('[role="dialog"][aria-label="편집기 설정"]')
   if (!drawer) throw new Error('서랍이 없습니다.')
   const drawerHeight = drawer.getBoundingClientRect().height
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   await waitFor(() => !document.querySelector('[role="dialog"][aria-label="편집기 설정"]'))
   const returnedFocus = document.activeElement?.textContent?.trim()
   blockButton().click()

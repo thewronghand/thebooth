@@ -71,6 +71,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   confirmToast.mockReset(); confirmKeys.length = 0
   narrow = false; visible = true; busy = false; exportOpen = false; registerLeaveGuard = undefined; project = undefined; onSaveProject = undefined; onBack.mockClear(); onChanged.mockClear()
+  vi.stubGlobal('document', { activeElement: null, addEventListener: () => {}, removeEventListener: () => {} })
   vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout, matchMedia: () => ({ get matches() { return narrow }, addEventListener: (_: string, callback: () => void) => { changeMedia = callback }, removeEventListener: () => {} }), addEventListener: () => {}, removeEventListener: () => {} })
   save = vi.fn().mockResolvedValue({ blocks: [row], problems: [warning] })
   api = { getTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getWaveform: vi.fn().mockResolvedValue(wave), getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ ...wave, start: 0, end: 10 }), saveTimingBlocks: save, audioUrl: () => '' } as unknown as Api
@@ -114,7 +115,8 @@ function reset(): void {
 
 function captureWindow(): (name: string, event: object) => void {
   const listeners = new Map<string, Set<(event: object) => void>>()
-  vi.stubGlobal('window', { ...window, addEventListener: (name: string, handler: (event: object) => void) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name)!.add(handler) }, removeEventListener: (name: string, handler: (event: object) => void) => { listeners.get(name)?.delete(handler) } })
+  const target = { addEventListener: (name: string, handler: (event: object) => void) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name)!.add(handler) }, removeEventListener: (name: string, handler: (event: object) => void) => { listeners.get(name)?.delete(handler) } }
+  vi.stubGlobal('window', { ...window, ...target }); vi.stubGlobal('document', { ...document, ...target })
   return (name, event) => { for (const handler of [...(listeners.get(name) ?? [])]) handler(event) }
 }
 async function moveKey(): Promise<void> {
@@ -919,6 +921,8 @@ describe('편집기 흐름', () => {
     expect(preventDefault).toHaveBeenCalledOnce()
     fire('keydown', { key: 'Escape', shiftKey: false, target: { closest: () => null }, preventDefault }); await sync()
     expect(expanded()).toBe(false)
+    fire('keydown', { key: 'Tab', shiftKey: false, target: { closest: () => null }, preventDefault }); await sync()
+    expect(preventDefault).toHaveBeenCalledOnce()
     click(button(parent!.tree, '설정')); await sync()
     const documentTarget = {}
     fire('keydown', { key: 'Escape', shiftKey: false, target: documentTarget, preventDefault }); await sync()

@@ -21,7 +21,7 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
     const address = server.httpServer?.address()
     if (!address || typeof address === 'string' || typeof electronPath !== 'string') throw new Error('시험 환경을 열 수 없습니다.')
     const { stdout } = await promisify(execFile)(electronPath, [resolve('tests/fixtures/editorDom.mjs'), `http://127.0.0.1:${address.port}/tests/fixtures/editorDom.html`], { timeout: 40000, env: { ...process.env, HOME: temporary, UI_TEST_TMP: temporary } })
-    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { title: Record<'edited' | 'saved' | 'hovered' | 'cancelled' | 'left' | 'tabbed', TitleState>; separators: Record<string, { hovered: Separator; pressed: Separator }>; truncated: Truncated[]; stability: { before: { focused: boolean; headerHeight: number }; after: { focused: boolean; connected: boolean; monitor: boolean; drawer: boolean; headerHeight: number } }; flips: number[]; mixerGrow: boolean[]; threshold: number; wide: { width: number; timelineWidth: number; timelineBottom: number; canvasCount: number; inspectorWidth: number; layout: Layout; collapsed: Layout; collapsedInspector: boolean; expanded: Layout; update: { index: number; span: number[] } }; large: Layout; compact: Layout; heights: { height: number; layout: Layout }[]; narrowLayout: { automatic: Layout; blocked: boolean; reason: string | null; onScreen: boolean; afterAttempt: Layout }; lockTooltip: string | null; jitter: Drag; body: Drag; start: Drag; end: Drag; narrow: { width: number; height: number; timelineWidth: number; timelineBottom: number; syllablesBottom: number; drawerHeight: number; returnedFocus: string; steps: string; inputLabel: string } }
+    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { title: Record<'edited' | 'saved' | 'hovered' | 'cancelled' | 'left' | 'tabbed' | 'blurred' | 'failed' | 'abandoned', TitleState>; drawerEscape: { tooltip: { text: string } | null; before: boolean; after: boolean }; separators: Record<string, { hovered: Separator; pressed: Separator }>; truncated: Truncated[]; stability: { before: { focused: boolean; headerHeight: number }; after: { focused: boolean; connected: boolean; monitor: boolean; drawer: boolean; headerHeight: number } }; flips: number[]; mixerGrow: boolean[]; threshold: number; wide: { width: number; timelineWidth: number; timelineBottom: number; canvasCount: number; inspectorWidth: number; layout: Layout; collapsed: Layout; collapsedInspector: boolean; expanded: Layout; update: { index: number; span: number[] } }; large: Layout; compact: Layout; heights: { height: number; layout: Layout }[]; narrowLayout: { automatic: Layout; blocked: boolean; reason: string | null; onScreen: boolean; afterAttempt: Layout }; lockTooltip: string | null; jitter: Drag; body: Drag; start: Drag; end: Drag; narrow: { width: number; height: number; timelineWidth: number; timelineBottom: number; syllablesBottom: number; drawerHeight: number; returnedFocus: string; steps: string; inputLabel: string } }
     expect(result.title.edited).toMatchObject({ editing: true, focused: true, tooltip: null })
     expect(result.title.saved).toMatchObject({ editing: false, focused: true, tooltip: null })
     expect(result.title.saved.savedTitles).toEqual([result.title.saved.shown])
@@ -30,6 +30,13 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
     expect(result.title.cancelled).toMatchObject({ editing: false, focused: true, tooltip: null, savedTitles: result.title.saved.savedTitles })
     expect(result.title.left).toMatchObject({ focused: false, tooltip: '시작 화면' })
     expect(result.title.tabbed).toMatchObject({ focused: true, tooltip: '클릭하여 편집' })
+    const [first] = result.title.saved.savedTitles
+    expect(result.title.blurred).toMatchObject({ editing: false, shown: `${first} 벗어남`, savedTitles: [first, `${first} 벗어남`] })
+    expect(result.title.failed).toMatchObject({ editing: true, savedTitles: [first, `${first} 벗어남`, `${first} 벗어남 실패`] })
+    expect(result.title.abandoned).toMatchObject({ editing: false, shown: `${first} 벗어남` })
+    expect(result.title.abandoned.savedTitles).toHaveLength(3)
+    expect(result.drawerEscape.tooltip).not.toBeNull()
+    expect(result.drawerEscape).toMatchObject({ before: true, after: false })
     for (const { hovered, pressed } of Object.values(result.separators)) {
       expect(hovered.separator).toEqual(hovered.frame)
       expect(hovered.tooltip?.text).toBe('끌어서 크기 조절 · 두 번 눌러 기본값')
