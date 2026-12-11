@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { mkdir, open, rename, rm } from 'node:fs/promises'
+import { createReadStream, writeFileSync } from 'node:fs'
+import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RuntimeReconfigureRefusal, UpdateState } from '@shared/ipc'
 import type { UpdateInstaller } from './updateInstaller'
@@ -13,6 +13,7 @@ export const DOWNLOAD_FAILED = '업데이트 파일을 받지 못했어요. 인�
 export const DISK_FULL = '디스크 공간이 부족해요. 공간을 비운 뒤 다시 시도해 주세요.'
 export const FILE_MISMATCH = '받은 파일이 릴리스 원본과 달라요. 다시 시도해 주세요.'
 export const PREPARE_FAILED = '업데이트를 설치할 준비를 하지 못했어요. 다시 시도해 주세요.'
+export const LAST_INSTALL_FAILED = '지난번에 새 버전을 설치하지 못했어요. 계속 안 되면 GitHub 릴리스에서 직접 받아 설치해 주세요.'
 export const JOBS_RUNNING = '진행 중인 작업이 끝난 뒤 다시 시작해 주세요.'
 export const JOBS_UNKNOWN = '진행 중인 작업이 있는지 확인하지 못했어요. 잠시 후 다시 시도해 주세요.'
 
@@ -31,7 +32,8 @@ interface UpdaterOptions {
 class UpdateError extends Error {}
 
 function isDiskFull(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOSPC'
+  if (!(error instanceof Error)) return false
+  return ('code' in error && error.code === 'ENOSPC') || ('stderr' in error && String(error.stderr).includes('No space left on device'))
 }
 
 async function fileSha256(path: string): Promise<string | null> {
@@ -80,6 +82,7 @@ export class Updater {
     const { version } = this.state
     this.setState({ status: 'installing', version })
     const refusal = await this.options.refusal()
+    if (this.getState().status !== 'installing') return
     if (refusal) {
       this.setState({ status: 'ready', version, message: refusal === 'busy' ? JOBS_RUNNING : JOBS_UNKNOWN })
       return
@@ -100,7 +103,17 @@ export class Updater {
   }
 
   launchPending(): void {
-    if (this.state.status === 'installing' && this.release) this.options.installer.launch(this.filePath(this.release))
+    if (this.state.status !== 'installing' || !this.release) return
+    try {
+      writeFileSync(this.attemptPath(), this.release.version)
+    } catch (error) {
+      console.error('[update] 설치 시도를 기록하지 못했습니다.', error)
+    }
+    this.options.installer.launch(this.filePath(this.release))
+  }
+
+  stop(): void {
+    if (this.state.status !== 'installing') this.abort.abort()
   }
 
   private queueFileWork(work: () => Promise<void>): Promise<void> {
@@ -123,6 +136,17 @@ export class Updater {
     return join(this.options.folder, release.name)
   }
 
+  private attemptPath(): string {
+    return join(this.options.folder, 'attempted-version')
+  }
+
+  private async takeFailedAttempt(version: string): Promise<boolean> {
+    const attempted = await readFile(this.attemptPath(), 'utf8').catch(() => null)
+    if (attempted !== version) return false
+    await rm(this.attemptPath(), { force: true })
+    return true
+  }
+
   private async runCheck(): Promise<void> {
     const signal = this.renewAbort()
     const { arch, fetch, platform, version } = this.options
@@ -133,16 +157,20 @@ export class Updater {
       })
       if (!response.ok) throw new Error(`릴리스 조회 응답 ${response.status}`)
       const release = parseRelease(await response.json(), platform, arch)
+      const newer = isNewerVersion(release.version, version)
+      const attemptFailed = newer && await this.takeFailedAttempt(release.version)
       if (signal.aborted) return
-      if (isNewerVersion(release.version, version)) {
+      if (newer) {
         this.release = release
         void this.queueFileWork(() => this.options.installer.discard())
-        this.setState({ status: 'available', version: release.version, current: version })
+        this.setState(attemptFailed
+          ? { status: 'failed', message: LAST_INSTALL_FAILED, retry: 'download' }
+          : { status: 'available', version: release.version, current: version })
         return
       }
       this.release = null
       if (this.state.status === 'checking') this.setState({ status: 'latest', version })
-      await this.queueFileWork(() => this.removeFiles())
+      void this.queueFileWork(() => this.removeFiles())
     } catch (error) {
       if (signal.aborted) return
       console.error('[update] 새 버전 확인 실패', error)
@@ -167,9 +195,13 @@ export class Updater {
       try {
         await installer.prepare(file)
       } catch (error) {
-        await installer.discard()
+        await installer.discard().catch((reason: unknown) => console.error('[update] 준비하던 앱 정리 실패', reason))
         if (isDiskFull(error)) throw error
         throw new UpdateError(PREPARE_FAILED, { cause: error })
+      }
+      if (signal.aborted) {
+        await installer.discard()
+        return
       }
       this.setState({ status: 'ready', version })
       await this.install()

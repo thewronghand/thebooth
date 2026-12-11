@@ -609,6 +609,7 @@ app.on('before-quit', (event) => {
   if (quitStarted) return
   if (guardClose('quit')) return
   quitStarted = true
+  updater?.stop()
   void Promise.allSettled([runtime?.cancel(), sidecar?.stop(), stoppingSidecar]).then((results) => {
     for (const result of results) {
       if (result.status === 'rejected') console.error('[app] 프로세스 종료 실패', result.reason)

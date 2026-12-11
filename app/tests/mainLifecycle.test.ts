@@ -119,6 +119,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     dismiss = vi.fn()
     cancelInstall = vi.fn()
     launchPending = vi.fn()
+    stop = vi.fn()
     getState() { return { status: 'idle' } }
     constructor() { updaters.push(this) }
   }
@@ -876,6 +877,7 @@ describe('앱 업데이트', () => {
   it('처리 엔진 정리가 끝난 뒤에만 설치를 시작하고 앱을 끝낸다', async () => {
     const { beforeQuit, engines, quit, updaters } = await createHarness()
     beforeQuit({ preventDefault: vi.fn() })
+    expect(updaters[0].stop).toHaveBeenCalledOnce()
     await vi.waitFor(() => { expect(engines[0].stop).toHaveBeenCalledOnce() })
     expect(updaters[0].launchPending).not.toHaveBeenCalled()
     engines[0].finishStop()

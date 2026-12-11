@@ -1,9 +1,11 @@
 import { execFile, spawn } from 'node:child_process'
-import { access, constants, mkdir, rm, stat } from 'node:fs/promises'
+import { access, constants, mkdir, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
+const ATTACH_TIMEOUT_MS = 120_000
+const COPY_TIMEOUT_MS = 300_000
 export const MOVE_APP_FIRST = '앱을 응용 프로그램 폴더로 옮긴 뒤 다시 시도해 주세요.'
 
 export interface UpdateInstaller {
@@ -14,11 +16,15 @@ export interface UpdateInstaller {
 }
 
 export const MAC_SWAP_SCRIPT = `
-pid="$1"; app="$2"; staged="$3"; previous="$4"
+pid="$1"; app="$2"; staged="$3"; previous="$4"; log="$5"
+exec 2>>"$log"
 tries=0
 while kill -0 "$pid" 2>/dev/null; do
   tries=$((tries + 1))
-  [ "$tries" -gt 300 ] && exit 1
+  if [ "$tries" -gt 300 ]; then
+    echo "앱이 끝나지 않아 교체하지 못했습니다." >&2
+    exit 1
+  fi
   sleep 0.2
 done
 rm -rf "$previous"
@@ -40,12 +46,14 @@ export class MacInstaller implements UpdateInstaller {
   private readonly staged: string
   private readonly previous: string
   private readonly mount: string
+  private readonly log: string
 
   constructor(executable: string, folder: string) {
     this.bundle = resolve(executable, '../../..')
     this.staged = join(dirname(this.bundle), '.thebooth-update.app')
     this.previous = join(dirname(this.bundle), '.thebooth-previous.app')
     this.mount = join(folder, 'mount')
+    this.log = join(folder, 'install.log')
   }
 
   async blocked(): Promise<string | null> {
@@ -62,9 +70,9 @@ export class MacInstaller implements UpdateInstaller {
   async prepare(file: string): Promise<void> {
     await this.discard()
     await mkdir(this.mount, { recursive: true })
-    await run('/usr/bin/hdiutil', ['attach', '-nobrowse', '-noautoopen', '-readonly', '-mountpoint', this.mount, file])
+    await run('/usr/bin/hdiutil', ['attach', '-nobrowse', '-noautoopen', '-readonly', '-mountpoint', this.mount, file], { timeout: ATTACH_TIMEOUT_MS })
     try {
-      await run('/usr/bin/ditto', [join(this.mount, 'thebooth.app'), this.staged])
+      await run('/usr/bin/ditto', [join(this.mount, 'thebooth.app'), this.staged], { timeout: COPY_TIMEOUT_MS })
     } finally {
       await this.unmount()
     }
@@ -72,12 +80,13 @@ export class MacInstaller implements UpdateInstaller {
   }
 
   launch(): void {
-    detach('/bin/sh', ['-c', MAC_SWAP_SCRIPT, 'thebooth-update', String(process.pid), this.bundle, this.staged, this.previous])
+    detach('/bin/sh', ['-c', MAC_SWAP_SCRIPT, 'thebooth-update', String(process.pid), this.bundle, this.staged, this.previous, this.log])
   }
 
   async discard(): Promise<void> {
     await this.unmount()
-    await rm(this.staged, { recursive: true, force: true })
+    // 외부 제약: Electron의 node:fs는 app.asar를 폴더로 다뤄서 앱 번들을 지우지 못한다.
+    await run('/bin/rm', ['-rf', this.staged])
   }
 
   private async unmount(): Promise<void> {

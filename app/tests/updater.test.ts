@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,7 +7,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MAC_SWAP_SCRIPT, MacInstaller, MOVE_APP_FIRST, type UpdateInstaller } from '@main/updateInstaller'
-import { CHECK_FAILED, FILE_MISMATCH, JOBS_RUNNING, JOBS_UNKNOWN, PREPARE_FAILED, Updater } from '@main/updater'
+import { CHECK_FAILED, FILE_MISMATCH, JOBS_RUNNING, JOBS_UNKNOWN, LAST_INSTALL_FAILED, PREPARE_FAILED, DISK_FULL, Updater } from '@main/updater'
 import { isNewerVersion, parseRelease, RELEASE_API } from '@main/updateRelease'
 import type { RuntimeReconfigureRefusal, UpdateState } from '@shared/ipc'
 
@@ -205,11 +206,64 @@ describe('업데이트 진행', () => {
     expect(updater.getState()).toEqual({ status: 'failed', message: PREPARE_FAILED, retry: 'download' })
     expect(installer.discard).toHaveBeenCalled()
   })
+  it('이전 파일을 지우는 동안 다시 확인해도 결과를 알린다', async () => {
+    let finishDiscard: () => void = () => {}
+    installer.discard.mockImplementationOnce(() => new Promise<void>((resolve) => { finishDiscard = resolve }))
+    const updater = create('0.4.0')
+    await updater.check(false)
+    await updater.check(true)
+    expect(updater.getState()).toEqual({ status: 'latest', version: '0.4.0' })
+    finishDiscard()
+  })
+  it('작업을 확인하는 동안 설치가 취소되면 앱을 끝내지 않는다', async () => {
+    refusal = 'busy'
+    const updater = create()
+    await updater.check(false)
+    await updater.download()
+    refusal = null
+    const installing = updater.install()
+    updater.cancelInstall()
+    await installing
+    expect(updater.getState()).toEqual({ status: 'ready', version: '0.4.0' })
+    expect(quit).not.toHaveBeenCalled()
+  })
+  it('준비하는 중에 사용자가 앱을 끝내면 설치로 이어지지 않는다', async () => {
+    const updater = create()
+    installer.prepare.mockImplementationOnce(async () => { updater.stop() })
+    await updater.check(false)
+    await updater.download()
+    updater.launchPending()
+    expect(quit).not.toHaveBeenCalled()
+    expect(installer.launch).not.toHaveBeenCalled()
+    expect(installer.discard).toHaveBeenCalledTimes(3)
+  })
+  it('설치를 시작했는데 버전이 그대로면 다음에 켤 때 한 번 알린다', async () => {
+    const updater = create()
+    await updater.check(false)
+    await updater.download()
+    updater.launchPending()
+    const next = create()
+    await next.check(false)
+    expect(next.getState()).toEqual({ status: 'failed', message: LAST_INSTALL_FAILED, retry: 'download' })
+    const later = create()
+    await later.check(false)
+    expect(later.getState().status).toBe('available')
+  })
+  it('준비 명령이 공간 부족으로 실패하고 정리도 실패하면 공간 부족을 알린다', async () => {
+    installer.prepare.mockImplementationOnce(async () => {
+      installer.discard.mockRejectedValueOnce(new Error('정리 실패'))
+      throw Object.assign(new Error('ditto'), { code: 1, stderr: 'ditto: No space left on device' })
+    })
+    const updater = create()
+    await updater.check(false)
+    await updater.download()
+    expect(updater.getState()).toEqual({ status: 'failed', message: DISK_FULL, retry: 'download' })
+  })
   it('최신 버전이면 남은 설치 파일을 지운다', async () => {
     await mkdir(join(root, 'updates'))
     await writeFile(join(root, 'updates', NAME), CONTENT)
     await create('0.4.0').check(false)
-    expect(await readdir(root)).toEqual([])
+    await vi.waitFor(async () => expect(await readdir(root)).toEqual([]))
   })
 })
 
@@ -223,7 +277,7 @@ describe.skipIf(process.platform === 'win32')('맥 앱 교체', () => {
   async function swap(pid: number): Promise<string> {
     await writeFile(join(root, 'open'), `#!/bin/sh\necho "$1" > "${root}/opened"\n`)
     await chmod(join(root, 'open'), 0o755)
-    await promisify(execFile)('/bin/sh', ['-c', MAC_SWAP_SCRIPT, 'test', String(pid), ...paths()], { env: { PATH: `${root}:/bin:/usr/bin` } })
+    await promisify(execFile)('/bin/sh', ['-c', MAC_SWAP_SCRIPT, 'test', String(pid), ...paths(), join(root, 'install.log')], { env: { PATH: `${root}:/bin:/usr/bin` } })
     return (await readFile(join(root, 'opened'), 'utf8')).trim()
   }
   beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'thebooth-swap-')) })
@@ -235,18 +289,44 @@ describe.skipIf(process.platform === 'win32')('맥 앱 교체', () => {
     const running = spawn('/bin/sleep', ['0.5'])
     expect(await swap(running.pid!)).toBe(app)
     expect(await readFile(join(app, 'version'), 'utf8')).toBe('new')
-    expect((await readdir(root)).sort()).toEqual(['open', 'opened', 'thebooth.app'])
+    expect((await readdir(root)).sort()).toEqual(['install.log', 'open', 'opened', 'thebooth.app'])
   })
   it('새 앱을 옮기지 못하면 원래 앱을 되돌려 연다', async () => {
     const [app] = paths()
     await bundle(app, 'old')
     expect(await swap(spawnSync('/usr/bin/true').pid)).toBe(app)
     expect(await readFile(join(app, 'version'), 'utf8')).toBe('old')
+    expect(await readFile(join(root, 'install.log'), 'utf8')).toContain('staged.app')
   })
   it('임시 경로에서 실행 중이거나 앱 폴더에 쓸 수 없으면 옮기라고 한다', async () => {
     const at = (bundlePath: string) => new MacInstaller(join(bundlePath, 'Contents/MacOS/thebooth'), join(root, 'updates')).blocked()
     await expect(at(join(root, 'thebooth.app'))).resolves.toBeNull()
     await expect(at(join(root, 'AppTranslocation/thebooth.app'))).resolves.toBe(MOVE_APP_FIRST)
     await expect(at(join(root, '없는 폴더/thebooth.app'))).resolves.toBe(MOVE_APP_FIRST)
+  })
+})
+
+function emptyAsar(): Buffer {
+  const json = Buffer.from(JSON.stringify({ files: { out: { files: {} } } }))
+  const padded = Buffer.alloc(Math.ceil(json.length / 4) * 4)
+  json.copy(padded)
+  const sizes = Buffer.alloc(16)
+  ;[4, padded.length + 8, padded.length + 4, json.length].forEach((value, index) => sizes.writeUInt32LE(value, index * 4))
+  return Buffer.concat([sizes, padded])
+}
+
+describe.skipIf(process.platform !== 'darwin')('Electron에서 준비한 앱 치우기', () => {
+  it('app.asar가 든 앱 번들도 남기지 않고 지운다', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'thebooth-asar-'))
+    try {
+      const resources = join(root, '.thebooth-update.app/Contents/Resources')
+      await mkdir(resources, { recursive: true })
+      await writeFile(join(resources, 'app.asar'), emptyAsar())
+      const script = `import(${JSON.stringify(new URL('../src/main/updateInstaller.ts', import.meta.url).href)}).then(({ MacInstaller }) => new MacInstaller(${JSON.stringify(join(root, 'thebooth.app/Contents/MacOS/thebooth'))}, ${JSON.stringify(join(root, 'updates'))}).discard())`
+      await promisify(execFile)(createRequire(import.meta.url)('electron') as string, ['-e', script], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+      expect(await readdir(root)).toEqual([])
+    } finally {
+      await promisify(execFile)('/bin/rm', ['-rf', root])
+    }
   })
 })
