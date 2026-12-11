@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { MenuItemConstructorOptions } from 'electron'
 import { appMenuTemplate } from '@main/appMenu'
 import { CloseGuard } from '@main/closeGuard'
@@ -139,6 +139,16 @@ describe('파일 메뉴', () => {
     const windowMenu = win.template.find((item) => item.role === 'window')
     const winRoles = (windowMenu?.submenu as MenuItemConstructorOptions[]).map((item) => item.role)
     expect(winRoles).toEqual(['minimize'])
+  })
+  it.each([['darwin', 'thebooth'], ['win32', '파일']] as const)('업데이트를 받을 수 있는 앱에만 %s의 %s 메뉴에 업데이트 확인을 둔다', (platform, label) => {
+    const checkUpdate = vi.fn()
+    const find = (check?: () => void) => {
+      const menu = appMenuTemplate(platform, true, () => {}, check).find((item) => item.label === label)
+      return (menu?.submenu as MenuItemConstructorOptions[]).find((item) => item.label === '업데이트 확인…')
+    }
+    expect(find()).toBeUndefined()
+    ;(find(checkUpdate)?.click as () => void)()
+    expect(checkUpdate).toHaveBeenCalledOnce()
   })
   it('보기 메뉴: 배포 빌드는 새로고침·개발자 도구를 빼고, 개발 빌드는 유지한다', () => {
     const viewRoles = (packaged: boolean) => {

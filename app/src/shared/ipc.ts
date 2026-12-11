@@ -24,6 +24,17 @@ export type RuntimeState =
   | { status: 'failed'; message: string; logs: string[]; variant?: RuntimeVariant }
   | { status: 'cancelled'; variant?: RuntimeVariant }
 
+export type UpdateState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'latest'; version: string }
+  | { status: 'available'; version: string; current: string }
+  | { status: 'downloading'; version: string; progress: number }
+  | { status: 'preparing'; version: string }
+  | { status: 'ready'; version: string; message?: string }
+  | { status: 'installing'; version: string }
+  | { status: 'failed'; message: string; retry: 'check' | 'download' }
+
 export const NOT_BOOTH_FILE_MESSAGE = '.booth 파일만 열 수 있습니다.'
 
 export interface FileFilter {
@@ -74,6 +85,12 @@ export interface TheboothApi {
   getSidecar(): Promise<SidecarState>
   onSidecar(callback: (state: SidecarState) => void): () => void
   restartSidecar(): Promise<void>
+  getUpdate(): Promise<UpdateState>
+  onUpdate(callback: (state: UpdateState) => void): () => void
+  checkUpdate(): Promise<void>
+  downloadUpdate(): Promise<void>
+  installUpdate(): Promise<void>
+  dismissUpdate(): Promise<void>
   openFile(options: OpenFileOptions): Promise<string | null>
   openFolder(): Promise<string | null>
   getSongBackground(id: string): Promise<string | null>

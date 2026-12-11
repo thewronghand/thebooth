@@ -2,7 +2,7 @@ import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, type IpcMainInvokeEvent } from 'electron'
-import { isFittedLayout, NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState } from '@shared/ipc'
+import { isFittedLayout, NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState, type UpdateState } from '@shared/ipc'
 import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
 import { appMenuTemplate } from './appMenu'
 import { isFolderSettingsPatch, readFolderSettings, writeFolderSettings } from './appSettings'
@@ -19,6 +19,9 @@ import { SidecarManager } from './sidecar'
 import { activeJobsRefusal } from './sidecarJobs'
 import { rendererOrigin } from './sidecarUtils'
 import { createSplash } from './splash'
+import { MacInstaller, WindowsInstaller } from './updateInstaller'
+import { Updater } from './updater'
+import { updateAssetName } from './updateRelease'
 import { isWindowLayout, LAYOUT_SPECS, WindowLayoutController } from './windowLayout'
 import { classifyCreateFailure, logWriteFailure, probeFolder } from './writeProbe'
 
@@ -35,6 +38,7 @@ let runtime: RuntimeManager | undefined
 let runtimeOperation: Promise<void> | undefined
 let reconfiguring = false
 let rendererUrl: string | undefined
+let updater: Updater | undefined
 let quitStarted = false
 let cleanupFinished = false
 const closeGuard = new CloseGuard()
@@ -48,6 +52,11 @@ function sendProjectCommand(command: ProjectCommand): void {
 
 function requestOpenProject(path: string): void {
   if (openRequests.push(path)) sendProjectCommand({ type: 'open-path', path })
+}
+
+function cancelPendingClose(): void {
+  closeGuard.cancel()
+  updater?.cancelInstall()
 }
 
 function performClose(reason: CloseReason | null): void {
@@ -85,7 +94,7 @@ async function confirmCloseWhileMigrating(): Promise<void> {
       type: 'warning', message: '이전 곡을 옮기는 중이에요. 지금 닫으면 남은 곡은 옮겨지지 않아요.', buttons: ['닫기', '취소'], defaultId: 1, cancelId: 1
     })
     if (response === 0) performClose(closeGuard.proceed())
-    else closeGuard.cancel()
+    else cancelPendingClose()
   } finally {
     nativeCloseConfirmOpen = false
   }
@@ -227,6 +236,26 @@ function registerIpc(): void {
     if (!sidecar) throw new Error('처리 엔진을 시작할 수 없습니다.')
     await sidecar.restart()
   })
+  ipcMain.handle('update:get', (event): UpdateState => {
+    assertRenderer(event)
+    return updater?.getState() ?? { status: 'idle' }
+  })
+  ipcMain.handle('update:check', async (event): Promise<void> => {
+    assertRenderer(event)
+    await updater?.check(true)
+  })
+  ipcMain.handle('update:download', async (event): Promise<void> => {
+    assertRenderer(event)
+    await updater?.download()
+  })
+  ipcMain.handle('update:install', async (event): Promise<void> => {
+    assertRenderer(event)
+    await updater?.install()
+  })
+  ipcMain.handle('update:dismiss', (event): void => {
+    assertRenderer(event)
+    updater?.dismiss()
+  })
   ipcMain.handle('file:open', async (event, options: unknown): Promise<string | null> => {
     assertRenderer(event)
     if (!isOpenFileOptions(options)) throw new Error('파일 선택 옵션이 올바르지 않습니다.')
@@ -366,7 +395,7 @@ function registerIpc(): void {
   })
   ipcMain.handle('project:close-cancel', (event): void => {
     assertRenderer(event)
-    closeGuard.cancel()
+    cancelPendingClose()
   })
   ipcMain.handle('window:layout', (event, layout: unknown): void => {
     assertRenderer(event)
@@ -476,6 +505,7 @@ async function createWindow(): Promise<void> {
   const rendererReset = () => {
     openRequests.reset()
     closeGuard.reset()
+    updater?.cancelInstall()
   }
   mainWindow.webContents.on('did-start-loading', rendererReset)
   mainWindow.webContents.on('render-process-gone', rendererReset)
@@ -504,6 +534,22 @@ async function createWindow(): Promise<void> {
     void startRuntime().catch((error: unknown) => console.error('[runtime] 시작 실패', error))
     await mainWindow.loadURL(rendererUrl)
   }
+}
+
+function createUpdater(): Updater | undefined {
+  const version = app.getVersion()
+  if (!app.isPackaged || !updateAssetName(version, process.platform, process.arch)) return undefined
+  const folder = join(cacheRoot(process.platform, process.env, app.getPath('home')), 'updates')
+  return new Updater({
+    platform: process.platform, arch: process.arch, version, folder,
+    installer: process.platform === 'darwin' ? new MacInstaller(process.execPath, folder) : new WindowsInstaller(),
+    fetch: (url, init) => net.fetch(url, init),
+    refusal: () => activeJobsRefusal(sidecar?.getState()),
+    quit: () => app.quit(),
+    onState: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:state', state)
+    }
+  })
 }
 
 function closeSplash(): void {
@@ -546,8 +592,11 @@ if (hasInstanceLock) void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
   registerIpc()
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, app.isPackaged, (type) => sendProjectCommand({ type }))))
+  const updates = createUpdater()
+  updater = updates
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, app.isPackaged, (type) => sendProjectCommand({ type }), updates && (() => void updates.check(true)))))
   await createWindow()
+  void updates?.check(false)
 }).catch((error: unknown) => {
   console.error('[app] 창을 열지 못했습니다.', error)
   app.quit()
@@ -560,12 +609,14 @@ app.on('before-quit', (event) => {
   if (quitStarted) return
   if (guardClose('quit')) return
   quitStarted = true
+  updater?.stop()
   void Promise.allSettled([runtime?.cancel(), sidecar?.stop(), stoppingSidecar]).then((results) => {
     for (const result of results) {
       if (result.status === 'rejected') console.error('[app] 프로세스 종료 실패', result.reason)
     }
   }).finally(() => {
     cleanupFinished = true
+    updater?.launchPending()
     app.quit()
   })
 })

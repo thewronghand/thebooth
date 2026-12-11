@@ -2,11 +2,12 @@ import type { MenuItemConstructorOptions } from 'electron'
 import type { ProjectMenuCommand } from '@shared/ipc'
 
 // 외부 제약: Electron role 메뉴 항목의 기본 라벨은 영어다.
-export function appMenuTemplate(platform: NodeJS.Platform, packaged: boolean, send: (command: ProjectMenuCommand) => void): MenuItemConstructorOptions[] {
+export function appMenuTemplate(platform: NodeJS.Platform, packaged: boolean, send: (command: ProjectMenuCommand) => void, checkUpdate?: () => void): MenuItemConstructorOptions[] {
   const item = (label: string, accelerator: string, command: ProjectMenuCommand): MenuItemConstructorOptions =>
     ({ label, accelerator, click: () => send(command) })
   const separator: MenuItemConstructorOptions = { type: 'separator' }
   const darwin = platform === 'darwin'
+  const updateItems: MenuItemConstructorOptions[] = checkUpdate ? [{ label: '업데이트 확인…', click: checkUpdate }, separator] : []
   const fileMenu: MenuItemConstructorOptions = {
     label: '파일',
     submenu: [
@@ -17,7 +18,7 @@ export function appMenuTemplate(platform: NodeJS.Platform, packaged: boolean, se
       item('다른 이름으로 저장…', 'Shift+CmdOrCtrl+S', 'save-as'),
       separator,
       item('닫기', 'CmdOrCtrl+W', 'close'),
-      ...(darwin ? [] : [separator, { role: 'quit', label: '끝내기' } as const])
+      ...(darwin ? [] : [separator, ...updateItems, { role: 'quit', label: '끝내기' } as const])
     ]
   }
   // 외부 제약: macOS는 첫 메뉴를 이름과 상관없이 앱 메뉴로 보이고, role 'appMenu'는 submenu를 영어 기본값으로 채운다.
@@ -26,6 +27,7 @@ export function appMenuTemplate(platform: NodeJS.Platform, packaged: boolean, se
     submenu: [
       { role: 'about', label: 'thebooth에 관하여' },
       separator,
+      ...updateItems,
       { role: 'services', label: '서비스' },
       separator,
       { role: 'hide', label: 'thebooth 가리기' },
