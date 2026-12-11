@@ -179,6 +179,12 @@ describe('블록 편집', () => {
     expect(besideRange([-5, -1], [0, 10], 100, 30, 6)).toBe(6)
     expect(besideRange([12, 14], [0, 10], 100, 30, 6)).toBe(64)
   })
+  it('떠 있는 도구는 비워 둔 오른쪽 자리에 들어가지 않고 왼쪽으로 간다', () => {
+    expect(besideRange([4, 6], [0, 10], 100, 30, 4)).toBe(64)
+    expect(besideRange([4, 6], [0, 10], 100, 30, 4, 10)).toBe(6)
+    expect(besideRange([1, 5], [0, 10], 100, 30, 4, 10)).toBe(54)
+    expect(besideRange([12, 14], [0, 10], 100, 30, 4, 10)).toBe(56)
+  })
   it.each(sameSlotCases)('서버와 같은 글자 구간 판정: $name', (testCase) => {
     const { start, end, levels } = testCase
     const line = (index: number, left: number, right: number): TimingBlock => ({ ...block, index, show: Math.max(0, left - 1), hide: right + 0.6, chars: [{ text: '가', start: left, end: right }] })

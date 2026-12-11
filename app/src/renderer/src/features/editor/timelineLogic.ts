@@ -73,11 +73,12 @@ export function outerRange(blocks: TimingBlock[]): [number, number] | null {
   return ranges.length ? [Math.min(...ranges.map((range) => range[0])), Math.max(...ranges.map((range) => range[1]))] : null
 }
 
-export function besideRange(range: [number, number], view: [number, number], width: number, size: number, gap: number): number | null {
+export function besideRange(range: [number, number], view: [number, number], width: number, size: number, gap: number, reservedRight = 0): number | null {
   const toPixel = (time: number) => (time - view[0]) / (view[1] - view[0]) * width
+  const limit = width - reservedRight
   const after = Math.max(0, toPixel(range[1])) + gap
-  if (after + size <= width) return after
-  const before = Math.min(width, toPixel(range[0])) - gap - size
+  if (after + size <= limit) return after
+  const before = Math.min(limit, toPixel(range[0])) - gap - size
   return before >= 0 ? before : null
 }
 

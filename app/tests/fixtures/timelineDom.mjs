@@ -59,6 +59,26 @@ void app.whenReady().then(async () => {
   const noteBars = [await noteBar()]
   await window.webContents.executeJavaScript(`window.timelinePress('음절 줄 확대')`)
   noteBars.push(await noteBar())
+  const tools = async () => { await state(); return window.webContents.executeJavaScript('window.timelineSyllableTools()') }
+  const hover = async (point) => { await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point[0], y: point[1] }); return tools() }
+  const syllableTools = { away: await hover([5, 5]) }
+  syllableTools.over = await hover(syllableTools.away.row)
+  await hover(syllableTools.over.zoomIn)
+  await click(syllableTools.over.zoomIn)
+  syllableTools.clicked = await tools()
+  syllableTools.left = await hover([5, 5])
+  await key('ArrowRight', 39)
+  syllableTools.typed = await tools()
+  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="4번째 블록 끝 늘이기"]').focus()`)
+  await key('Tab', 9)
+  syllableTools.tabbed = await tools()
+  await window.loadURL(`${process.argv[2]}?compact=short`)
+  await window.webContents.executeJavaScript('window.timelineReady()')
+  const last = middle((await state()).blocks[3])
+  await drag(last, [last[0] + at(1.1) - at(0), last[1]])
+  const shortTools = await window.webContents.executeJavaScript('window.timelineToolBoxes()')
+  await window.loadURL(process.argv[2])
+  await window.webContents.executeJavaScript('window.timelineReady()')
   const tip = async (wait) => { await new Promise((resolve) => setTimeout(resolve, wait)); return window.webContents.executeJavaScript('window.timelineTooltip()') }
   const other = middle((await state()).blocks[1])
   await send('mouseMoved', ...other, 0)
@@ -68,8 +88,10 @@ void app.whenReady().then(async () => {
   await send('mouseMoved', other[0] + 20, other[1], 1)
   blockTips.dragged = await tip(800)
   await send('mouseReleased', other[0] + 20, other[1], 0)
+  await key('Tab', 9)
+  const focusRing = await window.webContents.executeJavaScript('window.timelineFocusRing(2)')
   window.webContents.debugger.detach()
-  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle, noteBars, blockTips })
+  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle, noteBars, syllableTools, shortTools, blockTips, focusRing })
   await new Promise((written) => process.stdout.write(result, written))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })
