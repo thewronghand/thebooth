@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { ProjectCommand, RuntimeState, SidecarState, TheboothApi } from '@shared/ipc'
+import type { ProjectCommand, RuntimeState, SidecarState, TheboothApi, UpdateState } from '@shared/ipc'
 
 const api: TheboothApi = {
   platform: process.platform === 'darwin' || process.platform === 'win32' ? process.platform : 'other',
@@ -20,6 +20,16 @@ const api: TheboothApi = {
     return () => ipcRenderer.removeListener('sidecar:state', listener)
   },
   restartSidecar: () => ipcRenderer.invoke('sidecar:restart'),
+  getUpdate: () => ipcRenderer.invoke('update:get'),
+  onUpdate(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, state: UpdateState) => callback(state)
+    ipcRenderer.on('update:state', listener)
+    return () => ipcRenderer.removeListener('update:state', listener)
+  },
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  downloadUpdate: () => ipcRenderer.invoke('update:download'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  dismissUpdate: () => ipcRenderer.invoke('update:dismiss'),
   openFile: (options) => ipcRenderer.invoke('file:open', options),
   openFolder: () => ipcRenderer.invoke('folder:open'),
   getSongBackground: (id) => ipcRenderer.invoke('song:background', id),

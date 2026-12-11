@@ -24,6 +24,7 @@
 
 - **앱**: [Releases](https://github.com/thewronghand/thebooth/releases/latest)에서 macOS(`.dmg`)나 Windows(`.exe`) 설치 파일을 받는다. 소스에서 직접 만들 수도 있다 — 아래 [앱 패키징](#앱-패키징). 설치한 앱을 처음 열면 실행 환경을 자동으로 구성하고, **준비** 화면에서 필요한 모델을 받는다.
   - 서명·공증하지 않은 빌드다. macOS에서 "손상되어 열 수 없습니다"로 차단되면 앱을 응용 프로그램 폴더로 옮긴 뒤 `xattr -cr /Applications/thebooth.app`을 실행한다. Windows SmartScreen이 막으면 **추가 정보** → **실행**을 누른다.
+  - 설치한 앱은 켤 때 GitHub 최신 릴리스를 확인해 새 버전이 있으면 알리고, 앱 안에서 받아 설치한 뒤 다시 켠다. 메뉴의 **업데이트 확인…**으로 직접 확인할 수도 있다.
 - **CLI**: [uv](https://docs.astral.sh/uv/)로 바로 실행한다 — 아래 [Python CLI 코어](#python-cli-코어).
 
 라이선스는 [GPL-3.0-or-later](LICENSE), 외부 코드·의존성·모델 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있다.

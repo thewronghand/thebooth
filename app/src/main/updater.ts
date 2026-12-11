@@ -1,0 +1,228 @@
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { mkdir, open, rename, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { RuntimeReconfigureRefusal, UpdateState } from '@shared/ipc'
+import type { UpdateInstaller } from './updateInstaller'
+import { isNewerVersion, parseRelease, RELEASE_API, type UpdateRelease } from './updateRelease'
+
+const CHECK_TIMEOUT_MS = 15_000
+const DOWNLOAD_STALL_MS = 60_000
+export const CHECK_FAILED = '업데이트를 확인하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
+export const DOWNLOAD_FAILED = '업데이트 파일을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
+export const DISK_FULL = '디스크 공간이 부족해요. 공간을 비운 뒤 다시 시도해 주세요.'
+export const FILE_MISMATCH = '받은 파일이 릴리스 원본과 달라요. 다시 시도해 주세요.'
+export const PREPARE_FAILED = '업데이트를 설치할 준비를 하지 못했어요. 다시 시도해 주세요.'
+export const JOBS_RUNNING = '진행 중인 작업이 끝난 뒤 다시 시작해 주세요.'
+export const JOBS_UNKNOWN = '진행 중인 작업이 있는지 확인하지 못했어요. 잠시 후 다시 시도해 주세요.'
+
+interface UpdaterOptions {
+  platform: string
+  arch: string
+  version: string
+  folder: string
+  installer: UpdateInstaller
+  fetch: (url: string, init: { signal: AbortSignal; headers?: Record<string, string> }) => Promise<Response>
+  refusal: () => Promise<RuntimeReconfigureRefusal | null>
+  quit: () => void
+  onState: (state: UpdateState) => void
+}
+
+class UpdateError extends Error {}
+
+function isDiskFull(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'ENOSPC'
+}
+
+async function fileSha256(path: string): Promise<string | null> {
+  const hash = createHash('sha256')
+  try {
+    for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+    return hash.digest('hex')
+  } catch {
+    return null
+  }
+}
+
+export class Updater {
+  private state: UpdateState = { status: 'idle' }
+  private release: UpdateRelease | null = null
+  private checking: Promise<void> | null = null
+  private fileWork: Promise<void> = Promise.resolve()
+  private abort = new AbortController()
+
+  constructor(private readonly options: UpdaterOptions) {}
+
+  getState(): UpdateState {
+    return this.state
+  }
+
+  check(manual: boolean): Promise<void> {
+    if (!['idle', 'latest', 'failed'].includes(this.state.status)) return this.checking ?? Promise.resolve()
+    if (manual) this.setState({ status: 'checking' })
+    if (!this.checking) {
+      const checking = this.runCheck().finally(() => { if (this.checking === checking) this.checking = null })
+      this.checking = checking
+    }
+    return this.checking
+  }
+
+  download(): Promise<void> {
+    const release = this.release
+    if (!release || !['available', 'failed'].includes(this.state.status)) return Promise.resolve()
+    const signal = this.renewAbort()
+    this.setState({ status: 'downloading', version: release.version, progress: 0 })
+    return this.queueFileWork(() => this.runDownload(release, signal))
+  }
+
+  async install(): Promise<void> {
+    if (this.state.status !== 'ready') return
+    const { version } = this.state
+    this.setState({ status: 'installing', version })
+    const refusal = await this.options.refusal()
+    if (refusal) {
+      this.setState({ status: 'ready', version, message: refusal === 'busy' ? JOBS_RUNNING : JOBS_UNKNOWN })
+      return
+    }
+    this.options.quit()
+  }
+
+  cancelInstall(): void {
+    if (this.state.status === 'installing') this.setState({ status: 'ready', version: this.state.version })
+  }
+
+  dismiss(): void {
+    if (this.state.status === 'preparing' || this.state.status === 'installing') return
+    if (this.state.status === 'ready') void this.queueFileWork(() => this.options.installer.discard())
+    this.abort.abort()
+    this.checking = null
+    this.setState({ status: 'idle' })
+  }
+
+  launchPending(): void {
+    if (this.state.status === 'installing' && this.release) this.options.installer.launch(this.filePath(this.release))
+  }
+
+  private queueFileWork(work: () => Promise<void>): Promise<void> {
+    this.fileWork = this.fileWork.then(work).catch((error: unknown) => console.error('[update] 업데이트 파일 처리 실패', error))
+    return this.fileWork
+  }
+
+  private setState(state: UpdateState): void {
+    this.state = state
+    this.options.onState(state)
+  }
+
+  private renewAbort(): AbortSignal {
+    this.abort.abort()
+    this.abort = new AbortController()
+    return this.abort.signal
+  }
+
+  private filePath(release: UpdateRelease): string {
+    return join(this.options.folder, release.name)
+  }
+
+  private async runCheck(): Promise<void> {
+    const signal = this.renewAbort()
+    const { arch, fetch, platform, version } = this.options
+    try {
+      const response = await fetch(RELEASE_API, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)]),
+        headers: { Accept: 'application/vnd.github+json' }
+      })
+      if (!response.ok) throw new Error(`릴리스 조회 응답 ${response.status}`)
+      const release = parseRelease(await response.json(), platform, arch)
+      if (signal.aborted) return
+      if (isNewerVersion(release.version, version)) {
+        this.release = release
+        void this.queueFileWork(() => this.options.installer.discard())
+        this.setState({ status: 'available', version: release.version, current: version })
+        return
+      }
+      this.release = null
+      if (this.state.status === 'checking') this.setState({ status: 'latest', version })
+      await this.queueFileWork(() => this.removeFiles())
+    } catch (error) {
+      if (signal.aborted) return
+      console.error('[update] 새 버전 확인 실패', error)
+      if (this.state.status === 'checking') {
+        this.release = null
+        this.setState({ status: 'failed', message: CHECK_FAILED, retry: 'check' })
+      }
+    }
+  }
+
+  private async runDownload(release: UpdateRelease, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return
+    const { installer } = this.options
+    const { version } = release
+    try {
+      const blocked = await installer.blocked()
+      if (blocked) throw new UpdateError(blocked)
+      const file = this.filePath(release)
+      if (await fileSha256(file) !== release.sha256) await this.fetchFile(release, file, signal)
+      if (signal.aborted) return
+      this.setState({ status: 'preparing', version })
+      try {
+        await installer.prepare(file)
+      } catch (error) {
+        await installer.discard()
+        if (isDiskFull(error)) throw error
+        throw new UpdateError(PREPARE_FAILED, { cause: error })
+      }
+      this.setState({ status: 'ready', version })
+      await this.install()
+    } catch (error) {
+      if (signal.aborted) return
+      console.error('[update] 업데이트 준비 실패', error)
+      const message = isDiskFull(error) ? DISK_FULL : error instanceof UpdateError ? error.message : DOWNLOAD_FAILED
+      this.setState({ status: 'failed', message, retry: 'download' })
+    }
+  }
+
+  private async fetchFile(release: UpdateRelease, file: string, signal: AbortSignal): Promise<void> {
+    await this.removeFiles()
+    await mkdir(this.options.folder, { recursive: true })
+    const stalled = new AbortController()
+    const timer = setTimeout(() => stalled.abort(new Error('내려받기가 멈췄습니다.')), DOWNLOAD_STALL_MS)
+    const partial = `${file}.part`
+    try {
+      const response = await this.options.fetch(release.url, { signal: AbortSignal.any([signal, stalled.signal]) })
+      if (!response.ok || !response.body) throw new Error(`내려받기 응답 ${response.status}`)
+      const hash = createHash('sha256')
+      const output = await open(partial, 'w')
+      let received = 0
+      let percent = 0
+      try {
+        const reader = response.body.getReader()
+        for (let part = await reader.read(); !part.done; part = await reader.read()) {
+          const chunk = part.value
+          timer.refresh()
+          received += chunk.byteLength
+          if (received > release.size) throw new UpdateError(FILE_MISMATCH)
+          hash.update(chunk)
+          await output.writeFile(chunk)
+          const next = Math.floor(received / release.size * 100)
+          if (next !== percent && !signal.aborted) {
+            percent = next
+            this.setState({ status: 'downloading', version: release.version, progress: received / release.size })
+          }
+        }
+      } finally {
+        await output.close()
+      }
+      if (hash.digest('hex') !== release.sha256) throw new UpdateError(FILE_MISMATCH)
+      await rename(partial, file)
+    } finally {
+      clearTimeout(timer)
+      stalled.abort()
+      await rm(partial, { force: true })
+    }
+  }
+
+  private async removeFiles(): Promise<void> {
+    await this.options.installer.discard()
+    await rm(this.options.folder, { recursive: true, force: true })
+  }
+}

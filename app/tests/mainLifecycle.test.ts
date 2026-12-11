@@ -95,6 +95,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     setBounds = vi.fn((bounds: { x: number; y: number; width: number; height: number }) => { this.bounds = bounds })
   }
   const windows: FakeWindow[] = []
+  const updaters: FakeUpdater[] = []
   const splashListeners = new Map<string, () => void>()
   const splash = { close: vi.fn(), focus: vi.fn(), isDestroyed: vi.fn(() => false), on: (event: string, listener: () => void) => { splashListeners.set(event, listener) } }
   vi.doMock('electron', () => ({
@@ -111,6 +112,18 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, shell: { trashItem, openExternal },
     screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) }
   }))
+  class FakeUpdater {
+    check = vi.fn(async () => {})
+    download = vi.fn(async () => {})
+    install = vi.fn(async () => {})
+    dismiss = vi.fn()
+    cancelInstall = vi.fn()
+    launchPending = vi.fn()
+    getState() { return { status: 'idle' } }
+    constructor() { updaters.push(this) }
+  }
+  vi.doMock('@main/updater', () => ({ Updater: FakeUpdater }))
+  vi.doMock('@main/updateRelease', () => ({ updateAssetName: () => 'thebooth-update' }))
   vi.doMock('@main/splash', () => ({ createSplash: vi.fn(() => splash) }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
@@ -129,7 +142,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, window, listeners }
+  return { splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
 }
 
 afterEach(async () => {
@@ -138,6 +151,8 @@ afterEach(async () => {
   vi.doUnmock('@main/runtime')
   vi.doUnmock('@main/sidecar')
   vi.doUnmock('@main/splash')
+  vi.doUnmock('@main/updater')
+  vi.doUnmock('@main/updateRelease')
   vi.resetModules()
   vi.unstubAllEnvs()
 })
@@ -844,5 +859,34 @@ describe('창 배치 IPC', () => {
     window.contentsListeners.get('did-fail-load')?.()
     expect(window.show).toHaveBeenCalledOnce()
     expect(splash.close).toHaveBeenCalledOnce()
+  })
+})
+
+describe('앱 업데이트', () => {
+  it('창을 연 뒤 새 버전을 조용히 확인하고, 다른 화면의 요청은 거부한다', async () => {
+    const { event, handlers, updaters } = await createHarness()
+    await vi.waitFor(() => { expect(updaters[0].check).toHaveBeenCalledWith(false) })
+    await handlers.get('update:check')!(event)
+    expect(updaters[0].check).toHaveBeenLastCalledWith(true)
+    for (const channel of ['update:check', 'update:download', 'update:install']) {
+      await expect(handlers.get(channel)!({ sender: {}, senderFrame: {} })).rejects.toThrow('허용되지 않은')
+    }
+    expect(updaters[0].install).not.toHaveBeenCalled()
+  })
+  it('처리 엔진 정리가 끝난 뒤에만 설치를 시작하고 앱을 끝낸다', async () => {
+    const { beforeQuit, engines, quit, updaters } = await createHarness()
+    beforeQuit({ preventDefault: vi.fn() })
+    await vi.waitFor(() => { expect(engines[0].stop).toHaveBeenCalledOnce() })
+    expect(updaters[0].launchPending).not.toHaveBeenCalled()
+    engines[0].finishStop()
+    await vi.waitFor(() => { expect(quit).toHaveBeenCalledOnce() })
+    expect(updaters[0].launchPending).toHaveBeenCalledOnce()
+    expect(updaters[0].launchPending.mock.invocationCallOrder[0]).toBeLessThan(quit.mock.invocationCallOrder[0])
+  })
+  it('닫기를 취소하면 예약한 설치도 취소한다', async () => {
+    const { event, handlers, updaters } = await createHarness()
+    updaters[0].cancelInstall.mockClear()
+    await handlers.get('project:close-cancel')!(event)
+    expect(updaters[0].cancelInstall).toHaveBeenCalledOnce()
   })
 })
