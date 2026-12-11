@@ -893,11 +893,15 @@ describe('편집기 흐름', () => {
     const fire = captureWindow()
     narrow = true; await mount()
     click(button(parent!.tree, '설정')); await sync()
+    const drawer = element(parent!.tree, (entry) => entry.props['aria-label'] === '편집기 설정').props.ref as { current: unknown }
+    drawer.current = { focus: vi.fn(), querySelectorAll: () => [] }
     const preventDefault = vi.fn()
     const expanded = () => button(parent!.tree, '설정').props['aria-expanded']
     const option = { closest: (selector: string) => selector === '[role="listbox"]' ? {} : null }
     for (const key of ['Tab', 'Escape']) { fire('keydown', { key, shiftKey: false, target: option, preventDefault }); await sync() }
     expect(preventDefault).not.toHaveBeenCalled(); expect(expanded()).toBe(true)
+    fire('keydown', { key: 'Tab', shiftKey: false, target: { closest: () => null }, preventDefault }); await sync()
+    expect(preventDefault).toHaveBeenCalledOnce()
     fire('keydown', { key: 'Escape', shiftKey: false, target: { closest: () => null }, preventDefault }); await sync()
     expect(expanded()).toBe(false)
     click(button(parent!.tree, '설정')); await sync()
@@ -1175,6 +1179,16 @@ describe('편집기 상단과 화면 설정', () => {
     ;(select.props.onChange as (value: unknown) => void)(select.props.value); await parent!.flush()
     expect(updateSong).not.toHaveBeenCalled()
   })
+  it('박스 불투명도는 값이 바뀌었을 때만 저장한다', async () => {
+    const updateSong = vi.fn().mockResolvedValue(song)
+    api = { ...api, updateSong } as unknown as Api
+    await mount({ ...song, export_defaults: { box: true } })
+    const commit = (value: string) => (element(parent!.tree, (item) => item.type === BoxOpacityInput).props.onCommit as (value: string) => void)(value)
+    commit('60'); await parent!.flush()
+    expect(updateSong).not.toHaveBeenCalled()
+    commit('40'); await parent!.flush(); await parent!.flush()
+    expect(updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { box_opacity: 40 } })
+  })
   it('배경은 곡에 있는 것만 고를 수 있다', async () => {
     const labels = () => (element(parent!.tree, (item) => item.type === Select && item.props.label === '배경').props.options as { label: string }[]).map((option) => option.label)
     await mount(); expect(labels()).toEqual(['단색'])
@@ -1274,6 +1288,7 @@ describe('편집기 상단과 화면 설정', () => {
     expect(findElement(parent.tree, (item) => item.type === IconAction && item.props.label === '내보내기')?.props).toMatchObject({ disabled: true, reason: '먼저 음원을 넣어 주세요.' })
     expect(button(parent.tree, '가사 편집').props.disabled).toBe(true)
     expect(findElement(parent.tree, (item) => item.type === 'fieldset')?.props.disabled).toBe(true)
+    expect(element(parent.tree, (item) => item.type === Select && item.props.label === '해상도').props.disabled).toBe(true)
     expect(element(parent.tree, (item) => item.type === 'audio').props.src).toBeUndefined()
     expect(element(parent.tree, (item) => item.type === MonitorPlaceholder).props.busy).toBe(false)
     expect(element(parent.tree, (item) => item.type === TimelinePlaceholder).props.wave).toBe('idle')
