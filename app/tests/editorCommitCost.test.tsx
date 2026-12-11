@@ -11,8 +11,8 @@ vi.mock('react', async (original) => {
     useLayoutEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => harness.useLayoutEffect(() => { counter.effects += 1; return fn() }, deps)
   }
 })
-const mixer = vi.hoisted(() => ({ pause: () => {} }))
-vi.mock('@/features/editor/useMixer', () => ({ useMixer: (args: { setPosition: (value: number) => void }) => { counter.setPosition = args.setPosition; return { audio: null, clock: null, mixer } } }))
+const mixer = vi.hoisted(() => ({ pause: () => {}, controls: { vocals: { enabled: true }, mr: { enabled: true }, original: { enabled: false } } }))
+vi.mock('@/features/editor/useMixer', () => ({ useMixer: (args: { setPosition: (value: number) => void }) => { counter.setPosition = args.setPosition; return { clock: null, mixer } } }))
 vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null }) }))
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: vi.fn(), useRunningCloseToast: () => vi.fn() }))
 import { EditorScreen } from '@/features/editor/EditorScreen'

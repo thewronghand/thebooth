@@ -117,7 +117,7 @@ def test_peak_cache_distinguishes_method_guide_and_level(
 
 def test_track_kind_is_restricted_to_supported_literals() -> None:
     kind = get_type_hints(playback.track)["kind"]
-    assert set(get_args(kind)) == {"mr", "vocals", "guide"}
+    assert set(get_args(kind)) == {"mr", "vocals", "guide", "original"}
 
 
 def test_track_kind_vocals_cache_ignores_mr_method_and_open_response_survives_replacement(

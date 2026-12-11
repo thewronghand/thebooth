@@ -1,14 +1,17 @@
 """새 편집기의 일괄 저장과 구간 파형은 임시 데이터만 사용한다."""
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from tests.test_guide_pipeline import FakePitch
-from tests.test_pipeline import FakeSeparator
+from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library, song_client
 from tests.test_timing_editor import _long_song
@@ -272,6 +275,93 @@ def test_range_waveform_http_and_cache_preservation(tmp_path: Path) -> None:
         assert path.read_bytes() == before
         for query in ("start=-1&end=2", "start=3&end=2", "start=0", "start=0&end=1&points=0"):
             assert client.get(f"{base}?{query}", headers=HEADERS).status_code == 400
+
+
+def _made_song(client: TestClient, tmp_path: Path) -> str:
+    song_id = client.post(
+        "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+    ).json()["id"]
+    job = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
+    wait_for(client, job, "done")
+    return str(song_id)
+
+
+def _shape(samples: audio.Audio, points: int) -> list[list[float]]:
+    edges = [i * samples.shape[1] // points for i in range(points + 1)]
+    chunks = [samples[:, left:right] for left, right in pairwise(edges)]
+    peak = float(np.abs(samples).max())
+    return [[float(c.min()) / peak, float(c.max()) / peak] for c in chunks]
+
+
+def test_waveform_kind_draws_mr_and_original_with_their_own_cache(tmp_path: Path) -> None:
+    with song_client(
+        tmp_path, separator_factory=FakeSeparator().factory, pitch_factory=FakePitch().factory
+    ) as client:
+        song_id = _made_song(client, tmp_path)
+        folder = tmp_path / "songs" / song_id
+        lib = make_library(tmp_path)
+        mix = audio.load_audio(lib.source_audio_path(lib.read(song_id)))
+        # 종류를 잘못 고르면 드러나도록 세 소리의 모양을 서로 다르게 만든다.
+        ramp = np.linspace(0, 1, mix.shape[1], dtype=np.float32)
+        np.save(folder / "stems" / "vocals.npy", mix * ramp)
+        np.save(folder / "stems" / "accompaniment.npy", mix * ramp[::-1])
+        base = f"/songs/{song_id}/waveform?points=40"
+        got = {
+            kind: client.get(f"{base}&kind={kind}", headers=HEADERS).json()
+            for kind in ("vocals", "mr", "original")
+        }
+        assert client.get(base, headers=HEADERS).json() == got["vocals"]
+        np.testing.assert_allclose(got["vocals"]["values"], _shape(mix * ramp, 40), atol=1e-6)
+        np.testing.assert_allclose(got["mr"]["values"], _shape(mix * ramp[::-1], 40), atol=1e-6)
+        np.testing.assert_allclose(got["original"]["values"], _shape(mix, 40), atol=1e-6)
+        assert {wave["duration"] for wave in got.values()} == {mix.shape[1] / audio.SAMPLE_RATE}
+        files = {path: path.read_bytes() for path in folder.glob("waveform*.json")}
+        assert {path.name for path in files} == {
+            "waveform.json",
+            "waveform-mr.json",
+            "waveform-original.json",
+        }
+        np.save(folder / "stems" / "accompaniment.npy", mix * ramp)
+        again = client.get(f"{base}&kind=mr", headers=HEADERS).json()
+        np.testing.assert_allclose(again["values"], _shape(mix * ramp, 40), atol=1e-6)
+        assert (folder / "waveform.json").read_bytes() == files[folder / "waveform.json"]
+        for query in ("kind=mr&start=0&end=1", "kind=original&start=0&end=1"):
+            assert client.get(f"{base}&{query}", headers=HEADERS).status_code == 400
+        assert client.get(f"{base}&kind=original&points=0", headers=HEADERS).status_code == 400
+
+
+def test_original_waveform_decodes_once_without_blocking_the_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered, release = threading.Event(), threading.Event()
+    with song_client(
+        tmp_path, separator_factory=FakeSeparator().factory, pitch_factory=FakePitch().factory
+    ) as client:
+        song_id = _made_song(client, tmp_path)
+        real_load = audio.load_audio
+        loads = 0
+
+        def slow(path: Path) -> audio.Audio:
+            nonlocal loads
+            loads += 1
+            entered.set()
+            assert release.wait(5)
+            return real_load(path)
+
+        monkeypatch.setattr(audio, "load_audio", slow)
+        url = f"/songs/{song_id}/waveform?points=40&kind=original"
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(client.get, url, headers=HEADERS)
+            try:
+                assert entered.wait(5)
+                notes = client.get(f"/songs/{song_id}/waveform?points=40", headers=HEADERS)
+                assert notes.status_code == 200 and not pending.done()
+            finally:
+                release.set()
+            first = pending.result(timeout=5)
+        assert first.status_code == 200
+        assert client.get(url, headers=HEADERS).json() == first.json()
+        assert loads == 1
 
 
 def test_unrequested_legacy_override_drop_is_rejected_atomically(tmp_path: Path) -> None:

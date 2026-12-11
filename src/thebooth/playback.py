@@ -22,7 +22,7 @@ from thebooth.stems import MrMethod, Stems, make_mr
 
 KEY_CACHE_COUNT = 6
 KEY_MARGIN_SECONDS = 1.0
-TrackKind = Literal["mr", "vocals", "guide"]
+TrackKind = Literal["mr", "vocals", "guide", "original"]
 
 
 class PeakCache:
@@ -185,6 +185,20 @@ def _check_recovered_source(lib: library.Library, song: library.Song) -> None:
         )
 
 
+def _source_mix(lib: library.Library, song: library.Song, stems: Stems) -> audio.Audio:
+    """분리 결과와 같은 음원인지 확인한 원곡."""
+    old_sha = library.require_source(song).audio_sha256
+    mix = lib.load_source_audio(song)
+    if library.require_source(song).audio_sha256 != old_sha:
+        raise ValueError(
+            "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
+            "만들기를 다시 해 주세요."
+        )
+    if mix.shape != stems.vocals.shape:
+        raise ValueError("원곡과 분리 결과의 길이가 다릅니다.")
+    return mix
+
+
 def _checked(lib: library.Library, song: library.Song, guide: bool) -> library.Song:
     song = lib.read(song.id)
     state = lib.status(song, check_audio=False, check_notes=False)
@@ -275,7 +289,10 @@ def track(
     semitones: int = 0,
 ) -> tuple[Path, float]:
     check_semitones(semitones)
-    if kind == "mr" and method == "subtract":
+    if kind == "original":
+        # 원곡 파일 자체를 읽으므로 '원곡에서 보컬 빼기'와 같은 기준으로 지문을 만든다
+        method = "subtract"
+    if kind in ("mr", "original") and method == "subtract":
         _check_recovered_source(lib, song)
     need_guide = kind == "guide"
     key_method = None if kind == "vocals" else method
@@ -297,21 +314,14 @@ def track(
     elif kind == "guide":
         assert notes is not None
         samples = melody.guide_track(notes, stems.vocals, semitones, 0.0)[:1]
+    elif kind == "original":
+        samples = _source_mix(lib, song, stems)
     elif method == "stems":
         samples = (
             audio.shift_key(stems.accompaniment, semitones) if semitones else stems.accompaniment
         )
     else:
-        old_sha = library.require_source(song).audio_sha256
-        mix = lib.load_source_audio(song)
-        if library.require_source(song).audio_sha256 != old_sha:
-            raise ValueError(
-                "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
-                "만들기를 다시 해 주세요."
-            )
-        if mix.shape != stems.vocals.shape:
-            raise ValueError("원곡과 분리 결과의 길이가 다릅니다.")
-        samples = make_mr(mix, stems, method)
+        samples = make_mr(_source_mix(lib, song, stems), stems, method)
         if semitones:
             samples = audio.shift_key(samples, semitones)
     temp, gain = _wav(lib.root, samples)
@@ -408,18 +418,7 @@ def reduction(
     if shifted is not None and shifted.shape == stems.vocals.shape:
         result = shifted
     else:
-        if method == "stems":
-            mix = stems.accompaniment
-        else:
-            old_sha = library.require_source(song).audio_sha256
-            mix = lib.load_source_audio(song)
-            if library.require_source(song).audio_sha256 != old_sha:
-                raise ValueError(
-                    "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
-                    "만들기를 다시 해 주세요."
-                )
-            if mix.shape != stems.vocals.shape:
-                raise ValueError("원곡과 분리 결과의 길이가 다릅니다.")
+        mix = stems.accompaniment if method == "stems" else _source_mix(lib, song, stems)
         result = pipeline.mix_audio(mix, stems, semitones, method)
         del mix
     del shifted
@@ -445,18 +444,15 @@ def key_preview(
     method: MrMethod,
     guide: bool,
     db: float,
-    peak_guide: bool | None = None,
     memo: PeakCache | None = None,
 ) -> tuple[Path, float, float]:
     semitones = keys.total_semitones(gender, steps)
-    peak_guide = guide if peak_guide is None else peak_guide
     if method == "subtract":
         _check_recovered_source(lib, song)
     with lib.lock:
-        song = _checked(lib, song, guide or peak_guide)
+        song = _checked(lib, song, guide)
         folder = lib.folder(song.id)
         fingerprint = _fingerprint(song, folder, method, guide)
-        peak_fingerprint = _fingerprint(song, folder, method, peak_guide)
         headers = cache.stem_headers(folder / "stems")
         if headers is None:
             raise ValueError("보컬 분리 결과를 읽을 수 없습니다.")
@@ -473,28 +469,16 @@ def key_preview(
         key = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
         path = folder / ".playback" / f"key-{key}.wav"
         found = _cached(path)
-    value = reduction(lib, song, method, peak_guide, db, memo, semitones)
+    value = reduction(lib, song, method, guide, db, memo, semitones)
     if found is None:
         # 곡 전체 피크의 사본을 놓은 뒤 구간용 스템을 읽는다.
         with lib.lock:
             _verify(lib, song, method, guide, fingerprint)
-            _verify(lib, song, method, peak_guide, peak_fingerprint)
             song = lib.read(song.id)
             stems, notes = _data(lib, song, guide, copy_stems=True)
         margin = int(KEY_MARGIN_SECONDS * audio.SAMPLE_RATE)
         left, right = max(0, first - margin), min(size, last + margin)
-        if method == "stems":
-            mix = stems.accompaniment
-        else:
-            old_sha = library.require_source(song).audio_sha256
-            mix = lib.load_source_audio(song)
-            if library.require_source(song).audio_sha256 != old_sha:
-                raise ValueError(
-                    "원본 영상에서 추출 음원을 다시 만들었는데 이전과 달라졌습니다. "
-                    "만들기를 다시 해 주세요."
-                )
-            if mix.shape != stems.vocals.shape:
-                raise ValueError("원곡과 분리 결과의 길이가 다릅니다.")
+        mix = stems.accompaniment if method == "stems" else _source_mix(lib, song, stems)
         excerpt = Stems(stems.vocals[:, left:right], stems.accompaniment[:, left:right])
         shifted = pipeline.mix_audio(mix[:, left:right], excerpt, semitones, method)
         result = shifted[:, first - left : last - left]
@@ -510,7 +494,6 @@ def key_preview(
     try:
         with lib.lock:
             _verify(lib, song, method, guide, fingerprint)
-            _verify(lib, song, method, peak_guide, peak_fingerprint)
             if temp is not None:
                 _publish_wav(temp, path, gain)
             os.utime(path, None)

@@ -3,11 +3,13 @@ import { useMemo, useRef, useState, type CSSProperties, type FocusEvent, type Po
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { IconAction } from '@/features/songs/IconAction'
-import { errorMessage, type Api, type TimingBlock, type TimingProblem, type VocalNote, type Waveform } from '@/lib/api'
+import { errorMessage, type Api, type TimingBlock, type TimingProblem, type VocalNote, type Waveform, type WaveformKind } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
+import { LaneHeads, LANES, type LaneMutes } from './LaneHeads'
 import { NoteCanvas } from './NoteCanvas'
 import { formatTime } from './timeFormat'
 import { besideRange, blockRows, blockSpan, blockStyle, characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, outerRange, resizeBlock, sameSlotIssues, snapDelta, touching, windowAt, zoomAround, type Drafts } from './timelineLogic'
+import { useLaneWave } from './useLaneWave'
 import { useSyllableView } from './useSyllableView'
 
 function detailTrackSize(fill: boolean, detailHeight: number | undefined, compact: 'normal' | 'short'): { className: string; style?: CSSProperties } {
@@ -48,14 +50,14 @@ function WaveformSkeleton({ active }: { active: boolean }) {
   </div>
 }
 
-export function TimelinePlaceholder({ wave, fill, detailHeight, compact }: { wave: PlaceholderWave; fill: boolean; detailHeight?: number; compact: 'normal' | 'short' }) {
+export function TimelinePlaceholder({ wave, mutes, fill, detailHeight, compact }: { wave: PlaceholderWave; mutes: LaneMutes; fill: boolean; detailHeight?: number; compact: 'normal' | 'short' }) {
   const trackSize = detailTrackSize(fill, detailHeight, compact)
   return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인">
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>{Object.values(TOOLS).map((tool) => <IconAction key={tool.icon} {...tool} disabled reason={explain(tool.description, WAITING)} onClick={() => {}} />)}
       <IconAction {...SNAP} disabled reason={explain(SNAP.description, WAITING)} onClick={() => {}} />
       <div role="group" aria-label="음절 줄 도구" className="ml-auto flex items-center gap-1"><strong className="mr-1">음절 줄</strong>{Object.values(SYLLABLE_TOOLS).map(({ label, icon, description }) => <IconAction key={icon} label={label} icon={icon} description={description} disabled reason={explain(description, WAITING)} onClick={() => {}} />)}</div>
     </div>
-    <div className="h-14 shrink-0 rounded border border-slate-200 bg-slate-100" aria-hidden="true" />
+    <div className="flex shrink-0 gap-2"><LaneHeads {...mutes} /><div className="min-w-0 flex-1 rounded border border-slate-200 bg-slate-100" aria-hidden="true" /></div>
     <div role="status" aria-label="상세 타임라인" className={`flex items-center justify-center rounded border border-slate-200 bg-slate-50 text-sm text-slate-500 ${trackSize.className}`} style={trackSize.style}>
       {wave === 'error' ? WAVE_STATUS.error : <><WaveformSkeleton active={wave === 'loading'} /><span className="sr-only">{WAVE_STATUS[wave]}</span></>}
     </div>
@@ -68,6 +70,7 @@ interface Props {
   api: Api
   songId: string
   waveform: Waveform
+  mutes: LaneMutes
   blocks: TimingBlock[]
   selected: number | null
   selectionVersion: number
@@ -134,7 +137,7 @@ function WaveCanvas({ wave, height }: { wave: Waveform | null; height: number })
   return <canvas ref={canvas} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" />
 }
 
-export function Timeline({ api, songId, waveform, blocks, selected, selectionVersion, editable, busy, emptyState, resetIndices, drafts, compact, fill, problems, position, playing, detailHeight, reveal = 0, snap, stopped, onSnapChange, onSelect, onChange, onSeek, onAddLyrics, onShowLyrics }: Props) {
+export function Timeline({ api, songId, waveform, mutes, blocks, selected, selectionVersion, editable, busy, emptyState, resetIndices, drafts, compact, fill, problems, position, playing, detailHeight, reveal = 0, snap, stopped, onSnapChange, onSelect, onChange, onSeek, onAddLyrics, onShowLyrics }: Props) {
   const duration = waveform.duration
   const [view, setView] = useState<View>(() => windowAt(0, Math.min(duration, 20), duration))
   const [width, setWidth] = useState(800)
@@ -142,6 +145,10 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
   const [waveError, setWaveError] = useState<string | null>(null)
   const [notes, setNotes] = useState<VocalNote[] | null>(null)
   const [notesError, setNotesError] = useState<string | null>(null)
+  const mr = useLaneWave(api, songId, 'mr', waveform)
+  const original = useLaneWave(api, songId, 'original', waveform)
+  const lanes: Record<WaveformKind, Waveform | null> = { vocals: waveform, mr: mr.wave, original: original.wave }
+  const laneError = [mr.error, original.error].filter(Boolean).join(' ')
   const map = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const syllables = useRef<HTMLDivElement>(null)
@@ -453,6 +460,7 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
       <IconAction {...SNAP} pressed={snap} onClick={() => onSnapChange(!snap)} />
       {group.size > 1 && <span role="status" title={`블록 ${group.size}개 선택됨`} className="min-w-0 flex-1 truncate text-slate-600">블록 {group.size}개 선택됨</span>}
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
+      {laneError && <span role="status" title={laneError} className="min-w-0 truncate text-rose-700">{laneError}</span>}
       {notesError && <span role="status" title={notesError} className="min-w-0 truncate text-rose-700">{notesError}</span>}
       {notice && notice.block === selected ? <span role="status" title={notice.text} className="min-w-0 flex-1 truncate text-right text-rose-700">{notice.text}</span> : tight && <span title={TIGHT_HINT} className="min-w-0 flex-1 truncate text-right text-slate-600">{TIGHT_HINT}</span>}
       <div role="group" aria-label="음절 줄 도구" className="ml-auto flex items-center gap-1">
@@ -461,12 +469,15 @@ export function Timeline({ api, songId, waveform, blocks, selected, selectionVer
         {Object.values(SYLLABLE_TOOLS).map(({ factor, ...tool }) => <IconAction key={tool.icon} {...tool} disabled={!selectedRange} reason={selectedRange ? null : explain(tool.description, selectedBlock ? '글자가 없는 블록입니다.' : '먼저 블록을 선택해 주세요.')} onClick={() => syllableBar.zoomBy(factor)} />)}
       </div>
     </div>
-    <div ref={map} className="relative h-14 shrink-0 overflow-hidden rounded border border-slate-200 bg-slate-100" aria-label="곡 전체 미니맵" onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) setView(windowAt((event.clientX - rect.left) / rect.width * duration - span / 2, span, duration)) }}>
-      <WaveCanvas wave={waveform} height={56} />
-      {blocks.map((block) => { const range = characterRange(block); const level = levelFor(block.index); return range && <div key={block.index} data-minimap-index={block.index} data-problem-level={level} className={`pointer-events-none absolute bottom-0 h-2 ${level === 'error' ? 'bg-rose-700' : level === 'warning' ? 'bg-amber-600' : 'bg-brand-500/60'} ${resetIndices.has(block.index) ? 'border border-dashed opacity-40' : ''}`} style={{ left: `${mapPercent(range[0])}%`, width: `${mapPercent(range[1] - range[0])}%` }} /> })}
-      <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${mapPercent(position)}%` }} />
-      <div role="group" aria-label="보는 구간" className="absolute inset-y-0 border-2 border-brand-600 bg-brand-300/20" style={{ left: `${mapPercent(view[0])}%`, width: `${mapPercent(span)}%` }} onPointerDown={(event) => beginMap(event, 'move')} onPointerMove={moveMap} onPointerUp={() => { mapDrag.current = null }} onPointerCancel={() => { mapDrag.current = null }}>
-        {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`보는 구간 ${edge === 'start' ? '시작' : '끝'} 조절`} className={`absolute inset-y-0 w-3 cursor-ew-resize bg-brand-600/60 ${edge === 'start' ? '-left-1' : '-right-1'}`} onPointerDown={(event) => beginMap(event, edge)} onPointerMove={moveMap} onPointerUp={() => { mapDrag.current = null }} onPointerCancel={() => { mapDrag.current = null }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); adjustMapEdge(edge, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 0.5)) } }} />)}
+    <div className="flex shrink-0 gap-2">
+      <LaneHeads {...mutes} />
+      <div ref={map} className="relative min-w-0 flex-1 overflow-hidden rounded border border-slate-200 bg-slate-100" aria-label="곡 전체 미니맵" onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) setView(windowAt((event.clientX - rect.left) / rect.width * duration - span / 2, span, duration)) }}>
+        {LANES.map(({ name }, index) => <div key={name} data-lane={name} data-muted={mutes.muted[name] || undefined} className={`pointer-events-none absolute inset-x-0 h-1/3 ${index ? 'border-t border-slate-200' : ''}`} style={{ top: `${index / LANES.length * 100}%` }}><div className={`relative h-full ${mutes.muted[name] ? 'opacity-40' : ''}`}><WaveCanvas wave={lanes[name]} height={24} /></div></div>)}
+        {blocks.map((block) => { const range = characterRange(block); const level = levelFor(block.index); return range && <div key={block.index} data-minimap-index={block.index} data-problem-level={level} className={`pointer-events-none absolute bottom-0 ${level ? 'h-2' : 'h-1'} ${level === 'error' ? 'bg-rose-700' : level === 'warning' ? 'bg-amber-600' : 'bg-brand-500/60'} ${resetIndices.has(block.index) ? 'border border-dashed opacity-40' : ''}`} style={{ left: `${mapPercent(range[0])}%`, width: `${mapPercent(range[1] - range[0])}%` }} /> })}
+        <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${mapPercent(position)}%` }} />
+        <div role="group" aria-label="보는 구간" className="absolute inset-y-0 border-2 border-brand-600 bg-brand-300/20" style={{ left: `${mapPercent(view[0])}%`, width: `${mapPercent(span)}%` }} onPointerDown={(event) => beginMap(event, 'move')} onPointerMove={moveMap} onPointerUp={() => { mapDrag.current = null }} onPointerCancel={() => { mapDrag.current = null }}>
+          {(['start', 'end'] as const).map((edge) => <button key={edge} type="button" aria-label={`보는 구간 ${edge === 'start' ? '시작' : '끝'} 조절`} className={`absolute inset-y-0 w-3 cursor-ew-resize bg-brand-600/60 ${edge === 'start' ? '-left-1' : '-right-1'}`} onPointerDown={(event) => beginMap(event, edge)} onPointerMove={moveMap} onPointerUp={() => { mapDrag.current = null }} onPointerCancel={() => { mapDrag.current = null }} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); adjustMapEdge(edge, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 0.5)) } }} />)}
+        </div>
       </div>
     </div>
     <div className="flex shrink-0 justify-between text-xs text-slate-500"><span>{formatTime(view[0])}</span><span>{formatTime((view[0] + view[1]) / 2)}</span><span>{formatTime(view[1])}</span></div>

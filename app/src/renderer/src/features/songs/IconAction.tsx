@@ -1,8 +1,8 @@
 import { Button, Tooltip } from '@thewrong/ui'
-import { AlignHorizontalDistributeCenter, ArrowLeft, ArrowUpDown, Download, ExternalLink, Focus, FolderOpen, Magnet, Pause, Play, Plus, Redo2, Repeat1, RotateCcw, RotateCw, Save, Settings, Square, Trash2, Undo2, UnfoldHorizontal, Wrench, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { AlignHorizontalDistributeCenter, ArrowLeft, ArrowUpDown, Download, ExternalLink, Focus, FolderOpen, Magnet, Pause, Play, Plus, Redo2, Repeat1, RotateCcw, RotateCw, Save, Settings, Square, Trash2, Undo2, UnfoldHorizontal, Volume2, VolumeX, Wrench, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { useId } from 'react'
 
-const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, settings: Settings, rebuild: Wrench, save: Save, reset: RotateCcw, undo: Undo2, redo: Redo2, back: ArrowLeft, open: FolderOpen, play: Play, stop: Square, pause: Pause, repeat: Repeat1, zoomIn: ZoomIn, zoomOut: ZoomOut, fitBlock: Focus, fitSong: UnfoldHorizontal, distribute: AlignHorizontalDistributeCenter, snap: Magnet, transpose: ArrowUpDown } as const
+const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, settings: Settings, rebuild: Wrench, save: Save, reset: RotateCcw, undo: Undo2, redo: Redo2, back: ArrowLeft, open: FolderOpen, play: Play, stop: Square, pause: Pause, repeat: Repeat1, zoomIn: ZoomIn, zoomOut: ZoomOut, fitBlock: Focus, fitSong: UnfoldHorizontal, distribute: AlignHorizontalDistributeCenter, snap: Magnet, transpose: ArrowUpDown, sound: Volume2, muted: VolumeX } as const
 
 interface Props {
   label: string
@@ -13,6 +13,7 @@ interface Props {
   quiet?: boolean
   inverse?: boolean
   compact?: boolean
+  dense?: boolean
   pressed?: boolean
   filled?: boolean
   showLabel?: boolean
@@ -24,7 +25,7 @@ interface Props {
   onClick: () => void
 }
 
-export function IconAction({ label, ariaLabel, icon, danger = false, primary = false, quiet = false, inverse = false, compact = false, pressed, filled = false, showLabel = false, disabled, reason, description, keyshortcuts, stopRowPropagation = false, onClick }: Props) {
+export function IconAction({ label, ariaLabel, icon, danger = false, primary = false, quiet = false, inverse = false, compact = false, dense = false, pressed, filled = false, showLabel = false, disabled, reason, description, keyshortcuts, stopRowPropagation = false, onClick }: Props) {
   const describedBy = useId()
   const Icon = ICONS[icon]
   const detail = reason ?? description
@@ -32,5 +33,5 @@ export function IconAction({ label, ariaLabel, icon, danger = false, primary = f
   const explained = Boolean(disabled && reason)
   const described = !explained && Boolean(description)
   const name = ariaLabel ?? label
-  return <><Tooltip content={tip}><span className="inline-flex" tabIndex={explained ? 0 : undefined} role={explained ? 'button' : undefined} aria-label={explained ? name : undefined} aria-disabled={explained ? true : undefined} aria-describedby={explained ? describedBy : undefined} onClick={stopRowPropagation ? (event) => event.stopPropagation() : undefined} onKeyDown={stopRowPropagation ? (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } : undefined}><Button type="button" size={compact ? 'mini' : 'small'} variant={danger ? 'danger' : primary ? 'primary' : 'secondary'} appearance={compact || quiet ? 'transparent' : primary || pressed || filled ? 'filled' : 'outlined'} disabled={disabled} aria-label={explained ? undefined : name} aria-hidden={explained ? true : undefined} aria-describedby={described ? describedBy : undefined} aria-pressed={pressed} aria-keyshortcuts={keyshortcuts} className={inverse ? 'text-white hover:bg-white/15 active:bg-white/25 focus-visible:ring-white' : undefined} onClick={onClick}><Icon size={16} aria-hidden="true" />{showLabel && label}</Button></span></Tooltip>{(explained || described) && <span id={describedBy} hidden>{explained ? reason : description}</span>}</>
+  return <><Tooltip content={tip}><span className="inline-flex" tabIndex={explained ? 0 : undefined} role={explained ? 'button' : undefined} aria-label={explained ? name : undefined} aria-disabled={explained ? true : undefined} aria-pressed={explained ? pressed : undefined} aria-describedby={explained ? describedBy : undefined} onClick={stopRowPropagation ? (event) => event.stopPropagation() : undefined} onKeyDown={stopRowPropagation ? (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } : undefined}><Button type="button" size={compact || dense ? 'mini' : 'small'} variant={danger ? 'danger' : primary ? 'primary' : 'secondary'} appearance={compact || dense || quiet ? 'transparent' : primary || pressed || filled ? 'filled' : 'outlined'} disabled={disabled} aria-label={explained ? undefined : name} aria-hidden={explained ? true : undefined} aria-describedby={described ? describedBy : undefined} aria-pressed={pressed} aria-keyshortcuts={keyshortcuts} className={inverse ? 'text-white hover:bg-white/15 active:bg-white/25 focus-visible:ring-white' : dense ? 'h-6 px-1' : undefined} onClick={onClick}><Icon size={16} aria-hidden="true" />{showLabel && label}</Button></span></Tooltip>{(explained || described) && <span id={describedBy} hidden>{explained ? reason : description}</span>}</>
 }

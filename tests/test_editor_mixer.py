@@ -93,6 +93,33 @@ def test_tracks_preserve_peaks_and_invalidate_cache(tmp_path: Path, method: str)
         )
 
 
+def test_original_track_is_the_source_itself_and_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with fixtures(tmp_path) as client:
+        song_id, folder = prepare(client, tmp_path)
+        lib = make_library(tmp_path)
+        mix = audio.load_audio(lib.source_audio_path(lib.read(song_id)))
+        stems = cache.load_stems(folder / "stems")
+        assert stems is not None
+        # 분리 결과의 합이 아니라 음원 파일에서 온 소리인지 구별한다.
+        np.save(folder / "stems" / "vocals.npy", stems.vocals * 0.25)
+        url = f"/songs/{song_id}/audio"
+        actual, gain = unpack(client.get(url, headers=HEADERS, params={"kind": "original"}))
+        np.testing.assert_allclose(actual, mix, atol=gain / 32767 + 1e-6)
+
+        def fail(_path: Path) -> audio.Audio:
+            raise AssertionError("캐시가 있는데 원곡을 다시 읽었다")
+
+        monkeypatch.setattr(audio, "load_audio", fail)
+        for method in ("stems", "subtract"):
+            params = {"kind": "original", "mr_method": method}
+            assert client.get(url, headers=HEADERS, params=params).status_code == 200
+        assert len(list((folder / ".playback").glob("mixer-original-*.wav"))) == 1
+        shifted = client.get(url, headers=HEADERS, params={"kind": "original", "semitones": 2})
+        assert shifted.status_code == 400
+
+
 def test_guide_track_and_empty_notes(tmp_path: Path) -> None:
     with fixtures(tmp_path) as client:
         song_id, folder = prepare(client, tmp_path)
