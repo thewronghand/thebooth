@@ -33,8 +33,8 @@ const SNAP_PIXELS = 8
 const DISTRIBUTE = { label: '균등 분배', icon: 'distribute', description: '선택한 블록의 음절들을 같은 길이로 나눕니다.' } as const
 const FLOATING_TOOL_WIDTH = 35
 const FLOATING_TOOL_GAP = 10
+const SYLLABLE_TOOLS_WIDTH = 56
 const FLOATING_TOOL_CHIP = 'rounded-control-mini bg-white shadow-sm ring-1 ring-slate-300'
-const TIGHT_HINT = '확대하면 경계를 잡기 쉽습니다.'
 const PICKED_DISTRIBUTE = '고른 음절들을 같은 길이로 나눕니다.'
 const WAITING = '파형이 준비되면 쓸 수 있습니다.'
 const explain = (description: string, reason: string) => `${description} ${reason}`
@@ -55,7 +55,6 @@ export function TimelinePlaceholder({ wave, mutes, fill, detailHeight, compact }
   return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인">
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>{Object.values(TOOLS).map((tool) => <IconAction key={tool.icon} {...tool} disabled reason={explain(tool.description, WAITING)} onClick={() => {}} />)}
       <IconAction {...SNAP} disabled reason={explain(SNAP.description, WAITING)} onClick={() => {}} />
-      <div role="group" aria-label="음절 줄 도구" className="ml-auto flex items-center gap-1"><strong className="mr-1">음절 줄</strong>{Object.values(SYLLABLE_TOOLS).map(({ label, icon, description }) => <IconAction key={icon} label={label} icon={icon} description={description} disabled reason={explain(description, WAITING)} onClick={() => {}} />)}</div>
     </div>
     <div className="flex shrink-0 gap-2"><LaneHeads {...mutes} /><div className="min-w-0 flex-1 rounded border border-slate-200 bg-slate-100" aria-hidden="true" /></div>
     <div role="status" aria-label="상세 타임라인" className={`flex items-center justify-center rounded border border-slate-200 bg-slate-50 text-sm text-slate-500 ${trackSize.className}`} style={trackSize.style}>
@@ -446,11 +445,10 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
     setNotice(null); onChange(next)
   }
   const trackSize = detailTrackSize(fill, detailHeight, compact)
-  const tight = selectedBlock?.chars.some((char) => (char.end - char.start) / syllableSpan * width < 12) ?? false
   const distributeDescription = picked ? PICKED_DISTRIBUTE : DISTRIBUTE.description
   const distributeReason = !selectedBlock ? null : !editable ? '저장하는 중에는 바꿀 수 없습니다.' : picked ? picked.last <= picked.first ? '음절을 두 개 이상 골라 주세요.' : null : selectedBlock.chars.length < 2 ? '음절이 두 개 이상인 블록만 나눌 수 있습니다.' : null
   const distributeTool = <IconAction {...DISTRIBUTE} compact label={picked && picked.last > picked.first ? `균등 분배(음절 ${picked.last - picked.first + 1}개)` : DISTRIBUTE.label} description={distributeDescription} disabled={distributeReason !== null} reason={distributeReason && explain(distributeDescription, distributeReason)} onClick={distribute} />
-  const floatingLeft = selectedBlock ? besideRange(selectedRange ?? [selectedBlock.show, selectedBlock.hide], syllableView, width, FLOATING_TOOL_WIDTH, FLOATING_TOOL_GAP) : null
+  const floatingLeft = selectedBlock ? besideRange(selectedRange ?? [selectedBlock.show, selectedBlock.hide], syllableView, width, FLOATING_TOOL_WIDTH, FLOATING_TOOL_GAP, compact === 'short' ? SYLLABLE_TOOLS_WIDTH : 0) : null
   return <section className={`flex min-h-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'flex-1' : 'shrink-0'}`} aria-label="타임라인" onKeyDown={(event) => { if (event.key !== 'Escape') return; if (marquee) { event.stopPropagation(); setMarquee(null) } else if (!drag.current && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
       <IconAction {...TOOLS.zoomIn} onClick={() => zoom(1 / 2)} />
@@ -462,12 +460,8 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
       {laneError && <span role="status" title={laneError} className="min-w-0 truncate text-rose-700">{laneError}</span>}
       {notesError && <span role="status" title={notesError} className="min-w-0 truncate text-rose-700">{notesError}</span>}
-      {notice && notice.block === selected ? <span role="status" title={notice.text} className="min-w-0 flex-1 truncate text-right text-rose-700">{notice.text}</span> : tight && <span title={TIGHT_HINT} className="min-w-0 flex-1 truncate text-right text-slate-600">{TIGHT_HINT}</span>}
-      <div role="group" aria-label="음절 줄 도구" className="ml-auto flex items-center gap-1">
-        {selectedBlock && floatingLeft === null && <div data-floating-tool="distribute" data-floating-place="toolbar" className={`mr-1 ${FLOATING_TOOL_CHIP}`}>{distributeTool}</div>}
-        <strong className="mr-1">음절 줄</strong>
-        {Object.values(SYLLABLE_TOOLS).map(({ factor, ...tool }) => <IconAction key={tool.icon} {...tool} disabled={!selectedRange} reason={selectedRange ? null : explain(tool.description, selectedBlock ? '글자가 없는 블록입니다.' : '먼저 블록을 선택해 주세요.')} onClick={() => syllableBar.zoomBy(factor)} />)}
-      </div>
+      {notice && notice.block === selected && <span role="status" title={notice.text} className="min-w-0 flex-1 truncate text-right text-rose-700">{notice.text}</span>}
+      {selectedBlock && floatingLeft === null && <div data-floating-tool="distribute" data-floating-place="toolbar" className={`ml-auto ${FLOATING_TOOL_CHIP}`}>{distributeTool}</div>}
     </div>
     <div className="flex shrink-0 gap-2">
       <LaneHeads {...mutes} />
@@ -501,12 +495,15 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
       {snapLine !== null && <div data-snap-line className="pointer-events-none absolute inset-y-0 z-10 w-px bg-brand-800" style={{ left: `${percent(snapLine)}%` }} />}
       {position >= view[0] && position <= view[1] && <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${percent(position)}%` }} />}
     </div>
-    {selectedBlock && <div className="relative shrink-0">
+    {selectedBlock && <div className="group relative shrink-0">
       <div ref={syllables} className={`relative ${compact === 'short' ? 'h-12' : 'h-20'} touch-none overflow-clip rounded bg-brand-50`} aria-label="선택 블록 글자 경계"
       onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const at = syllableTimeAt(event.clientX); if (at === null) return; event.currentTarget.setPointerCapture(event.pointerId); updateBand({ pointer: event.pointerId, from: at, to: at }, selectedBlock) }}
       onPointerMove={(event) => { if (!band || band.pointer !== event.pointerId) return; const at = syllableTimeAt(event.clientX); if (at !== null) updateBand({ ...band, to: at }, selectedBlock) }}
       onPointerUp={(event) => { if (band?.pointer !== event.pointerId) return; if (band.from === band.to) setCharSelection(null); setBand(null) }}
       onPointerCancel={() => setBand(null)} onLostPointerCapture={() => { setBand(null); syllableBar.release() }}>
+      <div role="group" aria-label="음절 줄 도구" className={`absolute bottom-1 right-1 z-10 flex opacity-0 group-hover:opacity-100 has-focus-visible:opacity-100 ${FLOATING_TOOL_CHIP}`} onMouseDown={(event) => event.preventDefault()}>
+        {Object.values(SYLLABLE_TOOLS).map(({ factor, ...tool }) => <IconAction key={tool.icon} {...tool} dense disabled={!selectedRange} reason={selectedRange ? null : explain(tool.description, '글자가 없는 블록입니다.')} onClick={() => syllableBar.zoomBy(factor)} />)}
+      </div>
       {notes && notes.length > 0 && <NoteCanvas notes={notes} view={syllableView} />}
       {band && <div className="pointer-events-none absolute inset-y-0 bg-brand-400/30" style={{ left: `${syllablePercent(Math.min(band.from, band.to))}%`, width: `${Math.abs(band.to - band.from) / syllableSpan * 100}%` }} />}
       {selectedBlock.chars.map((char, index) => { const chosen = picked !== null && index >= picked.first && index <= picked.last; return <div key={index} data-char-selected={chosen || undefined} className={`absolute inset-y-1 border text-center text-xs ${chosen ? 'border-brand-800 bg-brand-400/40' : 'border-brand-300'}`} style={{ left: `${syllablePercent(char.start)}%`, width: `${Math.max(0, (char.end - char.start) / syllableSpan * 100)}%` }}>

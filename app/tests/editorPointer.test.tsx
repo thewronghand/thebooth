@@ -155,14 +155,6 @@ describe('음절 줄 확대', () => {
     expect(right()).toBeLessThanOrEqual(100)
     expect(parseFloat(blockLeft())).toBeCloseTo(slots()[0].left)
   })
-  it('글자가 좁다는 안내는 음절 줄 배율로 판단한다', async () => {
-    blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 1.6 }, { text: '나', start: 1.6, end: 1.7 }] }]
-    await mount()
-    const hint = () => findElement(harness!.tree, (entry) => entry.props.children === '확대하면 경계를 잡기 쉽습니다.')
-    expect(hint()).toBeDefined()
-    await press('음절 줄 확대')
-    expect(hint()).toBeUndefined()
-  })
   it('다른 블록을 고르면 배율은 두고 그 블록을 보이며, 곡 끝에 걸친 블록에서도 멈춘다', async () => {
     const next: TimingBlock = { ...row, index: 1, key: 'b', chars: [{ text: '다', start: 7, end: 7.5 }, { text: '라', start: 7.5, end: 8 }] }
     const last: TimingBlock = { ...row, index: 2, key: 'c', chars: [{ text: '마', start: 10, end: 10.02 }, { text: '바', start: 10.02, end: 10.04 }] }
@@ -221,13 +213,21 @@ describe('음절 줄 확대', () => {
     expect(slots()[1].left + slots()[1].width).toBeLessThanOrEqual(100)
     expect(slots()[1].left).toBeGreaterThanOrEqual(0)
   })
-  it('고른 블록이 없으면 음절 줄 확대·축소를 끄고 이유를 보인다', async () => {
-    blocks = []
+  it('확대·축소는 도구줄이 아니라 음절 줄 안에만 있어, 고른 블록이 없으면 보이지 않는다', async () => {
+    const zoomTools = (tree: ReactNode) => ['음절 줄 확대', '음절 줄 축소'].map((label) => findElement(tree, (entry) => entry.type === IconAction && entry.props.label === label) !== undefined)
+    await mount()
+    expect(zoomTools(bar().props.children as ReactNode)).toEqual([true, true])
+    blocks = []; harness!.rerender(); await harness!.flush()
+    expect(zoomTools(harness!.tree)).toEqual([false, false])
+    expect(zoomTools(TimelinePlaceholder({ wave: 'loading', mutes: defaultMutes, fill: false, compact: 'normal' }))).toEqual([false, false])
+  })
+  it('글자가 없는 블록이면 음절 줄 확대·축소를 끄고 이유를 보인다', async () => {
+    blocks = [{ ...row, chars: [] }]
     await mount()
     for (const label of ['음절 줄 확대', '음절 줄 축소']) {
       const tool = element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === label)
       expect(tool.props.disabled).toBe(true)
-      expect(tool.props.reason).toContain('먼저 블록을 선택해 주세요.')
+      expect(tool.props.reason).toContain('글자가 없는 블록입니다.')
     }
   })
 })
@@ -370,11 +370,11 @@ describe('타임라인 포인터', () => {
     expect((floating().props.style as { left: number }).left).toBe(3 / 10 * width + 10)
     expect(element(floating().props.children as ReactNode, (entry) => entry.type === IconAction).props).toMatchObject({ label: '균등 분배', compact: true, disabled: true })
   })
-  it('블록 음절이 보는 구간을 다 덮어 옆자리가 없으면 균등 분배는 아무것도 덮지 않게 도구줄의 음절 줄 도구로 간다', async () => {
+  it('블록 음절이 보는 구간을 다 덮어 옆자리가 없으면 균등 분배는 아무것도 덮지 않게 도구줄로 간다', async () => {
     blocks = [{ ...row, show: 0, hide: 10, chars: [{ text: '가', start: 0, end: 5 }, { text: '나', start: 5, end: 10 }] }]
     await mount()
-    const tools = labelled('음절 줄 도구')
-    const floating = element(tools.props.children as ReactNode, (entry) => entry.props['data-floating-tool'] === 'distribute')
+    const floating = element(harness!.tree, (entry) => entry.props['data-floating-tool'] === 'distribute')
+    expect(findElement(labelled('선택 블록 글자 경계').props.children as ReactNode, (entry) => entry.props['data-floating-tool'] === 'distribute')).toBeUndefined()
     expect(floating.props['data-floating-place']).toBe('toolbar')
     expect(floating.props.style).toBeUndefined()
     expect(String(floating.props.className)).not.toContain('absolute')
@@ -407,7 +407,6 @@ describe('타임라인 포인터', () => {
     await harness!.flush()
     expect(onChange).not.toHaveBeenCalled()
     expect(findElement(harness!.tree, (entry) => entry.props.children === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeDefined()
-    expect(findElement(harness!.tree, (entry) => entry.props.children === '확대하면 경계를 잡기 쉽습니다.')).toBeUndefined()
   })
   it('Shift+클릭으로 블록을 묶어 함께 옮긴다', async () => {
     const second: TimingBlock = { ...row, index: 1, key: 'b', text: '둘째 줄', show: 4, hide: 7, chars: [{ text: '다', start: 5, end: 6 }] }

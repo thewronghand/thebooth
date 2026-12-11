@@ -59,8 +59,21 @@ void app.whenReady().then(async () => {
   const noteBars = [await noteBar()]
   await window.webContents.executeJavaScript(`window.timelinePress('음절 줄 확대')`)
   noteBars.push(await noteBar())
+  const tools = async () => { await state(); return window.webContents.executeJavaScript('window.timelineSyllableTools()') }
+  const hover = async (point) => { await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point[0], y: point[1] }); return tools() }
+  const syllableTools = { away: await hover([5, 5]) }
+  syllableTools.over = await hover(syllableTools.away.row)
+  await hover(syllableTools.over.zoomIn)
+  await click(syllableTools.over.zoomIn)
+  syllableTools.clicked = await tools()
+  syllableTools.left = await hover([5, 5])
+  await key('ArrowRight', 39)
+  syllableTools.typed = await tools()
+  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="4번째 블록 끝 늘이기"]').focus()`)
+  await key('Tab', 9)
+  syllableTools.tabbed = await tools()
   window.webContents.debugger.detach()
-  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle, noteBars })
+  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle, noteBars, syllableTools })
   await new Promise((written) => process.stdout.write(result, written))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

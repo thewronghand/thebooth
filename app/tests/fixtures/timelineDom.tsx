@@ -22,6 +22,7 @@ function Harness() {
 createRoot(document.getElementById('root')!).render(<Harness />)
 
 const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="상세 타임라인"] button[aria-label*="번째 블록 가사"]')]
+const firstSyllable = () => document.querySelector('[aria-label="선택 블록 글자 경계"] button[aria-label^="1번째 글자"]')!.parentElement!
 Object.assign(window, {
   timelineReady: async () => { for (let attempt = 0; attempt < 300 && buttons().length < 4; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 20)) },
   timelineFocus: (number: number) => { buttons()[number - 1].focus() },
@@ -53,9 +54,15 @@ Object.assign(window, {
     const columns: number[] = []
     for (let at = 0; at < data.length; at += 4) if (color.every((value, channel) => data[at + channel] === value)) columns.push(at / 4 % width)
     const box = canvas.getBoundingClientRect()
-    const syllable = document.querySelector('[aria-label="선택 블록 글자 경계"] button')!.parentElement!.getBoundingClientRect()
+    const syllable = firstSyllable().getBoundingClientRect()
     const left = columns.reduce((least, column) => Math.min(least, column), width), right = columns.reduce((most, column) => Math.max(most, column), -1) + 1
     return { bar: [box.left + left / width * box.width, box.left + right / width * box.width], syllable: [syllable.left, syllable.right] }
+  },
+  timelineSyllableTools: () => {
+    const row = document.querySelector('[aria-label="선택 블록 글자 경계"]')!.getBoundingClientRect()
+    const tools = document.querySelector('[aria-label="음절 줄 도구"]')!
+    const zoomIn = tools.querySelector('button[aria-label="음절 줄 확대"]')!.getBoundingClientRect()
+    return { shown: getComputedStyle(tools).opacity === '1', row: [row.left + 5, row.top + row.height / 2], zoomIn: [zoomIn.left + zoomIn.width / 2, zoomIn.top + zoomIn.height / 2], syllable: firstSyllable().getBoundingClientRect().width }
   },
   timelineFit: () => { document.querySelector<HTMLButtonElement>('button[aria-label^="곡 전체"]')!.click() },
   timelineState: () => {
