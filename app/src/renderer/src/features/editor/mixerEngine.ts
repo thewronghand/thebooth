@@ -1,10 +1,12 @@
 import type { Api, MrMethod, PlaybackData, PreviewKeyRequest } from '@/lib/api'
 
-export type TrackName = 'mr' | 'vocals' | 'guide'
-export interface TrackControls { db: number; muted: boolean; solo: boolean; enabled: boolean }
+export type TrackName = 'mr' | 'vocals' | 'guide' | 'original'
+export interface TrackControls { db: number; enabled: boolean }
 export interface PlaybackClock { readonly currentTime: number }
 
 type Track = { buffer: AudioBuffer; gain: number; node: GainNode }
+const MIX_TRACKS = ['mr', 'vocals', 'guide'] as const
+const START_DELAY = 0.02
 const linear = (db: number) => 10 ** (db / 20)
 
 export class MixerEngine implements PlaybackClock {
@@ -15,10 +17,12 @@ export class MixerEngine implements PlaybackClock {
   private trackSources = new Map<TrackName, AudioBufferSourceNode>()
   private previewGain: GainNode | null = null
   private controls: Record<TrackName, TrackControls> = {
-    mr: { db: 0, muted: false, solo: false, enabled: true },
-    vocals: { db: 0, muted: false, solo: false, enabled: true },
-    guide: { db: -6, muted: false, solo: false, enabled: false }
+    mr: { db: 0, enabled: true },
+    vocals: { db: 0, enabled: true },
+    guide: { db: -6, enabled: false },
+    original: { db: 0, enabled: false }
   }
+  private reduction = 1
   private offset = 0
   private startedAt = 0
   private running = false
@@ -33,9 +37,10 @@ export class MixerEngine implements PlaybackClock {
   constructor() { this.master.connect(this.context.destination) }
   get duration(): number { return this.tracks.get('mr')?.buffer.duration ?? 0 }
   get currentTime(): number {
-    if (!this.running) return this.offset
-    const elapsed = Math.max(0, this.context.currentTime - this.startedAt)
-    const time = this.offset + elapsed
+    return this.running ? this.positionAt(this.context.currentTime) : this.offset
+  }
+  private positionAt(moment: number): number {
+    const time = this.offset + Math.max(0, moment - this.startedAt)
     if (this.loop && time >= this.loop[1]) return this.loop[0] + (time - this.loop[1]) % (this.loop[1] - this.loop[0])
     return Math.min(time, this.preview ? this.previewEnd : this.duration)
   }
@@ -62,12 +67,13 @@ export class MixerEngine implements PlaybackClock {
     finally { release() }
   }
   async loadTrack(api: Api, id: string, name: TrackName, method: MrMethod, signal: AbortSignal, semitones = 0): Promise<void> {
-    await this.serial(async () => {
+    const load = async () => {
       if (signal.aborted) return
       const decoded = await this.decode(await api.mixerTrack(id, name, method, signal, semitones))
       if (this.closed || signal.aborted) return
       this.install(name, decoded)
-    })
+    }
+    await (name === 'original' ? load() : this.serial(load))
   }
   async replaceTracks(api: Api, id: string, names: TrackName[], method: MrMethod, semitones: number, signal: AbortSignal): Promise<boolean> {
     return this.serial(async () => {
@@ -77,14 +83,16 @@ export class MixerEngine implements PlaybackClock {
         decoded.push([name, await this.decode(await api.mixerTrack(id, name, method, signal, semitones))])
       }
       if (this.closed || signal.aborted) return false
-      const at = this.currentTime
-      for (const [name, value] of decoded) this.install(name, value, at)
+      const when = this.nextStart()
+      for (const [name, value] of decoded) this.install(name, value, when)
       return true
     })
   }
-  private install(name: TrackName, decoded: { buffer: AudioBuffer; gain: number }, at = this.currentTime): void {
+  private nextStart(): number { return Math.max(this.context.currentTime + START_DELAY, this.startedAt) }
+  private install(name: TrackName, decoded: { buffer: AudioBuffer; gain: number }, when = this.nextStart()): void {
     const node = this.context.createGain()
-    node.connect(this.master)
+    node.connect(name === 'original' ? this.context.destination : this.master)
+    this.retire(name, when)
     this.removeTrack(name)
     this.tracks.set(name, { ...decoded, node })
     this.updateGains()
@@ -94,7 +102,7 @@ export class MixerEngine implements PlaybackClock {
       if (this.loop) { source.loop = true; source.loopStart = this.loop[0]; source.loopEnd = this.loop[1] }
       if (name === 'mr') source.onended = this.endHandler(this.generation)
       this.trackSources.set(name, source); this.sources.push(source)
-      source.start(Math.max(this.context.currentTime, this.startedAt), at)
+      source.start(when, this.positionAt(when))
     }
   }
   async loadPreview(api: Api, id: string, body: PreviewKeyRequest, signal: AbortSignal): Promise<{ buffer: AudioBuffer; gain: number; reduction: number }> {
@@ -106,6 +114,13 @@ export class MixerEngine implements PlaybackClock {
     })
   }
   hasTrack(name: TrackName): boolean { return this.tracks.has(name) }
+  private retire(name: TrackName, when: number): void {
+    const source = this.trackSources.get(name); const node = this.tracks.get(name)?.node
+    if (!source || !node) return
+    source.onended = () => { source.disconnect(); node.disconnect(); this.sources = this.sources.filter((item) => item !== source) }
+    source.stop(when)
+    this.trackSources.delete(name); this.tracks.delete(name)
+  }
   removeTrack(name: TrackName): void {
     const source = this.trackSources.get(name)
     if (source) {
@@ -119,12 +134,14 @@ export class MixerEngine implements PlaybackClock {
     this.tracks.delete(name)
   }
   setControls(controls: Record<TrackName, TrackControls>): void { this.controls = controls; this.updateGains() }
-  setReduction(db: number): void { this.master.gain.value = linear(db) }
+  setReduction(db: number): void { this.reduction = linear(db); this.updateGains() }
   private updateGains(): void {
-    const solo = Object.values(this.controls).some((track) => track.enabled && track.solo)
+    const audible = (name: TrackName) => this.controls[name].enabled && this.tracks.has(name)
+    const share = audible('original') && MIX_TRACKS.some(audible) ? 0.5 : 1
+    this.master.gain.value = this.reduction * share
     for (const [name, track] of this.tracks) {
-      const control = this.controls[name]
-      track.node.gain.value = control.enabled && !control.muted && (!solo || control.solo) ? linear(control.db) * track.gain : 0
+      const { enabled, db } = this.controls[name]
+      track.node.gain.value = enabled ? linear(db) * track.gain * (name === 'original' ? share : 1) : 0
     }
   }
   private stopSources(): void {
@@ -175,7 +192,7 @@ export class MixerEngine implements PlaybackClock {
     this.offset = Math.max(0, Math.min(position, this.duration))
     if (this.offset >= this.duration) this.offset = 0
     if (loop && (this.offset < loop[0] || this.offset >= loop[1])) this.offset = loop[0]
-    this.startedAt = this.context.currentTime + 0.02; this.running = true
+    this.startedAt = this.context.currentTime + START_DELAY; this.running = true
     const generation = this.generation
     for (const [name, track] of this.tracks) {
       const source = this.context.createBufferSource(); source.buffer = track.buffer
@@ -191,7 +208,7 @@ export class MixerEngine implements PlaybackClock {
     if (this.closed || requested !== this.generation) return
     this.stopSources(); this.loop = null; this.preview = true; this.offset = start
     this.previewEnd = start + preview.buffer.duration
-    this.startedAt = this.context.currentTime + 0.02; this.running = true
+    this.startedAt = this.context.currentTime + START_DELAY; this.running = true
     const source = this.context.createBufferSource(); const gain = this.context.createGain()
     source.buffer = preview.buffer; gain.gain.value = preview.gain * linear(preview.reduction); source.connect(gain); gain.connect(this.context.destination)
     this.previewGain = gain

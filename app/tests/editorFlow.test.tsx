@@ -25,6 +25,7 @@ import { createLeaveGuards, type LeaveGuard, type RegisterLeaveGuard } from '@/f
 import type { ProjectHandle, ProjectStatus } from '@/features/editor/projectSave'
 import { EditorStatus } from '@/features/editor/EditorStatus'
 import { MonitorPlaceholder } from '@/features/editor/Monitor'
+import type { LaneMutes } from '@/features/editor/LaneHeads'
 import { TimelinePlaceholder } from '@/features/editor/Timeline'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { RunningMakeGuard } from '@/features/editor/RunningMakeGuard'
@@ -1259,6 +1260,10 @@ describe('편집기 상단과 화면 설정', () => {
     await parent.flush()
     expect(getWaveform).not.toHaveBeenCalled()
     expect(element(parent.tree, (item) => item.type === TimelinePlaceholder).props.wave).toBe('loading')
+    const mutes = () => element(parent.tree, (item) => item.type === TimelinePlaceholder).props.mutes as LaneMutes
+    expect(mutes()).toMatchObject({ muted: { vocals: false, mr: false, original: true }, reason: '믹서가 준비되면 쓸 수 있습니다.' })
+    mutes().onToggle('vocals'); await parent.flush()
+    expect(mutes().muted.vocals).toBe(true)
     expect(element(parent.tree, (item) => item.type === MonitorPlaceholder).props.busy).toBe(true)
   })
   it('아직 만들지 않은 곡은 만들기 진입 버튼을 강조된 만들기로 보이고, 원곡 길이는 오디오 메타데이터로 채운다', async () => {

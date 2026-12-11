@@ -50,7 +50,7 @@ export interface ExportSettings {
 export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'guide_level_db' | 'guide'>>
 export type ExportDefaults = Omit<Partial<ExportSettings>, 'variants'> & ScreenSettingsPatch & { variants?: Variant[] | null }
 export type MrMethod = ExportSettings['mr_method']
-export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; peak_guide: boolean; guide_db: number }
+export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
 export interface SongJob { job_id: string; kind: 'make' | 'export' | 'proxy' | 'taste'; status: 'queued' | 'running' }
 export type TasteKind = 'mr' | 'vocals' | 'mix'
@@ -112,6 +112,7 @@ export type LyricsFormat = 'auto' | 'three_line' | 'lines'
 export interface LyricsEditorState { version?: number; text: string; language: string; ruby: boolean; format: LyricsFormat; blocks: { ruby: number[] }[] }
 export interface TimedCharacter { text: string; start: number; end: number }
 export interface TimingBlock { index: number; key: string; occurrence: number; text: string; show: number; hide: number; modified: boolean; chars: TimedCharacter[]; output_start?: number; output_end?: number; auto_start?: number; auto_end?: number; issue?: 'failed' | 'suspect' | null; resolved?: boolean; span?: [number, number] | null; allowed_start?: number; allowed_end?: number; save_issue?: string }
+export type WaveformKind = 'vocals' | 'mr' | 'original'
 export interface Waveform { duration: number; points: number; values: [number, number][] }
 export interface WaveformRange extends Waveform { start: number; end: number }
 export type VocalNote = [start: number, end: number, midi: number]
@@ -255,7 +256,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     saveTimingBlocks: (id: string, blocks: TimingUpdate[]) => request<{ blocks: TimingBlock[]; problems: TimingProblem[] }>(`/songs/${encodeURIComponent(id)}/timing`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ blocks })
     }),
-    getWaveform: (id: string, points = 1200) => request<Waveform>(`/songs/${encodeURIComponent(id)}/waveform?points=${points}`),
+    getWaveform: (id: string, points = 1200, kind: WaveformKind = 'vocals') => request<Waveform>(`/songs/${encodeURIComponent(id)}/waveform?points=${points}${kind === 'vocals' ? '' : `&kind=${kind}`}`),
     getWaveformRange: (id: string, start: number, end: number, points: number) => request<WaveformRange>(`/songs/${encodeURIComponent(id)}/waveform?start=${start}&end=${end}&points=${points}`),
     getNotes: (id: string) => request<{ notes: VocalNote[] }>(`/songs/${encodeURIComponent(id)}/notes`),
     audioUrl(id: string, kind: 'mix' | 'vocals') {
@@ -264,7 +265,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
       url.searchParams.set('token', token)
       return url.toString()
     },
-    mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide', method: MrMethod, signal?: AbortSignal, semitones = 0) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&mr_method=${method}&scaled=true${semitones ? `&semitones=${semitones}` : ''}`, { signal })),
+    mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide' | 'original', method: MrMethod, signal?: AbortSignal, semitones = 0) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&mr_method=${method}&scaled=true${semitones ? `&semitones=${semitones}` : ''}`, { signal })),
     previewPeak: (id: string, method: MrMethod, guide: boolean, db: number, signal?: AbortSignal, semitones = 0) => request<{ reduction_db: number }>(`/songs/${encodeURIComponent(id)}/preview/peak?mr_method=${method}&guide=${guide}${guide ? `&guide_db=${db}` : ''}${semitones ? `&semitones=${semitones}` : ''}`, { signal }),
     playbackKeys: (id: string, method: MrMethod, signal?: AbortSignal) => request<{ semitones: number[] }>(`/songs/${encodeURIComponent(id)}/playback/keys?mr_method=${method}`, { signal }),
     previewKey: async (id: string, body: PreviewKeyRequest, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/preview/key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }), true),

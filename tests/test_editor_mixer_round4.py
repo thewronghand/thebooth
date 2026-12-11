@@ -210,9 +210,8 @@ def test_note_only_revision_does_not_change_stem_revision(tmp_path: Path) -> Non
         assert before["guide_playback_revision"] != after["guide_playback_revision"]
 
 
-@pytest.mark.parametrize("guide,peak_guide", [(True, False), (False, True)])
-def test_key_rechecks_each_note_fingerprint_after_excerpt(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, guide: bool, peak_guide: bool
+def test_key_rechecks_note_fingerprint_after_excerpt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     entered, release = threading.Event(), threading.Event()
     with fixtures(tmp_path) as client:
@@ -241,8 +240,7 @@ def test_key_rechecks_each_note_fingerprint_after_excerpt(
                     "start": 0,
                     "duration": 0.2,
                     "mr_method": "stems",
-                    "guide": guide,
-                    "peak_guide": peak_guide,
+                    "guide": True,
                 },
             )
             try:

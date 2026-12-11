@@ -67,7 +67,6 @@ def test_key_reduction_matches_full_export_and_cache_reuses_whole_key(
                 "duration": 2,
                 "mr_method": "stems",
                 "guide": True,
-                "peak_guide": True,
                 "guide_db": -3,
             }
             response = client.post(url, headers={**HEADERS, "Origin": "app://thebooth"}, json=body)
@@ -89,41 +88,6 @@ def test_key_reduction_matches_full_export_and_cache_reuses_whole_key(
             assert again.status_code == 200
             assert float(again.headers["x-thebooth-reduction"]) == pytest.approx(reduction)
             assert lengths.count((8 * audio.SAMPLE_RATE, step)) == 1
-
-
-def test_muted_guide_preview_uses_enabled_guide_for_key_peak(tmp_path: Path) -> None:
-    with fixtures(tmp_path) as client:
-        song_id, folder = prepare(client, tmp_path)
-        stems = synthetic_stems(folder)
-        song = make_library(tmp_path).read(song_id)
-        assert song.results.notes is not None
-        note_key = song.results.notes
-        notes = [melody.Note(0, 7, 69)]
-        cache.save_melody_file(
-            folder / "notes.json", f"{note_key['extractor_key']}-v{note_key['version']}", notes
-        )
-        full = pipeline.add_guide(
-            pipeline.mix_audio(stems.accompaniment, stems, 2, "stems"), notes, stems.vocals, 2, 3
-        )
-        response = client.post(
-            f"/songs/{song_id}/preview/key",
-            headers=HEADERS,
-            json={
-                "semitones": 2,
-                "start": 2,
-                "duration": 2,
-                "mr_method": "stems",
-                "guide": False,
-                "peak_guide": True,
-                "guide_db": 3,
-            },
-        )
-        assert response.status_code == 200
-        assert float(response.headers["x-thebooth-reduction"]) == pytest.approx(
-            20 * np.log10(audio.peak_gain(full))
-        )
-        actual, _ = unpack(response)
-        assert np.sqrt(np.mean(actual**2)) > 0
 
 
 def test_key_stems_never_decodes_original_and_same_as_export(

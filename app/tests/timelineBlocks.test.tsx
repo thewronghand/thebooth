@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Api, TimingBlock } from '@/lib/api'
+import { defaultMutes } from './fixtures/lanes'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -8,7 +9,7 @@ import { blockRows, blockSpan, snapDelta } from '@/features/editor/timelineLogic
 import { IconAction } from '@/features/songs/IconAction'
 
 const line = (index: number, start: number, end: number): TimingBlock => ({ index, key: `k${index}`, occurrence: 0, text: `줄${index + 1}`, show: start, hide: end, modified: false, chars: [{ text: '가', start, end }] })
-const api = { getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
+const api = { getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
 const waveform = { duration: 10, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
 let harness: HookHarness
 let blocks: TimingBlock[]
@@ -40,7 +41,7 @@ const lastBlocks = () => { const value = onChange.mock.calls.at(-1)![0] as Timin
 const starts = () => lastBlocks().map((block) => block.chars[0].start)
 
 async function mount(): Promise<void> {
-  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill: false, problems: [], position, playing, snap, stopped, onSnapChange, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, mutes: defaultMutes, blocks, selected, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill: false, problems: [], position, playing, snap, stopped, onSnapChange, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
   await harness.flush()
   ;(labelled('상세 타임라인').props.ref as { current: unknown }).current = {
     getBoundingClientRect: () => ({ width: 1000, left: 10, top: 20 }), clientLeft: 1, clientTop: 1, clientWidth: 1000, clientHeight: 100, focus: trackFocus,

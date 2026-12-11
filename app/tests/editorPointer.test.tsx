@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { Api, TimingBlock } from '@/lib/api'
+import { defaultMutes } from './fixtures/lanes'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -8,7 +9,7 @@ import { Timeline, TimelinePlaceholder, type EmptyTimeline } from '@/features/ed
 import { IconAction } from '@/features/songs/IconAction'
 
 const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '첫째 줄', show: 1, hide: 4, modified: true, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
-const api = { getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
+const api = { getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
 const waveform = { duration: 10, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
 let harness: HookHarness | undefined
 let onSelect: ReturnType<typeof vi.fn>
@@ -32,7 +33,7 @@ function pointer(x: number, y: number, target: { setPointerCapture: ReturnType<t
 }
 function fire(item: Element, event: string, value: object): void { (item.props[event] as (value: object) => void)(value) }
 async function mount(): Promise<void> {
-  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, blocks, selected, selectionVersion: 0, editable, busy, emptyState, resetIndices: resets, drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, snap: false, stopped: true, onSnapChange: () => {}, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, mutes: defaultMutes, blocks, selected, selectionVersion: 0, editable, busy, emptyState, resetIndices: resets, drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, snap: false, stopped: true, onSnapChange: () => {}, onSelect, onChange, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
   await harness.flush()
   const track = labelled('상세 타임라인')
   ;(track.props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ width: 100, left: 0 }), addEventListener: () => {}, removeEventListener: () => {} }
@@ -346,7 +347,7 @@ describe('타임라인 포인터', () => {
       ['상세 타임라인에 곡 처음부터 끝까지 보이게 합니다.', false]
     ])
     expect(labelled('타임라인').props.className).toContain('py-2')
-    const placeholder = TimelinePlaceholder({ wave: 'loading', fill: false, compact: 'normal' })
+    const placeholder = TimelinePlaceholder({ wave: 'loading', mutes: defaultMutes, fill: false, compact: 'normal' })
     expect(findElement(placeholder, (entry) => entry.props['aria-label'] === '타임라인')?.props.className).toContain('py-2')
     const placeholderTool = findElement(placeholder, (entry) => entry.type === IconAction && entry.props.label === '곡 전체')
     expect(placeholderTool?.props.disabled).toBe(true)
