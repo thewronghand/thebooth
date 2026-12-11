@@ -3,7 +3,8 @@ import '@thewrong/ui/styles.css'
 import '@/styles.css'
 import { TruncatedText } from '@/components/TruncatedText'
 import { EditorScreen } from '@/features/editor/EditorScreen'
-import type { Api, Song, TimingBlock, TimingUpdate } from '@/lib/api'
+import { SongJobProgress } from '@/features/songs/SongJobProgress'
+import type { Api, JobSnapshot, Song, TimingBlock, TimingUpdate } from '@/lib/api'
 
 let song: Song = { id: 'test', title: '긴 제목으로 상단 바가 접히는 편집기 시험곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'test', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
 const initial: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
@@ -47,7 +48,9 @@ const root = document.getElementById('root')
 if (!root) throw new Error('테스트 루트가 없습니다.')
 const renderer = createRoot(root)
 let jobError: string | null = null
-const renderEditor = (): void => renderer.render(<EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={null} jobError={jobError} onBack={() => {}} onSaved={(saved) => { song = saved; renderEditor() }} onChanged={() => {}} onMake={async () => true} />)
+let job: JobSnapshot | null = null
+const runningExport: JobSnapshot = { id: 'job', kind: 'export', created_at: '2026-12-11T00:00:00Z', status: 'running', stage: 'render', progress: 0.45, message: null, result: null, error: null, cancel_requested: false, partial: null }
+const renderEditor = (): void => renderer.render(<EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={job && <SongJobProgress state={{ snapshot: job, lastSequence: 0, error: null }} fallback={null} compact onCancel={() => {}} />} jobError={jobError} onBack={() => {}} onSaved={(saved) => { song = saved; renderEditor() }} onChanged={() => {}} onMake={async () => true} onOpenMake={() => {}} onOpenExport={() => {}} />)
 renderEditor()
 
 const waitFor = async (predicate: () => boolean): Promise<void> => {
@@ -212,7 +215,7 @@ Object.assign(window, { editorReady: async () => {
   return { height, layout: layout() }
 }, editorNarrowStart: async () => {
   await waitFor(() => window.innerWidth < 1100 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '설정'))
-  await waitFor(() => window.innerHeight === 488 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '모니터 펼치기'))
+  await waitFor(() => window.innerHeight === 528 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '모니터 펼치기'))
   await waitFor(() => ![...document.querySelectorAll('[aria-label="믹서"] output')].some((item) => item.textContent?.endsWith(' dB')))
   const automatic = layout()
   const blocked = button('모니터 펼치기').disabled
@@ -236,6 +239,21 @@ Object.assign(window, { editorReady: async () => {
   const match = /(\d+):(\d+\.\d+)부터 (\d+):(\d+\.\d+)까지/.exec(label)
   if (!match) throw new Error('블록 시각을 읽지 못했습니다.')
   return { start: Number(match[1]) * 60 + Number(match[2]), end: Number(match[3]) * 60 + Number(match[4]), captures, pointerTarget, captureActive: captured?.element.hasPointerCapture(captured.pointerId), drawer: Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')), dirty: canSave() }
+}, editorNarrowBusy: async () => {
+  const header = document.querySelector('header')!
+  const syllables = document.querySelector('[aria-label="선택 블록 글자 경계"]')!
+  const twoRows = header.getBoundingClientRect().height
+  job = runningExport
+  renderEditor()
+  await waitFor(() => header.getBoundingClientRect().height > twoRows)
+  const before = syllables.getBoundingClientRect().bottom
+  const scroller = document.querySelector('[aria-label="타임라인"]')!.parentElement!
+  scroller.scrollTop = scroller.scrollHeight
+  const after = syllables.getBoundingClientRect().bottom
+  job = null
+  renderEditor()
+  await waitFor(() => header.getBoundingClientRect().height === twoRows)
+  return { before, after, monitor: Boolean(document.querySelector('[data-testid="editor-monitor-stage"]')), idleOverflow: scroller.scrollHeight - scroller.clientHeight }
 }, editorNarrowFinish: async () => {
   const timeline = section()
   const syllablesBottom = document.querySelector('[aria-label="선택 블록 글자 경계"]')!.getBoundingClientRect().bottom

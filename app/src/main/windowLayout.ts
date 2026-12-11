@@ -21,7 +21,7 @@ export const LAYOUT_SPECS: Record<ShownLayout, LayoutSpec> = {
   setup: { width: 460, height: 560, minWidth: 460, minHeight: 200, resizable: false },
   folders: { width: 460, height: 420, minWidth: 460, minHeight: 200, resizable: false },
   start: { width: 880, height: 580, minWidth: 720, minHeight: 480, resizable: true },
-  editor: { width: 1280, height: 820, minWidth: 720, minHeight: 520, resizable: true }
+  editor: { width: 1280, height: 820, minWidth: 720, minHeight: 560, resizable: true }
 }
 
 export const SPLASH_SIZE = { width: 660, height: 460 }

@@ -105,7 +105,7 @@ void app.whenReady().then(async () => {
     window.setContentSize(720, height)
     heights.push(await window.webContents.executeJavaScript(`window.editorMeasure(${height})`))
   }
-  window.setContentSize(720, 488)
+  window.setContentSize(720, 528)
   const narrowLayout = await window.webContents.executeJavaScript('window.editorNarrowStart()')
 
   const state = () => window.webContents.executeJavaScript('window.editorPointerState()')
@@ -134,7 +134,8 @@ void app.whenReady().then(async () => {
   const start = await drag('start', 8)
   const end = await drag('end', 8)
   window.webContents.debugger.detach()
+  const narrowBusy = await window.webContents.executeJavaScript('window.editorNarrowBusy()')
   const narrow = await window.webContents.executeJavaScript('window.editorNarrowFinish()')
-  console.log(JSON.stringify({ title, separators, truncated, stability, flips, mixerGrow, threshold: high, wide, large, compact, heights, narrowLayout, lockTooltip, jitter, drawerEscape, body, start, end, narrow }))
+  console.log(JSON.stringify({ narrowBusy, title, separators, truncated, stability, flips, mixerGrow, threshold: high, wide, large, compact, heights, narrowLayout, lockTooltip, jitter, drawerEscape, body, start, end, narrow }))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })
