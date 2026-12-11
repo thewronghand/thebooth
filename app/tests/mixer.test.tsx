@@ -831,6 +831,15 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     expect(latestPlaying).toBe(true)
   })
 
+  it('키를 바꾼 직후 멈추면 물러나던 이전 소리도 바로 멈춘다', async () => {
+    await ready(); await vi.advanceTimersByTimeAsync(250); await flush(); await mixer.playAll(); await flush()
+    const previous = FakeContext.all[0].sources.slice()
+    mixer.makeKey({ key: 3, gender: null })
+    for (let i = 0; i < 8 && mixer.playKey !== 3; i += 1) await flush()
+    mixer.pause(); await flush()
+    for (const source of previous) { expect(source.stop.mock.calls.at(-1)).toEqual([]); expect(source.disconnect).toHaveBeenCalled() }
+  })
+
   it('재생 키와 반음 합이 같은 조합은 다시 만들지 않고 저장만 바꾼다', async () => {
     await ready()
     mixer.makeKey({ key: 5, gender: null })
