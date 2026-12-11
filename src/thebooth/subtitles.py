@@ -10,12 +10,14 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from thebooth import output, pitch_bars
 from thebooth.align import Alignment
 from thebooth.lyrics import LyricUnit
+from thebooth.tone import DARK, TEXT_CHANGE_SECONDS, Paints, Shade, Tone, color
 from thebooth.video_options import (
     DEFAULT_RESOLUTION,
     Resolution,
@@ -315,6 +317,27 @@ def _fit_card(text: str, size: float) -> tuple[float | None, bool]:
     return (fitted if fitted < size else None), width * size * 0.6 > 1080
 
 
+# 박스 안 글자의 (부른 글자, 부를 글자, 외곽선, 그림자). 어두운 쪽은 스타일의 색과 같다.
+_SUNG: Paints = {"dark": ("#3D9AFF", 0x00), "light": ("#1D4FD8", 0x00)}
+_OUTLINE: Paints = {"dark": ("#000000", 0x00), "light": ("#FFFFFF", 0x00)}
+_SHADOW: Paints = {"dark": ("#000000", 0x80), "light": ("#FFFFFF", 0xFF)}
+_UNSUNG: Paints = {"dark": ("#FFFFFF", 0x00), "light": ("#1F2533", 0x00)}
+_PRONUNCIATION: Paints = {"dark": ("#E6E6E6", 0x00), "light": ("#3A4254", 0x00)}
+_TRANSLATION: Paints = {"dark": ("#B4B4B4", 0x00), "light": ("#5B6477", 0x00)}
+_TEXT_COLORS: dict[str, tuple[Paints, Paints]] = {
+    "JP": (_SUNG, _UNSUNG),
+    "RUBY": (_SUNG, _UNSUNG),
+    "PRON": (_SUNG, _PRONUNCIATION),
+    "TRANS": (_TRANSLATION, _TRANSLATION),
+}
+_BOX: dict[Tone, str] = {"dark": "#000000", "light": "#F3F5F9"}
+
+
+def _text_color(style: str, tone: Tone) -> str:
+    paints = (*_TEXT_COLORS[style], _OUTLINE, _SHADOW)
+    return "".join(color(paint[tone], channel) for channel, paint in enumerate(paints, 1))
+
+
 def _line_specs(unit: LyricUnit) -> list[tuple[str, str, float, float, float, float]]:
     lines = [("JP", unit.text, 54.0, 1.0, 0.0, 6.0)]
     if unit.pronunciation is not None:
@@ -452,6 +475,7 @@ def generate(
     title_card: float | None = None,
     countdown: float | None = None,
     bar_notes: list[Note] | None = None,
+    shade: Shade = DARK,
 ) -> str:
     return generate_with_warnings(
         units,
@@ -466,6 +490,7 @@ def generate(
         title_card=title_card,
         countdown=countdown,
         bar_notes=bar_notes,
+        shade=shade,
     )[0]
 
 
@@ -483,6 +508,7 @@ def generate_with_warnings(
     title_card: float | None = None,
     countdown: float | None = None,
     bar_notes: list[Note] | None = None,
+    shade: Shade = DARK,
 ) -> tuple[str, int]:
     width, height = dimensions(resolution)
     factor = scale(resolution)
@@ -531,7 +557,7 @@ def generate_with_warnings(
             f"-1,0,0,0,100,100,0,0,1,{3 * factor:g},{2 * factor:g},5,0,0,0,1\n"
         )
     if bar_notes:
-        header += pitch_bars.styles(resolution)
+        header += pitch_bars.styles()
     if countdown is not None and units:
         header += (
             f"Style: COUNTDOWN,{jp_font},{40 * factor:g},"
@@ -542,9 +568,13 @@ def generate_with_warnings(
         "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, "
         "MarginV, Effect, Text\n"
     )
+
+    def box_color(tone: Tone) -> str:
+        return color((_BOX[tone], opacity))
+
     blocks = _blocks(units, alignment, overrides)
-    events = pitch_bars.events(bar_notes or [], resolution, box=box)
-    floor = coordinate(pitch_bars.BAND_TOP, resolution) if bar_notes else height
+    events = pitch_bars.events(bar_notes or [], resolution, shade, box_opacity)
+    floor = coordinate(pitch_bars.PANEL_TOP, resolution) if bar_notes else height
     countdowns = _countdown_intervals(blocks, countdown) if countdown is not None else {}
     positions = {
         index: count_position
@@ -619,6 +649,13 @@ def generate_with_warnings(
         top = index % 2 == 0
         anchor, x, y = (7, 80, 90) if top else (9, 1200, 400)
         times = f"{timestamp(show)},{timestamp(hide)}"
+
+        def tinted(style: str, span: tuple[float, float] = (show, hide)) -> str:
+            """박스 안 글자색. 박스가 없으면 배경 위에서 읽히는 스타일 색을 그대로 쓴다."""
+            if not box or shade == DARK:
+                return ""
+            return f"{{{shade.tags(*span, partial(_text_color, style), TEXT_CHANGE_SECONDS)}}}"
+
         lines = _line_specs(unit)
         fitted = [_fit_font(text, size, spacing) for _, text, size, spacing, _, _ in lines]
         overflow_count += sum(int(overflow) for _, overflow in fitted)
@@ -653,11 +690,12 @@ def generate_with_warnings(
                     right,
                     bottom,
                 )
-            events.append(_draw_box(times, bounds, resolution))
+            fill = "" if shade == DARK else shade.tags(show, hide, box_color)
+            events.append(_draw_box(times, bounds, resolution, fill))
         for (center, _, clipped), (start, end, reading) in zip(
             ruby_placement, ruby_groups, strict=True
         ):
-            content = _ruby_kara(reading, chars[start:end], show)
+            content = tinted("RUBY") + _ruby_kara(reading, chars[start:end], show)
             if clipped:
                 content = f"{{\\clip(0,0,{width},{height})}}" + content
             events.append(
@@ -686,7 +724,7 @@ def generate_with_warnings(
                     anchor,
                     coordinate(x, resolution),
                     coordinate(y + offset, resolution),
-                    content,
+                    tinted(style) + content,
                     size * factor if size is not None else None,
                     layer=1 if box else 0,
                 )
@@ -743,7 +781,9 @@ def _box_bounds(
     return x1, y1, x2, y2
 
 
-def _draw_box(times: str, bounds: tuple[int, int, int, int], resolution: Resolution) -> str:
+def _draw_box(
+    times: str, bounds: tuple[int, int, int, int], resolution: Resolution, fill: str = ""
+) -> str:
     x1, y1, x2, y2 = bounds
     w, h = x2 - x1, y2 - y1
     radius = min(coordinate(12, resolution), w // 2, h // 2)
@@ -755,7 +795,7 @@ def _draw_box(times: str, bounds: tuple[int, int, int, int], resolution: Resolut
         f"l {r} {h} b {r - t} {h} 0 {h - r + t} 0 {h - r} "
         f"l 0 {r} b 0 {r - t} {r - t} 0 {r} 0"
     )
-    return f"Dialogue: 0,{times},BOX,,0,0,0,,{{\\an7\\pos({x1},{y1})\\p1}}{drawing}{{\\p0}}"
+    return f"Dialogue: 0,{times},BOX,,0,0,0,,{{\\an7\\pos({x1},{y1}){fill}\\p1}}{drawing}{{\\p0}}"
 
 
 def _box_event(
@@ -1236,6 +1276,7 @@ def write(
     title_card: float | None = None,
     countdown: float | None = None,
     bar_notes: list[Note] | None = None,
+    shade: Shade = DARK,
 ) -> tuple[Path | None, int]:
     content, overflow_count = generate_with_warnings(
         units,
@@ -1250,6 +1291,7 @@ def write(
         title_card=title_card,
         countdown=countdown,
         bar_notes=bar_notes,
+        shade=shade,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file() and path.read_bytes() == content.encode("utf-8"):

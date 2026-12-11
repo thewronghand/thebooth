@@ -7,12 +7,13 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 const mocks = vi.hoisted(() => ({ create: vi.fn() }))
 vi.mock('@/features/editor/subtitleRenderer', () => ({ createSubtitleRenderer: mocks.create, SubtitleFontCache: class {} }))
 import { Monitor } from '@/features/editor/Monitor'
+import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SubtitleFontCache } from '@/features/editor/subtitleRenderer'
 import { snapshot } from './fixtures'
 
 const song = { id: '20261113-abcdef', title: '시험', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.mp4', original_name: 'source.mp4', sha256: 'x', size: 1, video: true }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null, preview_video: 'ready' } as Song
-const settings = { background: 'source' as const, resolution: '1280x720' as const, box: true, boxOpacity: 60 }
+const settings = { background: 'source' as const, resolution: '1280x720' as const, box: true, boxOpacity: 60, boxTone: 'dark' as const }
 let parent: HookHarness | undefined
 let child: HookHarness | undefined
 let sequence = 0
@@ -48,7 +49,7 @@ it('가사가 없어도 음표가 준비되면 음정 막대를 요청하고, �
   const withNotes = (notes: Song['status']['notes']): Song => ({ ...song, has_lyrics: false, status: { ...song.status, notes } })
   let current = withNotes('stale')
   parent = new HookHarness(() => {
-    const tree = Monitor({ api, song: current, settings: { ...settings, pitchBars: true }, draft: [], audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    const tree = Monitor({ api, song: current, settings: { ...settings, pitchBars: true }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
     setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
     setRef(element(tree, (item) => item.type === 'video'), video)
     return tree
@@ -63,6 +64,57 @@ it('가사가 없어도 음표가 준비되면 음정 막대를 요청하고, �
   expect(preview).toHaveBeenCalledTimes(1)
 })
 
+it('음정 막대를 켰을 때만 재생 키를 미리보기에 반영한다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: 'bars', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let semitones = 0
+  let pitchBars = true
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, pitchBars }, draft: [], semitones, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  await settle()
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ pitch_bars: true, semitones: 0 }))
+  semitones = -3; parent.rerender(); await settle()
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ pitch_bars: true, semitones: -3 }))
+  pitchBars = false; parent.rerender(); await settle()
+  const calls = preview.mock.calls.length
+  semitones = 5; parent.rerender(); await settle()
+  expect(preview).toHaveBeenCalledTimes(calls)
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ pitch_bars: false, semitones: 0 }))
+})
+
+it('배경에 맞추기에서만 배경과 바꾼 이미지를 미리보기에 반영한다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: 'box', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let current: MonitorSettings = { ...settings, boxTone: 'light' }
+  let backgroundRevision = 0
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: current, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache, backgroundRevision })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const last = () => preview.mock.lastCall?.[1]
+  await settle()
+  expect(last()).toMatchObject({ box_tone: 'light' })
+  expect(last()).not.toHaveProperty('background')
+  current = { ...current, background: 'image' }; backgroundRevision = 1; parent.rerender(); await settle()
+  expect(preview).toHaveBeenCalledTimes(1)
+  current = { ...current, boxTone: 'auto' }; parent.rerender(); await settle()
+  expect(last()).toMatchObject({ box_tone: 'auto', background: 'image' })
+  expect(preview).toHaveBeenCalledTimes(2)
+  backgroundRevision = 2; parent.rerender(); await settle()
+  expect(preview).toHaveBeenCalledTimes(3)
+  current = { ...current, background: 'solid' }; parent.rerender(); await settle()
+  expect(last()).toMatchObject({ background: 'solid' })
+})
+
 it('추가 설정과 가수 변경을 미리보기에 반영하고 가사 없이도 카드를 요청한다', async () => {
   const preview = vi.fn().mockResolvedValue({ ass: 'card', overflow: 0 })
   const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
@@ -70,7 +122,7 @@ it('추가 설정과 가수 변경을 미리보기에 반영하고 가사 없이
   let current: Song = { ...song, has_lyrics: false, artist: '가수' }
   let extras = { ...settings, ruby: true, titleCard: { seconds: 5 }, countdown: { min_gap: 5 } }
   parent = new HookHarness(() => {
-    const tree = Monitor({ api, song: current, settings: extras, draft: [], audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    const tree = Monitor({ api, song: current, settings: extras, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
     setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
     setRef(element(tree, (item) => item.type === 'video'), video)
     return tree
@@ -185,7 +237,7 @@ it('재생 중 문서가 숨으면 영상을 멈추고 한 번 그리며 루프�
   const fontCache = new SubtitleFontCache()
   let playing = false
   parent = new HookHarness(() => {
-    const tree = Monitor({ api, song, settings, draft: [], audio, playing, position: 2, reloadKey: null, proxyFailed: false, fontCache })
+    const tree = Monitor({ api, song, settings, draft: [], semitones: 0, audio, playing, position: 2, reloadKey: null, proxyFailed: false, fontCache })
     setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
     setRef(element(tree, (item) => item.type === 'video'), video)
     const subtitles = findElement(tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas')
@@ -265,7 +317,7 @@ it('첫 배치 오류는 이전 미리보기를 언급하지 않고 정렬 해�
   const fontCache = new SubtitleFontCache()
   let current = song
   parent = new HookHarness(() => {
-    const tree = Monitor({ api, song: current, settings, draft: [], audio, playing: false, position: 2, reloadKey: null, proxyFailed: false, fontCache })
+    const tree = Monitor({ api, song: current, settings, draft: [], semitones: 0, audio, playing: false, position: 2, reloadKey: null, proxyFailed: false, fontCache })
     setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
     setRef(element(tree, (item) => item.type === 'video'), video)
     return tree
@@ -307,7 +359,7 @@ it('모니터는 접근 가능한 영역이며 사본 재시도 버튼의 대상
   const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: 'x', overflow: 0 }) } as unknown as Api
   const fontCache = new SubtitleFontCache()
   parent = new HookHarness(() => {
-    const tree = Monitor({ api, song: { ...song, preview_video: 'none', has_lyrics: false }, settings, draft: [], audio, playing: false, position: 0, reloadKey: null, proxyFailed: true, fontCache })
+    const tree = Monitor({ api, song: { ...song, preview_video: 'none', has_lyrics: false }, settings, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: true, fontCache })
     setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
     return tree
   })

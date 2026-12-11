@@ -1,4 +1,4 @@
-import { Slider } from '@thewrong/ui'
+import { Input, Slider } from '@thewrong/ui'
 
 interface Props {
   value: string
@@ -8,7 +8,7 @@ interface Props {
 }
 
 export function BoxOpacityInput({ value, disabled, onDraft, onCommit }: Props) {
-  return <input className="w-20 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50"
+  return <Input variant="box" inputSize="small" containerProps={{ className: 'w-20' }}
     aria-label="박스 불투명도 숫자" type="number" min={10} max={100} step={1} disabled={disabled}
     value={value} onChange={(event) => onDraft(event.target.value)}
     onBlur={(event) => onCommit(event.currentTarget.value)}
