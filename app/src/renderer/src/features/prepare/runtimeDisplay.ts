@@ -19,15 +19,6 @@ export function variantName(variant: RuntimeVariant | 'development'): string {
   }
 }
 
-export function variantLabel(variant: RuntimeVariant | 'development'): string {
-  switch (variant) {
-    case 'development': return '개발 환경을 사용하고 있습니다.'
-    case 'default': return 'Apple Silicon을 사용합니다. MPS를 사용할 수 있으면 자동으로 선택합니다.'
-    case 'cu132': return 'NVIDIA GPU (CUDA 13.2)를 사용하도록 설정합니다.'
-    case 'cpu': return 'CPU를 사용하도록 설정했습니다.'
-  }
-}
-
 export function runtimeDisplay(state: RuntimeState): { message: string; action: 'cancel' | 'retry' | null } {
   switch (state.status) {
     case 'checking': return { message: '실행 환경을 확인하고 있습니다.', action: 'cancel' }

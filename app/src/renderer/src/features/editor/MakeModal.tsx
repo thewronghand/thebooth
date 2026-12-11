@@ -1,6 +1,7 @@
 import { Button, Modal, Select, type SelectOption } from '@thewrong/ui'
 import { useCallback, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { ReasonButton } from '@/components/ReasonButton'
 import { useConfirm } from '@/components/useConfirm'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { FCPE_SIZE, MODEL_SUMMARIES, formatSize, modelOption } from '@/features/prepare/modelDisplay'
@@ -16,6 +17,8 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { useReleaseEffect } from '@/hooks/useReleaseEffect'
+
+const ALREADY_MADE = '이미 이 설정으로 만들어져 있습니다.'
 
 interface Props {
   api: Api
@@ -109,7 +112,6 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
     rmvpe ? installs.decorate(modelOption(rmvpe, 'RMVPE'), rmvpe) : { value: 'rmvpe', label: models ? 'RMVPE (목록에 없음)' : 'RMVPE (목록 확인 중)', description: MODEL_SUMMARIES.rmvpe, disabled: true }
   ]
   const missing = [!available(form.modelId) && form.modelId, form.pitchExtractor === 'rmvpe' && !available('rmvpe') && 'rmvpe'].filter((value): value is string => Boolean(value))
-  const installableHere = missing.length > 0 && missing.every((id) => models?.some((model) => model.id === id && model.supported))
   async function saveSettings(withLyrics: boolean): Promise<boolean> {
     if (!models || missing.length || (withLyrics && !available('whisper-large-v3'))) {
       setLocalError('필요한 모델을 환경 설정에서 받아 주세요.')
@@ -172,16 +174,15 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
     } finally { request.current = false }
   }
   const dismissible = !submitting && !pending
-  const editor = lyricsMounted && <LyricsEditor api={api} song={song} busy={pending} submitDisabled={unchanged} reuseSavedForMake visible={visible && step === 'lyrics'} onSaved={onSaved} beforeSave={() => saveSettings(true)} onMake={start} onDraftChange={setLyricsDraft} onSubmittingChange={(value) => { lyricsSubmitting.current = value; setSubmitting(value) }} submitLabel="만들기" actionsTarget={lyricsActions} onStepChange={setLyricsStep} />
+  const editor = lyricsMounted && <LyricsEditor api={api} song={song} busy={pending} submitBlocked={unchanged ? ALREADY_MADE : null} reuseSavedForMake visible={visible && step === 'lyrics'} onSaved={onSaved} beforeSave={() => saveSettings(true)} onMake={start} onDraftChange={setLyricsDraft} onSubmittingChange={(value) => { lyricsSubmitting.current = value; setSubmitting(value) }} submitLabel="만들기" actionsTarget={lyricsActions} onStepChange={setLyricsStep} />
   return <>
     {dialog}
     <div ref={editorParking} hidden />
     {editor && editorHost && createPortal(editor, editorHost)}
     <Modal isOpen={visible} onClose={() => { if (dismissible) void close() }} dismissible={dismissible} title={step === 'lyrics' ? '가사 넣기' : first ? '만들기' : '다시 만들기'} widthPx={step === 'lyrics' ? 960 : 680}
-      footer={step === 'progress' && !alignmentFailure ? undefined : <div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">{step === 'progress' ? <span /> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void close()}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <Button onClick={() => onFinished(true)}>편집기로</Button>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { taste.current?.stop(); setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} onClick={() => void withoutLyrics()}>건너뛰기</Button>}<div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
+      footer={step === 'progress' && !alignmentFailure ? undefined : <div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">{step === 'progress' ? <span /> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void close()}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <Button onClick={() => onFinished(true)}>편집기로</Button>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { taste.current?.stop(); setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}{lyricsStep === 'paste' && <ReasonButton variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} reason={skipBlocked ? ALREADY_MADE : null} onClick={() => void withoutLyrics()}>건너뛰기</ReasonButton>}<div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
       <div className="space-y-5 px-5 pb-5">
         {(localError || error) && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{localError ?? error} {localError?.includes('모델') && <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
-        {step !== 'progress' && unchanged && <p className="text-sm text-slate-600">이미 이 설정으로 만들어져 있습니다.</p>}
         {step === 'settings' && <fieldset disabled={pending} className="space-y-5">
           <p className="break-all text-sm text-slate-600">원곡: {song.source?.original_name ?? '없음'}</p>
           <section aria-labelledby="make-separation" className="space-y-3">
@@ -195,7 +196,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
           {installs.error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{installs.error}</p>}
           {/* 외부 제약: 스크린 리더는 새로 생긴 live region을 읽지 않을 수 있다. */}
           <span role="status" className="sr-only">{installs.announcement}</span>
-          {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}${installableHere ? '. 드롭다운 항목의 + 로도 받을 수 있어요.' : ''}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
+          {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
         </fieldset>}
         {step !== 'progress' && <div hidden={step !== 'settings'}><TastePanel ref={taste} api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} onBeforePlay={() => onBeforeTaste?.()} /></div>}
         {lyricsMounted && <div ref={placeEditor} hidden={step !== 'lyrics'}>{editorHost ? null : editor}</div>}

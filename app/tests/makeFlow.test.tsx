@@ -27,7 +27,7 @@ vi.mock('@/hooks/useJobs', async () => {
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 import { MakeModal } from '@/features/editor/MakeModal'
 import { RunningMakeGuard } from '@/features/editor/RunningMakeGuard'
-import { LyricsEditor, rubyStepDescription, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
+import { LyricsEditor, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { createLeaveGuards, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import { TastePanel } from '@/features/editor/TastePanel'
@@ -99,14 +99,19 @@ it.each([true, false])('첫 만들기(%s)든 다시 만들기든 푸터 왼쪽�
   expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '시작 화면으로')).toBeUndefined()
   click(footer('닫기')); await parent!.flush(); expect(onClose).toHaveBeenCalledOnce()
 })
-it('이미 만들어진 설정은 안내하고 변경할 때만 가사 없이 만들 수 있다', async () => {
+it('이미 만들어진 설정이면 이유를 만들기 버튼에 달고, 변경할 때만 가사 없이 만들 수 있다', async () => {
   first = false; current = { ...song, status: { separation: 'ready', notes: 'ready', alignment: 'none' } }
   await mount()
-  expect(findElement(parent!.tree, (item) => item.props.children === '이미 이 설정으로 만들어져 있습니다.')).toBeDefined()
-  click(footer('다음')); await parent!.flush(); expect(footer('건너뛰기').props.disabled).toBe(true)
+  const reason = '이미 이 설정으로 만들어져 있습니다.'
+  const submitBlocked = () => element(parent!.tree, (item) => item.type === LyricsEditor).props.submitBlocked
+  expect(findElement(parent!.tree, (item) => item.props.children === reason)).toBeUndefined()
+  click(footer('다음')); await parent!.flush(); expect(footer('건너뛰기').props).toMatchObject({ disabled: true, reason })
+  expect(submitBlocked()).toBe(reason)
+  expect(findElement(parent!.tree, (item) => item.props.children === reason)).toBeUndefined()
   click(footer('이전')); await parent!.flush()
   ;(element(parent!.tree, (item) => item.type === Select && item.props.id === 'make-model').props.onChange as (value: string) => void)('other'); await parent!.flush()
-  click(footer('다음')); await parent!.flush(); expect(footer('건너뛰기').props.disabled).toBe(false)
+  click(footer('다음')); await parent!.flush(); expect(footer('건너뛰기').props).toMatchObject({ disabled: false, reason: null })
+  expect(submitBlocked()).toBeNull()
   click(footer('건너뛰기')); await parent!.flush(); await parent!.flush()
   expect(onUpdate).toHaveBeenCalledWith({ model_id: 'other', pitch_extractor: 'fcpe' }); expect(onMake).toHaveBeenCalledOnce()
 })
@@ -207,7 +212,6 @@ it('가사 단계의 이동 버튼은 모달 푸터에 두고, 루비 확인 단
   expect(footer('이전')).toBeDefined()
   expect(footer('건너뛰기')).toBeDefined()
   expect(lyrics().props.submitLabel).toBe('만들기')
-  expect(rubyStepDescription(lyrics().props.submitLabel as string)).toContain("'만들기'로 넘어가 주세요.")
   ;(lyrics().props.onStepChange as (step: 'paste' | 'ruby') => void)('ruby'); await parent!.flush()
   expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '이전')).toBeUndefined()
   expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '건너뛰기')).toBeUndefined()
@@ -437,7 +441,7 @@ describe('음원 처리(설정) 화면', () => {
     expect(select('make-model').props.value).toBe('melband-roformer'); expect(select('make-model').props.disabled).toBe(false)
   })
 
-  it('저장된 설정이 가라오케 모델이면 그대로 선택돼 보이고, 미설치면 그 항목에 + 설치가 붙고 + 경로도 안내한다', async () => {
+  it('저장된 설정이 가라오케 모델이면 그대로 선택돼 보이고, 미설치면 그 항목에 + 설치가 붙고 필요한 모델 이름만 안내한다', async () => {
     current = { ...song, make_settings: { ...song.make_settings, model_id: 'melband-roformer-karaoke' } }
     await mount(full)
     expect(select('make-model').props.value).toBe('melband-roformer-karaoke'); expect(select('make-model').props.disabled).toBe(false)
@@ -448,11 +452,11 @@ describe('음원 처리(설정) 화면', () => {
     const karaokeOption = (select('make-model').props.options as SelectOption[]).find((item) => item.value === 'melband-roformer-karaoke')!
     expect(karaokeOption).toMatchObject({ label: 'melband-roformer-karaoke (미설치)', disabled: true, description: '리드 보컬만 빼는 가라오케 모델. 코러스/화음이 많은 곡에 적합' })
     expect(karaokeOption.action).toBeDefined()
-    expect(notice()).toBe('필요한 모델: melband-roformer-karaoke. 드롭다운 항목의 + 로도 받을 수 있어요.')
+    expect(notice()).toBe('필요한 모델: melband-roformer-karaoke')
     expect(footer('다음').props.disabled).toBe(true)
   })
 
-  it('지원하지 않는 모델이 빠졌으면 + 경로 없이 환경 설정만 안내한다', async () => {
+  it('지원하지 않는 모델이 빠졌어도 필요한 모델 이름과 환경 설정을 안내한다', async () => {
     current = { ...song, make_settings: { ...song.make_settings, model_id: 'melband-roformer-karaoke' } }
     await mount(full.map((item) => item.id === 'melband-roformer-karaoke' ? { ...item, installed: false, supported: false } : item))
     expect(notice()).toBe('필요한 모델: melband-roformer-karaoke')

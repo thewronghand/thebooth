@@ -146,10 +146,10 @@ it('저장된 키가 남녀 전환만 다르고 재생 키와 어긋나 있으�
   expect(named(view.footer(), '이 키로 전환')!.props.disabled).toBe(false)
 })
 
-it('최종 키가 12반음을 넘으면 만들기와 미리듣기를 잠그고 이유를 보인다', async () => {
+it('최종 키가 12반음을 넘으면 만들기와 미리듣기를 잠그고 이유는 두 버튼에만 단다', async () => {
   const view = await modal(mixerWith({ key: 10, gender: 'm2f', playKey: 0 }))
   const reason = '최종 키는 −12~+12반음이어야 합니다.'
-  expect(text(view.body(), reason)).toBeDefined()
+  expect(text(view.body(), reason)).toBeUndefined()
   expect(named(view.footer(), '키 생성하기')!.props).toMatchObject({ disabled: true, reason })
   expect(named(view.footer(), '미리듣기')!.props).toMatchObject({ disabled: true, reason })
 })

@@ -62,7 +62,6 @@ export function KeyModal({ mixer, isOpen, atEnd, onClose }: Props) {
         <div role="status" className="min-h-5 text-sm text-slate-600">
           {making && <span className="inline-flex items-center gap-2"><Spinner />{keyProgress(mixer.keyLoading ?? 0, keys)}</span>}
           {mixer.preview === 'loading' && <span className="inline-flex items-center gap-2"><Spinner />미리듣기를 만드는 중</span>}
-          {!making && !previewing && outOfRange && <span>{outOfRange}</span>}
         </div>
         {(['key', 'preview'] as const).map((kind) => mixer.errors[kind] && <p key={kind} role="alert" className="text-sm text-rose-700">{mixer.errors[kind]}</p>)}
       </div>

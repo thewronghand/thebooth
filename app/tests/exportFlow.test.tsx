@@ -9,6 +9,7 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 const warn = vi.hoisted(() => vi.fn())
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 vi.mock('@/lib/bridge', () => ({ bridge: () => ({ getFolderSettings: async () => ({ projectFolder: null, exportFolder: null }) }) }))
+import { LockTip } from '@/components/LockTip'
 import { ExportModal } from '@/features/songs/ExportModal'
 import { ExportForm } from '@/features/songs/ExportForm'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
@@ -91,20 +92,23 @@ describe('내보내기 흐름', () => {
     expect(modal(harness.tree, '임시 타이밍 내보내기').props.isOpen).toBe(false)
     expect(onExport).not.toHaveBeenCalled()
   })
-  it('가사가 정렬된 경우에만 체크를 표시하고 화면 값을 요약한다', async () => {
+  it('가사가 준비되지 않으면 가사 포함을 꺼 두고 이유를 달며, 정렬된 곡은 화면 값을 요약한다', async () => {
     let current = song
     harness = new HookHarness(() => ExportForm({ song: current, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {}, value: initialExport(current.export_defaults), onChange: () => {} }))
     await harness.flush()
-    expect(findElement(harness.tree, (item) => item.type === Checkbox.Line && item.props.checked === true)).toBeDefined()
+    const lyrics = () => {
+      const lock = element(harness!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => Array.isArray(child.props.children) && child.props.children.includes('가사 포함')) !== undefined)
+      const { checked, disabled } = element(lock, (item) => item.type === Checkbox.Line).props
+      return { checked, disabled, reason: lock.props.reason }
+    }
+    expect(lyrics()).toEqual({ checked: true, disabled: false, reason: null })
     expect(findElement(harness.tree, (item) => Array.isArray(item.props.children) && item.props.children.includes('1920×1080'))).toBeDefined()
     current = { ...song, has_lyrics: false, status: { ...song.status, alignment: 'none' } }
     harness.rerender(); await harness.flush()
-    expect(findElement(harness.tree, (item) => item.props.children === "가사는 편집기 '가사' 탭에서 넣을 수 있습니다.")).toBeDefined()
-    expect(findElement(harness.tree, (item) => item.type === 'label' && Array.isArray(item.props.children) && item.props.children.includes('가사 포함'))).toBeUndefined()
+    expect(lyrics()).toEqual({ checked: false, disabled: true, reason: "가사는 편집기 '가사' 탭에서 넣을 수 있습니다." })
     current = { ...song, status: { ...song.status, alignment: 'stale' } }
     harness.rerender(); await harness.flush()
-    expect(findElement(harness.tree, (item) => item.props.children === "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다.")).toBeDefined()
-    expect(findElement(harness.tree, (item) => item.type === 'label' && Array.isArray(item.props.children) && item.props.children.includes('가사 포함'))).toBeUndefined()
+    expect(lyrics()).toEqual({ checked: false, disabled: true, reason: "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다." })
   })
   it('화면 값만 저장된 곡도 나머지 내보내기 기본값을 유지한다', () => {
     expect(initialExport({ resolution: '1920x1080', box_opacity: 80 })).toMatchObject({ formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, output_dir: '', resolution: '1920x1080', box_opacity: 80 })

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { ExportForm } from '@/features/songs/ExportForm'
 import { initialExport } from '@/features/songs/songLogic'
 import { type ExportSettings, type Model, type Song } from '@/lib/api'
+import { screenText, tipOf } from './fixtures'
 
 const song: Song = {
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
@@ -28,8 +29,55 @@ describe('내보내기 영상 설정', () => {
     expect(html).toContain('1280×720')
     expect(html).toContain('배경 이미지')
     expect(html).toContain('박스 60%')
-    expect(html).toContain('화면')
+    expect(html).not.toContain("'화면' 탭")
     expect(html).not.toContain('id="export-resolution"')
+  })
+
+  describe('꺼진 이유를 달아 두는 자리', () => {
+    const noFfmpeg = 'MP4를 사용하려면 환경 설정에서 ffmpeg를 받아 주세요.'
+    const card = /<div role="group" tabindex="0"[^>]*>(?=<label[^>]*>(?:(?!<\/label>).)*영상 \(MP4\))/
+    const submit = /<span\b[^>]*aria-label="내보내기"[^>]*>/
+    const render = (models: Model[] | null, value: Partial<ExportSettings>, current: Song = song) => renderToStaticMarkup(<ExportForm song={current} models={models} busy={false} onPrepare={() => {}} onExport={() => {}} value={{ ...initialExport(null), output_dir: '/tmp', ...value }} onChange={() => {}} />)
+
+    it('MP4를 못 쓰면 꺼진 MP4 카드에 이유를 달고 화면에는 [환경 설정]만 남긴다', () => {
+      const html = render([], { formats: ['mp3'] })
+      expect(tipOf(html, card)).toBe(noFfmpeg)
+      expect(html.match(submit)).toBeNull()
+      expect(screenText(html)).not.toContain('ffmpeg')
+      expect(screenText(html)).toContain('환경 설정')
+      expect(screenText(render([ffmpeg], { formats: ['mp3'] }))).not.toContain('환경 설정')
+    })
+
+    it('환경 설정으로 풀 수 없는 이유면 [환경 설정]도 보이지 않는다', () => {
+      const html = render(null, { formats: ['mp3'] })
+      expect(tipOf(html, card)).toBe('처리 도구 상태를 확인하는 중입니다.')
+      expect(screenText(html)).not.toMatch(/확인하는 중|환경 설정/)
+    })
+
+    it('이미 고른 MP4를 못 쓰면 이유는 카드가 아니라 꺼진 [내보내기]에만 단다', () => {
+      const html = render([], { formats: ['mp4'] })
+      expect(html.match(card)).toBeNull()
+      expect(tipOf(html, submit)).toBe(noFfmpeg)
+      expect(html.split(noFfmpeg)).toHaveLength(2)
+      expect(screenText(html)).not.toContain('ffmpeg')
+    })
+
+    it('저장 폴더가 없으면 칸에는 "정하지 않음", 이유는 꺼진 [내보내기]에 단다', () => {
+      const html = render([ffmpeg], { output_dir: '' })
+      expect(tipOf(html, submit)).toBe('저장 폴더를 선택해 주세요.')
+      expect(screenText(html)).toContain('정하지 않음')
+      expect(screenText(html)).not.toContain('저장 폴더를 선택해 주세요.')
+    })
+
+    it.each([
+      ['가사가 없으면', { has_lyrics: false }, "가사는 편집기 '가사' 탭에서 넣을 수 있습니다."],
+      ['정렬 전이면', { status: { ...song.status, alignment: 'stale' } }, "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다."]
+    ] as const)('%s 꺼진 가사 포함 칸에 이유를 단다', (_name, patch, reason) => {
+      const html = render([ffmpeg], { formats: ['mp4'] }, { ...song, ...patch })
+      expect(tipOf(html, /<div role="group" tabindex="0"[^>]*>(?=<label[^>]*>(?:(?!<\/label>).)*가사 포함)/)?.replaceAll('&#x27;', "'")).toBe(reason)
+      expect(screenText(html)).toContain('가사 포함')
+      expect(screenText(html)).not.toContain('탭에서')
+    })
   })
 
   it('가사 포함 여부에 맞춰 추가 기능 요약을 표시한다', () => {

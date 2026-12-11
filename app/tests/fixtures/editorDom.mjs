@@ -48,6 +48,8 @@ void app.whenReady().then(async () => {
   window.webContents.debugger.attach('1.3')
   const state = () => window.webContents.executeJavaScript('window.editorPointerState()')
   const send = (type, point, buttons = 0) => window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 })
+  await send('mouseMoved', narrowLayout.point)
+  const lockTooltip = await window.webContents.executeJavaScript('window.editorTooltip()')
   async function drag(kind, delta) {
     const point = await window.webContents.executeJavaScript(`window.editorPointerTarget('${kind}')`)
     await send('mouseMoved', point)
@@ -67,6 +69,6 @@ void app.whenReady().then(async () => {
   const end = await drag('end', 8)
   window.webContents.debugger.detach()
   const narrow = await window.webContents.executeJavaScript('window.editorNarrowFinish()')
-  console.log(JSON.stringify({ stability, flips, mixerGrow, threshold: high, wide, large, compact, heights, narrowLayout, jitter, body, start, end, narrow }))
+  console.log(JSON.stringify({ stability, flips, mixerGrow, threshold: high, wide, large, compact, heights, narrowLayout, lockTooltip, jitter, body, start, end, narrow }))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

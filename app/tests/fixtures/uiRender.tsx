@@ -110,7 +110,7 @@ async function run() {
   const lyricInput = document.querySelector<HTMLTextAreaElement>('#lyrics-text')!
   const typeLyrics = (value: string) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(lyricInput, value); lyricInput.dispatchEvent(new Event('input', { bubbles: true })) }
   const previewBox = () => document.querySelector<HTMLElement>('[data-lyrics-preview]')
-  const lyricsLayout = () => ({ section: Math.round(lyricInput.closest('section')!.getBoundingClientRect().height), preview: Math.round(previewBox()?.getBoundingClientRect().height ?? 0), blocks: previewBox()?.querySelectorAll('article').length ?? 0, empty: Boolean(previewBox()?.textContent?.includes('가사를 입력하면 여기에 보입니다.')) })
+  const lyricsLayout = () => ({ section: Math.round(lyricInput.closest('section')!.getBoundingClientRect().height), preview: Math.round(previewBox()?.getBoundingClientRect().height ?? 0), blocks: previewBox()?.querySelectorAll('article').length ?? 0, empty: previewBox()?.textContent === '' })
   const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
   const manyLines = Array.from({ length: 40 }, (_, index) => `가사 ${index + 1}`).join('\n')
   const typingLayout: Array<ReturnType<typeof lyricsLayout>> = []

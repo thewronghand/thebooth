@@ -15,6 +15,8 @@ export function Mixer({ mixer, song, compact, position, duration, keyOpen, onKey
   const previewing = mixer.preview !== 'idle'
   const atEnd = duration > 0 && position >= duration
   const keyBusy = mixer.keyLoading !== null
+  const exportLevel = mixer.reduction === null ? mixer.errors.peak ? '내보내기 음량 계산 실패' : '내보내기 음량 계산 중'
+    : Number(mixer.reduction.toFixed(1)) === 0 ? null : `내보내면 전체 ${mixer.reduction.toFixed(1)} dB (${keyName(mixer.playKey)} 기준)`
   return <section aria-label="믹서" className="shrink-0 border-y border-slate-200 bg-slate-50 px-2 py-1 text-xs">
     <fieldset disabled={!song.source} className={`flex min-w-0 items-center gap-y-1 ${compact ? 'flex-nowrap gap-x-1' : 'flex-wrap gap-x-4'}`}>
       {(['mr', 'vocals', 'guide'] as const).map((name) => {
@@ -32,7 +34,7 @@ export function Mixer({ mixer, song, compact, position, duration, keyOpen, onKey
     </fieldset>
     <div className="flex flex-wrap gap-x-3 text-slate-600" role="status">
       <Tooltip content={MR_METHODS[mixer.method].hint}><span>MR: {MR_METHODS[mixer.method].label}</span></Tooltip>
-      {(song.status.separation === 'ready' || mixer.load === 'ready') && <span>{mixer.reduction === null ? mixer.errors.peak ? '내보내기 음량 계산 실패' : '내보내기 음량 계산 중' : Number(mixer.reduction.toFixed(1)) === 0 ? `내보내면 음량 감소 없음 (${keyName(mixer.playKey)} 기준)` : `내보내면 전체 ${mixer.reduction.toFixed(1)} dB (${keyName(mixer.playKey)} 기준)`}</span>}
+      {exportLevel && (song.status.separation === 'ready' || mixer.load === 'ready') && <span>{exportLevel}</span>}
       {(mixer.load === '1/2' || mixer.load === '2/2') && <span>믹서 준비 중 {mixer.load}</span>}
       {mixer.guideLoading && <span>가이드를 불러오는 중</span>}
       {mixer.originalLoading && <span>원곡을 불러오는 중</span>}

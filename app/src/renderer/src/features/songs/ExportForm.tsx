@@ -3,6 +3,8 @@ import { Pencil, Plus } from 'lucide-react'
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
+import { LockTip } from '@/components/LockTip'
+import { ReasonButton } from '@/components/ReasonButton'
 import { Spinner } from '@/components/Spinner'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { TASTE_SECONDS } from '@/features/editor/TastePanel'
@@ -66,6 +68,8 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const problem = exportProblem(song, effectiveForm, models)
   const made = song.status.separation === 'ready'
   const mp4Selected = effectiveForm.formats.includes('mp4')
+  const mp4Locked = !mp4Selected && reason ? reason.message : null
+  const lyricsLocked = lyricsReady ? null : song.has_lyrics ? "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다." : "가사는 편집기 '가사' 탭에서 넣을 수 있습니다."
   const selected = selectedBackground(normalizedForm, song)
   const backgroundLabel = selected === 'source' ? '원본 영상' : selected === 'image' ? '배경 이미지' : '단색'
   const boxed = boxEnabled(form, selected !== 'solid')
@@ -105,20 +109,19 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
     setForm((previous) => ({ ...previous, mr_method: method }))
     preview.retune(previewSettings({ mr_method: method }))
   }
-  const exportButton = <Button type="button" disabled={busy || exportBlocked || Boolean(problem)} onClick={() => { preview.stop(); onExport(exportRequest(effectiveForm)) }}>내보내기</Button>
+  const exportButton = <ReasonButton type="button" disabled={busy || exportBlocked || Boolean(problem)} reason={problem} onClick={() => { preview.stop(); onExport(exportRequest(effectiveForm)) }}>내보내기</ReasonButton>
   return <section className="space-y-5">
     <fieldset disabled={busy || !made} className="space-y-5 disabled:opacity-60">
       <div className="space-y-2">
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="출력 형식">
-          <FormatOption checked={mp4Selected} disabled={!mp4Selected && Boolean(reason)} onChange={(on) => setForm((previous) => ({ ...previous, formats: toggleFormat(previous.formats, 'mp4', on) }))}>영상 (MP4)</FormatOption>
+          <LockTip fill reason={mp4Locked}><FormatOption checked={mp4Selected} disabled={mp4Locked !== null} onChange={(on) => setForm((previous) => ({ ...previous, formats: toggleFormat(previous.formats, 'mp4', on) }))}>영상 (MP4)</FormatOption></LockTip>
           <FormatOption checked={form.formats.includes('mp3')} disabled={false} onChange={(on) => setForm((previous) => ({ ...previous, formats: toggleFormat(previous.formats, 'mp3', on) }))}>음성 (MP3)</FormatOption>
         </div>
-        {reason && <p className="text-xs text-slate-500">{reason.message} {reason.settings && <Button type="button" appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
+        {reason?.settings && <p className="text-xs text-slate-500"><Button type="button" appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
       </div>
       <fieldset disabled={!mp4Selected} aria-label="영상 설정" className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-sm disabled:opacity-50">
-        {lyricsReady ? <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.lyrics !== false} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label> : <p>{song.has_lyrics ? "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다." : "가사는 편집기 '가사' 탭에서 넣을 수 있습니다."}</p>}
+        <LockTip fill reason={lyricsLocked}><label className={`flex items-center gap-2 ${lyricsLocked ? 'text-slate-400' : ''}`}><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={withLyrics} disabled={lyricsLocked !== null} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label></LockTip>
         <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{(withLyrics || withPitchBars) && ` · ${boxLabel}`}{withLyrics && form.ruby && song.has_ruby && ' · 루비'}{withLyrics && form.countdown && ' · 카운트다운'}{form.title_card && ' · 곡 정보 카드'}{withPitchBars && ` · ${pitchBarsLabel}`}</p>
-        <p className="text-slate-600">편집기 '화면' 탭에서 바꿀 수 있습니다.</p>
       </fieldset>
       <div className="space-y-3"><h3 className={heading}>키 목록</h3><div className="flex items-center gap-2">
         <Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 낮추기" disabled={key <= -12} onClick={() => setKey((value) => value - 1)}>-</Button><output aria-label="키 단계" className="w-8 text-center text-sm">{signedSemitones(key)}</output><Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 높이기" disabled={key >= 12} onClick={() => setKey((value) => value + 1)}>+</Button>
@@ -138,10 +141,9 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
         <div className="flex items-baseline gap-2"><label htmlFor="export-file-name" className={heading}>파일 이름</label>{fileSuffix && <span id="export-file-suffix" className="text-xs text-slate-500">{fileSuffix}</span>}</div>
         <label htmlFor="export-file-name" className="relative block"><Pencil aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" /><Input id="export-file-name" variant="box" inputSize="small" className="pl-9" aria-describedby={fileSuffix ? 'export-file-suffix' : undefined} value={form.file_name ?? ''} placeholder={song.title} onChange={(event) => { const next = event.target.value; setForm((previous) => ({ ...previous, file_name: next })) }} /></label>
       </div>
-      <div className="space-y-2"><div className="flex items-center gap-3"><span className={heading}>저장 폴더</span><Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void chooseFolder()}>폴더 선택</Button></div><p className="break-all text-xs text-slate-500">{form.output_dir || '저장 폴더를 선택해 주세요.'}</p>{writeHelp && <WriteHelpView help={writeHelp} />}</div>
+      <div className="space-y-2"><div className="flex items-center gap-3"><span className={heading}>저장 폴더</span><Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void chooseFolder()}>폴더 선택</Button></div><p className="break-all text-xs text-slate-500">{form.output_dir || '정하지 않음'}</p>{writeHelp && <WriteHelpView help={writeHelp} />}</div>
     </fieldset>
     {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
-    {problem && <p className="text-sm text-slate-600">{problem}</p>}
     {actionsTarget ? createPortal(exportButton, actionsTarget) : exportButton}
   </section>
 }

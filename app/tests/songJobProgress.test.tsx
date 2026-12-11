@@ -40,6 +40,15 @@ it('대기 중에도 같은 줄에 진행률 없는 막대와 취소 버튼을 �
   expect(cancelling.props).toMatchObject({ disabled: true, reason: '취소하는 중…' })
 })
 
+it('내보내기를 취소해도 완성된 파일이 남는다는 설명은 취소 버튼에만 달고, 만들기에는 달지 않는다', async () => {
+  const description = '취소해도 완성된 파일은 남습니다.'
+  const cancel = (tree: ReactNode) => findElement(tree, (item) => item.type === IconAction)!
+  const exporting = (await render(snapshot({ kind: 'export', status: 'running', stage: 'render', progress: 0.4 }))).tree
+  expect(cancel(exporting).props).toMatchObject({ label: '취소', description })
+  expect(findElement(exporting, (item) => item.props.children === description)).toBeUndefined()
+  expect(cancel((await render(snapshot({ kind: 'make', status: 'running', progress: 0.4 }))).tree).props.description).toBeUndefined()
+})
+
 it('끝난 작업에는 진행 막대도 취소 버튼도 두지 않는다', async () => {
   const { tree } = await render(snapshot({ kind: 'make', status: 'done', progress: 1 }))
   expect(findElement(tree, (item) => item.type === ProgressBar)).toBeUndefined()

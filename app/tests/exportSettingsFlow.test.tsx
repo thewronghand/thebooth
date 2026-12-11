@@ -64,12 +64,12 @@ describe('영상 내보내기 설정', () => {
     ;(format(harness.tree, '영상 (MP4)').props.onChange as (on: boolean) => void)(true); await harness.flush()
     expect(video().props.disabled).toBe(false)
   })
-  it('형식을 모두 끄면 내보내기를 막고 형식을 고르라고 알린다', async () => {
+  it('형식을 모두 끄면 내보내기를 막고 형식을 고르라는 이유를 버튼에 단다', async () => {
     harness = new HookHarness(() => useExportFormHarness({ song, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {} }))
     await harness.flush()
     ;(format(harness.tree, '영상 (MP4)').props.onChange as (on: boolean) => void)(false); await harness.flush()
-    expect(button(harness.tree, '내보내기').props.disabled).toBe(true)
-    expect(findElement(harness.tree, (item) => item.props.children === '내보낼 형식을 선택해 주세요.')).toBeDefined()
+    expect(button(harness.tree, '내보내기').props).toMatchObject({ disabled: true, reason: '내보낼 형식을 선택해 주세요.' })
+    expect(findElement(harness.tree, (item) => item.props.children === '내보낼 형식을 선택해 주세요.')).toBeUndefined()
   })
   it('MP4를 쓸 수 없으면 새로 고르지는 못하지만 이미 고른 MP4는 끌 수 있다', async () => {
     const audioSong = { ...song, export_defaults: { ...settings, formats: ['mp3'] as ('mp3' | 'mp4')[] } }

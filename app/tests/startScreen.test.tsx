@@ -77,7 +77,7 @@ it('최근 목록이 비면 안내하고 이전 버전 곡이 없으면 개수 �
   const api = { recentProjects: async () => [], legacySongs: async () => [] } as unknown as Api
   const harness = new HookHarness(() => StartScreen({ api, busy: true, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
-  expect(text(harness.tree)).toContain('아직 연 프로젝트가 없습니다')
+  expect(findElement(harness.tree, (item) => item.type === 'p')?.props.children).toBe('아직 연 프로젝트가 없습니다.')
   expect(findElement(harness.tree, (item) => item.props.disabled !== undefined && text(item).includes('새로 만들기'))?.props.disabled).toBe(true)
   expect(findElement(harness.tree, (item) => item.props.disabled !== undefined && text(item).includes('열기…'))?.props.disabled).toBe(true)
 })
