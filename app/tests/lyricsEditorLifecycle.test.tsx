@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { Checkbox, Modal, Textarea } from '@thewrong/ui'
-import type { Api, ParsedLyrics, Song } from '@/lib/api'
+import { ApiError, type Api, type ParsedLyrics, type Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({
@@ -10,6 +10,7 @@ vi.mock('react', async (importOriginal) => ({
 }))
 
 import { InfoTip } from '@/components/InfoTip'
+import { IconAction } from '@/features/songs/IconAction'
 import { LYRICS_LANGUAGES, LyricsEditor, lyricsUnsaved, RUBY_HINT, RUBY_HINTS } from '@/features/songs/LyricsEditor'
 import { RubyHowTo } from '@/features/songs/RubyHowTo'
 import { RubyPreview } from '@/features/songs/RubyPreview'
@@ -40,17 +41,20 @@ let harness: HookHarness | undefined
 let currentSong = song
 let save: ReturnType<typeof vi.fn>
 let onDirty: ReturnType<typeof vi.fn>
+const openFile = vi.fn()
+const readLyricsFile = vi.fn()
 
 beforeEach(() => {
   vi.useFakeTimers()
-  vi.stubGlobal('window', { setTimeout, clearTimeout })
+  openFile.mockReset(); readLyricsFile.mockReset()
+  vi.stubGlobal('window', { setTimeout, clearTimeout, thebooth: { openFile } })
   currentSong = song
   save = vi.fn().mockResolvedValue(song)
   onDirty = vi.fn()
   const api = {
     getLyricsEditor: vi.fn().mockResolvedValue({ text: '이전 가사', language: 'ko', ruby: false, blocks: [{ ruby: [] }] }),
     parseLyrics: vi.fn().mockResolvedValue(parsed),
-    saveLyricsEditor: save
+    saveLyricsEditor: save, readLyricsFile
   } as unknown as Api
   harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake: async () => {}, onDraftChange: (draft) => onDirty(lyricsUnsaved(draft, currentSong.has_lyrics)) }))
 })
@@ -546,36 +550,69 @@ describe('가사 입력 미리보기', () => {
   })
 })
 
+describe('가사 파일 불러오기', () => {
+  const alert = (): unknown => findElement(harness!.tree, (item) => item.props.role === 'alert')?.props.children
+  async function load(): Promise<void> {
+    ;(findElement(harness!.tree, (item) => item.type === IconAction && item.props.label === '파일에서 불러오기')!.props.onClick as () => void)()
+    await harness!.flush(); await harness!.flush()
+  }
+  it('고른 텍스트 파일을 사이드카로 읽어 입력을 바꾸고, 앞선 오류를 지운다', async () => {
+    await harness!.flush()
+    openFile.mockResolvedValue('/docs/새 가사.txt')
+    readLyricsFile.mockRejectedValueOnce(new ApiError(400, '가사 파일을 UTF-8로 읽을 수 없습니다: 새 가사.txt'))
+    await load()
+    expect(openFile).toHaveBeenCalledExactlyOnceWith({ title: '가사 파일 선택', filters: [{ name: '텍스트 파일', extensions: ['txt'] }] })
+    expect(readLyricsFile).toHaveBeenCalledExactlyOnceWith('/docs/새 가사.txt')
+    expect(alert()).toBe('가사 파일을 UTF-8로 읽을 수 없습니다: 새 가사.txt')
+    expect(input(harness!.tree).props.value).toBe('이전 가사')
+    readLyricsFile.mockResolvedValueOnce({ text: '파일 가사' })
+    await load()
+    expect(input(harness!.tree).props.value).toBe('파일 가사')
+    expect(alert()).toBeUndefined()
+    expect(onDirty).toHaveBeenLastCalledWith(true)
+  })
+  it('파일 고르기를 취소하면 아무것도 바꾸지 않고, 이유를 모르는 실패는 기본 문구로 알린다', async () => {
+    await harness!.flush()
+    openFile.mockResolvedValue('/docs/새 가사.txt')
+    readLyricsFile.mockRejectedValueOnce(new Error('network'))
+    await load()
+    expect(alert()).toBe('가사 파일을 읽지 못했습니다.')
+    openFile.mockResolvedValue(null)
+    await load()
+    expect(readLyricsFile).toHaveBeenCalledTimes(1)
+    expect(input(harness!.tree).props.value).toBe('이전 가사')
+    expect(alert()).toBe('가사 파일을 읽지 못했습니다.')
+  })
+})
+
 describe('루비 사용법 애니메이션 조작', () => {
   it('누르면 일시정지·재생하고, 3회가 끝나면 다시 보기로 처음부터 돌린다', async () => {
     harness!.unmount()
     const how = new HookHarness(() => RubyHowTo())
     await how.flush()
-    const control = () => findElement(how.tree, (item) => item.type === 'button')!
+    const control = () => findElement(how.tree, (item) => item.type === IconAction)!
     const animated = () => { const found: Element[] = []; findElement(how.tree, (item) => { if (typeof item.props.className === 'string' && item.props.className.includes('animate-[')) found.push(item); return false }); return found }
     const svgKey = () => findElement(how.tree, (item) => item.type === 'svg')!.key
     expect(animated()).toHaveLength(3)
     for (const item of animated()) expect(item.props.className).toMatch(/animate-\[ruby-howto-[a-z]+_4\.8s_[a-z-]+_3\] motion-reduce:animate-none/)
-    expect(control().props['aria-label']).toBe('사용법 애니메이션 일시정지')
-    expect(control().props.type).toBe('button')
-    expect(control().props.className).toContain('motion-reduce:hidden')
-    // 외부 제약: WCAG 2.5.8은 조작 대상 최소 24×24px를 요구한다.
-    expect(String(control().props.className).split(' ')).toContain('size-6')
+    expect(control().props.label).toBe('사용법 애니메이션 일시정지')
+    expect(control().props).toMatchObject({ icon: 'pause', dense: true })
+    expect(findElement(how.tree, (item) => item.type === 'span' && String(item.props.className).includes('motion-reduce:hidden') && findElement(item.props.children as ReactNode, (child) => child.type === IconAction) !== undefined)).toBeDefined()
     ;(control().props.onClick as () => void)(); await how.flush()
-    expect(control().props['aria-label']).toBe('사용법 애니메이션 재생')
+    expect(control().props.label).toBe('사용법 애니메이션 재생')
     for (const item of animated()) expect(item.props.className).toContain('[animation-play-state:paused]')
     ;(control().props.onClick as () => void)(); await how.flush()
-    expect(control().props['aria-label']).toBe('사용법 애니메이션 일시정지')
+    expect(control().props.label).toBe('사용법 애니메이션 일시정지')
     for (const item of animated()) expect(item.props.className).not.toContain('paused')
     const firstKey = svgKey()
     const cursor = findElement(how.tree, (item) => item.props['data-cursor'] === true)!
     ;(cursor.props.onAnimationEnd as () => void)(); await how.flush()
-    expect(control().props['aria-label']).toBe('사용법 애니메이션 다시 보기')
+    expect(control().props.label).toBe('사용법 애니메이션 다시 보기')
     expect(animated()).toHaveLength(0)
     expect(findElement(how.tree, (item) => item.props['data-frame'] === 'after')!.props.opacity).toBe(0)
     expect(findElement(how.tree, (item) => item.props['data-cursor'] === true)!.props.style).toEqual({ transform: 'translate(96px, 64px)' })
     ;(control().props.onClick as () => void)(); await how.flush()
-    expect(control().props['aria-label']).toBe('사용법 애니메이션 일시정지')
+    expect(control().props.label).toBe('사용법 애니메이션 일시정지')
     expect(svgKey()).not.toBe(firstKey)
     expect(animated()).toHaveLength(3)
     how.unmount()

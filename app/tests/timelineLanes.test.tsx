@@ -52,12 +52,12 @@ describe('곡 전체 파형의 보컬·MR·원곡 줄', () => {
     getWaveform.mockImplementation(async (_id, _points, kind = 'vocals') => { if (kind === 'original') throw new ApiError(400, FAILED); return waves[kind] })
     await mount()
     expect(drawn('mr')).toBe(waves.mr); expect(drawn('original')).toBeNull()
-    expect(findElement(harness!.tree, (item) => item.props.role === 'status' && item.props.children === `원곡 파형: ${FAILED}`)).toBeDefined()
+    expect(findElement(harness!.tree, (item) => item.props.role === 'status' && item.props.text === `원곡 파형: ${FAILED}`)).toBeDefined()
   })
   it('두 줄을 모두 못 받으면 어느 줄인지 둘 다 알린다', async () => {
     getWaveform.mockRejectedValue(new Error('끊김'))
     await mount()
-    expect(findElement(harness!.tree, (item) => item.props.role === 'status' && item.props.children === 'MR 파형: 불러오지 못했습니다. 원곡 파형: 불러오지 못했습니다.')).toBeDefined()
+    expect(findElement(harness!.tree, (item) => item.props.role === 'status' && item.props.text === 'MR 파형: 불러오지 못했습니다. 원곡 파형: 불러오지 못했습니다.')).toBeDefined()
   })
   it('다시 만들어 보컬 파형이 바뀌면 MR·원곡 파형도 다시 받는다', async () => {
     await mount()

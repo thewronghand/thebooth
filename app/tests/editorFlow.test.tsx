@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { Checkbox, Input, Modal, Select, Tabs, Tooltip } from '@thewrong/ui'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { Button, Checkbox, Input, Modal, Select, Tabs, Tooltip } from '@thewrong/ui'
 import { ApiError, type Api, type Song, type TimingBlock, type TimingProblem } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -14,7 +15,9 @@ const confirmKeys = vi.hoisted(() => [] as unknown[])
 vi.mock('@/components/confirmToast', () => ({ useConfirmToast: (key: unknown) => { confirmKeys.push(key); return confirmToast } }))
 
 import { LockTip } from '@/components/LockTip'
+import { TruncatedText } from '@/components/TruncatedText'
 import { EditorScreen, historyKey } from '@/features/editor/EditorScreen'
+import { HeaderText } from '@/features/editor/HeaderText'
 import { Timeline } from '@/features/editor/Timeline'
 import { Mixer } from '@/features/editor/Mixer'
 import { SeekBar } from '@/features/editor/SeekBar'
@@ -68,6 +71,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   confirmToast.mockReset(); confirmKeys.length = 0
   narrow = false; visible = true; busy = false; exportOpen = false; registerLeaveGuard = undefined; project = undefined; onSaveProject = undefined; onBack.mockClear(); onChanged.mockClear()
+  vi.stubGlobal('document', { activeElement: null, addEventListener: () => {}, removeEventListener: () => {} })
   vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout, matchMedia: () => ({ get matches() { return narrow }, addEventListener: (_: string, callback: () => void) => { changeMedia = callback }, removeEventListener: () => {} }), addEventListener: () => {}, removeEventListener: () => {} })
   save = vi.fn().mockResolvedValue({ blocks: [row], problems: [warning] })
   api = { getTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getWaveform: vi.fn().mockResolvedValue(wave), getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ ...wave, start: 0, end: 10 }), saveTimingBlocks: save, audioUrl: () => '' } as unknown as Api
@@ -88,6 +92,20 @@ function focusInput(onBlur: () => void): ReturnType<typeof vi.fn> {
   return blur
 }
 async function sync(): Promise<void> { await parent!.flush(); child!.rerender(); await child!.flush() }
+type HeaderProps = Parameters<typeof HeaderText>[0]
+function header(name: string): HeaderProps { return element(parent!.tree, (entry) => entry.type === HeaderText && entry.props['aria-label'] === name).props as unknown as HeaderProps }
+async function openHeader(name: string): Promise<{ type: (value: string) => void; commit: () => void; cancel: () => void }> {
+  header(name).onEditingChange!(true); await parent!.flush()
+  const { editing, value: original } = header(name)
+  if (!editing) throw new Error('편집이 열리지 않았습니다.')
+  let draft = original
+  const close = () => header(name).onEditingChange!(false)
+  return {
+    type: (value) => { draft = value; header(name).onDraftChange!(value) },
+    commit: () => { if (draft === original) close(); else void Promise.resolve(header(name).onCommit(draft)).then((saved) => { if (saved !== false) close() }) },
+    cancel: close
+  }
+}
 function reset(): void {
   confirmToast.mockClear()
   click(button(parent!.tree, '초기화'))
@@ -97,7 +115,8 @@ function reset(): void {
 
 function captureWindow(): (name: string, event: object) => void {
   const listeners = new Map<string, Set<(event: object) => void>>()
-  vi.stubGlobal('window', { ...window, addEventListener: (name: string, handler: (event: object) => void) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name)!.add(handler) }, removeEventListener: (name: string, handler: (event: object) => void) => { listeners.get(name)?.delete(handler) } })
+  const target = { addEventListener: (name: string, handler: (event: object) => void) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name)!.add(handler) }, removeEventListener: (name: string, handler: (event: object) => void) => { listeners.get(name)?.delete(handler) } }
+  vi.stubGlobal('window', { ...window, ...target }); vi.stubGlobal('document', { ...document, ...target })
   return (name, event) => { for (const handler of [...(listeners.get(name) ?? [])]) handler(event) }
 }
 async function moveKey(): Promise<void> {
@@ -241,7 +260,7 @@ describe('편집기 흐름', () => {
     const dropped: TimingProblem = { index: 3, level: 'error', code: 'override_dropped', message: '4번째 블록도 옮기거나 되돌린 뒤 저장해 주세요.' }
     save.mockRejectedValueOnce(new ApiError(400, '저장할 수 없습니다.', [dropped, error]))
     await mount(); await moveKey(); click(button(parent!.tree, '저장')); await sync()
-    expect(findElement(parent!.tree, (entry) => typeof entry.props.children === 'string' && entry.props.children.includes('문제 2개 · 4번째 블록:'))).toBeDefined()
+    expect(findElement(parent!.tree, (entry) => entry.type === TruncatedText && String(entry.props.text).includes('문제 2개 · 4번째 블록:'))).toBeDefined()
     expect(element(child!.tree, (entry) => entry.props['data-minimap-index'] === 3).props['data-problem-level']).toBe('error')
     expect(findElement(child!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('4번째 블록 먼 줄'))).toBeUndefined()
     click(button(parent!.tree, '문제 블록으로 이동')); await sync()
@@ -255,7 +274,7 @@ describe('편집기 흐름', () => {
     const invalid: TimingProblem = { index, level: 'error', code: 'invalid_request', message: '요청 내용을 확인해 주세요.' }
     save.mockRejectedValueOnce(new ApiError(400, '저장할 수 없습니다.', [invalid]))
     await mount(); await moveKey(); click(button(parent!.tree, '저장')); await sync()
-    expect(findElement(parent!.tree, (entry) => entry.props.children === '문제 1개 · 요청 내용을 확인해 주세요.')).toBeDefined()
+    expect(findElement(parent!.tree, (entry) => entry.type === TruncatedText && entry.props.text === '문제 1개 · 요청 내용을 확인해 주세요.')).toBeDefined()
     expect(findElement(parent!.tree, (entry) => entry.props.children === '문제 블록으로 이동')).toBeUndefined()
   })
   it('저장 요청 중 편집을 막고 작업 중에는 저장 이유를 표시한다', async () => {
@@ -289,9 +308,9 @@ describe('편집기 흐름', () => {
     await mount()
     const disabled = () => button(parent!.tree, '저장').props.disabled
     expect(disabled()).toBe(true)
-    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
+    const title = await openHeader('곡 제목'); await sync()
     expect(disabled()).toBe(true)
-    const type = async (value: string) => { (element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목').props.onChange as (event: object) => void)({ target: { value } }); await sync() }
+    const type = async (value: string) => { title.type(value); await sync() }
     await type('새 제목')
     expect(disabled()).toBe(false)
     await type(song.title)
@@ -478,10 +497,9 @@ describe('편집기 흐름', () => {
     const updateSong = vi.fn(() => new Promise<Song>((resolve) => { finish = resolve }))
     api = { ...api, updateSong } as unknown as Api
     await mount()
-    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
-    const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목')
-    ;(input().props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await sync()
-    const blur = focusInput(() => (input().props.onBlur as () => void)())
+    let title = await openHeader('곡 제목')
+    title.type('새 제목'); await sync()
+    const blur = focusInput(() => title.commit())
     let settled = false
     const flushed = guards.flush().then((notes) => { settled = true; return notes })
     await sync()
@@ -493,8 +511,8 @@ describe('편집기 흐름', () => {
     expect(settled).toBe(true)
     await expect(flushed).resolves.toEqual([])
     await sync()
-    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
-    ;(input().props.onChange as (event: object) => void)({ target: { value: '또 다른 제목' } }); await sync()
+    title = await openHeader('곡 제목')
+    title.type('또 다른 제목'); await sync()
     updateSong.mockImplementationOnce(async () => { throw new Error('저장 실패') })
     const failed = guards.flush(); await sync()
     await expect(failed).resolves.toEqual(['저장하지 못한 제목·가수·화면 설정 수정은 프로젝트 파일에 들어가지 않았어요.'])
@@ -508,10 +526,9 @@ describe('편집기 흐름', () => {
     parent = new HookHarness(() => EditorScreen({ api, song, busy, visible, exportOpen, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: saved, onChanged, onMake: async () => true, registerLeaveGuard }))
     await parent.flush()
     child = new HookHarness(() => renderChild(parent!.tree, Timeline)); await child.flush()
-    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('가수:'))); await sync()
-    const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '가수')
-    ;(input().props.onChange as (event: object) => void)({ target: { value: '새 가수' } }); await sync()
-    const blur = focusInput(() => (input().props.onBlur as () => void)())
+    const artist = await openHeader('가수')
+    artist.type('새 가수'); await sync()
+    const blur = focusInput(() => artist.commit())
     const last = vi.fn(async () => { expect(saved).toHaveBeenCalledWith({ ...song, artist: '새 가수' }); return true as const })
     let done = false
     const leaving = guards.confirm(last).then((decision) => { done = true; return decision })
@@ -543,10 +560,9 @@ describe('편집기 흐름', () => {
       await content.flush()
       parent = new HookHarness(() => EditorScreen(element(content!.tree, (entry) => entry.type === EditorScreen).props as unknown as Parameters<typeof EditorScreen>[0]))
       await parent.flush()
-      click(element(parent.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await parent.flush()
-      const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목')
-      ;(input().props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await parent.flush()
-      focusInput(() => (input().props.onBlur as () => void)())
+      const title = await openHeader('곡 제목')
+      title.type('새 제목'); await parent.flush()
+      focusInput(() => title.commit())
       let seen: ReturnType<ProjectHandle['status']> | undefined
       const last = vi.fn(async () => { seen = project!.status(); return true as const })
       const leaving = guards.confirm(last)
@@ -564,10 +580,9 @@ describe('편집기 흐름', () => {
     const updateSong = vi.fn(async () => { throw new Error('저장 실패') })
     api = { ...api, updateSong } as unknown as Api
     await mount()
-    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
-    const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목')
-    ;(input().props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await sync()
-    focusInput(() => (input().props.onBlur as () => void)())
+    const title = await openHeader('곡 제목')
+    title.type('새 제목'); await sync()
+    focusInput(() => title.commit())
     const last = vi.fn(async () => true as const)
     const leaving = guards.confirm(last); await sync(); await sync()
     await expect(leaving).resolves.toEqual({ blocked: '제목·가수·화면 설정 수정을 저장하지 못했어요. 입력란을 확인한 뒤 다시 시도해 주세요.' })
@@ -589,16 +604,18 @@ describe('편집기 흐름', () => {
     await mount()
     expect(guards.unsaved()).toBe(false)
     for (const name of ['곡 제목', '가수']) {
-      click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith(`${name}:`))); await sync()
-      const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === name)
+      const field = await openHeader(name); await sync()
       expect(guards.unsaved()).toBe(false)
       changes.mockClear()
-      ;(input().props.onChange as (event: object) => void)({ target: { value: '새 값' } }); await sync()
+      field.type('새 값'); await sync()
       expect(guards.unsaved()).toBe(true)
       expect(changes).toHaveBeenCalled()
-      ;(input().props.onChange as (event: object) => void)({ target: { value: name === '곡 제목' ? song.title : '' } }); await sync()
+      field.type(name === '곡 제목' ? song.title : ''); await sync()
       expect(guards.unsaved()).toBe(false)
-      ;(input().props.onKeyDown as (event: object) => void)({ key: 'Escape' }); await sync()
+      field.type('버릴 값'); await sync()
+      field.cancel()
+      expect(guards.unsaved()).toBe(false)
+      await sync()
     }
   })
   it('반영 안 된 편집(제목·박스 불투명도·하위 입력란·타이밍·실행 취소·초기화·가사 편집 창)이 바뀌는 그 핸들러에서 체인에 알리고, 알림을 받는 순간(다시 그리기 전) 읽어도 바뀐 값이다', async () => {
@@ -607,13 +624,12 @@ describe('편집기 흐름', () => {
     guards.subscribe(() => seen.push(guards.unsaved()))
     await mount()
     const last = () => seen.at(-1)
-    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
-    const titleInput = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목')
-    ;(titleInput().props.onChange as (event: object) => void)({ target: { value: '새 제목' } })
+    const title = await openHeader('곡 제목')
+    title.type('새 제목')
     expect(last()).toBe(true)
-    ;(titleInput().props.onChange as (event: object) => void)({ target: { value: song.title } })
+    title.type(song.title)
     expect(last()).toBe(false)
-    ;(titleInput().props.onKeyDown as (event: object) => void)({ key: 'Escape' }); await sync()
+    title.cancel(); await sync()
     const opacity = () => element(parent!.tree, (entry) => typeof entry.props.onDraft === 'function' && 'value' in entry.props)
     const original = opacity().props.value as string
     ;(opacity().props.onDraft as (value: string) => void)('55')
@@ -756,12 +772,11 @@ describe('편집기 흐름', () => {
     expect(guards.busy()).toBe(true)
     finish({ blocks: [row], problems: [] }); await sync()
     expect(guards.busy()).toBe(false)
-    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
-    const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목')
-    ;(input().props.onChange as (event: object) => void)({ target: { value: '  ' } }); await sync()
-    ;(input().props.onBlur as () => void)(); await sync()
+    const title = await openHeader('곡 제목')
+    title.type('  '); await sync()
+    title.commit(); await sync()
     expect(guards.busy()).toBe(true)
-    ;(input().props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await sync()
+    title.type('새 제목'); await sync()
     expect(guards.busy()).toBe(false)
   })
   it('언마운트된 뒤의 settle도 쓰기 응답이 오면 끝난다', async () => {
@@ -770,10 +785,9 @@ describe('편집기 흐름', () => {
     let finish!: (value: Song) => void
     api = { ...api, updateSong: vi.fn(() => new Promise<Song>((resolve) => { finish = resolve })) } as unknown as Api
     await mount()
-    click(element(parent!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('곡 제목:'))); await sync()
-    const input = () => element(parent!.tree, (entry) => entry.type === 'input' && entry.props['aria-label'] === '곡 제목')
-    ;(input().props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await sync()
-    ;(input().props.onBlur as () => void)(); await sync()
+    const title = await openHeader('곡 제목')
+    title.type('새 제목'); await sync()
+    void header('곡 제목').onCommit('새 제목'); await sync()
     const settling = guard!.settle!()
     child!.unmount(); parent!.unmount(); child = undefined; parent = undefined
     finish({ ...song, title: '새 제목' })
@@ -907,6 +921,8 @@ describe('편집기 흐름', () => {
     expect(preventDefault).toHaveBeenCalledOnce()
     fire('keydown', { key: 'Escape', shiftKey: false, target: { closest: () => null }, preventDefault }); await sync()
     expect(expanded()).toBe(false)
+    fire('keydown', { key: 'Tab', shiftKey: false, target: { closest: () => null }, preventDefault }); await sync()
+    expect(preventDefault).toHaveBeenCalledOnce()
     click(button(parent!.tree, '설정')); await sync()
     const documentTarget = {}
     fire('keydown', { key: 'Escape', shiftKey: false, target: documentTarget, preventDefault }); await sync()
@@ -1068,7 +1084,7 @@ describe('편집기 흐름', () => {
     ;(api.getEditorTiming as ReturnType<typeof vi.fn>).mockResolvedValue({ blocks: [{ ...row, issue: 'failed' }] })
     await mount()
     expect(heading()).toBeDefined()
-    expect(findElement(parent!.tree, (entry) => entry.type === 'button' && Array.isArray(entry.props.children) && entry.props.children.join('') === '1. 가나')).toBeDefined()
+    expect(findElement(parent!.tree, (entry) => entry.type === Button && Array.isArray(entry.props.children) && entry.props.children.join('') === '1. 가나')).toBeDefined()
   })
   it('시각 입력은 잘못된 형식과 곡 범위 오류를 구분한다', async () => {
     await mount()
@@ -1083,38 +1099,54 @@ describe('편집기 흐름', () => {
         await input.flush()
       }
       await enter('abc')
-      expect(findElement(input.tree, (entry) => entry.props.children === '시각을 분:초 또는 초 형식으로 입력해 주세요.')).toBeDefined()
+      expect(element(input.tree, isInput).props).toMatchObject({ help: '시각을 분:초 또는 초 형식으로 입력해 주세요.', hasError: true, 'aria-invalid': true })
       await enter('100')
-      expect(findElement(input.tree, (entry) => entry.props.children === '곡 범위 안에서 글자마다 20ms 이상이어야 합니다.')).toBeDefined()
+      expect(element(input.tree, isInput).props).toMatchObject({ help: '곡 범위 안에서 글자마다 20ms 이상이어야 합니다.', hasError: true, 'aria-invalid': true })
+      await enter('1.2')
+      expect(element(input.tree, isInput).props).toMatchObject({ help: null, hasError: false, 'aria-invalid': false })
     } finally { input.unmount() }
   })
 })
 
 describe('편집기 상단과 화면 설정', () => {
-  it('제목을 Enter로 저장하고 Esc는 취소한다', async () => {
+  it('제목은 확정한 값만 저장하고, 취소하거나 빈 값·저장 실패면 저장하지 않거나 편집을 유지한다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
     const updateSong = vi.fn().mockResolvedValue({ ...song, title: '새 제목' })
     api = { ...api, updateSong } as unknown as Api
     await mount()
-    const titleButton = element(parent!.tree, (item) => item.type === 'button' && item.props['aria-label'] === '곡 제목: 곡, 수정')
-    click(titleButton); await parent!.flush()
-    let input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
-    ;(input.props.onChange as (event: object) => void)({ target: { value: '새 제목' } }); await parent!.flush()
-    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
-    ;(input.props.onKeyDown as (event: object) => void)({ key: 'Enter', preventDefault: () => {}, currentTarget: { blur: () => (input.props.onBlur as () => void)() } }); await parent!.flush(); await parent!.flush()
-    expect(updateSong).toHaveBeenCalledWith(song.id, { title: '새 제목' })
-    click(element(parent!.tree, (item) => item.type === 'button' && item.props['aria-label'] === '곡 제목: 곡, 수정')); await parent!.flush()
-    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
-    ;(input.props.onChange as (event: object) => void)({ target: { value: '취소할 제목' } }); await parent!.flush()
-    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
-    ;(input.props.onKeyDown as (event: object) => void)({ key: 'Escape' }); await parent!.flush()
+    expect(header('곡 제목')).toMatchObject({ value: '곡', editing: false })
+    let title = await openHeader('곡 제목')
+    title.type('  새 제목 '); await parent!.flush()
+    expect(guards.unsaved()).toBe(true)
+    await expect(header('곡 제목').onCommit('  새 제목 ')).resolves.toBe(true)
+    expect(guards.unsaved()).toBe(false)
+    await parent!.flush()
+    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { title: '새 제목' })
+    expect(header('곡 제목').editing).toBe(false)
+    title = await openHeader('곡 제목')
+    title.type('취소할 제목'); await parent!.flush()
+    title.cancel(); await parent!.flush()
     expect(updateSong).toHaveBeenCalledTimes(1)
-    click(element(parent!.tree, (item) => item.type === 'button' && item.props['aria-label'] === '곡 제목: 곡, 수정')); await parent!.flush()
-    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
-    ;(input.props.onChange as (event: object) => void)({ target: { value: '   ' } }); await parent!.flush()
-    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '곡 제목')
-    ;(input.props.onBlur as () => void)(); await parent!.flush()
+    expect(header('곡 제목').editing).toBe(false)
+    title = await openHeader('곡 제목')
+    expect(guards.unsaved()).toBe(false)
+    const shown = (message: string) => findElement(parent!.tree, (item) => item.props.role === 'alert' && item.props.children === message)
+    title.type('   ')
+    await expect(header('곡 제목').onCommit('   ')).resolves.toBe(false); await parent!.flush()
     expect(updateSong).toHaveBeenCalledTimes(1)
-    expect(findElement(parent!.tree, (item) => item.props.children === '곡 제목은 비워 둘 수 없습니다.')).toBeDefined()
+    expect(shown('곡 제목은 비워 둘 수 없습니다.')).toBeDefined()
+    expect(header('곡 제목').editing).toBe(true)
+    updateSong.mockRejectedValueOnce(new Error('저장 실패'))
+    title.type('다시 쓴 제목'); await parent!.flush()
+    expect(shown('곡 제목은 비워 둘 수 없습니다.')).toBeUndefined()
+    await expect(header('곡 제목').onCommit('다시 쓴 제목')).resolves.toBe(false); await parent!.flush()
+    expect(updateSong).toHaveBeenCalledTimes(2)
+    expect(shown('제목을 저장하지 못했습니다.')).toBeDefined()
+    expect(header('곡 제목').editing).toBe(true)
+    expect(guards.unsaved()).toBe(true)
+    title.cancel(); await parent!.flush()
+    expect(shown('제목을 저장하지 못했습니다.')).toBeUndefined()
+    expect(guards.unsaved()).toBe(false)
   })
   it('화면 설정은 부분 저장하며 오류를 탭에 표시한다', async () => {
     const updateSong = vi.fn().mockRejectedValueOnce(new Error('저장 오류')).mockResolvedValue(song)
@@ -1129,18 +1161,16 @@ describe('편집기 상단과 화면 설정', () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, artist: '가수' })
-    click(element(parent!.tree, (item) => item.props['aria-label'] === '가수: 가수, 수정')); await parent!.flush()
-    let input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '가수')
-    ;(input.props.onChange as (event: object) => void)({ target: { value: '' } }); await parent!.flush()
-    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '가수')
-    ;(input.props.onKeyDown as (event: object) => void)({ key: 'Enter', preventDefault: () => {}, currentTarget: { blur: () => (input.props.onBlur as () => void)() } }); await parent!.flush(); await parent!.flush()
+    let artist = await openHeader('가수')
+    artist.type(''); await parent!.flush()
+    artist.commit(); await parent!.flush(); await parent!.flush()
     expect(updateSong).toHaveBeenCalledWith(song.id, { artist: '' })
-    click(element(parent!.tree, (item) => item.props['aria-label'] === '가수: 가수, 수정')); await parent!.flush()
-    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '가수')
-    ;(input.props.onChange as (event: object) => void)({ target: { value: '다른 가수' } }); await parent!.flush()
-    input = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '가수')
-    ;(input.props.onKeyDown as (event: object) => void)({ key: 'Escape' }); await parent!.flush()
+    expect(header('가수').editing).toBe(false)
+    artist = await openHeader('가수')
+    artist.type('다른 가수'); await parent!.flush()
+    artist.cancel(); await parent!.flush()
     expect(updateSong).toHaveBeenCalledTimes(1)
+    expect(header('가수').editing).toBe(false)
   })
   it('루비와 카드, 카운트다운, 음정 막대를 각각 부분 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
@@ -1395,10 +1425,13 @@ describe('편집기 상단과 화면 설정', () => {
   it('제목·가수는 눌러서 고친다고 툴팁으로 알리고, 실행 취소·다시 실행·초기화·내보내기·저장을 오른쪽 끝에 둔다', async () => {
     parent = new HookHarness(() => EditorScreen({ api, song, busy: false, visible: true, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, onOpenExport: vi.fn() }))
     await parent.flush()
-    for (const prefix of ['곡 제목: ', '가수: ']) {
-      const tip = element(parent.tree, (item) => item.type === Tooltip && findElement(item.props.children as ReactNode, (entry) => entry.type === 'button' && String(entry.props['aria-label']).startsWith(prefix)) !== undefined)
-      expect(tip.props.content).toBe('클릭하여 편집')
-      expect(findElement(tip.props.children as ReactNode, (entry) => entry.type === 'button')?.props.className).toContain('hover:bg-slate-100')
+    for (const name of ['곡 제목', '가수']) {
+      expect(element(HeaderText(header(name)), (item) => item.type === Tooltip).props.content).toBe('클릭하여 편집')
+      const markup = renderToStaticMarkup(HeaderText(header(name)))
+      expect(markup).toContain(`aria-label="${name}: ${name === '곡 제목' ? song.title : '가수 추가'}, 수정"`)
+      expect(markup).toContain('hover:bg-')
+      await openHeader(name)
+      expect(element(HeaderText(header(name)), (item) => item.type === Tooltip).props.content).toBeNull()
     }
     const group = element(parent.tree, (item) => typeof item.props.className === 'string' && item.props.className.split(' ').includes('ml-auto'))
     const actions = (group.props.children as unknown[]).filter((item): item is Element => typeof item === 'object' && item !== null && (item as Element).type === IconAction)

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_pipeline import _song
+from tests.test_server import HEADERS, client_for
 from tests.test_song_library import make_library
 from thebooth import lyrics, lyrics_editor
 
@@ -247,3 +248,38 @@ def test_legacy_extra_count_mismatch_does_not_infer_ruby(
     restored = lib.editor(song.id)
     assert restored["ruby"] is False and restored["blocks"] == []
     assert restored["format"] == "three_line"
+
+
+def test_lyrics_file_read_api(tmp_path: Path) -> None:
+    plain, marked = tmp_path / "가사.txt", tmp_path / "bom.txt"
+    plain.write_bytes("[Verse 1]\r\n星ほしが\n\n호시가\n".encode())
+    marked.write_bytes("첫 줄".encode("utf-8-sig"))
+    broken = tmp_path / "euckr.txt"
+    broken.write_bytes("첫 줄".encode("euc-kr"))
+    with client_for(tmp_path) as client:
+
+        def read(path: Path | str) -> tuple[int, dict[str, str]]:
+            response = client.post("/lyrics/read", headers=HEADERS, json={"path": str(path)})
+            return response.status_code, response.json()
+
+        assert read(plain) == (200, {"text": "[Verse 1]\n星ほしが\n\n호시가\n"})
+        assert read(marked) == (200, {"text": "첫 줄"})
+        status, body = read(broken)
+        assert status == 400
+        assert body["error"].startswith("가사 파일을 UTF-8로 읽을 수 없습니다")
+        for unreadable in (tmp_path / "missing.txt", tmp_path):
+            status, body = read(unreadable)
+            assert status == 400
+            assert body["error"] == f"가사 파일을 읽을 수 없습니다: {unreadable}"
+
+
+def test_lyrics_file_read_api_rejects_bad_requests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "lyrics.txt").write_text("첫 줄", encoding="utf-8")
+    path = str(tmp_path / "lyrics.txt")
+    with client_for(tmp_path) as client:
+        for body in ({"path": "lyrics.txt"}, {}, {"path": path, "encoding": "euc-kr"}):
+            assert client.post("/lyrics/read", headers=HEADERS, json=body).status_code == 400
+        assert client.post("/lyrics/read", json={"path": path}).status_code == 401

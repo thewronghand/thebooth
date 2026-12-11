@@ -30,6 +30,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from thebooth import (
     fonts,
     library,
+    lyrics,
     lyrics_editor,
     models,
     paths,
@@ -822,6 +823,15 @@ def create_app(
             return lyrics_editor.parse(body.text, body.language, body.ruby, body.format)
         except ValueError as exc:
             return _error(str(exc), 400)
+
+    @app.post("/lyrics/read")
+    def read_lyrics_file(body: SourceRequest) -> Any:
+        try:
+            return {"text": lyrics.read_text(body.path, "가사 파일")}
+        except ValueError as exc:
+            return _error(str(exc), 400)
+        except OSError:
+            return _error(f"가사 파일을 읽을 수 없습니다: {body.path}", 400)
 
     @app.get("/songs/{song_id}")
     def get_song(song_id: str) -> dict[str, Any]:

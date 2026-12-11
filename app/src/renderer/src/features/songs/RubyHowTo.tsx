@@ -1,15 +1,15 @@
-import { Pause, Play, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
+import { IconAction } from './IconAction'
 
 export const RUBY_HOWTO_LABEL = '사용법: 본문의 가나를 누르면 루비로 올라가고, 루비를 누르면 다시 본문으로 내려옵니다.'
 export const RUBY_HOWTO_ROUNDS = 3
 
 type State = 'playing' | 'paused' | 'ended'
 // 외부 제약: WCAG 2.2.2는 5초 넘게 움직이는 콘텐츠에 멈춤 수단을 요구한다.
-const CONTROL: Record<State, { label: string; icon: typeof Play }> = {
-  playing: { label: '사용법 애니메이션 일시정지', icon: Pause },
-  paused: { label: '사용법 애니메이션 재생', icon: Play },
-  ended: { label: '사용법 애니메이션 다시 보기', icon: RotateCcw }
+const CONTROL: Record<State, { label: string; icon: 'pause' | 'play' | 'reset' }> = {
+  playing: { label: '사용법 애니메이션 일시정지', icon: 'pause' },
+  paused: { label: '사용법 애니메이션 재생', icon: 'play' },
+  ended: { label: '사용법 애니메이션 다시 보기', icon: 'reset' }
 }
 
 // 외부 제약: Tailwind는 소스에 통째로 적힌 클래스 이름만 찾는다.
@@ -24,8 +24,6 @@ export function RubyHowTo() {
   const [round, setRound] = useState(0)
   // 외부 제약: CSS 애니메이션은 display:none을 거쳐 다시 보이면 처음부터 다시 돈다.
   const motion = (part: keyof typeof MOTION) => state === 'ended' ? undefined : state === 'paused' ? `${MOTION[part]} [animation-play-state:paused]` : MOTION[part]
-  const control = CONTROL[state]
-  const Icon = control.icon
   return <div className="relative shrink-0">
     <svg key={round} role="img" aria-label={RUBY_HOWTO_LABEL} viewBox="0 0 200 96" width={200} height={96} className="rounded-lg bg-slate-50">
       <text x={40} y={80} fontSize={36} className="fill-slate-900">星</text>
@@ -41,9 +39,8 @@ export function RubyHowTo() {
         <path d="M0 0 L0 17 L4.5 13 L7.5 20 L10 19 L7 12 L13 12 Z" className="fill-white stroke-slate-900" strokeWidth={1.2} strokeLinejoin="round" />
       </g>
     </svg>
-    <button type="button" aria-label={control.label} title={control.label} className="absolute right-1 bottom-1 inline-flex size-6 items-center justify-center rounded-full bg-white/80 text-slate-600 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] motion-reduce:hidden"
-      onClick={() => { if (state === 'ended') { setRound((value) => value + 1); setState('playing') } else setState(state === 'playing' ? 'paused' : 'playing') }}>
-      <Icon size={14} aria-hidden="true" />
-    </button>
+    <span className="absolute right-1 bottom-1 inline-flex rounded-control-mini bg-white/80 motion-reduce:hidden">
+      <IconAction {...CONTROL[state]} dense onClick={() => { if (state === 'ended') { setRound((value) => value + 1); setState('playing') } else setState(state === 'playing' ? 'paused' : 'playing') }} />
+    </span>
   </div>
 }

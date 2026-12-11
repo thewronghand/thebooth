@@ -248,6 +248,9 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     parseLyrics: (text: string, language: string, ruby = false, format: LyricsFormat = 'auto') => request<ParsedLyrics>('/lyrics/parse', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, language, ruby, format })
     }),
+    readLyricsFile: (path: string) => request<{ text: string }>('/lyrics/read', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path })
+    }),
     getLyricsEditor: (id: string) => request<LyricsEditorState>(`/songs/${encodeURIComponent(id)}/lyrics/editor`),
     saveLyricsEditor: (id: string, body: LyricsEditorState) => request<Song>(`/songs/${encodeURIComponent(id)}/lyrics/editor`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)

@@ -33,6 +33,69 @@ void app.whenReady().then(async () => {
   const stability = await window.webContents.executeJavaScript('window.editorStability()')
   window.setContentSize(1100, 760)
   const wide = await window.webContents.executeJavaScript('window.editorWide()')
+  const page = (code) => window.webContents.executeJavaScript(code)
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const send = (type, point, buttons = 0) => window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 })
+  const key = async (name, code, modifiers = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code, modifiers }) }
+  const away = { x: 600, y: 200 }
+  window.webContents.debugger.attach('1.3')
+  await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+  const titleState = async (wait) => { await pause(wait); return page('window.editorTitleState()') }
+  async function startTitleEdit() {
+    const { point } = await titleState(0)
+    await send('mouseMoved', point); await send('mousePressed', point, 1); await send('mouseReleased', point); await send('mouseMoved', away)
+    return titleState(100)
+  }
+  const title = { edited: await startTitleEdit() }
+  await window.webContents.debugger.sendCommand('Input.insertText', { text: ' 새 이름' })
+  await key('Enter', 13)
+  title.saved = await titleState(300)
+  await send('mouseMoved', title.saved.point)
+  title.hovered = await titleState(300)
+  await send('mouseMoved', away)
+  await startTitleEdit()
+  await key('Escape', 27)
+  title.cancelled = await titleState(300)
+  await key('Tab', 9, 8)
+  title.left = await titleState(300)
+  await key('Tab', 9)
+  title.tabbed = await titleState(300)
+  const clickAway = async () => { await send('mousePressed', away, 1); await send('mouseReleased', away) }
+  await startTitleEdit()
+  await window.webContents.debugger.sendCommand('Input.insertText', { text: ' 벗어남' })
+  await clickAway()
+  title.blurred = await titleState(300)
+  await page('window.editorFailTitle(true)')
+  await startTitleEdit()
+  await window.webContents.debugger.sendCommand('Input.insertText', { text: ' 실패' })
+  await clickAway()
+  title.failed = await titleState(300)
+  await page('window.editorFailTitle(false)')
+  await send('mousePressed', title.failed.point, 1); await send('mouseReleased', title.failed.point); await send('mouseMoved', away)
+  await key('Escape', 27)
+  title.abandoned = await titleState(300)
+  await page('document.activeElement.blur(); window.editorRestoreTitle()')
+  const separators = {}
+  for (const label of ['인스펙터 폭 조절', '타임라인 높이 조절']) {
+    const read = async (wait) => { await pause(wait); return page(`window.editorSeparator('${label}')`) }
+    const { point } = await read(0)
+    await send('mouseMoved', point)
+    const hovered = await read(700)
+    await send('mousePressed', point, 1)
+    const pressed = await read(700)
+    await send('mouseReleased', point); await send('mouseMoved', away)
+    separators[label] = { hovered, pressed }
+  }
+  const truncated = []
+  for (const width of [240, 1000]) {
+    const box = await page(`window.editorTruncated(${width})`)
+    await send('mouseMoved', box.point)
+    await pause(300)
+    truncated.push({ ...box, tooltip: await page('window.editorTooltipBox()') })
+    await send('mouseMoved', { x: 5, y: 5 })
+    await pause(100)
+  }
+  await page('window.editorTruncatedDone()')
   window.setContentSize(1600, 1100)
   const large = await window.webContents.executeJavaScript('window.editorLarge()')
   window.setContentSize(720, 520)
@@ -45,9 +108,7 @@ void app.whenReady().then(async () => {
   window.setContentSize(720, 488)
   const narrowLayout = await window.webContents.executeJavaScript('window.editorNarrowStart()')
 
-  window.webContents.debugger.attach('1.3')
   const state = () => window.webContents.executeJavaScript('window.editorPointerState()')
-  const send = (type, point, buttons = 0) => window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type, ...point, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 })
   await send('mouseMoved', narrowLayout.point)
   const lockTooltip = await window.webContents.executeJavaScript('window.editorTooltip()')
   async function drag(kind, delta) {
@@ -62,13 +123,18 @@ void app.whenReady().then(async () => {
     return { down, moved, up: await state() }
   }
   const jitter = await drag('body', 2)
-  await window.webContents.executeJavaScript('window.editorCloseDrawer()')
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  const block = await window.webContents.executeJavaScript(`window.editorPointerTarget('body')`)
+  await send('mouseMoved', { x: block.x, y: 5 }); await send('mouseMoved', block)
+  await pause(800)
+  const drawerEscape = { tooltip: await page('window.editorTooltipBox()'), before: (await state()).drawer }
+  await key('Escape', 27)
+  await pause(50)
+  drawerEscape.after = (await state()).drawer
   const body = await drag('body', 18)
   const start = await drag('start', 8)
   const end = await drag('end', 8)
   window.webContents.debugger.detach()
   const narrow = await window.webContents.executeJavaScript('window.editorNarrowFinish()')
-  console.log(JSON.stringify({ stability, flips, mixerGrow, threshold: high, wide, large, compact, heights, narrowLayout, lockTooltip, jitter, body, start, end, narrow }))
+  console.log(JSON.stringify({ title, separators, truncated, stability, flips, mixerGrow, threshold: high, wide, large, compact, heights, narrowLayout, lockTooltip, jitter, drawerEscape, body, start, end, narrow }))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

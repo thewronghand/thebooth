@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HookHarness, type Element } from './hookHarness'
+import { Tooltip } from '@thewrong/ui'
+import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
 import { PanelSeparator } from '@/features/editor/PanelSeparator'
@@ -11,7 +12,8 @@ const onCommit = vi.fn()
 const onReset = vi.fn()
 const body = { style: { cursor: '', userSelect: '' } }
 
-function root(): Element { return harness!.tree as Element }
+function root(): Element { return findElement(harness!.tree, (item) => item.props.role === 'separator')! }
+function tip(): Element { return findElement(harness!.tree, (item) => item.type === Tooltip)! }
 function fire(name: string, value?: object): void { (root().props[name] as (value?: object) => void)(value) }
 const target = { setPointerCapture: vi.fn() }
 const pointer = (x: number, y: number) => ({ pointerId: 4, button: 0, clientX: x, clientY: y, currentTarget: target, preventDefault: vi.fn() })
@@ -101,6 +103,19 @@ describe('패널 경계', () => {
     fire('onKeyDown', key('ArrowLeft')); fire('onKeyDown', key('ArrowLeft', true))
     expect(onCommit).not.toHaveBeenCalled()
     fire('onKeyDown', key('ArrowRight')); expect(onCommit).toHaveBeenCalledExactlyOnceWith(544)
+  })
+  it('조작 안내는 경계 옆 툴팁으로 알리고, 누르고 있는 동안에는 감춘다', async () => {
+    await mount()
+    const guide = '끌어서 크기 조절 · 두 번 눌러 기본값'
+    expect(tip().props).toMatchObject({ content: guide, position: 'left', delayMs: 500 })
+    for (const finish of ['onPointerUp', 'onPointerCancel', 'onLostPointerCapture']) {
+      fire('onPointerDown', pointer(500, 0)); await harness!.flush()
+      expect(tip().props.content).toBeNull()
+      fire(finish, pointer(500, 0)); await harness!.flush()
+      expect(tip().props.content).toBe(guide)
+    }
+    harness!.unmount(); orientation = 'horizontal'; await mount(300)
+    expect(tip().props).toMatchObject({ content: guide, position: 'top' })
   })
   it('두 번 누르면 기본값으로 되돌린다', async () => {
     await mount()

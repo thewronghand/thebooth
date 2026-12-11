@@ -1,4 +1,6 @@
-import { Select } from '@thewrong/ui'
+import { Button, Collapsible, Select } from '@thewrong/ui'
+import type { ReactElement, ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeState } from '@shared/ipc'
 import { findElement, HookHarness } from './hookHarness'
@@ -28,6 +30,24 @@ const select = () => findElement(harness!.tree, (item) => item.type === Select)
 const button = (label: string) => findElement(harness!.tree, (item) => item.type === IconAction && item.props.label === label)
 async function pick(value: string): Promise<void> { ;(select()!.props.onChange as (value: string) => void)(value); await harness!.flush() }
 async function press(label: string): Promise<void> { ;(button(label)!.props.onClick as () => void)(); await harness!.flush() }
+
+it('실행 기록은 접어 두었다가 [자세히]로 펼치고, 펼침 상태를 알린다', async () => {
+  await mount({ status: 'failed', message: '실패', logs: ['첫 줄', '둘째 줄'] })
+  const logs = findElement(harness!.tree, (item) => Array.isArray(item.props.logs))!
+  const section = new HookHarness(() => (logs.type as (props: Record<string, unknown>) => ReactNode)(logs.props))
+  try {
+    await section.flush()
+    const toggle = () => findElement(section.tree, (item) => item.type === Button && item.props.children === '자세히')!
+    for (const open of [false, true, false]) {
+      expect(toggle().props['aria-expanded']).toBe(open)
+      const details = findElement(section.tree, (item) => item.type === Collapsible)!
+      expect(details.props).toMatchObject({ open, unmountWhenClosed: true })
+      const markup = renderToStaticMarkup(details as unknown as ReactElement)
+      if (open) expect(markup).toContain('첫 줄\n둘째 줄'); else expect(markup).toBe('')
+      ;(toggle().props.onClick as () => void)(); await section.flush()
+    }
+  } finally { section.unmount() }
+})
 
 describe('실행 환경 구성 실패·취소 뒤 다시 고르기', () => {
   it('실패하면 실행 환경을 다른 것으로 골라 다시 시도할 수 있다', async () => {

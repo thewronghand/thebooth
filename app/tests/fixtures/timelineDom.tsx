@@ -60,6 +60,13 @@ Object.assign(window, {
     const left = columns.reduce((least, column) => Math.min(least, column), width), right = columns.reduce((most, column) => Math.max(most, column), -1) + 1
     return { bar: [box.left + left / width * box.width, box.left + right / width * box.width], syllable: [syllable.left, syllable.right] }
   },
+  timelineTooltip: () => document.querySelector('[role="tooltip"]')?.textContent ?? null,
+  timelineFocusRing: (number: number) => {
+    const button = buttons()[number - 1]; button.focus()
+    const block = button.closest('div')!.getBoundingClientRect(), inner = button.getBoundingClientRect()
+    const spread = (element: Element) => Math.max(0, ...[...getComputedStyle(element).boxShadow.matchAll(/ 0px 0px 0px (\d+)px/g)].map((match) => Number(match[1])))
+    return { visible: button.matches(':focus-visible'), selected: spread(button.closest('div')!), focused: spread(button) - (inner.top - block.top) }
+  },
   timelineSyllableTools: () => {
     const row = document.querySelector('[aria-label="선택 블록 글자 경계"]')!.getBoundingClientRect()
     const tools = document.querySelector('[aria-label="음절 줄 도구"]')!
@@ -76,9 +83,9 @@ Object.assign(window, {
       snapLine: document.querySelector('[data-snap-line]') !== null,
       marquee: document.querySelector('[data-marquee]') !== null,
       blocks: buttons().map((button) => {
-        const box = button.parentElement!.getBoundingClientRect(); const inner = button.getBoundingClientRect()
+        const block = button.closest('div')!; const box = block.getBoundingClientRect(); const inner = button.getBoundingClientRect()
         const match = /(\d+):(\d+\.\d+)부터 (\d+):(\d+\.\d+)까지/.exec(button.getAttribute('aria-label') ?? '')!
-        return { start: Number(match[1]) * 60 + Number(match[2]), end: Number(match[3]) * 60 + Number(match[4]), grouped: button.parentElement!.dataset.grouped === 'true', x: box.left, y: box.top, width: box.width, height: box.height, filled: inner.top - box.top <= 1 && box.bottom - inner.bottom <= 1 && inner.bottom <= box.bottom }
+        return { start: Number(match[1]) * 60 + Number(match[2]), end: Number(match[3]) * 60 + Number(match[4]), grouped: block.dataset.grouped === 'true', x: box.left, y: box.top, width: box.width, height: box.height, filled: inner.top - box.top <= 1 && box.bottom - inner.bottom <= 1 && inner.bottom <= box.bottom && Math.abs(inner.left - box.left - 1) < 0.1 && Math.abs(box.right - inner.right - 1) < 0.1 }
       })
     }
   }

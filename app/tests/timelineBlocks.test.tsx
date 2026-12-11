@@ -52,8 +52,8 @@ const elsewhere = {}
 const track = () => labelled('상세 타임라인')
 const onTrack = (x: number, y: number, extra: object = {}) => { const self = { setPointerCapture: vi.fn() }; return pointer(11 + x, 21 + y, { currentTarget: self, target: self, button: 0, ...extra }) }
 const marqueeStyle = () => findElement(harness.tree, (item) => 'data-marquee' in item.props)?.props.style
-const count = () => findElement(harness.tree, (item) => item.props.role === 'status' && String(item.props.title).endsWith('선택됨'))?.props.title
-const escape = () => { const stopPropagation = vi.fn(); fire(labelled('타임라인'), 'onKeyDown', { key: 'Escape', stopPropagation }); return stopPropagation }
+const count = () => findElement(harness.tree, (item) => item.props.role === 'status' && String(item.props.text).endsWith('선택됨'))?.props.text
+const escape = () => { const stopPropagation = vi.fn(); fire(labelled('타임라인'), 'onKeyDownCapture', { key: 'Escape', stopPropagation }); return stopPropagation }
 async function marquee(from: [number, number], to: [number, number], extra: object = {}): Promise<void> {
   fire(track(), 'onPointerDown', onTrack(...from, extra)); await harness.flush()
   fire(track(), 'onPointerMove', onTrack(...to, extra)); await harness.flush()

@@ -24,7 +24,7 @@ async function mount(): Promise<void> {
 }
 async function update(): Promise<void> { harness!.rerender(); await harness!.flush() }
 const canvas = () => findElement(harness!.tree, (item) => item.type === NoteCanvas)
-const failure = () => findElement(harness!.tree, (item) => item.props.role === 'status' && item.props.children === FAILED)
+const failure = () => findElement(harness!.tree, (item) => item.props.role === 'status' && item.props.text === FAILED)
 
 beforeEach(() => {
   songId = 'one'; busy = false; selected = 0

@@ -349,6 +349,7 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 | `PATCH /songs/{id}` | 제목·만들기 설정·화면 설정 부분 변경 |
 | `PUT /songs/{id}/lyrics`, `DELETE /songs/{id}/lyrics` | 가사·선택 보조 파일 설정 또는 삭제 |
 | `POST /lyrics/parse` | 붙여넣은 가사의 형식과 루비 경계 미리보기 |
+| `POST /lyrics/read` | 가사 텍스트 파일(UTF-8)의 글자 읽기 |
 | `GET /songs/{id}/lyrics/editor`, `PUT /songs/{id}/lyrics/editor` | 가사 에디터 상태 조회·저장 |
 | `GET /songs/{id}/timing`, `PUT /songs/{id}/timing` | 타이밍 조회와 여러 블록 일괄 저장·되돌리기 |
 | `GET /songs/{id}/notes` | 보컬 음표(`[시작, 끝, MIDI 번호]` 목록) 조회 |
@@ -399,6 +400,8 @@ ffmpeg로 첫 소리 트랙을 44.1kHz 스테레오 부동소수점 WAV `source-
 받으며 보조 파일은 생략할 수 있다. 만들기 중에는 설정과 가사를 변경할 수 없고, 같은 곡의 대기·실행 중
 작업이 있으면 새 작업과 곡 삭제를 거부한다.
 
+가사 파일 읽기 `POST /lyrics/read`는 `{"path":"/절대/가사.txt"}`를 받아 BOM을 뺀 `{"text":"..."}`를
+돌려주고, UTF-8이 아니거나 읽을 수 없는 파일은 400으로 거부한다.
 가사 미리보기 `POST /lyrics/parse`는 `{"text":"...","language":"ja","ruby":false,"format":"auto"}`를
 받고, 가사 에디터 저장 `PUT /songs/{id}/lyrics/editor`는 같은 항목에 블록별
 `"blocks":[{"ruby":[...]}]`를 더해 받는다. `format`은 `auto`(기본 자동 판별),

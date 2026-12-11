@@ -217,7 +217,7 @@ def _groups(numbered: list[tuple[int, str]], extras: list[list[str]]) -> list[tu
     raise _mismatch(unit + 1, number)
 
 
-def _read_text(path: Path, role: str) -> str:
+def read_text(path: Path, role: str) -> str:
     try:
         return path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError:
@@ -236,7 +236,7 @@ def clean_extra_line(line: str) -> tuple[str, int, int]:
 def _extra_units(path: Path) -> list[list[str]]:
     units: list[list[str]] = []
     current: list[str] = []
-    for line in _read_text(path, "보조 파일").splitlines():
+    for line in read_text(path, "보조 파일").splitlines():
         cleaned, _, _ = clean_extra_line(line)
         if cleaned:
             current.append(cleaned)
@@ -261,7 +261,7 @@ def load(path: Path, extra_path: Path | None = None) -> tuple[list[str], list[Ly
     """가사 줄과 화면 단위 목록을 돌려준다. 공백 줄은 무시하되 파일 줄 번호를 보존한다."""
     numbered = [
         (i, line.strip())
-        for i, line in enumerate(_read_text(path, "가사 파일").splitlines(), 1)
+        for i, line in enumerate(read_text(path, "가사 파일").splitlines(), 1)
         if line.strip()
     ]
     if not numbered:

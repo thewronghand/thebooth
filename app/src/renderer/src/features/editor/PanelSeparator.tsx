@@ -1,4 +1,5 @@
-import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { Tooltip } from '@thewrong/ui'
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { nextFrame } from '@/lib/scheduler'
@@ -28,12 +29,13 @@ const DRAG_THRESHOLD_PX = 3
 
 export function PanelSeparator({ orientation, label, value, min, max, className = '', style, onPreview, onCommit, onReset }: Props) {
   const drag = useRef<Drag | null>(null)
+  const [dragging, setDragging] = useState(false)
   const frame = useRef<(() => void) | null>(null)
   const handlers = useLatestRef({ onPreview, onCommit })
   const vertical = orientation === 'vertical'
   const shown = clamp(value, min, max)
 
-  function setBodyDragging(on: boolean): void { setDocumentDragging(on ? (vertical ? 'col-resize' : 'row-resize') : null) }
+  function showDragging(on: boolean): void { setDragging(on); setDocumentDragging(on ? (vertical ? 'col-resize' : 'row-resize') : null) }
   function cancelFrame(): void {
     frame.current?.(); frame.current = null
   }
@@ -49,7 +51,7 @@ export function PanelSeparator({ orientation, label, value, min, max, className 
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
     drag.current = { pointer: event.pointerId, start: vertical ? event.clientX : event.clientY, value: shown, latest: shown, moved: false }
-    setBodyDragging(true)
+    showDragging(true)
   }
   function move(event: PointerEvent<HTMLDivElement>): void {
     const state = drag.current
@@ -66,7 +68,7 @@ export function PanelSeparator({ orientation, label, value, min, max, className 
     const state = drag.current
     if (!state || state.pointer !== event.pointerId) return
     drag.current = null
-    cancelFrame(); setBodyDragging(false)
+    cancelFrame(); showDragging(false)
     handlers.current.onPreview(null)
     if (state.moved && state.latest !== state.value) handlers.current.onCommit(state.latest)
   }
@@ -80,25 +82,27 @@ export function PanelSeparator({ orientation, label, value, min, max, className 
     if (next !== shown) onCommit(next)
   }
 
-  return <div
-    role="separator"
-    tabIndex={0}
-    aria-orientation={orientation}
-    aria-label={label}
-    aria-valuenow={Math.round(shown)}
-    aria-valuemin={Math.round(min)}
-    aria-valuemax={Math.round(Math.max(min, max))}
-    title="끌어서 크기 조절 · 두 번 눌러 기본값"
-    className={`group absolute z-20 touch-none select-none outline-none ${vertical ? 'w-2 cursor-col-resize' : 'h-2 cursor-row-resize'} ${className}`}
-    style={style}
-    onPointerDown={down}
-    onPointerMove={move}
-    onPointerUp={end}
-    onPointerCancel={end}
-    onLostPointerCapture={end}
-    onDoubleClick={() => { if (!drag.current) onReset() }}
-    onKeyDown={key}
-  >
-    <div className={`pointer-events-none absolute bg-brand-500 opacity-0 transition-opacity group-hover:opacity-60 group-focus-visible:opacity-100 ${vertical ? 'inset-y-0 left-1/2 w-0.5 -translate-x-1/2' : 'inset-x-0 top-1/2 h-0.5 -translate-y-1/2'}`} />
+  return <div className={`absolute z-20 grid ${vertical ? 'w-2' : 'h-2'} ${className}`} style={style}>
+    <Tooltip content={dragging ? null : '끌어서 크기 조절 · 두 번 눌러 기본값'} position={vertical ? 'left' : 'top'} delayMs={500}>
+      <div
+        role="separator"
+        tabIndex={0}
+        aria-orientation={orientation}
+        aria-label={label}
+        aria-valuenow={Math.round(shown)}
+        aria-valuemin={Math.round(min)}
+        aria-valuemax={Math.round(Math.max(min, max))}
+        className={`group relative flex-1 touch-none select-none outline-none ${vertical ? 'cursor-col-resize' : 'cursor-row-resize'}`}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onLostPointerCapture={end}
+        onDoubleClick={() => { if (!drag.current) onReset() }}
+        onKeyDown={key}
+      >
+        <div className={`pointer-events-none absolute bg-brand-500 opacity-0 transition-opacity group-hover:opacity-60 group-focus-visible:opacity-100 ${vertical ? 'inset-y-0 left-1/2 w-0.5 -translate-x-1/2' : 'inset-x-0 top-1/2 h-0.5 -translate-y-1/2'}`} />
+      </div>
+    </Tooltip>
   </div>
 }

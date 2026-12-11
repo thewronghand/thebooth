@@ -81,7 +81,19 @@ describe.skipIf(!electronWindowAvailable)('실제 화면의 정렬과 텍스트 
       expect(payload).not.toHaveProperty('error')
       expect(payload).toHaveProperty('result')
       if (typeof payload !== 'object' || payload === null || !('result' in payload)) throw new Error('테스트 결과가 없습니다.')
-      const result = payload.result as { opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; dropdownEscape: boolean; afterEscape: boolean; afterBackdrop: boolean; footerClose: boolean; keptLyrics: boolean; typingLayout: Array<{ section: number; preview: number; blocks: number; empty: boolean }>; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; emptyStatus: { height: number; margin: string; live: boolean }; install: { title: string | null; shortcut: string | null; width: number; pulled: string[]; listOpen: boolean; selected: string | null }; floatingLabel: { text: string | null; clip: number; above: number; height: number }; tasteBreak: { events: Array<{ name: string; paused: boolean; error: number | null }>; warned: boolean }; strictJobs: { opened: Record<string, number>; live: Array<Record<string, number>>; statuses: string[] } }
+      const result = payload.result as { rowFill: Array<{ row: number[]; button: number[]; titleWidth: number; folderClipped: boolean; dateRight: number }>; guideLevels: { negative: string[][]; outside: string[][]; cleared: string[]; restored: string[] }; howToControl: { width: number; height: number }; opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; dropdownEscape: boolean; afterEscape: boolean; afterBackdrop: boolean; footerClose: boolean; keptLyrics: boolean; typingLayout: Array<{ section: number; preview: number; blocks: number; empty: boolean }>; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; emptyStatus: { height: number; margin: string; live: boolean }; install: { title: string | null; shortcut: string | null; width: number; pulled: string[]; listOpen: boolean; selected: string | null }; floatingLabel: { text: string | null; clip: number; above: number; height: number }; tasteBreak: { events: Array<{ name: string; paused: boolean; error: number | null }>; warned: boolean }; strictJobs: { opened: Record<string, number>; live: Array<Record<string, number>>; statuses: string[] } }
+      for (const fill of result.rowFill) {
+        for (const gap of [...fill.row, ...fill.button]) expect(Math.abs(gap)).toBeLessThanOrEqual(0.5)
+        expect(fill.titleWidth).toBeGreaterThan(40)
+        expect(fill.dateRight).toBe(56)
+      }
+      expect(result.rowFill[0].folderClipped).toBe(true)
+      expect(result.guideLevels.negative).toEqual([['-', '-6'], ['-0', '0'], ['-0.', '0'], ['-0.5', '-0.5'], ['-12.5', '-12.5']])
+      expect(result.guideLevels.outside).toEqual(Array.from({ length: 6 }, () => ['-12.5', '-12.5']))
+      expect(result.guideLevels.cleared).toEqual(['', '-12.5'])
+      expect(result.guideLevels.restored).toEqual(['-12.5', '-12.5'])
+      // 외부 제약: WCAG 2.5.8은 조작 대상 최소 24×24px를 요구한다.
+      expect(Math.min(result.howToControl.width, result.howToControl.height)).toBeGreaterThanOrEqual(24)
       expect(result.opacity).toEqual(['1', '0.5'])
       expect(result.removeOpacity).toEqual(['1', '1'])
       expect(result.overflow).toBeLessThanOrEqual(1)
