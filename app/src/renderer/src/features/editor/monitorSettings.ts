@@ -5,7 +5,7 @@ export interface MonitorSettings {
   resolution: ExportSettings['resolution']
   box: boolean
   boxOpacity: number
-  boxTone?: BoxTone
+  boxTone: BoxTone
   ruby?: boolean
   titleCard?: { seconds: number } | null
   countdown?: { min_gap: number } | null

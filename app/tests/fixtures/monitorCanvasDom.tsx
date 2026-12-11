@@ -10,7 +10,7 @@ const fontCache = new SubtitleFontCache()
 const makeApi = () => ({ getFonts: async () => ({ default_font: 'test', fonts: [] }), previewSubtitles: async () => ({ ass: 'synthetic', overflow: 0 }), previewVideoUrl: () => '', previewBackgroundUrl: () => '' }) as unknown as Api
 const api1 = makeApi(); const api2 = makeApi()
 const song = { id: 'synthetic', has_lyrics: true, source: { video: false }, status: { alignment: 'ready' }, preview_video: null } as unknown as Song
-const settings = { background: 'solid' as const, resolution: '1280x720' as const, box: false, boxOpacity: 60 }
+const settings = { background: 'solid' as const, resolution: '1280x720' as const, box: false, boxOpacity: 60, boxTone: 'dark' as const }
 const rootNode = document.querySelector('#root')
 if (!rootNode) throw new Error('test root missing')
 const root = createRoot(rootNode)

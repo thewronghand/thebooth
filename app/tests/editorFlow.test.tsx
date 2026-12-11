@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { Modal, Tabs, Tooltip } from '@thewrong/ui'
+import { Checkbox, Input, Modal, Select, Tabs, Tooltip } from '@thewrong/ui'
 import { ApiError, type Api, type Song, type TimingBlock, type TimingProblem } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -53,6 +53,7 @@ function element(tree: ReactNode, predicate: (item: Element) => boolean): Elemen
   if (!result) throw new Error('요소가 없습니다.')
   return result
 }
+const isInput = (item: Element): boolean => item.type === 'input' || item.type === Input
 function button(tree: ReactNode, label: string): Element { return element(tree, (item) => (item.props.children === label || (item.type === IconAction && item.props.label === label)) && typeof item.props.onClick === 'function') }
 function click(item: Element): void { (item.props.onClick as () => void)() }
 function renderChild(parentTree: ReactNode, component: typeof Timeline): ReactNode {
@@ -662,13 +663,13 @@ describe('편집기 흐름', () => {
       try {
         await harness.flush()
         expect(onInputDraft).not.toHaveBeenCalled()
-        const original = element(harness.tree, (entry) => entry.type === 'input').props.value as string
-        ;(element(harness.tree, (entry) => entry.type === 'input').props.onChange as (event: object) => void)({ target: { value: '7' } })
+        const original = element(harness.tree, isInput).props.value as string
+        ;(element(harness.tree, isInput).props.onChange as (event: object) => void)({ target: { value: '7' } })
         expect(onInputDraft).toHaveBeenLastCalledWith(editKey, '7')
         await harness.flush()
-        ;(element(harness.tree, (entry) => entry.type === 'input').props.onChange as (event: object) => void)({ target: { value: original } }); await harness.flush()
+        ;(element(harness.tree, isInput).props.onChange as (event: object) => void)({ target: { value: original } }); await harness.flush()
         expect(onInputDraft).toHaveBeenLastCalledWith(editKey, original)
-        ;(element(harness.tree, (entry) => entry.type === 'input').props.onChange as (event: object) => void)({ target: { value: '7' } }); await harness.flush()
+        ;(element(harness.tree, isInput).props.onChange as (event: object) => void)({ target: { value: '7' } }); await harness.flush()
         expect(onInputDraft).toHaveBeenLastCalledWith(editKey, '7')
       } finally { harness.unmount() }
       expect(onInputDraft).toHaveBeenLastCalledWith(editKey, null)
@@ -696,7 +697,7 @@ describe('편집기 흐름', () => {
     const input = new HookHarness(() => (getInput().type as (props: Record<string, unknown>) => ReactNode)(getInput().props))
     try {
       await input.flush()
-      const field = () => element(input.tree, (entry) => entry.type === 'input')
+      const field = () => element(input.tree, isInput)
       ;(field().props.onChange as (event: object) => void)({ target: { value: 'abc' } }); await input.flush(); await sync()
       expect(guards.unsaved()).toBe(true)
       focusInput(() => (field().props.onBlur as () => void)())
@@ -716,7 +717,7 @@ describe('편집기 흐름', () => {
     const input = new HookHarness(() => (getInput().type as (props: Record<string, unknown>) => ReactNode)(props))
     try {
       await input.flush()
-      const field = () => element(input.tree, (entry) => entry.type === 'input')
+      const field = () => element(input.tree, isInput)
       ;(field().props.onChange as (event: object) => void)({ target: { value: '10' } }); await input.flush()
       ;(field().props.onBlur as () => void)(); await input.flush()
       await expect(guards.confirm()).resolves.toEqual({ blocked: expect.stringContaining('잘못 입력했거나 반영하지 못한 시각·초 값이 있어요.') })
@@ -730,7 +731,7 @@ describe('편집기 흐름', () => {
     const input = new HookHarness(() => (getInput().type as (props: Record<string, unknown>) => ReactNode)(getInput().props))
     try {
       await input.flush()
-      const field = () => element(input.tree, (entry) => entry.type === 'input')
+      const field = () => element(input.tree, isInput)
       ;(field().props.onChange as (event: object) => void)({ target: { value: '1.2' } }); await input.flush(); await sync()
       focusInput(() => (field().props.onBlur as () => void)())
       const leaving = guards.confirm(); await sync(); await sync(); await sync()
@@ -888,6 +889,22 @@ describe('편집기 흐름', () => {
     fire('keydown', { key: 'Escape', shiftKey: false, target: null, preventDefault: () => {} }); await sync()
     expect(expanded()).toBe(false)
   })
+  it('서랍 안 셀렉트의 목록이 열려 있으면 Esc와 Tab은 목록만 쓴다', async () => {
+    const fire = captureWindow()
+    narrow = true; await mount()
+    click(button(parent!.tree, '설정')); await sync()
+    const preventDefault = vi.fn()
+    const expanded = () => button(parent!.tree, '설정').props['aria-expanded']
+    const option = { closest: (selector: string) => selector === '[role="listbox"]' ? {} : null }
+    for (const key of ['Tab', 'Escape']) { fire('keydown', { key, shiftKey: false, target: option, preventDefault }); await sync() }
+    expect(preventDefault).not.toHaveBeenCalled(); expect(expanded()).toBe(true)
+    fire('keydown', { key: 'Escape', shiftKey: false, target: { closest: () => null }, preventDefault }); await sync()
+    expect(expanded()).toBe(false)
+    click(button(parent!.tree, '설정')); await sync()
+    const documentTarget = {}
+    fire('keydown', { key: 'Escape', shiftKey: false, target: documentTarget, preventDefault }); await sync()
+    expect(expanded()).toBe(false)
+  })
   it('편집기가 숨으면 키 전환 창도 숨는다', async () => {
     await mount()
     const mixer = () => element(parent!.tree, (item) => item.type === Mixer).props
@@ -1029,9 +1046,9 @@ describe('편집기 흐름', () => {
     try {
       await input.flush()
       const enter = async (value: string) => {
-        ;(element(input.tree, (entry) => entry.type === 'input').props.onChange as (event: object) => void)({ target: { value } })
+        ;(element(input.tree, isInput).props.onChange as (event: object) => void)({ target: { value } })
         await input.flush()
-        ;(element(input.tree, (entry) => entry.type === 'input').props.onBlur as () => void)()
+        ;(element(input.tree, isInput).props.onBlur as () => void)()
         await input.flush()
       }
       await enter('abc')
@@ -1073,7 +1090,7 @@ describe('편집기 상단과 화면 설정', () => {
     api = { ...api, updateSong } as unknown as Api
     await mount()
     const resolution = element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
-    ;(resolution.props.onChange as (event: object) => void)({ target: { value: '1920x1080' } }); await parent!.flush(); await parent!.flush()
+    ;(resolution.props.onChange as (value: string) => void)('1920x1080'); await parent!.flush(); await parent!.flush()
     expect(updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { resolution: '1920x1080' } })
     expect(findElement(parent!.tree, (item) => item.props.children === '화면 설정을 저장하지 못했습니다.')).toBeDefined()
   })
@@ -1104,7 +1121,7 @@ describe('편집기 상단과 화면 설정', () => {
       ['카운트다운', { countdown: { min_gap: 5 } }],
       ['음정 막대', { pitch_bars: true }]
     ] as const) {
-      const checkbox = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === label)
+      const checkbox = element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === label)
       ;(checkbox.props.onChange as (event: object) => void)({ target: { checked: true } }); await parent!.flush(); await parent!.flush()
       expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: expected })
     }
@@ -1119,7 +1136,7 @@ describe('편집기 상단과 화면 설정', () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, has_ruby: false, export_defaults: { ruby: true } })
-    const checkbox = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '루비 표시')
+    const checkbox = element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === '루비 표시')
     expect(checkbox.props.disabled).toBe(true)
     expect(checkbox.props.checked).toBe(false)
     expect(updateSong).not.toHaveBeenCalled()
@@ -1131,7 +1148,7 @@ describe('편집기 상단과 화면 설정', () => {
     ['찾은 음표가 0개면', { note_count: 0 }, '이 곡에 음표가 없습니다.']
   ] as const)('%s 음정 막대를 잠그고 이유를 키보드로도 볼 수 있다', async (_name, patch, reason) => {
     await mount({ ...song, ...patch, export_defaults: { pitch_bars: true } })
-    const checkbox = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '음정 막대')
+    const checkbox = element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === '음정 막대')
     expect(checkbox.props.disabled).toBe(true)
     expect(checkbox.props.checked).toBe(false)
     const label = element(parent!.tree, (item) => item.type === 'label' && item.props['aria-describedby'] === 'pitch-bars-lock')
@@ -1142,13 +1159,28 @@ describe('편집기 상단과 화면 설정', () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, export_defaults: { box: true } })
-    const tone = () => element(parent!.tree, (item) => item.type === 'select' && item.props['aria-label'] === '박스 색')
+    const tone = () => element(parent!.tree, (item) => item.type === Select && item.props.label === '박스 색')
     expect(tone().props.value).toBe('dark')
     for (const value of ['light', 'auto', 'dark']) {
-      ;(tone().props.onChange as (event: object) => void)({ target: { value } }); await parent!.flush(); await parent!.flush()
+      ;(tone().props.onChange as (value: string) => void)(value); await parent!.flush(); await parent!.flush()
       expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { box_tone: value } })
       expect(tone().props.value).toBe(value)
     }
+  })
+  it.each(['해상도', '배경', '박스 색'])('%s에서 지금 값을 다시 고르면 저장하지 않는다', async (label) => {
+    const updateSong = vi.fn().mockResolvedValue(song)
+    api = { ...api, updateSong } as unknown as Api
+    await mount({ ...song, export_defaults: { box: true } })
+    const select = element(parent!.tree, (item) => item.type === Select && item.props.label === label)
+    ;(select.props.onChange as (value: unknown) => void)(select.props.value); await parent!.flush()
+    expect(updateSong).not.toHaveBeenCalled()
+  })
+  it('배경은 곡에 있는 것만 고를 수 있다', async () => {
+    const labels = () => (element(parent!.tree, (item) => item.type === Select && item.props.label === '배경').props.options as { label: string }[]).map((option) => option.label)
+    await mount(); expect(labels()).toEqual(['단색'])
+    child!.unmount(); parent!.unmount()
+    await mount({ ...song, source: { ...song.source!, video: true }, background: { filename: 'background.png', original_name: '배경.png' } })
+    expect(labels()).toEqual(['원본 영상', '배경 이미지', '단색'])
   })
   it.each([
     ['자막 박스만 켜면', { box: true, pitch_bars: false }, {}, false],
@@ -1157,13 +1189,13 @@ describe('편집기 상단과 화면 설정', () => {
     ['음정 막대를 켰어도 음표가 없으면', { box: false, pitch_bars: true }, { note_count: 0 }, true]
   ] as const)('%s 박스 색과 불투명도의 잠금이 정해진다', async (_name, export_defaults, patch, locked) => {
     await mount({ ...song, ...patch, export_defaults })
-    expect(element(parent!.tree, (item) => item.props['aria-label'] === '박스 색').props.disabled).toBe(locked)
+    expect(element(parent!.tree, (item) => item.type === Select && item.props.label === '박스 색').props.disabled).toBe(locked)
     expect(element(parent!.tree, (item) => item.type === BoxOpacityInput).props.disabled).toBe(locked)
     expect(findElement(parent!.tree, (item) => item.props.id === 'box-lock') !== undefined).toBe(locked)
   })
   it('저장한 음정 막대 설정을 켜진 채로 연다', async () => {
     await mount({ ...song, export_defaults: { pitch_bars: true } })
-    const checkbox = element(parent!.tree, (item) => item.type === 'input' && item.props['aria-label'] === '음정 막대')
+    const checkbox = element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === '음정 막대')
     expect(checkbox.props.disabled).toBe(false)
     expect(checkbox.props.checked).toBe(true)
   })
@@ -1181,18 +1213,18 @@ describe('편집기 상단과 화면 설정', () => {
       return (item.type as (props: Record<string, unknown>) => ReactNode)(item.props)
     })
     await child.flush()
-    let input = element(child.tree, (item) => item.type === 'input')
+    let input = element(child.tree, isInput)
     ;(input.props.onChange as (event: object) => void)({ target: { value } }); await child.flush()
-    input = element(child.tree, (item) => item.type === 'input')
+    input = element(child.tree, isInput)
     const resolution = element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
-    ;(resolution.props.onChange as (event: object) => void)({ target: { value: '1920x1080' } })
+    ;(resolution.props.onChange as (value: string) => void)('1920x1080')
     ;(input.props.onBlur as () => void)(); await child.flush()
-    expect(element(child.tree, (item) => item.type === 'input').props.value).toBe(value)
+    expect(element(child.tree, isInput).props.value).toBe(value)
     await parent!.flush(); child.rerender(); await child.flush()
-    expect(element(child.tree, (item) => item.type === 'input').props.disabled).toBe(true)
+    expect(element(child.tree, isInput).props.disabled).toBe(true)
     expect(updateSong).toHaveBeenCalledTimes(1)
     finish(song); await parent!.flush(); child.rerender(); await child.flush()
-    input = element(child.tree, (item) => item.type === 'input')
+    input = element(child.tree, isInput)
     expect(input.props.disabled).toBe(false)
     expect(input.props.value).toBe(value)
     ;(input.props.onBlur as () => void)(); await child.flush(); await parent!.flush()
