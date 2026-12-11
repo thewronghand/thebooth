@@ -105,7 +105,7 @@ void app.whenReady().then(async () => {
     window.setContentSize(720, height)
     heights.push(await window.webContents.executeJavaScript(`window.editorMeasure(${height})`))
   }
-  window.setContentSize(720, 488)
+  window.setContentSize(720, 528)
   const narrowLayout = await window.webContents.executeJavaScript('window.editorNarrowStart()')
 
   const state = () => window.webContents.executeJavaScript('window.editorPointerState()')

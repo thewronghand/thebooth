@@ -9,6 +9,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { createServer } from 'vite'
 import { expect, it } from 'vitest'
+import { LAYOUT_SPECS } from '@main/windowLayout'
 
 const electronPath: unknown = createRequire(import.meta.url)('electron')
 const supported = ['darwin', 'win32'].includes(process.platform) && typeof electronPath === 'string' && existsSync(electronPath)
@@ -121,11 +122,13 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
     expect(result.end.up.captures).toBeGreaterThanOrEqual(4)
     expect(result.start.up.drawer).toBe(false)
     expect(result.end.up.drawer).toBe(false)
-    expect(result.narrow).toMatchObject({ width: 720, height: 488, returnedFocus: '설정' })
+    const titleBarHeight = 32
+    const smallest = { width: LAYOUT_SPECS.editor.minWidth, height: LAYOUT_SPECS.editor.minHeight - titleBarHeight }
+    expect(result.narrow).toMatchObject({ ...smallest, returnedFocus: '설정' })
     expect(result.narrow.timelineWidth).toBeGreaterThan(710)
-    expect(result.narrow.timelineBottom).toBeLessThanOrEqual(488)
-    expect(result.narrow.syllablesBottom).toBeLessThanOrEqual(488)
-    expect(result.narrow.drawerHeight).toBe(488)
+    expect(result.narrow.timelineBottom).toBeLessThanOrEqual(smallest.height)
+    expect(result.narrow.syllablesBottom).toBeLessThanOrEqual(smallest.height)
+    expect(result.narrow.drawerHeight).toBe(smallest.height)
     expect(result.narrow.steps).toBe('')
     expect(result.narrow.inputLabel).toBe('입력')
   } finally {

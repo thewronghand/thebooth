@@ -47,7 +47,7 @@ const root = document.getElementById('root')
 if (!root) throw new Error('테스트 루트가 없습니다.')
 const renderer = createRoot(root)
 let jobError: string | null = null
-const renderEditor = (): void => renderer.render(<EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={null} jobError={jobError} onBack={() => {}} onSaved={(saved) => { song = saved; renderEditor() }} onChanged={() => {}} onMake={async () => true} />)
+const renderEditor = (): void => renderer.render(<EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={null} jobError={jobError} onBack={() => {}} onSaved={(saved) => { song = saved; renderEditor() }} onChanged={() => {}} onMake={async () => true} onOpenMake={() => {}} onOpenExport={() => {}} />)
 renderEditor()
 
 const waitFor = async (predicate: () => boolean): Promise<void> => {
@@ -212,7 +212,7 @@ Object.assign(window, { editorReady: async () => {
   return { height, layout: layout() }
 }, editorNarrowStart: async () => {
   await waitFor(() => window.innerWidth < 1100 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '설정'))
-  await waitFor(() => window.innerHeight === 488 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '모니터 펼치기'))
+  await waitFor(() => window.innerHeight === 528 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '모니터 펼치기'))
   await waitFor(() => ![...document.querySelectorAll('[aria-label="믹서"] output')].some((item) => item.textContent?.endsWith(' dB')))
   const automatic = layout()
   const blocked = button('모니터 펼치기').disabled
