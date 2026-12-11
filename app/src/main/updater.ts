@@ -62,6 +62,7 @@ export class Updater {
   check(manual: boolean): Promise<void> {
     if (!['idle', 'latest', 'failed'].includes(this.state.status)) return this.checking ?? Promise.resolve()
     if (manual) this.setState({ status: 'checking' })
+    else void this.queueFileWork(() => this.options.installer.discard())
     if (!this.checking) {
       const checking = this.runCheck().finally(() => { if (this.checking === checking) this.checking = null })
       this.checking = checking
@@ -109,7 +110,11 @@ export class Updater {
     } catch (error) {
       console.error('[update] 설치 시도를 기록하지 못했습니다.', error)
     }
-    this.options.installer.launch(this.filePath(this.release))
+    try {
+      this.options.installer.launch(this.filePath(this.release))
+    } catch (error) {
+      console.error('[update] 설치를 시작하지 못했습니다.', error)
+    }
   }
 
   stop(): void {
@@ -162,7 +167,6 @@ export class Updater {
       if (signal.aborted) return
       if (newer) {
         this.release = release
-        void this.queueFileWork(() => this.options.installer.discard())
         this.setState(attemptFailed
           ? { status: 'failed', message: LAST_INSTALL_FAILED, retry: 'download' }
           : { status: 'available', version: release.version, current: version })

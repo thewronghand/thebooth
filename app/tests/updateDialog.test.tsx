@@ -50,6 +50,11 @@ describe('업데이트 창', () => {
     ;(button(label)!.props.onClick as () => void)()
     expect(bridge[method]).toHaveBeenCalledOnce()
   })
+  it('받는 중에는 취소 버튼으로만 닫는다', async () => {
+    await show({ status: 'downloading', version: '0.4.0', progress: 0.5 })
+    expect(modal().props.dismissible).toBe(false)
+    expect(button('취소')).toBeDefined()
+  })
   it('설치 준비 중에는 닫을 수 없다', async () => {
     await show({ status: 'preparing', version: '0.4.0' })
     expect(modal().props.dismissible).toBe(false)

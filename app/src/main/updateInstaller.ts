@@ -86,7 +86,7 @@ export class MacInstaller implements UpdateInstaller {
   async discard(): Promise<void> {
     await this.unmount()
     // 외부 제약: Electron의 node:fs는 app.asar를 폴더로 다뤄서 앱 번들을 지우지 못한다.
-    await run('/bin/rm', ['-rf', this.staged])
+    await run('/bin/rm', ['-rf', this.staged, this.previous])
   }
 
   private async unmount(): Promise<void> {

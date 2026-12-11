@@ -259,6 +259,18 @@ describe('업데이트 진행', () => {
     await updater.download()
     expect(updater.getState()).toEqual({ status: 'failed', message: DISK_FULL, retry: 'download' })
   })
+  it('켤 때 확인에 실패해도 준비하다 남은 앱을 치운다', async () => {
+    request.mockRejectedValue(new Error('오프라인'))
+    await create().check(false)
+    await vi.waitFor(() => expect(installer.discard).toHaveBeenCalledOnce())
+  })
+  it('설치 프로그램을 실행하지 못해도 종료를 막지 않는다', async () => {
+    installer.launch.mockImplementationOnce(() => { throw new Error('spawn UNKNOWN') })
+    const updater = create()
+    await updater.check(false)
+    await updater.download()
+    expect(() => updater.launchPending()).not.toThrow()
+  })
   it('최신 버전이면 남은 설치 파일을 지운다', async () => {
     await mkdir(join(root, 'updates'))
     await writeFile(join(root, 'updates', NAME), CONTENT)
