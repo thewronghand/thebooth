@@ -1,9 +1,10 @@
-import { Button, Checkbox, Input, Modal, Select, Tabs, Tooltip, type SelectOption } from '@thewrong/ui'
+import { Button, Checkbox, Input, Modal, Select, Tabs, type SelectOption } from '@thewrong/ui'
 import { MousePointerClick, Upload } from 'lucide-react'
-import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { LockTip } from '@/components/LockTip'
 import { ReasonButton } from '@/components/ReasonButton'
+import { TruncatedText } from '@/components/TruncatedText'
 import { useConfirm } from '@/components/useConfirm'
 import { useConfirmToast } from '@/components/confirmToast'
 import { AlignmentNotice } from '@/features/songs/AlignmentNotice'
@@ -27,6 +28,7 @@ import { PLAYBACK_KEYS_HINT, usePlaybackKeys, type PlaybackHandlers } from './pl
 import type { LeaveDecision, LeaveGuardRegistration, LeaveReason, RegisterLeaveGuard } from './leaveGuards'
 import type { ProjectStatus } from './projectSave'
 import { EditorStatus } from './EditorStatus'
+import { HeaderText } from './HeaderText'
 import { PanelSeparator } from './PanelSeparator'
 import { clamp, INSPECTOR_DEFAULT, INSPECTOR_MIN, inspectorMax, layoutStorage, MONITOR_RESERVE, readLayout, timelineDefault, timelineMax, timelineMin, writeLayout, type PanelLayout } from './panelLayout'
 import { bridge } from '@/lib/bridge'
@@ -109,7 +111,6 @@ function shortHeightNow(): boolean {
 }
 
 const HISTORY_LIMIT = 200
-const EDITABLE_TEXT = 'rounded px-1 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]'
 const MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent)
 const undoKeys = MAC ? 'Meta+Z' : 'Control+Z'
 const redoKeys = MAC ? 'Meta+Shift+Z' : 'Control+Y Control+Shift+Z'
@@ -147,6 +148,7 @@ function inListbox(target: EventTarget | null): boolean {
 }
 
 function TimeInput({ label, value, disabled, onCommit, editKey, onInputDraft, onInvalid }: { label: string; value: number; disabled: boolean; onCommit: (value: number) => boolean; editKey?: string; onInputDraft?: DraftReporter; onInvalid?: InvalidReporter }) {
+  const id = useId()
   const [text, setTextState] = useState<string | null>(null)
   const [error, setError] = useState<'format' | 'range' | null>(null)
   const report = useEditingReport(editKey, onInputDraft, onInvalid)
@@ -159,7 +161,7 @@ function TimeInput({ label, value, disabled, onCommit, editKey, onInputDraft, on
     if (!onCommit(parsed)) { setError('range'); reportInvalid(true); return }
     setText(null); setError(null); reportInvalid(false)
   }
-  return <label className="block text-sm font-semibold">{label}<input aria-label={label} aria-invalid={Boolean(error)} disabled={disabled} className="mt-1 w-full rounded border border-slate-300 px-2 py-1 font-normal" value={text ?? formatTime(value)} onChange={(event) => { setText(event.target.value); reportInvalid(false) }} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />{error && <span className="block text-xs text-rose-700">{error === 'format' ? '시각을 분:초 또는 초 형식으로 입력해 주세요.' : '곡 범위 안에서 글자마다 20ms 이상이어야 합니다.'}</span>}</label>
+  return <Input id={id} variant="box" inputSize="small" label={label} labelOption="sustain" hasError={Boolean(error)} aria-invalid={Boolean(error)} help={error && (error === 'format' ? '시각을 분:초 또는 초 형식으로 입력해 주세요.' : '곡 범위 안에서 글자마다 20ms 이상이어야 합니다.')} disabled={disabled} value={text ?? formatTime(value)} onChange={(event) => { setText(event.target.value); reportInvalid(false) }} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
 }
 
 function SecondsInput({ label, value, min, max, disabled, onCommit, editKey, onInputDraft, onInvalid }: { label: string; value: number; min: number; max: number; disabled: boolean; onCommit: (value: number) => boolean; editKey?: string; onInputDraft?: DraftReporter; onInvalid?: InvalidReporter }) {
@@ -221,11 +223,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [titlePending, setTitlePending] = useState(false)
   const [title, setTitle, titleNow] = useNotifiedState(song.title, notifyUnsaved)
   const [titleError, setTitleError] = useState<string | null>(null)
-  const titleCancelled = useRef(false)
   const titleRequest = useRef(false)
   const [artistEditing, setArtistEditing, artistEditingNow] = useNotifiedState(false, notifyUnsaved)
   const [artist, setArtist, artistNow] = useNotifiedState(song.artist ?? '', notifyUnsaved)
-  const artistCancelled = useRef(false)
   const [seenFocusLyrics, setSeenFocusLyrics] = useState(0)
   const screenRequest = useRef(false)
   const [proxyFailureCycle, setProxyFailureCycle] = useState<string | null>(null)
@@ -464,9 +464,10 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     if (invalidInputs.current.size > 0) notes.push('잘못 입력했거나 반영하지 못한 시각·초 값이 있어요.')
     return notes.length > 0 ? notes.join(' ') : null
   }
-  async function saveTitle(): Promise<boolean> {
-    if (titleCancelled.current) { titleCancelled.current = false; return true }
-    const value = title.trim()
+  function editTitle(editing: boolean): void { if (editing) setTitle(song.title); else setTitleError(null); setTitleEditing(editing) }
+  function editArtist(editing: boolean): void { if (editing) setArtist(song.artist ?? ''); else setTitleError(null); setArtistEditing(editing) }
+  async function saveTitle(draft: string): Promise<boolean> {
+    const value = draft.trim()
     if (!value) { setTitleError('곡 제목은 비워 둘 수 없습니다.'); return false }
     if (value === song.title) { setTitleEditing(false); setTitleError(null); return true }
     if (titleRequest.current || screenRequest.current) { setTitleError('설정 저장이 끝난 뒤 다시 시도해 주세요.'); return false }
@@ -475,9 +476,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     catch (reason) { setTitleError(errorMessage(reason, '제목을 저장하지 못했습니다.')); return false }
     finally { titleRequest.current = false; setTitlePending(false) }
   }
-  async function saveArtist(): Promise<boolean> {
-    if (artistCancelled.current) { artistCancelled.current = false; return true }
-    const value = artist.trim()
+  async function saveArtist(draft: string): Promise<boolean> {
+    const value = draft.trim()
     if (value === (song.artist ?? '')) { setArtistEditing(false); setTitleError(null); return true }
     if (titleRequest.current || screenRequest.current) { setTitleError('설정 저장이 끝난 뒤 다시 시도해 주세요.'); return false }
     titleRequest.current = true; setTitlePending(true)
@@ -662,7 +662,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <div className="flex flex-wrap gap-1"><Button size="small" variant="secondary" appearance="outlined" disabled={!blocks.some((row) => row.index === block.index - 1)} onClick={() => choose(block.index - 1)}>이전 블록</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!blocks.some((row) => row.index === block.index + 1)} onClick={() => choose(block.index + 1)}>다음 블록</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!nextAttention} onClick={() => { if (nextAttention) choose(nextAttention.index) }}>다음 맞춰야 할 줄</Button></div>
   </div> : <div className="flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-slate-500"><MousePointerClick size={32} aria-hidden="true" className="text-slate-300" /><p>블록을 선택하여 편집</p></div>
   const lyricsIssue = song.alignment_issues ?? (song.status.alignment !== 'ready' ? alignmentFailure : null)
-  const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><p>{lyricsStatus(song)}</p><AlignmentNotice issue={lyricsIssue} />{song.last_alignment_log && !lyricsIssue?.log_path && <Button size="small" variant="secondary" appearance="outlined" onClick={() => void openLog()}>정렬 기록 열기</Button>}{logError && <p role="alert">{logError}</p>}<Button size="small" disabled={busy || sourceless} onClick={() => void openLyrics()}>가사 편집</Button>{needsAttention.length > 0 && <><h3 className="font-semibold">맞춰야 할 줄</h3><ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><button type="button" className="text-left text-brand-700 underline" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</button></li>)}</ul></>}</div>
+  const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><p>{lyricsStatus(song)}</p><AlignmentNotice issue={lyricsIssue} />{song.last_alignment_log && !lyricsIssue?.log_path && <Button size="small" variant="secondary" appearance="outlined" onClick={() => void openLog()}>정렬 기록 열기</Button>}{logError && <p role="alert">{logError}</p>}<Button size="small" disabled={busy || sourceless} onClick={() => void openLyrics()}>가사 편집</Button>{needsAttention.length > 0 && <><h3 className="font-semibold">맞춰야 할 줄</h3><ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><Button type="button" appearance="link" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</Button></li>)}</ul></>}</div>
   const pitchBarsLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
   const boxLock = sourceless || screen.box || (screen.pitchBars && hasNotes(song)) ? null : '자막 박스나 음정 막대를 켜면 바꿀 수 있습니다.'
   const screenLocked = sourceless || busy || screenPending || titlePending
@@ -693,8 +693,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     {dialog}
     <header ref={headerRef} className="shrink-0 border-b border-slate-200 bg-white px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
-      <IconAction label="시작 화면" icon="back" disabled={pending || Boolean(sourceEntry?.pending)} onClick={() => void back()} />{titleEditing ? <input aria-label="곡 제목" autoFocus className="w-48 rounded border border-slate-300 px-2 py-1" value={title} onChange={(event) => { setTitle(event.target.value); setTitleError(null) }} onBlur={() => void trackWrite(saveTitle())} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { titleCancelled.current = true; setTitle(song.title); setTitleEditing(false); setTitleError(null) } }} /> : <Tooltip content="클릭하여 편집"><button type="button" aria-label={`곡 제목: ${song.title}, 수정`} className={`max-w-48 truncate font-bold ${EDITABLE_TEXT}`} onClick={() => { titleCancelled.current = false; setTitle(song.title); setTitleEditing(true) }}>{song.title}</button></Tooltip>}
-      {artistEditing ? <input aria-label="가수" autoFocus maxLength={200} className="w-40 rounded border border-slate-300 px-2 py-1" value={artist} onChange={(event) => { setArtist(event.target.value); setTitleError(null) }} onBlur={() => void trackWrite(saveArtist())} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } else if (event.key === 'Escape') { artistCancelled.current = true; setArtist(song.artist ?? ''); setArtistEditing(false); setTitleError(null) } }} /> : <Tooltip content="클릭하여 편집"><button type="button" aria-label={`가수: ${song.artist || '없음'}, 수정`} className={`max-w-40 truncate text-sm ${EDITABLE_TEXT}`} onClick={() => { artistCancelled.current = false; setArtist(song.artist ?? ''); setArtistEditing(true) }}>{song.artist || '가수 추가'}</button></Tooltip>}
+      <IconAction label="시작 화면" icon="back" disabled={pending || Boolean(sourceEntry?.pending)} onClick={() => void back()} /><HeaderText aria-label="곡 제목" value={song.title} className="max-w-48 font-bold" containerProps={{ className: 'w-48' }} editing={titleEditing} onEditingChange={editTitle} onDraftChange={(draft) => { setTitle(draft); setTitleError(null) }} onCommit={(value) => trackWrite(saveTitle(value))} />
+      <HeaderText aria-label="가수" value={song.artist ?? ''} placeholder="가수 추가" maxLength={200} className="max-w-40 text-sm" containerProps={{ className: 'w-40' }} editing={artistEditing} onEditingChange={editArtist} onDraftChange={(draft) => { setArtist(draft); setTitleError(null) }} onCommit={(value) => trackWrite(saveArtist(value))} />
       <EditorStatus song={song} project={project} />
       {jobProgress}
       {sourceEntry && <Button size="small" disabled={sourceEntry.pending} onClick={sourceEntry.onOpen}><Upload size={16} aria-hidden="true" />{sourceEntry.pending ? '음원을 넣는 중…' : '음원 넣기'}</Button>}
@@ -710,7 +710,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       </div>
       <div aria-label="편집기 상태" className="flex h-8 items-center gap-2 overflow-x-auto whitespace-nowrap text-xs">
         {error && <span role="alert" className="text-rose-700">{error}</span>}{titleError && <span role="alert" className="text-rose-700">{titleError}</span>}{jobError && <span role="alert" className="text-rose-700">{jobError}</span>}
-        {firstProblem && <div className="flex min-w-0 flex-1 items-center gap-1" role="status"><span className="truncate" title={firstProblem.message}>{`문제 ${problems.length}개 · ${problemBlockExists ? `${firstProblem.index + 1}번째 블록: ` : ''}${firstProblem.message}`}</span>{problemBlockExists && <Button size="small" variant="secondary" appearance="outlined" onClick={() => choose(firstProblem.index)}>문제 블록으로 이동</Button>}</div>}
+        {firstProblem && <div className="flex min-w-0 flex-1 items-center gap-1" role="status"><TruncatedText text={`문제 ${problems.length}개 · ${problemBlockExists ? `${firstProblem.index + 1}번째 블록: ` : ''}${firstProblem.message}`} />{problemBlockExists && <Button size="small" variant="secondary" appearance="outlined" onClick={() => choose(firstProblem.index)}>문제 블록으로 이동</Button>}</div>}
       </div>
     </header>
     <div className={`relative flex min-h-0 ${monitorOpen ? 'flex-1' : 'shrink-0'}`}>

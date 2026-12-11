@@ -19,6 +19,13 @@ describe('사이드카 API', () => {
     expect(url.pathname).toBe('/jobs/job%20id/events')
     expect(url.searchParams.get('token')).toBe('secret-token')
   })
+  it('가사 파일은 경로만 보내 사이드카가 읽는다', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"text":"첫 줄"}'))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(api.readLyricsFile('/docs/가사.txt')).resolves.toEqual({ text: '첫 줄' })
+    expect(fetchMock.mock.calls[0][0].pathname).toBe('/lyrics/read')
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer secret-token' }, body: JSON.stringify({ path: '/docs/가사.txt' }) })
+  })
   it('오류 응답의 상태와 메시지를 그대로 전달한다', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: '모델이 준비되지 않았습니다.' }), { status: 400 })))
     await expect(api.listModels()).rejects.toMatchObject({ name: 'ApiError', status: 400, message: '모델이 준비되지 않았습니다.' })

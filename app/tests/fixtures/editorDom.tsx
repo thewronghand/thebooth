@@ -1,12 +1,15 @@
 import { createRoot } from 'react-dom/client'
 import '@thewrong/ui/styles.css'
 import '@/styles.css'
+import { TruncatedText } from '@/components/TruncatedText'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import type { Api, Song, TimingBlock, TimingUpdate } from '@/lib/api'
 
-const song: Song = { id: 'test', title: '긴 제목으로 상단 바가 접히는 편집기 시험곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'test', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
+let song: Song = { id: 'test', title: '긴 제목으로 상단 바가 접히는 편집기 시험곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'test', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
 const initial: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
 let updates: TimingUpdate[] = []
+const originalSong = song
+const savedTitles: unknown[] = []
 const wave = { duration: 10, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] }
 function silentWav(): ArrayBuffer {
   const samples = 44100
@@ -26,6 +29,7 @@ const api = {
     updates = body
     return { blocks: [{ ...initial, show: 1.05, hide: 3.05, modified: true, chars: initial.chars.map((char) => ({ ...char, start: char.start + 0.05, end: char.end + 0.05 })) }], problems: [{ index: 0, level: 'warning', code: 'hide_shortened', message: '1번째 블록이 일찍 사라집니다.', seconds: 0.1 }] }
   },
+  updateSong: async (_id: string, patch: Partial<Song>) => { savedTitles.push(patch.title); return { ...song, ...patch } },
   getLyricsEditor: async () => ({ text: '가나', language: 'ko', ruby: false, format: 'lines', blocks: [{ ruby: [] }] }),
   parseLyrics: async () => ({ blocks: [{ number: 1, original: '가나', pronunciation: '', translation: null, ruby: [], syllables: 0, pronunciation_syllables: 0, error: null }], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }),
   audioUrl: () => '', mixerTrack: async () => ({ data: silentWav(), gain: 1 }),
@@ -42,7 +46,7 @@ const root = document.getElementById('root')
 if (!root) throw new Error('테스트 루트가 없습니다.')
 const renderer = createRoot(root)
 let jobError: string | null = null
-const renderEditor = () => renderer.render(<EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={null} jobError={jobError} onBack={() => {}} onSaved={() => {}} onChanged={() => {}} onMake={async () => true} />)
+const renderEditor = (): void => renderer.render(<EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={null} jobError={jobError} onBack={() => {}} onSaved={(saved) => { song = saved; renderEditor() }} onChanged={() => {}} onMake={async () => true} />)
 renderEditor()
 
 const waitFor = async (predicate: () => boolean): Promise<void> => {
@@ -57,6 +61,7 @@ function button(label: string): HTMLButtonElement {
   if (!found) throw new Error(`버튼이 없습니다: ${label}`)
   return found
 }
+const startInput = () => [...document.querySelectorAll('label')].find((item) => item.textContent === '줄 시작(첫 글자)')?.control as HTMLInputElement | null | undefined
 function canSave(): boolean {
   const save = document.querySelector<HTMLButtonElement>('button[aria-label="저장"]')
   return Boolean(save && !save.disabled)
@@ -75,6 +80,14 @@ const bounds = (element: HTMLElement) => {
   const rect = element.getBoundingClientRect()
   return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height }
 }
+const center = (element: HTMLElement) => {
+  const rect = element.getBoundingClientRect()
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+}
+const LONG_PATH = '/Users/me/projects/a-very-long-folder-name-without-any-spaces-at-all/another-long-folder-name/곡.booth'
+const truncatedHost = document.createElement('div')
+const truncatedRoot = createRoot(truncatedHost)
+document.body.append(truncatedHost)
 const layout = () => {
   const monitor = document.querySelector<HTMLElement>('[data-testid="editor-monitor-stage"]')
   const controls = document.querySelector<HTMLElement>('[aria-label="재생 컨트롤"]')
@@ -92,7 +105,7 @@ Object.assign(window, { editorReady: async () => {
 }, editorProbe: async (height: number) => {
   await waitFor(() => window.innerHeight === height)
   await new Promise((resolve) => setTimeout(resolve, 70))
-  return Boolean(document.querySelector('[data-testid="editor-monitor-stage"]') && document.querySelector('input[aria-label="줄 시작(첫 글자)"]'))
+  return Boolean(document.querySelector('[data-testid="editor-monitor-stage"]') && startInput())
 }, editorFlips: async (height: number) => {
   await waitFor(() => window.innerHeight === height)
   const open = () => Boolean(document.querySelector('[data-testid="editor-monitor-stage"]'))
@@ -122,7 +135,7 @@ Object.assign(window, { editorReady: async () => {
   await settle()
   return [before, grown, open()]
 }, editorStability: async () => {
-  const input = document.querySelector<HTMLInputElement>('input[aria-label="줄 시작(첫 글자)"]')
+  const input = startInput()
   const header = document.querySelector<HTMLElement>('header')
   if (!input || !header) throw new Error('인스펙터 입력이 없습니다.')
   input.focus()
@@ -165,6 +178,25 @@ Object.assign(window, { editorReady: async () => {
   await new Promise((resolve) => setTimeout(resolve, 100))
   const expanded = layout()
   return { width: window.innerWidth, timelineWidth: timeline.width, timelineBottom: timeline.bottom, canvasCount: document.querySelectorAll('canvas').length, inspectorWidth, layout: wideLayout, collapsed, collapsedInspector, expanded, update: updates[0] }
+}, editorTitleState: () => {
+  const title = document.querySelector<HTMLElement>('header button[aria-label^="곡 제목:"], header input[aria-label="곡 제목"]')!
+  const active = document.activeElement
+  return { point: center(title), editing: title instanceof HTMLInputElement, focused: active === title, tooltip: document.querySelector('[role="tooltip"]')?.textContent ?? null, shown: title.textContent, savedTitles: [...savedTitles] }
+}, editorRestoreTitle: () => { song = originalSong; renderEditor() }, editorSeparator: (label: string) => {
+  const separator = document.querySelector<HTMLElement>(`[role="separator"][aria-label="${label}"]`)!
+  const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]')
+  return { point: center(separator), separator: bounds(separator), frame: bounds(separator.parentElement!.parentElement!), tooltip: tooltip ? { ...bounds(tooltip), text: tooltip.textContent } : null }
+}, editorTruncated: async (width: number) => {
+  truncatedHost.style.cssText = `position:fixed;left:40px;top:300px;z-index:100;display:flex;width:${width}px;background:white`
+  truncatedRoot.render(<><TruncatedText role="status" text={LONG_PATH} className="flex-1 text-right" /><span data-neighbor style={{ flexShrink: 0, width: 40 }}>옆</span></>)
+  await waitFor(() => truncatedHost.querySelector('[data-neighbor]') !== null)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  const status = truncatedHost.querySelector<HTMLElement>('[role="status"]')!
+  const text = [...status.querySelectorAll<HTMLElement>('span')].find((item) => item.children.length === 0)!
+  return { point: center(text), host: bounds(truncatedHost), status: bounds(status), text: bounds(text), neighbor: bounds(truncatedHost.querySelector<HTMLElement>('[data-neighbor]')!), clipped: text.scrollWidth > text.clientWidth }
+}, editorTruncatedDone: () => { truncatedRoot.unmount(); truncatedHost.remove() }, editorTooltipBox: () => {
+  const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]')
+  return tooltip && { ...bounds(tooltip), text: tooltip.textContent, overflow: tooltip.scrollWidth - tooltip.clientWidth }
 }, editorLarge: async () => {
   await waitFor(() => window.innerWidth === 1600 && window.innerHeight === 1100)
   await new Promise((resolve) => setTimeout(resolve, 100))

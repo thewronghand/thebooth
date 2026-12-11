@@ -20,7 +20,7 @@ import { EditorScreen } from '@/features/editor/EditorScreen'
 import { MakeModal } from '@/features/editor/MakeModal'
 import { createLeaveGuards } from '@/features/editor/leaveGuards'
 import type { ProjectHandle } from '@/features/editor/projectSave'
-import { Button, Modal } from '@thewrong/ui'
+import { Button, Modal, Tooltip, UnstyledButton } from '@thewrong/ui'
 import { Mic } from 'lucide-react'
 
 const legacyProps = { legacyDeferred: false, onDeferLegacy: vi.fn(), onOpenSong: vi.fn(), onMigratingChange: vi.fn() }
@@ -48,14 +48,18 @@ it('최근 목록을 보이고 없는 파일은 흐리게·열 수 없게 두며
   const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
   const [present, missing] = items(harness.tree)
-  const title = (row: Element) => findElement(row, (item) => item.type === 'button')!
+  const title = (row: Element) => findElement(row, (item) => item.type === UnstyledButton)!
   expect(title(present).props.className).not.toContain('opacity-50')
   expect(title(missing).props.className).toContain('opacity-50')
   expect(missing.props.className).not.toContain('opacity')
   expect(text(present)).toContain('있는 곡')
   expect(text(present)).toContain('/docs/thebooth')
   expect(text(missing)).toContain('파일을 찾을 수 없습니다')
-  const open = (row: Element) => findElement(row, (item) => item.type === 'button')!
+  const tip = (row: Element) => findElement(row, (item) => item.type === Tooltip)!
+  expect(tip(present).props.delayMs).toBe(500)
+  expect(text(tip(present).props.content as ReactNode)).toBe('/docs/thebooth/있는 곡.booth')
+  expect(text(tip(missing).props.content as ReactNode)).toBe('/old/없는 곡.booth')
+  const open = (row: Element) => findElement(row, (item) => item.type === UnstyledButton)!
   expect(open(missing).props.disabled).toBe(true)
   ;(open(present).props.onClick as () => void)()
   expect(onOpenPath).toHaveBeenCalledWith('/docs/thebooth/있는 곡.booth')
@@ -106,7 +110,7 @@ it('사이드바는 테마색 배너에 흰 마이크·thebooth를 두고, 새�
   const list = findElement(harness.tree, (item) => item.type === 'ul')!
   expect(String(list.props.className ?? '')).not.toMatch(/\bdivide-|\bspace-[xy]-|\bgap-/)
   for (const row of items(harness.tree)) {
-    const classes = `${String(row.props.className)} ${String(findElement(row, (item) => item.type === 'button')!.props.className)}`
+    const classes = `${String(row.props.className)} ${String(findElement(row, (item) => item.type === UnstyledButton)!.props.className)}`
     expect(classes).not.toMatch(/\b(border|rounded|divide)\b|\bborder-|\brounded-|\bm[xy]?-\d/)
   }
 })

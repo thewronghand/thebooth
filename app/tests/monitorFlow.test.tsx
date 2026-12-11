@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import { Button } from '@thewrong/ui'
 import { ApiError, type Api, type Song, type TimingUpdate } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -365,7 +366,7 @@ it('모니터는 접근 가능한 영역이며 사본 재시도 버튼의 대상
   })
   await parent.flush()
   expect(element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props).toMatchObject({ role: 'region', 'aria-label': '영상 미리보기' })
-  expect(element(parent.tree, (item) => item.type === 'button').props.children).toBe('미리보기 영상 다시 만들기')
+  expect(element(parent.tree, (item) => item.type === Button).props).toMatchObject({ appearance: 'link', children: '미리보기 영상 다시 만들기' })
 })
 
 it('취소된 사본이 남은 곡을 다시 열면 사본 생성을 한 번 요청한다', async () => {

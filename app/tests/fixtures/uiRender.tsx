@@ -6,12 +6,14 @@ import '@/styles.css'
 import { ProgressBar } from '@/components/ProgressBar'
 import { StartScreen } from '@/features/start/StartScreen'
 import { IconAction } from '@/features/songs/IconAction'
+import { RubyHowTo } from '@/features/songs/RubyHowTo'
 import { MakeModal } from '@/features/editor/MakeModal'
 import { TastePanel } from '@/features/editor/TastePanel'
 import { useJobs } from '@/hooks/useJobs'
 import type { Api, RecentProject, Song, SongSummary } from '@/lib/api'
 import { ModelsProvider } from '@/lib/modelsContext'
 import { SidecarProvider, useSidecar } from '@/lib/sidecarContext'
+import { useExportFormHarness } from './exportFormHarness'
 
 const base: SongSummary = { id: 'early', title: '다', added_at: '2026-11-13T09:00:00+09:00', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null }
 const songs: SongSummary[] = [base, { ...base, id: 'old', title: '나', added_at: '2026-11-12T00:00:00Z' }, { ...base, id: 'late', title: '가 10', added_at: '2026-11-13T12:00:00.10Z' }, { ...base, id: 'later', title: '가 2', added_at: '2026-11-13T12:00:00.9Z' }, { ...base, id: 'bad', title: '라', added_at: null, unreadable: true }]
@@ -33,6 +35,12 @@ const rows = () => [...document.querySelectorAll<HTMLElement>('#list li')]
 async function run() {
   await waitFor(() => rows().length === 2)
   const list = document.querySelector<HTMLElement>('#list')!
+  const recentList = rows()[0].parentElement!.getBoundingClientRect()
+  const rowFill = rows().map((row) => {
+    const item = row.getBoundingClientRect(), open = row.querySelector('button')!
+    const box = open.getBoundingClientRect(), [title, folder, date] = [...open.querySelectorAll<HTMLElement>(':scope > span')]
+    return { row: [item.left - recentList.left, recentList.right - item.right], button: [box.left - item.left, item.right - box.right], titleWidth: title.getBoundingClientRect().width, folderClipped: folder.scrollWidth > folder.clientWidth, dateRight: box.right - date.getBoundingClientRect().right }
+  })
   const opacity = rows().map((row) => getComputedStyle(row.querySelector('button')!).opacity)
   const removeOpacity = [getComputedStyle(rows()[1]).opacity, getComputedStyle(button('목록에서 빼기')).opacity]
   const overflow = Math.max(0, ...rows().map((row) => row.getBoundingClientRect().right - list.getBoundingClientRect().right))
@@ -142,7 +150,40 @@ async function run() {
   window.removeEventListener('keydown', observeKey); keyRoot.unmount(); keyHost.remove()
   const tasteBreak = await breakTasteSource()
   const strictJobs = await strictModeJobs()
-  return { opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, dropdownEscape, afterEscape, afterBackdrop, footerClose, keptLyrics, typingLayout, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
+  const guideLevels = await typeGuideLevel()
+  const howToControl = await measureHowToControl()
+  return { rowFill, guideLevels, howToControl, opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, dropdownEscape, afterEscape, afterBackdrop, footerClose, keptLyrics, typingLayout, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
+}
+
+async function measureHowToControl() {
+  const host = document.createElement('div'); document.body.appendChild(host)
+  const root = createRoot(host)
+  root.render(<RubyHowTo />)
+  try {
+    await waitFor(() => host.querySelector('button') !== null)
+    const { width, height } = host.querySelector('button')!.getBoundingClientRect()
+    return { width, height }
+  } finally { root.unmount(); host.remove() }
+}
+
+async function typeGuideLevel() {
+  const host = document.createElement('div'); document.body.appendChild(host)
+  const root = createRoot(host)
+  const guided: Song = { ...song, export_defaults: { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
+  function Form() { return useExportFormHarness({ song: guided, models: [], busy: false, onPrepare: () => {}, onExport: () => {} }) }
+  root.render(<Form />)
+  try {
+    await waitFor(() => host.querySelector('[aria-label="가이드 음량 숫자"]') !== null)
+    const field = host.querySelector<HTMLInputElement>('[aria-label="가이드 음량 숫자"]')!
+    const level = host.querySelector<HTMLInputElement>('#guide-level')!
+    const type = async (value: string) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value); field.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 30)); return [field.value, level.value] }
+    const negative: string[][] = []
+    for (const value of ['-', '-0', '-0.', '-0.5', '-12.5']) negative.push(await type(value))
+    const outside: string[][] = []
+    for (const value of ['-30.5', '-31', '6.5', '7', '1.25', 'a']) outside.push(await type(value))
+    const cleared = await type(''); field.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 30))
+    return { negative, outside, cleared, restored: [field.value, level.value] }
+  } finally { root.unmount(); host.remove() }
 }
 
 async function breakTasteSource() {

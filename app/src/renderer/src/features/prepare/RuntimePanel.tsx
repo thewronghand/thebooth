@@ -1,4 +1,5 @@
-import { Button, Select } from '@thewrong/ui'
+import { Button, Collapsible, Select } from '@thewrong/ui'
+import { ChevronRight } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { runtimeVariantChoices, type RuntimeState, type RuntimeVariant } from '@shared/ipc'
 import { InfoTip } from '@/components/InfoTip'
@@ -12,6 +13,14 @@ function RuntimeElapsed({ startedAt }: { startedAt: number }) {
   const [now, setNow] = useState(() => Date.now())
   useInterval(() => setNow(Date.now()), 1000)
   return <p className="text-xs text-slate-500">경과 시간: {Math.max(0, Math.floor((now - startedAt) / 1000))}초</p>
+}
+
+function RuntimeLogs({ logs }: { logs: string[] }) {
+  const [open, setOpen] = useState(false)
+  return <div className="text-sm text-slate-600">
+    <Button type="button" appearance="link" color="inherit" aria-expanded={open} leadingIcon={<ChevronRight size={16} aria-hidden="true" className={`transition-transform ${open ? 'rotate-90' : ''}`} />} onClick={() => setOpen(!open)}>자세히</Button>
+    <Collapsible open={open} unmountWhenClosed><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{logs.join('\n')}</pre></Collapsible>
+  </div>
 }
 
 export function RuntimePanel({ state }: { state: RuntimeState }) {
@@ -69,7 +78,7 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
         <p>받기를 마친 패키지는 캐시에 남아 다시 시도할 때 재사용할 수 있습니다.</p>
         <Button size="small" variant="secondary" appearance="outlined" disabled={restarting} onClick={() => { void restart() }}>취소 후 다시 시도</Button>
       </div>}
-      {logs.length > 0 && <details><summary className="cursor-pointer text-sm text-slate-600">자세히</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs text-slate-600">{logs.join('\n')}</pre></details>}
+      {logs.length > 0 && <RuntimeLogs logs={logs} />}
       {canChoose && <div className="flex flex-wrap items-center gap-2 text-sm">
         <label htmlFor={retrySelectId}>다시 시도할 실행 환경</label>
         <Select id={retrySelectId} variant="box" selectSize="small" containerProps={{ className: 'w-60' }} placeholder="지난 선택 그대로" value={shownChoice} options={retryChoices.map((value) => ({ value, label: variantName(value) }))} onChange={(value) => { const choice = retryChoices.find((item) => item === value); if (choice) setRetryChoice(choice) }} />

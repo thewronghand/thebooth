@@ -59,8 +59,17 @@ void app.whenReady().then(async () => {
   const noteBars = [await noteBar()]
   await window.webContents.executeJavaScript(`window.timelinePress('음절 줄 확대')`)
   noteBars.push(await noteBar())
+  const tip = async (wait) => { await new Promise((resolve) => setTimeout(resolve, wait)); return window.webContents.executeJavaScript('window.timelineTooltip()') }
+  const other = middle((await state()).blocks[1])
+  await send('mouseMoved', ...other, 0)
+  const blockTips = { hovered: await tip(800) }
+  await send('mousePressed', ...other, 1)
+  blockTips.pressed = await tip(800)
+  await send('mouseMoved', other[0] + 20, other[1], 1)
+  blockTips.dragged = await tip(800)
+  await send('mouseReleased', other[0] + 20, other[1], 0)
   window.webContents.debugger.detach()
-  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle, noteBars })
+  const result = JSON.stringify({ keptFocus, marquee, group, picked, arrow, outside, escaped, cleared, snapped, overlapped, all, songGroup, songEdge, alone, songSingle, noteBars, blockTips })
   await new Promise((written) => process.stdout.write(result, written))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

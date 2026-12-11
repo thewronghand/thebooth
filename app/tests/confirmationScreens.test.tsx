@@ -19,6 +19,7 @@ vi.mock('@/components/useConfirm', async (importOriginal) => {
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null }) }))
 
+import { IconAction } from '@/features/songs/IconAction'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 
 const song: Song = {
@@ -67,11 +68,11 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function mountLyrics(saveLyricsEditor = vi.fn().mockResolvedValue(song)): Promise<void> {
+async function mountLyrics(saveLyricsEditor = vi.fn().mockResolvedValue(song), readLyricsFile = vi.fn()): Promise<void> {
   const api = {
     getLyricsEditor: async () => ({ text: '', language: 'ko', format: 'auto', ruby: false, blocks: [] }),
     parseLyrics: async () => ({ blocks: [], format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }),
-    saveLyricsEditor
+    saveLyricsEditor, readLyricsFile
   } as unknown as Api
   screen = new HookHarness(() => LyricsEditor({ api, song, busy, visible, onSaved: () => {}, onMake: async () => {} }))
   await screen.flush()
@@ -225,15 +226,15 @@ describe('저장된 가사 지우기 확인', () => {
   })
 
   it('확인 중 먼저 시작한 파일 읽기가 끝나면 지우기를 취소한다', async () => {
-    const file = deferred<ArrayBuffer>()
+    const file = deferred<{ text: string }>()
     const save = vi.fn()
-    await mountLyrics(save)
-    const input = element(screen!.tree, (item) => item.props.type === 'file')
-    ;(input.props.onChange as (event: object) => void)({ currentTarget: { files: [{ arrayBuffer: () => file.promise }], value: 'song.txt' } })
+    Object.assign(window, { thebooth: { openFile: async () => '/docs/song.txt' } })
+    await mountLyrics(save, vi.fn(() => file.promise))
+    click(element(screen!.tree, (item) => item.type === IconAction && item.props.label === '파일에서 불러오기'))
     click(button(screen!.tree, '저장된 가사 지우기'))
     await screen!.flush()
     expect(dialog(screen!.tree).props.isOpen).toBe(true)
-    file.resolve(new globalThis.TextEncoder().encode('새 가사').buffer as ArrayBuffer)
+    file.resolve({ text: '새 가사' })
     await screen!.flush()
     expect(dialog(screen!.tree).props.isOpen).toBe(false)
     expect(save).not.toHaveBeenCalled()

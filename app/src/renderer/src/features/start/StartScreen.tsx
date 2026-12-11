@@ -1,4 +1,4 @@
-import { Button } from '@thewrong/ui'
+import { Button, Tooltip, UnstyledButton } from '@thewrong/ui'
 import { FileAudio, FolderOpen, Mic, Plus } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { WindowFit } from '@/components/WindowFit'
@@ -119,13 +119,13 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
           <p>아직 연 프로젝트가 없습니다.</p>
         </div>}
         {recent && recent.length > 0 && <ul>
-          {recent.map((item) => <li key={item.path} className="relative flex items-center">
-            <button type="button" className={`flex min-w-0 flex-1 items-center gap-3 py-3 pr-14 pl-6 text-left text-sm outline-none enabled:hover:bg-brand-50 focus-visible:bg-brand-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 disabled:cursor-default ${item.exists ? '' : 'opacity-50'}`} disabled={!item.exists || busy} title={item.path} onClick={() => onOpenPath(item.path)}>
+          {recent.map((item) => <li key={item.path} className="relative grid grid-cols-1 items-center">
+            <Tooltip content={<span className="[overflow-wrap:anywhere]">{item.path}</span>} delayMs={500}><UnstyledButton focusRing="inset" className={`flex min-w-0 flex-1 items-center gap-3 py-3 pr-14 pl-6 text-left text-sm enabled:hover:bg-brand-50 focus-visible:bg-brand-50 disabled:cursor-default ${item.exists ? '' : 'opacity-50'}`} disabled={!item.exists || busy} onClick={() => onOpenPath(item.path)}>
               <FileAudio size={16} aria-hidden="true" className="shrink-0 text-brand-600" />
               <span className="min-w-0 flex-[3] basis-0 truncate font-semibold">{item.title}{item.artist ? <span className="font-normal text-slate-500"> · {item.artist}</span> : null}</span>
               <span className="min-w-0 flex-[2] basis-0 truncate text-xs text-slate-500">{folderOf(item.path)}</span>
               <span className="w-36 shrink-0 text-right text-xs whitespace-nowrap text-slate-500 tabular-nums">{item.exists ? openedAt(item.opened_at) : '파일을 찾을 수 없습니다'}</span>
-            </button>
+            </UnstyledButton></Tooltip>
             {!item.exists && <span className="absolute right-4"><IconAction label="목록에서 빼기" icon="close" compact disabled={removing !== null} onClick={() => void remove(item.path)} /></span>}
           </li>)}
         </ul>}

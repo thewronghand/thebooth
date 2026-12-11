@@ -1,4 +1,4 @@
-import { Badge, Button, Checkbox, Input, Radio, Select, Slider, type SelectOption } from '@thewrong/ui'
+import { Badge, Button, Checkbox, DecimalInput, Input, Radio, Select, Slider, type SelectOption } from '@thewrong/ui'
 import { Pencil, Plus } from 'lucide-react'
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
@@ -15,7 +15,6 @@ import { MR_METHODS, addVariant, boxEnabled, exportProblem, exportRequest, gende
 import { useGuidePreview, type GuidePreviewSettings } from './useGuidePreview'
 import { bridge } from '@/lib/bridge'
 
-const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50'
 const heading = 'text-sm font-semibold'
 // 외부 제약: @thewrong/ui Select는 빈 값을 '선택 안 함'으로 다룬다.
 const GENDER_OPTIONS: SelectOption[] = [
@@ -23,6 +22,7 @@ const GENDER_OPTIONS: SelectOption[] = [
 ]
 const BOX_TONES: Record<BoxTone, string> = { dark: '어두운', light: '밝은', auto: '배경에 맞춘' }
 const NO_VARIANT: Variant = { key: 0, gender: null }
+const keepTypedMinus = (db: number): number | string => Object.is(db, -0) ? '-0' : db
 
 function FormatOption({ checked, disabled, onChange, children }: { checked: boolean; disabled: boolean; onChange: (checked: boolean) => void; children: ReactNode }) {
   return <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary-subtle has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />{children}</label>
@@ -130,7 +130,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
         <Button type="button" size="small" variant="secondary" appearance="outlined" className="ml-auto" leadingIcon={<Plus size={14} aria-hidden="true" />} onClick={add}>키 추가</Button>
       </div><ul className="flex flex-wrap gap-2">{form.variants.map((variant) => <li key={`${variant.gender}:${variant.key}`}><VariantTag variant={variant} onRemove={() => setForm((previous) => ({ ...previous, variants: removeVariant(previous.variants, variant) }))} /></li>)}</ul></div>
       <div className="space-y-2 rounded-xl bg-slate-50 px-4 py-3"><div className="flex items-center gap-3"><label className="flex items-center gap-2 text-sm font-semibold"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.guide} onChange={(event) => setGuide(event.target.checked)} />멜로디 가이드</label>
-        <fieldset disabled={!form.guide} className="ml-auto flex items-center gap-2 disabled:opacity-50"><label htmlFor="guide-level" className="text-sm">음량</label><Slider id="guide-level" min={-30} max={6} step={0.5} snapPoints={[0]} value={form.guide_level_db} onValueChange={setGuideLevel} formatValue={(value) => `${value} dB`} className="w-28" /><input className={`${control} w-20`} aria-label="가이드 음량 숫자" type="number" min={-30} max={6} step={0.5} value={form.guide_level_db} onChange={(event) => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) setGuideLevel(Math.max(-30, Math.min(6, value))) }} /><span className="text-sm">dB</span>
+        <fieldset disabled={!form.guide} className="ml-auto flex items-center gap-2 disabled:opacity-50"><label htmlFor="guide-level" className="text-sm">음량</label><Slider id="guide-level" min={-30} max={6} step={0.5} snapPoints={[0]} value={form.guide_level_db} onValueChange={setGuideLevel} formatValue={(value) => `${value} dB`} className="w-28" /><DecimalInput variant="box" inputSize="small" containerProps={{ className: 'w-20' }} aria-label="가이드 음량 숫자" allowNegative decimalPlaces={1} min={-30} max={6} value={keepTypedMinus(form.guide_level_db)} onChange={(value) => setGuideLevel(Number(value))} /><span className="text-sm">dB</span>
           {api && (preview.state === 'idle' ? <IconAction label="가이드 음량 미리듣기" description={`첫 번째 키로 ${TASTE_SECONDS}초를 들려줘요.`} icon="play" disabled={!guideReady} reason={guideReady ? null : '가이드에 사용할 음표가 없습니다.'} onClick={() => preview.play(previewSettings())} /> : <>{preview.state === 'loading' && <Spinner />}<IconAction label="미리듣기 멈춤" icon="stop" onClick={preview.stop} /></>)}
         </fieldset></div>
         {preview.error && <p className="text-sm text-rose-700" role="alert">{preview.error}</p>}

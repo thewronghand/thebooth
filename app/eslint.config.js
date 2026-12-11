@@ -83,12 +83,33 @@ const WRAPPER_SYNTAX = [
   ...WRAPPERS.map((name) => ({ selector: `ImportSpecifier[imported.name='${name}'][local.name!='${name}']`, message: WRAPPER_IMPORT_MESSAGE })),
   { selector: `ImportDeclaration[source.value=/(${WRAPPERS.join('|')})$/] > ImportNamespaceSpecifier`, message: WRAPPER_IMPORT_MESSAGE }
 ]
+const NATIVE_UI = {
+  button: 'Button(아이콘만이면 IconAction, 글자 링크면 appearance="link", 모양 없는 조작부면 UnstyledButton)',
+  input: 'Input·DecimalInput·Checkbox·Switch·Radio·Slider',
+  select: 'Select·MultiSelect',
+  option: 'Select의 options',
+  optgroup: 'Select의 options',
+  datalist: 'Select searchable',
+  textarea: 'Textarea',
+  progress: 'Progress(@/components/ProgressBar)',
+  meter: 'Progress',
+  dialog: 'Modal·Drawer·ActionToast',
+  details: 'Collapsible + Button',
+  summary: 'Collapsible + Button',
+  a: 'Button as="a"'
+}
+const NATIVE_UI_MESSAGE = (tag) => `<${tag}>는 OS·브라우저 기본 모양과 동작이 나와 앱 UI가 섞인다. @thewrong/ui 부품을 쓴다: ${NATIVE_UI[tag]}. 맞는 부품이 없으면 @thewrong/ui에 먼저 추가한다.`
+const TITLE_MESSAGE = 'title 속성은 OS 기본 툴팁(늦게 뜨고 모양이 다름)을 띄운다. @thewrong/ui Tooltip을 쓴다.'
+const NATIVE_UI_SYNTAX = [
+  ...Object.keys(NATIVE_UI).map((tag) => ({ selector: `JSXOpeningElement[name.name='${tag}']`, message: NATIVE_UI_MESSAGE(tag) })),
+  { selector: "JSXOpeningElement[name.name=/^[a-z]/] > JSXAttribute[name.name='title']", message: TITLE_MESSAGE }
+]
 // 외부 제약: flat config는 같은 규칙을 뒤 설정 객체가 통째로 덮는다.
 const rendererRules = (owns = {}) => ({
   'no-restricted-imports': ['error', { patterns: RENDERER_IMPORTS, paths: owns.effects ? [] : [EFFECT_IMPORT] }],
   'no-restricted-properties': ['error', ...(owns.effects ? [] : EFFECT_PROPERTIES), ...(owns.timers ? [] : TIMER_PROPERTIES)],
   'no-restricted-globals': ['error', ...(owns.timers ? [] : TIMER_GLOBALS)],
-  'no-restricted-syntax': ['error', ...(owns.bridge ? [] : BRIDGE_SYNTAX), ...(owns.timers ? [] : TIMER_SYNTAX), ...WRAPPER_SYNTAX]
+  'no-restricted-syntax': ['error', ...(owns.bridge ? [] : BRIDGE_SYNTAX), ...(owns.timers ? [] : TIMER_SYNTAX), ...WRAPPER_SYNTAX, ...NATIVE_UI_SYNTAX]
 })
 
 export default tseslint.config(

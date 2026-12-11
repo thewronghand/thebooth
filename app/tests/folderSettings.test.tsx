@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
+import { Button, Collapsible } from '@thewrong/ui'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, type Api, type Song } from '@/lib/api'
 import { WRITE_BLOCKED_WINDOWS, type FolderCheck, type FolderSettingsState } from '@shared/writeAccess'
@@ -60,11 +62,26 @@ function helps(): WriteHelp[] {
 }
 
 describe('쓰기 안내', () => {
-  it('권한 차단 안내는 허용할 실행 파일과 기록 파일 위치를 보이고, 위치를 모르면 그 줄을 뺀다', () => {
-    const shown = text(WriteHelpView({ help: { message: WRITE_BLOCKED_WINDOWS, executables: ['thebooth.exe', 'python.exe'], logPath: 'C:\\Logs\\write-failures.log' } }))
-    expect(shown).toContain('python.exe')
-    expect(shown).toContain('기록 파일 위치: C:\\Logs\\write-failures.log')
-    expect(text(WriteHelpView({ help: { message: WRITE_BLOCKED_WINDOWS, executables: ['thebooth.exe', 'python.exe'] } }))).not.toContain('기록 파일 위치')
+  const help: WriteHelp = { message: WRITE_BLOCKED_WINDOWS, executables: ['thebooth.exe', 'python.exe'] }
+  it('권한 차단 안내는 허용할 실행 파일과 기록 파일 위치를 보이고, 위치를 모르면 그 줄을 뺀다', async () => {
+    let shown: WriteHelp = { ...help, logPath: 'C:\\Logs\\write-failures.log' }
+    harness = new HookHarness(() => WriteHelpView({ help: shown })); await harness.flush()
+    expect(text(harness.tree)).toContain('python.exe')
+    expect(text(harness.tree)).toContain('기록 파일 위치: C:\\Logs\\write-failures.log')
+    shown = help; harness.rerender(); await harness.flush()
+    expect(text(harness.tree)).not.toContain('기록 파일 위치')
+  })
+  it('허용할 실행 파일은 접어 두었다가 누르면 펼치고, 펼침 상태를 알린다', async () => {
+    harness = new HookHarness(() => WriteHelpView({ help })); await harness.flush()
+    const toggle = () => findElement(harness!.tree, (item) => item.type === Button && item.props.children === '허용할 실행 파일 보기')!
+    const details = () => findElement(harness!.tree, (item) => item.type === Collapsible)!
+    for (const open of [false, true, false]) {
+      expect(toggle().props['aria-expanded']).toBe(open)
+      expect(details().props).toMatchObject({ open, unmountWhenClosed: true })
+      const markup = renderToStaticMarkup(details() as unknown as ReactElement)
+      if (open) expect(markup).toContain('python.exe'); else expect(markup).toBe('')
+      click('허용할 실행 파일 보기'); await harness.flush()
+    }
   })
 })
 

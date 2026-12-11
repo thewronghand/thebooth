@@ -1,5 +1,5 @@
 import { Button, Checkbox, Select, Textarea, type SelectOption } from '@thewrong/ui'
-import { useCallback, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { InfoTip } from '@/components/InfoTip'
 import { ReasonButton } from '@/components/ReasonButton'
@@ -8,6 +8,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { errorMessage, type Api, type LyricsEditorState, type LyricsFormat, type ParsedLyrics, type Song } from '@/lib/api'
+import { bridge } from '@/lib/bridge'
 import { timeout } from '@/lib/scheduler'
 import { IconAction } from './IconAction'
 import { initialChoices, saveBody, type RubyChoice } from './lyricsEditorLogic'
@@ -63,7 +64,6 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
   const [error, setError] = useState<string | null>(null)
   const pendingRequest = useRef(false)
   const restored = useRef<LyricsEditorState | null>(null)
-  const input = useRef<HTMLInputElement>(null)
   const clearRequest = useRef(false)
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
   const draftRef = useRef(draft)
@@ -119,14 +119,13 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
     setStep(next)
     onStepChange?.(next === 1 ? 'ruby' : 'paste')
   }
-  async function fromFile(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const file = event.currentTarget.files?.[0]
-    event.currentTarget.value = ''
-    if (!file) return
+  async function fromFile(): Promise<void> {
     try {
-      const value = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()).replace(/^\uFEFF/, '')
+      const path = await bridge().openFile({ title: '가사 파일 선택', filters: [{ name: '텍스트 파일', extensions: ['txt'] }] })
+      if (!path) return
+      const { text: value } = await api.readLyricsFile(path)
       update({ parsed: null, text: value }); goToStep(0); setError(null)
-    } catch { setError('파일을 UTF-8 텍스트로 읽지 못했습니다.') }
+    } catch (reason) { setError(errorMessage(reason, '가사 파일을 읽지 못했습니다.')) }
   }
   async function saveAndMake(): Promise<void> {
     if ((!useSaved && !valid) || pendingRequest.current || clearRequest.current || busy || submitBlocked !== null) return
@@ -173,7 +172,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
         <InfoTip label="루비 처리 설명" description={RUBY_HINTS.map((hint) => `${hint}.`).join(' ')} content={RUBY_HINT} />
       </div>}</div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="flex flex-col gap-2"><div className="flex h-control-mini items-center justify-between"><label htmlFor="lyrics-text" className="text-sm font-semibold">입력</label><IconAction label="파일에서 불러오기" icon="open" compact onClick={() => input.current?.click()} /></div><Textarea id="lyrics-text" className="min-h-80" resize value={text} maxLength={200000} onChange={(event) => update({ parsed: null, text: event.target.value })} placeholder={language === 'ja' && format !== 'lines' ? '원문, 발음, 선택 번역을 차례로 입력하고 블록 사이는 빈 줄로 구분하세요.' : '가사를 그대로 붙여넣으세요. 한 줄이 화면의 한 블록이 됩니다.'} /><input ref={input} type="file" accept=".txt,text/plain" className="sr-only" aria-label="가사 텍스트 파일" onChange={(event) => void fromFile(event)} /></div>
+        <div className="flex flex-col gap-2"><div className="flex h-control-mini items-center justify-between"><label htmlFor="lyrics-text" className="text-sm font-semibold">입력</label><IconAction label="파일에서 불러오기" icon="open" compact onClick={() => void fromFile()} /></div><Textarea id="lyrics-text" className="min-h-80" resize value={text} maxLength={200000} onChange={(event) => update({ parsed: null, text: event.target.value })} placeholder={language === 'ja' && format !== 'lines' ? '원문, 발음, 선택 번역을 차례로 입력하고 블록 사이는 빈 줄로 구분하세요.' : '가사를 그대로 붙여넣으세요. 한 줄이 화면의 한 블록이 됩니다.'} /></div>
         <div className="flex flex-col gap-2"><div className="flex h-control-mini items-center justify-between"><h3 className="text-sm font-semibold">미리보기</h3>{blockCount > 0 && <p className="text-sm text-slate-600">총 {blockCount}개</p>}</div>
           <div className="relative min-h-80 flex-1 rounded-control-medium border border-border-subtle"><div data-lyrics-preview className={`absolute inset-0 space-y-2 overflow-y-auto p-2 [scrollbar-gutter:stable] ${error && !parsed ? 'opacity-50' : ''}`}>{preview && (blockCount ? preview.blocks.map((block) => <article key={block.number} className="rounded-lg bg-slate-50 p-3 text-sm"><strong>{block.number}</strong>{block.error && <p className="text-rose-700">{block.error}</p>}<p className="mt-1 break-words">{block.original}</p><p className="break-words text-slate-600">{block.pronunciation}</p>{block.translation && <p className="break-words text-slate-500">{block.translation}</p>}</article>) : onlyRemoved && <p className="flex h-full items-center justify-center text-sm text-slate-500">표시할 가사가 없습니다.</p>)}</div></div></div></div>
     </> : <>

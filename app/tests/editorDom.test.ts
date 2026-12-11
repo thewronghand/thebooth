@@ -21,7 +21,40 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
     const address = server.httpServer?.address()
     if (!address || typeof address === 'string' || typeof electronPath !== 'string') throw new Error('시험 환경을 열 수 없습니다.')
     const { stdout } = await promisify(execFile)(electronPath, [resolve('tests/fixtures/editorDom.mjs'), `http://127.0.0.1:${address.port}/tests/fixtures/editorDom.html`], { timeout: 40000, env: { ...process.env, HOME: temporary, UI_TEST_TMP: temporary } })
-    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { stability: { before: { focused: boolean; headerHeight: number }; after: { focused: boolean; connected: boolean; monitor: boolean; drawer: boolean; headerHeight: number } }; flips: number[]; mixerGrow: boolean[]; threshold: number; wide: { width: number; timelineWidth: number; timelineBottom: number; canvasCount: number; inspectorWidth: number; layout: Layout; collapsed: Layout; collapsedInspector: boolean; expanded: Layout; update: { index: number; span: number[] } }; large: Layout; compact: Layout; heights: { height: number; layout: Layout }[]; narrowLayout: { automatic: Layout; blocked: boolean; reason: string | null; onScreen: boolean; afterAttempt: Layout }; lockTooltip: string | null; jitter: Drag; body: Drag; start: Drag; end: Drag; narrow: { width: number; height: number; timelineWidth: number; timelineBottom: number; syllablesBottom: number; drawerHeight: number; returnedFocus: string; steps: string; inputLabel: string } }
+    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { title: Record<'edited' | 'saved' | 'hovered' | 'cancelled' | 'left' | 'tabbed', TitleState>; separators: Record<string, { hovered: Separator; pressed: Separator }>; truncated: Truncated[]; stability: { before: { focused: boolean; headerHeight: number }; after: { focused: boolean; connected: boolean; monitor: boolean; drawer: boolean; headerHeight: number } }; flips: number[]; mixerGrow: boolean[]; threshold: number; wide: { width: number; timelineWidth: number; timelineBottom: number; canvasCount: number; inspectorWidth: number; layout: Layout; collapsed: Layout; collapsedInspector: boolean; expanded: Layout; update: { index: number; span: number[] } }; large: Layout; compact: Layout; heights: { height: number; layout: Layout }[]; narrowLayout: { automatic: Layout; blocked: boolean; reason: string | null; onScreen: boolean; afterAttempt: Layout }; lockTooltip: string | null; jitter: Drag; body: Drag; start: Drag; end: Drag; narrow: { width: number; height: number; timelineWidth: number; timelineBottom: number; syllablesBottom: number; drawerHeight: number; returnedFocus: string; steps: string; inputLabel: string } }
+    expect(result.title.edited).toMatchObject({ editing: true, focused: true, tooltip: null })
+    expect(result.title.saved).toMatchObject({ editing: false, focused: true, tooltip: null })
+    expect(result.title.saved.savedTitles).toEqual([result.title.saved.shown])
+    expect(result.title.saved.shown).toContain(' 새 이름')
+    expect(result.title.hovered.tooltip).toBe('클릭하여 편집')
+    expect(result.title.cancelled).toMatchObject({ editing: false, focused: true, tooltip: null, savedTitles: result.title.saved.savedTitles })
+    expect(result.title.left).toMatchObject({ focused: false, tooltip: '시작 화면' })
+    expect(result.title.tabbed).toMatchObject({ focused: true, tooltip: '클릭하여 편집' })
+    for (const { hovered, pressed } of Object.values(result.separators)) {
+      expect(hovered.separator).toEqual(hovered.frame)
+      expect(hovered.tooltip?.text).toBe('끌어서 크기 조절 · 두 번 눌러 기본값')
+      expect(pressed.tooltip).toBeNull()
+    }
+    const inspectorEdge = result.separators['인스펙터 폭 조절'].hovered
+    expect(inspectorEdge.separator.width).toBe(8)
+    expect(inspectorEdge.separator.left - inspectorEdge.tooltip!.right).toBeGreaterThanOrEqual(0)
+    expect(inspectorEdge.separator.left - inspectorEdge.tooltip!.right).toBeLessThan(12)
+    const timelineEdge = result.separators['타임라인 높이 조절'].hovered
+    expect(timelineEdge.separator.height).toBe(8)
+    expect(timelineEdge.separator.top - timelineEdge.tooltip!.bottom).toBeGreaterThanOrEqual(0)
+    expect(timelineEdge.separator.top - timelineEdge.tooltip!.bottom).toBeLessThan(12)
+    const [short, roomy] = result.truncated
+    for (const box of [short, roomy]) {
+      expect(box.neighbor.width).toBe(40)
+      expect(box.neighbor.right).toBeLessThanOrEqual(box.host.right + 0.1)
+      expect(box.text.right).toBeLessThanOrEqual(box.neighbor.left + 0.1)
+      expect(box.status.width).toBeCloseTo(box.host.width - 40, 0)
+      expect(box.text.width).toBeCloseTo(box.status.width, 0)
+    }
+    expect(short.clipped).toBe(true)
+    expect(short.tooltip).toMatchObject({ text: '/Users/me/projects/a-very-long-folder-name-without-any-spaces-at-all/another-long-folder-name/곡.booth', overflow: 0 })
+    expect(roomy.clipped).toBe(false)
+    expect(roomy.tooltip).toBeNull()
     expect(result.flips).toEqual([0, 0, 0, 0, 0, 0])
     expect(result.mixerGrow).toEqual([true, false, true])
     expect(result.stability.before.focused).toBe(true)
@@ -92,9 +125,13 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
     await server.close()
     await rm(temporary, { recursive: true, force: true })
   }
-}, 15000)
+}, 60000)
 
 interface Rect { top: number; bottom: number; height: number; width: number }
+interface Box extends Rect { left: number; right: number }
+interface TitleState { editing: boolean; focused: boolean; tooltip: string | null; shown: string; savedTitles: string[] }
+interface Separator { separator: Box; frame: Box; tooltip: Box & { text: string } | null }
+interface Truncated { host: Box; status: Box; text: Box; neighbor: Box; clipped: boolean; tooltip: Box & { text: string; overflow: number } | null }
 interface Layout { monitor: Rect | null; header: Rect; controls: Rect; mixer: Rect; mixerOverflow: boolean; timeline: Rect; minimap: Rect; detail: Rect }
 interface PointerState { start: number; end: number; captures: number; captureActive: boolean; pointerTarget: string; drawer: boolean; dirty: boolean }
 interface Drag { down: PointerState; moved: PointerState; up: PointerState }

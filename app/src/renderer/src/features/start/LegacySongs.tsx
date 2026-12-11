@@ -1,6 +1,7 @@
 import { Button } from '@thewrong/ui'
 import { useCallback, useRef, useState } from 'react'
 import { ProgressBar } from '@/components/ProgressBar'
+import { TruncatedText } from '@/components/TruncatedText'
 import { useConfirm } from '@/components/useConfirm'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
@@ -129,7 +130,7 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
   const count = songs?.length ?? 0
   if (count === 0 && !result && !error && !notice && !loadError && !writeHelp) return dialog
   const folderRow = <div className="flex flex-wrap items-center gap-2">
-    <span className="min-w-0 truncate">저장 위치: <span className="font-medium" title={folder ?? undefined}>{folder ?? (folderUnknown ? '위치를 골라 주세요' : '확인하는 중…')}</span></span>
+    <span className="flex min-w-0 gap-1"><span className="shrink-0">저장 위치:</span><TruncatedText text={folder ?? (folderUnknown ? '위치를 골라 주세요' : '확인하는 중…')} className="font-medium" /></span>
     <Button size="small" variant="secondary" appearance="outlined" disabled={locked} onClick={() => void changeFolder()}>위치 바꾸기</Button>
   </div>
   const progressView = progress && <div role="status" className="space-y-1">

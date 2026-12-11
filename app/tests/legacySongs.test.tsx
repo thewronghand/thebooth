@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError, type Api, type LegacySong } from '@/lib/api'
 import { FOLDER_MISSING, WRITE_BLOCKED_WINDOWS, type FolderCheck, type PrepareFolderResult } from '@shared/writeAccess'
+import { TruncatedText } from '@/components/TruncatedText'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import type { WriteHelp } from '@/lib/folderCheck'
 import { findElement, HookHarness, type Element } from './hookHarness'
@@ -54,7 +55,7 @@ async function settle(): Promise<void> { for (let i = 0; i < 4; i += 1) await ha
 function text(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(text).join('')
-  if (typeof node === 'object' && node !== null && 'props' in node) return text((node as Element).props.children as ReactNode)
+  if (typeof node === 'object' && node !== null && 'props' in node) return (node as Element).type === TruncatedText ? String((node as Element).props.text) : text((node as Element).props.children as ReactNode)
   return ''
 }
 function button(label: string, scope: ReactNode = harness!.tree): Element {
@@ -245,16 +246,16 @@ it('위치 바꾸기로 고른 폴더는 메인·사이드카 쓰기 확인을 �
   click('위치 바꾸기'); await settle()
   expect(bridge.probeFolder).toHaveBeenCalledWith('/picked', {})
   expect(api.probeFolder).toHaveBeenCalledWith('/picked')
-  expect(text(harness!.tree)).toContain('저장 위치: /docs/thebooth')
+  expect(text(harness!.tree)).toContain('저장 위치:/docs/thebooth')
   expect(alertText()).toContain(WRITE_BLOCKED_WINDOWS)
   expect((helpElement()!.props.help as WriteHelp).executables).toEqual(['C:\\Programs\\thebooth\\thebooth.exe', 'C:\\runtime\\cpython-3.12\\python.exe'])
   api.probeFolder.mockClear()
   bridge.probeFolder.mockResolvedValueOnce({ ok: false, kind: 'write_blocked', message: WRITE_BLOCKED_WINDOWS })
   click('위치 바꾸기'); await settle()
   expect(api.probeFolder).not.toHaveBeenCalled()
-  expect(text(harness!.tree)).toContain('저장 위치: /docs/thebooth')
+  expect(text(harness!.tree)).toContain('저장 위치:/docs/thebooth')
   click('위치 바꾸기'); await settle()
-  expect(text(harness!.tree)).toContain('저장 위치: /picked')
+  expect(text(harness!.tree)).toContain('저장 위치:/picked')
   expect(helpElement()).toBeUndefined()
 })
 
@@ -269,7 +270,7 @@ it('옮기다 쓰기 차단(write_blocked)이 나면 남은 곡을 시도하지 
   expect(findElement(harness!.tree, (item) => item.type === 'ul' && item.props['aria-label'] === '옮기지 못한 곡')).toBeUndefined()
   expect(props.onMigratingChange).toHaveBeenLastCalledWith(false)
   click('위치 바꾸기', helpElement()!.props.children as ReactNode); await settle()
-  expect(text(harness!.tree)).toContain('저장 위치: /picked')
+  expect(text(harness!.tree)).toContain('저장 위치:/picked')
   click('옮기기'); await settle()
   expect(api.migrateSong.mock.calls.slice(1).map((call) => call[0])).toEqual(['a', 'b', 'c'])
 })

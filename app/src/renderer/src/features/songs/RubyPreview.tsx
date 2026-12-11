@@ -1,3 +1,4 @@
+import { UnstyledButton } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import type { LyricsBlock } from '@/lib/api'
 import { toggleRuby, type RubyChoice } from './lyricsEditorLogic'
@@ -16,7 +17,7 @@ export function RubyPreview({ block, choice, editedGroups, onChange }: { block: 
     const uncertain = group.uncertain && !editedGroups?.has(groupIndex)
     const kana = (start: number, end: number) => chars.slice(start, end).map((char, i) => {
       const position = start - group.start + i
-      return <button key={position} type="button" aria-label={`${block.number}번째 블록 ${groupIndex + 1}번째 한자 묶음의 루비 경계 ${position + 1}`} aria-pressed={position < count} className={`cursor-pointer rounded-sm hover:bg-brand-100 ${KANA_BORDER_CLASS_NAME} ${uncertain ? UNCERTAIN_CLASS_NAME : CERTAIN_CLASS_NAME}`} onClick={() => onChange(toggleRuby(choice, groupIndex, position), groupIndex)}>{char}</button>
+      return <UnstyledButton key={position} aria-label={`${block.number}번째 블록 ${groupIndex + 1}번째 한자 묶음의 루비 경계 ${position + 1}`} aria-pressed={position < count} className={`cursor-pointer rounded-sm hover:bg-brand-100 ${KANA_BORDER_CLASS_NAME} ${uncertain ? UNCERTAIN_CLASS_NAME : CERTAIN_CLASS_NAME}`} onClick={() => onChange(toggleRuby(choice, groupIndex, position), groupIndex)}>{char}</UnstyledButton>
     })
     nodes.push(<span key={group.kanji_start}><ruby><span>{chars.slice(group.kanji_start, group.kanji_end).join('')}</span><rt>{kana(group.start, group.start + count)}</rt></ruby>{kana(group.start + count, group.end)}</span>)
     offset = group.end
