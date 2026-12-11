@@ -35,7 +35,7 @@ describe('내보내기 영상 설정', () => {
 
   describe('꺼진 이유를 달아 두는 자리', () => {
     const noFfmpeg = 'MP4를 사용하려면 환경 설정에서 ffmpeg를 받아 주세요.'
-    const card = /<div tabindex="0"[^>]*>(?=<label[^>]*>(?:(?!<\/label>).)*영상 \(MP4\))/
+    const card = /<div role="group" tabindex="0"[^>]*>(?=<label[^>]*>(?:(?!<\/label>).)*영상 \(MP4\))/
     const submit = /<span\b[^>]*aria-label="내보내기"[^>]*>/
     const render = (models: Model[] | null, value: Partial<ExportSettings>, current: Song = song) => renderToStaticMarkup(<ExportForm song={current} models={models} busy={false} onPrepare={() => {}} onExport={() => {}} value={{ ...initialExport(null), output_dir: '/tmp', ...value }} onChange={() => {}} />)
 
@@ -74,7 +74,7 @@ describe('내보내기 영상 설정', () => {
       ['정렬 전이면', { status: { ...song.status, alignment: 'stale' } }, "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다."]
     ] as const)('%s 꺼진 가사 포함 칸에 이유를 단다', (_name, patch, reason) => {
       const html = render([ffmpeg], { formats: ['mp4'] }, { ...song, ...patch })
-      expect(tipOf(html, /<div tabindex="0"[^>]*>(?=<label[^>]*>(?:(?!<\/label>).)*가사 포함)/)?.replaceAll('&#x27;', "'")).toBe(reason)
+      expect(tipOf(html, /<div role="group" tabindex="0"[^>]*>(?=<label[^>]*>(?:(?!<\/label>).)*가사 포함)/)?.replaceAll('&#x27;', "'")).toBe(reason)
       expect(screenText(html)).toContain('가사 포함')
       expect(screenText(html)).not.toContain('탭에서')
     })

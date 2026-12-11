@@ -120,7 +120,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
         {reason?.settings && <p className="text-xs text-slate-500"><Button type="button" appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
       </div>
       <fieldset disabled={!mp4Selected} aria-label="영상 설정" className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-sm disabled:opacity-50">
-        <LockTip reason={lyricsLocked}><label className={`flex items-center gap-2 ${lyricsLocked ? 'text-slate-400' : ''}`}><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={withLyrics} disabled={lyricsLocked !== null} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label></LockTip>
+        <LockTip fill reason={lyricsLocked}><label className={`flex items-center gap-2 ${lyricsLocked ? 'text-slate-400' : ''}`}><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={withLyrics} disabled={lyricsLocked !== null} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label></LockTip>
         <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{(withLyrics || withPitchBars) && ` · ${boxLabel}`}{withLyrics && form.ruby && song.has_ruby && ' · 루비'}{withLyrics && form.countdown && ' · 카운트다운'}{form.title_card && ' · 곡 정보 카드'}{withPitchBars && ` · ${pitchBarsLabel}`}</p>
       </fieldset>
       <div className="space-y-3"><h3 className={heading}>키 목록</h3><div className="flex items-center gap-2">

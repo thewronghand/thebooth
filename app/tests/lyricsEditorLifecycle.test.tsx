@@ -456,6 +456,19 @@ describe('만들기를 막은 이유', () => {
     expect(findElement(harness!.tree, (item) => item.props.children === reason)).toBeUndefined()
   })
 
+  it('루비 확인 단계의 꺼진 [만들기]에도 이유를 단다', async () => {
+    harness!.unmount()
+    const onMake = vi.fn(async () => {})
+    const group = { kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 2, uncertain: false, reading: 2 }
+    const japanese: ParsedLyrics = { ...parsed, format: 'three_line', ruby: true, blocks: [{ ...parsed.blocks[0], original: '星ほし', pronunciation: '호시', ruby: [group] }] }
+    const api = { getLyricsEditor: vi.fn().mockResolvedValue({ text: '星ほし\n호시', language: 'ja', ruby: true, format: 'auto', blocks: [] }), parseLyrics: vi.fn().mockResolvedValue(japanese), saveLyricsEditor: save } as unknown as Api
+    harness = new HookHarness(() => LyricsEditor({ api, song: currentSong, busy: false, visible: true, onSaved: () => {}, onMake, submitLabel: '만들기', submitBlocked: reason }))
+    await harness.flush(); await vi.advanceTimersByTimeAsync(180); await harness.flush()
+    ;(button(harness.tree, '다음')!.props.onClick as () => void)(); await harness.flush()
+    expect(findElement(harness.tree, (item) => item.type === RubyHowTo)).toBeDefined()
+    expect(button(harness.tree, '만들기')?.props).toMatchObject({ disabled: true, reason })
+  })
+
   it('막은 이유가 없으면 저장된 가사로 바로 만든다', async () => {
     const onMake = vi.fn(async () => {})
     await open(null, onMake)

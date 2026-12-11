@@ -271,7 +271,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const narrow = useSyncExternalStore(subscribeNarrow, narrowNow, narrowNow)
   const shortHeight = useSyncExternalStore(subscribeShortHeight, shortHeightNow, shortHeightNow)
   const monitorOpen = monitorFits && (monitorOverride ?? true)
-  const monitorLock = monitorOpen || monitorFits ? null : '공간이 부족해 펼칠 수 없습니다.'
+  const monitorLock = monitorFits ? null : '공간이 부족해 펼칠 수 없습니다.'
   const drawerMode = narrow || !monitorOpen
   if (focusLyricsToken && focusLyricsToken !== seenFocusLyrics) {
     setSeenFocusLyrics(focusLyricsToken)
@@ -678,7 +678,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       <Select variant="box" selectSize="small" label="박스 색" labelOption="sustain" disabled={Boolean(boxLock) || screenLocked} value={screen.boxTone} options={BOX_TONE_OPTIONS} onChange={(tone) => { if (tone !== screen.boxTone && (tone === 'dark' || tone === 'light' || tone === 'auto')) void saveScreen({ ...screen, boxTone: tone }, { box_tone: tone }) }} />
       <label className="flex items-center gap-2">박스 불투명도<BoxOpacityInput value={opacityDraft} disabled={Boolean(boxLock) || screenLocked} onDraft={setOpacityDraft} onCommit={(value) => { const number = Number(value); if (value.trim() && Number.isInteger(number) && number >= 10 && number <= 100) { setOpacityDraft(String(number)); if (number !== screen.boxOpacity) void saveScreen({ ...screen, boxOpacity: number }, { box_opacity: number }) } else setOpacityDraft(String(screen.boxOpacity)) }} /> %</label>
     </LockTip>
-    <LockTip reason={song.has_ruby ? null : '이 곡 가사에 루비가 없습니다'}><label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="루비 표시" disabled={!song.has_ruby || screenLocked} checked={Boolean(song.has_ruby && screen.ruby)} onChange={(event) => { const ruby = event.target.checked; void saveScreen({ ...screen, ruby }, { ruby }) }} />루비 표시</label></LockTip>
+    <LockTip fill reason={song.has_ruby ? null : '이 곡 가사에 루비가 없습니다'}><label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="루비 표시" disabled={!song.has_ruby || screenLocked} checked={Boolean(song.has_ruby && screen.ruby)} onChange={(event) => { const ruby = event.target.checked; void saveScreen({ ...screen, ruby }, { ruby }) }} />루비 표시</label></LockTip>
     <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="곡 정보 카드" disabled={screenLocked} checked={Boolean(screen.titleCard)} onChange={(event) => { const titleCard = event.target.checked ? { seconds: 5 } : null; void saveScreen({ ...screen, titleCard }, { title_card: titleCard }) }} />곡 정보 카드</label>
     <label className="flex items-center gap-2">카드 길이<SecondsInput label="곡 정보 카드 길이" editKey="title-card-seconds" onInputDraft={markDraft} onInvalid={markInvalid} value={screen.titleCard?.seconds ?? 5} min={2} max={15} disabled={!screen.titleCard || screenLocked} onCommit={(seconds) => { const titleCard = { seconds }; return saveScreen({ ...screen, titleCard }, { title_card: titleCard }) }} /> 초</label>
     <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="카운트다운" disabled={screenLocked} checked={Boolean(screen.countdown)} onChange={(event) => { const countdown = event.target.checked ? { min_gap: 5 } : null; void saveScreen({ ...screen, countdown }, { countdown }) }} />카운트다운</label>

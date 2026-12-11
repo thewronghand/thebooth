@@ -31,9 +31,9 @@ describe('실행 환경 정지 안내', () => {
     expect(html).toContain('>Python과 패키지를 설치하고 있습니다.</p>')
     expect(html).toContain('>Apple Silicon (MPS)</p>')
     expect(renderToStaticMarkup(<RuntimePanel state={{ status: 'checking', startedAt: 1 }} />)).not.toMatch(icon)
-    const failed = renderToStaticMarkup(<RuntimePanel state={{ status: 'ready', variant: 'cpu' }} />)
-    expect(failed).not.toMatch(icon)
-    expect(failed).toContain('>CPU</p>')
+    const ready = renderToStaticMarkup(<RuntimePanel state={{ status: 'ready', variant: 'cpu' }} />)
+    expect(ready).not.toMatch(icon)
+    expect(ready).toContain('>CPU</p>')
   })
 
   it('취소 완료를 기다려 한 번 재시도하고, 취소가 실패하면 재시도하지 않는다', async () => {
