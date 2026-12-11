@@ -25,8 +25,8 @@ const TOOLS = {
   fitSong: { label: '곡 전체', icon: 'fitSong', description: '상세 타임라인에 곡 처음부터 끝까지 보이게 합니다.' }
 } as const
 const SYLLABLE_TOOLS = {
-  zoomIn: { label: '음절 줄 확대', icon: 'zoomIn', description: '선택한 블록의 음절 줄만 두 배로 확대합니다.', factor: 1 / 2 },
-  zoomOut: { label: '음절 줄 축소', icon: 'zoomOut', description: '선택한 블록의 음절 줄만 두 배 넓은 구간으로 봅니다.', factor: 2 }
+  zoomIn: { label: '음절 줄 확대', icon: 'zoomIn', factor: 1 / 2 },
+  zoomOut: { label: '음절 줄 축소', icon: 'zoomOut', factor: 2 }
 } as const
 const SNAP = { label: '클립', icon: 'snap', description: '블록을 끌 때 다른 블록의 양 끝이나 멈춰 있는 재생 위치에 붙입니다.' } as const
 const SNAP_PIXELS = 8
@@ -502,7 +502,7 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
       onPointerUp={(event) => { if (band?.pointer !== event.pointerId) return; if (band.from === band.to) setCharSelection(null); setBand(null) }}
       onPointerCancel={() => setBand(null)} onLostPointerCapture={() => { setBand(null); syllableBar.release() }}>
       <div role="group" aria-label="음절 줄 도구" className={`absolute bottom-1 right-1 z-10 flex opacity-0 group-hover:opacity-100 has-focus-visible:opacity-100 ${FLOATING_TOOL_CHIP}`} onMouseDown={(event) => event.preventDefault()}>
-        {Object.values(SYLLABLE_TOOLS).map(({ factor, ...tool }) => <IconAction key={tool.icon} {...tool} dense disabled={!selectedRange} reason={selectedRange ? null : explain(tool.description, '글자가 없는 블록입니다.')} onClick={() => syllableBar.zoomBy(factor)} />)}
+        {Object.values(SYLLABLE_TOOLS).map(({ factor, ...tool }) => <IconAction key={tool.icon} {...tool} dense disabled={!selectedRange} reason={selectedRange ? null : '글자가 없는 블록입니다.'} onClick={() => syllableBar.zoomBy(factor)} />)}
       </div>
       {notes && notes.length > 0 && <NoteCanvas notes={notes} view={syllableView} />}
       {band && <div className="pointer-events-none absolute inset-y-0 bg-brand-400/30" style={{ left: `${syllablePercent(Math.min(band.from, band.to))}%`, width: `${Math.abs(band.to - band.from) / syllableSpan * 100}%` }} />}

@@ -227,7 +227,7 @@ describe('음절 줄 확대', () => {
     for (const label of ['음절 줄 확대', '음절 줄 축소']) {
       const tool = element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === label)
       expect(tool.props.disabled).toBe(true)
-      expect(tool.props.reason).toContain('글자가 없는 블록입니다.')
+      expect(tool.props.reason).toBe('글자가 없는 블록입니다.')
     }
   })
 })
