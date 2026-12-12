@@ -1,4 +1,4 @@
-import type { BoxTone, ExportSettings, Song, SquareView, VideoBackground, WideView } from '@/lib/api'
+import type { BoxTone, ExportSettings, ScreenSettingsPatch, Song, SquareView, VideoBackground, WideView } from '@/lib/api'
 import { visualizerSlots } from './visualizer'
 
 export interface MonitorSettings {
@@ -39,4 +39,19 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     squareView: slots.square,
     wideView: slots.wide
   }
+}
+
+export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): ScreenSettingsPatch {
+  const patch: ScreenSettingsPatch = {}
+  if (draft.resolution !== applied.resolution) patch.resolution = draft.resolution
+  if (draft.background !== applied.background) { patch.background = draft.background; patch.box = draft.box }
+  if (draft.box !== applied.box) patch.box = draft.box
+  if (draft.boxOpacity !== applied.boxOpacity) patch.box_opacity = draft.boxOpacity
+  if (draft.boxTone !== applied.boxTone) patch.box_tone = draft.boxTone
+  if (Boolean(draft.ruby) !== Boolean(applied.ruby)) patch.ruby = Boolean(draft.ruby)
+  if (draft.titleCard?.seconds !== applied.titleCard?.seconds) patch.title_card = draft.titleCard ?? null
+  if (draft.countdown?.min_gap !== applied.countdown?.min_gap) patch.countdown = draft.countdown ?? null
+  if (draft.squareView && draft.squareView !== applied.squareView) patch.square_view = draft.squareView
+  if (draft.wideView && draft.wideView !== applied.wideView) patch.wide_view = draft.wideView
+  return patch
 }

@@ -29,7 +29,7 @@ import { createLeaveGuards, type LeaveGuard, type RegisterLeaveGuard } from '@/f
 import type { ProjectHandle, ProjectStatus } from '@/features/editor/projectSave'
 import { EditorStatus } from '@/features/editor/EditorStatus'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
-import { MonitorPlaceholder } from '@/features/editor/Monitor'
+import { Monitor, MonitorPlaceholder } from '@/features/editor/Monitor'
 import type { LaneMutes } from '@/features/editor/LaneHeads'
 import { TimelinePlaceholder } from '@/features/editor/Timeline'
 import { EditorContainer } from '@/features/editor/EditorContainer'
@@ -66,6 +66,8 @@ function typeInto(input: Element, value: string): void {
 function blurWith(input: Element, value: string): void { (input.props.onBlur as (event: object) => void)({ currentTarget: { value } }) }
 function button(tree: ReactNode, label: string): Element { return element(tree, (item) => (item.props.children === label || (item.type === IconAction && item.props.label === label)) && typeof item.props.onClick === 'function') }
 function click(item: Element): void { (item.props.onClick as () => void)() }
+function applyButton(): Element { return button(parent!.tree, '적용') }
+async function apply(): Promise<void> { click(applyButton()); await parent!.flush(); await parent!.flush() }
 function visualizerPicker(): Element { return element(parent!.tree, (item) => item.type === VisualizerPicker) }
 function lockReason(label: string): unknown { return element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props['aria-label'] === label || child.props.label === label) !== undefined).props.reason }
 function renderChild(parentTree: ReactNode, component: typeof Timeline): ReactNode {
@@ -1154,14 +1156,50 @@ describe('편집기 상단과 화면 설정', () => {
     expect(shown('제목을 저장하지 못했습니다.')).toBeUndefined()
     expect(guards.unsaved()).toBe(false)
   })
-  it('화면 설정은 부분 저장하며 오류를 탭에 표시한다', async () => {
+  it('화면 설정은 적용을 눌러야 바뀐 것만 저장하고 미리보기에 반영하며, 실패하면 오류를 탭에 표시하고 고친 값은 남긴다', async () => {
     const updateSong = vi.fn().mockRejectedValueOnce(new Error('저장 오류')).mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount()
-    const resolution = element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
-    ;(resolution.props.onChange as (value: string) => void)('1920x1080'); await parent!.flush(); await parent!.flush()
-    expect(updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { resolution: '1920x1080' } })
+    const resolution = () => element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
+    const previewResolution = () => (element(parent!.tree, (item) => item.type === Monitor).props.settings as { resolution: string }).resolution
+    expect(applyButton().props.disabled).toBe(true)
+    ;(resolution().props.onChange as (value: string) => void)('1920x1080'); await parent!.flush(); await parent!.flush()
+    expect(updateSong).not.toHaveBeenCalled()
+    expect(resolution().props.value).toBe('1920x1080')
+    expect(previewResolution()).toBe('1280x720')
+    await apply()
+    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { resolution: '1920x1080' } })
     expect(findElement(parent!.tree, (item) => item.props.children === '화면 설정을 저장하지 못했습니다.')).toBeDefined()
+    expect(previewResolution()).toBe('1280x720')
+    expect(resolution().props.value).toBe('1920x1080')
+    await apply()
+    expect(updateSong).toHaveBeenCalledTimes(2)
+    expect(previewResolution()).toBe('1920x1080')
+    expect(applyButton().props.disabled).toBe(true)
+  })
+  it('되돌리기는 적용하지 않은 화면 설정을 지금 적용된 값으로 되돌린다', async () => {
+    const updateSong = vi.fn().mockResolvedValue(song)
+    api = { ...api, updateSong } as unknown as Api
+    await mount({ ...song, has_ruby: true })
+    const checkbox = (label: string) => element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === label)
+    ;(checkbox('루비 표시').props.onChange as (event: object) => void)({ target: { checked: true } }); await parent!.flush()
+    expect(checkbox('루비 표시').props.checked).toBe(true)
+    click(button(parent!.tree, '되돌리기')); await parent!.flush()
+    expect(checkbox('루비 표시').props.checked).toBe(false)
+    expect(applyButton().props.disabled).toBe(true)
+    expect(updateSong).not.toHaveBeenCalled()
+  })
+  it('적용하지 않은 화면 설정은 unsaved이고, 떠날 때 버릴지 묻는다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    await mount()
+    expect(guards.unsaved()).toBe(false)
+    ;(element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도').props.onChange as (value: string) => void)('1920x1080'); await parent!.flush()
+    expect(guards.unsaved()).toBe(true)
+    const leaving = guards.confirm(); await sync(); await sync()
+    const dialog = element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '편집기 닫기')
+    expect(JSON.stringify(dialog.props.children)).toContain('저장하지 않은 화면 설정을 버리고 이동할까요?')
+    click(element(dialog.props.footer as ReactNode, (entry) => entry.props.children === '취소' && typeof entry.props.onClick === 'function'))
+    await expect(leaving).resolves.toBe(false)
   })
   it('가수를 편집하고 비우거나 취소할 수 있다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
@@ -1178,25 +1216,21 @@ describe('편집기 상단과 화면 설정', () => {
     expect(updateSong).toHaveBeenCalledTimes(1)
     expect(header('가수').editing).toBe(false)
   })
-  it('루비와 카드, 카운트다운을 각각 부분 저장한다', async () => {
+  it('루비와 카드, 카운트다운을 고친 뒤 적용하면 한 번에 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, has_ruby: true })
-    for (const [label, expected] of [
-      ['루비 표시', { ruby: true }],
-      ['곡 정보 카드', { title_card: { seconds: 5 } }],
-      ['카운트다운', { countdown: { min_gap: 5 } }]
-    ] as const) {
+    for (const label of ['루비 표시', '곡 정보 카드', '카운트다운']) {
       const checkbox = element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === label)
-      ;(checkbox.props.onChange as (event: object) => void)({ target: { checked: true } }); await parent!.flush(); await parent!.flush()
-      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: expected })
+      ;(checkbox.props.onChange as (event: object) => void)({ target: { checked: true } }); await parent!.flush()
     }
     const card = element(parent!.tree, (item) => item.props.label === '곡 정보 카드 길이')
-    ;(card.props.onCommit as (value: number) => void)(7.5); await parent!.flush(); await parent!.flush()
-    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { title_card: { seconds: 7.5 } } })
+    expect((card.props.onCommit as (value: number) => boolean)(7.5)).toBe(true); await parent!.flush()
     const countdown = element(parent!.tree, (item) => item.props.label === '카운트다운 앞 공백')
-    ;(countdown.props.onCommit as (value: number) => void)(8); await parent!.flush(); await parent!.flush()
-    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { countdown: { min_gap: 8 } } })
+    expect((countdown.props.onCommit as (value: number) => boolean)(8)).toBe(true); await parent!.flush()
+    expect(updateSong).not.toHaveBeenCalled()
+    await apply()
+    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { ruby: true, title_card: { seconds: 7.5 }, countdown: { min_gap: 8 } } })
   })
   it('루비 없는 곡은 루비 표시를 비활성화한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
@@ -1223,49 +1257,56 @@ describe('편집기 상단과 화면 설정', () => {
     expect([picker.props.square, picker.props.wide]).toEqual(['off', 'off'])
     expect(lockReason('비주얼라이저')).toBe(reason)
   })
-  it('비주얼라이저 두 칸을 각각 부분 저장하고, 지금 값을 다시 고르면 저장하지 않는다', async () => {
+  it('비주얼라이저 두 칸을 고른 뒤 적용하면 한 번에 저장하고, 적용한 값을 다시 고르면 적용할 것이 없다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount()
     expect(lockReason('비주얼라이저')).toBeNull()
     expect([visualizerPicker().props.square, visualizerPicker().props.wide]).toEqual(['off', 'off'])
-    ;(visualizerPicker().props.onSquare as (view: string) => void)('trail'); await parent!.flush(); await parent!.flush()
-    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { square_view: 'trail' } })
-    ;(visualizerPicker().props.onWide as (view: string) => void)('heat'); await parent!.flush(); await parent!.flush()
-    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { wide_view: 'heat' } })
-    expect([visualizerPicker().props.square, visualizerPicker().props.wide]).toEqual(['trail', 'heat'])
+    ;(visualizerPicker().props.onSquare as (view: string) => void)('trail'); await parent!.flush()
     ;(visualizerPicker().props.onWide as (view: string) => void)('heat'); await parent!.flush()
-    expect(updateSong).toHaveBeenCalledTimes(2)
+    expect(updateSong).not.toHaveBeenCalled()
+    expect([visualizerPicker().props.square, visualizerPicker().props.wide]).toEqual(['trail', 'heat'])
+    await apply()
+    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { square_view: 'trail', wide_view: 'heat' } })
+    ;(visualizerPicker().props.onWide as (view: string) => void)('heat'); await parent!.flush()
+    expect(applyButton().props.disabled).toBe(true)
+    expect(element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props.children === '적용') !== undefined).props.reason).toBe('바꾼 화면 설정이 없습니다')
   })
-  it('박스 색을 부분 저장한다', async () => {
+  it('박스 색을 적용하면 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, export_defaults: { box: true } })
     const tone = () => element(parent!.tree, (item) => item.type === Select && item.props.label === '박스 색')
     expect(tone().props.value).toBe('dark')
     for (const value of ['light', 'auto', 'dark']) {
-      ;(tone().props.onChange as (value: string) => void)(value); await parent!.flush(); await parent!.flush()
-      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { box_tone: value } })
+      ;(tone().props.onChange as (value: string) => void)(value); await parent!.flush()
       expect(tone().props.value).toBe(value)
+      await apply()
+      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { box_tone: value } })
     }
   })
-  it.each(['해상도', '배경', '박스 색'])('%s에서 지금 값을 다시 고르면 저장하지 않는다', async (label) => {
+  it.each(['해상도', '배경', '박스 색'])('%s에서 지금 값을 다시 고르면 적용할 것이 없다', async (label) => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, export_defaults: { box: true } })
     const select = element(parent!.tree, (item) => item.type === Select && item.props.label === label)
     ;(select.props.onChange as (value: unknown) => void)(select.props.value); await parent!.flush()
+    expect(applyButton().props.disabled).toBe(true)
+    click(applyButton()); await parent!.flush()
     expect(updateSong).not.toHaveBeenCalled()
   })
-  it('박스 불투명도는 값이 바뀌었을 때만 저장한다', async () => {
+  it('박스 불투명도는 값이 바뀌었을 때만 적용할 것이 생긴다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, export_defaults: { box: true } })
     const commit = (value: string) => (element(parent!.tree, (item) => item.type === BoxOpacityInput).props.onCommit as (value: string) => void)(value)
     commit('60'); await parent!.flush()
+    expect(applyButton().props.disabled).toBe(true)
+    commit('40'); await parent!.flush()
     expect(updateSong).not.toHaveBeenCalled()
-    commit('40'); await parent!.flush(); await parent!.flush()
-    expect(updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { box_opacity: 40 } })
+    await apply()
+    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { box_opacity: 40 } })
   })
   it('배경은 곡에 있는 것만 고를 수 있다', async () => {
     const labels = () => (element(parent!.tree, (item) => item.type === Select && item.props.label === '배경').props.options as { label: string }[]).map((option) => option.label)
@@ -1276,8 +1317,8 @@ describe('편집기 상단과 화면 설정', () => {
   })
   it.each([
     ['자막 박스만 켜면', { box: true, square_view: 'off', wide_view: 'off' }, {}, false],
-    ['네모 칸만 켜면', { box: false, square_view: 'graph', wide_view: 'off' }, {}, false],
-    ['길쭉한 칸만 켜면', { box: false, square_view: 'off', wide_view: 'rhythm' }, {}, false],
+    ['왼쪽 칸만 켜면', { box: false, square_view: 'graph', wide_view: 'off' }, {}, false],
+    ['아래 칸만 켜면', { box: false, square_view: 'off', wide_view: 'rhythm' }, {}, false],
     ['예전 음정 막대만 켜면', { box: false, pitch_bars: true }, {}, false],
     ['모두 끄면', { box: false, square_view: 'off', wide_view: 'off' }, {}, true],
     ['비주얼라이저를 켰어도 음표가 없으면', { box: false, square_view: 'radar', wide_view: 'bars' }, { note_count: 0 }, true]
@@ -1300,7 +1341,7 @@ describe('편집기 상단과 화면 설정', () => {
   it.each([
     ['곡 정보 카드 길이', '7', { title_card: { seconds: 7 } }],
     ['카운트다운 앞 공백', '8', { countdown: { min_gap: 8 } }]
-  ] as const)('%s 입력은 다른 설정 저장 중 사라지지 않는다', async (label, value, patch) => {
+  ] as const)('%s 입력은 다른 설정과 함께 적용되고, 저장하는 동안 입력이 사라지지 않는다', async (label, value, patch) => {
     let finish!: (updated: Song) => void
     const updateSong = vi.fn().mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve })).mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
@@ -1312,21 +1353,21 @@ describe('편집기 상단과 화면 설정', () => {
     })
     await child.flush()
     let input = element(child.tree, isInput)
-    typeInto(input, value); await child.flush()
+    typeInto(input, value); await child.flush(); await parent!.flush()
+    expect(applyButton().props.disabled).toBe(false)
     input = element(child.tree, isInput)
     const resolution = element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
     ;(resolution.props.onChange as (value: string) => void)('1920x1080')
-    blurWith(input, value); await child.flush()
-    expect(element(child.tree, isInput).props.value).toBe(value)
-    await parent!.flush(); child.rerender(); await child.flush()
+    blurWith(input, value); await child.flush(); await parent!.flush()
+    click(applyButton()); await parent!.flush(); child.rerender(); await child.flush()
+    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { resolution: '1920x1080', ...patch } })
     expect(element(child.tree, isInput).props.disabled).toBe(true)
-    expect(updateSong).toHaveBeenCalledTimes(1)
+    expect(element(child.tree, isInput).props.value).toBe(value)
     finish(song); await parent!.flush(); child.rerender(); await child.flush()
     input = element(child.tree, isInput)
     expect(input.props.disabled).toBe(false)
     expect(input.props.value).toBe(value)
-    blurWith(input, value); await child.flush(); await parent!.flush()
-    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: patch })
+    expect(applyButton().props.disabled).toBe(true)
   })
   it.each([
     ['곡 정보 카드 길이', 2, 15],

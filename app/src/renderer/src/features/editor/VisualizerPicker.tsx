@@ -26,7 +26,7 @@ export function VisualizerPicker({ label, square, wide, disabled, onSquare, onWi
   return <fieldset className="min-w-0 space-y-2">
     <legend className="mb-2 font-medium">{label}</legend>
     <fieldset className="min-w-0">
-      <legend className="mb-1 text-xs text-slate-500">네모 칸</legend>
+      <legend className="mb-1 text-xs text-slate-500">왼쪽</legend>
       <Radio.Group className="grid grid-cols-2 gap-1.5">{SQUARE_VIEWS.map((view) => <Radio.Item key={view} name={`${name}-square`} value={view} checked={square === view} disabled={disabled} onChange={() => onSquare(view)} className="min-w-0">
         <span className="flex min-w-0 flex-col items-start gap-1 whitespace-normal">
           {view === 'off' ? <span aria-hidden="true" className="flex size-12 items-center justify-center rounded border border-dashed border-slate-300 text-slate-400"><Ban size={18} /></span> : <img src={THUMBNAILS[view]} alt="" className="size-12 rounded object-cover" />}
@@ -35,7 +35,7 @@ export function VisualizerPicker({ label, square, wide, disabled, onSquare, onWi
       </Radio.Item>)}</Radio.Group>
     </fieldset>
     <fieldset className="min-w-0">
-      <legend className="mb-1 text-xs text-slate-500">길쭉한 칸</legend>
+      <legend className="mb-1 text-xs text-slate-500">아래</legend>
       <Radio.Group className="space-y-1.5">{WIDE_VIEWS.map((view) => <Radio.Item key={view} name={`${name}-wide`} value={view} checked={wide === view} disabled={disabled} onChange={() => onWide(view)} className="w-full">
         <span className="flex min-w-0 flex-col gap-1 whitespace-normal">
           <span className="text-xs">{VIEW_NAMES[view]}</span>

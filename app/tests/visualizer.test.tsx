@@ -26,7 +26,7 @@ describe('비주얼라이저 칸', () => {
   it('두 칸을 따로 고르게 하고, 고른 항목을 표시한다', () => {
     const html = renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="graph" wide="heat" disabled={false} onSquare={() => {}} onWide={() => {}} />)
     expect(html).toContain('<legend class="mb-2 font-medium">비주얼라이저</legend>')
-    for (const name of ['네모 칸', '길쭉한 칸', '끄기', '그래프', '멜로디 트레일', '레이더', '음정 막대', '히트맵', '리듬게임']) expect(html).toContain(name)
+    for (const name of ['왼쪽', '아래', '끄기', '그래프', '멜로디 트레일', '레이더', '음정 막대', '히트맵', '리듬게임']) expect(html).toContain(name)
     expect(html.match(/type="radio"/g)).toHaveLength(8)
     expect(html.match(/checked=""/g)).toHaveLength(2)
     expect(html).toMatch(/checked="" value="graph"/)
