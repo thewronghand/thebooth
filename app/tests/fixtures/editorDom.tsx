@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@thewrong/ui/styles.css'
 import '@/styles.css'
@@ -50,7 +51,7 @@ const renderer = createRoot(root)
 let jobError: string | null = null
 let job: JobSnapshot | null = null
 const runningExport: JobSnapshot = { id: 'job', kind: 'export', created_at: '2026-12-11T00:00:00Z', status: 'running', stage: 'render', progress: 0.45, message: null, result: null, error: null, cancel_requested: false, partial: null }
-const renderEditor = (): void => renderer.render(<EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={job && <SongJobProgress state={{ snapshot: job, lastSequence: 0, error: null }} fallback={null} compact onCancel={() => {}} />} jobError={jobError} onBack={() => {}} onSaved={(saved) => { song = saved; renderEditor() }} onChanged={() => {}} onMake={async () => true} onOpenMake={() => {}} onOpenExport={() => {}} />)
+const renderEditor = (): void => renderer.render(<StrictMode><EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={job && <SongJobProgress state={{ snapshot: job, lastSequence: 0, error: null }} fallback={null} compact onCancel={() => {}} />} jobError={jobError} onBack={() => {}} onSaved={(saved) => { song = saved; renderEditor() }} onChanged={() => {}} onMake={async () => true} onOpenMake={() => {}} onOpenExport={() => {}} /></StrictMode>)
 renderEditor()
 
 const waitFor = async (predicate: () => boolean): Promise<void> => {
