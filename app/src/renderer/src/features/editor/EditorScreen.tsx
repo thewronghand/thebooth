@@ -73,7 +73,7 @@ const BOX_TONE_OPTIONS: SelectOption[] = [{ value: 'dark', label: '어둡게' },
 export interface TasteBridge { position: number; duration: number; pause: () => void }
 
 const INSPECTOR_TABS_CLASS_NAME = 'flex min-h-0 flex-1 flex-col [&>[role=tablist]]:shrink-0 [&>[role=tabpanel]]:-mr-4 [&>[role=tabpanel]]:min-h-0 [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:overflow-y-auto [&>[role=tabpanel]]:pr-4 [&>[role=tabpanel]]:pb-4'
-const LAYER_KEYS: readonly (keyof ScreenSettingsPatch)[] = ['resolution', 'background', 'box_opacity', 'box_tone', 'square_view', 'wide_view']
+const LAYER_KEYS: readonly (keyof ScreenSettingsPatch)[] = ['resolution', 'box_opacity', 'box_tone', 'square_view', 'wide_view']
 const SCREEN_INPUT_KEYS = ['title-card-seconds', 'countdown-gap']
 const NARROW_QUERY = '(max-width: 1099px)'
 
@@ -143,7 +143,7 @@ export function ScreenApplying({ making, saving }: { making: VisualizerMaking | 
     <div role="status" className="sticky top-24 flex flex-col items-center gap-3 px-6 py-8 text-center text-sm text-slate-700">
       <Spinner />
       <span>{label}</span>
-      <Progress size="small" className="w-full" aria-label={label} value={making?.progress === null || making === null ? undefined : Math.round(making.progress * 100)} />
+      <Progress size="small" className="w-full" aria-label="진행률" value={making?.progress == null ? undefined : Math.round(making.progress * 100)} />
     </div>
   </div>
 }
@@ -244,6 +244,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [screenPending, setScreenPending] = useState(false)
   const [visualizerMaking, setVisualizerMaking] = useState<VisualizerMaking | null>(null)
   const [settling, setSettling] = useState<number | null>(null)
+  const [applying, setApplying] = useState(false)
   const settleCount = useRef(0)
   const [backgroundRevision, setBackgroundRevision] = useState(0)
   const [titleEditing, setTitleEditing, titleEditingNow] = useNotifiedState(false, notifyUnsaved)
@@ -521,14 +522,14 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     const next = screenDraftNow.current
     const patch: ScreenSettingsPatch = screenPatch(screenNow.current, next)
     if (Object.keys(patch).length === 0 || screenRequest.current || titleRequest.current || busy) return
-    const touchesLayer = visualizerOn({ square: next.squareView ?? 'off', wide: next.wideView ?? 'off' }) && LAYER_KEYS.some((key) => key in patch)
-    screenRequest.current = true; setScreenPending(true); setScreenError(null)
+    const touchesLayer = visualizerOn({ square: next.squareView ?? 'off', wide: next.wideView ?? 'off' }) && (LAYER_KEYS.some((key) => key in patch) || (next.boxTone === 'auto' && 'background' in patch))
+    screenRequest.current = true; setScreenPending(true); setApplying(true); setScreenError(null)
     const previous = screenNow.current
     setScreen(next)
     void trackWrite((async () => {
       try { onSaved(await api.updateSong(song.id, { export_defaults: patch })); if (touchesLayer) { settleCount.current += 1; setSettling(settleCount.current) } return true }
       catch (reason) { setScreen(previous); setScreenError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.')); return false }
-      finally { screenRequest.current = false; setScreenPending(false) }
+      finally { screenRequest.current = false; setScreenPending(false); setApplying(false) }
     })())
   }
   function showVisualizerMaking(making: VisualizerMaking | null): void {
@@ -549,7 +550,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       imageSaved = true
       onSaved(changed); setBackgroundRevision((value) => value + 1)
       const persisted = initialMonitorSettings(changed)
-      setScreen(persisted); editScreen({ background: persisted.background })
+      setScreen(persisted); if (screenDraftNow.current.background === 'image' && !changed.background) editScreen({ background: persisted.background })
       if (remove && screen.background !== 'image') return
       const background = remove ? (changed.source?.video ? 'source' : 'solid') : 'image'
       const saved = await api.updateSong(song.id, { export_defaults: { background, box: screen.box } })
@@ -712,8 +713,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const visualizerLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
   const visualizer = { square: hasNotes(song) ? screenDraft.squareView ?? 'off' : 'off', wide: hasNotes(song) ? screenDraft.wideView ?? 'off' : 'off' } as const
   const boxLock = sourceless || screenDraft.box || visualizerOn(visualizer) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
-  const screenApplying = screenPending || settling !== null || visualizerMaking !== null
-  const screenLocked = sourceless || busy || screenApplying || titlePending
+  const screenApplying = applying || settling !== null || visualizerMaking !== null
+  const screenLocked = sourceless || busy || screenPending || screenApplying || titlePending
   const screenEdited = Object.keys(screenPatch(screen, screenDraft)).length > 0 || opacityDraft !== String(screenDraft.boxOpacity) || screenInputDrafted
   const screenEditBlocked = screenPending ? '화면 설정을 저장하는 중입니다' : screenApplying ? '비주얼라이저를 만드는 중입니다' : busy ? '작업이 끝난 뒤 바꿀 수 있습니다' : titlePending ? '제목을 저장하는 중입니다' : sourceless ? '먼저 음원을 넣어 주세요.' : screenEdited ? null : '바꾼 화면 설정이 없습니다'
   const backgroundOptions: SelectOption[] = [...(song.source?.video ? [{ value: 'source', label: '원본 영상' }] : []), ...(song.background ? [{ value: 'image', label: '배경 이미지' }] : []), { value: 'solid', label: '단색' }]
@@ -741,7 +742,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   </fieldset>
   const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 flex w-[min(360px,90vw)] flex-col overflow-hidden border-l border-slate-200 bg-white px-4 pt-4 shadow-xl' : 'flex shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-white px-4 pt-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>
     {drawerMode && <Button size="small" variant="secondary" appearance="outlined" onClick={() => { setDrawer(false); settingsButton.current?.focus() }}>설정 닫기</Button>}
-    <Tabs aria-label="인스펙터" className={INSPECTOR_TABS_CLASS_NAME} value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: <div className="relative min-h-full">{screenPanel}{screenApplying && <ScreenApplying making={visualizerMaking} saving={screenPending} />}</div> }]} />
+    <Tabs aria-label="인스펙터" className={INSPECTOR_TABS_CLASS_NAME} value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: <div className="relative min-h-full">{screenPanel}{screenApplying && <ScreenApplying making={visualizerMaking} saving={applying} />}</div> }]} />
   </aside>
   return <div hidden={!visible} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900">
     {dialog}

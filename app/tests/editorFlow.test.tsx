@@ -1524,6 +1524,20 @@ describe('편집기 상단과 화면 설정', () => {
     expect(updateSong).not.toHaveBeenCalled()
     expect(element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 배경').props.value).toBe('solid')
   })
+  it('배경 이미지를 지워도 적용하지 않은 배경 선택은 이미지일 때만 바뀐다', async () => {
+    const video = { ...song.source!, video: true }
+    const imageSong: Song = { ...song, source: video, background: { filename: 'background.png', original_name: '배경.png' }, export_defaults: { background: 'solid' } }
+    const after: Song = { ...song, source: video, export_defaults: { background: 'solid' } }
+    api = { ...api, deleteBackground: vi.fn().mockResolvedValue(after), updateSong: vi.fn().mockResolvedValue(after) } as unknown as Api
+    for (const [picked, expected] of [['source', 'source'], ['image', 'solid']] as const) {
+      await mount(imageSong)
+      const background = () => element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 배경')
+      ;(background().props.onChange as (value: string) => void)(picked); await parent!.flush()
+      click(element(parent!.tree, (item) => item.type === IconAction && item.props.label === '배경 이미지 지우기')); await parent!.flush(); await parent!.flush()
+      expect(background().props.value).toBe(expected)
+      child!.unmount(); parent!.unmount()
+    }
+  })
   it.each([false, true])('배경 이미지 처리 뒤 화면 설정 저장 실패를 구분한다 (삭제=%s)', async (remove) => {
     const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' }, export_defaults: { background: 'image' } }
     const before = remove ? imageSong : song
