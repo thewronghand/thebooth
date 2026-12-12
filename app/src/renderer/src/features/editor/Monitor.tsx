@@ -14,7 +14,7 @@ import { useMonitorFullscreen } from './useMonitorFullscreen'
 import { createSubtitleRenderer, type SubtitleFontCache } from './subtitleRenderer'
 import type { MonitorSettings } from './monitorSettings'
 import { visualizerOn } from './visualizer'
-import { VisualizerLayer } from './VisualizerLayer'
+import { VisualizerLayer, type VisualizerMaking } from './VisualizerLayer'
 import type { PlaybackClock } from './mixerEngine'
 
 const VIDEO_TOLERANCE_SECONDS = 0.08
@@ -37,6 +37,7 @@ interface Props {
   onRetryProxy?: () => void
   fontCache: SubtitleFontCache
   backgroundRevision?: number
+  onVisualizerMaking?: (making: VisualizerMaking | null) => void
 }
 
 export function MonitorPlaceholder({ busy }: { busy: boolean }) {
@@ -46,7 +47,7 @@ export function MonitorPlaceholder({ busy }: { busy: boolean }) {
   </div>
 }
 
-export function Monitor({ api, song, settings, draft, semitones, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0 }: Props) {
+export function Monitor({ api, song, settings, draft, semitones, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0, onVisualizerMaking }: Props) {
   const stage = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const renderer = useRef<JASSUB | null>(null)
@@ -176,7 +177,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     {settings.background === 'source' && song.preview_video === 'ready' && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div>}
-    {visualizer && <VisualizerLayer api={api} songId={song.id} request={layerRequest} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}`} audio={audio} playing={playing} position={position} />}
+    {visualizer && <VisualizerLayer api={api} songId={song.id} request={layerRequest} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}`} audio={audio} playing={playing} position={position} onMaking={onVisualizerMaking} />}
     {previewable && ass !== null && <SubtitleCanvas key={`${song.id}-${rendererAttempt}`} api={api} ass={ass} renderer={renderer} stage={stage} fontCache={fontCache} onError={() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') }} onReady={() => { rendererBroken.current = false; setRenderError(null); drawRef.current() }} />}
     {((previewable && (previewError || renderError)) || fullscreenError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{fullscreenError ?? previewError ?? renderError}</p>}
     <div className="absolute right-1 top-1 rounded bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"><IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse quiet onClick={toggleFullscreen} /></div>
