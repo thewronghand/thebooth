@@ -94,17 +94,24 @@ describe('내보내기 영상 설정', () => {
     expect(withoutLyrics).not.toContain('카운트다운')
   })
 
-  it('음정 막대는 가사 없이도 요약에 나오고, 음표가 없으면 나오지 않는다', () => {
-    const form = { ...initialExport(null), formats: ['mp4'] as ('mp3' | 'mp4')[], lyrics: false, pitch_bars: true }
+  it('비주얼라이저는 가사 없이도 고른 칸 이름으로 요약에 나오고, 음표가 없으면 나오지 않는다', () => {
+    const form = { ...initialExport(null), formats: ['mp4'] as ('mp3' | 'mp4')[], lyrics: false, square_view: 'radar' as const, wide_view: 'bars' as const }
     const render = (current: Song, value: ExportSettings) => renderToStaticMarkup(<ExportForm song={current} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={value} onChange={() => {}} />)
-    expect(render(song, form)).toContain('음정 막대')
-    expect(render(song, { ...form, box: true })).toContain('어두운 박스 60% · 음정 막대<')
-    expect(render(song, { ...form, box: true, pitch_bars: false })).not.toMatch(/박스|음정 막대/)
+    expect(render(song, form)).toContain('레이더 + 음정 막대')
+    expect(render(song, { ...form, box: true })).toContain('어두운 박스 60% · 레이더 + 음정 막대<')
+    expect(render(song, { ...form, box: true, square_view: 'graph', wide_view: 'off' })).toContain('어두운 박스 60% · 그래프<')
+    expect(render(song, { ...form, box: true, square_view: 'off', wide_view: 'rhythm' })).toContain('어두운 박스 60% · 리듬게임<')
+    expect(render(song, { ...form, box: true, square_view: 'off', wide_view: 'off' })).not.toMatch(/박스|음정 막대|레이더/)
     expect(render(song, { ...form, box: true, box_tone: 'light' })).toContain('밝은 박스 60%')
-    expect(render(song, { ...form, box: false, box_tone: 'light', box_opacity: 80 })).toContain('박스 없음 · 음정 막대(밝은 바탕 80%)')
-    expect(render(song, { ...form, box: false })).toContain('박스 없음 · 음정 막대(어두운 바탕 60%)')
+    expect(render(song, { ...form, box: false, box_tone: 'light', box_opacity: 80 })).toContain('박스 없음 · 레이더 + 음정 막대(밝은 바탕 80%)')
+    expect(render(song, { ...form, box: false })).toContain('박스 없음 · 레이더 + 음정 막대(어두운 바탕 60%)')
     expect(render(song, { ...form, box: true, box_tone: 'auto' })).toContain('배경에 맞춘 박스 60%')
-    expect(render({ ...song, note_count: 0 }, form)).not.toContain('음정 막대')
+    expect(render({ ...song, note_count: 0 }, form)).not.toMatch(/음정 막대|레이더/)
+  })
+
+  it('예전 음정 막대 설정은 레이더 + 음정 막대로 요약한다', () => {
+    const form = { ...initialExport({ pitch_bars: true }), formats: ['mp4'] as ('mp3' | 'mp4')[], lyrics: false, box: true }
+    expect(renderToStaticMarkup(<ExportForm song={song} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={form} onChange={() => {}} />)).toContain('어두운 박스 60% · 레이더 + 음정 막대<')
   })
 
   it.each(['unchecked', 'unaligned', 'absent'] as const)('가사를 포함하지 않을 때 %s 요약에 박스를 표시하지 않는다', (condition) => {

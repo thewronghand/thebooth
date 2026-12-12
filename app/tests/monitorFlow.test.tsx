@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { Button } from '@thewrong/ui'
-import { ApiError, type Api, type Song, type TimingUpdate } from '@/lib/api'
+import { ApiError, type Api, type Song, type SquareView, type TimingUpdate, type WideView } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -43,14 +43,14 @@ beforeEach(() => {
 })
 afterEach(() => { child?.unmount(); parent?.unmount(); child = undefined; parent = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
 
-it('가사가 없어도 음표가 준비되면 음정 막대를 요청하고, 음표가 오래되면 멈춘다', async () => {
+it('가사가 없어도 음표가 준비되면 비주얼라이저를 요청하고, 음표가 오래되면 멈춘다', async () => {
   const preview = vi.fn().mockResolvedValue({ ass: 'bars', overflow: 0 })
   const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
   const fontCache = new SubtitleFontCache()
   const withNotes = (notes: Song['status']['notes']): Song => ({ ...song, has_lyrics: false, status: { ...song.status, notes } })
   let current = withNotes('stale')
   parent = new HookHarness(() => {
-    const tree = Monitor({ api, song: current, settings: { ...settings, pitchBars: true }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    const tree = Monitor({ api, song: current, settings: { ...settings, squareView: 'radar', wideView: 'off' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
     setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
     setRef(element(tree, (item) => item.type === 'video'), video)
     return tree
@@ -60,33 +60,49 @@ it('가사가 없어도 음표가 준비되면 음정 막대를 요청하고, �
   expect(preview).not.toHaveBeenCalled()
   current = withNotes('ready'); parent.rerender(); await settle()
   expect(preview).toHaveBeenCalledTimes(1)
-  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ pitch_bars: true }))
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'radar', wide_view: 'off' }))
   current = withNotes('stale'); parent.rerender(); await settle()
   expect(preview).toHaveBeenCalledTimes(1)
 })
 
-it('음정 막대를 켰을 때만 재생 키를 미리보기에 반영한다', async () => {
+it('비주얼라이저 칸을 하나라도 켰을 때만 재생 키를 미리보기에 반영한다', async () => {
   const preview = vi.fn().mockResolvedValue({ ass: 'bars', overflow: 0 })
   const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
   const fontCache = new SubtitleFontCache()
   let semitones = 0
-  let pitchBars = true
+  let views: { squareView: SquareView; wideView: WideView } = { squareView: 'radar', wideView: 'bars' }
   parent = new HookHarness(() => {
-    const tree = Monitor({ api, song, settings: { ...settings, pitchBars }, draft: [], semitones, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    const tree = Monitor({ api, song, settings: { ...settings, ...views }, draft: [], semitones, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
     setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
     setRef(element(tree, (item) => item.type === 'video'), video)
     return tree
   })
   const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
   await settle()
-  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ pitch_bars: true, semitones: 0 }))
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'radar', wide_view: 'bars', semitones: 0 }))
   semitones = -3; parent.rerender(); await settle()
-  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ pitch_bars: true, semitones: -3 }))
-  pitchBars = false; parent.rerender(); await settle()
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'radar', wide_view: 'bars', semitones: -3 }))
+  views = { squareView: 'off', wideView: 'heat' }; parent.rerender(); await settle()
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'off', wide_view: 'heat', semitones: -3 }))
+  views = { squareView: 'off', wideView: 'off' }; parent.rerender(); await settle()
   const calls = preview.mock.calls.length
   semitones = 5; parent.rerender(); await settle()
   expect(preview).toHaveBeenCalledTimes(calls)
-  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ pitch_bars: false, semitones: 0 }))
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'off', wide_view: 'off', semitones: 0 }))
+})
+
+it('음표가 없는 곡은 고른 비주얼라이저 대신 두 칸 모두 끄기로 요청한다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: 'lyrics', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: { ...song, note_count: 0 }, settings: { ...settings, squareView: 'graph', wideView: 'rhythm' }, draft: [], semitones: 4, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'off', wide_view: 'off', semitones: 0 }))
 })
 
 it('배경에 맞추기에서만 배경과 바꾼 이미지를 미리보기에 반영한다', async () => {

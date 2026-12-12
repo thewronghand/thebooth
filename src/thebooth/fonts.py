@@ -16,7 +16,8 @@ from pathlib import Path
 
 from fontTools.ttLib import TTCollection, TTFont, TTLibError  # type: ignore[import-untyped]
 
-from thebooth import pitch_bars, subtitles
+from thebooth import subtitles
+from thebooth.visualizer.common import mono_font
 
 _FONT_LOCK = threading.Lock()
 _FONT_LOG = logging.getLogger("fontTools.ttLib.tables.O_S_2f_2")
@@ -41,7 +42,7 @@ class FontFace:
 
 def candidates() -> list[FontFace]:
     jp, box, kr = subtitles.fonts()
-    mono = pitch_bars.mono_font()
+    mono = mono_font()
     if sys.platform == "darwin":
         root = Path("/System/Library/Fonts")
         return [

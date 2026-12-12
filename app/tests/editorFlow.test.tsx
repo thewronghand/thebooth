@@ -28,6 +28,7 @@ import { moveBlock } from '@/features/editor/timelineLogic'
 import { createLeaveGuards, type LeaveGuard, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import type { ProjectHandle, ProjectStatus } from '@/features/editor/projectSave'
 import { EditorStatus } from '@/features/editor/EditorStatus'
+import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 import { MonitorPlaceholder } from '@/features/editor/Monitor'
 import type { LaneMutes } from '@/features/editor/LaneHeads'
 import { TimelinePlaceholder } from '@/features/editor/Timeline'
@@ -65,6 +66,7 @@ function typeInto(input: Element, value: string): void {
 function blurWith(input: Element, value: string): void { (input.props.onBlur as (event: object) => void)({ currentTarget: { value } }) }
 function button(tree: ReactNode, label: string): Element { return element(tree, (item) => (item.props.children === label || (item.type === IconAction && item.props.label === label)) && typeof item.props.onClick === 'function') }
 function click(item: Element): void { (item.props.onClick as () => void)() }
+function visualizerPicker(): Element { return element(parent!.tree, (item) => item.type === VisualizerPicker) }
 function lockReason(label: string): unknown { return element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props['aria-label'] === label || child.props.label === label) !== undefined).props.reason }
 function renderChild(parentTree: ReactNode, component: typeof Timeline): ReactNode {
   const item = element(parentTree, (entry) => entry.type === component)
@@ -1176,15 +1178,14 @@ describe('편집기 상단과 화면 설정', () => {
     expect(updateSong).toHaveBeenCalledTimes(1)
     expect(header('가수').editing).toBe(false)
   })
-  it('루비와 카드, 카운트다운, 음정 막대를 각각 부분 저장한다', async () => {
+  it('루비와 카드, 카운트다운을 각각 부분 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, has_ruby: true })
     for (const [label, expected] of [
       ['루비 표시', { ruby: true }],
       ['곡 정보 카드', { title_card: { seconds: 5 } }],
-      ['카운트다운', { countdown: { min_gap: 5 } }],
-      ['음정 막대', { pitch_bars: true }]
+      ['카운트다운', { countdown: { min_gap: 5 } }]
     ] as const) {
       const checkbox = element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === label)
       ;(checkbox.props.onChange as (event: object) => void)({ target: { checked: true } }); await parent!.flush(); await parent!.flush()
@@ -1215,12 +1216,26 @@ describe('편집기 상단과 화면 설정', () => {
     ['음표가 없으면', { status: { separation: 'ready', notes: 'none', alignment: 'ready' } }, '먼저 만들기를 마쳐 주세요.'],
     ['음표가 오래됐으면', { status: { separation: 'ready', notes: 'stale', alignment: 'ready' } }, '먼저 만들기를 마쳐 주세요.'],
     ['찾은 음표가 0개면', { note_count: 0 }, '이 곡에 음표가 없습니다.']
-  ] as const)('%s 음정 막대를 잠그고 이유를 단다', async (_name, patch, reason) => {
-    await mount({ ...song, ...patch, export_defaults: { pitch_bars: true } })
-    const checkbox = element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === '음정 막대')
-    expect(checkbox.props.disabled).toBe(true)
-    expect(checkbox.props.checked).toBe(false)
-    expect(lockReason('음정 막대')).toBe(reason)
+  ] as const)('%s 비주얼라이저를 잠그고 이유를 단다', async (_name, patch, reason) => {
+    await mount({ ...song, ...patch, export_defaults: { square_view: 'radar', wide_view: 'bars' } })
+    const picker = visualizerPicker()
+    expect(picker.props.disabled).toBe(true)
+    expect([picker.props.square, picker.props.wide]).toEqual(['off', 'off'])
+    expect(lockReason('비주얼라이저')).toBe(reason)
+  })
+  it('비주얼라이저 두 칸을 각각 부분 저장하고, 지금 값을 다시 고르면 저장하지 않는다', async () => {
+    const updateSong = vi.fn().mockResolvedValue(song)
+    api = { ...api, updateSong } as unknown as Api
+    await mount()
+    expect(lockReason('비주얼라이저')).toBeNull()
+    expect([visualizerPicker().props.square, visualizerPicker().props.wide]).toEqual(['off', 'off'])
+    ;(visualizerPicker().props.onSquare as (view: string) => void)('trail'); await parent!.flush(); await parent!.flush()
+    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { square_view: 'trail' } })
+    ;(visualizerPicker().props.onWide as (view: string) => void)('heat'); await parent!.flush(); await parent!.flush()
+    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { wide_view: 'heat' } })
+    expect([visualizerPicker().props.square, visualizerPicker().props.wide]).toEqual(['trail', 'heat'])
+    ;(visualizerPicker().props.onWide as (view: string) => void)('heat'); await parent!.flush()
+    expect(updateSong).toHaveBeenCalledTimes(2)
   })
   it('박스 색을 부분 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
@@ -1260,21 +1275,27 @@ describe('편집기 상단과 화면 설정', () => {
     expect(labels()).toEqual(['원본 영상', '배경 이미지', '단색'])
   })
   it.each([
-    ['자막 박스만 켜면', { box: true, pitch_bars: false }, {}, false],
-    ['음정 막대만 켜면', { box: false, pitch_bars: true }, {}, false],
-    ['둘 다 끄면', { box: false, pitch_bars: false }, {}, true],
-    ['음정 막대를 켰어도 음표가 없으면', { box: false, pitch_bars: true }, { note_count: 0 }, true]
+    ['자막 박스만 켜면', { box: true, square_view: 'off', wide_view: 'off' }, {}, false],
+    ['네모 칸만 켜면', { box: false, square_view: 'graph', wide_view: 'off' }, {}, false],
+    ['길쭉한 칸만 켜면', { box: false, square_view: 'off', wide_view: 'rhythm' }, {}, false],
+    ['예전 음정 막대만 켜면', { box: false, pitch_bars: true }, {}, false],
+    ['모두 끄면', { box: false, square_view: 'off', wide_view: 'off' }, {}, true],
+    ['비주얼라이저를 켰어도 음표가 없으면', { box: false, square_view: 'radar', wide_view: 'bars' }, { note_count: 0 }, true]
   ] as const)('%s 박스 색과 불투명도의 잠금이 정해진다', async (_name, export_defaults, patch, locked) => {
     await mount({ ...song, ...patch, export_defaults })
     expect(element(parent!.tree, (item) => item.type === Select && item.props.label === '박스 색').props.disabled).toBe(locked)
     expect(element(parent!.tree, (item) => item.type === BoxOpacityInput).props.disabled).toBe(locked)
-    expect(lockReason('박스 색')).toBe(locked ? '자막 박스나 음정 막대를 켜면 바꿀 수 있습니다.' : null)
+    expect(lockReason('박스 색')).toBe(locked ? '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.' : null)
   })
-  it('저장한 음정 막대 설정을 켜진 채로 연다', async () => {
-    await mount({ ...song, export_defaults: { pitch_bars: true } })
-    const checkbox = element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === '음정 막대')
-    expect(checkbox.props.disabled).toBe(false)
-    expect(checkbox.props.checked).toBe(true)
+  it.each([
+    ['저장한 비주얼라이저 설정을', { square_view: 'graph', wide_view: 'rhythm' }, ['graph', 'rhythm']],
+    ['예전 음정 막대 설정을 레이더 + 음정 막대로', { pitch_bars: true }, ['radar', 'bars']],
+    ['예전 음정 막대 위에 한 칸만 고친 설정을', { pitch_bars: true, square_view: 'off' }, ['off', 'bars']]
+  ] as const)('%s 고른 채로 연다', async (_name, export_defaults, expected) => {
+    await mount({ ...song, export_defaults })
+    const picker = visualizerPicker()
+    expect(picker.props.disabled).toBe(false)
+    expect([picker.props.square, picker.props.wide]).toEqual(expected)
   })
   it.each([
     ['곡 정보 카드 길이', '7', { title_card: { seconds: 7 } }],

@@ -41,7 +41,6 @@ from thebooth import (
     video_options,
     write_access,
 )
-from thebooth.pitch_bars import transpose
 from thebooth.progress import JobCancelled, NullProgress, Progress
 from thebooth.stems import Stems
 from thebooth.tone import (
@@ -66,6 +65,17 @@ from thebooth.video_options import (
     validate_image_signature,
     validate_video,
 )
+from thebooth.visualizer.common import (
+    Scene,
+    SquareStyle,
+    SquareView,
+    WideStyle,
+    WideView,
+    needs_levels,
+    slots,
+    transpose,
+)
+from thebooth.visualizer.levels import vocal_levels
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner, Alignment
@@ -200,6 +210,9 @@ class ExportSettings(StrictModel):
     countdown: Countdown | None = None
     # 정하지 않은 값은 직렬화하지 않는다(이 필드가 없던 때 저장한 프로젝트의 해시 유지).
     pitch_bars: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 비주얼라이저 칸별 스타일. 정하지 않으면 pitch_bars를 따른다(visualizer.common.slots).
+    square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -238,6 +251,9 @@ class ScreenSettings(StrictModel):
     countdown: Countdown | None = None
     # 정하지 않은 값은 직렬화하지 않는다(이 필드가 없던 때 저장한 프로젝트의 해시 유지).
     pitch_bars: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 비주얼라이저 칸별 스타일. 정하지 않으면 pitch_bars를 따른다(visualizer.common.slots).
+    square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
@@ -548,6 +564,13 @@ def _shade(
     return follow(_saved_levels(background, ffmpeg, still=still))
 
 
+def _transposed(scene: Scene | None, semitones: int) -> Scene | None:
+    """부르는 키의 음이름이 나오도록 옮긴 비주얼라이저."""
+    if scene is None:
+        return None
+    return replace(scene, notes=transpose(scene.notes, semitones))
+
+
 def _boxed(options: ExportSettings, background: video_options.Background | None) -> bool:
     return options.box if options.box is not None else background != "solid"
 
@@ -563,7 +586,7 @@ class PreparedJob:
     background: video_options.Background | None = None
     background_image: Path | None = None
     background_mtime_ns: int | None = None
-    pitch_bars: bool = False
+    visualizer: tuple[SquareStyle | None, WideStyle | None] | None = None
     shade: Shade = DARK
 
 
@@ -622,6 +645,7 @@ class Library:
         self._guide_revisions: dict[str, int] = {}
         # 곡마다 믹서 값(MIXER_FIELDS)이 마지막으로 바뀐 리비전
         self._mixer_changes: dict[str, dict[str, int]] = {}
+        self._levels_cache: dict[str, tuple[tuple[Path, int, int], tuple[float, ...]]] = {}
         self._audio_recoveries: set[Path] = set()
 
     def folder(self, song_id: str) -> Path:
@@ -1406,6 +1430,38 @@ class Library:
             self.folder(song.id) / "notes.json", f"{key['extractor_key']}-v{key['version']}"
         )
 
+    def _scene(
+        self, song: Song, square: SquareStyle | None, wide: WideStyle | None
+    ) -> Scene | None:
+        """영상에 그릴 비주얼라이저. 음표 결과가 없거나 비었으면 None."""
+        notes = self._saved_notes(song)
+        if not notes:
+            return None
+        levels: tuple[float, ...] = ()
+        if needs_levels(square, wide):
+            levels = self._vocal_levels(song.id)
+        return Scene(notes, square, wide, levels)
+
+    def _vocal_levels(self, song_id: str) -> tuple[float, ...]:
+        """보컬 스템의 음량. 같은 파일이면 다시 재지 않는다."""
+        path = self.folder(song_id) / "stems" / "vocals.npy"
+        try:
+            stat = path.stat()
+        except OSError:
+            return ()
+        key = (path, stat.st_size, stat.st_mtime_ns)
+        cached = self._levels_cache.get(song_id)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        try:
+            vocals = np.load(path, mmap_mode="r")
+        except (OSError, ValueError):
+            return ()
+        levels = vocal_levels(vocals)
+        del vocals
+        self._levels_cache[song_id] = (key, levels)
+        return levels
+
     def _subtitle_overrides(
         self,
         song_id: str,
@@ -1460,16 +1516,20 @@ class Library:
         semitones: int = 0,
         box_tone: ToneChoice | None = None,
         background: video_options.Background | None = None,
+        square_view: SquareView | None = None,
+        wide_view: WideView | None = None,
     ) -> tuple[str, int, list[dict[str, Any]]]:
-        shade = self._preview_shade(song_id, box_tone, background) if box or pitch_bars else DARK
+        square, wide = slots(square_view, wide_view, pitch_bars)
+        drawn = square is not None or wide is not None
+        shade = self._preview_shade(song_id, box_tone, background) if box or drawn else DARK
         with self.lock:
             song = self.read(song_id)
             units: list[lyrics.LyricUnit]
             aligned: Alignment
             overrides: dict[int, list[tuple[float, float]]]
             problems: list[dict[str, Any]]
-            bar_notes = self._saved_notes(song) if pitch_bars else None
-            without_lyrics = title_card is not None or bool(bar_notes)
+            scene = self._scene(song, square, wide) if drawn else None
+            without_lyrics = title_card is not None or scene is not None
             if not song.has_lyrics:
                 if not without_lyrics:
                     raise ValueError("미리보기할 가사가 없습니다.")
@@ -1493,7 +1553,7 @@ class Library:
                 artist=song.artist,
                 title_card=title_card.seconds if title_card else None,
                 countdown=countdown.min_gap if countdown else None,
-                bar_notes=transpose(bar_notes, semitones) if bar_notes else None,
+                visualizer=_transposed(scene, semitones),
                 shade=shade,
             )
             return ass, overflow, problems
@@ -2178,8 +2238,11 @@ class Library:
                 folder / "stems" / "vocals.npy",
                 folder / "stems" / "accompaniment.npy",
             ]
+            square, wide = slots(options.square_view, options.wide_view, options.pitch_bars)
             draw_bars = (
-                "mp4" in options.formats and bool(options.pitch_bars) and state["notes"] == "ready"
+                "mp4" in options.formats
+                and (square is not None or wide is not None)
+                and state["notes"] == "ready"
             )
             if options.guide or draw_bars:
                 files.append(folder / "notes.json")
@@ -2230,7 +2293,7 @@ class Library:
                 background=chosen_background,
                 background_image=image,
                 background_mtime_ns=image_mtime_ns,
-                pitch_bars=draw_bars,
+                visualizer=(square, wide) if draw_bars else None,
             )
         if chosen_background == "source":
             assert ffmpeg is not None
@@ -2298,8 +2361,8 @@ class Library:
                 raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
             folder = self.folder(song_id)
             _, note_key, alignment_key = self._keys(song)
-            bar_notes = self._saved_notes(song) if prepared.pitch_bars else None
-            if prepared.pitch_bars and bar_notes is None:
+            bar_notes = self._saved_notes(song) if prepared.visualizer else None
+            if prepared.visualizer and bar_notes is None:
                 raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
             units: list[lyrics.LyricUnit] = []
             aligned = None
@@ -2364,6 +2427,11 @@ class Library:
         stems = cache.load_stems(folder / "stems")
         if stems is None or not (stems.vocals.shape == stems.accompaniment.shape == mix.shape):
             raise ValueError("분리 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
+        scene = None
+        if bar_notes and prepared.visualizer:
+            square, wide = prepared.visualizer
+            levels = vocal_levels(stems.vocals) if needs_levels(square, wide) else ()
+            scene = Scene(bar_notes, square, wide, levels)
         notes = None
         if options.guide:
             notes = cache.load_melody_file(
@@ -2447,7 +2515,7 @@ class Library:
                             tmp / "subtitles.ass"
                             if options.lyrics is not False
                             or options.title_card is not None
-                            or bar_notes
+                            or scene is not None
                             else None
                         )
                         chosen_background = prepared.background
@@ -2478,7 +2546,7 @@ class Library:
                                 box=_boxed(options, chosen_background),
                                 box_opacity=options.box_opacity,
                                 overrides=timing_overrides,
-                                bar_notes=transpose(bar_notes, semitones) if bar_notes else None,
+                                visualizer=_transposed(scene, semitones),
                                 shade=prepared.shade,
                                 **extras,
                             )

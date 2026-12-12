@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from thebooth.lyrics import LyricUnit
     from thebooth.melody import Note
     from thebooth.pitch import PitchExtractor
+    from thebooth.visualizer import Scene
 
 DEFAULT_MODEL_ID = "htdemucs"
 GUIDE_LEVEL_MIN_DB = -30.0
@@ -321,7 +322,7 @@ def write_subtitles(
     artist: str | None = None,
     title_card: float | None = None,
     countdown: float | None = None,
-    bar_notes: list[Note] | None = None,
+    visualizer: Scene | None = None,
     shade: Shade = DARK,
 ) -> tuple[Path | None, int]:
     from thebooth import subtitles
@@ -339,7 +340,7 @@ def write_subtitles(
         artist=artist,
         title_card=title_card,
         countdown=countdown,
-        bar_notes=bar_notes,
+        visualizer=visualizer,
         shade=shade,
     )
 

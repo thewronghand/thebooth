@@ -11,6 +11,7 @@ import { ApiError, type Api, type Song, type TimingUpdate } from '@/lib/api'
 import { frameLoop, timeout } from '@/lib/scheduler'
 import { createSubtitleRenderer, type SubtitleFontCache } from './subtitleRenderer'
 import type { MonitorSettings } from './monitorSettings'
+import { visualizerOn } from './visualizer'
 import type { PlaybackClock } from './mixerEngine'
 
 const VIDEO_TOLERANCE_SECONDS = 0.08
@@ -56,10 +57,13 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
   const [rendererAttempt, setRendererAttempt] = useState(0)
-  const pitchBars = Boolean(settings.pitchBars) && hasNotes(song)
-  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, pitch_bars: pitchBars, semitones: pitchBars ? semitones : 0, draft })
+  const notes = hasNotes(song)
+  const squareView = notes ? settings.squareView ?? 'off' : 'off'
+  const wideView = notes ? settings.wideView ?? 'off' : 'off'
+  const visualizer = visualizerOn({ square: squareView, wide: wideView })
+  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, square_view: squareView, wide_view: wideView, semitones: visualizer ? semitones : 0, draft })
   const aligned = song.has_lyrics && song.status.alignment === 'ready'
-  const previewable = aligned || Boolean(settings.titleCard) || pitchBars
+  const previewable = aligned || Boolean(settings.titleCard) || visualizer
   const toneRevision = settings.boxTone === 'auto' ? backgroundRevision : 0
   const previewDeps = { api, songId: song.id, title: song.title, artist: song.artist, previewable, aligned, input, reloadKey }
   const [seenPreviewDeps, setSeenPreviewDeps] = useState(previewDeps)

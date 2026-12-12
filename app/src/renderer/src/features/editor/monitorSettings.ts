@@ -1,4 +1,5 @@
-import type { BoxTone, ExportSettings, Song, VideoBackground } from '@/lib/api'
+import type { BoxTone, ExportSettings, Song, SquareView, VideoBackground, WideView } from '@/lib/api'
+import { visualizerSlots } from './visualizer'
 
 export interface MonitorSettings {
   background: VideoBackground
@@ -9,7 +10,8 @@ export interface MonitorSettings {
   ruby?: boolean
   titleCard?: { seconds: number } | null
   countdown?: { min_gap: number } | null
-  pitchBars?: boolean
+  squareView?: SquareView
+  wideView?: WideView
 }
 
 export function selectedBackground(choice: VideoBackground | null | undefined, video: boolean, image: boolean): VideoBackground {
@@ -22,6 +24,7 @@ export function selectedBackground(choice: VideoBackground | null | undefined, v
 export function initialMonitorSettings(song: Song): MonitorSettings {
   const video = Boolean(song.source?.video); const image = Boolean(song.background)
   let background: VideoBackground
+  const slots = visualizerSlots(song.export_defaults)
   try { background = selectedBackground(song.export_defaults?.background, video, image) }
   catch { background = selectedBackground(null, video, image) }
   return {
@@ -33,6 +36,7 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     ruby: song.export_defaults?.ruby ?? false,
     titleCard: song.export_defaults?.title_card ?? null,
     countdown: song.export_defaults?.countdown ?? null,
-    pitchBars: song.export_defaults?.pitch_bars ?? false
+    squareView: slots.square,
+    wideView: slots.wide
   }
 }

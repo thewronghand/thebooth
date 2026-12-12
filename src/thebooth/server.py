@@ -47,6 +47,7 @@ from thebooth import (
 from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
 from thebooth.progress import Progress
 from thebooth.tone import ToneChoice
+from thebooth.visualizer.common import SquareView, WideView
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner
@@ -218,6 +219,8 @@ class PreviewSubtitlesRequest(BaseModel):
     title_card: library.TitleCard | None = None
     countdown: library.Countdown | None = None
     pitch_bars: bool | None = None
+    square_view: SquareView | None = None
+    wide_view: WideView | None = None
     box_tone: ToneChoice | None = None
     background: video_options.Background | None = None
     semitones: int = Field(default=0, ge=-12, le=12)
@@ -1193,6 +1196,8 @@ def create_app(
                 title_card=body.title_card,
                 countdown=body.countdown,
                 pitch_bars=body.pitch_bars,
+                square_view=body.square_view,
+                wide_view=body.wide_view,
                 semitones=body.semitones,
                 box_tone=body.box_tone,
                 background=body.background,

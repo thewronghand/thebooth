@@ -31,6 +31,7 @@ from thebooth.align import Word
 from thebooth.melody import Note
 from thebooth.tone import DARK, LIGHT, Shade, ToneChoice
 from thebooth.video_options import Background
+from thebooth.visualizer import Scene
 
 DIM, BRIGHT = 0.2, 0.8
 
@@ -135,8 +136,9 @@ def test_light_box_darkens_the_text_inside_it_only() -> None:
 def test_box_text_and_panel_change_together() -> None:
     units, alignment = _lyrics()
     shade = Shade(((0.0, "light"), (12.0, "dark")))
-    ass = subtitles.generate(units, alignment, box=True, bar_notes=[Note(10, 14, 60)], shade=shade)
-    for style in ("BOX", "JP", "PRON", "TRANS", "BARPANEL", "BAR", "BARNOW", "BARTEXT"):
+    scene = Scene([Note(10, 14, 60)], "radar", "bars")
+    ass = subtitles.generate(units, alignment, box=True, visualizer=scene, shade=shade)
+    for style in ("BOX", "JP", "PRON", "TRANS", "VIZPANEL", "VIZ", "VIZNOW", "VIZTEXT"):
         shown = [event for event in _events(ass, style) if _span(event)[0] < 12 < _span(event)[1]]
         assert shown, style
         for event in shown:
@@ -150,9 +152,13 @@ def test_box_text_and_panel_change_together() -> None:
 def test_panel_uses_the_box_opacity(opacity: int, alpha: str) -> None:
     for shade, value in ((DARK, "180F0B"), (LIGHT, "F2ECE9")):
         ass = subtitles.generate(
-            [], [], box_opacity=opacity, bar_notes=[Note(0, 1, 60)], shade=shade
+            [],
+            [],
+            box_opacity=opacity,
+            visualizer=Scene([Note(0, 1, 60)], "graph", "heat"),
+            shade=shade,
         )
-        assert rf"\1c&H{value}&\1a&H{alpha}&" in _events(ass, "BARPANEL")[0]
+        assert rf"\1c&H{value}&\1a&H{alpha}&" in _events(ass, "VIZPANEL")[0]
 
 
 def test_setting_round_trip_keeps_old_songs_unchanged(tmp_path: Path) -> None:
