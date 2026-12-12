@@ -536,7 +536,8 @@ class _InnerProgress:
 
 
 _measuring = threading.Lock()
-VISUALIZER_PREVIEW_VERSION = 1  # 그림을 바꾸면 올린다(남은 미리보기 영상을 다시 만든다)
+VISUALIZER_PREVIEW_VERSION = 2  # 그림을 바꾸면 올린다(남은 미리보기 영상을 다시 만든다)
+VISUALIZER_PREVIEW_PIXEL_RATIO = 0.5  # 미리보기는 작게 보이므로 레이어를 절반 해상도로 그린다
 VISUALIZER_PREVIEW_KEEP = 8
 
 
@@ -1670,7 +1671,13 @@ class Library:
         partial = target / f".{preview.key}-{secrets.token_hex(4)}.webm"
         try:
             frames.encode(
-                preview.overlay, partial, ffmpeg, "webm", end=preview.end, progress=progress
+                preview.overlay,
+                partial,
+                ffmpeg,
+                "webm",
+                end=preview.end,
+                progress=progress,
+                pixel_ratio=VISUALIZER_PREVIEW_PIXEL_RATIO,
             )
             os.replace(partial, preview.path)
         finally:

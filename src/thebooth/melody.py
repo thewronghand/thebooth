@@ -1,11 +1,10 @@
 """f0를 반음 음표로 정리하고 배음 사인파 가이드를 만든다."""
 
-from dataclasses import dataclass
-
 import numpy as np
 from scipy.signal import medfilt
 
 from thebooth.audio import SAMPLE_RATE, Audio
+from thebooth.note import Note as Note
 from thebooth.pitch import F0Track
 
 MEDIAN_FRAMES = 9
@@ -16,13 +15,6 @@ RELEASE_SECONDS = 0.05
 ACTIVE_THRESHOLD = 1e-4
 # 음표 처리 상수나 알고리즘을 바꾸면 올려 옛 음표 캐시를 무효화한다.
 MELODY_CACHE_VERSION = 2
-
-
-@dataclass(frozen=True)
-class Note:
-    start: float
-    end: float
-    midi: int
 
 
 def to_notes(track: F0Track) -> list[Note]:
