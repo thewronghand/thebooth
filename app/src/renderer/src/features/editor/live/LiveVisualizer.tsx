@@ -1,0 +1,96 @@
+import { useMemo, useRef, useState, type RefObject } from 'react'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useApplyEffect } from '@/hooks/useApplyEffect'
+import { useLatestRef } from '@/hooks/useLatestRef'
+import { errorMessage, type Api, type BoxTone, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
+import type { PlaybackClock } from '../mixerEngine'
+import { loadVisualizerFonts } from './fonts'
+import { livePainters, shadeOf } from './live'
+import type { Look } from './look'
+import { STAGE_WIDTH } from './scene'
+import { paintFrame, type FadeLayer } from './slot'
+
+const LOAD_FAILED = '비주얼라이저 미리보기를 불러오지 못했습니다.'
+
+interface Props {
+  api: Api
+  songId: string
+  square: SquareView
+  wide: WideView
+  boxTone?: BoxTone
+  background?: VideoBackground
+  semitones: number
+  opacity: number
+  revision: string
+  audio: RefObject<PlaybackClock | null>
+  drawRef: RefObject<(() => void) | null>
+}
+
+export function LiveVisualizer({ api, songId, square, wide, boxTone, background, semitones, opacity, revision, audio, drawRef }: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const fade = useRef<FadeLayer | null>(null)
+  const query = JSON.stringify({ square_view: square, wide_view: wide, box_tone: boxTone, background })
+  const wanted = `${songId}\n${revision}\n${query}`
+  const [loaded, setLoaded] = useState<{ wanted: string; data: VisualizerScene | null; failure: string | null } | null>(null)
+  const current = loaded?.wanted === wanted ? loaded : null
+  const data = current?.data ?? null
+
+  useAbortableEffect((signal) => {
+    const body = JSON.parse(query) as Parameters<Api['getVisualizerScene']>[1]
+    Promise.all([api.getVisualizerScene(songId, body, signal), loadVisualizerFonts(api).catch(() => undefined)])
+      .then(([scene]) => { if (!signal.aborted) setLoaded({ wanted, data: scene, failure: null }) })
+      .catch((error: unknown) => { if (!signal.aborted) setLoaded({ wanted, data: null, failure: errorMessage(error, LOAD_FAILED) }) })
+  }, [api, songId, query, wanted])
+
+  const painters = useMemo(() => data ? livePainters(data, square, semitones) : [], [data, square, semitones])
+  const look = useMemo<Look | null>(() => data ? { shade: shadeOf(data), opacity } : null, [data, opacity])
+
+  function layer(width: number, height: number): FadeLayer {
+    const existing = fade.current
+    if (existing && existing.image instanceof OffscreenCanvas && existing.image.width >= width && existing.image.height >= height) return existing
+    const image = new OffscreenCanvas(width, height)
+    const context = image.getContext('2d')
+    if (!context) throw new Error('캔버스를 만들지 못했습니다.')
+    fade.current = { context, image }
+    return fade.current
+  }
+
+  function draw(): void {
+    const element = canvas.current; const clock = audio.current
+    if (!element || !clock) return
+    const context = element.getContext('2d')
+    if (!context) return
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.clearRect(0, 0, element.width, element.height)
+    if (!look || painters.length === 0) return
+    const scale = element.width / STAGE_WIDTH
+    context.setTransform(scale, 0, 0, scale, 0, 0)
+    paintFrame(context, painters, look, clock.currentTime, scale, layer)
+  }
+
+  const latestDraw = useLatestRef(draw)
+  useAbortableEffect((signal) => {
+    drawRef.current = () => latestDraw.current()
+    signal.addEventListener('abort', () => { drawRef.current = null })
+  }, [drawRef, latestDraw])
+  useApplyEffect(() => { latestDraw.current() }, [latestDraw, painters, look])
+  useAbortableEffect((signal) => {
+    const element = canvas.current
+    if (!element) return
+    const resize = () => {
+      const rect = element.getBoundingClientRect(); const ratio = window.devicePixelRatio || 1
+      const width = Math.max(1, Math.round(rect.width * ratio)); const height = Math.max(1, Math.round(rect.height * ratio))
+      if (element.width !== width || element.height !== height) { element.width = width; element.height = height }
+      latestDraw.current()
+    }
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(element)
+    signal.addEventListener('abort', () => observer.disconnect())
+  }, [latestDraw])
+
+  return <>
+    <canvas ref={canvas} data-testid="editor-monitor-visualizer" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
+    {current?.failure && <p role="status" className="absolute left-1 right-1 top-1 max-h-[40%] overflow-y-auto break-words rounded bg-black/80 p-1 text-xs">{current.failure}</p>}
+  </>
+}

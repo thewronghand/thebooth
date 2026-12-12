@@ -1340,6 +1340,28 @@ def create_app(
         visualizer_jobs[song_id] = (preview.key, job_id)
         return JSONResponse({**found, "job_id": job_id}, status_code=202)
 
+    @app.get("/songs/{song_id}/visualizer")
+    def get_visualizer_scene(
+        song_id: str,
+        square_view: SquareView | None = None,
+        wide_view: WideView | None = None,
+        box_tone: ToneChoice | None = None,
+        background: video_options.Background | None = None,
+    ) -> Any:
+        """앱 화면이 비주얼라이저를 실시간으로 그리는 데 쓰는 음표·음량·바탕 전환·칸 자리."""
+        try:
+            return song_library.visualizer_scene(
+                song_id,
+                square_view=square_view,
+                wide_view=wide_view,
+                box_tone=box_tone,
+                background=background,
+            )
+        except (library.SongNotFound, library.UnreadableSong):
+            raise
+        except (ValueError, OSError) as exc:
+            return _error(str(exc), 400)
+
     @app.get("/songs/{song_id}/preview/visualizer/{key}")
     def get_visualizer_preview(song_id: str, key: str) -> Any:
         if not re.fullmatch(r"[0-9a-f]{32}", key):

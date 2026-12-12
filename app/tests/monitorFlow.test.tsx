@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({ create: vi.fn() }))
 vi.mock('@/features/editor/subtitleRenderer', () => ({ createSubtitleRenderer: mocks.create, SubtitleFontCache: class {} }))
 import { Monitor } from '@/features/editor/Monitor'
 import { VisualizerLayer } from '@/features/editor/VisualizerLayer'
+import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SubtitleFontCache } from '@/features/editor/subtitleRenderer'
@@ -463,4 +464,34 @@ it.each([true, false])('목록에서 돌아온 뒤 실패한 사본의 작업 �
   const current: Song = { ...song, preview_video: 'none', last_job: snapshot({ id: 'export', kind: 'export', status: 'done', created_at: workIsNewer ? late : early }), last_proxy_job: snapshot({ id: 'proxy', kind: 'proxy', status: 'failed', created_at: workIsNewer ? early : late }) }
   parent = new HookHarness(() => EditorScreen({ api, song: current, visible: true, busy: false, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
   await parent.flush(); expect(start).toHaveBeenCalledTimes(workIsNewer ? 1 : 0)
+})
+
+it('레이더만 고르면 영상 레이어를 만들지 않고 앱이 재생 시각에 맞춰 직접 그린다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: 'bars', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let views: { squareView: SquareView; wideView: WideView } = { squareView: 'radar', wideView: 'off' }
+  let playing = false
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, ...views }, draft: [], semitones: 2, audio, playing, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  await settle()
+  const live = () => findElement(parent!.tree, (item) => item.type === LiveVisualizer)
+  expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeUndefined()
+  expect(live()?.props).toEqual(expect.objectContaining({ square: 'radar', wide: 'off', semitones: 2, opacity: 60, boxTone: 'dark' }))
+  const drawRef = live()?.props.drawRef as { current: (() => void) | null }
+  const draw = vi.fn(); drawRef.current = draw
+  playing = true; parent.rerender(); await settle()
+  const drawn = draw.mock.calls.length
+  expect(drawn).toBeGreaterThan(3)
+  await vi.advanceTimersByTimeAsync(160)
+  expect(draw.mock.calls.length).toBeGreaterThan(drawn)
+  playing = false; parent.rerender(); await settle()
+  views = { squareView: 'radar', wideView: 'bars' }; parent.rerender(); await settle()
+  expect(live()).toBeUndefined()
+  expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeDefined()
 })
