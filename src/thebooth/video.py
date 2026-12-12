@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Protocol, TextIO, cast
 
@@ -33,6 +34,7 @@ RENDER_MESSAGE = "가사 영상 렌더 중..."
 OVERLAY_FILE = "visualizer.mov"
 RENDER_TIMEOUT = 2 * 60 * 60
 TERMINATE_TIMEOUT = 3
+EXIT_GRACE = 1.0  # 레이어가 막혔을 때 ffmpeg 종료 결과를 기다리는 시간
 RENDER_UNITS = 1000
 LAYER_UNITS = 400  # 비주얼라이저가 있을 때 레이어 그리기 몫(나머지는 최종 인코딩)
 
@@ -42,10 +44,14 @@ class LiveLayer(Protocol):
 
     size: tuple[int, int]
     offset: tuple[int, int]
+    fps: int
+    duration: float
 
     def attach(self, stdin: IO[bytes]) -> None: ...
 
     def check(self) -> None: ...
+
+    def check_complete(self) -> None: ...
 
 
 class RenderError(ValueError):
@@ -54,7 +60,7 @@ class RenderError(ValueError):
         super().__init__("ffmpeg 렌더 실패: " + detail)
 
 
-def _audio_duration(audio: Path, *, progress: Progress | None = None) -> float:
+def audio_duration(audio: Path, *, progress: Progress | None = None) -> float:
     try:
         with AudioFile(str(audio)) as source:
             samplerate = source.samplerate
@@ -120,6 +126,23 @@ def _run_ffmpeg(
             finally:
                 lines.put(None)
 
+        def raise_if_failed() -> None:
+            if process.returncode:
+                errors.seek(0)
+                raise RenderError(process.returncode, "\n".join(errors.read().splitlines()[-5:]))
+
+        def check_live() -> None:
+            if live is None:
+                return
+            try:
+                live.check()
+            except ValueError:
+                # 레이어가 막힌 이유가 ffmpeg 오류 종료라면 그 오류를 알린다.
+                with suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=EXIT_GRACE)
+                raise_if_failed()
+                raise
+
         reader = threading.Thread(target=read_progress, daemon=True)
         reader.start()
         deadline = time.monotonic() + RENDER_TIMEOUT
@@ -128,8 +151,7 @@ def _run_ffmpeg(
         try:
             while True:
                 reporter.check_cancelled()
-                if live is not None:
-                    live.check()
+                check_live()
                 if time.monotonic() >= deadline:
                     raise ValueError("ffmpeg 렌더가 2시간을 초과했습니다.")
                 try:
@@ -157,15 +179,14 @@ def _run_ffmpeg(
                 reporter.advance(min(done, total))
             while process.poll() is None:
                 reporter.check_cancelled()
-                if live is not None:
-                    live.check()
+                check_live()
                 if time.monotonic() >= deadline:
                     raise ValueError("ffmpeg 렌더가 2시간을 초과했습니다.")
                 time.sleep(0.1)
             reporter.check_cancelled()
-            if process.returncode:
-                errors.seek(0)
-                raise RenderError(process.returncode, "\n".join(errors.read().splitlines()[-5:]))
+            raise_if_failed()
+            if live is not None:
+                live.check_complete()
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -221,7 +242,7 @@ def render(
     reporter.check_cancelled()
     reporter.stage("render")
     reporter.message(RENDER_MESSAGE)
-    duration = _audio_duration(audio, progress=reporter)
+    duration = live.duration if live is not None else audio_duration(audio, progress=reporter)
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output_files.temporary_file(output.parent, ".mp4")
     try:
@@ -249,7 +270,7 @@ def render(
                     "-s",
                     f"{width_px}x{height_px}",
                     "-r",
-                    "30",
+                    str(live.fps),
                     "-i",
                     "pipe:0",
                 ]

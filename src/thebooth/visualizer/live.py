@@ -40,6 +40,10 @@ WAIT_SECONDS = 20.0
 STOPPED = "비주얼라이저 프레임을 받지 못했습니다. 앱 화면이 멈췄거나 닫혔습니다."
 DRAW_FAILED = "비주얼라이저를 그리지 못했습니다: "
 FFMPEG_CLOSED = "영상 인코더가 프레임을 더 받지 않습니다."
+INCOMPLETE = "비주얼라이저 프레임을 다 받기 전에 영상 인코더가 끝났습니다."
+ENDED = "내보내기가 끝났거나 취소되었습니다."
+# 앱은 GONE이면 조용히 멈추고, 다른 거절은 그리기 실패로 알린다.
+GONE = 409
 
 
 def drawn_live(square: SquareStyle | None, wide: WideStyle | None) -> bool:
@@ -97,6 +101,8 @@ class FrameRequest:
         left, top, right, bottom = self.box
         self.size = (round((right - left) * self.factor), round((bottom - top) * self.factor))
         self.offset = (round(left * self.factor), round(top * self.factor))
+        self.duration = duration
+        self.fps = FPS
         self.frames = frame_count(duration)
         self.batches = -(-self.frames // BATCH)
         self.spec: dict[str, Any] = {
@@ -124,12 +130,18 @@ class FrameRequest:
         self._heard = time.monotonic()
 
     def summary(self) -> dict[str, Any]:
-        with self._condition:
-            return {"id": self.id, "frames": self.frames, "next": self._next * BATCH}
+        return {"id": self.id, "frames": self.frames}
 
     def batch_bytes(self, seq: int) -> int:
         count = min(BATCH, self.frames - seq * BATCH)
         return count * self.size[0] * self.size[1] * 4
+
+    def expect(self, seq: int, size: int) -> None:
+        """`seq`번째 묶음이 `size` 바이트로 올 수 있는지 본다. 아니면 `Rejected`(400)."""
+        if not 0 <= seq < self.batches:
+            raise Rejected(400, "묶음 순번이 범위를 벗어났습니다.")
+        if size != self.batch_bytes(seq):
+            raise Rejected(400, "묶음 크기가 맞지 않습니다.")
 
     def attach(self, stdin: IO[bytes]) -> None:
         with self._condition:
@@ -139,13 +151,12 @@ class FrameRequest:
 
     def write(self, seq: int, body: bytes) -> None:
         """`seq`번째 묶음을 차례가 오면 쓴다. 받을 수 없으면 `Rejected`."""
-        if not 0 <= seq < self.batches:
-            raise Rejected(400, "묶음 순번이 범위를 벗어났습니다.")
-        if len(body) != self.batch_bytes(seq):
-            raise Rejected(400, "묶음 크기가 맞지 않습니다.")
+        self.expect(seq, len(body))
         with self._condition:
+            if self._closed:
+                raise Rejected(GONE, ENDED)
             if seq in self._claimed or seq < self._next:
-                raise Rejected(409, "이미 받은 묶음입니다.")
+                raise Rejected(400, "이미 받은 묶음입니다.")
             self._claimed.add(seq)
             self._heard = time.monotonic()
             self._condition.wait_for(
@@ -153,10 +164,10 @@ class FrameRequest:
                 timeout=GAP_SECONDS,
             )
             if self._closed:
-                raise Rejected(409, "내보내기가 끝났거나 취소되었습니다.")
+                raise Rejected(GONE, ENDED)
             if self._next != seq or self._stdin is None:
                 self._claimed.discard(seq)
-                raise Rejected(409, "앞 묶음이 오지 않았습니다.")
+                raise Rejected(408, "앞 묶음이 오지 않았습니다.")
             stdin = self._stdin
         try:
             stdin.write(body)
@@ -167,7 +178,7 @@ class FrameRequest:
                 if not self._closed:
                     self._failure = FFMPEG_CLOSED
                 self._condition.notify_all()
-            raise Rejected(409, FFMPEG_CLOSED) from exc
+            raise Rejected(GONE, FFMPEG_CLOSED) from exc
         with self._condition:
             self._next = seq + 1
             self._heard = time.monotonic()
@@ -190,6 +201,14 @@ class FrameRequest:
             if time.monotonic() - self._heard > limit:
                 raise ValueError(STOPPED)
 
+    def check_complete(self) -> None:
+        """영상 인코더가 정상으로 끝난 뒤 부른다. 프레임을 다 넣지 못했으면 `ValueError`."""
+        with self._condition:
+            if self._failure is not None:
+                raise ValueError(self._failure)
+            if self._next < self.batches:
+                raise ValueError(INCOMPLETE)
+
     def close(self) -> None:
         with self._condition:
             self._closed = True
@@ -207,6 +226,7 @@ class FrameRequests:
         self._condition = threading.Condition()
         self._open: dict[str, FrameRequest] = {}
         self._version = 0
+        self._stopped = False
 
     @contextmanager
     def open(self, request: FrameRequest) -> Iterator[FrameRequest]:
@@ -223,13 +243,24 @@ class FrameRequests:
                 self._version += 1
                 self._condition.notify_all()
 
+    def stop(self) -> None:
+        """처리 엔진이 끝날 때 부른다. 기다리는 앱 요청과 묶음을 바로 돌려보낸다."""
+        with self._condition:
+            self._stopped = True
+            requests = list(self._open.values())
+            self._condition.notify_all()
+        for request in requests:
+            request.close()
+
     def get(self, request_id: str) -> FrameRequest | None:
         with self._condition:
             return self._open.get(request_id)
 
     def wait(self, after: int, timeout: float = WAIT_SECONDS) -> dict[str, Any]:
         with self._condition:
-            self._condition.wait_for(lambda: self._version != after, timeout=timeout)
+            self._condition.wait_for(
+                lambda: self._stopped or self._version != after, timeout=timeout
+            )
             requests = list(self._open.values())
             version = self._version
         return {"version": version, "requests": [request.summary() for request in requests]}

@@ -3,7 +3,7 @@ import { Radar } from './radar'
 import type { Context, Look } from './look'
 import { paintFrame, type FadeLayer, type SlotPainter } from './slot'
 
-export const IN_FLIGHT = 3
+export const IN_FLIGHT = 2
 
 export interface FrameCanvas {
   context: Context & Pick<CanvasRenderingContext2D, 'getImageData'>
@@ -56,7 +56,7 @@ export async function sendFrames(spec: VisualizerFrameSpec, canvas: FrameCanvas,
       .finally(() => { inFlight.delete(sent) })
     inFlight.add(sent)
   }
-  await Promise.all(inFlight)
+  while (inFlight.size > 0 && failures.length === 0) await Promise.race(inFlight)
   if (failures.length > 0) throw failures[0]
 }
 

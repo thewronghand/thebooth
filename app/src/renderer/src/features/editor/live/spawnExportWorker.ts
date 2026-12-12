@@ -1,13 +1,7 @@
 import ExportWorker from './exportWorker?worker'
-import type { ExportStart } from './exportWorker'
+import { startExportWorker, type ExportStart } from './exportWorkerClient'
 import type { RunningExport } from './visualizerExports'
 
 export function spawnExportWorker(start: ExportStart): RunningExport {
-  const worker = new ExportWorker()
-  const done = new Promise<'finished' | 'crashed'>((resolve) => {
-    worker.onmessage = () => { worker.terminate(); resolve('finished') }
-    worker.onerror = () => { worker.terminate(); resolve('crashed') }
-  })
-  worker.postMessage(start)
-  return { done, stop: () => { worker.terminate() } }
+  return startExportWorker(new ExportWorker(), start)
 }

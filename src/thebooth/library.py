@@ -2805,7 +2805,7 @@ class Library:
             wide=scene.wide,
             opacity=options.box_opacity,
             resolution=options.resolution,
-            duration=video._audio_duration(sound, progress=reporter),
+            duration=video.audio_duration(sound, progress=reporter),
         )
         return live_frames.open(request)
 

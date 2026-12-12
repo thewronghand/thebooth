@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { VisualizerFrameSpec, VisualizerRequests } from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import { FONT_FAILED, IN_FLIGHT, drawBatch, frameLook, framePainters, runExport, sendFrames, type FrameCanvas, type SendBatch } from '@/features/editor/live/exportFrames'
-import { CRASHED, watchVisualizerExports, type RunningExport } from '@/features/editor/live/visualizerExports'
+import { CRASHED, RETRY_MS, watchVisualizerExports, type ExportEnding, type RunningExport } from '@/features/editor/live/visualizerExports'
 
 const spec: VisualizerFrameSpec = {
   id: 'r1',
@@ -101,6 +101,13 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     expect(send.mock.calls[6][1].length).toBe(2 * 3 * 2 * 4)
   })
 
+  it('첫 거절에서 보내는 중인 나머지를 기다리지 않고 바로 끝난다', async () => {
+    const { canvas } = fakeCanvas()
+    const refused = new ApiError(400, '이미 받은 묶음입니다.')
+    const send = vi.fn<SendBatch>((seq) => seq === 1 ? Promise.reject(refused) : new Promise<void>(() => {}))
+    await expect(sendFrames({ ...spec, frames: 200 }, canvas, send, new AbortController().signal)).rejects.toBe(refused)
+  })
+
   it('한 묶음이라도 거절되면 더 그리지 않고 그 오류로 끝난다', async () => {
     const { canvas } = fakeCanvas()
     const refused = new ApiError(409, '내보내기가 끝났거나 취소되었습니다.')
@@ -144,6 +151,22 @@ describe('그리기 작업 하나', () => {
     expect(api.failVisualizerRequest).not.toHaveBeenCalled()
   })
 
+  it('실패하면 보내는 중인 요청을 바로 끊는다', async () => {
+    const signals: AbortSignal[] = []
+    const api = {
+      getVisualizerRequest: vi.fn(() => Promise.resolve({ ...spec, frames: 200 })),
+      postVisualizerFrames: vi.fn((_id: string, seq: number, _body: Uint8Array<ArrayBuffer>, signal?: AbortSignal) => {
+        if (signal) signals.push(signal)
+        return seq === 1 ? Promise.reject(new ApiError(408, '앞 묶음이 오지 않았습니다.')) : new Promise<{ ok: true }>(() => {})
+      }),
+      failVisualizerRequest: vi.fn(() => Promise.resolve({ ok: true as const }))
+    }
+    await runExport('r1', { api, loadFonts: () => Promise.resolve(), canvas: () => fakeCanvas().canvas })
+    expect(signals.length).toBeGreaterThan(0)
+    expect(signals.every((signal) => signal.aborted)).toBe(true)
+    expect(api.failVisualizerRequest).toHaveBeenCalledWith('r1', '앞 묶음이 오지 않았습니다.')
+  })
+
   it('그 밖의 오류는 메시지와 함께 실패를 알린다', async () => {
     const { api, done } = run({ post: () => Promise.reject(new ApiError(400, '묶음 크기가 맞지 않습니다.')) })
     await done
@@ -166,9 +189,9 @@ function waiter(answers: VisualizerRequests[]) {
   return { api, calls }
 }
 
-function job(): RunningExport & { finish: (ending: 'finished' | 'crashed') => void } {
-  let finish: (ending: 'finished' | 'crashed') => void = () => {}
-  const done = new Promise<'finished' | 'crashed'>((resolve) => { finish = resolve })
+function job(): RunningExport & { finish: (ending: ExportEnding) => void } {
+  let finish: (ending: ExportEnding) => void = () => {}
+  const done = new Promise<ExportEnding>((resolve) => { finish = resolve })
   return { done, stop: vi.fn(), finish }
 }
 
@@ -180,8 +203,8 @@ describe('앱 수준 비주얼라이저 내보내기 관리', () => {
   it('새 요청마다 그리기 작업을 한 번만 띄우고, 목록에서 사라지면 멈춘다', async () => {
     const one = job()
     const { api, calls } = waiter([
-      { version: 1, requests: [{ id: 'a', frames: 10, next: 0 }] },
-      { version: 2, requests: [{ id: 'a', frames: 10, next: 8 }] },
+      { version: 1, requests: [{ id: 'a', frames: 10 }] },
+      { version: 2, requests: [{ id: 'a', frames: 10 }] },
       { version: 3, requests: [] }
     ])
     const spawn = vi.fn(() => one)
@@ -197,7 +220,7 @@ describe('앱 수준 비주얼라이저 내보내기 관리', () => {
 
   it('그리기 작업이 죽으면 내보내기에 실패를 알리고, 정상으로 끝나면 알리지 않는다', async () => {
     const crashed = job(); const finished = job()
-    const { api } = waiter([{ version: 1, requests: [{ id: 'a', frames: 10, next: 0 }, { id: 'b', frames: 10, next: 0 }] }])
+    const { api } = waiter([{ version: 1, requests: [{ id: 'a', frames: 10 }, { id: 'b', frames: 10 }] }])
     const controller = new AbortController()
     void watchVisualizerExports(api, (id) => id === 'a' ? crashed : finished, controller.signal)
     await settle()
@@ -208,9 +231,29 @@ describe('앱 수준 비주얼라이저 내보내기 관리', () => {
     controller.abort()
   })
 
+  it('연결이 끊겨 다시 시도해도 중단 신호에 대기 리스너가 쌓이지 않는다', async () => {
+    vi.useFakeTimers()
+    try {
+      const controller = new AbortController()
+      let live = 0
+      const add = controller.signal.addEventListener.bind(controller.signal)
+      const remove = controller.signal.removeEventListener.bind(controller.signal)
+      vi.spyOn(controller.signal, 'addEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => { if (type === 'abort') live += 1; add(type, listener, options) })
+      vi.spyOn(controller.signal, 'removeEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => { if (type === 'abort') live -= 1; remove(type, listener, options) })
+      const api = { waitVisualizerRequests: vi.fn(() => Promise.reject(new Error('offline'))), failVisualizerRequest: vi.fn(() => Promise.resolve({ ok: true as const })) }
+      void watchVisualizerExports(api, () => job(), controller.signal)
+      for (let index = 0; index < 20; index += 1) await vi.advanceTimersByTimeAsync(RETRY_MS)
+      expect(api.waitVisualizerRequests.mock.calls.length).toBeGreaterThan(10)
+      expect(live).toBeLessThanOrEqual(3)
+      controller.abort()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('관리를 끝내면(앱 세션 종료) 돌던 그리기 작업을 모두 멈춘다', async () => {
     const running = job()
-    const { api } = waiter([{ version: 1, requests: [{ id: 'a', frames: 10, next: 0 }] }])
+    const { api } = waiter([{ version: 1, requests: [{ id: 'a', frames: 10 }] }])
     const controller = new AbortController()
     const watching = watchVisualizerExports(api, () => running, controller.signal)
     await settle()

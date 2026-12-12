@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import io
+import json
 import subprocess
+import sys
 import threading
 import time
+import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -105,11 +108,22 @@ def test_wrong_duplicate_and_late_batches_are_refused() -> None:
     request.write(0, _batch(request, 0))
     with pytest.raises(Rejected) as again:
         request.write(0, _batch(request, 0))
-    assert again.value.status == 409
+    assert again.value.status == 400
     request.close()
     with pytest.raises(Rejected) as late:
         request.write(1, _batch(request, 1))
     assert late.value.status == 409
+
+
+def test_a_batch_whose_turn_never_comes_is_refused_as_a_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(live, "GAP_SECONDS", 0.05)
+    request = _request(duration=1.0)
+    request.attach(Pipe())
+    with pytest.raises(Rejected) as late:
+        request.write(2, _batch(request, 2))
+    assert late.value.status == 408
 
 
 def test_a_waiting_batch_is_refused_when_the_export_stops() -> None:
@@ -177,12 +191,139 @@ def test_waiting_for_requests_wakes_when_one_opens_and_closes() -> None:
     request = _request()
     with requests.open(request):
         waiter.join(5)
-        assert seen[0]["requests"] == [{"id": request.id, "frames": 31, "next": 0}]
+        assert seen[0]["requests"] == [{"id": request.id, "frames": 31}]
         assert requests.get(request.id) is request
     assert requests.get(request.id) is None
     with pytest.raises(Rejected, match="끝났거나 취소"):
         request.write(0, _batch(request, 0))
     assert requests.wait(seen[0]["version"], timeout=0)["requests"] == []
+
+
+def test_stopping_the_engine_releases_waiting_requests_and_batches() -> None:
+    requests = FrameRequests()
+    version = requests.wait(-1, timeout=0)["version"]
+    request = _request(duration=1.0)
+    request.attach(Pipe())
+    outcome: list[object] = []
+
+    def poll() -> None:
+        outcome.append(requests.wait(version + 1, timeout=10))
+
+    def send() -> None:
+        try:
+            request.write(2, _batch(request, 2))
+        except Rejected as exc:
+            outcome.append(exc.status)
+
+    with requests.open(request):
+        threads = [threading.Thread(target=poll), threading.Thread(target=send)]
+        for thread in threads:
+            thread.start()
+        time.sleep(0.1)
+        started = time.monotonic()
+        requests.stop()
+        for thread in threads:
+            thread.join(5)
+        assert time.monotonic() - started < 1
+    assert live.GONE in outcome and len(outcome) == 2
+    assert requests.wait(version, timeout=10)["requests"] == []
+
+
+def test_engine_shutdown_returns_at_once_while_the_app_is_waiting(tmp_path: Path) -> None:
+    script = """
+import json, socket, sys
+from pathlib import Path
+import uvicorn
+from thebooth.server import create_app
+root = Path(sys.argv[1])
+sock = socket.socket(); sock.bind(("127.0.0.1", 0)); sock.listen(16)
+holder = []
+app = create_app("x" * 40, models_root=root / "m", cache_root=root / "c", songs_root=root / "s",
+                 shutdown=lambda: setattr(holder[0], "should_exit", True))
+server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=sock.getsockname()[1],
+                                       access_log=False, log_level="warning"))
+holder.append(server)
+print(json.dumps({"port": sock.getsockname()[1]}), flush=True)
+server.run(sockets=[sock])
+"""
+    process = subprocess.Popen(
+        [sys.executable, "-c", script, str(tmp_path)], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert process.stdout is not None
+        base = f"http://127.0.0.1:{json.loads(process.stdout.readline())['port']}"
+        auth = {"Authorization": "Bearer " + "x" * 40}
+
+        def call(path: str, method: str = "GET") -> bytes:
+            request = urllib.request.Request(base + path, method=method, headers=auth)
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return bytes(response.read())
+
+        version = json.loads(call("/visualizer/requests?after=-1"))["version"]
+        threading.Thread(
+            target=lambda: call(f"/visualizer/requests?after={version}"), daemon=True
+        ).start()
+        time.sleep(0.5)
+        started = time.monotonic()
+        call("/shutdown", "POST")
+        process.wait(timeout=30)
+        assert time.monotonic() - started < 5
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+class FailingLayer:
+    def __init__(self, size: tuple[int, int] = (260, 260)) -> None:
+        self.size = size
+        self.offset = (40, 448)
+        self.fps = live.FPS
+        self.duration = 1.0
+
+    def attach(self, stdin: Any) -> None:
+        self.stdin = stdin
+
+    def check(self) -> None:
+        raise ValueError(live.FFMPEG_CLOSED)
+
+    def check_complete(self) -> None:
+        raise ValueError(live.FFMPEG_CLOSED)
+
+
+def test_an_ffmpeg_failure_is_reported_instead_of_the_closed_layer_input(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tests.fake_ffmpeg import FakeProcess
+
+    def popen(args: list[str], **kwargs: Any) -> FakeProcess:
+        process = FakeProcess(
+            args, stderr=kwargs["stderr"], error="Error while filtering", returncode=1
+        )
+        process.stdin = io.TextIOWrapper(Pipe())  # type: ignore[attr-defined]
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    with pytest.raises(video.RenderError, match="Error while filtering"):
+        video.render(
+            None, tmp_path / "a.wav", tmp_path / "o.mp4", tmp_path / "f", live=FailingLayer()
+        )
+
+
+def test_an_encoder_that_ends_before_every_frame_arrived_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tests.fake_ffmpeg import FakeProcess
+
+    def popen(args: list[str], **kwargs: Any) -> FakeProcess:
+        process = FakeProcess(args, stderr=kwargs["stderr"])
+        process.stdin = io.TextIOWrapper(Pipe())  # type: ignore[attr-defined]
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    with pytest.raises(ValueError, match=live.INCOMPLETE):
+        video.render(None, tmp_path / "a.wav", tmp_path / "o.mp4", tmp_path / "f", live=_request())
+    assert not (tmp_path / "o.mp4").exists()
 
 
 def _command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **values: Any) -> list[str]:
@@ -200,6 +341,7 @@ def _command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **values: Any) -> 
 
     monkeypatch.setattr(subprocess, "Popen", popen)
     request = _request("1920x1080", duration=1.0)
+    monkeypatch.setattr(request, "check_complete", lambda: None)
     video.render(None, sound, tmp_path / "out.mp4", tmp_path / "ffmpeg", live=request, **values)
     ((command, kwargs),) = calls
     assert kwargs["stdin"] == subprocess.PIPE
@@ -252,12 +394,14 @@ def test_python_and_live_layers_cannot_be_given_together(tmp_path: Path) -> None
 
 
 def _feed(
-    request: FrameRequest, color: tuple[int, int, int, int], stop_at: int | None = None
+    request: FrameRequest,
+    color: tuple[int, int, int, int],
+    delivered: list[int] | None = None,
 ) -> threading.Thread:
     width, height = request.size
 
     def run() -> None:
-        for seq in range(request.batches if stop_at is None else stop_at):
+        for seq in range(request.batches):
             count = request.batch_bytes(seq) // (width * height * 4)
             body = np.empty((count, height, width, 4), np.uint8)
             body[...] = color
@@ -266,6 +410,8 @@ def _feed(
                 request.write(seq, body.tobytes())
             except Rejected:
                 return
+            if delivered is not None:
+                delivered.append(seq)
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
@@ -301,12 +447,14 @@ def test_cancelling_a_live_render_stops_ffmpeg_and_leaves_nothing(tmp_path: Path
     _wav(sound)
     request = _request("1280x720", duration=1.0)
 
+    delivered: list[int] = []
+
     class Cancel(NullProgress):
         def check_cancelled(self) -> None:
-            if request.summary()["next"] >= 8:
+            if delivered:
                 raise JobCancelled()
 
-    sender = _feed(request, (0, 0, 0, 0))
+    sender = _feed(request, (0, 0, 0, 0), delivered)
     output = tmp_path / "out" / "out.mp4"
     with pytest.raises(JobCancelled):
         video.render(None, sound, output, ffmpeg, live=request, progress=Cancel())

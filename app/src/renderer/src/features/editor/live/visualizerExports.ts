@@ -1,8 +1,10 @@
 import type { Api } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
 
+export type ExportEnding = 'finished' | 'crashed' | 'stopped'
+
 export interface RunningExport {
-  done: Promise<'finished' | 'crashed'>
+  done: Promise<ExportEnding>
   stop(): void
 }
 
@@ -14,8 +16,9 @@ type Watcher = Pick<Api, 'waitVisualizerRequests' | 'failVisualizerRequest'>
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) { resolve(); return }
-    timeout(resolve, ms, signal)
-    signal.addEventListener('abort', () => { resolve() }, { once: true })
+    const wake = () => { signal.removeEventListener('abort', wake); resolve() }
+    timeout(wake, ms, signal)
+    signal.addEventListener('abort', wake, { once: true })
   })
 }
 

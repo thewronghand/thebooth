@@ -22,7 +22,7 @@ def test_new_ass_and_mp4_honor_umask(monkeypatch: pytest.MonkeyPatch, tmp_path: 
         return FakeProcess(args, stderr=kwargs["stderr"])
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    monkeypatch.setattr(video, "_audio_duration", lambda _audio, **_kwargs: 1.0)
+    monkeypatch.setattr(video, "audio_duration", lambda _audio, **_kwargs: 1.0)
     original_umask = os.umask(0o027)
     try:
         subtitles.write(ass, units, [[Word("あ", 1, 2, 1)]])

@@ -73,7 +73,7 @@ def test_failed_render_keeps_existing_output(
         return FakeProcess(args, stderr=kwargs["stderr"], error="first\nreason\n", returncode=1)
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    monkeypatch.setattr(video, "_audio_duration", lambda _audio, **_kwargs: 1.0)
+    monkeypatch.setattr(video, "audio_duration", lambda _audio, **_kwargs: 1.0)
     with pytest.raises(ValueError, match="reason") as exc:
         video.render(ass, tmp_path / "song.mp3", out, tmp_path / "ffmpeg")
     assert str(exc.value) == "ffmpeg 렌더 실패: first\nreason"
@@ -159,7 +159,7 @@ def test_real_ffmpeg_renders_deterministic_video(
             return float(source.frames / source.samplerate)
 
     # 정확한 길이를 가진 입력은 이전 길이 계산과 동일한 영상을 만든다.
-    monkeypatch.setattr(video, "_audio_duration", previous_duration)
+    monkeypatch.setattr(video, "audio_duration", previous_duration)
     video.render(ass, sound, repeated, ffmpeg)
     assert result.read_bytes() == repeated.read_bytes()
     checked = subprocess.run(
@@ -207,7 +207,7 @@ def test_render_timeout_keeps_old_output_and_cleans_temporary_file(
 
     monkeypatch.setattr(subprocess, "Popen", popen)
     monkeypatch.setattr(video, "RENDER_TIMEOUT", -1)
-    monkeypatch.setattr(video, "_audio_duration", lambda _audio, **_kwargs: 1.0)
+    monkeypatch.setattr(video, "audio_duration", lambda _audio, **_kwargs: 1.0)
     with pytest.raises(ValueError, match="2시간"):
         video.render(ass, tmp_path / "audio.mp3", out, tmp_path / "ffmpeg")
     assert out.read_bytes() == b"previous"

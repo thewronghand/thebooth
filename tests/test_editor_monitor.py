@@ -370,7 +370,7 @@ def test_real_proxy_frames_and_make_failure_warning(
     stream = data["streams"][0]
     assert (stream["width"], stream["height"]) == (1620, 540)
     assert stream["avg_frame_rate"] == "30/1"
-    duration = video._audio_duration(lib.source_audio_path(lib.read(song.id)))
+    duration = video.audio_duration(lib.source_audio_path(lib.read(song.id)))
     assert int(stream["nb_read_frames"]) == math.ceil(math.nextafter(duration * 30, -math.inf))
     keyframes = [index for index, frame in enumerate(data["frames"]) if frame["key_frame"] == 1]
     assert keyframes == list(range(0, int(stream["nb_read_frames"]), 30))

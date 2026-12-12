@@ -58,7 +58,7 @@ export interface VisualizerPreviewRequest { resolution: ExportSettings['resoluti
 export type LayerBox = [number, number, number, number]
 export interface VisualizerSceneQuery { square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground }
 export interface VisualizerScene { notes: VocalNote[]; levels: number[]; level_rate: number; shade: [number, 'dark' | 'light'][]; boxes: { square: LayerBox; wide: LayerBox } }
-export interface VisualizerRequests { version: number; requests: { id: string; frames: number; next: number }[] }
+export interface VisualizerRequests { version: number; requests: { id: string; frames: number }[] }
 export interface VisualizerFrameSpec {
   id: string
   notes: VocalNote[]

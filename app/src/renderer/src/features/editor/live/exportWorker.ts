@@ -1,8 +1,8 @@
 import { createApi } from '@/lib/api'
 import { runExport, type FrameCanvas } from './exportFrames'
+import type { ExportStart } from './exportWorkerClient'
 import { addVisualizerFonts } from './fonts'
 
-export interface ExportStart { baseUrl: string; token: string; id: string }
 export interface ExportDone { id: string }
 
 interface WorkerScope {

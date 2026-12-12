@@ -401,10 +401,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
+        frame_requests.stop()
         await asyncio.to_thread(queue.shutdown)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.jobs = queue
+    app.state.frames = frame_requests
 
     @app.middleware("http")
     async def authorize(request: Request, call_next: Any) -> Any:
@@ -1583,8 +1585,13 @@ def create_app(
         frames = frame_requests.get(request_id)
         if frames is None:
             return _error("끝났거나 없는 요청입니다.", 409)
-        body = await request.body()
         try:
+            length = int(request.headers.get("content-length", "-1"))
+        except ValueError:
+            length = -1
+        try:
+            frames.expect(seq, length)
+            body = await request.body()
             await asyncio.to_thread(frames.write, seq, body)
         except Rejected as exc:
             return _error(str(exc), exc.status)
@@ -1649,6 +1656,7 @@ def create_app(
     @app.post("/shutdown")
     def stop() -> dict[str, bool]:
         queue.request_shutdown()
+        frame_requests.stop()
         if shutdown is not None:
             shutdown()
         return {"ok": True}
@@ -1751,6 +1759,7 @@ def serve(port: int = 0) -> None:
         class ReadyServer(uvicorn.Server):
             async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
                 app.state.jobs.request_shutdown()
+                app.state.frames.stop()
                 await super().shutdown(sockets=sockets)
 
             async def startup(self, sockets: list[socket.socket] | None = None) -> None:
@@ -1772,6 +1781,7 @@ def serve(port: int = 0) -> None:
 
         def parent_closed() -> None:
             app.state.jobs.request_shutdown()
+            app.state.frames.stop()
             server.should_exit = True
 
         watch_parent(parent_closed)
