@@ -392,7 +392,9 @@ def _render_part(
 ) -> None:
     """구간 프로세스의 본체. 실패하면 이유를 `failures`에 넣고 종료 코드 1로 끝난다.
 
-    강제 종료(SIGTERM)도 취소로 받아, 띄운 ffmpeg를 정리하고 끝난다.
+    POSIX에서는 강제 종료(SIGTERM)도 취소로 받아, 띄운 ffmpeg를 정리하고 끝난다.
+    윈도우의 강제 종료는 처리기를 거치지 않으므로, 워커가 정리 대기 안에 취소를 보지
+    못하면 ffmpeg와 임시 폴더가 남을 수 있다(실시간 그리기로 이 경로를 없앨 때까지의 한계).
     """
     if os.name != "nt":
         signal.signal(signal.SIGTERM, _cancel_on_terminate)
