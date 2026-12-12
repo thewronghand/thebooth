@@ -518,6 +518,11 @@ def test_preview_layer_is_made_once_and_reused(made: tuple[Any, str, FakeEncode]
     served = client.get(f"{base}/preview/visualizer/{key}", headers=HEADERS)
     assert served.status_code == 200 and served.content == b"layer"
     assert served.headers["content-type"] == "video/webm"
+    # 미디어 요소는 인증 헤더를 못 붙이므로 주소의 토큰으로 받는다.
+    token = HEADERS["Authorization"].split(" ", 1)[1]
+    media = client.get(f"{base}/preview/visualizer/{key}?token={token}")
+    assert media.status_code == 200 and media.content == b"layer"
+    assert client.get(f"{base}/preview/visualizer/{key}").status_code == 401
     moved = ask(semitones=2)
     assert moved.status_code == 202 and moved.json()["key"] != key
     assert ask(square_view="off", wide_view="off").json() == {"key": None}
