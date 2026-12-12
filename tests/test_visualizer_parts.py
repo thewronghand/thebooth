@@ -4,8 +4,10 @@ import multiprocessing
 import os
 import subprocess
 import tempfile
+import threading
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
+from multiprocessing.context import SpawnProcess
 from pathlib import Path
 
 import numpy as np
@@ -212,3 +214,32 @@ def test_a_failing_part_fails_the_whole_layer(split: None, tmp_path: Path) -> No
     with pytest.raises(ValueError, match="^비주얼라이저 영상을 만들지 못했습니다: "):
         frames.encode(STATEFUL, tmp_path / "out.mov", tmp_path / "no-ffmpeg", "mov", end=13.0)
     assert not multiprocessing.active_children()
+
+
+def test_parts_that_never_start_fall_back_to_one_process(
+    split: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ffmpeg = _real_ffmpeg()
+    release = threading.Event()
+    calls: list[SpawnProcess] = []
+
+    def stuck(process: SpawnProcess) -> None:
+        calls.append(process)
+        release.wait()
+
+    monkeypatch.setattr(SpawnProcess, "start", stuck)
+    monkeypatch.setattr(frames, "START_SECONDS", 0.5)
+    monkeypatch.setattr(frames, "_STALLED", threading.Event())
+    end = 13.0
+    try:
+        out = tmp_path / "layer.mov"
+        layer = frames.encode(STATEFUL, out, ffmpeg, "mov", end=end)
+        assert _decoded(ffmpeg, out, layer) == list(frames.frames(layer, STATEFUL.painters(), end))
+        assert "한 프로세스로 그립니다" in capsys.readouterr().err
+        frames.encode(STATEFUL, tmp_path / "again.mov", ffmpeg, "mov", end=end)
+        assert len(calls) == 1
+    finally:
+        release.set()

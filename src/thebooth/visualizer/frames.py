@@ -18,7 +18,9 @@ import multiprocessing
 import os
 import queue
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import suppress
@@ -47,9 +49,11 @@ TERMINATE_TIMEOUT = 3
 MAX_WORKERS = 8
 MIN_PART_FRAMES = 20 * FPS  # 이보다 짧은 구간은 프로세스를 띄우는 비용이 더 크다
 POLL_SECONDS = 0.2
+START_SECONDS = 20.0  # 구간 프로세스가 이 안에 시작하지 못하면 한 프로세스로 그린다
 FAILED = "비주얼라이저 영상을 만들지 못했습니다: "
 Codec = Literal["mov", "webm"]
 Region = tuple[slice, slice]
+_STALLED = threading.Event()  # 한 번 멈춘 프로세스(사이드카)는 그 뒤로 나눠 그리지 않는다
 
 
 class SlotPainter(Protocol):
@@ -262,10 +266,29 @@ def encode(
     last = overlay.end() if end is None else end
     count = frame_count(last)
     bounds = _part_bounds(count)
-    if len(bounds) == 1:
-        command = _command(ffmpeg, layer, codec, out)
-        _pipe(command, frames(layer, overlay.painters(), last, reporter), reporter)
-        return layer
+    if len(bounds) > 1 and not _STALLED.is_set():
+        try:
+            _encode_parts(overlay, layer, bounds, out, ffmpeg, codec, reporter)
+            return layer
+        except _Stalled as exc:
+            _STALLED.set()
+            print(f"비주얼라이저를 한 프로세스로 그립니다: {exc}", file=sys.stderr, flush=True)
+    command = _command(ffmpeg, layer, codec, out)
+    _pipe(command, frames(layer, overlay.painters(), last, reporter), reporter)
+    return layer
+
+
+def _encode_parts(
+    overlay: Overlay,
+    layer: Layer,
+    bounds: list[tuple[int, int]],
+    out: Path,
+    ffmpeg: Path,
+    codec: Codec,
+    reporter: Progress,
+) -> None:
+    """구간마다 프로세스가 그린 영상을 이어 붙인다. 프로세스가 제때 뜨지 않으면 `_Stalled`."""
+    count = bounds[-1][1]
     reporter.stage("render", count)
     with tempfile.TemporaryDirectory(
         prefix="thebooth-visualizer-", ignore_cleanup_errors=True
@@ -293,7 +316,10 @@ def encode(
         ]
         _pipe(joined, iter(()), reporter)
     reporter.advance(count)
-    return layer
+
+
+class _Stalled(Exception):
+    """구간 프로세스가 `START_SECONDS` 안에 그리기를 시작하지 못했다."""
 
 
 def _ffmpeg_head(ffmpeg: Path) -> list[str]:
@@ -357,10 +383,12 @@ def _render_part(
     part: _Part,
     index: int,
     cancel: Event,
+    started: SynchronizedArray[int],
     done: SynchronizedArray[int],
     failures: multiprocessing.Queue[str],
 ) -> None:
     """구간 프로세스의 본체. 실패하면 이유를 `failures`에 넣고 종료 코드 1로 끝난다."""
+    started[index] = 1
     progress = _PartProgress(cancel, done, index)
     try:
         stream = _draw(part.layer, part.overlay.painters(), part.first, part.stop, progress)
@@ -378,22 +406,54 @@ def _render_parts(parts: list[_Part], reporter: Progress) -> None:
     """구간마다 프로세스를 띄워 그린다. 취소되거나 하나라도 실패하면 모두 멈춘다."""
     context = multiprocessing.get_context("spawn")
     cancel = context.Event()
+    started = context.Array("b", len(parts))
     done = context.Array("q", len(parts))
     failures: multiprocessing.Queue[str] = context.Queue()
     processes = [
         context.Process(
-            target=_render_part, args=(part, index, cancel, done, failures), daemon=True
+            target=_render_part,
+            args=(part, index, cancel, started, done, failures),
+            daemon=True,
         )
         for index, part in enumerate(parts)
     ]
+    errors: list[BaseException] = []
+    starter = threading.Thread(
+        target=_start, args=(processes, errors), name="thebooth-visualizer-start", daemon=True
+    )
     try:
-        for process in processes:
-            process.start()
+        starter.start()
+        _await_start(starter, started, errors, reporter)
         _watch(processes, done, failures, reporter)
     finally:
         cancel.set()
         _stop(processes)
         failures.close()
+
+
+def _start(processes: list[SpawnProcess], errors: list[BaseException]) -> None:
+    """프로세스를 차례로 띄운다. 띄우기가 막혀도 그리기를 기다리는 쪽이 멈추지 않게 따로 돈다."""
+    try:
+        for process in processes:
+            process.start()
+    except BaseException as exc:
+        errors.append(exc)
+
+
+def _await_start(
+    starter: threading.Thread,
+    started: SynchronizedArray[int],
+    errors: list[BaseException],
+    reporter: Progress,
+) -> None:
+    deadline = time.monotonic() + START_SECONDS
+    while starter.is_alive() or not all(started[:]):
+        reporter.check_cancelled()
+        if errors:
+            raise _Stalled(f"프로세스를 띄우지 못했습니다: {errors[0]!r}")
+        if time.monotonic() > deadline:
+            raise _Stalled(f"{START_SECONDS}초 안에 그리기를 시작하지 못했습니다.")
+        time.sleep(POLL_SECONDS)
 
 
 def _watch(

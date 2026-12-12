@@ -132,7 +132,7 @@ def test_parent_watch_without_stdin_warns_and_continues(
     }
     monkeypatch.setattr(sys, "stdin", inputs[missing])
     notified: list[bool] = []
-    server._watch_parent(lambda: notified.append(True))
+    server.watch_parent(lambda: notified.append(True))
     assert notified == []
     assert capsys.readouterr().err == "부모 감시 비활성\n"
 
