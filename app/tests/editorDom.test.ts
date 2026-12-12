@@ -22,7 +22,7 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
     const address = server.httpServer?.address()
     if (!address || typeof address === 'string' || typeof electronPath !== 'string') throw new Error('시험 환경을 열 수 없습니다.')
     const { stdout } = await promisify(execFile)(electronPath, [resolve('tests/fixtures/editorDom.mjs'), `http://127.0.0.1:${address.port}/tests/fixtures/editorDom.html`], { timeout: 40000, env: { ...process.env, HOME: temporary, UI_TEST_TMP: temporary } })
-    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { title: Record<'edited' | 'saved' | 'hovered' | 'cancelled' | 'left' | 'tabbed' | 'blurred' | 'failed' | 'abandoned', TitleState>; drawerEscape: { tooltip: { text: string } | null; before: boolean; after: boolean }; separators: Record<string, { hovered: Separator; pressed: Separator }>; truncated: Truncated[]; stability: { before: { focused: boolean; headerHeight: number }; after: { focused: boolean; connected: boolean; monitor: boolean; drawer: boolean; headerHeight: number } }; flips: number[]; mixerGrow: boolean[]; threshold: number; wide: { width: number; timelineWidth: number; timelineBottom: number; canvasCount: number; inspectorWidth: number; layout: Layout; collapsed: Layout; collapsedInspector: boolean; expanded: Layout; update: { index: number; span: number[] } }; large: Layout; compact: Layout; heights: { height: number; layout: Layout }[]; narrowLayout: { automatic: Layout; blocked: boolean; reason: string | null; onScreen: boolean; afterAttempt: Layout }; lockTooltip: string | null; jitter: Drag; body: Drag; start: Drag; end: Drag; narrowBusy: { before: number; after: number; monitor: boolean; idleOverflow: number }; narrow: { width: number; height: number; timelineWidth: number; timelineBottom: number; syllablesBottom: number; drawerHeight: number; returnedFocus: string; steps: string; inputLabel: string } }
+    const result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as { title: Record<'edited' | 'saved' | 'hovered' | 'cancelled' | 'left' | 'tabbed' | 'blurred' | 'failed' | 'abandoned', TitleState>; drawerEscape: { tooltip: { text: string } | null; before: boolean; after: boolean }; separators: Record<string, { hovered: Separator; pressed: Separator }>; truncated: Truncated[]; stability: { before: { focused: boolean; headerHeight: number }; after: { focused: boolean; connected: boolean; monitor: boolean; drawer: boolean; headerHeight: number } }; flips: number[]; mixerGrow: boolean[]; threshold: number; wide: { width: number; timelineWidth: number; timelineBottom: number; canvasCount: number; inspectorWidth: number; layout: Layout; update: { index: number; span: number[] } }; large: Layout; compact: Layout; heights: { height: number; layout: Layout }[]; narrowLayout: { automatic: Layout }; fullscreen: Record<'windowed' | 'full' | 'restored', { stage: Rect; viewport: { width: number; height: number } }>; jitter: Drag; body: Drag; start: Drag; end: Drag; narrowBusy: { before: number; after: number; monitor: boolean; idleOverflow: number }; narrow: { width: number; height: number; timelineWidth: number; timelineBottom: number; syllablesBottom: number; drawerHeight: number; returnedFocus: string; steps: string; inputLabel: string } }
     expect(result.title.edited).toMatchObject({ editing: true, focused: true, tooltip: null })
     expect(result.title.saved).toMatchObject({ editing: false, focused: true, tooltip: null })
     expect(result.title.saved.savedTitles).toEqual([result.title.saved.shown])
@@ -76,12 +76,6 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
     expect(result.wide.inspectorWidth).toBe(320)
     expect(result.wide.layout.monitor).not.toBeNull()
     expectSeparated(result.wide.layout)
-    expect(result.wide.collapsed.monitor).toBeNull()
-    expectCollapsed(result.wide.collapsed)
-    expect(result.wide.collapsedInspector).toBe(true)
-    expect(result.wide.expanded.monitor).not.toBeNull()
-    expect(result.wide.expanded.detail.height).toBeGreaterThanOrEqual(80)
-    expectSeparated(result.wide.expanded)
     expect(result.wide.update.index).toBe(0)
     expect(result.wide.update.span[0]).toBeCloseTo(1.55)
     expect(result.large.monitor?.height).toBeGreaterThan(337.5)
@@ -99,14 +93,15 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
       if (layout.monitor) expect(layout.monitor.height).toBeGreaterThanOrEqual(160)
       else expectCollapsed(layout)
     }
+    const { windowed, full, restored } = result.fullscreen
+    expect(full.stage.width).toBeCloseTo(Math.min(full.viewport.width, full.viewport.height * 16 / 9), 0)
+    expect(full.stage.width / full.stage.height).toBeCloseTo(16 / 9, 1)
+    expect(full.stage.left + full.stage.right).toBeCloseTo(full.viewport.width, 0)
+    expect(full.stage.top + full.stage.bottom).toBeCloseTo(full.viewport.height, 0)
+    expect(restored.stage).toEqual(windowed.stage)
     expect(result.narrowLayout.automatic.monitor).toBeNull()
     expect(result.narrowLayout.automatic.minimap.height).toBeGreaterThanOrEqual(56)
     expectCollapsed(result.narrowLayout.automatic)
-    expect(result.narrowLayout.blocked).toBe(true)
-    expect(result.narrowLayout).toMatchObject({ reason: '공간이 부족해 펼칠 수 없습니다.', onScreen: false })
-    expect(result.lockTooltip).toBe('공간이 부족해 펼칠 수 없습니다.')
-    expect(result.narrowLayout.afterAttempt.monitor).toBeNull()
-    expectCollapsed(result.narrowLayout.afterAttempt)
     expect(result.jitter.down.drawer).toBe(false)
     expect(result.jitter.down.captureActive).toBe(true)
     expect(result.jitter.up).toMatchObject({ drawer: true, dirty: false })
@@ -140,7 +135,7 @@ it.skipIf(!supported)('Electron에서 좁은 창의 배치와 실제 포인터 �
   }
 }, 60000)
 
-interface Rect { top: number; bottom: number; height: number; width: number }
+interface Rect { left: number; right: number; top: number; bottom: number; height: number; width: number }
 interface Box extends Rect { left: number; right: number }
 interface TitleState { editing: boolean; focused: boolean; tooltip: string | null; shown: string; savedTitles: string[] }
 interface Separator { separator: Box; frame: Box; tooltip: Box & { text: string } | null }

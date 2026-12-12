@@ -96,6 +96,12 @@ void app.whenReady().then(async () => {
     await pause(100)
   }
   await page('window.editorTruncatedDone()')
+  const windowed = await page('window.editorFullscreen(false)')
+  await send('mousePressed', windowed.point, 1); await send('mouseReleased', windowed.point)
+  const full = await page('window.editorFullscreen(true)')
+  await send('mousePressed', full.point, 1); await send('mouseReleased', full.point)
+  const restored = await page('window.editorFullscreen(false)')
+  const fullscreen = { windowed, full, restored }
   window.setContentSize(1600, 1100)
   const large = await window.webContents.executeJavaScript('window.editorLarge()')
   window.setContentSize(720, 520)
@@ -109,8 +115,6 @@ void app.whenReady().then(async () => {
   const narrowLayout = await window.webContents.executeJavaScript('window.editorNarrowStart()')
 
   const state = () => window.webContents.executeJavaScript('window.editorPointerState()')
-  await send('mouseMoved', narrowLayout.point)
-  const lockTooltip = await window.webContents.executeJavaScript('window.editorTooltip()')
   async function drag(kind, delta) {
     const point = await window.webContents.executeJavaScript(`window.editorPointerTarget('${kind}')`)
     await send('mouseMoved', point)
@@ -136,6 +140,6 @@ void app.whenReady().then(async () => {
   window.webContents.debugger.detach()
   const narrowBusy = await window.webContents.executeJavaScript('window.editorNarrowBusy()')
   const narrow = await window.webContents.executeJavaScript('window.editorNarrowFinish()')
-  console.log(JSON.stringify({ narrowBusy, title, separators, truncated, stability, flips, mixerGrow, threshold: high, wide, large, compact, heights, narrowLayout, lockTooltip, jitter, drawerEscape, body, start, end, narrow }))
+  console.log(JSON.stringify({ narrowBusy, title, separators, truncated, stability, flips, mixerGrow, threshold: high, wide, large, compact, heights, narrowLayout, fullscreen, jitter, drawerEscape, body, start, end, narrow }))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

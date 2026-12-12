@@ -3,6 +3,7 @@ import { useRef, useState, type RefObject } from 'react'
 import { Clapperboard, LoaderCircle } from 'lucide-react'
 import type JASSUB from 'jassub'
 import { Spinner } from '@/components/Spinner'
+import { IconAction } from '@/features/songs/IconAction'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
@@ -15,6 +16,7 @@ import type { PlaybackClock } from './mixerEngine'
 
 const VIDEO_TOLERANCE_SECONDS = 0.08
 const STAGE_CLASS = 'relative aspect-video h-full min-h-40 w-auto max-w-full overflow-hidden rounded text-sm'
+const FULLSCREEN_STAGE_CLASS = 'relative aspect-video w-[min(100vw,calc(100vh*16/9))] overflow-hidden text-sm'
 const STAGE_STYLE = { backgroundColor: '#101418' }
 const PREVIEW_DELAY_MS = 150
 
@@ -56,6 +58,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
   const [rendererAttempt, setRendererAttempt] = useState(0)
+  const [fullscreen, setFullscreen] = useState(false)
   const pitchBars = Boolean(settings.pitchBars) && hasNotes(song)
   const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, pitch_bars: pitchBars, semitones: pitchBars ? semitones : 0, draft })
   const aligned = song.has_lyrics && song.status.alignment === 'ready'
@@ -161,13 +164,28 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     drawRef.current()
   }, [position, ass, audio, playing, drawRef])
 
-  return <div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${STAGE_CLASS} text-white`} style={STAGE_STYLE}>
+  useAbortableEffect((signal) => {
+    const change = () => { if (!document.fullscreenElement) setFullscreen(false) }
+    document.addEventListener('fullscreenchange', change)
+    signal.addEventListener('abort', () => document.removeEventListener('fullscreenchange', change))
+  }, [])
+  useAbortableEffect((signal) => {
+    if (!fullscreen) return
+    signal.addEventListener('abort', () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}) })
+  }, [fullscreen])
+  function toggleFullscreen(): void {
+    if (fullscreen) { void document.exitFullscreen().catch(() => {}); return }
+    void document.documentElement.requestFullscreen().then(() => setFullscreen(true)).catch(() => {})
+  }
+
+  return <div className={fullscreen ? 'fixed inset-0 z-50 flex items-center justify-center bg-black' : 'contents'}><div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${fullscreen ? FULLSCREEN_STAGE_CLASS : STAGE_CLASS} group text-white`} style={STAGE_STYLE}>
     {settings.background === 'source' && song.preview_video === 'ready' && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div>}
     {previewable && ass !== null && <SubtitleCanvas key={`${song.id}-${rendererAttempt}`} api={api} ass={ass} renderer={renderer} stage={stage} fontCache={fontCache} onError={() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') }} onReady={() => { rendererBroken.current = false; setRenderError(null); drawRef.current() }} />}
     {previewable && (previewError || renderError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{previewError ?? renderError}</p>}
-  </div>
+    <div className="absolute right-1 top-1 rounded bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"><IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse quiet onClick={toggleFullscreen} /></div>
+  </div></div>
 }
 
 function SubtitleCanvas({ api, ass, renderer, stage, fontCache, onError, onReady }: { api: Api; ass: string; renderer: RefObject<JASSUB | null>; stage: RefObject<HTMLDivElement | null>; fontCache: SubtitleFontCache; onError: () => void; onReady: () => void }) {
