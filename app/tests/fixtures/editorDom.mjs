@@ -1,10 +1,12 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, session } from 'electron'
 import { join } from 'node:path'
 
 app.setPath('userData', join(process.env.UI_TEST_TMP, 'electron'))
 app.setPath('sessionData', join(process.env.UI_TEST_TMP, 'electron-session'))
 app.disableHardwareAcceleration()
 void app.whenReady().then(async () => {
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'fullscreen'))
+  session.defaultSession.setPermissionCheckHandler((_contents, permission) => permission === 'fullscreen')
   if (process.platform === 'darwin') app.dock.hide()
   const window = new BrowserWindow({ show: false, width: 1100, height: 760, useContentSize: true, webPreferences: { sandbox: true } })
   window.webContents.on('console-message', (_event, _level, message) => console.error(message))
@@ -54,7 +56,7 @@ void app.whenReady().then(async () => {
   title.hovered = await titleState(300)
   await send('mouseMoved', away)
   await startTitleEdit()
-  await key('Escape', 27)
+  for (const type of ['keyDown', 'keyUp']) await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 53 })
   title.cancelled = await titleState(300)
   await key('Tab', 9, 8)
   title.left = await titleState(300)
@@ -72,7 +74,7 @@ void app.whenReady().then(async () => {
   title.failed = await titleState(300)
   await page('window.editorFailTitle(false)')
   await send('mousePressed', title.failed.point, 1); await send('mouseReleased', title.failed.point); await send('mouseMoved', away)
-  await key('Escape', 27)
+  for (const type of ['keyDown', 'keyUp']) await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 53 })
   title.abandoned = await titleState(300)
   await page('document.activeElement.blur(); window.editorRestoreTitle()')
   const separators = {}
@@ -99,9 +101,15 @@ void app.whenReady().then(async () => {
   const windowed = await page('window.editorFullscreen(false)')
   await send('mousePressed', windowed.point, 1); await send('mouseReleased', windowed.point)
   const full = await page('window.editorFullscreen(true)')
+  await key('Tab', 9)
+  const trapped = await page('document.activeElement?.getAttribute("aria-label") ?? null')
   await send('mousePressed', full.point, 1); await send('mouseReleased', full.point)
   const restored = await page('window.editorFullscreen(false)')
-  const fullscreen = { windowed, full, restored }
+  await send('mousePressed', restored.point, 1); await send('mouseReleased', restored.point)
+  await page('window.editorFullscreen(true)')
+  for (const type of ['keyDown', 'keyUp']) await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 53 })
+  const escaped = await page('window.editorFullscreen(false)')
+  const fullscreen = { windowed, full, trapped, restored, escaped }
   window.setContentSize(1600, 1100)
   const large = await window.webContents.executeJavaScript('window.editorLarge()')
   window.setContentSize(720, 520)
@@ -131,7 +139,7 @@ void app.whenReady().then(async () => {
   await send('mouseMoved', { x: block.x, y: 5 }); await send('mouseMoved', block)
   await pause(800)
   const drawerEscape = { tooltip: await page('window.editorTooltipBox()'), before: (await state()).drawer }
-  await key('Escape', 27)
+  for (const type of ['keyDown', 'keyUp']) await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 53 })
   await pause(50)
   drawerEscape.after = (await state()).drawer
   const body = await drag('body', 18)
