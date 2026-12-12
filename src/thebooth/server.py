@@ -226,6 +226,18 @@ class PreviewSubtitlesRequest(BaseModel):
     semitones: int = Field(default=0, ge=-12, le=12)
 
 
+class VisualizerPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    resolution: Literal["1280x720", "1920x1080"]
+    box_opacity: int = Field(ge=10, le=100)
+    pitch_bars: bool | None = None
+    square_view: SquareView | None = None
+    wide_view: WideView | None = None
+    box_tone: ToneChoice | None = None
+    background: video_options.Background | None = None
+    semitones: int = Field(default=0, ge=-12, le=12)
+
+
 class KeyPreviewRequest(library.StrictModel):
     semitones: int = Field(ge=-12, le=12)
     gender: Literal["m2f", "f2m"] | None = None
@@ -370,6 +382,8 @@ def create_app(
     # 맛보기 작업은 곡의 편집 작업(song_jobs)과 따로 둔다 — 타이밍·화면 설정 저장을 막지 않는다.
     taste_jobs: dict[str, dict[str, str]] = {}
     proxy_jobs: dict[str, str] = {}
+    # 곡 id → (미리보기 영상 이름, 작업 id). 설정이 바뀌면 앞선 작업은 취소한다.
+    visualizer_jobs: dict[str, tuple[str, str]] = {}
     # 모델 id → 마지막 받기 작업 id. 받는 중인 모델은 지우지 않는다.
     pull_jobs: dict[str, str] = {}
     key_preview_lock = threading.Lock()
@@ -504,6 +518,7 @@ def create_app(
         if active(pull_jobs.get(model_id)):
             return "이 모델을 받는 중입니다. 받기가 끝나거나 취소한 뒤 다시 시도해 주세요."
         song_job_ids = [*song_jobs.values(), *proxy_jobs.values()]
+        song_job_ids += [job for _, job in visualizer_jobs.values()]
         song_job_ids += [job for jobs in taste_jobs.values() for job in jobs.values()]
         if any(active(job_id) for job_id in song_job_ids):
             return (
@@ -1259,6 +1274,70 @@ def create_app(
             proxy_jobs[song_id] = job_id
             return JSONResponse({"job_id": job_id}, status_code=202)
 
+    def cancel_visualizer(song_id: str) -> None:
+        running = visualizer_jobs.pop(song_id, None)
+        if running is not None:
+            queue.cancel(running[1])
+
+    @app.post("/songs/{song_id}/preview/visualizer")
+    def start_visualizer_preview(song_id: str, body: VisualizerPreviewRequest) -> Any:
+        """비주얼라이저 미리보기 영상(투명 webm). 이미 있으면 바로, 없으면 작업으로 만든다."""
+        try:
+            preview = song_library.visualizer_preview(
+                song_id,
+                body.resolution,
+                body.box_opacity,
+                square_view=body.square_view,
+                wide_view=body.wide_view,
+                pitch_bars=body.pitch_bars,
+                box_tone=body.box_tone,
+                background=body.background,
+                semitones=body.semitones,
+            )
+        except (library.SongNotFound, library.UnreadableSong):
+            raise
+        except (ValueError, OSError) as exc:
+            return _error(str(exc), 400)
+        running = visualizer_jobs.get(song_id)
+        snapshot = queue.get(running[1]) if running is not None else None
+        active = snapshot is not None and snapshot["status"] in ("queued", "running")
+        if running is None or not active:
+            visualizer_jobs.pop(song_id, None)
+            running = None
+        if preview is None:
+            cancel_visualizer(song_id)
+            return {"key": None}
+        found = {"key": preview.key, "box": list(preview.box)}
+        if running is not None and running[0] == preview.key:
+            # 다 만든 직후에도 작업을 취소하지 않는다(기다리던 쪽이 실패로 보지 않게).
+            if preview.path.is_file():
+                return {**found, "ready": True}
+            return JSONResponse({**found, "job_id": running[1]}, status_code=202)
+        cancel_visualizer(song_id)
+        if preview.path.is_file():
+            return {**found, "ready": True}
+
+        def run(progress: Progress) -> dict[str, Any]:
+            song_library.render_visualizer_preview(preview, progress)
+            return {"song_id": song_id, "key": preview.key}
+
+        job_id = queue.submit("visualizer", run)
+        visualizer_jobs[song_id] = (preview.key, job_id)
+        return JSONResponse({**found, "job_id": job_id}, status_code=202)
+
+    @app.get("/songs/{song_id}/preview/visualizer/{key}")
+    def get_visualizer_preview(song_id: str, key: str) -> Any:
+        if not re.fullmatch(r"[0-9a-f]{32}", key):
+            return _error("미리보기 영상이 없습니다.", 404)
+        with song_library.lock:
+            song_library.read(song_id)
+            path = song_library.folder(song_id) / "preview" / "visualizer" / f"{key}.webm"
+            if not path.is_file():
+                return _error("미리보기 영상이 없습니다.", 404)
+            return FileResponse(
+                path, media_type="video/webm", headers={"Cache-Control": "private, no-store"}
+            )
+
     @app.post("/songs/{song_id}/make", status_code=202)
     def make_song(song_id: str) -> Any:
         with song_library.lock:
@@ -1288,6 +1367,7 @@ def create_app(
             proxy_id = proxy_jobs.get(song_id)
             if proxy_id is not None:
                 queue.cancel(proxy_id)
+            cancel_visualizer(song_id)
             job_id = queue.submit("make", run)
             song_jobs[song_id] = job_id
             return {"job_id": job_id}
@@ -1432,6 +1512,7 @@ def create_app(
                 song_jobs.pop(song_id, None)
                 proxy_jobs.pop(song_id, None)
                 taste_jobs.pop(song_id, None)
+                cancel_visualizer(song_id)
                 return {"deleted_path": str(deleted)}
             except (ValueError, OSError) as exc:
                 return _error(str(exc), 400)

@@ -1,5 +1,7 @@
 """ASS와 MR 오디오를 ffmpeg로 MP4에 렌더한다."""
 
+from __future__ import annotations
+
 import math
 import os
 import queue
@@ -9,6 +11,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pedalboard.io import AudioFile
 
@@ -23,7 +26,11 @@ from thebooth.video_options import (
     validate_background,
 )
 
+if TYPE_CHECKING:
+    from thebooth.visualizer.frames import Overlay
+
 RENDER_MESSAGE = "가사 영상 렌더 중..."
+OVERLAY_FILE = "visualizer.mov"
 RENDER_TIMEOUT = 2 * 60 * 60
 TERMINATE_TIMEOUT = 3
 
@@ -152,7 +159,9 @@ def render(
     background: Path | None = None,
     source_video: Path | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
+    overlay: Overlay | None = None,
 ) -> None:
+    """`overlay`(비주얼라이저)는 배경 위, 자막 아래에 겹친다."""
     width, height = dimensions(resolution)
     if background is not None and source_video is not None:
         raise ValueError("배경 이미지와 원본 영상은 함께 지정할 수 없습니다.")
@@ -184,6 +193,11 @@ def render(
         with tempfile.TemporaryDirectory(prefix="thebooth-ass-") as work:
             if ass is not None:
                 shutil.copyfile(ass, Path(work) / "subtitle.ass")
+            placement = (
+                _write_overlay(overlay, Path(work) / OVERLAY_FILE, ffmpeg, duration, reporter)
+                if overlay is not None
+                else None
+            )
             video_input = (
                 ["-f", "lavfi", "-i", f"color=c=0x101418:s={width}x{height}:r=30:d={duration:.12f}"]
                 if background is None
@@ -198,21 +212,18 @@ def render(
                     str(background),
                 ]
             )
-            filters = (
-                "ass=subtitle.ass"
+            still = (
+                None
                 if background is None
                 else (
                     f"scale={width}:{height}:force_original_aspect_ratio=increase:out_range=tv,"
                     f"crop={width}:{height},setsar=1,format=yuv420p,"
                     f"loop=loop={max(0, math.ceil(math.nextafter(duration * 30, -math.inf)) - 1)}:"
-                    "size=1:start=0,"
-                    "ass=subtitle.ass"
+                    "size=1:start=0"
                 )
             )
-            if ass is None:
-                filters = (
-                    "null" if background is None else filters.removesuffix(",ass=subtitle.ass")
-                )
+            subtitle = "ass=subtitle.ass" if ass is not None else None
+            filters = ",".join(step for step in (still, subtitle) if step) or "null"
             command = [
                 str(ffmpeg),
                 "-nostdin",
@@ -261,10 +272,9 @@ def render(
                     "scale=iw*sar:ih,setsar=1,"
                     f"scale={width}:{height}:force_original_aspect_ratio=increase:out_range=tv,"
                     f"crop={width}:{height},setsar=1,format=yuv420p,"
-                    f"tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},ass=subtitle.ass[v]"
+                    f"tpad=stop_mode=clone:stop=-1,trim=end_frame={frames}"
                 )
-                if ass is None:
-                    video_filter = video_filter.replace(",ass=subtitle.ass", "")
+                video_filter += _layers(placement, subtitle)
                 command = [
                     str(ffmpeg),
                     "-nostdin",
@@ -316,11 +326,50 @@ def render(
                     "pipe:1",
                     str(tmp),
                 ]
+            if placement is not None:
+                command = _with_overlay(command, still or "null", placement, subtitle)
             _run_ffmpeg(command, work, reporter, duration)
         reporter.check_cancelled()
         os.replace(tmp, output)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def _write_overlay(
+    overlay: Overlay, path: Path, ffmpeg: Path, duration: float, reporter: Progress
+) -> tuple[int, int]:
+    """비주얼라이저 레이어를 무손실 알파 영상으로 만들고 놓을 자리(px)를 돌려준다."""
+    from thebooth.visualizer import frames
+
+    reporter.message(RENDER_MESSAGE)
+    layer = frames.encode(overlay, path, ffmpeg, "mov", end=duration, progress=reporter)
+    reporter.stage("render")
+    return layer.offset
+
+
+def _layers(placement: tuple[int, int] | None, subtitle: str | None) -> str:
+    """배경 다음에 이어 붙일 필터: 비주얼라이저 레이어(세 번째 입력), 그 위에 자막."""
+    steps = ""
+    if placement is not None:
+        x, y = placement
+        steps = f"[base];[base][2:v]overlay=x={x}:y={y}:eof_action=pass"
+    if subtitle is not None:
+        steps += "," + subtitle
+    return steps + "[v]"
+
+
+def _with_overlay(
+    command: list[str], background: str, placement: tuple[int, int], subtitle: str | None
+) -> list[str]:
+    """단색·이미지 배경 명령에 레이어 입력을 더하고 -vf를 -filter_complex로 바꾼다."""
+    audio = command.index("-i", command.index("-i") + 1)
+    command = [*command[: audio + 2], "-i", OVERLAY_FILE, *command[audio + 2 :]]
+    if "-vf" in command:
+        at = command.index("-vf")
+        graph = f"[0:v]{background}" + _layers(placement, subtitle)
+        command[at : at + 2] = ["-filter_complex", graph]
+        command[command.index("0:v")] = "[v]"
+    return command
 
 
 def render_with_installed_tool(

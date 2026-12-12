@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
+import bisect
 import math
 import statistics
 import sys
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal
-
-from thebooth.video_options import alpha
-from thebooth.visualizer.canvas import Box, Canvas, Span, rect
-from thebooth.visualizer.palette import EDGE, PANEL
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 if TYPE_CHECKING:
     from thebooth.melody import Note
-    from thebooth.tone import Paints
+
+# (왼쪽, 위, 오른쪽, 아래)
+Box = tuple[float, float, float, float]
+Span = tuple[float, float]
 
 SquareStyle = Literal["graph", "trail", "radar"]
 WideStyle = Literal["bars", "heat", "rhythm"]
@@ -28,7 +28,8 @@ SQUARE: Box = (40.0, 448.0, 300.0, PANEL_BOTTOM)
 WIDE_TOP, WIDE_RIGHT = 598.0, 1240.0
 WIDE_LEFT_ALONE = 40.0
 GAP = 16.0
-FADE_MS = 200
+FADE_SECONDS = 0.2
+SPAN_JOIN_SECONDS = 1.0
 MIN_PANEL_OPACITY = 85  # 밝고 복잡한 배경에서도 선과 글자가 읽히게 하는 바탕 최소 불투명도
 
 NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -54,6 +55,15 @@ class Scene:
     @property
     def visible(self) -> bool:
         return bool(self.notes) and (self.square is not None or self.wide is not None)
+
+
+class Held(NamedTuple):
+    """지금 음 표시가 켜져 있는 구간과 그 음표의 순번(`order`)."""
+
+    start: float
+    end: float
+    midi: int
+    order: int
 
 
 def wide_box(square: bool) -> Box:
@@ -87,9 +97,9 @@ def note_range(notes: list[Note]) -> tuple[float, float]:
     return (low - missing / 2, high + missing / 2) if missing > 0 else (low, high)
 
 
-def held(notes: list[Note]) -> list[tuple[float, float, int]]:
-    """지금 음 표시가 켜져 있는 (시작, 끝, midi). 짧은 틈은 앞 음이 이어서 채운다."""
-    result: list[tuple[float, float, int]] = []
+def held(notes: list[Note]) -> list[Held]:
+    """지금 음 표시가 켜져 있는 구간. 짧은 틈은 앞 음이 이어서 채운다."""
+    result: list[Held] = []
     for index, note in enumerate(notes):
         end = max(note.end, note.start + MIN_NOW_SECONDS)
         if index + 1 < len(notes):
@@ -97,11 +107,26 @@ def held(notes: list[Note]) -> list[tuple[float, float, int]]:
             if following < end or following - note.end < HOLD_SECONDS:
                 end = following
         if end > note.start:
-            result.append((note.start, end, note.midi))
+            result.append(Held(note.start, end, note.midi, index))
     return result
 
 
-def spans(intervals: list[Span], join: float) -> list[Span]:
+class Timeline:
+    """`held` 구간을 시각으로 찾는다."""
+
+    def __init__(self, entries: list[Held]) -> None:
+        self.entries = entries
+        self.starts = [entry.start for entry in entries]
+
+    def position(self, moment: float) -> int | None:
+        """`moment`에 켜져 있는 항목의 순번."""
+        index = bisect.bisect_right(self.starts, moment) - 1
+        if index >= 0 and moment < self.entries[index].end:
+            return index
+        return None
+
+
+def spans(intervals: list[Span], join: float = SPAN_JOIN_SECONDS) -> list[Span]:
     """`join`초보다 짧은 빈틈은 이어 붙인다."""
     joined: list[Span] = []
     for start, end in sorted(intervals):
@@ -110,6 +135,22 @@ def spans(intervals: list[Span], join: float) -> list[Span]:
         else:
             joined.append((start, end))
     return joined
+
+
+def visible_spans(notes: list[Note], lead: float, trail: float) -> list[Span]:
+    """칸이 보이는 구간. 음표 앞뒤로 여유를 두고, 짧은 쉼은 이어 붙인다."""
+    return spans([(max(0.0, note.start - lead), note.end + trail) for note in notes])
+
+
+def span_fade(visible: list[Span], moment: float) -> float:
+    """칸 전체의 진하기(0~1). 보이기 시작하고 끝날 때 `FADE_SECONDS` 동안 바뀐다."""
+    index = bisect.bisect_right(visible, (moment, math.inf)) - 1
+    if index < 0:
+        return 0.0
+    start, end = visible[index]
+    if moment > end:
+        return 0.0
+    return max(0.0, min(1.0, (moment - start) / FADE_SECONDS, (end - moment) / FADE_SECONDS))
 
 
 def level_at(scene: Scene, moment: float) -> float:
@@ -143,35 +184,6 @@ def tempo(notes: list[Note]) -> int | None:
     while bpm >= 180:
         bpm /= 2
     return round(bpm)
-
-
-def panel(canvas: Canvas, span: Span, box: Box, opacity: int) -> None:
-    """칸의 바탕과 테두리. 바탕은 자막 박스 불투명도를 따르되 `MIN_PANEL_OPACITY`보다 옅지 않다."""
-    left, top, right, bottom = box
-    width, height = right - left, bottom - top
-    fade = f"\\fad({FADE_MS},{FADE_MS})"
-    solid = alpha(max(opacity, MIN_PANEL_OPACITY))
-    fill: Paints = {tone: (value, solid) for tone, value in PANEL.items()}
-    canvas.shape("VIZPANEL", span, (left, top), fill, rect(0, 0, width, height), fade)
-    canvas.shape(
-        "VIZPANEL",
-        span,
-        (left, top),
-        EDGE,
-        " ".join(
-            (
-                rect(0, 0, width, 1),
-                rect(0, height - 1, width, 1),
-                rect(0, 1, 1, height - 2),
-                rect(width - 1, 1, 1, height - 2),
-            )
-        ),
-        fade,
-    )
-
-
-def fade_tag() -> str:
-    return f"\\fad({FADE_MS},{FADE_MS})"
 
 
 SquareView = Literal["off", "graph", "trail", "radar"]

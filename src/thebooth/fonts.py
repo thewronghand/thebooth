@@ -176,6 +176,35 @@ def jp_advances() -> tuple[int, dict[int, int]] | None:
         return None
 
 
+@lru_cache(maxsize=8)
+def face_source(key: str) -> tuple[Path, int] | None:
+    """글꼴 면이 든 시스템 파일과 그 안의 순번(.ttc가 아니면 0)."""
+    face = next((item for item in candidates() if item.key == key), None)
+    if face is None:
+        return None
+    for source in face.paths:
+        try:
+            collection = (
+                TTCollection(str(source), lazy=True) if source.suffix.lower() == ".ttc" else None
+            )
+            faces = collection.fonts if collection is not None else [TTFont(str(source), lazy=True)]
+            try:
+                for index, font in enumerate(faces):
+                    if (
+                        _family(font).casefold() == face.family.casefold()
+                        and _weight(font) == face.weight
+                    ):
+                        return source, index
+            finally:
+                if collection is not None:
+                    collection.close()
+                else:
+                    faces[0].close()
+        except (OSError, TTLibError, KeyError, ValueError):
+            continue
+    return None
+
+
 def face_file(key: str, cache_dir: Path) -> tuple[Path, str] | None:
     with _FONT_LOCK:
         return _face_file(key, cache_dir)

@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from thebooth import output
-from thebooth import visualizer as visuals
 from thebooth.align import Alignment
 from thebooth.lyrics import LyricUnit
 from thebooth.tone import DARK, TEXT_CHANGE_SECONDS, Paints, Shade, Tone, color
@@ -28,6 +27,7 @@ from thebooth.video_options import (
     scale,
     timestamp,
 )
+from thebooth.visualizer.common import SQUARE, WIDE_TOP
 
 if TYPE_CHECKING:
     from thebooth.visualizer import Scene
@@ -571,9 +571,6 @@ def generate_with_warnings(
             f"-1,0,0,0,100,100,0,0,1,{3 * factor:g},{2 * factor:g},5,0,0,0,1\n"
         )
     scene = visualizer if visualizer is not None and visualizer.visible else None
-    drawn = scene is not None
-    if drawn:
-        header += visuals.styles()
     if countdown is not None and units:
         header += (
             f"Style: COUNTDOWN,{jp_font},{40 * factor:g},"
@@ -589,11 +586,12 @@ def generate_with_warnings(
         return color((_BOX[tone], opacity))
 
     blocks = _blocks(units, alignment, overrides)
-    events = visuals.events(scene, resolution, shade, box_opacity) if scene is not None else []
-    floor = coordinate(visuals.WIDE_TOP, resolution) if drawn else height
+    events: list[str] = []
+    # 비주얼라이저는 따로 그려 영상에 겹치므로 가사는 그 칸들만 피한다.
+    floor = coordinate(WIDE_TOP, resolution) if scene is not None else height
     # 네모난 칸이 있으면 오른쪽 아래 가사 줄은 그 칸 오른쪽까지만 쓴다.
     side_width = (
-        _SIDE_RIGHT - visuals.SQUARE[2] - _SIDE_GAP
+        _SIDE_RIGHT - SQUARE[2] - _SIDE_GAP
         if scene is not None and scene.square is not None
         else _MAX_WIDTH
     )

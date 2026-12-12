@@ -28,10 +28,8 @@ from tests.test_song_library import (
 from tests.test_subtitle_extras import _events, _span
 from thebooth import cache, library, lyrics, models, subtitles, tone, tools
 from thebooth.align import Word
-from thebooth.melody import Note
 from thebooth.tone import DARK, LIGHT, Shade, ToneChoice
 from thebooth.video_options import Background
-from thebooth.visualizer import Scene
 
 DIM, BRIGHT = 0.2, 0.8
 
@@ -133,12 +131,11 @@ def test_light_box_darkens_the_text_inside_it_only() -> None:
     assert subtitles.generate(units, alignment, shade=LIGHT) == subtitles.generate(units, alignment)
 
 
-def test_box_text_and_panel_change_together() -> None:
+def test_box_and_text_change_together() -> None:
     units, alignment = _lyrics()
     shade = Shade(((0.0, "light"), (12.0, "dark")))
-    scene = Scene([Note(10, 14, 60)], "radar", "bars")
-    ass = subtitles.generate(units, alignment, box=True, visualizer=scene, shade=shade)
-    for style in ("BOX", "JP", "PRON", "TRANS", "VIZPANEL", "VIZ", "VIZNOW", "VIZTEXT"):
+    ass = subtitles.generate(units, alignment, box=True, shade=shade)
+    for style in ("BOX", "JP", "PRON", "TRANS"):
         shown = [event for event in _events(ass, style) if _span(event)[0] < 12 < _span(event)[1]]
         assert shown, style
         for event in shown:
@@ -146,23 +143,6 @@ def test_box_text_and_panel_change_together() -> None:
             assert match is not None, style
             middle = (int(match[1]) + int(match[2])) / 2000
             assert _span(event)[0] + middle == pytest.approx(12, abs=0.01)
-
-
-@pytest.mark.parametrize(
-    ("opacity", "alpha"), [(10, "26"), (60, "26"), (85, "26"), (95, "0D"), (100, "00")]
-)
-def test_panel_is_at_least_85_percent_opaque_and_follows_a_more_opaque_box(
-    opacity: int, alpha: str
-) -> None:
-    for shade, value in ((DARK, "180F0B"), (LIGHT, "F2ECE9")):
-        ass = subtitles.generate(
-            [],
-            [],
-            box_opacity=opacity,
-            visualizer=Scene([Note(0, 1, 60)], "graph", "heat"),
-            shade=shade,
-        )
-        assert rf"\1c&H{value}&\1a&H{alpha}&" in _events(ass, "VIZPANEL")[0]
 
 
 def test_setting_round_trip_keeps_old_songs_unchanged(tmp_path: Path) -> None:
@@ -298,9 +278,12 @@ def test_tone_applies_to_whichever_is_drawn(
 
     settings = options(tmp_path, formats=["mp4"], box_tone="light", background="source", **values)
     prepared = lib.prepare_export(song_id, settings)
+    # 비주얼라이저 칸은 따로 그려 겹치므로 같은 바탕을 레이어에 넘긴다.
+    assert prepared.shade == LIGHT
     result = lib.export(song_id, settings, prepared, video_renderer=renderer)
     exported = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
-    assert exported == preview("light") != preview("dark")
+    assert exported == preview("light")
+    assert (exported != preview("dark")) is box
 
 
 def test_tone_applies_to_bars_without_lyrics(

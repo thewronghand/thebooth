@@ -1,50 +1,57 @@
 """네모난 칸: 레이더. 음이름 열두 방향에 최근 음을 점으로 찍고 선으로 잇는다.
 
-점이 가운데서 떨어진 거리는 음높이(곡 음역 안에서)다. 오른쪽은 보컬 음량 막대, 아래는 지금 음의
-수치(음이름·주파수·음정 차·선율 방향·빠르기)다.
+점이 가운데서 떨어진 거리는 음높이(곡 음역 안에서)다. 지금 음을 가리키는 바늘은 음이 바뀌면
+새 자리로 짧게 미끄러진다. 오른쪽은 보컬 음량 막대, 아래는 지금 음의 수치(음이름·주파수·음정 차·
+선율 방향·빠르기)다.
 """
 
 from __future__ import annotations
 
+import bisect
 import math
 from typing import TYPE_CHECKING
 
-from thebooth.visualizer.canvas import Canvas, circle, dot, polyline, rect, ring, stroke
+import skia
+
 from thebooth.visualizer.common import (
     LEVEL_RATE,
     NAMES,
-    SQUARE,
+    Box,
     Scene,
-    fade_tag,
+    Timeline,
     held,
     level_at,
     note_name,
     note_range,
-    panel,
-    spans,
     step_text,
     tempo,
+    visible_spans,
 )
 from thebooth.visualizer.palette import GRID, INK, LABEL, NOW, SUNG, UPCOMING, faded
+from thebooth.visualizer.slot import Slot
 
 if TYPE_CHECKING:
-    from thebooth.melody import Note
-    from thebooth.tone import Shade
-    from thebooth.video_options import Resolution
+    from thebooth.tone import Paints
+    from thebooth.visualizer.draw import Look
 
 RADIUS = 76.0
-CENTER = (SQUARE[0] + 100.0, SQUARE[1] + 104.0)
+CENTER = (100.0, 104.0)  # 칸 기준
 RECENT = 8  # 잇는 최근 음 개수
-METER_X, METER_BOTTOM = SQUARE[2] - 26.0, SQUARE[1] + 178.0
+METER_RIGHT, METER_BOTTOM = 26.0, 178.0  # 칸 오른쪽·위에서
 METER_CELLS, METER_STEP = 16, 9.4
-READOUT_TOP = SQUARE[1] + 202.0
-SPAN_JOIN_SECONDS = 1.0
+CELL_WIDTH, CELL_HEIGHT = 9.0, 6.0
+PEAK_CELLS = 3
+READOUT_TOP = 202.0
 LEAD_SECONDS, TRAIL_SECONDS = 1.5, 1.5
 TREND_NOTES = 4
 PACE_SECONDS = 4.0
-METER_CHUNK_SECONDS = 8.0
+GLIDE_SECONDS = 0.1  # 바늘이 새 음으로 옮겨 가는 시간
+RISE, FALL = 1.0, 0.18  # 음량 막대가 따라가는 정도(올라갈 땐 바로, 내려갈 땐 천천히)
 # 최근 음 선의 진하기 단계(오래된 것부터)
 AGES = (0xC8, 0x90, 0x50)
+LABELS = ("NOTE", "FREQ", "STEP", "LINE", "PACE")
+
+Point = tuple[float, float]
 
 
 def _angle(midi: int) -> float:
@@ -52,92 +59,19 @@ def _angle(midi: int) -> float:
     return -math.pi / 2 + (midi % 12) * math.pi / 6
 
 
-def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> list[str]:
-    notes = scene.notes
-    low, high = note_range(notes)
-    cx, cy = CENTER
-
-    def point(midi: int) -> tuple[float, float]:
-        depth = 0.3 + 0.65 * (min(max(midi, low), high) - low) / max(high - low, 1)
-        return math.cos(_angle(midi)) * RADIUS * depth, math.sin(_angle(midi)) * RADIUS * depth
-
-    frame, now = Canvas(resolution, shade), Canvas(resolution, shade)
-    visible = spans(
-        [(max(0.0, n.start - LEAD_SECONDS), n.end + TRAIL_SECONDS) for n in notes],
-        SPAN_JOIN_SECONDS,
-    )
-    fade = fade_tag()
-    for span in visible:
-        panel(frame, span, SQUARE, opacity)
-        rings = " ".join(ring(RADIUS * k, 1.1) for k in (1, 2 / 3, 1 / 3))
-        frame.shape("VIZPANEL", span, CENTER, faded(GRID, 0xD0), rings, fade)
-        spokes = " ".join(
-            stroke(0, 0, math.cos(_angle(i)) * RADIUS, math.sin(_angle(i)) * RADIUS, 1.0)
-            for i in range(12)
-        )
-        frame.shape("VIZPANEL", span, CENTER, faded(GRID, 0xE0), spokes, fade)
-        for i, name in enumerate(NAMES):
-            at = (
-                cx + math.cos(_angle(i)) * (RADIUS + 13),
-                cy + math.sin(_angle(i)) * (RADIUS + 13),
-            )
-            frame.text(span, at, 11, faded(LABEL, 0x50), name, fade, anchor=5)
-        cells = " ".join(rect(0, -i * METER_STEP, 9, 6) for i in range(METER_CELLS))
-        frame.shape("VIZPANEL", span, (METER_X, METER_BOTTOM), faded(GRID, 0xD8), cells, fade)
-        for index, label in enumerate(("NOTE", "FREQ", "STEP", "LINE", "PACE")):
-            frame.text(span, _readout(index), 10.5, faded(LABEL, 0x40), label, fade)
-    _meter(scene, now, visible)
-
-    bpm = tempo(notes)
-    entries = held(notes)
-    for index, (start, end, midi) in enumerate(entries):
-        span = (start, end)
-        recent = [m for _, _, m in entries[max(0, index - RECENT + 1) : index + 1]]
-        _links(now, span, [point(m) for m in recent])
-        x, y = point(midi)
-        now.shape("VIZNOW", span, CENTER, NOW, stroke(0, 0, x, y, 2.0))
-        now.shape("VIZNOW", span, CENTER, NOW, circle(2.6, sides=12))
-        now.shape("VIZNOW", span, CENTER, NOW, ring(9, 1.7, x, y, 24))
-        at = (
-            cx + math.cos(_angle(midi)) * (RADIUS + 13),
-            cy + math.sin(_angle(midi)) * (RADIUS + 13),
-        )
-        now.text(span, at, 11, INK, NAMES[midi % 12], "\\b1", anchor=5)
-        previous = entries[index - 1][2] if index else None
-        frequency = 440 * 2 ** ((midi - 69) / 12)
-        values = (
-            (note_name(midi), SUNG, "\\b1"),
-            (f"{frequency:.1f} Hz", INK, ""),
-            (step_text(previous, midi), INK, ""),
-            (_trend([m for _, _, m in entries[max(0, index - TREND_NOTES) : index + 1]]), SUNG, ""),
-            (_pace(notes, start, bpm), INK, ""),
-        )
-        for row, (text, paint, tags) in enumerate(values):
-            x0, y0 = _readout(row)
-            now.text(span, (x0 + 38, y0), 12, paint, text, tags)
-    return [*frame.lines, *now.lines]
-
-
-def _readout(index: int) -> tuple[float, float]:
-    """두 칸씩 세 줄. 마지막 PACE는 한 줄을 다 쓴다."""
-    column, row = index % 2, index // 2
-    return SQUARE[0] + 14 + column * 124, READOUT_TOP + row * 20
-
-
-def _links(canvas: Canvas, span: tuple[float, float], points: list[tuple[float, float]]) -> None:
-    """최근 음을 잇는 선과 점. 오래된 것일수록 옅게, 단계별로 묶어 그린다."""
-    if len(points) < 2:
-        return
-    count = len(points) - 1
-    groups: list[list[str]] = [[] for _ in AGES]
-    for index, (before, after) in enumerate(zip(points, points[1:], strict=False)):
-        age = min(len(AGES) - 1, index * len(AGES) // count)
-        groups[age].append(polyline(before, after))
-        groups[age].append(dot(*before))
-    for age, group in enumerate(groups):
-        if group:
-            canvas.strokes("VIZ", span, CENTER, faded(UPCOMING, AGES[age]), " ".join(group), 1.4)
-    canvas.strokes("VIZ", span, CENTER, SUNG, polyline(points[-2], points[-1]), 2.4)
+def smoothed(scene: Scene, visible: list[tuple[float, float]]) -> list[float]:
+    """음량 막대 높이(0~1)를 `LEVEL_RATE` 간격으로. 보이는 구간이 시작할 때마다 0부터 오른다."""
+    count = math.ceil(max((end for _, end in visible), default=0.0) * LEVEL_RATE) + 1
+    result = [0.0] * count
+    for begin, end in visible:
+        smooth = 0.0
+        for index in range(
+            math.floor(begin * LEVEL_RATE), min(count, math.ceil(end * LEVEL_RATE) + 1)
+        ):
+            target = level_at(scene, index / LEVEL_RATE)
+            smooth = target if target > smooth else smooth * (1 - FALL) + target * FALL
+            result[index] = smooth
+    return result
 
 
 def _trend(recent: list[int]) -> str:
@@ -146,53 +80,155 @@ def _trend(recent: list[int]) -> str:
     return "ASCENDING" if recent[-1] > recent[0] else "DESCENDING"
 
 
-def _pace(notes: list[Note], moment: float, bpm: int | None) -> str:
-    """지난 몇 초 동안 초당 음 수와 어림 빠르기."""
-    count = sum(1 for note in notes if moment - PACE_SECONDS < note.start <= moment)
-    rate = f"{count / PACE_SECONDS:.1f}/s"
-    return f"{bpm} BPM · {rate}" if bpm is not None else rate
+class Radar(Slot):
+    def __init__(self, scene: Scene, box: Box, look: Look) -> None:
+        super().__init__(scene, box, look, visible_spans(scene.notes, LEAD_SECONDS, TRAIL_SECONDS))
+        self.low, self.high = note_range(scene.notes)
+        self.center = (box[0] + CENTER[0], box[1] + CENTER[1])
+        self.meter = (box[2] - METER_RIGHT, box[1] + METER_BOTTOM)
+        self.timeline = Timeline(held(scene.notes))
+        self.bpm = tempo(scene.notes)
+        self.starts = [note.start for note in scene.notes]
+        self.levels = smoothed(scene, self.spans)
 
-
-def _meter(scene: Scene, canvas: Canvas, visible: list[tuple[float, float]]) -> None:
-    """보컬 음량 막대. 칸 전체를 그려 두고 켜진 높이만큼 \\clip을 \\t로 바꾼다.
-
-    올라갈 땐 바로, 내려갈 땐 천천히 따라간다. 이벤트 하나가 너무 길어지지 않게 나눠 만든다.
-    """
-    step = 1 / LEVEL_RATE
-    split = [rect(0, -i * METER_STEP, 9, 6) for i in range(METER_CELLS)]
-    low, peak = " ".join(split[: METER_CELLS - 3]), " ".join(split[METER_CELLS - 3 :])
-    for begin, end in visible:
-        smooth = 0.0
-        moment = begin
-        while moment < end:
-            finish = min(end, moment + METER_CHUNK_SECONDS)
-            changes: list[tuple[float, int]] = []
-            lit = -1
-            cursor = moment
-            while cursor < finish:
-                target = level_at(scene, cursor)
-                smooth = target if target > smooth else smooth * 0.82 + target * 0.18
-                cells = round(smooth * METER_CELLS)
-                if cells != lit:
-                    changes.append((cursor, cells))
-                    lit = cells
-                cursor += step
-            tags = _clip_chain(canvas, (moment, finish), changes)
-            canvas.shape("VIZ", (moment, finish), (METER_X, METER_BOTTOM), SUNG, low, tags)
-            canvas.shape("VIZ", (moment, finish), (METER_X, METER_BOTTOM), INK, peak, tags)
-            moment = finish
-
-
-def _clip_chain(canvas: Canvas, span: tuple[float, float], changes: list[tuple[float, int]]) -> str:
-    def clip(cells: int) -> str:
-        top = (
-            METER_BOTTOM + 6 - cells * METER_STEP + (METER_STEP - 6) if cells else METER_BOTTOM + 7
+    def point(self, midi: int) -> Point:
+        depth = 0.3 + 0.65 * (min(max(midi, self.low), self.high) - self.low) / max(
+            self.high - self.low, 1
         )
-        return canvas.clip((METER_X - 1, top, METER_X + 10, METER_BOTTOM + 7))
+        cx, cy = self.center
+        return cx + math.cos(_angle(midi)) * RADIUS * depth, cy + math.sin(
+            _angle(midi)
+        ) * RADIUS * depth
 
-    first = changes[0][1] if changes else 0
-    tags = clip(first)
-    for moment, cells in changes[1:]:
-        at = round((moment - span[0]) * 1000)
-        tags += f"\\t({at},{at + 1},{clip(cells)})"
-    return tags
+    def _label_at(self, index: int) -> Point:
+        cx, cy = self.center
+        return (
+            cx + math.cos(_angle(index)) * (RADIUS + 13),
+            cy + math.sin(_angle(index)) * (RADIUS + 13),
+        )
+
+    def _readout(self, index: int) -> Point:
+        """두 칸씩 세 줄. 마지막 PACE는 한 줄을 다 쓴다."""
+        column, row = index % 2, index // 2
+        return self.box[0] + 14 + column * 124, self.box[1] + READOUT_TOP + row * 20
+
+    def paint(self, canvas: skia.Canvas, moment: float) -> None:
+        self._frame(canvas, moment)
+        self._meter(canvas, moment)
+        position = self.timeline.position(moment)
+        if position is not None:
+            self._now(canvas, moment, position)
+
+    def _frame(self, canvas: skia.Canvas, moment: float) -> None:
+        look = self.look
+        cx, cy = self.center
+        rings = look.stroke(faded(GRID, 0xD0), moment, 1.1)
+        for k in (1, 2 / 3, 1 / 3):
+            canvas.drawCircle(cx, cy, RADIUS * k, rings)
+        spokes = skia.Path()
+        for i in range(12):
+            spokes.moveTo(cx, cy)
+            spokes.lineTo(cx + math.cos(_angle(i)) * RADIUS, cy + math.sin(_angle(i)) * RADIUS)
+        canvas.drawPath(
+            spokes, look.stroke(faded(GRID, 0xE0), moment, 1.0, cap=skia.Paint.kButt_Cap)
+        )
+        for i, name in enumerate(NAMES):
+            look.text(canvas, self._label_at(i), 11, faded(LABEL, 0x50), name, moment, anchor=5)
+        self._cells(canvas, METER_CELLS, look.fill(faded(GRID, 0xD8), moment))
+        for index, label in enumerate(LABELS):
+            look.text(canvas, self._readout(index), 10.5, faded(LABEL, 0x40), label, moment)
+
+    def _cells(self, canvas: skia.Canvas, count: int, paint: skia.Paint, first: int = 0) -> None:
+        x, bottom = self.meter
+        for i in range(first, count):
+            canvas.drawRect(
+                skia.Rect.MakeXYWH(x, bottom - i * METER_STEP, CELL_WIDTH, CELL_HEIGHT), paint
+            )
+
+    def _meter(self, canvas: skia.Canvas, moment: float) -> None:
+        """켜진 높이만큼 칸을 밝힌다. 음량 사이를 이어 부드럽게 오르내린다."""
+        spot = moment * LEVEL_RATE
+        index = math.floor(spot)
+        if index + 1 >= len(self.levels):
+            return
+        level = self.levels[index] + (self.levels[index + 1] - self.levels[index]) * (spot - index)
+        if level <= 0:
+            return
+        x, bottom = self.meter
+        top = bottom + CELL_HEIGHT - level * METER_CELLS * METER_STEP
+        canvas.save()
+        canvas.clipRect(
+            skia.Rect.MakeLTRB(x - 1, top, x + CELL_WIDTH + 1, bottom + CELL_HEIGHT + 1)
+        )
+        self._cells(canvas, METER_CELLS - PEAK_CELLS, self.look.fill(SUNG, moment))
+        self._cells(canvas, METER_CELLS, self.look.fill(INK, moment), METER_CELLS - PEAK_CELLS)
+        canvas.restore()
+
+    def _needle(self, moment: float, position: int) -> Point:
+        entries = self.timeline.entries
+        entry = entries[position]
+        target = self.point(entry.midi)
+        if position == 0 or moment - entry.start >= GLIDE_SECONDS:
+            return target
+        source = self.point(entries[position - 1].midi)
+        done = (moment - entry.start) / GLIDE_SECONDS
+        ease = 1 - (1 - done) ** 3
+        return source[0] + (target[0] - source[0]) * ease, source[1] + (
+            target[1] - source[1]
+        ) * ease
+
+    def _now(self, canvas: skia.Canvas, moment: float, position: int) -> None:
+        look = self.look
+        entries = self.timeline.entries
+        entry = entries[position]
+        recent = [
+            self.point(item.midi) for item in entries[max(0, position - RECENT + 1) : position]
+        ]
+        needle = self._needle(moment, position)
+        self._links(canvas, moment, [*recent, needle])
+        cx, cy = self.center
+        canvas.drawLine(cx, cy, *needle, look.stroke(NOW, moment, 2.0, cap=skia.Paint.kButt_Cap))
+        canvas.drawCircle(cx, cy, 2.6, look.fill(NOW, moment))
+        canvas.drawCircle(*needle, 9, look.stroke(NOW, moment, 1.7))
+        midi = entry.midi
+        look.text(
+            canvas, self._label_at(midi), 11, INK, NAMES[midi % 12], moment, anchor=5, bold=True
+        )
+        previous = entries[position - 1].midi if position else None
+        frequency = 440 * 2 ** ((midi - 69) / 12)
+        trend = _trend(
+            [item.midi for item in entries[max(0, position - TREND_NOTES) : position + 1]]
+        )
+        values: tuple[tuple[str, Paints, bool], ...] = (
+            (note_name(midi), SUNG, True),
+            (f"{frequency:.1f} Hz", INK, False),
+            (step_text(previous, midi), INK, False),
+            (trend, SUNG, False),
+            (self._pace(entry.start), INK, False),
+        )
+        for row, (text, paints, bold) in enumerate(values):
+            x, y = self._readout(row)
+            look.text(canvas, (x + 38, y), 12, paints, text, moment, bold=bold)
+
+    def _links(self, canvas: skia.Canvas, moment: float, points: list[Point]) -> None:
+        """최근 음을 잇는 선과 점. 오래된 것일수록 옅게 그린다."""
+        if len(points) < 2:
+            return
+        count = len(points) - 1
+        paths = [skia.Path() for _ in AGES]
+        for index, (before, after) in enumerate(zip(points, points[1:], strict=False)):
+            age = min(len(AGES) - 1, index * len(AGES) // count)
+            paths[age].moveTo(*before)
+            paths[age].lineTo(*after)
+            paths[age].addCircle(*before, 0.5)
+        for age, path in enumerate(paths):
+            if not path.isEmpty():
+                canvas.drawPath(path, self.look.stroke(faded(UPCOMING, AGES[age]), moment, 1.4))
+        canvas.drawLine(*points[-2], *points[-1], self.look.stroke(SUNG, moment, 2.4))
+
+    def _pace(self, moment: float) -> str:
+        """지난 몇 초 동안 초당 음 수와 어림 빠르기."""
+        first = bisect.bisect_right(self.starts, moment - PACE_SECONDS)
+        last = bisect.bisect_right(self.starts, moment)
+        rate = f"{(last - first) / PACE_SECONDS:.1f}/s"
+        return f"{self.bpm} BPM · {rate}" if self.bpm is not None else rate

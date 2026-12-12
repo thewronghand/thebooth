@@ -1,62 +1,60 @@
-"""영상 아래 비주얼라이저를 직접 만든 음표로 검증한다."""
+"""영상 아래 비주얼라이저(프레임마다 그리는 레이어)를 직접 만든 음표로 검증한다."""
 
 import json
 import math
-import re
+import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
+from tests.conftest import REAL_FFMPEG_OVERRIDE, REAL_MODELS_ROOT
 from tests.test_editor_batch import _aligner_factory
 from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library, make_song, options, renderer, song_client
-from tests.test_subtitle_extras import _box_vertical_bounds, _events, _position, _span
+from tests.test_subtitle_extras import _box_vertical_bounds, _events, _position
 from tests.test_timing_editor import _long_song
-from thebooth import lyrics, subtitles
+from thebooth import lyrics, models, pipeline, subtitles, tools, video
 from thebooth.align import Word
 from thebooth.audio import SAMPLE_RATE
 from thebooth.melody import Note
-from thebooth.tone import DARK, LIGHT, color
+from thebooth.tone import DARK, LIGHT, Shade, Tone
 from thebooth.video_options import Resolution, scale
-from thebooth.visualizer import Scene, bars, graph, palette, radar, rhythm, trail
+from thebooth.visualizer import frames
 from thebooth.visualizer.common import (
     SQUARE,
     SQUARE_STYLES,
     WIDE_STYLES,
     WIDE_TOP,
+    Box,
+    Scene,
     SquareStyle,
     WideStyle,
     slots,
-    transpose,
     wide_box,
 )
+from thebooth.visualizer.draw import Look
+from thebooth.visualizer.frames import FPS, Layer, Overlay
+from thebooth.visualizer.graph import Graph
 from thebooth.visualizer.levels import vocal_levels
+from thebooth.visualizer.palette import PANEL
 
 RESOLUTIONS: list[Resolution] = ["1280x720", "1920x1080"]
-MOVE = re.compile(
-    r"\\move\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)\\clip\((\d+),(\d+),(\d+),(\d+)\)"
-)
-POINT = re.compile(r"\\(?:pos|move)\(([-\d.]+),([-\d.]+)")
+PAIRS: list[tuple[SquareStyle | None, WideStyle | None]] = [
+    *((square, None) for square in SQUARE_STYLES),
+    *((None, wide) for wide in WIDE_STYLES),
+    ("graph", "rhythm"),
+    ("trail", "bars"),
+    ("radar", "heat"),
+]
 
 
-def _move(event: str) -> tuple[float, ...]:
-    match = MOVE.search(event)
-    assert match is not None
-    return tuple(float(value) for value in match.groups())
-
-
-def _x_at(event: str, at: float) -> float:
-    start, end = _span(event)
-    x1, _, x2, _, *_ = _move(event)
-    return x1 + (x2 - x1) * (at - start) / (end - start)
-
-
-def _melody(count: int = 60, start: float = 2.0) -> list[Note]:
+def _melody(count: int = 24, start: float = 1.0) -> list[Note]:
     pattern = [60, 62, 64, 65, 67, 65, 64, 62, 60, 67, 72, 71, 69, 67]
     return [
         Note(start + i * 0.5, start + i * 0.5 + 0.4, pattern[i % len(pattern)])
@@ -64,28 +62,33 @@ def _melody(count: int = 60, start: float = 2.0) -> list[Note]:
     ]
 
 
-def _ass(scene: Scene, **values: Any) -> str:
-    return subtitles.generate([], [], visualizer=scene, **values)
+LEVELS = tuple(0.5 + 0.5 * math.sin(i / 3) for i in range(20 * 30))
 
 
-def _texts(ass: str, at: float) -> list[str]:
-    """`at`초에 보이는 비주얼라이저 글자."""
-    return [
-        event.split("}", 1)[1]
-        for event in _events(ass, "VIZTEXT")
-        if _span(event)[0] <= at < _span(event)[1]
-    ]
+def _frames(overlay: Overlay, moments: list[float]) -> dict[float, np.ndarray]:
+    """`moments`초의 레이어 프레임(높이, 폭, RGBA)."""
+    layer = overlay.layer()
+    width, height = layer.size
+    wanted = {round(moment * FPS): moment for moment in moments}
+    found: dict[float, np.ndarray] = {}
+    stream = frames.frames(layer, overlay.painters(), max(moments))
+    for index, frame in enumerate(stream):
+        if index in wanted:
+            found[wanted[index]] = np.frombuffer(frame, np.uint8).reshape(height, width, 4)
+    return found
 
 
-def _left(event: str) -> float:
-    match = re.search(r"\\pos\(([-\d.]+),", event)
-    assert match is not None
-    return float(match[1])
+def _region(layer: Layer, box: Box) -> tuple[slice, slice]:
+    """720p 기준 사각형을 레이어 픽셀 범위로."""
+    left, top, right, bottom = (
+        round((value - layer.box[index % 2]) * layer.factor) for index, value in enumerate(box)
+    )
+    return slice(top, bottom), slice(left, right)
 
 
-def _three_line_unit(text: str, index: int) -> lyrics.LyricUnit:
-    return lyrics.LyricUnit(
-        text, (index + 1,), (index,), "발음", "번역", (1,) * len(text), (text,), ()
+def _boxes(scene: Scene) -> list[Box]:
+    return ([SQUARE] if scene.square else []) + (
+        [wide_box(scene.square is not None)] if scene.wide else []
     )
 
 
@@ -97,145 +100,149 @@ def test_old_pitch_bars_setting_becomes_radar_and_bars() -> None:
     assert slots("trail", "off", None) == ("trail", None)
 
 
-def test_nothing_is_drawn_without_notes_or_slots() -> None:
-    unit = _three_line_unit("가나", 0)
+def test_same_notes_make_the_same_frames() -> None:
+    overlay = Overlay(Scene(_melody(), "graph", "heat", LEVELS), "1280x720", DARK, 60)
+    moments = [2.0, 5.5, 9.0]
+    first, second = _frames(overlay, moments), _frames(overlay, moments)
+    for moment in moments:
+        assert np.array_equal(first[moment], second[moment])
+    assert not np.array_equal(first[2.0], first[5.5])
+
+
+@pytest.mark.parametrize(("square", "wide"), PAIRS)
+def test_every_style_draws_only_inside_its_slot(
+    square: SquareStyle | None, wide: WideStyle | None
+) -> None:
+    scene = Scene(_melody(), square, wide, LEVELS)
+    for resolution in RESOLUTIONS:
+        overlay = Overlay(scene, resolution, DARK, 60)
+        layer = overlay.layer()
+        frame = _frames(overlay, [4.2])[4.2]
+        inside = np.zeros(frame.shape[:2], bool)
+        for box in _boxes(scene):
+            rows, columns = _region(layer, box)
+            inside[rows, columns] = True
+            # 바탕 위에 무언가가 그려져 있다(바탕 한 가지 색만 있지 않다).
+            assert len(np.unique(frame[rows, columns].reshape(-1, 4), axis=0)) > 8
+        assert inside.any()
+        assert not frame[~inside][:, 3].any()
+
+
+def test_the_layer_covers_only_the_slots_in_use() -> None:
+    notes = _melody(4)
+    assert Overlay(Scene(notes, "radar"), "1280x720", DARK, 60).layer().box == SQUARE
+    alone = Overlay(Scene(notes, None, "bars"), "1280x720", DARK, 60).layer()
+    assert alone.box == (40.0, WIDE_TOP, 1240.0, 708.0)
+    both = Overlay(Scene(notes, "graph", "bars"), "1920x1080", DARK, 60).layer()
+    assert both.box == (40.0, 448.0, 1240.0, 708.0)
+    assert both.size == (1800, 390) and both.offset == (60, 672)
+    assert wide_box(True)[0] == SQUARE[2] + 16
+
+
+@pytest.mark.parametrize(("opacity", "alpha"), [(10, 217), (60, 217), (85, 217), (95, 242)])
+def test_panel_is_at_least_85_percent_opaque(opacity: int, alpha: int) -> None:
+    tones: tuple[tuple[Shade, Tone], ...] = ((DARK, "dark"), (LIGHT, "light"))
+    for shade, tone in tones:
+        overlay = Overlay(Scene(_melody(), None, "rhythm"), "1280x720", shade, opacity)
+        frame = _frames(overlay, [4.0])[4.0]
+        # 칸 왼쪽 위 안쪽(소실선·글자가 없는 곳)
+        pixel = frame[3, 3]
+        assert pixel[3] == pytest.approx(alpha, abs=1)
+        assert bytes(pixel[:3]).hex().upper() == PANEL[tone][1:]
+
+
+def test_slots_hide_during_long_breaks_and_fade_in() -> None:
+    notes = [Note(10, 11, 60), Note(11.5, 12, 62), Note(40, 41, 64)]
+    overlay = Overlay(Scene(notes, "trail", "heat"), "1280x720", DARK, 60)
+    found = _frames(overlay, [0.5, 8.6, 8.65, 11.5, 25.0, 41.0])
+    assert not found[0.5][..., 3].any()
+    assert not found[25.0][..., 3].any()
+    assert 0 < found[8.6][3, 3, 3] < found[8.65][3, 3, 3] < 217
+    assert found[11.5][..., 3].any() and found[41.0][..., 3].any()
+
+
+def test_transpose_changes_only_the_labels(monkeypatch: pytest.MonkeyPatch) -> None:
+    drawn: list[str] = []
+    real_text = Look.text
+
+    def record(
+        self: Look, canvas: Any, at: Any, size: float, paints: Any, body: str, *a: Any, **k: Any
+    ) -> None:
+        drawn.append(body)
+
+    notes = _melody()
+    octave = [Note(n.start, n.end, n.midi + 12) for n in notes]
+    pairs: list[tuple[SquareStyle, WideStyle]] = [
+        ("radar", "bars"),
+        ("graph", "rhythm"),
+        ("trail", "heat"),
+    ]
+    for square, wide in pairs:
+        plain = Overlay(Scene(notes, square, wide, LEVELS), "1280x720", DARK, 60)
+        moved = Overlay(Scene(octave, square, wide, LEVELS), "1280x720", DARK, 60)
+        assert not np.array_equal(_frames(plain, [4.2])[4.2], _frames(moved, [4.2])[4.2])
+        monkeypatch.setattr(Look, "text", record)
+        drawn.clear()
+        without = _frames(plain, [4.2])[4.2]
+        labels = list(drawn)
+        drawn.clear()
+        assert np.array_equal(without, _frames(moved, [4.2])[4.2])
+        assert labels != drawn
+        monkeypatch.setattr(Look, "text", real_text)
+
+
+def test_graph_grows_nodes_and_links_as_new_notes_are_sung() -> None:
+    notes = _melody(30)
+    graph = Graph(Scene(notes, "graph"), SQUARE, Look(DARK))
+    counts: list[tuple[int, int]] = []
+    for index in range(round(17 * FPS)):
+        graph.advance(index / FPS)
+        if index % FPS == 0:
+            counts.append((len(graph.sim.nodes), len(graph.sim.links)))
+    assert counts[0] == (0, 0)
+    assert counts == sorted(counts)
+    assert counts[-1][0] == len({note.midi for note in notes})
+    points = graph._screen(17.0)
+    cx, cy = graph.center
+    assert all(math.hypot(x - cx, y - cy) <= 110.01 for x, y in points.values())
+
+
+def test_shade_switches_the_panel_colour_smoothly() -> None:
+    shade = Shade(((0.0, "dark"), (5.0, "light")))
+    overlay = Overlay(Scene([Note(1, 9, 60)], "radar"), "1280x720", shade, 60)
+    found = _frames(overlay, [3.0, 5.0, 7.0])
+    dark, middle, light = (found[moment][3, 3, :3].astype(int) for moment in (3.0, 5.0, 7.0))
+    assert bytes(dark.astype(np.uint8)).hex().upper() == PANEL["dark"][1:]
+    assert bytes(light.astype(np.uint8)).hex().upper() == PANEL["light"][1:]
+    assert all(low < value < high for low, value, high in zip(dark, middle, light, strict=True))
+
+
+def test_nothing_changes_the_lyrics_without_notes_or_slots() -> None:
+    unit = lyrics.LyricUnit("가나", (1,), (0,), "발음", "번역", (1, 1), ("가나",), ())
     alignment = [[Word("가나", 2, 3, 1)]]
     plain = subtitles.generate([unit], alignment, box=True)
     for scene in (None, Scene([], "graph", "bars"), Scene([Note(2, 3, 60)])):
         assert subtitles.generate([unit], alignment, box=True, visualizer=scene) == plain
-
-
-@pytest.mark.parametrize("square", [*SQUARE_STYLES, None])
-@pytest.mark.parametrize("wide", [*WIDE_STYLES, None])
-def test_every_style_stays_in_its_slot_and_under_the_lyrics(square: Any, wide: Any) -> None:
-    if square is None and wide is None:
-        return
-    unit = _three_line_unit("가나", 0)
-    alignment = [[Word("가나", 2, 3, 1)]]
-    scene = Scene(_melody(), square, wide, tuple(0.5 for _ in range(800)))
-    ass = subtitles.generate([unit], alignment, box=True, visualizer=scene)
-    dialogues = [line for line in ass.splitlines() if line.startswith("Dialogue:")]
-    drawn = [line for line in dialogues if ",VIZ" in line]
-    assert drawn
-    assert max(i for i, line in enumerate(dialogues) if ",VIZ" in line) < min(
-        i for i, line in enumerate(dialogues) if ",JP," in line
-    )
-    boxes = ([SQUARE] if square else []) + ([wide_box(square is not None)] if wide else [])
-    for line in drawn:
-        if r"\org" in line:
-            continue  # 그래프는 가운데를 돌며 도형 좌표가 \org 기준이다
-        for x, y in POINT.findall(line):
-            assert any(
-                left - 30 <= float(x) <= right + 30 and top - 30 <= float(y) <= bottom + 30
-                for left, top, right, bottom in boxes
-            ), (line[:120], boxes)
-
-
-def test_wide_slot_moves_right_of_the_square() -> None:
-    notes = _melody(10)
-    alone, beside = (
-        next(e for e in _events(_ass(Scene(notes, square, "bars")), "VIZPANEL") if ",598.00)" in e)
-        for square in (None, "radar")
-    )
-    assert _left(alone) == 40
-    assert _left(beside) == SQUARE[2] + 16
-
-
-@pytest.mark.parametrize("resolution", RESOLUTIONS)
-def test_bar_reaches_the_line_when_the_note_starts(resolution: Resolution) -> None:
-    notes = [Note(1.234, 1.9, 60), Note(8.005, 9.317, 67)]
-    factor = scale(resolution)
-    left = wide_box(False)[0]
-    line = (left + bars.AXIS + bars.LINE) * factor
-    flowing = [
-        event
-        for event in _events(_ass(Scene(notes, None, "bars"), resolution=resolution), "VIZ")
-        if r"\move" in event
-    ]
-    upcoming, sung = flowing[0::2], flowing[1::2]
-    assert len(upcoming) == len(sung) == 2
-    for note, before, after in zip(notes, upcoming, sung, strict=True):
-        for event in (before, after):
-            assert _x_at(event, note.start) == pytest.approx(line, abs=0.05)
-            assert _x_at(event, note.start + 0.1) == pytest.approx(
-                line - 0.1 * bars.SPEED * factor, abs=0.05
-            )
-        assert _move(before)[4] == round(line)
-        assert _move(after)[6] == round(line)
-
-
-def test_bars_glow_and_light_up_their_row_while_sung() -> None:
-    notes = [Note(1, 2, 60), Note(2.1, 3, 64)]
-    ass = _ass(Scene(notes, None, "bars"))
-    glows = [event for event in _events(ass, "VIZNOW") if r"\blur" in event]
-    assert [_span(event) for event in glows] == [(1, 2), (2.1, 3)]
-    assert "C4" in _texts(ass, 1.5) and "E4" in _texts(ass, 2.5)
-    assert "E4" not in _texts(ass, 1.5)
-
-
-def test_higher_notes_are_higher_and_outliers_are_clamped() -> None:
-    midis = [20, *([55, 57, 60, 62, 64, 67] * 20), 100]
-    notes = [Note(i, i + 0.5, midi) for i, midi in enumerate(midis)]
-    flowing = [e for e in _events(_ass(Scene(notes, None, "bars")), "VIZ") if r"\move" in e]
-    heights = {note.midi: _move(event)[1] for note, event in zip(notes, flowing[0::2], strict=True)}
-    ordered = [heights[midi] for midi in sorted(heights)]
-    assert ordered == sorted(ordered, reverse=True)
-    assert min(ordered) >= WIDE_TOP
-    assert heights[55] - heights[67] > (708 - WIDE_TOP) * 0.5
-
-
-def test_transpose_moves_only_the_names() -> None:
-    notes = [Note(1, 2, 60), Note(2, 3, 64)]
-    moved = transpose(notes, 3)
-    assert moved == [Note(1, 2, 63), Note(2, 3, 67)]
-    before, after = (_ass(Scene(item, None, "bars")) for item in (notes, moved))
-    assert _events(before, "VIZ") == _events(after, "VIZ")
-    assert "C4" in _texts(before, 1.5) and "D#4" in _texts(after, 1.5)
-
-
-@pytest.mark.parametrize("square", SQUARE_STYLES)
-def test_shapes_grow_with_the_resolution(square: Any) -> None:
-    scene = Scene(_melody(20), square, "rhythm", tuple(0.5 for _ in range(400)))
-    small, large = (_ass(scene, resolution=resolution) for resolution in RESOLUTIONS)
-    for style in ("VIZPANEL", "VIZ", "VIZNOW"):
-        assert all(r"\fscx" not in event or r"\t(" in event for event in _events(small, style))
-        assert all(r"\fscx" in event for event in _events(large, style))
-
-
-def test_text_has_an_outline_that_does_not_fade_with_the_panel() -> None:
-    for shade, halo in ((DARK, palette.HALO["dark"]), (LIGHT, palette.HALO["light"])):
-        expected = color(halo, 3)
-        for opacity in (10, 90):
-            ass = _ass(Scene(_melody(5), "radar", "bars"), box_opacity=opacity, shade=shade)
-            texts = _events(ass, "VIZTEXT")
-            assert texts
-            assert all(r"\bord1.6" in event and expected in event for event in texts)
-
-
-def test_panel_hides_during_long_breaks_and_ignores_the_box_setting() -> None:
-    notes = [Note(10, 11, 60), Note(12, 13, 62), Note(60, 61, 64)]
-    scene = Scene(notes, "trail", "heat")
-    ass = _ass(scene)
-    for left in (SQUARE[0], SQUARE[2] + 16):
-        panels = [e for e in _events(ass, "VIZPANEL") if _left(e) == left]
-        spans = sorted({_span(event) for event in panels})
-        assert len(spans) == 2
-        assert spans[0][1] < spans[1][0] < 60
-    boxed = subtitles.generate([], [], box=True, visualizer=scene)
-    assert _events(boxed, "VIZPANEL") == _events(ass, "VIZPANEL")
-    assert not _events(boxed, "BOX")
+    drawn = subtitles.generate([unit], alignment, box=True, visualizer=Scene(_melody(), "graph"))
+    assert "VIZ" not in drawn and "\\p4" not in drawn
 
 
 @pytest.mark.parametrize("resolution", RESOLUTIONS)
 def test_lyrics_and_countdown_stay_clear_of_the_slots(resolution: Resolution) -> None:
     texts = ["가나", "다라" * 10, "마바", "사아" * 10]
     starts = [6.0, 20.0, 34.0, 48.0]
-    units = [_three_line_unit(text, index) for index, text in enumerate(texts)]
+    units = [
+        lyrics.LyricUnit(text, (i + 1,), (i,), "발음", "번역", (1,) * len(text), (text,), ())
+        for i, text in enumerate(texts)
+    ]
     alignment = [
         [Word(text, start, start + 2, 1)] for text, start in zip(texts, starts, strict=True)
     ]
     notes = [Note(start, start + 2, 60 + index) for index, start in enumerate(starts)]
     factor = scale(resolution)
+
+    def left(event: str) -> float:
+        return float(event.split("\\pos(", 1)[1].split(",", 1)[0])
 
     def generate(square: Any) -> str:
         scene = Scene(notes, square, "bars")
@@ -248,166 +255,12 @@ def test_lyrics_and_countdown_stay_clear_of_the_slots(resolution: Resolution) ->
     assert len(boxes) == 4
     assert all(_box_vertical_bounds(event)[1] <= WIDE_TOP * factor for event in boxes)
     # 오른쪽 아래 줄은 네모난 칸과 겹치지 않을 만큼 줄여 쓴다.
-    assert all(_left(event) >= SQUARE[2] * factor for event in boxes[1::2])
+    assert all(left(event) >= SQUARE[2] * factor for event in boxes[1::2])
     wide = _events(generate(None), "BOX")[1::2]
-    assert all(
-        _left(alone) < _left(beside) for alone, beside in zip(wide, boxes[1::2], strict=True)
-    )
+    assert all(left(alone) < left(beside) for alone, beside in zip(wide, boxes[1::2], strict=True))
     for event in _events(ass, "COUNTDOWN"):
         anchor, _, y = _position(event)
         assert (y if anchor in (1, 3) else y + 60 * factor) <= WIDE_TOP * factor
-
-
-def test_radar_readout_follows_the_current_note() -> None:
-    notes = [Note(1, 1.5, 69), Note(1.6, 2, 66), Note(2, 2.4, 66), Note(5, 6, 84)]
-    ass = _ass(Scene(notes, "radar", None))
-    assert {"A4", "440.0 Hz", "—"} <= set(_texts(ass, 1.2))
-    assert "A4" in _texts(ass, 1.55)
-    assert {"F#4", "370.0 Hz", "-3 · m3 ▼", "DESCENDING"} <= set(_texts(ass, 1.7))
-    assert not {"F#4", "A4"} & set(_texts(ass, 3.5))
-    assert "+18 ▲" in _texts(ass, 5.5)
-
-
-def test_overlapping_and_very_short_notes_never_show_two_readouts() -> None:
-    notes = [Note(1, 2, 60), Note(1.5, 1.52, 62), Note(1.55, 3, 64), Note(1.55, 3, 65)]
-    ass = _ass(Scene(notes, "radar", None))
-    for at in (1.2, 1.51, 1.6, 2.5):
-        assert sum(text.endswith(" Hz") for text in _texts(ass, at)) == 1
-
-
-def test_radar_meter_follows_the_vocal_level() -> None:
-    notes = [Note(1, 5, 60)]
-    loud = tuple(1.0 if 20 <= i < 40 else 0.0 for i in range(200))
-    meter = [
-        event
-        for event in _events(_ass(Scene(notes, "radar", None, loud)), "VIZ")
-        if f"\\pos({radar.METER_X:g}" in event.replace(".00,", ",")
-    ]
-    assert meter
-    clips = re.findall(r"\\clip\(\d+,(\d+),", meter[0])
-    tops = [int(value) for value in clips]
-    # 소리가 커지면 클립 위쪽이 올라가고(값이 작아지고), 다시 내려온다.
-    assert min(tops) < tops[0] and tops[-1] > min(tops)
-
-
-def test_graph_grows_nodes_and_spins_with_the_melody() -> None:
-    notes = _melody(40)
-    ass = _ass(Scene(notes, "graph", None))
-    labels = [
-        text for text in (e.split("}", 1)[1] for e in _events(ass, "VIZTEXT")) if "NODES" in text
-    ]
-    counts = [int(re.search(r"NODES (\d+)", text)[1]) for text in labels]  # type: ignore[index]
-    assert counts[0] < counts[-1] and counts == sorted(counts)
-    spin = graph._Spin(notes)
-    # 올라가면 반시계(각도 증가), 내려가면 시계 방향으로 휙 돈다.
-    up = next(at for at, amount in spin.kicks if amount > 0)
-    down = next(at for at, amount in spin.kicks if amount < 0)
-    assert spin.angle(up + 0.3) - spin.angle(up) > graph.DRIFT * 0.3
-    assert spin.angle(down + 0.3) - spin.angle(down) < graph.DRIFT * 0.3
-    assert all(r"\org(" in event and r"\frz" in event for event in _events(ass, "VIZ"))
-
-
-def test_graph_settles_when_a_node_is_added() -> None:
-    states = graph._states([Note(0, 1, 60), Note(1, 2, 64), Note(2, 3, 67)])
-    added = [state for state in states if 67 in state.positions]
-    assert len(added) == graph.SETTLE_FRAMES
-    moved = [state.positions[60] for state in added]
-    assert moved[0] != moved[-1]
-    for state in states:
-        assert all(math.hypot(*p) <= graph.FIT_RADIUS + 0.01 for p in state.positions.values())
-
-
-def test_graph_settles_smoothly_even_when_notes_come_quickly() -> None:
-    assert graph.SETTLE_FRAMES >= 10 and graph.SETTLE_SECONDS >= 0.5
-    notes = [Note(i * 0.2, i * 0.2 + 0.18, 60 + (i * 5) % 17) for i in range(30)]
-    states = graph._states(notes)
-    starts = [state.start for state in states]
-    assert starts == sorted(starts) and len(set(starts)) == len(starts)
-    for before, after in zip(states, states[1:], strict=False):
-        shared = before.positions.keys() & after.positions.keys()
-        jump = max(math.dist(before.positions[n], after.positions[n]) for n in shared)
-        assert jump < 20, (after.start, jump)
-
-
-def _frz_at(event: str, at: float) -> float:
-    """libass처럼 \\frz와 \\t(가속)로 `at`초의 각도를 구한다."""
-    start, _ = _span(event)
-    angle = float(re.search(r"\\frz(-?[\d.]+)", event)[1])  # type: ignore[index]
-    elapsed = (at - start) * 1000
-    for t1, t2, accel, target in re.findall(r"\\t\((\d+),(\d+),([\d.]+),\\frz(-?[\d.]+)\)", event):
-        if elapsed >= int(t2):
-            angle = float(target)
-        elif elapsed > int(t1):
-            done: float = ((elapsed - int(t1)) / (int(t2) - int(t1))) ** float(accel)
-            return angle + (float(target) - angle) * done
-        else:
-            break
-    return angle
-
-
-def test_graph_spin_stays_continuous_across_events() -> None:
-    notes = [Note(1 + i * 0.3, 1 + i * 0.3 + 0.25, 55 + (i * 7) % 15) for i in range(40)]
-    spin = graph._Spin(notes)
-    ass = _ass(Scene(notes, "graph", None))
-    shown = _events(ass, "VIZ") + _events(ass, "VIZNOW")
-    for frame in range(int(notes[-1].end * 30)):
-        at = frame / 30
-        for event in shown:
-            if _span(event)[0] <= at < _span(event)[1]:
-                assert _frz_at(event, at) == pytest.approx(spin.angle(at), abs=1.0), at
-
-
-def test_trail_snakes_down_the_square_and_starts_over_when_full() -> None:
-    notes = [Note(i * 0.5, i * 0.5 + 0.45, 60 + i % 5) for i in range(400)]
-    pages, heads = trail._pages(notes)
-    assert len(pages) > 1 and len(heads) == len(notes)
-    assert pages[0].end == pages[1].start
-    for page in pages:
-        for _, _, (x1, y1, x2, y2) in page.segments:
-            for x, y in ((x1, y1), (x2, y2)):
-                assert SQUARE[0] <= x <= SQUARE[2] and SQUARE[1] <= y <= SQUARE[3]
-    rows = sorted({round(y1) for _, _, (x1, y1, x2, y2) in pages[0].segments if y1 == y2})
-    assert rows[-1] - rows[0] > (SQUARE[3] - SQUARE[1]) * 0.5
-
-
-def test_trail_keeps_the_note_length_when_it_turns_at_the_edge() -> None:
-    notes = [Note(i * 2.0, i * 2.0 + 1.9, 60) for i in range(20)]
-    pages, _ = trail._pages(notes)
-    flat = [
-        (start, abs(x2 - x1))
-        for start, _, (x1, y1, x2, y2) in pages[0].segments
-        if y1 == y2 and x1 != x2
-    ]
-    drawn: dict[float, float] = {}
-    for note in notes:
-        drawn[note.start] = sum(width for start, width in flat if note.start <= start < note.end)
-    length = 1.9 * trail.STEP_PER_SECOND
-    assert all(length - 0.01 <= w <= length + trail.MIN_STEP for w in drawn.values()), drawn
-
-
-def test_rhythm_notes_near_the_start_grow_over_the_part_still_shown() -> None:
-    ass = _ass(Scene([Note(1.0, 1.5, 64)], None, "rhythm"))
-    falling = [event for event in _events(ass, "VIZ") if r"\move" in event]
-    assert min(_span(event)[0] for event in falling) == 0
-    for event in falling:
-        start, end = _span(event)
-        grow = re.search(r"\\t\(0,(\d+),", event)
-        assert grow is not None
-        assert int(grow[1]) == pytest.approx((end - start) * 1000, abs=10)
-
-
-def test_rhythm_notes_land_on_the_judge_line_when_sung() -> None:
-    notes = [Note(3, 3.5, 64)]
-    ass = _ass(Scene(notes, None, "rhythm"))
-    falling = [event for event in _events(ass, "VIZ") if r"\move" in event]
-    assert len(falling) == rhythm.SEGMENTS * 2
-    last = max(falling, key=lambda event: _span(event)[1])
-    assert _span(last)[1] == pytest.approx(3, abs=0.01)
-    judge = 708 - rhythm.JUDGE_BOTTOM
-    y = float(re.search(r"\\move\([-\d.]+,[-\d.]+,[-\d.]+,([-\d.]+)\)", last)[1])  # type: ignore[index]
-    assert y == pytest.approx(judge)
-    lit = [event for event in _events(ass, "VIZNOW") if _span(event) == (3, 3.5)]
-    assert lit
 
 
 def test_vocal_levels_are_loudness_from_zero_to_one() -> None:
@@ -423,17 +276,270 @@ def test_vocal_levels_are_loudness_from_zero_to_one() -> None:
     assert vocal_levels(np.zeros((2, 100), dtype=np.float32)) == ()
 
 
-def test_long_songs_stay_a_reasonable_size() -> None:
-    notes = [Note(5 + i * 0.4, 5 + i * 0.4 + 0.35, 55 + (i * 7) % 19) for i in range(600)]
-    levels = tuple(0.5 + 0.5 * math.sin(i / 3) for i in range(20 * 260))
-    pairs: list[tuple[SquareStyle, WideStyle]] = [
-        ("graph", "rhythm"),
-        ("radar", "heat"),
-        ("trail", "bars"),
-    ]
-    for square, wide in pairs:
-        size = len(_ass(Scene(notes, square, wide, levels), resolution="1920x1080"))
-        assert size < 4_000_000, (square, wide, size)
+def test_radar_meter_follows_the_vocal_level() -> None:
+    notes = [Note(1, 6, 60)]
+    quiet = tuple(0.1 for _ in range(200))
+    loud = tuple(1.0 for _ in range(200))
+    lit: list[int] = []
+    for levels in (quiet, loud):
+        overlay = Overlay(Scene(notes, "radar", None, levels), "1280x720", DARK, 60)
+        frame = _frames(overlay, [3.0])[3.0]
+        column = frame[:, round(SQUARE[2] - SQUARE[0] - 22)]
+        lit.append(int(np.count_nonzero(column[:, 2] > 200)))
+    assert lit[0] < lit[1]
+
+
+class FakeEncode:
+    """ffmpeg 없이 레이어 영상 파일만 만든다."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Overlay, str]] = []
+
+    def __call__(
+        self, overlay: Overlay, out: Path, ffmpeg: Path, codec: str, **_values: Any
+    ) -> Layer:
+        self.calls.append((overlay, codec))
+        out.write_bytes(b"layer")
+        return overlay.layer()
+
+
+def _command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **values: Any) -> list[str]:
+    from tests.fake_ffmpeg import FakeProcess
+
+    sound = tmp_path / "sound.wav"
+    _wav(sound)
+    calls: list[list[str]] = []
+
+    def popen(args: list[str], **kwargs: Any) -> FakeProcess:
+        calls.append(args)
+        assert (Path(kwargs["cwd"]) / video.OVERLAY_FILE).read_bytes() == b"layer"
+        return FakeProcess(args, stderr=kwargs["stderr"])
+
+    monkeypatch.setattr(frames, "encode", FakeEncode())
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    overlay = Overlay(Scene(_melody(), "graph", "bars"), "1920x1080", DARK, 60)
+    video.render(
+        values.pop("ass", None),
+        sound,
+        tmp_path / "out.mp4",
+        tmp_path / "ffmpeg",
+        overlay=overlay,
+        resolution="1920x1080",
+        **values,
+    )
+    return calls[0]
+
+
+def _wav(path: Path) -> None:
+    from pedalboard.io import AudioFile
+
+    with AudioFile(str(path), "w", SAMPLE_RATE, 1) as wav:
+        wav.write(np.zeros((1, SAMPLE_RATE), dtype=np.float32))
+
+
+def test_export_puts_the_layer_between_the_background_and_the_lyrics(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ass = tmp_path / "a.ass"
+    ass.write_text("[Script Info]\n", encoding="utf-8")
+    blend = "[base];[base][2:v]overlay=x=60:y=672:eof_action=pass"
+    solid = _command(monkeypatch, tmp_path, ass=ass)
+    inputs = [solid[i + 1] for i, part in enumerate(solid) if part == "-i"]
+    assert inputs[2] == video.OVERLAY_FILE
+    graph = solid[solid.index("-filter_complex") + 1]
+    assert graph == f"[0:v]null{blend},ass=subtitle.ass[v]"
+    assert solid[solid.index("-map") + 1] == "[v]" and "1:a" in solid
+    plain = _command(monkeypatch, tmp_path)
+    assert plain[plain.index("-filter_complex") + 1] == f"[0:v]null{blend}[v]"
+    image = tmp_path / "bg.png"
+    image.write_bytes(b"png")
+    monkeypatch.setattr(video, "validate_background", lambda _path: None)
+    still = _command(monkeypatch, tmp_path, ass=ass, background=image)
+    graph = still[still.index("-filter_complex") + 1]
+    assert graph.startswith("[0:v]scale=") and graph.endswith(f"{blend},ass=subtitle.ass[v]")
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"mp4")
+    clip = _command(monkeypatch, tmp_path, ass=ass, source_video=source)
+    graph = clip[clip.index("-filter_complex") + 1]
+    assert graph.startswith("[0:V:0]fps=30") and graph.endswith(f"{blend},ass=subtitle.ass[v]")
+
+
+def _real_ffmpeg() -> Path:
+    if REAL_FFMPEG_OVERRIDE:
+        return Path(REAL_FFMPEG_OVERRIDE)
+    try:
+        return tools.ffmpeg_path(REAL_MODELS_ROOT)
+    except models.ModelNotInstalledError:
+        pytest.skip("ffmpeg 미설치 — manifest 도구 또는 THEBOOTH_FFMPEG 필요")
+
+
+def test_real_render_draws_lyrics_above_the_visualizer(tmp_path: Path) -> None:
+    ffmpeg = _real_ffmpeg()
+    sound = tmp_path / "sound.wav"
+    _wav(sound)
+    # 칸 바탕 한가운데를 덮는 흰 사각형(가사 대신)
+    ass = tmp_path / "a.ass"
+    ass.write_text(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\n\n"
+        "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
+        "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, "
+        "Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, "
+        "MarginV, Encoding\n"
+        "Style: S,Arial,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,"
+        "1,0,0,7,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, "
+        "MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:00.00,0:00:01.00,S,,0,0,0,,{\\pos(700,640)\\p1}m 0 0 l 40 0 40 40 0 40\n",
+        encoding="utf-8",
+    )
+    overlay = Overlay(Scene([Note(0, 1, 60)], None, "rhythm"), "1280x720", DARK, 100)
+    output = tmp_path / "out.mp4"
+    video.render(ass, sound, output, ffmpeg, overlay=overlay)
+    raw = subprocess.run(
+        [
+            str(ffmpeg),
+            "-v",
+            "error",
+            "-ss",
+            "0.5",
+            "-i",
+            str(output),
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ],
+        capture_output=True,
+        check=True,
+    ).stdout
+    frame = np.frombuffer(raw, np.uint8).reshape(720, 1280, 3).astype(int)
+    assert (frame[660, 720] > 235).all()  # 가사(흰 사각형)가 위에 있다
+    panel = frame[606, 50]
+    assert (abs(panel - [0x0B, 0x0F, 0x18]) <= 6).all()  # 칸 바탕(불투명 100%)
+    assert (abs(frame[300, 640] - [0x10, 0x14, 0x18]) <= 6).all()  # 칸 밖은 원래 배경
+
+
+def test_export_hands_the_transposed_layer_to_the_renderer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path), "곡")
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+    seen: list[tuple[Path | None, Overlay | None]] = []
+    real = pipeline.render_video
+
+    def render_video(
+        ass: Path | None, *args: Any, overlay: Overlay | None = None, **values: Any
+    ) -> None:
+        seen.append((ass, overlay))
+        real(ass, *args, overlay=overlay, **values)
+
+    monkeypatch.setattr(pipeline, "render_video", render_video)
+    settings = options(
+        tmp_path,
+        formats=["mp4"],
+        lyrics=False,
+        square_view="radar",
+        wide_view="heat",
+        box_opacity=90,
+        variants=[{"key": 2}],
+    )
+    prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
+    result = lib.export(song.id, settings, prepared, video_renderer=_write_video)
+    ((ass, overlay),) = seen
+    assert ass is None and "ass" not in result.variants[0]["paths"]
+    assert overlay is not None
+    assert (overlay.scene.square, overlay.scene.wide) == ("radar", "heat")
+    assert overlay.opacity == 90 and overlay.scene.levels
+    saved = lib._saved_notes(lib.read(song.id))
+    assert saved is not None
+    assert [note.midi for note in overlay.scene.notes] == [note.midi + 2 for note in saved]
+
+
+def _write_video(ass: Path | None, sound: Path, output: Path) -> None:
+    output.write_bytes(b"video")
+
+
+def test_notes_changed_after_preparing_stop_the_export(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path), "곡")
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+    settings = options(tmp_path, formats=["mp4"], lyrics=False, wide_view="rhythm")
+    prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
+    (lib.folder(song.id) / "notes.json").unlink()
+    with pytest.raises(ValueError, match="notes.json"):
+        lib.export(song.id, settings, prepared, video_renderer=renderer)
+    assert not list(tmp_path.glob("*.mp4"))
+
+
+@pytest.fixture
+def made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Any, str, FakeEncode]]:
+    encode = FakeEncode()
+    monkeypatch.setattr(frames, "encode", encode)
+    monkeypatch.setattr(tools, "ffmpeg_path", lambda _root: tmp_path / "ffmpeg")
+    with song_client(
+        tmp_path,
+        separator_factory=FakeSeparator().factory,
+        pitch_factory=FakePitch().factory,
+        aligner_factory=_aligner_factory,
+        video_renderer=lambda ass, sound, output: output.write_bytes(b"video"),
+    ) as client:
+        created = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_long_song(tmp_path))}
+        ).json()
+        base = f"/songs/{created['id']}"
+        wait_for(client, client.post(f"{base}/make", headers=HEADERS).json()["job_id"], "done")
+        yield client, base, encode
+
+
+def test_preview_layer_is_made_once_and_reused(made: tuple[Any, str, FakeEncode]) -> None:
+    client, base, encode = made
+    body = {
+        "resolution": "1280x720",
+        "box_opacity": 60,
+        "square_view": "graph",
+        "wide_view": "bars",
+    }
+
+    def ask(**values: object) -> Any:
+        return client.post(f"{base}/preview/visualizer", headers=HEADERS, json={**body, **values})
+
+    started = ask()
+    assert started.status_code == 202
+    key = started.json()["key"]
+    assert started.json()["box"] == [40.0, 448.0, 1240.0, 708.0]
+    wait_for(client, started.json()["job_id"], "done")
+    ready = ask()
+    assert ready.status_code == 200
+    assert ready.json() == {"key": key, "box": started.json()["box"], "ready": True}
+    assert len(encode.calls) == 1 and encode.calls[0][1] == "webm"
+    served = client.get(f"{base}/preview/visualizer/{key}", headers=HEADERS)
+    assert served.status_code == 200 and served.content == b"layer"
+    assert served.headers["content-type"] == "video/webm"
+    moved = ask(semitones=2)
+    assert moved.status_code == 202 and moved.json()["key"] != key
+    assert ask(square_view="off", wide_view="off").json() == {"key": None}
+    assert client.get(f"{base}/preview/visualizer/{'0' * 32}", headers=HEADERS).status_code == 404
+    assert client.get(f"{base}/preview/visualizer/..%2Fsong", headers=HEADERS).status_code == 404
+
+
+def test_preview_layer_follows_the_old_pitch_bars_setting(
+    made: tuple[Any, str, FakeEncode],
+) -> None:
+    client, base, _ = made
+    body = {"resolution": "1920x1080", "box_opacity": 60}
+    old = client.post(
+        f"{base}/preview/visualizer", headers=HEADERS, json={**body, "pitch_bars": True}
+    )
+    new = client.post(
+        f"{base}/preview/visualizer",
+        headers=HEADERS,
+        json={**body, "square_view": "radar", "wide_view": "bars"},
+    )
+    assert old.json()["key"] == new.json()["key"]
+    wait_for(client, old.json()["job_id"], "done")
 
 
 def test_setting_round_trip_keeps_old_songs_unchanged(tmp_path: Path) -> None:
@@ -452,129 +558,3 @@ def test_setting_round_trip_keeps_old_songs_unchanged(tmp_path: Path) -> None:
             assert (changed["square_view"], changed["wide_view"]) == (square, wide)
         bad = client.patch(url, headers=HEADERS, json={"export_defaults": {"wide_view": "graph"}})
         assert bad.status_code == 400
-
-
-def _export(client: Any, base: str, payload: dict[str, object]) -> dict[str, Path]:
-    job = client.post(f"{base}/export", headers=HEADERS, json=payload)
-    assert job.status_code == 202, job.text
-    result = wait_for(client, job.json()["job_id"], "done")
-    return {key: Path(path) for key, path in result["result"]["variants"][0]["paths"].items()}
-
-
-def test_export_matches_preview_and_leaves_the_sound_alone(tmp_path: Path) -> None:
-    with song_client(
-        tmp_path,
-        separator_factory=FakeSeparator().factory,
-        pitch_factory=FakePitch().factory,
-        aligner_factory=_aligner_factory,
-        video_renderer=lambda ass, sound, output: output.write_bytes(b"video"),
-    ) as client:
-        created = client.post(
-            "/songs", headers=HEADERS, json={"source_path": str(_long_song(tmp_path))}
-        ).json()
-        base = f"/songs/{created['id']}"
-        saved = client.put(
-            f"{base}/lyrics/editor",
-            headers=HEADERS,
-            json={
-                "text": "가\n나\n다\n라",
-                "language": "ko",
-                "ruby": False,
-                "format": "lines",
-                "blocks": [{"ruby": []}] * 4,
-            },
-        )
-        assert saved.status_code == 200
-        wait_for(client, client.post(f"{base}/make", headers=HEADERS).json()["job_id"], "done")
-        screen = {"resolution": "1920x1080", "box": True, "box_opacity": 70, "box_tone": "light"}
-        views = {"square_view": "radar", "wide_view": "heat"}
-
-        def preview(**values: object) -> str:
-            response = client.post(
-                f"{base}/preview/subtitles",
-                headers=HEADERS,
-                json={**screen, "draft": [], **values},
-            )
-            assert response.status_code == 200, response.text
-            return str(response.json()["ass"])
-
-        shifted = preview(**views, semitones=2)
-        assert preview(**views) != shifted
-        assert _events(shifted, "VIZ") and _events(shifted, "JP")
-        # 예전 설정(음정 막대)은 레이더와 막대로 그린다.
-        assert preview(pitch_bars=True) == preview(square_view="radar", wide_view="bars")
-        payload: dict[str, object] = {
-            **screen,
-            "formats": ["mp4", "mp3"],
-            "variants": [{"key": 2}],
-            "output_dir": str(tmp_path),
-            "background": "solid",
-        }
-        plain = _export(client, base, payload)
-        drawn = _export(client, base, {**payload, **views})
-        assert drawn["ass"].read_bytes() == shifted.encode()
-        assert not _events(plain["ass"].read_text(encoding="utf-8"), "VIZ")
-        assert drawn["mp3"].read_bytes() == plain["mp3"].read_bytes()
-        saved_settings = client.get(base, headers=HEADERS).json()["export_defaults"]
-        assert (saved_settings["square_view"], saved_settings["wide_view"]) == ("radar", "heat")
-
-        only = _export(client, base, {**payload, "lyrics": False, **views})
-        content = only["ass"].read_text(encoding="utf-8")
-        assert _events(content, "VIZ") and not _events(content, "JP")
-        off = _export(client, base, {**payload, "square_view": "off", "wide_view": "off"})
-        assert not _events(off["ass"].read_text(encoding="utf-8"), "VIZ")
-
-
-def test_visualizer_without_lyrics_and_without_usable_notes(tmp_path: Path) -> None:
-    with song_client(
-        tmp_path,
-        separator_factory=FakeSeparator().factory,
-        pitch_factory=FakePitch().factory,
-        video_renderer=lambda ass, sound, output: output.write_bytes(b"video"),
-    ) as client:
-        song = client.post(
-            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
-        ).json()
-        base = f"/songs/{song['id']}"
-        request = {
-            "resolution": "1280x720",
-            "box": False,
-            "box_opacity": 60,
-            "draft": [],
-            "square_view": "graph",
-            "wide_view": "off",
-        }
-        before = client.post(f"{base}/preview/subtitles", headers=HEADERS, json=request)
-        assert before.status_code == 400
-        assert before.json()["error"] == "미리보기할 가사가 없습니다."
-        wait_for(client, client.post(f"{base}/make", headers=HEADERS).json()["job_id"], "done")
-        ready = client.post(f"{base}/preview/subtitles", headers=HEADERS, json=request)
-        assert ready.status_code == 200 and _events(ready.json()["ass"], "VIZ")
-        payload: dict[str, object] = {
-            "formats": ["mp4"],
-            "variants": [{"key": 0}],
-            "output_dir": str(tmp_path),
-            "lyrics": False,
-            "square_view": "graph",
-            "wide_view": "off",
-        }
-        assert _export(client, base, payload)["ass"].read_bytes() == ready.json()["ass"].encode()
-        changed = client.patch(
-            base, headers=HEADERS, json={"make_settings": {"pitch_extractor": "rmvpe"}}
-        )
-        assert changed.json()["status"]["notes"] == "stale"
-        stale = client.post(f"{base}/preview/subtitles", headers=HEADERS, json=request)
-        assert stale.status_code == 400
-        assert set(_export(client, base, payload)) == {"mp4"}
-
-
-def test_notes_changed_after_preparing_stop_the_export(tmp_path: Path) -> None:
-    lib = make_library(tmp_path)
-    song = lib.create(_song(tmp_path), "곡")
-    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
-    settings = options(tmp_path, formats=["mp4"], lyrics=False, wide_view="rhythm")
-    prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
-    (lib.folder(song.id) / "notes.json").unlink()
-    with pytest.raises(ValueError, match="notes.json"):
-        lib.export(song.id, settings, prepared, video_renderer=renderer)
-    assert not list(tmp_path.glob("*.mp4"))

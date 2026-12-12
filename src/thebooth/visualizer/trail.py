@@ -6,27 +6,28 @@
 
 from __future__ import annotations
 
+import bisect
 import random
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from thebooth.visualizer.canvas import Canvas, circle, ring, stroke
+import skia
+
 from thebooth.visualizer.common import (
-    SQUARE,
+    Box,
     Scene,
-    fade_tag,
+    Timeline,
     held,
     note_name,
     note_range,
-    panel,
-    spans,
+    visible_spans,
 )
 from thebooth.visualizer.palette import INK, LABEL, NOW, UPCOMING, faded
+from thebooth.visualizer.slot import Slot
 
 if TYPE_CHECKING:
     from thebooth.melody import Note
-    from thebooth.tone import Shade
-    from thebooth.video_options import Resolution
+    from thebooth.visualizer.draw import Look
 
 MARGIN = 18.0
 HEADER = 34.0
@@ -34,35 +35,37 @@ ROW_GAP = 30.0
 BAND = 11.0  # 줄 가운데에서 음높이로 오르내리는 폭
 STEP_PER_SECOND = 30.0
 MIN_STEP = 6.0
+LINE_WIDTH = 2.0
 FADE_AFTER, FADE_SECONDS = 3.0, 20.0  # 이만큼 지나면 이 시간 동안 옅어진다
-FADED_ALPHA = 0xC8
-SPAN_JOIN_SECONDS = 1.0
+FRESH_ALPHA, FADED_ALPHA = 0x18, 0xC8
+PAGE_FADE_SECONDS = 0.3
 LEAD_SECONDS, TRAIL_SECONDS = 1.5, 2.0
+STARS = 14
+
+Segment = tuple[float, float, tuple[float, float, float, float]]
 
 
 @dataclass
-class _Page:
+class Page:
     """한 번 칸을 다 채울 때까지의 그림. 선분은 (나타나는 시각, 그리는 데 걸리는 시간, 선)이다."""
 
     start: float
     end: float = 0.0
-    segments: list[tuple[float, float, tuple[float, float, float, float]]] = field(
-        default_factory=list
-    )
+    segments: list[Segment] = field(default_factory=list)
 
 
 Walk = tuple[float, float, float, float, float]
 
 
-def _pages(notes: list[Note]) -> tuple[list[_Page], list[Walk]]:
+def pages(notes: list[Note], box: Box) -> tuple[list[Page], list[Walk]]:
     """페이지와, 음표마다 머리가 걷는 길(x1, y1, x2, y2, 걸리는 초)."""
     low, high = note_range(notes)
-    left, right = SQUARE[0] + MARGIN, SQUARE[2] - MARGIN
-    first_row = SQUARE[1] + HEADER + BAND
-    last_row = SQUARE[3] - MARGIN - BAND
-    pages: list[_Page] = []
+    left, right = box[0] + MARGIN, box[2] - MARGIN
+    first_row = box[1] + HEADER + BAND
+    last_row = box[3] - MARGIN - BAND
+    result: list[Page] = []
     heads: list[Walk] = []
-    page: _Page | None = None
+    page: Page | None = None
     x = y = base = 0.0
     direction = 1
 
@@ -73,8 +76,8 @@ def _pages(notes: list[Note]) -> tuple[list[_Page], list[Walk]]:
         if page is None or base > last_row:
             if page is not None:
                 page.end = note.start
-            page = _Page(note.start)
-            pages.append(page)
+            page = Page(note.start)
+            result.append(page)
             x, base, direction = left, first_row, 1
             y = height(note.midi)
         target = height(note.midi)
@@ -101,64 +104,65 @@ def _pages(notes: list[Note]) -> tuple[list[_Page], list[Walk]]:
         x = following
     if page is not None:
         page.end = notes[-1].end + TRAIL_SECONDS
-    return pages, heads
+    return result, heads
 
 
-def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> list[str]:
-    notes = scene.notes
-    frame, lines, now = (Canvas(resolution, shade) for _ in range(3))
-    visible = spans(
-        [(max(0.0, n.start - LEAD_SECONDS), n.end + TRAIL_SECONDS) for n in notes],
-        SPAN_JOIN_SECONDS,
-    )
-    fade = fade_tag()
-    scatter = random.Random(11)
-    dots = " ".join(
-        circle(
-            1.0,
-            scatter.uniform(10, SQUARE[2] - SQUARE[0] - 10),
-            scatter.uniform(30, SQUARE[3] - SQUARE[1] - 10),
-            8,
-        )
-        for _ in range(14)
-    )
-    for span in visible:
-        panel(frame, span, SQUARE, opacity)
-        frame.shape("VIZPANEL", span, (SQUARE[0], SQUARE[1]), faded(LABEL, 0xA0), dots, fade)
-        frame.text(
-            span, (SQUARE[0] + 12, SQUARE[1] + 16), 11, faded(LABEL, 0x30), "MELODY TRAIL", fade
-        )
-
-    pages, heads = _pages(notes)
-    fade_from, fade_to = round(FADE_AFTER * 1000), round((FADE_AFTER + FADE_SECONDS) * 1000)
-    dim = f"\\t({fade_from},{fade_to},\\1a&H{FADED_ALPHA:02X}&)"
-    for page in pages:
-        for appear, duration, (x1, y1, x2, y2) in page.segments:
-            grow = ""
-            if duration > 0 and x1 != x2:
-                top, bottom = min(y1, y2) - 2, max(y1, y2) + 2
-                full = lines.clip((min(x1, x2), top, max(x1, x2), bottom))
-                grow = lines.clip((x1, top, x1, bottom)) + f"\\t(0,{round(duration * 1000)},{full})"
-            span = (appear, page.end)
-            tags = f"{grow}{dim}\\fad(0,300)"
-            left, top = SQUARE[0], SQUARE[1]
-            drawing = stroke(x1 - left, y1 - top, x2 - left, y2 - top, 2.0)
-            lines.shape("VIZ", span, (left, top), faded(UPCOMING, 0x18), drawing, tags)
-
-    entries = held(notes)
-    for index, (start, end, midi) in enumerate(entries):
-        span = (start, end)
-        x1, y1, x2, y2, walk = heads[index]
-        path = f"\\move({now.point(x1, y1)},{now.point(x2, y2)},0,{round(walk * 1000)})"
-        for paint, drawing in ((NOW, ring(5, 1.6, sides=20)), (NOW, circle(2.2, sides=10))):
-            now.add(
-                "VIZNOW",
-                start,
-                end,
-                f"\\an7{path}{now.zoom()}{now.paint(span, paint)}\\p4",
-                drawing,
+class Trail(Slot):
+    def __init__(self, scene: Scene, box: Box, look: Look) -> None:
+        super().__init__(scene, box, look, visible_spans(scene.notes, LEAD_SECONDS, TRAIL_SECONDS))
+        self.pages, self.heads = pages(scene.notes, box)
+        self.page_starts = [page.start for page in self.pages]
+        self.timeline = Timeline(held(scene.notes))
+        scatter = random.Random(11)
+        self.stars = [
+            (
+                box[0] + scatter.uniform(10, self.width - 10),
+                box[1] + scatter.uniform(30, self.height - 10),
             )
-        now.text(span, (x2, y2 + 16), 13, INK, note_name(midi), "\\b1", anchor=5)
-        counter = f"{note_name(midi)} · {index + 1} NOTES"
-        now.text(span, (SQUARE[2] - 12, SQUARE[1] + 16), 11, faded(LABEL, 0x30), counter, anchor=6)
-    return [*frame.lines, *lines.lines, *now.lines]
+            for _ in range(STARS)
+        ]
+
+    def paint(self, canvas: skia.Canvas, moment: float) -> None:
+        look = self.look
+        left, top, right, _ = self.box
+        stars = look.fill(faded(LABEL, 0xA0), moment)
+        for x, y in self.stars:
+            canvas.drawCircle(x, y, 1.0, stars)
+        look.text(canvas, (left + 12, top + 16), 11, faded(LABEL, 0x30), "MELODY TRAIL", moment)
+        self._lines(canvas, moment)
+        position = self.timeline.position(moment)
+        if position is None:
+            return
+        entry = self.timeline.entries[position]
+        x1, y1, x2, y2, walk = self.heads[entry.order]
+        done = 1.0 if walk <= 0 else min(1.0, max(0.0, (moment - entry.start) / walk))
+        x, y = x1 + (x2 - x1) * done, y1 + (y2 - y1) * done
+        canvas.drawCircle(x, y, 5, look.stroke(NOW, moment, 1.6))
+        canvas.drawCircle(x, y, 2.2, look.fill(NOW, moment))
+        name = note_name(entry.midi)
+        look.text(canvas, (x2, y2 + 16), 13, INK, name, moment, anchor=5, bold=True)
+        counter = f"{name} · {entry.order + 1} NOTES"
+        look.text(canvas, (right - 12, top + 16), 11, faded(LABEL, 0x30), counter, moment, anchor=6)
+
+    def _lines(self, canvas: skia.Canvas, moment: float) -> None:
+        index = bisect.bisect_right(self.page_starts, moment) - 1
+        if index < 0 or moment >= self.pages[index].end:
+            return
+        page = self.pages[index]
+        closing = min(1.0, (page.end - moment) / PAGE_FADE_SECONDS)
+        for appear, duration, (x1, y1, x2, y2) in page.segments:
+            if appear > moment:
+                continue
+            age = min(1.0, max(0.0, (moment - appear - FADE_AFTER) / FADE_SECONDS))
+            alpha = round(FRESH_ALPHA + (FADED_ALPHA - FRESH_ALPHA) * age)
+            if duration > 0 and moment < appear + duration:
+                done = (moment - appear) / duration
+                x2, y2 = x1 + (x2 - x1) * done, y1 + (y2 - y1) * done
+            paint = self.look.stroke(
+                faded(UPCOMING, alpha),
+                moment,
+                LINE_WIDTH,
+                multiply=closing,
+                cap=skia.Paint.kSquare_Cap,
+            )
+            canvas.drawLine(x1, y1, x2, y2, paint)

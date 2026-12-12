@@ -1,148 +1,153 @@
 """길쭉한 칸: 리듬게임처럼 원근 레인을 따라 음표가 판정선으로 떨어진다.
 
 레인은 음이름 열두 개(C~B)다. 음표는 부르기 `AHEAD_SECONDS` 전에 소실점 쪽에서 나타나 음표가
-시작하는 순간 판정선에 닿고, 부르는 동안 그 레인의 판정 원이 켜진다.
+시작하는 순간 판정선에 닿고, 부르는 동안 그 레인의 판정 원이 켜진다. 떨어지는 속도는 원근에
+맞춰 판정선에 가까울수록 빨라진다.
 """
 
 from __future__ import annotations
 
+import bisect
 from typing import TYPE_CHECKING
 
-from thebooth.visualizer.canvas import Canvas, circle, rect, ring, stroke
+import skia
+
 from thebooth.visualizer.common import (
     NAMES,
+    Box,
     Scene,
-    fade_tag,
+    Timeline,
     held,
-    panel,
     spans,
     tempo,
-    wide_box,
 )
 from thebooth.visualizer.palette import EDGE, GRID, INK, LABEL, NOW, SUNG, UPCOMING, faded
+from thebooth.visualizer.slot import Slot
 
 if TYPE_CHECKING:
-    from thebooth.tone import Shade
-    from thebooth.video_options import Resolution
+    from thebooth.melody import Note
+    from thebooth.visualizer.draw import Look
 
 LANES = 12
 AHEAD_SECONDS = 2.4
+TRAIL_SECONDS = 0.5
 INSET = 120.0  # 판정선 양 끝이 칸 가장자리에서 떨어진 거리
 VANISH_TOP = 6.0
 JUDGE_BOTTOM = 24.0
-SEGMENTS = 3  # 원근 가속을 직선 이동 몇 토막으로 나눠 흉내 내는지
 EASE = 1.6
 HEAD_WIDTH, HEAD_HEIGHT = 20.0, 5.0
-SPAN_JOIN_SECONDS = 1.0
+TAIL_WIDTH = 5.0
+MIN_HOLD_SECONDS = 0.08
+FAR_SCALE = 0.3  # 소실점에서의 크기
 TAIL = faded(UPCOMING, 0x90)
 
 
-def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> list[str]:
-    notes = scene.notes
-    box = wide_box(scene.square is not None)
-    left, top, right, bottom = box
-    vx, vy = (left + right) / 2, top + VANISH_TOP
-    judge = bottom - JUDGE_BOTTOM
-    lane_left, lane_right = left + INSET, right - INSET
+class Rhythm(Slot):
+    def __init__(self, scene: Scene, box: Box, look: Look) -> None:
+        notes = scene.notes
+        visible = spans([(max(0.0, n.start - AHEAD_SECONDS), n.end + TRAIL_SECONDS) for n in notes])
+        super().__init__(scene, box, look, visible)
+        left, top, right, bottom = box
+        self.vx, self.vy = (left + right) / 2, top + VANISH_TOP
+        self.judge = bottom - JUDGE_BOTTOM
+        self.lane_left, self.lane_right = left + INSET, right - INSET
+        self.bpm = tempo(notes)
+        self.timeline = Timeline(held(notes))
+        self.starts = [note.start for note in notes]
+        self.longest = max((note.end - note.start for note in notes), default=0.0)
 
-    def lane_x(lane: int, depth: float) -> float:
+    def lane_x(self, lane: int, depth: float) -> float:
         """판정선에서 depth=1, 소실점에서 depth=0인 높이의 레인 가운데."""
-        x = lane_left + (lane + 0.5) * (lane_right - lane_left) / LANES
-        return vx + (x - vx) * depth
+        x = self.lane_left + (lane + 0.5) * (self.lane_right - self.lane_left) / LANES
+        return self.vx + (x - self.vx) * depth
 
-    def height(depth: float) -> float:
-        return vy + (judge - vy) * depth
+    def height_at(self, depth: float) -> float:
+        return self.vy + (self.judge - self.vy) * depth
 
-    frame, falling, now = (Canvas(resolution, shade) for _ in range(3))
-    visible = spans(
-        [(max(0.0, n.start - AHEAD_SECONDS), n.end + 0.5) for n in notes], SPAN_JOIN_SECONDS
-    )
-    bpm = tempo(notes)
-    fade = fade_tag()
-    for span in visible:
-        panel(frame, span, box, opacity)
-        edges = [
-            stroke(
-                vx - left,
-                vy - top,
-                lane_left + i * (lane_right - lane_left) / LANES - left,
-                judge + 6 - top,
-                1.1,
-            )
-            for i in range(LANES + 1)
-        ]
-        frame.shape("VIZPANEL", span, (left, top), faded(GRID, 0xD8), " ".join(edges), fade)
-        depths = [
-            stroke(
-                vx + (lane_left - vx) * k - left,
-                height(k) - top,
-                vx + (lane_right - vx) * k - left,
-                height(k) - top,
-                1.0,
-            )
-            for k in (0.25, 0.5, 0.75)
-        ]
-        frame.shape("VIZPANEL", span, (left, top), faded(GRID, 0xE4), " ".join(depths), fade)
-        frame.shape(
-            "VIZPANEL",
-            span,
-            (lane_left - 20, judge - 0.5),
-            faded(EDGE, 0x80),
-            rect(0, 0, lane_right - lane_left + 40, 1.4),
-            fade,
+    def paint(self, canvas: skia.Canvas, moment: float) -> None:
+        self._frame(canvas, moment)
+        self._falling(canvas, moment)
+        self._now(canvas, moment)
+
+    def _frame(self, canvas: skia.Canvas, moment: float) -> None:
+        look = self.look
+        left, _, right, bottom = self.box
+        span = self.lane_right - self.lane_left
+        edges = skia.Path()
+        for i in range(LANES + 1):
+            edges.moveTo(self.vx, self.vy)
+            edges.lineTo(self.lane_left + i * span / LANES, self.judge + 6)
+        canvas.drawPath(
+            edges, look.stroke(faded(GRID, 0xD8), moment, 1.1, cap=skia.Paint.kButt_Cap)
         )
-        rings = " ".join(ring(7, 1.3, lane_x(i, 1) - left, judge - top, 24) for i in range(LANES))
-        frame.shape("VIZPANEL", span, (left, top), faded(GRID, 0x99), rings, fade)
+        depths = skia.Path()
+        for k in (0.25, 0.5, 0.75):
+            y = self.height_at(k)
+            depths.moveTo(self.vx + (self.lane_left - self.vx) * k, y)
+            depths.lineTo(self.vx + (self.lane_right - self.vx) * k, y)
+        canvas.drawPath(
+            depths, look.stroke(faded(GRID, 0xE4), moment, 1.0, cap=skia.Paint.kButt_Cap)
+        )
+        judge = skia.Rect.MakeXYWH(self.lane_left - 20, self.judge - 0.5, span + 40, 1.4)
+        canvas.drawRect(judge, look.fill(faded(EDGE, 0x80), moment))
+        ring = look.stroke(faded(GRID, 0x99), moment, 1.3)
         for i, name in enumerate(NAMES):
-            frame.text(
-                span, (lane_x(i, 1), judge + 15), 10, faded(LABEL, 0x58), name, fade, anchor=5
-            )
-        frame.text(span, (left + 12, bottom - 12), 12, LABEL, "LEAD", fade)
-        if bpm is not None:
-            frame.text(span, (right - 12, bottom - 12), 12, LABEL, f"{bpm} BPM", fade, anchor=6)
+            x = self.lane_x(i, 1)
+            canvas.drawCircle(x, self.judge, 7, ring)
+            look.text(canvas, (x, self.judge + 15), 10, faded(LABEL, 0x58), name, moment, anchor=5)
+        look.text(canvas, (left + 12, bottom - 12), 12, LABEL, "LEAD", moment)
+        if self.bpm is not None:
+            label = f"{self.bpm} BPM"
+            look.text(canvas, (right - 12, bottom - 12), 12, LABEL, label, moment, anchor=6)
 
-    for note in notes:
-        lane = note.midi % 12
-        length = min(note.end - note.start, AHEAD_SECONDS) / AHEAD_SECONDS * (judge - vy) * 0.7
-        tail, head = _tail(length), rect(-HEAD_WIDTH / 2, -HEAD_HEIGHT / 2, HEAD_WIDTH, HEAD_HEIGHT)
-        appear = note.start - AHEAD_SECONDS
-        for index in range(SEGMENTS):
-            k1, k2 = index / SEGMENTS, (index + 1) / SEGMENTS
-            t1, t2 = appear + k1 * AHEAD_SECONDS, appear + k2 * AHEAD_SECONDS
-            if t2 <= 0:
-                continue
-            if t1 < 0:
-                k1, t1 = -appear / AHEAD_SECONDS, 0.0
-            d1, d2 = k1**EASE, k2**EASE
-            s1, s2 = ((0.3 + 0.7 * d) * 100 for d in (d1, d2))
-            source = falling.point(lane_x(lane, d1), height(d1))
-            target = falling.point(lane_x(lane, d2), height(d2))
-            path = f"\\move({source},{target})"
-            grow = f"{falling.scaled(s1)}\\t(0,{round((t2 - t1) * 1000)},{falling.scaled(s2)})"
-            for paint, drawing in ((TAIL, tail), (SUNG, head)):
-                falling.add(
-                    "VIZ", t1, t2, f"\\an7{path}{grow}{falling.paint((t1, t2), paint)}\\p4", drawing
-                )
-        hold = (note.start, note.start + max(note.end - note.start, 0.08))
-        at = falling.point(lane_x(lane, 1), judge)
-        held_ms = round((hold[1] - hold[0]) * 1000)
-        shrink = f"{falling.zoom()}\\t(0,{held_ms},{falling.scaled(100)}\\fscy0)"
-        falling.add(
-            "VIZNOW", *hold, f"\\an7\\pos({at}){shrink}{falling.paint(hold, TAIL)}\\p4", tail
-        )
-        falling.add(
-            "VIZNOW", *hold, f"\\an7\\pos({at}){falling.zoom()}{falling.paint(hold, INK)}\\p4", head
-        )
+    def _visible_notes(self, moment: float) -> list[Note]:
+        first = bisect.bisect_left(self.starts, moment - self.longest - MIN_HOLD_SECONDS)
+        last = bisect.bisect_right(self.starts, moment + AHEAD_SECONDS)
+        return self.notes[first:last]
 
-    for start, end, midi in held(notes):
-        x = lane_x(midi % 12, 1)
-        now.shape("VIZNOW", (start, end), (x, judge), faded(SUNG, 0xA0), circle(7, sides=24))
-        now.shape("VIZNOW", (start, end), (x, judge), NOW, ring(7, 1.8, sides=24))
-    return [*frame.lines, *falling.lines, *now.lines]
+    def _falling(self, canvas: skia.Canvas, moment: float) -> None:
+        look = self.look
+        tail, head, ink = look.fill(TAIL, moment), look.fill(SUNG, moment), look.fill(INK, moment)
+        reach = (self.judge - self.vy) * 0.7
+        for note in self._visible_notes(moment):
+            lane = note.midi % 12
+            duration = note.end - note.start
+            length = min(duration, AHEAD_SECONDS) / AHEAD_SECONDS * reach
+            tall = max(length, TAIL_WIDTH)
+            if moment < note.start:
+                progress = 1 - (note.start - moment) / AHEAD_SECONDS
+                if progress <= 0:
+                    continue
+                depth = progress**EASE
+                size = FAR_SCALE + (1 - FAR_SCALE) * depth
+                x, y = self.lane_x(lane, depth), self.height_at(depth)
+                self._piece(canvas, (x, y), size, size * tall, tail, head)
+            elif moment < note.start + max(duration, MIN_HOLD_SECONDS):
+                left = 1 - (moment - note.start) / max(duration, MIN_HOLD_SECONDS)
+                x = self.lane_x(lane, 1)
+                self._piece(canvas, (x, self.judge), 1.0, tall * left, tail, ink)
 
+    @staticmethod
+    def _piece(
+        canvas: skia.Canvas,
+        at: tuple[float, float],
+        size: float,
+        tall: float,
+        tail: skia.Paint,
+        head: skia.Paint,
+    ) -> None:
+        """판정선 쪽 끝이 `at`인 꼬리와 머리."""
+        x, y = at
+        if tall > 0:
+            width = TAIL_WIDTH * size
+            canvas.drawRect(skia.Rect.MakeXYWH(x - width / 2, y - tall, width, tall), tail)
+        width, height = HEAD_WIDTH * size, HEAD_HEIGHT * size
+        canvas.drawRect(skia.Rect.MakeXYWH(x - width / 2, y - height / 2, width, height), head)
 
-def _tail(length: float) -> str:
-    """판정선 쪽 끝이 원점인 꼬리."""
-    width = 5.0
-    tall = max(length, width)
-    return rect(-width / 2, -tall, width, tall)
+    def _now(self, canvas: skia.Canvas, moment: float) -> None:
+        position = self.timeline.position(moment)
+        if position is None:
+            return
+        x = self.lane_x(self.timeline.entries[position].midi % 12, 1)
+        canvas.drawCircle(x, self.judge, 7, self.look.fill(faded(SUNG, 0xA0), moment))
+        canvas.drawCircle(x, self.judge, 7, self.look.stroke(NOW, moment, 1.8))
