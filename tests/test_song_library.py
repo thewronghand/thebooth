@@ -21,6 +21,7 @@ from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, TOKEN, wait_for
 from thebooth import audio, cache, library, models, pipeline, server, tools
+from thebooth.library import KEY_UNITS
 from thebooth.progress import JobCancelled, NullProgress
 from thebooth.stems import Stems
 
@@ -320,7 +321,7 @@ def test_export_progress_cancel_partial_and_real_render_wrapper(
 
         def advance(self, done: int) -> None:
             self.advances.append(done)
-            self.cancel = True
+            self.cancel = done >= KEY_UNITS
 
         def message(self, text: str) -> None:
             self.messages.append(text)
@@ -337,7 +338,9 @@ def test_export_progress_cancel_partial_and_real_render_wrapper(
     partial = caught.value.partial
     assert partial is not None and set(partial) == {"export_1_mp3", "export_1_ass", "export_1_mp4"}
     assert all(p.is_file() for p in partial.values())
-    assert progress.stages == [("export", 2)] and progress.advances == [1]
+    assert progress.stages == [("export", 2 * KEY_UNITS)]
+    assert progress.advances[-1] == KEY_UNITS
+    assert progress.advances == sorted(set(progress.advances))
     assert any("MP4 렌더 중" in msg for msg in progress.messages)
     assert not list(tmp_path.glob(".thebooth-export-*"))
     assert not list((tmp_path / "cache" / "exports").glob(".thebooth-export-*"))
