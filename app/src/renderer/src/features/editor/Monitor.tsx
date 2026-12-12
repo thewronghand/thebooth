@@ -13,6 +13,8 @@ import { frameLoop, timeout } from '@/lib/scheduler'
 import { useMonitorFullscreen } from './useMonitorFullscreen'
 import { createSubtitleRenderer, type SubtitleFontCache } from './subtitleRenderer'
 import type { MonitorSettings } from './monitorSettings'
+import { visualizerOn } from './visualizer'
+import { VisualizerLayer } from './VisualizerLayer'
 import type { PlaybackClock } from './mixerEngine'
 
 const VIDEO_TOLERANCE_SECONDS = 0.08
@@ -61,11 +63,15 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const [rendererAttempt, setRendererAttempt] = useState(0)
   const frame = useRef<HTMLDivElement>(null)
   const { fullscreen, error: fullscreenError, toggle: toggleFullscreen } = useMonitorFullscreen(frame)
-  const pitchBars = Boolean(settings.pitchBars) && hasNotes(song)
-  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, pitch_bars: pitchBars, semitones: pitchBars ? semitones : 0, draft })
+  const notes = hasNotes(song)
+  const squareView = notes ? settings.squareView ?? 'off' : 'off'
+  const wideView = notes ? settings.wideView ?? 'off' : 'off'
+  const visualizer = visualizerOn({ square: squareView, wide: wideView })
+  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, square_view: squareView, wide_view: wideView, draft })
   const aligned = song.has_lyrics && song.status.alignment === 'ready'
-  const previewable = aligned || Boolean(settings.titleCard) || pitchBars
+  const previewable = aligned || Boolean(settings.titleCard) || visualizer
   const toneRevision = settings.boxTone === 'auto' ? backgroundRevision : 0
+  const layerRequest = { resolution: settings.resolution, box_opacity: settings.boxOpacity, square_view: squareView, wide_view: wideView, box_tone: settings.boxTone, background: settings.boxTone === 'auto' ? settings.background : undefined, semitones }
   const previewDeps = { api, songId: song.id, title: song.title, artist: song.artist, previewable, aligned, input, reloadKey }
   const [seenPreviewDeps, setSeenPreviewDeps] = useState(previewDeps)
   if ((Object.keys(previewDeps) as (keyof typeof previewDeps)[]).some((name) => !Object.is(previewDeps[name], seenPreviewDeps[name]))) {
@@ -170,6 +176,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     {settings.background === 'source' && song.preview_video === 'ready' && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div>}
+    {visualizer && <VisualizerLayer api={api} songId={song.id} request={layerRequest} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}`} audio={audio} playing={playing} position={position} />}
     {previewable && ass !== null && <SubtitleCanvas key={`${song.id}-${rendererAttempt}`} api={api} ass={ass} renderer={renderer} stage={stage} fontCache={fontCache} onError={() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') }} onReady={() => { rendererBroken.current = false; setRenderError(null); drawRef.current() }} />}
     {((previewable && (previewError || renderError)) || fullscreenError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{fullscreenError ?? previewError ?? renderError}</p>}
     <div className="absolute right-1 top-1 rounded bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"><IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse quiet onClick={toggleFullscreen} /></div>

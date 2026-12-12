@@ -18,6 +18,8 @@ import { characterRange, draftUpdates, resizeBlockExactly, sameSlotIssues, type 
 import { Timeline, TimelinePlaceholder } from './Timeline'
 import { Monitor, MonitorPlaceholder } from './Monitor'
 import { initialMonitorSettings } from './monitorSettings'
+import { visualizerOn } from './visualizer'
+import { VisualizerPicker } from './VisualizerPicker'
 import { SubtitleFontCache } from './subtitleRenderer'
 import { laneMutes } from './LaneHeads'
 import { Mixer } from './Mixer'
@@ -659,8 +661,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   </div> : <div className="flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-slate-500"><MousePointerClick size={32} aria-hidden="true" className="text-slate-300" /><p>블록을 선택하여 편집</p></div>
   const lyricsIssue = song.alignment_issues ?? (song.status.alignment !== 'ready' ? alignmentFailure : null)
   const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><p>{lyricsStatus(song)}</p><AlignmentNotice issue={lyricsIssue} />{song.last_alignment_log && !lyricsIssue?.log_path && <Button size="small" variant="secondary" appearance="outlined" onClick={() => void openLog()}>정렬 기록 열기</Button>}{logError && <p role="alert">{logError}</p>}<Button size="small" disabled={busy || sourceless} onClick={() => void openLyrics()}>가사 편집</Button>{needsAttention.length > 0 && <><h3 className="font-semibold">맞춰야 할 줄</h3><ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><Button type="button" appearance="link" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</Button></li>)}</ul></>}</div>
-  const pitchBarsLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
-  const boxLock = sourceless || screen.box || (screen.pitchBars && hasNotes(song)) ? null : '자막 박스나 음정 막대를 켜면 바꿀 수 있습니다.'
+  const visualizerLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
+  const visualizer = { square: hasNotes(song) ? screen.squareView ?? 'off' : 'off', wide: hasNotes(song) ? screen.wideView ?? 'off' : 'off' } as const
+  const boxLock = sourceless || screen.box || visualizerOn(visualizer) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
   const screenLocked = sourceless || busy || screenPending || titlePending
   const backgroundOptions: SelectOption[] = [...(song.source?.video ? [{ value: 'source', label: '원본 영상' }] : []), ...(song.background ? [{ value: 'image', label: '배경 이미지' }] : []), { value: 'solid', label: '단색' }]
   const screenPanel = <fieldset disabled={sourceless} className="min-w-0 space-y-3 pt-3 text-sm">
@@ -669,7 +672,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     {song.background && <p className="break-all">{song.background.original_name}</p>}
     <div className="flex gap-2"><Button size="small" variant="secondary" appearance="outlined" disabled={screenLocked} onClick={() => void changeBackground(false)}>{song.background ? '배경 이미지 바꾸기' : '배경 이미지 고르기'}</Button>{song.background && <IconAction label="배경 이미지 지우기" icon="trash" disabled={screenLocked} onClick={() => void changeBackground(true)} />}</div>
     <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} disabled={screenLocked} checked={screen.box} onChange={(event) => { const box = event.target.checked; void saveScreen({ ...screen, box }, { box }) }} />자막 박스</label>
-    <LockTip reason={pitchBarsLock}><label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="음정 막대" disabled={!hasNotes(song) || screenLocked} checked={Boolean(hasNotes(song) && screen.pitchBars)} onChange={(event) => { const pitchBars = event.target.checked; void saveScreen({ ...screen, pitchBars }, { pitch_bars: pitchBars }) }} />음정 막대</label></LockTip>
+    <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" square={visualizer.square} wide={visualizer.wide} disabled={!hasNotes(song) || screenLocked} onSquare={(squareView) => { if (squareView !== screen.squareView) void saveScreen({ ...screen, squareView }, { square_view: squareView }) }} onWide={(wideView) => { if (wideView !== screen.wideView) void saveScreen({ ...screen, wideView }, { wide_view: wideView }) }} /></LockTip>
     <LockTip fill reason={boxLock}>
       <Select variant="box" selectSize="small" label="박스 색" labelOption="sustain" disabled={Boolean(boxLock) || screenLocked} value={screen.boxTone} options={BOX_TONE_OPTIONS} onChange={(tone) => { if (tone !== screen.boxTone && (tone === 'dark' || tone === 'light' || tone === 'auto')) void saveScreen({ ...screen, boxTone: tone }, { box_tone: tone }) }} />
       <label className="flex items-center gap-2">박스 불투명도<BoxOpacityInput value={opacityDraft} disabled={Boolean(boxLock) || screenLocked} onDraft={setOpacityDraft} onCommit={(value) => { const number = Number(value); if (value.trim() && Number.isInteger(number) && number >= 10 && number <= 100) { setOpacityDraft(String(number)); if (number !== screen.boxOpacity) void saveScreen({ ...screen, boxOpacity: number }, { box_opacity: number }) } else setOpacityDraft(String(screen.boxOpacity)) }} /> %</label>

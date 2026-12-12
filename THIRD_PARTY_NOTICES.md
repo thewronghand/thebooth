@@ -27,7 +27,7 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 | lameenc | LGPL-3.0-or-later | MP3 인코딩 (demucs 경유) |
 | soxr | LGPL-2.1-or-later | 리샘플링 (간접 의존) |
 
-그 밖의 직접 의존성(demucs, torch, bs-roformer, torchfcpe, stable-ts, openai-whisper, librosa, fastapi, uvicorn, typer, fonttools 등)은 MIT·BSD·ISC·Apache-2.0 계열이다.
+그 밖의 직접 의존성(demucs, torch, bs-roformer, torchfcpe, stable-ts, openai-whisper, librosa, fastapi, uvicorn, typer, fonttools, skia-python 등)은 MIT·BSD·ISC·Apache-2.0 계열이다.
 
 ## 사용자가 받는 모델·도구
 

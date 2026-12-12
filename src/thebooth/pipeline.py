@@ -11,7 +11,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from thebooth import audio, cache, models, tools
 from thebooth.models import ModelNotInstalledError as ModelNotInstalledError
@@ -40,6 +40,8 @@ if TYPE_CHECKING:
     from thebooth.lyrics import LyricUnit
     from thebooth.melody import Note
     from thebooth.pitch import PitchExtractor
+    from thebooth.visualizer import Scene
+    from thebooth.visualizer.frames import Overlay
 
 DEFAULT_MODEL_ID = "htdemucs"
 GUIDE_LEVEL_MIN_DB = -30.0
@@ -321,7 +323,7 @@ def write_subtitles(
     artist: str | None = None,
     title_card: float | None = None,
     countdown: float | None = None,
-    bar_notes: list[Note] | None = None,
+    visualizer: Scene | None = None,
     shade: Shade = DARK,
 ) -> tuple[Path | None, int]:
     from thebooth import subtitles
@@ -339,7 +341,7 @@ def write_subtitles(
         artist=artist,
         title_card=title_card,
         countdown=countdown,
-        bar_notes=bar_notes,
+        visualizer=visualizer,
         shade=shade,
     )
 
@@ -355,7 +357,9 @@ def render_video(
     background: Path | None = None,
     source_video: Path | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
+    overlay: Overlay | None = None,
 ) -> None:
+    """`renderer`를 주면(테스트) ffmpeg 렌더 전체를 대신하므로 `overlay`는 쓰지 않는다."""
     from thebooth import video
 
     if renderer is not None:
@@ -364,7 +368,12 @@ def render_video(
         renderer(ass, sound, output)
     else:
         assert ffmpeg is not None
-        # 기존에 주입한 렌더러 호출과 호환되도록 영상이 있을 때만 인자를 넘긴다.
+        # 기존에 주입한 렌더러 호출과 호환되도록 영상·레이어가 있을 때만 인자를 넘긴다.
+        extra: dict[str, Any] = {}
+        if source_video is not None:
+            extra["source_video"] = source_video
+        if overlay is not None:
+            extra["overlay"] = overlay
         video.render(
             ass,
             sound,
@@ -372,8 +381,8 @@ def render_video(
             ffmpeg,
             progress=reporter,
             background=background,
-            **({"source_video": source_video} if source_video is not None else {}),
             resolution=resolution,
+            **extra,
         )
 
 
@@ -703,6 +712,9 @@ def make(
             if ass_backup is not None:
                 partial["ass_backup"] = ass_backup
             reporter.check_cancelled()
+            source: dict[str, Any] = (
+                {"source_video": input_path} if chosen_background == "source" else {}
+            )
             render_video(
                 ass_output,
                 output_path,
@@ -711,7 +723,7 @@ def make(
                 reporter,
                 video_renderer,
                 background=background if chosen_background == "image" else None,
-                **({"source_video": input_path} if chosen_background == "source" else {}),
+                **source,
                 resolution=resolution,
             )
             partial["video_output"] = video_output

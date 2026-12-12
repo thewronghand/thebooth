@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import errno
+import hashlib
+import importlib.metadata
 import json
 import os
 import re
@@ -18,6 +20,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal
 
@@ -41,7 +44,6 @@ from thebooth import (
     video_options,
     write_access,
 )
-from thebooth.pitch_bars import transpose
 from thebooth.progress import JobCancelled, NullProgress, Progress
 from thebooth.stems import Stems
 from thebooth.tone import (
@@ -66,6 +68,21 @@ from thebooth.video_options import (
     validate_image_signature,
     validate_video,
 )
+from thebooth.visualizer import frames
+from thebooth.visualizer.common import (
+    MIN_PANEL_OPACITY,
+    Box,
+    Scene,
+    SquareStyle,
+    SquareView,
+    WideStyle,
+    WideView,
+    needs_levels,
+    slots,
+    transpose,
+)
+from thebooth.visualizer.frames import Overlay
+from thebooth.visualizer.levels import vocal_levels
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner, Alignment
@@ -200,6 +217,9 @@ class ExportSettings(StrictModel):
     countdown: Countdown | None = None
     # 정하지 않은 값은 직렬화하지 않는다(이 필드가 없던 때 저장한 프로젝트의 해시 유지).
     pitch_bars: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 비주얼라이저 칸별 스타일. 정하지 않으면 pitch_bars를 따른다(visualizer.common.slots).
+    square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -238,6 +258,9 @@ class ScreenSettings(StrictModel):
     countdown: Countdown | None = None
     # 정하지 않은 값은 직렬화하지 않는다(이 필드가 없던 때 저장한 프로젝트의 해시 유지).
     pitch_bars: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 비주얼라이저 칸별 스타일. 정하지 않으면 pitch_bars를 따른다(visualizer.common.slots).
+    square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
@@ -513,6 +536,23 @@ class _InnerProgress:
 
 
 _measuring = threading.Lock()
+VISUALIZER_PREVIEW_VERSION = 1  # 그림을 바꾸면 올린다(남은 미리보기 영상을 다시 만든다)
+VISUALIZER_PREVIEW_KEEP = 8
+
+
+@lru_cache(maxsize=1)
+def _package_version() -> str:
+    try:
+        return importlib.metadata.version("thebooth")
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
+
+
+@lru_cache(maxsize=1)
+def _skia_version() -> str:
+    import skia
+
+    return str(skia.__version__)
 
 
 def _saved_levels(background: Path, ffmpeg: Path, *, still: bool) -> tuple[float, ...]:
@@ -548,6 +588,11 @@ def _shade(
     return follow(_saved_levels(background, ffmpeg, still=still))
 
 
+def _transposed(scene: Scene, semitones: int) -> Scene:
+    """부르는 키의 음이름이 나오도록 옮긴 비주얼라이저."""
+    return replace(scene, notes=transpose(scene.notes, semitones))
+
+
 def _boxed(options: ExportSettings, background: video_options.Background | None) -> bool:
     return options.box if options.box is not None else background != "solid"
 
@@ -563,8 +608,19 @@ class PreparedJob:
     background: video_options.Background | None = None
     background_image: Path | None = None
     background_mtime_ns: int | None = None
-    pitch_bars: bool = False
+    visualizer: tuple[SquareStyle | None, WideStyle | None] | None = None
     shade: Shade = DARK
+
+
+@dataclass(frozen=True)
+class VisualizerPreview:
+    """편집기 미리보기에 겹칠 비주얼라이저 영상. `box`는 레이어의 720p 기준 위치다."""
+
+    key: str
+    path: Path
+    overlay: Overlay
+    box: Box
+    end: float | None
 
 
 @dataclass(frozen=True)
@@ -622,6 +678,7 @@ class Library:
         self._guide_revisions: dict[str, int] = {}
         # 곡마다 믹서 값(MIXER_FIELDS)이 마지막으로 바뀐 리비전
         self._mixer_changes: dict[str, dict[str, int]] = {}
+        self._levels_cache: dict[str, tuple[tuple[Path, int, int], tuple[float, ...]]] = {}
         self._audio_recoveries: set[Path] = set()
 
     def folder(self, song_id: str) -> Path:
@@ -1406,6 +1463,46 @@ class Library:
             self.folder(song.id) / "notes.json", f"{key['extractor_key']}-v{key['version']}"
         )
 
+    def _scene(
+        self,
+        song: Song,
+        square: SquareStyle | None,
+        wide: WideStyle | None,
+        *,
+        levels_needed: bool = True,
+    ) -> Scene | None:
+        """영상에 그릴 비주얼라이저. 음표 결과가 없거나 비었으면 None.
+
+        `levels_needed`가 거짓이면(자막 배치처럼 칸의 자리만 볼 때) 보컬 음량을 재지 않는다.
+        """
+        notes = self._saved_notes(song)
+        if not notes:
+            return None
+        levels: tuple[float, ...] = ()
+        if levels_needed and needs_levels(square, wide):
+            levels = self._vocal_levels(song.id)
+        return Scene(notes, square, wide, levels)
+
+    def _vocal_levels(self, song_id: str) -> tuple[float, ...]:
+        """보컬 스템의 음량. 같은 파일이면 다시 재지 않는다."""
+        path = self.folder(song_id) / "stems" / "vocals.npy"
+        try:
+            stat = path.stat()
+        except OSError:
+            return ()
+        key = (path, stat.st_size, stat.st_mtime_ns)
+        cached = self._levels_cache.get(song_id)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        try:
+            vocals = np.load(path, mmap_mode="r")
+        except (OSError, ValueError):
+            return ()
+        levels = vocal_levels(vocals)
+        del vocals
+        self._levels_cache[song_id] = (key, levels)
+        return levels
+
     def _subtitle_overrides(
         self,
         song_id: str,
@@ -1457,19 +1554,22 @@ class Library:
         title_card: TitleCard | None = None,
         countdown: Countdown | None = None,
         pitch_bars: bool | None = None,
-        semitones: int = 0,
         box_tone: ToneChoice | None = None,
         background: video_options.Background | None = None,
+        square_view: SquareView | None = None,
+        wide_view: WideView | None = None,
     ) -> tuple[str, int, list[dict[str, Any]]]:
-        shade = self._preview_shade(song_id, box_tone, background) if box or pitch_bars else DARK
+        square, wide = slots(square_view, wide_view, pitch_bars)
+        drawn = square is not None or wide is not None
+        shade = self._preview_shade(song_id, box_tone, background) if box else DARK
         with self.lock:
             song = self.read(song_id)
             units: list[lyrics.LyricUnit]
             aligned: Alignment
             overrides: dict[int, list[tuple[float, float]]]
             problems: list[dict[str, Any]]
-            bar_notes = self._saved_notes(song) if pitch_bars else None
-            without_lyrics = title_card is not None or bool(bar_notes)
+            scene = self._scene(song, square, wide, levels_needed=False) if drawn else None
+            without_lyrics = title_card is not None or scene is not None
             if not song.has_lyrics:
                 if not without_lyrics:
                     raise ValueError("미리보기할 가사가 없습니다.")
@@ -1493,10 +1593,92 @@ class Library:
                 artist=song.artist,
                 title_card=title_card.seconds if title_card else None,
                 countdown=countdown.min_gap if countdown else None,
-                bar_notes=transpose(bar_notes, semitones) if bar_notes else None,
+                visualizer=scene,
                 shade=shade,
             )
             return ass, overflow, problems
+
+    def visualizer_preview(
+        self,
+        song_id: str,
+        resolution: Resolution,
+        box_opacity: int,
+        *,
+        square_view: SquareView | None = None,
+        wide_view: WideView | None = None,
+        pitch_bars: bool | None = None,
+        box_tone: ToneChoice | None = None,
+        background: video_options.Background | None = None,
+        semitones: int = 0,
+    ) -> VisualizerPreview | None:
+        """지금 설정의 비주얼라이저 미리보기 영상 자리. 그릴 것이 없으면 None.
+
+        파일 이름은 그림을 바꾸는 입력(설정·바탕 전환·음표·음량 파일)으로 정하므로 같은 입력이면
+        이미 만든 파일을 그대로 쓴다.
+        """
+        square, wide = slots(square_view, wide_view, pitch_bars)
+        if square is None and wide is None:
+            return None
+        shade = self._preview_shade(song_id, box_tone, background)
+        with self.lock:
+            song = self.read(song_id)
+            scene = self._scene(song, square, wide)
+            if scene is None:
+                return None
+            folder = self.folder(song_id)
+            notes = (folder / "notes.json").stat()
+            headers = cache.stem_headers(folder / "stems")
+            samples = headers[0][0][1] if headers else 0
+            end = samples / audio.SAMPLE_RATE if samples > 0 else None
+            identity: dict[str, Any] = {
+                "version": VISUALIZER_PREVIEW_VERSION,
+                "package": _package_version(),
+                "skia": _skia_version(),
+                "end": end,
+                "slots": [square, wide],
+                "resolution": resolution,
+                "opacity": max(box_opacity, MIN_PANEL_OPACITY),
+                "shade": [list(change) for change in shade.changes],
+                "semitones": semitones,
+                "notes": [song.results.notes, notes.st_size, notes.st_mtime_ns],
+            }
+            if needs_levels(square, wide):
+                with suppress(OSError):
+                    vocals = (folder / "stems" / "vocals.npy").stat()
+                    identity["levels"] = [vocals.st_size, vocals.st_mtime_ns]
+        overlay = Overlay(_transposed(scene, semitones), resolution, shade, box_opacity)
+        digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:32]
+        path = folder / "preview" / "visualizer" / f"{digest}.webm"
+        return VisualizerPreview(digest, path, overlay, overlay.layer().box, end)
+
+    def render_visualizer_preview(
+        self, preview: VisualizerPreview, progress: Progress | None = None
+    ) -> None:
+        """미리보기 영상을 만든다. 이미 있으면 그대로 둔다. 오래된 것은 몇 개만 남긴다."""
+        if preview.path.is_file():
+            return
+        from thebooth import tools
+
+        try:
+            ffmpeg = tools.ffmpeg_path(self.models_root)
+        except models.ModelNotInstalledError as exc:
+            raise ValueError(VIDEO_FFMPEG_MISSING) from exc
+        target = preview.path.parent
+        # 만드는 동안 지운 곡의 폴더를 되살리지 않는다.
+        target.parent.mkdir(exist_ok=True)
+        target.mkdir(exist_ok=True)
+        partial = target / f".{preview.key}-{secrets.token_hex(4)}.webm"
+        try:
+            frames.encode(
+                preview.overlay, partial, ffmpeg, "webm", end=preview.end, progress=progress
+            )
+            os.replace(partial, preview.path)
+        finally:
+            partial.unlink(missing_ok=True)
+        kept = sorted(target.glob("*.webm"), key=lambda item: item.stat().st_mtime_ns)
+        for stale in kept[:-VISUALIZER_PREVIEW_KEEP]:
+            with suppress(OSError):
+                stale.unlink()
 
     def timing_blocks(
         self, song_id: str, *, allow_unplaceable: bool = False, check_notes: bool = True
@@ -2178,8 +2360,11 @@ class Library:
                 folder / "stems" / "vocals.npy",
                 folder / "stems" / "accompaniment.npy",
             ]
+            square, wide = slots(options.square_view, options.wide_view, options.pitch_bars)
             draw_bars = (
-                "mp4" in options.formats and bool(options.pitch_bars) and state["notes"] == "ready"
+                "mp4" in options.formats
+                and (square is not None or wide is not None)
+                and state["notes"] == "ready"
             )
             if options.guide or draw_bars:
                 files.append(folder / "notes.json")
@@ -2218,7 +2403,7 @@ class Library:
                 if ffmpeg is None:
                     ffmpeg = tools.ffmpeg_path(self.models_root)
                 try:
-                    if options.lyrics is not False or options.title_card is not None or draw_bars:
+                    if options.lyrics is not False or options.title_card is not None:
                         tools.check_ass(ffmpeg)
                     file_sizes += ((ffmpeg, ffmpeg.stat().st_size),)
                 except OSError as exc:
@@ -2230,7 +2415,7 @@ class Library:
                 background=chosen_background,
                 background_image=image,
                 background_mtime_ns=image_mtime_ns,
-                pitch_bars=draw_bars,
+                visualizer=(square, wide) if draw_bars else None,
             )
         if chosen_background == "source":
             assert ffmpeg is not None
@@ -2298,8 +2483,8 @@ class Library:
                 raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
             folder = self.folder(song_id)
             _, note_key, alignment_key = self._keys(song)
-            bar_notes = self._saved_notes(song) if prepared.pitch_bars else None
-            if prepared.pitch_bars and bar_notes is None:
+            bar_notes = self._saved_notes(song) if prepared.visualizer else None
+            if prepared.visualizer and bar_notes is None:
                 raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
             units: list[lyrics.LyricUnit] = []
             aligned = None
@@ -2364,6 +2549,11 @@ class Library:
         stems = cache.load_stems(folder / "stems")
         if stems is None or not (stems.vocals.shape == stems.accompaniment.shape == mix.shape):
             raise ValueError("분리 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
+        scene = None
+        if bar_notes and prepared.visualizer:
+            square, wide = prepared.visualizer
+            levels = vocal_levels(stems.vocals) if needs_levels(square, wide) else ()
+            scene = Scene(bar_notes, square, wide, levels)
         notes = None
         if options.guide:
             notes = cache.load_melody_file(
@@ -2445,9 +2635,7 @@ class Library:
                     if "mp4" in options.formats:
                         ass = (
                             tmp / "subtitles.ass"
-                            if options.lyrics is not False
-                            or options.title_card is not None
-                            or bar_notes
+                            if options.lyrics is not False or options.title_card is not None
                             else None
                         )
                         chosen_background = prepared.background
@@ -2478,7 +2666,7 @@ class Library:
                                 box=_boxed(options, chosen_background),
                                 box_opacity=options.box_opacity,
                                 overrides=timing_overrides,
-                                bar_notes=transpose(bar_notes, semitones) if bar_notes else None,
+                                visualizer=scene,
                                 shade=prepared.shade,
                                 **extras,
                             )
@@ -2498,8 +2686,18 @@ class Library:
                             _InnerProgress(reporter),
                             video_renderer,
                             background=background,
-                            **({"source_video": source} if chosen_background == "source" else {}),
+                            source_video=source if chosen_background == "source" else None,
                             resolution=options.resolution,
+                            overlay=(
+                                Overlay(
+                                    _transposed(scene, semitones),
+                                    options.resolution,
+                                    prepared.shade,
+                                    options.box_opacity,
+                                )
+                                if scene is not None
+                                else None
+                            ),
                         )
                         reporter.check_cancelled()
                         _publish(mp4, targets["mp4"], reporter)

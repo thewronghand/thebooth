@@ -8,6 +8,7 @@ import { ReasonButton } from '@/components/ReasonButton'
 import { Spinner } from '@/components/Spinner'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { TASTE_SECONDS } from '@/features/editor/TastePanel'
+import { visualizerLabel, visualizerSlots } from '@/features/editor/visualizer'
 import type { WriteHelp } from '@/lib/folderCheck'
 import type { Api, BoxTone, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
 import { IconAction } from './IconAction'
@@ -75,13 +76,14 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const boxed = boxEnabled(form, selected !== 'solid')
   const boxTone = BOX_TONES[form.box_tone ?? 'dark']
   const boxLabel = boxed ? `${boxTone} 박스 ${form.box_opacity}%` : '박스 없음'
-  const pitchBarsLabel = boxed ? '음정 막대' : `음정 막대(${boxTone} 바탕 ${form.box_opacity}%)`
+  const visualizer = visualizerLabel(visualizerSlots(form))
+  const visualizerSummary = boxed ? visualizer : `${visualizer}(${boxTone} 바탕 ${form.box_opacity}%)`
   const total = totalSemitones({ key, gender })
   const first = form.variants[0] ?? NO_VARIANT
   const fileSuffix = form.variants.length ? `- ${variantLabel(first)}${form.variants.length > 1 ? ` 외 ${form.variants.length - 1}개` : ''}` : null
   const guideReady = hasNotes(song)
   const withLyrics = lyricsReady && form.lyrics !== false
-  const withPitchBars = Boolean(form.pitch_bars) && hasNotes(song)
+  const withVisualizer = visualizer !== '' && hasNotes(song)
   const previewSettings = (patch: Partial<GuidePreviewSettings> = {}): GuidePreviewSettings => ({ variant: first, mr_method: form.mr_method, guide_db: form.guide_level_db, ...patch })
   async function chooseFolder(): Promise<void> {
     try {
@@ -121,7 +123,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
       </div>
       <fieldset disabled={!mp4Selected} aria-label="영상 설정" className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-sm disabled:opacity-50">
         <LockTip fill reason={lyricsLocked}><label className={`flex items-center gap-2 ${lyricsLocked ? 'text-slate-400' : ''}`}><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={withLyrics} disabled={lyricsLocked !== null} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label></LockTip>
-        <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{(withLyrics || withPitchBars) && ` · ${boxLabel}`}{withLyrics && form.ruby && song.has_ruby && ' · 루비'}{withLyrics && form.countdown && ' · 카운트다운'}{form.title_card && ' · 곡 정보 카드'}{withPitchBars && ` · ${pitchBarsLabel}`}</p>
+        <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{(withLyrics || withVisualizer) && ` · ${boxLabel}`}{withLyrics && form.ruby && song.has_ruby && ' · 루비'}{withLyrics && form.countdown && ' · 카운트다운'}{form.title_card && ' · 곡 정보 카드'}{withVisualizer && ` · ${visualizerSummary}`}</p>
       </fieldset>
       <div className="space-y-3"><h3 className={heading}>키 목록</h3><div className="flex items-center gap-2">
         <Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 낮추기" disabled={key <= -12} onClick={() => setKey((value) => value - 1)}>-</Button><output aria-label="키 단계" className="w-8 text-center text-sm">{signedSemitones(key)}</output><Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 높이기" disabled={key >= 12} onClick={() => setKey((value) => value + 1)}>+</Button>

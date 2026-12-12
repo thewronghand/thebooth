@@ -14,7 +14,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from thebooth import output, pitch_bars
+from thebooth import output
 from thebooth.align import Alignment
 from thebooth.lyrics import LyricUnit
 from thebooth.tone import DARK, TEXT_CHANGE_SECONDS, Paints, Shade, Tone, color
@@ -27,9 +27,10 @@ from thebooth.video_options import (
     scale,
     timestamp,
 )
+from thebooth.visualizer.common import SQUARE, WIDE_TOP
 
 if TYPE_CHECKING:
-    from thebooth.melody import Note
+    from thebooth.visualizer import Scene
 
 TimedChar = tuple[str, float, float]
 
@@ -300,14 +301,21 @@ def _box_width_factor(text: str, style: str) -> float:
     return total
 
 
-def _fit_font(text: str, size: float, spacing: float) -> tuple[float | None, bool]:
-    """720p 폭에서 글꼴 크기를 정한 뒤 해상도에 비례시킨다."""
+_MAX_WIDTH = 1120.0
+_SIDE_RIGHT = 1200.0  # 오른쪽 아래 가사 줄의 오른쪽 끝
+_SIDE_GAP = 40.0  # 박스 여백과 비주얼라이저 칸 사이
+
+
+def _fit_font(
+    text: str, size: float, spacing: float, limit: float = _MAX_WIDTH
+) -> tuple[float | None, bool]:
+    """720p 폭(`limit`)에서 글꼴 크기를 정한 뒤 해상도에 비례시킨다."""
     width_factor = _width_factor(text)
     gaps = max(len(text) - 1, 0) * spacing
-    if width_factor * size + gaps <= 1120:
+    if width_factor * size + gaps <= limit:
         return None, False
-    fitted = max(size * 0.6, int((1120 - gaps) / width_factor * 10) / 10)
-    return fitted, width_factor * fitted + gaps > 1120
+    fitted = max(size * 0.6, int((limit - gaps) / width_factor * 10) / 10)
+    return fitted, width_factor * fitted + gaps > limit
 
 
 def _fit_card(text: str, size: float) -> tuple[float | None, bool]:
@@ -441,11 +449,17 @@ def _countdown_intervals(blocks: list[_Block], min_gap: float) -> dict[int, tupl
 
 
 def _countdown_position(
-    unit: LyricUnit, index: int, resolution: Resolution, ruby: bool, floor: int
+    unit: LyricUnit,
+    index: int,
+    resolution: Resolution,
+    ruby: bool,
+    floor: int,
+    side_width: float = _MAX_WIDTH,
 ) -> tuple[int, int, int] | None:
     anchor, x, y = (7, 80, 90) if index % 2 == 0 else (9, 1200, 400)
+    limit = _MAX_WIDTH if index % 2 == 0 else side_width
     lines = _line_specs(unit)
-    fitted = [_fit_font(text, size, spacing) for _, text, size, spacing, _, _ in lines]
+    fitted = [_fit_font(text, size, spacing, limit) for _, text, size, spacing, _, _ in lines]
     _, top, _, bottom = _box_bounds(anchor, x, y, lines, fitted, resolution)
     if ruby and unit.ruby:
         jp_size = fitted[0][0] if fitted[0][0] is not None else 54
@@ -474,7 +488,7 @@ def generate(
     artist: str | None = None,
     title_card: float | None = None,
     countdown: float | None = None,
-    bar_notes: list[Note] | None = None,
+    visualizer: Scene | None = None,
     shade: Shade = DARK,
 ) -> str:
     return generate_with_warnings(
@@ -489,7 +503,7 @@ def generate(
         artist=artist,
         title_card=title_card,
         countdown=countdown,
-        bar_notes=bar_notes,
+        visualizer=visualizer,
         shade=shade,
     )[0]
 
@@ -507,7 +521,7 @@ def generate_with_warnings(
     artist: str | None = None,
     title_card: float | None = None,
     countdown: float | None = None,
-    bar_notes: list[Note] | None = None,
+    visualizer: Scene | None = None,
     shade: Shade = DARK,
 ) -> tuple[str, int]:
     width, height = dimensions(resolution)
@@ -556,8 +570,7 @@ def generate_with_warnings(
             f"Style: CARDSUB,{kr_font},{36 * factor:g},&H00E6E6E6,&H00E6E6E6,&H00000000,&H80000000,"
             f"-1,0,0,0,100,100,0,0,1,{3 * factor:g},{2 * factor:g},5,0,0,0,1\n"
         )
-    if bar_notes:
-        header += pitch_bars.styles()
+    scene = visualizer if visualizer is not None and visualizer.visible else None
     if countdown is not None and units:
         header += (
             f"Style: COUNTDOWN,{jp_font},{40 * factor:g},"
@@ -573,13 +586,24 @@ def generate_with_warnings(
         return color((_BOX[tone], opacity))
 
     blocks = _blocks(units, alignment, overrides)
-    events = pitch_bars.events(bar_notes or [], resolution, shade, box_opacity)
-    floor = coordinate(pitch_bars.PANEL_TOP, resolution) if bar_notes else height
+    events: list[str] = []
+    # 비주얼라이저는 따로 그려 영상에 겹치므로 가사는 그 칸들만 피한다.
+    floor = coordinate(WIDE_TOP, resolution) if scene is not None else height
+    # 네모난 칸이 있으면 오른쪽 아래 가사 줄은 그 칸 오른쪽까지만 쓴다.
+    side_width = (
+        _SIDE_RIGHT - SQUARE[2] - _SIDE_GAP
+        if scene is not None and scene.square is not None
+        else _MAX_WIDTH
+    )
     countdowns = _countdown_intervals(blocks, countdown) if countdown is not None else {}
     positions = {
         index: count_position
         for index in countdowns
-        if (count_position := _countdown_position(units[index], index, resolution, use_ruby, floor))
+        if (
+            count_position := _countdown_position(
+                units[index], index, resolution, use_ruby, floor, side_width
+            )
+        )
         is not None
     }
     countdowns = {index: interval for index, interval in countdowns.items() if index in positions}
@@ -657,7 +681,8 @@ def generate_with_warnings(
             return f"{{{shade.tags(*span, partial(_text_color, style), TEXT_CHANGE_SECONDS)}}}"
 
         lines = _line_specs(unit)
-        fitted = [_fit_font(text, size, spacing) for _, text, size, spacing, _, _ in lines]
+        limit = _MAX_WIDTH if top else side_width
+        fitted = [_fit_font(text, size, spacing, limit) for _, text, size, spacing, _, _ in lines]
         overflow_count += sum(int(overflow) for _, overflow in fitted)
         ruby_groups = unit.ruby if use_ruby else ()
         jp_size = fitted[0][0] if fitted[0][0] is not None else 54
@@ -1275,7 +1300,7 @@ def write(
     artist: str | None = None,
     title_card: float | None = None,
     countdown: float | None = None,
-    bar_notes: list[Note] | None = None,
+    visualizer: Scene | None = None,
     shade: Shade = DARK,
 ) -> tuple[Path | None, int]:
     content, overflow_count = generate_with_warnings(
@@ -1290,7 +1315,7 @@ def write(
         artist=artist,
         title_card=title_card,
         countdown=countdown,
-        bar_notes=bar_notes,
+        visualizer=visualizer,
         shade=shade,
     )
     path.parent.mkdir(parents=True, exist_ok=True)

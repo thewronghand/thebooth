@@ -22,6 +22,7 @@ dependencies = [
     "stable-ts==2.19.1",
     "openai-whisper==20250625",  # 정렬 헤드 복원에 비공개 _ALIGNMENT_HEADS를 사용
     "fonttools==4.68.0",
+    "skia-python==144.1",
 ]
 
 [project.scripts]
@@ -85,7 +86,7 @@ strict = true
 files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["demucs.*", "pedalboard.*", "torch.*", "bs_roformer.*", "torchfcpe.*", "scipy.*", "librosa.*", "stable_whisper.*", "whisper.*"]
+module = ["demucs.*", "pedalboard.*", "torch.*", "bs_roformer.*", "torchfcpe.*", "scipy.*", "librosa.*", "stable_whisper.*", "whisper.*", "skia.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
