@@ -1,8 +1,9 @@
-import { Button, Checkbox, DecimalInput, Input, Modal, Select, Tabs, type SelectOption } from '@thewrong/ui'
+import { Button, Checkbox, DecimalInput, Input, Modal, Progress, Select, Tabs, type SelectOption } from '@thewrong/ui'
 import { MousePointerClick, Upload } from 'lucide-react'
 import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { LockTip } from '@/components/LockTip'
+import { Spinner } from '@/components/Spinner'
 import { TruncatedText } from '@/components/TruncatedText'
 import { useConfirm } from '@/components/useConfirm'
 import { useConfirmToast } from '@/components/confirmToast'
@@ -20,6 +21,7 @@ import { Monitor, MonitorPlaceholder } from './Monitor'
 import { initialMonitorSettings, screenPatch } from './monitorSettings'
 import { visualizerOn } from './visualizer'
 import { VisualizerPicker } from './VisualizerPicker'
+import { makingLabel, VISUALIZER_DELAY_MS, VISUALIZER_POLL_MS, type VisualizerMaking } from './VisualizerLayer'
 import { SubtitleFontCache } from './subtitleRenderer'
 import { laneMutes } from './LaneHeads'
 import { Mixer } from './Mixer'
@@ -34,6 +36,7 @@ import { PanelSeparator } from './PanelSeparator'
 import { clamp, INSPECTOR_DEFAULT, INSPECTOR_MIN, inspectorMax, layoutStorage, MONITOR_RESERVE, readLayout, timelineDefault, timelineMax, timelineMin, writeLayout, type PanelLayout } from './panelLayout'
 import { bridge } from '@/lib/bridge'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { timeout } from '@/lib/scheduler'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 
@@ -70,6 +73,7 @@ const BOX_TONE_OPTIONS: SelectOption[] = [{ value: 'dark', label: '어둡게' },
 export interface TasteBridge { position: number; duration: number; pause: () => void }
 
 const INSPECTOR_TABS_CLASS_NAME = 'flex min-h-0 flex-1 flex-col [&>[role=tablist]]:shrink-0 [&>[role=tabpanel]]:-mr-4 [&>[role=tabpanel]]:min-h-0 [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:overflow-y-auto [&>[role=tabpanel]]:pr-4 [&>[role=tabpanel]]:pb-4'
+const LAYER_KEYS: readonly (keyof ScreenSettingsPatch)[] = ['resolution', 'background', 'box_opacity', 'box_tone', 'square_view', 'wide_view']
 const SCREEN_INPUT_KEYS = ['title-card-seconds', 'countdown-gap']
 const NARROW_QUERY = '(max-width: 1099px)'
 
@@ -132,6 +136,16 @@ interface UnsavedItem { text: string; batchim: boolean }
 function unsavedPhrase(items: readonly (UnsavedItem | false)[]): string {
   const present = items.filter((item): item is UnsavedItem => item !== false)
   return present.map((item, index) => item.text + (index === present.length - 1 ? item.batchim ? '을' : '를' : index === present.length - 2 ? item.batchim ? '과' : '와' : ',')).join(' ')
+}
+export function ScreenApplying({ making, saving }: { making: VisualizerMaking | null; saving: boolean }) {
+  const label = saving || !making ? '화면 설정을 적용하는 중입니다.' : makingLabel(making)
+  return <div className="absolute inset-0 z-10 bg-white/70 backdrop-blur-sm">
+    <div role="status" className="sticky top-24 flex flex-col items-center gap-3 px-6 py-8 text-center text-sm text-slate-700">
+      <Spinner />
+      <span>{label}</span>
+      <Progress size="small" className="w-full" aria-label={label} value={making?.progress === null || making === null ? undefined : Math.round(making.progress * 100)} />
+    </div>
+  </div>
 }
 function typingTarget(target: EventTarget | null): boolean {
   const element = target as { tagName?: unknown; isContentEditable?: unknown } | null
@@ -228,6 +242,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const markInvalid = useCallback<InvalidReporter>((key, invalid) => { if (invalid) invalidInputs.current.add(key); else invalidInputs.current.delete(key) }, [])
   const [screenError, setScreenError] = useState<string | null>(null)
   const [screenPending, setScreenPending] = useState(false)
+  const [visualizerMaking, setVisualizerMaking] = useState<VisualizerMaking | null>(null)
+  const [settling, setSettling] = useState<number | null>(null)
+  const settleCount = useRef(0)
   const [backgroundRevision, setBackgroundRevision] = useState(0)
   const [titleEditing, setTitleEditing, titleEditingNow] = useNotifiedState(false, notifyUnsaved)
   const [titlePending, setTitlePending] = useState(false)
@@ -504,14 +521,19 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     const next = screenDraftNow.current
     const patch: ScreenSettingsPatch = screenPatch(screenNow.current, next)
     if (Object.keys(patch).length === 0 || screenRequest.current || titleRequest.current || busy) return
+    const touchesLayer = visualizerOn({ square: next.squareView ?? 'off', wide: next.wideView ?? 'off' }) && LAYER_KEYS.some((key) => key in patch)
     screenRequest.current = true; setScreenPending(true); setScreenError(null)
     const previous = screenNow.current
     setScreen(next)
     void trackWrite((async () => {
-      try { onSaved(await api.updateSong(song.id, { export_defaults: patch })); return true }
+      try { onSaved(await api.updateSong(song.id, { export_defaults: patch })); if (touchesLayer) { settleCount.current += 1; setSettling(settleCount.current) } return true }
       catch (reason) { setScreen(previous); setScreenError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.')); return false }
       finally { screenRequest.current = false; setScreenPending(false) }
     })())
+  }
+  function showVisualizerMaking(making: VisualizerMaking | null): void {
+    setVisualizerMaking(making)
+    if (making) setSettling(null)
   }
   function revertScreen(): void {
     setScreenDraft(screenNow.current); setOpacityDraft(String(screenNow.current.boxOpacity)); setScreenError(null)
@@ -660,6 +682,10 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     signal.addEventListener('abort', () => window.removeEventListener('keydown', keydown))
   }, [keysEnabled, latest])
   usePlaybackKeys(keysEnabled, latest)
+  useAbortableEffect((signal) => {
+    if (settling === null) return
+    timeout(() => setSettling((current) => current === settling ? null : current), VISUALIZER_DELAY_MS + VISUALIZER_POLL_MS, signal)
+  }, [settling])
   async function openLog(): Promise<void> {
     if (!song.last_alignment_log) return
     try { await bridge().showAlignmentLog(song.last_alignment_log); setLogError(null) }
@@ -686,9 +712,10 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const visualizerLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
   const visualizer = { square: hasNotes(song) ? screenDraft.squareView ?? 'off' : 'off', wide: hasNotes(song) ? screenDraft.wideView ?? 'off' : 'off' } as const
   const boxLock = sourceless || screenDraft.box || visualizerOn(visualizer) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
-  const screenLocked = sourceless || busy || screenPending || titlePending
+  const screenApplying = screenPending || settling !== null || visualizerMaking !== null
+  const screenLocked = sourceless || busy || screenApplying || titlePending
   const screenEdited = Object.keys(screenPatch(screen, screenDraft)).length > 0 || opacityDraft !== String(screenDraft.boxOpacity) || screenInputDrafted
-  const screenEditBlocked = screenPending ? '화면 설정을 저장하는 중입니다' : busy ? '작업이 끝난 뒤 바꿀 수 있습니다' : titlePending ? '제목을 저장하는 중입니다' : sourceless ? '먼저 음원을 넣어 주세요.' : screenEdited ? null : '바꾼 화면 설정이 없습니다'
+  const screenEditBlocked = screenPending ? '화면 설정을 저장하는 중입니다' : screenApplying ? '비주얼라이저를 만드는 중입니다' : busy ? '작업이 끝난 뒤 바꿀 수 있습니다' : titlePending ? '제목을 저장하는 중입니다' : sourceless ? '먼저 음원을 넣어 주세요.' : screenEdited ? null : '바꾼 화면 설정이 없습니다'
   const backgroundOptions: SelectOption[] = [...(song.source?.video ? [{ value: 'source', label: '원본 영상' }] : []), ...(song.background ? [{ value: 'image', label: '배경 이미지' }] : []), { value: 'solid', label: '단색' }]
   const screenPanel = <fieldset disabled={sourceless} className="min-w-0 space-y-3 pt-3 text-sm">
     <Select variant="box" selectSize="small" label="해상도" labelOption="sustain" aria-label="미리보기 해상도" disabled={screenLocked} value={screenDraft.resolution} options={RESOLUTION_OPTIONS} onChange={(value) => { const resolution = value === '1920x1080' ? '1920x1080' : '1280x720'; editScreen({ resolution }) }} />
@@ -714,7 +741,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   </fieldset>
   const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 flex w-[min(360px,90vw)] flex-col overflow-hidden border-l border-slate-200 bg-white px-4 pt-4 shadow-xl' : 'flex shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-white px-4 pt-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>
     {drawerMode && <Button size="small" variant="secondary" appearance="outlined" onClick={() => { setDrawer(false); settingsButton.current?.focus() }}>설정 닫기</Button>}
-    <Tabs aria-label="인스펙터" className={INSPECTOR_TABS_CLASS_NAME} value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: screenPanel }]} />
+    <Tabs aria-label="인스펙터" className={INSPECTOR_TABS_CLASS_NAME} value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: <div className="relative min-h-full">{screenPanel}{screenApplying && <ScreenApplying making={visualizerMaking} saving={screenPending} />}</div> }]} />
   </aside>
   return <div hidden={!visible} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900">
     {dialog}
@@ -743,7 +770,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <div className={`relative flex min-h-0 ${monitorFits ? 'flex-1' : 'shrink-0'}`}>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {monitorFits && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
-          {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={song.job?.kind === 'make'} /> : visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} semitones={mixer.playKey} audio={mixerClock} playing={playing} position={position} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />}
+          {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={song.job?.kind === 'make'} /> : visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} semitones={mixer.playKey} audio={mixerClock} playing={playing} position={position} reloadKey={reloadKey} backgroundRevision={backgroundRevision} onVisualizerMaking={showVisualizerMaking} fontCache={fontCache} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />}
         </div>}
         <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><IconAction label={playing && !repeating ? '일시 정지' : '곡 전체 재생'} icon={playing && !repeating ? 'pause' : 'play'} primary keyshortcuts={playing && repeating ? undefined : 'Space'} description={PLAYBACK_KEYS_HINT} disabled={!playable} onClick={() => void mixer.playAll()} /><IconAction label="블록 반복" icon="repeat" pressed={repeating} description={repeating ? '선택한 블록을 반복하는 중입니다. 누르면 멈춥니다.' : '선택한 블록만 계속 반복해서 재생합니다.'} disabled={!block || !playable} onClick={() => void mixer.repeat()} /><span>{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
         <div ref={mixerRef}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} keyOpen={keyOpen && visible} onKeyOpenChange={setKeyOpen} /></div>
