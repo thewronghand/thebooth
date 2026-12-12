@@ -1,6 +1,6 @@
 import { Radio, Tooltip } from '@thewrong/ui'
 import { Ban } from 'lucide-react'
-import { useId, useState, type PointerEvent, type ReactNode } from 'react'
+import { useId, useState, type SyntheticEvent, type ReactNode } from 'react'
 import bars from '@/assets/visualizer/bars.webp'
 import graph from '@/assets/visualizer/graph.webp'
 import heat from '@/assets/visualizer/heat.webp'
@@ -24,11 +24,11 @@ interface Props {
 
 function ClippedNameTip({ name, children }: { name: string; children: ReactNode }) {
   const [clipped, setClipped] = useState(false)
-  const measure = ({ currentTarget }: PointerEvent<HTMLElement>) => {
+  const measure = ({ currentTarget }: SyntheticEvent<HTMLElement>) => {
     const shown = currentTarget.querySelector('[data-view-name]')
     setClipped(Boolean(shown && shown.scrollWidth > shown.clientWidth))
   }
-  return <div className="grid min-w-0"><Tooltip content={clipped ? name : null}><div className="grid w-full min-w-0" onPointerEnter={measure}>{children}</div></Tooltip></div>
+  return <div className="grid min-w-0"><Tooltip content={clipped ? name : null}><div className="grid w-full min-w-0" onPointerEnter={measure} onFocus={measure}>{children}</div></Tooltip></div>
 }
 
 function ViewName({ view }: { view: SquareView | WideView }) {
