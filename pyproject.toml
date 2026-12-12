@@ -1,6 +1,6 @@
 [project]
 name = "thebooth"
-version = "0.3.0"
+version = "0.4.0"
 description = "노래방 연습용 로컬 처리 코어 — 보컬 제거·키 변경·MP3 내보내기"
 readme = "README.md"
 license = "GPL-3.0-or-later"
