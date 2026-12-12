@@ -17,7 +17,7 @@ import { RuntimeManager } from './runtime'
 import { packagedSidecarLaunch } from './runtimeConfig'
 import { SidecarManager } from './sidecar'
 import { activeJobsRefusal } from './sidecarJobs'
-import { rendererOrigin } from './sidecarUtils'
+import { allowsPermission, sameOrigin } from './permissions'
 import { createSplash } from './splash'
 import { MacInstaller, WindowsInstaller } from './updateInstaller'
 import { Updater } from './updater'
@@ -168,10 +168,6 @@ function assertRenderer(event: IpcMainInvokeEvent): void {
   if (!mainWindow || !rendererUrl || !frame || event.sender !== mainWindow.webContents || frame !== mainWindow.webContents.mainFrame || !sameOrigin(frame.url, rendererUrl)) {
     throw new Error('허용되지 않은 화면의 요청입니다.')
   }
-}
-
-function sameOrigin(url: string, expected: string): boolean {
-  try { return rendererOrigin(url) === rendererOrigin(expected) } catch { return false }
 }
 
 function registerIpc(): void {
@@ -589,8 +585,8 @@ if (hasInstanceLock) void app.whenReady().then(async () => {
       return new Response(null, { status: 404 })
     }
   })
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  session.defaultSession.setPermissionCheckHandler(() => false)
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => callback(allowsPermission(permission, details.requestingUrl, rendererUrl)))
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) => allowsPermission(permission, requestingOrigin, rendererUrl))
   registerIpc()
   const updates = createUpdater()
   updater = updates

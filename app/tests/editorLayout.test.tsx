@@ -7,7 +7,6 @@ vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof imp
 vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null }) }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 
-import { ReasonButton } from '@/components/ReasonButton'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { Timeline } from '@/features/editor/Timeline'
 import { SeekBar } from '@/features/editor/SeekBar'
@@ -126,13 +125,10 @@ describe('편집기 패널 크기', () => {
     call(separator('인스펙터 폭 조절')!, 'onCommit', 400); await sync()
     expect(inspector().props.style).toEqual({ width: 400 })
   })
-  it('서랍 모드에서는 세로 경계를 숨기고 모니터를 접으면 가로 경계도 숨긴다', async () => {
+  it('서랍 모드에서는 세로 경계만 숨긴다', async () => {
     narrow = true; await mount()
     expect(separator('인스펙터 폭 조절')).toBeUndefined()
     expect(separator('타임라인 높이 조절')).toBeDefined()
-    call(get((item) => item.props.children === '모니터 접기' && typeof item.props.onClick === 'function'), 'onClick'); await sync()
-    expect(separator('타임라인 높이 조절')).toBeUndefined()
-    expect(timeline().props.fill).toBe(true)
   })
   it('재생 컨트롤 줄에 곡 전체 탐색 바를 두고 옮길 때마다 상세 보기에 따라가기를 알린다', async () => {
     await mount()
@@ -147,7 +143,7 @@ describe('편집기 패널 크기', () => {
     call(get((item) => item.type === SeekBar), 'onEnd', 7); await sync()
     expect(timeline().props.position).toBe(7); expect(timeline().props.reveal).toBe(before + 2)
   })
-  it.each([[80, true, 216], [200, false, null]] as const)('타임라인 최대는 모니터 접힘 판단과 같은 기준으로 잰다 (상단 %ipx)', async (headerHeight, fits, max) => {
+  it.each([[80, true, 216], [200, false, null]] as const)('타임라인 최대는 모니터 표시 판단과 같은 기준으로 잰다 (상단 %ipx)', async (headerHeight, fits, max) => {
     stored.set(LAYOUT_KEY, JSON.stringify({ timelineHeight: 3000 }))
     let finish!: (value: typeof wave) => void
     ;(api.getWaveform as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
@@ -163,9 +159,7 @@ describe('편집기 패널 크기', () => {
       expect(separator('타임라인 높이 조절')!.props.max).toBe(max)
       expect(timeline().props.detailHeight).toBe(max)
       expect(760 - headerHeight - 40 - 100 - 148 - (max ?? 0)).toBe(176)
-      expect(get((item) => item.type === ReasonButton).props).toMatchObject({ children: '모니터 접기', disabled: false, reason: null })
     } else {
-      expect(get((item) => item.type === ReasonButton).props).toMatchObject({ children: '모니터 펼치기', disabled: true, reason: '공간이 부족해 펼칠 수 없습니다.' })
       expect(separator('타임라인 높이 조절')).toBeUndefined()
       expect(timeline().props.fill).toBe(true)
     }

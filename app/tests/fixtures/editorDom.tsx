@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@thewrong/ui/styles.css'
 import '@/styles.css'
@@ -50,7 +51,7 @@ const renderer = createRoot(root)
 let jobError: string | null = null
 let job: JobSnapshot | null = null
 const runningExport: JobSnapshot = { id: 'job', kind: 'export', created_at: '2026-12-11T00:00:00Z', status: 'running', stage: 'render', progress: 0.45, message: null, result: null, error: null, cancel_requested: false, partial: null }
-const renderEditor = (): void => renderer.render(<EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={job && <SongJobProgress state={{ snapshot: job, lastSequence: 0, error: null }} fallback={null} compact onCancel={() => {}} />} jobError={jobError} onBack={() => {}} onSaved={(saved) => { song = saved; renderEditor() }} onChanged={() => {}} onMake={async () => true} onOpenMake={() => {}} onOpenExport={() => {}} />)
+const renderEditor = (): void => renderer.render(<StrictMode><EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={job && <SongJobProgress state={{ snapshot: job, lastSequence: 0, error: null }} fallback={null} compact onCancel={() => {}} />} jobError={jobError} onBack={() => {}} onSaved={(saved) => { song = saved; renderEditor() }} onChanged={() => {}} onMake={async () => true} onOpenMake={() => {}} onOpenExport={() => {}} /></StrictMode>)
 renderEditor()
 
 const waitFor = async (predicate: () => boolean): Promise<void> => {
@@ -168,20 +169,7 @@ Object.assign(window, { editorReady: async () => {
   button('저장').click()
   await waitFor(() => updates.length > 0 && document.body.textContent?.includes('1번째 블록이 일찍 사라집니다.') === true)
   const wideLayout = layout()
-  button('모니터 접기').click()
-  await waitFor(() => !document.querySelector('[data-testid="editor-monitor-stage"]'))
-  await new Promise((resolve) => setTimeout(resolve, 100))
-  const collapsed = layout()
-  button('설정').click()
-  await waitFor(() => Boolean(document.querySelector('[role="dialog"][aria-label="편집기 설정"]')))
-  const collapsedInspector = true
-  button('설정 닫기').click()
-  await waitFor(() => !document.querySelector('[role="dialog"][aria-label="편집기 설정"]'))
-  button('모니터 펼치기').click()
-  await waitFor(() => Boolean(document.querySelector('[data-testid="editor-monitor-stage"]')))
-  await new Promise((resolve) => setTimeout(resolve, 100))
-  const expanded = layout()
-  return { width: window.innerWidth, timelineWidth: timeline.width, timelineBottom: timeline.bottom, canvasCount: document.querySelectorAll('canvas').length, inspectorWidth, layout: wideLayout, collapsed, collapsedInspector, expanded, update: updates[0] }
+  return { width: window.innerWidth, timelineWidth: timeline.width, timelineBottom: timeline.bottom, canvasCount: document.querySelectorAll('canvas').length, inspectorWidth, layout: wideLayout, update: updates[0] }
 }, editorTitleState: () => {
   const title = document.querySelector<HTMLElement>('header button[aria-label^="곡 제목:"], header input[aria-label="곡 제목"]')!
   const active = document.activeElement
@@ -198,6 +186,11 @@ Object.assign(window, { editorReady: async () => {
   const status = truncatedHost.querySelector<HTMLElement>('[role="status"]')!
   const text = [...status.querySelectorAll<HTMLElement>('span')].find((item) => item.children.length === 0)!
   return { point: center(text), host: bounds(truncatedHost), status: bounds(status), text: bounds(text), neighbor: bounds(truncatedHost.querySelector<HTMLElement>('[data-neighbor]')!), clipped: text.scrollWidth > text.clientWidth }
+}, editorFullscreen: async (expected: boolean) => {
+  await waitFor(() => Boolean(document.fullscreenElement) === expected && document.querySelector(`button[aria-label="${expected ? '전체 화면 끝내기' : '전체 화면'}"]`) !== null)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  const toggle = document.querySelector<HTMLElement>(`button[aria-label="${expected ? '전체 화면 끝내기' : '전체 화면'}"]`)!
+  return { point: center(toggle), stage: bounds(document.querySelector<HTMLElement>('[data-testid="editor-monitor-stage"]')!), viewport: { width: window.innerWidth, height: window.innerHeight } }
 }, editorTruncatedDone: () => { truncatedRoot.unmount(); truncatedHost.remove() }, editorTooltipBox: () => {
   const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]')
   return tooltip && { ...bounds(tooltip), text: tooltip.textContent, overflow: tooltip.scrollWidth - tooltip.clientWidth }
@@ -215,20 +208,9 @@ Object.assign(window, { editorReady: async () => {
   return { height, layout: layout() }
 }, editorNarrowStart: async () => {
   await waitFor(() => window.innerWidth < 1100 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '설정'))
-  await waitFor(() => window.innerHeight === 528 && [...document.querySelectorAll('button')].some((item) => item.textContent?.trim() === '모니터 펼치기'))
+  await waitFor(() => window.innerHeight === 528 && !document.querySelector('[data-testid="editor-monitor-stage"]'))
   await waitFor(() => ![...document.querySelectorAll('[aria-label="믹서"] output')].some((item) => item.textContent?.endsWith(' dB')))
-  const automatic = layout()
-  const blocked = button('모니터 펼치기').disabled
-  const locked = button('모니터 펼치기').closest('[aria-disabled="true"]')
-  const reason = document.getElementById(locked?.getAttribute('aria-describedby') ?? '')?.textContent ?? null
-  const onScreen = document.body.innerText.includes('공간이 부족해')
-  const rect = button('모니터 펼치기').getBoundingClientRect()
-  const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-  button('모니터 펼치기').click()
-  return { automatic, blocked, reason, onScreen, point, afterAttempt: layout() }
-}, editorTooltip: async () => {
-  await waitFor(() => Boolean(document.querySelector('[role="tooltip"]')))
-  return document.querySelector<HTMLElement>('[role="tooltip"]')?.innerText ?? null
+  return { automatic: layout() }
 }, editorPointerTarget: (kind: 'body' | 'start' | 'end') => {
   const target = kind === 'body' ? blockButton() : document.querySelector<HTMLButtonElement>(`button[aria-label="1번째 블록 ${kind === 'start' ? '시작' : '끝'} 늘이기"]`)
   if (!target) throw new Error('끌기 대상이 없습니다.')

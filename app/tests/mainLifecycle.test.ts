@@ -33,6 +33,8 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const showMessageBox = vi.fn(async () => ({ response: 1, checkboxChecked: false }))
   const showSaveDialog = vi.fn(async (): Promise<{ canceled: boolean; filePath?: string }> => ({ canceled: true }))
   const addRecentDocument = vi.fn()
+  const permissionRequest = vi.fn()
+  const permissionCheck = vi.fn()
   let runtimeState: RuntimeState = { status: 'ready', variant: 'default' }
   let finishReady: () => void = () => {}
   const ready = options.quitBeforeReady ? new Promise<void>((resolve) => { finishReady = resolve }) : Promise.resolve()
@@ -108,7 +110,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     Menu: { setApplicationMenu: vi.fn(), buildFromTemplate: vi.fn() },
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
-    session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
+    session: { defaultSession: { setPermissionRequestHandler: permissionRequest, setPermissionCheckHandler: permissionCheck } },
     dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, shell: { trashItem, openExternal },
     screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) }
   }))
@@ -143,7 +145,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
+  return { permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
 }
 
 afterEach(async () => {
@@ -156,6 +158,21 @@ afterEach(async () => {
   vi.doUnmock('@main/updateRelease')
   vi.resetModules()
   vi.unstubAllEnvs()
+})
+
+describe('권한 요청', () => {
+  it('앱 화면의 전체 화면만 허용하고 나머지 권한과 다른 출처는 거부한다', async () => {
+    const { permissionRequest, permissionCheck } = await createHarness()
+    const request = permissionRequest.mock.calls[0]?.[0] as (contents: unknown, permission: string, callback: (allowed: boolean) => void, details: { requestingUrl: string }) => void
+    const check = permissionCheck.mock.calls[0]?.[0] as (contents: unknown, permission: string, origin: string) => boolean
+    const answer = (permission: string, requestingUrl: string) => { let allowed: boolean | undefined; request({}, permission, (value) => { allowed = value }, { requestingUrl }); return allowed }
+    expect(answer('fullscreen', 'app://thebooth/index.html')).toBe(true)
+    expect(answer('fullscreen', 'https://example.com/')).toBe(false)
+    expect(answer('media', 'app://thebooth/index.html')).toBe(false)
+    expect(check({}, 'fullscreen', 'app://thebooth')).toBe(true)
+    expect(check({}, 'automatic-fullscreen', 'app://thebooth')).toBe(false)
+    expect(check({}, 'fullscreen', 'https://example.com')).toBe(false)
+  })
 })
 
 describe('곡 휴지통 IPC', () => {
