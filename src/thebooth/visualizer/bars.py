@@ -76,9 +76,9 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
         now.shape(
             "VIZNOW",
             span,
-            (line - 0.6, top + 6),
+            (line - 0.9, top + 6),
             faded(NOW, 0x30),
-            rect(0, 0, 1.2, bottom - top - 12),
+            rect(0, 0, 1.8, bottom - top - 12),
             fade_tag(),
         )
 
@@ -125,9 +125,11 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
         now.shape(
             "VIZNOW", span, (axis, y - row / 2), HIGHLIGHT, rect(0, 0, roll_right - axis, row)
         )
-        now.shape("VIZNOW", span, (axis, y - 0.5), HIGHLIGHT_LINE, rect(0, 0, roll_right - axis, 1))
-        now.text(span, (left + 10, y), 10, NOW, note_name(midi), "\\b1")
-        now.text(span, (line + 6, y - row - 6), 12, INK, note_name(midi), "\\b1")
+        now.shape(
+            "VIZNOW", span, (axis, y - 0.5), HIGHLIGHT_LINE, rect(0, 0, roll_right - axis, 1.3)
+        )
+        now.text(span, (left + 8, y), 12, NOW, note_name(midi), "\\b1")
+        now.text(span, (line + 6, y - row - 7), 14, INK, note_name(midi), "\\b1")
     return [*frame.lines, *flowing.lines, *now.lines]
 
 
@@ -150,7 +152,7 @@ def _grid(
     if bands:
         canvas.shape("VIZPANEL", span, (axis, top), BAND, " ".join(bands), fade)
     lines = [
-        rect(0, level(m) + row / 2 - top, width, 0.8)
+        rect(0, level(m) + row / 2 - top, width, 1.0)
         for m in range(midi_range[0], midi_range[1] + 1)
         if m % 12
     ]
@@ -163,7 +165,7 @@ def _grid(
                 span,
                 (axis, top),
                 OCTAVE,
-                rect(0, level(midi) + row / 2 - top, width, 1),
+                rect(0, level(midi) + row / 2 - top, width, 1.3),
                 fade,
             )
-            canvas.text(span, (left + 10, level(midi)), 10, LABEL, note_name(midi), fade)
+            canvas.text(span, (left + 8, level(midi)), 12, LABEL, note_name(midi), fade)

@@ -126,7 +126,7 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
         panel(frame, span, SQUARE, opacity)
         frame.shape("VIZPANEL", span, (SQUARE[0], SQUARE[1]), faded(LABEL, 0xA0), dots, fade)
         frame.text(
-            span, (SQUARE[0] + 12, SQUARE[1] + 16), 9, faded(LABEL, 0x40), "MELODY TRAIL", fade
+            span, (SQUARE[0] + 12, SQUARE[1] + 16), 11, faded(LABEL, 0x30), "MELODY TRAIL", fade
         )
 
     pages, heads = _pages(notes)
@@ -142,7 +142,7 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
             span = (appear, page.end)
             tags = f"{grow}{dim}\\fad(0,300)"
             left, top = SQUARE[0], SQUARE[1]
-            drawing = stroke(x1 - left, y1 - top, x2 - left, y2 - top, 1.4)
+            drawing = stroke(x1 - left, y1 - top, x2 - left, y2 - top, 2.0)
             lines.shape("VIZ", span, (left, top), faded(UPCOMING, 0x18), drawing, tags)
 
     entries = held(notes)
@@ -150,7 +150,7 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
         span = (start, end)
         x1, y1, x2, y2, walk = heads[index]
         path = f"\\move({now.point(x1, y1)},{now.point(x2, y2)},0,{round(walk * 1000)})"
-        for paint, drawing in ((NOW, ring(5, 1.2, sides=20)), (NOW, circle(1.8, sides=10))):
+        for paint, drawing in ((NOW, ring(5, 1.6, sides=20)), (NOW, circle(2.2, sides=10))):
             now.add(
                 "VIZNOW",
                 start,
@@ -158,7 +158,7 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
                 f"\\an7{path}{now.zoom()}{now.paint(span, paint)}\\p4",
                 drawing,
             )
-        now.text(span, (x2, y2 + 16), 11, INK, note_name(midi), "\\b1", anchor=5)
+        now.text(span, (x2, y2 + 16), 13, INK, note_name(midi), "\\b1", anchor=5)
         counter = f"{note_name(midi)} · {index + 1} NOTES"
-        now.text(span, (SQUARE[2] - 12, SQUARE[1] + 16), 9, faded(LABEL, 0x40), counter, anchor=6)
+        now.text(span, (SQUARE[2] - 12, SQUARE[1] + 16), 11, faded(LABEL, 0x30), counter, anchor=6)
     return [*frame.lines, *lines.lines, *now.lines]

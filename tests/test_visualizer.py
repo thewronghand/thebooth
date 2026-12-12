@@ -317,6 +317,46 @@ def test_graph_settles_when_a_node_is_added() -> None:
         assert all(math.hypot(*p) <= graph.FIT_RADIUS + 0.01 for p in state.positions.values())
 
 
+def test_graph_settles_smoothly_even_when_notes_come_quickly() -> None:
+    assert graph.SETTLE_FRAMES >= 10 and graph.SETTLE_SECONDS >= 0.5
+    notes = [Note(i * 0.2, i * 0.2 + 0.18, 60 + (i * 5) % 17) for i in range(30)]
+    states = graph._states(notes)
+    starts = [state.start for state in states]
+    assert starts == sorted(starts) and len(set(starts)) == len(starts)
+    for before, after in zip(states, states[1:], strict=False):
+        shared = before.positions.keys() & after.positions.keys()
+        jump = max(math.dist(before.positions[n], after.positions[n]) for n in shared)
+        assert jump < 20, (after.start, jump)
+
+
+def _frz_at(event: str, at: float) -> float:
+    """libass처럼 \\frz와 \\t(가속)로 `at`초의 각도를 구한다."""
+    start, _ = _span(event)
+    angle = float(re.search(r"\\frz(-?[\d.]+)", event)[1])  # type: ignore[index]
+    elapsed = (at - start) * 1000
+    for t1, t2, accel, target in re.findall(r"\\t\((\d+),(\d+),([\d.]+),\\frz(-?[\d.]+)\)", event):
+        if elapsed >= int(t2):
+            angle = float(target)
+        elif elapsed > int(t1):
+            done: float = ((elapsed - int(t1)) / (int(t2) - int(t1))) ** float(accel)
+            return angle + (float(target) - angle) * done
+        else:
+            break
+    return angle
+
+
+def test_graph_spin_stays_continuous_across_events() -> None:
+    notes = [Note(1 + i * 0.3, 1 + i * 0.3 + 0.25, 55 + (i * 7) % 15) for i in range(40)]
+    spin = graph._Spin(notes)
+    ass = _ass(Scene(notes, "graph", None))
+    shown = _events(ass, "VIZ") + _events(ass, "VIZNOW")
+    for frame in range(int(notes[-1].end * 30)):
+        at = frame / 30
+        for event in shown:
+            if _span(event)[0] <= at < _span(event)[1]:
+                assert _frz_at(event, at) == pytest.approx(spin.angle(at), abs=1.0), at
+
+
 def test_trail_snakes_down_the_square_and_starts_over_when_full() -> None:
     notes = [Note(i * 0.5, i * 0.5 + 0.45, 60 + i % 5) for i in range(400)]
     pages, heads = trail._pages(notes)

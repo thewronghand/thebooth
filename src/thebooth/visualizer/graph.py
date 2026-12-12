@@ -48,11 +48,13 @@ FIT_RADIUS = 96.0
 REST_LENGTH = 40.0
 ITERATIONS = 140
 MAX_GROW = 1.5  # 노드가 적을 때 칸을 채우려고 키우는 최대 배율
-SETTLE_SECONDS, SETTLE_FRAMES = 0.36, 3
+SETTLE_SECONDS, SETTLE_FRAMES = 0.6, 12
+OVERSHOOT = 1.1  # 자리를 찾을 때 살짝 지나쳤다 돌아오는 정도(0이면 지나치지 않는다)
 DRIFT = 4.0  # 초당 도
 KICK_PER_SEMITONE, MAX_KICK = 5.0, 30.0  # 도
 KICK_SECONDS = 0.35  # 휙 돈 뒤 멈추는 시간 상수
-EASE = 0.6  # \t 가속(1보다 작으면 처음에 빠르다)
+SPIN_MARKS = (0.5, 1.2, 2.5)  # 음이 바뀐 뒤 회전 곡선을 나누는 시각(KICK_SECONDS 배)
+MIN_ACCEL, MAX_ACCEL = 0.25, 4.0
 STRONG_USES, BRIGHT_USES = 3, 8
 SPAN_JOIN_SECONDS = 1.0
 LEAD_SECONDS, TRAIL_SECONDS = 1.0, 2.0
@@ -116,7 +118,11 @@ def _layout(
 
 
 def _states(notes: list[Note]) -> list[_State]:
-    """구조가 바뀔 때마다의 그래프. 자리를 찾아가는 중간 모습도 넣는다."""
+    """구조가 바뀔 때마다의 그래프. 자리를 찾아가는 중간 모습도 넣는다.
+
+    자리를 찾는 도중에 구조가 또 바뀌면 남은 중간 모습을 버리고, 그 순간 보이던 자리에서 새 자리로
+    이어 간다. 새 노드는 앞 음 노드 곁에서 나와 자리로 간다.
+    """
     states: list[_State] = []
     positions: dict[int, Point] = {}
     edges: dict[tuple[int, int], int] = {}
@@ -139,22 +145,32 @@ def _states(notes: list[Note]) -> list[_State]:
         if not changed:
             continue
         frozen = dict(edges)
+        pending: list[_State] = []
+        while states and states[-1].start >= note.start:
+            pending.append(states.pop())
         if not moved and states:
             states.append(_State(note.start, states[-1].positions, frozen))
+            states.extend(_State(s.start, s.positions, frozen) for s in reversed(pending))
             continue
         before = dict(states[-1].positions) if states else {}
+        spawn = dict(positions)
         after = _layout(positions, edges, midi)
         positions = dict(after)
         for frame in range(SETTLE_FRAMES):
-            t = (frame + 1) / SETTLE_FRAMES
-            eased = 1 - (1 - t) ** 3
+            eased = _settle((frame + 1) / SETTLE_FRAMES)
             moment = note.start + frame * SETTLE_SECONDS / SETTLE_FRAMES
             mixed = {
-                node: _mix(before.get(node, after[node]), point, eased if node in before else 1.0)
+                node: _mix(before.get(node, spawn[node]), point, eased)
                 for node, point in after.items()
             }
             states.append(_State(moment, mixed, frozen))
     return states
+
+
+def _settle(t: float) -> float:
+    """처음에 빠르고 끝에서 천천히 멈춘다. 끝나기 전 살짝 지나쳤다가 돌아온다(back ease-out)."""
+    k = t - 1
+    return 1 + (OVERSHOOT + 1) * k**3 + OVERSHOOT * k**2
 
 
 def _mix(a: Point, b: Point, t: float) -> Point:
@@ -171,7 +187,10 @@ class _Spin:
             if change:
                 amount = min(abs(change) * KICK_PER_SEMITONE, MAX_KICK)
                 self.kicks.append((after.start, math.copysign(amount, change)))
-        self.onsets = [moment for moment, _ in self.kicks]
+        # 휙 돈 뒤 멈춰 가는 곡선을 \\t 몇 토막으로 나눠 따라간다.
+        self.marks = sorted(
+            {at + KICK_SECONDS * k for at, _ in self.kicks for k in (0.0, *SPIN_MARKS)}
+        )
 
     def angle(self, moment: float) -> float:
         total = DRIFT * moment
@@ -182,16 +201,31 @@ class _Spin:
         return total
 
     def tags(self, span: Span, factor: float) -> str:
-        """\\org와 처음 각도, 그리고 음이 바뀌는 시각마다 이어지는 \\t(\\frz)."""
-        start, end = span
+        """\\org와 처음 각도, 그리고 회전 곡선을 나눈 시각마다 이어지는 \\t(\\frz).
+
+        이벤트는 1/100초로 잘린 시각에 시작하므로 그 시각을 기준으로 각도를 구한다. 그래야 이벤트가
+        바뀌는 순간 앞뒤 각도가 같다. 구간마다 가속은 실제 회전의 중간 각도에 맞춘다.
+        """
+        start, end = (round(moment * 100) / 100 for moment in span)
         org = f"{CENTER[0] * factor:.2f},{CENTER[1] * factor:.2f}"
         tags = f"\\org({org})\\frz{self.angle(start):.2f}"
-        marks = [start, *(o for o in self.onsets if start < o < end), end]
+        marks = [start, *(m for m in self.marks if start < m < end), end]
         for before, after in zip(marks, marks[1:], strict=False):
             t1, t2 = round((before - start) * 1000), round((after - start) * 1000)
             if t2 > t1:
-                tags += f"\\t({t1},{t2},{EASE},\\frz{self.angle(after):.2f})"
+                accel = self._accel(before, after)
+                tags += f"\\t({t1},{t2},{accel:g},\\frz{self.angle(after):.2f})"
         return tags
+
+    def _accel(self, before: float, after: float) -> float:
+        """\\t 가속. 구간 가운데에서 실제 각도와 같아지는 값이다(1보다 작으면 처음에 빠르다)."""
+        total = self.angle(after) - self.angle(before)
+        if abs(total) < 1e-6:
+            return 1.0
+        done = (self.angle((before + after) / 2) - self.angle(before)) / total
+        if not 0 < done < 1:
+            return 1.0
+        return round(min(max(math.log(done) / math.log(0.5), MIN_ACCEL), MAX_ACCEL), 2)
 
 
 def _edge_lines(positions: dict[int, Point], edges: list[tuple[int, int]]) -> str:
@@ -256,38 +290,51 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
                         span,
                         paint,
                         _edge_lines(state.positions, tiers[tier]),
-                        0.5 + 0.25 * tier,
+                        0.8 + 0.35 * tier,
                     )
             plain = [n for n in state.positions if n % 12 != tonic]
             keys = [n for n in state.positions if n % 12 == tonic]
             for group, paint in ((plain, TEAL), (keys, MINT)):
                 if group:
-                    line(shapes, span, paint, _dots(state.positions, group), 2.2)
+                    line(shapes, span, paint, _dots(state.positions, group), 2.8)
 
     entries = held(notes)
+    starts = [state.start for state in states]
     state_index = 0
     for index, (start, end, midi) in enumerate(entries):
         while state_index + 1 < len(states) and states[state_index + 1].start <= start:
             state_index += 1
-        state = states[state_index]
-        if midi not in state.positions:
+        if midi not in states[state_index].positions:
             continue
-        span = (start, end)
         previous = entries[index - 1][2] if index else None
-        if previous is not None and previous != midi and previous in state.positions:
-            line(now, span, SUNG, _edge_lines(state.positions, [(previous, midi)]), 1.2)
-            line(now, span, faded(NOW, 0x90), _ring(state.positions[previous], 7), 0.6)
-        line(now, span, NOW, _ring(state.positions[midi], 9), 0.8)
-        line(now, span, NOW, _dots(state.positions, [midi]), 3.0)
-        now.text(span, (SQUARE[2] - 12, SQUARE[1] + 15), 11, INK, note_name(midi), "\\b1", anchor=6)
+        # 자리를 찾는 동안에도 지금 음 표시가 노드를 따라가게 그래프 모습마다 나눠 그린다.
+        for state, following in zip(
+            states[state_index:], [*starts[state_index + 1 :], math.inf], strict=True
+        ):
+            if state.start >= end:
+                break
+            span = (max(start, state.start), min(end, following))
+            positions = state.positions
+            if previous is not None and previous != midi and previous in positions:
+                line(now, span, SUNG, _edge_lines(positions, [(previous, midi)]), 1.8)
+                line(now, span, faded(NOW, 0x90), _ring(positions[previous], 7), 1.0)
+            line(now, span, NOW, _ring(positions[midi], 9), 1.3)
+            line(now, span, NOW, _dots(positions, [midi]), 3.6)
+        span = (start, end)
+        now.text(span, (SQUARE[2] - 12, SQUARE[1] + 15), 13, INK, note_name(midi), "\\b1", anchor=6)
 
-    for index, state in enumerate(states):
-        following = states[index + 1].start if index + 1 < len(states) else math.inf
+    labels: list[tuple[float, str]] = []
+    for state in states:
+        label = f"NODES {len(state.positions)} · LINKS {len(state.edges)}"
+        if not labels or labels[-1][1] != label:
+            labels.append((state.start, label))
+    for (moment, label), following in zip(
+        labels, [*(m for m, _ in labels[1:]), math.inf], strict=True
+    ):
         for span_start, span_end in visible:
-            span = (max(state.start, span_start), min(following, span_end))
+            span = (max(moment, span_start), min(following, span_end))
             if span[1] > span[0]:
-                label = f"NODES {len(state.positions)} · LINKS {len(state.edges)}"
-                frame.text(span, (SQUARE[0] + 12, SQUARE[1] + 15), 9, faded(LABEL, 0x40), label)
+                frame.text(span, (SQUARE[0] + 12, SQUARE[1] + 15), 11, faded(LABEL, 0x30), label)
     return [*frame.lines, *shapes.lines, *now.lines]
 
 

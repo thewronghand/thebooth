@@ -29,6 +29,7 @@ WIDE_TOP, WIDE_RIGHT = 598.0, 1240.0
 WIDE_LEFT_ALONE = 40.0
 GAP = 16.0
 FADE_MS = 200
+MIN_PANEL_OPACITY = 85  # 밝고 복잡한 배경에서도 선과 글자가 읽히게 하는 바탕 최소 불투명도
 
 NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 INTERVALS = ("", "m2", "M2", "m3", "M3", "P4", "TT", "P5", "m6", "M6", "m7", "M7", "P8")
@@ -145,11 +146,12 @@ def tempo(notes: list[Note]) -> int | None:
 
 
 def panel(canvas: Canvas, span: Span, box: Box, opacity: int) -> None:
-    """칸의 바탕과 테두리."""
+    """칸의 바탕과 테두리. 바탕은 자막 박스 불투명도를 따르되 `MIN_PANEL_OPACITY`보다 옅지 않다."""
     left, top, right, bottom = box
     width, height = right - left, bottom - top
     fade = f"\\fad({FADE_MS},{FADE_MS})"
-    fill: Paints = {tone: (value, alpha(opacity)) for tone, value in PANEL.items()}
+    solid = alpha(max(opacity, MIN_PANEL_OPACITY))
+    fill: Paints = {tone: (value, solid) for tone, value in PANEL.items()}
     canvas.shape("VIZPANEL", span, (left, top), fill, rect(0, 0, width, height), fade)
     canvas.shape(
         "VIZPANEL",

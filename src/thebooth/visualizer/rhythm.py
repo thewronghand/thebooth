@@ -67,7 +67,7 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
                 vy - top,
                 lane_left + i * (lane_right - lane_left) / LANES - left,
                 judge + 6 - top,
-                0.8,
+                1.1,
             )
             for i in range(LANES + 1)
         ]
@@ -78,7 +78,7 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
                 height(k) - top,
                 vx + (lane_right - vx) * k - left,
                 height(k) - top,
-                0.8,
+                1.0,
             )
             for k in (0.25, 0.5, 0.75)
         ]
@@ -88,18 +88,18 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
             span,
             (lane_left - 20, judge - 0.5),
             faded(EDGE, 0x80),
-            rect(0, 0, lane_right - lane_left + 40, 1),
+            rect(0, 0, lane_right - lane_left + 40, 1.4),
             fade,
         )
-        rings = " ".join(ring(7, 0.9, lane_x(i, 1) - left, judge - top, 24) for i in range(LANES))
+        rings = " ".join(ring(7, 1.3, lane_x(i, 1) - left, judge - top, 24) for i in range(LANES))
         frame.shape("VIZPANEL", span, (left, top), faded(GRID, 0x99), rings, fade)
         for i, name in enumerate(NAMES):
             frame.text(
-                span, (lane_x(i, 1), judge + 14), 8, faded(LABEL, 0x70), name, fade, anchor=5
+                span, (lane_x(i, 1), judge + 15), 10, faded(LABEL, 0x58), name, fade, anchor=5
             )
-        frame.text(span, (left + 12, bottom - 12), 10, LABEL, "LEAD", fade)
+        frame.text(span, (left + 12, bottom - 12), 12, LABEL, "LEAD", fade)
         if bpm is not None:
-            frame.text(span, (right - 12, bottom - 12), 10, LABEL, f"{bpm} BPM", fade, anchor=6)
+            frame.text(span, (right - 12, bottom - 12), 12, LABEL, f"{bpm} BPM", fade, anchor=6)
 
     for note in notes:
         lane = note.midi % 12
@@ -137,12 +137,12 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
     for start, end, midi in held(notes):
         x = lane_x(midi % 12, 1)
         now.shape("VIZNOW", (start, end), (x, judge), faded(SUNG, 0xA0), circle(7, sides=24))
-        now.shape("VIZNOW", (start, end), (x, judge), NOW, ring(7, 1.3, sides=24))
+        now.shape("VIZNOW", (start, end), (x, judge), NOW, ring(7, 1.8, sides=24))
     return [*frame.lines, *falling.lines, *now.lines]
 
 
 def _tail(length: float) -> str:
     """판정선 쪽 끝이 원점인 꼬리."""
-    width = 4.0
+    width = 5.0
     tall = max(length, width)
     return rect(-width / 2, -tall, width, tall)

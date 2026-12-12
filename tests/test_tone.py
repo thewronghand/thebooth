@@ -148,8 +148,12 @@ def test_box_text_and_panel_change_together() -> None:
             assert _span(event)[0] + middle == pytest.approx(12, abs=0.01)
 
 
-@pytest.mark.parametrize(("opacity", "alpha"), [(10, "E6"), (60, "66"), (100, "00")])
-def test_panel_uses_the_box_opacity(opacity: int, alpha: str) -> None:
+@pytest.mark.parametrize(
+    ("opacity", "alpha"), [(10, "26"), (60, "26"), (85, "26"), (95, "0D"), (100, "00")]
+)
+def test_panel_is_at_least_85_percent_opaque_and_follows_a_more_opaque_box(
+    opacity: int, alpha: str
+) -> None:
     for shade, value in ((DARK, "180F0B"), (LIGHT, "F2ECE9")):
         ass = subtitles.generate(
             [],

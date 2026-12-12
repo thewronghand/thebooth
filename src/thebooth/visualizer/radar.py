@@ -69,23 +69,23 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
     fade = fade_tag()
     for span in visible:
         panel(frame, span, SQUARE, opacity)
-        rings = " ".join(ring(RADIUS * k, 0.8) for k in (1, 2 / 3, 1 / 3))
+        rings = " ".join(ring(RADIUS * k, 1.1) for k in (1, 2 / 3, 1 / 3))
         frame.shape("VIZPANEL", span, CENTER, faded(GRID, 0xD0), rings, fade)
         spokes = " ".join(
-            stroke(0, 0, math.cos(_angle(i)) * RADIUS, math.sin(_angle(i)) * RADIUS, 0.7)
+            stroke(0, 0, math.cos(_angle(i)) * RADIUS, math.sin(_angle(i)) * RADIUS, 1.0)
             for i in range(12)
         )
         frame.shape("VIZPANEL", span, CENTER, faded(GRID, 0xE0), spokes, fade)
         for i, name in enumerate(NAMES):
             at = (
-                cx + math.cos(_angle(i)) * (RADIUS + 11),
-                cy + math.sin(_angle(i)) * (RADIUS + 11),
+                cx + math.cos(_angle(i)) * (RADIUS + 13),
+                cy + math.sin(_angle(i)) * (RADIUS + 13),
             )
-            frame.text(span, at, 9, faded(LABEL, 0x60), name, fade, anchor=5)
+            frame.text(span, at, 11, faded(LABEL, 0x50), name, fade, anchor=5)
         cells = " ".join(rect(0, -i * METER_STEP, 9, 6) for i in range(METER_CELLS))
         frame.shape("VIZPANEL", span, (METER_X, METER_BOTTOM), faded(GRID, 0xD8), cells, fade)
         for index, label in enumerate(("NOTE", "FREQ", "STEP", "LINE", "PACE")):
-            frame.text(span, _readout(index), 9, faded(LABEL, 0x50), label, fade)
+            frame.text(span, _readout(index), 10.5, faded(LABEL, 0x40), label, fade)
     _meter(scene, now, visible)
 
     bpm = tempo(notes)
@@ -95,14 +95,14 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
         recent = [m for _, _, m in entries[max(0, index - RECENT + 1) : index + 1]]
         _links(now, span, [point(m) for m in recent])
         x, y = point(midi)
-        now.shape("VIZNOW", span, CENTER, NOW, stroke(0, 0, x, y, 1.4))
-        now.shape("VIZNOW", span, CENTER, NOW, circle(2, sides=12))
-        now.shape("VIZNOW", span, CENTER, NOW, ring(9, 1.2, x, y, 24))
+        now.shape("VIZNOW", span, CENTER, NOW, stroke(0, 0, x, y, 2.0))
+        now.shape("VIZNOW", span, CENTER, NOW, circle(2.6, sides=12))
+        now.shape("VIZNOW", span, CENTER, NOW, ring(9, 1.7, x, y, 24))
         at = (
-            cx + math.cos(_angle(midi)) * (RADIUS + 11),
-            cy + math.sin(_angle(midi)) * (RADIUS + 11),
+            cx + math.cos(_angle(midi)) * (RADIUS + 13),
+            cy + math.sin(_angle(midi)) * (RADIUS + 13),
         )
-        now.text(span, at, 9, INK, NAMES[midi % 12], "\\b1", anchor=5)
+        now.text(span, at, 11, INK, NAMES[midi % 12], "\\b1", anchor=5)
         previous = entries[index - 1][2] if index else None
         frequency = 440 * 2 ** ((midi - 69) / 12)
         values = (
@@ -114,7 +114,7 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
         )
         for row, (text, paint, tags) in enumerate(values):
             x0, y0 = _readout(row)
-            now.text(span, (x0 + 36, y0), 10.5, paint, text, tags)
+            now.text(span, (x0 + 38, y0), 12, paint, text, tags)
     return [*frame.lines, *now.lines]
 
 
@@ -136,8 +136,8 @@ def _links(canvas: Canvas, span: tuple[float, float], points: list[tuple[float, 
         groups[age].append(dot(*before))
     for age, group in enumerate(groups):
         if group:
-            canvas.strokes("VIZ", span, CENTER, faded(UPCOMING, AGES[age]), " ".join(group), 1.0)
-    canvas.strokes("VIZ", span, CENTER, SUNG, polyline(points[-2], points[-1]), 1.8)
+            canvas.strokes("VIZ", span, CENTER, faded(UPCOMING, AGES[age]), " ".join(group), 1.4)
+    canvas.strokes("VIZ", span, CENTER, SUNG, polyline(points[-2], points[-1]), 2.4)
 
 
 def _trend(recent: list[int]) -> str:

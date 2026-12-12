@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from thebooth.tone import Paints, Tone
 
-# 바탕의 투명도는 자막 박스와 같은 설정을 쓴다.
+# 바탕의 투명도는 자막 박스와 같은 설정을 쓰되 최소 불투명도가 있다(common.MIN_PANEL_OPACITY).
 PANEL: dict[Tone, str] = {"dark": "#0B0F18", "light": "#E9ECF2"}
 EDGE: Paints = {"dark": ("#8EA0C4", 0xB0), "light": ("#8791A6", 0x40)}
 GRID: Paints = {"dark": ("#B8C6E6", 0xE8), "light": ("#8791A6", 0xC8)}

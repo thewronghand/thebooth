@@ -23,7 +23,7 @@ LINE_RATIO = 0.42  # 재생선 위치(칸 폭 대비)
 WINDOW_SECONDS = 11.0  # 칸 폭에 보이는 시간
 BASELINE = 40.0  # 칸 위에서 파형 바닥선까지
 WAVE_HEIGHT = 22.0
-WAVE_STEP, WAVE_WIDTH = 6.0, 2.0
+WAVE_STEP, WAVE_WIDTH = 6.0, 2.8
 HEAT_TOP = 50.0
 ROWS, ROW_HEIGHT, ROW_GAP = 10, 3.6, 1.6
 CELL_STEP, CELL_WIDTH = 9.0, 7.0
@@ -58,15 +58,15 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
             span,
             (start_x, top + BASELINE),
             faded(GRID, 0xE0),
-            rect(0, 0, end_x - start_x, 0.8),
+            rect(0, 0, end_x - start_x, 1.1),
             fade,
         )
         dots = " ".join(rounded(6, 6, i * 11, 0) for i in range(3))
         frame.shape("VIZPANEL", span, (start_x, top + 9), faded(SUNG, 0x50), dots, fade)
-        dashes = " ".join(rect(i * 52, 0, width, 2) for i, width in enumerate((46, 38, 42)))
+        dashes = " ".join(rect(i * 52, 0, width, 2.6) for i, width in enumerate((46, 38, 42)))
         frame.shape("VIZPANEL", span, (end_x - 150, top + 11), faded(GRID, 0xD0), dashes, fade)
         now.shape(
-            "VIZNOW", span, (line - 0.8, top + 8), SUNG, rect(0, 0, 1.6, bottom - top - 16), fade
+            "VIZNOW", span, (line - 1.1, top + 8), SUNG, rect(0, 0, 2.2, bottom - top - 16), fade
         )
 
     low, high = note_range(notes)
