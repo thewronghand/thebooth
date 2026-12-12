@@ -99,7 +99,7 @@ export function VisualizerLayer({ api, songId, request, revision, audio, playing
         .then((result) => { if (!signal.aborted) setOutcome({ wanted, shown: result, failure: null }) })
         .catch((error: unknown) => { if (!signal.aborted) setOutcome({ wanted, shown: null, failure: failureText(error) }) })
     }, VISUALIZER_DELAY_MS, signal)
-    signal.addEventListener('abort', () => setMaking(null))
+    signal.addEventListener('abort', () => { setMaking(null); setOutcome((previous) => previous?.failure ? null : previous) })
   }, [api, songId, input, wanted])
 
   useAbortableEffect((signal) => {

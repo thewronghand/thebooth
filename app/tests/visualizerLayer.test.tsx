@@ -170,6 +170,22 @@ it('작업이 실패하면 작업이 남긴 이유를, 연결이 끊기면 그 �
   expect(statusText()).toBe('비주얼라이저 미리보기를 만들지 못했습니다.')
 })
 
+it('실패한 설정으로 돌아와 다시 만들면 옛 오류를 걷고 진행률을 알린다', async () => {
+  const { api, start } = fakeApi([], [{ status: 'running', progress: 0.3 }])
+  start.mockRejectedValueOnce(new NetworkError(new TypeError('fetch failed')))
+  start.mockImplementationOnce(() => new Promise<VisualizerPreview>(() => {}))
+  start.mockResolvedValueOnce({ key: 'k1', box, job_id: 'j1' })
+  const onMaking = vi.fn()
+  const state = mount(api, { onMaking })
+  await settle(VISUALIZER_DELAY_MS)
+  expect(statusText()).toBe('처리 엔진에 연결할 수 없습니다.')
+  state.request = { ...request, semitones: 2 }; harness!.rerender(); await settle(VISUALIZER_DELAY_MS)
+  state.request = request; harness!.rerender(); await settle(VISUALIZER_DELAY_MS)
+  expect(start).toHaveBeenCalledTimes(3)
+  expect(status()).toBeUndefined()
+  expect(onMaking).toHaveBeenLastCalledWith({ progress: 0.3, queued: false })
+})
+
 it('받은 영상을 재생하지 못하면 알린다', async () => {
   const { api } = fakeApi([{ key: 'k1', box, ready: true }])
   mount(api)

@@ -384,3 +384,63 @@ def test_parent_watch_keeps_running_when_stdin_cannot_be_replaced(
             os.fstat(copies[0])
     finally:
         os.close(source)
+
+
+def test_parent_watch_on_windows_keeps_watching_when_std_handle_cannot_be_set(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import ctypes
+    import types
+    from ctypes import wintypes
+
+    calls: list[tuple[int, int]] = []
+
+    class SetStdHandle:
+        argtypes: list[type] | None = None
+        restype: type | None = None
+
+        def __call__(self, which: int, handle: int) -> int:
+            calls.append((which, handle))
+            return 0
+
+    function = SetStdHandle()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(
+        sys.modules, "msvcrt", types.SimpleNamespace(get_osfhandle=lambda fd: 4100 + fd)
+    )
+    monkeypatch.setattr(
+        ctypes,
+        "WinDLL",
+        lambda *_args, **_kwargs: types.SimpleNamespace(SetStdHandle=function),
+        raising=False,
+    )
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 6, raising=False)
+    monkeypatch.setattr(ctypes, "WinError", lambda code: OSError(code, "핸들 오류"), raising=False)
+
+    class Input:
+        def fileno(self) -> int:
+            return 0
+
+    saved = os.dup(0)
+    monkeypatch.setattr(sys, "stdin", Input())
+    try:
+        watched = server._detach_stdin()
+        assert watched is not None
+        os.close(watched)
+    finally:
+        os.dup2(saved, 0)
+        os.close(saved)
+    assert function.argtypes == [wintypes.DWORD, wintypes.HANDLE]
+    assert function.restype is wintypes.BOOL
+    assert calls == [(0xFFFFFFF6, 4100)]
+    assert "표준 입력 핸들을 바꾸지 못함" in capsys.readouterr().err
+
+
+def test_parent_watch_closes_its_copy_of_stdin() -> None:
+    read, write = os.pipe()
+    os.close(write)
+    notified: list[bool] = []
+    server._watch_parent(read, lambda: notified.append(True))
+    assert notified == [True]
+    with pytest.raises(OSError):
+        os.fstat(read)

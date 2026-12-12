@@ -522,13 +522,12 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     const next = screenDraftNow.current
     const patch: ScreenSettingsPatch = screenPatch(screenNow.current, next)
     if (Object.keys(patch).length === 0 || screenRequest.current || titleRequest.current || busy) return
-    const touchesLayer = visualizerOn({ square: next.squareView ?? 'off', wide: next.wideView ?? 'off' }) && (LAYER_KEYS.some((key) => key in patch) || (next.boxTone === 'auto' && 'background' in patch))
+    const layerShown = hasNotes(song) && song.status.separation === 'ready' && monitorFits && visible
+    const touchesLayer = layerShown && visualizerOn({ square: next.squareView ?? 'off', wide: next.wideView ?? 'off' }) && (LAYER_KEYS.some((key) => key in patch) || (next.boxTone === 'auto' && 'background' in patch))
     screenRequest.current = true; setScreenPending(true); setApplying(true); setScreenError(null)
-    const previous = screenNow.current
-    setScreen(next)
     void trackWrite((async () => {
-      try { onSaved(await api.updateSong(song.id, { export_defaults: patch })); if (touchesLayer) { settleCount.current += 1; setSettling(settleCount.current) } return true }
-      catch (reason) { setScreen(previous); setScreenError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.')); return false }
+      try { onSaved(await api.updateSong(song.id, { export_defaults: patch })); setScreen(next); if (touchesLayer) { settleCount.current += 1; setSettling(settleCount.current) } return true }
+      catch (reason) { setScreenError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.')); return false }
       finally { screenRequest.current = false; setScreenPending(false); setApplying(false) }
     })())
   }
@@ -542,6 +541,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   async function changeBackground(remove: boolean): Promise<void> {
     if (screenRequest.current || titleRequest.current || busy) return
     screenRequest.current = true; setScreenPending(true); setScreenError(null)
+    const previous = screenNow.current
     let imageSaved = false
     try {
       const path = remove ? null : await bridge().openFile({ title: '배경 이미지 선택', filters: [{ name: '이미지', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] })
@@ -550,11 +550,11 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       imageSaved = true
       onSaved(changed); setBackgroundRevision((value) => value + 1)
       const persisted = initialMonitorSettings(changed)
-      setScreen(persisted); if (screenDraftNow.current.background === 'image' && !changed.background) editScreen({ background: persisted.background })
-      if (remove && screen.background !== 'image') return
+      if (screenDraftNow.current.background === 'image' && !changed.background) editScreen({ background: persisted.background })
+      if (remove && previous.background !== 'image') { setScreen(persisted); return }
       const background = remove ? (changed.source?.video ? 'source' : 'solid') : 'image'
-      const saved = await api.updateSong(song.id, { export_defaults: { background, box: screen.box } })
-      onSaved(saved); setScreen((current) => ({ ...current, background })); if (!remove || screenDraftNow.current.background === 'image') editScreen({ background })
+      const saved = await api.updateSong(song.id, { export_defaults: { background, box: previous.box } }).catch((reason: unknown) => { setScreen(persisted); throw reason })
+      onSaved(saved); setScreen(initialMonitorSettings(saved)); if (!remove || screenDraftNow.current.background === 'image') editScreen({ background })
     } catch (reason) { setScreenError(imageSaved ? `${remove ? '배경 이미지는 지웠지만' : '배경 이미지는 저장했지만'} 화면 설정을 저장하지 못했습니다. ${errorMessage(reason, '')}`.trim() : errorMessage(reason, remove ? '배경 이미지를 지우지 못했습니다.' : '배경 이미지를 선택하지 못했습니다.')) }
     finally { screenRequest.current = false; setScreenPending(false) }
   }

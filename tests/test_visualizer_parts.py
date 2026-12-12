@@ -2,11 +2,14 @@
 
 import multiprocessing
 import os
+import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 from collections.abc import Iterator, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from multiprocessing.context import SpawnProcess
 from pathlib import Path
@@ -331,3 +334,110 @@ def test_a_part_that_ends_before_starting_is_an_error(
         frames.encode(STATEFUL, tmp_path / "out.mov", tmp_path / "ffmpeg", "mov", end=13.0)
     assert time.monotonic() - began < frames.START_SECONDS
     assert not multiprocessing.active_children()
+
+
+def test_a_part_started_after_cleanup_began_is_stopped_by_the_starter(
+    split: None,
+    fresh_stall: threading.Event,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ffmpeg = _real_ffmpeg()
+    start = SpawnProcess.start
+    launched: list[SpawnProcess] = []
+
+    def late(process: SpawnProcess) -> None:
+        # 기다리는 쪽이 정리를 끝낸 뒤에야 띄우기가 돌아오고, 뜬 프로세스는 취소를 보지 않는다.
+        time.sleep(1.0)
+        process._target = time.sleep  # type: ignore[attr-defined]
+        process._args = (30,)  # type: ignore[attr-defined]
+        start(process)
+        launched.append(process)
+
+    monkeypatch.setattr(SpawnProcess, "start", late)
+    monkeypatch.setattr(frames, "START_SECONDS", 0.1)
+    monkeypatch.setattr(frames, "TERMINATE_TIMEOUT", 0.3)
+    try:
+        frames.encode(STATEFUL, tmp_path / "layer.mov", ffmpeg, "mov", end=13.0)
+        assert fresh_stall.is_set()
+        _join_starters()
+        assert len(launched) == 1
+        assert not launched[0].is_alive()
+    finally:
+        for process in launched:
+            process.kill()
+            process.join(5)
+    assert not multiprocessing.active_children()
+
+
+def test_waiting_for_ffmpeg_to_finish_notices_cancel() -> None:
+    command = [sys.executable, "-c", "import sys, time; sys.stdin.read(); time.sleep(20)"]
+    began = time.monotonic()
+    with pytest.raises(JobCancelled):
+        frames._pipe(command, iter(()), Recorder(cancel_after=2))
+    assert time.monotonic() - began < 5
+
+
+def _sleeping_child(path: Path) -> tuple[str, ...]:
+    """표준 입력을 읽지 않고 pid만 남기는 ffmpeg 자리. 구간 프로세스는 쓰기에서 막힌다."""
+    script = f"import os, time; open({str(path)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+    return (sys.executable, "-c", script)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="SIGTERM으로 끝내라고 하는 것은 POSIX만이다")
+def test_a_part_stopped_by_force_still_ends_its_ffmpeg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = tmp_path / "child.pid"
+    part = frames._Part(STATEFUL, STATEFUL.layer(), 0, 300, _sleeping_child(marker))
+    context = multiprocessing.get_context("spawn")
+    cancel = context.Event()
+    started = context.Array("b", 1)
+    done = context.Array("q", 1)
+    failures: multiprocessing.Queue[str] = context.Queue()
+    process = context.Process(
+        target=frames._render_part, args=(part, 0, cancel, started, done, failures), daemon=True
+    )
+    process.start()
+    child = None
+    try:
+        deadline = time.monotonic() + 30
+        while child is None and time.monotonic() < deadline:
+            text = marker.read_text() if marker.exists() else ""
+            child = int(text) if text else None
+            time.sleep(0.05)
+        assert child is not None
+        cancel.set()
+        monkeypatch.setattr(frames, "TERMINATE_TIMEOUT", 1)
+        frames._stop([process])
+        assert not process.is_alive()
+        with pytest.raises(ProcessLookupError):
+            os.kill(child, 0)
+    finally:
+        if process.is_alive():
+            process.kill()
+        if child is not None:
+            with suppress(ProcessLookupError):
+                os.kill(child, signal.SIGKILL)
+        failures.close()
+
+
+def test_stop_ends_processes_that_ignore_terminate_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context = multiprocessing.get_context("spawn")
+    processes = [context.Process(target=_ignore_terminate_and_sleep, daemon=True) for _ in range(3)]
+    for process in processes:
+        process.start()
+    time.sleep(1.5)
+    monkeypatch.setattr(frames, "TERMINATE_TIMEOUT", 0.5)
+    began = time.monotonic()
+    frames._stop(processes)
+    assert not any(process.is_alive() for process in processes)
+    assert time.monotonic() - began < 0.5 * 3 + 1
+
+
+def _ignore_terminate_and_sleep() -> None:
+    if os.name != "nt":
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    time.sleep(30)
