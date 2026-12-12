@@ -62,7 +62,11 @@ def test_source_render_command_scopes_input_and_metadata(
     commands: list[list[str]] = []
 
     def fake_run(
-        command: list[str], _work: str, _reporter: Progress, _duration: float | None
+        command: list[str],
+        _work: str,
+        _reporter: Progress,
+        _duration: float | None,
+        _live: object = None,
     ) -> None:
         commands.append(command)
         Path(command[-1]).write_bytes(b"synthetic")

@@ -49,6 +49,7 @@ from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
 from thebooth.progress import Progress
 from thebooth.tone import ToneChoice
 from thebooth.visualizer.common import SquareView, WideView
+from thebooth.visualizer.live import FrameRequests, Rejected
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner
@@ -238,6 +239,11 @@ class VisualizerPreviewRequest(BaseModel):
     semitones: int = Field(default=0, ge=-12, le=12)
 
 
+class VisualizerFailure(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field(max_length=500)
+
+
 class KeyPreviewRequest(library.StrictModel):
     semitones: int = Field(ge=-12, le=12)
     gender: Literal["m2f", "f2m"] | None = None
@@ -379,6 +385,8 @@ def create_app(
     taste.sweep_temp(song_library.root)
     library.sweep_source_temp(song_library.root, playback.TEMP_SWEEP_AGE_SECONDS)
     queue = JobQueue()
+    # 앱 화면이 그려 보낼 비주얼라이저 레이어 요청(내보내기 작업이 연다).
+    frame_requests = FrameRequests()
     song_jobs: dict[str, str] = {}
     # 맛보기 작업은 곡의 편집 작업(song_jobs)과 따로 둔다 — 타이밍·화면 설정 저장을 막지 않는다.
     taste_jobs: dict[str, dict[str, str]] = {}
@@ -1439,6 +1447,7 @@ def create_app(
                         progress=progress,
                         video_renderer=video_renderer,
                         guide_revision=guide_revision,
+                        live_frames=frame_requests,
                     )
                 except (write_access.WriteBlocked, write_access.WriteFailed) as exc:
                     # 내보내기 폴더 쓰기 지점(library의 guard)에서 난 실패만 기록한다.
@@ -1557,6 +1566,37 @@ def create_app(
                 return {"deleted_path": str(deleted)}
             except (ValueError, OSError) as exc:
                 return _error(str(exc), 400)
+
+    @app.get("/visualizer/requests")
+    async def visualizer_requests(after: int = -1) -> dict[str, Any]:
+        return await asyncio.to_thread(frame_requests.wait, after)
+
+    @app.get("/visualizer/requests/{request_id}")
+    def visualizer_request(request_id: str) -> Any:
+        request = frame_requests.get(request_id)
+        if request is None:
+            return _error("끝났거나 없는 요청입니다.", 409)
+        return request.spec
+
+    @app.post("/visualizer/requests/{request_id}/frames")
+    async def visualizer_frames(request_id: str, seq: int, request: Request) -> Any:
+        frames = frame_requests.get(request_id)
+        if frames is None:
+            return _error("끝났거나 없는 요청입니다.", 409)
+        body = await request.body()
+        try:
+            await asyncio.to_thread(frames.write, seq, body)
+        except Rejected as exc:
+            return _error(str(exc), exc.status)
+        return {"ok": True}
+
+    @app.post("/visualizer/requests/{request_id}/fail")
+    def visualizer_failed(request_id: str, body: VisualizerFailure) -> Any:
+        frames = frame_requests.get(request_id)
+        if frames is None:
+            return _error("끝났거나 없는 요청입니다.", 409)
+        frames.fail(body.message)
+        return {"ok": True}
 
     @app.get("/jobs")
     def list_jobs() -> list[dict[str, Any]]:

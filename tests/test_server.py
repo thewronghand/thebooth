@@ -410,9 +410,9 @@ def create(token, **kwargs):
                            songs_root=root / 'songs', separator_factory=FakeSeparator().factory,
                            pitch_factory=FakePitch().factory, aligner_factory=FakeAligner().factory,
                            **kwargs)
-def run(command, work, reporter, duration):
+def run(command, work, reporter, duration, live=None):
     original_run([sys.executable, '-u', sys.argv[1], command[-1], sys.argv[2], sys.argv[3]],
-                 work, reporter, duration)
+                 work, reporter, duration, live)
 server.create_app = create
 video._run_ffmpeg = run
 tools.ffmpeg_path = lambda _root: Path(sys.executable)

@@ -1,0 +1,221 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { VisualizerFrameSpec, VisualizerRequests } from '@/lib/api'
+import { ApiError } from '@/lib/api'
+import { FONT_FAILED, IN_FLIGHT, drawBatch, frameLook, framePainters, runExport, sendFrames, type FrameCanvas, type SendBatch } from '@/features/editor/live/exportFrames'
+import { CRASHED, watchVisualizerExports, type RunningExport } from '@/features/editor/live/visualizerExports'
+
+const spec: VisualizerFrameSpec = {
+  id: 'r1',
+  notes: [[0.1, 0.5, 60], [0.6, 1.2, 64]],
+  levels: [0.2, 0.4],
+  level_rate: 20,
+  shade: [],
+  boxes: { square: [40, 448, 300, 708], wide: [316, 598, 1240, 708] },
+  square_view: 'radar',
+  wide_view: 'off',
+  opacity: 60,
+  factor: 1.5,
+  layer: { box: [40, 448, 300, 708], width: 3, height: 2 },
+  frames: 20,
+  fps: 30,
+  batch: 8
+}
+
+type Call = readonly [string, ...unknown[]]
+
+function fakeCanvas(): { canvas: FrameCanvas; calls: Call[] } {
+  const calls: Call[] = []
+  let frame = 0
+  const state: Record<string, unknown> = { font: '10px sans-serif' }
+  const record = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]) }
+  const methods = ['save', 'restore', 'beginPath', 'rect', 'clip', 'fillRect', 'strokeRect', 'clearRect', 'moveTo', 'lineTo', 'arc', 'stroke', 'fill', 'fillText', 'strokeText', 'setTransform', 'translate', 'scale', 'drawImage']
+  const target: Record<string, unknown> = Object.fromEntries(methods.map((name) => [name, record(name)]))
+  target.measureText = (body: string) => ({ width: body.length * 7, fontBoundingBoxAscent: 9, fontBoundingBoxDescent: 3 })
+  target.getImageData = (...args: unknown[]) => {
+    calls.push(['getImageData', ...args])
+    frame += 1
+    return { data: new Uint8ClampedArray(3 * 2 * 4).fill(frame) }
+  }
+  const context = new Proxy(target, {
+    get: (object, key: string) => key in object ? object[key] : state[key],
+    set: (_, key: string, value: unknown) => { state[key] = value; return true }
+  })
+  return { canvas: { context: context as unknown as FrameCanvas['context'], layer: () => null }, calls }
+}
+
+function deferred(): { promise: Promise<void>; resolve: () => void; reject: (error: unknown) => void } {
+  let resolve: () => void = () => {}
+  let reject: (error: unknown) => void = () => {}
+  const promise = new Promise<void>((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
+}
+
+describe('내보내기용 비주얼라이저 프레임', () => {
+  it('묶음마다 레이어 상자 기준 변환으로 프레임을 그리고 순서대로 이어 붙인다', () => {
+    const { canvas, calls } = fakeCanvas()
+    const body = drawBatch(spec, canvas, framePainters(spec), frameLook(spec), 2)
+    expect(body).toHaveLength(4 * 3 * 2 * 4)
+    expect([body[0], body[24], body[48], body[72]]).toEqual([1, 2, 3, 4])
+    const transforms = calls.filter((call) => call[0] === 'setTransform')
+    expect(transforms[0]).toEqual(['setTransform', 1, 0, 0, 1, 0, 0])
+    expect(transforms[1]).toEqual(['setTransform', 1.5, 0, 0, 1.5, -60, -672])
+    expect(calls.filter((call) => call[0] === 'getImageData')[0]).toEqual(['getImageData', 0, 0, 3, 2])
+    expect(calls.filter((call) => call[0] === 'clearRect')[0]).toEqual(['clearRect', 0, 0, 3, 2])
+  })
+
+  it('묶음 안 프레임은 전체 순번/fps 시각으로 그린다', () => {
+    const { canvas } = fakeCanvas()
+    const moments: number[] = []
+    const painter = { box: [40, 448, 300, 708] as const, spans: [[0, 100]] as const, paint: (_context: unknown, _look: unknown, moment: number) => { moments.push(moment) } }
+    drawBatch(spec, canvas, [painter], frameLook(spec), 2)
+    expect(moments).toEqual([16 / 30, 17 / 30, 18 / 30, 19 / 30])
+  })
+
+  it('레이더가 아니거나 음표가 없으면 빈 프레임이고, 색 전환이 없으면 어두운 색으로 본다', () => {
+    expect(framePainters({ ...spec, square_view: 'off' })).toEqual([])
+    expect(framePainters({ ...spec, notes: [] })).toEqual([])
+    expect(framePainters(spec)).toHaveLength(1)
+    expect(frameLook(spec)).toEqual({ shade: [[0, 'dark']], opacity: 60 })
+  })
+
+  it('보내는 중인 묶음은 3개까지만 두고 모든 묶음을 순번과 함께 보낸다', async () => {
+    const { canvas } = fakeCanvas()
+    const pending: { seq: number; done: () => void }[] = []
+    let most = 0
+    const send = vi.fn<SendBatch>((seq) => {
+      const wait = deferred()
+      pending.push({ seq, done: wait.resolve })
+      most = Math.max(most, pending.length)
+      return wait.promise.then(() => { pending.splice(pending.findIndex((item) => item.seq === seq), 1) })
+    })
+    const run = sendFrames({ ...spec, frames: 50 }, canvas, send, new AbortController().signal)
+    for (let round = 0; round < 20 && send.mock.calls.length < 7; round += 1) {
+      await Promise.resolve()
+      if (pending.length >= IN_FLIGHT) pending[0].done()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    while (pending.length > 0) { pending[0].done(); await new Promise((resolve) => setTimeout(resolve, 0)) }
+    await run
+    expect(most).toBe(IN_FLIGHT)
+    expect(send.mock.calls.map(([seq]) => seq)).toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(send.mock.calls[6][1].length).toBe(2 * 3 * 2 * 4)
+  })
+
+  it('한 묶음이라도 거절되면 더 그리지 않고 그 오류로 끝난다', async () => {
+    const { canvas } = fakeCanvas()
+    const refused = new ApiError(409, '내보내기가 끝났거나 취소되었습니다.')
+    const send = vi.fn<SendBatch>((seq) => seq === 1 ? Promise.reject(refused) : Promise.resolve())
+    await expect(sendFrames({ ...spec, frames: 200 }, canvas, send, new AbortController().signal)).rejects.toBe(refused)
+    expect(send.mock.calls.length).toBeLessThanOrEqual(IN_FLIGHT + 1)
+  })
+})
+
+describe('그리기 작업 하나', () => {
+  function run(overrides: { fonts?: () => Promise<void>; post?: () => Promise<{ ok: true }>; spec?: () => Promise<VisualizerFrameSpec> } = {}) {
+    const api = {
+      getVisualizerRequest: vi.fn(overrides.spec ?? (() => Promise.resolve(spec))),
+      postVisualizerFrames: vi.fn(overrides.post ?? (() => Promise.resolve({ ok: true as const }))),
+      failVisualizerRequest: vi.fn(() => Promise.resolve({ ok: true as const }))
+    }
+    const order: string[] = []
+    const loadFonts = vi.fn(async () => { order.push('fonts'); await (overrides.fonts ?? (() => Promise.resolve()))() })
+    const canvas = vi.fn(() => { order.push('canvas'); return fakeCanvas().canvas })
+    return { api, order, done: runExport('r1', { api, loadFonts, canvas }) }
+  }
+
+  it('글꼴을 먼저 불러온 뒤 모든 묶음을 보낸다', async () => {
+    const { api, order, done } = run()
+    await done
+    expect(order).toEqual(['fonts', 'canvas'])
+    expect(api.postVisualizerFrames.mock.calls.map((call) => (call as unknown[])[1])).toEqual([0, 1, 2])
+    expect(api.failVisualizerRequest).not.toHaveBeenCalled()
+  })
+
+  it('글꼴을 못 불러오면 그리지 않고 내보내기 실패를 알린다', async () => {
+    const { api, done } = run({ fonts: () => Promise.reject(new Error('network')) })
+    await done
+    expect(api.postVisualizerFrames).not.toHaveBeenCalled()
+    expect(api.failVisualizerRequest).toHaveBeenCalledWith('r1', FONT_FAILED)
+  })
+
+  it('내보내기가 끝났거나 취소되어 거절(409)되면 실패를 알리지 않고 멈춘다', async () => {
+    const { api, done } = run({ post: () => Promise.reject(new ApiError(409, '내보내기가 끝났거나 취소되었습니다.')) })
+    await done
+    expect(api.failVisualizerRequest).not.toHaveBeenCalled()
+  })
+
+  it('그 밖의 오류는 메시지와 함께 실패를 알린다', async () => {
+    const { api, done } = run({ post: () => Promise.reject(new ApiError(400, '묶음 크기가 맞지 않습니다.')) })
+    await done
+    expect(api.failVisualizerRequest).toHaveBeenCalledWith('r1', '묶음 크기가 맞지 않습니다.')
+  })
+})
+
+function waiter(answers: VisualizerRequests[]) {
+  const queue = [...answers]
+  const calls: number[] = []
+  const api = {
+    waitVisualizerRequests: vi.fn((after: number, signal?: AbortSignal) => {
+      calls.push(after)
+      const next = queue.shift()
+      if (next) return Promise.resolve(next)
+      return new Promise<VisualizerRequests>((_, reject) => { signal?.addEventListener('abort', () => reject(new Error('aborted'))) })
+    }),
+    failVisualizerRequest: vi.fn(() => Promise.resolve({ ok: true as const }))
+  }
+  return { api, calls }
+}
+
+function job(): RunningExport & { finish: (ending: 'finished' | 'crashed') => void } {
+  let finish: (ending: 'finished' | 'crashed') => void = () => {}
+  const done = new Promise<'finished' | 'crashed'>((resolve) => { finish = resolve })
+  return { done, stop: vi.fn(), finish }
+}
+
+async function settle(): Promise<void> {
+  for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+describe('앱 수준 비주얼라이저 내보내기 관리', () => {
+  it('새 요청마다 그리기 작업을 한 번만 띄우고, 목록에서 사라지면 멈춘다', async () => {
+    const one = job()
+    const { api, calls } = waiter([
+      { version: 1, requests: [{ id: 'a', frames: 10, next: 0 }] },
+      { version: 2, requests: [{ id: 'a', frames: 10, next: 8 }] },
+      { version: 3, requests: [] }
+    ])
+    const spawn = vi.fn(() => one)
+    const controller = new AbortController()
+    void watchVisualizerExports(api, spawn, controller.signal)
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn).toHaveBeenCalledWith('a')
+    expect(one.stop).toHaveBeenCalledTimes(1)
+    expect(calls).toEqual([-1, 1, 2, 3])
+    controller.abort()
+  })
+
+  it('그리기 작업이 죽으면 내보내기에 실패를 알리고, 정상으로 끝나면 알리지 않는다', async () => {
+    const crashed = job(); const finished = job()
+    const { api } = waiter([{ version: 1, requests: [{ id: 'a', frames: 10, next: 0 }, { id: 'b', frames: 10, next: 0 }] }])
+    const controller = new AbortController()
+    void watchVisualizerExports(api, (id) => id === 'a' ? crashed : finished, controller.signal)
+    await settle()
+    crashed.finish('crashed'); finished.finish('finished')
+    await settle()
+    expect(api.failVisualizerRequest).toHaveBeenCalledTimes(1)
+    expect(api.failVisualizerRequest).toHaveBeenCalledWith('a', CRASHED)
+    controller.abort()
+  })
+
+  it('관리를 끝내면(앱 세션 종료) 돌던 그리기 작업을 모두 멈춘다', async () => {
+    const running = job()
+    const { api } = waiter([{ version: 1, requests: [{ id: 'a', frames: 10, next: 0 }] }])
+    const controller = new AbortController()
+    const watching = watchVisualizerExports(api, () => running, controller.signal)
+    await settle()
+    controller.abort()
+    await watching
+    expect(running.stop).toHaveBeenCalledTimes(1)
+  })
+})

@@ -27,6 +27,7 @@ import { useRuntime } from '@/lib/runtimeContext'
 import { NOT_BOOTH_FILE_MESSAGE } from '@shared/ipc'
 import { bridge } from '@/lib/bridge'
 import { interval } from '@/lib/scheduler'
+import { useVisualizerExports } from '@/features/editor/live/useVisualizerExports'
 
 export function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
   const sidecar = useSidecar()
@@ -163,6 +164,7 @@ export default function App() {
   const [apiFor] = useState(createApiCache)
   const api = baseUrl && token ? apiFor(baseUrl, token) : null
   const apiRef = useRef<Api | null>(api)
+  useVisualizerExports(api, baseUrl, token)
   const sessionKey = baseUrl && token ? JSON.stringify([baseUrl, token]) : 'not-ready'
   const [editorNonce, setEditorNonce] = useState(0)
   const queuedSourceRef = useRef<string | null>(null)

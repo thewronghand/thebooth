@@ -923,7 +923,13 @@ def test_video_command_has_no_ass_without_lyrics(
     source.write_bytes(b"video")
     calls: list[list[str]] = []
 
-    def run(command: list[str], _work: str, _reporter: object, _duration: float | None) -> None:
+    def run(
+        command: list[str],
+        _work: str,
+        _reporter: object,
+        _duration: float | None,
+        _live: object = None,
+    ) -> None:
         calls.append(command)
         Path(command[-1]).write_bytes(b"video")
 

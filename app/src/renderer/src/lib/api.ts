@@ -58,6 +58,23 @@ export interface VisualizerPreviewRequest { resolution: ExportSettings['resoluti
 export type LayerBox = [number, number, number, number]
 export interface VisualizerSceneQuery { square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground }
 export interface VisualizerScene { notes: VocalNote[]; levels: number[]; level_rate: number; shade: [number, 'dark' | 'light'][]; boxes: { square: LayerBox; wide: LayerBox } }
+export interface VisualizerRequests { version: number; requests: { id: string; frames: number; next: number }[] }
+export interface VisualizerFrameSpec {
+  id: string
+  notes: VocalNote[]
+  levels: number[]
+  level_rate: number
+  shade: [number, 'dark' | 'light'][]
+  boxes: { square: LayerBox; wide: LayerBox }
+  square_view: SquareView
+  wide_view: WideView
+  opacity: number
+  factor: number
+  layer: { box: LayerBox; width: number; height: number }
+  frames: number
+  fps: number
+  batch: number
+}
 export type VisualizerPreview = { key: null } | { key: string; box: LayerBox; ready: true } | { key: string; box: LayerBox; job_id: string }
 export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
@@ -232,6 +249,14 @@ export function createApi({ baseUrl, token }: ApiOptions) {
       if (query.background) params.set('background', query.background)
       return request<VisualizerScene>(`/songs/${encodeURIComponent(id)}/visualizer?${params.toString()}`, { signal })
     },
+    waitVisualizerRequests: (after: number, signal?: AbortSignal) => request<VisualizerRequests>(`/visualizer/requests?after=${after}`, { signal }),
+    getVisualizerRequest: (id: string) => request<VisualizerFrameSpec>(`/visualizer/requests/${encodeURIComponent(id)}`),
+    postVisualizerFrames: (id: string, seq: number, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal) => request<{ ok: true }>(`/visualizer/requests/${encodeURIComponent(id)}/frames?seq=${seq}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body, signal
+    }),
+    failVisualizerRequest: (id: string, message: string) => request<{ ok: true }>(`/visualizer/requests/${encodeURIComponent(id)}/fail`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: message.slice(0, 500) })
+    }),
     visualizerPreviewUrl: (id: string, key: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/visualizer/${encodeURIComponent(key)}`),
     previewVideoUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/video`),
     previewBackgroundUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/background`),
