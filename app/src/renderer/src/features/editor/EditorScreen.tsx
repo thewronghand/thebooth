@@ -139,7 +139,7 @@ function unsavedPhrase(items: readonly (UnsavedItem | false)[]): string {
 }
 export function ScreenApplying({ making, saving }: { making: VisualizerMaking | null; saving: boolean }) {
   const label = saving || !making ? '화면 설정을 적용하는 중입니다.' : makingLabel(making)
-  return <div className="absolute -right-4 -top-4 bottom-0 left-0 z-30 bg-white/70 backdrop-blur-sm">
+  return <div className="absolute -inset-y-4 -right-4 left-0 z-30 bg-white/70 backdrop-blur-sm">
     <div role="status" className="sticky top-24 flex flex-col items-center gap-3 px-6 py-8 text-center text-sm text-slate-700">
       <Spinner />
       <span>{label}</span>
@@ -554,7 +554,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       if (remove && screen.background !== 'image') return
       const background = remove ? (changed.source?.video ? 'source' : 'solid') : 'image'
       const saved = await api.updateSong(song.id, { export_defaults: { background, box: screen.box } })
-      onSaved(saved); setScreen((current) => ({ ...current, background })); editScreen({ background })
+      onSaved(saved); setScreen((current) => ({ ...current, background })); if (!remove || screenDraftNow.current.background === 'image') editScreen({ background })
     } catch (reason) { setScreenError(imageSaved ? `${remove ? '배경 이미지는 지웠지만' : '배경 이미지는 저장했지만'} 화면 설정을 저장하지 못했습니다. ${errorMessage(reason, '')}`.trim() : errorMessage(reason, remove ? '배경 이미지를 지우지 못했습니다.' : '배경 이미지를 선택하지 못했습니다.')) }
     finally { screenRequest.current = false; setScreenPending(false) }
   }
