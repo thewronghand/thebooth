@@ -23,7 +23,7 @@ interface Props {
 
 export function VisualizerPicker({ label, square, wide, disabled, onSquare, onWide }: Props) {
   const name = useId()
-  return <fieldset aria-label={label} className="min-w-0 space-y-2">
+  return <fieldset className="min-w-0 space-y-2">
     <legend className="mb-2 font-medium">{label}</legend>
     <fieldset className="min-w-0">
       <legend className="mb-1 text-xs text-slate-500">네모 칸</legend>

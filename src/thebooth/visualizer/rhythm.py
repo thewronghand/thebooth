@@ -111,6 +111,8 @@ def events(scene: Scene, resolution: Resolution, shade: Shade, opacity: int) -> 
             t1, t2 = appear + k1 * AHEAD_SECONDS, appear + k2 * AHEAD_SECONDS
             if t2 <= 0:
                 continue
+            if t1 < 0:
+                k1, t1 = -appear / AHEAD_SECONDS, 0.0
             d1, d2 = k1**EASE, k2**EASE
             s1, s2 = ((0.3 + 0.7 * d) * 100 for d in (d1, d2))
             source = falling.point(lane_x(lane, d1), height(d1))

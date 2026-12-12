@@ -330,6 +330,32 @@ def test_trail_snakes_down_the_square_and_starts_over_when_full() -> None:
     assert rows[-1] - rows[0] > (SQUARE[3] - SQUARE[1]) * 0.5
 
 
+def test_trail_keeps_the_note_length_when_it_turns_at_the_edge() -> None:
+    notes = [Note(i * 2.0, i * 2.0 + 1.9, 60) for i in range(20)]
+    pages, _ = trail._pages(notes)
+    flat = [
+        (start, abs(x2 - x1))
+        for start, _, (x1, y1, x2, y2) in pages[0].segments
+        if y1 == y2 and x1 != x2
+    ]
+    drawn: dict[float, float] = {}
+    for note in notes:
+        drawn[note.start] = sum(width for start, width in flat if note.start <= start < note.end)
+    length = 1.9 * trail.STEP_PER_SECOND
+    assert all(length - 0.01 <= w <= length + trail.MIN_STEP for w in drawn.values()), drawn
+
+
+def test_rhythm_notes_near_the_start_grow_over_the_part_still_shown() -> None:
+    ass = _ass(Scene([Note(1.0, 1.5, 64)], None, "rhythm"))
+    falling = [event for event in _events(ass, "VIZ") if r"\move" in event]
+    assert min(_span(event)[0] for event in falling) == 0
+    for event in falling:
+        start, end = _span(event)
+        grow = re.search(r"\\t\(0,(\d+),", event)
+        assert grow is not None
+        assert int(grow[1]) == pytest.approx((end - start) * 1000, abs=10)
+
+
 def test_rhythm_notes_land_on_the_judge_line_when_sung() -> None:
     notes = [Note(3, 3.5, 64)]
     ass = _ass(Scene(notes, None, "rhythm"))

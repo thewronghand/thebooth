@@ -90,8 +90,8 @@ def _pages(notes: list[Note]) -> tuple[list[_Page], list[Walk]]:
             base += ROW_GAP
             turn = note.start + duration
             page.segments.append((turn, 0.0, (edge, y, edge, height(note.midi))))
-            x, y, direction = edge, height(note.midi), -direction
             rest = max(MIN_STEP, length - abs(edge - x))
+            x, y, direction = edge, height(note.midi), -direction
             following = x + direction * min(rest, right - left)
             page.segments.append((turn, max(note.end - turn, 0.0), (x, y, following, y)))
         else:
