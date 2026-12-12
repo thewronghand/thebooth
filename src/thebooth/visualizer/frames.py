@@ -17,6 +17,7 @@ import math
 import multiprocessing
 import os
 import queue
+import signal
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,7 @@ from multiprocessing.context import SpawnProcess
 from multiprocessing.sharedctypes import SynchronizedArray
 from multiprocessing.synchronize import Event
 from pathlib import Path
+from types import FrameType
 from typing import Literal, Protocol
 
 import numpy as np
@@ -388,7 +390,12 @@ def _render_part(
     done: SynchronizedArray[int],
     failures: multiprocessing.Queue[str],
 ) -> None:
-    """구간 프로세스의 본체. 실패하면 이유를 `failures`에 넣고 종료 코드 1로 끝난다."""
+    """구간 프로세스의 본체. 실패하면 이유를 `failures`에 넣고 종료 코드 1로 끝난다.
+
+    강제 종료(SIGTERM)도 취소로 받아, 띄운 ffmpeg를 정리하고 끝난다.
+    """
+    if os.name != "nt":
+        signal.signal(signal.SIGTERM, _cancel_on_terminate)
     started[index] = 1
     progress = _PartProgress(cancel, done, index)
     try:
@@ -401,6 +408,10 @@ def _render_part(
         reason = str(exc) if isinstance(exc, ValueError) else f"{type(exc).__name__}: {exc}"
         failures.put(reason)
         raise SystemExit(1) from exc
+
+
+def _cancel_on_terminate(signum: int, frame: FrameType | None) -> None:
+    raise JobCancelled()
 
 
 def _render_parts(parts: list[_Part], reporter: Progress) -> None:
@@ -420,9 +431,10 @@ def _render_parts(parts: list[_Part], reporter: Progress) -> None:
     ]
     errors: list[BaseException] = []
     abort = threading.Event()
+    handover = _Handover()
     starter = threading.Thread(
         target=_start,
-        args=(processes, abort, errors),
+        args=(processes, abort, handover, errors),
         name="thebooth-visualizer-start",
         daemon=True,
     )
@@ -434,25 +446,51 @@ def _render_parts(parts: list[_Part], reporter: Progress) -> None:
         abort.set()
         cancel.set()
         starter.join(TERMINATE_TIMEOUT)
-        _stop(processes)
+        _stop(handover.take(processes))
         failures.close()
         if starter.is_alive():
             # start()가 돌아오지 않았다: 이 프로세스에서는 나눠 그리기가 막혀 있다.
             _STALLED.set()
 
 
+class _Handover:
+    """띄우는 쪽과 정리하는 쪽의 경계. 정리할 몫을 정한 뒤에 뜬 프로세스는 띄운 쪽이 정리한다."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.taken: list[SpawnProcess] | None = None
+
+    def take(self, processes: list[SpawnProcess]) -> list[SpawnProcess]:
+        """지금까지 뜬 프로세스를 정리할 몫으로 가져간다."""
+        with self.lock:
+            self.taken = [process for process in processes if process.pid is not None]
+            return self.taken
+
+    def missed(self, process: SpawnProcess) -> bool:
+        """정리하는 쪽이 이미 몫을 가져갔는데 거기에 빠진 프로세스인가."""
+        with self.lock:
+            return self.taken is not None and process not in self.taken
+
+
 def _start(
-    processes: list[SpawnProcess], abort: threading.Event, errors: list[BaseException]
+    processes: list[SpawnProcess],
+    abort: threading.Event,
+    handover: _Handover,
+    errors: list[BaseException],
 ) -> None:
     """프로세스를 차례로 띄운다. 띄우기가 막혀도 그리기를 기다리는 쪽이 멈추지 않게 따로 돈다.
 
-    `abort`가 서면 남은 프로세스는 띄우지 않는다.
+    `abort`가 서면 남은 프로세스는 띄우지 않는다. 정리하는 쪽이 기다리다 먼저 정리를 시작한 뒤에야
+    뜬 프로세스는 여기서 정리한다.
     """
     try:
         for process in processes:
             if abort.is_set():
                 return
             process.start()
+            if handover.missed(process):
+                _stop([process])
+                return
     except BaseException as exc:
         errors.append(exc)
 
@@ -517,15 +555,23 @@ def _watch(
 
 
 def _stop(processes: list[SpawnProcess]) -> None:
-    """구간 프로세스가 스스로 끝나기를 잠시 기다린 뒤, 남은 것은 강제로 끝낸다."""
-    started = [process for process in processes if process.pid is not None]
+    """구간 프로세스가 스스로 끝나기를 잠시 기다린 뒤, 남은 것은 모두 함께 끝내라고 하고(SIGTERM),
+    그래도 남으면 죽인다."""
+    alive = _join_all([process for process in processes if process.pid is not None])
+    for process in alive:
+        process.terminate()
+    alive = _join_all(alive)
+    for process in alive:
+        process.kill()
+    _join_all(alive)
+
+
+def _join_all(processes: list[SpawnProcess]) -> list[SpawnProcess]:
+    """`TERMINATE_TIMEOUT` 동안 함께 기다리고, 그때까지 끝나지 않은 프로세스를 돌려준다."""
     deadline = time.monotonic() + TERMINATE_TIMEOUT
-    for process in started:
+    for process in processes:
         process.join(max(0.0, deadline - time.monotonic()))
-    for process in started:
-        if process.is_alive():
-            process.terminate()
-            process.join(TERMINATE_TIMEOUT)
+    return [process for process in processes if process.is_alive()]
 
 
 def _codec_options(codec: Codec) -> list[str]:
@@ -554,6 +600,7 @@ def _codec_options(codec: Codec) -> list[str]:
 
 
 def _pipe(command: list[str], stream: Iterator[bytes], reporter: Progress) -> None:
+    reporter.check_cancelled()
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(
             command,
@@ -571,7 +618,7 @@ def _pipe(command: list[str], stream: Iterator[bytes], reporter: Progress) -> No
         assert process.stdin is not None
         try:
             _feed(process, stream)
-            code = process.wait()
+            code = _finish(process, reporter)
             reporter.check_cancelled()
             if code != 0:
                 errors.seek(0)
@@ -583,6 +630,17 @@ def _pipe(command: list[str], stream: Iterator[bytes], reporter: Progress) -> No
                 process.wait(timeout=TERMINATE_TIMEOUT)
             with suppress(OSError):
                 process.stdin.close()
+
+
+def _finish(process: subprocess.Popen[bytes], reporter: Progress) -> int:
+    """ffmpeg가 끝나기를 기다린다. 기다리는 사이 취소되면 `JobCancelled`.
+
+    ffmpeg는 부른 쪽(`_pipe`)이 끝낸다.
+    """
+    while True:
+        reporter.check_cancelled()
+        with suppress(subprocess.TimeoutExpired):
+            return process.wait(timeout=POLL_SECONDS)
 
 
 def _feed(process: subprocess.Popen[bytes], stream: Iterator[bytes]) -> None:

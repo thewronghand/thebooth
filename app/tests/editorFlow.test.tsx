@@ -1201,6 +1201,24 @@ describe('편집기 상단과 화면 설정', () => {
     expect(overlay()).toBeUndefined()
     expect(visualizerPicker().props.disabled).toBe(false)
   })
+  it('적용한 화면 설정은 저장이 끝난 뒤에 미리보기에 넘기고, 비주얼라이저를 그릴 수 없는 곡에서는 적용 뒤 화면 탭을 가리지 않는다', async () => {
+    let finish!: (updated: Song) => void
+    const updateSong = vi.fn().mockImplementation(() => new Promise<Song>((resolve) => { finish = resolve }))
+    api = { ...api, updateSong } as unknown as Api
+    const previewResolution = () => (element(parent!.tree, (item) => item.type === Monitor).props.settings as { resolution: string }).resolution
+    const overlay = () => findElement(parent!.tree, (item) => item.type === ScreenApplying)
+    const resolution = () => element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
+    for (const [current, settles] of [[{ ...song, export_defaults: { square_view: 'graph' } }, true], [{ ...song, note_count: 0, export_defaults: { square_view: 'graph' } }, false]] as const) {
+      await mount(current)
+      ;(resolution().props.onChange as (value: string) => void)('1920x1080'); await parent!.flush()
+      click(applyButton()); await parent!.flush()
+      expect(previewResolution()).toBe('1280x720')
+      finish(current); await parent!.flush(); await parent!.flush()
+      expect(previewResolution()).toBe('1920x1080')
+      expect(overlay() !== undefined).toBe(settles)
+      child!.unmount(); parent!.unmount()
+    }
+  })
   it('되돌리기는 적용하지 않은 화면 설정을 지금 적용된 값으로 되돌린다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
@@ -1499,6 +1517,24 @@ describe('편집기 상단과 화면 설정', () => {
     await mount(); click(button(parent!.tree, '배경 이미지 고르기')); await parent!.flush(); await parent!.flush()
     expect(setBackground).toHaveBeenCalledWith(song.id, '/tmp/background.png')
     expect(updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { background: 'image', box: false } })
+  })
+  it.each([false, true])('곡 화면 설정이 없을 때 배경 이미지를 바꿔도 적용된 값·고친 값·저장한 값이 같다 (삭제=%s)', async (remove) => {
+    const picture = { filename: 'background.png', original_name: '배경.png' }
+    const before: Song = remove ? { ...song, background: picture } : song
+    const changed: Song = remove ? song : { ...song, background: picture }
+    const keptBox = remove
+    const saved: Song = { ...changed, export_defaults: { background: remove ? 'solid' : 'image', box: keptBox } }
+    const updateSong = vi.fn().mockResolvedValue(saved)
+    api = { ...api, setBackground: vi.fn().mockResolvedValue(changed), deleteBackground: vi.fn().mockResolvedValue(changed), updateSong } as unknown as Api
+    Object.assign(window, { thebooth: { openFile: vi.fn().mockResolvedValue('/tmp/background.png') } })
+    await mount(before)
+    click(remove ? element(parent!.tree, (item) => item.type === IconAction && item.props.label === '배경 이미지 지우기') : button(parent!.tree, '배경 이미지 고르기'))
+    await parent!.flush(); await parent!.flush()
+    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { background: remove ? 'solid' : 'image', box: keptBox } })
+    expect((element(parent!.tree, (item) => item.type === Monitor).props.settings as { box: boolean }).box).toBe(keptBox)
+    const boxLine = element(parent!.tree, (item) => item.type === 'label' && Array.isArray(item.props.children) && (item.props.children as unknown[]).includes('자막 박스'))
+    expect(element(boxLine.props.children as ReactNode, (item) => item.type === Checkbox.Line).props.checked).toBe(keptBox)
+    expect(applyButton().props.disabled).toBe(true)
   })
   it('배경 이미지를 지우면 남은 단색 배경도 곡 설정에 저장한다', async () => {
     const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' } }
