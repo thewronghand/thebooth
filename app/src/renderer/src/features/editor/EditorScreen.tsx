@@ -3,7 +3,6 @@ import { MousePointerClick, Upload } from 'lucide-react'
 import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { LockTip } from '@/components/LockTip'
-import { ReasonButton } from '@/components/ReasonButton'
 import { TruncatedText } from '@/components/TruncatedText'
 import { useConfirm } from '@/components/useConfirm'
 import { useConfirmToast } from '@/components/confirmToast'
@@ -241,7 +240,6 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [sourceDuration, setSourceDuration] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [repeating, setRepeating] = useState(false)
-  const [monitorOverride, setMonitorOverride] = useState<boolean | null>(null)
   const [monitorFits, setMonitorFits] = useState(() => typeof window === 'undefined' || window.innerHeight >= 640)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -270,9 +268,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const confirmReset = useConfirmToast(visible ? drafts : null)
   const narrow = useSyncExternalStore(subscribeNarrow, narrowNow, narrowNow)
   const shortHeight = useSyncExternalStore(subscribeShortHeight, shortHeightNow, shortHeightNow)
-  const monitorOpen = monitorFits && (monitorOverride ?? true)
-  const monitorLock = monitorFits ? null : '공간이 부족해 펼칠 수 없습니다.'
-  const drawerMode = narrow || !monitorOpen
+  const drawerMode = narrow || !monitorFits
   if (focusLyricsToken && focusLyricsToken !== seenFocusLyrics) {
     setSeenFocusLyrics(focusLyricsToken)
     setTab('lyrics'); if (drawerMode) setDrawer(true)
@@ -713,21 +709,21 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
         {firstProblem && <div className="flex min-w-0 flex-1 items-center gap-1" role="status"><TruncatedText text={`문제 ${problems.length}개 · ${problemBlockExists ? `${firstProblem.index + 1}번째 블록: ` : ''}${firstProblem.message}`} />{problemBlockExists && <Button size="small" variant="secondary" appearance="outlined" onClick={() => choose(firstProblem.index)}>문제 블록으로 이동</Button>}</div>}
       </div>
     </header>
-    <div className={`relative flex min-h-0 ${monitorOpen ? 'flex-1' : 'shrink-0'}`}>
+    <div className={`relative flex min-h-0 ${monitorFits ? 'flex-1' : 'shrink-0'}`}>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {monitorOpen && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
+        {monitorFits && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
           {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={song.job?.kind === 'make'} /> : visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} semitones={mixer.playKey} audio={mixerClock} playing={playing} position={position} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />}
         </div>}
-        <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><ReasonButton size="small" variant="secondary" appearance="outlined" disabled={monitorLock !== null} reason={monitorLock} onClick={() => { setDrawer(false); setMonitorOverride(!monitorOpen) }}>{monitorOpen ? '모니터 접기' : '모니터 펼치기'}</ReasonButton><IconAction label={playing && !repeating ? '일시 정지' : '곡 전체 재생'} icon={playing && !repeating ? 'pause' : 'play'} primary keyshortcuts={playing && repeating ? undefined : 'Space'} description={PLAYBACK_KEYS_HINT} disabled={!playable} onClick={() => void mixer.playAll()} /><IconAction label="블록 반복" icon="repeat" pressed={repeating} description={repeating ? '선택한 블록을 반복하는 중입니다. 누르면 멈춥니다.' : '선택한 블록만 계속 반복해서 재생합니다.'} disabled={!block || !playable} onClick={() => void mixer.repeat()} /><span>{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
+        <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><IconAction label={playing && !repeating ? '일시 정지' : '곡 전체 재생'} icon={playing && !repeating ? 'pause' : 'play'} primary keyshortcuts={playing && repeating ? undefined : 'Space'} description={PLAYBACK_KEYS_HINT} disabled={!playable} onClick={() => void mixer.playAll()} /><IconAction label="블록 반복" icon="repeat" pressed={repeating} description={repeating ? '선택한 블록을 반복하는 중입니다. 누르면 멈춥니다.' : '선택한 블록만 계속 반복해서 재생합니다.'} disabled={!block || !playable} onClick={() => void mixer.repeat()} /><span>{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
         <div ref={mixerRef}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} keyOpen={keyOpen && visible} onKeyOpenChange={setKeyOpen} /></div>
         <audio src={sourceless ? undefined : api.audioUrl(song.id, 'mix')} preload="metadata" onLoadedMetadata={(event) => setSourceDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} />
       </div>
       {!drawerMode && <PanelSeparator orientation="vertical" label="인스펙터 폭 조절" value={inspectorWidth} min={INSPECTOR_MIN} max={inspectorLimit} className="inset-y-0" style={{ right: inspectorWidth - 4 }} onPreview={setInspectorDrag} onCommit={(value) => saveLayout({ inspectorWidth: value })} onReset={() => { setInspectorDrag(null); saveLayout({ inspectorWidth: undefined }) }} />}
       {!drawerMode && inspector}{drawerMode && drawer && inspector}
     </div>
-    <div ref={timelineRef} className={`relative flex min-h-0 flex-col ${monitorOpen ? 'shrink-0' : 'flex-1 overflow-x-hidden overflow-y-auto'}`}>
-      {monitorOpen && activeWaveform && <PanelSeparator orientation="horizontal" label="타임라인 높이 조절" value={detailHeight ?? timelineDefault(windowHeight, shortHeight)} min={detailMin} max={detailMax} className="inset-x-0 -top-1" onPreview={setTimelineDrag} onCommit={(value) => saveLayout({ timelineHeight: value })} onReset={() => { setTimelineDrag(null); saveLayout({ timelineHeight: undefined }) }} />}
-      {activeWaveform ? <Timeline key={activeWaveform.duration} api={api} songId={song.id} waveform={activeWaveform} mutes={laneMutes(mixer)} blocks={blocks} selected={selected} selectionVersion={selectionVersion} editable={!pending} busy={busy} emptyState={emptyState} resetIndices={resetIndices} drafts={drafts} compact={shortHeight ? 'short' : 'normal'} fill={!monitorOpen} problems={problems} position={position} playing={playing && !repeating} detailHeight={detailHeight} reveal={reveal} snap={layout.snap ?? true} stopped={!playing} onSnapChange={(snap) => saveLayout({ snap })} onSelect={choose} onChange={update} onSeek={(time) => mixer.seek(time)} onAddLyrics={() => void openLyrics()} onShowLyrics={() => { setTab('lyrics'); if (drawerMode) setDrawer(true) }} /> : <TimelinePlaceholder mutes={laneMutes(mixer)} compact={shortHeight ? 'short' : 'normal'} fill={!monitorOpen} detailHeight={detailHeight} wave={song.status.separation !== 'ready' ? song.job?.kind === 'make' ? 'loading' : 'idle' : waveStatus === 'error' ? 'error' : 'loading'} />}
+    <div ref={timelineRef} className={`relative flex min-h-0 flex-col ${monitorFits ? 'shrink-0' : 'flex-1 overflow-x-hidden overflow-y-auto'}`}>
+      {monitorFits && activeWaveform && <PanelSeparator orientation="horizontal" label="타임라인 높이 조절" value={detailHeight ?? timelineDefault(windowHeight, shortHeight)} min={detailMin} max={detailMax} className="inset-x-0 -top-1" onPreview={setTimelineDrag} onCommit={(value) => saveLayout({ timelineHeight: value })} onReset={() => { setTimelineDrag(null); saveLayout({ timelineHeight: undefined }) }} />}
+      {activeWaveform ? <Timeline key={activeWaveform.duration} api={api} songId={song.id} waveform={activeWaveform} mutes={laneMutes(mixer)} blocks={blocks} selected={selected} selectionVersion={selectionVersion} editable={!pending} busy={busy} emptyState={emptyState} resetIndices={resetIndices} drafts={drafts} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} problems={problems} position={position} playing={playing && !repeating} detailHeight={detailHeight} reveal={reveal} snap={layout.snap ?? true} stopped={!playing} onSnapChange={(snap) => saveLayout({ snap })} onSelect={choose} onChange={update} onSeek={(time) => mixer.seek(time)} onAddLyrics={() => void openLyrics()} onShowLyrics={() => { setTab('lyrics'); if (drawerMode) setDrawer(true) }} /> : <TimelinePlaceholder mutes={laneMutes(mixer)} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} detailHeight={detailHeight} wave={song.status.separation !== 'ready' ? song.job?.kind === 'make' ? 'loading' : 'idle' : waveStatus === 'error' ? 'error' : 'loading'} />}
     </div>
     <Modal isOpen={lyricsOpen && visible} onClose={() => void closeLyrics()} title="가사 편집" widthPx={960} footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4"><Button variant="secondary" appearance="outlined" onClick={() => void closeLyrics()}>닫기</Button><div ref={setLyricsActions} className="flex gap-2" /></div>}>
       <div className="space-y-5 px-5 pb-5">
