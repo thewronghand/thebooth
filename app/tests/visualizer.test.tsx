@@ -18,16 +18,19 @@ describe('비주얼라이저 칸', () => {
   it('한 칸이라도 켜져 있으면 켠 것으로 보고, 켠 칸 이름만 잇는다', () => {
     expect(visualizerOn({ square: 'off', wide: 'off' })).toBe(false)
     expect(visualizerOn({ square: 'off', wide: 'rhythm' })).toBe(true)
-    expect(visualizerLabel({ square: 'radar', wide: 'bars' })).toBe('레이더 + 음정 막대')
-    expect(visualizerLabel({ square: 'trail', wide: 'off' })).toBe('멜로디 트레일')
+    expect(visualizerLabel({ square: 'radar', wide: 'bars' })).toBe('Radar + Pitch Bars')
+    expect(visualizerLabel({ square: 'trail', wide: 'off' })).toBe('Melody Trail')
     expect(visualizerLabel({ square: 'off', wide: 'off' })).toBe('')
   })
 
   it('두 칸을 따로 고르게 하고, 고른 항목을 표시한다', () => {
     const html = renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="graph" wide="heat" disabled={false} onSquare={() => {}} onWide={() => {}} />)
     expect(html).toContain('<legend class="mb-2 font-medium">비주얼라이저</legend>')
-    for (const name of ['왼쪽', '아래', '끄기', '그래프', '멜로디 트레일', '레이더', '음정 막대', '히트맵', '리듬게임']) expect(html).toContain(name)
+    for (const name of ['왼쪽', '아래', 'Off', 'Graph', 'Melody Trail', 'Radar', 'Pitch Bars', 'Heatmap', 'Note Highway']) expect(html).toContain(name)
     expect(html.match(/type="radio"/g)).toHaveLength(8)
+    expect(html.match(/data-view-name="" class="[^"]*truncate/g)).toHaveLength(8)
+    expect(html).toContain('@container')
+    expect(html).toContain('grid grid-cols-1 gap-1.5 @[26rem]:grid-cols-2')
     expect(html.match(/checked=""/g)).toHaveLength(2)
     expect(html).toMatch(/checked="" value="graph"/)
     expect(html).toMatch(/checked="" value="heat"/)

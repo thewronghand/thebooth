@@ -9,13 +9,13 @@ export const SQUARE_VIEWS: readonly SquareView[] = ['off', 'graph', 'trail', 'ra
 export const WIDE_VIEWS: readonly WideView[] = ['off', 'bars', 'heat', 'rhythm']
 
 export const VIEW_NAMES: Record<SquareView | WideView, string> = {
-  off: '끄기',
-  graph: '그래프',
-  trail: '멜로디 트레일',
-  radar: '레이더',
-  bars: '음정 막대',
-  heat: '히트맵',
-  rhythm: '리듬게임'
+  off: 'Off',
+  graph: 'Graph',
+  trail: 'Melody Trail',
+  radar: 'Radar',
+  bars: 'Pitch Bars',
+  heat: 'Heatmap',
+  rhythm: 'Note Highway'
 }
 
 type VisualizerFields = Pick<ExportSettings, 'pitch_bars' | 'square_view' | 'wide_view'>
