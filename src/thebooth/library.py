@@ -1717,8 +1717,6 @@ class Library:
             notes = self._saved_notes(song)
             if notes is None:
                 raise ValueError("음표 결과가 없습니다. 먼저 만들기를 하세요.")
-            headers = cache.stem_headers(self.folder(song_id) / "stems")
-        samples = headers[0][0][1] if headers else 0
         levels = self._vocal_levels(song_id) if needs_levels(square, wide) else ()
         return {
             "notes": [[note.start, note.end, note.midi] for note in notes],
@@ -1726,7 +1724,6 @@ class Library:
             "level_rate": LEVEL_RATE,
             "shade": [list(change) for change in shade.changes],
             "boxes": {"square": list(SQUARE), "wide": list(wide_box(square is not None))},
-            "duration": samples / audio.SAMPLE_RATE if samples > 0 else None,
         }
 
     def timing_blocks(

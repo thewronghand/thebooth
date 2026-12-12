@@ -4,7 +4,7 @@ import { drawnLive, livePainters } from '@/features/editor/live/live'
 import { color, type Context, type Look } from '@/features/editor/live/look'
 import { INK } from '@/features/editor/live/palette'
 import { Radar } from '@/features/editor/live/radar'
-import { FPS, fixedHalfEven } from '@/features/editor/live/scene'
+import { FPS } from '@/features/editor/live/scene'
 import { paintFrame, type FadeLayer } from '@/features/editor/live/slot'
 
 type Call = readonly [string, ...unknown[]]
@@ -28,8 +28,7 @@ const scene: VisualizerScene = {
   levels: Array.from({ length: 300 }, (_, index) => (index % 10) / 10),
   level_rate: 20,
   shade: [[0, 'dark'], [3, 'light']],
-  boxes: { square: [40, 448, 300, 708], wide: [316, 598, 1240, 708] },
-  duration: 15
+  boxes: { square: [40, 448, 300, 708], wide: [316, 598, 1240, 708] }
 }
 const look: Look = { shade: scene.shade, opacity: 60 }
 const fakeLayer = (): FadeLayer => ({ context: recorder().context, image: {} as CanvasImageSource })
@@ -83,9 +82,21 @@ describe('실시간 비주얼라이저', () => {
     expect(frame(painter, 10.5).some((call) => call[0] === 'drawImage')).toBe(false)
   })
 
-  it('소수 자리 반올림은 처리 엔진(Python 형식 지정)처럼 가운데 값을 짝수 쪽으로 보낸다', () => {
-    expect([3.25, 3.75, 0.25, 2.5].map((value) => fixedHalfEven(value, 1))).toEqual(['3.2', '3.8', '0.2', '2.5'])
-    expect(fixedHalfEven(3.26, 1)).toBe('3.3')
+  it('페이드 레이어가 칸보다 커도 칸 크기만큼만 잘라 칸 자리에 놓는다', () => {
+    const [painter] = livePainters(scene, 'radar', 0) as Radar[]
+    const image = { width: 2000, height: 1500 } as unknown as CanvasImageSource
+    const { context, calls } = recorder()
+    paintFrame(context, [painter], look, 8.6, 1.5, () => ({ context: recorder().context, image }))
+    expect(calls.filter((call) => call[0] === 'drawImage')).toEqual([['drawImage', image, 0, 0, 390, 390, 40, 448, 260, 260]])
+  })
+
+  it('페이드 레이어를 못 만들면 칸을 바로 옅게 그린다', () => {
+    const [painter] = livePainters(scene, 'radar', 0) as Radar[]
+    const { context, calls } = recorder()
+    paintFrame(context, [painter], look, 8.6, 1, () => null)
+    expect(calls.some((call) => call[0] === 'drawImage')).toBe(false)
+    expect(calls.find((call) => call[0] === 'set' && call[1] === 'globalAlpha')?.[2]).toBeCloseTo(0.5, 1)
+    expect(calls.some((call) => call[0] === 'fillText')).toBe(true)
   })
 
   it('바탕이 바뀌는 동안 색을 섞고, 투명도 0은 불투명이다', () => {

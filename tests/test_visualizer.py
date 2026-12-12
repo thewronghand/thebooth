@@ -549,6 +549,7 @@ def test_scene_gives_the_app_what_it_needs_to_draw_live(made: tuple[Any, str, Fa
     scene = radar.json()
     notes = client.get(f"{base}/notes", headers=HEADERS).json()["notes"]
     assert scene["notes"] == notes and notes
+    assert set(scene) == {"notes", "levels", "level_rate", "shade", "boxes"}
     assert scene["level_rate"] == 20 and scene["levels"]
     assert all(0.0 <= level <= 1.0 for level in scene["levels"])
     assert scene["shade"] == [[0.0, "dark"]]
@@ -556,7 +557,6 @@ def test_scene_gives_the_app_what_it_needs_to_draw_live(made: tuple[Any, str, Fa
         "square": [40.0, 448.0, 300.0, 708.0],
         "wide": [316.0, 598.0, 1240.0, 708.0],
     }
-    assert scene["duration"] == pytest.approx(20.0, abs=0.01)
     light = client.get(f"{base}/visualizer?wide_view=bars&box_tone=light", headers=HEADERS).json()
     assert light["levels"] == [] and light["shade"] == [[0.0, "light"]]
     assert light["boxes"]["wide"] == [40.0, 598.0, 1240.0, 708.0]

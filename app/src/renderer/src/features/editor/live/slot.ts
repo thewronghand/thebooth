@@ -1,5 +1,5 @@
 import { panel, type Context, type Look } from './look'
-import { spanFade, type Box, type Span } from './scene'
+import { roundHalfEven, spanFade, type Box, type Span } from './scene'
 
 export interface SlotPainter {
   readonly box: Box
@@ -12,7 +12,7 @@ export interface FadeLayer {
   image: CanvasImageSource
 }
 
-export type LayerFactory = (width: number, height: number) => FadeLayer
+export type LayerFactory = (width: number, height: number) => FadeLayer | null
 
 function inside(context: Context, slot: SlotPainter, look: Look, moment: number): void {
   const [left, top, right, bottom] = slot.box
@@ -34,13 +34,17 @@ export function paintFrame(context: Context, slots: readonly SlotPainter[], look
     const width = Math.ceil((right - left) * scale)
     const height = Math.ceil((bottom - top) * scale)
     const faded = layer(width, height)
-    faded.context.setTransform(1, 0, 0, 1, 0, 0)
-    faded.context.clearRect(0, 0, width, height)
-    faded.context.setTransform(scale, 0, 0, scale, -left * scale, -top * scale)
-    inside(faded.context, slot, look, moment)
     context.save()
-    context.globalAlpha = Math.round(fade * 255) / 255
-    context.drawImage(faded.image, left, top, width / scale, height / scale)
+    context.globalAlpha = roundHalfEven(fade * 255) / 255
+    if (faded) {
+      faded.context.setTransform(1, 0, 0, 1, 0, 0)
+      faded.context.clearRect(0, 0, width, height)
+      faded.context.setTransform(scale, 0, 0, scale, -left * scale, -top * scale)
+      inside(faded.context, slot, look, moment)
+      context.drawImage(faded.image, 0, 0, width, height, left, top, width / scale, height / scale)
+    } else {
+      inside(context, slot, look, moment)
+    }
     context.restore()
   }
 }

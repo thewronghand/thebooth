@@ -45,13 +45,12 @@ export function LiveVisualizer({ api, songId, square, wide, boxTone, background,
   const painters = useMemo(() => data ? livePainters(data, square, semitones) : [], [data, square, semitones])
   const look = useMemo<Look | null>(() => data ? { shade: shadeOf(data), opacity } : null, [data, opacity])
 
-  function layer(width: number, height: number): FadeLayer {
+  function layer(width: number, height: number): FadeLayer | null {
     const existing = fade.current
     if (existing && existing.image instanceof OffscreenCanvas && existing.image.width >= width && existing.image.height >= height) return existing
     const image = new OffscreenCanvas(width, height)
     const context = image.getContext('2d')
-    if (!context) throw new Error('캔버스를 만들지 못했습니다.')
-    fade.current = { context, image }
+    fade.current = context ? { context, image } : null
     return fade.current
   }
 
@@ -83,10 +82,18 @@ export function LiveVisualizer({ api, songId, square, wide, boxTone, background,
       if (element.width !== width || element.height !== height) { element.width = width; element.height = height }
       latestDraw.current()
     }
+    let ratio: MediaQueryList | null = null
+    const watchRatio = () => {
+      ratio?.removeEventListener('change', ratioChanged)
+      ratio = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+      ratio.addEventListener('change', ratioChanged)
+    }
+    const ratioChanged = () => { resize(); watchRatio() }
     resize()
+    watchRatio()
     const observer = new ResizeObserver(resize)
     observer.observe(element)
-    signal.addEventListener('abort', () => observer.disconnect())
+    signal.addEventListener('abort', () => { observer.disconnect(); ratio?.removeEventListener('change', ratioChanged) })
   }, [latestDraw])
 
   return <>

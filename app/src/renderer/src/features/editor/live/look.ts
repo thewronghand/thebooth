@@ -1,5 +1,5 @@
 import { EDGE, HALO, PANEL, type Paint, type Paints, type Tone } from './palette'
-import type { Box, ShadeChange } from './scene'
+import { roundHalfEven, type Box, type ShadeChange } from './scene'
 
 export type Context = Pick<CanvasRenderingContext2D,
   'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'strokeRect' | 'clearRect' | 'moveTo' | 'lineTo' | 'arc' |
@@ -17,7 +17,7 @@ export type Anchor = 'left' | 'center' | 'right'
 type Channels = readonly [opacity: number, red: number, green: number, blue: number]
 
 function channels([color, transparency]: Paint): Channels {
-  return [(255 - transparency) / 255, parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16), parseInt(color.slice(5, 7), 16)]
+  return [(255 - transparency) / 255, parseInt(color.slice(1, 3), 16) / 255, parseInt(color.slice(3, 5), 16) / 255, parseInt(color.slice(5, 7), 16) / 255]
 }
 
 export function toneAt(shade: readonly ShadeChange[], moment: number, seconds: number): [Tone, Tone, number] {
@@ -37,17 +37,21 @@ export function color(look: Look, paints: Paints, moment: number, seconds = CHAN
   const before = channels(paints[start])
   const after = channels(paints[end])
   const [opacity, red, green, blue] = before.map((value, index) => value + (after[index] - value) * amount)
-  const alpha = Math.max(0, Math.min(255, Math.round(opacity * 255)))
-  return `rgba(${Math.round(red)},${Math.round(green)},${Math.round(blue)},${alpha / 255})`
+  const alpha = Math.max(0, Math.min(255, roundHalfEven(opacity * 255)))
+  return `rgba(${roundHalfEven(red * 255)},${roundHalfEven(green * 255)},${roundHalfEven(blue * 255)},${alpha / 255})`
 }
 
 export function textColor(look: Look, paints: Paints, moment: number): string {
   return color(look, paints, moment, TEXT_CHANGE_SECONDS)
 }
 
+export function panelTransparency(opacity: number): number {
+  return roundHalfEven(255 * (1 - Math.max(opacity, MIN_PANEL_OPACITY) / 100))
+}
+
 export function panel(context: Context, look: Look, box: Box, moment: number): void {
   const [left, top, right, bottom] = box
-  const transparency = Math.round(255 * (1 - Math.max(look.opacity, MIN_PANEL_OPACITY) / 100))
+  const transparency = panelTransparency(look.opacity)
   context.fillStyle = color(look, { dark: [PANEL.dark, transparency], light: [PANEL.light, transparency] }, moment)
   context.fillRect(left, top, right - left, bottom - top)
   context.strokeStyle = color(look, EDGE, moment)

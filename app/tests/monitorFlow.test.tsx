@@ -495,3 +495,63 @@ it('레이더만 고르면 영상 레이어를 만들지 않고 앱이 재생 �
   expect(live()).toBeUndefined()
   expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeDefined()
 })
+
+it('직접 그리는 비주얼라이저가 실패해도 자막을 먼저 그리고 재생 루프를 이어 가며, 실패를 알리고 회복하면 지운다', async () => {
+  const subtitlesDrawn = vi.fn().mockResolvedValue(undefined)
+  const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: 'a', overflow: 0 }), previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let playing = false
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, squareView: 'radar', wideView: 'off' }, draft: [], semitones: 0, audio, playing, position: 2, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    const subtitles = findElement(tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas')
+    if (subtitles) (subtitles.props.renderer as { current: unknown }).current = { manualRender: subtitlesDrawn }
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  await settle()
+  const drawRef = element(parent.tree, (item) => item.type === LiveVisualizer).props.drawRef as { current: (() => void) | null }
+  let broken = true
+  const order: string[] = []
+  subtitlesDrawn.mockImplementation(async () => { order.push('subtitles') })
+  drawRef.current = vi.fn(() => { order.push('live'); if (broken) throw new Error('getContext 실패') })
+  const status = () => findElement(parent!.tree, (item) => item.props.role === 'status')?.props.children
+  playing = true; parent.rerender(); await settle()
+  expect(order.slice(0, 2)).toEqual(['subtitles', 'live'])
+  const before = subtitlesDrawn.mock.calls.length
+  await vi.advanceTimersByTimeAsync(160)
+  expect(subtitlesDrawn.mock.calls.length).toBeGreaterThan(before)
+  await parent.flush()
+  expect(status()).toBe('비주얼라이저 미리보기를 그리지 못했습니다.')
+  broken = false
+  await vi.advanceTimersByTimeAsync(32); await parent.flush()
+  expect(status()).toBeUndefined()
+})
+
+it('직접 그리는 비주얼라이저는 다른 배율 화면으로 옮겨 픽셀 비율만 바뀌어도 캔버스 해상도를 다시 맞춘다', async () => {
+  const queries: { query: string; listeners: Set<() => void> }[] = []
+  let ratio = 1
+  vi.stubGlobal('window', { devicePixelRatio: 1, matchMedia: (query: string) => {
+    const entry = { query, listeners: new Set<() => void>() }; queries.push(entry)
+    return { matches: true, addEventListener: (_: string, fn: () => void) => entry.listeners.add(fn), removeEventListener: (_: string, fn: () => void) => entry.listeners.delete(fn) }
+  } })
+  Object.defineProperty(window, 'devicePixelRatio', { get: () => ratio })
+  const surface = { width: 1, height: 1, getBoundingClientRect: () => ({ width: 640, height: 360 }), getContext: () => null }
+  const api = { getVisualizerScene: vi.fn(() => new Promise(() => {})), getFont: vi.fn(() => new Promise(() => {})) } as unknown as Api
+  parent = new HookHarness(() => {
+    const tree = LiveVisualizer({ api, songId: song.id, square: 'radar', wide: 'off', semitones: 0, opacity: 60, revision: 'r', audio: { current: null }, drawRef: { current: null } })
+    setRef(element(tree, (item) => item.type === 'canvas'), surface)
+    return tree
+  })
+  await parent.flush()
+  expect([surface.width, surface.height]).toEqual([640, 360])
+  expect(queries.at(-1)?.query).toBe('(resolution: 1dppx)')
+  ratio = 2
+  for (const listener of [...queries.at(-1)!.listeners]) listener()
+  expect([surface.width, surface.height]).toEqual([1280, 720])
+  expect(queries.at(-1)?.query).toBe('(resolution: 2dppx)')
+  expect(queries.slice(0, -1).every((entry) => entry.listeners.size === 0)).toBe(true)
+  parent.unmount(); parent = undefined
+  expect(queries.every((entry) => entry.listeners.size === 0)).toBe(true)
+})

@@ -57,7 +57,7 @@ export type MrMethod = ExportSettings['mr_method']
 export interface VisualizerPreviewRequest { resolution: ExportSettings['resolution']; box_opacity: number; square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground; semitones: number }
 export type LayerBox = [number, number, number, number]
 export interface VisualizerSceneQuery { square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground }
-export interface VisualizerScene { notes: VocalNote[]; levels: number[]; level_rate: number; shade: [number, 'dark' | 'light'][]; boxes: { square: LayerBox; wide: LayerBox }; duration: number | null }
+export interface VisualizerScene { notes: VocalNote[]; levels: number[]; level_rate: number; shade: [number, 'dark' | 'light'][]; boxes: { square: LayerBox; wide: LayerBox } }
 export type VisualizerPreview = { key: null } | { key: string; box: LayerBox; ready: true } | { key: string; box: LayerBox; job_id: string }
 export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }

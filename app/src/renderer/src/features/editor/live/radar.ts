@@ -1,6 +1,6 @@
 import { color, text, type Context, type Look } from './look'
 import { GRID, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from './palette'
-import { NAMES, Timeline, bisectRight, fixedHalfEven, held, levelAt, noteName, noteRange, pitchClass, stepText, tempo, visibleSpans, type Box, type Scene, type Span } from './scene'
+import { NAMES, Timeline, bisectRight, held, levelAt, noteName, noteRange, pitchClass, pythonFixed, stepText, tempo, visibleSpans, type Box, type Scene, type Span } from './scene'
 import type { SlotPainter } from './slot'
 
 const RADIUS = 76
@@ -89,7 +89,7 @@ export class Radar implements SlotPainter {
     return [cx + Math.cos(angle(index)) * (RADIUS + 13), cy + Math.sin(angle(index)) * (RADIUS + 13)]
   }
 
-  private readout(index: number): Point {
+  readout(index: number): Point {
     return [this.box[0] + 14 + (index % 2) * 124, this.box[1] + READOUT_TOP + Math.floor(index / 2) * 20]
   }
 
@@ -147,7 +147,7 @@ export class Radar implements SlotPainter {
     context.restore()
   }
 
-  private needle(moment: number, position: number): Point {
+  needle(moment: number, position: number): Point {
     const entries = this.timeline.entries
     const entry = entries[position]
     const target = this.point(entry.midi)
@@ -188,7 +188,7 @@ export class Radar implements SlotPainter {
     const direction = trend(entries.slice(Math.max(0, position - TREND_NOTES), position + 1).map((item) => item.midi))
     const values: readonly (readonly [string, Paints, boolean])[] = [
       [noteName(midi), SUNG, true],
-      [`${frequency.toFixed(1)} Hz`, INK, false],
+      [`${pythonFixed(frequency, 1)} Hz`, INK, false],
       [stepText(previous, midi), INK, false],
       [direction, SUNG, false],
       [this.pace(entry.start), INK, false]
@@ -229,10 +229,10 @@ export class Radar implements SlotPainter {
     context.stroke()
   }
 
-  private pace(moment: number): string {
+  pace(moment: number): string {
     const first = bisectRight(this.starts, moment - PACE_SECONDS)
     const last = bisectRight(this.starts, moment)
-    const rate = `${fixedHalfEven((last - first) / PACE_SECONDS, 1)}/s`
+    const rate = `${pythonFixed((last - first) / PACE_SECONDS, 1)}/s`
     return this.bpm !== null ? `${this.bpm} BPM · ${rate}` : rate
   }
 }

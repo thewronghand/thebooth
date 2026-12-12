@@ -108,10 +108,19 @@ export function levelAt(scene: Scene, moment: number): number {
   return scene.notes.some((note) => note.start <= moment && moment < note.end) ? 0.7 : 0
 }
 
-export function fixedHalfEven(value: number, digits: number): string {
-  const scaled = value * 10 ** digits
-  const nearest = Math.abs(scaled % 1) === 0.5 ? 2 * Math.round(scaled / 2) : Math.round(scaled)
-  return (nearest / 10 ** digits).toFixed(digits)
+export function roundHalfEven(value: number): number {
+  const floor = Math.floor(value)
+  if (value - floor !== 0.5) return Math.round(value)
+  return floor % 2 === 0 ? floor : floor + 1
+}
+
+export function pythonFixed(value: number, digits: number): string {
+  const exact = value.toFixed(100)
+  const cut = exact.indexOf('.') + 1 + digits
+  const rest = exact.slice(cut)
+  if (rest[0] !== '5' || !/^0*$/.test(rest.slice(1))) return value.toFixed(digits)
+  const truncated = exact.slice(0, digits === 0 ? cut - 1 : cut)
+  return Number(truncated.at(-1)) % 2 === 0 ? truncated : value.toFixed(digits)
 }
 
 export function stepText(previous: number | null, midi: number): string {
@@ -135,5 +144,5 @@ export function tempo(notes: readonly Note[]): number | null {
   let bpm = 60 / median
   while (bpm < 70) bpm *= 2
   while (bpm >= 180) bpm /= 2
-  return Math.round(bpm)
+  return roundHalfEven(bpm)
 }
