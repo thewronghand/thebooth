@@ -139,7 +139,7 @@ function unsavedPhrase(items: readonly (UnsavedItem | false)[]): string {
 }
 export function ScreenApplying({ making, saving }: { making: VisualizerMaking | null; saving: boolean }) {
   const label = saving || !making ? '화면 설정을 적용하는 중입니다.' : makingLabel(making)
-  return <div className="absolute inset-0 z-10 bg-white/70 backdrop-blur-sm">
+  return <div className="absolute -right-4 -top-4 bottom-0 left-0 z-30 bg-white/70 backdrop-blur-sm">
     <div role="status" className="sticky top-24 flex flex-col items-center gap-3 px-6 py-8 text-center text-sm text-slate-700">
       <Spinner />
       <span>{label}</span>
@@ -734,7 +734,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="카운트다운" disabled={screenLocked} checked={Boolean(screenDraft.countdown)} onChange={(event) => editScreen({ countdown: event.target.checked ? { min_gap: 5 } : null })} />카운트다운</label>
     <label className="flex items-center gap-2">앞 공백<SecondsInput label="카운트다운 앞 공백" editKey="countdown-gap" onInputDraft={markDraft} onInvalid={markInvalid} value={screenDraft.countdown?.min_gap ?? 5} min={3} max={60} disabled={!screenDraft.countdown || screenLocked} onCommit={(min_gap) => { editScreen({ countdown: { min_gap } }); return true }} /> 초 이상</label>
     {screenError && <p role="alert" className="text-rose-700">{screenError}</p>}
-    <div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
+    <div className="sticky -bottom-4 z-20 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
       <LockTip reason={screenEditBlocked}><Button size="small" variant="secondary" appearance="outlined" disabled={screenEditBlocked !== null} onClick={revertScreen}>되돌리기</Button></LockTip>
       <LockTip reason={screenEditBlocked}><Button size="small" disabled={screenEditBlocked !== null} onClick={applyScreen}>적용</Button></LockTip>
     </div>
