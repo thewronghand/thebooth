@@ -44,7 +44,7 @@ from thebooth import (
     video_options,
     write_access,
 )
-from thebooth.progress import JobCancelled, NullProgress, Progress
+from thebooth.progress import JobCancelled, NullProgress, Progress, SpanProgress
 from thebooth.stems import Stems
 from thebooth.tone import (
     BRIGHTNESS_VERSION,
@@ -516,23 +516,33 @@ def _export_work_errors() -> Iterator[None]:
         raise ExportWorkFailed(exc) from exc
 
 
-class _InnerProgress:
-    """렌더러의 내부 단계·진행률은 숨기고 취소는 전달한다."""
+KEY_UNITS = 1000  # 내보내기 진행에서 키 하나의 몫
+# 키 안 단계의 대략 걸리는 시간 비중. 있는 단계끼리 KEY_UNITS를 나눈다.
+EXPORT_WEIGHTS = {"audio": 8, "vocals": 5, "subtitles": 1, "video": 86}
 
-    def __init__(self, outer: Progress) -> None:
-        self.outer = outer
 
-    def stage(self, name: str, total: int | None = None) -> None:
-        pass
+def _subtitled(options: ExportSettings) -> bool:
+    return options.lyrics is not False or options.title_card is not None
 
-    def advance(self, done: int) -> None:
-        pass
 
-    def message(self, text: str) -> None:
-        pass
-
-    def check_cancelled(self) -> None:
-        self.outer.check_cancelled()
+def _key_spans(options: ExportSettings) -> dict[str, tuple[int, int]]:
+    """키 하나 안에서 단계마다 차지하는 진행 구간(시작, 끝)."""
+    steps = ["audio"]
+    if options.save_vocals:
+        steps.append("vocals")
+    if "mp4" in options.formats:
+        if _subtitled(options):
+            steps.append("subtitles")
+        steps.append("video")
+    weight = sum(EXPORT_WEIGHTS[step] for step in steps)
+    spans: dict[str, tuple[int, int]] = {}
+    start = reached = 0
+    for step in steps:
+        reached += EXPORT_WEIGHTS[step]
+        end = KEY_UNITS * reached // weight
+        spans[step] = (start, end)
+        start = end
+    return spans
 
 
 _measuring = threading.Lock()
@@ -2572,10 +2582,12 @@ class Library:
 
         completed: list[dict[str, Any]] = []
         partial: dict[str, Path] = {}
-        reporter.stage("export", len(options.variants))
+        spans = _key_spans(options)
+        reporter.stage("export", len(options.variants) * KEY_UNITS)
         try:
             for index, variant in enumerate(options.variants):
                 reporter.check_cancelled()
+                base = index * KEY_UNITS
                 label = key_label(variant)
                 reporter.message(
                     f"{index + 1}/{len(options.variants)} · {label} · 오디오 만드는 중"
@@ -2620,6 +2632,7 @@ class Library:
                         _publish(mr, targets["mp3"], reporter)
                         item["paths"]["mp3"] = targets["mp3"]
                         partial[f"export_{index + 1}_mp3"] = targets["mp3"]
+                    reporter.advance(base + spans["audio"][1])
                     if options.save_vocals:
                         vocal = tmp / "vocals.mp3"
                         cached_vocals = (
@@ -2639,12 +2652,9 @@ class Library:
                         _publish(vocal, targets["vocals"], reporter)
                         item["paths"]["vocals"] = targets["vocals"]
                         partial[f"export_{index + 1}_vocals"] = targets["vocals"]
+                        reporter.advance(base + spans["vocals"][1])
                     if "mp4" in options.formats:
-                        ass = (
-                            tmp / "subtitles.ass"
-                            if options.lyrics is not False or options.title_card is not None
-                            else None
-                        )
+                        ass = tmp / "subtitles.ass" if _subtitled(options) else None
                         chosen_background = prepared.background
                         background = prepared.background_image
                         if ass is not None:
@@ -2681,16 +2691,18 @@ class Library:
                             _publish(ass, targets["ass"], reporter)
                             item["paths"]["ass"] = targets["ass"]
                             partial[f"export_{index + 1}_ass"] = targets["ass"]
+                            reporter.advance(base + spans["subtitles"][1])
                         reporter.message(
                             f"{index + 1}/{len(options.variants)} · {label} · MP4 렌더 중"
                         )
                         mp4 = tmp / "video.mp4"
+                        start, end = spans["video"]
                         pipeline.render_video(
                             ass,
                             mr,
                             mp4,
                             prepared.ffmpeg,
-                            _InnerProgress(reporter),
+                            SpanProgress(reporter, base + start, end - start),
                             video_renderer,
                             background=background,
                             source_video=source if chosen_background == "source" else None,
@@ -2710,7 +2722,7 @@ class Library:
                         _publish(mp4, targets["mp4"], reporter)
                         item["paths"]["mp4"] = targets["mp4"]
                         partial[f"export_{index + 1}_mp4"] = targets["mp4"]
-                reporter.advance(index + 1)
+                reporter.advance(base + KEY_UNITS)
                 reporter.check_cancelled()
             return ExportResult(completed)
         except BaseException as exc:

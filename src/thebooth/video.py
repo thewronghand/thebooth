@@ -17,7 +17,7 @@ from pedalboard.io import AudioFile
 
 from thebooth import output as output_files
 from thebooth import tools
-from thebooth.progress import NullProgress, Progress
+from thebooth.progress import NullProgress, Progress, SpanProgress
 from thebooth.video_options import (
     DEFAULT_RESOLUTION,
     VIDEO_FORMAT_WHITELIST,
@@ -33,6 +33,8 @@ RENDER_MESSAGE = "가사 영상 렌더 중..."
 OVERLAY_FILE = "visualizer.mov"
 RENDER_TIMEOUT = 2 * 60 * 60
 TERMINATE_TIMEOUT = 3
+RENDER_UNITS = 1000
+LAYER_UNITS = 400  # 비주얼라이저가 있을 때 레이어 그리기 몫(나머지는 최종 인코딩)
 
 
 class RenderError(ValueError):
@@ -193,11 +195,15 @@ def render(
         with tempfile.TemporaryDirectory(prefix="thebooth-ass-") as work:
             if ass is not None:
                 shutil.copyfile(ass, Path(work) / "subtitle.ass")
-            placement = (
-                _write_overlay(overlay, Path(work) / OVERLAY_FILE, ffmpeg, duration, reporter)
-                if overlay is not None
-                else None
-            )
+            encoding: Progress = reporter
+            placement: tuple[int, int] | None = None
+            if overlay is not None:
+                reporter.stage("render", RENDER_UNITS)
+                drawing = SpanProgress(reporter, 0, LAYER_UNITS)
+                encoding = SpanProgress(reporter, LAYER_UNITS, RENDER_UNITS - LAYER_UNITS)
+                placement = _write_overlay(
+                    overlay, Path(work) / OVERLAY_FILE, ffmpeg, duration, drawing
+                )
             video_input = (
                 ["-f", "lavfi", "-i", f"color=c=0x101418:s={width}x{height}:r=30:d={duration:.12f}"]
                 if background is None
@@ -328,7 +334,7 @@ def render(
                 ]
             if placement is not None:
                 command = _with_overlay(command, still or "null", placement, subtitle)
-            _run_ffmpeg(command, work, reporter, duration)
+            _run_ffmpeg(command, work, encoding, duration)
         reporter.check_cancelled()
         os.replace(tmp, output)
     finally:
@@ -341,9 +347,7 @@ def _write_overlay(
     """비주얼라이저 레이어를 무손실 알파 영상으로 만들고 놓을 자리(px)를 돌려준다."""
     from thebooth.visualizer import frames
 
-    reporter.message(RENDER_MESSAGE)
     layer = frames.encode(overlay, path, ffmpeg, "mov", end=duration, progress=reporter)
-    reporter.stage("render")
     return layer.offset
 
 

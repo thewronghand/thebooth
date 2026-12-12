@@ -37,6 +37,39 @@ class NullProgress:
         pass
 
 
+class SpanProgress:
+    """안쪽 진행을 바깥 진행의 한 구간(`start`부터 `span`만큼)으로 옮긴다.
+
+    안쪽 단계 이름·문구는 숨기고(바깥 문구를 지킨다) 취소는 전달한다.
+    안쪽 단계가 다시 시작해도 바깥 진행은 뒤로 가지 않는다.
+    """
+
+    def __init__(self, outer: Progress, start: int, span: int) -> None:
+        self.outer = outer
+        self.start = start
+        self.span = span
+        self.total: int | None = None
+        self.reached = 0
+
+    def stage(self, name: str, total: int | None = None) -> None:
+        self.total = total if total is not None and total > 0 else None
+
+    def advance(self, done: int) -> None:
+        if self.total is None:
+            return
+        part = self.span * min(max(done, 0), self.total) // self.total
+        if part <= self.reached:
+            return
+        self.reached = part
+        self.outer.advance(self.start + part)
+
+    def message(self, text: str) -> None:
+        pass
+
+    def check_cancelled(self) -> None:
+        self.outer.check_cancelled()
+
+
 class ConsoleProgress(NullProgress):
     def __init__(self, stream: TextIO | None = None) -> None:
         self.stream = stream if stream is not None else sys.stderr
