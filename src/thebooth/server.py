@@ -13,6 +13,7 @@ import re
 import socket
 import sys
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from importlib.metadata import version
@@ -268,6 +269,7 @@ MODEL_FILE_IN_USE = (
     "다른 프로그램이 모델 파일을 쓰고 있어요. 그 프로그램(백신 검사·탐색기 미리보기 등)을 닫은 뒤 "
     "다시 시도해 주세요."
 )
+VISUALIZER_STOP_SECONDS = 10.0
 MODEL_DELETE_FAILED = "모델 파일을 지우지 못했어요. 잠시 후 다시 시도해 주세요."
 
 
@@ -608,6 +610,23 @@ def create_app(
             return _error("설치되지 않은 모델입니다.", 404)
         return {"deleted": len(deleted)}
 
+    def cancel_visualizer(song_id: str) -> None:
+        running = visualizer_jobs.pop(song_id, None)
+        if running is not None:
+            queue.cancel(running[1])
+
+    def stop_visualizer(song_id: str) -> None:
+        """미리보기 영상 작업을 멈추고 끝날 때까지 기다린다(곡 폴더를 지우거나 바꾸기 전)."""
+        running = visualizer_jobs.pop(song_id, None)
+        if running is None or not queue.cancel(running[1]):
+            return
+        deadline = time.monotonic() + VISUALIZER_STOP_SECONDS
+        while (left := deadline - time.monotonic()) > 0:
+            if queue.wait_events(running[1], sys.maxsize, left)[1]:
+                return
+        visualizer_jobs.setdefault(song_id, running)
+        raise JobConflict("비주얼라이저 미리보기를 멈추는 중입니다. 잠시 뒤 다시 시도하세요.")
+
     def active_job(song_id: str) -> dict[str, Any] | None:
         for jobs in (song_jobs, proxy_jobs):
             job_id = jobs.get(song_id)
@@ -662,12 +681,14 @@ def create_app(
         no_active_job(song_id)
         if active_tastes(song_id):
             raise JobConflict("맛보기 작업이 끝난 뒤에 음원을 바꿀 수 있습니다.")
+        stop_visualizer(song_id)
 
     def no_project_overwrite(song_id: str) -> None:
         if active_job(song_id) is not None:
             raise JobConflict("이 프로젝트의 작업이 끝난 뒤에 다시 열어 주세요.")
         if active_tastes(song_id):
             raise JobConflict("맛보기 작업이 끝난 뒤에 다시 열어 주세요.")
+        stop_visualizer(song_id)
 
     def touch_recent(path: Path, song: library.Song) -> None:
         # 최근 목록 기록 실패가 저장·열기 성공을 뒤집지 않게 한다
@@ -1273,11 +1294,6 @@ def create_app(
             proxy_jobs[song_id] = job_id
             return JSONResponse({"job_id": job_id}, status_code=202)
 
-    def cancel_visualizer(song_id: str) -> None:
-        running = visualizer_jobs.pop(song_id, None)
-        if running is not None:
-            queue.cancel(running[1])
-
     @app.post("/songs/{song_id}/preview/visualizer")
     def start_visualizer_preview(song_id: str, body: VisualizerPreviewRequest) -> Any:
         """비주얼라이저 미리보기 영상(투명 webm). 이미 있으면 바로, 없으면 작업으로 만든다."""
@@ -1413,6 +1429,7 @@ def create_app(
             proxy_id = proxy_jobs.get(song_id)
             if proxy_id is not None:
                 queue.cancel(proxy_id)
+            cancel_visualizer(song_id)
             job_id = queue.submit("export", run)
             song_jobs[song_id] = job_id
             return {"job_id": job_id}
@@ -1507,11 +1524,14 @@ def create_app(
             if active_tastes(song_id):
                 return _error("맛보기 작업이 끝난 뒤 다시 시도하세요.", 409)
             try:
+                stop_visualizer(song_id)
+            except JobConflict as exc:
+                return _error(str(exc), 409)
+            try:
                 deleted = song_library.delete(song_id)
                 song_jobs.pop(song_id, None)
                 proxy_jobs.pop(song_id, None)
                 taste_jobs.pop(song_id, None)
-                cancel_visualizer(song_id)
                 return {"deleted_path": str(deleted)}
             except (ValueError, OSError) as exc:
                 return _error(str(exc), 400)

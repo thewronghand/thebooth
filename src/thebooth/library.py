@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import importlib.metadata
 import json
 import os
 import re
@@ -19,6 +20,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal
 
@@ -69,6 +71,7 @@ from thebooth.video_options import (
 from thebooth.visualizer import frames
 from thebooth.visualizer.common import (
     MIN_PANEL_OPACITY,
+    Box,
     Scene,
     SquareStyle,
     SquareView,
@@ -537,6 +540,21 @@ VISUALIZER_PREVIEW_VERSION = 1  # 그림을 바꾸면 올린다(남은 미리보
 VISUALIZER_PREVIEW_KEEP = 8
 
 
+@lru_cache(maxsize=1)
+def _package_version() -> str:
+    try:
+        return importlib.metadata.version("thebooth")
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
+
+
+@lru_cache(maxsize=1)
+def _skia_version() -> str:
+    import skia
+
+    return str(skia.__version__)
+
+
 def _saved_levels(background: Path, ffmpeg: Path, *, still: bool) -> tuple[float, ...]:
     """배경 밝기. 긴 영상은 몇 초 걸리므로 곡 폴더에 남겨 한 번만 잰다."""
     record = background.parent / "preview" / f"{background.name}.brightness.json"
@@ -601,7 +619,8 @@ class VisualizerPreview:
     key: str
     path: Path
     overlay: Overlay
-    box: tuple[float, float, float, float]
+    box: Box
+    end: float | None
 
 
 @dataclass(frozen=True)
@@ -1608,8 +1627,14 @@ class Library:
                 return None
             folder = self.folder(song_id)
             notes = (folder / "notes.json").stat()
+            headers = cache.stem_headers(folder / "stems")
+            samples = headers[0][0][1] if headers else 0
+            end = samples / audio.SAMPLE_RATE if samples > 0 else None
             identity: dict[str, Any] = {
                 "version": VISUALIZER_PREVIEW_VERSION,
+                "package": _package_version(),
+                "skia": _skia_version(),
+                "end": end,
                 "slots": [square, wide],
                 "resolution": resolution,
                 "opacity": max(box_opacity, MIN_PANEL_OPACITY),
@@ -1624,7 +1649,7 @@ class Library:
         overlay = Overlay(_transposed(scene, semitones), resolution, shade, box_opacity)
         digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:32]
         path = folder / "preview" / "visualizer" / f"{digest}.webm"
-        return VisualizerPreview(digest, path, overlay, overlay.layer().box)
+        return VisualizerPreview(digest, path, overlay, overlay.layer().box, end)
 
     def render_visualizer_preview(
         self, preview: VisualizerPreview, progress: Progress | None = None
@@ -1644,7 +1669,9 @@ class Library:
         target.mkdir(exist_ok=True)
         partial = target / f".{preview.key}-{secrets.token_hex(4)}.webm"
         try:
-            frames.encode(preview.overlay, partial, ffmpeg, "webm", progress=progress)
+            frames.encode(
+                preview.overlay, partial, ffmpeg, "webm", end=preview.end, progress=progress
+            )
             os.replace(partial, preview.path)
         finally:
             partial.unlink(missing_ok=True)

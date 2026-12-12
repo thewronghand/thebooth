@@ -1,11 +1,14 @@
 """영상 아래 비주얼라이저(프레임마다 그리는 레이어)를 직접 만든 음표로 검증한다."""
 
+import errno
 import json
 import math
 import subprocess
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -19,10 +22,11 @@ from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library, make_song, options, renderer, song_client
 from tests.test_subtitle_extras import _box_vertical_bounds, _events, _position
 from tests.test_timing_editor import _long_song
-from thebooth import lyrics, models, pipeline, subtitles, tools, video
+from thebooth import library, lyrics, models, pipeline, subtitles, tools, video
 from thebooth.align import Word
 from thebooth.audio import SAMPLE_RATE
 from thebooth.melody import Note
+from thebooth.progress import JobCancelled
 from thebooth.tone import DARK, LIGHT, Shade, Tone
 from thebooth.video_options import Resolution, scale
 from thebooth.visualizer import frames
@@ -294,11 +298,13 @@ class FakeEncode:
 
     def __init__(self) -> None:
         self.calls: list[tuple[Overlay, str]] = []
+        self.ends: list[float | None] = []
 
     def __call__(
-        self, overlay: Overlay, out: Path, ffmpeg: Path, codec: str, **_values: Any
+        self, overlay: Overlay, out: Path, ffmpeg: Path, codec: str, **values: Any
     ) -> Layer:
         self.calls.append((overlay, codec))
+        self.ends.append(values.get("end"))
         out.write_bytes(b"layer")
         return overlay.layer()
 
@@ -515,6 +521,8 @@ def test_preview_layer_is_made_once_and_reused(made: tuple[Any, str, FakeEncode]
     assert ready.status_code == 200
     assert ready.json() == {"key": key, "box": started.json()["box"], "ready": True}
     assert len(encode.calls) == 1 and encode.calls[0][1] == "webm"
+    # 마지막 음표 뒤(곡 끝)까지 만들어 재생이 영상 끝을 넘지 않게 한다.
+    assert encode.ends == [pytest.approx(20.0, abs=0.01)]
     served = client.get(f"{base}/preview/visualizer/{key}", headers=HEADERS)
     assert served.status_code == 200 and served.content == b"layer"
     assert served.headers["content-type"] == "video/webm"
@@ -563,3 +571,104 @@ def test_setting_round_trip_keeps_old_songs_unchanged(tmp_path: Path) -> None:
             assert (changed["square_view"], changed["wide_view"]) == (square, wide)
         bad = client.patch(url, headers=HEADERS, json={"export_defaults": {"wide_view": "graph"}})
         assert bad.status_code == 400
+
+
+def test_preview_key_follows_the_app_and_skia_versions(
+    made: tuple[Any, str, FakeEncode], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, base, _ = made
+    body = {"resolution": "1280x720", "box_opacity": 60, "wide_view": "bars"}
+
+    def key() -> str:
+        answer = client.post(f"{base}/preview/visualizer", headers=HEADERS, json=body).json()
+        return str(answer["key"])
+
+    first = key()
+    monkeypatch.setattr(library, "_skia_version", lambda: "999.0")
+    second = key()
+    monkeypatch.setattr(library, "_package_version", lambda: "9.9.9")
+    assert len({first, second, key()}) == 3
+
+
+class SlowEncode:
+    """취소될 때까지 그리다가, 취소를 알아챈 뒤에도 잠깐 더 걸려 끝나는 인코더."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+
+    def __call__(
+        self, overlay: Overlay, out: Path, ffmpeg: Path, codec: str, **values: Any
+    ) -> Layer:
+        progress = values["progress"]
+        self.started.set()
+        while True:
+            try:
+                progress.check_cancelled()
+            except JobCancelled:
+                time.sleep(0.3)
+                raise
+            time.sleep(0.01)
+
+
+@pytest.mark.parametrize("action", ["delete", "export"])
+def test_deleting_or_exporting_stops_the_preview_job_first(
+    made: tuple[Any, str, FakeEncode], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str
+) -> None:
+    client, base, _ = made
+    slow = SlowEncode()
+    monkeypatch.setattr(frames, "encode", slow)
+    body = {"resolution": "1280x720", "box_opacity": 60, "wide_view": "heat"}
+    job_id = client.post(f"{base}/preview/visualizer", headers=HEADERS, json=body).json()["job_id"]
+    assert slow.started.wait(5)
+    if action == "delete":
+        assert client.delete(base, headers=HEADERS).status_code == 200
+        # 지우기 전에 끝나 있다(Windows에서 열린 파일이 지우기를 막지 않게).
+        assert client.get(f"/jobs/{job_id}", headers=HEADERS).json()["status"] == "cancelled"
+    else:
+        settings = {"formats": ["mp3"], "variants": [{"key": 0}], "output_dir": str(tmp_path)}
+        exported = client.post(f"{base}/export", headers=HEADERS, json=settings)
+        assert exported.status_code == 202
+        wait_for(client, job_id, "cancelled")
+        wait_for(client, exported.json()["job_id"], "done")
+
+
+class EndedEarly:
+    """ffmpeg가 먼저 끝나 파이프 쓰기가 실패하는 프로세스."""
+
+    def __init__(self, error: OSError, *, exits: bool = True) -> None:
+        self.error = error
+        self.exits = exits
+        self.stdin = self
+
+    def write(self, _frame: bytes) -> None:
+        raise self.error
+
+    def close(self) -> None:
+        pass
+
+    def wait(self, timeout: float | None = None) -> int:
+        if not self.exits:
+            raise subprocess.TimeoutExpired("ffmpeg", timeout or 0)
+        return 1
+
+
+@pytest.mark.parametrize(
+    ("error", "exits", "stops"),
+    [
+        (BrokenPipeError(errno.EPIPE, "broken"), True, True),
+        # 외부 제약: Windows는 끝난 프로세스의 파이프에 쓰면 EINVAL을 낸다.
+        (OSError(errno.EINVAL, "invalid"), True, True),
+        (OSError(errno.EINVAL, "invalid"), False, False),
+        (OSError(errno.EIO, "io"), True, False),
+    ],
+)
+def test_a_pipe_closed_by_ffmpeg_falls_through_to_its_error_output(
+    error: OSError, exits: bool, stops: bool
+) -> None:
+    process = cast("subprocess.Popen[bytes]", EndedEarly(error, exits=exits))
+    feed = frames._feed
+    if stops:
+        feed(process, iter([b"frame"]))
+    else:
+        with pytest.raises(OSError):
+            feed(process, iter([b"frame"]))

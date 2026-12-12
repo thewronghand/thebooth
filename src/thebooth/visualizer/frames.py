@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import subprocess
 import tempfile
@@ -166,11 +167,11 @@ def encode(
     end: float | None = None,
     progress: Progress | None = None,
 ) -> Layer:
-    """레이어 영상을 만든다. `end`가 없으면 마지막 칸이 사라질 때까지 그린다."""
+    """레이어 영상을 만든다. `end`(보통 곡 길이)가 없으면 마지막 칸이 사라질 때까지 그린다."""
     reporter = progress if progress is not None else NullProgress()
     layer = overlay.layer()
     painters = overlay.painters()
-    last = overlay.end() if end is None else min(end, overlay.end())
+    last = overlay.end() if end is None else end
     width, height = layer.size
     command = [
         str(ffmpeg),
@@ -238,11 +239,7 @@ def _pipe(command: list[str], stream: Iterator[bytes], reporter: Progress) -> No
         )
         assert process.stdin is not None
         try:
-            with suppress(BrokenPipeError):
-                for frame in stream:
-                    process.stdin.write(frame)
-            with suppress(BrokenPipeError):
-                process.stdin.close()
+            _feed(process, stream)
             code = process.wait()
             reporter.check_cancelled()
             if code != 0:
@@ -253,5 +250,30 @@ def _pipe(command: list[str], stream: Iterator[bytes], reporter: Progress) -> No
             if process.poll() is None:
                 process.kill()
                 process.wait(timeout=TERMINATE_TIMEOUT)
-            with suppress(BrokenPipeError):
+            with suppress(OSError):
                 process.stdin.close()
+
+
+def _feed(process: subprocess.Popen[bytes], stream: Iterator[bytes]) -> None:
+    """프레임을 ffmpeg에 넣는다. ffmpeg가 먼저 끝나면 멈추고 그 오류 출력으로 넘어간다."""
+    assert process.stdin is not None
+    try:
+        for frame in stream:
+            process.stdin.write(frame)
+        process.stdin.close()
+    except OSError as exc:
+        if not _ended_early(exc, process):
+            raise
+
+
+def _ended_early(exc: OSError, process: subprocess.Popen[bytes]) -> bool:
+    if isinstance(exc, BrokenPipeError):
+        return True
+    # 외부 제약: Windows에서 끝난 프로세스의 파이프에 쓰면 BrokenPipeError 대신 EINVAL이 난다.
+    if exc.errno != errno.EINVAL:
+        return False
+    try:
+        process.wait(timeout=TERMINATE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
