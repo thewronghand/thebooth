@@ -214,10 +214,13 @@ describe('음절 줄 확대', () => {
     expect(slots()[1].left + slots()[1].width).toBeLessThanOrEqual(100)
     expect(slots()[1].left).toBeGreaterThanOrEqual(0)
   })
-  it('확대·축소는 도구줄이 아니라 음절 줄 안에만 있어, 고른 블록이 없으면 보이지 않는다', async () => {
+  it('확대·축소는 도구줄이 아니라 고른 블록의 음절 옆에 균등 분배와 함께 떠 있고, 고른 블록이 없으면 보이지 않는다', async () => {
     const zoomTools = (tree: ReactNode) => ['음절 줄 확대', '음절 줄 축소'].map((label) => findElement(tree, (entry) => entry.type === IconAction && entry.props.label === label) !== undefined)
     await mount()
-    expect(zoomTools(bar().props.children as ReactNode)).toEqual([true, true])
+    const floating = element(harness!.tree, (entry) => entry.props['data-floating-tool'] === 'distribute')
+    expect(floating.props['data-floating-place']).toBe('beside')
+    expect(zoomTools(floating.props.children as ReactNode)).toEqual([true, true])
+    expect(zoomTools(bar().props.children as ReactNode)).toEqual([false, false])
     blocks = []; harness!.rerender(); await harness!.flush()
     expect(zoomTools(harness!.tree)).toEqual([false, false])
     expect(zoomTools(TimelinePlaceholder({ wave: 'loading', mutes: defaultMutes, fill: false, compact: 'normal' }))).toEqual([false, false])
@@ -371,6 +374,15 @@ describe('타임라인 포인터', () => {
     expect((floating().props.style as { left: number }).left).toBe(3 / 10 * width + 10)
     expect(element(floating().props.children as ReactNode, (entry) => entry.type === IconAction).props).toMatchObject({ label: '균등 분배', compact: true, disabled: true })
   })
+  it('음절 옆에 버튼 세 개가 들어갈 자리가 없으면 균등 분배만 옆에 남고 확대·축소는 음절 줄 안으로 간다', async () => {
+    blocks = [{ ...row, show: 0.5, hide: 9.3, chars: [{ text: '가', start: 0.5, end: 5 }, { text: '나', start: 5, end: 9.3 }] }]
+    await mount()
+    const floating = element(harness!.tree, (entry) => entry.props['data-floating-tool'] === 'distribute')
+    expect(floating.props['data-floating-place']).toBe('beside')
+    expect((floating.props.style as { left: number }).left).toBe(9.3 / 10 * 800 + 10)
+    expect(findElement(floating.props.children as ReactNode, (entry) => entry.type === IconAction && entry.props.label === '음절 줄 확대')).toBeUndefined()
+    expect(findElement(labelled('선택 블록 글자 경계').props.children as ReactNode, (entry) => entry.type === IconAction && entry.props.label === '음절 줄 확대')).toBeDefined()
+  })
   it('블록 음절이 보는 구간을 다 덮어 옆자리가 없으면 균등 분배는 아무것도 덮지 않게 도구줄로 간다', async () => {
     blocks = [{ ...row, show: 0, hide: 10, chars: [{ text: '가', start: 0, end: 5 }, { text: '나', start: 5, end: 10 }] }]
     await mount()
@@ -379,6 +391,8 @@ describe('타임라인 포인터', () => {
     expect(floating.props['data-floating-place']).toBe('toolbar')
     expect(floating.props.style).toBeUndefined()
     expect(String(floating.props.className)).not.toContain('absolute')
+    expect(findElement(floating.props.children as ReactNode, (entry) => entry.type === IconAction && entry.props.label === '음절 줄 확대')).toBeUndefined()
+    expect(findElement(labelled('선택 블록 글자 경계').props.children as ReactNode, (entry) => entry.type === IconAction && entry.props.label === '음절 줄 확대')).toBeDefined()
   })
   it('균등 분배 자리나 안내가 바뀌어도 음절 줄 아래에 행이 생기지 않는다', async () => {
     const below = () => { const children = (element(harness!.tree, (entry) => entry.props['aria-label'] === '타임라인').props.children as ReactNode[]).filter(Boolean); return children.length }
