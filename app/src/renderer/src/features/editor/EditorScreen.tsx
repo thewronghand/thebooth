@@ -1,8 +1,9 @@
-import { Button, Checkbox, DecimalInput, Input, Modal, Select, Tabs, type SelectOption } from '@thewrong/ui'
+import { Button, Checkbox, DecimalInput, Input, Modal, Progress, Select, Tabs, type SelectOption } from '@thewrong/ui'
 import { MousePointerClick, Upload } from 'lucide-react'
 import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { LockTip } from '@/components/LockTip'
+import { Spinner } from '@/components/Spinner'
 import { TruncatedText } from '@/components/TruncatedText'
 import { useConfirm } from '@/components/useConfirm'
 import { useConfirmToast } from '@/components/confirmToast'
@@ -17,9 +18,10 @@ import { formatTime, parseTime } from './timeFormat'
 import { characterRange, draftUpdates, resizeBlockExactly, sameSlotIssues, type Drafts } from './timelineLogic'
 import { Timeline, TimelinePlaceholder } from './Timeline'
 import { Monitor, MonitorPlaceholder } from './Monitor'
-import { initialMonitorSettings } from './monitorSettings'
+import { initialMonitorSettings, screenPatch } from './monitorSettings'
 import { visualizerOn } from './visualizer'
 import { VisualizerPicker } from './VisualizerPicker'
+import { makingLabel, VISUALIZER_DELAY_MS, VISUALIZER_POLL_MS, type VisualizerMaking } from './VisualizerLayer'
 import { SubtitleFontCache } from './subtitleRenderer'
 import { laneMutes } from './LaneHeads'
 import { Mixer } from './Mixer'
@@ -34,6 +36,7 @@ import { PanelSeparator } from './PanelSeparator'
 import { clamp, INSPECTOR_DEFAULT, INSPECTOR_MIN, inspectorMax, layoutStorage, MONITOR_RESERVE, readLayout, timelineDefault, timelineMax, timelineMin, writeLayout, type PanelLayout } from './panelLayout'
 import { bridge } from '@/lib/bridge'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { timeout } from '@/lib/scheduler'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 
@@ -69,6 +72,9 @@ const BOX_TONE_OPTIONS: SelectOption[] = [{ value: 'dark', label: '어둡게' },
 
 export interface TasteBridge { position: number; duration: number; pause: () => void }
 
+const INSPECTOR_TABS_CLASS_NAME = 'flex min-h-0 flex-1 flex-col [&>[role=tablist]]:shrink-0 [&>[role=tabpanel]]:-mr-4 [&>[role=tabpanel]]:min-h-0 [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:overflow-y-auto [&>[role=tabpanel]]:pr-4 [&>[role=tabpanel]]:pb-4'
+const LAYER_KEYS: readonly (keyof ScreenSettingsPatch)[] = ['resolution', 'box_opacity', 'box_tone', 'square_view', 'wide_view']
+const SCREEN_INPUT_KEYS = ['title-card-seconds', 'countdown-gap']
 const NARROW_QUERY = '(max-width: 1099px)'
 
 const narrowLists = new WeakMap<object, MediaQueryList | null>()
@@ -125,6 +131,21 @@ export function historyKey(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlK
   const key = event.key.toLowerCase()
   if (key === 'z') return event.shiftKey ? 'redo' : 'undo'
   return !mac && key === 'y' && !event.shiftKey ? 'redo' : null
+}
+interface UnsavedItem { text: string; batchim: boolean }
+function unsavedPhrase(items: readonly (UnsavedItem | false)[]): string {
+  const present = items.filter((item): item is UnsavedItem => item !== false)
+  return present.map((item, index) => item.text + (index === present.length - 1 ? item.batchim ? '을' : '를' : index === present.length - 2 ? item.batchim ? '과' : '와' : ',')).join(' ')
+}
+export function ScreenApplying({ making, saving }: { making: VisualizerMaking | null; saving: boolean }) {
+  const label = saving || !making ? '화면 설정을 적용하는 중입니다.' : makingLabel(making)
+  return <div className="absolute -inset-y-4 -right-4 left-0 z-30 bg-white/70 backdrop-blur-sm">
+    <div role="status" className="sticky top-24 flex flex-col items-center gap-3 px-6 py-8 text-center text-sm text-slate-700">
+      <Spinner />
+      <span>{label}</span>
+      <Progress size="small" className="w-full" aria-label="진행률" value={making?.progress == null ? undefined : Math.round(making.progress * 100)} />
+    </div>
+  </div>
 }
 function typingTarget(target: EventTarget | null): boolean {
   const element = target as { tagName?: unknown; isContentEditable?: unknown } | null
@@ -204,21 +225,27 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [problems, setProblems] = useState<TimingProblem[]>([])
   const [tab, setTab] = useState<'block' | 'lyrics' | 'screen'>('block')
   const [screen, setScreen, screenNow] = useNotifiedState(() => initialMonitorSettings(song), notifyUnsaved)
+  const [screenDraft, setScreenDraft, screenDraftNow] = useNotifiedState(() => initialMonitorSettings(song), notifyUnsaved)
   const [fontCache] = useState(() => new SubtitleFontCache())
   const [opacityDraft, setOpacityDraft, opacityDraftNow] = useNotifiedState(() => String(initialMonitorSettings(song).boxOpacity), notifyUnsaved)
   const inputDrafts = useRef<Readonly<Record<string, string>>>({})
   const [inputDrafted, setInputDrafted] = useState(false)
+  const [screenInputDrafted, setScreenInputDrafted] = useState(false)
   const markDraft = useCallback<DraftReporter>((key, draft) => {
     const current = inputDrafts.current
     if ((current[key] ?? null) === draft) return
     const next = { ...current }
     if (draft === null) delete next[key]; else next[key] = draft
-    inputDrafts.current = next; setInputDrafted(Object.keys(next).length > 0); notifyUnsaved()
+    inputDrafts.current = next; setInputDrafted(Object.keys(next).length > 0); setScreenInputDrafted(SCREEN_INPUT_KEYS.some((screenKey) => screenKey in next)); notifyUnsaved()
   }, [notifyUnsaved])
   const invalidInputs = useRef(new Set<string>())
   const markInvalid = useCallback<InvalidReporter>((key, invalid) => { if (invalid) invalidInputs.current.add(key); else invalidInputs.current.delete(key) }, [])
   const [screenError, setScreenError] = useState<string | null>(null)
   const [screenPending, setScreenPending] = useState(false)
+  const [visualizerMaking, setVisualizerMaking] = useState<VisualizerMaking | null>(null)
+  const [settling, setSettling] = useState<number | null>(null)
+  const [applying, setApplying] = useState(false)
+  const settleCount = useRef(0)
   const [backgroundRevision, setBackgroundRevision] = useState(0)
   const [titleEditing, setTitleEditing, titleEditingNow] = useNotifiedState(false, notifyUnsaved)
   const [titlePending, setTitlePending] = useState(false)
@@ -276,7 +303,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     setTab('lyrics'); if (drawerMode) setDrawer(true)
   }
   const dirtyCount = Object.keys(drafts).length
-  const typing = inputDrafted || (titleEditing && title.trim() !== song.title) || (artistEditing && artist.trim() !== (song.artist ?? '')) || opacityDraft !== String(screen.boxOpacity)
+  const typing = inputDrafted || (titleEditing && title.trim() !== song.title) || (artistEditing && artist.trim() !== (song.artist ?? '')) || opacityDraft !== String(screenDraft.boxOpacity)
   const projectChanged = Boolean(onSaveProject && (project?.dirty || typing))
   const saveBlocked = pending ? '저장하는 중입니다' : busy && (dirtyCount > 0 || !projectChanged) ? '작업 중에는 저장할 수 없습니다' : !dirtyCount && !projectChanged ? '저장할 변경이 없습니다' : null
   const sourceless = !song.source
@@ -424,10 +451,11 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     if (blocked !== null) return { blocked }
     const timing = dirtyCount > 0
     const lyrics = lyricsOpen && lyricsDirty
-    if (!timing && !lyrics) return true
+    const screenChanged = screenUnapplied()
+    if (!timing && !lyrics && !screenChanged) return true
     request.current = true
     try {
-      const what = timing && lyrics ? `블록 ${dirtyCount}개의 타이밍과 가사를` : timing ? `블록 ${dirtyCount}개의 타이밍을` : '가사를'
+      const what = unsavedPhrase([timing && { text: `블록 ${dirtyCount}개의 타이밍`, batchim: true }, lyrics && { text: '가사', batchim: false }, screenChanged && { text: '화면 설정', batchim: true }])
       const close = reason === 'close'
       return await confirm({ title: '편집기 닫기', message: `저장하지 않은 ${what} 버리고 ${close ? '닫을까요?' : '이동할까요?'}`, action: close ? '버리고 닫기' : '버리고 이동' })
     } finally { request.current = false }
@@ -441,7 +469,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     if (!visible || mixer.guideSaving || screenRequest.current || titleRequest.current || (busy && !(action === 'export' && song.job?.kind === 'export')) || request.current || saveRequest.current) return
     request.current = true
     try {
-      if (dirtyCount && !await confirm(action === 'export' ? { title: '내보내기', message: '저장하지 않은 타이밍은 내보내기에 반영되지 않습니다. 계속할까요?', action: '계속' } : { title: makeLabel, message: `저장하지 않은 타이밍이 있습니다. ${makeLabel}를 열까요?`, action: '열기' })) return
+      const screenChanged = action === 'export' && screenUnapplied()
+      if ((dirtyCount || screenChanged) && !await confirm(action === 'export' ? { title: '내보내기', message: `${[dirtyCount ? '저장하지 않은 타이밍' : '', screenChanged ? '적용하지 않은 화면 설정' : ''].filter(Boolean).join('과 ')}은 내보내기에 반영되지 않습니다. 계속할까요?`, action: '계속' } : { title: makeLabel, message: `저장하지 않은 타이밍이 있습니다. ${makeLabel}를 열까요?`, action: '열기' })) return
       if (action === 'export') onOpenExport?.(); else onOpenMake?.()
     } finally { request.current = false }
   }
@@ -483,17 +512,32 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     catch (reason) { setTitleError(errorMessage(reason, '가수를 저장하지 못했습니다.')); return false }
     finally { titleRequest.current = false; setTitlePending(false) }
   }
-  function saveScreen(next: typeof screen, patch: ScreenSettingsPatch): boolean {
-    if (screenRequest.current || titleRequest.current || busy) return false
-    screenRequest.current = true; setScreenPending(true); setScreenError(null)
-    const previous = screen
+  function screenUnapplied(): boolean {
+    return Object.keys(screenPatch(screenNow.current, screenDraftNow.current)).length > 0
+  }
+  function editScreen(patch: Partial<typeof screen>): void {
+    setScreenDraft((current) => ({ ...current, ...patch }))
+  }
+  function applyScreen(): void {
+    const next = screenDraftNow.current
+    const patch: ScreenSettingsPatch = screenPatch(screenNow.current, next)
+    if (Object.keys(patch).length === 0 || screenRequest.current || titleRequest.current || busy) return
+    const touchesLayer = visualizerOn({ square: next.squareView ?? 'off', wide: next.wideView ?? 'off' }) && (LAYER_KEYS.some((key) => key in patch) || (next.boxTone === 'auto' && 'background' in patch))
+    screenRequest.current = true; setScreenPending(true); setApplying(true); setScreenError(null)
+    const previous = screenNow.current
     setScreen(next)
     void trackWrite((async () => {
-      try { onSaved(await api.updateSong(song.id, { export_defaults: patch })); return true }
-      catch (reason) { setScreen(previous); setOpacityDraft(String(previous.boxOpacity)); setScreenError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.')); return false }
-      finally { screenRequest.current = false; setScreenPending(false) }
+      try { onSaved(await api.updateSong(song.id, { export_defaults: patch })); if (touchesLayer) { settleCount.current += 1; setSettling(settleCount.current) } return true }
+      catch (reason) { setScreen(previous); setScreenError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.')); return false }
+      finally { screenRequest.current = false; setScreenPending(false); setApplying(false) }
     })())
-    return true
+  }
+  function showVisualizerMaking(making: VisualizerMaking | null): void {
+    setVisualizerMaking(making)
+    if (making) setSettling(null)
+  }
+  function revertScreen(): void {
+    setScreenDraft(screenNow.current); setOpacityDraft(String(screenNow.current.boxOpacity)); setScreenError(null)
   }
   async function changeBackground(remove: boolean): Promise<void> {
     if (screenRequest.current || titleRequest.current || busy) return
@@ -506,11 +550,11 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       imageSaved = true
       onSaved(changed); setBackgroundRevision((value) => value + 1)
       const persisted = initialMonitorSettings(changed)
-      setScreen(persisted); setOpacityDraft(String(persisted.boxOpacity))
+      setScreen(persisted); if (screenDraftNow.current.background === 'image' && !changed.background) editScreen({ background: persisted.background })
       if (remove && screen.background !== 'image') return
       const background = remove ? (changed.source?.video ? 'source' : 'solid') : 'image'
       const saved = await api.updateSong(song.id, { export_defaults: { background, box: screen.box } })
-      onSaved(saved); setScreen((current) => ({ ...current, background }))
+      onSaved(saved); setScreen((current) => ({ ...current, background })); if (!remove || screenDraftNow.current.background === 'image') editScreen({ background })
     } catch (reason) { setScreenError(imageSaved ? `${remove ? '배경 이미지는 지웠지만' : '배경 이미지는 저장했지만'} 화면 설정을 저장하지 못했습니다. ${errorMessage(reason, '')}`.trim() : errorMessage(reason, remove ? '배경 이미지를 지우지 못했습니다.' : '배경 이미지를 선택하지 못했습니다.')) }
     finally { screenRequest.current = false; setScreenPending(false) }
   }
@@ -558,10 +602,11 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     if (!await settleWrites()) notes.push('저장하지 못한 제목·가수·화면 설정 수정은 프로젝트 파일에 들어가지 않았어요.')
     if (Object.keys(draftsRef.current).length > 0 && !await save()) notes.push('반영하지 못한 타이밍 수정은 프로젝트 파일에 들어가지 않았어요.')
     if (lyricsOpen && lyricsDirty) notes.push('저장하지 않은 가사 편집은 프로젝트 파일에 들어가지 않았어요.')
+    if (screenUnapplied()) notes.push('적용하지 않은 화면 설정은 프로젝트 파일에 들어가지 않았어요.')
     return notes.length > 0 ? notes.join(' ') : null
   }
   function unsavedNow(): boolean {
-    const currentScreen = screenNow.current
+    const currentScreen = screenDraftNow.current
     const inputValues: Readonly<Record<string, string | undefined>> = {
       'block-start': range ? formatTime(range[0]) : undefined,
       'block-end': range ? formatTime(range[1]) : undefined,
@@ -572,7 +617,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       || (titleEditingNow.current && titleNow.current.trim() !== song.title)
       || (artistEditingNow.current && artistNow.current.trim() !== (song.artist ?? ''))
       || opacityDraftNow.current !== String(currentScreen.boxOpacity)
-    return Object.keys(draftsRef.current).length > 0 || (lyricsOpenNow.current && lyricsUnsaved(lyricsDraftNow.current, song.has_lyrics)) || typing
+    return Object.keys(draftsRef.current).length > 0 || (lyricsOpenNow.current && lyricsUnsaved(lyricsDraftNow.current, song.has_lyrics)) || typing || screenUnapplied()
   }
   const playback: PlaybackHandlers = {
     playable,
@@ -638,6 +683,10 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     signal.addEventListener('abort', () => window.removeEventListener('keydown', keydown))
   }, [keysEnabled, latest])
   usePlaybackKeys(keysEnabled, latest)
+  useAbortableEffect((signal) => {
+    if (settling === null) return
+    timeout(() => setSettling((current) => current === settling ? null : current), VISUALIZER_DELAY_MS + VISUALIZER_POLL_MS, signal)
+  }, [settling])
   async function openLog(): Promise<void> {
     if (!song.last_alignment_log) return
     try { await bridge().showAlignmentLog(song.last_alignment_log); setLogError(null) }
@@ -662,31 +711,38 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const lyricsIssue = song.alignment_issues ?? (song.status.alignment !== 'ready' ? alignmentFailure : null)
   const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><p>{lyricsStatus(song)}</p><AlignmentNotice issue={lyricsIssue} />{song.last_alignment_log && !lyricsIssue?.log_path && <Button size="small" variant="secondary" appearance="outlined" onClick={() => void openLog()}>정렬 기록 열기</Button>}{logError && <p role="alert">{logError}</p>}<Button size="small" disabled={busy || sourceless} onClick={() => void openLyrics()}>가사 편집</Button>{needsAttention.length > 0 && <><h3 className="font-semibold">맞춰야 할 줄</h3><ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><Button type="button" appearance="link" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</Button></li>)}</ul></>}</div>
   const visualizerLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
-  const visualizer = { square: hasNotes(song) ? screen.squareView ?? 'off' : 'off', wide: hasNotes(song) ? screen.wideView ?? 'off' : 'off' } as const
-  const boxLock = sourceless || screen.box || visualizerOn(visualizer) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
-  const screenLocked = sourceless || busy || screenPending || titlePending
+  const visualizer = { square: hasNotes(song) ? screenDraft.squareView ?? 'off' : 'off', wide: hasNotes(song) ? screenDraft.wideView ?? 'off' : 'off' } as const
+  const boxLock = sourceless || screenDraft.box || visualizerOn(visualizer) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
+  const screenApplying = applying || settling !== null || visualizerMaking !== null
+  const screenLocked = sourceless || busy || screenPending || screenApplying || titlePending
+  const screenEdited = Object.keys(screenPatch(screen, screenDraft)).length > 0 || opacityDraft !== String(screenDraft.boxOpacity) || screenInputDrafted
+  const screenEditBlocked = screenPending ? '화면 설정을 저장하는 중입니다' : screenApplying ? '비주얼라이저를 만드는 중입니다' : busy ? '작업이 끝난 뒤 바꿀 수 있습니다' : titlePending ? '제목을 저장하는 중입니다' : sourceless ? '먼저 음원을 넣어 주세요.' : screenEdited ? null : '바꾼 화면 설정이 없습니다'
   const backgroundOptions: SelectOption[] = [...(song.source?.video ? [{ value: 'source', label: '원본 영상' }] : []), ...(song.background ? [{ value: 'image', label: '배경 이미지' }] : []), { value: 'solid', label: '단색' }]
   const screenPanel = <fieldset disabled={sourceless} className="min-w-0 space-y-3 pt-3 text-sm">
-    <Select variant="box" selectSize="small" label="해상도" labelOption="sustain" aria-label="미리보기 해상도" disabled={screenLocked} value={screen.resolution} options={RESOLUTION_OPTIONS} onChange={(value) => { const resolution = value === '1920x1080' ? '1920x1080' : '1280x720'; if (resolution !== screen.resolution) void saveScreen({ ...screen, resolution }, { resolution }) }} />
-    <Select variant="box" selectSize="small" label="배경" labelOption="sustain" aria-label="미리보기 배경" disabled={screenLocked} value={screen.background} options={backgroundOptions} onChange={(value) => { if (value !== screen.background && (value === 'source' || value === 'image' || value === 'solid')) void saveScreen({ ...screen, background: value }, { background: value, box: screen.box }) }} />
+    <Select variant="box" selectSize="small" label="해상도" labelOption="sustain" aria-label="미리보기 해상도" disabled={screenLocked} value={screenDraft.resolution} options={RESOLUTION_OPTIONS} onChange={(value) => { const resolution = value === '1920x1080' ? '1920x1080' : '1280x720'; editScreen({ resolution }) }} />
+    <Select variant="box" selectSize="small" label="배경" labelOption="sustain" aria-label="미리보기 배경" disabled={screenLocked} value={screenDraft.background} options={backgroundOptions} onChange={(value) => { if (value === 'source' || value === 'image' || value === 'solid') editScreen({ background: value }) }} />
     {song.background && <p className="break-all">{song.background.original_name}</p>}
     <div className="flex gap-2"><Button size="small" variant="secondary" appearance="outlined" disabled={screenLocked} onClick={() => void changeBackground(false)}>{song.background ? '배경 이미지 바꾸기' : '배경 이미지 고르기'}</Button>{song.background && <IconAction label="배경 이미지 지우기" icon="trash" disabled={screenLocked} onClick={() => void changeBackground(true)} />}</div>
-    <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} disabled={screenLocked} checked={screen.box} onChange={(event) => { const box = event.target.checked; void saveScreen({ ...screen, box }, { box }) }} />자막 박스</label>
-    <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" square={visualizer.square} wide={visualizer.wide} disabled={!hasNotes(song) || screenLocked} onSquare={(squareView) => { if (squareView !== screen.squareView) void saveScreen({ ...screen, squareView }, { square_view: squareView }) }} onWide={(wideView) => { if (wideView !== screen.wideView) void saveScreen({ ...screen, wideView }, { wide_view: wideView }) }} /></LockTip>
+    <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} disabled={screenLocked} checked={screenDraft.box} onChange={(event) => editScreen({ box: event.target.checked })} />자막 박스</label>
+    <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" square={visualizer.square} wide={visualizer.wide} disabled={!hasNotes(song) || screenLocked} onSquare={(squareView) => editScreen({ squareView })} onWide={(wideView) => editScreen({ wideView })} /></LockTip>
     <LockTip fill reason={boxLock}>
-      <Select variant="box" selectSize="small" label="박스 색" labelOption="sustain" disabled={Boolean(boxLock) || screenLocked} value={screen.boxTone} options={BOX_TONE_OPTIONS} onChange={(tone) => { if (tone !== screen.boxTone && (tone === 'dark' || tone === 'light' || tone === 'auto')) void saveScreen({ ...screen, boxTone: tone }, { box_tone: tone }) }} />
-      <label className="flex items-center gap-2">박스 불투명도<BoxOpacityInput value={opacityDraft} disabled={Boolean(boxLock) || screenLocked} onDraft={setOpacityDraft} onCommit={(value) => { const number = Number(value); if (value.trim() && Number.isInteger(number) && number >= 10 && number <= 100) { setOpacityDraft(String(number)); if (number !== screen.boxOpacity) void saveScreen({ ...screen, boxOpacity: number }, { box_opacity: number }) } else setOpacityDraft(String(screen.boxOpacity)) }} /> %</label>
+      <Select variant="box" selectSize="small" label="박스 색" labelOption="sustain" disabled={Boolean(boxLock) || screenLocked} value={screenDraft.boxTone} options={BOX_TONE_OPTIONS} onChange={(tone) => { if (tone === 'dark' || tone === 'light' || tone === 'auto') editScreen({ boxTone: tone }) }} />
+      <label className="flex items-center gap-2">박스 불투명도<BoxOpacityInput value={opacityDraft} disabled={Boolean(boxLock) || screenLocked} onDraft={setOpacityDraft} onCommit={(value) => { const number = Number(value); if (value.trim() && Number.isInteger(number) && number >= 10 && number <= 100) { setOpacityDraft(String(number)); editScreen({ boxOpacity: number }) } else setOpacityDraft(String(screenDraftNow.current.boxOpacity)) }} /> %</label>
     </LockTip>
-    <LockTip fill reason={song.has_ruby ? null : '이 곡 가사에 루비가 없습니다'}><label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="루비 표시" disabled={!song.has_ruby || screenLocked} checked={Boolean(song.has_ruby && screen.ruby)} onChange={(event) => { const ruby = event.target.checked; void saveScreen({ ...screen, ruby }, { ruby }) }} />루비 표시</label></LockTip>
-    <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="곡 정보 카드" disabled={screenLocked} checked={Boolean(screen.titleCard)} onChange={(event) => { const titleCard = event.target.checked ? { seconds: 5 } : null; void saveScreen({ ...screen, titleCard }, { title_card: titleCard }) }} />곡 정보 카드</label>
-    <label className="flex items-center gap-2">카드 길이<SecondsInput label="곡 정보 카드 길이" editKey="title-card-seconds" onInputDraft={markDraft} onInvalid={markInvalid} value={screen.titleCard?.seconds ?? 5} min={2} max={15} disabled={!screen.titleCard || screenLocked} onCommit={(seconds) => { const titleCard = { seconds }; return saveScreen({ ...screen, titleCard }, { title_card: titleCard }) }} /> 초</label>
-    <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="카운트다운" disabled={screenLocked} checked={Boolean(screen.countdown)} onChange={(event) => { const countdown = event.target.checked ? { min_gap: 5 } : null; void saveScreen({ ...screen, countdown }, { countdown }) }} />카운트다운</label>
-    <label className="flex items-center gap-2">앞 공백<SecondsInput label="카운트다운 앞 공백" editKey="countdown-gap" onInputDraft={markDraft} onInvalid={markInvalid} value={screen.countdown?.min_gap ?? 5} min={3} max={60} disabled={!screen.countdown || screenLocked} onCommit={(min_gap) => { const countdown = { min_gap }; return saveScreen({ ...screen, countdown }, { countdown }) }} /> 초 이상</label>
+    <LockTip fill reason={song.has_ruby ? null : '이 곡 가사에 루비가 없습니다'}><label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="루비 표시" disabled={!song.has_ruby || screenLocked} checked={Boolean(song.has_ruby && screenDraft.ruby)} onChange={(event) => editScreen({ ruby: event.target.checked })} />루비 표시</label></LockTip>
+    <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="곡 정보 카드" disabled={screenLocked} checked={Boolean(screenDraft.titleCard)} onChange={(event) => editScreen({ titleCard: event.target.checked ? { seconds: 5 } : null })} />곡 정보 카드</label>
+    <label className="flex items-center gap-2">카드 길이<SecondsInput label="곡 정보 카드 길이" editKey="title-card-seconds" onInputDraft={markDraft} onInvalid={markInvalid} value={screenDraft.titleCard?.seconds ?? 5} min={2} max={15} disabled={!screenDraft.titleCard || screenLocked} onCommit={(seconds) => { editScreen({ titleCard: { seconds } }); return true }} /> 초</label>
+    <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="카운트다운" disabled={screenLocked} checked={Boolean(screenDraft.countdown)} onChange={(event) => editScreen({ countdown: event.target.checked ? { min_gap: 5 } : null })} />카운트다운</label>
+    <label className="flex items-center gap-2">앞 공백<SecondsInput label="카운트다운 앞 공백" editKey="countdown-gap" onInputDraft={markDraft} onInvalid={markInvalid} value={screenDraft.countdown?.min_gap ?? 5} min={3} max={60} disabled={!screenDraft.countdown || screenLocked} onCommit={(min_gap) => { editScreen({ countdown: { min_gap } }); return true }} /> 초 이상</label>
     {screenError && <p role="alert" className="text-rose-700">{screenError}</p>}
+    <div className="sticky -bottom-4 z-20 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
+      <LockTip reason={screenEditBlocked}><Button size="small" variant="secondary" appearance="outlined" disabled={screenEditBlocked !== null} onClick={revertScreen}>되돌리기</Button></LockTip>
+      <LockTip reason={screenEditBlocked}><Button size="small" disabled={screenEditBlocked !== null} onClick={applyScreen}>적용</Button></LockTip>
+    </div>
   </fieldset>
-  const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 w-[min(360px,90vw)] overflow-y-auto border-l border-slate-200 bg-white p-4 shadow-xl' : 'shrink-0 overflow-y-auto border-l border-slate-200 bg-white p-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>
+  const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 flex w-[min(360px,90vw)] flex-col overflow-hidden border-l border-slate-200 bg-white px-4 pt-4 shadow-xl' : 'flex shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-white px-4 pt-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>
     {drawerMode && <Button size="small" variant="secondary" appearance="outlined" onClick={() => { setDrawer(false); settingsButton.current?.focus() }}>설정 닫기</Button>}
-    <Tabs aria-label="인스펙터" value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: screenPanel }]} />
+    <Tabs aria-label="인스펙터" className={INSPECTOR_TABS_CLASS_NAME} value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: <div className="relative min-h-full">{screenPanel}{screenApplying && <ScreenApplying making={visualizerMaking} saving={applying} />}</div> }]} />
   </aside>
   return <div hidden={!visible} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900">
     {dialog}
@@ -715,7 +771,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <div className={`relative flex min-h-0 ${monitorFits ? 'flex-1' : 'shrink-0'}`}>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {monitorFits && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
-          {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={song.job?.kind === 'make'} /> : visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} semitones={mixer.playKey} audio={mixerClock} playing={playing} position={position} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />}
+          {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={song.job?.kind === 'make'} /> : visible && <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} semitones={mixer.playKey} audio={mixerClock} playing={playing} position={position} reloadKey={reloadKey} backgroundRevision={backgroundRevision} onVisualizerMaking={showVisualizerMaking} fontCache={fontCache} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />}
         </div>}
         <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><IconAction label={playing && !repeating ? '일시 정지' : '곡 전체 재생'} icon={playing && !repeating ? 'pause' : 'play'} primary keyshortcuts={playing && repeating ? undefined : 'Space'} description={PLAYBACK_KEYS_HINT} disabled={!playable} onClick={() => void mixer.playAll()} /><IconAction label="블록 반복" icon="repeat" pressed={repeating} description={repeating ? '선택한 블록을 반복하는 중입니다. 누르면 멈춥니다.' : '선택한 블록만 계속 반복해서 재생합니다.'} disabled={!block || !playable} onClick={() => void mixer.repeat()} /><span>{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
         <div ref={mixerRef}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} keyOpen={keyOpen && visible} onKeyOpenChange={setKeyOpen} /></div>

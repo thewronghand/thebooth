@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { initialMonitorSettings, selectedBackground } from '@/features/editor/monitorSettings'
+import { initialMonitorSettings, screenPatch, selectedBackground } from '@/features/editor/monitorSettings'
 import { createApi, type Song } from '@/lib/api'
 
 const song = { source: { video: false }, background: null, export_defaults: null } as unknown as Song
@@ -19,6 +19,13 @@ describe('미리보기 화면 설정', () => {
     expect(initialMonitorSettings(song)).toMatchObject({ background: 'solid', box: false, boxOpacity: 60, resolution: '1280x720' })
     expect(initialMonitorSettings({ ...song, source: { ...song.source!, video: true } })).toMatchObject({ background: 'source', box: true })
     expect(initialMonitorSettings({ ...song, background: { filename: 'x', original_name: 'x' } })).toMatchObject({ background: 'image', box: true })
+  })
+  it('적용할 설정은 바뀐 것만 담고, 배경을 바꾸면 박스를 함께 담는다', () => {
+    const applied = initialMonitorSettings(song)
+    expect(screenPatch(applied, applied)).toEqual({})
+    expect(screenPatch(applied, { ...applied, background: 'image' })).toEqual({ background: 'image', box: false })
+    expect(screenPatch(applied, { ...applied, boxOpacity: 40, ruby: true, titleCard: { seconds: 7 }, squareView: 'graph' })).toEqual({ box_opacity: 40, ruby: true, title_card: { seconds: 7 }, square_view: 'graph' })
+    expect(screenPatch({ ...applied, countdown: { min_gap: 5 } }, { ...applied, countdown: null })).toEqual({ countdown: null })
   })
   it('CSP는 지정한 두 항목만 추가하고 개발 치환도 wasm 옵션을 보존한다', () => {
     const html = readFileSync('src/renderer/index.html', 'utf8')
