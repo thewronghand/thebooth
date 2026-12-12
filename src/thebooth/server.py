@@ -1594,12 +1594,51 @@ def create_app(
     return app
 
 
-def _watch_parent(on_eof: Callable[[], None]) -> None:
-    try:
-        descriptor = sys.stdin.fileno()
-    except Exception:
+_STD_INPUT_HANDLE = -10
+
+
+def watch_parent(on_eof: Callable[[], None]) -> None:
+    """부모(앱)가 표준 입력을 닫으면 `on_eof`를 부른다. 감시는 표준 입력을 떼어 낸 사본으로 한다.
+
+    표준 입력 자리는 빈 장치로 바꿔, 이 뒤에 띄우는 자식 프로세스가 감시 중인 파이프를 물려받지
+    않게 한다. Windows에서는 동기 파이프에 읽기가 걸려 있으면 같은 파이프에 대한 다른 동작이 그
+    읽기가 끝날 때까지 막혀서, 파이프를 물려받은 spawn 자식이 시작하다 멈춘다.
+    """
+    descriptor = _detach_stdin()
+    if descriptor is None:
         print("부모 감시 비활성", file=sys.stderr, flush=True)
         return
+    threading.Thread(
+        target=_watch_parent, args=(descriptor, on_eof), name="thebooth-stdin", daemon=True
+    ).start()
+
+
+def _detach_stdin() -> int | None:
+    """표준 입력을 상속되지 않는 사본으로 옮기고, 표준 입력 자리에는 빈 장치를 둔다."""
+    try:
+        descriptor = sys.stdin.fileno()
+        watched = os.dup(descriptor)
+    except Exception:
+        return None
+    try:
+        empty = os.open(os.devnull, os.O_RDONLY)
+        try:
+            os.dup2(empty, descriptor)
+        finally:
+            os.close(empty)
+    except OSError:
+        os.close(watched)
+        return None
+    if sys.platform == "win32" and descriptor == 0:
+        import ctypes
+        import msvcrt
+
+        # 외부 제약: CreateProcess는 fd가 아니라 Win32 표준 입력 핸들을 본다.
+        ctypes.windll.kernel32.SetStdHandle(_STD_INPUT_HANDLE, msvcrt.get_osfhandle(0))
+    return watched
+
+
+def _watch_parent(descriptor: int, on_eof: Callable[[], None]) -> None:
     try:
         while os.read(descriptor, 4096):
             pass
@@ -1653,9 +1692,7 @@ def serve(port: int = 0) -> None:
             app.state.jobs.request_shutdown()
             server.should_exit = True
 
-        threading.Thread(
-            target=_watch_parent, args=(parent_closed,), name="thebooth-stdin", daemon=True
-        ).start()
+        watch_parent(parent_closed)
         server.run(sockets=[sock])
     finally:
         sock.close()
