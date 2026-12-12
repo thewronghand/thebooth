@@ -53,7 +53,9 @@ START_SECONDS = 20.0  # 구간 프로세스가 이 안에 시작하지 못하면
 FAILED = "비주얼라이저 영상을 만들지 못했습니다: "
 Codec = Literal["mov", "webm"]
 Region = tuple[slice, slice]
-_STALLED = threading.Event()  # 한 번 멈춘 프로세스(사이드카)는 그 뒤로 나눠 그리지 않는다
+_STALLED = (
+    threading.Event()
+)  # 프로세스 띄우기가 돌아오지 않은 사이드카는 그 뒤로 나눠 그리지 않는다
 
 
 class SlotPainter(Protocol):
@@ -271,7 +273,6 @@ def encode(
             _encode_parts(overlay, layer, bounds, out, ffmpeg, codec, reporter)
             return layer
         except _Stalled as exc:
-            _STALLED.set()
             print(f"비주얼라이저를 한 프로세스로 그립니다: {exc}", file=sys.stderr, flush=True)
     command = _command(ffmpeg, layer, codec, out)
     _pipe(command, frames(layer, overlay.painters(), last, reporter), reporter)
@@ -319,7 +320,7 @@ def _encode_parts(
 
 
 class _Stalled(Exception):
-    """구간 프로세스가 `START_SECONDS` 안에 그리기를 시작하지 못했다."""
+    """구간 프로세스가 `START_SECONDS` 안에 그리기를 시작하지 못했다(늦었거나 멈췄다)."""
 
 
 def _ffmpeg_head(ffmpeg: Path) -> list[str]:
@@ -418,42 +419,82 @@ def _render_parts(parts: list[_Part], reporter: Progress) -> None:
         for index, part in enumerate(parts)
     ]
     errors: list[BaseException] = []
+    abort = threading.Event()
     starter = threading.Thread(
-        target=_start, args=(processes, errors), name="thebooth-visualizer-start", daemon=True
+        target=_start,
+        args=(processes, abort, errors),
+        name="thebooth-visualizer-start",
+        daemon=True,
     )
     try:
         starter.start()
-        _await_start(starter, started, errors, reporter)
+        _await_start(processes, starter, started, errors, failures, reporter)
         _watch(processes, done, failures, reporter)
     finally:
+        abort.set()
         cancel.set()
+        starter.join(TERMINATE_TIMEOUT)
         _stop(processes)
         failures.close()
+        if starter.is_alive():
+            # start()가 돌아오지 않았다: 이 프로세스에서는 나눠 그리기가 막혀 있다.
+            _STALLED.set()
 
 
-def _start(processes: list[SpawnProcess], errors: list[BaseException]) -> None:
-    """프로세스를 차례로 띄운다. 띄우기가 막혀도 그리기를 기다리는 쪽이 멈추지 않게 따로 돈다."""
+def _start(
+    processes: list[SpawnProcess], abort: threading.Event, errors: list[BaseException]
+) -> None:
+    """프로세스를 차례로 띄운다. 띄우기가 막혀도 그리기를 기다리는 쪽이 멈추지 않게 따로 돈다.
+
+    `abort`가 서면 남은 프로세스는 띄우지 않는다.
+    """
     try:
         for process in processes:
+            if abort.is_set():
+                return
             process.start()
     except BaseException as exc:
         errors.append(exc)
 
 
 def _await_start(
+    processes: list[SpawnProcess],
     starter: threading.Thread,
     started: SynchronizedArray[int],
     errors: list[BaseException],
+    failures: multiprocessing.Queue[str],
     reporter: Progress,
 ) -> None:
+    """모든 구간 프로세스가 그리기를 시작할 때까지 기다린다.
+
+    띄우기가 실패하거나 시작 전에 끝난 프로세스가 있으면 오류다. `START_SECONDS` 안에 시작하지
+    못한 것만 `_Stalled`(한 프로세스로 되돌릴 일)다.
+    """
     deadline = time.monotonic() + START_SECONDS
     while starter.is_alive() or not all(started[:]):
         reporter.check_cancelled()
         if errors:
-            raise _Stalled(f"프로세스를 띄우지 못했습니다: {errors[0]!r}")
+            raise ValueError(f"{FAILED}프로세스를 띄우지 못했습니다: {errors[0]!r}")
+        ended = [
+            process.exitcode
+            for index, process in enumerate(processes)
+            if process.pid is not None
+            and process.exitcode is not None
+            and (process.exitcode != 0 or not started[index])
+        ]
+        if ended:
+            _raise_failure(failures, f"그리는 프로세스가 끝났습니다(종료 코드 {ended[0]}).")
         if time.monotonic() > deadline:
             raise _Stalled(f"{START_SECONDS}초 안에 그리기를 시작하지 못했습니다.")
         time.sleep(POLL_SECONDS)
+
+
+def _raise_failure(failures: multiprocessing.Queue[str], fallback: str) -> None:
+    try:
+        reason = failures.get(timeout=TERMINATE_TIMEOUT)
+    except queue.Empty:
+        reason = fallback
+    raise ValueError(reason if reason.startswith(FAILED) else FAILED + reason)
 
 
 def _watch(
@@ -472,13 +513,7 @@ def _watch(
         running = [process for process in running if process.exitcode is None]
     reporter.check_cancelled()
     if any(process.exitcode != 0 for process in processes):
-        try:
-            reason = failures.get(timeout=TERMINATE_TIMEOUT)
-        except queue.Empty:
-            reason = "그리는 프로세스가 비정상 종료했습니다."
-        if not reason.startswith(FAILED):
-            reason = FAILED + reason
-        raise ValueError(reason)
+        _raise_failure(failures, "그리는 프로세스가 비정상 종료했습니다.")
 
 
 def _stop(processes: list[SpawnProcess]) -> None:

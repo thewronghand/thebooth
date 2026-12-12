@@ -1594,7 +1594,7 @@ def create_app(
     return app
 
 
-STD_INPUT_HANDLE = -10
+_STD_INPUT_HANDLE = -10
 
 
 def watch_parent(on_eof: Callable[[], None]) -> None:
@@ -1620,17 +1620,21 @@ def _detach_stdin() -> int | None:
         watched = os.dup(descriptor)
     except Exception:
         return None
-    empty = os.open(os.devnull, os.O_RDONLY)
     try:
-        os.dup2(empty, descriptor)
-    finally:
-        os.close(empty)
+        empty = os.open(os.devnull, os.O_RDONLY)
+        try:
+            os.dup2(empty, descriptor)
+        finally:
+            os.close(empty)
+    except OSError:
+        os.close(watched)
+        return None
     if sys.platform == "win32" and descriptor == 0:
         import ctypes
         import msvcrt
 
         # 외부 제약: CreateProcess는 fd가 아니라 Win32 표준 입력 핸들을 본다.
-        ctypes.windll.kernel32.SetStdHandle(STD_INPUT_HANDLE, msvcrt.get_osfhandle(0))
+        ctypes.windll.kernel32.SetStdHandle(_STD_INPUT_HANDLE, msvcrt.get_osfhandle(0))
     return watched
 
 

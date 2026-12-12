@@ -349,3 +349,38 @@ def test_completed_history_prunes_successful_jobs(tmp_path: Path) -> None:
         assert client.get(f"/jobs/{ids[0]}", headers=HEADERS).status_code == 404
         assert jobs.get(ids[1])["status"] == "done"
         assert jobs.get(ids[-1])["status"] == "done"
+
+
+def test_parent_watch_keeps_running_when_stdin_cannot_be_replaced(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = os.open(os.devnull, os.O_RDONLY)
+    copies: list[int] = []
+    dup, dup2 = os.dup, os.dup2
+
+    class Input:
+        def fileno(self) -> int:
+            return source
+
+    def copied(descriptor: int) -> int:
+        copy = dup(descriptor)
+        if descriptor == source:
+            copies.append(copy)
+        return copy
+
+    def refuse(origin: int, target: int, inheritable: bool = True) -> int:
+        if target == source:
+            raise OSError("dup2 refused")
+        return dup2(origin, target, inheritable)
+
+    monkeypatch.setattr(sys, "stdin", Input())
+    monkeypatch.setattr(os, "dup", copied)
+    monkeypatch.setattr(os, "dup2", refuse)
+    try:
+        server.watch_parent(lambda: None)
+        assert capsys.readouterr().err == "부모 감시 비활성\n"
+        assert len(copies) == 1
+        with pytest.raises(OSError):
+            os.fstat(copies[0])
+    finally:
+        os.close(source)

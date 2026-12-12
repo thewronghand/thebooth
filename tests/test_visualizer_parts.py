@@ -5,6 +5,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from multiprocessing.context import SpawnProcess
@@ -216,8 +217,22 @@ def test_a_failing_part_fails_the_whole_layer(split: None, tmp_path: Path) -> No
     assert not multiprocessing.active_children()
 
 
-def test_parts_that_never_start_fall_back_to_one_process(
+def _join_starters() -> None:
+    for thread in threading.enumerate():
+        if thread.name == "thebooth-visualizer-start":
+            thread.join(10)
+
+
+@pytest.fixture
+def fresh_stall(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    stalled = threading.Event()
+    monkeypatch.setattr(frames, "_STALLED", stalled)
+    return stalled
+
+
+def test_parts_that_never_start_fall_back_and_stay_in_one_process(
     split: None,
+    fresh_stall: threading.Event,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -232,14 +247,87 @@ def test_parts_that_never_start_fall_back_to_one_process(
 
     monkeypatch.setattr(SpawnProcess, "start", stuck)
     monkeypatch.setattr(frames, "START_SECONDS", 0.5)
-    monkeypatch.setattr(frames, "_STALLED", threading.Event())
     end = 13.0
     try:
         out = tmp_path / "layer.mov"
         layer = frames.encode(STATEFUL, out, ffmpeg, "mov", end=end)
         assert _decoded(ffmpeg, out, layer) == list(frames.frames(layer, STATEFUL.painters(), end))
         assert "한 프로세스로 그립니다" in capsys.readouterr().err
+        assert fresh_stall.is_set()
         frames.encode(STATEFUL, tmp_path / "again.mov", ffmpeg, "mov", end=end)
         assert len(calls) == 1
     finally:
         release.set()
+        _join_starters()
+    assert not multiprocessing.active_children()
+
+
+def test_slow_parts_fall_back_once_and_are_tried_again(
+    split: None,
+    fresh_stall: threading.Event,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ffmpeg = _real_ffmpeg()
+    start = SpawnProcess.start
+    calls: list[SpawnProcess] = []
+
+    def slow(process: SpawnProcess) -> None:
+        calls.append(process)
+        time.sleep(1.5)
+        start(process)
+
+    monkeypatch.setattr(SpawnProcess, "start", slow)
+    monkeypatch.setattr(frames, "START_SECONDS", 0.3)
+    end = 13.0
+    out = tmp_path / "layer.mov"
+    layer = frames.encode(STATEFUL, out, ffmpeg, "mov", end=end)
+    _join_starters()
+    # 늦은 시작 뒤 남은 구간은 띄우지 않고, 띄운 것은 정리한다.
+    assert len(calls) == 1
+    assert not multiprocessing.active_children()
+    assert not fresh_stall.is_set()
+    assert _decoded(ffmpeg, out, layer) == list(frames.frames(layer, STATEFUL.painters(), end))
+    frames.encode(STATEFUL, tmp_path / "again.mov", ffmpeg, "mov", end=end)
+    _join_starters()
+    assert len(calls) == 2
+
+
+def test_a_part_that_cannot_be_started_is_an_error(
+    split: None,
+    fresh_stall: threading.Event,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def broken(process: SpawnProcess) -> None:
+        raise RuntimeError("피클할 수 없음")
+
+    monkeypatch.setattr(SpawnProcess, "start", broken)
+    with pytest.raises(
+        ValueError, match="^비주얼라이저 영상을 만들지 못했습니다: .*피클할 수 없음"
+    ):
+        frames.encode(STATEFUL, tmp_path / "out.mov", tmp_path / "ffmpeg", "mov", end=13.0)
+    assert "한 프로세스로 그립니다" not in capsys.readouterr().err
+    assert not fresh_stall.is_set()
+
+
+def test_a_part_that_ends_before_starting_is_an_error(
+    split: None,
+    fresh_stall: threading.Event,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start = SpawnProcess.start
+
+    def dying(process: SpawnProcess) -> None:
+        process._target = os._exit  # type: ignore[attr-defined]
+        process._args = (3,)  # type: ignore[attr-defined]
+        start(process)
+
+    monkeypatch.setattr(SpawnProcess, "start", dying)
+    began = time.monotonic()
+    with pytest.raises(ValueError, match=f"^{frames.FAILED}.*종료 코드 3"):
+        frames.encode(STATEFUL, tmp_path / "out.mov", tmp_path / "ffmpeg", "mov", end=13.0)
+    assert time.monotonic() - began < frames.START_SECONDS
+    assert not multiprocessing.active_children()
