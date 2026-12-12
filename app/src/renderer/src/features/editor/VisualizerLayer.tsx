@@ -1,6 +1,7 @@
 import { useRef, useState, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
+import { useLatestRef } from '@/hooks/useLatestRef'
 import type { Api, LayerBox, VisualizerPreviewRequest } from '@/lib/api'
 import { isTerminal } from '@/lib/jobEvents'
 import { frameLoop, timeout } from '@/lib/scheduler'
@@ -9,6 +10,7 @@ import type { PlaybackClock } from './mixerEngine'
 export const VISUALIZER_DELAY_MS = 300
 export const VISUALIZER_POLL_MS = 400
 const VIDEO_TOLERANCE_SECONDS = 0.08
+const END_MARGIN_SECONDS = 0.05
 const STAGE_WIDTH = 1280
 const STAGE_HEIGHT = 720
 
@@ -45,6 +47,10 @@ async function prepare(api: Api, songId: string, request: VisualizerPreviewReque
   }
 }
 
+function pastEnd(player: HTMLVideoElement, moment: number): boolean {
+  return Number.isFinite(player.duration) && moment >= player.duration - END_MARGIN_SECONDS
+}
+
 export function layerStyle(box: LayerBox): { left: string; top: string; width: string; height: string } {
   const percent = (value: number, total: number) => `${value / total * 100}%`
   return { left: percent(box[0], STAGE_WIDTH), top: percent(box[1], STAGE_HEIGHT), width: percent(box[2] - box[0], STAGE_WIDTH), height: percent(box[3] - box[1], STAGE_HEIGHT) }
@@ -53,6 +59,7 @@ export function layerStyle(box: LayerBox): { left: string; top: string; width: s
 export function VisualizerLayer({ api, songId, request, revision, audio, playing, position }: Props) {
   const video = useRef<HTMLVideoElement>(null)
   const input = JSON.stringify(request)
+  const latestRequest = useLatestRef(request)
   const wanted = `${songId}\n${revision}\n${input}`
   const [outcome, setOutcome] = useState<{ wanted: string; shown: Shown | null; failed: boolean } | null>(null)
   const current = outcome?.wanted === wanted ? outcome : null
@@ -69,11 +76,19 @@ export function VisualizerLayer({ api, songId, request, revision, audio, playing
   }, [api, songId, input, wanted])
 
   useAbortableEffect((signal) => {
+    signal.addEventListener('abort', () => {
+      const off = { ...latestRequest.current, square_view: 'off' as const, wide_view: 'off' as const }
+      void Promise.resolve().then(() => api.startVisualizerPreview(songId, off)).catch(() => {})
+    })
+  }, [api, songId, latestRequest])
+
+  useAbortableEffect((signal) => {
     const player = video.current
     if (!player || !shown) return
     const sync = () => {
       const clock = audio.current
       if (!clock) return
+      if (pastEnd(player, clock.currentTime)) { if (!player.paused) player.pause(); return }
       if (!player.seeking && Math.abs(player.currentTime - clock.currentTime) > VIDEO_TOLERANCE_SECONDS) player.currentTime = clock.currentTime
       if (!playing || document.hidden) player.pause()
       else if (player.paused) void player.play().catch(() => {})
@@ -85,7 +100,7 @@ export function VisualizerLayer({ api, songId, request, revision, audio, playing
 
   useApplyEffect(() => {
     const player = video.current; const clock = audio.current
-    if (playing || !player || !clock || player.seeking) return
+    if (playing || !player || !clock || player.seeking || pastEnd(player, clock.currentTime)) return
     if (Math.abs(player.currentTime - clock.currentTime) > VIDEO_TOLERANCE_SECONDS) player.currentTime = clock.currentTime
   }, [position, audio, playing, shown])
 

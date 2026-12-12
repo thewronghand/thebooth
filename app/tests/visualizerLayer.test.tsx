@@ -8,12 +8,12 @@ import { VISUALIZER_DELAY_MS, VISUALIZER_POLL_MS, VisualizerLayer, layerStyle } 
 const request: VisualizerPreviewRequest = { resolution: '1280x720', box_opacity: 60, square_view: 'graph', wide_view: 'bars', box_tone: 'dark', semitones: 0 }
 const box: [number, number, number, number] = [40, 448, 1240, 708]
 let harness: HookHarness | undefined
-let player: { currentTime: number; paused: boolean; seeking: boolean; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn> }
+let player: { currentTime: number; duration: number; paused: boolean; seeking: boolean; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn> }
 let clock: { current: { currentTime: number } }
 
 beforeEach(() => {
   vi.useFakeTimers()
-  player = { currentTime: 0, paused: true, seeking: false, play: vi.fn(async () => { player.paused = false }), pause: vi.fn(() => { player.paused = true }) }
+  player = { currentTime: 0, duration: Number.NaN, paused: true, seeking: false, play: vi.fn(async () => { player.paused = false }), pause: vi.fn(() => { player.paused = true }) }
   clock = { current: { currentTime: 3 } }
   vi.stubGlobal('window', { requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(() => fn(0), 16), cancelAnimationFrame: clearTimeout })
   vi.stubGlobal('document', { hidden: false, addEventListener: () => {}, removeEventListener: () => {} })
@@ -108,4 +108,31 @@ it('그릴 칸이 없거나 작업이 취소되면 아무것도 깔지 않고, �
   mount(failed.api)
   await settle(VISUALIZER_DELAY_MS + VISUALIZER_POLL_MS)
   expect(findElement(harness!.tree, (item) => item.props.role === 'status')?.props.children).toBe('비주얼라이저 미리보기를 만들지 못했습니다.')
+})
+
+it('재생 시계가 영상 끝을 넘으면 멈춘 채 두고 다시 감거나 틀지 않는다', async () => {
+  const { api } = fakeApi([{ key: 'k1', box, ready: true }])
+  const state = mount(api)
+  await settle(VISUALIZER_DELAY_MS)
+  player.duration = 20
+  state.playing = true; harness!.rerender(); await harness!.flush()
+  expect(player.play).toHaveBeenCalledTimes(1)
+  player.currentTime = 20; player.paused = false; clock.current.currentTime = 25
+  await vi.advanceTimersByTimeAsync(20)
+  expect(player.paused).toBe(true)
+  player.play.mockClear()
+  await vi.advanceTimersByTimeAsync(100)
+  expect(player.play).not.toHaveBeenCalled()
+  expect(player.currentTime).toBe(20)
+  state.playing = false; clock.current.currentTime = 30; state.position = 30; harness!.rerender(); await harness!.flush()
+  expect(player.currentTime).toBe(20)
+})
+
+it('레이어가 사라지면 만들던 미리보기 작업을 그만두게 한다', async () => {
+  const { api, start } = fakeApi([{ key: 'k1', box, job_id: 'j1' }])
+  mount(api)
+  await settle(VISUALIZER_DELAY_MS)
+  harness!.unmount(); harness = undefined
+  await Promise.resolve(); await Promise.resolve()
+  expect(start).toHaveBeenLastCalledWith('song', { ...request, square_view: 'off', wide_view: 'off' })
 })
