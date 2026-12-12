@@ -78,7 +78,7 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     expect(frameLook(spec)).toEqual({ shade: [[0, 'dark']], opacity: 60 })
   })
 
-  it('보내는 중인 묶음은 3개까지만 두고 모든 묶음을 순번과 함께 보낸다', async () => {
+  it('보내는 중인 묶음은 IN_FLIGHT개까지만 두고 모든 묶음을 순번과 함께 보낸다', async () => {
     const { canvas } = fakeCanvas()
     const pending: { seq: number; done: () => void }[] = []
     let most = 0
