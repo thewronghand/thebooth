@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import tempfile
 import threading
 import time
@@ -226,6 +227,8 @@ def _verify(
 # 편집기에서 곡 전체를 바꾼 키(0 제외)를 종류별로 몇 개까지 남길지. 내보내기도 이 결과를 다시 쓴다.
 KEY_TRACK_COUNT = 4
 MAX_SEMITONES = 12
+# 키 부호(+/-)가 이름 구분자 "-"와 겹치므로 부호를 붙여 읽는다
+_SHIFTED_STEM = re.compile(r"k([+-]\d+)-(.+)")
 
 
 def _track_name(kind: TrackKind, semitones: int, fingerprint: str) -> str:
@@ -241,12 +244,11 @@ def _track_key(path: Path, kind: TrackKind) -> tuple[int, str] | None:
     if stem == path.stem:
         return None
     semitones = 0
-    if stem.startswith("k"):
-        value, _, stem = stem[1:].partition("-")
-        try:
-            semitones = int(value)
-        except ValueError:
-            return None
+    shifted = _SHIFTED_STEM.fullmatch(stem)
+    if shifted:
+        semitones, stem = int(shifted[1]), shifted[2]
+    elif stem.startswith("k"):
+        return None
     return (semitones, stem) if len(stem) == 64 else None
 
 

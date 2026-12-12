@@ -76,6 +76,29 @@ def test_shifted_tracks_keep_only_recent_keys(tmp_path: Path) -> None:
         assert any(key and key[0] == 0 for key in parsed)
 
 
+def test_negative_keys_stay_listed_after_another_key(tmp_path: Path) -> None:
+    with fixtures(tmp_path) as client:
+        song_id, folder = prepare(client, tmp_path)
+        url = f"/songs/{song_id}/audio"
+        for semitones in (0, -8, -5):
+            for kind in ("mr", "vocals"):
+                params: dict[str, Any] = {"kind": kind, "scaled": "true", "semitones": semitones}
+                assert client.get(url, headers=HEADERS, params=params).status_code == 200
+        keys = client.get(f"/songs/{song_id}/playback/keys", headers=HEADERS).json()
+        assert keys == {"semitones": [-8, -5, 0]}
+        names = {path.name for path in (folder / ".playback").glob("mixer-mr-k-8-*.wav")}
+        assert len(names) == 1
+
+
+def test_track_key_reads_signed_keys() -> None:
+    fingerprint = "a" * 64
+    for semitones in (-12, -8, -1, 0, 1, 12):
+        name = playback._track_name("mr", semitones, fingerprint)
+        assert playback._track_key(Path(name), "mr") == (semitones, fingerprint)
+    assert playback._track_key(Path(f"mixer-mr-k8-{fingerprint}.wav"), "mr") is None
+    assert playback._track_key(Path(f"mixer-mr-kx-{fingerprint}.wav"), "mr") is None
+
+
 def test_shifted_track_rejects_out_of_range_keys(tmp_path: Path) -> None:
     with fixtures(tmp_path) as client:
         song_id, _ = prepare(client, tmp_path)
