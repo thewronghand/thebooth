@@ -223,7 +223,6 @@ class PreviewSubtitlesRequest(BaseModel):
     wide_view: WideView | None = None
     box_tone: ToneChoice | None = None
     background: video_options.Background | None = None
-    semitones: int = Field(default=0, ge=-12, le=12)
 
 
 class VisualizerPreviewRequest(BaseModel):
@@ -1213,7 +1212,6 @@ def create_app(
                 pitch_bars=body.pitch_bars,
                 square_view=body.square_view,
                 wide_view=body.wide_view,
-                semitones=body.semitones,
                 box_tone=body.box_tone,
                 background=body.background,
             )

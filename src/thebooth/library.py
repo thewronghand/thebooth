@@ -1535,7 +1535,6 @@ class Library:
         title_card: TitleCard | None = None,
         countdown: Countdown | None = None,
         pitch_bars: bool | None = None,
-        semitones: int = 0,
         box_tone: ToneChoice | None = None,
         background: video_options.Background | None = None,
         square_view: SquareView | None = None,

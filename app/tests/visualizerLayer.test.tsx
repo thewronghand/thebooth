@@ -1,0 +1,111 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Api, VisualizerPreview, VisualizerPreviewRequest } from '@/lib/api'
+import { findElement, HookHarness, type Element } from './hookHarness'
+
+vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
+import { VISUALIZER_DELAY_MS, VISUALIZER_POLL_MS, VisualizerLayer, layerStyle } from '@/features/editor/VisualizerLayer'
+
+const request: VisualizerPreviewRequest = { resolution: '1280x720', box_opacity: 60, square_view: 'graph', wide_view: 'bars', box_tone: 'dark', semitones: 0 }
+const box: [number, number, number, number] = [40, 448, 1240, 708]
+let harness: HookHarness | undefined
+let player: { currentTime: number; paused: boolean; seeking: boolean; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn> }
+let clock: { current: { currentTime: number } }
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  player = { currentTime: 0, paused: true, seeking: false, play: vi.fn(async () => { player.paused = false }), pause: vi.fn(() => { player.paused = true }) }
+  clock = { current: { currentTime: 3 } }
+  vi.stubGlobal('window', { requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(() => fn(0), 16), cancelAnimationFrame: clearTimeout })
+  vi.stubGlobal('document', { hidden: false, addEventListener: () => {}, removeEventListener: () => {} })
+})
+afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
+
+function fakeApi(answers: VisualizerPreview[], statuses: string[] = []) {
+  const start = vi.fn(async () => answers.shift() ?? { key: null })
+  const getJob = vi.fn(async () => ({ status: statuses.shift() ?? 'running', error: null }))
+  return { api: { startVisualizerPreview: start, getJob, visualizerPreviewUrl: (id: string, key: string) => `media/${id}/${key}` } as unknown as Api, start, getJob }
+}
+
+function mount(api: Api, props: { playing?: boolean; position?: number; request?: VisualizerPreviewRequest; revision?: string } = {}) {
+  const state = { playing: false, position: 0, request, revision: 'ready', ...props }
+  harness = new HookHarness(() => {
+    const tree = VisualizerLayer({ api, songId: 'song', request: state.request, revision: state.revision, audio: clock as never, playing: state.playing, position: state.position })
+    const shown = findElement(tree, (item) => item.type === 'video')
+    if (shown) (shown.props.ref as { current: unknown }).current = player
+    return tree
+  })
+  return state
+}
+const layer = (): Element | undefined => findElement(harness!.tree, (item) => item.type === 'video')
+const settle = async (ms: number) => { await harness!.flush(); await vi.advanceTimersByTimeAsync(ms); await harness!.flush() }
+
+it('레이어 상자를 화면 비율로 놓는다', () => {
+  expect(layerStyle(box)).toEqual({ left: '3.125%', top: '62.22222222222222%', width: '93.75%', height: '36.11111111111111%' })
+})
+
+it('만드는 동안 아무것도 보이지 않다가, 작업이 끝나면 다시 물어 받은 영상을 깐다', async () => {
+  const { api, start, getJob } = fakeApi([{ key: 'k1', box, job_id: 'j1' }, { key: 'k1', box, ready: true }], ['running', 'done'])
+  mount(api)
+  await settle(VISUALIZER_DELAY_MS)
+  expect(start).toHaveBeenCalledWith('song', request, expect.anything())
+  expect(layer()).toBeUndefined()
+  await settle(VISUALIZER_POLL_MS)
+  expect(layer()).toBeUndefined()
+  await settle(VISUALIZER_POLL_MS)
+  expect(getJob).toHaveBeenCalledTimes(2)
+  expect(start).toHaveBeenCalledTimes(2)
+  const video = layer()!
+  expect(video.props).toEqual(expect.objectContaining({ src: 'media/song/k1', muted: true, className: 'pointer-events-none absolute', style: layerStyle(box) }))
+  expect(video.props.controls).toBeUndefined()
+  expect(player.currentTime).toBe(3)
+})
+
+it('설정이 바뀌면 이전 영상을 내리고 새로 만든 것으로 바꾼다', async () => {
+  const { api, start } = fakeApi([{ key: 'k1', box, ready: true }, { key: 'k2', box: [40, 448, 300, 708], ready: true }])
+  const state = mount(api)
+  await settle(VISUALIZER_DELAY_MS)
+  expect(layer()?.props.src).toBe('media/song/k1')
+  state.request = { ...request, semitones: 2 }; harness!.rerender(); await harness!.flush()
+  expect(layer()).toBeUndefined()
+  await settle(VISUALIZER_DELAY_MS)
+  expect(start).toHaveBeenLastCalledWith('song', { ...request, semitones: 2 }, expect.anything())
+  expect(layer()?.props.src).toBe('media/song/k2')
+})
+
+it('재생 시계를 따라 재생·멈춤·위치를 맞춘다', async () => {
+  const { api } = fakeApi([{ key: 'k1', box, ready: true }])
+  const state = mount(api)
+  await settle(VISUALIZER_DELAY_MS)
+  expect(player.play).not.toHaveBeenCalled()
+  state.playing = true; harness!.rerender(); await harness!.flush()
+  expect(player.play).toHaveBeenCalled()
+  clock.current.currentTime = 10
+  await vi.advanceTimersByTimeAsync(20)
+  expect(player.currentTime).toBe(10)
+  player.currentTime = 10.05; clock.current.currentTime = 10.1
+  await vi.advanceTimersByTimeAsync(20)
+  expect(player.currentTime).toBe(10.05)
+  state.playing = false; harness!.rerender(); await harness!.flush()
+  expect(player.paused).toBe(true)
+  clock.current.currentTime = 42; state.position = 42; harness!.rerender(); await harness!.flush()
+  expect(player.currentTime).toBe(42)
+})
+
+it('그릴 칸이 없거나 작업이 취소되면 아무것도 깔지 않고, 실패하면 알린다', async () => {
+  const off = fakeApi([{ key: null }])
+  mount(off.api)
+  await settle(VISUALIZER_DELAY_MS)
+  expect(layer()).toBeUndefined()
+  harness!.unmount()
+  const cancelled = fakeApi([{ key: 'k1', box, job_id: 'j1' }], ['cancelled'])
+  mount(cancelled.api)
+  await settle(VISUALIZER_DELAY_MS + VISUALIZER_POLL_MS)
+  expect(cancelled.start).toHaveBeenCalledOnce()
+  expect(layer()).toBeUndefined()
+  expect(findElement(harness!.tree, (item) => item.props.role === 'status')).toBeUndefined()
+  harness!.unmount()
+  const failed = fakeApi([{ key: 'k1', box, job_id: 'j1' }], ['failed'])
+  mount(failed.api)
+  await settle(VISUALIZER_DELAY_MS + VISUALIZER_POLL_MS)
+  expect(findElement(harness!.tree, (item) => item.props.role === 'status')?.props.children).toBe('비주얼라이저 미리보기를 만들지 못했습니다.')
+})
