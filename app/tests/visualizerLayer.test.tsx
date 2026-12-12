@@ -3,7 +3,7 @@ import type { Api, VisualizerPreview, VisualizerPreviewRequest } from '@/lib/api
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
-import { VISUALIZER_DELAY_MS, VISUALIZER_POLL_MS, VisualizerLayer, layerStyle } from '@/features/editor/VisualizerLayer'
+import { VISUALIZER_DELAY_MS, VISUALIZER_POLL_MS, VisualizerLayer, layerStyle, makingLabel } from '@/features/editor/VisualizerLayer'
 
 const request: VisualizerPreviewRequest = { resolution: '1280x720', box_opacity: 60, square_view: 'graph', wide_view: 'bars', box_tone: 'dark', semitones: 0 }
 const box: [number, number, number, number] = [40, 448, 1240, 708]
@@ -20,9 +20,13 @@ beforeEach(() => {
 })
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
 
-function fakeApi(answers: VisualizerPreview[], statuses: string[] = []) {
+type FakeJob = string | { status: string; progress?: number | null; error?: string | null }
+function fakeApi(answers: VisualizerPreview[], statuses: FakeJob[] = []) {
   const start = vi.fn(async () => answers.shift() ?? { key: null })
-  const getJob = vi.fn(async () => ({ status: statuses.shift() ?? 'running', error: null }))
+  const getJob = vi.fn(async () => {
+    const next = statuses.shift() ?? 'running'
+    return typeof next === 'string' ? { status: next, progress: null, error: null } : { progress: null, error: null, ...next }
+  })
   return { api: { startVisualizerPreview: start, getJob, visualizerPreviewUrl: (id: string, key: string) => `media/${id}/${key}` } as unknown as Api, start, getJob }
 }
 
@@ -37,6 +41,8 @@ function mount(api: Api, props: { playing?: boolean; position?: number; request?
   return state
 }
 const layer = (): Element | undefined => findElement(harness!.tree, (item) => item.type === 'video')
+const status = (): Element | undefined => findElement(harness!.tree, (item) => item.props.role === 'status')
+const statusText = (): string => [status()?.props.children].flat(2).filter((part) => typeof part === 'string').join('')
 const settle = async (ms: number) => { await harness!.flush(); await vi.advanceTimersByTimeAsync(ms); await harness!.flush() }
 
 it('레이어 상자를 화면 비율로 놓는다', () => {
@@ -107,7 +113,37 @@ it('그릴 칸이 없거나 작업이 취소되면 아무것도 깔지 않고, �
   const failed = fakeApi([{ key: 'k1', box, job_id: 'j1' }], ['failed'])
   mount(failed.api)
   await settle(VISUALIZER_DELAY_MS + VISUALIZER_POLL_MS)
-  expect(findElement(harness!.tree, (item) => item.props.role === 'status')?.props.children).toBe('비주얼라이저 미리보기를 만들지 못했습니다.')
+  expect(statusText()).toBe('비주얼라이저 미리보기를 만들지 못했습니다.')
+})
+
+it('만드는 동안 차례 대기·진행률을 보이고, 다 되면 내린다', async () => {
+  const { api } = fakeApi([{ key: 'k1', box, job_id: 'j1' }, { key: 'k1', box, ready: true }], [{ status: 'queued' }, { status: 'running', progress: 0.42 }, 'done'])
+  mount(api)
+  await settle(VISUALIZER_DELAY_MS)
+  expect(statusText()).toBe(makingLabel({ progress: null, queued: false }))
+  await settle(VISUALIZER_POLL_MS)
+  expect(statusText()).toBe('비주얼라이저를 만들 차례를 기다리는 중입니다.')
+  await settle(VISUALIZER_POLL_MS)
+  expect(statusText()).toBe('비주얼라이저를 만드는 중입니다 42%')
+  await settle(VISUALIZER_POLL_MS)
+  expect(layer()).toBeDefined()
+  expect(status()).toBeUndefined()
+})
+
+it('실패하면 작업이 남긴 이유를 함께 알린다', async () => {
+  const { api } = fakeApi([{ key: 'k1', box, job_id: 'j1' }], [{ status: 'failed', error: '비주얼라이저 영상을 만들지 못했습니다: Unknown encoder' }])
+  mount(api)
+  await settle(VISUALIZER_DELAY_MS + VISUALIZER_POLL_MS)
+  expect(statusText()).toBe('비주얼라이저 미리보기를 만들지 못했습니다. 비주얼라이저 영상을 만들지 못했습니다: Unknown encoder')
+})
+
+it('받은 영상을 재생하지 못하면 알린다', async () => {
+  const { api } = fakeApi([{ key: 'k1', box, ready: true }])
+  mount(api)
+  await settle(VISUALIZER_DELAY_MS)
+  expect(status()).toBeUndefined()
+  ;(layer()!.props.onError as () => void)(); await harness!.flush()
+  expect(statusText()).toBe('비주얼라이저 미리보기 영상을 재생하지 못했습니다.')
 })
 
 it('재생 시계가 영상 끝을 넘으면 멈춘 채 두고 다시 감거나 틀지 않는다', async () => {

@@ -5,6 +5,7 @@ import { useLatestRef } from '@/hooks/useLatestRef'
 import type { Api, LayerBox, VisualizerPreviewRequest } from '@/lib/api'
 import { isTerminal } from '@/lib/jobEvents'
 import { frameLoop, timeout } from '@/lib/scheduler'
+import { Spinner } from '@/components/Spinner'
 import type { PlaybackClock } from './mixerEngine'
 
 export const VISUALIZER_DELAY_MS = 300
@@ -25,21 +26,36 @@ interface Props {
 }
 
 interface Shown { key: string; box: LayerBox }
+type Making = { progress: number | null; queued: boolean }
+const MAKE_FAILED = '비주얼라이저 미리보기를 만들지 못했습니다.'
+const PLAY_FAILED = '비주얼라이저 미리보기 영상을 재생하지 못했습니다.'
+
+export function makingLabel({ progress, queued }: Making): string {
+  if (queued) return '비주얼라이저를 만들 차례를 기다리는 중입니다.'
+  return `비주얼라이저를 만드는 중입니다${progress === null ? '.' : ` ${Math.round(progress * 100)}%`}`
+}
+
+function failureText(error: unknown): string {
+  const detail = error instanceof Error ? error.message.trim() : ''
+  return detail ? `${MAKE_FAILED} ${detail}` : MAKE_FAILED
+}
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => { timeout(resolve, ms, signal) })
 }
 
-async function prepare(api: Api, songId: string, request: VisualizerPreviewRequest, signal: AbortSignal): Promise<Shown | null> {
+async function prepare(api: Api, songId: string, request: VisualizerPreviewRequest, signal: AbortSignal, onMaking: (making: Making) => void): Promise<Shown | null> {
   for (;;) {
     const answer = await api.startVisualizerPreview(songId, request, signal)
     if (answer.key === null) return null
     if ('ready' in answer) return { key: answer.key, box: answer.box }
+    onMaking({ progress: null, queued: false })
     for (;;) {
       await wait(VISUALIZER_POLL_MS, signal)
       if (signal.aborted) return null
       const job = await api.getJob(answer.job_id)
-      if (job.status === 'failed') throw new Error(job.error ?? 'failed')
+      onMaking({ progress: job.progress ?? null, queued: job.status === 'queued' })
+      if (job.status === 'failed') throw new Error(job.error ?? '')
       if (job.status === 'cancelled') return null
       if (isTerminal(job.status)) break
     }
@@ -61,17 +77,20 @@ export function VisualizerLayer({ api, songId, request, revision, audio, playing
   const input = JSON.stringify(request)
   const latestRequest = useLatestRef(request)
   const wanted = `${songId}\n${revision}\n${input}`
-  const [outcome, setOutcome] = useState<{ wanted: string; shown: Shown | null; failed: boolean } | null>(null)
+  const [outcome, setOutcome] = useState<{ wanted: string; shown: Shown | null; failure: string | null } | null>(null)
+  const [making, setMaking] = useState<{ wanted: string; making: Making } | null>(null)
+  const [unplayable, setUnplayable] = useState<string | null>(null)
   const current = outcome?.wanted === wanted ? outcome : null
   const shown = current?.shown ?? null
-  const failed = current?.failed ?? false
+  const failure = shown && unplayable === shown.key ? PLAY_FAILED : current?.failure ?? null
+  const progress = !current && making?.wanted === wanted ? making.making : null
 
   useAbortableEffect((signal) => {
     const body = JSON.parse(input) as VisualizerPreviewRequest
     timeout(() => {
-      prepare(api, songId, body, signal)
-        .then((result) => { if (!signal.aborted) setOutcome({ wanted, shown: result, failed: false }) })
-        .catch(() => { if (!signal.aborted) setOutcome({ wanted, shown: null, failed: true }) })
+      prepare(api, songId, body, signal, (next) => { if (!signal.aborted) setMaking({ wanted, making: next }) })
+        .then((result) => { if (!signal.aborted) setOutcome({ wanted, shown: result, failure: null }) })
+        .catch((error: unknown) => { if (!signal.aborted) setOutcome({ wanted, shown: null, failure: failureText(error) }) })
     }, VISUALIZER_DELAY_MS, signal)
   }, [api, songId, input, wanted])
 
@@ -105,7 +124,8 @@ export function VisualizerLayer({ api, songId, request, revision, audio, playing
   }, [position, audio, playing, shown])
 
   return <>
-    {shown && <video ref={video} key={shown.key} data-testid="editor-monitor-visualizer" muted playsInline preload="auto" aria-hidden="true" src={api.visualizerPreviewUrl(songId, shown.key)} className="pointer-events-none absolute" style={layerStyle(shown.box)} />}
-    {failed && <p role="status" className="absolute left-1 right-1 top-1 rounded bg-black/80 p-1 text-xs">비주얼라이저 미리보기를 만들지 못했습니다.</p>}
+    {shown && <video ref={video} key={shown.key} data-testid="editor-monitor-visualizer" muted playsInline preload="auto" aria-hidden="true" src={api.visualizerPreviewUrl(songId, shown.key)} onError={() => setUnplayable(shown.key)} className="pointer-events-none absolute" style={layerStyle(shown.box)} />}
+    {progress && <p role="status" className="absolute left-1 top-1 flex items-center gap-2 rounded bg-black/60 p-1 text-xs"><Spinner className="[--color-primary-fg:white]" />{makingLabel(progress)}</p>}
+    {failure && <p role="status" className="absolute left-1 right-1 top-1 rounded bg-black/80 p-1 text-xs">{failure}</p>}
   </>
 }
