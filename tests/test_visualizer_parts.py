@@ -1,0 +1,151 @@
+"""비주얼라이저를 구간으로 나눠 여러 프로세스가 그리는 경로와 알파 변환."""
+
+import multiprocessing
+import os
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+import skia
+
+from tests.test_visualizer import LEVELS, _melody, _real_ffmpeg
+from thebooth.progress import JobCancelled, NullProgress
+from thebooth.tone import DARK
+from thebooth.visualizer import frames
+from thebooth.visualizer.common import Scene
+from thebooth.visualizer.frames import Layer, Overlay
+
+# 그래프는 지난 음표로 상태(배치·배율)를 쌓으므로 중간부터 그리기가 가장 어렵다.
+STATEFUL = Overlay(Scene(_melody(), "graph", "heat", LEVELS), "1280x720", DARK, 60)
+
+
+class Recorder(NullProgress):
+    def __init__(self, cancel_after: int | None = None) -> None:
+        self.stages: list[tuple[str, int | None]] = []
+        self.done: list[int] = []
+        self.checks = 0
+        self.cancel_after = cancel_after
+
+    def stage(self, name: str, total: int | None = None) -> None:
+        self.stages.append((name, total))
+
+    def advance(self, done: int) -> None:
+        self.done.append(done)
+
+    def check_cancelled(self) -> None:
+        self.checks += 1
+        if self.cancel_after is not None and self.checks > self.cancel_after:
+            raise JobCancelled()
+
+
+@pytest.fixture
+def split(monkeypatch: pytest.MonkeyPatch) -> None:
+    """짧은 곡도 네 구간으로 나눠 그리게 한다."""
+    monkeypatch.setattr(frames, "MIN_PART_FRAMES", 30)
+    monkeypatch.setattr(os, "cpu_count", lambda: 5)
+
+
+def _decoded(ffmpeg: Path, path: Path, layer: Layer) -> list[bytes]:
+    width, height = layer.size
+    command = [str(ffmpeg), "-v", "error"]
+    if path.suffix == ".webm":
+        # ffmpeg 내장 VP9 디코더는 알파를 버리므로 libvpx로 읽는다.
+        command += ["-c:v", "libvpx-vp9"]
+    command += ["-i", str(path), "-f", "rawvideo", "-pix_fmt", "rgba", "-"]
+    raw = subprocess.run(command, capture_output=True, check=True).stdout
+    size = width * height * 4
+    return [raw[index : index + size] for index in range(0, len(raw), size)]
+
+
+def test_straight_alpha_matches_skia() -> None:
+    generator = np.random.default_rng(7)
+    alpha = generator.integers(0, 256, (64, 96), dtype=np.uint8)
+    pixels = np.empty((64, 96, 4), np.uint8)
+    pixels[..., 3] = alpha
+    pixels[..., :3] = generator.integers(0, 256, (64, 96, 3)) * alpha[..., None] // 255
+    surface = skia.Surface.MakeRaster(
+        skia.ImageInfo.Make(96, 64, skia.kRGBA_8888_ColorType, skia.kPremul_AlphaType)
+    )
+    surface.writePixels(skia.Pixmap(surface.imageInfo(), pixels.tobytes(), 96 * 4))
+    expected = bytearray(96 * 64 * 4)
+    unpremul = skia.ImageInfo.Make(96, 64, skia.kRGBA_8888_ColorType, skia.kUnpremul_AlphaType)
+    surface.readPixels(unpremul, expected, 96 * 4)
+    assert frames.straight_alpha(pixels) == bytes(expected)
+
+
+def test_drawing_from_the_middle_matches_one_pass() -> None:
+    layer = STATEFUL.layer()
+    end = 10.0
+    whole = list(frames.frames(layer, STATEFUL.painters(), end))
+    edges = [0, 97, 160, 301, len(whole)]
+    pieces: list[bytes] = []
+    for first, stop in zip(edges, edges[1:], strict=False):
+        pieces += frames._draw(layer, STATEFUL.painters(), first, stop, NullProgress())
+    assert len(pieces) == len(whole)
+    assert [index for index, frame in enumerate(pieces) if frame != whole[index]] == []
+
+
+def test_parts_cover_every_frame_once(split: None) -> None:
+    bounds = frames._part_bounds(1000)
+    assert len(bounds) == 4
+    assert bounds[0][0] == 0 and bounds[-1][1] == 1000
+    assert all(a[1] == b[0] for a, b in zip(bounds, bounds[1:], strict=False))
+
+
+def test_short_songs_and_small_machines_draw_in_one_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    short = frames.MIN_PART_FRAMES * 2 - 1
+    assert frames._part_bounds(short) == [(0, short)]
+    monkeypatch.setattr(os, "cpu_count", lambda: 1)
+    assert len(frames._part_bounds(100_000)) == 1
+    monkeypatch.setattr(os, "cpu_count", lambda: 64)
+    assert len(frames._part_bounds(100_000)) == frames.MAX_WORKERS
+
+
+def test_parts_joined_match_one_pass(split: None, tmp_path: Path) -> None:
+    ffmpeg = _real_ffmpeg()
+    end = 13.0
+    out = tmp_path / "layer.mov"
+    progress = Recorder()
+    layer = frames.encode(STATEFUL, out, ffmpeg, "mov", end=end, progress=progress)
+    whole = list(frames.frames(layer, STATEFUL.painters(), end))
+    decoded = _decoded(ffmpeg, out, layer)
+    assert len(decoded) == len(whole)
+    assert [index for index, frame in enumerate(decoded) if frame != whole[index]] == []
+    assert progress.stages == [("render", len(whole))]
+    assert progress.done == sorted(progress.done) and progress.done[-1] == len(whole)
+    assert not multiprocessing.active_children()
+
+
+def test_preview_parts_keep_alpha_at_half_size(split: None, tmp_path: Path) -> None:
+    ffmpeg = _real_ffmpeg()
+    end = 13.0
+    out = tmp_path / "layer.webm"
+    layer = frames.encode(STATEFUL, out, ffmpeg, "webm", end=end, pixel_ratio=0.5)
+    full = STATEFUL.layer()
+    assert layer.size == (full.size[0] // 2, full.size[1] // 2)
+    decoded = _decoded(ffmpeg, out, layer)
+    assert len(decoded) == frames.frame_count(end)
+    width, height = layer.size
+    for index in (30, 200, 380):
+        alpha = np.frombuffer(decoded[index], np.uint8).reshape(height, width, 4)[..., 3]
+        # 칸 바탕은 85% 넘게 불투명하고, 칸이 없는 곳은 투명하다.
+        assert alpha[height - 10, width // 2] > 200
+        assert alpha[5, width - 5] < 10
+
+
+def test_cancelling_stops_every_part(split: None, tmp_path: Path) -> None:
+    ffmpeg = _real_ffmpeg()
+    out = tmp_path / "layer.mov"
+    with pytest.raises(JobCancelled):
+        frames.encode(STATEFUL, out, ffmpeg, "mov", end=60.0, progress=Recorder(cancel_after=2))
+    assert not multiprocessing.active_children()
+    assert not out.exists()
+
+
+def test_a_failing_part_fails_the_whole_layer(split: None, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="^비주얼라이저 영상을 만들지 못했습니다: "):
+        frames.encode(STATEFUL, tmp_path / "out.mov", tmp_path / "no-ffmpeg", "mov", end=13.0)
+    assert not multiprocessing.active_children()

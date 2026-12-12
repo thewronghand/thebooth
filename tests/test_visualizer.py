@@ -299,12 +299,14 @@ class FakeEncode:
     def __init__(self) -> None:
         self.calls: list[tuple[Overlay, str]] = []
         self.ends: list[float | None] = []
+        self.ratios: list[float | None] = []
 
     def __call__(
         self, overlay: Overlay, out: Path, ffmpeg: Path, codec: str, **values: Any
     ) -> Layer:
         self.calls.append((overlay, codec))
         self.ends.append(values.get("end"))
+        self.ratios.append(values.get("pixel_ratio"))
         out.write_bytes(b"layer")
         return overlay.layer()
 
@@ -523,6 +525,8 @@ def test_preview_layer_is_made_once_and_reused(made: tuple[Any, str, FakeEncode]
     assert len(encode.calls) == 1 and encode.calls[0][1] == "webm"
     # 마지막 음표 뒤(곡 끝)까지 만들어 재생이 영상 끝을 넘지 않게 한다.
     assert encode.ends == [pytest.approx(20.0, abs=0.01)]
+    # 미리보기는 레이어를 절반 해상도로 그린다(편집기는 박스 좌표로 크기를 맞춘다).
+    assert encode.ratios == [0.5]
     served = client.get(f"{base}/preview/visualizer/{key}", headers=HEADERS)
     assert served.status_code == 200 and served.content == b"layer"
     assert served.headers["content-type"] == "video/webm"

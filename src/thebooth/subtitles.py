@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from thebooth import output
-from thebooth.align import Alignment
 from thebooth.lyrics import LyricUnit
 from thebooth.tone import DARK, TEXT_CHANGE_SECONDS, Paints, Shade, Tone, color
 from thebooth.video_options import (
@@ -30,6 +29,7 @@ from thebooth.video_options import (
 from thebooth.visualizer.common import SQUARE, WIDE_TOP
 
 if TYPE_CHECKING:
+    from thebooth.align import Alignment
     from thebooth.visualizer import Scene
 
 TimedChar = tuple[str, float, float]
