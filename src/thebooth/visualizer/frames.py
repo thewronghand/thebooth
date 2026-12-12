@@ -168,7 +168,7 @@ def _draw(
         moment = index / FPS
         for painter in painters:
             painter.advance(moment)
-        active = [index for index, slot in enumerate(painters) if _showing(slot.spans, moment)]
+        active = [order for order, slot in enumerate(painters) if _showing(slot.spans, moment)]
         if not active:
             yield blank
             continue
@@ -176,11 +176,11 @@ def _draw(
         canvas.save()
         canvas.scale(layer.factor, layer.factor)
         canvas.translate(-layer.box[0], -layer.box[1])
-        for index in active:
-            painters[index].draw(canvas, moment)
+        for order in active:
+            painters[order].draw(canvas, moment)
         canvas.restore()
         surface.readPixels(premul, buffer, width * 4)
-        yield straight_alpha(pixels, [regions[index] for index in active])
+        yield straight_alpha(pixels, [regions[order] for order in active])
 
 
 def _region(layer: Layer, box: Box) -> Region:

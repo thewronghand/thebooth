@@ -3,6 +3,9 @@
 import multiprocessing
 import os
 import subprocess
+import tempfile
+from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -12,9 +15,10 @@ import skia
 from tests.test_visualizer import LEVELS, _melody, _real_ffmpeg
 from thebooth.progress import JobCancelled, NullProgress
 from thebooth.tone import DARK
+from thebooth.video_options import Resolution
 from thebooth.visualizer import frames
-from thebooth.visualizer.common import Scene
-from thebooth.visualizer.frames import Layer, Overlay
+from thebooth.visualizer.common import Scene, SquareStyle, WideStyle
+from thebooth.visualizer.frames import FPS, Layer, Overlay, SlotPainter
 
 # 그래프는 지난 음표로 상태(배치·배율)를 쌓으므로 중간부터 그리기가 가장 어렵다.
 STATEFUL = Overlay(Scene(_melody(), "graph", "heat", LEVELS), "1280x720", DARK, 60)
@@ -72,6 +76,59 @@ def test_straight_alpha_matches_skia() -> None:
     unpremul = skia.ImageInfo.Make(96, 64, skia.kRGBA_8888_ColorType, skia.kUnpremul_AlphaType)
     surface.readPixels(unpremul, expected, 96 * 4)
     assert frames.straight_alpha(pixels) == bytes(expected)
+
+
+def _skia_frames(layer: Layer, painters: Sequence[SlotPainter], count: int) -> Iterator[bytes]:
+    """예전 방식: skia가 프레임 전체를 알파를 곱하지 않은 값으로 읽는다."""
+    width, height = layer.size
+    surface = skia.Surface.MakeRaster(
+        skia.ImageInfo.Make(width, height, skia.kRGBA_8888_ColorType, skia.kPremul_AlphaType)
+    )
+    unpremul = skia.ImageInfo.Make(
+        width, height, skia.kRGBA_8888_ColorType, skia.kUnpremul_AlphaType
+    )
+    buffer = bytearray(width * height * 4)
+    canvas = surface.getCanvas()
+    for index in range(count):
+        moment = index / FPS
+        for painter in painters:
+            painter.advance(moment)
+        active = [painter for painter in painters if frames._showing(painter.spans, moment)]
+        if not active:
+            yield bytes(width * height * 4)
+            continue
+        canvas.clear(skia.ColorTRANSPARENT)
+        canvas.save()
+        canvas.scale(layer.factor, layer.factor)
+        canvas.translate(-layer.box[0], -layer.box[1])
+        for painter in active:
+            painter.draw(canvas, moment)
+        canvas.restore()
+        surface.readPixels(unpremul, buffer, width * 4)
+        yield bytes(buffer)
+
+
+@pytest.mark.parametrize(
+    ("square", "wide", "resolution", "ratio"),
+    [
+        ("graph", "heat", "1280x720", 1.0),
+        ("trail", "bars", "1920x1080", 1.0),
+        ("radar", "rhythm", "1920x1080", 0.5),
+        (None, "bars", "1280x720", 0.5),
+        ("radar", None, "1920x1080", 1.0),
+    ],
+)
+def test_converting_only_the_slots_matches_skia_on_the_whole_frame(
+    square: SquareStyle | None, wide: WideStyle | None, resolution: Resolution, ratio: float
+) -> None:
+    overlay = Overlay(Scene(_melody(), square, wide, LEVELS), resolution, DARK, 60)
+    base = overlay.layer()
+    layer = replace(base, factor=base.factor * ratio)
+    end = 8.0
+    count = frames.frame_count(end)
+    expected = list(_skia_frames(layer, overlay.painters(), count))
+    drawn = list(frames.frames(layer, overlay.painters(), end))
+    assert [index for index in range(count) if drawn[index] != expected[index]] == []
 
 
 def test_drawing_from_the_middle_matches_one_pass() -> None:
@@ -136,13 +193,19 @@ def test_preview_parts_keep_alpha_at_half_size(split: None, tmp_path: Path) -> N
         assert alpha[5, width - 5] < 10
 
 
-def test_cancelling_stops_every_part(split: None, tmp_path: Path) -> None:
+def test_cancelling_stops_every_part(
+    split: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     ffmpeg = _real_ffmpeg()
     out = tmp_path / "layer.mov"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
     with pytest.raises(JobCancelled):
         frames.encode(STATEFUL, out, ffmpeg, "mov", end=60.0, progress=Recorder(cancel_after=2))
     assert not multiprocessing.active_children()
     assert not out.exists()
+    assert list(scratch.glob("thebooth-visualizer-*")) == []
 
 
 def test_a_failing_part_fails_the_whole_layer(split: None, tmp_path: Path) -> None:
