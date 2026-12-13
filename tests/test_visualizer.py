@@ -144,8 +144,10 @@ def test_a_visualizer_video_needs_the_app_to_draw_the_layer(tmp_path: Path) -> N
     make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
     settings = options(tmp_path, formats=["mp3", "mp4"], lyrics=False, square_view="radar")
     prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
+    before = lib.read(song.id).export_defaults
     with pytest.raises(ValueError, match=library.VISUALIZER_NEEDS_APP):
         lib.export(song.id, settings, prepared)
+    assert lib.read(song.id).export_defaults == before
     assert not list(tmp_path.glob("*.mp3")) and not list(tmp_path.glob("*.mp4"))
 
 

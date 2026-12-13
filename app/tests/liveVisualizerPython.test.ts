@@ -44,7 +44,7 @@ function silent(): { context: Context; alphas: number[] } {
   return { context: context as unknown as Context, alphas }
 }
 
-describe('실시간 레이더는 처리 엔진(Python) 레이더와 같은 값을 쓴다', () => {
+describe('실시간 레이더는 예전 처리 엔진(Python) 레이더에서 떠 둔 값과 같다', () => {
   it('음 자리·읽음값 자리·음량 막대·빠르기', () => {
     for (const [midi, x, y] of fixture.points) {
       const [px, py] = painter.point(midi)

@@ -657,7 +657,12 @@ def sweep_visualizer_previews(root: Path) -> int:
         return 0
     for path in candidates:
         try:
-            if ID_RE.fullmatch(path.parent.parent.name) and path.is_dir() and not path.is_symlink():
+            if (
+                ID_RE.fullmatch(path.parent.parent.name)
+                and path.is_dir()
+                and path.resolve().is_relative_to(root.resolve())
+                and not path.is_symlink()
+            ):
                 shutil.rmtree(path)
                 removed += 1
         except OSError:
@@ -2403,6 +2408,8 @@ class Library:
         비주얼라이저를 고른 MP4는 `live_frames`가 있어야 한다(`video_renderer`가 렌더 전체를
         대신하는 테스트는 예외).
         """
+        if prepared.visualizer and live_frames is None and video_renderer is None:
+            raise ValueError(VISUALIZER_NEEDS_APP)
         reporter = progress or NullProgress()
         reporter.check_cancelled()
         self.recheck(prepared)
@@ -2500,8 +2507,6 @@ class Library:
             square, wide = prepared.visualizer
             levels = vocal_levels(stems.vocals) if needs_levels(square, wide) else ()
             scene = Scene(bar_notes, square, wide, levels)
-        if scene is not None and live_frames is None and video_renderer is None:
-            raise ValueError(VISUALIZER_NEEDS_APP)
         notes = None
         if options.guide:
             notes = cache.load_melody_file(

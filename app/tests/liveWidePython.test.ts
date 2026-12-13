@@ -88,7 +88,7 @@ function near(items: readonly Item[], digits: number): unknown[] {
 const data = fixture.scene as unknown as VisualizerScene
 const look: Look = { shade: data.shade as ShadeChange[], opacity: fixture.opacity }
 
-describe.each(['bars', 'heat', 'rhythm'] as const)('실시간 %s는 처리 엔진(Python)과 같은 것을 그린다', (style) => {
+describe.each(['bars', 'heat', 'rhythm'] as const)('실시간 %s는 예전 처리 엔진(Python)에서 떠 둔 것과 같게 그린다', (style) => {
   it.each(['beside', 'alone'] as const)('%s: 보이는 구간과 시각마다 같은 순서·자리·색·굵기·빛 번짐', (placement) => {
     const expected = fixture[style][placement]
     const scene = { ...data, boxes: { square: data.boxes.square, wide: expected.box as LayerBox } }
