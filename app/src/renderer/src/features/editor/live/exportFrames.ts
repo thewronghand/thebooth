@@ -1,4 +1,4 @@
-import { ApiError, type Api, type VisualizerFrameSpec } from '@/lib/api'
+import { ApiError, type Api, type LayerTile, type VisualizerFrameSpec } from '@/lib/api'
 import { slotPainters } from './live'
 import type { Context, Look } from './look'
 import { paintFrame, type FadeLayer, type SlotPainter } from './slot'
@@ -21,12 +21,21 @@ export function frameLook(spec: VisualizerFrameSpec): Look {
   return { shade: spec.shade.length > 0 ? spec.shade : [[0, 'dark']], opacity: spec.opacity }
 }
 
+function packTile(body: Uint8Array<ArrayBuffer>, at: number, frameWidth: number, tile: LayerTile, pixels: Uint8ClampedArray): void {
+  const rowBytes = tile.width * 4
+  const target = at + (tile.y * frameWidth + tile.x) * 4
+  if (tile.x === 0 && tile.width === frameWidth) { body.set(pixels, target); return }
+  for (let row = 0; row < tile.height; row += 1) {
+    body.set(pixels.subarray(row * rowBytes, (row + 1) * rowBytes), target + row * frameWidth * 4)
+  }
+}
+
 export function drawBatch(spec: VisualizerFrameSpec, canvas: FrameCanvas, painters: readonly SlotPainter[], look: Look, seq: number): Uint8Array<ArrayBuffer> {
-  const { width, height, box: [left, top] } = spec.layer
+  const { width, height, box: [left, top], frame: [frameWidth, frameHeight], tiles } = spec.layer
   const factor = spec.factor
   const first = seq * spec.batch
   const count = Math.min(spec.batch, spec.frames - first)
-  const frameBytes = width * height * 4
+  const frameBytes = frameWidth * frameHeight * 4
   const body = new Uint8Array(count * frameBytes)
   const { context } = canvas
   for (let index = 0; index < count; index += 1) {
@@ -34,7 +43,10 @@ export function drawBatch(spec: VisualizerFrameSpec, canvas: FrameCanvas, painte
     context.clearRect(0, 0, width, height)
     context.setTransform(factor, 0, 0, factor, -left * factor, -top * factor)
     paintFrame(context, painters, look, (first + index) / spec.fps, factor, (w, h) => canvas.layer(w, h))
-    body.set(context.getImageData(0, 0, width, height).data, index * frameBytes)
+    for (const tile of tiles) {
+      const pixels = context.getImageData(tile.to_x, tile.to_y, tile.width, tile.height).data
+      packTile(body, index * frameBytes, frameWidth, tile, pixels)
+    }
   }
   return body
 }
