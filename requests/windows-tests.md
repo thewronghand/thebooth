@@ -1,4 +1,4 @@
-# 요청: 윈도우에서 테스트 다시 돌리기 (fix/windows-tests)
+# 요청: 윈도우에서 테스트 다시 돌리기·두 칸 내보내기 시간 재기 (fix/windows-tests)
 
 `docs/windows-release-check-0.5.0.md` 1절의 윈도우 전용 실패(vitest 5건, pytest 27건)를 고친 브랜치다. 윈도우에서 다시 돌려서 결과를 남겨 주세요.
 
@@ -48,12 +48,20 @@ pnpm test
 - **링크 관련 테스트**: 개발자 모드가 꺼져 있으면 폴더 링크 테스트는 정션으로 대신 돌고, 파일 링크 테스트 2건(pytest `test_delete_model_removes_file_link_but_keeps_target`, vitest `링크로 된 배경 파일은 읽지 않는다`)은 skip된다. skip은 실패가 아니다.
 - cp949 디코드 오류(`UnicodeDecodeError: 'cp949' codec ...`)가 하나라도 나오면 그 테스트 이름을 적어 주세요.
 
-## 4. 결과 남기기
+## 4. 두 칸 내보내기 시간 다시 재기
+
+이 브랜치에는 두 칸(네모 칸 + 아래 칸)을 켠 내보내기에서 빈 곳을 빼고 보내는 속도 개선도 들어 있다. `docs/windows-release-check-0.5.0.md` 3절과 같은 곡·설정으로, 이 브랜치로 만든 설치 파일에서 아래 다섯 개를 내보내 시간과 프레임 수를 적어 주세요.
+
+- Radar + Pitch Bars, Graph + Heatmap, Melody Trail + Note Highway, 비주얼라이저 없음, Radar만
+- 지난번 값: 104.4 / 104.9 / 103.3 / 42.4 / 49.6초, 모두 6474프레임
+
+## 5. 결과 남기기
 
 `requests/windows-tests-result.md`를 만들어 아래를 적는다. 모두 통과했으면 요약 줄만 적는다.
 
 - pytest·vitest 각각의 마지막 요약 줄 (통과·실패·skip 수)
 - 실패한 테스트마다 이름(예: `tests/test_jobs.py::test_event_numbers_resume_and_history_limit`)과 오류 첫 줄. 위 3절에서 더 적어 달라고 한 것은 함께 적는다.
+- 4절 내보내기 다섯 개의 시간·프레임 수
 
 같은 브랜치(`fix/windows-tests`)에 커밋하고 push한다.
 
