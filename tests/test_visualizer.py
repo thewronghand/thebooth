@@ -253,6 +253,18 @@ def test_only_single_note_styles_keep_the_previous_note_through_a_rest() -> None
         assert painter.timeline.position(3.2) is None
 
 
+def test_single_note_styles_stay_on_screen_while_the_last_note_lingers() -> None:
+    notes = [Note(1.0, 1.5, 60), Note(2.5, 3.0, 64)]
+    look = Look(DARK)
+    for painter in (
+        Radar(Scene(notes, "radar"), SQUARE, look),
+        Graph(Scene(notes, "graph"), SQUARE, look),
+        Trail(Scene(notes, "trail"), SQUARE, look),
+    ):
+        assert painter.timeline.position(4.9) == 1
+        assert painter.spans[-1][1] == pytest.approx(5.0)
+
+
 def test_shade_switches_the_panel_colour_smoothly() -> None:
     shade = Shade(((0.0, "dark"), (5.0, "light")))
     overlay = Overlay(Scene([Note(1, 9, 60)], "radar"), "1280x720", shade, 60)
