@@ -103,7 +103,7 @@ def test_export_keeps_only_fields_changed_in_mixer_during_export(
         finally:
             release.set()
         wait_for(client, job.json()["job_id"], "done")
-        saved = json.loads((folder / "song.json").read_text())["export_defaults"]
+        saved = json.loads((folder / "song.json").read_text(encoding="utf-8"))["export_defaults"]
         assert saved["guide"] is False
         # 믹서는 첫 키만 바꾸고 이번에 내보낸 나머지 키(-1)는 남는다
         assert saved["variants"] == [{"key": 5, "gender": None}, {"key": -1, "gender": None}]
@@ -137,7 +137,7 @@ def test_export_level_change_during_export_keeps_exported_guide_and_keys(
         finally:
             release.set()
         wait_for(client, job.json()["job_id"], "done")
-        saved = json.loads((folder / "song.json").read_text())["export_defaults"]
+        saved = json.loads((folder / "song.json").read_text(encoding="utf-8"))["export_defaults"]
         assert saved["guide_level_db"] == 3
         assert saved["guide"] is True
         assert saved["variants"] == [{"key": 2, "gender": None}, {"key": -1, "gender": None}]

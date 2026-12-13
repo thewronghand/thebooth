@@ -166,14 +166,19 @@ def _face_advances(face: FontFace) -> tuple[int, dict[int, int]]:
     raise _FontMetricsUnavailable
 
 
-def jp_advances() -> tuple[int, dict[int, int]] | None:
-    face = next((item for item in candidates() if item.key == "jp"), None)
+def advances(key: str) -> tuple[int, dict[int, int]] | None:
+    """`key` 면의 (libass 높이, 코드포인트별 진행폭). 글꼴을 읽지 못하면 None."""
+    face = next((item for item in candidates() if item.key == key), None)
     if face is None:
         return None
     try:
         return _face_advances(face)
     except _FontMetricsUnavailable:
         return None
+
+
+def jp_advances() -> tuple[int, dict[int, int]] | None:
+    return advances("jp")
 
 
 @lru_cache(maxsize=8)

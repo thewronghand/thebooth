@@ -4,6 +4,7 @@ import hashlib
 import re
 import struct
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ from typer.testing import CliRunner
 
 from tests.conftest import REAL_FFMPEG_OVERRIDE, REAL_MODELS_ROOT
 from tests.fake_ffmpeg import FakeProcess
-from thebooth import audio, cli, models, paths, subtitles, tools, video
+from thebooth import audio, cli, fonts, models, paths, subtitles, tools, video
 from thebooth.align import Word
 from thebooth.lyrics import LyricUnit
 from thebooth.video_options import alpha
@@ -758,6 +759,7 @@ def test_real_frame_count_at_audio_boundaries(
             check=True,
             capture_output=True,
             text=True,
+            encoding="utf-8",
         )
         count = re.findall(r"(?m)^frame=\s*(\d+)", check.stdout)
         assert count and int(count[-1]) == expected
@@ -1027,12 +1029,32 @@ def test_missing_playres_compatibility_opacity_warning_and_box_font(
         assert result.exit_code == 2 and "해상도" in result.output
 
 
-def test_halfwidth_factors_use_halfwidth_defaults() -> None:
+def test_halfwidth_factors_use_halfwidth_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fonts, "candidates", lambda: [])
     kana = chr(0xFF76)
     assert subtitles._box_width_factor(kana * 5, "JP") == pytest.approx(5 * 0.37)
     assert subtitles._box_width_factor(chr(0xE9), "JP") == subtitles._box_width_factor("e", "JP")
     for char in (chr(0x2026), chr(0x266A), chr(0x2606), chr(0x203B), chr(0x0416)):
         assert subtitles._box_width_factor(char, "JP") == pytest.approx(0.725)
+
+
+def test_box_width_uses_font_advances_outside_macos(monkeypatch: pytest.MonkeyPatch) -> None:
+    faces: list[str] = []
+
+    def advances(key: str) -> tuple[int, dict[int, int]]:
+        faces.append(key)
+        return 1000, {ord("A"): 500, ord(" "): 250, 0x6F22: 1000}
+
+    monkeypatch.setattr(fonts, "advances", advances)
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert subtitles._box_width_factor("A A" + chr(0x6F22), "JP") == pytest.approx(2.25)
+    # 글꼴에 없는 글자는 표의 값으로 잰다.
+    assert subtitles._box_width_factor("W", "PRON") == pytest.approx(0.75)
+    assert subtitles._box_width_factor("W", "TRANS") == pytest.approx(0.71)
+    assert faces == ["jp", "kr-bold", "kr"]
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert subtitles._box_width_factor("A", "JP") == pytest.approx(0.6)
+    assert faces == ["jp", "kr-bold", "kr"]
 
 
 def test_edited_line_breaks_and_scale_change_box_geometry() -> None:

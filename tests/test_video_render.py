@@ -180,6 +180,7 @@ def test_real_ffmpeg_renders_deterministic_video(
         ],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
         shell=False,
         stdin=subprocess.DEVNULL,

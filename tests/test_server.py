@@ -165,6 +165,7 @@ def isolated_env(root: Path) -> dict[str, str]:
     env.update(
         THEBOOTH_TOKEN=TOKEN,
         THEBOOTH_ALLOWED_ORIGINS="",
+        PYTHONIOENCODING="utf-8",
         XDG_DATA_HOME=str(root / "xdg-data"),
         XDG_CACHE_HOME=str(root / "xdg-cache"),
         WIN_PD_OVERRIDE_LOCAL_APPDATA=str(root / "local-appdata"),
@@ -181,6 +182,7 @@ def test_serve_subprocess_ready_health_shutdown(tmp_path: Path) -> None:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
         env=env,
     )
     lines: queue.Queue[str] = queue.Queue()
@@ -325,6 +327,7 @@ def start_sidecar(root: Path) -> tuple[subprocess.Popen[str], dict[str, Any]]:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
         env=env,
     )
     assert process.stdout is not None
@@ -438,6 +441,7 @@ server.serve()
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
         env=env,
     )
     assert process.stdout is not None and process.stdin is not None

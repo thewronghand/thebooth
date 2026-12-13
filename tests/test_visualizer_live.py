@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -298,7 +299,11 @@ print(json.dumps({"port": sock.getsockname()[1]}), flush=True)
 server.run(sockets=[sock])
 """
     process = subprocess.Popen(
-        [sys.executable, "-c", script, str(tmp_path)], stdout=subprocess.PIPE, text=True
+        [sys.executable, "-c", script, str(tmp_path)],
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     try:
         assert process.stdout is not None
@@ -352,7 +357,7 @@ def test_an_ffmpeg_failure_is_reported_instead_of_the_closed_layer_input(
         process = FakeProcess(
             args, stderr=kwargs["stderr"], error="Error while filtering", returncode=1
         )
-        process.stdin = io.TextIOWrapper(Pipe())  # type: ignore[attr-defined]
+        process.stdin = io.TextIOWrapper(Pipe(), encoding="utf-8")  # type: ignore[attr-defined]
         return process
 
     monkeypatch.setattr(subprocess, "Popen", popen)
@@ -369,7 +374,7 @@ def test_an_encoder_that_ends_before_every_frame_arrived_fails(
 
     def popen(args: list[str], **kwargs: Any) -> FakeProcess:
         process = FakeProcess(args, stderr=kwargs["stderr"])
-        process.stdin = io.TextIOWrapper(Pipe())  # type: ignore[attr-defined]
+        process.stdin = io.TextIOWrapper(Pipe(), encoding="utf-8")  # type: ignore[attr-defined]
         return process
 
     monkeypatch.setattr(subprocess, "Popen", popen)
@@ -388,7 +393,7 @@ def _command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **values: Any) -> 
     def popen(args: list[str], **kwargs: Any) -> FakeProcess:
         calls.append((args, kwargs))
         process = FakeProcess(args, stderr=kwargs["stderr"])
-        process.stdin = io.TextIOWrapper(Pipe())  # type: ignore[attr-defined]
+        process.stdin = io.TextIOWrapper(Pipe(), encoding="utf-8")  # type: ignore[attr-defined]
         return process
 
     monkeypatch.setattr(subprocess, "Popen", popen)

@@ -1,11 +1,12 @@
 import hashlib
 import json
+import sys
 from importlib import resources
 from pathlib import Path
 
 import pytest
 
-from tests.conftest import FileServer
+from tests.conftest import FileServer, link_directory
 from thebooth import models
 
 PAYLOAD = bytes(range(256)) * 4096  # 1MiB, 청크 경계를 넘는 크기
@@ -44,7 +45,9 @@ def test_manifest_rmvpe_pinned() -> None:
     assert file.size == 181184272
     assert file.sha256 == "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193"
     assert spec.license == "MIT (RVC-Project — huggingface.co/lj1995/VoiceConversionWebUI)"
-    manifest = json.loads(resources.files("thebooth").joinpath("manifest.json").read_text())
+    manifest = json.loads(
+        resources.files("thebooth").joinpath("manifest.json").read_text(encoding="utf-8")
+    )
     raw = next(item for item in manifest["models"] if item["id"] == "rmvpe")
     assert raw["source"] == source and raw["revision"] == revision
 
@@ -223,7 +226,7 @@ def test_delete_model_removes_only_manifest_files(tmp_path: Path) -> None:
     folder.mkdir(parents=True)
     for name in ("w.bin", "tool.zip.part", "tool"):
         (folder / name).write_bytes(b"abc")
-    (folder / "mine.txt").write_text("사용자 파일")
+    (folder / "mine.txt").write_text("사용자 파일", encoding="utf-8")
     (root / "other").mkdir()
     (root / "other" / "w.bin").write_bytes(b"abc")
 
@@ -246,17 +249,11 @@ def test_delete_model_never_leaves_models_root(tmp_path: Path) -> None:
     outside.mkdir()
     (outside / "w.bin").write_bytes(b"keep")
     # 모델 폴더가 루트 밖을 가리키는 링크면 아무것도 지우지 않는다
-    (root / "m").symlink_to(outside, target_is_directory=True)
+    link_directory(root / "m", outside)
     with pytest.raises(ValueError):
         models.delete_model(_local_spec(), root)
     assert (outside / "w.bin").read_bytes() == b"keep"
-    # 파일 자리의 링크는 링크만 지우고 대상은 남긴다
     (root / "m").unlink()
-    (root / "m").mkdir()
-    (root / "m" / "w.bin").symlink_to(outside / "w.bin")
-    models.delete_model(_local_spec(), root)
-    assert (outside / "w.bin").read_bytes() == b"keep"
-    assert not (root / "m").exists()
     # 경로처럼 생긴 id·파일 이름은 하나도 지우지 않고 거부한다
     (root / "w.bin").write_bytes(b"keep")
     for bad in ("..", "../outside", "a/b", "a\\b"):
@@ -266,3 +263,22 @@ def test_delete_model_never_leaves_models_root(tmp_path: Path) -> None:
         models.delete_model(_local_spec(extract="../w.bin"), root)
     assert (root / "w.bin").read_bytes() == b"keep"
     assert (outside / "w.bin").read_bytes() == b"keep"
+
+
+def test_delete_model_removes_file_link_but_keeps_target(tmp_path: Path) -> None:
+    root = tmp_path / "models"
+    (root / "m").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "w.bin").write_bytes(b"keep")
+    try:
+        (root / "m" / "w.bin").symlink_to(outside / "w.bin")
+    except OSError as error:
+        # Windows는 개발자 모드나 관리자 권한이 없으면 심볼릭 링크를 거부한다(WinError 1314).
+        if sys.platform != "win32" or getattr(error, "winerror", None) != 1314:
+            raise
+        pytest.skip("이 환경에서 파일 심볼릭 링크를 만들 수 없습니다.")
+    # 파일 자리의 링크는 링크만 지우고 대상은 남긴다
+    models.delete_model(_local_spec(), root)
+    assert (outside / "w.bin").read_bytes() == b"keep"
+    assert not (root / "m").exists()

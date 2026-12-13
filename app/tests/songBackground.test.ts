@@ -31,11 +31,27 @@ describe('배경 미리보기 IPC', () => {
     }
     await writeFile(join(folder, 'song.json'), JSON.stringify({ background: { filename: '../../secret.png' } }))
     await expect(songBackground(root, '20261113-abcdef', createImage)).rejects.toThrow()
-    await writeFile(join(folder, 'song.json'), JSON.stringify({ background: { filename: 'background.jpg' } }))
-    await symlink(join(folder, 'background.png'), join(folder, 'background.jpg'))
-    await expect(songBackground(root, '20261113-abcdef', createImage)).rejects.toThrow()
     await writeFile(join(folder, 'song.json'), '{}')
     expect(await songBackground(root, '20261113-abcdef', createImage)).toBeNull()
+  })
+
+  it('링크로 된 배경 파일은 읽지 않는다', async ({ skip }) => {
+    const root = await mkdtemp(join(tmpdir(), 'thebooth-background-test-'))
+    folders.push(root)
+    const folder = join(root, 'songs', '20261113-abcdef')
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'song.json'), JSON.stringify({ background: { filename: 'background.jpg' } }))
+    await writeFile(join(folder, 'background.png'), 'image')
+    try {
+      await symlink(join(folder, 'background.png'), join(folder, 'background.jpg'))
+    } catch (error) {
+      // 외부 제약: Windows는 개발자 모드나 관리자 권한이 없으면 심볼릭 링크 생성을 EPERM으로 거부한다.
+      if (process.platform === 'win32' && error instanceof Error && 'code' in error && error.code === 'EPERM') skip()
+      throw error
+    }
+    const createImage = vi.fn()
+    await expect(songBackground(root, '20261113-abcdef', createImage)).rejects.toThrow('배경 이미지를 읽을 수 없습니다.')
+    expect(createImage).not.toHaveBeenCalled()
   })
 
   it('인코딩된 미리보기가 상한을 넘으면 data URL을 반환하지 않는다', async () => {

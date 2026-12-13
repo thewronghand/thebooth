@@ -1,6 +1,8 @@
 """공용 fixture: Range를 지원하는 로컬 HTTP 서버."""
 
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -31,6 +33,24 @@ def pytest_configure() -> None:
 def pytest_unconfigure() -> None:
     _path_patch.undo()
     _test_storage.cleanup()
+
+
+def link_directory(link: Path, target: Path) -> None:
+    """폴더 링크를 만든다.
+
+    Windows는 개발자 모드나 관리자 권한이 없으면 심볼릭 링크를 만들 수 없다. 그때는 권한 없이
+    만들 수 있고 realpath·resolve가 따라가는 디렉터리 정션을 만든다.
+    """
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            check=True,
+            capture_output=True,
+        )
 
 
 @dataclass

@@ -153,8 +153,8 @@ def _width_factor(text: str) -> float:
 
 
 # macOS libass에서 Hiragino Sans와 Apple SD Gothic Neo를 45~81px로 실측했다.
-# libass의 크기는 줄 높이 기준이라 글꼴마다 비율이 달라질 수 있다.
-# Yu Gothic·Malgun Gothic은 실측 전까지 같은 값을 쓰며 Windows 검증이 필요하다.
+# libass의 크기는 줄 높이 기준이라 글꼴마다 비율이 달라진다. 그래서 macOS가 아니면
+# 이 표 대신 글꼴 파일의 진행폭을 쓰고(_box_advances), 글꼴을 못 읽을 때만 이 표를 쓴다.
 _BOX_ASCII_GROUPS = {
     "JP": {
         0.19: "'",
@@ -277,14 +277,29 @@ _BOX_ASCII_WIDTH = {
 }
 
 
+_BOX_FACES = {"JP": "jp", "PRON": "kr-bold", "TRANS": "kr"}
+
+
+def _box_advances(style: str) -> tuple[int, dict[int, int]] | None:
+    if sys.platform == "darwin":
+        return None
+    from thebooth import fonts as font_files
+
+    metrics = font_files.advances(_BOX_FACES.get(style, "jp"))
+    return metrics if metrics is not None and metrics[0] > 0 else None
+
+
 def _box_width_factor(text: str, style: str) -> float:
     total = 0.0
     widths = _BOX_ASCII_WIDTH.get(style, _BOX_ASCII_WIDTH["JP"])
+    metrics = _box_advances(style)
     for char in text:
-        if char.isspace():
-            total += 0.24 if style == "JP" else 0.22
-        elif unicodedata.category(char) in ("Mn", "Me", "Cf"):
+        if unicodedata.category(char) in ("Mn", "Me", "Cf"):
             continue
+        elif metrics is not None and ord(char) in metrics[1]:
+            total += metrics[1][ord(char)] / metrics[0]
+        elif char.isspace():
+            total += 0.24 if style == "JP" else 0.22
         elif char in widths:
             total += widths[char]
         elif 0xFF61 <= ord(char) <= 0xFF9F:

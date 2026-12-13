@@ -402,7 +402,7 @@ def test_legacy_metadata_and_cli_validation(
     lib = make_library(tmp_path)
     song = lib.create(_song(tmp_path))
     metadata = lib.folder(song.id) / "song.json"
-    raw = json.loads(metadata.read_text())
+    raw = json.loads(metadata.read_text(encoding="utf-8"))
     for field in ("video", "audio_size", "audio_sha256"):
         raw["source"].pop(field)
     metadata.write_text(json.dumps(raw), encoding="utf-8")

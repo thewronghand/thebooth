@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import FileServer
+from tests.conftest import FileServer, link_directory
 from tests.test_guide_pipeline import FakePitch
 from tests.test_pipeline import FakeSeparator
 from tests.test_server import HEADERS, client_for, wait_for
@@ -63,7 +63,7 @@ def test_delete_refuses_path_outside_models_root(
     (outside / "w.bin").write_bytes(b"keep")
     root = tmp_path / "models"
     root.mkdir()
-    (root / "m").symlink_to(outside, target_is_directory=True)
+    link_directory(root / "m", outside)
     spec = _spec(file_server)
     monkeypatch.setattr(models, "get_spec", lambda _id: spec)
     with client_for(tmp_path) as client:
@@ -229,7 +229,7 @@ def test_reinstall_deletes_then_downloads_again(
     folder.mkdir(parents=True)
     # 크기는 맞지만 내용이 다른(손상된) 파일: 일반 받기는 건너뛰고, 재설치는 지우고 다시 받는다
     (folder / "w.bin").write_bytes(b"x" * len(payload))
-    (folder / "mine.txt").write_text("사용자 파일")
+    (folder / "mine.txt").write_text("사용자 파일", encoding="utf-8")
     with client_for(tmp_path) as client:
         plain = client.post("/models/m/pull", headers=HEADERS).json()["job_id"]
         wait_for(client, plain, "done")
@@ -238,7 +238,7 @@ def test_reinstall_deletes_then_downloads_again(
         assert response.status_code == 202
         wait_for(client, response.json()["job_id"], "done")
     assert (folder / "w.bin").read_bytes() == payload
-    assert (folder / "mine.txt").read_text() == "사용자 파일"
+    assert (folder / "mine.txt").read_text(encoding="utf-8") == "사용자 파일"
 
 
 def test_model_list_has_short_license(tmp_path: Path) -> None:

@@ -107,7 +107,7 @@ def test_event_numbers_resume_and_history_limit() -> None:
     try:
         job = queue.submit("pull", run)
         snapshot = wait_for(queue, job, "done")
-        assert snapshot["result"] == "/tmp/model"
+        assert snapshot["result"] == str(Path("/tmp/model"))
         events = queue.events_after(job, 0)
         assert len(events) == EVENT_LIMIT
         ids = [event.id for event in events]
@@ -245,7 +245,7 @@ def test_base_exception_fails_job_without_stopping_worker(error: type[BaseExcept
         failed = queue.submit("make", fail)
         later = queue.submit("pull", lambda _progress: Path("/tmp/model"))
         assert wait_for(queue, failed, "failed")["error"] == f"내부 오류({error.__name__})"
-        assert wait_for(queue, later, "done")["result"] == "/tmp/model"
+        assert wait_for(queue, later, "done")["result"] == str(Path("/tmp/model"))
     finally:
         queue.shutdown()
 

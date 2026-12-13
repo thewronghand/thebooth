@@ -115,7 +115,7 @@ def test_atomic_lyrics_rollback_if_metadata_write_fails(
     with pytest.raises(OSError):
         lib.save_editor(song.id, "空そらへ\n소라에", "ja", [[2]], ruby=True)
     assert {path.name: path.read_bytes() for path in (folder / "lyrics").iterdir()} == before
-    assert json.loads((folder / "song.json").read_text()) == json.loads(before_song)
+    assert json.loads((folder / "song.json").read_text(encoding="utf-8")) == json.loads(before_song)
     assert not (folder / ".lyrics-transaction.json").exists()
 
 
