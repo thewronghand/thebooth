@@ -4,7 +4,7 @@ import { livePainters } from '@/features/editor/live/live'
 import { color, panelTransparency, textColor, type Context, type Look } from '@/features/editor/live/look'
 import { GRID, HALO, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from '@/features/editor/live/palette'
 import { Radar, smoothed } from '@/features/editor/live/radar'
-import { Timeline, held, pythonFixed, roundHalfEven, tempo, type Scene, type ShadeChange } from '@/features/editor/live/scene'
+import { LINGER_SECONDS, Timeline, held, pythonFixed, roundHalfEven, tempo, type Scene, type ShadeChange } from '@/features/editor/live/scene'
 import { paintFrame } from '@/features/editor/live/slot'
 import fixture from './fixtures/radarPython.json'
 
@@ -58,7 +58,7 @@ describe('실시간 레이더는 처리 엔진(Python) 레이더와 같은 값�
   })
 
   it('프레임마다 켜진 음·바늘 자리·빠르기 글·칸 투명도', () => {
-    const timeline = new Timeline(held(notes))
+    const timeline = new Timeline(held(notes, LINGER_SECONDS))
     for (const frame of fixture.frames) {
       expect(timeline.position(frame.moment)).toBe(frame.position)
       if (frame.position !== null && frame.needle && frame.pace) {

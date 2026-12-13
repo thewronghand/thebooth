@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import skia
 
 from thebooth.visualizer.common import (
+    LINGER_SECONDS,
     Box,
     Scene,
     Timeline,
@@ -112,7 +113,7 @@ class Trail(Slot):
         super().__init__(scene, box, look, visible_spans(scene.notes, LEAD_SECONDS, TRAIL_SECONDS))
         self.pages, self.heads = pages(scene.notes, box)
         self.page_starts = [page.start for page in self.pages]
-        self.timeline = Timeline(held(scene.notes))
+        self.timeline = Timeline(held(scene.notes, LINGER_SECONDS))
         scatter = random.Random(11)
         self.stars = [
             (

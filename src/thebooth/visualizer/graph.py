@@ -15,7 +15,16 @@ from typing import TYPE_CHECKING
 
 import skia
 
-from thebooth.visualizer.common import Box, Held, Scene, Timeline, held, note_name, visible_spans
+from thebooth.visualizer.common import (
+    LINGER_SECONDS,
+    Box,
+    Held,
+    Scene,
+    Timeline,
+    held,
+    note_name,
+    visible_spans,
+)
 from thebooth.visualizer.palette import (
     INK,
     LABEL,
@@ -260,7 +269,7 @@ class Graph(Slot):
         super().__init__(scene, box, look, visible_spans(scene.notes, LEAD_SECONDS, TRAIL_SECONDS))
         self.sim = Simulation()
         self.tonic = tonic_class([note.midi for note in self.notes])
-        self.timeline = Timeline(held(self.notes))
+        self.timeline = Timeline(held(self.notes, LINGER_SECONDS))
         self.next_note = 0
         self.scale = MAX_GROW
         self.previous: int | None = None

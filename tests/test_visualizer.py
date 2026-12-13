@@ -30,6 +30,7 @@ from thebooth.progress import JobCancelled
 from thebooth.tone import DARK, LIGHT, Shade, Tone
 from thebooth.video_options import Resolution, scale
 from thebooth.visualizer import frames
+from thebooth.visualizer.bars import Bars
 from thebooth.visualizer.common import (
     SQUARE,
     SQUARE_STYLES,
@@ -39,6 +40,7 @@ from thebooth.visualizer.common import (
     Scene,
     SquareStyle,
     WideStyle,
+    held,
     slots,
     wide_box,
 )
@@ -47,6 +49,9 @@ from thebooth.visualizer.frames import FPS, Layer, Overlay
 from thebooth.visualizer.graph import Graph
 from thebooth.visualizer.levels import vocal_levels
 from thebooth.visualizer.palette import PANEL
+from thebooth.visualizer.radar import Radar
+from thebooth.visualizer.rhythm import Rhythm
+from thebooth.visualizer.trail import Trail
 
 RESOLUTIONS: list[Resolution] = ["1280x720", "1920x1080"]
 PAIRS: list[tuple[SquareStyle | None, WideStyle | None]] = [
@@ -209,6 +214,43 @@ def test_graph_grows_nodes_and_links_as_new_notes_are_sung() -> None:
     points = graph._screen(17.0)
     cx, cy = graph.center
     assert all(math.hypot(x - cx, y - cy) <= 110.01 for x, y in points.values())
+
+
+def test_held_keeps_the_previous_note_through_a_rest_up_to_linger() -> None:
+    notes = [Note(1.0, 1.5, 60), Note(2.5, 3.0, 64), Note(6.0, 6.5, 67), Note(6.6, 7.0, 69)]
+    assert [(entry.start, entry.end) for entry in held(notes)] == [
+        (1.0, 1.5),
+        (2.5, 3.0),
+        (6.0, 6.6),
+        (6.6, 7.0),
+    ]
+    assert [(entry.start, entry.end) for entry in held(notes, 2.0)] == [
+        (1.0, 2.5),
+        (2.5, 5.0),
+        (6.0, 6.6),
+        (6.6, 9.0),
+    ]
+
+
+def test_only_single_note_styles_keep_the_previous_note_through_a_rest() -> None:
+    notes = [Note(1.0, 1.5, 60), Note(2.5, 3.0, 64)]
+    look = Look(DARK)
+    lingering = [
+        Radar(Scene(notes, "radar"), SQUARE, look),
+        Graph(Scene(notes, "graph"), SQUARE, look),
+        Trail(Scene(notes, "trail"), SQUARE, look),
+    ]
+    blank = [
+        Bars(Scene(notes, None, "bars"), wide_box(False), look),
+        Rhythm(Scene(notes, None, "rhythm"), wide_box(False), look),
+    ]
+    for painter in lingering:
+        assert painter.timeline.position(2.0) == 0
+        assert painter.timeline.position(4.9) == 1
+        assert painter.timeline.position(5.0) is None
+    for painter in blank:
+        assert painter.timeline.position(2.0) is None
+        assert painter.timeline.position(3.2) is None
 
 
 def test_shade_switches_the_panel_colour_smoothly() -> None:
