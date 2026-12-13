@@ -36,6 +36,7 @@ NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 INTERVALS = ("", "m2", "M2", "m3", "M3", "P4", "TT", "P5", "m6", "M6", "m7", "M7", "P8")
 LEVEL_RATE = 20  # 보컬 음량을 초당 몇 번 재는지
 HOLD_SECONDS = 0.25  # 이보다 짧은 틈에서는 지금 음 표시를 끄지 않는다
+LINGER_SECONDS = 2.0  # 음 하나를 보여 주는 스타일에서 쉼 동안 앞 음을 붙잡아 두는 최대 시간
 MIN_NOW_SECONDS = 0.12
 MIN_SEMITONES = 12  # 음역이 좁은 곡에서 반음 차이가 과장되지 않게 하는 최소 범위
 
@@ -97,15 +98,20 @@ def note_range(notes: list[Note]) -> tuple[float, float]:
     return (low - missing / 2, high + missing / 2) if missing > 0 else (low, high)
 
 
-def held(notes: list[Note]) -> list[Held]:
-    """지금 음 표시가 켜져 있는 구간. 짧은 틈은 앞 음이 이어서 채운다."""
+def held(notes: list[Note], linger: float = 0.0) -> list[Held]:
+    """지금 음 표시가 켜져 있는 구간. 짧은 틈은 앞 음이 이어서 채운다.
+
+    `linger`초를 주면 음이 끝난 뒤에도 다음 음이 오거나 `linger`초가 지날 때까지
+    앞 음을 지금 음으로 둔다.
+    """
     result: list[Held] = []
     for index, note in enumerate(notes):
         end = max(note.end, note.start + MIN_NOW_SECONDS)
-        if index + 1 < len(notes):
-            following = notes[index + 1].start
-            if following < end or following - note.end < HOLD_SECONDS:
-                end = following
+        following = notes[index + 1].start if index + 1 < len(notes) else math.inf
+        if following < end or following - note.end < HOLD_SECONDS:
+            end = following
+        else:
+            end = max(end, min(following, note.end + linger))
         if end > note.start:
             result.append(Held(note.start, end, note.midi, index))
     return result

@@ -15,6 +15,7 @@ import skia
 
 from thebooth.visualizer.common import (
     LEVEL_RATE,
+    LINGER_SECONDS,
     NAMES,
     Box,
     Scene,
@@ -42,7 +43,7 @@ METER_CELLS, METER_STEP = 16, 9.4
 CELL_WIDTH, CELL_HEIGHT = 9.0, 6.0
 PEAK_CELLS = 3
 READOUT_TOP = 202.0
-LEAD_SECONDS, TRAIL_SECONDS = 1.5, 1.5
+LEAD_SECONDS, TRAIL_SECONDS = 1.5, 2.0
 TREND_NOTES = 4
 PACE_SECONDS = 4.0
 GLIDE_SECONDS = 0.1  # 바늘이 새 음으로 옮겨 가는 시간
@@ -86,7 +87,7 @@ class Radar(Slot):
         self.low, self.high = note_range(scene.notes)
         self.center = (box[0] + CENTER[0], box[1] + CENTER[1])
         self.meter = (box[2] - METER_RIGHT, box[1] + METER_BOTTOM)
-        self.timeline = Timeline(held(scene.notes))
+        self.timeline = Timeline(held(scene.notes, LINGER_SECONDS))
         self.bpm = tempo(scene.notes)
         self.starts = [note.start for note in scene.notes]
         self.levels = smoothed(scene, self.spans)

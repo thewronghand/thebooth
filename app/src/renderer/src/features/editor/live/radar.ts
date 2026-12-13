@@ -1,6 +1,6 @@
 import { color, text, type Context, type Look } from './look'
 import { GRID, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from './palette'
-import { NAMES, Timeline, bisectRight, held, levelAt, noteName, noteRange, pitchClass, pythonFixed, stepText, tempo, visibleSpans, type Box, type Scene, type Span } from './scene'
+import { LINGER_SECONDS, NAMES, Timeline, bisectRight, held, levelAt, noteName, noteRange, pitchClass, pythonFixed, stepText, tempo, visibleSpans, type Box, type Scene, type Span } from './scene'
 import type { SlotPainter } from './slot'
 
 const RADIUS = 76
@@ -15,7 +15,7 @@ const CELL_HEIGHT = 6
 const PEAK_CELLS = 3
 const READOUT_TOP = 202
 const LEAD_SECONDS = 1.5
-const TRAIL_SECONDS = 1.5
+const TRAIL_SECONDS = 2.0
 const TREND_NOTES = 4
 const PACE_SECONDS = 4
 const GLIDE_SECONDS = 0.1
@@ -71,7 +71,7 @@ export class Radar implements SlotPainter {
     ;[this.low, this.high] = noteRange(scene.notes)
     this.center = [box[0] + CENTER[0], box[1] + CENTER[1]]
     this.meter = [box[2] - METER_RIGHT, box[1] + METER_BOTTOM]
-    this.timeline = new Timeline(held(scene.notes))
+    this.timeline = new Timeline(held(scene.notes, LINGER_SECONDS))
     this.bpm = tempo(scene.notes)
     this.starts = scene.notes.map((note) => note.start)
     this.levels = smoothed(scene, this.spans)

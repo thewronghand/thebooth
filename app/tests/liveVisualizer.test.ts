@@ -4,7 +4,7 @@ import { drawnLive, livePainters } from '@/features/editor/live/live'
 import { color, type Context, type Look } from '@/features/editor/live/look'
 import { INK } from '@/features/editor/live/palette'
 import { Radar } from '@/features/editor/live/radar'
-import { FPS } from '@/features/editor/live/scene'
+import { FPS, LINGER_SECONDS, held, type Held } from '@/features/editor/live/scene'
 import { paintFrame, type FadeLayer } from '@/features/editor/live/slot'
 
 type Call = readonly [string, ...unknown[]]
@@ -71,6 +71,18 @@ describe('실시간 비주얼라이저', () => {
     expect(texts(frame(moved, 1.8))).toEqual(expect.arrayContaining(['D4', '293.7 Hz']))
     expect(frame(painter, 7)).toEqual([])
     expect(frame(painter, 0)).toEqual([])
+  })
+
+  it('쉼 동안 다음 음이 오거나 정해진 시간이 지날 때까지 앞 음을 지금 음으로 둔다', () => {
+    const notes = [{ start: 1, end: 1.5, midi: 60 }, { start: 2.5, end: 3, midi: 64 }, { start: 6, end: 6.5, midi: 67 }, { start: 6.6, end: 7, midi: 69 }]
+    const spans = (entries: readonly Held[]) => entries.map(({ start, end }) => [start, end])
+    expect(spans(held(notes))).toEqual([[1, 1.5], [2.5, 3], [6, 6.6], [6.6, 7]])
+    expect(spans(held(notes, LINGER_SECONDS))).toEqual([[1, 2.5], [2.5, 5], [6, 6.6], [6.6, 9]])
+  })
+
+  it('레이더는 쉼 동안 앞 음의 이름과 주파수를 그대로 보인다', () => {
+    const [painter] = livePainters(scene, 'radar', 0) as Radar[]
+    expect(texts(frame(painter, 5.2))).toEqual(expect.arrayContaining(['D', 'D4', '293.7 Hz']))
   })
 
   it('들고 날 때는 칸을 따로 그려 통째로 옅게 겹친다', () => {

@@ -15,6 +15,7 @@ const INTERVALS = ['', 'm2', 'M2', 'm3', 'M3', 'P4', 'TT', 'P5', 'm6', 'M6', 'm7
 const FADE_SECONDS = 0.2
 const SPAN_JOIN_SECONDS = 1
 const HOLD_SECONDS = 0.25
+export const LINGER_SECONDS = 2
 const MIN_NOW_SECONDS = 0.12
 const MIN_SEMITONES = 12
 
@@ -50,12 +51,13 @@ export function noteRange(notes: readonly Note[]): [number, number] {
   return missing > 0 ? [low - missing / 2, high + missing / 2] : [low, high]
 }
 
-export function held(notes: readonly Note[]): Held[] {
+export function held(notes: readonly Note[], linger = 0): Held[] {
   const result: Held[] = []
   notes.forEach((note, index) => {
     let end = Math.max(note.end, note.start + MIN_NOW_SECONDS)
-    const following = notes[index + 1]?.start
-    if (following !== undefined && (following < end || following - note.end < HOLD_SECONDS)) end = following
+    const following = notes[index + 1]?.start ?? Infinity
+    if (following < end || following - note.end < HOLD_SECONDS) end = following
+    else end = Math.max(end, Math.min(following, note.end + linger))
     if (end > note.start) result.push({ start: note.start, end, midi: note.midi })
   })
   return result
