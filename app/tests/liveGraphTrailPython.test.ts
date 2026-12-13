@@ -68,7 +68,7 @@ const look: Look = { shade: data.shade as ShadeChange[], opacity: fixture.opacit
 const graph = livePainters(data, 'graph', 'off', 0)[0] as Graph
 const trail = livePainters(data, 'trail', 'off', 0)[0] as Trail
 
-describe('실시간 그래프는 처리 엔진(Python) 그래프와 같은 움직임을 미리 계산한다', () => {
+describe('실시간 그래프는 예전 처리 엔진(Python) 그래프에서 떠 둔 움직임과 같게 미리 계산한다', () => {
   it('보이는 구간·프레임 수·으뜸음', () => {
     expect(graph.spans).toEqual(fixture.graph.spans)
     expect(graph.motion.frames).toBe(fixture.graph.frames)
@@ -98,7 +98,7 @@ describe('실시간 그래프는 처리 엔진(Python) 그래프와 같은 움�
   })
 })
 
-describe('실시간 멜로디 트레일은 처리 엔진(Python)과 같은 길을 그린다(별 위치는 뺀다)', () => {
+describe('실시간 멜로디 트레일은 예전 처리 엔진(Python)에서 떠 둔 길과 같게 그린다(별 위치는 뺀다)', () => {
   it('보이는 구간·페이지·선분·머리가 걷는 길', () => {
     expect(trail.spans).toEqual(fixture.trail.spans)
     expect(trail.pages.map(({ start, end, segments }) => ({ start, end, segments: segments.map(({ appear, duration, line }) => [appear, duration, line.map((value) => Number(value.toFixed(9)))]) })))

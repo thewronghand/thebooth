@@ -54,7 +54,6 @@ export type WideView = 'off' | 'bars' | 'heat' | 'rhythm'
 export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'guide_level_db' | 'guide'>>
 export type ExportDefaults = Omit<Partial<ExportSettings>, 'variants'> & ScreenSettingsPatch & { variants?: Variant[] | null }
 export type MrMethod = ExportSettings['mr_method']
-export interface VisualizerPreviewRequest { resolution: ExportSettings['resolution']; box_opacity: number; square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground; semitones: number }
 export type LayerBox = [number, number, number, number]
 export interface VisualizerSceneQuery { square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground }
 export interface VisualizerScene { notes: VocalNote[]; levels: number[]; level_rate: number; shade: [number, 'dark' | 'light'][]; boxes: { square: LayerBox; wide: LayerBox } }
@@ -75,7 +74,6 @@ export interface VisualizerFrameSpec {
   fps: number
   batch: number
 }
-export type VisualizerPreview = { key: null } | { key: string; box: LayerBox; ready: true } | { key: string; box: LayerBox; job_id: string }
 export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
 export interface SongJob { job_id: string; kind: 'make' | 'export' | 'proxy' | 'taste'; status: 'queued' | 'running' }
@@ -146,7 +144,7 @@ export interface TimingUpdate { index: number; span?: [number, number]; chars?: 
 export interface TimingProblem { index: number; level: 'error' | 'warning'; code: string; message: string; seconds?: number }
 export interface JobSnapshot {
   id: string
-  kind: 'make' | 'export' | 'pull' | 'proxy' | 'taste' | 'visualizer'
+  kind: 'make' | 'export' | 'pull' | 'proxy' | 'taste'
   created_at: string
   status: JobStatus
   stage: JobStage | null
@@ -240,9 +238,6 @@ export function createApi({ baseUrl, token }: ApiOptions) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
     startPreviewVideo: (id: string) => request<{ ready: true } | { job_id: string }>(`/songs/${encodeURIComponent(id)}/preview/video`, { method: 'POST' }),
-    startVisualizerPreview: (id: string, body: VisualizerPreviewRequest, signal?: AbortSignal) => request<VisualizerPreview>(`/songs/${encodeURIComponent(id)}/preview/visualizer`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal
-    }),
     getVisualizerScene: (id: string, query: VisualizerSceneQuery, signal?: AbortSignal) => {
       const params = new URLSearchParams({ square_view: query.square_view, wide_view: query.wide_view })
       if (query.box_tone) params.set('box_tone', query.box_tone)
@@ -257,7 +252,6 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     failVisualizerRequest: (id: string, message: string) => request<{ ok: true }>(`/visualizer/requests/${encodeURIComponent(id)}/fail`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: message.slice(0, 500) })
     }),
-    visualizerPreviewUrl: (id: string, key: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/visualizer/${encodeURIComponent(key)}`),
     previewVideoUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/video`),
     previewBackgroundUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/background`),
     addSong: (sourcePath: string, title?: string) => request<Song>('/songs', {

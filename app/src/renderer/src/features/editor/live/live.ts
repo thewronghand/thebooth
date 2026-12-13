@@ -15,13 +15,6 @@ export interface SlotBoxes { square: LayerBox; wide: LayerBox }
 
 const SQUARE_PAINTERS: Readonly<Record<LiveSquare, Painter>> = { radar: Radar, graph: Graph, trail: Trail }
 const WIDE_PAINTERS: Readonly<Record<LiveWide, Painter>> = { bars: Bars, heat: Heat, rhythm: Rhythm }
-const LIVE_SQUARE: readonly SquareView[] = Object.keys(SQUARE_PAINTERS) as LiveSquare[]
-const LIVE_WIDE: readonly WideView[] = Object.keys(WIDE_PAINTERS) as LiveWide[]
-
-export function drawnLive(square: SquareView, wide: WideView): boolean {
-  if (square === 'off' && wide === 'off') return false
-  return (square === 'off' || LIVE_SQUARE.includes(square)) && (wide === 'off' || LIVE_WIDE.includes(wide))
-}
 
 export function shadeOf(data: VisualizerScene): readonly ShadeChange[] {
   return data.shade.length > 0 ? data.shade : [[0, 'dark']]

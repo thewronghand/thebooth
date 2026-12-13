@@ -1,8 +1,7 @@
-"""내보내기 진행이 키 안의 실제 일(레이어 그리기·ffmpeg 렌더)을 따라 꾸준히 오르는지."""
+"""내보내기 진행이 키 안의 실제 일(오디오·ffmpeg 렌더)을 따라 꾸준히 오르는지."""
 
 import subprocess
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -11,14 +10,9 @@ from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import lyric_file, make_library, make_song, options
-from tests.test_visualizer import _melody, _wav
-from thebooth import tools, video
+from thebooth import tools
 from thebooth.library import KEY_UNITS, _key_spans
 from thebooth.progress import JobCancelled, NullProgress, SpanProgress
-from thebooth.tone import DARK
-from thebooth.visualizer import frames
-from thebooth.visualizer.common import Scene
-from thebooth.visualizer.frames import Layer, Overlay
 
 
 class Recorder(NullProgress):
@@ -109,49 +103,3 @@ def test_single_key_export_rises_during_the_mp4_render(
     assert len([value for value in progress.advances if start < value < end]) == len(times)
     assert progress.messages[0].endswith("오디오 만드는 중")
     assert progress.messages[-1].endswith("MP4 렌더 중")
-
-
-class ProgressingEncode:
-    def __call__(
-        self, overlay: Overlay, out: Path, ffmpeg: Path, codec: str, **values: Any
-    ) -> Layer:
-        reporter = values["progress"]
-        reporter.stage("render", 4)
-        for done in range(1, 5):
-            reporter.advance(done)
-        out.write_bytes(b"layer")
-        return overlay.layer()
-
-
-def test_render_with_a_layer_reports_drawing_then_encoding_as_one_rising_bar(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    sound = tmp_path / "sound.wav"
-    _wav(sound)
-    monkeypatch.setattr(frames, "encode", ProgressingEncode())
-    times = [250_000, 500_000, 750_000]
-    monkeypatch.setattr(
-        subprocess,
-        "Popen",
-        lambda command, **kw: FakeProcess(
-            command, stderr=kw["stderr"], progress=_ffmpeg_progress(times)
-        ),
-    )
-    progress = Recorder()
-    overlay = Overlay(Scene(_melody(), "graph", "bars"), "1280x720", DARK, 60)
-    video.render(
-        None,
-        sound,
-        tmp_path / "out.mp4",
-        tmp_path / "ffmpeg",
-        progress=progress,
-        overlay=overlay,
-        resolution="1280x720",
-    )
-    assert progress.stages == [("render", None), ("render", video.RENDER_UNITS)]
-    assert _rising(progress.advances)
-    drawing = [value for value in progress.advances if value <= video.LAYER_UNITS]
-    encoding = [value for value in progress.advances if value > video.LAYER_UNITS]
-    assert drawing == [video.LAYER_UNITS * done // 4 for done in range(1, 5)]
-    assert len(encoding) == len(times) and encoding[-1] < video.RENDER_UNITS
-    assert progress.messages == [video.RENDER_MESSAGE]
