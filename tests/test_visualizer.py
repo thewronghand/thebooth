@@ -542,6 +542,39 @@ def test_preview_layer_is_made_once_and_reused(made: tuple[Any, str, FakeEncode]
     assert client.get(f"{base}/preview/visualizer/..%2Fsong", headers=HEADERS).status_code == 404
 
 
+def test_scene_gives_the_app_what_it_needs_to_draw_live(made: tuple[Any, str, FakeEncode]) -> None:
+    client, base, encode = made
+    radar = client.get(f"{base}/visualizer?square_view=radar&wide_view=off", headers=HEADERS)
+    assert radar.status_code == 200
+    scene = radar.json()
+    notes = client.get(f"{base}/notes", headers=HEADERS).json()["notes"]
+    assert scene["notes"] == notes and notes
+    assert set(scene) == {"notes", "levels", "level_rate", "shade", "boxes"}
+    assert scene["level_rate"] == 20 and scene["levels"]
+    assert all(0.0 <= level <= 1.0 for level in scene["levels"])
+    assert scene["shade"] == [[0.0, "dark"]]
+    assert scene["boxes"] == {
+        "square": [40.0, 448.0, 300.0, 708.0],
+        "wide": [316.0, 598.0, 1240.0, 708.0],
+    }
+    light = client.get(f"{base}/visualizer?wide_view=bars&box_tone=light", headers=HEADERS).json()
+    assert light["levels"] == [] and light["shade"] == [[0.0, "light"]]
+    assert light["boxes"]["wide"] == [40.0, 598.0, 1240.0, 708.0]
+    assert client.get(f"{base}/visualizer?square_view=bars", headers=HEADERS).status_code == 400
+    assert client.get(f"{base}/visualizer").status_code == 401
+    assert encode.calls == []
+
+
+def test_scene_needs_made_notes(tmp_path: Path) -> None:
+    with song_client(tmp_path) as client:
+        created = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+        ).json()
+        answer = client.get(f"/songs/{created['id']}/visualizer", headers=HEADERS)
+        assert answer.status_code == 400
+        assert "음표" in answer.json()["error"]
+
+
 def test_preview_layer_follows_the_old_pitch_bars_setting(
     made: tuple[Any, str, FakeEncode],
 ) -> None:

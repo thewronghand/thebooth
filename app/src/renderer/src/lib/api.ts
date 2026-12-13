@@ -56,6 +56,8 @@ export type ExportDefaults = Omit<Partial<ExportSettings>, 'variants'> & ScreenS
 export type MrMethod = ExportSettings['mr_method']
 export interface VisualizerPreviewRequest { resolution: ExportSettings['resolution']; box_opacity: number; square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground; semitones: number }
 export type LayerBox = [number, number, number, number]
+export interface VisualizerSceneQuery { square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground }
+export interface VisualizerScene { notes: VocalNote[]; levels: number[]; level_rate: number; shade: [number, 'dark' | 'light'][]; boxes: { square: LayerBox; wide: LayerBox } }
 export type VisualizerPreview = { key: null } | { key: string; box: LayerBox; ready: true } | { key: string; box: LayerBox; job_id: string }
 export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
@@ -224,6 +226,12 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     startVisualizerPreview: (id: string, body: VisualizerPreviewRequest, signal?: AbortSignal) => request<VisualizerPreview>(`/songs/${encodeURIComponent(id)}/preview/visualizer`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal
     }),
+    getVisualizerScene: (id: string, query: VisualizerSceneQuery, signal?: AbortSignal) => {
+      const params = new URLSearchParams({ square_view: query.square_view, wide_view: query.wide_view })
+      if (query.box_tone) params.set('box_tone', query.box_tone)
+      if (query.background) params.set('background', query.background)
+      return request<VisualizerScene>(`/songs/${encodeURIComponent(id)}/visualizer?${params.toString()}`, { signal })
+    },
     visualizerPreviewUrl: (id: string, key: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/visualizer/${encodeURIComponent(key)}`),
     previewVideoUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/video`),
     previewBackgroundUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/background`),

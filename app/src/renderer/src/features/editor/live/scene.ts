@@ -1,0 +1,148 @@
+import type { Tone } from './palette'
+
+export type Box = readonly [left: number, top: number, right: number, bottom: number]
+export type Span = readonly [start: number, end: number]
+export interface Note { start: number; end: number; midi: number }
+export type ShadeChange = readonly [at: number, tone: Tone]
+export interface Scene { notes: readonly Note[]; levels: readonly number[]; levelRate: number }
+export interface Held { start: number; end: number; midi: number }
+
+export const STAGE_WIDTH = 1280
+export const STAGE_HEIGHT = 720
+export const FPS = 30
+export const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const
+const INTERVALS = ['', 'm2', 'M2', 'm3', 'M3', 'P4', 'TT', 'P5', 'm6', 'M6', 'm7', 'M7', 'P8'] as const
+const FADE_SECONDS = 0.2
+const SPAN_JOIN_SECONDS = 1
+const HOLD_SECONDS = 0.25
+const MIN_NOW_SECONDS = 0.12
+const MIN_SEMITONES = 12
+
+export function pitchClass(midi: number): number {
+  return ((midi % 12) + 12) % 12
+}
+
+export function noteName(midi: number): string {
+  return `${NAMES[pitchClass(midi)]}${Math.floor(midi / 12) - 1}`
+}
+
+export function transpose(notes: readonly Note[], semitones: number): Note[] {
+  return notes.map((note) => ({ ...note, midi: note.midi + semitones }))
+}
+
+export function bisectRight(values: readonly number[], target: number): number {
+  let low = 0
+  let high = values.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (target < values[middle]) high = middle
+    else low = middle + 1
+  }
+  return low
+}
+
+export function noteRange(notes: readonly Note[]): [number, number] {
+  const midi = notes.map((note) => note.midi).sort((a, b) => a - b)
+  const last = midi.length - 1
+  const low = midi[Math.floor(last * 0.02)]
+  const high = midi[Math.ceil(last * 0.98)]
+  const missing = MIN_SEMITONES - (high - low)
+  return missing > 0 ? [low - missing / 2, high + missing / 2] : [low, high]
+}
+
+export function held(notes: readonly Note[]): Held[] {
+  const result: Held[] = []
+  notes.forEach((note, index) => {
+    let end = Math.max(note.end, note.start + MIN_NOW_SECONDS)
+    const following = notes[index + 1]?.start
+    if (following !== undefined && (following < end || following - note.end < HOLD_SECONDS)) end = following
+    if (end > note.start) result.push({ start: note.start, end, midi: note.midi })
+  })
+  return result
+}
+
+export class Timeline {
+  readonly entries: readonly Held[]
+  private readonly starts: number[]
+
+  constructor(entries: readonly Held[]) {
+    this.entries = entries
+    this.starts = entries.map((entry) => entry.start)
+  }
+
+  position(moment: number): number | null {
+    const index = bisectRight(this.starts, moment) - 1
+    return index >= 0 && moment < this.entries[index].end ? index : null
+  }
+}
+
+export function visibleSpans(notes: readonly Note[], lead: number, trail: number): Span[] {
+  const intervals = notes.map((note): Span => [Math.max(0, note.start - lead), note.end + trail]).sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const joined: [number, number][] = []
+  for (const [start, end] of intervals) {
+    const last = joined.at(-1)
+    if (last && start - last[1] < SPAN_JOIN_SECONDS) last[1] = Math.max(last[1], end)
+    else joined.push([start, end])
+  }
+  return joined
+}
+
+export function spanFade(spans: readonly Span[], moment: number): number {
+  let low = 0
+  let high = spans.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (spans[middle][0] <= moment) low = middle + 1
+    else high = middle
+  }
+  const span = spans[low - 1]
+  if (!span || moment > span[1]) return 0
+  return Math.max(0, Math.min(1, (moment - span[0]) / FADE_SECONDS, (span[1] - moment) / FADE_SECONDS))
+}
+
+export function levelAt(scene: Scene, moment: number): number {
+  if (scene.levels.length > 0) {
+    const index = Math.floor(moment * scene.levelRate)
+    return index >= 0 && index < scene.levels.length ? scene.levels[index] : 0
+  }
+  return scene.notes.some((note) => note.start <= moment && moment < note.end) ? 0.7 : 0
+}
+
+export function roundHalfEven(value: number): number {
+  const floor = Math.floor(value)
+  if (value - floor !== 0.5) return Math.round(value)
+  return floor % 2 === 0 ? floor : floor + 1
+}
+
+export function pythonFixed(value: number, digits: number): string {
+  const exact = value.toFixed(100)
+  const cut = exact.indexOf('.') + 1 + digits
+  const rest = exact.slice(cut)
+  if (rest[0] !== '5' || !/^0*$/.test(rest.slice(1))) return value.toFixed(digits)
+  const truncated = exact.slice(0, digits === 0 ? cut - 1 : cut)
+  return Number(truncated.at(-1)) % 2 === 0 ? truncated : value.toFixed(digits)
+}
+
+export function stepText(previous: number | null, midi: number): string {
+  const change = previous === null ? 0 : midi - previous
+  if (change === 0) return '—'
+  const size = Math.abs(change)
+  const interval = size < INTERVALS.length ? ` · ${INTERVALS[size]}` : ''
+  return `${change > 0 ? '+' : ''}${change}${interval} ${change > 0 ? '▲' : '▼'}`
+}
+
+export function tempo(notes: readonly Note[]): number | null {
+  const gaps: number[] = []
+  for (let index = 1; index < notes.length; index++) {
+    const gap = notes[index].start - notes[index - 1].start
+    if (gap >= 0.12 && gap <= 1.5) gaps.push(gap)
+  }
+  if (gaps.length < 4) return null
+  gaps.sort((a, b) => a - b)
+  const middle = gaps.length >> 1
+  const median = gaps.length % 2 ? gaps[middle] : (gaps[middle - 1] + gaps[middle]) / 2
+  let bpm = 60 / median
+  while (bpm < 70) bpm *= 2
+  while (bpm >= 180) bpm /= 2
+  return roundHalfEven(bpm)
+}
