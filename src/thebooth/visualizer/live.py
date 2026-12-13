@@ -30,8 +30,6 @@ from thebooth.visualizer.common import (
     wide_box,
 )
 
-LIVE_SQUARE: tuple[SquareStyle, ...] = ("radar", "graph", "trail")
-LIVE_WIDE: tuple[WideStyle, ...] = ("bars", "heat", "rhythm")
 FPS = 30
 BATCH = 8
 START_SECONDS = 20.0
@@ -46,15 +44,8 @@ ENDED = "내보내기가 끝났거나 취소되었습니다."
 GONE = 409
 
 
-def drawn_live(square: SquareStyle | None, wide: WideStyle | None) -> bool:
-    """고른 칸이 모두 앱 화면에서 그리는 스타일이면 참. 하나도 안 골랐으면 거짓."""
-    if square is None and wide is None:
-        return False
-    return (square is None or square in LIVE_SQUARE) and (wide is None or wide in LIVE_WIDE)
-
-
 def frame_count(end: float) -> int:
-    """`end`초까지 30fps 프레임 수. Python 레이어(`frames.frame_count`)와 같은 값이다."""
+    """`end`초까지 30fps 프레임 수."""
     return max(1, round(end * FPS) + 1)
 
 

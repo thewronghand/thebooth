@@ -8,7 +8,6 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 const mocks = vi.hoisted(() => ({ create: vi.fn() }))
 vi.mock('@/features/editor/subtitleRenderer', () => ({ createSubtitleRenderer: mocks.create, SubtitleFontCache: class {} }))
 import { Monitor } from '@/features/editor/Monitor'
-import { VisualizerLayer } from '@/features/editor/VisualizerLayer'
 import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import { EditorScreen } from '@/features/editor/EditorScreen'
@@ -85,7 +84,6 @@ it('비주얼라이저 칸을 켜면 어떤 조합이든 재생 키를 실어 �
   expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'radar', wide_view: 'bars' }))
   expect(preview.mock.calls.at(-1)?.[1]).not.toHaveProperty('semitones')
   expect(layer()?.props).toEqual(expect.objectContaining({ square: 'radar', wide: 'bars', boxTone: 'dark', background: undefined, semitones: 0, opacity: 60 }))
-  expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeUndefined()
   const calls = preview.mock.calls.length
   semitones = -3; parent.rerender(); await settle()
   expect(preview).toHaveBeenCalledTimes(calls)
@@ -93,7 +91,6 @@ it('비주얼라이저 칸을 켜면 어떤 조합이든 재생 키를 실어 �
   views = { squareView: 'off', wideView: 'heat' }; parent.rerender(); await settle()
   expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'off', wide_view: 'heat' }))
   expect(layer()?.props).toEqual(expect.objectContaining({ square: 'off', wide: 'heat', semitones: -3 }))
-  expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeUndefined()
   const stageChildren = (element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.children as unknown[]).filter(Boolean) as Element[]
   const order = stageChildren.map((item) => typeof item.type === 'function' ? item.type.name : item.type)
   expect(order.indexOf('LiveVisualizer')).toBeGreaterThanOrEqual(0)
@@ -114,7 +111,7 @@ it('음표가 없는 곡은 고른 비주얼라이저 대신 두 칸 모두 끄�
   })
   await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
   expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'off', wide_view: 'off' }))
-  expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeUndefined()
+  expect(findElement(parent.tree, (item) => item.type === LiveVisualizer)).toBeUndefined()
 })
 
 it('배경에 맞추기에서만 배경과 바꾼 이미지를 미리보기에 반영한다', async () => {
@@ -484,7 +481,6 @@ it('레이더만 고르든 두 칸을 고르든 영상 레이어를 만들지 �
   const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
   await settle()
   const live = () => findElement(parent!.tree, (item) => item.type === LiveVisualizer)
-  expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeUndefined()
   expect(live()?.props).toEqual(expect.objectContaining({ square: 'radar', wide: 'off', semitones: 2, opacity: 60, boxTone: 'dark' }))
   const drawRef = live()?.props.drawRef as { current: (() => void) | null }
   const draw = vi.fn(); drawRef.current = draw
@@ -496,7 +492,6 @@ it('레이더만 고르든 두 칸을 고르든 영상 레이어를 만들지 �
   playing = false; parent.rerender(); await settle()
   views = { squareView: 'radar', wideView: 'bars' }; parent.rerender(); await settle()
   expect(live()?.props).toEqual(expect.objectContaining({ square: 'radar', wide: 'bars' }))
-  expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeUndefined()
 })
 
 it('직접 그리는 비주얼라이저가 실패해도 자막을 먼저 그리고 재생 루프를 이어 가며, 실패를 알리고 회복하면 지운다', async () => {

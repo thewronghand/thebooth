@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import errno
-import hashlib
-import importlib.metadata
 import json
 import os
 import re
@@ -20,7 +18,6 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal
 
@@ -69,12 +66,9 @@ from thebooth.video_options import (
     validate_image_signature,
     validate_video,
 )
-from thebooth.visualizer import frames
 from thebooth.visualizer.common import (
     LEVEL_RATE,
-    MIN_PANEL_OPACITY,
     SQUARE,
-    Box,
     Scene,
     SquareStyle,
     SquareView,
@@ -85,9 +79,8 @@ from thebooth.visualizer.common import (
     transpose,
     wide_box,
 )
-from thebooth.visualizer.frames import Overlay
 from thebooth.visualizer.levels import vocal_levels
-from thebooth.visualizer.live import FrameRequest, FrameRequests, drawn_live
+from thebooth.visualizer.live import FrameRequest, FrameRequests
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner, Alignment
@@ -521,6 +514,7 @@ def _export_work_errors() -> Iterator[None]:
         raise ExportWorkFailed(exc) from exc
 
 
+VISUALIZER_NEEDS_APP = "비주얼라이저는 앱에서 내보낼 때만 그릴 수 있습니다."
 KEY_UNITS = 1000  # 내보내기 진행에서 키 하나의 몫
 # 키 안 단계의 대략 걸리는 시간 비중. 있는 단계끼리 KEY_UNITS를 나눈다.
 EXPORT_WEIGHTS = {"audio": 8, "vocals": 5, "subtitles": 1, "video": 86}
@@ -551,24 +545,6 @@ def _key_spans(options: ExportSettings) -> dict[str, tuple[int, int]]:
 
 
 _measuring = threading.Lock()
-VISUALIZER_PREVIEW_VERSION = 2  # 그림을 바꾸면 올린다(남은 미리보기 영상을 다시 만든다)
-VISUALIZER_PREVIEW_PIXEL_RATIO = 0.5  # 미리보기는 작게 보이므로 레이어를 절반 해상도로 그린다
-VISUALIZER_PREVIEW_KEEP = 8
-
-
-@lru_cache(maxsize=1)
-def _package_version() -> str:
-    try:
-        return importlib.metadata.version("thebooth")
-    except importlib.metadata.PackageNotFoundError:
-        return "unknown"
-
-
-@lru_cache(maxsize=1)
-def _skia_version() -> str:
-    import skia
-
-    return str(skia.__version__)
 
 
 def _saved_levels(background: Path, ffmpeg: Path, *, still: bool) -> tuple[float, ...]:
@@ -604,11 +580,6 @@ def _shade(
     return follow(_saved_levels(background, ffmpeg, still=still))
 
 
-def _transposed(scene: Scene, semitones: int) -> Scene:
-    """부르는 키의 음이름이 나오도록 옮긴 비주얼라이저."""
-    return replace(scene, notes=transpose(scene.notes, semitones))
-
-
 def _boxed(options: ExportSettings, background: video_options.Background | None) -> bool:
     return options.box if options.box is not None else background != "solid"
 
@@ -626,17 +597,6 @@ class PreparedJob:
     background_mtime_ns: int | None = None
     visualizer: tuple[SquareStyle | None, WideStyle | None] | None = None
     shade: Shade = DARK
-
-
-@dataclass(frozen=True)
-class VisualizerPreview:
-    """편집기 미리보기에 겹칠 비주얼라이저 영상. `box`는 레이어의 720p 기준 위치다."""
-
-    key: str
-    path: Path
-    overlay: Overlay
-    box: Box
-    end: float | None
 
 
 @dataclass(frozen=True)
@@ -678,6 +638,26 @@ def sweep_source_temp(root: Path, max_age: float, now: float | None = None) -> i
                 and not path.is_symlink()
                 and path.stat().st_mtime < limit
             ):
+                shutil.rmtree(path)
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def sweep_visualizer_previews(root: Path) -> int:
+    """예전 버전이 곡 폴더에 남긴 비주얼라이저 미리보기 영상 폴더(preview/visualizer)를 지운다.
+
+    지금은 앱 화면이 비주얼라이저를 직접 그려 이 영상을 쓰지 않는다. 지운 폴더 수를 돌려준다.
+    """
+    removed = 0
+    try:
+        candidates = list(root.glob("*/preview/visualizer"))
+    except OSError:
+        return 0
+    for path in candidates:
+        try:
+            if ID_RE.fullmatch(path.parent.parent.name) and path.is_dir() and not path.is_symlink():
                 shutil.rmtree(path)
                 removed += 1
         except OSError:
@@ -1614,94 +1594,6 @@ class Library:
             )
             return ass, overflow, problems
 
-    def visualizer_preview(
-        self,
-        song_id: str,
-        resolution: Resolution,
-        box_opacity: int,
-        *,
-        square_view: SquareView | None = None,
-        wide_view: WideView | None = None,
-        pitch_bars: bool | None = None,
-        box_tone: ToneChoice | None = None,
-        background: video_options.Background | None = None,
-        semitones: int = 0,
-    ) -> VisualizerPreview | None:
-        """지금 설정의 비주얼라이저 미리보기 영상 자리. 그릴 것이 없으면 None.
-
-        파일 이름은 그림을 바꾸는 입력(설정·바탕 전환·음표·음량 파일)으로 정하므로 같은 입력이면
-        이미 만든 파일을 그대로 쓴다.
-        """
-        square, wide = slots(square_view, wide_view, pitch_bars)
-        if square is None and wide is None:
-            return None
-        shade = self._preview_shade(song_id, box_tone, background)
-        with self.lock:
-            song = self.read(song_id)
-            scene = self._scene(song, square, wide)
-            if scene is None:
-                return None
-            folder = self.folder(song_id)
-            notes = (folder / "notes.json").stat()
-            headers = cache.stem_headers(folder / "stems")
-            samples = headers[0][0][1] if headers else 0
-            end = samples / audio.SAMPLE_RATE if samples > 0 else None
-            identity: dict[str, Any] = {
-                "version": VISUALIZER_PREVIEW_VERSION,
-                "package": _package_version(),
-                "skia": _skia_version(),
-                "end": end,
-                "slots": [square, wide],
-                "resolution": resolution,
-                "opacity": max(box_opacity, MIN_PANEL_OPACITY),
-                "shade": [list(change) for change in shade.changes],
-                "semitones": semitones,
-                "notes": [song.results.notes, notes.st_size, notes.st_mtime_ns],
-            }
-            if needs_levels(square, wide):
-                with suppress(OSError):
-                    vocals = (folder / "stems" / "vocals.npy").stat()
-                    identity["levels"] = [vocals.st_size, vocals.st_mtime_ns]
-        overlay = Overlay(_transposed(scene, semitones), resolution, shade, box_opacity)
-        digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:32]
-        path = folder / "preview" / "visualizer" / f"{digest}.webm"
-        return VisualizerPreview(digest, path, overlay, overlay.layer().box, end)
-
-    def render_visualizer_preview(
-        self, preview: VisualizerPreview, progress: Progress | None = None
-    ) -> None:
-        """미리보기 영상을 만든다. 이미 있으면 그대로 둔다. 오래된 것은 몇 개만 남긴다."""
-        if preview.path.is_file():
-            return
-        from thebooth import tools
-
-        try:
-            ffmpeg = tools.ffmpeg_path(self.models_root)
-        except models.ModelNotInstalledError as exc:
-            raise ValueError(VIDEO_FFMPEG_MISSING) from exc
-        target = preview.path.parent
-        # 만드는 동안 지운 곡의 폴더를 되살리지 않는다.
-        target.parent.mkdir(exist_ok=True)
-        target.mkdir(exist_ok=True)
-        partial = target / f".{preview.key}-{secrets.token_hex(4)}.webm"
-        try:
-            frames.encode(
-                preview.overlay,
-                partial,
-                ffmpeg,
-                "webm",
-                end=preview.end,
-                progress=progress,
-                pixel_ratio=VISUALIZER_PREVIEW_PIXEL_RATIO,
-            )
-            os.replace(partial, preview.path)
-        finally:
-            partial.unlink(missing_ok=True)
-        kept = sorted(target.glob("*.webm"), key=lambda item: item.stat().st_mtime_ns)
-        for stale in kept[:-VISUALIZER_PREVIEW_KEEP]:
-            with suppress(OSError):
-                stale.unlink()
-
     def visualizer_scene(
         self,
         song_id: str,
@@ -2506,8 +2398,11 @@ class Library:
         guide_revision: int | None = None,
         live_frames: FrameRequests | None = None,
     ) -> ExportResult:
-        """`live_frames`가 있고 고른 칸이 모두 앱 화면에서 그리는 스타일이면, 비주얼라이저 레이어를
-        Python으로 그리지 않고 앱이 그려 보낸 프레임을 받는다(`visualizer.live`)."""
+        """비주얼라이저 레이어는 앱이 그려 `live_frames`로 보낸 프레임을 받는다(`visualizer.live`).
+
+        비주얼라이저를 고른 MP4는 `live_frames`가 있어야 한다(`video_renderer`가 렌더 전체를
+        대신하는 테스트는 예외).
+        """
         reporter = progress or NullProgress()
         reporter.check_cancelled()
         self.recheck(prepared)
@@ -2605,6 +2500,8 @@ class Library:
             square, wide = prepared.visualizer
             levels = vocal_levels(stems.vocals) if needs_levels(square, wide) else ()
             scene = Scene(bar_notes, square, wide, levels)
+        if scene is not None and live_frames is None and video_renderer is None:
+            raise ValueError(VISUALIZER_NEEDS_APP)
         notes = None
         if options.guide:
             notes = cache.load_melody_file(
@@ -2752,16 +2649,6 @@ class Library:
                                 background=background,
                                 source_video=source if chosen_background == "source" else None,
                                 resolution=options.resolution,
-                                overlay=(
-                                    Overlay(
-                                        _transposed(scene, semitones),
-                                        options.resolution,
-                                        prepared.shade,
-                                        options.box_opacity,
-                                    )
-                                    if scene is not None and live is None
-                                    else None
-                                ),
                                 live=live,
                             )
                         reporter.check_cancelled()
@@ -2789,13 +2676,8 @@ class Library:
         sound: Path,
         reporter: Progress,
     ) -> AbstractContextManager[FrameRequest | None]:
-        """앱이 그려 보낼 레이어 요청. 이 경로를 쓰지 않으면 None을 내는 빈 문맥이다."""
-        if (
-            live_frames is None
-            or video_renderer is not None
-            or scene is None
-            or not drawn_live(scene.square, scene.wide)
-        ):
+        """앱이 그려 보낼 레이어 요청. 그릴 레이어가 없거나 렌더를 대신하면 None을 내는 빈 문맥."""
+        if live_frames is None or video_renderer is not None or scene is None:
             return nullcontext()
         request = FrameRequest(
             notes=transpose(scene.notes, semitones),

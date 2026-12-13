@@ -25,9 +25,8 @@ from tests.test_visualizer import _real_ffmpeg, _wav
 from thebooth import pipeline, tools, video
 from thebooth.melody import Note
 from thebooth.tone import DARK
-from thebooth.visualizer import frames, live
-from thebooth.visualizer.common import SQUARE_STYLES, WIDE_STYLES, Scene
-from thebooth.visualizer.frames import Overlay
+from thebooth.visualizer import live
+from thebooth.visualizer.common import SQUARE_STYLES, WIDE_STYLES
 from thebooth.visualizer.live import FrameRequest, FrameRequests, Rejected
 
 
@@ -48,33 +47,33 @@ def _batch(request: FrameRequest, seq: int, value: int = 0) -> bytes:
     return bytes([value]) * request.batch_bytes(seq)
 
 
-def test_every_chosen_combination_takes_the_live_path() -> None:
-    for square in (None, *SQUARE_STYLES):
-        for wide in (None, *WIDE_STYLES):
-            assert live.drawn_live(square, wide) == (square is not None or wide is not None)
-
-
-@pytest.mark.parametrize("resolution", ["1280x720", "1920x1080"])
-def test_the_layer_has_the_python_layer_place_and_size_for_every_combination(
-    resolution: Any,
+@pytest.mark.parametrize(
+    ("resolution", "square_only", "wide_only", "both"),
+    [
+        ("1280x720", ((260, 260), (40, 448)), ((1200, 110), (40, 598)), ((1200, 260), (40, 448))),
+        ("1920x1080", ((390, 390), (60, 672)), ((1800, 165), (60, 897)), ((1800, 390), (60, 672))),
+    ],
+)
+def test_the_layer_covers_only_the_slots_in_use_for_every_combination(
+    resolution: Any, square_only: Any, wide_only: Any, both: Any
 ) -> None:
-    melody = [Note(0.5, 1.0, 60), Note(1.2, 1.8, 64)]
     for square in (None, *SQUARE_STYLES):
         for wide in (None, *WIDE_STYLES):
             if square is None and wide is None:
                 continue
-            python = Overlay(Scene(melody, square, wide, (0.5,)), resolution, DARK, 60).layer()
             request = _request(resolution, square=square, wide=wide)
-            assert (request.size, request.offset) == (python.size, python.offset), (square, wide)
-            assert tuple(request.spec["layer"]["box"]) == python.box
+            expected = both if square and wide else square_only if square else wide_only
+            assert (request.size, request.offset) == expected, (square, wide)
+    with pytest.raises(ValueError):
+        live.layer_box(None, None)
 
 
-def test_the_layer_matches_the_python_layer_in_place_size_and_frame_count() -> None:
+def test_the_layer_place_size_and_frame_count() -> None:
     small = _request("1280x720", duration=12.34)
     assert (small.size, small.offset) == ((260, 260), (40, 448))
     large = _request("1920x1080", duration=12.34)
     assert (large.size, large.offset) == ((390, 390), (60, 672))
-    assert small.frames == frames.frame_count(12.34) == 371
+    assert small.frames == live.frame_count(12.34) == 371
     assert small.batches == 47 and small.batch_bytes(46) == 3 * 260 * 260 * 4
     spec = large.spec
     assert spec["layer"] == {"box": [40.0, 448.0, 300.0, 708.0], "width": 390, "height": 390}
@@ -392,22 +391,6 @@ def test_the_live_layer_is_the_third_input_read_from_standard_input(
     assert "-nostdin" not in clip
 
 
-def test_python_and_live_layers_cannot_be_given_together(tmp_path: Path) -> None:
-    from thebooth.visualizer.common import Scene
-    from thebooth.visualizer.frames import Overlay
-
-    overlay = Overlay(Scene([Note(0, 1, 60)], "radar", None), "1280x720", DARK, 60)
-    with pytest.raises(ValueError, match="하나만"):
-        video.render(
-            None,
-            tmp_path / "a.wav",
-            tmp_path / "o.mp4",
-            tmp_path / "f",
-            overlay=overlay,
-            live=_request(),
-        )
-
-
 def _feed(
     request: FrameRequest,
     color: tuple[int, int, int, int],
@@ -623,10 +606,10 @@ def test_every_combination_has_the_app_draw_the_layer(
     (tmp_path / "ffmpeg").write_bytes(b"ffmpeg")
     monkeypatch.setattr(tools, "ffmpeg_path", lambda _root: tmp_path / "ffmpeg")
     monkeypatch.setattr(tools, "check_ass", lambda _ffmpeg: None)
-    seen: list[tuple[Any, Any]] = []
+    seen: list[Any] = []
 
-    def render_video(*_args: Any, overlay: Any = None, live: Any = None, **_values: Any) -> None:
-        seen.append((overlay, live))
+    def render_video(*_args: Any, live: Any = None, **_values: Any) -> None:
+        seen.append(live)
         _args[2].write_bytes(b"video")
 
     monkeypatch.setattr(pipeline, "render_video", render_video)
@@ -642,9 +625,8 @@ def test_every_combination_has_the_app_draw_the_layer(
         )
         prepared = lib.prepare_export(song.id, settings)
         lib.export(song.id, settings, prepared, live_frames=requests)
-    assert [overlay for overlay, _ in seen] == [None] * len(combinations)
-    assert [(request.spec["square_view"], request.spec["wide_view"]) for _, request in seen] == [
+    assert [(request.spec["square_view"], request.spec["wide_view"]) for request in seen] == [
         (square or "off", wide) for square, wide in combinations
     ]
-    assert seen[0][1].spec["levels"] and not seen[1][1].spec["levels"]
+    assert seen[0].spec["levels"] and not seen[1].spec["levels"]
     assert requests.wait(-1, timeout=0)["requests"] == []

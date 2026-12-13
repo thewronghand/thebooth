@@ -12,13 +12,13 @@ import threading
 import time
 from contextlib import suppress
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Protocol, TextIO, cast
+from typing import IO, Protocol, TextIO, cast
 
 from pedalboard.io import AudioFile
 
 from thebooth import output as output_files
 from thebooth import tools
-from thebooth.progress import NullProgress, Progress, SpanProgress
+from thebooth.progress import NullProgress, Progress
 from thebooth.video_options import (
     DEFAULT_RESOLUTION,
     VIDEO_FORMAT_WHITELIST,
@@ -27,16 +27,10 @@ from thebooth.video_options import (
     validate_background,
 )
 
-if TYPE_CHECKING:
-    from thebooth.visualizer.frames import Overlay
-
 RENDER_MESSAGE = "가사 영상 렌더 중..."
-OVERLAY_FILE = "visualizer.mov"
 RENDER_TIMEOUT = 2 * 60 * 60
 TERMINATE_TIMEOUT = 3
 EXIT_GRACE = 1.0  # 레이어가 막혔을 때 ffmpeg 종료 결과를 기다리는 시간
-RENDER_UNITS = 1000
-LAYER_UNITS = 400  # 비주얼라이저가 있을 때 레이어 그리기 몫(나머지는 최종 인코딩)
 
 
 class LiveLayer(Protocol):
@@ -209,15 +203,9 @@ def render(
     background: Path | None = None,
     source_video: Path | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
-    overlay: Overlay | None = None,
     live: LiveLayer | None = None,
 ) -> None:
-    """`overlay`(비주얼라이저)는 배경 위, 자막 아래에 겹친다.
-
-    `live`는 앱이 그려 보내는 비주얼라이저 레이어다. `overlay`와 함께 줄 수 없다.
-    """
-    if overlay is not None and live is not None:
-        raise ValueError("비주얼라이저 레이어는 하나만 줄 수 있습니다.")
+    """`live`(앱이 그려 보내는 비주얼라이저 레이어)는 배경 위, 자막 아래에 겹친다."""
     width, height = dimensions(resolution)
     if background is not None and source_video is not None:
         raise ValueError("배경 이미지와 원본 영상은 함께 지정할 수 없습니다.")
@@ -249,16 +237,8 @@ def render(
         with tempfile.TemporaryDirectory(prefix="thebooth-ass-") as work:
             if ass is not None:
                 shutil.copyfile(ass, Path(work) / "subtitle.ass")
-            encoding: Progress = reporter
             placement: tuple[int, int] | None = None
-            if overlay is not None:
-                reporter.stage("render", RENDER_UNITS)
-                drawing = SpanProgress(reporter, 0, LAYER_UNITS)
-                encoding = SpanProgress(reporter, LAYER_UNITS, RENDER_UNITS - LAYER_UNITS)
-                placement = _write_overlay(
-                    overlay, Path(work) / OVERLAY_FILE, ffmpeg, duration, drawing
-                )
-            layer_input = ["-i", OVERLAY_FILE]
+            layer_input: list[str] = []
             if live is not None:
                 placement = live.offset
                 width_px, height_px = live.size
@@ -406,21 +386,11 @@ def render(
                 command = _with_overlay(command, still or "null", placement, subtitle, layer_input)
             if live is not None:
                 command.remove("-nostdin")
-            _run_ffmpeg(command, work, encoding, duration, live)
+            _run_ffmpeg(command, work, reporter, duration, live)
         reporter.check_cancelled()
         os.replace(tmp, output)
     finally:
         tmp.unlink(missing_ok=True)
-
-
-def _write_overlay(
-    overlay: Overlay, path: Path, ffmpeg: Path, duration: float, reporter: Progress
-) -> tuple[int, int]:
-    """비주얼라이저 레이어를 무손실 알파 영상으로 만들고 놓을 자리(px)를 돌려준다."""
-    from thebooth.visualizer import frames
-
-    layer = frames.encode(overlay, path, ffmpeg, "mov", end=duration, progress=reporter)
-    return layer.offset
 
 
 def _layers(placement: tuple[int, int] | None, subtitle: str | None) -> str:

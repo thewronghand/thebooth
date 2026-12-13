@@ -29,7 +29,6 @@ import { createLeaveGuards, type LeaveGuard, type RegisterLeaveGuard } from '@/f
 import type { ProjectHandle, ProjectStatus } from '@/features/editor/projectSave'
 import { EditorStatus } from '@/features/editor/EditorStatus'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
-import type { VisualizerMaking } from '@/features/editor/VisualizerLayer'
 import { Monitor, MonitorPlaceholder } from '@/features/editor/Monitor'
 import type { LaneMutes } from '@/features/editor/LaneHeads'
 import { TimelinePlaceholder } from '@/features/editor/Timeline'
@@ -1178,44 +1177,37 @@ describe('편집기 상단과 화면 설정', () => {
     expect(previewResolution()).toBe('1920x1080')
     expect(applyButton().props.disabled).toBe(true)
   })
-  it('적용하는 동안과 비주얼라이저를 만드는 동안 화면 탭을 가리고 진행률을 보이며, 끝나면 걷는다', async () => {
+  it('적용하는 동안 화면 탭을 가리고, 저장이 끝나면 바로 걷는다', async () => {
     let finish!: (updated: Song) => void
     const updateSong = vi.fn().mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve }))
     api = { ...api, updateSong } as unknown as Api
     await mount()
     const overlay = () => findElement(parent!.tree, (item) => item.type === ScreenApplying)
-    const report = (making: VisualizerMaking | null) => (element(parent!.tree, (item) => item.type === Monitor).props.onVisualizerMaking as (making: VisualizerMaking | null) => void)(making)
     expect(overlay()).toBeUndefined()
     ;(visualizerPicker().props.onSquare as (view: string) => void)('graph'); await parent!.flush()
     click(applyButton()); await parent!.flush()
-    expect(overlay()?.props).toMatchObject({ saving: true, making: null })
+    expect(overlay()).toBeDefined()
+    expect(renderToStaticMarkup(<ScreenApplying />)).toContain('화면 설정을 적용하는 중입니다.')
     expect(visualizerPicker().props.disabled).toBe(true)
     finish(song); await parent!.flush(); await parent!.flush()
-    expect(overlay()?.props).toMatchObject({ saving: false })
-    report({ progress: 0.4, queued: false }); await parent!.flush()
-    expect(overlay()?.props.making).toEqual({ progress: 0.4, queued: false })
-    const html = renderToStaticMarkup(element(parent!.tree, (item) => item.type === ScreenApplying) as unknown as ReactNode)
-    expect(html).toContain('비주얼라이저를 만드는 중입니다. 40%')
-    expect(html).toContain('aria-valuenow="40"')
-    report(null); await parent!.flush()
     expect(overlay()).toBeUndefined()
     expect(visualizerPicker().props.disabled).toBe(false)
   })
-  it('적용한 화면 설정은 저장이 끝난 뒤에 미리보기에 넘기고, 비주얼라이저를 그릴 수 없는 곡에서는 적용 뒤 화면 탭을 가리지 않는다', async () => {
+  it('적용한 화면 설정은 저장이 끝난 뒤에 미리보기에 넘기고, 비주얼라이저를 켠 곡에서도 적용 뒤 화면 탭을 가리지 않는다', async () => {
     let finish!: (updated: Song) => void
     const updateSong = vi.fn().mockImplementation(() => new Promise<Song>((resolve) => { finish = resolve }))
     api = { ...api, updateSong } as unknown as Api
     const previewResolution = () => (element(parent!.tree, (item) => item.type === Monitor).props.settings as { resolution: string }).resolution
     const overlay = () => findElement(parent!.tree, (item) => item.type === ScreenApplying)
     const resolution = () => element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
-    for (const [current, settles] of [[{ ...song, export_defaults: { square_view: 'graph' } }, true], [{ ...song, note_count: 0, export_defaults: { square_view: 'graph' } }, false]] as const) {
+    for (const current of [{ ...song, export_defaults: { square_view: 'graph' } }, { ...song, note_count: 0, export_defaults: { square_view: 'graph' } }] as const) {
       await mount(current)
       ;(resolution().props.onChange as (value: string) => void)('1920x1080'); await parent!.flush()
       click(applyButton()); await parent!.flush()
       expect(previewResolution()).toBe('1280x720')
       finish(current); await parent!.flush(); await parent!.flush()
       expect(previewResolution()).toBe('1920x1080')
-      expect(overlay() !== undefined).toBe(settles)
+      expect(overlay()).toBeUndefined()
       child!.unmount(); parent!.unmount()
     }
   })
@@ -1311,9 +1303,6 @@ describe('편집기 상단과 화면 설정', () => {
     expect([visualizerPicker().props.square, visualizerPicker().props.wide]).toEqual(['trail', 'heat'])
     await apply()
     expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { square_view: 'trail', wide_view: 'heat' } })
-    const report = (making: VisualizerMaking | null) => (element(parent!.tree, (item) => item.type === Monitor).props.onVisualizerMaking as (making: VisualizerMaking | null) => void)(making)
-    report({ progress: null, queued: true }); await parent!.flush()
-    report(null); await parent!.flush()
     ;(visualizerPicker().props.onWide as (view: string) => void)('heat'); await parent!.flush()
     expect(applyButton().props.disabled).toBe(true)
     expect(element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props.children === '적용') !== undefined).props.reason).toBe('바꾼 화면 설정이 없습니다')

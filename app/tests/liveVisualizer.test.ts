@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { VisualizerScene } from '@/lib/api'
-import { drawnLive, livePainters } from '@/features/editor/live/live'
+import { livePainters } from '@/features/editor/live/live'
 import { color, type Context, type Look } from '@/features/editor/live/look'
 import { INK } from '@/features/editor/live/palette'
 import { Bars } from '@/features/editor/live/bars'
@@ -48,10 +48,10 @@ function texts(calls: Call[]): unknown[] {
 }
 
 describe('실시간 비주얼라이저', () => {
-  it('칸을 하나라도 고르면 어떤 조합이든 실시간으로 그린다', () => {
+  it('어떤 조합이든 고른 칸마다 그리는 부품이 하나씩 생긴다', () => {
     for (const square of ['off', 'radar', 'graph', 'trail'] as const) {
       for (const wide of ['off', 'bars', 'heat', 'rhythm'] as const) {
-        expect([square, wide, drawnLive(square, wide)]).toEqual([square, wide, square !== 'off' || wide !== 'off'])
+        expect([square, wide, livePainters(scene, square, wide, 0).length]).toEqual([square, wide, Number(square !== 'off') + Number(wide !== 'off')])
       }
     }
   })

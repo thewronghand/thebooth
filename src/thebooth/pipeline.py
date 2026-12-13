@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from thebooth.pitch import PitchExtractor
     from thebooth.video import LiveLayer
     from thebooth.visualizer import Scene
-    from thebooth.visualizer.frames import Overlay
 
 DEFAULT_MODEL_ID = "htdemucs"
 GUIDE_LEVEL_MIN_DB = -30.0
@@ -358,10 +357,9 @@ def render_video(
     background: Path | None = None,
     source_video: Path | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
-    overlay: Overlay | None = None,
     live: LiveLayer | None = None,
 ) -> None:
-    """`renderer`를 주면(테스트) ffmpeg 렌더 전체를 대신하므로 `overlay`·`live`는 쓰지 않는다."""
+    """`renderer`를 주면(테스트) ffmpeg 렌더 전체를 대신하므로 `live`는 쓰지 않는다."""
     from thebooth import video
 
     if renderer is not None:
@@ -374,8 +372,6 @@ def render_video(
         extra: dict[str, Any] = {}
         if source_video is not None:
             extra["source_video"] = source_video
-        if overlay is not None:
-            extra["overlay"] = overlay
         if live is not None:
             extra["live"] = live
         video.render(
