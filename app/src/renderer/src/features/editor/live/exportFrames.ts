@@ -1,5 +1,5 @@
 import { ApiError, type Api, type VisualizerFrameSpec } from '@/lib/api'
-import { Radar } from './radar'
+import { squarePainters } from './live'
 import type { Context, Look } from './look'
 import { paintFrame, type FadeLayer, type SlotPainter } from './slot'
 
@@ -13,9 +13,8 @@ export interface FrameCanvas {
 export type SendBatch = (seq: number, body: Uint8Array<ArrayBuffer>) => Promise<void>
 
 export function framePainters(spec: VisualizerFrameSpec): SlotPainter[] {
-  if (spec.square_view !== 'radar' || spec.notes.length === 0) return []
   const notes = spec.notes.map(([start, end, midi]) => ({ start, end, midi }))
-  return [new Radar({ notes, levels: spec.levels, levelRate: spec.level_rate }, spec.boxes.square)]
+  return squarePainters({ notes, levels: spec.levels, levelRate: spec.level_rate }, spec.square_view, spec.boxes.square)
 }
 
 export function frameLook(spec: VisualizerFrameSpec): Look {

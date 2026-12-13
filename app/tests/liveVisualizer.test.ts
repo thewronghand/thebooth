@@ -3,9 +3,11 @@ import type { VisualizerScene } from '@/lib/api'
 import { drawnLive, livePainters } from '@/features/editor/live/live'
 import { color, type Context, type Look } from '@/features/editor/live/look'
 import { INK } from '@/features/editor/live/palette'
+import { Graph } from '@/features/editor/live/graph'
 import { Radar } from '@/features/editor/live/radar'
 import { FPS, LINGER_SECONDS, held, type Held } from '@/features/editor/live/scene'
-import { paintFrame, type FadeLayer } from '@/features/editor/live/slot'
+import { paintFrame, type FadeLayer, type SlotPainter } from '@/features/editor/live/slot'
+import { Trail } from '@/features/editor/live/trail'
 
 type Call = readonly [string, ...unknown[]]
 
@@ -33,7 +35,7 @@ const scene: VisualizerScene = {
 const look: Look = { shade: scene.shade, opacity: 60 }
 const fakeLayer = (): FadeLayer => ({ context: recorder().context, image: {} as CanvasImageSource })
 
-function frame(painter: Radar, moment: number): Call[] {
+function frame(painter: SlotPainter, moment: number): Call[] {
   const { context, calls } = recorder()
   paintFrame(context, [painter], look, moment, 1, fakeLayer)
   return calls
@@ -47,7 +49,10 @@ describe('실시간 비주얼라이저', () => {
   it('고른 칸이 모두 앱에서 그릴 수 있는 스타일일 때만 실시간으로 그린다', () => {
     expect(drawnLive('radar', 'off')).toBe(true)
     expect(drawnLive('radar', 'bars')).toBe(false)
-    expect(drawnLive('graph', 'off')).toBe(false)
+    expect(drawnLive('graph', 'off')).toBe(true)
+    expect(drawnLive('trail', 'off')).toBe(true)
+    expect(drawnLive('graph', 'rhythm')).toBe(false)
+    expect(drawnLive('trail', 'heat')).toBe(false)
     expect(drawnLive('off', 'heat')).toBe(false)
     expect(drawnLive('off', 'off')).toBe(false)
   })
@@ -115,5 +120,52 @@ describe('실시간 비주얼라이저', () => {
     expect(color(look, INK, 1)).toBe('rgba(242,246,255,1)')
     expect(color(look, INK, 5)).toBe('rgba(32,36,46,1)')
     expect(color(look, INK, 3)).toBe('rgba(137,141,151,1)')
+  })
+
+  it.each(['graph', 'trail'] as const)('%s는 시각만으로 그림이 정해진다: 순서를 바꾸거나 멀리 탐색했다 돌아와도 같은 프레임', (style) => {
+    const [painter] = livePainters(scene, style, 0)
+    const moments = Array.from({ length: 12 * FPS }, (_, index) => index / FPS)
+    const forward = moments.map((moment) => frame(painter, moment))
+    const backward = [...moments].reverse().map((moment) => frame(painter, moment)).reverse()
+    expect(backward).toEqual(forward)
+    frame(painter, 11)
+    expect(frame(painter, 2.5)).toEqual(forward[2.5 * FPS])
+    const [fresh] = livePainters(scene, style, 0)
+    expect(frame(fresh, 2.5)).toEqual(forward[2.5 * FPS])
+    expect(frame(fresh, 2.51)).toEqual(frame(painter, 2.51))
+  })
+
+  it('그래프는 곡 전체 움직임을 미리 계산하고, 프레임 사이 시각은 앞뒤 프레임 자리 사이에 둔다', () => {
+    const [painter] = livePainters(scene, 'graph', 0) as Graph[]
+    expect(painter.motion.frames).toBe(Math.round(13 * FPS) + 1)
+    const before = painter.points(2)
+    const after = painter.points(2 + 1 / FPS)
+    const middle = painter.points(2 + 0.5 / FPS)
+    middle.forEach(([x, y], node) => {
+      expect(x).toBeGreaterThanOrEqual(Math.min(before[node][0], after[node][0]) - 1e-3)
+      expect(x).toBeLessThanOrEqual(Math.max(before[node][0], after[node][0]) + 1e-3)
+      expect(y).toBeGreaterThanOrEqual(Math.min(before[node][1], after[node][1]) - 1e-3)
+      expect(y).toBeLessThanOrEqual(Math.max(before[node][1], after[node][1]) + 1e-3)
+    })
+    for (let index = 0; index < painter.motion.frames; index++) expect(painter.frame(index / FPS)).toEqual({ index, mix: 0 })
+    expect(painter.frame(-1)).toEqual({ index: 0, mix: 0 })
+    expect(painter.frame(100)).toEqual({ index: painter.motion.frames - 1, mix: 0 })
+    expect(texts(frame(painter, 2))).toEqual(expect.arrayContaining(['NODES 2 · LINKS 1', 'E4']))
+  })
+
+  it('키를 옮기면 그래프 노드 이름과 멜로디 트레일 음 이름이 따라 바뀐다', () => {
+    expect(texts(frame(livePainters(scene, 'graph', 2)[0], 2))).toContain('F#4')
+    expect(texts(frame(livePainters(scene, 'trail', -1)[0], 1.8))).toContain('D#4')
+  })
+
+  it('멜로디 트레일의 별은 고정 시드라 매번 같은 자리이고 칸 안에 있다', () => {
+    const [first] = livePainters(scene, 'trail', 0) as Trail[]
+    const [second] = livePainters(scene, 'trail', 3) as Trail[]
+    expect(first.stars).toHaveLength(14)
+    expect(second.stars).toEqual(first.stars)
+    for (const [x, y] of first.stars) {
+      expect(x).toBeGreaterThanOrEqual(50); expect(x).toBeLessThanOrEqual(290)
+      expect(y).toBeGreaterThanOrEqual(478); expect(y).toBeLessThanOrEqual(698)
+    }
   })
 })
