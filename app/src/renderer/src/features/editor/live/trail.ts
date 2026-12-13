@@ -137,6 +137,7 @@ export class Trail implements SlotPainter {
     const nowColor = color(look, NOW, moment)
     context.beginPath()
     context.arc(x, y, 5, 0, Math.PI * 2)
+    context.lineCap = 'round'
     context.lineWidth = 1.6
     context.strokeStyle = nowColor
     context.stroke()

@@ -8,7 +8,7 @@ import { Trail } from './trail'
 type LiveSquare = Exclude<SquareView, 'off'>
 
 const SQUARE_PAINTERS: Readonly<Record<LiveSquare, new (scene: Scene, box: LayerBox) => SlotPainter>> = { radar: Radar, graph: Graph, trail: Trail }
-const LIVE_SQUARE: readonly SquareView[] = ['radar', 'graph', 'trail']
+const LIVE_SQUARE: readonly SquareView[] = Object.keys(SQUARE_PAINTERS) as LiveSquare[]
 const LIVE_WIDE: readonly WideView[] = []
 
 export function drawnLive(square: SquareView, wide: WideView): boolean {
