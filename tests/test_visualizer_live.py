@@ -26,7 +26,7 @@ from thebooth import pipeline, tools, video
 from thebooth.melody import Note
 from thebooth.tone import DARK
 from thebooth.visualizer import live
-from thebooth.visualizer.common import SQUARE_STYLES, WIDE_STYLES
+from thebooth.visualizer.common import SQUARE, SQUARE_STYLES, WIDE_STYLES, wide_box
 from thebooth.visualizer.live import FrameRequest, FrameRequests, Rejected
 
 
@@ -50,8 +50,8 @@ def _batch(request: FrameRequest, seq: int, value: int = 0) -> bytes:
 @pytest.mark.parametrize(
     ("resolution", "square_only", "wide_only", "both"),
     [
-        ("1280x720", ((260, 260), (40, 448)), ((1200, 110), (40, 598)), ((1200, 260), (40, 448))),
-        ("1920x1080", ((390, 390), (60, 672)), ((1800, 165), (60, 897)), ((1800, 390), (60, 672))),
+        ("1280x720", ((260, 260), (40, 448)), ((1200, 110), (40, 598)), ((722, 260), (40, 448))),
+        ("1920x1080", ((390, 390), (60, 672)), ((1800, 165), (60, 897)), ((1083, 390), (60, 672))),
     ],
 )
 def test_the_layer_covers_only_the_slots_in_use_for_every_combination(
@@ -64,8 +64,39 @@ def test_the_layer_covers_only_the_slots_in_use_for_every_combination(
             request = _request(resolution, square=square, wide=wide)
             expected = both if square and wide else square_only if square else wide_only
             assert (request.size, request.offset) == expected, (square, wide)
+            if not (square and wide):
+                assert request.tiles == (video.LayerTile(0, 0, *request.size, 0, 0),)
     with pytest.raises(ValueError):
         live.layer_box(None, None)
+
+
+@pytest.mark.parametrize("resolution", ["1280x720", "1920x1080"])
+def test_two_slots_send_only_the_slots_packed_and_tiles_rebuild_the_layer(resolution: Any) -> None:
+    request = _request(resolution, square="radar", wide="bars")
+    factor = request.factor
+    layer = request.spec["layer"]
+    width, height = layer["width"], layer["height"]
+    assert (width, height) == (round(1200 * factor), round(260 * factor))
+    assert layer["frame"] == list(request.size)
+    assert layer["tiles"] == [tile._asdict() for tile in request.tiles]
+    # 조각은 보낸 프레임 안에서 겹치지 않고, 레이어 안에서도 겹치지 않는다.
+    sent = np.zeros(request.size[::-1], int)
+    rebuilt = np.zeros((height, width), int)
+    for tile in request.tiles:
+        sent[tile.y : tile.y + tile.height, tile.x : tile.x + tile.width] += 1
+        rebuilt[tile.to_y : tile.to_y + tile.height, tile.to_x : tile.to_x + tile.width] += 1
+    assert sent.max() == 1 and rebuilt.max() == 1
+    # 레이어에서 조각이 덮는 곳은 정확히 두 칸이다.
+    slots = np.zeros((height, width), int)
+    for box in (SQUARE, wide_box(True)):
+        x, y, w, h = (
+            round(value * factor)
+            for value in (box[0] - 40, box[1] - 448, box[2] - box[0], box[3] - box[1])
+        )
+        slots[y : y + h, x : x + w] = 1
+    assert (rebuilt == slots).all()
+    assert request.size[0] * request.size[1] < 0.65 * width * height
+    assert request.batch_bytes(0) == live.BATCH * request.size[0] * request.size[1] * 4
 
 
 def test_the_layer_place_size_and_frame_count() -> None:
@@ -76,7 +107,13 @@ def test_the_layer_place_size_and_frame_count() -> None:
     assert small.frames == live.frame_count(12.34) == 371
     assert small.batches == 47 and small.batch_bytes(46) == 3 * 260 * 260 * 4
     spec = large.spec
-    assert spec["layer"] == {"box": [40.0, 448.0, 300.0, 708.0], "width": 390, "height": 390}
+    assert spec["layer"] == {
+        "box": [40.0, 448.0, 300.0, 708.0],
+        "width": 390,
+        "height": 390,
+        "frame": [390, 390],
+        "tiles": [{"x": 0, "y": 0, "width": 390, "height": 390, "to_x": 0, "to_y": 0}],
+    }
     assert (spec["factor"], spec["frames"], spec["batch"], spec["fps"]) == (1.5, 371, 8, 30)
     assert (spec["square_view"], spec["wide_view"], spec["opacity"]) == ("radar", "off", 60)
     assert spec["notes"] == [[0.1, 0.5, 60]] and spec["shade"] == [[0.0, "dark"]]
@@ -292,6 +329,7 @@ class FailingLayer:
     def __init__(self, size: tuple[int, int] = (260, 260)) -> None:
         self.size = size
         self.offset = (40, 448)
+        self.tiles: tuple[video.LayerTile, ...] = (video.LayerTile(0, 0, *size, 0, 0),)
         self.fps = live.FPS
         self.duration = 1.0
 
@@ -354,7 +392,7 @@ def _command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **values: Any) -> 
         return process
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    request = _request("1920x1080", duration=1.0)
+    request = _request("1920x1080", duration=1.0, wide=values.pop("wide", None))
     monkeypatch.setattr(request, "check_complete", lambda: None)
     video.render(None, sound, tmp_path / "out.mp4", tmp_path / "ffmpeg", live=request, **values)
     ((command, kwargs),) = calls
@@ -389,6 +427,23 @@ def test_the_live_layer_is_the_third_input_read_from_standard_input(
     clip = _command(monkeypatch, tmp_path, source_video=source)
     assert [clip[i + 1] for i, part in enumerate(clip) if part == "-i"][2] == "pipe:0"
     assert "-nostdin" not in clip
+
+
+def test_two_slot_tiles_are_put_back_in_the_layer_before_the_overlay(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    command = _command(monkeypatch, tmp_path, wide="bars")
+    layer = command.index("pipe:0")
+    assert command[layer - 4] == "1083x390"
+    graph = command[command.index("-filter_complex") + 1]
+    assert graph == (
+        "[0:v]null[base];[2:v]split=3[piece0][piece1][piece2];"
+        "[piece0]crop=390:390:0:0[tile0];"
+        "[piece1]crop=693:165:390:0[tile1];"
+        "[piece2]crop=693:165:390:165[tile2];"
+        "[tile0][tile1][tile2]xstack=inputs=3:layout=0_0|414_225|1107_225:fill=0x00000000[layer];"
+        "[base][layer]overlay=x=60:y=672:eof_action=pass[v]"
+    )
 
 
 def _feed(
@@ -435,6 +490,39 @@ def test_real_render_places_the_frames_the_app_sent(tmp_path: Path) -> None:
     first = np.frombuffer(probe[: 1280 * 720 * 3], np.uint8).reshape(720, 1280, 3).astype(int)
     assert first[448 + 130, 40 + 130][0] > 200 and first[448 + 130, 40 + 130][1] < 60
     assert (abs(first[300, 640] - [0x10, 0x14, 0x18]) <= 6).all()
+
+
+def test_real_render_puts_each_tile_back_in_its_slot(tmp_path: Path) -> None:
+    ffmpeg = _real_ffmpeg()
+    sound = tmp_path / "sound.wav"
+    _wav(sound)
+    request = _request("1280x720", duration=1.0, wide="heat")
+    width, height = request.size
+    colors = [(250, 10, 10, 255), (10, 250, 10, 255), (10, 10, 250, 255)]
+    frame = np.zeros((height, width, 4), np.uint8)
+    for tile, color in zip(request.tiles, colors, strict=True):
+        frame[tile.y : tile.y + tile.height, tile.x : tile.x + tile.width] = color
+
+    def run() -> None:
+        for seq in range(request.batches):
+            count = request.batch_bytes(seq) // frame.nbytes
+            request.write(seq, np.repeat(frame[None], count, axis=0).tobytes())
+
+    sender = threading.Thread(target=run, daemon=True)
+    sender.start()
+    output = tmp_path / "out.mp4"
+    video.render(None, sound, output, ffmpeg, live=request)
+    sender.join(5)
+    probe = subprocess.run(
+        [str(ffmpeg), "-v", "error", "-i", str(output), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+        capture_output=True,
+        check=True,
+    ).stdout
+    first = np.frombuffer(probe[: 1280 * 720 * 3], np.uint8).reshape(720, 1280, 3).astype(int)
+    # 네모난 칸, 길쭉한 칸 왼쪽 절반, 오른쪽 절반이 제자리에 오고, 그 위 빈 곳은 배경이다.
+    for (x, y), channel in (((170, 578), 0), ((500, 650), 1), ((1100, 650), 2)):
+        assert first[y, x][channel] > 200 and first[y, x].sum() < first[y, x][channel] + 120
+    assert (abs(first[520, 800] - [0x10, 0x14, 0x18]) <= 6).all()
 
 
 def test_cancelling_a_live_render_stops_ffmpeg_and_leaves_nothing(tmp_path: Path) -> None:
@@ -524,7 +612,7 @@ def test_export_asks_the_app_for_the_layer_and_writes_the_video(
     saved = client.get(f"/songs/{song_id}/notes", headers=HEADERS).json()["notes"]
     assert [note[2] for note in spec["notes"]] == [note[2] + 2 for note in saved]
     assert spec["levels"] and spec["layer"]["width"] == 260 and spec["frames"] == opened["frames"]
-    width, height = spec["layer"]["width"], spec["layer"]["height"]
+    width, height = spec["layer"]["frame"]
     bad = client.post(
         f"/visualizer/requests/{opened['id']}/frames?seq=0", headers=HEADERS, content=b"x"
     )
@@ -582,7 +670,7 @@ def test_cancelling_the_export_refuses_further_frames(
     job_id = _export(client, song_id, tmp_path)
     opened = _open_request(client)
     spec = client.get(f"/visualizer/requests/{opened['id']}", headers=HEADERS).json()
-    size = spec["batch"] * spec["layer"]["width"] * spec["layer"]["height"] * 4
+    size = spec["batch"] * spec["layer"]["frame"][0] * spec["layer"]["frame"][1] * 4
     first = client.post(
         f"/visualizer/requests/{opened['id']}/frames?seq=0", headers=HEADERS, content=bytes(size)
     )

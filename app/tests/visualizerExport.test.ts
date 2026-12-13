@@ -21,7 +21,7 @@ const spec: VisualizerFrameSpec = {
   wide_view: 'off',
   opacity: 60,
   factor: 1.5,
-  layer: { box: [40, 448, 300, 708], width: 3, height: 2 },
+  layer: { box: [40, 448, 300, 708], width: 3, height: 2, frame: [3, 2], tiles: [{ x: 0, y: 0, width: 3, height: 2, to_x: 0, to_y: 0 }] },
   frames: 20,
   fps: 30,
   batch: 8
@@ -38,10 +38,10 @@ function fakeCanvas(): { canvas: FrameCanvas; calls: Call[] } {
   const target: Record<string, unknown> = Object.fromEntries(methods.map((name) => [name, record(name)]))
   target.measureText = (body: string) => ({ width: body.length * 7, fontBoundingBoxAscent: 9, fontBoundingBoxDescent: 3 })
   target.getTransform = () => ({ a: 1.5 })
-  target.getImageData = (...args: unknown[]) => {
+  target.getImageData = (...args: number[]) => {
     calls.push(['getImageData', ...args])
     frame += 1
-    return { data: new Uint8ClampedArray(3 * 2 * 4).fill(frame) }
+    return { data: new Uint8ClampedArray(args[2] * args[3] * 4).fill(frame) }
   }
   const context = new Proxy(target, {
     get: (object, key: string) => key in object ? object[key] : state[key],
@@ -99,12 +99,32 @@ describe('내보내기용 비주얼라이저 프레임', () => {
   })
 
   it('두 칸 레이어는 두 칸을 감싸는 상자 기준으로 변환해 두 칸을 모두 그린다', () => {
-    const wide: VisualizerFrameSpec = { ...spec, wide_view: 'heat', layer: { box: [40, 448, 1240, 708], width: 3, height: 2 } }
+    const wide: VisualizerFrameSpec = { ...spec, wide_view: 'heat', layer: { box: [40, 448, 1240, 708], width: 3, height: 2, frame: [3, 2], tiles: [{ x: 0, y: 0, width: 3, height: 2, to_x: 0, to_y: 0 }] } }
     const { canvas, calls } = fakeCanvas()
     drawBatch(wide, canvas, framePainters(wide), frameLook(wide), 1)
     expect(calls.filter((call) => call[0] === 'setTransform')[1]).toEqual(['setTransform', 1.5, 0, 0, 1.5, -60, -672])
     const panels = calls.filter((call) => call[0] === 'strokeRect').slice(0, 2)
     expect(panels).toEqual([['strokeRect', 40.5, 448.5, 259, 259], ['strokeRect', 316.5, 598.5, 923, 109]])
+  })
+
+  it('레이어 전체를 그린 뒤 조각마다 레이어 자리에서 읽어 보낼 프레임의 조각 자리에 담는다', () => {
+    const tiles = [
+      { x: 0, y: 0, width: 2, height: 3, to_x: 0, to_y: 0 },
+      { x: 2, y: 0, width: 2, height: 1, to_x: 3, to_y: 2 },
+      { x: 2, y: 1, width: 1, height: 1, to_x: 5, to_y: 2 }
+    ]
+    const packed: VisualizerFrameSpec = { ...spec, wide_view: 'bars', layer: { box: [40, 448, 1240, 708], width: 6, height: 3, frame: [4, 3], tiles } }
+    const { canvas, calls } = fakeCanvas()
+    const body = drawBatch(packed, canvas, framePainters(packed), frameLook(packed), 2)
+    expect(body).toHaveLength(4 * 4 * 3 * 4)
+    expect(calls.filter((call) => call[0] === 'clearRect')[0]).toEqual(['clearRect', 0, 0, 6, 3])
+    expect(calls.filter((call) => call[0] === 'setTransform')[1]).toEqual(['setTransform', 1.5, 0, 0, 1.5, -60, -672])
+    expect(calls.filter((call) => call[0] === 'getImageData').slice(0, 3)).toEqual([['getImageData', 0, 0, 2, 3], ['getImageData', 3, 2, 2, 1], ['getImageData', 5, 2, 1, 1]])
+    const pixel = (frame: number, x: number, y: number) => body[(frame * 4 * 3 + y * 4 + x) * 4]
+    expect([0, 1, 2, 3].map((x) => pixel(0, x, 0))).toEqual([1, 1, 2, 2])
+    expect([0, 1, 2, 3].map((x) => pixel(0, x, 1))).toEqual([1, 1, 3, 0])
+    expect([0, 1, 2, 3].map((x) => pixel(0, x, 2))).toEqual([1, 1, 0, 0])
+    expect([pixel(1, 0, 0), pixel(1, 2, 0), pixel(1, 2, 1)]).toEqual([4, 5, 6])
   })
 
   it('보내는 중인 묶음은 IN_FLIGHT개까지만 두고 모든 묶음을 순번과 함께 보낸다', async () => {

@@ -55,6 +55,7 @@ export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'b
 export type ExportDefaults = Omit<Partial<ExportSettings>, 'variants'> & ScreenSettingsPatch & { variants?: Variant[] | null }
 export type MrMethod = ExportSettings['mr_method']
 export type LayerBox = [number, number, number, number]
+export interface LayerTile { x: number; y: number; width: number; height: number; to_x: number; to_y: number }
 export interface VisualizerSceneQuery { square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground }
 export interface VisualizerScene { notes: VocalNote[]; levels: number[]; level_rate: number; shade: [number, 'dark' | 'light'][]; boxes: { square: LayerBox; wide: LayerBox } }
 export interface VisualizerRequests { version: number; requests: { id: string; frames: number }[] }
@@ -69,7 +70,7 @@ export interface VisualizerFrameSpec {
   wide_view: WideView
   opacity: number
   factor: number
-  layer: { box: LayerBox; width: number; height: number }
+  layer: { box: LayerBox; width: number; height: number; frame: [number, number]; tiles: LayerTile[] }
   frames: number
   fps: number
   batch: number
