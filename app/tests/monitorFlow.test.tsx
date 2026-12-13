@@ -67,7 +67,7 @@ it('가사가 없어도 음표가 준비되면 비주얼라이저를 요청하�
   expect(preview).toHaveBeenCalledTimes(1)
 })
 
-it('비주얼라이저 칸을 켜면 재생 키를 실은 레이어를 가사 아래에 두고, 가사 요청에는 키를 싣지 않는다', async () => {
+it('비주얼라이저 칸을 켜면 어떤 조합이든 재생 키를 실어 가사 아래에서 직접 그리고, 가사 요청에는 키를 싣지 않는다', async () => {
   const preview = vi.fn().mockResolvedValue({ ass: 'bars', overflow: 0 })
   const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
   const fontCache = new SubtitleFontCache()
@@ -80,21 +80,24 @@ it('비주얼라이저 칸을 켜면 재생 키를 실은 레이어를 가사 �
     return tree
   })
   const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
-  const layer = () => findElement(parent!.tree, (item) => item.type === VisualizerLayer)
+  const layer = () => findElement(parent!.tree, (item) => item.type === LiveVisualizer)
   await settle()
   expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'radar', wide_view: 'bars' }))
   expect(preview.mock.calls.at(-1)?.[1]).not.toHaveProperty('semitones')
-  expect(layer()?.props.request).toEqual({ resolution: '1280x720', box_opacity: 60, square_view: 'radar', wide_view: 'bars', box_tone: 'dark', background: undefined, semitones: 0 })
+  expect(layer()?.props).toEqual(expect.objectContaining({ square: 'radar', wide: 'bars', boxTone: 'dark', background: undefined, semitones: 0, opacity: 60 }))
+  expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeUndefined()
   const calls = preview.mock.calls.length
   semitones = -3; parent.rerender(); await settle()
   expect(preview).toHaveBeenCalledTimes(calls)
-  expect(layer()?.props.request).toEqual(expect.objectContaining({ semitones: -3 }))
+  expect(layer()?.props).toEqual(expect.objectContaining({ semitones: -3 }))
   views = { squareView: 'off', wideView: 'heat' }; parent.rerender(); await settle()
   expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'off', wide_view: 'heat' }))
-  expect(layer()?.props.request).toEqual(expect.objectContaining({ square_view: 'off', wide_view: 'heat', semitones: -3 }))
+  expect(layer()?.props).toEqual(expect.objectContaining({ square: 'off', wide: 'heat', semitones: -3 }))
+  expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeUndefined()
   const stageChildren = (element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.children as unknown[]).filter(Boolean) as Element[]
   const order = stageChildren.map((item) => typeof item.type === 'function' ? item.type.name : item.type)
-  expect(order.indexOf('VisualizerLayer')).toBeLessThan(order.indexOf('SubtitleCanvas'))
+  expect(order.indexOf('LiveVisualizer')).toBeGreaterThanOrEqual(0)
+  expect(order.indexOf('LiveVisualizer')).toBeLessThan(order.indexOf('SubtitleCanvas'))
   views = { squareView: 'off', wideView: 'off' }; parent.rerender(); await settle()
   expect(layer()).toBeUndefined()
 })
@@ -466,7 +469,7 @@ it.each([true, false])('목록에서 돌아온 뒤 실패한 사본의 작업 �
   await parent.flush(); expect(start).toHaveBeenCalledTimes(workIsNewer ? 1 : 0)
 })
 
-it('레이더만 고르면 영상 레이어를 만들지 않고 앱이 재생 시각에 맞춰 직접 그린다', async () => {
+it('레이더만 고르든 두 칸을 고르든 영상 레이어를 만들지 않고 앱이 재생 시각에 맞춰 직접 그린다', async () => {
   const preview = vi.fn().mockResolvedValue({ ass: 'bars', overflow: 0 })
   const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
   const fontCache = new SubtitleFontCache()
@@ -492,8 +495,8 @@ it('레이더만 고르면 영상 레이어를 만들지 않고 앱이 재생 �
   expect(draw.mock.calls.length).toBeGreaterThan(drawn)
   playing = false; parent.rerender(); await settle()
   views = { squareView: 'radar', wideView: 'bars' }; parent.rerender(); await settle()
-  expect(live()).toBeUndefined()
-  expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeDefined()
+  expect(live()?.props).toEqual(expect.objectContaining({ square: 'radar', wide: 'bars' }))
+  expect(findElement(parent.tree, (item) => item.type === VisualizerLayer)).toBeUndefined()
 })
 
 it('직접 그리는 비주얼라이저가 실패해도 자막을 먼저 그리고 재생 루프를 이어 가며, 실패를 알리고 회복하면 지운다', async () => {

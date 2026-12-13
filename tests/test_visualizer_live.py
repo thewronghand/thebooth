@@ -26,6 +26,8 @@ from thebooth import pipeline, tools, video
 from thebooth.melody import Note
 from thebooth.tone import DARK
 from thebooth.visualizer import frames, live
+from thebooth.visualizer.common import SQUARE_STYLES, WIDE_STYLES, Scene
+from thebooth.visualizer.frames import Overlay
 from thebooth.visualizer.live import FrameRequest, FrameRequests, Rejected
 
 
@@ -46,15 +48,25 @@ def _batch(request: FrameRequest, seq: int, value: int = 0) -> bytes:
     return bytes([value]) * request.batch_bytes(seq)
 
 
-def test_only_styles_the_app_draws_take_the_live_path() -> None:
-    assert live.drawn_live("radar", None)
-    assert not live.drawn_live("radar", "heat")
-    assert live.drawn_live("graph", None)
-    assert live.drawn_live("trail", None)
-    assert not live.drawn_live("graph", "bars")
-    assert not live.drawn_live("trail", "rhythm")
-    assert not live.drawn_live(None, "bars")
-    assert not live.drawn_live(None, None)
+def test_every_chosen_combination_takes_the_live_path() -> None:
+    for square in (None, *SQUARE_STYLES):
+        for wide in (None, *WIDE_STYLES):
+            assert live.drawn_live(square, wide) == (square is not None or wide is not None)
+
+
+@pytest.mark.parametrize("resolution", ["1280x720", "1920x1080"])
+def test_the_layer_has_the_python_layer_place_and_size_for_every_combination(
+    resolution: Any,
+) -> None:
+    melody = [Note(0.5, 1.0, 60), Note(1.2, 1.8, 64)]
+    for square in (None, *SQUARE_STYLES):
+        for wide in (None, *WIDE_STYLES):
+            if square is None and wide is None:
+                continue
+            python = Overlay(Scene(melody, square, wide, (0.5,)), resolution, DARK, 60).layer()
+            request = _request(resolution, square=square, wide=wide)
+            assert (request.size, request.offset) == (python.size, python.offset), (square, wide)
+            assert tuple(request.spec["layer"]["box"]) == python.box
 
 
 def test_the_layer_matches_the_python_layer_in_place_size_and_frame_count() -> None:
@@ -602,7 +614,7 @@ def test_cancelling_the_export_refuses_further_frames(
     assert not list((tmp_path / "cache" / "exports").glob(".thebooth-export-*"))
 
 
-def test_mixed_styles_keep_drawing_the_layer_in_python(
+def test_every_combination_has_the_app_draw_the_layer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     lib = make_library(tmp_path)
@@ -619,7 +631,8 @@ def test_mixed_styles_keep_drawing_the_layer_in_python(
 
     monkeypatch.setattr(pipeline, "render_video", render_video)
     requests = FrameRequests()
-    for square, wide in (("radar", "heat"), ("graph", "bars"), ("radar", None), ("trail", None)):
+    combinations = [("radar", "heat"), ("graph", "bars"), ("trail", "rhythm"), (None, "bars")]
+    for square, wide in combinations:
         settings = options(
             tmp_path,
             formats=["mp4"],
@@ -629,18 +642,9 @@ def test_mixed_styles_keep_drawing_the_layer_in_python(
         )
         prepared = lib.prepare_export(song.id, settings)
         lib.export(song.id, settings, prepared, live_frames=requests)
-    (
-        (mixed_overlay, mixed_live),
-        (graph_overlay, graph_live),
-        (radar_overlay, radar_live),
-        (
-            trail_overlay,
-            trail_live,
-        ),
-    ) = seen
-    assert mixed_overlay is not None and mixed_live is None
-    assert graph_overlay is not None and graph_live is None
-    assert radar_overlay is None and isinstance(radar_live, FrameRequest)
-    assert trail_overlay is None and isinstance(trail_live, FrameRequest)
-    assert trail_live.spec["square_view"] == "trail"
+    assert [overlay for overlay, _ in seen] == [None] * len(combinations)
+    assert [(request.spec["square_view"], request.spec["wide_view"]) for _, request in seen] == [
+        (square or "off", wide) for square, wide in combinations
+    ]
+    assert seen[0][1].spec["levels"] and not seen[1][1].spec["levels"]
     assert requests.wait(-1, timeout=0)["requests"] == []
