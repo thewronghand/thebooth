@@ -7,7 +7,7 @@ app.disableHardwareAcceleration()
 
 void app.whenReady().then(async () => {
   if (process.platform === 'darwin') app.dock.hide()
-  const window = new BrowserWindow({ show: false, width: Number(process.argv[3] ?? 720), height: 900, useContentSize: true, webPreferences: { sandbox: true } })
+  const window = new BrowserWindow({ show: false, width: Number(process.env.UI_TEST_WIDTH ?? 720), height: 900, useContentSize: true, webPreferences: { sandbox: true } })
   window.webContents.on('console-message', (_event, _level, message) => console.error(message))
   await window.loadURL(process.argv[2])
   window.webContents.debugger.attach('1.3')
@@ -28,6 +28,7 @@ void app.whenReady().then(async () => {
     return { animationName: style.animationName, backgroundImage: style.backgroundImage }
   })()`)
   window.webContents.debugger.detach()
+  output.width = await window.webContents.executeJavaScript('window.innerWidth')
   console.log(JSON.stringify(output))
   window.destroy()
   app.exit(0)

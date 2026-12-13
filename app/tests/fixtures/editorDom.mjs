@@ -30,8 +30,9 @@ void app.whenReady().then(async () => {
   const tight = await lowestWithMonitor(1400, 640, 760) + 2
   window.setContentSize(1400, tight)
   const mixerGrow = await window.webContents.executeJavaScript(`window.editorMixerGrow(${tight})`)
-  window.setContentSize(1100, high)
-  if (!await window.webContents.executeJavaScript(`window.editorProbe(${high})`)) throw new Error('인스펙터 경계 높이를 찾지 못했습니다.')
+  const boundary = await lowestWithMonitor(1100, 488, 760)
+  window.setContentSize(1100, boundary)
+  if (!await window.webContents.executeJavaScript(`window.editorProbe(${boundary})`)) throw new Error(`인스펙터 경계 높이를 찾지 못했습니다(처음 ${high}, 다시 잰 값 ${boundary}).`)
   const stability = await window.webContents.executeJavaScript('window.editorStability()')
   window.setContentSize(1100, 760)
   const wide = await window.webContents.executeJavaScript('window.editorWide()')

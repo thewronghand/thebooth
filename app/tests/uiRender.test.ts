@@ -73,13 +73,15 @@ describe.skipIf(!electronWindowAvailable)('실제 화면의 정렬과 텍스트 
       if (!address || typeof address === 'string') throw new Error('테스트 서버 주소가 없습니다.')
       if (typeof electronPath !== 'string') throw new Error('Electron 실행 파일이 없습니다.')
       for (const width of [720, 1000, 1100]) {
-      const { stdout, stderr } = await runFile(electronPath, [resolve('tests/fixtures/uiRender.mjs'), `http://127.0.0.1:${address.port}/tests/fixtures/uiRender.html`, String(width)], {
-        timeout: 40_000, env: { ...process.env, HOME: temporary, UI_TEST_TMP: temporary }
+      // 외부 제약: Windows의 Electron 45는 URL 모양 인자 뒤에 인자가 더 오면 앱 코드를 돌리기 전에 code -1로 끝난다.
+      const { stdout, stderr } = await runFile(electronPath, [resolve('tests/fixtures/uiRender.mjs'), `http://127.0.0.1:${address.port}/tests/fixtures/uiRender.html`], {
+        timeout: 40_000, env: { ...process.env, HOME: temporary, UI_TEST_TMP: temporary, UI_TEST_WIDTH: String(width) }
       }).catch((error: { message: string; stderr?: string }) => { throw new Error(`${error.message}\n${error.stderr ?? ''}`) })
       const payload: unknown = JSON.parse(stdout.trim().split('\n').at(-1) ?? '')
       if (typeof payload === 'object' && payload !== null && 'error' in payload) throw new Error(`${String(payload.error)}\n${stderr}`)
       expect(payload).not.toHaveProperty('error')
       expect(payload).toHaveProperty('result')
+      expect(payload).toHaveProperty('width', width)
       if (typeof payload !== 'object' || payload === null || !('result' in payload)) throw new Error('테스트 결과가 없습니다.')
       const result = payload.result as { rowFill: Array<{ row: number[]; button: number[]; titleWidth: number; folderClipped: boolean; dateRight: number }>; guideLevels: { negative: string[][]; outside: string[][]; cleared: string[]; restored: string[]; stepped: string[][] }; committedNumbers: { steps: Array<[string, number]>; saved: string[] }; howToControl: { width: number; height: number }; opacity: string[]; removeOpacity: string[]; overflow: number; openedMissing: string[]; opened: string[]; removed: string[]; modalCenterError: number; dropdownEscape: boolean; afterEscape: boolean; afterBackdrop: boolean; footerClose: boolean; keptLyrics: boolean; typingLayout: Array<{ section: number; preview: number; blocks: number; empty: boolean }>; seenKeys: string[]; escaped: boolean; footerBorder: { color: string; expected: string }; stepper: boolean; tasteBarError: { left: number; width: number; above: boolean }; emptyStatus: { height: number; margin: string; live: boolean }; install: { title: string | null; shortcut: string | null; width: number; pulled: string[]; listOpen: boolean; selected: string | null }; floatingLabel: { text: string | null; clip: number; above: number; height: number }; tasteBreak: { events: Array<{ name: string; paused: boolean; error: number | null }>; warned: boolean }; strictJobs: { opened: Record<string, number>; live: Array<Record<string, number>>; statuses: string[] } }
       for (const fill of result.rowFill) {
