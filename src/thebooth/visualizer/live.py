@@ -20,6 +20,7 @@ from typing import IO, Any
 
 from thebooth.melody import Note
 from thebooth.tone import Shade
+from thebooth.video import LayerTile
 from thebooth.video_options import Resolution, scale
 from thebooth.visualizer.common import (
     LEVEL_RATE,
@@ -63,6 +64,42 @@ def layer_box(square: SquareStyle | None, wide: WideStyle | None) -> Box:
     )
 
 
+def _pixels(box: Box, origin: Box, factor: float) -> tuple[int, int, int, int]:
+    """`box`의 레이어 안 픽셀 자리 (x, y, 너비, 높이)."""
+    return (
+        round((box[0] - origin[0]) * factor),
+        round((box[1] - origin[1]) * factor),
+        round((box[2] - box[0]) * factor),
+        round((box[3] - box[1]) * factor),
+    )
+
+
+def layer_tiles(
+    square: SquareStyle | None, wide: WideStyle | None, factor: float
+) -> tuple[tuple[int, int], tuple[LayerTile, ...]]:
+    """보낼 프레임 크기와 조각.
+
+    칸이 하나면 레이어를 그대로 보낸다. 두 칸이면 레이어(두 칸을 감싸는 상자)의 4할 남짓이
+    빈 곳이라, 길쭉한 칸을 반으로 잘라 네모난 칸 옆에 위아래로 쌓아 빈 곳을 거의 보내지 않는다.
+    프레임 전송·읽기 비용이 보내는 픽셀 수에 비례하기 때문이다. 앱은 레이어 전체를 전처럼 그린 뒤
+    조각만 읽어 이 자리에 담고(조각 자리로 옮겨 그리면 래스터 결과가 미세하게 달라진다),
+    ffmpeg가 조각을 레이어 자리에 다시 놓아 영상은 그대로다.
+    """
+    origin = layer_box(square, wide)
+    if square is None or wide is None:
+        _, _, width, height = _pixels(origin, origin, factor)
+        return (width, height), (LayerTile(0, 0, width, height, 0, 0),)
+    sx, sy, sw, sh = _pixels(SQUARE, origin, factor)
+    wx, wy, ww, wh = _pixels(wide_box(True), origin, factor)
+    half = ww // 2
+    tiles = (
+        LayerTile(0, 0, sw, sh, sx, sy),
+        LayerTile(sw, 0, half, wh, wx, wy),
+        LayerTile(sw, wh, ww - half, wh, wx + half, wy),
+    )
+    return (sw + ww - half, max(sh, 2 * wh)), tiles
+
+
 class Rejected(Exception):
     """받을 수 없는 묶음. `status`는 HTTP 상태 코드다."""
 
@@ -90,7 +127,8 @@ class FrameRequest:
         self.factor = scale(resolution)
         self.box = layer_box(square, wide)
         left, top, right, bottom = self.box
-        self.size = (round((right - left) * self.factor), round((bottom - top) * self.factor))
+        layer_size = (round((right - left) * self.factor), round((bottom - top) * self.factor))
+        self.size, self.tiles = layer_tiles(square, wide, self.factor)
         self.offset = (round(left * self.factor), round(top * self.factor))
         self.duration = duration
         self.fps = FPS
@@ -107,7 +145,13 @@ class FrameRequest:
             "wide_view": wide or "off",
             "opacity": opacity,
             "factor": self.factor,
-            "layer": {"box": list(self.box), "width": self.size[0], "height": self.size[1]},
+            "layer": {
+                "box": list(self.box),
+                "width": layer_size[0],
+                "height": layer_size[1],
+                "frame": list(self.size),
+                "tiles": [tile._asdict() for tile in self.tiles],
+            },
             "frames": self.frames,
             "fps": FPS,
             "batch": BATCH,

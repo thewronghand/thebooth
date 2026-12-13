@@ -12,7 +12,7 @@ import threading
 import time
 from contextlib import suppress
 from pathlib import Path
-from typing import IO, Protocol, TextIO, cast
+from typing import IO, NamedTuple, Protocol, TextIO, cast
 
 from pedalboard.io import AudioFile
 
@@ -33,11 +33,27 @@ TERMINATE_TIMEOUT = 3
 EXIT_GRACE = 1.0  # 레이어가 막혔을 때 ffmpeg 종료 결과를 기다리는 시간
 
 
+class LayerTile(NamedTuple):
+    """보낸 프레임의 (x, y)부터 width×height 조각을 레이어의 (to_x, to_y)에 놓는다."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+    to_x: int
+    to_y: int
+
+
 class LiveLayer(Protocol):
-    """앱이 그려 보내는 비주얼라이저 레이어. ffmpeg 표준 입력으로 프레임을 받는다."""
+    """앱이 그려 보내는 비주얼라이저 레이어. ffmpeg 표준 입력으로 프레임을 받는다.
+
+    `size`는 보내는 프레임 크기다. 조각(`tiles`)이 여럿이면 ffmpeg가 조각을 레이어 자리에
+    다시 놓고(나머지는 투명) 그 레이어를 영상의 `offset`에 겹친다.
+    """
 
     size: tuple[int, int]
     offset: tuple[int, int]
+    tiles: tuple[LayerTile, ...]
     fps: int
     duration: float
 
@@ -237,10 +253,8 @@ def render(
         with tempfile.TemporaryDirectory(prefix="thebooth-ass-") as work:
             if ass is not None:
                 shutil.copyfile(ass, Path(work) / "subtitle.ass")
-            placement: tuple[int, int] | None = None
             layer_input: list[str] = []
             if live is not None:
-                placement = live.offset
                 width_px, height_px = live.size
                 layer_input = [
                     "-f",
@@ -330,7 +344,7 @@ def render(
                     f"crop={width}:{height},setsar=1,format=yuv420p,"
                     f"tpad=stop_mode=clone:stop=-1,trim=end_frame={frames}"
                 )
-                video_filter += _layers(placement, subtitle)
+                video_filter += _layers(live, subtitle)
                 command = [
                     str(ffmpeg),
                     "-nostdin",
@@ -382,9 +396,8 @@ def render(
                     "pipe:1",
                     str(tmp),
                 ]
-            if placement is not None:
-                command = _with_overlay(command, still or "null", placement, subtitle, layer_input)
             if live is not None:
+                command = _with_overlay(command, still or "null", live, subtitle, layer_input)
                 command.remove("-nostdin")
             _run_ffmpeg(command, work, reporter, duration, live)
         reporter.check_cancelled()
@@ -393,21 +406,43 @@ def render(
         tmp.unlink(missing_ok=True)
 
 
-def _layers(placement: tuple[int, int] | None, subtitle: str | None) -> str:
+def _layers(live: LiveLayer | None, subtitle: str | None) -> str:
     """배경 다음에 이어 붙일 필터: 비주얼라이저 레이어(세 번째 입력), 그 위에 자막."""
     steps = ""
-    if placement is not None:
-        x, y = placement
-        steps = f"[base];[base][2:v]overlay=x={x}:y={y}:eof_action=pass"
+    if live is not None:
+        x, y = live.offset
+        assemble, layer = _assemble(live.tiles)
+        steps = f"[base];{assemble}[base]{layer}overlay=x={x}:y={y}:eof_action=pass"
     if subtitle is not None:
         steps += "," + subtitle
     return steps + "[v]"
 
 
+def _assemble(tiles: tuple[LayerTile, ...]) -> tuple[str, str]:
+    """세 번째 입력(보낸 프레임)을 레이어로 맞추는 필터와 그 레이어 이름.
+
+    조각이 하나면 보낸 프레임이 곧 레이어다. 여럿이면 잘라서 레이어 자리에 다시 놓는다.
+    """
+    if len(tiles) == 1:
+        return "", "[2:v]"
+    count = len(tiles)
+    pieces = "".join(f"[piece{index}]" for index in range(count))
+    crops = "".join(
+        f"[piece{index}]crop={tile.width}:{tile.height}:{tile.x}:{tile.y}[tile{index}];"
+        for index, tile in enumerate(tiles)
+    )
+    names = "".join(f"[tile{index}]" for index in range(count))
+    layout = "|".join(f"{tile.to_x}_{tile.to_y}" for tile in tiles)
+    return (
+        f"[2:v]split={count}{pieces};{crops}"
+        f"{names}xstack=inputs={count}:layout={layout}:fill=0x00000000[layer];"
+    ), "[layer]"
+
+
 def _with_overlay(
     command: list[str],
     background: str,
-    placement: tuple[int, int],
+    live: LiveLayer,
     subtitle: str | None,
     layer_input: list[str],
 ) -> list[str]:
@@ -416,7 +451,7 @@ def _with_overlay(
     command = [*command[: audio + 2], *layer_input, *command[audio + 2 :]]
     if "-vf" in command:
         at = command.index("-vf")
-        graph = f"[0:v]{background}" + _layers(placement, subtitle)
+        graph = f"[0:v]{background}" + _layers(live, subtitle)
         command[at : at + 2] = ["-filter_complex", graph]
         command[command.index("0:v")] = "[v]"
     return command
