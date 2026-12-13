@@ -277,7 +277,7 @@ _BOX_ASCII_WIDTH = {
 }
 
 
-_BOX_FACES = {"JP": "jp", "PRON": "kr", "TRANS": "kr"}
+_BOX_FACES = {"JP": "jp", "PRON": "kr-bold", "TRANS": "kr"}
 
 
 def _box_advances(style: str) -> tuple[int, dict[int, int]] | None:

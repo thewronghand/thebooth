@@ -1050,10 +1050,11 @@ def test_box_width_uses_font_advances_outside_macos(monkeypatch: pytest.MonkeyPa
     assert subtitles._box_width_factor("A A" + chr(0x6F22), "JP") == pytest.approx(2.25)
     # 글꼴에 없는 글자는 표의 값으로 잰다.
     assert subtitles._box_width_factor("W", "PRON") == pytest.approx(0.75)
-    assert faces == ["jp", "kr"]
+    assert subtitles._box_width_factor("W", "TRANS") == pytest.approx(0.71)
+    assert faces == ["jp", "kr-bold", "kr"]
     monkeypatch.setattr(sys, "platform", "darwin")
     assert subtitles._box_width_factor("A", "JP") == pytest.approx(0.6)
-    assert faces == ["jp", "kr"]
+    assert faces == ["jp", "kr-bold", "kr"]
 
 
 def test_edited_line_breaks_and_scale_change_box_geometry() -> None:

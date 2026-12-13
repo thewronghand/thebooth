@@ -1,5 +1,6 @@
 import hashlib
 import json
+import sys
 from importlib import resources
 from pathlib import Path
 
@@ -272,7 +273,10 @@ def test_delete_model_removes_file_link_but_keeps_target(tmp_path: Path) -> None
     (outside / "w.bin").write_bytes(b"keep")
     try:
         (root / "m" / "w.bin").symlink_to(outside / "w.bin")
-    except OSError:
+    except OSError as error:
+        # Windows는 개발자 모드나 관리자 권한이 없으면 심볼릭 링크를 거부한다(WinError 1314).
+        if sys.platform != "win32" or getattr(error, "winerror", None) != 1314:
+            raise
         pytest.skip("이 환경에서 파일 심볼릭 링크를 만들 수 없습니다.")
     # 파일 자리의 링크는 링크만 지우고 대상은 남긴다
     models.delete_model(_local_spec(), root)

@@ -36,11 +36,11 @@ pnpm test
 
 ## 3. 눈여겨볼 것
 
-- **`test_video_options.py`의 `test_real_box_contains_glyphs_with_nearby_margins` (26건)**: 이번에 앱 코드를 고쳤다. 윈도우에서는 자막 박스 폭을 macOS 실측표 대신 실제 글꼴 파일(Yu Gothic·Malgun Gothic)의 글자 폭으로 잰다.
+- **`test_video_options.py`의 `test_real_box_contains_glyphs_with_nearby_margins` (26건)**: 이번에 앱 코드를 고쳤다. 윈도우에서는 자막 박스 폭을 macOS 실측표 대신 실제 글꼴 파일(Yu Gothic Bold·Malgun Gothic·Malgun Gothic Bold)의 글자 폭으로 잰다.
   - 그래도 실패하면 아래 명령의 출력도 결과 파일에 적어 주세요. `False`가 나오면 글꼴 파일을 못 읽어서 예전 표로 돌아간 것이다.
 
     ```powershell
-    uv run python -c "from thebooth import fonts; print(fonts.advances('jp') is not None, fonts.advances('kr') is not None)"
+    uv run python -c "from thebooth import fonts; print([fonts.advances(key) is not None for key in ('jp', 'kr', 'kr-bold')])"
     ```
 
 - **`editorDom.test.ts`, `uiRender.test.ts`**: 원인을 아직 모른다. 실패하면 첫 줄만이 아니라 오류 메시지 전체(특히 `화면이 준비되지 않았습니다(창 W×H)` 줄과 그 아래 Electron 출력)를 적어 주세요.
