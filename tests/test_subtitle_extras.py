@@ -434,7 +434,7 @@ def test_preview_export_match_with_all_extras_and_without_lyrics(tmp_path: Path)
         )
         job = client.post(f"{base}/export", headers=HEADERS, json={**payload, "lyrics": False})
         result = wait_for(client, job.json()["job_id"], "done")
-        card = Path(result["result"]["variants"][0]["paths"]["ass"]).read_text()
+        card = Path(result["result"]["variants"][0]["paths"]["ass"]).read_text(encoding="utf-8")
         assert _events(card, "CARD") and not _events(card, "JP") and not _events(card, "COUNTDOWN")
 
 

@@ -135,6 +135,7 @@ assert not ({"thebooth.pitch", "thebooth.melody", "torchfcpe"} & sys.modules.key
         env=isolated_env(tmp_path / "env"),
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
     assert result.returncode == 0, result.stderr

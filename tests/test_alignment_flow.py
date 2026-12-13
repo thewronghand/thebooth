@@ -429,7 +429,8 @@ def test_library_partial_saved_and_timing_resolution(tmp_path: Path) -> None:
     assert changed[2]["resolved"] and changed[2]["span"] == [0.65, 1.1]
     assert lib.detail(lib.read(song.id))["alignment_issues"]["resolved_blocks"] == [3]
     assert lib.detail(lib.read(song.id))["last_alignment_log"] == stored["report"]["log_path"]
-    assert json.loads((lib.folder(song.id) / "char_timing.json").read_text())["version"] == 2
+    char_timing = lib.folder(song.id) / "char_timing.json"
+    assert json.loads(char_timing.read_text(encoding="utf-8"))["version"] == 2
     assert changed[2]["show"] <= 0.65 and changed[2]["hide"] >= 1.1
     from thebooth import timing
 
@@ -526,7 +527,8 @@ def test_alignment_exception_does_not_restore_previous_log(
         )
     detail = lib.detail(lib.read(song.id))
     assert detail["last_alignment_result"] == "failure" and detail["last_alignment_log"] is None
-    assert json.loads((lib.folder(song.id) / "last_alignment_log.json").read_text())["path"] is None
+    alignment_log = lib.folder(song.id) / "last_alignment_log.json"
+    assert json.loads(alignment_log.read_text(encoding="utf-8"))["path"] is None
     assert Path(old).is_file()
 
 
@@ -977,6 +979,7 @@ def test_real_ffmpeg_renders_video_without_subtitles(tmp_path: Path) -> None:
         [str(ffmpeg), "-nostdin", "-i", str(movie), "-map", "0:v:0", "-f", "null", "-"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
     )
     assert "1280x720" in result.stderr

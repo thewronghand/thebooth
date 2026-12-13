@@ -304,9 +304,9 @@ def test_guide_settings_old_files_and_busy_work(tmp_path: Path) -> None:
         ).json()["id"]
         url = f"/songs/{song_id}"
         path = tmp_path / "songs" / song_id / "song.json"
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         data["export_defaults"].pop("guide_level_db", None)
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         before = path.read_bytes()
         assert client.get(url, headers=HEADERS).json()["export_defaults"]["guide_level_db"] == -6
         assert path.read_bytes() == before
@@ -384,7 +384,7 @@ def test_peak_without_reduction_and_export_keeps_new_guide_setting(
             release.set()
         wait_for(client, job.json()["job_id"], "done")
         assert used_levels == [-7]
-        saved = json.loads((folder / "song.json").read_text())
+        saved = json.loads((folder / "song.json").read_text(encoding="utf-8"))
         assert saved["export_defaults"]["guide_level_db"] == 3
         assert saved["export_defaults"]["formats"] == ["mp3"]
         patched = client.patch(

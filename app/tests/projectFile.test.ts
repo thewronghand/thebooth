@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { MenuItemConstructorOptions } from 'electron'
 import { appMenuTemplate } from '@main/appMenu'
@@ -25,7 +26,7 @@ describe('.booth 파일 이름', () => {
     expect(ensureBoothExtension('/a/노래.BOOTH')).toBe('/a/노래.BOOTH')
   })
   it('시작 인자에서 .booth만 골라 절대 경로로 만든다', () => {
-    expect(boothPathsFromArgv(['.', '--flag', '/x/a.booth', 'b.Booth', 'c.mp3'], '/cwd')).toEqual(['/x/a.booth', '/cwd/b.Booth'])
+    expect(boothPathsFromArgv(['.', '--flag', '/x/a.booth', 'b.Booth', 'c.mp3'], '/cwd')).toEqual(['/x/a.booth', resolve('/cwd', 'b.Booth')])
   })
 })
 

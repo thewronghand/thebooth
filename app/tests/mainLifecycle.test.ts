@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
 import { ROUNDING_SLACK } from '@main/windowLayout'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
@@ -624,7 +624,7 @@ describe('외부 .booth 열기 요청 — 두 번째 인스턴스·다시 읽기
     await ready(event)
     secondInstance({ preventDefault: vi.fn() }, ['/work/first.booth', 'rel.booth', '--flag', '/abs/b.booth'], '/work')
     const opened = messages.filter((message) => message.channel === 'project:command').map((message) => message.state)
-    expect(opened).toEqual([{ type: 'open-path', path: '/work/rel.booth' }, { type: 'open-path', path: '/abs/b.booth' }])
+    expect(opened).toEqual([{ type: 'open-path', path: resolve('/work', 'rel.booth') }, { type: 'open-path', path: '/abs/b.booth' }])
   })
 
   it('렌더러가 다시 읽히면(did-start-loading) 열기 요청을 다시 보관한다', async () => {

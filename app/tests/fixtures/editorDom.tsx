@@ -59,7 +59,7 @@ const waitFor = async (predicate: () => boolean): Promise<void> => {
     if (predicate()) return
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
-  throw new Error(`화면이 준비되지 않았습니다: ${predicate.toString()}`)
+  throw new Error(`화면이 준비되지 않았습니다(창 ${window.innerWidth}×${window.innerHeight}): ${predicate.toString()}`)
 }
 function button(label: string): HTMLButtonElement {
   const found = [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => (item.textContent?.trim() === label || item.getAttribute('aria-label') === label) && item.getClientRects().length > 0)

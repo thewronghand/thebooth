@@ -94,7 +94,8 @@ export class SidecarManager {
     const { command, args, cwd, env, inheritEnv } = this.options.launch
     const child = spawn(command, args, {
       cwd,
-      env: { ...(inheritEnv === false ? {} : process.env), ...env, THEBOOTH_TOKEN: token, THEBOOTH_ALLOWED_ORIGINS: this.origin },
+      // 외부 제약: Windows의 Python은 파이프로 연결된 표준 출력을 시스템 코드 페이지(한국어 Windows는 cp949)로 인코딩하는데, 아래 readline은 UTF-8로 읽는다.
+      env: { ...(inheritEnv === false ? {} : process.env), ...env, PYTHONIOENCODING: 'utf-8', THEBOOTH_TOKEN: token, THEBOOTH_ALLOWED_ORIGINS: this.origin },
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform === 'darwin',
       windowsHide: true

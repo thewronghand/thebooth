@@ -29,7 +29,7 @@ it('주입된 실행 명령과 환경 및 패키징 출처를 사용한다', asy
   await manager.restart()
   expect(spawnMock).toHaveBeenCalledWith('/custom/python', ['-m', 'server'], expect.objectContaining({
     cwd: '/custom',
-    env: expect.objectContaining({ CUSTOM_VALUE: 'yes', THEBOOTH_ALLOWED_ORIGINS: 'app://thebooth', THEBOOTH_TOKEN: expect.stringMatching(/^[a-f0-9]{64}$/) })
+    env: expect.objectContaining({ CUSTOM_VALUE: 'yes', PYTHONIOENCODING: 'utf-8', THEBOOTH_ALLOWED_ORIGINS: 'app://thebooth', THEBOOTH_TOKEN: expect.stringMatching(/^[a-f0-9]{64}$/) })
   }))
   child.emit('close', 0, null)
   child.stdout.end(); child.stderr.end(); child.stdin.end()

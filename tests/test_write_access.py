@@ -10,6 +10,7 @@ from typing import Any, NoReturn
 
 import pytest
 
+from tests.conftest import link_directory
 from tests.test_editor_mixer import fixtures, prepare
 from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
@@ -71,7 +72,7 @@ def test_executable_resolves_linked_base_python(
     real.mkdir()
     (real / "python.exe").write_bytes(b"")
     link = tmp_path / "cpython-3.12"
-    link.symlink_to(real, target_is_directory=True)
+    link_directory(link, real)
     monkeypatch.setattr(sys, "_base_executable", str(link / "python.exe"), raising=False)
     assert write_access.executable() == os.path.realpath(real / "python.exe")
 

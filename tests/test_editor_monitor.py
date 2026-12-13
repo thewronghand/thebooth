@@ -364,6 +364,7 @@ def test_real_proxy_frames_and_make_failure_warning(
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     data = json.loads(probe.stdout)
     assert len(data["streams"]) == 1
