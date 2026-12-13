@@ -25,6 +25,7 @@ vi.mock('@/features/editor/live/look', async (importOriginal) => {
 })
 
 function argb(css: string): number[] {
+  if (css === '#000') return [255, 0, 0, 0]
   const [red, green, blue, alpha] = css.slice(5, -1).split(',').map(Number)
   return [Math.round(alpha * 255), red, green, blue]
 }
@@ -40,6 +41,11 @@ function recorder(): Context {
   const state: Record<string, unknown> = { shadowBlur: 0, shadowOffsetX: 0, shadowColor: 'transparent' }
   let path: Shape[] = []
   let at: readonly [number, number] = [0, 0]
+  const shadowColor = () => {
+    const [shadowAlpha, red, green, blue] = argb(state.shadowColor as string)
+    const fillAlpha = argb(state.fillStyle as string)[0]
+    return [Math.round(shadowAlpha * fillAlpha / 255), red, green, blue]
+  }
   const methods: Record<string, (...args: number[]) => unknown> = {
     beginPath: () => { path = [] },
     moveTo: (x, y) => { at = [x, y] },
@@ -64,7 +70,7 @@ function recorder(): Context {
         if (shape[0] === 'circle') drawn.items.push([...shape, 'fill', fill])
         else if (shape[0] === 'rect') drawn.items.push([...shape, fill])
         else if (shape[0] === 'pill' && (state.shadowBlur as number) > 0) {
-          drawn.items.push(['pill', shape[1] + (state.shadowOffsetX as number) / SCALE, shape[2], shape[3], shape[4], argb(state.shadowColor as string), (state.shadowBlur as number) / 2 / SCALE])
+          drawn.items.push(['pill', shape[1] + (state.shadowOffsetX as number) / SCALE, shape[2], shape[3], shape[4], shadowColor(), (state.shadowBlur as number) / 2 / SCALE])
         } else if (shape[0] === 'pill') drawn.items.push([...shape, fill, 0])
       }
     }

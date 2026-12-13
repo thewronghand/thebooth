@@ -23,7 +23,7 @@ function cellPaints(base: Paints, opacity: number): Paints {
   return faded(base, roundHalfEven(255 * (1 - opacity)))
 }
 
-export const CELLS: readonly (readonly [past: Paints, coming: Paints])[] = Array.from({ length: SHADES }, (_, shade) => [
+const CELLS: readonly (readonly [past: Paints, coming: Paints])[] = Array.from({ length: SHADES }, (_, shade) => [
   cellPaints(SUNG, 0.2 + 0.55 * (shade + 0.5) / SHADES),
   cellPaints(UPCOMING, 0.08 + 0.22 * (shade + 0.5) / SHADES)
 ] as const)
@@ -93,7 +93,7 @@ export class Heat implements SlotPainter {
     return upcoming ? [moment, moment + this.lead] : [moment - this.trail, moment]
   }
 
-  waveRects(moment: number, upcoming: boolean): Rect[] {
+  private waveRects(moment: number, upcoming: boolean): Rect[] {
     const step = WAVE_STEP / this.speed
     const [begin, finish] = this.window(moment, upcoming)
     const floor = this.box[1] + BASELINE
@@ -113,7 +113,7 @@ export class Heat implements SlotPainter {
     context.fill()
   }
 
-  cellRects(moment: number, upcoming: boolean): Rect[][] {
+  private cellRects(moment: number, upcoming: boolean): Rect[][] {
     const [begin, finish] = this.window(moment, upcoming)
     const groups: Rect[][] = Array.from({ length: SHADES }, () => [])
     const step = CELL_STEP / this.speed

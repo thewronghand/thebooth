@@ -47,12 +47,12 @@ export class Rhythm implements SlotPainter {
     this.longest = scene.notes.reduce((longest, note) => Math.max(longest, note.end - note.start), 0)
   }
 
-  laneX(lane: number, depth: number): number {
+  private laneX(lane: number, depth: number): number {
     const x = this.laneLeft + (lane + 0.5) * (this.laneRight - this.laneLeft) / LANES
     return this.vx + (x - this.vx) * depth
   }
 
-  heightAt(depth: number): number {
+  private heightAt(depth: number): number {
     return this.vy + (this.judge - this.vy) * depth
   }
 
@@ -100,7 +100,7 @@ export class Rhythm implements SlotPainter {
     if (this.bpm !== null) text(context, look, [right - 12, bottom - 12], 12, LABEL, `${this.bpm} BPM`, moment, 'right')
   }
 
-  visibleNotes(moment: number): readonly Note[] {
+  private visibleNotes(moment: number): readonly Note[] {
     const first = bisectLeft(this.starts, moment - this.longest - MIN_HOLD_SECONDS)
     const last = bisectRight(this.starts, moment + AHEAD_SECONDS)
     return this.notes.slice(first, last)

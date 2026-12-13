@@ -14,6 +14,7 @@ const GLOW_SIGMA = 2
 const GLOW_SHIFT = 10000
 const BLACK_KEYS: readonly number[] = [1, 3, 6, 8, 10]
 const SUNG_BAR = faded(SUNG, 0x30)
+const OPAQUE = '#000'
 
 export class Bars implements SlotPainter {
   readonly box: Box
@@ -50,7 +51,7 @@ export class Bars implements SlotPainter {
     this.longest = scene.notes.reduce((longest, note) => Math.max(longest, note.end - note.start), 0)
   }
 
-  level(midi: number): number {
+  private level(midi: number): number {
     const clamped = Math.min(Math.max(midi, this.lowest), this.highest)
     return this.box[3] - PADDING - (clamped - this.lowest + 0.5) * this.row
   }
@@ -83,7 +84,7 @@ export class Bars implements SlotPainter {
     }
   }
 
-  visibleNotes(moment: number): readonly Note[] {
+  private visibleNotes(moment: number): readonly Note[] {
     const first = bisectLeft(this.starts, moment - this.trail - this.longest)
     const last = bisectRight(this.starts, moment + this.lead)
     return this.notes.slice(first, last)
@@ -115,10 +116,10 @@ export class Bars implements SlotPainter {
       if (!hit) continue
       context.save()
       clipTo(context, axis, top, rollRight, bottom)
-      // 외부 제약: Canvas에는 그림자만 그리는 방법이 없고, shadowBlur·shadowOffsetX는 변환을 받지 않는 장치 픽셀 값이며 번짐 σ는 shadowBlur의 절반이다(filter: blur()는 같은 모양이지만 전체 화면에서 프레임당 수 ms가 든다).
+      // 외부 제약: Canvas에는 그림자만 그리는 방법이 없고, shadowBlur·shadowOffsetX는 변환을 받지 않는 장치 픽셀 값이며 번짐 σ는 shadowBlur의 절반이다(filter: blur()는 같은 모양이지만 전체 화면에서 프레임당 수 ms가 든다). 그림자 알파에는 도형 채움 알파가 곱해지므로 도형은 불투명하게 채운다.
       context.beginPath()
       pill(context, x - 2 - GLOW_SHIFT, y - 2, width + 4, height + 4)
-      context.fillStyle = glow
+      context.fillStyle = OPAQUE
       context.shadowColor = glow
       context.shadowBlur = 2 * GLOW_SIGMA * scale
       context.shadowOffsetX = GLOW_SHIFT * scale
