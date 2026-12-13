@@ -89,7 +89,7 @@ def create(library: Library, song: Song, reporter: Progress) -> None:
     if before["size"] != origin.size or cache.file_sha256(source) != origin.sha256:
         raise ValueError("보관된 원본 영상이 변경되었습니다.")
     ffmpeg = tools.ffmpeg_path(library.models_root)
-    duration = video._audio_duration(library.source_audio_path(song), progress=reporter)
+    duration = video.audio_duration(library.source_audio_path(song), progress=reporter)
     frames = math.ceil(math.nextafter(duration * 30, -math.inf))
     directory = folder / "preview"
     directory.mkdir(parents=True, exist_ok=True)

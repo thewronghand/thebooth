@@ -44,7 +44,7 @@ def test_ffmpeg_process_has_no_stdin_or_token(
         return FakeProcess(args, stderr=kwargs["stderr"])
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    monkeypatch.setattr(video, "_audio_duration", lambda _audio, **_kwargs: 1.0)
+    monkeypatch.setattr(video, "audio_duration", lambda _audio, **_kwargs: 1.0)
     video.render(ass, tmp_path / "sound.mp3", tmp_path / "result.mp4", tmp_path / "ffmpeg")
     assert "-nostdin" in captured[0]
 

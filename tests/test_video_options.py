@@ -119,7 +119,7 @@ def test_render_command_options(
         return FakeProcess(command, stderr=kwargs["stderr"])
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    monkeypatch.setattr(video, "_audio_duration", lambda _audio, **_kwargs: 1.125)
+    monkeypatch.setattr(video, "audio_duration", lambda _audio, **_kwargs: 1.125)
     ass, image = tmp_path / "test.ass", tmp_path / "image.PNG"
     ass.write_text("[Script Info]\n", encoding="utf-8")
     image.write_bytes(b"synthetic")
@@ -505,7 +505,7 @@ def test_render_output_collision_names_background(
         alias.symlink_to(output)
     except OSError:
         pytest.skip("이 환경에서 심볼릭 링크를 만들 수 없습니다.")
-    monkeypatch.setattr(video, "_audio_duration", lambda _audio, **_kwargs: 1.0)
+    monkeypatch.setattr(video, "audio_duration", lambda _audio, **_kwargs: 1.0)
     with pytest.raises(ValueError, match="배경 이미지"):
         video.render(ass, audio_path, output, tmp_path / "ffmpeg", background=alias)
 
@@ -684,7 +684,7 @@ def test_render_frame_count_handles_float_boundary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, frames: int
 ) -> None:
     captured: list[list[str]] = []
-    monkeypatch.setattr(video, "_audio_duration", lambda _audio, **_kwargs: frames / 30)
+    monkeypatch.setattr(video, "audio_duration", lambda _audio, **_kwargs: frames / 30)
 
     def popen(command: list[str], **kwargs: Any) -> FakeProcess:
         captured.append(command)

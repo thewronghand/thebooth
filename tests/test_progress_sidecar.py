@@ -92,7 +92,7 @@ def test_render_parses_progress_and_falls_back_when_invalid(
         )
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    monkeypatch.setattr(video, "_audio_duration", lambda _audio, **_kwargs: 1.0)
+    monkeypatch.setattr(video, "audio_duration", lambda _audio, **_kwargs: 1.0)
     reporter = RecordingProgress()
     video.render(
         ass,
@@ -123,7 +123,7 @@ def test_render_cancel_terminates_and_cleans_temporary_file(
         return proc
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    monkeypatch.setattr(video, "_audio_duration", lambda _audio, **_kwargs: 1.0)
+    monkeypatch.setattr(video, "audio_duration", lambda _audio, **_kwargs: 1.0)
     reporter = RecordingProgress(cancel_after=1)
     with pytest.raises(JobCancelled):
         video.render(ass, tmp_path / "audio.mp3", out, tmp_path / "ffmpeg", progress=reporter)
@@ -195,7 +195,7 @@ def test_real_subprocess_render_cancel(
 
     monkeypatch.setattr(subprocess, "Popen", popen)
     monkeypatch.setattr(video, "TERMINATE_TIMEOUT", 0.15)
-    monkeypatch.setattr(video, "_audio_duration", lambda _audio, **_kwargs: 1.0)
+    monkeypatch.setattr(video, "audio_duration", lambda _audio, **_kwargs: 1.0)
     with pytest.raises(JobCancelled):
         video.render(
             ass,

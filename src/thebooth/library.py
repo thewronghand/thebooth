@@ -17,7 +17,7 @@ import time
 import unicodedata
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -41,6 +41,7 @@ from thebooth import (
     preview_video,
     subtitles,
     timing,
+    video,
     video_options,
     write_access,
 )
@@ -86,6 +87,7 @@ from thebooth.visualizer.common import (
 )
 from thebooth.visualizer.frames import Overlay
 from thebooth.visualizer.levels import vocal_levels
+from thebooth.visualizer.live import FrameRequest, FrameRequests, drawn_live
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner, Alignment
@@ -2502,7 +2504,10 @@ class Library:
         progress: Progress | None = None,
         video_renderer: Callable[[Path | None, Path, Path], None] | None = None,
         guide_revision: int | None = None,
+        live_frames: FrameRequests | None = None,
     ) -> ExportResult:
+        """`live_frames`가 있고 고른 칸이 모두 앱 화면에서 그리는 스타일이면, 비주얼라이저 레이어를
+        Python으로 그리지 않고 앱이 그려 보낸 프레임을 받는다(`visualizer.live`)."""
         reporter = progress or NullProgress()
         reporter.check_cancelled()
         self.recheck(prepared)
@@ -2726,27 +2731,39 @@ class Library:
                         )
                         mp4 = tmp / "video.mp4"
                         start, end = spans["video"]
-                        pipeline.render_video(
-                            ass,
-                            mr,
-                            mp4,
-                            prepared.ffmpeg,
-                            SpanProgress(reporter, base + start, end - start),
+                        layer = self._live_layer(
+                            live_frames,
                             video_renderer,
-                            background=background,
-                            source_video=source if chosen_background == "source" else None,
-                            resolution=options.resolution,
-                            overlay=(
-                                Overlay(
-                                    _transposed(scene, semitones),
-                                    options.resolution,
-                                    prepared.shade,
-                                    options.box_opacity,
-                                )
-                                if scene is not None
-                                else None
-                            ),
+                            scene,
+                            semitones,
+                            options,
+                            prepared.shade,
+                            mr,
+                            reporter,
                         )
+                        with layer as live:
+                            pipeline.render_video(
+                                ass,
+                                mr,
+                                mp4,
+                                prepared.ffmpeg,
+                                SpanProgress(reporter, base + start, end - start),
+                                video_renderer,
+                                background=background,
+                                source_video=source if chosen_background == "source" else None,
+                                resolution=options.resolution,
+                                overlay=(
+                                    Overlay(
+                                        _transposed(scene, semitones),
+                                        options.resolution,
+                                        prepared.shade,
+                                        options.box_opacity,
+                                    )
+                                    if scene is not None and live is None
+                                    else None
+                                ),
+                                live=live,
+                            )
                         reporter.check_cancelled()
                         _publish(mp4, targets["mp4"], reporter)
                         item["paths"]["mp4"] = targets["mp4"]
@@ -2760,6 +2777,37 @@ class Library:
             elif partial:
                 exc.__dict__["_thebooth_partial"] = partial.copy()
             raise
+
+    @staticmethod
+    def _live_layer(
+        live_frames: FrameRequests | None,
+        video_renderer: Callable[[Path | None, Path, Path], None] | None,
+        scene: Scene | None,
+        semitones: int,
+        options: ExportSettings,
+        shade: Shade,
+        sound: Path,
+        reporter: Progress,
+    ) -> AbstractContextManager[FrameRequest | None]:
+        """앱이 그려 보낼 레이어 요청. 이 경로를 쓰지 않으면 None을 내는 빈 문맥이다."""
+        if (
+            live_frames is None
+            or video_renderer is not None
+            or scene is None
+            or not drawn_live(scene.square, scene.wide)
+        ):
+            return nullcontext()
+        request = FrameRequest(
+            notes=transpose(scene.notes, semitones),
+            levels=scene.levels,
+            shade=shade,
+            square=scene.square,
+            wide=scene.wide,
+            opacity=options.box_opacity,
+            resolution=options.resolution,
+            duration=video.audio_duration(sound, progress=reporter),
+        )
+        return live_frames.open(request)
 
     def _export_work_root(self) -> Path:
         return self.cache_root / "exports"

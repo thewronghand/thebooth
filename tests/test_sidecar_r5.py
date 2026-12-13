@@ -48,7 +48,7 @@ def test_estimated_audio_duration_counts_chunks_and_can_cancel(
 ) -> None:
     source = EstimatedAudio()
     monkeypatch.setattr(video, "AudioFile", lambda _path: source)
-    assert video._audio_duration(tmp_path / "input.mp3") == pytest.approx((65536 + 137) / 44100)
+    assert video.audio_duration(tmp_path / "input.mp3") == pytest.approx((65536 + 137) / 44100)
     assert source.requests == [65536, 65536, 65536] and source.closed
 
     class CancelAfterChunk(NullProgress):
@@ -62,7 +62,7 @@ def test_estimated_audio_duration_counts_chunks_and_can_cancel(
 
     source = EstimatedAudio()
     with pytest.raises(JobCancelled):
-        video._audio_duration(tmp_path / "input.mp3", progress=CancelAfterChunk())
+        video.audio_duration(tmp_path / "input.mp3", progress=CancelAfterChunk())
     assert source.requests == [65536] and source.closed
 
 
@@ -87,7 +87,7 @@ def test_exact_or_unspecified_duration_uses_metadata(
     if has_exact_property:
         source.exact_duration_known = True  # type: ignore[attr-defined]
     monkeypatch.setattr(video, "AudioFile", lambda _path: source)
-    assert video._audio_duration(tmp_path / "input.wav") == pytest.approx(0.01)
+    assert video.audio_duration(tmp_path / "input.wav") == pytest.approx(0.01)
 
 
 @pytest.mark.slow
@@ -137,7 +137,7 @@ def test_headerless_mp3_duration_matches_decoded_frames(tmp_path: Path) -> None:
                 break
             decoded += count
     assert decoded < estimated
-    assert video._audio_duration(mp3) == pytest.approx(decoded / samplerate)
+    assert video.audio_duration(mp3) == pytest.approx(decoded / samplerate)
 
 
 def test_missing_model_still_exits_one(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

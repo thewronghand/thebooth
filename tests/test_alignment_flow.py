@@ -923,11 +923,17 @@ def test_video_command_has_no_ass_without_lyrics(
     source.write_bytes(b"video")
     calls: list[list[str]] = []
 
-    def run(command: list[str], _work: str, _reporter: object, _duration: float | None) -> None:
+    def run(
+        command: list[str],
+        _work: str,
+        _reporter: object,
+        _duration: float | None,
+        _live: object = None,
+    ) -> None:
         calls.append(command)
         Path(command[-1]).write_bytes(b"video")
 
-    monkeypatch.setattr(video, "_audio_duration", lambda *_a, **_k: 1.0)
+    monkeypatch.setattr(video, "audio_duration", lambda *_a, **_k: 1.0)
     monkeypatch.setattr(video, "_run_ffmpeg", run)
     video.render(
         None,

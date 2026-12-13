@@ -10,8 +10,9 @@ import subprocess
 import tempfile
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Protocol, TextIO, cast
 
 from pedalboard.io import AudioFile
 
@@ -33,8 +34,24 @@ RENDER_MESSAGE = "가사 영상 렌더 중..."
 OVERLAY_FILE = "visualizer.mov"
 RENDER_TIMEOUT = 2 * 60 * 60
 TERMINATE_TIMEOUT = 3
+EXIT_GRACE = 1.0  # 레이어가 막혔을 때 ffmpeg 종료 결과를 기다리는 시간
 RENDER_UNITS = 1000
 LAYER_UNITS = 400  # 비주얼라이저가 있을 때 레이어 그리기 몫(나머지는 최종 인코딩)
+
+
+class LiveLayer(Protocol):
+    """앱이 그려 보내는 비주얼라이저 레이어. ffmpeg 표준 입력으로 프레임을 받는다."""
+
+    size: tuple[int, int]
+    offset: tuple[int, int]
+    fps: int
+    duration: float
+
+    def attach(self, stdin: IO[bytes]) -> None: ...
+
+    def check(self) -> None: ...
+
+    def check_complete(self) -> None: ...
 
 
 class RenderError(ValueError):
@@ -43,7 +60,7 @@ class RenderError(ValueError):
         super().__init__("ffmpeg 렌더 실패: " + detail)
 
 
-def _audio_duration(audio: Path, *, progress: Progress | None = None) -> float:
+def audio_duration(audio: Path, *, progress: Progress | None = None) -> float:
     try:
         with AudioFile(str(audio)) as source:
             samplerate = source.samplerate
@@ -65,15 +82,24 @@ def _audio_duration(audio: Path, *, progress: Progress | None = None) -> float:
     return float(frames / samplerate)
 
 
-def _run_ffmpeg(command: list[str], work: str, reporter: Progress, duration: float | None) -> None:
-    """파이프를 별도 스레드에서 읽어 출력이 없어도 취소·시간 제한을 확인한다."""
+def _run_ffmpeg(
+    command: list[str],
+    work: str,
+    reporter: Progress,
+    duration: float | None,
+    live: LiveLayer | None = None,
+) -> None:
+    """파이프를 별도 스레드에서 읽어 출력이 없어도 취소·시간 제한을 확인한다.
+
+    `live`가 있으면 표준 입력을 열어 넘기고, 기다리는 동안 그 레이어가 멈췄는지도 확인한다.
+    """
     lines: queue.Queue[str | None] = queue.Queue()
     reporter.check_cancelled()
     with tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as errors:
         process = subprocess.Popen(
             command,
             cwd=work,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.PIPE if live is not None else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=errors,
             env={
@@ -88,6 +114,9 @@ def _run_ffmpeg(command: list[str], work: str, reporter: Progress, duration: flo
             ),
         )
         assert process.stdout is not None
+        if live is not None:
+            assert process.stdin is not None
+            live.attach(cast(TextIO, process.stdin).buffer)
 
         def read_progress() -> None:
             try:
@@ -97,6 +126,23 @@ def _run_ffmpeg(command: list[str], work: str, reporter: Progress, duration: flo
             finally:
                 lines.put(None)
 
+        def raise_if_failed() -> None:
+            if process.returncode:
+                errors.seek(0)
+                raise RenderError(process.returncode, "\n".join(errors.read().splitlines()[-5:]))
+
+        def check_live() -> None:
+            if live is None:
+                return
+            try:
+                live.check()
+            except ValueError:
+                # 레이어가 막힌 이유가 ffmpeg 오류 종료라면 그 오류를 알린다.
+                with suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=EXIT_GRACE)
+                raise_if_failed()
+                raise
+
         reader = threading.Thread(target=read_progress, daemon=True)
         reader.start()
         deadline = time.monotonic() + RENDER_TIMEOUT
@@ -105,6 +151,7 @@ def _run_ffmpeg(command: list[str], work: str, reporter: Progress, duration: flo
         try:
             while True:
                 reporter.check_cancelled()
+                check_live()
                 if time.monotonic() >= deadline:
                     raise ValueError("ffmpeg 렌더가 2시간을 초과했습니다.")
                 try:
@@ -132,13 +179,14 @@ def _run_ffmpeg(command: list[str], work: str, reporter: Progress, duration: flo
                 reporter.advance(min(done, total))
             while process.poll() is None:
                 reporter.check_cancelled()
+                check_live()
                 if time.monotonic() >= deadline:
                     raise ValueError("ffmpeg 렌더가 2시간을 초과했습니다.")
                 time.sleep(0.1)
             reporter.check_cancelled()
-            if process.returncode:
-                errors.seek(0)
-                raise RenderError(process.returncode, "\n".join(errors.read().splitlines()[-5:]))
+            raise_if_failed()
+            if live is not None:
+                live.check_complete()
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -162,8 +210,14 @@ def render(
     source_video: Path | None = None,
     resolution: Resolution = DEFAULT_RESOLUTION,
     overlay: Overlay | None = None,
+    live: LiveLayer | None = None,
 ) -> None:
-    """`overlay`(비주얼라이저)는 배경 위, 자막 아래에 겹친다."""
+    """`overlay`(비주얼라이저)는 배경 위, 자막 아래에 겹친다.
+
+    `live`는 앱이 그려 보내는 비주얼라이저 레이어다. `overlay`와 함께 줄 수 없다.
+    """
+    if overlay is not None and live is not None:
+        raise ValueError("비주얼라이저 레이어는 하나만 줄 수 있습니다.")
     width, height = dimensions(resolution)
     if background is not None and source_video is not None:
         raise ValueError("배경 이미지와 원본 영상은 함께 지정할 수 없습니다.")
@@ -188,7 +242,7 @@ def render(
     reporter.check_cancelled()
     reporter.stage("render")
     reporter.message(RENDER_MESSAGE)
-    duration = _audio_duration(audio, progress=reporter)
+    duration = live.duration if live is not None else audio_duration(audio, progress=reporter)
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output_files.temporary_file(output.parent, ".mp4")
     try:
@@ -204,6 +258,22 @@ def render(
                 placement = _write_overlay(
                     overlay, Path(work) / OVERLAY_FILE, ffmpeg, duration, drawing
                 )
+            layer_input = ["-i", OVERLAY_FILE]
+            if live is not None:
+                placement = live.offset
+                width_px, height_px = live.size
+                layer_input = [
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgba",
+                    "-s",
+                    f"{width_px}x{height_px}",
+                    "-r",
+                    str(live.fps),
+                    "-i",
+                    "pipe:0",
+                ]
             video_input = (
                 ["-f", "lavfi", "-i", f"color=c=0x101418:s={width}x{height}:r=30:d={duration:.12f}"]
                 if background is None
@@ -333,8 +403,10 @@ def render(
                     str(tmp),
                 ]
             if placement is not None:
-                command = _with_overlay(command, still or "null", placement, subtitle)
-            _run_ffmpeg(command, work, encoding, duration)
+                command = _with_overlay(command, still or "null", placement, subtitle, layer_input)
+            if live is not None:
+                command.remove("-nostdin")
+            _run_ffmpeg(command, work, encoding, duration, live)
         reporter.check_cancelled()
         os.replace(tmp, output)
     finally:
@@ -363,11 +435,15 @@ def _layers(placement: tuple[int, int] | None, subtitle: str | None) -> str:
 
 
 def _with_overlay(
-    command: list[str], background: str, placement: tuple[int, int], subtitle: str | None
+    command: list[str],
+    background: str,
+    placement: tuple[int, int],
+    subtitle: str | None,
+    layer_input: list[str],
 ) -> list[str]:
-    """단색·이미지 배경 명령에 레이어 입력을 더하고 -vf를 -filter_complex로 바꾼다."""
+    """레이어 입력(세 번째)을 더하고, 단색·이미지 배경이면 -vf를 -filter_complex로 바꾼다."""
     audio = command.index("-i", command.index("-i") + 1)
-    command = [*command[: audio + 2], "-i", OVERLAY_FILE, *command[audio + 2 :]]
+    command = [*command[: audio + 2], *layer_input, *command[audio + 2 :]]
     if "-vf" in command:
         at = command.index("-vf")
         graph = f"[0:v]{background}" + _layers(placement, subtitle)
