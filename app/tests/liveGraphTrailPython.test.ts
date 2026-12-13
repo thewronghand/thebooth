@@ -65,8 +65,8 @@ function painted(painter: Graph | Trail, moment: number): Item[] {
 
 const data = fixture.scene as unknown as VisualizerScene
 const look: Look = { shade: data.shade as ShadeChange[], opacity: fixture.opacity }
-const graph = livePainters(data, 'graph', 0)[0] as Graph
-const trail = livePainters(data, 'trail', 0)[0] as Trail
+const graph = livePainters(data, 'graph', 'off', 0)[0] as Graph
+const trail = livePainters(data, 'trail', 'off', 0)[0] as Trail
 
 describe('실시간 그래프는 처리 엔진(Python) 그래프와 같은 움직임을 미리 계산한다', () => {
   it('보이는 구간·프레임 수·으뜸음', () => {

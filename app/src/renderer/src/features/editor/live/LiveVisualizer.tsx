@@ -42,7 +42,7 @@ export function LiveVisualizer({ api, songId, square, wide, boxTone, background,
       .catch((error: unknown) => { if (!signal.aborted) setLoaded({ wanted, data: null, failure: errorMessage(error, LOAD_FAILED) }) })
   }, [api, songId, query, wanted])
 
-  const painters = useMemo(() => data ? livePainters(data, square, semitones) : [], [data, square, semitones])
+  const painters = useMemo(() => data ? livePainters(data, square, wide, semitones) : [], [data, square, wide, semitones])
   const look = useMemo<Look | null>(() => data ? { shade: shadeOf(data), opacity } : null, [data, opacity])
 
   function layer(width: number, height: number): FadeLayer | null {

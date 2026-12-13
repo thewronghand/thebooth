@@ -3,6 +3,7 @@ import type { VisualizerScene } from '@/lib/api'
 import { drawnLive, livePainters } from '@/features/editor/live/live'
 import { color, type Context, type Look } from '@/features/editor/live/look'
 import { INK } from '@/features/editor/live/palette'
+import { Bars } from '@/features/editor/live/bars'
 import { Graph } from '@/features/editor/live/graph'
 import { Radar } from '@/features/editor/live/radar'
 import { FPS, LINGER_SECONDS, held, type Held } from '@/features/editor/live/scene'
@@ -15,8 +16,9 @@ function recorder(): { context: Context; calls: Call[] } {
   const calls: Call[] = []
   const state: Record<string, unknown> = { font: '10px sans-serif' }
   const record = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]) }
-  const methods = ['save', 'restore', 'beginPath', 'rect', 'clip', 'fillRect', 'strokeRect', 'clearRect', 'moveTo', 'lineTo', 'arc', 'stroke', 'fill', 'fillText', 'strokeText', 'setTransform', 'translate', 'scale', 'drawImage']
+  const methods = ['save', 'restore', 'beginPath', 'rect', 'clip', 'fillRect', 'strokeRect', 'clearRect', 'moveTo', 'lineTo', 'arc', 'roundRect', 'stroke', 'fill', 'fillText', 'strokeText', 'setTransform', 'translate', 'scale', 'drawImage']
   const target: Record<string, unknown> = Object.fromEntries(methods.map((name) => [name, record(name)]))
+  target.getTransform = () => ({ a: 1 })
   target.measureText = (body: string) => ({ width: body.length * 7, fontBoundingBoxAscent: 9, fontBoundingBoxDescent: 3 })
   const context = new Proxy(target, {
     get: (object, key: string) => key in object ? object[key] : state[key],
@@ -46,33 +48,30 @@ function texts(calls: Call[]): unknown[] {
 }
 
 describe('실시간 비주얼라이저', () => {
-  it('고른 칸이 모두 앱에서 그릴 수 있는 스타일일 때만 실시간으로 그린다', () => {
-    expect(drawnLive('radar', 'off')).toBe(true)
-    expect(drawnLive('radar', 'bars')).toBe(false)
-    expect(drawnLive('graph', 'off')).toBe(true)
-    expect(drawnLive('trail', 'off')).toBe(true)
-    expect(drawnLive('graph', 'rhythm')).toBe(false)
-    expect(drawnLive('trail', 'heat')).toBe(false)
-    expect(drawnLive('off', 'heat')).toBe(false)
-    expect(drawnLive('off', 'off')).toBe(false)
+  it('칸을 하나라도 고르면 어떤 조합이든 실시간으로 그린다', () => {
+    for (const square of ['off', 'radar', 'graph', 'trail'] as const) {
+      for (const wide of ['off', 'bars', 'heat', 'rhythm'] as const) {
+        expect([square, wide, drawnLive(square, wide)]).toEqual([square, wide, square !== 'off' || wide !== 'off'])
+      }
+    }
   })
 
   it('레이더는 시각만으로 그림이 정해진다: 순서를 바꾸거나 멀리 탐색했다 돌아와도 같은 프레임', () => {
-    const [painter] = livePainters(scene, 'radar', 0) as Radar[]
+    const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
     const moments = Array.from({ length: 6 * FPS }, (_, index) => index / FPS)
     const forward = moments.map((moment) => frame(painter, moment))
     const backward = [...moments].reverse().map((moment) => frame(painter, moment)).reverse()
     expect(backward).toEqual(forward)
     frame(painter, 12)
     expect(frame(painter, 2)).toEqual(forward[2 * FPS])
-    const [fresh] = livePainters(scene, 'radar', 0) as Radar[]
+    const [fresh] = livePainters(scene, 'radar', 'off', 0) as Radar[]
     expect(frame(fresh, 2)).toEqual(forward[2 * FPS])
   })
 
   it('부르는 음의 이름·주파수와 키 이동을 보이고, 음표가 없는 동안은 칸을 그리지 않는다', () => {
-    const [painter] = livePainters(scene, 'radar', 0) as Radar[]
+    const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
     expect(texts(frame(painter, 1.8))).toEqual(expect.arrayContaining(['E', 'E4', '329.6 Hz', '+4 · M3 ▲']))
-    const [moved] = livePainters(scene, 'radar', -2) as Radar[]
+    const [moved] = livePainters(scene, 'radar', 'off', -2) as Radar[]
     expect(texts(frame(moved, 1.8))).toEqual(expect.arrayContaining(['D4', '293.7 Hz']))
     expect(frame(painter, 7)).toEqual([])
     expect(frame(painter, 0)).toEqual([])
@@ -86,12 +85,12 @@ describe('실시간 비주얼라이저', () => {
   })
 
   it('레이더는 쉼 동안 앞 음의 이름과 주파수를 그대로 보인다', () => {
-    const [painter] = livePainters(scene, 'radar', 0) as Radar[]
+    const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
     expect(texts(frame(painter, 5.2))).toEqual(expect.arrayContaining(['D', 'D4', '293.7 Hz']))
   })
 
   it('들고 날 때는 칸을 따로 그려 통째로 옅게 겹친다', () => {
-    const [painter] = livePainters(scene, 'radar', 0) as Radar[]
+    const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
     const fading = frame(painter, 8.6)
     expect(fading.filter((call) => call[0] === 'drawImage')).toHaveLength(1)
     const alpha = fading.find((call) => call[0] === 'set' && call[1] === 'globalAlpha')?.[2]
@@ -100,7 +99,7 @@ describe('실시간 비주얼라이저', () => {
   })
 
   it('페이드 레이어가 칸보다 커도 칸 크기만큼만 잘라 칸 자리에 놓는다', () => {
-    const [painter] = livePainters(scene, 'radar', 0) as Radar[]
+    const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
     const image = { width: 2000, height: 1500 } as unknown as CanvasImageSource
     const { context, calls } = recorder()
     paintFrame(context, [painter], look, 8.6, 1.5, () => ({ context: recorder().context, image }))
@@ -108,7 +107,7 @@ describe('실시간 비주얼라이저', () => {
   })
 
   it('페이드 레이어를 못 만들면 칸을 바로 옅게 그린다', () => {
-    const [painter] = livePainters(scene, 'radar', 0) as Radar[]
+    const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
     const { context, calls } = recorder()
     paintFrame(context, [painter], look, 8.6, 1, () => null)
     expect(calls.some((call) => call[0] === 'drawImage')).toBe(false)
@@ -123,20 +122,20 @@ describe('실시간 비주얼라이저', () => {
   })
 
   it.each(['graph', 'trail'] as const)('%s는 시각만으로 그림이 정해진다: 순서를 바꾸거나 멀리 탐색했다 돌아와도 같은 프레임', (style) => {
-    const [painter] = livePainters(scene, style, 0)
+    const [painter] = livePainters(scene, style, 'off', 0)
     const moments = Array.from({ length: 12 * FPS }, (_, index) => index / FPS)
     const forward = moments.map((moment) => frame(painter, moment))
     const backward = [...moments].reverse().map((moment) => frame(painter, moment)).reverse()
     expect(backward).toEqual(forward)
     frame(painter, 11)
     expect(frame(painter, 2.5)).toEqual(forward[2.5 * FPS])
-    const [fresh] = livePainters(scene, style, 0)
+    const [fresh] = livePainters(scene, style, 'off', 0)
     expect(frame(fresh, 2.5)).toEqual(forward[2.5 * FPS])
     expect(frame(fresh, 2.51)).toEqual(frame(painter, 2.51))
   })
 
   it('그래프는 곡 전체 움직임을 미리 계산하고, 프레임 사이 시각은 앞뒤 프레임 자리 사이에 둔다', () => {
-    const [painter] = livePainters(scene, 'graph', 0) as Graph[]
+    const [painter] = livePainters(scene, 'graph', 'off', 0) as Graph[]
     expect(painter.motion.frames).toBe(Math.round(13 * FPS) + 1)
     const before = painter.points(2)
     const after = painter.points(2 + 1 / FPS)
@@ -154,18 +153,66 @@ describe('실시간 비주얼라이저', () => {
   })
 
   it('키를 옮기면 그래프 노드 이름과 멜로디 트레일 음 이름이 따라 바뀐다', () => {
-    expect(texts(frame(livePainters(scene, 'graph', 2)[0], 2))).toContain('F#4')
-    expect(texts(frame(livePainters(scene, 'trail', -1)[0], 1.8))).toContain('D#4')
+    expect(texts(frame(livePainters(scene, 'graph', 'off', 2)[0], 2))).toContain('F#4')
+    expect(texts(frame(livePainters(scene, 'trail', 'off', -1)[0], 1.8))).toContain('D#4')
   })
 
   it('멜로디 트레일의 별은 고정 시드라 매번 같은 자리이고 칸 안에 있다', () => {
-    const [first] = livePainters(scene, 'trail', 0) as Trail[]
-    const [second] = livePainters(scene, 'trail', 3) as Trail[]
+    const [first] = livePainters(scene, 'trail', 'off', 0) as Trail[]
+    const [second] = livePainters(scene, 'trail', 'off', 3) as Trail[]
     expect(first.stars).toHaveLength(14)
     expect(second.stars).toEqual(first.stars)
     for (const [x, y] of first.stars) {
       expect(x).toBeGreaterThanOrEqual(50); expect(x).toBeLessThanOrEqual(290)
       expect(y).toBeGreaterThanOrEqual(478); expect(y).toBeLessThanOrEqual(698)
     }
+  })
+
+  it.each(['bars', 'heat', 'rhythm'] as const)('%s는 시각만으로 그림이 정해진다: 순서를 바꾸거나 멀리 탐색했다 돌아와도 같은 프레임', (style) => {
+    const [painter] = livePainters(scene, 'off', style, 0)
+    const moments = Array.from({ length: 13 * FPS }, (_, index) => index / FPS)
+    const forward = moments.map((moment) => frame(painter, moment))
+    const backward = [...moments].reverse().map((moment) => frame(painter, moment)).reverse()
+    expect(backward).toEqual(forward)
+    expect(forward.filter((calls) => calls.length > 0).length).toBeGreaterThan(FPS)
+    frame(painter, 12)
+    expect(frame(painter, 1.7)).toEqual(forward[Math.round(1.7 * FPS)])
+    const [fresh] = livePainters(scene, 'off', style, 0)
+    expect(frame(fresh, 1.7)).toEqual(forward[Math.round(1.7 * FPS)])
+  })
+
+  it('두 칸을 고르면 네모 칸과 길쭉한 칸을 각자 자리에 그리고, 키를 옮기면 길쭉한 칸 음 이름도 바뀐다', () => {
+    const painters = livePainters(scene, 'radar', 'bars', 0)
+    expect(painters.map((painter) => painter.constructor)).toEqual([Radar, Bars])
+    expect(painters.map((painter) => painter.box)).toEqual([scene.boxes.square, scene.boxes.wide])
+    const { context, calls } = recorder()
+    paintFrame(context, painters, look, 1.8, 1, fakeLayer)
+    expect(calls.filter((call) => call[0] === 'strokeRect')).toEqual([['strokeRect', 40.5, 448.5, 259, 259], ['strokeRect', 316.5, 598.5, 923, 109]])
+    expect(texts(frame(livePainters(scene, 'off', 'bars', 0)[0], 1.8))).toContain('E4')
+    expect(texts(frame(livePainters(scene, 'off', 'bars', 2)[0], 1.8))).toContain('F#4')
+    expect(texts(frame(livePainters(scene, 'off', 'rhythm', 0)[0], 1.8))).toEqual(expect.arrayContaining(['LEAD', 'C', 'B']))
+  })
+
+  it('음정 막대·노트 하이웨이는 쉼에서 앞 음을 붙잡지 않는다', () => {
+    const bars = livePainters(scene, 'off', 'bars', 0)[0]
+    const rhythm = livePainters(scene, 'off', 'rhythm', 0)[0]
+    expect(texts(frame(bars, 4.3))).toContain('D4')
+    expect(texts(frame(bars, 5.2))).not.toContain('D4')
+    const ringsAt = (moment: number) => frame(rhythm, moment).filter((call) => call[0] === 'set' && call[1] === 'lineWidth' && call[2] === 1.8).length
+    expect(ringsAt(4.3)).toBe(1)
+    expect(ringsAt(5.2)).toBe(0)
+  })
+
+  it('음정 막대는 부르는 막대에만 빛 번짐을 걸고, 번짐 크기는 화면 배율을 따른다', () => {
+    const [bars] = livePainters(scene, 'off', 'bars', 0)
+    const filters = (moment: number, scale: number) => {
+      const { context, calls } = recorder()
+      const scaled = new Proxy(context, { get: (object, key) => key === 'getTransform' ? () => ({ a: scale }) : Reflect.get(object, key) as unknown })
+      bars.paint(scaled, look, moment)
+      return calls.filter((call) => call[0] === 'set' && call[1] === 'shadowBlur').map((call) => call[2])
+    }
+    expect(filters(1.8, 1)).toEqual([4, 0])
+    expect(filters(1.8, 1.5)).toEqual([6, 0])
+    expect(filters(5.2, 1)).toEqual([])
   })
 })

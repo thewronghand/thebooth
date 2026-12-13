@@ -2,9 +2,9 @@ import { EDGE, HALO, PANEL, type Paint, type Paints, type Tone } from './palette
 import { roundHalfEven, type Box, type ShadeChange } from './scene'
 
 export type Context = Pick<CanvasRenderingContext2D,
-  'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'strokeRect' | 'clearRect' | 'moveTo' | 'lineTo' | 'arc' |
-  'stroke' | 'fill' | 'fillText' | 'strokeText' | 'measureText' | 'setTransform' | 'translate' | 'scale' | 'drawImage' |
-  'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineCap' | 'lineJoin' | 'font' | 'textBaseline' | 'globalAlpha'>
+  'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'strokeRect' | 'clearRect' | 'moveTo' | 'lineTo' | 'arc' | 'roundRect' |
+  'stroke' | 'fill' | 'fillText' | 'strokeText' | 'measureText' | 'setTransform' | 'translate' | 'scale' | 'drawImage' | 'getTransform' |
+  'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineCap' | 'lineJoin' | 'font' | 'textBaseline' | 'globalAlpha' | 'shadowColor' | 'shadowBlur' | 'shadowOffsetX'>
 
 export const FONT_FAMILY = 'thebooth-visualizer-mono'
 export const MIN_PANEL_OPACITY = 85
@@ -87,4 +87,14 @@ export function text(context: Context, look: Look, at: readonly [number, number]
   context.strokeText(body, x, y)
   context.fillStyle = textColor(look, paints, moment)
   context.fillText(body, x, y)
+}
+
+export function pill(context: Context, left: number, top: number, width: number, height: number): void {
+  context.roundRect(left, top, width, height, Math.min(width, height) / 2)
+}
+
+export function clipTo(context: Context, left: number, top: number, right: number, bottom: number): void {
+  context.beginPath()
+  context.rect(left, top, right - left, bottom - top)
+  context.clip()
 }

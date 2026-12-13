@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import type { VisualizerFrameSpec, VisualizerRequests } from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import { FONT_FAILED, IN_FLIGHT, drawBatch, frameLook, framePainters, runExport, sendFrames, type FrameCanvas, type SendBatch } from '@/features/editor/live/exportFrames'
+import { Bars } from '@/features/editor/live/bars'
 import { Graph } from '@/features/editor/live/graph'
+import { Heat } from '@/features/editor/live/heat'
 import { Radar } from '@/features/editor/live/radar'
+import { Rhythm } from '@/features/editor/live/rhythm'
 import { Trail } from '@/features/editor/live/trail'
 import { CRASHED, RETRY_MS, watchVisualizerExports, type ExportEnding, type RunningExport } from '@/features/editor/live/visualizerExports'
 
@@ -31,9 +34,10 @@ function fakeCanvas(): { canvas: FrameCanvas; calls: Call[] } {
   let frame = 0
   const state: Record<string, unknown> = { font: '10px sans-serif' }
   const record = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]) }
-  const methods = ['save', 'restore', 'beginPath', 'rect', 'clip', 'fillRect', 'strokeRect', 'clearRect', 'moveTo', 'lineTo', 'arc', 'stroke', 'fill', 'fillText', 'strokeText', 'setTransform', 'translate', 'scale', 'drawImage']
+  const methods = ['save', 'restore', 'beginPath', 'rect', 'clip', 'fillRect', 'strokeRect', 'clearRect', 'moveTo', 'lineTo', 'arc', 'roundRect', 'stroke', 'fill', 'fillText', 'strokeText', 'setTransform', 'translate', 'scale', 'drawImage']
   const target: Record<string, unknown> = Object.fromEntries(methods.map((name) => [name, record(name)]))
   target.measureText = (body: string) => ({ width: body.length * 7, fontBoundingBoxAscent: 9, fontBoundingBoxDescent: 3 })
+  target.getTransform = () => ({ a: 1.5 })
   target.getImageData = (...args: unknown[]) => {
     calls.push(['getImageData', ...args])
     frame += 1
@@ -82,6 +86,25 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     expect(framePainters({ ...spec, square_view: 'trail' }).map((painter) => painter.constructor)).toEqual([Trail])
     expect(framePainters({ ...spec, square_view: 'trail' })[0].box).toEqual(spec.boxes.square)
     expect(frameLook(spec)).toEqual({ shade: [[0, 'dark']], opacity: 60 })
+  })
+
+  it('길쭉한 칸도 받은 칸 자리에 그리고, 두 칸을 고르면 네모 칸 다음에 길쭉한 칸을 그린다', () => {
+    const both = framePainters({ ...spec, wide_view: 'bars' })
+    expect(both.map((painter) => painter.constructor)).toEqual([Radar, Bars])
+    expect(both.map((painter) => painter.box)).toEqual([spec.boxes.square, spec.boxes.wide])
+    expect(framePainters({ ...spec, square_view: 'graph', wide_view: 'heat' }).map((painter) => painter.constructor)).toEqual([Graph, Heat])
+    const alone = framePainters({ ...spec, square_view: 'off', wide_view: 'rhythm', boxes: { ...spec.boxes, wide: [40, 598, 1240, 708] } })
+    expect(alone.map((painter) => painter.constructor)).toEqual([Rhythm])
+    expect(alone[0].box).toEqual([40, 598, 1240, 708])
+  })
+
+  it('두 칸 레이어는 두 칸을 감싸는 상자 기준으로 변환해 두 칸을 모두 그린다', () => {
+    const wide: VisualizerFrameSpec = { ...spec, wide_view: 'heat', layer: { box: [40, 448, 1240, 708], width: 3, height: 2 } }
+    const { canvas, calls } = fakeCanvas()
+    drawBatch(wide, canvas, framePainters(wide), frameLook(wide), 1)
+    expect(calls.filter((call) => call[0] === 'setTransform')[1]).toEqual(['setTransform', 1.5, 0, 0, 1.5, -60, -672])
+    const panels = calls.filter((call) => call[0] === 'strokeRect').slice(0, 2)
+    expect(panels).toEqual([['strokeRect', 40.5, 448.5, 259, 259], ['strokeRect', 316.5, 598.5, 923, 109]])
   })
 
   it('보내는 중인 묶음은 IN_FLIGHT개까지만 두고 모든 묶음을 순번과 함께 보낸다', async () => {

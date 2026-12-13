@@ -29,7 +29,7 @@ function argb(css: string): number[] {
 
 const data = fixture.scene as VisualizerScene
 const look: Look = { shade: data.shade as ShadeChange[], opacity: fixture.opacity }
-const painter = livePainters(data, 'radar', 0)[0] as Radar
+const painter = livePainters(data, 'radar', 'off', 0)[0] as Radar
 const notes = data.notes.map(([start, end, midi]) => ({ start, end, midi }))
 const scene: Scene = { notes, levels: data.levels, levelRate: data.level_rate }
 const palettes = fixture.palettes as unknown as Record<string, Paints>

@@ -31,7 +31,7 @@ from thebooth.visualizer.common import (
 )
 
 LIVE_SQUARE: tuple[SquareStyle, ...] = ("radar", "graph", "trail")
-LIVE_WIDE: tuple[WideStyle, ...] = ()
+LIVE_WIDE: tuple[WideStyle, ...] = ("bars", "heat", "rhythm")
 FPS = 30
 BATCH = 8
 START_SECONDS = 20.0

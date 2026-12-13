@@ -42,6 +42,17 @@ export function bisectRight(values: readonly number[], target: number): number {
   return low
 }
 
+export function bisectLeft(values: readonly number[], target: number): number {
+  let low = 0
+  let high = values.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (values[middle] < target) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
 export function noteRange(notes: readonly Note[]): [number, number] {
   const midi = notes.map((note) => note.midi).sort((a, b) => a - b)
   const last = midi.length - 1

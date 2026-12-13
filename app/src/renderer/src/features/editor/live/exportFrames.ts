@@ -1,5 +1,5 @@
 import { ApiError, type Api, type VisualizerFrameSpec } from '@/lib/api'
-import { squarePainters } from './live'
+import { slotPainters } from './live'
 import type { Context, Look } from './look'
 import { paintFrame, type FadeLayer, type SlotPainter } from './slot'
 
@@ -14,7 +14,7 @@ export type SendBatch = (seq: number, body: Uint8Array<ArrayBuffer>) => Promise<
 
 export function framePainters(spec: VisualizerFrameSpec): SlotPainter[] {
   const notes = spec.notes.map(([start, end, midi]) => ({ start, end, midi }))
-  return squarePainters({ notes, levels: spec.levels, levelRate: spec.level_rate }, spec.square_view, spec.boxes.square)
+  return slotPainters({ notes, levels: spec.levels, levelRate: spec.level_rate }, spec.square_view, spec.wide_view, spec.boxes)
 }
 
 export function frameLook(spec: VisualizerFrameSpec): Look {
