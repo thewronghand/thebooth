@@ -49,7 +49,10 @@ def _batch(request: FrameRequest, seq: int, value: int = 0) -> bytes:
 def test_only_styles_the_app_draws_take_the_live_path() -> None:
     assert live.drawn_live("radar", None)
     assert not live.drawn_live("radar", "heat")
-    assert not live.drawn_live("graph", None)
+    assert live.drawn_live("graph", None)
+    assert live.drawn_live("trail", None)
+    assert not live.drawn_live("graph", "bars")
+    assert not live.drawn_live("trail", "rhythm")
     assert not live.drawn_live(None, "bars")
     assert not live.drawn_live(None, None)
 
@@ -616,7 +619,7 @@ def test_mixed_styles_keep_drawing_the_layer_in_python(
 
     monkeypatch.setattr(pipeline, "render_video", render_video)
     requests = FrameRequests()
-    for square, wide in (("radar", "heat"), ("graph", None), ("radar", None)):
+    for square, wide in (("radar", "heat"), ("graph", "bars"), ("radar", None), ("trail", None)):
         settings = options(
             tmp_path,
             formats=["mp4"],
@@ -626,8 +629,18 @@ def test_mixed_styles_keep_drawing_the_layer_in_python(
         )
         prepared = lib.prepare_export(song.id, settings)
         lib.export(song.id, settings, prepared, live_frames=requests)
-    (mixed_overlay, mixed_live), (graph_overlay, graph_live), (radar_overlay, radar_live) = seen
+    (
+        (mixed_overlay, mixed_live),
+        (graph_overlay, graph_live),
+        (radar_overlay, radar_live),
+        (
+            trail_overlay,
+            trail_live,
+        ),
+    ) = seen
     assert mixed_overlay is not None and mixed_live is None
     assert graph_overlay is not None and graph_live is None
     assert radar_overlay is None and isinstance(radar_live, FrameRequest)
+    assert trail_overlay is None and isinstance(trail_live, FrameRequest)
+    assert trail_live.spec["square_view"] == "trail"
     assert requests.wait(-1, timeout=0)["requests"] == []

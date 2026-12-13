@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { VisualizerFrameSpec, VisualizerRequests } from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import { FONT_FAILED, IN_FLIGHT, drawBatch, frameLook, framePainters, runExport, sendFrames, type FrameCanvas, type SendBatch } from '@/features/editor/live/exportFrames'
+import { Graph } from '@/features/editor/live/graph'
+import { Radar } from '@/features/editor/live/radar'
+import { Trail } from '@/features/editor/live/trail'
 import { CRASHED, RETRY_MS, watchVisualizerExports, type ExportEnding, type RunningExport } from '@/features/editor/live/visualizerExports'
 
 const spec: VisualizerFrameSpec = {
@@ -71,10 +74,13 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     expect(moments).toEqual([16 / 30, 17 / 30, 18 / 30, 19 / 30])
   })
 
-  it('레이더가 아니거나 음표가 없으면 빈 프레임이고, 색 전환이 없으면 어두운 색으로 본다', () => {
+  it('네모 칸 스타일대로 그리고, 칸을 끄거나 음표가 없으면 빈 프레임이고, 색 전환이 없으면 어두운 색으로 본다', () => {
     expect(framePainters({ ...spec, square_view: 'off' })).toEqual([])
     expect(framePainters({ ...spec, notes: [] })).toEqual([])
-    expect(framePainters(spec)).toHaveLength(1)
+    expect(framePainters(spec).map((painter) => painter.constructor)).toEqual([Radar])
+    expect(framePainters({ ...spec, square_view: 'graph' }).map((painter) => painter.constructor)).toEqual([Graph])
+    expect(framePainters({ ...spec, square_view: 'trail' }).map((painter) => painter.constructor)).toEqual([Trail])
+    expect(framePainters({ ...spec, square_view: 'trail' })[0].box).toEqual(spec.boxes.square)
     expect(frameLook(spec)).toEqual({ shade: [[0, 'dark']], opacity: 60 })
   })
 

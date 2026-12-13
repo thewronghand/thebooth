@@ -32,12 +32,12 @@ export function toneAt(shade: readonly ShadeChange[], moment: number, seconds: n
   return [current, current, 0]
 }
 
-export function color(look: Look, paints: Paints, moment: number, seconds = CHANGE_SECONDS): string {
+export function color(look: Look, paints: Paints, moment: number, seconds = CHANGE_SECONDS, multiply = 1): string {
   const [start, end, amount] = toneAt(look.shade, moment, seconds)
   const before = channels(paints[start])
   const after = channels(paints[end])
   const [opacity, red, green, blue] = before.map((value, index) => value + (after[index] - value) * amount)
-  const alpha = Math.max(0, Math.min(255, roundHalfEven(opacity * 255)))
+  const alpha = Math.max(0, Math.min(255, roundHalfEven(opacity * multiply * 255)))
   return `rgba(${roundHalfEven(red * 255)},${roundHalfEven(green * 255)},${roundHalfEven(blue * 255)},${alpha / 255})`
 }
 

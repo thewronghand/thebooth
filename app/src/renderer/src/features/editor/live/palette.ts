@@ -10,6 +10,10 @@ export const UPCOMING: Paints = { dark: ['#8FA6DA', 0x80], light: ['#4C63C4', 0x
 export const SUNG: Paints = { dark: ['#6F97FF', 0x10], light: ['#2F49D1', 0x00] }
 export const NOW: Paints = { dark: ['#DCE7FF', 0x00], light: ['#2F49D1', 0x00] }
 export const INK: Paints = { dark: ['#F2F6FF', 0x00], light: ['#20242E', 0x00] }
+export const TEAL: Paints = { dark: ['#7FB3C8', 0x30], light: ['#3F7F97', 0x20] }
+export const TEAL_FAINT: Paints = { dark: ['#7FB3C8', 0xB8], light: ['#3F7F97', 0xB0] }
+export const TEAL_LINE: Paints = { dark: ['#7FB3C8', 0xB0], light: ['#3F7F97', 0xA8] }
+export const MINT: Paints = { dark: ['#86B8A8', 0x30], light: ['#3E8270', 0x20] }
 export const HALO: Paints = { dark: [PANEL.dark, 0x50], light: [PANEL.light, 0x50] }
 
 export function faded(paints: Paints, transparency: number): Paints {

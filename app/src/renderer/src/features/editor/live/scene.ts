@@ -5,7 +5,7 @@ export type Span = readonly [start: number, end: number]
 export interface Note { start: number; end: number; midi: number }
 export type ShadeChange = readonly [at: number, tone: Tone]
 export interface Scene { notes: readonly Note[]; levels: readonly number[]; levelRate: number }
-export interface Held { start: number; end: number; midi: number }
+export interface Held { start: number; end: number; midi: number; order: number }
 
 export const STAGE_WIDTH = 1280
 export const STAGE_HEIGHT = 720
@@ -58,7 +58,7 @@ export function held(notes: readonly Note[], linger = 0): Held[] {
     const following = notes[index + 1]?.start ?? Infinity
     if (following < end || following - note.end < HOLD_SECONDS) end = following
     else end = Math.max(end, Math.min(following, note.end + linger))
-    if (end > note.start) result.push({ start: note.start, end, midi: note.midi })
+    if (end > note.start) result.push({ start: note.start, end, midi: note.midi, order: index })
   })
   return result
 }
