@@ -1,6 +1,6 @@
 import { color, text, type Context, type Look } from './look'
 import { GLOW, GRID, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from './palette'
-import { LINGER_SECONDS, NAMES, Timeline, bisectRight, held, levelAt, noteName, noteRange, pitchClass, pythonFixed, roundHalfEven, stepText, tempo, visibleSpans, type Box, type Scene, type Span } from './scene'
+import { LINGER_SECONDS, NAMES, Timeline, bisectRight, held, levelBetween, noteName, noteRange, pitchClass, pythonFixed, roundHalfEven, smoothed, stepText, tempo, visibleSpans, type Box, type Scene, type Span } from './scene'
 import type { SlotPainter } from './slot'
 
 const RADIUS = 76
@@ -19,7 +19,6 @@ const TRAIL_SECONDS = 2.0
 const TREND_NOTES = 4
 const PACE_SECONDS = 4
 const GLIDE_SECONDS = 0.1
-const FALL = 0.18
 const AGES = [0xC8, 0x90, 0x50] as const
 const LABELS = ['NOTE', 'FREQ', 'STEP', 'LINE', 'PACE'] as const
 const SWEEP_BEATS = 8
@@ -33,22 +32,6 @@ type Point = readonly [number, number]
 
 function angle(midi: number): number {
   return -Math.PI / 2 + pitchClass(midi) * Math.PI / 6
-}
-
-export function smoothed(scene: Scene, visible: readonly Span[]): Float64Array {
-  const last = visible.reduce((end, span) => Math.max(end, span[1]), 0)
-  const rate = scene.levelRate
-  const count = Math.ceil(last * rate) + 1
-  const result = new Float64Array(count)
-  for (const [begin, end] of visible) {
-    let smooth = 0
-    for (let index = Math.floor(begin * rate); index < Math.min(count, Math.ceil(end * rate) + 1); index++) {
-      const target = levelAt(scene, index / rate)
-      smooth = target > smooth ? target : smooth * (1 - FALL) + target * FALL
-      result[index] = smooth
-    }
-  }
-  return result
 }
 
 function trend(recent: readonly number[]): string {
@@ -138,10 +121,7 @@ export class Radar implements SlotPainter {
   }
 
   level(moment: number): number {
-    const spot = moment * this.rate
-    const index = Math.floor(spot)
-    if (index < 0 || index + 1 >= this.levels.length) return 0
-    return this.levels[index] + (this.levels[index + 1] - this.levels[index]) * (spot - index)
+    return levelBetween(this.levels, this.rate, moment)
   }
 
   sweepAngle(moment: number): number {

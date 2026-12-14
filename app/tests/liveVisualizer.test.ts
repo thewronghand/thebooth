@@ -92,8 +92,11 @@ describe('실시간 비주얼라이저', () => {
   it('레이더는 바늘과 따로 스윕이 계속 돌고, 음이 바뀐 직후에는 그 자리에서 물결이 퍼진다', () => {
     const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
     expect(painter.sweepAngle(2.5)).not.toBeCloseTo(painter.sweepAngle(2), 3)
-    const rings = (moment: number) => frame(painter, moment).filter((call) => call[0] === 'arc' && (call[3] as number) > 12 && (call[3] as number) < 60).length
-    expect(rings(1.65)).toBeGreaterThan(rings(2.2))
+    const [x, y] = painter.point(64)
+    const ripples = (moment: number) => frame(painter, moment).filter((call) => call[0] === 'arc' && call[1] === x && call[2] === y && (call[3] as number) > 12).length
+    expect(ripples(1.65)).toBe(1)
+    expect(ripples(2.2)).toBe(0)
+    expect(frame(painter, 9.3).filter((call) => call[0] === 'arc' && call[1] === 140 && call[2] === 552).length).toBeGreaterThan(3)
   })
 
   it('들고 날 때는 칸을 따로 그려 통째로 옅게 겹친다', () => {
@@ -234,6 +237,14 @@ describe('실시간 비주얼라이저', () => {
       const turns = page.segments.filter((segment) => segment.bend !== 0)
       expect(turns.length).toBeGreaterThan(0)
       expect(page.rows.length).toBe(turns.length + 1)
+      expect(turns.length).toBeGreaterThan(1)
+      expect(turns.map((segment) => Math.sign(segment.bend))).toEqual(turns.map((_, index) => index % 2 === 0 ? 1 : -1))
+      for (const segment of turns) {
+        const after = page.segments[page.segments.indexOf(segment) + 1]
+        expect(after.line.slice(0, 2)).toEqual(segment.line.slice(2))
+        expect(after.appear).toBeCloseTo(segment.appear + segment.duration, 9)
+      }
+      expect(page.segments.map((segment) => segment.appear)).toEqual([...page.segments.map((segment) => segment.appear)].sort((a, b) => a - b))
       const [turn] = turns
       expect(turn.bend).toBeGreaterThan(0)
       expect(turn.line[3]).toBeGreaterThan(turn.line[1])
@@ -242,12 +253,20 @@ describe('실시간 비주얼라이저', () => {
       expect(curves.some((call) => (call[1] as number) > turn.line[0])).toBe(true)
     })
 
+    it('줄이 여러 번 바뀌어도 시각만으로 그림이 정해진다', () => {
+      const moments = Array.from({ length: 12 * FPS }, (_, index) => index / FPS)
+      const forward = moments.map((moment) => frame(painter, moment))
+      expect([...moments].reverse().map((moment) => frame(painter, moment)).reverse()).toEqual(forward)
+      const [fresh] = livePainters(long, 'trail', 'off', 0)
+      expect(frame(fresh, 9)).toEqual(forward[9 * FPS])
+    })
+
     it('카메라가 머리를 따라 내려가 머리는 늘 칸 안에 있다', () => {
       for (let moment = 1; moment < 11; moment += 1 / FPS) {
         const page = painter.page(moment)
         const head = page && painter.head(page, moment)
         if (!page || !head) continue
-        const [x, y] = painter.screen(page, moment, head)
+        const [x, y] = painter.screen(painter.camera(page, moment), head)
         expect(x).toBeLessThanOrEqual(right)
         expect(y).toBeGreaterThan(top + 34)
         expect(y).toBeLessThan(bottom - 30)
