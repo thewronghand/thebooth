@@ -261,6 +261,24 @@ describe('실시간 비주얼라이저', () => {
       expect(frame(fresh, 9)).toEqual(forward[9 * FPS])
     })
 
+    it('여러 줄 내려가도 화면에 걸친 선분은 하나도 빼지 않고 그린다', () => {
+      const many: VisualizerScene = { ...long, notes: Array.from({ length: 200 }, (_, index): [number, number, number] => [1 + index * 0.3, 1.28 + index * 0.3, 60 + (index * 5) % 12]) }
+      const [deep] = livePainters(many, 'trail', 'off', 0) as Trail[]
+      const page = deep.pages[0]
+      expect(page.rows.length).toBeGreaterThan(6)
+      for (const moment of [20, 35.5, 50, 60.7]) {
+        const camera = deep.camera(page, moment)
+        const seen = (y: number) => y > top + 26 && y < bottom + 4
+        const expected = page.segments.filter((segment) => {
+          if (segment.appear > moment) return false
+          return seen(deep.screen(camera, [segment.line[0], segment.line[1]])[1]) || seen(deep.screen(camera, [segment.line[2], segment.line[3]])[1])
+        }).length
+        const drawn = frame(deep, moment).filter((call) => call[0] === 'lineTo' || call[0] === 'quadraticCurveTo').length
+        expect([moment, drawn]).toEqual([moment, expected])
+        expect(expected).toBeGreaterThan(0)
+      }
+    })
+
     it('카메라가 머리를 따라 내려가 머리는 늘 칸 안에 있다', () => {
       for (let moment = 1; moment < 11; moment += 1 / FPS) {
         const page = painter.page(moment)
