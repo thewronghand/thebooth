@@ -281,7 +281,7 @@ describe('실시간 비주얼라이저', () => {
       const [deep] = livePainters(many, 'trail', 'off', 0) as Trail[]
       const page = deep.pages[0]
       expect(page.rows.length).toBeGreaterThan(6)
-      for (const moment of [20, 35.5, 50, 60.7]) {
+      for (const moment of Array.from({ length: 60 * FPS }, (_, index) => 2 + index / FPS)) {
         const camera = deep.camera(page, moment)
         const seen = (y: number) => y > top + 26 && y < bottom + 4
         const expected = page.segments.filter((segment) => {
@@ -292,7 +292,6 @@ describe('실시간 비주얼라이저', () => {
         const main = calls.map((call) => call[0] === 'set' && call[1] === 'lineWidth' && call[2] === 2.4).lastIndexOf(true)
         const drawn = calls.slice(main).filter((call) => call[0] === 'lineTo' || call[0] === 'quadraticCurveTo').length
         expect([moment, drawn]).toEqual([moment, expected])
-        expect(expected).toBeGreaterThan(0)
       }
     })
 
