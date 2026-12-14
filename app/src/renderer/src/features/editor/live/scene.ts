@@ -18,6 +18,7 @@ const HOLD_SECONDS = 0.25
 export const LINGER_SECONDS = 2
 const MIN_NOW_SECONDS = 0.12
 const MIN_SEMITONES = 12
+const FALL = 0.18
 
 export function pitchClass(midi: number): number {
   return ((midi % 12) + 12) % 12
@@ -158,4 +159,27 @@ export function tempo(notes: readonly Note[]): number | null {
   while (bpm < 70) bpm *= 2
   while (bpm >= 180) bpm /= 2
   return roundHalfEven(bpm)
+}
+
+export function smoothed(scene: Scene, visible: readonly Span[]): Float64Array {
+  const last = visible.reduce((end, span) => Math.max(end, span[1]), 0)
+  const rate = scene.levelRate
+  const count = Math.ceil(last * rate) + 1
+  const result = new Float64Array(count)
+  for (const [begin, end] of visible) {
+    let smooth = 0
+    for (let index = Math.floor(begin * rate); index < Math.min(count, Math.ceil(end * rate) + 1); index++) {
+      const target = levelAt(scene, index / rate)
+      smooth = target > smooth ? target : smooth * (1 - FALL) + target * FALL
+      result[index] = smooth
+    }
+  }
+  return result
+}
+
+export function levelBetween(levels: Float64Array, rate: number, moment: number): number {
+  const spot = moment * rate
+  const index = Math.floor(spot)
+  if (index < 0 || index + 1 >= levels.length) return 0
+  return levels[index] + (levels[index + 1] - levels[index]) * (spot - index)
 }

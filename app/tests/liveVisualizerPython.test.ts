@@ -3,8 +3,8 @@ import type { VisualizerScene } from '@/lib/api'
 import { livePainters } from '@/features/editor/live/live'
 import { color, panelTransparency, textColor, type Context, type Look } from '@/features/editor/live/look'
 import { GRID, HALO, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from '@/features/editor/live/palette'
-import { Radar, smoothed } from '@/features/editor/live/radar'
-import { LINGER_SECONDS, Timeline, held, pythonFixed, roundHalfEven, tempo, type Scene, type ShadeChange } from '@/features/editor/live/scene'
+import { Radar } from '@/features/editor/live/radar'
+import { LINGER_SECONDS, Timeline, held, pythonFixed, roundHalfEven, smoothed, tempo, type Scene, type ShadeChange } from '@/features/editor/live/scene'
 import { paintFrame } from '@/features/editor/live/slot'
 import fixture from './fixtures/radarPython.json'
 
@@ -57,13 +57,15 @@ describe('실시간 레이더는 예전 처리 엔진(Python) 레이더에서 �
     expect(tempo(notes)).toBe(fixture.tempo)
   })
 
-  it('프레임마다 켜진 음·바늘 자리·빠르기 글·칸 투명도', () => {
+  it('프레임마다 켜진 음·멈춘 바늘 자리·빠르기 글·칸 투명도', () => {
     const timeline = new Timeline(held(notes, LINGER_SECONDS))
     for (const frame of fixture.frames) {
       expect(timeline.position(frame.moment)).toBe(frame.position)
-      if (frame.position !== null && frame.needle && frame.pace) {
+      if (frame.position !== null && frame.needle && frame.moment - timeline.entries[frame.position].start >= 0.5) {
         const [x, y] = painter.needle(frame.moment, frame.position)
         expect(x).toBeCloseTo(frame.needle[0], 9); expect(y).toBeCloseTo(frame.needle[1], 9)
+      }
+      if (frame.position !== null && frame.pace) {
         expect(painter.pace(timeline.entries[frame.position].start)).toBe(frame.pace)
       }
       const { context, alphas } = silent()
