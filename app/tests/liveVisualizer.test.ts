@@ -306,7 +306,7 @@ describe('실시간 비주얼라이저', () => {
       expect(glows(12.3)).toBe(0)
     })
 
-        it('카메라가 머리를 따라 내려가 머리는 늘 칸 안에 있다', () => {
+    it('카메라가 머리를 따라 내려가 머리는 늘 칸 안에 있다', () => {
       for (let moment = 1; moment < 11; moment += 1 / FPS) {
         const page = painter.page(moment)
         const head = page && painter.head(page, moment)
