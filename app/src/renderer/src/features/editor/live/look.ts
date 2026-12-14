@@ -2,7 +2,7 @@ import { EDGE, HALO, PANEL, type Paint, type Paints, type Tone } from './palette
 import { roundHalfEven, type Box, type ShadeChange } from './scene'
 
 export type Context = Pick<CanvasRenderingContext2D,
-  'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'strokeRect' | 'clearRect' | 'moveTo' | 'lineTo' | 'arc' | 'roundRect' |
+  'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'strokeRect' | 'clearRect' | 'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'arc' | 'roundRect' |
   'stroke' | 'fill' | 'fillText' | 'strokeText' | 'measureText' | 'setTransform' | 'translate' | 'scale' | 'drawImage' | 'getTransform' |
   'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineCap' | 'lineJoin' | 'font' | 'textBaseline' | 'globalAlpha' | 'shadowColor' | 'shadowBlur' | 'shadowOffsetX'>
 

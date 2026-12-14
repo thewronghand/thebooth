@@ -16,7 +16,7 @@ function recorder(): { context: Context; calls: Call[] } {
   const calls: Call[] = []
   const state: Record<string, unknown> = { font: '10px sans-serif' }
   const record = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]) }
-  const methods = ['save', 'restore', 'beginPath', 'rect', 'clip', 'fillRect', 'strokeRect', 'clearRect', 'moveTo', 'lineTo', 'arc', 'roundRect', 'stroke', 'fill', 'fillText', 'strokeText', 'setTransform', 'translate', 'scale', 'drawImage']
+  const methods = ['save', 'restore', 'beginPath', 'rect', 'clip', 'fillRect', 'strokeRect', 'clearRect', 'moveTo', 'lineTo', 'quadraticCurveTo', 'arc', 'roundRect', 'stroke', 'fill', 'fillText', 'strokeText', 'setTransform', 'translate', 'scale', 'drawImage']
   const target: Record<string, unknown> = Object.fromEntries(methods.map((name) => [name, record(name)]))
   target.getTransform = () => ({ a: 1 })
   target.measureText = (body: string) => ({ width: body.length * 7, fontBoundingBoxAscent: 9, fontBoundingBoxDescent: 3 })
@@ -87,6 +87,13 @@ describe('실시간 비주얼라이저', () => {
   it('레이더는 쉼 동안 앞 음의 이름과 주파수를 그대로 보인다', () => {
     const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
     expect(texts(frame(painter, 5.2))).toEqual(expect.arrayContaining(['D', 'D4', '293.7 Hz']))
+  })
+
+  it('레이더는 바늘과 따로 스윕이 계속 돌고, 음이 바뀐 직후에는 그 자리에서 물결이 퍼진다', () => {
+    const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
+    expect(painter.sweepAngle(2.5)).not.toBeCloseTo(painter.sweepAngle(2), 3)
+    const rings = (moment: number) => frame(painter, moment).filter((call) => call[0] === 'arc' && (call[3] as number) > 12 && (call[3] as number) < 60).length
+    expect(rings(1.65)).toBeGreaterThan(rings(2.2))
   })
 
   it('들고 날 때는 칸을 따로 그려 통째로 옅게 겹친다', () => {
@@ -214,5 +221,55 @@ describe('실시간 비주얼라이저', () => {
     expect(filters(1.8, 1)).toEqual([4, 0])
     expect(filters(1.8, 1.5)).toEqual([6, 0])
     expect(filters(5.2, 1)).toEqual([])
+  })
+
+  describe('멜로디 트레일', () => {
+    const steps = [60, 62, 64, 65, 67, 65, 64, 62, 60, 62, 64, 67, 72, 71, 69, 67]
+    const long: VisualizerScene = { ...scene, notes: steps.map((midi, index): [number, number, number] => [1 + index * 0.6, 1.5 + index * 0.6, midi]), shade: [[0, 'dark']] }
+    const [painter] = livePainters(long, 'trail', 'off', 0) as Trail[]
+    const [, top, right, bottom] = long.boxes.square
+
+    it('줄이 바뀌는 곳은 칸 끝에서 바깥으로 볼록한 곡선으로 돌아 다음 줄로 내려간다', () => {
+      const page = painter.pages[0]
+      const turns = page.segments.filter((segment) => segment.bend !== 0)
+      expect(turns.length).toBeGreaterThan(0)
+      expect(page.rows.length).toBe(turns.length + 1)
+      const [turn] = turns
+      expect(turn.bend).toBeGreaterThan(0)
+      expect(turn.line[3]).toBeGreaterThan(turn.line[1])
+      const curves = frame(painter, turn.appear + turn.duration).filter((call) => call[0] === 'quadraticCurveTo')
+      expect(curves.length).toBeGreaterThan(0)
+      expect(curves.some((call) => (call[1] as number) > turn.line[0])).toBe(true)
+    })
+
+    it('카메라가 머리를 따라 내려가 머리는 늘 칸 안에 있다', () => {
+      for (let moment = 1; moment < 11; moment += 1 / FPS) {
+        const page = painter.page(moment)
+        const head = page && painter.head(page, moment)
+        if (!page || !head) continue
+        const [x, y] = painter.screen(page, moment, head)
+        expect(x).toBeLessThanOrEqual(right)
+        expect(y).toBeGreaterThan(top + 34)
+        expect(y).toBeLessThan(bottom - 30)
+      }
+      const page = painter.pages[0]
+      expect(painter.camera(page, 9)).toBeGreaterThan(painter.camera(page, 1))
+    })
+
+    it('지금 음 이름은 진하게, 바로 앞 음 몇 개 이름은 연하게 찍는다', () => {
+      const { context, calls } = recorder()
+      painter.paint(context, look, 1 + 4 * 0.6 + 0.3)
+      const drawn = calls.filter((call) => call[0] === 'fillText').map((call) => call[1])
+      expect(drawn).toEqual(expect.arrayContaining(['G4', 'F4', 'E4', 'D4', 'C4']))
+      const fills = calls.reduce<{ fill: unknown; texts: [unknown, unknown][] }>((state, call) => {
+        if (call[0] === 'set' && call[1] === 'fillStyle') state.fill = call[2]
+        if (call[0] === 'fillText') state.texts.push([call[1], state.fill])
+        return state
+      }, { fill: null, texts: [] }).texts
+      const alpha = (name: string) => Number(String(fills.find(([body]) => body === name)?.[1]).slice(0, -1).split(',')[3])
+      expect(alpha('G4')).toBe(1)
+      expect(alpha('F4')).toBeLessThan(1)
+      expect(alpha('E4')).toBeLessThan(alpha('F4'))
+    })
   })
 })

@@ -1,6 +1,6 @@
 import { color, text, type Context, type Look } from './look'
-import { GRID, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from './palette'
-import { LINGER_SECONDS, NAMES, Timeline, bisectRight, held, levelAt, noteName, noteRange, pitchClass, pythonFixed, stepText, tempo, visibleSpans, type Box, type Scene, type Span } from './scene'
+import { GLOW, GRID, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from './palette'
+import { LINGER_SECONDS, NAMES, Timeline, bisectRight, held, levelAt, noteName, noteRange, pitchClass, pythonFixed, roundHalfEven, stepText, tempo, visibleSpans, type Box, type Scene, type Span } from './scene'
 import type { SlotPainter } from './slot'
 
 const RADIUS = 76
@@ -22,6 +22,12 @@ const GLIDE_SECONDS = 0.1
 const FALL = 0.18
 const AGES = [0xC8, 0x90, 0x50] as const
 const LABELS = ['NOTE', 'FREQ', 'STEP', 'LINE', 'PACE'] as const
+const SWEEP_BEATS = 8
+const SWEEP_SECONDS = 4
+const SWEEP_SLICES = 7
+const SWEEP_WIDTH = 0.07
+const RIPPLE_SECONDS = 0.55
+const RIPPLE_GROW = 16
 
 type Point = readonly [number, number]
 
@@ -95,6 +101,7 @@ export class Radar implements SlotPainter {
 
   paint(context: Context, look: Look, moment: number): void {
     this.frame(context, look, moment)
+    this.sweep(context, look, moment)
     this.levelMeter(context, look, moment)
     const position = this.timeline.position(moment)
     if (position !== null) this.now(context, look, moment, position)
@@ -130,11 +137,33 @@ export class Radar implements SlotPainter {
     for (let index = first; index < count; index++) context.fillRect(x, bottom - index * METER_STEP, CELL_WIDTH, CELL_HEIGHT)
   }
 
-  private levelMeter(context: Context, look: Look, moment: number): void {
+  level(moment: number): number {
     const spot = moment * this.rate
     const index = Math.floor(spot)
-    if (index < 0 || index + 1 >= this.levels.length) return
-    const level = this.levels[index] + (this.levels[index + 1] - this.levels[index]) * (spot - index)
+    if (index < 0 || index + 1 >= this.levels.length) return 0
+    return this.levels[index] + (this.levels[index + 1] - this.levels[index]) * (spot - index)
+  }
+
+  sweepAngle(moment: number): number {
+    const seconds = this.bpm !== null ? SWEEP_BEATS * 60 / this.bpm : SWEEP_SECONDS
+    return -Math.PI / 2 + (moment / seconds % 1) * Math.PI * 2
+  }
+
+  private sweep(context: Context, look: Look, moment: number): void {
+    const [cx, cy] = this.center
+    const lead = this.sweepAngle(moment)
+    for (let slice = 0; slice < SWEEP_SLICES; slice++) {
+      context.beginPath()
+      context.moveTo(cx, cy)
+      context.arc(cx, cy, RADIUS, lead - (slice + 1) * SWEEP_WIDTH, lead - slice * SWEEP_WIDTH)
+      context.lineTo(cx, cy)
+      context.fillStyle = color(look, faded(UPCOMING, 0xC0), moment, undefined, (1 - slice / SWEEP_SLICES) * 0.5)
+      context.fill()
+    }
+  }
+
+  private levelMeter(context: Context, look: Look, moment: number): void {
+    const level = this.level(moment)
     if (level <= 0) return
     const [x, bottom] = this.meter
     const top = bottom + CELL_HEIGHT - level * METER_CELLS * METER_STEP
@@ -165,6 +194,20 @@ export class Radar implements SlotPainter {
     this.links(context, look, moment, [...recent, needle])
     const [cx, cy] = this.center
     const nowColor = color(look, NOW, moment)
+    const age = (moment - entry.start) / RIPPLE_SECONDS
+    if (age >= 0 && age < 1) {
+      const [rx, ry] = this.point(entry.midi)
+      context.beginPath()
+      context.arc(rx, ry, 9 + RIPPLE_GROW * (1 - (1 - age) ** 3), 0, Math.PI * 2)
+      context.lineWidth = 1.3
+      context.strokeStyle = color(look, NOW, moment, undefined, 0.7 * (1 - age))
+      context.stroke()
+    }
+    const level = this.level(moment)
+    context.beginPath()
+    context.arc(needle[0], needle[1], 4 + 7 * level, 0, Math.PI * 2)
+    context.fillStyle = color(look, faded(GLOW, roundHalfEven(0xE8 - 0x70 * level)), moment)
+    context.fill()
     context.beginPath()
     context.moveTo(cx, cy)
     context.lineTo(needle[0], needle[1])
@@ -177,7 +220,7 @@ export class Radar implements SlotPainter {
     context.fillStyle = nowColor
     context.fill()
     context.beginPath()
-    context.arc(needle[0], needle[1], 9, 0, Math.PI * 2)
+    context.arc(needle[0], needle[1], 9 + 3 * level, 0, Math.PI * 2)
     context.lineCap = 'round'
     context.lineWidth = 1.7
     context.stroke()
