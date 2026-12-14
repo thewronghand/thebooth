@@ -57,13 +57,11 @@ describe('실시간 레이더는 예전 처리 엔진(Python) 레이더에서 �
     expect(tempo(notes)).toBe(fixture.tempo)
   })
 
-  it('프레임마다 켜진 음·바늘 자리·빠르기 글·칸 투명도', () => {
+  it('프레임마다 켜진 음·빠르기 글·칸 투명도', () => {
     const timeline = new Timeline(held(notes, LINGER_SECONDS))
     for (const frame of fixture.frames) {
       expect(timeline.position(frame.moment)).toBe(frame.position)
-      if (frame.position !== null && frame.needle && frame.pace) {
-        const [x, y] = painter.needle(frame.moment, frame.position)
-        expect(x).toBeCloseTo(frame.needle[0], 9); expect(y).toBeCloseTo(frame.needle[1], 9)
+      if (frame.position !== null && frame.pace) {
         expect(painter.pace(timeline.entries[frame.position].start)).toBe(frame.pace)
       }
       const { context, alphas } = silent()

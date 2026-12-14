@@ -18,7 +18,10 @@ const LEAD_SECONDS = 1.5
 const TRAIL_SECONDS = 2.0
 const TREND_NOTES = 4
 const PACE_SECONDS = 4
-const GLIDE_SECONDS = 0.1
+const SPRING_SECONDS = 0.5
+const SPRING_DECAY = 0.07
+const SPRING_PERIOD = 0.28
+const SPRING_CARRY = 4
 const AGES = [0xC8, 0x90, 0x50] as const
 const LABELS = ['NOTE', 'FREQ', 'STEP', 'LINE', 'PACE'] as const
 const SWEEP_BEATS = 8
@@ -156,14 +159,15 @@ export class Radar implements SlotPainter {
     context.restore()
   }
 
-  needle(moment: number, position: number): Point {
+  needle(moment: number, position: number, carry = SPRING_CARRY): Point {
     const entries = this.timeline.entries
     const entry = entries[position]
     const target = this.point(entry.midi)
-    if (position === 0 || moment - entry.start >= GLIDE_SECONDS) return target
-    const source = this.point(entries[position - 1].midi)
-    const ease = 1 - (1 - (moment - entry.start) / GLIDE_SECONDS) ** 3
-    return [source[0] + (target[0] - source[0]) * ease, source[1] + (target[1] - source[1]) * ease]
+    const elapsed = moment - entry.start
+    if (position === 0 || elapsed >= SPRING_SECONDS) return target
+    const source = carry > 0 ? this.needle(entry.start, position - 1, carry - 1) : this.point(entries[position - 1].midi)
+    const pull = 1 - Math.exp(-elapsed / SPRING_DECAY) * Math.cos(2 * Math.PI * elapsed / SPRING_PERIOD)
+    return [source[0] + (target[0] - source[0]) * pull, source[1] + (target[1] - source[1]) * pull]
   }
 
   private now(context: Context, look: Look, moment: number, position: number): void {

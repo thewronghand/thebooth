@@ -89,6 +89,21 @@ describe('실시간 비주얼라이저', () => {
     expect(texts(frame(painter, 5.2))).toEqual(expect.arrayContaining(['D', 'D4', '293.7 Hz']))
   })
 
+  it('레이더 바늘은 새 음 자리를 살짝 지나쳤다가 스프링처럼 돌아와 멈춘다', () => {
+    const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
+    const source = painter.point(60)
+    const target = painter.point(64)
+    const reach = (moment: number) => {
+      const [x, y] = painter.needle(moment, 1)
+      return ((x - source[0]) * (target[0] - source[0]) + (y - source[1]) * (target[1] - source[1])) / ((target[0] - source[0]) ** 2 + (target[1] - source[1]) ** 2)
+    }
+    expect(reach(1.6)).toBeCloseTo(0, 9)
+    const swing = Array.from({ length: 15 }, (_, index) => reach(1.6 + index / FPS))
+    expect(Math.max(...swing)).toBeGreaterThan(1.05)
+    expect(Math.max(...swing)).toBeLessThan(1.25)
+    expect(painter.needle(2.1, 1)).toEqual(target)
+  })
+
   it('레이더는 바늘과 따로 스윕이 계속 돌고, 음이 바뀐 직후에는 그 자리에서 물결이 퍼진다', () => {
     const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
     expect(painter.sweepAngle(2.5)).not.toBeCloseTo(painter.sweepAngle(2), 3)
