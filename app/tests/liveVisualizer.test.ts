@@ -288,13 +288,26 @@ describe('실시간 비주얼라이저', () => {
           if (segment.appear > moment) return false
           return seen(deep.screen(camera, [segment.line[0], segment.line[1]])[1]) || seen(deep.screen(camera, [segment.line[2], segment.line[3]])[1])
         }).length
-        const drawn = frame(deep, moment).filter((call) => call[0] === 'lineTo' || call[0] === 'quadraticCurveTo').length
+        const calls = frame(deep, moment)
+        const main = calls.map((call) => call[0] === 'set' && call[1] === 'lineWidth' && call[2] === 2.4).lastIndexOf(true)
+        const drawn = calls.slice(main).filter((call) => call[0] === 'lineTo' || call[0] === 'quadraticCurveTo').length
         expect([moment, drawn]).toEqual([moment, expected])
         expect(expected).toBeGreaterThan(0)
       }
     })
 
-    it('카메라가 머리를 따라 내려가 머리는 늘 칸 안에 있다', () => {
+    it('최근에 그린 선에만 글로우가 깔리고 시간이 지나면 사라진다', () => {
+      const glows = (moment: number) => {
+        const calls = frame(painter, moment)
+        const main = calls.map((call) => call[0] === 'set' && call[1] === 'lineWidth' && call[2] === 2.4).lastIndexOf(true)
+        return calls.slice(0, main).filter((call) => call[0] === 'stroke').length
+      }
+      expect(glows(5)).toBeGreaterThan(0)
+      expect(glows(5)).toBeLessThan(2 * painter.pages[0].segments.filter((segment) => segment.appear <= 5).length)
+      expect(glows(12.3)).toBe(0)
+    })
+
+        it('카메라가 머리를 따라 내려가 머리는 늘 칸 안에 있다', () => {
       for (let moment = 1; moment < 11; moment += 1 / FPS) {
         const page = painter.page(moment)
         const head = page && painter.head(page, moment)

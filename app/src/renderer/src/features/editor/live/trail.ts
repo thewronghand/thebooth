@@ -19,6 +19,8 @@ const FRESH_ALPHA = 0x18
 const FADED_ALPHA = 0xC8
 const EDGE_FADE = 34
 const CAMERA_SECONDS = 0.7
+const GLOW_SECONDS = 1.6
+const GLOW_LAYERS = [[10, 0.12], [5, 0.3]] as const
 const LEAD_SECONDS = 1.5
 const TRAIL_SECONDS = 2
 const RECENT_MARKS = 4
@@ -256,33 +258,51 @@ export class Trail implements SlotPainter {
   }
 
   private lines(context: Context, look: Look, moment: number, page: Page, camera: number): void {
-    context.lineCap = 'round'
-    context.lineJoin = 'round'
-    context.lineWidth = LINE_WIDTH
     const firstRow = Math.min(page.rows.length - 1, Math.max(0, Math.floor((camera - ROW_Y - PITCH_SPAN) / ROW_GAP)))
     const first = bisectLeft(page.appears, page.rowStarts[firstRow])
     const last = bisectRight(page.appears, moment)
+    context.lineCap = 'round'
+    context.lineJoin = 'round'
+    for (const [width, strength] of GLOW_LAYERS) {
+      context.lineWidth = width
+      for (let index = first; index < last; index++) {
+        const segment = page.segments[index]
+        const fade = 1 - (moment - Math.min(moment, segment.appear + segment.duration)) / GLOW_SECONDS
+        if (fade <= 0) continue
+        const seen = this.trace(context, segment, moment, camera)
+        if (seen <= 0) continue
+        context.strokeStyle = color(look, GLOW, moment, undefined, strength * fade * fade * seen)
+        context.stroke()
+      }
+    }
+    context.lineWidth = LINE_WIDTH
     for (let index = first; index < last; index++) {
       const segment = page.segments[index]
-      const { line, bend, appear } = segment
-      const [x1, y1] = this.screen(camera, [line[0], line[1]])
-      const [, y2] = this.screen(camera, [line[2], line[3]])
-      const seen = Math.max(this.visibility(y1), this.visibility(y2))
+      const seen = this.trace(context, segment, moment, camera)
       if (seen <= 0) continue
-      const { tip, control } = along(line, bend, progress(segment, moment))
-      const [tx, ty] = this.screen(camera, tip)
-      const age = Math.min(1, Math.max(0, (moment - appear - FADE_AFTER) / FADE_SECONDS))
+      const age = Math.min(1, Math.max(0, (moment - segment.appear - FADE_AFTER) / FADE_SECONDS))
       const alpha = roundHalfEven(FRESH_ALPHA + (FADED_ALPHA - FRESH_ALPHA) * age)
-      context.beginPath()
-      context.moveTo(x1, y1)
-      if (bend === 0) context.lineTo(tx, ty)
-      else {
-        const [cx, cy] = this.screen(camera, control)
-        context.quadraticCurveTo(cx, cy, tx, ty)
-      }
       context.strokeStyle = color(look, faded(UPCOMING, alpha), moment, undefined, seen)
       context.stroke()
     }
+  }
+
+  private trace(context: Context, segment: Segment, moment: number, camera: number): number {
+    const { line, bend } = segment
+    const [x1, y1] = this.screen(camera, [line[0], line[1]])
+    const [, y2] = this.screen(camera, [line[2], line[3]])
+    const seen = Math.max(this.visibility(y1), this.visibility(y2))
+    if (seen <= 0) return 0
+    const { tip, control } = along(line, bend, progress(segment, moment))
+    const [tx, ty] = this.screen(camera, tip)
+    context.beginPath()
+    context.moveTo(x1, y1)
+    if (bend === 0) context.lineTo(tx, ty)
+    else {
+      const [cx, cy] = this.screen(camera, control)
+      context.quadraticCurveTo(cx, cy, tx, ty)
+    }
+    return seen
   }
 
   private marks(context: Context, look: Look, moment: number, page: Page, camera: number, order: number): void {
