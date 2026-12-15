@@ -1,12 +1,13 @@
 """줄이 뭉개진 정렬을 앞 줄부터 다시 돌려 이어 붙이는지 합성 값으로 검증한다."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 from thebooth import align, alignment_report, audio, lyrics, pipeline
-from thebooth.progress import JobCancelled, NullProgress
+from thebooth.progress import JobCancelled, NullProgress, Progress
 
 LINES = [f"가{i} 나{i}" for i in range(8)]
 Call = tuple[int, list[str]]
@@ -31,7 +32,10 @@ def collapse(rows: align.Alignment, first: int, last: int) -> align.Alignment:
 
 
 def run(
-    tmp_path: Path, results: list[align.Alignment | Exception]
+    tmp_path: Path,
+    results: list[align.Alignment | Exception],
+    reporter: Progress | None = None,
+    sound: np.ndarray | None = None,
 ) -> tuple[align.Alignment, alignment_report.AlignmentReport, list[Call]]:
     calls: list[Call] = []
 
@@ -47,11 +51,11 @@ def run(
     lines, units = lyrics.load(path)
     try:
         aligned, report = pipeline.align_lyrics(
-            np.full((2, 45 * audio.SAMPLE_RATE), 0.5, np.float32),
+            np.full((2, 45 * audio.SAMPLE_RATE), 0.5, np.float32) if sound is None else sound,
             lines,
             "ko",
             tmp_path,
-            NullProgress(),
+            reporter or NullProgress(),
             lambda: (aligner, "fake"),
             units=units,
             source="20260101-abcdef",
@@ -75,9 +79,11 @@ def test_restart_replaces_everything_after_last_good_line(tmp_path: Path) -> Non
         [pytest.approx(w.start) for w in row] for row in good(LINES)
     ]
     assert report.result == "success"
-    assert report.restarts == [{"line": 1, "start": start, "before": 3, "after": 0}]
+    assert report.restarts == [
+        {"line": 1, "start": start, "before": 3, "after": 0, "accepted": True}
+    ]
     assert report.log_path is not None
-    assert "다시 정렬: 2번째 줄(5.500초)부터, 뭉개진 줄 3개 → 0개" in Path(
+    assert "다시 정렬: 2번째 줄(5.500초)부터, 뭉개진 줄 3개 → 0개, 반영" in Path(
         report.log_path
     ).read_text(encoding="utf-8")
 
@@ -98,7 +104,8 @@ def test_restart_without_improvement_keeps_first_result(tmp_path: Path) -> None:
     worse = collapse(good(LINES[1:], 5.5), 1, 6)
     _, report, calls = run(tmp_path, [broken, worse])
     assert len(calls) == 2
-    assert report.result == "failure" and report.restarts == []
+    assert report.result == "failure"
+    assert [(r["after"], r["accepted"]) for r in report.restarts] == [(6, False)]
     assert report.failed_blocks == [3, 4, 5, 6, 7, 8]
 
 
@@ -106,6 +113,8 @@ def test_restart_error_keeps_first_result(tmp_path: Path) -> None:
     broken = collapse(good(LINES), 2, 7)
     _, report, calls = run(tmp_path, [broken, align.AlignmentResultInvalid(0, 7)])
     assert len(calls) == 2 and report.kind == "many"
+    assert report.restarts[0]["after"] is None and report.log_path is not None
+    assert "정렬하지 못함" in Path(report.log_path).read_text(encoding="utf-8")
 
 
 def test_restart_stops_at_limit(tmp_path: Path) -> None:
@@ -124,3 +133,72 @@ def test_good_result_and_collapsed_first_line_do_not_restart(tmp_path: Path) -> 
 def test_cancel_during_restart_propagates(tmp_path: Path) -> None:
     with pytest.raises(JobCancelled):
         run(tmp_path, [collapse(good(LINES), 2, 7), JobCancelled()])
+
+
+def test_cancel_is_checked_before_restart(tmp_path: Path) -> None:
+    class Cancelled(NullProgress):
+        def message(self, text: str) -> None:
+            raise AssertionError(text)
+
+        def check_cancelled(self) -> None:
+            raise JobCancelled()
+
+    with pytest.raises(JobCancelled):
+        run(tmp_path, [collapse(good(LINES), 2, 7)], Cancelled())
+
+
+def half(row: list[align.Word]) -> list[align.Word]:
+    return [row[0], replace(row[1], start=row[0].end, end=row[0].end)]
+
+
+def test_restart_that_lowers_the_verdict_is_rejected(tmp_path: Path) -> None:
+    # 완전히 뭉개진 3줄은 부분 성공이지만, 절반만 뭉개진 2줄은 짧은 단어가 많아 전체 실패다.
+    broken = collapse(good(LINES), 5, 7)
+    rest = good(LINES[4:], 21.0 - pipeline.RESTART_LEAD)
+    rest[1:3] = [half(rest[1]), half(rest[2])]
+    _, report, _ = run(tmp_path, [broken, rest])
+    assert report.result == "partial" and report.failed_blocks == [6, 7, 8]
+    assert [(r["after"], r["accepted"]) for r in report.restarts] == [(2, False)]
+
+
+def test_restart_skips_half_collapsed_first_line_and_stops_on_success(tmp_path: Path) -> None:
+    broken = collapse(good(LINES), 6, 7)
+    broken[0] = half(broken[0])
+    rest = good(LINES[5:], 26.0 - pipeline.RESTART_LEAD)
+    _, report, calls = run(tmp_path, [broken, rest])
+    assert [len(lines) for _, lines in calls] == [8, 3]
+    assert report.result == "success"
+
+
+def test_restart_does_not_overlap_the_previous_line(tmp_path: Path) -> None:
+    broken = collapse(good(LINES), 2, 7)
+    broken[0][1] = replace(broken[0][1], end=5.9)
+    _, report, _ = run(tmp_path, [broken, good(LINES[1:], 5.9)])
+    assert report.restarts[0]["start"] == 5.9
+
+
+def test_restart_with_wrong_line_count_keeps_first_result(tmp_path: Path) -> None:
+    broken = collapse(good(LINES), 5, 7)
+    _, report, _ = run(tmp_path, [broken, good(LINES[4:7], 20.5)])
+    assert report.failed_blocks == [6, 7, 8] and report.restarts[0]["after"] is None
+
+
+def test_restart_keeps_stretched_mark_of_earlier_lines(tmp_path: Path) -> None:
+    sound = np.full((2, 45 * audio.SAMPLE_RATE), 0.5, np.float32)
+    sound[:, 3 * audio.SAMPLE_RATE : 7 * audio.SAMPLE_RATE] = 0
+    broken = collapse(good(LINES), 5, 7)
+    broken[0][1] = replace(broken[0][1], end=6.9)
+    broken[1] = [replace(w, start=w.start + 1.5, end=w.end + 1.5) for w in broken[1]]
+    _, report, _ = run(
+        tmp_path, [broken, good(LINES[4:], 21.0 - pipeline.RESTART_LEAD)], sound=sound
+    )
+    assert report.result == "success" and report.restarts[0]["accepted"]
+    assert [s["block"] for s in report.suspects if s.get("reason") == "stretched"] == [1]
+
+
+def test_restart_stops_once_the_verdict_is_success(tmp_path: Path) -> None:
+    rest = good(LINES[1:], 6.0 - pipeline.RESTART_LEAD)
+    rest[5] = half(rest[5])
+    _, report, calls = run(tmp_path, [collapse(good(LINES), 2, 7), rest])
+    assert len(calls) == 2 and report.result == "success"
+    assert report.restarts[0]["after"] == 1

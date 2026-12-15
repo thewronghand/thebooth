@@ -56,9 +56,16 @@ def write(
             for suggestion in report.suggestions:
                 stream.write(suggestion + "\n")
             for restart in report.restarts:
+                after = restart["after"]
+                outcome = (
+                    "정렬하지 못함"
+                    if after is None
+                    else f"뭉개진 줄 {restart['before']}개 → {after}개, "
+                    + ("반영" if restart["accepted"] else "버림")
+                )
                 stream.write(
                     f"다시 정렬: {restart['line'] + 1}번째 줄({restart['start']:.3f}초)부터, "
-                    f"뭉개진 줄 {restart['before']}개 → {restart['after']}개\n"
+                    f"{outcome}\n"
                 )
             for group in report.groups:
                 stream.write(f"실패 블록: {group['blocks']}, 기준 시각: {group['after']:.3f}초\n")

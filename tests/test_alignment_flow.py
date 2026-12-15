@@ -395,7 +395,7 @@ def test_pipeline_logs_failures_without_lyric_or_warning_contents(tmp_path: Path
             and private not in record
             and private not in json.dumps(report.detail(), ensure_ascii=False)
         )
-    assert report.warning_counts["last"] == 1
+    assert report.warning_counts["last"] == 2  # 첫 정렬과 다시 정렬
 
 
 def test_library_partial_saved_and_timing_resolution(tmp_path: Path) -> None:
