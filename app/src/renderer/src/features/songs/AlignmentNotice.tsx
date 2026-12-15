@@ -1,26 +1,24 @@
+import { Button } from '@thewrong/ui'
 import { useState } from 'react'
-import { InfoTip } from '@/components/InfoTip'
+import type { AlignmentIssues } from '@/lib/api'
 import { bridge } from '@/lib/bridge'
-import { IconAction } from './IconAction'
+import { AlignmentHelp } from './AlignmentHelp'
 
 interface Props {
   label: string
-  detail: string | null
-  logPath: string | null
+  failure: AlignmentIssues | null
+  logPath?: string | null
 }
 
-export function AlignmentNotice({ label, detail, logPath }: Props) {
+export function AlignmentNotice({ label, failure, logPath = null }: Props) {
   const [error, setError] = useState<string | null>(null)
   async function show(path: string): Promise<void> {
     try { await bridge().showAlignmentLog(path); setError(null) }
     catch { setError('정렬 기록을 열 수 없습니다.') }
   }
-  return <div className="text-sm">
-    <div className="flex items-center gap-1.5">
-      <p>{label}</p>
-      {detail && <InfoTip label="정렬 실패 상세" description={detail} />}
-      {logPath && <IconAction label="정렬 기록 열기" icon="log" compact onClick={() => void show(logPath)} />}
-    </div>
+  return <div className="space-y-2 text-sm">
+    <div className="flex items-center gap-1"><p>{label}</p>{failure && <AlignmentHelp failure={failure} />}</div>
+    {logPath && <Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void show(logPath)}>정렬 기록 열기</Button>}
     {error && <p role="alert" className="text-rose-700">{error}</p>}
   </div>
 }

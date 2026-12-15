@@ -12,7 +12,7 @@ import { BoxOpacityInput } from '@/features/songs/BoxOpacityInput'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { CLEAN_LYRICS_DRAFT, LyricsEditor, lyricsUnsaved, sameLyricsDraft, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
 import { IconAction } from '@/features/songs/IconAction'
-import { alignmentFailureDetail, exportDisabledReason, hasNotes, lyricsStatus } from '@/features/songs/songLogic'
+import { exportDisabledReason, hasNotes, lyricsStatus } from '@/features/songs/songLogic'
 import { ApiError, errorMessage, type AlignmentIssues, type Api, type ScreenSettingsPatch, type Song, type TimingBlock, type TimingProblem, type Waveform } from '@/lib/api'
 import { formatTime, parseTime } from './timeFormat'
 import { characterRange, draftUpdates, resizeBlockExactly, sameSlotIssues, type Drafts } from './timelineLogic'
@@ -685,8 +685,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <Button size="small" variant="secondary" appearance="outlined" disabled={pending || (!(block.index in drafts) && !block.modified)} onClick={resetBlock}>이 블록 되돌리기</Button>
     <div className="flex flex-wrap gap-1"><Button size="small" variant="secondary" appearance="outlined" disabled={!blocks.some((row) => row.index === block.index - 1)} onClick={() => choose(block.index - 1)}>이전 블록</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!blocks.some((row) => row.index === block.index + 1)} onClick={() => choose(block.index + 1)}>다음 블록</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!nextAttention} onClick={() => { if (nextAttention) choose(nextAttention.index) }}>다음 맞춰야 할 줄</Button></div>
   </div> : <div className="flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-slate-500"><MousePointerClick size={32} aria-hidden="true" className="text-slate-300" /><p>블록을 선택하여 편집</p></div>
-  const failedAlignment = song.status.alignment !== 'ready' && song.last_alignment_result === 'failure' ? alignmentFailure : null
-  const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><AlignmentNotice label={lyricsStatus(song)} detail={failedAlignment ? alignmentFailureDetail(failedAlignment) : null} logPath={song.alignment_issues?.log_path ?? failedAlignment?.log_path ?? song.last_alignment_log ?? null} /><Button size="small" disabled={busy || sourceless} onClick={() => void openLyrics()}>가사 편집</Button>{needsAttention.length > 0 && <><h3 className="font-semibold">맞춰야 할 줄</h3><ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><Button type="button" appearance="link" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</Button></li>)}</ul></>}</div>
+  const failedAlignment = song.status.alignment !== 'ready' && song.last_alignment_result === 'failure' ? alignmentFailure ?? null : null
+  const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><AlignmentNotice label={lyricsStatus(song)} failure={failedAlignment} logPath={song.alignment_issues?.log_path ?? failedAlignment?.log_path ?? song.last_alignment_log ?? null} /><Button size="small" disabled={busy || sourceless} onClick={() => void openLyrics()}>가사 편집</Button>{needsAttention.length > 0 && <><h3 className="font-semibold">맞춰야 할 줄</h3><ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><Button type="button" appearance="link" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</Button></li>)}</ul></>}</div>
   const visualizerLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
   const visualizer = { square: hasNotes(song) ? screenDraft.squareView ?? 'off' : 'off', wide: hasNotes(song) ? screenDraft.wideView ?? 'off' : 'off' } as const
   const boxLock = sourceless || screenDraft.box || visualizerOn(visualizer) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'

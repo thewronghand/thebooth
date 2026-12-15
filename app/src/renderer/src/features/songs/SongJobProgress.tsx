@@ -5,8 +5,8 @@ import { Spinner } from '@/components/Spinner'
 import type { JobSnapshot, Variant } from '@/lib/api'
 import type { JobEventsState } from '@/lib/jobEvents'
 import { outputGroups, outputPathParts, progressMessage, revealLabel } from './songOutput'
+import { AlignmentHelp } from './AlignmentHelp'
 import { AlignmentNotice } from './AlignmentNotice'
-import { alignmentFailureDetail } from './songLogic'
 import { IconAction } from './IconAction'
 import { bridge } from '@/lib/bridge'
 import { useInterval } from '@/hooks/useInterval'
@@ -26,16 +26,18 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel, comp
   const [showError, setShowError] = useState<string | null>(null)
   const snapshot = state.snapshot ?? fallback
   const alignmentFailure = snapshot?.status === 'failed' && snapshot.detail?.kind === 'alignment' ? snapshot.detail : null
-  const [dismissed, setDismissed] = useState(() => alignmentFailure ? snapshot?.id ?? null : null)
-  if (!snapshot && !state.error) return <p className="text-sm text-slate-500">작업 상태를 확인하는 중…</p>
   const active = snapshot?.status === 'queued' || snapshot?.status === 'running'
+  const [watched, setWatched] = useState<string | null>(null)
+  if (active && snapshot && snapshot.id !== watched) setWatched(snapshot.id)
+  if (!snapshot && !state.error) return <p className="text-sm text-slate-500">작업 상태를 확인하는 중…</p>
   const groups = snapshot ? outputGroups(snapshot, variants) : []
   const folder = groups.length ? outputPathParts(groups[0].paths[0]).folder : ''
   const label = snapshot?.kind === 'export' ? '내보내기' : snapshot?.kind === 'proxy' ? '미리보기 영상' : '만들기'
   const warning = snapshot?.result && typeof snapshot.result === 'object' && 'warning' in snapshot.result && typeof snapshot.result.warning === 'string' ? snapshot.result.warning : null
-  if (compact && alignmentFailure) return snapshot?.id === dismissed ? null : <div className="flex items-center gap-1 text-xs">
+  if (compact && alignmentFailure) return snapshot?.id !== watched ? null : <div className="flex items-center gap-1 text-xs">
     <span role="alert" className="text-rose-700">가사 정렬 실패</span>
-    <IconAction label="닫기" icon="close" dense onClick={() => setDismissed(snapshot?.id ?? null)} />
+    <AlignmentHelp failure={alignmentFailure} />
+    <IconAction label="닫기" icon="close" dense onClick={() => setWatched(null)} />
   </div>
   if (compact) return <div className="flex flex-wrap items-center gap-2 text-xs" aria-label={`${label} 진행 상황`}>
     {active && <Spinner />}
@@ -62,7 +64,7 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel, comp
     {state.error && <p className="text-sm text-rose-700" role="alert">{state.error}</p>}
     {snapshot?.error && !alignmentFailure && <p className="text-sm text-rose-700" role="alert">{snapshot.error}</p>}
     {warning && <p className="text-sm text-amber-700" role="status">{warning}</p>}
-    {alignmentFailure && <AlignmentNotice label="가사 정렬 실패" detail={alignmentFailureDetail(alignmentFailure)} logPath={alignmentFailure.log_path} />}
+    {alignmentFailure && <AlignmentNotice label="가사 정렬 실패" failure={alignmentFailure} logPath={alignmentFailure.log_path} />}
     {groups.length > 0 && <><p className="text-sm font-medium">{snapshot?.status === 'done' ? '만들어진 파일' : '완성되어 남은 파일'}</p>{folder && <p className="break-all text-xs text-slate-500">저장 폴더: {folder}</p>}<ul className="space-y-2">{groups.map((group, index) => <li key={`${group.label}-${index}`} className="flex items-start gap-3 rounded-lg bg-white p-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{group.label}</p><ul className="mt-1 space-y-1">{group.paths.map((path) => <li key={path} className="break-all text-xs text-slate-600">{outputPathParts(path).name}</li>)}</ul></div><div className="shrink-0"><Button size="small" variant="secondary" appearance="outlined" onClick={() => void show(group.paths[0])}>{revealLabel(bridge().platform)}</Button></div></li>)}</ul></>}
     {showError && <p className="text-sm text-rose-700" role="alert">{showError}</p>}
   </section>

@@ -34,9 +34,8 @@ function lineRanges(numbers: number[]): string {
   return ranges.map(([start, end]) => start === end ? `${start}` : `${start}~${end}`).join(', ')
 }
 
-export function alignmentFailureDetail(issue: AlignmentIssues): string {
-  const lines = lineRanges([...issue.failed_blocks, ...issue.suspects.map((item) => item.block)])
-  return `${lines ? `어긋난 줄: ${lines}. ` : ''}가사 순서와 빠진 줄을 확인해 보세요.`
+export function misalignedLines(issue: AlignmentIssues): string {
+  return lineRanges([...issue.failed_blocks, ...(issue.short_blocks ?? [])])
 }
 
 export const MR_METHODS = {

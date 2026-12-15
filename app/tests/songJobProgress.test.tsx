@@ -6,6 +6,7 @@ import { snapshot } from './fixtures'
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { ProgressBar } from '@/components/ProgressBar'
+import { AlignmentHelp } from '@/features/songs/AlignmentHelp'
 import { IconAction } from '@/features/songs/IconAction'
 import type { JobSnapshot } from '@/lib/api'
 
@@ -72,8 +73,8 @@ it('머리 줄의 정렬 실패는 짧게 알리고 닫을 수 있으며, 다시
   const { harness, show, alert } = header(snapshot({ id: 'a', kind: 'make', status: 'running', progress: 0.9 })); await harness.flush()
   await show(alignmentFailed('a'))
   expect(alert()).toBe('가사 정렬 실패')
-  const close = findElement(harness.tree, (item) => item.type === IconAction)!
-  expect(close.props.label).toBe('닫기')
+  expect(findElement(harness.tree, (item) => item.type === AlignmentHelp)).toBeDefined()
+  const close = findElement(harness.tree, (item) => item.type === IconAction && item.props.label === '닫기')!
   ;(close.props.onClick as () => void)(); await harness.flush()
   expect(harness.tree).toBeNull()
   await show(snapshot({ id: 'b', kind: 'make', status: 'running', progress: 0.1 })); await show(alignmentFailed('b'))
@@ -81,7 +82,9 @@ it('머리 줄의 정렬 실패는 짧게 알리고 닫을 수 있으며, 다시
 })
 
 it('곡을 다시 열었을 때 남아 있는 지난 정렬 실패는 머리 줄에 띄우지 않는다', async () => {
-  const { harness } = header(alignmentFailed('old')); await harness.flush()
+  const { harness, show } = header(alignmentFailed('old')); await harness.flush()
+  expect(harness.tree).toBeNull()
+  await show(snapshot({ id: 'proxy', kind: 'proxy', status: 'running' })); await show(alignmentFailed('old'))
   expect(harness.tree).toBeNull()
 })
 
