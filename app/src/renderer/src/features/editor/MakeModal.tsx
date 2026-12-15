@@ -7,6 +7,7 @@ import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { FCPE_SIZE, MODEL_SUMMARIES, formatSize, modelOption } from '@/features/prepare/modelDisplay'
 import { useModelInstalls, type ModelPullBinding } from '@/features/prepare/useModelInstalls'
 import { CLEAN_LYRICS_DRAFT, LyricsEditor, lyricsUnsaved, sameLyricsDraft, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
+import type { OpenAlignmentHelp } from '@/features/songs/AlignmentHelp'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { initialSetup } from '@/features/songs/songSetup'
 import { errorMessage, type Api, type JobSnapshot, type Model, type Song } from '@/lib/api'
@@ -39,12 +40,13 @@ interface Props {
   onClose: () => void
   onPrepare: () => void
   onFinished: (attention: boolean) => void
+  onAlignmentHelp?: OpenAlignmentHelp
   playhead?: { position: number; duration: number }
   onBeforeTaste?: () => void
   registerLeaveGuard?: RegisterLeaveGuard
 }
 
-export function MakeModal({ api, song, models, modelsError, modelPull, visible, first, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onPrepare, onFinished, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
+export function MakeModal({ api, song, models, modelsError, modelPull, visible, first, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onPrepare, onFinished, onAlignmentHelp, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
   const [form, setForm] = useState(() => initialSetup(song))
   const [step, setStep] = useState<'settings' | 'lyrics' | 'progress'>(() => song.job?.kind === 'make' ? 'progress' : 'settings')
   const [lyricsMounted, setLyricsMounted] = useState(false)
@@ -200,7 +202,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
         </fieldset>}
         {step !== 'progress' && <div hidden={step !== 'settings'}><TastePanel ref={taste} api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} onBeforePlay={() => onBeforeTaste?.()} /></div>}
         {lyricsMounted && <div ref={placeEditor} hidden={step !== 'lyrics'}>{editorHost ? null : editor}</div>}
-        {step === 'progress' && <SongJobProgress state={job} fallback={snapshot} onCancel={onCancel} />}
+        {step === 'progress' && <SongJobProgress state={job} fallback={snapshot} onCancel={onCancel} onAlignmentHelp={onAlignmentHelp} />}
       </div>
     </Modal>
   </>

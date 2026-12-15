@@ -13,6 +13,7 @@ import { MakeModal } from '@/features/editor/MakeModal'
 import { RunningMakeGuard } from '@/features/editor/RunningMakeGuard'
 import { createLeaveGuards } from '@/features/editor/leaveGuards'
 import { EditorScreen } from '@/features/editor/EditorScreen'
+import { AlignmentHelpModal } from '@/features/songs/AlignmentHelp'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { snapshot } from './fixtures'
 import { Modal } from '@thewrong/ui'
@@ -235,4 +236,18 @@ it.each([
   shared.session = session(current, done); await update()
   expect(editor().props.focusLyricsToken).toBe(focus)
   expect(modal()).toBeUndefined()
+})
+
+it('정렬 실패 도움말이 열려 있으면 편집기에 알려 단축키를 막고, 닫으면 푼다', async () => {
+  const failure = { kind: 'alignment' as const, reason: 'short', message: '', suggestions: [], failed_blocks: [2], suspects: [], log_path: null }
+  const last = snapshot({ id: 'failed', kind: 'make', status: 'failed', detail: failure })
+  const current: Song = { ...song, job: null, has_lyrics: true, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: last, last_alignment_result: 'failure' }
+  shared.session = session(current, last); await mountContent(() => current)
+  const editor = () => findElement(content!.tree, (item) => item.type === EditorScreen)!
+  const help = () => findElement(content!.tree, (item) => item.type === AlignmentHelpModal)!
+  expect(editor().props.helpOpen).toBe(false)
+  ;(editor().props.onAlignmentHelp as (issue: typeof failure) => void)(failure); await content!.flush()
+  expect(editor().props.helpOpen).toBe(true); expect(help().props.failure).toBe(failure)
+  ;(help().props.onClose as () => void)(); await content!.flush()
+  expect(editor().props.helpOpen).toBe(false)
 })
