@@ -9,7 +9,7 @@ import tempfile
 import warnings
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -35,7 +35,7 @@ from thebooth.video_options import (
 )
 
 if TYPE_CHECKING:
-    from thebooth.align import Aligner, Alignment
+    from thebooth.align import Aligner, Alignment, Mono16
     from thebooth.alignment_report import AlignmentReport
     from thebooth.lyrics import LyricUnit
     from thebooth.melody import Note
@@ -49,6 +49,8 @@ GUIDE_LEVEL_MAX_DB = 6.0
 GUIDE_LEVEL_DEFAULT_DB = -6.0
 # 분리 처리(정규화·구간 나누기 등)처럼 결과가 달라지는 코드를 바꾸면 올린다 — 옛 캐시를 무효화
 SEPARATION_CACHE_VERSION = 1
+MAX_RESTARTS = 3
+RESTART_LEAD = 0.5  # 다시 정렬할 때 줄 시작보다 앞에 남기는 소리(초)
 
 # 테스트에서 실제 모델 대신 끼울 수 있도록 분리 함수를 주입 가능하게 둔다
 Separator = Callable[[audio.Audio], Stems]
@@ -225,6 +227,97 @@ def alignment_key(
     }
 
 
+def _run_aligner(
+    aligner: Aligner, mono: Mono16, lines: list[str], language: str, counts: dict[str, int]
+) -> Alignment:
+    """정렬기의 경고를 콘솔에 내보내지 않고 종류별 건수만 counts에 더한다."""
+    from thebooth import align
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            return aligner(mono, lines, language)
+        finally:
+            outer = align.warning_counts([str(w.message) for w in caught])
+            inner = getattr(aligner, "warning_counts", {})
+            for key in counts:
+                counts[key] += outer[key] + inner.get(key, 0)
+
+
+def _judge_alignment(
+    raw: Alignment, units: list[LyricUnit], mono: Mono16, *, cli: bool
+) -> tuple[Alignment, AlignmentReport]:
+    from thebooth import alignment_report
+
+    aligned, trims = alignment_report.trim_tails(raw, mono)
+    report = alignment_report.analyze(aligned, units, mono, cli=cli)
+    alignment_report.review_blocks(report, aligned, units, mono, trims)
+    return aligned, report
+
+
+def _restart_collapsed(
+    raw: Alignment,
+    aligned: Alignment,
+    report: AlignmentReport,
+    run: Callable[[Mono16, list[str]], Alignment],
+    judge: Callable[[Alignment], tuple[Alignment, AlignmentReport]],
+    mono: Mono16,
+    lines: list[str],
+    reporter: Progress,
+) -> tuple[Alignment, AlignmentReport]:
+    """줄이 뭉개지기 시작한 곳의 바로 앞 줄부터 끝까지 다시 정렬한다.
+
+    stable-ts는 앞에서부터 차례로 맞추므로 한 번 밀리면 뒤 줄도 믿을 수 없다. 같은 소리와 가사도
+    시작 위치를 옮기면 맞는 일이 많다. 판정이 나아졌거나, 판정이 같고 실패한 줄이나 뭉개진
+    줄이 줄었을 때만 받아들인다. 아니면 더 뒤의 뭉개진 곳에서 다시 시도한다.
+    """
+    from thebooth import alignment_report
+
+    grades = ("failure", "partial", "success")
+    restarts: list[dict[str, Any]] = []
+    while report.result != "success" and len(restarts) < MAX_RESTARTS:
+        collapsed = alignment_report.collapsed_lines(aligned)
+        broken = set(collapsed)
+        tried = restarts[-1]["line"] if restarts else -1
+        line = next((i - 1 for i in collapsed if i - 1 > tried and i - 1 not in broken), None)
+        if line is None:
+            break
+        before = max((word.end for row in aligned[:line] for word in row), default=0.0)
+        start = max(aligned[line][0].start - RESTART_LEAD, before)
+        restart: dict[str, Any] = {
+            "line": line,
+            "start": start,
+            "before": len(collapsed),
+            "after": None,
+        }
+        restarts.append(restart)
+        reporter.check_cancelled()
+        reporter.message(f"어긋난 가사 다시 정렬 중 ({line + 1}번째 줄부터)...")
+        try:
+            rest = run(mono[int(start * 16000) :], lines[line:])
+        except ValueError:
+            break
+        if len(rest) != len(lines) - line:
+            break
+        candidate = raw[:line] + [
+            [replace(word, start=word.start + start, end=word.end + start) for word in row]
+            for row in rest
+        ]
+        new_aligned, new_report = judge(candidate)
+        remaining = len(alignment_report.collapsed_lines(new_aligned))
+        gain = grades.index(new_report.result) - grades.index(report.result)
+        restart["after"] = remaining
+        fewer = (len(new_report.failed_lines), remaining) < (
+            len(report.failed_lines),
+            len(collapsed),
+        )
+        restart["accepted"] = gain > 0 or (gain == 0 and fewer)
+        if restart["accepted"]:
+            raw, aligned, report = candidate, new_aligned, new_report
+    report.restarts = restarts
+    return aligned, report
+
+
 @_release_after
 def align_lyrics(
     vocals: audio.Audio,
@@ -242,19 +335,14 @@ def align_lyrics(
 
     mono = align._mono16(vocals)
     loader = factory or (
-        lambda: align.aligner_for(
-            models_root, progress=reporter, checkpoint=checkpoint, mono16=mono
-        )
+        lambda: align.aligner_for(models_root, progress=reporter, checkpoint=checkpoint)
     )
     aligner, device = loader()
+    counts = align.warning_counts([])
     actual_count = 0
-    caught: list[warnings.WarningMessage] = []
     aligned: Alignment | None = None
     try:
-        with warnings.catch_warnings(record=True) as captured:
-            caught = captured
-            warnings.simplefilter("always")
-            aligned = aligner(vocals, lines, language)
+        aligned = _run_aligner(aligner, mono, lines, language, counts)
     except align.AlignmentResultInvalid as exc:
         actual_count = exc.actual
     if aligned is not None:
@@ -271,14 +359,22 @@ def align_lyrics(
         alignment_report._describe(report, cli=source == "cli")
         aligned = []
     else:
-        aligned, trims = alignment_report.trim_tails(aligned, mono)
-        report = alignment_report.analyze(aligned, units, mono, cli=source == "cli")
-        alignment_report.review_blocks(report, aligned, units, mono, trims)
-    counts = align.warning_counts([str(w.message) for w in caught])
-    inner_counts = getattr(aligner, "warning_counts", {})
-    if isinstance(inner_counts, dict):
-        for key in counts:
-            counts[key] += inner_counts.get(key, 0)
+
+        def judge(raw: Alignment) -> tuple[Alignment, AlignmentReport]:
+            return _judge_alignment(raw, units, mono, cli=source == "cli")
+
+        raw = aligned
+        aligned, report = judge(raw)
+        aligned, report = _restart_collapsed(
+            raw,
+            aligned,
+            report,
+            lambda sound, rest: _run_aligner(aligner, sound, rest, language, counts),
+            judge,
+            mono,
+            lines,
+            reporter,
+        )
     report.warning_counts = counts
     if report.result == "partial":
         aligned = alignment_report.place_failed(aligned, units, report, len(mono) / 16000)

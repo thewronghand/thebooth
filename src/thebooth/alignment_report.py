@@ -57,6 +57,7 @@ class AlignmentReport:
     kind: str = "success"
     message: str = "가사 정렬이 완료되었습니다."
     suggestions: list[str] = field(default_factory=list)
+    restarts: list[dict[str, Any]] = field(default_factory=list)
     log_path: str | None = None
 
     def detail(self) -> dict[str, Any]:
@@ -274,6 +275,15 @@ def _describe(report: AlignmentReport, *, cli: bool) -> None:
         report.message += (
             f" 임시 타이밍 공간이 부족한 줄: {', '.join(map(str, report.cramped_blocks))}번째 줄."
         )
+
+
+def collapsed_lines(alignment: Alignment) -> list[int]:
+    """단어의 절반 이상이 길이 0으로 뭉개진 줄의 인덱스."""
+    return [
+        index
+        for index, words in enumerate(alignment)
+        if sum(word.end <= word.start for word in words) * 2 >= len(words)
+    ]
 
 
 def analyze(
