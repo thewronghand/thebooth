@@ -37,6 +37,12 @@ def word(text: str, start: float, end: float) -> align.Word:
     return align.Word(text, start, end, 0.8)
 
 
+def last_two_collapsed(texts: list[str]) -> align.Alignment:
+    """네 줄 중 뒤 두 줄이 뭉개진 결과. 앞을 잘라 다시 불러도 똑같이 실패한다."""
+    times = [(0.1, 0.3), (0.4, 0.6), (2.0, 2.0), (2.0, 2.0)][-len(texts) :]
+    return [[word(text, *time)] for text, time in zip(texts, times, strict=True)]
+
+
 def test_measured_tail_failure_and_mixed_zero_words(tmp_path: Path) -> None:
     # 실제 실측의 형태: 12번째 줄 끝 87초, 13번째는 4단어 중 3개 길이 0,
     # 14~16번째는 전부 88.5초에 놓여 있다.
@@ -400,12 +406,7 @@ def test_library_partial_saved_and_timing_resolution(tmp_path: Path) -> None:
 
     def factory() -> tuple[align.Aligner, str]:
         def run(_v: audio.Audio, texts: list[str], _l: str) -> align.Alignment:
-            return [
-                [word(texts[0], 0.1, 0.3)],
-                [word(texts[1], 0.4, 0.6)],
-                [word(texts[2], 2, 2)],
-                [word(texts[3], 2, 2)],
-            ]
+            return last_two_collapsed(texts)
 
         return run, "fake"
 
@@ -756,12 +757,7 @@ def test_cli_partial_failure_has_message_and_log_path_without_private_data(
     def factory() -> tuple[align.Aligner, str]:
         def run(_v: audio.Audio, texts: list[str], _l: str) -> align.Alignment:
             warnings.warn("Failed to align the last secret-word", stacklevel=1)
-            return [
-                [word(texts[0], 0.1, 0.3)],
-                [word(texts[1], 0.4, 0.6)],
-                [word(texts[2], 2, 2)],
-                [word(texts[3], 2, 2)],
-            ]
+            return last_two_collapsed(texts)
 
         return run, "fake"
 
@@ -994,12 +990,7 @@ def test_partial_song_issues_and_events_hide_all_private_inputs(tmp_path: Path) 
     def factory() -> tuple[align.Aligner, str]:
         def run(_v: audio.Audio, texts: list[str], _l: str) -> align.Alignment:
             warnings.warn("Failed to align the last secret-word", stacklevel=1)
-            return [
-                [word(texts[0], 0.1, 0.3)],
-                [word(texts[1], 0.4, 0.6)],
-                [word(texts[2], 2, 2)],
-                [word(texts[3], 2, 2)],
-            ]
+            return last_two_collapsed(texts)
 
         return run, "fake"
 

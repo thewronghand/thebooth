@@ -33,7 +33,8 @@ class Word:
 
 
 Alignment = list[list[Word]]
-Aligner = Callable[[Audio, list[str], str], Alignment]
+Mono16 = npt.NDArray[np.float32]  # 16kHz 모노
+Aligner = Callable[[Mono16, list[str], str], Alignment]
 
 
 class AlignmentResultInvalid(ValueError):
@@ -77,7 +78,6 @@ def aligner_for(
     *,
     progress: Progress | None = None,
     checkpoint: Path | None = None,
-    mono16: npt.NDArray[np.float32] | None = None,
 ) -> tuple[Aligner, str]:
     reporter = progress if progress is not None else NullProgress()
     reporter.check_cancelled()
@@ -100,14 +100,14 @@ def aligner_for(
             f"`thebooth models pull {MODEL_ID}`로 다시 받으세요."
         ) from None
 
-    def run(vocals: Audio, lines: list[str], language: str) -> Alignment:
+    def run(mono16: Mono16, lines: list[str], language: str) -> Alignment:
         # 일부 stable-ts 경고는 단어를 포함할 수 있으므로 콘솔에 출력하지 않는다.
         reporter.check_cancelled()
         try:
             with warnings.catch_warnings(record=True) as caught, redirect_stdout(sys.stderr):
                 warnings.simplefilter("always")
                 result = model.align(
-                    mono16 if mono16 is not None else _mono16(vocals),
+                    mono16,
                     "\n".join(lines),
                     language=language,
                     original_split=True,

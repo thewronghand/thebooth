@@ -9,7 +9,7 @@ import tempfile
 import warnings
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -35,7 +35,7 @@ from thebooth.video_options import (
 )
 
 if TYPE_CHECKING:
-    from thebooth.align import Aligner, Alignment
+    from thebooth.align import Aligner, Alignment, Mono16
     from thebooth.alignment_report import AlignmentReport
     from thebooth.lyrics import LyricUnit
     from thebooth.melody import Note
@@ -49,6 +49,8 @@ GUIDE_LEVEL_MAX_DB = 6.0
 GUIDE_LEVEL_DEFAULT_DB = -6.0
 # 분리 처리(정규화·구간 나누기 등)처럼 결과가 달라지는 코드를 바꾸면 올린다 — 옛 캐시를 무효화
 SEPARATION_CACHE_VERSION = 1
+MAX_RESTARTS = 3
+RESTART_LEAD = 0.5  # 다시 정렬할 때 줄 시작보다 앞에 남기는 소리(초)
 
 # 테스트에서 실제 모델 대신 끼울 수 있도록 분리 함수를 주입 가능하게 둔다
 Separator = Callable[[audio.Audio], Stems]
@@ -225,6 +227,51 @@ def alignment_key(
     }
 
 
+def _restart_collapsed(
+    aligner: Aligner,
+    aligned: Alignment,
+    mono: Mono16,
+    lines: list[str],
+    language: str,
+    reporter: Progress,
+) -> tuple[Alignment, list[dict[str, float]]]:
+    """줄이 뭉개지기 시작한 곳의 바로 앞 줄부터 끝까지 다시 정렬한다.
+
+    stable-ts는 앞에서부터 차례로 맞추므로 한 번 밀리면 뒤 줄도 믿을 수 없다. 같은 소리와 가사도
+    시작 위치를 옮기면 맞는 일이 많다. 뭉개진 줄이 줄어든 결과만 받아들인다.
+    """
+    from thebooth import alignment_report
+
+    restarts: list[dict[str, float]] = []
+    while len(restarts) < MAX_RESTARTS:
+        collapsed = alignment_report.collapsed_lines(aligned)
+        if not collapsed or collapsed[0] == 0:
+            break
+        line = collapsed[0] - 1
+        before = max((word.end for row in aligned[:line] for word in row), default=0.0)
+        start = max(aligned[line][0].start - RESTART_LEAD, before)
+        reporter.check_cancelled()
+        reporter.message(f"어긋난 가사 다시 정렬 중 ({line + 1}번째 줄부터)...")
+        try:
+            rest = aligner(mono[int(start * 16000) :], lines[line:], language)
+        except ValueError:
+            break
+        if len(rest) != len(lines) - line:
+            break
+        candidate = aligned[:line] + [
+            [replace(word, start=word.start + start, end=word.end + start) for word in row]
+            for row in rest
+        ]
+        remaining = len(alignment_report.collapsed_lines(candidate))
+        if remaining >= len(collapsed):
+            break
+        aligned = candidate
+        restarts.append(
+            {"line": line, "start": start, "before": len(collapsed), "after": remaining}
+        )
+    return aligned, restarts
+
+
 @_release_after
 def align_lyrics(
     vocals: audio.Audio,
@@ -242,9 +289,7 @@ def align_lyrics(
 
     mono = align._mono16(vocals)
     loader = factory or (
-        lambda: align.aligner_for(
-            models_root, progress=reporter, checkpoint=checkpoint, mono16=mono
-        )
+        lambda: align.aligner_for(models_root, progress=reporter, checkpoint=checkpoint)
     )
     aligner, device = loader()
     actual_count = 0
@@ -254,7 +299,7 @@ def align_lyrics(
         with warnings.catch_warnings(record=True) as captured:
             caught = captured
             warnings.simplefilter("always")
-            aligned = aligner(vocals, lines, language)
+            aligned = aligner(mono, lines, language)
     except align.AlignmentResultInvalid as exc:
         actual_count = exc.actual
     if aligned is not None:
@@ -279,6 +324,13 @@ def align_lyrics(
     if isinstance(inner_counts, dict):
         for key in counts:
             counts[key] += inner_counts.get(key, 0)
+    if aligned and report.result != "success":
+        restarted, restarts = _restart_collapsed(aligner, aligned, mono, lines, language, reporter)
+        if restarts:
+            aligned, trims = alignment_report.trim_tails(restarted, mono)
+            report = alignment_report.analyze(aligned, units, mono, cli=source == "cli")
+            alignment_report.review_blocks(report, aligned, units, mono, trims)
+            report.restarts = restarts
     report.warning_counts = counts
     if report.result == "partial":
         aligned = alignment_report.place_failed(aligned, units, report, len(mono) / 16000)

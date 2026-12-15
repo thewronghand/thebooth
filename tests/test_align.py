@@ -58,16 +58,15 @@ def test_alignment_loads_explicit_path_and_uses_cpu(
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(align, "require_ready", lambda _root: checkpoint)
     run, device = align.aligner_for(tmp_path)
-    vocals = np.full((2, audio.SAMPLE_RATE), 1.5, dtype=np.float32)
-    aligned = run(vocals, ["そら"], "ja")
+    mono = np.full(16000, 0.5, dtype=np.float32)
+    aligned = run(mono, ["そら"], "ja")
     assert device == "cpu" and captured["path"] == str(checkpoint)
     assert captured["heads"] == b"v3-heads" and captured["moved_to"] == "cpu"
     assert aligned == [[align.Word("そら", 1, 1.5, 0.8)]]
     assert captured["text"] == "そら"
     assert captured["options"] == {"language": "ja", "original_split": True, "verbose": False}
     waveform = captured["waveform"]
-    assert isinstance(waveform, np.ndarray) and waveform.shape == (16000,)
-    assert np.abs(waveform).max() == pytest.approx(0.9, abs=1e-5)
+    assert waveform is mono
     assert "そら" not in capsys.readouterr().err
 
 
@@ -91,7 +90,7 @@ def test_alignment_result_line_count(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
     run, _ = align.aligner_for(tmp_path)
     with pytest.raises(ValueError, match="줄 수"):
-        run(np.zeros((2, audio.SAMPLE_RATE), dtype=np.float32), ["そら"], "ja")
+        run(np.zeros(16000, dtype=np.float32), ["そら"], "ja")
 
 
 def test_alignment_none_with_failure_warning_remains_failure(
@@ -117,7 +116,7 @@ def test_alignment_none_with_failure_warning_remains_failure(
     monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
     run, _ = align.aligner_for(tmp_path)
     with pytest.raises(ValueError, match="줄 수") as exc:
-        run(np.zeros((2, audio.SAMPLE_RATE), dtype=np.float32), ["そら"], "ja")
+        run(np.zeros(16000, dtype=np.float32), ["そら"], "ja")
     assert "secret-word" not in str(exc.value) and "secret-word" not in capsys.readouterr().err
 
 
@@ -125,6 +124,11 @@ def _tone(seconds: float) -> np.ndarray:
     t = np.arange(int(seconds * audio.SAMPLE_RATE)) / audio.SAMPLE_RATE
     wave = (0.5 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
     return np.stack((wave, wave))
+
+
+def test_mono16_lowers_loud_peak() -> None:
+    mono = align._mono16(np.full((2, audio.SAMPLE_RATE), 1.5, dtype=np.float32))
+    assert mono.shape == (16000,) and np.abs(mono).max() == pytest.approx(0.9, abs=1e-5)
 
 
 def _silence(seconds: float) -> np.ndarray:
@@ -221,9 +225,7 @@ def test_warning_with_result_is_counted_without_leaking_text(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
     run = _fake_model(monkeypatch, tmp_path, [("あ", 1, 2)], [kind + " secret", kind + " secret"])
-    assert run(np.zeros((2, 441), dtype=np.float32), ["あ"], "ja") == [
-        [align.Word("あ", 1, 2, 0.8)]
-    ]
+    assert run(np.zeros(160, dtype=np.float32), ["あ"], "ja") == [[align.Word("あ", 1, 2, 0.8)]]
     assert "secret" not in capsys.readouterr().err
     assert sum(getattr(run, "warning_counts").values()) == 2  # noqa: B009
 
@@ -311,7 +313,7 @@ def test_alignment_exception_includes_class_but_not_message(
     monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
     run, _ = align.aligner_for(tmp_path)
     with pytest.raises(ValueError, match="RuntimeError") as error:
-        run(np.zeros((2, 441), dtype=np.float32), ["そら"], "ja")
+        run(np.zeros(160, dtype=np.float32), ["そら"], "ja")
     assert "private invented text" not in str(error.value)
     assert "private invented text" not in "".join(traceback.format_exception(error.value))
     from thebooth import lyrics

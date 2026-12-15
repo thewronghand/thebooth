@@ -292,7 +292,7 @@ def test_extractors_do_not_check_cancel_after_compute(
     monkeypatch.setitem(sys.modules, "whisper", whisper)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     aligner, _ = align.aligner_for(tmp_path, progress=reporter, checkpoint=tmp_path / "fake.pt")
-    assert len(aligner(np.zeros((2, 441), dtype=np.float32), ["synthetic"], "en")) == 1
+    assert len(aligner(np.zeros(160, dtype=np.float32), ["synthetic"], "en")) == 1
     assert reporter.cancelled
 
 
