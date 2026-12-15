@@ -59,3 +59,33 @@ it('머리 줄 진행 표시도 취소를 아이콘 버튼으로 둔다', async 
   const { tree } = await render(snapshot({ kind: 'make', status: 'running', progress: 0.5 }), true)
   expect(findElement(tree, (item) => item.type === IconAction)?.props).toMatchObject({ label: '취소', icon: 'close' })
 })
+
+const alignmentFailed = (id: string) => snapshot({ id, kind: 'make', status: 'failed', error: '아주 긴 정렬 실패 설명', detail: { kind: 'alignment', reason: 'short', message: '아주 긴 정렬 실패 설명', suggestions: ['긴 제안'], failed_blocks: [2], suspects: [], log_path: null } })
+function header(first: JobSnapshot): { harness: HookHarness; show: (job: JobSnapshot) => Promise<void>; alert: () => ReactNode } {
+  let job = first
+  const harness = new HookHarness(() => SongJobProgress({ state: { snapshot: job, error: null, lastSequence: 0 }, fallback: null, onCancel: () => {}, compact: true }))
+  harnesses.push(harness)
+  return { harness, show: async (next) => { job = next; harness.rerender(); await harness.flush() }, alert: () => findElement(harness.tree, (item) => item.props.role === 'alert')?.props.children as ReactNode }
+}
+
+it('머리 줄의 정렬 실패는 짧게 알리고 닫을 수 있으며, 다시 실패하면 다시 알린다', async () => {
+  const { harness, show, alert } = header(snapshot({ id: 'a', kind: 'make', status: 'running', progress: 0.9 })); await harness.flush()
+  await show(alignmentFailed('a'))
+  expect(alert()).toBe('가사 정렬 실패')
+  const close = findElement(harness.tree, (item) => item.type === IconAction)!
+  expect(close.props.label).toBe('닫기')
+  ;(close.props.onClick as () => void)(); await harness.flush()
+  expect(harness.tree).toBeNull()
+  await show(snapshot({ id: 'b', kind: 'make', status: 'running', progress: 0.1 })); await show(alignmentFailed('b'))
+  expect(alert()).toBe('가사 정렬 실패')
+})
+
+it('곡을 다시 열었을 때 남아 있는 지난 정렬 실패는 머리 줄에 띄우지 않는다', async () => {
+  const { harness } = header(alignmentFailed('old')); await harness.flush()
+  expect(harness.tree).toBeNull()
+})
+
+it('정렬이 아닌 실패는 머리 줄에 오류를 그대로 보인다', async () => {
+  const { harness, alert } = header(snapshot({ id: 'c', kind: 'make', status: 'failed', error: '분리 실패' })); await harness.flush()
+  expect(alert()).toBe('분리 실패')
+})
