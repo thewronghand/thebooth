@@ -268,8 +268,8 @@ def _restart_collapsed(
     """줄이 뭉개지기 시작한 곳의 바로 앞 줄부터 끝까지 다시 정렬한다.
 
     stable-ts는 앞에서부터 차례로 맞추므로 한 번 밀리면 뒤 줄도 믿을 수 없다. 같은 소리와 가사도
-    시작 위치를 옮기면 맞는 일이 많다. 판정이 나아졌거나, 판정이 같고 뭉개진 줄이 줄었을 때만
-    받아들인다.
+    시작 위치를 옮기면 맞는 일이 많다. 판정이 나아졌거나, 판정이 같고 실패한 줄이나 뭉개진
+    줄이 줄었을 때만 받아들인다. 아니면 더 뒤의 뭉개진 곳에서 다시 시도한다.
     """
     from thebooth import alignment_report
 
@@ -278,8 +278,9 @@ def _restart_collapsed(
     while report.result != "success" and len(restarts) < MAX_RESTARTS:
         collapsed = alignment_report.collapsed_lines(aligned)
         broken = set(collapsed)
-        line = next((i - 1 for i in collapsed if i > 0 and i - 1 not in broken), None)
-        if line is None or (restarts and line <= restarts[-1]["line"]):
+        tried = restarts[-1]["line"] if restarts else -1
+        line = next((i - 1 for i in collapsed if i - 1 > tried and i - 1 not in broken), None)
+        if line is None:
             break
         before = max((word.end for row in aligned[:line] for word in row), default=0.0)
         start = max(aligned[line][0].start - RESTART_LEAD, before)
@@ -306,10 +307,13 @@ def _restart_collapsed(
         remaining = len(alignment_report.collapsed_lines(new_aligned))
         gain = grades.index(new_report.result) - grades.index(report.result)
         restart["after"] = remaining
-        restart["accepted"] = gain > 0 or (gain == 0 and remaining < len(collapsed))
-        if not restart["accepted"]:
-            break
-        raw, aligned, report = candidate, new_aligned, new_report
+        fewer = (len(new_report.failed_lines), remaining) < (
+            len(report.failed_lines),
+            len(collapsed),
+        )
+        restart["accepted"] = gain > 0 or (gain == 0 and fewer)
+        if restart["accepted"]:
+            raw, aligned, report = candidate, new_aligned, new_report
     report.restarts = restarts
     return aligned, report
 

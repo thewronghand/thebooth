@@ -202,3 +202,37 @@ def test_restart_stops_once_the_verdict_is_success(tmp_path: Path) -> None:
     _, report, calls = run(tmp_path, [collapse(good(LINES), 2, 7), rest])
     assert len(calls) == 2 and report.result == "success"
     assert report.restarts[0]["after"] == 1
+
+
+def test_restart_with_more_failed_lines_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 실패한 줄 1개와 절반 뭉개진 줄 2개가 실패한 줄 2개로 바뀌면 손으로 맞출 줄이 늘어난다.
+    monkeypatch.setitem(globals(), "LINES", [f"가{i} 나{i}" for i in range(12)])
+    broken = collapse(good(LINES), 11, 11)
+    broken[2], broken[4] = half(broken[2]), half(broken[4])
+    worse = collapse(good(LINES[1:], 5.5), 9, 10)
+    last = good(LINES[3:], 15.5)
+    sound = np.full((2, 65 * audio.SAMPLE_RATE), 0.5, np.float32)
+    _, report, _ = run(tmp_path, [broken, worse, last], sound=sound)
+    assert [(r["before"], r["after"], r["accepted"]) for r in report.restarts] == [
+        (3, 2, False),
+        (3, 1, True),
+    ]
+
+
+def test_rejected_restart_tries_a_later_start(tmp_path: Path) -> None:
+    broken = collapse(good(LINES), 6, 7)
+    broken[2] = half(broken[2])
+    same = [[replace(w, start=w.start - 5.5, end=w.end - 5.5) for w in row] for row in broken[1:]]
+    _, report, calls = run(tmp_path, [broken, same, good(LINES[5:], 25.5)])
+    assert [len(lines) for _, lines in calls] == [8, 7, 3]
+    assert report.result == "success"
+    assert [(r["line"], r["accepted"]) for r in report.restarts] == [(1, False), (5, True)]
+
+
+def test_restart_does_not_repeat_the_same_line(tmp_path: Path) -> None:
+    broken = collapse(good(LINES), 2, 7)
+    still = collapse(good(LINES[1:], 5.5), 1, 5)
+    _, report, calls = run(tmp_path, [broken, still])
+    assert len(calls) == 2 and [r["accepted"] for r in report.restarts] == [True]
