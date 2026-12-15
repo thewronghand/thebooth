@@ -119,6 +119,7 @@ export interface AlignmentIssues {
   message: string
   suggestions: string[]
   failed_blocks: number[]
+  short_blocks?: number[]
   suspects: {
     block: number
     reason?: 'silence' | 'unstable' | 'stretched' | 'quiet'

@@ -7,6 +7,7 @@ import { Spinner } from '@/components/Spinner'
 import { TruncatedText } from '@/components/TruncatedText'
 import { useConfirm } from '@/components/useConfirm'
 import { useConfirmToast } from '@/components/confirmToast'
+import type { OpenAlignmentHelp } from '@/features/songs/AlignmentHelp'
 import { AlignmentNotice } from '@/features/songs/AlignmentNotice'
 import { BoxOpacityInput } from '@/features/songs/BoxOpacityInput'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
@@ -50,6 +51,8 @@ interface Props {
   jobProgress: ReactNode
   jobError?: string | null
   alignmentFailure?: AlignmentIssues | null
+  helpOpen?: boolean
+  onAlignmentHelp?: OpenAlignmentHelp
   onBack: () => void
   onSaved: (song: Song) => void
   onChanged: () => void
@@ -207,7 +210,7 @@ function useNotifiedState<T>(initial: T | (() => T), notify: () => void): [T, (n
   return [value, set, now]
 }
 
-export function EditorScreen({ api, song, visible, busy, makeOpen = false, exportOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, onSaveProject, focusLyricsToken, registerTasteBridge, registerLeaveGuard, project, sourceEntry }: Props) {
+export function EditorScreen({ api, song, visible, busy, makeOpen = false, exportOpen = false, initialIndex, reloadKey, jobProgress, jobError, alignmentFailure, helpOpen = false, onAlignmentHelp, onBack, onSaved, onChanged, onMake, onStartProxy, onOpenMake, onOpenExport, onSaveProject, focusLyricsToken, registerTasteBridge, registerLeaveGuard, project, sourceEntry }: Props) {
   const registration = useRef<LeaveGuardRegistration | null>(null)
   const notifyUnsaved = useCallback(() => registration.current?.changed(), [])
   const [rows, setRows] = useState<TimingBlock[]>([])
@@ -265,7 +268,6 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [monitorFits, setMonitorFits] = useState(() => typeof window === 'undefined' || window.innerHeight >= 640)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [logError, setLogError] = useState<string | null>(null)
   const [timingLoad, setTimingLoad] = useState<{ key: string; api: Api; status: 'ready' | 'error' } | null>(null)
   const [waveLoad, setWaveLoad] = useState<{ key: string; api: Api; status: 'ready' | 'error' } | null>(null)
   const [layout, setLayout] = useState<PanelLayout>(() => readLayout(layoutStorage()))
@@ -615,7 +617,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     moveSeek: (time) => { mixer.scrubTo(time); setReveal((value) => value + 1) },
     endSeek: (time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }
   }
-  const modalOpen = lyricsOpen || keyOpen || makeOpen || exportOpen
+  const modalOpen = lyricsOpen || keyOpen || makeOpen || exportOpen || helpOpen
   const latest = useLatestRef({
     modalOpen,
     playback,
@@ -670,11 +672,6 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     signal.addEventListener('abort', () => window.removeEventListener('keydown', keydown))
   }, [keysEnabled, latest])
   usePlaybackKeys(keysEnabled, latest)
-  async function openLog(): Promise<void> {
-    if (!song.last_alignment_log) return
-    try { await bridge().showAlignmentLog(song.last_alignment_log); setLogError(null) }
-    catch { setLogError('정렬 기록을 열 수 없습니다.') }
-  }
   const needsAttention = blocks.filter((row) => row.issue && !row.resolved)
   const nextAttention = needsAttention.find((row) => row.index > (selected ?? -1)) ?? needsAttention[0]
   const timeLock = activeWaveform || waveStatus === 'error' ? null : '파형을 불러오는 동안 시각을 바꿀 수 없습니다.'
@@ -691,8 +688,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <Button size="small" variant="secondary" appearance="outlined" disabled={pending || (!(block.index in drafts) && !block.modified)} onClick={resetBlock}>이 블록 되돌리기</Button>
     <div className="flex flex-wrap gap-1"><Button size="small" variant="secondary" appearance="outlined" disabled={!blocks.some((row) => row.index === block.index - 1)} onClick={() => choose(block.index - 1)}>이전 블록</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!blocks.some((row) => row.index === block.index + 1)} onClick={() => choose(block.index + 1)}>다음 블록</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!nextAttention} onClick={() => { if (nextAttention) choose(nextAttention.index) }}>다음 맞춰야 할 줄</Button></div>
   </div> : <div className="flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-slate-500"><MousePointerClick size={32} aria-hidden="true" className="text-slate-300" /><p>블록을 선택하여 편집</p></div>
-  const lyricsIssue = song.alignment_issues ?? (song.status.alignment !== 'ready' ? alignmentFailure : null)
-  const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><p>{lyricsStatus(song)}</p><AlignmentNotice issue={lyricsIssue} />{song.last_alignment_log && !lyricsIssue?.log_path && <Button size="small" variant="secondary" appearance="outlined" onClick={() => void openLog()}>정렬 기록 열기</Button>}{logError && <p role="alert">{logError}</p>}<Button size="small" disabled={busy || sourceless} onClick={() => void openLyrics()}>가사 편집</Button>{needsAttention.length > 0 && <><h3 className="font-semibold">맞춰야 할 줄</h3><ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><Button type="button" appearance="link" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</Button></li>)}</ul></>}</div>
+  const failedAlignment = song.status.alignment !== 'ready' && song.last_alignment_result === 'failure' ? alignmentFailure ?? null : null
+  const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><AlignmentNotice label={lyricsStatus(song)} failure={failedAlignment} logPath={song.alignment_issues?.log_path ?? failedAlignment?.log_path ?? song.last_alignment_log ?? null} onHelp={onAlignmentHelp} /><Button size="small" disabled={busy || sourceless} onClick={() => void openLyrics()}>가사 편집</Button>{needsAttention.length > 0 && <><h3 className="font-semibold">맞춰야 할 줄</h3><ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><Button type="button" appearance="link" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</Button></li>)}</ul></>}</div>
   const visualizerLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
   const visualizer = { square: hasNotes(song) ? screenDraft.squareView ?? 'off' : 'off', wide: hasNotes(song) ? screenDraft.wideView ?? 'off' : 'off' } as const
   const boxLock = sourceless || screenDraft.box || visualizerOn(visualizer) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'

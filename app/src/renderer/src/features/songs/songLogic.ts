@@ -1,4 +1,4 @@
-import type { ExportDefaults, ExportSettings, Gender, Model, Song, SongSummary, Variant, VideoBackground } from '@/lib/api'
+import type { AlignmentIssues, ExportDefaults, ExportSettings, Gender, Model, Song, SongSummary, Variant, VideoBackground } from '@/lib/api'
 
 export function unresolvedAlignmentCount(song: SongSummary): number {
   const issues = song.alignment_issues
@@ -22,6 +22,20 @@ export function lyricsStatus(song: Song): string {
   if (song.status.alignment !== 'ready') return prefix + (song.last_alignment_result === 'failure' ? '정렬 실패' : '정렬 필요')
   const unresolved = unresolvedAlignmentCount(song)
   return prefix + (unresolved ? `${unresolved}줄 손으로 맞춰야 함` : '정렬 완료')
+}
+
+function lineRanges(numbers: number[]): string {
+  const ranges: [number, number][] = []
+  for (const number of [...new Set(numbers)].sort((a, b) => a - b)) {
+    const last = ranges.at(-1)
+    if (last && number === last[1] + 1) last[1] = number
+    else ranges.push([number, number])
+  }
+  return ranges.map(([start, end]) => start === end ? `${start}` : `${start}~${end}`).join(', ')
+}
+
+export function misalignedLines(issue: AlignmentIssues): string {
+  return lineRanges([...issue.failed_blocks, ...(issue.short_blocks ?? [])])
 }
 
 export const MR_METHODS = {

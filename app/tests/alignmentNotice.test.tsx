@@ -1,10 +1,56 @@
-import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, it } from 'vitest'
-import { AlignmentNotice } from '@/features/songs/AlignmentNotice'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { ReactNode } from 'react'
+import { findElement, HookHarness } from './hookHarness'
 
-it('공용 정렬 안내는 앱의 편집기 동선으로 표시한다', () => {
-  const html = renderToStaticMarkup(<AlignmentNotice issue={{ kind: 'alignment', reason: 'partial', message: '확인이 필요합니다.', suggestions: ['타이밍 단계에서 해당 줄의 위치를 직접 정하세요.', '보컬이 작거나 묻힌 구간이면 만들기 설정에서 분리 모델을 바꿔 다시 만들어 보세요.'], failed_blocks: [1], suspects: [], log_path: null }} />)
-  expect(html).toContain('편집기 타임라인에서 해당 줄을 끌어 위치를 정하세요.')
-  expect(html).toContain('[다시 만들기]에서 분리 모델을 바꿔 다시 만들어 보세요.')
-  expect(html).not.toContain('타이밍 단계에서')
+const shared = vi.hoisted(() => ({ showAlignmentLog: vi.fn<(path: string) => Promise<void>>() }))
+vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
+vi.mock('@/lib/bridge', () => ({ bridge: () => ({ showAlignmentLog: shared.showAlignmentLog }) }))
+import { AlignmentHelpButton, AlignmentHelpModal } from '@/features/songs/AlignmentHelp'
+import { AlignmentNotice } from '@/features/songs/AlignmentNotice'
+import { misalignedLines } from '@/features/songs/songLogic'
+
+const openLog = (tree: ReactNode) => findElement(tree, (item) => item.props.children === '정렬 기록 열기')
+let harness: HookHarness | undefined
+afterEach(() => { harness?.unmount(); harness = undefined; shared.showAlignmentLog.mockReset() })
+async function render(props: Parameters<typeof AlignmentNotice>[0]): Promise<ReactNode> {
+  harness = new HookHarness(() => AlignmentNotice(props)); await harness.flush()
+  return harness.tree
+}
+
+const failure = { kind: 'alignment' as const, reason: 'short', message: '긴 설명', suggestions: ['긴 제안'], failed_blocks: [12, 14, 15, 17], short_blocks: [11, 13, 20], suspects: [{ block: 30 }], log_path: null }
+
+it('실패하면 상태 한 줄 옆에 자세히 보기 버튼만 둔다', async () => {
+  const tree = await render({ label: '가사 정렬 실패', failure, logPath: '/logs/a.log', onHelp: () => {} })
+  expect(findElement(tree, (item) => item.type === 'p')?.props.children).toBe('가사 정렬 실패')
+  expect(findElement(tree, (item) => item.type === AlignmentHelpButton)?.props.failure).toBe(failure)
+  expect(openLog(tree)).toBeDefined()
+})
+
+it('실패도 기록도 없으면 상태 글만 남는다', async () => {
+  const tree = await render({ label: '가사 3줄 · 정렬 완료', failure: null })
+  expect(findElement(tree, (item) => item.type === AlignmentHelpButton)).toBeUndefined()
+  expect(openLog(tree)).toBeUndefined()
+})
+
+it('도움말 모달은 어긋난 줄을 보이고 닫을 수 있다', () => {
+  const onClose = vi.fn()
+  const modal = AlignmentHelpModal({ failure, visible: true, onClose })
+  expect(modal.props.isOpen).toBe(true)
+  expect(findElement(modal.props.children as ReactNode, (item) => item.type === 'p')?.props.children).toEqual(['어긋난 줄: ', '11~15, 17, 20'])
+  ;(modal.props.onClose as () => void)(); expect(onClose).toHaveBeenCalledOnce()
+  expect(AlignmentHelpModal({ failure: null, visible: true, onClose }).props.isOpen).toBe(false)
+})
+
+it('기록을 열지 못하면 알리고, 다시 열리면 알림을 지운다', async () => {
+  shared.showAlignmentLog.mockRejectedValueOnce(new Error()).mockResolvedValueOnce()
+  await render({ label: '가사 정렬 실패', failure: null, logPath: '/logs/a.log' })
+  const open = async () => { (findElement(harness!.tree, (item) => item.props.children === '정렬 기록 열기')!.props.onClick as () => void)(); await harness!.flush() }
+  const alert = () => findElement(harness!.tree, (item) => item.props.role === 'alert')
+  await open(); expect(shared.showAlignmentLog).toHaveBeenCalledWith('/logs/a.log'); expect(alert()?.props.children).toBe('정렬 기록을 열 수 없습니다.')
+  await open(); expect(alert()).toBeUndefined()
+})
+
+it('어긋난 줄은 못 맞춘 줄과 짧게 잡힌 줄만 합쳐 이어진 번호를 범위로 줄인다', () => {
+  expect(misalignedLines(failure)).toBe('11~15, 17, 20')
+  expect(misalignedLines({ ...failure, failed_blocks: [], short_blocks: undefined })).toBe('')
 })

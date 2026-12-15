@@ -1,9 +1,10 @@
 import { Button } from '@thewrong/ui'
 import { useCallback, useRef, useState } from 'react'
 import { ExportModal } from '@/features/songs/ExportModal'
+import { AlignmentHelpModal } from '@/features/songs/AlignmentHelp'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { useSongController } from '@/features/songs/useSongController'
-import type { Api, Song } from '@/lib/api'
+import type { AlignmentIssues, Api, Song } from '@/lib/api'
 import { isTerminal } from '@/lib/jobEvents'
 import { useModels } from '@/lib/modelsContext'
 import { EditorScreen, type TasteBridge } from './EditorScreen'
@@ -55,6 +56,7 @@ function EditorContent({ api, visible, onBack, onPrepare, onSaveProject, firstMa
   const [firstMakeModal, setFirstMakeModal] = useState(() => initial || (firstMakePending && activeMake))
   const [makeOpen, setMakeOpen] = useState(() => initial || activeMake)
   const [exportOpen, setExportOpen] = useState(false)
+  const [alignmentHelp, setAlignmentHelp] = useState<AlignmentIssues | null>(null)
   const alignmentFailure = song.last_job?.kind === 'make' && song.last_job.status === 'failed' && song.last_job.detail?.kind === 'alignment' ? song.last_job.detail : null
   const needsLyricsAttention = Boolean(song.alignment_issues?.failed_blocks?.some((number) => !song.alignment_issues?.resolved_blocks?.includes(number)) || alignmentFailure)
   const [focusLyrics, setFocusLyrics] = useState(() => firstMakePending && !activeMake && !initial && needsLyricsAttention ? 1 : 0)
@@ -83,8 +85,9 @@ function EditorContent({ api, visible, onBack, onPrepare, onSaveProject, firstMa
   }
   return <>
     <RunningMakeGuard job={runningMake} registerLeaveGuard={registerLeaveGuard} onCancel={(id) => void session.cancel(id)} />
-    <EditorScreen api={api} song={song} visible={visible} busy={busy} makeOpen={makeOpen} exportOpen={exportOpen} initialIndex={null} reloadKey={timingSnapshot ? `${timingSnapshot.id}:${timingSnapshot.status}` : null} jobProgress={session.jobId && session.jobKind ? <SongJobProgress state={session.job} fallback={session.snapshot} compact onCancel={() => void session.cancel()} /> : null} jobError={session.error} alignmentFailure={alignmentFailure} onBack={onBack} onSaved={session.setSong} onChanged={() => void session.refresh()} onMake={() => session.start('make')} onStartProxy={session.startProxy} onOpenMake={() => { const bridge = tasteBridge.current; setMakePlayhead(bridge ? { position: bridge.position, duration: bridge.duration } : undefined); setFirstMakeModal(false); setMakeOpen(true) }} registerTasteBridge={registerTasteBridge} onOpenExport={() => { const bridge = tasteBridge.current; setExportPlayhead(bridge ? { position: bridge.position, duration: bridge.duration } : undefined); setExportOpen(true) }} focusLyricsToken={focusLyrics} registerLeaveGuard={registerLeaveGuard} project={project} onSaveProject={onSaveProject} />
-    {makeOpen && <MakeModal api={api} song={song} models={models} modelsError={modelsError} modelPull={{ jobs: pullJobs, onJob: setPullJob, onForget: forgetPullJob, refresh: refreshModels }} visible={visible} first={initial || firstMakeModal} pending={session.pending} error={session.error} snapshot={session.snapshot} job={session.job} onSaved={session.setSong} onUpdate={(settings) => session.update({ make_settings: settings })} onMake={() => session.start('make')} onCancel={() => void session.cancel()} onClose={() => setMakeOpen(false)} onPrepare={onPrepare} onFinished={finished} playhead={makePlayhead} onBeforeTaste={() => tasteBridge.current?.pause()} registerLeaveGuard={registerLeaveGuard} />}
+    <EditorScreen api={api} song={song} visible={visible} busy={busy} makeOpen={makeOpen} exportOpen={exportOpen} initialIndex={null} reloadKey={timingSnapshot ? `${timingSnapshot.id}:${timingSnapshot.status}` : null} jobProgress={session.jobId && session.jobKind ? <SongJobProgress state={session.job} fallback={session.snapshot} compact onCancel={() => void session.cancel()} onAlignmentHelp={setAlignmentHelp} /> : null} jobError={session.error} alignmentFailure={alignmentFailure} helpOpen={alignmentHelp !== null} onAlignmentHelp={setAlignmentHelp} onBack={onBack} onSaved={session.setSong} onChanged={() => void session.refresh()} onMake={() => session.start('make')} onStartProxy={session.startProxy} onOpenMake={() => { const bridge = tasteBridge.current; setMakePlayhead(bridge ? { position: bridge.position, duration: bridge.duration } : undefined); setFirstMakeModal(false); setMakeOpen(true) }} registerTasteBridge={registerTasteBridge} onOpenExport={() => { const bridge = tasteBridge.current; setExportPlayhead(bridge ? { position: bridge.position, duration: bridge.duration } : undefined); setExportOpen(true) }} focusLyricsToken={focusLyrics} registerLeaveGuard={registerLeaveGuard} project={project} onSaveProject={onSaveProject} />
+    {makeOpen && <MakeModal api={api} song={song} models={models} modelsError={modelsError} modelPull={{ jobs: pullJobs, onJob: setPullJob, onForget: forgetPullJob, refresh: refreshModels }} visible={visible} first={initial || firstMakeModal} pending={session.pending} error={session.error} snapshot={session.snapshot} job={session.job} onSaved={session.setSong} onUpdate={(settings) => session.update({ make_settings: settings })} onMake={() => session.start('make')} onCancel={() => void session.cancel()} onClose={() => setMakeOpen(false)} onPrepare={onPrepare} onFinished={finished} onAlignmentHelp={setAlignmentHelp} playhead={makePlayhead} onBeforeTaste={() => tasteBridge.current?.pause()} registerLeaveGuard={registerLeaveGuard} />}
     {exportOpen && <ExportModal song={song} models={models} busy={session.pending || Boolean(song.job && song.job.kind !== 'proxy' && song.job.kind !== 'export')} visible={visible} error={session.error} job={session.job} snapshot={session.snapshot} variants={session.variants} onClose={() => setExportOpen(false)} onPrepare={onPrepare} onCancel={() => void session.cancel()} onExport={(form) => session.start('export', form)} api={api} playhead={exportPlayhead} onBeforePreview={() => tasteBridge.current?.pause()} />}
+    <AlignmentHelpModal failure={alignmentHelp} visible={visible} onClose={() => setAlignmentHelp(null)} />
   </>
 }
