@@ -114,6 +114,37 @@ public class SongStoreTest {
     }
 
     @Test
+    public void 곡_폴더를_한_번_읽지_못해도_곡을_지우지_않는다() throws Exception {
+        register(FIRST, "온전한 곡", zip(10));
+        File flaky = new File(songs.getPath()) {
+            private boolean failed;
+
+            @Override
+            public File[] listFiles() {
+                if (failed) return super.listFiles();
+                failed = true;
+                return null;
+            }
+        };
+
+        assertThrows(IOException.class, new SongStore(flaky, incoming, LIMIT)::clean);
+        assertEquals(List.of("온전한 곡"), titles());
+    }
+
+    @Test
+    public void 기록을_쓰지_못하면_새_파일만_지우고_이전_곡은_그대로_둔다() throws Exception {
+        register(FIRST, "이전 판", zip(10));
+        File blocked = new File(songs, FIRST + ".json.part");
+        Files.createDirectory(blocked.toPath());
+
+        assertThrows(IOException.class, () -> register(FIRST, "새 판", zip(30)));
+        blocked.delete();
+        assertEquals(List.of("이전 판"), titles());
+        assertArrayEquals(zip(10), Files.readAllBytes(new File(song("이전 판").getString("path")).toPath()));
+        assertEquals(2, names(songs).size());
+    }
+
+    @Test
     public void 크기가_상한을_넘는다고_하면_읽지_않고_거절한다() {
         InputStream unread = new InputStream() {
             @Override

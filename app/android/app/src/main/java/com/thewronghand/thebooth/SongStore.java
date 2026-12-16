@@ -79,11 +79,17 @@ final class SongStore {
         JSONObject saved = new JSONObject(song.toString()).put("file", kept.getName());
         Files.move(received.toPath(), kept.toPath());
         File draft = new File(songs, record.getName() + ".part");
-        try (FileOutputStream output = new FileOutputStream(draft)) {
-            output.write(saved.toString().getBytes(StandardCharsets.UTF_8));
-            output.getFD().sync();
+        try {
+            try (FileOutputStream output = new FileOutputStream(draft)) {
+                output.write(saved.toString().getBytes(StandardCharsets.UTF_8));
+                output.getFD().sync();
+            }
+            Files.move(draft.toPath(), record.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException | RuntimeException error) {
+            kept.delete();
+            draft.delete();
+            throw error;
         }
-        Files.move(draft.toPath(), record.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         if (previous != null) fileOf(previous).delete();
     }
 
@@ -98,20 +104,21 @@ final class SongStore {
         if (song != null) fileOf(song).delete();
     }
 
-    List<JSONObject> list() throws JSONException {
+    List<JSONObject> list() throws IOException, JSONException {
         List<JSONObject> found = new ArrayList<>();
-        for (File record : recordsIn(songs)) {
+        for (File record : recordsIn(filesIn(songs))) {
             JSONObject song = readable(record);
             if (song != null && fileOf(song).exists()) found.add(song.put("path", fileOf(song).getPath()));
         }
         return found;
     }
 
-    /** 기록을 읽다가 입출력 오류가 나면 무엇이 쓰이는지 알 수 없으므로 아무것도 지우지 않는다. */
+    /** 폴더나 기록을 읽다가 입출력 오류가 나면 무엇이 쓰이는지 알 수 없으므로 아무것도 지우지 않는다. */
     void clean() throws IOException {
         for (File file : filesIn(incoming)) file.delete();
+        File[] files = filesIn(songs);
         Set<String> used = new HashSet<>();
-        for (File record : recordsIn(songs)) {
+        for (File record : recordsIn(files)) {
             try {
                 used.add(fileOf(read(record)).getName());
                 used.add(record.getName());
@@ -119,7 +126,7 @@ final class SongStore {
                 // 깨진 기록은 남기지 않는다.
             }
         }
-        for (File file : filesIn(songs)) {
+        for (File file : files) {
             if (!used.contains(file.getName())) file.delete();
         }
     }
@@ -165,16 +172,18 @@ final class SongStore {
         return song;
     }
 
-    private static List<File> recordsIn(File folder) {
+    private static List<File> recordsIn(File[] files) {
         List<File> records = new ArrayList<>();
-        for (File file : filesIn(folder)) {
+        for (File file : files) {
             if (file.getName().endsWith(RECORD)) records.add(file);
         }
         return records;
     }
 
-    private static File[] filesIn(File folder) {
+    private static File[] filesIn(File folder) throws IOException {
         File[] files = folder.listFiles();
-        return files == null ? new File[0] : files;
+        if (files != null) return files;
+        if (folder.exists()) throw new IOException("폴더를 읽지 못했습니다: " + folder.getName());
+        return new File[0];
     }
 }
