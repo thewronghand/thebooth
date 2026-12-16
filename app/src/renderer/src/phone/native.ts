@@ -2,7 +2,7 @@ import { Capacitor, registerPlugin, SystemBars, type PluginListenerHandle } from
 
 export interface SongRecord { id: string; title: string; artist: string | null; duration: number }
 export interface StoredSong extends SongRecord { path: string }
-export interface ReceivedFile { name: string; token?: string; path?: string }
+export interface ReceivedFile { name: string; token?: string; path?: string; problem?: 'other' | 'large' }
 export interface SoundOutput { name: string }
 
 interface SongsPlugin {

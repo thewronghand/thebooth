@@ -5,6 +5,7 @@ import { bundledFonts } from './bundled'
 export interface Failure { name: string; reason: string }
 
 const COPY_FAILED = '폰에 복사하지 못했습니다. 저장 공간을 확인하고 다시 골라 주세요.'
+const REJECTED = { other: PRACTICE_FILE_MESSAGES.other, large: '파일이 너무 큽니다. 폰용 연습 파일이 맞는지 확인해 주세요.' }
 const SAVE_FAILED = '등록하지 못했습니다. 저장 공간을 확인하고 다시 골라 주세요.'
 
 function checkFonts(needed: readonly PracticeFont[], bundled: readonly PracticeFont[]): void {
@@ -18,7 +19,8 @@ export async function openPracticeFile(path: string): Promise<PracticeFile> {
   return file
 }
 
-async function register({ name, token, path }: ReceivedFile): Promise<Failure | null> {
+async function register({ name, token, path, problem }: ReceivedFile): Promise<Failure | null> {
+  if (problem) return { name, reason: REJECTED[problem] }
   if (!token || !path) return { name, reason: COPY_FAILED }
   try {
     const { projectId: id, title, artist, duration } = await openPracticeFile(path)

@@ -29,7 +29,11 @@ import java.util.concurrent.Executors;
 @CapacitorPlugin(name = "Songs")
 public class SongsPlugin extends Plugin {
 
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    // 소리 192kbps 두 개는 10분에 29MB이고, 나머지 995MB면 배경 영상(720p)이 평균 13Mbps여도 10분이 들어간다.
+    private static final long MAX_FILE_BYTES = 1024L * 1024 * 1024;
+    // 화면이 다시 만들어지면 플러그인도 새로 생긴다. 앞 플러그인의 저장과 새 플러그인의 정리가 겹치지 않게 함께 쓴다.
+    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
+
     private SongStore store;
 
     private interface Work {
@@ -38,8 +42,8 @@ public class SongsPlugin extends Plugin {
 
     @Override
     public void load() {
-        store = new SongStore(new File(getContext().getFilesDir(), "songs"), new File(getContext().getCacheDir(), "incoming"));
-        worker.execute(store::clean);
+        store = new SongStore(new File(getContext().getFilesDir(), "songs"), new File(getContext().getCacheDir(), "incoming"), MAX_FILE_BYTES);
+        worker.execute(this::clean);
     }
 
     @Override
@@ -49,11 +53,6 @@ public class SongsPlugin extends Plugin {
         if (!Intent.ACTION_VIEW.equals(intent.getAction()) || uri == null || reopened) return;
         notifyListeners("opening", new JSObject(), true);
         worker.execute(() -> notifyListeners("opened", receive(List.of(uri)), true));
-    }
-
-    @Override
-    protected void handleOnDestroy() {
-        worker.shutdown();
     }
 
     @PluginMethod
@@ -108,6 +107,14 @@ public class SongsPlugin extends Plugin {
         });
     }
 
+    private void clean() {
+        try {
+            store.clean();
+        } catch (IOException error) {
+            Logger.error("곡 폴더를 정리하지 못함", error);
+        }
+    }
+
     private void run(PluginCall call, Work work) {
         worker.execute(() -> {
             try {
@@ -124,6 +131,8 @@ public class SongsPlugin extends Plugin {
             JSObject file = new JSObject().put("name", nameOf(uri));
             try {
                 files.put(copy(uri, file));
+            } catch (SongStore.Rejected error) {
+                files.put(file.put("problem", error.problem));
             } catch (Exception error) {
                 Logger.error("연습 파일 복사 실패", error);
                 files.put(file);
@@ -136,19 +145,32 @@ public class SongsPlugin extends Plugin {
         if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) throw new FileNotFoundException("content 주소가 아닙니다.");
         try (InputStream source = getContext().getContentResolver().openInputStream(uri)) {
             if (source == null) throw new FileNotFoundException("파일을 열 수 없습니다.");
-            File copied = store.receive(source);
+            File copied = store.receive(source, sizeOf(uri));
             return file.put("token", copied.getName()).put("path", copied.getPath());
         }
     }
 
     private String nameOf(Uri uri) {
-        String[] columns = { OpenableColumns.DISPLAY_NAME };
-        try (Cursor cursor = getContext().getContentResolver().query(uri, columns, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) return cursor.getString(0);
-        } catch (RuntimeException error) {
-            Logger.error("파일 이름을 읽지 못함", error);
-        }
+        String name = describe(uri, OpenableColumns.DISPLAY_NAME);
         String last = uri.getLastPathSegment();
-        return last == null ? "" : last;
+        return name != null ? name : last == null ? "" : last;
+    }
+
+    private long sizeOf(Uri uri) {
+        String size = describe(uri, OpenableColumns.SIZE);
+        try {
+            return size == null ? 0 : Long.parseLong(size);
+        } catch (NumberFormatException error) {
+            return 0;
+        }
+    }
+
+    private String describe(Uri uri, String column) {
+        try (Cursor cursor = getContext().getContentResolver().query(uri, new String[] { column }, null, null, null)) {
+            return cursor != null && cursor.moveToFirst() ? cursor.getString(0) : null;
+        } catch (RuntimeException error) {
+            Logger.error("파일 정보를 읽지 못함", error);
+            return null;
+        }
     }
 }

@@ -35,6 +35,9 @@ if (!android.signingConfigs.debug.storeFile.exists()) {
 dependencies {
     implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"
     implementation project(':capacitor-android')
+    testImplementation 'junit:junit:4.13.2'
+    // 로컬 시험용 android.jar의 org.json은 빈 껍데기다.
+    testImplementation 'org.json:json:20250517'
 }
 
 apply from: 'capacitor.build.gradle'

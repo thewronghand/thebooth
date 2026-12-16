@@ -23,15 +23,17 @@ beforeEach(() => {
 describe('폰에 곡 등록', () => {
   it('검사를 통과한 파일만 저장하고, 실패한 파일은 이유를 알리고 지우며 나머지는 계속한다', async () => {
     const progress: number[] = []
-    const failures = await registerAll([received('덜 받은 곡'), { name: '복사 실패' }, received('메모'), received('좋은 곡')], (done) => progress.push(done))
+    const failures = await registerAll([received('덜 받은 곡'), { name: '복사 실패' }, { name: '그림', problem: 'other' }, { name: '영화', problem: 'large' }, received('메모'), received('좋은 곡')], (done) => progress.push(done))
     expect(failures).toEqual([
       { name: '덜 받은 곡', reason: PRACTICE_FILE_MESSAGES.incomplete },
       { name: '복사 실패', reason: expect.stringContaining('저장 공간') },
+      { name: '그림', reason: PRACTICE_FILE_MESSAGES.other },
+      { name: '영화', reason: expect.stringContaining('너무 큽니다') },
       { name: '메모', reason: PRACTICE_FILE_MESSAGES.other }
     ])
     expect(songs.discard.mock.calls).toEqual([[{ token: '덜 받은 곡-토큰' }], [{ token: '메모-토큰' }]])
     expect(songs.save.mock.calls).toEqual([[{ token: '좋은 곡-토큰', song: { id: '0123456789abcdef'.repeat(2), title: '종이배 놀이', artist: 'Sample Band', duration: 10 } }]])
-    expect(progress).toEqual([0, 1, 2, 3])
+    expect(progress).toEqual([0, 1, 2, 3, 4, 5])
   })
 
   it('앱에 없는 글꼴이 필요한 파일은 앱 업데이트를 안내한다', async () => {

@@ -312,6 +312,7 @@ Android Studio와 SDK Platform 36이 있는 컴퓨터에서 만든다.
 ```sh
 cd app
 pnpm dist:android        # app/dist/phone/thebooth-<버전>-android.apk
+pnpm test:android        # 곡 보관 코드(Java) 시험. 폰이나 에뮬레이터가 없어도 된다
 ```
 
 글꼴은 `src/thebooth/phone_fonts.json`에 적힌 곳에서 받아 sha256을 확인한 뒤 앱에 넣는다.
