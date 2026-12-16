@@ -297,6 +297,14 @@ def test_a_missing_preview_video_is_made_while_saving(tmp_path: Path) -> None:
             save(lib, lib.read(song.id), settings, progress=cancelled)
         assert list(out(tmp_path).iterdir()) == [] and not preview.exists()
 
+        def disk_error(*_args: Any) -> None:
+            raise PermissionError(13, "Permission denied", str(preview))
+
+        patch.setattr(preview_video, "create", disk_error)
+        with pytest.raises(library.ExportWorkFailed) as failed:
+            save(lib, lib.read(song.id), settings)
+        assert str(tmp_path) not in str(failed.value)
+
         patch.setattr(preview_video, "create", create)
         progress = Recorder()
         result = save(lib, lib.read(song.id), settings, progress=progress)

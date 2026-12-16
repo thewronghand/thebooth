@@ -2767,7 +2767,8 @@ class Library:
             spans[step] = SpanProgress(reporter, start, weight)
             start += weight
         if "proxy" in spans:
-            preview_video.create(self, song, spans["proxy"])
+            with _export_work_errors():
+                preview_video.create(self, song, spans["proxy"])
         background = practice_file.Background("solid")
         if prepared.background == "source":
             background = practice_file.Background("video", folder / "preview" / "video.mp4")
