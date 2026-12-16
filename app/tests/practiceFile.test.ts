@@ -179,13 +179,23 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
 })
 
 describe('디코더가 돌려준 소리의 시작', () => {
-  const audio = { frames: 352937, priming: 1024 }
+  const audio = { sampleRate: 44100, frames: 352937, priming: 1024 }
   it.each([
     { name: '편집 목록을 읽은 결과', decoded: 352937, start: 0 },
     { name: '뒤 채움만 남은 결과', decoded: 352937 + 1023, start: 0 },
     { name: '앞 채움까지 남은 결과', decoded: 352937 + 1024, start: 1024 },
     { name: '앞뒤 채움이 모두 남은 결과', decoded: 354304, start: 1024 }
   ])('$name($decoded)은 $start부터 쓴다', ({ decoded, start }) => {
-    expect(decodedStart(decoded, audio)).toBe(start)
+    expect(decodedStart({ length: decoded, sampleRate: 44100 }, audio)).toBe(start)
+  })
+  it.each([
+    { name: '편집 목록을 읽은 결과', decoded: 352937, start: 0 },
+    { name: '앞 채움까지 남은 결과', decoded: 352937 + 1024, start: 1115 },
+    { name: '앞뒤 채움이 모두 남은 결과', decoded: 354304, start: 1115 }
+  ])('48kHz로 바뀐 길이에서도 시작을 맞힌다: $name', ({ decoded, start }) => {
+    for (const round of [Math.floor, Math.ceil]) expect(decodedStart({ length: round(decoded * 48000 / 44100), sampleRate: 48000 }, audio)).toBe(start)
+  })
+  it('낮은 샘플레이트에서도 앞 채움을 찾는다', () => {
+    expect(decodedStart({ length: Math.floor((352937 + 1024) / 2), sampleRate: 22050 }, audio)).toBe(512)
   })
 })

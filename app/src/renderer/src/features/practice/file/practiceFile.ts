@@ -246,7 +246,9 @@ export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
   }
 }
 
-export function decodedStart(decodedFrames: number, { frames, priming }: Pick<PracticeAudio, 'frames' | 'priming'>): number {
+export function decodedStart(decoded: Pick<AudioBuffer, 'length' | 'sampleRate'>, { sampleRate, frames, priming }: Pick<PracticeAudio, 'sampleRate' | 'frames' | 'priming'>): number {
+  // 외부 제약: decodeAudioData는 파일이 아니라 AudioContext의 샘플레이트로 바꾼 소리를 돌려준다.
+  const ratio = decoded.sampleRate / sampleRate
   // 외부 제약: m4a 편집 목록을 읽지 않는 디코더는 AAC 인코더가 앞에 붙인 샘플까지 돌려주므로 결과가 원래 길이보다 그만큼 길다.
-  return decodedFrames >= frames + priming ? priming : 0
+  return decoded.length >= Math.floor((frames + priming) * ratio) ? Math.round(priming * ratio) : 0
 }
