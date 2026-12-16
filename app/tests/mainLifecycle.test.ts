@@ -35,6 +35,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const addRecentDocument = vi.fn()
   const permissionRequest = vi.fn()
   const permissionCheck = vi.fn()
+  const askForMediaAccess = vi.fn(async () => true)
   let runtimeState: RuntimeState = { status: 'ready', variant: 'default' }
   let finishReady: () => void = () => {}
   const ready = options.quitBeforeReady ? new Promise<void>((resolve) => { finishReady = resolve }) : Promise.resolve()
@@ -111,7 +112,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     session: { defaultSession: { setPermissionRequestHandler: permissionRequest, setPermissionCheckHandler: permissionCheck } },
-    dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, shell: { trashItem, openExternal },
+    dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, systemPreferences: { askForMediaAccess }, shell: { trashItem, openExternal },
     screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) }
   }))
   class FakeUpdater {
@@ -145,7 +146,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
+  return { askForMediaAccess, permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
 }
 
 afterEach(async () => {
@@ -164,14 +165,27 @@ describe('권한 요청', () => {
   it('앱 화면의 전체 화면만 허용하고 나머지 권한과 다른 출처는 거부한다', async () => {
     const { permissionRequest, permissionCheck } = await createHarness()
     const request = permissionRequest.mock.calls[0]?.[0] as (contents: unknown, permission: string, callback: (allowed: boolean) => void, details: { requestingUrl: string }) => void
-    const check = permissionCheck.mock.calls[0]?.[0] as (contents: unknown, permission: string, origin: string) => boolean
+    const check = permissionCheck.mock.calls[0]?.[0] as (contents: unknown, permission: string, origin: string, details: { mediaType?: string }) => boolean
     const answer = (permission: string, requestingUrl: string) => { let allowed: boolean | undefined; request({}, permission, (value) => { allowed = value }, { requestingUrl }); return allowed }
     expect(answer('fullscreen', 'app://thebooth/index.html')).toBe(true)
     expect(answer('fullscreen', 'https://example.com/')).toBe(false)
     expect(answer('media', 'app://thebooth/index.html')).toBe(false)
-    expect(check({}, 'fullscreen', 'app://thebooth')).toBe(true)
-    expect(check({}, 'automatic-fullscreen', 'app://thebooth')).toBe(false)
-    expect(check({}, 'fullscreen', 'https://example.com')).toBe(false)
+    expect(check({}, 'fullscreen', 'app://thebooth', {})).toBe(true)
+    expect(check({}, 'automatic-fullscreen', 'app://thebooth', {})).toBe(false)
+    expect(check({}, 'fullscreen', 'https://example.com', {})).toBe(false)
+  })
+
+  it('마이크만 허용하고, macOS에서는 시스템 허용 결과를 따른다', async () => {
+    const { askForMediaAccess, permissionRequest, permissionCheck } = await createHarness()
+    const request = permissionRequest.mock.calls[0]?.[0] as (contents: unknown, permission: string, callback: (allowed: boolean) => void, details: object) => void
+    const check = permissionCheck.mock.calls[0]?.[0] as (contents: unknown, permission: string, origin: string, details: { mediaType?: string }) => boolean
+    const answer = (mediaTypes: string[]) => new Promise<boolean>((resolve) => request({}, 'media', resolve, { requestingUrl: 'app://thebooth/index.html', mediaTypes }))
+    expect(await answer(['video'])).toBe(false); expect(await answer(['audio', 'video'])).toBe(false)
+    expect(askForMediaAccess).not.toHaveBeenCalled()
+    expect(await answer(['audio'])).toBe(true)
+    askForMediaAccess.mockResolvedValue(false)
+    expect(await answer(['audio'])).toBe(process.platform !== 'darwin')
+    expect(check({}, 'media', 'app://thebooth', { mediaType: 'audio' })).toBe(true); expect(check({}, 'media', 'app://thebooth', { mediaType: 'video' })).toBe(false)
   })
 })
 

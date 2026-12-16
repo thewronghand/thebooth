@@ -1,0 +1,143 @@
+import type { PitchFrame } from '@/features/practice/scoring/pitch'
+import { findRoundTrip, LONGEST_DELAY_SECONDS, TEST_TONE_SECONDS, testTone } from '@/features/practice/scoring/roundTrip'
+import { timeout } from '@/lib/scheduler'
+import { MIC_PROCESSOR, type MicCommand, type MicMessage } from './messages'
+import micWorkletUrl from './micWorklet?worker&url'
+
+export const DEFAULT_MIC = 'default'
+// 외부 제약: Chromium은 시스템 기본 장치를 실제 장치와 같은 groupId를 가진 'default'·'communications' 별칭으로도 내놓는다.
+const ALIASES = [DEFAULT_MIC, 'communications']
+const FALLBACK_LATENCY = 0.02
+const TONE_LEVEL = 0.5
+const TONE_COUNT = 5
+const TONE_SPACING = LONGEST_DELAY_SECONDS + 0.1
+const TONE_LEAD = 0.2
+
+export interface MicDevice { id: string; label: string }
+export interface MicHandlers { onFrame: (frame: PitchFrame) => void; onLost: () => void }
+
+export const MIC_LOST = '마이크 연결이 끊겼습니다. 다시 연결한 뒤 마이크를 켜 주세요.'
+const LOST_ERROR = 'MicLostError'
+const FAILURES: Record<string, string> = {
+  [LOST_ERROR]: MIC_LOST,
+  NotAllowedError: '마이크 사용이 허용되지 않았습니다. 컴퓨터의 개인정보 보호 설정에서 thebooth의 마이크를 허용해 주세요.',
+  NotFoundError: '연결된 마이크가 없습니다.',
+  OverconstrainedError: '고른 마이크가 연결되어 있지 않습니다. 마이크 설정에서 다른 장치를 골라 주세요.',
+  NotReadableError: '마이크를 열지 못했습니다. 다른 앱이 쓰고 있는지 확인해 주세요.'
+}
+
+export function micFailure(reason: unknown): string {
+  return FAILURES[reason instanceof Error || reason instanceof DOMException ? reason.name : ''] ?? '마이크를 켜지 못했습니다.'
+}
+
+async function audioInputs(): Promise<MediaDeviceInfo[]> {
+  return (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === 'audioinput')
+}
+
+export async function listMics(): Promise<MicDevice[]> {
+  const inputs = (await audioInputs()).filter((device) => !ALIASES.includes(device.deviceId) && device.deviceId !== '')
+  return [{ id: DEFAULT_MIC, label: '시스템 기본 마이크' }, ...inputs.map((device, index) => ({ id: device.deviceId, label: device.label || `마이크 ${index + 1}` }))]
+}
+
+async function physicalId(track: MediaStreamTrack): Promise<string> {
+  const { deviceId = DEFAULT_MIC, groupId } = track.getSettings()
+  if (!ALIASES.includes(deviceId)) return deviceId
+  return (await audioInputs()).find((device) => device.groupId === groupId && !ALIASES.includes(device.deviceId))?.deviceId ?? deviceId
+}
+
+function stopTracks(stream: MediaStream): void {
+  for (const track of stream.getTracks()) track.stop()
+}
+
+export class MicInput {
+  private samples: Extract<MicMessage, { kind: 'samples' }>[] = []
+  private readonly closing = new AbortController()
+
+  static async open(context: AudioContext, device: string, handlers: MicHandlers, signal: AbortSignal): Promise<MicInput> {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { ...(device === DEFAULT_MIC ? {} : { deviceId: { exact: device } }), channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    })
+    try {
+      signal.throwIfAborted()
+      const [track] = stream.getAudioTracks()
+      const id = await physicalId(track)
+      await context.audioWorklet.addModule(micWorkletUrl)
+      await context.resume()
+      signal.throwIfAborted()
+      if (track.readyState === 'ended') throw new DOMException('', 'NotFoundError')
+      return new MicInput(context, stream, track, id, handlers)
+    } catch (reason) {
+      stopTracks(stream)
+      throw reason
+    }
+  }
+
+  readonly latency: number
+  private readonly source: MediaStreamAudioSourceNode
+  private readonly node: AudioWorkletNode
+
+  private constructor(private readonly context: AudioContext, private readonly stream: MediaStream, track: MediaStreamTrack, readonly deviceId: string, handlers: MicHandlers) {
+    this.source = new MediaStreamAudioSourceNode(context, { mediaStream: stream })
+    this.node = new AudioWorkletNode(context, MIC_PROCESSOR, { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' })
+    this.node.port.onmessage = ({ data }: MessageEvent<MicMessage>) => {
+      if (this.stopped) return
+      if (data.kind === 'pitch') handlers.onFrame(data.frame)
+      else this.samples.push(data)
+    }
+    track.addEventListener('ended', () => { if (this.stopped) return; this.stop(); handlers.onLost() })
+    this.latency = (track.getSettings() as MediaTrackSettings & { latency?: number }).latency ?? FALLBACK_LATENCY
+    this.source.connect(this.node)
+  }
+  private get stopped(): boolean { return this.closing.signal.aborted }
+
+  stop(): void {
+    if (this.stopped) return
+    this.closing.abort()
+    this.samples = []
+    this.command('stop')
+    this.source.disconnect()
+    stopTracks(this.stream)
+  }
+
+  async measureRoundTrip(signal: AbortSignal): Promise<number | null> {
+    if (this.stopped) throw new DOMException('', LOST_ERROR)
+    const { context } = this
+    const { sampleRate } = context
+    const tone = testTone(sampleRate)
+    const buffer = new AudioBuffer({ length: tone.length, numberOfChannels: 1, sampleRate })
+    buffer.copyToChannel(tone, 0)
+    const level = new GainNode(context, { gain: TONE_LEVEL })
+    level.connect(context.destination)
+    this.samples = []
+    this.command('record')
+    const first = Math.round((context.currentTime + TONE_LEAD) * sampleRate)
+    const starts = Array.from({ length: TONE_COUNT }, (_, index) => first + Math.round(index * TONE_SPACING * sampleRate))
+    const sources = starts.map((start) => {
+      const source = new AudioBufferSourceNode(context, { buffer })
+      source.connect(level)
+      source.start(start / sampleRate)
+      return source
+    })
+    try {
+      await new Promise<void>((resolve) => {
+        const ended = AbortSignal.any([signal, this.closing.signal])
+        ended.addEventListener('abort', () => resolve(), { once: true })
+        timeout(resolve, (TONE_LEAD + TONE_COUNT * TONE_SPACING + TEST_TONE_SECONDS) * 1000, ended)
+      })
+      signal.throwIfAborted()
+      if (this.stopped) throw new DOMException('', LOST_ERROR)
+      const [head] = this.samples
+      if (!head) return null
+      const recording = new Float32Array(this.samples.reduce((end, { at, samples }) => Math.max(end, at - head.at + samples.length), 0))
+      for (const { at, samples } of this.samples) recording.set(samples, at - head.at)
+      return findRoundTrip(recording, starts.map((start) => start - head.at), sampleRate)
+    } finally {
+      this.samples = []
+      if (!this.stopped) this.command('listen')
+      for (const source of sources) source.stop()
+      level.disconnect()
+    }
+  }
+
+  private command(command: MicCommand): void { this.node.port.postMessage(command) }
+}

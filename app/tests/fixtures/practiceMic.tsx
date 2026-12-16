@@ -1,0 +1,145 @@
+import { createRef } from 'react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
+import '@thewrong/ui/styles.css'
+import '@/styles.css'
+import { MIC_KEY } from '@/features/practice/mic/micMemory'
+import { PracticeScreen } from '@/features/practice/PracticeScreen'
+import { SongScore, type SungFrame } from '@/features/practice/scoring/score'
+import type { Api, Song } from '@/lib/api'
+import { hzOf, voice } from '../voice'
+
+const RATE = 44100
+const SECONDS = 6
+const LOOP_DELAY = 0.12
+const MELODY: [number, number, number][] = [[0.5, 1.1, 60], [1.1, 1.6, 64], [1.6, 2.2, 67], [2.6, 3.4, 65], [3.4, 3.9, 62], [4.2, 5.4, 60]]
+const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms) })
+const until = async (test: () => boolean) => { for (let turn = 0; turn < 1000; turn += 1) { if (test()) return; await pause(20) } throw new Error(`기다리는 중: ${String(test)}`) }
+
+let loop: { input: GainNode; stream: MediaStream } | null = null
+let opened: MediaStreamTrack[] = []
+const NativeContext = window.AudioContext
+class LoopContext extends NativeContext {
+  private readonly room: GainNode
+  constructor(options?: AudioContextOptions) {
+    super(options)
+    this.room = new GainNode(this)
+    const ear = new MediaStreamAudioDestinationNode(this, { channelCount: 1 })
+    this.room.connect(new DelayNode(this, { delayTime: LOOP_DELAY })).connect(ear)
+    this.room.connect(new GainNode(this, { gain: 0 })).connect(super.destination)
+    loop = { input: this.room, stream: ear.stream }
+  }
+  get destination(): AudioDestinationNode { return this.room as unknown as AudioDestinationNode }
+}
+let refusal: string | null = null
+let constraints: MediaStreamConstraints | undefined
+async function loopCapture(asked?: MediaStreamConstraints): Promise<MediaStream> {
+  constraints = asked
+  if (refusal) throw new DOMException('', refusal)
+  const track = loop!.stream.getAudioTracks()[0].clone()
+  Object.defineProperty(track, 'getSettings', { value: () => ({ deviceId: 'loop', latency: 0.01 }) })
+  opened.push(track)
+  return new MediaStream([track])
+}
+
+function wav(samples: Float32Array): ArrayBuffer {
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2))
+  const text = (at: number, value: string) => [...value].forEach((letter, index) => view.setUint8(at + index, letter.charCodeAt(0)))
+  text(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); text(8, 'WAVEfmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true)
+  view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, samples.length * 2, true)
+  samples.forEach((value, index) => view.setInt16(44 + index * 2, Math.max(-1, Math.min(1, value)) * 32767, true))
+  return view.buffer as ArrayBuffer
+}
+function sung(shift: number | null): Float32Array {
+  const samples = new Float32Array(SECONDS * RATE)
+  if (shift !== null) for (const [start, end, midi] of MELODY) samples.set(voice(hzOf(midi + shift), end - start, RATE, 0.15), Math.round(start * RATE))
+  return samples
+}
+
+const song = { id: 'song', title: '시험 곡', artist: '시험', status: { separation: 'ready', notes: 'ready', alignment: 'none' }, note_count: MELODY.length, export_defaults: null, job: null } as unknown as Song
+const lyrics = <div className="flex aspect-video h-full max-w-full flex-col items-center justify-center gap-3 bg-brand-900 text-center font-bold"><span className="text-3xl">지금 부르는 가사 한 줄</span><span className="text-xl text-brand-300">다음에 부를 가사 한 줄</span></div>
+const root = createRoot(document.getElementById('root')!)
+let visit = 0
+export function open(shift: number | null, notes = MELODY): void {
+  const api = { mixerTrack: async (_id: string, track: string) => ({ data: wav(sung(track === 'vocals' ? shift : null)), gain: 1 }), getNotes: async () => ({ notes }) } as unknown as Api
+  const item = { ...song, id: `song-${visit += 1}`, note_count: notes.length }
+  flushSync(() => root.render(<PracticeScreen key={visit} api={api} song={item} keysEnabled modeSwitch={null} rootRef={createRef()} pauseRef={{ current: null }} onBack={() => {}} renderMonitor={() => lyrics} />))
+}
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.getAttribute('aria-label') === label || item.textContent === label)
+export async function click(label: string): Promise<void> { await until(() => button(label)?.disabled === false); button(label)!.click(); await pause(50) }
+const shown = (selector: string) => document.querySelector(selector)?.textContent ?? null
+const score = () => shown('[aria-label="점수"]')
+
+let frames: SungFrame[] = []
+const sing = SongScore.prototype.sing
+SongScore.prototype.sing = function (frame) { frames.push(frame); sing.call(this, frame) }
+
+async function perform(shift: number | null): Promise<{ score: string | null; frames: SungFrame[] }> {
+  open(shift)
+  await click('원곡 보컬'); await click('마이크'); await until(() => score() !== null)
+  frames = []
+  await click('재생'); await until(() => button('일시 정지') !== undefined); await until(() => button('재생') !== undefined); await pause(400)
+  return { score: score(), frames }
+}
+const focused = () => document.activeElement?.textContent ?? null
+async function calibrate() {
+  open(null)
+  await click('마이크 설정'); await pause(400)
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); await pause(300)
+  const playing = button('일시 정지') !== undefined
+  await click('시간차 맞추기')
+  const focus = [focused()]
+  await click('시작'); focus.push(focused())
+  await until(() => document.querySelector('[role="dialog"] [role="status"]')?.textContent?.includes('ms') === true || document.querySelector('[role="dialog"] [role="alert"]') !== null)
+  const result = shown('[role="dialog"] [role="status"]') ?? shown('[role="dialog"] [role="alert"]')
+  focus.push(focused())
+  await click('닫기')
+  return { result, focus, playing }
+}
+export function refuse(name: string | null): void { refusal = name }
+window.AudioContext = LoopContext
+// 외부 제약: macOS에서는 Chromium 가짜 장치 옵션을 켜도 Electron의 getUserMedia가 실제 입력을 열어 시스템 권한 창을 띄운다.
+Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: loopCapture })
+Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', { value: async () => [{ kind: 'audioinput', deviceId: 'default', groupId: 'a', label: 'Default' }, { kind: 'audioinput', deviceId: 'loop', groupId: 'a', label: '시험 마이크' }] })
+
+async function losing() {
+  opened = []
+  open(null)
+  await click('마이크'); await until(() => score() !== null); await click('재생'); await until(() => button('일시 정지') !== undefined)
+  opened[0].dispatchEvent(new Event('ended'))
+  await pause(300)
+  const lost = { track: opened[0].readyState, alert: shown('[role="alert"]'), playing: button('일시 정지') !== undefined, score: score() !== null }
+  refuse('NotAllowedError')
+  await click('마이크')
+  const denied = { alert: shown('[role="alert"]'), playing: button('일시 정지') !== undefined, pressed: button('마이크')!.getAttribute('aria-pressed') }
+  refuse(null)
+  return { lost, denied }
+}
+
+async function leaving() {
+  opened = []
+  open(0)
+  await click('마이크'); await until(() => score() !== null)
+  const on = opened.map((track) => track.readyState)
+  await click('마이크')
+  const off = opened.map((track) => track.readyState)
+  await click('마이크'); await until(() => score() !== null)
+  open(0); await pause(100)
+  return { on, off, left: opened.map((track) => track.readyState) }
+}
+
+Object.assign(window, {
+  fixture: { open, click, refuse, pause },
+  measureMic: async () => {
+    localStorage.removeItem(MIC_KEY)
+    const untuned = await perform(0)
+    const calibrated = await calibrate()
+    const right = await perform(0)
+    await click('처음부터')
+    const restarted = score()
+    const octave = await perform(-12)
+    const wrong = await perform(3)
+    const silent = await perform(null)
+    return { constraints, untuned, calibrated, right, restarted, octave, wrong, silent, melody: MELODY, leaving: await leaving(), losing: await losing() }
+  }
+})

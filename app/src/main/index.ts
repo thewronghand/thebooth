@@ -1,7 +1,7 @@
 import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron'
 import { isFittedLayout, NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState, type UpdateState } from '@shared/ipc'
 import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
 import { appMenuTemplate } from './appMenu'
@@ -585,8 +585,12 @@ if (hasInstanceLock) void app.whenReady().then(async () => {
       return new Response(null, { status: 404 })
     }
   })
-  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => callback(allowsPermission(permission, details.requestingUrl, rendererUrl)))
-  session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) => allowsPermission(permission, requestingOrigin, rendererUrl))
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    const allowed = allowsPermission(permission, details.requestingUrl, rendererUrl, 'mediaTypes' in details ? details.mediaTypes : undefined)
+    if (!allowed || permission !== 'media' || process.platform !== 'darwin') { callback(allowed); return }
+    void systemPreferences.askForMediaAccess('microphone').then(callback, () => callback(false))
+  })
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) => allowsPermission(permission, requestingOrigin, rendererUrl, [details.mediaType]))
   registerIpc()
   const updates = createUpdater()
   updater = updates

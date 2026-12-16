@@ -192,3 +192,25 @@ it('원곡 보컬은 켤 때만 원래 크기로 들리고, 합친 소리와 변
   practice.setVocals(true); expect(vocals.gain.value).toBe(2)
   practice.setVocals(false); expect(vocals.gain.value).toBe(0)
 })
+
+it('지난 순간에 들리던 곡 위치와 키를, 키 변경·멈춤·탐색 뒤에도 알려 준다', async () => {
+  const practice = await engine()
+  await practice.play(4)
+  const { output, input } = last()
+  const start = output + (4 - input!)
+  expect(practice.heardAt(start - 0.01)).toBeNull()
+  context.currentTime = start + 2
+  practice.setSemitones(3)
+  const changed = last().output
+  expect(practice.heardAt(changed - 0.01)).toMatchObject({ semitones: 0 })
+  expect(practice.heardAt(changed + 0.5)!.position).toBeCloseTo(4 + changed + 0.5 - start)
+  expect(practice.heardAt(changed + 0.5)).toMatchObject({ semitones: 3 })
+  context.currentTime = start + 3
+  practice.seek(10)
+  expect(practice.heardAt(start + 2.9)!.position).toBeCloseTo(6.9)
+  expect(practice.heardAt(start + 3)).toBeNull()
+  context.currentTime = start + 5
+  const stopped = practice.pause()
+  expect(practice.heardAt(start + 4.9)!.position).toBeCloseTo(stopped - 0.08)
+  expect(practice.heardAt(start + 5)).toBeNull()
+})
