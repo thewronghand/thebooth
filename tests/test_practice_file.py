@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from tests import practice_fixture
 from tests.test_export_progress import Recorder, _rising
 from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
@@ -327,3 +328,9 @@ def test_real_aac_keeps_the_length_and_start(tmp_path: Path) -> None:
     first = samples[2000:40000, 0]
     scores = [float(first @ back[2000 + lag : 40000 + lag, 0]) for lag in range(-1100, 1101)]
     assert int(np.argmax(scores)) - 1100 == 0
+
+
+def test_the_app_reader_fixture_is_what_this_writer_makes(tmp_path: Path) -> None:
+    path = tmp_path / "now.boothplay"
+    practice_fixture.build(path, tmp_path)
+    assert opened(path) == opened(practice_fixture.FIXTURE)

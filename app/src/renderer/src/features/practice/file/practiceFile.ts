@@ -1,0 +1,231 @@
+import { unzipSync } from 'fflate'
+import type { ExportSettings, SquareView, VisualizerScene, VocalNote, WideView } from '@/lib/api'
+import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
+
+const FORMAT = 'thebooth-practice'
+const VERSION = 1
+const MANIFEST = 'manifest.json'
+const MAX_MANIFEST_BYTES = 1024 * 1024
+const SAFE_NAME = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
+const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
+const RESOLUTIONS = ['1280x720', '1920x1080'] as const
+const SQUARE_VIEWS = ['off', 'graph', 'trail', 'radar'] as const satisfies readonly SquareView[]
+const WIDE_VIEWS = ['off', 'bars', 'heat', 'rhythm'] as const satisfies readonly WideView[]
+const TONES = ['dark', 'light'] as const
+
+export const PRACTICE_FILE_MESSAGES = {
+  other: '폰용 연습 파일이 아닙니다.',
+  incomplete: '파일이 끝까지 복사되지 않았습니다. 다시 복사해 주세요.',
+  broken: '파일이 손상되었습니다. PC에서 다시 저장해 주세요.',
+  newer: '더 새로운 버전의 thebooth에서 만든 파일입니다. 앱을 업데이트해 주세요.'
+} as const
+export type PracticeFileProblem = keyof typeof PRACTICE_FILE_MESSAGES
+
+export class PracticeFileError extends Error {
+  constructor(readonly problem: PracticeFileProblem, options?: ErrorOptions) {
+    super(PRACTICE_FILE_MESSAGES[problem], options)
+    this.name = 'PracticeFileError'
+  }
+}
+
+type Bytes = Uint8Array<ArrayBuffer>
+export interface PracticeSound { data: Bytes; gain: number }
+export interface PracticeAudio { sampleRate: number; frames: number; priming: number; mr: PracticeSound; vocals: PracticeSound }
+export interface PracticeFont { key: string; family: string; weight: number; version: string; sha256: string }
+export type PracticeBackground = { kind: 'solid' } | { kind: 'image' | 'video'; data: Bytes; type: string }
+export interface PracticeVisualizer { square: SquareView; wide: WideView; opacity: number; scene: VisualizerScene }
+export interface PracticeFile {
+  projectId: string
+  title: string
+  artist: string | null
+  duration: number
+  options: PracticeOptions
+  guideDb: number
+  audio: PracticeAudio
+  notes: VocalNote[]
+  resolution: ExportSettings['resolution']
+  subtitles: string | null
+  background: PracticeBackground
+  visualizer: PracticeVisualizer | null
+  fonts: PracticeFont[]
+}
+
+type Fields = Record<string, unknown>
+const broken = (): PracticeFileError => new PracticeFileError('broken')
+
+function fields(value: unknown): Fields {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw broken()
+  return value as Fields
+}
+function list(value: unknown): unknown[] {
+  if (!Array.isArray(value)) throw broken()
+  return value
+}
+function text(value: unknown): string {
+  if (typeof value !== 'string') throw broken()
+  return value
+}
+function number(value: unknown, min = -Infinity, max = Infinity): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw broken()
+  return value
+}
+function whole(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): number {
+  if (!Number.isSafeInteger(value)) throw broken()
+  return number(value, min, max)
+}
+function matched(value: unknown, pattern: RegExp): string {
+  if (!pattern.test(text(value))) throw broken()
+  return text(value)
+}
+function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T {
+  const found = allowed.find((item) => item === value)
+  if (found === undefined) throw broken()
+  return found
+}
+function flag(value: unknown): boolean {
+  if (typeof value !== 'boolean') throw broken()
+  return value
+}
+function box(value: unknown): [number, number, number, number] {
+  const [left, top, right, bottom, ...rest] = list(value).map((item) => number(item))
+  if (bottom === undefined || rest.length) throw broken()
+  return [left, top, right, bottom]
+}
+function note(value: unknown): VocalNote {
+  const [start, end, midi, ...rest] = list(value).map((item) => number(item, 0))
+  if (midi === undefined || rest.length || end < start) throw broken()
+  return [start, end, midi]
+}
+function json(data: Bytes): unknown {
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)) }
+  catch (cause) { throw new PracticeFileError('broken', { cause }) }
+}
+
+function checkEnds(data: Bytes): void {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+  // 외부 제약: zip은 로컬 파일 머리(PK\3\4)로 시작하고 중앙 목록의 끝 표지(PK\5\6, 22바이트와 주석)로 끝난다.
+  if (data.length >= 4 && view.getUint32(0, true) !== 0x04034b50) throw new PracticeFileError('other')
+  const end = data.length - 22
+  if (end < 4 || view.getUint32(end, true) !== 0x06054b50) throw new PracticeFileError('incomplete')
+}
+
+function unzip(data: Bytes, accept: (name: string, size: number) => boolean): Map<string, Bytes> {
+  try {
+    const files = unzipSync(data, { filter: ({ name, originalSize }) => accept(name, originalSize) })
+    return new Map(Object.entries(files).map(([name, content]) => [name, content as Bytes]))
+  } catch (cause) {
+    throw cause instanceof PracticeFileError ? cause : new PracticeFileError('broken', { cause })
+  }
+}
+
+function readManifest(data: Bytes): Fields {
+  const content = unzip(data, (name, size) => {
+    if (name !== MANIFEST) return false
+    if (size > MAX_MANIFEST_BYTES) throw broken()
+    return true
+  }).get(MANIFEST)
+  if (!content) throw new PracticeFileError('other')
+  const manifest = fields(json(content))
+  if (manifest.format !== FORMAT) throw new PracticeFileError('other')
+  if (whole(manifest.version, 1) > VERSION) throw new PracticeFileError('newer')
+  return manifest
+}
+
+async function sha256(data: Bytes): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', data)
+  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('')
+}
+
+async function readContents(data: Bytes, listed: Fields): Promise<(name: unknown) => Bytes> {
+  const expected = new Map(Object.entries(listed).map(([name, value]) => {
+    const { size, sha256: digest } = fields(value)
+    return [name, { size: whole(size, 0), digest: matched(digest, /^[0-9a-f]{64}$/) }]
+  }))
+  const seen = new Set<string>()
+  const files = unzip(data, (name, size) => {
+    if (!SAFE_NAME.test(name) || seen.has(name)) throw broken()
+    seen.add(name)
+    if (name === MANIFEST) return false
+    if (expected.get(name)?.size !== size) throw broken()
+    return true
+  })
+  for (const [name, { size, digest }] of expected) {
+    const content = files.get(name)
+    if (content?.length !== size || await sha256(content) !== digest) throw broken()
+  }
+  return (name) => {
+    const content = files.get(text(name))
+    if (!content) throw broken()
+    return content
+  }
+}
+
+function readBackground(value: Fields, file: (name: unknown) => Bytes): PracticeBackground {
+  const kind = oneOf(value.kind, ['solid', 'image', 'video'] as const)
+  if (kind === 'solid') return { kind }
+  const extension = text(value.file).split('.').at(-1) ?? ''
+  const type = kind === 'video' ? 'video/mp4' : IMAGE_TYPES[extension]
+  if (!type) throw broken()
+  return { kind, data: file(value.file), type }
+}
+
+function readVisualizer(value: unknown, notes: VocalNote[], file: (name: unknown) => Bytes): PracticeVisualizer | null {
+  if (value === null) return null
+  const chosen = fields(value)
+  const drawn = fields(json(file(chosen.file)))
+  const boxes = fields(drawn.boxes)
+  return {
+    square: oneOf(chosen.square, SQUARE_VIEWS),
+    wide: oneOf(chosen.wide, WIDE_VIEWS),
+    opacity: number(chosen.opacity, 0, 100),
+    scene: {
+      notes,
+      levels: list(drawn.levels).map((level) => number(level)),
+      level_rate: number(drawn.level_rate, 1),
+      shade: list(drawn.shade).map((change) => {
+        const [at, tone] = list(change)
+        return [number(at, 0), oneOf(tone, TONES)]
+      }),
+      boxes: { square: box(boxes.square), wide: box(boxes.wide) }
+    }
+  }
+}
+
+function readFont(value: unknown): PracticeFont {
+  const font = fields(value)
+  return { key: text(font.key), family: text(font.family), weight: whole(font.weight, 1, 1000), version: text(font.version), sha256: matched(font.sha256, /^[0-9a-f]{64}$/) }
+}
+
+export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
+  checkEnds(data)
+  const manifest = readManifest(data)
+  const file = await readContents(data, fields(manifest.files))
+  const audio = fields(manifest.audio)
+  const practice = fields(manifest.practice)
+  const screen = fields(manifest.screen)
+  const sound = (value: unknown): PracticeSound => {
+    const track = fields(value)
+    return { data: file(track.file), gain: number(track.gain, 1) }
+  }
+  const notes = list(json(file(manifest.notes))).map(note)
+  return {
+    projectId: matched(manifest.project_id, /^[0-9a-f]{32}$/),
+    title: text(manifest.title),
+    artist: manifest.artist === null ? null : text(manifest.artist),
+    duration: number(manifest.duration, 0),
+    options: { semitones: whole(practice.semitones, -12, 12), vocals: false, guide: flag(practice.guide) && notes.length > 0 },
+    guideDb: number(practice.guide_level_db),
+    audio: { sampleRate: whole(audio.sample_rate, 1), frames: whole(audio.frames, 1), priming: whole(audio.priming, 0), mr: sound(audio.mr), vocals: sound(audio.vocals) },
+    notes,
+    resolution: oneOf(screen.resolution, RESOLUTIONS),
+    subtitles: screen.subtitles === null ? null : new TextDecoder().decode(file(screen.subtitles)),
+    background: readBackground(fields(screen.background), file),
+    visualizer: readVisualizer(screen.visualizer, notes, file),
+    fonts: list(manifest.fonts).map(readFont)
+  }
+}
+
+export function decodedStart(decodedFrames: number, { frames, priming }: Pick<PracticeAudio, 'frames' | 'priming'>): number {
+  // 외부 제약: m4a 편집 목록을 읽지 않는 디코더는 AAC 인코더가 앞에 붙인 샘플까지 돌려주므로 결과가 원래 길이보다 그만큼 길다.
+  return decodedFrames >= frames + priming ? priming : 0
+}
