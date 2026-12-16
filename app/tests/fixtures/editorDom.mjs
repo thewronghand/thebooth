@@ -8,7 +8,8 @@ void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'fullscreen'))
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => permission === 'fullscreen')
   if (process.platform === 'darwin') app.dock.hide()
-  const window = new BrowserWindow({ show: false, width: 1100, height: 760, useContentSize: true, webPreferences: { sandbox: true } })
+  const window = new BrowserWindow({ show: false, width: 1100, height: 760, useContentSize: true, webPreferences: { sandbox: true, disableHtmlFullscreenWindowResize: true } })
+  for (const event of ['show', 'enter-full-screen']) window.on(event, () => { console.error(`시험 창이 화면에 나타났습니다: ${event}`); app.exit(1) })
   window.webContents.on('console-message', (_event, _level, message) => console.error(message))
   await window.loadURL(process.argv[2])
   await window.webContents.executeJavaScript('window.editorReady()')
@@ -99,17 +100,29 @@ void app.whenReady().then(async () => {
     await pause(100)
   }
   await page('window.editorTruncatedDone()')
+  const click = async (point) => { await send('mousePressed', point, 1); await send('mouseReleased', point) }
+  const escape = async () => { for (const type of ['keyDown', 'keyUp']) await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 53 }) }
+  const changeFullscreen = async (expected, act) => {
+    await act()
+    return page(`window.editorFullscreen(${expected})`)
+  }
   const windowed = await page('window.editorFullscreen(false)')
-  await send('mousePressed', windowed.point, 1); await send('mouseReleased', windowed.point)
-  const full = await page('window.editorFullscreen(true)')
+  const full = await changeFullscreen(true, () => click(windowed.point))
   await key('Tab', 9)
   const trapped = await page('document.activeElement?.getAttribute("aria-label") ?? null')
-  await send('mousePressed', full.point, 1); await send('mouseReleased', full.point)
-  const restored = await page('window.editorFullscreen(false)')
-  await send('mousePressed', restored.point, 1); await send('mouseReleased', restored.point)
-  await page('window.editorFullscreen(true)')
-  for (const type of ['keyDown', 'keyUp']) await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 53 })
-  const escaped = await page('window.editorFullscreen(false)')
+  const restored = await changeFullscreen(false, () => click(full.point))
+  await changeFullscreen(true, () => click(restored.point))
+  const escaped = await changeFullscreen(false, escape)
+  const changeMode = async (name) => { await click(await page(`window.editorModePoint('${name}')`)); return page(`window.editorMode(${name === '연습'})`) }
+  const modes = { practice: await changeMode('연습') }
+  await key('ArrowLeft', 37)
+  modes.arrow = await page('window.editorMode(true)')
+  modes.edit = await changeMode('편집')
+  await changeMode('연습')
+  await page('window.editorMaking(true)')
+  modes.making = await page('window.editorMode(false)')
+  await page('window.editorMaking(false)')
+  modes.made = await page('window.editorMode(false)')
   const fullscreen = { windowed, full, trapped, restored, escaped }
   window.setContentSize(1600, 1100)
   const large = await window.webContents.executeJavaScript('window.editorLarge()')
@@ -149,6 +162,6 @@ void app.whenReady().then(async () => {
   window.webContents.debugger.detach()
   const narrowBusy = await window.webContents.executeJavaScript('window.editorNarrowBusy()')
   const narrow = await window.webContents.executeJavaScript('window.editorNarrowFinish()')
-  console.log(JSON.stringify({ narrowBusy, title, separators, truncated, stability, flips, mixerGrow, threshold: high, boundary, wide, large, compact, heights, narrowLayout, fullscreen, jitter, drawerEscape, body, start, end, narrow }))
+  console.log(JSON.stringify({ narrowBusy, title, separators, truncated, stability, flips, mixerGrow, threshold: high, boundary, modes, wide, large, compact, heights, narrowLayout, fullscreen, jitter, drawerEscape, body, start, end, narrow }))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

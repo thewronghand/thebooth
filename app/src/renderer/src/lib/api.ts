@@ -301,7 +301,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     }),
     getWaveform: (id: string, points = 1200, kind: WaveformKind = 'vocals') => request<Waveform>(`/songs/${encodeURIComponent(id)}/waveform?points=${points}${kind === 'vocals' ? '' : `&kind=${kind}`}`),
     getWaveformRange: (id: string, start: number, end: number, points: number) => request<WaveformRange>(`/songs/${encodeURIComponent(id)}/waveform?start=${start}&end=${end}&points=${points}`),
-    getNotes: (id: string) => request<{ notes: VocalNote[] }>(`/songs/${encodeURIComponent(id)}/notes`),
+    getNotes: (id: string, signal?: AbortSignal) => request<{ notes: VocalNote[] }>(`/songs/${encodeURIComponent(id)}/notes`, { signal }),
     audioUrl(id: string, kind: 'mix' | 'vocals') {
       const url = new URL(`/songs/${encodeURIComponent(id)}/audio`, baseUrl)
       url.searchParams.set('kind', kind)

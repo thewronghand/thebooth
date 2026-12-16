@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -116,3 +119,21 @@ def test_guide_with_no_notes_or_silent_vocals_is_zero() -> None:
     ):
         assert np.isfinite(guide).all()
         assert not guide.any()
+
+
+def test_guide_matches_fixture_shared_with_practice_mode() -> None:
+    """연습 모드(TS)의 가이드 합성이 같은 값과 비교한다(app/tests/practiceGuide.test.ts)."""
+    path = Path(__file__).parent.parent / "app" / "tests" / "fixtures" / "guidePython.json"
+    case = json.loads(path.read_text(encoding="utf-8"))
+    rate, length, stride = case["sample_rate"], case["length"], case["stride"]
+    assert rate == audio.SAMPLE_RATE
+    notes = [melody.Note(*note) for note in case["notes"]]
+    seconds = np.arange(length) / rate
+    vocals = np.stack(
+        (0.3 * np.sin(2 * np.pi * 200 * seconds), 0.1 * np.cos(2 * np.pi * 330 * seconds))
+    ).astype(np.float32)
+    for key in case["keys"]:
+        synth = melody.synth(notes, length, key["semitones"], rate)
+        track = melody.guide_track(notes, vocals, key["semitones"], 0.0)[0]
+        np.testing.assert_allclose(synth[::stride], key["synth"], atol=1e-6)
+        np.testing.assert_allclose(track[::stride], key["track"], atol=1e-6)

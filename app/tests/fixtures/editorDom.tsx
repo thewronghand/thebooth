@@ -186,6 +186,17 @@ Object.assign(window, { editorReady: async () => {
   const status = truncatedHost.querySelector<HTMLElement>('[role="status"]')!
   const text = [...status.querySelectorAll<HTMLElement>('span')].find((item) => item.children.length === 0)!
   return { point: center(text), host: bounds(truncatedHost), status: bounds(status), text: bounds(text), neighbor: bounds(truncatedHost.querySelector<HTMLElement>('[data-neighbor]')!), clipped: text.scrollWidth > text.clientWidth }
+}, editorModePoint: (name: string) => {
+  const label = [...document.querySelectorAll<HTMLElement>('[aria-label="화면 전환"] label')].find((item) => item.textContent === name && item.getClientRects().length > 0)
+  if (!label) throw new Error(`화면 전환 버튼이 없습니다: ${name}`)
+  return center(label)
+}, editorMode: async (practicing: boolean) => {
+  await waitFor(() => Boolean(document.querySelector('section[aria-label="연습"]')) === practicing)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  return { practicing: Boolean(document.querySelector('section[aria-label="연습"]')), focused: document.activeElement?.getAttribute('aria-label') ?? null }
+}, editorMaking: (making: boolean) => {
+  song = { ...song, job: making ? { id: 'make', kind: 'make' } : null } as Song
+  renderEditor()
 }, editorFullscreen: async (expected: boolean) => {
   await waitFor(() => Boolean(document.fullscreenElement) === expected && document.querySelector(`button[aria-label="${expected ? '전체 화면 끝내기' : '전체 화면'}"]`) !== null)
   await new Promise((resolve) => setTimeout(resolve, 100))

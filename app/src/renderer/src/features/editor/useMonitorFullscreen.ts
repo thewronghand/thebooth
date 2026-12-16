@@ -4,7 +4,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 
 const FAILED = '전체 화면으로 바꾸지 못했습니다.'
 
-export function useMonitorFullscreen(frame: RefObject<HTMLElement | null>): { fullscreen: boolean; error: string | null; toggle: () => void } {
+export function useMonitorFullscreen(frame: RefObject<HTMLElement | null> | null): { fullscreen: boolean; error: string | null; toggle: () => void } {
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const mounted = useRef(false)
@@ -23,7 +23,7 @@ export function useMonitorFullscreen(frame: RefObject<HTMLElement | null>): { fu
     setFullscreen(false)
   })
   useEventListener<KeyboardEvent>(document, 'keydown', (event) => {
-    if (!fullscreen || event.key !== 'Tab') return
+    if (!frame || !fullscreen || event.key !== 'Tab') return
     event.preventDefault()
     const items = Array.from(frame.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])
     const index = items.indexOf(document.activeElement as HTMLElement)
