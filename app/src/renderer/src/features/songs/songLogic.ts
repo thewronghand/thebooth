@@ -1,4 +1,4 @@
-import type { AlignmentIssues, ExportDefaults, ExportSettings, Gender, Model, Song, SongSummary, Variant, VideoBackground } from '@/lib/api'
+import type { AlignmentIssues, ExportDefaults, ExportFormat, ExportSettings, Gender, Model, Song, SongSummary, Variant, VideoBackground } from '@/lib/api'
 
 export function unresolvedAlignmentCount(song: SongSummary): number {
   const issues = song.alignment_issues
@@ -55,8 +55,8 @@ export function genderName(gender: Gender): string | null {
   return gender === 'm2f' ? '남→여' : gender === 'f2m' ? '여→남' : null
 }
 
-export function toggleFormat(formats: ExportSettings['formats'], format: 'mp3' | 'mp4', on: boolean): ExportSettings['formats'] {
-  return (['mp3', 'mp4'] as const).filter((item) => item === format ? on : formats.includes(item))
+export function toggleFormat(formats: ExportSettings['formats'], format: ExportFormat, on: boolean): ExportFormat[] {
+  return (['mp3', 'mp4', 'boothplay'] as const).filter((item) => item === format ? on : formats.includes(item))
 }
 
 export function variantLabel(variant: Variant): string {
@@ -106,12 +106,23 @@ export function committedBoxOpacity(draft: string, previous: number): number {
   return Number.isFinite(value) ? Math.max(10, Math.min(100, Math.round(value))) : previous
 }
 
-export interface Mp4Problem { message: string; settings: boolean }
+export const PRACTICE_FILE_LABEL = '폰용 연습 파일'
 
-export function mp4Problem(song: SongSummary, models: Model[] | null, requireLyrics = true): Mp4Problem | null {
-  if (requireLyrics && (!song.has_lyrics || song.status.alignment !== 'ready')) return { message: 'MP4는 가사를 추가하고 만들기를 마쳐야 합니다.', settings: false }
+export function showsScreen(form: ExportSettings): boolean {
+  return form.formats.some((format) => format !== 'mp3')
+}
+
+export function madePerKey(form: ExportSettings): boolean {
+  return form.save_vocals || form.formats.some((format) => format !== 'boothplay')
+}
+
+export interface ScreenProblem { message: string; settings: boolean }
+
+export function screenProblem(song: SongSummary, models: Model[] | null, format: 'mp4' | 'boothplay', requireLyrics = true): ScreenProblem | null {
+  const [topic, object] = format === 'mp4' ? ['MP4는', 'MP4를'] : [`${PRACTICE_FILE_LABEL}은`, `${PRACTICE_FILE_LABEL}을`]
+  if (requireLyrics && (!song.has_lyrics || song.status.alignment !== 'ready')) return { message: `${topic} 가사를 추가하고 만들기를 마쳐야 합니다.`, settings: false }
   if (!models) return { message: '처리 도구 상태를 확인하는 중입니다.', settings: false }
-  if (!models.some((model) => model.arch === 'ffmpeg' && model.installed && model.supported)) return { message: 'MP4를 사용하려면 환경 설정에서 ffmpeg를 받아 주세요.', settings: true }
+  if (!models.some((model) => model.arch === 'ffmpeg' && model.installed && model.supported)) return { message: `${object} 사용하려면 환경 설정에서 ffmpeg를 받아 주세요.`, settings: true }
   return null
 }
 
@@ -130,8 +141,8 @@ export function exportProblem(song: SongSummary, form: ExportSettings, models: M
   if (song.status.separation !== 'ready') return '먼저 보컬 분리를 만들어 주세요.'
   if (form.guide && song.status.notes !== 'ready') return '가이드에 필요한 음표를 먼저 만들어 주세요.'
   if (!form.formats.length) return '내보낼 형식을 선택해 주세요.'
-  if (form.formats.includes('mp4')) {
-    const reason = mp4Problem(song, models, form.lyrics !== false)
+  if (showsScreen(form)) {
+    const reason = screenProblem(song, models, form.formats.includes('mp4') ? 'mp4' : 'boothplay', form.lyrics !== false)
     if (reason) return reason.message
     if (hasSongDetails(song)) {
       if (form.background === 'source' && !song.source?.video) return '원본 영상 배경은 영상 원본 곡에서만 선택할 수 있습니다.'

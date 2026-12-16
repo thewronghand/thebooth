@@ -26,8 +26,9 @@ export type PartialOutputs = Record<string, string>
 export interface Variant { key: number; gender: Gender }
 export type VideoBackground = 'source' | 'image' | 'solid'
 export type BoxTone = 'dark' | 'light' | 'auto'
+export type ExportFormat = 'mp3' | 'mp4' | 'boothplay'
 export interface ExportSettings {
-  formats: ('mp3' | 'mp4')[]
+  formats: ExportFormat[]
   variants: Variant[]
   guide: boolean
   guide_level_db: number

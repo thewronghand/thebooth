@@ -1,0 +1,72 @@
+"""앱 시험과 함께 쓰는 작은 연습 파일. 소리·배경 자리에는 실제 음원이 아닌 짧은 바이트를 넣는다.
+
+형식을 바꾸면 `uv run python -m tests.practice_fixture`로 다시 만든다.
+"""
+
+from __future__ import annotations
+
+import struct
+import tempfile
+import zlib
+from pathlib import Path
+
+from tests.test_phone_subtitles import UNITS, aligned
+from thebooth import phone_fonts, practice_file, subtitles
+from thebooth.melody import Note
+from thebooth.progress import NullProgress
+from thebooth.visualizer.common import LEVEL_RATE, SQUARE, wide_box
+
+FIXTURE = Path(__file__).resolve().parents[1] / "app" / "tests" / "fixtures" / "practice.boothplay"
+
+
+def png(*extra: tuple[bytes, bytes]) -> bytes:
+    """4×4 빨간 그림. `extra`는 그림 자료 앞에 넣을 조각이다."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = (b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
+    pixels = (b"IDAT", zlib.compress((b"\0" + b"\xff\0\0" * 4) * 4))
+    chunks = (header, *extra, pixels, (b"IEND", b""))
+    return b"\x89PNG\r\n\x1a\n" + b"".join(chunk(*item) for item in chunks)
+
+
+def build(output: Path, work: Path) -> None:
+    sounds = {}
+    for name, gain in (("mr", 1.25), ("vocals", 1.0)):
+        path = work / f"{name}.m4a"
+        path.write_bytes(f"{name} 자리".encode() * 50)
+        sounds[name] = practice_file.Track(path, gain, 441000)
+    picture = work / "사진.PNG"
+    picture.write_bytes(png())
+    ass, _ = subtitles.generate_with_warnings(
+        UNITS[:2], aligned()[:2], box=True, ruby=True, faces=phone_fonts.faces()
+    )
+    content = practice_file.Content(
+        project_id="0123456789abcdef" * 2,
+        title="종이배 놀이",
+        artist="Sample Band",
+        semitones=-3,
+        guide=True,
+        guide_level_db=-7.5,
+        resolution="1280x720",
+        notes=[Note(6.0, 6.5, 60), Note(6.5, 7.25, 64)],
+        subtitles=ass,
+        background=practice_file.Background("image", picture),
+        visualizer=practice_file.Visualizer(
+            square="radar",
+            wide="bars",
+            opacity=60,
+            levels=[0.0, 0.5, 1.0],
+            level_rate=LEVEL_RATE,
+            shade=((0.0, "dark"), (4.5, "light")),
+            boxes={"square": SQUARE, "wide": wide_box(True)},
+        ),
+    )
+    practice_file.write(output, content, sounds["mr"], sounds["vocals"], NullProgress())
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        build(FIXTURE, Path(folder))

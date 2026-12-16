@@ -33,8 +33,10 @@ from thebooth import (
     lyrics_editor,
     melody,
     models,
+    phone_fonts,
     pipeline,
     pitch,
+    practice_file,
     preview_video,
     subtitles,
     timing,
@@ -188,7 +190,7 @@ class Countdown(StrictModel):
 
 
 class ExportSettings(StrictModel):
-    formats: list[Literal["mp3", "mp4"]] = Field(min_length=1, max_length=2)
+    formats: list[Literal["mp3", "mp4", "boothplay"]] = Field(min_length=1, max_length=3)
     variants: list[Variant] = Field(min_length=1, max_length=12)
     guide: bool = False
     guide_level_db: float = Field(
@@ -458,6 +460,17 @@ def available_paths(folder: Path, title: str, variant: Variant) -> dict[str, Pat
         number += 1
 
 
+def _practice_path(folder: Path, title: str) -> Path:
+    """폰용 연습 파일은 키마다 만들지 않으므로 이름에 키를 붙이지 않는다."""
+    number = 1
+    while True:
+        suffix = "" if number == 1 else f" ({number})"
+        path = folder / f"{safe_title(title)}{suffix}{practice_file.SUFFIX}"
+        if not (path.exists() or path.is_symlink()):
+            return path
+        number += 1
+
+
 def _publish(source: Path, destination: Path, reporter: Progress) -> None:
     # 내보내기 폴더에 쓰는 유일한 지점. 외부 도구(ffmpeg 등)는 앱 캐시의 작업 폴더에만 쓰고
     # 결과는 여기서 이 프로세스(파이썬)가 복사해 넣는다 — 허용할 실행 파일이 파이썬 하나로 준다.
@@ -518,6 +531,21 @@ VISUALIZER_NEEDS_APP = "비주얼라이저는 앱에서 내보낼 때만 그릴 
 KEY_UNITS = 1000  # 내보내기 진행에서 키 하나의 몫
 # 키 안 단계의 대략 걸리는 시간 비중. 있는 단계끼리 KEY_UNITS를 나눈다.
 EXPORT_WEIGHTS = {"audio": 8, "vocals": 5, "subtitles": 1, "video": 86}
+
+
+PRACTICE_LABEL = "폰용 연습 파일"
+# 폰용 연습 파일 하나의 단계별 몫. 미리보기 영상은 아직 없을 때만 만든다.
+PRACTICE_WEIGHTS = {"proxy": 700, "mr": 120, "vocals": 120, "pack": 60}
+
+
+def _shows_screen(options: ExportSettings) -> bool:
+    """가사·배경·비주얼라이저가 있는 화면을 내보내는지."""
+    return "mp4" in options.formats or "boothplay" in options.formats
+
+
+def _has_keys(options: ExportSettings) -> bool:
+    """키마다 따로 만드는 파일이 있는지. 폰용 연습 파일은 곡마다 하나다."""
+    return options.save_vocals or "mp3" in options.formats or "mp4" in options.formats
 
 
 def _subtitled(options: ExportSettings) -> bool:
@@ -597,6 +625,15 @@ class PreparedJob:
     background_mtime_ns: int | None = None
     visualizer: tuple[SquareStyle | None, WideStyle | None] | None = None
     shade: Shade = DARK
+
+
+@dataclass(frozen=True)
+class _PracticeScreen:
+    units: list[lyrics.LyricUnit]
+    aligned: Alignment
+    overrides: dict[int, list[tuple[float, float]]]
+    scene: Scene | None
+    notes: list[Note]
 
 
 @dataclass(frozen=True)
@@ -2282,7 +2319,7 @@ class Library:
                 selected_background(
                     options.background, require_source(song).video, song.background is not None
                 )
-                if "mp4" in options.formats
+                if _shows_screen(options)
                 else None
             )
             source = folder / require_source(song).filename
@@ -2307,17 +2344,22 @@ class Library:
             ]
             square, wide = slots(options.square_view, options.wide_view, options.pitch_bars)
             draw_bars = (
-                "mp4" in options.formats
+                _shows_screen(options)
                 and (square is not None or wide is not None)
                 and state["notes"] == "ready"
             )
-            if options.guide or draw_bars:
+            if (
+                options.guide
+                or draw_bars
+                or ("boothplay" in options.formats and state["notes"] == "ready")
+            ):
                 files.append(folder / "notes.json")
             image_mtime_ns = None
-            if "mp4" in options.formats:
+            if _shows_screen(options):
                 if options.lyrics is not False:
                     if not song.has_lyrics or state["alignment"] != "ready":
-                        raise ValueError("MP4는 가사를 추가하고 먼저 만들기를 하세요.")
+                        subject = "MP4는" if "mp4" in options.formats else f"{PRACTICE_LABEL}은"
+                        raise ValueError(f"{subject} 가사를 추가하고 먼저 만들기를 하세요.")
                     try:
                         self._load_lyrics(song)
                     except OSError as exc:
@@ -2344,11 +2386,12 @@ class Library:
                     ffmpeg = tools.ffmpeg_path(self.models_root)
                 except models.ModelNotInstalledError as exc:
                     raise ValueError(VIDEO_FFMPEG_MISSING) from exc
-            if "mp4" in options.formats and video_renderer is None:
+            renders = "mp4" in options.formats and video_renderer is None
+            if renders or "boothplay" in options.formats:
                 if ffmpeg is None:
                     ffmpeg = tools.ffmpeg_path(self.models_root)
                 try:
-                    if options.lyrics is not False or options.title_card is not None:
+                    if renders and (options.lyrics is not False or options.title_card is not None):
                         tools.check_ass(ffmpeg)
                     file_sizes += ((ffmpeg, ffmpeg.stat().st_size),)
                 except OSError as exc:
@@ -2367,7 +2410,7 @@ class Library:
             if not validate_video(source, ffmpeg):
                 raise ValueError(VIDEO_UNREADABLE)
         boxed = options.lyrics is not False and _boxed(options, chosen_background)
-        if "mp4" in options.formats and (draw_bars or boxed):
+        if _shows_screen(options) and (draw_bars or boxed):
             behind = source if chosen_background == "source" else image
             prepared = replace(
                 prepared,
@@ -2408,7 +2451,12 @@ class Library:
         비주얼라이저를 고른 MP4는 `live_frames`가 있어야 한다(`video_renderer`가 렌더 전체를
         대신하는 테스트는 예외).
         """
-        if prepared.visualizer and live_frames is None and video_renderer is None:
+        if (
+            prepared.visualizer
+            and "mp4" in options.formats
+            and live_frames is None
+            and video_renderer is None
+        ):
             raise ValueError(VISUALIZER_NEEDS_APP)
         reporter = progress or NullProgress()
         reporter.check_cancelled()
@@ -2428,7 +2476,7 @@ class Library:
                 state["separation"] != "ready"
                 or (options.guide and state["notes"] != "ready")
                 or (
-                    "mp4" in options.formats
+                    _shows_screen(options)
                     and options.lyrics is not False
                     and state["alignment"] != "ready"
                 )
@@ -2439,10 +2487,15 @@ class Library:
             bar_notes = self._saved_notes(song) if prepared.visualizer else None
             if prepared.visualizer and bar_notes is None:
                 raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
+            practice_notes = (
+                self._saved_notes(song)
+                if "boothplay" in options.formats and state["notes"] == "ready"
+                else None
+            )
             units: list[lyrics.LyricUnit] = []
             aligned = None
             timing_overrides: dict[int, list[tuple[float, float]]] = {}
-            if "mp4" in options.formats and options.lyrics is not False:
+            if _shows_screen(options) and options.lyrics is not False:
                 lines, units = self._load_lyrics(song)
                 assert alignment_key is not None
                 align_key = {
@@ -2519,9 +2572,11 @@ class Library:
         completed: list[dict[str, Any]] = []
         partial: dict[str, Path] = {}
         spans = _key_spans(options)
-        reporter.stage("export", len(options.variants) * KEY_UNITS)
+        variants = options.variants if _has_keys(options) else []
+        practice = "boothplay" in options.formats
+        reporter.stage("export", (len(variants) + practice) * KEY_UNITS)
         try:
-            for index, variant in enumerate(options.variants):
+            for index, variant in enumerate(variants):
                 reporter.check_cancelled()
                 base = index * KEY_UNITS
                 label = key_label(variant)
@@ -2662,6 +2717,21 @@ class Library:
                         partial[f"export_{index + 1}_mp4"] = targets["mp4"]
                 reporter.advance(base + KEY_UNITS)
                 reporter.check_cancelled()
+            if practice:
+                reporter.message(f"{PRACTICE_LABEL} 만드는 중")
+                path = self._export_practice(
+                    song,
+                    options,
+                    prepared,
+                    _PracticeScreen(
+                        units, aligned or [], timing_overrides, scene, practice_notes or []
+                    ),
+                    SpanProgress(reporter, len(variants) * KEY_UNITS, KEY_UNITS),
+                )
+                completed.append({"label": PRACTICE_LABEL, "paths": {"boothplay": path}})
+                partial[f"export_{len(completed)}_boothplay"] = path
+                reporter.advance((len(variants) + 1) * KEY_UNITS)
+                reporter.check_cancelled()
             return ExportResult(completed)
         except BaseException as exc:
             if isinstance(exc, JobCancelled):
@@ -2669,6 +2739,102 @@ class Library:
             elif partial:
                 exc.__dict__["_thebooth_partial"] = partial.copy()
             raise
+
+    def _export_practice(
+        self,
+        song: Song,
+        options: ExportSettings,
+        prepared: PreparedJob,
+        screen: _PracticeScreen,
+        reporter: Progress,
+    ) -> Path:
+        from thebooth import playback
+
+        assert prepared.ffmpeg is not None
+        folder = self.folder(song.id)
+        scene = screen.scene
+        steps = dict(PRACTICE_WEIGHTS)
+        if (
+            prepared.background != "source"
+            or preview_video.status(folder, self.read(song.id)) == "ready"
+        ):
+            del steps["proxy"]
+        total = sum(steps.values())
+        reporter.stage("practice", total)
+        start = 0
+        spans: dict[str, SpanProgress] = {}
+        for step, weight in steps.items():
+            spans[step] = SpanProgress(reporter, start, weight)
+            start += weight
+        if "proxy" in spans:
+            with _export_work_errors():
+                preview_video.create(self, song, spans["proxy"])
+        background = practice_file.Background("solid")
+        if prepared.background == "source":
+            background = practice_file.Background("video", folder / "preview" / "video.mp4")
+        elif prepared.background_image is not None:
+            background = practice_file.Background("image", prepared.background_image)
+        ass = None
+        if _subtitled(options):
+            ass, _ = subtitles.generate_with_warnings(
+                screen.units,
+                screen.aligned,
+                resolution=options.resolution,
+                box=_boxed(options, prepared.background),
+                box_opacity=options.box_opacity,
+                overrides=screen.overrides,
+                ruby=bool(options.ruby),
+                title=song.title,
+                artist=song.artist,
+                title_card=options.title_card.seconds if options.title_card else None,
+                countdown=options.countdown.min_gap if options.countdown else None,
+                visualizer=scene,
+                shade=prepared.shade,
+                faces=phone_fonts.faces(),
+            )
+        first = options.variants[0]
+        content = practice_file.Content(
+            # 프로젝트 파일이 없는 이전 곡은 곡 번호에서 늘 같은 ID를 만든다.
+            project_id=song.project.id
+            if song.project is not None
+            else uuid.uuid5(uuid.NAMESPACE_OID, f"thebooth:{song.id}").hex,
+            title=song.title,
+            artist=song.artist,
+            semitones=keys.total_semitones(first.gender, first.key),
+            guide=options.guide,
+            guide_level_db=options.guide_level_db,
+            resolution=options.resolution,
+            notes=screen.notes,
+            subtitles=ass,
+            background=background,
+            visualizer=practice_file.Visualizer(
+                square=scene.square,
+                wide=scene.wide,
+                opacity=options.box_opacity,
+                levels=scene.levels,
+                level_rate=LEVEL_RATE,
+                shade=prepared.shade.changes,
+                boxes={"square": SQUARE, "wide": wide_box(scene.square is not None)},
+            )
+            if scene is not None
+            else None,
+        )
+        with _export_work_errors(), self._export_workspace() as work:
+            tmp = Path(work)
+            tracks = {}
+            kinds: tuple[Literal["mr", "vocals"], ...] = ("mr", "vocals")
+            for kind in kinds:
+                reporter.check_cancelled()
+                wav, gain = playback.track(self, song, kind, options.mr_method)
+                tracks[kind] = practice_file.encode(
+                    wav, gain, tmp / f"{kind}.m4a", prepared.ffmpeg, spans[kind]
+                )
+            bundle = tmp / f"practice{practice_file.SUFFIX}"
+            practice_file.write(bundle, content, tracks["mr"], tracks["vocals"], reporter)
+            reporter.check_cancelled()
+            target = _practice_path(options.output_dir, options.file_name or song.title)
+            _publish(bundle, target, reporter)
+        return target
 
     @staticmethod
     def _live_layer(

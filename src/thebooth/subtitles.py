@@ -33,6 +33,17 @@ if TYPE_CHECKING:
     from thebooth.visualizer import Scene
 
 TimedChar = tuple[str, float, float]
+Metrics = tuple[int, dict[int, int]]  # (libass 높이, 코드포인트별 진행폭)
+
+
+@dataclass(frozen=True)
+class Faces:
+    """이 컴퓨터의 시스템 글꼴 대신 쓸 글꼴 이름과 폭(폰용 자막)."""
+
+    jp: str
+    box: str
+    kr: str
+    advances: Callable[[str], Metrics | None]
 
 
 @dataclass
@@ -280,7 +291,9 @@ _BOX_ASCII_WIDTH = {
 _BOX_FACES = {"JP": "jp", "PRON": "kr-bold", "TRANS": "kr"}
 
 
-def _box_advances(style: str) -> tuple[int, dict[int, int]] | None:
+def _box_advances(style: str, faces: Faces | None = None) -> Metrics | None:
+    if faces is not None:
+        return faces.advances(_BOX_FACES.get(style, "jp"))
     if sys.platform == "darwin":
         return None
     from thebooth import fonts as font_files
@@ -289,10 +302,10 @@ def _box_advances(style: str) -> tuple[int, dict[int, int]] | None:
     return metrics if metrics is not None and metrics[0] > 0 else None
 
 
-def _box_width_factor(text: str, style: str) -> float:
+def _box_width_factor(text: str, style: str, faces: Faces | None = None) -> float:
     total = 0.0
     widths = _BOX_ASCII_WIDTH.get(style, _BOX_ASCII_WIDTH["JP"])
-    metrics = _box_advances(style)
+    metrics = _box_advances(style, faces)
     for char in text:
         if unicodedata.category(char) in ("Mn", "Me", "Cf"):
             continue
@@ -405,10 +418,10 @@ def _blocks(
     return blocks
 
 
-def _jp_widths(text: str, size: float) -> list[float]:
+def _jp_widths(text: str, size: float, faces: Faces | None = None) -> list[float]:
     from thebooth import fonts as font_files
 
-    metrics = font_files.jp_advances()
+    metrics = font_files.jp_advances() if faces is None else faces.advances("jp")
     # 진행폭과 같은 단위인 libass 면 높이로 나눠 ASS 글자 크기에 맞춘다.
     return [
         size * metrics[1][ord(char)] / metrics[0]
@@ -419,9 +432,14 @@ def _jp_widths(text: str, size: float) -> list[float]:
 
 
 def _ruby_positions(
-    text: str, groups: tuple[tuple[int, int, str], ...], size: float, x: float, anchor: int
+    text: str,
+    groups: tuple[tuple[int, int, str], ...],
+    size: float,
+    x: float,
+    anchor: int,
+    faces: Faces | None = None,
 ) -> list[float]:
-    widths = _jp_widths(text, size)
+    widths = _jp_widths(text, size, faces)
     # libass는 마지막 글자의 진행폭에도 Spacing을 더한 폭으로 앵커를 잡는다.
     # https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L820-L834
     # https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L2020-L2044
@@ -470,12 +488,13 @@ def _countdown_position(
     ruby: bool,
     floor: int,
     side_width: float = _MAX_WIDTH,
+    faces: Faces | None = None,
 ) -> tuple[int, int, int] | None:
     anchor, x, y = (7, 80, 90) if index % 2 == 0 else (9, 1200, 400)
     limit = _MAX_WIDTH if index % 2 == 0 else side_width
     lines = _line_specs(unit)
     fitted = [_fit_font(text, size, spacing, limit) for _, text, size, spacing, _, _ in lines]
-    _, top, _, bottom = _box_bounds(anchor, x, y, lines, fitted, resolution)
+    _, top, _, bottom = _box_bounds(anchor, x, y, lines, fitted, resolution, faces=faces)
     if ruby and unit.ruby:
         jp_size = fitted[0][0] if fitted[0][0] is not None else 54
         ruby_y = max(0.0, y - jp_size * 0.45 * 1.3 - 3)
@@ -538,11 +557,12 @@ def generate_with_warnings(
     countdown: float | None = None,
     visualizer: Scene | None = None,
     shade: Shade = DARK,
+    faces: Faces | None = None,
 ) -> tuple[str, int]:
     width, height = dimensions(resolution)
     factor = scale(resolution)
     opacity = alpha(box_opacity)
-    jp_font, box_font, kr_font = fonts()
+    jp_font, box_font, kr_font = fonts() if faces is None else (faces.jp, faces.box, faces.kr)
     # 카드 텍스트의 줄바꿈이 ASS 이벤트를 나누지 않도록 한 줄로 만든다.
     title = " ".join(title.split())
     artist = " ".join(artist.split()) if artist else None
@@ -616,7 +636,7 @@ def generate_with_warnings(
         for index in countdowns
         if (
             count_position := _countdown_position(
-                units[index], index, resolution, use_ruby, floor, side_width
+                units[index], index, resolution, use_ruby, floor, side_width, faces
             )
         )
         is not None
@@ -703,10 +723,14 @@ def generate_with_warnings(
         jp_size = fitted[0][0] if fitted[0][0] is not None else 54
         ruby_size = jp_size * 0.45
         ruby_y = max(0.0, y - ruby_size * 1.3 - 3)
-        ruby_x = _ruby_positions(unit.text, ruby_groups, jp_size, x, anchor) if ruby_groups else []
+        ruby_x = (
+            _ruby_positions(unit.text, ruby_groups, jp_size, x, anchor, faces)
+            if ruby_groups
+            else []
+        )
         ruby_placement: list[tuple[int, int, bool]] = []
         for center, (_, _, reading) in zip(ruby_x, ruby_groups, strict=True):
-            advance = sum(_jp_widths(reading, ruby_size * factor)) + len(reading) * factor
+            advance = sum(_jp_widths(reading, ruby_size * factor, faces)) + len(reading) * factor
             half = math.ceil(advance / 2 + 4 * factor)  # 외곽선과 그림자 여유
             clipped = half * 2 > width
             position = (
@@ -716,7 +740,7 @@ def generate_with_warnings(
             )
             ruby_placement.append((position, half, clipped))
         if box:
-            bounds = _box_bounds(anchor, x, y, lines, fitted, resolution)
+            bounds = _box_bounds(anchor, x, y, lines, fitted, resolution, faces=faces)
             if ruby_groups:
                 left, top_y, right, bottom = bounds
                 # 루비가 원문보다 긴 경우에도 박스 좌우를 넓힌다.
@@ -782,6 +806,7 @@ def _box_bounds(
     x_offsets: list[float] | None = None,
     x_scales: list[float] | None = None,
     y_scales: list[float] | None = None,
+    faces: Faces | None = None,
 ) -> tuple[int, int, int, int]:
     # 720p 기준 좌우 24px, 상단 18px, 하단 22px 및 외곽선·그림자 여유.
     offsets = x_offsets if x_offsets is not None else [0.0] * len(lines)
@@ -790,7 +815,7 @@ def _box_bounds(
     widths = [
         max(
             (
-                _box_width_factor(part, style) * (size if fit is None else fit)
+                _box_width_factor(part, style, faces) * (size if fit is None else fit)
                 + max(len(part) - 1, 0) * spacing
             )
             * sx
