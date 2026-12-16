@@ -1,5 +1,4 @@
 import { app, BrowserWindow, session } from 'electron'
-import { once } from 'node:events'
 import { join } from 'node:path'
 
 app.setPath('userData', join(process.env.UI_TEST_TMP, 'electron'))
@@ -9,7 +8,8 @@ void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'fullscreen'))
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => permission === 'fullscreen')
   if (process.platform === 'darwin') app.dock.hide()
-  const window = new BrowserWindow({ show: false, width: 1100, height: 760, useContentSize: true, webPreferences: { sandbox: true } })
+  const window = new BrowserWindow({ show: false, width: 1100, height: 760, useContentSize: true, webPreferences: { sandbox: true, disableHtmlFullscreenWindowResize: true } })
+  for (const event of ['show', 'enter-full-screen']) window.on(event, () => { console.error(`시험 창이 화면에 나타났습니다: ${event}`); app.exit(1) })
   window.webContents.on('console-message', (_event, _level, message) => console.error(message))
   await window.loadURL(process.argv[2])
   await window.webContents.executeJavaScript('window.editorReady()')
@@ -103,10 +103,7 @@ void app.whenReady().then(async () => {
   const click = async (point) => { await send('mousePressed', point, 1); await send('mouseReleased', point) }
   const escape = async () => { for (const type of ['keyDown', 'keyUp']) await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 53 }) }
   const changeFullscreen = async (expected, act) => {
-    // 외부 제약: macOS는 전체 화면 전환 애니메이션이 끝나기 전에 되돌리면 document.fullscreenElement가 남는다. 창의 완료 이벤트를 기다린다.
-    const finished = once(window, expected ? 'enter-full-screen' : 'leave-full-screen')
     await act()
-    await finished
     return page(`window.editorFullscreen(${expected})`)
   }
   const windowed = await page('window.editorFullscreen(false)')
