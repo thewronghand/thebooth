@@ -9,6 +9,7 @@ const GATE_SECONDS = 0.01
 const FADE_LEAD = 0.01
 const SWAP_SECONDS = 0.03
 const STRETCH_PEAK_GROWTH = 1.25
+const HISTORY_SECONDS = 10
 
 export interface PracticeTrack { buffer: AudioBuffer; gain: number }
 export interface PracticeSource {
@@ -18,6 +19,9 @@ export interface PracticeSource {
   guideDb: number
 }
 export interface PracticeOptions { semitones: number; vocals: boolean; guide: boolean }
+
+export interface Heard { position: number; semitones: number }
+interface Stretch { from: number; until: number; offset: number; semitones: number }
 
 interface GuideVoice { source: AudioBufferSourceNode; fade: Fader }
 
@@ -57,7 +61,7 @@ export class PracticeEngine {
   private readonly vocalFade: Fader
   private readonly guideGain: GainNode
   private readonly length: number
-  private readonly notes: readonly GuideNote[]
+  readonly notes: readonly GuideNote[]
   private readonly guideLevel: number
   private readonly vocalLevel: number
   private guideTrack: { semitones: number; buffer: AudioBuffer } | null = null
@@ -70,6 +74,7 @@ export class PracticeEngine {
   private closing: Promise<void> | null = null
   private silentAt = 0
   private generation = 0
+  private history: Stretch[] = []
 
   static async create(context: AudioContext, source: PracticeSource, options: PracticeOptions): Promise<PracticeEngine> {
     const stretches = await Promise.all([stretchOf(context, source.mr.buffer), stretchOf(context, source.vocals.buffer)])
@@ -77,7 +82,7 @@ export class PracticeEngine {
   }
 
   private constructor(
-    private readonly context: AudioContext,
+    readonly context: AudioContext,
     source: PracticeSource,
     private readonly options: PracticeOptions,
     private readonly stretches: StretchNode[],
@@ -105,6 +110,12 @@ export class PracticeEngine {
   get currentTime(): number {
     if (!this.running) return this.offset
     return Math.min(this.duration, Math.max(this.offset, this.positionAt(this.context.currentTime - this.context.outputLatency)))
+  }
+  heardAt(moment: number): Heard | null {
+    const stretch = this.history.filter(({ from, until }) => from <= moment && moment < until).at(-1)
+    if (!stretch) return null
+    const position = stretch.offset + moment - stretch.from
+    return position < this.duration ? { position, semitones: stretch.semitones } : null
   }
   private positionAt(moment: number): number { return this.offset + moment - this.startedAt }
 
@@ -136,6 +147,7 @@ export class PracticeEngine {
     if (this.context.currentTime < this.startedAt) { this.start(this.offset); return }
     const when = this.context.currentTime + MESSAGE_LEAD + this.latency / 2
     this.schedule(when, this.positionAt(when))
+    this.remember(when, this.positionAt(when), when)
     if (guide) this.swapGuide(guide, when)
   }
   setVocals(on: boolean): void {
@@ -176,6 +188,7 @@ export class PracticeEngine {
     this.offset = position >= this.duration ? 0 : Math.max(0, position)
     this.startedAt = now + MESSAGE_LEAD + this.latency / 2 + preroll
     this.running = true
+    this.remember(this.startedAt, this.offset, now - this.context.outputLatency)
     this.gate.fadeTo(0, now + FADE_LEAD, GATE_SECONDS)
     this.gate.fadeTo(1, this.startedAt - GATE_SECONDS, GATE_SECONDS)
     this.schedule(this.startedAt - preroll, this.offset - preroll)
@@ -186,11 +199,22 @@ export class PracticeEngine {
   private halt(): void {
     const start = this.context.currentTime + FADE_LEAD
     this.running = false
+    this.cutHistory(this.context.currentTime - this.context.outputLatency)
     this.silentAt = start + GATE_SECONDS
     this.gate.fadeTo(0, start, GATE_SECONDS)
     for (const node of this.stretches) void node.schedule({ active: false, output: this.silentAt })
     this.stopGuide(start)
     this.clearEnding()
+  }
+  private remember(from: number, offset: number, cut: number): void {
+    this.cutHistory(cut)
+    this.history.push({ from, until: Infinity, offset, semitones: this.options.semitones })
+  }
+  private cutHistory(cut: number): void {
+    const oldest = this.context.currentTime - HISTORY_SECONDS
+    this.history = this.history
+      .map((stretch) => ({ ...stretch, until: Math.min(stretch.until, cut) }))
+      .filter((stretch) => stretch.until > stretch.from && stretch.until > oldest)
   }
   private schedule(output: number, input: number): void {
     for (const node of this.stretches) void node.schedule({ active: true, rate: 1, output, input, semitones: this.options.semitones })
