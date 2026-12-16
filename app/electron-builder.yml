@@ -32,6 +32,8 @@ mac:
       arch: [arm64]
   identity: null
   hardenedRuntime: false
+  extendInfo:
+    NSMicrophoneUsageDescription: 연습 모드에서 부른 음정을 점수로 보여 주려고 마이크를 사용합니다. 소리를 저장하거나 보내지 않습니다.
   fileAssociations:
     - ext: booth
       name: thebooth 프로젝트
