@@ -1,5 +1,5 @@
 import { Button } from '@thewrong/ui'
-import type { ReactNode, RefObject } from 'react'
+import { useState, type ReactNode, type RefObject } from 'react'
 import { Spinner } from '@/components/Spinner'
 import { TruncatedText } from '@/components/TruncatedText'
 import { keyName } from '@/features/editor/keyLogic'
@@ -14,7 +14,10 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import type { Api, Song } from '@/lib/api'
 import { MAX_SEMITONES } from './engine/practiceEngine'
+import { MicSettings } from './MicSettings'
+import { PitchBars } from './PitchBars'
 import { usePractice } from './usePractice'
+import { NO_NOTES, useScoring } from './useScoring'
 
 export interface PracticePlayback { semitones: number; audio: RefObject<PlaybackClock | null>; playing: boolean; position: number }
 
@@ -32,18 +35,26 @@ interface Props {
 export function PracticeScreen({ api, song, keysEnabled, modeSwitch, rootRef, pauseRef, onBack, renderMonitor }: Props) {
   const practice = usePractice(api, song)
   const { options, position, duration, playing } = practice
+  const scoring = useScoring(practice.engine, practice.pause)
+  const [micSettings, setMicSettings] = useState(false)
   const { fullscreen, error: fullscreenError, toggle: toggleFullscreen } = useMonitorFullscreen(null)
   const ready = practice.load === 'ready'
+  const singable = hasNotes(song)
+  const toggle = () => {
+    if (!playing && position >= duration) scoring.reset()
+    practice.toggle()
+  }
+  const restart = () => { scoring.reset(); practice.restart() }
   const latest = useLatestRef({
     pause: practice.pause,
-    playback: { playable: ready, duration, now: () => practice.clock.current.currentTime, toggle: practice.toggle, beginSeek: practice.beginSeek, moveSeek: practice.moveSeek, endSeek: practice.endSeek }
+    playback: { playable: ready, duration, now: () => practice.clock.current.currentTime, toggle, beginSeek: practice.beginSeek, moveSeek: practice.moveSeek, endSeek: practice.endSeek }
   })
   usePlaybackKeys(keysEnabled, latest)
   useAbortableEffect((signal) => {
     pauseRef.current = () => latest.current.pause()
     signal.addEventListener('abort', () => { pauseRef.current = null })
   }, [pauseRef, latest])
-  const error = practice.error ?? fullscreenError
+  const error = practice.error ?? scoring.error ?? fullscreenError
 
   return <section ref={rootRef} tabIndex={-1} aria-label="연습" className="fixed inset-0 z-40 flex min-h-0 flex-col bg-brand-950 text-white outline-none">
     {!fullscreen && <header className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 text-slate-900">
@@ -54,6 +65,7 @@ export function PracticeScreen({ api, song, keysEnabled, modeSwitch, rootRef, pa
     <div className="min-h-0 flex-1 p-3">
       <div className="flex h-full items-center justify-center [container-type:size]">{renderMonitor({ semitones: options.semitones, audio: practice.clock, playing, position })}</div>
     </div>
+    {(scoring.state === 'on' || scoring.state === 'lost') && <PitchBars session={scoring.session} clock={practice.clock} score={scoring.score} />}
     <div role="group" aria-label="연습 조작" className="flex shrink-0 flex-col gap-2 px-4 pb-4">
       <div className="flex items-center gap-3 text-sm tabular-nums">
         <span>{formatTime(position)}</span>
@@ -61,8 +73,8 @@ export function PracticeScreen({ api, song, keysEnabled, modeSwitch, rootRef, pa
         <span>{formatTime(duration)}</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <IconAction label={playing ? '일시 정지' : '재생'} icon={playing ? 'pause' : 'play'} primary inverse large keyshortcuts="Space" description={PLAYBACK_KEYS_HINT} disabled={!ready} onClick={practice.toggle} />
-        <IconAction label="처음부터" icon="restart" inverse large disabled={!ready} onClick={practice.restart} />
+        <IconAction label={playing ? '일시 정지' : '재생'} icon={playing ? 'pause' : 'play'} primary inverse large keyshortcuts="Space" description={PLAYBACK_KEYS_HINT} disabled={!ready} onClick={toggle} />
+        <IconAction label="처음부터" icon="restart" inverse large disabled={!ready} onClick={restart} />
         <div className="min-w-0 flex-1 px-2 text-sm">
           {practice.load === 'loading' && <span role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />소리를 준비하는 중</span>}
           {error && <span role="alert" className="flex items-center gap-2 text-rose-300">{error}{practice.load === 'error' && <Button type="button" appearance="link" color="inherit" onClick={practice.retry}>다시 시도</Button>}</span>}
@@ -72,10 +84,13 @@ export function PracticeScreen({ api, song, keysEnabled, modeSwitch, rootRef, pa
           <output className="w-10 text-center font-bold tabular-nums">{keyName(options.semitones)}</output>
           <IconAction label="키 높이기" icon="plus" inverse large disabled={!ready || options.semitones >= MAX_SEMITONES} onClick={() => practice.shiftKey(1)} />
         </div>
-        <IconAction label="가이드" icon="guide" inverse large pressed={options.guide} disabled={!ready || !hasNotes(song)} reason={hasNotes(song) ? null : '가이드에 사용할 음표가 없습니다.'} onClick={practice.toggleGuide} />
+        <IconAction label="가이드" icon="guide" inverse large pressed={options.guide} disabled={!ready || !singable} reason={singable ? null : '가이드에 사용할 음표가 없습니다.'} onClick={practice.toggleGuide} />
         <IconAction label="원곡 보컬" icon="vocals" inverse large pressed={options.vocals} disabled={!ready} onClick={practice.toggleVocals} />
+        <IconAction label="마이크" icon="mic" inverse large pressed={scoring.state === 'on' || scoring.state === 'opening'} disabled={!ready || !singable} reason={singable ? null : NO_NOTES} description="이어폰을 끼고 부르면 음정과 점수를 보여 줍니다." onClick={scoring.toggle} />
+        <IconAction label="마이크 설정" icon="settings" inverse large disabled={!ready || !singable} reason={singable ? null : NO_NOTES} onClick={() => setMicSettings(true)} />
         <IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse large onClick={toggleFullscreen} />
       </div>
     </div>
+    <MicSettings open={micSettings} scoring={scoring} onClose={() => setMicSettings(false)} />
   </section>
 }

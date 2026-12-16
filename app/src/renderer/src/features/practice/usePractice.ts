@@ -110,7 +110,7 @@ export function usePractice(api: Api, song: Song) {
   }
 
   return {
-    clock, options, load, error, duration, position, playing,
+    engine, clock, options, load, error, duration, position, playing,
     toggle, pause, beginSeek, moveSeek: moveTo, endSeek,
     restart: () => { void play(0) },
     shiftKey: (step: number) => change({ semitones: clampSemitones(options.semitones + step) }),
