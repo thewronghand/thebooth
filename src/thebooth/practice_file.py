@@ -1,0 +1,192 @@
+"""폰용 연습 파일(`.boothplay`). 폰 앱이 이 파일 하나와 앱에 든 글꼴만으로 연습 화면을 연다.
+
+zip 묶음이고 맨 뒤에 `manifest.json`이 있다. 소리·배경은 이미 압축돼 있어 그대로 담고 글자
+자료만 압축한다. 이 컴퓨터의 경로와 원곡 파일은 담지 않는다.
+읽는 쪽: `app/src/renderer/src/features/practice/file/practiceFile.ts`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import wave
+import zipfile
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from thebooth import audio, phone_fonts, video
+from thebooth.progress import Progress
+
+if TYPE_CHECKING:
+    from thebooth.melody import Note
+
+FORMAT = "thebooth-practice"
+VERSION = 1
+SUFFIX = ".boothplay"
+MANIFEST = "manifest.json"
+AUDIO_BITRATE = "192k"
+# AAC 인코더가 앞에 붙이는 샘플 수. m4a의 편집 목록을 읽는 디코더는 스스로 빼고, 읽지 않는
+# 디코더에서는 읽는 쪽이 이 값과 원래 길이로 알아내 뺀다.
+AUDIO_PRIMING = 1024
+_CHUNK = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Background:
+    kind: str  # solid·image·video
+    file: Path | None = None
+
+
+@dataclass(frozen=True)
+class Visualizer:
+    square: str | None
+    wide: str | None
+    opacity: int
+    levels: Sequence[float]
+    level_rate: int
+    shade: Sequence[Sequence[Any]]
+    boxes: dict[str, Sequence[float]]
+
+
+@dataclass(frozen=True)
+class Content:
+    project_id: str
+    title: str
+    artist: str | None
+    semitones: int
+    guide: bool
+    guide_level_db: float
+    resolution: str
+    notes: Sequence[Note]
+    subtitles: str | None
+    background: Background
+    visualizer: Visualizer | None
+
+
+@dataclass(frozen=True)
+class Track:
+    file: Path
+    gain: float
+    frames: int
+
+
+def encode(wav: Path, gain: float, output: Path, ffmpeg: Path, progress: Progress) -> Track:
+    """연습 화면이 받는 WAV를 AAC로 줄인다. 음량은 `gain`을 곱해야 PC와 같다."""
+    with wave.open(str(wav), "rb") as stream:
+        frames = stream.getnframes()
+    command = [
+        *(str(ffmpeg), "-nostdin", "-hide_banner", "-loglevel", "error", "-y"),
+        *("-f", "wav", "-protocol_whitelist", "file,pipe", "-i", str(wav.resolve())),
+        *("-map", "0:a", "-map_metadata", "-1", "-c:a", "aac", "-b:a", AUDIO_BITRATE),
+        *("-movflags", "+faststart", "-progress", "pipe:1", "-f", "ipod", str(output)),
+    ]
+    video._run_ffmpeg(command, str(output.parent), progress, frames / audio.SAMPLE_RATE)
+    return Track(output, gain, frames)
+
+
+@dataclass
+class _Archive:
+    bundle: zipfile.ZipFile
+    progress: Progress
+    files: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def add(self, name: str, path: Path) -> str:
+        digest = hashlib.sha256()
+        size = 0
+        with path.open("rb") as source, self._open(name, zipfile.ZIP_STORED) as target:
+            while data := source.read(_CHUNK):
+                self.progress.check_cancelled()
+                digest.update(data)
+                size += len(data)
+                target.write(data)
+        self.files[name] = {"size": size, "sha256": digest.hexdigest()}
+        return name
+
+    def add_text(self, name: str, text: str) -> str:
+        data = text.encode("utf-8")
+        with self._open(name, zipfile.ZIP_DEFLATED) as target:
+            target.write(data)
+        self.files[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        return name
+
+    def _open(self, name: str, method: int) -> Any:
+        # ZipInfo의 기본 시각(1980년)을 그대로 써서 같은 내용이면 같은 파일이 된다.
+        info = zipfile.ZipInfo(name)
+        info.compress_type = method
+        return self.bundle.open(info, "w")
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Progress) -> None:
+    if mr.frames != vocals.frames:
+        raise ValueError("MR과 보컬의 길이가 다릅니다.")
+    with zipfile.ZipFile(output, "w") as bundle:
+        archive = _Archive(bundle, progress)
+        tracks = {
+            name: {"file": archive.add(f"audio/{name}.m4a", track.file), "gain": track.gain}
+            for name, track in (("mr", mr), ("vocals", vocals))
+        }
+        background: dict[str, Any] = {"kind": content.background.kind}
+        if content.background.file is not None:
+            source = content.background.file
+            background["file"] = archive.add(f"background{source.suffix.lower()}", source)
+        notes = [[note.start, note.end, note.midi] for note in content.notes]
+        visualizer = None
+        if content.visualizer is not None:
+            scene = content.visualizer
+            visualizer = {
+                "square": scene.square or "off",
+                "wide": scene.wide or "off",
+                "opacity": scene.opacity,
+                "file": archive.add_text(
+                    "visualizer.json",
+                    _json(
+                        {
+                            "levels": list(scene.levels),
+                            "level_rate": scene.level_rate,
+                            "shade": [list(change) for change in scene.shade],
+                            "boxes": {name: list(box) for name, box in scene.boxes.items()},
+                        }
+                    ),
+                ),
+            }
+        manifest = {
+            "format": FORMAT,
+            "version": VERSION,
+            "project_id": content.project_id,
+            "title": content.title,
+            "artist": content.artist,
+            "duration": mr.frames / audio.SAMPLE_RATE,
+            "practice": {
+                "semitones": content.semitones,
+                "guide": content.guide,
+                "guide_level_db": content.guide_level_db,
+            },
+            "audio": {
+                "sample_rate": audio.SAMPLE_RATE,
+                "frames": mr.frames,
+                "priming": AUDIO_PRIMING,
+                **tracks,
+            },
+            "notes": archive.add_text("notes.json", _json(notes)),
+            "screen": {
+                "resolution": content.resolution,
+                "subtitles": archive.add_text("subtitles.ass", content.subtitles)
+                if content.subtitles is not None
+                else None,
+                "background": background,
+                "visualizer": visualizer,
+            },
+            "fonts": phone_fonts.required(
+                subtitles=content.subtitles is not None, visualizer=visualizer is not None
+            ),
+            "files": archive.files,
+        }
+        progress.check_cancelled()
+        with archive._open(MANIFEST, zipfile.ZIP_DEFLATED) as target:
+            target.write(_json(manifest).encode("utf-8"))
