@@ -1,9 +1,11 @@
 import createStretch, { type StretchNode } from 'signalsmith-stretch'
+import { Fader } from './fader'
 import { guideReferenceLevel, guideTrack, type GuideNote } from './guide'
 
 export const MAX_SEMITONES = 12
 const MESSAGE_LEAD = 0.04
 const GATE_SECONDS = 0.01
+const FADE_LEAD = 0.01
 const SWAP_SECONDS = 0.03
 const STRETCH_PEAK_GROWTH = 1.25
 
@@ -16,7 +18,7 @@ export interface PracticeSource {
 }
 export interface PracticeOptions { semitones: number; vocals: boolean; guide: boolean }
 
-interface GuideVoice { source: AudioBufferSourceNode; fade: GainNode }
+interface GuideVoice { source: AudioBufferSourceNode; fade: Fader }
 
 const linear = (db: number) => 10 ** (db / 20)
 const channelsOf = (buffer: AudioBuffer) => Array.from({ length: buffer.numberOfChannels }, (_, channel) => buffer.getChannelData(channel))
@@ -50,8 +52,8 @@ export class PracticeEngine {
   readonly duration: number
   onEnd: (() => void) | null = null
   private readonly output: GainNode
-  private readonly gate: GainNode
-  private readonly vocalGain: GainNode
+  private readonly gate: Fader
+  private readonly vocalFade: Fader
   private readonly guideGain: GainNode
   private readonly length: number
   private readonly notes: readonly GuideNote[]
@@ -85,14 +87,14 @@ export class PracticeEngine {
     this.guideLevel = notes.length ? guideReferenceLevel(notes, channelsOf(vocals.buffer), context.sampleRate) * vocals.gain : 0
     const guide = notes.length ? guideTrack(notes, this.length, 0, context.sampleRate, this.guideLevel) : null
     this.output = new GainNode(context, { gain: 1 / Math.max(1, mixPeak(mr, vocals, guide, linear(guideDb)) * STRETCH_PEAK_GROWTH) })
-    this.gate = new GainNode(context, { gain: 0 })
-    this.vocalGain = new GainNode(context, { gain: options.vocals ? vocals.gain : 0 })
+    this.gate = new Fader(context, 0)
+    this.vocalFade = new Fader(context, options.vocals ? vocals.gain : 0)
     this.guideGain = new GainNode(context, { gain: linear(guideDb) })
     this.vocalLevel = vocals.gain
-    stretches[0].connect(new GainNode(context, { gain: mr.gain })).connect(this.gate)
-    stretches[1].connect(this.vocalGain).connect(this.gate)
-    this.guideGain.connect(this.gate)
-    this.gate.connect(this.output).connect(context.destination)
+    stretches[0].connect(new GainNode(context, { gain: mr.gain })).connect(this.gate.node)
+    stretches[1].connect(this.vocalFade.node).connect(this.gate.node)
+    this.guideGain.connect(this.gate.node)
+    this.gate.node.connect(this.output).connect(context.destination)
   }
 
   get playing(): boolean { return this.running }
@@ -135,14 +137,14 @@ export class PracticeEngine {
   }
   setVocals(on: boolean): void {
     this.options.vocals = on
-    this.ramp(this.vocalGain.gain, on ? this.vocalLevel : 0, this.context.currentTime, SWAP_SECONDS)
+    this.vocalFade.fadeTo(on ? this.vocalLevel : 0, this.context.currentTime + FADE_LEAD, SWAP_SECONDS)
   }
   setGuide(on: boolean): void {
     this.options.guide = on
     if (!this.running) return
-    if (!on) { this.stopGuide(this.context.currentTime); return }
+    if (!on) { this.stopGuide(this.context.currentTime + FADE_LEAD); return }
     const buffer = this.guideBuffer()
-    if (buffer) this.swapGuide(buffer, Math.max(this.startedAt, this.context.currentTime + GATE_SECONDS))
+    if (buffer) this.swapGuide(buffer, Math.max(this.startedAt, this.context.currentTime + FADE_LEAD))
   }
   async close(): Promise<void> {
     if (this.closed) return
@@ -163,20 +165,19 @@ export class PracticeEngine {
     this.offset = position >= this.duration ? 0 : Math.max(0, position)
     this.startedAt = now + MESSAGE_LEAD + this.latency / 2 + preroll
     this.running = true
-    this.ramp(this.gate.gain, 0, now, GATE_SECONDS)
-    this.gate.gain.setValueAtTime(0, this.startedAt - GATE_SECONDS)
-    this.gate.gain.linearRampToValueAtTime(1, this.startedAt)
+    this.gate.fadeTo(0, now + FADE_LEAD, GATE_SECONDS)
+    this.gate.fadeTo(1, this.startedAt - GATE_SECONDS, GATE_SECONDS)
     this.schedule(this.startedAt - preroll, this.offset - preroll)
-    this.stopGuide(now)
+    this.stopGuide(now + FADE_LEAD)
     if (guide) this.swapGuide(guide, this.startedAt)
     this.finishAt(this.startedAt + this.duration - this.offset)
   }
   private halt(): void {
-    const now = this.context.currentTime
+    const start = this.context.currentTime + FADE_LEAD
     this.running = false
-    this.ramp(this.gate.gain, 0, now, GATE_SECONDS)
-    for (const node of this.stretches) void node.schedule({ active: false, output: now + GATE_SECONDS })
-    this.stopGuide(now)
+    this.gate.fadeTo(0, start, GATE_SECONDS)
+    for (const node of this.stretches) void node.schedule({ active: false, output: start + GATE_SECONDS })
+    this.stopGuide(start)
     this.clearEnding()
   }
   private schedule(output: number, input: number): void {
@@ -218,11 +219,10 @@ export class PracticeEngine {
     this.stopGuide(when)
     const position = Math.max(0, this.positionAt(when))
     const source = new AudioBufferSourceNode(this.context, { buffer })
-    const fade = new GainNode(this.context, { gain: 0 })
-    source.connect(fade).connect(this.guideGain)
-    fade.gain.setValueAtTime(0, when)
-    fade.gain.linearRampToValueAtTime(1, when + (position === 0 ? 0 : SWAP_SECONDS))
-    source.onended = () => fade.disconnect()
+    const fade = new Fader(this.context, 0)
+    source.connect(fade.node).connect(this.guideGain)
+    fade.fadeTo(1, when, position === 0 ? 0 : SWAP_SECONDS)
+    source.onended = () => fade.node.disconnect()
     source.start(when, position)
     this.guide = { source, fade }
   }
@@ -230,11 +230,7 @@ export class PracticeEngine {
     const voice = this.guide
     this.guide = null
     if (!voice) return
-    this.ramp(voice.fade.gain, 0, when, SWAP_SECONDS)
+    voice.fade.fadeTo(0, when, SWAP_SECONDS)
     voice.source.stop(when + SWAP_SECONDS)
-  }
-  private ramp(param: AudioParam, value: number, from: number, seconds: number): void {
-    param.cancelAndHoldAtTime(from)
-    param.linearRampToValueAtTime(value, from + seconds)
   }
 }
