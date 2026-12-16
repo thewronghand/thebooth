@@ -1,5 +1,5 @@
 import type { JobSnapshot, Variant } from '@/lib/api'
-import { variantLabel } from './songLogic'
+import { PRACTICE_FILE_LABEL, variantLabel } from './songLogic'
 
 export interface OutputGroup { label: string; paths: string[] }
 
@@ -20,9 +20,11 @@ export function outputGroups(snapshot: JobSnapshot, variants: Variant[]): Output
   }
   if (snapshot.status === 'done') return []
   const grouped = new Map<number, string[]>()
+  const practice: string[] = []
   const other: string[] = []
   for (const [key, path] of Object.entries(snapshot.partial ?? {})) {
     if (typeof path !== 'string') continue
+    if (/^export_\d+_boothplay$/.test(key)) { practice.push(path); continue }
     const match = /^export_(\d+)_/.exec(key)
     if (!match) { other.push(path); continue }
     const index = Number(match[1])
@@ -31,6 +33,7 @@ export function outputGroups(snapshot: JobSnapshot, variants: Variant[]): Output
   const groups = [...grouped.entries()].sort(([left], [right]) => left - right).map(([index, paths]) => ({
     label: variants[index - 1] ? variantLabel(variants[index - 1]) : `변형 ${index}`, paths
   }))
+  if (practice.length) groups.push({ label: PRACTICE_FILE_LABEL, paths: practice })
   if (other.length) groups.push({ label: '기타 파일', paths: other })
   return groups
 }

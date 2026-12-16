@@ -2728,8 +2728,8 @@ class Library:
                     ),
                     SpanProgress(reporter, len(variants) * KEY_UNITS, KEY_UNITS),
                 )
-                partial["export_practice"] = path
                 completed.append({"label": PRACTICE_LABEL, "paths": {"boothplay": path}})
+                partial[f"export_{len(completed)}_boothplay"] = path
                 reporter.advance((len(variants) + 1) * KEY_UNITS)
                 reporter.check_cancelled()
             return ExportResult(completed)

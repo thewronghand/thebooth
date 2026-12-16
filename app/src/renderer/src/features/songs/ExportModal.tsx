@@ -10,7 +10,7 @@ import { checkFolder, type WriteHelp } from '@/lib/folderCheck'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { ExportForm } from './ExportForm'
 import { SongJobProgress } from './SongJobProgress'
-import { initialExport, unresolvedAlignmentCount } from './songLogic'
+import { initialExport, showsScreen, unresolvedAlignmentCount } from './songLogic'
 import { initialTasteStart } from '@/features/editor/TastePanel'
 import { bridge } from '@/lib/bridge'
 
@@ -77,7 +77,7 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
         if (failure) return
         checkedFolder.current = value.output_dir
       }
-      if (value.formats.includes('mp4') && value.lyrics !== false && unresolved > 0 && !await confirm({ title: '임시 타이밍 내보내기', message: `${unresolved}줄이 임시 타이밍입니다. 그대로 내보낼까요?`, action: '내보내기' })) return
+      if (showsScreen(value) && value.lyrics !== false && unresolved > 0 && !await confirm({ title: '임시 타이밍 내보내기', message: `${unresolved}줄이 임시 타이밍입니다. 그대로 내보낼까요?`, action: '내보내기' })) return
       if (await onExport({ ...value, output_dir_picked: Boolean(value.output_dir_picked) && value.output_dir !== defaultFolder })) setProgress(true)
     } finally { request.current = false }
   }

@@ -3,6 +3,7 @@ import { Pencil, Plus } from 'lucide-react'
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
+import { InfoTip } from '@/components/InfoTip'
 import { LockTip } from '@/components/LockTip'
 import { ReasonButton } from '@/components/ReasonButton'
 import { Spinner } from '@/components/Spinner'
@@ -12,7 +13,7 @@ import { visualizerLabel, visualizerSlots } from '@/features/editor/visualizer'
 import type { WriteHelp } from '@/lib/folderCheck'
 import type { Api, BoxTone, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
 import { IconAction } from './IconAction'
-import { MR_METHODS, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, genderName, hasNotes, mp4Problem, removeVariant, selectedBackground, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
+import { MR_METHODS, PRACTICE_FILE_LABEL, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, genderName, hasNotes, madePerKey, removeVariant, screenProblem, selectedBackground, showsScreen, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
 import { useGuidePreview, type GuidePreviewSettings } from './useGuidePreview'
 import { bridge } from '@/lib/bridge'
 
@@ -22,6 +23,7 @@ const GENDER_OPTIONS: SelectOption[] = [
   { value: 'none', label: '전환 없음' }, { value: 'm2f', label: '남→여 (+5)' }, { value: 'f2m', label: '여→남 (-5)' }
 ]
 const BOX_TONES: Record<BoxTone, string> = { dark: '어두운', light: '밝은', auto: '배경에 맞춘' }
+const PRACTICE_FILE_HINT = '폰 앱에서 키를 바꿔 가며 연습하는 파일로, 곡마다 하나만 만듭니다. 처음 열 때는 키 목록의 첫 번째 키로 시작합니다.'
 const NO_VARIANT: Variant = { key: 0, gender: null }
 const keepTypedMinus = (db: number): number | string => Object.is(db, -0) ? '-0' : db
 
@@ -63,13 +65,17 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const [writeHelp, setWriteHelp] = useState<WriteHelp | null>(null)
   const preview = useGuidePreview(api, song.id, previewStart, () => onBeforePreview?.())
   const lyricsReady = song.has_lyrics && song.status.alignment === 'ready'
-  const reason = mp4Problem(song, models, lyricsReady && form.lyrics !== false)
+  const needsLyrics = lyricsReady && form.lyrics !== false
+  const reason = screenProblem(song, models, 'mp4', needsLyrics)
+  const practiceReason = screenProblem(song, models, 'boothplay', needsLyrics)
   const normalizedForm = !song.source?.video && form.background === 'source' ? { ...form, background: null } : form
   const effectiveForm = lyricsReady ? normalizedForm : { ...normalizedForm, lyrics: false }
   const problem = exportProblem(song, effectiveForm, models)
   const made = song.status.separation === 'ready'
   const mp4Selected = effectiveForm.formats.includes('mp4')
   const mp4Locked = !mp4Selected && reason ? reason.message : null
+  const practiceSelected = effectiveForm.formats.includes('boothplay')
+  const practiceLocked = !practiceSelected && practiceReason ? practiceReason.message : null
   const lyricsLocked = lyricsReady ? null : song.has_lyrics ? "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다." : "가사는 편집기 '가사' 탭에서 넣을 수 있습니다."
   const selected = selectedBackground(normalizedForm, song)
   const backgroundLabel = selected === 'source' ? '원본 영상' : selected === 'image' ? '배경 이미지' : '단색'
@@ -80,7 +86,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const visualizerSummary = boxed ? visualizer : `${visualizer}(${boxTone} 바탕 ${form.box_opacity}%)`
   const total = totalSemitones({ key, gender })
   const first = form.variants[0] ?? NO_VARIANT
-  const fileSuffix = form.variants.length ? `- ${variantLabel(first)}${form.variants.length > 1 ? ` 외 ${form.variants.length - 1}개` : ''}` : null
+  const fileSuffix = form.variants.length && madePerKey(form) ? `- ${variantLabel(first)}${form.variants.length > 1 ? ` 외 ${form.variants.length - 1}개` : ''}` : null
   const guideReady = hasNotes(song)
   const withLyrics = lyricsReady && form.lyrics !== false
   const withVisualizer = visualizer !== '' && hasNotes(song)
@@ -118,10 +124,14 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="출력 형식">
           <LockTip fill reason={mp4Locked}><FormatOption checked={mp4Selected} disabled={mp4Locked !== null} onChange={(on) => setForm((previous) => ({ ...previous, formats: toggleFormat(previous.formats, 'mp4', on) }))}>영상 (MP4)</FormatOption></LockTip>
           <FormatOption checked={form.formats.includes('mp3')} disabled={false} onChange={(on) => setForm((previous) => ({ ...previous, formats: toggleFormat(previous.formats, 'mp3', on) }))}>음성 (MP3)</FormatOption>
+          <div className="relative col-span-2">
+            <LockTip fill reason={practiceLocked}><FormatOption checked={practiceSelected} disabled={practiceLocked !== null} onChange={(on) => setForm((previous) => ({ ...previous, formats: toggleFormat(previous.formats, 'boothplay', on) }))}>{PRACTICE_FILE_LABEL}</FormatOption></LockTip>
+            <span className="absolute top-1/2 right-3 flex -translate-y-1/2"><InfoTip label={`${PRACTICE_FILE_LABEL} 설명`} description={PRACTICE_FILE_HINT} /></span>
+          </div>
         </div>
         {reason?.settings && <p className="text-xs text-slate-500"><Button type="button" appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
       </div>
-      <fieldset disabled={!mp4Selected} aria-label="영상 설정" className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-sm disabled:opacity-50">
+      <fieldset disabled={!showsScreen(effectiveForm)} aria-label="영상 설정" className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-sm disabled:opacity-50">
         <LockTip fill reason={lyricsLocked}><label className={`flex items-center gap-2 ${lyricsLocked ? 'text-slate-400' : ''}`}><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={withLyrics} disabled={lyricsLocked !== null} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label></LockTip>
         <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{(withLyrics || withVisualizer) && ` · ${boxLabel}`}{withLyrics && form.ruby && song.has_ruby && ' · 루비'}{withLyrics && form.countdown && ' · 카운트다운'}{form.title_card && ' · 곡 정보 카드'}{withVisualizer && ` · ${visualizerSummary}`}</p>
       </fieldset>
