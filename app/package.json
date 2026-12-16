@@ -10,12 +10,16 @@
     "build": "electron-vite build",
     "dist:mac": "node scripts/fetch-uv.mjs macos-arm64 && electron-vite build && electron-builder --mac dmg --arm64",
     "dist:win": "node scripts/fetch-uv.mjs windows-x64 && electron-vite build && electron-builder --win nsis --x64",
+    "dist:android": "node scripts/build-phone.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "eslint . --max-warnings 0 && node scripts/lint-effect-wrappers.mjs",
     "test": "vitest run",
     "postinstall": "install-electron"
   },
   "devDependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/cli": "9.2.0",
+    "@capacitor/core": "9.2.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",

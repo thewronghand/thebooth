@@ -1,0 +1,10 @@
+{
+  "appId": "com.thewronghand.thebooth",
+  "appName": "thebooth",
+  "webDir": "dist/phone/web",
+  "backgroundColor": "#061933",
+  "loggingBehavior": "debug",
+  "plugins": {
+    "SystemBars": { "style": "DARK", "initialViewportFitValueHint": "cover" }
+  }
+}

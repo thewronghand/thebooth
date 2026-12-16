@@ -114,7 +114,7 @@ const rendererRules = (owns = {}) => ({
 })
 
 export default tseslint.config(
-  { ignores: ['node_modules/**', 'out/**', 'dist/**', 'build/**', 'coverage/**'] },
+  { ignores: ['node_modules/**', 'out/**', 'dist/**', 'build/**', 'coverage/**', 'android/**'] },
   { linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'error' } },
   { plugins: { policy: commentPolicy }, rules: { 'policy/external-constraint-only': 'error' } },
   js.configs.recommended,
