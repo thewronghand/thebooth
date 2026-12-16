@@ -320,6 +320,8 @@ pnpm test:android        # 곡 보관 코드(Java) 시험. 폰이나 에뮬레�
 없으므로 같은 컴퓨터에서 만들고, 키가 없으면 새로 만들지 않고 멈춘다. 앱은 인터넷 권한이 없고
 안드로이드 자동 백업·기기 이전에서도 빠진다.
 
+버전을 올리지 않고 APK를 다시 나눠 줄 때는 `app/android/app/build.gradle`의 `phoneBuild`를 올린다.
+
 화면 코드는 `app/src/renderer/src/phone`, 안드로이드 코드는 `app/android`에 있다. 연습 엔진·자막·
 비주얼라이저·연습 파일 읽기는 PC 앱과 같은 코드를 쓴다.
 
