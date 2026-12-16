@@ -2,16 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Api, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
-const mixer = vi.hoisted(() => ({ pause: vi.fn(), endScrub: vi.fn(async () => {}), load: 'ready', reduction: 0, playKey: 0, controls: { vocals: { enabled: true }, mr: { enabled: true }, original: { enabled: false } } }))
+const mixer = vi.hoisted(() => ({ pause: vi.fn(), beginScrub: vi.fn(), scrubTo: vi.fn(), endScrub: vi.fn(async () => {}), load: 'ready', reduction: 0, playKey: 0, controls: { vocals: { enabled: true }, mr: { enabled: true }, original: { enabled: false } } }))
+const creating = vi.hoisted(() => ({ wait: Promise.resolve() as Promise<void> }))
 const engines = vi.hoisted(() => [] as { options: object; playing: boolean; currentTime: number; duration: number; onEnd: (() => void) | null; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; seek: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; setSemitones: ReturnType<typeof vi.fn>; setVocals: ReturnType<typeof vi.fn>; setGuide: ReturnType<typeof vi.fn> }[])
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('signalsmith-stretch', () => ({ default: {} }))
-vi.mock('@/features/editor/useMixer', () => ({ useMixer: () => ({ clock: { current: null }, mixer }) }))
+vi.mock('@/features/editor/useMixer', () => ({ useMixer: () => ({ clock: { current: { currentTime: 1 } }, mixer }) }))
 vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null }) }))
 vi.mock('@/features/practice/engine/practiceEngine', async (original) => ({
   ...await original<typeof import('@/features/practice/engine/practiceEngine')>(),
   PracticeEngine: {
     create: async (_context: unknown, _source: unknown, options: object) => {
+      await creating.wait
       const engine = {
         options, playing: false, currentTime: 0, duration: 60, onEnd: null,
         play: vi.fn(async (at: number) => { engine.playing = true; engine.currentTime = at }),
@@ -33,14 +35,15 @@ import { usePractice } from '@/features/practice/usePractice'
 const song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, note_count: 2, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: { guide: true, variants: [{ key: 2, gender: null }] }, last_job: null } as unknown as Song
 let harness: HookHarness | undefined
 let stored: Map<string, string>
+let keydown: Set<(event: object) => void>
 const closed = vi.fn(async () => {})
 
 beforeEach(() => {
-  engines.length = 0; stored = new Map(); vi.clearAllMocks()
+  engines.length = 0; creating.wait = Promise.resolve(); keydown = new Set(); stored = new Map(); vi.clearAllMocks()
   const localStorage = { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value) }, removeItem: (key: string) => { stored.delete(key) } }
   vi.stubGlobal('AudioContext', class { decodeAudioData = async () => ({}); close = closed })
   vi.stubGlobal('document', { activeElement: null, hidden: false, addEventListener: () => {}, removeEventListener: () => {} })
-  vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, localStorage, setTimeout, clearTimeout, requestAnimationFrame: () => 0, cancelAnimationFrame: () => {}, matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }), addEventListener: () => {}, removeEventListener: () => {} })
+  vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, localStorage, setTimeout, clearTimeout, requestAnimationFrame: () => 0, cancelAnimationFrame: () => {}, matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }), addEventListener: (type: string, listener: (event: object) => void) => { if (type === 'keydown') keydown.add(listener) }, removeEventListener: (_type: string, listener: (event: object) => void) => { keydown.delete(listener) } })
 })
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals() })
 async function flush() { for (let i = 0; i < 6; i += 1) { await new Promise((resolve) => setTimeout(resolve, 0)); await harness!.flush() } }
@@ -71,6 +74,15 @@ describe('편집과 연습 전환', () => {
     await change('edit')
     expect(practice()).toBeUndefined(); expect(editor().props.hidden).toBe(false)
     expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it('편집기에서 화살표 키로 탐색하던 중에 연습으로 가도 편집기 소리가 다시 나지 않는다', async () => {
+    await mount()
+    for (const listener of [...keydown]) listener({ key: 'ArrowRight', target: null, preventDefault: () => {} })
+    expect(mixer.beginScrub).toHaveBeenCalledOnce()
+    await change('practice')
+    expect(mixer.endScrub).toHaveBeenCalledOnce()
+    expect(mixer.pause.mock.invocationCallOrder.at(-1)).toBeGreaterThan(mixer.endScrub.mock.invocationCallOrder[0])
   })
 
   it('다른 창에서 미리듣기를 하거나 떠나서 멈출 때 연습 소리도 멈춘다', async () => {
@@ -119,6 +131,38 @@ describe('연습 재생', () => {
     practice.beginSeek(); await flush(); expect(practice.playing).toBe(false)
     practice.endSeek(30); await flush()
     expect(engines[0].play).toHaveBeenLastCalledWith(30); expect(practice.playing).toBe(true)
+  })
+
+  it('탐색하는 사이 밖에서 멈추면 손을 떼도 다시 재생하지 않는다', async () => {
+    await mount(); practice.toggle(); await flush()
+    practice.beginSeek(); await flush(); practice.pause(); practice.endSeek(30); await flush()
+    expect(engines[0].play).toHaveBeenCalledOnce(); expect(practice.playing).toBe(false); expect(practice.position).toBe(30)
+  })
+
+  it('곡이 끝나면 멈춘 상태로 끝 시각을 보이고 다시 재생할 수 있다', async () => {
+    await mount(); practice.toggle(); await flush()
+    engines[0].playing = false; engines[0].currentTime = 60; engines[0].onEnd!(); await flush()
+    expect(practice.playing).toBe(false); expect(practice.position).toBe(60)
+    practice.toggle(); await flush()
+    expect(engines[0].play).toHaveBeenCalledTimes(2); expect(practice.playing).toBe(true)
+  })
+
+  it('준비하는 사이 떠나면 늦게 만들어진 엔진을 닫는다', async () => {
+    let finish!: () => void
+    creating.wait = new Promise((resolve) => { finish = resolve })
+    await mount(); harness!.unmount()
+    expect(engines).toHaveLength(0)
+    finish(); await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(engines).toHaveLength(1); expect(engines[0].close).toHaveBeenCalledOnce()
+  })
+
+  it('연습 화면은 밖에서 멈출 수 있게 연결하고 떠나면 끊는다', async () => {
+    const pauseRef: { current: (() => void) | null } = { current: null }
+    harness = new HookHarness(() => PracticeScreen({ api, song, keysEnabled: false, modeSwitch: null, rootRef: { current: null }, pauseRef, onBack: () => {}, renderMonitor: () => null }))
+    await flush()
+    engines[0].pause.mockClear(); pauseRef.current!()
+    expect(engines[0].pause).toHaveBeenCalledOnce()
+    harness.unmount(); expect(pauseRef.current).toBeNull()
   })
 
   it('화면을 떠나면 엔진을 닫는다', async () => {

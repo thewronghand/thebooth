@@ -83,6 +83,7 @@ export function usePractice(api: Api, song: Song) {
   }
   function pause(): void {
     wanted.current = false
+    if (scrubbing.current) scrubbing.current.resume = false
     setPlaying(false)
     if (engine.current) setPosition(engine.current.pause())
   }

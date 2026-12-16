@@ -1,4 +1,5 @@
 import createStretch, { type StretchNode } from 'signalsmith-stretch'
+import { timeout } from '@/lib/scheduler'
 import { Fader } from './fader'
 import { guideReferenceLevel, guideTrack, type GuideNote } from './guide'
 
@@ -66,6 +67,8 @@ export class PracticeEngine {
   private startedAt = 0
   private running = false
   private closed = false
+  private closing: Promise<void> | null = null
+  private silentAt = 0
   private generation = 0
 
   static async create(context: AudioContext, source: PracticeSource, options: PracticeOptions): Promise<PracticeEngine> {
@@ -146,17 +149,25 @@ export class PracticeEngine {
     const buffer = this.guideBuffer()
     if (buffer) this.swapGuide(buffer, Math.max(this.startedAt, this.context.currentTime + FADE_LEAD))
   }
-  async close(): Promise<void> {
-    if (this.closed) return
+  close(): Promise<void> {
+    this.closing ??= this.shutDown()
+    return this.closing
+  }
+
+  private async shutDown(): Promise<void> {
     this.closed = true
     this.onEnd = null
     this.pause()
+    await this.silence()
     for (const node of this.stretches) node.disconnect()
     this.output.disconnect()
     this.guideTrack = null
     await this.context.close()
   }
-
+  private silence(): Promise<void> {
+    const remaining = this.silentAt + this.context.outputLatency - this.context.currentTime
+    return remaining > 0 ? new Promise((resolve) => { timeout(resolve, (remaining + FADE_LEAD) * 1000) }) : Promise.resolve()
+  }
   private start(position: number): void {
     const guide = this.options.guide ? this.guideBuffer() : null
     const now = this.context.currentTime
@@ -175,8 +186,9 @@ export class PracticeEngine {
   private halt(): void {
     const start = this.context.currentTime + FADE_LEAD
     this.running = false
+    this.silentAt = start + GATE_SECONDS
     this.gate.fadeTo(0, start, GATE_SECONDS)
-    for (const node of this.stretches) void node.schedule({ active: false, output: start + GATE_SECONDS })
+    for (const node of this.stretches) void node.schedule({ active: false, output: this.silentAt })
     this.stopGuide(start)
     this.clearEnding()
   }

@@ -155,6 +155,23 @@ it('끝까지 재생하면 한 번 알리고 다음 재생은 처음부터다', 
   expect(practice.currentTime).toBe(0)
 })
 
+it('끝 알림은 마지막 소리가 들릴 때까지 출력 지연만큼 기다린다', async () => {
+  const practice = await engine()
+  await practice.play(19)
+  const { output, input } = last()
+  expect(FakeConstant.latest.stop.mock.calls[0][0]).toBeCloseTo(output + (20 - input!) + context.outputLatency)
+})
+
+it('재생 중에 닫으면 소리가 줄어든 뒤 한 번만 닫고, 여러 번 닫아도 함께 기다린다', async () => {
+  const practice = await engine()
+  await practice.play(0); context.currentTime = 12
+  const closing = [practice.close(), practice.close()]
+  await Promise.resolve()
+  expect(practice.playing).toBe(false); expect(context.close).not.toHaveBeenCalled(); expect(stretches[0].disconnect).not.toHaveBeenCalled()
+  await Promise.all(closing)
+  expect(context.close).toHaveBeenCalledOnce(); expect(stretches[0].disconnect).toHaveBeenCalledOnce()
+})
+
 it('탐색하면 앞선 끝 알림은 무시한다', async () => {
   const practice = await engine()
   const ended = vi.fn()

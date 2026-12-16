@@ -32,6 +32,9 @@ async function open(voice: Voice, options: PracticeOptions) {
   const blocks: { frame: number; block: Float32Array }[] = []
   recorder.port.onmessage = ({ data }) => { blocks.push(data) }
   Object.defineProperty(context, 'destination', { value: recorder })
+  const closeContext = context.close.bind(context)
+  let closedFrame = Infinity
+  Object.defineProperty(context, 'close', { value: async () => { closedFrame = Math.round(context.currentTime * RATE) } })
   const engine = await PracticeEngine.create(context, {
     mr: { buffer: tone(voice === 'mr' ? 0.3 : 0), gain: 1 },
     vocals: { buffer: tone(voice === 'mr' ? 0 : 0.3), gain: 1 },
@@ -46,10 +49,10 @@ async function open(voice: Voice, options: PracticeOptions) {
     await pause(TAIL)
     const samples = new Float32Array(WINDOW * WINDOWS)
     const from = at - RATE / 10
-    for (const { frame, block } of blocks) block.forEach((value, index) => { samples[frame + index - from] = value })
+    for (const { frame, block } of blocks) block.forEach((value, index) => { if (frame + index < closedFrame) samples[frame + index - from] = value })
     return Array.from({ length: WINDOWS }, (_, index) => Math.sqrt(samples.subarray(index * WINDOW, (index + 1) * WINDOW).reduce((sum, value) => sum + value * value, 0) / WINDOW))
   }
-  return { engine, levels, close: () => engine.close() }
+  return { engine, levels, close: async () => { await engine.close(); await closeContext() } }
 }
 
 async function single(voice: Voice, act: (engine: PracticeEngine) => void): Promise<number[]> {
@@ -63,6 +66,8 @@ async function single(voice: Voice, act: (engine: PracticeEngine) => void): Prom
 Object.assign(window, {
   measurePractice: async () => {
     const pausing = await single('mr', (engine) => { engine.pause() })
+    const closing = await single('mr', (engine) => { void engine.close() })
+    const leaving = await single('mr', (engine) => { engine.pause(); void engine.close() })
     const seeking = await single('mr', (engine) => engine.seek(12))
     const key = { mr: await single('mr', (engine) => engine.setSemitones(1)), guide: await single('guide', (engine) => engine.setSemitones(1)), rapid: await single('guide', (engine) => { for (const semitones of [1, 2, 3]) engine.setSemitones(semitones) }) }
     const guide = { off: await single('guide', (engine) => engine.setGuide(false)) }
@@ -71,6 +76,6 @@ Object.assign(window, {
     const vocals: number[][] = []
     for (const on of [true, false, true, false]) vocals.push(await toggling.levels(() => toggling.engine.setVocals(on)))
     await toggling.close()
-    return { pausing, seeking, key, guide, vocals }
+    return { pausing, closing, leaving, seeking, key, guide, vocals }
   }
 })

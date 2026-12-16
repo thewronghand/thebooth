@@ -8,7 +8,7 @@ import { promisify } from 'node:util'
 import { createServer } from 'vite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-interface Measured { pausing: number[]; seeking: number[]; key: Record<'mr' | 'guide' | 'rapid', number[]>; guide: { off: number[] }; vocals: number[][] }
+interface Measured { pausing: number[]; closing: number[]; leaving: number[]; seeking: number[]; key: Record<'mr' | 'guide' | 'rapid', number[]>; guide: { off: number[] }; vocals: number[][] }
 
 const electronPath: unknown = createRequire(import.meta.url)('electron')
 const supported = ['darwin', 'win32'].includes(process.platform) && typeof electronPath === 'string' && existsSync(electronPath)
@@ -44,6 +44,10 @@ describe.skipIf(!supported)('실제 Electron에서 잰 연습 엔진의 출력(1
   it('재생하다 멈추면 뚝 끊지 않고 줄인다', () => {
     expect(fadeOut(measured.pausing)).toBeGreaterThanOrEqual(5)
     expect(Math.max(...measured.pausing.slice(-300))).toBeLessThan(1e-4)
+  })
+  it('재생 중에 닫거나 멈추자마자 닫아도 다 줄인 뒤에 끊는다', () => {
+    expect(fadeOut(measured.closing)).toBeGreaterThanOrEqual(5)
+    expect(fadeOut(measured.leaving)).toBeGreaterThanOrEqual(5)
   })
   it('재생 중 탐색하면 줄였다가 다시 키운다', () => {
     expect(fadeOut(measured.seeking)).toBeGreaterThanOrEqual(5)
