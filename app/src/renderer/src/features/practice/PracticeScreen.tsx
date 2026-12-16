@@ -1,0 +1,80 @@
+import { Button, Tooltip } from '@thewrong/ui'
+import type { ReactNode, RefObject } from 'react'
+import { Spinner } from '@/components/Spinner'
+import { TruncatedText } from '@/components/TruncatedText'
+import { keyName } from '@/features/editor/keyLogic'
+import type { PlaybackClock } from '@/features/editor/mixerEngine'
+import { PLAYBACK_KEYS_HINT, usePlaybackKeys } from '@/features/editor/playbackKeys'
+import { SeekBar } from '@/features/editor/SeekBar'
+import { formatTime } from '@/features/editor/timeFormat'
+import { useMonitorFullscreen } from '@/features/editor/useMonitorFullscreen'
+import { IconAction } from '@/features/songs/IconAction'
+import { hasNotes } from '@/features/songs/songLogic'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useLatestRef } from '@/hooks/useLatestRef'
+import type { Api, Song } from '@/lib/api'
+import { MAX_SEMITONES } from './engine/practiceEngine'
+import { usePractice } from './usePractice'
+
+export interface PracticePlayback { semitones: number; audio: RefObject<PlaybackClock | null>; playing: boolean; position: number }
+
+interface Props {
+  api: Api
+  song: Song
+  keysEnabled: boolean
+  modeSwitch: ReactNode
+  pauseRef: RefObject<(() => void) | null>
+  onBack: () => void
+  renderMonitor: (playback: PracticePlayback) => ReactNode
+}
+
+export function PracticeScreen({ api, song, keysEnabled, modeSwitch, pauseRef, onBack, renderMonitor }: Props) {
+  const practice = usePractice(api, song)
+  const { options, position, duration, playing } = practice
+  const { fullscreen, error: fullscreenError, toggle: toggleFullscreen } = useMonitorFullscreen(null)
+  const ready = practice.load === 'ready'
+  const latest = useLatestRef({
+    pause: practice.pause,
+    playback: { playable: ready, duration, now: () => practice.clock.current.currentTime, toggle: practice.toggle, beginSeek: practice.beginSeek, moveSeek: practice.moveSeek, endSeek: practice.endSeek }
+  })
+  usePlaybackKeys(keysEnabled, latest)
+  useAbortableEffect((signal) => {
+    pauseRef.current = () => latest.current.pause()
+    signal.addEventListener('abort', () => { pauseRef.current = null })
+  }, [pauseRef, latest])
+  const error = practice.error ?? fullscreenError
+
+  return <section aria-label="연습" className="fixed inset-0 z-40 flex min-h-0 flex-col bg-brand-950 text-white">
+    {!fullscreen && <header className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 text-slate-900">
+      <IconAction label="시작 화면" icon="back" onClick={onBack} />
+      <TruncatedText text={song.artist ? `${song.title} · ${song.artist}` : song.title} className="flex-1 font-bold" />
+      {modeSwitch}
+    </header>}
+    <div className="min-h-0 flex-1 p-3">
+      <div className="flex h-full items-center justify-center [container-type:size]">{renderMonitor({ semitones: options.semitones, audio: practice.clock, playing, position })}</div>
+    </div>
+    <div role="group" aria-label="연습 조작" className="flex shrink-0 flex-col gap-2 px-4 pb-4">
+      <div className="flex items-center gap-3 text-sm tabular-nums">
+        <span>{formatTime(position)}</span>
+        <SeekBar position={position} duration={duration} disabled={!ready} onBegin={practice.beginSeek} onMove={practice.moveSeek} onEnd={practice.endSeek} />
+        <span>{formatTime(duration)}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <IconAction label={playing ? '일시 정지' : '재생'} icon={playing ? 'pause' : 'play'} primary inverse large keyshortcuts="Space" description={PLAYBACK_KEYS_HINT} disabled={!ready} onClick={practice.toggle} />
+        <IconAction label="처음부터" icon="restart" inverse large disabled={!ready} onClick={practice.restart} />
+        <div className="min-w-0 flex-1 px-2 text-sm">
+          {practice.load === 'loading' && <span role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />소리를 준비하는 중</span>}
+          {error && <span role="alert" className="flex items-center gap-2 text-rose-300">{error}{practice.load === 'error' && <Button type="button" appearance="link" color="inherit" onClick={practice.retry}>다시 시도</Button>}</span>}
+        </div>
+        <div role="group" aria-label="키" className="flex items-center rounded-full bg-white/10">
+          <IconAction label="키 낮추기" icon="minus" inverse large disabled={!ready || options.semitones <= -MAX_SEMITONES} onClick={() => practice.shiftKey(-1)} />
+          <Tooltip content="키"><output aria-label="키" className="inline-block w-10 text-center font-bold tabular-nums">{keyName(options.semitones)}</output></Tooltip>
+          <IconAction label="키 높이기" icon="plus" inverse large disabled={!ready || options.semitones >= MAX_SEMITONES} onClick={() => practice.shiftKey(1)} />
+        </div>
+        <IconAction label="가이드" icon="guide" inverse large pressed={options.guide} disabled={!ready || !hasNotes(song)} reason={hasNotes(song) ? null : '가이드에 사용할 음표가 없습니다.'} onClick={practice.toggleGuide} />
+        <IconAction label="원곡 보컬" icon="vocals" inverse large pressed={options.vocals} disabled={!ready} onClick={practice.toggleVocals} />
+        <IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse large onClick={toggleFullscreen} />
+      </div>
+    </div>
+  </section>
+}
