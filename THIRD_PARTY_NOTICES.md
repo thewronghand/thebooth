@@ -26,6 +26,7 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 | 대상 | 라이선스 | 고지 |
 |---|---|---|
 | Capacitor 9.2.0 (Ionic / Drifty Co.) | MIT | npm 배포본의 LICENSE |
+| jassub 2.5.34의 `jassub-worker*.wasm`에 든 libass(ISC)·FreeType(FTL을 고름)·FriBidi(LGPL-2.1-or-later)·HarfBuzz(MIT-Modern-Variant)·Brotli(MIT) | 왼쪽과 같음. 일부 파일은 NTP·Zlib·BSL-1.0 | `app/licenses/jassub/` — npm 배포본에는 jassub의 MIT 전문만 있어, 2.5.34를 만든 커밋(`ThaUnknown/jassub` 84c2eed)의 `build/license_fullnotice`와 그 커밋이 가리키는 각 라이브러리의 전문을 넣었다. wasm의 소스와 빌드 방법도 그 커밋에 있다 |
 | AndroidX 라이브러리 | Apache-2.0 | `app/licenses/uv/LICENSE-APACHE`와 같은 전문 |
 
 Gradle 실행기(`app/android/gradlew`·`gradle-wrapper.jar`, Apache-2.0)는 레포에만 있고 APK에는 들어가지 않는다.
