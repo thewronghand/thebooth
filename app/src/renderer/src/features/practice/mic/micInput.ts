@@ -133,7 +133,7 @@ export class MicInput {
       return findRoundTrip(recording, starts.map((start) => start - head.at), sampleRate)
     } finally {
       this.samples = []
-      this.command('listen')
+      if (!this.stopped) this.command('listen')
       for (const source of sources) source.stop()
       level.disconnect()
     }

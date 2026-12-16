@@ -85,6 +85,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
   function remember(next: MicMemory): void { setMemory(next); writeMic(next); latency.current = next.latency }
   function choose(device: string): void {
     remember({ ...memory, device })
+    setError(null)
     if (state === 'on' || state === 'opening') void turnOn(device)
   }
   async function calibrate(signal: AbortSignal): Promise<{ seconds: number } | { failure: string } | null> {
