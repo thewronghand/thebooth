@@ -25,7 +25,7 @@ async function openEngine(api: Api, song: Song, options: PracticeOptions, signal
     const [mr, vocals, notes] = await Promise.all([
       api.mixerTrack(song.id, 'mr', method, signal).then((value) => decode(context, value)),
       api.mixerTrack(song.id, 'vocals', method, signal).then((value) => decode(context, value)),
-      hasNotes(song) ? api.getNotes(song.id).then((result) => result.notes) : []
+      hasNotes(song) ? api.getNotes(song.id, signal).then((result) => result.notes) : []
     ])
     signal.throwIfAborted()
     return await PracticeEngine.create(context, { mr, vocals, notes, guideDb: song.export_defaults?.guide_level_db ?? -6 }, { ...options })

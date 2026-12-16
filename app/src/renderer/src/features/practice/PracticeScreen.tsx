@@ -1,4 +1,4 @@
-import { Button, Tooltip } from '@thewrong/ui'
+import { Button } from '@thewrong/ui'
 import type { ReactNode, RefObject } from 'react'
 import { Spinner } from '@/components/Spinner'
 import { TruncatedText } from '@/components/TruncatedText'
@@ -23,12 +23,13 @@ interface Props {
   song: Song
   keysEnabled: boolean
   modeSwitch: ReactNode
+  rootRef: RefObject<HTMLElement | null>
   pauseRef: RefObject<(() => void) | null>
   onBack: () => void
   renderMonitor: (playback: PracticePlayback) => ReactNode
 }
 
-export function PracticeScreen({ api, song, keysEnabled, modeSwitch, pauseRef, onBack, renderMonitor }: Props) {
+export function PracticeScreen({ api, song, keysEnabled, modeSwitch, rootRef, pauseRef, onBack, renderMonitor }: Props) {
   const practice = usePractice(api, song)
   const { options, position, duration, playing } = practice
   const { fullscreen, error: fullscreenError, toggle: toggleFullscreen } = useMonitorFullscreen(null)
@@ -44,7 +45,7 @@ export function PracticeScreen({ api, song, keysEnabled, modeSwitch, pauseRef, o
   }, [pauseRef, latest])
   const error = practice.error ?? fullscreenError
 
-  return <section aria-label="연습" className="fixed inset-0 z-40 flex min-h-0 flex-col bg-brand-950 text-white">
+  return <section ref={rootRef} tabIndex={-1} aria-label="연습" className="fixed inset-0 z-40 flex min-h-0 flex-col bg-brand-950 text-white outline-none">
     {!fullscreen && <header className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 text-slate-900">
       <IconAction label="시작 화면" icon="back" onClick={onBack} />
       <TruncatedText text={song.artist ? `${song.title} · ${song.artist}` : song.title} className="flex-1 font-bold" />
@@ -68,7 +69,7 @@ export function PracticeScreen({ api, song, keysEnabled, modeSwitch, pauseRef, o
         </div>
         <div role="group" aria-label="키" className="flex items-center rounded-full bg-white/10">
           <IconAction label="키 낮추기" icon="minus" inverse large disabled={!ready || options.semitones <= -MAX_SEMITONES} onClick={() => practice.shiftKey(-1)} />
-          <Tooltip content="키"><output aria-label="키" className="inline-block w-10 text-center font-bold tabular-nums">{keyName(options.semitones)}</output></Tooltip>
+          <output className="w-10 text-center font-bold tabular-nums">{keyName(options.semitones)}</output>
           <IconAction label="키 높이기" icon="plus" inverse large disabled={!ready || options.semitones >= MAX_SEMITONES} onClick={() => practice.shiftKey(1)} />
         </div>
         <IconAction label="가이드" icon="guide" inverse large pressed={options.guide} disabled={!ready || !hasNotes(song)} reason={hasNotes(song) ? null : '가이드에 사용할 음표가 없습니다.'} onClick={practice.toggleGuide} />

@@ -39,7 +39,7 @@ beforeEach(() => {
   engines.length = 0; stored = new Map(); vi.clearAllMocks()
   const localStorage = { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value) }, removeItem: (key: string) => { stored.delete(key) } }
   vi.stubGlobal('AudioContext', class { decodeAudioData = async () => ({}); close = closed })
-  vi.stubGlobal('document', { hidden: false, addEventListener: () => {}, removeEventListener: () => {} })
+  vi.stubGlobal('document', { activeElement: null, hidden: false, addEventListener: () => {}, removeEventListener: () => {} })
   vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, localStorage, setTimeout, clearTimeout, requestAnimationFrame: () => 0, cancelAnimationFrame: () => {}, matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }), addEventListener: () => {}, removeEventListener: () => {} })
 })
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals() })
@@ -81,11 +81,14 @@ describe('편집과 연습 전환', () => {
     onLeave!(); expect(stop).toHaveBeenCalledTimes(2)
   })
 
-  it('연습 중 다시 만들기가 시작되면 편집 화면으로 돌아온다', async () => {
+  it('연습 중 다시 만들기가 시작되면 편집 화면으로 돌아오고, 끝나도 저절로 넘어가지 않는다', async () => {
     await mount(); await change('practice')
     shown = { ...song, job: { kind: 'make' } } as unknown as Song
     harness!.rerender(); await flush()
     expect(practice()).toBeUndefined(); expect(modeSwitch().props.lock).toContain('만드는 중')
+    shown = song
+    harness!.rerender(); await flush()
+    expect(practice()).toBeUndefined(); expect(editor().props.hidden).toBe(false); expect(modeSwitch().props).toMatchObject({ mode: 'edit', lock: null })
   })
 })
 
@@ -102,7 +105,9 @@ describe('연습 재생', () => {
     expect(JSON.parse(stored.get(PRACTICE_KEY)!)).toEqual({ song: { semitones: 3, vocals: true, guide: false } })
     expect(api.updateSong).not.toHaveBeenCalled()
     expect(api.mixerTrack.mock.calls.map((call) => [call[1], call[4]])).toEqual([['mr', undefined], ['vocals', undefined]])
-    harness!.unmount(); await mount()
+    const signal = api.getNotes.mock.calls[0][1] as AbortSignal
+    expect(signal.aborted).toBe(false)
+    harness!.unmount(); expect(signal.aborted).toBe(true); await mount()
     expect(practice.options).toEqual({ semitones: 3, vocals: true, guide: false })
   })
 

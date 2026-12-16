@@ -116,6 +116,16 @@ void app.whenReady().then(async () => {
   const restored = await changeFullscreen(false, () => click(full.point))
   await changeFullscreen(true, () => click(restored.point))
   const escaped = await changeFullscreen(false, escape)
+  const changeMode = async (name) => { await click(await page(`window.editorModePoint('${name}')`)); return page(`window.editorMode(${name === '연습'})`) }
+  const modes = { practice: await changeMode('연습') }
+  await key('ArrowLeft', 37)
+  modes.arrow = await page('window.editorMode(true)')
+  modes.edit = await changeMode('편집')
+  await changeMode('연습')
+  await page('window.editorMaking(true)')
+  modes.making = await page('window.editorMode(false)')
+  await page('window.editorMaking(false)')
+  modes.made = await page('window.editorMode(false)')
   const fullscreen = { windowed, full, trapped, restored, escaped }
   window.setContentSize(1600, 1100)
   const large = await window.webContents.executeJavaScript('window.editorLarge()')
@@ -155,6 +165,6 @@ void app.whenReady().then(async () => {
   window.webContents.debugger.detach()
   const narrowBusy = await window.webContents.executeJavaScript('window.editorNarrowBusy()')
   const narrow = await window.webContents.executeJavaScript('window.editorNarrowFinish()')
-  console.log(JSON.stringify({ narrowBusy, title, separators, truncated, stability, flips, mixerGrow, threshold: high, boundary, wide, large, compact, heights, narrowLayout, fullscreen, jitter, drawerEscape, body, start, end, narrow }))
+  console.log(JSON.stringify({ narrowBusy, title, separators, truncated, stability, flips, mixerGrow, threshold: high, boundary, modes, wide, large, compact, heights, narrowLayout, fullscreen, jitter, drawerEscape, body, start, end, narrow }))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

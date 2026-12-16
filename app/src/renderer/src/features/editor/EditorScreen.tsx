@@ -327,7 +327,17 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [mode, setMode] = useState<EditorMode>('edit')
   const practicePause = useRef<(() => void) | null>(null)
   const practiceLocked = practiceLock(song)
+  if (mode === 'practice' && practiceLocked !== null) setMode('edit')
   const practicing = mode === 'practice' && practiceLocked === null
+  const editorRoot = useRef<HTMLDivElement>(null)
+  const practiceRoot = useRef<HTMLElement>(null)
+  const shownPracticing = useRef(practicing)
+  useApplyEffect(() => {
+    if (shownPracticing.current === practicing) return
+    shownPracticing.current = practicing
+    const focusLost = document.activeElement === null || document.activeElement === document.body
+    if (focusLost) (practicing ? practiceRoot : editorRoot).current?.focus()
+  }, [practicing])
   const playable = mixer.load === 'ready' && mixer.reduction !== null
   const windowWidth = typeof window !== 'undefined' && typeof window.innerWidth === 'number' ? window.innerWidth : 1280
   const windowHeight = typeof window !== 'undefined' && typeof window.innerHeight === 'number' ? window.innerHeight : 800
@@ -733,7 +743,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   </aside>
   const monitor = (shown: PracticePlayback, fill = false) => <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} {...shown} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} fill={fill} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />
   const modeSwitch = <ModeSwitch mode={practicing ? 'practice' : 'edit'} lock={practiceLocked} onChange={changeMode} />
-  return <>{dialog}{visible && practicing && <PracticeScreen api={api} song={song} keysEnabled={!modalOpen} modeSwitch={modeSwitch} pauseRef={practicePause} onBack={() => void back()} renderMonitor={(shown) => monitor(shown, true)} />}<div hidden={!visible || practicing} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900">
+  return <>{dialog}{visible && practicing && <PracticeScreen api={api} song={song} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRoot} pauseRef={practicePause} onBack={() => void back()} renderMonitor={(shown) => monitor(shown, true)} />}<div ref={editorRoot} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
     <header ref={headerRef} className="shrink-0 border-b border-slate-200 bg-white px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
       <IconAction label="시작 화면" icon="back" disabled={pending || Boolean(sourceEntry?.pending)} onClick={() => void back()} /><HeaderText aria-label="곡 제목" value={song.title} className="max-w-48 font-bold" containerProps={{ className: 'w-48' }} editing={titleEditing} onEditingChange={editTitle} onDraftChange={(draft) => { setTitle(draft); setTitleError(null) }} onCommit={(value) => trackWrite(saveTitle(value))} />
@@ -743,7 +753,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       {sourceEntry && <Button size="small" disabled={sourceEntry.pending} onClick={sourceEntry.onOpen}><Upload size={16} aria-hidden="true" />{sourceEntry.pending ? '음원을 넣는 중…' : '음원 넣기'}</Button>}
       {(onOpenMake || sourceless) && <Button size="small" variant={unmade && !sourceless ? 'primary' : 'secondary'} appearance={unmade && !sourceless ? 'filled' : 'outlined'} disabled={sourceless || busy || screenPending || titlePending} onClick={() => void openAction('make')}>{makeLabel}</Button>}
       <div className="ml-auto flex items-center gap-2">
-        {modeSwitch}
+        {!practicing && modeSwitch}
         <IconAction label="실행 취소" icon="undo" quiet keyshortcuts={undoKeys} description={undoLabel} disabled={!historySize.past || pending} onClick={() => step('undo')} />
         <IconAction label="다시 실행" icon="redo" quiet keyshortcuts={redoKeys} description={redoLabel} disabled={!historySize.future || pending} onClick={() => step('redo')} />
         <IconAction label="초기화" icon="reset" danger filled disabled={!dirtyCount || pending} reason={pending ? '저장하는 중입니다' : !dirtyCount ? '되돌릴 수정이 없습니다' : null} description="저장 전 상태로 되돌립니다" onClick={discard} />
