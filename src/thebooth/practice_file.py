@@ -1,7 +1,8 @@
 """폰용 연습 파일(`.boothplay`). 폰 앱이 이 파일 하나와 앱에 든 글꼴만으로 연습 화면을 연다.
 
 zip 묶음이고 맨 뒤에 `manifest.json`이 있다. 소리·배경은 이미 압축돼 있어 그대로 담고 글자
-자료만 압축한다. 이 컴퓨터의 경로와 원곡 파일은 담지 않는다.
+자료만 압축한다. 이 컴퓨터의 경로와 원곡 파일, 배경 사진의
+위치·기기 정보는 담지 않는다.
 읽는 쪽: `app/src/renderer/src/features/practice/file/practiceFile.ts`.
 """
 
@@ -16,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from thebooth import audio, phone_fonts, video
+from thebooth import audio, image_metadata, phone_fonts, video
 from thebooth.progress import Progress
 
 if TYPE_CHECKING:
@@ -104,9 +105,14 @@ class _Archive:
         self.files[name] = {"size": size, "sha256": digest.hexdigest()}
         return name
 
+    def add_picture(self, name: str, path: Path) -> str:
+        return self._add_data(name, image_metadata.strip(path.read_bytes()), zipfile.ZIP_STORED)
+
     def add_text(self, name: str, text: str) -> str:
-        data = text.encode("utf-8")
-        with self._open(name, zipfile.ZIP_DEFLATED) as target:
+        return self._add_data(name, text.encode("utf-8"), zipfile.ZIP_DEFLATED)
+
+    def _add_data(self, name: str, data: bytes, method: int) -> str:
+        with self._open(name, method) as target:
             target.write(data)
         self.files[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
         return name
@@ -134,7 +140,8 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
         background: dict[str, Any] = {"kind": content.background.kind}
         if content.background.file is not None:
             source = content.background.file
-            background["file"] = archive.add(f"background{source.suffix.lower()}", source)
+            add = archive.add_picture if content.background.kind == "image" else archive.add
+            background["file"] = add(f"background{source.suffix.lower()}", source)
         notes = [[note.start, note.end, note.midi] for note in content.notes]
         visualizer = None
         if content.visualizer is not None:

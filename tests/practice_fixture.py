@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import struct
 import tempfile
+import zlib
 from pathlib import Path
 
 from tests.test_phone_subtitles import UNITS, aligned
@@ -17,6 +19,19 @@ from thebooth.visualizer.common import LEVEL_RATE, SQUARE, wide_box
 FIXTURE = Path(__file__).resolve().parents[1] / "app" / "tests" / "fixtures" / "practice.boothplay"
 
 
+def png(*extra: tuple[bytes, bytes]) -> bytes:
+    """4×4 빨간 그림. `extra`는 그림 자료 앞에 넣을 조각이다."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = (b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
+    pixels = (b"IDAT", zlib.compress((b"\0" + b"\xff\0\0" * 4) * 4))
+    chunks = (header, *extra, pixels, (b"IEND", b""))
+    return b"\x89PNG\r\n\x1a\n" + b"".join(chunk(*item) for item in chunks)
+
+
 def build(output: Path, work: Path) -> None:
     sounds = {}
     for name, gain in (("mr", 1.25), ("vocals", 1.0)):
@@ -24,7 +39,7 @@ def build(output: Path, work: Path) -> None:
         path.write_bytes(f"{name} 자리".encode() * 50)
         sounds[name] = practice_file.Track(path, gain, 441000)
     picture = work / "사진.PNG"
-    picture.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(range(64)))
+    picture.write_bytes(png())
     ass, _ = subtitles.generate_with_warnings(
         UNITS[:2], aligned()[:2], box=True, ruby=True, faces=phone_fonts.faces()
     )

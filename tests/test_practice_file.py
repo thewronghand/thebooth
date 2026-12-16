@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import struct
 import wave
 import zipfile
-import zlib
 from pathlib import Path
 from typing import Any
 
@@ -161,19 +159,21 @@ def test_no_path_of_this_computer_and_no_source_file(
     assert original.read_bytes() not in files.values()
 
 
-def _image(tmp_path: Path) -> Path:
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        body = kind + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
-
+def _image(tmp_path: Path, *extra: tuple[bytes, bytes]) -> Path:
     path = tmp_path / "배경.png"
-    path.write_bytes(
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff\0\0" * 4) * 4))
-        + chunk(b"IEND", b"")
-    )
+    path.write_bytes(practice_fixture.png(*extra))
     return path
+
+
+def test_the_background_picture_loses_its_place_and_camera(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_encoder: None
+) -> None:
+    monkeypatch.setattr(library, "validate_image_content", lambda *_args: None)
+    lib, song = made(tmp_path)
+    lib.set_background(song.id, _image(tmp_path, (b"tEXt", b"GPS\x0037.5665")))
+    result = save(lib, lib.read(song.id), options(out(tmp_path), formats=["boothplay"]))
+    _, files = opened(result.variants[0]["paths"]["boothplay"])
+    assert files["background.png"] == practice_fixture.png()
 
 
 def test_saving_again_keeps_the_project_id_and_does_not_overwrite(
