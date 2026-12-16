@@ -13,6 +13,7 @@ const LICENSES = [
   ['signalsmith-stretch', 'licenses/signalsmith-stretch/LICENSE'],
   ['Lucide', 'licenses/lucide/LICENSE'],
   ['Capacitor', 'node_modules/@capacitor/core/LICENSE'],
+  ['AndroidX (Apache-2.0)', 'licenses/uv/LICENSE-APACHE'],
   ['React', 'node_modules/react/LICENSE'],
   ['React DOM', 'node_modules/react-dom/LICENSE'],
   ['JASSUB', 'node_modules/jassub/LICENSE'],
