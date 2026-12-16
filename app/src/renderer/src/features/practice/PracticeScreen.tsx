@@ -49,7 +49,7 @@ export function PracticeScreen({ api, song, keysEnabled, modeSwitch, rootRef, pa
     pause: practice.pause,
     playback: { playable: ready, duration, now: () => practice.clock.current.currentTime, toggle, beginSeek: practice.beginSeek, moveSeek: practice.moveSeek, endSeek: practice.endSeek }
   })
-  usePlaybackKeys(keysEnabled, latest)
+  usePlaybackKeys(keysEnabled && !micSettings, latest)
   useAbortableEffect((signal) => {
     pauseRef.current = () => latest.current.pause()
     signal.addEventListener('abort', () => { pauseRef.current = null })

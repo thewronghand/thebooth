@@ -18,6 +18,7 @@ const ONSET_FRAMES = 3
 const MIN_COVERAGE = 0.5
 const MAX_GAP_SECONDS = 0.035
 const JITTER_SECONDS = 0.05
+const SEEK_SECONDS = 0.1
 const EDGE_SECONDS = 0.002
 
 export function foldNear(midi: number, reference: number): number {
@@ -43,8 +44,8 @@ export class SongScore {
   private readonly attempts: (Attempt | null)[]
   private last: number | null = null
 
-  constructor(notes: readonly ScoreNote[]) {
-    this.notes = [...notes].sort((a, b) => a.start - b.start)
+  constructor(notes: readonly ScoreNote[], duration = Infinity) {
+    this.notes = notes.filter((note) => note.start < duration).map((note) => ({ ...note, end: Math.min(note.end, duration) })).sort((a, b) => a.start - b.start)
     this.targets = this.notes.map((note, index) => {
       const previous = this.notes[index - 1]?.end ?? -Infinity
       const joined = previous > note.start - LEAD_SECONDS
@@ -86,7 +87,7 @@ export class SongScore {
 
   private track(target: Target, index: number, step: number, { position, semitones, midi }: SungFrame): void {
     let attempt = this.attempts[index]
-    if (!attempt || position < attempt.last) {
+    if (!attempt || position < attempt.last || position - attempt.last > SEEK_SECONDS) {
       attempt = { last: position, heard: 0, hit: 0, entered: position <= target.start + ENTRY_SECONDS, run: 0, runStart: 0, onset: null }
       this.attempts[index] = attempt
     }

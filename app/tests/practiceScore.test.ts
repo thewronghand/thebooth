@@ -68,6 +68,19 @@ describe('점수', () => {
     expect(score.value).toBe(100)
   })
 
+  it('음표 앞부분에서 탐색으로 벗어났다가 뒤쪽으로 들어오면 새로 듣고 박자는 빼고 센다', () => {
+    const score = new SongScore(NOTES)
+    run(score, silent, 2.9, 3.2); run(score, correct(), 1.2, 1.4)
+    run(score, correct(), 3.6, 4.6)
+    expect(score.results[2]).toMatchObject({ rhythm: null }); expect(score.value).toBe(100)
+  })
+
+  it('곡보다 긴 마지막 음표는 곡 끝까지만 센다', () => {
+    const score = new SongScore([{ start: 1, end: 3, midi: 60 }, { start: 2.5, end: 4, midi: 60 }], 2)
+    expect(run(score, correct(0, [{ start: 1, end: 3, midi: 60 }]), 0.5, 1.995)).toBe(100)
+    expect(score.notes).toEqual([{ start: 1, end: 2, midi: 60 }])
+  })
+
   it('곡 끝에 붙은 마지막 음표도 센다', () => {
     const score = new SongScore([{ start: 1, end: 2, midi: 60 }])
     expect(run(score, correct(0, [{ start: 1, end: 2, midi: 60 }]), 0.5, 1.995)).toBe(100)

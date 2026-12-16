@@ -14,7 +14,7 @@ import { matches, type SungFrame } from '@/features/practice/scoring/score'
 interface Performance { score: string; frames: SungFrame[] }
 interface Measured {
   constraints: MediaStreamConstraints
-  untuned: Performance; calibrated: string; right: Performance; restarted: string; octave: Performance; wrong: Performance; silent: Performance
+  untuned: Performance; calibrated: { result: string; focus: string[]; playing: boolean }; right: Performance; restarted: string; octave: Performance; wrong: Performance; silent: Performance
   melody: [number, number, number][]
   leaving: { on: string[]; off: string[]; left: string[] }
   losing: { lost: object; denied: object }
@@ -54,11 +54,15 @@ describe.skipIf(!supported)('실제 Electron에서 되돌린 소리로 잰 채�
   it('마이크 버튼을 끄거나 연습 화면을 떠나면 트랙이 멈춘다', () => {
     expect(measured.leaving).toEqual({ on: ['live'], off: ['ended'], left: ['ended', 'ended'] })
   })
-  it('시험음으로 왕복 지연을 재면 부른 시각이 20ms 안으로 맞는다', () => {
-    const delay = Number(/(\d+)ms/.exec(measured.calibrated)?.[1])
+  it('시험음으로 왕복 지연을 재면 부른 시각이 분석 창 절반(20ms)과 프레임 간격(10ms) 안으로 맞는다', () => {
+    const delay = Number(/(\d+)ms/.exec(measured.calibrated.result)?.[1])
     expect(delay).toBeGreaterThanOrEqual(LOOP_DELAY); expect(delay).toBeLessThan(LOOP_DELAY + 60)
-    for (const error of onsetErrors(measured.right, measured.melody)) expect(Math.abs(error)).toBeLessThan(20)
+    for (const error of onsetErrors(measured.right, measured.melody)) expect(Math.abs(error)).toBeLessThan(30)
     for (const error of onsetErrors(measured.untuned, measured.melody)) expect(error).toBeGreaterThan(50)
+  })
+  it('마이크 설정이 열린 동안 재생 단축키를 막고, 단계마다 남은 버튼에 포커스를 둔다', () => {
+    expect(measured.calibrated.playing).toBe(false)
+    expect(measured.calibrated.focus).toEqual(['시작', '취소', '시간차 맞추기'])
   })
   it('정답과 옥타브 아래는 높은 점수, 3반음 틀림과 무음은 0점이다', () => {
     expect(Number(measured.right.score)).toBeGreaterThanOrEqual(95); expect(Number(measured.octave.score)).toBeGreaterThanOrEqual(95)

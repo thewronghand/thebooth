@@ -81,13 +81,20 @@ async function perform(shift: number | null): Promise<{ score: string | null; fr
   await click('재생'); await until(() => button('일시 정지') !== undefined); await until(() => button('재생') !== undefined); await pause(400)
   return { score: score(), frames }
 }
-async function calibrate(): Promise<string | null> {
+const focused = () => document.activeElement?.textContent ?? null
+async function calibrate() {
   open(null)
-  await click('마이크 설정'); await click('시간차 맞추기'); await click('시작')
+  await click('마이크 설정'); await pause(400)
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); await pause(300)
+  const playing = button('일시 정지') !== undefined
+  await click('시간차 맞추기')
+  const focus = [focused()]
+  await click('시작'); focus.push(focused())
   await until(() => document.querySelector('[role="dialog"] [role="status"]')?.textContent?.includes('ms') === true || document.querySelector('[role="dialog"] [role="alert"]') !== null)
   const result = shown('[role="dialog"] [role="status"]') ?? shown('[role="dialog"] [role="alert"]')
+  focus.push(focused())
   await click('닫기')
-  return result
+  return { result, focus, playing }
 }
 export function refuse(name: string | null): void { refusal = name }
 window.AudioContext = LoopContext

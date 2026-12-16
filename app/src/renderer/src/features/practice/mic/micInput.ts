@@ -16,7 +16,10 @@ const TONE_LEAD = 0.2
 export interface MicDevice { id: string; label: string }
 export interface MicHandlers { onFrame: (frame: PitchFrame) => void; onLost: () => void }
 
+export const MIC_LOST = '마이크 연결이 끊겼습니다. 다시 연결한 뒤 마이크를 켜 주세요.'
+const LOST_ERROR = 'MicLostError'
 const FAILURES: Record<string, string> = {
+  [LOST_ERROR]: MIC_LOST,
   NotAllowedError: '마이크 사용이 허용되지 않았습니다. 컴퓨터의 개인정보 보호 설정에서 thebooth의 마이크를 허용해 주세요.',
   NotFoundError: '연결된 마이크가 없습니다.',
   OverconstrainedError: '고른 마이크가 연결되어 있지 않습니다. 마이크 설정에서 다른 장치를 골라 주세요.',
@@ -48,7 +51,7 @@ function stopTracks(stream: MediaStream): void {
 
 export class MicInput {
   private samples: Extract<MicMessage, { kind: 'samples' }>[] = []
-  private stopped = false
+  private readonly closing = new AbortController()
 
   static async open(context: AudioContext, device: string, handlers: MicHandlers, signal: AbortSignal): Promise<MicInput> {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -85,9 +88,11 @@ export class MicInput {
     this.latency = (track.getSettings() as MediaTrackSettings & { latency?: number }).latency ?? FALLBACK_LATENCY
     this.source.connect(this.node)
   }
+  private get stopped(): boolean { return this.closing.signal.aborted }
+
   stop(): void {
     if (this.stopped) return
-    this.stopped = true
+    this.closing.abort()
     this.samples = []
     this.command('stop')
     this.source.disconnect()
@@ -95,6 +100,7 @@ export class MicInput {
   }
 
   async measureRoundTrip(signal: AbortSignal): Promise<number | null> {
+    if (this.stopped) throw new DOMException('', LOST_ERROR)
     const { context } = this
     const { sampleRate } = context
     const tone = testTone(sampleRate)
@@ -114,12 +120,14 @@ export class MicInput {
     })
     try {
       await new Promise<void>((resolve) => {
-        signal.addEventListener('abort', () => resolve(), { once: true })
-        timeout(resolve, (TONE_LEAD + TONE_COUNT * TONE_SPACING + TEST_TONE_SECONDS) * 1000, signal)
+        const ended = AbortSignal.any([signal, this.closing.signal])
+        ended.addEventListener('abort', () => resolve(), { once: true })
+        timeout(resolve, (TONE_LEAD + TONE_COUNT * TONE_SPACING + TEST_TONE_SECONDS) * 1000, ended)
       })
       signal.throwIfAborted()
+      if (this.stopped) throw new DOMException('', LOST_ERROR)
       const [head] = this.samples
-      if (this.stopped || !head) return null
+      if (!head) return null
       const recording = new Float32Array(this.samples.reduce((end, { at, samples }) => Math.max(end, at - head.at + samples.length), 0))
       for (const { at, samples } of this.samples) recording.set(samples, at - head.at)
       return findRoundTrip(recording, starts.map((start) => start - head.at), sampleRate)
