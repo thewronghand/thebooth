@@ -11,7 +11,7 @@ import { hasNotes } from '@/features/songs/songLogic'
 import { ApiError, type Api, type Song, type TimingUpdate } from '@/lib/api'
 import { frameLoop, timeout } from '@/lib/scheduler'
 import { useMonitorFullscreen } from './useMonitorFullscreen'
-import { createSubtitleRenderer, type SubtitleFontCache } from './subtitleRenderer'
+import { createSubtitleRenderer, type SubtitleFontCache, type SubtitleFonts } from './subtitleRenderer'
 import type { MonitorSettings } from './monitorSettings'
 import { visualizerOn } from './visualizer'
 import { LiveVisualizer } from './live/LiveVisualizer'
@@ -25,9 +25,16 @@ const STAGE_STYLE = { backgroundColor: '#101418' }
 const PREVIEW_DELAY_MS = 150
 const LIVE_FAILED = '비주얼라이저 미리보기를 그리지 못했습니다.'
 
+export interface MonitorSource extends SubtitleFonts, Pick<Api, 'previewVideoUrl' | 'previewBackgroundUrl' | 'getVisualizerScene'> {
+  previewSubtitles: (...request: Parameters<Api['previewSubtitles']>) => Promise<{ ass: string | null }>
+}
+export interface MonitorSong extends Pick<Song, 'id' | 'title' | 'artist' | 'has_lyrics' | 'preview_video' | 'note_count'> {
+  status: Pick<Song['status'], 'alignment' | 'notes'>
+}
+
 interface Props {
-  api: Api
-  song: Song
+  api: MonitorSource
+  song: MonitorSong
   settings: MonitorSettings
   draft: TimingUpdate[]
   semitones: number
@@ -200,7 +207,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   </div></div>
 }
 
-function SubtitleCanvas({ api, ass, renderer, stage, fontCache, onError, onReady }: { api: Api; ass: string; renderer: RefObject<JASSUB | null>; stage: RefObject<HTMLDivElement | null>; fontCache: SubtitleFontCache; onError: () => void; onReady: () => void }) {
+function SubtitleCanvas({ api, ass, renderer, stage, fontCache, onError, onReady }: { api: SubtitleFonts; ass: string; renderer: RefObject<JASSUB | null>; stage: RefObject<HTMLDivElement | null>; fontCache: SubtitleFontCache; onError: () => void; onReady: () => void }) {
   const wrapper = useRef<HTMLDivElement>(null)
   const latest = useRef(ass)
   const callbacks = useLatestRef({ onError, onReady })

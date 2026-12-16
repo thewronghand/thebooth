@@ -4,10 +4,12 @@ import wasmUrl from 'jassub/dist/wasm/jassub-worker.wasm?url'
 import modernWasmUrl from 'jassub/dist/wasm/jassub-worker-modern.wasm?url'
 import type { Api } from '@/lib/api'
 
+export type SubtitleFonts = Pick<Api, 'getFonts' | 'getFont'>
+
 export class SubtitleFontCache {
   private data: Promise<{ defaultFont: string; blobs: Blob[] }> | null = null
 
-  async load(api: Api): Promise<{ defaultFont: string; fonts: Uint8Array[] }> {
+  async load(api: SubtitleFonts): Promise<{ defaultFont: string; fonts: Uint8Array[] }> {
     if (!this.data) {
       this.data = (async () => {
         const listing = await api.getFonts()
@@ -20,7 +22,7 @@ export class SubtitleFontCache {
   }
 }
 
-export async function createSubtitleRenderer(api: Api, canvas: HTMLCanvasElement, ass: string, onError: () => void, cache: SubtitleFontCache, signal?: AbortSignal): Promise<JASSUB> {
+export async function createSubtitleRenderer(api: SubtitleFonts, canvas: HTMLCanvasElement, ass: string, onError: () => void, cache: SubtitleFontCache, signal?: AbortSignal): Promise<JASSUB> {
   const { fonts, defaultFont } = await cache.load(api)
   signal?.throwIfAborted()
   const instance = new JASSUB({ canvas, subContent: ass, fonts, defaultFont, queryFonts: false, workerUrl, wasmUrl, modernWasmUrl })
