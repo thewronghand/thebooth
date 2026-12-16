@@ -1,4 +1,4 @@
-import { unzipSync } from 'fflate'
+import { unzipSync, type UnzipFileInfo } from 'fflate'
 import type { ExportSettings, SquareView, VisualizerScene, VocalNote, WideView } from '@/lib/api'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
 
@@ -6,6 +6,7 @@ const FORMAT = 'thebooth-practice'
 const VERSION = 1
 const MANIFEST = 'manifest.json'
 const MAX_MANIFEST_BYTES = 1024 * 1024
+const MAX_TEXT_BYTES = 8 * 1024 * 1024
 const SAFE_NAME = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
@@ -109,9 +110,18 @@ function checkEnds(data: Bytes): void {
   if (end < 4 || view.getUint32(end, true) !== 0x06054b50) throw new PracticeFileError('incomplete')
 }
 
-function unzip(data: Bytes, accept: (name: string, size: number) => boolean): Map<string, Bytes> {
+function isStored({ compression }: UnzipFileInfo): boolean { return compression === 0 }
+
+function unzip(data: Bytes, accept: (entry: UnzipFileInfo) => boolean): Map<string, Bytes> {
+  const seen = new Set<string>()
   try {
-    const files = unzipSync(data, { filter: ({ name, originalSize }) => accept(name, originalSize) })
+    const files = unzipSync(data, {
+      filter: (entry) => {
+        if (seen.has(entry.name) || (isStored(entry) && entry.size !== entry.originalSize)) throw broken()
+        seen.add(entry.name)
+        return accept(entry)
+      }
+    })
     return new Map(Object.entries(files).map(([name, content]) => [name, content as Bytes]))
   } catch (cause) {
     throw cause instanceof PracticeFileError ? cause : new PracticeFileError('broken', { cause })
@@ -119,9 +129,9 @@ function unzip(data: Bytes, accept: (name: string, size: number) => boolean): Ma
 }
 
 function readManifest(data: Bytes): Fields {
-  const content = unzip(data, (name, size) => {
+  const content = unzip(data, ({ name, originalSize }) => {
     if (name !== MANIFEST) return false
-    if (size > MAX_MANIFEST_BYTES) throw broken()
+    if (originalSize > MAX_MANIFEST_BYTES) throw broken()
     return true
   }).get(MANIFEST)
   if (!content) throw new PracticeFileError('other')
@@ -136,17 +146,28 @@ async function sha256(data: Bytes): Promise<string> {
   return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('')
 }
 
-async function readContents(data: Bytes, listed: Fields): Promise<(name: unknown) => Bytes> {
+function textNames(manifest: Fields): Set<unknown> {
+  const screen = fields(manifest.screen)
+  return new Set([manifest.notes, screen.subtitles, screen.visualizer === null ? null : fields(screen.visualizer).file])
+}
+
+async function readContents(data: Bytes, listed: Fields, texts: Set<unknown>): Promise<(name: unknown) => Bytes> {
   const expected = new Map(Object.entries(listed).map(([name, value]) => {
     const { size, sha256: digest } = fields(value)
     return [name, { size: whole(size, 0), digest: matched(digest, /^[0-9a-f]{64}$/) }]
   }))
-  const seen = new Set<string>()
-  const files = unzip(data, (name, size) => {
-    if (!SAFE_NAME.test(name) || seen.has(name)) throw broken()
-    seen.add(name)
+  let room = data.length
+  const files = unzip(data, (entry) => {
+    const { name, originalSize } = entry
+    if (!SAFE_NAME.test(name)) throw broken()
     if (name === MANIFEST) return false
-    if (expected.get(name)?.size !== size) throw broken()
+    if (expected.get(name)?.size !== originalSize) throw broken()
+    if (texts.has(name)) {
+      if (originalSize > MAX_TEXT_BYTES) throw broken()
+    } else {
+      room -= originalSize
+      if (!isStored(entry) || room < 0) throw broken()
+    }
     return true
   })
   for (const [name, { size, digest }] of expected) {
@@ -199,7 +220,7 @@ function readFont(value: unknown): PracticeFont {
 export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
   checkEnds(data)
   const manifest = readManifest(data)
-  const file = await readContents(data, fields(manifest.files))
+  const file = await readContents(data, fields(manifest.files), textNames(manifest))
   const audio = fields(manifest.audio)
   const practice = fields(manifest.practice)
   const screen = fields(manifest.screen)

@@ -5,6 +5,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { decodedStart, PRACTICE_FILE_MESSAGES, readPracticeFile, type PracticeFileProblem } from '@/features/practice/file/practiceFile'
 
+const STORED = /^(audio|background)/
 interface Manifest {
   format: string
   version: number
@@ -23,7 +24,11 @@ function rebuilt(change: (manifest: Manifest, files: Files) => void): Uint8Array
   const { 'manifest.json': raw, ...files } = unzipSync(saved)
   const manifest = JSON.parse(strFromU8(raw)) as Manifest
   change(manifest, files)
-  return new Uint8Array(zipSync({ ...files, 'manifest.json': strToU8(JSON.stringify(manifest)) }))
+  return zipped(files, manifest)
+}
+function zipped(files: Files, manifest: unknown, stored = STORED): Uint8Array<ArrayBuffer> {
+  const entries = Object.entries({ ...files, 'manifest.json': strToU8(JSON.stringify(manifest)) })
+  return new Uint8Array(zipSync(Object.fromEntries(entries.map(([name, content]) => [name, [content, { level: stored.test(name) ? 0 : 6 }]]))))
 }
 async function problemOf(data: Uint8Array<ArrayBuffer>): Promise<PracticeFileProblem | null> {
   const message = await readPracticeFile(data).then(() => null, (reason: unknown) => reason instanceof Error ? reason.message : String(reason))
@@ -63,6 +68,7 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
   it('가사·배경·비주얼라이저가 없는 파일과 음표가 없는 파일도 연다', async () => {
     const file = await readPracticeFile(rebuilt((manifest, files) => {
       manifest.screen = { resolution: '1920x1080', subtitles: null, background: { kind: 'solid' }, visualizer: null }
+      for (const name of ['subtitles.ass', 'background.png', 'visualizer.json']) { delete files[name]; delete manifest.files[name] }
       files['notes.json'] = strToU8('[]')
       manifest.files['notes.json'] = listed(files['notes.json'])
     }))
@@ -119,6 +125,43 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     for (let at = data.indexOf('audio/mx'); at >= 0; at = data.indexOf('audio/mx', at + 1)) data.write('audio/mr', at)
     expect(await problemOf(new Uint8Array(data))).toBe('broken')
     expect(await problemOf(renamed('audio/mr.m4a', 'audio/mx.m4a'))).toBe('broken')
+  })
+
+  it('글자 자료는 하나에 8MB까지만 풀고, 2시간 곡의 크기는 받는다', async () => {
+    const withNotes = (bytes: number) => rebuilt((manifest, files) => {
+      files['notes.json'] = strToU8(`[]${' '.repeat(bytes - 2)}`)
+      manifest.files['notes.json'] = listed(files['notes.json'])
+    })
+    expect(await problemOf(withNotes(8 * 1024 * 1024 + 1))).toBe('broken')
+    expect(await problemOf(withNotes(8 * 1024 * 1024))).toBeNull()
+  })
+  it('소리와 배경은 압축되어 있으면 크기와 내용이 맞아도 풀지 않는다', async () => {
+    const { 'manifest.json': raw, ...files } = unzipSync(saved)
+    const manifest: unknown = JSON.parse(strFromU8(raw))
+    expect(await problemOf(zipped(files, manifest))).toBeNull()
+    expect(await problemOf(zipped(files, manifest, /^background/))).toBe('broken')
+    expect(await problemOf(zipped(files, manifest, /^audio/))).toBe('broken')
+  })
+  it('여러 이름이 같은 자료를 겹쳐 가리켜 파일보다 커지면 거절한다', async () => {
+    const copies = Array.from({ length: 20 }, (_value, index) => `audio/x${index + 10}.m4a`)
+    const data = rebuilt((manifest, files) => {
+      files['audio/mr.m4a'] = new Uint8Array(20_000)
+      for (const name of ['audio/mr.m4a', ...copies]) manifest.files[name] = listed(files['audio/mr.m4a'])
+      for (const name of copies) files[name] = new Uint8Array(0)
+    })
+    const view = new DataView(data.buffer)
+    const end = data.length - 22
+    const entries: { name: string; at: number }[] = []
+    for (let at = view.getUint32(end + 16, true); at < end; at += 46 + view.getUint16(at + 28, true) + view.getUint16(at + 30, true) + view.getUint16(at + 32, true)) {
+      entries.push({ name: strFromU8(data.slice(at + 46, at + 46 + view.getUint16(at + 28, true))), at })
+    }
+    const source = entries.find(({ name }) => name === 'audio/mr.m4a')
+    for (const { name, at } of entries) {
+      if (!source || !copies.includes(name)) continue
+      for (const field of [16, 20, 24, 42]) view.setUint32(at + field, view.getUint32(source.at + field, true), true)
+    }
+    expect(Object.values(unzipSync(data)).filter((content) => content.length === 20_000)).toHaveLength(21)
+    expect(await problemOf(data)).toBe('broken')
   })
 
   it('더 새로운 버전은 내용이 낯설어도 업데이트하라고 한다', async () => {
