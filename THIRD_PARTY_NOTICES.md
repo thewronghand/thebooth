@@ -18,6 +18,15 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 | signalsmith-stretch 1.3.2 (Geraint Luff / Signalsmith Audio Ltd.) — 연습 모드 실시간 키 변경 | MIT | `app/licenses/signalsmith-stretch/LICENSE` — npm 배포본에 LICENSE 파일이 없어 원 저장소(Signalsmith-Audio/signalsmith-stretch)의 전문을 넣었다. 설치 파일의 `resources/licenses/signalsmith-stretch/`에 들어간다 |
 | 렌더러 번들(React, @thewrong/ui, jassub 등 npm 패키지) | 각 패키지 라이선스(MIT 계열, jassub는 위와 같음) | 각 패키지 배포본의 LICENSE |
 
+## 폰 앱에 넣을 글꼴
+
+폰용 연습 파일(`.boothplay`)의 자막과 비주얼라이저는 아래 글꼴로 그린다. 글꼴 파일은 레포·PC 설치 파일·연습 파일에 넣지 않고 폰 앱에 한 벌만 넣는다. 레포에는 글자 폭 표만 있고, 받는 곳·버전·sha256은 `src/thebooth/phone_fonts.json`에 있다.
+
+| 대상 | 라이선스 | 고지 |
+|---|---|---|
+| Noto Sans CJK 2.004 (JP Bold, KR Regular·Bold. © 2014-2021 Adobe) — 자막 | SIL Open Font License 1.1 | `app/licenses/noto-cjk/LICENSE` |
+| DejaVu Sans Mono 2.37 (Book·Bold. © 2003 Bitstream, Inc., © 2006 Tavmjong Bah) — 비주얼라이저 | Bitstream Vera Fonts License·Arev Fonts License (DejaVu가 바꾼 부분은 퍼블릭 도메인) | `app/licenses/dejavu/LICENSE` |
+
 ## 첫 실행 때 설치하는 주요 Python 의존성
 
 앱은 첫 실행 때 `uv`로 `pyproject.toml`·`uv.lock`의 패키지를 PyPI 등 원 배포처에서 받아 설치한다. 직접 의존성 중 카피레프트 라이선스인 것은 다음과 같다.
