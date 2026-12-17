@@ -1,4 +1,5 @@
 import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
+import { networkInterfaces } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron'
@@ -11,6 +12,8 @@ import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPat
 import { externalUrl } from './externalUrl'
 import { isOpenFileOptions } from './fileOptions'
 import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
+import { isPracticeFilePath, PhoneSender } from './phoneSender'
+import { privateAddresses } from './privateAddresses'
 import { songBackground } from './songBackground'
 import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from './rendererProtocol'
 import { RuntimeManager } from './runtime'
@@ -41,6 +44,10 @@ let rendererUrl: string | undefined
 let updater: Updater | undefined
 let quitStarted = false
 let cleanupFinished = false
+const phoneSender = new PhoneSender({
+  addresses: () => privateAddresses(networkInterfaces()),
+  onState: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('phone-send:state', state) }
+})
 const closeGuard = new CloseGuard()
 const openRequests = new OpenRequestQueue()
 const BOOTH_FILTERS = [{ name: 'thebooth 프로젝트', extensions: ['booth'] }]
@@ -263,6 +270,15 @@ function registerIpc(): void {
     if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('절대 경로가 필요합니다.')
     await access(path)
     shell.showItemInFolder(path)
+  })
+  ipcMain.handle('phone-send:start', async (event, path: unknown): Promise<void> => {
+    assertRenderer(event)
+    if (!isPracticeFilePath(path)) throw new Error('폰용 연습 파일 절대 경로가 필요합니다.')
+    if (!quitStarted) await phoneSender.start(path)
+  })
+  ipcMain.handle('phone-send:stop', (event): void => {
+    assertRenderer(event)
+    phoneSender.stop()
   })
   ipcMain.handle('alignment-log:show', async (event, value: unknown): Promise<void> => {
     assertRenderer(event)
@@ -502,6 +518,7 @@ async function createWindow(): Promise<void> {
     openRequests.reset()
     closeGuard.reset()
     updater?.cancelInstall()
+    phoneSender.stop()
   }
   mainWindow.webContents.on('did-start-loading', rendererReset)
   mainWindow.webContents.on('render-process-gone', rendererReset)
@@ -602,13 +619,14 @@ if (hasInstanceLock) void app.whenReady().then(async () => {
   app.quit()
 })
 
-app.on('window-all-closed', () => app.quit())
+app.on('window-all-closed', () => { phoneSender.stop(); app.quit() })
 app.on('before-quit', (event) => {
   if (cleanupFinished) return
   event.preventDefault()
   if (quitStarted) return
   if (guardClose('quit')) return
   quitStarted = true
+  phoneSender.stop()
   updater?.stop()
   void Promise.allSettled([runtime?.cancel(), sidecar?.stop(), stoppingSidecar]).then((results) => {
     for (const result of results) {
