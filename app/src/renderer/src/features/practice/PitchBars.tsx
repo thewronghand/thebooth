@@ -3,7 +3,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { frameLoop } from '@/lib/scheduler'
 import { paintPitchBars } from './paintPitchBars'
-import type { ScoreSession } from './useScoring'
+import type { ScoreSession } from './scoring/scoreSession'
 
 interface Props { session: RefObject<ScoreSession | null>; clock: RefObject<PlaybackClock>; score: number | null }
 

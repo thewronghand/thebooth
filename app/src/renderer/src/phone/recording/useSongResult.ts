@@ -22,7 +22,11 @@ export function useSongResult(file: PracticeFile, { id, takes }: KeptRecording):
     const signal = AbortSignal.any([left, attempt.stop.signal])
     withJobs(signal, (run) => resultOf(file, takes, recordedSource({ id, takes }), { run, decode: (track) => decodeOffline(file.audio, file.audio[track]) },
       (stage, progress) => { if (!signal.aborted) setStep({ name: 'working', stage, progress }) }, signal))
-      .then((result) => { if (!signal.aborted) setStep({ name: 'ready', result }) })
+      .then((result) => {
+        if (signal.aborted) return
+        console.info(`[recording] 목소리 지연 ${result.lag === null ? '정하지 못함' : `${result.lag.toFixed(2)}초`}`)
+        setStep({ name: 'ready', result })
+      })
       .catch((reason: unknown) => {
         if (signal.aborted) return
         console.error('[recording] 점수를 계산하지 못했습니다.', reason)

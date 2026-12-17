@@ -16,7 +16,7 @@ vi.mock('@/phone/native', () => ({
   stopWith: () => {}
 }))
 vi.mock('@/phone/recording/phoneDesk', async () => ({ phoneDesk: new (await import('@/features/practice/recording/recordingStore')).RecordingDesk({ start: async () => 'one', append: async () => {}, discard: phone.discard }) }))
-vi.mock('@/phone/recording/phoneMics', () => ({ phoneMics: () => ({ latencyKey: (id: string) => id }) }))
+vi.mock('@/phone/recording/phoneMics', () => ({ phoneMics: () => ({ latencyKey: (id: string) => id, followsVoice: true }) }))
 vi.mock('@/features/practice/mic/micInput', async (original) => ({
   ...await original<typeof import('@/features/practice/mic/micInput')>(),
   MicInput: { open: async (...[, , , { onSound }]: [unknown, unknown, string, { onSound: (sound: Sound) => void }]) => { mic.open(); mic.sound = onSound; return { deviceId: 'default', latency: 0, stop: mic.stop } } }

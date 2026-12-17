@@ -30,6 +30,7 @@ export interface MicCatalog {
   constraint: (device: string) => Promise<MediaTrackConstraints>
   idOf: (track: MediaStreamTrack) => Promise<string>
   latencyKey: (id: string) => string
+  followsVoice: boolean
   refused: string
   missing: string
 }
@@ -61,6 +62,7 @@ export const computerMics: MicCatalog = {
   constraint: async (device) => device === DEFAULT_MIC ? {} : { deviceId: { exact: device } },
   idOf: physicalId,
   latencyKey: (id) => id,
+  followsVoice: false,
   refused: '마이크 사용이 허용되지 않았습니다. 컴퓨터의 개인정보 보호 설정에서 thebooth의 마이크를 허용해 주세요.',
   missing: '연결된 마이크가 없습니다.'
 }

@@ -1,5 +1,5 @@
 import { HOP_SECONDS, midiOf } from '@/features/practice/scoring/pitch'
-import { foldNear, matches, SongScore, summarize, type ScoreNote, type ScoreSummary } from '@/features/practice/scoring/score'
+import { foldNear, matches, SongScore, summarize, type ScoreNote, type ScoreSummary, type SungFrame } from '@/features/practice/scoring/score'
 import { RECORDED_RATE, type Take } from './songRecorder'
 
 export interface RecordedPitch { hop: number; f0: number[] }
@@ -34,6 +34,18 @@ function leaningOf(offsets: readonly number[], heard: number): Leaning {
   return high >= low * 2 ? 'high' : low >= high * 2 ? 'low' : null
 }
 
+export function sungFrames(takes: readonly Take[], pitch: RecordedPitch): SungFrame[] {
+  return takes.flatMap(({ frame, frames, position, semitones }) => {
+    const first = Math.ceil(frame / RECORDED_RATE / pitch.hop)
+    const last = Math.min(pitch.f0.length, Math.ceil((frame + frames) / RECORDED_RATE / pitch.hop))
+    return Array.from({ length: Math.max(0, last - first) }, (_, offset) => {
+      const index = first + offset
+      const hz = pitch.f0[index]
+      return { position: position + index * pitch.hop - frame / RECORDED_RATE, semitones, midi: hz > 0 ? midiOf(hz) : null }
+    })
+  })
+}
+
 export function finalScore({ notes, takes, pitch, lines, speaker, clean }: { notes: readonly ScoreNote[]; takes: readonly Take[]; pitch: RecordedPitch; lines: readonly Line[]; speaker: boolean; clean: boolean }): FinalScore {
   const scored = speaker ? takes.filter(({ vocals }) => !vocals) : takes
   const vocalsSkipped = scored.length < takes.length
@@ -41,18 +53,11 @@ export function finalScore({ notes, takes, pitch, lines, speaker, clean }: { not
   if (!clean) return { refusal: NOT_CLEAN }
   const song = new SongScore(notes)
   const voices = new Map<number, number>()
-  for (const { frame, frames, position, semitones } of scored) {
-    const first = Math.ceil(frame / RECORDED_RATE / pitch.hop)
-    const last = Math.min(pitch.f0.length, Math.ceil((frame + frames) / RECORDED_RATE / pitch.hop))
-    for (let index = first; index < last; index += 1) {
-      const hz = pitch.f0[index]
-      const at = position + index * pitch.hop - frame / RECORDED_RATE
-      const midi = hz > 0 ? midiOf(hz) : null
-      song.sing({ position: at, semitones, midi })
-      const bin = Math.round(at / HOP_SECONDS)
-      if (midi === null) voices.delete(bin)
-      else voices.set(bin, midi - semitones)
-    }
+  for (const sung of sungFrames(scored, pitch)) {
+    song.sing(sung)
+    const bin = Math.round(sung.position / HOP_SECONDS)
+    if (sung.midi === null) voices.delete(bin)
+    else voices.set(bin, sung.midi - sung.semitones)
   }
   const score = summarize(song.results)
   if (!score || score.heard < MIN_HEARD_SECONDS) return { refusal: vocalsSkipped ? VOCALS_HEARD : TOO_SHORT }

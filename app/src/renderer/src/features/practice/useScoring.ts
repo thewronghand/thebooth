@@ -7,19 +7,17 @@ import { timeout } from '@/lib/scheduler'
 import { SteadyDelay } from './mic/steadyDelay'
 import { SOUND_SECONDS, type RecordedSound } from './mic/messages'
 import type { PitchFrame } from './scoring/pitch'
-import { SongScore } from './scoring/score'
-import { SungTrail } from './scoring/trail'
+import { ScoreSession } from './scoring/scoreSession'
 
-export interface ScoreSession { score: SongScore; trail: SungTrail; since: number }
 export type MicState = 'off' | 'opening' | 'on' | 'lost'
 
 export const NO_NOTES = '점수를 매길 음표가 없습니다.'
 const SETTLE_SECONDS = 0.1
 const TONE_NOT_HEARD = '시험음이 마이크에 들리지 않았습니다. 이어폰을 마이크에 더 가까이 대고 소리를 키운 뒤 다시 해 주세요.'
 
-function newSession(engine: PracticeEngine): ScoreSession {
+function newSession(engine: PracticeEngine, { followsVoice }: MicCatalog): ScoreSession {
   const notes = engine.notes.map(([start, end, midi]) => ({ start, end, midi }))
-  return { score: new SongScore(notes, engine.duration), trail: new SungTrail(notes), since: engine.context.currentTime }
+  return new ScoreSession(notes, engine.duration, engine.context.currentTime, followsVoice)
 }
 
 export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () => void, onSound?: (sound: RecordedSound, delay: number) => void, mics: MicCatalog = computerMics) {
@@ -45,8 +43,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     if (moment < target.since) return
     const heard = current.heardAt(moment)
     if (!heard) return
-    target.score.sing({ ...heard, midi })
-    target.trail.add({ ...heard, midi })
+    target.sing({ ...heard, midi })
     setScore(target.score.value)
   }
   function release(): void {
@@ -80,7 +77,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
   async function turnOn(device: string): Promise<void> {
     if (!engine.current) return
     if (engine.current.notes.length === 0) { setError(NO_NOTES); return }
-    session.current ??= newSession(engine.current)
+    session.current ??= newSession(engine.current, mics)
     setError(null)
     setState('opening')
     try { if (await open(device, () => { setState('lost'); setError(MIC_LOST) })) setState('on') } catch (reason) { setState('off'); setError(micFailure(reason, mics)) }
@@ -91,7 +88,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
   function turnOff(): void { release(); setState('off'); setError(null) }
   function reset(): void {
     if (!engine.current || !session.current) return
-    session.current = newSession(engine.current)
+    session.current = newSession(engine.current, mics)
     setScore(null)
   }
   function remember(next: MicMemory): void { setMemory(next); writeMic(next); latency.current = next.latency }
