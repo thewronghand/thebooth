@@ -28,7 +28,7 @@ final class TicketDownload {
     }
 
     private static final int CONNECT_TIMEOUT_MS = 4_000;
-    private static final int SPARE_CONNECT_TIMEOUT_MS = 1_000;
+    private static final int SPARE_CONNECT_TIMEOUT_MS = 2_500;
     private static final int ANSWER_TIMEOUT_MS = 5_000;
     private static final int BODY_TIMEOUT_MS = 15_000;
     private static final int MAX_HEAD_BYTES = 8 * 1024;
@@ -88,7 +88,8 @@ final class TicketDownload {
             try {
                 Socket opened = sockets.to(host.getAddress());
                 use(opened);
-                // PC에 이미 닿았으면 남은 주소(대개 VPN)는 혹시 몰라 짧게만 본다.
+                // 거부한 기기가 그 PC라는 보장은 없어 남은 주소도 본다. 이미 쓴 QR일 때가 많아 짧게 기다리되,
+                // 패킷 하나를 잃어도 닿도록 TCP 첫 재전송(보통 1초 뒤)보다는 길게 둔다.
                 opened.connect(host, problem.equals("unreachable") ? CONNECT_TIMEOUT_MS : SPARE_CONNECT_TIMEOUT_MS);
                 opened.setSoTimeout(ANSWER_TIMEOUT_MS);
                 opened.getOutputStream().write(request("GET", host));

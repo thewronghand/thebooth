@@ -160,7 +160,7 @@ public class TicketDownloadTest {
     @Test
     public void 거부한_주소가_있어도_다른_주소에서_받고_남은_주소는_짧게만_기다린다() throws Exception {
         assertEquals(song.length, download(closedPort(), NO_ANSWER, serve(whole())).run(store).length());
-        assertEquals(List.of(4_000, 1_000, 1_000), timeouts);
+        assertEquals(List.of(4_000, 2_500, 2_500), timeouts);
     }
 
     @Test

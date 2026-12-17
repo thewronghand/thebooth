@@ -80,3 +80,21 @@ it('잘못된 링크는 묻지 않고 이유를 알린다', async () => {
   expect(findElement(modal(), (item) => item.props.role === 'alert')!.props.children).toBe('thebooth가 만든 QR이 아닙니다.')
   await press('확인'); expect(modal().props.isOpen).toBe(false); expect(find(QrScreen)).toBeUndefined()
 })
+
+it('묻는 동안 온 다른 링크는 무시해 읽은 그 링크만 받는다', async () => {
+  await link(first); await link({ ...second, hosts: ['10.9.9.9'] }); await link({ problem: 'foreign' })
+  expect(question()).toContain('192.168.0.12, 10.0.0.5'); expect(question()).not.toContain('10.9.9.9')
+  await press('받기'); expect(find(QrScreen)!.props.ticket).toBe(first.ticket)
+})
+
+it('잘못된 링크를 알리는 중에 온 바른 링크는 묻는다', async () => {
+  await link({ problem: 'foreign' }); await link(first)
+  expect(question()).toContain('192.168.0.12')
+})
+
+it('받기에 실패한 뒤 같은 링크를 다시 열면 다시 묻고 받는다', async () => {
+  await link(first); await press('받기')
+  await call(QrScreen, 'onTicket', null)
+  await link(first); expect(modal().props.isOpen).toBe(true); expect(question()).not.toContain('취소됩니다')
+  await press('받기'); expect(find(QrScreen)!.props.ticket).toBe(first.ticket)
+})

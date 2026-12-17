@@ -9,7 +9,7 @@ export function useLinkedTicket(receiving: string | null): { linked: LinkedTicke
   useAbortableEffect((signal) => {
     stopWith(signal, songs.addListener('linked', (next) => {
       if (signal.aborted || ('ticket' in next && next.ticket === latest.current)) return
-      setLinked(next)
+      setLinked((shown) => shown && 'ticket' in shown ? shown : next)
     }))
   }, [latest])
   return { linked, clear: () => setLinked(null) }
