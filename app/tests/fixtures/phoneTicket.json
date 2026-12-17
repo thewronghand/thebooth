@@ -1,0 +1,7 @@
+{
+  "text": "theboothsend/1/209715200/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8/zY-_zY-_zY-_zY-_zY-_zY-_zY-_zY-_/192.168.0.12:54321/10.0.0.5:49152",
+  "size": 209715200,
+  "sha256": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "token": "zY-_zY-_zY-_zY-_zY-_zY-_zY-_zY-_",
+  "hosts": ["192.168.0.12:54321", "10.0.0.5:49152"]
+}

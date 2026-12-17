@@ -5,6 +5,7 @@
   "backgroundColor": "#061933",
   "loggingBehavior": "debug",
   "plugins": {
+    "CapacitorHttp": { "disabled": true },
     "SystemBars": { "style": "DARK", "initialViewportFitValueHint": "cover" }
   }
 }

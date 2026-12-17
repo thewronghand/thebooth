@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { QrCode } from '@/components/QrCode'
 import { isPhoneTicket, writePhoneTicket } from '@shared/phoneSend'
+import phoneTicket from './fixtures/phoneTicket.json'
 
 const SCALE = 4
 
@@ -27,4 +28,8 @@ it('화면에 그린 QR을 폰이 쓰는 인식 라이브러리로 읽으면 같
     expect(isPhoneTicket(ticket)).toBe(true)
   }
   expect(isPhoneTicket('https://example.com/theboothsend/1')).toBe(false)
+})
+
+it('폰 앱(Java)이 읽는 것과 같은 형식으로 적는다', () => {
+  expect(writePhoneTicket(phoneTicket)).toBe(phoneTicket.text)
 })
