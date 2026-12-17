@@ -1,7 +1,7 @@
 import { useRef, useState, type RefObject } from 'react'
 import { useReleaseEffect } from '@/hooks/useReleaseEffect'
 import type { PracticeEngine } from './engine/practiceEngine'
-import { MIC_LOST, micFailure, MicInput } from './mic/micInput'
+import { computerMics, MIC_LOST, micFailure, MicInput, type MicCatalog } from './mic/micInput'
 import { readMic, writeMic, type MicMemory } from './mic/micMemory'
 import { timeout } from '@/lib/scheduler'
 import { SteadyDelay } from './mic/steadyDelay'
@@ -22,7 +22,7 @@ function newSession(engine: PracticeEngine): ScoreSession {
   return { score: new SongScore(notes, engine.duration), trail: new SungTrail(notes), since: engine.context.currentTime }
 }
 
-export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () => void, onSound?: (sound: RecordedSound, delay: number) => void) {
+export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () => void, onSound?: (sound: RecordedSound, delay: number) => void, mics: MicCatalog = computerMics) {
   const [memory, setMemory] = useState(readMic)
   const [state, setState] = useState<MicState>('off')
   const [error, setError] = useState<string | null>(null)
@@ -35,7 +35,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
 
   function delayNow(): number {
     const mic = input.current
-    return mic && engine.current ? steady.at(engine.current.context.outputLatency) + (latency.current[mic.deviceId] ?? mic.latency) : 0
+    return mic && engine.current ? steady.at(engine.current.context.outputLatency) + (latency.current[mics.latencyKey(mic.deviceId)] ?? mic.latency) : 0
   }
   function hear({ time, midi }: PitchFrame): void {
     const current = engine.current
@@ -69,7 +69,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
         onFrame: hear,
         onSound: (sound) => { if (input.current) onSound?.(sound, delayNow()) },
         onLost: () => { input.current = null; onLost() }
-      }, asked)
+      }, asked, mics)
       input.current = mic
       return mic
     } catch (reason) {
@@ -83,7 +83,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     session.current ??= newSession(engine.current)
     setError(null)
     setState('opening')
-    try { if (await open(device, () => { setState('lost'); setError(MIC_LOST) })) setState('on') } catch (reason) { setState('off'); setError(micFailure(reason)) }
+    try { if (await open(device, () => { setState('lost'); setError(MIC_LOST) })) setState('on') } catch (reason) { setState('off'); setError(micFailure(reason, mics)) }
   }
   function lastSound(): Promise<void> {
     return input.current ? new Promise((resolve) => { timeout(resolve, (delayNow() + SOUND_SECONDS + SETTLE_SECONDS) * 1000) }) : Promise.resolve()
@@ -112,15 +112,15 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
       if (!mic || signal.aborted) return null
       const seconds = await mic.measureRoundTrip(signal)
       if (seconds === null) return { failure: TONE_NOT_HEARD }
-      remember({ ...memory, latency: { ...memory.latency, [mic.deviceId]: seconds - steady.renew(current.context.outputLatency) } })
+      remember({ ...memory, latency: { ...memory.latency, [mics.latencyKey(mic.deviceId)]: seconds - steady.renew(current.context.outputLatency) } })
       return { seconds }
     } catch (reason) {
-      return signal.aborted ? null : { failure: micFailure(reason) }
+      return signal.aborted ? null : { failure: micFailure(reason, mics) }
     } finally {
       borrowed?.stop()
       if (borrowed && input.current === borrowed) input.current = null
     }
   }
 
-  return { state, error, score, session, device: memory.device, turnOn: () => turnOn(memory.device), turnOff, lastSound, toggle: () => { if (state === 'on' || state === 'opening') turnOff(); else void turnOn(memory.device) }, reset, choose, calibrate }
+  return { state, error, score, session, device: memory.device, turnOn: () => turnOn(memory.device), turnOff, lastSound, toggle: () => { if (state === 'on' || state === 'opening') turnOff(); else void turnOn(memory.device) }, reset, choose, calibrate, listMics: mics.list }
 }

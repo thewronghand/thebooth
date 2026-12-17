@@ -20,21 +20,29 @@ export const MIC_LOST = '마이크 연결이 끊겼습니다. 다시 연결한 �
 const LOST_ERROR = 'MicLostError'
 const FAILURES: Record<string, string> = {
   [LOST_ERROR]: MIC_LOST,
-  NotAllowedError: '마이크 사용이 허용되지 않았습니다. 컴퓨터의 개인정보 보호 설정에서 thebooth의 마이크를 허용해 주세요.',
   NotFoundError: '연결된 마이크가 없습니다.',
   OverconstrainedError: '고른 마이크가 연결되어 있지 않습니다. 마이크 설정에서 다른 장치를 골라 주세요.',
   NotReadableError: '마이크를 열지 못했습니다. 다른 앱이 쓰고 있는지 확인해 주세요.'
 }
 
-export function micFailure(reason: unknown): string {
-  return FAILURES[reason instanceof Error || reason instanceof DOMException ? reason.name : ''] ?? '마이크를 켜지 못했습니다.'
+export interface MicCatalog {
+  list: () => Promise<MicDevice[]>
+  constraint: (device: string) => Promise<MediaTrackConstraints>
+  idOf: (track: MediaStreamTrack) => Promise<string>
+  latencyKey: (id: string) => string
+  refused: string
 }
 
-async function audioInputs(): Promise<MediaDeviceInfo[]> {
+export function micFailure(reason: unknown, { refused }: Pick<MicCatalog, 'refused'>): string {
+  const name = reason instanceof Error || reason instanceof DOMException ? reason.name : ''
+  return name === 'NotAllowedError' ? refused : FAILURES[name] ?? '마이크를 켜지 못했습니다.'
+}
+
+export async function audioInputs(): Promise<MediaDeviceInfo[]> {
   return (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === 'audioinput')
 }
 
-export async function listMics(): Promise<MicDevice[]> {
+async function listMics(): Promise<MicDevice[]> {
   const inputs = (await audioInputs()).filter((device) => !ALIASES.includes(device.deviceId) && device.deviceId !== '')
   return [{ id: DEFAULT_MIC, label: '시스템 기본 마이크' }, ...inputs.map((device, index) => ({ id: device.deviceId, label: device.label || `마이크 ${index + 1}` }))]
 }
@@ -45,7 +53,15 @@ async function physicalId(track: MediaStreamTrack): Promise<string> {
   return (await audioInputs()).find((device) => device.groupId === groupId && !ALIASES.includes(device.deviceId))?.deviceId ?? deviceId
 }
 
-function stopTracks(stream: MediaStream): void {
+export const computerMics: MicCatalog = {
+  list: listMics,
+  constraint: async (device) => device === DEFAULT_MIC ? {} : { deviceId: { exact: device } },
+  idOf: physicalId,
+  latencyKey: (id) => id,
+  refused: '마이크 사용이 허용되지 않았습니다. 컴퓨터의 개인정보 보호 설정에서 thebooth의 마이크를 허용해 주세요.'
+}
+
+export function stopTracks(stream: MediaStream): void {
   for (const track of stream.getTracks()) track.stop()
 }
 
@@ -53,14 +69,14 @@ export class MicInput {
   private samples: Extract<MicMessage, { kind: 'samples' }>[] = []
   private readonly closing = new AbortController()
 
-  static async open(context: AudioContext, played: AudioNode, device: string, handlers: MicHandlers, signal: AbortSignal): Promise<MicInput> {
+  static async open(context: AudioContext, played: AudioNode, device: string, handlers: MicHandlers, signal: AbortSignal, mics: MicCatalog): Promise<MicInput> {
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { ...(device === DEFAULT_MIC ? {} : { deviceId: { exact: device } }), channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      audio: { ...await mics.constraint(device), channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     })
     try {
       signal.throwIfAborted()
       const [track] = stream.getAudioTracks()
-      const id = await physicalId(track)
+      const id = await mics.idOf(track)
       await context.audioWorklet.addModule(micWorkletUrl)
       await context.resume()
       signal.throwIfAborted()
