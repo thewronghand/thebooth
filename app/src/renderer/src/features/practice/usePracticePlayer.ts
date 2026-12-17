@@ -10,6 +10,7 @@ export interface PracticeSong {
   id: string
   source: unknown
   initial: () => PracticeOptions
+  onEnd?: () => void
   open: (options: PracticeOptions, signal: AbortSignal) => Promise<PracticeEngine>
 }
 
@@ -30,7 +31,7 @@ export function usePracticePlayer(song: PracticeSong) {
   useAbortableEffect((signal) => {
     void latest.current.song.open(latest.current.options, signal).then((created) => {
       if (signal.aborted) { void created.close(); return }
-      created.onEnd = () => { wanted.current = false; setPlaying(false); setPosition(created.duration) }
+      created.onEnd = () => { wanted.current = false; setPlaying(false); setPosition(created.duration); latest.current.song.onEnd?.() }
       engine.current = created
       setDuration(created.duration); setLoad('ready')
     }).catch((reason: unknown) => {

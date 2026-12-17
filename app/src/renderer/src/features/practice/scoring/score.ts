@@ -3,6 +3,7 @@ import { HOP_SECONDS } from './pitch'
 export interface ScoreNote { start: number; end: number; midi: number }
 export interface SungFrame { position: number; semitones: number; midi: number | null }
 export interface NoteResult { heard: number; hit: number; rhythm: number | null }
+export interface ScoreSummary { value: number; pitch: number; rhythm: number; heard: number }
 interface Attempt { last: number; heard: number; hit: number; entered: boolean; run: number; runStart: number; onset: number | null }
 interface Target extends ScoreNote { lead: number; joined: boolean }
 
@@ -37,6 +38,25 @@ export function isHit(result: NoteResult): boolean {
   return result.hit >= result.heard / 2
 }
 
+export function summarize(results: readonly (NoteResult | null)[]): ScoreSummary | null {
+  let heard = 0
+  let hit = 0
+  let timed = 0
+  let onTime = 0
+  for (const result of results) {
+    if (!result) continue
+    heard += result.heard
+    hit += result.hit
+    if (result.rhythm === null) continue
+    timed += result.heard
+    onTime += result.heard * result.rhythm
+  }
+  if (heard === 0) return null
+  const pitch = hit / heard
+  const rhythm = timed === 0 ? pitch : onTime / timed
+  return { value: Math.round(PITCH_POINTS * pitch + RHYTHM_POINTS * rhythm), pitch, rhythm, heard }
+}
+
 export class SongScore {
   readonly notes: readonly ScoreNote[]
   readonly results: (NoteResult | null)[]
@@ -55,23 +75,7 @@ export class SongScore {
     this.attempts = this.notes.map(() => null)
   }
 
-  get value(): number | null {
-    let heard = 0
-    let hit = 0
-    let timed = 0
-    let rhythm = 0
-    for (const result of this.results) {
-      if (!result) continue
-      heard += result.heard
-      hit += result.hit
-      if (result.rhythm === null) continue
-      timed += result.heard
-      rhythm += result.heard * result.rhythm
-    }
-    if (heard === 0) return null
-    const pitch = hit / heard
-    return Math.round(PITCH_POINTS * pitch + RHYTHM_POINTS * (timed === 0 ? pitch : rhythm / timed))
-  }
+  get value(): number | null { return summarize(this.results)?.value ?? null }
 
   sing(frame: SungFrame): void {
     const { position } = frame

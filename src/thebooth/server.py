@@ -39,6 +39,7 @@ from thebooth import (
     preview_video,
     project,
     recent,
+    recording,
     taste,
     timing,
     video_options,
@@ -127,6 +128,36 @@ class MigrateRequest(BaseModel):
 
     song_id: str
     directory: Path
+
+
+class TakeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    frame: int = Field(ge=0)
+    frames: int = Field(gt=0)
+    position: float = Field(ge=0, allow_inf_nan=False)
+    semitones: int = Field(ge=-playback.MAX_SEMITONES, le=playback.MAX_SEMITONES)
+
+
+class RecordingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    takes: list[TakeRequest] = Field(min_length=1)
+    mr_method: Literal["stems", "subtract"] = "stems"
+
+
+class RecordingExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    output_dir: Path
+    voice_db: float = Field(ge=-24, le=24, allow_inf_nan=False)
+
+    @field_validator("output_dir")
+    @classmethod
+    def absolute_path(cls, value: Path) -> Path:
+        if not value.is_absolute():
+            raise ValueError("경로는 절대 경로여야 합니다.")
+        return value
 
 
 class ProbeRequest(BaseModel):
@@ -1445,6 +1476,72 @@ def create_app(
             if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
                 raise
             return _error("맛보기 결과를 찾을 수 없습니다.", 404)
+
+    def recorded(song_id: str, recording_id: str) -> tuple[library.Song, Path]:
+        with song_library.lock:
+            song = song_library.read(song_id)
+        return song, recording.folder(cache_dir, recording_id)
+
+    @app.exception_handler(recording.RecordingNotFound)
+    async def recording_not_found(
+        _request: Request, exc: recording.RecordingNotFound
+    ) -> JSONResponse:
+        return _error(str(exc), 404)
+
+    @app.post("/songs/{song_id}/recordings/{recording_id}/analyze", status_code=202)
+    def analyze_recording(song_id: str, recording_id: str, body: RecordingRequest) -> Any:
+        song, target = recorded(song_id, recording_id)
+        takes = [recording.Take(**take.model_dump()) for take in body.takes]
+
+        def extractor() -> tuple[PitchExtractor, str]:
+            from thebooth.pitch import extractor_for
+
+            return pitch_factory() if pitch_factory else extractor_for("fcpe", model_dir)
+
+        def run(progress: Progress) -> recording.Analysis:
+            return recording.analyze(
+                song_library, song, target, takes, body.mr_method, extractor, progress
+            )
+
+        return {"job_id": queue.submit("recording", run)}
+
+    @app.get("/songs/{song_id}/recordings/{recording_id}/pitch")
+    def recorded_pitch(song_id: str, recording_id: str) -> Any:
+        _song, target = recorded(song_id, recording_id)
+        return recording.pitch_of(target)
+
+    @app.get("/songs/{song_id}/recordings/{recording_id}/sound")
+    def recorded_sound(
+        song_id: str,
+        recording_id: str,
+        kind: Literal["voice", "backing"],
+        frame: int,
+        frames: int,
+    ) -> Any:
+        _song, target = recorded(song_id, recording_id)
+        if frame < 0 or not 0 < frames <= recording.MAX_READ_FRAMES:
+            return _error("읽을 구간이 올바르지 않습니다.", 400)
+        return Response(
+            recording.read_sound(target, kind, frame, frames),
+            media_type="application/octet-stream",
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    @app.post("/songs/{song_id}/recordings/{recording_id}/export", status_code=202)
+    def export_recording(song_id: str, recording_id: str, body: RecordingExportRequest) -> Any:
+        song, target = recorded(song_id, recording_id)
+
+        def run(progress: Progress) -> dict[str, Path]:
+            try:
+                path = recording.export(
+                    song_library, song, target, body.output_dir, body.voice_db, progress
+                )
+            except (write_access.WriteBlocked, write_access.WriteFailed) as exc:
+                write_access.log_failure("export", body.output_dir, write_access.original(exc))
+                raise
+            return {"path": path}
+
+        return {"job_id": queue.submit("recording_export", run)}
 
     @app.delete("/songs/{song_id}")
     def delete_song(song_id: str) -> Any:

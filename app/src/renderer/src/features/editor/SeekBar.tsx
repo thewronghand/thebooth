@@ -8,6 +8,7 @@ import { formatTime } from './timeFormat'
 interface Props {
   position: number
   duration: number
+  origin?: number
   disabled?: boolean
   label?: string
   onBegin: () => void
@@ -17,7 +18,7 @@ interface Props {
 
 const SEEK_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'])
 
-export function SeekBar({ position, duration, disabled = false, label = '재생 위치', onBegin, onMove, onEnd }: Props) {
+export function SeekBar({ position, duration, origin = 0, disabled = false, label = '재생 위치', onBegin, onMove, onEnd }: Props) {
   const active = useRef<'pointer' | 'key' | null>(null)
   const latest = useRef(position)
   const release = useRef<(() => void) | null>(null)
@@ -80,7 +81,7 @@ export function SeekBar({ position, duration, disabled = false, label = '재생 
     value={Math.min(position, Math.max(0, duration))}
     disabled={off}
     valueTooltip
-    formatValue={formatTime}
+    formatValue={(value) => formatTime(value + origin)}
     onValueChange={(value) => { if (!off) move(value) }}
     onPointerDown={pointerDown}
     onKeyDown={keyDown}

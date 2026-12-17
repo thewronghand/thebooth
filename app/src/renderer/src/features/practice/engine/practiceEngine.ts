@@ -22,6 +22,7 @@ export interface PracticeTuning { restVocals?: boolean }
 export interface PracticeOptions { semitones: number; vocals: boolean; guide: boolean }
 
 export interface Heard { position: number; semitones: number }
+export interface HeardSpan extends Heard { from: number; until: number }
 interface Stretch { from: number; until: number; offset: number; semitones: number }
 
 interface GuideVoice { source: AudioBufferSourceNode; fade: Fader }
@@ -57,7 +58,7 @@ async function stretchOf(context: AudioContext, buffer: AudioBuffer): Promise<St
 export class PracticeEngine {
   readonly duration: number
   onEnd: (() => void) | null = null
-  private readonly output: GainNode
+  readonly output: GainNode
   private readonly gate: Fader
   private readonly vocalFade: Fader
   private readonly guideGain: GainNode
@@ -118,6 +119,13 @@ export class PracticeEngine {
     if (!stretch) return null
     const position = stretch.offset + moment - stretch.from
     return position < this.duration ? { position, semitones: stretch.semitones } : null
+  }
+  heardBetween(start: number, end: number): HeardSpan[] {
+    return this.history.flatMap((stretch) => {
+      const from = Math.max(start, stretch.from)
+      const until = Math.min(end, stretch.until, stretch.from + this.duration - stretch.offset)
+      return until > from ? [{ from, until, position: stretch.offset + from - stretch.from, semitones: stretch.semitones }] : []
+    })
   }
   private positionAt(moment: number): number { return this.offset + moment - this.startedAt }
 

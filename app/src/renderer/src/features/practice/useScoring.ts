@@ -3,6 +3,8 @@ import { useReleaseEffect } from '@/hooks/useReleaseEffect'
 import type { PracticeEngine } from './engine/practiceEngine'
 import { MIC_LOST, micFailure, MicInput } from './mic/micInput'
 import { readMic, writeMic, type MicMemory } from './mic/micMemory'
+import { timeout } from '@/lib/scheduler'
+import { SOUND_SECONDS, type RecordedSound } from './mic/messages'
 import type { PitchFrame } from './scoring/pitch'
 import { SongScore } from './scoring/score'
 import { SungTrail } from './scoring/trail'
@@ -11,6 +13,7 @@ export interface ScoreSession { score: SongScore; trail: SungTrail; since: numbe
 export type MicState = 'off' | 'opening' | 'on' | 'lost'
 
 export const NO_NOTES = '점수를 매길 음표가 없습니다.'
+const SETTLE_SECONDS = 0.1
 const TONE_NOT_HEARD = '시험음이 마이크에 들리지 않았습니다. 이어폰을 마이크에 더 가까이 대고 소리를 키운 뒤 다시 해 주세요.'
 
 function newSession(engine: PracticeEngine): ScoreSession {
@@ -18,7 +21,7 @@ function newSession(engine: PracticeEngine): ScoreSession {
   return { score: new SongScore(notes, engine.duration), trail: new SungTrail(notes), since: engine.context.currentTime }
 }
 
-export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () => void) {
+export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () => void, onSound?: (sound: RecordedSound, delay: number) => void) {
   const [memory, setMemory] = useState(readMic)
   const [state, setState] = useState<MicState>('off')
   const [error, setError] = useState<string | null>(null)
@@ -28,12 +31,15 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
   const session = useRef<ScoreSession | null>(null)
   const latency = useRef(memory.latency)
 
+  function delayNow(): number {
+    const mic = input.current
+    return mic && engine.current ? engine.current.context.outputLatency + (latency.current[mic.deviceId] ?? mic.latency) : 0
+  }
   function hear({ time, midi }: PitchFrame): void {
     const current = engine.current
-    const mic = input.current
     const target = session.current
-    if (!current || !mic || !target) return
-    const moment = time - current.context.outputLatency - (latency.current[mic.deviceId] ?? mic.latency)
+    if (!current || !input.current || !target) return
+    const moment = time - delayNow()
     if (moment < target.since) return
     const heard = current.heardAt(moment)
     if (!heard) return
@@ -57,8 +63,9 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     const asked = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal
     opening.current = controller
     try {
-      const mic = await MicInput.open(current.context, device, {
+      const mic = await MicInput.open(current.context, current.output, device, {
         onFrame: hear,
+        onSound: (sound) => { if (input.current) onSound?.(sound, delayNow()) },
         onLost: () => { input.current = null; onLost() }
       }, asked)
       input.current = mic
@@ -75,6 +82,9 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     setError(null)
     setState('opening')
     try { if (await open(device, () => { setState('lost'); setError(MIC_LOST) })) setState('on') } catch (reason) { setState('off'); setError(micFailure(reason)) }
+  }
+  function lastSound(): Promise<void> {
+    return input.current ? new Promise((resolve) => { timeout(resolve, (delayNow() + SOUND_SECONDS + SETTLE_SECONDS) * 1000) }) : Promise.resolve()
   }
   function turnOff(): void { release(); setState('off'); setError(null) }
   function reset(): void {
@@ -110,5 +120,5 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     }
   }
 
-  return { state, error, score, session, device: memory.device, toggle: () => { if (state === 'on' || state === 'opening') turnOff(); else void turnOn(memory.device) }, reset, choose, calibrate }
+  return { state, error, score, session, device: memory.device, turnOn: () => turnOn(memory.device), turnOff, lastSound, toggle: () => { if (state === 'on' || state === 'opening') turnOff(); else void turnOn(memory.device) }, reset, choose, calibrate }
 }

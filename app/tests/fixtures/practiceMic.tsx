@@ -68,7 +68,7 @@ export function open(shift: number | null, notes = MELODY): void {
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.getAttribute('aria-label') === label || item.textContent === label)
 export async function click(label: string): Promise<void> { await until(() => button(label)?.disabled === false); button(label)!.click(); await pause(50) }
 const shown = (selector: string) => document.querySelector(selector)?.textContent ?? null
-const score = () => shown('[aria-label="점수"]')
+const score = () => shown('[aria-label="실시간 점수"]')
 
 let frames: SungFrame[] = []
 const sing = SongScore.prototype.sing
