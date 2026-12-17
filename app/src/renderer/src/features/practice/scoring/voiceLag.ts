@@ -2,7 +2,7 @@ import { HOP_SECONDS } from './pitch'
 import type { ScoreNote, SungFrame } from './score'
 
 const EARLIEST_SECONDS = -0.2
-const LATEST_SECONDS = 1
+export const LONGEST_LAG_SECONDS = 2
 const STEP_FRAMES = 2
 const OCTAVE = 12
 const BINS_PER_SEMITONE = 2
@@ -26,7 +26,7 @@ export function voiceLag(sung: readonly SungFrame[], notes: readonly ScoreNote[]
   const targets = notesByFrame(notes)
   const voiced = sung.flatMap(({ position, semitones, midi }) => midi === null ? [] : [{ at: Math.round(position / HOP_SECONDS), midi: midi - semitones }])
   const lags: number[] = []
-  for (let lag = Math.round(EARLIEST_SECONDS / HOP_SECONDS); lag <= Math.round(LATEST_SECONDS / HOP_SECONDS); lag += STEP_FRAMES) lags.push(lag)
+  for (let lag = Math.round(EARLIEST_SECONDS / HOP_SECONDS); lag <= Math.round(LONGEST_LAG_SECONDS / HOP_SECONDS); lag += STEP_FRAMES) lags.push(lag)
   const scans = lags.map((lag) => {
     const counts = new Uint32Array(BINS)
     for (const { at, midi } of voiced) {
@@ -45,5 +45,6 @@ export function voiceLag(sung: readonly SungFrame[], notes: readonly ScoreNote[]
   let last = peak
   while (matched[first - 1] >= floor) first -= 1
   while (matched[last + 1] >= floor) last += 1
+  if (first === 0 || last === lags.length - 1) return null
   return (lags[first] + lags[last]) / 2 * HOP_SECONDS
 }
