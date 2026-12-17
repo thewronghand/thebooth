@@ -1,3 +1,4 @@
+import { ToastProvider } from '@thewrong/ui'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@thewrong/ui/styles.css'
@@ -8,4 +9,4 @@ import { listenBackButton } from '@/phone/useBackButton'
 const root = document.getElementById('root')
 if (!root) throw new Error('화면을 표시할 수 없습니다.')
 listenBackButton()
-createRoot(root).render(<StrictMode><PhoneApp /></StrictMode>)
+createRoot(root).render(<StrictMode><ToastProvider><PhoneApp /></ToastProvider></StrictMode>)

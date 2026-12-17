@@ -70,7 +70,8 @@ final class SongStore {
         return target;
     }
 
-    void save(String token, JSONObject song) throws IOException, JSONException {
+    /** 이미 있던 곡을 바꿨으면 true다. */
+    boolean save(String token, JSONObject song) throws IOException, JSONException {
         File received = received(token);
         File record = record(song.getString("id"));
         Files.createDirectories(songs.toPath());
@@ -90,7 +91,9 @@ final class SongStore {
             draft.delete();
             throw error;
         }
-        if (previous != null) fileOf(previous).delete();
+        if (previous == null) return false;
+        fileOf(previous).delete();
+        return true;
     }
 
     void discard(String token) throws IOException {

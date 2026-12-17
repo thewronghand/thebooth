@@ -68,7 +68,7 @@ it('취소하면 네이티브 받기를 멈추고, 그 사이 다 받은 파일�
 })
 
 it.each([
-  ['unreachable', ['같은 Wi-Fi', '게스트 Wi-Fi', '방화벽']], ['expired', ['닫혔거나']], ['interrupted', ['끊겼습니다']], ['damaged', ['버렸습니다']], ['newer', ['업데이트']], ['large', ['너무 큽니다']], [undefined, ['저장 공간']]
+  ['unreachable', ['같은 Wi-Fi', '게스트 Wi-Fi', '방화벽']], ['expired', ['이미 쓴 QR', '새로 띄워']], ['interrupted', ['끊겼습니다']], ['damaged', ['버렸습니다']], ['newer', ['업데이트']], ['large', ['너무 큽니다']], [undefined, ['저장 공간']]
 ])('받지 못하면(%s) 이유를 알리고 다시 찍거나 파일로 등록할 수 있다', async (problem, words) => {
   await scan(phoneTicket.text); finish({ problem }); await flush()
   for (const word of words) expect(alert()).toContain(word)

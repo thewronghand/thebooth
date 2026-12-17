@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -27,6 +28,7 @@ final class TicketDownload {
     }
 
     private static final int CONNECT_TIMEOUT_MS = 4_000;
+    private static final int SPARE_CONNECT_TIMEOUT_MS = 1_000;
     private static final int ANSWER_TIMEOUT_MS = 5_000;
     private static final int BODY_TIMEOUT_MS = 15_000;
     private static final int MAX_HEAD_BYTES = 8 * 1024;
@@ -86,7 +88,8 @@ final class TicketDownload {
             try {
                 Socket opened = sockets.to(host.getAddress());
                 use(opened);
-                opened.connect(host, CONNECT_TIMEOUT_MS);
+                // PC에 이미 닿았으면 남은 주소(대개 VPN)는 혹시 몰라 짧게만 본다.
+                opened.connect(host, problem.equals("unreachable") ? CONNECT_TIMEOUT_MS : SPARE_CONNECT_TIMEOUT_MS);
                 opened.setSoTimeout(ANSWER_TIMEOUT_MS);
                 opened.getOutputStream().write(request("GET", host));
                 InputStream body = new BufferedInputStream(opened.getInputStream(), 64 * 1024);
@@ -103,9 +106,15 @@ final class TicketDownload {
                 problem = "damaged";
             } catch (IOException error) {
                 if (isCancelled()) throw error;
+                if (problem.equals("unreachable") && isRefused(error)) problem = "expired";
             }
         }
         throw new SongStore.Rejected(problem);
+    }
+
+    /** 기기에는 닿았는데 그 포트가 닫혀 있다. 망에 닿지 못한 것도 ConnectException이라 이유까지 본다. */
+    private static boolean isRefused(IOException error) {
+        return error instanceof ConnectException && String.valueOf(error.getMessage()).toLowerCase(Locale.ROOT).contains("refused");
     }
 
     /** 앞에 쓰던 소켓을 닫고 바꾼다. 이미 취소했으면 새 소켓도 바로 닫아 연결이 실패하게 한다. */

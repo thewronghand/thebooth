@@ -148,10 +148,7 @@ public class SongsPlugin extends Plugin {
 
     @PluginMethod
     public void save(PluginCall call) {
-        run(call, () -> {
-            store.save(call.getString("token"), call.getObject("song"));
-            return new JSObject();
-        });
+        run(call, () -> new JSObject().put("replaced", store.save(call.getString("token"), call.getObject("song"))));
     }
 
     @PluginMethod

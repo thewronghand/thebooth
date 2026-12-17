@@ -34,7 +34,7 @@ async function ready(options: Partial<PhoneSenderOptions> = {}) {
   await created.sender.start(path)
   const state = created.last()
   if (state?.status !== 'waiting') throw new Error(`기다리는 상태가 아님: ${JSON.stringify(state)}`)
-  const [, , size, sha256, token, host] = state.ticket.split('/')
+  const [, size, sha256, token, host] = state.ticket.split('/').slice(3)
   return { ...created, size: Number(size), sha256, token, port: Number(host.split(':')[1]) }
 }
 function ask(port: number, target: string, method = 'GET'): Promise<IncomingMessage> {
@@ -100,7 +100,7 @@ describe('폰으로 보내는 서버', () => {
     await sender.start(small)
     const first = last()
     if (first?.status !== 'waiting') throw new Error('기다리는 상태가 아님')
-    const [, , , , token, host] = first.ticket.split('/')
+    const [, , , token, host] = first.ticket.split('/').slice(3)
     const port = Number(host.split(':')[1])
     const unread = await ask(port, `/${token}`)
     unread.on('error', () => {})
@@ -118,7 +118,7 @@ describe('폰으로 보내는 서버', () => {
     await sender.start(shrinking)
     const state = last()
     if (state?.status !== 'waiting') throw new Error('기다리는 상태가 아님')
-    const [, , , , token, host] = state.ticket.split('/')
+    const [, , , token, host] = state.ticket.split('/').slice(3)
     const port = Number(host.split(':')[1])
     await truncate(shrinking, 1024 * 1024)
     await ask(port, `/${token}`).then(body).catch(() => {})

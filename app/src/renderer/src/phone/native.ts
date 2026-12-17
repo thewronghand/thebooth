@@ -12,7 +12,7 @@ interface SongsPlugin {
   download(request: { ticket: string }): Promise<{ token?: string; path?: string; problem?: DownloadProblem | 'cancelled' }>
   cancelDownload(): Promise<void>
   list(): Promise<{ songs: StoredSong[] }>
-  save(request: { token: string; song: SongRecord }): Promise<void>
+  save(request: { token: string; song: SongRecord }): Promise<{ replaced: boolean }>
   discard(request: { token: string }): Promise<void>
   remove(request: { id: string }): Promise<void>
   addListener(event: 'opening', listener: () => void): Promise<PluginListenerHandle>

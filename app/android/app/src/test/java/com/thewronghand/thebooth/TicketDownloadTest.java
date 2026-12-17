@@ -11,11 +11,13 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
@@ -37,6 +39,8 @@ import org.junit.rules.TemporaryFolder;
 public class TicketDownloadTest {
 
     private static final long MAX = 64L * 1024 * 1024;
+    private static final int NO_ROUTE = 1024;
+    private static final int NO_ANSWER = 1025;
     private static final String TOKEN = "t".repeat(32);
 
     private interface Answer {
@@ -49,6 +53,7 @@ public class TicketDownloadTest {
     private final List<ServerSocket> servers = new ArrayList<>();
     private final List<String> requests = Collections.synchronizedList(new ArrayList<>());
     private final List<Long> progress = Collections.synchronizedList(new ArrayList<>());
+    private final List<Integer> timeouts = new ArrayList<>();
     private final byte[] song = new byte[2 * 1024 * 1024];
     private SongStore store;
     private File incoming;
@@ -111,7 +116,11 @@ public class TicketDownloadTest {
         return new TicketDownload(PhoneTicket.parse(text.toString(), MAX), (address) -> new Socket() {
             @Override
             public void connect(SocketAddress target, int timeout) throws IOException {
-                super.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), ((InetSocketAddress) target).getPort()), timeout);
+                timeouts.add(timeout);
+                int port = ((InetSocketAddress) target).getPort();
+                if (port == NO_ROUTE) throw new ConnectException("connect failed: ENETUNREACH (Network is unreachable)");
+                if (port == NO_ANSWER) throw new SocketTimeoutException("failed to connect after " + timeout + "ms");
+                super.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), timeout);
             }
         }, progress::add);
     }
@@ -142,8 +151,16 @@ public class TicketDownloadTest {
 
     @Test
     public void 연결되지_않음과_닫힌_QR을_나눠_알린다() throws Exception {
-        assertEquals("unreachable", problem(download(closedPort(), closedPort())));
+        assertEquals("unreachable", problem(download(NO_ROUTE, NO_ANSWER)));
+        assertEquals("expired", problem(download(closedPort(), NO_ANSWER)));
+        assertEquals("expired", problem(download(NO_ANSWER, closedPort())));
         assertEquals("expired", problem(download(closedPort(), serve((client, output) -> head(output, "404 Not Found", "Content-Length: 0")))));
+    }
+
+    @Test
+    public void 거부한_주소가_있어도_다른_주소에서_받고_남은_주소는_짧게만_기다린다() throws Exception {
+        assertEquals(song.length, download(closedPort(), NO_ANSWER, serve(whole())).run(store).length());
+        assertEquals(List.of(4_000, 1_000, 1_000), timeouts);
     }
 
     @Test
