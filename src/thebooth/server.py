@@ -19,6 +19,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -28,6 +29,7 @@ from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from thebooth import (
+    audio,
     fonts,
     library,
     lyrics,
@@ -1491,6 +1493,16 @@ def create_app(
     @app.post("/songs/{song_id}/recordings/{recording_id}/analyze", status_code=202)
     def analyze_recording(song_id: str, recording_id: str, body: RecordingRequest) -> Any:
         song, target = recorded(song_id, recording_id)
+        try:
+            with song_library.lock:
+                _folder, vocals, _key = stem(song_id)
+                length = np.load(vocals, mmap_mode="r").shape[1] / audio.SAMPLE_RATE
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return _error(str(exc), 400)
+        if any(take.position > length for take in body.takes):
+            return _error("녹음 위치가 곡 길이를 벗어났습니다.", 400)
         takes = [recording.Take(**take.model_dump()) for take in body.takes]
 
         def extractor() -> tuple[PitchExtractor, str]:

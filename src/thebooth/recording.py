@@ -198,9 +198,7 @@ def _store(path: Path, sound: np.ndarray) -> float:
     return gain
 
 
-def _voice(
-    target: Path, mic: np.ndarray, played: np.ndarray, progress: Progress
-) -> tuple[np.ndarray, echo.Leak]:
+def _voice(mic: np.ndarray, played: np.ndarray, progress: Progress) -> tuple[np.ndarray, echo.Leak]:
     def advance(done: float) -> None:
         progress.check_cancelled()
         progress.advance(round(done * 1000))
@@ -211,7 +209,6 @@ def _voice(
     leak = echo.leak(sound, heard, RATE)
     if leak.speaker:
         sound -= heard
-    _store(target, sound[None])
     return sound, leak
 
 
@@ -229,7 +226,7 @@ def analyze(
     (target / META).unlink(missing_ok=True)
     if not takes or any(take.frame + take.frames > raw.shape[1] for take in takes):
         raise ValueError("녹음이 중간에 잘렸습니다.")
-    voice, leak = _voice(target / VOICE, raw[0], raw[1:], progress)
+    voice, leak = _voice(raw[0], raw[1:], progress)
 
     progress.stage("pitch")
     extract, _device = pitch_factory()

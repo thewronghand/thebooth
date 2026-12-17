@@ -153,6 +153,15 @@ def test_headphone_singing_is_mixed_with_the_backing_and_exported(tmp_path: Path
         assert np.abs(stream.read(stream.frames)).max() < 1
     assert not list(out.glob(".*"))
 
+    class Cancelled(NullProgress):
+        def check_cancelled(self) -> None:
+            if list(lib.cache_root.rglob("sound.mp3")):
+                raise JobCancelled
+
+    with pytest.raises(JobCancelled):
+        recording.export(lib, song, target, out, 0, Cancelled())
+    assert len(list(out.iterdir())) == 2
+
 
 def test_the_export_follows_the_key_of_each_moment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -211,6 +220,10 @@ def test_requests(tmp_path: Path) -> None:
         assert client.get(f"{url}/pitch").status_code == 404
         wrong = {"takes": [{"frame": 0, "frames": RATE, "position": 0, "semitones": 13}]}
         assert client.post(f"{url}/analyze", json=wrong).status_code == 400
+        beyond = {"takes": [{"frame": 0, "frames": RATE, "position": 1e6, "semitones": 0}]}
+        assert client.post(f"{url}/analyze", json=beyond).json() == {
+            "error": "녹음 위치가 곡 길이를 벗어났습니다."
+        }
         job = client.post(f"{url}/analyze", json=body).json()["job_id"]
         done = wait_for(client, job, "done")
         assert done["kind"] == "recording" and done["result"]["start"] == 0.25
