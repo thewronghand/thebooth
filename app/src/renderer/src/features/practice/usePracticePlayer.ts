@@ -10,6 +10,7 @@ export interface PracticeSong {
   id: string
   source: unknown
   initial: () => PracticeOptions
+  onReady?: () => void
   onEnd?: () => void
   open: (options: PracticeOptions, signal: AbortSignal) => Promise<PracticeEngine>
 }
@@ -34,6 +35,7 @@ export function usePracticePlayer(song: PracticeSong) {
       created.onEnd = () => { wanted.current = false; setPlaying(false); setPosition(created.duration); latest.current.song.onEnd?.() }
       engine.current = created
       setDuration(created.duration); setLoad('ready')
+      latest.current.song.onReady?.()
     }).catch((reason: unknown) => {
       if (signal.aborted) return
       setLoad('error'); setError(errorMessage(reason, '연습할 소리를 준비하지 못했습니다.'))

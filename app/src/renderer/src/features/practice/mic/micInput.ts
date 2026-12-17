@@ -10,10 +10,11 @@ const ALIASES = [DEFAULT_MIC, 'communications']
 const FALLBACK_LATENCY = 0.02
 const TONE_LEVEL = 0.5
 const TONE_COUNT = 5
-const TONE_SPACING = LONGEST_DELAY_SECONDS + 0.1
+const TONE_GAP = 0.1
+const EXTRA_DELAY_SECONDS = 0.4
 const TONE_LEAD = 0.2
 
-export interface MicDevice { id: string; label: string }
+export interface MicDevice { id: string; label: string; description?: string }
 export interface MicHandlers { onFrame: (frame: PitchFrame) => void; onSound: (sound: RecordedSound) => void; onLost: () => void }
 
 export const MIC_LOST = '마이크 연결이 끊겼습니다. 다시 연결한 뒤 마이크를 켜 주세요.'
@@ -125,6 +126,8 @@ export class MicInput {
     if (this.stopped) throw new DOMException('', LOST_ERROR)
     const { context } = this
     const { sampleRate } = context
+    const longest = Math.max(LONGEST_DELAY_SECONDS, context.outputLatency + EXTRA_DELAY_SECONDS)
+    const spacing = longest + TONE_GAP
     const tone = testTone(sampleRate)
     const buffer = new AudioBuffer({ length: tone.length, numberOfChannels: 1, sampleRate })
     buffer.copyToChannel(tone, 0)
@@ -133,7 +136,7 @@ export class MicInput {
     this.samples = []
     this.command('record')
     const first = Math.round((context.currentTime + TONE_LEAD) * sampleRate)
-    const starts = Array.from({ length: TONE_COUNT }, (_, index) => first + Math.round(index * TONE_SPACING * sampleRate))
+    const starts = Array.from({ length: TONE_COUNT }, (_, index) => first + Math.round(index * spacing * sampleRate))
     const sources = starts.map((start) => {
       const source = new AudioBufferSourceNode(context, { buffer })
       source.connect(level)
@@ -144,7 +147,7 @@ export class MicInput {
       await new Promise<void>((resolve) => {
         const ended = AbortSignal.any([signal, this.closing.signal])
         ended.addEventListener('abort', () => resolve(), { once: true })
-        timeout(resolve, (TONE_LEAD + TONE_COUNT * TONE_SPACING + TEST_TONE_SECONDS) * 1000, ended)
+        timeout(resolve, (TONE_LEAD + TONE_COUNT * spacing + TEST_TONE_SECONDS) * 1000, ended)
       })
       signal.throwIfAborted()
       if (this.stopped) throw new DOMException('', LOST_ERROR)
@@ -152,7 +155,7 @@ export class MicInput {
       if (!head) return null
       const recording = new Float32Array(this.samples.reduce((end, { at, samples }) => Math.max(end, at - head.at + samples.length), 0))
       for (const { at, samples } of this.samples) recording.set(samples, at - head.at)
-      return findRoundTrip(recording, starts.map((start) => start - head.at), sampleRate)
+      return findRoundTrip(recording, starts.map((start) => start - head.at), sampleRate, longest)
     } finally {
       this.samples = []
       if (!this.stopped) this.command('listen')
