@@ -1,16 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 
-const native = vi.hoisted(() => ({ parts: [] as Uint8Array[], published: null as { name: string; title: string } | null, problem: undefined as 'old' | undefined }))
+const native = vi.hoisted(() => ({ parts: [] as Uint8Array[], published: null as { name: string; title: string } | null, broken: false, removed: [] as { id: string; name: string }[] }))
 vi.mock('@/phone/stretch', () => ({}))
 vi.mock('@/phone/native', () => ({ recordings: {
   append: async ({ data }: { data: string }) => { native.parts.push(Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0))); return { path: '' } },
-  publish: async (request: { name: string; title: string }) => { native.published = request; return native.problem ? { problem: native.problem } : { uri: 'content://1', saved: `${request.title}.mp3` } }
+  publish: async (request: { name: string; title: string }) => { native.published = request; if (native.broken) throw new Error('꽉 참'); return { uri: 'content://1', saved: `${request.title}.mp3` } },
+  remove: async (request: { id: string; name: string }) => { native.removed.push(request) }
 } }))
 import { RECORDED_RATE } from '@/features/practice/recording/songRecorder'
 import { backingFor } from '@/phone/recording/backing'
 import { id3, keyRuns, mixer, placeVoice, segmentsOf, voiceGain } from '@/phone/recording/mix'
 import { lyricLines } from '@/phone/recording/scoring/lyricLines'
-import { exportSong, fileTitle, OldAndroidError } from '@/phone/recording/songExport'
+import { exportSong, fileTitle } from '@/phone/recording/songExport'
 import type { SongResult } from '@/phone/recording/songResult'
 
 const take = (frame: number, frames: number, position: number, semitones = 0) => ({ frame, frames, position, semitones, vocals: false })
@@ -75,22 +76,25 @@ describe('반주와 합치기', () => {
 
 describe('MP3로 내보내기', () => {
   const result = { final: { refusal: '' }, start: 0, duration: 6, speaker: false, segments: [], mix: { backing: new Int16Array(12 * second), voice: new Int16Array(6 * second), gains: { backing: 1, voice: 1 }, fadeIn: false } } as SongResult
-  const save = (signal = new AbortController().signal) => exportSong(result, { frames: 0, read: async () => new Int16Array() }, { id: 'a', title: '밤/노래', artist: '가수', voiceDb: 0 }, async () => { throw new Error('이어폰 녹음은 다시 계산하지 않는다') }, async (sound) => Uint8Array.of(sound ? sound[0].length / second : 0), () => {}, signal)
+  const save = (signal = new AbortController().signal, onProgress = () => {}) => exportSong(result, { frames: 0, read: async () => new Int16Array() }, { id: 'a', title: '밤/노래', artist: '가수', voiceDb: 0 }, async () => { throw new Error('이어폰 녹음은 다시 계산하지 않는다') }, async (sound) => Uint8Array.of(sound ? sound[0].length / second : 0), onProgress, signal)
 
   it('태그 다음에 조각을 차례로 쓰고 제목으로 저장한다', async () => {
     native.parts = []
     expect(await save()).toEqual({ uri: 'content://1', name: '밤_노래 녹음.mp3' })
     expect(native.parts[0]).toEqual(id3('밤/노래', '가수')); expect(native.parts.slice(1).map(([value]) => value)).toEqual([5, 1, 0])
   })
-  it('취소하면 폰의 음악 폴더에 넣지 않는다', async () => {
-    native.published = null
+  it('취소하면 음악 폴더에 넣지 않고 쓰던 조각을 지운다', async () => {
+    Object.assign(native, { published: null, removed: [] })
     const controller = new AbortController(); controller.abort()
-    await expect(save(controller.signal)).rejects.toThrow(); expect(native.published).toBeNull()
+    await expect(save(controller.signal)).rejects.toThrow('aborted'); expect(native.published).toBeNull()
+    const halfway = new AbortController()
+    await expect(save(halfway.signal, () => halfway.abort())).rejects.toThrow('aborted')
+    expect(native.published).toBeNull(); expect(native.removed).toEqual([{ id: 'a', name: expect.stringMatching(/\.mp3$/) }])
   })
-  it('안드로이드 10 아래에서는 이유를 알린다', async () => {
-    native.problem = 'old'
-    await expect(save()).rejects.toBeInstanceOf(OldAndroidError)
-    native.problem = undefined
+  it('음악 폴더에 넣지 못하면 만든 파일을 지우고 실패를 알린다', async () => {
+    Object.assign(native, { broken: true, removed: [], published: null })
+    try { await expect(save()).rejects.toThrow('꽉 참') } finally { native.broken = false }
+    expect(native.removed).toEqual([{ id: 'a', name: native.published!.name }])
   })
   it('태그는 PC와 같은 ID3v2.3 모양이다', () => {
     const tag = id3('가', null)

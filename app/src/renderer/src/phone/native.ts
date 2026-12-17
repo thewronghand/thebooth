@@ -24,6 +24,7 @@ interface StagePlugin {
   enter(): Promise<void>
   leave(): Promise<void>
   claimSound(): Promise<{ granted: boolean }>
+  releaseSound(): Promise<void>
   getOutput(): Promise<SoundOutput>
   goHome(): Promise<void>
   keepAwake(request: { on: boolean }): Promise<void>
@@ -35,7 +36,9 @@ interface RecordingsPlugin {
   askMicrophone(): Promise<{ granted: boolean }>
   start(): Promise<{ id: string }>
   append(request: { id: string; name: string; data: string }): Promise<{ path: string }>
-  publish(request: { id: string; name: string; title: string }): Promise<{ uri?: string; saved?: string; problem?: 'old' }>
+  remove(request: { id: string; name: string }): Promise<void>
+  canPublish(): Promise<{ allowed: boolean }>
+  publish(request: { id: string; name: string; title: string }): Promise<{ uri: string; saved: string }>
   share(request: { uri: string; name: string }): Promise<void>
   discard(request: { id: string }): Promise<void>
 }

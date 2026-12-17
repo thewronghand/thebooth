@@ -5,7 +5,7 @@ import { useUnmount } from '@/hooks/useUnmount'
 import { recordings } from '@/phone/native'
 import { withEncoder, withJobs } from './openWorkers'
 import { phoneDesk, recordedSource } from './phoneDesk'
-import { exportSong, OldAndroidError, type Saved } from './songExport'
+import { exportSong, type Saved } from './songExport'
 import type { SongResult } from './songResult'
 
 const FAILED = '녹음을 내보내지 못했습니다. 저장 공간을 확인하고 다시 내보내 주세요.'
@@ -23,10 +23,13 @@ export function useSongExport({ title, artist }: PracticeFile, { id, takes }: Ke
     const controller = new AbortController()
     const { signal } = controller
     stop.current = controller
-    setProgress(0); setError(null); setSaved(null)
+    setProgress(0); setError(null)
     phoneDesk.exportStarted(id)
     let uri: string | null = null
     try {
+      const { allowed } = await recordings.canPublish()
+      if (signal.aborted) return
+      if (!allowed) { setError(OLD_ANDROID); return }
       const done = await withJobs(signal, (run) => withEncoder(signal, (encode) =>
         exportSong(result, recordedSource({ id, takes }), { id, title, artist, voiceDb }, run, encode, (value) => { if (!signal.aborted) setProgress(value) }, signal)))
       uri = done.uri
@@ -34,7 +37,7 @@ export function useSongExport({ title, artist }: PracticeFile, { id, takes }: Ke
     } catch (reason) {
       if (signal.aborted) return
       console.error('[recording] 녹음을 내보내지 못했습니다.', reason)
-      setError(reason instanceof OldAndroidError ? OLD_ANDROID : FAILED)
+      setError(FAILED)
     } finally {
       phoneDesk.exportEnded(id, uri)
       setProgress(null)

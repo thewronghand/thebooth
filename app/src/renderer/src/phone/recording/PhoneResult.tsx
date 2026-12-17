@@ -18,6 +18,7 @@ import { clockTime } from '@/phone/clockTime'
 import { stage, stopWith } from '@/phone/native'
 import { PhoneModal } from '@/phone/PhoneModal'
 import { useBackButton } from '@/phone/useBackButton'
+import { dropQuestion, LEAVE_QUESTION } from './dropQuestion'
 import type { SongResult, Stage } from './songResult'
 import { useSongExport } from './useSongExport'
 import { useSongResult } from './useSongResult'
@@ -31,15 +32,15 @@ interface Props { file: PracticeFile; recording: KeptRecording; onBack: () => vo
 export function PhoneResult({ file, recording, onBack, onDiscard, onAgain }: Props) {
   const scoring = useSongResult(file, recording)
   const { confirm, cancel, asking, dialog } = useConfirm(PhoneModal)
-  async function leave(next: () => void, question: string, action: string): Promise<void> {
-    if (!isUnsaved(recording) || await confirm({ title: '녹음 버리기', message: `내보내지 않은 녹음을 버리고 ${question}`, action })) next()
+  async function leave(next: () => void, question: ReturnType<typeof dropQuestion>): Promise<void> {
+    if (!isUnsaved(recording) || await confirm(question)) next()
   }
-  const back = () => void leave(onBack, '곡 목록으로 돌아갈까요?', '버리고 나가기')
+  const back = () => void leave(onBack, LEAVE_QUESTION)
   useBackButton(true, back)
   useBackButton(asking, cancel)
   const actions = <>
-    <IconAction label="다시 부르기" icon="mic" showLabel inverse touch onClick={() => void leave(onAgain, '다시 부를까요?', '버리고 다시 부르기')} />
-    <IconAction label="버리기" icon="trash" inverse touch onClick={() => void leave(onDiscard, '부르기 화면으로 돌아갈까요?', '버리기')} />
+    <IconAction label="다시 부르기" icon="mic" showLabel inverse touch onClick={() => void leave(onAgain, dropQuestion('다시 부를까요?', '버리고 다시 부르기'))} />
+    <IconAction label="버리기" icon="trash" inverse touch onClick={() => void leave(onDiscard, dropQuestion('부르기 화면으로 돌아갈까요?', '버리기'))} />
   </>
   return <section aria-label="부른 결과" className="flex h-full flex-col bg-brand-950 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
     {dialog}
@@ -90,6 +91,7 @@ function Ready({ file, recording, result }: { file: PracticeFile; recording: Kep
     const pause = () => { if (!signal.aborted) latest.current.pause() }
     stopWith(signal, stage.addListener('interrupted', pause))
     document.addEventListener('visibilitychange', () => { if (document.hidden) pause() }, { signal })
+    signal.addEventListener('abort', () => { void stage.releaseSound() })
   }, [latest])
   async function play(at: number): Promise<void> {
     const { granted } = await stage.claimSound()
@@ -102,10 +104,10 @@ function Ready({ file, recording, result }: { file: PracticeFile; recording: Kep
     {(playing || working) && <Awake />}
     <Score final={final} cut={recording.cut} at={position + start} onPlay={(at) => void play(Math.max(0, at - start))} />
     <div role="group" aria-label="녹음 조작" className="flex shrink-0 flex-col gap-1 px-4 pb-2">
-      {(error || working || exporting.saved) && <div className="flex min-h-12 items-center gap-2 text-sm">
-        {error ? <p role="alert" className="text-rose-300">{error}</p>
-          : working ? <><span role="status" className="shrink-0">내보내는 중</span><div className="min-w-0 flex-1"><ProgressBar value={exporting.progress} label="내보내기 진행률" /></div></>
-            : exporting.saved && <><p role="status" className="min-w-0 flex-1 truncate">{`음악/thebooth에 저장: ${exporting.saved.name}`}</p><IconAction label="공유" icon="share" inverse touch onClick={exporting.share} /></>}
+      {error && <p role="alert" className="py-1 text-sm text-rose-300">{error}</p>}
+      {(working || exporting.saved) && <div className="flex min-h-12 items-center gap-2 text-sm">
+        {working ? <><span role="status" className="shrink-0">내보내는 중</span><div className="min-w-0 flex-1"><ProgressBar value={exporting.progress} label="내보내기 진행률" /></div></>
+          : exporting.saved && <><p role="status" className="min-w-0 flex-1 truncate">{`음악/thebooth에 저장: ${exporting.saved.name}`}</p><IconAction label="공유" icon="share" inverse touch onClick={exporting.share} /></>}
       </div>}
       <div className="flex flex-col gap-1 landscape:flex-row landscape:items-center landscape:gap-4">
         <div className="flex min-w-0 flex-1 items-center gap-3 text-sm tabular-nums">

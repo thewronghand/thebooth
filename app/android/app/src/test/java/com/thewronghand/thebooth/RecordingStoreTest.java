@@ -50,6 +50,19 @@ public class RecordingStoreTest {
     }
 
     @Test
+    public void 만들다_만_파일만_지우고_녹음은_남긴다() throws Exception {
+        String id = store.start().getName();
+        File input = store.append(id, INPUT, new byte[] { 1 });
+        File part = store.append(id, "sound-1.mp3", new byte[] { 1 });
+        store.remove(id, "sound-1.mp3");
+        store.remove(id, "sound-1.mp3");
+        assertFalse(part.exists());
+        assertTrue(input.exists());
+        store.discard(id);
+        store.remove(id, "sound-1.mp3");
+    }
+
+    @Test
     public void 앱을_다시_열면_남은_녹음을_모두_지운다() throws Exception {
         store.append(store.start().getName(), INPUT, new byte[] { 1 });
         store.append(store.start().getName(), "sound-1.mp3", new byte[] { 1 });

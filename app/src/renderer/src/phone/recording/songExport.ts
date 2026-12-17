@@ -8,7 +8,6 @@ import type { SongResult } from './songResult'
 
 export type Encode = (sound: [Float32Array, Float32Array] | null) => Promise<Uint8Array<ArrayBuffer>>
 export interface Saved { uri: string; name: string }
-export class OldAndroidError extends Error {}
 
 const PART_FRAMES = RECORDED_RATE * 5
 const CLEAN_SHARE = 0.8
@@ -35,14 +34,18 @@ export async function exportSong(result: SongResult, source: RecordedSource, { i
     signal.throwIfAborted()
     if (data.length) await recordings.append({ id, name, data: base64(data) })
   }
-  await write(id3(title, artist))
-  for (let first = 0; first < voice.length; first += PART_FRAMES) {
-    await write(await encode(cut(first, Math.min(PART_FRAMES, voice.length - first))))
-    onProgress(cleaning + (1 - cleaning) * Math.min(1, (first + PART_FRAMES) / voice.length))
+  try {
+    await write(id3(title, artist))
+    for (let first = 0; first < voice.length; first += PART_FRAMES) {
+      await write(await encode(cut(first, Math.min(PART_FRAMES, voice.length - first))))
+      onProgress(cleaning + (1 - cleaning) * Math.min(1, (first + PART_FRAMES) / voice.length))
+    }
+    await write(await encode(null))
+    signal.throwIfAborted()
+    const { uri, saved } = await recordings.publish({ id, name, title: fileTitle(title) })
+    return { uri, name: saved }
+  } catch (reason) {
+    await recordings.remove({ id, name }).catch((failure: unknown) => console.error('[recording] 만들다 만 MP3를 지우지 못했습니다.', failure))
+    throw reason
   }
-  await write(await encode(null))
-  signal.throwIfAborted()
-  const { uri, saved, problem } = await recordings.publish({ id, name, title: fileTitle(title) })
-  if (problem === 'old' || !uri || !saved) throw new OldAndroidError()
-  return { uri, name: saved }
 }

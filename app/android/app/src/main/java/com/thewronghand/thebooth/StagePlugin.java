@@ -147,6 +147,14 @@ public class StagePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void releaseSound(PluginCall call) {
+        getBridge().executeOnMainThread(() -> {
+            release();
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
     public void getOutput(PluginCall call) {
         call.resolve(currentOutput());
     }

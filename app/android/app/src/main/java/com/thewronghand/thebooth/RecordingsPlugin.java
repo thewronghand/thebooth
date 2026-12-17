@@ -83,13 +83,23 @@ public class RecordingsPlugin extends Plugin {
         });
     }
 
+    @PluginMethod
+    public void remove(PluginCall call) {
+        run(call, () -> {
+            store.remove(call.getString("id"), call.getString("name"));
+            return new JSObject();
+        });
+    }
+
+    /** 안드로이드 9 이하는 저장소 권한 없이 음악 폴더에 쓸 수 없다. */
+    @PluginMethod
+    public void canPublish(PluginCall call) {
+        call.resolve(new JSObject().put("allowed", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q));
+    }
+
     /** 같은 이름이 있으면 안드로이드가 번호를 붙인다. */
     @PluginMethod
     public void publish(PluginCall call) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            call.resolve(new JSObject().put("problem", "old"));
-            return;
-        }
         run(call, () -> {
             File file = store.file(call.getString("id"), call.getString("name"));
             Uri saved = save(file, call.getString("title"));

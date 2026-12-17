@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -38,6 +39,11 @@ final class RecordingStore {
         if (!folder.isDirectory()) throw new FileNotFoundException("녹음이 없습니다.");
         if (name == null || !NAME.matcher(name).matches()) throw new IOException("파일 이름이 올바르지 않습니다.");
         return new File(folder, name);
+    }
+
+    /** 녹음은 두고 만들다 만 파일만 지운다. 이미 버린 녹음이면 할 일이 없다. */
+    void remove(String id, String name) throws IOException {
+        if (folder(id).isDirectory()) Files.deleteIfExists(file(id, name).toPath());
     }
 
     void discard(String id) throws IOException {
