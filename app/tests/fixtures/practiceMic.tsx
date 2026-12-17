@@ -5,6 +5,8 @@ import '@thewrong/ui/styles.css'
 import '@/styles.css'
 import { MIC_KEY } from '@/features/practice/mic/micMemory'
 import { PracticeScreen } from '@/features/practice/PracticeScreen'
+import { RECORDED_CHANNELS } from '@/features/practice/mic/messages'
+import { RECORDED_RATE, type Take } from '@/features/practice/recording/songRecorder'
 import { SongScore, type SungFrame } from '@/features/practice/scoring/score'
 import type { Api, Song } from '@/lib/api'
 import { hzOf, voice } from '../voice'
@@ -58,15 +60,24 @@ function sung(shift: number | null): Float32Array {
 
 const song = { id: 'song', title: '시험 곡', artist: '시험', status: { separation: 'ready', notes: 'ready', alignment: 'none' }, note_count: MELODY.length, export_defaults: null, job: null } as unknown as Song
 const lyrics = <div className="flex aspect-video h-full max-w-full flex-col items-center justify-center gap-3 bg-brand-900 text-center font-bold"><span className="text-3xl">지금 부르는 가사 한 줄</span><span className="text-xl text-brand-300">다음에 부를 가사 한 줄</span></div>
+const files = new Map<string, Uint8Array[]>()
+const discarded: string[] = []
+const analyzed: { recording: string; takes: Take[] }[] = []
+Object.assign(window, { thebooth: {
+  platform: 'darwin',
+  startRecording: async () => { const id = `recording-${files.size}`; files.set(id, []); return id },
+  appendRecording: async (id: string, part: Uint8Array) => { files.get(id)!.push(part) },
+  discardRecording: async (id: string) => { discarded.push(id) }
+} })
 const root = createRoot(document.getElementById('root')!)
 let visit = 0
 export function open(shift: number | null, notes = MELODY): void {
-  const api = { mixerTrack: async (_id: string, track: string) => ({ data: wav(sung(track === 'vocals' ? shift : null)), gain: 1 }), getNotes: async () => ({ notes }) } as unknown as Api
+  const api = { mixerTrack: async (_id: string, track: string) => ({ data: wav(sung(track === 'vocals' ? shift : null)), gain: 1 }), getNotes: async () => ({ notes }), analyzeRecording: async (_id: string, recording: string, { takes }: { takes: Take[] }) => { analyzed.push({ recording, takes }); throw new Error('엔진이 바쁩니다.') } } as unknown as Api
   const item = { ...song, id: `song-${visit += 1}`, note_count: notes.length }
   flushSync(() => root.render(<PracticeScreen key={visit} api={api} song={item} keysEnabled modeSwitch={null} rootRef={createRef()} pauseRef={{ current: null }} onBack={() => {}} renderMonitor={() => lyrics} />))
 }
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.getAttribute('aria-label') === label || item.textContent === label)
-export async function click(label: string): Promise<void> { await until(() => button(label)?.disabled === false); button(label)!.click(); await pause(50) }
+export async function click(label: string): Promise<void> { await until(() => button(label)?.disabled === false).catch(() => { throw new Error(`누를 수 없음: ${label}`) }); button(label)!.click(); await pause(50) }
 const shown = (selector: string) => document.querySelector(selector)?.textContent ?? null
 const score = () => shown('[aria-label="실시간 점수"]')
 
@@ -78,8 +89,10 @@ async function perform(shift: number | null): Promise<{ score: string | null; fr
   open(shift)
   await click('원곡 보컬'); await click('마이크'); await until(() => score() !== null)
   frames = []
-  await click('재생'); await until(() => button('일시 정지') !== undefined); await until(() => button('재생') !== undefined); await pause(400)
-  return { score: score(), frames }
+  await click('재생')
+  let last = score()
+  await until(() => { last = score() ?? last; return button('다시 계산') !== undefined })
+  return { score: last, frames }
 }
 const focused = () => document.activeElement?.textContent ?? null
 async function calibrate() {
@@ -101,6 +114,47 @@ window.AudioContext = LoopContext
 // 외부 제약: macOS에서는 Chromium 가짜 장치 옵션을 켜도 Electron의 getUserMedia가 실제 입력을 열어 시스템 권한 창을 띄운다.
 Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: loopCapture })
 Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', { value: async () => [{ kind: 'audioinput', deviceId: 'default', groupId: 'a', label: 'Default' }, { kind: 'audioinput', deviceId: 'loop', groupId: 'a', label: '시험 마이크' }] })
+
+function sungOnsets({ recording, takes }: { recording: string; takes: Take[] }): { onsets: number[]; heard: number } {
+  const pcm = new Int16Array(new Uint8Array(files.get(recording)!.flatMap((part) => [...part])).buffer)
+  const placed = new Float32Array(SECONDS * RECORDED_RATE)
+  let heard = 0
+  for (const { frame, frames, position } of takes) for (let index = 0; index < frames; index += 1) {
+    const at = Math.round(position * RECORDED_RATE) + index
+    if (at < placed.length) placed[at] = pcm[(frame + index) * RECORDED_CHANNELS] / 32767
+    heard = Math.max(heard, Math.abs(pcm[(frame + index) * RECORDED_CHANNELS + 1]))
+  }
+  const onsets = MELODY.filter(([start]) => MELODY.every(([, end]) => Math.abs(end - start) > 0.05)).map(([start]) => {
+    const from = Math.round((start - 0.1) * RECORDED_RATE)
+    return (placed.subarray(from, from + RECORDED_RATE * 0.4).findIndex((value) => Math.abs(value) > 0.02) / RECORDED_RATE - 0.1) * 1000
+  })
+  return { onsets, heard }
+}
+async function restarting() {
+  open(0)
+  await click('원곡 보컬'); await click('마이크'); await until(() => score() !== null); await click('재생'); await until(() => Number(score()) > 0)
+  await click('처음부터')
+  return score()
+}
+async function recording() {
+  analyzed.length = 0
+  open(0)
+  await until(() => button('재생')?.disabled === false)
+  const locked = document.querySelector('[role="button"][aria-label="끝내기"][aria-disabled="true"]') !== null
+  await click('원곡 보컬'); await click('마이크'); await until(() => score() !== null)
+  await click('재생'); await pause(2300); await click('일시 정지'); await pause(400); await click('재생'); await pause(700); await click('키 높이기')
+  await until(() => analyzed.length === 1)
+  await until(() => button('다시 계산') !== undefined)
+  const failed = { alert: shown('[role="alert"]'), kept: !discarded.includes(analyzed[0].recording) }
+  await click('다시 계산'); await until(() => analyzed.length === 2)
+  await until(() => button('다시 계산') !== undefined)
+  await click('버리기'); await pause(300)
+  const asked = shown('[role="dialog"] p')
+  ;[...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((item) => item.textContent === '버리기')!.click()
+  await until(() => discarded.includes(analyzed[0].recording))
+  const [first, again] = analyzed
+  return { locked, failed, asked, retried: again.recording === first.recording, dropped: discarded.at(-1) === first.recording, keys: [...new Set(first.takes.map(({ semitones }) => semitones))], takes: first.takes.length, track: opened.at(-1)!.readyState, ...sungOnsets(first) }
+}
 
 async function losing() {
   opened = []
@@ -135,11 +189,10 @@ Object.assign(window, {
     const untuned = await perform(0)
     const calibrated = await calibrate()
     const right = await perform(0)
-    await click('처음부터')
-    const restarted = score()
+    const restarted = await restarting()
     const octave = await perform(-12)
     const wrong = await perform(3)
     const silent = await perform(null)
-    return { constraints, untuned, calibrated, right, restarted, octave, wrong, silent, melody: MELODY, leaving: await leaving(), losing: await losing() }
+    return { constraints, untuned, calibrated, right, restarted, octave, wrong, silent, melody: MELODY, recording: await recording(), leaving: await leaving(), losing: await losing() }
   }
 })

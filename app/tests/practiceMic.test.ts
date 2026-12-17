@@ -16,6 +16,7 @@ interface Measured {
   constraints: MediaStreamConstraints
   untuned: Performance; calibrated: { result: string; focus: string[]; playing: boolean }; right: Performance; restarted: string; octave: Performance; wrong: Performance; silent: Performance
   melody: [number, number, number][]
+  recording: { locked: boolean; failed: { alert: string; kept: boolean }; asked: string; retried: boolean; dropped: boolean; keys: number[]; takes: number; track: string; onsets: number[]; heard: number }
   leaving: { on: string[]; off: string[]; left: string[] }
   losing: { lost: object; denied: object }
 }
@@ -63,6 +64,18 @@ describe.skipIf(!supported)('실제 Electron에서 되돌린 소리로 잰 채�
   it('마이크 설정이 열린 동안 재생 단축키를 막고, 단계마다 남은 버튼에 포커스를 둔다', () => {
     expect(measured.calibrated.playing).toBe(false)
     expect(measured.calibrated.focus).toEqual(['시작', '취소', '시간차 맞추기'])
+  })
+  it('멈추고 키를 바꿔도 녹음이 곡 시간과 맞고, 앱이 튼 소리를 함께 남긴다', () => {
+    const { onsets, keys, takes, heard, locked, track } = measured.recording
+    expect(locked).toBe(true); expect(track).toBe('ended')
+    expect(keys).toEqual([0, 1]); expect(takes).toBe(3); expect(heard).toBeGreaterThan(1000)
+    expect(onsets.length).toBeGreaterThanOrEqual(3)
+    for (const onset of onsets) expect(Math.abs(onset)).toBeLessThan(30)
+  })
+  it('계산에 실패해도 녹음을 두고 다시 계산하며, 버릴 때는 한 번 묻고 지운다', () => {
+    const { failed, retried, asked, dropped } = measured.recording
+    expect(failed).toEqual({ alert: '점수를 계산하지 못했습니다.', kept: true }); expect(retried).toBe(true)
+    expect(asked).toContain('내보내지 않은 녹음을 버리고'); expect(dropped).toBe(true)
   })
   it('정답과 옥타브 아래는 높은 점수, 3반음 틀림과 무음은 0점이다', () => {
     expect(Number(measured.right.score)).toBeGreaterThanOrEqual(95); expect(Number(measured.octave.score)).toBeGreaterThanOrEqual(95)

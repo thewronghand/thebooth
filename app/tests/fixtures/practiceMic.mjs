@@ -12,6 +12,5 @@ void app.whenReady().then(async () => {
   window.webContents.on('console-message', (event) => console.error(event.message))
   await window.loadURL(process.argv[2])
   const measured = await window.webContents.executeJavaScript('window.measureMic()')
-  console.log(JSON.stringify(measured))
-  app.exit(0)
+  process.stdout.write(`${JSON.stringify(measured)}\n`, () => app.exit(0))
 }).catch((error) => { console.error(error); app.exit(1) })

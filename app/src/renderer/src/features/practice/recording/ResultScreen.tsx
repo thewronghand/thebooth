@@ -98,7 +98,7 @@ function ReadyResult({ api, song, recording, result: { analysis, final }, keysEn
           <span id="recorded-voice">목소리 크기</span>
           <Slider aria-labelledby="recorded-voice" className="w-32" min={-VOICE_RANGE_DB} max={VOICE_RANGE_DB} step={1} snapPoints={[0]} value={replay.voiceDb} valueTooltip formatValue={voiceLabel} onValueChange={replay.setVoice} />
         </div>
-        <div className="min-w-0 flex-1 text-sm">
+        <div className="min-w-0 flex-1 text-sm not-empty:min-w-56">
           {error ? <p role="alert" className="text-rose-300">{error}</p>
             : exporting.busy ? <p role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />내보내는 중</p>
               : recording.exported !== null && <div role="status" className="flex items-center gap-2"><TruncatedText text={outputPathParts(recording.exported).name} className="min-w-0" /><Button type="button" appearance="link" color="inherit" className="shrink-0" onClick={() => void show(recording.exported!)}>{revealLabel(bridge().platform)}</Button></div>}
@@ -114,7 +114,7 @@ function Score({ final, at, onPlay }: { final: FinalScore; at: number; onPlay: (
   if ('refusal' in final) return <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
     <p className="text-sm text-brand-200">최종 점수</p>
     <p className="text-6xl font-bold">–</p>
-    <p role="status" className="max-w-md">{final.refusal}</p>
+    <p role="status" className="max-w-md break-keep">{final.refusal}</p>
   </div>
   const { score, share, sections, vocalsSkipped } = final
   const facts = [['음정', percent(score.pitch)], ['박자', percent(score.rhythm)], ['부른 만큼', percent(share)]]
@@ -122,7 +122,7 @@ function Score({ final, at, onPlay }: { final: FinalScore; at: number; onPlay: (
     <div className="flex w-48 shrink-0 flex-col items-center justify-center gap-5">
       <div className="text-center"><p className="text-sm text-brand-200">최종 점수</p><output aria-label="최종 점수" className="text-7xl font-bold tabular-nums">{score.value}</output></div>
       <dl className="w-36 space-y-2 text-sm">{facts.map(([name, value]) => <div key={name} className="flex justify-between"><dt className="text-brand-200">{name}</dt><dd className="font-bold tabular-nums">{value}</dd></div>)}</dl>
-      {vocalsSkipped && <p role="status" className="text-center text-xs text-amber-200">{VOCALS_SKIPPED}</p>}
+      {vocalsSkipped && <p role="status" className="break-keep text-center text-xs text-amber-200">{VOCALS_SKIPPED}</p>}
     </div>
     <ol aria-label="구간별 결과" className="min-h-0 min-w-0 flex-1 space-y-1 overflow-y-auto rounded-xl border border-brand-700 bg-black/20 p-2">
       {sections.map((section) => {
@@ -132,7 +132,7 @@ function Score({ final, at, onPlay }: { final: FinalScore; at: number; onPlay: (
           <span className="w-14 shrink-0 tabular-nums text-brand-200">{formatTime(section.start)}</span>
           <span className="min-w-0 flex-1 truncate">{section.text ?? ''}</span>
           {section.leaning && <span className="shrink-0 rounded-full bg-amber-300 px-2 py-0.5 text-xs font-semibold text-slate-900">{LEANINGS[section.leaning]}</span>}
-          <span className="w-8 shrink-0 text-right font-bold tabular-nums">{section.score.value}</span>
+          {section.score ? <span className="w-8 shrink-0 text-right font-bold tabular-nums">{section.score.value}</span> : <span className="shrink-0 text-brand-300">안 부름</span>}
         </UnstyledButton></li>
       })}
     </ol>

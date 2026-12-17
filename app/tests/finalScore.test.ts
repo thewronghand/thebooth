@@ -57,8 +57,28 @@ describe('최종 점수', () => {
     const shift = (position: number) => position < 10 ? 3 : position < 20 ? -3 : 0
     const lines = [{ start: 0.1, text: '첫 줄' }, { start: 10.1, text: '둘째 줄' }, { start: 20.1, text: '셋째 줄' }]
     const result = scored(judge([take(0, 40, 0)], shift, { lines }))
-    expect(result.sections.map(({ text, leaning, score }) => [text, leaning, score.value])).toEqual([['첫 줄', 'high', 0], ['둘째 줄', 'low', 0], ['셋째 줄', null, 100]])
+    expect(result.sections.map(({ text, leaning, score }) => [text, leaning, score?.value])).toEqual([['첫 줄', 'high', 0], ['둘째 줄', 'low', 0], ['셋째 줄', null, 100]])
     expect(scored(judge([take(0, 40, 0)], () => 0)).sections.map(({ start }) => start)).toEqual([0, 15, 30])
+  })
+  it('거의 부르지 않은 줄은 높다·낮다고 하지 않는다', () => {
+    const lines = [{ start: 0, text: '부른 줄' }, { start: 20, text: '쉰 줄' }]
+    const result = scored(judge([take(0, 40, 0)], (position) => position < 20 ? 0 : position < 21 ? 4 : null, { lines }))
+    expect(result.sections.map(({ leaning }) => leaning)).toEqual([null, null])
+  })
+  it('입을 다문 줄은 0점이 아니라 안 부름으로 두고, 부른 만큼에서 뺀다', () => {
+    const lines = [0, 10, 20, 30].map((start) => ({ start, text: `${start}초 줄` }))
+    const result = scored(judge([take(0, 20, 0), take(20, 20, 20, 2)], (position) => position >= 10 && position < 20 ? null : 0, { lines }))
+    expect(result.sections.map(({ score, leaning }) => [score?.value ?? null, leaning])).toEqual([[100, null], [null, null], [100, null], [100, null]])
+    expect(result.share).toBeCloseTo(0.75, 5); expect(result.score.value).toBe(75)
+  })
+  it('옆 음에서 넘친 소리 조각으로는 부른 줄이 되지 않는다', () => {
+    const lines = [{ start: 0, text: '부른 줄' }, { start: 20, text: '쉰 줄' }]
+    const result = scored(judge([take(0, 40, 0)], (position) => position < 20.1 ? 4 : null, { lines }))
+    expect(result.sections[1]).toMatchObject({ score: null, leaning: null }); expect(result.share).toBeCloseTo(0.5, 5)
+  })
+  it('키를 바꿔 가며 건너뛰어 부르면 부른 음의 길이만큼만 센다', () => {
+    const result = scored(judge([take(0, 5, 0, 1), take(5, 5, 20, -2), take(10, 5, 35, 5), take(15, 5, 0, 3)], () => 0))
+    expect(result.share).toBeCloseTo(15 / 40, 5); expect(result.score.value).toBe(100)
   })
   it('너무 짧거나 목소리가 없거나 스피커 소리가 남으면 점수 대신 이유를 알린다', () => {
     expect(judge([take(0, 4, 0)], () => 0)).toEqual({ refusal: TOO_SHORT })

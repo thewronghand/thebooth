@@ -638,8 +638,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     endSeek: (time) => { void mixer.endScrub(time); if (practicing) mixer.pause(); setReveal((value) => value + 1) }
   }
   async function changeMode(next: EditorMode): Promise<void> {
+    practicePause.current?.()
     if (next === 'edit' && recordingDesk.unsaved(song.id)) {
-      practicePause.current?.()
       if (!await confirm({ title: '녹음 버리기', message: '내보내지 않은 녹음을 버리고 편집으로 갈까요?', action: '버리고 이동' })) return
     }
     recordingDesk.discard(song.id)

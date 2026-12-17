@@ -64,6 +64,7 @@ export function PracticeScreen({ api, song, lines = NO_LINES, keysEnabled, modeS
     const engine = practice.engine.current
     if (!engine) return
     const before = recordingDesk.recorded(song.id)
+    if (!before && !engine.playing) return
     recordingDesk.recorderFor(song.id, failed).add(sound, delay, (start, end) => engine.heardBetween(Math.max(start, since.current), end))
     if (!before && recordingDesk.recorded(song.id)) recordingDesk.changed()
   }
@@ -136,7 +137,7 @@ export function PracticeScreen({ api, song, lines = NO_LINES, keysEnabled, modeS
         </div>
         <IconAction label="가이드" icon="guide" inverse large pressed={options.guide} disabled={!ready || !singable} reason={singable ? null : '가이드에 사용할 음표가 없습니다.'} onClick={practice.toggleGuide} />
         <IconAction label="원곡 보컬" icon="vocals" inverse large pressed={options.vocals} disabled={!ready} onClick={practice.toggleVocals} />
-        <IconAction label="마이크" icon="mic" inverse large pressed={scoring.state === 'on' || scoring.state === 'opening'} disabled={!ready || !singable} reason={singable ? null : NO_NOTES} description="이어폰을 끼고 부르면 음정과 점수를 보여 줍니다." onClick={scoring.toggle} />
+        <IconAction label="마이크" icon="mic" inverse large pressed={scoring.state === 'on' || scoring.state === 'opening'} disabled={!ready || !singable} reason={singable ? null : NO_NOTES} description="부르는 소리를 녹음하고 음정과 점수를 보여 줍니다. 이어폰을 끼고 부르면 더 정확합니다." onClick={scoring.toggle} />
         <IconAction label="마이크 설정" icon="settings" inverse large disabled={!ready || !singable} reason={singable ? null : NO_NOTES} onClick={() => setMicSettings(true)} />
         <IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse large onClick={toggleFullscreen} />
       </div>
