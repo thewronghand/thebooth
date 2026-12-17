@@ -21,7 +21,6 @@ export const MIC_LOST = '마이크 연결이 끊겼습니다. 다시 연결한 �
 const LOST_ERROR = 'MicLostError'
 const FAILURES: Record<string, string> = {
   [LOST_ERROR]: MIC_LOST,
-  NotFoundError: '연결된 마이크가 없습니다.',
   OverconstrainedError: '고른 마이크가 연결되어 있지 않습니다. 마이크 설정에서 다른 장치를 골라 주세요.',
   NotReadableError: '마이크를 열지 못했습니다. 다른 앱이 쓰고 있는지 확인해 주세요.'
 }
@@ -32,11 +31,14 @@ export interface MicCatalog {
   idOf: (track: MediaStreamTrack) => Promise<string>
   latencyKey: (id: string) => string
   refused: string
+  missing: string
 }
 
-export function micFailure(reason: unknown, { refused }: Pick<MicCatalog, 'refused'>): string {
+export function micFailure(reason: unknown, { refused, missing }: Pick<MicCatalog, 'refused' | 'missing'>): string {
   const name = reason instanceof Error || reason instanceof DOMException ? reason.name : ''
-  return name === 'NotAllowedError' ? refused : FAILURES[name] ?? '마이크를 켜지 못했습니다.'
+  if (name === 'NotAllowedError') return refused
+  if (name === 'NotFoundError') return missing
+  return FAILURES[name] ?? '마이크를 켜지 못했습니다.'
 }
 
 export async function audioInputs(): Promise<MediaDeviceInfo[]> {
@@ -59,7 +61,8 @@ export const computerMics: MicCatalog = {
   constraint: async (device) => device === DEFAULT_MIC ? {} : { deviceId: { exact: device } },
   idOf: physicalId,
   latencyKey: (id) => id,
-  refused: '마이크 사용이 허용되지 않았습니다. 컴퓨터의 개인정보 보호 설정에서 thebooth의 마이크를 허용해 주세요.'
+  refused: '마이크 사용이 허용되지 않았습니다. 컴퓨터의 개인정보 보호 설정에서 thebooth의 마이크를 허용해 주세요.',
+  missing: '연결된 마이크가 없습니다.'
 }
 
 export function stopTracks(stream: MediaStream): void {

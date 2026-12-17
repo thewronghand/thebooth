@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const phone = vi.hoisted(() => ({ granted: true, asked: 0 }))
 vi.mock('@/phone/native', () => ({ recordings: { askMicrophone: async () => { phone.asked += 1; return { granted: phone.granted } } } }))
-import { DEFAULT_MIC } from '@/features/practice/mic/micInput'
+import { DEFAULT_MIC, micFailure } from '@/features/practice/mic/micInput'
 import { phoneMics } from '@/phone/recording/phoneMics'
 
 let inputs: { kind: string; label: string; deviceId: string }[]
@@ -23,7 +23,8 @@ it('권한을 먼저 받고 기본 마이크를 폰 마이크의 장치 번호�
 })
 it('장치 이름을 볼 수 없으면 기본 장치를 열지 않고 실패한다', async () => {
   inputs = [input('', 'default')]
-  await expect(mics.constraint(DEFAULT_MIC)).rejects.toMatchObject({ name: 'NotFoundError' })
+  const reason: unknown = await mics.constraint(DEFAULT_MIC).catch((failure: unknown) => failure)
+  expect(reason).toMatchObject({ name: 'NotFoundError' }); expect(micFailure(reason, mics)).toBe('폰 마이크를 찾지 못했습니다. 마이크 설정에서 쓸 마이크를 직접 골라 주세요.')
 })
 it('권한을 거절하면 장치를 열지 않는다', async () => {
   phone.granted = false
