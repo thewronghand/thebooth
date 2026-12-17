@@ -1,0 +1,15 @@
+.gradle/
+.idea/
+build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# cap sync가 만든다
+capacitor-cordova-android-plugins/
+capacitor.settings.gradle
+app/capacitor.build.gradle
+app/src/main/assets/
+app/src/main/res/xml/config.xml

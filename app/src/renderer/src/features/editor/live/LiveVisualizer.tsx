@@ -13,7 +13,7 @@ import { paintFrame, type FadeLayer } from './slot'
 const LOAD_FAILED = '비주얼라이저 미리보기를 불러오지 못했습니다.'
 
 interface Props {
-  api: Api
+  api: Pick<Api, 'getVisualizerScene' | 'getFont'>
   songId: string
   square: SquareView
   wide: WideView

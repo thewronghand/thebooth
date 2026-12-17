@@ -1,13 +1,14 @@
 import { Button, Tooltip } from '@thewrong/ui'
-import { AlignHorizontalDistributeCenter, ArrowLeft, ArrowUpDown, CircleQuestionMark, Download, ExternalLink, Focus, FolderOpen, Magnet, Maximize, Mic, Mic2, Minimize, Minus, Music2, Pause, Play, Plus, Redo2, Repeat1, RotateCcw, RotateCw, Save, SkipBack, Settings, Square, Trash2, Undo2, UnfoldHorizontal, Volume2, VolumeX, Wrench, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { AlignHorizontalDistributeCenter, ArrowLeft, ArrowUpDown, CircleQuestionMark, Download, ExternalLink, Focus, FolderOpen, Info, Magnet, Maximize, Mic, Mic2, Minimize, Minus, Music2, Pause, Play, Plus, Redo2, Repeat1, RotateCcw, RotateCw, Save, SkipBack, Settings, Square, Timer, Trash2, Undo2, UnfoldHorizontal, Volume2, VolumeX, Wrench, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { useId } from 'react'
 
-const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, help: CircleQuestionMark, settings: Settings, rebuild: Wrench, save: Save, reset: RotateCcw, undo: Undo2, redo: Redo2, back: ArrowLeft, open: FolderOpen, play: Play, stop: Square, pause: Pause, repeat: Repeat1, zoomIn: ZoomIn, zoomOut: ZoomOut, fitBlock: Focus, fitSong: UnfoldHorizontal, distribute: AlignHorizontalDistributeCenter, snap: Magnet, transpose: ArrowUpDown, sound: Volume2, muted: VolumeX, fullscreen: Maximize, exitFullscreen: Minimize, minus: Minus, guide: Music2, vocals: Mic2, mic: Mic, restart: SkipBack } as const
+const ICONS = { trash: Trash2, close: X, export: Download, plus: Plus, reinstall: RotateCw, link: ExternalLink, help: CircleQuestionMark, settings: Settings, rebuild: Wrench, save: Save, reset: RotateCcw, undo: Undo2, redo: Redo2, back: ArrowLeft, open: FolderOpen, play: Play, stop: Square, pause: Pause, repeat: Repeat1, zoomIn: ZoomIn, zoomOut: ZoomOut, fitBlock: Focus, fitSong: UnfoldHorizontal, distribute: AlignHorizontalDistributeCenter, snap: Magnet, transpose: ArrowUpDown, sound: Volume2, muted: VolumeX, fullscreen: Maximize, exitFullscreen: Minimize, minus: Minus, guide: Music2, vocals: Mic2, mic: Mic, restart: SkipBack, info: Info, sync: Timer } as const
 
 const INVERSE = 'text-white hover:bg-white/15 active:bg-white/25 focus-visible:ring-white'
 const INVERSE_PRESSED = 'bg-brand-600 text-white hover:bg-brand-500 active:bg-brand-700 focus-visible:ring-white'
 const INVERSE_PRIMARY = 'bg-white text-brand-900 hover:bg-brand-100 active:bg-brand-200 focus-visible:ring-white'
 const LARGE = 'size-11 rounded-full p-0'
+const TOUCH = 'size-12 rounded-full p-0'
 
 interface Props {
   label: string
@@ -20,6 +21,7 @@ interface Props {
   compact?: boolean
   dense?: boolean
   large?: boolean
+  touch?: boolean
   pressed?: boolean
   filled?: boolean
   showLabel?: boolean
@@ -31,15 +33,15 @@ interface Props {
   onClick: () => void
 }
 
-export function IconAction({ label, ariaLabel, icon, danger = false, primary = false, quiet = false, inverse = false, compact = false, dense = false, large = false, pressed, filled = false, showLabel = false, disabled, reason, description, keyshortcuts, stopRowPropagation = false, onClick }: Props) {
+export function IconAction({ label, ariaLabel, icon, danger = false, primary = false, quiet = false, inverse = false, compact = false, dense = false, large = false, touch = false, pressed, filled = false, showLabel = false, disabled, reason, description, keyshortcuts, stopRowPropagation = false, onClick }: Props) {
   const describedBy = useId()
   const Icon = ICONS[icon]
   const detail = reason ?? description
-  const tip = detail ? <span className="flex flex-col gap-0.5"><span className="font-semibold">{label}</span><span>{detail}</span></span> : showLabel ? null : label
+  const tip = detail ? <span className="flex flex-col gap-0.5"><span className="font-semibold">{label}</span><span>{detail}</span></span> : showLabel || touch ? null : label
   const explained = Boolean(disabled && reason)
   const described = !explained && Boolean(description)
   const name = ariaLabel ?? label
   const tone = inverse ? primary ? INVERSE_PRIMARY : pressed ? INVERSE_PRESSED : INVERSE : dense ? 'h-6 px-1' : ''
-  const className = [tone, large ? LARGE : ''].filter(Boolean).join(' ') || undefined
-  return <><Tooltip content={tip}><span className="inline-flex" tabIndex={explained ? 0 : undefined} role={explained ? 'button' : undefined} aria-label={explained ? name : undefined} aria-disabled={explained ? true : undefined} aria-pressed={explained ? pressed : undefined} aria-describedby={explained ? describedBy : undefined} onClick={stopRowPropagation ? (event) => event.stopPropagation() : undefined} onKeyDown={stopRowPropagation ? (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } : undefined}><Button type="button" size={compact || dense ? 'mini' : 'small'} variant={danger ? 'danger' : primary ? 'primary' : 'secondary'} appearance={compact || dense || quiet || inverse ? 'transparent' : primary || pressed || filled ? 'filled' : 'outlined'} disabled={disabled} aria-label={explained ? undefined : name} aria-hidden={explained ? true : undefined} aria-describedby={described ? describedBy : undefined} aria-pressed={pressed} aria-keyshortcuts={keyshortcuts} className={className} onClick={onClick}><Icon size={large ? 20 : 16} aria-hidden="true" />{showLabel && label}</Button></span></Tooltip>{(explained || described) && <span id={describedBy} hidden>{explained ? reason : description}</span>}</>
+  const className = [tone, large ? LARGE : '', touch ? TOUCH : ''].filter(Boolean).join(' ') || undefined
+  return <><Tooltip content={tip}><span className="inline-flex" tabIndex={explained ? 0 : undefined} role={explained ? 'button' : undefined} aria-label={explained ? name : undefined} aria-disabled={explained ? true : undefined} aria-pressed={explained ? pressed : undefined} aria-describedby={explained ? describedBy : undefined} onClick={stopRowPropagation ? (event) => event.stopPropagation() : undefined} onKeyDown={stopRowPropagation ? (event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } : undefined}><Button type="button" size={compact || dense ? 'mini' : 'small'} variant={danger ? 'danger' : primary ? 'primary' : 'secondary'} appearance={compact || dense || quiet || inverse ? 'transparent' : primary || pressed || filled ? 'filled' : 'outlined'} disabled={disabled} aria-label={explained ? undefined : name} aria-hidden={explained ? true : undefined} aria-describedby={described ? describedBy : undefined} aria-pressed={pressed} aria-keyshortcuts={keyshortcuts} className={className} onClick={onClick}><Icon size={touch ? 24 : large ? 20 : 16} aria-hidden="true" />{showLabel && label}</Button></span></Tooltip>{(explained || described) && <span id={describedBy} hidden>{explained ? reason : description}</span>}</>
 }

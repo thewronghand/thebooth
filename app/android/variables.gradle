@@ -1,0 +1,13 @@
+// Capacitor 9.2.0의 기본값은 API 37이다. androidx.core 1.19.x만 37을 요구해, 36으로 빌드되는 1.18.0을 쓴다.
+ext {
+    minSdkVersion = 26
+    compileSdkVersion = 36
+    targetSdkVersion = 36
+    androidxActivityVersion = '1.13.0'
+    androidxAppCompatVersion = '1.8.0'
+    androidxCoordinatorLayoutVersion = '1.3.0'
+    androidxCoreVersion = '1.18.0'
+    androidxFragmentVersion = '1.9.1'
+    androidxWebkitVersion = '1.17.1'
+    androidxWindowVersion = '1.5.1'
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/stage</item>
+    </style>
+    <!-- Capacitor가 화면을 만들 때 이 이름의 테마로 바꾼다. -->
+    <style name="AppTheme.NoActionBar" parent="AppTheme" />
+</resources>

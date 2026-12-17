@@ -82,3 +82,8 @@ describe('삭제와 선택 취소 아이콘 버튼', () => {
     expect(explained.match(/<span\b[^>]*tabindex="0"[^>]*>/)?.[0]).toContain('aria-label="htdemucs 삭제"')
   })
 })
+
+it('폰 버튼은 48dp로 그리고 설명 툴팁을 달지 않는다', () => {
+  const html = renderToStaticMarkup(<IconAction label="싱크" icon="sync" touch onClick={() => {}} />)
+  expect(html).toContain('size-12'); expect(html).toContain('aria-label="싱크"'); expect(html).not.toContain('aria-describedby')
+})

@@ -8,7 +8,8 @@ import { promisify } from 'node:util'
 import { createServer } from 'vite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-interface Measured { pausing: number[]; closing: number[]; leaving: number[]; seeking: number[]; key: Record<'mr' | 'guide' | 'rapid', number[]>; guide: { off: number[] }; vocals: number[][] }
+interface Rested { values: number[]; beat: boolean[] }
+interface Measured { resting: { on: Rested; off: Rested }; pausing: number[]; closing: number[]; leaving: number[]; seeking: number[]; key: Record<'mr' | 'guide' | 'rapid', number[]>; guide: { off: number[] }; vocals: number[][] }
 
 const electronPath: unknown = createRequire(import.meta.url)('electron')
 const supported = ['darwin', 'win32'].includes(process.platform) && typeof electronPath === 'string' && existsSync(electronPath)
@@ -57,6 +58,13 @@ describe.skipIf(!supported)('실제 Electron에서 잰 연습 엔진의 출력(1
   it.each([{ order: 1, name: '켜기' }, { order: 2, name: '끄기' }, { order: 3, name: '다시 켜기' }, { order: 4, name: '다시 끄기' }])('보컬 토글 $order 번째($name)도 서서히 바뀐다', ({ order }) => {
     const levels = measured.vocals[order - 1]
     expect(order % 2 ? fadeIn(levels) : fadeOut(levels)).toBeGreaterThanOrEqual(15)
+  })
+  it('쉬던 보컬을 켜면 0.3초 안에 곡 위치에 맞춰 들리고, 끄면 바로 사라진다', () => {
+    const matched = ({ values, beat }: Rested, from: number, to: number) => average(values.slice(from, to).map((level, index) => Number(level > 0.1 === beat[from + index])))
+    expect(Math.max(...measured.resting.on.values.slice(0, 100))).toBeLessThan(1e-4)
+    expect(matched(measured.resting.on, 400, 700)).toBeGreaterThan(0.95)
+    expect(matched(measured.resting.off, 0, 100)).toBeGreaterThan(0.9)
+    expect(Math.max(...measured.resting.off.values.slice(200))).toBeLessThan(1e-4)
   })
   it('오래 켜 둔 가이드를 꺼도 서서히 줄인다', () => {
     expect(fadeOut(measured.guide.off)).toBeGreaterThanOrEqual(15)

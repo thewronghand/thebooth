@@ -1,0 +1,48 @@
+import { PRACTICE_FILE_MESSAGES, PracticeFileError, readPracticeFile, type PracticeFile, type PracticeFont } from '@/features/practice/file/practiceFile'
+import { readFile, songs, type ReceivedFile, type StoredSong } from './native'
+import { bundledFonts } from './bundled'
+
+export interface Failure { name: string; reason: string }
+
+const COPY_FAILED = '폰에 복사하지 못했습니다. 저장 공간을 확인하고 다시 골라 주세요.'
+const REJECTED = { other: PRACTICE_FILE_MESSAGES.other, large: '파일이 너무 큽니다. 폰용 연습 파일이 맞는지 확인해 주세요.' }
+const SAVE_FAILED = '등록하지 못했습니다. 저장 공간을 확인하고 다시 골라 주세요.'
+
+function checkFonts(needed: readonly PracticeFont[], bundled: readonly PracticeFont[]): void {
+  const known = new Set(bundled.map((font) => font.sha256))
+  if (needed.some((font) => !known.has(font.sha256))) throw new PracticeFileError('newer')
+}
+
+export async function openPracticeFile(path: string): Promise<PracticeFile> {
+  const file = await readPracticeFile(await readFile(path))
+  checkFonts(file.fonts, await bundledFonts())
+  return file
+}
+
+async function register({ name, token, path, problem }: ReceivedFile): Promise<Failure | null> {
+  if (problem) return { name, reason: REJECTED[problem] }
+  if (!token || !path) return { name, reason: COPY_FAILED }
+  try {
+    const { projectId: id, title, artist, duration } = await openPracticeFile(path)
+    await songs.save({ token, song: { id, title, artist, duration } })
+    return null
+  } catch (error) {
+    await songs.discard({ token }).catch(() => {})
+    return { name, reason: error instanceof PracticeFileError ? PRACTICE_FILE_MESSAGES[error.problem] : SAVE_FAILED }
+  }
+}
+
+export async function registerAll(files: readonly ReceivedFile[], onProgress: (done: number, total: number) => void): Promise<Failure[]> {
+  const failures: Failure[] = []
+  for (const [index, file] of files.entries()) {
+    onProgress(index, files.length)
+    const failure = await register(file)
+    if (failure) failures.push(failure)
+  }
+  return failures
+}
+
+export async function listSongs(): Promise<StoredSong[]> {
+  const { songs: stored } = await songs.list()
+  return stored.sort((a, b) => a.title.localeCompare(b.title, 'ko') || a.id.localeCompare(b.id))
+}

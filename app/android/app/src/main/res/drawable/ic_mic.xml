@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide mic 아이콘(ISC). 전문은 app/licenses/lucide/LICENSE -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="54"
+    android:viewportHeight="54">
+    <group android:translateX="15" android:translateY="15">
+        <path
+            android:pathData="M12,19v3M19,10v2a7,7 0,0 1,-14 0v-2M12,2a3,3 0,0 1,3 3v7a3,3 0,0 1,-6 0v-7a3,3 0,0 1,3 -3z"
+            android:strokeColor="#ffffff"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

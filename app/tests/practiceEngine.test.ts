@@ -9,7 +9,7 @@ vi.mock('signalsmith-stretch', () => ({
     return node
   }
 }))
-import { PracticeEngine, type PracticeOptions } from '@/features/practice/engine/practiceEngine'
+import { PracticeEngine, type PracticeOptions, type PracticeTuning } from '@/features/practice/engine/practiceEngine'
 
 class FakeParam {
   value: number
@@ -54,8 +54,8 @@ function buffer(level: number): AudioBuffer {
   for (const channel of made.data) channel.fill(level)
   return made as unknown as AudioBuffer
 }
-async function engine(options: Partial<PracticeOptions> = {}, level = 0.2, notes: [number, number, number][] = [[1, 15, 69]]) {
-  return PracticeEngine.create(context as unknown as AudioContext, { mr: { buffer: buffer(level), gain: 1 }, vocals: { buffer: buffer(level), gain: 2 }, notes, guideDb: -6 }, { semitones: 0, vocals: false, guide: false, ...options })
+async function engine(options: Partial<PracticeOptions> = {}, level = 0.2, notes: [number, number, number][] = [[1, 15, 69]], tuning: PracticeTuning = {}) {
+  return PracticeEngine.create(context as unknown as AudioContext, { mr: { buffer: buffer(level), gain: 1 }, vocals: { buffer: buffer(level), gain: 2 }, notes, guideDb: -6 }, { semitones: 0, vocals: false, guide: false, ...options }, tuning)
 }
 const changes = (node = 0) => stretches[node].schedule.mock.calls.map((call) => call[0] as Change)
 const last = (node = 0) => changes(node).at(-1)!
@@ -191,6 +191,31 @@ it('원곡 보컬은 켤 때만 원래 크기로 들리고, 합친 소리와 변
   expect(FakeGain.all[5].gain.value).toBeLessThan(output.gain.value)
   practice.setVocals(true); expect(vocals.gain.value).toBe(2)
   practice.setVocals(false); expect(vocals.gain.value).toBe(0)
+})
+
+it('보컬을 쉬게 하면 꺼진 동안 보컬은 변환하지 않고, 켜면 MR과 같은 곡 위치에서 이어 변환한다', async () => {
+  const practice = await engine({}, 0.2, undefined, { restVocals: true })
+  await practice.play(2)
+  context.currentTime = 13
+  practice.setSemitones(3); practice.seek(6)
+  expect(changes(1)).toEqual([])
+  const playing = last(0)
+  context.currentTime = 15
+  practice.setVocals(true)
+  expect(last(1)).toMatchObject({ active: true, semitones: 3 })
+  expect(last(1).input! - last(1).output).toBeCloseTo(playing.input! - playing.output)
+  practice.setSemitones(-1)
+  expect(last(1)).toEqual(last(0))
+  practice.setVocals(false)
+  expect(last(1).active).toBe(false); expect(last(0).active).toBe(true)
+})
+
+it('소리가 나오기 전에 보컬을 꺼도 예약된 보컬 변환을 거둔다', async () => {
+  const practice = await engine({ vocals: true }, 0.2, undefined, { restVocals: true })
+  await practice.play(0)
+  expect(last(1)).toEqual(last(0))
+  practice.setVocals(false)
+  expect(last(1).active).toBe(false); expect(last(0).active).toBe(true)
 })
 
 it('지난 순간에 들리던 곡 위치와 키를, 키 변경·멈춤·탐색 뒤에도 알려 준다', async () => {

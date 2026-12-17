@@ -11,13 +11,14 @@ import { hasNotes } from '@/features/songs/songLogic'
 import { ApiError, type Api, type Song, type TimingUpdate } from '@/lib/api'
 import { frameLoop, timeout } from '@/lib/scheduler'
 import { useMonitorFullscreen } from './useMonitorFullscreen'
-import { createSubtitleRenderer, type SubtitleFontCache } from './subtitleRenderer'
+import { createSubtitleRenderer, type SubtitleFontCache, type SubtitleFonts } from './subtitleRenderer'
 import type { MonitorSettings } from './monitorSettings'
 import { visualizerOn } from './visualizer'
 import { LiveVisualizer } from './live/LiveVisualizer'
 import type { PlaybackClock } from './mixerEngine'
 
 const VIDEO_TOLERANCE_SECONDS = 0.08
+const seekToClock = (player: HTMLVideoElement, time: number) => { if (!player.seeking && Math.abs(player.currentTime - time) > VIDEO_TOLERANCE_SECONDS) player.currentTime = time }
 const STAGE_CLASS = 'relative aspect-video h-full min-h-40 w-auto max-w-full overflow-hidden rounded text-sm'
 const FULLSCREEN_STAGE_CLASS = 'relative aspect-video w-[min(100vw,calc(100vh*16/9))] overflow-hidden text-sm'
 const FILL_STAGE_CLASS = 'relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden rounded text-sm'
@@ -25,9 +26,16 @@ const STAGE_STYLE = { backgroundColor: '#101418' }
 const PREVIEW_DELAY_MS = 150
 const LIVE_FAILED = '비주얼라이저 미리보기를 그리지 못했습니다.'
 
+export interface MonitorSource extends SubtitleFonts, Pick<Api, 'previewVideoUrl' | 'previewBackgroundUrl' | 'getVisualizerScene'> {
+  previewSubtitles: (...request: Parameters<Api['previewSubtitles']>) => Promise<{ ass: string | null }>
+}
+export interface MonitorSong extends Pick<Song, 'id' | 'title' | 'artist' | 'has_lyrics' | 'preview_video' | 'note_count'> {
+  status: Pick<Song['status'], 'alignment' | 'notes'>
+}
+
 interface Props {
-  api: Api
-  song: Song
+  api: MonitorSource
+  song: MonitorSong
   settings: MonitorSettings
   draft: TimingUpdate[]
   semitones: number
@@ -40,6 +48,7 @@ interface Props {
   fontCache: SubtitleFontCache
   backgroundRevision?: number
   fill?: boolean
+  followVideo?: (player: HTMLVideoElement, time: number, playing: boolean) => void
 }
 
 export function MonitorPlaceholder({ busy }: { busy: boolean }) {
@@ -49,7 +58,7 @@ export function MonitorPlaceholder({ busy }: { busy: boolean }) {
   </div>
 }
 
-export function Monitor({ api, song, settings, draft, semitones, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0, fill = false }: Props) {
+export function Monitor({ api, song, settings, draft, semitones, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0, fill = false, followVideo = seekToClock }: Props) {
   const stage = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const renderer = useRef<JASSUB | null>(null)
@@ -165,7 +174,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     const sync = () => {
       const clock = audio.current
       if (!clock) return
-      if (!player.seeking && Math.abs(player.currentTime - clock.currentTime) > VIDEO_TOLERANCE_SECONDS) player.currentTime = clock.currentTime
+      followVideo(player, clock.currentTime, playing)
       if (!playing || document.hidden) player.pause()
       else if (player.paused) void player.play().catch(() => {})
     }
@@ -176,7 +185,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     const visibility = () => { sync(); if (!playing || document.hidden) drawRef.current() }
     document.addEventListener('visibilitychange', visibility)
     signal.addEventListener('abort', () => { document.removeEventListener('visibilitychange', visibility); player.removeEventListener('seeked', seeked); player.pause() })
-  }, [api, audio, playing, settings.background, song.preview_video, drawRef])
+  }, [api, audio, playing, settings.background, song.preview_video, drawRef, followVideo])
   useAbortableEffect((signal) => {
     if (settings.background === 'source' && song.preview_video === 'ready') return
     if (!playing || document.hidden) { drawRef.current(); return }
@@ -185,9 +194,9 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   useApplyEffect(() => {
     if (playing) return
     const player = video.current; const clock = audio.current
-    if (player && clock && !player.seeking && Math.abs(player.currentTime - clock.currentTime) > VIDEO_TOLERANCE_SECONDS) player.currentTime = clock.currentTime
+    if (player && clock) followVideo(player, clock.currentTime, false)
     drawRef.current()
-  }, [position, ass, audio, playing, drawRef])
+  }, [position, ass, audio, playing, drawRef, followVideo])
 
   return <div ref={frame} className={fullscreen ? 'fixed inset-0 z-50 flex items-center justify-center bg-black' : 'contents'}><div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${fullscreen ? FULLSCREEN_STAGE_CLASS : fill ? FILL_STAGE_CLASS : STAGE_CLASS} group text-white`} style={STAGE_STYLE}>
     {settings.background === 'source' && song.preview_video === 'ready' && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" />}
@@ -200,7 +209,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   </div></div>
 }
 
-function SubtitleCanvas({ api, ass, renderer, stage, fontCache, onError, onReady }: { api: Api; ass: string; renderer: RefObject<JASSUB | null>; stage: RefObject<HTMLDivElement | null>; fontCache: SubtitleFontCache; onError: () => void; onReady: () => void }) {
+function SubtitleCanvas({ api, ass, renderer, stage, fontCache, onError, onReady }: { api: SubtitleFonts; ass: string; renderer: RefObject<JASSUB | null>; stage: RefObject<HTMLDivElement | null>; fontCache: SubtitleFontCache; onError: () => void; onReady: () => void }) {
   const wrapper = useRef<HTMLDivElement>(null)
   const latest = useRef(ass)
   const callbacks = useLatestRef({ onError, onReady })

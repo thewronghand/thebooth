@@ -18,6 +18,7 @@ export interface PracticeSource {
   notes: readonly GuideNote[]
   guideDb: number
 }
+export interface PracticeTuning { restVocals?: boolean }
 export interface PracticeOptions { semitones: number; vocals: boolean; guide: boolean }
 
 export interface Heard { position: number; semitones: number }
@@ -76,9 +77,9 @@ export class PracticeEngine {
   private generation = 0
   private history: Stretch[] = []
 
-  static async create(context: AudioContext, source: PracticeSource, options: PracticeOptions): Promise<PracticeEngine> {
+  static async create(context: AudioContext, source: PracticeSource, options: PracticeOptions, { restVocals = false }: PracticeTuning = {}): Promise<PracticeEngine> {
     const stretches = await Promise.all([stretchOf(context, source.mr.buffer), stretchOf(context, source.vocals.buffer)])
-    return new PracticeEngine(context, source, options, stretches, await stretches[0].latency())
+    return new PracticeEngine(context, source, options, stretches, await stretches[0].latency(), restVocals)
   }
 
   private constructor(
@@ -86,7 +87,8 @@ export class PracticeEngine {
     source: PracticeSource,
     private readonly options: PracticeOptions,
     private readonly stretches: StretchNode[],
-    private readonly latency: number
+    private readonly latency: number,
+    private readonly restVocals: boolean
   ) {
     const { mr, vocals, notes, guideDb } = source
     this.duration = mr.buffer.duration
@@ -152,6 +154,7 @@ export class PracticeEngine {
   }
   setVocals(on: boolean): void {
     this.options.vocals = on
+    if (this.restVocals && this.running) { this.turnVocals(on); return }
     this.vocalFade.fadeTo(on ? this.vocalLevel : 0, this.context.currentTime + FADE_LEAD, SWAP_SECONDS)
   }
   setGuide(on: boolean): void {
@@ -216,8 +219,27 @@ export class PracticeEngine {
       .map((stretch) => ({ ...stretch, until: Math.min(stretch.until, cut) }))
       .filter((stretch) => stretch.until > stretch.from && stretch.until > oldest)
   }
+  private turnVocals(on: boolean): void {
+    const node = this.stretches[1]
+    if (this.context.currentTime < this.startedAt) {
+      if (!on) void node.schedule({ active: false, output: this.context.currentTime })
+      this.vocalFade.fadeTo(on ? this.vocalLevel : 0, this.context.currentTime + FADE_LEAD, SWAP_SECONDS)
+      this.start(this.offset)
+      return
+    }
+    if (!on) {
+      const start = this.context.currentTime + FADE_LEAD
+      this.vocalFade.fadeTo(0, start, SWAP_SECONDS)
+      void node.schedule({ active: false, output: start + SWAP_SECONDS })
+      return
+    }
+    const when = this.context.currentTime + MESSAGE_LEAD + this.latency / 2
+    void node.schedule({ active: true, rate: 1, output: when, input: this.positionAt(when), semitones: this.options.semitones })
+    this.vocalFade.fadeTo(this.vocalLevel, when + this.latency / 2, SWAP_SECONDS)
+  }
   private schedule(output: number, input: number): void {
-    for (const node of this.stretches) void node.schedule({ active: true, rate: 1, output, input, semitones: this.options.semitones })
+    const resting = this.restVocals && !this.options.vocals
+    for (const node of resting ? this.stretches.slice(0, 1) : this.stretches) void node.schedule({ active: true, rate: 1, output, input, semitones: this.options.semitones })
   }
   private finishAt(moment: number): void {
     this.clearEnding()

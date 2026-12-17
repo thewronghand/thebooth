@@ -12,7 +12,7 @@ export function exportDisabledReason(song: SongSummary): string | null {
   return null
 }
 
-export function hasNotes(song: Song): boolean {
+export function hasNotes(song: { status: Pick<Song['status'], 'notes'>; note_count?: number }): boolean {
   return song.status.notes === 'ready' && song.note_count !== 0
 }
 

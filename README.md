@@ -250,7 +250,7 @@ Windows CLI 개발 환경은 기본 PyPI torch(CPU)를 쓴다. 패키징 앱은 
 **폰용 연습 파일**(`.boothplay`)은 MR·보컬·음표·가사 자막·배경을 폰 연습 앱에서 열 수 있게
 묶은 파일이다. 키마다 만들지 않고 곡마다 하나를 만든다. 영상 배경을 쓰는 곡에 미리보기 영상이
 없으면 저장하면서 만든다. 자막은 폰 앱에 넣을 공개 글꼴의 폭으로 따로 배치하고, 이 파일에는 글꼴
-이름과 버전만 적는다. 폰 앱은 아직 없다.
+이름과 버전만 적는다.
 
 만들기와 내보내기의 진행 상황은 각 창과 목록에서 확인할 수 있다. 내보내기 창을 닫아도
 작업은 계속되고, 아이콘을 다시 누르면 진행 상황이나 최근 결과를 확인한다. 곡 목록의 삭제
@@ -303,6 +303,27 @@ Windows에서는 `nvidia-smi`가 5초 안에 보고한 CUDA 지원 버전이 13.
 macOS는 기본 PyPI torch를 사용한다.
 Windows 실기에서 설치, 실행 환경 구성(`cpu`·`cu132`), CUDA 인식, 모델 받기, 분리·음표 만들기를 확인했다.
 가사 영상 MP4 내보내기와 Windows 글꼴의 자막 박스 폭은 아직 확인하지 않았다.
+
+### 안드로이드 앱
+
+폰용 연습 파일(`.boothplay`)을 등록해 부르는 앱이다(Capacitor, 안드로이드 8.0 이상).
+Android Studio와 SDK Platform 36이 있는 컴퓨터에서 만든다.
+
+```sh
+cd app
+pnpm dist:android        # app/dist/phone/thebooth-<버전>-android.apk
+pnpm test:android        # 곡 보관 코드(Java) 시험. 폰이나 에뮬레이터가 없어도 된다
+```
+
+글꼴은 `src/thebooth/phone_fonts.json`에 적힌 곳에서 받아 sha256을 확인한 뒤 앱에 넣는다.
+이 컴퓨터의 디버그 키(`~/.android/debug.keystore`)로 서명한다. 키가 다르면 설치된 앱을 덮어쓸 수
+없으므로 같은 컴퓨터에서 만들고, 키가 없으면 새로 만들지 않고 멈춘다. 앱은 인터넷 권한이 없고
+안드로이드 자동 백업·기기 이전에서도 빠진다.
+
+버전을 올리지 않고 APK를 다시 나눠 줄 때는 `app/android/app/build.gradle`의 `phoneBuild`를 올린다.
+
+화면 코드는 `app/src/renderer/src/phone`, 안드로이드 코드는 `app/android`에 있다. 연습 엔진·자막·
+비주얼라이저·연습 파일 읽기는 PC 앱과 같은 코드를 쓴다.
 
 ### 릴리스
 

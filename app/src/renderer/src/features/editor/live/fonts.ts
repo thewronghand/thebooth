@@ -12,7 +12,7 @@ export async function addVisualizerFonts(api: Pick<Api, 'getFont'>, fonts: FontF
   forgetFontMetrics()
 }
 
-export function loadVisualizerFonts(api: Api): Promise<void> {
+export function loadVisualizerFonts(api: Pick<Api, 'getFont'>): Promise<void> {
   loading ??= addVisualizerFonts(api, document.fonts).catch((error: unknown) => { loading = null; throw error })
   return loading
 }

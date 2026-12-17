@@ -16,8 +16,20 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 |---|---|---|
 | uv (Astral Software Inc.) | MIT OR Apache-2.0 | `app/licenses/uv/` — 설치 파일의 `resources/licenses/uv/`에 들어간다 |
 | signalsmith-stretch 1.3.2 (Geraint Luff / Signalsmith Audio Ltd.) — 연습 모드 실시간 키 변경 | MIT | `app/licenses/signalsmith-stretch/LICENSE` — npm 배포본에 LICENSE 파일이 없어 원 저장소(Signalsmith-Audio/signalsmith-stretch)의 전문을 넣었다. 설치 파일의 `resources/licenses/signalsmith-stretch/`에 들어간다 |
-| fflate 0.8.4 (Arjun Barrett) — 폰용 연습 파일 읽기. 지금은 폰 앱이 쓸 읽기 모듈에만 들어간다 | MIT | npm 배포본의 LICENSE |
+| fflate 0.8.4 (Arjun Barrett) — 폰용 연습 파일 읽기. 폰 앱에만 들어간다 | MIT | npm 배포본의 LICENSE |
 | 렌더러 번들(React, @thewrong/ui, jassub 등 npm 패키지) | 각 패키지 라이선스(MIT 계열, jassub는 위와 같음) | 각 패키지 배포본의 LICENSE |
+
+## 폰 앱에 함께 넣는 것
+
+폰 앱(APK)에는 렌더러 번들과 같은 npm 패키지, signalsmith-stretch, fflate, 아래 글꼴과 다음이 들어간다. 전문은 앱의 「오픈소스 라이선스」에서 볼 수 있다.
+
+| 대상 | 라이선스 | 고지 |
+|---|---|---|
+| Capacitor 9.2.0 (Ionic / Drifty Co.) | MIT | npm 배포본의 LICENSE |
+| jassub 2.5.34의 `jassub-worker*.wasm`에 든 libass(ISC)·FreeType(FTL을 고름)·FriBidi(LGPL-2.1-or-later)·HarfBuzz(MIT-Modern-Variant)·Brotli(MIT) | 왼쪽과 같음. 일부 파일은 NTP·Zlib·BSL-1.0 | `app/licenses/jassub/` — npm 배포본에는 jassub의 MIT 전문만 있어, 2.5.34를 만든 커밋(`ThaUnknown/jassub` 84c2eed)의 `build/license_fullnotice`와 그 커밋이 가리키는 각 라이브러리의 전문을 넣었다. wasm의 소스와 빌드 방법도 그 커밋에 있다 |
+| AndroidX 라이브러리 | Apache-2.0 | `app/licenses/uv/LICENSE-APACHE`와 같은 전문 |
+
+Gradle 실행기(`app/android/gradlew`·`gradle-wrapper.jar`, Apache-2.0)는 레포에만 있고 APK에는 들어가지 않는다.
 
 ## 폰 앱에 넣을 글꼴
 
