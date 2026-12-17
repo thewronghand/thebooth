@@ -1,3 +1,4 @@
+import { PRACTICE_FILE_EXTENSION } from '@shared/phoneSend'
 import type { JobSnapshot, Variant } from '@/lib/api'
 import { PRACTICE_FILE_LABEL, variantLabel } from './songLogic'
 
@@ -36,6 +37,10 @@ export function outputGroups(snapshot: JobSnapshot, variants: Variant[]): Output
   if (practice.length) groups.push({ label: PRACTICE_FILE_LABEL, paths: practice })
   if (other.length) groups.push({ label: '기타 파일', paths: other })
   return groups
+}
+
+export function practiceFileIn(group: OutputGroup): string | null {
+  return group.paths.find((path) => path.toLowerCase().endsWith(PRACTICE_FILE_EXTENSION)) ?? null
 }
 
 export function outputPathParts(path: string): { folder: string; name: string } {

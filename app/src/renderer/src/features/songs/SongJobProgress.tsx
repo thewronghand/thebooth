@@ -4,7 +4,8 @@ import { ProgressBar } from '@/components/ProgressBar'
 import { Spinner } from '@/components/Spinner'
 import type { JobSnapshot, Variant } from '@/lib/api'
 import type { JobEventsState } from '@/lib/jobEvents'
-import { outputGroups, outputPathParts, progressMessage, revealLabel } from './songOutput'
+import { outputGroups, outputPathParts, practiceFileIn, progressMessage, revealLabel } from './songOutput'
+import { PhoneSendModal } from './PhoneSendModal'
 import { AlignmentHelpButton, type OpenAlignmentHelp } from './AlignmentHelp'
 import { AlignmentNotice } from './AlignmentNotice'
 import { IconAction } from './IconAction'
@@ -24,6 +25,7 @@ function Elapsed({ createdAt }: { createdAt: string }) {
 
 export function SongJobProgress({ state, fallback, variants = [], onCancel, compact = false, onAlignmentHelp }: { state: JobEventsState; fallback: JobSnapshot | null; variants?: Variant[]; onCancel: () => void; compact?: boolean; onAlignmentHelp?: OpenAlignmentHelp }) {
   const [showError, setShowError] = useState<string | null>(null)
+  const [sending, setSending] = useState<string | null>(null)
   const snapshot = state.snapshot ?? fallback
   const alignmentFailure = snapshot?.status === 'failed' && snapshot.detail?.kind === 'alignment' ? snapshot.detail : null
   const active = snapshot?.status === 'queued' || snapshot?.status === 'running'
@@ -67,7 +69,11 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel, comp
     {snapshot?.error && !alignmentFailure && <p className="text-sm text-rose-700" role="alert">{snapshot.error}</p>}
     {warning && <p className="text-sm text-amber-700" role="status">{warning}</p>}
     {alignmentFailure && <AlignmentNotice label="가사 정렬 실패" failure={alignmentFailure} logPath={alignmentFailure.log_path} onHelp={onAlignmentHelp} />}
-    {groups.length > 0 && <><p className="text-sm font-medium">{snapshot?.status === 'done' ? '만들어진 파일' : '완성되어 남은 파일'}</p>{folder && <p className="break-all text-xs text-slate-500">저장 폴더: {folder}</p>}<ul className="space-y-2">{groups.map((group, index) => <li key={`${group.label}-${index}`} className="flex items-start gap-3 rounded-lg bg-white p-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{group.label}</p><ul className="mt-1 space-y-1">{group.paths.map((path) => <li key={path} className="break-all text-xs text-slate-600">{outputPathParts(path).name}</li>)}</ul></div><div className="shrink-0"><Button size="small" variant="secondary" appearance="outlined" onClick={() => void show(group.paths[0])}>{revealLabel(bridge().platform)}</Button></div></li>)}</ul></>}
+    {groups.length > 0 && <><p className="text-sm font-medium">{snapshot?.status === 'done' ? '만들어진 파일' : '완성되어 남은 파일'}</p>{folder && <p className="break-all text-xs text-slate-500">저장 폴더: {folder}</p>}<ul className="space-y-2">{groups.map((group, index) => {
+      const practiceFile = practiceFileIn(group)
+      return <li key={`${group.label}-${index}`} className="flex items-start gap-3 rounded-lg bg-white p-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{group.label}</p><ul className="mt-1 space-y-1">{group.paths.map((path) => <li key={path} className="break-all text-xs text-slate-600">{outputPathParts(path).name}</li>)}</ul></div><div className="flex shrink-0 items-center gap-2">{practiceFile && <IconAction label="폰으로 보내기" icon="qr" onClick={() => setSending(practiceFile)} />}<Button size="small" variant="secondary" appearance="outlined" onClick={() => void show(group.paths[0])}>{revealLabel(bridge().platform)}</Button></div></li>
+    })}</ul></>}
     {showError && <p className="text-sm text-rose-700" role="alert">{showError}</p>}
+    <PhoneSendModal path={sending} onClose={() => setSending(null)} />
   </section>
 }
