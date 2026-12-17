@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron'
 import { isFittedLayout, NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState, type UpdateState } from '@shared/ipc'
+import { isRecordingId } from '@shared/recording'
 import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
 import { appMenuTemplate } from './appMenu'
 import { isFolderSettingsPatch, readFolderSettings, writeFolderSettings } from './appSettings'
@@ -14,6 +15,7 @@ import { isOpenFileOptions } from './fileOptions'
 import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
 import { isPracticeFilePath, PhoneSender } from './phoneSender'
 import { privateAddresses } from './privateAddresses'
+import { isRecordingPart, RecordingStore } from './recordings'
 import { songBackground } from './songBackground'
 import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from './rendererProtocol'
 import { RuntimeManager } from './runtime'
@@ -52,6 +54,11 @@ const closeGuard = new CloseGuard()
 const openRequests = new OpenRequestQueue()
 const BOOTH_FILTERS = [{ name: 'thebooth 프로젝트', extensions: ['booth'] }]
 let nativeCloseConfirmOpen = false
+const recordings = new RecordingStore(cacheRoot(process.platform, process.env, app.getPath('home')))
+
+async function clearRecordings(): Promise<void> {
+  if (hasInstanceLock) await recordings.clear().catch((error: unknown) => console.error('[recording] 임시 녹음을 지우지 못했습니다.', error))
+}
 
 function sendProjectCommand(command: ProjectCommand): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('project:command', command)
@@ -279,6 +286,20 @@ function registerIpc(): void {
   ipcMain.handle('phone-send:stop', (event): void => {
     assertRenderer(event)
     phoneSender.stop()
+  })
+  ipcMain.handle('recording:start', async (event): Promise<string> => {
+    assertRenderer(event)
+    return recordings.create()
+  })
+  ipcMain.handle('recording:append', async (event, id: unknown, part: unknown): Promise<void> => {
+    assertRenderer(event)
+    if (!isRecordingId(id) || !isRecordingPart(part)) throw new Error('녹음 조각이 올바르지 않습니다.')
+    await recordings.append(id, part)
+  })
+  ipcMain.handle('recording:discard', async (event, id: unknown): Promise<void> => {
+    assertRenderer(event)
+    if (!isRecordingId(id)) throw new Error('녹음 이름이 올바르지 않습니다.')
+    await recordings.discard(id)
   })
   ipcMain.handle('alignment-log:show', async (event, value: unknown): Promise<void> => {
     assertRenderer(event)
@@ -519,6 +540,7 @@ async function createWindow(): Promise<void> {
     closeGuard.reset()
     updater?.cancelInstall()
     phoneSender.stop()
+    void clearRecordings()
   }
   mainWindow.webContents.on('did-start-loading', rendererReset)
   mainWindow.webContents.on('render-process-gone', rendererReset)
@@ -632,7 +654,7 @@ app.on('before-quit', (event) => {
     for (const result of results) {
       if (result.status === 'rejected') console.error('[app] 프로세스 종료 실패', result.reason)
     }
-  }).finally(() => {
+  }).then(clearRecordings).finally(() => {
     cleanupFinished = true
     updater?.launchPending()
     app.quit()
