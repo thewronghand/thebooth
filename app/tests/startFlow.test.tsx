@@ -20,6 +20,7 @@ import { StartScreen, type FolderGate } from '@/features/start/StartScreen'
 import { SettingsModal } from '@/features/prepare/SettingsModal'
 import { IconAction } from '@/features/songs/IconAction'
 import { AppIcon } from '@/components/AppIcon'
+import { recordingDesk } from '@/features/practice/recording/recordingDesk'
 import { ApiError } from '@/lib/api'
 import { createLeaveGuards, type LeaveDecision, type LeaveReason, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import type { ProjectHandle, ProjectStatus, RegisterProject } from '@/features/editor/projectSave'
@@ -39,7 +40,10 @@ const bridge = {
   cancelClose: vi.fn(async () => {}),
   setProjectWindow: vi.fn(async () => {}),
   saveProjectDialog: vi.fn(async (): Promise<string | null> => '/docs/저장.booth'),
-  setMigrating: vi.fn(async () => {})
+  setMigrating: vi.fn(async () => {}),
+  startRecording: vi.fn(async () => 'recording'),
+  appendRecording: vi.fn(async () => {}),
+  discardRecording: vi.fn(async () => {})
 }
 const intervals = new Map<number, () => void>()
 let intervalId = 0
@@ -635,6 +639,26 @@ describe('r3: 다시 마운트·오류 정리·막힘 안내·탭 복귀·엔진
     expect(intervals.size).toBe(0)
     expect(bridge.proceedClose).not.toHaveBeenCalled()
     expect(editorId()).toBe('empty')
+  })
+
+  it('처리 엔진이 멈춰 편집기가 내려가도, 내보내지 않은 녹음이 있으면 닫기 전에 묻는다', async () => {
+    mocks.api.createProject.mockResolvedValue({ id: 'empty' })
+    await mount()
+    command!({ type: 'new' }); await settle()
+    recordingDesk.recorderFor('empty', () => {}).add({ at: 0, pcm: new Int16Array(8192 * 3) }, 0, (from, until) => [{ from, until, position: 0, semitones: 0, vocals: false }])
+    await recordingDesk.keep('empty')
+    mocks.sidecar = { status: 'failed', message: '오류', stderrTail: [] }
+    harness!.rerender(); await settle()
+    expect(editorId()).toBeUndefined()
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith({ path: null, title: null, dirty: false, unsaved: true })
+    command!({ type: 'close-request', reason: 'close' }); await settle()
+    expect(dialog('녹음 버리기').props.isOpen).toBe(true); expect(bridge.proceedClose).not.toHaveBeenCalled()
+    ;(dialog('녹음 버리기').props.onClose as () => void)(); await settle()
+    expect(bridge.cancelClose).toHaveBeenCalledOnce(); expect(recordingDesk.anyUnsaved()).toBe('empty')
+    command!({ type: 'close-request', reason: 'close' }); await settle()
+    choose('녹음 버리기', '버리고 닫기'); await settle()
+    expect(bridge.proceedClose).toHaveBeenCalledOnce(); expect(bridge.discardRecording).toHaveBeenCalledWith('recording')
+    expect(bridge.setProjectWindow).toHaveBeenLastCalledWith(null)
   })
 
   it('떠나기 확인 중 예외가 나면 일반 안내를 띄우고, 창 닫기면 대기를 비운다', async () => {

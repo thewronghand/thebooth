@@ -1,7 +1,7 @@
 import type { PitchFrame } from '@/features/practice/scoring/pitch'
 import { findRoundTrip, LONGEST_DELAY_SECONDS, TEST_TONE_SECONDS, testTone } from '@/features/practice/scoring/roundTrip'
 import { timeout } from '@/lib/scheduler'
-import { MIC_PROCESSOR, type MicCommand, type MicMessage } from './messages'
+import { MIC_PROCESSOR, type MicCommand, type MicMessage, type RecordedSound } from './messages'
 import micWorkletUrl from './micWorklet?worker&url'
 
 export const DEFAULT_MIC = 'default'
@@ -14,7 +14,7 @@ const TONE_SPACING = LONGEST_DELAY_SECONDS + 0.1
 const TONE_LEAD = 0.2
 
 export interface MicDevice { id: string; label: string }
-export interface MicHandlers { onFrame: (frame: PitchFrame) => void; onLost: () => void }
+export interface MicHandlers { onFrame: (frame: PitchFrame) => void; onSound: (sound: RecordedSound) => void; onLost: () => void }
 
 export const MIC_LOST = '마이크 연결이 끊겼습니다. 다시 연결한 뒤 마이크를 켜 주세요.'
 const LOST_ERROR = 'MicLostError'
@@ -53,7 +53,7 @@ export class MicInput {
   private samples: Extract<MicMessage, { kind: 'samples' }>[] = []
   private readonly closing = new AbortController()
 
-  static async open(context: AudioContext, device: string, handlers: MicHandlers, signal: AbortSignal): Promise<MicInput> {
+  static async open(context: AudioContext, played: AudioNode, device: string, handlers: MicHandlers, signal: AbortSignal): Promise<MicInput> {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { ...(device === DEFAULT_MIC ? {} : { deviceId: { exact: device } }), channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     })
@@ -65,7 +65,7 @@ export class MicInput {
       await context.resume()
       signal.throwIfAborted()
       if (track.readyState === 'ended') throw new DOMException('', 'NotFoundError')
-      return new MicInput(context, stream, track, id, handlers)
+      return new MicInput(context, played, stream, track, id, handlers)
     } catch (reason) {
       stopTracks(stream)
       throw reason
@@ -74,19 +74,23 @@ export class MicInput {
 
   readonly latency: number
   private readonly source: MediaStreamAudioSourceNode
+  private readonly voice: GainNode
   private readonly node: AudioWorkletNode
 
-  private constructor(private readonly context: AudioContext, private readonly stream: MediaStream, track: MediaStreamTrack, readonly deviceId: string, handlers: MicHandlers) {
+  private constructor(private readonly context: AudioContext, private readonly played: AudioNode, private readonly stream: MediaStream, track: MediaStreamTrack, readonly deviceId: string, handlers: MicHandlers) {
     this.source = new MediaStreamAudioSourceNode(context, { mediaStream: stream })
-    this.node = new AudioWorkletNode(context, MIC_PROCESSOR, { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' })
+    this.voice = new GainNode(context, { channelCount: 1, channelCountMode: 'explicit' })
+    this.node = new AudioWorkletNode(context, MIC_PROCESSOR, { numberOfInputs: 2, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' })
     this.node.port.onmessage = ({ data }: MessageEvent<MicMessage>) => {
       if (this.stopped) return
       if (data.kind === 'pitch') handlers.onFrame(data.frame)
+      else if (data.kind === 'sound') handlers.onSound(data.sound)
       else this.samples.push(data)
     }
     track.addEventListener('ended', () => { if (this.stopped) return; this.stop(); handlers.onLost() })
     this.latency = (track.getSettings() as MediaTrackSettings & { latency?: number }).latency ?? FALLBACK_LATENCY
-    this.source.connect(this.node)
+    this.source.connect(this.voice).connect(this.node, 0, 0)
+    played.connect(this.node, 0, 1)
   }
   private get stopped(): boolean { return this.closing.signal.aborted }
 
@@ -96,6 +100,8 @@ export class MicInput {
     this.samples = []
     this.command('stop')
     this.source.disconnect()
+    this.voice.disconnect()
+    this.played.disconnect(this.node)
     stopTracks(this.stream)
   }
 

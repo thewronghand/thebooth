@@ -55,14 +55,16 @@ def fit_peak(audio: Audio, ceiling_db: float = PEAK_CEILING_DB) -> Audio:
     return (audio * gain).astype(np.float32)
 
 
-def write_mp3(path: Path, audio: Audio, sample_rate: int = SAMPLE_RATE) -> None:
+def write_mp3(
+    path: Path, audio: Audio, sample_rate: int = SAMPLE_RATE, quality: str = MP3_QUALITY
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # 피크를 여유(-1dBFS) 안으로 맞춘 뒤, 인코딩 직전 안전망으로만 ±1 클립
     clipped = np.clip(fit_peak(audio), -1.0, 1.0)
     # 임시 파일에 쓴 뒤 rename — 중간에 실패해도 깨진 MP3가 최종 경로에 남지 않게
     tmp = path.with_name(f".{path.stem}.tmp.mp3")
     try:
-        with AudioFile(str(tmp), "w", sample_rate, clipped.shape[0], quality=MP3_QUALITY) as f:
+        with AudioFile(str(tmp), "w", sample_rate, clipped.shape[0], quality=quality) as f:
             f.write(clipped)
         os.replace(tmp, path)
     finally:

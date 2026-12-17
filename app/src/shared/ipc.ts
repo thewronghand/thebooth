@@ -100,6 +100,9 @@ export interface TheboothApi {
   showAlignmentLog(path: string): Promise<void>
   startPhoneSend(path: string): Promise<void>
   stopPhoneSend(): Promise<void>
+  startRecording(): Promise<string>
+  appendRecording(id: string, part: Uint8Array<ArrayBuffer>): Promise<void>
+  discardRecording(id: string): Promise<void>
   onPhoneSend(callback: (state: PhoneSendState) => void): () => void
   openExternal(url: string): Promise<void>
   pathForFile(file: File): string

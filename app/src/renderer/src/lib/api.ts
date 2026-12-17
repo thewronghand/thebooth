@@ -20,7 +20,7 @@ export interface Model {
 export type Gender = 'm2f' | 'f2m' | null
 export type StageStatus = 'none' | 'ready' | 'stale'
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
-export type JobStage = 'load' | 'separate' | 'pitch' | 'align' | 'render' | 'write' | 'download' | 'export' | 'proxy'
+export type JobStage = 'load' | 'clean' | 'mix' | 'separate' | 'pitch' | 'align' | 'render' | 'write' | 'download' | 'export' | 'proxy'
 export type PartialOutputs = Record<string, string>
 
 export interface Variant { key: number; gender: Gender }
@@ -145,9 +145,11 @@ export interface WaveformRange extends Waveform { start: number; end: number }
 export type VocalNote = [start: number, end: number, midi: number]
 export interface TimingUpdate { index: number; span?: [number, number]; chars?: [number, number][] }
 export interface TimingProblem { index: number; level: 'error' | 'warning'; code: string; message: string; seconds?: number }
+export interface RecordedTake { frame: number; frames: number; position: number; semitones: number }
+export interface RecordingAnalysis { start: number; duration: number; speaker: boolean; clean: boolean; backing_gain: number; voice_gain: number }
 export interface JobSnapshot {
   id: string
-  kind: 'make' | 'export' | 'pull' | 'proxy' | 'taste'
+  kind: 'make' | 'export' | 'pull' | 'proxy' | 'taste' | 'recording' | 'recording_export'
   created_at: string
   status: JobStatus
   stage: JobStage | null
@@ -187,6 +189,8 @@ interface ApiOptions {
   baseUrl: string
   token: string
 }
+
+const recordingPath = (id: string, recording: string) => `/songs/${encodeURIComponent(id)}/recordings/${encodeURIComponent(recording)}`
 
 export function createApi({ baseUrl, token }: ApiOptions) {
   async function responseFor(path: string, options: RequestInit = {}): Promise<Response> {
@@ -325,6 +329,14 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     deleteBackground: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}/background`, { method: 'DELETE' }),
     makeSong: (id: string) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/make`, { method: 'POST' }),
     exportSong: (id: string, body: ExportSettings) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/export`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }),
+    analyzeRecording: (id: string, recording: string, body: { takes: RecordedTake[]; mr_method: MrMethod }) => request<{ job_id: string }>(`${recordingPath(id, recording)}/analyze`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }),
+    recordedPitch: (id: string, recording: string, signal?: AbortSignal) => request<{ hop: number; f0: number[] }>(`${recordingPath(id, recording)}/pitch`, { signal }),
+    recordedSound: async (id: string, recording: string, kind: 'backing' | 'voice', range: { frame: number; frames: number }, signal?: AbortSignal) => (await responseFor(`${recordingPath(id, recording)}/sound?kind=${kind}&frame=${range.frame}&frames=${range.frames}`, { signal })).arrayBuffer(),
+    exportRecording: (id: string, recording: string, body: { output_dir: string; voice_db: number }) => request<{ job_id: string }>(`${recordingPath(id, recording)}/export`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
     deleteSong: (id: string) => request<{ deleted_path: string }>(`/songs/${encodeURIComponent(id)}`, { method: 'DELETE' }),

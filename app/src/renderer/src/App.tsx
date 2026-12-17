@@ -1,5 +1,6 @@
 import { Button } from '@thewrong/ui'
 import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent } from 'react'
+import { recordingDesk } from '@/features/practice/recording/recordingDesk'
 import { SettingsModal } from '@/features/prepare/SettingsModal'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { createLeaveGuards, type LeaveDecision, type LeaveGuard, type LeaveReason, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
@@ -204,19 +205,33 @@ export default function App() {
   useEventListener(window, 'dragover', preventFileNavigation)
   useEventListener(window, 'drop', preventFileNavigation)
   const editorUnsaved = useSyncExternalStore(leaveGuards.subscribe, leaveGuards.unsaved)
+  const recordingLeft = useSyncExternalStore(recordingDesk.subscribe, () => recordingDesk.anyUnsaved() !== null)
   const windowState = songId ? projectWindow : null
   const windowOpen = windowState !== null
   const windowPath = windowState?.path ?? null
   const windowTitle = windowState?.title ?? null
   const windowDirty = windowState?.dirty ?? false
-  const windowUnsaved = windowOpen && editorUnsaved
+  const windowUnsaved = (windowOpen && editorUnsaved) || recordingLeft
   useApplyEffect(() => {
-    void syncProjectWindow(windowOpen ? { path: windowPath, title: windowTitle, dirty: windowDirty, unsaved: windowUnsaved } : null).catch(logRejection('창 상태 맞추기'))
+    void syncProjectWindow(windowOpen || windowUnsaved ? { path: windowPath, title: windowTitle, dirty: windowDirty, unsaved: windowUnsaved } : null).catch(logRejection('창 상태 맞추기'))
   }, [windowOpen, windowPath, windowTitle, windowDirty, windowUnsaved])
   const openPath = opener.open
   function openProject(path: string, target?: Api): Promise<void> { setMessage(null); return openPath(path, target).finally(() => drainRef.current()) }
   function projectLeaveBlocked(): string | null {
     return project.current?.saving() ? '프로젝트를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.' : null
+  }
+  async function confirmRecordingLeave(reason: LeaveReason): Promise<boolean> {
+    const left = recordingDesk.anyUnsaved()
+    if (left === null || leaveGuards.unsaved()) return true
+    const close = reason === 'close'
+    const choice = await saveChoice.choose({
+      title: '녹음 버리기',
+      message: `내보내지 않은 녹음을 버리고 ${close ? '닫을까요?' : '이동할까요?'}`,
+      options: [{ value: 'discard', label: close ? '버리고 닫기' : '버리고 이동', primary: true }]
+    })
+    if (choice !== 'discard') return false
+    recordingDesk.discard(left)
+    return true
   }
   async function confirmProjectLeave(): Promise<LeaveDecision> {
     const handle = project.current
@@ -247,7 +262,7 @@ export default function App() {
     const previousSettings = settingsOpen
     setSettingsOpen(false)
     let decision: LeaveDecision
-    try { decision = await leaveGuards.confirm(confirmProjectLeave, reason, projectLeaveBlocked) }
+    try { decision = await leaveGuards.confirm(async (asked) => await confirmRecordingLeave(asked) ? confirmProjectLeave() : false, reason, projectLeaveBlocked) }
     catch (reason) { console.error('[project] 떠나기 확인 실패', reason); decision = { blocked: LEAVE_FAILED } }
     finally { leaveRequest.current = false; setLeaving(false) }
     if (decision !== true) {

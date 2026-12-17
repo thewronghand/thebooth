@@ -32,10 +32,11 @@ async function openEngine(api: Api, song: Song, options: PracticeOptions, signal
   }
 }
 
-export function usePractice(api: Api, song: Song) {
+export function usePractice(api: Api, song: Song, onEnd?: () => void) {
   return usePracticePlayer({
     id: song.id,
     source: api,
+    onEnd,
     initial: () => initialPractice(song, readPractice(song.id)),
     open: (options, signal) => openEngine(api, song, options, signal)
   })

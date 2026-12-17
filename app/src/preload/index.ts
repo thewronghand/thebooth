@@ -39,6 +39,9 @@ const api: TheboothApi = {
   showAlignmentLog: (path) => ipcRenderer.invoke('alignment-log:show', path),
   startPhoneSend: (path) => ipcRenderer.invoke('phone-send:start', path),
   stopPhoneSend: () => ipcRenderer.invoke('phone-send:stop'),
+  startRecording: () => ipcRenderer.invoke('recording:start'),
+  appendRecording: (id, part) => ipcRenderer.invoke('recording:append', id, part),
+  discardRecording: (id) => ipcRenderer.invoke('recording:discard', id),
   onPhoneSend(callback) {
     const listener = (_event: Electron.IpcRendererEvent, state: PhoneSendState) => callback(state)
     ipcRenderer.on('phone-send:state', listener)

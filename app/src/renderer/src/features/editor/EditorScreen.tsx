@@ -1,6 +1,6 @@
 import { Button, Checkbox, DecimalInput, Input, Modal, Progress, Select, Tabs, type SelectOption } from '@thewrong/ui'
 import { MousePointerClick, Upload } from 'lucide-react'
-import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { LockTip } from '@/components/LockTip'
 import { Spinner } from '@/components/Spinner'
@@ -30,6 +30,7 @@ import { SeekBar } from './SeekBar'
 import { ModeSwitch, type EditorMode } from '@/features/practice/ModeSwitch'
 import { practiceLock } from '@/features/practice/practiceLogic'
 import { PracticeScreen, type PracticePlayback } from '@/features/practice/PracticeScreen'
+import { recordingDesk } from '@/features/practice/recording/recordingDesk'
 import { PLAYBACK_KEYS_HINT, usePlaybackKeys, type PlaybackHandlers } from './playbackKeys'
 import type { LeaveDecision, LeaveGuardRegistration, LeaveReason, RegisterLeaveGuard } from './leaveGuards'
 import type { ProjectStatus } from './projectSave'
@@ -314,6 +315,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const waveStatus = waveLoad?.key === waveKey && waveLoad.api === api ? waveLoad.status : 'loading'
   const activeWaveform = waveStatus === 'ready' ? waveform : null
   const blocks = song.has_lyrics && song.status.alignment === 'ready' && timingStatus === 'ready' ? rows.map((row) => drafts[row.index] ?? row) : []
+  const lines = useMemo(() => song.has_lyrics && song.status.alignment === 'ready' ? rows.map((row) => drafts[row.index] ?? row).flatMap(({ chars, text }) => chars.length ? [{ start: chars[0].start, text }] : []) : [], [song.has_lyrics, song.status.alignment, rows, drafts])
   const resetIndices = new Set(Object.entries(drafts).filter(([, value]) => value === null).map(([index]) => Number(index)))
   const block = blocks.find((row) => row.index === selected)
   const range = block && characterRange(block)
@@ -324,7 +326,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const emptyState = !song.has_lyrics ? 'no-lyrics' : song.status.alignment !== 'ready' ? 'needs-alignment' : timingStatus === 'ready' ? 'empty' : timingStatus
   const duration = activeWaveform?.duration ?? sourceDuration
   const { clock: mixerClock, mixer } = useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block, onSaved })
-  const [mode, setMode] = useState<EditorMode>('edit')
+  const [mode, setMode] = useState<EditorMode>(() => recordingDesk.keptFor(song.id) ? 'practice' : 'edit')
   const practicePause = useRef<(() => void) | null>(null)
   const practiceLocked = practiceLock(song)
   if (mode === 'practice' && practiceLocked !== null) setMode('edit')
@@ -464,10 +466,11 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     const timing = dirtyCount > 0
     const lyrics = lyricsOpen && lyricsDirty
     const screenChanged = screenUnapplied()
-    if (!timing && !lyrics && !screenChanged) return true
+    const recording = recordingDesk.unsaved(song.id)
+    if (!timing && !lyrics && !screenChanged && !recording) return true
     request.current = true
     try {
-      const what = unsavedPhrase([timing && { text: `블록 ${dirtyCount}개의 타이밍`, batchim: true }, lyrics && { text: '가사', batchim: false }, screenChanged && { text: '화면 설정', batchim: true }])
+      const what = unsavedPhrase([timing && { text: `블록 ${dirtyCount}개의 타이밍`, batchim: true }, lyrics && { text: '가사', batchim: false }, screenChanged && { text: '화면 설정', batchim: true }, recording && { text: '녹음', batchim: true }])
       const close = reason === 'close'
       return await confirm({ title: '편집기 닫기', message: `저장하지 않은 ${what} 버리고 ${close ? '닫을까요?' : '이동할까요?'}`, action: close ? '버리고 닫기' : '버리고 이동' })
     } finally { request.current = false }
@@ -475,7 +478,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   async function back(): Promise<void> {
     if (!visible || request.current || saveRequest.current) return
     if (registerLeaveGuard) { onBack(); return }
-    if (await confirmLeave() === true) { mixer.pause(); onBack() }
+    if (await confirmLeave() === true) { mixer.pause(); recordingDesk.discard(song.id); onBack() }
   }
   async function openAction(action: 'make' | 'export'): Promise<void> {
     if (!visible || mixer.guideSaving || screenRequest.current || titleRequest.current || (busy && !(action === 'export' && song.job?.kind === 'export')) || request.current || saveRequest.current) return
@@ -623,7 +626,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       || (titleEditingNow.current && titleNow.current.trim() !== song.title)
       || (artistEditingNow.current && artistNow.current.trim() !== (song.artist ?? ''))
       || opacityDraftNow.current !== String(currentScreen.boxOpacity)
-    return Object.keys(draftsRef.current).length > 0 || (lyricsOpenNow.current && lyricsUnsaved(lyricsDraftNow.current, song.has_lyrics)) || typing || screenUnapplied()
+    return Object.keys(draftsRef.current).length > 0 || (lyricsOpenNow.current && lyricsUnsaved(lyricsDraftNow.current, song.has_lyrics)) || typing || screenUnapplied() || recordingDesk.unsaved(song.id)
   }
   const playback: PlaybackHandlers = {
     playable,
@@ -634,7 +637,14 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     moveSeek: (time) => { mixer.scrubTo(time); setReveal((value) => value + 1) },
     endSeek: (time) => { void mixer.endScrub(time); if (practicing) mixer.pause(); setReveal((value) => value + 1) }
   }
-  function changeMode(next: EditorMode): void { mixer.pause(); setRepeating(false); setMode(next) }
+  async function changeMode(next: EditorMode): Promise<void> {
+    practicePause.current?.()
+    if (next === 'edit' && recordingDesk.unsaved(song.id)) {
+      if (!await confirm({ title: '녹음 버리기', message: '내보내지 않은 녹음을 버리고 편집으로 갈까요?', action: '버리고 이동' })) return
+    }
+    recordingDesk.discard(song.id)
+    mixer.pause(); setRepeating(false); setMode(next)
+  }
   const modalOpen = lyricsOpen || keyOpen || makeOpen || exportOpen || helpOpen
   const latest = useLatestRef({
     modalOpen,
@@ -646,6 +656,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     historyKeydown,
     blocked: leaveBlocked,
     ask: confirmLeave,
+    discardRecording: () => recordingDesk.discard(song.id),
     pause: () => { mixer.pause(); practicePause.current?.() },
     flush: flushForProjectSave,
     settle: settleForChain,
@@ -653,11 +664,12 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     busy: () => saveRequest.current || request.current || pendingWrites.current.size > 0 || invalidInputs.current.size > 0 || ((titleEditing || artistEditing) && titleError !== null)
   })
   useAbortableEffect((signal) => {
-    const registered = registerLeaveGuard?.({ blocked: () => latest.current.blocked(), ask: (reason) => latest.current.ask(reason), onLeave: () => latest.current.pause(), settle: () => latest.current.settle(), beforeSave: () => latest.current.flush(), unsaved: () => latest.current.unsaved(), busy: () => latest.current.busy() }) ?? null
+    const registered = registerLeaveGuard?.({ blocked: () => latest.current.blocked(), ask: (reason) => latest.current.ask(reason), onLeave: () => { latest.current.pause(); latest.current.discardRecording() }, settle: () => latest.current.settle(), beforeSave: () => latest.current.flush(), unsaved: () => latest.current.unsaved(), busy: () => latest.current.busy() }) ?? null
     registration.current = registered
     signal.addEventListener('abort', () => { registered?.(); registration.current = null })
   }, [registerLeaveGuard, latest])
   useApplyEffect(notifyUnsaved, [notifyUnsaved, song.has_lyrics])
+  useAbortableEffect((signal) => { signal.addEventListener('abort', recordingDesk.subscribe(notifyUnsaved)) }, [notifyUnsaved])
   useAbortableEffect((signal) => {
     const unregister = registerTasteBridge?.({
       get position() { return latest.current.position },
@@ -742,8 +754,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <Tabs aria-label="인스펙터" className={INSPECTOR_TABS_CLASS_NAME} value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: <div className="relative min-h-full">{screenPanel}{applying && <ScreenApplying />}</div> }]} />
   </aside>
   const monitor = (shown: PracticePlayback, fill = false) => <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} {...shown} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} fill={fill} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />
-  const modeSwitch = <ModeSwitch mode={practicing ? 'practice' : 'edit'} lock={practiceLocked} onChange={changeMode} />
-  return <>{dialog}{visible && practicing && <PracticeScreen api={api} song={song} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRoot} pauseRef={practicePause} onBack={() => void back()} renderMonitor={(shown) => monitor(shown, true)} />}<div ref={editorRoot} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
+  const modeSwitch = <ModeSwitch mode={practicing ? 'practice' : 'edit'} lock={practiceLocked} onChange={(next) => void changeMode(next)} />
+  return <>{dialog}{visible && practicing && <PracticeScreen api={api} song={song} lines={lines} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRoot} pauseRef={practicePause} onBack={() => void back()} renderMonitor={(shown) => monitor(shown, true)} />}<div ref={editorRoot} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
     <header ref={headerRef} className="shrink-0 border-b border-slate-200 bg-white px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
       <IconAction label="시작 화면" icon="back" disabled={pending || Boolean(sourceEntry?.pending)} onClick={() => void back()} /><HeaderText aria-label="곡 제목" value={song.title} className="max-w-48 font-bold" containerProps={{ className: 'w-48' }} editing={titleEditing} onEditingChange={editTitle} onDraftChange={(draft) => { setTitle(draft); setTitleError(null) }} onCommit={(value) => trackWrite(saveTitle(value))} />

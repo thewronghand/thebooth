@@ -33,6 +33,7 @@ describe('.booth 파일 이름', () => {
 describe('창 제목', () => {
   it('파일 이름과 저장 안 됨 표시를 쓴다', () => {
     expect(windowTitle(null)).toBe('thebooth')
+    expect(windowTitle({ path: null, title: null, dirty: false, unsaved: true })).toBe('thebooth')
     expect(windowTitle({ path: '/x/노래 - 가수.booth', title: '무시', dirty: false })).toBe('노래 - 가수.booth - thebooth')
     expect(windowTitle({ path: null, title: '새 곡', dirty: true })).toBe('새 곡 • - thebooth')
     expect(windowTitle({ path: null, title: ' ', dirty: false })).toBe('제목 없음 - thebooth')

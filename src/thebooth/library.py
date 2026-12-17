@@ -460,12 +460,11 @@ def available_paths(folder: Path, title: str, variant: Variant) -> dict[str, Pat
         number += 1
 
 
-def _practice_path(folder: Path, title: str) -> Path:
-    """폰용 연습 파일은 키마다 만들지 않으므로 이름에 키를 붙이지 않는다."""
+def _numbered_path(folder: Path, name: str, suffix: str) -> Path:
+    """이미 있는 파일을 덮어쓰지 않게 번호를 붙인 경로."""
     number = 1
     while True:
-        suffix = "" if number == 1 else f" ({number})"
-        path = folder / f"{safe_title(title)}{suffix}{practice_file.SUFFIX}"
+        path = folder / f"{name}{'' if number == 1 else f' ({number})'}{suffix}"
         if not (path.exists() or path.is_symlink()):
             return path
         number += 1
@@ -2832,7 +2831,9 @@ class Library:
             bundle = tmp / f"practice{practice_file.SUFFIX}"
             practice_file.write(bundle, content, tracks["mr"], tracks["vocals"], reporter)
             reporter.check_cancelled()
-            target = _practice_path(options.output_dir, options.file_name or song.title)
+            # 폰용 연습 파일은 키마다 만들지 않으므로 이름에 키를 붙이지 않는다.
+            name = safe_title(options.file_name or song.title)
+            target = _numbered_path(options.output_dir, name, practice_file.SUFFIX)
             _publish(bundle, target, reporter)
         return target
 
