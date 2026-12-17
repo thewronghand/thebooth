@@ -23,9 +23,9 @@ it('화면에서 부를 수 있는 네이티브 HTTP를 끄고, CSP는 앱에 �
   expect(policy).not.toMatch(/https?:|wss?:|\*/)
 })
 
-it('QR 받기에 필요한 권한만 쓰고 암호화하지 않은 연결을 앱 전체에 허용하지 않는다', () => {
+it('QR 받기와 녹음에 필요한 권한만 쓰고 암호화하지 않은 연결을 앱 전체에 허용하지 않는다', () => {
   const manifest = android('AndroidManifest.xml')
-  expect([...manifest.matchAll(/uses-permission android:name="android\.permission\.(\w+)"/g)].map(([, name]) => name)).toEqual(['INTERNET', 'ACCESS_NETWORK_STATE', 'CAMERA'])
+  expect([...manifest.matchAll(/uses-permission android:name="android\.permission\.(\w+)"/g)].map(([, name]) => name)).toEqual(['INTERNET', 'ACCESS_NETWORK_STATE', 'CAMERA', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS'])
   expect(manifest).not.toMatch(/usesCleartextTraffic|networkSecurityConfig/)
 })
 

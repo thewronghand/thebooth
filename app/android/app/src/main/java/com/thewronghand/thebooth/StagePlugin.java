@@ -33,6 +33,7 @@ public class StagePlugin extends Plugin {
         .build();
     private static final List<Integer> OUTPUT_ORDER = List.of(
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
         26, // TYPE_BLE_HEADSET (API 31)
         27, // TYPE_BLE_SPEAKER (API 31)
         AudioDeviceInfo.TYPE_USB_HEADSET,
@@ -40,6 +41,9 @@ public class StagePlugin extends Plugin {
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
         AudioDeviceInfo.TYPE_WIRED_HEADSET
     );
+
+    // 통화 음질로 바뀌었다고 알린 뒤에도 음악이 나가는 길은 조금 늦게 따라온다.
+    private static final long ROUTE_SETTLE_MS = 2000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private AudioManager audio;
@@ -64,10 +68,20 @@ public class StagePlugin extends Plugin {
         }
     };
 
+    private final Runnable tellOutput = () -> notifyListeners("output", currentOutput());
+    private AudioManager.OnCommunicationDeviceChangedListener callRoute;
+
     @Override
     public void load() {
         audio = getContext().getSystemService(AudioManager.class);
         audio.registerAudioDeviceCallback(devices, main);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            callRoute = (device) -> {
+                tellOutput.run();
+                main.postDelayed(tellOutput, ROUTE_SETTLE_MS);
+            };
+            audio.addOnCommunicationDeviceChangedListener(main::post, callRoute);
+        }
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(MUSIC)
             .setOnAudioFocusChangeListener(this::focusChanged, main)
@@ -84,6 +98,8 @@ public class StagePlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         audio.unregisterAudioDeviceCallback(devices);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.removeOnCommunicationDeviceChangedListener(callRoute);
+        main.removeCallbacks(tellOutput);
         release();
     }
 
@@ -102,6 +118,17 @@ public class StagePlugin extends Plugin {
             release();
             getActivity().setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            call.resolve();
+        });
+    }
+
+    /** 부르는 화면 밖에서 계산하거나 다시 듣는 동안만 화면을 켜 둔다. */
+    @PluginMethod
+    public void keepAwake(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on"));
+        getBridge().executeOnMainThread(() -> {
+            if (on) getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             call.resolve();
         });
     }
@@ -148,7 +175,10 @@ public class StagePlugin extends Plugin {
     private JSObject currentOutput() {
         AudioDeviceInfo device = routed();
         boolean external = device != null && OUTPUT_ORDER.contains(device.getType());
-        return new JSObject().put("name", external ? device.getProductName().toString() : "");
+        String name = external ? device.getProductName().toString() : "";
+        // 같은 이어폰이라도 통화 음질일 때는 소리가 늦는 정도가 달라 따로 기억한다.
+        boolean call = external && device.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO;
+        return new JSObject().put("name", call ? name + " (통화 음질)" : name);
     }
 
     private AudioDeviceInfo routed() {

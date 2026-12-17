@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(SongsPlugin.class);
         registerPlugin(StagePlugin.class);
+        registerPlugin(RecordingsPlugin.class);
         // 되살아난 화면은 처음 시작한 인텐트를 다시 받는다. 그때 연 파일을 또 등록하면 지운 곡이 돌아온다.
         if (savedInstanceState != null) setIntent(new Intent(this, MainActivity.class));
         super.onCreate(savedInstanceState);
