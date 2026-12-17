@@ -39,9 +39,11 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel, comp
     {onAlignmentHelp && <AlignmentHelpButton failure={alignmentFailure} onOpen={onAlignmentHelp} />}
     <IconAction label="닫기" icon="close" dense onClick={() => setWatched(null)} />
   </div>
+  const stage = snapshot?.stage ? stages[snapshot.stage] ?? snapshot.stage : '진행 중'
+  const compactStage = snapshot?.kind === 'proxy' && snapshot.stage === 'proxy' ? '만드는 중' : stage !== label ? stage : snapshot?.progress === null ? '진행 중' : null
   if (compact) return <div className="flex flex-wrap items-center gap-2 text-xs" aria-label={`${label} 진행 상황`}>
     {active && <Spinner />}
-    <span>{label} {!snapshot ? '상태 확인 실패' : snapshot.status === 'queued' ? '대기 중' : snapshot.status === 'running' ? `${snapshot.kind === 'proxy' && snapshot.stage === 'proxy' ? '만드는 중' : snapshot.stage ? stages[snapshot.stage] ?? snapshot.stage : '진행 중'}${snapshot.progress === null ? '' : ` ${Math.round(snapshot.progress * 100)}%`}` : snapshot.status === 'done' ? '완료' : snapshot.status === 'failed' ? '실패' : '취소됨'}</span>
+    <span>{label} {!snapshot ? '상태 확인 실패' : snapshot.status === 'queued' ? '대기 중' : snapshot.status === 'running' ? [compactStage, snapshot.progress === null ? null : `${Math.round(snapshot.progress * 100)}%`].filter(Boolean).join(' ') : snapshot.status === 'done' ? '완료' : snapshot.status === 'failed' ? '실패' : '취소됨'}</span>
     {snapshot?.status === 'running' && <span className="w-24"><ProgressBar value={snapshot.progress} label={`${label} 진행률`} /></span>}
     {(state.error || snapshot?.error) && <span role="alert" className="text-rose-700">{state.error ?? snapshot?.error}</span>}
     {warning && <span role="status" className="text-amber-700">{warning}</span>}
