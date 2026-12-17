@@ -18,8 +18,6 @@ public class MainActivity extends BridgeActivity {
         if (savedInstanceState != null) setIntent(new Intent(this, MainActivity.class));
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
-        // 인터넷 권한은 QR로 받을 때 네이티브에서만 쓴다. 화면(웹뷰)은 앱에 든 파일만 읽는다.
-        getBridge().getWebView().getSettings().setBlockNetworkLoads(true);
         // 영상 첫 화면이 나오기 전에 웹뷰가 기본으로 그리는 커다란 재생 그림을 없앤다.
         getBridge().getWebView().setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
             @Override

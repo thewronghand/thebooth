@@ -55,6 +55,8 @@ public class SongsPlugin extends Plugin {
 
     @Override
     public void load() {
+        // 플러그인은 첫 문서가 열리기 전에 준비된다.
+        OfflineWebView.seal(getBridge().getWebView());
         store = new SongStore(new File(getContext().getFilesDir(), "songs"), new File(getContext().getCacheDir(), "incoming"), MAX_FILE_BYTES);
         worker.execute(this::clean);
     }
