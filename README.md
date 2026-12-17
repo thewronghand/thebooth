@@ -321,12 +321,15 @@ Windows 실기에서 설치, 실행 환경 구성(`cpu`·`cu132`), CUDA 인식, 
 ### 안드로이드 앱
 
 폰용 연습 파일(`.boothplay`)을 등록해 부르는 앱이다(Capacitor, 안드로이드 8.0 이상).
+마이크를 켜고 부르면 PC 연습 모드처럼 최종 점수와 줄별 결과를 내고, 반주에 맞춰 다시 들려준다.
+마이크를 끄면 점수 없이 부르기만 한다.
+
 Android Studio와 SDK Platform 36이 있는 컴퓨터에서 만든다.
 
 ```sh
 cd app
 pnpm dist:android        # app/dist/phone/thebooth-<버전>-android.apk
-pnpm test:android        # 곡 보관 코드(Java) 시험. 폰이나 에뮬레이터가 없어도 된다
+pnpm test:android        # 곡·녹음 보관 코드(Java) 시험. 폰이나 에뮬레이터가 없어도 된다
 ```
 
 글꼴은 `src/thebooth/phone_fonts.json`에 적힌 곳에서 받아 sha256을 확인한 뒤 앱에 넣는다.
@@ -338,6 +341,13 @@ pnpm test:android        # 곡 보관 코드(Java) 시험. 폰이나 에뮬레�
 (`TicketDownload.java`)가 QR에 적힌 사설 IPv4 주소에서만 받는다. QR은 `thebooth://send/…` 링크라 폰
 기본 카메라로 찍어도 앱이 열리고, 이렇게 밖에서 연 링크는 받기 전에 한 번 묻는다. 화면(웹뷰)은 앱에 든 파일만 읽고
 밖으로 나가는 요청이 막혀 있다(`OfflineWebView.java`, `capacitor.config.json`, `phone/index.html`의 CSP).
+
+마이크 권한은 녹음할 때만 쓴다. 채점은 모두 폰 안에서 하고, 음높이는 모델 없이 읽는다(`phone/recording/scoring`).
+기본은 폰 마이크다. 블루투스 이어폰 마이크를 고르면 이어폰 소리가 통화 음질로 떨어진다. 녹음은 앱 캐시에만
+두고 버리거나 새로 부르거나 앱을 다시 열면 지우며, 내보내기를 눌렀을 때만 폰의 `음악/thebooth`에 MP3로 저장한다
+(안드로이드 10 이상). 채점 결과가 PC와 맞는지는 `app/tests/phoneScore.test.ts`가 같은 합성음으로 지킨다.
+기준값을 바꿀 때는 `uv run python -m tests.phone_score_scenes`를, `echo.c`를 고치면 안드로이드 NDK가 있는
+컴퓨터에서 `node app/scripts/build-echo.mjs`를 다시 돌린다.
 
 버전을 올리지 않고 APK를 다시 나눠 줄 때는 `app/android/app/build.gradle`의 `phoneBuild`를 올린다.
 

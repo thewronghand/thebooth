@@ -1,11 +1,9 @@
-import createStretch from 'signalsmith-stretch'
-import stretchModuleUrl from 'signalsmith-stretch?url'
+import './stretch'
 import { PracticeEngine, type PracticeOptions, type PracticeTrack } from '@/features/practice/engine/practiceEngine'
+import { RECORDED_RATE } from '@/features/practice/recording/songRecorder'
 import { decodedStart, type PracticeAudio, type PracticeFile, type PracticeSound } from '@/features/practice/file/practiceFile'
 
 const BUFFER_SECONDS = 0.1
-// 외부 제약: 앱 CSP(script-src 'self')가 signalsmith-stretch가 기본으로 만드는 blob: 워클릿 주소를 막는다.
-createStretch.moduleUrl = stretchModuleUrl
 
 export function trimmed(decoded: AudioBuffer, audio: Pick<PracticeAudio, 'sampleRate' | 'frames' | 'priming'>): AudioBuffer {
   const start = decodedStart(decoded, audio)
@@ -16,12 +14,16 @@ export function trimmed(decoded: AudioBuffer, audio: Pick<PracticeAudio, 'sample
   return cut
 }
 
-async function decode(context: AudioContext, audio: PracticeAudio, { data, gain }: PracticeSound): Promise<PracticeTrack> {
+async function decode(context: BaseAudioContext, audio: PracticeAudio, { data, gain }: PracticeSound): Promise<PracticeTrack> {
   return { buffer: trimmed(await context.decodeAudioData(data.slice().buffer), audio), gain }
 }
 
+export async function decodeOffline(audio: PracticeAudio, sound: PracticeSound): Promise<PracticeTrack> {
+  return decode(new OfflineAudioContext(2, 1, RECORDED_RATE), audio, sound)
+}
+
 export async function openPracticeSound({ audio, notes, guideDb }: PracticeFile, options: PracticeOptions, signal: AbortSignal): Promise<PracticeEngine> {
-  const context = new AudioContext({ latencyHint: BUFFER_SECONDS })
+  const context = new AudioContext({ latencyHint: BUFFER_SECONDS, sampleRate: RECORDED_RATE })
   try {
     const [mr, vocals] = await Promise.all([decode(context, audio, audio.mr), decode(context, audio, audio.vocals)])
     signal.throwIfAborted()

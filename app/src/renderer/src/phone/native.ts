@@ -26,12 +26,23 @@ interface StagePlugin {
   claimSound(): Promise<{ granted: boolean }>
   getOutput(): Promise<SoundOutput>
   goHome(): Promise<void>
+  keepAwake(request: { on: boolean }): Promise<void>
   addListener(event: 'interrupted' | 'back', listener: () => void): Promise<PluginListenerHandle>
   addListener(event: 'output', listener: (output: SoundOutput) => void): Promise<PluginListenerHandle>
 }
 
+interface RecordingsPlugin {
+  askMicrophone(): Promise<{ granted: boolean }>
+  start(): Promise<{ id: string }>
+  append(request: { id: string; name: string; data: string }): Promise<{ path: string }>
+  publish(request: { id: string; name: string; title: string }): Promise<{ uri?: string; saved?: string; problem?: 'old' }>
+  share(request: { uri: string; name: string }): Promise<void>
+  discard(request: { id: string }): Promise<void>
+}
+
 export const songs = registerPlugin<SongsPlugin>('Songs')
 export const stage = registerPlugin<StagePlugin>('Stage')
+export const recordings = registerPlugin<RecordingsPlugin>('Recordings')
 
 export function stopWith(signal: AbortSignal, listening: Promise<PluginListenerHandle>): void {
   signal.addEventListener('abort', () => { void listening.then((handle) => handle.remove()) })
