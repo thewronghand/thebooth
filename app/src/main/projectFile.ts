@@ -28,7 +28,7 @@ export function boothPathsFromArgv(argv: readonly string[], cwd: string): string
 }
 
 export function windowTitle(state: ProjectWindowState | null): string {
-  if (!state) return 'thebooth'
+  if (!state || (state.path === null && state.title === null)) return 'thebooth'
   const name = state.path ? basename(state.path) : (state.title?.trim() || UNTITLED_NAME)
   return `${name}${state.dirty ? ' •' : ''} - thebooth`
 }
