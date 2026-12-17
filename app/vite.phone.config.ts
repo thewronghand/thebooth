@@ -6,7 +6,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   root: resolve('src/renderer/phone'),
   publicDir: resolve('build/phone'),
-  resolve: { alias: { '@': resolve('src/renderer/src') } },
+  resolve: { alias: { '@': resolve('src/renderer/src'), '@shared': resolve('src/shared') } },
   plugins: [react(), tailwindcss()],
   build: { outDir: resolve('dist/phone/web'), emptyOutDir: true }
 })

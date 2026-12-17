@@ -38,6 +38,7 @@ export function useSongLibrary(onOpening: () => void) {
 
   return {
     list, progress, failures, error,
+    receive,
     clearFailures: () => setFailures([]),
     pick: () => {
       setError(null)
