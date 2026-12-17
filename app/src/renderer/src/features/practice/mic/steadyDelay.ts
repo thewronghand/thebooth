@@ -7,4 +7,8 @@ export class SteadyDelay {
     if (this.held === null || Math.abs(measured - this.held) > DRIFT_SECONDS) this.held = measured
     return this.held
   }
+  renew(measured: number): number {
+    this.held = measured
+    return measured
+  }
 }

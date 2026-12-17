@@ -112,7 +112,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
       if (!mic || signal.aborted) return null
       const seconds = await mic.measureRoundTrip(signal)
       if (seconds === null) return { failure: TONE_NOT_HEARD }
-      remember({ ...memory, latency: { ...memory.latency, [mic.deviceId]: seconds - current.context.outputLatency } })
+      remember({ ...memory, latency: { ...memory.latency, [mic.deviceId]: seconds - steady.renew(current.context.outputLatency) } })
       return { seconds }
     } catch (reason) {
       return signal.aborted ? null : { failure: micFailure(reason) }

@@ -3,7 +3,7 @@ import { HookHarness } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 import type { PracticeEngine } from '@/features/practice/engine/practiceEngine'
-import { MIC_LOST } from '@/features/practice/mic/micInput'
+import { MIC_LOST, MicInput } from '@/features/practice/mic/micInput'
 import { useScoring } from '@/features/practice/useScoring'
 
 class FakeTrack extends EventTarget {
@@ -12,11 +12,14 @@ class FakeTrack extends EventTarget {
   getSettings() { return { deviceId: 'usb', latency: 0.01 } }
 }
 const commands: unknown[] = []
-class FakeNode { gain = {}; port = { postMessage: (command: unknown) => { commands.push(command) } }; connect = (next: unknown) => next; disconnect = () => {}; start = () => {}; stop = () => {} }
+interface FakePort { postMessage: (command: unknown) => void; onmessage?: (event: { data: unknown }) => void }
+const ports: FakePort[] = []
+class FakeNode { gain = {}; port: FakePort = { postMessage: (command) => { commands.push(command) } }; constructor() { ports.push(this.port) } connect = (next: unknown) => next; disconnect = () => {}; start = () => {}; stop = () => {} }
 let pending: (() => FakeTrack)[]
 let harness: HookHarness
 let scoring: ReturnType<typeof useScoring>
 const pause = vi.fn()
+const heard = vi.fn()
 const engine = { current: { duration: 10, notes: [[0, 1, 60]], heardAt: () => null, output: new FakeNode(), context: { currentTime: 0, outputLatency: 0, sampleRate: 44100, destination: {}, audioWorklet: { addModule: async () => {} }, resume: async () => {} } } as unknown as PracticeEngine }
 
 async function settle() { for (let turn = 0; turn < 5; turn += 1) { await new Promise((resolve) => { setTimeout(resolve, 0) }); await harness.flush() } }
@@ -29,7 +32,7 @@ beforeEach(async () => {
   } })
   for (const name of ['MediaStreamAudioSourceNode', 'AudioWorkletNode', 'AudioBufferSourceNode', 'GainNode']) vi.stubGlobal(name, FakeNode)
   vi.stubGlobal('AudioBuffer', class { copyToChannel() {} })
-  harness = new HookHarness(() => { scoring = useScoring(engine, pause); return null })
+  harness = new HookHarness(() => { scoring = useScoring(engine, pause, heard); return null })
   await settle()
 })
 afterEach(() => { harness.unmount(); vi.unstubAllGlobals() })
@@ -73,4 +76,19 @@ it('마이크를 켜지 못한 뒤 다른 마이크를 고르면 오류가 사�
   expect(scoring.error).not.toBeNull()
   scoring.choose('usb'); await settle()
   expect(scoring.error).toBeNull()
+})
+
+it('시간차를 맞추면 그때 뺀 장치 지연으로 다시 고정해, 잰 시간차를 그대로 쓴다', async () => {
+  const context = engine.current!.context as unknown as { outputLatency: number }
+  const delays = async (measured: number) => {
+    context.outputLatency = measured
+    for (const port of ports) port.onmessage?.({ data: { kind: 'sound', sound: { at: 0, pcm: new Int16Array(3) } } })
+    return heard.mock.calls.at(-1)![1] as number
+  }
+  scoring.toggle(); await settle(); pending[0](); await settle()
+  expect(await delays(0.1)).toBeCloseTo(0.11, 9); expect(await delays(0.115)).toBeCloseTo(0.11, 9)
+  const measure = vi.spyOn(MicInput.prototype, 'measureRoundTrip').mockResolvedValue(0.25)
+  expect(await scoring.calibrate(new AbortController().signal)).toEqual({ seconds: 0.25 }); measure.mockRestore()
+  expect(await delays(0.11)).toBeCloseTo(0.25, 9)
+  context.outputLatency = 0
 })
