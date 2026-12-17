@@ -4,6 +4,7 @@ import type { PracticeEngine } from './engine/practiceEngine'
 import { MIC_LOST, micFailure, MicInput } from './mic/micInput'
 import { readMic, writeMic, type MicMemory } from './mic/micMemory'
 import { timeout } from '@/lib/scheduler'
+import { SteadyDelay } from './mic/steadyDelay'
 import { SOUND_SECONDS, type RecordedSound } from './mic/messages'
 import type { PitchFrame } from './scoring/pitch'
 import { SongScore } from './scoring/score'
@@ -30,10 +31,11 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
   const opening = useRef<AbortController | null>(null)
   const session = useRef<ScoreSession | null>(null)
   const latency = useRef(memory.latency)
+  const [steady] = useState(() => new SteadyDelay())
 
   function delayNow(): number {
     const mic = input.current
-    return mic && engine.current ? engine.current.context.outputLatency + (latency.current[mic.deviceId] ?? mic.latency) : 0
+    return mic && engine.current ? steady.at(engine.current.context.outputLatency) + (latency.current[mic.deviceId] ?? mic.latency) : 0
   }
   function hear({ time, midi }: PitchFrame): void {
     const current = engine.current
