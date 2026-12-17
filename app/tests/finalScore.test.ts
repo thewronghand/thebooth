@@ -65,7 +65,7 @@ describe('최종 점수', () => {
     const result = scored(judge([take(0, 40, 0)], (position) => position < 20 ? 0 : position < 21 ? 4 : null, { lines }))
     expect(result.sections.map(({ leaning }) => leaning)).toEqual([null, null])
   })
-  it('입을 다문 줄은 0점이 아니라 안 부름으로 두고, 부른 만큼에서 뺀다', () => {
+  it('입을 다문 줄은 0점이 아니라 안 부름으로 두고, 부른 비율에서 뺀다', () => {
     const lines = [0, 10, 20, 30].map((start) => ({ start, text: `${start}초 줄` }))
     const result = scored(judge([take(0, 20, 0), take(20, 20, 20, 2)], (position) => position >= 10 && position < 20 ? null : 0, { lines }))
     expect(result.sections.map(({ score, leaning }) => [score?.value ?? null, leaning])).toEqual([[100, null], [null, null], [100, null], [100, null]])

@@ -122,7 +122,7 @@ function Score({ final, cut, at, onPlay }: { final: FinalScore; cut: boolean; at
     {cut && <CutNotice />}
   </div>
   const { score, share, sections, vocalsSkipped } = final
-  const facts = [['음정', percent(score.pitch)], ['박자', percent(score.rhythm)], ['부른 만큼', percent(share)]]
+  const facts = [['음정', percent(score.pitch)], ['박자', percent(score.rhythm)], ['부른 비율', percent(share)]]
   return <div className="flex min-h-0 flex-1 gap-6 p-4">
     <div className="flex w-48 shrink-0 flex-col items-center justify-center gap-5">
       <div className="text-center"><p className="text-sm text-brand-200">최종 점수</p><output aria-label="최종 점수" className="text-7xl font-bold tabular-nums">{score.value}</output></div>
