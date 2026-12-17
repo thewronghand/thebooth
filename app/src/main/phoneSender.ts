@@ -51,7 +51,9 @@ class PhoneSendSession {
   private size = 0
   private ticket = ''
   private transfer: ServerResponse | undefined
+  private delivered = false
   private timer: NodeJS.Timeout | undefined
+  private confirmation: NodeJS.Timeout | undefined
   private expired = false
   private closed = false
 
@@ -70,6 +72,7 @@ class PhoneSendSession {
     if (this.closed) return
     this.closed = true
     clearTimeout(this.timer)
+    clearTimeout(this.confirmation)
     this.transfer?.destroy()
     for (const server of this.servers) { server.close(); server.closeAllConnections() }
     void this.file?.close().catch(() => {})
@@ -114,7 +117,7 @@ class PhoneSendSession {
     for (let position = 0; position < this.size;) {
       const chunk = Buffer.allocUnsafe(Math.min(CHUNK_BYTES, this.size - position))
       const { bytesRead } = await file.read(chunk, 0, chunk.length, position)
-      if (!bytesRead) return
+      if (!bytesRead) throw new SendFailure('file')
       position += bytesRead
       yield chunk.subarray(0, bytesRead)
     }
@@ -122,18 +125,19 @@ class PhoneSendSession {
 
   private answer(request: IncomingMessage, response: ServerResponse): void {
     const asked = Buffer.from(request.url ?? '')
-    const allowed = request.method === 'GET' && asked.length === this.path.length && timingSafeEqual(asked, this.path)
-    if (!allowed || !this.file || this.expired || this.closed) {
-      response.writeHead(404, { Connection: 'close' }).end()
-      return
-    }
-    this.send(this.file, response)
+    const known = asked.length === this.path.length && timingSafeEqual(asked, this.path) && !this.closed
+    if (known && request.method === 'GET' && this.file && !this.expired) this.send(this.file, response)
+    else if (known && request.method === 'POST' && this.delivered) response.writeHead(204, { Connection: 'close' }).end(() => this.finish({ status: 'done' }))
+    else response.writeHead(404, { Connection: 'close' }).end()
   }
 
   private send(file: FileHandle, response: ServerResponse): void {
     const previous = this.transfer
     this.transfer = response
     previous?.destroy()
+    this.delivered = false
+    clearTimeout(this.confirmation)
+    this.confirmation = undefined
     let sent = 0
     let reported = 0
     const source = Readable.from(this.read(file), { objectMode: false, highWaterMark: CHUNK_BYTES })
@@ -144,15 +148,14 @@ class PhoneSendSession {
       reported = now
       this.report({ status: 'sending', sent, total: this.size })
     })
-    source.on('error', () => response.destroy())
+    source.on('error', () => { if (this.transfer === response) this.finish({ status: 'failed', problem: 'file' }) })
     response.setTimeout(this.options.idleMs ?? IDLE_MS, () => response.destroy())
     response.on('close', () => {
       source.destroy()
       if (this.transfer !== response) return
       this.transfer = undefined
-      if (response.writableFinished && sent === this.size) this.finish({ status: 'done' })
-      else if (this.expired) this.finish({ status: 'failed', problem: 'expired' })
-      else this.report({ status: 'waiting', ticket: this.ticket, interrupted: true })
+      if (response.writableFinished) this.awaitConfirmation()
+      else this.interrupt()
     })
     response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': this.size, 'Cache-Control': 'no-store', Connection: 'close' })
     source.pipe(response)
@@ -160,8 +163,18 @@ class PhoneSendSession {
 
   private expire(): void {
     this.expired = true
-    for (const server of this.servers) server.close()
-    if (!this.transfer) this.finish({ status: 'failed', problem: 'expired' })
+    if (!this.transfer && !this.confirmation) this.finish({ status: 'failed', problem: 'expired' })
+  }
+
+  private awaitConfirmation(): void {
+    this.delivered = true
+    this.report({ status: 'sending', sent: this.size, total: this.size })
+    this.confirmation = setTimeout(() => { this.confirmation = undefined; this.interrupt() }, this.options.idleMs ?? IDLE_MS)
+  }
+
+  private interrupt(): void {
+    if (this.expired) this.finish({ status: 'failed', problem: 'expired' })
+    else this.report({ status: 'waiting', ticket: this.ticket, interrupted: true })
   }
 
   private finish(state: PhoneSendState): void {

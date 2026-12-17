@@ -51,7 +51,7 @@ const listening = (port: number) => new Promise<boolean>((resolve) => {
 })
 
 describe('폰으로 보내는 서버', () => {
-  it('QR에 적은 주소로 그 파일 하나를 보내고, 다 보내면 닫는다', async () => {
+  it('QR에 적은 주소로 그 파일 하나를 보내고, 폰이 다 받았다고 알리면 닫는다', async () => {
     const { port, token, size, sha256, states, last } = await ready()
     expect(Buffer.from(token, 'base64url').length * 8).toBeGreaterThanOrEqual(128)
     const response = await ask(port, `/${token}`)
@@ -60,6 +60,8 @@ describe('폰으로 보내는 서버', () => {
     expect(received.equals(song)).toBe(true)
     expect(size).toBe(song.length)
     expect(createHash('sha256').update(received).digest('base64url')).toBe(sha256)
+    await vi.waitFor(() => expect(last()).toEqual({ status: 'sending', sent: size, total: size }))
+    expect((await ask(port, `/${token}`, 'POST')).statusCode).toBe(204)
     await vi.waitFor(() => expect(last()).toEqual({ status: 'done' }))
     expect(states.some((state) => state.status === 'sending' && state.total === song.length)).toBe(true)
     await vi.waitFor(async () => expect(await listening(port)).toBe(false))
@@ -86,8 +88,43 @@ describe('폰으로 보내는 서버', () => {
     const first = await ask(port, `/${token}`)
     first.once('data', () => first.destroy())
     await vi.waitFor(() => expect(last()).toMatchObject({ status: 'waiting', interrupted: true }))
+    expect((await ask(port, `/${token}`, 'POST')).statusCode).toBe(404)
     expect((await body(await ask(port, `/${token}`))).equals(song)).toBe(true)
+    await ask(port, `/${token}`, 'POST')
     await vi.waitFor(() => expect(last()).toEqual({ status: 'done' }))
+  })
+
+  it('작은 파일을 다 넘겼어도 폰이 알리지 않으면 완료로 보지 않고 QR을 남긴다', async () => {
+    const small = join(folder, '작은 곡.boothplay'); await writeFile(small, song.subarray(0, 64 * 1024))
+    const { sender, states, last } = create({ idleMs: 200 })
+    await sender.start(small)
+    const first = last()
+    if (first?.status !== 'waiting') throw new Error('기다리는 상태가 아님')
+    const [, , , , token, host] = first.ticket.split('/')
+    const port = Number(host.split(':')[1])
+    const unread = await ask(port, `/${token}`)
+    unread.on('error', () => {})
+    await vi.waitFor(() => expect(last()).toEqual({ ...first, interrupted: true }), 5000)
+    unread.destroy()
+    expect(states).not.toContainEqual({ status: 'done' })
+    expect((await body(await ask(port, `/${token}`))).length).toBe(64 * 1024)
+    await ask(port, `/${token}`, 'POST')
+    await vi.waitFor(() => expect(last()).toEqual({ status: 'done' }))
+  })
+
+  it('QR을 띄운 뒤 파일이 줄면 되풀이하지 않고 파일 문제로 끝낸다', async () => {
+    const shrinking = join(folder, '줄어든 곡.boothplay'); await writeFile(shrinking, song)
+    const { sender, states, last } = create()
+    await sender.start(shrinking)
+    const state = last()
+    if (state?.status !== 'waiting') throw new Error('기다리는 상태가 아님')
+    const [, , , , token, host] = state.ticket.split('/')
+    const port = Number(host.split(':')[1])
+    await truncate(shrinking, 1024 * 1024)
+    await ask(port, `/${token}`).then(body).catch(() => {})
+    await vi.waitFor(() => expect(last()).toEqual({ status: 'failed', problem: 'file' }))
+    expect(states.filter((item) => item.status === 'waiting')).toHaveLength(1)
+    await vi.waitFor(async () => expect(await listening(port)).toBe(false))
   })
 
   it('받는 쪽이 멈춰 있으면 끊고 다시 기다린다', async () => {
@@ -113,9 +150,11 @@ describe('폰으로 보내는 서버', () => {
 
     const sending = await ready({ lifetimeMs: 150 })
     const response = await ask(sending.port, `/${sending.token}`)
-    await vi.waitFor(async () => expect(await listening(sending.port)).toBe(false))
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect((await ask(sending.port, `/${sending.token}`)).statusCode).toBe(404)
     expect(sending.last()?.status).toBe('sending')
     expect((await body(response)).equals(song)).toBe(true)
+    await ask(sending.port, `/${sending.token}`, 'POST')
     await vi.waitFor(() => expect(sending.last()).toEqual({ status: 'done' }))
   })
 
