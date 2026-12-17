@@ -24,6 +24,7 @@ const LICENSES = [
   ['HarfBuzz (JASSUB)', 'licenses/jassub/LICENSE-harfbuzz'],
   ['Brotli (JASSUB)', 'licenses/jassub/LICENSE-brotli'],
   ['fflate', 'node_modules/fflate/LICENSE'],
+  ['qr', 'node_modules/qr/LICENSE-MIT'],
   ['Floating UI', 'node_modules/@floating-ui/react/LICENSE'],
   ['Motion', 'node_modules/motion/LICENSE.md'],
   ['react-hot-toast', 'node_modules/react-hot-toast/LICENSE'],
