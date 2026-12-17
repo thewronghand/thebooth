@@ -12,8 +12,8 @@ import { outputPathParts, revealLabel } from '@/features/songs/songOutput'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import type { Api, JobSnapshot, Song } from '@/lib/api'
 import { bridge } from '@/lib/bridge'
-import type { FinalScore, Leaning, Line } from './finalScore'
-import type { KeptRecording } from './recordingDesk'
+import { VOCALS_SKIPPED, type FinalScore, Leaning, Line } from './finalScore'
+import type { KeptRecording } from './recordingStore'
 import { useRecordingExport } from './useRecordingExport'
 import { useReplay } from './useReplay'
 import { useResult, type Result } from './useResult'
@@ -116,12 +116,13 @@ function Score({ final, at, onPlay }: { final: FinalScore; at: number; onPlay: (
     <p className="text-6xl font-bold">–</p>
     <p role="status" className="max-w-md">{final.refusal}</p>
   </div>
-  const { score, share, sections } = final
+  const { score, share, sections, vocalsSkipped } = final
   const facts = [['음정', percent(score.pitch)], ['박자', percent(score.rhythm)], ['부른 만큼', percent(share)]]
   return <div className="flex min-h-0 flex-1 gap-6 p-4">
     <div className="flex w-48 shrink-0 flex-col items-center justify-center gap-5">
       <div className="text-center"><p className="text-sm text-brand-200">최종 점수</p><output aria-label="최종 점수" className="text-7xl font-bold tabular-nums">{score.value}</output></div>
       <dl className="w-36 space-y-2 text-sm">{facts.map(([name, value]) => <div key={name} className="flex justify-between"><dt className="text-brand-200">{name}</dt><dd className="font-bold tabular-nums">{value}</dd></div>)}</dl>
+      {vocalsSkipped && <p role="status" className="text-center text-xs text-amber-200">{VOCALS_SKIPPED}</p>}
     </div>
     <ol aria-label="구간별 결과" className="min-h-0 min-w-0 flex-1 space-y-1 overflow-y-auto rounded-xl border border-brand-700 bg-black/20 p-2">
       {sections.map((section) => {

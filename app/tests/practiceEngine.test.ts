@@ -238,4 +238,20 @@ it('지난 순간에 들리던 곡 위치와 키를, 키 변경·멈춤·탐색 
   const stopped = practice.pause()
   expect(practice.heardAt(start + 4.9)!.position).toBeCloseTo(stopped - 0.08)
   expect(practice.heardAt(start + 5)).toBeNull()
+  const spans = practice.heardBetween(start - 1, start + 9)
+  expect(spans.map(({ semitones }) => semitones)).toEqual([0, 3, 3])
+  expect(spans[0].from).toBeCloseTo(start); expect(spans[0].until).toBeCloseTo(changed)
+  for (const span of spans) expect(span.position).toBeCloseTo(practice.heardAt(span.from + 1e-6)!.position, 4)
+})
+
+it('원곡 보컬을 켠 구간을 나눠 알려 준다', async () => {
+  const practice = await engine()
+  await practice.play(0)
+  const { output, input } = last(), start = output - input!
+  context.currentTime = start + 2; practice.setVocals(true)
+  context.currentTime = start + 3; practice.setVocals(false)
+  const spans = practice.heardBetween(start, start + 5)
+  expect(spans.map(({ vocals }) => vocals)).toEqual([false, true, false])
+  expect(spans.map(({ from }) => from - start)).toEqual([0, 2, 3].map((value) => expect.closeTo(value) as number))
+  expect(spans.map(({ position }) => position)).toEqual([0, 2, 3].map((value) => expect.closeTo(value) as number))
 })

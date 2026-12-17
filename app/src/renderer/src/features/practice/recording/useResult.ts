@@ -3,7 +3,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useJob } from '@/hooks/useJob'
 import { errorMessage, type Api, type JobSnapshot, type RecordingAnalysis, type Song, type VocalNote } from '@/lib/api'
 import { finalScore, type FinalScore, type Line, type RecordedPitch } from './finalScore'
-import type { KeptRecording } from './recordingDesk'
+import type { KeptRecording } from './recordingStore'
 
 export interface Result { analysis: RecordingAnalysis; final: FinalScore }
 export type Scoring =
@@ -22,7 +22,7 @@ export function useResult(api: Api, song: Song, recording: KeptRecording, lines:
   const method = song.export_defaults?.mr_method ?? 'stems'
   const { id, takes } = recording
   useAbortableEffect((signal) => {
-    void api.analyzeRecording(song.id, id, { takes, mr_method: method }).then(({ job_id }) => {
+    void api.analyzeRecording(song.id, id, { takes: takes.map(({ frame, frames, position, semitones }) => ({ frame, frames, position, semitones })), mr_method: method }).then(({ job_id }) => {
       const stop = () => { void api.cancelJob(job_id).catch(() => {}) }
       if (signal.aborted) { stop(); return }
       signal.addEventListener('abort', stop)
@@ -38,7 +38,7 @@ export function useResult(api: Api, song: Song, recording: KeptRecording, lines:
   }, [api, song.id, id, done])
   const analysis = done ? snapshot.result as RecordingAnalysis : null
   const final = useMemo(() => material && analysis
-    ? finalScore({ notes: material.notes.map(([start, end, midi]) => ({ start, end, midi })), takes, pitch: material.pitch, lines, clean: analysis.clean })
+    ? finalScore({ notes: material.notes.map(([start, end, midi]) => ({ start, end, midi })), takes, pitch: material.pitch, lines, speaker: analysis.speaker, clean: analysis.clean })
     : null, [material, analysis, takes, lines])
 
   const retry = () => { setJobId(null); setFailure(null); setMaterial(null); setAttempt((value) => value + 1) }

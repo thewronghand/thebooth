@@ -12,12 +12,12 @@ class FakeTrack extends EventTarget {
   getSettings() { return { deviceId: 'usb', latency: 0.01 } }
 }
 const commands: unknown[] = []
-class FakeNode { gain = {}; port = { postMessage: (command: unknown) => { commands.push(command) } }; connect = () => {}; disconnect = () => {}; start = () => {}; stop = () => {} }
+class FakeNode { gain = {}; port = { postMessage: (command: unknown) => { commands.push(command) } }; connect = (next: unknown) => next; disconnect = () => {}; start = () => {}; stop = () => {} }
 let pending: (() => FakeTrack)[]
 let harness: HookHarness
 let scoring: ReturnType<typeof useScoring>
 const pause = vi.fn()
-const engine = { current: { duration: 10, notes: [[0, 1, 60]], heardAt: () => null, context: { currentTime: 0, outputLatency: 0, sampleRate: 44100, destination: {}, audioWorklet: { addModule: async () => {} }, resume: async () => {} } } as unknown as PracticeEngine }
+const engine = { current: { duration: 10, notes: [[0, 1, 60]], heardAt: () => null, output: new FakeNode(), context: { currentTime: 0, outputLatency: 0, sampleRate: 44100, destination: {}, audioWorklet: { addModule: async () => {} }, resume: async () => {} } } as unknown as PracticeEngine }
 
 async function settle() { for (let turn = 0; turn < 5; turn += 1) { await new Promise((resolve) => { setTimeout(resolve, 0) }); await harness.flush() } }
 beforeEach(async () => {

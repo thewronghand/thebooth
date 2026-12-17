@@ -6,7 +6,7 @@ export interface RecordedPitch { hop: number; f0: number[] }
 export interface Line { start: number; text: string }
 export type Leaning = 'high' | 'low' | null
 export interface Section { start: number; end: number; text: string | null; score: ScoreSummary; leaning: Leaning }
-export type FinalScore = { score: ScoreSummary; share: number; sections: Section[] } | { refusal: string }
+export type FinalScore = { score: ScoreSummary; share: number; sections: Section[]; vocalsSkipped: boolean } | { refusal: string }
 
 const MIN_HEARD_SECONDS = 5
 const MIN_VOICED_SHARE = 0.1
@@ -17,6 +17,8 @@ const MIN_LEANING_SHARE = 0.25
 export const TOO_SHORT = '부른 음이 5초가 안 되어 점수를 내지 않았습니다.'
 export const NOT_HEARD = '목소리가 거의 들리지 않아 점수를 내지 않았습니다.'
 export const NOT_CLEAN = '스피커 소리와 목소리를 나누지 못해 점수를 내지 않았습니다. 이어폰을 끼고 부르면 점수가 나옵니다.'
+export const VOCALS_HEARD = '원곡 목소리가 스피커로 나와 내 목소리와 나눌 수 없어 점수를 내지 않았습니다. 원곡 목소리를 끄거나 이어폰을 끼고 부르면 점수가 나옵니다.'
+export const VOCALS_SKIPPED = '원곡 목소리를 스피커로 켠 곳은 점수에서 뺐습니다.'
 
 function sectionStarts(notes: readonly ScoreNote[], lines: readonly Line[]): { start: number; text: string | null }[] {
   if (lines.length) return [{ start: -Infinity, text: null }, ...lines.map(({ start, text }) => ({ start: start - LINE_LEAD_SECONDS, text })).sort((a, b) => a.start - b.start)]
@@ -31,11 +33,14 @@ function leaningOf(offsets: readonly number[]): Leaning {
   return high >= low * 2 ? 'high' : low >= high * 2 ? 'low' : null
 }
 
-export function finalScore({ notes, takes, pitch, lines, clean }: { notes: readonly ScoreNote[]; takes: readonly Take[]; pitch: RecordedPitch; lines: readonly Line[]; clean: boolean }): FinalScore {
+export function finalScore({ notes, takes, pitch, lines, speaker, clean }: { notes: readonly ScoreNote[]; takes: readonly Take[]; pitch: RecordedPitch; lines: readonly Line[]; speaker: boolean; clean: boolean }): FinalScore {
+  const scored = speaker ? takes.filter(({ vocals }) => !vocals) : takes
+  const vocalsSkipped = scored.length < takes.length
+  if (scored.length === 0 && vocalsSkipped) return { refusal: VOCALS_HEARD }
   if (!clean) return { refusal: NOT_CLEAN }
   const song = new SongScore(notes)
   const sung = new Map<number, number>()
-  for (const { frame, frames, position, semitones } of takes) {
+  for (const { frame, frames, position, semitones } of scored) {
     const first = Math.ceil(frame / RECORDED_RATE / pitch.hop)
     const last = Math.min(pitch.f0.length, Math.ceil((frame + frames) / RECORDED_RATE / pitch.hop))
     for (let index = first; index < last; index += 1) {
@@ -49,7 +54,7 @@ export function finalScore({ notes, takes, pitch, lines, clean }: { notes: reado
     }
   }
   const score = summarize(song.results)
-  if (!score || score.heard < MIN_HEARD_SECONDS) return { refusal: TOO_SHORT }
+  if (!score || score.heard < MIN_HEARD_SECONDS) return { refusal: vocalsSkipped ? VOCALS_HEARD : TOO_SHORT }
   const offsets = song.notes.map((note, index) => {
     if (!song.results[index]) return []
     const found: number[] = []
@@ -71,5 +76,5 @@ export function finalScore({ notes, takes, pitch, lines, clean }: { notes: reado
     return [{ start: song.notes[heard[0]].start, end: Math.max(...heard.map((at) => song.notes[at].end)), text, score: part, leaning: leaningOf(heard.flatMap((at) => offsets[at])) }]
   })
   const whole = song.notes.reduce((total, note) => total + note.end - note.start, 0)
-  return { score, share: Math.min(1, score.heard / whole), sections }
+  return { score, share: Math.min(1, score.heard / whole), sections, vocalsSkipped }
 }

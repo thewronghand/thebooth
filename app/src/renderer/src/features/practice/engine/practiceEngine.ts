@@ -22,8 +22,8 @@ export interface PracticeTuning { restVocals?: boolean }
 export interface PracticeOptions { semitones: number; vocals: boolean; guide: boolean }
 
 export interface Heard { position: number; semitones: number }
-export interface HeardSpan extends Heard { from: number; until: number }
-interface Stretch { from: number; until: number; offset: number; semitones: number }
+export interface HeardSpan extends Heard { from: number; until: number; vocals: boolean }
+interface Stretch { from: number; until: number; offset: number; semitones: number; vocals: boolean }
 
 interface GuideVoice { source: AudioBufferSourceNode; fade: Fader }
 
@@ -124,7 +124,7 @@ export class PracticeEngine {
     return this.history.flatMap((stretch) => {
       const from = Math.max(start, stretch.from)
       const until = Math.min(end, stretch.until, stretch.from + this.duration - stretch.offset)
-      return until > from ? [{ from, until, position: stretch.offset + from - stretch.from, semitones: stretch.semitones }] : []
+      return until > from ? [{ from, until, position: stretch.offset + from - stretch.from, semitones: stretch.semitones, vocals: stretch.vocals }] : []
     })
   }
   private positionAt(moment: number): number { return this.offset + moment - this.startedAt }
@@ -162,6 +162,7 @@ export class PracticeEngine {
   }
   setVocals(on: boolean): void {
     this.options.vocals = on
+    if (this.running) this.rememberVocals()
     if (this.restVocals && this.running) { this.turnVocals(on); return }
     this.vocalFade.fadeTo(on ? this.vocalLevel : 0, this.context.currentTime + FADE_LEAD, SWAP_SECONDS)
   }
@@ -219,7 +220,11 @@ export class PracticeEngine {
   }
   private remember(from: number, offset: number, cut: number): void {
     this.cutHistory(cut)
-    this.history.push({ from, until: Infinity, offset, semitones: this.options.semitones })
+    this.history.push({ from, until: Infinity, offset, semitones: this.options.semitones, vocals: this.options.vocals })
+  }
+  private rememberVocals(): void {
+    const from = Math.max(this.startedAt, this.context.currentTime)
+    this.remember(from, this.positionAt(from), from)
   }
   private cutHistory(cut: number): void {
     const oldest = this.context.currentTime - HISTORY_SECONDS

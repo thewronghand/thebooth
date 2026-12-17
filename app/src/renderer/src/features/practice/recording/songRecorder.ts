@@ -5,7 +5,7 @@ export const RECORDED_RATE = 44100
 const PART_SAMPLES = RECORDED_RATE * RECORDED_CHANNELS
 const JOIN_SECONDS = 0.002
 
-export interface Take { frame: number; frames: number; position: number; semitones: number }
+export interface Take { frame: number; frames: number; position: number; semitones: number; vocals: boolean }
 export interface Recording { id: string; takes: Take[] }
 export interface RecordingSink {
   start: () => Promise<string>
@@ -34,10 +34,10 @@ export class SongRecorder {
     const length = pcm.length / RECORDED_CHANNELS
     const spans = heardBetween(start, start + length / RECORDED_RATE)
     if (spans.length === 0) return
-    for (const { from, until, position, semitones } of spans) {
+    for (const { from, until, position, semitones, vocals } of spans) {
       const first = Math.round((from - start) * RECORDED_RATE)
       const frames = Math.round((until - start) * RECORDED_RATE) - first
-      if (frames > 0) this.join({ frame: this.frames + first, frames, position, semitones })
+      if (frames > 0) this.join({ frame: this.frames + first, frames, position, semitones, vocals })
     }
     this.frames += length
     this.waiting.push(pcm)
@@ -59,7 +59,7 @@ export class SongRecorder {
 
   private join(next: Take): void {
     const last = this.takes.at(-1)
-    const continues = last && last.frame + last.frames === next.frame && last.semitones === next.semitones
+    const continues = last && last.frame + last.frames === next.frame && last.semitones === next.semitones && last.vocals === next.vocals
       && Math.abs(last.position + last.frames / RECORDED_RATE - next.position) < JOIN_SECONDS
     if (continues) last.frames += next.frames
     else this.takes.push(next)

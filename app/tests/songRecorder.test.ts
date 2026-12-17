@@ -20,7 +20,7 @@ const seconds = (frames: number) => frames / RATE
 
 it('이어서 부른 동안은 한 조각으로 잇고, 부른 순간은 장치 지연만큼 앞당긴다', async () => {
   const { recorder, parts } = made()
-  const song = heard([{ from: 0, until: Infinity, position: 10, semitones: 0 }])
+  const song = heard([{ from: 0, until: Infinity, position: 10, semitones: 0, vocals: false }])
   for (let index = 2; index < 12; index += 1) recorder.add(chunk(index), 0.1, song)
   const recording = await recorder.finish()
   expect(recording?.takes).toHaveLength(1)
@@ -34,21 +34,21 @@ it('멈춘 동안은 쓰지 않고, 키를 바꾸거나 자리를 옮기면 녹�
   const { recorder } = made()
   const key = seconds(CHUNK * 1.5), stop = seconds(CHUNK * 3), again = seconds(CHUNK * 8)
   const song = heard([
-    { from: 0, until: key, position: 0, semitones: 0 },
-    { from: key, until: stop, position: key, semitones: 2 },
-    { from: again, until: Infinity, position: 0, semitones: 2 }
+    { from: 0, until: key, position: 0, semitones: 0, vocals: false },
+    { from: key, until: stop, position: key, semitones: 2, vocals: false },
+    { from: again, until: Infinity, position: 0, semitones: 2, vocals: false }
   ])
   for (let index = 0; index < 10; index += 1) recorder.add(chunk(index), 0, song)
   expect((await recorder.finish())!.takes.map(({ position, ...take }) => ({ ...take, position: Math.round(position * RATE) }))).toEqual([
-    { frame: 0, frames: CHUNK * 1.5, position: 0, semitones: 0 },
-    { frame: CHUNK * 1.5, frames: CHUNK * 1.5, position: CHUNK * 1.5, semitones: 2 },
-    { frame: CHUNK * 3, frames: CHUNK * 2, position: 0, semitones: 2 }
+    { frame: 0, frames: CHUNK * 1.5, position: 0, semitones: 0, vocals: false },
+    { frame: CHUNK * 1.5, frames: CHUNK * 1.5, position: CHUNK * 1.5, semitones: 2, vocals: false },
+    { frame: CHUNK * 3, frames: CHUNK * 2, position: 0, semitones: 2, vocals: false }
   ])
 })
 
 it('10분을 불러도 화면에는 1초 남짓만 쥐고 있다', async () => {
   const { recorder, sink } = made()
-  const song = heard([{ from: 0, until: Infinity, position: 0, semitones: 0 }])
+  const song = heard([{ from: 0, until: Infinity, position: 0, semitones: 0, vocals: false }])
   let held = 0, most = 0
   for (let index = 0; index < 600 * RATE / CHUNK; index += 1) {
     const before = sink.append.mock.calls.length
@@ -63,7 +63,7 @@ it('10분을 불러도 화면에는 1초 남짓만 쥐고 있다', async () => {
 
 it('쓰지 못하면 한 번 알리고 멈추며, 끝낼 때 실패를 숨기지 않는다', async () => {
   const { recorder, failed } = made(async () => { throw new Error('공간 부족') })
-  const song = heard([{ from: 0, until: Infinity, position: 0, semitones: 0 }])
+  const song = heard([{ from: 0, until: Infinity, position: 0, semitones: 0, vocals: false }])
   for (let index = 0; index < 30; index += 1) { recorder.add(chunk(index), 0, song); await Promise.resolve() }
   await new Promise((resolve) => { setTimeout(resolve, 0) })
   expect(failed).toHaveBeenCalledOnce()
@@ -75,7 +75,7 @@ it('아무것도 부르지 않았으면 녹음을 만들지 않고, 버리면 �
   silent.recorder.add(chunk(0), 0, () => [])
   expect(await silent.recorder.finish()).toBeNull(); expect(silent.sink.start).not.toHaveBeenCalled()
   const { recorder, sink } = made()
-  const song = heard([{ from: 0, until: Infinity, position: 0, semitones: 0 }])
+  const song = heard([{ from: 0, until: Infinity, position: 0, semitones: 0, vocals: false }])
   for (let index = 0; index < 12; index += 1) recorder.add(chunk(index), 0, song)
   await recorder.discard()
   expect(sink.discard).toHaveBeenCalledWith('id')

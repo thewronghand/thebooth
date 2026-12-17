@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 from scipy import fft, signal
@@ -16,6 +17,16 @@ REGULARIZATION = 1e-3
 PASSES = 2
 BINS_AT_ONCE = 32
 SILENCE = 1e-5
+SPEAKER_DROP_DB = 6.0
+VOICE_SPREAD_DB = 17.0
+AUDIBLE_DB = 13.0
+
+
+def _part(sound: np.ndarray, begin: int, end: int) -> np.ndarray:
+    """한 구간만 읽는다. 긴 녹음은 파일에 둔 채 덩어리씩 푼다."""
+    part = np.asarray(sound[..., max(0, begin) : max(0, end)])
+    scale = 1 / 32767 if part.dtype.kind == "i" else 1
+    return part.astype(np.float32) * np.float32(scale)
 
 
 def _delay(mic: np.ndarray, reference: np.ndarray, rate: int) -> int:
@@ -67,17 +78,17 @@ def estimate(
     rate: int,
     on_progress: Callable[[float], None] = lambda _: None,
 ) -> np.ndarray:
-    """mic(1차원) 안에서 reference(채널, 샘플)가 차지하는 소리를 돌려준다. 빼는 것은 부르는 쪽이 한다."""
+    """mic(1차원) 안에서 reference(채널, 샘플)가 차지하는 소리. 빼는 것은 부르는 쪽이 한다."""
     size = len(mic)
     result, total = np.zeros(size, np.float32), np.zeros(size, np.float32)
     block, warm = round(BLOCK_SECONDS * rate), round((TAIL_SECONDS + WINDOW_SECONDS) * rate)
     starts = range(0, max(1, size - block // 2), block // 2)
     for index, start in enumerate(starts):
         begin, end = max(0, start - warm), min(size, start + block)
-        part, played = np.asarray(mic[begin:end]), np.asarray(reference[:, begin:end])
+        part, played = _part(mic, begin, end), _part(reference, begin, end)
         if len(part) > warm and np.abs(played).max() > SILENCE and np.abs(part).max() > SILENCE:
             shift = max(0, _delay(part, played.mean(axis=0), rate) - round(LEAD_SECONDS * rate))
-            early = np.asarray(reference[:, max(0, begin - shift) : max(0, end - shift)])
+            early = _part(reference, begin - shift, end - shift)
             early = np.pad(early, ((0, 0), (len(part) - early.shape[1], 0)))
             echo = _echo(part, early, rate)[start - begin :]
         else:
@@ -87,3 +98,40 @@ def estimate(
         total[start:end] += fade
         on_progress((index + 1) / len(starts))
     return result / np.maximum(total, 1e-6)
+
+
+@dataclass(frozen=True)
+class Leak:
+    """뺀 뒤에도 남은 소리의 판정.
+
+    speaker: 앱이 튼 소리가 마이크에 들어왔는지(이어폰이면 False).
+    clean: 남은 소리와 목소리를 구분할 수 있는지.
+    audible: 10ms마다, 남은 소리가 아니라 목소리로 볼 만큼 큰지.
+    """
+
+    speaker: bool
+    clean: bool
+    audible: np.ndarray
+
+
+def _level(sound: np.ndarray, hop: int) -> np.ndarray:
+    """10ms 간격, 50ms 창의 크기(dB)."""
+    count = len(sound) // hop + 1
+    power = np.zeros(count)
+    for first in range(0, count, 1000):
+        part = np.asarray(sound[first * hop : (first + 1000) * hop], np.float64) ** 2
+        part = np.pad(part, (0, -len(part) % hop)).reshape(-1, hop).mean(axis=1)
+        power[first : first + len(part)] = part
+    return 10 * np.log10(np.convolve(power, np.ones(5) / 5, "same") + 1e-14)
+
+
+def leak(mic: np.ndarray, echo: np.ndarray, rate: int) -> Leak:
+    """남은 소리는 튼 소리보다 늘 비슷한 만큼 작고, 목소리는 들쭉날쭉하다는 차이로 가른다."""
+    hop = rate // 100
+    heard, played, left = _level(mic, hop), _level(echo, hop), _level(mic - echo, hop)
+    active = played > max(np.percentile(played, 95) - 20, 20 * np.log10(SILENCE))
+    if not active.any() or np.percentile((left - heard)[active], 5) > -SPEAKER_DROP_DB:
+        return Leak(False, True, np.ones(len(heard), bool))
+    over = left - played
+    low, high = np.percentile(over[active], (10, 90))
+    return Leak(True, bool(high - low >= VOICE_SPREAD_DB), over > -AUDIBLE_DB)
