@@ -294,7 +294,8 @@ it('저장 손잡이의 상태는 다시 그리기 전에도 컨트롤러의 지
 it('저장해 둔 연습 파일을 골라 폰으로 보내기 창을 열고, 고르지 않으면 열지 않는다', async () => {
   const openFile = vi.fn<() => Promise<string | null>>(async () => null)
   vi.stubGlobal('window', { thebooth: { getFolderSettings: async () => null, openFile } })
-  const harness = new HookHarness(() => StartScreen({ ...legacyProps, api: { recentProjects: async () => [] } as unknown as Api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {} }))
+  const api = { recentProjects: async () => [] } as unknown as Api
+  const harness = new HookHarness(() => StartScreen({ ...legacyProps, api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {} }))
   harnesses.push(harness); await harness.flush(); await new Promise((resolve) => setTimeout(resolve)); await harness.flush()
   const send = async () => {
     const button = findElement(harness.tree, (item) => item.type === Button && text(item) === '폰으로 보내기…')!
