@@ -1,11 +1,13 @@
+import { toast } from '@thewrong/ui'
 import { useRef, useState } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { listSongs, registerAll, type Failure } from './library'
+import { addedMessage, listSongs, registerAll, type Failure } from './library'
 import { songs, stopWith, type ReceivedFile, type StoredSong } from './native'
 
 const LIST_FAILED = '곡 목록을 읽지 못했습니다.'
 const PICK_FAILED = '파일을 고르지 못했습니다.'
+const ADDED_MS = 4000
 const REMOVE_FAILED = '곡을 지우지 못했습니다.'
 
 export function useSongLibrary(onOpening: () => void) {
@@ -20,10 +22,11 @@ export function useSongLibrary(onOpening: () => void) {
     catch { setList((shown) => shown ?? []); setError(LIST_FAILED) }
   }
   async function add(files: readonly ReceivedFile[]): Promise<void> {
-    const failed = await registerAll(files, (done, total) => setProgress(total > 1 ? `등록 중 ${done + 1}/${total}` : '등록 중'))
+    const { added, failures: failed } = await registerAll(files, (done, total) => setProgress(total > 1 ? `등록 중 ${done + 1}/${total}` : '등록 중'))
     setProgress(null)
     setFailures((shown) => [...shown, ...failed])
     await refresh()
+    if (added.length) toast.success(addedMessage(added), { duration: ADDED_MS })
   }
   function receive(files: readonly ReceivedFile[]): void {
     queue.current = queue.current.then(() => add(files))
@@ -38,6 +41,7 @@ export function useSongLibrary(onOpening: () => void) {
 
   return {
     list, progress, failures, error,
+    receive,
     clearFailures: () => setFailures([]),
     pick: () => {
       setError(null)

@@ -3,15 +3,21 @@ import { Capacitor, registerPlugin, SystemBars, type PluginListenerHandle } from
 export interface SongRecord { id: string; title: string; artist: string | null; duration: number }
 export interface StoredSong extends SongRecord { path: string }
 export interface ReceivedFile { name: string; token?: string; path?: string; problem?: 'other' | 'large' }
+export type DownloadProblem = 'unreachable' | 'expired' | 'interrupted' | 'damaged' | 'newer' | 'foreign' | 'large' | 'other'
+export type LinkedTicket = { ticket: string; size: number; hosts: string[] } | { problem: DownloadProblem }
 export interface SoundOutput { name: string }
 
 interface SongsPlugin {
   pick(): Promise<{ files: ReceivedFile[] }>
+  download(request: { ticket: string }): Promise<{ token?: string; path?: string; problem?: DownloadProblem | 'cancelled' }>
+  cancelDownload(): Promise<void>
   list(): Promise<{ songs: StoredSong[] }>
-  save(request: { token: string; song: SongRecord }): Promise<void>
+  save(request: { token: string; song: SongRecord }): Promise<{ replaced: boolean }>
   discard(request: { token: string }): Promise<void>
   remove(request: { id: string }): Promise<void>
   addListener(event: 'opening', listener: () => void): Promise<PluginListenerHandle>
+  addListener(event: 'downloading', listener: (progress: { received: number; total: number }) => void): Promise<PluginListenerHandle>
+  addListener(event: 'linked', listener: (linked: LinkedTicket) => void): Promise<PluginListenerHandle>
   addListener(event: 'opened', listener: (opened: { files: ReceivedFile[] }) => void): Promise<PluginListenerHandle>
 }
 interface StagePlugin {

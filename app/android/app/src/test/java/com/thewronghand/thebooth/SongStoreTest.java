@@ -2,6 +2,8 @@ package com.thewronghand.thebooth;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertThrows;
 
 import java.io.ByteArrayInputStream;
@@ -41,9 +43,9 @@ public class SongStoreTest {
 
     @Test
     public void 같은_곡을_다시_저장하면_새_파일로_바뀌고_옛_파일은_없어진다() throws Exception {
-        register(FIRST, "옛 판", zip(10));
-        register(SECOND, "다른 곡", zip(20));
-        register(FIRST, "새 판", zip(30));
+        assertFalse(register(FIRST, "옛 판", zip(10)));
+        assertFalse(register(SECOND, "다른 곡", zip(20)));
+        assertTrue(register(FIRST, "새 판", zip(30)));
 
         assertEquals(List.of("다른 곡", "새 판"), titles());
         assertArrayEquals(zip(30), Files.readAllBytes(new File(song("새 판").getString("path")).toPath()));
@@ -197,9 +199,9 @@ public class SongStoreTest {
         assertEquals(List.of(), names(incoming));
     }
 
-    private void register(String id, String title, byte[] content) throws Exception {
+    private boolean register(String id, String title, byte[] content) throws Exception {
         String token = store.receive(new ByteArrayInputStream(content), content.length).getName();
-        store.save(token, new JSONObject().put("id", id).put("title", title).put("artist", JSONObject.NULL).put("duration", 10));
+        return store.save(token, new JSONObject().put("id", id).put("title", title).put("artist", JSONObject.NULL).put("duration", 10));
     }
 
     private void assertRejected(String problem, InputStream source, long size) {

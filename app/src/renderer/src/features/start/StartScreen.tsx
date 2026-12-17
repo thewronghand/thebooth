@@ -1,8 +1,11 @@
 import { Button, Tooltip, UnstyledButton } from '@thewrong/ui'
-import { FileAudio, FolderOpen, Mic, Plus } from 'lucide-react'
+import { FileAudio, FolderOpen, Mic, Plus, QrCode } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
+import { showNotice } from '@/components/notice'
 import { WindowFit } from '@/components/WindowFit'
 import { IconAction } from '@/features/songs/IconAction'
+import { PhoneSendModal } from '@/features/songs/PhoneSendModal'
+import { PRACTICE_FILE_LABEL } from '@/features/songs/songLogic'
 import { errorMessage, type Api, type RecentProject } from '@/lib/api'
 import { useModels } from '@/lib/modelsContext'
 import type { FolderSettingsState } from '@shared/writeAccess'
@@ -52,6 +55,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
   const [recent, setRecent] = useState<RecentProject[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
+  const [sending, setSending] = useState<string | null>(null)
   const { models } = useModels()
   const [folders, setFoldersState] = useState<FolderSettingsState | null | undefined>(undefined)
   const notifyGate = useLatestRef(onFolderSetupChange)
@@ -90,6 +94,10 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
     catch (reason) { setError(errorMessage(reason, '목록에서 빼지 못했습니다.')) }
     finally { setRemoving(null) }
   }
+  async function chooseToSend(): Promise<void> {
+    try { setSending(await bridge().openFile({ title: '폰으로 보낼 연습 파일 선택', filters: [{ name: PRACTICE_FILE_LABEL, extensions: ['boothplay'] }] })) }
+    catch { showNotice('연습 파일을 고르지 못했습니다. 다시 시도해 주세요.') }
+  }
   const gate = gateOf(folders)
   if (folders === undefined) return <p className="p-8 text-sm text-slate-500" role="status">설정을 불러오는 중…</p>
   if (folders && gate === 'setup') return <div className="h-full overflow-y-auto"><WindowFit layout="folders"><FolderSetup api={api} state={folders} onSaved={setFolders} /></WindowFit></div>
@@ -102,6 +110,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
       </div>
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} disabled={busy} onClick={onNew}><Plus size={18} aria-hidden="true" />새로 만들기</Button>
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} disabled={busy} onClick={onOpenDialog}><FolderOpen size={18} aria-hidden="true" />열기…</Button>
+      <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} onClick={() => void chooseToSend()}><QrCode size={18} aria-hidden="true" />폰으로 보내기…</Button>
     </aside>
     <section className="flex min-w-0 flex-1 flex-col" aria-label="최근 프로젝트">
       <header className="flex items-baseline justify-between pt-6 pr-14 pb-3 pl-6">
@@ -134,5 +143,6 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
         </div>
       </div>
     </section>
+    <PhoneSendModal path={sending} onClose={() => setSending(null)} />
   </div>
 }

@@ -1,3 +1,4 @@
+import type { PhoneSendState } from './phoneSend'
 import type { FolderCheck, FolderSettings, FolderSettingsState, PrepareFolderResult } from './writeAccess'
 
 export type { FolderCheck, FolderSettings, FolderSettingsState, PrepareFolderResult } from './writeAccess'
@@ -97,6 +98,9 @@ export interface TheboothApi {
   trashSong(id: string): Promise<void>
   showInFolder(path: string): Promise<void>
   showAlignmentLog(path: string): Promise<void>
+  startPhoneSend(path: string): Promise<void>
+  stopPhoneSend(): Promise<void>
+  onPhoneSend(callback: (state: PhoneSendState) => void): () => void
   openExternal(url: string): Promise<void>
   pathForFile(file: File): string
   openProjectDialog(): Promise<string | null>

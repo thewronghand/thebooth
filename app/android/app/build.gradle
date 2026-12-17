@@ -4,7 +4,7 @@ apply plugin: 'com.android.application'
 
 def appVersion = new JsonSlurper().parse(file('../../package.json')).version
 // 같은 버전으로 APK를 다시 나눠 줄 때 올린다(99까지). 버전이 오르면 그대로 둬도 된다.
-def phoneBuild = 2
+def phoneBuild = 6
 def (major, minor, patch) = appVersion.tokenize('.')*.toInteger()
 
 android {
@@ -36,6 +36,7 @@ if (!android.signingConfigs.debug.storeFile.exists()) {
 
 dependencies {
     implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"
+    implementation "androidx.webkit:webkit:$rootProject.ext.androidxWebkitVersion"
     implementation project(':capacitor-android')
     testImplementation 'junit:junit:4.13.2'
     // 로컬 시험용 android.jar의 org.json은 빈 껍데기다.

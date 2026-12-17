@@ -127,6 +127,8 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     constructor() { updaters.push(this) }
   }
   vi.doMock('@main/updater', () => ({ Updater: FakeUpdater }))
+  const phone = { start: vi.fn(async () => {}), stop: vi.fn() }
+  vi.doMock('@main/phoneSender', async (original) => ({ ...await original<typeof import('@main/phoneSender')>(), PhoneSender: class { start = phone.start; stop = phone.stop } }))
   vi.doMock('@main/updateRelease', () => ({ updateAssetName: () => 'thebooth-update' }))
   vi.doMock('@main/splash', () => ({ createSplash: vi.fn(() => splash) }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
@@ -146,7 +148,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { askForMediaAccess, permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
+  return { askForMediaAccess, permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, phone, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
 }
 
 afterEach(async () => {
@@ -157,6 +159,7 @@ afterEach(async () => {
   vi.doUnmock('@main/splash')
   vi.doUnmock('@main/updater')
   vi.doUnmock('@main/updateRelease')
+  vi.doUnmock('@main/phoneSender')
   vi.resetModules()
   vi.unstubAllEnvs()
 })
@@ -186,6 +189,30 @@ describe('권한 요청', () => {
     askForMediaAccess.mockResolvedValue(false)
     expect(await answer(['audio'])).toBe(process.platform !== 'darwin')
     expect(check({}, 'media', 'app://thebooth', { mediaType: 'audio' })).toBe(true); expect(check({}, 'media', 'app://thebooth', { mediaType: 'video' })).toBe(false)
+  })
+})
+
+describe('폰으로 보내기 IPC', () => {
+  it('앱 화면이 고른 연습 파일만 보낸다', async () => {
+    const { handlers, event, phone } = await createHarness()
+    const start = handlers.get('phone-send:start')!
+    await expect(start({ sender: {}, senderFrame: {} }, '/tmp/곡.boothplay')).rejects.toThrow('허용되지 않은')
+    await expect(start(event, '/tmp/곡.booth')).rejects.toThrow('절대 경로')
+    expect(phone.start).not.toHaveBeenCalled()
+    await start(event, '/tmp/곡.boothplay')
+    expect(phone.start).toHaveBeenCalledWith('/tmp/곡.boothplay')
+  })
+
+  it('창을 닫거나 화면을 다시 읽거나 앱을 끝내면 닫고, 끝낸 뒤에는 열지 않는다', async () => {
+    const { handlers, event, phone, window, beforeQuit, listeners } = await createHarness()
+    phone.stop.mockClear()
+    await handlers.get('phone-send:stop')!(event); expect(phone.stop).toHaveBeenCalledTimes(1)
+    window.contentsListeners.get('did-start-loading')!(); expect(phone.stop).toHaveBeenCalledTimes(2)
+    window.contentsListeners.get('render-process-gone')!(); expect(phone.stop).toHaveBeenCalledTimes(3)
+    listeners.get('window-all-closed')!({ preventDefault: () => {} }); expect(phone.stop).toHaveBeenCalledTimes(4)
+    beforeQuit({ preventDefault: () => {} }); expect(phone.stop).toHaveBeenCalledTimes(5)
+    await handlers.get('phone-send:start')!(event, '/tmp/곡.boothplay')
+    expect(phone.start).not.toHaveBeenCalled()
   })
 })
 

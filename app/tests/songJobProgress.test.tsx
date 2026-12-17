@@ -61,6 +61,18 @@ it('머리 줄 진행 표시도 취소를 아이콘 버튼으로 둔다', async 
   expect(findElement(tree, (item) => item.type === IconAction)?.props).toMatchObject({ label: '취소', icon: 'close' })
 })
 
+it('머리 줄은 작업과 단계 이름이 같으면 한 번만 쓴다', async () => {
+  const line = async (patch: Partial<JobSnapshot>) => {
+    const found = findElement((await render(snapshot({ status: 'running', ...patch }), true)).tree, (item) => item.type === 'span' && Array.isArray(item.props.children))!
+    return (found.props.children as string[]).join('')
+  }
+  expect(await line({ kind: 'export', stage: 'export', progress: 0.35 })).toBe('내보내기 35%')
+  expect(await line({ kind: 'export', stage: 'export', progress: null })).toBe('내보내기 진행 중')
+  expect(await line({ kind: 'export', stage: 'render', progress: 0.35 })).toBe('내보내기 영상 만들기 35%')
+  expect(await line({ kind: 'proxy', stage: 'proxy', progress: 0.35 })).toBe('미리보기 영상 만드는 중 35%')
+  expect(await line({ kind: 'make', stage: null, progress: 0.35 })).toBe('만들기 진행 중 35%')
+})
+
 const alignmentFailed = (id: string) => snapshot({ id, kind: 'make', status: 'failed', error: '아주 긴 정렬 실패 설명', detail: { kind: 'alignment', reason: 'short', message: '아주 긴 정렬 실패 설명', suggestions: ['긴 제안'], failed_blocks: [2], suspects: [], log_path: null } })
 function header(first: JobSnapshot): { harness: HookHarness; show: (job: JobSnapshot) => Promise<void>; alert: () => ReactNode } {
   let job = first

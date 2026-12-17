@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { ProjectCommand, RuntimeState, SidecarState, TheboothApi, UpdateState } from '@shared/ipc'
+import type { PhoneSendState } from '@shared/phoneSend'
 
 const api: TheboothApi = {
   platform: process.platform === 'darwin' || process.platform === 'win32' ? process.platform : 'other',
@@ -36,6 +37,13 @@ const api: TheboothApi = {
   trashSong: (id) => ipcRenderer.invoke('song:trash', id),
   showInFolder: (path) => ipcRenderer.invoke('file:show', path),
   showAlignmentLog: (path) => ipcRenderer.invoke('alignment-log:show', path),
+  startPhoneSend: (path) => ipcRenderer.invoke('phone-send:start', path),
+  stopPhoneSend: () => ipcRenderer.invoke('phone-send:stop'),
+  onPhoneSend(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, state: PhoneSendState) => callback(state)
+    ipcRenderer.on('phone-send:state', listener)
+    return () => ipcRenderer.removeListener('phone-send:state', listener)
+  },
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
   pathForFile: (file) => webUtils.getPathForFile(file),
   openProjectDialog: () => ipcRenderer.invoke('project:open-dialog'),
