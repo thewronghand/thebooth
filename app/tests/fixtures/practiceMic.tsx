@@ -18,6 +18,8 @@ const MELODY: [number, number, number][] = [[0.5, 1.1, 60], [1.1, 1.6, 64], [1.6
 const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms) })
 const until = async (test: () => boolean) => { for (let turn = 0; turn < 1000; turn += 1) { if (test()) return; await pause(20) } throw new Error(`기다리는 중: ${String(test)}`) }
 
+let jitter: readonly number[] = [0]
+let asked = 0
 let loop: { input: GainNode; stream: MediaStream } | null = null
 let opened: MediaStreamTrack[] = []
 const NativeContext = window.AudioContext
@@ -31,6 +33,7 @@ class LoopContext extends NativeContext {
     this.room.connect(new GainNode(this, { gain: 0 })).connect(super.destination)
     loop = { input: this.room, stream: ear.stream }
   }
+  get outputLatency(): number { return super.outputLatency + jitter[(asked += 1) % jitter.length] }
   get destination(): AudioDestinationNode { return this.room as unknown as AudioDestinationNode }
 }
 let refusal: string | null = null
@@ -138,12 +141,14 @@ async function restarting() {
 }
 async function recording() {
   analyzed.length = 0
+  jitter = [0, 0.0025, 0.008, 0.005]
   open(0)
   await until(() => button('재생')?.disabled === false)
   const locked = document.querySelector('[role="button"][aria-label="끝내기"][aria-disabled="true"]') !== null
   await click('원곡 보컬'); await click('마이크'); await until(() => score() !== null)
-  await click('재생'); await pause(2300); await click('일시 정지'); await pause(400); await click('재생'); await pause(700); await click('키 높이기')
+  await click('재생'); await pause(2300); await click('일시 정지'); await pause(60); await click('재생'); await pause(700); await click('키 높이기')
   await until(() => analyzed.length === 1)
+  jitter = [0]
   await until(() => button('다시 계산') !== undefined)
   const failed = { alert: shown('[role="alert"]'), kept: !discarded.includes(analyzed[0].recording) }
   await click('다시 계산'); await until(() => analyzed.length === 2)
@@ -154,6 +159,25 @@ async function recording() {
   await until(() => discarded.includes(analyzed[0].recording))
   const [first, again] = analyzed
   return { locked, failed, asked, retried: again.recording === first.recording, dropped: discarded.at(-1) === first.recording, keys: [...new Set(first.takes.map(({ semitones }) => semitones))], takes: first.takes.length, track: opened.at(-1)!.readyState, ...sungOnsets(first) }
+}
+
+async function toEnd() {
+  for (let turn = 0; turn < 2; turn += 1) for (const type of ['keydown', 'keyup']) { document.body.dispatchEvent(new KeyboardEvent(type, { key: 'ArrowRight', bubbles: true, cancelable: true })); await pause(50) }
+}
+async function replayingAtEnd() {
+  open(0)
+  await click('원곡 보컬'); await click('마이크'); await until(() => score() !== null)
+  await click('재생'); await pause(1500); await click('일시 정지'); await pause(300)
+  const before = { analyzed: analyzed.length, discarded: discarded.length }
+  await toEnd()
+  const position = shown('[aria-label="연습 조작"] span')
+  await click('재생')
+  await until(() => button('다시 계산') !== undefined || button('일시 정지') !== undefined)
+  const atEnd = { position, result: analyzed.length - before.analyzed, lost: discarded.length - before.discarded }
+  open(0)
+  await click('원곡 보컬'); await click('마이크'); await until(() => score() !== null)
+  await click('재생'); await pause(1500); await toEnd(); await pause(300)
+  return { ...atEnd, stopped: button('재생') !== undefined && button('다시 계산') === undefined }
 }
 
 async function losing() {
@@ -193,6 +217,6 @@ Object.assign(window, {
     const octave = await perform(-12)
     const wrong = await perform(3)
     const silent = await perform(null)
-    return { constraints, untuned, calibrated, right, restarted, octave, wrong, silent, melody: MELODY, recording: await recording(), leaving: await leaving(), losing: await losing() }
+    return { constraints, untuned, calibrated, right, restarted, octave, wrong, silent, melody: MELODY, recording: await recording(), atEnd: await replayingAtEnd(), leaving: await leaving(), losing: await losing() }
   }
 })

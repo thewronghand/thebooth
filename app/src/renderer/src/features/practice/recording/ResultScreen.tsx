@@ -13,7 +13,7 @@ import { useLatestRef } from '@/hooks/useLatestRef'
 import type { Api, JobSnapshot, Song } from '@/lib/api'
 import { bridge } from '@/lib/bridge'
 import { VOCALS_SKIPPED, type FinalScore, Leaning, Line } from './finalScore'
-import type { KeptRecording } from './recordingStore'
+import { isUnsaved, type KeptRecording } from './recordingStore'
 import { useRecordingExport } from './useRecordingExport'
 import { useReplay } from './useReplay'
 import { useResult, type Result } from './useResult'
@@ -38,7 +38,7 @@ export function ResultScreen({ api, song, recording, lines, keysEnabled, onDisca
   const scoring = useResult(api, song, recording, lines)
   const { confirm, dialog } = useConfirm()
   async function leave(next: () => void, question: string, action: string): Promise<void> {
-    if (recording.exported !== null || await confirm({ title: '녹음 버리기', message: `내보내지 않은 녹음을 버리고 ${question}`, action })) next()
+    if (!isUnsaved(recording) || await confirm({ title: '녹음 버리기', message: `내보내지 않은 녹음을 버리고 ${question}`, action })) next()
   }
   const actions = <>
     <IconAction label="다시 부르기" icon="mic" showLabel inverse onClick={() => void leave(onAgain, '다시 부를까요?', '버리고 다시 부르기')} />
@@ -75,7 +75,7 @@ function Working({ snapshot, onCancel }: { snapshot: JobSnapshot | null; onCance
 
 function ReadyResult({ api, song, recording, result: { analysis, final }, keysEnabled, actions }: { api: Api; song: Song; recording: KeptRecording; result: Result; keysEnabled: boolean; actions: React.ReactNode }) {
   const replay = useReplay(api, song.id, recording.id, analysis)
-  const exporting = useRecordingExport(api, song, recording.id)
+  const exporting = useRecordingExport(api, song, recording)
   const [showError, setShowError] = useState<string | null>(null)
   const { position, duration, playing } = replay
   const latest = useLatestRef({ playback: { playable: true, duration, now: replay.now, toggle: replay.toggle, beginSeek: replay.beginSeek, moveSeek: replay.moveSeek, endSeek: replay.endSeek } })
@@ -85,7 +85,7 @@ function ReadyResult({ api, song, recording, result: { analysis, final }, keysEn
     try { await bridge().showInFolder(path); setShowError(null) } catch { setShowError('파일 위치를 열 수 없습니다.') }
   }
   return <>
-    <Score final={final} at={position + analysis.start} onPlay={(start) => replay.play(Math.max(0, start - analysis.start))} />
+    <Score final={final} cut={recording.cut} at={position + analysis.start} onPlay={(start) => replay.play(Math.max(0, start - analysis.start))} />
     <div role="group" aria-label="녹음 조작" className="flex shrink-0 flex-col gap-2 px-4 pb-4">
       <div className="flex items-center gap-3 text-sm tabular-nums">
         <span>{formatTime(analysis.start + position)}</span>
@@ -110,11 +110,16 @@ function ReadyResult({ api, song, recording, result: { analysis, final }, keysEn
   </>
 }
 
-function Score({ final, at, onPlay }: { final: FinalScore; at: number; onPlay: (start: number) => void }) {
+function CutNotice() {
+  return <p role="status" className="break-keep text-center text-xs text-amber-200">녹음을 저장하지 못한 뒷부분은 빠졌습니다.</p>
+}
+
+function Score({ final, cut, at, onPlay }: { final: FinalScore; cut: boolean; at: number; onPlay: (start: number) => void }) {
   if ('refusal' in final) return <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
     <p className="text-sm text-brand-200">최종 점수</p>
     <p className="text-6xl font-bold">–</p>
     <p role="status" className="max-w-md break-keep">{final.refusal}</p>
+    {cut && <CutNotice />}
   </div>
   const { score, share, sections, vocalsSkipped } = final
   const facts = [['음정', percent(score.pitch)], ['박자', percent(score.rhythm)], ['부른 만큼', percent(share)]]
@@ -122,6 +127,7 @@ function Score({ final, at, onPlay }: { final: FinalScore; at: number; onPlay: (
     <div className="flex w-48 shrink-0 flex-col items-center justify-center gap-5">
       <div className="text-center"><p className="text-sm text-brand-200">최종 점수</p><output aria-label="최종 점수" className="text-7xl font-bold tabular-nums">{score.value}</output></div>
       <dl className="w-36 space-y-2 text-sm">{facts.map(([name, value]) => <div key={name} className="flex justify-between"><dt className="text-brand-200">{name}</dt><dd className="font-bold tabular-nums">{value}</dd></div>)}</dl>
+      {cut && <CutNotice />}
       {vocalsSkipped && <p role="status" className="break-keep text-center text-xs text-amber-200">{VOCALS_SKIPPED}</p>}
     </div>
     <ol aria-label="구간별 결과" className="min-h-0 min-w-0 flex-1 space-y-1 overflow-y-auto rounded-xl border border-brand-700 bg-black/20 p-2">

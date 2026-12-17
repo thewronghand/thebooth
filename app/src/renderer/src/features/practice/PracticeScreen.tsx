@@ -19,7 +19,7 @@ import { MicSettings } from './MicSettings'
 import type { RecordedSound } from './mic/messages'
 import { PitchBars } from './PitchBars'
 import type { Line } from './recording/finalScore'
-import { RECORDING_FAILED } from './recording/recordingStore'
+import { RECORDING_CUT, RECORDING_FAILED } from './recording/recordingStore'
 import { recordingDesk } from './recording/recordingDesk'
 import { ResultScreen } from './recording/ResultScreen'
 import { usePractice } from './usePractice'
@@ -57,7 +57,7 @@ export function PracticeScreen({ api, song, lines = NO_LINES, keysEnabled, modeS
   const singable = hasNotes(song)
   function failed(reason?: unknown): void {
     if (reason) logFailure(reason)
-    setRecordingError(RECORDING_FAILED)
+    setRecordingError(recordingDesk.recorded(song.id) ? RECORDING_CUT : RECORDING_FAILED)
     recordingDesk.changed()
   }
   function record(sound: RecordedSound, delay: number): void {
@@ -89,13 +89,20 @@ export function PracticeScreen({ api, song, lines = NO_LINES, keysEnabled, modeS
   }
   useReleaseEffect(() => { void recordingDesk.keep(song.id).catch(logFailure) }, [song.id])
   const toggle = () => {
-    if (!playing && position >= duration) startOver()
+    if (!playing && position >= duration) {
+      if (recorded) { void finish(); return }
+      startOver()
+    }
     practice.toggle()
+  }
+  const endSeek = (at: number) => {
+    if (recorded && at >= duration) practice.pause()
+    practice.endSeek(at)
   }
   const restart = () => { startOver(); practice.restart() }
   const latest = useLatestRef({
     pause: practice.pause,
-    playback: { playable: ready, duration, now: () => practice.clock.current.currentTime, toggle, beginSeek: practice.beginSeek, moveSeek: practice.moveSeek, endSeek: practice.endSeek }
+    playback: { playable: ready, duration, now: () => practice.clock.current.currentTime, toggle, beginSeek: practice.beginSeek, moveSeek: practice.moveSeek, endSeek }
   })
   usePlaybackKeys(keysEnabled && !micSettings && !finishing && !kept, latest)
   useAbortableEffect((signal) => {
@@ -118,7 +125,7 @@ export function PracticeScreen({ api, song, lines = NO_LINES, keysEnabled, modeS
     <div role="group" aria-label="연습 조작" className="flex shrink-0 flex-col gap-2 px-4 pb-4">
       <div className="flex items-center gap-3 text-sm tabular-nums">
         <span>{formatTime(position)}</span>
-        <SeekBar position={position} duration={duration} disabled={!ready} onBegin={practice.beginSeek} onMove={practice.moveSeek} onEnd={practice.endSeek} />
+        <SeekBar position={position} duration={duration} disabled={!ready} onBegin={practice.beginSeek} onMove={practice.moveSeek} onEnd={endSeek} />
         <span>{formatTime(duration)}</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">

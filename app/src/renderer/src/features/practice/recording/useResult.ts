@@ -3,6 +3,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useJob } from '@/hooks/useJob'
 import { errorMessage, type Api, type JobSnapshot, type RecordingAnalysis, type Song, type VocalNote } from '@/lib/api'
 import { finalScore, type FinalScore, type Line, type RecordedPitch } from './finalScore'
+import { recordingDesk } from './recordingDesk'
 import type { KeptRecording } from './recordingStore'
 
 export interface Result { analysis: RecordingAnalysis; final: FinalScore }
@@ -22,11 +23,11 @@ export function useResult(api: Api, song: Song, recording: KeptRecording, lines:
   const method = song.export_defaults?.mr_method ?? 'stems'
   const { id, takes } = recording
   useAbortableEffect((signal) => {
-    void api.analyzeRecording(song.id, id, { takes: takes.map(({ frame, frames, position, semitones }) => ({ frame, frames, position, semitones })), mr_method: method }).then(({ job_id }) => {
-      const stop = () => { void api.cancelJob(job_id).catch(() => {}) }
+    void recordingDesk.startJob(id, api, () => api.analyzeRecording(song.id, id, { takes: takes.map(({ frame, frames, position, semitones }) => ({ frame, frames, position, semitones })), mr_method: method })).then((started) => {
+      const stop = () => { void api.cancelJob(started).catch(() => {}) }
       if (signal.aborted) { stop(); return }
       signal.addEventListener('abort', stop)
-      setJobId(job_id)
+      setJobId(started)
     }).catch((reason: unknown) => { if (!signal.aborted) setFailure(errorMessage(reason, FAILED)) })
   }, [api, song.id, id, takes, method, attempt])
   const done = snapshot?.status === 'done'

@@ -17,6 +17,7 @@ interface Measured {
   untuned: Performance; calibrated: { result: string; focus: string[]; playing: boolean }; right: Performance; restarted: string; octave: Performance; wrong: Performance; silent: Performance
   melody: [number, number, number][]
   recording: { locked: boolean; failed: { alert: string; kept: boolean }; asked: string; retried: boolean; dropped: boolean; keys: number[]; takes: number; track: string; onsets: number[]; heard: number }
+  atEnd: { position: string; result: number; lost: number; stopped: boolean }
   leaving: { on: string[]; off: string[]; left: string[] }
   losing: { lost: object; denied: object }
 }
@@ -71,6 +72,9 @@ describe.skipIf(!supported)('실제 Electron에서 되돌린 소리로 잰 채�
     expect(keys).toEqual([0, 1]); expect(takes).toBe(3); expect(heard).toBeGreaterThan(1000)
     expect(onsets.length).toBeGreaterThanOrEqual(3)
     for (const onset of onsets) expect(Math.abs(onset)).toBeLessThan(30)
+  })
+  it('멈춘 채 곡 끝으로 옮겨 재생을 누르면 녹음을 버리지 않고 결과를 열고, 부르다 끝으로 옮기면 처음으로 돌아가지 않고 멈춘다', () => {
+    expect(measured.atEnd).toEqual({ position: '0:06.00', result: 1, lost: 0, stopped: true })
   })
   it('계산에 실패해도 녹음을 두고 다시 계산하며, 버릴 때는 한 번 묻고 지운다', () => {
     const { failed, retried, asked, dropped } = measured.recording

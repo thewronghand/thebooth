@@ -4,9 +4,10 @@ import { RECORDED_CHANNELS, type RecordedSound } from '@/features/practice/mic/m
 export const RECORDED_RATE = 44100
 const PART_SAMPLES = RECORDED_RATE * RECORDED_CHANNELS
 const JOIN_SECONDS = 0.002
+const MAX_UNWRITTEN_SAMPLES = PART_SAMPLES * 30
 
 export interface Take { frame: number; frames: number; position: number; semitones: number; vocals: boolean }
-export interface Recording { id: string; takes: Take[] }
+export interface Recording { id: string; takes: Take[]; cut: boolean }
 export interface RecordingSink {
   start: () => Promise<string>
   append: (id: string, part: Uint8Array<ArrayBuffer>) => Promise<void>
@@ -21,12 +22,15 @@ export class SongRecorder {
   private frames = 0
   private id: string | null = null
   private writing: Promise<void> = Promise.resolve()
+  private unwritten = 0
+  private written = 0
   private closed = false
-  private failed = false
+  private broken = false
+  private failure: unknown = null
 
   constructor(private readonly sink: RecordingSink, private readonly onFailure: () => void) {}
 
-  get empty(): boolean { return this.failed || this.takes.length === 0 }
+  get empty(): boolean { return this.takes.length === 0 || (this.failure !== null && this.written === 0) }
 
   add({ at, pcm }: RecordedSound, delay: number, heardBetween: HeardBetween): void {
     if (this.closed) return
@@ -48,12 +52,16 @@ export class SongRecorder {
     this.closed = true
     this.write()
     await this.writing
-    return this.id === null || this.takes.length === 0 ? null : { id: this.id, takes: this.takes }
+    if (this.id === null || this.written === 0) {
+      if (this.failure !== null) throw this.failure
+      return null
+    }
+    return { id: this.id, takes: this.takesWritten(), cut: this.failure !== null }
   }
   async discard(): Promise<void> {
     this.closed = true
     this.waiting = []
-    await this.writing.catch(() => {})
+    await this.writing
     if (this.id !== null) await this.sink.discard(this.id)
   }
 
@@ -71,15 +79,33 @@ export class SongRecorder {
     for (const pcm of this.waiting) { joined.set(pcm, offset); offset += pcm.length }
     this.waiting = []
     this.waitingSamples = 0
-    this.writing = this.writing.then(async () => {
+    this.unwritten += joined.length
+    if (this.unwritten > MAX_UNWRITTEN_SAMPLES) { this.fail(new Error('녹음을 쓰는 속도가 부르는 속도를 따라가지 못했습니다.')); return }
+    this.writing = this.writing.then(() => this.store(joined))
+  }
+  private async store(part: Int16Array<ArrayBuffer>): Promise<void> {
+    if (this.broken) return
+    try {
       this.id ??= await this.sink.start()
-      await this.sink.append(this.id, new Uint8Array(joined.buffer))
-    })
-    this.writing.catch(() => {
-      if (this.closed) return
-      this.closed = true
-      this.failed = true
-      this.onFailure()
-    })
+      await this.sink.append(this.id, new Uint8Array(part.buffer))
+      this.written += part.length / RECORDED_CHANNELS
+      this.unwritten -= part.length
+    } catch (reason) {
+      this.broken = true
+      this.fail(reason)
+    }
+  }
+  private fail(reason: unknown): void {
+    this.failure ??= reason
+    if (this.closed) return
+    this.closed = true
+    this.waiting = []
+    this.waitingSamples = 0
+    this.onFailure()
+  }
+  private takesWritten(): Take[] {
+    return this.takes
+      .filter(({ frame }) => frame < this.written)
+      .map((take) => ({ ...take, frames: Math.min(take.frames, this.written - take.frame) }))
   }
 }

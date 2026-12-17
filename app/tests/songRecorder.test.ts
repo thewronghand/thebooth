@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { HeardSpan } from '@/features/practice/engine/practiceEngine'
+import { SteadyDelay } from '@/features/practice/mic/steadyDelay'
 import { RECORDED_RATE as RATE, SongRecorder, type RecordingSink } from '@/features/practice/recording/songRecorder'
 
 const CHUNK = 8192
@@ -79,4 +80,44 @@ it('아무것도 부르지 않았으면 녹음을 만들지 않고, 버리면 �
   for (let index = 0; index < 12; index += 1) recorder.add(chunk(index), 0, song)
   await recorder.discard()
   expect(sink.discard).toHaveBeenCalledWith('id')
+})
+
+it('장치 지연이 흔들려도 조각이 갈라지지 않고, 지연이 정말 바뀌면 따라간다', async () => {
+  const song = heard([{ from: 0, until: Infinity, position: 0, semitones: 0, vocals: false }])
+  const sung = async (measured: (index: number) => number) => {
+    const { recorder } = made()
+    const steady = new SteadyDelay()
+    for (let index = 2; index < 60 * RATE / CHUNK; index += 1) recorder.add(chunk(index), steady.at(measured(index)), song)
+    return (await recorder.finish())!.takes
+  }
+  expect(await sung((index) => 0.1 + [0, 0.0025, 0.008, -0.005][index % 4])).toHaveLength(1)
+  const moved = await sung((index) => index < 100 ? 0.02 : 0.2)
+  expect(moved).toHaveLength(2); expect(moved[1].position).toBeCloseTo(seconds(100 * CHUNK) - 0.2, 5)
+})
+
+it('중간에 쓰지 못하면 쓴 데까지만 남기고, 그 뒤 조각은 쓰지 않는다', async () => {
+  let turn = 0
+  const { recorder, failed, parts, sink } = made(async () => { turn += 1; if (turn === 3) throw new Error('공간 부족') })
+  const song = heard([{ from: 0, until: seconds(CHUNK * 8), position: 0, semitones: 0, vocals: false }, { from: seconds(CHUNK * 8), until: Infinity, position: 50, semitones: 1, vocals: false }])
+  for (let index = 0; index < 40; index += 1) recorder.add(chunk(index), 0, song)
+  expect(recorder.empty).toBe(false)
+  const recording = await recorder.finish()
+  const written = parts.reduce((sum, part) => sum + part.length / 3, 0)
+  expect(failed).not.toHaveBeenCalled(); expect(sink.append).toHaveBeenCalledTimes(3)
+  expect(recording).toMatchObject({ id: 'id', cut: true }); expect(written).toBe(CHUNK * 12)
+  expect(recording!.takes.map(({ frame, frames }) => [frame, frames])).toEqual([[0, CHUNK * 8], [CHUNK * 8, CHUNK * 4]])
+})
+
+it('쓰기가 밀리면 30초 남짓에서 멈추고, 밀린 것까지는 남긴다', async () => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  const { recorder, failed, parts } = made(() => held)
+  const song = heard([{ from: 0, until: Infinity, position: 0, semitones: 0, vocals: false }])
+  for (let index = 0; index < 120 * RATE / CHUNK; index += 1) recorder.add(chunk(index), 0, song)
+  expect(failed).toHaveBeenCalledOnce()
+  release()
+  const recording = await recorder.finish()
+  const written = parts.reduce((sum, part) => sum + part.length / 3, 0)
+  expect(seconds(written)).toBeGreaterThan(28); expect(seconds(written)).toBeLessThanOrEqual(30)
+  expect(recording!.cut).toBe(true); expect(recording!.takes.at(-1)!.frames).toBe(written)
 })
