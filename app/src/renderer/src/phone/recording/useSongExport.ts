@@ -12,7 +12,7 @@ const FAILED = '녹음을 내보내지 못했습니다. 저장 공간을 확인�
 const OLD_ANDROID = '안드로이드 10 이상에서만 내보낼 수 있습니다.'
 const SHARE_FAILED = '공유 창을 열지 못했습니다.'
 
-export function useSongExport({ title, artist }: PracticeFile, { id, takes }: KeptRecording, result: SongResult) {
+export function useSongExport({ title, artist }: PracticeFile, { id, frames }: KeptRecording, result: SongResult) {
   const [progress, setProgress] = useState<number | null>(null)
   const [saved, setSaved] = useState<Saved | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -31,7 +31,7 @@ export function useSongExport({ title, artist }: PracticeFile, { id, takes }: Ke
       if (signal.aborted) return
       if (!allowed) { setError(OLD_ANDROID); return }
       const done = await withJobs(signal, (run) => withEncoder(signal, (encode) =>
-        exportSong(result, recordedSource({ id, takes }), { id, title, artist, voiceDb }, run, encode, (value) => { if (!signal.aborted) setProgress(value) }, signal)))
+        exportSong(result, recordedSource({ id, frames }), { id, title, artist, voiceDb }, run, encode, (value) => { if (!signal.aborted) setProgress(value) }, signal)))
       uri = done.uri
       setSaved(done)
     } catch (reason) {

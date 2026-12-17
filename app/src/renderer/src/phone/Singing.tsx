@@ -101,7 +101,7 @@ export function Singing({ file, view, micOn, onBack }: Props) {
       const { scoring: mic } = latest.current
       reopen ||= latest.current.listening
       latest.current.pause()
-      await Promise.all([mic.lastSound(), new Promise<void>((resolve) => { timeout(resolve, FADE_OUT_MS, signal) })])
+      await Promise.all([mic.lastSound(phoneDesk.tailSeconds), new Promise<void>((resolve) => { timeout(resolve, FADE_OUT_MS, signal) })])
       if (signal.aborted || !document.hidden) return
       if (reopen) latest.current.scoring.turnOff()
       const context = latest.current.engine.current?.context
@@ -164,8 +164,8 @@ export function Singing({ file, view, micOn, onBack }: Props) {
       <Monitor api={view.source} song={view.song} settings={view.settings} draft={[]} semitones={options.semitones} audio={seen} playing={playing} position={Math.max(0, position - seconds)} reloadKey={null} proxyFailed={false} fontCache={fontCache} followVideo={followVideo} fill />
       <UnstyledButton aria-label="재생 위치" aria-expanded={!syncing && (barAwake || !playing)} focusRing="inset" className="absolute inset-0 z-10" onClick={tapStage} />
       {listening && <p className="absolute top-2 right-2 z-20 rounded-full bg-brand-950/90 px-3 py-1 text-sm">지금 점수 <output aria-label="지금 점수" className="font-bold tabular-nums">{scoring.score ?? '–'}</output></p>}
-      {syncing && <SyncPanel output={output} value={delay} onChange={changeDelay} onClose={() => setSyncing(false)} />}
-      {!syncing && (barAwake || !playing || scoring.error !== null || recording.error !== null) && <div role="group" aria-label="이동" className="absolute inset-x-2 bottom-2 z-20 flex min-h-12 items-center gap-3 rounded-xl bg-brand-950/90 px-4 text-sm tabular-nums">
+      {syncing && !finishing && <SyncPanel output={output} value={delay} onChange={changeDelay} onClose={() => setSyncing(false)} />}
+      {(finishing || (!syncing && (barAwake || !playing || scoring.error !== null || recording.error !== null))) && <div role="group" aria-label="이동" className="absolute inset-x-2 bottom-2 z-20 flex min-h-12 items-center gap-3 rounded-xl bg-brand-950/90 px-4 text-sm tabular-nums">
         {practice.load === 'loading' && <span role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />소리를 준비하는 중</span>}
         {finishing && <span role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />녹음을 마무리하는 중</span>}
         {error && <span role="alert" className="text-rose-300">{error}{practice.load === 'error' && <Button type="button" appearance="link" color="inherit" className="ml-2" onClick={practice.retry}>다시 시도</Button>}</span>}

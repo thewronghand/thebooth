@@ -2,8 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import type { Take } from '@/features/practice/recording/songRecorder'
 import type { SungFrame } from '@/features/practice/scoring/score'
 import { ScoreSession } from '@/features/practice/scoring/scoreSession'
-import { voiceLag } from '@/features/practice/scoring/voiceLag'
-import { shiftTakes } from '@/phone/recording/alignTakes'
+import { LONGEST_LAG_SECONDS, voiceLag } from '@/features/practice/scoring/voiceLag'
+import { alignTakes, shiftTakes } from '@/phone/recording/alignTakes'
+import { phoneDesk } from '@/phone/recording/phoneDesk'
 import type { RunJob } from '@/phone/recording/scoring/jobs'
 import { resultOf, type SongResult } from '@/phone/recording/songResult'
 import fixture from './fixtures/phoneScorePython.json'
@@ -63,6 +64,26 @@ it('한 음만 내거나 조금만 부르면 값을 정하지 않는다', () => 
   expect(voiceLag(framesOf(() => 0.6).slice(0, 500), notes)).toBeNull()
   const flat = notes.map((note, index) => ({ ...note, midi: index % 4 === 3 ? 67 : 60 }))
   expect(voiceLag(framesOf(() => 0).map((frame) => ({ ...frame, midi: 60 })), flat)).toBeNull()
+})
+it('1초가 넘게 밀려도 찾고, 범위 밖이면 끝값을 고르지 않는다', () => {
+  for (const late of [0, 1.1, 1.5, 1.8]) expect(voiceLag(framesOf(() => late), notes)).toBeCloseTo(late, 1)
+  for (const late of [LONGEST_LAG_SECONDS + 0.1, LONGEST_LAG_SECONDS + 0.3, -0.3]) expect(voiceLag(framesOf(() => late), notes)).toBeNull()
+  expect(phoneDesk.tailSeconds).toBeGreaterThanOrEqual(LONGEST_LAG_SECONDS)
+})
+it('소리 나는 기기가 바뀐 묶음은 지연을 따로 찾는다', () => {
+  const takes: Take[] = [{ ...whole[0], frames: FRAMES / 2, route: '스피커' }, { ...whole[0], frame: FRAMES / 2, frames: FRAMES / 2, position: SECONDS / 2, route: '이어폰' }]
+  const f0 = framesOf((position) => position < SECONDS / 2 ? 0.2 : 1.5).map(({ midi }) => midi === null ? 0 : 440 * 2 ** ((midi - 69) / 12))
+  const { takes: aligned, lags } = alignTakes(takes, notes, { hop: 0.01, f0 }, FRAMES, false)
+  expect(lags[0]).toBeCloseTo(0.2, 1); expect(lags[1]).toBeCloseTo(1.5, 1)
+  aligned.forEach(({ frame }, index) => expect((frame - takes[index].frame) / RATE).toBeCloseTo(lags[index]!, 2))
+})
+it('부르다 시간차를 맞추면 이미 찾은 지연을 또 빼지 않는다', () => {
+  const session = new ScoreSession(notes, SECONDS, 0, true)
+  const late = framesOf(() => 0.6)
+  const fixed = framesOf(() => 0)
+  late.slice(0, 1600).forEach((frame) => session.sing(frame, '이어폰'))
+  fixed.slice(1600).forEach((frame) => session.sing(frame, '이어폰 0.6'))
+  expect(session.score.value).toBeGreaterThan(90)
 })
 it('박자마다 다르게 늦으면 한 값으로 맞춰도 박자 점수가 깎인다', () => {
   const session = (lateAt: (position: number) => number) => {

@@ -20,7 +20,7 @@ function newSession(engine: PracticeEngine, { followsVoice }: MicCatalog): Score
   return new ScoreSession(notes, engine.duration, engine.context.currentTime, followsVoice)
 }
 
-export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () => void, onSound?: (sound: RecordedSound, delay: number) => void, mics: MicCatalog = computerMics) {
+export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () => void, onSound?: (sound: RecordedSound, delay: number, route?: string) => void, mics: MicCatalog = computerMics) {
   const [memory, setMemory] = useState(readMic)
   const [state, setState] = useState<MicState>('off')
   const [error, setError] = useState<string | null>(null)
@@ -35,6 +35,11 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     const mic = input.current
     return mic && engine.current ? steady.at(engine.current.context.outputLatency) + (latency.current[mics.latencyKey(mic.deviceId)] ?? mic.latency) : 0
   }
+  function routeNow(): string | undefined {
+    if (!mics.followsVoice || !input.current) return undefined
+    const key = mics.latencyKey(input.current.deviceId)
+    return `${key} ${latency.current[key] ?? ''}`
+  }
   function hear({ time, midi }: PitchFrame): void {
     const current = engine.current
     const target = session.current
@@ -43,7 +48,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     if (moment < target.since) return
     const heard = current.heardAt(moment)
     if (!heard) return
-    target.sing({ ...heard, midi })
+    target.sing({ ...heard, midi }, routeNow())
     setScore(target.score.value)
   }
   function release(): void {
@@ -64,7 +69,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     try {
       const mic = await MicInput.open(current.context, current.output, device, {
         onFrame: hear,
-        onSound: (sound) => { if (input.current) onSound?.(sound, delayNow()) },
+        onSound: (sound) => { if (input.current) onSound?.(sound, delayNow(), routeNow()) },
         onLost: () => { input.current = null; onLost() }
       }, asked, mics)
       input.current = mic
@@ -82,8 +87,8 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     setState('opening')
     try { if (await open(device, () => { setState('lost'); setError(MIC_LOST) })) setState('on') } catch (reason) { setState('off'); setError(micFailure(reason, mics)) }
   }
-  function lastSound(): Promise<void> {
-    return input.current ? new Promise((resolve) => { timeout(resolve, (delayNow() + SOUND_SECONDS + SETTLE_SECONDS) * 1000) }) : Promise.resolve()
+  function lastSound(tailSeconds = 0): Promise<void> {
+    return input.current ? new Promise((resolve) => { timeout(resolve, (delayNow() + SOUND_SECONDS + SETTLE_SECONDS + tailSeconds) * 1000) }) : Promise.resolve()
   }
   function turnOff(): void { release(); setState('off'); setError(null) }
   function reset(): void {

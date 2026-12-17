@@ -15,16 +15,16 @@ type Step = { name: 'working'; stage: Stage; progress: number | null } | { name:
 
 const FIRST: Step = { name: 'working', stage: 'clean', progress: 0 }
 
-export function useSongResult(file: PracticeFile, { id, takes }: KeptRecording): Scoring {
+export function useSongResult(file: PracticeFile, { id, takes, frames }: KeptRecording): Scoring {
   const [attempt, setAttempt] = useState<{ stop: AbortController }>(() => ({ stop: new AbortController() }))
   const [step, setStep] = useState<Step>(FIRST)
   useAbortableEffect((left) => {
     const signal = AbortSignal.any([left, attempt.stop.signal])
-    withJobs(signal, (run) => resultOf(file, takes, recordedSource({ id, takes }), { run, decode: (track) => decodeOffline(file.audio, file.audio[track]) },
+    withJobs(signal, (run) => resultOf(file, takes, recordedSource({ id, frames }), { run, decode: (track) => decodeOffline(file.audio, file.audio[track]) },
       (stage, progress) => { if (!signal.aborted) setStep({ name: 'working', stage, progress }) }, signal))
       .then((result) => {
         if (signal.aborted) return
-        console.info(`[recording] 목소리 지연 ${result.lag === null ? '정하지 못함' : `${result.lag.toFixed(2)}초`}`)
+        console.info(`[recording] 목소리 지연 ${result.lags.map((lag) => lag === null ? '정하지 못함' : `${lag.toFixed(2)}초`).join(', ')}`)
         setStep({ name: 'ready', result })
       })
       .catch((reason: unknown) => {
@@ -32,7 +32,7 @@ export function useSongResult(file: PracticeFile, { id, takes }: KeptRecording):
         console.error('[recording] 점수를 계산하지 못했습니다.', reason)
         setStep({ name: 'stopped', failed: true })
       })
-  }, [file, id, takes, attempt])
+  }, [file, id, takes, frames, attempt])
 
   if (step.name === 'ready') return { state: 'ready', result: step.result }
   if (step.name === 'stopped') return { state: 'stopped', failed: step.failed, retry: () => { setStep(FIRST); setAttempt({ stop: new AbortController() }) } }

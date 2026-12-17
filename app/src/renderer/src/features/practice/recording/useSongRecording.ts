@@ -23,12 +23,12 @@ export function useSongRecording(desk: RecordingDesk, songId: string, practice: 
     setError(desk.recorded(songId) ? RECORDING_CUT : RECORDING_FAILED)
     desk.changed()
   }
-  function record(sound: RecordedSound, delay: number): void {
+  function record(sound: RecordedSound, delay: number, route?: string): void {
     const engine = practice.engine.current
     if (!engine) return
     const before = desk.recorded(songId)
     if (!before && !engine.playing) return
-    desk.recorderFor(songId, failed).add(sound, delay, (start, end) => engine.heardBetween(Math.max(start, since.current), end))
+    desk.recorderFor(songId, failed).add(sound, delay, (start, end) => engine.heardBetween(Math.max(start, since.current), end), route)
     if (!before && desk.recorded(songId)) desk.changed()
   }
   function startOver(): void {
@@ -40,7 +40,7 @@ export function useSongRecording(desk: RecordingDesk, songId: string, practice: 
   async function finish(): Promise<void> {
     practice.pause()
     setFinishing(true)
-    await scoring.lastSound()
+    await scoring.lastSound(desk.tailSeconds)
     scoring.turnOff()
     onHeardOut?.()
     try { await desk.keep(songId) } catch (reason) { failed(reason) } finally { setFinishing(false) }

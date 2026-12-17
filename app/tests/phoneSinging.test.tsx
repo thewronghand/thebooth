@@ -15,7 +15,7 @@ vi.mock('@/phone/native', () => ({
   },
   stopWith: () => {}
 }))
-vi.mock('@/phone/recording/phoneDesk', async () => ({ phoneDesk: new (await import('@/features/practice/recording/recordingStore')).RecordingDesk({ start: async () => 'one', append: async () => {}, discard: phone.discard }) }))
+vi.mock('@/phone/recording/phoneDesk', async () => ({ phoneDesk: new (await import('@/features/practice/recording/recordingStore')).RecordingDesk({ start: async () => 'one', append: async () => {}, discard: phone.discard }, { tailSeconds: 2 }) }))
 vi.mock('@/phone/recording/phoneMics', () => ({ phoneMics: () => ({ latencyKey: (id: string) => id, followsVoice: true }) }))
 vi.mock('@/features/practice/mic/micInput', async (original) => ({
   ...await original<typeof import('@/features/practice/mic/micInput')>(),
@@ -45,7 +45,7 @@ const press = async (label: string) => { (button(label)!.props.onClick as () => 
 
 const hear = async () => { mic.sound!({ at: 44100, pcm: new Int16Array(3 * 8192) }); await flush() }
 const singing = async () => { await press('마이크'); await press('재생'); await hear() }
-const waitFor = (check: () => void) => vi.waitFor(async () => { await flush(); check() }, 3000)
+const waitFor = (check: () => void) => vi.waitFor(async () => { await flush(); check() }, 4000)
 const hide = async (hidden: boolean) => { page.hidden = hidden; for (const listener of [...visibility]) listener(); await flush() }
 const onBack = vi.fn()
 
@@ -122,6 +122,17 @@ describe('폰에서 녹음하며 부르기', () => {
     await singing(); await press('끝내기')
     await waitFor(() => expect(phoneDesk.keptFor(file.projectId)).toMatchObject({ takes: [{ frames: 8192 }] }))
     expect(mic.stop).toHaveBeenCalled()
+  })
+  it('끝낸 뒤 지연만큼 소리를 더 받고, 그동안 싱크 창이 열려 있어도 마무리하는 중이라고 보인다', async () => {
+    const heard = vi.spyOn(engine, 'heardBetween')
+    await singing(); await press('싱크'); await press('끝내기'); heard.mockReturnValue([])
+    const status = () => JSON.stringify(find((item) => item.props.role === 'status')?.props.children ?? '')
+    expect(status()).toContain('녹음을 마무리하는 중'); expect(button('재생')!.props.disabled).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 1500)); await flush()
+    expect(phoneDesk.keptFor(file.projectId)).toBeNull(); expect(mic.stop).not.toHaveBeenCalled(); expect(status()).toContain('녹음을 마무리하는 중')
+    mic.sound!({ at: 44100 + 8192, pcm: new Int16Array(3 * 8192) })
+    await waitFor(() => expect(phoneDesk.keptFor(file.projectId)).toMatchObject({ frames: 8192 * 2, takes: [{ frames: 8192 }] }))
+    heard.mockRestore()
   })
   it('다른 앱으로 나가면 그 자리에서 멈추고, 마지막 소리까지 받은 뒤 마이크를 닫는다', async () => {
     engine.context.outputLatency = 0.5; await singing(); await hide(true)

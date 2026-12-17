@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { RECORDED_CHANNELS } from '@/features/practice/mic/messages'
 import { RecordingDesk } from '@/features/practice/recording/recordingStore'
 import type { Recording } from '@/features/practice/recording/songRecorder'
+import { LONGEST_LAG_SECONDS } from '@/features/practice/scoring/voiceLag'
 import { recordings } from '@/phone/native'
 import { base64 } from './base64'
 import { readRange } from './readRange'
@@ -15,11 +16,11 @@ export const phoneDesk = new RecordingDesk({
   start: async () => (await recordings.start()).id,
   append: async (id, part) => { paths.set(id, (await recordings.append({ id, name: INPUT, data: base64(part) })).path) },
   discard: async (id) => { paths.delete(id); await recordings.discard({ id }) }
-})
+}, { tailSeconds: LONGEST_LAG_SECONDS })
 
-export function recordedSource({ id, takes }: Pick<Recording, 'id' | 'takes'>): RecordedSource {
+export function recordedSource({ id, frames }: Pick<Recording, 'id' | 'frames'>): RecordedSource {
   return {
-    frames: Math.max(0, ...takes.map(({ frame, frames }) => frame + frames)),
+    frames,
     read: async (first, count) => {
       const path = paths.get(id)
       if (!path) throw new Error('녹음 파일이 없습니다.')

@@ -13,8 +13,10 @@ export function shiftTakes(takes: readonly Take[], lag: number, recorded: number
   })
 }
 
-export function alignTakes(takes: readonly Take[], notes: readonly ScoreNote[], pitch: RecordedPitch, recorded: number, speaker: boolean): { takes: Take[]; lag: number | null } {
-  const sung = sungFrames(speaker ? takes.filter(({ vocals }) => !vocals) : takes, pitch)
-  const lag = voiceLag(sung, notes)
-  return { takes: shiftTakes(takes, lag ?? 0, recorded), lag }
+export function alignTakes(takes: readonly Take[], notes: readonly ScoreNote[], pitch: RecordedPitch, recorded: number, speaker: boolean): { takes: Take[]; lags: (number | null)[] } {
+  const lags = new Map([...new Set(takes.map(({ route }) => route))].map((route) => {
+    const sung = sungFrames(takes.filter((take) => take.route === route && !(speaker && take.vocals)), pitch)
+    return [route, voiceLag(sung, notes)]
+  }))
+  return { takes: takes.flatMap((take) => shiftTakes([take], lags.get(take.route) ?? 0, recorded)), lags: [...lags.values()] }
 }

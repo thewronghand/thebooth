@@ -1,4 +1,4 @@
-import { SongRecorder, type Recording, type RecordingSink } from './songRecorder'
+import { SongRecorder, type RecorderOptions, type Recording, type RecordingSink } from './songRecorder'
 import { stopJob, type JobApi } from './stopJob'
 
 export const RECORDING_FAILED = '녹음을 저장하지 못해 멈췄습니다. 디스크 공간을 확인한 뒤 처음부터 다시 불러 주세요.'
@@ -17,7 +17,11 @@ export class RecordingDesk {
   private readonly jobs = new Map<string, (() => Promise<void>)[]>()
   private readonly listeners = new Set<() => void>()
 
-  constructor(private readonly sink: RecordingSink) {}
+  readonly tailSeconds: number
+
+  constructor(private readonly sink: RecordingSink, private readonly options: RecorderOptions = {}) {
+    this.tailSeconds = options.tailSeconds ?? 0
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -26,7 +30,7 @@ export class RecordingDesk {
   recorderFor(songId: string, onFailure: () => void): SongRecorder {
     if (this.singing?.songId === songId) return this.singing.recorder
     this.drop()
-    const recorder = new SongRecorder(this.sink, onFailure)
+    const recorder = new SongRecorder(this.sink, onFailure, this.options)
     this.singing = { songId, recorder }
     return recorder
   }
