@@ -1,12 +1,12 @@
-import { Button, Modal, UnstyledButton } from '@thewrong/ui'
-import { useState } from 'react'
+import { Button, UnstyledButton } from '@thewrong/ui'
+import { useRef, useState } from 'react'
 import { AppIcon } from '@/components/AppIcon'
 import { Spinner } from '@/components/Spinner'
-import { useConfirm } from '@/components/useConfirm'
 import { IconAction } from '@/features/songs/IconAction'
 import { clockTime } from './clockTime'
 import { Licenses } from './Licenses'
 import type { StoredSong } from './native'
+import { PhoneModal } from './PhoneModal'
 import { useBackButton } from './useBackButton'
 import type { useSongLibrary } from './useSongLibrary'
 
@@ -14,17 +14,16 @@ interface Props { library: ReturnType<typeof useSongLibrary>; onOpen: (song: Sto
 
 export function SongList({ library, onOpen, onScan }: Props) {
   const { list, progress, failures, error } = library
-  const { confirm, cancel, dialog } = useConfirm()
-  const [confirming, setConfirming] = useState(false)
+  const [removing, setRemoving] = useState<StoredSong | null>(null)
+  const keep = useRef<HTMLButtonElement>(null)
   const [licenses, setLicenses] = useState(false)
-  useBackButton(confirming, cancel)
+  const cancel = () => setRemoving(null)
+  useBackButton(removing !== null, cancel)
   useBackButton(failures.length > 0, library.clearFailures)
 
-  async function remove(song: StoredSong): Promise<void> {
-    setConfirming(true)
-    const confirmed = await confirm({ title: '곡 삭제', message: `'${song.title}'을(를) 이 폰에서 지웁니다. 다시 부르려면 연습 파일을 다시 등록해야 합니다.`, action: '삭제' })
-    setConfirming(false)
-    if (confirmed) library.remove(song.id)
+  function remove(): void {
+    if (removing) library.remove(removing.id)
+    setRemoving(null)
   }
 
   return <div className="flex h-full flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
@@ -50,16 +49,19 @@ export function SongList({ library, onOpen, onScan }: Props) {
           </span>
           <span className="shrink-0 text-sm tabular-nums text-brand-200">{clockTime(song.duration)}</span>
         </UnstyledButton>
-        <IconAction label="삭제" ariaLabel={`${song.title} 삭제`} icon="trash" inverse touch onClick={() => { void remove(song) }} />
+        <IconAction label="삭제" ariaLabel={`${song.title} 삭제`} icon="trash" inverse touch onClick={() => setRemoving(song)} />
       </li>)}
     </ul>}
-    {dialog}
-    <Modal isOpen={failures.length > 0} onClose={library.clearFailures} title="등록하지 못한 파일" widthPx={440}
+    <PhoneModal isOpen={removing !== null} onClose={cancel} title="곡 삭제" initialFocus={keep} describedBy="remove-song"
+      footer={<div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4"><Button ref={keep} type="button" variant="secondary" appearance="outlined" onClick={cancel}>취소</Button><Button type="button" variant="danger" onClick={remove}>삭제</Button></div>}>
+      <p id="remove-song" className="px-5 pb-5 text-sm">{removing && `'${removing.title}'을(를) 이 폰에서 지웁니다. 다시 부르려면 연습 파일을 다시 등록해야 합니다.`}</p>
+    </PhoneModal>
+    <PhoneModal isOpen={failures.length > 0} onClose={library.clearFailures} title="등록하지 못한 파일"
       footer={<div className="flex justify-end border-t border-slate-200 px-5 py-4"><Button type="button" onClick={library.clearFailures}>확인</Button></div>}>
       <ul className="flex flex-col gap-3 px-4 pb-5 text-sm text-slate-900">
         {failures.map(({ name, reason }, index) => <li key={index} className="flex flex-col gap-0.5"><span className="font-semibold [overflow-wrap:anywhere]">{name}</span><span>{reason}</span></li>)}
       </ul>
-    </Modal>
+    </PhoneModal>
     {licenses && <Licenses onClose={() => setLicenses(false)} />}
   </div>
 }

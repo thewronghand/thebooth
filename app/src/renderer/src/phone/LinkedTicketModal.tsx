@@ -1,6 +1,7 @@
-import { Button, Modal } from '@thewrong/ui'
+import { Button } from '@thewrong/ui'
 import { DOWNLOAD_PROBLEMS, megabytes } from './library'
 import type { LinkedTicket } from './native'
+import { PhoneModal } from './PhoneModal'
 import { useBackButton } from './useBackButton'
 
 interface Props { linked: LinkedTicket | null; replacing: boolean; onAccept: (ticket: string) => void; onClose: () => void }
@@ -16,7 +17,7 @@ function Question({ hosts, size, replacing }: { hosts: readonly string[]; size: 
 export function LinkedTicketModal({ linked, replacing, onAccept, onClose }: Props) {
   useBackButton(linked !== null, onClose)
   const ticket = linked && 'ticket' in linked ? linked : null
-  return <Modal isOpen={linked !== null} onClose={onClose} title={ticket ? '이 PC에서 곡을 받을까요?' : 'QR로 받지 못했습니다'} widthPx={440}
+  return <PhoneModal isOpen={linked !== null} onClose={onClose} title={ticket ? '이 PC에서 곡을 받을까요?' : 'QR로 받지 못했습니다'}
     footer={<div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
       <Button type="button" variant={ticket ? 'secondary' : 'primary'} onClick={onClose}>{ticket ? '취소' : '확인'}</Button>
       {ticket && <Button type="button" onClick={() => onAccept(ticket.ticket)}>받기</Button>}
@@ -25,5 +26,5 @@ export function LinkedTicketModal({ linked, replacing, onAccept, onClose }: Prop
       {ticket && <Question hosts={ticket.hosts} size={ticket.size} replacing={replacing} />}
       {linked && 'problem' in linked && <p role="alert">{DOWNLOAD_PROBLEMS[linked.problem]}</p>}
     </div>
-  </Modal>
+  </PhoneModal>
 }

@@ -8,9 +8,10 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 vi.mock('@/phone/native', () => ({ songs: { addListener: async (event: string, listener: (linked: object) => void) => { if (event === 'linked') phone.link = listener; return { remove: async () => {} } } }, stopWith: () => {} }))
 vi.mock('@/phone/useBackButton', () => ({ useBackButton: () => {} }))
 vi.mock('@/phone/useSongLibrary', () => ({ useSongLibrary: () => library }))
-import { Button, Modal } from '@thewrong/ui'
+import { Button } from '@thewrong/ui'
 import { LinkedTicketModal } from '@/phone/LinkedTicketModal'
 import { PhoneApp } from '@/phone/PhoneApp'
+import { PhoneModal } from '@/phone/PhoneModal'
 import { QrScreen } from '@/phone/QrScreen'
 import { SingScreen } from '@/phone/SingScreen'
 import { SongList } from '@/phone/SongList'
@@ -37,7 +38,7 @@ beforeEach(async () => { vi.clearAllMocks(); app = new HookHarness(PhoneApp); aw
 afterEach(() => app.unmount())
 
 it('밖에서 온 링크는 받기 전에 묻고, 거절하면 아무것도 하지 않는다', async () => {
-  expect(modal().type).toBe(Modal); expect(modal().props.isOpen).toBe(false)
+  expect(modal().type).toBe(PhoneModal); expect(modal().props.isOpen).toBe(false)
   await link(first)
   expect(modal().props.isOpen).toBe(true); expect(question()).toContain('52.6MB'); expect(question()).toContain('192.168.0.12, 10.0.0.5')
   expect(find(QrScreen)).toBeUndefined()
