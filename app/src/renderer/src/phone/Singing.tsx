@@ -23,6 +23,7 @@ import { stage, stopWith } from './native'
 import type { PracticeView } from './practiceScreenSource'
 import { openPracticeSound } from './practiceSound'
 import { PhoneModal } from './PhoneModal'
+import { LEAVE_QUESTION } from './recording/dropQuestion'
 import { phoneDesk } from './recording/phoneDesk'
 import { phoneMics } from './recording/phoneMics'
 import { readSync, writeSync } from './syncMemory'
@@ -118,7 +119,7 @@ export function Singing({ file, view, micOn, onBack }: Props) {
   function ended(): void { if (recorded) void recording.finish() }
   async function leave(): Promise<void> {
     practice.pause()
-    if (recorded && !await confirm({ title: '녹음 버리기', message: '내보내지 않은 녹음을 버리고 곡 목록으로 돌아갈까요?', action: '버리고 나가기' })) return
+    if (recorded && !await confirm(LEAVE_QUESTION)) return
     onBack()
   }
   function play(): void { if (!recording.finishAtEnd()) void withSound(practice.play) }
