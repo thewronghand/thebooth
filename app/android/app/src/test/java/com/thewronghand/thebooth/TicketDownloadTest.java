@@ -129,7 +129,7 @@ public class TicketDownloadTest {
         File received = download(port).run(store);
         assertArrayEquals(song, Files.readAllBytes(received.toPath()));
         assertEquals(incoming, received.getParentFile());
-        assertEquals("GET /" + TOKEN + " HTTP/1.1\nHost: 192.168.0.2:" + port + "\nConnection: close\n", requests.get(0));
+        assertEquals("GET /" + TOKEN + " HTTP/1.1\nHost: 192.168.0.2:" + port + "\nContent-Length: 0\nConnection: close\n", requests.get(0));
         assertEquals(song.length, (long) progress.get(progress.size() - 1));
     }
 
@@ -183,6 +183,34 @@ public class TicketDownloadTest {
             output.write(song, 0, song.length / 2);
         }))));
         assertTrue(progress.get(progress.size() - 1) > 0);
+    }
+
+    @Test
+    public void 빈_머리말은_알_수_없는_응답으로_보고_다음_주소를_쓴다() throws Exception {
+        Answer empty = (client, output) -> output.write("\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+        assertEquals("unreachable", problem(download(serve(empty))));
+        assertEquals(song.length, download(serve(empty), serve(whole())).run(store).length());
+    }
+
+    @Test
+    public void 다_받은_뒤에만_받은_주소로_알린다() throws Exception {
+        int port = serve(whole());
+        TicketDownload download = download(closedPort(), port);
+        download.run(store);
+        assertEquals(1, requests.size());
+        // 화면이 닫히며 온 취소가 알림을 막지 않는다.
+        download.cancel();
+        download.confirm();
+        assertEquals("POST /" + TOKEN + " HTTP/1.1\nHost: 192.168.0.2:" + port + "\nContent-Length: 0\nConnection: close\n", requests.get(1));
+    }
+
+    @Test
+    public void 알리지_못해도_받은_파일은_남는다() throws Exception {
+        TicketDownload download = download(serve(whole()));
+        File received = download.run(store);
+        for (ServerSocket server : servers) server.close();
+        download.confirm();
+        assertArrayEquals(song, Files.readAllBytes(received.toPath()));
     }
 
     @Test

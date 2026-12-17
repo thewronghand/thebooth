@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 
 /**
  * QR에 적힌 주소를 차례로 불러 연습 파일 하나를 받는다. 200 응답 하나만 알아듣는 작은 HTTP 요청이라 리다이렉트나 다른 주소로
- * 옮겨 갈 길이 없다. 크기와 sha256이 QR과 같을 때만 파일이 남는다.
+ * 옮겨 갈 길이 없다. 크기와 sha256이 QR과 같을 때만 파일이 남고, 그때 confirm으로 PC에 다 받았다고 알린다.
  */
 final class TicketDownload {
 
@@ -36,6 +36,7 @@ final class TicketDownload {
     private final Sockets sockets;
     private final LongConsumer progress;
     private Socket socket;
+    private InetSocketAddress source;
     private boolean cancelled = false;
 
     TicketDownload(PhoneTicket ticket, Sockets sockets, LongConsumer progress) {
@@ -58,6 +59,18 @@ final class TicketDownload {
         }
     }
 
+    /** run이 파일을 돌려준 뒤에만 부른다. 알리지 못해도 받은 파일은 그대로 쓰고, PC에는 QR이 남는다. */
+    void confirm() {
+        try (Socket opened = sockets.to(source.getAddress())) {
+            opened.connect(source, CONNECT_TIMEOUT_MS);
+            opened.setSoTimeout(ANSWER_TIMEOUT_MS);
+            opened.getOutputStream().write(request("POST", source));
+            head(opened.getInputStream());
+        } catch (IOException ignored) {
+            // 받은 파일에는 영향이 없다.
+        }
+    }
+
     synchronized void cancel() {
         cancelled = true;
         close(socket);
@@ -75,7 +88,7 @@ final class TicketDownload {
                 use(opened);
                 opened.connect(host, CONNECT_TIMEOUT_MS);
                 opened.setSoTimeout(ANSWER_TIMEOUT_MS);
-                opened.getOutputStream().write(request(host));
+                opened.getOutputStream().write(request("GET", host));
                 InputStream body = new BufferedInputStream(opened.getInputStream(), 64 * 1024);
                 String[] head = head(body);
                 if (!OK.matcher(head[0]).matches()) {
@@ -84,6 +97,7 @@ final class TicketDownload {
                 }
                 if (length(head) == ticket.size) {
                     opened.setSoTimeout(BODY_TIMEOUT_MS);
+                    source = host;
                     return body;
                 }
                 problem = "damaged";
@@ -101,9 +115,9 @@ final class TicketDownload {
         if (cancelled) close(socket);
     }
 
-    private byte[] request(InetSocketAddress host) {
+    private byte[] request(String method, InetSocketAddress host) {
         String name = host.getAddress().getHostAddress() + ":" + host.getPort();
-        return ("GET /" + ticket.token + " HTTP/1.1\r\nHost: " + name + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII);
+        return (method + " /" + ticket.token + " HTTP/1.1\r\nHost: " + name + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII);
     }
 
     private static String[] head(InputStream source) throws IOException {
@@ -115,7 +129,9 @@ final class TicketDownload {
             head.write(next);
             matched = next == "\r\n\r\n".charAt(matched) ? matched + 1 : next == '\r' ? 1 : 0;
         }
-        return head.toString("US-ASCII").split("\r\n");
+        String[] lines = head.toString("US-ASCII").split("\r\n");
+        if (lines.length == 0) throw new IOException("응답을 알 수 없습니다.");
+        return lines;
     }
 
     private static long length(String[] head) {

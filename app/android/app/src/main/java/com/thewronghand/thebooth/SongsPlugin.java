@@ -110,7 +110,12 @@ public class SongsPlugin extends Plugin {
         }
         stopDownload(next);
         // 앱이 켜질 때의 정리가 끝난 뒤에 받아야 받던 파일이 지워지지 않는다. 받는 동안 곡 목록은 막지 않는다.
-        worker.execute(() -> downloads.execute(() -> call.resolve(run(next))));
+        worker.execute(() -> downloads.execute(() -> {
+            JSObject result = run(next);
+            call.resolve(result);
+            // 등록이 PC의 답을 기다리지 않게 결과를 먼저 돌려준다.
+            if (result.has("token")) next.confirm();
+        }));
     }
 
     @PluginMethod
@@ -157,7 +162,7 @@ public class SongsPlugin extends Plugin {
         keepScreenOn(true);
         try {
             return describe(new JSObject(), next.run(store));
-        } catch (IOException error) {
+        } catch (IOException | RuntimeException error) {
             return problem(error);
         } finally {
             keepScreenOn(false);
@@ -168,7 +173,7 @@ public class SongsPlugin extends Plugin {
         return file.put("token", received.getName()).put("path", received.getPath());
     }
 
-    private static JSObject problem(IOException error) {
+    private static JSObject problem(Exception error) {
         if (error instanceof SongStore.Rejected rejected) return new JSObject().put("problem", rejected.problem);
         Logger.error("연습 파일 받기 실패", error);
         return new JSObject();
