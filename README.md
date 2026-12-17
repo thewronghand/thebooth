@@ -328,7 +328,8 @@ pnpm test:android        # 곡 보관 코드(Java) 시험. 폰이나 에뮬레�
 백업·기기 이전에서 빠진다.
 
 인터넷·네트워크 상태·카메라 권한은 QR로 받을 때만 쓴다. QR은 폰 안에서 읽고, 네이티브 코드
-(`TicketDownload.java`)가 QR에 적힌 사설 IPv4 주소에서만 받는다. 화면(웹뷰)은 앱에 든 파일만 읽고
+(`TicketDownload.java`)가 QR에 적힌 사설 IPv4 주소에서만 받는다. QR은 `thebooth://send/…` 링크라 폰
+기본 카메라로 찍어도 앱이 열리고, 이렇게 밖에서 연 링크는 받기 전에 한 번 묻는다. 화면(웹뷰)은 앱에 든 파일만 읽고
 밖으로 나가는 요청이 막혀 있다(`OfflineWebView.java`, `capacitor.config.json`, `phone/index.html`의 CSP).
 
 버전을 올리지 않고 APK를 다시 나눠 줄 때는 `app/android/app/build.gradle`의 `phoneBuild`를 올린다.

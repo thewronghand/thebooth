@@ -27,6 +27,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- PC가 띄운 QR의 링크. 폰 기본 카메라로 찍으면 열린다. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="thebooth" android:host="send" />
+            </intent-filter>
+
             <!-- 파일 앱은 모르는 확장자를 대개 octet-stream으로 넘긴다. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

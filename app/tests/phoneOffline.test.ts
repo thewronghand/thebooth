@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
+import phoneTicket from './fixtures/phoneTicket.json'
 
 const read = (file: string): string => readFileSync(resolve(file), 'utf8')
 const android = (file: string): string => read(`android/app/src/main/${file}`)
@@ -26,4 +27,10 @@ it('QR 받기에 필요한 권한만 쓰고 암호화하지 않은 연결을 앱
   const manifest = android('AndroidManifest.xml')
   expect([...manifest.matchAll(/uses-permission android:name="android\.permission\.(\w+)"/g)].map(([, name]) => name)).toEqual(['INTERNET', 'ACCESS_NETWORK_STATE', 'CAMERA'])
   expect(manifest).not.toMatch(/usesCleartextTraffic|networkSecurityConfig/)
+})
+
+it('QR 링크를 찍으면 이 앱이 열리게 등록한다', () => {
+  const link = new URL(phoneTicket.text)
+  const filter = [...android('AndroidManifest.xml').matchAll(/<intent-filter>[\s\S]*?<\/intent-filter>/g)].map(([text]) => text).find((text) => text.includes(`android:scheme="${link.protocol.slice(0, -1)}" android:host="${link.host}"`))
+  for (const part of ['action.VIEW', 'category.DEFAULT', 'category.BROWSABLE']) expect(filter).toContain(`android.intent.${part}`)
 })

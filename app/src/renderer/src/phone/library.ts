@@ -6,6 +6,7 @@ export interface Failure { name: string; reason: string }
 
 const COPY_FAILED = '폰에 복사하지 못했습니다. 저장 공간을 확인하고 다시 골라 주세요.'
 const REJECTED = { other: PRACTICE_FILE_MESSAGES.other, large: '파일이 너무 큽니다. 폰용 연습 파일이 맞는지 확인해 주세요.' }
+export const megabytes = (bytes: number): string => `${(bytes / 1e6).toFixed(1)}MB`
 export const DOWNLOAD_FAILED = '폰에 받지 못했습니다. 저장 공간을 확인하고 다시 찍어 주세요.'
 export const DOWNLOAD_PROBLEMS: Record<DownloadProblem, string> = {
   ...REJECTED,

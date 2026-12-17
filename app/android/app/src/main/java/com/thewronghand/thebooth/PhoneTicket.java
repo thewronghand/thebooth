@@ -9,12 +9,14 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** PC 앱이 QR에 적은 내용. 쓰는 쪽은 app/src/shared/phoneSend.ts다. 사설 IPv4가 아닌 주소가 하나라도 있으면 받지 않는다. */
+/** PC 앱이 QR에 적은 링크. 폰 기본 카메라로 찍어도 이 앱이 열린다. 쓰는 쪽은 app/src/shared/phoneSend.ts다. 사설 IPv4가 아닌 주소가 하나라도 있으면 받지 않는다. */
 final class PhoneTicket {
 
-    private static final Pattern ANY_VERSION = Pattern.compile("theboothsend/(\\d{1,4})/.*", Pattern.DOTALL);
+    static final String SCHEME = "thebooth";
+
+    private static final Pattern ANY_VERSION = Pattern.compile("thebooth://send/(\\d{1,4})/.*", Pattern.DOTALL);
     private static final Pattern VERSION_1 = Pattern.compile(
-        "theboothsend/1/(\\d{1,12})/([A-Za-z0-9_-]{43})/([A-Za-z0-9_-]{22,64})((?:/[0-9.]{7,15}:\\d{4,5}){1,8})"
+        "thebooth://send/1/(\\d{1,12})/([A-Za-z0-9_-]{43})/([A-Za-z0-9_-]{22,64})((?:/[0-9.]{7,15}:\\d{4,5}){1,8})"
     );
     private static final Pattern OCTET = Pattern.compile("0|[1-9]\\d{0,2}");
     private static final int MIN_PORT = 1024;

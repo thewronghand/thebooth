@@ -28,6 +28,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
@@ -71,6 +72,10 @@ public class SongsPlugin extends Plugin {
         Uri uri = intent.getData();
         boolean reopened = (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         if (!Intent.ACTION_VIEW.equals(intent.getAction()) || uri == null || reopened) return;
+        if (PhoneTicket.SCHEME.equals(uri.getScheme())) {
+            notifyListeners("linked", linked(uri.toString()), true);
+            return;
+        }
         notifyListeners("opening", new JSObject(), true);
         worker.execute(() -> notifyListeners("opened", receive(List.of(uri)), true));
     }
@@ -116,6 +121,18 @@ public class SongsPlugin extends Plugin {
             // 등록이 PC의 답을 기다리지 않게 결과를 먼저 돌려준다.
             if (result.has("token")) next.confirm();
         }));
+    }
+
+    /** 웹페이지나 다른 앱도 이 링크를 열 수 있다. 여기서는 받지 않고 화면에 넘겨 사용자에게 묻는다. */
+    private static JSObject linked(String link) {
+        try {
+            PhoneTicket ticket = PhoneTicket.parse(link, MAX_FILE_BYTES);
+            JSArray hosts = new JSArray();
+            for (InetSocketAddress host : ticket.hosts) hosts.put(host.getAddress().getHostAddress());
+            return new JSObject().put("ticket", link).put("size", ticket.size).put("hosts", hosts);
+        } catch (IOException error) {
+            return problem(error);
+        }
     }
 
     @PluginMethod

@@ -17,7 +17,9 @@ import { QrScreen } from '@/phone/QrScreen'
 import { Button } from '@thewrong/ui'
 import phoneTicket from './fixtures/phoneTicket.json'
 
-const props = { onClose: vi.fn(), onReceived: vi.fn(), onPickFile: vi.fn() }
+let ticket: string | null = null
+let paused = false
+const props = { onTicket: (next: string | null) => { ticket = next; screen.rerender() }, onClose: vi.fn(), onReceived: vi.fn(), onPickFile: vi.fn() }
 let screen: HookHarness
 let receiving: HookHarness | undefined
 let finish: (result: object) => void
@@ -34,9 +36,9 @@ const scan = async (text: string): Promise<void> => {
 }
 
 beforeEach(async () => {
-  vi.clearAllMocks(); receiving = undefined
+  vi.clearAllMocks(); receiving = undefined; ticket = null; paused = false
   phone.download.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
-  screen = new HookHarness(() => QrScreen(props)); await flush()
+  screen = new HookHarness(() => QrScreen({ ...props, ticket, paused })); await flush()
 })
 afterEach(() => { screen.unmount(); receiving?.unmount() })
 
@@ -77,4 +79,10 @@ it.each([
 it('카메라 권한이 없으면 이유와 파일로 등록하는 길을 알린다', async () => {
   (camera()!.props.onProblem as (problem: string) => void)('denied'); await flush()
   expect(alert()).toContain('카메라 권한'); expect(alert()).toContain('파일로 등록'); expect(button(screen.tree, '파일로 등록')).toBeDefined()
+})
+
+it('밖에서 온 링크를 물어보는 동안에는 찍은 QR로 받기를 시작하지 않는다', async () => {
+  paused = true; screen.rerender(); await flush()
+  await scan(phoneTicket.text)
+  expect(ticket).toBeNull(); expect(phone.download).not.toHaveBeenCalled()
 })

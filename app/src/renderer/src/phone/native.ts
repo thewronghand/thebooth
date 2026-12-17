@@ -4,6 +4,7 @@ export interface SongRecord { id: string; title: string; artist: string | null; 
 export interface StoredSong extends SongRecord { path: string }
 export interface ReceivedFile { name: string; token?: string; path?: string; problem?: 'other' | 'large' }
 export type DownloadProblem = 'unreachable' | 'expired' | 'interrupted' | 'damaged' | 'newer' | 'foreign' | 'large' | 'other'
+export type LinkedTicket = { ticket: string; size: number; hosts: string[] } | { problem: DownloadProblem }
 export interface SoundOutput { name: string }
 
 interface SongsPlugin {
@@ -16,6 +17,7 @@ interface SongsPlugin {
   remove(request: { id: string }): Promise<void>
   addListener(event: 'opening', listener: () => void): Promise<PluginListenerHandle>
   addListener(event: 'downloading', listener: (progress: { received: number; total: number }) => void): Promise<PluginListenerHandle>
+  addListener(event: 'linked', listener: (linked: LinkedTicket) => void): Promise<PluginListenerHandle>
   addListener(event: 'opened', listener: (opened: { files: ReceivedFile[] }) => void): Promise<PluginListenerHandle>
 }
 interface StagePlugin {

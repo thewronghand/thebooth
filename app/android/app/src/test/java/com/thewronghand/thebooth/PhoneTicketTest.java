@@ -21,7 +21,7 @@ public class PhoneTicketTest {
     private static final String TOKEN = "t".repeat(32);
 
     private static String ticket(Object version, Object size, String hash, String token, String... hosts) {
-        return "theboothsend/" + version + "/" + size + "/" + hash + "/" + token + "/" + String.join("/", hosts);
+        return "thebooth://send/" + version + "/" + size + "/" + hash + "/" + token + "/" + String.join("/", hosts);
     }
 
     private static String problem(String text) {
@@ -57,7 +57,7 @@ public class PhoneTicketTest {
     public void 이_앱이_만든_형식이_아니면_받지_않는다() {
         String host = "192.168.0.2:5000";
         for (String text : new String[] {
-            null, "", "https://example.com", "http://192.168.0.2:5000/a", "theboothsend", "theboothsend/1", " " + ticket(1, 10, HASH, TOKEN, host), ticket(1, 10, HASH, TOKEN, host) + "\n",
+            null, "", "https://example.com", "http://192.168.0.2:5000/a", "thebooth://send", "thebooth://send/1", "thebooth://other/1/a", "theboothsend/1/a", " " + ticket(1, 10, HASH, TOKEN, host), ticket(1, 10, HASH, TOKEN, host) + "\n",
             ticket(0, 10, HASH, TOKEN, host), ticket(1, 0, HASH, TOKEN, host), ticket(1, -1, HASH, TOKEN, host), ticket(1, 10, HASH.substring(1), TOKEN, host), ticket(1, 10, HASH, "짧음", host),
             ticket(1, 10, HASH, "t".repeat(21), host), ticket(1, 10, HASH, TOKEN), ticket(1, 10, HASH, TOKEN, "example.com:5000"), ticket(1, 10, HASH, TOKEN, "192.168.0.2"), ticket(1, 10, HASH, TOKEN, "192.168.0.2:80"),
             ticket(1, 10, HASH, TOKEN, "192.168.0.2:70000"), ticket(1, 10, HASH, TOKEN, "192.168.0.256:5000"), ticket(1, 10, HASH, TOKEN, "192.168.000.2:5000"), ticket(1, 10, HASH, TOKEN, "192.168.0:5000"),
@@ -67,7 +67,7 @@ public class PhoneTicketTest {
 
     @Test
     public void 새_형식과_너무_큰_파일은_따로_알린다() {
-        assertEquals("newer", problem("theboothsend/2/무엇이든"));
+        assertEquals("newer", problem("thebooth://send/2/무엇이든"));
         assertEquals("large", problem(ticket(1, MAX + 1, HASH, TOKEN, "192.168.0.2:5000")));
     }
 

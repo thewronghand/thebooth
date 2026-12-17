@@ -44,10 +44,10 @@ it('열면 보내기를 시작하고 QR, 진행률, 완료를 차례로 보이�
   let path: string | null = FILE
   const harness = await mount(() => PhoneSendModal({ path, onClose: () => {} }))
   expect(thebooth.startPhoneSend).toHaveBeenCalledExactlyOnceWith(FILE)
-  expect(findElement(await tell(harness, { status: 'waiting', ticket: 'theboothsend/1', interrupted: false }), (item) => item.type === QrCode)?.props.text).toBe('theboothsend/1')
+  expect(findElement(await tell(harness, { status: 'waiting', ticket: 'thebooth://send/1', interrupted: false }), (item) => item.type === QrCode)?.props.text).toBe('thebooth://send/1')
   expect(findElement(body(harness), (item) => item.props.role === 'alert')).toBeUndefined()
   expect(findElement(await tell(harness, { status: 'sending', sent: 1, total: 4 }), (item) => item.type === ProgressBar)?.props.value).toBe(0.25)
-  const again = await tell(harness, { status: 'waiting', ticket: 'theboothsend/1', interrupted: true })
+  const again = await tell(harness, { status: 'waiting', ticket: 'thebooth://send/1', interrupted: true })
   expect(findElement(again, (item) => item.props.role === 'alert')?.props.children).toContain('끊겼습니다')
   expect(findElement(again, (item) => item.type === QrCode)).toBeDefined()
   expect(JSON.stringify(await tell(harness, { status: 'done' }))).toContain('폰으로 보냈습니다')

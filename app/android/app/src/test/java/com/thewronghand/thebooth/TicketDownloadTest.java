@@ -106,7 +106,7 @@ public class TicketDownloadTest {
 
     private TicketDownload download(int... ports) throws Exception {
         String hash = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(song));
-        StringBuilder text = new StringBuilder("theboothsend/1/" + song.length + "/" + hash + "/" + TOKEN);
+        StringBuilder text = new StringBuilder("thebooth://send/1/" + song.length + "/" + hash + "/" + TOKEN);
         for (int port : ports) text.append("/192.168.0.2:").append(port);
         return new TicketDownload(PhoneTicket.parse(text.toString(), MAX), (address) -> new Socket() {
             @Override
