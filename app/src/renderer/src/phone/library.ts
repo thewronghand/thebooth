@@ -9,7 +9,7 @@ const REJECTED = { other: PRACTICE_FILE_MESSAGES.other, large: '파일이 너무
 export const DOWNLOAD_FAILED = '폰에 받지 못했습니다. 저장 공간을 확인하고 다시 찍어 주세요.'
 export const DOWNLOAD_PROBLEMS: Record<DownloadProblem, string> = {
   ...REJECTED,
-  unreachable: 'PC에 연결하지 못했습니다. 폰과 PC가 같은 Wi-Fi에 있는지 확인해 주세요. 게스트 Wi-Fi처럼 기기끼리의 통신을 막는 곳이거나, PC의 방화벽이나 VPN이 막았을 수도 있습니다.',
+  unreachable: 'PC에 연결하지 못했습니다. PC에 QR이 떠 있는지, 폰과 PC가 같은 Wi-Fi에 있는지 확인해 주세요. 게스트 Wi-Fi처럼 기기끼리의 통신을 막는 곳이거나, PC의 방화벽이나 VPN이 막았을 수도 있습니다.',
   expired: 'PC의 보내기 창이 닫혔거나 시간이 지났습니다. PC에서 QR을 다시 띄워 찍어 주세요.',
   interrupted: '받는 중에 연결이 끊겼습니다. PC의 QR을 다시 찍어 주세요.',
   damaged: '받은 파일이 PC의 파일과 달라 버렸습니다. PC에서 QR을 다시 띄워 찍어 주세요.',

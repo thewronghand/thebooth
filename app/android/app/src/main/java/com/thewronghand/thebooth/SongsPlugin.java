@@ -9,6 +9,7 @@ import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
@@ -185,16 +186,25 @@ public class SongsPlugin extends Plugin {
         });
     }
 
-    /** 인터넷이 없는 Wi-Fi면 안드로이드가 모바일 데이터를 기본으로 쓴다. 그 주소와 같은 망이 있으면 그쪽으로 내보낸다. */
-    private Socket socketTo(InetAddress address) throws IOException {
-        Socket socket = new Socket();
+    /**
+     * 인터넷이 없는 Wi-Fi면 안드로이드가 모바일 데이터를 기본으로 쓴다. 그 주소와 같은 망이 있으면 그쪽으로 내보낸다.
+     * 모바일망은 주소가 겹쳐도 PC가 있을 수 없고, VPN이 켜져 있으면 망을 고르는 것이 거부될 수 있어 그때는 기본 경로로 간다.
+     */
+    private Socket socketTo(InetAddress address) {
         ConnectivityManager networks = getContext().getSystemService(ConnectivityManager.class);
         for (Network network : networks.getAllNetworks()) {
+            NetworkCapabilities kind = networks.getNetworkCapabilities(network);
+            if (kind == null || kind.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) continue;
             if (!reaches(networks.getLinkProperties(network), address)) continue;
-            network.bindSocket(socket);
-            break;
+            Socket socket = new Socket();
+            try {
+                network.bindSocket(socket);
+                return socket;
+            } catch (IOException error) {
+                Logger.warn("망을 고르지 못해 기본 경로로 연결합니다: " + error.getMessage());
+            }
         }
-        return socket;
+        return new Socket();
     }
 
     private static boolean reaches(LinkProperties link, InetAddress address) {
