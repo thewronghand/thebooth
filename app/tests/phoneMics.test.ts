@@ -8,7 +8,7 @@ import { phoneMics } from '@/phone/recording/phoneMics'
 let inputs: { kind: string; label: string; deviceId: string }[]
 const input = (label: string, deviceId: string) => ({ kind: 'audioinput', label, deviceId })
 let output = ''
-const mics = phoneMics(() => output)
+const mics = phoneMics(() => output, () => 0)
 
 beforeEach(() => {
   Object.assign(phone, { granted: true, asked: 0 }); output = ''

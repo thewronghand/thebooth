@@ -25,6 +25,7 @@ import { openPracticeSound } from './practiceSound'
 import { PhoneModal } from './PhoneModal'
 import { LEAVE_QUESTION } from './recording/dropQuestion'
 import { phoneDesk } from './recording/phoneDesk'
+import { MissedOutput } from './recording/missedOutput'
 import { phoneMics } from './recording/phoneMics'
 import { readSync, writeSync } from './syncMemory'
 import { createSteadyClock } from './steadyClock'
@@ -58,7 +59,8 @@ export function Singing({ file, view, micOn, onBack }: Props) {
   const ready = practice.load === 'ready'
   const [output, setOutput] = useState('')
   const latestOutput = useRef('')
-  const [mics] = useState(() => phoneMics(() => latestOutput.current))
+  const [missed] = useState(() => new MissedOutput())
+  const [mics] = useState(() => phoneMics(() => latestOutput.current, () => missed.seconds))
   const recording = useSongRecording(phoneDesk, file.projectId, practice, { mics })
   const { scoring, recorded, finishing } = recording
   const listening = scoring.state === 'on' || scoring.state === 'opening'
@@ -91,8 +93,10 @@ export function Singing({ file, view, micOn, onBack }: Props) {
       if (signal.aborted) return
       if (name !== latestOutput.current && latest.current.listening) latest.current.pause()
       latestOutput.current = name
+      missed.follow(name)
       setOutput(name); setDelay(readSync(name))
     }
+    signal.addEventListener('abort', () => { missed.stop() })
     void stage.getOutput().then(follow)
     stopWith(signal, stage.addListener('output', follow))
     stopWith(signal, stage.addListener('interrupted', () => latest.current.pause()))
@@ -114,7 +118,7 @@ export function Singing({ file, view, micOn, onBack }: Props) {
     }
     document.addEventListener('visibilitychange', visibility)
     signal.addEventListener('abort', () => document.removeEventListener('visibilitychange', visibility))
-  }, [latest])
+  }, [latest, missed])
 
   function ended(): void { if (recorded) void recording.finish() }
   async function leave(): Promise<void> {

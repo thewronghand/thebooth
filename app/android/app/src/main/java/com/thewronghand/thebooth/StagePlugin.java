@@ -159,6 +159,26 @@ public class StagePlugin extends Plugin {
         call.resolve(currentOutput());
     }
 
+    /** 지금 음악이 나가는 경로와 폰 스피커의 출력 지연(초). 폰 스피커로 나가고 있으면 한 번만 잰다. */
+    @PluginMethod
+    public void outputDelay(PluginCall call) {
+        new Thread(() -> {
+            try {
+                AudioDeviceInfo device = routed();
+                boolean onSpeaker = device == null || device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+                Double route = OutputDelay.measure(MUSIC, null);
+                Double speaker = onSpeaker ? route : OutputDelay.measure(MUSIC, OutputDelay.speaker(audio));
+                JSObject result = new JSObject();
+                if (route != null) result.put("route", route.doubleValue());
+                if (speaker != null) result.put("speaker", speaker.doubleValue());
+                call.resolve(result);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                call.reject("출력 지연을 재다가 멈췄습니다.");
+            }
+        }).start();
+    }
+
     @PluginMethod
     public void goHome(PluginCall call) {
         getBridge().executeOnMainThread(() -> {

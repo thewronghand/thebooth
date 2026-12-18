@@ -36,8 +36,10 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     const mic = input.current
     if (!mic || !engine.current) return 0
     const calibrated = latency.current[mics.latencyKey(mic.deviceId)]
-    if (calibrated === undefined && mic.measuredDelay !== null) return measured.at(mic.measuredDelay)
-    return steady.at(engine.current.context.outputLatency) + (calibrated ?? mic.latency)
+    if (calibrated !== undefined) return steady.at(engine.current.context.outputLatency) + calibrated
+    const missed = mics.missedOutput()
+    if (mic.measuredDelay !== null) return measured.at(mic.measuredDelay) + missed
+    return steady.at(engine.current.context.outputLatency) + missed + mic.latency
   }
   function routeNow(): string | undefined {
     if (!mics.followsVoice || !input.current) return undefined

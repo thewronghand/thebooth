@@ -39,6 +39,7 @@ export interface MicCatalog {
   latencyKey: (id: string) => string
   followsVoice: boolean
   measuresInput: boolean
+  missedOutput: () => number
   refused: string
   missing: string
 }
@@ -72,6 +73,7 @@ export const computerMics: MicCatalog = {
   latencyKey: (id) => id,
   followsVoice: false,
   measuresInput: false,
+  missedOutput: () => 0,
   refused: '마이크 사용이 허용되지 않았습니다. 컴퓨터의 개인정보 보호 설정에서 thebooth의 마이크를 허용해 주세요.',
   missing: '연결된 마이크가 없습니다.'
 }

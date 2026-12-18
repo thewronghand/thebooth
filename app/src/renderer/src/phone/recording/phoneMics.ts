@@ -15,7 +15,7 @@ async function inputOf(device: string): Promise<MediaDeviceInfo | undefined> {
   return (await audioInputs()).find(({ label }) => label === wanted)
 }
 
-export function phoneMics(outputName: () => string): MicCatalog {
+export function phoneMics(outputName: () => string, missedOutput: () => number): MicCatalog {
   return {
     list: async () => {
       await recordings.askMicrophone()
@@ -33,6 +33,7 @@ export function phoneMics(outputName: () => string): MicCatalog {
     latencyKey: (id) => `${id} → ${outputName()}`,
     followsVoice: true,
     measuresInput: true,
+    missedOutput,
     refused: '마이크 사용이 허용되지 않았습니다. 폰 설정의 앱 정보에서 thebooth의 마이크 권한을 허용해 주세요.',
     missing: '폰 마이크를 찾지 못했습니다. 마이크 설정에서 쓸 마이크를 직접 골라 주세요.'
   }

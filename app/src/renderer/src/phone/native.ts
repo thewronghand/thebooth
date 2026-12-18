@@ -6,6 +6,7 @@ export interface ReceivedFile { name: string; token?: string; path?: string; pro
 export type DownloadProblem = 'unreachable' | 'expired' | 'interrupted' | 'damaged' | 'newer' | 'foreign' | 'large' | 'other'
 export type LinkedTicket = { ticket: string; size: number; hosts: string[] } | { problem: DownloadProblem }
 export interface SoundOutput { name: string }
+export interface OutputDelay { route?: number; speaker?: number }
 
 interface SongsPlugin {
   pick(): Promise<{ files: ReceivedFile[] }>
@@ -26,6 +27,7 @@ interface StagePlugin {
   claimSound(): Promise<{ granted: boolean }>
   releaseSound(): Promise<void>
   getOutput(): Promise<SoundOutput>
+  outputDelay(): Promise<OutputDelay>
   goHome(): Promise<void>
   keepAwake(request: { on: boolean }): Promise<void>
   addListener(event: 'interrupted' | 'back', listener: () => void): Promise<PluginListenerHandle>
