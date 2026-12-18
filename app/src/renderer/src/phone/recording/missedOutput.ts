@@ -1,4 +1,4 @@
-import { readNumbers, writeNumber } from '@/features/practice/mic/numberMemory'
+import { forgetNumber, readNumbers, writeNumber } from '@/features/practice/mic/numberMemory'
 import { timeout } from '@/lib/scheduler'
 import { stage, type MeasuredDelay, type OutputDelay } from '@/phone/native'
 
@@ -7,6 +7,9 @@ const SPEAKER = ''
 const STORED_CHANGE = 0.01
 const LOGGED_CHANGE = 0.02
 const CONFIRMING_REPORTS = 2
+const LATENCY_SAMPLES = 50
+const CONFIRMING_JUDGMENTS = 50
+const OLD_CHROMIUM_KEY = '#chromium'
 const RETRY_MS = 5000
 
 export function missedOutput({ route, speaker }: OutputDelay): number {
@@ -14,6 +17,7 @@ export function missedOutput({ route, speaker }: OutputDelay): number {
 }
 
 const shown = (seconds: number | undefined) => seconds === undefined ? '모름' : `${seconds.toFixed(3)}초`
+const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
 const changed = (value: number, stored: number | undefined) => stored === undefined || Math.abs(value - stored) > STORED_CHANGE
 
 export class MissedOutput {
@@ -27,11 +31,17 @@ export class MissedOutput {
   private askingSpeaker = false
   private onSpeakerReports = 0
   private cancelRetry = () => {}
+  private latencies: number[] = []
+  private missing: boolean | null = null
+  private opposed = 0
+  private pauses = 0
+
+  constructor() { forgetNumber(MEMORY_KEY, OLD_CHROMIUM_KEY) }
 
   // 외부 제약: 안드로이드 웹뷰의 outputLatency는 같은 블루투스 이어폰에서도 그 지연을 셀 때와 안 셀 때가 있다.
   extra(outputLatency: number): number {
     if (this.output === SPEAKER || this.value === 0 || this.speaker === undefined) return 0
-    return outputLatency < (this.route ?? this.speaker + this.value) ? this.value : 0
+    return this.judge(outputLatency, this.route ?? this.speaker + this.value) ? this.value : 0
   }
 
   follow(output: string): void {
@@ -43,6 +53,9 @@ export class MissedOutput {
     this.route = undefined
     this.logged = null
     this.value = output === SPEAKER ? 0 : known[output] ?? 0
+    this.latencies = []
+    this.missing = null
+    this.opposed = 0
     if (!this.paused) this.start()
   }
   heard({ seconds, speaker }: MeasuredDelay): void {
@@ -61,6 +74,7 @@ export class MissedOutput {
   pause(): void {
     if (this.paused) return
     this.paused = true
+    this.pauses += 1
     this.cancelRetry()
     if (this.output !== null) stage.stopOutputDelay().catch(() => {})
   }
@@ -87,14 +101,26 @@ export class MissedOutput {
     this.onSpeakerReports = 0
     stage.watchOutputDelay().catch(() => { if (this.output === output) this.output = null })
   }
+  private judge(outputLatency: number, route: number): boolean {
+    this.latencies = [...this.latencies, outputLatency].slice(-LATENCY_SAMPLES)
+    const missing = median(this.latencies) < route
+    if (this.missing === null || missing === this.missing) { this.missing = missing; this.opposed = 0; return missing }
+    this.opposed += 1
+    if (this.opposed >= CONFIRMING_JUDGMENTS) { this.missing = missing; this.opposed = 0 }
+    return this.missing
+  }
   private askSpeaker(): void {
     if (this.askingSpeaker) return
     this.askingSpeaker = true
+    const pauses = this.pauses
     stage.speakerDelay().then(({ seconds }) => {
       if (seconds === undefined) return
       this.rememberSpeaker(seconds)
       if (this.output !== null) this.update(this.output)
-    }, () => {}).finally(() => { this.askingSpeaker = false })
+    }, () => {}).finally(() => {
+      this.askingSpeaker = false
+      if (pauses !== this.pauses && !this.paused && this.output !== null && this.output !== SPEAKER && this.speaker === undefined) this.askSpeaker()
+    })
   }
   private rememberSpeaker(seconds: number): void {
     if (!changed(seconds, this.speaker)) return
