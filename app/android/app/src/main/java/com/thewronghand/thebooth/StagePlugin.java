@@ -70,6 +70,7 @@ public class StagePlugin extends Plugin {
 
     private final Runnable tellOutput = () -> notifyListeners("output", currentOutput());
     private AudioManager.OnCommunicationDeviceChangedListener callRoute;
+    private Thread measuring;
 
     @Override
     public void load() {
@@ -100,6 +101,7 @@ public class StagePlugin extends Plugin {
         audio.unregisterAudioDeviceCallback(devices);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.removeOnCommunicationDeviceChangedListener(callRoute);
         main.removeCallbacks(tellOutput);
+        stopMeasuring();
         release();
     }
 
@@ -114,6 +116,7 @@ public class StagePlugin extends Plugin {
 
     @PluginMethod
     public void leave(PluginCall call) {
+        stopMeasuring();
         getBridge().executeOnMainThread(() -> {
             release();
             getActivity().setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
@@ -159,24 +162,45 @@ public class StagePlugin extends Plugin {
         call.resolve(currentOutput());
     }
 
-    /** 지금 음악이 나가는 경로와 폰 스피커의 출력 지연(초). 폰 스피커로 나가고 있으면 한 번만 잰다. */
+    /**
+     * 지금 음악이 나가는 경로의 출력 지연(초). speaker가 true면 폰 스피커 기준값도 잰다.
+     * 지금 경로가 폰 스피커면 따로 열지 않고 같은 값을 기준값으로 준다. 새로 재면 앞의 측정은 멈춘다.
+     */
     @PluginMethod
     public void outputDelay(PluginCall call) {
-        new Thread(() -> {
+        boolean wantSpeaker = Boolean.TRUE.equals(call.getBoolean("speaker"));
+        Thread work = new Thread(() -> {
             try {
                 AudioDeviceInfo device = routed();
                 boolean onSpeaker = device == null || device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
-                Double route = OutputDelay.measure(MUSIC, null);
-                Double speaker = onSpeaker ? route : OutputDelay.measure(MUSIC, OutputDelay.speaker(audio));
+                Double route = OutputDelay.measure(OutputDelay.audioTrack(MUSIC, null));
+                Double speaker = onSpeaker ? route : wantSpeaker ? OutputDelay.measure(OutputDelay.audioTrack(MUSIC, OutputDelay.speaker(audio))) : null;
                 JSObject result = new JSObject();
                 if (route != null) result.put("route", route.doubleValue());
                 if (speaker != null) result.put("speaker", speaker.doubleValue());
                 call.resolve(result);
             } catch (InterruptedException stopped) {
-                Thread.currentThread().interrupt();
                 call.reject("출력 지연을 재다가 멈췄습니다.");
+            } catch (RuntimeException failed) {
+                call.reject("출력 지연을 재지 못했습니다.");
             }
-        }).start();
+        });
+        synchronized (this) {
+            if (measuring != null) measuring.interrupt();
+            measuring = work;
+        }
+        work.start();
+    }
+
+    @PluginMethod
+    public void stopOutputDelay(PluginCall call) {
+        stopMeasuring();
+        call.resolve();
+    }
+
+    private synchronized void stopMeasuring() {
+        if (measuring != null) measuring.interrupt();
+        measuring = null;
     }
 
     @PluginMethod

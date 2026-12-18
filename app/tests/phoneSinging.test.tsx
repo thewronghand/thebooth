@@ -12,6 +12,7 @@ vi.mock('@/phone/native', () => ({
     claimSound: async () => ({ granted: phone.granted }),
     getOutput: async () => ({ name: '' }),
     outputDelay: phone.outputDelay,
+    stopOutputDelay: async () => {},
     addListener: async (event: string, listener: Listener) => { phone.listeners.set(event, listener); return { remove: async () => {} } }
   },
   stopWith: () => {}

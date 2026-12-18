@@ -22,7 +22,7 @@ type TrackProcessorClass = new (init: { track: MediaStreamTrack }) => TrackProce
 const trackProcessor = () => (globalThis as { MediaStreamTrackProcessor?: TrackProcessorClass }).MediaStreamTrackProcessor
 
 export interface MicDevice { id: string; label: string; description?: string }
-export interface MicHandlers { onFrame: (frame: PitchFrame) => void; onSound: (sound: RecordedSound) => void; onLost: () => void }
+export interface MicHandlers { onFrame: (frame: PitchFrame) => void; onSound: (sound: RecordedSound) => void; onLost: () => void; onDelay?: (seconds: number) => void }
 
 export const MIC_LOST = '마이크 연결이 끊겼습니다. 다시 연결한 뒤 마이크를 켜 주세요.'
 const LOST_ERROR = 'MicLostError'
@@ -120,7 +120,7 @@ export class MicInput {
     this.node.port.onmessage = ({ data }: MessageEvent<MicMessage>) => {
       if (this.stopped) return
       if (data.kind === 'pitch') handlers.onFrame(data.frame)
-      else if (data.kind === 'sound') { if (measuresInput) this.received(data.sound); handlers.onSound(data.sound) }
+      else if (data.kind === 'sound') { if (measuresInput) this.received(data.sound, handlers.onDelay); handlers.onSound(data.sound) }
       else this.samples.push(data)
     }
     track.addEventListener('ended', () => { if (this.stopped) return; this.stop(); handlers.onLost() })
@@ -206,7 +206,7 @@ export class MicInput {
     data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' })
     this.delay.captured(contextTime * 1000 + capturedMs - performanceTime, samples, data.sampleRate)
   }
-  private received({ at, pcm }: RecordedSound): void {
+  private received({ at, pcm }: RecordedSound, onDelay?: (seconds: number) => void): void {
     const { sampleRate, outputLatency } = this.context
     const voice = Float32Array.from({ length: pcm.length / RECORDED_CHANNELS }, (_, index) => pcm[index * RECORDED_CHANNELS])
     this.delay.received(at / sampleRate * 1000, voice, sampleRate)
@@ -214,8 +214,11 @@ export class MicInput {
     if (this.blocks % MEASURE_EVERY_BLOCKS !== 0) return
     const measured = this.delay.measure()
     if (measured === null) return
-    if (this.measured === null || Math.abs(measured - this.measured) > LOGGED_CHANGE) console.info(`[recording] 출력 지연 ${outputLatency.toFixed(3)}초, 입력 지연 ${(measured - outputLatency).toFixed(3)}초`)
+    const changed = this.measured === null || Math.abs(measured - this.measured) > LOGGED_CHANGE
     this.measured = measured
+    if (!changed) return
+    console.info(`[recording] 출력 지연 ${outputLatency.toFixed(3)}초, 입력 지연 ${(measured - outputLatency).toFixed(3)}초`)
+    onDelay?.(measured)
   }
   private command(command: MicCommand): void { this.node.port.postMessage(command) }
 }

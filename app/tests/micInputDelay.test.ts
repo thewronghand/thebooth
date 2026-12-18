@@ -26,6 +26,8 @@ const ports: FakePort[] = []
 class FakeNode { gain = {}; port: FakePort = { postMessage: () => {} }; constructor() { ports.push(this.port) } connect = (next: unknown) => next; disconnect = () => {} }
 class FakeProcessor { readonly readable = new ReadableStream({ start: (controller) => { chunks = controller } }) }
 const delays: number[] = []
+const routes: (string | undefined)[] = []
+let stored: Map<string, string>
 const engine = { current: { duration: 60, notes: [[0, 1, 60]], heardAt: () => null, output: new FakeNode(), context: {
   currentTime: 0, outputLatency: 0.2, sampleRate: CONTEXT_RATE, destination: {}, audioWorklet: { addModule: async () => {} }, resume: async () => {},
   getOutputTimestamp: () => ({ contextTime: 0, performanceTime: START_MS })
@@ -59,10 +61,13 @@ async function sing(seconds: number, otherClockMs = 0): Promise<void> {
 }
 
 function open(mics: MicCatalog) {
-  harness = new HookHarness(() => { scoring = useScoring(engine, () => {}, (_, delay) => { delays.push(delay) }, mics); return null })
+  harness = new HookHarness(() => { scoring = useScoring(engine, () => {}, (_, delay, route) => { delays.push(delay); routes.push(route) }, mics); return null })
 }
 beforeEach(() => {
   delays.length = 0
+  routes.length = 0
+  stored = new Map()
+  vi.stubGlobal('window', { localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value) } } })
   ports.length = 0
   clock = START_MS
   vi.spyOn(performance, 'now').mockImplementation(() => clock)
@@ -110,4 +115,19 @@ it('폰에서는 네이티브로 잰 출력 보정을 더하고, 시간차 맞�
   await settle(); scoring.toggle(); await settle()
   await sing(8)
   expect(new Set(delays)).toEqual(new Set([0.2 + 0.5]))
+})
+
+it('입력 실측 전에는 이 경로에서 마지막으로 잰 값을 쓰고, 쓰는 지연이 50ms 넘게 바뀔 때만 묶음을 나눈다', async () => {
+  const phone = { ...computerMics, latencyKey: (id: string) => id, followsVoice: true, measuresInput: true }
+  open(phone)
+  await settle(); scoring.toggle(); await settle()
+  await sing(8)
+  expect(new Set(routes)).toEqual(new Set(['phone 1', 'phone 2']))
+  expect(routes.slice(0, routes.indexOf('phone 2')).length).toBeGreaterThan(5)
+  harness.unmount(); delays.length = 0; routes.length = 0; ports.length = 0
+  open(phone)
+  await settle(); scoring.toggle(); await settle()
+  await sing(8)
+  expect(delays[0]).toBeCloseTo(LAG, 2)
+  expect(new Set(routes)).toEqual(new Set(['phone 1']))
 })

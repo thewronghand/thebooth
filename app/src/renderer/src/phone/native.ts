@@ -27,7 +27,8 @@ interface StagePlugin {
   claimSound(): Promise<{ granted: boolean }>
   releaseSound(): Promise<void>
   getOutput(): Promise<SoundOutput>
-  outputDelay(): Promise<OutputDelay>
+  outputDelay(request: { speaker: boolean }): Promise<OutputDelay>
+  stopOutputDelay(): Promise<void>
   goHome(): Promise<void>
   keepAwake(request: { on: boolean }): Promise<void>
   addListener(event: 'interrupted' | 'back', listener: () => void): Promise<PluginListenerHandle>
