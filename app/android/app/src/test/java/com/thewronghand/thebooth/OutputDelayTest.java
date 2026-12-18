@@ -1,6 +1,7 @@
 package com.thewronghand.thebooth;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -70,10 +71,17 @@ public class OutputDelayTest {
         FakeTrack track = new FakeTrack(OutputDelay.RATE / 10, null);
         track.growthPerSecond = OutputDelay.RATE / 10;
         List<Double> reports = new ArrayList<>();
-        OutputDelay.watch(() -> track, 200, 300, (seconds) -> { reports.add(seconds); return reports.size() < 3; }, OutputDelay.ENDLESS_MS);
+        assertTrue(OutputDelay.watch(() -> track, 200, 300, (seconds) -> { reports.add(seconds); return reports.size() < 3; }, OutputDelay.ENDLESS_MS));
         assertEquals(3, reports.size());
         assertEquals(0.1 + 0.1 * 0.35, reports.get(0), 0.02);
         assertEquals(0.1 + 0.1 * 0.95, reports.get(2), 0.02);
+        assertTrue(track.released);
+    }
+
+    @Test
+    public void 계속_재다가_트랙이_실패하면_실패했다고_알린다() throws InterruptedException {
+        FakeTrack track = new FakeTrack(0, new IllegalStateException("틀 수 없음"));
+        assertFalse(OutputDelay.watch(() -> track, 10, 10, (seconds) -> true, OutputDelay.ENDLESS_MS));
         assertTrue(track.released);
     }
 }

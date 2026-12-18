@@ -7,7 +7,7 @@ export type DownloadProblem = 'unreachable' | 'expired' | 'interrupted' | 'damag
 export type LinkedTicket = { ticket: string; size: number; hosts: string[] } | { problem: DownloadProblem }
 export interface SoundOutput { name: string }
 export interface OutputDelay { route?: number; speaker?: number }
-export interface MeasuredDelay { seconds: number }
+export interface MeasuredDelay { seconds: number; speaker?: boolean }
 
 interface SongsPlugin {
   pick(): Promise<{ files: ReceivedFile[] }>
@@ -36,6 +36,7 @@ interface StagePlugin {
   addListener(event: 'interrupted' | 'back', listener: () => void): Promise<PluginListenerHandle>
   addListener(event: 'output', listener: (output: SoundOutput) => void): Promise<PluginListenerHandle>
   addListener(event: 'outputDelay', listener: (delay: MeasuredDelay) => void): Promise<PluginListenerHandle>
+  addListener(event: 'outputDelayFailed', listener: () => void): Promise<PluginListenerHandle>
 }
 
 interface RecordingsPlugin {

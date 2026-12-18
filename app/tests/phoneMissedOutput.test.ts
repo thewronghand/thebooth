@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const native = vi.hoisted(() => ({ watchOutputDelay: vi.fn(async () => {}), speakerDelay: vi.fn(), stopOutputDelay: vi.fn(async () => {}) }))
 vi.mock('@/phone/native', () => ({ stage: native }))
+vi.mock('@/lib/scheduler', () => ({ timeout: (callback: () => void, ms: number) => { const timer = setTimeout(callback, ms); return () => clearTimeout(timer) } }))
 import { MissedOutput, missedOutput } from '@/phone/recording/missedOutput'
 
 let stored: Map<string, string>
@@ -46,7 +47,7 @@ it('폰 스피커 기준값은 모를 때만 따로 재고, 폰 스피커로 나
   const first = new MissedOutput()
   first.follow('Buds'); await flush()
   expect(native.speakerDelay).toHaveBeenCalledOnce()
-  first.follow(''); first.heard({ seconds: 0.08 })
+  first.follow(''); first.heard({ seconds: 0.08, speaker: true }); first.heard({ seconds: 0.08, speaker: true })
   const next = new MissedOutput()
   next.follow('Buds'); await flush()
   expect(native.speakerDelay).toHaveBeenCalledOnce()
@@ -108,7 +109,8 @@ it('폰 스피커일 때 웹뷰 outputLatency를 기억해 두고, 모르는 동
   missed.heard({ seconds: 0.5 })
   expect(missed.extra(0.2)).toBe(0)
   missed.follow('')
-  expect(missed.extra(0.216)).toBe(0)
+  missed.heard({ seconds: 0.05, speaker: true }); missed.heard({ seconds: 0.05, speaker: true })
+  for (let index = 0; index < 20; index += 1) expect(missed.extra(0.216)).toBe(0)
   expect(missed.extra(0)).toBe(0)
   missed.follow('Buds')
   missed.heard({ seconds: 0.5 })
@@ -117,4 +119,85 @@ it('폰 스피커일 때 웹뷰 outputLatency를 기억해 두고, 모르는 동
   const later = new MissedOutput()
   later.follow('Buds')
   expect(later.extra(0.2)).toBeCloseTo(0.216 + 0.45 - 0.2, 9)
+})
+
+const onSpeaker = (missed: MissedOutput, times: number) => { for (let index = 0; index < times; index += 1) missed.heard({ seconds: 0.08, speaker: true }) }
+const memory = () => JSON.parse(stored.get(MEMORY) ?? '{}') as Record<string, number>
+
+it('폰 스피커로 바뀐 직후 블루투스 outputLatency가 남아 있어도 폰 스피커일 때의 값으로 기억하지 않는다', () => {
+  stored.set(MEMORY, JSON.stringify({ '#chromium': 0.216, '': 0.08 }))
+  const missed = new MissedOutput()
+  missed.follow('')
+  for (let index = 0; index < 30; index += 1) missed.extra(0.46)
+  onSpeaker(missed, 1)
+  for (let index = 0; index < 30; index += 1) missed.extra(0.46)
+  missed.heard({ seconds: 0.28, speaker: false })
+  onSpeaker(missed, 1)
+  for (let index = 0; index < 30; index += 1) missed.extra(0.46)
+  expect(memory()['#chromium']).toBe(0.216)
+  onSpeaker(missed, 1)
+  for (let index = 0; index < 15; index += 1) missed.extra(0.46)
+  missed.heard({ seconds: 0.28, speaker: false })
+  onSpeaker(missed, 2)
+  for (let index = 0; index < 17; index += 1) missed.extra(0.2)
+  for (let index = 0; index < 3; index += 1) missed.extra(0.46)
+  expect(memory()['#chromium']).toBe(0.2)
+})
+
+it('폰 스피커 기준값도 폰 스피커가 연달아 확인된 뒤에만 기억한다', () => {
+  stored.set(MEMORY, JSON.stringify({ '#chromium': 0.2, '': 0.08 }))
+  const missed = new MissedOutput()
+  missed.follow('')
+  missed.heard({ seconds: 0.28, speaker: true })
+  expect(memory()['']).toBe(0.08)
+  missed.heard({ seconds: 0.06, speaker: true })
+  expect(memory()['']).toBe(0.06)
+})
+
+it('기기별 보정은 값이 바뀔 때만 저장한다', async () => {
+  const setItem = vi.fn((key: string, value: string) => { stored.set(key, value) })
+  vi.stubGlobal('window', { localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem } })
+  const missed = new MissedOutput()
+  missed.follow('Buds'); await flush()
+  setItem.mockClear()
+  missed.heard({ seconds: 0.5 }); missed.heard({ seconds: 0.505 }); missed.heard({ seconds: 0.5 })
+  expect(setItem).toHaveBeenCalledTimes(1)
+  missed.heard({ seconds: 0.55 })
+  expect(setItem).toHaveBeenCalledTimes(2)
+})
+
+it('화면이 숨으면 재기를 멈추고 그동안 온 값은 버리며, 다시 보이면 다시 잰다', async () => {
+  const missed = new MissedOutput()
+  missed.follow('Buds'); await flush()
+  missed.pause(); missed.pause()
+  expect(native.stopOutputDelay).toHaveBeenCalledOnce()
+  missed.heard({ seconds: 0.5 })
+  expect(missed.extra(0.2)).toBe(0)
+  missed.resume(); missed.resume()
+  expect(native.watchOutputDelay).toHaveBeenCalledTimes(2)
+  missed.heard({ seconds: 0.5 })
+  expect(missed.extra(0.2)).toBeCloseTo(0.45, 9)
+})
+
+it('계속 재기가 실패하면 잠시 뒤 다시 시작하고, 숨었거나 떠났으면 다시 시작하지 않는다', async () => {
+  vi.useFakeTimers()
+  try {
+    const missed = new MissedOutput()
+    missed.follow('Buds')
+    missed.failed()
+    vi.advanceTimersByTime(4999)
+    expect(native.watchOutputDelay).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1)
+    expect(native.watchOutputDelay).toHaveBeenCalledTimes(2)
+    missed.failed(); missed.pause()
+    vi.advanceTimersByTime(5000)
+    missed.resume()
+    expect(native.watchOutputDelay).toHaveBeenCalledTimes(3)
+    missed.failed(); missed.stop()
+    vi.advanceTimersByTime(5000)
+    expect(native.watchOutputDelay).toHaveBeenCalledTimes(3)
+    missed.follow('Buds'); missed.failed(); missed.follow('Speaker')
+    vi.advanceTimersByTime(5000)
+    expect(native.watchOutputDelay).toHaveBeenCalledTimes(5)
+  } finally { vi.useRealTimers() }
 })

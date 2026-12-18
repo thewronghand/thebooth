@@ -3,7 +3,7 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 
 type Listener = (event?: { name: string }) => void
 type Sound = { at: number; pcm: Int16Array<ArrayBuffer> }
-const phone = vi.hoisted(() => ({ granted: true, listeners: new Map<string, Listener>(), discard: vi.fn(async () => {}), watchOutputDelay: vi.fn(async () => {}), speakerDelay: vi.fn(async () => ({})) }))
+const phone = vi.hoisted(() => ({ granted: true, listeners: new Map<string, Listener>(), discard: vi.fn(async () => {}), watchOutputDelay: vi.fn(async () => {}), stopOutputDelay: vi.fn(async () => {}), speakerDelay: vi.fn(async () => ({})) }))
 const mic = vi.hoisted(() => ({ stop: vi.fn(), open: vi.fn(), sound: null as ((sound: Sound) => void) | null }))
 const engine = vi.hoisted(() => ({ currentTime: 0, duration: 60, playing: false, onEnd: null, notes: [[0, 1, 60]], output: {}, heardBetween: (from: number, until: number) => [{ from, until, position: from, semitones: 0, vocals: false }], heardAt: () => null, context: { state: 'running', currentTime: 0, outputLatency: 0, suspend: vi.fn(async () => {}) }, play: vi.fn(), pause: vi.fn(), seek: vi.fn(), close: vi.fn(async () => {}), setSemitones: vi.fn(), setVocals: vi.fn(), setGuide: vi.fn() }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -13,7 +13,7 @@ vi.mock('@/phone/native', () => ({
     getOutput: async () => ({ name: '' }),
     watchOutputDelay: phone.watchOutputDelay,
     speakerDelay: phone.speakerDelay,
-    stopOutputDelay: async () => {},
+    stopOutputDelay: phone.stopOutputDelay,
     addListener: async (event: string, listener: Listener) => { phone.listeners.set(event, listener); return { remove: async () => {} } }
   },
   stopWith: () => {}
@@ -77,6 +77,13 @@ describe('폰에서 부르기', () => {
     await press('재생')
     page.hidden = true; for (const listener of [...visibility]) listener(); await flush()
     expect(engine.pause).toHaveBeenCalledOnce()
+  })
+  it('다른 앱으로 나가면 출력 지연 재기를 멈추고, 돌아오면 다시 잰다', async () => {
+    phone.watchOutputDelay.mockClear(); phone.stopOutputDelay.mockClear()
+    await hide(true)
+    expect(phone.stopOutputDelay).toHaveBeenCalledOnce()
+    await hide(false)
+    expect(phone.watchOutputDelay).toHaveBeenCalledOnce()
   })
 
   it('다른 앱이 소리를 쓰고 있으면 재생하지 않고 이유를 알린다', async () => {

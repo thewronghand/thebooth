@@ -53,9 +53,10 @@ final class OutputDelay {
 
     /**
      * 무음을 계속 틀면서 warmMs 뒤부터 reportMs마다 그동안의 중간값을 알린다.
-     * 트랙을 열거나 틀지 못하면 조용히 끝나고, 멈추라고 하면 트랙을 놓고 InterruptedException.
+     * 다 틀었거나 그만 재라고 해서 끝나면 true, 트랙을 열거나 틀지 못해 끝나면 false.
+     * 멈추라고 하면 트랙을 놓고 InterruptedException.
      */
-    static void watch(Supplier<Track> open, long warmMs, long reportMs, Report report, long longestMs) throws InterruptedException {
+    static boolean watch(Supplier<Track> open, long warmMs, long reportMs, Report report, long longestMs) throws InterruptedException {
         Track track = null;
         try {
             track = open.get();
@@ -81,10 +82,11 @@ final class OutputDelay {
                 Collections.sort(delays);
                 boolean more = report.delay(delays.get(delays.size() / 2));
                 delays.clear();
-                if (!more) return;
+                if (!more) return true;
             }
+            return true;
         } catch (RuntimeException failed) {
-            return;
+            return false;
         } finally {
             if (track != null) track.release();
         }

@@ -98,6 +98,7 @@ export function Singing({ file, view, micOn, onBack }: Props) {
     }
     signal.addEventListener('abort', () => { missed.stop() })
     stopWith(signal, stage.addListener('outputDelay', (delay) => { missed.heard(delay) }))
+    stopWith(signal, stage.addListener('outputDelayFailed', () => { missed.failed() }))
     void stage.getOutput().then(follow)
     stopWith(signal, stage.addListener('output', follow))
     stopWith(signal, stage.addListener('interrupted', () => latest.current.pause()))
@@ -113,7 +114,8 @@ export function Singing({ file, view, micOn, onBack }: Props) {
       if (context?.state === 'running') void context.suspend()
     }
     const visibility = () => {
-      if (document.hidden) { void rest(); return }
+      if (document.hidden) { missed.pause(); void rest(); return }
+      missed.resume()
       if (reopen && !latest.current.listening) void latest.current.scoring.turnOn()
       reopen = false
     }

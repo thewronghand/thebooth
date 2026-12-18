@@ -71,6 +71,7 @@ public class StagePlugin extends Plugin {
     private final Runnable tellOutput = () -> notifyListeners("output", currentOutput());
     private AudioManager.OnCommunicationDeviceChangedListener callRoute;
     private Thread measuring;
+    private Thread measuringSpeaker;
 
     @Override
     public void load() {
@@ -170,19 +171,21 @@ public class StagePlugin extends Plugin {
     public void watchOutputDelay(PluginCall call) {
         Thread work = new Thread(() -> {
             Thread self = Thread.currentThread();
+            boolean finished;
             try {
-                OutputDelay.watch(OutputDelay.audioTrack(MUSIC, null), OutputDelay.WARM_MS, OutputDelay.REPORT_MS, (seconds) -> {
-                    synchronized (this) {
-                        if (measuring != self) return false;
-                    }
-                    notifyListeners("outputDelay", new JSObject().put("seconds", seconds));
+                finished = OutputDelay.watch(OutputDelay.audioTrack(MUSIC, null), OutputDelay.WARM_MS, OutputDelay.REPORT_MS, (seconds) -> {
+                    if (!current(self)) return false;
+                    AudioDeviceInfo device = routed();
+                    boolean onSpeaker = device == null || device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+                    notifyListeners("outputDelay", new JSObject().put("seconds", seconds).put("speaker", onSpeaker));
                     return true;
                 }, OutputDelay.ENDLESS_MS);
             } catch (InterruptedException stopped) {
-                // 멈추라고 해서 끝났다.
+                return;
             } catch (RuntimeException failed) {
-                // 다음 기기 변경이나 화면 진입 때 다시 잰다.
+                finished = false;
             }
+            if (!finished && current(self)) notifyListeners("outputDelayFailed", new JSObject());
         });
         synchronized (this) {
             if (measuring != null) measuring.interrupt();
@@ -195,7 +198,7 @@ public class StagePlugin extends Plugin {
     /** 폰 스피커의 출력 지연(초)을 한 번 잰다. 무음이라 들리지 않는다. */
     @PluginMethod
     public void speakerDelay(PluginCall call) {
-        new Thread(() -> {
+        Thread work = new Thread(() -> {
             try {
                 Double seconds = OutputDelay.measure(OutputDelay.audioTrack(MUSIC, OutputDelay.speaker(audio)));
                 JSObject result = new JSObject();
@@ -206,7 +209,16 @@ public class StagePlugin extends Plugin {
             } catch (RuntimeException failed) {
                 call.reject("폰 스피커 지연을 재지 못했습니다.");
             }
-        }).start();
+        });
+        synchronized (this) {
+            if (measuringSpeaker != null) measuringSpeaker.interrupt();
+            measuringSpeaker = work;
+        }
+        work.start();
+    }
+
+    private synchronized boolean current(Thread watcher) {
+        return measuring == watcher;
     }
 
     @PluginMethod
@@ -217,7 +229,9 @@ public class StagePlugin extends Plugin {
 
     private synchronized void stopMeasuring() {
         if (measuring != null) measuring.interrupt();
+        if (measuringSpeaker != null) measuringSpeaker.interrupt();
         measuring = null;
+        measuringSpeaker = null;
     }
 
     @PluginMethod
