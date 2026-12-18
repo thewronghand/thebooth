@@ -163,26 +163,25 @@ public class StagePlugin extends Plugin {
     }
 
     /**
-     * 지금 음악이 나가는 경로의 출력 지연(초). speaker가 true면 폰 스피커 기준값도 잰다.
-     * 지금 경로가 폰 스피커면 따로 열지 않고 같은 값을 기준값으로 준다. 새로 재면 앞의 측정은 멈춘다.
+     * 지금 음악이 나가는 경로에 무음을 계속 틀면서 출력 지연(초)을 2초마다 outputDelay로 알린다.
+     * 다시 부르면 앞의 것을 멈추고 새로 시작한다. 반주와 섞일 뿐이라 반주를 끊지 않는다.
      */
     @PluginMethod
-    public void outputDelay(PluginCall call) {
-        boolean wantSpeaker = Boolean.TRUE.equals(call.getBoolean("speaker"));
+    public void watchOutputDelay(PluginCall call) {
         Thread work = new Thread(() -> {
+            Thread self = Thread.currentThread();
             try {
-                AudioDeviceInfo device = routed();
-                boolean onSpeaker = device == null || device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
-                Double route = OutputDelay.measure(OutputDelay.audioTrack(MUSIC, null));
-                Double speaker = onSpeaker ? route : wantSpeaker ? OutputDelay.measure(OutputDelay.audioTrack(MUSIC, OutputDelay.speaker(audio))) : null;
-                JSObject result = new JSObject();
-                if (route != null) result.put("route", route.doubleValue());
-                if (speaker != null) result.put("speaker", speaker.doubleValue());
-                call.resolve(result);
+                OutputDelay.watch(OutputDelay.audioTrack(MUSIC, null), OutputDelay.WARM_MS, OutputDelay.REPORT_MS, (seconds) -> {
+                    synchronized (this) {
+                        if (measuring != self) return false;
+                    }
+                    notifyListeners("outputDelay", new JSObject().put("seconds", seconds));
+                    return true;
+                }, OutputDelay.ENDLESS_MS);
             } catch (InterruptedException stopped) {
-                call.reject("출력 지연을 재다가 멈췄습니다.");
+                // 멈추라고 해서 끝났다.
             } catch (RuntimeException failed) {
-                call.reject("출력 지연을 재지 못했습니다.");
+                // 다음 기기 변경이나 화면 진입 때 다시 잰다.
             }
         });
         synchronized (this) {
@@ -190,6 +189,24 @@ public class StagePlugin extends Plugin {
             measuring = work;
         }
         work.start();
+        call.resolve();
+    }
+
+    /** 폰 스피커의 출력 지연(초)을 한 번 잰다. 무음이라 들리지 않는다. */
+    @PluginMethod
+    public void speakerDelay(PluginCall call) {
+        new Thread(() -> {
+            try {
+                Double seconds = OutputDelay.measure(OutputDelay.audioTrack(MUSIC, OutputDelay.speaker(audio)));
+                JSObject result = new JSObject();
+                if (seconds != null) result.put("seconds", seconds.doubleValue());
+                call.resolve(result);
+            } catch (InterruptedException stopped) {
+                call.reject("폰 스피커 지연을 재다가 멈췄습니다.");
+            } catch (RuntimeException failed) {
+                call.reject("폰 스피커 지연을 재지 못했습니다.");
+            }
+        }).start();
     }
 
     @PluginMethod

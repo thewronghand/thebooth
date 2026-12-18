@@ -5,6 +5,9 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.junit.Test;
 
 public class OutputDelayTest {
@@ -13,6 +16,7 @@ public class OutputDelayTest {
     private static class FakeTrack implements OutputDelay.Track {
         final long start = System.nanoTime();
         final long delayFrames;
+        long growthPerSecond = 0;
         final RuntimeException failure;
         boolean released = false;
 
@@ -26,7 +30,7 @@ public class OutputDelayTest {
         @Override public void write(short[] block) {}
         @Override public boolean stamp(long[] frameAndNanos) {
             long now = System.nanoTime();
-            frameAndNanos[0] = Math.max(0, consumedAt(now) - delayFrames);
+            frameAndNanos[0] = Math.max(0, consumedAt(now) - delayFrames - growthPerSecond * (now - start) / 1_000_000_000L);
             frameAndNanos[1] = now;
             return true;
         }
@@ -58,6 +62,18 @@ public class OutputDelayTest {
         FakeTrack track = new FakeTrack(0, null);
         Thread.currentThread().interrupt();
         assertThrows(InterruptedException.class, () -> OutputDelay.measure(() -> track));
+        assertTrue(track.released);
+    }
+
+    @Test
+    public void 계속_틀면서_정해진_간격마다_알리고_벌어지는_지연을_따라간다() throws InterruptedException {
+        FakeTrack track = new FakeTrack(OutputDelay.RATE / 10, null);
+        track.growthPerSecond = OutputDelay.RATE / 10;
+        List<Double> reports = new ArrayList<>();
+        OutputDelay.watch(() -> track, 200, 300, (seconds) -> { reports.add(seconds); return reports.size() < 3; }, OutputDelay.ENDLESS_MS);
+        assertEquals(3, reports.size());
+        assertEquals(0.1 + 0.1 * 0.35, reports.get(0), 0.02);
+        assertEquals(0.1 + 0.1 * 0.95, reports.get(2), 0.02);
         assertTrue(track.released);
     }
 }

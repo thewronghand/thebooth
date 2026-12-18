@@ -3,7 +3,7 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 
 type Listener = (event?: { name: string }) => void
 type Sound = { at: number; pcm: Int16Array<ArrayBuffer> }
-const phone = vi.hoisted(() => ({ granted: true, listeners: new Map<string, Listener>(), discard: vi.fn(async () => {}), outputDelay: vi.fn(async () => ({})) }))
+const phone = vi.hoisted(() => ({ granted: true, listeners: new Map<string, Listener>(), discard: vi.fn(async () => {}), watchOutputDelay: vi.fn(async () => {}), speakerDelay: vi.fn(async () => ({})) }))
 const mic = vi.hoisted(() => ({ stop: vi.fn(), open: vi.fn(), sound: null as ((sound: Sound) => void) | null }))
 const engine = vi.hoisted(() => ({ currentTime: 0, duration: 60, playing: false, onEnd: null, notes: [[0, 1, 60]], output: {}, heardBetween: (from: number, until: number) => [{ from, until, position: from, semitones: 0, vocals: false }], heardAt: () => null, context: { state: 'running', currentTime: 0, outputLatency: 0, suspend: vi.fn(async () => {}) }, play: vi.fn(), pause: vi.fn(), seek: vi.fn(), close: vi.fn(async () => {}), setSemitones: vi.fn(), setVocals: vi.fn(), setGuide: vi.fn() }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -11,7 +11,8 @@ vi.mock('@/phone/native', () => ({
   stage: {
     claimSound: async () => ({ granted: phone.granted }),
     getOutput: async () => ({ name: '' }),
-    outputDelay: phone.outputDelay,
+    watchOutputDelay: phone.watchOutputDelay,
+    speakerDelay: phone.speakerDelay,
     stopOutputDelay: async () => {},
     addListener: async (event: string, listener: Listener) => { phone.listeners.set(event, listener); return { remove: async () => {} } }
   },
@@ -52,7 +53,7 @@ const hide = async (hidden: boolean) => { page.hidden = hidden; for (const liste
 const onBack = vi.fn()
 
 beforeEach(async () => {
-  vi.clearAllMocks(); phone.outputDelay.mockResolvedValue({}); phoneDesk.discard(file.projectId); phone.granted = true; phone.listeners.clear(); stored = new Map()
+  vi.clearAllMocks(); phone.speakerDelay.mockResolvedValue({}); phoneDesk.discard(file.projectId); phone.granted = true; phone.listeners.clear(); stored = new Map()
   Object.assign(engine, { currentTime: 0, playing: false }); engine.context.outputLatency = 0
   engine.play.mockImplementation(async (at: number) => { engine.playing = true; engine.currentTime = at })
   engine.pause.mockImplementation(() => { engine.playing = false; return engine.currentTime })
@@ -122,13 +123,14 @@ describe('폰에서 녹음하며 부르기', () => {
   })
   it('소리 나는 기기의 네이티브 출력 지연이 폰 스피커보다 늦은 만큼 목소리를 앞당겨 담고, 기기가 바뀌면 다시 잰다', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => {})
-    phone.outputDelay.mockClear().mockResolvedValue({ route: 0.5, speaker: 0.05 })
-    harness.unmount(); harness = new HookHarness(() => Singing({ file, view: {} as PracticeView, micOn: false, onBack })); await flush()
+    phone.speakerDelay.mockResolvedValue({ seconds: 0.05 })
+    expect(phone.watchOutputDelay).toHaveBeenCalledTimes(1)
+    phone.listeners.get('output')!({ name: '버즈' }); await flush()
+    expect(phone.watchOutputDelay).toHaveBeenCalledTimes(2)
+    const measured = phone.listeners.get('outputDelay') as unknown as (delay: { seconds: number }) => void
+    measured({ seconds: 0.5 }); await flush()
     await singing(); await press('끝내기')
     await waitFor(() => expect(phoneDesk.keptFor(file.projectId)?.takes[0]?.position).toBeCloseTo(1 - 0.45, 6))
-    expect(phone.outputDelay).toHaveBeenCalledTimes(1)
-    phone.listeners.get('output')!({ name: '버즈' }); await flush()
-    expect(phone.outputDelay).toHaveBeenCalledTimes(2)
   })
   it('끝내면 마이크를 닫고 녹음을 남긴다', async () => {
     await singing(); await press('끝내기')

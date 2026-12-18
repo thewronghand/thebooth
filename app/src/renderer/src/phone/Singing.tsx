@@ -97,6 +97,7 @@ export function Singing({ file, view, micOn, onBack }: Props) {
       setOutput(name); setDelay(readSync(name))
     }
     signal.addEventListener('abort', () => { missed.stop() })
+    stopWith(signal, stage.addListener('outputDelay', (delay) => { missed.heard(delay) }))
     void stage.getOutput().then(follow)
     stopWith(signal, stage.addListener('output', follow))
     stopWith(signal, stage.addListener('interrupted', () => latest.current.pause()))
