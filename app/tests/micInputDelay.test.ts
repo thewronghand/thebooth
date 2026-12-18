@@ -103,7 +103,7 @@ it('캡처 시각이 다른 시계면 재지 않고 전처럼 계산한다', asy
 })
 
 it('폰에서는 네이티브로 잰 출력 보정을 더하고, 시간차 맞추기 저장값이 있으면 그 값만 쓴다', async () => {
-  open({ ...computerMics, latencyKey: (id) => id, measuresInput: true, missedOutput: () => 0.44 })
+  open({ ...computerMics, latencyKey: (id) => id, measuresInput: true, missedOutput: (outputLatency: number) => outputLatency === 0.2 ? 0.44 : 0 })
   await settle(); scoring.toggle(); await settle()
   await sing(8)
   expect(delays[0]).toBeCloseTo(0.2 + 0.44 + 0.04, 9)
@@ -111,7 +111,7 @@ it('폰에서는 네이티브로 잰 출력 보정을 더하고, 시간차 맞�
   harness.unmount(); delays.length = 0; ports.length = 0
   const saved = JSON.stringify({ device: 'default', latency: { phone: 0.5 } })
   vi.stubGlobal('window', { localStorage: { getItem: (key: string) => key === MIC_KEY ? saved : null, setItem: () => {} } })
-  open({ ...computerMics, latencyKey: (id) => id, measuresInput: true, missedOutput: () => 0.44 })
+  open({ ...computerMics, latencyKey: (id) => id, measuresInput: true, missedOutput: (outputLatency: number) => outputLatency === 0.2 ? 0.44 : 0 })
   await settle(); scoring.toggle(); await settle()
   await sing(8)
   expect(new Set(delays)).toEqual(new Set([0.2 + 0.5]))

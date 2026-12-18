@@ -60,7 +60,7 @@ export function Singing({ file, view, micOn, onBack }: Props) {
   const [output, setOutput] = useState('')
   const latestOutput = useRef('')
   const [missed] = useState(() => new MissedOutput())
-  const [mics] = useState(() => phoneMics(() => latestOutput.current, () => missed.seconds))
+  const [mics] = useState(() => phoneMics(() => latestOutput.current, (outputLatency) => missed.extra(outputLatency)))
   const recording = useSongRecording(phoneDesk, file.projectId, practice, { mics })
   const { scoring, recorded, finishing } = recording
   const listening = scoring.state === 'on' || scoring.state === 'opening'

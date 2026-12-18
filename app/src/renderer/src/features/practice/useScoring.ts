@@ -42,7 +42,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     if (!mic || !engine.current) return 0
     const calibrated = latency.current[mics.latencyKey(mic.deviceId)]
     if (calibrated !== undefined) return steady.at(engine.current.context.outputLatency) + calibrated
-    const missed = mics.missedOutput()
+    const missed = mics.missedOutput(engine.current.context.outputLatency)
     const known = mic.measuredDelay ?? remembered.current[mics.latencyKey(mic.deviceId)]
     if (known !== undefined) return measured.at(known) + missed
     return steady.at(engine.current.context.outputLatency) + missed + mic.latency

@@ -39,7 +39,7 @@ export interface MicCatalog {
   latencyKey: (id: string) => string
   followsVoice: boolean
   measuresInput: boolean
-  missedOutput: () => number
+  missedOutput: (outputLatency: number) => number
   refused: string
   missing: string
 }

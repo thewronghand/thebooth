@@ -15,7 +15,7 @@ async function inputOf(device: string): Promise<MediaDeviceInfo | undefined> {
   return (await audioInputs()).find(({ label }) => label === wanted)
 }
 
-export function phoneMics(outputName: () => string, missedOutput: () => number): MicCatalog {
+export function phoneMics(outputName: () => string, missedOutput: (outputLatency: number) => number): MicCatalog {
   return {
     list: async () => {
       await recordings.askMicrophone()

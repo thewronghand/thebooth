@@ -121,16 +121,18 @@ describe('폰에서 녹음하며 부르기', () => {
     asked().onClose(); await flush()
     expect(onBack).not.toHaveBeenCalled(); expect(phoneDesk.recorded(file.projectId)).toBe(true)
   })
-  it('소리 나는 기기의 네이티브 출력 지연이 폰 스피커보다 늦은 만큼 목소리를 앞당겨 담고, 기기가 바뀌면 다시 잰다', async () => {
+  it('소리 나는 기기가 폰 스피커보다 늦은 만큼을 폰 스피커일 때의 웹뷰 지연에 더해 목소리를 앞당겨 담는다', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => {})
     phone.speakerDelay.mockResolvedValue({ seconds: 0.05 })
+    stored.set('thebooth.phone.output-delay.v1', JSON.stringify({ '#chromium': 0.1 }))
+    harness.unmount(); phone.watchOutputDelay.mockClear(); harness = new HookHarness(() => Singing({ file, view: {} as PracticeView, micOn: false, onBack })); await flush()
     expect(phone.watchOutputDelay).toHaveBeenCalledTimes(1)
     phone.listeners.get('output')!({ name: '버즈' }); await flush()
     expect(phone.watchOutputDelay).toHaveBeenCalledTimes(2)
     const measured = phone.listeners.get('outputDelay') as unknown as (delay: { seconds: number }) => void
     measured({ seconds: 0.5 }); await flush()
     await singing(); await press('끝내기')
-    await waitFor(() => expect(phoneDesk.keptFor(file.projectId)?.takes[0]?.position).toBeCloseTo(1 - 0.45, 6))
+    await waitFor(() => expect(phoneDesk.keptFor(file.projectId)?.takes[0]?.position).toBeCloseTo(1 - 0.1 - 0.45, 6))
   })
   it('끝내면 마이크를 닫고 녹음을 남긴다', async () => {
     await singing(); await press('끝내기')
