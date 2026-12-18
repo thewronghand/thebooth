@@ -1,5 +1,5 @@
 import { Button, Modal } from '@thewrong/ui'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState, type ComponentProps, type ComponentType } from 'react'
 import { useUnmount } from '@/hooks/useUnmount'
 
 interface Confirmation {
@@ -8,7 +8,7 @@ interface Confirmation {
   action: string
 }
 
-export function useConfirm() {
+export function useConfirm(FrameModal: ComponentType<ComponentProps<typeof Modal>> = Modal) {
   const [isOpen, setOpen] = useState(false)
   const [content, setContent] = useState<Confirmation | null>(null)
   const waiting = useRef(false)
@@ -36,11 +36,11 @@ export function useConfirm() {
   }, [])
 
   const dialog = <div className="contents" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { event.preventDefault(); event.stopPropagation() }}>
-    <Modal isOpen={isOpen} onClose={cancel} title={content?.title} widthPx={440} initialFocus={cancelButton} describedBy={messageId}
+    <FrameModal isOpen={isOpen} onClose={cancel} title={content?.title} widthPx={440} initialFocus={cancelButton} describedBy={messageId}
       footer={<div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4"><Button ref={cancelButton} type="button" variant="secondary" appearance="outlined" onClick={cancel}>취소</Button><Button type="button" variant="danger" onClick={() => settle(true)}>{content?.action}</Button></div>}>
       <p id={messageId} className="px-5 pb-5 text-sm">{content?.message}</p>
-    </Modal>
+    </FrameModal>
   </div>
 
-  return { confirm, cancel, dialog }
+  return { confirm, cancel, asking: isOpen, dialog }
 }

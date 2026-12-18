@@ -27,7 +27,7 @@ it('아래에 붙는 시트는 시스템 내비게이션 높이만큼 어두운 
 })
 
 it('폰 화면의 창은 모두 이 시트를 쓴다', () => {
-  const direct = readdirSync(PHONE).filter((name) => /\buseConfirm\b|<Modal\b/.test(readFileSync(PHONE + name, 'utf8')))
+  const direct = readdirSync(PHONE, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.tsx') && /\buseConfirm\((?!PhoneModal\))|<MicSettings\b(?![^>]*frame=\{PhoneModal\})|<Modal\b/.test(readFileSync(PHONE + name, 'utf8')))
   expect(direct).toEqual(['PhoneModal.tsx'])
 })
 

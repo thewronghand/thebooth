@@ -6,6 +6,8 @@ export interface ReceivedFile { name: string; token?: string; path?: string; pro
 export type DownloadProblem = 'unreachable' | 'expired' | 'interrupted' | 'damaged' | 'newer' | 'foreign' | 'large' | 'other'
 export type LinkedTicket = { ticket: string; size: number; hosts: string[] } | { problem: DownloadProblem }
 export interface SoundOutput { name: string }
+export interface OutputDelay { route?: number; speaker?: number }
+export interface MeasuredDelay { seconds: number; speaker?: boolean }
 
 interface SongsPlugin {
   pick(): Promise<{ files: ReceivedFile[] }>
@@ -24,14 +26,33 @@ interface StagePlugin {
   enter(): Promise<void>
   leave(): Promise<void>
   claimSound(): Promise<{ granted: boolean }>
+  releaseSound(): Promise<void>
   getOutput(): Promise<SoundOutput>
+  watchOutputDelay(): Promise<void>
+  speakerDelay(): Promise<{ seconds?: number }>
+  stopOutputDelay(): Promise<void>
   goHome(): Promise<void>
+  keepAwake(request: { on: boolean }): Promise<void>
   addListener(event: 'interrupted' | 'back', listener: () => void): Promise<PluginListenerHandle>
   addListener(event: 'output', listener: (output: SoundOutput) => void): Promise<PluginListenerHandle>
+  addListener(event: 'outputDelay', listener: (delay: MeasuredDelay) => void): Promise<PluginListenerHandle>
+  addListener(event: 'outputDelayFailed', listener: () => void): Promise<PluginListenerHandle>
+}
+
+interface RecordingsPlugin {
+  askMicrophone(): Promise<{ granted: boolean }>
+  start(): Promise<{ id: string }>
+  append(request: { id: string; name: string; data: string }): Promise<{ path: string }>
+  remove(request: { id: string; name: string }): Promise<void>
+  canPublish(): Promise<{ allowed: boolean }>
+  publish(request: { id: string; name: string; title: string }): Promise<{ uri: string; saved: string }>
+  share(request: { uri: string; name: string }): Promise<void>
+  discard(request: { id: string }): Promise<void>
 }
 
 export const songs = registerPlugin<SongsPlugin>('Songs')
 export const stage = registerPlugin<StagePlugin>('Stage')
+export const recordings = registerPlugin<RecordingsPlugin>('Recordings')
 
 export function stopWith(signal: AbortSignal, listening: Promise<PluginListenerHandle>): void {
   signal.addEventListener('abort', () => { void listening.then((handle) => handle.remove()) })

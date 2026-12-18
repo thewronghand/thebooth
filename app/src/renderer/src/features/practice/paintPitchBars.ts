@@ -1,7 +1,7 @@
 import { noteRange } from '@/features/editor/live/scene'
 import { HOP_SECONDS } from './scoring/pitch'
 import { isHit } from './scoring/score'
-import type { ScoreSession } from './useScoring'
+import type { ScoreSession } from './scoring/scoreSession'
 
 const VISIBLE_SECONDS = 8
 const NOW_AT = 0.3

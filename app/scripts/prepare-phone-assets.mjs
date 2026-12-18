@@ -25,6 +25,8 @@ const LICENSES = [
   ['Brotli (JASSUB)', 'licenses/jassub/LICENSE-brotli'],
   ['fflate', 'node_modules/fflate/LICENSE'],
   ['qr', 'node_modules/qr/LICENSE-MIT'],
+  ['wasm-media-encoders', 'node_modules/wasm-media-encoders/LICENSE'],
+  ['LAME (wasm-media-encoders, LGPL-2.1)', 'licenses/jassub/LICENSE-fribidi'],
   ['Floating UI', 'node_modules/@floating-ui/react/LICENSE'],
   ['Motion', 'node_modules/motion/LICENSE.md'],
   ['react-hot-toast', 'node_modules/react-hot-toast/LICENSE'],

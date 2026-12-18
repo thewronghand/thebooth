@@ -1,5 +1,5 @@
 import { Button } from '@thewrong/ui'
-import { useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { useState, type ReactNode, type RefObject } from 'react'
 import { Spinner } from '@/components/Spinner'
 import { TruncatedText } from '@/components/TruncatedText'
 import { keyName } from '@/features/editor/keyLogic'
@@ -12,18 +12,16 @@ import { IconAction } from '@/features/songs/IconAction'
 import { hasNotes } from '@/features/songs/songLogic'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { useReleaseEffect } from '@/hooks/useReleaseEffect'
 import type { Api, Song } from '@/lib/api'
 import { MAX_SEMITONES } from './engine/practiceEngine'
 import { MicSettings } from './MicSettings'
-import type { RecordedSound } from './mic/messages'
 import { PitchBars } from './PitchBars'
 import type { Line } from './recording/finalScore'
-import { RECORDING_CUT, RECORDING_FAILED } from './recording/recordingStore'
 import { recordingDesk } from './recording/recordingDesk'
 import { ResultScreen } from './recording/ResultScreen'
+import { useSongRecording } from './recording/useSongRecording'
 import { usePractice } from './usePractice'
-import { NO_NOTES, useScoring } from './useScoring'
+import { NO_NOTES } from './useScoring'
 
 export interface PracticePlayback { semitones: number; audio: RefObject<PlaybackClock | null>; playing: boolean; position: number }
 
@@ -40,65 +38,23 @@ interface Props {
 }
 
 const NO_LINES: readonly Line[] = []
-const logFailure = (reason: unknown) => console.error('[recording] 녹음을 남기지 못했습니다.', reason)
 
 export function PracticeScreen({ api, song, lines = NO_LINES, keysEnabled, modeSwitch, rootRef, pauseRef, onBack, renderMonitor }: Props) {
-  const practice = usePractice(api, song, () => { if (recordingDesk.recorded(song.id)) void finish() })
+  const practice = usePractice(api, song, ended)
   const { options, position, duration, playing } = practice
-  const scoring = useScoring(practice.engine, practice.pause, record)
-  const kept = useSyncExternalStore(recordingDesk.subscribe, () => recordingDesk.keptFor(song.id))
-  const recorded = useSyncExternalStore(recordingDesk.subscribe, () => recordingDesk.recorded(song.id))
-  const [finishing, setFinishing] = useState(false)
-  const [recordingError, setRecordingError] = useState<string | null>(null)
-  const since = useRef(0)
   const [micSettings, setMicSettings] = useState(false)
   const { fullscreen, error: fullscreenError, toggle: toggleFullscreen } = useMonitorFullscreen(null)
+  const recording = useSongRecording(recordingDesk, song.id, practice, { onHeardOut: () => { if (fullscreen) toggleFullscreen() } })
+  const { scoring, kept, recorded, finishing, startOver, finish, endSeek } = recording
   const ready = practice.load === 'ready'
   const singable = hasNotes(song)
-  function failed(reason?: unknown): void {
-    if (reason) logFailure(reason)
-    setRecordingError(recordingDesk.recorded(song.id) ? RECORDING_CUT : RECORDING_FAILED)
-    recordingDesk.changed()
-  }
-  function record(sound: RecordedSound, delay: number): void {
-    const engine = practice.engine.current
-    if (!engine) return
-    const before = recordingDesk.recorded(song.id)
-    if (!before && !engine.playing) return
-    recordingDesk.recorderFor(song.id, failed).add(sound, delay, (start, end) => engine.heardBetween(Math.max(start, since.current), end))
-    if (!before && recordingDesk.recorded(song.id)) recordingDesk.changed()
-  }
-  function startOver(): void {
-    scoring.reset()
-    since.current = practice.engine.current?.context.currentTime ?? 0
-    recordingDesk.discard(song.id)
-    setRecordingError(null)
-  }
-  async function finish(): Promise<void> {
-    practice.pause()
-    setFinishing(true)
-    await scoring.lastSound()
-    scoring.turnOff()
-    if (fullscreen) toggleFullscreen()
-    try { await recordingDesk.keep(song.id) } catch (reason) { failed(reason) } finally { setFinishing(false) }
-  }
+  function ended(): void { if (recorded) void finish() }
   async function singAgain(): Promise<void> {
     startOver()
     await scoring.turnOn()
     practice.restart()
   }
-  useReleaseEffect(() => { void recordingDesk.keep(song.id).catch(logFailure) }, [song.id])
-  const toggle = () => {
-    if (!playing && position >= duration) {
-      if (recorded) { void finish(); return }
-      startOver()
-    }
-    practice.toggle()
-  }
-  const endSeek = (at: number) => {
-    if (recorded && at >= duration) practice.pause()
-    practice.endSeek(at)
-  }
+  const toggle = () => { if (!recording.finishAtEnd()) practice.toggle() }
   const restart = () => { startOver(); practice.restart() }
   const latest = useLatestRef({
     pause: practice.pause,
@@ -109,7 +65,7 @@ export function PracticeScreen({ api, song, lines = NO_LINES, keysEnabled, modeS
     pauseRef.current = () => latest.current.pause()
     signal.addEventListener('abort', () => { pauseRef.current = null })
   }, [pauseRef, latest])
-  const error = practice.error ?? recordingError ?? scoring.error ?? fullscreenError
+  const error = practice.error ?? recording.error ?? scoring.error ?? fullscreenError
 
   return <section ref={rootRef} tabIndex={-1} aria-label="연습" className="fixed inset-0 z-40 flex min-h-0 flex-col bg-brand-950 text-white outline-none">
     {(!fullscreen || kept) && <header className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 text-slate-900">

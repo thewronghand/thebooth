@@ -2,16 +2,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 type Listener = (event?: { name: string }) => void
-const phone = vi.hoisted(() => ({ granted: true, listeners: new Map<string, Listener>() }))
-const engine = vi.hoisted(() => ({ currentTime: 0, duration: 60, playing: false, onEnd: null, context: { state: 'running', suspend: vi.fn(async () => {}) }, play: vi.fn(), pause: vi.fn(), seek: vi.fn(), close: vi.fn(async () => {}), setSemitones: vi.fn(), setVocals: vi.fn(), setGuide: vi.fn() }))
+type Sound = { at: number; pcm: Int16Array<ArrayBuffer> }
+const phone = vi.hoisted(() => ({ granted: true, listeners: new Map<string, Listener>(), discard: vi.fn(async () => {}), watchOutputDelay: vi.fn(async () => {}), stopOutputDelay: vi.fn(async () => {}), speakerDelay: vi.fn(async () => ({})) }))
+const mic = vi.hoisted(() => ({ stop: vi.fn(), open: vi.fn(), sound: null as ((sound: Sound) => void) | null }))
+const engine = vi.hoisted(() => ({ currentTime: 0, duration: 60, playing: false, onEnd: null, notes: [[0, 1, 60]], output: {}, heardBetween: (from: number, until: number) => [{ from, until, position: from, semitones: 0, vocals: false }], heardAt: () => null, context: { state: 'running', currentTime: 0, outputLatency: 0, suspend: vi.fn(async () => {}) }, play: vi.fn(), pause: vi.fn(), seek: vi.fn(), close: vi.fn(async () => {}), setSemitones: vi.fn(), setVocals: vi.fn(), setGuide: vi.fn() }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('@/phone/native', () => ({
   stage: {
     claimSound: async () => ({ granted: phone.granted }),
     getOutput: async () => ({ name: '' }),
+    watchOutputDelay: phone.watchOutputDelay,
+    speakerDelay: phone.speakerDelay,
+    stopOutputDelay: phone.stopOutputDelay,
     addListener: async (event: string, listener: Listener) => { phone.listeners.set(event, listener); return { remove: async () => {} } }
   },
   stopWith: () => {}
+}))
+vi.mock('@/phone/recording/phoneDesk', async () => ({ phoneDesk: new (await import('@/features/practice/recording/recordingStore')).RecordingDesk({ start: async () => 'one', append: async () => {}, discard: phone.discard }, { tailSeconds: 2 }) }))
+vi.mock('@/phone/recording/phoneMics', () => ({ phoneMics: (_output: unknown, missedOutput: () => number) => ({ latencyKey: (id: string) => id, followsVoice: true, missedOutput }) }))
+vi.mock('@/features/practice/mic/micInput', async (original) => ({
+  ...await original<typeof import('@/features/practice/mic/micInput')>(),
+  MicInput: { open: async (...[, , , { onSound }]: [unknown, unknown, string, { onSound: (sound: Sound) => void }]) => { mic.open(); mic.sound = onSound; return { deviceId: 'default', latency: 0, measuredDelay: null, stop: mic.stop } } }
 }))
 vi.mock('@/phone/practiceSound', () => ({ openPracticeSound: async () => engine }))
 import { Monitor } from '@/features/editor/Monitor'
@@ -19,6 +30,8 @@ import { SYNC_LIMIT } from '@/phone/syncMemory'
 import type { PracticeFile } from '@/features/practice/file/practiceFile'
 import { IconAction } from '@/features/songs/IconAction'
 import type { PracticeView } from '@/phone/practiceScreenSource'
+import { PhoneModal } from '@/phone/PhoneModal'
+import { phoneDesk } from '@/phone/recording/phoneDesk'
 import { Singing } from '@/phone/Singing'
 import { SyncPanel } from '@/phone/SyncPanel'
 
@@ -33,15 +46,21 @@ const find = (predicate: (item: Element) => boolean) => findElement(harness.tree
 const button = (label: string) => find((item) => item.type === IconAction && item.props.label === label)
 const press = async (label: string) => { (button(label)!.props.onClick as () => void)(); await flush() }
 
+const hear = async () => { mic.sound!({ at: 44100, pcm: new Int16Array(3 * 8192) }); await flush() }
+const singing = async () => { await press('마이크'); await press('재생'); await hear() }
+const waitFor = (check: () => void) => vi.waitFor(async () => { await flush(); check() }, 4000)
+const hide = async (hidden: boolean) => { page.hidden = hidden; for (const listener of [...visibility]) listener(); await flush() }
+const onBack = vi.fn()
+
 beforeEach(async () => {
-  vi.clearAllMocks(); phone.granted = true; phone.listeners.clear(); stored = new Map()
-  Object.assign(engine, { currentTime: 0, playing: false })
+  vi.clearAllMocks(); phone.speakerDelay.mockResolvedValue({}); phoneDesk.discard(file.projectId); phone.granted = true; phone.listeners.clear(); stored = new Map()
+  Object.assign(engine, { currentTime: 0, playing: false }); engine.context.outputLatency = 0
   engine.play.mockImplementation(async (at: number) => { engine.playing = true; engine.currentTime = at })
   engine.pause.mockImplementation(() => { engine.playing = false; return engine.currentTime })
   page = { hidden: false }; visibility = new Set()
   vi.stubGlobal('document', { get hidden() { return page.hidden }, addEventListener: (type: string, listener: () => void) => { if (type === 'visibilitychange') visibility.add(listener) }, removeEventListener: (_type: string, listener: () => void) => { visibility.delete(listener) } })
   vi.stubGlobal('window', { localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value) } }, setTimeout, clearTimeout, requestAnimationFrame: () => 0, cancelAnimationFrame: () => {} })
-  harness = new HookHarness(() => Singing({ file, view: {} as PracticeView, onBack: () => {} }))
+  harness = new HookHarness(() => Singing({ file, view: {} as PracticeView, micOn: false, onBack }))
   await flush()
 })
 afterEach(() => { harness.unmount(); vi.unstubAllGlobals() })
@@ -58,6 +77,13 @@ describe('폰에서 부르기', () => {
     await press('재생')
     page.hidden = true; for (const listener of [...visibility]) listener(); await flush()
     expect(engine.pause).toHaveBeenCalledOnce()
+  })
+  it('다른 앱으로 나가면 출력 지연 재기를 멈추고, 돌아오면 다시 잰다', async () => {
+    phone.watchOutputDelay.mockClear(); phone.stopOutputDelay.mockClear()
+    await hide(true)
+    expect(phone.stopOutputDelay).toHaveBeenCalledOnce()
+    await hide(false)
+    expect(phone.watchOutputDelay).toHaveBeenCalledOnce()
   })
 
   it('다른 앱이 소리를 쓰고 있으면 재생하지 않고 이유를 알린다', async () => {
@@ -85,5 +111,68 @@ describe('폰에서 부르기', () => {
     await change(-SYNC_LIMIT); expect(shown()).toBe(11)
     phone.listeners.get('output')!({ name: '' }); await flush()
     expect(shown()).toBeCloseTo(9.8)
+  })
+})
+
+describe('폰에서 녹음하며 부르기', () => {
+  it('마이크를 끄고 부르면 묻지 않고 나가고, 끝내기는 쓸 수 없다', async () => {
+    await press('재생')
+    expect(button('끝내기')!.props.disabled).toBe(true)
+    await press('곡 목록')
+    expect(onBack).toHaveBeenCalledOnce()
+  })
+  it('내보내지 않은 녹음이 있으면 나가기 전에 한 번 묻는다', async () => {
+    const asked = () => find((item) => item.type === PhoneModal)!.props as unknown as { isOpen: boolean; onClose: () => void }
+    await singing(); await press('곡 목록')
+    expect(onBack).not.toHaveBeenCalled(); expect(asked().isOpen).toBe(true)
+    asked().onClose(); await flush()
+    expect(onBack).not.toHaveBeenCalled(); expect(phoneDesk.recorded(file.projectId)).toBe(true)
+  })
+  it('웹뷰가 블루투스 지연을 빠뜨리면 소리 나는 기기가 폰 스피커보다 늦은 만큼 목소리를 앞당겨 담는다', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    phone.speakerDelay.mockResolvedValue({ seconds: 0.05 })
+    harness.unmount(); phone.watchOutputDelay.mockClear(); harness = new HookHarness(() => Singing({ file, view: {} as PracticeView, micOn: false, onBack })); await flush()
+    expect(phone.watchOutputDelay).toHaveBeenCalledTimes(1)
+    phone.listeners.get('output')!({ name: '버즈' }); await flush()
+    expect(phone.watchOutputDelay).toHaveBeenCalledTimes(2)
+    const measured = phone.listeners.get('outputDelay') as unknown as (delay: { seconds: number }) => void
+    measured({ seconds: 0.5 }); await flush()
+    await singing(); for (let index = 0; index < 30; index += 1) await hear()
+    await press('끝내기')
+    await waitFor(() => expect(phoneDesk.keptFor(file.projectId)?.takes.at(-1)?.position).toBeCloseTo(1 - 0.45, 6))
+    expect(phoneDesk.keptFor(file.projectId)?.takes[0]?.position).toBeCloseTo(1, 6)
+  })
+  it('끝내면 마이크를 닫고 녹음을 남긴다', async () => {
+    await singing(); await press('끝내기')
+    await waitFor(() => expect(phoneDesk.keptFor(file.projectId)).toMatchObject({ takes: [{ frames: 8192 }] }))
+    expect(mic.stop).toHaveBeenCalled()
+  })
+  it('끝낸 뒤 지연만큼 소리를 더 받고, 그동안 싱크 창이 열려 있어도 마무리하는 중이라고 보인다', async () => {
+    const heard = vi.spyOn(engine, 'heardBetween')
+    await singing(); await press('싱크'); await press('끝내기'); heard.mockReturnValue([])
+    const status = () => JSON.stringify(find((item) => item.props.role === 'status')?.props.children ?? '')
+    expect(status()).toContain('녹음을 마무리하는 중'); expect(button('재생')!.props.disabled).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 1500)); await flush()
+    expect(phoneDesk.keptFor(file.projectId)).toBeNull(); expect(mic.stop).not.toHaveBeenCalled(); expect(status()).toContain('녹음을 마무리하는 중')
+    mic.sound!({ at: 44100 + 8192, pcm: new Int16Array(3 * 8192) })
+    await waitFor(() => expect(phoneDesk.keptFor(file.projectId)).toMatchObject({ frames: 8192 * 2, takes: [{ frames: 8192 }] }))
+    heard.mockRestore()
+  })
+  it('다른 앱으로 나가면 그 자리에서 멈추고, 마지막 소리까지 받은 뒤 마이크를 닫는다', async () => {
+    engine.context.outputLatency = 0.5; await singing(); await hide(true)
+    await new Promise((resolve) => setTimeout(resolve, 400)); await flush()
+    expect(engine.pause).toHaveBeenCalled(); expect(mic.stop).not.toHaveBeenCalled(); expect(engine.context.suspend).not.toHaveBeenCalled()
+    await waitFor(() => expect(engine.context.suspend).toHaveBeenCalledOnce())
+    expect(mic.stop).toHaveBeenCalled(); expect(phoneDesk.recorded(file.projectId)).toBe(true)
+    await hide(false)
+    expect(mic.open).toHaveBeenCalledTimes(2); expect(engine.play).toHaveBeenCalledOnce()
+  })
+  it('부르는 중에 소리 나는 기기가 바뀌면 지연이 달라지므로 멈추고, 마이크가 꺼져 있으면 이어 간다', async () => {
+    await press('재생'); phone.listeners.get('output')!({ name: '이어폰' }); await flush()
+    expect(engine.pause).not.toHaveBeenCalled()
+    await press('마이크'); phone.listeners.get('output')!({ name: '이어폰' }); await flush()
+    expect(engine.pause).not.toHaveBeenCalled()
+    phone.listeners.get('output')!({ name: '' }); await flush()
+    expect(engine.pause).toHaveBeenCalledOnce()
   })
 })

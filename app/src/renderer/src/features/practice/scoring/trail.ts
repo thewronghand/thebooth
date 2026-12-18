@@ -1,7 +1,7 @@
 import { HOP_SECONDS } from './pitch'
 import { foldNear, type ScoreNote, type SungFrame } from './score'
 
-const KEEP_SECONDS = 10
+export const TRAIL_SECONDS = 10
 
 export interface SungPoint { position: number; midi: number | null }
 
@@ -11,7 +11,7 @@ export class SungTrail {
   constructor(private readonly notes: readonly ScoreNote[]) {}
 
   add({ position, semitones, midi }: SungFrame): void {
-    const kept = this.points.filter((point) => point.position < position - HOP_SECONDS / 2 && point.position > position - KEEP_SECONDS)
+    const kept = this.points.filter((point) => point.position < position - HOP_SECONDS / 2 && point.position > position - TRAIL_SECONDS)
     this.points = [...kept, { position, midi: midi === null ? null : foldNear(midi - semitones, this.nearest(position)) }]
   }
   private nearest(position: number): number {

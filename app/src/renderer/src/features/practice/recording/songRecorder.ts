@@ -4,10 +4,12 @@ import { RECORDED_CHANNELS, type RecordedSound } from '@/features/practice/mic/m
 export const RECORDED_RATE = 44100
 const PART_SAMPLES = RECORDED_RATE * RECORDED_CHANNELS
 const JOIN_SECONDS = 0.002
+const SAME_PLAY_SECONDS = 0.02
 const MAX_UNWRITTEN_SAMPLES = PART_SAMPLES * 30
 
-export interface Take { frame: number; frames: number; position: number; semitones: number; vocals: boolean }
-export interface Recording { id: string; takes: Take[]; cut: boolean }
+export interface Take { frame: number; frames: number; position: number; semitones: number; vocals: boolean; route?: string }
+export interface Recording { id: string; takes: Take[]; frames: number; cut: boolean }
+export interface RecorderOptions { tailSeconds?: number }
 export interface RecordingSink {
   start: () => Promise<string>
   append: (id: string, part: Uint8Array<ArrayBuffer>) => Promise<void>
@@ -20,6 +22,10 @@ export class SongRecorder {
   private waiting: Int16Array<ArrayBuffer>[] = []
   private waitingSamples = 0
   private frames = 0
+  private readonly tail: number
+  private tailLeft = 0
+  private nextAt = 0
+  private heardUntil = -Infinity
   private id: string | null = null
   private writing: Promise<void> = Promise.resolve()
   private unwritten = 0
@@ -28,25 +34,30 @@ export class SongRecorder {
   private broken = false
   private failure: unknown = null
 
-  constructor(private readonly sink: RecordingSink, private readonly onFailure: () => void) {}
+  constructor(private readonly sink: RecordingSink, private readonly onFailure: () => void, { tailSeconds = 0 }: RecorderOptions = {}) {
+    this.tail = Math.round(tailSeconds * RECORDED_RATE)
+  }
 
   get empty(): boolean { return this.takes.length === 0 || (this.failure !== null && this.written === 0) }
 
-  add({ at, pcm }: RecordedSound, delay: number, heardBetween: HeardBetween): void {
+  add({ at, pcm }: RecordedSound, delay: number, heardBetween: HeardBetween, route?: string): void {
     if (this.closed) return
     const start = at / RECORDED_RATE - delay
     const length = pcm.length / RECORDED_CHANNELS
     const spans = heardBetween(start, start + length / RECORDED_RATE)
-    if (spans.length === 0) return
+    if (spans.length === 0 && this.tailLeft <= 0) return
+    if (this.tailLeft > 0) this.fillGap(at)
     for (const { from, until, position, semitones, vocals } of spans) {
       const first = Math.round((from - start) * RECORDED_RATE)
       const frames = Math.round((until - start) * RECORDED_RATE) - first
-      if (frames > 0) this.join({ frame: this.frames + first, frames, position, semitones, vocals })
+      if (frames <= 0) continue
+      const played = Math.abs(from - this.heardUntil) < SAME_PLAY_SECONDS ? this.takes.at(-1)?.route : route
+      this.join({ frame: this.frames + first, frames, position, semitones, vocals, ...played !== undefined && { route: played } })
+      this.heardUntil = until
     }
-    this.frames += length
-    this.waiting.push(pcm)
-    this.waitingSamples += pcm.length
-    if (this.waitingSamples >= PART_SAMPLES) this.write()
+    this.tailLeft = spans.length > 0 ? this.tail : this.tailLeft - length
+    this.nextAt = at + length
+    this.store(pcm)
   }
   async finish(): Promise<Recording | null> {
     this.closed = true
@@ -56,7 +67,7 @@ export class SongRecorder {
       if (this.failure !== null) throw this.failure
       return null
     }
-    return { id: this.id, takes: this.takesWritten(), cut: this.failure !== null }
+    return { id: this.id, takes: this.takesWritten(), frames: this.written, cut: this.failure !== null }
   }
   async discard(): Promise<void> {
     this.closed = true
@@ -65,6 +76,17 @@ export class SongRecorder {
     if (this.id !== null) await this.sink.discard(this.id)
   }
 
+  private fillGap(at: number): void {
+    const missing = Math.min(at - this.nextAt, this.tailLeft)
+    if (missing > 0) this.store(new Int16Array(missing * RECORDED_CHANNELS))
+  }
+  private store(pcm: Int16Array<ArrayBuffer>): void {
+    if (this.closed) return
+    this.frames += pcm.length / RECORDED_CHANNELS
+    this.waiting.push(pcm)
+    this.waitingSamples += pcm.length
+    if (this.waitingSamples >= PART_SAMPLES) this.write()
+  }
   private join(next: Take): void {
     const last = this.takes.at(-1)
     const continues = last && last.frame + last.frames === next.frame && last.semitones === next.semitones && last.vocals === next.vocals
@@ -81,9 +103,9 @@ export class SongRecorder {
     this.waitingSamples = 0
     this.unwritten += joined.length
     if (this.unwritten > MAX_UNWRITTEN_SAMPLES) { this.fail(new Error('녹음을 쓰는 속도가 부르는 속도를 따라가지 못했습니다.')); return }
-    this.writing = this.writing.then(() => this.store(joined))
+    this.writing = this.writing.then(() => this.append(joined))
   }
-  private async store(part: Int16Array<ArrayBuffer>): Promise<void> {
+  private async append(part: Int16Array<ArrayBuffer>): Promise<void> {
     if (this.broken) return
     try {
       this.id ??= await this.sink.start()

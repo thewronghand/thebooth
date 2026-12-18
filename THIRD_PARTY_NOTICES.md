@@ -22,12 +22,14 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 
 ## 폰 앱에 함께 넣는 것
 
-폰 앱(APK)에는 렌더러 번들과 같은 npm 패키지, signalsmith-stretch, fflate, qr, 아래 글꼴과 다음이 들어간다. 전문은 앱의 「오픈소스 라이선스」에서 볼 수 있다.
+폰 앱(APK)에는 렌더러 번들과 같은 npm 패키지, signalsmith-stretch, fflate, qr, wasm-media-encoders, 아래 글꼴과 다음이 들어간다. 전문은 앱의 「오픈소스 라이선스」에서 볼 수 있다.
 
 | 대상 | 라이선스 | 고지 |
 |---|---|---|
 | Capacitor 9.2.0 (Ionic / Drifty Co.) | MIT | npm 배포본의 LICENSE |
 | jassub 2.5.34의 `jassub-worker*.wasm`에 든 libass(ISC)·FreeType(FTL을 고름)·FriBidi(LGPL-2.1-or-later)·HarfBuzz(MIT-Modern-Variant)·Brotli(MIT) | 왼쪽과 같음. 일부 파일은 NTP·Zlib·BSL-1.0 | `app/licenses/jassub/` — npm 배포본에는 jassub의 MIT 전문만 있어, 2.5.34를 만든 커밋(`ThaUnknown/jassub` 84c2eed)의 `build/license_fullnotice`와 그 커밋이 가리키는 각 라이브러리의 전문을 넣었다. wasm의 소스와 빌드 방법도 그 커밋에 있다 |
+| wasm-media-encoders 0.7.0 (arseneyr) — 부른 것을 MP3로 만들 때 쓴다 | MIT | npm 배포본의 LICENSE |
+| 그 안의 `mp3.wasm`에 든 LAME | LGPL-2.1 이상(LGPL 전문은 FriBidi와 같은 글) | `app/licenses/jassub/LICENSE-fribidi`와 같은 전문. 소스와 빌드 방법은 원 저장소(`arseneyr/wasm-media-encoders`)에 있다 |
 | AndroidX 라이브러리 | Apache-2.0 | `app/licenses/uv/LICENSE-APACHE`와 같은 전문 |
 
 Gradle 실행기(`app/android/gradlew`·`gradle-wrapper.jar`, Apache-2.0)는 레포에만 있고 APK에는 들어가지 않는다.

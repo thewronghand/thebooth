@@ -26,9 +26,9 @@ function likeness(recording: Float32Array, tone: Float32Array, start: number): n
   return energy === 0 ? 0 : Math.abs(product) / Math.sqrt(energy)
 }
 
-function delayOf(recording: Float32Array, tone: Float32Array, start: number, sampleRate: number): number | null {
+function delayOf(recording: Float32Array, tone: Float32Array, start: number, sampleRate: number, longestSeconds: number): number | null {
   const norm = Math.sqrt(tone.reduce((sum, value) => sum + value * value, 0))
-  const longest = Math.round(LONGEST_DELAY_SECONDS * sampleRate)
+  const longest = Math.round(longestSeconds * sampleRate)
   let best = 0
   let found = 0
   const look = (lag: number) => {
@@ -41,9 +41,9 @@ function delayOf(recording: Float32Array, tone: Float32Array, start: number, sam
   return best / norm >= MIN_LIKENESS ? found / sampleRate : null
 }
 
-export function findRoundTrip(recording: Float32Array, starts: readonly number[], sampleRate: number): number | null {
+export function findRoundTrip(recording: Float32Array, starts: readonly number[], sampleRate: number, longestSeconds = LONGEST_DELAY_SECONDS): number | null {
   const tone = testTone(sampleRate)
-  const delays = starts.map((start) => delayOf(recording, tone, start, sampleRate)).filter((delay) => delay !== null).sort((a, b) => a - b)
+  const delays = starts.map((start) => delayOf(recording, tone, start, sampleRate, longestSeconds)).filter((delay) => delay !== null).sort((a, b) => a - b)
   const middle = delays[Math.floor(delays.length / 2)]
   if (middle === undefined) return null
   const agreeing = delays.filter((delay) => Math.abs(delay - middle) <= AGREE_SECONDS)
