@@ -19,7 +19,7 @@ vi.mock('@/phone/recording/phoneDesk', async () => ({ phoneDesk: new (await impo
 vi.mock('@/phone/recording/phoneMics', () => ({ phoneMics: () => ({ latencyKey: (id: string) => id, followsVoice: true }) }))
 vi.mock('@/features/practice/mic/micInput', async (original) => ({
   ...await original<typeof import('@/features/practice/mic/micInput')>(),
-  MicInput: { open: async (...[, , , { onSound }]: [unknown, unknown, string, { onSound: (sound: Sound) => void }]) => { mic.open(); mic.sound = onSound; return { deviceId: 'default', latency: 0, stop: mic.stop } } }
+  MicInput: { open: async (...[, , , { onSound }]: [unknown, unknown, string, { onSound: (sound: Sound) => void }]) => { mic.open(); mic.sound = onSound; return { deviceId: 'default', latency: 0, measuredDelay: null, stop: mic.stop } } }
 }))
 vi.mock('@/phone/practiceSound', () => ({ openPracticeSound: async () => engine }))
 import { Monitor } from '@/features/editor/Monitor'

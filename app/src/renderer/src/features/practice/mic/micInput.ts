@@ -1,7 +1,8 @@
 import type { PitchFrame } from '@/features/practice/scoring/pitch'
 import { findRoundTrip, LONGEST_DELAY_SECONDS, TEST_TONE_SECONDS, testTone } from '@/features/practice/scoring/roundTrip'
 import { timeout } from '@/lib/scheduler'
-import { MIC_PROCESSOR, type MicCommand, type MicMessage, type RecordedSound } from './messages'
+import { InputDelay } from './inputDelay'
+import { MIC_PROCESSOR, RECORDED_CHANNELS, type MicCommand, type MicMessage, type RecordedSound } from './messages'
 import micWorkletUrl from './micWorklet?worker&url'
 
 export const DEFAULT_MIC = 'default'
@@ -13,6 +14,12 @@ const TONE_COUNT = 5
 const TONE_GAP = 0.1
 const EXTRA_DELAY_SECONDS = 0.4
 const TONE_LEAD = 0.2
+const MEASURE_EVERY_BLOCKS = 10
+const LOGGED_CHANGE = 0.02
+
+interface TrackProcessor { readonly readable: ReadableStream<AudioData> }
+type TrackProcessorClass = new (init: { track: MediaStreamTrack }) => TrackProcessor
+const trackProcessor = () => (globalThis as { MediaStreamTrackProcessor?: TrackProcessorClass }).MediaStreamTrackProcessor
 
 export interface MicDevice { id: string; label: string; description?: string }
 export interface MicHandlers { onFrame: (frame: PitchFrame) => void; onSound: (sound: RecordedSound) => void; onLost: () => void }
@@ -31,6 +38,7 @@ export interface MicCatalog {
   idOf: (track: MediaStreamTrack) => Promise<string>
   latencyKey: (id: string) => string
   followsVoice: boolean
+  measuresInput: boolean
   refused: string
   missing: string
 }
@@ -63,6 +71,7 @@ export const computerMics: MicCatalog = {
   idOf: physicalId,
   latencyKey: (id) => id,
   followsVoice: false,
+  measuresInput: false,
   refused: '마이크 사용이 허용되지 않았습니다. 컴퓨터의 개인정보 보호 설정에서 thebooth의 마이크를 허용해 주세요.',
   missing: '연결된 마이크가 없습니다.'
 }
@@ -87,7 +96,7 @@ export class MicInput {
       await context.resume()
       signal.throwIfAborted()
       if (track.readyState === 'ended') throw new DOMException('', 'NotFoundError')
-      return new MicInput(context, played, stream, track, id, handlers)
+      return new MicInput(context, played, stream, track, id, handlers, mics.measuresInput)
     } catch (reason) {
       stopTracks(stream)
       throw reason
@@ -95,25 +104,30 @@ export class MicInput {
   }
 
   readonly latency: number
+  private measured: number | null = null
+  private readonly delay = new InputDelay()
+  private blocks = 0
   private readonly source: MediaStreamAudioSourceNode
   private readonly voice: GainNode
   private readonly node: AudioWorkletNode
 
-  private constructor(private readonly context: AudioContext, private readonly played: AudioNode, private readonly stream: MediaStream, track: MediaStreamTrack, readonly deviceId: string, handlers: MicHandlers) {
+  private constructor(private readonly context: AudioContext, private readonly played: AudioNode, private readonly stream: MediaStream, track: MediaStreamTrack, readonly deviceId: string, handlers: MicHandlers, measuresInput: boolean) {
     this.source = new MediaStreamAudioSourceNode(context, { mediaStream: stream })
     this.voice = new GainNode(context, { channelCount: 1, channelCountMode: 'explicit' })
     this.node = new AudioWorkletNode(context, MIC_PROCESSOR, { numberOfInputs: 2, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' })
     this.node.port.onmessage = ({ data }: MessageEvent<MicMessage>) => {
       if (this.stopped) return
       if (data.kind === 'pitch') handlers.onFrame(data.frame)
-      else if (data.kind === 'sound') handlers.onSound(data.sound)
+      else if (data.kind === 'sound') { if (measuresInput) this.received(data.sound); handlers.onSound(data.sound) }
       else this.samples.push(data)
     }
     track.addEventListener('ended', () => { if (this.stopped) return; this.stop(); handlers.onLost() })
     this.latency = (track.getSettings() as MediaTrackSettings & { latency?: number }).latency ?? FALLBACK_LATENCY
     this.source.connect(this.voice).connect(this.node, 0, 0)
     played.connect(this.node, 0, 1)
+    if (measuresInput) this.watch(track)
   }
+  get measuredDelay(): number | null { return this.measured }
   private get stopped(): boolean { return this.closing.signal.aborted }
 
   stop(): void {
@@ -169,5 +183,37 @@ export class MicInput {
     }
   }
 
+  private watch(track: MediaStreamTrack): void {
+    const Processor = trackProcessor()
+    if (!Processor) return
+    const copy = track.clone()
+    this.closing.signal.addEventListener('abort', () => { copy.stop() }, { once: true })
+    const reader = new Processor({ track: copy }).readable.getReader()
+    const read = async (): Promise<void> => {
+      for (let next = await reader.read(); !next.done; next = await reader.read()) {
+        try { this.captured(next.value) } finally { next.value.close() }
+      }
+    }
+    read().catch(() => { copy.stop() })
+  }
+  private captured(data: AudioData): void {
+    const capturedMs = data.timestamp / 1000
+    const { contextTime = 0, performanceTime = 0 } = this.context.getOutputTimestamp()
+    if (performanceTime === 0) return
+    const samples = new Float32Array(data.numberOfFrames)
+    data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' })
+    this.delay.captured(contextTime * 1000 + capturedMs - performanceTime, samples, data.sampleRate)
+  }
+  private received({ at, pcm }: RecordedSound): void {
+    const { sampleRate, outputLatency } = this.context
+    const voice = Float32Array.from({ length: pcm.length / RECORDED_CHANNELS }, (_, index) => pcm[index * RECORDED_CHANNELS])
+    this.delay.received(at / sampleRate * 1000, voice, sampleRate)
+    this.blocks += 1
+    if (this.blocks % MEASURE_EVERY_BLOCKS !== 0) return
+    const measured = this.delay.measure()
+    if (measured === null) return
+    if (this.measured === null || Math.abs(measured - this.measured) > LOGGED_CHANGE) console.info(`[recording] 출력 지연 ${outputLatency.toFixed(3)}초, 입력 지연 ${(measured - outputLatency).toFixed(3)}초`)
+    this.measured = measured
+  }
   private command(command: MicCommand): void { this.node.port.postMessage(command) }
 }

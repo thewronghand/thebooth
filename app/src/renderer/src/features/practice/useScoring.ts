@@ -30,10 +30,14 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
   const session = useRef<ScoreSession | null>(null)
   const latency = useRef(memory.latency)
   const [steady] = useState(() => new SteadyDelay())
+  const [measured] = useState(() => new SteadyDelay())
 
   function delayNow(): number {
     const mic = input.current
-    return mic && engine.current ? steady.at(engine.current.context.outputLatency) + (latency.current[mics.latencyKey(mic.deviceId)] ?? mic.latency) : 0
+    if (!mic || !engine.current) return 0
+    const calibrated = latency.current[mics.latencyKey(mic.deviceId)]
+    if (calibrated === undefined && mic.measuredDelay !== null) return measured.at(mic.measuredDelay)
+    return steady.at(engine.current.context.outputLatency) + (calibrated ?? mic.latency)
   }
   function routeNow(): string | undefined {
     if (!mics.followsVoice || !input.current) return undefined
