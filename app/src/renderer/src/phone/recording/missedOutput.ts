@@ -22,7 +22,7 @@ export class MissedOutput {
   private askingSpeaker = false
   private chromiumOnSpeaker: number | undefined = readNumbers(MEMORY_KEY)[CHROMIUM_ON_SPEAKER]
 
-  /** 웹뷰 outputLatency에 더할 몫. 웹뷰가 블루투스 지연을 세어 outputLatency가 이미 크면 그만큼 덜 더한다. */
+  // 외부 제약: 안드로이드 웹뷰의 outputLatency는 같은 블루투스 이어폰에서도 그 지연을 셀 때와 안 셀 때가 있다.
   extra(outputLatency: number): number {
     if (this.output === SPEAKER) { this.rememberChromium(outputLatency); return 0 }
     return this.chromiumOnSpeaker === undefined || this.value === 0 ? 0 : Math.max(0, this.chromiumOnSpeaker + this.value - outputLatency)
