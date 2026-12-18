@@ -137,8 +137,10 @@ describe('폰에서 녹음하며 부르기', () => {
     expect(phone.watchOutputDelay).toHaveBeenCalledTimes(2)
     const measured = phone.listeners.get('outputDelay') as unknown as (delay: { seconds: number }) => void
     measured({ seconds: 0.5 }); await flush()
-    await singing(); await press('끝내기')
-    await waitFor(() => expect(phoneDesk.keptFor(file.projectId)?.takes[0]?.position).toBeCloseTo(1 - 0.45, 6))
+    await singing(); for (let index = 0; index < 30; index += 1) await hear()
+    await press('끝내기')
+    await waitFor(() => expect(phoneDesk.keptFor(file.projectId)?.takes.at(-1)?.position).toBeCloseTo(1 - 0.45, 6))
+    expect(phoneDesk.keptFor(file.projectId)?.takes[0]?.position).toBeCloseTo(1, 6)
   })
   it('끝내면 마이크를 닫고 녹음을 남긴다', async () => {
     await singing(); await press('끝내기')

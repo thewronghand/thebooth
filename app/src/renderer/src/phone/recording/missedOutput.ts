@@ -33,6 +33,7 @@ export class MissedOutput {
   private cancelRetry = () => {}
   private latencies: number[] = []
   private missing: boolean | null = null
+  private candidate: boolean | null = null
   private opposed = 0
   private pauses = 0
 
@@ -55,6 +56,7 @@ export class MissedOutput {
     this.value = output === SPEAKER ? 0 : known[output] ?? 0
     this.latencies = []
     this.missing = null
+    this.candidate = null
     this.opposed = 0
     if (!this.paused) this.start()
   }
@@ -104,10 +106,11 @@ export class MissedOutput {
   private judge(outputLatency: number, route: number): boolean {
     this.latencies = [...this.latencies, outputLatency].slice(-LATENCY_SAMPLES)
     const missing = median(this.latencies) < route
-    if (this.missing === null || missing === this.missing) { this.missing = missing; this.opposed = 0; return missing }
-    this.opposed += 1
+    if (missing === this.missing) { this.opposed = 0; return missing }
+    this.opposed = missing === this.candidate ? this.opposed + 1 : 1
+    this.candidate = missing
     if (this.opposed >= CONFIRMING_JUDGMENTS) { this.missing = missing; this.opposed = 0 }
-    return this.missing
+    return this.missing === true
   }
   private askSpeaker(): void {
     if (this.askingSpeaker) return

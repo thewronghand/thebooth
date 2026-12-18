@@ -7,6 +7,7 @@ import { MissedOutput, missedOutput } from '@/phone/recording/missedOutput'
 
 let stored: Map<string, string>
 const MEMORY = 'thebooth.phone.output-delay.v1'
+const settled = (missed: MissedOutput, outputLatency: number) => { for (let index = 1; index < 50; index += 1) missed.extra(outputLatency); return missed.extra(outputLatency) }
 const flush = () => new Promise((resolve) => { setTimeout(resolve, 0) })
 beforeEach(() => {
   vi.clearAllMocks(); native.watchOutputDelay.mockResolvedValue(undefined); native.speakerDelay.mockResolvedValue({ seconds: 0.05 }); stored = new Map()
@@ -32,7 +33,7 @@ it('폰 스피커 기준값은 모를 때만 따로 재고, 폰 스피커로 나
   next.follow('Buds'); await flush()
   expect(native.speakerDelay).toHaveBeenCalledOnce()
   next.heard({ seconds: 0.5 })
-  expect(next.extra(0.2)).toBeCloseTo(0.42, 9)
+  expect(settled(next, 0.2)).toBeCloseTo(0.42, 9)
 })
 
 it('기기마다 마지막 보정을 기억해 새로 잴 때까지 쓰고, 기준값을 모르면 보정하지 않는다', async () => {
@@ -40,15 +41,15 @@ it('기기마다 마지막 보정을 기억해 새로 잴 때까지 쓰고, 기�
   const unknown = new MissedOutput()
   unknown.follow('Buds'); await flush()
   unknown.heard({ seconds: 0.5 })
-  expect(unknown.extra(0.2)).toBe(0)
+  expect(settled(unknown, 0.2)).toBe(0)
   native.speakerDelay.mockResolvedValue({ seconds: 0.05 })
   const first = new MissedOutput()
   first.follow('Buds'); await flush()
-  expect(first.extra(0.2)).toBe(0)
+  expect(settled(first, 0.2)).toBe(0)
   first.heard({ seconds: 0.5 })
   const next = new MissedOutput()
   next.follow('Buds')
-  expect(next.extra(0.2)).toBeCloseTo(0.45, 9)
+  expect(settled(next, 0.2)).toBeCloseTo(0.45, 9)
 })
 
 it('화면을 떠나면 재기를 멈추고 늦게 온 값은 쓰지 않으며, 다시 오면 같은 기기라도 다시 잰다', async () => {
@@ -57,7 +58,7 @@ it('화면을 떠나면 재기를 멈추고 늦게 온 값은 쓰지 않으며, 
   missed.stop()
   expect(native.stopOutputDelay).toHaveBeenCalledOnce()
   missed.heard({ seconds: 0.5 })
-  expect(missed.extra(0.2)).toBe(0)
+  expect(settled(missed, 0.2)).toBe(0)
   missed.follow('Buds')
   expect(native.watchOutputDelay).toHaveBeenCalledTimes(2)
 })
@@ -75,21 +76,21 @@ it('기기가 바뀔 때만 계속 재기를 다시 시작하고, 노래 중에 
   missed.follow('Buds'); missed.follow('Buds'); await flush()
   expect(native.watchOutputDelay).toHaveBeenCalledTimes(1)
   missed.heard({ seconds: 0.5 })
-  expect(missed.extra(0.2)).toBeCloseTo(0.45, 9)
+  expect(settled(missed, 0.2)).toBeCloseTo(0.45, 9)
   expect(console.info).toHaveBeenLastCalledWith('[recording] 네이티브 출력 지연 지금 경로 0.500초, 폰 스피커 0.050초, 차이 0.450초')
   missed.heard({ seconds: 0.51 })
-  expect(missed.extra(0.2)).toBeCloseTo(0.46, 9)
+  expect(settled(missed, 0.2)).toBeCloseTo(0.46, 9)
   expect(console.info).toHaveBeenCalledTimes(1)
   missed.heard({ seconds: 0.58 })
-  expect(missed.extra(0.2)).toBeCloseTo(0.53, 9)
+  expect(settled(missed, 0.2)).toBeCloseTo(0.53, 9)
   expect(console.info).toHaveBeenCalledTimes(2)
   missed.follow('')
   expect(native.watchOutputDelay).toHaveBeenCalledTimes(2)
-  expect(missed.extra(0.2)).toBe(0)
+  expect(settled(missed, 0.2)).toBe(0)
   missed.heard({ seconds: 0.07 })
-  expect(missed.extra(0.2)).toBe(0)
+  expect(settled(missed, 0.2)).toBe(0)
   missed.heard({ seconds: 0.3 })
-  expect(missed.extra(0.2)).toBe(0)
+  expect(settled(missed, 0.2)).toBe(0)
 })
 
 it('웹뷰 outputLatency가 네이티브 지금 경로보다 작으면 블루투스를 빠뜨린 것으로 보고 차이를 더하고, 크거나 같으면 더하지 않는다', async () => {
@@ -97,17 +98,17 @@ it('웹뷰 outputLatency가 네이티브 지금 경로보다 작으면 블루투
   const missed = new MissedOutput()
   missed.follow('Buds'); await flush()
   missed.heard({ seconds: 0.275 })
-  expect(missed.extra(0.2)).toBeCloseTo(0.196, 9)
+  expect(settled(missed, 0.2)).toBeCloseTo(0.196, 9)
   const counted = new MissedOutput()
   counted.follow('Buds'); await flush()
   counted.heard({ seconds: 0.275 })
-  expect(counted.extra(0.464)).toBe(0)
+  expect(settled(counted, 0.464)).toBe(0)
   const equal = new MissedOutput()
   equal.follow('Buds'); await flush()
   equal.heard({ seconds: 0.275 })
-  expect(equal.extra(0.275)).toBe(0)
+  expect(settled(equal, 0.275)).toBe(0)
   missed.heard({ seconds: 0.079 })
-  expect(missed.extra(0.05)).toBe(0)
+  expect(settled(missed, 0.05)).toBe(0)
 })
 
 it('폰 스피커로 부른 적이 없어도 기억해 둔 기준값과 차이로 버즈를 보정하고, 새로 재기 전에도 같은 비교를 쓴다', () => {
@@ -115,10 +116,10 @@ it('폰 스피커로 부른 적이 없어도 기억해 둔 기준값과 차이�
   const missed = new MissedOutput()
   missed.follow('Buds')
   expect(native.speakerDelay).not.toHaveBeenCalled()
-  expect(missed.extra(0.2)).toBeCloseTo(0.196, 9)
+  expect(settled(missed, 0.2)).toBeCloseTo(0.196, 9)
   const counted = new MissedOutput()
   counted.follow('Buds')
-  expect(counted.extra(0.464)).toBe(0)
+  expect(settled(counted, 0.464)).toBe(0)
 })
 
 it('측정 자료의 어느 날에도 실제로 늦은 만큼보다 많이 더하지 않는다', async () => {
@@ -128,8 +129,8 @@ it('측정 자료의 어느 날에도 실제로 늦은 만큼보다 많이 더�
     const missed = new MissedOutput()
     missed.follow('Buds'); await flush()
     missed.heard({ seconds: route })
-    expect(missed.extra(outputLatency)).toBeLessThanOrEqual(late)
-    if (outputLatency < route) expect(missed.extra(outputLatency)).toBeGreaterThan(0.5 * late)
+    expect(settled(missed, outputLatency)).toBeLessThanOrEqual(late)
+    if (outputLatency < route) expect(settled(missed, outputLatency)).toBeGreaterThan(0.5 * late)
     missed.stop()
   }
 })
@@ -164,11 +165,11 @@ it('화면이 숨으면 재기를 멈추고 그동안 온 값은 버리며, 다�
   missed.pause(); missed.pause()
   expect(native.stopOutputDelay).toHaveBeenCalledOnce()
   missed.heard({ seconds: 0.5 })
-  expect(missed.extra(0.2)).toBe(0)
+  expect(settled(missed, 0.2)).toBe(0)
   missed.resume(); missed.resume()
   expect(native.watchOutputDelay).toHaveBeenCalledTimes(2)
   missed.heard({ seconds: 0.5 })
-  expect(missed.extra(0.2)).toBeCloseTo(0.45, 9)
+  expect(settled(missed, 0.2)).toBeCloseTo(0.45, 9)
 })
 
 it('계속 재기가 실패하면 잠시 뒤 다시 시작하고, 숨었거나 떠났으면 다시 시작하지 않는다', async () => {
@@ -213,7 +214,7 @@ it('숨어서 폰 스피커 기준값 재기가 끊기면 다시 보일 때 다�
   missed.resume(); await flush()
   expect(native.speakerDelay).toHaveBeenCalledTimes(2)
   missed.heard({ seconds: 0.5 })
-  expect(missed.extra(0.2)).toBeCloseTo(0.45, 9)
+  expect(settled(missed, 0.2)).toBeCloseTo(0.45, 9)
 })
 
 it('outputLatency가 경로 근처에서 흔들려도 판정은 걸러낸 값으로 여러 번 연달아 확인된 뒤에만 바뀐다', async () => {
@@ -222,12 +223,16 @@ it('outputLatency가 경로 근처에서 흔들려도 판정은 걸러낸 값으
   missed.follow('Buds'); await flush()
   missed.heard({ seconds: 0.275 })
   const results = Array.from({ length: 100 }, (_, index) => missed.extra(index % 3 === 2 ? 0.29 : 0.26))
-  expect(new Set(results)).toEqual(new Set([0.196]))
+  expect(new Set(results.slice(0, 49))).toEqual(new Set([0]))
+  expect(new Set(results.slice(49))).toEqual(new Set([0.196]))
   const changes = Array.from({ length: 100 }, () => missed.extra(0.464))
   expect(changes.slice(0, 60).every((value) => value === 0.196)).toBe(true)
   expect(changes.at(-1)).toBe(0)
+  missed.follow('')
+  missed.follow('Buds')
+  expect(missed.extra(0.2)).toBe(0)
   missed.follow(''); missed.follow('Buds')
-  expect(missed.extra(0.2)).toBeCloseTo(0.196, 9)
+  expect(settled(missed, 0.2)).toBeCloseTo(0.196, 9)
 })
 
 it('예전에 저장한 폰 스피커일 때 웹뷰 값은 읽을 때 지운다', () => {
@@ -249,4 +254,14 @@ it('숨김과 복귀가 빨리 겹쳐 폰 스피커 기준값 재기가 끊겨�
   const failing = new MissedOutput()
   failing.follow('Buds'); await flush(); await flush()
   expect(native.speakerDelay).toHaveBeenCalledTimes(3)
+})
+
+it('첫 판정도 걸러낸 값이 같은 쪽으로 연달아 확인될 때까지는 더하지 않는다', async () => {
+  stored.set(MEMORY, JSON.stringify({ '': 0.079 }))
+  const missed = new MissedOutput()
+  missed.follow('Buds'); await flush()
+  missed.heard({ seconds: 0.275 })
+  const first = [...Array.from({ length: 10 }, () => missed.extra(0.464)), ...Array.from({ length: 40 }, () => missed.extra(0.2))]
+  expect(new Set(first)).toEqual(new Set([0]))
+  expect(settled(missed, 0.2)).toBeCloseTo(0.196, 9)
 })
