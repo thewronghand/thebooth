@@ -237,7 +237,7 @@ it('예전에 저장한 폰 스피커일 때 웹뷰 값은 읽을 때 지운다'
 })
 
 it('숨김과 복귀가 빨리 겹쳐 폰 스피커 기준값 재기가 끊겨도 다시 잰다', async () => {
-  let reject = (_reason: Error) => {}
+  let reject: (reason: Error) => void = () => {}
   native.speakerDelay.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail }))
   const missed = new MissedOutput()
   missed.follow('Buds'); missed.pause(); missed.resume()
