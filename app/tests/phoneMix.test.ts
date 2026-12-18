@@ -75,7 +75,7 @@ describe('반주와 합치기', () => {
 })
 
 describe('MP3로 내보내기', () => {
-  const result = { final: { refusal: '' }, lags: [], start: 0, duration: 6, speaker: false, segments: [], mix: { backing: new Int16Array(12 * second), voice: new Int16Array(6 * second), gains: { backing: 1, voice: 1 }, fadeIn: false } } as SongResult
+  const result = { final: { refusal: '' }, lags: [], halves: [], start: 0, duration: 6, speaker: false, segments: [], mix: { backing: new Int16Array(12 * second), voice: new Int16Array(6 * second), gains: { backing: 1, voice: 1 }, fadeIn: false } } as SongResult
   const save = (signal = new AbortController().signal, onProgress = () => {}) => exportSong(result, { frames: 0, read: async () => new Int16Array() }, { id: 'a', title: '밤/노래', artist: '가수', voiceDb: 0 }, async () => { throw new Error('이어폰 녹음은 다시 계산하지 않는다') }, async (sound) => Uint8Array.of(sound ? sound[0].length / second : 0), onProgress, signal)
 
   it('태그 다음에 조각을 차례로 쓰고 제목으로 저장한다', async () => {

@@ -3,7 +3,7 @@ import { RECORDED_RATE, type Take } from '@/features/practice/recording/songReco
 import type { PracticeFile } from '@/features/practice/file/practiceFile'
 import type { PracticeTrack } from '@/features/practice/engine/practiceEngine'
 import { HOP_SECONDS } from '@/features/practice/scoring/pitch'
-import { alignTakes } from './alignTakes'
+import { alignTakes, type HalfLags } from './alignTakes'
 import { backingFor, type Shift } from './backing'
 import { keyRuns, loudness, placeVoice, segmentsOf, voiceGain, type Mixable, type Segment } from './mix'
 import type { RunJob } from './scoring/jobs'
@@ -11,7 +11,7 @@ import { lyricLines } from './scoring/lyricLines'
 import { readVoice, type RecordedSource } from './scoring/readVoice'
 
 export type Stage = 'clean' | 'pitch' | 'mix'
-export interface SongResult { final: FinalScore; lags: (number | null)[]; start: number; duration: number; speaker: boolean; segments: Segment[]; mix: Mixable }
+export interface SongResult { final: FinalScore; lags: (number | null)[]; halves: HalfLags[]; start: number; duration: number; speaker: boolean; segments: Segment[]; mix: Mixable }
 export interface Tools { run: RunJob; decode: (track: 'mr' | 'vocals') => Promise<PracticeTrack>; shift?: Shift }
 
 function loudnessOf({ buffer, gain }: PracticeTrack): number {
@@ -25,7 +25,7 @@ export async function resultOf({ notes: rows, subtitles }: Pick<PracticeFile, 'n
   onStage('mix', null)
   const notes = rows.map(([start, end, midi]) => ({ start, end, midi }))
   const pitch = { hop: HOP_SECONDS, f0 }
-  const { takes, lags } = alignTakes(recorded, notes, pitch, source.frames, speaker)
+  const { takes, lags, halves } = alignTakes(recorded, notes, pitch, source.frames, speaker)
   const final = finalScore({ notes, takes, pitch, lines: lyricLines(subtitles), speaker, clean })
   const segments = segmentsOf(takes)
   const runs = keyRuns(segments)
@@ -39,7 +39,7 @@ export async function resultOf({ notes: rows, subtitles }: Pick<PracticeFile, 'n
   const backing = await backingFor(buffer, gain, runs, shift)
   signal.throwIfAborted()
   return {
-    final, lags, speaker, segments, start: origin / RECORDED_RATE, duration: size / RECORDED_RATE,
+    final, lags, halves, speaker, segments, start: origin / RECORDED_RATE, duration: size / RECORDED_RATE,
     mix: { backing: backing.sound, voice: sung, gains: { backing: backing.gain, voice: voiceGain(sung, original) }, fadeIn: origin > 0 }
   }
 }

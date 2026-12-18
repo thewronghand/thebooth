@@ -15,6 +15,8 @@ type Step = { name: 'working'; stage: Stage; progress: number | null } | { name:
 
 const FIRST: Step = { name: 'working', stage: 'clean', progress: 0 }
 
+const shownLag = (lag: number | null) => lag === null ? '정하지 못함' : `${lag.toFixed(2)}초`
+
 export function useSongResult(file: PracticeFile, { id, takes, frames }: KeptRecording): Scoring {
   const [attempt, setAttempt] = useState<{ stop: AbortController }>(() => ({ stop: new AbortController() }))
   const [step, setStep] = useState<Step>(FIRST)
@@ -24,7 +26,8 @@ export function useSongResult(file: PracticeFile, { id, takes, frames }: KeptRec
       (stage, progress) => { if (!signal.aborted) setStep({ name: 'working', stage, progress }) }, signal))
       .then((result) => {
         if (signal.aborted) return
-        console.info(`[recording] 목소리 지연 ${result.lags.map((lag) => lag === null ? '정하지 못함' : `${lag.toFixed(2)}초`).join(', ')}`)
+        console.info(`[recording] 목소리 지연 ${result.lags.map(shownLag).join(', ')}`)
+        console.info(`[recording] 구간별 목소리 지연 ${result.halves.map((halves) => halves.map(shownLag).join(', ')).join(' / ')}`)
         setStep({ name: 'ready', result })
       })
       .catch((reason: unknown) => {

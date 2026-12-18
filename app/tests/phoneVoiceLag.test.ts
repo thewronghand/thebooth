@@ -3,7 +3,7 @@ import type { Take } from '@/features/practice/recording/songRecorder'
 import type { SungFrame } from '@/features/practice/scoring/score'
 import { ScoreSession } from '@/features/practice/scoring/scoreSession'
 import { LONGEST_LAG_SECONDS, voiceLag } from '@/features/practice/scoring/voiceLag'
-import { alignTakes, shiftTakes } from '@/phone/recording/alignTakes'
+import { alignTakes, halfLags, shiftTakes } from '@/phone/recording/alignTakes'
 import { phoneDesk } from '@/phone/recording/phoneDesk'
 import type { RunJob } from '@/phone/recording/scoring/jobs'
 import { resultOf, type SongResult } from '@/phone/recording/songResult'
@@ -44,6 +44,7 @@ describe('녹음이 반주보다 밀려도 부른 음으로 맞춘다', () => {
     expect(valueOf(onTime)).toBeGreaterThan(80)
     expect(Math.abs(valueOf(late)! - valueOf(onTime)!)).toBeLessThanOrEqual(4)
     expect(late.segments[0].frame / RATE - late.segments[0].start / RATE).toBeCloseTo(0.6, 1)
+    expect(late.halves).toHaveLength(1); late.halves[0].forEach((lag) => expect(lag).toBeCloseTo(0.6, 1))
     const from = Math.round(notes[0].start * RATE)
     const energy = ({ mix, start }: SongResult, first: number) => mix.voice.subarray(first - Math.round(start * RATE), first - Math.round(start * RATE) + 2205).reduce((sum, value) => sum + value ** 2, 0)
     expect(energy(late, from + 4410)).toBeGreaterThan(energy(onTime, from + 4410) * 0.5)
@@ -114,3 +115,11 @@ it('조각을 밀면 녹음 밖으로 나간 곳은 잘리고 곡 자리는 그�
   expect(shiftTakes(takes, 0.5, RATE * 3)).toEqual([{ ...takes[0], frame: RATE / 2 }, { ...takes[1], frame: RATE * 2.5, frames: RATE / 2 }])
   expect(shiftTakes(takes, -0.1, RATE * 3)[0]).toMatchObject({ frame: 0, position: 10.1 })
 })
+
+it('묶음의 앞 절반과 뒤 절반에서 지연을 따로 찾아 노래 중에 벌어진 지연을 드러낸다', () => {
+  const [early, late] = halfLags(framesOf((position) => position < SECONDS / 2 ? 0.3 : 0.6), notes)
+  expect(early).toBeCloseTo(0.3, 1); expect(late).toBeCloseTo(0.6, 1)
+  expect(halfLags(framesOf((position) => position < SECONDS / 2 ? 0.3 : 0.6).reverse(), notes)).toEqual([early, late])
+  expect(halfLags(framesOf(() => 0.4).slice(0, 1200), notes)).toEqual([null, null])
+})
+
