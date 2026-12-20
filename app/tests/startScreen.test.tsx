@@ -16,6 +16,7 @@ vi.mock('@/features/songs/useSongController', () => ({
 import { StartScreen } from '@/features/start/StartScreen'
 import { LegacySongs } from '@/features/start/LegacySongs'
 import { PhoneSendModal } from '@/features/songs/PhoneSendModal'
+import { PhoneAppModal } from '@/features/start/PhoneAppModal'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { MakeModal } from '@/features/editor/MakeModal'
@@ -306,4 +307,17 @@ it('저장해 둔 연습 파일을 골라 폰으로 보내기 창을 열고, 고
   openFile.mockResolvedValue('/내보내기/종이배.boothplay')
   expect(await send()).toBe('/내보내기/종이배.boothplay')
   expect(openFile).toHaveBeenCalledWith(expect.objectContaining({ filters: [expect.objectContaining({ extensions: ['boothplay'] })] }))
+})
+
+it('폰 앱 받기를 누르면 폰 앱 받기 창을 열고, 닫으면 닫는다', async () => {
+  vi.stubGlobal('window', { thebooth: { getFolderSettings: async () => null } })
+  const api = { recentProjects: async () => [] } as unknown as Api
+  const harness = new HookHarness(() => StartScreen({ ...legacyProps, api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {} }))
+  harnesses.push(harness); await harness.flush(); await new Promise((resolve) => setTimeout(resolve)); await harness.flush()
+  const modal = () => findElement(harness.tree, (item) => item.type === PhoneAppModal)!
+  expect(modal().props.isOpen).toBe(false)
+  ;(findElement(harness.tree, (item) => item.type === Button && text(item) === '폰 앱 받기')!.props.onClick as () => void)(); await harness.flush()
+  expect(modal().props.isOpen).toBe(true)
+  ;(modal().props.onClose as () => void)(); await harness.flush()
+  expect(modal().props.isOpen).toBe(false)
 })

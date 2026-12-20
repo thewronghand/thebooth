@@ -337,6 +337,16 @@ pnpm test:android        # 곡·녹음 보관 코드(Java) 시험. 폰이나 에
 없으므로 같은 컴퓨터에서 만들고, 키가 없으면 새로 만들지 않고 멈춘다. 앱은 안드로이드 자동
 백업·기기 이전에서 빠진다.
 
+릴리스 워크플로는 같은 키를 GitHub 비밀값(`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`)으로 받아 `THEBOOTH_KEYSTORE`·`THEBOOTH_KEYSTORE_PASSWORD`·
+`THEBOOTH_KEY_ALIAS`·`THEBOOTH_KEY_PASSWORD` 환경 변수로 넘기고, 만든 APK를 릴리스에
+`thebooth-<버전>-android.apk`로 올린다. 이 환경 변수가 없으면 이 컴퓨터의 디버그 키로 서명한다.
+
+PC 앱 시작 화면의 **폰 앱 받기**는 PC 앱과 같은 버전의 릴리스에서 APK를 받아 sha256(릴리스 파일
+digest)을 확인한 뒤 캐시 폴더(`phone-app`)에 두고, 같은 Wi-Fi 주소로 내주는 QR을 띄운다. 폰 기본
+카메라로 찍으면 브라우저가 APK를 내려받는다. 릴리스를 확인하지 못하면 전에 확인해 둔 APK를 내준다.
+QR 주소는 토큰이 든 경로 하나만 열고, 5분이 지나면 닫는다.
+
 인터넷·네트워크 상태·카메라 권한은 QR로 받을 때만 쓴다. QR은 폰 안에서 읽고, 네이티브 코드
 (`TicketDownload.java`)가 QR에 적힌 사설 IPv4 주소에서만 받는다. QR은 `thebooth://send/…` 링크라 폰
 기본 카메라로 찍어도 앱이 열리고, 이렇게 밖에서 연 링크는 받기 전에 한 번 묻는다. 화면(웹뷰)은 앱에 든 파일만 읽고

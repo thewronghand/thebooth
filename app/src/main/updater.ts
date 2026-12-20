@@ -36,7 +36,7 @@ function isDiskFull(error: unknown): boolean {
   return ('code' in error && error.code === 'ENOSPC') || ('stderr' in error && String(error.stderr).includes('No space left on device'))
 }
 
-async function fileSha256(path: string): Promise<string | null> {
+export async function fileSha256(path: string): Promise<string | null> {
   const hash = createHash('sha256')
   try {
     for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)

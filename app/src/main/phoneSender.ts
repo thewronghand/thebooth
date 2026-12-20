@@ -37,7 +37,7 @@ async function checkedSize(file: FileHandle): Promise<number> {
   return info.size
 }
 
-async function listen(server: Server, host: string): Promise<void> {
+export async function listen(server: Server, host: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
     server.listen({ host, port: 0, exclusive: true }, () => { server.off('error', reject); resolve() })
