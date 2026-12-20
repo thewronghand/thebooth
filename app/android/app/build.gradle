@@ -4,7 +4,7 @@ apply plugin: 'com.android.application'
 
 def appVersion = new JsonSlurper().parse(file('../../package.json')).version
 // 같은 버전으로 APK를 다시 나눠 줄 때 올린다(99까지). 버전이 오르면 그대로 둬도 된다.
-def phoneBuild = 10
+def phoneBuild = 0
 def (major, minor, patch) = appVersion.tokenize('.')*.toInteger()
 
 android {
