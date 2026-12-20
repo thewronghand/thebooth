@@ -5,6 +5,14 @@ on:
     tags:
       - 'v*.*.*'
   workflow_dispatch:
+    inputs:
+      target:
+        description: 만들 대상
+        type: choice
+        options:
+          - all
+          - android
+        default: all
 
 permissions:
   contents: read
@@ -12,6 +20,7 @@ permissions:
 jobs:
   build:
     name: 빌드 (${{ matrix.target }})
+    if: github.event_name != 'workflow_dispatch' || inputs.target != 'android'
     strategy:
       fail-fast: false
       matrix:
@@ -62,10 +71,100 @@ jobs:
           path: ${{ matrix.files }}
           if-no-files-found: error
 
+  android:
+    name: 빌드 (android)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 태그와 앱 버전 일치 확인
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "태그 ${GITHUB_REF_NAME}와 app/package.json 버전 ${version}이 다릅니다." >&2
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 서명 키 풀기
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "${ANDROID_KEYSTORE_BASE64}" ]; then
+            echo "비밀값 ANDROID_KEYSTORE_BASE64가 없습니다." >&2
+            exit 1
+          fi
+          keystore="${RUNNER_TEMP}/thebooth-phone.keystore"
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${keystore}"
+          echo "THEBOOTH_KEYSTORE=${keystore}" >> "${GITHUB_ENV}"
+
+      - name: APK 만들기
+        run: pnpm run dist:android
+        env:
+          THEBOOTH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          THEBOOTH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          THEBOOTH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: 서명 지문 확인
+        shell: bash
+        env:
+          EXPECTED_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          apksigner="$(ls -d "${ANDROID_HOME}"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          actual="$("${apksigner}" verify --print-certs dist/phone/thebooth-*-android.apk | grep -m 1 'certificate SHA-256 digest:' | sed 's/.*digest: //' || true)"
+          normalize() { tr -d ': \n' | tr 'A-F' 'a-f'; }
+          actual="$(printf '%s' "${actual}" | normalize)"
+          expected="$(printf '%s' "${EXPECTED_CERT_SHA256}" | normalize)"
+          if [ -z "${actual}" ]; then
+            echo "APK 서명 지문을 읽지 못했습니다." >&2
+            exit 1
+          fi
+          if [ -z "${expected}" ]; then
+            echo "비밀값 ANDROID_CERT_SHA256이 없습니다." >&2
+            exit 1
+          fi
+          if [ "${actual}" != "${expected}" ]; then
+            echo "APK 서명 지문이 폰에 깔린 앱의 키와 다릅니다." >&2
+            exit 1
+          fi
+
+      - name: 서명 키 지우기
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/thebooth-phone.keystore"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: thebooth-android
+          path: app/dist/phone/thebooth-*-android.apk
+          if-no-files-found: error
+
   release:
     name: 릴리스
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, android]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -77,11 +176,20 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: PC 설치 파일 확인
+        shell: bash
+        run: |
+          ls artifacts/*.dmg artifacts/*.exe
+          if [ "${{ needs.android.result }}" != "success" ]; then
+            echo "::warning::안드로이드 APK 빌드가 실패해 이번 릴리스에는 APK를 올리지 않습니다."
+          fi
+
       - uses: softprops/action-gh-release@v3
         with:
           files: |
             artifacts/*.dmg
             artifacts/*.exe
+            artifacts/*.apk
           body_path: .github/release-notes.md
           generate_release_notes: true
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false

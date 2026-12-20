@@ -1,3 +1,4 @@
+import type { PhoneAppState } from './phoneApp'
 import type { PhoneSendState } from './phoneSend'
 import type { FolderCheck, FolderSettings, FolderSettingsState, PrepareFolderResult } from './writeAccess'
 
@@ -104,6 +105,9 @@ export interface TheboothApi {
   appendRecording(id: string, part: Uint8Array<ArrayBuffer>): Promise<void>
   discardRecording(id: string): Promise<void>
   onPhoneSend(callback: (state: PhoneSendState) => void): () => void
+  startPhoneApp(): Promise<void>
+  stopPhoneApp(): Promise<void>
+  onPhoneApp(callback: (state: PhoneAppState) => void): () => void
   openExternal(url: string): Promise<void>
   pathForFile(file: File): string
   openProjectDialog(): Promise<string | null>

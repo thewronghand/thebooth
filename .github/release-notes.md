@@ -4,6 +4,7 @@
 |------|------|
 | `thebooth-<버전>-mac-arm64.dmg` | macOS, Apple Silicon(M1 이후) |
 | `thebooth-<버전>-win-x64.exe` | Windows 10/11 x64 |
+| `thebooth-<버전>-android.apk` | 안드로이드 폰 앱(연습·녹음). PC 앱 시작 화면의 **폰 앱 받기**로 QR을 찍어 받을 수도 있다 |
 
 설치한 앱을 처음 열면 실행 환경(Python과 패키지, 수 GB)을 자동으로 구성하고, **준비** 화면에서 필요한 모델을 받는다. 디스크 여유 20GB 이상을 권장한다.
 

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { ProjectCommand, RuntimeState, SidecarState, TheboothApi, UpdateState } from '@shared/ipc'
+import type { PhoneAppState } from '@shared/phoneApp'
 import type { PhoneSendState } from '@shared/phoneSend'
 
 const api: TheboothApi = {
@@ -46,6 +47,13 @@ const api: TheboothApi = {
     const listener = (_event: Electron.IpcRendererEvent, state: PhoneSendState) => callback(state)
     ipcRenderer.on('phone-send:state', listener)
     return () => ipcRenderer.removeListener('phone-send:state', listener)
+  },
+  startPhoneApp: () => ipcRenderer.invoke('phone-app:start'),
+  stopPhoneApp: () => ipcRenderer.invoke('phone-app:stop'),
+  onPhoneApp(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, state: PhoneAppState) => callback(state)
+    ipcRenderer.on('phone-app:state', listener)
+    return () => ipcRenderer.removeListener('phone-app:state', listener)
   },
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
   pathForFile: (file) => webUtils.getPathForFile(file),

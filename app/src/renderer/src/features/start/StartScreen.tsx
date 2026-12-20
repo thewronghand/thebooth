@@ -1,5 +1,5 @@
 import { Button, Tooltip, UnstyledButton } from '@thewrong/ui'
-import { FileAudio, FolderOpen, Mic, Plus, QrCode } from 'lucide-react'
+import { FileAudio, FolderOpen, Mic, Plus, QrCode, Smartphone } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { showNotice } from '@/components/notice'
 import { WindowFit } from '@/components/WindowFit'
@@ -11,6 +11,7 @@ import { useModels } from '@/lib/modelsContext'
 import type { FolderSettingsState } from '@shared/writeAccess'
 import { FolderSetup } from './FolderSettings'
 import { LegacySongs } from './LegacySongs'
+import { PhoneAppModal } from './PhoneAppModal'
 import { bridge } from '@/lib/bridge'
 import { timeout } from '@/lib/scheduler'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
@@ -56,6 +57,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
   const [sending, setSending] = useState<string | null>(null)
+  const [sharingApp, setSharingApp] = useState(false)
   const { models } = useModels()
   const [folders, setFoldersState] = useState<FolderSettingsState | null | undefined>(undefined)
   const notifyGate = useLatestRef(onFolderSetupChange)
@@ -111,6 +113,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} disabled={busy} onClick={onNew}><Plus size={18} aria-hidden="true" />새로 만들기</Button>
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} disabled={busy} onClick={onOpenDialog}><FolderOpen size={18} aria-hidden="true" />열기…</Button>
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} onClick={() => void chooseToSend()}><QrCode size={18} aria-hidden="true" />폰으로 보내기…</Button>
+      <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} onClick={() => setSharingApp(true)}><Smartphone size={18} aria-hidden="true" />폰 앱 받기</Button>
     </aside>
     <section className="flex min-w-0 flex-1 flex-col" aria-label="최근 프로젝트">
       <header className="flex items-baseline justify-between pt-6 pr-14 pb-3 pl-6">
@@ -144,5 +147,6 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
       </div>
     </section>
     <PhoneSendModal path={sending} onClose={() => setSending(null)} />
+    <PhoneAppModal isOpen={sharingApp} onClose={() => setSharingApp(false)} />
   </div>
 }

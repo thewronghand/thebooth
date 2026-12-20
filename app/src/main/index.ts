@@ -13,8 +13,9 @@ import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPat
 import { externalUrl } from './externalUrl'
 import { isOpenFileOptions } from './fileOptions'
 import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
+import { PhoneAppShare } from './phoneAppShare'
 import { isPracticeFilePath, PhoneSender } from './phoneSender'
-import { privateAddresses } from './privateAddresses'
+import { physicalPrivateAddresses, privateAddresses } from './privateAddresses'
 import { isRecordingPart, RecordingStore } from './recordings'
 import { songBackground } from './songBackground'
 import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from './rendererProtocol'
@@ -49,6 +50,13 @@ let cleanupFinished = false
 const phoneSender = new PhoneSender({
   addresses: () => privateAddresses(networkInterfaces()),
   onState: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('phone-send:state', state) }
+})
+const phoneAppShare = new PhoneAppShare({
+  version: app.getVersion(),
+  folder: join(cacheRoot(process.platform, process.env, app.getPath('home')), 'phone-app'),
+  fetch: (url, init) => net.fetch(url, init),
+  addresses: () => physicalPrivateAddresses(networkInterfaces()),
+  onState: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('phone-app:state', state) }
 })
 const closeGuard = new CloseGuard()
 const openRequests = new OpenRequestQueue()
@@ -286,6 +294,14 @@ function registerIpc(): void {
   ipcMain.handle('phone-send:stop', (event): void => {
     assertRenderer(event)
     phoneSender.stop()
+  })
+  ipcMain.handle('phone-app:start', async (event): Promise<void> => {
+    assertRenderer(event)
+    if (!quitStarted) await phoneAppShare.start()
+  })
+  ipcMain.handle('phone-app:stop', (event): void => {
+    assertRenderer(event)
+    phoneAppShare.stop()
   })
   ipcMain.handle('recording:start', async (event): Promise<string> => {
     assertRenderer(event)
@@ -540,6 +556,7 @@ async function createWindow(): Promise<void> {
     closeGuard.reset()
     updater?.cancelInstall()
     phoneSender.stop()
+    phoneAppShare.stop()
     void clearRecordings()
   }
   mainWindow.webContents.on('did-start-loading', rendererReset)
@@ -641,7 +658,7 @@ if (hasInstanceLock) void app.whenReady().then(async () => {
   app.quit()
 })
 
-app.on('window-all-closed', () => { phoneSender.stop(); app.quit() })
+app.on('window-all-closed', () => { phoneSender.stop(); phoneAppShare.stop(); app.quit() })
 app.on('before-quit', (event) => {
   if (cleanupFinished) return
   event.preventDefault()
@@ -649,6 +666,7 @@ app.on('before-quit', (event) => {
   if (guardClose('quit')) return
   quitStarted = true
   phoneSender.stop()
+  phoneAppShare.stop()
   updater?.stop()
   void Promise.allSettled([runtime?.cancel(), sidecar?.stop(), stoppingSidecar]).then((results) => {
     for (const result of results) {
