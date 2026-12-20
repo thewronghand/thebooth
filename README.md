@@ -340,7 +340,8 @@ pnpm test:android        # 곡·녹음 보관 코드(Java) 시험. 폰이나 에
 릴리스 워크플로는 같은 키를 GitHub 비밀값(`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`)으로 받아 `THEBOOTH_KEYSTORE`·`THEBOOTH_KEYSTORE_PASSWORD`·
 `THEBOOTH_KEY_ALIAS`·`THEBOOTH_KEY_PASSWORD` 환경 변수로 넘기고, 만든 APK를 릴리스에
-`thebooth-<버전>-android.apk`로 올린다. 이 환경 변수가 없으면 이 컴퓨터의 디버그 키로 서명한다.
+`thebooth-<버전>-android.apk`로 올린다. 올리기 전에 APK 서명 지문을 비밀값 `ANDROID_CERT_SHA256`과
+비교해 다르면 멈춘다. 이 환경 변수가 없으면 이 컴퓨터의 디버그 키로 서명한다.
 
 PC 앱 시작 화면의 **폰 앱 받기**는 PC 앱과 같은 버전의 릴리스에서 APK를 받아 sha256(릴리스 파일
 digest)을 확인한 뒤 캐시 폴더(`phone-app`)에 두고, 같은 Wi-Fi 주소로 내주는 QR을 띄운다. 폰 기본

@@ -118,6 +118,18 @@ jobs:
           THEBOOTH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           THEBOOTH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
+      - name: 서명 지문 확인
+        shell: bash
+        env:
+          EXPECTED_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          apksigner="$(ls -d "${ANDROID_HOME}"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          actual="$("${apksigner}" verify --print-certs dist/phone/thebooth-*-android.apk | grep -m 1 'certificate SHA-256 digest:' | sed 's/.*digest: //')"
+          if [ -z "${EXPECTED_CERT_SHA256}" ] || [ "${actual}" != "${EXPECTED_CERT_SHA256}" ]; then
+            echo "APK 서명 지문이 폰에 깔린 앱의 키와 다릅니다." >&2
+            exit 1
+          fi
+
       - name: 서명 키 지우기
         if: always()
         shell: bash

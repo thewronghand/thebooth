@@ -31,7 +31,7 @@ android {
     }
     buildTypes {
         release {
-            // 본인 폰에만 설치한다. 이 맥의 디버그 키로 서명해 다음 빌드로 덮어 설치할 수 있게 한다.
+            // 본인 폰에만 설치한다. 늘 이 맥의 디버그 키(CI는 같은 키를 비밀값으로)로 서명해 다음 빌드로 덮어 설치할 수 있게 한다.
             signingConfig = phoneKeystore ? signingConfigs.phone : signingConfigs.debug
         }
     }
