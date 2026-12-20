@@ -142,6 +142,13 @@ describe('폰 앱 내주기', () => {
     const { port, target } = await ready()
     expect(fetched).toEqual([API])
     expect((await body(await ask(port, target))).equals(apk)).toBe(true)
+    routes.set(API, new Response(null, { status: 503 }))
+    await ready()
+    await rm(join(folder, `${NAME}.sha256`))
+    routes.set(API, () => Response.json(release()))
+    await ready()
+    expect((await readdir(folder)).sort()).toEqual([NAME, `${NAME}.sha256`])
+    routes.set(API, new TypeError('fetch failed'))
     await writeFile(join(folder, NAME), 'changed')
     const changed = create()
     await changed.share.start()
@@ -194,6 +201,22 @@ describe('폰 앱 내주기', () => {
     expect((await body(await ask(sent.port, sent.target))).equals(apk)).toBe(true)
     await vi.waitFor(() => expect(sent.last()).toEqual({ status: 'done' }))
     expect(await listening(sent.port)).toBe(false)
+  })
+
+  it('다시 시작하면 앞 세션이 끝난 뒤에 새로 받는다', async () => {
+    let open: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { open = resolve })
+    routes.set(FILE_URL, () => new Response(new ReadableStream({ async pull(controller) { await gate; controller.enqueue(apk); controller.close() } })))
+    const { share, last } = create()
+    const first = share.start()
+    await vi.waitFor(() => expect(last()).toEqual({ status: 'fetching', progress: 0 }))
+    const second = share.start()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(fetched).toEqual([API, FILE_URL])
+    open()
+    await Promise.all([first, second])
+    expect(fetched).toEqual([API, FILE_URL, API])
+    expect(last()?.status).toBe('waiting')
   })
 
   it('닫으면 받던 것과 보내던 것을 모두 멈춘다', async () => {

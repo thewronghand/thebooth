@@ -84,6 +84,7 @@ class PhoneAppSession {
       throw new ShareFailure('offline')
     }
     if (await fileSha256(file) !== release.sha256) await this.download(release, file)
+    else await writeFile(`${file}${DIGEST_SUFFIX}`, release.sha256)
     return file
   }
 
@@ -243,6 +244,7 @@ class PhoneAppSession {
 
 export class PhoneAppShare {
   private session: PhoneAppSession | undefined
+  private running: Promise<void> = Promise.resolve()
 
   constructor(private readonly options: PhoneAppShareOptions) {}
 
@@ -250,7 +252,10 @@ export class PhoneAppShare {
     this.stop()
     const session = new PhoneAppSession(this.options)
     this.session = session
-    await session.start()
+    const previous = this.running
+    const running = previous.then(() => this.session === session ? session.start() : undefined)
+    this.running = running
+    await running
   }
 
   stop(): void {
