@@ -15,7 +15,7 @@ import { isOpenFileOptions } from './fileOptions'
 import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
 import { PhoneAppShare } from './phoneAppShare'
 import { isPracticeFilePath, PhoneSender } from './phoneSender'
-import { privateAddresses } from './privateAddresses'
+import { physicalPrivateAddresses, privateAddresses } from './privateAddresses'
 import { isRecordingPart, RecordingStore } from './recordings'
 import { songBackground } from './songBackground'
 import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from './rendererProtocol'
@@ -55,7 +55,7 @@ const phoneAppShare = new PhoneAppShare({
   version: app.getVersion(),
   folder: join(cacheRoot(process.platform, process.env, app.getPath('home')), 'phone-app'),
   fetch: (url, init) => net.fetch(url, init),
-  addresses: () => privateAddresses(networkInterfaces()),
+  addresses: () => physicalPrivateAddresses(networkInterfaces()),
   onState: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('phone-app:state', state) }
 })
 const closeGuard = new CloseGuard()

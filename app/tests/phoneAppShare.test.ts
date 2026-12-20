@@ -57,8 +57,8 @@ async function ready(options: Partial<PhoneAppShareOptions> = {}) {
   await created.share.start()
   const state = created.last()
   if (state?.status !== 'waiting') throw new Error(`기다리는 상태가 아님: ${JSON.stringify(state)}`)
-  const url = new URL(state.url)
-  return { ...created, url: state.url, port: Number(url.port), target: url.pathname }
+  const url = new URL(state.urls[0])
+  return { ...created, url: state.urls[0], urls: state.urls, port: Number(url.port), target: url.pathname }
 }
 function ask(port: number, target: string, method = 'GET'): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => { request({ host: LOCAL, port, path: target, method, agent: false }, resolve).on('error', reject).end() })
@@ -95,7 +95,7 @@ describe('폰 앱 내주기', () => {
     expect(response.statusCode).toBe(200)
     expect(response.headers).toMatchObject({ 'content-type': PHONE_APP_MIME, 'content-length': String(apk.length), 'content-disposition': `attachment; filename="${NAME}"` })
     expect((await body(response)).equals(apk)).toBe(true)
-    await vi.waitFor(() => expect(last()).toEqual({ status: 'waiting', url, last: 'sent' }))
+    await vi.waitFor(() => expect(last()).toEqual({ status: 'waiting', urls: [url], last: 'sent' }))
     expect((await body(await ask(port, target))).equals(apk)).toBe(true)
   })
 
@@ -189,7 +189,7 @@ describe('폰 앱 내주기', () => {
     const { port, target, url, last } = await ready()
     const first = await ask(port, target)
     first.once('data', () => first.destroy())
-    await vi.waitFor(() => expect(last()).toEqual({ status: 'waiting', url, last: 'interrupted' }))
+    await vi.waitFor(() => expect(last()).toEqual({ status: 'waiting', urls: [url], last: 'interrupted' }))
   })
 
   it('시간이 지나면 닫되, 보낸 적이 있으면 완료로 끝낸다', async () => {
@@ -218,6 +218,79 @@ describe('폰 앱 내주기', () => {
     expect(fetched).toEqual([API, FILE_URL, API])
     expect(last()?.status).toBe('waiting')
   })
+
+  it('주소마다 QR 주소를 만들고, 열지 못한 주소는 뺀다', async () => {
+    const { urls } = await ready({ addresses: () => [LOCAL, '192.0.2.1', LOCAL] })
+    expect(urls).toHaveLength(2)
+    expect(new Set(urls.map((item) => new URL(item).port)).size).toBe(2)
+    expect(new Set(urls.map((item) => new URL(item).pathname)).size).toBe(1)
+    for (const item of urls) expect((await body(await ask(Number(new URL(item).port), new URL(item).pathname))).equals(apk)).toBe(true)
+  })
+
+  it.each([
+    ['API 요청 한도(403)', () => routes.set(API, new Response(null, { status: 403 })), 'limited'],
+    ['API 요청 한도(429)', () => routes.set(API, new Response(null, { status: 429 })), 'limited'],
+    ['API 서버 오류', () => routes.set(API, new Response(null, { status: 502 })), 'unavailable'],
+    ['APK 파일 404', () => routes.set(FILE_URL, new Response(null, { status: 404 })), 'unavailable'],
+    ['APK 파일 서버 오류', () => routes.set(FILE_URL, new Response(null, { status: 500 })), 'unavailable']
+  ] as const)('%s이면 인터넷 연결과 구별해 알린다', async (_name, arrange, problem) => {
+    arrange()
+    const { share, last } = create()
+    await share.start()
+    expect(last()).toEqual({ status: 'failed', problem })
+  })
+
+  it('받다가 멈추면 멈춤으로 알린다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      routes.set(FILE_URL, (signal) => new Response(new ReadableStream({ start: (controller) => { signal.addEventListener('abort', () => controller.error(signal.reason)) } })))
+      const { share, last } = create()
+      const started = share.start()
+      await vi.waitFor(() => expect(last()).toEqual({ status: 'fetching', progress: 0 }))
+      await vi.advanceTimersByTimeAsync(60_000)
+      await started
+      expect(last()).toEqual({ status: 'failed', problem: 'stalled' })
+    } finally { vi.useRealTimers() }
+  })
+
+  it('캐시 폴더에 쓸 수 없으면 권한 문제로 알린다', async () => {
+    await writeFile(join(folder, '..', 'blocked'), 'file')
+    const { share, last } = create({ folder: join(folder, '..', 'blocked', 'phone-app') })
+    await share.start()
+    expect(last()?.status).toBe('failed')
+    const { chmod, mkdir } = await import('node:fs/promises')
+    const locked = join(folder, '..', 'locked')
+    await mkdir(locked)
+    await chmod(locked, 0o500)
+    try {
+      const denied = create({ folder: join(locked, 'phone-app') })
+      await denied.share.start()
+      expect(denied.last()).toEqual({ status: 'failed', problem: 'write' })
+    } finally { await chmod(locked, 0o700) }
+  })
+
+  it('새 APK를 받다 실패하면 예전 파일을 남기고, 받고 확인한 뒤에야 예전 파일을 지운다', async () => {
+    const old = join(folder, 'thebooth-0.8.0-android.apk')
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(folder, { recursive: true })
+    await writeFile(old, 'old')
+    routes.set(FILE_URL, () => new Response(apk.subarray(0, 10)))
+    await create().share.start()
+    expect(await readdir(folder)).toEqual(['thebooth-0.8.0-android.apk'])
+    routes.set(FILE_URL, () => new Response(apk))
+    await ready()
+    expect((await readdir(folder)).sort()).toEqual([NAME, `${NAME}.sha256`])
+  })
+
+  it('받는 쪽이 멈춰도 20초에 끊지 않고 QR 수명만큼 기다린다', async () => {
+    const { port, target, last } = await ready({ lifetimeMs: 3_000 })
+    const paused = await ask(port, target)
+    paused.on('error', () => {})
+    paused.pause()
+    await new Promise((resolve) => setTimeout(resolve, 1_500))
+    expect(last()?.status).toBe('sending')
+    await vi.waitFor(() => expect(last()).toEqual({ status: 'failed', problem: 'expired' }), 8_000)
+  }, 15_000)
 
   it('닫으면 받던 것과 보내던 것을 모두 멈춘다', async () => {
     routes.set(FILE_URL, (signal) => new Response(new ReadableStream({ start: (controller) => {

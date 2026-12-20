@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { isPracticeFilePath, PhoneSender, type PhoneSenderOptions } from '@main/phoneSender'
-import { isPrivateIPv4, privateAddresses } from '@main/privateAddresses'
+import { isPrivateIPv4, physicalPrivateAddresses, privateAddresses } from '@main/privateAddresses'
 import { PHONE_FILE_MAX_BYTES, type PhoneSendState } from '@shared/phoneSend'
 
 const LOCAL = '127.0.0.1'
@@ -202,6 +202,12 @@ describe('이 컴퓨터의 주소 고르기', () => {
       tailscale0: [info('100.100.1.2')]
     })).toEqual(['192.168.0.12', '10.0.0.5', '10.8.0.2', '172.20.0.1'])
     expect(privateAddresses({ en0: undefined })).toEqual([])
+  })
+
+  it('폰 앱 QR용으로는 가상이 아닌 주소만 고르고, 가상뿐이면 첫 주소 하나만 쓴다', () => {
+    expect(physicalPrivateAddresses({ utun4: [info('10.8.0.2')], en0: [info('192.168.0.12')], en7: [info('10.0.0.5'), info('192.168.0.12')] })).toEqual(['192.168.0.12', '10.0.0.5'])
+    expect(physicalPrivateAddresses({ utun4: [info('10.8.0.2')], 'vEthernet (WSL)': [info('172.20.0.1')] })).toEqual(['10.8.0.2'])
+    expect(physicalPrivateAddresses({})).toEqual([])
   })
 
   it('사설 대역의 경계를 지킨다', () => {

@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { basename, join } from 'node:path'
@@ -11,7 +11,6 @@ import { MissingAsset, parseReleaseAsset, releaseTagApi, type UpdateRelease } fr
 
 const TOKEN_BYTES = 24
 const LIFETIME_MS = 5 * 60_000
-const IDLE_MS = 20_000
 const HEADERS_TIMEOUT_MS = 5_000
 const CHECK_TIMEOUT_MS = 15_000
 const DOWNLOAD_STALL_MS = 60_000
@@ -28,13 +27,21 @@ export interface PhoneAppShareOptions {
   idleMs?: number
 }
 
+const WRITE_DENIED = ['EACCES', 'EPERM', 'EROFS']
+
 class ShareFailure extends Error {
+  constructor(readonly problem: PhoneAppProblem) { super(problem) }
+}
+
+class ReleaseTrouble extends Error {
   constructor(readonly problem: PhoneAppProblem) { super(problem) }
 }
 
 function problemOf(error: unknown): PhoneAppProblem {
   if (error instanceof ShareFailure) return error.problem
-  return error instanceof Error && 'code' in error && error.code === 'ENOSPC' ? 'disk' : 'offline'
+  const code = error instanceof Error && 'code' in error ? error.code : undefined
+  if (code === 'ENOSPC') return 'disk'
+  return typeof code === 'string' && WRITE_DENIED.includes(code) ? 'write' : 'offline'
 }
 
 class PhoneAppSession {
@@ -42,7 +49,7 @@ class PhoneAppSession {
   private readonly token = randomBytes(TOKEN_BYTES).toString('base64url')
   private readonly servers: Server[] = []
   private target = Buffer.alloc(0)
-  private link = ''
+  private links: string[] = []
   private transfer: ServerResponse | undefined
   private sent = false
   private expired = false
@@ -81,7 +88,7 @@ class PhoneAppSession {
       if (error instanceof ShareFailure || this.closed) throw error
       console.error('[phone-app] 릴리스를 확인하지 못해 받아 둔 파일을 찾습니다.', error)
       if (await this.isCached(file)) return file
-      throw new ShareFailure('offline')
+      throw new ShareFailure(error instanceof ReleaseTrouble ? error.problem : 'offline')
     }
     if (await fileSha256(file) !== release.sha256) await this.download(release, file)
     else await writeFile(`${file}${DIGEST_SUFFIX}`, release.sha256)
@@ -95,7 +102,8 @@ class PhoneAppSession {
       headers: { Accept: 'application/vnd.github+json' }
     })
     if (response.status === 404) throw new ShareFailure('missing')
-    if (!response.ok) throw new Error(`릴리스 조회 응답 ${response.status}`)
+    if (response.status === 403 || response.status === 429) throw new ReleaseTrouble('limited')
+    if (!response.ok) throw new ReleaseTrouble('unavailable')
     const value: unknown = await response.json()
     try {
       return parseReleaseAsset(value, (tagged) => tagged === version ? phoneAppAssetName(version) : null)
@@ -111,16 +119,14 @@ class PhoneAppSession {
   }
 
   private async download(release: UpdateRelease, file: string): Promise<void> {
-    const { folder } = this.options
-    await rm(folder, { recursive: true, force: true })
-    await mkdir(folder, { recursive: true })
+    await mkdir(this.options.folder, { recursive: true })
     const stalled = new AbortController()
     const timer = setTimeout(() => stalled.abort(new Error('내려받기가 멈췄습니다.')), DOWNLOAD_STALL_MS)
     const partial = `${file}.part`
     try {
       this.report({ status: 'fetching', progress: 0 })
       const response = await this.options.fetch(release.url, { signal: AbortSignal.any([this.abort.signal, stalled.signal]) })
-      if (!response.ok || !response.body) throw new Error(`내려받기 응답 ${response.status}`)
+      if (!response.ok || !response.body) throw new ShareFailure('unavailable')
       const hash = createHash('sha256')
       const output = await open(partial, 'w')
       let received = 0
@@ -145,11 +151,21 @@ class PhoneAppSession {
       if (received !== release.size || hash.digest('hex') !== release.sha256) throw new ShareFailure('mismatch')
       await rename(partial, file)
       await writeFile(`${file}${DIGEST_SUFFIX}`, release.sha256)
+    } catch (error) {
+      if (stalled.signal.aborted && !this.abort.signal.aborted) throw new ShareFailure('stalled')
+      throw error
     } finally {
       clearTimeout(timer)
       stalled.abort()
       await rm(partial, { force: true })
     }
+    await this.removeOthers(file)
+  }
+
+  private async removeOthers(file: string): Promise<void> {
+    const keep = [basename(file), `${basename(file)}${DIGEST_SUFFIX}`]
+    const names = await readdir(this.options.folder)
+    await Promise.all(names.filter((name) => !keep.includes(name)).map((name) => rm(join(this.options.folder, name), { recursive: true, force: true })))
   }
 
   private async serve(path: string): Promise<void> {
@@ -158,22 +174,21 @@ class PhoneAppSession {
     const { size } = await stat(path)
     const name = basename(path)
     this.target = Buffer.from(`/${this.token}/${name}`)
-    let host = ''
+    const hosts: string[] = []
     for (const address of addresses) {
       if (this.closed) return
       const server = createServer({ headersTimeout: HEADERS_TIMEOUT_MS, requestTimeout: HEADERS_TIMEOUT_MS }, (request, response) => this.answer(request, response, path, name, size))
       this.servers.push(server)
       try {
         await listen(server, address)
-        host = `${address}:${(server.address() as AddressInfo).port}`
-        break
+        hosts.push(`${address}:${(server.address() as AddressInfo).port}`)
       } catch { server.close() }
     }
     if (this.closed) { for (const server of this.servers) server.close(); return }
-    if (!host) throw new ShareFailure('listen')
-    this.link = `http://${host}${this.target.toString()}`
+    if (!hosts.length) throw new ShareFailure('listen')
+    this.links = hosts.map((host) => `http://${host}${this.target.toString()}`)
     this.timer = setTimeout(() => this.expire(), this.options.lifetimeMs ?? LIFETIME_MS)
-    this.report({ status: 'waiting', url: this.link, last: 'none' })
+    this.report({ status: 'waiting', urls: this.links, last: 'none' })
   }
 
   private answer(request: IncomingMessage, response: ServerResponse, path: string, name: string, size: number): void {
@@ -210,14 +225,14 @@ class PhoneAppSession {
       this.report({ status: 'sending', sent, total: size })
     })
     source.on('error', () => response.destroy())
-    response.setTimeout(this.options.idleMs ?? IDLE_MS, () => response.destroy())
+    response.setTimeout(this.options.idleMs ?? this.options.lifetimeMs ?? LIFETIME_MS, () => response.destroy())
     response.on('close', () => {
       source.destroy()
       if (this.transfer !== response) return
       this.transfer = undefined
       if (response.writableFinished) this.sent = true
       if (this.expired) this.finishExpired()
-      else this.report({ status: 'waiting', url: this.link, last: response.writableFinished ? 'sent' : 'interrupted' })
+      else this.report({ status: 'waiting', urls: this.links, last: response.writableFinished ? 'sent' : 'interrupted' })
     })
     response.writeHead(200, headers)
     source.pipe(response)
