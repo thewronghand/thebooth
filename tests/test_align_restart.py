@@ -102,11 +102,33 @@ def test_restart_repeats_while_it_improves(tmp_path: Path) -> None:
 def test_restart_without_improvement_keeps_first_result(tmp_path: Path) -> None:
     broken = collapse(good(LINES), 2, 7)
     worse = collapse(good(LINES[1:], 5.5), 1, 6)
-    _, report, calls = run(tmp_path, [broken, worse])
+    aligned, report, calls = run(tmp_path, [broken, worse])
     assert len(calls) == 2
-    assert report.result == "failure"
+    assert report.result == "partial" and report.kind == "many"
     assert [(r["after"], r["accepted"]) for r in report.restarts] == [(6, False)]
     assert report.failed_blocks == [3, 4, 5, 6, 7, 8]
+    starts = [row[0].start for row in aligned]
+    assert starts[2] >= aligned[1][-1].end and starts == sorted(starts)
+    assert all(word.end > word.start for row in aligned[2:] for word in row)
+
+
+def test_all_failed_lines_still_fail_without_anchor(tmp_path: Path) -> None:
+    broken = collapse(good(LINES), 0, 7)
+    aligned, report, calls = run(tmp_path, [broken])
+    assert (
+        len(calls) == 1 and aligned == [] and report.result == "failure" and report.kind == "many"
+    )
+
+
+def test_short_words_keep_alignment_and_mark_lines_to_fix(tmp_path: Path) -> None:
+    rows = good(LINES)
+    for index in (0, 2, 4):
+        rows[index] = [align.Word(w.text, w.start, w.start + 0.01, 0.9) for w in rows[index]]
+    aligned, report, _ = run(tmp_path, [rows])
+    assert report.result == "partial" and report.kind == "short"
+    assert report.failed_blocks == [1, 3, 5] and aligned[2][0].start == pytest.approx(11.0)
+    assert report.log_path is not None
+    assert "결과: 부분 성공" in Path(report.log_path).read_text(encoding="utf-8")
 
 
 def test_restart_error_keeps_first_result(tmp_path: Path) -> None:

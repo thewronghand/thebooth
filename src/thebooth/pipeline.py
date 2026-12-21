@@ -273,7 +273,10 @@ def _restart_collapsed(
     """
     from thebooth import alignment_report
 
-    grades = ("failure", "partial", "success")
+    def grade(item: AlignmentReport) -> int:
+        rough = item.result == "partial" and item.kind in {"many", "short"}
+        return ("failure", "rough", "partial", "success").index("rough" if rough else item.result)
+
     restarts: list[dict[str, Any]] = []
     while report.result != "success" and len(restarts) < MAX_RESTARTS:
         collapsed = alignment_report.collapsed_lines(aligned)
@@ -305,7 +308,7 @@ def _restart_collapsed(
         ]
         new_aligned, new_report = judge(candidate)
         remaining = len(alignment_report.collapsed_lines(new_aligned))
-        gain = grades.index(new_report.result) - grades.index(report.result)
+        gain = grade(new_report) - grade(report)
         restart["after"] = remaining
         fewer = (len(new_report.failed_lines), remaining) < (
             len(report.failed_lines),
