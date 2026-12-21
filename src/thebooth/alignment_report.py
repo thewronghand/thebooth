@@ -42,7 +42,8 @@ QUIET_MIN_SPAN = 0.5
 class AlignmentReport:
     block_count: int
     line_count: int
-    failed_blocks: list[int] = field(default_factory=list)  # 사용자에게 보이는 1부터의 번호
+    # 사용자에게 보이는 1부터의 번호. 앱의 short 판정에선 failed_lines에 없는 블록도 들어간다.
+    failed_blocks: list[int] = field(default_factory=list)
     failed_lines: list[int] = field(default_factory=list)  # 정렬 입력 인덱스, 0부터
     groups: list[dict[str, Any]] = field(default_factory=list)
     suspects: list[dict[str, Any]] = field(default_factory=list)
@@ -230,8 +231,9 @@ def _describe(report: AlignmentReport, *, cli: bool) -> None:
         if len(report.short_blocks) > 10:
             rows += f" 외 {len(report.short_blocks) - 10}줄"
         file_lines = _file_lines(report.short_line_numbers) if cli else ""
+        head = "짧게 뭉개진 줄이 많습니다" if report.result == "partial" else "가사 정렬 실패"
         report.message = (
-            f"가사 정렬 실패: 20ms 미만 단어 {report.short_words}/{report.word_count}개. "
+            f"{head}: 20ms 미만 단어 {report.short_words}/{report.word_count}개. "
             f"짧게 잡힌 줄: {rows}{file_lines}. 가사 파일이 노래와 맞는지 확인하세요."
         )
     elif report.kind == "many":
@@ -269,7 +271,7 @@ def _describe(report: AlignmentReport, *, cli: bool) -> None:
             "해당 줄부터 가사 순서와 빠진 내용이 없는지 확인하세요.",
             "보컬이 작거나 묻힌 구간이면 만들기 설정에서 분리 모델을 바꿔 다시 만들어 보세요.",
         ]
-        if report.kind == "partial" and not cli:
+        if report.result == "partial" and not cli:
             report.suggestions.append("타이밍 단계에서 해당 줄의 위치를 직접 정하세요.")
     if report.cramped_blocks:
         report.message += (
@@ -320,6 +322,7 @@ def analyze(
     report.failed_blocks = [
         i + 1 for i, unit in enumerate(units) if any(n in failed for n in unit.line_indices)
     ]
+    mostly_short: list[int] = []
     for index, unit in enumerate(units):
         words = [word for line in unit.line_indices for word in alignment[line]]
         report.blocks.append(
@@ -337,10 +340,11 @@ def analyze(
             for w in alignment[line]
             if w.end - w.start < SHORT_WORD - 1e-9
         ]
+        counted = sum(len(alignment[line]) for line in unit.line_indices if line not in failed)
         report.short_words += len(short)
-        report.word_count += sum(
-            len(alignment[line]) for line in unit.line_indices if line not in failed
-        )
+        report.word_count += counted
+        if short and len(short) * 2 >= counted:
+            mostly_short.append(index + 1)
         if short:
             report.short_blocks.append(index + 1)
             report.short_line_numbers.extend(
@@ -412,14 +416,27 @@ def analyze(
             report.suspects.append({"block": index + 1, "reason": "unstable"})
             report.blocks[index]["status"] = "suspect"
     report.suspects.sort(key=lambda item: int(item["block"]))
+    anchored = len(report.failed_lines) < len(alignment)
     if report.failed_blocks and len(report.failed_blocks) * 2 > len(units):
-        report.result, report.kind = "failure", "many"
+        report.result, report.kind = ("failure" if cli or not anchored else "partial"), "many"
     elif report.word_count and report.short_words * 10 > report.word_count:
-        report.result, report.kind = "failure", "short"
+        report.result, report.kind = ("failure" if cli else "partial"), "short"
+        if not cli:
+            _flag_short(report, mostly_short)
     elif report.failed_blocks:
         report.result, report.kind = ("failure" if cli else "partial"), "partial"
     _describe(report, cli=cli)
     return report
+
+
+def _flag_short(report: AlignmentReport, mostly_short: list[int]) -> None:
+    """앱에서는 단어 절반 이상이 짧게 뭉개진 블록을 자리는 둔 채 손으로 맞출 줄로 남긴다."""
+    for number in mostly_short:
+        report.blocks[number - 1]["status"] = "failed"
+    report.failed_blocks = sorted({*report.failed_blocks, *mostly_short})
+    report.suspects = [
+        item for item in report.suspects if item["block"] not in report.failed_blocks
+    ]
 
 
 def place_failed(

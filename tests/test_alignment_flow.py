@@ -270,15 +270,26 @@ def test_middle_groups_threshold_and_short_words(tmp_path: Path) -> None:
         rows, units(tmp_path, ["abc", "d"]), np.ones(2 * 16000, np.float32)
     )
     assert report.kind == "short" and report.short_words == 1 and report.word_count == 3
+    assert report.result == "partial" and report.failed_blocks == [2]  # 3단어 중 1개만 짧음
+    assert report.blocks[0]["status"] == "success" and report.message.startswith(
+        "짧게 뭉개진 줄이 많습니다"
+    )
     cli_report = alignment_report.analyze(
         rows, units(tmp_path, ["abc", "d"]), np.ones(2 * 16000, np.float32), cli=True
     )
     assert "가사 파일 1번째 줄" in cli_report.message
+    assert cli_report.result == "failure" and cli_report.failed_blocks == [2]
     rows[0] = [word("a", 1, 1), word("b", 1, 1.1), word("c", 1.1, 1.2)]
     report = alignment_report.analyze(
         rows, units(tmp_path, ["abc", "d"]), np.ones(2 * 16000, np.float32)
     )
     assert report.failed_blocks == [2]  # 첫 줄은 3단어 중 하나만 길이 0
+    rows[0] = [word("a", 1, 1), word("b", 1, 1.01), word("c", 1.1, 1.2)]
+    report = alignment_report.analyze(
+        rows, units(tmp_path, ["abc", "d"]), np.ones(2 * 16000, np.float32)
+    )
+    assert report.failed_lines == [1] and report.failed_blocks == [1, 2]
+    assert report.blocks[0]["status"] == "failed"
 
 
 def test_multiple_input_lines_map_to_one_editor_block(tmp_path: Path) -> None:
