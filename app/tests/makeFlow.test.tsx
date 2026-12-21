@@ -93,6 +93,27 @@ it('정렬만 실패하면 편집기로 갈 수 있고 분리 실패는 설정�
   job = { ...job, status: 'failed', error: '분리 실패' }; current = { ...song, last_job: job }; parent!.rerender(); await parent!.flush()
   expect(findElement(parent!.tree, (item) => Array.isArray(item.props.children) && item.props.children.includes('분리 실패'))).toBeDefined(); expect(footer('다음')).toBeDefined()
 })
+it('정렬이 실패하면 같은 설정으로 다시 시도하거나 가사를 고치러 갈 수 있다', async () => {
+  job = snapshot({ id: 'new', status: 'running' }); current = { ...song, has_lyrics: true, job: { job_id: 'new', kind: 'make', status: 'running' } }; await mount()
+  const detail = { kind: 'alignment' as const, reason: 'failure', message: '정렬 실패', suggestions: [], failed_blocks: [1], suspects: [], log_path: null }
+  const fail = () => { job = { ...job!, status: 'failed', detail, error: '정렬 실패' }; current = { ...song, has_lyrics: true, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: job, last_alignment_result: 'failure' }; parent!.rerender() }
+  fail(); await parent!.flush()
+  onMake.mockResolvedValueOnce(false)
+  click(footer('다시 시도')); await parent!.flush(); await parent!.flush()
+  expect(onMake).toHaveBeenCalledOnce(); expect(footer('다시 시도').props.disabled).toBe(false); expect(footer('가사 고치기')).toBeDefined()
+  onMake.mockClear()
+  click(footer('다시 시도')); click(footer('다시 시도')); await parent!.flush(); await parent!.flush()
+  expect(onMake).toHaveBeenCalledOnce(); expect(onUpdate).not.toHaveBeenCalled(); expect(onFinished).not.toHaveBeenCalled()
+  expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '다시 시도')).toBeUndefined()
+  job = snapshot({ id: 'retry', status: 'running' }); current = { ...current, job: { job_id: 'retry', kind: 'make', status: 'running' } }; parent!.rerender(); await parent!.flush()
+  fail(); await parent!.flush()
+  click(footer('가사 고치기')); await parent!.flush()
+  expect(modal(parent!.tree).props.title).toBe('가사 넣기')
+  expect(element(parent!.tree, (item) => item.type === LyricsEditor).props.visible).toBe(true)
+  expect(onMake).toHaveBeenCalledOnce()
+  click(footer('닫기')); await parent!.flush(); await parent!.flush()
+  expect(onFinished).toHaveBeenCalledWith(true); expect(onClose).not.toHaveBeenCalled()
+})
 it.each([true, false])('첫 만들기(%s)든 다시 만들기든 푸터 왼쪽은 닫기이고, 시작 화면으로 가는 버튼은 두지 않는다', async (made) => {
   first = made; await mount()
   expect(modal(parent!.tree).props.dismissible).toBe(true)
