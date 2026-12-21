@@ -72,7 +72,7 @@ describe('준비 화면 표시', () => {
     expect(supportedModels([mac, { ...win, supported: false }]).map((item) => item.id)).toEqual([mac.id])
     expect(supportedModels([{ ...mac, supported: false }, win]).map((item) => item.id)).toEqual([win.id])
   })
-  it('README와 같은 십진 단위로 크기를 표시한다', () => {
+  it('모델 표(docs/reference.md)와 같은 십진 단위로 크기를 표시한다', () => {
     expect(formatSize(84_025_461)).toBe('84MB')
     expect(formatSize(913_106_900)).toBe('913MB')
     expect(formatSize(28_395_699)).toBe('28.4MB')
