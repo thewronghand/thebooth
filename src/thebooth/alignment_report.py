@@ -322,6 +322,7 @@ def analyze(
     report.failed_blocks = [
         i + 1 for i, unit in enumerate(units) if any(n in failed for n in unit.line_indices)
     ]
+    mostly_short: list[int] = []
     for index, unit in enumerate(units):
         words = [word for line in unit.line_indices for word in alignment[line]]
         report.blocks.append(
@@ -339,10 +340,11 @@ def analyze(
             for w in alignment[line]
             if w.end - w.start < SHORT_WORD - 1e-9
         ]
+        counted = sum(len(alignment[line]) for line in unit.line_indices if line not in failed)
         report.short_words += len(short)
-        report.word_count += sum(
-            len(alignment[line]) for line in unit.line_indices if line not in failed
-        )
+        report.word_count += counted
+        if short and len(short) * 2 >= counted:
+            mostly_short.append(index + 1)
         if short:
             report.short_blocks.append(index + 1)
             report.short_line_numbers.extend(
@@ -420,18 +422,18 @@ def analyze(
     elif report.word_count and report.short_words * 10 > report.word_count:
         report.result, report.kind = ("failure" if cli else "partial"), "short"
         if not cli:
-            _flag_short(report)
+            _flag_short(report, mostly_short)
     elif report.failed_blocks:
         report.result, report.kind = ("failure" if cli else "partial"), "partial"
     _describe(report, cli=cli)
     return report
 
 
-def _flag_short(report: AlignmentReport) -> None:
-    """앱에서는 짧게 뭉개진 블록도 버리지 않고 자리는 둔 채 손으로 맞출 줄로 남긴다."""
-    for number in report.short_blocks:
+def _flag_short(report: AlignmentReport, mostly_short: list[int]) -> None:
+    """앱에서는 단어 절반 이상이 짧게 뭉개진 블록을 자리는 둔 채 손으로 맞출 줄로 남긴다."""
+    for number in mostly_short:
         report.blocks[number - 1]["status"] = "failed"
-    report.failed_blocks = sorted({*report.failed_blocks, *report.short_blocks})
+    report.failed_blocks = sorted({*report.failed_blocks, *mostly_short})
     report.suspects = [
         item for item in report.suspects if item["block"] not in report.failed_blocks
     ]
