@@ -68,6 +68,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
     return last.status === 'cancelled' ? '만들기가 취소되었습니다.' : null
   })
   const [alignmentFailure, setAlignmentFailure] = useState(false)
+  const [fixingLyrics, setFixingLyrics] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const taste = useRef<TasteCommands>(null)
   const [tastePlayhead] = useState(() => playhead ?? { position: 0, duration: 0 })
@@ -125,7 +126,16 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   async function start(): Promise<void> {
     setPriorJob(song.last_job?.id ?? null)
     taste.current?.stop()
-    if (await onMake()) { setAlignmentFailure(false); setStep('progress') }
+    if (await onMake()) { setAlignmentFailure(false); setFixingLyrics(false); setStep('progress') }
+  }
+  async function retry(): Promise<void> {
+    if (request.current || pending || !models) return
+    if (!available('whisper-large-v3')) { setLocalError('필요한 모델을 환경 설정에서 받아 주세요.'); return }
+    request.current = true; setSubmitting(true)
+    try { setLocalError(null); await start() } finally { request.current = false; setSubmitting(false) }
+  }
+  function editLyrics(): void {
+    setAlignmentFailure(false); setFixingLyrics(true); setLyricsMounted(true); setStep('lyrics')
   }
   async function withoutLyrics(): Promise<void> {
     if (request.current || pending || skipBlocked) return
@@ -170,7 +180,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
     request.current = true
     try {
       if (dirty && !await confirm({ title: '만들기 닫기', message: '저장하지 않은 가사가 있습니다. 닫을까요?', action: '닫기' })) return
-      const done = () => { if (alignmentFailure) onFinished(true); else onClose() }
+      const done = () => { if (alignmentFailure || fixingLyrics) onFinished(true); else onClose() }
       if (running && song.job?.kind === 'make') { warnCloseWhileRunning({ label: '만들기', onClose: done, onCancelJob: onCancel }); return }
       done()
     } finally { request.current = false }
@@ -182,7 +192,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
     <div ref={editorParking} hidden />
     {editor && editorHost && createPortal(editor, editorHost)}
     <Modal isOpen={visible} onClose={() => { if (dismissible) void close() }} dismissible={dismissible} title={step === 'lyrics' ? '가사 넣기' : first ? '만들기' : '다시 만들기'} widthPx={step === 'lyrics' ? 960 : 680}
-      footer={step === 'progress' && !alignmentFailure ? undefined : <div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">{step === 'progress' ? <span /> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void close()}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <Button onClick={() => onFinished(true)}>편집기로</Button>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { taste.current?.stop(); setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}{lyricsStep === 'paste' && <ReasonButton variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} reason={skipBlocked ? ALREADY_MADE : null} onClick={() => void withoutLyrics()}>건너뛰기</ReasonButton>}<div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
+      footer={step === 'progress' && !alignmentFailure ? undefined : <div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">{step === 'progress' ? <span /> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void close()}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <><Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={editLyrics}>가사 고치기</Button><Button variant="secondary" appearance="outlined" disabled={!models || pending || submitting} onClick={() => void retry()}>다시 시도</Button><Button disabled={pending || submitting} onClick={() => onFinished(true)}>편집기로</Button></>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { taste.current?.stop(); setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}{lyricsStep === 'paste' && <ReasonButton variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} reason={skipBlocked ? ALREADY_MADE : null} onClick={() => void withoutLyrics()}>건너뛰기</ReasonButton>}<div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
       <div className="space-y-5 px-5 pb-5">
         {(localError || error) && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{localError ?? error} {localError?.includes('모델') && <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
         {step === 'settings' && <fieldset disabled={pending} className="space-y-5">
