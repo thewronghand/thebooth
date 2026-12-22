@@ -58,6 +58,14 @@ describe('업데이트 창', () => {
     await show(state as unknown as UpdateState)
     expect(findElement(modal().props.children as ReactNode, (item) => item.type === ReleaseNotesList)?.props.notes).toEqual(state.notes)
   })
+  it('최신 버전 창은 버전을 한 번만 보여 준다', async () => {
+    const version = () => findElement(modal().props.children as ReactNode, (item) => item.props.id !== undefined && item.props.id === modal().props.describedBy)
+    await show({ status: 'latest', version: '0.4.0', notes: [] })
+    expect(version()).toBeDefined()
+    await show({ status: 'latest', version: '0.4.0', notes: [{ version: '0.4.0', changes: '- 새 기능' }] })
+    expect(modal().props.describedBy).toBeUndefined()
+    expect(version()).toBeUndefined()
+  })
   it('릴리스에 쓰는 제목·목록·문단을 나눈다', () => {
     expect(parseChanges('### 편집기\n- 하나\n- **둘**: 설명\n\n**고친 것**\n\n안내 문장\n- 셋')).toEqual([
       { kind: 'heading', text: '편집기' }, { kind: 'list', items: ['하나', '**둘**: 설명'] },

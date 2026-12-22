@@ -32,7 +32,7 @@ function renderBlock(block: Block, index: number): ReactNode {
 
 export function ReleaseNotesList({ notes }: { notes: ReleaseNotes[] }) {
   return notes.map(({ version, changes }) => <section key={version} className="space-y-2 break-keep break-words leading-relaxed text-slate-700">
-    <h4 className="font-semibold text-slate-900">{version}에서 바뀐 점</h4>
+    <h4 className="text-2xl font-bold text-slate-900">v{version}</h4>
     {parseChanges(changes).map(renderBlock)}
   </section>)
 }

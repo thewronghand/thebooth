@@ -26,7 +26,7 @@ function progress(label: string, value: number | null): ReactNode {
 function viewOf(state: VisibleState): View {
   switch (state.status) {
     case 'checking': return { title: '업데이트 확인', body: progress('새 버전을 확인하는 중…', null), dismissLabel: '취소', action: null }
-    case 'latest': return { title: '최신 버전이에요', body: <p>thebooth {state.version}</p>, notes: state.notes, dismissLabel: '확인', action: null }
+    case 'latest': return { title: '최신 버전이에요', body: state.notes.length === 0 && <p>thebooth {state.version}</p>, notes: state.notes, dismissLabel: '확인', action: null }
     case 'available': return {
       title: '새 버전이 나왔어요', body: <p>thebooth {state.version} <span className="text-slate-500">(지금 {state.current})</span></p>, notes: state.notes,
       dismissLabel: '나중에', action: { label: '업데이트', run: () => bridge().downloadUpdate() }
@@ -68,13 +68,13 @@ export function UpdateDialog() {
   const dismiss = () => send(bridge().dismissUpdate())
   const action = view?.action
   return <div className="contents" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { event.preventDefault(); event.stopPropagation() }}>
-    <Modal isOpen={state.status !== 'idle' && state.status !== 'installing'} onClose={dismiss} dismissible={state.status !== 'downloading' && state.status !== 'preparing'} title={view?.title} widthPx={480} className="sm:max-h-[min(90vh,600px)]" describedBy={bodyId}
+    <Modal isOpen={state.status !== 'idle' && state.status !== 'installing'} onClose={dismiss} dismissible={state.status !== 'downloading' && state.status !== 'preparing'} title={view?.title} widthPx={480} className="sm:max-h-[min(90vh,600px)]" describedBy={view?.body ? bodyId : undefined}
       footer={view && (view.dismissLabel !== null || action) ? <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
         {view.dismissLabel !== null && <Button type="button" variant="secondary" appearance="outlined" onClick={dismiss}>{view.dismissLabel}</Button>}
         {action && <Button type="button" onClick={() => send(action.run())}>{action.label}</Button>}
       </div> : undefined}>
       <div className="space-y-4 px-5 pb-5 text-sm">
-        <div id={bodyId}>{view?.body}</div>
+        {view?.body && <div id={bodyId}>{view.body}</div>}
         {view?.notes && <ReleaseNotesList notes={view.notes} />}
       </div>
     </Modal>
