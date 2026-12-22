@@ -11,7 +11,7 @@ import { NoteCanvas } from './NoteCanvas'
 import { PitchTools } from './PitchTools'
 import { PitchTrack } from './PitchTrack'
 import { formatTime } from './timeFormat'
-import { besideRange, blockRows, blockSpan, blockStyle, characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, outerRange, resizeBlock, sameSlotIssues, snapDelta, touching, windowAt, zoomAround, type Drafts } from './timelineLogic'
+import { besideRange, blockRows, blockSpan, blockStyle, characterRange, distributeCharacters, moveBlock, moveBlocks, moveBoundary, moveCharacters, outerRange, resizeBlock, revealRange, sameSlotIssues, snapDelta, touching, windowAt, zoomAround, type Drafts } from './timelineLogic'
 import { TrackSwitch, type TrackMode } from './TrackSwitch'
 import { useLaneWave } from './useLaneWave'
 import { usePitchEditor, type PitchSource } from './usePitchEditor'
@@ -22,6 +22,11 @@ function detailTrackSize(fill: boolean, detailHeight: number | undefined, compac
   if (detailHeight !== undefined) return { className: 'shrink-0', style: { height: detailHeight } }
   return { className: compact === 'short' ? 'h-20 shrink-0' : 'h-[clamp(112px,20vh,220px)] shrink-0' }
 }
+
+const SYLLABLE_ROW = {
+  normal: { height: 'h-20', covered: '-bottom-[84px]' },
+  short: { height: 'h-12', covered: '-bottom-[52px]' }
+} as const
 
 const TOOLS = {
   zoomIn: { label: '확대', icon: 'zoomIn', description: '아래 상세 타임라인을 두 배로 확대합니다.' },
@@ -62,7 +67,7 @@ export function TimelinePlaceholder({ wave, mutes, fill, detailHeight, compact }
       <IconAction {...SNAP} disabled reason={explain(SNAP.description, WAITING)} onClick={() => {}} />
     </div>
     <div className="flex shrink-0 gap-2"><LaneHeads {...mutes} /><div className="min-w-0 flex-1 rounded border border-slate-200 bg-slate-100" aria-hidden="true" /></div>
-    <div role="status" aria-label="상세 타임라인" className={`flex items-center justify-center rounded border border-slate-200 bg-slate-50 text-sm text-slate-500 ${trackSize.className}`} style={trackSize.style}>
+    <div data-detail-size role="status" aria-label="상세 타임라인" className={`flex items-center justify-center rounded border border-slate-200 bg-slate-50 text-sm text-slate-500 ${trackSize.className}`} style={trackSize.style}>
       {wave === 'error' ? WAVE_STATUS.error : <><WaveformSkeleton active={wave === 'loading'} /><span className="sr-only">{WAVE_STATUS[wave]}</span></>}
     </div>
   </section>
@@ -232,6 +237,12 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
   function choose(index: number, openInspector: boolean): void {
     onSelect(index, openInspector)
     if (openInspector) blockRefs.current[index]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }
+  function changeTrack(next: TrackMode, byPointer: boolean): void {
+    setMode(next)
+    if (!byPointer) return
+    if (next === 'pitch') pitchEditor.requestFocus('roll')
+    else track.current?.focus({ preventScroll: true })
   }
   function zoom(factor: number): void { setView(zoomAround(view, factor, (view[0] + view[1]) / 2, duration)) }
   useAbortableEffect((signal) => {
@@ -450,6 +461,7 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
     setNotice(null); onChange(next)
   }
   const trackSize = detailTrackSize(fill, detailHeight, compact)
+  const syllableRow = SYLLABLE_ROW[compact]
   const distributeDescription = picked ? PICKED_DISTRIBUTE : DISTRIBUTE.description
   const distributeReason = !selectedBlock ? null : !editable ? '저장하는 중에는 바꿀 수 없습니다.' : picked ? picked.last <= picked.first ? '음절을 두 개 이상 골라 주세요.' : null : selectedBlock.chars.length < 2 ? '음절이 두 개 이상인 블록만 나눌 수 있습니다.' : null
   const distributeTool = <IconAction {...DISTRIBUTE} compact label={picked && picked.last > picked.first ? `균등 분배(음절 ${picked.last - picked.first + 1}개)` : DISTRIBUTE.label} description={distributeDescription} disabled={distributeReason !== null} reason={distributeReason && explain(distributeDescription, distributeReason)} onClick={distribute} />
@@ -457,9 +469,9 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
   const beside = (count: number, reservedRight: number) => selectedBlock ? besideRange(selectedRange ?? [selectedBlock.show, selectedBlock.hide], syllableView, width, FLOATING_TOOL_WIDTH * count, FLOATING_TOOL_GAP, reservedRight) : null
   const besideWithZoom = beside(1 + Object.keys(SYLLABLE_TOOLS).length, 0)
   const floatingLeft = besideWithZoom ?? beside(1, compact === 'short' ? SYLLABLE_TOOLS_WIDTH : 0)
-  return <section className={`flex shrink-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'grow' : ''}`} aria-label="타임라인" onKeyDown={(event) => { if (pitching && pitchEditor.removeKey(event)) track.current?.focus({ preventScroll: true }) }} onKeyDownCapture={(event) => { if (event.key !== 'Escape') return; if (pitching) pitchEditor.escape(event); else if (marquee) { event.stopPropagation(); setMarquee(null) } else if (!drag.current && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
+  return <section className={`flex shrink-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'grow' : ''}`} aria-label="타임라인" onKeyDown={(event) => { if (pitching) pitchEditor.removeKey(event) }} onKeyDownCapture={(event) => { if (event.key !== 'Escape') return; if (pitching) pitchEditor.escape(event); else if (marquee) { event.stopPropagation(); setMarquee(null) } else if (!drag.current && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
-      <TrackSwitch mode={pitching ? 'pitch' : 'lyrics'} lock={pitch.lock} onChange={setMode} />
+      <TrackSwitch mode={pitching ? 'pitch' : 'lyrics'} lock={pitch.lock} onChange={changeTrack} />
       <IconAction {...TOOLS.zoomIn} onClick={() => zoom(1 / 2)} />
       <IconAction {...TOOLS.zoomOut} onClick={() => zoom(2)} />
       <IconAction {...TOOLS.fitBlock} disabled={!selectedBlock} reason={selectedBlock ? null : explain(TOOLS.fitBlock.description, '먼저 블록을 선택해 주세요.')} onClick={() => { const range = selectedBlock && characterRange(selectedBlock); if (range) { const length = Math.max(2, (range[1] - range[0]) * 1.3); setView(windowAt((range[0] + range[1] - length) / 2, length, duration)) } }} />
@@ -484,8 +496,9 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
       </div>
     </div>
     <div className="flex shrink-0 justify-between text-xs text-slate-500"><span>{formatTime(view[0])}</span><span>{formatTime((view[0] + view[1]) / 2)}</span><span>{formatTime(view[1])}</span></div>
-    <div ref={track} role="group" tabIndex={-1} className={`relative ${trackSize.className} touch-none select-none overflow-hidden rounded outline-none border border-slate-200 bg-slate-50`} style={trackSize.style} aria-label="상세 타임라인" onPointerDown={beginMarquee} onPointerMove={moveMarquee} onPointerUp={endMarquee} onPointerCancel={() => setMarquee(null)} onLostPointerCapture={() => setMarquee(null)} onDoubleClick={(event) => { if (pitching) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) onSeek(Math.max(0, Math.min(duration, view[0] + (event.clientX - rect.left) / rect.width * span))) }}>
-      {pitching ? <PitchTrack editor={pitchEditor} blocks={blocks} view={view} width={width} duration={duration} silent={!stopped} nextGesture={nextGesture} /> : <>
+    <div data-detail-size className={`relative ${trackSize.className}`} style={trackSize.style}>
+    <div ref={track} role="group" tabIndex={-1} className={`absolute inset-x-0 top-0 ${pitching && selectedBlock ? syllableRow.covered : 'bottom-0'} touch-none select-none overflow-hidden rounded outline-none border border-slate-200 bg-slate-50`} aria-label="상세 타임라인" onPointerDown={beginMarquee} onPointerMove={moveMarquee} onPointerUp={endMarquee} onPointerCancel={() => setMarquee(null)} onLostPointerCapture={() => setMarquee(null)} onDoubleClick={(event) => { if (pitching) return; const rect = event.currentTarget.getBoundingClientRect(); if (rect.width) onSeek(Math.max(0, Math.min(duration, view[0] + (event.clientX - rect.left) / rect.width * span))) }}>
+      {pitching ? <PitchTrack editor={pitchEditor} blocks={blocks} view={view} width={width} duration={duration} silent={!stopped} nextGesture={nextGesture} onReveal={(range) => setView((current) => revealRange(current, range, duration))} /> : <>
       <div className="pointer-events-none absolute inset-x-0 top-[38%] h-[24%]"><WaveCanvas wave={detail} height={48} /></div>
       <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-slate-200" />
       {visibleBlocks.map((block) => {
@@ -506,8 +519,10 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
       </>}
       {position >= view[0] && position <= view[1] && <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${percent(position)}%` }} />}
     </div>
+    </div>
+    {pitching && selectedBlock && <div data-syllable-room aria-hidden="true" className={`shrink-0 ${syllableRow.height}`} />}
     {!pitching && selectedBlock && <div className="group relative shrink-0">
-      <div ref={syllables} className={`relative ${compact === 'short' ? 'h-12' : 'h-20'} touch-none overflow-clip rounded bg-brand-50`} aria-label="선택 블록 글자 경계"
+      <div ref={syllables} className={`relative ${syllableRow.height} touch-none overflow-clip rounded bg-brand-50`} aria-label="선택 블록 글자 경계"
       onPointerDown={(event) => { if (event.target !== event.currentTarget) return; const at = syllableTimeAt(event.clientX); if (at === null) return; event.currentTarget.setPointerCapture(event.pointerId); updateBand({ pointer: event.pointerId, from: at, to: at }, selectedBlock) }}
       onPointerMove={(event) => { if (!band || band.pointer !== event.pointerId) return; const at = syllableTimeAt(event.clientX); if (at !== null) updateBand({ ...band, to: at }, selectedBlock) }}
       onPointerUp={(event) => { if (band?.pointer !== event.pointerId) return; if (band.from === band.to) setCharSelection(null); setBand(null) }}

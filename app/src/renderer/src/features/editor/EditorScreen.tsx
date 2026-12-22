@@ -228,7 +228,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const history = useEditHistory((timingChanged) => { if (timingChanged) setProblems([]); notifyUnsaved() })
   const { edits } = history
   const drafts = edits.timing
-  const songNotes = useSongNotes(api, song.id, busy || song.status.separation !== 'ready')
+  const songNotes = useSongNotes(api, song.id, song.status.notes, busy || song.status.separation !== 'ready')
   const [tab, setTab] = useState<'block' | 'lyrics' | 'screen'>('block')
   const [screen, setScreen, screenNow] = useNotifiedState(() => initialMonitorSettings(song), notifyUnsaved)
   const [screenDraft, setScreenDraft, screenDraftNow] = useNotifiedState(() => initialMonitorSettings(song), notifyUnsaved)
@@ -286,6 +286,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const settingsButton = useRef<HTMLButtonElement>(null)
   const request = useRef(false)
   const saveRequest = useRef(false)
+  const pitchHeld = useRef(false)
   const timingSequence = useRef(0)
   const headerRef = useRef<HTMLElement>(null)
   const controlsRef = useRef<HTMLDivElement>(null)
@@ -391,7 +392,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       if (!narrow) mixerElement.style.width = `${window.innerWidth - inspectorWidth}px`
       const mixerHeight = mixerElement.getBoundingClientRect().height
       mixerElement.style.width = ''
-      const detail = timeline.querySelector<HTMLElement>('[aria-label="상세 타임라인"]')
+      const detail = timeline.querySelector<HTMLElement>('[data-detail-size]')
       const overhead = timeline.getBoundingClientRect().height - (detail?.getBoundingClientRect().height ?? 0)
       const other = header.getBoundingClientRect().height + controls.getBoundingClientRect().height + mixerHeight + overhead
       setMonitorFits(window.innerHeight >= other + timelineMin(shortHeight) + MONITOR_RESERVE)
@@ -413,7 +414,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     setLayout(next); writeLayout(layoutStorage(), next)
   }
   function choose(index: number, openInspector = true): void { setSelected(index); if (openInspector) setSelectionVersion((previous) => previous + 1); setTab('block'); if (drawerMode && openInspector) setDrawer(true) }
-  function step(direction: 'undo' | 'redo'): void { if (!saveRequest.current) history.step(direction) }
+  function step(direction: 'undo' | 'redo'): void { if (!saveRequest.current && !pitchHeld.current) history.step(direction) }
   function historyKeydown(event: KeyboardEvent): void {
     const action = historyKey(event, MAC)
     if (!action || typingTarget(event.target) || request.current) return
@@ -719,9 +720,10 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     edited: edits.notes === undefined ? songNotes.value?.edited ?? false : edits.notes !== null,
     editable: !pending && !busy,
     lock: notesLock,
-    error: songNotes.error,
+    error: song.status.notes === 'ready' ? songNotes.error : null,
     semitones: mixer.playKey,
-    onChange: changeNotes
+    onChange: changeNotes,
+    onHold: (held: boolean) => { pitchHeld.current = held }
   }
   const needsAttention = blocks.filter((row) => row.issue && !row.resolved)
   const nextAttention = needsAttention.find((row) => row.index > (selected ?? -1)) ?? needsAttention[0]

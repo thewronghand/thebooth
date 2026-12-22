@@ -16,6 +16,7 @@ import { Monitor } from '@/features/editor/Monitor'
 import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
 import type { LeaveGuard } from '@/features/editor/leaveGuards'
 import { Timeline } from '@/features/editor/Timeline'
+import { LyricsEditor } from '@/features/songs/LyricsEditor'
 
 const AUTO: VocalNote[] = [[1, 2, 60], [3, 4, 62]]
 const HIGHER: VocalNote[] = [[1, 2, 61], [3, 4, 62]]
@@ -70,6 +71,58 @@ it('타이밍과 음정은 한 줄의 이력을 쓰고, 한 번의 끌기는 한
   expect(timeline().drafts).toEqual({}); expect(button('실행 취소').props.disabled).toBe(true)
   await click('다시 실행'); await click('다시 실행')
   expect(pitch().notes).toBe(HIGHER); expect(Object.keys(timeline().drafts)).toEqual(['0'])
+})
+
+it('끌었다가 제자리로 돌려놓으면 이력에 남지 않고, 이어서 끌면 다시 한 칸이다', async () => {
+  await mount()
+  await editNotes(HIGHER, 'g1'); await editNotes(AUTO, 'g1')
+  expect(button('실행 취소').props.disabled).toBe(true); expect(guard.unsaved?.()).toBe(false)
+  await editNotes(HIGHER, 'g1'); await editNotes([[1, 2, 63], AUTO[1]], 'g1')
+  await click('실행 취소')
+  expect(pitch().notes).toBe(AUTO); expect(button('실행 취소').props.disabled).toBe(true)
+})
+
+it('막대를 끄는 동안에는 실행 취소·다시 실행이 듣지 않는다', async () => {
+  await mount(); await editNotes(HIGHER)
+  pitch().onHold(true); await click('실행 취소'); expect(pitch().notes).toBe(HIGHER)
+  pitch().onHold(false); await click('실행 취소'); expect(pitch().notes).toBe(AUTO)
+  pitch().onHold(true); await click('다시 실행'); expect(pitch().notes).toBe(AUTO)
+})
+
+it('저장하는 동안에는 음정을 고칠 수 없다', async () => {
+  let finish: (value: SongNotes) => void = () => {}
+  saveNotes.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+  await mount(); await editNotes(HIGHER)
+  const before = pitch().onChange
+  await click('저장'); expect(pitch().editable).toBe(false)
+  before([[1, 2, 70], AUTO[1]]); await editNotes([[1, 2, 71], AUTO[1]])
+  expect(pitch().notes).toBe(HIGHER)
+  finish({ notes: HIGHER, auto: AUTO, edited: true }); await flush()
+  expect(pitch()).toMatchObject({ notes: HIGHER, editable: true }); expect(guard.unsaved?.()).toBe(false)
+  expect(button('실행 취소').props.disabled).toBe(true)
+})
+
+it('음정을 못 저장해 초안이 남으면 음정 이력도 남고, 저장한 타이밍은 되살아나지 않는다', async () => {
+  saveNotes.mockRejectedValue(new ApiError(400, '실패'))
+  const second: VocalNote[] = [[1, 2, 64], AUTO[1]]
+  await mount(); await editNotes(HIGHER); await editTiming(); await editNotes(second); await editTiming(0.2); await editNotes(HIGHER); await click('실행 취소')
+  await click('저장')
+  expect(timeline().drafts).toEqual({}); expect(pitch().notes).toBe(second)
+  await click('실행 취소'); expect(pitch().notes).toBe(HIGHER); expect(timeline().drafts).toEqual({})
+  await click('실행 취소'); expect(pitch().notes).toBe(AUTO); expect(timeline().drafts).toEqual({})
+  expect(button('실행 취소').props.disabled).toBe(true)
+  await click('다시 실행'); await click('다시 실행'); await click('다시 실행')
+  expect(pitch().notes).toBe(HIGHER); expect(timeline().drafts).toEqual({}); expect(button('다시 실행').props.disabled).toBe(true)
+})
+
+it('가사를 저장하면 타이밍 초안만 비우고 음정 초안과 이력은 남긴다', async () => {
+  await mount(); timeline().onAddLyrics(); await flush()
+  await editNotes(HIGHER); await editTiming()
+  const lyrics = findElement(harness!.tree, (item) => item.type === LyricsEditor)!
+  ;(lyrics.props.onSaved as (value: Song) => void)(base); await flush()
+  expect(timeline().drafts).toEqual({}); expect(pitch().notes).toBe(HIGHER)
+  await click('실행 취소'); expect(pitch().notes).toBe(AUTO); expect(timeline().drafts).toEqual({})
+  expect(button('실행 취소').props.disabled).toBe(true)
 })
 
 it('저장된 값과 같아지면 저장할 변경이 없다', async () => {
@@ -150,7 +203,9 @@ it('음표가 없거나 불러오지 못하면 잠그고, 0개여도 준비됐�
   song = { ...base, status: { ...base.status, notes: 'stale' } }; harness!.rerender(); await flush()
   expect(pitch().lock).toContain('만들기')
   harness!.unmount(); song = base; getNotes.mockRejectedValue(new ApiError(400, '음표를 읽지 못했습니다.')); await mount()
-  expect(pitch()).toMatchObject({ lock: '음표를 읽지 못했습니다.', notes: [] })
+  expect(pitch()).toMatchObject({ lock: '음표를 읽지 못했습니다.', error: '음표를 읽지 못했습니다.', notes: [] })
+  song = { ...base, status: { ...base.status, notes: 'stale' } }; harness!.rerender(); await flush()
+  expect(pitch()).toMatchObject({ lock: '만들기를 마치면 음정을 고칠 수 있습니다.', error: null })
 })
 
 it('음정을 저장해 곡의 가이드 값이 바뀌면 모니터의 비주얼라이저가 음표를 다시 받는다', async () => {

@@ -1,5 +1,8 @@
 import { UnstyledButton } from '@thewrong/ui'
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useApplyEffect } from '@/hooks/useApplyEffect'
+import { useLatestRef } from '@/hooks/useLatestRef'
 import type { TimingBlock, VocalNote } from '@/lib/api'
 import { noteName, pitchClass } from './live/scene'
 import { SHARPS } from './noteLogic'
@@ -16,6 +19,7 @@ interface Props {
   duration: number
   silent: boolean
   nextGesture: () => string
+  onReveal: (range: [number, number]) => void
 }
 
 type PointerPosition = Pick<PointerEvent<HTMLElement>, 'pointerId' | 'clientX' | 'clientY'>
@@ -37,7 +41,7 @@ interface Drag {
 const ordered = (one: number, other: number): [number, number] => one <= other ? [one, other] : [other, one]
 const EDGES = [{ edge: 'start', name: '시작', side: 'left-0' }, { edge: 'end', name: '끝', side: 'right-0' }] as const
 
-export function PitchTrack({ editor, blocks, view, width, duration, silent, nextGesture }: Props) {
+export function PitchTrack({ editor, blocks, view, width, duration, silent, nextGesture, onReveal }: Props) {
   const { source, picked, marquee, setMarquee, select } = editor
   const { notes, editable, onChange } = source
   const roll = useRef<HTMLDivElement>(null)
@@ -53,6 +57,15 @@ export function PitchTrack({ editor, blocks, view, width, duration, silent, next
   const heights = Array.from({ length: range[1] - range[0] + 1 }, (_, index) => range[0] + index)
   const chosen = marquee?.dragged ? new Set([...marquee.base, ...insideMarquee(marquee)]) : picked
 
+  const release = useLatestRef(() => editor.hold(false))
+  useAbortableEffect((signal) => { signal.addEventListener('abort', () => release.current()) }, [release])
+  useApplyEffect(() => {
+    const target = editor.takeFocus()
+    if (!target) return
+    const bar = target === 'picked' ? roll.current?.querySelector<HTMLElement>(`[data-note-index="${Math.min(...picked)}"] button`) : null
+    ;(bar ?? roll.current)?.focus({ preventScroll: true })
+  }, [editor, picked])
+
   function area({ from, at }: NoteMarquee): NoteArea {
     return { times: ordered(from.time, view[0] + at.across * span), rows: ordered(from.row, at.row) }
   }
@@ -66,7 +79,7 @@ export function PitchTrack({ editor, blocks, view, width, duration, silent, next
     event.currentTarget.focus({ preventScroll: true })
     const members = kind !== 'move' ? new Set([index]) : event.shiftKey ? new Set([...picked, index]) : membersOf(index)
     drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, index, kind, axis: null, notes, members, range, sounded: notes[index][2], shift: event.shiftKey, gesture: nextGesture() }
-    select(members); setHeld(range); sound(notes[index][2])
+    editor.hold(true); select(members); setHeld(range); sound(notes[index][2])
   }
   function moveNote(event: PointerPosition): void {
     const state = drag.current
@@ -95,7 +108,7 @@ export function PitchTrack({ editor, blocks, view, width, duration, silent, next
     if (!state.axis && !state.shift) select([state.index])
     cancel()
   }
-  function cancel(): void { drag.current = null; setHeld(null); setMarquee(null) }
+  function cancel(): void { drag.current = null; editor.hold(false); setHeld(null); setMarquee(null) }
 
   function pointAt(event: Pick<PointerPosition, 'clientX' | 'clientY'>): NoteMarquee['at'] | null {
     const rect = rows.current?.getBoundingClientRect()
@@ -133,15 +146,19 @@ export function PitchTrack({ editor, blocks, view, width, duration, silent, next
   }
   function noteKey(event: KeyboardEvent<HTMLElement>, index: number): void {
     const members = membersOf(index)
-    if (editor.removeKey(event, members)) { roll.current?.focus({ preventScroll: true }); return }
+    editor.removeKey(event, members)
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const semitones = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0
     const direction = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
     if (!semitones && !direction) return
     event.preventDefault()
-    if (!editable) return
+    if (!editable || editor.held()) return
     select(members)
-    if (direction) { onChange(moveNotes(notes, members, direction * (event.shiftKey ? 0.01 : 0.05), duration)); return }
+    if (direction) {
+      const moved = moveNotes(notes, members, direction * (event.shiftKey ? 0.01 : 0.05), duration)
+      onChange(moved); onReveal([moved[index][0], moved[index][1]])
+      return
+    }
     const next = transposeNotes(notes, members, semitones * (event.shiftKey ? OCTAVE : 1))
     if (next === notes) return
     onChange(next); sound(next[index][2])
@@ -149,10 +166,12 @@ export function PitchTrack({ editor, blocks, view, width, duration, silent, next
   function edgeKey(event: KeyboardEvent<HTMLElement>, index: number, edge: NoteEdge): void {
     if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || event.metaKey || event.ctrlKey || event.altKey) return
     event.preventDefault()
-    if (!editable) return
+    if (!editable || editor.held()) return
     select([index])
-    const at = notes[index][edge === 'start' ? 0 : 1]
-    onChange(resizeNote(notes, index, edge, at + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05), duration))
+    const part = edge === 'start' ? 0 : 1
+    const resized = resizeNote(notes, index, edge, notes[index][part] + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.01 : 0.05), duration)
+    const at = resized[index][part]
+    onChange(resized); onReveal([at, at])
   }
 
   const box = marquee?.dragged ? area(marquee) : null

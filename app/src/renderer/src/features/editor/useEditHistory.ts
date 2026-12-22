@@ -11,6 +11,11 @@ const CLEAN: Edits = { timing: {}, notes: undefined }
 const sameTiming = (one: Drafts, other: Drafts): boolean => one === other || JSON.stringify(one) === JSON.stringify(other)
 const sameDraft = (one: NotesDraft, other: NotesDraft): boolean => one === other || Boolean(one && other && sameNotes(one, other))
 
+function noteSteps(steps: Edits[], next: Edits): Edits[] {
+  if (next.notes === undefined) return []
+  return steps.filter((step, index) => !sameDraft(step.notes, (steps[index + 1] ?? next).notes)).map(({ notes }) => ({ timing: next.timing, notes }))
+}
+
 export interface EditHistory {
   edits: Edits
   size: { past: number; future: number }
@@ -34,16 +39,21 @@ export function useEditHistory(onChanged: (timingChanged: boolean) => void): Edi
   return {
     edits, size, now,
     replace: (next) => {
-      history.current = { past: [], future: [], gesture: null }
-      show({ ...now.current, ...next })
+      const replaced = { ...now.current, ...next }
+      history.current = { past: noteSteps(history.current.past, replaced), future: noteSteps(history.current.future, replaced), gesture: null }
+      show(replaced)
     },
     record: (change, gesture) => {
       const previous = now.current
       const next = { ...previous, ...change }
       if (sameTiming(previous.timing, next.timing) && sameDraft(previous.notes, next.notes)) return
       const state = history.current
-      if (gesture === null || gesture !== state.gesture) state.past = [...state.past.slice(1 - HISTORY_LIMIT), previous]
-      state.future = []; state.gesture = gesture
+      const continued = gesture !== null && gesture === state.gesture
+      const origin = continued ? state.past.at(-1) : undefined
+      const returned = origin !== undefined && sameTiming(origin.timing, next.timing) && sameDraft(origin.notes, next.notes)
+      if (returned) state.past = state.past.slice(0, -1)
+      else if (!continued) state.past = [...state.past.slice(1 - HISTORY_LIMIT), previous]
+      state.future = []; state.gesture = returned ? null : gesture
       show(next)
     },
     step: (direction) => {

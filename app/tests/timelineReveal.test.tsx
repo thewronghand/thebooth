@@ -21,6 +21,7 @@ function labelled(label: string): Element {
   if (!found) throw new Error('요소가 없습니다.')
   return found
 }
+const detailBox = () => findElement(harness!.tree, (item) => 'data-detail-size' in item.props)!
 const viewLeft = () => parseFloat((labelled('보는 구간').props.style as { left: string }).left)
 async function mount(): Promise<void> {
   harness = new HookHarness(() => Timeline({ api, songId: 'test', waveform, mutes: defaultMutes, blocks: [], selected: null, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill, pitch: noPitch, problems: [], position, playing, detailHeight, reveal, snap: false, stopped: true, onSnapChange: () => {}, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
@@ -51,13 +52,13 @@ describe('탐색 바로 옮긴 위치 따라가기', () => {
   })
   it('상세 트랙 높이를 받으면 그 높이로 그리고 채우기 모드에서는 무시한다', async () => {
     detailHeight = 300; await mount()
-    expect(labelled('상세 타임라인').props.style).toEqual({ height: 300 })
-    expect(labelled('상세 타임라인').props.className).not.toContain('clamp')
+    expect(detailBox().props.style).toEqual({ height: 300 })
+    expect(detailBox().props.className).not.toContain('clamp')
     harness!.unmount(); detailHeight = undefined; await mount()
-    expect(labelled('상세 타임라인').props.style).toBeUndefined()
-    expect(labelled('상세 타임라인').props.className).toContain('h-[clamp(112px,20vh,220px)]')
+    expect(detailBox().props.style).toBeUndefined()
+    expect(detailBox().props.className).toContain('h-[clamp(112px,20vh,220px)]')
     harness!.unmount(); detailHeight = 300; fill = true; await mount()
-    expect(labelled('상세 타임라인').props.style).toBeUndefined()
+    expect(detailBox().props.style).toBeUndefined()
   })
 })
 

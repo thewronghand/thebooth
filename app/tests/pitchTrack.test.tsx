@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SegmentedControl } from '@thewrong/ui'
 import type { Api, VocalNote } from '@/lib/api'
 import { defaultMutes } from './fixtures/lanes'
 import { noPitch } from './fixtures/pitch'
@@ -22,11 +23,14 @@ let silent: boolean
 let view: [number, number]
 let gestures: number
 const onChange = vi.fn()
+const onHold = vi.fn()
+const onReveal = vi.fn()
+const focused: string[] = []
 const tones: number[] = []
 const contexts: { close: ReturnType<typeof vi.fn> }[] = []
 
 beforeEach(() => {
-  notes = START; editable = true; silent = false; view = [0, 10]; gestures = 0; tones.length = 0; contexts.length = 0
+  notes = START; editable = true; silent = false; view = [0, 10]; gestures = 0; tones.length = 0; contexts.length = 0; focused.length = 0; onHold.mockReset(); onReveal.mockReset()
   onChange.mockReset().mockImplementation((next: VocalNote[] | null) => { if (next) notes = next; harness!.rerender() })
   vi.stubGlobal('AudioContext', class {
     state = 'running'; currentTime = 0; destination = {}; close = vi.fn(async () => {})
@@ -46,7 +50,7 @@ const roll = () => find((item) => item.props['aria-label'] === '음정')
 const bar = (index: number) => find((item) => typeof item.props['aria-label'] === 'string' && item.props['aria-label'].startsWith(`${index + 1}번째 음 `) && 'aria-pressed' in item.props)
 const edge = (index: number, name: string) => find((item) => item.props['aria-label'] === `${index + 1}번째 음 ${name} 늘이기`)
 const sharpRows = () => { const rows: number[] = []; findElement(harness!.tree, (item) => { if ('data-sharp-row' in item.props) rows.push(item.props['data-sharp-row'] as number); return false }); return rows }
-const surface = { setPointerCapture: vi.fn(), focus: vi.fn() }
+const surface = { setPointerCapture: vi.fn(), focus: () => { focused.push('roll') }, querySelector: (selector: string) => { const index = /"(\d+)"/.exec(selector)?.[1]; return index !== undefined && notes[Number(index)] ? { focus: () => { focused.push(index) } } : null } }
 const pointer = (clientX: number, clientY: number, more: object = {}) => ({ pointerId: 1, button: 0, clientX, clientY, shiftKey: false, target: surface, currentTarget: surface, preventDefault: () => {}, stopPropagation: () => {}, ...more })
 const fire = async (item: Element, name: string, event: object) => { (item.props[name] as (event: object) => void)(event); await harness!.flush() }
 const press = (item: Element, x: number, y: number, more: object = {}) => fire(item, 'onPointerDown', pointer(x, y, more))
@@ -55,8 +59,8 @@ const release = (x: number, y: number) => fire(roll(), 'onPointerUp', pointer(x,
 const picked = () => [...editor.picked].sort()
 async function mount(): Promise<void> {
   harness = new HookHarness(() => {
-    editor = usePitchEditor({ ...noPitch, notes, editable, semitones: 2, onChange })
-    return PitchTrack({ editor, blocks: [], view, width: 1000, duration: 10, silent, nextGesture: () => `g${gestures += 1}` })
+    editor = usePitchEditor({ ...noPitch, notes, editable, semitones: 2, onChange, onHold })
+    return PitchTrack({ editor, blocks: [], view, width: 1000, duration: 10, silent, nextGesture: () => `g${gestures += 1}`, onReveal })
   })
   await harness.flush()
   ;(roll().props.ref as { current: unknown }).current = surface
@@ -163,6 +167,68 @@ describe('빈 곳과 키보드', () => {
   })
 })
 
+describe('끄는 동안과 초점', () => {
+  const keyEvent = (name: string, more: object = {}) => ({ key: name, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...more })
+  it('막대를 끄는 동안 지우기·화살표·도구·Esc는 무시하고, 끌기는 이어진다', async () => {
+    await mount(); await press(bar(0), 100, 60); await move(130, 60)
+    expect(onHold.mock.calls).toEqual([[true]])
+    const before = notes; onChange.mockClear()
+    for (const name of ['Delete', 'Backspace', 'ArrowUp', 'ArrowRight']) {
+      const event = keyEvent(name); await fire(bar(0), 'onKeyDown', event)
+      expect(event.preventDefault).toHaveBeenCalled()
+    }
+    await fire(edge(0, '끝'), 'onKeyDown', keyEvent('ArrowRight'))
+    editor.apply({ notes: [], picked: [] }); editor.restore()
+    const escape = keyEvent('Escape'); editor.escape(escape as never); await harness!.flush()
+    expect(escape.stopPropagation).not.toHaveBeenCalled(); expect(picked()).toEqual([0])
+    expect(onChange).not.toHaveBeenCalled(); expect(notes).toBe(before)
+    await move(150, 60); await release(150, 60)
+    expect(notes[0]).toEqual([1.5, 2.5, 60]); expect(onHold.mock.calls).toEqual([[true], [false]])
+    await fire(bar(0), 'onKeyDown', keyEvent('Delete')); expect(notes).toHaveLength(2)
+  })
+  it('끄는 중에 화면이 사라지면 붙잡은 상태를 푼다', async () => {
+    await mount(); await press(bar(0), 100, 60); harness!.unmount()
+    expect(onHold.mock.calls.at(-1)).toEqual([false])
+  })
+  it.each(['onPointerCancel', 'onLostPointerCapture'])('%s 뒤에는 움직여도 따라오지 않는다', async (name) => {
+    await mount(); await press(bar(0), 100, 60); await move(130, 60)
+    await fire(roll(), name, pointer(130, 60)); onChange.mockClear()
+    await move(180, 60); await release(180, 60)
+    expect(onChange).not.toHaveBeenCalled(); expect(notes[0][0]).toBeCloseTo(1.3)
+    await press(roll(), 50, 0); await move(150, 130); await fire(roll(), name, pointer(150, 130)); await move(650, 130)
+    expect(findElement(harness!.tree, (item) => 'data-note-marquee' in item.props)).toBeUndefined()
+  })
+  it('Esc는 고르던 상자를 먼저, 다음에 고른 것을 푼다', async () => {
+    await mount(); await press(bar(0), 100, 60); await release(100, 60)
+    await press(roll(), 550, 0); await move(650, 130)
+    editor.escape(keyEvent('Escape') as never); await harness!.flush()
+    expect(editor.marquee).toBeNull(); expect(picked()).toEqual([0])
+    const event = keyEvent('Escape'); editor.escape(event as never); await harness!.flush()
+    expect(picked()).toEqual([]); expect(event.stopPropagation).toHaveBeenCalled()
+  })
+  it('고친 뒤에는 새로 고른 막대로, 고른 것이 없으면 피아노 롤로 초점을 옮긴다', async () => {
+    await mount(); expect(focused).toEqual([])
+    const use = async (position: number, label: string) => { focused.length = 0; (findElement(PitchTools({ editor, position, duration: 10 }), (item) => item.type === IconAction && item.props.label === label)!.props.onClick as () => void)(); await harness!.flush(); return [...focused] }
+    expect(await use(5, '음표 추가')).toEqual(['2'])
+    expect(await use(5.1, '나누기')).toEqual(['3'])
+    expect(await use(5, '지우기')).toEqual(['roll'])
+    focused.length = 0; harness!.rerender(); await harness!.flush(); expect(focused).toEqual([])
+  })
+  it('화살표로 옮긴 음과 늘인 끝을 보는 구간이 따라간다', async () => {
+    await mount()
+    await fire(bar(0), 'onKeyDown', keyEvent('ArrowRight'))
+    expect(onReveal.mock.lastCall![0]).toEqual([expect.closeTo(1.05), expect.closeTo(2.05)])
+    await fire(edge(0, '끝'), 'onKeyDown', keyEvent('ArrowRight'))
+    expect(notes[0]).toEqual([expect.closeTo(1.05), expect.closeTo(2.1), 60])
+    expect(onReveal.mock.lastCall![0]).toEqual([expect.closeTo(2.1), expect.closeTo(2.1)])
+    await fire(edge(0, '시작'), 'onKeyDown', keyEvent('ArrowLeft', { shiftKey: true }))
+    expect(notes[0]).toEqual([expect.closeTo(1.04), expect.closeTo(2.1), 60])
+    onReveal.mockClear(); onChange.mockClear()
+    await fire(edge(0, '끝'), 'onKeyDown', keyEvent('ArrowUp')); await fire(edge(0, '끝'), 'onKeyDown', keyEvent('ArrowRight', { metaKey: true }))
+    expect(onChange).not.toHaveBeenCalled(); expect(onReveal).not.toHaveBeenCalled()
+  })
+})
+
 describe('도구와 전환', () => {
   const tool = (position: number, label: string): Element => findElement(PitchTools({ editor, position, duration: 10 }), (item) => item.type === IconAction && item.props.label === label)!
   it('쓸 수 없는 도구는 이유를 달아 잠근다', async () => {
@@ -175,22 +241,84 @@ describe('도구와 전환', () => {
     editable = false; harness!.rerender(); await harness!.flush()
     expect(tool(5, '음표 추가').props).toMatchObject({ disabled: true, reason: expect.stringContaining('작업하는 중') })
   })
-  it('음정으로 바꾸면 피아노 롤이 나오고 음절 줄과 클립이 숨으며, 잠기면 가사로 돌아온다', async () => {
+  const wave = { duration: 40, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
+  const api = { getWaveformRange: async () => wave, getWaveform: async () => wave } as unknown as Api
+  const row = { index: 0, key: 'a', occurrence: 0, text: '가', show: 0, hide: 3, modified: false, chars: [{ text: '가', start: 1, end: 2 }] }
+  let lock: string | null
+  let look: { selected: number | null; compact: 'normal' | 'short'; fill: boolean; detailHeight?: number }
+  const mountTimeline = async (): Promise<void> => {
     vi.stubGlobal('window', { setTimeout, clearTimeout, addEventListener: () => {}, removeEventListener: () => {} })
-    const wave = { duration: 10, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
-    const api = { getWaveformRange: async () => wave, getWaveform: async () => wave } as unknown as Api
-    const row = { index: 0, key: 'a', occurrence: 0, text: '가', show: 0, hide: 3, modified: false, chars: [{ text: '가', start: 1, end: 2 }] }
-    let lock: string | null = null
-    harness = new HookHarness(() => Timeline({ api, songId: 's', waveform: wave, mutes: defaultMutes, blocks: [row], selected: 0, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill: false, problems: [], pitch: { ...noPitch, notes: START, lock }, position: 0, playing: false, snap: true, stopped: true, onSnapChange: () => {}, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+    harness = new HookHarness(() => Timeline({ api, songId: 's', waveform: wave, mutes: defaultMutes, blocks: [row], ...look, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, problems: [], pitch: { ...noPitch, notes, lock, onChange }, position: 0, playing: false, snap: true, stopped: true, onSnapChange: () => {}, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
     await harness.flush()
-    const has = (predicate: (item: Element) => boolean) => findElement(harness!.tree, predicate) !== undefined
+  }
+  const track = () => find((item) => item.props['aria-label'] === '상세 타임라인').props.className as string
+  const has = (predicate: (item: Element) => boolean) => findElement(harness!.tree, predicate) !== undefined
+  const change = async (mode: string, byPointer = false) => { (find((item) => item.type === TrackSwitch).props.onChange as (mode: string, byPointer: boolean) => void)(mode, byPointer); await harness!.flush() }
+  const trackProps = () => find((item) => item.type === PitchTrack).props as unknown as Parameters<typeof PitchTrack>[0]
+  beforeEach(() => { lock = null; look = { selected: 0, compact: 'normal', fill: false } })
+  it('음정으로 바꾸면 피아노 롤이 나오고 음절 줄과 클립이 숨으며, 잠기면 가사로 돌아온다', async () => {
+    await mountTimeline()
     const shown = () => [has((item) => item.type === PitchTrack), has((item) => item.props['aria-label'] === '선택 블록 글자 경계'), has((item) => item.props.label === '클립')]
     expect(shown()).toEqual([false, true, true])
-    ;(find((item) => item.type === TrackSwitch).props.onChange as (mode: string) => void)('pitch'); await harness.flush()
+    await change('pitch')
     expect(shown()).toEqual([true, false, false])
-    lock = '음표를 불러오지 못했습니다.'; harness.rerender(); await harness.flush()
+    lock = '음표를 불러오지 못했습니다.'; harness!.rerender(); await harness!.flush()
     expect(shown()).toEqual([false, true, true])
     expect(find((item) => item.type === TrackSwitch).props).toMatchObject({ mode: 'lyrics', lock })
+  })
+  it.each([['normal', 'h-20', 84], ['short', 'h-12', 52]] as const)('음정일 때 음절 줄 자리는 남기고 피아노 롤이 그 위까지 덮는다 (%s)', async (compact, height, covered) => {
+    for (const fill of [false, true]) for (const detailHeight of [undefined, 300]) {
+      look = { selected: 0, compact, fill, detailHeight }; await mountTimeline()
+      const size = () => { const { className, style } = find((item) => 'data-detail-size' in item.props).props; return { className, style } }
+      const lyrics = size()
+      expect((find((item) => item.props['aria-label'] === '선택 블록 글자 경계').props.className as string).split(' ')).toContain(height)
+      expect(track()).toContain(' bottom-0 ')
+      await change('pitch')
+      expect(size()).toEqual(lyrics)
+      expect((find((item) => 'data-syllable-room' in item.props).props.className as string).split(' ')).toContain(height)
+      expect(track()).toContain(` -bottom-[${covered}px] `)
+      harness!.unmount()
+    }
+    look = { selected: null, compact, fill: false }; await mountTimeline(); await change('pitch')
+    expect(has((item) => 'data-syllable-room' in item.props)).toBe(false); expect(track()).toContain(' bottom-0 ')
+  })
+  it('마우스로 바꾸면 초점이 피아노 롤이나 상세 타임라인으로 가고, 키보드로 바꾸면 그대로 있다', async () => {
+    await mountTimeline()
+    const focus = vi.fn(); (find((item) => item.props['aria-label'] === '상세 타임라인').props.ref as { current: unknown }).current = { focus, getBoundingClientRect: () => ({ width: 800 }), addEventListener: () => {}, removeEventListener: () => {} }
+    await change('pitch'); expect(trackProps().editor.takeFocus()).toBeNull()
+    await change('lyrics'); expect(focus).not.toHaveBeenCalled()
+    await change('pitch', true); expect(trackProps().editor.takeFocus()).toBe('roll')
+    await change('lyrics', true); expect(focus).toHaveBeenCalledOnce()
+  })
+  it('전환은 포인터로 눌렀는지를 알리고, 키를 누르면 키보드로 본다', async () => {
+    const changed = vi.fn()
+    harness = new HookHarness(() => TrackSwitch({ mode: 'lyrics', lock: null, onChange: changed })); await harness.flush()
+    const wrapper = () => find((item) => 'onPointerDownCapture' in item.props)
+    const choose = () => (find((item) => item.type === SegmentedControl).props.onChange as (mode: string) => void)('pitch')
+    await fire(wrapper(), 'onPointerDownCapture', {}); choose()
+    await fire(wrapper(), 'onKeyDownCapture', {}); choose()
+    expect(changed.mock.calls).toEqual([['pitch', true], ['pitch', false]])
+  })
+  it('보는 구간 밖으로 옮긴 음을 따라 상세 타임라인이 움직인다', async () => {
+    await mountTimeline(); await change('pitch')
+    expect(trackProps().view).toEqual([0, 20])
+    trackProps().onReveal([5, 6]); await harness!.flush(); expect(trackProps().view).toEqual([0, 20])
+    trackProps().onReveal([19.5, 20.5]); await harness!.flush()
+    const [from, to] = trackProps().view
+    expect(from).toBeGreaterThan(0); expect(to).toBeGreaterThan(20.5); expect(to - from).toBeCloseTo(20)
+  })
+  it('타임라인 어디에 초점이 있어도 Delete는 고른 음을 지우고, Esc는 고른 것을 푼다', async () => {
+    await mountTimeline(); await change('pitch')
+    const section = () => find((item) => item.props['aria-label'] === '타임라인')
+    const event = (key: string) => ({ key, metaKey: false, ctrlKey: false, altKey: false, preventDefault: vi.fn(), stopPropagation: vi.fn() })
+    await fire(section(), 'onKeyDown', event('Delete')); expect(onChange).not.toHaveBeenCalled()
+    trackProps().editor.select([1]); await harness!.flush()
+    await fire(section(), 'onKeyDownCapture', event('Escape')); expect(trackProps().editor.picked.size).toBe(0)
+    trackProps().editor.select([1]); await harness!.flush()
+    const pressed = event('Delete'); await fire(section(), 'onKeyDown', pressed)
+    expect(pressed.preventDefault).toHaveBeenCalled(); expect(notes).toEqual([START[0], START[2]])
+    trackProps().editor.select([1]); await harness!.flush(); await change('lyrics')
+    await fire(section(), 'onKeyDown', event('Delete')); expect(notes).toHaveLength(2)
   })
   it('파형 전 자리표시에서도 전환은 잠겨 있다', () => {
     const tree = TimelinePlaceholder({ wave: 'idle', mutes: defaultMutes, fill: false, compact: 'normal' })
