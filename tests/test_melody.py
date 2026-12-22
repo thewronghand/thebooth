@@ -51,6 +51,7 @@ def _midis(f0: np.ndarray) -> list[int]:
     return [note.midi for note in melody.to_notes(_track(f0))]
 
 
+SCATTERED = (0.35, 0.35, 0.1, -0.15, -0.3) * 2
 C_MAJOR = [(60 + step, 30) for step in (0, 2, 4, 5, 7, 9, 11, 12)]
 
 
@@ -72,9 +73,28 @@ def test_slides_join_the_note_they_touch(semitones: int, frames: int) -> None:
     assert melody.to_notes(_track(np.concatenate((held, slide[::-1])))) == whole
 
 
-def test_octave_glitch_does_not_cut_the_end_of_a_note() -> None:
-    f0 = _sung((57, 60), (69, 3))
-    assert melody.to_notes(_track(f0)) == [melody.Note(0.0, 0.63, 57)]
+@pytest.mark.parametrize("after", [0, 40])
+@pytest.mark.parametrize(("glitch", "frames"), [(69, 3), (69, 7), (59, 7)])
+def test_glitch_too_short_for_a_note_joins_its_neighbor(
+    glitch: int, frames: int, after: int
+) -> None:
+    f0 = _sung((57, 60), (glitch, frames), (57, after))
+    whole = [melody.Note(0.0, (60 + frames + after) * pitch.HOP_SECONDS, 57)]
+    assert melody.to_notes(_track(f0)) == whole
+
+
+@pytest.mark.parametrize("depth", [0.4, 0.5, 0.6])
+def test_vibrato_on_every_note_does_not_shift_the_tuning(depth: float) -> None:
+    wobble = depth * np.sin(2 * np.pi * 5.5 * np.arange(60) * pitch.HOP_SECONDS)
+    f0 = np.concatenate([440 * 2 ** ((midi + wobble - 69) / 12) for midi, _ in C_MAJOR])
+    assert _midis(f0) == [midi for midi, _ in C_MAJOR]
+
+
+def test_scattered_pitches_do_not_decide_a_tuning() -> None:
+    f0 = _sung(
+        *((midi + offset, 30) for midi, offset in zip(range(50, 60), SCATTERED, strict=True))
+    )
+    assert _midis(f0) == list(range(50, 60))
 
 
 @pytest.mark.parametrize(("frames", "count"), [(12, 1), (13, 3)])

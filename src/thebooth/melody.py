@@ -12,17 +12,19 @@ from thebooth.pitch import F0Track
 MIN_NOTE_SECONDS = 0.08
 MERGE_GAP_SECONDS = 0.05
 # 음을 바꾸는 비용(반음 x 10ms 프레임). 1반음 옆으로 갔다 돌아오는 소리는 두 번 내므로
-# 120ms 넘게 이어져야 다른 음으로 본다(조성 밖 음은 150ms).
+# 120ms 넘게 이어져야 다른 음으로 본다(조성 밖 음은 약 150ms).
 CHANGE_COST = 6.0
 # 고른 음 가까이(반음)에 이만큼(10ms 프레임) 머물지 않으면 미끄러지며 지나간 자리다.
 # 조성 벌점이 0.6반음 떨어진 음까지 고를 수 있어 그보다 넓게 잡는다.
 HELD_SEMITONES = 0.65
-MIN_HELD_FRAMES = 6
+MIN_HELD_FRAMES = 8
 # 조성 밖 음에 더하는 벌점(반음). 두 반음 사이에 걸친 애매한 음을 조성 쪽으로 기울인다.
 OUT_OF_SCALE_COST = 0.2
 MIN_SCALE_FIT = 0.9
 MIN_TUNING_FOCUS = 0.4
 STEADY_SEMITONES = 0.05
+# 떨림 한 주기(약 180ms)를 평균 내 떨림의 중심을 본다.
+TUNING_WINDOW_FRAMES = 19
 MAJOR_SCALE = (0, 2, 4, 5, 7, 9, 11)
 ATTACK_SECONDS = 0.01
 RELEASE_SECONDS = 0.05
@@ -35,8 +37,16 @@ Floats = npt.NDArray[np.float64]
 
 def _tuning(phrases: list[Floats]) -> float:
     """곡 전체가 반음 격자에서 벗어난 정도(반음). 한쪽으로 모이지 않으면 0."""
+    window = np.full(TUNING_WINDOW_FRAMES, 1 / TUNING_WINDOW_FRAMES)
+    centers = [
+        np.convolve(phrase, window, "valid")
+        for phrase in phrases
+        if len(phrase) >= TUNING_WINDOW_FRAMES
+    ]
+    if not centers:
+        return 0.0
     steady = np.concatenate(
-        [phrase[1:][np.abs(np.diff(phrase)) < STEADY_SEMITONES] for phrase in phrases]
+        [center[1:][np.abs(np.diff(center)) < STEADY_SEMITONES] for center in centers]
     )
     if steady.size == 0:
         return 0.0
