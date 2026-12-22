@@ -1,23 +1,25 @@
 import { layoutStorage } from '@/features/editor/panelLayout'
 
 export const THEME_KEY = 'thebooth.theme.v1'
-export type Theme = 'default' | 'terminal'
+const THEMES = ['default', 'terminal-light', 'terminal-dark'] as const
+export type Theme = typeof THEMES[number]
 
 type StorageLike = ReturnType<typeof layoutStorage>
 type ThemeRoot = Pick<HTMLElement, 'dataset' | 'classList'>
 
 export function readTheme(storage: StorageLike = layoutStorage()): Theme {
-  try { return storage?.getItem(THEME_KEY) === 'terminal' ? 'terminal' : 'default' } catch { return 'default' }
+  try { const saved = storage?.getItem(THEME_KEY); return THEMES.find((theme) => theme === saved) ?? 'default' } catch { return 'default' }
 }
 
 export function currentTheme(root: ThemeRoot = document.documentElement): Theme {
-  return root.dataset.theme === 'terminal' ? 'terminal' : 'default'
+  if (root.dataset.theme !== 'terminal') return 'default'
+  return root.classList.contains('dark') ? 'terminal-dark' : 'terminal-light'
 }
 
 export function applyTheme(theme: Theme, root: ThemeRoot = document.documentElement): void {
-  if (theme === 'terminal') root.dataset.theme = theme
-  else delete root.dataset.theme
-  root.classList.toggle('dark', theme === 'terminal')
+  if (theme === 'default') delete root.dataset.theme
+  else root.dataset.theme = 'terminal'
+  root.classList.toggle('dark', theme === 'terminal-dark')
 }
 
 export function chooseTheme(theme: Theme, storage: StorageLike = layoutStorage(), root: ThemeRoot = document.documentElement): void {

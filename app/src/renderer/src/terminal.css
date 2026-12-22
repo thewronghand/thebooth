@@ -17,12 +17,7 @@
 }
 
 :root[data-theme='terminal'] {
-  color-scheme: dark;
   font-family: var(--font-body);
-  scrollbar-color: #6b5023 #0c0a07;
-
-  --color-surface: #0c0a07;
-  --color-waveform: #8f7444;
 
   --text-2xl: 24px;
   --text-2xl--line-height: 32px;
@@ -36,6 +31,14 @@
   --radius-xl: 0;
   --radius-2xl: 0;
   --radius-3xl: 0;
+}
+
+:root[data-theme='terminal'].dark {
+  color-scheme: dark;
+  scrollbar-color: #6b5023 #0c0a07;
+
+  --color-surface: #0c0a07;
+  --color-waveform: #8f7444;
 
   --color-slate-50: #16120a;
   --color-slate-100: #1e180d;
@@ -82,6 +85,58 @@
   --color-green-500: #8fce4a;
 }
 
+:root[data-theme='terminal']:not(.dark) {
+  color-scheme: light;
+  scrollbar-color: #a8a59f #fdfdfc;
+
+  --color-surface: #fdfdfc;
+  --color-waveform: #b08a45;
+
+  --color-slate-50: #f7f6f3;
+  --color-slate-100: #f2f0eb;
+  --color-slate-200: #a8a59f;
+  --color-slate-300: #8a8680;
+  --color-slate-400: #74716e;
+  --color-slate-500: #6b6862;
+  --color-slate-600: #55524c;
+  --color-slate-700: #41403f;
+  --color-slate-800: #292827;
+  --color-slate-900: #1c1b19;
+
+  --color-brand-50: #fdf4e7;
+  --color-brand-100: #ffe9cb;
+  --color-brand-200: #ffd58a;
+  --color-brand-300: #ffc64d;
+  --color-brand-400: #d99500;
+  --color-brand-500: #b37400;
+  --color-brand-600: #8f5200;
+  --color-brand-700: #724500;
+  --color-brand-800: #5c3700;
+  --color-brand-900: #402200;
+  --color-brand-950: #2a1700;
+
+  --color-rose-50: #fdf3f1;
+  --color-rose-200: #f2b1a9;
+  --color-rose-300: #e7847a;
+  --color-rose-600: #c92a2a;
+  --color-rose-700: #b70f19;
+  --color-rose-800: #a10010;
+  --color-rose-900: #800010;
+
+  --color-amber-50: #f9f5ef;
+  --color-amber-100: #f5e6cf;
+  --color-amber-200: #dcbe99;
+  --color-amber-300: #dcbe99;
+  --color-amber-400: #d99500;
+  --color-amber-500: #b37400;
+  --color-amber-600: #9a6100;
+  --color-amber-700: #8a5600;
+  --color-amber-900: #5c3700;
+
+  --color-emerald-600: #17792f;
+  --color-green-500: #2b8a3e;
+}
+
 :root[data-theme='terminal'] .stage {
   --color-white: #ffd58a;
 
@@ -113,7 +168,7 @@
   --tw-ring-color: var(--color-fg-on-primary);
 }
 
-:root[data-theme='terminal'] .mix-blend-multiply {
+:root[data-theme='terminal'].dark .mix-blend-multiply {
   mix-blend-mode: screen;
 }
 
