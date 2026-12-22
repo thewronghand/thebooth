@@ -49,10 +49,12 @@ class PeakCache:
                 self._values.popitem(last=False)
 
 
-def _fingerprint(song: library.Song, folder: Path, method: MrMethod | None, guide: bool) -> str:
+def _fingerprint(
+    lib: library.Library, song: library.Song, folder: Path, method: MrMethod | None, guide: bool
+) -> str:
     paths = [folder / "stems" / "vocals.npy", folder / "stems" / "accompaniment.npy"]
-    if guide:
-        paths.append(folder / "notes.json")
+    if guide and song.results.notes is not None:
+        paths.append(lib.notes_file(song.id, song.results.notes)[0])
     if library.require_source(song).video and method == "subtract":
         paths.append(folder / "source-audio.wav")
     stats = [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in paths]
@@ -81,10 +83,7 @@ def _data(
     if guide:
         if state["notes"] != "ready" or song.results.notes is None:
             raise ValueError("가이드에 필요한 음표 결과가 없습니다. 먼저 만들기를 하세요.")
-        key = song.results.notes
-        notes = cache.load_melody_file(
-            folder / "notes.json", f"{key['extractor_key']}-v{key['version']}"
-        )
+        notes = lib.notes_file(song.id, song.results.notes)[1]
         if not notes:
             raise ValueError("가이드에 사용할 음표가 없습니다.")
     return stems, notes
@@ -215,7 +214,7 @@ def _verify(
 ) -> None:
     try:
         current = _checked(lib, song, guide)
-        if _fingerprint(current, lib.folder(song.id), method, guide) == fingerprint:
+        if _fingerprint(lib, current, lib.folder(song.id), method, guide) == fingerprint:
             return
     except (library.SongNotFound, library.UnreadableSong):
         raise
@@ -301,7 +300,7 @@ def track(
     with lib.lock:
         song = _checked(lib, song, need_guide)
         folder = lib.folder(song.id)
-        fingerprint = _fingerprint(song, folder, key_method, need_guide)
+        fingerprint = _fingerprint(lib, song, folder, key_method, need_guide)
         path = folder / ".playback" / _track_name(kind, semitones, fingerprint)
         found = _cached(path)
         if found:
@@ -345,8 +344,8 @@ def cached_keys(lib: library.Library, song: library.Song, method: MrMethod) -> l
         except ValueError:
             return []
         folder = lib.folder(song.id)
-        mr_print = _fingerprint(song, folder, method, False)
-        vocal_print = _fingerprint(song, folder, None, False)
+        mr_print = _fingerprint(lib, song, folder, method, False)
+        vocal_print = _fingerprint(lib, song, folder, None, False)
         found: dict[TrackKind, set[int]] = {"mr": set(), "vocals": set()}
         kinds: tuple[tuple[TrackKind, str], ...] = (("mr", mr_print), ("vocals", vocal_print))
         for kind, fingerprint in kinds:
@@ -374,7 +373,9 @@ def load_cached(
         except ValueError:
             return None
         folder = lib.folder(current.id)
-        fingerprint = _fingerprint(current, folder, None if kind == "vocals" else method, False)
+        fingerprint = _fingerprint(
+            lib, current, folder, None if kind == "vocals" else method, False
+        )
         found = _cached(folder / ".playback" / _track_name(kind, semitones, fingerprint))
         if found is None:
             return None
@@ -406,7 +407,7 @@ def reduction(
     with lib.lock:
         song = _checked(lib, song, guide)
         folder = lib.folder(song.id)
-        fingerprint = _fingerprint(song, folder, method, guide)
+        fingerprint = _fingerprint(lib, song, folder, method, guide)
         signature = json.dumps(
             [song.id, fingerprint, method, guide, db if guide else None, semitones]
         )
@@ -454,7 +455,7 @@ def key_preview(
     with lib.lock:
         song = _checked(lib, song, guide)
         folder = lib.folder(song.id)
-        fingerprint = _fingerprint(song, folder, method, guide)
+        fingerprint = _fingerprint(lib, song, folder, method, guide)
         headers = cache.stem_headers(folder / "stems")
         if headers is None:
             raise ValueError("보컬 분리 결과를 읽을 수 없습니다.")
