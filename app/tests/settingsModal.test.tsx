@@ -1,4 +1,4 @@
-import { Modal, Select } from '@thewrong/ui'
+import { Modal, SegmentedControl, Select } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Api, JobSnapshot, Model } from '@/lib/api'
@@ -27,6 +27,8 @@ import { ModelSettings } from '@/features/prepare/ModelSettings'
 import { ModelDetailList } from '@/features/prepare/ModelDetails'
 import { RUNTIME_PROJECT_OPEN, SettingsModal } from '@/features/prepare/SettingsModal'
 import { FolderPreferences } from '@/features/start/FolderSettings'
+import { ThemeSetting } from '@/features/theme/ThemeSetting'
+import { THEME_KEY } from '@/features/theme/theme'
 import { IconAction } from '@/features/songs/IconAction'
 import { Spinner } from '@/components/Spinner'
 
@@ -409,6 +411,7 @@ describe('모델 목록과 환경 설정 모달', () => {
     const modal = findElement(harness.tree, (item) => item.type === Modal && item.props.title === '환경 설정')!
     expect(modal.props.isOpen).toBe(true)
     expect(findElement(modal, (item) => item.type === RuntimeSetting)?.props.blockedReason).toBe(RUNTIME_PROJECT_OPEN)
+    expect(findElement(modal, (item) => item.type === ThemeSetting)).toBeDefined()
     expect(findElement(modal, (item) => item.type === FolderPreferences)).toBeDefined()
     expect(findElement(modal, (item) => item.type === ModelSettings)).toBeDefined()
     ;(modal.props.onClose as () => void)()
@@ -418,6 +421,20 @@ describe('모델 목록과 환경 설정 모달', () => {
     expect(findElement(harness.tree, (item) => item.type === RuntimeSetting)?.props.blockedReason).toBeNull()
     expect(findElement(harness.tree, (item) => item.type === FolderPreferences)).toBeUndefined()
     expect(text(harness.tree)).toContain('처리 엔진이 준비되면')
+  })
+
+  it('테마에서 TUI를 고르면 화면에 바로 적용하고 저장한다', async () => {
+    const dataset: Record<string, string> = {}
+    const setItem = vi.fn()
+    vi.stubGlobal('document', { documentElement: { dataset, classList: { toggle: vi.fn() } } })
+    vi.stubGlobal('window', { thebooth: bridge, localStorage: { setItem } })
+    harness = new HookHarness(() => ThemeSetting()); await settle()
+    const choice = () => findElement(harness!.tree, (item) => item.type === SegmentedControl)!
+    expect(choice().props.value).toBe('default')
+    ;(choice().props.onValueChange as (value: string) => void)('terminal'); await settle()
+    expect(choice().props.value).toBe('terminal')
+    expect(dataset.theme).toBe('terminal')
+    expect(setItem).toHaveBeenCalledWith(THEME_KEY, 'terminal')
   })
 
   it('모델 받기 작업 id는 모델 목록 컨텍스트의 표를 쓴다(모달을 닫아도·만들기 창에서 시작해도 이어 보인다)', async () => {

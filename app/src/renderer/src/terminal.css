@@ -24,6 +24,11 @@
   --color-surface: #0c0a07;
   --color-waveform: #8f7444;
 
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+
   --radius-xs: 0;
   --radius-sm: 0;
   --radius-md: 0;
@@ -100,6 +105,11 @@
 :root[data-theme='terminal'] .icon-only::before,
 :root[data-theme='terminal'] .icon-only::after {
   content: none;
+}
+
+:root[data-theme='terminal'] .icon-only[aria-pressed='true']:not(:disabled) {
+  background-color: var(--color-primary);
+  color: var(--color-fg-on-primary);
 }
 
 :root[data-theme='terminal'] .mix-blend-multiply {
