@@ -11,7 +11,7 @@ import type { useScoring } from './useScoring'
 
 type Step = { name: 'choose'; message?: string; failure?: string } | { name: 'opening' } | { name: 'recording' } | { name: 'replaying' } | { name: 'guide' } | { name: 'measuring' }
 
-const TRY_LABELS = { choose: '마이크 테스트', opening: '여는 중', recording: '멈추고 듣기', replaying: '그만 듣기' }
+const TRY_LABELS = { choose: '마이크 테스트', opening: '취소', recording: '멈추고 듣기', replaying: '그만 듣기' }
 const TRY_STATUS = { choose: '', opening: '마이크를 여는 중', recording: '녹음하는 중', replaying: '녹음한 소리를 들려주는 중' }
 const GUIDE = '이어폰을 귀에서 빼 마이크에 바짝 대고 시작을 눌러 주세요. 4초 동안 짧은 시험음이 다섯 번 납니다. 소리가 커질 수 있으니 끝날 때까지 귀에 꽂지 마세요. 잰 시간차는 이 마이크에 기억합니다.'
 
