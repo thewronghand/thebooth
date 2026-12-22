@@ -110,6 +110,7 @@
 :root[data-theme='terminal'] .icon-only[aria-pressed='true']:not(:disabled) {
   background-color: var(--color-primary);
   color: var(--color-fg-on-primary);
+  --tw-ring-color: var(--color-fg-on-primary);
 }
 
 :root[data-theme='terminal'] .mix-blend-multiply {
