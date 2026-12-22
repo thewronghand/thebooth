@@ -2216,22 +2216,23 @@ class Library:
                 source=song.id,
             )
 
-        failure: AlignmentFailed | None = None
-        aligned: Alignment = []
+        aligned: Alignment | None = None
         try:
             aligned, report = attempt(vocals)
         except AlignmentFailed as exc:
-            failure, report = exc, exc.report
+            # 예외를 보관하면 traceback이 정렬 모델을 붙잡으므로 결과만 남긴다.
+            report = exc.report
         if song.make_settings.model_id == KARAOKE_MODEL and pipeline.badly_aligned(report):
             reporter.check_cancelled()
             try:
-                if separator_factory is None:
-                    models.require_installed(ALIGN_VOCALS_MODEL, self.models_root)
                 reporter.message("가사가 크게 어긋나 다른 모델의 보컬로 다시 정렬 중...")
-                stems, _ = pipeline.separate_audio(
-                    mix, ALIGN_VOCALS_MODEL, self.models_root, reporter, separator_factory
+                again, new_report = attempt(
+                    self._other_vocals(song, mix, reporter, separator_factory)
                 )
-                again, new_report = attempt(np.asarray(stems.vocals, dtype=np.float32))
+            except models.ModelNotInstalledError:
+                reporter.message(
+                    f"{ALIGN_VOCALS_MODEL} 모델을 받으면 다른 보컬로 다시 정렬할 수 있습니다."
+                )
             except JobCancelled:
                 raise
             except Exception as exc:
@@ -2239,9 +2240,27 @@ class Library:
             else:
                 if pipeline.alignment_grade(new_report) > pipeline.alignment_grade(report):
                     return again, new_report
-        if failure is not None:
-            raise failure
+        if aligned is None:
+            raise AlignmentFailed(report)
         return aligned, report
+
+    def _other_vocals(
+        self,
+        song: Song,
+        mix: Audio,
+        reporter: Progress,
+        separator_factory: Callable[[], tuple[pipeline.Separator, str]] | None,
+    ) -> Audio:
+        key = pipeline._cache_key(ALIGN_VOCALS_MODEL, video_source=require_source(song).video)
+        saved = cache.load(self.cache_root, self._separation_input_sha(song), key)
+        if saved is not None and saved.vocals.shape == mix.shape:
+            return saved.vocals
+        if separator_factory is None:
+            models.require_installed(ALIGN_VOCALS_MODEL, self.models_root)
+        stems, _ = pipeline.separate_audio(
+            mix, ALIGN_VOCALS_MODEL, self.models_root, reporter, separator_factory
+        )
+        return np.asarray(stems.vocals, dtype=np.float32)
 
     def make(
         self,

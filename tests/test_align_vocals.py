@@ -1,6 +1,8 @@
 """카라오케 모델 곡의 정렬이 크게 어긋났을 때 다른 보컬로 다시 정렬하는지 검증한다."""
 
+import gc
 import json
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +12,7 @@ import pytest
 from tests.test_guide_pipeline import FakePitch
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import make_library
-from thebooth import align, audio, library, pipeline
+from thebooth import align, alignment_report, audio, library, pipeline
 from thebooth.progress import JobCancelled
 from thebooth.stems import Stems
 
@@ -132,6 +134,49 @@ def test_cancel_during_retry_stops_the_job(tmp_path: Path) -> None:
     with pytest.raises(JobCancelled):
         run.make()
     assert not (run.lib.folder(run.song_id) / "alignment.json").exists()
+
+
+def test_failed_first_alignment_is_replaced_and_its_aligner_released(tmp_path: Path) -> None:
+    run = Run(tmp_path, library.KARAOKE_MODEL, [])
+    results = [rows(LINES, 0), rows(LINES, 4)]
+    used: list[weakref.ref[Any]] = []
+
+    def aligner() -> tuple[align.Aligner, str]:
+        class Model:
+            pass
+
+        model = Model()
+        used.append(weakref.ref(model))
+
+        def align_once(_m: align.Mono16, _t: list[str], _l: str) -> align.Alignment:
+            assert model is not None
+            return results[len(used) - 1]
+
+        return align_once, "fake"
+
+    def separator() -> tuple[pipeline.Separator, str]:
+        gc.collect()
+        assert all(ref() is None for ref in used)
+        return run.separator.factory()
+
+    run.aligner = aligner  # type: ignore[method-assign]
+    assert run.make(separator)["report"]["result"] == "success"
+    assert len(used) == 2
+
+
+def test_both_alignments_failing_reports_the_first_failure(tmp_path: Path) -> None:
+    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 0), rows(LINES, 0)])
+    with pytest.raises(alignment_report.AlignmentFailed) as caught:
+        run.make()
+    assert len(run.sounds) == 2
+    log = run.lib.detail(run.lib.read(run.song_id))["last_alignment_log"]
+    assert log is not None and log == caught.value.report.log_path
+
+
+def test_cancel_after_failed_first_alignment(tmp_path: Path) -> None:
+    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 0), JobCancelled()])
+    with pytest.raises(JobCancelled):
+        run.make()
 
 
 def test_missing_model_keeps_first_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

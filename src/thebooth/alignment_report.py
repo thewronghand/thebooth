@@ -36,6 +36,7 @@ MIN_TRIM = 0.3
 MIN_ATTACH_WORDS = 3
 HEAD_GAP = 0.4
 HEAD_CHARS = 2
+HEAD_PROBABILITY = 0.9
 TAIL_GAP = 1.0
 TAIL_PROBABILITY = 0.5
 GAP_VOICED = 0.45
@@ -200,6 +201,7 @@ def attach_edges(
             if (
                 second.start - head.end >= HEAD_GAP
                 and len(head.text.strip()) <= HEAD_CHARS
+                and head.probability < HEAD_PROBABILITY
                 and _voiced_share(envelope, level, head.end, second.start) < GAP_VOICED
             ):
                 length = min(max(head.end - head.start, HEAD_LENGTH[0]), HEAD_LENGTH[1])
@@ -220,10 +222,13 @@ def attach_edges(
 def tidy(
     alignment: Alignment, mono16: npt.NDArray[np.float32]
 ) -> tuple[Alignment, list[dict[str, Any]]]:
-    """정렬 결과의 떨어진 음절을 붙이고 늘어진 끝을 자른다."""
-    attached, moved = attach_edges(alignment, mono16)
-    trimmed, trims = trim_tails(attached, mono16)
-    return trimmed, moved + trims
+    """늘어진 끝을 자르고 떨어진 음절을 붙인다. 다시 적용해도 결과가 같다.
+
+    늘어진 단어가 쉼을 덮고 있으면 틈이 보이지 않으므로 자르기가 먼저다.
+    """
+    trimmed, trims = trim_tails(alignment, mono16)
+    attached, moved = attach_edges(trimmed, mono16)
+    return attached, trims + moved
 
 
 def review_blocks(

@@ -104,10 +104,26 @@ def test_edge_syllables_across_a_rest_are_attached_to_the_line() -> None:
     assert alignment_report.tidy(tidied, mono) == (tidied, [])
 
 
+def test_stretched_words_over_the_rest_are_cut_before_attaching() -> None:
+    mono = signal((1, 1.0), (2, 0.0), (3, 1.0), (10, 0.0), (1, 1.0))
+    first, second = word("가", 3.0, 3.3), word("나", 3.3, 4.0)
+    for end, start in ((15.9, 15.9), (12.0, 16.0)):
+        row = [first, second, word("다", 4.0, end), align.Word("라", start, 16.2, 0.1)]
+        tidied, _ = alignment_report.tidy([row], mono)
+        assert 6.0 <= tidied[0][3].start < 6.2 and tidied[0][3].end < 6.6
+        assert alignment_report.tidy(tidied, mono) == (tidied, [])
+    row = [word("가", 0.5, 3.3), second, word("다", 4.0, 5.0)]
+    tidied, _ = alignment_report.tidy([row], mono)
+    assert abs(tidied[0][0].start - 2.8) < 0.01 and tidied[0][0].end == 3.3
+    assert alignment_report.tidy(tidied, mono) == (tidied, [])
+
+
 def test_sung_or_confident_edges_are_not_moved() -> None:
     rest = signal((1, 1.0), (2, 0.0), (1, 1.0), (2, 0.0), (1, 1.0))
     sure = [word("가", 3.0, 3.4), word("나", 3.4, 4.0), word("다", 6.0, 6.8)]
     assert alignment_report.attach_edges([sure], rest) == ([sure], [])
+    sure_head = [align.Word("나는", 0.2, 1.0, 0.99), word("오", 3.0, 3.5), word("늘", 3.5, 4.0)]
+    assert alignment_report.attach_edges([sure_head], rest) == ([sure_head], [])
     # 틈에서도 노래가 이어지면 떨어진 음절이 아니다.
     sung = signal((7, 1.0))
     row = [word("가", 0.5, 1.0), word("나", 3.0, 4.0), align.Word("다", 6.0, 6.5, 0.0)]
