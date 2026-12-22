@@ -3,6 +3,7 @@ import { findRoundTrip, LONGEST_DELAY_SECONDS, TEST_TONE_SECONDS, testTone } fro
 import { timeout } from '@/lib/scheduler'
 import { InputDelay } from './inputDelay'
 import { MIC_PROCESSOR, RECORDED_CHANNELS, type MicCommand, type MicMessage, type RecordedSound } from './messages'
+import { MicTake, replayGain } from './micTake'
 import micWorkletUrl from './micWorklet?worker&url'
 
 export const DEFAULT_MIC = 'default'
@@ -84,6 +85,7 @@ export function stopTracks(stream: MediaStream): void {
 
 export class MicInput {
   private samples: Extract<MicMessage, { kind: 'samples' }>[] = []
+  private take: MicTake | null = null
   private readonly closing = new AbortController()
 
   static async open(context: AudioContext, played: AudioNode, device: string, handlers: MicHandlers, signal: AbortSignal, mics: MicCatalog): Promise<MicInput> {
@@ -121,6 +123,7 @@ export class MicInput {
       if (this.stopped) return
       if (data.kind === 'pitch') handlers.onFrame(data.frame)
       else if (data.kind === 'sound') { if (measuresInput) this.received(data.sound, handlers.onDelay); handlers.onSound(data.sound) }
+      else if (this.take) this.take.push(data.samples)
       else this.samples.push(data)
     }
     track.addEventListener('ended', () => { if (this.stopped) return; this.stop(); handlers.onLost() })
@@ -183,6 +186,38 @@ export class MicInput {
       for (const source of sources) source.stop()
       level.disconnect()
     }
+  }
+
+  async record(finish: AbortSignal, onLevel: (level: number) => void): Promise<Float32Array<ArrayBuffer>> {
+    if (this.stopped) throw new DOMException('', LOST_ERROR)
+    const take = new MicTake(this.context.sampleRate, onLevel)
+    const ended = AbortSignal.any([finish, this.closing.signal])
+    this.take = take
+    this.command('record')
+    try {
+      if (!ended.aborted) await new Promise<void>((resolve) => { ended.addEventListener('abort', () => resolve(), { once: true }) })
+      if (this.stopped) throw new DOMException('', LOST_ERROR)
+      return take.samples()
+    } finally {
+      this.take = null
+      if (!this.stopped) this.command('listen')
+    }
+  }
+  async replay(samples: Float32Array<ArrayBuffer>, signal: AbortSignal): Promise<void> {
+    if (samples.length === 0 || signal.aborted) return
+    const { context } = this
+    const buffer = new AudioBuffer({ length: samples.length, numberOfChannels: 1, sampleRate: context.sampleRate })
+    buffer.copyToChannel(samples, 0)
+    const source = new AudioBufferSourceNode(context, { buffer })
+    const level = new GainNode(context, { gain: replayGain(samples) })
+    source.connect(level).connect(context.destination)
+    await new Promise<void>((resolve) => {
+      source.addEventListener('ended', () => resolve(), { once: true })
+      signal.addEventListener('abort', () => resolve(), { once: true })
+      source.start()
+    })
+    source.stop()
+    level.disconnect()
   }
 
   private watch(track: MediaStreamTrack): void {

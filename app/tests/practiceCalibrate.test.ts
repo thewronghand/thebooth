@@ -14,7 +14,7 @@ class FakeTrack extends EventTarget {
 const commands: unknown[] = []
 interface FakePort { postMessage: (command: unknown) => void; onmessage?: (event: { data: unknown }) => void }
 const ports: FakePort[] = []
-class FakeNode { gain = {}; port: FakePort = { postMessage: (command) => { commands.push(command) } }; constructor() { ports.push(this.port) } connect = (next: unknown) => next; disconnect = () => {}; start = () => {}; stop = () => {} }
+class FakeNode { gain = {}; port: FakePort = { postMessage: (command) => { commands.push(command) } }; constructor() { ports.push(this.port) } connect = (next: unknown) => next; disconnect = () => {}; start = () => { this.ended?.() }; stop = () => {}; ended?: () => void; addEventListener = (_type: string, listener: () => void) => { this.ended = listener } }
 let pending: (() => FakeTrack)[]
 let harness: HookHarness
 let scoring: ReturnType<typeof useScoring>
@@ -26,6 +26,7 @@ async function settle() { for (let turn = 0; turn < 5; turn += 1) { await new Pr
 beforeEach(async () => {
   pending = []
   commands.length = 0
+  ports.length = 0
   vi.stubGlobal('navigator', { mediaDevices: {
     enumerateDevices: async () => [],
     getUserMedia: () => new Promise((resolve) => { pending.push(() => { const track = new FakeTrack(); resolve({ getTracks: () => [track], getAudioTracks: () => [track] }); return track }) })
@@ -91,4 +92,41 @@ it('시간차를 맞추면 그때 뺀 장치 지연으로 다시 고정해, 잰 
   expect(await scoring.calibrate(new AbortController().signal)).toEqual({ seconds: 0.25 }); measure.mockRestore()
   expect(await delays(0.11)).toBeCloseTo(0.25, 9)
   context.outputLatency = 0
+})
+
+function trial() {
+  const finish = new AbortController()
+  const cancel = new AbortController()
+  const onLevel = vi.fn()
+  const onReplay = vi.fn()
+  return { finish, cancel, onLevel, onReplay, options: { finish: finish.signal, cancel: cancel.signal, onLevel, onReplay } }
+}
+
+it('켜 둔 마이크로 시험하면 새로 열지 않고, 끝난 뒤 켜진 채로 채점을 이어 간다', async () => {
+  scoring.toggle(); await settle()
+  const track = pending[0](); await settle()
+  const { finish, onLevel, onReplay, options } = trial()
+  const result = scoring.tryMic(options); await settle()
+  expect(pause).toHaveBeenCalled(); expect(commands.at(-1)).toBe('record')
+  ports.find((port) => port.onmessage)!.onmessage!({ data: { kind: 'samples', at: 0, samples: new Float32Array(4410).fill(0.1) } })
+  expect(onLevel).toHaveBeenLastCalledWith(expect.closeTo(2 / 3, 5))
+  finish.abort(); await settle()
+  expect(onReplay).toHaveBeenCalledOnce(); expect(await result).toBeNull()
+  expect(commands.at(-1)).toBe('listen'); expect(pending).toHaveLength(1); expect(track.readyState).toBe('live'); expect(scoring.state).toBe('on')
+})
+
+it('마이크가 열리기 전에 시험을 그만두면 늦게 열린 마이크를 닫는다', async () => {
+  const { cancel, onReplay, options } = trial()
+  const result = scoring.tryMic(options); await settle()
+  cancel.abort()
+  const track = pending[0]()
+  expect(await result).toBeNull(); expect(track.readyState).toBe('ended'); expect(onReplay).not.toHaveBeenCalled()
+})
+
+it('시험하는 중에 연결이 끊기면 들려주지 않고 끊겼다고 알린다', async () => {
+  const { onReplay, options } = trial()
+  const result = scoring.tryMic(options); await settle()
+  const track = pending[0](); await settle()
+  track.dispatchEvent(new Event('ended'))
+  expect(await result).toBe(MIC_LOST); expect(onReplay).not.toHaveBeenCalled()
 })

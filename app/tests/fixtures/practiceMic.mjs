@@ -1,7 +1,7 @@
 import { app, BrowserWindow, session } from 'electron'
 import { join } from 'node:path'
 
-app.setPath('userData', join(process.env.UI_TEST_TMP, 'electron'))
+app.setPath('userData', join(process.env.UI_TEST_TMP, process.argv[3]))
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 void app.whenReady().then(async () => {
   if (process.platform === 'darwin') app.dock.hide()
@@ -11,6 +11,6 @@ void app.whenReady().then(async () => {
   window.webContents.setAudioMuted(true)
   window.webContents.on('console-message', (event) => console.error(event.message))
   await window.loadURL(process.argv[2])
-  const measured = await window.webContents.executeJavaScript('window.measureMic()')
+  const measured = await window.webContents.executeJavaScript(`window.${process.argv[3]}()`)
   process.stdout.write(`${JSON.stringify(measured)}\n`, () => app.exit(0))
 }).catch((error) => { console.error(error); app.exit(1) })

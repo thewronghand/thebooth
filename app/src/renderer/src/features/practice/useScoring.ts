@@ -10,6 +10,7 @@ import { SOUND_SECONDS, type RecordedSound } from './mic/messages'
 import type { PitchFrame } from './scoring/pitch'
 import { ScoreSession } from './scoring/scoreSession'
 
+export interface MicTrial { finish: AbortSignal; cancel: AbortSignal; onLevel: (level: number) => void; onReplay: () => void }
 export type MicState = 'off' | 'opening' | 'on' | 'lost'
 
 export const NO_NOTES = '점수를 매길 음표가 없습니다.'
@@ -121,9 +122,8 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     setError(null)
     if (state === 'on' || state === 'opening') void turnOn(device)
   }
-  async function calibrate(signal: AbortSignal): Promise<{ seconds: number } | { failure: string } | null> {
-    const current = engine.current
-    if (!current) return null
+  async function withMic<T>(signal: AbortSignal, run: (mic: MicInput) => Promise<T>): Promise<T | { failure: string } | null> {
+    if (!engine.current) return null
     if (opening.current) turnOff()
     let borrowed: MicInput | null = null
     pause()
@@ -131,10 +131,7 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
       if (!input.current) borrowed = await open(memory.device, () => {}, signal)
       const mic = borrowed ?? input.current
       if (!mic || signal.aborted) return null
-      const seconds = await mic.measureRoundTrip(signal)
-      if (seconds === null) return { failure: TONE_NOT_HEARD }
-      remember({ ...memory, latency: { ...memory.latency, [mics.latencyKey(mic.deviceId)]: seconds - steady.renew(current.context.outputLatency) } })
-      return { seconds }
+      return await run(mic)
     } catch (reason) {
       return signal.aborted ? null : { failure: micFailure(reason, mics) }
     } finally {
@@ -142,6 +139,25 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
       if (borrowed && input.current === borrowed) input.current = null
     }
   }
+  function calibrate(signal: AbortSignal): Promise<{ seconds: number } | { failure: string } | null> {
+    return withMic(signal, async (mic) => {
+      const seconds = await mic.measureRoundTrip(signal)
+      if (seconds === null) return { failure: TONE_NOT_HEARD }
+      const outputLatency = engine.current?.context.outputLatency ?? 0
+      remember({ ...memory, latency: { ...memory.latency, [mics.latencyKey(mic.deviceId)]: seconds - steady.renew(outputLatency) } })
+      return { seconds }
+    })
+  }
+  async function tryMic({ finish, cancel, onLevel, onReplay }: MicTrial): Promise<string | null> {
+    const result = await withMic(cancel, async (mic) => {
+      const samples = await mic.record(AbortSignal.any([finish, cancel]), onLevel)
+      if (cancel.aborted) return null
+      onReplay()
+      await mic.replay(samples, cancel)
+      return null
+    })
+    return result?.failure ?? null
+  }
 
-  return { state, error, score, session, device: memory.device, turnOn: () => turnOn(memory.device), turnOff, lastSound, toggle: () => { if (state === 'on' || state === 'opening') turnOff(); else void turnOn(memory.device) }, reset, choose, calibrate, listMics: mics.list }
+  return { state, error, score, session, device: memory.device, turnOn: () => turnOn(memory.device), turnOff, lastSound, toggle: () => { if (state === 'on' || state === 'opening') turnOff(); else void turnOn(memory.device) }, reset, choose, calibrate, tryMic, listMics: mics.list }
 }

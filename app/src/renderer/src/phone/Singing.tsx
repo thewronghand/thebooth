@@ -164,7 +164,7 @@ export function Singing({ file, view, micOn, onBack }: Props) {
         <IconAction label="원곡 목소리" icon="vocals" inverse touch pressed={options.vocals} disabled={!ready} onClick={practice.toggleVocals} />
         <IconAction label="가이드" icon="guide" inverse touch pressed={options.guide} disabled={!ready || !singable} reason={singable ? null : NO_GUIDE} onClick={practice.toggleGuide} />
         <IconAction label="마이크" icon="mic" inverse touch pressed={listening} disabled={!ready || !singable || finishing} reason={singable ? null : NO_NOTES} onClick={scoring.toggle} />
-        <IconAction label="마이크 설정" icon="settings" inverse touch disabled={!ready || !singable || finishing} reason={singable ? null : NO_NOTES} onClick={() => { practice.pause(); setMicSettings(true) }} />
+        <IconAction label="마이크 설정" icon="settings" inverse touch disabled={!ready || finishing} onClick={() => { practice.pause(); setMicSettings(true) }} />
       </div>
     </div>
     <div className="relative flex min-w-0 items-center justify-center [container-type:size]">
