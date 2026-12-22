@@ -112,7 +112,6 @@ DERIVED_FROM_SOURCE = (
 _SOURCE_TEMP_PREFIX = ".source-"
 # 손으로 고친 음표. 자동 결과(notes.json)와 따로 두어 다시 만들어도 남는다.
 NOTE_EDITS = "note_edits.json"
-_NOTE_EDITS_KEY = "edits-v1"
 MIN_EDITED_NOTE_SECONDS = 0.05
 SOURCE_EXTENSIONS = frozenset(
     {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".webm", ".mp4", ".m4v", ".mov", ".mkv"}
@@ -433,6 +432,11 @@ class VocalNotes:
     @property
     def edited(self) -> bool:
         return self.notes != self.auto
+
+
+def _note_edits_key(song: Song) -> str:
+    """음원을 바꾸다 옛 파일이 남아도 새 음원에 쓰이지 않게 원곡에 묶는다."""
+    return f"edits-v1-{require_source(song).sha256}"
 
 
 def _check_edited_notes(notes: list[Note], limit: float) -> None:
@@ -1527,20 +1531,25 @@ class Library:
 
     def _saved_notes(self, song: Song) -> list[Note] | None:
         """지금 설정과 맞는 만들기 결과의 음표. 없거나 오래됐으면 None."""
-        key = song.results.notes
-        if key is None or self.status(song, check_audio=False)["notes"] != "ready":
+        if self.status(song, check_audio=False)["notes"] != "ready":
             return None
-        return self.notes_file(song.id, key)[1]
+        return self.notes_file(song)[1]
 
-    def notes_file(self, song_id: str, key: dict[str, str | int]) -> tuple[Path, list[Note] | None]:
+    def _auto_notes(self, song: Song) -> list[Note] | None:
+        key = song.results.notes
+        if key is None:
+            return None
+        return cache.load_melody_file(
+            self.folder(song.id) / "notes.json", f"{key['extractor_key']}-v{key['version']}"
+        )
+
+    def notes_file(self, song: Song) -> tuple[Path, list[Note] | None]:
         """곡에 쓰는 음표와 그 파일. 손으로 고친 음표가 있으면 자동 결과 대신 그것이다."""
-        folder = self.folder(song_id)
-        edits = folder / NOTE_EDITS
-        edited = cache.load_melody_file(edits, _NOTE_EDITS_KEY)
+        folder = self.folder(song.id)
+        edited = cache.load_melody_file(folder / NOTE_EDITS, _note_edits_key(song))
         if edited is not None:
-            return edits, edited
-        auto = folder / "notes.json"
-        return auto, cache.load_melody_file(auto, f"{key['extractor_key']}-v{key['version']}")
+            return folder / NOTE_EDITS, edited
+        return folder / "notes.json", self._auto_notes(song)
 
     def _scene(
         self,
@@ -1722,20 +1731,16 @@ class Library:
         with self.lock:
             song = self.read(song_id)
             notes = self._saved_notes(song)
-            if notes is None or song.results.notes is None:
-                raise ValueError(NO_NOTES)
-            key = song.results.notes
-            auto = cache.load_melody_file(
-                self.folder(song_id) / "notes.json", f"{key['extractor_key']}-v{key['version']}"
-            )
-            if auto is None:
+            auto = self._auto_notes(song)
+            if notes is None or auto is None:
                 raise ValueError(NO_NOTES)
             return VocalNotes(notes, auto)
 
     def save_notes(self, song_id: str, notes: list[Note] | None) -> VocalNotes:
         """손으로 고친 음표를 저장한다. None이거나 자동 결과와 같으면 고친 것을 지운다."""
         with self.lock:
-            auto = self.vocal_notes(song_id).auto
+            saved = self.vocal_notes(song_id)
+            auto = saved.auto
             path = self.folder(song_id) / NOTE_EDITS
             if notes is None or notes == auto:
                 path.unlink(missing_ok=True)
@@ -1743,10 +1748,12 @@ class Library:
             stems = cache.stem_headers(self.folder(song_id) / "stems")
             if stems is None:
                 raise ValueError("보컬 분리 결과를 읽을 수 없습니다.")
-            # 자동 음표의 끝은 분석 창 때문에 곡 끝을 조금 넘을 수 있어 그 끝까지는 받는다
-            limit = max(stems[0][0][-1] / SAMPLE_RATE, auto[-1].end if auto else 0.0)
+            # 자동 음표의 끝은 분석 창 때문에 곡 끝을 조금 넘을 수 있다. 자동 결과와 이미
+            # 저장한 음표의 끝까지는 받는다.
+            ends = [rows[-1].end for rows in (auto, saved.notes) if rows]
+            limit = max([stems[0][0][-1] / SAMPLE_RATE, *ends])
             _check_edited_notes(notes, limit)
-            cache.save_melody_file(path, _NOTE_EDITS_KEY, notes)
+            cache.save_melody_file(path, _note_edits_key(self.read(song_id)), notes)
             return VocalNotes(notes, auto)
 
     def _decorate_timing_blocks(
@@ -1989,8 +1996,7 @@ class Library:
         note_count = 0
         notes_path: Path | None = None
         if not summary and status["notes"] == "ready" and song.results.notes is not None:
-            note_key = song.results.notes
-            notes_path, notes = self.notes_file(song.id, note_key)
+            notes_path, notes = self.notes_file(song)
             note_count = len(notes) if notes is not None else 0
         if song.has_lyrics:
             try:

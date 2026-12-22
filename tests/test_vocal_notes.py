@@ -14,8 +14,8 @@ from tests.test_practice_file import fake_encoder, made, opened, options, out, s
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library, make_song, song_client
 from tests.test_timing_editor import prepared
-from thebooth import audio, cache, melody, playback, project
-from thebooth.library import NOTE_EDITS
+from thebooth import audio, cache, library, melody, pipeline, playback, project
+from thebooth.library import NOTE_EDITS, Library, Song
 from thebooth.note import Note
 
 
@@ -92,21 +92,88 @@ def test_edited_notes_replace_auto_everywhere_and_survive_make(tmp_path: Path) -
         assert not (lib.folder(song_id) / NOTE_EDITS).exists()
 
 
+def _guide(lib: Library, song: Song) -> Any:
+    path, gain = playback.track(lib, song, "guide", "stems", 0)
+    return audio.load_audio(path)[:1] * gain
+
+
 @pytest.mark.usefixtures("fake_encoder")
 def test_guide_and_practice_file_use_edited_notes(tmp_path: Path) -> None:
     lib, song = made(tmp_path)
+    before = _guide(lib, song)
     edited = lib.save_notes(song.id, [Note(0.0, 0.5, 72)]).notes
     stems = cache.load_stems(lib.folder(song.id) / "stems")
     assert stems is not None
-    path, gain = playback.track(lib, song, "guide", "stems", 0)
-    actual = audio.load_audio(path)[:1] * gain
+    after = _guide(lib, song)
+    assert not np.allclose(before, after, atol=1e-3)
     expected = melody.guide_track(edited, stems.vocals, 0, 0.0)[:1]
-    np.testing.assert_allclose(actual, expected, atol=gain / 32767 + 1e-6)
+    np.testing.assert_allclose(after, expected, atol=1e-4)
 
     settings = options(out(tmp_path), formats=["boothplay"], variants=[{"key": 0}], guide=True)
     (item,) = save(lib, song, settings).variants
     _, files = opened(item["paths"]["boothplay"])
     assert json.loads(files["notes.json"]) == [[0.0, 0.5, 72]]
+
+
+@pytest.mark.usefixtures("fake_encoder")
+def test_export_draws_and_plays_edited_notes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib, song = made(tmp_path)
+    edited = lib.save_notes(song.id, [Note(0.0, 0.5, 72)]).notes
+    guides: list[list[Note]] = []
+    scenes: list[list[Note]] = []
+    add_guide, scene = pipeline.add_guide, library.Scene
+
+    def spy_guide(mix: Any, notes: list[Note], *rest: Any) -> Any:
+        guides.append(notes)
+        return add_guide(mix, notes, *rest)
+
+    def spy_scene(notes: list[Note], *rest: Any) -> Any:
+        scenes.append(notes)
+        return scene(notes, *rest)
+
+    monkeypatch.setattr(pipeline, "add_guide", spy_guide)
+    monkeypatch.setattr(library, "Scene", spy_scene)
+    settings = options(
+        out(tmp_path),
+        formats=["mp3", "boothplay"],
+        variants=[{"key": 0}],
+        guide=True,
+        square_view="radar",
+    )
+    prepared_job = lib.prepare_export(song.id, settings)
+    assert lib.folder(song.id) / NOTE_EDITS in [path for path, _ in prepared_job.files]
+    lib.export(song.id, settings, prepared_job)
+    assert guides and all(notes == edited for notes in guides)
+    assert scenes and all(notes == edited for notes in scenes)
+
+
+def test_notes_may_end_where_auto_or_saved_notes_end(tmp_path: Path) -> None:
+    lib, song_id, *_ = prepared(tmp_path)
+    song = lib.read(song_id)
+    end = lib.vocal_notes(song_id).auto[-1].end
+    assert lib.save_notes(song_id, [Note(0.0, end, 60)]).edited
+    key = song.results.notes
+    assert key is not None
+    cache.save_melody_file(
+        lib.folder(song_id) / "notes.json",
+        f"{key['extractor_key']}-v{key['version']}",
+        [Note(0.0, 0.2, 57)],
+    )
+    assert lib.save_notes(song_id, [Note(0.0, end, 61)]).edited
+    with pytest.raises(ValueError, match="곡 길이"):
+        lib.save_notes(song_id, [Note(0.0, end + 1, 61)])
+
+
+def test_edits_left_from_another_source_are_ignored(tmp_path: Path) -> None:
+    lib, song_id, *_ = prepared(tmp_path)
+    lib.save_notes(song_id, [Note(0.0, 0.2, 60)])
+    song = lib.read(song_id)
+    assert lib.notes_file(song)[0].name == NOTE_EDITS
+    assert song.source is not None
+    song.source = song.source.model_copy(update={"sha256": "0" * 64})
+    assert lib.notes_file(song)[0].name == "notes.json"
 
 
 def test_notes_cannot_change_while_making(tmp_path: Path) -> None:

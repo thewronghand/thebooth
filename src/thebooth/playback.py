@@ -53,8 +53,8 @@ def _fingerprint(
     lib: library.Library, song: library.Song, folder: Path, method: MrMethod | None, guide: bool
 ) -> str:
     paths = [folder / "stems" / "vocals.npy", folder / "stems" / "accompaniment.npy"]
-    if guide and song.results.notes is not None:
-        paths.append(lib.notes_file(song.id, song.results.notes)[0])
+    if guide:
+        paths.append(lib.notes_file(song)[0])
     if library.require_source(song).video and method == "subtract":
         paths.append(folder / "source-audio.wav")
     stats = [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in paths]
@@ -83,7 +83,7 @@ def _data(
     if guide:
         if state["notes"] != "ready" or song.results.notes is None:
             raise ValueError("가이드에 필요한 음표 결과가 없습니다. 먼저 만들기를 하세요.")
-        notes = lib.notes_file(song.id, song.results.notes)[1]
+        notes = lib.notes_file(song)[1]
         if not notes:
             raise ValueError("가이드에 사용할 음표가 없습니다.")
     return stems, notes
