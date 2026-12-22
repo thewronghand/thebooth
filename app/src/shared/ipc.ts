@@ -26,11 +26,16 @@ export type RuntimeState =
   | { status: 'failed'; message: string; logs: string[]; variant?: RuntimeVariant }
   | { status: 'cancelled'; variant?: RuntimeVariant }
 
+export interface ReleaseNotes {
+  version: string
+  changes: string
+}
+
 export type UpdateState =
   | { status: 'idle' }
   | { status: 'checking' }
-  | { status: 'latest'; version: string }
-  | { status: 'available'; version: string; current: string }
+  | { status: 'latest'; version: string; notes: ReleaseNotes[] }
+  | { status: 'available'; version: string; current: string; notes: ReleaseNotes[] }
   | { status: 'downloading'; version: string; progress: number }
   | { status: 'preparing'; version: string }
   | { status: 'ready'; version: string; message?: string }

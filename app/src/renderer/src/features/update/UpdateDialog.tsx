@@ -1,15 +1,17 @@
 import { Button, Modal } from '@thewrong/ui'
 import { useId, useState, type ReactNode } from 'react'
-import type { UpdateState } from '@shared/ipc'
+import type { ReleaseNotes, UpdateState } from '@shared/ipc'
 import { ProgressBar } from '@/components/ProgressBar'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { bridge } from '@/lib/bridge'
+import { ReleaseNotesList } from './ReleaseNotesList'
 
 type VisibleState = Exclude<UpdateState, { status: 'idle' | 'installing' }>
 
 interface View {
   title: string
   body: ReactNode
+  notes?: ReleaseNotes[]
   dismissLabel: string | null
   action: { label: string; run: () => Promise<void> } | null
 }
@@ -24,9 +26,9 @@ function progress(label: string, value: number | null): ReactNode {
 function viewOf(state: VisibleState): View {
   switch (state.status) {
     case 'checking': return { title: '업데이트 확인', body: progress('새 버전을 확인하는 중…', null), dismissLabel: '취소', action: null }
-    case 'latest': return { title: '최신 버전이에요', body: <p>thebooth {state.version}</p>, dismissLabel: '확인', action: null }
+    case 'latest': return { title: '최신 버전이에요', body: state.notes.length === 0 && <p>thebooth {state.version}</p>, notes: state.notes, dismissLabel: '확인', action: null }
     case 'available': return {
-      title: '새 버전이 나왔어요', body: <p>thebooth {state.version} <span className="text-slate-500">(지금 {state.current})</span></p>,
+      title: '새 버전이 나왔어요', body: <p>thebooth {state.version} <span className="text-slate-500">(지금 {state.current})</span></p>, notes: state.notes,
       dismissLabel: '나중에', action: { label: '업데이트', run: () => bridge().downloadUpdate() }
     }
     case 'downloading': return { title: '업데이트', body: progress(`thebooth ${state.version} 받는 중…`, state.progress), dismissLabel: '취소', action: null }
@@ -66,12 +68,15 @@ export function UpdateDialog() {
   const dismiss = () => send(bridge().dismissUpdate())
   const action = view?.action
   return <div className="contents" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { event.preventDefault(); event.stopPropagation() }}>
-    <Modal isOpen={state.status !== 'idle' && state.status !== 'installing'} onClose={dismiss} dismissible={state.status !== 'downloading' && state.status !== 'preparing'} title={view?.title} widthPx={400} describedBy={bodyId}
+    <Modal isOpen={state.status !== 'idle' && state.status !== 'installing'} onClose={dismiss} dismissible={state.status !== 'downloading' && state.status !== 'preparing'} title={view?.title} widthPx={480} className="sm:max-h-[min(90vh,600px)]" describedBy={view?.body ? bodyId : undefined}
       footer={view && (view.dismissLabel !== null || action) ? <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
         {view.dismissLabel !== null && <Button type="button" variant="secondary" appearance="outlined" onClick={dismiss}>{view.dismissLabel}</Button>}
         {action && <Button type="button" onClick={() => send(action.run())}>{action.label}</Button>}
       </div> : undefined}>
-      <div id={bodyId} className="px-5 pb-5 text-sm">{view?.body}</div>
+      <div className="space-y-4 px-5 pb-5 text-sm">
+        {view?.body && <div id={bodyId}>{view.body}</div>}
+        {view?.notes && <ReleaseNotesList notes={view.notes} />}
+      </div>
     </Modal>
   </div>
 }
