@@ -40,21 +40,93 @@ def test_short_intruding_note_is_removed() -> None:
     assert melody.to_notes(_track(f0)) == [melody.Note(0.0, 2.0, 57)]
 
 
-def test_short_note_is_discarded_before_merging(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 중앙값 필터가 B를 지우지 않은 상황을 만들어 후처리 순서를 직접 확인한다.
-    monkeypatch.setattr(melody, "medfilt", lambda values, _size: values)
-    f0 = np.full(200, 220.0)
-    f0[80:83] = 440.0
-    assert melody.to_notes(_track(f0)) == [melody.Note(0.0, 2.0, 57)]
+def _sung(*parts: tuple[float, int]) -> np.ndarray:
+    """(midi, 10ms 프레임 수)를 이어 붙인 f0. midi 0은 무성."""
+    return np.concatenate(
+        [np.full(frames, 440 * 2 ** ((midi - 69) / 12) if midi else 0.0) for midi, frames in parts]
+    )
 
 
-def test_short_equal_notes_are_discarded_before_gap_merge(
-    monkeypatch: pytest.MonkeyPatch,
+def _midis(f0: np.ndarray) -> list[int]:
+    return [note.midi for note in melody.to_notes(_track(f0))]
+
+
+SCATTERED = (0.35, 0.35, 0.1, -0.15, -0.3) * 2
+C_MAJOR = [(60 + step, 30) for step in (0, 2, 4, 5, 7, 9, 11, 12)]
+
+
+def test_isolated_short_sounds_are_discarded() -> None:
+    assert melody.to_notes(_track(_sung((57, 6), (0, 4), (57, 6)))) == []
+
+
+def test_wobble_joins_its_note_without_a_gap() -> None:
+    f0 = _sung((57, 60), (58, 7), (57, 60))
+    assert melody.to_notes(_track(f0)) == [melody.Note(0.0, 1.27, 57)]
+
+
+@pytest.mark.parametrize(("semitones", "frames"), [(2, 10), (3, 12), (4, 15), (5, 15)])
+def test_slides_join_the_note_they_touch(semitones: int, frames: int) -> None:
+    slide = 440 * 2 ** ((np.linspace(57 - semitones, 57, frames) - 69) / 12)
+    held = np.full(60, 220.0)
+    whole = [melody.Note(0.0, (60 + frames) * pitch.HOP_SECONDS, 57)]
+    assert melody.to_notes(_track(np.concatenate((slide, held)))) == whole
+    assert melody.to_notes(_track(np.concatenate((held, slide[::-1])))) == whole
+
+
+@pytest.mark.parametrize("after", [0, 40])
+@pytest.mark.parametrize(("glitch", "frames"), [(69, 3), (69, 7), (59, 7)])
+def test_glitch_too_short_for_a_note_joins_its_neighbor(
+    glitch: int, frames: int, after: int
 ) -> None:
-    monkeypatch.setattr(melody, "medfilt", lambda values, _size: values)
-    f0 = np.concatenate((np.full(6, 220.0), np.zeros(4), np.full(6, 220.0)))
-    assert melody.to_notes(_track(f0)) == []
-    assert melody.MELODY_CACHE_VERSION == 2
+    f0 = _sung((57, 60), (glitch, frames), (57, after))
+    whole = [melody.Note(0.0, (60 + frames + after) * pitch.HOP_SECONDS, 57)]
+    assert melody.to_notes(_track(f0)) == whole
+
+
+@pytest.mark.parametrize("depth", [0.4, 0.5, 0.6])
+def test_vibrato_on_every_note_does_not_shift_the_tuning(depth: float) -> None:
+    wobble = depth * np.sin(2 * np.pi * 5.5 * np.arange(60) * pitch.HOP_SECONDS)
+    f0 = np.concatenate([440 * 2 ** ((midi + wobble - 69) / 12) for midi, _ in C_MAJOR])
+    assert _midis(f0) == [midi for midi, _ in C_MAJOR]
+
+
+def test_scattered_pitches_do_not_decide_a_tuning() -> None:
+    f0 = _sung(
+        *((midi + offset, 30) for midi, offset in zip(range(50, 60), SCATTERED, strict=True))
+    )
+    assert _midis(f0) == list(range(50, 60))
+
+
+@pytest.mark.parametrize(("frames", "count"), [(12, 1), (13, 3)])
+def test_neighbor_semitone_and_back_needs_more_than_120ms(frames: int, count: int) -> None:
+    assert len(_midis(_sung((57, 40), (58, frames), (57, 40)))) == count
+
+
+@pytest.mark.parametrize(("frames", "count"), [(14, 1), (16, 3)])
+def test_out_of_scale_semitone_and_back_needs_about_150ms(frames: int, count: int) -> None:
+    f0 = _sung(*C_MAJOR, (0, 10), (67, 30), (66, frames), (67, 30))
+    assert len(_midis(f0)) == len(C_MAJOR) + count
+
+
+def test_short_real_steps_survive() -> None:
+    assert _midis(_sung((57, 12), (59, 12), (60, 12), (62, 12))) == [57, 59, 60, 62]
+
+
+def test_song_tuned_between_semitones_is_measured_from_its_own_grid() -> None:
+    f0 = _sung(*((midi + 0.42 + wobble, 30) for midi, _ in C_MAJOR for wobble in (0, 0.1)))
+    assert _midis(f0) == [midi for midi, _ in C_MAJOR]
+
+
+@pytest.mark.parametrize(("sung", "expected"), [(65.55, 65), (65.9, 66)])
+def test_scale_only_decides_ambiguous_pitch(sung: float, expected: int) -> None:
+    f0 = _sung(*C_MAJOR, (0, 10), (sung, 20), (0, 10), *C_MAJOR)
+    assert _midis(f0)[len(C_MAJOR)] == expected
+
+
+def test_ambiguous_pitch_is_rounded_when_song_has_no_clear_scale() -> None:
+    chromatic = [(midi, 30) for midi in range(60, 72)]
+    f0 = _sung(*C_MAJOR, *C_MAJOR, *chromatic, (0, 10), (65.55, 20))
+    assert _midis(f0)[-1] == 66
 
 
 def test_long_different_note_keeps_neighbors_separate() -> None:
