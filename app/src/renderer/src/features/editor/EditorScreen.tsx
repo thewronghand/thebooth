@@ -145,7 +145,7 @@ function unsavedPhrase(items: readonly (UnsavedItem | false)[]): string {
   return present.map((item, index) => item.text + (index === present.length - 1 ? item.batchim ? '을' : '를' : index === present.length - 2 ? item.batchim ? '과' : '와' : ',')).join(' ')
 }
 export function ScreenApplying() {
-  return <div className="absolute -inset-y-4 -right-4 left-0 z-30 bg-white/70 backdrop-blur-sm">
+  return <div className="absolute -inset-y-4 -right-4 left-0 z-30 bg-surface/70 backdrop-blur-sm">
     <div role="status" className="sticky top-24 flex flex-col items-center gap-3 px-6 py-8 text-center text-sm text-slate-700">
       <Spinner />
       <span>화면 설정을 적용하는 중입니다.</span>
@@ -767,19 +767,19 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="카운트다운" disabled={screenLocked} checked={Boolean(screenDraft.countdown)} onChange={(event) => editScreen({ countdown: event.target.checked ? { min_gap: 5 } : null })} />카운트다운</label>
     <label className="flex items-center gap-2">앞 공백<SecondsInput label="카운트다운 앞 공백" editKey="countdown-gap" onInputDraft={markDraft} onInvalid={markInvalid} value={screenDraft.countdown?.min_gap ?? 5} min={3} max={60} disabled={!screenDraft.countdown || screenLocked} onCommit={(min_gap) => { editScreen({ countdown: { min_gap } }); return true }} /> 초 이상</label>
     {screenError && <p role="alert" className="text-rose-700">{screenError}</p>}
-    <div className="sticky -bottom-4 z-20 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
+    <div className="sticky -bottom-4 z-20 flex justify-end gap-2 border-t border-slate-200 bg-surface py-3">
       <LockTip reason={screenEditBlocked}><Button size="small" variant="secondary" appearance="outlined" disabled={screenEditBlocked !== null} onClick={revertScreen}>되돌리기</Button></LockTip>
       <LockTip reason={screenEditBlocked}><Button size="small" disabled={screenEditBlocked !== null} onClick={applyScreen}>적용</Button></LockTip>
     </div>
   </fieldset>
-  const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 flex w-[min(360px,90vw)] flex-col overflow-hidden border-l border-slate-200 bg-white px-4 pt-4 shadow-xl' : 'flex shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-white px-4 pt-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>
+  const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 flex w-[min(360px,90vw)] flex-col overflow-hidden border-l border-slate-200 bg-surface px-4 pt-4 shadow-xl' : 'flex shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-surface px-4 pt-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>
     {drawerMode && <Button size="small" variant="secondary" appearance="outlined" onClick={() => { setDrawer(false); settingsButton.current?.focus() }}>설정 닫기</Button>}
     <Tabs aria-label="인스펙터" className={INSPECTOR_TABS_CLASS_NAME} value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: <div className="relative min-h-full">{screenPanel}{applying && <ScreenApplying />}</div> }]} />
   </aside>
   const monitor = (shown: PracticePlayback, fill = false) => <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} {...shown} reloadKey={JSON.stringify([reloadKey, song.guide_playback_revision ?? null])} backgroundRevision={backgroundRevision} fontCache={fontCache} fill={fill} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />
   const modeSwitch = <ModeSwitch mode={practicing ? 'practice' : 'edit'} lock={practiceLocked} onChange={(next) => void changeMode(next)} />
   return <>{dialog}{visible && practicing && <PracticeScreen api={api} song={song} lines={lines} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRoot} pauseRef={practicePause} onBack={() => void back()} renderMonitor={(shown) => monitor(shown, true)} />}<div ref={editorRoot} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
-    <header ref={headerRef} className="shrink-0 border-b border-slate-200 bg-white px-3 py-2">
+    <header ref={headerRef} className="shrink-0 border-b border-slate-200 bg-surface px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
       <IconAction label="시작 화면" icon="back" disabled={pending || Boolean(sourceEntry?.pending)} onClick={() => void back()} /><HeaderText aria-label="곡 제목" value={song.title} className="max-w-48 font-bold" containerProps={{ className: 'w-48' }} editing={titleEditing} onEditingChange={editTitle} onDraftChange={(draft) => { setTitle(draft); setTitleError(null) }} onCommit={(value) => trackWrite(saveTitle(value))} />
       <HeaderText aria-label="가수" value={song.artist ?? ''} placeholder="가수 추가" maxLength={200} className="max-w-40 text-sm" containerProps={{ className: 'w-40' }} editing={artistEditing} onEditingChange={editArtist} onDraftChange={(draft) => { setArtist(draft); setTitleError(null) }} onCommit={(value) => trackWrite(saveArtist(value))} />

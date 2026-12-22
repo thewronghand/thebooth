@@ -198,7 +198,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     drawRef.current()
   }, [position, ass, audio, playing, drawRef, followVideo])
 
-  return <div ref={frame} className={fullscreen ? 'fixed inset-0 z-50 flex items-center justify-center bg-black' : 'contents'}><div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${fullscreen ? FULLSCREEN_STAGE_CLASS : fill ? FILL_STAGE_CLASS : STAGE_CLASS} group text-white`} style={STAGE_STYLE}>
+  return <div ref={frame} className={fullscreen ? 'fixed inset-0 z-50 flex items-center justify-center bg-black' : 'contents'}><div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${fullscreen ? FULLSCREEN_STAGE_CLASS : fill ? FILL_STAGE_CLASS : STAGE_CLASS} stage group text-white`} style={STAGE_STYLE}>
     {settings.background === 'source' && song.preview_video === 'ready' && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div>}

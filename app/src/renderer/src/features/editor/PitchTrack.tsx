@@ -185,7 +185,7 @@ export function PitchTrack({ editor, blocks, view, width, duration, silent, next
       </div>)}
       {box && <div data-note-marquee className="absolute z-10 border border-brand-600 bg-brand-400/20" style={{ left: `${percent(box.times[0])}%`, width: `${(box.times[1] - box.times[0]) / span * 100}%`, top: `${box.rows[0] * 100}%`, height: `${(box.rows[1] - box.rows[0]) * 100}%` }} />}
     </div>
-    {blocks.length > 0 && <div data-syllable-lane aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-5 overflow-hidden border-t border-slate-200 bg-white text-[11px] leading-5 text-slate-600">
+    {blocks.length > 0 && <div data-syllable-lane aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-5 overflow-hidden border-t border-slate-200 bg-surface text-[11px] leading-5 text-slate-600">
       {labels.map(({ text, start }) => <span key={start} className="absolute whitespace-nowrap" style={{ left: `${percent(start)}%` }}>{text}</span>)}
     </div>}
   </div>

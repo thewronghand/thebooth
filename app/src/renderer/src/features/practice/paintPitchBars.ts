@@ -6,7 +6,9 @@ import type { ScoreSession } from './scoring/scoreSession'
 const VISIBLE_SECONDS = 8
 const NOW_AT = 0.3
 const PADDING_SEMITONES = 2
-const COLORS = { coming: '#4574b5', hit: '#86e0a8', miss: '#ffab70', now: '#c5dbfa', sung: '#ffffff' }
+const COLORS = { hit: '#86e0a8', miss: '#ffab70' }
+
+export interface PitchBarColors { coming: string; now: string; sung: string }
 
 type Context = CanvasRenderingContext2D
 
@@ -17,7 +19,7 @@ function cross(context: Context, x: number, y: number, size: number): void {
   context.stroke()
 }
 
-export function paintPitchBars(context: Context, width: number, height: number, { score, trail }: ScoreSession, position: number): void {
+export function paintPitchBars(context: Context, width: number, height: number, { score, trail }: ScoreSession, position: number, colors: PitchBarColors): void {
   context.clearRect(0, 0, width, height)
   const [low, high] = noteRange(score.notes)
   const row = height / (high - low + 2 * PADDING_SEMITONES)
@@ -43,14 +45,14 @@ export function paintPitchBars(context: Context, width: number, height: number, 
       cross(context, left + long / 2, middle, thick * 0.6)
       return
     }
-    context.fillStyle = result ? COLORS.hit : COLORS.coming
+    context.fillStyle = result ? COLORS.hit : colors.coming
     context.roundRect(left, middle - thick / 2, long, thick, thick / 2)
     context.fill()
   })
-  context.strokeStyle = COLORS.now
+  context.strokeStyle = colors.now
   context.lineWidth = 2
   context.beginPath(); context.moveTo(width * NOW_AT, 0); context.lineTo(width * NOW_AT, height); context.stroke()
-  context.strokeStyle = COLORS.sung
+  context.strokeStyle = colors.sung
   context.lineWidth = 3
   context.beginPath()
   let previous: { position: number; midi: number } | null = null

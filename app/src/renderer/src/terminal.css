@@ -1,0 +1,111 @@
+@import '@thewrong/ui/themes/terminal.css';
+
+/* 외부 제약: @fontsource/d2coding의 CSS는 Chromium이 쓰지 않는 woff까지 불러와 설치 파일이 4MB 커진다. */
+@font-face {
+  font-family: 'D2Coding';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('@fontsource/d2coding/files/d2coding-korean-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'D2Coding';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('@fontsource/d2coding/files/d2coding-korean-700-normal.woff2') format('woff2');
+}
+
+:root[data-theme='terminal'] {
+  color-scheme: dark;
+  font-family: var(--font-body);
+  scrollbar-color: #6b5023 #0c0a07;
+
+  --color-surface: #0c0a07;
+  --color-waveform: #8f7444;
+
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  --radius-3xl: 0;
+
+  --color-slate-50: #16120a;
+  --color-slate-100: #1e180d;
+  --color-slate-200: #6b5023;
+  --color-slate-300: #7d5e2a;
+  --color-slate-400: #ab8340;
+  --color-slate-500: #ab8340;
+  --color-slate-600: #c99a4b;
+  --color-slate-700: #e0b566;
+  --color-slate-800: #ffd58a;
+  --color-slate-900: #ffd58a;
+
+  --color-brand-50: #1e180d;
+  --color-brand-100: #2a2112;
+  --color-brand-200: #4a3510;
+  --color-brand-300: #6b5023;
+  --color-brand-400: #a87400;
+  --color-brand-500: #d99500;
+  --color-brand-600: #ffb000;
+  --color-brand-700: #ffc64d;
+  --color-brand-800: #ffd58a;
+  --color-brand-900: #ffe3b0;
+  --color-brand-950: #fff0cf;
+
+  --color-rose-50: #2a120c;
+  --color-rose-200: #5c2418;
+  --color-rose-300: #ff8a6b;
+  --color-rose-600: #ff6b4a;
+  --color-rose-700: #ff6b4a;
+  --color-rose-800: #ff8a6b;
+  --color-rose-900: #ff9a80;
+
+  --color-amber-50: #2a2110;
+  --color-amber-100: #4a3a0e;
+  --color-amber-200: #ffe27a;
+  --color-amber-300: #4a3a0e;
+  --color-amber-400: #ffd23f;
+  --color-amber-500: #ffd23f;
+  --color-amber-600: #ffd23f;
+  --color-amber-700: #ffd23f;
+  --color-amber-900: #ffe27a;
+
+  --color-emerald-600: #8fce4a;
+  --color-green-500: #8fce4a;
+}
+
+:root[data-theme='terminal'] .stage {
+  --color-white: #ffd58a;
+
+  --color-brand-50: #fff0cf;
+  --color-brand-100: #ffe3b0;
+  --color-brand-200: #ffc64d;
+  --color-brand-300: #ffb000;
+  --color-brand-400: #d99500;
+  --color-brand-500: #a87400;
+  --color-brand-600: #7a5200;
+  --color-brand-700: #6b5023;
+  --color-brand-800: #3d2e12;
+  --color-brand-900: #2a2112;
+  --color-brand-950: #0c0a07;
+}
+
+:root[data-theme='terminal'] .rounded {
+  border-radius: 0;
+}
+
+:root[data-theme='terminal'] .icon-only::before,
+:root[data-theme='terminal'] .icon-only::after {
+  content: none;
+}
+
+:root[data-theme='terminal'] .mix-blend-multiply {
+  mix-blend-mode: screen;
+}
+
+:root[data-theme='terminal'] .ui-slider:disabled::-webkit-slider-runnable-track {
+  background: var(--color-border-subtle);
+}

@@ -105,7 +105,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
   if (folders && gate === 'setup') return <div className="h-full overflow-y-auto"><WindowFit layout="folders"><FolderSetup api={api} state={folders} onSaved={setFolders} /></WindowFit></div>
   return <div className="flex h-full">
     <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200 bg-slate-50" aria-label="시작하기">
-      <div className="flex items-center gap-1.5 bg-brand-600 py-5 pr-3 pl-5 text-white">
+      <div className="stage flex items-center gap-1.5 bg-brand-600 py-5 pr-3 pl-5 text-white">
         <Mic size={22} aria-hidden="true" className="shrink-0" />
         <h1 className="min-w-0 flex-1 text-lg font-bold">thebooth</h1>
         <IconAction label="환경 설정" icon="settings" compact inverse onClick={onPrepare} />
