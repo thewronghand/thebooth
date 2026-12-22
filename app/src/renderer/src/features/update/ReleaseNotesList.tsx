@@ -26,13 +26,13 @@ function inline(text: string): ReactNode[] {
 
 function renderBlock(block: Block, index: number): ReactNode {
   if (block.kind === 'list') return <ul key={index} className="list-disc space-y-1.5 pl-5">{block.items.map((item, position) => <li key={position}>{inline(item)}</li>)}</ul>
-  if (block.kind === 'heading') return <h4 key={index} className="pt-1 font-medium">{inline(block.text)}</h4>
+  if (block.kind === 'heading') return <h5 key={index} className="pt-1 font-medium">{inline(block.text)}</h5>
   return <p key={index}>{inline(block.text)}</p>
 }
 
 export function ReleaseNotesList({ notes }: { notes: ReleaseNotes[] }) {
   return notes.map(({ version, changes }) => <section key={version} className="space-y-2 break-keep break-words leading-relaxed text-slate-700">
-    <h3 className="font-semibold text-slate-900">{version}에서 바뀐 점</h3>
+    <h4 className="font-semibold text-slate-900">{version}에서 바뀐 점</h4>
     {parseChanges(changes).map(renderBlock)}
   </section>)
 }
