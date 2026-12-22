@@ -1,0 +1,142 @@
+"""카라오케 모델 곡의 정렬이 크게 어긋났을 때 다른 보컬로 다시 정렬하는지 검증한다."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from tests.test_guide_pipeline import FakePitch
+from tests.test_pipeline import FakeSeparator, _song
+from tests.test_song_library import make_library
+from thebooth import align, audio, library, pipeline
+from thebooth.progress import JobCancelled
+from thebooth.stems import Stems
+
+LINES = ["가", "나", "다", "라"]
+
+
+@pytest.fixture(autouse=True)
+def without_restarts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pipeline, "MAX_RESTARTS", 0)
+
+
+def rows(texts: list[str], good: int) -> align.Alignment:
+    """앞의 good줄만 맞고 나머지는 한 시각에 뭉개진 결과."""
+    return [
+        [align.Word(text, i * 0.2, i * 0.2 + 0.2 if i < good else i * 0.2, 0.9)]
+        for i, text in enumerate(texts)
+    ]
+
+
+class Run:
+    def __init__(
+        self, tmp_path: Path, model_id: str, results: list[align.Alignment | Exception]
+    ) -> None:
+        self.lib = make_library(tmp_path)
+        self.song_id = self.lib.create(_song(tmp_path), "곡").id
+        self.lib.save_editor(
+            self.song_id, "\n".join(LINES), "ko", [[]] * 4, ruby=False, format="lines"
+        )
+        song = self.lib.read(self.song_id)
+        song.make_settings.model_id = model_id
+        self.lib.save(song)
+        self.results = results
+        self.sounds: list[align.Mono16] = []
+        self.separator = FakeSeparator()
+
+    def aligner(self) -> tuple[align.Aligner, str]:
+        def run(mono: align.Mono16, texts: list[str], _language: str) -> align.Alignment:
+            self.sounds.append(mono)
+            result = self.results[len(self.sounds) - 1]
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        return run, "fake"
+
+    def make(self, separator: Any = None) -> dict[str, Any]:
+        sep, pitch = separator or self.separator.factory, FakePitch()
+        prepared = self.lib.prepare_make(
+            self.song_id,
+            separator_factory=sep,
+            pitch_factory=pitch.factory,
+            aligner_factory=self.aligner,
+        )
+        self.lib.make(
+            self.song_id,
+            prepared,
+            separator_factory=sep,
+            pitch_factory=pitch.factory,
+            aligner_factory=self.aligner,
+        )
+        stored = json.loads(
+            (self.lib.folder(self.song_id) / "alignment.json").read_text(encoding="utf-8")
+        )
+        return stored  # type: ignore[no-any-return]
+
+
+def test_karaoke_song_uses_other_vocals_only_for_alignment(tmp_path: Path) -> None:
+    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 1), rows(LINES, 4)])
+    calls = 0
+
+    def factory() -> tuple[pipeline.Separator, str]:
+        nonlocal calls
+        calls += 1
+        level = 0.5 if calls == 1 else 0.25
+
+        def separate(mix: audio.Audio) -> Stems:
+            part = (mix * level).astype(np.float32)
+            return Stems(vocals=part, accompaniment=part)
+
+        return separate, "fake"
+
+    stored = run.make(factory)
+    assert calls == 2 and len(run.sounds) == 2
+    np.testing.assert_allclose(run.sounds[1], run.sounds[0] / 2, atol=1e-5)
+    assert stored["report"]["result"] == "success"
+    # 곡의 보컬은 카라오케 모델 결과 그대로다.
+    vocals = np.load(run.lib.folder(run.song_id) / "stems" / "vocals.npy")
+    mix = run.lib.load_source_audio(run.lib.read(run.song_id))
+    np.testing.assert_allclose(vocals, mix * 0.5, atol=1e-6)
+    assert run.lib.status(run.lib.read(run.song_id))["alignment"] == "ready"
+
+
+@pytest.mark.parametrize(
+    ("model_id", "good"),
+    [
+        ("htdemucs", 1),
+        ("melband-roformer-karaoke", 4),
+        ("melband-roformer-karaoke", 3),  # 몇 줄만 실패하면 다시 하지 않는다
+    ],
+)
+def test_other_vocals_are_not_used(tmp_path: Path, model_id: str, good: int) -> None:
+    run = Run(tmp_path, model_id, [rows(LINES, good)])
+    run.make()
+    assert run.separator.calls == 1 and len(run.sounds) == 1
+
+
+@pytest.mark.parametrize("second", [rows(LINES, 1), ValueError("실패")])
+def test_first_result_is_kept_when_retry_is_not_better(
+    tmp_path: Path, second: align.Alignment | Exception
+) -> None:
+    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 1), second])
+    stored = run.make()
+    assert len(run.sounds) == 2
+    assert stored["report"]["failed_blocks"] == [2, 3, 4]
+
+
+def test_cancel_during_retry_stops_the_job(tmp_path: Path) -> None:
+    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 1), JobCancelled()])
+    with pytest.raises(JobCancelled):
+        run.make()
+    assert not (run.lib.folder(run.song_id) / "alignment.json").exists()
+
+
+def test_missing_model_keeps_first_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 1)])
+    align_once: Any = run.lib._align
+    monkeypatch.setattr(run.lib, "_align", lambda *args: align_once(*args[:6], None, args[7]))
+    assert run.make()["report"]["failed_blocks"] == [2, 3, 4]
+    assert run.separator.calls == 1 and len(run.sounds) == 1

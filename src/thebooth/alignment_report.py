@@ -31,6 +31,16 @@ TAIL_RATIO = 0.15
 TAIL_HOLD = 0.3
 TAIL_KEEP = 0.1
 MIN_TRIM = 0.3
+# 떨어진 음절 붙이기: 줄의 첫·마지막 단어가 노래하지 않는 틈을 사이에 두고 이웃과 떨어진 경우.
+# 틈의 소리 비율은 review_blocks와 같은 기준(보컬 95백분위의 10%)으로 잰다.
+MIN_ATTACH_WORDS = 3
+HEAD_GAP = 0.4
+HEAD_CHARS = 2
+TAIL_GAP = 1.0
+TAIL_PROBABILITY = 0.5
+GAP_VOICED = 0.45
+HEAD_LENGTH = (0.1, 0.5)
+TAIL_LENGTH = (0.3, 1.0)
 # 확인 권장: 자동으로 3초 넘게 잘린 블록, 보컬이 거의 없는 자리에 놓인 블록.
 STRETCH_FLAG = 3.0
 QUIET_RATIO = 0.1
@@ -155,6 +165,67 @@ def trim_tails(
     return result, trims
 
 
+def _voice_level(envelope: npt.NDArray[np.float64]) -> float:
+    voiced = envelope[envelope > 0]
+    return float(np.percentile(voiced, 95)) * QUIET_RATIO if len(voiced) else 0.0
+
+
+def _voiced_share(
+    envelope: npt.NDArray[np.float64], level: float, start: float, end: float
+) -> float:
+    hop = ENVELOPE_HOP / SAMPLE_RATE
+    window = envelope[int(start / hop) : math.ceil(end / hop)]
+    return float(np.mean(window > level)) if len(window) else 0.0
+
+
+def attach_edges(
+    alignment: Alignment, mono16: npt.NDArray[np.float32]
+) -> tuple[Alignment, list[dict[str, Any]]]:
+    """쉼 건너편에 홀로 떨어진 줄의 첫·마지막 단어를 나머지 단어 옆으로 붙인다.
+
+    stable-ts는 줄 앞뒤 쉼에서 첫 음절을 앞 줄 끝에, 마지막 음절을 다음 줄 앞에 두는 일이 잦다.
+    안쪽으로만 옮기므로 이웃 줄과 겹치지 않고, 다시 적용해도 결과가 같다.
+    끝을 옮긴 줄은 trim_tails와 같은 모양으로 돌려준다.
+    """
+    envelope = _envelope(mono16)
+    level = _voice_level(envelope)
+    if level <= 0:
+        return alignment, []
+    moved: list[dict[str, Any]] = []
+    result: Alignment = []
+    for line_index, words in enumerate(alignment):
+        row = list(words)
+        if len(row) >= MIN_ATTACH_WORDS:
+            head, second = row[0], row[1]
+            if (
+                second.start - head.end >= HEAD_GAP
+                and len(head.text.strip()) <= HEAD_CHARS
+                and _voiced_share(envelope, level, head.end, second.start) < GAP_VOICED
+            ):
+                length = min(max(head.end - head.start, HEAD_LENGTH[0]), HEAD_LENGTH[1])
+                row[0] = replace(head, start=max(second.start - length, head.end), end=second.start)
+            before, tail = row[-2], row[-1]
+            if (
+                tail.start - before.end >= TAIL_GAP
+                and tail.probability < TAIL_PROBABILITY
+                and _voiced_share(envelope, level, before.end, tail.start) < GAP_VOICED
+            ):
+                length = min(max(tail.end - tail.start, TAIL_LENGTH[0]), TAIL_LENGTH[1])
+                row[-1] = replace(tail, start=before.end, end=before.end + length)
+                moved.append({"line": line_index, "before": tail.end, "after": row[-1].end})
+        result.append(row)
+    return result, moved
+
+
+def tidy(
+    alignment: Alignment, mono16: npt.NDArray[np.float32]
+) -> tuple[Alignment, list[dict[str, Any]]]:
+    """정렬 결과의 떨어진 음절을 붙이고 늘어진 끝을 자른다."""
+    attached, moved = attach_edges(alignment, mono16)
+    trimmed, trims = trim_tails(attached, mono16)
+    return trimmed, moved + trims
+
+
 def review_blocks(
     report: AlignmentReport,
     alignment: Alignment,
@@ -169,8 +240,7 @@ def review_blocks(
         cut[int(item["line"])] = cut.get(int(item["line"]), 0.0) + item["before"] - item["after"]
     envelope = _envelope(mono16)
     hop = ENVELOPE_HOP / SAMPLE_RATE
-    voiced = envelope[envelope > 0]
-    level = float(np.percentile(voiced, 95)) * QUIET_RATIO if len(voiced) else 0.0
+    level = _voice_level(envelope)
     added: list[dict[str, Any]] = []
     for index, unit in enumerate(units):
         number = index + 1

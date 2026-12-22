@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import errno
 import json
 import math
@@ -45,7 +46,7 @@ from thebooth import (
     video_options,
     write_access,
 )
-from thebooth.audio import SAMPLE_RATE
+from thebooth.audio import SAMPLE_RATE, Audio
 from thebooth.progress import JobCancelled, NullProgress, Progress, SpanProgress
 from thebooth.stems import Stems
 from thebooth.tone import (
@@ -88,6 +89,7 @@ from thebooth.visualizer.live import FrameRequest, FrameRequests
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner, Alignment
+    from thebooth.alignment_report import AlignmentReport
     from thebooth.note import Note
     from thebooth.pitch import PitchExtractor
 
@@ -112,6 +114,8 @@ DERIVED_FROM_SOURCE = (
 _SOURCE_TEMP_PREFIX = ".source-"
 # 손으로 고친 음표. 자동 결과(notes.json)와 따로 두어 다시 만들어도 남는다.
 NOTE_EDITS = "note_edits.json"
+KARAOKE_MODEL = "melband-roformer-karaoke"
+ALIGN_VOCALS_MODEL = "htdemucs"
 MIN_EDITED_NOTE_SECONDS = 0.05
 SOURCE_EXTENSIONS = frozenset(
     {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".webm", ".mp4", ".m4v", ".mov", ".mkv"}
@@ -2179,6 +2183,66 @@ class Library:
             if mtime_ns != prepared.background_mtime_ns:
                 raise ValueError("준비된 배경 이미지가 변경되었습니다.")
 
+    def _align(
+        self,
+        song: Song,
+        mix: Audio,
+        vocals: Audio,
+        lyric: tuple[builtins.list[str], builtins.list[lyrics.LyricUnit]],
+        reporter: Progress,
+        checkpoint: Path | None,
+        separator_factory: Callable[[], tuple[pipeline.Separator, str]] | None,
+        aligner_factory: Callable[[], tuple[Aligner, str]] | None,
+    ) -> tuple[Alignment, AlignmentReport]:
+        """가사를 정렬한다. 카라오케 모델 곡이 크게 어긋나면 다른 모델의 보컬로 한 번 더 한다.
+
+        카라오케 모델은 코러스를 반주로 보내서 정렬기가 들을 수 없는 가사가 생긴다.
+        다시 뽑은 보컬은 정렬에만 쓰고 곡의 분리 결과는 바꾸지 않는다.
+        """
+        from thebooth.alignment_report import AlignmentFailed
+
+        lines, units = lyric
+
+        def attempt(sound: Audio) -> tuple[Alignment, AlignmentReport]:
+            return pipeline.align_lyrics(
+                sound,
+                lines,
+                song.make_settings.lyrics_lang,
+                self.models_root,
+                reporter,
+                aligner_factory,
+                checkpoint,
+                units=units,
+                source=song.id,
+            )
+
+        failure: AlignmentFailed | None = None
+        aligned: Alignment = []
+        try:
+            aligned, report = attempt(vocals)
+        except AlignmentFailed as exc:
+            failure, report = exc, exc.report
+        if song.make_settings.model_id == KARAOKE_MODEL and pipeline.badly_aligned(report):
+            reporter.check_cancelled()
+            try:
+                if separator_factory is None:
+                    models.require_installed(ALIGN_VOCALS_MODEL, self.models_root)
+                reporter.message("가사가 크게 어긋나 다른 모델의 보컬로 다시 정렬 중...")
+                stems, _ = pipeline.separate_audio(
+                    mix, ALIGN_VOCALS_MODEL, self.models_root, reporter, separator_factory
+                )
+                again, new_report = attempt(np.asarray(stems.vocals, dtype=np.float32))
+            except JobCancelled:
+                raise
+            except Exception as exc:
+                reporter.message(f"다른 모델의 보컬로 정렬하지 못했습니다 ({type(exc).__name__}).")
+            else:
+                if pipeline.alignment_grade(new_report) > pipeline.alignment_grade(report):
+                    return again, new_report
+        if failure is not None:
+            raise failure
+        return aligned, report
+
     def make(
         self,
         song_id: str,
@@ -2301,7 +2365,7 @@ class Library:
 
                 # 이전 버전이 남긴 정렬 캐시도 늘어진 음절 끝을 다시 자른다.
                 cached_mono = align._mono16(stems.vocals)
-                aligned, trims = alignment_report.trim_tails(aligned, cached_mono)
+                aligned, trims = alignment_report.tidy(aligned, cached_mono)
                 report = alignment_report.analyze(aligned, units, cached_mono)
                 alignment_report.review_blocks(report, aligned, units, cached_mono, trims)
                 if report.failed_blocks or report.result == "failure":
@@ -2312,16 +2376,15 @@ class Library:
                 from thebooth.alignment_report import AlignmentFailed
 
                 try:
-                    aligned, report = pipeline.align_lyrics(
+                    aligned, report = self._align(
+                        song,
+                        mix,
                         stems.vocals,
-                        lines,
-                        song.make_settings.lyrics_lang,
-                        self.models_root,
+                        (lines, units),
                         reporter,
-                        aligner_factory,
                         prepared.align_checkpoint,
-                        units=units,
-                        source=song_id,
+                        separator_factory,
+                        aligner_factory,
                     )
                 except AlignmentFailed as exc:
                     self._remember_alignment_log(

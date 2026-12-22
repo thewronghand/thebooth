@@ -249,10 +249,24 @@ def _judge_alignment(
 ) -> tuple[Alignment, AlignmentReport]:
     from thebooth import alignment_report
 
-    aligned, trims = alignment_report.trim_tails(raw, mono)
+    aligned, trims = alignment_report.tidy(raw, mono)
     report = alignment_report.analyze(aligned, units, mono, cli=cli)
     alignment_report.review_blocks(report, aligned, units, mono, trims)
     return aligned, report
+
+
+def alignment_grade(report: AlignmentReport) -> tuple[int, int]:
+    """클수록 나은 정렬. 판정이 같으면 실패한 줄이 적은 쪽이 낫다."""
+    grades = ("failure", "rough", "partial", "success")
+    result = "rough" if badly_aligned(report) and report.result == "partial" else report.result
+    return grades.index(result), -len(report.failed_blocks)
+
+
+def badly_aligned(report: AlignmentReport) -> bool:
+    """정렬하지 못했거나 줄이 크게 어긋난 결과인지."""
+    return report.result == "failure" or (
+        report.result == "partial" and report.kind in {"many", "short"}
+    )
 
 
 def _restart_collapsed(
@@ -272,10 +286,6 @@ def _restart_collapsed(
     줄이 줄었을 때만 받아들인다. 아니면 더 뒤의 뭉개진 곳에서 다시 시도한다.
     """
     from thebooth import alignment_report
-
-    def grade(item: AlignmentReport) -> int:
-        rough = item.result == "partial" and item.kind in {"many", "short"}
-        return ("failure", "rough", "partial", "success").index("rough" if rough else item.result)
 
     restarts: list[dict[str, Any]] = []
     while report.result != "success" and len(restarts) < MAX_RESTARTS:
@@ -308,7 +318,7 @@ def _restart_collapsed(
         ]
         new_aligned, new_report = judge(candidate)
         remaining = len(alignment_report.collapsed_lines(new_aligned))
-        gain = grade(new_report) - grade(report)
+        gain = alignment_grade(new_report)[0] - alignment_grade(report)[0]
         restart["after"] = remaining
         fewer = (len(new_report.failed_lines), remaining) < (
             len(report.failed_lines),
@@ -765,7 +775,7 @@ def make(
                 from thebooth import align, alignment_report
 
                 cached_mono = align._mono16(stems.vocals)
-                aligned, _ = alignment_report.trim_tails(aligned, cached_mono)
+                aligned, _ = alignment_report.tidy(aligned, cached_mono)
                 cached_report = alignment_report.analyze(aligned, units, cached_mono, cli=True)
                 if cached_report.failed_blocks or cached_report.result == "failure":
                     aligned = None
