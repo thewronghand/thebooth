@@ -4,7 +4,7 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 
 const mixer = vi.hoisted(() => ({ pause: vi.fn(), beginScrub: vi.fn(), scrubTo: vi.fn(), endScrub: vi.fn(async () => {}), load: 'ready', reduction: 0, playKey: 0, controls: { vocals: { enabled: true }, mr: { enabled: true }, original: { enabled: false } } }))
 const creating = vi.hoisted(() => ({ wait: Promise.resolve() as Promise<void> }))
-const engines = vi.hoisted(() => [] as { options: object; playing: boolean; currentTime: number; duration: number; onEnd: (() => void) | null; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; seek: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; setSemitones: ReturnType<typeof vi.fn>; setVocals: ReturnType<typeof vi.fn>; setGuide: ReturnType<typeof vi.fn> }[])
+const engines = vi.hoisted(() => [] as { source: { notes: unknown }; options: object; playing: boolean; currentTime: number; duration: number; onEnd: (() => void) | null; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; seek: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; setSemitones: ReturnType<typeof vi.fn>; setVocals: ReturnType<typeof vi.fn>; setGuide: ReturnType<typeof vi.fn> }[])
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('signalsmith-stretch', () => ({ default: {} }))
 vi.mock('@/features/editor/useMixer', () => ({ useMixer: () => ({ clock: { current: { currentTime: 1 } }, mixer }) }))
@@ -12,10 +12,10 @@ vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null 
 vi.mock('@/features/practice/engine/practiceEngine', async (original) => ({
   ...await original<typeof import('@/features/practice/engine/practiceEngine')>(),
   PracticeEngine: {
-    create: async (_context: unknown, _source: unknown, options: object) => {
+    create: async (_context: unknown, source: { notes: unknown }, options: object) => {
       await creating.wait
       const engine = {
-        options, playing: false, currentTime: 0, duration: 60, onEnd: null,
+        source, options, playing: false, currentTime: 0, duration: 60, onEnd: null,
         play: vi.fn(async (at: number) => { engine.playing = true; engine.currentTime = at }),
         pause: vi.fn(() => { engine.playing = false; return engine.currentTime }),
         seek: vi.fn((at: number) => { engine.currentTime = at }),
@@ -52,7 +52,7 @@ describe('편집과 연습 전환', () => {
   let shown: Song
   let pauseForPreview: (() => void) | undefined
   let onLeave: (() => void) | undefined
-  const api = { getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), audioUrl: () => '' } as unknown as Api
+  const api = { getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), getNotes: vi.fn(async () => ({ notes: [], auto: [], edited: false })), audioUrl: () => '' } as unknown as Api
   const onSaved = vi.fn()
   async function mount() {
     harness = new HookHarness(() => EditorScreen({ api, song: shown, busy: false, visible: true, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved, onChanged: () => {}, onMake: async () => true, registerTasteBridge: (bridge: { pause: () => void }) => { pauseForPreview = bridge.pause; return () => {} }, registerLeaveGuard: (guard: { onLeave: () => void }) => { onLeave = guard.onLeave; return Object.assign(() => {}, { changed: () => {} }) } } as unknown as Parameters<typeof EditorScreen>[0]))
@@ -121,6 +121,14 @@ describe('연습 재생', () => {
     expect(signal.aborted).toBe(false)
     harness!.unmount(); expect(signal.aborted).toBe(true); await mount()
     expect(practice.options).toEqual({ semitones: 3, vocals: true, guide: false })
+  })
+
+  it('편집에서 음정을 저장하고 돌아오면 새 음표를 받아 쓴다', async () => {
+    await mount()
+    expect(engines[0].source.notes).toEqual([[0, 1, 60]])
+    harness!.unmount()
+    api.getNotes.mockResolvedValueOnce({ notes: [[0, 1, 64]] }); await mount()
+    expect(engines[1].source.notes).toEqual([[0, 1, 64]])
   })
 
   it('탐색하면 재생 중이었을 때만 이어서 재생한다', async () => {

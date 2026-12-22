@@ -1,0 +1,9 @@
+import { SegmentedControl } from '@thewrong/ui'
+import { LockTip } from '@/components/LockTip'
+
+export type TrackMode = 'lyrics' | 'pitch'
+interface Props { mode: TrackMode; lock: string | null; onChange: (mode: TrackMode) => void }
+
+export function TrackSwitch({ mode, lock, onChange }: Props) {
+  return <LockTip reason={lock}><SegmentedControl aria-label="편집할 것" className="mr-2 h-8 w-28 [&_label>span]:py-0 [&_label:has(:disabled)]:opacity-40" value={mode} onChange={onChange} options={[{ value: 'lyrics', label: '가사' }, { value: 'pitch', label: '음정', disabled: lock !== null }]} /></LockTip>
+}

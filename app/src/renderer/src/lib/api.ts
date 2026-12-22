@@ -143,6 +143,7 @@ export type WaveformKind = 'vocals' | 'mr' | 'original'
 export interface Waveform { duration: number; points: number; values: [number, number][] }
 export interface WaveformRange extends Waveform { start: number; end: number }
 export type VocalNote = [start: number, end: number, midi: number]
+export interface SongNotes { notes: VocalNote[]; auto: VocalNote[]; edited: boolean }
 export interface TimingUpdate { index: number; span?: [number, number]; chars?: [number, number][] }
 export interface TimingProblem { index: number; level: 'error' | 'warning'; code: string; message: string; seconds?: number }
 export interface RecordedTake { frame: number; frames: number; position: number; semitones: number }
@@ -306,7 +307,10 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     }),
     getWaveform: (id: string, points = 1200, kind: WaveformKind = 'vocals') => request<Waveform>(`/songs/${encodeURIComponent(id)}/waveform?points=${points}${kind === 'vocals' ? '' : `&kind=${kind}`}`),
     getWaveformRange: (id: string, start: number, end: number, points: number) => request<WaveformRange>(`/songs/${encodeURIComponent(id)}/waveform?start=${start}&end=${end}&points=${points}`),
-    getNotes: (id: string, signal?: AbortSignal) => request<{ notes: VocalNote[] }>(`/songs/${encodeURIComponent(id)}/notes`, { signal }),
+    getNotes: (id: string, signal?: AbortSignal) => request<SongNotes>(`/songs/${encodeURIComponent(id)}/notes`, { signal }),
+    saveNotes: (id: string, notes: VocalNote[] | null) => request<SongNotes>(`/songs/${encodeURIComponent(id)}/notes`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes })
+    }),
     audioUrl(id: string, kind: 'mix' | 'vocals') {
       const url = new URL(`/songs/${encodeURIComponent(id)}/audio`, baseUrl)
       url.searchParams.set('kind', kind)

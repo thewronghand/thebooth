@@ -23,7 +23,7 @@ afterEach(() => { parent?.unmount(); parent = undefined; vi.unstubAllGlobals() }
 
 const song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null } as unknown as Song
 function screenProps() {
-  const api = { getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), audioUrl: () => '' } as unknown as Api
+  const api = { getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), getNotes: vi.fn().mockResolvedValue({ notes: [], auto: [], edited: false }), audioUrl: () => '' } as unknown as Api
   return {
     api, song, busy: false, visible: true, initialIndex: null, reloadKey: null, jobProgress: null,
     onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: async () => true,

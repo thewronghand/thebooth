@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client'
 import '@thewrong/ui/styles.css'
 import '@/styles.css'
 import { Timeline } from '@/features/editor/Timeline'
+import type { PitchSource } from '@/features/editor/usePitchEditor'
 import type { Api, TimingBlock } from '@/lib/api'
 import { defaultMutes } from './lanes'
+import { noPitch } from './pitch'
 
 const query = new URLSearchParams(location.search)
 const DURATION = Number(query.get('duration') ?? 10)
@@ -12,15 +14,16 @@ const COMPACT = query.get('compact') === 'short' ? 'short' : 'normal'
 const LAST = query.get('last')?.split(',').map(Number) ?? [7, 8]
 const line = (index: number, start: number, end: number): TimingBlock => ({ index, key: `k${index}`, occurrence: 0, text: `가사 줄 ${index + 1}`, show: start, hide: end, modified: false, chars: [{ text: '가', start, end: (start + end) / 2 }, { text: '나', start: (start + end) / 2, end }] })
 const wave = { duration: DURATION, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] as [number, number][] }
-const api = { getNotes: async () => ({ notes: [[7, 7.5, 60]] }), getWaveformRange: async () => wave, getWaveform: async () => wave } as unknown as Api
+const api = { getWaveformRange: async () => wave, getWaveform: async () => wave } as unknown as Api
 const noDrafts = {}
+const pitch: PitchSource = { ...noPitch, notes: [[7, 7.5, 60]] }
 const noResets = new Set<number>()
 
 function Harness() {
   const [blocks, setBlocks] = useState(() => DURATION > 10 ? Array.from({ length: DURATION / 4 - 5 }, (_, index) => line(index, index * 4 + 8, index * 4 + 11)) : [line(0, 1, 2), line(1, 2.5, 3.5), line(2, 4, 5), line(3, LAST[0], LAST[1])])
   const [selected, setSelected] = useState<number | null>(null)
   const [snap, setSnap] = useState(true)
-  return <Timeline api={api} songId="test" waveform={wave} mutes={defaultMutes} blocks={blocks} selected={selected} selectionVersion={0} editable busy={false} emptyState="empty" resetIndices={noResets} drafts={noDrafts} compact={COMPACT} fill={false} detailHeight={112} problems={[]} position={6} playing={false} snap={snap} stopped onSnapChange={setSnap} onSelect={setSelected} onChange={(change) => setBlocks((old) => old.map((block) => [change].flat().find((next) => next.index === block.index) ?? block))} onSeek={() => {}} onAddLyrics={() => {}} onShowLyrics={() => {}} />
+  return <Timeline api={api} songId="test" waveform={wave} mutes={defaultMutes} blocks={blocks} selected={selected} selectionVersion={0} editable busy={false} emptyState="empty" resetIndices={noResets} drafts={noDrafts} compact={COMPACT} fill={false} detailHeight={112} problems={[]} pitch={pitch} position={6} playing={false} snap={snap} stopped onSnapChange={setSnap} onSelect={setSelected} onChange={(change) => setBlocks((old) => old.map((block) => [change].flat().find((next) => next.index === block.index) ?? block))} onSeek={() => {}} onAddLyrics={() => {}} onShowLyrics={() => {}} />
 }
 createRoot(document.getElementById('root')!).render(<Harness />)
 

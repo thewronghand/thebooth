@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, type Api, type TimingBlock, type VocalNote } from '@/lib/api'
+import { ApiError, type Api, type SongNotes, type TimingBlock, type VocalNote } from '@/lib/api'
 import { defaultMutes } from './fixtures/lanes'
+import { noPitch } from './fixtures/pitch'
 import { findElement, HookHarness } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
 import { NoteCanvas } from '@/features/editor/NoteCanvas'
 import { Timeline } from '@/features/editor/Timeline'
+import { useSongNotes } from '@/features/editor/useSongNotes'
 
 const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '첫째 줄', show: 1, hide: 4, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
 const notes: VocalNote[] = [[1.5, 2, 60], [2.1, 2.5, 62]]
+const automatic = (value: VocalNote[]): SongNotes => ({ notes: value, auto: value, edited: false })
 const waveform = { duration: 10, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
 const FAILED = '음표 결과가 없습니다.'
 const getNotes = vi.fn<Api['getNotes']>()
@@ -19,7 +22,10 @@ let busy = false
 let selected: number | null = 0
 
 async function mount(): Promise<void> {
-  harness = new HookHarness(() => Timeline({ api, songId, waveform, mutes: defaultMutes, blocks: [row], selected, selectionVersion: 0, editable: !busy, busy, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, snap: false, stopped: true, onSnapChange: () => {}, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  harness = new HookHarness(() => {
+    const loaded = useSongNotes(api, songId, busy)
+    return Timeline({ api, songId, waveform, mutes: defaultMutes, blocks: [row], selected, selectionVersion: 0, editable: !busy, busy, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill: false, problems: [], pitch: { ...noPitch, notes: loaded.value?.notes ?? [], error: loaded.error }, position: 0, playing: false, snap: false, stopped: true, onSnapChange: () => {}, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} })
+  })
   await harness.flush()
 }
 async function update(): Promise<void> { harness!.rerender(); await harness!.flush() }
@@ -28,7 +34,7 @@ const failure = () => findElement(harness!.tree, (item) => item.props.role === '
 
 beforeEach(() => {
   songId = 'one'; busy = false; selected = 0
-  getNotes.mockReset().mockResolvedValue({ notes })
+  getNotes.mockReset().mockResolvedValue(automatic(notes))
   vi.stubGlobal('window', { setTimeout, clearTimeout, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, addEventListener: () => {}, removeEventListener: () => {} })
 })
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals() })
@@ -47,13 +53,13 @@ describe('음절 줄의 음정 막대', () => {
     expect(canvas()).toBeUndefined()
   })
   it('곡을 바꾸면 새 곡의 음표를 받고, 늦게 온 옛 음표는 쓰지 않는다', async () => {
-    let finishOld: (value: { notes: VocalNote[] }) => void = () => {}
+    let finishOld: (value: SongNotes) => void = () => {}
     getNotes.mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve }))
     const next: VocalNote[] = [[0, 1, 70]]
-    getNotes.mockResolvedValueOnce({ notes: next })
+    getNotes.mockResolvedValueOnce(automatic(next))
     await mount()
     songId = 'two'; await update()
-    finishOld({ notes }); await harness!.flush()
+    finishOld(automatic(notes)); await harness!.flush()
     expect(getNotes.mock.calls).toEqual([['one'], ['two']])
     expect(canvas()?.props.notes).toBe(next)
   })
@@ -66,7 +72,7 @@ describe('음절 줄의 음정 막대', () => {
   })
   it('다시 만든 결과에 음표가 없으면 이전 막대를 지운다', async () => {
     await mount()
-    getNotes.mockResolvedValue({ notes: [] })
+    getNotes.mockResolvedValue(automatic([]))
     busy = true; await update(); busy = false; await update()
     expect(getNotes).toHaveBeenCalledTimes(2)
     expect(canvas()).toBeUndefined()

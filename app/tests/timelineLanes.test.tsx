@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactElement, ReactNode } from 'react'
 import { ApiError, type Api, type Waveform, type WaveformKind } from '@/lib/api'
+import { noPitch } from './fixtures/pitch'
 import { findElement, HookHarness } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -18,7 +19,7 @@ let vocals: Waveform
 let harness: HookHarness | undefined
 
 async function mount(): Promise<void> {
-  harness = new HookHarness(() => Timeline({ api, songId: 'one', waveform: vocals, mutes, blocks: [], selected: null, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill: false, problems: [], position: 0, playing: false, snap: false, stopped: true, onSnapChange: () => {}, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
+  harness = new HookHarness(() => Timeline({ api, songId: 'one', waveform: vocals, mutes, blocks: [], selected: null, selectionVersion: 0, editable: true, busy: false, emptyState: 'empty', resetIndices: new Set(), drafts: {}, compact: 'normal', fill: false, pitch: noPitch, problems: [], position: 0, playing: false, snap: false, stopped: true, onSnapChange: () => {}, onSelect: () => {}, onChange: () => {}, onSeek: () => {}, onAddLyrics: () => {}, onShowLyrics: () => {} }))
   await harness.flush()
 }
 const lane = (name: WaveformKind) => findElement(harness!.tree, (item) => item.props['data-lane'] === name)!
