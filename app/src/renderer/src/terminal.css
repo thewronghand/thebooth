@@ -157,7 +157,7 @@
   --color-primary-fg: #ffb000;
 }
 
-:root[data-theme='terminal']:not(.dark) .stage [data-ui='button'][data-variant='secondary'][data-appearance='filled']:not(:disabled, .icon-only, .bg-surface *) {
+:root[data-theme='terminal']:not(.dark) .stage [data-ui='button'][data-variant='secondary'][data-appearance='filled']:not(:disabled, :hover, .icon-only, .bg-surface *) {
   color: var(--color-white);
   --tw-ring-color: var(--color-white);
 }
