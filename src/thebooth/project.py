@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from thebooth import cache, write_access
 from thebooth.library import (
     ID_RE,
+    NOTE_EDITS,
     PROJECT_ID_RE,
     SHA_RE,
     Background,
@@ -36,7 +37,7 @@ from thebooth.library import (
 from thebooth.video_options import IMAGE_EXTENSIONS
 
 FORMAT = "thebooth-project"
-VERSION = 1
+VERSION = 2
 SUFFIX = ".booth"
 # 작업 공간에서 그대로 옮겨 담는 작은 파일. 처리 결과 중 작은 것(음표·정렬)도 담아
 # 분리만 다시 하면 정렬을 다시 돌리지 않아도 되게 한다.
@@ -47,6 +48,7 @@ SMALL_FILES = (
     "char_timing.json",
     "alignment.json",
     "notes.json",
+    NOTE_EDITS,
 )
 MAX_SMALL_FILE = 16 * 1024 * 1024
 MAX_BACKGROUND = 32 * 1024 * 1024
@@ -165,7 +167,8 @@ def _payload(lib: Library, song: Song, *, embed_background: bool = True) -> dict
     assert song.project is not None
     return {
         "format": FORMAT,
-        "version": VERSION,
+        # 고친 음표를 모르는 앱(version 1까지)이 버리지 않게, 담았을 때만 버전을 올린다
+        "version": 2 if NOTE_EDITS in files else 1,
         "project_id": song.project.id,
         "title": song.title,
         "artist": song.artist,

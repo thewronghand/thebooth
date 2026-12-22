@@ -14,10 +14,13 @@ import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { CLEAN_LYRICS_DRAFT, LyricsEditor, lyricsUnsaved, sameLyricsDraft, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
 import { IconAction } from '@/features/songs/IconAction'
 import { exportDisabledReason, hasNotes, lyricsStatus } from '@/features/songs/songLogic'
-import { ApiError, errorMessage, type AlignmentIssues, type Api, type ScreenSettingsPatch, type Song, type TimingBlock, type TimingProblem, type Waveform } from '@/lib/api'
+import { ApiError, errorMessage, type AlignmentIssues, type Api, type ScreenSettingsPatch, type Song, type TimingBlock, type TimingProblem, type VocalNote, type Waveform } from '@/lib/api'
 import { formatTime, parseTime } from './timeFormat'
-import { characterRange, draftUpdates, resizeBlockExactly, sameSlotIssues, type Drafts } from './timelineLogic'
+import { characterRange, draftUpdates, resizeBlockExactly, sameSlotIssues } from './timelineLogic'
+import { notesDraft, shownNotes } from './pitchLogic'
 import { Timeline, TimelinePlaceholder } from './Timeline'
+import { useEditHistory } from './useEditHistory'
+import { useSongNotes } from './useSongNotes'
 import { Monitor, MonitorPlaceholder } from './Monitor'
 import { initialMonitorSettings, screenPatch } from './monitorSettings'
 import { visualizerOn } from './visualizer'
@@ -121,7 +124,7 @@ function shortHeightNow(): boolean {
   return shortHeights.get(window) ?? measureShortHeight()
 }
 
-const HISTORY_LIMIT = 200
+const NO_NOTES: VocalNote[] = []
 const MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent)
 const undoKeys = MAC ? 'Meta+Z' : 'Control+Z'
 const redoKeys = MAC ? 'Meta+Shift+Z' : 'Control+Y Control+Shift+Z'
@@ -219,13 +222,13 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const notifyUnsaved = useCallback(() => registration.current?.changed(), [])
   const [rows, setRows] = useState<TimingBlock[]>([])
   const [waveform, setWaveform] = useState<Waveform | null>(null)
-  const [drafts, setDraftState] = useState<Drafts>({})
-  const draftsRef = useRef<Drafts>({})
-  const history = useRef<{ past: Drafts[]; future: Drafts[]; gesture: string | null }>({ past: [], future: [], gesture: null })
-  const [historySize, setHistorySize] = useState({ past: 0, future: 0 })
   const [selected, setSelected] = useState<number | null>(initialIndex)
   const [selectionVersion, setSelectionVersion] = useState(0)
   const [problems, setProblems] = useState<TimingProblem[]>([])
+  const history = useEditHistory((timingChanged) => { if (timingChanged) setProblems([]); notifyUnsaved() })
+  const { edits } = history
+  const drafts = edits.timing
+  const songNotes = useSongNotes(api, song.id, song.status.notes, busy || song.status.separation !== 'ready')
   const [tab, setTab] = useState<'block' | 'lyrics' | 'screen'>('block')
   const [screen, setScreen, screenNow] = useNotifiedState(() => initialMonitorSettings(song), notifyUnsaved)
   const [screenDraft, setScreenDraft, screenDraftNow] = useNotifiedState(() => initialMonitorSettings(song), notifyUnsaved)
@@ -283,6 +286,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const settingsButton = useRef<HTMLButtonElement>(null)
   const request = useRef(false)
   const saveRequest = useRef(false)
+  const pitchHeld = useRef(false)
   const timingSequence = useRef(0)
   const headerRef = useRef<HTMLElement>(null)
   const controlsRef = useRef<HTMLDivElement>(null)
@@ -293,7 +297,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const proxyCycle = useRef(workCycle)
   const retryAfterWork = useRef(Boolean((song.job && song.job.kind !== 'proxy') || (song.last_job && song.last_proxy_job && song.last_job.created_at > song.last_proxy_job.created_at)))
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
-  const confirmReset = useConfirmToast(visible ? drafts : null)
+  const confirmReset = useConfirmToast(visible ? edits : null)
   const narrow = useSyncExternalStore(subscribeNarrow, narrowNow, narrowNow)
   const shortHeight = useSyncExternalStore(subscribeShortHeight, shortHeightNow, shortHeightNow)
   const drawerMode = narrow || !monitorFits
@@ -302,9 +306,12 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     setTab('lyrics'); if (drawerMode) setDrawer(true)
   }
   const dirtyCount = Object.keys(drafts).length
+  const notesDirty = edits.notes !== undefined
+  const dirty = dirtyCount > 0 || notesDirty
+  const dirtyWhat = [dirtyCount > 0 && '타이밍', notesDirty && '음정'].filter(Boolean).join('과 ')
   const typing = inputDrafted || (titleEditing && title.trim() !== song.title) || (artistEditing && artist.trim() !== (song.artist ?? '')) || opacityDraft !== String(screenDraft.boxOpacity)
   const projectChanged = Boolean(onSaveProject && (project?.dirty || typing))
-  const saveBlocked = pending ? '저장하는 중입니다' : busy && (dirtyCount > 0 || !projectChanged) ? '작업 중에는 저장할 수 없습니다' : !dirtyCount && !projectChanged ? '저장할 변경이 없습니다' : null
+  const saveBlocked = pending ? '저장하는 중입니다' : busy && (dirty || !projectChanged) ? '작업 중에는 저장할 수 없습니다' : !dirty && !projectChanged ? '저장할 변경이 없습니다' : null
   const sourceless = !song.source
   const unmade = song.status.separation === 'none' && song.status.notes === 'none'
   const makeLabel = unmade ? '만들기' : '다시 만들기'
@@ -352,7 +359,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
 
   useAbortableEffect((signal) => {
     signal.addEventListener('abort', () => cancelConfirmation())
-  }, [api, song.id, song.has_lyrics, song.lyrics_revision, song.status.alignment, busy, visible, drafts, rows, selected, lyricsOpen, lyricsDirty, cancelConfirmation])
+  }, [api, song.id, song.has_lyrics, song.lyrics_revision, song.status.alignment, busy, visible, edits, rows, selected, lyricsOpen, lyricsDirty, cancelConfirmation])
   useApplyEffect(() => {
     if (proxyCycle.current !== workCycle) { proxyCycle.current = workCycle; proxyAttempted.current = false; retryAfterWork.current = true }
     if (song.job?.kind === 'proxy') { proxyAttempted.current = true; retryAfterWork.current = false; return }
@@ -385,7 +392,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       if (!narrow) mixerElement.style.width = `${window.innerWidth - inspectorWidth}px`
       const mixerHeight = mixerElement.getBoundingClientRect().height
       mixerElement.style.width = ''
-      const detail = timeline.querySelector<HTMLElement>('[aria-label="상세 타임라인"]')
+      const detail = timeline.querySelector<HTMLElement>('[data-detail-size]')
       const overhead = timeline.getBoundingClientRect().height - (detail?.getBoundingClientRect().height ?? 0)
       const other = header.getBoundingClientRect().height + controls.getBoundingClientRect().height + mixerHeight + overhead
       setMonitorFits(window.innerHeight >= other + timelineMin(shortHeight) + MONITOR_RESERVE)
@@ -407,31 +414,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     setLayout(next); writeLayout(layoutStorage(), next)
   }
   function choose(index: number, openInspector = true): void { setSelected(index); if (openInspector) setSelectionVersion((previous) => previous + 1); setTab('block'); if (drawerMode && openInspector) setDrawer(true) }
-  function setDrafts(next: Drafts): void {
-    draftsRef.current = next; history.current = { past: [], future: [], gesture: null }
-    setDraftState(next); setHistorySize({ past: history.current.past.length, future: history.current.future.length })
-    notifyUnsaved()
-  }
-  function record(next: Drafts, gesture: string | null): void {
-    const previous = draftsRef.current
-    if (JSON.stringify(previous) === JSON.stringify(next)) return
-    const state = history.current
-    if (gesture === null || gesture !== state.gesture) state.past = [...state.past.slice(1 - HISTORY_LIMIT), previous]
-    state.future = []; state.gesture = gesture
-    draftsRef.current = next; setDraftState(next); setHistorySize({ past: history.current.past.length, future: history.current.future.length })
-    setProblems([]); notifyUnsaved()
-  }
-  function step(direction: 'undo' | 'redo'): void {
-    const state = history.current
-    const source = direction === 'undo' ? state.past : state.future
-    const target = source.at(-1)
-    if (!target || saveRequest.current) return
-    if (direction === 'undo') { state.past = state.past.slice(0, -1); state.future = [...state.future, draftsRef.current] }
-    else { state.future = state.future.slice(0, -1); state.past = [...state.past, draftsRef.current] }
-    state.gesture = null
-    draftsRef.current = target; setDraftState(target); setHistorySize({ past: history.current.past.length, future: history.current.future.length })
-    setProblems([]); notifyUnsaved()
-  }
+  function step(direction: 'undo' | 'redo'): void { if (!saveRequest.current && !pitchHeld.current) history.step(direction) }
   function historyKeydown(event: KeyboardEvent): void {
     const action = historyKey(event, MAC)
     if (!action || typingTarget(event.target) || request.current) return
@@ -440,24 +423,28 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   }
   function update(change: TimingBlock | TimingBlock[], gesture?: string): void {
     if (saveRequest.current) return
-    const next = { ...draftsRef.current }
+    const next = { ...history.now.current.timing }
     for (const item of Array.isArray(change) ? change : [change]) {
       const original = rows.find((row) => row.index === item.index)
       if (!original) continue
       if (JSON.stringify(original) === JSON.stringify(item)) delete next[item.index]
       else next[item.index] = item
     }
-    record(next, gesture ?? null)
+    history.record({ timing: next }, gesture ?? null)
   }
   function resetBlock(): void {
     if (!block || saveRequest.current) return
-    const next = { ...draftsRef.current }
+    const next = { ...history.now.current.timing }
     if (block.index in next) delete next[block.index]
     else if (block.modified) next[block.index] = null
-    record(next, null)
+    history.record({ timing: next }, null)
+  }
+  function changeNotes(next: VocalNote[] | null, gesture?: string): void {
+    if (saveRequest.current || busy || !songNotes.value) return
+    history.record({ notes: notesDraft(next, songNotes.value) }, gesture ?? null)
   }
   function leaveBlocked(): string | null {
-    if (saveRequest.current) return '타이밍을 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.'
+    if (saveRequest.current) return '편집한 내용을 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.'
     return request.current ? '' : null
   }
   async function confirmLeave(reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
@@ -467,10 +454,10 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     const lyrics = lyricsOpen && lyricsDirty
     const screenChanged = screenUnapplied()
     const recording = recordingDesk.unsaved(song.id)
-    if (!timing && !lyrics && !screenChanged && !recording) return true
+    if (!timing && !notesDirty && !lyrics && !screenChanged && !recording) return true
     request.current = true
     try {
-      const what = unsavedPhrase([timing && { text: `블록 ${dirtyCount}개의 타이밍`, batchim: true }, lyrics && { text: '가사', batchim: false }, screenChanged && { text: '화면 설정', batchim: true }, recording && { text: '녹음', batchim: true }])
+      const what = unsavedPhrase([timing && { text: `블록 ${dirtyCount}개의 타이밍`, batchim: true }, notesDirty && { text: '음정', batchim: true }, lyrics && { text: '가사', batchim: false }, screenChanged && { text: '화면 설정', batchim: true }, recording && { text: '녹음', batchim: true }])
       const close = reason === 'close'
       return await confirm({ title: '편집기 닫기', message: `저장하지 않은 ${what} 버리고 ${close ? '닫을까요?' : '이동할까요?'}`, action: close ? '버리고 닫기' : '버리고 이동' })
     } finally { request.current = false }
@@ -485,7 +472,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     request.current = true
     try {
       const screenChanged = action === 'export' && screenUnapplied()
-      if ((dirtyCount || screenChanged) && !await confirm(action === 'export' ? { title: '내보내기', message: `${[dirtyCount ? '저장하지 않은 타이밍' : '', screenChanged ? '적용하지 않은 화면 설정' : ''].filter(Boolean).join('과 ')}은 내보내기에 반영되지 않습니다. 계속할까요?`, action: '계속' } : { title: makeLabel, message: `저장하지 않은 타이밍이 있습니다. ${makeLabel}를 열까요?`, action: '열기' })) return
+      if ((dirty || screenChanged) && !await confirm(action === 'export' ? { title: '내보내기', message: `${[dirty ? `저장하지 않은 ${dirtyWhat}` : '', screenChanged ? '적용하지 않은 화면 설정' : ''].filter(Boolean).join('과 ')}은 내보내기에 반영되지 않습니다. 계속할까요?`, action: '계속' } : { title: makeLabel, message: `저장하지 않은 ${dirtyWhat}이 있습니다. ${makeLabel}를 열까요?`, action: '열기' })) return
       if (action === 'export') onOpenExport?.(); else onOpenMake?.()
     } finally { request.current = false }
   }
@@ -568,8 +555,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     finally { screenRequest.current = false; setScreenPending(false) }
   }
   function discard(): void {
-    if (!dirtyCount || request.current || saveRequest.current) return
-    confirmReset({ message: `저장하지 않은 블록 ${dirtyCount}개의 수정을 되돌릴까요?`, action: '초기화', onConfirm: () => { if (request.current || saveRequest.current) return; setDrafts({}); setProblems([]) } })
+    if (!dirty || request.current || saveRequest.current) return
+    const what = [dirtyCount > 0 && `블록 ${dirtyCount}개`, notesDirty && '음정'].filter(Boolean).join('와 ')
+    confirmReset({ message: `저장하지 않은 ${what}의 수정을 되돌릴까요?`, action: '초기화', onConfirm: () => { if (request.current || saveRequest.current) return; history.replace({ timing: {}, notes: undefined }); setProblems([]) } })
   }
   async function openLyrics(): Promise<void> {
     if (!visible || busy || request.current || saveRequest.current) return
@@ -589,27 +577,51 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     } finally { request.current = false }
   }
   async function save(): Promise<boolean> {
-    const current = draftsRef.current
-    if (Object.keys(current).length === 0 || pending || busy || !visible || saveRequest.current) return false
+    const { timing, notes } = history.now.current
+    const timingEdited = Object.keys(timing).length > 0
+    if ((!timingEdited && notes === undefined) || pending || busy || !visible || saveRequest.current) return false
     saveRequest.current = true
     timingSequence.current += 1
     setPending(true); setError(null)
+    let changed = false
     try {
-      const result = await api.saveTimingBlocks(song.id, draftUpdates(current))
-      timingSequence.current += 1
-      setTimingLoad({ key: timingKey, api, status: 'ready' })
-      setRows(result.blocks); setDrafts({}); setProblems(result.problems); onChanged()
-      return true
+      if (timingEdited) {
+        const result = await api.saveTimingBlocks(song.id, draftUpdates(timing))
+        changed = true
+        timingSequence.current += 1
+        setTimingLoad({ key: timingKey, api, status: 'ready' })
+        setRows(result.blocks); history.replace({ timing: {} }); setProblems(result.problems)
+      }
     } catch (reason) {
       setProblems(reason instanceof ApiError ? reason.problems : [])
-      setError(errorMessage(reason, '타이밍을 저장하지 못했습니다.'))
-      return false
-    } finally { saveRequest.current = false; setPending(false) }
+      return finishSave(errorMessage(reason, '타이밍을 저장하지 못했습니다.'), changed)
+    }
+    try {
+      if (notes !== undefined) {
+        songNotes.receive(await api.saveNotes(song.id, notes))
+        changed = true
+        history.replace({ notes: undefined })
+      }
+    } catch (reason) { return finishSave(errorMessage(reason, '음정을 저장하지 못했습니다.'), changed) }
+    return finishSave(null, changed)
+  }
+  function finishSave(failure: string | null, changed: boolean): boolean {
+    saveRequest.current = false; setPending(false); setError(failure)
+    if (changed) onChanged()
+    return failure === null
+  }
+  function editsUnsaved(): boolean {
+    const { timing, notes } = history.now.current
+    return Object.keys(timing).length > 0 || notes !== undefined
   }
   async function flushForProjectSave(): Promise<string | null> {
     const notes: string[] = []
     if (!await settleWrites()) notes.push('저장하지 못한 제목·가수·화면 설정 수정은 프로젝트 파일에 들어가지 않았어요.')
-    if (Object.keys(draftsRef.current).length > 0 && !await save()) notes.push('반영하지 못한 타이밍 수정은 프로젝트 파일에 들어가지 않았어요.')
+    if (editsUnsaved() && !await save()) {
+      const { timing, notes: pitch } = history.now.current
+      const what = [Object.keys(timing).length > 0 && '타이밍', pitch !== undefined && '음정'].filter(Boolean).join('·')
+      notes.push(`반영하지 못한 ${what} 수정은 프로젝트 파일에 들어가지 않았어요.`)
+    }
     if (lyricsOpen && lyricsDirty) notes.push('저장하지 않은 가사 편집은 프로젝트 파일에 들어가지 않았어요.')
     if (screenUnapplied()) notes.push('적용하지 않은 화면 설정은 프로젝트 파일에 들어가지 않았어요.')
     return notes.length > 0 ? notes.join(' ') : null
@@ -626,7 +638,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       || (titleEditingNow.current && titleNow.current.trim() !== song.title)
       || (artistEditingNow.current && artistNow.current.trim() !== (song.artist ?? ''))
       || opacityDraftNow.current !== String(currentScreen.boxOpacity)
-    return Object.keys(draftsRef.current).length > 0 || (lyricsOpenNow.current && lyricsUnsaved(lyricsDraftNow.current, song.has_lyrics)) || typing || screenUnapplied() || recordingDesk.unsaved(song.id)
+    return editsUnsaved() || (lyricsOpenNow.current && lyricsUnsaved(lyricsDraftNow.current, song.has_lyrics)) || typing || screenUnapplied() || recordingDesk.unsaved(song.id)
   }
   const playback: PlaybackHandlers = {
     playable,
@@ -702,6 +714,17 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     signal.addEventListener('abort', () => window.removeEventListener('keydown', keydown))
   }, [keysEnabled, latest])
   usePlaybackKeys(keysEnabled, latest)
+  const notesLock = song.status.notes !== 'ready' ? '만들기를 마치면 음정을 고칠 수 있습니다.' : songNotes.error ?? (songNotes.value ? null : '음표를 불러오는 중입니다.')
+  const pitch = {
+    notes: songNotes.value ? shownNotes(edits.notes, songNotes.value) : NO_NOTES,
+    edited: edits.notes === undefined ? songNotes.value?.edited ?? false : edits.notes !== null,
+    editable: !pending && !busy,
+    lock: notesLock,
+    error: song.status.notes === 'ready' ? songNotes.error : null,
+    semitones: mixer.playKey,
+    onChange: changeNotes,
+    onHold: (held: boolean) => { pitchHeld.current = held }
+  }
   const needsAttention = blocks.filter((row) => row.issue && !row.resolved)
   const nextAttention = needsAttention.find((row) => row.index > (selected ?? -1)) ?? needsAttention[0]
   const timeLock = activeWaveform || waveStatus === 'error' ? null : '파형을 불러오는 동안 시각을 바꿀 수 없습니다.'
@@ -753,7 +776,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     {drawerMode && <Button size="small" variant="secondary" appearance="outlined" onClick={() => { setDrawer(false); settingsButton.current?.focus() }}>설정 닫기</Button>}
     <Tabs aria-label="인스펙터" className={INSPECTOR_TABS_CLASS_NAME} value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: <div className="relative min-h-full">{screenPanel}{applying && <ScreenApplying />}</div> }]} />
   </aside>
-  const monitor = (shown: PracticePlayback, fill = false) => <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} {...shown} reloadKey={reloadKey} backgroundRevision={backgroundRevision} fontCache={fontCache} fill={fill} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />
+  const monitor = (shown: PracticePlayback, fill = false) => <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} {...shown} reloadKey={JSON.stringify([reloadKey, song.guide_playback_revision ?? null])} backgroundRevision={backgroundRevision} fontCache={fontCache} fill={fill} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />
   const modeSwitch = <ModeSwitch mode={practicing ? 'practice' : 'edit'} lock={practiceLocked} onChange={(next) => void changeMode(next)} />
   return <>{dialog}{visible && practicing && <PracticeScreen api={api} song={song} lines={lines} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRoot} pauseRef={practicePause} onBack={() => void back()} renderMonitor={(shown) => monitor(shown, true)} />}<div ref={editorRoot} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
     <header ref={headerRef} className="shrink-0 border-b border-slate-200 bg-white px-3 py-2">
@@ -766,9 +789,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       {(onOpenMake || sourceless) && <Button size="small" variant={unmade && !sourceless ? 'primary' : 'secondary'} appearance={unmade && !sourceless ? 'filled' : 'outlined'} disabled={sourceless || busy || screenPending || titlePending} onClick={() => void openAction('make')}>{makeLabel}</Button>}
       <div className="ml-auto flex items-center gap-2">
         {!practicing && modeSwitch}
-        <IconAction label="실행 취소" icon="undo" quiet keyshortcuts={undoKeys} description={undoLabel} disabled={!historySize.past || pending} onClick={() => step('undo')} />
-        <IconAction label="다시 실행" icon="redo" quiet keyshortcuts={redoKeys} description={redoLabel} disabled={!historySize.future || pending} onClick={() => step('redo')} />
-        <IconAction label="초기화" icon="reset" danger filled disabled={!dirtyCount || pending} reason={pending ? '저장하는 중입니다' : !dirtyCount ? '되돌릴 수정이 없습니다' : null} description="저장 전 상태로 되돌립니다" onClick={discard} />
+        <IconAction label="실행 취소" icon="undo" quiet keyshortcuts={undoKeys} description={undoLabel} disabled={!history.size.past || pending} onClick={() => step('undo')} />
+        <IconAction label="다시 실행" icon="redo" quiet keyshortcuts={redoKeys} description={redoLabel} disabled={!history.size.future || pending} onClick={() => step('redo')} />
+        <IconAction label="초기화" icon="reset" danger filled disabled={!dirty || pending} reason={pending ? '저장하는 중입니다' : !dirty ? '되돌릴 수정이 없습니다' : null} description="저장 전 상태로 되돌립니다" onClick={discard} />
         {(onOpenExport || sourceless) && <IconAction label="내보내기" icon="export" showLabel disabled={sourceless || mixer.guideSaving || screenPending || titlePending || (busy && song.job?.kind !== 'export') || Boolean(exportDisabledReason(song))} reason={sourceless ? '먼저 음원을 넣어 주세요.' : mixer.guideSaving || screenPending || titlePending ? '설정을 저장하는 중입니다.' : busy && song.job?.kind !== 'export' ? '작업이 끝난 뒤 내보낼 수 있습니다.' : exportDisabledReason(song)} onClick={() => void openAction('export')} />}
         <IconAction label="저장" icon="save" primary showLabel keyshortcuts={saveKeys} disabled={saveBlocked !== null} reason={saveBlocked} description={saveLabel} onClick={() => { if (onSaveProject) onSaveProject(); else void save() }} />
         {drawerMode && <Button ref={settingsButton} size="small" variant="secondary" appearance="outlined" aria-expanded={drawer} onClick={() => { if (drawer) { setDrawer(false); settingsButton.current?.focus() } else setDrawer(true) }}>설정</Button>}
@@ -793,12 +816,12 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     </div>
     <div ref={timelineRef} className={`relative flex min-h-0 flex-col ${monitorFits ? 'shrink-0' : 'flex-1 overflow-x-hidden overflow-y-auto'}`}>
       {monitorFits && activeWaveform && <PanelSeparator orientation="horizontal" label="타임라인 높이 조절" value={detailHeight ?? timelineDefault(windowHeight, shortHeight)} min={detailMin} max={detailMax} className="inset-x-0 -top-1" onPreview={setTimelineDrag} onCommit={(value) => saveLayout({ timelineHeight: value })} onReset={() => { setTimelineDrag(null); saveLayout({ timelineHeight: undefined }) }} />}
-      {activeWaveform ? <Timeline key={activeWaveform.duration} api={api} songId={song.id} waveform={activeWaveform} mutes={laneMutes(mixer)} blocks={blocks} selected={selected} selectionVersion={selectionVersion} editable={!pending} busy={busy} emptyState={emptyState} resetIndices={resetIndices} drafts={drafts} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} problems={problems} position={position} playing={playing && !repeating} detailHeight={detailHeight} reveal={reveal} snap={layout.snap ?? true} stopped={!playing} onSnapChange={(snap) => saveLayout({ snap })} onSelect={choose} onChange={update} onSeek={(time) => mixer.seek(time)} onAddLyrics={() => void openLyrics()} onShowLyrics={() => { setTab('lyrics'); if (drawerMode) setDrawer(true) }} /> : <TimelinePlaceholder mutes={laneMutes(mixer)} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} detailHeight={detailHeight} wave={song.status.separation !== 'ready' ? song.job?.kind === 'make' ? 'loading' : 'idle' : waveStatus === 'error' ? 'error' : 'loading'} />}
+      {activeWaveform ? <Timeline key={activeWaveform.duration} api={api} songId={song.id} waveform={activeWaveform} mutes={laneMutes(mixer)} blocks={blocks} selected={selected} selectionVersion={selectionVersion} editable={!pending} busy={busy} emptyState={emptyState} resetIndices={resetIndices} drafts={drafts} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} problems={problems} pitch={pitch} position={position} playing={playing && !repeating} detailHeight={detailHeight} reveal={reveal} snap={layout.snap ?? true} stopped={!playing} onSnapChange={(snap) => saveLayout({ snap })} onSelect={choose} onChange={update} onSeek={(time) => mixer.seek(time)} onAddLyrics={() => void openLyrics()} onShowLyrics={() => { setTab('lyrics'); if (drawerMode) setDrawer(true) }} /> : <TimelinePlaceholder mutes={laneMutes(mixer)} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} detailHeight={detailHeight} wave={song.status.separation !== 'ready' ? song.job?.kind === 'make' ? 'loading' : 'idle' : waveStatus === 'error' ? 'error' : 'loading'} />}
     </div>
     <Modal isOpen={lyricsOpen && visible} onClose={() => void closeLyrics()} title="가사 편집" widthPx={960} footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4"><Button variant="secondary" appearance="outlined" onClick={() => void closeLyrics()}>닫기</Button><div ref={setLyricsActions} className="flex gap-2" /></div>}>
       <div className="space-y-5 px-5 pb-5">
       {jobError && <p role="alert" className="rounded bg-rose-50 p-3 text-sm text-rose-700">{jobError}</p>}
-      {lyricsOpen && <LyricsEditor api={api} song={song} busy={busy} visible={lyricsOpen && visible} onSaved={(value) => { setDrafts({}); setProblems([]); onSaved(value) }} onMake={async () => { if (await onMake()) setLyricsOpen(false) }} onDraftChange={(next: LyricsDraftStatus) => setLyricsDraft((previous) => sameLyricsDraft(previous, next) ? previous : next)} onSubmittingChange={setLyricsSubmitting} actionsTarget={lyricsActions} />}
+      {lyricsOpen && <LyricsEditor api={api} song={song} busy={busy} visible={lyricsOpen && visible} onSaved={(value) => { history.replace({ timing: {} }); setProblems([]); onSaved(value) }} onMake={async () => { if (await onMake()) setLyricsOpen(false) }} onDraftChange={(next: LyricsDraftStatus) => setLyricsDraft((previous) => sameLyricsDraft(previous, next) ? previous : next)} onSubmittingChange={setLyricsSubmitting} actionsTarget={lyricsActions} />}
       </div>
     </Modal>
   </div></>

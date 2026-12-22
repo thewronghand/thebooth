@@ -291,7 +291,7 @@ it('재생 중 문서가 숨으면 영상을 멈추고 한 번 그리며 루프�
 
 it('사본이 없는 영상 곡을 열면 사본 작업을 자동 요청한다', async () => {
   const start = vi.fn().mockResolvedValue(true)
-  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }), getNotes: vi.fn().mockResolvedValue({ notes: [], auto: [], edited: false }) } as unknown as Api
   parent = new HookHarness(() => EditorScreen({ api, song: { ...song, preview_video: 'none' }, visible: true, busy: false, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
   await parent.flush()
   expect(start).toHaveBeenCalledOnce()
@@ -396,7 +396,7 @@ it('모니터는 접근 가능한 영역이며 사본 재시도 버튼의 대상
 
 it('취소된 사본이 남은 곡을 다시 열면 사본 생성을 한 번 요청한다', async () => {
   const start = vi.fn().mockResolvedValue(true)
-  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }), getNotes: vi.fn().mockResolvedValue({ notes: [], auto: [], edited: false }) } as unknown as Api
   const lastProxy = { id: 'old', kind: 'proxy', status: 'cancelled' } as Song['last_proxy_job']
   parent = new HookHarness(() => EditorScreen({ api, song: { ...song, preview_video: 'stale', last_proxy_job: lastProxy }, visible: true, busy: false, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
   await parent.flush()
@@ -405,7 +405,7 @@ it('취소된 사본이 남은 곡을 다시 열면 사본 생성을 한 번 요
 
 it('이미 진행 중인 사본을 취소하면 같은 편집기에서 자동으로 재시작하지 않는다', async () => {
   const start = vi.fn().mockResolvedValue(true)
-  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }), getNotes: vi.fn().mockResolvedValue({ notes: [], auto: [], edited: false }) } as unknown as Api
   let current: Song = { ...song, preview_video: 'none', job: { job_id: 'p', kind: 'proxy', status: 'running' } }
   parent = new HookHarness(() => EditorScreen({ api, song: current, visible: true, busy: false, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
   await parent.flush()
@@ -416,7 +416,7 @@ it('이미 진행 중인 사본을 취소하면 같은 편집기에서 자동으
 
 it('첫 영상 만들기 모달 뒤에서는 사본을 시작하지 않고 준비된 사본이 옛 취소보다 우선한다', async () => {
   const start = vi.fn().mockResolvedValue(true)
-  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }), getNotes: vi.fn().mockResolvedValue({ notes: [], auto: [], edited: false }) } as unknown as Api
   let current: Song = { ...song, has_lyrics: false, preview_video: 'none', status: { separation: 'none', notes: 'none', alignment: 'none' } }
   let makeOpen = true; let busy = false
   parent = new HookHarness(() => EditorScreen({ api, song: current, visible: true, busy, makeOpen, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
@@ -430,7 +430,7 @@ it('첫 영상 만들기 모달 뒤에서는 사본을 시작하지 않고 준�
 
 it.each(['make', 'export'] as const)('%s 작업 뒤 사본이 없으면 이전 시도와 무관하게 한 번 시작한다', async (kind) => {
   const start = vi.fn().mockResolvedValue(true)
-  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }), getNotes: vi.fn().mockResolvedValue({ notes: [], auto: [], edited: false }) } as unknown as Api
   let current: Song = { ...song, preview_video: 'none' }; let makeOpen = false; let busy = false
   parent = new HookHarness(() => EditorScreen({ api, song: current, visible: true, busy, makeOpen, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
   await parent.flush(); expect(start).toHaveBeenCalledTimes(1)
@@ -446,7 +446,7 @@ it.each(['make', 'export'] as const)('%s 작업 뒤 사본이 없으면 이전 �
 it('이전 사본 시작 응답이 늦게 도착해도 새 작업의 실패 표시를 지우지 않는다', async () => {
   let finishOld!: (started: boolean) => void
   const start = vi.fn().mockImplementationOnce(() => new Promise<boolean>((resolve) => { finishOld = resolve })).mockResolvedValueOnce(false)
-  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }), getNotes: vi.fn().mockResolvedValue({ notes: [], auto: [], edited: false }) } as unknown as Api
   let current: Song = { ...song, preview_video: 'none' }; let busy = false
   parent = new HookHarness(() => EditorScreen({ api, song: current, visible: true, busy, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
   await parent.flush()
@@ -459,7 +459,7 @@ it('이전 사본 시작 응답이 늦게 도착해도 새 작업의 실패 표�
 
 it.each([true, false])('목록에서 돌아온 뒤 실패한 사본의 작업 선후 관계에 따라 재시도한다 (작업이 나중=%s)', async (workIsNewer) => {
   const start = vi.fn().mockResolvedValue(true)
-  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }) } as unknown as Api
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }), getNotes: vi.fn().mockResolvedValue({ notes: [], auto: [], edited: false }) } as unknown as Api
   const early = '2026-11-22T01:00:00.000001+00:00'; const late = '2026-11-22T01:00:00.000002+00:00'
   const current: Song = { ...song, preview_video: 'none', last_job: snapshot({ id: 'export', kind: 'export', status: 'done', created_at: workIsNewer ? late : early }), last_proxy_job: snapshot({ id: 'proxy', kind: 'proxy', status: 'failed', created_at: workIsNewer ? early : late }) }
   parent = new HookHarness(() => EditorScreen({ api, song: current, visible: true, busy: false, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))

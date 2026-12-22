@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from importlib.metadata import version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import numpy as np
 import uvicorn
@@ -48,6 +48,7 @@ from thebooth import (
     write_access,
 )
 from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
+from thebooth.note import Note
 from thebooth.progress import Progress
 from thebooth.tone import ToneChoice
 from thebooth.visualizer.common import SquareView, WideView
@@ -241,6 +242,20 @@ class TimingBatchItem(BaseModel):
 class TimingBatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     blocks: list[TimingBatchItem]
+
+
+class NotesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    # null이면 고친 음표를 버리고 자동 결과로 돌아간다.
+    # JSON 배열은 list라 strict 모델이 tuple로 받지 않는다. 배열 자리만 느슨하게 받는다.
+    notes: list[Annotated[tuple[float, float, int], Field(strict=False)]] | None
+
+
+def _vocal_notes(value: library.VocalNotes) -> dict[str, Any]:
+    def rows(notes: list[Note]) -> list[list[float]]:
+        return [[note.start, note.end, note.midi] for note in notes]
+
+    return {"notes": rows(value.notes), "auto": rows(value.auto), "edited": value.edited}
 
 
 class PreviewSubtitlesRequest(BaseModel):
@@ -1116,7 +1131,19 @@ def create_app(
             if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
                 raise
             return _error(str(exc), 400)
-        return {"notes": [[note.start, note.end, note.midi] for note in notes]}
+        return _vocal_notes(notes)
+
+    @app.put("/songs/{song_id}/notes")
+    def put_notes(song_id: str, body: NotesRequest) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            if editing_job(song_id) is not None:
+                return _error("작업 중에는 음정을 바꿀 수 없습니다.", 409)
+            try:
+                notes = None if body.notes is None else [Note(*row) for row in body.notes]
+                return _vocal_notes(song_library.save_notes(song_id, notes))
+            except (ValueError, OSError) as exc:
+                return _error(str(exc), 400)
 
     @app.get("/songs/{song_id}/audio")
     def get_audio(

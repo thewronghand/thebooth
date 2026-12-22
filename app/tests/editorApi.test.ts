@@ -37,6 +37,13 @@ it('보컬 음표를 곡 아이디로 요청한다', async () => {
   expect(fetchMock.mock.calls[0][0].pathname).toBe('/songs/a%2Fb/notes')
 })
 
+it('고친 음표와 자동 음정으로 되돌리기(null)를 같은 주소에 저장한다', async () => {
+  const fetchMock = vi.fn().mockImplementation(async () => new Response('{"notes":[],"auto":[],"edited":false}'))
+  vi.stubGlobal('fetch', fetchMock)
+  await api.saveNotes('a/b', [[1, 1.5, 61]]); await api.saveNotes('a/b', null)
+  expect(fetchMock.mock.calls.map(([url, init]) => [url.pathname, init.method, init.body])).toEqual([['/songs/a%2Fb/notes', 'PUT', '{"notes":[[1,1.5,61]]}'], ['/songs/a%2Fb/notes', 'PUT', '{"notes":null}']])
+})
+
 it('믹서 트랙 배율 헤더와 키 미리듣기 요청을 전송한다', async () => {
   const fetchMock = vi.fn().mockResolvedValueOnce(new Response(new Uint8Array([1]), { headers: { 'X-Thebooth-Gain': '1.75' } }))
     .mockResolvedValueOnce(new Response('{"reduction_db":-2.5}'))

@@ -358,10 +358,10 @@ describe('편집기 흐름', () => {
   it('초기화 확인은 수정이 바뀌거나 편집기가 숨으면 닫히도록 그 기준을 넘긴다', async () => {
     await mount()
     const before = confirmKeys.at(-1)
-    expect(before).toEqual({})
+    expect(before).toEqual({ timing: {}, notes: undefined })
     await moveKey()
     const edited = confirmKeys.at(-1)
-    expect(edited).not.toBe(before); expect(Object.keys(edited as object)).toHaveLength(1)
+    expect(edited).not.toBe(before); expect(Object.keys((edited as { timing: object }).timing)).toHaveLength(1)
     visible = false; parent!.rerender(); await sync()
     expect(confirmKeys.at(-1)).toBeNull()
   })
@@ -403,7 +403,7 @@ describe('편집기 흐름', () => {
     finish({ blocks: [row], problems: [] }); await sync()
     await expect(guards.confirm()).resolves.toBe(true)
   })
-  it('만들기 진행 중 확인과 같은 체인에 있어도, 편집기의 다른 확인 창이 떠 있거나 타이밍을 저장하는 중이면 진행 중 확인 없이 먼저 막고, 아니면 진행 중 → 타이밍 순으로 묻는다', async () => {
+  it('만들기 진행 중 확인과 같은 체인에 있어도, 편집기의 다른 확인 창이 떠 있거나 편집한 내용을 저장하는 중이면 진행 중 확인 없이 먼저 막고, 아니면 진행 중 → 타이밍 순으로 묻는다', async () => {
     const guards = createLeaveGuards(); registerLeaveGuard = guards.register
     const running = new HookHarness(() => RunningMakeGuard({ job: 'make-1', registerLeaveGuard: guards.register, onCancel: () => {} }))
     try {
@@ -423,7 +423,7 @@ describe('편집기 흐름', () => {
       click(button(parent!.tree, '저장')); await sync()
       const saving = guards.confirm(); await settle()
       expect(runningDialog().props.isOpen).toBe(false)
-      await expect(saving).resolves.toEqual({ blocked: expect.stringContaining('타이밍을 저장하는 중') })
+      await expect(saving).resolves.toEqual({ blocked: expect.stringContaining('편집한 내용을 저장하는 중') })
       finish({ blocks: [row], problems: [] }); await sync()
       await moveKey()
       const leaving = guards.confirm(); await settle()

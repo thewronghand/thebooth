@@ -32,7 +32,7 @@ beforeEach(() => {
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
 
 it('모니터에 지금 재생하는 키를 넘긴다', async () => {
-  const api = { getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }), getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), audioUrl: () => '' } as unknown as Api
+  const api = { getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }), getNotes: vi.fn().mockResolvedValue({ notes: [], auto: [], edited: false }), getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), audioUrl: () => '' } as unknown as Api
   harness = new HookHarness(() => EditorScreen({ api, song, busy: false, visible: true, initialIndex: 0, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true }))
   await harness.flush()
   expect(findElement(harness.tree, (item) => item.type === Monitor)?.props.semitones).toBe(-4)

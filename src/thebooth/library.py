@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import json
+import math
 import os
 import re
 import secrets
@@ -44,6 +45,7 @@ from thebooth import (
     video_options,
     write_access,
 )
+from thebooth.audio import SAMPLE_RATE
 from thebooth.progress import JobCancelled, NullProgress, Progress, SpanProgress
 from thebooth.stems import Stems
 from thebooth.tone import (
@@ -86,7 +88,7 @@ from thebooth.visualizer.live import FrameRequest, FrameRequests
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner, Alignment
-    from thebooth.melody import Note
+    from thebooth.note import Note
     from thebooth.pitch import PitchExtractor
 
 ID_RE = re.compile(r"^[0-9]{8}-[0-9a-f]{6}$", re.ASCII)
@@ -94,11 +96,13 @@ SHA_RE = re.compile(r"^[0-9a-f]{64}$", re.ASCII)
 PROJECT_ID_RE = re.compile(r"^[0-9a-f]{32}$", re.ASCII)
 NO_SOURCE = "음원을 먼저 넣어 주세요."
 UNTITLED = "제목 없음"
-# 음원을 바꾸면 의미가 없어지는 작업 공간 파일(다시 처리하면 생긴다)
+NO_NOTES = "음표 결과가 없습니다. 먼저 만들기를 하세요."
+# 음원을 바꾸면 의미가 없어지는 작업 공간 파일(손으로 고친 음표 말고는 다시 처리하면 생긴다)
 DERIVED_FROM_SOURCE = (
     "source-audio.wav",
     "stems",
     "notes.json",
+    "note_edits.json",
     "alignment.json",
     "last_alignment_log.json",
     "preview",
@@ -106,6 +110,9 @@ DERIVED_FROM_SOURCE = (
 )
 # 음원 바꾸기 임시 폴더 접두사(같은 접두사의 .source-audio-*.wav는 파일이라 구분된다)
 _SOURCE_TEMP_PREFIX = ".source-"
+# 손으로 고친 음표. 자동 결과(notes.json)와 따로 두어 다시 만들어도 남는다.
+NOTE_EDITS = "note_edits.json"
+MIN_EDITED_NOTE_SECONDS = 0.05
 SOURCE_EXTENSIONS = frozenset(
     {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".webm", ".mp4", ".m4v", ".mov", ".mkv"}
 )
@@ -415,6 +422,37 @@ def _write_json(path: Path, value: str) -> None:
     finally:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class VocalNotes:
+    notes: list[Note]
+    auto: list[Note]
+
+    @property
+    def edited(self) -> bool:
+        return self.notes != self.auto
+
+
+def _note_edits_key(song: Song) -> str:
+    """음원을 바꾸다 옛 파일이 남아도 새 음원에 쓰이지 않게 원곡에 묶는다."""
+    return f"edits-v1-{require_source(song).sha256}"
+
+
+def _check_edited_notes(notes: list[Note], limit: float) -> None:
+    previous = 0.0
+    for note in notes:
+        if not (math.isfinite(note.start) and math.isfinite(note.end)):
+            raise ValueError("음표의 시각이 올바르지 않습니다.")
+        if not 1 <= note.midi <= 127:
+            raise ValueError("음표의 높이가 올바르지 않습니다.")
+        if note.start < 0 or note.end > limit + 0.001:
+            raise ValueError("음표가 곡 길이를 벗어났습니다.")
+        if note.end - note.start < MIN_EDITED_NOTE_SECONDS - 1e-6:
+            raise ValueError("음표가 너무 짧습니다.")
+        if note.start < previous:
+            raise ValueError("음표가 서로 겹칩니다.")
+        previous = note.end
 
 
 def safe_title(title: str) -> str:
@@ -1493,12 +1531,25 @@ class Library:
 
     def _saved_notes(self, song: Song) -> list[Note] | None:
         """지금 설정과 맞는 만들기 결과의 음표. 없거나 오래됐으면 None."""
+        if self.status(song, check_audio=False)["notes"] != "ready":
+            return None
+        return self.notes_file(song)[1]
+
+    def _auto_notes(self, song: Song) -> list[Note] | None:
         key = song.results.notes
-        if key is None or self.status(song, check_audio=False)["notes"] != "ready":
+        if key is None:
             return None
         return cache.load_melody_file(
             self.folder(song.id) / "notes.json", f"{key['extractor_key']}-v{key['version']}"
         )
+
+    def notes_file(self, song: Song) -> tuple[Path, list[Note] | None]:
+        """곡에 쓰는 음표와 그 파일. 손으로 고친 음표가 있으면 자동 결과 대신 그것이다."""
+        folder = self.folder(song.id)
+        edited = cache.load_melody_file(folder / NOTE_EDITS, _note_edits_key(song))
+        if edited is not None:
+            return folder / NOTE_EDITS, edited
+        return folder / "notes.json", self._auto_notes(song)
 
     def _scene(
         self,
@@ -1651,7 +1702,7 @@ class Library:
             song = self.read(song_id)
             notes = self._saved_notes(song)
             if notes is None:
-                raise ValueError("음표 결과가 없습니다. 먼저 만들기를 하세요.")
+                raise ValueError(NO_NOTES)
         levels = self._vocal_levels(song_id) if needs_levels(square, wide) else ()
         return {
             "notes": [[note.start, note.end, note.midi] for note in notes],
@@ -1675,13 +1726,35 @@ class Library:
             )
             return self._decorate_timing_blocks(song_id, rows)
 
-    def vocal_notes(self, song_id: str) -> list[Note]:
-        """만들기가 보컬에서 뽑아 둔 음표. 편집기 음절 줄에 막대로 보인다."""
+    def vocal_notes(self, song_id: str) -> VocalNotes:
+        """편집기가 보이고 고치는 음표. 지금 쓰는 음표와 자동 결과를 함께 준다."""
         with self.lock:
-            notes = self._saved_notes(self.read(song_id))
-        if notes is None:
-            raise ValueError("음표 결과가 없습니다. 먼저 만들기를 하세요.")
-        return notes
+            song = self.read(song_id)
+            notes = self._saved_notes(song)
+            auto = self._auto_notes(song)
+            if notes is None or auto is None:
+                raise ValueError(NO_NOTES)
+            return VocalNotes(notes, auto)
+
+    def save_notes(self, song_id: str, notes: list[Note] | None) -> VocalNotes:
+        """손으로 고친 음표를 저장한다. None이거나 자동 결과와 같으면 고친 것을 지운다."""
+        with self.lock:
+            saved = self.vocal_notes(song_id)
+            auto = saved.auto
+            path = self.folder(song_id) / NOTE_EDITS
+            if notes is None or notes == auto:
+                path.unlink(missing_ok=True)
+                return VocalNotes(auto, auto)
+            stems = cache.stem_headers(self.folder(song_id) / "stems")
+            if stems is None:
+                raise ValueError("보컬 분리 결과를 읽을 수 없습니다.")
+            # 자동 음표의 끝은 분석 창 때문에 곡 끝을 조금 넘을 수 있다. 자동 결과와 이미
+            # 저장한 음표의 끝까지는 받는다.
+            ends = [rows[-1].end for rows in (auto, saved.notes) if rows]
+            limit = max([stems[0][0][-1] / SAMPLE_RATE, *ends])
+            _check_edited_notes(notes, limit)
+            cache.save_melody_file(path, _note_edits_key(self.read(song_id)), notes)
+            return VocalNotes(notes, auto)
 
     def _decorate_timing_blocks(
         self, song_id: str, rows: list[dict[str, Any]]
@@ -1921,12 +1994,9 @@ class Library:
         has_ruby = False
         status = self.status(song, check_notes=not summary)
         note_count = 0
+        notes_path: Path | None = None
         if not summary and status["notes"] == "ready" and song.results.notes is not None:
-            note_key = song.results.notes
-            notes = cache.load_melody_file(
-                self.folder(song.id) / "notes.json",
-                f"{note_key['extractor_key']}-v{note_key['version']}",
-            )
+            notes_path, notes = self.notes_file(song)
             note_count = len(notes) if notes is not None else 0
         if song.has_lyrics:
             try:
@@ -1996,8 +2066,8 @@ class Library:
                     for name in ("vocals", "accompaniment")
                 ]
                 revision = ":".join(parts)
-                if status["notes"] == "ready" and note_count:
-                    guide_revision = timing.stem_key(folder / "notes.json", song.results.notes)
+                if notes_path is not None and note_count:
+                    guide_revision = timing.stem_key(notes_path, song.results.notes)
             result["playback_revision"] = revision
             result["guide_playback_revision"] = guide_revision
         return result
@@ -2353,6 +2423,8 @@ class Library:
                 or ("boothplay" in options.formats and state["notes"] == "ready")
             ):
                 files.append(folder / "notes.json")
+                if (folder / NOTE_EDITS).is_file():
+                    files.append(folder / NOTE_EDITS)
             image_mtime_ns = None
             if _shows_screen(options):
                 if options.lyrics is not False:
@@ -2482,7 +2554,7 @@ class Library:
             ):
                 raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
             folder = self.folder(song_id)
-            _, note_key, alignment_key = self._keys(song)
+            _, _, alignment_key = self._keys(song)
             bar_notes = self._saved_notes(song) if prepared.visualizer else None
             if prepared.visualizer and bar_notes is None:
                 raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
@@ -2561,9 +2633,7 @@ class Library:
             scene = Scene(bar_notes, square, wide, levels)
         notes = None
         if options.guide:
-            notes = cache.load_melody_file(
-                folder / "notes.json", f"{note_key['extractor_key']}-v{note_key['version']}"
-            )
+            notes = self._saved_notes(song)
             if notes is None:
                 raise ValueError("음표 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
         from thebooth import playback  # playback이 library를 가져오므로 여기서 가져온다

@@ -153,7 +153,7 @@ describe('편집기 패널 크기', () => {
     attach((item) => item.type === 'header', rect(headerHeight))
     attach((item) => item.props['aria-label'] === '재생 컨트롤', rect(40))
     attach((item) => item.type === 'div' && item.props.className === undefined && typeof item.props.ref === 'object' && item.props.ref !== null, rect(100))
-    attach((item) => typeof item.props.className === 'string' && item.props.className.startsWith('relative flex min-h-0 flex-col'), { ...rect(300), querySelector: () => rect(152) })
+    attach((item) => typeof item.props.className === 'string' && item.props.className.startsWith('relative flex min-h-0 flex-col'), { ...rect(300), querySelector: (selector: string) => selector === '[data-detail-size]' ? rect(152) : null })
     finish(wave); await sync(); await sync()
     if (fits) {
       expect(separator('타임라인 높이 조절')!.props.max).toBe(max)

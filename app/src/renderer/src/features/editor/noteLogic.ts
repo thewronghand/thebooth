@@ -4,7 +4,7 @@ const OUTLIER_SHARE = 0.01
 const MIN_SEMITONES = 12
 const PADDING = 1
 const MIN_BAR_HEIGHT = 3
-const SHARPS = new Set([1, 3, 6, 8, 10])
+export const SHARPS = new Set([1, 3, 6, 8, 10])
 
 export type NoteRange = [low: number, high: number]
 export interface Box { left: number; top: number; width: number; height: number }
