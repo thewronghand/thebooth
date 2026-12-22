@@ -16,6 +16,7 @@ export type MicState = 'off' | 'opening' | 'on' | 'lost'
 export const NO_NOTES = '점수를 매길 음표가 없습니다.'
 const SETTLE_SECONDS = 0.1
 const MEASURED_KEY = 'thebooth.mic.measured.v1'
+const CALIBRATED_KEY = 'thebooth.mic.calibrated.v1'
 const GROUP_CHANGE_SECONDS = 0.05
 const TONE_NOT_HEARD = '시험음이 마이크에 들리지 않았습니다. 이어폰을 마이크에 더 가까이 대고 소리를 키운 뒤 다시 해 주세요.'
 
@@ -150,13 +151,18 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
       if (borrowed && input.current === borrowed) input.current = null
     }
   }
-  function calibrate(signal: AbortSignal): Promise<{ seconds: number } | { failure: string } | null> {
+  function calibrate(signal: AbortSignal, onTone: (count: number) => void): Promise<{ seconds: number } | { failure: string } | null> {
     return withMic(signal, async (mic, context) => {
-      const seconds = await mic.measureRoundTrip(signal)
+      const seconds = await mic.measureRoundTrip(signal, onTone)
       if (seconds === null) return { failure: TONE_NOT_HEARD }
       remember({ ...memory, latency: { ...memory.latency, [mics.latencyKey(mic.deviceId)]: seconds - steady.renew(context.outputLatency) } })
+      writeNumber(CALIBRATED_KEY, mics.latencyKey(mic.deviceId), seconds)
       return { seconds }
     })
+  }
+  async function calibratedSeconds(device: string): Promise<number | null> {
+    const key = mics.latencyKey(await mics.chosenId(device))
+    return key in latency.current ? readNumbers(CALIBRATED_KEY)[key] ?? null : null
   }
   async function tryMic({ finish, cancel, onRecord, onLevel, onReplay }: MicTrial): Promise<string | null> {
     const result = await withMic(cancel, async (mic) => {
@@ -170,5 +176,5 @@ export function useScoring(engine: RefObject<PracticeEngine | null>, pause: () =
     return result?.failure ?? null
   }
 
-  return { state, error, score, session, device: memory.device, turnOn: () => turnOn(memory.device), turnOff, lastSound, toggle: () => { if (state === 'on' || state === 'opening') turnOff(); else void turnOn(memory.device) }, reset, choose, calibrate, tryMic, listMics: mics.list }
+  return { state, error, score, session, device: memory.device, turnOn: () => turnOn(memory.device), turnOff, lastSound, toggle: () => { if (state === 'on' || state === 'opening') turnOff(); else void turnOn(memory.device) }, reset, choose, calibrate, calibratedSeconds, tryMic, listMics: mics.list }
 }

@@ -40,7 +40,7 @@ afterEach(() => { harness.unmount(); vi.unstubAllGlobals() })
 
 it('마이크가 열리기 전에 시간차 맞추기를 취소하고 마이크를 켜면 켜진 채로 남는다', async () => {
   const cancelled = new AbortController()
-  const first = scoring.calibrate(cancelled.signal)
+  const first = scoring.calibrate(cancelled.signal, () => {})
   await settle(); cancelled.abort()
   scoring.toggle(); await settle()
   const tracks = pending.map((open) => open())
@@ -51,9 +51,9 @@ it('마이크가 열리기 전에 시간차 맞추기를 취소하고 마이크�
 it('마이크가 열리기 전에 취소하고 다시 재면 두 번째 측정이 이어진다', async () => {
   const cancelled = new AbortController()
   const again = new AbortController()
-  const first = scoring.calibrate(cancelled.signal)
+  const first = scoring.calibrate(cancelled.signal, () => {})
   await settle(); cancelled.abort()
-  const second = scoring.calibrate(again.signal); await settle()
+  const second = scoring.calibrate(again.signal, () => {}); await settle()
   const tracks = pending.map((open) => open())
   expect(await first).toBeNull(); await settle()
   expect(tracks.map((track) => track.readyState)).toEqual(['ended', 'live'])
@@ -63,7 +63,7 @@ it('마이크가 열리기 전에 취소하고 다시 재면 두 번째 측정�
 
 it('재는 중에 연결이 끊기면 기다리지 않고 끊겼다고 알린다', async () => {
   const started = performance.now()
-  const result = scoring.calibrate(new AbortController().signal)
+  const result = scoring.calibrate(new AbortController().signal, () => {})
   await settle()
   const track = pending[0](); await settle()
   track.dispatchEvent(new Event('ended'))
@@ -89,7 +89,7 @@ it('시간차를 맞추면 그때 뺀 장치 지연으로 다시 고정해, 잰 
   scoring.toggle(); await settle(); pending[0](); await settle()
   expect(await delays(0.1)).toBeCloseTo(0.11, 9); expect(await delays(0.115)).toBeCloseTo(0.11, 9)
   const measure = vi.spyOn(MicInput.prototype, 'measureRoundTrip').mockResolvedValue(0.25)
-  expect(await scoring.calibrate(new AbortController().signal)).toEqual({ seconds: 0.25 }); measure.mockRestore()
+  expect(await scoring.calibrate(new AbortController().signal, () => {})).toEqual({ seconds: 0.25 }); measure.mockRestore()
   expect(await delays(0.11)).toBeCloseTo(0.25, 9)
   context.outputLatency = 0
 })

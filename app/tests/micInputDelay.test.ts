@@ -3,7 +3,7 @@ import { HookHarness } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 import type { PracticeEngine } from '@/features/practice/engine/practiceEngine'
-import { computerMics, type MicCatalog } from '@/features/practice/mic/micInput'
+import { computerMics, DEFAULT_MIC, MicInput, type MicCatalog } from '@/features/practice/mic/micInput'
 import { MIC_KEY } from '@/features/practice/mic/micMemory'
 import { useScoring } from '@/features/practice/useScoring'
 
@@ -130,4 +130,18 @@ it('입력 실측 전에는 이 경로에서 마지막으로 잰 값을 쓰고, 
   await sing(8)
   expect(delays[0]).toBeCloseTo(LAG, 2)
   expect(new Set(routes)).toEqual(new Set(['phone 1']))
+})
+
+it('맞춘 시간차는 잰 마이크와 소리 나는 기기에서만 보인다', async () => {
+  let output = '스피커'
+  open({ ...computerMics, idOf: async () => DEFAULT_MIC, chosenId: async (device) => device, latencyKey: (id) => `${id} → ${output}` })
+  await settle()
+  expect(await scoring.calibratedSeconds(DEFAULT_MIC)).toBeNull()
+  vi.spyOn(MicInput.prototype, 'measureRoundTrip').mockResolvedValue(0.25)
+  expect(await scoring.calibrate(new AbortController().signal, () => {})).toEqual({ seconds: 0.25 })
+  expect(await scoring.calibratedSeconds(DEFAULT_MIC)).toBe(0.25); expect(await scoring.calibratedSeconds('Bluetooth headset')).toBeNull()
+  output = '이어폰'
+  expect(await scoring.calibratedSeconds(DEFAULT_MIC)).toBeNull()
+  output = '스피커'
+  expect(await scoring.calibratedSeconds(DEFAULT_MIC)).toBe(0.25)
 })

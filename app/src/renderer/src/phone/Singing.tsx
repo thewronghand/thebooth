@@ -37,7 +37,6 @@ const BAR_MS = 3000
 const FADE_OUT_MS = 200
 const SOUND_BUSY = '다른 앱이 소리를 쓰고 있어 재생할 수 없습니다.'
 const NO_GUIDE = '가이드에 사용할 음표가 없습니다.'
-const MIC_GUIDE = '이어폰으로 들을 때는 귀에서 빼 폰 아래쪽 마이크에 바짝 대고, 폰 스피커로 들을 때는 그대로 시작을 눌러 주세요. 몇 초 동안 짧은 시험음이 다섯 번 납니다. 소리가 커질 수 있으니 끝날 때까지 귀에 꽂지 마세요. 잰 시간차는 이 마이크와 소리 나는 기기에 기억합니다.'
 const fontCache = new SubtitleFontCache()
 
 interface Props { file: PracticeFile; view: PracticeView; micOn: boolean; onBack: () => void }
@@ -154,7 +153,7 @@ export function Singing({ file, view, micOn, onBack }: Props) {
   const error = practice.error ?? recording.error ?? scoring.error ?? (busy ? SOUND_BUSY : null)
   return <section aria-label="부르기" className="grid h-full grid-cols-[3.5rem_minmax(0,1fr)_3.5rem] bg-black pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
     {dialog}
-    {micSettings && <MicSettings open scoring={scoring} guide={MIC_GUIDE} frame={PhoneModal} onClose={() => setMicSettings(false)} />}
+    {micSettings && <MicSettings open scoring={scoring} phone output={output} frame={PhoneModal} onClose={() => setMicSettings(false)} />}
     <div className="flex flex-col items-center justify-between py-2">
       <div className="flex flex-col gap-1">
         <IconAction label="곡 목록" icon="back" inverse touch onClick={() => void leave()} />

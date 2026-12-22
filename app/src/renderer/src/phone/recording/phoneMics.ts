@@ -30,6 +30,7 @@ export function phoneMics(outputName: () => string, missedOutput: (outputLatency
       return { deviceId: { exact: found.deviceId } }
     },
     idOf: async ({ label }) => label === PHONE ? DEFAULT_MIC : label,
+    chosenId: async (device) => device,
     latencyKey: (id) => `${id} → ${outputName()}`,
     followsVoice: true,
     measuresInput: true,

@@ -14,7 +14,7 @@ import { matches, type SungFrame } from '@/features/practice/scoring/score'
 interface Performance { score: string; frames: SungFrame[] }
 interface Measured {
   constraints: MediaStreamConstraints
-  untuned: Performance; calibrated: { result: string; focus: string[]; playing: boolean }; right: Performance; restarted: string; octave: Performance; wrong: Performance; silent: Performance
+  untuned: Performance; calibrated: { result: string; focus: string[]; playing: boolean; beeps: number[]; badge: string; reopened: string }; right: Performance; restarted: string; octave: Performance; wrong: Performance; silent: Performance
   melody: [number, number, number][]
   recording: { locked: boolean; failed: { alert: string; kept: boolean }; asked: string; retried: boolean; dropped: boolean; keys: number[]; takes: number; track: string; onsets: number[]; heard: number }
   atEnd: { position: string; result: number; lost: number; stopped: boolean }
@@ -71,10 +71,15 @@ describe.skipIf(!supported)('실제 Electron에서 되돌린 소리로 잰 채�
   })
   it('마이크 설정이 열린 동안 재생 단축키를 막고, 단계마다 남은 버튼에 포커스를 둔다', () => {
     expect(measured.calibrated.playing).toBe(false)
-    expect(measured.calibrated.focus).toEqual(['시작', '취소', '시간차 맞추기'])
+    expect(measured.calibrated.focus).toEqual(['시작', '취소', '확인', '시간차 맞추기'])
+  })
+  it('시험음이 날 때마다 점이 하나씩 켜지고, 맞춘 값을 설정 창에 남긴다', () => {
+    const { result, beeps, badge, reopened } = measured.calibrated
+    expect(beeps.filter((count) => count > 0)).toEqual([1, 2, 3, 4, 5])
+    expect(result).toBe(`${badge}로 맞췄어요 이 마이크에 기억해 둡니다.`); expect(reopened).toBe(badge)
   })
   it('음표가 없는 곡에서도 마이크를 시험해, 말하는 동안만 막대가 차고 멈추면 녹음한 소리를 들려준 뒤 마이크를 닫는다', () => {
-    expect(tried.quiet).toBe(0); expect(tried.speaking).toBeGreaterThan(50); expect(tried.speaking).toBeLessThan(90)
+    expect(tried.quiet).toBe(0); expect(tried.speaking).toBeGreaterThan(16); expect(tried.speaking).toBeLessThan(29)
     expect(tried.replay).toMatchObject({ label: '그만 듣기', focus: '그만 듣기', bar: 0 }); expect(tried.replay.peak).toBeGreaterThan(0.4)
     expect(tried.ended).toEqual({ track: 'ended', alert: null })
   })
