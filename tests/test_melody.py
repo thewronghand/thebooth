@@ -63,10 +63,29 @@ def test_wobble_joins_its_note_without_a_gap() -> None:
     assert melody.to_notes(_track(f0)) == [melody.Note(0.0, 1.27, 57)]
 
 
-def test_scoop_joins_the_note_it_leads_to() -> None:
-    scoop = 440 * 2 ** ((np.linspace(55, 57, 10) - 69) / 12)
-    f0 = np.concatenate((scoop, np.full(60, 220.0)))
-    assert melody.to_notes(_track(f0)) == [melody.Note(0.0, 70 * pitch.HOP_SECONDS, 57)]
+@pytest.mark.parametrize(("semitones", "frames"), [(2, 10), (3, 12), (4, 15), (5, 15)])
+def test_slides_join_the_note_they_touch(semitones: int, frames: int) -> None:
+    slide = 440 * 2 ** ((np.linspace(57 - semitones, 57, frames) - 69) / 12)
+    held = np.full(60, 220.0)
+    whole = [melody.Note(0.0, (60 + frames) * pitch.HOP_SECONDS, 57)]
+    assert melody.to_notes(_track(np.concatenate((slide, held)))) == whole
+    assert melody.to_notes(_track(np.concatenate((held, slide[::-1])))) == whole
+
+
+def test_octave_glitch_does_not_cut_the_end_of_a_note() -> None:
+    f0 = _sung((57, 60), (69, 3))
+    assert melody.to_notes(_track(f0)) == [melody.Note(0.0, 0.63, 57)]
+
+
+@pytest.mark.parametrize(("frames", "count"), [(12, 1), (13, 3)])
+def test_neighbor_semitone_and_back_needs_more_than_120ms(frames: int, count: int) -> None:
+    assert len(_midis(_sung((57, 40), (58, frames), (57, 40)))) == count
+
+
+@pytest.mark.parametrize(("frames", "count"), [(14, 1), (16, 3)])
+def test_out_of_scale_semitone_and_back_needs_about_150ms(frames: int, count: int) -> None:
+    f0 = _sung(*C_MAJOR, (0, 10), (67, 30), (66, frames), (67, 30))
+    assert len(_midis(f0)) == len(C_MAJOR) + count
 
 
 def test_short_real_steps_survive() -> None:
@@ -86,7 +105,7 @@ def test_scale_only_decides_ambiguous_pitch(sung: float, expected: int) -> None:
 
 def test_ambiguous_pitch_is_rounded_when_song_has_no_clear_scale() -> None:
     chromatic = [(midi, 30) for midi in range(60, 72)]
-    f0 = _sung(*chromatic, (0, 10), (65.55, 20))
+    f0 = _sung(*C_MAJOR, *C_MAJOR, *chromatic, (0, 10), (65.55, 20))
     assert _midis(f0)[-1] == 66
 
 

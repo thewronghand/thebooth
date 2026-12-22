@@ -11,11 +11,14 @@ from thebooth.pitch import F0Track
 
 MIN_NOTE_SECONDS = 0.08
 MERGE_GAP_SECONDS = 0.05
-# 음을 바꾸는 비용(반음 x 10ms 프레임). 1반음 차이는 80ms 넘게 이어져야 다른 음으로 본다.
-CHANGE_COST = 8.0
-# 프레임 하나가 줄 수 있는 최대 벌점(반음). 옥타브 튐 한두 프레임이 음을 바꾸지 못하게 한다.
-MAX_DEVIATION = 2.0
-# 조성 밖 음에 더하는 벌점(반음). 두 반음 사이에 걸친 애매한 음만 조성 쪽으로 기운다.
+# 음을 바꾸는 비용(반음 x 10ms 프레임). 1반음 옆으로 갔다 돌아오는 소리는 두 번 내므로
+# 120ms 넘게 이어져야 다른 음으로 본다(조성 밖 음은 150ms).
+CHANGE_COST = 6.0
+# 고른 음 가까이(반음)에 이만큼(10ms 프레임) 머물지 않으면 미끄러지며 지나간 자리다.
+# 조성 벌점이 0.6반음 떨어진 음까지 고를 수 있어 그보다 넓게 잡는다.
+HELD_SEMITONES = 0.65
+MIN_HELD_FRAMES = 6
+# 조성 밖 음에 더하는 벌점(반음). 두 반음 사이에 걸친 애매한 음을 조성 쪽으로 기울인다.
 OUT_OF_SCALE_COST = 0.2
 MIN_SCALE_FIT = 0.9
 MIN_TUNING_FOCUS = 0.4
@@ -58,7 +61,7 @@ def _scale_cost(notes: list[Note]) -> Floats:
 def _steps(phrase: Floats, scale_cost: Floats) -> npt.NDArray[np.int64]:
     """음높이 벗어남과 음 바꿈 비용의 합이 가장 작은 반음 열을 찾는다(Viterbi)."""
     pitches = np.arange(int(np.floor(phrase.min())), int(np.ceil(phrase.max())) + 1)
-    deviation = np.minimum(np.abs(phrase[:, None] - pitches), MAX_DEVIATION)
+    deviation = np.abs(phrase[:, None] - pitches)
     frame_cost = deviation + scale_cost[pitches % 12]
     stay = np.arange(len(pitches))
     previous = np.empty(frame_cost.shape, dtype=np.int64)
@@ -75,15 +78,27 @@ def _steps(phrase: Floats, scale_cost: Floats) -> npt.NDArray[np.int64]:
     return pitches[path]
 
 
+def _segments(phrase: Floats, steps: npt.NDArray[np.int64]) -> list[tuple[int, int, int]]:
+    """(시작, 끝, midi) 구간. 미끄러지며 지나간 자리는 다음 음에, 없으면 앞 음에 붙인다."""
+    edges = [0, *(np.flatnonzero(np.diff(steps)) + 1).tolist(), len(steps)]
+    segments: list[tuple[int, int, int]] = []
+    start = 0
+    for i, j in pairwise(edges):
+        if np.count_nonzero(np.abs(phrase[i:j] - steps[i]) <= HELD_SEMITONES) >= MIN_HELD_FRAMES:
+            segments.append((start, j, int(steps[i])))
+            start = j
+    if segments:
+        segments[-1] = (segments[-1][0], len(steps), segments[-1][2])
+    return segments
+
+
 def _phrase_notes(
     starts: list[int], phrases: list[Floats], scale_cost: Floats, hop_seconds: float
 ) -> list[Note]:
     notes: list[Note] = []
     for first, phrase in zip(starts, phrases, strict=True):
-        steps = _steps(phrase, scale_cost)
-        edges = [0, *(np.flatnonzero(np.diff(steps)) + 1).tolist(), len(steps)]
-        for i, j in pairwise(edges):
-            note = Note((first + i) * hop_seconds, (first + j) * hop_seconds, int(steps[i]))
+        for i, j, midi in _segments(phrase, _steps(phrase, scale_cost)):
+            note = Note((first + i) * hop_seconds, (first + j) * hop_seconds, midi)
             if note.end - note.start < MIN_NOTE_SECONDS - 1e-9:
                 continue
             if (
