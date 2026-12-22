@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto'
 import { createReadStream, writeFileSync } from 'node:fs'
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { RuntimeReconfigureRefusal, UpdateState } from '@shared/ipc'
+import type { ReleaseNotes, RuntimeReconfigureRefusal, UpdateState } from '@shared/ipc'
 import type { UpdateInstaller } from './updateInstaller'
-import { isNewerVersion, parseRelease, RELEASE_API, type UpdateRelease } from './updateRelease'
+import { isNewerVersion, parseRelease, parseReleaseNotes, parseSkippedNotes, RELEASE_API, RELEASES_API, type UpdateRelease } from './updateRelease'
 
 const CHECK_TIMEOUT_MS = 15_000
+const NOTES_TIMEOUT_MS = 5_000
 const DOWNLOAD_STALL_MS = 60_000
 export const CHECK_FAILED = '업데이트를 확인하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
 export const DOWNLOAD_FAILED = '업데이트 파일을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
@@ -154,26 +155,24 @@ export class Updater {
 
   private async runCheck(): Promise<void> {
     const signal = this.renewAbort()
-    const { arch, fetch, platform, version } = this.options
+    const { arch, platform, version } = this.options
     try {
-      const response = await fetch(RELEASE_API, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)]),
-        headers: { Accept: 'application/vnd.github+json' }
-      })
-      if (!response.ok) throw new Error(`릴리스 조회 응답 ${response.status}`)
-      const release = parseRelease(await response.json(), platform, arch)
+      const latest = await this.fetchJson(RELEASE_API, signal, CHECK_TIMEOUT_MS)
+      const release = parseRelease(latest, platform, arch)
+      if (signal.aborted) return
       const newer = isNewerVersion(release.version, version)
       const attemptFailed = newer && await this.takeFailedAttempt(release.version)
+      const skipped = newer && !attemptFailed ? await this.skippedNotes(release.version, signal) : []
       if (signal.aborted) return
       if (newer) {
         this.release = release
         this.setState(attemptFailed
           ? { status: 'failed', message: LAST_INSTALL_FAILED, retry: 'download' }
-          : { status: 'available', version: release.version, current: version })
+          : { status: 'available', version: release.version, current: version, notes: [...parseReleaseNotes(latest), ...skipped] })
         return
       }
       this.release = null
-      if (this.state.status === 'checking') this.setState({ status: 'latest', version })
+      if (this.state.status === 'checking') this.setState({ status: 'latest', version, notes: parseReleaseNotes(latest).filter((notes) => notes.version === version) })
       void this.queueFileWork(() => this.removeFiles())
     } catch (error) {
       if (signal.aborted) return
@@ -182,6 +181,24 @@ export class Updater {
         this.release = null
         this.setState({ status: 'failed', message: CHECK_FAILED, retry: 'check' })
       }
+    }
+  }
+
+  private async fetchJson(url: string, signal: AbortSignal, timeout: number): Promise<unknown> {
+    const response = await this.options.fetch(url, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+      headers: { Accept: 'application/vnd.github+json' }
+    })
+    if (!response.ok) throw new Error(`릴리스 조회 응답 ${response.status}`)
+    return response.json()
+  }
+
+  private async skippedNotes(latest: string, signal: AbortSignal): Promise<ReleaseNotes[]> {
+    try {
+      return parseSkippedNotes(await this.fetchJson(RELEASES_API, signal, NOTES_TIMEOUT_MS), this.options.version, latest)
+    } catch (error) {
+      if (!signal.aborted) console.error('[update] 건너뛴 버전의 바뀐 점을 읽지 못했습니다.', error)
+      return []
     }
   }
 

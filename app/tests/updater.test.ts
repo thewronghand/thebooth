@@ -8,16 +8,17 @@ import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MAC_SWAP_SCRIPT, MacInstaller, MOVE_APP_FIRST, type UpdateInstaller } from '@main/updateInstaller'
 import { CHECK_FAILED, FILE_MISMATCH, JOBS_RUNNING, JOBS_UNKNOWN, LAST_INSTALL_FAILED, PREPARE_FAILED, DISK_FULL, Updater } from '@main/updater'
-import { isNewerVersion, parseRelease, RELEASE_API } from '@main/updateRelease'
+import { isNewerVersion, parseRelease, parseReleaseNotes, RELEASE_API, RELEASES_API } from '@main/updateRelease'
 import type { RuntimeReconfigureRefusal, UpdateState } from '@shared/ipc'
 
 const CONTENT = Buffer.from('새 설치 파일')
 const NAME = 'thebooth-0.4.0-mac-arm64.dmg'
 const URL_OF_FILE = `https://github.com/thewronghand/thebooth/releases/download/v0.4.0/${NAME}`
 
-function release(changes: { tag?: string; asset?: Record<string, unknown> } = {}) {
+function release(changes: { tag?: string; body?: string; asset?: Record<string, unknown> } = {}) {
   return {
     tag_name: changes.tag ?? 'v0.4.0',
+    body: changes.body ?? '',
     assets: [
       { name: 'other.txt' },
       { name: NAME, browser_download_url: URL_OF_FILE, size: CONTENT.length, digest: `sha256:${createHash('sha256').update(CONTENT).digest('hex')}`, ...changes.asset }
@@ -49,6 +50,24 @@ describe('릴리스 읽기', () => {
   })
 })
 
+describe('바뀐 점 읽기', () => {
+  it.each([
+    ['## 바뀐 점\r\n\r\n- 하나\r\n\r\n### 둘\r\n- 셋\r\n\r\n## 설치\r\n파일', '- 하나\n\n### 둘\n- 셋'],
+    ['## 0.4.0에서 바뀐 점\n- 하나', '- 하나']
+  ])('바뀐 점 부분만 고른다', (body, changes) => {
+    expect(parseReleaseNotes(release({ body }))).toEqual([{ version: '0.4.0', changes }])
+  })
+  it.each([
+    ['바뀐 점이 없으면', release({ body: "## 설치\n파일\n## What's Changed\n* 버전 0.4.0" })],
+    ['바뀐 점이 비었으면', release({ body: '## 바뀐 점\n\n## 설치' })],
+    ['본문이 없으면', { ...release(), body: null }],
+    ['초안이면', { ...release({ body: '## 바뀐 점\n- 하나' }), draft: true }],
+    ['시험판이면', { ...release({ body: '## 바뀐 점\n- 하나' }), prerelease: true }]
+  ])('%s 비워 둔다', (_label, value) => {
+    expect(parseReleaseNotes(value)).toEqual([])
+  })
+})
+
 describe('업데이트 진행', () => {
   let root: string
   let states: UpdateState[]
@@ -66,6 +85,7 @@ describe('업데이트 진행', () => {
   const serve = (file: () => Response = () => new Response(CONTENT), body: unknown = release()) => {
     request.mockImplementation(async (url) => url === RELEASE_API ? Response.json(body) : file())
   }
+  const notes = (version: string) => ({ tag_name: `v${version}`, body: `## 바뀐 점\n- ${version} 내용\n## 설치` })
   const downloads = () => request.mock.calls.filter(([url]) => url === URL_OF_FILE).length
 
   beforeEach(async () => {
@@ -86,7 +106,7 @@ describe('업데이트 진행', () => {
 
   it('켤 때 확인은 새 버전이 있을 때만 알린다', async () => {
     await create().check(false)
-    expect(states).toEqual([{ status: 'available', version: '0.4.0', current: '0.3.0' }])
+    expect(states).toEqual([{ status: 'available', version: '0.4.0', current: '0.3.0', notes: [] }])
     states = []
     await create('0.4.0').check(false)
     request.mockRejectedValue(new Error('오프라인'))
@@ -95,11 +115,37 @@ describe('업데이트 진행', () => {
   })
   it('직접 확인하면 최신 버전과 실패도 알린다', async () => {
     await create('0.4.0').check(true)
-    expect(states).toEqual([{ status: 'checking' }, { status: 'latest', version: '0.4.0' }])
+    expect(states).toEqual([{ status: 'checking' }, { status: 'latest', version: '0.4.0', notes: [] }])
     states = []
     request.mockResolvedValue(new Response('', { status: 403 }))
     await create().check(true)
     expect(states.at(-1)).toEqual({ status: 'failed', message: CHECK_FAILED, retry: 'check' })
+  })
+  it('지금 버전 뒤에 나온 릴리스의 바뀐 점을 새 버전부터 모은다', async () => {
+    const latest = release({ body: notes('0.4.0').body })
+    const list = [notes('0.5.0'), latest, notes('0.3.2'), notes('0.3.10'), { ...notes('0.3.5'), draft: true }, notes('0.3.0'), notes('0.2.0')]
+    request.mockImplementation(async (url) => Response.json(url === RELEASES_API ? list : latest))
+    await create().check(false)
+    expect(states).toEqual([{
+      status: 'available', version: '0.4.0', current: '0.3.0',
+      notes: ['0.4.0', '0.3.10', '0.3.2'].map((version) => ({ version, changes: `- ${version} 내용` }))
+    }])
+  })
+  it.each([
+    ['응답이 거부되면', async () => new Response('', { status: 403 })],
+    ['연결이 끊기면', async () => { throw new Error('오프라인') }],
+    ['목록이 아니면', async () => Response.json({})]
+  ])('릴리스 목록 %s 최신 버전의 바뀐 점만 알린다', async (_label, answer) => {
+    request.mockImplementation(async (url) => url === RELEASES_API ? answer() : Response.json(release({ body: notes('0.4.0').body })))
+    await create().check(false)
+    expect(states).toEqual([{ status: 'available', version: '0.4.0', current: '0.3.0', notes: [{ version: '0.4.0', changes: '- 0.4.0 내용' }] }])
+  })
+  it('최신 버전이면 지금 버전의 바뀐 점만 알린다', async () => {
+    serve(undefined, release({ body: notes('0.4.0').body }))
+    await create('0.4.0').check(true)
+    expect(states.at(-1)).toEqual({ status: 'latest', version: '0.4.0', notes: [{ version: '0.4.0', changes: '- 0.4.0 내용' }] })
+    await create('0.4.1').check(true)
+    expect(states.at(-1)).toEqual({ status: 'latest', version: '0.4.1', notes: [] })
   })
   it('취소한 확인의 늦은 응답은 버리고, 바로 다시 확인할 수 있다', async () => {
     const answers: ((response: Response) => void)[] = []
@@ -113,6 +159,8 @@ describe('업데이트 진행', () => {
     await first
     expect(updater.getState()).toEqual({ status: 'checking' })
     answers[1](Response.json(release()))
+    await vi.waitFor(() => expect(answers).toHaveLength(3))
+    answers[2](Response.json([]))
     await second
     expect(updater.getState().status).toBe('available')
   })
@@ -212,7 +260,7 @@ describe('업데이트 진행', () => {
     const updater = create('0.4.0')
     await updater.check(false)
     await updater.check(true)
-    expect(updater.getState()).toEqual({ status: 'latest', version: '0.4.0' })
+    expect(updater.getState()).toEqual({ status: 'latest', version: '0.4.0', notes: [] })
     finishDiscard()
   })
   it('작업을 확인하는 동안 설치가 취소되면 앱을 끝내지 않는다', async () => {
