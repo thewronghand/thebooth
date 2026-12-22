@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from thebooth import (
     audio,
     cache,
+    devices,
     keys,
     lyrics,
     lyrics_editor,
@@ -2224,6 +2225,8 @@ class Library:
             report = exc.report
         if song.make_settings.model_id == KARAOKE_MODEL and pipeline.badly_aligned(report):
             reporter.check_cancelled()
+            # 실패한 정렬의 모델은 예외가 사라진 지금에야 풀린다. 다음 모델을 올리기 전에 놓는다.
+            devices.release_memory()
             try:
                 reporter.message("가사가 크게 어긋나 다른 모델의 보컬로 다시 정렬 중...")
                 again, new_report = attempt(

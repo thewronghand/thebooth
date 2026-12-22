@@ -1,6 +1,5 @@
 """카라오케 모델 곡의 정렬이 크게 어긋났을 때 다른 보컬로 다시 정렬하는지 검증한다."""
 
-import gc
 import json
 import weakref
 from pathlib import Path
@@ -12,7 +11,7 @@ import pytest
 from tests.test_guide_pipeline import FakePitch
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import make_library
-from thebooth import align, alignment_report, audio, library, pipeline
+from thebooth import align, alignment_report, audio, cache, library, pipeline
 from thebooth.progress import JobCancelled
 from thebooth.stems import Stems
 
@@ -152,16 +151,33 @@ def test_failed_first_alignment_is_replaced_and_its_aligner_released(tmp_path: P
             assert model is not None
             return results[len(used) - 1]
 
+        # 실제 정렬기처럼 자신을 참조해 수거가 돌아야 풀린다.
+        setattr(align_once, "itself", align_once)  # noqa: B010
         return align_once, "fake"
 
     def separator() -> tuple[pipeline.Separator, str]:
-        gc.collect()
         assert all(ref() is None for ref in used)
         return run.separator.factory()
 
     run.aligner = aligner  # type: ignore[method-assign]
     assert run.make(separator)["report"]["result"] == "success"
     assert len(used) == 2
+
+
+def test_saved_separation_of_the_other_model_is_reused(tmp_path: Path) -> None:
+    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 1), rows(LINES, 4)])
+    song = run.lib.read(run.song_id)
+    mix = run.lib.load_source_audio(song)
+    part = (mix * 0.25).astype(np.float32)
+    cache.save(
+        run.lib.cache_root,
+        run.lib._separation_input_sha(song),
+        pipeline._cache_key(library.ALIGN_VOCALS_MODEL),
+        Stems(vocals=part, accompaniment=part),
+    )
+    assert run.make()["report"]["result"] == "success"
+    assert run.separator.calls == 1
+    np.testing.assert_allclose(run.sounds[1], run.sounds[0] / 2, atol=1e-5)
 
 
 def test_both_alignments_failing_reports_the_first_failure(tmp_path: Path) -> None:
