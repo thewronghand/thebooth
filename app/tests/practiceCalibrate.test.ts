@@ -98,8 +98,9 @@ function trial() {
   const finish = new AbortController()
   const cancel = new AbortController()
   const onLevel = vi.fn()
+  const onRecord = vi.fn()
   const onReplay = vi.fn()
-  return { finish, cancel, onLevel, onReplay, options: { finish: finish.signal, cancel: cancel.signal, onLevel, onReplay } }
+  return { finish, cancel, onRecord, onLevel, onReplay, options: { finish: finish.signal, cancel: cancel.signal, onRecord, onLevel, onReplay } }
 }
 
 it('켜 둔 마이크로 시험하면 새로 열지 않고, 끝난 뒤 켜진 채로 채점을 이어 간다', async () => {
@@ -129,4 +130,36 @@ it('시험하는 중에 연결이 끊기면 들려주지 않고 끊겼다고 알
   const track = pending[0](); await settle()
   track.dispatchEvent(new Event('ended'))
   expect(await result).toBe(MIC_LOST); expect(onReplay).not.toHaveBeenCalled()
+})
+
+it('켜 둔 마이크를 바꾸고 바로 시험하면 새 마이크가 열리기를 기다려 쓰고, 끝난 뒤에도 켜 둔다', async () => {
+  scoring.toggle(); await settle(); pending[0](); await settle()
+  scoring.choose('usb'); await settle()
+  const { finish, onRecord, options } = trial()
+  const result = scoring.tryMic(options); await settle()
+  expect(onRecord).not.toHaveBeenCalled(); expect(pending).toHaveLength(2)
+  const track = pending[1](); await settle()
+  expect(onRecord).toHaveBeenCalledOnce()
+  finish.abort(); expect(await result).toBeNull(); await settle()
+  expect(pending).toHaveLength(2); expect(track.readyState).toBe('live'); expect(scoring.state).toBe('on')
+})
+
+it('부르다가 시험하면 늦게 도착하는 마지막 소리까지 받은 뒤에 녹음 방식을 바꾼다', async () => {
+  scoring.toggle(); await settle(); pending[0](); await settle()
+  const heardAt = vi.spyOn(engine.current!, 'heardAt').mockReturnValue({ position: 1, semitones: 0 })
+  const { cancel, options } = trial()
+  const result = scoring.tryMic(options); await settle()
+  expect(commands).not.toContain('record')
+  await vi.waitFor(() => expect(commands).toContain('record'), 2000)
+  cancel.abort(); expect(await result).toBeNull(); heardAt.mockRestore()
+})
+
+it('들려주는 중에 그만두면 바로 끝내고 마이크를 닫는다', async () => {
+  const replay = vi.spyOn(MicInput.prototype, 'replay').mockImplementation((_samples, signal) => new Promise((resolve) => { signal.addEventListener('abort', () => resolve()) }))
+  const { finish, cancel, onReplay, options } = trial()
+  const result = scoring.tryMic(options); await settle()
+  const track = pending[0](); await settle()
+  finish.abort(); await settle()
+  expect(onReplay).toHaveBeenCalledOnce(); expect(track.readyState).toBe('live')
+  cancel.abort(); expect(await result).toBeNull(); expect(track.readyState).toBe('ended'); replay.mockRestore()
 })

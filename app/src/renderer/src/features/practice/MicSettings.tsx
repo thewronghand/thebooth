@@ -9,9 +9,10 @@ import { useUnmount } from '@/hooks/useUnmount'
 import { DEFAULT_MIC, type MicDevice } from './mic/micInput'
 import type { useScoring } from './useScoring'
 
-type Step = { name: 'choose'; message?: string; failure?: string } | { name: 'recording' } | { name: 'replaying' } | { name: 'guide' } | { name: 'measuring' }
+type Step = { name: 'choose'; message?: string; failure?: string } | { name: 'opening' } | { name: 'recording' } | { name: 'replaying' } | { name: 'guide' } | { name: 'measuring' }
 
-const TRY_LABELS = { choose: '마이크 테스트', recording: '멈추고 듣기', replaying: '그만 듣기' }
+const TRY_LABELS = { choose: '마이크 테스트', opening: '여는 중', recording: '멈추고 듣기', replaying: '그만 듣기' }
+const TRY_STATUS = { choose: '', opening: '마이크를 여는 중', recording: '녹음하는 중', replaying: '녹음한 소리를 들려주는 중' }
 const GUIDE = '이어폰을 귀에서 빼 마이크에 바짝 대고 시작을 눌러 주세요. 4초 동안 짧은 시험음이 다섯 번 납니다. 소리가 커질 수 있으니 끝날 때까지 귀에 꽂지 마세요. 잰 시간차는 이 마이크에 기억합니다.'
 
 interface Props { open: boolean; scoring: Pick<ReturnType<typeof useScoring>, 'device' | 'choose' | 'calibrate' | 'tryMic' | 'listMics'>; guide?: string; frame?: ComponentType<ComponentProps<typeof Modal>>; onClose: () => void }
@@ -19,7 +20,7 @@ interface Props { open: boolean; scoring: Pick<ReturnType<typeof useScoring>, 'd
 export function MicSettings({ open, scoring, guide = GUIDE, frame: FrameModal = Modal, onClose }: Props) {
   const [devices, setDevices] = useState<MicDevice[]>([])
   const [step, setStep] = useState<Step>({ name: 'choose' })
-  const trying = step.name === 'recording' || step.name === 'replaying'
+  const trying = step.name === 'opening' || step.name === 'recording' || step.name === 'replaying'
   const choosing = trying || step.name === 'choose'
   const [level, setLevel] = useState(0)
   const working = useRef<AbortController | null>(null)
@@ -38,7 +39,7 @@ export function MicSettings({ open, scoring, guide = GUIDE, frame: FrameModal = 
   useApplyEffect(() => {
     if (!moving.current) return
     moving.current = false
-    const next = { choose: calibrateButton, recording: null, replaying: null, guide: startButton, measuring: cancelButton }[step.name]
+    const next = { choose: calibrateButton, opening: null, recording: null, replaying: null, guide: startButton, measuring: cancelButton }[step.name]
     next?.current?.focus()
   }, [step])
   useUnmount(() => working.current?.abort())
@@ -64,15 +65,15 @@ export function MicSettings({ open, scoring, guide = GUIDE, frame: FrameModal = 
     const finish = new AbortController()
     working.current = controller
     finishing.current = finish
-    setStep({ name: 'recording' })
-    const failure = await scoring.tryMic({ finish: finish.signal, cancel: controller.signal, onLevel: setLevel, onReplay: () => { setLevel(0); setStep({ name: 'replaying' }) } })
+    setStep({ name: 'opening' })
+    const failure = await scoring.tryMic({ finish: finish.signal, cancel: controller.signal, onRecord: () => setStep({ name: 'recording' }), onLevel: setLevel, onReplay: () => { setLevel(0); setStep({ name: 'replaying' }) } })
     if (controller.signal.aborted) return
     cancel()
     setStep({ name: 'choose', failure: failure ?? undefined })
   }
   function pressTry(): void {
     if (step.name === 'recording') finishing.current?.abort()
-    else if (step.name === 'replaying') stopTrying()
+    else if (trying) stopTrying()
     else void tryMic()
   }
   function choose(device: string): void { if (trying) stopTrying(); scoring.choose(device) }
@@ -94,6 +95,7 @@ export function MicSettings({ open, scoring, guide = GUIDE, frame: FrameModal = 
         <Button type="button" variant="secondary" appearance="outlined" className="self-start" ref={calibrateButton} onClick={() => { cancel(); go({ name: 'guide' }) }}>시간차 맞추기</Button>
         {step.name === 'choose' && step.message && <p role="status">{step.message}</p>}
         {step.name === 'choose' && step.failure && <p role="alert" className="text-rose-700">{step.failure}</p>}
+        <p role="status" className="sr-only">{TRY_STATUS[step.name]}</p>
       </>}
       {step.name === 'guide' && <p>{guide}</p>}
       {step.name === 'measuring' && <p role="status" className="flex items-center gap-2"><Spinner />시험음으로 시간차를 재는 중</p>}
