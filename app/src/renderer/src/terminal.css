@@ -153,6 +153,15 @@
   --color-brand-950: #0c0a07;
 }
 
+:root[data-theme='terminal']:not(.dark) .stage {
+  --color-primary-fg: #ffb000;
+}
+
+:root[data-theme='terminal']:not(.dark) .stage [data-ui='button'][data-variant='secondary'][data-appearance='filled']:not(:disabled, .icon-only, .bg-surface *) {
+  color: var(--color-white);
+  --tw-ring-color: var(--color-white);
+}
+
 :root[data-theme='terminal'] .rounded {
   border-radius: 0;
 }
