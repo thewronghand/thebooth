@@ -20,10 +20,12 @@
   --color-brand-800: #143766;
   --color-brand-900: #112c52;
   --color-brand-950: #061933;
+  --color-surface: #ffffff;
 }
 
 /* 앱 테마(남색 brand)에 맞추려고 @thewrong/ui 기본 accent(violet)를 참조하는 라이트 시맨틱 토큰만 같은 단계의 brand로 덮는다 */
 :root {
+  --color-waveform: #94a3b8;
   --color-primary: var(--color-brand-600);
   --color-primary-hover: var(--color-brand-700);
   --color-primary-active: var(--color-brand-800);

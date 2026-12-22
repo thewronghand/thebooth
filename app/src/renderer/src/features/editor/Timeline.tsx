@@ -44,7 +44,7 @@ const DISTRIBUTE = { label: '균등 분배', icon: 'distribute', description: '�
 const FLOATING_TOOL_WIDTH = 35
 const FLOATING_TOOL_GAP = 10
 const SYLLABLE_TOOLS_WIDTH = 56
-const FLOATING_TOOL_CHIP = 'rounded-control-mini bg-white shadow-sm ring-1 ring-slate-300'
+const FLOATING_TOOL_CHIP = 'rounded-control-mini bg-surface shadow-sm ring-1 ring-slate-300'
 const PICKED_DISTRIBUTE = '고른 음절들을 같은 길이로 나눕니다.'
 const WAITING = '파형이 준비되면 쓸 수 있습니다.'
 const explain = (description: string, reason: string) => `${description} ${reason}`
@@ -62,7 +62,7 @@ function WaveformSkeleton({ active }: { active: boolean }) {
 
 export function TimelinePlaceholder({ wave, mutes, fill, detailHeight, compact }: { wave: PlaceholderWave; mutes: LaneMutes; fill: boolean; detailHeight?: number; compact: 'normal' | 'short' }) {
   const trackSize = detailTrackSize(fill, detailHeight, compact)
-  return <section className={`flex shrink-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'grow' : ''}`} aria-label="타임라인">
+  return <section className={`flex shrink-0 flex-col gap-1 bg-surface px-3 py-2 ${fill ? 'grow' : ''}`} aria-label="타임라인">
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong><TrackSwitch mode="lyrics" lock={WAITING} onChange={() => {}} />{Object.values(TOOLS).map((tool) => <IconAction key={tool.icon} {...tool} disabled reason={explain(tool.description, WAITING)} onClick={() => {}} />)}
       <IconAction {...SNAP} disabled reason={explain(SNAP.description, WAITING)} onClick={() => {}} />
     </div>
@@ -130,7 +130,7 @@ function WaveCanvas({ wave, height }: { wave: Waveform | null; height: number })
       const context = element.getContext('2d')
       if (!context) return
       context.clearRect(0, 0, element.width, element.height)
-      context.strokeStyle = '#94a3b8'; context.lineWidth = ratio
+      context.strokeStyle = getComputedStyle(element).getPropertyValue('--color-waveform'); context.lineWidth = ratio
       context.beginPath()
       wave.values.forEach(([low, high], index) => {
         const x = index / Math.max(1, wave.points - 1) * element.width
@@ -469,7 +469,7 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
   const beside = (count: number, reservedRight: number) => selectedBlock ? besideRange(selectedRange ?? [selectedBlock.show, selectedBlock.hide], syllableView, width, FLOATING_TOOL_WIDTH * count, FLOATING_TOOL_GAP, reservedRight) : null
   const besideWithZoom = beside(1 + Object.keys(SYLLABLE_TOOLS).length, 0)
   const floatingLeft = besideWithZoom ?? beside(1, compact === 'short' ? SYLLABLE_TOOLS_WIDTH : 0)
-  return <section className={`flex shrink-0 flex-col gap-1 bg-white px-3 py-2 ${fill ? 'grow' : ''}`} aria-label="타임라인" onKeyDown={(event) => { if (pitching) pitchEditor.removeKey(event) }} onKeyDownCapture={(event) => { if (event.key !== 'Escape') return; if (pitching) pitchEditor.escape(event); else if (marquee) { event.stopPropagation(); setMarquee(null) } else if (!drag.current && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
+  return <section className={`flex shrink-0 flex-col gap-1 bg-surface px-3 py-2 ${fill ? 'grow' : ''}`} aria-label="타임라인" onKeyDown={(event) => { if (pitching) pitchEditor.removeKey(event) }} onKeyDownCapture={(event) => { if (event.key !== 'Escape') return; if (pitching) pitchEditor.escape(event); else if (marquee) { event.stopPropagation(); setMarquee(null) } else if (!drag.current && (group.size || charSelection)) { event.stopPropagation(); setGroup(new Set()); setCharSelection(null) } }}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
       <TrackSwitch mode={pitching ? 'pitch' : 'lyrics'} lock={pitch.lock} onChange={changeTrack} />
       <IconAction {...TOOLS.zoomIn} onClick={() => zoom(1 / 2)} />

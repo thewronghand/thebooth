@@ -39,7 +39,7 @@ export function RubyHowTo() {
         <path d="M0 0 L0 17 L4.5 13 L7.5 20 L10 19 L7 12 L13 12 Z" className="fill-white stroke-slate-900" strokeWidth={1.2} strokeLinejoin="round" />
       </g>
     </svg>
-    <span className="absolute right-1 bottom-1 inline-flex rounded-control-mini bg-white/80 motion-reduce:hidden">
+    <span className="absolute right-1 bottom-1 inline-flex rounded-control-mini bg-surface/80 motion-reduce:hidden">
       <IconAction {...CONTROL[state]} dense onClick={() => { if (state === 'ended') { setRound((value) => value + 1); setState('playing') } else setState(state === 'playing' ? 'paused' : 'playing') }} />
     </span>
   </div>

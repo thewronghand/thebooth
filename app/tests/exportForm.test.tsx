@@ -127,7 +127,7 @@ describe('내보내기 영상 설정', () => {
     const html = renderToStaticMarkup(<ExportForm song={song} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={form} onChange={() => {}} />)
     const tags = [...html.matchAll(/<li>(.*?)<\/li>/g)].map((match) => match[1].replace(/<button\b.*?<\/button>/g, '').replace(/<[^>]+>/g, '|').split('|').filter(Boolean))
     expect(tags).toEqual([['원키'], ['남→여', '+4', '총 +9'], ['-2'], ['여→남', '총 -5']])
-    const total = html.match(/<span class="([^"]*)">총 \+9<\/span>/)?.[1].split(' ') ?? []
+    const total = html.match(/<span [^>]*class="([^"]*)">총 \+9<\/span>/)?.[1].split(' ') ?? []
     expect(total).toEqual(expect.arrayContaining(['border-primary', 'bg-transparent', 'text-primary']))
     for (const base of ['text-fg-inverse', 'bg-primary-subtle', 'text-primary-fg', 'border-primary-border']) expect(total).not.toContain(base)
     expect(html).not.toContain('최종 +9반음')

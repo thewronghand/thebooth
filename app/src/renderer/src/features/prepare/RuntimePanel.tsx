@@ -57,7 +57,7 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
   }
 
   return (
-    <section className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-white p-5" aria-label="실행 환경">
+    <section className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-surface p-5" aria-label="실행 환경">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-1.5"><h3 className="font-semibold">실행 환경</h3>{notice && <InfoTip label="실행 환경 구성 설명" description={notice} />}</div>
         {display.action && <IconAction label={display.action === 'cancel' ? '취소' : state.status === 'cancelled' ? '다시 시작' : '다시 시도'} icon={display.action === 'cancel' ? 'close' : 'reinstall'} disabled={restarting} onClick={() => {

@@ -51,6 +51,7 @@ beforeAll(async () => {
           export const createContext = React.createContext
           export const useLayoutEffect = useEffect
           export const useMemo = (fn, deps) => useCallback(fn, deps)()
+          export const useSyncExternalStore = (subscribe, get) => get()
           export const useId = () => useRef('confirmation-test').current
         `
         if (id === fakeMotion) return `

@@ -28,7 +28,7 @@ const NO_VARIANT: Variant = { key: 0, gender: null }
 const keepTypedMinus = (db: number): number | string => Object.is(db, -0) ? '-0' : db
 
 function FormatOption({ checked, disabled, onChange, children }: { checked: boolean; disabled: boolean; onChange: (checked: boolean) => void; children: ReactNode }) {
-  return <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary-subtle has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />{children}</label>
+  return <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-surface px-3 py-2.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary-subtle has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />{children}</label>
 }
 
 function VariantTag({ variant, onRemove }: { variant: Variant; onRemove: () => void }) {

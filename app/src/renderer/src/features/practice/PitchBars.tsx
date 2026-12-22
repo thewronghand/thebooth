@@ -19,7 +19,9 @@ export function PitchBars({ session, clock, score }: Props) {
       const height = Math.round(element.clientHeight * ratio)
       if (element.width !== width || element.height !== height) { element.width = width; element.height = height }
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
-      paintPitchBars(context, element.clientWidth, element.clientHeight, session.current, clock.current.currentTime)
+      const styles = getComputedStyle(element)
+      const color = (name: string) => styles.getPropertyValue(name)
+      paintPitchBars(context, element.clientWidth, element.clientHeight, session.current, clock.current.currentTime, { coming: color('--color-brand-500'), now: color('--color-brand-200'), sung: color('--color-white') })
     }, signal)
   }, [session, clock])
   return <div role="group" aria-label="채점" className="mx-4 mb-3 flex h-[clamp(88px,22vh,220px)] shrink-0 items-stretch gap-4">

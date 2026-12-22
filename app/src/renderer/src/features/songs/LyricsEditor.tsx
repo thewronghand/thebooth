@@ -161,7 +161,7 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
   const actions: ReactNode = !loaded ? null : step === 0
     ? <>{!text.trim() && song.has_lyrics && <Button variant="danger" appearance="outlined" disabled={busy || pending} onClick={() => void clearLyrics()}>저장된 가사 지우기</Button>}{useSaved && <ReasonButton disabled={busy || pending || submitBlocked !== null} reason={submitBlocked} onClick={() => void saveAndMake()}>저장된 가사로 만들기</ReasonButton>}{rubyNext ? <Button disabled={!valid} onClick={() => goToStep(1)}>다음</Button> : !useSaved && <ReasonButton disabled={!valid || busy || pending || submitBlocked !== null} reason={submitBlocked} onClick={() => void saveAndMake()}>{submitLabel}</ReasonButton>}</>
     : <><Button variant="secondary" appearance="outlined" onClick={() => goToStep(0)}>이전</Button><ReasonButton disabled={!valid || busy || pending || submitBlocked !== null} reason={submitBlocked} onClick={() => void saveAndMake()}>{submitLabel}</ReasonButton></>
-  return <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+  return <section className="space-y-5 rounded-2xl border border-slate-200 bg-surface p-6">
     {dialog}
     {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700" role="alert">{error}</p>}
     {!loaded ? <p className="text-sm text-slate-500">가사를 불러오는 중…</p> : step === 0 ? <>
