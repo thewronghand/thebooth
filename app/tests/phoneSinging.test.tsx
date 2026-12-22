@@ -66,6 +66,10 @@ beforeEach(async () => {
 afterEach(() => { harness.unmount(); vi.unstubAllGlobals() })
 
 describe('폰에서 부르기', () => {
+  it("음표가 없는 곡에서도 마이크 설정은 열 수 있다", async () => {
+    harness.unmount(); harness = new HookHarness(() => Singing({ file: { ...file, notes: [] }, view: {} as PracticeView, micOn: false, onBack })); await flush()
+    expect(button("마이크")!.props.disabled).toBe(true); expect(button("마이크 설정")!.props.disabled).toBe(false)
+  })
   it('전화나 이어폰 분리로 소리가 끊기면 멈추고 저절로 다시 재생하지 않는다', async () => {
     await press('재생'); expect(button('일시 정지')).toBeDefined()
     phone.listeners.get('interrupted')!(); await flush()

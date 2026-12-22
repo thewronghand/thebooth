@@ -97,7 +97,57 @@ async function perform(shift: number | null): Promise<{ score: string | null; fr
   await until(() => { last = score() ?? last; return button('다시 계산') !== undefined })
   return { score: last, frames }
 }
-const focused = () => document.activeElement?.textContent ?? null
+const nameOf = (item: Element | null) => item?.getAttribute('aria-label') ?? item?.textContent ?? null
+const focused = () => nameOf(document.activeElement)
+const dialogButton = () => document.querySelector<HTMLButtonElement>('[role="dialog"] button.size-11')
+const litSegments = () => document.querySelectorAll('[role="dialog"] [role="meter"] > [data-lit]').length
+async function heardPeak(enough: number, longestMs: number): Promise<number> {
+  const meter = new AnalyserNode(loop!.input.context, { fftSize: 32768 })
+  loop!.input.connect(meter)
+  const samples = new Float32Array(meter.fftSize)
+  let peak = 0
+  for (const until = performance.now() + longestMs; peak <= enough && performance.now() < until;) {
+    await pause(50)
+    meter.getFloatTimeDomainData(samples)
+    peak = Math.max(...samples.map(Math.abs))
+  }
+  loop!.input.disconnect(meter)
+  return peak
+}
+async function tryMic() {
+  localStorage.removeItem(MIC_KEY)
+  opened = []
+  open(null, [])
+  await click('마이크 설정'); await pause(400)
+  await click('마이크 테스트')
+  await until(() => opened.length === 1); await pause(500)
+  const quiet = litSegments()
+  const { context } = loop!.input
+  const mouth = new OscillatorNode(context, { frequency: 220 })
+  const loud = new GainNode(context, { gain: 0.1 })
+  mouth.connect(loud).connect(loop!.input); mouth.start()
+  await pause(900)
+  const speaking = litSegments()
+  mouth.stop(); loud.disconnect(); await pause(300)
+  dialogButton()!.focus()
+  await click('멈추고 듣기')
+  const replay = { label: nameOf(dialogButton()), focus: focused(), peak: await heardPeak(0.4, 3000), bar: litSegments() }
+  await until(() => button('마이크 테스트') !== undefined)
+  const ended = { track: opened[0].readyState, alert: shown('[role="alert"]') }
+  await click('마이크 테스트'); await until(() => opened.length === 2); await pause(200)
+  await click('닫기'); await pause(100)
+  const closed = opened[1].readyState
+  await click('마이크 설정'); await pause(400)
+  await click('마이크 테스트'); await until(() => opened.length === 3); await pause(200)
+  Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); await pause(100)
+  Reflect.deleteProperty(document, 'hidden')
+  const hidden = { track: opened[2].readyState, label: nameOf(dialogButton()) }
+  refuse('NotAllowedError')
+  await click('마이크 테스트'); await until(() => shown('[role="alert"]') !== null)
+  const denied = shown('[role="dialog"] [role="alert"]')
+  refuse(null)
+  return { quiet, speaking, replay, ended, closed, hidden, denied }
+}
 async function calibrate() {
   open(null)
   await click('마이크 설정'); await pause(400)
@@ -105,12 +155,22 @@ async function calibrate() {
   const playing = button('일시 정지') !== undefined
   await click('시간차 맞추기')
   const focus = [focused()]
-  await click('시작'); focus.push(focused())
+  const beeps = new Set<number>()
+  const lit = () => { beeps.add(document.querySelectorAll('[role="dialog"] .h-2.bg-brand-600').length) }
+  await click('시작'); focus.push(focused()); lit()
+  const watching = new MutationObserver(lit)
+  watching.observe(document.querySelector('[role="dialog"]')!, { subtree: true, attributes: true })
   await until(() => document.querySelector('[role="dialog"] [role="status"]')?.textContent?.includes('ms') === true || document.querySelector('[role="dialog"] [role="alert"]') !== null)
-  const result = shown('[role="dialog"] [role="status"]') ?? shown('[role="dialog"] [role="alert"]')
-  focus.push(focused())
+  const result = shown('[role="dialog"] [role="alert"]') ?? shown('[role="dialog"] [role="status"]')
+  focus.push(focused()); watching.disconnect()
+  await click('확인'); focus.push(focused())
+  await until(() => shown('[role="dialog"] .tabular-nums') !== null)
+  const badge = shown('[role="dialog"] .tabular-nums')
+  await click('닫기'); await pause(400)
+  await click('마이크 설정'); await until(() => shown('[role="dialog"] .tabular-nums') !== null)
+  const reopened = shown('[role="dialog"] .tabular-nums')
   await click('닫기')
-  return { result, focus, playing }
+  return { result, focus, playing, beeps: [...beeps], badge, reopened }
 }
 export function refuse(name: string | null): void { refusal = name }
 window.AudioContext = LoopContext
@@ -207,6 +267,7 @@ async function leaving() {
 }
 
 Object.assign(window, {
+  tryMic,
   fixture: { open, click, refuse, pause },
   measureMic: async () => {
     localStorage.removeItem(MIC_KEY)

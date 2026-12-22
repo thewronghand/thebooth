@@ -67,6 +67,15 @@ body {
   30%, 61% { opacity: 0; }
   62%, 100% { opacity: 1; }
 }
+@keyframes calibration-approach {
+  0%, 10% { transform: var(--calibration-from); }
+  45%, 100% { transform: none; }
+}
+@keyframes calibration-ripple {
+  0% { opacity: 0.25; }
+  35% { opacity: 1; }
+  100% { opacity: 0.25; }
+}
 @keyframes ruby-howto-after {
   0%, 29% { opacity: 0; }
   30%, 61% { opacity: 1; }

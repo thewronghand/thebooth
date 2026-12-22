@@ -3,6 +3,7 @@ import { findRoundTrip, LONGEST_DELAY_SECONDS, TEST_TONE_SECONDS, testTone } fro
 import { timeout } from '@/lib/scheduler'
 import { InputDelay } from './inputDelay'
 import { MIC_PROCESSOR, RECORDED_CHANNELS, type MicCommand, type MicMessage, type RecordedSound } from './messages'
+import { MicTake, replayGain } from './micTake'
 import micWorkletUrl from './micWorklet?worker&url'
 
 export const DEFAULT_MIC = 'default'
@@ -10,7 +11,7 @@ export const DEFAULT_MIC = 'default'
 const ALIASES = [DEFAULT_MIC, 'communications']
 const FALLBACK_LATENCY = 0.02
 const TONE_LEVEL = 0.5
-const TONE_COUNT = 5
+export const TONE_COUNT = 5
 const TONE_GAP = 0.1
 const EXTRA_DELAY_SECONDS = 0.4
 const TONE_LEAD = 0.2
@@ -36,6 +37,7 @@ export interface MicCatalog {
   list: () => Promise<MicDevice[]>
   constraint: (device: string) => Promise<MediaTrackConstraints>
   idOf: (track: MediaStreamTrack) => Promise<string>
+  chosenId: (device: string) => Promise<string>
   latencyKey: (id: string) => string
   followsVoice: boolean
   measuresInput: boolean
@@ -60,8 +62,7 @@ async function listMics(): Promise<MicDevice[]> {
   return [{ id: DEFAULT_MIC, label: '시스템 기본 마이크' }, ...inputs.map((device, index) => ({ id: device.deviceId, label: device.label || `마이크 ${index + 1}` }))]
 }
 
-async function physicalId(track: MediaStreamTrack): Promise<string> {
-  const { deviceId = DEFAULT_MIC, groupId } = track.getSettings()
+async function physicalId({ deviceId = DEFAULT_MIC, groupId }: { deviceId?: string; groupId?: string }): Promise<string> {
   if (!ALIASES.includes(deviceId)) return deviceId
   return (await audioInputs()).find((device) => device.groupId === groupId && !ALIASES.includes(device.deviceId))?.deviceId ?? deviceId
 }
@@ -69,7 +70,8 @@ async function physicalId(track: MediaStreamTrack): Promise<string> {
 export const computerMics: MicCatalog = {
   list: listMics,
   constraint: async (device) => device === DEFAULT_MIC ? {} : { deviceId: { exact: device } },
-  idOf: physicalId,
+  idOf: (track) => physicalId(track.getSettings()),
+  chosenId: async (device) => physicalId((await audioInputs()).find(({ deviceId }) => deviceId === device) ?? { deviceId: device }),
   latencyKey: (id) => id,
   followsVoice: false,
   measuresInput: false,
@@ -84,6 +86,7 @@ export function stopTracks(stream: MediaStream): void {
 
 export class MicInput {
   private samples: Extract<MicMessage, { kind: 'samples' }>[] = []
+  private take: MicTake | null = null
   private readonly closing = new AbortController()
 
   static async open(context: AudioContext, played: AudioNode, device: string, handlers: MicHandlers, signal: AbortSignal, mics: MicCatalog): Promise<MicInput> {
@@ -121,6 +124,7 @@ export class MicInput {
       if (this.stopped) return
       if (data.kind === 'pitch') handlers.onFrame(data.frame)
       else if (data.kind === 'sound') { if (measuresInput) this.received(data.sound, handlers.onDelay); handlers.onSound(data.sound) }
+      else if (this.take) this.take.push(data.samples)
       else this.samples.push(data)
     }
     track.addEventListener('ended', () => { if (this.stopped) return; this.stop(); handlers.onLost() })
@@ -143,7 +147,7 @@ export class MicInput {
     stopTracks(this.stream)
   }
 
-  async measureRoundTrip(signal: AbortSignal): Promise<number | null> {
+  async measureRoundTrip(signal: AbortSignal, onTone: (count: number) => void): Promise<number | null> {
     if (this.stopped) throw new DOMException('', LOST_ERROR)
     const { context } = this
     const { sampleRate } = context
@@ -164,9 +168,10 @@ export class MicInput {
       source.start(start / sampleRate)
       return source
     })
+    const ended = AbortSignal.any([signal, this.closing.signal])
+    starts.forEach((start, index) => { timeout(() => onTone(index + 1), (start / sampleRate - context.currentTime + context.outputLatency) * 1000, ended) })
     try {
       await new Promise<void>((resolve) => {
-        const ended = AbortSignal.any([signal, this.closing.signal])
         ended.addEventListener('abort', () => resolve(), { once: true })
         timeout(resolve, (TONE_LEAD + TONE_COUNT * spacing + TEST_TONE_SECONDS) * 1000, ended)
       })
@@ -183,6 +188,38 @@ export class MicInput {
       for (const source of sources) source.stop()
       level.disconnect()
     }
+  }
+
+  async record(finish: AbortSignal, onLevel: (level: number) => void): Promise<Float32Array<ArrayBuffer>> {
+    if (this.stopped) throw new DOMException('', LOST_ERROR)
+    const take = new MicTake(this.context.sampleRate, onLevel)
+    const ended = AbortSignal.any([finish, this.closing.signal])
+    this.take = take
+    this.command('record')
+    try {
+      if (!ended.aborted) await new Promise<void>((resolve) => { ended.addEventListener('abort', () => resolve(), { once: true }) })
+      if (this.stopped) throw new DOMException('', LOST_ERROR)
+      return take.samples()
+    } finally {
+      this.take = null
+      if (!this.stopped) this.command('listen')
+    }
+  }
+  async replay(samples: Float32Array<ArrayBuffer>, signal: AbortSignal): Promise<void> {
+    if (samples.length === 0 || signal.aborted) return
+    const { context } = this
+    const buffer = new AudioBuffer({ length: samples.length, numberOfChannels: 1, sampleRate: context.sampleRate })
+    buffer.copyToChannel(samples, 0)
+    const source = new AudioBufferSourceNode(context, { buffer })
+    const level = new GainNode(context, { gain: replayGain(samples) })
+    source.connect(level).connect(context.destination)
+    await new Promise<void>((resolve) => {
+      source.addEventListener('ended', () => resolve(), { once: true })
+      signal.addEventListener('abort', () => resolve(), { once: true })
+      source.start()
+    })
+    source.stop()
+    level.disconnect()
   }
 
   private watch(track: MediaStreamTrack): void {
