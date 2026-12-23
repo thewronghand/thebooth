@@ -1,6 +1,7 @@
 import { useRef, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
+import { currentTheme } from '@/features/theme/theme'
 import { frameLoop } from '@/lib/scheduler'
 import { paintPitchBars } from './paintPitchBars'
 import type { ScoreSession } from './scoring/scoreSession'
@@ -21,7 +22,7 @@ export function PitchBars({ session, clock, score }: Props) {
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
       const styles = getComputedStyle(element)
       const color = (name: string) => styles.getPropertyValue(name)
-      paintPitchBars(context, element.clientWidth, element.clientHeight, session.current, clock.current.currentTime, { coming: color('--color-brand-500'), now: color('--color-brand-200'), sung: color('--color-white') })
+      paintPitchBars(context, element.clientWidth, element.clientHeight, session.current, clock.current.currentTime, { coming: color('--color-brand-500'), now: color('--color-brand-200'), sung: color('--color-white'), square: currentTheme() !== 'default' })
     }, signal)
   }, [session, clock])
   return <div role="group" aria-label="채점" className="mx-4 mb-3 flex h-[clamp(88px,22vh,220px)] shrink-0 items-stretch gap-4">
