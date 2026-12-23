@@ -37,6 +37,14 @@ beforeEach(async () => {
 })
 afterEach(() => app.unmount())
 
+it('곡 목록·부르기·QR 화면을 모두 어두운 영역(stage) 안에 그린다', async () => {
+  const stage = () => findElement(app.tree, (item: Element) => typeof item.props.className === 'string' && item.props.className.split(' ').includes('stage'))!
+  const inside = (type: unknown) => findElement(stage() as never, (item: Element) => item.type === type)
+  expect(inside(SingScreen)).toBeDefined()
+  await openFile(); expect(inside(SongList)).toBeDefined()
+  ;(find(SongList)!.props.onScan as () => void)(); await flush(); expect(inside(QrScreen)).toBeDefined()
+})
+
 const ways: [string, () => Promise<void>][] = [['연습 파일 열기', openFile], ['QR 링크 받기', acceptLink]]
 
 it.each(ways)('%s: 녹음이 없으면 묻지 않고 곡을 닫는다', async (_name, arrive) => {
