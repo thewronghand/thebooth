@@ -1,6 +1,6 @@
 import { Button, Modal } from '@thewrong/ui'
-import { FileMusic } from 'lucide-react'
 import { useRef, useState, type DragEvent } from 'react'
+import { FileMusic } from '@/components/icons'
 import { isSourceFile, SOURCE_EXTENSIONS } from '@/features/songs/songSetup'
 import { errorMessage, type Api, type Song } from '@/lib/api'
 import { bridge } from '@/lib/bridge'

@@ -1,5 +1,5 @@
 import { Button, Modal } from '@thewrong/ui'
-import { CircleCheck } from 'lucide-react'
+import { Icon } from '@thewrong/ui/icon'
 import type { PhoneSendProblem, PhoneSendState } from '@shared/phoneSend'
 import { ProgressBar } from '@/components/ProgressBar'
 import { QrCode } from '@/components/QrCode'
@@ -30,7 +30,7 @@ function SendState({ state }: { state: PhoneSendState }) {
     <ProgressBar value={state.sent / state.total} label="보내기 진행률" />
     <p className="text-right text-xs tabular-nums text-slate-500">{megabytes(state.sent)} / {megabytes(state.total)}</p>
   </div>
-  if (state.status === 'done') return <p role="status" className="flex flex-col items-center gap-3 py-10 text-sm font-semibold"><CircleCheck size={48} aria-hidden="true" className="text-emerald-600" />폰으로 보냈습니다.</p>
+  if (state.status === 'done') return <p role="status" className="flex flex-col items-center gap-3 py-10 text-sm font-semibold"><Icon name="circle-check" size={48} aria-hidden="true" className="text-emerald-600" />폰으로 보냈습니다.</p>
   return <p role="alert" className="py-6 text-sm break-keep text-rose-700">{PROBLEMS[state.problem]}</p>
 }
 

@@ -1,6 +1,7 @@
 import { Button, Tooltip, UnstyledButton } from '@thewrong/ui'
-import { FileAudio, FolderOpen, Mic, Plus, QrCode, Smartphone } from 'lucide-react'
+import { Icon } from '@thewrong/ui/icon'
 import { useCallback, useRef, useState } from 'react'
+import { FileAudio, FolderOpen, QrCode, Smartphone } from '@/components/icons'
 import { showNotice } from '@/components/notice'
 import { WindowFit } from '@/components/WindowFit'
 import { IconAction } from '@/features/songs/IconAction'
@@ -106,11 +107,11 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
   return <div className="flex h-full">
     <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200 bg-slate-50" aria-label="시작하기">
       <div className="stage flex items-center gap-1.5 bg-brand-600 py-5 pr-3 pl-5 text-white">
-        <Mic size={22} aria-hidden="true" className="shrink-0" />
+        <Icon name="mic" size={22} aria-hidden="true" className="shrink-0" />
         <h1 className="min-w-0 flex-1 text-lg font-bold">thebooth</h1>
         <IconAction label="환경 설정" icon="settings" compact inverse onClick={onPrepare} />
       </div>
-      <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} disabled={busy} onClick={onNew}><Plus size={18} aria-hidden="true" />새로 만들기</Button>
+      <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} disabled={busy} onClick={onNew}><Icon name="plus" size={18} aria-hidden="true" />새로 만들기</Button>
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} disabled={busy} onClick={onOpenDialog}><FolderOpen size={18} aria-hidden="true" />열기…</Button>
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} onClick={() => void chooseToSend()}><QrCode size={18} aria-hidden="true" />폰으로 보내기…</Button>
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} onClick={() => setSharingApp(true)}><Smartphone size={18} aria-hidden="true" />폰 앱 받기</Button>

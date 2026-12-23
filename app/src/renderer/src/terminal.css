@@ -1,4 +1,5 @@
 @import '@thewrong/ui/themes/terminal.css';
+@import './terminal-icons.css';
 
 /* 외부 제약: @fontsource/d2coding의 CSS는 Chromium이 쓰지 않는 woff까지 불러와 설치 파일이 4MB 커진다. */
 @font-face {
@@ -181,6 +182,11 @@
   mix-blend-mode: screen;
 }
 
-:root[data-theme='terminal'] .ui-slider:disabled::-webkit-slider-runnable-track {
-  background: var(--color-border-subtle);
+:root[data-theme='terminal'] .status-badge {
+  border-radius: 0;
+}
+
+:root[data-theme='terminal'] .status-badge > [data-icon='check'] {
+  width: 12px;
+  height: 12px;
 }
