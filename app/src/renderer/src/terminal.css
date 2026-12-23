@@ -163,6 +163,11 @@
   --tw-ring-color: var(--color-white);
 }
 
+:root[data-theme='terminal']:not(.dark) .stage [data-ui='slider']:not(:disabled) {
+  --slider-thumb-background: var(--color-white);
+  --slider-thumb-border: var(--color-brand-950);
+}
+
 :root[data-theme='terminal'] .rounded {
   border-radius: 0;
 }
@@ -189,4 +194,12 @@
 :root[data-theme='terminal'] .status-badge > [data-icon='check'] {
   width: 12px;
   height: 12px;
+}
+
+:root[data-theme='terminal'] .taste-range {
+  margin-inline: 5px;
+}
+
+:root[data-theme='terminal'] .taste-range > * {
+  border-radius: 0;
 }

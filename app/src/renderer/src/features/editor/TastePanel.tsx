@@ -349,7 +349,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
           ? <Tooltip content="원곡 일시정지"><Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 일시정지" onClick={() => sourceAudio.current?.pause()}><Icon name="pause" size={16} aria-hidden="true" /></Button></Tooltip>
           : <Tooltip content="원곡 재생"><Button size="small" variant="secondary" appearance="outlined" aria-label="원곡 재생" disabled={sourceFailed} aria-describedby={sourceFailed ? sourceNoteId : undefined} onClick={playSource}><Icon name="play" size={16} aria-hidden="true" /></Button></Tooltip>}
         <div className="min-w-32 flex-1">
-          <div className="relative mx-2 h-1.5" aria-hidden="true">
+          <div className="taste-range relative mx-2 h-1.5" aria-hidden="true">
             {bar && <div data-taste-window className="absolute inset-y-0 rounded-full bg-amber-400" style={{ left: `${bar.left}%`, width: `${bar.width}%` }} />}
           </div>
           <SeekBar label="원곡 재생 위치" position={sourcePosition} duration={songDuration} onBegin={beginSourceSeek} onMove={(time) => { touched.current = true; setSourcePosition(time) }} onEnd={endSourceSeek} />
