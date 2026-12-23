@@ -57,6 +57,7 @@ def build(output: Path, work: Path) -> None:
         visualizer=practice_file.Visualizer(
             square="radar",
             wide="bars",
+            style="dots",
             opacity=60,
             levels=[0.0, 0.5, 1.0],
             level_rate=LEVEL_RATE,

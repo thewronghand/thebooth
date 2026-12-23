@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { errorMessage, type Api, type BoxTone, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
+import { errorMessage, type Api, type BoxTone, type SquareView, type VideoBackground, type VisualizerScene, type VisualizerStyle, type WideView } from '@/lib/api'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { loadVisualizerFonts } from './fonts'
 import { livePainters, shadeOf } from './live'
@@ -17,6 +17,7 @@ interface Props {
   songId: string
   square: SquareView
   wide: WideView
+  style: VisualizerStyle
   boxTone?: BoxTone
   background?: VideoBackground
   semitones: number
@@ -26,7 +27,7 @@ interface Props {
   drawRef: RefObject<(() => void) | null>
 }
 
-export function LiveVisualizer({ api, songId, square, wide, boxTone, background, semitones, opacity, revision, audio, drawRef }: Props) {
+export function LiveVisualizer({ api, songId, square, wide, style, boxTone, background, semitones, opacity, revision, audio, drawRef }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
   const query = JSON.stringify({ square_view: square, wide_view: wide, box_tone: boxTone, background })
@@ -42,7 +43,7 @@ export function LiveVisualizer({ api, songId, square, wide, boxTone, background,
       .catch((error: unknown) => { if (!signal.aborted) setLoaded({ wanted, data: null, failure: errorMessage(error, LOAD_FAILED) }) })
   }, [api, songId, query, wanted])
 
-  const painters = useMemo(() => data ? livePainters(data, square, wide, semitones) : [], [data, square, wide, semitones])
+  const painters = useMemo(() => data ? livePainters(data, square, wide, semitones, style) : [], [data, square, wide, semitones, style])
   const look = useMemo<Look | null>(() => data ? { shade: shadeOf(data), opacity } : null, [data, opacity])
 
   function layer(width: number, height: number): FadeLayer | null {

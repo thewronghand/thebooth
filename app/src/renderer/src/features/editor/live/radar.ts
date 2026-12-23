@@ -10,6 +10,9 @@ const METER_RIGHT = 26
 const METER_BOTTOM = 178
 const METER_CELLS = 16
 const METER_STEP = 9.4
+const DOT_METER_STEP = 10
+const READOUT_COLUMN = 124
+const DOT_READOUT_COLUMN = 116
 const CELL_WIDTH = 9
 const CELL_HEIGHT = 6
 const PEAK_CELLS = 3
@@ -56,8 +59,10 @@ export class Radar implements SlotPainter {
   private readonly starts: number[]
   private readonly levels: Float64Array
   private readonly rate: number
+  private readonly step: number
 
-  constructor(scene: Scene, box: Box) {
+  constructor(scene: Scene, box: Box, private readonly dots = false) {
+    this.step = dots ? DOT_METER_STEP : METER_STEP
     this.box = box
     this.spans = visibleSpans(scene.notes, LEAD_SECONDS, TRAIL_SECONDS)
     ;[this.low, this.high] = noteRange(scene.notes)
@@ -82,7 +87,7 @@ export class Radar implements SlotPainter {
   }
 
   readout(index: number): Point {
-    return [this.box[0] + 14 + (index % 2) * 124, this.box[1] + READOUT_TOP + Math.floor(index / 2) * 20]
+    return [this.box[0] + 14 + (index % 2) * (this.dots ? DOT_READOUT_COLUMN : READOUT_COLUMN), this.box[1] + READOUT_TOP + Math.floor(index / 2) * 20]
   }
 
   paint(context: Context, look: Look, moment: number): void {
@@ -120,7 +125,7 @@ export class Radar implements SlotPainter {
   private cells(context: Context, count: number, fill: string, first = 0): void {
     const [x, bottom] = this.meter
     context.fillStyle = fill
-    for (let index = first; index < count; index++) context.fillRect(x, bottom - index * METER_STEP, CELL_WIDTH, CELL_HEIGHT)
+    for (let index = first; index < count; index++) context.fillRect(x, bottom - index * this.step, CELL_WIDTH, CELL_HEIGHT)
   }
 
   level(moment: number): number {
@@ -149,7 +154,8 @@ export class Radar implements SlotPainter {
     const level = this.level(moment)
     if (level <= 0) return
     const [x, bottom] = this.meter
-    const top = bottom + CELL_HEIGHT - level * METER_CELLS * METER_STEP
+    const lit = this.dots ? Math.ceil(level * METER_CELLS) : level * METER_CELLS
+    const top = bottom + CELL_HEIGHT - lit * this.step
     context.save()
     context.beginPath()
     context.rect(x - 1, top, CELL_WIDTH + 2, bottom + CELL_HEIGHT + 1 - top)

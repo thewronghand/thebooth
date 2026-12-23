@@ -1,12 +1,12 @@
 import { ApiError, type Api, type LayerTile, type VisualizerFrameSpec } from '@/lib/api'
 import { slotPainters } from './live'
-import type { Context, Look } from './look'
+import type { Look, Surface } from './look'
 import { paintFrame, type FadeLayer, type SlotPainter } from './slot'
 
 export const IN_FLIGHT = 2
 
 export interface FrameCanvas {
-  context: Context & Pick<CanvasRenderingContext2D, 'getImageData'>
+  context: Surface & Pick<CanvasRenderingContext2D, 'getImageData'>
   layer(width: number, height: number): FadeLayer | null
 }
 
@@ -14,7 +14,7 @@ export type SendBatch = (seq: number, body: Uint8Array<ArrayBuffer>) => Promise<
 
 export function framePainters(spec: VisualizerFrameSpec): SlotPainter[] {
   const notes = spec.notes.map(([start, end, midi]) => ({ start, end, midi }))
-  return slotPainters({ notes, levels: spec.levels, levelRate: spec.level_rate }, spec.square_view, spec.wide_view, spec.boxes)
+  return slotPainters({ notes, levels: spec.levels, levelRate: spec.level_rate }, spec.square_view, spec.wide_view, spec.boxes, spec.style)
 }
 
 export function frameLook(spec: VisualizerFrameSpec): Look {

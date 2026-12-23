@@ -4,8 +4,10 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron'
 import { isFittedLayout, NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState, type UpdateState } from '@shared/ipc'
+import { isAppIconTheme } from '@shared/dotIcon'
 import { isRecordingId } from '@shared/recording'
 import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
+import { AppIcon } from './appIcon'
 import { appMenuTemplate } from './appMenu'
 import { isFolderSettingsPatch, readFolderSettings, writeFolderSettings } from './appSettings'
 import { CloseGuard } from './closeGuard'
@@ -47,6 +49,13 @@ let rendererUrl: string | undefined
 let updater: Updater | undefined
 let quitStarted = false
 let cleanupFinished = false
+const appIcon = new AppIcon({
+  platform: process.platform,
+  packaged: app.isPackaged,
+  images: nativeImage,
+  dock: () => app.dock,
+  window: () => mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
+})
 const phoneSender = new PhoneSender({
   addresses: () => privateAddresses(networkInterfaces()),
   onState: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('phone-send:state', state) }
@@ -445,6 +454,11 @@ function registerIpc(): void {
   ipcMain.handle('project:close-cancel', (event): void => {
     assertRenderer(event)
     cancelPendingClose()
+  })
+  ipcMain.handle('app:icon', (event, theme: unknown): void => {
+    assertRenderer(event)
+    if (!isAppIconTheme(theme)) throw new Error('앱 아이콘 테마가 올바르지 않습니다.')
+    appIcon.choose(theme)
   })
   ipcMain.handle('window:layout', (event, layout: unknown): void => {
     assertRenderer(event)

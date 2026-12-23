@@ -32,7 +32,8 @@ export function practiceView({ projectId, title, artist, notes, resolution, subt
       boxOpacity: visualizer?.opacity ?? 0,
       boxTone: 'dark',
       squareView: visualizer?.square ?? 'off',
-      wideView: visualizer?.wide ?? 'off'
+      wideView: visualizer?.wide ?? 'off',
+      visualizerStyle: visualizer?.style ?? 'smooth'
     },
     release: () => { if (url) URL.revokeObjectURL(url) }
   }

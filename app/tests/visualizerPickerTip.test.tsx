@@ -24,7 +24,7 @@ describe('비주얼라이저 이름 툴팁', () => {
       observe(): void { this.changed() }
       disconnect = disconnect
     })
-    const picker = new HookHarness(() => VisualizerPicker({ label: '비주얼라이저', square: 'off', wide: 'off', disabled: false, onSquare: () => {}, onWide: () => {} }))
+    const picker = new HookHarness(() => VisualizerPicker({ label: '비주얼라이저', square: 'off', wide: 'off', style: 'smooth', disabled: false, onSquare: () => {}, onWide: () => {}, onStyle: () => {} }))
     await picker.flush()
     const tips = elements(picker.tree, (item) => typeof item.type === 'function' && item.type.name === 'ClippedNameTip')
     expect(tips).toHaveLength(8)

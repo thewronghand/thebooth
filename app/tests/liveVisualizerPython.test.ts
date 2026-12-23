@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { VisualizerScene } from '@/lib/api'
 import { livePainters } from '@/features/editor/live/live'
-import { color, panelTransparency, textColor, type Context, type Look } from '@/features/editor/live/look'
+import { color, panelTransparency, textColor, type Look, type Surface } from '@/features/editor/live/look'
 import { GRID, HALO, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from '@/features/editor/live/palette'
 import { Radar } from '@/features/editor/live/radar'
 import { LINGER_SECONDS, Timeline, held, pythonFixed, roundHalfEven, smoothed, tempo, type Scene, type ShadeChange } from '@/features/editor/live/scene'
@@ -16,7 +16,7 @@ vi.mock('@/features/editor/live/look', async (importOriginal) => {
   const anchors = { left: 4, center: 5, right: 6 } as const
   return {
     ...actual,
-    text: (_: Context, look: Look, at: readonly [number, number], size: number, paints: Paints, body: string, moment: number, anchor: keyof typeof anchors = 'left', bold = false) => {
+    text: (_: Surface, look: Look, at: readonly [number, number], size: number, paints: Paints, body: string, moment: number, anchor: keyof typeof anchors = 'left', bold = false) => {
       drawn.texts.push([at[0], at[1], size, body, anchors[anchor], bold, argb(actual.textColor(look, paints, moment))])
     }
   }
@@ -34,14 +34,14 @@ const notes = data.notes.map(([start, end, midi]) => ({ start, end, midi }))
 const scene: Scene = { notes, levels: data.levels, levelRate: data.level_rate }
 const palettes = fixture.palettes as unknown as Record<string, Paints>
 
-function silent(): { context: Context; alphas: number[] } {
+function silent(): { context: Surface; alphas: number[] } {
   const alphas: number[] = []
   const target: Record<string, unknown> = {}
   const context = new Proxy(target, {
     get: (object, key: string) => key in object ? object[key] : () => undefined,
     set: (object, key: string, value: unknown) => { if (key === 'globalAlpha') alphas.push(value as number); object[key] = value; return true }
   })
-  return { context: context as unknown as Context, alphas }
+  return { context: context as unknown as Surface, alphas }
 }
 
 describe('실시간 레이더는 예전 처리 엔진(Python) 레이더에서 떠 둔 값과 같다', () => {

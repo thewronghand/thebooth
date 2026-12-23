@@ -33,6 +33,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const showMessageBox = vi.fn(async () => ({ response: 1, checkboxChecked: false }))
   const showSaveDialog = vi.fn(async (): Promise<{ canceled: boolean; filePath?: string }> => ({ canceled: true }))
   const addRecentDocument = vi.fn()
+  const setAppIcon = vi.fn()
   const permissionRequest = vi.fn()
   const permissionCheck = vi.fn()
   const askForMediaAccess = vi.fn(async () => true)
@@ -71,6 +72,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     on(event: string, listener: (event: QuitEvent) => void) { this.windowListeners.set(event, listener) }
     close = vi.fn()
     setTitle = vi.fn()
+    setIcon = setAppIcon
     setDocumentEdited = vi.fn()
     setRepresentedFilename = vi.fn()
     isMinimized() { return false }
@@ -104,9 +106,10 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   vi.doMock('electron', () => ({
     app: {
       setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : name === 'userData' ? userData : '/tmp', getAppPath: () => '/tmp/app', getVersion: () => '0.1.0', addRecentDocument,
-      requestSingleInstanceLock: () => true, whenReady: () => ready, isPackaged: true,
+      requestSingleInstanceLock: () => true, whenReady: () => ready, isPackaged: true, dock: { setIcon: setAppIcon },
       on: (event: string, listener: (event: QuitEvent) => void) => { listeners.set(event, listener) }, quit
     },
+    nativeImage: { createFromBitmap: () => 'dots', createFromDataURL: () => 'default', createEmpty: () => 'default' },
     BrowserWindow: class extends FakeWindow { constructor() { super(); windows.push(this) } },
     Menu: { setApplicationMenu: vi.fn(), buildFromTemplate: vi.fn() },
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
@@ -148,7 +151,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { askForMediaAccess, permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, phone, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
+  return { setAppIcon, askForMediaAccess, permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, phone, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
 }
 
 afterEach(async () => {
@@ -857,6 +860,20 @@ describe('프로젝트 파일 대화상자·최근 항목·창 닫기 IPC', () =
     expect(window.close).not.toHaveBeenCalled()
     await call('window:close')
     expect(window.close).toHaveBeenCalledOnce()
+  })
+})
+
+describe('앱 아이콘 IPC', () => {
+  it('앱 화면이 아는 테마로 요청할 때만 실행 중인 아이콘을 바꾼다', async () => {
+    const { event, handlers, setAppIcon } = await createHarness()
+    const choose = handlers.get('app:icon')
+    if (!choose) throw new Error('앱 아이콘 핸들러가 없습니다.')
+    await choose(event, 'terminal-dark')
+    expect(setAppIcon).toHaveBeenCalledExactlyOnceWith('dots')
+    await choose(event, 'default')
+    expect(setAppIcon).toHaveBeenLastCalledWith('default')
+    expect(() => choose(event, 'carrot')).toThrow('앱 아이콘 테마가 올바르지 않습니다.')
+    expect(() => choose({ sender: {}, senderFrame: {} }, 'terminal-dark')).toThrow('허용되지 않은 화면의 요청입니다.')
   })
 })
 

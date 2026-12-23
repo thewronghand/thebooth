@@ -1,4 +1,4 @@
-import type { ExportSettings, SquareView, WideView } from '@/lib/api'
+import type { ExportSettings, SquareView, VisualizerStyle, WideView } from '@/lib/api'
 
 export interface VisualizerSlots {
   square: SquareView
@@ -7,6 +7,8 @@ export interface VisualizerSlots {
 
 export const SQUARE_VIEWS: readonly SquareView[] = ['off', 'graph', 'trail', 'radar']
 export const WIDE_VIEWS: readonly WideView[] = ['off', 'bars', 'heat', 'rhythm']
+
+export const STYLE_NAMES: Record<VisualizerStyle, string> = { smooth: '기본', dots: '도트' }
 
 export const VIEW_NAMES: Record<SquareView | WideView, string> = {
   off: 'Off',
@@ -32,6 +34,7 @@ export function visualizerOn(slots: VisualizerSlots): boolean {
   return slots.square !== 'off' || slots.wide !== 'off'
 }
 
-export function visualizerLabel(slots: VisualizerSlots): string {
-  return [slots.square, slots.wide].filter((view) => view !== 'off').map((view) => VIEW_NAMES[view]).join(' + ')
+export function visualizerLabel(slots: VisualizerSlots, style: VisualizerStyle = 'smooth'): string {
+  const names = [slots.square, slots.wide].filter((view) => view !== 'off').map((view) => VIEW_NAMES[view]).join(' + ')
+  return names && style === 'dots' ? `${names} · ${STYLE_NAMES.dots}` : names
 }

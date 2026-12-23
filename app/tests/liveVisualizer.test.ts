@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { VisualizerScene } from '@/lib/api'
 import { livePainters } from '@/features/editor/live/live'
-import { color, type Context, type Look } from '@/features/editor/live/look'
+import { color, type Look, type Surface } from '@/features/editor/live/look'
 import { INK } from '@/features/editor/live/palette'
 import { Bars } from '@/features/editor/live/bars'
 import { Graph } from '@/features/editor/live/graph'
@@ -12,7 +12,7 @@ import { Trail } from '@/features/editor/live/trail'
 
 type Call = readonly [string, ...unknown[]]
 
-function recorder(): { context: Context; calls: Call[] } {
+function recorder(): { context: Surface; calls: Call[] } {
   const calls: Call[] = []
   const state: Record<string, unknown> = { font: '10px sans-serif' }
   const record = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]) }
@@ -24,7 +24,7 @@ function recorder(): { context: Context; calls: Call[] } {
     get: (object, key: string) => key in object ? object[key] : state[key],
     set: (_, key: string, value: unknown) => { state[key] = value; calls.push(['set', key, value]); return true }
   })
-  return { context: context as unknown as Context, calls }
+  return { context: context as unknown as Surface, calls }
 }
 
 const scene: VisualizerScene = {

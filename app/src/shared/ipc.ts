@@ -1,3 +1,4 @@
+import type { AppIconTheme } from './dotIcon'
 import type { PhoneAppState } from './phoneApp'
 import type { PhoneSendState } from './phoneSend'
 import type { FolderCheck, FolderSettings, FolderSettingsState, PrepareFolderResult } from './writeAccess'
@@ -131,5 +132,6 @@ export interface TheboothApi {
   onProjectCommand(callback: (command: ProjectCommand) => void): () => void
   projectReady(): Promise<void>
   setWindowLayout(layout: WindowLayout): Promise<void>
+  setAppIcon(theme: AppIconTheme): Promise<void>
   fitWindow(layout: FittedLayout, contentHeight: number): Promise<void>
 }

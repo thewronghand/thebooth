@@ -76,6 +76,7 @@ const api: TheboothApi = {
     return () => ipcRenderer.removeListener('project:command', listener)
   },
   projectReady: () => ipcRenderer.invoke('project:ready'),
+  setAppIcon: (theme) => ipcRenderer.invoke('app:icon', theme),
   setWindowLayout: (layout) => ipcRenderer.invoke('window:layout', layout),
   fitWindow: (layout, contentHeight) => ipcRenderer.invoke('window:fit', layout, contentHeight)
 }

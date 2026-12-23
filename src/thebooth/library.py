@@ -77,6 +77,7 @@ from thebooth.visualizer.common import (
     Scene,
     SquareStyle,
     SquareView,
+    VisualizerStyle,
     WideStyle,
     WideView,
     needs_levels,
@@ -231,6 +232,10 @@ class ExportSettings(StrictModel):
     # 비주얼라이저 칸별 스타일. 정하지 않으면 pitch_bars를 따른다(visualizer.common.slots).
     square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
     wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 비주얼라이저를 그리는 방식. 정하지 않으면 매끈하게.
+    visualizer_style: VisualizerStyle | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -272,6 +277,10 @@ class ScreenSettings(StrictModel):
     # 비주얼라이저 칸별 스타일. 정하지 않으면 pitch_bars를 따른다(visualizer.common.slots).
     square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
     wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 비주얼라이저를 그리는 방식. 정하지 않으면 매끈하게.
+    visualizer_style: VisualizerStyle | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
@@ -2965,6 +2974,7 @@ class Library:
             visualizer=practice_file.Visualizer(
                 square=scene.square,
                 wide=scene.wide,
+                style=options.visualizer_style or "smooth",
                 opacity=options.box_opacity,
                 levels=scene.levels,
                 level_rate=LEVEL_RATE,
@@ -3013,6 +3023,7 @@ class Library:
             shade=shade,
             square=scene.square,
             wide=scene.wide,
+            style=options.visualizer_style or "smooth",
             opacity=options.box_opacity,
             resolution=options.resolution,
             duration=video.audio_duration(sound, progress=reporter),

@@ -27,6 +27,7 @@ from thebooth.visualizer.common import (
     SQUARE,
     Box,
     SquareStyle,
+    VisualizerStyle,
     WideStyle,
     wide_box,
 )
@@ -120,6 +121,7 @@ class FrameRequest:
         square: SquareStyle | None,
         wide: WideStyle | None,
         opacity: int,
+        style: VisualizerStyle = "smooth",
         resolution: Resolution,
         duration: float,
     ) -> None:
@@ -143,6 +145,7 @@ class FrameRequest:
             "boxes": {"square": list(SQUARE), "wide": list(wide_box(square is not None))},
             "square_view": square or "off",
             "wide_view": wide or "off",
+            "style": style,
             "opacity": opacity,
             "factor": self.factor,
             "layer": {

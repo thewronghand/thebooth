@@ -2,9 +2,10 @@ import { EDGE, HALO, PANEL, type Paint, type Paints, type Tone } from './palette
 import { roundHalfEven, type Box, type ShadeChange } from './scene'
 
 export type Context = Pick<CanvasRenderingContext2D,
-  'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'strokeRect' | 'clearRect' | 'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'arc' | 'roundRect' |
-  'stroke' | 'fill' | 'fillText' | 'strokeText' | 'measureText' | 'setTransform' | 'translate' | 'scale' | 'drawImage' | 'getTransform' |
-  'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineCap' | 'lineJoin' | 'font' | 'textBaseline' | 'globalAlpha' | 'shadowColor' | 'shadowBlur' | 'shadowOffsetX'>
+  'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'strokeRect' | 'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'arc' | 'roundRect' |
+  'stroke' | 'fill' | 'fillText' | 'strokeText' | 'measureText' | 'translate' | 'getTransform' |
+  'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineCap' | 'lineJoin' | 'font' | 'textBaseline' | 'shadowColor' | 'shadowBlur' | 'shadowOffsetX'>
+export type Surface = Context & Pick<CanvasRenderingContext2D, 'clearRect' | 'setTransform' | 'drawImage' | 'globalAlpha' | 'imageSmoothingEnabled'>
 
 export const FONT_FAMILY = 'thebooth-visualizer-mono'
 export const MIN_PANEL_OPACITY = 85
@@ -59,19 +60,20 @@ export function panel(context: Context, look: Look, box: Box, moment: number): v
   context.strokeRect(left + 0.5, top + 0.5, right - left - 1, bottom - top - 1)
 }
 
-const baselines = new Map<string, number>()
+let baselines = new WeakMap<Context, Map<string, number>>()
 
 function baseline(context: Context, font: string): number {
-  const known = baselines.get(font)
+  const measured = baselines.get(context) ?? new Map<string, number>()
+  const known = measured.get(font)
   if (known !== undefined) return known
   const metrics = context.measureText('M')
   const value = (metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2
-  baselines.set(font, value)
+  baselines.set(context, measured.set(font, value))
   return value
 }
 
 export function forgetFontMetrics(): void {
-  baselines.clear()
+  baselines = new WeakMap()
 }
 
 export function text(context: Context, look: Look, at: readonly [number, number], size: number, paints: Paints, body: string, moment: number, anchor: Anchor = 'left', bold = false): void {

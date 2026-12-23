@@ -18,6 +18,9 @@ const CELL_STEP = 9
 const CELL_WIDTH = 7
 const SHADES = 4
 const LOUD = 0.75
+interface Lattice { rows: number; rowStep: number; height: number; step: number; width: number }
+const LATTICE: Lattice = { rows: ROWS, rowStep: ROW_HEIGHT + ROW_GAP, height: ROW_HEIGHT, step: CELL_STEP, width: CELL_WIDTH }
+const DOT_LATTICE: Lattice = { rows: 9, rowStep: 6, height: 4, step: 10, width: 8 }
 
 function cellPaints(base: Paints, opacity: number): Paints {
   return faded(base, roundHalfEven(255 * (1 - opacity)))
@@ -33,11 +36,12 @@ type Rect = readonly [x: number, y: number, width: number, height: number]
 export class Heat implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly flow: number
+  private readonly lattice: Lattice
   private readonly scene: Scene
   private readonly startX: number
   private readonly endX: number
   private readonly line: number
-  private readonly speed: number
   private readonly lead: number
   private readonly trail: number
   private readonly low: number
@@ -45,16 +49,17 @@ export class Heat implements SlotPainter {
   private readonly starts: number[]
   private readonly longest: number
 
-  constructor(scene: Scene, box: Box) {
+  constructor(scene: Scene, box: Box, dots = false) {
+    this.lattice = dots ? DOT_LATTICE : LATTICE
     const [left, , right] = box
     this.box = box
     this.scene = scene
     this.startX = left + PADDING
     this.endX = right - PADDING
     this.line = this.startX + (this.endX - this.startX) * LINE_RATIO
-    this.speed = (this.endX - this.startX) / WINDOW_SECONDS
-    this.lead = (this.endX - this.line) / this.speed
-    this.trail = (this.line - this.startX) / this.speed
+    this.flow = (this.endX - this.startX) / WINDOW_SECONDS
+    this.lead = (this.endX - this.line) / this.flow
+    this.trail = (this.line - this.startX) / this.flow
     this.spans = visibleSpans(scene.notes, this.lead, this.trail)
     ;[this.low, this.high] = noteRange(scene.notes)
     this.starts = scene.notes.map((note) => note.start)
@@ -86,7 +91,7 @@ export class Heat implements SlotPainter {
   }
 
   private x(at: number, moment: number): number {
-    return this.line + (at - moment) * this.speed
+    return this.line + (at - moment) * this.flow
   }
 
   private window(moment: number, upcoming: boolean): readonly [number, number] {
@@ -94,7 +99,7 @@ export class Heat implements SlotPainter {
   }
 
   private waveRects(moment: number, upcoming: boolean): Rect[] {
-    const step = WAVE_STEP / this.speed
+    const step = WAVE_STEP / this.flow
     const [begin, finish] = this.window(moment, upcoming)
     const floor = this.box[1] + BASELINE
     const rects: Rect[] = []
@@ -116,7 +121,8 @@ export class Heat implements SlotPainter {
   private cellRects(moment: number, upcoming: boolean): Rect[][] {
     const [begin, finish] = this.window(moment, upcoming)
     const groups: Rect[][] = Array.from({ length: SHADES }, () => [])
-    const step = CELL_STEP / this.speed
+    const { rows, rowStep, height, width: cell } = this.lattice
+    const step = this.lattice.step / this.flow
     const top = this.box[1] + HEAT_TOP
     const first = bisectLeft(this.starts, begin - this.longest)
     const last = bisectRight(this.starts, finish)
@@ -124,7 +130,7 @@ export class Heat implements SlotPainter {
     for (const note of notes) {
       if (note.end <= begin) continue
       const clamped = Math.min(Math.max(note.midi, this.low), this.high)
-      const row = roundHalfEven((this.high - clamped) / Math.max(this.high - this.low, 1) * (ROWS - 1))
+      const row = roundHalfEven((this.high - clamped) / Math.max(this.high - this.low, 1) * (rows - 1))
       const count = Math.ceil((note.end - note.start) / step)
       for (let index = 0; index < count; index++) {
         const at = note.start + index * step
@@ -132,11 +138,11 @@ export class Heat implements SlotPainter {
         const heat = levelAt(this.scene, at)
         const shade = Math.min(SHADES - 1, Math.trunc(heat * SHADES))
         const x = this.x(at, moment)
-        const width = Math.min(CELL_WIDTH, (note.end - at) * this.speed)
-        groups[shade].push([x, top + row * (ROW_HEIGHT + ROW_GAP), width, ROW_HEIGHT])
+        const width = Math.min(cell, (note.end - at) * this.flow)
+        groups[shade].push([x, top + row * rowStep, width, height])
         if (heat > LOUD) {
-          const neighbour = row > Math.floor(ROWS / 2) ? row - 1 : row + 1
-          groups[0].push([x + 2, top + neighbour * (ROW_HEIGHT + ROW_GAP), Math.min(4, width), ROW_HEIGHT])
+          const neighbour = row > Math.floor(rows / 2) ? row - 1 : row + 1
+          groups[0].push([x + 2, top + neighbour * rowStep, Math.min(4, width), height])
         }
       }
     }
