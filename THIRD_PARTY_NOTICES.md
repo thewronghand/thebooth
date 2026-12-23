@@ -23,7 +23,7 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 
 ## 폰 앱에 함께 넣는 것
 
-폰 앱(APK)에는 렌더러 번들과 같은 npm 패키지, signalsmith-stretch, fflate, qr, wasm-media-encoders, 아래 글꼴과 다음이 들어간다. 전문은 앱의 「오픈소스 라이선스」에서 볼 수 있다.
+폰 앱(APK)에는 렌더러 번들과 같은 npm 패키지, signalsmith-stretch, fflate, qr, wasm-media-encoders, D2Coding, 아래 글꼴과 다음이 들어간다. 전문은 앱의 「오픈소스 라이선스」에서 볼 수 있다.
 
 | 대상 | 라이선스 | 고지 |
 |---|---|---|

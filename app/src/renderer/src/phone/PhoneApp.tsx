@@ -33,11 +33,13 @@ export function PhoneApp() {
   }
 
   return <>
-    {singing
-      ? <SingScreen key={singing.path} song={singing} onBack={() => setSinging(null)} />
-      : <SongList library={library} onOpen={setSinging} onScan={() => setQr({ ticket: null })} />}
-    {qr && <QrScreen ticket={ticket} paused={linked !== null} onTicket={(next) => setQr({ ticket: next })} onClose={() => setQr(null)}
-      onReceived={(file) => { setQr(null); library.receive([file]) }} onPickFile={() => { setQr(null); library.pick() }} />}
+    <div className="stage h-full text-white">
+      {singing
+        ? <SingScreen key={singing.path} song={singing} onBack={() => setSinging(null)} />
+        : <SongList library={library} onOpen={setSinging} onScan={() => setQr({ ticket: null })} />}
+      {qr && <QrScreen ticket={ticket} paused={linked !== null} onTicket={(next) => setQr({ ticket: next })} onClose={() => setQr(null)}
+        onReceived={(file) => { setQr(null); library.receive([file]) }} onPickFile={() => { setQr(null); library.pick() }} />}
+    </div>
     <LinkedTicketModal linked={linked} replacing={ticket !== null} onClose={clear} onAccept={(next) => void accept(next)} />
     {dialog}
   </>

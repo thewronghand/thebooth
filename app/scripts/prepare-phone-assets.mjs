@@ -10,6 +10,7 @@ const LICENSES = [
   ['thebooth (GPL-3.0-or-later)', '../LICENSE'],
   ['Noto Sans CJK 2.004', 'licenses/noto-cjk/LICENSE'],
   ['DejaVu Sans Mono 2.37', 'licenses/dejavu/LICENSE'],
+  ['D2Coding', 'licenses/d2coding/LICENSE'],
   ['signalsmith-stretch', 'licenses/signalsmith-stretch/LICENSE'],
   ['Lucide', 'licenses/lucide/LICENSE'],
   ['Capacitor', 'node_modules/@capacitor/core/LICENSE'],

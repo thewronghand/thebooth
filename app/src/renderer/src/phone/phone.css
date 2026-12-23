@@ -19,3 +19,13 @@ body {
   -webkit-user-select: none;
   user-select: none;
 }
+
+:root[data-theme='terminal'] body {
+  background: #0c0a07;
+}
+
+@media (width < 40rem) {
+  :root[data-theme='terminal'] .phone-sheet {
+    padding-bottom: calc(2rem + env(safe-area-inset-bottom));
+  }
+}

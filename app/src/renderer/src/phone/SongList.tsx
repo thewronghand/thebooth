@@ -7,6 +7,7 @@ import { clockTime } from './clockTime'
 import { Licenses } from './Licenses'
 import type { StoredSong } from './native'
 import { PhoneModal } from './PhoneModal'
+import { ThemeToggle } from './ThemeToggle'
 import { useBackButton } from './useBackButton'
 import type { useSongLibrary } from './useSongLibrary'
 
@@ -30,9 +31,12 @@ export function SongList({ library, onOpen, onScan }: Props) {
     <header className="flex shrink-0 items-center gap-2 px-4 py-2">
       <AppIcon className="size-8" />
       <h1 className="min-w-0 flex-1 truncate text-lg font-bold">thebooth</h1>
-      <IconAction label="오픈소스 라이선스" icon="info" inverse touch onClick={() => setLicenses(true)} />
-      <IconAction label="QR로 받기" icon="qr" inverse touch disabled={progress !== null} onClick={onScan} />
-      <IconAction label="연습 파일 등록" icon="plus" inverse primary touch disabled={progress !== null} onClick={library.pick} />
+      <div className="flex shrink-0">
+        <ThemeToggle />
+        <IconAction label="오픈소스 라이선스" icon="info" inverse touch onClick={() => setLicenses(true)} />
+        <IconAction label="QR로 받기" icon="qr" inverse touch disabled={progress !== null} onClick={onScan} />
+        <IconAction label="연습 파일 등록" icon="plus" inverse primary touch disabled={progress !== null} onClick={library.pick} />
+      </div>
     </header>
     {progress && <p role="status" className="flex shrink-0 items-center gap-2 px-4 py-2 text-sm"><Spinner className="[--color-primary-fg:white]" />{progress}</p>}
     {error && <p role="alert" className="shrink-0 px-4 py-2 text-sm text-rose-300">{error}</p>}
