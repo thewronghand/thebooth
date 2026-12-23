@@ -103,7 +103,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
   }
   const gate = gateOf(folders)
   if (folders === undefined) return <p className="p-8 text-sm text-slate-500" role="status">설정을 불러오는 중…</p>
-  if (folders && gate === 'setup') return <div className="h-full overflow-y-auto"><WindowFit layout="folders"><FolderSetup api={api} state={folders} onSaved={setFolders} /></WindowFit></div>
+  if (folders && gate === 'setup') return <div className="ui-scrollbar h-full overflow-y-auto"><WindowFit layout="folders"><FolderSetup api={api} state={folders} onSaved={setFolders} /></WindowFit></div>
   return <div className="flex h-full">
     <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200 bg-slate-50" aria-label="시작하기">
       <div className="stage flex items-center gap-1.5 bg-brand-600 py-5 pr-3 pl-5 text-white">
@@ -121,7 +121,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
         <h2 className="font-semibold">최근 프로젝트</h2>
         {recent && recent.length > 0 && <span className="text-xs text-slate-500">{recent.length}개</span>}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="ui-scrollbar min-h-0 flex-1 overflow-y-auto">
         <div className="space-y-4 px-4 pb-3 empty:hidden">
           {models && !models.some((model) => model.id === 'htdemucs' && model.installed && model.supported) && <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">기본 분리 모델이 없습니다. <Button type="button" appearance="link" color="inherit" className="font-semibold" onClick={onPrepare}>환경 설정에서 받기</Button></div>}
           {error && <div role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{error} <Button type="button" appearance="link" color="inherit" onClick={() => void load()}>다시 불러오기</Button></div>}

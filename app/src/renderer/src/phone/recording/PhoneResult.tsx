@@ -128,7 +128,7 @@ function Ready({ file, recording, result }: { file: PracticeFile; recording: Kep
 function Score({ final, cut, at, onPlay }: { final: FinalScore; cut: boolean; at: number; onPlay: (start: number) => void }) {
   if ('refusal' in final) return <NoScore refusal={final.refusal} cut={cut} />
   return <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-2 landscape:flex-row landscape:gap-6">
-    <div className="flex shrink-0 flex-col items-center justify-center gap-2 landscape:w-44 landscape:overflow-y-auto">
+    <div className="ui-scrollbar flex shrink-0 flex-col items-center justify-center gap-2 landscape:w-44 landscape:overflow-y-auto">
       <div className="flex w-full items-center justify-center gap-8 landscape:flex-col landscape:gap-3">
         <ScoreTotal value={final.score.value} />
         <ScoreFacts scored={final} className="w-36 space-y-2 text-sm landscape:space-y-1" />

@@ -44,7 +44,7 @@ export function SongList({ library, onOpen, onScan }: Props) {
       <p className="text-brand-200">등록한 곡이 없습니다.</p>
       <Button type="button" size="large" onClick={library.pick}>연습 파일 등록</Button>
     </div>}
-    {list !== null && list.length > 0 && <ul className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+    {list !== null && list.length > 0 && <ul className="ui-scrollbar min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
       {list.map((song) => <li key={song.id} className="flex items-center gap-1 border-b border-white/10 pr-2">
         <UnstyledButton focusRing="inset" className="flex min-h-16 min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left active:bg-white/10" onClick={() => onOpen(song)}>
           <span className="flex min-w-0 flex-1 flex-col">
