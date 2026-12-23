@@ -82,7 +82,7 @@ export function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
           {canRebuild && <IconAction label="실행 환경 다시 구성" icon="rebuild" disabled={rebuildPending} reason={rebuildPending ? '다시 구성하는 중…' : null} onClick={rebuild} />}
         </div>
       </div>
-      {sidecar.stderrTail.length > 0 && <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{sidecar.stderrTail.slice(-12).join('\n')}</pre>}
+      {sidecar.stderrTail.length > 0 && <pre className="ui-scrollbar max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{sidecar.stderrTail.slice(-12).join('\n')}</pre>}
       {restartError && <p role="alert">다시 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.</p>}
       {rebuildError && <p role="alert">실행 환경을 다시 구성하지 못했습니다. 잠시 후 다시 시도해 주세요.</p>}
     </div>
@@ -426,7 +426,7 @@ export default function App() {
   }, [layout])
   const settingsModal = <SettingsModal key={sessionKey} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} />
   const errorAlert = error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>
-  if (screen === 'prepare') return <div className="h-screen overflow-y-auto bg-surface text-slate-900">
+  if (screen === 'prepare') return <div className="ui-scrollbar h-screen overflow-y-auto bg-surface text-slate-900">
     {opener.dialogs}
     {saveChoice.dialog}
     <WindowFit layout="setup">

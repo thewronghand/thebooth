@@ -81,7 +81,7 @@ const BOX_TONE_OPTIONS: SelectOption[] = [{ value: 'dark', label: '어둡게' },
 
 export interface TasteBridge { position: number; duration: number; pause: () => void }
 
-const INSPECTOR_TABS_CLASS_NAME = 'flex min-h-0 flex-1 flex-col [&>[role=tablist]]:shrink-0 [&>[role=tabpanel]]:-mr-4 [&>[role=tabpanel]]:min-h-0 [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:overflow-y-auto [&>[role=tabpanel]]:pr-4 [&>[role=tabpanel]]:pb-4'
+const INSPECTOR_TABS_CLASS_NAME = 'inspector-tabs flex min-h-0 flex-1 flex-col [&>[role=tablist]]:shrink-0 [&>[role=tabpanel]]:-mr-4 [&>[role=tabpanel]]:min-h-0 [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:overflow-y-auto [&>[role=tabpanel]]:pb-4'
 const SCREEN_INPUT_KEYS = ['title-card-seconds', 'countdown-gap']
 const NARROW_QUERY = '(max-width: 1099px)'
 
@@ -736,7 +736,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       <TimeInput key={`${block.index}-end`} label="줄 끝(마지막 글자)" editKey="block-end" onInputDraft={markDraft} onInvalid={markInvalid} value={range[1]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, range[0], value, duration); if (!next) return false; update(next); return true }} />
     </LockTip>
     {waveStatus === 'error' && <p role="status" className="text-slate-600">파형을 불러오지 못해 시각을 바꿀 수 없습니다.</p>}
-    <ul className="max-h-36 space-y-1 overflow-auto" aria-label="글자별 시각">{block.chars.map((char, index) => <li key={index}>{char.text} · {formatTime(char.start)} ~ {formatTime(char.end)}</li>)}</ul>
+    <ul className="ui-scrollbar max-h-36 space-y-1 overflow-auto" aria-label="글자별 시각">{block.chars.map((char, index) => <li key={index}>{char.text} · {formatTime(char.start)} ~ {formatTime(char.end)}</li>)}</ul>
     <p>{block.issue && !block.resolved ? block.issue === 'failed' ? '손으로 맞춰야 함' : '확인 권장' : block.modified ? '수정됨' : '자동 타이밍'}{block.index in drafts ? drafts[block.index] === null ? ' · 자동값 복원 예정 · 저장 안 됨' : ' · 저장 안 됨' : ''}</p>
     {blockIssues.map((problem, index) => <p key={`${problem.code}-${index}`} role={problem.level === 'error' ? 'alert' : 'status'} className={problem.level === 'error' ? 'text-rose-700' : 'text-amber-700'}>{problem.message}</p>)}
     <Button size="small" variant="secondary" appearance="outlined" disabled={pending || (!(block.index in drafts) && !block.modified)} onClick={resetBlock}>이 블록 되돌리기</Button>
@@ -798,7 +798,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
         {drawerMode && <Button ref={settingsButton} size="small" variant="secondary" appearance="outlined" aria-expanded={drawer} onClick={() => { if (drawer) { setDrawer(false); settingsButton.current?.focus() } else setDrawer(true) }}>설정</Button>}
       </div>
       </div>
-      <div aria-label="편집기 상태" className="flex h-8 items-center gap-2 overflow-x-auto whitespace-nowrap text-xs">
+      <div aria-label="편집기 상태" className="ui-scrollbar flex h-8 items-center gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap text-xs">
         {error && <span role="alert" className="text-rose-700">{error}</span>}{titleError && <span role="alert" className="text-rose-700">{titleError}</span>}{jobError && <span role="alert" className="text-rose-700">{jobError}</span>}
         {firstProblem && <div className="flex min-w-0 flex-1 items-center gap-1" role="status"><TruncatedText text={`문제 ${problems.length}개 · ${problemBlockExists ? `${firstProblem.index + 1}번째 블록: ` : ''}${firstProblem.message}`} />{problemBlockExists && <Button size="small" variant="secondary" appearance="outlined" onClick={() => choose(firstProblem.index)}>문제 블록으로 이동</Button>}</div>}
       </div>
@@ -815,7 +815,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       {!drawerMode && <PanelSeparator orientation="vertical" label="인스펙터 폭 조절" value={inspectorWidth} min={INSPECTOR_MIN} max={inspectorLimit} className="inset-y-0" style={{ right: inspectorWidth - 4 }} onPreview={setInspectorDrag} onCommit={(value) => saveLayout({ inspectorWidth: value })} onReset={() => { setInspectorDrag(null); saveLayout({ inspectorWidth: undefined }) }} />}
       {!drawerMode && inspector}{drawerMode && drawer && inspector}
     </div>
-    <div ref={timelineRef} className={`relative flex min-h-0 flex-col ${monitorFits ? 'shrink-0' : 'flex-1 overflow-x-hidden overflow-y-auto'}`}>
+    <div ref={timelineRef} className={`relative flex min-h-0 flex-col ${monitorFits ? 'shrink-0' : 'ui-scrollbar flex-1 overflow-x-hidden overflow-y-auto'}`}>
       {monitorFits && activeWaveform && <PanelSeparator orientation="horizontal" label="타임라인 높이 조절" value={detailHeight ?? timelineDefault(windowHeight, shortHeight)} min={detailMin} max={detailMax} className="inset-x-0 -top-1" onPreview={setTimelineDrag} onCommit={(value) => saveLayout({ timelineHeight: value })} onReset={() => { setTimelineDrag(null); saveLayout({ timelineHeight: undefined }) }} />}
       {activeWaveform ? <Timeline key={activeWaveform.duration} api={api} songId={song.id} waveform={activeWaveform} mutes={laneMutes(mixer)} blocks={blocks} selected={selected} selectionVersion={selectionVersion} editable={!pending} busy={busy} emptyState={emptyState} resetIndices={resetIndices} drafts={drafts} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} problems={problems} pitch={pitch} position={position} playing={playing && !repeating} detailHeight={detailHeight} reveal={reveal} snap={layout.snap ?? true} stopped={!playing} onSnapChange={(snap) => saveLayout({ snap })} onSelect={choose} onChange={update} onSeek={(time) => mixer.seek(time)} onAddLyrics={() => void openLyrics()} onShowLyrics={() => { setTab('lyrics'); if (drawerMode) setDrawer(true) }} /> : <TimelinePlaceholder mutes={laneMutes(mixer)} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} detailHeight={detailHeight} wave={song.status.separation !== 'ready' ? song.job?.kind === 'make' ? 'loading' : 'idle' : waveStatus === 'error' ? 'error' : 'loading'} />}
     </div>

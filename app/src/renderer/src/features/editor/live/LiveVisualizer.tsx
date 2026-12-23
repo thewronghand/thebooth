@@ -99,6 +99,6 @@ export function LiveVisualizer({ api, songId, square, wide, style, boxTone, back
 
   return <>
     <canvas ref={canvas} data-testid="editor-monitor-visualizer" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
-    {current?.failure && <p role="status" className="absolute left-1 right-1 top-1 max-h-[40%] overflow-y-auto break-words rounded bg-black/80 p-1 text-xs">{current.failure}</p>}
+    {current?.failure && <p role="status" className="ui-scrollbar absolute left-1 right-1 top-1 max-h-[40%] overflow-y-auto break-words rounded bg-black/80 p-1 text-xs">{current.failure}</p>}
   </>
 }
