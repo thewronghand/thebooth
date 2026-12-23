@@ -23,7 +23,7 @@ import { MakeModal } from '@/features/editor/MakeModal'
 import { createLeaveGuards } from '@/features/editor/leaveGuards'
 import type { ProjectHandle } from '@/features/editor/projectSave'
 import { Button, Modal, Tooltip, UnstyledButton } from '@thewrong/ui'
-import { Mic } from 'lucide-react'
+import { Icon } from '@thewrong/ui/icon'
 
 const legacyProps = { legacyDeferred: false, onDeferLegacy: vi.fn(), onOpenSong: vi.fn(), onMigratingChange: vi.fn() }
 const harnesses: HookHarness[] = []
@@ -95,7 +95,7 @@ it('사이드바는 테마색 배너에 흰 마이크·thebooth를 두고, 새�
   const [banner, create, open] = findElement(harness.tree, (item) => item.type === 'aside')!.props.children as Element[]
   expect(banner.props.className).toContain('bg-brand-600')
   expect(banner.props.className).toContain('text-white')
-  expect(findElement(banner, (item) => item.type === Mic)).toBeDefined()
+  expect(findElement(banner, (item) => item.type === Icon && item.props.name === 'mic')).toBeDefined()
   expect(findElement(banner, (item) => item.type === 'h1')?.props.children).toBe('thebooth')
   expect(findElement(banner, (item) => item.props.label === '환경 설정')?.props.inverse).toBe(true)
   expect(text(create)).toContain('새로 만들기')

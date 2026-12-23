@@ -1,4 +1,5 @@
 @import '@thewrong/ui/themes/terminal.css';
+@import './terminal-icons.css';
 
 /* 외부 제약: @fontsource/d2coding의 CSS는 Chromium이 쓰지 않는 woff까지 불러와 설치 파일이 4MB 커진다. */
 @font-face {
@@ -162,7 +163,12 @@
   --tw-ring-color: var(--color-white);
 }
 
-:root[data-theme='terminal'] .rounded {
+:root[data-theme='terminal']:not(.dark) .stage [data-ui='slider']:not(:disabled) {
+  --slider-thumb-background: var(--color-white);
+  --slider-thumb-border: var(--color-brand-950);
+}
+
+:root[data-theme='terminal'] :is(.rounded, .rounded-full:not([data-ui^='radio'])) {
   border-radius: 0;
 }
 
@@ -181,6 +187,11 @@
   mix-blend-mode: screen;
 }
 
-:root[data-theme='terminal'] .ui-slider:disabled::-webkit-slider-runnable-track {
-  background: var(--color-border-subtle);
+:root[data-theme='terminal'] .status-badge > [data-icon='check'] {
+  width: 12px;
+  height: 12px;
+}
+
+:root[data-theme='terminal'] .taste-range {
+  margin-inline: 5px;
 }

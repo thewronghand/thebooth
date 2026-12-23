@@ -1,5 +1,5 @@
 import { Button, Modal, SegmentedControl } from '@thewrong/ui'
-import { CircleCheck } from 'lucide-react'
+import { Icon } from '@thewrong/ui/icon'
 import { useState } from 'react'
 import type { PhoneAppProblem, PhoneAppState } from '@shared/phoneApp'
 import { ProgressBar } from '@/components/ProgressBar'
@@ -53,7 +53,7 @@ function AppState({ state, ...choice }: { state: PhoneAppState } & Choice) {
     <ProgressBar value={state.sent / state.total} label="보내기 진행률" />
     <p className="text-right text-xs tabular-nums text-slate-500">{megabytes(state.sent)} / {megabytes(state.total)}</p>
   </div>
-  if (state.status === 'done') return <p role="status" className="flex flex-col items-center gap-3 py-10 text-center text-sm font-semibold break-keep"><CircleCheck size={48} aria-hidden="true" className="text-emerald-600" />폰으로 보냈습니다. 폰의 다운로드 알림에서 파일을 열어 설치해 주세요.</p>
+  if (state.status === 'done') return <p role="status" className="flex flex-col items-center gap-3 py-10 text-center text-sm font-semibold break-keep"><Icon name="circle-check" size={48} aria-hidden="true" className="text-emerald-600" />폰으로 보냈습니다. 폰의 다운로드 알림에서 파일을 열어 설치해 주세요.</p>
   return <p role="alert" className="py-6 text-sm break-keep text-rose-700">{PROBLEMS[state.problem]}</p>
 }
 

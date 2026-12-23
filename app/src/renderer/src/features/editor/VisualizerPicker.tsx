@@ -1,6 +1,6 @@
 import { Radio, Tooltip } from '@thewrong/ui'
-import { Ban } from 'lucide-react'
 import { useCallback, useId, useState, type ReactNode } from 'react'
+import { Ban } from '@/components/icons'
 import bars from '@/assets/visualizer/bars.webp'
 import graph from '@/assets/visualizer/graph.webp'
 import heat from '@/assets/visualizer/heat.webp'

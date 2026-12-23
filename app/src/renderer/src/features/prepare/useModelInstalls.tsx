@@ -1,5 +1,5 @@
 import type { SelectOption } from '@thewrong/ui'
-import { Plus } from 'lucide-react'
+import { Icon } from '@thewrong/ui/icon'
 import { useCallback, useRef, useState } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useJobRestart, useJobs } from '@/hooks/useJobs'
@@ -147,7 +147,7 @@ export function useModelInstalls(api: Api, binding: ModelPullBinding, models: Mo
     if (!model || model.installed || !model.supported) return option
     const { phase, snapshot } = phaseOf(model.id)
     if (phase !== 'idle') return { ...option, status: statusText(phase, snapshot) }
-    return { ...option, action: { label: '설치', icon: <Plus aria-hidden="true" />, onAction: () => void install(model.id) } }
+    return { ...option, action: { label: '설치', icon: <Icon name="plus" aria-hidden="true" />, onAction: () => void install(model.id) } }
   }
 
   return { decorate, error, announcement }

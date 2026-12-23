@@ -1,7 +1,8 @@
 import { Button } from '@thewrong/ui'
 import { useRef, useState, type RefObject } from 'react'
-import { Clapperboard, LoaderCircle } from 'lucide-react'
+import { Icon } from '@thewrong/ui/icon'
 import type JASSUB from 'jassub'
+import { Clapperboard } from '@/components/icons'
 import { Spinner } from '@/components/Spinner'
 import { IconAction } from '@/features/songs/IconAction'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
@@ -53,7 +54,7 @@ interface Props {
 
 export function MonitorPlaceholder({ busy }: { busy: boolean }) {
   return <div role="status" className={`${STAGE_CLASS} flex items-center justify-center`} style={STAGE_STYLE}>
-    {busy ? <LoaderCircle size={28} aria-hidden="true" className="animate-spin text-white/40" /> : <Clapperboard size={32} aria-hidden="true" className="text-white/20" />}
+    {busy ? <Icon name="loader" size={28} aria-hidden="true" className="animate-spin text-white/40" /> : <Clapperboard size={32} aria-hidden="true" className="text-white/20" />}
     <span className="sr-only">{busy ? '미리보기를 준비하는 중' : '아직 미리보기가 없습니다'}</span>
   </div>
 }

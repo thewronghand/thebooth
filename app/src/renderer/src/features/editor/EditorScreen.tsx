@@ -1,6 +1,7 @@
 import { Button, Checkbox, DecimalInput, Input, Modal, Progress, Select, Tabs, type SelectOption } from '@thewrong/ui'
-import { MousePointerClick, Upload } from 'lucide-react'
+import { Icon } from '@thewrong/ui/icon'
 import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { MousePointerClick } from '@/components/icons'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { LockTip } from '@/components/LockTip'
 import { Spinner } from '@/components/Spinner'
@@ -785,7 +786,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       <HeaderText aria-label="가수" value={song.artist ?? ''} placeholder="가수 추가" maxLength={200} className="max-w-40 text-sm" containerProps={{ className: 'w-40' }} editing={artistEditing} onEditingChange={editArtist} onDraftChange={(draft) => { setArtist(draft); setTitleError(null) }} onCommit={(value) => trackWrite(saveArtist(value))} />
       <EditorStatus song={song} project={project} />
       {jobProgress}
-      {sourceEntry && <Button size="small" disabled={sourceEntry.pending} onClick={sourceEntry.onOpen}><Upload size={16} aria-hidden="true" />{sourceEntry.pending ? '음원을 넣는 중…' : '음원 넣기'}</Button>}
+      {sourceEntry && <Button size="small" disabled={sourceEntry.pending} onClick={sourceEntry.onOpen}><Icon name="upload" size={16} aria-hidden="true" />{sourceEntry.pending ? '음원을 넣는 중…' : '음원 넣기'}</Button>}
       {(onOpenMake || sourceless) && <Button size="small" variant={unmade && !sourceless ? 'primary' : 'secondary'} appearance={unmade && !sourceless ? 'filled' : 'outlined'} disabled={sourceless || busy || screenPending || titlePending} onClick={() => void openAction('make')}>{makeLabel}</Button>}
       <div className="ml-auto flex items-center gap-2">
         {!practicing && modeSwitch}
