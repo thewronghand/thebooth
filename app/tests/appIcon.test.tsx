@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { AppIcon as AppIconSwitch, dotIconBitmap } from '@main/appIcon'
@@ -47,8 +48,17 @@ describe('TUI 앱 아이콘', () => {
     expect((platform === 'darwin' ? dock : window).setIcon.mock.lastCall?.[0]).toMatch(expected)
   })
 
-  it('앱 안 로고는 테마별 그림을 함께 두고 CSS가 하나만 보인다', () => {
+  it('앱 안 로고는 세 그림을 함께 두고, 지금 테마의 그림만 보인다', () => {
     const html = renderToStaticMarkup(<AppIcon />)
     expect(html.match(/data-app-icon="[^"]+"/g)).toEqual(['data-app-icon="default"', 'data-app-icon="terminal-light"', 'data-app-icon="terminal-dark"'])
+    const css = readFileSync('src/renderer/src/terminal.css', 'utf8')
+    const selectors = (display: string) => new RegExp(`((?:[^\\n{}]*\\[data-app-icon=[^\\n{}]*\\n?)+) \\{\\n  display: ${display};`).exec(css)?.[1].split(',\n')
+    expect(selectors('none')).toEqual(["[data-app-icon='terminal-light']", "[data-app-icon='terminal-dark']", ":root[data-theme='terminal'] [data-app-icon='default']"])
+    expect(selectors('inline')).toEqual([":root[data-theme='terminal']:not(.dark) [data-app-icon='terminal-light']", ":root[data-theme='terminal'].dark [data-app-icon='terminal-dark']"])
+  })
+
+  it('PC 앱은 켤 때 저장된 테마의 아이콘으로 맞춘다', () => {
+    const main = readFileSync('src/renderer/src/main.tsx', 'utf8')
+    expect(main).toMatch(/const theme = readTheme\(\)\napplyTheme\(theme\)\nsyncAppIcon\(theme\)/)
   })
 })

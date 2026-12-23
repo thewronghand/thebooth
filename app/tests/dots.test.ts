@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { livePainters } from '@/features/editor/live/live'
 import { CELL, DotCanvas } from '@/features/editor/live/dotCanvas'
-import { hasGlyph } from '@/features/editor/live/dotFont'
+import { dotFont, hasGlyph } from '@/features/editor/live/dotFont'
 import { Dots, steppedMoment } from '@/features/editor/live/dots'
 import type { Context, Look, Surface } from '@/features/editor/live/look'
 import { paintFrame } from '@/features/editor/live/slot'
@@ -82,6 +82,11 @@ describe('도트 그림판', () => {
       }
     }
     expect([...missing]).toEqual([])
+  })
+
+  it('대소문자로만 다른 장음정과 단음정은 다른 모양이다', () => {
+    const small = dotFont('8px monospace')
+    expect(small.glyph('m')).not.toEqual(small.glyph('M'))
   })
 })
 
