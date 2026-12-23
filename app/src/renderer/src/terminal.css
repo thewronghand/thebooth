@@ -197,3 +197,14 @@
 :root[data-theme='terminal'] .taste-range {
   margin-inline: 5px;
 }
+
+[data-app-icon='terminal-light'],
+[data-app-icon='terminal-dark'],
+:root[data-theme='terminal'] [data-app-icon='default'] {
+  display: none;
+}
+
+:root[data-theme='terminal']:not(.dark) [data-app-icon='terminal-light'],
+:root[data-theme='terminal'].dark [data-app-icon='terminal-dark'] {
+  display: inline;
+}

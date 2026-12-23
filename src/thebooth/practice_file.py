@@ -44,6 +44,7 @@ class Background:
 class Visualizer:
     square: str | None
     wide: str | None
+    style: str
     opacity: int
     levels: Sequence[float]
     level_rate: int
@@ -149,6 +150,7 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
             visualizer = {
                 "square": scene.square or "off",
                 "wide": scene.wide or "off",
+                "style": scene.style,
                 "opacity": scene.opacity,
                 "file": archive.add_text(
                     "visualizer.json",

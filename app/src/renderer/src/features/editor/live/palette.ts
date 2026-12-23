@@ -24,3 +24,16 @@ export const HALO: Paints = { dark: [PANEL.dark, 0x50], light: [PANEL.light, 0x5
 export function faded(paints: Paints, transparency: number): Paints {
   return { dark: [paints.dark[0], transparency], light: [paints.light[0], transparency] }
 }
+
+export type Recolor = Readonly<Record<Tone, Readonly<Record<string, string>>>>
+
+export const TERMINAL: Recolor = {
+  dark: {
+    '#0B0F18': '#0C0A07', '#8EA0C4': '#C98A1A', '#B8C6E6': '#E0A030', '#A9B7D6': '#E0B566', '#8FA6DA': '#C99A4B',
+    '#6F97FF': '#FFB000', '#5B86FF': '#FFB000', '#DCE7FF': '#FFE3B0', '#F2F6FF': '#FFF0CF', '#7FB3C8': '#D99500', '#86B8A8': '#C99A4B'
+  },
+  light: {
+    '#E9ECF2': '#F7F6F3', '#8791A6': '#A8916A', '#6C7690': '#8A6A34', '#59627A': '#6B5530', '#4C63C4': '#B37400',
+    '#2F49D1': '#8F5200', '#20242E': '#1C1B19', '#3F7F97': '#9A6100', '#3E8270': '#B37400'
+  }
+}

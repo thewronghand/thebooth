@@ -48,11 +48,13 @@ export interface ExportSettings {
   pitch_bars?: boolean
   square_view?: SquareView
   wide_view?: WideView
+  visualizer_style?: VisualizerStyle
   box_tone?: BoxTone
 }
 export type SquareView = 'off' | 'graph' | 'trail' | 'radar'
 export type WideView = 'off' | 'bars' | 'heat' | 'rhythm'
-export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'guide_level_db' | 'guide'>>
+export type VisualizerStyle = 'smooth' | 'dots'
+export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'visualizer_style' | 'guide_level_db' | 'guide'>>
 export type ExportDefaults = Omit<Partial<ExportSettings>, 'variants'> & ScreenSettingsPatch & { variants?: Variant[] | null }
 export type MrMethod = ExportSettings['mr_method']
 export type LayerBox = [number, number, number, number]
@@ -69,6 +71,7 @@ export interface VisualizerFrameSpec {
   boxes: { square: LayerBox; wide: LayerBox }
   square_view: SquareView
   wide_view: WideView
+  style: VisualizerStyle
   opacity: number
   factor: number
   layer: { box: LayerBox; width: number; height: number; frame: [number, number]; tiles: LayerTile[] }

@@ -1,7 +1,8 @@
+import type { AppIconTheme } from '@shared/dotIcon'
 import { layoutStorage } from '@/features/editor/panelLayout'
 
 export const THEME_KEY = 'thebooth.theme.v1'
-const THEMES = ['default', 'terminal-light', 'terminal-dark'] as const
+const THEMES = ['default', 'terminal-light', 'terminal-dark'] as const satisfies readonly AppIconTheme[]
 export type Theme = typeof THEMES[number]
 
 type StorageLike = ReturnType<typeof layoutStorage>

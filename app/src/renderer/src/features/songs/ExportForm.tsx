@@ -82,7 +82,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const boxed = boxEnabled(form, selected !== 'solid')
   const boxTone = BOX_TONES[form.box_tone ?? 'dark']
   const boxLabel = boxed ? `${boxTone} 박스 ${form.box_opacity}%` : '박스 없음'
-  const visualizer = visualizerLabel(visualizerSlots(form))
+  const visualizer = visualizerLabel(visualizerSlots(form), form.visualizer_style)
   const visualizerSummary = boxed ? visualizer : `${visualizer}(${boxTone} 바탕 ${form.box_opacity}%)`
   const total = totalSemitones({ key, gender })
   const first = form.variants[0] ?? NO_VARIANT

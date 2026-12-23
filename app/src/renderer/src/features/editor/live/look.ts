@@ -1,10 +1,11 @@
-import { EDGE, HALO, PANEL, type Paint, type Paints, type Tone } from './palette'
+import { EDGE, HALO, PANEL, type Paint, type Paints, type Recolor, type Tone } from './palette'
 import { roundHalfEven, type Box, type ShadeChange } from './scene'
 
 export type Context = Pick<CanvasRenderingContext2D,
-  'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'strokeRect' | 'clearRect' | 'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'arc' | 'roundRect' |
-  'stroke' | 'fill' | 'fillText' | 'strokeText' | 'measureText' | 'setTransform' | 'translate' | 'scale' | 'drawImage' | 'getTransform' |
-  'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineCap' | 'lineJoin' | 'font' | 'textBaseline' | 'globalAlpha' | 'shadowColor' | 'shadowBlur' | 'shadowOffsetX'>
+  'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'strokeRect' | 'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'arc' | 'roundRect' |
+  'stroke' | 'fill' | 'fillText' | 'strokeText' | 'measureText' | 'translate' | 'getTransform' |
+  'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineCap' | 'lineJoin' | 'font' | 'textBaseline' | 'shadowColor' | 'shadowBlur' | 'shadowOffsetX'>
+export type Surface = Context & Pick<CanvasRenderingContext2D, 'clearRect' | 'setTransform' | 'drawImage' | 'globalAlpha' | 'imageSmoothingEnabled'>
 
 export const FONT_FAMILY = 'thebooth-visualizer-mono'
 export const MIN_PANEL_OPACITY = 85
@@ -12,12 +13,17 @@ const CHANGE_SECONDS = 0.8
 const TEXT_CHANGE_SECONDS = 0.16
 const HALO_WIDTH = 3.2
 
-export interface Look { shade: readonly ShadeChange[]; opacity: number }
+export interface Look { shade: readonly ShadeChange[]; opacity: number; recolor?: Recolor }
 export type Anchor = 'left' | 'center' | 'right'
 type Channels = readonly [opacity: number, red: number, green: number, blue: number]
 
 function channels([color, transparency]: Paint): Channels {
   return [(255 - transparency) / 255, parseInt(color.slice(1, 3), 16) / 255, parseInt(color.slice(3, 5), 16) / 255, parseInt(color.slice(5, 7), 16) / 255]
+}
+
+function recolored({ recolor }: Look, paints: Paints, tone: Tone): Paint {
+  const [base, transparency] = paints[tone]
+  return [recolor?.[tone][base] ?? base, transparency]
 }
 
 export function toneAt(shade: readonly ShadeChange[], moment: number, seconds: number): [Tone, Tone, number] {
@@ -34,8 +40,8 @@ export function toneAt(shade: readonly ShadeChange[], moment: number, seconds: n
 
 export function color(look: Look, paints: Paints, moment: number, seconds = CHANGE_SECONDS, multiply = 1): string {
   const [start, end, amount] = toneAt(look.shade, moment, seconds)
-  const before = channels(paints[start])
-  const after = channels(paints[end])
+  const before = channels(recolored(look, paints, start))
+  const after = channels(recolored(look, paints, end))
   const [opacity, red, green, blue] = before.map((value, index) => value + (after[index] - value) * amount)
   const alpha = Math.max(0, Math.min(255, roundHalfEven(opacity * multiply * 255)))
   return `rgba(${roundHalfEven(red * 255)},${roundHalfEven(green * 255)},${roundHalfEven(blue * 255)},${alpha / 255})`
@@ -59,19 +65,20 @@ export function panel(context: Context, look: Look, box: Box, moment: number): v
   context.strokeRect(left + 0.5, top + 0.5, right - left - 1, bottom - top - 1)
 }
 
-const baselines = new Map<string, number>()
+let baselines = new WeakMap<Context, Map<string, number>>()
 
 function baseline(context: Context, font: string): number {
-  const known = baselines.get(font)
+  const measured = baselines.get(context) ?? new Map<string, number>()
+  const known = measured.get(font)
   if (known !== undefined) return known
   const metrics = context.measureText('M')
   const value = (metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2
-  baselines.set(font, value)
+  baselines.set(context, measured.set(font, value))
   return value
 }
 
 export function forgetFontMetrics(): void {
-  baselines.clear()
+  baselines = new WeakMap()
 }
 
 export function text(context: Context, look: Look, at: readonly [number, number], size: number, paints: Paints, body: string, moment: number, anchor: Anchor = 'left', bold = false): void {

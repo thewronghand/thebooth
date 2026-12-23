@@ -19,6 +19,7 @@ const OPAQUE = '#000'
 export class Bars implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly flow = SPEED
   private readonly notes: readonly Note[]
   private readonly axis: number
   private readonly rollRight: number

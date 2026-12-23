@@ -3,6 +3,7 @@ import type { VisualizerFrameSpec, VisualizerRequests } from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import { FONT_FAILED, IN_FLIGHT, drawBatch, frameLook, framePainters, runExport, sendFrames, type FrameCanvas, type SendBatch } from '@/features/editor/live/exportFrames'
 import { Bars } from '@/features/editor/live/bars'
+import { Dots } from '@/features/editor/live/dots'
 import { Graph } from '@/features/editor/live/graph'
 import { Heat } from '@/features/editor/live/heat'
 import { Radar } from '@/features/editor/live/radar'
@@ -19,6 +20,7 @@ const spec: VisualizerFrameSpec = {
   boxes: { square: [40, 448, 300, 708], wide: [316, 598, 1240, 708] },
   square_view: 'radar',
   wide_view: 'off',
+  style: 'smooth',
   opacity: 60,
   factor: 1.5,
   layer: { box: [40, 448, 300, 708], width: 3, height: 2, frame: [3, 2], tiles: [{ x: 0, y: 0, width: 3, height: 2, to_x: 0, to_y: 0 }] },
@@ -96,6 +98,11 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     const alone = framePainters({ ...spec, square_view: 'off', wide_view: 'rhythm', boxes: { ...spec.boxes, wide: [40, 598, 1240, 708] } })
     expect(alone.map((painter) => painter.constructor)).toEqual([Rhythm])
     expect(alone[0].box).toEqual([40, 598, 1240, 708])
+  })
+
+  it('도트를 고르면 같은 스타일을 도트로 감싼다', () => {
+    const painters = framePainters({ ...spec, wide_view: 'heat', style: 'dots' })
+    expect(painters.map((painter) => painter instanceof Dots && painter.painter.constructor)).toEqual([Radar, Heat])
   })
 
   it('두 칸 레이어는 두 칸을 감싸는 상자 기준으로 변환해 두 칸을 모두 그린다', () => {

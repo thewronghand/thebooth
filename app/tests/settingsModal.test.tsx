@@ -426,8 +426,9 @@ describe('모델 목록과 환경 설정 모달', () => {
   it('테마에서 TUI를 고르면 화면에 바로 적용하고 저장한다', async () => {
     const dataset: Record<string, string> = {}
     const setItem = vi.fn()
+    const setAppIcon = vi.fn(async () => {})
     vi.stubGlobal('document', { documentElement: { dataset, classList: { toggle: vi.fn() } } })
-    vi.stubGlobal('window', { thebooth: bridge, localStorage: { setItem } })
+    vi.stubGlobal('window', { thebooth: { ...bridge, setAppIcon }, localStorage: { setItem } })
     harness = new HookHarness(() => ThemeSetting()); await settle()
     const choice = () => findElement(harness!.tree, (item) => item.type === SegmentedControl)!
     expect(choice().props.value).toBe('default')
@@ -435,6 +436,7 @@ describe('모델 목록과 환경 설정 모달', () => {
     expect(choice().props.value).toBe('terminal-light')
     expect(dataset.theme).toBe('terminal')
     expect(setItem).toHaveBeenCalledWith(THEME_KEY, 'terminal-light')
+    expect(setAppIcon).toHaveBeenCalledExactlyOnceWith('terminal-light')
   })
 
   it('모델 받기 작업 id는 모델 목록 컨텍스트의 표를 쓴다(모달을 닫아도·만들기 창에서 시작해도 이어 보인다)', async () => {

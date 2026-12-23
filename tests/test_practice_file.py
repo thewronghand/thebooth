@@ -81,6 +81,7 @@ def test_the_file_holds_everything_the_practice_screen_gets(
         guide_level_db=-9.5,
         square_view="radar",
         wide_view="bars",
+        visualizer_style="dots",
         box=True,
         box_opacity=40,
         box_tone="light",
@@ -112,6 +113,7 @@ def test_the_file_holds_everything_the_practice_screen_gets(
     assert screen["visualizer"] == {
         "square": "radar",
         "wide": "bars",
+        "style": "dots",
         "opacity": 40,
         "file": "visualizer.json",
     }

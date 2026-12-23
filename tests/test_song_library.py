@@ -262,7 +262,10 @@ def test_export_file_name_replaces_title_and_is_not_saved(tmp_path: Path) -> Non
 
 def test_later_export_fields_are_absent_by_default_and_kept_when_set(tmp_path: Path) -> None:
     default = options(tmp_path).model_dump(mode="json")
-    later = {"output_dir_picked", "file_name", "pitch_bars", "square_view", "wide_view"}
+    later = {
+        *("output_dir_picked", "file_name", "pitch_bars"),
+        *("square_view", "wide_view", "visualizer_style"),
+    }
     assert not later & default.keys()
     changed = options(
         tmp_path,
@@ -271,12 +274,14 @@ def test_later_export_fields_are_absent_by_default_and_kept_when_set(tmp_path: P
         pitch_bars=True,
         square_view="off",
         wide_view="heat",
+        visualizer_style="dots",
     )
     dumped = changed.model_dump(mode="json")
     assert dumped["output_dir_picked"] is True
     assert dumped["file_name"] == "연습"
     assert dumped["pitch_bars"] is True
     assert (dumped["square_view"], dumped["wide_view"]) == ("off", "heat")
+    assert dumped["visualizer_style"] == "dots"
     assert library.ExportSettings.model_validate(dumped) == changed
 
 
