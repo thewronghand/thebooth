@@ -1,5 +1,6 @@
 import { CELL, DotCanvas } from './dotCanvas'
 import { panel, type Context, type Look, type Surface } from './look'
+import { TERMINAL } from './palette'
 import type { Box, Span } from './scene'
 import type { SlotPainter } from './slot'
 
@@ -27,7 +28,8 @@ export class Dots implements SlotPainter {
 
   paint(context: Context, look: Look, moment: number): void { this.painter.paint(context, look, moment) }
 
-  cover(target: Surface, look: Look, moment: number, scale: number): void {
+  cover(target: Surface, { shade, opacity }: Look, moment: number, scale: number): void {
+    const look: Look = { shade, opacity, recolor: TERMINAL }
     const { canvas, painter, box: [left, top] } = this
     const stepped = steppedMoment(moment, painter.flow)
     canvas.clear()

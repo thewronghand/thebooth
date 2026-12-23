@@ -3,7 +3,8 @@ import { livePainters } from '@/features/editor/live/live'
 import { CELL, DotCanvas } from '@/features/editor/live/dotCanvas'
 import { dotFont, hasGlyph } from '@/features/editor/live/dotFont'
 import { Dots, steppedMoment } from '@/features/editor/live/dots'
-import type { Context, Look, Surface } from '@/features/editor/live/look'
+import { color, type Context, type Look, type Surface } from '@/features/editor/live/look'
+import * as palette from '@/features/editor/live/palette'
 import { paintFrame } from '@/features/editor/live/slot'
 import type { VisualizerScene } from '@/lib/api'
 
@@ -16,6 +17,7 @@ const scene: VisualizerScene = {
   boxes: { square: [40, 448, 300, 708], wide: [316, 598, 1240, 708] }
 }
 const look: Look = { shade: scene.shade, opacity: 60 }
+const { TERMINAL } = palette
 const SQUARES = ['radar', 'graph', 'trail'] as const
 const WIDES = ['bars', 'heat', 'rhythm'] as const
 
@@ -110,6 +112,34 @@ describe('도트 비주얼라이저', () => {
     paintFrame(target as unknown as Surface, slots.slice(0, 1), look, 2, 0.6, () => null)
     expect(shown).toEqual([[false, 40, 448, 260, 260], [false, 316, 598, 924, 110], [true, 40, 448, 260, 260]])
     expect(puts[0].data.some((value) => value > 0)).toBe(true)
+  })
+
+  it('비주얼라이저 색은 모두 TUI 색으로 바뀌고, 투명도는 그대로다', () => {
+    const { PANEL, EDGE, GRID, BAND, OCTAVE, LABEL, UPCOMING, SUNG, HIGHLIGHT, HIGHLIGHT_LINE, GLOW, NOW, INK, TEAL, TEAL_FAINT, TEAL_LINE, MINT, HALO } = palette
+    const paints = [EDGE, GRID, BAND, OCTAVE, LABEL, UPCOMING, SUNG, HIGHLIGHT, HIGHLIGHT_LINE, GLOW, NOW, INK, TEAL, TEAL_FAINT, TEAL_LINE, MINT, HALO]
+    for (const tone of ['dark', 'light'] as const) {
+      expect([PANEL[tone], ...paints.map((paint) => paint[tone][0])].filter((value) => !(value in TERMINAL[tone]))).toEqual([])
+      const at: Look = { shade: [[0, tone]], opacity: 60 }
+      expect(color({ ...at, recolor: TERMINAL }, SUNG, 0)).toBe(tone === 'dark' ? 'rgba(255,176,0,0.9372549019607843)' : 'rgba(143,82,0,1)')
+      expect(color(at, SUNG, 0)).toBe(tone === 'dark' ? 'rgba(111,151,255,0.9372549019607843)' : 'rgba(47,73,209,1)')
+    }
+  })
+
+  it('도트는 TUI 색으로, 기본 그림체는 원래 색으로 그린다', () => {
+    const recolors = (style: 'smooth' | 'dots') => {
+      const [slot] = livePainters(scene, 'radar', 'off', 0, style)
+      const painter = slot instanceof Dots ? slot.painter : slot
+      const seen: unknown[] = []
+      const target = { save() {}, restore() {}, drawImage() {} } as unknown as Surface
+      painter.paint = (_, given) => { seen.push(given.recolor) }
+      vi.stubGlobal('OffscreenCanvas', class { getContext() { return { putImageData() {} } } })
+      vi.stubGlobal('ImageData', class {})
+      if (slot.cover) slot.cover(target, look, 2, 1)
+      else slot.paint(target, look, 2)
+      return seen
+    }
+    expect(recolors('dots')).toEqual([TERMINAL])
+    expect(recolors('smooth')).toEqual([undefined])
   })
 
   it('레이더 음량 막대는 칸을 잘라 그리지 않는다', () => {

@@ -1,4 +1,4 @@
-import { EDGE, HALO, PANEL, type Paint, type Paints, type Tone } from './palette'
+import { EDGE, HALO, PANEL, type Paint, type Paints, type Recolor, type Tone } from './palette'
 import { roundHalfEven, type Box, type ShadeChange } from './scene'
 
 export type Context = Pick<CanvasRenderingContext2D,
@@ -13,12 +13,17 @@ const CHANGE_SECONDS = 0.8
 const TEXT_CHANGE_SECONDS = 0.16
 const HALO_WIDTH = 3.2
 
-export interface Look { shade: readonly ShadeChange[]; opacity: number }
+export interface Look { shade: readonly ShadeChange[]; opacity: number; recolor?: Recolor }
 export type Anchor = 'left' | 'center' | 'right'
 type Channels = readonly [opacity: number, red: number, green: number, blue: number]
 
 function channels([color, transparency]: Paint): Channels {
   return [(255 - transparency) / 255, parseInt(color.slice(1, 3), 16) / 255, parseInt(color.slice(3, 5), 16) / 255, parseInt(color.slice(5, 7), 16) / 255]
+}
+
+function recolored({ recolor }: Look, paints: Paints, tone: Tone): Paint {
+  const [base, transparency] = paints[tone]
+  return [recolor?.[tone][base] ?? base, transparency]
 }
 
 export function toneAt(shade: readonly ShadeChange[], moment: number, seconds: number): [Tone, Tone, number] {
@@ -35,8 +40,8 @@ export function toneAt(shade: readonly ShadeChange[], moment: number, seconds: n
 
 export function color(look: Look, paints: Paints, moment: number, seconds = CHANGE_SECONDS, multiply = 1): string {
   const [start, end, amount] = toneAt(look.shade, moment, seconds)
-  const before = channels(paints[start])
-  const after = channels(paints[end])
+  const before = channels(recolored(look, paints, start))
+  const after = channels(recolored(look, paints, end))
   const [opacity, red, green, blue] = before.map((value, index) => value + (after[index] - value) * amount)
   const alpha = Math.max(0, Math.min(255, roundHalfEven(opacity * multiply * 255)))
   return `rgba(${roundHalfEven(red * 255)},${roundHalfEven(green * 255)},${roundHalfEven(blue * 255)},${alpha / 255})`
