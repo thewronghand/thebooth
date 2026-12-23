@@ -30,7 +30,7 @@
     "@fontsource/d2coding": "5.2.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-virtual": "^3.14.26",
-    "@thewrong/ui": "0.14.0",
+    "@thewrong/ui": "0.16.0",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

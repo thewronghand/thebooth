@@ -36,7 +36,6 @@
 
 :root[data-theme='terminal'].dark {
   color-scheme: dark;
-  scrollbar-color: #6b5023 #0c0a07;
 
   --color-surface: #0c0a07;
   --color-waveform: #8f7444;
@@ -88,7 +87,6 @@
 
 :root[data-theme='terminal']:not(.dark) {
   color-scheme: light;
-  scrollbar-color: #a8a59f #fdfdfc;
 
   --color-surface: #fdfdfc;
   --color-waveform: #b08a45;
@@ -152,6 +150,10 @@
   --color-brand-800: #3d2e12;
   --color-brand-900: #2a2112;
   --color-brand-950: #0c0a07;
+
+  --scrollbar-thumb: var(--color-brand-300);
+  --scrollbar-thumb-hover: var(--color-brand-300);
+  --scrollbar-track: repeating-conic-gradient(var(--color-brand-700) 0 25%, transparent 0 50%) 0 0 / 4px 4px;
 }
 
 :root[data-theme='terminal']:not(.dark) .stage {

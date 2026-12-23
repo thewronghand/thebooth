@@ -19,7 +19,7 @@ function RuntimeLogs({ logs }: { logs: string[] }) {
   const [open, setOpen] = useState(false)
   return <div className="text-sm text-slate-600">
     <Button type="button" appearance="link" color="inherit" aria-expanded={open} leadingIcon={<Icon name="chevron-right" size={16} aria-hidden="true" className={`transition-transform ${open ? 'rotate-90' : ''}`} />} onClick={() => setOpen(!open)}>자세히</Button>
-    <Collapsible open={open} unmountWhenClosed><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{logs.join('\n')}</pre></Collapsible>
+    <Collapsible open={open} unmountWhenClosed><pre className="ui-scrollbar mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{logs.join('\n')}</pre></Collapsible>
   </div>
 }
 

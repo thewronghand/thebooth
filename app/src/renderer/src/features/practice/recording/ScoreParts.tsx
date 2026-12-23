@@ -37,7 +37,7 @@ export function NoScore({ refusal, cut }: { refusal: string; cut: boolean }) {
 }
 
 export function SectionList({ sections, at, onPlay, className = 'py-2' }: { sections: readonly Section[]; at: number; onPlay: (start: number) => void; className?: string }) {
-  return <ol aria-label="구간별 결과" className="min-h-0 min-w-0 flex-1 space-y-1 overflow-y-auto rounded-xl border border-brand-700 bg-black/20 p-2">
+  return <ol aria-label="구간별 결과" className="ui-scrollbar min-h-0 min-w-0 flex-1 space-y-1 overflow-y-auto rounded-xl border border-brand-700 bg-black/20 p-2">
     {sections.map((section) => {
       const current = at >= section.start && at < section.end
       const name = section.text ?? `${formatTime(section.start)} – ${formatTime(section.end)}`

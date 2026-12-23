@@ -27,7 +27,7 @@ export function Licenses({ onClose }: { onClose: () => void }) {
       <h2 className="min-w-0 flex-1 truncate text-lg font-bold">{shown?.name ?? '오픈소스 라이선스'}</h2>
     </header>
     {error && <p role="alert" className="px-4 py-2 text-sm text-rose-300">{error}</p>}
-    <div key={shown?.name ?? ''} className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+    <div key={shown?.name ?? ''} className="ui-scrollbar min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
       {shown
         ? <pre className="px-4 pb-4 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{shown.text}</pre>
         : <ul>{list.map((license) => <li key={license.file}><UnstyledButton focusRing="inset" className="min-h-12 w-full border-b border-white/10 px-4 py-3 text-left active:bg-white/10" onClick={() => open(license)}>{license.name}</UnstyledButton></li>)}</ul>}
