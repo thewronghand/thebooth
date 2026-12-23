@@ -168,7 +168,7 @@
   --slider-thumb-border: var(--color-brand-950);
 }
 
-:root[data-theme='terminal'] .rounded {
+:root[data-theme='terminal'] :is(.rounded, .rounded-full:not([data-ui^='radio'])) {
   border-radius: 0;
 }
 
@@ -187,10 +187,6 @@
   mix-blend-mode: screen;
 }
 
-:root[data-theme='terminal'] .status-badge {
-  border-radius: 0;
-}
-
 :root[data-theme='terminal'] .status-badge > [data-icon='check'] {
   width: 12px;
   height: 12px;
@@ -198,8 +194,4 @@
 
 :root[data-theme='terminal'] .taste-range {
   margin-inline: 5px;
-}
-
-:root[data-theme='terminal'] .taste-range > * {
-  border-radius: 0;
 }
