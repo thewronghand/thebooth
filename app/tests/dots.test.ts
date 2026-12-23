@@ -5,6 +5,7 @@ import { dotFont, hasGlyph } from '@/features/editor/live/dotFont'
 import { Dots, steppedMoment } from '@/features/editor/live/dots'
 import { color, type Context, type Look, type Surface } from '@/features/editor/live/look'
 import * as palette from '@/features/editor/live/palette'
+import type { Paints, Tone } from '@/features/editor/live/palette'
 import { paintFrame } from '@/features/editor/live/slot'
 import type { VisualizerScene } from '@/lib/api'
 
@@ -115,14 +116,30 @@ describe('도트 비주얼라이저', () => {
   })
 
   it('비주얼라이저 색은 모두 TUI 색으로 바뀌고, 투명도는 그대로다', () => {
-    const { PANEL, EDGE, GRID, BAND, OCTAVE, LABEL, UPCOMING, SUNG, HIGHLIGHT, HIGHLIGHT_LINE, GLOW, NOW, INK, TEAL, TEAL_FAINT, TEAL_LINE, MINT, HALO } = palette
-    const paints = [EDGE, GRID, BAND, OCTAVE, LABEL, UPCOMING, SUNG, HIGHLIGHT, HIGHLIGHT_LINE, GLOW, NOW, INK, TEAL, TEAL_FAINT, TEAL_LINE, MINT, HALO]
+    const { SUNG } = palette
+    const colors = Object.entries(palette).flatMap(([name, value]) => name === 'TERMINAL' || typeof value === 'function' ? [] : [value as Paints | Readonly<Record<Tone, string>>])
     for (const tone of ['dark', 'light'] as const) {
-      expect([PANEL[tone], ...paints.map((paint) => paint[tone][0])].filter((value) => !(value in TERMINAL[tone]))).toEqual([])
+      expect(colors.map((paint) => paint[tone]).map((paint) => typeof paint === 'string' ? paint : paint[0]).filter((value) => !(value in TERMINAL[tone]))).toEqual([])
       const at: Look = { shade: [[0, tone]], opacity: 60 }
       expect(color({ ...at, recolor: TERMINAL }, SUNG, 0)).toBe(tone === 'dark' ? 'rgba(255,176,0,0.9372549019607843)' : 'rgba(143,82,0,1)')
       expect(color(at, SUNG, 0)).toBe(tone === 'dark' ? 'rgba(111,151,255,0.9372549019607843)' : 'rgba(47,73,209,1)')
     }
+  })
+
+  it('박스가 어두움에서 밝음으로 바뀌는 동안에도 TUI 색끼리 섞인다', () => {
+    const changing: Look = { shade: [[0, 'dark'], [3, 'light']], opacity: 60, recolor: TERMINAL }
+    expect(color(changing, palette.NOW, 3)).toBe('rgba(199,155,88,1)')
+  })
+
+  it('도트는 박스 바탕과 테두리도 TUI 색이다', () => {
+    const puts: Uint8ClampedArray[] = []
+    vi.stubGlobal('OffscreenCanvas', class { getContext() { return { putImageData: (data: { pixels: Uint8ClampedArray }) => { puts.push(data.pixels) } } } })
+    vi.stubGlobal('ImageData', class { constructor(readonly pixels: Uint8ClampedArray) {} })
+    const [slot] = livePainters(scene, 'radar', 'off', 0, 'dots') as Dots[]
+    slot.painter.paint = () => {}
+    slot.cover({ save() {}, restore() {}, drawImage() {} } as unknown as Surface, look, 1, 1)
+    const at = (x: number, y: number) => [...puts[0].subarray((y * 130 + x) * 4, (y * 130 + x) * 4 + 3)]
+    for (const [red, , blue] of [at(0, 0), at(60, 60)]) expect(red).toBeGreaterThan(blue)
   })
 
   it('도트는 TUI 색으로, 기본 그림체는 원래 색으로 그린다', () => {
