@@ -798,7 +798,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
         {drawerMode && <Button ref={settingsButton} size="small" variant="secondary" appearance="outlined" aria-expanded={drawer} onClick={() => { if (drawer) { setDrawer(false); settingsButton.current?.focus() } else setDrawer(true) }}>설정</Button>}
       </div>
       </div>
-      <div aria-label="편집기 상태" className="ui-scrollbar flex h-8 items-center gap-2 overflow-x-auto whitespace-nowrap text-xs">
+      <div aria-label="편집기 상태" className="ui-scrollbar flex h-8 items-center gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap text-xs">
         {error && <span role="alert" className="text-rose-700">{error}</span>}{titleError && <span role="alert" className="text-rose-700">{titleError}</span>}{jobError && <span role="alert" className="text-rose-700">{jobError}</span>}
         {firstProblem && <div className="flex min-w-0 flex-1 items-center gap-1" role="status"><TruncatedText text={`문제 ${problems.length}개 · ${problemBlockExists ? `${firstProblem.index + 1}번째 블록: ` : ''}${firstProblem.message}`} />{problemBlockExists && <Button size="small" variant="secondary" appearance="outlined" onClick={() => choose(firstProblem.index)}>문제 블록으로 이동</Button>}</div>}
       </div>

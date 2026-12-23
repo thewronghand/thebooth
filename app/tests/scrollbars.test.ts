@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 
 const SOURCE = resolve('src/renderer/src')
 const SCROLLS = /overflow-(?:[xy]-)?(?:auto|scroll)\b/
-const THEMED = /(?:^|[\s"'`])(?:ui-scrollbar|inspector-tabs)\s/
+const THEMED = /(?:^|[\s"'`])(?:ui-scrollbar|inspector-tabs)(?=[\s"'`])/
 
 it('화면의 스크롤 영역은 모두 테마 스크롤바를 쓴다', () => {
   const files = readdirSync(SOURCE, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.tsx'))
