@@ -23,7 +23,11 @@ afterEach(() => list.unmount())
 
 it('아래에 붙는 시트는 시스템 내비게이션 높이만큼 어두운 띠를 두고, 가운데 창에는 두지 않는다', () => {
   const sheet = PhoneModal({ isOpen: true, onClose: () => {}, children: null }) as Element
-  expect(sheet.type).toBe(Modal); expect(sheet.props.className).toBe('border-b-[calc(2rem+env(safe-area-inset-bottom))] border-brand-950 pb-0 sm:border-b-0')
+  expect(sheet.type).toBe(Modal); expect(sheet.props.className).toBe('phone-sheet border-b-[calc(2rem+env(safe-area-inset-bottom))] border-brand-950 pb-0 sm:border-b-0')
+})
+
+it('TUI 테마가 시트 테두리를 바꿔도 시스템 내비게이션 높이를 비운다', () => {
+  expect(readFileSync(`${PHONE}phone.css`, 'utf8')).toMatch(/@media \(width < 40rem\) \{\s*:root\[data-theme='terminal'\] \.phone-sheet \{\s*padding-bottom: calc\(2rem \+ env\(safe-area-inset-bottom\)\);/)
 })
 
 it('폰 화면의 창은 모두 이 시트를 쓴다', () => {
