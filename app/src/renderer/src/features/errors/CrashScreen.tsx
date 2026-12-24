@@ -14,7 +14,7 @@ export function CrashScreen() {
     </div>
     <div className="flex flex-wrap justify-center gap-2">
       <Button type="button" variant="secondary" appearance="outlined" onClick={copy}>{label}</Button>
-      <Tooltip content="브라우저에서 구글 폼이 열리고, 앱과 OS 버전, 오류 정보가 미리 채워집니다."><Button type="button" variant="secondary" appearance="outlined" onClick={() => void bridge().openFeedback(true)}>의견 보내기</Button></Tooltip>
+      <Tooltip content="브라우저에서 구글 폼을 엽니다. 폼을 열 때 앱과 OS 버전, CPU 종류, 실행 환경, 오류 정보가 구글로 전달되어 미리 채워집니다."><Button type="button" variant="secondary" appearance="outlined" onClick={() => void bridge().openFeedback(true)}>의견 보내기</Button></Tooltip>
       <Button type="button" onClick={() => void bridge().reloadWindow()}>다시 열기</Button>
     </div>
   </main>
