@@ -88,3 +88,7 @@ it('네이티브는 이 폼 주소만 연다', () => {
   expect(feedbackUrl({ version: '1', os: 'a', errors: [] }).startsWith(form)).toBe(true)
   expect(java).toContain('if (!url.startsWith(FORM))')
 })
+
+it('화면이 새로 열릴 때마다 앞 화면이 남긴 녹음을 지운다', () => {
+  expect(readFileSync('src/renderer/src/phone/main.tsx', 'utf8')).toMatch(/^recordings\.clean\(\)/m)
+})

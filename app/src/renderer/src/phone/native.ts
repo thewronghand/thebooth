@@ -40,6 +40,7 @@ interface StagePlugin {
 }
 
 interface RecordingsPlugin {
+  clean(): Promise<void>
   askMicrophone(): Promise<{ granted: boolean }>
   start(): Promise<{ id: string }>
   append(request: { id: string; name: string; data: string }): Promise<{ path: string }>

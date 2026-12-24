@@ -45,7 +45,15 @@ public class RecordingsPlugin extends Plugin {
     @Override
     public void load() {
         store = new RecordingStore(new File(getContext().getCacheDir(), "recordings"));
-        worker.execute(store::clean);
+    }
+
+    /** 화면이 새로 열리면 앞 화면의 녹음을 가리키는 것이 없다. 새로고침 때는 load가 다시 불리지 않아 화면이 부른다. */
+    @PluginMethod
+    public void clean(PluginCall call) {
+        run(call, () -> {
+            store.clean();
+            return new JSObject();
+        });
     }
 
     @PluginMethod
