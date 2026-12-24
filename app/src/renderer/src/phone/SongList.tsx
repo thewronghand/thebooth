@@ -3,8 +3,8 @@ import { useRef, useState } from 'react'
 import { AppIcon } from '@/components/AppIcon'
 import { Spinner } from '@/components/Spinner'
 import { IconAction } from '@/features/songs/IconAction'
+import { AppInfo } from './AppInfo'
 import { clockTime } from './clockTime'
-import { Licenses } from './Licenses'
 import type { StoredSong } from './native'
 import { PhoneModal } from './PhoneModal'
 import { ThemeToggle } from './ThemeToggle'
@@ -17,7 +17,7 @@ export function SongList({ library, onOpen, onScan }: Props) {
   const { list, progress, failures, error } = library
   const [removing, setRemoving] = useState<StoredSong | null>(null)
   const keep = useRef<HTMLButtonElement>(null)
-  const [licenses, setLicenses] = useState(false)
+  const [info, setInfo] = useState(false)
   const cancel = () => setRemoving(null)
   useBackButton(removing !== null, cancel)
   useBackButton(failures.length > 0, library.clearFailures)
@@ -33,7 +33,7 @@ export function SongList({ library, onOpen, onScan }: Props) {
       <h1 className="min-w-0 flex-1 truncate text-lg font-bold">thebooth</h1>
       <div className="flex shrink-0">
         <ThemeToggle />
-        <IconAction label="오픈소스 라이선스" icon="info" inverse touch onClick={() => setLicenses(true)} />
+        <IconAction label="앱 정보" icon="info" inverse touch onClick={() => setInfo(true)} />
         <IconAction label="QR로 받기" icon="qr" inverse touch disabled={progress !== null} onClick={onScan} />
         <IconAction label="연습 파일 등록" icon="plus" inverse primary touch disabled={progress !== null} onClick={library.pick} />
       </div>
@@ -66,6 +66,6 @@ export function SongList({ library, onOpen, onScan }: Props) {
         {failures.map(({ name, reason }, index) => <li key={index} className="flex flex-col gap-0.5"><span className="font-semibold [overflow-wrap:anywhere]">{name}</span><span>{reason}</span></li>)}
       </ul>
     </PhoneModal>
-    {licenses && <Licenses onClose={() => setLicenses(false)} />}
+    {info && <AppInfo onClose={() => setInfo(false)} />}
   </div>
 }

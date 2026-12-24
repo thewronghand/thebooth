@@ -8,5 +8,5 @@ export default defineConfig({
   publicDir: resolve('build/phone'),
   resolve: { alias: { '@': resolve('src/renderer/src'), '@shared': resolve('src/shared') } },
   plugins: [react(), tailwindcss()],
-  build: { outDir: resolve('dist/phone/web'), emptyOutDir: true }
+  build: { outDir: resolve('dist/phone/web'), emptyOutDir: true, minify: false }
 })

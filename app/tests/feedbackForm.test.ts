@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { errorReport, reportText } from '@shared/errorReport'
-import { feedbackUrl, MAX_FEEDBACK_URL } from '@main/feedbackForm'
+import { feedbackUrl, MAX_FEEDBACK_URL } from '@shared/feedbackForm'
 
 const base = { version: '1.2.3', os: 'macOS 26.5 · arm64' }
 const field = (url: string, id: string) => new URL(url).searchParams.get(`entry.${id}`)
