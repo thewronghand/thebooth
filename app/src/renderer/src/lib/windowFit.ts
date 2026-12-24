@@ -1,5 +1,6 @@
 import { isFittedLayout, type FittedLayout, type WindowLayout } from '@shared/ipc'
 import { bridge } from './bridge'
+import { reportFailure } from '@shared/reportFailure'
 
 const targets = new Map<FittedLayout, HTMLElement>()
 
@@ -8,7 +9,7 @@ function contentHeight(node: HTMLElement): number {
 }
 
 function logFailure(reason: unknown): void {
-  console.error('[window] 창 높이 맞추기 실패', reason)
+  reportFailure('[window] 창 높이 맞추기 실패', reason)
 }
 
 export function observeWindowFit(layout: FittedLayout, node: HTMLElement): () => void {

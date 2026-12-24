@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { ErrorSharing } from '@shared/errorReport'
 import type { ProjectCommand, RuntimeState, SidecarState, TheboothApi, UpdateState } from '@shared/ipc'
 import type { PhoneAppState } from '@shared/phoneApp'
 import type { PhoneSendState } from '@shared/phoneSend'
@@ -56,6 +57,17 @@ const api: TheboothApi = {
     return () => ipcRenderer.removeListener('phone-app:state', listener)
   },
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
+  reportError: (report) => ipcRenderer.invoke('errors:report', report),
+  copyErrorInfo: () => ipcRenderer.invoke('errors:copy'),
+  getErrorSharing: () => ipcRenderer.invoke('errors:get-sharing'),
+  setErrorSharing: (on) => ipcRenderer.invoke('errors:set-sharing', on),
+  onErrorSharing(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, state: ErrorSharing) => callback(state)
+    ipcRenderer.on('errors:sharing', listener)
+    return () => ipcRenderer.removeListener('errors:sharing', listener)
+  },
+  screenLost: () => ipcRenderer.invoke('window:screen-lost'),
+  reloadWindow: () => ipcRenderer.invoke('window:reload'),
   pathForFile: (file) => webUtils.getPathForFile(file),
   openProjectDialog: () => ipcRenderer.invoke('project:open-dialog'),
   saveProjectDialog: (options) => ipcRenderer.invoke('project:save-dialog', options),

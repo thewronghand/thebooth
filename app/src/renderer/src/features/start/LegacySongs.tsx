@@ -8,6 +8,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { errorMessage, type Api, type LegacySong } from '@/lib/api'
 import { checkFolder, writeHelpFromError, writeHelpFromFailure, type WriteHelp } from '@/lib/folderCheck'
 import { addRecentProject, chooseFolder, defaultProjectFolder, prepareProjectFolder, trashSongFolder } from '@/lib/projectFile'
+import { reportFailure } from '@shared/reportFailure'
 
 interface Props {
   api: Api
@@ -96,7 +97,7 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
         try {
           const { path } = await api.migrateSong(song.id, directory)
           moved += 1
-          void addRecentProject(path).catch((reason: unknown) => console.error('[legacy] 최근 항목 등록 실패', reason))
+          void addRecentProject(path).catch((reason: unknown) => reportFailure('[legacy] 최근 항목 등록 실패', reason))
         } catch (reason) {
           const blocked = await writeHelpFromError(reason)
           if (blocked) { setWriteHelp(blocked); stopped = true; break }

@@ -68,3 +68,8 @@ export function writeFailureLogPath(platform: NodeJS.Platform, env: NodeJS.Proce
   const path = platform === 'win32' ? win32 : posix
   return path.join(path.dirname(alignmentLogDir(platform, env, home)), 'write-failures.log')
 }
+
+export function errorLogPath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
+  const path = platform === 'win32' ? win32 : posix
+  return path.join(path.dirname(alignmentLogDir(platform, env, home)), 'errors.log')
+}

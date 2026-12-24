@@ -177,7 +177,7 @@ describe('업데이트 진행', () => {
     expect(quit).toHaveBeenCalledOnce()
     expect(installer.launch).not.toHaveBeenCalled()
     updater.launchPending()
-    expect(installer.launch).toHaveBeenCalledWith(file)
+    expect(installer.launch).toHaveBeenCalledWith(file, expect.any(Function))
   })
   it.each([
     ['내용이 다른', Buffer.alloc(CONTENT.length, 'x')], ['더 큰', Buffer.concat([CONTENT, CONTENT])], ['잘린', CONTENT.subarray(0, 3)]

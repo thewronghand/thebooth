@@ -5,6 +5,7 @@ import { id3, mixer, placeVoice } from './mix'
 import type { RunJob } from './scoring/jobs'
 import { cleanVoice, type RecordedSource } from './scoring/readVoice'
 import type { SongResult } from './songResult'
+import { reportFailure } from '@shared/reportFailure'
 
 export type Encode = (sound: [Float32Array, Float32Array] | null) => Promise<Uint8Array<ArrayBuffer>>
 export interface Saved { uri: string; name: string }
@@ -45,7 +46,7 @@ export async function exportSong(result: SongResult, source: RecordedSource, { i
     const { uri, saved } = await recordings.publish({ id, name, title: fileTitle(title) })
     return { uri, name: saved }
   } catch (reason) {
-    await recordings.remove({ id, name }).catch((failure: unknown) => console.error('[recording] 만들다 만 MP3를 지우지 못했습니다.', failure))
+    await recordings.remove({ id, name }).catch((failure: unknown) => reportFailure('[recording] 만들다 만 MP3를 지우지 못했습니다.', failure))
     throw reason
   }
 }

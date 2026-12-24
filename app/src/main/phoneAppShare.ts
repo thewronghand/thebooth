@@ -8,6 +8,7 @@ import { PHONE_APP_MIME, phoneAppAssetName, type PhoneAppProblem, type PhoneAppS
 import { listen } from './phoneSender'
 import { fileSha256 } from './updater'
 import { MissingAsset, parseReleaseAsset, releaseTagApi, type UpdateRelease } from './updateRelease'
+import { reportFailure } from '@shared/reportFailure'
 
 const TOKEN_BYTES = 24
 const LIFETIME_MS = 5 * 60_000
@@ -65,7 +66,7 @@ class PhoneAppSession {
       if (!this.closed) await this.serve(path)
     } catch (error) {
       if (this.closed) return
-      console.error('[phone-app] 폰 앱을 준비하지 못했습니다.', error)
+      reportFailure('[phone-app] 폰 앱을 준비하지 못했습니다.', error)
       this.finish({ status: 'failed', problem: problemOf(error) })
     }
   }
@@ -86,7 +87,7 @@ class PhoneAppSession {
       release = await this.release()
     } catch (error) {
       if (error instanceof ShareFailure || this.closed) throw error
-      console.error('[phone-app] 릴리스를 확인하지 못해 받아 둔 파일을 찾습니다.', error)
+      reportFailure('[phone-app] 릴리스를 확인하지 못해 받아 둔 파일을 찾습니다.', error)
       if (await this.isCached(file)) return file
       throw new ShareFailure(error instanceof ReleaseTrouble ? error.problem : 'offline')
     }
@@ -108,7 +109,7 @@ class PhoneAppSession {
     try {
       return parseReleaseAsset(value, (tagged) => tagged === version ? phoneAppAssetName(version) : null)
     } catch (error) {
-      if (!(error instanceof MissingAsset)) console.error('[phone-app] 릴리스의 폰 앱 정보가 올바르지 않습니다.', error)
+      if (!(error instanceof MissingAsset)) reportFailure('[phone-app] 릴리스의 폰 앱 정보가 올바르지 않습니다.', error)
       throw new ShareFailure('missing')
     }
   }

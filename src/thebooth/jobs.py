@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import errno
+import json
+import os
 import sys
 import threading
 import traceback
@@ -13,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from thebooth import models
+from thebooth import models, write_access
 from thebooth.alignment_report import AlignmentFailed
 from thebooth.library import ExportResult
 from thebooth.pipeline import MakeResult
@@ -105,6 +108,35 @@ def log_unexpected(exc: BaseException) -> None:
         code = frame.f_code
         print(f'  File "{code.co_filename}", line {line}, in {code.co_name}', file=sys.stderr)
     print(type(exc).__name__, file=sys.stderr, flush=True)
+    report_failure(exc, "error")
+
+
+ERROR_PREFIX = "THEBOOTH_ERROR "
+
+
+def report_failure(exc: BaseException, level: Literal["error", "warning"]) -> None:
+    """앱이 띄운 처리 엔진이면 예외 종류와 코드 위치만 한 줄로 알린다. 예외 메시지는 싣지 않는다."""
+    if os.environ.get("THEBOOTH_ERROR_LINES") != "1":
+        return
+    origin = write_access.original(exc)
+    code: int | str | None = None
+    if isinstance(origin, RenderError):
+        code = origin.code
+    elif isinstance(origin, OSError) and origin.errno is not None:
+        code = errno.errorcode.get(origin.errno, origin.errno)
+    frames = [
+        {"file": frame.f_code.co_filename, "line": line, "call": frame.f_code.co_name}
+        for frame, line in traceback.walk_tb(origin.__traceback__)
+    ]
+    report = {
+        "level": level,
+        "kind": type(origin).__name__,
+        "code": code,
+        "frames": [
+            {**item, "file": Path(str(item["file"])).name} for item in reversed(frames[-30:])
+        ],
+    }
+    print(ERROR_PREFIX + json.dumps(report), file=sys.stderr, flush=True)
 
 
 class _JobProgress:
@@ -285,6 +317,7 @@ class JobQueue:
                     self._emit(job, "cancelled")
             except RenderError as exc:
                 # ffmpeg 오류 상세에는 자막 내용이 섞일 수 있다.
+                report_failure(exc, "error")
                 with self.condition:
                     self._flush_progress(job)
                     job.partial = _failure_partial(exc)
@@ -304,6 +337,7 @@ class JobQueue:
                 ValueError,
                 OSError,
             ) as exc:
+                report_failure(exc, "warning")
                 with self.condition:
                     self._flush_progress(job)
                     job.partial = _failure_partial(exc)

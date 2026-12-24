@@ -1,5 +1,7 @@
+import json
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -147,6 +149,53 @@ def test_shutdown_cancels_running_and_wakes_event_waiters() -> None:
     finally:
         release.set()
         queue.shutdown()
+
+
+def test_error_lines_carry_only_kind_code_and_position(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from thebooth.jobs import ERROR_PREFIX
+    from thebooth.video import RenderError
+
+    def failing(exc: Exception) -> Callable[[Progress], None]:
+        def run(_progress: Progress) -> None:
+            raise exc
+
+        return run
+
+    def reports() -> list[dict[str, object]]:
+        lines = capsys.readouterr().err.splitlines()
+        assert "비공개" not in "\n".join(lines)
+        return [
+            json.loads(line.removeprefix(ERROR_PREFIX))
+            for line in lines
+            if line.startswith(ERROR_PREFIX)
+        ]
+
+    failures = [
+        RenderError(1, "비공개 자막"),
+        FileNotFoundError(2, "없음", "/비공개/노래.mp3"),
+        RuntimeError("비공개 내용"),
+    ]
+    queue = JobQueue()
+    try:
+        wait_for(queue, queue.submit("make", failing(failures[2])), "failed")
+        assert reports() == []
+        monkeypatch.setenv("THEBOOTH_ERROR_LINES", "1")
+        for exc in failures:
+            wait_for(queue, queue.submit("make", failing(exc)), "failed")
+        found = reports()
+    finally:
+        queue.shutdown()
+    assert [(item["level"], item["kind"], item["code"]) for item in found] == [
+        ("error", "RenderError", 1),
+        ("warning", "FileNotFoundError", "ENOENT"),
+        ("error", "RuntimeError", None),
+    ]
+    frames = found[0]["frames"]
+    assert isinstance(frames, list)
+    assert frames[0]["file"] == "test_jobs.py"
+    assert frames[0]["call"] == "run"
 
 
 def test_ffmpeg_failure_does_not_publish_error_detail(capsys: pytest.CaptureFixture[str]) -> None:

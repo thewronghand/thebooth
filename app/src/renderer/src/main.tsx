@@ -5,6 +5,10 @@ import '@/styles.css'
 import '@/terminal.css'
 import { ToastProvider } from '@thewrong/ui'
 import App from '@/App'
+import { CrashBoundary } from '@/features/errors/CrashScreen'
+import { ErrorSharingQuestion } from '@/features/errors/ErrorSharingQuestion'
+import { bridge } from '@/lib/bridge'
+import { captureErrors, reportCrash } from '@/lib/errorCapture'
 import { syncWindowLayout } from '@/lib/projectFile'
 import { SidecarProvider } from '@/lib/sidecarContext'
 import { RuntimeProvider } from '@/lib/runtimeContext'
@@ -18,9 +22,15 @@ if (!root) throw new Error('화면을 표시할 수 없습니다.')
 const theme = readTheme()
 applyTheme(theme)
 syncAppIcon(theme)
+captureErrors(window)
+
+function screenLost(error: unknown): void {
+  reportCrash(error)
+  void bridge().screenLost().catch(() => {})
+  void syncWindowLayout('setup').catch(() => {})
+}
+
 createRoot(root, {
-  onUncaughtError: (error) => {
-    console.error('[app] 화면을 그리지 못했습니다.', error)
-    void syncWindowLayout('setup').catch(() => {})
-  }
-}).render(<StrictMode><RuntimeProvider><SidecarProvider><ModelsProvider><ToastProvider><App /><UpdateDialog /></ToastProvider></ModelsProvider></SidecarProvider></RuntimeProvider></StrictMode>)
+  onCaughtError: screenLost,
+  onUncaughtError: screenLost
+}).render(<StrictMode><ToastProvider><CrashBoundary><RuntimeProvider><SidecarProvider><ModelsProvider><App /><UpdateDialog /></ModelsProvider></SidecarProvider></RuntimeProvider></CrashBoundary><ErrorSharingQuestion /></ToastProvider></StrictMode>)

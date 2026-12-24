@@ -28,6 +28,8 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const chooseVariant = vi.fn()
   const openExternal = vi.fn(async () => {})
   const quit = vi.fn()
+  const writeText = vi.fn()
+  const sendReport = vi.fn()
   const trashItem = vi.fn(async () => {})
   const showOpenDialog = vi.fn(async () => ({ canceled: false, filePaths: ['/tmp/output'] }))
   const showMessageBox = vi.fn(async () => ({ response: 1, checkboxChecked: false }))
@@ -106,12 +108,13 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   vi.doMock('electron', () => ({
     app: {
       setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : name === 'userData' ? userData : '/tmp', getAppPath: () => '/tmp/app', getVersion: () => '0.1.0', addRecentDocument,
-      requestSingleInstanceLock: () => true, whenReady: () => ready, isPackaged: true, dock: { setIcon: setAppIcon },
+      requestSingleInstanceLock: () => true, isReady: () => true, whenReady: () => ready, isPackaged: true, dock: { setIcon: setAppIcon },
       on: (event: string, listener: (event: QuitEvent) => void) => { listeners.set(event, listener) }, quit
     },
     nativeImage: { createFromBitmap: () => 'dots', createFromDataURL: () => 'default', createEmpty: () => 'default' },
     BrowserWindow: class extends FakeWindow { constructor() { super(); windows.push(this) } },
     Menu: { setApplicationMenu: vi.fn(), buildFromTemplate: vi.fn() },
+    clipboard: { writeText },
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     session: { defaultSession: { setPermissionRequestHandler: permissionRequest, setPermissionCheckHandler: permissionCheck } },
@@ -134,6 +137,9 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   vi.doMock('@main/phoneSender', async (original) => ({ ...await original<typeof import('@main/phoneSender')>(), PhoneSender: class { start = phone.start; stop = phone.stop } }))
   vi.doMock('@main/updateRelease', () => ({ updateAssetName: () => 'thebooth-update' }))
   vi.doMock('@main/splash', () => ({ createSplash: vi.fn(() => splash) }))
+  vi.doMock('@main/processErrors', async (original) => ({ ...await original<typeof import('@main/processErrors')>(), watchProcess: vi.fn() }))
+  vi.doMock('@main/systemInfo', () => ({ systemName: () => 'macOS', systemVersion: () => '26.5' }))
+  vi.doMock('@main/sentry', () => ({ SENTRY_DSN: 'https://key@example.com/1', createSentrySender: () => sendReport }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
   await import('@main/index')
@@ -151,12 +157,15 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { setAppIcon, askForMediaAccess, permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, phone, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
+  return { writeText, sendReport, setAppIcon, askForMediaAccess, permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, phone, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
 }
 
 afterEach(async () => {
   for (const path of userDataFolders.splice(0)) await rm(path, { recursive: true, force: true })
   vi.doUnmock('electron')
+  vi.doUnmock('@main/processErrors')
+  vi.doUnmock('@main/systemInfo')
+  vi.doUnmock('@main/sentry')
   vi.doUnmock('@main/runtime')
   vi.doUnmock('@main/sidecar')
   vi.doUnmock('@main/splash')
@@ -965,5 +974,35 @@ describe('앱 업데이트', () => {
     updaters[0].cancelInstall.mockClear()
     await handlers.get('project:close-cancel')!(event)
     expect(updaters[0].cancelInstall).toHaveBeenCalledOnce()
+  })
+})
+
+describe('오류 기록 IPC', () => {
+  const report = { source: 'renderer', level: 'error', kind: 'TypeError', code: null, note: null, frames: [] }
+
+  it('화면이 알린 오류만 받아 동의한 뒤에 보내고, 오류 정보를 복사한다', async () => {
+    const { event, handlers, messages, sendReport, writeText } = await createHarness()
+    const send = handlers.get('errors:report')!
+    expect(() => send({ sender: {}, senderFrame: {} }, report)).toThrow('허용되지 않은')
+    expect(() => send(event, { ...report, source: 'main' })).toThrow('오류 보고 형식')
+    send(event, report)
+    await vi.waitFor(() => { expect(messages).toContainEqual({ channel: 'errors:sharing', state: { available: true, consent: null, asking: true } }) })
+    expect(sendReport).not.toHaveBeenCalled()
+    await expect(handlers.get('errors:set-sharing')!(event, 'yes')).rejects.toThrow('설정')
+    await handlers.get('errors:set-sharing')!(event, true)
+    expect(sendReport).toHaveBeenCalledWith(report)
+    await handlers.get('errors:copy')!(event)
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('thebooth 0.1.0 · macOS 26.5'))
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('[renderer] 오류 TypeError'))
+  })
+
+  it('처리 엔진 실패는 다시 시작할 때까지 한 번만 기록한다', async () => {
+    const { engines, event, handlers, sendReport } = await createHarness()
+    await handlers.get('errors:set-sharing')!(event, true)
+    const failed: SidecarState = { status: 'failed', message: '처리 엔진 시작 시간이 초과되었습니다.', stderrTail: [] }
+    engines[0].emit(failed); engines[0].emit(failed)
+    await handlers.get('errors:get-sharing')!(event)
+    expect(sendReport).toHaveBeenCalledOnce()
+    expect(sendReport).toHaveBeenCalledWith(expect.objectContaining({ source: 'engine', kind: 'EngineFailed' }))
   })
 })

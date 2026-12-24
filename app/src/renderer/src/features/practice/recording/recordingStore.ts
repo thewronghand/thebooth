@@ -1,5 +1,6 @@
 import { SongRecorder, type RecorderOptions, type Recording, type RecordingSink } from './songRecorder'
 import { stopJob, type JobApi } from './stopJob'
+import { reportFailure } from '@shared/reportFailure'
 
 export const RECORDING_FAILED = '녹음을 저장하지 못해 멈췄습니다. 디스크 공간을 확인한 뒤 처음부터 다시 불러 주세요.'
 
@@ -9,7 +10,7 @@ export interface KeptRecording extends Recording { songId: string; exported: str
 interface Singing { songId: string; recorder: SongRecorder }
 
 export const isUnsaved = (kept: KeptRecording | null): boolean => kept !== null && (kept.exported === null || kept.exporting)
-const logFailure = (reason: unknown) => console.error('[recording] 임시 녹음을 지우지 못했습니다.', reason)
+const logFailure = (reason: unknown) => reportFailure('[recording] 임시 녹음을 지우지 못했습니다.', reason)
 
 export class RecordingDesk {
   private singing: Singing | null = null

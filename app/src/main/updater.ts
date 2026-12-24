@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { ReleaseNotes, RuntimeReconfigureRefusal, UpdateState } from '@shared/ipc'
 import type { UpdateInstaller } from './updateInstaller'
 import { isNewerVersion, parseRelease, parseReleaseNotes, parseSkippedNotes, RELEASE_API, RELEASES_API, type UpdateRelease } from './updateRelease'
+import { reportFailure } from '@shared/reportFailure'
 
 const CHECK_TIMEOUT_MS = 15_000
 const NOTES_TIMEOUT_MS = 5_000
@@ -109,12 +110,12 @@ export class Updater {
     try {
       writeFileSync(this.attemptPath(), this.release.version)
     } catch (error) {
-      console.error('[update] 설치 시도를 기록하지 못했습니다.', error)
+      reportFailure('[update] 설치 시도를 기록하지 못했습니다.', error)
     }
     try {
-      this.options.installer.launch(this.filePath(this.release))
+      this.options.installer.launch(this.filePath(this.release), (error) => reportFailure('[update] 설치를 시작하지 못했습니다.', error))
     } catch (error) {
-      console.error('[update] 설치를 시작하지 못했습니다.', error)
+      reportFailure('[update] 설치를 시작하지 못했습니다.', error)
     }
   }
 
@@ -123,7 +124,7 @@ export class Updater {
   }
 
   private queueFileWork(work: () => Promise<void>): Promise<void> {
-    this.fileWork = this.fileWork.then(work).catch((error: unknown) => console.error('[update] 업데이트 파일 처리 실패', error))
+    this.fileWork = this.fileWork.then(work).catch((error: unknown) => reportFailure('[update] 업데이트 파일 처리 실패', error))
     return this.fileWork
   }
 
@@ -176,7 +177,7 @@ export class Updater {
       void this.queueFileWork(() => this.removeFiles())
     } catch (error) {
       if (signal.aborted) return
-      console.error('[update] 새 버전 확인 실패', error)
+      reportFailure('[update] 새 버전 확인 실패', error)
       if (this.state.status === 'checking') {
         this.release = null
         this.setState({ status: 'failed', message: CHECK_FAILED, retry: 'check' })
@@ -197,7 +198,7 @@ export class Updater {
     try {
       return parseSkippedNotes(await this.fetchJson(RELEASES_API, signal, NOTES_TIMEOUT_MS), this.options.version, latest)
     } catch (error) {
-      if (!signal.aborted) console.error('[update] 건너뛴 버전의 바뀐 점을 읽지 못했습니다.', error)
+      if (!signal.aborted) reportFailure('[update] 건너뛴 버전의 바뀐 점을 읽지 못했습니다.', error)
       return []
     }
   }
@@ -216,7 +217,7 @@ export class Updater {
       try {
         await installer.prepare(file)
       } catch (error) {
-        await installer.discard().catch((reason: unknown) => console.error('[update] 준비하던 앱 정리 실패', reason))
+        await installer.discard().catch((reason: unknown) => reportFailure('[update] 준비하던 앱 정리 실패', reason))
         if (isDiskFull(error)) throw error
         throw new UpdateError(PREPARE_FAILED, { cause: error })
       }
@@ -228,7 +229,7 @@ export class Updater {
       await this.install()
     } catch (error) {
       if (signal.aborted) return
-      console.error('[update] 업데이트 준비 실패', error)
+      reportFailure('[update] 업데이트 준비 실패', error)
       const message = isDiskFull(error) ? DISK_FULL : error instanceof UpdateError ? error.message : DOWNLOAD_FAILED
       this.setState({ status: 'failed', message, retry: 'download' })
     }

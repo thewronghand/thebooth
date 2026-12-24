@@ -17,6 +17,7 @@ import { bridge } from '@/lib/bridge'
 import { timeout } from '@/lib/scheduler'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
+import { reportFailure } from '@shared/reportFailure'
 
 export type FolderGate = 'loading' | 'setup' | false
 
@@ -81,7 +82,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
         const value = await Promise.race([bridge().getFolderSettings(), deadline])
         if (!signal.aborted) setFolders(value)
       } catch (reason) {
-        console.error('[start] 폴더 설정 읽기 실패', reason)
+        reportFailure('[start] 폴더 설정 읽기 실패', reason)
         if (!signal.aborted) setFolders(null)
       } finally { stopDeadline() }
     })()

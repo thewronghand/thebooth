@@ -1,9 +1,12 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createInterface } from 'node:readline'
+import type { ErrorReport } from '@shared/errorReport'
 import type { SidecarState } from '@shared/ipc'
+import { ENGINE_ERROR_PREFIX, engineErrorLine } from './engineErrors'
 import { killTree } from './processTree'
 import { parseReadyLine, rendererOrigin } from './sidecarUtils'
+import { reportFailure } from '@shared/reportFailure'
 
 const STARTUP_TIMEOUT_MS = 60_000
 
@@ -11,6 +14,7 @@ interface SidecarOptions {
   launch: { command: string; args: string[]; cwd: string; env?: NodeJS.ProcessEnv; inheritEnv?: boolean }
   rendererUrl: string
   onState?: (state: SidecarState) => void
+  onError?: (report: ErrorReport) => void
   startupTimeoutMs?: number
   shutdownTimeoutMs?: number
 }
@@ -95,7 +99,7 @@ export class SidecarManager {
     const child = spawn(command, args, {
       cwd,
       // 외부 제약: Windows의 Python은 파이프로 연결된 표준 출력을 시스템 코드 페이지(한국어 Windows는 cp949)로 인코딩하는데, 아래 readline은 UTF-8로 읽는다.
-      env: { ...(inheritEnv === false ? {} : process.env), ...env, PYTHONIOENCODING: 'utf-8', THEBOOTH_TOKEN: token, THEBOOTH_ALLOWED_ORIGINS: this.origin },
+      env: { ...(inheritEnv === false ? {} : process.env), ...env, PYTHONIOENCODING: 'utf-8', THEBOOTH_ERROR_LINES: '1', THEBOOTH_TOKEN: token, THEBOOTH_ALLOWED_ORIGINS: this.origin },
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform === 'darwin',
       windowsHide: true
@@ -113,7 +117,7 @@ export class SidecarManager {
       }
       run.unexpected = { code, signal }
       this.setState({ status: 'exited', code, signal, stderrTail: [...run.stderrTail] })
-      void this.stopRun(run).catch((error: unknown) => console.error('[sidecar] 종료 실패', error))
+      void this.stopRun(run).catch((error: unknown) => reportFailure('[sidecar] 종료 실패', error))
     })
     child.once('close', (code, signal) => {
       clearTimeout(run.timer)
@@ -132,6 +136,11 @@ export class SidecarManager {
       }
     })
     createInterface({ input: child.stderr }).on('line', (line) => {
+      if (line.startsWith(ENGINE_ERROR_PREFIX)) {
+        const report = engineErrorLine(line)
+        if (report) this.options.onError?.(report)
+        return
+      }
       console.error(`[sidecar stderr] ${line}`)
       run.stderrTail.push(line)
       if (run.stderrTail.length > 40) run.stderrTail.shift()
@@ -161,7 +170,7 @@ export class SidecarManager {
     if (run.intentional || this.current !== run) return
     run.failure = message
     this.setState({ status: 'failed', message, stderrTail: [...run.stderrTail] })
-    void this.stopRun(run).catch((error: unknown) => console.error('[sidecar] 종료 실패', error))
+    void this.stopRun(run).catch((error: unknown) => reportFailure('[sidecar] 종료 실패', error))
   }
 
   private stopRun(run: SidecarRun): Promise<void> {

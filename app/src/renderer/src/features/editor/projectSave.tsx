@@ -4,6 +4,7 @@ import { useLatestRef } from '@/hooks/useLatestRef'
 import { errorMessage, type Api, type Song } from '@/lib/api'
 import { checkFolder, writeHelpFromError, writeHelpText } from '@/lib/folderCheck'
 import { addRecentProject, chooseProjectSavePath, defaultProjectName } from '@/lib/projectFile'
+import { reportFailure } from '@shared/reportFailure'
 
 export interface ProjectStatus { path: string | null; title: string; dirty: boolean }
 
@@ -38,7 +39,7 @@ export function projectFolderOf(path: string): string {
   return folder
 }
 
-function logRecentFailure(reason: unknown): void { console.error('[project] 최근 항목 등록 실패', reason) }
+function logRecentFailure(reason: unknown): void { reportFailure('[project] 최근 항목 등록 실패', reason) }
 
 export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song) => void, current?: () => Song | null): ProjectHandle {
   const latest = useLatestRef({ api, song: current ?? (() => song), setSong })

@@ -11,7 +11,7 @@ export const MOVE_APP_FIRST = '앱을 응용 프로그램 폴더로 옮긴 뒤 �
 export interface UpdateInstaller {
   blocked(): Promise<string | null>
   prepare(file: string): Promise<void>
-  launch(file: string): void
+  launch(file: string, onFailure: (error: Error) => void): void
   discard(): Promise<void>
 }
 
@@ -35,9 +35,9 @@ open "$app"
 [ -d "$app" ] && rm -rf "$previous"
 `
 
-function detach(command: string, args: string[]): void {
+function detach(command: string, args: string[], onFailure: (error: Error) => void): void {
   const child = spawn(command, args, { detached: true, stdio: 'ignore' })
-  child.on('error', (error) => console.error('[update] 설치를 시작하지 못했습니다.', error))
+  child.on('error', onFailure)
   child.unref()
 }
 
@@ -79,8 +79,8 @@ export class MacInstaller implements UpdateInstaller {
     await stat(join(this.staged, 'Contents', 'MacOS', 'thebooth'))
   }
 
-  launch(): void {
-    detach('/bin/sh', ['-c', MAC_SWAP_SCRIPT, 'thebooth-update', String(process.pid), this.bundle, this.staged, this.previous, this.log])
+  launch(_file: string, onFailure: (error: Error) => void): void {
+    detach('/bin/sh', ['-c', MAC_SWAP_SCRIPT, 'thebooth-update', String(process.pid), this.bundle, this.staged, this.previous, this.log], onFailure)
   }
 
   async discard(): Promise<void> {
@@ -99,8 +99,8 @@ export class WindowsInstaller implements UpdateInstaller {
   async prepare(): Promise<void> {}
   async discard(): Promise<void> {}
 
-  launch(file: string): void {
+  launch(file: string, onFailure: (error: Error) => void): void {
     // 외부 제약: electron-builder NSIS 설치 파일은 --updated로 앱 종료를 기다리고, /S 무인 설치에서는 --force-run이 있어야 앱을 다시 연다.
-    detach(file, ['--updated', '/S', '--force-run'])
+    detach(file, ['--updated', '/S', '--force-run'], onFailure)
   }
 }

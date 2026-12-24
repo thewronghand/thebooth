@@ -4,6 +4,7 @@ import { SOURCE_EXTENSIONS } from '@/features/songs/songSetup'
 import { ApiError, errorMessage, type Api, type OpenProjectOptions } from '@/lib/api'
 import { addRecentProject } from '@/lib/projectFile'
 import { bridge } from '@/lib/bridge'
+import { reportFailure } from '@shared/reportFailure'
 
 type ConflictChoice = NonNullable<OpenProjectOptions['on_conflict']>
 
@@ -34,7 +35,7 @@ export function useProjectOpen(api: Api | null, onOpened: (songId: string) => vo
       for (;;) {
         try {
           const result = await target.openProject(path, options)
-          void addRecentProject(path).catch((reason: unknown) => console.error('[project] 최근 항목 등록 실패', reason))
+          void addRecentProject(path).catch((reason: unknown) => reportFailure('[project] 최근 항목 등록 실패', reason))
           onOpened(result.song.id)
           return
         } catch (reason) {
