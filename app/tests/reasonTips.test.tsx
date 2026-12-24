@@ -55,12 +55,11 @@ describe('꺼진 칸의 이유', () => {
 })
 
 describe('인포 툴팁', () => {
-  it('아이콘이 키보드 포커스와 이름·설명을 받고, 설명은 화면 글로 남지 않는다', () => {
+  it('아이콘이 키보드 포커스와 이름을 받고, 툴팁이 열리기 전에는 설명이 문서에 없다', () => {
     const html = renderToStaticMarkup(<InfoTip label="루비 처리 설명" description="후리가나를 표시합니다." />)
     const icon = /<span\b[^>]*role="img"[^>]*>/
     expect(html.match(icon)?.[0]).toContain('tabindex="0"')
     expect(html.match(icon)?.[0]).toContain('aria-label="루비 처리 설명"')
-    expect(tipOf(html, icon)).toBe('후리가나를 표시합니다.')
-    expect(screenText(html).trim()).toBe('')
+    expect(html).not.toContain('후리가나를 표시합니다.')
   })
 })

@@ -3,7 +3,6 @@ import { Icon } from '@thewrong/ui/icon'
 import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { PanelBoundary } from '@/features/errors/PanelBoundary'
 import { MousePointerClick } from '@/components/icons'
-import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { LockTip } from '@/components/LockTip'
 import { Spinner } from '@/components/Spinner'
 import { TruncatedText } from '@/components/TruncatedText'
@@ -760,16 +759,16 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <Select variant="box" selectSize="small" label="배경" labelOption="sustain" aria-label="미리보기 배경" disabled={screenLocked} value={screenDraft.background} options={backgroundOptions} onChange={(value) => { if (value === 'source' || value === 'image' || value === 'solid') editScreen({ background: value }) }} />
     {song.background && <p className="break-all">{song.background.original_name}</p>}
     <div className="flex gap-2"><Button size="small" variant="secondary" appearance="outlined" disabled={screenLocked} onClick={() => void changeBackground(false)}>{song.background ? '배경 이미지 바꾸기' : '배경 이미지 고르기'}</Button>{song.background && <IconAction label="배경 이미지 지우기" icon="trash" disabled={screenLocked} onClick={() => void changeBackground(true)} />}</div>
-    <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} disabled={screenLocked} checked={screenDraft.box} onChange={(event) => editScreen({ box: event.target.checked })} />자막 박스</label>
+    <label className="flex items-center gap-2"><Checkbox.Line size={20} disabled={screenLocked} checked={screenDraft.box} onChange={(event) => editScreen({ box: event.target.checked })} />자막 박스</label>
     <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" square={visualizer.square} wide={visualizer.wide} style={screenDraft.visualizerStyle ?? 'smooth'} disabled={!hasNotes(song) || screenLocked} onSquare={(squareView) => editScreen({ squareView })} onWide={(wideView) => editScreen({ wideView })} onStyle={(visualizerStyle) => editScreen({ visualizerStyle })} /></LockTip>
     <LockTip fill reason={boxLock}>
       <Select variant="box" selectSize="small" label="박스 색" labelOption="sustain" disabled={Boolean(boxLock) || screenLocked} value={screenDraft.boxTone} options={BOX_TONE_OPTIONS} onChange={(tone) => { if (tone === 'dark' || tone === 'light' || tone === 'auto') editScreen({ boxTone: tone }) }} />
       <label className="flex items-center gap-2">박스 불투명도<BoxOpacityInput value={opacityDraft} disabled={Boolean(boxLock) || screenLocked} onDraft={setOpacityDraft} onCommit={(value) => { const number = Number(value); if (value.trim() && Number.isInteger(number) && number >= 10 && number <= 100) { setOpacityDraft(String(number)); editScreen({ boxOpacity: number }) } else setOpacityDraft(String(screenDraftNow.current.boxOpacity)) }} /> %</label>
     </LockTip>
-    <LockTip fill reason={song.has_ruby ? null : '이 곡 가사에 루비가 없습니다'}><label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="루비 표시" disabled={!song.has_ruby || screenLocked} checked={Boolean(song.has_ruby && screenDraft.ruby)} onChange={(event) => editScreen({ ruby: event.target.checked })} />루비 표시</label></LockTip>
-    <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="곡 정보 카드" disabled={screenLocked} checked={Boolean(screenDraft.titleCard)} onChange={(event) => editScreen({ titleCard: event.target.checked ? { seconds: 5 } : null })} />곡 정보 카드</label>
+    <LockTip fill reason={song.has_ruby ? null : '이 곡 가사에 루비가 없습니다'}><label className="flex items-center gap-2"><Checkbox.Line size={20} aria-label="루비 표시" disabled={!song.has_ruby || screenLocked} checked={Boolean(song.has_ruby && screenDraft.ruby)} onChange={(event) => editScreen({ ruby: event.target.checked })} />루비 표시</label></LockTip>
+    <label className="flex items-center gap-2"><Checkbox.Line size={20} aria-label="곡 정보 카드" disabled={screenLocked} checked={Boolean(screenDraft.titleCard)} onChange={(event) => editScreen({ titleCard: event.target.checked ? { seconds: 5 } : null })} />곡 정보 카드</label>
     <label className="flex items-center gap-2">카드 길이<SecondsInput label="곡 정보 카드 길이" editKey="title-card-seconds" onInputDraft={markDraft} onInvalid={markInvalid} value={screenDraft.titleCard?.seconds ?? 5} min={2} max={15} disabled={!screenDraft.titleCard || screenLocked} onCommit={(seconds) => { editScreen({ titleCard: { seconds } }); return true }} /> 초</label>
-    <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} aria-label="카운트다운" disabled={screenLocked} checked={Boolean(screenDraft.countdown)} onChange={(event) => editScreen({ countdown: event.target.checked ? { min_gap: 5 } : null })} />카운트다운</label>
+    <label className="flex items-center gap-2"><Checkbox.Line size={20} aria-label="카운트다운" disabled={screenLocked} checked={Boolean(screenDraft.countdown)} onChange={(event) => editScreen({ countdown: event.target.checked ? { min_gap: 5 } : null })} />카운트다운</label>
     <label className="flex items-center gap-2">앞 공백<SecondsInput label="카운트다운 앞 공백" editKey="countdown-gap" onInputDraft={markDraft} onInvalid={markInvalid} value={screenDraft.countdown?.min_gap ?? 5} min={3} max={60} disabled={!screenDraft.countdown || screenLocked} onCommit={(min_gap) => { editScreen({ countdown: { min_gap } }); return true }} /> 초 이상</label>
     {screenError && <p role="alert" className="text-rose-700">{screenError}</p>}
     <div className="sticky -bottom-4 z-20 flex justify-end gap-2 border-t border-slate-200 bg-surface py-3">

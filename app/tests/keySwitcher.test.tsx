@@ -71,8 +71,6 @@ it('드롭다운에서 만든 키를 고르면 그 키로 바꾸고 키 생성�
   expect(mixer.chooseReadyKey).toHaveBeenCalledWith(5)
   expect(view.modal().props.isOpen).toBe(false)
   choose('make'); await harness!.flush()
-  expect(view.modal().props.isOpen).toBe(false)
-  frame(); await harness!.flush()
   expect(view.modal().props.isOpen).toBe(true)
   expect(mixer.chooseReadyKey).toHaveBeenCalledTimes(1)
 })
