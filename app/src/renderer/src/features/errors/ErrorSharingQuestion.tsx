@@ -28,7 +28,7 @@ export function ErrorSharingQuestion() {
         <div className="space-y-1"><dt className="font-semibold">보내는 것</dt><dd className="text-slate-600">앱과 OS 버전, CPU 종류, 실행 환경, 오류의 종류·위치·시각과 하던 작업</dd></div>
         <div className="space-y-1"><dt className="font-semibold">보내지 않는 것</dt><dd className="text-slate-600">곡, 가사, 파일 이름과 경로</dd></div>
       </dl>
-      <p className="text-slate-600">앞으로 생기는 오류도 Sentry로 자동으로 보냅니다. 환경 설정에서 끌 수 있습니다.</p>
+      <p className="text-slate-600">앞으로 생기는 오류도 Sentry로 보내며, 환경 설정에서 끌 수 있습니다.</p>
       {failed && <p role="alert" className="text-rose-700">설정을 저장하지 못했습니다. 다시 시도해 주세요.</p>}
     </div>
   </Modal>
