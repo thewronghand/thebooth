@@ -11,15 +11,6 @@ export function showOwnedToast(args: ToastArgs): symbol {
   return owner
 }
 
-export function toastState(owner: symbol): 'shown' | 'closed' | 'replaced' {
-  if (activeOwner !== owner) return 'replaced'
-  return isActionToastActive() ? 'shown' : 'closed'
-}
-
-export function isToastBusy(): boolean {
-  return isActionToastActive()
-}
-
 export function dismissOwnedToast(owner: symbol | null): void {
   if (owner === null || activeOwner !== owner) return
   activeOwner = null

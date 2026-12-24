@@ -67,7 +67,7 @@ export function PracticeScreen({ api, song, lines = NO_LINES, keysEnabled, modeS
   }, [pauseRef, latest])
   const error = practice.error ?? recording.error ?? scoring.error ?? fullscreenError
 
-  return <section ref={rootRef} tabIndex={-1} aria-label="연습" className="stage fixed inset-0 z-40 flex min-h-0 flex-col bg-brand-950 text-white outline-none">
+  return <section ref={rootRef} data-no-interrupt="" tabIndex={-1} aria-label="연습" className="stage fixed inset-0 z-40 flex min-h-0 flex-col bg-brand-950 text-white outline-none">
     {(!fullscreen || kept) && <header className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-surface px-3 py-2 text-slate-900">
       <IconAction label="시작 화면" icon="back" onClick={onBack} />
       <TruncatedText text={song.artist ? `${song.title} · ${song.artist}` : song.title} className="flex-1 font-bold" />

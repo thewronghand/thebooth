@@ -1,8 +1,8 @@
-import type { ReactElement } from 'react'
+import { Modal } from '@thewrong/ui'
+import type { ReactElement, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { showOwnedToast } from '@/components/ownedToast'
 import { CrashBoundary, CrashScreen } from '@/features/errors/CrashScreen'
-import { ErrorSharingQuestion, SHARING_QUESTION } from '@/features/errors/ErrorSharingQuestion'
+import { ErrorSharingQuestion } from '@/features/errors/ErrorSharingQuestion'
 import { ErrorSharingSetting } from '@/features/errors/ErrorSharingSetting'
 import { captureErrors } from '@/lib/errorCapture'
 import type { ErrorSharing } from '@shared/errorReport'
@@ -10,7 +10,6 @@ import { reportFailure, sendFailuresTo } from '@shared/reportFailure'
 import { findElement, HookHarness } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
-const toast = vi.hoisted(() => ({ active: false, message: '', actions: [] as { label: string; onClick: (value: string) => void }[] }))
 vi.mock('@thewrong/ui', async (original) => ({
   ...await original<typeof import('@thewrong/ui')>(),
   showActionToast: ({ message, actions }: Pick<typeof toast, 'message' | 'actions'>) => { Object.assign(toast, { active: true, message, actions }) },
@@ -30,48 +29,56 @@ beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('window', { thebooth: bridg
 describe('동의 질문', () => {
   const asking: ErrorSharing = { available: true, consent: null, asking: true }
   let view: HookHarness
+  const busy = vi.fn<(selector: string) => object | null>()
+  const modal = () => findElement(view.tree, (item) => item.type === Modal)!
   const wait = async () => { await vi.advanceTimersByTimeAsync(600); await view.flush() }
-  const press = (label: string) => { toast.active = false; toast.actions.find((action) => action.label === label)!.onClick('') }
+  const press = async (label: string) => {
+    (findElement(modal().props.footer as ReactNode, (item) => item.props.children === label)!.props.onClick as () => void)()
+    await vi.advanceTimersByTimeAsync(0); await view.flush()
+  }
   beforeEach(async () => {
     vi.useFakeTimers()
-    Object.assign(toast, { active: false, message: '', actions: [] })
+    busy.mockReset().mockReturnValue(null)
+    vi.stubGlobal('document', { querySelector: busy })
     view = new HookHarness(() => ErrorSharingQuestion())
     await view.flush()
   })
-  afterEach(() => { view.unmount(); vi.useRealTimers() })
+  afterEach(() => { view.unmount(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
-  it('오류가 난 뒤에만 한 번 묻고, 고른 답을 저장한다', async () => {
+  it.each([['보내기', true], ['보내지 않기', false]] as const)('오류가 난 뒤에만 묻고, %s를 고르면 저장하고 닫는다', async (label, on) => {
     await wait()
-    expect(toast.active).toBe(false)
+    expect(modal().props.isOpen).toBe(false)
     push(asking); await view.flush(); await wait()
-    expect(toast).toMatchObject({ active: true, message: SHARING_QUESTION })
-    press('보내기'); expect(bridge.setErrorSharing).toHaveBeenLastCalledWith(true)
-    await wait()
-    expect(toast.active).toBe(false)
+    expect(modal().props.isOpen).toBe(true)
+    await press(label)
+    expect(bridge.setErrorSharing).toHaveBeenCalledExactlyOnceWith(on)
+    push({ available: true, consent: on ? 'on' : 'off', asking: false }); await view.flush(); await wait()
+    expect(modal().props.isOpen).toBe(false)
   })
 
-  it('다른 확인 창이 떠 있으면 덮지 않고, 닫힌 뒤에 묻는다', async () => {
-    showOwnedToast({ message: '지울까요?', actions: [] })
+  it('다른 창이나 연습 화면이 떠 있으면 닫힌 뒤에 묻는다', async () => {
+    busy.mockReturnValue({})
     push(asking); await view.flush(); await wait()
-    expect(toast.message).toBe('지울까요?')
-    toast.active = false; await wait()
-    expect(toast).toMatchObject({ active: true, message: SHARING_QUESTION })
+    expect(modal().props.isOpen).toBe(false)
+    expect(busy.mock.calls[0][0]).toContain('[data-no-interrupt]')
+    busy.mockReturnValue(null); await wait()
+    expect(modal().props.isOpen).toBe(true)
   })
 
-  it('다른 알림에 밀리면 다시 묻고, 사용자가 닫으면 다시 묻지 않는다', async () => {
+  it('답하지 않고 닫으면 저장하지 않고 다시 묻지 않는다', async () => {
     push(asking); await view.flush(); await wait()
-    showOwnedToast({ message: '저장했습니다', actions: [] }); await wait()
-    expect(toast.message).toBe('저장했습니다')
-    toast.active = false; await wait()
-    expect(toast).toMatchObject({ active: true, message: SHARING_QUESTION })
-    toast.active = false; await wait(); await wait()
-    expect(toast.active).toBe(false)
+    ;(modal().props.onClose as () => void)(); await view.flush(); await wait()
+    push({ ...asking }); await view.flush(); await wait()
+    expect(modal().props.isOpen).toBe(false)
+    expect(bridge.setErrorSharing).not.toHaveBeenCalled()
   })
 
-  it('환경 설정에서 먼저 답하면 질문을 닫는다', async () => {
+  it('답을 저장하지 못하면 창을 둔 채 알린다', async () => {
     push(asking); await view.flush(); await wait()
-    push({ available: true, consent: 'off', asking: false }); await view.flush()
-    expect(toast.active).toBe(false)
+    bridge.setErrorSharing.mockRejectedValueOnce(new Error('저장 실패'))
+    await press('보내기')
+    expect(modal().props.isOpen).toBe(true)
+    expect(findElement(modal().props.children as ReactNode, (item) => item.props.role === 'alert')).toBeDefined()
   })
 })
 
