@@ -29,12 +29,9 @@ export function SettingsModal({ open, onClose, runtime, sidecar, projectOpen }: 
     <div className="space-y-8 px-5 pb-6">
       <ThemeSetting />
       <RuntimeSetting state={runtime} api={api} blockedReason={projectOpen ? RUNTIME_PROJECT_OPEN : null} />
-      {api ? <>
-        <FolderPreferences api={api} />
-        <ModelSettings api={api} jobs={pullJobs} onJob={setPullJob} onForget={forgetPullJob} />
-      </> : <p className="text-sm text-slate-500" role="status">처리 엔진이 준비되면 폴더와 모델을 확인할 수 있습니다.</p>}
-      <ErrorSharingSetting />
-      <FeedbackSetting />
+      {api ? <FolderPreferences api={api} /> : <p className="text-sm text-slate-500" role="status">처리 엔진이 준비되면 폴더와 모델을 확인할 수 있습니다.</p>}
+      <div className="grid grid-cols-2 gap-4"><ErrorSharingSetting /><FeedbackSetting /></div>
+      {api && <ModelSettings api={api} jobs={pullJobs} onJob={setPullJob} onForget={forgetPullJob} />}
     </div>
   </Modal>
 }
