@@ -6,7 +6,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net,
 import { isFittedLayout, NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState, type UpdateState } from '@shared/ipc'
 import { isAppIconTheme } from '@shared/dotIcon'
 import { cleanReport, errorReport, type ErrorSharing } from '@shared/errorReport'
-import { sendFailuresTo } from '@shared/reportFailure'
+import { reportFailure, sendFailuresTo } from '@shared/reportFailure'
 import { isRecordingId } from '@shared/recording'
 import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
 import { AppIcon } from './appIcon'
@@ -22,7 +22,7 @@ import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath,
 import { PhoneAppShare } from './phoneAppShare'
 import { isPracticeFilePath, PhoneSender } from './phoneSender'
 import { physicalPrivateAddresses, privateAddresses } from './privateAddresses'
-import { isCrash, watchProcess } from './processErrors'
+import { watchProcess } from './processErrors'
 import { isRecordingPart, RecordingStore } from './recordings'
 import { songBackground } from './songBackground'
 import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from './rendererProtocol'
@@ -39,7 +39,6 @@ import { Updater } from './updater'
 import { updateAssetName } from './updateRelease'
 import { isWindowLayout, LAYOUT_SPECS, WindowLayoutController } from './windowLayout'
 import { classifyCreateFailure, logWriteFailure, probeFolder } from './writeProbe'
-import { reportFailure } from '@shared/reportFailure'
 
 app.setName('thebooth')
 app.setPath('userData', electronDataPath(process.platform, process.env, app.getPath('home')))
@@ -109,8 +108,14 @@ async function copyErrorInfo(): Promise<void> {
 }
 
 async function showMainError(): Promise<void> {
-  if (mainErrorShown || quitStarted || !app.isReady()) return
+  if (mainErrorShown || quitStarted) return
   mainErrorShown = true
+  if (!app.isReady()) {
+    dialog.showErrorBox('thebooth를 시작하지 못했습니다.', '앱을 다시 켜 주세요.')
+    await errors.flush()
+    app.exit(1)
+    return
+  }
   const { response } = await dialog.showMessageBox({
     type: 'error', message: '예상하지 못한 문제가 생겼습니다.', detail: '앱이 이상하게 움직이면 저장한 뒤 다시 켜 주세요.', buttons: ['확인', '오류 정보 복사'], defaultId: 0, cancelId: 0
   })
@@ -654,7 +659,7 @@ async function createWindow(): Promise<void> {
   win.webContents.on('did-fail-load', revealWindow)
   win.webContents.on('render-process-gone', (_event, details) => {
     revealWindow()
-    if (!isCrash(details.reason) || quitStarted) return
+    if (details.reason === 'clean-exit' || quitStarted || win.isDestroyed()) return
     errors.record({ source: 'renderer', level: 'error', kind: 'RendererGone', code: details.reason, note: null, frames: [] })
     void offerReload(win)
   })
@@ -779,7 +784,7 @@ app.on('before-quit', (event) => {
     for (const result of results) {
       if (result.status === 'rejected') reportFailure('[app] 프로세스 종료 실패', result.reason)
     }
-  }).then(clearRecordings).finally(() => {
+  }).then(clearRecordings).then(() => errors.flush()).finally(() => {
     cleanupFinished = true
     updater?.launchPending()
     app.quit()

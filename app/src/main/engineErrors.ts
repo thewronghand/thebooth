@@ -28,9 +28,13 @@ function pythonTraceback(lines: string[]): { kind: string | null; frames: ErrorF
   return { kind, frames }
 }
 
+// 외부 제약: Python은 잡히지 않은 예외로 끝나면 종료 코드 1을 낸다.
+const UNCAUGHT_EXIT_CODE = 1
+
 export function engineStateReport(state: SidecarState): ErrorReport | null {
   if (state.status !== 'failed' && state.status !== 'exited') return null
-  const { kind, frames } = pythonTraceback(state.stderrTail)
+  const uncaught = state.status === 'failed' || state.code === UNCAUGHT_EXIT_CODE
+  const { kind, frames } = pythonTraceback(uncaught ? state.stderrTail : [])
   return cleanReport({
     source: 'engine', level: 'error', frames,
     kind: kind ?? (state.status === 'failed' ? 'EngineFailed' : 'EngineExited'),

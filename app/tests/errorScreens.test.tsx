@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { showOwnedToast } from '@/components/ownedToast'
 import { CrashBoundary, CrashScreen } from '@/features/errors/CrashScreen'
 import { ErrorSharingQuestion, SHARING_QUESTION } from '@/features/errors/ErrorSharingQuestion'
 import { ErrorSharingSetting } from '@/features/errors/ErrorSharingSetting'
@@ -9,8 +10,13 @@ import { reportFailure, sendFailuresTo } from '@shared/reportFailure'
 import { findElement, HookHarness } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
-const { showOwnedToast } = vi.hoisted(() => ({ showOwnedToast: vi.fn() }))
-vi.mock('@/components/ownedToast', () => ({ showOwnedToast }))
+const toast = vi.hoisted(() => ({ active: false, message: '', actions: [] as { label: string; onClick: (value: string) => void }[] }))
+vi.mock('@thewrong/ui', async (original) => ({
+  ...await original<typeof import('@thewrong/ui')>(),
+  showActionToast: ({ message, actions }: Pick<typeof toast, 'message' | 'actions'>) => { Object.assign(toast, { active: true, message, actions }) },
+  dismissActionToast: () => { toast.active = false },
+  isActionToastActive: () => toast.active
+}))
 
 let push: (state: ErrorSharing) => void = () => {}
 const bridge = {
@@ -21,17 +27,52 @@ const bridge = {
 }
 beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('window', { thebooth: bridge }) })
 
-it('오류가 난 뒤에만 한 번 묻고, 고른 답을 저장한다', async () => {
-  const view = new HookHarness(() => ErrorSharingQuestion())
-  await view.flush()
-  expect(showOwnedToast).not.toHaveBeenCalled()
-  push({ available: true, consent: null, asking: true }); await view.flush()
-  push({ available: true, consent: null, asking: true }); await view.flush()
-  expect(showOwnedToast).toHaveBeenCalledOnce()
-  const { message, actions } = showOwnedToast.mock.calls[0][0] as { message: string; actions: { label: string; onClick: () => void }[] }
-  expect(message).toBe(SHARING_QUESTION)
-  actions.find((action) => action.label === '보내기')!.onClick(); expect(bridge.setErrorSharing).toHaveBeenLastCalledWith(true)
-  actions.find((action) => action.label === '보내지 않기')!.onClick(); expect(bridge.setErrorSharing).toHaveBeenLastCalledWith(false)
+describe('동의 질문', () => {
+  const asking: ErrorSharing = { available: true, consent: null, asking: true }
+  let view: HookHarness
+  const wait = async () => { await vi.advanceTimersByTimeAsync(600); await view.flush() }
+  const press = (label: string) => { toast.active = false; toast.actions.find((action) => action.label === label)!.onClick('') }
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    Object.assign(toast, { active: false, message: '', actions: [] })
+    view = new HookHarness(() => ErrorSharingQuestion())
+    await view.flush()
+  })
+  afterEach(() => { view.unmount(); vi.useRealTimers() })
+
+  it('오류가 난 뒤에만 한 번 묻고, 고른 답을 저장한다', async () => {
+    await wait()
+    expect(toast.active).toBe(false)
+    push(asking); await view.flush(); await wait()
+    expect(toast).toMatchObject({ active: true, message: SHARING_QUESTION })
+    press('보내기'); expect(bridge.setErrorSharing).toHaveBeenLastCalledWith(true)
+    await wait()
+    expect(toast.active).toBe(false)
+  })
+
+  it('다른 확인 창이 떠 있으면 덮지 않고, 닫힌 뒤에 묻는다', async () => {
+    showOwnedToast({ message: '지울까요?', actions: [] })
+    push(asking); await view.flush(); await wait()
+    expect(toast.message).toBe('지울까요?')
+    toast.active = false; await wait()
+    expect(toast).toMatchObject({ active: true, message: SHARING_QUESTION })
+  })
+
+  it('다른 알림에 밀리면 다시 묻고, 사용자가 닫으면 다시 묻지 않는다', async () => {
+    push(asking); await view.flush(); await wait()
+    showOwnedToast({ message: '저장했습니다', actions: [] }); await wait()
+    expect(toast.message).toBe('저장했습니다')
+    toast.active = false; await wait()
+    expect(toast).toMatchObject({ active: true, message: SHARING_QUESTION })
+    toast.active = false; await wait(); await wait()
+    expect(toast.active).toBe(false)
+  })
+
+  it('환경 설정에서 먼저 답하면 질문을 닫는다', async () => {
+    push(asking); await view.flush(); await wait()
+    push({ available: true, consent: 'off', asking: false }); await view.flush()
+    expect(toast.active).toBe(false)
+  })
 })
 
 it('보낼 수 없는 빌드에서는 설정을 숨기고, 보낼 수 있으면 지금 답을 보인다', async () => {

@@ -62,13 +62,13 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-1.5"><h3 className="font-semibold">실행 환경</h3>{notice && <InfoTip label="실행 환경 구성 설명" description={notice} />}</div>
         <div className="flex shrink-0 gap-1">
-        {state.status === 'failed' && <CopyErrorInfo />}
-        {display.action && <IconAction label={display.action === 'cancel' ? '취소' : state.status === 'cancelled' ? '다시 시작' : '다시 시도'} icon={display.action === 'cancel' ? 'close' : 'reinstall'} disabled={restarting} onClick={() => {
-          setActionError(null)
-          const action = display.action === 'cancel' ? bridge().cancelRuntime()
-            : canChoose && retryChoice ? bridge().retryRuntime(retryChoice) : bridge().retryRuntime()
-          void action.catch(() => setActionError('요청을 처리하지 못했습니다. 다시 시도해 주세요.'))
-        }} />}
+          {state.status === 'failed' && <CopyErrorInfo />}
+          {display.action && <IconAction label={display.action === 'cancel' ? '취소' : state.status === 'cancelled' ? '다시 시작' : '다시 시도'} icon={display.action === 'cancel' ? 'close' : 'reinstall'} disabled={restarting} onClick={() => {
+            setActionError(null)
+            const action = display.action === 'cancel' ? bridge().cancelRuntime()
+              : canChoose && retryChoice ? bridge().retryRuntime(retryChoice) : bridge().retryRuntime()
+            void action.catch(() => setActionError('요청을 처리하지 못했습니다. 다시 시도해 주세요.'))
+          }} />}
         </div>
       </div>
       <p className="text-sm text-slate-700" role="status">{display.message}</p>

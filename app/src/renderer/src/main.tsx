@@ -33,4 +33,4 @@ function screenLost(error: unknown): void {
 createRoot(root, {
   onCaughtError: screenLost,
   onUncaughtError: screenLost
-}).render(<StrictMode><ToastProvider><CrashBoundary><RuntimeProvider><SidecarProvider><ModelsProvider><App /><UpdateDialog /></ModelsProvider></SidecarProvider></RuntimeProvider></CrashBoundary><ErrorSharingQuestion /></ToastProvider></StrictMode>)
+}).render(<StrictMode><CrashBoundary><ToastProvider><CrashBoundary><RuntimeProvider><SidecarProvider><ModelsProvider><App /><UpdateDialog /></ModelsProvider></SidecarProvider></RuntimeProvider></CrashBoundary><ErrorSharingQuestion /></ToastProvider></CrashBoundary></StrictMode>)

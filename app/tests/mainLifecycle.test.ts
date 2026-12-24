@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { deletedSongPath } from '@main/dataPaths'
 import { ROUNDING_SLACK } from '@main/windowLayout'
+import type { ErrorReport } from '@shared/errorReport'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
 import { FOLDER_MISSING, writeBlockedMessage } from '@shared/writeAccess'
 
@@ -12,7 +13,7 @@ type IpcHandler = (event: unknown, ...args: unknown[]) => Promise<unknown>
 
 const userDataFolders: string[] = []
 
-async function createHarness(options: { quitBeforeReady?: boolean; documents?: string; userData?: string } = {}) {
+async function createHarness(options: { quitBeforeReady?: boolean; crashBeforeReady?: boolean; documents?: string; userData?: string } = {}) {
   vi.resetModules()
   const userData = options.userData ?? await mkdtemp(join(tmpdir(), 'thebooth-userdata-'))
   if (!options.userData) userDataFolders.push(userData)
@@ -64,10 +65,13 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
 
   class FakeWindow {
     windowListeners = new Map<string, (event: QuitEvent) => void>()
-    contentsListeners = new Map<string, () => void>()
+    contentsListeners = new Map<string, (event?: unknown, details?: { reason: string }) => void>()
     webContents = {
       mainFrame: { url: 'app://thebooth/index.html' },
-      on: (event: string, listener: () => void) => { this.contentsListeners.set(event, listener) }, setWindowOpenHandler: vi.fn(),
+      on: (event: string, listener: (event?: unknown, details?: { reason: string }) => void) => {
+        const earlier = this.contentsListeners.get(event)
+        this.contentsListeners.set(event, (...args) => { earlier?.(...args); listener(...args) })
+      }, reload: vi.fn(), setWindowOpenHandler: vi.fn(),
       send: (channel: string, state: unknown) => { messages.push({ channel, state }) },
       getZoomFactor: vi.fn(() => 1)
     }
@@ -102,13 +106,16 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     setBounds = vi.fn((bounds: { x: number; y: number; width: number; height: number }) => { this.bounds = bounds })
   }
   const windows: FakeWindow[] = []
+  const exit = vi.fn()
+  const showErrorBox = vi.fn()
+  const watchProcess = vi.fn<(record: (report: ErrorReport) => void, onBroken: () => void) => void>()
   const updaters: FakeUpdater[] = []
   const splashListeners = new Map<string, () => void>()
   const splash = { close: vi.fn(), focus: vi.fn(), isDestroyed: vi.fn(() => false), on: (event: string, listener: () => void) => { splashListeners.set(event, listener) } }
   vi.doMock('electron', () => ({
     app: {
       setName: vi.fn(), setPath: vi.fn(), getPath: (name: string) => name === 'documents' && options.documents ? options.documents : name === 'userData' ? userData : '/tmp', getAppPath: () => '/tmp/app', getVersion: () => '0.1.0', addRecentDocument,
-      requestSingleInstanceLock: () => true, isReady: () => true, whenReady: () => ready, isPackaged: true, dock: { setIcon: setAppIcon },
+      requestSingleInstanceLock: () => true, isReady: () => options.crashBeforeReady !== true, exit, whenReady: () => ready, isPackaged: true, dock: { setIcon: setAppIcon },
       on: (event: string, listener: (event: QuitEvent) => void) => { listeners.set(event, listener) }, quit
     },
     nativeImage: { createFromBitmap: () => 'dots', createFromDataURL: () => 'default', createEmpty: () => 'default' },
@@ -118,7 +125,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
     session: { defaultSession: { setPermissionRequestHandler: permissionRequest, setPermissionCheckHandler: permissionCheck } },
-    dialog: { showOpenDialog, showMessageBox, showSaveDialog }, net: {}, systemPreferences: { askForMediaAccess }, shell: { trashItem, openExternal },
+    dialog: { showErrorBox, showOpenDialog, showMessageBox, showSaveDialog }, net: {}, systemPreferences: { askForMediaAccess }, shell: { trashItem, openExternal },
     screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) }
   }))
   class FakeUpdater {
@@ -137,7 +144,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   vi.doMock('@main/phoneSender', async (original) => ({ ...await original<typeof import('@main/phoneSender')>(), PhoneSender: class { start = phone.start; stop = phone.stop } }))
   vi.doMock('@main/updateRelease', () => ({ updateAssetName: () => 'thebooth-update' }))
   vi.doMock('@main/splash', () => ({ createSplash: vi.fn(() => splash) }))
-  vi.doMock('@main/processErrors', async (original) => ({ ...await original<typeof import('@main/processErrors')>(), watchProcess: vi.fn() }))
+  vi.doMock('@main/processErrors', async (original) => ({ ...await original<typeof import('@main/processErrors')>(), watchProcess }))
   vi.doMock('@main/systemInfo', () => ({ systemName: () => 'macOS', systemVersion: () => '26.5' }))
   vi.doMock('@main/sentry', () => ({ SENTRY_DSN: 'https://key@example.com/1', createSentrySender: () => sendReport }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
@@ -157,7 +164,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; documents?: s
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { writeText, sendReport, setAppIcon, askForMediaAccess, permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, phone, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
+  return { exit, showErrorBox, watchProcess, writeText, sendReport, setAppIcon, askForMediaAccess, permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, phone, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
 }
 
 afterEach(async () => {
@@ -220,7 +227,7 @@ describe('폰으로 보내기 IPC', () => {
     phone.stop.mockClear()
     await handlers.get('phone-send:stop')!(event); expect(phone.stop).toHaveBeenCalledTimes(1)
     window.contentsListeners.get('did-start-loading')!(); expect(phone.stop).toHaveBeenCalledTimes(2)
-    window.contentsListeners.get('render-process-gone')!(); expect(phone.stop).toHaveBeenCalledTimes(3)
+    window.contentsListeners.get('render-process-gone')!({}, { reason: 'clean-exit' }); expect(phone.stop).toHaveBeenCalledTimes(3)
     listeners.get('window-all-closed')!({ preventDefault: () => {} }); expect(phone.stop).toHaveBeenCalledTimes(4)
     beforeQuit({ preventDefault: () => {} }); expect(phone.stop).toHaveBeenCalledTimes(5)
     await handlers.get('phone-send:start')!(event, '/tmp/곡.boothplay')
@@ -994,6 +1001,22 @@ describe('오류 기록 IPC', () => {
     await handlers.get('errors:copy')!(event)
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('thebooth 0.1.0 · macOS 26.5'))
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('[renderer] 오류 TypeError'))
+  })
+
+  it.each(['killed', 'crashed', 'oom'])('렌더러가 %s로 끝나면 기록하고 다시 열기를 묻는다', async (reason) => {
+    const { showMessageBox, window, writeText, handlers, event } = await createHarness()
+    showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })
+    window.contentsListeners.get('render-process-gone')?.({}, { reason })
+    await vi.waitFor(() => { expect(window.webContents.reload).toHaveBeenCalledOnce() })
+    await handlers.get('errors:copy')!(event)
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('RendererGone'))
+  })
+
+  it('앱이 준비되기 전에 죽으면 알리고 끝낸다', async () => {
+    const { exit, showErrorBox, watchProcess } = await createHarness({ crashBeforeReady: true })
+    watchProcess.mock.calls[0][1]()
+    expect(showErrorBox).toHaveBeenCalledOnce()
+    await vi.waitFor(() => { expect(exit).toHaveBeenCalledWith(1) })
   })
 
   it('처리 엔진 실패는 다시 시작할 때까지 한 번만 기록한다', async () => {

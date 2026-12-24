@@ -54,6 +54,14 @@ describe('처리 엔진 오류 읽기', () => {
     expect(engineErrorLine('INFO: 시작')).toBeNull()
   })
 
+  it('강제 종료나 네이티브 충돌에는 이전 작업의 트레이스백을 붙이지 않는다', () => {
+    const stderrTail = ['Traceback (most recent call last):', '  File "/a/jobs.py", line 3, in run', 'KeyError: 1']
+    for (const end of [{ code: null, signal: 'SIGKILL' as const }, { code: 3221225477, signal: null }]) {
+      expect(engineStateReport({ status: 'exited', ...end, stderrTail })).toMatchObject({ kind: 'EngineExited', frames: [] })
+    }
+    expect(engineStateReport({ status: 'exited', code: 1, signal: null, stderrTail })).toMatchObject({ kind: 'KeyError' })
+  })
+
   it('시작하다 죽으면 stderr의 트레이스백에서 종류와 위치만 뽑는다', () => {
     const made = engineStateReport({ status: 'failed', message: '처리 엔진 실행 실패: spawn /Users/hong/python ENOENT', stderrTail: ['Traceback (most recent call last):', '  File "/Users/hong/a/cli.py", line 3, in <module>', '    import torch', '  File "/Users/hong/b/torch/__init__.py", line 9, in load', '    비밀 노래', 'ModuleNotFoundError: 비밀 노래'] })
     expect(made).toEqual({ source: 'engine', level: 'error', kind: 'ModuleNotFoundError', code: null, note: '처리 엔진 실행 실패', frames: [{ file: '__init__.py', line: 9, call: 'load' }, { file: 'cli.py', line: 3, call: '<module>' }] })
@@ -94,6 +102,9 @@ describe('오류 기록과 동의', () => {
     expect(await made.sharing()).toEqual({ available: true, consent: 'off', asking: false })
     await made.setConsent(true)
     expect(send).not.toHaveBeenCalled()
+    for (let count = 0; count < 9; count += 1) made.record(report({ kind: 'RangeError' }))
+    await made.sharing()
+    expect(send).toHaveBeenCalledOnce()
   })
 
   it('답을 다음 실행에도 쓴다', async () => {

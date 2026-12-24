@@ -37,6 +37,7 @@ function fingerprint({ source, kind, code, note, frames }: ErrorReport): string 
 export class ErrorReporter {
   private readonly repeats = new Map<string, number>()
   private readonly recent: { at: string; report: ErrorReport }[] = []
+  private readonly shared = new Set<string>()
   private waiting: ErrorReport[] = []
   private sent = 0
   private consent: ErrorSharing['consent'] = null
@@ -50,12 +51,12 @@ export class ErrorReporter {
     const key = fingerprint(report)
     const count = (this.repeats.get(key) ?? 0) + 1
     this.repeats.set(key, count)
+    if (report.level === 'error') this.enqueue(() => this.share(key, report))
     if (count > MAX_REPEATS) return
     const at = new Date().toISOString()
     this.recent.push({ at, report })
     if (this.recent.length > MAX_COPIED) this.recent.shift()
     this.enqueue(() => appendLog(this.options.logPath, `${at} ${reportText(report)}\n`))
-    if (report.level === 'error' && count === 1) this.enqueue(() => this.share(report))
   }
 
   async sharing(): Promise<ErrorSharing> {
@@ -72,11 +73,16 @@ export class ErrorReporter {
       const waiting = this.waiting
       this.waiting = []
       if (on) for (const report of waiting) this.send(report)
+      else this.shared.clear()
       this.options.onSharing(this.current())
     })
     await this.work
     if (failure !== null) throw failure
     return this.current()
+  }
+
+  async flush(): Promise<void> {
+    await this.work
   }
 
   async copyText(): Promise<string> {
@@ -90,8 +96,9 @@ export class ErrorReporter {
     return { available, consent: this.consent, asking: available && this.consent === null && this.waiting.length > 0 }
   }
 
-  private async share(report: ErrorReport): Promise<void> {
-    if (!this.options.send || this.consent === 'off') return
+  private async share(key: string, report: ErrorReport): Promise<void> {
+    if (!this.options.send || this.consent === 'off' || this.shared.has(key)) return
+    this.shared.add(key)
     if (this.consent === 'on') { this.send(report); return }
     if (this.waiting.length < MAX_SENT) this.waiting.push(report)
     this.options.onSharing(this.current())
