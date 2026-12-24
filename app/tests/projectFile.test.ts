@@ -118,10 +118,11 @@ describe('열기 요청 보관', () => {
 describe('파일 메뉴', () => {
   function fileItems(platform: NodeJS.Platform, packaged = true) {
     const sent: ProjectMenuCommand[] = []
-    const template = appMenuTemplate(platform, packaged, (command) => sent.push(command))
+    const sendFeedback = vi.fn()
+    const template = appMenuTemplate(platform, packaged, (command) => sent.push(command), sendFeedback)
     const file = template.find((item) => item.label === '파일')
     const items = (file?.submenu ?? []) as MenuItemConstructorOptions[]
-    return { template, items, sent }
+    return { template, items, sent, sendFeedback }
   }
   it('단축키와 명령을 렌더러로 보낸다', () => {
     const { items, sent } = fileItems('darwin')
@@ -145,12 +146,20 @@ describe('파일 메뉴', () => {
   it.each([['darwin', 'thebooth'], ['win32', '파일']] as const)('업데이트를 받을 수 있는 앱에만 %s의 %s 메뉴에 업데이트 확인을 둔다', (platform, label) => {
     const checkUpdate = vi.fn()
     const find = (check?: () => void) => {
-      const menu = appMenuTemplate(platform, true, () => {}, check).find((item) => item.label === label)
+      const menu = appMenuTemplate(platform, true, () => {}, () => {}, check).find((item) => item.label === label)
       return (menu?.submenu as MenuItemConstructorOptions[]).find((item) => item.label === '업데이트 확인…')
     }
     expect(find()).toBeUndefined()
     ;(find(checkUpdate)?.click as () => void)()
     expect(checkUpdate).toHaveBeenCalledOnce()
+  })
+  it.each(['darwin', 'win32'] as const)('%s 도움말 메뉴에서 의견 보내기를 연다', (platform) => {
+    const { template, sendFeedback } = fileItems(platform)
+    const help = template.at(-1)!
+    expect(help.label).toBe('도움말')
+    const item = (help.submenu as MenuItemConstructorOptions[]).find(({ label }) => label === '의견 보내기…')
+    ;(item?.click as () => void)()
+    expect(sendFeedback).toHaveBeenCalledOnce()
   })
   it('보기 메뉴: 배포 빌드는 새로고침·개발자 도구를 빼고, 개발 빌드는 유지한다', () => {
     const viewRoles = (packaged: boolean) => {
@@ -162,7 +171,7 @@ describe('파일 메뉴', () => {
   })
   it.each(['darwin', 'win32'] as const)('편집·창·보기·앱 메뉴는 한국어 라벨이고, role 항목은 모두 label이 있다(%s)', (platform) => {
     const { template } = fileItems(platform)
-    expect(template.map((item) => item.label)).toEqual([...(platform === 'darwin' ? ['thebooth'] : []), '파일', '편집', '보기', '창'])
+    expect(template.map((item) => item.label)).toEqual([...(platform === 'darwin' ? ['thebooth'] : []), '파일', '편집', '보기', '창', '도움말'])
     const edit = (template.find((item) => item.label === '편집')?.submenu ?? []) as MenuItemConstructorOptions[]
     expect(edit.filter((item) => item.role).map((item) => item.label)).toEqual(['실행 취소', '다시 실행', '잘라내기', '복사하기', '붙여넣기', ...(platform === 'darwin' ? ['붙여넣기 및 스타일 일치'] : []), '삭제', '모두 선택'])
     const roleItems = (items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] =>

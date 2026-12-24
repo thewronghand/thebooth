@@ -118,6 +118,7 @@ export interface TheboothApi {
   openExternal(url: string): Promise<void>
   reportError(report: ErrorReport): Promise<void>
   copyErrorInfo(): Promise<void>
+  openFeedback(withErrors: boolean): Promise<void>
   getErrorSharing(): Promise<ErrorSharing>
   setErrorSharing(on: boolean): Promise<ErrorSharing>
   onErrorSharing(callback: (state: ErrorSharing) => void): () => void

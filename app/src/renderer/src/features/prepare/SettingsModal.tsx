@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
 import { FolderPreferences } from '@/features/start/FolderSettings'
 import { ErrorSharingSetting } from '@/features/errors/ErrorSharingSetting'
+import { FeedbackSetting } from '@/features/feedback/FeedbackSetting'
 import { ThemeSetting } from '@/features/theme/ThemeSetting'
 import { createApi } from '@/lib/api'
 import { useModels } from '@/lib/modelsContext'
@@ -33,6 +34,7 @@ export function SettingsModal({ open, onClose, runtime, sidecar, projectOpen }: 
         <ModelSettings api={api} jobs={pullJobs} onJob={setPullJob} onForget={forgetPullJob} />
       </> : <p className="text-sm text-slate-500" role="status">처리 엔진이 준비되면 폴더와 모델을 확인할 수 있습니다.</p>}
       <ErrorSharingSetting />
+      <FeedbackSetting />
     </div>
   </Modal>
 }
