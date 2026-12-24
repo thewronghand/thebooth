@@ -10,12 +10,6 @@ import { reportFailure, sendFailuresTo } from '@shared/reportFailure'
 import { findElement, HookHarness } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
-vi.mock('@thewrong/ui', async (original) => ({
-  ...await original<typeof import('@thewrong/ui')>(),
-  showActionToast: ({ message, actions }: Pick<typeof toast, 'message' | 'actions'>) => { Object.assign(toast, { active: true, message, actions }) },
-  dismissActionToast: () => { toast.active = false },
-  isActionToastActive: () => toast.active
-}))
 
 let push: (state: ErrorSharing) => void = () => {}
 const bridge = {
