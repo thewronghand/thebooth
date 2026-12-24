@@ -2,9 +2,11 @@ import { Button, Modal } from '@thewrong/ui'
 import { useId, useState, type ReactNode } from 'react'
 import type { ReleaseNotes, UpdateState } from '@shared/ipc'
 import { ProgressBar } from '@/components/ProgressBar'
+import { ModalBoundary } from '@/features/errors/ModalBoundary'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { bridge } from '@/lib/bridge'
 import { ReleaseNotesList } from './ReleaseNotesList'
+import { reportFailure } from '@shared/reportFailure'
 
 type VisibleState = Exclude<UpdateState, { status: 'idle' | 'installing' }>
 
@@ -45,7 +47,11 @@ function viewOf(state: VisibleState): View {
 }
 
 function send(request: Promise<void>): void {
-  void request.catch((error: unknown) => console.error('[update] 요청 실패', error))
+  void request.catch((error: unknown) => reportFailure('[update] 요청 실패', error))
+}
+
+export function UpdateBoundary({ children }: { children: ReactNode }) {
+  return <ModalBoundary open onClose={() => send(bridge().dismissUpdate())}>{children}</ModalBoundary>
 }
 
 export function UpdateDialog() {
@@ -62,7 +68,7 @@ export function UpdateDialog() {
     signal.addEventListener('abort', unsubscribe)
     void bridge().getUpdate().then((next) => {
       if (!signal.aborted && !receivedUpdate) setState(next)
-    }).catch((error: unknown) => console.error('[update] 상태 확인 실패', error))
+    }).catch((error: unknown) => reportFailure('[update] 상태 확인 실패', error))
   }, [])
   const view = shown ? viewOf(shown) : null
   const dismiss = () => send(bridge().dismissUpdate())

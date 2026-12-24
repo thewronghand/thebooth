@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
+import { useUnmount } from '@/hooks/useUnmount'
 import type { VocalNote } from '@/lib/api'
 import { removeNotes, type NotesEdit } from './pitchLogic'
 
@@ -49,6 +50,7 @@ export function usePitchEditor(source: PitchSource): PitchEditor {
   const holding = useRef(false)
   const focusDue = useRef<FocusTarget | null>(null)
   const { notes, editable } = source
+  useUnmount(() => { if (holding.current) source.onHold(false) })
   const picked = selection.count === notes.length ? selection.picked : NONE
   function select(indices: Iterable<number>, count = notes.length): void { setSelection({ count, picked: new Set(indices) }) }
   function apply(edit: NotesEdit | null): void {

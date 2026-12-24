@@ -6,6 +6,7 @@ import { decodeOffline } from '@/phone/practiceSound'
 import { withJobs } from './openWorkers'
 import { recordedSource } from './phoneDesk'
 import { resultOf, type SongResult, type Stage } from './songResult'
+import { reportFailure } from '@shared/reportFailure'
 
 export type Scoring =
   | { state: 'working'; stage: Stage; progress: number | null; cancel: () => void }
@@ -32,7 +33,7 @@ export function useSongResult(file: PracticeFile, { id, takes, frames }: KeptRec
       })
       .catch((reason: unknown) => {
         if (signal.aborted) return
-        console.error('[recording] 점수를 계산하지 못했습니다.', reason)
+        reportFailure('[recording] 점수를 계산하지 못했습니다.', reason)
         setStep({ name: 'stopped', failed: true })
       })
   }, [file, id, takes, frames, attempt])

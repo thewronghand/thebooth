@@ -5,8 +5,9 @@ import type { RecordedSound } from '@/features/practice/mic/messages'
 import type { usePracticePlayer } from '@/features/practice/usePracticePlayer'
 import { useScoring } from '@/features/practice/useScoring'
 import { RECORDING_CUT, RECORDING_FAILED, type RecordingDesk } from './recordingStore'
+import { reportFailure } from '@shared/reportFailure'
 
-const logFailure = (reason: unknown) => console.error('[recording] 녹음을 남기지 못했습니다.', reason)
+const logFailure = (reason: unknown) => reportFailure('[recording] 녹음을 남기지 못했습니다.', reason)
 
 interface Options { mics?: MicCatalog; onHeardOut?: () => void }
 

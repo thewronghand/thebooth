@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { PhoneAppState } from '@shared/phoneApp'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { bridge } from '@/lib/bridge'
+import { reportFailure } from '@shared/reportFailure'
 
 const CHECKING: PhoneAppState = { status: 'fetching', progress: null }
 
@@ -15,7 +16,7 @@ export function usePhoneApp(open: boolean): { state: PhoneAppState; restart: () 
     signal.addEventListener('abort', () => {
       unsubscribe()
       setSeen(null)
-      void bridge().stopPhoneApp().catch((error: unknown) => console.error('[phone-app] 폰 앱 내주기 닫기 실패', error))
+      void bridge().stopPhoneApp().catch((error: unknown) => reportFailure('[phone-app] 폰 앱 내주기 닫기 실패', error))
     })
     void bridge().startPhoneApp().catch(() => show({ status: 'failed', problem: 'offline' }))
   }, [open, attempt])

@@ -1,5 +1,7 @@
 import { Button } from '@thewrong/ui'
 import { useState } from 'react'
+import { ModalBoundary } from '@/features/errors/ModalBoundary'
+import { CopyErrorInfo } from '@/features/errors/CopyErrorInfo'
 import { ProgressBar } from '@/components/ProgressBar'
 import { Spinner } from '@/components/Spinner'
 import type { JobSnapshot, Variant } from '@/lib/api'
@@ -48,6 +50,7 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel, comp
     <span>{label} {!snapshot ? '상태 확인 실패' : snapshot.status === 'queued' ? '대기 중' : snapshot.status === 'running' ? [compactStage, snapshot.progress === null ? null : `${Math.round(snapshot.progress * 100)}%`].filter(Boolean).join(' ') : snapshot.status === 'done' ? '완료' : snapshot.status === 'failed' ? '실패' : '취소됨'}</span>
     {snapshot?.status === 'running' && <span className="w-24"><ProgressBar value={snapshot.progress} label={`${label} 진행률`} /></span>}
     {(state.error || snapshot?.error) && <span role="alert" className="text-rose-700">{state.error ?? snapshot?.error}</span>}
+    {snapshot?.status === 'failed' && <CopyErrorInfo dense />}
     {warning && <span role="status" className="text-amber-700">{warning}</span>}
     {active && <IconAction label="취소" icon="close" danger disabled={snapshot?.cancel_requested} reason={snapshot?.cancel_requested ? '취소하는 중…' : null} onClick={onCancel} />}
   </div>
@@ -66,7 +69,7 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel, comp
     </div>}
     {snapshot && progressMessage(snapshot) && <p className="text-sm text-slate-600">{progressMessage(snapshot)}</p>}
     {state.error && <p className="text-sm text-rose-700" role="alert">{state.error}</p>}
-    {snapshot?.error && !alignmentFailure && <p className="text-sm text-rose-700" role="alert">{snapshot.error}</p>}
+    {snapshot?.error && !alignmentFailure && <div className="flex items-start justify-between gap-3"><p className="text-sm text-rose-700" role="alert">{snapshot.error}</p><CopyErrorInfo /></div>}
     {warning && <p className="text-sm text-amber-700" role="status">{warning}</p>}
     {alignmentFailure && <AlignmentNotice label="가사 정렬 실패" failure={alignmentFailure} logPath={alignmentFailure.log_path} onHelp={onAlignmentHelp} />}
     {groups.length > 0 && <><p className="text-sm font-medium">{snapshot?.status === 'done' ? '만들어진 파일' : '완성되어 남은 파일'}</p>{folder && <p className="break-all text-xs text-slate-500">저장 폴더: {folder}</p>}<ul className="space-y-2">{groups.map((group, index) => {
@@ -74,6 +77,6 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel, comp
       return <li key={`${group.label}-${index}`} className="flex items-start gap-3 rounded-lg bg-surface p-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{group.label}</p><ul className="mt-1 space-y-1">{group.paths.map((path) => <li key={path} className="break-all text-xs text-slate-600">{outputPathParts(path).name}</li>)}</ul></div><div className="flex shrink-0 items-center gap-2">{practiceFile && <IconAction label="폰으로 보내기" icon="qr" onClick={() => setSending(practiceFile)} />}<Button size="small" variant="secondary" appearance="outlined" onClick={() => void show(group.paths[0])}>{revealLabel(bridge().platform)}</Button></div></li>
     })}</ul></>}
     {showError && <p className="text-sm text-rose-700" role="alert">{showError}</p>}
-    <PhoneSendModal path={sending} onClose={() => setSending(null)} />
+    <ModalBoundary open={sending !== null} onClose={() => setSending(null)}><PhoneSendModal path={sending} onClose={() => setSending(null)} /></ModalBoundary>
   </section>
 }

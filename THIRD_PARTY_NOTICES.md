@@ -19,6 +19,7 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 | D2Coding (© 2015 NAVER Corporation) — TUI 테마 글꼴. `@fontsource/d2coding` 5.2.1의 파일 | SIL Open Font License 1.1 | `app/licenses/d2coding/LICENSE` — 설치 파일의 `resources/licenses/d2coding/`에 들어간다 |
 | fflate 0.8.4 (Arjun Barrett) — 폰용 연습 파일 읽기. 폰 앱에만 들어간다 | MIT | npm 배포본의 LICENSE |
 | qr 0.7.2 (Paul Miller) — QR 그리기(PC)와 읽기(폰 앱) | MIT OR Apache-2.0 중 MIT를 고름 | npm 배포본의 LICENSE-MIT |
+| @sentry/core 11.28.0 (Functional Software, Inc.) — 동의한 오류 정보 보내기 | MIT | npm 배포본의 LICENSE |
 | 렌더러 번들(React, @thewrong/ui, jassub 등 npm 패키지) | 각 패키지 라이선스(MIT 계열, jassub는 위와 같음) | 각 패키지 배포본의 LICENSE |
 
 ## 폰 앱에 함께 넣는 것

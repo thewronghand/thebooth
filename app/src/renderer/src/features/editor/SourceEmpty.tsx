@@ -1,5 +1,6 @@
 import { Button, Modal } from '@thewrong/ui'
 import { useRef, useState, type DragEvent } from 'react'
+import { PanelBoundary } from '@/features/errors/PanelBoundary'
 import { FileMusic } from '@/components/icons'
 import { isSourceFile, SOURCE_EXTENSIONS } from '@/features/songs/songSetup'
 import { errorMessage, type Api, type Song } from '@/lib/api'
@@ -58,7 +59,7 @@ export function SourceEmpty({ api, song, visible, project, onBack, onSaveProject
   return <div className="contents" onDragOver={allowDrop} onDrop={drop}>
     <EditorScreen api={api} song={song} visible={visible} busy={pending} initialIndex={null} reloadKey={null} jobProgress={null} onBack={onBack} onSaved={onSaved} onChanged={() => {}} onMake={async () => false} registerLeaveGuard={registerLeaveGuard} project={project} onSaveProject={onSaveProject} sourceEntry={{ pending, onOpen: reopen }} />
     <Modal isOpen={visible && open} onClose={() => { if (!busy.current) setOpen(false) }} dismissible={!pending} title="음원 넣기" widthPx={460}>
-      <div className="space-y-4 px-5 pb-5">
+      <PanelBoundary message="이 창의 내용을 표시하지 못했습니다.">{() => <div className="space-y-4 px-5 pb-5">
         <div className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center" onDragOver={allowDrop} onDrop={drop}>
           <FileMusic size={28} aria-hidden="true" className="text-slate-400" />
           <p className="font-semibold">음원 파일을 끌어다 놓거나 선택해 주세요</p>
@@ -66,7 +67,7 @@ export function SourceEmpty({ api, song, visible, project, onBack, onSaveProject
           <Button disabled={pending} onClick={() => void choose()}>{pending ? '음원을 넣는 중…' : '파일 선택'}</Button>
         </div>
         {error && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{error}</p>}
-      </div>
+      </div>}</PanelBoundary>
     </Modal>
   </div>
 }

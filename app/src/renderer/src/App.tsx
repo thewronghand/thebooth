@@ -1,6 +1,8 @@
 import { Button } from '@thewrong/ui'
 import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent } from 'react'
+import { ModalBoundary } from '@/features/errors/ModalBoundary'
 import { recordingDesk } from '@/features/practice/recording/recordingDesk'
+import { CopyErrorInfo } from '@/features/errors/CopyErrorInfo'
 import { SettingsModal } from '@/features/prepare/SettingsModal'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { createLeaveGuards, type LeaveDecision, type LeaveGuard, type LeaveReason, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
@@ -29,6 +31,7 @@ import { NOT_BOOTH_FILE_MESSAGE } from '@shared/ipc'
 import { bridge } from '@/lib/bridge'
 import { interval } from '@/lib/scheduler'
 import { useVisualizerExports } from '@/features/editor/live/useVisualizerExports'
+import { reportFailure } from '@shared/reportFailure'
 
 export function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
   const sidecar = useSidecar()
@@ -78,6 +81,7 @@ export function EngineStatus({ canRebuild }: { canRebuild: boolean }) {
           {sidecar.status === 'failed' && <p>{sidecar.message}</p>}
         </div>
         <div className="flex shrink-0 gap-1">
+          <CopyErrorInfo />
           <IconAction label="다시 시작" icon="reinstall" onClick={restart} />
           {canRebuild && <IconAction label="실행 환경 다시 구성" icon="rebuild" disabled={rebuildPending} reason={rebuildPending ? '다시 구성하는 중…' : null} onClick={rebuild} />}
         </div>
@@ -124,7 +128,7 @@ function folderGateOf(ready: boolean, editorOpen: boolean, showSongs: boolean, r
 }
 
 function logRejection(label: string): (reason: unknown) => void {
-  return (reason) => console.error(`[project] ${label} 실패`, reason)
+  return (reason) => reportFailure(`[project] ${label} 실패`, reason)
 }
 
 export default function App() {
@@ -263,7 +267,7 @@ export default function App() {
     setSettingsOpen(false)
     let decision: LeaveDecision
     try { decision = await leaveGuards.confirm(async (asked) => await confirmRecordingLeave(asked) ? confirmProjectLeave() : false, reason, projectLeaveBlocked) }
-    catch (reason) { console.error('[project] 떠나기 확인 실패', reason); decision = { blocked: LEAVE_FAILED } }
+    catch (reason) { reportFailure('[project] 떠나기 확인 실패', reason); decision = { blocked: LEAVE_FAILED } }
     finally { leaveRequest.current = false; setLeaving(false) }
     if (decision !== true) {
       setSettingsOpen(previousSettings)
@@ -424,7 +428,7 @@ export default function App() {
   useApplyEffect(() => {
     void syncWindowLayout(layout).catch(logRejection('창 배치 맞추기'))
   }, [layout])
-  const settingsModal = <SettingsModal key={sessionKey} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} />
+  const settingsModal = <ModalBoundary open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)}><SettingsModal key={sessionKey} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} /></ModalBoundary>
   const errorAlert = error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>
   if (screen === 'prepare') return <div className="ui-scrollbar h-screen overflow-y-auto bg-surface text-slate-900">
     {opener.dialogs}

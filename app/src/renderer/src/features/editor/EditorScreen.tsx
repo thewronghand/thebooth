@@ -1,6 +1,7 @@
 import { Button, Checkbox, DecimalInput, Input, Modal, Progress, Select, Tabs, type SelectOption } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
 import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { PanelBoundary } from '@/features/errors/PanelBoundary'
 import { MousePointerClick } from '@/components/icons'
 import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { LockTip } from '@/components/LockTip'
@@ -171,10 +172,11 @@ function useEditingReport(editKey: string | undefined, onDraft: DraftReporter | 
   }
 }
 
-function inListbox(target: EventTarget | null): boolean {
+function closest(target: EventTarget | null, selector: string): unknown {
   const element = target as { closest?: (selector: string) => unknown } | null
-  return typeof element?.closest === 'function' && Boolean(element.closest('[role="listbox"]'))
+  return typeof element?.closest === 'function' ? element.closest(selector) : null
 }
+function inListbox(target: EventTarget | null): boolean { return Boolean(closest(target, '[role="listbox"]')) }
 
 function TimeInput({ label, value, disabled, onCommit, editKey, onInputDraft, onInvalid }: { label: string; value: number; disabled: boolean; onCommit: (value: number) => boolean; editKey?: string; onInputDraft?: DraftReporter; onInvalid?: InvalidReporter }) {
   const id = useId()
@@ -419,6 +421,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   function historyKeydown(event: KeyboardEvent): void {
     const action = historyKey(event, MAC)
     if (!action || typingTarget(event.target) || request.current) return
+    const dialog = closest(event.target, '[role="dialog"]')
+    if (dialog && dialog !== drawerRef.current) return
     event.preventDefault()
     step(action)
   }
@@ -729,7 +733,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const needsAttention = blocks.filter((row) => row.issue && !row.resolved)
   const nextAttention = needsAttention.find((row) => row.index > (selected ?? -1)) ?? needsAttention[0]
   const timeLock = activeWaveform || waveStatus === 'error' ? null : '파형을 불러오는 동안 시각을 바꿀 수 없습니다.'
-  const blockPanel = block && range ? <div className="space-y-3 pt-3 text-sm">
+  const blockPanel = () => block && range ? <div className="space-y-3 pt-3 text-sm">
     <strong>{block.index + 1}</strong><p className="break-words">{block.text}</p>
     <LockTip fill reason={timeLock}>
       <TimeInput key={`${block.index}-start`} label="줄 시작(첫 글자)" editKey="block-start" onInputDraft={markDraft} onInvalid={markInvalid} value={range[0]} disabled={pending || !activeWaveform} onCommit={(value) => { const next = resizeBlockExactly(block, value, range[1], duration); if (!next) return false; update(next); return true }} />
@@ -743,7 +747,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     <div className="flex flex-wrap gap-1"><Button size="small" variant="secondary" appearance="outlined" disabled={!blocks.some((row) => row.index === block.index - 1)} onClick={() => choose(block.index - 1)}>이전 블록</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!blocks.some((row) => row.index === block.index + 1)} onClick={() => choose(block.index + 1)}>다음 블록</Button><Button size="small" variant="secondary" appearance="outlined" disabled={!nextAttention} onClick={() => { if (nextAttention) choose(nextAttention.index) }}>다음 맞춰야 할 줄</Button></div>
   </div> : <div className="flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-slate-500"><MousePointerClick size={32} aria-hidden="true" className="text-slate-300" /><p>블록을 선택하여 편집</p></div>
   const failedAlignment = song.status.alignment !== 'ready' && song.last_alignment_result === 'failure' ? alignmentFailure ?? null : null
-  const lyricsPanel = <div className="space-y-3 pt-3 text-sm"><AlignmentNotice label={lyricsStatus(song)} failure={failedAlignment} logPath={song.alignment_issues?.log_path ?? failedAlignment?.log_path ?? song.last_alignment_log ?? null} onHelp={onAlignmentHelp} /><Button size="small" disabled={busy || sourceless} onClick={() => void openLyrics()}>가사 편집</Button>{needsAttention.length > 0 && <><h3 className="font-semibold">맞춰야 할 줄</h3><ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><Button type="button" appearance="link" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</Button></li>)}</ul></>}</div>
+  const lyricsPanel = () => <div className="space-y-3 pt-3 text-sm"><AlignmentNotice label={lyricsStatus(song)} failure={failedAlignment} logPath={song.alignment_issues?.log_path ?? failedAlignment?.log_path ?? song.last_alignment_log ?? null} onHelp={onAlignmentHelp} /><Button size="small" disabled={busy || sourceless} onClick={() => void openLyrics()}>가사 편집</Button>{needsAttention.length > 0 && <><h3 className="font-semibold">맞춰야 할 줄</h3><ul className="space-y-1">{needsAttention.map((row) => <li key={row.index}><Button type="button" appearance="link" onClick={() => choose(row.index)}>{row.index + 1}. {row.text}</Button></li>)}</ul></>}</div>
   const visualizerLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
   const visualizer = { square: hasNotes(song) ? screenDraft.squareView ?? 'off' : 'off', wide: hasNotes(song) ? screenDraft.wideView ?? 'off' : 'off' } as const
   const boxLock = sourceless || screenDraft.box || visualizerOn(visualizer) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
@@ -751,7 +755,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const screenEdited = Object.keys(screenPatch(screen, screenDraft)).length > 0 || opacityDraft !== String(screenDraft.boxOpacity) || screenInputDrafted
   const screenEditBlocked = screenPending ? '화면 설정을 저장하는 중입니다' : busy ? '작업이 끝난 뒤 바꿀 수 있습니다' : titlePending ? '제목을 저장하는 중입니다' : sourceless ? '먼저 음원을 넣어 주세요.' : screenEdited ? null : '바꾼 화면 설정이 없습니다'
   const backgroundOptions: SelectOption[] = [...(song.source?.video ? [{ value: 'source', label: '원본 영상' }] : []), ...(song.background ? [{ value: 'image', label: '배경 이미지' }] : []), { value: 'solid', label: '단색' }]
-  const screenPanel = <fieldset disabled={sourceless} className="min-w-0 space-y-3 pt-3 text-sm">
+  const screenPanel = () => <fieldset disabled={sourceless} className="min-w-0 space-y-3 pt-3 text-sm">
     <Select variant="box" selectSize="small" label="해상도" labelOption="sustain" aria-label="미리보기 해상도" disabled={screenLocked} value={screenDraft.resolution} options={RESOLUTION_OPTIONS} onChange={(value) => { const resolution = value === '1920x1080' ? '1920x1080' : '1280x720'; editScreen({ resolution }) }} />
     <Select variant="box" selectSize="small" label="배경" labelOption="sustain" aria-label="미리보기 배경" disabled={screenLocked} value={screenDraft.background} options={backgroundOptions} onChange={(value) => { if (value === 'source' || value === 'image' || value === 'solid') editScreen({ background: value }) }} />
     {song.background && <p className="break-all">{song.background.original_name}</p>}
@@ -775,11 +779,11 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   </fieldset>
   const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 flex w-[min(360px,90vw)] flex-col overflow-hidden border-l border-slate-200 bg-surface px-4 pt-4 shadow-xl' : 'flex shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-surface px-4 pt-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>
     {drawerMode && <Button size="small" variant="secondary" appearance="outlined" onClick={() => { setDrawer(false); settingsButton.current?.focus() }}>설정 닫기</Button>}
-    <Tabs aria-label="인스펙터" className={INSPECTOR_TABS_CLASS_NAME} value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: blockPanel }, { value: 'lyrics', label: '가사', content: lyricsPanel }, { value: 'screen', label: '화면', content: <div className="relative min-h-full">{screenPanel}{applying && <ScreenApplying />}</div> }]} />
+    <Tabs aria-label="인스펙터" className={INSPECTOR_TABS_CLASS_NAME} value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: <PanelBoundary message="블록 설정을 표시하지 못했습니다.">{blockPanel}</PanelBoundary> }, { value: 'lyrics', label: '가사', content: <PanelBoundary message="가사 설정을 표시하지 못했습니다.">{lyricsPanel}</PanelBoundary> }, { value: 'screen', label: '화면', content: <PanelBoundary message="화면 설정을 표시하지 못했습니다.">{() => <div className="relative min-h-full">{screenPanel()}{applying && <ScreenApplying />}</div>}</PanelBoundary> }]} />
   </aside>
-  const monitor = (shown: PracticePlayback, fill = false) => <Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} {...shown} reloadKey={JSON.stringify([reloadKey, song.guide_playback_revision ?? null])} backgroundRevision={backgroundRevision} fontCache={fontCache} fill={fill} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} />
+  const monitor = (shown: PracticePlayback, fill = false) => <PanelBoundary message="미리보기를 표시하지 못했습니다."><Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} {...shown} reloadKey={JSON.stringify([reloadKey, song.guide_playback_revision ?? null])} backgroundRevision={backgroundRevision} fontCache={fontCache} fill={fill} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} /></PanelBoundary>
   const modeSwitch = <ModeSwitch mode={practicing ? 'practice' : 'edit'} lock={practiceLocked} onChange={(next) => void changeMode(next)} />
-  return <>{dialog}{visible && practicing && <PracticeScreen api={api} song={song} lines={lines} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRoot} pauseRef={practicePause} onBack={() => void back()} renderMonitor={(shown) => monitor(shown, true)} />}<div ref={editorRoot} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
+  return <>{dialog}{visible && practicing && <PanelBoundary message="연습 화면을 표시하지 못했습니다." className="stage fixed inset-0 z-40 bg-brand-950 text-white" action={<Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void changeMode('edit')}>편집으로 돌아가기</Button>}><PracticeScreen api={api} song={song} lines={lines} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRoot} pauseRef={practicePause} onBack={() => void back()} renderMonitor={(shown) => monitor(shown, true)} /></PanelBoundary>}<div ref={editorRoot} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
     <header ref={headerRef} className="shrink-0 border-b border-slate-200 bg-surface px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
       <IconAction label="시작 화면" icon="back" disabled={pending || Boolean(sourceEntry?.pending)} onClick={() => void back()} /><HeaderText aria-label="곡 제목" value={song.title} className="max-w-48 font-bold" containerProps={{ className: 'w-48' }} editing={titleEditing} onEditingChange={editTitle} onDraftChange={(draft) => { setTitle(draft); setTitleError(null) }} onCommit={(value) => trackWrite(saveTitle(value))} />
@@ -809,7 +813,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
           {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={song.job?.kind === 'make'} /> : visible && !practicing && monitor({ semitones: mixer.playKey, audio: mixerClock, playing, position })}
         </div>}
         <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><IconAction label={playing && !repeating ? '일시 정지' : '곡 전체 재생'} icon={playing && !repeating ? 'pause' : 'play'} primary keyshortcuts={playing && repeating ? undefined : 'Space'} description={PLAYBACK_KEYS_HINT} disabled={!playable} onClick={() => void mixer.playAll()} /><IconAction label="블록 반복" icon="repeat" pressed={repeating} description={repeating ? '선택한 블록을 반복하는 중입니다. 누르면 멈춥니다.' : '선택한 블록만 계속 반복해서 재생합니다.'} disabled={!block || !playable} onClick={() => void mixer.repeat()} /><span className="shrink-0 tabular-nums">{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
-        <div ref={mixerRef}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} keyOpen={keyOpen && visible} onKeyOpenChange={setKeyOpen} /></div>
+        <div ref={mixerRef}><PanelBoundary message="믹서를 표시하지 못했습니다." onCrash={() => setKeyOpen(false)}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} keyOpen={keyOpen && visible} onKeyOpenChange={setKeyOpen} /></PanelBoundary></div>
         <audio src={sourceless ? undefined : api.audioUrl(song.id, 'mix')} preload="metadata" onLoadedMetadata={(event) => setSourceDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} />
       </div>
       {!drawerMode && <PanelSeparator orientation="vertical" label="인스펙터 폭 조절" value={inspectorWidth} min={INSPECTOR_MIN} max={inspectorLimit} className="inset-y-0" style={{ right: inspectorWidth - 4 }} onPreview={setInspectorDrag} onCommit={(value) => saveLayout({ inspectorWidth: value })} onReset={() => { setInspectorDrag(null); saveLayout({ inspectorWidth: undefined }) }} />}
@@ -817,12 +821,12 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     </div>
     <div ref={timelineRef} className={`relative flex min-h-0 flex-col ${monitorFits ? 'shrink-0' : 'ui-scrollbar flex-1 overflow-x-hidden overflow-y-auto'}`}>
       {monitorFits && activeWaveform && <PanelSeparator orientation="horizontal" label="타임라인 높이 조절" value={detailHeight ?? timelineDefault(windowHeight, shortHeight)} min={detailMin} max={detailMax} className="inset-x-0 -top-1" onPreview={setTimelineDrag} onCommit={(value) => saveLayout({ timelineHeight: value })} onReset={() => { setTimelineDrag(null); saveLayout({ timelineHeight: undefined }) }} />}
-      {activeWaveform ? <Timeline key={activeWaveform.duration} api={api} songId={song.id} waveform={activeWaveform} mutes={laneMutes(mixer)} blocks={blocks} selected={selected} selectionVersion={selectionVersion} editable={!pending} busy={busy} emptyState={emptyState} resetIndices={resetIndices} drafts={drafts} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} problems={problems} pitch={pitch} position={position} playing={playing && !repeating} detailHeight={detailHeight} reveal={reveal} snap={layout.snap ?? true} stopped={!playing} onSnapChange={(snap) => saveLayout({ snap })} onSelect={choose} onChange={update} onSeek={(time) => mixer.seek(time)} onAddLyrics={() => void openLyrics()} onShowLyrics={() => { setTab('lyrics'); if (drawerMode) setDrawer(true) }} /> : <TimelinePlaceholder mutes={laneMutes(mixer)} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} detailHeight={detailHeight} wave={song.status.separation !== 'ready' ? song.job?.kind === 'make' ? 'loading' : 'idle' : waveStatus === 'error' ? 'error' : 'loading'} />}
+      <PanelBoundary message="타임라인을 표시하지 못했습니다.">{activeWaveform ? <Timeline key={activeWaveform.duration} api={api} songId={song.id} waveform={activeWaveform} mutes={laneMutes(mixer)} blocks={blocks} selected={selected} selectionVersion={selectionVersion} editable={!pending} busy={busy} emptyState={emptyState} resetIndices={resetIndices} drafts={drafts} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} problems={problems} pitch={pitch} position={position} playing={playing && !repeating} detailHeight={detailHeight} reveal={reveal} snap={layout.snap ?? true} stopped={!playing} onSnapChange={(snap) => saveLayout({ snap })} onSelect={choose} onChange={update} onSeek={(time) => mixer.seek(time)} onAddLyrics={() => void openLyrics()} onShowLyrics={() => { setTab('lyrics'); if (drawerMode) setDrawer(true) }} /> : <TimelinePlaceholder mutes={laneMutes(mixer)} compact={shortHeight ? 'short' : 'normal'} fill={!monitorFits} detailHeight={detailHeight} wave={song.status.separation !== 'ready' ? song.job?.kind === 'make' ? 'loading' : 'idle' : waveStatus === 'error' ? 'error' : 'loading'} />}</PanelBoundary>
     </div>
     <Modal isOpen={lyricsOpen && visible} onClose={() => void closeLyrics()} title="가사 편집" widthPx={960} footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4"><Button variant="secondary" appearance="outlined" onClick={() => void closeLyrics()}>닫기</Button><div ref={setLyricsActions} className="flex gap-2" /></div>}>
       <div className="space-y-5 px-5 pb-5">
       {jobError && <p role="alert" className="rounded bg-rose-50 p-3 text-sm text-rose-700">{jobError}</p>}
-      {lyricsOpen && <LyricsEditor api={api} song={song} busy={busy} visible={lyricsOpen && visible} onSaved={(value) => { history.replace({ timing: {} }); setProblems([]); onSaved(value) }} onMake={async () => { if (await onMake()) setLyricsOpen(false) }} onDraftChange={(next: LyricsDraftStatus) => setLyricsDraft((previous) => sameLyricsDraft(previous, next) ? previous : next)} onSubmittingChange={setLyricsSubmitting} actionsTarget={lyricsActions} />}
+      <PanelBoundary message="가사 편집기를 표시하지 못했습니다." onCrash={() => setLyricsDraft(CLEAN_LYRICS_DRAFT)}>{lyricsOpen && <LyricsEditor api={api} song={song} busy={busy} visible={lyricsOpen && visible} onSaved={(value) => { history.replace({ timing: {} }); setProblems([]); onSaved(value) }} onMake={async () => { if (await onMake()) setLyricsOpen(false) }} onDraftChange={(next: LyricsDraftStatus) => setLyricsDraft((previous) => sameLyricsDraft(previous, next) ? previous : next)} onSubmittingChange={setLyricsSubmitting} actionsTarget={lyricsActions} />}</PanelBoundary>
       </div>
     </Modal>
   </div></>

@@ -7,6 +7,7 @@ import { withEncoder, withJobs } from './openWorkers'
 import { phoneDesk, recordedSource } from './phoneDesk'
 import { exportSong, type Saved } from './songExport'
 import type { SongResult } from './songResult'
+import { reportFailure } from '@shared/reportFailure'
 
 const FAILED = '녹음을 내보내지 못했습니다. 저장 공간을 확인하고 다시 내보내 주세요.'
 const OLD_ANDROID = '안드로이드 10 이상에서만 내보낼 수 있습니다.'
@@ -36,7 +37,7 @@ export function useSongExport({ title, artist }: PracticeFile, { id, frames }: K
       setSaved(done)
     } catch (reason) {
       if (signal.aborted) return
-      console.error('[recording] 녹음을 내보내지 못했습니다.', reason)
+      reportFailure('[recording] 녹음을 내보내지 못했습니다.', reason)
       setError(FAILED)
     } finally {
       phoneDesk.exportEnded(id, uri)

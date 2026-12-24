@@ -13,6 +13,7 @@ import { SongJobProgress } from './SongJobProgress'
 import { initialExport, showsScreen, unresolvedAlignmentCount } from './songLogic'
 import { initialTasteStart } from '@/features/editor/TastePanel'
 import { bridge } from '@/lib/bridge'
+import { reportFailure } from '@shared/reportFailure'
 
 interface Props {
   song: Song
@@ -38,7 +39,7 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   const [previewStart] = useState(() => initialTasteStart(playhead?.position ?? 0, playhead?.duration ?? 0))
   const [defaultFolder, setDefaultFolder] = useState<string | null>(null)
   useAbortableEffect((signal) => {
-    void bridge().getFolderSettings().then((settings) => settings.exportFolder ?? null, (reason: unknown) => { console.error('[export] 폴더 설정 읽기 실패', reason); return null }).then((folder) => {
+    void bridge().getFolderSettings().then((settings) => settings.exportFolder ?? null, (reason: unknown) => { reportFailure('[export] 폴더 설정 읽기 실패', reason); return null }).then((folder) => {
       if (signal.aborted) return
       setDefaultFolder(folder)
       setForm((previous) => previous.output_dir ? previous : { ...previous, output_dir: folder ?? savedFolder })

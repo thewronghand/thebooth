@@ -2,31 +2,38 @@ import { access, lstat, mkdir, realpath, stat } from 'node:fs/promises'
 import { networkInterfaces } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron'
 import { isFittedLayout, NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState, type UpdateState } from '@shared/ipc'
 import { isAppIconTheme } from '@shared/dotIcon'
+import { cleanReport, errorReport, type ErrorSharing } from '@shared/errorReport'
+import { reportFailure, sendFailuresTo } from '@shared/reportFailure'
 import { isRecordingId } from '@shared/recording'
 import { FOLDER_MISSING, type FolderSettings, type PrepareFolderResult } from '@shared/writeAccess'
 import { AppIcon } from './appIcon'
 import { appMenuTemplate } from './appMenu'
 import { isFolderSettingsPatch, readFolderSettings, writeFolderSettings } from './appSettings'
 import { CloseGuard } from './closeGuard'
-import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPath, platformdirsEnv, writeFailureLogPath } from './dataPaths'
+import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPath, errorLogPath, platformdirsEnv, writeFailureLogPath } from './dataPaths'
+import { engineStateReport } from './engineErrors'
+import { ErrorReporter } from './errorReporter'
 import { externalUrl } from './externalUrl'
 import { isOpenFileOptions } from './fileOptions'
 import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
 import { PhoneAppShare } from './phoneAppShare'
 import { isPracticeFilePath, PhoneSender } from './phoneSender'
 import { physicalPrivateAddresses, privateAddresses } from './privateAddresses'
+import { watchProcess } from './processErrors'
 import { isRecordingPart, RecordingStore } from './recordings'
 import { songBackground } from './songBackground'
 import { isWithinRendererRoot, PACKAGED_RENDERER_URL, rendererFilePath } from './rendererProtocol'
 import { RuntimeManager } from './runtime'
 import { packagedSidecarLaunch } from './runtimeConfig'
+import { createSentrySender, SENTRY_DSN } from './sentry'
 import { SidecarManager } from './sidecar'
 import { activeJobsRefusal } from './sidecarJobs'
 import { allowsPermission, sameOrigin } from './permissions'
 import { createSplash } from './splash'
+import { systemName, systemVersion } from './systemInfo'
 import { MacInstaller, WindowsInstaller } from './updateInstaller'
 import { Updater } from './updater'
 import { updateAssetName } from './updateRelease'
@@ -49,6 +56,20 @@ let rendererUrl: string | undefined
 let updater: Updater | undefined
 let quitStarted = false
 let cleanupFinished = false
+let mainErrorShown = false
+const sentryDsn = process.env.THEBOOTH_SENTRY_DSN ?? (app.isPackaged ? SENTRY_DSN : '')
+const errors = new ErrorReporter({
+  logPath: errorLogPath(process.platform, process.env, app.getPath('home')),
+  settingsPath: join(app.getPath('userData'), 'error-sharing.json'),
+  system: () => [`thebooth ${app.getVersion()}`, `${systemName(process.platform)} ${systemVersion()}`, process.arch, runtimeVariant()].filter(Boolean).join(' · '),
+  send: sentryDsn ? createSentrySender({
+    dsn: sentryDsn, version: app.getVersion(), platform: process.platform, osVersion: systemVersion(), arch: process.arch,
+    variant: runtimeVariant, fetch: (url, init) => net.fetch(url, init)
+  }) : null,
+  onSharing: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('errors:sharing', state) }
+})
+sendFailuresTo((label, error) => errors.record(errorReport('main', 'warning', error, label)))
+watchProcess((report) => errors.record(report), () => { void showMainError() })
 const appIcon = new AppIcon({
   platform: process.platform,
   packaged: app.isPackaged,
@@ -74,7 +95,52 @@ let nativeCloseConfirmOpen = false
 const recordings = new RecordingStore(cacheRoot(process.platform, process.env, app.getPath('home')))
 
 async function clearRecordings(): Promise<void> {
-  if (hasInstanceLock) await recordings.clear().catch((error: unknown) => console.error('[recording] 임시 녹음을 지우지 못했습니다.', error))
+  if (hasInstanceLock) await recordings.clear().catch((error: unknown) => reportFailure('[recording] 임시 녹음을 지우지 못했습니다.', error))
+}
+
+function runtimeVariant(): string | null {
+  const state = runtime?.getState()
+  return state && 'variant' in state ? state.variant ?? null : null
+}
+
+async function copyErrorInfo(): Promise<void> {
+  clipboard.writeText(await errors.copyText())
+}
+
+async function showMainError(): Promise<void> {
+  if (mainErrorShown || quitStarted) return
+  mainErrorShown = true
+  if (!app.isReady()) {
+    dialog.showErrorBox('thebooth를 시작하지 못했습니다.', '앱을 다시 켜 주세요.')
+    await errors.flush()
+    app.exit(1)
+    return
+  }
+  const { response } = await dialog.showMessageBox({
+    type: 'error', message: '예상하지 못한 문제가 생겼습니다.', detail: '앱이 이상하게 움직이면 저장한 뒤 다시 켜 주세요.', buttons: ['확인', '오류 정보 복사'], defaultId: 0, cancelId: 0
+  })
+  if (response === 1) await copyErrorInfo()
+}
+
+async function offerReload(win: BrowserWindow): Promise<void> {
+  for (;;) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'error', message: '화면이 멈췄습니다. 다시 열까요?', detail: '저장하지 않은 변경은 사라질 수 있습니다.', buttons: ['다시 열기', '오류 정보 복사', '종료'], defaultId: 0, cancelId: 0
+    })
+    if (win.isDestroyed()) return
+    if (response === 0) { win.webContents.reload(); return }
+    if (response === 2) { app.quit(); return }
+    await copyErrorInfo()
+  }
+}
+
+function rendererReset(): void {
+  openRequests.reset()
+  closeGuard.reset()
+  updater?.cancelInstall()
+  phoneSender.stop()
+  phoneAppShare.stop()
+  void clearRecordings()
 }
 
 function sendProjectCommand(command: ProjectCommand): void {
@@ -339,6 +405,33 @@ function registerIpc(): void {
     if (!url) throw new Error('https 주소만 열 수 있습니다.')
     await shell.openExternal(url)
   })
+  ipcMain.handle('errors:report', (event, value: unknown): void => {
+    assertRenderer(event)
+    const report = cleanReport(value)
+    if (!report || report.source !== 'renderer') throw new Error('오류 보고 형식이 올바르지 않습니다.')
+    errors.record(report)
+  })
+  ipcMain.handle('errors:copy', async (event): Promise<void> => {
+    assertRenderer(event)
+    await copyErrorInfo()
+  })
+  ipcMain.handle('errors:get-sharing', async (event): Promise<ErrorSharing> => {
+    assertRenderer(event)
+    return errors.sharing()
+  })
+  ipcMain.handle('errors:set-sharing', async (event, on: unknown): Promise<ErrorSharing> => {
+    assertRenderer(event)
+    if (typeof on !== 'boolean') throw new Error('오류 정보 보내기 설정이 올바르지 않습니다.')
+    return errors.setConsent(on)
+  })
+  ipcMain.handle('window:screen-lost', (event): void => {
+    assertRenderer(event)
+    rendererReset()
+  })
+  ipcMain.handle('window:reload', (event): void => {
+    assertRenderer(event)
+    mainWindow?.webContents.reload()
+  })
   ipcMain.handle('folder:open', async (event): Promise<string | null> => {
     assertRenderer(event)
     const result = await dialog.showOpenDialog(mainWindow!, { title: '저장 폴더 선택', properties: ['openDirectory', 'createDirectory'] })
@@ -476,7 +569,12 @@ function registerIpc(): void {
   })
 }
 
+let engineFailureRecorded = false
+
 function sidecarStateChanged(state: SidecarState): void {
+  const failure = engineStateReport(state)
+  if (failure && !engineFailureRecorded) errors.record(failure)
+  engineFailureRecorded = failure !== null
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('sidecar:state', state)
 }
 
@@ -515,7 +613,8 @@ function startRuntime(force = false): Promise<void> {
     if (quitStarted || manager.getState().status !== 'ready') return
     const engine = new SidecarManager({
       launch: packagedSidecarLaunch(manager.paths, manager.env), rendererUrl: url,
-      startupTimeoutMs: 120_000, onState: (state) => { if (sidecar === engine) sidecarStateChanged(state) }
+      startupTimeoutMs: 120_000, onState: (state) => { if (sidecar === engine) sidecarStateChanged(state) },
+      onError: (report) => errors.record(report)
     })
     sidecar = engine
     await engine.restart()
@@ -558,21 +657,18 @@ async function createWindow(): Promise<void> {
   windowLayout = new WindowLayoutController(win, (bounds) => screen.getDisplayMatching(bounds).workArea, closeSplash)
   const revealWindow = () => { if (!win.isDestroyed()) windowLayout?.reveal() }
   win.webContents.on('did-fail-load', revealWindow)
-  win.webContents.on('render-process-gone', revealWindow)
+  win.webContents.on('render-process-gone', (_event, details) => {
+    revealWindow()
+    if (details.reason === 'clean-exit' || quitStarted || win.isDestroyed()) return
+    errors.record({ source: 'renderer', level: 'error', kind: 'RendererGone', code: details.reason, note: null, frames: [] })
+    void offerReload(win)
+  })
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault())
   // 외부 제약: Electron은 창 제목을 문서 <title>로 바꾼다.
   mainWindow.on('page-title-updated', (event) => event.preventDefault())
   mainWindow.on('close', (event) => {
     if (!quitStarted && guardClose('close')) event.preventDefault()
   })
-  const rendererReset = () => {
-    openRequests.reset()
-    closeGuard.reset()
-    updater?.cancelInstall()
-    phoneSender.stop()
-    phoneAppShare.stop()
-    void clearRecordings()
-  }
   mainWindow.webContents.on('did-start-loading', rendererReset)
   mainWindow.webContents.on('render-process-gone', rendererReset)
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -580,10 +676,11 @@ async function createWindow(): Promise<void> {
     const engine = new SidecarManager({
       launch: { command: 'uv', args: ['run', 'thebooth', 'serve', '--port', '0'], cwd: resolve(app.getAppPath(), '..'), env: platformdirsEnv(process.platform, dataRoot(process.platform, process.env, app.getPath('home'))) },
       rendererUrl,
-      onState: (state) => { if (sidecar === engine) sidecarStateChanged(state) }
+      onState: (state) => { if (sidecar === engine) sidecarStateChanged(state) },
+      onError: (report) => errors.record(report)
     })
     sidecar = engine
-    void engine.restart().catch((error: unknown) => console.error('[sidecar] 시작 실패', error))
+    void engine.restart().catch((error: unknown) => reportFailure('[sidecar] 시작 실패', error))
     await mainWindow.loadURL(rendererUrl)
   } else {
     rendererUrl = PACKAGED_RENDERER_URL
@@ -594,10 +691,11 @@ async function createWindow(): Promise<void> {
       resources: process.resourcesPath,
       env: process.env,
       onState: (state) => {
+        if (state.status === 'failed') errors.record({ source: 'setup', level: 'error', kind: 'RuntimeSetupFailed', code: null, note: state.message, frames: [] })
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('runtime:state', state)
       }
     })
-    void startRuntime().catch((error: unknown) => console.error('[runtime] 시작 실패', error))
+    void startRuntime().catch((error: unknown) => reportFailure('[runtime] 시작 실패', error))
     await mainWindow.loadURL(rendererUrl)
   }
 }
@@ -668,7 +766,7 @@ if (hasInstanceLock) void app.whenReady().then(async () => {
   await createWindow()
   void updates?.check(false)
 }).catch((error: unknown) => {
-  console.error('[app] 창을 열지 못했습니다.', error)
+  reportFailure('[app] 창을 열지 못했습니다.', error)
   app.quit()
 })
 
@@ -684,9 +782,9 @@ app.on('before-quit', (event) => {
   updater?.stop()
   void Promise.allSettled([runtime?.cancel(), sidecar?.stop(), stoppingSidecar]).then((results) => {
     for (const result of results) {
-      if (result.status === 'rejected') console.error('[app] 프로세스 종료 실패', result.reason)
+      if (result.status === 'rejected') reportFailure('[app] 프로세스 종료 실패', result.reason)
     }
-  }).then(clearRecordings).finally(() => {
+  }).then(clearRecordings).then(() => errors.flush()).finally(() => {
     cleanupFinished = true
     updater?.launchPending()
     app.quit()

@@ -105,7 +105,29 @@ const layout = () => {
   return { monitor: monitor ? bounds(monitor) : null, header: bounds(header), controls: bounds(controls), mixer: bounds(mixer), mixerOverflow: mixer.scrollWidth > mixer.clientWidth, timeline: bounds(timeline), minimap: bounds(minimap), detail: bounds(detail) }
 }
 
-Object.assign(window, { editorReady: async () => {
+Object.assign(window, { editorPanelCrash: async () => {
+  await waitFor(() => window.innerHeight === 760)
+  await waitFor(() => Boolean(document.querySelector('[aria-label="인스펙터"], [role="tab"]')) && Boolean(document.querySelector('button[aria-label^="1번째 블록 가나"]')))
+  const alerts = () => [...document.querySelectorAll('[role="alert"]')].map((item) => item.firstElementChild?.textContent ?? '')
+  const healthy = song
+  const label = () => blockButton().getAttribute('aria-label')
+  const original = label()
+  blockButton().focus()
+  blockButton().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  await waitFor(() => label() !== original && canSave())
+  song = { ...healthy, background: Object.defineProperty({}, 'original_name', { get: () => { throw new Error('시험') } }) } as unknown as Song
+  renderEditor()
+  await waitFor(() => alerts().length > 0)
+  const crashed = { alerts: alerts(), timeline: Boolean(document.querySelector('[aria-label="타임라인"]')), dirty: canSave() }
+  button('실행 취소').click()
+  await waitFor(() => label() === original)
+  song = healthy
+  renderEditor()
+  const retry = [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent === '다시 시도')
+  retry!.click()
+  await waitFor(() => alerts().length === 0)
+  return { crashed, recovered: document.querySelector('[aria-label="미리보기 배경"]') !== null }
+}, editorReady: async () => {
   await waitFor(() => Boolean(document.querySelector('button[aria-label^="1번째 블록 가나 0:"]')))
 }, editorProbe: async (height: number) => {
   await waitFor(() => window.innerHeight === height)

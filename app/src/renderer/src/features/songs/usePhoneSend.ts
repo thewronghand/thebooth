@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { PhoneSendState } from '@shared/phoneSend'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { bridge } from '@/lib/bridge'
+import { reportFailure } from '@shared/reportFailure'
 
 const PREPARING: PhoneSendState = { status: 'preparing' }
 
@@ -14,7 +15,7 @@ export function usePhoneSend(path: string | null): { state: PhoneSendState; rest
     const unsubscribe = bridge().onPhoneSend(show)
     signal.addEventListener('abort', () => {
       unsubscribe()
-      void bridge().stopPhoneSend().catch((error: unknown) => console.error('[phone] 보내기 닫기 실패', error))
+      void bridge().stopPhoneSend().catch((error: unknown) => reportFailure('[phone] 보내기 닫기 실패', error))
     })
     void bridge().startPhoneSend(path).catch(() => show({ status: 'failed', problem: 'file' }))
   }, [path, attempt])

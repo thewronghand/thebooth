@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { appendFile, mkdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { classifyWriteError, failureMessage, type FolderCheck, type FolderFailure } from '@shared/writeAccess'
+import { appendLog } from './logFile'
 
 export interface ProbeFs {
   stat: typeof stat
@@ -69,15 +70,10 @@ async function removeProbeFile(fs: ProbeFs, file: string, onFailure?: (error: un
   }
 }
 
-const MAX_LOG_BYTES = 1024 * 1024
-
 export async function logWriteFailure(logPath: string, action: string, path: string, error: unknown): Promise<void> {
   try {
-    await mkdir(dirname(logPath), { recursive: true })
-    const size = await stat(logPath).then((stats) => stats.size, () => 0)
-    if (size > MAX_LOG_BYTES) await rename(logPath, `${logPath}.1`).catch(() => undefined)
     const detail = error instanceof Error ? `${'code' in error && typeof error.code === 'string' ? `${error.code} ` : ''}${error.name}: ${error.message}` : String(error)
-    await appendFile(logPath, `${new Date().toISOString()} [main] ${action} ${path} :: ${detail.replace(/\s*\n\s*/g, ' ')}\n`, 'utf8')
+    await appendLog(logPath, `${new Date().toISOString()} [main] ${action} ${path} :: ${detail.replace(/\s*\n\s*/g, ' ')}\n`)
   } catch (logError) {
     console.error('[write] 기록 실패', logError)
   }
