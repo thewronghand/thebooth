@@ -17,7 +17,7 @@ it('꺼진 버튼·칸의 이유와 인포 설명을 호버 툴팁에 넘긴다'
   expect(shown(<ReasonButton disabled reason="이유">버튼</ReasonButton>)).toBe('이유')
   expect(shown(<LockTip reason="이유"><input disabled /></LockTip>)).toBe('이유')
   expect(shown(<InfoTip label="이름" description="설명" />)).toBe('설명')
-  expect(shown(<InfoTip label="이름" description="설명" content={<b>목록</b>} />)).toBe('목록')
+  expect(shown(<InfoTip label="이름" description={<b>목록</b>} />)).toBe('목록')
 })
 
 it('꺼지지 않았거나 이유가 없으면 툴팁이 비어 있다', () => {

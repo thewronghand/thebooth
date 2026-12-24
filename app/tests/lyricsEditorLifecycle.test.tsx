@@ -303,7 +303,7 @@ describe('가사 저장과 dirty 상태', () => {
     const row = findElement(harness.tree, (element) => element.type === 'div' && Boolean(findElement(element.props.children as ReactNode, (item) => item.props.id === 'lyrics-language')) && Boolean(findElement(element.props.children as ReactNode, (item) => item.type === Checkbox.Line)) && !findElement(element.props.children as ReactNode, (item) => item.type === Textarea))
     expect(row).toBeDefined()
     const tip = findElement(row!.props.children as ReactNode, (item) => item.type === InfoTip)!
-    expect(tip.props.content).toBe(RUBY_HINT)
+    expect(tip.props.description).toBe(RUBY_HINT)
     const list = RUBY_HINT as Element
     expect(list.type).toBe('ul'); expect(list.props.className).toContain('list-disc')
     const shown: unknown[] = []
@@ -311,7 +311,6 @@ describe('가사 저장과 dirty 상태', () => {
     expect(shown).toEqual([...RUBY_HINTS])
     expect(RUBY_HINTS).toEqual(['일본어 가사 입력 시 후리가나 표시 지원', '가사 정렬 후 루비 처리 확인 및 수정 가능'])
     expect(tip.props.label).toBe('루비 처리 설명')
-    expect(tip.props.description).toBe('일본어 가사 입력 시 후리가나 표시 지원. 가사 정렬 후 루비 처리 확인 및 수정 가능.')
     expect(findElement(harness.tree, (element) => typeof element.props.children === 'string' && element.props.children.includes('나무위키'))).toBeUndefined()
     expect(button(harness.tree, '다음')).toBeDefined()
     expect(button(harness.tree, '다음 · 루비 확인')).toBeUndefined()

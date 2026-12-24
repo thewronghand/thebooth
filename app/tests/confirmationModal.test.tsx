@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest'
 import { createServer, type ViteDevServer } from 'vite'
 import { Modal, type ModalProps } from '@thewrong/ui'
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import type { Api, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -48,7 +48,8 @@ beforeAll(async () => {
           import { useState, useRef, useEffect, useCallback } from '/tests/hookHarness.ts'
           const React = createRequire(${packagePath})('react')
           export { useState, useRef, useEffect, useCallback }
-          export const createContext = React.createContext
+          export const createContext = (value) => ({ Provider: 'context-provider', value })
+          export const useContext = (context) => context.value
           export const useLayoutEffect = useEffect
           export const useMemo = (fn, deps) => useCallback(fn, deps)()
           export const useSyncExternalStore = (subscribe, get) => get()
@@ -84,11 +85,15 @@ function setupWindow(): void {
   vi.stubGlobal('window', target)
   vi.stubGlobal('document', { body: { style: { overflow: '' } }, activeElement: null })
   vi.stubGlobal('HTMLElement', class {})
+  vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }))
 }
 
 async function mountModal(view: Element): Promise<void> {
   expect(view.props.isOpen).toBe(true)
-  renderedModal = new ModalHarness(() => modal(view.props as unknown as ModalProps))
+  renderedModal = new ModalHarness(() => {
+    const surface = modal(view.props as unknown as ModalProps) as ReactElement<object, (props: object) => ReactNode>
+    return surface.type(surface.props)
+  })
   await renderedModal.flush()
 }
 

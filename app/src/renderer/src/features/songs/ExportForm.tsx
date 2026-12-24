@@ -2,7 +2,6 @@ import { Badge, Button, Checkbox, DecimalInput, Input, Radio, Select, Slider, ty
 import { Icon } from '@thewrong/ui/icon'
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
-import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { InfoTip } from '@/components/InfoTip'
 import { LockTip } from '@/components/LockTip'
 import { ReasonButton } from '@/components/ReasonButton'
@@ -28,7 +27,7 @@ const NO_VARIANT: Variant = { key: 0, gender: null }
 const keepTypedMinus = (db: number): number | string => Object.is(db, -0) ? '-0' : db
 
 function FormatOption({ checked, disabled, onChange, children }: { checked: boolean; disabled: boolean; onChange: (checked: boolean) => void; children: ReactNode }) {
-  return <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-surface px-3 py-2.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary-subtle has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />{children}</label>
+  return <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-surface px-3 py-2.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary-subtle has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"><Checkbox.Line size={20} checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />{children}</label>
 }
 
 function VariantTag({ variant, onRemove }: { variant: Variant; onRemove: () => void }) {
@@ -132,7 +131,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
         {reason?.settings && <p className="text-xs text-slate-500"><Button type="button" appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
       </div>
       <fieldset disabled={!showsScreen(effectiveForm)} aria-label="영상 설정" className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-sm disabled:opacity-50">
-        <LockTip fill reason={lyricsLocked}><label className={`flex items-center gap-2 ${lyricsLocked ? 'text-slate-400' : ''}`}><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={withLyrics} disabled={lyricsLocked !== null} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label></LockTip>
+        <LockTip fill reason={lyricsLocked}><label className={`flex items-center gap-2 ${lyricsLocked ? 'text-slate-400' : ''}`}><Checkbox.Line size={20} checked={withLyrics} disabled={lyricsLocked !== null} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label></LockTip>
         <p>{form.resolution.replace('x', '×')} · {backgroundLabel}{(withLyrics || withVisualizer) && ` · ${boxLabel}`}{withLyrics && form.ruby && song.has_ruby && ' · 루비'}{withLyrics && form.countdown && ' · 카운트다운'}{form.title_card && ' · 곡 정보 카드'}{withVisualizer && ` · ${visualizerSummary}`}</p>
       </fieldset>
       <div className="space-y-3"><h3 className={heading}>키 목록</h3><div className="flex items-center gap-2">
@@ -141,14 +140,14 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
         <span className="whitespace-nowrap text-sm text-slate-600">최종 {signedSemitones(total)}반음</span>
         <Button type="button" size="small" variant="secondary" appearance="outlined" className="ml-auto" leadingIcon={<Icon name="plus" size={14} aria-hidden="true" />} onClick={add}>키 추가</Button>
       </div><ul className="flex flex-wrap gap-2">{form.variants.map((variant) => <li key={`${variant.gender}:${variant.key}`}><VariantTag variant={variant} onRemove={() => setForm((previous) => ({ ...previous, variants: removeVariant(previous.variants, variant) }))} /></li>)}</ul></div>
-      <div className="space-y-2 rounded-xl bg-slate-50 px-4 py-3"><div className="flex items-center gap-3"><label className="flex items-center gap-2 text-sm font-semibold"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.guide} onChange={(event) => setGuide(event.target.checked)} />멜로디 가이드</label>
+      <div className="space-y-2 rounded-xl bg-slate-50 px-4 py-3"><div className="flex items-center gap-3"><label className="flex items-center gap-2 text-sm font-semibold"><Checkbox.Line size={20} checked={form.guide} onChange={(event) => setGuide(event.target.checked)} />멜로디 가이드</label>
         <fieldset disabled={!form.guide} className="ml-auto flex items-center gap-2 disabled:opacity-50"><label htmlFor="guide-level" className="text-sm">음량</label><Slider id="guide-level" min={-30} max={6} step={0.5} snapPoints={[0]} value={form.guide_level_db} onValueChange={setGuideLevel} formatValue={(value) => `${value} dB`} className="w-28" /><DecimalInput variant="box" inputSize="small" containerProps={{ className: 'w-20' }} aria-label="가이드 음량 숫자" allowNegative decimalPlaces={1} min={-30} max={6} step={0.5} value={keepTypedMinus(form.guide_level_db)} onChange={(value) => setGuideLevel(Number(value))} /><span className="text-sm">dB</span>
           {api && (preview.state === 'idle' ? <IconAction label="가이드 음량 미리듣기" description={`첫 번째 키로 ${TASTE_SECONDS}초를 들려줘요.`} icon="play" disabled={!guideReady} reason={guideReady ? null : '가이드에 사용할 음표가 없습니다.'} onClick={() => preview.play(previewSettings())} /> : <>{preview.state === 'loading' && <Spinner />}<IconAction label="미리듣기 멈춤" icon="stop" onClick={preview.stop} /></>)}
         </fieldset></div>
         {preview.error && <p className="text-sm text-rose-700" role="alert">{preview.error}</p>}
       </div>
       <fieldset className="space-y-2"><legend className={`${heading} mb-2`}>MR 방식</legend><Radio.Group className="space-y-2">{(['stems', 'subtract'] as const).map((method) => <Radio.Item key={method} name="mr-method" value={method} checked={form.mr_method === method} onChange={() => setMethod(method)} className="w-full"><span className="flex flex-col gap-0.5 whitespace-normal py-0.5"><span className="text-sm font-medium">{MR_METHODS[method].label}</span><span className="text-xs text-slate-500">{MR_METHODS[method].hint}</span></span></Radio.Item>)}</Radio.Group>
-        <label className="flex items-center gap-2 pt-1 text-sm"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={form.save_vocals} onChange={(event) => setForm((previous) => ({ ...previous, save_vocals: event.target.checked }))} />분리한 보컬도 저장</label></fieldset>
+        <label className="flex items-center gap-2 pt-1 text-sm"><Checkbox.Line size={20} checked={form.save_vocals} onChange={(event) => setForm((previous) => ({ ...previous, save_vocals: event.target.checked }))} />분리한 보컬도 저장</label></fieldset>
       <div className="space-y-2">
         <div className="flex items-baseline gap-2"><label htmlFor="export-file-name" className={heading}>파일 이름</label>{fileSuffix && <span id="export-file-suffix" className="text-xs text-slate-500">{fileSuffix}</span>}</div>
         <label htmlFor="export-file-name" className="relative block"><Icon name="pencil" aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" /><Input id="export-file-name" variant="box" inputSize="small" className="pl-9" aria-describedby={fileSuffix ? 'export-file-suffix' : undefined} value={form.file_name ?? ''} placeholder={song.title} onChange={(event) => { const next = event.target.value; setForm((previous) => ({ ...previous, file_name: next })) }} /></label>

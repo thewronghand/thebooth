@@ -1,9 +1,15 @@
+import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { RuntimePanel } from '@/features/prepare/RuntimePanel'
 import { cancelAndRetryRuntime } from '@/features/prepare/runtimeDisplay'
 import type { RuntimeState } from '@shared/ipc'
-import { screenText, tipOf } from './fixtures'
+import { screenText } from './fixtures'
+
+vi.mock('@thewrong/ui', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@thewrong/ui')>(),
+  Tooltip: ({ content, children }: { content: ReactNode; children: ReactNode }) => <><p data-tooltip="" hidden>{content}</p>{children}</>
+}))
 
 describe('실행 환경 정지 안내', () => {
   const installing: RuntimeState = { status: 'syncing', stage: 'installing', startedAt: 1, variant: 'default', reason: 'initial', logs: [] }
@@ -26,7 +32,8 @@ describe('실행 환경 정지 안내', () => {
   it('구성 안내는 제목 옆 인포 툴팁에만 두고, 화면에는 진행 상태와 짧은 환경 이름을 남긴다', () => {
     const icon = /<span\b[^>]*role="img"[^>]*>/
     const html = renderToStaticMarkup(<RuntimePanel state={installing} />)
-    expect(tipOf(html, icon)).toBe('처음 구성할 때는 수백 MB 이상을 받습니다. Windows NVIDIA 환경은 수 GB가 필요할 수 있습니다.')
+    expect(html).toMatch(icon)
+    expect(html.match(/<p data-tooltip="" hidden="">(.*?)<\/p>/)?.[1].replace(/<[^>]+>/g, '')).toBe('처음 구성할 때는 수백 MB 이상을 받습니다. Windows NVIDIA 환경은 수 GB가 필요할 수 있습니다.')
     expect(screenText(html)).not.toContain('수백 MB')
     expect(html).toContain('>Python과 패키지를 설치하고 있습니다.</p>')
     expect(html).toContain('>Apple Silicon (MPS)</p>')

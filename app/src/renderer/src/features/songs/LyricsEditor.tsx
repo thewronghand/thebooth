@@ -6,7 +6,6 @@ import { ReasonButton } from '@/components/ReasonButton'
 import { useConfirm } from '@/components/useConfirm'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { CHECKBOX_CLASS_NAME } from '@/components/checkboxStyles'
 import { errorMessage, type Api, type LyricsEditorState, type LyricsFormat, type ParsedLyrics, type Song } from '@/lib/api'
 import { bridge } from '@/lib/bridge'
 import { timeout } from '@/lib/scheduler'
@@ -168,8 +167,8 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
       <div className="flex flex-wrap items-end gap-4"><Select id="lyrics-language" variant="box" label="언어" labelMode="floating" containerProps={{ className: 'w-full max-w-xs' }} value={language} options={LYRICS_LANGUAGES} onChange={(value) => { if (value !== language) update({ parsed: null, language: value, ...(value !== 'ja' ? { ruby: false, format: 'auto' as const } : {}) }) }} />
       {language === 'ja' && <Select id="lyrics-format" variant="box" label="형식" labelMode="floating" containerProps={{ className: 'w-full max-w-xs' }} value={format} options={[{ value: 'auto', label: '자동 판별' }, { value: 'three_line', label: '원문·발음·번역 세 줄' }, { value: 'lines', label: '한 줄이 한 블록' }]} onChange={(value) => { const next = value === 'three_line' || value === 'lines' ? value : 'auto'; if (next !== format) update({ parsed: null, format: next, ...(next === 'lines' ? { ruby: false } : {}) }) }} />}
       {language === 'ja' && preview?.format === 'three_line' && <div data-ruby-option className="flex h-control-medium items-center gap-1.5 text-sm">
-        <label className="flex items-center gap-2"><Checkbox.Line size={20} className={CHECKBOX_CLASS_NAME} checked={ruby} onChange={(event) => update({ parsed: null, ruby: event.target.checked })} />루비 처리</label>
-        <InfoTip label="루비 처리 설명" description={RUBY_HINTS.map((hint) => `${hint}.`).join(' ')} content={RUBY_HINT} />
+        <label className="flex items-center gap-2"><Checkbox.Line size={20} checked={ruby} onChange={(event) => update({ parsed: null, ruby: event.target.checked })} />루비 처리</label>
+        <InfoTip label="루비 처리 설명" description={RUBY_HINT} />
       </div>}</div>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="flex flex-col gap-2"><div className="flex h-control-mini items-center justify-between"><label htmlFor="lyrics-text" className="text-sm font-semibold">입력</label><IconAction label="파일에서 불러오기" icon="open" compact onClick={() => void fromFile()} /></div><Textarea id="lyrics-text" className="min-h-80" resize value={text} maxLength={200000} onChange={(event) => update({ parsed: null, text: event.target.value })} placeholder={language === 'ja' && format !== 'lines' ? '원문, 발음, 선택 번역을 차례로 입력하고 블록 사이는 빈 줄로 구분하세요.' : '가사를 그대로 붙여넣으세요. 한 줄이 화면의 한 블록이 됩니다.'} /></div>

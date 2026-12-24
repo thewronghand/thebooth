@@ -6,7 +6,7 @@ const library = vi.hoisted(() => ({ list: [{ id: 'a', title: '종이배', artist
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('@/phone/useBackButton', () => ({ useBackButton: () => {} }))
 vi.mock('@/phone/bundled', () => ({}))
-import { Button, Modal } from '@thewrong/ui'
+import { Button, ResponsiveOverlay } from '@thewrong/ui'
 import { PhoneModal } from '@/phone/PhoneModal'
 import { SongList } from '@/phone/SongList'
 
@@ -23,7 +23,7 @@ afterEach(() => list.unmount())
 
 it('아래에 붙는 시트는 시스템 내비게이션 높이만큼 어두운 띠를 두고, 가운데 창에는 두지 않는다', () => {
   const sheet = PhoneModal({ isOpen: true, onClose: () => {}, children: null }) as Element
-  expect(sheet.type).toBe(Modal); expect(sheet.props.className).toBe('phone-sheet border-b-[calc(2rem+env(safe-area-inset-bottom))] border-brand-950 pb-0 sm:border-b-0')
+  expect(sheet.type).toBe(ResponsiveOverlay); expect(sheet.props.open).toBe(true); expect(sheet.props.className).toBe('phone-sheet border-b-[calc(2rem+env(safe-area-inset-bottom))] border-brand-950 pb-0 sm:border-b-0')
 })
 
 it('TUI 테마가 시트 테두리를 바꿔도 시스템 내비게이션 높이를 비운다', () => {
@@ -31,7 +31,7 @@ it('TUI 테마가 시트 테두리를 바꿔도 시스템 내비게이션 높이
 })
 
 it('폰 화면의 창은 모두 이 시트를 쓴다', () => {
-  const direct = readdirSync(PHONE, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.tsx') && /\buseConfirm\((?!PhoneModal\))|<MicSettings\b(?![^>]*frame=\{PhoneModal\})|<Modal\b/.test(readFileSync(PHONE + name, 'utf8')))
+  const direct = readdirSync(PHONE, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.tsx') && /\buseConfirm\((?!PhoneModal\))|<MicSettings\b(?![^>]*frame=\{PhoneModal\})|<(?:Modal|ResponsiveOverlay|BottomSheet)\b/.test(readFileSync(PHONE + name, 'utf8')))
   expect(direct).toEqual(['PhoneModal.tsx'])
 })
 
