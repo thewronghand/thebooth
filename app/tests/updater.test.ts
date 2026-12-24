@@ -173,11 +173,65 @@ describe('업데이트 진행', () => {
     const file = join(root, 'updates', NAME)
     expect(await readFile(file)).toEqual(CONTENT)
     expect(installer.prepare).toHaveBeenCalledWith(file)
-    expect(states.map((state) => state.status)).toEqual(['available', 'downloading', 'downloading', 'preparing', 'ready', 'installing'])
+    expect(states.map((state) => state.status)).toEqual(['available', 'checking', 'downloading', 'downloading', 'preparing', 'ready', 'installing'])
     expect(quit).toHaveBeenCalledOnce()
     expect(installer.launch).not.toHaveBeenCalled()
     updater.launchPending()
     expect(installer.launch).toHaveBeenCalledWith(file, expect.any(Function))
+  })
+  const newer = () => {
+    const name = 'thebooth-0.5.0-mac-arm64.dmg'
+    return release({
+      tag: 'v0.5.0', body: notes('0.5.0').body,
+      asset: { name, browser_download_url: `https://github.com/thewronghand/thebooth/releases/download/v0.5.0/${name}` }
+    })
+  }
+  const offerOfNewer = { status: 'available', version: '0.5.0', current: '0.3.0', notes: ['0.5.0', '0.4.0'].map((version) => ({ version, changes: `- ${version} 내용` })) }
+  const publishNewer = () => request.mockImplementation(async (url) =>
+    url === RELEASE_API ? Response.json(newer()) : url === RELEASES_API ? Response.json([newer(), notes('0.4.0')]) : new Response(CONTENT))
+  it('안내한 뒤 더 새 버전이 나왔으면 받지 않고 새 버전을 안내하며, 다시 누르면 그 버전을 받는다', async () => {
+    const updater = create()
+    await updater.check(false)
+    publishNewer()
+    await updater.download()
+    expect(updater.getState()).toEqual(offerOfNewer)
+    expect(downloads()).toBe(0)
+    expect(quit).not.toHaveBeenCalled()
+    await updater.download()
+    expect(installer.prepare).toHaveBeenCalledExactlyOnceWith(join(root, 'updates', 'thebooth-0.5.0-mac-arm64.dmg'))
+    expect(quit).toHaveBeenCalledOnce()
+  })
+  it('새 버전을 안내하는 중에도 직접 확인하면 다시 확인한다', async () => {
+    const updater = create()
+    await updater.check(false)
+    publishNewer()
+    await updater.check(true)
+    expect(updater.getState()).toEqual(offerOfNewer)
+  })
+  it('받기 전 확인에 실패하면 안내한 버전을 받는다', async () => {
+    const updater = create()
+    await updater.check(false)
+    request.mockImplementation(async (url) => url === RELEASE_API ? new Response('', { status: 403 }) : new Response(CONTENT))
+    await updater.download()
+    expect(downloads()).toBe(1)
+    expect(quit).toHaveBeenCalledOnce()
+  })
+  it('받기 전 확인을 취소하면 받지 않는다', async () => {
+    const updater = create()
+    await updater.check(false)
+    let answer: (response: Response) => void = () => {}
+    request.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    const running = updater.download()
+    expect(updater.getState()).toEqual({ status: 'checking' })
+    updater.dismiss()
+    answer(Response.json(newer()))
+    await running
+    expect(updater.getState()).toEqual({ status: 'idle' })
+    expect(downloads()).toBe(0)
+  })
+  it('릴리스를 물을 때는 저장해 둔 응답을 그대로 쓰지 않는다', async () => {
+    await create().check(false)
+    for (const url of [RELEASE_API, RELEASES_API]) expect(request).toHaveBeenCalledWith(url, expect.objectContaining({ cache: 'no-cache' }))
   })
   it.each([
     ['내용이 다른', Buffer.alloc(CONTENT.length, 'x')], ['더 큰', Buffer.concat([CONTENT, CONTENT])], ['잘린', CONTENT.subarray(0, 3)]
