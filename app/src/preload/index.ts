@@ -59,6 +59,7 @@ const api: TheboothApi = {
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
   reportError: (report) => ipcRenderer.invoke('errors:report', report),
   copyErrorInfo: () => ipcRenderer.invoke('errors:copy'),
+  openFeedback: (withErrors) => ipcRenderer.invoke('feedback:open', withErrors),
   getErrorSharing: () => ipcRenderer.invoke('errors:get-sharing'),
   setErrorSharing: (on) => ipcRenderer.invoke('errors:set-sharing', on),
   onErrorSharing(callback) {

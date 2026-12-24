@@ -2,7 +2,7 @@ import { Button, Tooltip, UnstyledButton } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
 import { useCallback, useRef, useState } from 'react'
 import { ModalBoundary } from '@/features/errors/ModalBoundary'
-import { FileAudio, FolderOpen, QrCode, Smartphone } from '@/components/icons'
+import { FileAudio, FolderOpen, MessageSquare, QrCode, Smartphone } from '@/components/icons'
 import { showNotice } from '@/components/notice'
 import { WindowFit } from '@/components/WindowFit'
 import { IconAction } from '@/features/songs/IconAction'
@@ -32,6 +32,7 @@ interface Props {
   onNew: () => void
   onOpenDialog: () => void
   onOpenPath: (path: string) => void
+  onSettings: () => void
   onPrepare: () => void
   legacyDeferred: boolean
   onDeferLegacy: () => void
@@ -55,7 +56,7 @@ function openedAt(value: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrepare, legacyDeferred, onDeferLegacy, onOpenSong, onMigratingChange, onFolderSetupChange }: Props) {
+export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onSettings, onPrepare, legacyDeferred, onDeferLegacy, onOpenSong, onMigratingChange, onFolderSetupChange }: Props) {
   const [recent, setRecent] = useState<RecentProject[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
@@ -111,12 +112,13 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
       <div className="stage flex items-center gap-1.5 bg-brand-600 py-5 pr-3 pl-5 text-white">
         <Icon name="mic" size={22} aria-hidden="true" className="shrink-0" />
         <h1 className="min-w-0 flex-1 text-lg font-bold">thebooth</h1>
-        <IconAction label="환경 설정" icon="settings" compact inverse onClick={onPrepare} />
+        <IconAction label="환경 설정" icon="settings" compact inverse onClick={onSettings} />
       </div>
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} disabled={busy} onClick={onNew}><Icon name="plus" size={18} aria-hidden="true" />새로 만들기</Button>
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} disabled={busy} onClick={onOpenDialog}><FolderOpen size={18} aria-hidden="true" />열기…</Button>
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} onClick={() => void chooseToSend()}><QrCode size={18} aria-hidden="true" />폰으로 보내기…</Button>
       <Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} onClick={() => setSharingApp(true)}><Smartphone size={18} aria-hidden="true" />폰 앱 받기</Button>
+      <Tooltip content="브라우저에서 구글 폼을 엽니다. 폼을 열 때 앱과 OS 버전, CPU 종류, 실행 환경이 구글로 전달되어 미리 채워집니다."><Button size="large" variant="secondary" appearance="outlined" className={SIDE_ACTION} onClick={() => void bridge().openFeedback(false)}><MessageSquare size={18} aria-hidden="true" />의견 보내기…</Button></Tooltip>
     </aside>
     <section className="flex min-w-0 flex-1 flex-col" aria-label="최근 프로젝트">
       <header className="flex items-baseline justify-between pt-6 pr-14 pb-3 pl-6">

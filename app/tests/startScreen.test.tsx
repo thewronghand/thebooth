@@ -48,7 +48,7 @@ it('최근 목록을 보이고 없는 파일은 흐리게·열 수 없게 두며
   const removeRecentProject = vi.fn(async () => [recent[0]])
   const api = { recentProjects: async () => recent, legacySongs: async () => [{}, {}, {}], removeRecentProject } as unknown as Api
   const onOpenPath = vi.fn()
-  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath, onPrepare: () => {}, ...legacyProps }))
+  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath, onSettings: () => {}, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
   const [present, missing] = items(harness.tree)
   const title = (row: Element) => findElement(row, (item) => item.type === UnstyledButton)!
@@ -82,7 +82,7 @@ it('최근 목록을 보이고 없는 파일은 흐리게·열 수 없게 두며
 
 it('최근 목록이 비면 안내하고 이전 버전 곡이 없으면 개수 자리를 숨긴다', async () => {
   const api = { recentProjects: async () => [], legacySongs: async () => [] } as unknown as Api
-  const harness = new HookHarness(() => StartScreen({ api, busy: true, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, ...legacyProps }))
+  const harness = new HookHarness(() => StartScreen({ api, busy: true, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings: () => {}, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
   expect(findElement(harness.tree, (item) => item.type === 'p')?.props.children).toBe('아직 연 프로젝트가 없습니다.')
   expect(findElement(harness.tree, (item) => item.props.disabled !== undefined && text(item).includes('새로 만들기'))?.props.disabled).toBe(true)
@@ -91,7 +91,7 @@ it('최근 목록이 비면 안내하고 이전 버전 곡이 없으면 개수 �
 
 it('사이드바는 테마색 배너에 흰 마이크·thebooth를 두고, 새로 만들기·열기는 테마색 없는 같은 네모 버튼(흰 바탕·회색 글자·외곽선 없음)이며, 최근 목록 행은 테두리·둥근 모서리 없이 꽉 찬다', async () => {
   const api = { recentProjects: async () => recent, legacySongs: async () => [] } as unknown as Api
-  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, ...legacyProps }))
+  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings: () => {}, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
   const [banner, create, open] = findElement(harness.tree, (item) => item.type === 'aside')!.props.children as Element[]
   expect(banner.props.className).toContain('bg-brand-600')
@@ -120,11 +120,11 @@ it('사이드바는 테마색 배너에 흰 마이크·thebooth를 두고, 새�
 
 it('사이드바 톱니바퀴는 환경 설정을 연다', async () => {
   const api = { recentProjects: async () => [], legacySongs: async () => [] } as unknown as Api
-  const onPrepare = vi.fn()
-  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare, ...legacyProps }))
+  const onSettings = vi.fn()
+  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
   ;(findElement(harness.tree, (item) => item.props.label === '환경 설정')!.props.onClick as () => void)()
-  expect(onPrepare).toHaveBeenCalledOnce()
+  expect(onSettings).toHaveBeenCalledOnce()
 })
 
 const empty: Song = { id: 'empty', title: '제목 없음', added_at: null, unreadable: false, status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: null, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
@@ -261,7 +261,7 @@ it('빈 상태에서 음원을 넣는 중에는 메뉴로 떠나는 것도 막�
 it('최근 목록을 불러오지 못하면 오류를 보이고, 다시 불러오기는 마운트와 같은 load로 다시 조회한다', async () => {
   const recentProjects = vi.fn().mockRejectedValueOnce(new Error('연결 실패')).mockResolvedValue(recent)
   const api = { recentProjects, legacySongs: async () => [] } as unknown as Api
-  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, ...legacyProps }))
+  const harness = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings: () => {}, onPrepare: () => {}, ...legacyProps }))
   harnesses.push(harness); await harness.flush(); await harness.flush()
   expect(findElement(harness.tree, (item) => item.props.role === 'alert')).toBeDefined()
   ;(findElement(harness.tree, (item) => item.props.children === '다시 불러오기')!.props.onClick as () => void)()
@@ -297,7 +297,7 @@ it('저장해 둔 연습 파일을 골라 폰으로 보내기 창을 열고, 고
   const openFile = vi.fn<() => Promise<string | null>>(async () => null)
   vi.stubGlobal('window', { thebooth: { getFolderSettings: async () => null, openFile } })
   const api = { recentProjects: async () => [] } as unknown as Api
-  const harness = new HookHarness(() => StartScreen({ ...legacyProps, api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {} }))
+  const harness = new HookHarness(() => StartScreen({ ...legacyProps, api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings: () => {}, onPrepare: () => {} }))
   harnesses.push(harness); await harness.flush(); await new Promise((resolve) => setTimeout(resolve)); await harness.flush()
   const send = async () => {
     const button = findElement(harness.tree, (item) => item.type === Button && text(item) === '폰으로 보내기…')!
@@ -313,7 +313,7 @@ it('저장해 둔 연습 파일을 골라 폰으로 보내기 창을 열고, 고
 it('폰 앱 받기를 누르면 폰 앱 받기 창을 열고, 닫으면 닫는다', async () => {
   vi.stubGlobal('window', { thebooth: { getFolderSettings: async () => null } })
   const api = { recentProjects: async () => [] } as unknown as Api
-  const harness = new HookHarness(() => StartScreen({ ...legacyProps, api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {} }))
+  const harness = new HookHarness(() => StartScreen({ ...legacyProps, api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings: () => {}, onPrepare: () => {} }))
   harnesses.push(harness); await harness.flush(); await new Promise((resolve) => setTimeout(resolve)); await harness.flush()
   const modal = () => findElement(harness.tree, (item) => item.type === PhoneAppModal)!
   expect(modal().props.isOpen).toBe(false)
@@ -321,4 +321,16 @@ it('폰 앱 받기를 누르면 폰 앱 받기 창을 열고, 닫으면 닫는�
   expect(modal().props.isOpen).toBe(true)
   ;(modal().props.onClose as () => void)(); await harness.flush()
   expect(modal().props.isOpen).toBe(false)
+})
+
+it('의견 보내기는 오류 정보 없이 폼을 연다', async () => {
+  const openFeedback = vi.fn(async () => {})
+  vi.stubGlobal('window', { thebooth: { getFolderSettings: async () => null, openFeedback } })
+  const api = { recentProjects: async () => [] } as unknown as Api
+  const harness = new HookHarness(() => StartScreen({ ...legacyProps, api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings: () => {}, onPrepare: () => {} }))
+  for (let i = 0; i < 6; i += 1) await harness.flush()
+  const button = findElement(harness.tree, (item) => Array.isArray(item.props.children) && item.props.children.includes('의견 보내기…'))!
+  ;(button.props.onClick as () => void)()
+  expect(openFeedback).toHaveBeenCalledWith(false)
+  harness.unmount()
 })

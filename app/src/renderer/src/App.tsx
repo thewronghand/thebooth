@@ -3,7 +3,7 @@ import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent as 
 import { ModalBoundary } from '@/features/errors/ModalBoundary'
 import { recordingDesk } from '@/features/practice/recording/recordingDesk'
 import { CopyErrorInfo } from '@/features/errors/CopyErrorInfo'
-import { SettingsModal } from '@/features/prepare/SettingsModal'
+import { SettingsModal, type SettingsTab } from '@/features/prepare/SettingsModal'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { createLeaveGuards, type LeaveDecision, type LeaveGuard, type LeaveReason, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import { projectFileName, type ProjectHandle, type ProjectStatus, type RegisterProject } from '@/features/editor/projectSave'
@@ -133,6 +133,7 @@ function logRejection(label: string): (reason: unknown) => void {
 
 export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general')
   const [songId, setSongIdState] = useState<string | null>(null)
   const songIdRef = useRef<string | null>(null)
   const [firstMakes] = useState(() => new Set<string>())
@@ -412,13 +413,15 @@ export default function App() {
       else void create(path)
     } catch { setMessage('파일 경로를 확인할 수 없습니다.') }
   }
-  const showPrepare = () => {
+  const showSettings = (tab: SettingsTab) => {
     if (migratingRef.current) { showNotice(MIGRATING); return }
     const gate = gateNow()
     if (gate === 'setup') { showNotice(FOLDER_SETUP_FIRST); return }
     if (gate === 'loading') return
-    setMessage(null); opener.clearError(); setSettingsOpen(true)
+    setMessage(null); opener.clearError(); setSettingsTab(tab); setSettingsOpen(true)
   }
+  const showGeneral = () => showSettings('general')
+  const showEnvironment = () => showSettings('environment')
   const error = message ?? opener.error
   const editorVisible = view.showSongs && !settingsOpen
   const screen = appScreen(runtime, sidecar, songId !== null)
@@ -428,7 +431,7 @@ export default function App() {
   useApplyEffect(() => {
     void syncWindowLayout(layout).catch(logRejection('창 배치 맞추기'))
   }, [layout])
-  const settingsModal = <ModalBoundary open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)}><SettingsModal key={sessionKey} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} /></ModalBoundary>
+  const settingsModal = <ModalBoundary open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)}><SettingsModal key={sessionKey} tab={settingsTab} onTabChange={setSettingsTab} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} /></ModalBoundary>
   const errorAlert = error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>
   if (screen === 'prepare') return <div className="ui-scrollbar h-screen overflow-y-auto bg-surface text-slate-900">
     {opener.dialogs}
@@ -437,7 +440,7 @@ export default function App() {
       <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-slate-200 bg-surface px-8 py-5">
         <AppIcon className="size-10 shrink-0" />
         <h1 className="min-w-0 flex-1 text-xl font-bold">thebooth</h1>
-        {view.showSongs && <IconAction label="환경 설정" icon="settings" onClick={showPrepare} />}
+        {view.showSongs && <IconAction label="환경 설정" icon="settings" onClick={showGeneral} />}
       </header>
       <main className="px-8 py-6">
         {view.showRuntime && <><h2 className="text-lg font-bold">실행 환경 준비</h2><RuntimePanel state={runtime} /></>}
@@ -452,7 +455,7 @@ export default function App() {
     {saveChoice.dialog}
     {settingsModal}
     {error && <p className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-lg rounded-xl bg-amber-50 p-4 text-sm text-amber-900 shadow-lg" role="alert">{error}</p>}
-    <StartScreen api={api} busy={busy} onNew={() => void create()} onOpenDialog={() => void openDialog()} onOpenPath={(path) => void openProject(path)} onPrepare={showPrepare} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!busy) openEditor(id) }} onMigratingChange={changeMigrating} onFolderSetupChange={changeFolderGate} />
+    <StartScreen api={api} busy={busy} onNew={() => void create()} onOpenDialog={() => void openDialog()} onOpenPath={(path) => void openProject(path)} onSettings={showGeneral} onPrepare={showEnvironment} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!busy) openEditor(id) }} onMigratingChange={changeMigrating} onFolderSetupChange={changeFolderGate} />
   </main>
   return <div className="min-h-screen bg-surface text-slate-900">
     {opener.dialogs}
@@ -462,15 +465,15 @@ export default function App() {
         <AppIcon className="size-10 shrink-0" />
         <div className="min-w-0"><h1 className="text-xl font-bold">thebooth</h1><p className="break-all text-sm text-slate-500">난이제TJ가내가원하는노래를넣어주길기다리지않겠어왜냐면내길은내힘으로찾아가는거니까</p></div>
       </div>
-      {view.showSongs && !folderGate && <nav className="shrink-0" aria-label="화면 선택"><IconAction label="환경 설정" icon="settings" onClick={showPrepare} /></nav>}
+      {view.showSongs && !folderGate && <nav className="shrink-0" aria-label="화면 선택"><IconAction label="환경 설정" icon="settings" onClick={showGeneral} /></nav>}
     </div></header>
     <main className="mx-auto min-h-[calc(100vh-8rem)] max-w-5xl px-8 py-10" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
       {view.showRuntime && <><h2 className="text-2xl font-bold">실행 환경 준비</h2><RuntimePanel state={runtime} /></>}
       {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
       {settingsModal}
       {errorAlert}
-      {api && songId && <div hidden={!editorVisible}><EditorContainer key={`${songId}:${editorNonce}`} api={api} id={songId} visible={editorVisible} firstMakes={firstMakes} registerLeaveGuard={registerLeaveGuard} registerProject={registerProject} onSaveProject={() => void saveProject(false)} onProjectStatus={changeProjectWindow} onBack={() => void leaveThen(goStart)} onPrepare={showPrepare} /></div>}
-      {view.showSongs && !api && <div className="mt-8"><Button size="small" variant="secondary" appearance="outlined" onClick={showPrepare}>환경 설정</Button></div>}
+      {api && songId && <div hidden={!editorVisible}><EditorContainer key={`${songId}:${editorNonce}`} api={api} id={songId} visible={editorVisible} firstMakes={firstMakes} registerLeaveGuard={registerLeaveGuard} registerProject={registerProject} onSaveProject={() => void saveProject(false)} onProjectStatus={changeProjectWindow} onBack={() => void leaveThen(goStart)} onPrepare={showEnvironment} /></div>}
+      {view.showSongs && !api && <div className="mt-8"><Button size="small" variant="secondary" appearance="outlined" onClick={showEnvironment}>환경 설정</Button></div>}
     </main>
   </div>
 }
