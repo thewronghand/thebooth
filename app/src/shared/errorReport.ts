@@ -1,4 +1,4 @@
-export type ErrorSource = 'main' | 'renderer' | 'engine' | 'setup'
+export type ErrorSource = 'main' | 'renderer' | 'engine' | 'setup' | 'phone'
 export type ErrorLevel = 'error' | 'warning'
 
 export interface ErrorFrame {
@@ -27,7 +27,7 @@ export const NO_ERROR_SHARING: ErrorSharing = { available: false, consent: null,
 const HIDDEN_FILE = '(외부)'
 const MAX_FRAMES = 30
 const MAX_NOTE = 100
-const SOURCES: readonly unknown[] = ['main', 'renderer', 'engine', 'setup'] satisfies ErrorSource[]
+const SOURCES: readonly unknown[] = ['main', 'renderer', 'engine', 'setup', 'phone'] satisfies ErrorSource[]
 const CODE_FILE = /^[\w.-]{1,80}\.(?:js|mjs|cjs|ts|tsx|py)$/
 const NODE_MODULE = /^node:[\w/]{1,60}$/
 const CALL = /^[\w$.<>[\]# ]{1,100}$/

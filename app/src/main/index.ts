@@ -17,7 +17,7 @@ import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPat
 import { engineStateReport } from './engineErrors'
 import { ErrorReporter } from './errorReporter'
 import { externalUrl } from './externalUrl'
-import { feedbackUrl } from './feedbackForm'
+import { feedbackUrl } from '@shared/feedbackForm'
 import { isOpenFileOptions } from './fileOptions'
 import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
 import { PhoneAppShare } from './phoneAppShare'

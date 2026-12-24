@@ -5,11 +5,16 @@ import '@thewrong/ui/styles.css'
 import '@/phone/phone.css'
 import '@/terminal.css'
 import { applyTheme, readTheme } from '@/features/theme/theme'
+import { captureErrors } from '@/lib/errorCapture'
 import { PhoneApp } from '@/phone/PhoneApp'
+import { PhoneCrashBoundary } from '@/phone/PhoneCrash'
+import { phoneErrors } from '@/phone/phoneErrors'
 import { listenBackButton } from '@/phone/useBackButton'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('화면을 표시할 수 없습니다.')
 applyTheme(readTheme())
 listenBackButton()
-createRoot(root).render(<StrictMode><ToastProvider><PhoneApp /></ToastProvider></StrictMode>)
+const reportCrash = captureErrors(window, 'phone', (report) => { phoneErrors.add(report) })
+createRoot(root, { onCaughtError: reportCrash, onUncaughtError: reportCrash })
+  .render(<StrictMode><PhoneCrashBoundary><ToastProvider><PhoneApp /></ToastProvider></PhoneCrashBoundary></StrictMode>)

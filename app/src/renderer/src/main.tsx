@@ -8,7 +8,8 @@ import App from '@/App'
 import { CrashBoundary } from '@/features/errors/CrashScreen'
 import { ErrorBoundary } from '@/features/errors/ErrorBoundary'
 import { ErrorSharingQuestion } from '@/features/errors/ErrorSharingQuestion'
-import { captureErrors, reportCrash } from '@/lib/errorCapture'
+import { bridge } from '@/lib/bridge'
+import { captureErrors } from '@/lib/errorCapture'
 import { SidecarProvider } from '@/lib/sidecarContext'
 import { RuntimeProvider } from '@/lib/runtimeContext'
 import { ModelsProvider } from '@/lib/modelsContext'
@@ -21,7 +22,9 @@ if (!root) throw new Error('화면을 표시할 수 없습니다.')
 const theme = readTheme()
 applyTheme(theme)
 syncAppIcon(theme)
-captureErrors(window)
+const reportCrash = captureErrors(window, 'renderer', (report) => {
+  void bridge().reportError(report).catch((reason: unknown) => console.error('[errors] 오류를 기록하지 못했습니다.', reason))
+})
 
 createRoot(root, {
   onCaughtError: reportCrash,

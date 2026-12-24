@@ -155,7 +155,7 @@ it('잡히지 않은 오류는 오류로, 처리한 실패는 경고로 알린�
   const silent = vi.spyOn(console, 'error').mockImplementation(() => {})
   const target = new EventTarget()
   try {
-    captureErrors(target)
+    captureErrors(target, 'renderer', (report) => { void (bridge.reportError as (report: unknown) => Promise<void>)(report) })
     target.dispatchEvent(new ErrorEvent('error', new TypeError('비밀') as never))
     target.dispatchEvent(new ErrorEvent('error', undefined))
     target.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', new RangeError('비밀') as never))

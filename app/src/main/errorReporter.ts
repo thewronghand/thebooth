@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { reportText, type ErrorReport, type ErrorSharing } from '@shared/errorReport'
+import type { ErrorReport, ErrorSharing } from '@shared/errorReport'
+import { fingerprint, RecentErrors } from '@shared/recentErrors'
 import { appendLog } from './logFile'
 import type { SendReport } from './sentry'
 
-const MAX_REPEATS = 5
 const MAX_SENT = 20
-const MAX_COPIED = 10
 
 interface ErrorReporterOptions {
   logPath: string
@@ -30,13 +29,8 @@ async function writeConsent(path: string, consent: ErrorSharing['consent']): Pro
   await rename(temporary, path)
 }
 
-function fingerprint({ source, kind, code, note, frames }: ErrorReport): string {
-  return JSON.stringify([source, kind, code, note, frames[0] ?? null])
-}
-
 export class ErrorReporter {
-  private readonly repeats = new Map<string, number>()
-  private readonly recent: { at: string; report: ErrorReport }[] = []
+  private readonly recent = new RecentErrors()
   private readonly shared = new Set<string>()
   private waiting: ErrorReport[] = []
   private sent = 0
@@ -48,15 +42,9 @@ export class ErrorReporter {
   }
 
   record(report: ErrorReport): void {
-    const key = fingerprint(report)
-    const count = (this.repeats.get(key) ?? 0) + 1
-    this.repeats.set(key, count)
-    if (report.level === 'error') this.enqueue(() => this.share(key, report))
-    if (count > MAX_REPEATS) return
-    const at = new Date().toISOString()
-    this.recent.push({ at, report })
-    if (this.recent.length > MAX_COPIED) this.recent.shift()
-    this.enqueue(() => appendLog(this.options.logPath, `${at} ${reportText(report)}\n`))
+    if (report.level === 'error') this.enqueue(() => this.share(fingerprint(report), report))
+    const entry = this.recent.add(report)
+    if (entry !== null) this.enqueue(() => appendLog(this.options.logPath, `${entry}\n`))
   }
 
   async sharing(): Promise<ErrorSharing> {
@@ -87,17 +75,12 @@ export class ErrorReporter {
 
   async newestFirst(): Promise<string[]> {
     await this.work
-    return this.entries().reverse()
+    return this.recent.newestFirst()
   }
 
   async copyText(): Promise<string> {
     await this.work
-    const entries = this.entries()
-    return [this.options.system(), ...(entries.length > 0 ? entries : ['기록된 오류 없음'])].join('\n\n')
-  }
-
-  private entries(): string[] {
-    return this.recent.map(({ at, report }) => `${at} ${reportText(report)}`)
+    return this.recent.copyText(this.options.system())
   }
 
   private current(): ErrorSharing {

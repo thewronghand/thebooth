@@ -50,9 +50,15 @@ interface RecordingsPlugin {
   discard(request: { id: string }): Promise<void>
 }
 
+interface FeedbackPlugin {
+  system(): Promise<{ version: string; os: string }>
+  open(request: { url: string }): Promise<void>
+}
+
 export const songs = registerPlugin<SongsPlugin>('Songs')
 export const stage = registerPlugin<StagePlugin>('Stage')
 export const recordings = registerPlugin<RecordingsPlugin>('Recordings')
+export const feedback = registerPlugin<FeedbackPlugin>('Feedback')
 
 export function stopWith(signal: AbortSignal, listening: Promise<PluginListenerHandle>): void {
   signal.addEventListener('abort', () => { void listening.then((handle) => handle.remove()) })
