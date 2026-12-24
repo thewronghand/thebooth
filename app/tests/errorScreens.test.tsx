@@ -108,11 +108,15 @@ it('화면을 그리다 오류가 나면 빈 화면 대신 다시 열기와 오�
 })
 
 describe('일부만 깨졌을 때', () => {
+  const shown = (node: ReactNode): ReactNode => {
+    if (typeof node !== 'object' || node === null || !('type' in node) || typeof node.type !== 'function') return node
+    return shown((node.type as (props: unknown) => ReactNode)(node.props))
+  }
   type Boundary = ReactElement<ConstructorParameters<typeof ErrorBoundary>[0]>
   const crash = (element: ReactElement): ErrorBoundary => {
     const boundary = new ErrorBoundary((element as Boundary).props)
     vi.spyOn(boundary, 'setState').mockImplementation((next) => { Object.assign(boundary.state, next) })
-    expect(boundary.render()).toBe('정상')
+    expect(shown(boundary.render())).toBe('정상')
     boundary.state = ErrorBoundary.getDerivedStateFromError()
     boundary.componentDidCatch()
     return boundary
@@ -126,7 +130,7 @@ describe('일부만 깨졌을 때', () => {
     const view = new HookHarness(() => PanelFailure(failure.props)); await view.flush()
     press(view.tree, '오류 정보 복사'); expect(bridge.copyErrorInfo).toHaveBeenCalledOnce()
     press(view.tree, '다시 시도')
-    expect(boundary.render()).toBe('정상')
+    expect(shown(boundary.render())).toBe('정상')
     expect(bridge.screenLost).not.toHaveBeenCalled()
   })
 
@@ -139,7 +143,7 @@ describe('일부만 깨졌을 때', () => {
     expect(modal.props.isOpen).toBe(true)
     press(modal.props.footer as ReactNode, '닫기')
     expect(onClose).toHaveBeenCalledOnce()
-    expect(boundary.render()).toBe('정상')
+    expect(shown(boundary.render())).toBe('정상')
     expect(bridge.screenLost).not.toHaveBeenCalled()
   })
 })

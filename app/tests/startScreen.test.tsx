@@ -35,6 +35,7 @@ const recent: RecentProject[] = [
 function text(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(text).join('')
+  if (typeof node === 'function') return text((node as () => ReactNode)())
   if (typeof node === 'object' && node !== null && 'props' in node) return text((node as Element).props.children as ReactNode)
   return ''
 }

@@ -17,6 +17,12 @@ export function PanelFailure({ message, onRetry, action, className = '' }: Failu
   </div>
 }
 
-export function PanelBoundary({ children, ...failure }: Omit<FailureProps, 'onRetry'> & { children: ReactNode }) {
-  return <ErrorBoundary fallback={(retry) => <PanelFailure {...failure} onRetry={retry} />}>{children}</ErrorBoundary>
+type PanelChildren = ReactNode | (() => ReactNode)
+
+function PanelContent({ children }: { children: PanelChildren }) {
+  return typeof children === 'function' ? children() : children
+}
+
+export function PanelBoundary({ children, onCrash, ...failure }: Omit<FailureProps, 'onRetry'> & { children: PanelChildren; onCrash?: () => void }) {
+  return <ErrorBoundary onCrash={onCrash} fallback={(retry) => <PanelFailure {...failure} onRetry={retry} />}><PanelContent>{children}</PanelContent></ErrorBoundary>
 }

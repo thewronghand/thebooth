@@ -160,7 +160,8 @@ export function findElement(node: ReactNode, predicate: (element: Element) => bo
   } else if (typeof node === 'object' && node !== null && 'type' in node && 'props' in node) {
     const element = node as Element
     if (predicate(element)) return element
-    const child = findElement(element.props.children as ReactNode, predicate)
+    const { children } = element.props
+    const child = findElement((typeof children === 'function' && children.length === 0 ? children() : children) as ReactNode, predicate)
     if (child) return child
     if (Array.isArray(element.props.items)) {
       for (const item of element.props.items as unknown[]) {
