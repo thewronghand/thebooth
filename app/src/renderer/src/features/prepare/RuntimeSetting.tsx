@@ -64,7 +64,7 @@ export function RuntimeSetting({ state, api, blockedReason }: Props) {
   return <section aria-label="실행 환경" className="space-y-2">
     {dialog}
     <div className="flex flex-wrap items-center gap-3">
-      <h3 className="text-base font-semibold">실행 환경</h3>
+      <h3 className="mr-auto text-base font-semibold">실행 환경</h3>
       <Select aria-label="실행 환경 선택" variant="box" selectSize="small" containerProps={{ className: 'w-60' }} value={development ? 'development' : selected} disabled={development || single || pending} options={options} onChange={(value) => { const choice = choices.find((item) => item === value); if (choice) setSelected(choice) }} />
       <Button size="small" disabled={development || unchanged || pending} onClick={() => void apply()}>적용</Button>
       {pending && <span role="status" className="flex items-center gap-2 text-sm text-slate-500"><Spinner />다시 구성하는 중…</span>}
