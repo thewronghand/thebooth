@@ -1,6 +1,8 @@
 import { Button } from '@thewrong/ui'
-import { Component, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { bridge } from '@/lib/bridge'
+import { syncWindowLayout } from '@/lib/projectFile'
+import { ErrorBoundary } from './ErrorBoundary'
 import { useCopyErrorInfo } from './useCopyErrorInfo'
 
 export function CrashScreen() {
@@ -17,10 +19,11 @@ export function CrashScreen() {
   </main>
 }
 
-export class CrashBoundary extends Component<{ children: ReactNode }, { crashed: boolean }> {
-  state = { crashed: false }
+function screenLost(): void {
+  void bridge().screenLost().catch(() => {})
+  void syncWindowLayout('setup').catch(() => {})
+}
 
-  static getDerivedStateFromError(): { crashed: boolean } { return { crashed: true } }
-
-  render(): ReactNode { return this.state.crashed ? <CrashScreen /> : this.props.children }
+export function CrashBoundary({ children }: { children: ReactNode }) {
+  return <ErrorBoundary fallback={() => <CrashScreen />} onCrash={screenLost}>{children}</ErrorBoundary>
 }

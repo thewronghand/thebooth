@@ -2,8 +2,11 @@ import { Modal } from '@thewrong/ui'
 import type { ReactElement, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CrashBoundary, CrashScreen } from '@/features/errors/CrashScreen'
+import { ErrorBoundary } from '@/features/errors/ErrorBoundary'
 import { ErrorSharingQuestion } from '@/features/errors/ErrorSharingQuestion'
 import { ErrorSharingSetting } from '@/features/errors/ErrorSharingSetting'
+import { ModalBoundary, ModalFailure } from '@/features/errors/ModalBoundary'
+import { PanelBoundary, PanelFailure } from '@/features/errors/PanelBoundary'
 import { captureErrors } from '@/lib/errorCapture'
 import type { ErrorSharing } from '@shared/errorReport'
 import { reportFailure, sendFailuresTo } from '@shared/reportFailure'
@@ -13,7 +16,7 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 
 let push: (state: ErrorSharing) => void = () => {}
 const bridge = {
-  reportError: vi.fn(async () => {}), copyErrorInfo: vi.fn(async () => {}), reloadWindow: vi.fn(async () => {}),
+  reportError: vi.fn(async () => {}), copyErrorInfo: vi.fn(async () => {}), reloadWindow: vi.fn(async () => {}), screenLost: vi.fn(async () => {}), setWindowLayout: vi.fn(async () => {}),
   getErrorSharing: vi.fn(async (): Promise<ErrorSharing> => ({ available: true, consent: null, asking: false })),
   setErrorSharing: vi.fn(async () => ({ available: true, consent: 'on', asking: false })),
   onErrorSharing: vi.fn((callback: (state: ErrorSharing) => void) => { push = callback; return () => {} })
@@ -88,10 +91,13 @@ it('보낼 수 없는 빌드에서는 설정을 숨기고, 보낼 수 있으면 
 })
 
 it('화면을 그리다 오류가 나면 빈 화면 대신 다시 열기와 오류 정보 복사를 보인다', async () => {
-  const boundary = new CrashBoundary({ children: '정상' })
+  const { type: Boundary, props } = CrashBoundary({ children: '정상' }) as ReactElement<ConstructorParameters<typeof ErrorBoundary>[0]>
+  expect(Boundary).toBe(ErrorBoundary)
+  const boundary = new ErrorBoundary(props)
   expect(boundary.render()).toBe('정상')
-  boundary.state = CrashBoundary.getDerivedStateFromError()
+  boundary.state = ErrorBoundary.getDerivedStateFromError()
   expect((boundary.render() as ReactElement).type).toBe(CrashScreen)
+  boundary.componentDidCatch(); await vi.waitFor(() => expect(bridge.screenLost).toHaveBeenCalledOnce())
   const view = new HookHarness(() => CrashScreen())
   await view.flush()
   const press = (label: string) => findElement(view.tree, (item) => item.props.children === label)!.props.onClick as () => void
@@ -99,6 +105,43 @@ it('화면을 그리다 오류가 나면 빈 화면 대신 다시 열기와 오�
   press('오류 정보 복사')(); await view.flush()
   expect(bridge.copyErrorInfo).toHaveBeenCalledOnce()
   expect(findElement(view.tree, (item) => item.props.children === '오류 정보를 복사했습니다')).toBeDefined()
+})
+
+describe('일부만 깨졌을 때', () => {
+  type Boundary = ReactElement<ConstructorParameters<typeof ErrorBoundary>[0]>
+  const crash = (element: ReactElement): ErrorBoundary => {
+    const boundary = new ErrorBoundary((element as Boundary).props)
+    vi.spyOn(boundary, 'setState').mockImplementation((next) => { Object.assign(boundary.state, next) })
+    expect(boundary.render()).toBe('정상')
+    boundary.state = ErrorBoundary.getDerivedStateFromError()
+    boundary.componentDidCatch()
+    return boundary
+  }
+  const press = (tree: ReactNode, label: string) => (findElement(tree, (item) => item.props.children === label)!.props.onClick as () => void)()
+
+  it('깨진 칸에만 안내를 보이고, 다시 시도하면 원래 내용을 그린다', async () => {
+    const boundary = crash(PanelBoundary({ message: '타임라인을 표시하지 못했습니다.', children: '정상' }))
+    const failure = boundary.render() as ReactElement<Parameters<typeof PanelFailure>[0]>
+    expect(failure.type).toBe(PanelFailure)
+    const view = new HookHarness(() => PanelFailure(failure.props)); await view.flush()
+    press(view.tree, '오류 정보 복사'); expect(bridge.copyErrorInfo).toHaveBeenCalledOnce()
+    press(view.tree, '다시 시도')
+    expect(boundary.render()).toBe('정상')
+    expect(bridge.screenLost).not.toHaveBeenCalled()
+  })
+
+  it('깨진 모달은 닫을 수 있고, 닫으면 다음에 열 때 다시 그린다', async () => {
+    const onClose = vi.fn()
+    const boundary = crash(ModalBoundary({ open: true, onClose, children: '정상' }))
+    const failure = boundary.render() as ReactElement<Parameters<typeof ModalFailure>[0]>
+    const view = new HookHarness(() => ModalFailure(failure.props)); await view.flush()
+    const modal = findElement(view.tree, (item) => item.type === Modal)!
+    expect(modal.props.isOpen).toBe(true)
+    press(modal.props.footer as ReactNode, '닫기')
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(boundary.render()).toBe('정상')
+    expect(bridge.screenLost).not.toHaveBeenCalled()
+  })
 })
 
 it('잡히지 않은 오류는 오류로, 처리한 실패는 경고로 알린다', () => {

@@ -1,5 +1,6 @@
 import { Button } from '@thewrong/ui'
 import { useState } from 'react'
+import { ModalBoundary } from '@/features/errors/ModalBoundary'
 import { CopyErrorInfo } from '@/features/errors/CopyErrorInfo'
 import { ProgressBar } from '@/components/ProgressBar'
 import { Spinner } from '@/components/Spinner'
@@ -76,6 +77,6 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel, comp
       return <li key={`${group.label}-${index}`} className="flex items-start gap-3 rounded-lg bg-surface p-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{group.label}</p><ul className="mt-1 space-y-1">{group.paths.map((path) => <li key={path} className="break-all text-xs text-slate-600">{outputPathParts(path).name}</li>)}</ul></div><div className="flex shrink-0 items-center gap-2">{practiceFile && <IconAction label="폰으로 보내기" icon="qr" onClick={() => setSending(practiceFile)} />}<Button size="small" variant="secondary" appearance="outlined" onClick={() => void show(group.paths[0])}>{revealLabel(bridge().platform)}</Button></div></li>
     })}</ul></>}
     {showError && <p className="text-sm text-rose-700" role="alert">{showError}</p>}
-    <PhoneSendModal path={sending} onClose={() => setSending(null)} />
+    <ModalBoundary open={sending !== null} onClose={() => setSending(null)}><PhoneSendModal path={sending} onClose={() => setSending(null)} /></ModalBoundary>
   </section>
 }

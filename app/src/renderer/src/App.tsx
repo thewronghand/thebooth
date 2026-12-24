@@ -1,5 +1,6 @@
 import { Button } from '@thewrong/ui'
 import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent } from 'react'
+import { ModalBoundary } from '@/features/errors/ModalBoundary'
 import { recordingDesk } from '@/features/practice/recording/recordingDesk'
 import { CopyErrorInfo } from '@/features/errors/CopyErrorInfo'
 import { SettingsModal } from '@/features/prepare/SettingsModal'
@@ -427,7 +428,7 @@ export default function App() {
   useApplyEffect(() => {
     void syncWindowLayout(layout).catch(logRejection('창 배치 맞추기'))
   }, [layout])
-  const settingsModal = <SettingsModal key={sessionKey} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} />
+  const settingsModal = <ModalBoundary open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)}><SettingsModal key={sessionKey} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} /></ModalBoundary>
   const errorAlert = error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>
   if (screen === 'prepare') return <div className="ui-scrollbar h-screen overflow-y-auto bg-surface text-slate-900">
     {opener.dialogs}

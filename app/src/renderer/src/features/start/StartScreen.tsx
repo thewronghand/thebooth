@@ -1,6 +1,7 @@
 import { Button, Tooltip, UnstyledButton } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
 import { useCallback, useRef, useState } from 'react'
+import { ModalBoundary } from '@/features/errors/ModalBoundary'
 import { FileAudio, FolderOpen, QrCode, Smartphone } from '@/components/icons'
 import { showNotice } from '@/components/notice'
 import { WindowFit } from '@/components/WindowFit'
@@ -148,7 +149,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onPrep
         </div>
       </div>
     </section>
-    <PhoneSendModal path={sending} onClose={() => setSending(null)} />
-    <PhoneAppModal isOpen={sharingApp} onClose={() => setSharingApp(false)} />
+    <ModalBoundary open={sending !== null} onClose={() => setSending(null)}><PhoneSendModal path={sending} onClose={() => setSending(null)} /></ModalBoundary>
+    <ModalBoundary open={sharingApp} onClose={() => setSharingApp(false)}><PhoneAppModal isOpen={sharingApp} onClose={() => setSharingApp(false)} /></ModalBoundary>
   </div>
 }
