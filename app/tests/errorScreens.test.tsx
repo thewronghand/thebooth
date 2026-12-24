@@ -16,7 +16,7 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 
 let push: (state: ErrorSharing) => void = () => {}
 const bridge = {
-  reportError: vi.fn(async () => {}), copyErrorInfo: vi.fn(async () => {}), reloadWindow: vi.fn(async () => {}), screenLost: vi.fn(async () => {}), setWindowLayout: vi.fn(async () => {}),
+  reportError: vi.fn(async () => {}), copyErrorInfo: vi.fn(async () => {}), openFeedback: vi.fn(async () => {}), reloadWindow: vi.fn(async () => {}), screenLost: vi.fn(async () => {}), setWindowLayout: vi.fn(async () => {}),
   getErrorSharing: vi.fn(async (): Promise<ErrorSharing> => ({ available: true, consent: null, asking: false })),
   setErrorSharing: vi.fn(async () => ({ available: true, consent: 'on', asking: false })),
   onErrorSharing: vi.fn((callback: (state: ErrorSharing) => void) => { push = callback; return () => {} })
@@ -102,6 +102,7 @@ it('화면을 그리다 오류가 나면 빈 화면 대신 다시 열기와 오�
   await view.flush()
   const press = (label: string) => findElement(view.tree, (item) => item.props.children === label)!.props.onClick as () => void
   press('다시 열기')(); expect(bridge.reloadWindow).toHaveBeenCalledOnce()
+  press('의견 보내기')(); expect(bridge.openFeedback).toHaveBeenCalledWith(true)
   press('오류 정보 복사')(); await view.flush()
   expect(bridge.copyErrorInfo).toHaveBeenCalledOnce()
   expect(findElement(view.tree, (item) => item.props.children === '오류 정보를 복사했습니다')).toBeDefined()

@@ -7,7 +7,7 @@ const OPTIONS: { value: Theme; label: string }[] = [{ value: 'default', label: '
 
 export function ThemeSetting() {
   const [theme, setTheme] = useState<Theme>(() => currentTheme())
-  return <section aria-label="테마" className="flex items-center gap-3">
+  return <section aria-label="테마" className="flex items-center justify-between gap-3">
     <h3 className="text-base font-semibold">테마</h3>
     <SegmentedControl aria-label="테마 선택" className="w-80" value={theme} options={OPTIONS} onValueChange={(next) => { chooseTheme(next); setTheme(next); syncAppIcon(next) }} />
   </section>

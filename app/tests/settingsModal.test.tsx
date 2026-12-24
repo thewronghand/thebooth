@@ -1,4 +1,4 @@
-import { Modal, SegmentedControl, Select } from '@thewrong/ui'
+import { Modal, SegmentedControl, Select, Tabs } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Api, JobSnapshot, Model } from '@/lib/api'
@@ -26,6 +26,7 @@ import { ModelRow } from '@/features/prepare/ModelRow'
 import { ModelSettings } from '@/features/prepare/ModelSettings'
 import { ModelDetailList } from '@/features/prepare/ModelDetails'
 import { RUNTIME_PROJECT_OPEN, SettingsModal } from '@/features/prepare/SettingsModal'
+import { ErrorSharingSetting } from '@/features/errors/ErrorSharingSetting'
 import { FolderPreferences } from '@/features/start/FolderSettings'
 import { ThemeSetting } from '@/features/theme/ThemeSetting'
 import { THEME_KEY } from '@/features/theme/theme'
@@ -405,22 +406,28 @@ describe('모델 목록과 환경 설정 모달', () => {
     expect(text(harness.tree)).not.toContain('FCPE')
   })
 
-  it('모달에 실행 환경·폴더·모델이 있고, 처리 엔진이 없으면 폴더·모델 대신 안내를 보인다', async () => {
-    const props = { open: true, onClose: vi.fn(), runtime: { status: 'ready', variant: 'cpu' } as RuntimeState, projectOpen: true }
+  it('일반 탭에 테마·폴더·오류 정보 보내기, 환경 탭에 실행 환경·모델이 있고, 처리 엔진이 없으면 폴더·모델 대신 안내를 보인다', async () => {
+    const props = { open: true, onClose: vi.fn(), tab: 'general' as const, onTabChange: vi.fn(), runtime: { status: 'ready', variant: 'cpu' } as RuntimeState, projectOpen: true }
     harness = new HookHarness(() => SettingsModal({ ...props, sidecar: { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 't' } })); await settle()
     const modal = findElement(harness.tree, (item) => item.type === Modal && item.props.title === '환경 설정')!
     expect(modal.props.isOpen).toBe(true)
-    expect(findElement(modal, (item) => item.type === RuntimeSetting)?.props.blockedReason).toBe(RUNTIME_PROJECT_OPEN)
-    expect(findElement(modal, (item) => item.type === ThemeSetting)).toBeDefined()
-    expect(findElement(modal, (item) => item.type === FolderPreferences)).toBeDefined()
-    expect(findElement(modal, (item) => item.type === ModelSettings)).toBeDefined()
+    const tabs = findElement(modal, (item) => item.type === Tabs)!
+    expect(tabs.props.value).toBe('general')
+    ;(tabs.props.onValueChange as (tab: string) => void)('environment'); expect(props.onTabChange).toHaveBeenCalledWith('environment')
+    const [general, environment] = tabs.props.items as { label: string; content: ReactNode }[]
+    const has = (node: ReactNode, type: unknown) => findElement(node, (item) => item.type === type) !== undefined
+    expect([general.label, environment.label]).toEqual(['일반', '환경'])
+    expect([ThemeSetting, FolderPreferences, ErrorSharingSetting].every((type) => has(general.content, type))).toBe(true)
+    expect([RuntimeSetting, ModelSettings].every((type) => has(environment.content, type))).toBe(true)
+    expect(findElement(environment.content, (item) => item.type === RuntimeSetting)?.props.blockedReason).toBe(RUNTIME_PROJECT_OPEN)
     ;(modal.props.onClose as () => void)()
     expect(props.onClose).toHaveBeenCalledOnce()
     harness.unmount()
     harness = new HookHarness(() => SettingsModal({ ...props, projectOpen: false, sidecar: { status: 'starting' } })); await settle()
     expect(findElement(harness.tree, (item) => item.type === RuntimeSetting)?.props.blockedReason).toBeNull()
     expect(findElement(harness.tree, (item) => item.type === FolderPreferences)).toBeUndefined()
-    expect(text(harness.tree)).toContain('처리 엔진이 준비되면')
+    const waiting = findElement(harness.tree, (item) => item.type === Tabs)!.props.items as { content: ReactNode }[]
+    expect(waiting.map(({ content }) => text(content))).toEqual([expect.stringContaining('폴더를 확인할'), expect.stringContaining('모델을 확인할')])
   })
 
   it('테마에서 TUI를 고르면 화면에 바로 적용하고 저장한다', async () => {
@@ -444,7 +451,7 @@ describe('모델 목록과 환경 설정 모달', () => {
     const setPullJob = vi.fn((modelId: string, jobId: string) => { mocks.models.pullJobs = { ...mocks.models.pullJobs, [modelId]: jobId } })
     mocks.models.setPullJob = setPullJob
     mocks.models.pullJobs = { rmvpe: 'job-from-make' }
-    harness = new HookHarness(() => SettingsModal({ open, onClose: () => {}, runtime: { status: 'ready', variant: 'cpu' }, sidecar: { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 't' }, projectOpen: false })); await settle()
+    harness = new HookHarness(() => SettingsModal({ open, onClose: () => {}, tab: 'environment', onTabChange: () => {}, runtime: { status: 'ready', variant: 'cpu' }, sidecar: { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 't' }, projectOpen: false })); await settle()
     const models = () => findElement(harness!.tree, (item) => item.type === ModelSettings)!
     expect(models().props.jobs).toEqual({ rmvpe: 'job-from-make' })
     ;(models().props.onJob as (id: string, job: string) => void)('htdemucs', 'job-9'); await settle()

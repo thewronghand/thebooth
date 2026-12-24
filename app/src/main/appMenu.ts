@@ -2,7 +2,7 @@ import type { MenuItemConstructorOptions } from 'electron'
 import type { ProjectMenuCommand } from '@shared/ipc'
 
 // 외부 제약: Electron role 메뉴 항목의 기본 라벨은 영어다.
-export function appMenuTemplate(platform: NodeJS.Platform, packaged: boolean, send: (command: ProjectMenuCommand) => void, checkUpdate?: () => void): MenuItemConstructorOptions[] {
+export function appMenuTemplate(platform: NodeJS.Platform, packaged: boolean, send: (command: ProjectMenuCommand) => void, sendFeedback: () => void, checkUpdate?: () => void): MenuItemConstructorOptions[] {
   const item = (label: string, accelerator: string, command: ProjectMenuCommand): MenuItemConstructorOptions =>
     ({ label, accelerator, click: () => send(command) })
   const separator: MenuItemConstructorOptions = { type: 'separator' }
@@ -75,6 +75,7 @@ export function appMenuTemplate(platform: NodeJS.Platform, packaged: boolean, se
       submenu: darwin
         ? [{ role: 'minimize', label: '최소화' }, { role: 'zoom', label: '확대/축소' }, separator, { role: 'front', label: '모두 앞으로 가져오기' }]
         : [{ role: 'minimize', label: '최소화' }]
-    }
+    },
+    { role: 'help', label: '도움말', submenu: [{ label: '의견 보내기…', click: sendFeedback }] }
   ]
 }

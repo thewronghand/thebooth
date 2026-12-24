@@ -17,6 +17,7 @@ import { alignmentLogPath, cacheRoot, dataRoot, deletedSongPath, electronDataPat
 import { engineStateReport } from './engineErrors'
 import { ErrorReporter } from './errorReporter'
 import { externalUrl } from './externalUrl'
+import { feedbackUrl } from './feedbackForm'
 import { isOpenFileOptions } from './fileOptions'
 import { boothPathsFromArgv, closeGuardDirty, ensureBoothExtension, isBoothPath, isProjectWindowState, isSaveProjectOptions, needsOverwriteConfirm, OpenRequestQueue, sanitizeFileName, windowTitle } from './projectFile'
 import { PhoneAppShare } from './phoneAppShare'
@@ -105,6 +106,16 @@ function runtimeVariant(): string | null {
 
 async function copyErrorInfo(): Promise<void> {
   clipboard.writeText(await errors.copyText())
+}
+
+async function openFeedback(withErrors: boolean): Promise<void> {
+  const os = [`${systemName(process.platform)} ${systemVersion()}`, process.arch, runtimeVariant()].filter(Boolean).join(' · ')
+  try {
+    await shell.openExternal(feedbackUrl({ version: app.getVersion(), os, errors: withErrors ? await errors.newestFirst() : [] }))
+  } catch (error) {
+    reportFailure('[feedback] 의견 보내기 폼을 열지 못했습니다.', error)
+    await dialog.showMessageBox({ type: 'error', message: '브라우저를 열지 못했습니다.', detail: '기본 브라우저를 확인한 뒤 다시 시도해 주세요.', buttons: ['확인'] })
+  }
 }
 
 async function showMainError(): Promise<void> {
@@ -414,6 +425,10 @@ function registerIpc(): void {
   ipcMain.handle('errors:copy', async (event): Promise<void> => {
     assertRenderer(event)
     await copyErrorInfo()
+  })
+  ipcMain.handle('feedback:open', async (event, withErrors: unknown): Promise<void> => {
+    assertRenderer(event)
+    await openFeedback(withErrors === true)
   })
   ipcMain.handle('errors:get-sharing', async (event): Promise<ErrorSharing> => {
     assertRenderer(event)
@@ -762,7 +777,7 @@ if (hasInstanceLock) void app.whenReady().then(async () => {
   registerIpc()
   const updates = createUpdater()
   updater = updates
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, app.isPackaged, (type) => sendProjectCommand({ type }), updates && (() => void updates.check(true)))))
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, app.isPackaged, (type) => sendProjectCommand({ type }), () => void openFeedback(false), updates && (() => void updates.check(true)))))
   await createWindow()
   void updates?.check(false)
 }).catch((error: unknown) => {

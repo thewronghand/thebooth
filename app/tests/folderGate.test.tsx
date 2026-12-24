@@ -189,7 +189,7 @@ it('시작 화면이 사라질 때는 판정 전(loading)으로 알린다 — �
 })
 
 function startPropsFor(): Parameters<typeof StartScreen>[0] {
-  return { api: mocks.api as never, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {} }
+  return { api: mocks.api as never, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {} }
 }
 
 it('판정 중 보관한 .booth로 편집기가 열리면 보관한 음원은 한 줄로 알리고 버린다 — 나중에 시작 화면으로 돌아와도 만들어지지 않는다', async () => {

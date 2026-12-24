@@ -1003,6 +1003,24 @@ describe('오류 기록 IPC', () => {
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('[renderer] 오류 TypeError'))
   })
 
+  it('의견 보내기는 버전과 OS만 채우고, 오류 화면에서 열 때만 오류 정보를 넣는다', async () => {
+    const { event, handlers, openExternal, showMessageBox } = await createHarness()
+    const open = handlers.get('feedback:open')!
+    await expect(open({ sender: {}, senderFrame: {} }, true)).rejects.toThrow('허용되지 않은')
+    handlers.get('errors:report')!(event, report)
+    const opened = () => new URL(String((openExternal.mock.calls.at(-1) as unknown[])[0])).searchParams
+    await open(event, false)
+    expect(opened().get('entry.60616868')).toBe('0.1.0')
+    expect(opened().get('entry.1834811129')).toContain('macOS 26.5')
+    expect(opened().has('entry.153848487')).toBe(false)
+    await open(event, true)
+    expect(opened().get('entry.153848487')).toContain('[renderer] 오류 TypeError')
+    openExternal.mockRejectedValueOnce(new Error('브라우저 없음'))
+    showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })
+    await open(event, false)
+    expect(showMessageBox).toHaveBeenCalledWith(expect.objectContaining({ message: '브라우저를 열지 못했습니다.' }))
+  })
+
   it.each(['killed', 'crashed', 'oom'])('렌더러가 %s로 끝나면 기록하고 다시 열기를 묻는다', async (reason) => {
     const { showMessageBox, window, writeText, handlers, event } = await createHarness()
     showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })

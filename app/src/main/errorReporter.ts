@@ -85,10 +85,19 @@ export class ErrorReporter {
     await this.work
   }
 
+  async newestFirst(): Promise<string[]> {
+    await this.work
+    return this.entries().reverse()
+  }
+
   async copyText(): Promise<string> {
     await this.work
-    const entries = this.recent.map(({ at, report }) => `${at} ${reportText(report)}`)
+    const entries = this.entries()
     return [this.options.system(), ...(entries.length > 0 ? entries : ['기록된 오류 없음'])].join('\n\n')
+  }
+
+  private entries(): string[] {
+    return this.recent.map(({ at, report }) => `${at} ${reportText(report)}`)
   }
 
   private current(): ErrorSharing {
