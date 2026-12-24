@@ -9,6 +9,7 @@ import { reportFailure } from '@shared/reportFailure'
 
 const CHECK_TIMEOUT_MS = 15_000
 const NOTES_TIMEOUT_MS = 5_000
+const RECHECK_TIMEOUT_MS = 5_000
 const DOWNLOAD_STALL_MS = 60_000
 export const CHECK_FAILED = '업데이트를 확인하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
 export const DOWNLOAD_FAILED = '업데이트 파일을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
@@ -25,7 +26,7 @@ interface UpdaterOptions {
   version: string
   folder: string
   installer: UpdateInstaller
-  fetch: (url: string, init: { signal: AbortSignal; headers?: Record<string, string> }) => Promise<Response>
+  fetch: (url: string, init: { signal: AbortSignal; headers?: Record<string, string>; cache?: RequestCache }) => Promise<Response>
   refusal: () => Promise<RuntimeReconfigureRefusal | null>
   quit: () => void
   onState: (state: UpdateState) => void
@@ -62,7 +63,7 @@ export class Updater {
   }
 
   check(manual: boolean): Promise<void> {
-    if (!['idle', 'latest', 'failed'].includes(this.state.status)) return this.checking ?? Promise.resolve()
+    if (!['idle', 'latest', 'available', 'failed'].includes(this.state.status)) return this.checking ?? Promise.resolve()
     if (manual) this.setState({ status: 'checking' })
     else void this.queueFileWork(() => this.options.installer.discard())
     if (!this.checking) {
@@ -72,10 +73,13 @@ export class Updater {
     return this.checking
   }
 
-  download(): Promise<void> {
+  async download(): Promise<void> {
     const release = this.release
-    if (!release || !['available', 'failed'].includes(this.state.status)) return Promise.resolve()
+    if (!release || !['available', 'failed'].includes(this.state.status)) return
     const signal = this.renewAbort()
+    this.setState({ status: 'checking' })
+    const offered = await this.offerNewerThan(release, signal)
+    if (offered || signal.aborted) return
     this.setState({ status: 'downloading', version: release.version, progress: 0 })
     return this.queueFileWork(() => this.runDownload(release, signal))
   }
@@ -156,20 +160,16 @@ export class Updater {
 
   private async runCheck(): Promise<void> {
     const signal = this.renewAbort()
-    const { arch, platform, version } = this.options
+    const { version } = this.options
     try {
-      const latest = await this.fetchJson(RELEASE_API, signal, CHECK_TIMEOUT_MS)
-      const release = parseRelease(latest, platform, arch)
+      const { latest, release } = await this.fetchLatest(signal, CHECK_TIMEOUT_MS)
       if (signal.aborted) return
-      const newer = isNewerVersion(release.version, version)
-      const attemptFailed = newer && await this.takeFailedAttempt(release.version)
-      const skipped = newer && !attemptFailed ? await this.skippedNotes(release.version, signal) : []
-      if (signal.aborted) return
-      if (newer) {
+      if (isNewerVersion(release.version, version)) {
+        const attemptFailed = await this.takeFailedAttempt(release.version)
+        if (signal.aborted) return
+        if (!attemptFailed) return await this.offer(latest, release, signal)
         this.release = release
-        this.setState(attemptFailed
-          ? { status: 'failed', message: LAST_INSTALL_FAILED, retry: 'download' }
-          : { status: 'available', version: release.version, current: version, notes: [...parseReleaseNotes(latest), ...skipped] })
+        this.setState({ status: 'failed', message: LAST_INSTALL_FAILED, retry: 'download' })
         return
       }
       this.release = null
@@ -185,10 +185,35 @@ export class Updater {
     }
   }
 
+  private async fetchLatest(signal: AbortSignal, timeout: number): Promise<{ latest: unknown; release: UpdateRelease }> {
+    const latest = await this.fetchJson(RELEASE_API, signal, timeout)
+    return { latest, release: parseRelease(latest, this.options.platform, this.options.arch) }
+  }
+
+  private async offer(latest: unknown, release: UpdateRelease, signal: AbortSignal): Promise<void> {
+    const skipped = await this.skippedNotes(release.version, signal)
+    if (signal.aborted) return
+    this.release = release
+    this.setState({ status: 'available', version: release.version, current: this.options.version, notes: [...parseReleaseNotes(latest), ...skipped] })
+  }
+
+  private async offerNewerThan(known: UpdateRelease, signal: AbortSignal): Promise<boolean> {
+    try {
+      const { latest, release } = await this.fetchLatest(signal, RECHECK_TIMEOUT_MS)
+      if (signal.aborted || !isNewerVersion(release.version, known.version)) return false
+      await this.offer(latest, release, signal)
+      return true
+    } catch (error) {
+      if (!signal.aborted) reportFailure('[update] 받기 전 최신 버전 확인 실패', error)
+      return false
+    }
+  }
+
   private async fetchJson(url: string, signal: AbortSignal, timeout: number): Promise<unknown> {
     const response = await this.options.fetch(url, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
-      headers: { Accept: 'application/vnd.github+json' }
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-cache'
     })
     if (!response.ok) throw new Error(`릴리스 조회 응답 ${response.status}`)
     return response.json()
