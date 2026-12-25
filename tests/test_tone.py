@@ -26,7 +26,16 @@ from tests.test_song_library import (
     song_client,
 )
 from tests.test_subtitle_extras import _events, _span
-from thebooth import cache, library, lyrics, models, subtitles, tone, tools
+from thebooth import (
+    cache,
+    library,
+    lyrics,
+    models,
+    song_shade,
+    subtitles,
+    tone,
+    tools,
+)
 from thebooth.align import Word
 from thebooth.tone import DARK, LIGHT, Shade, ToneChoice
 from thebooth.video_options import Background
@@ -197,7 +206,7 @@ def _measure(monkeypatch: pytest.MonkeyPatch, lib: library.Library, level: float
         measured.append(path.name)
         return (level,) if still else _levels((30, level))
 
-    monkeypatch.setattr(library, "background_levels", background_levels)
+    monkeypatch.setattr(song_shade, "background_levels", background_levels)
     return measured
 
 
@@ -326,7 +335,7 @@ def test_brightness_is_measured_once_until_the_background_changes(
     stat = source.stat()
     os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
     assert [measure(), measure()] == [1, 0]
-    monkeypatch.setattr(library, "BRIGHTNESS_VERSION", tone.BRIGHTNESS_VERSION + 1)
+    monkeypatch.setattr(song_shade, "BRIGHTNESS_VERSION", tone.BRIGHTNESS_VERSION + 1)
     assert [measure(), measure()] == [1, 0]
 
 
@@ -341,7 +350,7 @@ def test_simultaneous_requests_measure_once(
         time.sleep(0.1)
         return _levels((30, BRIGHT))
 
-    monkeypatch.setattr(library, "background_levels", background_levels)
+    monkeypatch.setattr(song_shade, "background_levels", background_levels)
     source = lib.folder(song_id) / "source.mp4"
     with ThreadPoolExecutor(4) as pool:
         shades = [
@@ -383,7 +392,7 @@ def test_measuring_a_deleted_song_does_not_bring_its_folder_back(
         shutil.rmtree(folder)
         return _levels((30, BRIGHT))
 
-    monkeypatch.setattr(library, "background_levels", background_levels)
+    monkeypatch.setattr(song_shade, "background_levels", background_levels)
     assert library._shade("auto", folder / "source.mp4", tmp_path / "ffmpeg") == DARK
     assert not folder.exists()
 

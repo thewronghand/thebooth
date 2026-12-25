@@ -20,7 +20,15 @@ from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import lyric_file, make_library, make_song, options
 from tests.test_video_source import run
 from tests.test_visualizer import _real_ffmpeg
-from thebooth import library, models, playback, practice_file, preview_video, tools
+from thebooth import (
+    export_files,
+    library,
+    models,
+    playback,
+    practice_file,
+    preview_video,
+    tools,
+)
 from thebooth.library import KEY_UNITS
 from thebooth.progress import JobCancelled, Progress
 from thebooth.visualizer.common import VisualizerStyle
@@ -236,7 +244,7 @@ def test_nothing_is_left_when_it_stops_halfway(
     lib, song = made(tmp_path)
     progress = Recorder()
     settings = options(out(tmp_path), formats=["mp3", "boothplay"])
-    write, publish = practice_file.write, library._publish_into
+    write, publish = practice_file.write, export_files._publish_into
 
     def stop(*_args: Any) -> None:
         if broken == "cancel":
@@ -263,7 +271,7 @@ def test_nothing_is_left_when_it_stops_halfway(
     if broken == "write":
         monkeypatch.setattr(practice_file, "write", half_written)
     else:
-        monkeypatch.setattr(library, "_publish_into", half_published)
+        monkeypatch.setattr(export_files, "_publish_into", half_published)
     with pytest.raises(JobCancelled if broken == "cancel" else ValueError) as stopped:
         save(lib, song, settings, progress=progress)
     assert [path.suffix for path in out(tmp_path).iterdir()] == [".mp3"]

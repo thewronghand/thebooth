@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import builtins
-import errno
 import json
 import math
 import os
@@ -13,23 +12,21 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
-import unicodedata
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import numpy as np
 from pedalboard.io import AudioFile
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from thebooth import (
     audio,
     cache,
+    export_files,
     keys,
     lyrics,
     lyrics_editor,
@@ -40,27 +37,72 @@ from thebooth import (
     pitch,
     practice_file,
     preview_video,
+    song_shade,
     subtitles,
     timing,
     video,
     video_options,
-    write_access,
 )
 from thebooth.atomic_file import write_text
 from thebooth.audio import SAMPLE_RATE, Audio
+from thebooth.export_files import (
+    EXPORT_WORK_NO_SPACE,
+    ExportResult,
+    ExportWorkFailed,
+    safe_title,
+)
+from thebooth.export_plan import (
+    KEY_UNITS,
+    PRACTICE_LABEL,
+    Screen,
+    boxed,
+    has_keys,
+    key_spans,
+    shows_screen,
+    subtitled,
+)
 from thebooth.progress import JobCancelled, NullProgress, Progress, SpanProgress
+from thebooth.song import (
+    ID_RE,
+    MIXER_FIELDS,
+    PROJECT_ID_RE,
+    SHA_RE,
+    UNTITLED,
+    Background,
+    Countdown,
+    ExportRequest,
+    ExportSettings,
+    MakeSettings,
+    NoSource,
+    ProjectLink,
+    ResultKeys,
+    ScreenSettings,
+    Song,
+    SongNotFound,
+    Source,
+    StrictModel,
+    TitleCard,
+    UnreadableSong,
+    Variant,
+    require_source,
+    with_mixer_key,
+    without_legacy_style,
+)
+from thebooth.song_shade import (
+    choose_shade as _shade,
+)
+from thebooth.song_sweep import (
+    SOURCE_TEMP_PREFIX,
+    sweep_source_temp,
+    sweep_visualizer_previews,
+)
 from thebooth.stems import Stems
 from thebooth.tone import (
-    BRIGHTNESS_VERSION,
     DARK,
-    LIGHT,
     Shade,
     ToneChoice,
-    background_levels,
-    follow,
 )
 from thebooth.video_options import (
-    IMAGE_EXTENSIONS,
     VIDEO_FFMPEG_MISSING,
     VIDEO_UNREADABLE,
     Resolution,
@@ -95,11 +137,46 @@ if TYPE_CHECKING:
     from thebooth.note import Note
     from thebooth.pitch import PitchExtractor
 
-ID_RE = re.compile(r"^[0-9]{8}-[0-9a-f]{6}$", re.ASCII)
-SHA_RE = re.compile(r"^[0-9a-f]{64}$", re.ASCII)
-PROJECT_ID_RE = re.compile(r"^[0-9a-f]{32}$", re.ASCII)
-NO_SOURCE = "음원을 먼저 넣어 주세요."
-UNTITLED = "제목 없음"
+# 다른 모듈은 곡에 관한 이름을 library에서 가져다 쓴다.
+__all__ = [
+    "ALIGN_VOCALS_MODEL",
+    "Background",
+    "Countdown",
+    "EXPORT_WORK_NO_SPACE",
+    "ExportRequest",
+    "ExportResult",
+    "ExportSettings",
+    "ExportWorkFailed",
+    "ID_RE",
+    "KARAOKE_MODEL",
+    "KEY_UNITS",
+    "Library",
+    "MIXER_FIELDS",
+    "NOTE_EDITS",
+    "NoSource",
+    "PROJECT_ID_RE",
+    "PreparedJob",
+    "ProjectLink",
+    "ResultKeys",
+    "SHA_RE",
+    "ScreenSettings",
+    "Song",
+    "SongNotFound",
+    "StrictModel",
+    "TitleCard",
+    "UNTITLED",
+    "UnreadableSong",
+    "VISUALIZER_NEEDS_APP",
+    "Variant",
+    "VocalNotes",
+    "_shade",
+    "require_source",
+    "safe_title",
+    "sweep_source_temp",
+    "sweep_visualizer_previews",
+    "without_legacy_style",
+]
+
 NO_NOTES = "음표 결과가 없습니다. 먼저 만들기를 하세요."
 # 음원을 바꾸면 의미가 없어지는 작업 공간 파일(손으로 고친 음표 말고는 다시 처리하면 생긴다)
 DERIVED_FROM_SOURCE = (
@@ -112,8 +189,6 @@ DERIVED_FROM_SOURCE = (
     "preview",
     "taste",
 )
-# 음원 바꾸기 임시 폴더 접두사(같은 접두사의 .source-audio-*.wav는 파일이라 구분된다)
-_SOURCE_TEMP_PREFIX = ".source-"
 # 손으로 고친 음표. 자동 결과(notes.json)와 따로 두어 다시 만들어도 남는다.
 NOTE_EDITS = "note_edits.json"
 KARAOKE_MODEL = "melband-roformer-karaoke"
@@ -122,311 +197,6 @@ MIN_EDITED_NOTE_SECONDS = 0.05
 SOURCE_EXTENSIONS = frozenset(
     {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".webm", ".mp4", ".m4v", ".mov", ".mkv"}
 )
-_RESERVED = re.compile(
-    r"^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)", re.I
-)
-
-
-class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
-
-
-class Source(StrictModel):
-    filename: str
-    original_name: str = Field(min_length=1)
-    sha256: str = Field(pattern=SHA_RE.pattern)
-    size: int = Field(ge=0)
-    mtime_ns: int | None = Field(default=None, ge=0)
-    video: bool = False
-    audio_size: int | None = Field(default=None, ge=0)
-    audio_mtime_ns: int | None = Field(default=None, ge=0)
-    audio_sha256: str | None = Field(default=None, pattern=SHA_RE.pattern)
-    # 프로젝트 파일이 참조하는 원본 위치(작업 공간 사본이 아닌 사용자가 고른 파일)
-    origin_path: str | None = None
-
-    @model_validator(mode="after")
-    def check_video_audio(self) -> Source:
-        if self.video and None in (self.audio_size, self.audio_mtime_ns, self.audio_sha256):
-            raise ValueError("영상 원곡의 추출 음원 정보가 없습니다.")
-        return self
-
-    @field_validator("filename")
-    @classmethod
-    def valid_filename(cls, value: str) -> str:
-        suffix = value.removeprefix("source")
-        if (
-            not value.startswith("source")
-            or (suffix and (not suffix.startswith(".") or len(suffix) == 1))
-            or suffix != suffix.lower()
-            or value.endswith((".", " "))
-            or re.search(r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]', value)
-            or len(value.encode("utf-8")) > 240
-        ):
-            raise ValueError("원곡 파일 이름이 올바르지 않습니다.")
-        return value
-
-
-class Background(StrictModel):
-    filename: str
-    original_name: str = Field(min_length=1)
-
-    @field_validator("filename")
-    @classmethod
-    def valid_filename(cls, value: str) -> str:
-        if value not in {"background" + suffix for suffix in IMAGE_EXTENSIONS}:
-            raise ValueError("배경 파일 이름이 올바르지 않습니다.")
-        return value
-
-
-class MakeSettings(StrictModel):
-    model_id: str = Field(min_length=1)
-    pitch_extractor: Literal["fcpe", "rmvpe"]
-    lyrics_lang: str = Field(min_length=1)
-
-
-class Variant(StrictModel):
-    key: int = Field(ge=-12, le=12, strict=True)
-    gender: Literal["m2f", "f2m"] | None = None
-
-    @model_validator(mode="after")
-    def check_total(self) -> Variant:
-        keys.total_semitones(self.gender, self.key)
-        return self
-
-
-class TitleCard(StrictModel):
-    seconds: float = Field(ge=2, le=15)
-
-
-class Countdown(StrictModel):
-    min_gap: float = Field(ge=3, le=60)
-
-
-class ExportSettings(StrictModel):
-    formats: list[Literal["mp3", "mp4", "boothplay"]] = Field(min_length=1, max_length=3)
-    variants: list[Variant] = Field(min_length=1, max_length=12)
-    guide: bool = False
-    guide_level_db: float = Field(
-        default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
-        ge=pipeline.GUIDE_LEVEL_MIN_DB,
-        le=pipeline.GUIDE_LEVEL_MAX_DB,
-    )
-    mr_method: Literal["stems", "subtract"] = "stems"
-    save_vocals: bool = False
-    output_dir: Path = Field(strict=False)
-    # 이 곡에서 저장 폴더를 직접 골랐는지. 아니면 앱은 환경 설정의 내보내기 폴더를 따른다.
-    # 기본값은 직렬화하지 않는다. 이 필드가 없던 때 저장한 프로젝트의 내용 해시가 바뀌지 않게 한다.
-    output_dir_picked: bool = Field(default=False, exclude_if=lambda picked: not picked)
-    # 내보낼 파일 이름의 앞부분(뒤에 키 이름이 붙는다). 비우면 곡 제목을 쓴다.
-    # 기본값을 직렬화하지 않는 이유는 위와 같다.
-    file_name: str | None = Field(default=None, exclude_if=lambda name: name is None)
-    resolution: Resolution = "1280x720"
-    background: video_options.Background | None = None
-    box: bool | None = None
-    box_opacity: int = Field(default=60, ge=10, le=100, strict=True)
-    lyrics: bool | None = None
-    ruby: bool | None = None
-    title_card: TitleCard | None = None
-    countdown: Countdown | None = None
-    # 정하지 않은 값은 직렬화하지 않는다(이 필드가 없던 때 저장한 프로젝트의 해시 유지).
-    pitch_bars: bool | None = Field(default=None, exclude_if=lambda value: value is None)
-    # 비주얼라이저 칸별 스타일. 정하지 않으면 pitch_bars를 따른다(visualizer.common.slots).
-    square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
-    wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
-    # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
-    box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
-
-    @field_validator("output_dir")
-    @classmethod
-    def absolute_output_dir(cls, value: Path) -> Path:
-        if not value.is_absolute():
-            raise ValueError("저장 폴더는 절대 경로여야 합니다.")
-        return value
-
-    @field_validator("file_name")
-    @classmethod
-    def blank_file_name(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return value.strip() or None
-
-    @model_validator(mode="after")
-    def unique_items(self) -> ExportSettings:
-        if len(set(self.formats)) != len(self.formats):
-            raise ValueError("같은 출력 형식을 중복할 수 없습니다.")
-        if len({(v.gender, v.key) for v in self.variants}) != len(self.variants):
-            raise ValueError("같은 키 변형을 중복할 수 없습니다.")
-        return self
-
-
-class ScreenSettings(StrictModel):
-    """내보내기 이력이 없는 곡에도 저장할 수 있는 화면 설정."""
-
-    resolution: Resolution = "1280x720"
-    background: video_options.Background | None = None
-    box: bool | None = None
-    box_opacity: int = Field(default=60, ge=10, le=100, strict=True)
-    ruby: bool | None = None
-    title_card: TitleCard | None = None
-    countdown: Countdown | None = None
-    # 정하지 않은 값은 직렬화하지 않는다(이 필드가 없던 때 저장한 프로젝트의 해시 유지).
-    pitch_bars: bool | None = Field(default=None, exclude_if=lambda value: value is None)
-    # 비주얼라이저 칸별 스타일. 정하지 않으면 pitch_bars를 따른다(visualizer.common.slots).
-    square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
-    wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
-    # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
-    box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
-    guide_level_db: float = Field(
-        default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
-        ge=pipeline.GUIDE_LEVEL_MIN_DB,
-        le=pipeline.GUIDE_LEVEL_MAX_DB,
-    )
-    # 편집기 믹서에서 정한 가이드 켜기·키(첫 항목)를 내보내기 기본값으로 쓴다
-    guide: bool = False
-    variants: list[Variant] | None = Field(default=None, min_length=1, max_length=12)
-
-    @model_validator(mode="after")
-    def unique_variants(self) -> ScreenSettings:
-        if self.variants is not None and len({(v.gender, v.key) for v in self.variants}) != len(
-            self.variants
-        ):
-            raise ValueError("같은 키 변형을 중복할 수 없습니다.")
-        return self
-
-
-class ExportRequest(ExportSettings):
-    """내보내기 요청. 그림체는 앱 테마에서 와서 이 내보내기에만 쓰고 곡에 저장하지 않는다."""
-
-    visualizer_style: VisualizerStyle = "smooth"
-
-    def settings(self) -> ExportSettings:
-        return ExportSettings.model_validate(self.model_dump(exclude={"visualizer_style"}))
-
-
-def without_legacy_style(defaults: dict[str, Any]) -> dict[str, Any]:
-    """그림체를 곡마다 고르던 버전이 저장한 `visualizer_style`을 뺀다."""
-    return {name: value for name, value in defaults.items() if name != "visualizer_style"}
-
-
-# 작업 중에도 편집기 믹서에서 바꿀 수 있고, 내보내기가 끝날 때 덮어쓰지 않는 값
-MIXER_FIELDS = frozenset({"guide", "guide_level_db", "variants"})
-
-
-def with_mixer_key(variants: list[Variant] | None, first: Variant) -> list[Variant]:
-    """편집기 믹서의 키를 키 목록 첫 항목으로 둔다(뒤쪽의 같은 키는 지운다)."""
-    rest = [v for v in (variants or [])[1:] if (v.key, v.gender) != (first.key, first.gender)]
-    return [first, *rest]
-
-
-class ResultKeys(StrictModel):
-    separation: dict[str, str | int] | None
-    notes: dict[str, str | int] | None
-    alignment: dict[str, str | int] | None
-
-    @model_validator(mode="after")
-    def check_keys(self) -> ResultKeys:
-        fields = {
-            "separation": {"input_sha", "model_key"},
-            "notes": {"input_sha", "model_key", "extractor_key", "version"},
-            "alignment": {
-                "input_sha",
-                "model_key",
-                "lyrics_sha",
-                "language",
-                "alignment_model_sha",
-                "version",
-                "lyrics_file_sha",
-                "lyrics_extra_sha",
-            },
-        }
-        for name, expected in fields.items():
-            value = getattr(self, name)
-            if value is None:
-                continue
-            if set(value) != expected:
-                raise ValueError("결과 기록의 필드가 올바르지 않습니다.")
-            for key, item in value.items():
-                if key == "version":
-                    if type(item) is not int or item < 1:
-                        raise ValueError("결과 버전이 올바르지 않습니다.")
-                elif not isinstance(item, str) or (not item and key != "lyrics_extra_sha"):
-                    raise ValueError("결과 기록이 올바르지 않습니다.")
-                elif key.endswith("sha") and item and not SHA_RE.fullmatch(item):
-                    raise ValueError("결과 해시가 올바르지 않습니다.")
-        return self
-
-
-class ProjectLink(StrictModel):
-    """작업 공간이 연결된 프로젝트 파일."""
-
-    id: str = Field(pattern=PROJECT_ID_RE.pattern)
-    path: str | None = None
-    # 마지막으로 저장(또는 열기)한 시점의 프로젝트 내용 해시.
-    # 현재 내용과 다르면 저장 안 된 변경이 있다.
-    saved_digest: str | None = Field(default=None, pattern=SHA_RE.pattern)
-
-
-class Song(StrictModel):
-    version: Literal[1]
-    id: str = Field(pattern=ID_RE.pattern)
-    title: str = Field(min_length=1)
-    artist: str | None = Field(default=None, max_length=200)
-    added_at: str = Field(min_length=1)
-    # 새로 만들기 직후의 작업 공간에는 음원이 없다
-    source: Source | None = None
-    project: ProjectLink | None = None
-    background: Background | None = None
-    make_settings: MakeSettings
-    has_lyrics: bool
-    has_lyrics_extra: bool
-    results: ResultKeys
-    export_defaults: ExportSettings | ScreenSettings | None = None
-
-    @field_validator("export_defaults", mode="before")
-    @classmethod
-    def optional_export_defaults(cls, value: object) -> ExportSettings | ScreenSettings | None:
-        if value is None:
-            return None
-        if isinstance(value, dict):
-            value = without_legacy_style(value)
-        try:
-            return ExportSettings.model_validate(value)
-        except (ValueError, TypeError):
-            try:
-                return ScreenSettings.model_validate(value)
-            except (ValueError, TypeError):
-                return None
-
-    @model_validator(mode="after")
-    def check_lyrics(self) -> Song:
-        if self.has_lyrics_extra and not self.has_lyrics:
-            raise ValueError("가사 보조 파일에 가사가 필요합니다.")
-        try:
-            timestamp = datetime.fromisoformat(self.added_at)
-            if timestamp.tzinfo is None:
-                raise ValueError("시간대가 없습니다.")
-        except ValueError as exc:
-            raise ValueError("추가 시각이 올바르지 않습니다.") from exc
-        return self
-
-
-class SongNotFound(ValueError):
-    pass
-
-
-class NoSource(ValueError):
-    pass
-
-
-def require_source(song: Song) -> Source:
-    """음원이 필요한 처리에서 쓴다. 음원이 없는 작업 공간이면 안내 문구로 실패한다."""
-    if song.source is None:
-        raise NoSource(NO_SOURCE)
-    return song.source
-
-
-class UnreadableSong(ValueError):
-    pass
 
 
 @dataclass(frozen=True)
@@ -460,198 +230,11 @@ def _check_edited_notes(notes: list[Note], limit: float) -> None:
         previous = note.end
 
 
-def safe_title(title: str) -> str:
-    value = unicodedata.normalize("NFC", title)
-    value = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]', "_", value).strip().strip(". ")
-    value = value[:80].rstrip(". ") or "제목 없음"
-    while len(value.encode("utf-8")) > 120:
-        value = value[:-1]
-    value = value.rstrip(". ") or "제목 없음"
-    if _RESERVED.match(value):
-        value = "_" + value
-    return value
-
-
-def key_label(variant: Variant) -> str:
-    gender = variant.gender
-    if gender is None:
-        return "원키" if variant.key == 0 else f"키 {variant.key:+d}"
-    label = "남→여" if gender == "m2f" else "여→남"
-    label += f" {keys.gender_shift(gender):+d}"
-    if variant.key:
-        label += f" 키 {variant.key:+d}"
-    return label
-
-
-def _name_paths(folder: Path, base: str) -> dict[str, Path]:
-    return {
-        "mp3": folder / f"{base}.mp3",
-        "mp4": folder / f"{base}.mp4",
-        "ass": folder / f"{base}.ass",
-        "vocals": folder / f"{base} 보컬.mp3",
-    }
-
-
-def available_paths(folder: Path, title: str, variant: Variant) -> dict[str, Path]:
-    base = f"{safe_title(title)} - {key_label(variant)}"
-    number = 1
-    while True:
-        suffix = "" if number == 1 else f" ({number})"
-        paths = _name_paths(folder, base + suffix)
-        if not any(path.exists() or path.is_symlink() for path in paths.values()):
-            return paths
-        number += 1
-
-
-def _numbered_path(folder: Path, name: str, suffix: str) -> Path:
-    """이미 있는 파일을 덮어쓰지 않게 번호를 붙인 경로."""
-    number = 1
-    while True:
-        path = folder / f"{name}{'' if number == 1 else f' ({number})'}{suffix}"
-        if not (path.exists() or path.is_symlink()):
-            return path
-        number += 1
-
-
-def _publish(source: Path, destination: Path, reporter: Progress) -> None:
-    # 내보내기 폴더에 쓰는 유일한 지점. 외부 도구(ffmpeg 등)는 앱 캐시의 작업 폴더에만 쓰고
-    # 결과는 여기서 이 프로세스(파이썬)가 복사해 넣는다 — 허용할 실행 파일이 파이썬 하나로 준다.
-    # xb는 작업 중 다른 프로세스가 같은 이름을 만들더라도 덮어쓰지 않는다.
-    # 작업 파일은 guard 밖에서 먼저 연다 — 원본 열기 실패를 내보내기 폴더 쓰기 실패로 오인하지 않게.
-    with source.open("rb") as src, write_access.guard(destination.parent, wrap_other=True):
-        _publish_into(src, destination, reporter)
-
-
-def _publish_into(src: BinaryIO, destination: Path, reporter: Progress) -> None:
-    created = False
-    try:
-        with destination.open("xb") as dst:
-            created = True
-            while data := src.read(1024 * 1024):
-                reporter.check_cancelled()
-                dst.write(data)
-    except FileExistsError as exc:
-        if created:
-            destination.unlink(missing_ok=True)
-        raise ValueError("내보내는 중 같은 이름의 파일이 생겼습니다. 다시 시도해 주세요.") from exc
-    except BaseException:
-        if created:
-            destination.unlink(missing_ok=True)
-        raise
-
-
-EXPORT_WORK_NO_SPACE = (
-    "앱 캐시 드라이브 공간이 부족해 내보내지 못했어요. 공간을 비운 뒤 다시 시도해 주세요."
-)
-
-
-class ExportWorkFailed(ValueError):
-    """앱 캐시 작업 폴더에서 난 입출력 실패. 사용자 문구에는 캐시 경로·Errno를 넣지 않는다."""
-
-    def __init__(self, exc: OSError) -> None:
-        if exc.errno == errno.ENOSPC:
-            text = EXPORT_WORK_NO_SPACE
-        else:
-            detail = f"({exc.strerror})" if exc.strerror else ""
-            text = f"내보내기 작업 파일을 만들지 못했어요{detail}."
-        super().__init__(text)
-
-
-@contextmanager
-def _export_work_errors() -> Iterator[None]:
-    # 원문(캐시 경로 포함)은 stderr(사이드카 로그)에만 남긴다.
-    # 내보내기 폴더 쓰기 실패 기록(write-failures.log)과 섞지 않는다.
-    try:
-        yield
-    except OSError as exc:
-        detail = " ".join(f"{type(exc).__name__}: {exc}".splitlines())
-        print(f"[export] 앱 캐시 작업 실패: {detail}", file=sys.stderr, flush=True)
-        raise ExportWorkFailed(exc) from exc
-
-
 VISUALIZER_NEEDS_APP = "비주얼라이저는 앱에서 내보낼 때만 그릴 수 있습니다."
-KEY_UNITS = 1000  # 내보내기 진행에서 키 하나의 몫
-# 키 안 단계의 대략 걸리는 시간 비중. 있는 단계끼리 KEY_UNITS를 나눈다.
-EXPORT_WEIGHTS = {"audio": 8, "vocals": 5, "subtitles": 1, "video": 86}
 
 
-PRACTICE_LABEL = "폰용 연습 파일"
 # 폰용 연습 파일 하나의 단계별 몫. 미리보기 영상은 아직 없을 때만 만든다.
 PRACTICE_WEIGHTS = {"proxy": 700, "mr": 120, "vocals": 120, "pack": 60}
-
-
-def _shows_screen(options: ExportSettings) -> bool:
-    """가사·배경·비주얼라이저가 있는 화면을 내보내는지."""
-    return "mp4" in options.formats or "boothplay" in options.formats
-
-
-def _has_keys(options: ExportSettings) -> bool:
-    """키마다 따로 만드는 파일이 있는지. 폰용 연습 파일은 곡마다 하나다."""
-    return options.save_vocals or "mp3" in options.formats or "mp4" in options.formats
-
-
-def _subtitled(options: ExportSettings) -> bool:
-    return options.lyrics is not False or options.title_card is not None
-
-
-def _key_spans(options: ExportSettings) -> dict[str, tuple[int, int]]:
-    """키 하나 안에서 단계마다 차지하는 진행 구간(시작, 끝)."""
-    steps = ["audio"]
-    if options.save_vocals:
-        steps.append("vocals")
-    if "mp4" in options.formats:
-        if _subtitled(options):
-            steps.append("subtitles")
-        steps.append("video")
-    weight = sum(EXPORT_WEIGHTS[step] for step in steps)
-    spans: dict[str, tuple[int, int]] = {}
-    start = reached = 0
-    for step in steps:
-        reached += EXPORT_WEIGHTS[step]
-        end = KEY_UNITS * reached // weight
-        spans[step] = (start, end)
-        start = end
-    return spans
-
-
-_measuring = threading.Lock()
-
-
-def _saved_levels(background: Path, ffmpeg: Path, *, still: bool) -> tuple[float, ...]:
-    """배경 밝기. 긴 영상은 몇 초 걸리므로 곡 폴더에 남겨 한 번만 잰다."""
-    record = background.parent / "preview" / f"{background.name}.brightness.json"
-    # 편집 중 이어지는 미리보기 요청이 같은 영상을 동시에 재지 않게 한다.
-    with _measuring:
-        stat = background.stat()
-        identity = [BRIGHTNESS_VERSION, stat.st_size, stat.st_mtime_ns]
-        with suppress(OSError, ValueError, KeyError, TypeError):
-            saved = json.loads(record.read_text(encoding="utf-8"))
-            levels = tuple(float(level) for level in saved["levels"])
-            if saved["identity"] == identity and levels:
-                return levels
-        levels = background_levels(background, ffmpeg, still=still)
-        with suppress(OSError):
-            # 재는 동안 지운 곡의 폴더를 되살리지 않는다.
-            record.parent.mkdir(exist_ok=True)
-            write_text(record, json.dumps({"identity": identity, "levels": levels}))
-        return levels
-
-
-def _shade(
-    choice: ToneChoice | None, background: Path | None, ffmpeg: Path | None, *, still: bool = False
-) -> Shade:
-    """자막 박스와 계기판의 바탕. 배경 파일이 없는 단색 배경은 어두워서 밝은 바탕을 쓴다."""
-    if choice != "auto":
-        return LIGHT if choice == "light" else DARK
-    if background is None:
-        return LIGHT
-    if ffmpeg is None:
-        raise ValueError(VIDEO_FFMPEG_MISSING)
-    return follow(_saved_levels(background, ffmpeg, still=still))
-
-
-def _boxed(options: ExportSettings, background: video_options.Background | None) -> bool:
-    return options.box if options.box is not None else background != "solid"
 
 
 @dataclass(frozen=True)
@@ -670,83 +253,10 @@ class PreparedJob:
 
 
 @dataclass(frozen=True)
-class _PracticeScreen:
-    units: list[lyrics.LyricUnit]
-    aligned: Alignment
-    overrides: dict[int, list[tuple[float, float]]]
-    scene: Scene | None
-    notes: list[Note]
-
-
-@dataclass(frozen=True)
-class ExportResult:
-    variants: list[dict[str, Any]]
-
-    def partial_paths(self) -> dict[str, Path]:
-        return {
-            f"export_{index + 1}_{kind}": path
-            for index, item in enumerate(self.variants)
-            for kind, path in item["paths"].items()
-            if isinstance(path, Path)
-        }
-
-
-@dataclass(frozen=True)
 class PreparedBackground:
     staged: Path
     filename: str
     original_name: str
-
-
-def sweep_source_temp(root: Path, max_age: float, now: float | None = None) -> int:
-    """강제 종료로 곡 폴더에 남은 음원 바꾸기 임시 폴더(.source-*)를 지운다.
-
-    다른 사이드카가 쓰는 중일 수 있어 max_age초보다 오래된 것만 지운다. 지운 개수를 돌려준다.
-    """
-    limit = (time.time() if now is None else now) - max_age
-    removed = 0
-    try:
-        candidates = list(root.glob(f"*/{_SOURCE_TEMP_PREFIX}*"))
-    except OSError:
-        return 0
-    for path in candidates:
-        try:
-            if (
-                ID_RE.fullmatch(path.parent.name)
-                and path.is_dir()
-                and not path.is_symlink()
-                and path.stat().st_mtime < limit
-            ):
-                shutil.rmtree(path)
-                removed += 1
-        except OSError:
-            continue
-    return removed
-
-
-def sweep_visualizer_previews(root: Path) -> int:
-    """예전 버전이 곡 폴더에 남긴 비주얼라이저 미리보기 영상 폴더(preview/visualizer)를 지운다.
-
-    지금은 앱 화면이 비주얼라이저를 직접 그려 이 영상을 쓰지 않는다. 지운 폴더 수를 돌려준다.
-    """
-    removed = 0
-    try:
-        candidates = list(root.glob("*/preview/visualizer"))
-    except OSError:
-        return 0
-    for path in candidates:
-        try:
-            if (
-                ID_RE.fullmatch(path.parent.parent.name)
-                and path.is_dir()
-                and path.resolve().is_relative_to(root.resolve())
-                and not path.is_symlink()
-            ):
-                shutil.rmtree(path)
-                removed += 1
-        except OSError:
-            continue
-    return removed
 
 
 class Library:
@@ -1088,7 +598,7 @@ class Library:
         self._check_source_path(source)
         folder = self.folder(song_id)
         self.read(song_id)
-        staged = Path(tempfile.mkdtemp(prefix=_SOURCE_TEMP_PREFIX, dir=folder))
+        staged = Path(tempfile.mkdtemp(prefix=SOURCE_TEMP_PREFIX, dir=folder))
         try:
             record = self._ingest_source(source, staged)
             with self.lock:
@@ -1616,7 +1126,7 @@ class Library:
         background: video_options.Background | None,
     ) -> Shade:
         if choice != "auto":
-            return _shade(choice, None, None)
+            return song_shade.choose_shade(choice, None, None)
         with self.lock:
             song = self.read(song_id)
             origin = require_source(song)
@@ -1627,14 +1137,14 @@ class Library:
                 path = folder / song.background.filename
         # 처음 재는 영상은 몇 초 걸리므로 잠금 밖에서 잰다.
         if path is None:
-            return _shade(choice, None, None)
+            return song_shade.choose_shade(choice, None, None)
         from thebooth import tools
 
         try:
             ffmpeg = tools.ffmpeg_path(self.models_root)
         except models.ModelNotInstalledError as exc:
             raise ValueError(VIDEO_FFMPEG_MISSING) from exc
-        return _shade(choice, path, ffmpeg, still=chosen == "image")
+        return song_shade.choose_shade(choice, path, ffmpeg, still=chosen == "image")
 
     def preview_subtitles(
         self,
@@ -2477,7 +1987,7 @@ class Library:
                 selected_background(
                     options.background, require_source(song).video, song.background is not None
                 )
-                if _shows_screen(options)
+                if shows_screen(options)
                 else None
             )
             source = folder / require_source(song).filename
@@ -2502,7 +2012,7 @@ class Library:
             ]
             square, wide = slots(options.square_view, options.wide_view, options.pitch_bars)
             draw_bars = (
-                _shows_screen(options)
+                shows_screen(options)
                 and (square is not None or wide is not None)
                 and state["notes"] == "ready"
             )
@@ -2515,7 +2025,7 @@ class Library:
                 if (folder / NOTE_EDITS).is_file():
                     files.append(folder / NOTE_EDITS)
             image_mtime_ns = None
-            if _shows_screen(options):
+            if shows_screen(options):
                 if options.lyrics is not False:
                     if not song.has_lyrics or state["alignment"] != "ready":
                         subject = "MP4는" if "mp4" in options.formats else f"{PRACTICE_LABEL}은"
@@ -2569,13 +2079,12 @@ class Library:
             assert ffmpeg is not None
             if not validate_video(source, ffmpeg):
                 raise ValueError(VIDEO_UNREADABLE)
-        boxed = options.lyrics is not False and _boxed(options, chosen_background)
-        if _shows_screen(options) and (draw_bars or boxed):
+        has_box = options.lyrics is not False and boxed(options, chosen_background)
+        if shows_screen(options) and (draw_bars or has_box):
             behind = source if chosen_background == "source" else image
-            prepared = replace(
-                prepared,
-                shade=_shade(options.box_tone, behind, ffmpeg, still=chosen_background == "image"),
-            )
+            still = chosen_background == "image"
+            shade = song_shade.choose_shade(options.box_tone, behind, ffmpeg, still=still)
+            prepared = replace(prepared, shade=shade)
         with self.lock:
             current = self.read(song_id)
             if (
@@ -2628,8 +2137,8 @@ class Library:
         source_before = source.stat()
         if cache.file_sha256(source) != require_source(song).sha256:
             raise ValueError("보관된 원곡이 변경되었습니다.")
-        self._cleanup_exports(options.output_dir)
-        self._cleanup_exports(self._export_work_root())
+        export_files.cleanup(options.output_dir)
+        export_files.cleanup(export_files.work_root(self.cache_root))
         with self.lock:
             song = self.read(song_id)
             state = self.status(song, check_audio=False)
@@ -2637,7 +2146,7 @@ class Library:
                 state["separation"] != "ready"
                 or (options.guide and state["notes"] != "ready")
                 or (
-                    _shows_screen(options)
+                    shows_screen(options)
                     and options.lyrics is not False
                     and state["alignment"] != "ready"
                 )
@@ -2656,7 +2165,7 @@ class Library:
             units: list[lyrics.LyricUnit] = []
             aligned = None
             timing_overrides: dict[int, list[tuple[float, float]]] = {}
-            if _shows_screen(options) and options.lyrics is not False:
+            if shows_screen(options) and options.lyrics is not False:
                 lines, units = self._load_lyrics(song)
                 assert alignment_key is not None
                 align_key = {
@@ -2730,19 +2239,19 @@ class Library:
 
         completed: list[dict[str, Any]] = []
         partial: dict[str, Path] = {}
-        spans = _key_spans(options)
-        variants = options.variants if _has_keys(options) else []
+        spans = key_spans(options)
+        variants = options.variants if has_keys(options) else []
         practice = "boothplay" in options.formats
         reporter.stage("export", (len(variants) + practice) * KEY_UNITS)
         try:
             for index, variant in enumerate(variants):
                 reporter.check_cancelled()
                 base = index * KEY_UNITS
-                label = key_label(variant)
+                label = export_files.key_label(variant)
                 reporter.message(
                     f"{index + 1}/{len(options.variants)} · {label} · 오디오 만드는 중"
                 )
-                targets = available_paths(
+                targets = export_files.available_paths(
                     options.output_dir, options.file_name or song.title, variant
                 )
                 item: dict[str, Any] = {
@@ -2771,15 +2280,15 @@ class Library:
                         shifted, notes, stems.vocals, semitones, options.guide_level_db
                     )
                 # 작업 파일(오디오·자막·ffmpeg 출력)은 보호 폴더(문서 등) 밖인 앱 캐시에서 만든다.
-                # 내보내기 폴더에는 _publish만 쓴다. 성공·실패·취소 모두 with를 나가며 지운다.
+                # 내보내기 폴더에는 publish만 쓴다. 성공·실패·취소 모두 with를 나가며 지운다.
                 # 작업 폴더의 입출력 실패는 줄인 문구로 바꾼다(캐시 경로·원문은 stderr에만).
-                with _export_work_errors(), self._export_workspace() as work:
+                with export_files.work_errors(), export_files.workspace(self.cache_root) as work:
                     tmp = Path(work)
                     mr = tmp / "audio.mp3"
                     audio.write_mp3(mr, shifted)
                     reporter.check_cancelled()
                     if "mp3" in options.formats:
-                        _publish(mr, targets["mp3"], reporter)
+                        export_files.publish(mr, targets["mp3"], reporter)
                         item["paths"]["mp3"] = targets["mp3"]
                         partial[f"export_{index + 1}_mp3"] = targets["mp3"]
                     reporter.advance(base + spans["audio"][1])
@@ -2799,12 +2308,12 @@ class Library:
                         )
                         del cached_vocals
                         reporter.check_cancelled()
-                        _publish(vocal, targets["vocals"], reporter)
+                        export_files.publish(vocal, targets["vocals"], reporter)
                         item["paths"]["vocals"] = targets["vocals"]
                         partial[f"export_{index + 1}_vocals"] = targets["vocals"]
                         reporter.advance(base + spans["vocals"][1])
                     if "mp4" in options.formats:
-                        ass = tmp / "subtitles.ass" if _subtitled(options) else None
+                        ass = tmp / "subtitles.ass" if subtitled(options) else None
                         chosen_background = prepared.background
                         background = prepared.background_image
                         if ass is not None:
@@ -2830,7 +2339,7 @@ class Library:
                                 units,
                                 aligned or [],
                                 resolution=options.resolution,
-                                box=_boxed(options, chosen_background),
+                                box=boxed(options, chosen_background),
                                 box_opacity=options.box_opacity,
                                 overrides=timing_overrides,
                                 visualizer=scene,
@@ -2839,7 +2348,7 @@ class Library:
                                 **extras,
                             )
                             reporter.check_cancelled()
-                            _publish(ass, targets["ass"], reporter)
+                            export_files.publish(ass, targets["ass"], reporter)
                             item["paths"]["ass"] = targets["ass"]
                             partial[f"export_{index + 1}_ass"] = targets["ass"]
                             reporter.advance(base + spans["subtitles"][1])
@@ -2873,7 +2382,7 @@ class Library:
                                 live=live,
                             )
                         reporter.check_cancelled()
-                        _publish(mp4, targets["mp4"], reporter)
+                        export_files.publish(mp4, targets["mp4"], reporter)
                         item["paths"]["mp4"] = targets["mp4"]
                         partial[f"export_{index + 1}_mp4"] = targets["mp4"]
                 reporter.advance(base + KEY_UNITS)
@@ -2884,9 +2393,7 @@ class Library:
                     song,
                     options,
                     prepared,
-                    _PracticeScreen(
-                        units, aligned or [], timing_overrides, scene, practice_notes or []
-                    ),
+                    Screen(units, aligned or [], timing_overrides, scene, practice_notes or []),
                     visualizer_style,
                     SpanProgress(reporter, len(variants) * KEY_UNITS, KEY_UNITS),
                 )
@@ -2907,7 +2414,7 @@ class Library:
         song: Song,
         options: ExportSettings,
         prepared: PreparedJob,
-        screen: _PracticeScreen,
+        screen: Screen,
         visualizer_style: VisualizerStyle,
         reporter: Progress,
     ) -> Path:
@@ -2930,7 +2437,7 @@ class Library:
             spans[step] = SpanProgress(reporter, start, weight)
             start += weight
         if "proxy" in spans:
-            with _export_work_errors():
+            with export_files.work_errors():
                 preview_video.create(self, song, spans["proxy"])
         background = practice_file.Background("solid")
         if prepared.background == "source":
@@ -2938,13 +2445,13 @@ class Library:
         elif prepared.background_image is not None:
             background = practice_file.Background("image", prepared.background_image)
         texts: dict[VisualizerStyle, str] = {}
-        if _subtitled(options):
+        if subtitled(options):
             for theme in get_args(VisualizerStyle):
                 texts[theme], _ = subtitles.generate_with_warnings(
                     screen.units,
                     screen.aligned,
                     resolution=options.resolution,
-                    box=_boxed(options, prepared.background),
+                    box=boxed(options, prepared.background),
                     box_opacity=options.box_opacity,
                     overrides=screen.overrides,
                     ruby=bool(options.ruby),
@@ -2986,7 +2493,7 @@ class Library:
             if scene is not None
             else None,
         )
-        with _export_work_errors(), self._export_workspace() as work:
+        with export_files.work_errors(), export_files.workspace(self.cache_root) as work:
             tmp = Path(work)
             tracks = {}
             kinds: tuple[Literal["mr", "vocals"], ...] = ("mr", "vocals")
@@ -3000,9 +2507,9 @@ class Library:
             practice_file.write(bundle, content, tracks["mr"], tracks["vocals"], reporter)
             reporter.check_cancelled()
             # 폰용 연습 파일은 키마다 만들지 않으므로 이름에 키를 붙이지 않는다.
-            name = safe_title(options.file_name or song.title)
-            target = _numbered_path(options.output_dir, name, practice_file.SUFFIX)
-            _publish(bundle, target, reporter)
+            name = export_files.safe_title(options.file_name or song.title)
+            target = export_files.numbered_path(options.output_dir, name, practice_file.SUFFIX)
+            export_files.publish(bundle, target, reporter)
         return target
 
     @staticmethod
@@ -3032,42 +2539,3 @@ class Library:
             duration=video.audio_duration(sound, progress=reporter),
         )
         return live_frames.open(request)
-
-    def _export_work_root(self) -> Path:
-        return self.cache_root / "exports"
-
-    def _export_workspace(self) -> tempfile.TemporaryDirectory[str]:
-        """내보내기 한 건(키 하나)의 작업 폴더를 앱 캐시 아래에 만든다.
-
-        ffmpeg·mp3 인코딩 같은 외부 도구 출력과 중간 파일을 여기에 두는 이유:
-        내보내기 폴더는 보통 문서 폴더라 Windows 랜섬웨어 방지(제어된 폴더 액세스)가
-        허용한 실행 파일만 쓸 수 있다. 앱 캐시는 보호 폴더 밖이라 ffmpeg.exe를 허용 목록에
-        넣지 않아도 되고, 내보내기 폴더에는 _publish(이 파이썬 프로세스)만 쓴다.
-        대신 중간 파일은 앱 캐시가 있는 드라이브의 공간을 쓴다.
-
-        정리 실패(Windows에서 백신·색인이 방금 쓴 파일을 붙잡는 WinError 32 등)는 무시한다.
-        이미 결과를 넣은 내보내기를 실패로 바꾸거나 취소를 덮지 않게 하고, 남은 폴더는
-        다음 내보내기의 _cleanup_exports(한 시간 지난 것)가 지운다.
-        """
-        root = self._export_work_root()
-        root.mkdir(parents=True, exist_ok=True)
-        return tempfile.TemporaryDirectory(
-            dir=root, prefix=".thebooth-export-", ignore_cleanup_errors=True
-        )
-
-    @staticmethod
-    def _cleanup_exports(folder: Path) -> None:
-        # 남은 작업 폴더(강제 종료 등)를 정리한다. 내보내기 폴더 쪽은 이전 버전이 남긴 것이다.
-        try:
-            for path in folder.glob(".thebooth-export-*"):
-                try:
-                    if (
-                        not path.is_symlink()
-                        and path.is_dir()
-                        and path.stat().st_mtime < time.time() - 3600
-                    ):
-                        shutil.rmtree(path, ignore_errors=True)
-                except OSError:
-                    continue
-        except OSError:
-            pass

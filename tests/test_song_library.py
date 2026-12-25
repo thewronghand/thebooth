@@ -20,7 +20,16 @@ from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, TOKEN, wait_for
-from thebooth import audio, cache, library, models, pipeline, server, tools
+from thebooth import (
+    audio,
+    cache,
+    export_files,
+    library,
+    models,
+    pipeline,
+    server,
+    tools,
+)
 from thebooth.library import KEY_UNITS
 from thebooth.progress import JobCancelled, NullProgress
 from thebooth.stems import Stems
@@ -746,7 +755,7 @@ def test_api_failed_second_render_preserves_completed_outputs(
 def test_export_file_created_by_another_process_has_korean_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    original = library.available_paths
+    original = export_files.available_paths
     collided: list[Path] = []
 
     def create_collision(folder: Path, title: str, variant: library.Variant) -> dict[str, Path]:
@@ -763,7 +772,7 @@ def test_export_file_created_by_another_process_has_korean_error(
         ).json()["id"]
         job = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
         wait_for(client, job, "done")
-        monkeypatch.setattr(library, "available_paths", create_collision)
+        monkeypatch.setattr(export_files, "available_paths", create_collision)
         response = client.post(
             f"/songs/{song_id}/export",
             headers=HEADERS,

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from thebooth import audio, echo, library, playback
+from thebooth import audio, echo, export_files, library, playback
 from thebooth.progress import Progress
 from thebooth.stems import MrMethod
 
@@ -323,14 +323,14 @@ def export(
     progress.stage("mix")
     sound = mixed(target, voice_db)
     progress.check_cancelled()
-    with library._export_work_errors(), lib._export_workspace() as name:
+    with export_files.work_errors(), export_files.workspace(lib.cache_root) as name:
         work = Path(name)
         audio.write_mp3(work / "sound.mp3", sound, quality=MP3_QUALITY)
         tagged = work / "tagged.mp3"
         tagged.write_bytes(id3(song.title, song.artist) + (work / "sound.mp3").read_bytes())
         progress.check_cancelled()
-        output = library._numbered_path(
-            output_dir, f"{library.safe_title(song.title)} 녹음", ".mp3"
+        output = export_files.numbered_path(
+            output_dir, f"{export_files.safe_title(song.title)} 녹음", ".mp3"
         )
-        library._publish(tagged, output, progress)
+        export_files.publish(tagged, output, progress)
     return output
