@@ -12,7 +12,6 @@
   "function renderer/src/features/editor/Timeline.tsx:Timeline": 393,
   "function renderer/src/features/editor/useMixer.ts:useMixer": 431,
   "function renderer/src/features/start/LegacySongs.tsx:LegacySongs": 160,
-  "function renderer/src/phone/Singing.tsx:Singing": 155,
   "params renderer/src/features/editor/live/look.ts:text": 9,
   "params renderer/src/features/editor/live/rhythm.ts:piece": 7,
   "params renderer/src/features/editor/live/trail.ts:Trail.now": 7,
