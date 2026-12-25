@@ -20,9 +20,21 @@ from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import lyric_file, make_library, make_song, options
 from tests.test_video_source import run
 from tests.test_visualizer import _real_ffmpeg
-from thebooth import library, models, playback, practice_file, preview_video, tools
-from thebooth.library import KEY_UNITS
+from thebooth import (
+    export_files,
+    library,
+    models,
+    playback,
+    practice_file,
+    preview_video,
+    song_background,
+    tools,
+)
+from thebooth.export_files import ExportWorkFailed
+from thebooth.export_plan import KEY_UNITS
 from thebooth.progress import JobCancelled, Progress
+from thebooth.song import PROJECT_ID_RE, ProjectLink
+from thebooth.song_export import Drawing
 from thebooth.visualizer.common import VisualizerStyle
 
 
@@ -90,7 +102,7 @@ def test_the_file_holds_everything_the_practice_screen_gets(
         box_tone="light",
         title_card={"seconds": 3},
     )
-    result = save(lib, song, settings, visualizer_style=style)
+    result = save(lib, song, settings, drawing=Drawing(visualizer_style=style))
     (item,) = result.variants
     path = item["paths"]["boothplay"]
     assert item["label"] == "폰용 연습 파일" and path.name == "song.boothplay"
@@ -153,7 +165,7 @@ def test_sound_is_the_practice_screen_wav_and_its_gain(
 def test_no_path_of_this_computer_and_no_source_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_encoder: None
 ) -> None:
-    monkeypatch.setattr(library, "validate_image_content", lambda *_args: None)
+    monkeypatch.setattr(song_background, "validate_image_content", lambda *_args: None)
     lib, song = made(tmp_path)
     lib.set_background(song.id, _image(tmp_path))
     result = save(lib, lib.read(song.id), options(out(tmp_path), formats=["boothplay"]))
@@ -182,7 +194,7 @@ def _image(tmp_path: Path, *extra: tuple[bytes, bytes]) -> Path:
 def test_the_background_picture_loses_its_place_and_camera(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_encoder: None
 ) -> None:
-    monkeypatch.setattr(library, "validate_image_content", lambda *_args: None)
+    monkeypatch.setattr(song_background, "validate_image_content", lambda *_args: None)
     lib, song = made(tmp_path)
     lib.set_background(song.id, _image(tmp_path, (b"tEXt", b"GPS\x0037.5665")))
     result = save(lib, lib.read(song.id), options(out(tmp_path), formats=["boothplay"]))
@@ -200,10 +212,10 @@ def test_saving_again_keeps_the_project_id_and_does_not_overwrite(
     again = save(lib, lib.read(song.id), settings).variants[0]["paths"]["boothplay"]
     assert again.name == "song (2).boothplay" and first.read_bytes() == before
     ids = {opened(path)[0]["project_id"] for path in (first, again)}
-    assert len(ids) == 1 and library.PROJECT_ID_RE.fullmatch(ids.pop())
+    assert len(ids) == 1 and PROJECT_ID_RE.fullmatch(ids.pop())
 
     linked = lib.read(song.id)
-    linked.project = library.ProjectLink(id="c" * 32)
+    linked.project = ProjectLink(id="c" * 32)
     lib.save(linked)
     third = save(lib, lib.read(song.id), settings).variants[0]["paths"]["boothplay"]
     assert opened(third)[0]["project_id"] == "c" * 32
@@ -236,7 +248,7 @@ def test_nothing_is_left_when_it_stops_halfway(
     lib, song = made(tmp_path)
     progress = Recorder()
     settings = options(out(tmp_path), formats=["mp3", "boothplay"])
-    write, publish = practice_file.write, library._publish_into
+    write, publish = practice_file.write, export_files._publish_into
 
     def stop(*_args: Any) -> None:
         if broken == "cancel":
@@ -263,7 +275,7 @@ def test_nothing_is_left_when_it_stops_halfway(
     if broken == "write":
         monkeypatch.setattr(practice_file, "write", half_written)
     else:
-        monkeypatch.setattr(library, "_publish_into", half_published)
+        monkeypatch.setattr(export_files, "_publish_into", half_published)
     with pytest.raises(JobCancelled if broken == "cancel" else ValueError) as stopped:
         save(lib, song, settings, progress=progress)
     assert [path.suffix for path in out(tmp_path).iterdir()] == [".mp3"]
@@ -315,7 +327,7 @@ def test_a_missing_preview_video_is_made_while_saving(tmp_path: Path) -> None:
             raise PermissionError(13, "Permission denied", str(preview))
 
         patch.setattr(preview_video, "create", disk_error)
-        with pytest.raises(library.ExportWorkFailed) as failed:
+        with pytest.raises(ExportWorkFailed) as failed:
             save(lib, lib.read(song.id), settings)
         assert str(tmp_path) not in str(failed.value)
 

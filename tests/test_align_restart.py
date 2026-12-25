@@ -6,7 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from thebooth import align, alignment_report, audio, lyrics, pipeline
+from thebooth import align, alignment_report, audio, lyric_alignment, lyrics
+from thebooth.lyric_alignment import LyricLines
 from thebooth.progress import JobCancelled, NullProgress, Progress
 
 LINES = [f"가{i} 나{i}" for i in range(8)]
@@ -50,14 +51,12 @@ def run(
     path.write_text("\n".join(LINES), encoding="utf-8")
     lines, units = lyrics.load(path)
     try:
-        aligned, report = pipeline.align_lyrics(
+        aligned, report = lyric_alignment.align_lyrics(
             np.full((2, 45 * audio.SAMPLE_RATE), 0.5, np.float32) if sound is None else sound,
-            lines,
-            "ko",
+            LyricLines(lines, units, "ko"),
             tmp_path,
             reporter or NullProgress(),
             lambda: (aligner, "fake"),
-            units=units,
             source="20260101-abcdef",
         )
     except alignment_report.AlignmentFailed as exc:
@@ -71,7 +70,7 @@ def test_restart_replaces_everything_after_last_good_line(tmp_path: Path) -> Non
     broken[5:] = [
         [align.Word(w.text, w.start - 5, w.end - 5, 0.9) for w in row] for row in broken[5:]
     ]
-    start = 6.0 - pipeline.RESTART_LEAD
+    start = 6.0 - lyric_alignment.RESTART_LEAD
     aligned, report, calls = run(tmp_path, [broken, good(LINES[1:], start)])
     assert [lines for _, lines in calls] == [LINES, LINES[1:]]
     assert calls[0][0] - calls[1][0] == int(start * 16000)
@@ -90,9 +89,9 @@ def test_restart_replaces_everything_after_last_good_line(tmp_path: Path) -> Non
 
 def test_restart_repeats_while_it_improves(tmp_path: Path) -> None:
     first = collapse(good(LINES), 2, 7)
-    start = 6.0 - pipeline.RESTART_LEAD
+    start = 6.0 - lyric_alignment.RESTART_LEAD
     second = collapse(good(LINES[1:], start), 4, 6)
-    third = good(LINES[4:], 21.0 - pipeline.RESTART_LEAD)
+    third = good(LINES[4:], 21.0 - lyric_alignment.RESTART_LEAD)
     aligned, report, calls = run(tmp_path, [first, second, third])
     assert [len(lines) for _, lines in calls] == [8, 7, 4]
     assert report.result == "success" and [r["after"] for r in report.restarts] == [3, 0]
@@ -143,7 +142,7 @@ def test_restart_stops_at_limit(tmp_path: Path) -> None:
     results: list[align.Alignment | Exception] = [collapse(good(LINES), 1, 7)]
     results += [collapse(good(LINES[i:], i * 5 + 0.5), 2, 7 - i) for i in range(3)]
     _, report, calls = run(tmp_path, results)
-    assert len(calls) == 1 + pipeline.MAX_RESTARTS
+    assert len(calls) == 1 + lyric_alignment.MAX_RESTARTS
     assert [r["line"] for r in report.restarts] == [0, 1, 2]
 
 
@@ -176,7 +175,7 @@ def half(row: list[align.Word]) -> list[align.Word]:
 def test_restart_that_lowers_the_verdict_is_rejected(tmp_path: Path) -> None:
     # 완전히 뭉개진 3줄은 부분 성공이지만, 절반만 뭉개진 2줄은 짧은 단어가 많아 전체 실패다.
     broken = collapse(good(LINES), 5, 7)
-    rest = good(LINES[4:], 21.0 - pipeline.RESTART_LEAD)
+    rest = good(LINES[4:], 21.0 - lyric_alignment.RESTART_LEAD)
     rest[1:3] = [half(rest[1]), half(rest[2])]
     _, report, _ = run(tmp_path, [broken, rest])
     assert report.result == "partial" and report.failed_blocks == [6, 7, 8]
@@ -186,7 +185,7 @@ def test_restart_that_lowers_the_verdict_is_rejected(tmp_path: Path) -> None:
 def test_restart_skips_half_collapsed_first_line_and_stops_on_success(tmp_path: Path) -> None:
     broken = collapse(good(LINES), 6, 7)
     broken[0] = half(broken[0])
-    rest = good(LINES[5:], 26.0 - pipeline.RESTART_LEAD)
+    rest = good(LINES[5:], 26.0 - lyric_alignment.RESTART_LEAD)
     _, report, calls = run(tmp_path, [broken, rest])
     assert [len(lines) for _, lines in calls] == [8, 3]
     assert report.result == "success"
@@ -212,14 +211,14 @@ def test_restart_keeps_stretched_mark_of_earlier_lines(tmp_path: Path) -> None:
     broken[0][1] = replace(broken[0][1], end=6.9)
     broken[1] = [replace(w, start=w.start + 1.5, end=w.end + 1.5) for w in broken[1]]
     _, report, _ = run(
-        tmp_path, [broken, good(LINES[4:], 21.0 - pipeline.RESTART_LEAD)], sound=sound
+        tmp_path, [broken, good(LINES[4:], 21.0 - lyric_alignment.RESTART_LEAD)], sound=sound
     )
     assert report.result == "success" and report.restarts[0]["accepted"]
     assert [s["block"] for s in report.suspects if s.get("reason") == "stretched"] == [1]
 
 
 def test_restart_stops_once_the_verdict_is_success(tmp_path: Path) -> None:
-    rest = good(LINES[1:], 6.0 - pipeline.RESTART_LEAD)
+    rest = good(LINES[1:], 6.0 - lyric_alignment.RESTART_LEAD)
     rest[5] = half(rest[5])
     _, report, calls = run(tmp_path, [collapse(good(LINES), 2, 7), rest])
     assert len(calls) == 2 and report.result == "success"

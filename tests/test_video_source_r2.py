@@ -14,8 +14,19 @@ from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import lyric_file, make_library, make_song, options
 from tests.test_video_source import ass_file, movie, run
-from thebooth import audio, cache, cli, library, models, tools, video, video_options
+from thebooth import (
+    audio,
+    cache,
+    cli,
+    export_prepare,
+    models,
+    song_source,
+    tools,
+    video,
+    video_options,
+)
 from thebooth.progress import Progress
+from thebooth.video_options import Backdrop
 
 
 @pytest.fixture
@@ -48,7 +59,7 @@ def test_listing_video_without_hash_or_audio_open(
         pytest.fail("목록 조회에서 음원 파일을 열었습니다")
 
     monkeypatch.setattr(cache, "file_sha256", no_hash)
-    monkeypatch.setattr(library, "AudioFile", no_audio)
+    monkeypatch.setattr(song_source, "AudioFile", no_audio)
     assert not lib.list()[0]["unreadable"]
     assert not lib.detail(lib.read(song.id))["unreadable"]
 
@@ -73,7 +84,9 @@ def test_source_render_command_scopes_input_and_metadata(
         Path(command[-1]).write_bytes(b"synthetic")
 
     monkeypatch.setattr(video, "_run_ffmpeg", fake_run)
-    video.render(ass_file(tmp_path), sound, result, tmp_path / "ffmpeg", source_video=source)
+    video.render(
+        ass_file(tmp_path), sound, result, tmp_path / "ffmpeg", Backdrop(source_video=source)
+    )
     command = commands[0]
     first_input = command.index("-i")
     assert command[first_input - 2 : first_input] == ["-protocol_whitelist", "file,pipe"]
@@ -116,7 +129,7 @@ def test_anamorphic_source_preserves_display_shape(ffmpeg: Path, tmp_path: Path)
     with AudioFile(str(sound), "w", audio.SAMPLE_RATE, 1) as wav:
         wav.write(np.zeros((1, audio.SAMPLE_RATE // 2), dtype=np.float32))
     result = tmp_path / "out.mp4"
-    video.render(ass_file(tmp_path), sound, result, ffmpeg, source_video=source)
+    video.render(ass_file(tmp_path), sound, result, ffmpeg, Backdrop(source_video=source))
     raw = run(
         ffmpeg, "-i", str(result), "-frames:v", "1", "-vf", "format=gray", "-f", "rawvideo", "-"
     ).stdout
@@ -162,7 +175,7 @@ def test_source_metadata_and_chapters_are_not_copied(ffmpeg: Path, tmp_path: Pat
     with AudioFile(str(sound), "w", audio.SAMPLE_RATE, 1) as wav:
         wav.write(np.zeros((1, audio.SAMPLE_RATE // 2), dtype=np.float32))
     result = tmp_path / "out.mp4"
-    video.render(ass_file(tmp_path), sound, result, ffmpeg, source_video=tagged)
+    video.render(ass_file(tmp_path), sound, result, ffmpeg, Backdrop(source_video=tagged))
     after = run(ffmpeg, "-i", str(result), "-f", "ffmetadata", "-").stdout.decode()
     assert "synthetic-title" not in after and "synthetic-chapter" not in after
     probe = subprocess.run(
@@ -224,7 +237,7 @@ def test_export_only_probes_selected_source(
         probes.append(path)
         return original(path, executable)
 
-    monkeypatch.setattr(library, "validate_video", probe)
+    monkeypatch.setattr(export_prepare, "validate_video", probe)
     for selection in ("solid", "image"):
         lib.prepare_export(
             song.id,

@@ -8,10 +8,12 @@ from typing import Any
 
 import pytest
 
+from tests.flat_options import subtitle_look
 from thebooth import fonts, phone_fonts, subtitles
 from thebooth.align import Word
 from thebooth.lyrics import LyricUnit
 from thebooth.melody import Note
+from thebooth.subtitles.widths import ruby_positions
 from thebooth.visualizer.common import Scene
 
 
@@ -65,7 +67,6 @@ CASES: dict[str, dict[str, Any]] = {
         "artist": "Sample Band",
         "title_card": 4.0,
         "countdown": 3.0,
-        "visualizer": Scene([Note(6.0, 7.0, 60)], "radar", "bars", ()),
     },
     "1080p": {
         "resolution": "1920x1080",
@@ -75,6 +76,7 @@ CASES: dict[str, dict[str, Any]] = {
         "title_card": 3.0,
     },
 }
+SCENES = {"full": Scene([Note(6.0, 7.0, 60)], "radar", "bars", ())}
 
 
 @pytest.fixture(params=["darwin", "win32"])
@@ -104,7 +106,9 @@ PC_DIGESTS = {
 
 @pytest.mark.parametrize("case", list(CASES))
 def test_pc_subtitles_stay_byte_identical(system: str, case: str) -> None:
-    ass, _ = subtitles.generate_with_warnings(UNITS, aligned(), **CASES[case])
+    ass, _ = subtitles.generate_with_warnings(
+        UNITS, aligned(), subtitle_look(**CASES[case]), visualizer=SCENES.get(case)
+    )
     digest = hashlib.sha256(ass.encode("utf-8")).hexdigest()
     assert digest == PC_DIGESTS[f"{system}-{case}"]
 
@@ -117,7 +121,11 @@ def test_phone_subtitles_name_only_public_fonts_and_do_not_depend_on_the_pc(
     system: str, case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ass, _ = subtitles.generate_with_warnings(
-        UNITS, aligned(), **CASES[case], faces=phone_fonts.faces()
+        UNITS,
+        aligned(),
+        subtitle_look(**CASES[case]),
+        visualizer=SCENES.get(case),
+        faces=phone_fonts.faces(),
     )
     families = {line.split(",")[1] for line in ass.splitlines() if line.startswith("Style: ")}
     assert families == {"Noto Sans CJK JP", "Noto Sans CJK KR"}
@@ -126,7 +134,11 @@ def test_phone_subtitles_name_only_public_fonts_and_do_not_depend_on_the_pc(
     monkeypatch.setattr(fonts, "advances", lambda _key: None)
     monkeypatch.setattr(fonts, "jp_advances", lambda: None)
     again, _ = subtitles.generate_with_warnings(
-        UNITS, aligned(), **CASES[case], faces=phone_fonts.faces()
+        UNITS,
+        aligned(),
+        subtitle_look(**CASES[case]),
+        visualizer=SCENES.get(case),
+        faces=phone_fonts.faces(),
     )
     assert again == ass
 
@@ -138,7 +150,7 @@ def test_phone_widths_come_from_the_pinned_fonts() -> None:
     assert widths[ord("A")] != phone_fonts.advances("kr")[1][ord("A")]
     assert phone_fonts.advances("kr-bold") == phone_fonts.advances("jp")
     # 앞 글자들의 폭과 글자 사이 1px을 더한 자리의 가운데에 루비가 온다.
-    (center,) = subtitles._ruby_positions("夜明け", ((1, 2, "あ"),), 54, 80, 7, phone_fonts.faces())
+    (center,) = ruby_positions("夜明け", ((1, 2, "あ"),), 54, 80, 7, phone_fonts.faces())
     advance = 54 * 1000 / 1448
     assert center == pytest.approx(80 + advance + 1 + (advance + 1) / 2)
 

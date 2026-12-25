@@ -15,12 +15,13 @@ from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library, song_client
 from tests.test_timing_editor import _long_song
-from thebooth import align, audio, lyrics, subtitles, timing
+from thebooth import align, audio, lyrics, song_timing, subtitles, timing, timing_batch, waveform
+from thebooth.subtitles.blocks import place_blocks
 
 
 @pytest.fixture(autouse=True)
 def _successful_batch_results_generate_ass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    original = timing.prepare_batch
+    original = timing_batch.prepare_batch
     serial = 0
 
     def checked(
@@ -36,12 +37,12 @@ def _successful_batch_results_generate_ass(tmp_path: Path, monkeypatch: pytest.M
             folder.mkdir(exist_ok=True)
             serial += 1
             result_path = folder / f"{serial}.json"
-            timing._write(result_path, data, timing._counts([unit.text for unit in units]))
+            timing._write(result_path, data, timing.count_texts([unit.text for unit in units]))
             exported = timing.blocks(units, alignment, result_path)
             assert subtitles.generate(units, alignment, overrides=timing.overrides(exported))
         return data, rows, problems
 
-    monkeypatch.setattr(timing, "prepare_batch", checked)
+    monkeypatch.setattr(timing_batch, "prepare_batch", checked)
 
 
 def _aligner_factory() -> tuple[align.Aligner, str]:
@@ -76,7 +77,7 @@ def test_batch_end_to_end_and_atomic_validation(tmp_path: Path) -> None:
         assert client.put(f"{base}/lyrics/editor", headers=HEADERS, json=body).status_code == 200
         wait_for(client, client.post(f"{base}/make", headers=HEADERS).json()["job_id"], "done")
         lib = make_library(tmp_path)
-        units, aligned = lib._timing_alignment(lib.read(song_id))
+        units, aligned = song_timing.timing_alignment(lib, lib.read(song_id))
         path = lib.folder(song_id) / "char_timing.json"
         original = subtitles.generate(units, aligned)
         initial_blocks = client.get(f"{base}/timing", headers=HEADERS).json()["blocks"]
@@ -88,7 +89,7 @@ def test_batch_end_to_end_and_atomic_validation(tmp_path: Path) -> None:
             units, aligned, overrides=timing.overrides(lib.timing_blocks(song_id))
         )
         update: list[dict[str, Any]] = [{"index": 2, "chars": [[12.5, 13.5]]}]
-        _, preview, issues = timing.prepare_batch(path, units, aligned, update)
+        _, preview, issues = timing_batch.prepare_batch(path, units, aligned, update)
         assert not issues and not path.exists()
         assert preview[2]["chars"][0]["start"] == 12.5
         saved = client.put(f"{base}/timing", headers=HEADERS, json={"blocks": update})
@@ -177,18 +178,18 @@ def test_range_waveform_uses_whole_song_peak_without_writing_cache(tmp_path: Pat
     values = np.linspace(-0.2, 0.2, 4000, dtype=np.float32)
     values[-1] = 0.8
     np.save(path, np.stack([values, -values]))
-    full = timing.waveform(path, cache, "key", 40)
+    full = waveform.waveform(path, cache, "key", 40)
     before = cache.read_bytes()
-    result = timing.waveform_range(path, "key", 0, 1000 / audio.SAMPLE_RATE, 10)
+    result = waveform.waveform_range(path, "key", 0, 1000 / audio.SAMPLE_RATE, 10)
     assert np.asarray(result["values"]) == pytest.approx(np.asarray(full["values"][:10]))
     assert max(abs(value) for pair in result["values"] for value in pair) < 0.3
     assert cache.read_bytes() == before
-    assert timing.waveform_range(path, "key", 0, 999, 10)["end"] == full["duration"]
+    assert waveform.waveform_range(path, "key", 0, 999, 10)["end"] == full["duration"]
     for start, end in [(-1.0, 1.0), (0.0, 0.0), (1.0, 2.0)]:
         with pytest.raises(ValueError):
-            timing.waveform_range(path, "key", start, end, 10)
+            waveform.waveform_range(path, "key", start, end, 10)
     with pytest.raises(ValueError):
-        timing.waveform_range(path, "key", 0, 1, 10001)
+        waveform.waveform_range(path, "key", 0, 1, 10001)
 
 
 def test_error_uses_exact_block_number_for_double_digit_lyric_lines(tmp_path: Path) -> None:
@@ -201,7 +202,7 @@ def test_error_uses_exact_block_number_for_double_digit_lyric_lines(tmp_path: Pa
         for index, text in enumerate(texts)
     ]
     path = tmp_path / "char_timing.json"
-    _, _, problems = timing.prepare_batch(
+    _, _, problems = timing_batch.prepare_batch(
         path, units, aligned, [{"index": 12, "span": [21.2, 21.4]}]
     )
     assert problems[0]["code"] == "unplaceable"
@@ -215,7 +216,7 @@ def test_batch_rejects_character_order_in_dry_run(tmp_path: Path) -> None:
     _, units = lyrics.load(source)
     aligned = [[align.Word("가나", 1, 2, 0.9)]]
     path = tmp_path / "char_timing.json"
-    _, _, problems = timing.prepare_batch(
+    _, _, problems = timing_batch.prepare_batch(
         path, units, aligned, [{"index": 0, "chars": [[1.0, 1.5], [1.4, 1.8]]}]
     )
     assert problems[0]["code"] == "invalid_timing"
@@ -404,7 +405,7 @@ def test_unrequested_legacy_override_drop_is_rejected_atomically(tmp_path: Path)
         timing._write(
             path,
             {timing.text_key("다"): [{"occurrence": 0, "chars": [[13.5, 14.0]]}]},
-            timing._counts(["가", "나", "다"]),
+            timing.count_texts(["가", "나", "다"]),
         )
         before = path.read_bytes()
         old = client.get(f"{base}/timing", headers=HEADERS).json()["blocks"][2]
@@ -452,7 +453,7 @@ def test_shared_same_slot_cases_match_output_rules(tmp_path: Path) -> None:
         path.unlink(missing_ok=True)
         updates: list[dict[str, Any]]
         if case.get("kind") == "reset":
-            original, _, initial_problems = timing.prepare_batch(
+            original, _, initial_problems = timing_batch.prepare_batch(
                 path,
                 units,
                 aligned,
@@ -462,7 +463,7 @@ def test_shared_same_slot_cases_match_output_rules(tmp_path: Path) -> None:
                 ],
             )
             assert not any(p["level"] == "error" for p in initial_problems)
-            timing._write(path, original, timing._counts([unit.text for unit in units]))
+            timing._write(path, original, timing.count_texts([unit.text for unit in units]))
             rows = timing.blocks(units, aligned, path)
             assert rows[2]["output_end"] == 16.5 and rows[2]["auto_end"] == 15.0
             updates = [{"index": 2}]
@@ -476,7 +477,7 @@ def test_shared_same_slot_cases_match_output_rules(tmp_path: Path) -> None:
                 {"index": 0, "span": [case.get("prevStart", 10.0), case.get("prevEnd", 11.0)]},
                 {"index": 2, "span": [case["start"], case["end"]]},
             ]
-        data, preview, problems = timing.prepare_batch(
+        data, preview, problems = timing_batch.prepare_batch(
             path,
             units,
             aligned,
@@ -488,9 +489,9 @@ def test_shared_same_slot_cases_match_output_rules(tmp_path: Path) -> None:
         levels = {str(p["index"]): p["level"] for p in same_slot}
         assert levels == case["levels"], case["name"]
         if all(p["level"] != "error" for p in problems):
-            timing._write(path, data, timing._counts([unit.text for unit in units]))
+            timing._write(path, data, timing.count_texts([unit.text for unit in units]))
             export_rows = timing.blocks(units, aligned, path)
-            rendered = subtitles._blocks(units, aligned, timing.overrides(export_rows))
+            rendered = place_blocks(units, aligned, timing.overrides(export_rows))
             assert subtitles.generate(units, aligned, overrides=timing.overrides(export_rows))
             assert [(r["output_start"], r["output_end"]) for r in preview] == [
                 (b.chars[0][1], b.chars[-1][2]) for b in rendered
@@ -511,7 +512,7 @@ def test_adjacent_overlap_does_not_cause_batch_warning(tmp_path: Path) -> None:
         [align.Word(text, start, end, 0.9)]
         for text, start, end in [("가", 10.0, 11.0), ("나", 12.0, 13.0), ("다", 14.0, 17.0)]
     ]
-    _, rows, problems = timing.prepare_batch(
+    _, rows, problems = timing_batch.prepare_batch(
         tmp_path / "timing.json", units, aligned, [{"index": 2, "span": [12.5, 13.5]}]
     )
     assert rows[1]["chars"][0]["start"] < rows[2]["chars"][0]["start"] < rows[1]["chars"][-1]["end"]
@@ -530,7 +531,7 @@ def test_late_show_warning_reports_actual_delay(tmp_path: Path) -> None:
             ("다", 31.64, 32.5),
         ]
     ]
-    _, _, problems = timing.prepare_batch(
+    _, _, problems = timing_batch.prepare_batch(
         tmp_path / "timing.json", units, aligned, [{"index": 0, "span": [30.8, 31.77]}]
     )
     late = next(problem for problem in problems if problem["code"] == "late_show")
@@ -556,9 +557,13 @@ def test_warnings_exclude_distant_untouched_pairs(tmp_path: Path) -> None:
         [align.Word(text, start, end, 0.9)] for text, (start, end) in zip(texts, times, strict=True)
     ]
     path = tmp_path / "timing.json"
-    _, _, unrelated = timing.prepare_batch(path, units, aligned, [{"index": 0, "span": [1.1, 2.1]}])
+    _, _, unrelated = timing_batch.prepare_batch(
+        path, units, aligned, [{"index": 0, "span": [1.1, 2.1]}]
+    )
     assert unrelated == []
-    _, _, related = timing.prepare_batch(path, units, aligned, [{"index": 4, "span": [9.0, 10.0]}])
+    _, _, related = timing_batch.prepare_batch(
+        path, units, aligned, [{"index": 4, "span": [9.0, 10.0]}]
+    )
     assert any(p["index"] == 4 and p["code"] == "hide_shortened" for p in related)
 
 
@@ -570,7 +575,7 @@ def test_order_warning_for_moved_previous_block_stays_on_requested_index(tmp_pat
         [align.Word(text, start, end, 0.9)]
         for text, start, end in [("가", 1.0, 2.0), ("나", 3.0, 4.0), ("다", 8.0, 9.0)]
     ]
-    _, _, problems = timing.prepare_batch(
+    _, _, problems = timing_batch.prepare_batch(
         tmp_path / "timing.json", units, aligned, [{"index": 0, "span": [4.5, 5.5]}]
     )
     order = [problem for problem in problems if problem["code"] == "out_of_order"]
@@ -589,14 +594,18 @@ def test_unplaceable_automatic_alignment_can_be_inspected_and_fixed(tmp_path: Pa
     ]
     path = tmp_path / "timing.json"
     with pytest.raises(ValueError, match="표시 시간을 배치"):
-        subtitles._blocks(units, aligned)
+        place_blocks(units, aligned)
     with pytest.raises(ValueError, match="표시 시간을 배치"):
         timing.blocks(units, aligned, path)
     rows = timing.blocks(units, aligned, path, allow_unplaceable=True)
     assert (rows[0]["output_end"], rows[2]["output_end"]) == (11.0, 10.8)
-    _, _, errors = timing.prepare_batch(path, units, aligned, [{"index": 1, "span": [12, 13]}])
+    _, _, errors = timing_batch.prepare_batch(
+        path, units, aligned, [{"index": 1, "span": [12, 13]}]
+    )
     assert {p["index"] for p in errors if p["code"] == "unplaceable"} == {0, 2}
-    _, _, fixed = timing.prepare_batch(path, units, aligned, [{"index": 2, "span": [10.5, 11.5]}])
+    _, _, fixed = timing_batch.prepare_batch(
+        path, units, aligned, [{"index": 2, "span": [10.5, 11.5]}]
+    )
     assert all(problem["level"] != "error" for problem in fixed)
 
 
@@ -667,7 +676,7 @@ def test_automatic_open_fixture_counts_match_output_late_show(tmp_path: Path) ->
             for text, (start, end) in zip(texts, case["times"], strict=True)
         ]
         rows = timing.blocks(units, aligned, tmp_path / "missing.json")
-        rendered = subtitles._blocks(units, aligned, timing.overrides(rows))
+        rendered = place_blocks(units, aligned, timing.overrides(rows))
         assert all(not row["modified"] for row in rows)
         assert [[row["output_start"], row["output_end"]] for row in rows] == [
             [block.chars[0][1], block.chars[-1][2]] for block in rendered
@@ -685,18 +694,18 @@ def test_legacy_chars_batch_uses_strict_export_path_atomically(tmp_path: Path) -
         for text, start, end in [("가", 10.0, 11.0), ("나", 12.0, 13.0), ("다", 14.0, 15.0)]
     ]
     path = tmp_path / "char_timing.json"
-    counts = timing._counts([unit.text for unit in units])
+    counts = timing.count_texts([unit.text for unit in units])
     timing._write(
         path, {timing.text_key("다"): [{"occurrence": 0, "chars": [[15.8, 16.6]]}]}, counts
     )
     before = path.read_bytes()
     assert timing.blocks(units, aligned, path)[2]["modified"]
-    _, _, problems = timing.prepare_batch(
+    _, _, problems = timing_batch.prepare_batch(
         path, units, aligned, [{"index": 0, "span": [15.5, 16.5], "chars": [[15.5, 16.5]]}]
     )
     assert {p["index"] for p in problems if p["code"] == "unplaceable"} == {0, 2}
     assert path.read_bytes() == before
-    data, rows, problems = timing.prepare_batch(
+    data, rows, problems = timing_batch.prepare_batch(
         path, units, aligned, [{"index": 0, "span": [10.5, 11.5], "chars": [[10.5, 11.5]]}]
     )
     assert all(p["level"] != "error" for p in problems)
@@ -706,7 +715,7 @@ def test_legacy_chars_batch_uses_strict_export_path_atomically(tmp_path: Path) -
     assert subtitles.generate(units, aligned, overrides=timing.overrides(export_rows))
     assert [(r["output_start"], r["output_end"]) for r in rows] == [
         (b.chars[0][1], b.chars[-1][2])
-        for b in subtitles._blocks(units, aligned, timing.overrides(export_rows))
+        for b in place_blocks(units, aligned, timing.overrides(export_rows))
     ]
 
 
@@ -735,12 +744,12 @@ def test_legacy_chars_http_rejection_preserves_file_and_valid_save_exports(tmp_p
         assert response.status_code == 200
         wait_for(client, client.post(f"{base}/make", headers=HEADERS).json()["job_id"], "done")
         lib = make_library(tmp_path)
-        units, aligned = lib._timing_alignment(lib.read(song_id))
+        units, aligned = song_timing.timing_alignment(lib, lib.read(song_id))
         path = lib.folder(song_id) / "char_timing.json"
         timing._write(
             path,
             {timing.text_key("다"): [{"occurrence": 0, "chars": [[15.8, 16.6]]}]},
-            timing._counts([unit.text for unit in units]),
+            timing.count_texts([unit.text for unit in units]),
         )
         before = path.read_bytes()
         rejected = client.put(
@@ -775,14 +784,14 @@ def test_batch_rejects_unrequested_legacy_override_reviving(tmp_path: Path) -> N
         for text, (start, end) in zip("가나다라마", times, strict=True)
     ]
     path = tmp_path / "char_timing.json"
-    counts = timing._counts([unit.text for unit in units])
+    counts = timing.count_texts([unit.text for unit in units])
     timing._write(
         path, {timing.text_key("다"): [{"occurrence": 0, "chars": [[15.5, 16.3]]}]}, counts
     )
     before = path.read_bytes()
     old = timing.blocks(units, aligned, path)[2]
     assert not old["modified"] and (old["output_start"], old["output_end"]) == (14, 15)
-    _, _, problems = timing.prepare_batch(
+    _, _, problems = timing_batch.prepare_batch(
         path, units, aligned, [{"index": 4, "span": [20, 20.5], "chars": [[20, 20.5]]}]
     )
     issue = next(p for p in problems if p["code"] == "override_changed")
@@ -801,12 +810,12 @@ def test_batch_allows_unrequested_display_window_change_without_output_change(
         for text, start, end in [("가", 10.0, 11.0), ("나", 12.0, 13.0), ("다", 14.0, 15.0)]
     ]
     path = tmp_path / "char_timing.json"
-    counts = timing._counts([unit.text for unit in units])
+    counts = timing.count_texts([unit.text for unit in units])
     timing._write(
         path, {timing.text_key("가"): [{"occurrence": 0, "chars": [[10.1, 10.9]]}]}, counts
     )
     before = timing.blocks(units, aligned, path)[0]
-    data, rows, problems = timing.prepare_batch(
+    data, rows, problems = timing_batch.prepare_batch(
         path, units, aligned, [{"index": 2, "span": [11.4, 12.0]}]
     )
     assert all(p["level"] != "error" for p in problems)
@@ -856,12 +865,12 @@ def test_reviving_legacy_override_returns_400_without_writing(tmp_path: Path) ->
         assert response.status_code == 200
         wait_for(client, client.post(f"{base}/make", headers=HEADERS).json()["job_id"], "done")
         lib = make_library(tmp_path)
-        units, _ = lib._timing_alignment(lib.read(song_id))
+        units, _ = song_timing.timing_alignment(lib, lib.read(song_id))
         path = lib.folder(song_id) / "char_timing.json"
         timing._write(
             path,
             {timing.text_key("다"): [{"occurrence": 0, "chars": [[15.5, 16.3]]}]},
-            timing._counts([unit.text for unit in units]),
+            timing.count_texts([unit.text for unit in units]),
         )
         before = path.read_bytes()
         assert not client.get(f"{base}/timing", headers=HEADERS).json()["blocks"][2]["modified"]

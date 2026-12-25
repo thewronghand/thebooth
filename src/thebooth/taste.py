@@ -15,7 +15,6 @@ import shutil
 import tempfile
 import time
 import wave
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,7 +23,8 @@ from typing import Any, Literal
 import numpy as np
 from pedalboard.io import AudioFile
 
-from thebooth import audio, cache, library, models, pipeline, playback
+from thebooth import audio, cache, library, models, pipeline, playback_files, song_status
+from thebooth.make_options import SeparatorFactory
 from thebooth.progress import Progress
 from thebooth.stems import MrMethod, Stems, make_mr
 
@@ -81,7 +81,7 @@ def check_model(model_id: str, models_root: Path, *, installed: bool) -> models.
 
 
 def _input_sha(song: library.Song) -> str:
-    return library.Library._separation_input_sha(song)
+    return song_status.separation_input_sha(song)
 
 
 def _source_stat(lib: library.Library, song: library.Song) -> tuple[int, int]:
@@ -235,7 +235,7 @@ def run(
     lib: library.Library,
     item: Plan,
     reporter: Progress,
-    factory: Callable[[], tuple[pipeline.Separator, str]] | None = None,
+    factory: SeparatorFactory | None = None,
 ) -> dict[str, Any]:
     reporter.check_cancelled()
     reporter.stage("load")
@@ -279,7 +279,7 @@ def run(
     try:
         gains: dict[str, float] = {}
         for kind, samples in tracks.items():
-            temp, gain = playback._wav(staging, samples)
+            temp, gain = playback_files.write_wav(staging, samples)
             os.replace(temp, staging / f"{kind}.wav")
             gains[kind] = gain
         meta = {
@@ -365,7 +365,7 @@ def track(lib: library.Library, song_id: str, taste_id: str, kind: TasteKind) ->
 
 
 def wav_bytes(samples: audio.Audio) -> tuple[bytes, float]:
-    """`playback._wav`와 같은 형식(16비트, 피크로 나눈 배율)을 메모리에 쓴다."""
+    """`playback_files.write_wav`와 같은 형식(16비트, 피크로 나눈 배율)을 메모리에 쓴다."""
     gain = max(1.0, float(np.abs(samples).max(initial=0.0)))
     if not math.isfinite(gain):
         raise ValueError("재생할 음원의 값이 올바르지 않습니다.")
@@ -401,9 +401,9 @@ def source_excerpt(lib: library.Library, song: library.Song, start: float) -> tu
 def sweep_temp(root: Path, now: float | None = None) -> int:
     """강제 종료로 보관함 최상위에 남은 맛보기 임시 폴더를 지운다.
 
-    `playback.sweep_temp`와 같은 규칙(오래된 것만).
+    `playback_files.sweep_temp`와 같은 규칙(오래된 것만).
     """
-    limit = (time.time() if now is None else now) - playback.TEMP_SWEEP_AGE_SECONDS
+    limit = (time.time() if now is None else now) - playback_files.TEMP_SWEEP_AGE_SECONDS
     removed = 0
     try:
         candidates = list(root.glob(f"{TEMP_PREFIX}*"))

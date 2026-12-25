@@ -13,7 +13,7 @@ from tests.test_editor_mixer import fixtures, prepare
 from tests.test_editor_mixer_round2 import setup_video_song
 from tests.test_server import HEADERS
 from tests.test_song_library import make_library
-from thebooth import audio, cache, library, melody, pipeline, playback
+from thebooth import audio, cache, library, melody, pipeline, playback, playback_files
 from thebooth.stems import Stems
 
 
@@ -266,10 +266,10 @@ def test_sweep_temp_removes_only_stale_playback_files(tmp_path: Path) -> None:
     for path in (old, fresh, other):
         path.write_bytes(b"x")
     now = 10_000.0
-    os.utime(old, (now - playback.TEMP_SWEEP_AGE_SECONDS - 1,) * 2)
+    os.utime(old, (now - playback_files.TEMP_SWEEP_AGE_SECONDS - 1,) * 2)
     os.utime(fresh, (now - 5,) * 2)
-    os.utime(other, (now - playback.TEMP_SWEEP_AGE_SECONDS - 1,) * 2)
-    assert playback.sweep_temp(tmp_path, now=now) == 1
+    os.utime(other, (now - playback_files.TEMP_SWEEP_AGE_SECONDS - 1,) * 2)
+    assert playback_files.sweep_temp(tmp_path, now=now) == 1
     assert not old.exists() and fresh.exists() and other.exists()
 
 
@@ -282,7 +282,7 @@ def test_server_start_sweeps_stale_playback_files(tmp_path: Path) -> None:
         root = make_library(tmp_path).root
     stale = root / ".playback-crashed.wav"
     stale.write_bytes(b"x")
-    old = time.time() - playback.TEMP_SWEEP_AGE_SECONDS - 60
+    old = time.time() - playback_files.TEMP_SWEEP_AGE_SECONDS - 60
     os.utime(stale, (old, old))
     with fixtures(tmp_path):
         assert not stale.exists()

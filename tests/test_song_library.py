@@ -16,13 +16,29 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.fake_ffmpeg import FakeProcess
+from tests.flat_options import make_options
 from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, TOKEN, wait_for
-from thebooth import audio, cache, library, models, pipeline, server, tools
-from thebooth.library import KEY_UNITS
+from thebooth import (
+    audio,
+    cache,
+    export_files,
+    library,
+    models,
+    pipeline,
+    server,
+    song_background,
+    tools,
+)
+from thebooth.export_files import safe_title
+from thebooth.export_plan import KEY_UNITS
+from thebooth.make_options import Separator
 from thebooth.progress import JobCancelled, NullProgress
+from thebooth.song import ID_RE
+from thebooth.song_export import Drawing
+from thebooth.song_preview import PreviewScreen
 from thebooth.stems import Stems
 from thebooth.visualizer.common import VisualizerStyle
 
@@ -75,7 +91,7 @@ def test_create_list_corruption_and_delete(tmp_path: Path, monkeypatch: pytest.M
     lib = make_library(tmp_path)
     source = _song(tmp_path).rename(tmp_path / "Original.WAV")
     song = lib.create(source)
-    assert library.ID_RE.fullmatch(song.id)
+    assert ID_RE.fullmatch(song.id)
     folder = lib.folder(song.id)
     assert song.source is not None
     assert song.title == "Original" and song.source.filename == "source.wav"
@@ -173,15 +189,17 @@ def test_copy_existing_caches_without_writing_new_cache(tmp_path: Path) -> None:
         source,
         tmp_path / "warm.mp3",
         0,
+        make_options(
+            separator_factory=sep.factory,
+            guide=True,
+            pitch_factory=pit.factory,
+            lyrics=lyric,
+            video_output=tmp_path / "warm.mp4",
+            aligner_factory=ali.factory,
+            video_renderer=renderer,
+        ),
         models_root=lib.models_root,
         cache_root=lib.cache_root,
-        separator_factory=sep.factory,
-        guide=True,
-        pitch_factory=pit.factory,
-        lyrics=lyric,
-        video_output=tmp_path / "warm.mp4",
-        aligner_factory=ali.factory,
-        video_renderer=renderer,
     )
     song = lib.create(source)
     lib.set_lyrics(song.id, lyric, None, "ja")
@@ -224,7 +242,7 @@ def test_names_multi_export_and_preconditions(tmp_path: Path) -> None:
         variants=[{"key": 0}, {"gender": "f2m", "key": 0}, {"gender": "m2f", "key": -1}],
     )
     prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
-    result = lib.export(song.id, settings, prepared, video_renderer=renderer)
+    result = lib.export(song.id, settings, prepared, Drawing(video_renderer=renderer))
     first, second, third = result.variants
     assert first["label"] == "원키" and first["paths"]["mp3"].name == "_CON - 원키 (2).mp3"
     assert {path.stem for key, path in first["paths"].items() if key != "vocals"} == {
@@ -236,9 +254,9 @@ def test_names_multi_export_and_preconditions(tmp_path: Path) -> None:
     assert (tmp_path / "_CON - 원키.ass").read_bytes() == b"existing"
     assert not list(tmp_path.glob("*.bak*"))
     assert lib.read(song.id).export_defaults == settings
-    assert len(library.safe_title("😀" * 150).encode("utf-8")) <= 120
-    assert library.safe_title('bad<>:"/\\|?* .').endswith("_")
-    assert library.safe_title("COM¹.txt") == "_COM¹.txt"
+    assert len(safe_title("😀" * 150).encode("utf-8")) <= 120
+    assert safe_title('bad<>:"/\\|?* .').endswith("_")
+    assert safe_title("COM¹.txt") == "_COM¹.txt"
     with pytest.raises(ValueError):
         options(tmp_path, variants=[{"key": 0}, {"key": 0}])
     with pytest.raises(ValueError):
@@ -306,9 +324,11 @@ def test_export_request_takes_the_theme_style_but_does_not_keep_it(
     seen: list[Any] = []
     export = library.Library.export
 
-    def spy(self: library.Library, *args: Any, **values: Any) -> library.ExportResult:
-        seen.append(values["visualizer_style"])
-        return export(self, *args, **values)
+    def spy(
+        self: library.Library, song_id: str, body: Any, prepared: Any, drawing: Drawing, **rest: Any
+    ) -> library.ExportResult:
+        seen.append(drawing.visualizer_style)
+        return export(self, song_id, body, prepared, drawing, **rest)
 
     monkeypatch.setattr(library.Library, "export", spy)
     with song_client(
@@ -405,9 +425,9 @@ def test_export_progress_cancel_partial_and_real_render_wrapper(
 def song_client(tmp_path: Path, **kwargs: Any) -> Iterator[TestClient]:
     app = server.create_app(
         TOKEN,
-        models_root=tmp_path / "models",
-        cache_root=tmp_path / "cache",
-        songs_root=tmp_path / "songs",
+        roots=server.Roots(
+            models=tmp_path / "models", cache=tmp_path / "cache", songs=tmp_path / "songs"
+        ),
         **kwargs,
     )
     with TestClient(app) as client:
@@ -419,7 +439,7 @@ def test_api_auth_validation_jobs_409_and_delete(tmp_path: Path) -> None:
     started, release = threading.Event(), threading.Event()
     separator, extractor = FakeSeparator(), FakePitch()
 
-    def slow_factory() -> tuple[pipeline.Separator, str]:
+    def slow_factory() -> tuple[Separator, str]:
         inner, device = separator.factory()
 
         def run(mix: audio.Audio) -> Any:
@@ -746,7 +766,7 @@ def test_api_failed_second_render_preserves_completed_outputs(
 def test_export_file_created_by_another_process_has_korean_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    original = library.available_paths
+    original = export_files.available_paths
     collided: list[Path] = []
 
     def create_collision(folder: Path, title: str, variant: library.Variant) -> dict[str, Path]:
@@ -763,7 +783,7 @@ def test_export_file_created_by_another_process_has_korean_error(
         ).json()["id"]
         job = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]
         wait_for(client, job, "done")
-        monkeypatch.setattr(library, "available_paths", create_collision)
+        monkeypatch.setattr(export_files, "available_paths", create_collision)
         response = client.post(
             f"/songs/{song_id}/export",
             headers=HEADERS,
@@ -814,7 +834,7 @@ def test_mp4_only_uses_internal_audio_and_ffmpeg_is_checked(
     with pytest.raises(ValueError, match="ffmpeg"):
         lib.prepare_export(song.id, settings)
     prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
-    result = lib.export(song.id, settings, prepared, video_renderer=renderer)
+    result = lib.export(song.id, settings, prepared, Drawing(video_renderer=renderer))
     assert set(result.variants[0]["paths"]) == {"mp4", "ass"}
     assert not (tmp_path / "song - 원키.mp3").exists()
 
@@ -1094,7 +1114,7 @@ def test_song_and_stems_are_synced_before_replacement(
 
 
 def test_failed_song_job_remains_available_in_detail(tmp_path: Path) -> None:
-    def fail_factory() -> tuple[pipeline.Separator, str]:
+    def fail_factory() -> tuple[Separator, str]:
         def fail(_mix: audio.Audio) -> Stems:
             raise ValueError("처리 실패 안내")
 
@@ -1252,7 +1272,7 @@ def test_background_is_locked_while_song_job_is_running(tmp_path: Path) -> None:
     image.write_bytes(b"synthetic")
     separator = FakeSeparator()
 
-    def slow() -> tuple[pipeline.Separator, str]:
+    def slow() -> tuple[Separator, str]:
         inner, device = separator.factory()
 
         def run(mix: audio.Audio) -> Any:
@@ -1295,7 +1315,7 @@ def test_background_validation_does_not_hold_lock_and_rechecks_job(
         validating.set()
         assert finish_validation.wait(10)
 
-    def slow() -> tuple[pipeline.Separator, str]:
+    def slow() -> tuple[Separator, str]:
         inner, device = separator.factory()
 
         def run(mix: audio.Audio) -> Any:
@@ -1305,7 +1325,7 @@ def test_background_validation_does_not_hold_lock_and_rechecks_job(
 
         return run, device
 
-    monkeypatch.setattr(library, "validate_image_content", validate)
+    monkeypatch.setattr(song_background, "validate_image_content", validate)
     with song_client(tmp_path, separator_factory=slow, pitch_factory=FakePitch().factory) as client:
         song_id = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()[
             "id"
@@ -1352,7 +1372,7 @@ def test_export_saves_settings_and_automatically_uses_background(tmp_path: Path)
         renderer(ass, sound, output)
 
     prepared = lib.prepare_export(song.id, settings, video_renderer=render)
-    lib.export(song.id, settings, prepared, video_renderer=render)
+    lib.export(song.id, settings, prepared, Drawing(video_renderer=render))
     assert "PlayResX: 1920\nPlayResY: 1080" in seen[0]
     assert "Style: BOX," in seen[0] and "&H40000000" in seen[0]
     defaults = lib.read(song.id).export_defaults
@@ -1360,7 +1380,7 @@ def test_export_saves_settings_and_automatically_uses_background(tmp_path: Path)
     assert defaults.box is None
     settings.box = False
     prepared = lib.prepare_export(song.id, settings, video_renderer=render)
-    lib.export(song.id, settings, prepared, video_renderer=render)
+    lib.export(song.id, settings, prepared, Drawing(video_renderer=render))
     assert "Style: BOX," not in seen[-1]
     assert lib.read(song.id).export_defaults == settings
 
@@ -1388,12 +1408,14 @@ def test_default_library_and_make_video_bytes_match_with_real_ffmpeg(
         source,
         tmp_path / "cli.mp3",
         0,
+        make_options(
+            separator_factory=FakeSeparator().factory,
+            lyrics=lyric,
+            video_output=tmp_path / "cli.mp4",
+            aligner_factory=FakeAligner().factory,
+        ),
         models_root=lib.models_root,
         cache_root=lib.cache_root,
-        separator_factory=FakeSeparator().factory,
-        lyrics=lyric,
-        video_output=tmp_path / "cli.mp4",
-        aligner_factory=FakeAligner().factory,
     )
     paths = exported.variants[0]["paths"]
     assert result.ass_output is not None and result.video_output is not None
@@ -1502,13 +1524,10 @@ def test_preview_and_exported_subtitles_follow_the_same_theme(
     settings = options(tmp_path, formats=["mp4"], box=True, box_opacity=60)
     prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
     result = lib.export(
-        song.id,
-        settings,
-        prepared,
-        video_renderer=renderer,
-        visualizer_style=style,
+        song.id, settings, prepared, Drawing(video_renderer=renderer, visualizer_style=style)
     )
-    preview, _, _ = lib.preview_subtitles(song.id, "1280x720", True, 60, [], visualizer_style=style)
+    screen = PreviewScreen("1280x720", True, 60, visualizer_style=style)
+    preview, _, _ = lib.preview_subtitles(song.id, screen, [])
     exported = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
     assert exported == preview
     assert (rf"\fn{font}" in exported) if font else (r"\fn" not in exported)

@@ -11,7 +11,8 @@ import numpy as np
 import pytest
 import torch
 
-from thebooth import align, audio, models, paths, pipeline
+from thebooth import align, audio, lyric_alignment, models, paths
+from thebooth.lyric_alignment import LyricLines
 
 
 class _Dimensions(Protocol):
@@ -239,28 +240,24 @@ def test_short_word_threshold_and_boundary(monkeypatch: pytest.MonkeyPatch, tmp_
     lyric.write_text("あ" * 10, encoding="utf-8")
     lines, units = lyrics.load(lyric)
     run = _fake_model(monkeypatch, tmp_path, samples, [])
-    result, _ = pipeline.align_lyrics(
+    result, _ = lyric_alignment.align_lyrics(
         np.zeros((2, 441), dtype=np.float32),
-        lines,
-        "ja",
+        LyricLines(lines, units, "ja"),
         tmp_path,
         NullProgress(),
         lambda: (run, "fake"),
-        units=units,
     )
     assert len(result[0]) == 10
     lyric.write_text("あ" * 5, encoding="utf-8")
     lines, units = lyrics.load(lyric)
     run = _fake_model(monkeypatch, tmp_path, samples[:5], [])
     with pytest.raises(ValueError, match="20ms 미만 단어 1/5개.*가사 파일이 노래와 맞는지 확인"):
-        pipeline.align_lyrics(
+        lyric_alignment.align_lyrics(
             np.zeros((2, 441), dtype=np.float32),
-            lines,
-            "ja",
+            LyricLines(lines, units, "ja"),
             tmp_path,
             NullProgress(),
             lambda: (run, "fake"),
-            units=units,
         )
 
 
@@ -283,8 +280,11 @@ def test_pipeline_prepares_mono_once_for_real_aligner(
         return original(vocals)
 
     monkeypatch.setattr(align, "_mono16", mono)
-    pipeline.align_lyrics(
-        np.ones((2, 44100), dtype=np.float32), lines, "ko", tmp_path, NullProgress(), units=units
+    lyric_alignment.align_lyrics(
+        np.ones((2, 44100), dtype=np.float32),
+        LyricLines(lines, units, "ko"),
+        tmp_path,
+        NullProgress(),
     )
     assert calls == 1
 
@@ -323,14 +323,12 @@ def test_alignment_exception_includes_class_but_not_message(
     lyric.write_text("そら", encoding="utf-8")
     lines, units = lyrics.load(lyric)
     with pytest.raises(ValueError, match="RuntimeError") as pipeline_error:
-        pipeline.align_lyrics(
+        lyric_alignment.align_lyrics(
             np.zeros((2, 441), dtype=np.float32),
-            lines,
-            "ja",
+            LyricLines(lines, units, "ja"),
             tmp_path,
             NullProgress(),
             lambda: (run, "fake"),
-            units=units,
         )
     assert str(pipeline_error.value) == "가사 강제 정렬에 실패했습니다 (RuntimeError)."
     assert "부르지 않는 줄" not in str(pipeline_error.value)

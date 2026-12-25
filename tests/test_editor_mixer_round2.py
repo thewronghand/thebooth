@@ -12,7 +12,18 @@ import pytest
 from tests.test_editor_mixer import fixtures, prepare
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library
-from thebooth import audio, cache, library, pipeline, playback, server, tools
+from thebooth import (
+    audio,
+    cache,
+    export_prepare,
+    library,
+    pipeline,
+    playback,
+    song_source,
+    song_status,
+    tools,
+)
+from thebooth.server import responses
 
 
 def test_peak_stems_skips_source_decode_and_memoizes(
@@ -132,7 +143,7 @@ def test_track_kind_vocals_cache_ignores_mr_method_and_open_response_survives_re
             other, _ = playback.track(lib, song, "vocals", "subtract")
             assert first == other
             expected = first.read_bytes()
-            response = server._playback_response(first, gain)
+            response = responses.playback_response(first, gain)
         stems = cache.load_stems(folder / "stems")
         assert stems is not None
         np.save(folder / "stems" / "vocals.npy", stems.vocals * 2)
@@ -230,14 +241,16 @@ def setup_video_song(
     song.source.audio_sha256 = cache.file_sha256(extracted)
     song.source.audio_size = stat.st_size
     song.source.audio_mtime_ns = stat.st_mtime_ns
-    separation, notes, _ = lib._keys(song)
+    separation, notes, _ = song_status.result_keys(lib, song)
     song.results.separation = separation
     song.results.notes = notes
     lib.save(song)
     monkeypatch.setattr(tools, "ffmpeg_path", lambda *_args: Path("fake-ffmpeg"))
-    monkeypatch.setattr(library, "validate_video", lambda *_args: True)
+    # 추출 음원 복구와 내보내기 준비가 각각 영상을 검사한다.
+    monkeypatch.setattr(song_source, "validate_video", lambda *_args: True)
+    monkeypatch.setattr(export_prepare, "validate_video", lambda *_args: True)
     monkeypatch.setattr(
-        library,
+        song_source,
         "extract_video_audio",
         lambda _source, target, _ffmpeg: target.write_bytes(audio_bytes),
     )
@@ -290,7 +303,7 @@ def test_video_recovery_with_changed_output_rejects_stale_result(
         changed = bytearray(original)
         changed[-1] ^= 1
         monkeypatch.setattr(
-            library,
+            song_source,
             "extract_video_audio",
             lambda _source, target, _ffmpeg: target.write_bytes(changed),
         )

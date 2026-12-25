@@ -1,0 +1,65 @@
+"""작업을 줄 세우기 전에 확인한 파일과, 시작할 때 그대로인지 다시 보기."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from thebooth import models, video_options
+from thebooth.tone import DARK, Shade
+from thebooth.visualizer.common import SquareStyle, WideStyle
+
+if TYPE_CHECKING:
+    from thebooth.library import Library
+
+
+@dataclass(frozen=True)
+class PreparedJob:
+    files: tuple[tuple[Path, int], ...]
+    model_id: str | None = None
+    pitch_checkpoint: Path | None = None
+    align_checkpoint: Path | None = None
+    ffmpeg: Path | None = None
+    source_snapshot: tuple[Path, int, int] | None = None
+    background: video_options.Background | None = None
+    background_image: Path | None = None
+    background_mtime_ns: int | None = None
+    visualizer: tuple[SquareStyle | None, WideStyle | None] | None = None
+    shade: Shade = DARK
+
+
+def recheck(lib: Library, prepared: PreparedJob) -> None:
+    if prepared.model_id is not None:
+        models.require_installed(prepared.model_id, lib.models_root)
+    if prepared.ffmpeg is not None:
+        from thebooth import tools
+
+        if tools.ffmpeg_path(lib.models_root) != prepared.ffmpeg:
+            raise ValueError("준비된 ffmpeg 경로가 바뀌었습니다.")
+    for path, size in prepared.files:
+        try:
+            valid = path.is_file() and path.stat().st_size == size
+        except OSError as exc:
+            if path == prepared.background_image:
+                raise ValueError("배경 이미지 파일을 확인할 수 없습니다.") from exc
+            raise ValueError("준비된 파일을 확인할 수 없습니다. 먼저 만들기를 하세요.") from exc
+        if not valid:
+            if path == prepared.background_image and not path.is_file():
+                raise ValueError("배경 이미지 파일이 없습니다.")
+            raise ValueError(f"준비된 파일이 없거나 크기가 바뀌었습니다: {path}")
+    if prepared.source_snapshot is not None:
+        path, size, mtime_ns = prepared.source_snapshot
+        try:
+            stat = path.stat()
+        except OSError as exc:
+            raise ValueError("준비된 원곡을 확인할 수 없습니다. 먼저 만들기를 하세요.") from exc
+        if (stat.st_size, stat.st_mtime_ns) != (size, mtime_ns):
+            raise ValueError("준비된 원곡이 변경되었습니다.")
+    if prepared.background_image is not None:
+        try:
+            mtime_ns = prepared.background_image.stat().st_mtime_ns
+        except OSError as exc:
+            raise ValueError("배경 이미지 파일이 없습니다.") from exc
+        if mtime_ns != prepared.background_mtime_ns:
+            raise ValueError("준비된 배경 이미지가 변경되었습니다.")

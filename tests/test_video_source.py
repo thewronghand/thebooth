@@ -5,6 +5,7 @@ import math
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -12,6 +13,7 @@ from pedalboard.io import AudioFile
 from typer.testing import CliRunner, Result
 
 from tests.conftest import REAL_FFMPEG_OVERRIDE, REAL_MODELS_ROOT
+from tests.flat_options import flat, make_options, without_models
 from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
@@ -21,14 +23,18 @@ from thebooth import (
     audio,
     cache,
     cli,
-    library,
     models,
     paths,
     pipeline,
+    song_source,
     tools,
     video,
     video_options,
 )
+from thebooth.make_check import PreparedMake
+from thebooth.make_options import MakeOptions
+from thebooth.subtitle_look import SubtitleLook
+from thebooth.video_options import Backdrop
 
 
 @pytest.fixture
@@ -228,7 +234,13 @@ def test_video_render_frame_count_size_and_determinism(
     ass = ass_file(tmp_path, resolution)
     outputs = [tmp_path / "first.mp4", tmp_path / "second.mp4"]
     for result in outputs:
-        video.render(ass, sound, result, ffmpeg, source_video=source, resolution=resolution)  # type: ignore[arg-type]
+        video.render(
+            ass,
+            sound,
+            result,
+            ffmpeg,
+            Backdrop(source_video=source, resolution=resolution),  # type: ignore[arg-type]
+        )
     assert outputs[0].read_bytes() == outputs[1].read_bytes()
     expected = math.ceil(math.nextafter((44100 + 735) / 44100 * 30, -math.inf))
     assert len(frame_values(ffmpeg, outputs[0])) == expected
@@ -263,7 +275,7 @@ def test_delayed_video_and_audio_sync(ffmpeg: Path, tmp_path: Path) -> None:
     sound = tmp_path / "sync.wav"
     video_options.extract_video_audio(source, sound, ffmpeg)
     output = tmp_path / "render.mp4"
-    video.render(ass_file(tmp_path), sound, output, ffmpeg, source_video=source)
+    video.render(ass_file(tmp_path), sound, output, ffmpeg, Backdrop(source_video=source))
     original = frame_values(ffmpeg, source, "fps=30:start_time=0,scale=1:1,format=gray")
     rendered = frame_values(ffmpeg, output)
     original_flashes = [i for i, value in enumerate(original) if value > 200]
@@ -295,9 +307,9 @@ def test_library_server_cache_defaults_and_damage(
         source,
         tmp_path / "cli.mp3",
         0,
+        make_options(separator_factory=separator.factory),
         models_root=tmp_path / "models",
         cache_root=tmp_path / "cache",
-        separator_factory=separator.factory,
     )
     assert not cli_result.cache_hit
     lib = make_library(tmp_path)
@@ -348,7 +360,7 @@ def test_library_server_cache_defaults_and_damage(
         with monkeypatch.context() as context:
             context.setattr(cache, "file_sha256", record_hash)
             context.setattr(
-                library, "AudioFile", lambda *_args: pytest.fail("음원 파일을 열었습니다")
+                song_source, "AudioFile", lambda *_args: pytest.fail("음원 파일을 열었습니다")
             )
             assert client.get("/songs", headers=HEADERS).status_code == 200
             assert client.get(f"/songs/{song.id}", headers=HEADERS).status_code == 200
@@ -418,17 +430,19 @@ def test_legacy_metadata_and_cli_validation(
     monkeypatch.setattr(paths, "models_dir", lambda: tmp_path / "models")
     lyric = lyric_file(tmp_path)
 
-    def prepare(path: Path, background: video_options.Background) -> pipeline.PreparedMake:
+    def prepare(path: Path, background: video_options.Background) -> PreparedMake:
         return pipeline.validate_make(
             path,
             tmp_path / "out.mp3",
             0,
-            video_background=background,
+            make_options(
+                video_background=background,
+                lyrics=lyric,
+                video_output=tmp_path / "movie.mp4",
+                aligner_factory=FakeAligner().factory,
+                video_renderer=lambda *_: None,
+            ),
             models_root=tmp_path / "models",
-            lyrics=lyric,
-            video_output=tmp_path / "movie.mp4",
-            aligner_factory=FakeAligner().factory,
-            video_renderer=lambda *_: None,
         )
 
     with pytest.raises(ValueError, match="원본 영상"):
@@ -440,9 +454,10 @@ def test_legacy_metadata_and_cli_validation(
     sound = _song(tmp_path)
     rendered: list[Path | None] = []
 
-    def render(_a: Path, _b: Path, _c: Path, _d: Path, **kwargs: object) -> None:
-        value = kwargs.get("source_video")
-        rendered.append(value if isinstance(value, Path) else None)
+    def render(
+        _a: Path, _b: Path, _c: Path, _d: Path, backdrop: Backdrop, **_kwargs: object
+    ) -> None:
+        rendered.append(backdrop.source_video)
 
     monkeypatch.setattr(video, "render_with_installed_tool", render)
     args = [
@@ -482,15 +497,18 @@ def test_cli_video_background_choices(
     monkeypatch.setattr(paths, "models_dir", lambda: tmp_path / "models")
     original_validate = pipeline.validate_make
 
-    def validate(*args: object, **kwargs: object) -> pipeline.PreparedMake:
-        kwargs["aligner_factory"] = FakeAligner().factory
-        kwargs["video_renderer"] = lambda *_args: None
-        return original_validate(*args, **kwargs)  # type: ignore[arg-type]
+    def validate(
+        source: Path, output: Path, key: int, options: MakeOptions, **kwargs: Any
+    ) -> PreparedMake:
+        ready = without_models(options, FakeAligner().factory)
+        return original_validate(source, output, key, ready, **kwargs)
 
     calls: list[dict[str, object]] = []
 
-    def make(_input: Path, output: Path, _key: int, **kwargs: object) -> pipeline.MakeResult:
-        calls.append(kwargs)
+    def make(
+        _input: Path, output: Path, _key: int, options: MakeOptions, **kwargs: object
+    ) -> pipeline.MakeResult:
+        calls.append(flat(options, **kwargs))
         return pipeline.MakeResult(output, None, False, "fake")
 
     monkeypatch.setattr(pipeline, "validate_make", validate)
@@ -528,13 +546,21 @@ def test_cli_video_background_choices(
         result = invoke(source, *extra)
         assert result.exit_code == 0
         assert calls[-1]["video_background"] == expected_option
-        assert isinstance(calls[-1]["prepared"], pipeline.PreparedMake)
+        assert isinstance(calls[-1]["prepared"], PreparedMake)
         assert calls[-1]["prepared"].source_video
     result = CliRunner().invoke(
         cli.app,
         ["make", str(source), "-o", str(tmp_path / "out.mp3"), "--video-background", "invalid"],
     )
     assert result.exit_code == 0 and "--video-background는 적용되지 않습니다" in result.output
+
+
+def _chosen(backdrop: Any) -> dict[str, object]:
+    """고른 배경. 원본 영상은 골랐을 때만 넣는다."""
+    chosen: dict[str, object] = {"background": backdrop.image}
+    if backdrop.source_video is not None:
+        chosen["source_video"] = backdrop.source_video
+    return chosen
 
 
 def test_cli_default_render_selection_and_box(
@@ -559,12 +585,14 @@ def test_cli_default_render_selection_and_box(
     original_render, original_subtitles = pipeline.render_video, pipeline.write_subtitles
 
     def render(*args: object, **kwargs: object) -> None:
-        render_calls.append(kwargs.copy())
+        render_calls.append(_chosen(kwargs["backdrop"]))
         original_render(*args, **kwargs)  # type: ignore[arg-type]
 
-    def subtitles(*args: object, **kwargs: object) -> tuple[Path | None, int]:
-        box_calls.append(bool(kwargs["box"]))
-        return original_subtitles(*args, **kwargs)  # type: ignore[arg-type]
+    def subtitles(
+        path: Path, units: Any, aligned: Any, look: SubtitleLook, **kwargs: Any
+    ) -> tuple[Path | None, int]:
+        box_calls.append(look.box)
+        return original_subtitles(path, units, aligned, look, **kwargs)
 
     monkeypatch.setattr(pipeline, "render_video", render)
     monkeypatch.setattr(pipeline, "write_subtitles", subtitles)
@@ -577,15 +605,17 @@ def test_cli_default_render_selection_and_box(
             source,
             tmp_path / f"audio-{index}.mp3",
             0,
+            make_options(
+                separator_factory=separator.factory,
+                lyrics=lyric,
+                video_output=tmp_path / f"output-{index}.mp4",
+                aligner_factory=aligner.factory,
+                video_renderer=renderer,
+                background=background,
+                video_background=selection,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
-            lyrics=lyric,
-            video_output=tmp_path / f"output-{index}.mp4",
-            aligner_factory=aligner.factory,
-            video_renderer=renderer,
-            background=background,
-            video_background=selection,  # type: ignore[arg-type]
         )
     assert box_calls == [True, True, False]
     assert render_calls[0]["source_video"] == source
@@ -603,7 +633,7 @@ def test_extraction_failure_removes_incoming(
         target.write_bytes(b"partial")
         raise ValueError(video_options.VIDEO_UNREADABLE)
 
-    monkeypatch.setattr(library, "extract_video_audio", fail)
+    monkeypatch.setattr(song_source, "extract_video_audio", fail)
     with pytest.raises(ValueError, match=video_options.VIDEO_UNREADABLE):
         lib.create(source)
     assert not list(lib.root.iterdir())

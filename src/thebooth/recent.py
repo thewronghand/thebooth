@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from thebooth.library import _write_json
+from thebooth import atomic_file
 
 LIMIT = 30
 
@@ -42,9 +42,9 @@ def touch(path: Path, project_path: Path, title: str, artist: str | None) -> Non
             "opened_at": datetime.now(UTC).isoformat(),
         },
     )
-    _write_json(path, json.dumps(items[:LIMIT], ensure_ascii=False, indent=2))
+    atomic_file.write_text(path, json.dumps(items[:LIMIT], ensure_ascii=False, indent=2))
 
 
 def remove(path: Path, project_path: str) -> None:
     items = [item for item in load(path) if item["path"] != project_path]
-    _write_json(path, json.dumps(items, ensure_ascii=False, indent=2))
+    atomic_file.write_text(path, json.dumps(items, ensure_ascii=False, indent=2))

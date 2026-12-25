@@ -12,8 +12,10 @@ from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import SR, FakeSeparator, _song, _write_wav
 from tests.test_server import HEADERS, TOKEN, wait_for
 from tests.test_song_library import make_library, make_song, song_client
-from thebooth import align, audio, lyrics, subtitles, timing
+from thebooth import align, audio, lyrics, song_status, subtitles, timing, timing_batch
 from thebooth.library import Library
+from thebooth.subtitles.blocks import place_blocks
+from thebooth.subtitles.karaoke import pronunciation_times
 
 
 def prepared(tmp_path: Path) -> tuple[Library, str, FakeSeparator, FakePitch, FakeAligner]:
@@ -85,7 +87,7 @@ def test_ass_uses_modified_characters_and_pronunciation(tmp_path: Path) -> None:
     lib, song_id, _, _, _ = prepared(tmp_path)
     song = lib.read(song_id)
     lines, units = lib._load_lyrics(song)
-    key = lib._keys(song)[2]
+    key = song_status.result_keys(lib, song)[2]
     assert key is not None
     from thebooth import cache
 
@@ -102,9 +104,9 @@ def test_ass_uses_modified_characters_and_pronunciation(tmp_path: Path) -> None:
     rows = lib.timing_blocks(song_id)
     modified = subtitles.generate(units, aligned, overrides=timing.overrides(rows))
     assert modified != original
-    before_pron = subtitles._pronunciation(units[0], subtitles._blocks(units, aligned)[0].chars)
-    after_pron = subtitles._pronunciation(
-        units[0], subtitles._blocks(units, aligned, timing.overrides(rows))[0].chars
+    before_pron = pronunciation_times(units[0], place_blocks(units, aligned)[0].chars)
+    after_pron = pronunciation_times(
+        units[0], place_blocks(units, aligned, timing.overrides(rows))[0].chars
     )
     assert before_pron != after_pron
 
@@ -121,9 +123,11 @@ def test_short_automatic_characters_remain_editable_by_batch(tmp_path: Path) -> 
     assert subtitles.generate(
         units, aligned, overrides=timing.overrides(rows)
     ) == subtitles.generate(units, aligned)
-    data, _, problems = timing.prepare_batch(path, units, aligned, [{"index": 0, "chars": pairs}])
+    data, _, problems = timing_batch.prepare_batch(
+        path, units, aligned, [{"index": 0, "chars": pairs}]
+    )
     assert not [problem for problem in problems if problem["level"] == "error"]
-    timing._write(path, data, timing._counts([unit.text for unit in units]))
+    timing._write(path, data, timing.count_texts([unit.text for unit in units]))
     assert timing.blocks(units, aligned, path)[0]["modified"]
 
 

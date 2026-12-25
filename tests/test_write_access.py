@@ -26,8 +26,20 @@ from tests.test_song_library import (
     renderer,
     song_client,
 )
-from thebooth import audio, library, paths, pipeline, project, recent, server, write_access
+from thebooth import (
+    audio,
+    export_files,
+    library,
+    paths,
+    pipeline,
+    recent,
+    server,
+    write_access,
+)
+from thebooth.export_files import EXPORT_WORK_NO_SPACE, ExportWorkFailed
 from thebooth.progress import JobCancelled, NullProgress
+from thebooth.project import workspace
+from thebooth.song_export import Drawing
 
 TMP_NAME = "tmpq1w2e3r4.tmp"
 
@@ -126,7 +138,7 @@ def test_save_write_blocked_on_windows_not_found(
     out.mkdir()
     with song_client(tmp_path) as client:
         _on(monkeypatch, "win32")
-        monkeypatch.setattr(project, "_write_json", _not_found)
+        monkeypatch.setattr(workspace, "write_text", _not_found)
         response = client.post(
             "/projects/save",
             headers=HEADERS,
@@ -150,7 +162,7 @@ def test_save_not_found_elsewhere_is_not_write_blocked(
     out.mkdir()
     with song_client(tmp_path) as client:
         _on(monkeypatch, "darwin")
-        monkeypatch.setattr(project, "_write_json", _not_found)
+        monkeypatch.setattr(workspace, "write_text", _not_found)
         response = client.post(
             "/projects/save",
             headers=HEADERS,
@@ -210,7 +222,7 @@ def test_save_read_failure_on_windows_is_not_write_blocked(
     out.mkdir()
     with song_client(tmp_path) as client:
         _on(monkeypatch, "win32")
-        monkeypatch.setattr(project, "_payload", _not_found)
+        monkeypatch.setattr(workspace, "build_payload", _not_found)
         response = client.post(
             "/projects/save",
             headers=HEADERS,
@@ -238,7 +250,7 @@ def test_permission_error_outside_guard_is_not_write_blocked(
     out.mkdir()
     with song_client(tmp_path) as client:
         _on(monkeypatch, "darwin")
-        monkeypatch.setattr(project, "_payload", _denied)
+        monkeypatch.setattr(workspace, "build_payload", _denied)
         response = _save(client, song.id, out / "곡.booth")
     assert response.status_code == 400
     assert "code" not in response.json()
@@ -317,7 +329,7 @@ def test_migrate_permission_denied_is_write_blocked_on_mac(tmp_path: Path) -> No
 
 
 def test_export_write_blocked_job_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """내보내기 폴더에 결과를 넣는 단계(_publish)가 권한 차단되면 안내 문구로 실패한다."""
+    """내보내기 폴더에 결과를 넣는 단계(publish)가 권한 차단되면 안내 문구로 실패한다."""
     out = tmp_path / "exports"
     out.mkdir()
     original_open = Path.open
@@ -353,7 +365,7 @@ def test_export_tools_write_only_in_app_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """외부 도구(ffmpeg 렌더·mp3 인코딩·자막) 출력은 앱 캐시 작업 폴더에만 생기고,
-    내보내기 폴더에는 _publish가 넣은 결과만 남는다. 성공하면 작업 폴더도 지운다."""
+    내보내기 폴더에는 publish가 넣은 결과만 남는다. 성공하면 작업 폴더도 지운다."""
     lib, song_id = _export_song(tmp_path)
     out = tmp_path / "Documents"
     out.mkdir()
@@ -361,7 +373,7 @@ def test_export_tools_write_only_in_app_cache(
     published: list[Path] = []
     original_mp3 = audio.write_mp3
     original_subtitles = pipeline.write_subtitles
-    original_publish = library._publish
+    original_publish = export_files.publish
 
     def write_mp3(path: Path, *args: Any, **kwargs: Any) -> None:
         tool_outputs.append(path)
@@ -381,12 +393,12 @@ def test_export_tools_write_only_in_app_cache(
 
     monkeypatch.setattr(audio, "write_mp3", write_mp3)
     monkeypatch.setattr(pipeline, "write_subtitles", write_subtitles)
-    monkeypatch.setattr(library, "_publish", publish)
+    monkeypatch.setattr(export_files, "publish", publish)
     settings = options(
         out, formats=["mp3", "mp4"], save_vocals=True, variants=[{"key": 0}, {"key": 1}]
     )
     prepared = lib.prepare_export(song_id, settings, video_renderer=render)
-    lib.export(song_id, settings, prepared, video_renderer=render)
+    lib.export(song_id, settings, prepared, Drawing(video_renderer=render))
     work_root = tmp_path / "cache" / "exports"
     assert len(tool_outputs) == 8  # 키 2개 × (MR·보컬·자막·영상)
     for path in tool_outputs:
@@ -414,7 +426,7 @@ def test_export_work_folder_removed_on_failure_and_cancel(
     settings = options(out, formats=["mp3", "mp4"])
     prepared = lib.prepare_export(song_id, settings, video_renderer=render)
     with pytest.raises((ValueError, JobCancelled)):
-        lib.export(song_id, settings, prepared, video_renderer=render)
+        lib.export(song_id, settings, prepared, Drawing(video_renderer=render))
     assert seen and not seen[0].exists()
     assert not list((tmp_path / "cache" / "exports").iterdir())
     assert not list(out.glob("*.mp4"))
@@ -494,7 +506,7 @@ def test_publish_source_read_failure_is_not_write_blocked(
     out = tmp_path / "out"
     out.mkdir()
     with pytest.raises(FileNotFoundError):
-        library._publish(tmp_path / "없는 작업 파일.mp3", out / "곡.mp3", NullProgress())
+        export_files.publish(tmp_path / "없는 작업 파일.mp3", out / "곡.mp3", NullProgress())
     assert list(out.iterdir()) == []
 
 
@@ -532,7 +544,7 @@ def _stuck_rmtree(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     real = shutil.rmtree
 
     def rmtree(path: Any, *args: Any, onexc: Any = None, **kwargs: Any) -> None:
-        if onexc is None:  # 그 밖의 정리(_cleanup_exports 등)는 그대로
+        if onexc is None:  # 그 밖의 정리(export_files.cleanup 등)는 그대로
             real(path, *args, **kwargs)
             return
         calls.append(str(path))
@@ -556,7 +568,7 @@ def test_export_cleanup_failure_keeps_success(
     calls = _stuck_rmtree(monkeypatch)
     settings = options(out, formats=["mp3", "mp4"])
     prepared = lib.prepare_export(song_id, settings, video_renderer=renderer)
-    result = lib.export(song_id, settings, prepared, video_renderer=renderer)
+    result = lib.export(song_id, settings, prepared, Drawing(video_renderer=renderer))
     monkeypatch.undo()
     assert calls
     published = result.variants[0]["paths"].values()
@@ -579,7 +591,7 @@ def test_export_cleanup_failure_keeps_cancel(
     settings = options(out, formats=["mp3", "mp4"])
     prepared = lib.prepare_export(song_id, settings, video_renderer=render)
     with pytest.raises(JobCancelled) as caught:
-        lib.export(song_id, settings, prepared, video_renderer=render)
+        lib.export(song_id, settings, prepared, Drawing(video_renderer=render))
     monkeypatch.undo()
     assert calls
     assert caught.value.partial is not None and "export_1_mp3" in caught.value.partial
@@ -588,7 +600,7 @@ def test_export_cleanup_failure_keeps_cancel(
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
-        (errno.ENOSPC, library.EXPORT_WORK_NO_SPACE),
+        (errno.ENOSPC, EXPORT_WORK_NO_SPACE),
         (errno.EIO, "내보내기 작업 파일을 만들지 못했어요(Input/output error)."),
     ],
 )
@@ -624,7 +636,7 @@ def test_export_work_folder_create_failure_is_reduced(
     (tmp_path / "cache").mkdir(exist_ok=True)
     (tmp_path / "cache" / "exports").write_bytes(b"")  # 폴더 자리에 파일 → mkdir 실패
     settings = options(out)
-    with pytest.raises(library.ExportWorkFailed) as caught:
+    with pytest.raises(ExportWorkFailed) as caught:
         lib.export(song_id, settings, lib.prepare_export(song_id, settings))
     assert str(tmp_path) not in str(caught.value) and "Errno" not in str(caught.value)
 

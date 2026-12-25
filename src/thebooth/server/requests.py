@@ -1,0 +1,230 @@
+"""요청 본문 모델."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from thebooth import library, make_options, playback, video_options
+from thebooth.tone import ToneChoice
+from thebooth.visualizer.common import SquareView, VisualizerStyle, WideView
+
+
+class SongCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # 없으면 음원 없는 새 프로젝트
+    source_path: Path | None = None
+    title: str | None = None
+
+    @field_validator("source_path")
+    @classmethod
+    def absolute_path(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("경로는 절대 경로여야 합니다.")
+        return value
+
+
+class SourceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: Path
+
+    @field_validator("path")
+    @classmethod
+    def absolute_path(cls, value: Path) -> Path:
+        if not value.is_absolute():
+            raise ValueError("경로는 절대 경로여야 합니다.")
+        return value
+
+
+class ProjectSaveRequest(SourceRequest):
+    song_id: str
+
+
+class ProjectOpenRequest(SourceRequest):
+    # 원곡을 찾지 못했을 때 사용자가 고른 파일
+    relink: Path | None = None
+    # 저장 안 한 작업 공간과 파일 내용이 다를 때(workspace_dirty) 사용자가 고른 쪽
+    on_conflict: Literal["keep_workspace", "use_file"] | None = None
+
+    @field_validator("relink")
+    @classmethod
+    def absolute_relink(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("경로는 절대 경로여야 합니다.")
+        return value
+
+
+class RecentRemoveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+
+
+class MigrateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    song_id: str
+    directory: Path
+
+
+class TakeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    frame: int = Field(ge=0)
+    frames: int = Field(gt=0)
+    position: float = Field(ge=0, allow_inf_nan=False)
+    semitones: int = Field(ge=-playback.MAX_SEMITONES, le=playback.MAX_SEMITONES)
+
+
+class RecordingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    takes: list[TakeRequest] = Field(min_length=1)
+    mr_method: Literal["stems", "subtract"] = "stems"
+
+
+class RecordingExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    output_dir: Path
+    voice_db: float = Field(ge=-24, le=24, allow_inf_nan=False)
+
+    @field_validator("output_dir")
+    @classmethod
+    def absolute_path(cls, value: Path) -> Path:
+        if not value.is_absolute():
+            raise ValueError("경로는 절대 경로여야 합니다.")
+        return value
+
+
+class ProbeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    directory: Path
+
+
+class MakeSettingsPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model_id: str | None = None
+    pitch_extractor: Literal["fcpe", "rmvpe"] | None = None
+    lyrics_lang: str | None = None
+
+
+class SongPatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = None
+    artist: str | None = Field(default=None, max_length=200)
+    make_settings: MakeSettingsPatch | None = None
+    export_defaults: library.ScreenSettings | None = None
+    # 편집기 믹서의 키: 내보내기 키 목록의 첫 항목을 서버에서 바꾼다
+    mixer_key: library.Variant | None = None
+
+
+class BackgroundRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    image_path: Path
+
+    @field_validator("image_path")
+    @classmethod
+    def absolute_path(cls, value: Path) -> Path:
+        if not value.is_absolute():
+            raise ValueError("배경 이미지 경로는 절대 경로여야 합니다.")
+        return value
+
+
+class LyricsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lyrics_path: Path
+    lyrics_extra_path: Path | None = None
+    lyrics_lang: str = "ja"
+
+    @field_validator("lyrics_path", "lyrics_extra_path")
+    @classmethod
+    def absolute_paths(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("경로는 절대 경로여야 합니다.")
+        return value
+
+
+class ParseLyricsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str
+    language: Literal["ja", "ko", "en", "zh"]
+    ruby: bool = False
+    format: Literal["auto", "three_line", "lines"] = "auto"
+
+
+class RubyDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    ruby: list[int]
+
+
+class EditorRequest(ParseLyricsRequest):
+    blocks: list[RubyDecision]
+
+
+class TimingBatchItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    index: int
+    chars: list[list[float]] | None = None
+    span: list[float] | None = None
+
+
+class TimingBatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    blocks: list[TimingBatchItem]
+
+
+class NotesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    # null이면 고친 음표를 버리고 자동 결과로 돌아간다.
+    # JSON 배열은 list라 strict 모델이 tuple로 받지 않는다. 배열 자리만 느슨하게 받는다.
+    notes: list[Annotated[tuple[float, float, int], Field(strict=False)]] | None
+
+
+class PreviewSubtitlesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    resolution: Literal["1280x720", "1920x1080"]
+    box: bool
+    box_opacity: int = Field(ge=10, le=100)
+    draft: list[TimingBatchItem]
+    ruby: bool | None = None
+    title_card: library.TitleCard | None = None
+    countdown: library.Countdown | None = None
+    pitch_bars: bool | None = None
+    square_view: SquareView | None = None
+    wide_view: WideView | None = None
+    box_tone: ToneChoice | None = None
+    background: video_options.Background | None = None
+    visualizer_style: VisualizerStyle = "smooth"
+
+
+class VisualizerFailure(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field(max_length=500)
+
+
+class KeyPreviewRequest(library.StrictModel):
+    semitones: int = Field(ge=-12, le=12)
+    gender: Literal["m2f", "f2m"] | None = None
+    start: float = Field(ge=0)
+    duration: float = Field(default=20, gt=0, le=20)
+    mr_method: Literal["stems", "subtract"] = "stems"
+    guide: bool = False
+    guide_db: float = Field(
+        default=make_options.GUIDE_LEVEL_DEFAULT_DB,
+        ge=make_options.GUIDE_LEVEL_MIN_DB,
+        le=make_options.GUIDE_LEVEL_MAX_DB,
+    )
+
+
+class TasteRequest(library.StrictModel):
+    model_id: str = Field(min_length=1, max_length=100)
+    start: float = Field(ge=0, le=86400)

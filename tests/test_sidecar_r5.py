@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 
 from tests.conftest import REAL_FFMPEG_OVERRIDE, REAL_MODELS_ROOT
 from tests.fake_ffmpeg import FakeProcess
+from tests.flat_options import make_options
 from tests.test_jobs import wait_for
 from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
@@ -201,13 +202,15 @@ def test_pipeline_starts_render_once(
         _song(tmp_path),
         tmp_path / "out.mp3",
         0,
+        make_options(
+            separator_factory=separator.factory,
+            lyrics=lyric,
+            video_output=tmp_path / "out.mp4",
+            aligner_factory=aligner.factory,
+            video_renderer=renderer,
+        ),
         models_root=tmp_path / "models",
         cache_root=tmp_path / "cache",
-        separator_factory=separator.factory,
-        lyrics=lyric,
-        video_output=tmp_path / "out.mp4",
-        aligner_factory=aligner.factory,
-        video_renderer=renderer,
         progress=reporter,
     )
     render_stages = [stage for stage in reporter.stages if stage[0] == "render"]
@@ -226,13 +229,15 @@ def test_pipeline_reports_alignment_stage_on_cache_hit(tmp_path: Path) -> None:
             song,
             tmp_path / "out.mp3",
             0,
+            make_options(
+                separator_factory=separator.factory,
+                lyrics=lyric,
+                video_output=tmp_path / "out.mp4",
+                aligner_factory=aligner.factory,
+                video_renderer=lambda *_args: None,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
-            lyrics=lyric,
-            video_output=tmp_path / "out.mp4",
-            aligner_factory=aligner.factory,
-            video_renderer=lambda *_args: None,
             progress=reporter,
         )
 
@@ -297,13 +302,15 @@ def test_render_message_follows_render_stage(
         _song(tmp_path),
         tmp_path / "out.mp3",
         0,
+        make_options(
+            separator_factory=separator.factory,
+            lyrics=lyric,
+            video_output=tmp_path / "out.mp4",
+            aligner_factory=aligner.factory,
+            video_renderer=renderer,
+        ),
         models_root=tmp_path / "models",
         cache_root=tmp_path / "cache",
-        separator_factory=separator.factory,
-        lyrics=lyric,
-        video_output=tmp_path / "out.mp4",
-        aligner_factory=aligner.factory,
-        video_renderer=renderer,
         progress=reporter,
     )
     first_render = reporter.calls.index(("stage", "render"))

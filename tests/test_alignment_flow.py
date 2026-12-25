@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from tests.flat_options import make_options, without_models
 from tests.test_guide_pipeline import FakePitch
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import make_library, options
@@ -19,12 +20,19 @@ from thebooth import (
     alignment_report,
     audio,
     library,
+    lyric_alignment,
     lyrics,
     paths,
     pipeline,
     subtitles,
 )
+from thebooth.lyric_alignment import LyricLines
+from thebooth.make_check import PreparedMake
+from thebooth.make_options import MakeOptions
 from thebooth.progress import NullProgress
+from thebooth.song_export import Drawing
+from thebooth.subtitles.blocks import place_blocks
+from thebooth.video_options import Backdrop
 
 
 def units(tmp_path: Path, lines: list[str]) -> list[lyrics.LyricUnit]:
@@ -136,9 +144,11 @@ def test_cli_unstable_last_line_succeeds_and_reuses_cache(
 
     original_validate = pipeline.validate_make
 
-    def validate(*args: Any, **kwargs: Any) -> pipeline.PreparedMake:
-        kwargs.update(aligner_factory=factory, video_renderer=lambda *_args: None)
-        return original_validate(*args, **kwargs)
+    def validate(
+        source: Path, output: Path, key: int, options: MakeOptions, **kwargs: Any
+    ) -> PreparedMake:
+        ready = without_models(options, factory)
+        return original_validate(source, output, key, ready, **kwargs)
 
     monkeypatch.setattr(pipeline, "validate_make", validate)
     monkeypatch.setattr(pipeline, "separator_for", lambda *_a, **_k: FakeSeparator().factory())
@@ -198,14 +208,12 @@ def test_alignment_exception_preserves_message_without_lyrics_suggestions(tmp_pa
         return run, "fake"
 
     with pytest.raises(ValueError, match="RuntimeError") as exc:
-        pipeline.align_lyrics(
+        lyric_alignment.align_lyrics(
             np.ones((2, audio.SAMPLE_RATE), np.float32),
-            ["가"],
-            "ko",
+            LyricLines(["가"], units(tmp_path, ["가"]), "ko"),
             tmp_path,
             NullProgress(),
             factory,
-            units=units(tmp_path, ["가"]),
         )
     assert str(exc.value) == "가사 강제 정렬에 실패했습니다 (RuntimeError)."
     assert "부르지 않는 줄" not in str(exc.value)
@@ -221,14 +229,12 @@ def test_alignment_cancel_propagates(tmp_path: Path) -> None:
         return run, "fake"
 
     with pytest.raises(JobCancelled):
-        pipeline.align_lyrics(
+        lyric_alignment.align_lyrics(
             np.ones((2, audio.SAMPLE_RATE), np.float32),
-            ["가"],
-            "ko",
+            LyricLines(["가"], units(tmp_path, ["가"]), "ko"),
             tmp_path,
             NullProgress(),
             factory,
-            units=units(tmp_path, ["가"]),
         )
 
 
@@ -242,7 +248,7 @@ def test_short_message_limits_block_list_and_embeds_file_lines() -> None:
         short_blocks=list(range(1, 13)),
         short_line_numbers=list(range(1, 13)),
     )
-    alignment_report._describe(report, cli=True)
+    alignment_report.describe(report, cli=True)
     assert (
         report.message == "가사 정렬 실패: 20ms 미만 단어 12/12개. 짧게 잡힌 줄: "
         "1~10번째 줄 외 2줄(가사 파일 1~12번째 줄). 가사 파일이 노래와 맞는지 확인하세요."
@@ -367,7 +373,7 @@ def test_partial_placement_short_space_still_generates_ass(tmp_path: Path) -> No
     assert "임시 타이밍 공간이 부족한 줄" in report.message
     assert len(report.suggestions) <= 4
     assert 1 <= placed[1][0].start <= placed[3][0].end <= 1.01
-    assert len(subtitles._blocks(mapped, placed)) == 5
+    assert len(place_blocks(mapped, placed)) == 5
     assert "[Events]" in subtitles.generate(mapped, placed)
 
 
@@ -388,14 +394,12 @@ def test_pipeline_logs_failures_without_lyric_or_warning_contents(tmp_path: Path
         return run, "fake"
 
     with pytest.raises(alignment_report.AlignmentFailed) as exc:
-        pipeline.align_lyrics(
+        lyric_alignment.align_lyrics(
             np.ones((2, 2 * audio.SAMPLE_RATE), np.float32),
-            names,
-            "ko",
+            LyricLines(names, mapped, "ko"),
             tmp_path,
             NullProgress(),
             factory,
-            units=mapped,
         )
     report = exc.value.report
     assert report.failed_blocks == [3, 4] and report.log_path
@@ -694,7 +698,7 @@ def test_lyrics_free_export_and_legacy_default(tmp_path: Path) -> None:
 
     no_lyrics = options(tmp_path, formats=["mp4"], lyrics=False)
     prepared = lib.prepare_export(song.id, no_lyrics, video_renderer=render)
-    result = lib.export(song.id, no_lyrics, prepared, video_renderer=render)
+    result = lib.export(song.id, no_lyrics, prepared, Drawing(video_renderer=render))
     assert "mp4" in result.variants[0]["paths"] and "ass" not in result.variants[0]["paths"]
     assert lib.read(song.id).export_defaults.lyrics is None  # type: ignore[union-attr]
     with pytest.raises(ValueError, match="가사"):
@@ -726,7 +730,7 @@ def test_unaligned_export_preserves_saved_lyrics_choice(
 
     export_options = options(tmp_path, formats=[fmt], lyrics=False)
     prepared = lib.prepare_export(song.id, export_options, video_renderer=render)
-    result = lib.export(song.id, export_options, prepared, video_renderer=render)
+    result = lib.export(song.id, export_options, prepared, Drawing(video_renderer=render))
     assert fmt in result.variants[0]["paths"]
     stored = lib.read(song.id).export_defaults
     assert isinstance(stored, library.ExportSettings) and stored.lyrics is prior
@@ -748,7 +752,7 @@ def test_aligned_export_remembers_explicit_lyrics_choice(tmp_path: Path) -> None
 
     selected = options(tmp_path, formats=["mp4"], lyrics=False)
     prepared = lib.prepare_export(song.id, selected, video_renderer=render)
-    lib.export(song.id, selected, prepared, video_renderer=render)
+    lib.export(song.id, selected, prepared, Drawing(video_renderer=render))
     stored = lib.read(song.id).export_defaults
     assert isinstance(stored, library.ExportSettings) and stored.lyrics is False
 
@@ -774,9 +778,11 @@ def test_cli_partial_failure_has_message_and_log_path_without_private_data(
 
     original_validate = pipeline.validate_make
 
-    def validate(*args: Any, **kwargs: Any) -> pipeline.PreparedMake:
-        kwargs.update(aligner_factory=factory, video_renderer=lambda *_args: None)
-        return original_validate(*args, **kwargs)
+    def validate(
+        source: Path, output: Path, key: int, options: MakeOptions, **kwargs: Any
+    ) -> PreparedMake:
+        ready = without_models(options, factory)
+        return original_validate(source, output, key, ready, **kwargs)
 
     monkeypatch.setattr(pipeline, "validate_make", validate)
     monkeypatch.setattr(pipeline, "separator_for", lambda *_a, **_k: sep.factory())
@@ -906,14 +912,12 @@ def test_missing_alignment_result_is_logged_without_exception_text(tmp_path: Pat
 
     names = ["비밀가사"]
     with pytest.raises(alignment_report.AlignmentFailed) as exc:
-        pipeline.align_lyrics(
+        lyric_alignment.align_lyrics(
             np.ones((2, audio.SAMPLE_RATE), np.float32),
-            names,
-            "ko",
+            LyricLines(names, units(tmp_path, names), "ko"),
             tmp_path,
             NullProgress(),
             factory,
-            units=units(tmp_path, names),
         )
     assert exc.value.report.kind == "invalid" and exc.value.report.log_path
     assert "secret-lyric" not in str(exc.value)
@@ -949,8 +953,10 @@ def test_video_command_has_no_ass_without_lyrics(
         tmp_path / "audio.mp3",
         tmp_path / "out.mp4",
         tmp_path / "ffmpeg",
-        background=image if background == "image" else None,
-        source_video=source if background == "source" else None,
+        Backdrop(
+            image=image if background == "image" else None,
+            source_video=source if background == "source" else None,
+        ),
     )
     assert "ass=subtitle.ass" not in " ".join(calls[0])
     if background == "solid":
@@ -1060,14 +1066,12 @@ def test_log_write_failure_does_not_change_success(
             [word(line, i, i + 0.5)] for i, line in enumerate(lines)
         ], "fake"
 
-    aligned, report = pipeline.align_lyrics(
+    aligned, report = lyric_alignment.align_lyrics(
         np.ones((2, audio.SAMPLE_RATE), np.float32),
-        names,
-        "ko",
+        LyricLines(names, units(tmp_path, names), "ko"),
         tmp_path,
         NullProgress(),
         factory,
-        units=units(tmp_path, names),
     )
     assert len(aligned) == 2 and report.result == "success" and report.log_path is None
 
@@ -1145,13 +1149,15 @@ def test_alignment_cache_reuse_does_not_write_another_log(
             original,
             tmp_path / "mr.mp3",
             0,
+            make_options(
+                separator_factory=separator.factory,
+                lyrics=lyric,
+                video_output=tmp_path / "out.mp4",
+                aligner_factory=aligner.factory,
+                video_renderer=lambda *_args: None,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
-            lyrics=lyric,
-            video_output=tmp_path / "out.mp4",
-            aligner_factory=aligner.factory,
-            video_renderer=lambda *_args: None,
         )
     assert aligner.calls == 1 and len(list(log_dir.glob("align-*.log"))) == 1
 
@@ -1172,14 +1178,16 @@ def test_library_cache_reuse_clears_previous_lyrics_log(
         source,
         tmp_path / "out.mp3",
         0,
+        make_options(
+            separator_factory=separator.factory,
+            lyrics=lyric,
+            lyrics_lang="ko",
+            video_output=tmp_path / "out.mp4",
+            aligner_factory=aligner.factory,
+            video_renderer=lambda *_args: None,
+        ),
         models_root=tmp_path / "models",
         cache_root=tmp_path / "cache",
-        separator_factory=separator.factory,
-        lyrics=lyric,
-        lyrics_lang="ko",
-        video_output=tmp_path / "out.mp4",
-        aligner_factory=aligner.factory,
-        video_renderer=lambda *_args: None,
     )
     lib = make_library(tmp_path)
     song = lib.create(source)

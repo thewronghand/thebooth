@@ -17,7 +17,7 @@ from pedalboard.io import AudioFile
 from tests.test_guide_pipeline import FakePitch
 from tests.test_server import HEADERS, TOKEN, wait_for
 from tests.test_song_library import make_library, song_client
-from thebooth import audio, library, pipeline, taste
+from thebooth import audio, library, make_options, pipeline, taste
 from thebooth.stems import Stems, make_mr
 
 SR = audio.SAMPLE_RATE
@@ -41,7 +41,7 @@ class Separator:
         self.lengths: list[int] = []
         self.hook: Any = None
 
-    def factory(self) -> tuple[pipeline.Separator, str]:
+    def factory(self) -> tuple[make_options.Separator, str]:
         def run(mix: audio.Audio) -> Stems:
             self.lengths.append(mix.shape[1])
             if self.hook is not None:

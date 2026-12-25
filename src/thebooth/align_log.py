@@ -8,12 +8,37 @@ import time
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from thebooth import paths
 from thebooth.alignment_report import AlignmentReport
 
 MAX_AGE = 30 * 86400
 MAX_FILES = 50
+
+
+def _restart_line(restart: dict[str, Any]) -> str:
+    after = restart["after"]
+    outcome = (
+        "정렬하지 못함"
+        if after is None
+        else f"뭉개진 줄 {restart['before']}개 → {after}개, "
+        + ("반영" if restart["accepted"] else "버림")
+    )
+    return f"다시 정렬: {restart['line'] + 1}번째 줄({restart['start']:.3f}초)부터, {outcome}\n"
+
+
+def _suspect_line(suspect: dict[str, Any]) -> str:
+    head = f"확인 권장: {suspect['block']}번, "
+    match suspect.get("reason"):
+        case "unstable":
+            return f"{head}길이 0 단어가 절반 이상\n"
+        case "stretched":
+            return f"{head}늘어진 음절 끝을 {suspect['trimmed']:.3f}초 줄임\n"
+        case "quiet":
+            return f"{head}보컬이 있는 구간 {suspect['voiced'] * 100:.0f}%\n"
+        case _:
+            return f"{head}무음: {suspect['silence_start']:.3f}~{suspect['silence_end']:.3f}초\n"
 
 
 def write(
@@ -56,37 +81,11 @@ def write(
             for suggestion in report.suggestions:
                 stream.write(suggestion + "\n")
             for restart in report.restarts:
-                after = restart["after"]
-                outcome = (
-                    "정렬하지 못함"
-                    if after is None
-                    else f"뭉개진 줄 {restart['before']}개 → {after}개, "
-                    + ("반영" if restart["accepted"] else "버림")
-                )
-                stream.write(
-                    f"다시 정렬: {restart['line'] + 1}번째 줄({restart['start']:.3f}초)부터, "
-                    f"{outcome}\n"
-                )
+                stream.write(_restart_line(restart))
             for group in report.groups:
                 stream.write(f"실패 블록: {group['blocks']}, 기준 시각: {group['after']:.3f}초\n")
             for suspect in report.suspects:
-                if suspect.get("reason") == "unstable":
-                    stream.write(f"확인 권장: {suspect['block']}번, 길이 0 단어가 절반 이상\n")
-                elif suspect.get("reason") == "stretched":
-                    stream.write(
-                        f"확인 권장: {suspect['block']}번, 늘어진 음절 끝을 "
-                        f"{suspect['trimmed']:.3f}초 줄임\n"
-                    )
-                elif suspect.get("reason") == "quiet":
-                    stream.write(
-                        f"확인 권장: {suspect['block']}번, 보컬이 있는 구간 "
-                        f"{suspect['voiced'] * 100:.0f}%\n"
-                    )
-                else:
-                    stream.write(
-                        f"확인 권장: {suspect['block']}번, 무음: "
-                        f"{suspect['silence_start']:.3f}~{suspect['silence_end']:.3f}초\n"
-                    )
+                stream.write(_suspect_line(suspect))
             stream.write("블록 | 시작(초) | 끝(초) | 상태\n")
             for block in report.blocks:
                 state = {"success": "성공", "failed": "실패", "suspect": "확인 권장"}.get(

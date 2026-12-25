@@ -5,8 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.flat_options import subtitle_look
 from thebooth import lyrics, subtitles
 from thebooth.align import Word
+from thebooth.subtitles import typefaces
+from thebooth.subtitles.karaoke import characters, is_pronunciation_syllable, pronunciation_times
 
 
 def _unit(tmp_path: Path, plain: str, extra: str) -> lyrics.LyricUnit:
@@ -83,7 +86,7 @@ def test_os_fonts(
     monkeypatch: pytest.MonkeyPatch, platform: str, expected: tuple[str, str, str]
 ) -> None:
     monkeypatch.setattr(sys, "platform", platform)
-    assert subtitles.fonts() == expected
+    assert typefaces.fonts() == expected
 
 
 def test_mac_styles_use_family_names_for_bold_box_and_korean(
@@ -94,7 +97,7 @@ def test_mac_styles_use_family_names_for_bold_box_and_korean(
     path = tmp_path / "lyrics.txt"
     path.write_text("あい\n", encoding="utf-8")
     _, units = lyrics.load(path)
-    result = subtitles.generate(units, [[Word("あい", 2.0, 3.0, 1)]], box=True)
+    result = subtitles.generate(units, [[Word("あい", 2.0, 3.0, 1)]], subtitle_look(box=True))
     styles = {
         line.split(",", 1)[0].removeprefix("Style: "): line.split(",")[1]
         for line in result.splitlines()
@@ -209,10 +212,10 @@ def test_backup_is_restored_if_final_replace_fails(
 def test_pronunciation_symbols_do_not_consume_syllable_time(tmp_path: Path) -> None:
     symbols = "！？…～・「」『』（）♪☆♡→+"
     unit = _unit(tmp_path, "星が", "星ほしが\n" + f"호{symbols}시{symbols}가" + "\n")
-    chars = subtitles._characters(unit, [[Word("星", 2, 3, 1), Word("が", 3, 4, 1)]])
-    timed = subtitles._pronunciation(unit, chars)
+    chars = characters(unit, [[Word("星", 2, 3, 1), Word("が", 3, 4, 1)]])
+    timed = pronunciation_times(unit, chars)
     syllables = [(start, end) for char, start, end in timed if char in "호시가"]
     for actual, expected in zip(syllables, [(2, 2.5), (2.5, 3), (3, 4)], strict=True):
         assert actual == pytest.approx(expected)
     assert all(start == end for char, start, end in timed if char in symbols)
-    assert all(not subtitles._is_pronunciation_syllable(char) for char in symbols)
+    assert all(not is_pronunciation_syllable(char) for char in symbols)

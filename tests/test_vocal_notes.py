@@ -14,7 +14,7 @@ from tests.test_practice_file import fake_encoder, made, opened, out, save  # no
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library, make_song, options, song_client
 from tests.test_timing_editor import prepared
-from thebooth import audio, cache, library, melody, pipeline, playback, project
+from thebooth import audio, cache, melody, pipeline, playback, project, song_export
 from thebooth.library import NOTE_EDITS, Library, Song
 from thebooth.note import Note
 from thebooth.visualizer import Scene
@@ -135,7 +135,7 @@ def test_export_draws_and_plays_edited_notes(
         return scene(notes, *rest)
 
     monkeypatch.setattr(pipeline, "add_guide", spy_guide)
-    monkeypatch.setattr(library, "Scene", spy_scene)
+    monkeypatch.setattr(song_export, "Scene", spy_scene)
     settings = options(
         out(tmp_path),
         formats=["mp3", "boothplay"],

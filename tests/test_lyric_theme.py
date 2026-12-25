@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from tests import subtitle_theme_fixture
+from tests.flat_options import subtitle_look
 from tests.test_phone_subtitles import UNITS, aligned, unit
 from thebooth import fonts, lyric_theme, phone_fonts, subtitles, video
 from thebooth.align import Word
@@ -25,8 +26,7 @@ def made(text: str, theme: VisualizerStyle, **options: Any) -> str:
     return subtitles.generate(
         [unit(text, 1, options.pop("pron", None), options.pop("trans", None))],
         [[Word(text, 6, 9, 1)]],
-        theme=theme,
-        **options,
+        subtitle_look(theme=theme, **options),
     )
 
 
@@ -66,14 +66,16 @@ def test_no_default_color_is_left(theme: VisualizerStyle, shade: Shade, box: boo
     ass = subtitles.generate(
         UNITS,
         aligned(),
-        box=box,
-        ruby=True,
-        title="종이배",
-        artist="Band",
-        title_card=3,
-        countdown=3,
-        shade=shade,
-        theme=theme,
+        subtitle_look(
+            box=box,
+            ruby=True,
+            title="종이배",
+            artist="Band",
+            title_card=3,
+            countdown=3,
+            shade=shade,
+            theme=theme,
+        ),
     )
     used = {
         f"#{red}{green}{blue}"
@@ -117,7 +119,9 @@ def test_each_line_picks_one_font() -> None:
 def test_ruby_follows_the_font_of_its_line() -> None:
     def ruby(text: str) -> str:
         item = unit(text, 1, ruby=((0, 1, "よる"),))
-        ass = subtitles.generate([item], [[Word(text, 6, 9, 1)]], ruby=True, theme="rpg")
+        ass = subtitles.generate(
+            [item], [[Word(text, 6, 9, 1)]], subtitle_look(ruby=True, theme="rpg")
+        )
         return lines(ass, "RUBY")[0]
 
     assert r"\fnBooth Dot" in ruby("夜の唄")
@@ -204,7 +208,7 @@ def test_preview_lists_theme_fonts_and_serves_the_same_files(tmp_path: Path) -> 
 
 def test_phone_faces_fill_the_lines_the_theme_leaves() -> None:
     ass = subtitles.generate_with_warnings(
-        UNITS[:1], aligned()[:1], ruby=True, faces=phone_fonts.faces(), theme="dots"
+        UNITS[:1], aligned()[:1], subtitle_look(ruby=True, theme="dots"), faces=phone_fonts.faces()
     )[0]
     assert "Style: JP,Noto Sans CJK JP" in ass and r"\fn" not in lines(ass, "JP")[0]
     assert r"\fnD2Coding" in lines(ass, "PRON")[0]
@@ -241,8 +245,8 @@ def test_unreadable_theme_font_keeps_the_system_font_and_theme_colors(
         "title_card": 3,
         "countdown": 3,
     }
-    ass = subtitles.generate(UNITS, aligned(), theme=theme, **options)
-    plain = subtitles.generate(UNITS, aligned(), **options)
+    ass = subtitles.generate(UNITS, aligned(), subtitle_look(theme=theme, **options))
+    plain = subtitles.generate(UNITS, aligned(), subtitle_look(**options))
     assert ass == lyric_theme.recolor(plain, theme) != plain
     logged = capsys.readouterr().err.splitlines()
     files = [face.file for face in lyric_theme.FACES if face.style == theme]

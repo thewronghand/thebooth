@@ -6,7 +6,8 @@ import unicodedata
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
-from thebooth import lyrics, subtitles
+from thebooth import lyrics
+from thebooth.subtitles.karaoke import is_pronunciation_syllable
 
 LANGUAGES = {"ja", "ko", "en", "zh"}
 LyricsFormat = Literal["auto", "three_line", "lines"]
@@ -64,7 +65,7 @@ def infer_ruby(text: str, pronunciation: str) -> tuple[list[RubyGroup], int, int
                 RubyGroup(start, kanji_end, kanji_end, index, [], 0, False, _reading(size))
             )
     kana = sum(lyrics._kana(char) and char not in _NOT_SYLLABLE for char in text)
-    target = sum(subtitles._is_pronunciation_syllable(char) for char in pronunciation)
+    target = sum(is_pronunciation_syllable(char) for char in pronunciation)
     extra = target - kana - READING_PER_KANJI * lone_kanji
     sizes = [group.kanji_end - group.kanji_start for group in groups]
 

@@ -19,7 +19,21 @@ from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS
 from tests.test_song_library import lyric_file, make_library, make_song, options, song_client
 from tests.test_video_source import ass_file, frame_values, movie, run
-from thebooth import audio, cli, library, models, pipeline, tools, video, video_options
+from thebooth import (
+    audio,
+    cli,
+    export_prepare,
+    library,
+    models,
+    pipeline,
+    song_source,
+    tools,
+    video,
+    video_options,
+)
+from thebooth.prepared_job import PreparedJob
+from thebooth.song_export import Drawing
+from thebooth.video_options import Backdrop
 
 
 @pytest.fixture
@@ -87,7 +101,7 @@ def test_failed_recovery_preserves_existing_file(
         target.write_bytes(b"partial")
         raise ValueError("합성 추출 오류")
 
-    monkeypatch.setattr(library, "extract_video_audio", fail)
+    monkeypatch.setattr(song_source, "extract_video_audio", fail)
     separator, pitch, aligner = FakeSeparator(), FakePitch(), FakeAligner()
     prepared = lib.prepare_make(
         song.id,
@@ -114,7 +128,7 @@ def test_source_video_longer_than_audio_has_exact_frame_count(ffmpeg: Path, tmp_
     with AudioFile(str(sound), "w", audio.SAMPLE_RATE, 2) as stream:
         stream.write(np.zeros((2, frames), dtype=np.float32))
     result = tmp_path / "output.mp4"
-    video.render(ass_file(tmp_path), sound, result, ffmpeg, source_video=source)
+    video.render(ass_file(tmp_path), sound, result, ffmpeg, Backdrop(source_video=source))
     expected = math.ceil(math.nextafter(frames / audio.SAMPLE_RATE * 30, -math.inf))
     assert len(frame_values(ffmpeg, result)) == expected
 
@@ -140,7 +154,7 @@ def test_rotation_metadata_drives_cover_direction(ffmpeg: Path, tmp_path: Path) 
     with AudioFile(str(sound), "w", audio.SAMPLE_RATE, 1) as stream:
         stream.write(np.zeros((1, audio.SAMPLE_RATE // 2), dtype=np.float32))
     result = tmp_path / "output.mp4"
-    video.render(ass_file(tmp_path), sound, result, ffmpeg, source_video=rotated)
+    video.render(ass_file(tmp_path), sound, result, ffmpeg, Backdrop(source_video=rotated))
     raw = run(
         ffmpeg, "-i", str(result), "-frames:v", "1", "-vf", "format=gray", "-f", "rawvideo", "-"
     ).stdout
@@ -160,7 +174,7 @@ def test_source_changed_during_probe_is_rejected(
         os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
         return True
 
-    monkeypatch.setattr(library, "validate_video", change)
+    monkeypatch.setattr(export_prepare, "validate_video", change)
     with pytest.raises(ValueError, match="준비된 원곡이 변경"):
         lib.prepare_export(
             song.id, options(tmp_path, formats=["mp4"]), video_renderer=lambda *_: None
@@ -180,13 +194,13 @@ def test_export_probe_does_not_hold_global_lock_and_rechecks_job(
         return original(path, executable)
 
     def slow_make(
-        _lib: library.Library, song_id: str, _prepared: library.PreparedJob, **_kwargs: object
+        _lib: library.Library, song_id: str, _prepared: PreparedJob, **_kwargs: object
     ) -> dict[str, str]:
         making.set()
         assert finish.wait(5)
         return {"song_id": song_id}
 
-    monkeypatch.setattr(library, "validate_video", slow)
+    monkeypatch.setattr(export_prepare, "validate_video", slow)
     monkeypatch.setattr(library.Library, "make", slow_make)
     payload = {"formats": ["mp4"], "variants": [{"key": 0}], "output_dir": str(tmp_path)}
     with (
@@ -236,7 +250,7 @@ def test_automatic_background_is_frozen_at_prepare(ffmpeg: Path, tmp_path: Path)
         str(image),
     )
     lib.set_background(song.id, image)
-    lib.export(song.id, settings, prepared, video_renderer=renderer)
+    lib.export(song.id, settings, prepared, Drawing(video_renderer=renderer))
     assert "Style: BOX," not in seen[0]
     assert lib.read(song.id).background is not None
 
@@ -247,7 +261,9 @@ def test_cli_background_ignored_without_video(
     source, image = _song(tmp_path), tmp_path / "image.png"
     image.write_bytes(b"synthetic")
 
-    def fake_make(_source: Path, output: Path, _key: int, **_kwargs: object) -> pipeline.MakeResult:
+    def fake_make(
+        _source: Path, output: Path, _key: int, *_args: object, **_kwargs: object
+    ) -> pipeline.MakeResult:
         return pipeline.MakeResult(output, None, False, "fake")
 
     monkeypatch.setattr(pipeline, "make", fake_make)
@@ -366,7 +382,9 @@ def test_midstream_damage_can_pass_probe_and_render(ffmpeg: Path, tmp_path: Path
             continue
         result = tmp_path / f"result-{fraction}.mp4"
         try:
-            video.render(ass_file(tmp_path), sound, result, ffmpeg, source_video=candidate)
+            video.render(
+                ass_file(tmp_path), sound, result, ffmpeg, Backdrop(source_video=candidate)
+            )
         except video.RenderError:
             continue
         assert len(frame_values(ffmpeg, result)) == 90

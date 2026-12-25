@@ -9,7 +9,7 @@ import pytest
 from tests.test_editor_mixer import fixtures, prepare, unpack
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library
-from thebooth import audio, cache, pipeline, playback
+from thebooth import audio, cache, pipeline, playback, playback_files
 
 
 def test_shifted_tracks_are_cached_per_key_and_listed(tmp_path: Path) -> None:
@@ -44,7 +44,7 @@ def test_shifted_tracks_are_cached_per_key_and_listed(tmp_path: Path) -> None:
         # 키 0 결과는 이전 이름 그대로 둔다
         names = {path.name for path in (folder / ".playback").glob("mixer-mr-*.wav")}
         assert any(name.startswith("mixer-mr-k+2-") for name in names)
-        assert any(playback._track_key(Path(name), "mr") == (0, name[9:-4]) for name in names)
+        assert any(playback_files.track_key(Path(name), "mr") == (0, name[9:-4]) for name in names)
 
         loaded = playback.load_cached(lib, song, "mr", "stems", 2)
         assert loaded is not None and loaded.shape == stems.accompaniment.shape
@@ -62,17 +62,17 @@ def test_shifted_tracks_keep_only_recent_keys(tmp_path: Path) -> None:
         song_id, folder = prepare(client, tmp_path)
         url = f"/songs/{song_id}/audio"
         client.get(url, headers=HEADERS, params={"kind": "mr"})
-        for semitones in range(1, playback.KEY_TRACK_COUNT + 3):
+        for semitones in range(1, playback_files.KEY_TRACK_COUNT + 3):
             response = client.get(
                 url, headers=HEADERS, params={"kind": "mr", "semitones": semitones}
             )
             assert response.status_code == 200
         parsed = [
-            playback._track_key(path, "mr")
+            playback_files.track_key(path, "mr")
             for path in (folder / ".playback").glob("mixer-mr-*.wav")
         ]
         shifted = sorted(key[0] for key in parsed if key and key[0] != 0)
-        assert shifted == list(range(3, playback.KEY_TRACK_COUNT + 3))
+        assert shifted == list(range(3, playback_files.KEY_TRACK_COUNT + 3))
         assert any(key and key[0] == 0 for key in parsed)
 
 
@@ -93,10 +93,10 @@ def test_negative_keys_stay_listed_after_another_key(tmp_path: Path) -> None:
 def test_track_key_reads_signed_keys() -> None:
     fingerprint = "a" * 64
     for semitones in (-12, -8, -1, 0, 1, 12):
-        name = playback._track_name("mr", semitones, fingerprint)
-        assert playback._track_key(Path(name), "mr") == (semitones, fingerprint)
-    assert playback._track_key(Path(f"mixer-mr-k8-{fingerprint}.wav"), "mr") is None
-    assert playback._track_key(Path(f"mixer-mr-kx-{fingerprint}.wav"), "mr") is None
+        name = playback_files.track_name("mr", semitones, fingerprint)
+        assert playback_files.track_key(Path(name), "mr") == (semitones, fingerprint)
+    assert playback_files.track_key(Path(f"mixer-mr-k8-{fingerprint}.wav"), "mr") is None
+    assert playback_files.track_key(Path(f"mixer-mr-kx-{fingerprint}.wav"), "mr") is None
 
 
 def test_shifted_track_rejects_out_of_range_keys(tmp_path: Path) -> None:

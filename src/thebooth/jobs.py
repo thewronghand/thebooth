@@ -295,17 +295,56 @@ class JobQueue:
             self._request_cancel(job)
             return True
 
-    def _work(self) -> None:
+    def _start_next(self) -> _Job | None:
+        """다음 작업을 기다려 시작 상태로 바꾼다. 서버가 종료 중이면 None."""
         while True:
             with self.condition:
                 self.condition.wait_for(lambda: bool(self._pending) or self._stopping)
                 if self._stopping and not self._pending:
-                    return
+                    return None
                 job = self._pending.popleft()
                 if job.cancelled:
                     continue
                 job.status = "running"
                 self._emit(job, "status")
+                return job
+
+    def _finish(self, job: _Job, result: object) -> None:
+        with self.condition:
+            self._flush_progress(job)
+            if (
+                job.cancelled
+                and job.kind == "make"
+                and job.stage == "proxy"
+                and isinstance(result, dict)
+            ):
+                result["warning"] = "미리보기 영상은 편집기를 열 때 다시 만듭니다."
+                job.cancelled = False
+            # 반환 직후 취소가 온 경우에도 완성된 출력 경로를 남긴다.
+            if job.cancelled:
+                if isinstance(result, MakeResult):
+                    job.partial = {
+                        name: path
+                        for name in (
+                            "output",
+                            "vocals_output",
+                            "video_output",
+                            "ass_output",
+                            "ass_backup",
+                        )
+                        if (path := getattr(result, name)) is not None
+                    }
+                elif isinstance(result, ExportResult):
+                    job.partial = result.partial_paths() or None
+                job.status = "cancelled"
+                self._emit(job, "cancelled")
+            else:
+                job.result = result
+                job.status = "done"
+                self._emit(job, "done")
+
+    def _work(self) -> None:
+        while (job := self._start_next()) is not None:
             reporter = _JobProgress(self, job)
             try:
                 result = job.run(reporter)
@@ -353,38 +392,7 @@ class JobQueue:
                     job.error = f"내부 오류({type(exc).__name__})"
                     self._emit(job, "failed")
             else:
-                with self.condition:
-                    self._flush_progress(job)
-                    if (
-                        job.cancelled
-                        and job.kind == "make"
-                        and job.stage == "proxy"
-                        and isinstance(result, dict)
-                    ):
-                        result["warning"] = "미리보기 영상은 편집기를 열 때 다시 만듭니다."
-                        job.cancelled = False
-                    # 반환 직후 취소가 온 경우에도 완성된 출력 경로를 남긴다.
-                    if job.cancelled:
-                        if isinstance(result, MakeResult):
-                            job.partial = {
-                                name: path
-                                for name in (
-                                    "output",
-                                    "vocals_output",
-                                    "video_output",
-                                    "ass_output",
-                                    "ass_backup",
-                                )
-                                if (path := getattr(result, name)) is not None
-                            }
-                        elif isinstance(result, ExportResult):
-                            job.partial = result.partial_paths() or None
-                        job.status = "cancelled"
-                        self._emit(job, "cancelled")
-                    else:
-                        job.result = result
-                        job.status = "done"
-                        self._emit(job, "done")
+                self._finish(job, result)
             finally:
                 # 실패·취소로 끝난 작업은 예외가 모델을 붙잡고 있어 단계 끝에서 비우지 못한다.
                 # 성공한 작업은 단계마다 이미 비웠다.

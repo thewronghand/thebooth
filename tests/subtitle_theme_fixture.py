@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from tests.flat_options import subtitle_look
 from tests.test_phone_subtitles import UNITS, aligned
 from thebooth import lyric_theme, phone_fonts, subtitles
 from thebooth.tone import Shade
@@ -20,13 +21,15 @@ def build() -> dict[str, Any]:
     ass = subtitles.generate_with_warnings(
         UNITS,
         aligned(),
-        box=True,
-        ruby=True,
-        title="종이배 놀이 #FFFFFF",
-        artist="Sample Band",
-        title_card=3,
-        countdown=3,
-        shade=Shade(((0.0, "dark"), (8.0, "light"))),
+        subtitle_look(
+            box=True,
+            ruby=True,
+            title="종이배 놀이 #FFFFFF",
+            artist="Sample Band",
+            title_card=3,
+            countdown=3,
+            shade=Shade(((0.0, "dark"), (8.0, "light"))),
+        ),
         faces=phone_fonts.faces(),
     )[0]
     return {

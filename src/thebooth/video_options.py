@@ -1,9 +1,11 @@
 """영상 출력 설정의 공통 검증과 좌표 변환."""
 
-import os
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal
+
+from thebooth import tool_process
 
 Resolution = Literal["1280x720", "1920x1080"]
 DEFAULT_RESOLUTION: Resolution = "1280x720"
@@ -16,12 +18,16 @@ VIDEO_FFMPEG_MISSING = "영상 파일을 쓰려면 먼저 환경 설정에서 ff
 Background = Literal["source", "image", "solid"]
 
 
-class SubtitleExtras(TypedDict, total=False):
-    ruby: bool
-    title: str
-    artist: str | None
-    title_card: float | None
-    countdown: float | None
+@dataclass(frozen=True)
+class Backdrop:
+    """영상 화면의 크기와 배경. 이미지도 원본 영상도 없으면 단색이다."""
+
+    resolution: Resolution = DEFAULT_RESOLUTION
+    image: Path | None = None
+    source_video: Path | None = None
+
+
+DEFAULT_BACKDROP = Backdrop()
 
 
 def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
@@ -55,12 +61,10 @@ def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
-            env={
-                key: value for key, value in os.environ.items() if key.upper() != "THEBOOTH_TOKEN"
-            },
+            env=tool_process.environment(),
             timeout=30,
             check=False,
-            creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),  # type: ignore[attr-defined]
+            creationflags=tool_process.creation_flags(),
         )
     except OSError as exc:
         raise ValueError(VIDEO_FFMPEG_MISSING) from exc
@@ -146,12 +150,10 @@ def extract_video_audio(path: Path, target: Path, ffmpeg: Path) -> None:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            env={
-                key: value for key, value in os.environ.items() if key.upper() != "THEBOOTH_TOKEN"
-            },
+            env=tool_process.environment(),
             timeout=2 * 60 * 60,
             check=False,
-            creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),  # type: ignore[attr-defined]
+            creationflags=tool_process.creation_flags(),
         )
     except OSError as exc:
         target.unlink(missing_ok=True)
@@ -245,12 +247,10 @@ def validate_image_content(path: Path, ffmpeg: Path | None) -> None:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            env={
-                key: value for key, value in os.environ.items() if key.upper() != "THEBOOTH_TOKEN"
-            },
+            env=tool_process.environment(),
             timeout=30,
             check=False,
-            creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),  # type: ignore[attr-defined]
+            creationflags=tool_process.creation_flags(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError("배경 이미지를 확인하지 못했습니다.") from exc

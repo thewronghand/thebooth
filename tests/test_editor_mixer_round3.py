@@ -14,7 +14,8 @@ from tests.test_editor_mixer import fixtures, prepare, unpack
 from tests.test_editor_mixer_round2 import setup_video_song
 from tests.test_server import HEADERS
 from tests.test_song_library import make_library
-from thebooth import audio, cache, library, melody, pipeline, server
+from thebooth import audio, cache, melody, pipeline, song_source
+from thebooth.server import responses
 from thebooth.stems import Stems, make_mr
 
 
@@ -124,7 +125,7 @@ def test_video_changed_recovery_rejects_track_and_key(
         changed = bytearray(original)
         changed[-1] ^= 1
         monkeypatch.setattr(
-            library,
+            song_source,
             "extract_video_audio",
             lambda _source, target, _ffmpeg: target.write_bytes(changed),
         )
@@ -157,7 +158,7 @@ def test_video_recovery_does_not_hold_song_lock(
             assert release.wait(5)
             target.write_bytes(original)
 
-        monkeypatch.setattr(library, "extract_video_audio", slow)
+        monkeypatch.setattr(song_source, "extract_video_audio", slow)
         base = f"/songs/{song_id}"
         with ThreadPoolExecutor(max_workers=2) as pool:
             if endpoint == "mr":
@@ -233,7 +234,7 @@ def test_stream_closes_handle_when_iteration_is_cancelled(
         return stream
 
     monkeypatch.setattr(Path, "open", capture)
-    response = server._playback_response(path, 1.0)
+    response = responses.playback_response(path, 1.0)
 
     async def interrupt() -> None:
         iterator = cast(AsyncGenerator[bytes, None], response.body_iterator)

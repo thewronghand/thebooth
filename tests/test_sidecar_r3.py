@@ -13,8 +13,10 @@ from typer.testing import CliRunner
 
 from tests.conftest import FileServer
 from tests.fake_ffmpeg import FakeProcess
+from tests.flat_options import make_options
 from thebooth import cli, models, paths, server, tools, video
 from thebooth.progress import JobCancelled, NullProgress
+from thebooth.server import parent_watch
 
 
 class FlagProgress(NullProgress):
@@ -157,16 +159,17 @@ def test_pitch_cancel_after_compute_saves_and_reuses_cache(tmp_path: Path) -> No
 
         return extract, device
 
+    roots: dict[str, Any] = {"models_root": tmp_path / "models", "cache_root": tmp_path / "cache"}
     options: dict[str, Any] = {
-        "models_root": tmp_path / "models",
-        "cache_root": tmp_path / "cache",
         "separator_factory": separator.factory,
         "pitch_factory": factory,
         "guide": True,
     }
     with pytest.raises(JobCancelled):
-        pipeline.make(song, tmp_path / "one.mp3", 0, progress=reporter, **options)
-    result = pipeline.make(song, tmp_path / "two.mp3", 0, **options)
+        pipeline.make(
+            song, tmp_path / "one.mp3", 0, make_options(**options), progress=reporter, **roots
+        )
+    result = pipeline.make(song, tmp_path / "two.mp3", 0, make_options(**options), **roots)
     assert result.note_cache_hit and extractor.calls == 1
     assert result.cache_hit and separator.calls == 1
 
@@ -196,9 +199,8 @@ def test_align_cancel_after_compute_saves_and_reuses_cache(tmp_path: Path) -> No
     def render(_ass: Path, _audio: Path, out: Path) -> None:
         out.write_bytes(b"synthetic video")
 
+    roots: dict[str, Any] = {"models_root": tmp_path / "models", "cache_root": tmp_path / "cache"}
     options: dict[str, Any] = {
-        "models_root": tmp_path / "models",
-        "cache_root": tmp_path / "cache",
         "separator_factory": separator.factory,
         "aligner_factory": factory,
         "lyrics": lyric,
@@ -206,8 +208,10 @@ def test_align_cancel_after_compute_saves_and_reuses_cache(tmp_path: Path) -> No
         "video_renderer": render,
     }
     with pytest.raises(JobCancelled):
-        pipeline.make(song, tmp_path / "one.mp3", 0, progress=reporter, **options)
-    result = pipeline.make(song, tmp_path / "two.mp3", 0, **options)
+        pipeline.make(
+            song, tmp_path / "one.mp3", 0, make_options(**options), progress=reporter, **roots
+        )
+    result = pipeline.make(song, tmp_path / "two.mp3", 0, make_options(**options), **roots)
     assert result.alignment_cache_hit and aligner.calls == 1
     assert result.cache_hit and separator.calls == 1
 
@@ -232,13 +236,15 @@ def test_invalid_alignment_is_not_cached_even_if_cancelled(tmp_path: Path) -> No
             _song(tmp_path),
             tmp_path / "out.mp3",
             0,
+            make_options(
+                separator_factory=FakeSeparator().factory,
+                lyrics=lyric,
+                video_output=tmp_path / "video.mp4",
+                aligner_factory=factory,
+                video_renderer=lambda *_args: None,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=FakeSeparator().factory,
-            lyrics=lyric,
-            video_output=tmp_path / "video.mp4",
-            aligner_factory=factory,
-            video_renderer=lambda *_args: None,
             progress=reporter,
         )
     assert not list((tmp_path / "cache" / "alignment").rglob("*.json"))
@@ -424,7 +430,7 @@ def test_parent_watch_on_windows_keeps_watching_when_std_handle_cannot_be_set(
     saved = os.dup(0)
     monkeypatch.setattr(sys, "stdin", Input())
     try:
-        watched = server._detach_stdin()
+        watched = parent_watch._detach_stdin()
         assert watched is not None
         os.close(watched)
     finally:
@@ -440,7 +446,7 @@ def test_parent_watch_closes_its_copy_of_stdin() -> None:
     read, write = os.pipe()
     os.close(write)
     notified: list[bool] = []
-    server._watch_parent(read, lambda: notified.append(True))
+    parent_watch._watch_parent(read, lambda: notified.append(True))
     assert notified == [True]
     with pytest.raises(OSError):
         os.fstat(read)
