@@ -10,7 +10,7 @@ import { reportFailure } from '@shared/reportFailure'
 
 const STARTUP_TIMEOUT_MS = 60_000
 
-interface SidecarOptions {
+export interface SidecarOptions {
   launch: { command: string; args: string[]; cwd: string; env?: NodeJS.ProcessEnv; inheritEnv?: boolean }
   rendererUrl: string
   onState?: (state: SidecarState) => void

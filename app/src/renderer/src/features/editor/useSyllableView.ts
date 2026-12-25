@@ -1,10 +1,9 @@
-import { useState, type RefObject } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { keepSyllableZoom, MIN_SYLLABLE_WINDOW, panKeeping, revealRange, syllableCenter, syllableZoomAt, windowAt, zoomAround, type SyllableZoom } from './timelineLogic'
 
 interface Options {
-  bar: RefObject<HTMLDivElement | null>
   timeline: [number, number]
   moveTimeline: (view: [number, number]) => void
   block: number | null
@@ -13,6 +12,7 @@ interface Options {
 }
 
 export interface SyllableView {
+  barRef: RefObject<HTMLDivElement | null>
   view: [number, number]
   zoomBy: (factor: number) => void
   reveal: (range: [number, number]) => void
@@ -20,7 +20,8 @@ export interface SyllableView {
   release: () => void
 }
 
-export function useSyllableView({ bar, timeline, moveTimeline, block, range, duration }: Options): SyllableView {
+export function useSyllableView({ timeline, moveTimeline, block, range, duration }: Options): SyllableView {
+  const barRef = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState<SyllableZoom | null>(null)
   const [held, setHeld] = useState(false)
   if (held && block === null) setHeld(false)
@@ -46,12 +47,12 @@ export function useSyllableView({ bar, timeline, moveTimeline, block, range, dur
     else moveTimeline(windowAt(view[0] + delta, span, duration))
   })
   useAbortableEffect((signal) => {
-    const element = bar.current
+    const element = barRef.current
     if (!element || block === null) return
     element.addEventListener('wheel', (event) => wheel.current(event, element.getBoundingClientRect()), { passive: false, signal })
-  }, [bar, block, wheel])
+  }, [block, wheel])
   return {
-    view,
+    barRef, view,
     zoomBy: (factor) => {
       if (!range) return
       const center = syllableCenter(view, range)

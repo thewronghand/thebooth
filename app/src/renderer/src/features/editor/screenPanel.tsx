@@ -1,0 +1,59 @@
+import { Button, Checkbox, Progress, Select, type SelectOption } from '@thewrong/ui'
+import { LockTip } from '@/components/LockTip'
+import { Spinner } from '@/components/Spinner'
+import { BoxOpacityInput } from '@/features/songs/BoxOpacityInput'
+import { IconAction } from '@/features/songs/IconAction'
+import { hasNotes } from '@/features/songs/songLogic'
+import type { Song } from '@/lib/api'
+import { SecondsInput } from './DraftInputs'
+import type { InputDrafts } from './useInputDrafts'
+import type { ScreenSettings } from './useScreenSettings'
+import { visualizerOn } from './visualizer'
+import { VisualizerPicker } from './VisualizerPicker'
+
+const RESOLUTION_OPTIONS: SelectOption[] = [{ value: '1280x720', label: '1280×720' }, { value: '1920x1080', label: '1920×1080' }]
+const BOX_TONE_OPTIONS: SelectOption[] = [{ value: 'dark', label: '어둡게' }, { value: 'light', label: '밝게' }, { value: 'auto', label: '배경에 맞추기' }]
+
+export function ScreenApplying() {
+  return <div className="absolute -inset-y-4 -right-4 left-0 z-30 bg-surface/70 backdrop-blur-sm">
+    <div role="status" className="sticky top-24 flex flex-col items-center gap-3 px-6 py-8 text-center text-sm text-slate-700">
+      <Spinner />
+      <span>화면 설정을 적용하는 중입니다.</span>
+      <Progress size="small" className="w-full" aria-label="진행률" />
+    </div>
+  </div>
+}
+
+export function screenPanel(song: Song, screen: ScreenSettings, inputs: InputDrafts, { busy, titlesPending }: { busy: boolean; titlesPending: boolean }) {
+  const { draft, edit } = screen
+  const sourceless = !song.source
+  const visualizerLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
+  const visualizer = { square: hasNotes(song) ? draft.squareView ?? 'off' : 'off', wide: hasNotes(song) ? draft.wideView ?? 'off' : 'off' } as const
+  const boxLock = sourceless || draft.box || visualizerOn(visualizer) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
+  const locked = sourceless || busy || screen.pending || titlesPending
+  const edited = screen.changed || screen.opacity.typing || inputs.screenDrafted
+  const editBlocked = screen.pending ? '화면 설정을 저장하는 중입니다' : busy ? '작업이 끝난 뒤 바꿀 수 있습니다' : titlesPending ? '제목을 저장하는 중입니다' : sourceless ? '먼저 음원을 넣어 주세요.' : edited ? null : '바꾼 화면 설정이 없습니다'
+  const backgroundOptions: SelectOption[] = [...(song.source?.video ? [{ value: 'source', label: '원본 영상' }] : []), ...(song.background ? [{ value: 'image', label: '배경 이미지' }] : []), { value: 'solid', label: '단색' }]
+  return <fieldset disabled={sourceless} className="min-w-0 space-y-3 pt-3 text-sm">
+    <Select variant="box" selectSize="small" label="해상도" labelOption="sustain" aria-label="미리보기 해상도" disabled={locked} value={draft.resolution} options={RESOLUTION_OPTIONS} onChange={(value) => { const resolution = value === '1920x1080' ? '1920x1080' : '1280x720'; edit({ resolution }) }} />
+    <Select variant="box" selectSize="small" label="배경" labelOption="sustain" aria-label="미리보기 배경" disabled={locked} value={draft.background} options={backgroundOptions} onChange={(value) => { if (value === 'source' || value === 'image' || value === 'solid') edit({ background: value }) }} />
+    {song.background && <p className="break-all">{song.background.original_name}</p>}
+    <div className="flex gap-2"><Button size="small" variant="secondary" appearance="outlined" disabled={locked} onClick={() => void screen.changeBackground(false)}>{song.background ? '배경 이미지 바꾸기' : '배경 이미지 고르기'}</Button>{song.background && <IconAction label="배경 이미지 지우기" icon="trash" disabled={locked} onClick={() => void screen.changeBackground(true)} />}</div>
+    <label className="flex items-center gap-2"><Checkbox.Line size={20} disabled={locked} checked={draft.box} onChange={(event) => edit({ box: event.target.checked })} />자막 박스</label>
+    <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" square={visualizer.square} wide={visualizer.wide} disabled={!hasNotes(song) || locked} onSquare={(squareView) => edit({ squareView })} onWide={(wideView) => edit({ wideView })} /></LockTip>
+    <LockTip fill reason={boxLock}>
+      <Select variant="box" selectSize="small" label="박스 색" labelOption="sustain" disabled={Boolean(boxLock) || locked} value={draft.boxTone} options={BOX_TONE_OPTIONS} onChange={(tone) => { if (tone === 'dark' || tone === 'light' || tone === 'auto') edit({ boxTone: tone }) }} />
+      <label className="flex items-center gap-2">박스 불투명도<BoxOpacityInput value={screen.opacity.value} disabled={Boolean(boxLock) || locked} onDraft={screen.opacity.onDraft} onCommit={screen.opacity.onCommit} /> %</label>
+    </LockTip>
+    <LockTip fill reason={song.has_ruby ? null : '이 곡 가사에 루비가 없습니다'}><label className="flex items-center gap-2"><Checkbox.Line size={20} aria-label="루비 표시" disabled={!song.has_ruby || locked} checked={Boolean(song.has_ruby && draft.ruby)} onChange={(event) => edit({ ruby: event.target.checked })} />루비 표시</label></LockTip>
+    <label className="flex items-center gap-2"><Checkbox.Line size={20} aria-label="곡 정보 카드" disabled={locked} checked={Boolean(draft.titleCard)} onChange={(event) => edit({ titleCard: event.target.checked ? { seconds: 5 } : null })} />곡 정보 카드</label>
+    <label className="flex items-center gap-2">카드 길이<SecondsInput label="곡 정보 카드 길이" editKey="title-card-seconds" onInputDraft={inputs.markDraft} onInvalid={inputs.markInvalid} value={draft.titleCard?.seconds ?? 5} min={2} max={15} disabled={!draft.titleCard || locked} onCommit={(seconds) => { edit({ titleCard: { seconds } }); return true }} /> 초</label>
+    <label className="flex items-center gap-2"><Checkbox.Line size={20} aria-label="카운트다운" disabled={locked} checked={Boolean(draft.countdown)} onChange={(event) => edit({ countdown: event.target.checked ? { min_gap: 5 } : null })} />카운트다운</label>
+    <label className="flex items-center gap-2">앞 공백<SecondsInput label="카운트다운 앞 공백" editKey="countdown-gap" onInputDraft={inputs.markDraft} onInvalid={inputs.markInvalid} value={draft.countdown?.min_gap ?? 5} min={3} max={60} disabled={!draft.countdown || locked} onCommit={(min_gap) => { edit({ countdown: { min_gap } }); return true }} /> 초 이상</label>
+    {screen.error && <p role="alert" className="text-rose-700">{screen.error}</p>}
+    <div className="sticky -bottom-4 z-20 flex justify-end gap-2 border-t border-slate-200 bg-surface py-3">
+      <LockTip reason={editBlocked}><Button size="small" variant="secondary" appearance="outlined" disabled={editBlocked !== null} onClick={screen.revert}>되돌리기</Button></LockTip>
+      <LockTip reason={editBlocked}><Button size="small" disabled={editBlocked !== null} onClick={screen.apply}>적용</Button></LockTip>
+    </div>
+  </fieldset>
+}

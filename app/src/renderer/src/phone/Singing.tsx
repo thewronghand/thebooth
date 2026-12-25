@@ -14,27 +14,22 @@ import { readPractice } from '@/features/practice/practiceMemory'
 import { usePracticePlayer } from '@/features/practice/usePracticePlayer'
 import { NO_NOTES } from '@/features/practice/useScoring'
 import { IconAction } from '@/features/songs/IconAction'
-import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { useUnmount } from '@/hooks/useUnmount'
-import { timeout } from '@/lib/scheduler'
 import { clockTime } from './clockTime'
-import { stage, stopWith } from './native'
+import { stage } from './native'
 import type { PracticeView } from './practiceScreenSource'
 import { openPracticeSound } from './practiceSound'
 import { PhoneModal } from './PhoneModal'
 import { LEAVE_QUESTION } from './recording/dropQuestion'
 import { phoneDesk } from './recording/phoneDesk'
-import { MissedOutput } from './recording/missedOutput'
-import { phoneMics } from './recording/phoneMics'
-import { readSync, writeSync } from './syncMemory'
 import { createSteadyClock } from './steadyClock'
 import { SyncPanel } from './SyncPanel'
 import { useBackButton } from './useBackButton'
+import { useControlBar } from './useControlBar'
+import { useSoundOutput } from './useSoundOutput'
+import { useStageEvents } from './useStageEvents'
 import { createVideoFollower } from './videoFollower'
 
-const BAR_MS = 3000
-const FADE_OUT_MS = 200
 const SOUND_BUSY = '다른 앱이 소리를 쓰고 있어 재생할 수 없습니다.'
 const NO_GUIDE = '가이드에 사용할 음표가 없습니다.'
 const fontCache = new SubtitleFontCache()
@@ -56,20 +51,16 @@ export function Singing({ file, view, micOn, onBack }: Props) {
   })
   const { options, position, duration, playing } = practice
   const ready = practice.load === 'ready'
-  const [output, setOutput] = useState('')
-  const latestOutput = useRef('')
-  const [missed] = useState(() => new MissedOutput())
-  const [mics] = useState(() => phoneMics(() => latestOutput.current, (outputLatency) => missed.extra(outputLatency)))
-  const recording = useSongRecording(phoneDesk, file.projectId, practice, { mics })
+  const sound = useSoundOutput()
+  const { output, delay } = sound
+  const recording = useSongRecording(phoneDesk, file.projectId, practice, { mics: sound.mics })
   const { scoring, recorded, finishing } = recording
   const listening = scoring.state === 'on' || scoring.state === 'opening'
   const [micSettings, setMicSettings] = useState(false)
   const { confirm, cancel, asking, dialog } = useConfirm(PhoneModal)
-  const [delay, setDelay] = useState(() => readSync(''))
   const [syncing, setSyncing] = useState(false)
-  const [barAwake, setBarAwake] = useState(false)
+  const bar = useControlBar()
   const [busy, setBusy] = useState(false)
-  const sleep = useRef<(() => void) | null>(null)
   const seconds = delay / 1000
   const latestDelay = useLatestRef(seconds)
   const latest = useLatestRef({ ...practice, listening, scoring })
@@ -85,42 +76,8 @@ export function Singing({ file, view, micOn, onBack }: Props) {
   useBackButton(syncing, () => setSyncing(false))
   useBackButton(micSettings, () => setMicSettings(false))
   useBackButton(asking, cancel)
-  useUnmount(() => sleep.current?.())
 
-  useAbortableEffect((signal) => {
-    const follow = ({ name }: { name: string }) => {
-      if (signal.aborted) return
-      if (name !== latestOutput.current && latest.current.listening) latest.current.pause()
-      latestOutput.current = name
-      missed.follow(name)
-      setOutput(name); setDelay(readSync(name))
-    }
-    signal.addEventListener('abort', () => { missed.stop() })
-    stopWith(signal, stage.addListener('outputDelay', (delay) => { missed.heard(delay) }))
-    stopWith(signal, stage.addListener('outputDelayFailed', () => { missed.failed() }))
-    void stage.getOutput().then(follow)
-    stopWith(signal, stage.addListener('output', follow))
-    stopWith(signal, stage.addListener('interrupted', () => latest.current.pause()))
-    let reopen = false
-    const rest = async () => {
-      const { scoring: mic } = latest.current
-      reopen ||= latest.current.listening
-      latest.current.pause()
-      await Promise.all([mic.lastSound(phoneDesk.tailSeconds), new Promise<void>((resolve) => { timeout(resolve, FADE_OUT_MS, signal) })])
-      if (signal.aborted || !document.hidden) return
-      if (reopen) latest.current.scoring.turnOff()
-      const context = latest.current.engine.current?.context
-      if (context?.state === 'running') void context.suspend()
-    }
-    const visibility = () => {
-      if (document.hidden) { missed.pause(); void rest(); return }
-      missed.resume()
-      if (reopen && !latest.current.listening) void latest.current.scoring.turnOn()
-      reopen = false
-    }
-    document.addEventListener('visibilitychange', visibility)
-    signal.addEventListener('abort', () => document.removeEventListener('visibilitychange', visibility))
-  }, [latest, missed])
+  useStageEvents(latest, sound)
 
   function ended(): void { if (recorded) void recording.finish() }
   async function leave(): Promise<void> {
@@ -130,24 +87,10 @@ export function Singing({ file, view, micOn, onBack }: Props) {
   }
   function play(): void { if (!recording.finishAtEnd()) void withSound(practice.play) }
   function restart(): void { recording.startOver(); void withSound(practice.restart) }
-  function wakeBar(): void {
-    sleep.current?.()
-    setBarAwake(true)
-    sleep.current = timeout(() => setBarAwake(false), BAR_MS)
-  }
-  function tapStage(): void {
-    if (!barAwake) { wakeBar(); return }
-    sleep.current?.()
-    setBarAwake(false)
-  }
   async function withSound(start: () => void): Promise<void> {
     const { granted } = await stage.claimSound()
     setBusy(!granted)
     if (granted && !document.hidden) start()
-  }
-  function changeDelay(value: number): void {
-    setDelay(value)
-    writeSync(output, value)
   }
 
   const error = practice.error ?? recording.error ?? scoring.error ?? (busy ? SOUND_BUSY : null)
@@ -168,16 +111,16 @@ export function Singing({ file, view, micOn, onBack }: Props) {
     </div>
     <div className="relative flex min-w-0 items-center justify-center [container-type:size]">
       <Monitor api={view.source} song={view.song} settings={view.settings} draft={[]} semitones={options.semitones} audio={seen} playing={playing} position={Math.max(0, position - seconds)} reloadKey={null} proxyFailed={false} fontCache={fontCache} followVideo={followVideo} fill />
-      <UnstyledButton aria-label="재생 위치" aria-expanded={!syncing && (barAwake || !playing)} focusRing="inset" className="absolute inset-0 z-10" onClick={tapStage} />
+      <UnstyledButton aria-label="재생 위치" aria-expanded={!syncing && (bar.awake || !playing)} focusRing="inset" className="absolute inset-0 z-10" onClick={bar.toggle} />
       {listening && <p className="absolute top-2 right-2 z-20 rounded-full bg-brand-950/90 px-3 py-1 text-sm">지금 점수 <output aria-label="지금 점수" className="font-bold tabular-nums">{scoring.score ?? '–'}</output></p>}
-      {syncing && !finishing && <SyncPanel output={output} value={delay} onChange={changeDelay} onClose={() => setSyncing(false)} />}
-      {(finishing || (!syncing && (barAwake || !playing || scoring.error !== null || recording.error !== null))) && <div role="group" aria-label="이동" className="absolute inset-x-2 bottom-2 z-20 flex min-h-12 items-center gap-3 rounded-xl bg-brand-950/90 px-4 text-sm tabular-nums">
+      {syncing && !finishing && <SyncPanel output={output} value={delay} onChange={sound.changeDelay} onClose={() => setSyncing(false)} />}
+      {(finishing || (!syncing && (bar.awake || !playing || scoring.error !== null || recording.error !== null))) && <div role="group" aria-label="이동" className="absolute inset-x-2 bottom-2 z-20 flex min-h-12 items-center gap-3 rounded-xl bg-brand-950/90 px-4 text-sm tabular-nums">
         {practice.load === 'loading' && <span role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />소리를 준비하는 중</span>}
         {finishing && <span role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />녹음을 마무리하는 중</span>}
         {error && <span role="alert" className="text-rose-300">{error}{practice.load === 'error' && <Button type="button" appearance="link" color="inherit" className="ml-2" onClick={practice.retry}>다시 시도</Button>}</span>}
         {ready && !finishing && <>
           <span>{clockTime(position)}</span>
-          <SeekBar position={position} duration={duration} onBegin={practice.beginSeek} onMove={practice.moveSeek} onEnd={(time) => { wakeBar(); recording.endSeek(time) }} />
+          <SeekBar position={position} duration={duration} onBegin={practice.beginSeek} onMove={practice.moveSeek} onEnd={(time) => { bar.wake(); recording.endSeek(time) }} />
           <span>{clockTime(duration)}</span>
         </>}
       </div>}

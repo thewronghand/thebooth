@@ -94,10 +94,10 @@ export class Rhythm implements SlotPainter {
       context.lineWidth = 1.3
       context.strokeStyle = ring
       context.stroke()
-      text(context, look, [x, this.judge + 15], 10, faded(LABEL, 0x58), name, moment, 'center')
+      text(context, look, [x, this.judge + 15], { body: name, size: 10, paints: faded(LABEL, 0x58), anchor: 'center' }, moment)
     })
-    text(context, look, [left + 12, bottom - 12], 12, LABEL, 'LEAD', moment)
-    if (this.bpm !== null) text(context, look, [right - 12, bottom - 12], 12, LABEL, `${this.bpm} BPM`, moment, 'right')
+    text(context, look, [left + 12, bottom - 12], { body: 'LEAD', size: 12, paints: LABEL }, moment)
+    if (this.bpm !== null) text(context, look, [right - 12, bottom - 12], { body: `${this.bpm} BPM`, size: 12, paints: LABEL, anchor: 'right' }, moment)
   }
 
   private visibleNotes(moment: number): readonly Note[] {
@@ -122,10 +122,10 @@ export class Rhythm implements SlotPainter {
         if (progress <= 0) continue
         const depth = progress ** EASE
         const size = FAR_SCALE + (1 - FAR_SCALE) * depth
-        piece(context, this.laneX(lane, depth), this.heightAt(depth), size, size * tall, tail, head)
+        piece(context, [this.laneX(lane, depth), this.heightAt(depth)], size, size * tall, { tail, head })
       } else if (moment < note.start + hold) {
         const left = 1 - (moment - note.start) / hold
-        piece(context, this.laneX(lane, 1), this.judge, 1, tall * left, tail, ink)
+        piece(context, [this.laneX(lane, 1), this.judge], 1, tall * left, { tail, head: ink })
       }
     }
   }
@@ -145,7 +145,7 @@ export class Rhythm implements SlotPainter {
   }
 }
 
-function piece(context: Context, x: number, y: number, size: number, tall: number, tail: string, head: string): void {
+function piece(context: Context, [x, y]: readonly [number, number], size: number, tall: number, { tail, head }: { tail: string; head: string }): void {
   if (tall > 0) {
     const width = TAIL_WIDTH * size
     context.fillStyle = tail

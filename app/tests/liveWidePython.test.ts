@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { LayerBox, VisualizerScene } from '@/lib/api'
 import { livePainters } from '@/features/editor/live/live'
-import type { Context, Look } from '@/features/editor/live/look'
-import type { Paints } from '@/features/editor/live/palette'
+import type { Caption, Context, Look } from '@/features/editor/live/look'
 import type { ShadeChange } from '@/features/editor/live/scene'
 import fixture from './fixtures/widePython.json'
 
@@ -14,7 +13,7 @@ vi.mock('@/features/editor/live/look', async (importOriginal) => {
   const anchors = { left: 4, center: 5, right: 6 } as const
   return {
     ...actual,
-    text: (context: Context, look: Look, at: readonly [number, number], size: number, paints: Paints, body: string, moment: number, anchor: keyof typeof anchors = 'left', bold = false) => {
+    text: (context: Context, look: Look, at: readonly [number, number], { size, paints, body, anchor = 'left', bold = false }: Caption, moment: number) => {
       drawn.items.push(['text', at[0], at[1], size, body, anchors[anchor], bold, argb(actual.textColor(look, paints, moment))])
       context.lineWidth = 3.2
       context.lineCap = 'butt'

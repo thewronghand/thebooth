@@ -14,7 +14,9 @@ vi.mock('@/lib/runtimeContext', () => ({ useRuntime: () => ({ status: 'ready', v
 const notice = vi.hoisted(() => vi.fn())
 vi.mock('@/components/notice', () => ({ showNotice: notice }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), createApi: () => mocks.api }))
-import App, { EngineStatus, FOLDER_SETUP_FIRST } from '@/App'
+import App from '@/App'
+import { EngineStatus } from '@/features/prepare/EngineStatus'
+import { FOLDER_SETUP_FIRST } from '@/features/shell/notices'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { StartScreen, type FolderGate } from '@/features/start/StartScreen'
 import { SettingsModal } from '@/features/prepare/SettingsModal'

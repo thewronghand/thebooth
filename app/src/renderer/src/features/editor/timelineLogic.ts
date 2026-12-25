@@ -242,6 +242,20 @@ export function sameSlotProblems(blocks: TimingBlock[], drafts: Drafts = {}): Ma
   return result
 }
 
+export interface BlockIssues { of: (index: number) => TimingProblem[]; level: (index: number) => SlotProblem | undefined }
+
+export function blockIssues(blocks: TimingBlock[], drafts: Drafts, problems: TimingProblem[]): BlockIssues {
+  const local = sameSlotIssues(blocks, drafts)
+  const of = (index: number) => [...problems.filter((item) => item.index === index), ...local.filter((item) => item.index === index && !problems.some((server) => server.index === index && server.code === item.code))]
+  return {
+    of,
+    level: (index) => {
+      const issues = of(index)
+      return issues.some((item) => item.level === 'error') ? 'error' : issues.some((item) => item.level === 'warning') ? 'warning' : undefined
+    }
+  }
+}
+
 export function draftUpdates(drafts: Drafts): TimingUpdate[] {
   return Object.entries(drafts).map(([key, block]): TimingUpdate => {
     const index = Number(key)

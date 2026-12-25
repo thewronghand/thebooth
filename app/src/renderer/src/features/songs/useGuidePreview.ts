@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { TASTE_SECONDS } from '@/features/editor/TastePanel'
+import { TASTE_SECONDS } from '@/features/editor/tasteSegment'
 import { useUnmount } from '@/hooks/useUnmount'
 import { errorMessage, type Api, type MrMethod, type Variant } from '@/lib/api'
 import { GuidePreviewPlayer } from './guidePreviewPlayer'

@@ -16,7 +16,9 @@ vi.mock('@/components/confirmToast', () => ({ useConfirmToast: (key: unknown) =>
 
 import { LockTip } from '@/components/LockTip'
 import { TruncatedText } from '@/components/TruncatedText'
-import { EditorScreen, historyKey, ScreenApplying } from '@/features/editor/EditorScreen'
+import { historyKey } from '@/features/editor/editorKeys'
+import { EditorScreen } from '@/features/editor/EditorScreen'
+import { ScreenApplying } from '@/features/editor/screenPanel'
 import { HeaderText } from '@/features/editor/HeaderText'
 import { Timeline } from '@/features/editor/Timeline'
 import { Mixer } from '@/features/editor/Mixer'

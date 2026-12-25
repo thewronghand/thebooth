@@ -312,6 +312,42 @@ it('재생 중 문서가 숨으면 영상을 멈추고 한 번 그리며 루프�
   expect(draw).toHaveBeenCalledWith(expect.objectContaining({ mediaTime: 3 }))
 })
 
+it('영상이 없는 배경에서 문서가 숨은 채 재생이 시작돼도, 다시 보이면 재생을 따라 계속 그린다', async () => {
+  const listeners = new Set<() => void>()
+  let hidden = true
+  vi.stubGlobal('document', {
+    get hidden() { return hidden },
+    addEventListener: (type: string, listener: () => void) => { if (type === 'visibilitychange') listeners.add(listener) },
+    removeEventListener: (_: string, listener: () => void) => { listeners.delete(listener) },
+    createElement: () => canvas
+  })
+  const draw = vi.fn().mockResolvedValue(undefined)
+  const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: 'a', overflow: 0 }) } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let playing = false
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, background: 'solid' }, draft: [], semitones: 0, audio, playing, position: 2, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    const subtitles = findElement(tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas')
+    if (subtitles) (subtitles.props.renderer as { current: unknown }).current = { manualRender: draw }
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  draw.mockClear()
+  playing = true; parent.rerender(); await parent.flush(); await vi.advanceTimersByTimeAsync(100)
+  expect(draw).toHaveBeenCalledOnce()
+  draw.mockClear(); audio.current.currentTime = 3
+  hidden = false; for (const listener of [...listeners]) listener()
+  await vi.advanceTimersByTimeAsync(16)
+  expect(draw).toHaveBeenLastCalledWith(expect.objectContaining({ mediaTime: 3 }))
+  audio.current.currentTime = 4
+  await vi.advanceTimersByTimeAsync(16)
+  expect(draw).toHaveBeenLastCalledWith(expect.objectContaining({ mediaTime: 4 }))
+  playing = false; parent.rerender(); await parent.flush(); draw.mockClear()
+  await vi.advanceTimersByTimeAsync(100)
+  expect(draw).not.toHaveBeenCalled()
+})
+
 it('사본이 없는 영상 곡을 열면 사본 작업을 자동 요청한다', async () => {
   const start = vi.fn().mockResolvedValue(true)
   const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }), getNotes: vi.fn().mockResolvedValue({ notes: [], auto: [], edited: false }) } as unknown as Api

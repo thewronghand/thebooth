@@ -20,7 +20,7 @@ Defender 작업 로그(`Microsoft-Windows-Windows Defender/Operational`, 이벤�
 | 04:48:16 | `%LOCALAPPDATA%\Programs\thebooth\thebooth.exe` | `%USERPROFILE%\Documents` |
 | 04:48:36 | `%LOCALAPPDATA%\thebooth\runtime\python\cpython-3.12.16-windows-x86_64-none\python.exe` | `%USERPROFILE%\Documents\thebooth\` |
 
-- 첫 줄은 `project:prepare-folder`의 `mkdir(문서\thebooth)`로 보인다(app/src/main/index.ts).
+- 첫 줄은 `project:prepare-folder`의 `mkdir(문서\thebooth)`로 보인다(app/src/main/ipc/folderIpc.ts).
   `문서\thebooth` 폴더 자체는 04:48:32에 만들어져 있었고 안은 비어 있다. 폴더가 결국 어떻게 생겼는지는 확인하지 못했다.
 - 둘째 줄은 사이드카 `project.export_legacy`가 원곡 사본을 만들려고 `tempfile.mkstemp(dir=directory)`를 부른 지점이다.
   여기서 `PermissionError`가 나고 `/projects/migrate`가 `str(exc)`를 그대로 400으로 돌려준다.

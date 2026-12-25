@@ -11,7 +11,7 @@ import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { ExportForm } from './ExportForm'
 import { SongJobProgress } from './SongJobProgress'
 import { initialExport, showsScreen, unresolvedAlignmentCount } from './songLogic'
-import { initialTasteStart } from '@/features/editor/TastePanel'
+import { initialTasteStart } from '@/features/editor/tasteSegment'
 import { bridge } from '@/lib/bridge'
 import { reportFailure } from '@shared/reportFailure'
 

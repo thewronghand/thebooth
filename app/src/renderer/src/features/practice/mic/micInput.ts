@@ -84,6 +84,8 @@ export function stopTracks(stream: MediaStream): void {
   for (const track of stream.getTracks()) track.stop()
 }
 
+interface OpenedMic { stream: MediaStream; track: MediaStreamTrack; deviceId: string }
+
 export class MicInput {
   private samples: Extract<MicMessage, { kind: 'samples' }>[] = []
   private take: MicTake | null = null
@@ -101,14 +103,16 @@ export class MicInput {
       await context.resume()
       signal.throwIfAborted()
       if (track.readyState === 'ended') throw new DOMException('', 'NotFoundError')
-      return new MicInput(context, played, stream, track, id, handlers, mics.measuresInput)
+      return new MicInput(context, played, { stream, track, deviceId: id }, handlers, mics.measuresInput)
     } catch (reason) {
       stopTracks(stream)
       throw reason
     }
   }
 
+  readonly deviceId: string
   readonly latency: number
+  private readonly stream: MediaStream
   private measured: number | null = null
   private readonly delay = new InputDelay()
   private blocks = 0
@@ -116,7 +120,9 @@ export class MicInput {
   private readonly voice: GainNode
   private readonly node: AudioWorkletNode
 
-  private constructor(private readonly context: AudioContext, private readonly played: AudioNode, private readonly stream: MediaStream, track: MediaStreamTrack, readonly deviceId: string, handlers: MicHandlers, measuresInput: boolean) {
+  private constructor(private readonly context: AudioContext, private readonly played: AudioNode, { stream, track, deviceId }: OpenedMic, handlers: MicHandlers, measuresInput: boolean) {
+    this.stream = stream
+    this.deviceId = deviceId
     this.source = new MediaStreamAudioSourceNode(context, { mediaStream: stream })
     this.voice = new GainNode(context, { channelCount: 1, channelCountMode: 'explicit' })
     this.node = new AudioWorkletNode(context, MIC_PROCESSOR, { numberOfInputs: 2, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' })

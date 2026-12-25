@@ -80,7 +80,7 @@ export class Bars implements SlotPainter {
       } else {
         context.fillStyle = octave
         context.fillRect(this.axis, y, width, 1.3)
-        text(context, look, [this.box[0] + 8, this.level(midi)], 12, LABEL, noteName(midi), moment)
+        text(context, look, [this.box[0] + 8, this.level(midi)], { body: noteName(midi), size: 12, paints: LABEL }, moment)
       }
     }
   }
@@ -151,7 +151,7 @@ export class Bars implements SlotPainter {
     context.fillStyle = color(look, HIGHLIGHT_LINE, moment)
     context.fillRect(this.axis, y - 0.5, width, 1.3)
     const name = noteName(midi)
-    text(context, look, [this.box[0] + 8, y], 12, NOW, name, moment, 'left', true)
-    text(context, look, [this.line + 6, y - row - 7], 14, INK, name, moment, 'left', true)
+    text(context, look, [this.box[0] + 8, y], { body: name, size: 12, paints: NOW, bold: true }, moment)
+    text(context, look, [this.line + 6, y - row - 7], { body: name, size: 14, paints: INK, bold: true }, moment)
   }
 }

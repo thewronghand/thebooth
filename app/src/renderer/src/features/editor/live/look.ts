@@ -15,6 +15,7 @@ const HALO_WIDTH = 3.2
 
 export interface Look { shade: readonly ShadeChange[]; opacity: number; recolor?: Recolor }
 export type Anchor = 'left' | 'center' | 'right'
+export interface Caption { body: string; size: number; paints: Paints; anchor?: Anchor; bold?: boolean }
 type Channels = readonly [opacity: number, red: number, green: number, blue: number]
 
 function channels([color, transparency]: Paint): Channels {
@@ -81,7 +82,7 @@ export function forgetFontMetrics(): void {
   baselines = new WeakMap()
 }
 
-export function text(context: Context, look: Look, at: readonly [number, number], size: number, paints: Paints, body: string, moment: number, anchor: Anchor = 'left', bold = false): void {
+export function text(context: Context, look: Look, at: readonly [number, number], { body, size, paints, anchor = 'left', bold = false }: Caption, moment: number): void {
   const font = `${bold ? 700 : 400} ${size}px "${FONT_FAMILY}", monospace`
   context.font = font
   context.textBaseline = 'alphabetic'

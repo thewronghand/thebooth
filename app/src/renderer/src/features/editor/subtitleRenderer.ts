@@ -28,7 +28,7 @@ export class SubtitleFontCache {
   }
 }
 
-export async function createSubtitleRenderer(api: SubtitleFonts, canvas: HTMLCanvasElement, ass: string, style: VisualizerStyle, onError: () => void, cache: SubtitleFontCache, signal?: AbortSignal): Promise<JASSUB> {
+export async function createSubtitleRenderer(api: SubtitleFonts, canvas: HTMLCanvasElement, { ass, style }: { ass: string; style: VisualizerStyle }, onError: () => void, cache: SubtitleFontCache, signal?: AbortSignal): Promise<JASSUB> {
   const { fonts, defaultFont } = await cache.load(api, style)
   signal?.throwIfAborted()
   const instance = new JASSUB({ canvas, subContent: ass, fonts, defaultFont, queryFonts: false, workerUrl, wasmUrl, modernWasmUrl })

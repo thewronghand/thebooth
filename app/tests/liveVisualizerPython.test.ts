@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { VisualizerScene } from '@/lib/api'
 import { livePainters } from '@/features/editor/live/live'
-import { color, panelTransparency, textColor, type Look, type Surface } from '@/features/editor/live/look'
+import { color, panelTransparency, textColor, type Caption, type Look, type Surface } from '@/features/editor/live/look'
 import { GRID, HALO, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from '@/features/editor/live/palette'
 import { Radar } from '@/features/editor/live/radar'
 import { LINGER_SECONDS, Timeline, held, pythonFixed, roundHalfEven, smoothed, tempo, type Scene, type ShadeChange } from '@/features/editor/live/scene'
@@ -16,7 +16,7 @@ vi.mock('@/features/editor/live/look', async (importOriginal) => {
   const anchors = { left: 4, center: 5, right: 6 } as const
   return {
     ...actual,
-    text: (_: Surface, look: Look, at: readonly [number, number], size: number, paints: Paints, body: string, moment: number, anchor: keyof typeof anchors = 'left', bold = false) => {
+    text: (_: Surface, look: Look, at: readonly [number, number], { size, paints, body, anchor = 'left', bold = false }: Caption, moment: number) => {
       drawn.texts.push([at[0], at[1], size, body, anchors[anchor], bold, argb(actual.textColor(look, paints, moment))])
     }
   }

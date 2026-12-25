@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { VisualizerScene } from '@/lib/api'
-import { Graph, edgeTier, frameCount } from '@/features/editor/live/graph'
+import { Graph, edgeTier } from '@/features/editor/live/graph'
+import { frameCount } from '@/features/editor/live/graphMotion'
 import { livePainters } from '@/features/editor/live/live'
-import type { Context, Look } from '@/features/editor/live/look'
-import type { Paints } from '@/features/editor/live/palette'
+import type { Caption, Context, Look } from '@/features/editor/live/look'
 import type { ShadeChange } from '@/features/editor/live/scene'
 import fixture from './fixtures/graphPython.json'
 
@@ -15,7 +15,7 @@ vi.mock('@/features/editor/live/look', async (importOriginal) => {
   const anchors = { left: 4, center: 5, right: 6 } as const
   return {
     ...actual,
-    text: (_: Context, look: Look, at: readonly [number, number], size: number, paints: Paints, body: string, moment: number, anchor: keyof typeof anchors = 'left', bold = false) => {
+    text: (_: Context, look: Look, at: readonly [number, number], { size, paints, body, anchor = 'left', bold = false }: Caption, moment: number) => {
       drawn.items.push(['text', at[0], at[1], size, body, anchors[anchor], bold, argb(actual.textColor(look, paints, moment))])
     }
   }

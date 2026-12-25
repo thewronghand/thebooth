@@ -117,9 +117,9 @@ export class Radar implements SlotPainter {
     context.lineWidth = 1
     context.strokeStyle = color(look, faded(GRID, 0xE0), moment)
     context.stroke()
-    NAMES.forEach((name, index) => text(context, look, this.labelAt(index), 11, faded(LABEL, 0x50), name, moment, 'center'))
+    NAMES.forEach((name, index) => text(context, look, this.labelAt(index), { body: name, size: 11, paints: faded(LABEL, 0x50), anchor: 'center' }, moment))
     this.cells(context, METER_CELLS, color(look, faded(GRID, 0xD8), moment))
-    LABELS.forEach((label, index) => text(context, look, this.readout(index), 10.5, faded(LABEL, 0x40), label, moment))
+    LABELS.forEach((label, index) => text(context, look, this.readout(index), { body: label, size: 10.5, paints: faded(LABEL, 0x40) }, moment))
   }
 
   private cells(context: Context, count: number, fill: string, first = 0): void {
@@ -215,7 +215,7 @@ export class Radar implements SlotPainter {
     context.lineWidth = 1.7
     context.stroke()
     const midi = entry.midi
-    text(context, look, this.labelAt(midi), 11, INK, NAMES[pitchClass(midi)], moment, 'center', true)
+    text(context, look, this.labelAt(midi), { body: NAMES[pitchClass(midi)], size: 11, paints: INK, anchor: 'center', bold: true }, moment)
     const previous = position > 0 ? entries[position - 1].midi : null
     const frequency = 440 * 2 ** ((midi - 69) / 12)
     const direction = trend(entries.slice(Math.max(0, position - TREND_NOTES), position + 1).map((item) => item.midi))
@@ -228,7 +228,7 @@ export class Radar implements SlotPainter {
     ]
     values.forEach(([body, paints, bold], row) => {
       const [x, y] = this.readout(row)
-      text(context, look, [x + 38, y], 12, paints, body, moment, 'left', bold)
+      text(context, look, [x + 38, y], { body, size: 12, paints, bold }, moment)
     })
   }
 
