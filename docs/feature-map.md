@@ -22,7 +22,7 @@
 
 - 진입: 실행 환경은 준비됐지만 처리 엔진(사이드카)이 시작 중이거나 문제가 생겼을 때.
 - 보이는 문구: 「처리 엔진을 시작하는 중…」, 「처리 엔진에 문제가 생겼습니다.」, 「처리 엔진이 예기치 않게 종료되었습니다.」, 「오류 기록 보기」, 버튼 「다시 시작」·「실행 환경 다시 구성」. 프로젝트를 열어 둔 채 엔진이 없으면 이 안내 아래에 「환경 설정」 버튼이 보인다(열린 프로젝트가 없으면 헤더의 톱니바퀴로 연다). 이때 파일 메뉴로 새로 만들거나 열려고 하면 「처리 엔진이 준비되면 프로젝트를 만들거나 열 수 있습니다.」가 뜬다.
-- 코드: `App.tsx`(`EngineStatus`)
+- 코드: `features/prepare/EngineStatus.tsx`
 
 ### 폴더 정하기 (저장 폴더 정하기)
 
@@ -145,12 +145,12 @@
 
 주요 제목(실행 버튼):
 
-- 「저장하지 않은 변경」(「저장 안 함」/「저장」) — 저장 안 한 프로젝트에서 떠나거나 창을 닫을 때. `App.tsx`
+- 「저장하지 않은 변경」(「저장 안 함」/「저장」) — 저장 안 한 프로젝트에서 떠나거나 창을 닫을 때. `features/shell/useLeaveFlow.ts`
 - 「편집기 닫기」(「버리고 이동」/「버리고 닫기」) — 저장 안 한 타이밍·음정·가사가 있을 때 편집기를 떠날 때. `features/editor/EditorScreen.tsx`
 - 「모두 되돌리기」 — 헤더의 「모두 되돌리기」. `features/editor/EditorScreen.tsx`
 - 「저장하지 않은 작업이 있어요」(「작업 공간 유지」/「파일 내용으로 열기」) — 작업 공간과 파일 내용이 다른 프로젝트를 열 때. `features/start/useProjectOpen.tsx`
 - 「원곡 파일 다시 연결」(「원곡 파일 고르기」) — 프로젝트의 원곡 파일을 찾지 못할 때. `features/start/useProjectOpen.tsx`
-- 「곡 삭제」 — 이전 곡 목록의 「삭제」. `features/start/LegacySongs.tsx`
+- 「곡 삭제」 — 이전 곡 목록의 「삭제」. `features/start/useLegacySongs.ts`
 - 「만들기 진행 중」, 「만들기 닫기」, 「가사 없이 만들기」 — 만들기 모달. `features/editor/MakeModal.tsx`
 - 「가사 지우기」 — 「저장된 가사 지우기」. `features/songs/LyricsEditor.tsx`
 - 「실행 환경 다시 구성」, 「모델 재설치」, 「모델 삭제」 — 환경 설정.
@@ -161,7 +161,7 @@
 
 ### 앱 메뉴
 
-「파일」: 「새로 만들기」(Cmd/Ctrl+N), 「열기…」(Cmd/Ctrl+O), 「저장」(Cmd/Ctrl+S), 「다른 이름으로 저장…」(Shift+Cmd/Ctrl+S), 「닫기」(Cmd/Ctrl+W). 그 밖에 「편집」·「보기」·「창」. 맥은 화면 맨 위 메뉴 막대, 윈도우는 창 제목 줄 왼쪽의 「메뉴」 버튼으로 연다. 코드: `app/src/main/appMenu.ts`(메인 프로세스), 명령 처리는 `App.tsx`.
+「파일」: 「새로 만들기」(Cmd/Ctrl+N), 「열기…」(Cmd/Ctrl+O), 「저장」(Cmd/Ctrl+S), 「다른 이름으로 저장…」(Shift+Cmd/Ctrl+S), 「닫기」(Cmd/Ctrl+W). 그 밖에 「편집」·「보기」·「창」. 맥은 화면 맨 위 메뉴 막대, 윈도우는 창 제목 줄 왼쪽의 「메뉴」 버튼으로 연다. 코드: `app/src/main/appMenu.ts`(메인 프로세스), 명령 처리는 `features/shell/useMenuCommands.ts`.
 
 ## 2. 편집기 영역 지도
 

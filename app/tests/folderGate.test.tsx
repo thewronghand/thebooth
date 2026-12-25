@@ -15,7 +15,8 @@ vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [], error: n
 const notice = vi.hoisted(() => vi.fn())
 vi.mock('@/components/notice', () => ({ showNotice: notice }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), createApi: () => mocks.api }))
-import App, { droppedSourceNotice, FOLDER_SETUP_QUEUED, FOLDER_SETUP_QUEUED_WITH_SOURCE, FOLDER_SETUP_RESUME, RUNTIME_PENDING_NEW, RUNTIME_PENDING_OPEN } from '@/App'
+import App from '@/App'
+import { droppedSourceNotice, FOLDER_SETUP_QUEUED, FOLDER_SETUP_QUEUED_WITH_SOURCE, FOLDER_SETUP_RESUME, RUNTIME_PENDING_NEW, RUNTIME_PENDING_OPEN } from '@/features/shell/notices'
 import { Modal } from '@thewrong/ui'
 import { ApiError } from '@/lib/api'
 import { FOLDER_SETTINGS_TIMEOUT_MS, StartScreen } from '@/features/start/StartScreen'
