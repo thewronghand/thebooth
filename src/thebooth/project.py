@@ -180,19 +180,25 @@ def _payload(lib: Library, song: Song, *, embed_background: bool = True) -> dict
     }
 
 
+def _hash_background(payload: dict[str, Any]) -> dict[str, Any]:
+    """배경을 바이트 대신 sha256으로 넣은 payload."""
+    background = payload.get("background")
+    if not isinstance(background, dict) or "data" not in background:
+        return payload
+    try:
+        data = base64.b64decode(background["data"], validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("프로젝트의 배경 이미지를 읽을 수 없습니다.") from exc
+    hashed = {
+        **{k: v for k, v in background.items() if k != "data"},
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    return {**payload, "background": hashed}
+
+
 def _digest(payload: dict[str, Any]) -> str:
-    """저장 여부 판정용 내용 해시. 배경은 바이트 대신 sha256으로 넣는다."""
-    body = {k: v for k, v in payload.items() if k != "saved_at"}
-    background = body.get("background")
-    if isinstance(background, dict) and "data" in background:
-        try:
-            data = base64.b64decode(background["data"], validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise ValueError("프로젝트의 배경 이미지를 읽을 수 없습니다.") from exc
-        body["background"] = {
-            **{k: v for k, v in background.items() if k != "data"},
-            "sha256": hashlib.sha256(data).hexdigest(),
-        }
+    """저장 여부 판정용 내용 해시."""
+    body = {k: v for k, v in _hash_background(payload).items() if k != "saved_at"}
     text = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -203,6 +209,7 @@ def _digests(payload: dict[str, Any]) -> tuple[str, ...]:
     그림체는 이제 읽을 때 버리므로 그 버전이 기록한 해시와 달라진다. 그것만으로 저장 안 된
     변경이 있다고 보이지 않게 한다. 새로 기록하는 해시는 맨 앞 것이다.
     """
+    payload = _hash_background(payload)
     song = payload["song"]
     defaults = song.get("export_defaults")
     if not isinstance(defaults, dict):

@@ -640,6 +640,15 @@ def test_project_that_kept_a_visualizer_style_guards_unsaved_edits(tmp_path: Pat
         project.open_file(lib, target)
 
 
+def test_project_that_kept_a_visualizer_style_reopens_with_unsaved_edits(tmp_path: Path) -> None:
+    lib, song, target = _saved_with_style(tmp_path, "dots")
+    song.title = "저장하지 않은 제목"
+    lib.save(song)
+    result = project.open_file(lib, target)
+    assert result.song_id == song.id and result.recovered
+    assert lib.read(song.id).title == "저장하지 않은 제목"
+
+
 def test_reopen_after_relink_keeps_unsaved_edits(tmp_path: Path) -> None:
     lib = make_library(tmp_path)
     source = _song_copy(tmp_path, "원곡.wav")
