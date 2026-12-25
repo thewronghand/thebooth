@@ -14,7 +14,8 @@ from tests.test_editor_mixer import fixtures, prepare, unpack
 from tests.test_editor_mixer_round2 import setup_video_song
 from tests.test_server import HEADERS
 from tests.test_song_library import make_library
-from thebooth import audio, cache, library, melody, pipeline, server
+from thebooth import audio, cache, library, melody, pipeline
+from thebooth.server import responses
 from thebooth.stems import Stems, make_mr
 
 
@@ -233,7 +234,7 @@ def test_stream_closes_handle_when_iteration_is_cancelled(
         return stream
 
     monkeypatch.setattr(Path, "open", capture)
-    response = server._playback_response(path, 1.0)
+    response = responses.playback_response(path, 1.0)
 
     async def interrupt() -> None:
         iterator = cast(AsyncGenerator[bytes, None], response.body_iterator)

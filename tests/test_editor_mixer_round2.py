@@ -12,7 +12,8 @@ import pytest
 from tests.test_editor_mixer import fixtures, prepare
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library
-from thebooth import audio, cache, library, pipeline, playback, server, tools
+from thebooth import audio, cache, library, pipeline, playback, tools
+from thebooth.server import responses
 
 
 def test_peak_stems_skips_source_decode_and_memoizes(
@@ -132,7 +133,7 @@ def test_track_kind_vocals_cache_ignores_mr_method_and_open_response_survives_re
             other, _ = playback.track(lib, song, "vocals", "subtract")
             assert first == other
             expected = first.read_bytes()
-            response = server._playback_response(first, gain)
+            response = responses.playback_response(first, gain)
         stems = cache.load_stems(folder / "stems")
         assert stems is not None
         np.save(folder / "stems" / "vocals.npy", stems.vocals * 2)
