@@ -192,8 +192,8 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   }, [api, audio, playing, settings.background, song.preview_video, drawRef, followVideo])
   useAbortableEffect((signal) => {
     if (settings.background === 'source' && song.preview_video === 'ready') return
-    if (!playing || document.hidden) { drawRef.current(); return }
-    frameLoop(() => drawRef.current(), signal)
+    if (!playing || document.hidden) drawRef.current()
+    if (playing) frameLoop(() => drawRef.current(), signal)
   }, [playing, settings.background, song.preview_video, drawRef])
   useApplyEffect(() => {
     if (playing) return
