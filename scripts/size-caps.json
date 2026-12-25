@@ -1,13 +1,11 @@
 {
   "file alignment_report.py": 561,
   "file playback.py": 511,
-  "file project.py": 644,
   "function align_log.py:write": 84,
   "function alignment_report.py:analyze": 139,
   "function cli.py:make": 210,
   "function cli.py:render_video": 102,
   "function jobs.py:JobQueue._work": 96,
-  "function project.py:open_file": 104,
   "params cli.py:make": 25,
   "params playback.py:key_preview": 10
 }

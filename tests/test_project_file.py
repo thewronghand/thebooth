@@ -16,6 +16,8 @@ from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import lyric_file, make_library, make_song, song_client
 from thebooth import library, project, recent
+from thebooth.project import legacy, workspace
+from thebooth.project.file import build_payload, digest_of
 from thebooth.song import PROJECT_ID_RE, UNTITLED, NoSource, ResultKeys
 
 
@@ -341,7 +343,7 @@ def test_migrate_booth_write_failure_keeps_existing_files(
         raise OSError("쓰기 실패")
 
     with song_client(tmp_path) as client:
-        monkeypatch.setattr(project, "write_text", broken)
+        monkeypatch.setattr(legacy, "write_text", broken)
         assert _migrate(client, song_id, out).status_code == 400
         monkeypatch.undo()
         assert sorted(path.name for path in out.iterdir()) == ["다른 파일.txt"]
@@ -423,9 +425,9 @@ def test_save_failure_keeps_legacy_song(
 
     with song_client(tmp_path) as client:
         if stage == "payload":
-            monkeypatch.setattr(project, "_payload", broken_payload)
+            monkeypatch.setattr(workspace, "build_payload", broken_payload)
         else:
-            monkeypatch.setattr(project, "write_text", broken_write)
+            monkeypatch.setattr(workspace, "write_text", broken_write)
         response = client.post(
             "/projects/save", headers=HEADERS, json={"song_id": song_id, "path": str(target)}
         )
@@ -447,7 +449,7 @@ def test_save_failure_keeps_existing_link(tmp_path: Path, monkeypatch: pytest.Mo
     def broken_write(path: Path, value: str) -> None:
         raise OSError("쓰기 실패")
 
-    monkeypatch.setattr(project, "write_text", broken_write)
+    monkeypatch.setattr(workspace, "write_text", broken_write)
     for path in (first, tmp_path / "다른 이름.booth"):
         with pytest.raises(OSError):
             project.save(lib, song.id, path)
@@ -605,7 +607,7 @@ def _saved_with_style(tmp_path: Path, style: str) -> tuple[library.Library, libr
     record = lib.folder(song.id) / "song.json"
     stored = json.loads(record.read_text(encoding="utf-8"))
     stored["export_defaults"]["visualizer_style"] = style
-    stored["project"]["saved_digest"] = project._digest(payload)
+    stored["project"]["saved_digest"] = digest_of(payload)
     record.write_text(json.dumps(stored), encoding="utf-8")
     return lib, lib.read(song.id), target
 
@@ -762,13 +764,13 @@ def test_state_digest_is_cached_and_tracks_changes(
     song = lib.set_background(song.id, background)
     song = project.save(lib, song.id, tmp_path / "곡.booth")
     calls: list[str] = []
-    real = project._payload
+    real = build_payload
 
     def counted(*args: Any, **kwargs: Any) -> dict[str, Any]:
         calls.append("payload")
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(project, "_payload", counted)
+    monkeypatch.setattr(workspace, "build_payload", counted)
     assert project.state(lib, song)["dirty"] is False
     assert len(calls) == 1
     calls.clear()
@@ -799,8 +801,8 @@ def test_saved_file_digest_matches_workspace_digest(tmp_path: Path) -> None:
     target = tmp_path / "곡.booth"
     song = project.save(lib, song.id, target)
     assert song.project is not None
-    file_digest = project._digest(project.read(target).model_dump(mode="json"))
-    assert file_digest == song.project.saved_digest == project._workspace_digests(lib, song)[0]
+    file_digest = digest_of(project.read(target).model_dump(mode="json"))
+    assert file_digest == song.project.saved_digest == workspace.workspace_digests(lib, song)[0]
 
 
 def test_set_source_cleanup_failure_keeps_record(

@@ -32,13 +32,13 @@ from thebooth import (
     library,
     paths,
     pipeline,
-    project,
     recent,
     server,
     write_access,
 )
 from thebooth.export_files import EXPORT_WORK_NO_SPACE, ExportWorkFailed
 from thebooth.progress import JobCancelled, NullProgress
+from thebooth.project import workspace
 from thebooth.song_export import Drawing
 
 TMP_NAME = "tmpq1w2e3r4.tmp"
@@ -138,7 +138,7 @@ def test_save_write_blocked_on_windows_not_found(
     out.mkdir()
     with song_client(tmp_path) as client:
         _on(monkeypatch, "win32")
-        monkeypatch.setattr(project, "write_text", _not_found)
+        monkeypatch.setattr(workspace, "write_text", _not_found)
         response = client.post(
             "/projects/save",
             headers=HEADERS,
@@ -162,7 +162,7 @@ def test_save_not_found_elsewhere_is_not_write_blocked(
     out.mkdir()
     with song_client(tmp_path) as client:
         _on(monkeypatch, "darwin")
-        monkeypatch.setattr(project, "write_text", _not_found)
+        monkeypatch.setattr(workspace, "write_text", _not_found)
         response = client.post(
             "/projects/save",
             headers=HEADERS,
@@ -222,7 +222,7 @@ def test_save_read_failure_on_windows_is_not_write_blocked(
     out.mkdir()
     with song_client(tmp_path) as client:
         _on(monkeypatch, "win32")
-        monkeypatch.setattr(project, "_payload", _not_found)
+        monkeypatch.setattr(workspace, "build_payload", _not_found)
         response = client.post(
             "/projects/save",
             headers=HEADERS,
@@ -250,7 +250,7 @@ def test_permission_error_outside_guard_is_not_write_blocked(
     out.mkdir()
     with song_client(tmp_path) as client:
         _on(monkeypatch, "darwin")
-        monkeypatch.setattr(project, "_payload", _denied)
+        monkeypatch.setattr(workspace, "build_payload", _denied)
         response = _save(client, song.id, out / "곡.booth")
     assert response.status_code == 400
     assert "code" not in response.json()
