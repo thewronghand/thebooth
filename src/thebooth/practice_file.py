@@ -1,6 +1,7 @@
 """폰용 연습 파일(`.boothplay`). 폰 앱이 이 파일 하나와 앱에 든 글꼴만으로 연습 화면을 연다.
 
-zip 묶음이고 맨 뒤에 `manifest.json`이 있다. 소리·배경은 이미 압축돼 있어 그대로 담고 글자
+zip 묶음이고 맨 뒤에 `manifest.json`이 있다. 자막은 기본 테마(`subtitles`)와 폰에서 고를 수 있는
+다른 테마(`theme_subtitles`)를 함께 담는다. 소리·배경은 이미 압축돼 있어 그대로 담고 글자
 자료만 압축한다. 이 컴퓨터의 경로와 원곡 파일, 배경 사진의
 위치·기기 정보는 담지 않는다.
 읽는 쪽: `app/src/renderer/src/features/practice/file/practiceFile.ts`.
@@ -67,6 +68,7 @@ class Content:
     resolution: str
     notes: Sequence[Note]
     subtitles: str | None
+    theme_subtitles: dict[VisualizerStyle, str]
     background: Background
     visualizer: Visualizer | None
 
@@ -115,6 +117,10 @@ class _Archive:
 
     def add_text(self, name: str, text: str) -> str:
         return self._add_data(name, text.encode("utf-8"), zipfile.ZIP_DEFLATED)
+
+    def add_stored_text(self, name: str, text: str) -> str:
+        """0.13.0까지의 폰 앱은 모르는 파일이 압축돼 있으면 연습 파일을 열지 않는다."""
+        return self._add_data(name, text.encode("utf-8"), zipfile.ZIP_STORED)
 
     def _add_data(self, name: str, data: bytes, method: int) -> str:
         with self._open(name, method) as target:
@@ -192,6 +198,10 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
                 "subtitles": archive.add_text("subtitles.ass", content.subtitles)
                 if content.subtitles is not None
                 else None,
+                "theme_subtitles": {
+                    theme: archive.add_stored_text(f"subtitles-{theme}.ass", text)
+                    for theme, text in content.theme_subtitles.items()
+                },
                 "background": background,
                 "visualizer": visualizer,
             },

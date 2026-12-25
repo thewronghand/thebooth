@@ -1,7 +1,8 @@
 import type { SubtitleFonts } from '@/features/editor/subtitleRenderer'
+import type { VisualizerStyle } from '@/lib/api'
 import type { PracticeFont } from '@/features/practice/file/practiceFile'
 
-export interface BundledFont extends PracticeFont { file: string }
+export interface BundledFont extends Pick<PracticeFont, 'key' | 'family' | 'weight'>, Partial<Pick<PracticeFont, 'version' | 'sha256'>> { file: string; style?: VisualizerStyle }
 export interface License { name: string; file: string }
 
 const DEFAULT_FONT = 'jp'
@@ -25,7 +26,7 @@ async function fontOf(key: string): Promise<BundledFont> {
 
 export function phoneFonts(needed: readonly PracticeFont[]): SubtitleFonts {
   return {
-    getFonts: async () => ({ default_font: (await fontOf(DEFAULT_FONT)).family, fonts: needed.map(({ key, family }) => ({ key, family })) }),
+    getFonts: async () => ({ default_font: (await fontOf(DEFAULT_FONT)).family, fonts: [...needed, ...(await bundledFonts()).filter((font) => font.style)].map(({ key, family, style }: Pick<BundledFont, 'key' | 'family' | 'style'>) => ({ key, family, ...(style && { style }) })) }),
     getFont: async (key) => new Uint8Array(await (await bundled(`/fonts/${(await fontOf(key)).file}`)).arrayBuffer())
   }
 }

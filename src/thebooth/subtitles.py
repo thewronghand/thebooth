@@ -14,7 +14,8 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from thebooth import output
+from thebooth import lyric_theme, output
+from thebooth.lyric_theme import LineFont
 from thebooth.lyrics import LyricUnit
 from thebooth.tone import DARK, TEXT_CHANGE_SECONDS, Paints, Shade, Tone, color
 from thebooth.video_options import (
@@ -26,14 +27,14 @@ from thebooth.video_options import (
     scale,
     timestamp,
 )
-from thebooth.visualizer.common import SQUARE, WIDE_TOP
+from thebooth.visualizer.common import SQUARE, WIDE_TOP, VisualizerStyle
 
 if TYPE_CHECKING:
     from thebooth.align import Alignment
     from thebooth.visualizer import Scene
 
 TimedChar = tuple[str, float, float]
-Metrics = tuple[int, dict[int, int]]  # (libass 높이, 코드포인트별 진행폭)
+Metrics = tuple[float, dict[int, int]]  # (libass 높이, 코드포인트별 진행폭)
 
 
 @dataclass(frozen=True)
@@ -302,10 +303,13 @@ def _box_advances(style: str, faces: Faces | None = None) -> Metrics | None:
     return metrics if metrics is not None and metrics[0] > 0 else None
 
 
-def _box_width_factor(text: str, style: str, faces: Faces | None = None) -> float:
+def _box_width_factor(
+    text: str, style: str, faces: Faces | None = None, own: Metrics | None = None
+) -> float:
+    """`own`은 이 줄이 테마 글꼴을 쓸 때 그 글꼴의 폭이다."""
     total = 0.0
     widths = _BOX_ASCII_WIDTH.get(style, _BOX_ASCII_WIDTH["JP"])
-    metrics = _box_advances(style, faces)
+    metrics = own if own is not None else _box_advances(style, faces)
     for char in text:
         if unicodedata.category(char) in ("Mn", "Me", "Cf"):
             continue
@@ -335,10 +339,14 @@ _SIDE_GAP = 40.0  # 박스 여백과 비주얼라이저 칸 사이
 
 
 def _fit_font(
-    text: str, size: float, spacing: float, limit: float = _MAX_WIDTH
+    text: str,
+    size: float,
+    spacing: float,
+    limit: float = _MAX_WIDTH,
+    own: Metrics | None = None,
 ) -> tuple[float | None, bool]:
     """720p 폭(`limit`)에서 글꼴 크기를 정한 뒤 해상도에 비례시킨다."""
-    width_factor = _width_factor(text)
+    width_factor = _width_factor(text) if own is None else _box_width_factor(text, "JP", own=own)
     gaps = max(len(text) - 1, 0) * spacing
     if width_factor * size + gaps <= limit:
         return None, False
@@ -346,7 +354,11 @@ def _fit_font(
     return fitted, width_factor * fitted + gaps > limit
 
 
-def _fit_card(text: str, size: float) -> tuple[float | None, bool]:
+def _fit_card(text: str, size: float, own: Metrics | None = None) -> tuple[float | None, bool]:
+    if own is not None:
+        width = max(_box_width_factor(text, "JP", own=own), 1.0)
+        fitted = min(size, 1080 / width)
+        return (fitted if fitted < size else None), width * size * 0.6 > 1080
     # 카드에는 최소 크기를 두지 않는다. 글자당 1em으로 폭을 넉넉히 잡는다.
     width = max(float(len(text)), _width_factor(text), 1.0)
     fitted = min(size, 1080 / width)
@@ -381,6 +393,27 @@ def _line_specs(unit: LyricUnit) -> list[tuple[str, str, float, float, float, fl
     if unit.translation is not None:
         lines.append(("TRANS", unit.translation, 30.0, 0.0, 122.0, 3.0))
     return lines
+
+
+def _line_fonts(
+    theme: VisualizerStyle, lines: list[tuple[str, str, float, float, float, float]]
+) -> list[LineFont | None]:
+    return [lyric_theme.line_font(theme, style, _escape(text)) for style, text, *_ in lines]
+
+
+def _line_metrics(line_fonts: list[LineFont | None]) -> list[Metrics | None]:
+    return [font.metrics if font is not None else None for font in line_fonts]
+
+
+def _fit_lines(
+    lines: list[tuple[str, str, float, float, float, float]],
+    limit: float,
+    own: list[Metrics | None],
+) -> list[tuple[float | None, bool]]:
+    return [
+        _fit_font(text, size, spacing, limit, metrics)
+        for (_, text, size, spacing, _, _), metrics in zip(lines, own, strict=True)
+    ]
 
 
 def _blocks(
@@ -418,10 +451,14 @@ def _blocks(
     return blocks
 
 
-def _jp_widths(text: str, size: float, faces: Faces | None = None) -> list[float]:
+def _jp_widths(
+    text: str, size: float, faces: Faces | None = None, own: Metrics | None = None
+) -> list[float]:
     from thebooth import fonts as font_files
 
-    metrics = font_files.jp_advances() if faces is None else faces.advances("jp")
+    metrics: Metrics | None = own
+    if metrics is None:
+        metrics = font_files.jp_advances() if faces is None else faces.advances("jp")
     # 진행폭과 같은 단위인 libass 면 높이로 나눠 ASS 글자 크기에 맞춘다.
     return [
         size * metrics[1][ord(char)] / metrics[0]
@@ -438,8 +475,9 @@ def _ruby_positions(
     x: float,
     anchor: int,
     faces: Faces | None = None,
+    own: Metrics | None = None,
 ) -> list[float]:
-    widths = _jp_widths(text, size, faces)
+    widths = _jp_widths(text, size, faces, own)
     # libass는 마지막 글자의 진행폭에도 Spacing을 더한 폭으로 앵커를 잡는다.
     # https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L820-L834
     # https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L2020-L2044
@@ -489,12 +527,14 @@ def _countdown_position(
     floor: int,
     side_width: float = _MAX_WIDTH,
     faces: Faces | None = None,
+    theme: VisualizerStyle = "smooth",
 ) -> tuple[int, int, int] | None:
     anchor, x, y = (7, 80, 90) if index % 2 == 0 else (9, 1200, 400)
     limit = _MAX_WIDTH if index % 2 == 0 else side_width
     lines = _line_specs(unit)
-    fitted = [_fit_font(text, size, spacing, limit) for _, text, size, spacing, _, _ in lines]
-    _, top, _, bottom = _box_bounds(anchor, x, y, lines, fitted, resolution, faces=faces)
+    own = _line_metrics(_line_fonts(theme, lines))
+    fitted = _fit_lines(lines, limit, own)
+    _, top, _, bottom = _box_bounds(anchor, x, y, lines, fitted, resolution, faces=faces, own=own)
     if ruby and unit.ruby:
         jp_size = fitted[0][0] if fitted[0][0] is not None else 54
         ruby_y = max(0.0, y - jp_size * 0.45 * 1.3 - 3)
@@ -524,6 +564,7 @@ def generate(
     countdown: float | None = None,
     visualizer: Scene | None = None,
     shade: Shade = DARK,
+    theme: VisualizerStyle = "smooth",
 ) -> str:
     return generate_with_warnings(
         units,
@@ -539,6 +580,7 @@ def generate(
         countdown=countdown,
         visualizer=visualizer,
         shade=shade,
+        theme=theme,
     )[0]
 
 
@@ -557,6 +599,7 @@ def generate_with_warnings(
     countdown: float | None = None,
     visualizer: Scene | None = None,
     shade: Shade = DARK,
+    theme: VisualizerStyle = "smooth",
     faces: Faces | None = None,
 ) -> tuple[str, int]:
     width, height = dimensions(resolution)
@@ -636,7 +679,7 @@ def generate_with_warnings(
         for index in countdowns
         if (
             count_position := _countdown_position(
-                units[index], index, resolution, use_ruby, floor, side_width, faces
+                units[index], index, resolution, use_ruby, floor, side_width, faces, theme
             )
         )
         is not None
@@ -652,7 +695,8 @@ def generate_with_warnings(
     overflow_count = 0
     if card_end is not None and card_end >= 1 and title:
         times = f"{timestamp(0)},{timestamp(card_end)}"
-        size, overflow = _fit_card(title, 64)
+        card_line = lyric_theme.line_font(theme, "CARD", _escape(title))
+        size, overflow = _fit_card(title, 64, card_line.metrics if card_line else None)
         overflow_count += int(overflow)
         clip = f"{{\\clip(0,0,{width},{height})}}"
         card_content = r"{\fad(200,200)}" + clip + _escape(title)
@@ -664,11 +708,17 @@ def generate_with_warnings(
                 coordinate(640, resolution),
                 coordinate(320 if artist else 360, resolution),
                 card_content,
-                size * factor if size is not None else None,
+                size,
+                factor,
+                nominal=64,
+                font=card_line,
             )
         )
         if artist:
-            artist_size, overflow = _fit_card(artist, 36)
+            artist_line = lyric_theme.line_font(theme, "CARDSUB", _escape(artist))
+            artist_size, overflow = _fit_card(
+                artist, 36, artist_line.metrics if artist_line else None
+            )
             overflow_count += int(overflow)
             events.append(
                 _event(
@@ -678,7 +728,10 @@ def generate_with_warnings(
                     coordinate(640, resolution),
                     coordinate(385, resolution),
                     r"{\fad(200,200)}" + clip + _escape(artist),
-                    artist_size * factor if artist_size is not None else None,
+                    artist_size,
+                    factor,
+                    nominal=36,
+                    font=artist_line,
                 )
             )
     else:
@@ -701,6 +754,9 @@ def generate_with_warnings(
                     y,
                     "●" * dots,
                     None,
+                    factor,
+                    nominal=40,
+                    font=lyric_theme.line_font(theme, "COUNTDOWN", "●"),
                 )
             )
     for index, (unit, block) in enumerate(zip(units, blocks, strict=True)):
@@ -717,20 +773,32 @@ def generate_with_warnings(
 
         lines = _line_specs(unit)
         limit = _MAX_WIDTH if top else side_width
-        fitted = [_fit_font(text, size, spacing, limit) for _, text, size, spacing, _, _ in lines]
+        line_fonts = _line_fonts(theme, lines)
+        own = _line_metrics(line_fonts)
+        fitted = _fit_lines(lines, limit, own)
         overflow_count += sum(int(overflow) for _, overflow in fitted)
         ruby_groups = unit.ruby if use_ruby else ()
         jp_size = fitted[0][0] if fitted[0][0] is not None else 54
         ruby_size = jp_size * 0.45
         ruby_y = max(0.0, y - ruby_size * 1.3 - 3)
         ruby_x = (
-            _ruby_positions(unit.text, ruby_groups, jp_size, x, anchor, faces)
+            _ruby_positions(unit.text, ruby_groups, jp_size, x, anchor, faces, own[0])
             if ruby_groups
             else []
         )
+        # 루비는 원문 줄과 같은 글꼴로만 쓴다.
+        ruby_font = (
+            lyric_theme.line_font(theme, "RUBY", "".join(reading for _, _, reading in ruby_groups))
+            if line_fonts[0] is not None
+            else None
+        )
+        ruby_own = ruby_font.metrics if ruby_font is not None else None
         ruby_placement: list[tuple[int, int, bool]] = []
         for center, (_, _, reading) in zip(ruby_x, ruby_groups, strict=True):
-            advance = sum(_jp_widths(reading, ruby_size * factor, faces)) + len(reading) * factor
+            advance = (
+                sum(_jp_widths(reading, ruby_size * factor, faces, ruby_own))
+                + len(reading) * factor
+            )
             half = math.ceil(advance / 2 + 4 * factor)  # 외곽선과 그림자 여유
             clipped = half * 2 > width
             position = (
@@ -740,7 +808,7 @@ def generate_with_warnings(
             )
             ruby_placement.append((position, half, clipped))
         if box:
-            bounds = _box_bounds(anchor, x, y, lines, fitted, resolution, faces=faces)
+            bounds = _box_bounds(anchor, x, y, lines, fitted, resolution, faces=faces, own=own)
             if ruby_groups:
                 left, top_y, right, bottom = bounds
                 # 루비가 원문보다 긴 경우에도 박스 좌우를 넓힌다.
@@ -770,11 +838,19 @@ def generate_with_warnings(
                     center,
                     coordinate(ruby_y, resolution),
                     content,
-                    ruby_size * factor,
+                    ruby_size,
+                    factor,
+                    nominal=ruby_size,
+                    font=ruby_font,
                     layer=1 if box else 0,
                 )
             )
-        for (style, text, _, _, offset, _), (size, _) in zip(lines, fitted, strict=True):
+        for (style, text, nominal, _, offset, _), (size, _), font in zip(
+            lines, fitted, line_fonts, strict=True
+        ):
+            if font is not None:
+                # 줄 높이가 기본 글꼴보다 낮은 만큼 내려 기본 글꼴의 줄 가운데에 맞춘다.
+                offset += (nominal if size is None else size) * (1 - font.scale) / 2
             if style == "JP":
                 content = _kara(chars, show)
             elif style == "PRON":
@@ -789,11 +865,14 @@ def generate_with_warnings(
                     coordinate(x, resolution),
                     coordinate(y + offset, resolution),
                     tinted(style) + content,
-                    size * factor if size is not None else None,
+                    size,
+                    factor,
+                    nominal=nominal,
+                    font=font,
                     layer=1 if box else 0,
                 )
             )
-    return header + "\n".join(events) + "\n", overflow_count
+    return lyric_theme.recolor(header + "\n".join(events) + "\n", theme), overflow_count
 
 
 def _box_bounds(
@@ -807,23 +886,25 @@ def _box_bounds(
     x_scales: list[float] | None = None,
     y_scales: list[float] | None = None,
     faces: Faces | None = None,
+    own: list[Metrics | None] | None = None,
 ) -> tuple[int, int, int, int]:
     # 720p 기준 좌우 24px, 상단 18px, 하단 22px 및 외곽선·그림자 여유.
     offsets = x_offsets if x_offsets is not None else [0.0] * len(lines)
     horizontal = x_scales if x_scales is not None else [1.0] * len(lines)
     vertical = y_scales if y_scales is not None else [1.0] * len(lines)
+    metrics = own if own is not None else [None] * len(lines)
     widths = [
         max(
             (
-                _box_width_factor(part, style, faces) * (size if fit is None else fit)
+                _box_width_factor(part, style, faces, advances) * (size if fit is None else fit)
                 + max(len(part) - 1, 0) * spacing
             )
             * sx
             for part in text.split("\n")
         )
         + overhang * max(sx, sy)
-        for (style, text, size, spacing, _, overhang), (fit, _), sx, sy in zip(
-            lines, fitted, horizontal, vertical, strict=True
+        for (style, text, size, spacing, _, overhang), (fit, _), sx, sy, advances in zip(
+            lines, fitted, horizontal, vertical, metrics, strict=True
         )
     ]
     left = min(
@@ -883,12 +964,20 @@ def _event(
     y: int,
     content: str,
     size: float | None,
+    factor: float,
     *,
+    nominal: float,
+    font: LineFont | None = None,
     layer: int = 0,
 ) -> str:
-    font = f"\\fs{size:g}" if size is not None else ""
+    """`size`는 스타일 크기(`nominal`)에서 줄였을 때만 있고, 둘 다 720p 기준이다."""
+    if font is not None:
+        height = (nominal if size is None else size) * font.scale * factor
+        tags = f"{font.tag}\\fs{height:g}{font.plain}"
+    else:
+        tags = f"\\fs{size * factor:g}" if size is not None else ""
     return (
-        f"Dialogue: {layer},{times},{style},,0,0,0,,{{\\an{anchor}\\pos({x},{y}){font}}}{content}"
+        f"Dialogue: {layer},{times},{style},,0,0,0,,{{\\an{anchor}\\pos({x},{y}){tags}}}{content}"
     )
 
 
@@ -913,6 +1002,7 @@ class _EditedLine:
     overhang: float
     scale_x: float
     scale_y: float
+    own: Metrics | None
 
     def position_valid(self) -> bool:
         return (
@@ -995,6 +1085,7 @@ def _edited_line(
         override = re.search(r"\\fs(" + number + ")", content)
         if override:
             font = float(override[1])
+    family = re.search(r"\\fn([^\\}]+)", content)
     visible = re.sub(r"\{[^}]*\}", "", content).replace(r"\h", " ")
     visible = visible.replace(r"\N", "\n").replace(r"\n", "\n")
     return _EditedLine(
@@ -1010,6 +1101,7 @@ def _edited_line(
         max(outline, 0) / factor + max(shadow, 0) / factor,
         _text_scale(content, "fscx", scale_x, number),
         _text_scale(content, "fscy", scale_y, number),
+        lyric_theme.named_metrics(family[1].strip(), style != "TRANS") if family else None,
     )
 
 
@@ -1120,13 +1212,14 @@ def _edited_boxes(
             x_offsets,
             x_scales,
             y_scales,
+            own=[row.own for row in group],
         )
         left, top, right, bottom = bounds
         screen_width, screen_height = dimensions(resolution)
         for row in group_rubies:
             assert row.x is not None and row.y is not None and row.font is not None
             half = (
-                _box_width_factor(row.text, "JP") * row.font
+                _box_width_factor(row.text, "JP", own=row.own) * row.font
                 + max(len(row.text) - 1, 0) * row.spacing
             ) * row.scale_x / 2 + row.overhang
             left = min(left, max(0, coordinate(max(0, row.x - half - 24), resolution)))
@@ -1342,6 +1435,7 @@ def write(
     countdown: float | None = None,
     visualizer: Scene | None = None,
     shade: Shade = DARK,
+    theme: VisualizerStyle = "smooth",
 ) -> tuple[Path | None, int]:
     content, overflow_count = generate_with_warnings(
         units,
@@ -1357,6 +1451,7 @@ def write(
         countdown=countdown,
         visualizer=visualizer,
         shade=shade,
+        theme=theme,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file() and path.read_bytes() == content.encode("utf-8"):

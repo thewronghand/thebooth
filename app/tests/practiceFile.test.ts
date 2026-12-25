@@ -5,7 +5,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { decodedStart, PRACTICE_FILE_MESSAGES, readPracticeFile, type PracticeFileProblem } from '@/features/practice/file/practiceFile'
 
-const STORED = /^(audio|background)/
+const STORED = /^(audio|background|subtitles-)/
 interface Manifest {
   format: string
   version: number
@@ -86,6 +86,19 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     for (const style of [undefined, 'smooth', 'rpg', 'led']) expect((await styled(style)).visualizer).toEqual(visualizer)
   })
 
+  it('테마별 자막은 옛 폰 앱이 모르는 파일로 넘길 수 있게 압축하지 않고, 테마 자막이 없는 옛 파일도 연다', async () => {
+    const { themeSubtitles, ...rest } = await readPracticeFile(saved)
+    expect(Object.keys(themeSubtitles).sort()).toEqual(['dots', 'rpg'])
+    const old = await readPracticeFile(rebuilt((manifest, files) => {
+      delete manifest.screen.theme_subtitles
+      for (const name of ['subtitles-dots.ass', 'subtitles-rpg.ass']) { delete files[name]; delete manifest.files[name] }
+    }))
+    expect(old).toEqual({ ...rest, themeSubtitles: {} })
+    expect(await problemOf(rebuilt((manifest) => { manifest.screen.theme_subtitles = { rpg: 'no.ass' } }))).toBe('broken')
+    const { 'manifest.json': raw, ...files } = unzipSync(saved)
+    expect(await problemOf(zipped(files, JSON.parse(strFromU8(raw)), /^(audio|background)/))).toBe('broken')
+  })
+
   it('거절 이유마다 문구가 다르다', () => {
     expect(new Set(Object.values(PRACTICE_FILE_MESSAGES)).size).toBe(4)
   })
@@ -150,8 +163,8 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     const { 'manifest.json': raw, ...files } = unzipSync(saved)
     const manifest: unknown = JSON.parse(strFromU8(raw))
     expect(await problemOf(zipped(files, manifest))).toBeNull()
-    expect(await problemOf(zipped(files, manifest, /^background/))).toBe('broken')
-    expect(await problemOf(zipped(files, manifest, /^audio/))).toBe('broken')
+    expect(await problemOf(zipped(files, manifest, /^(background|subtitles-)/))).toBe('broken')
+    expect(await problemOf(zipped(files, manifest, /^(audio|subtitles-)/))).toBe('broken')
   })
   it('여러 이름이 같은 자료를 겹쳐 가리켜 파일보다 커지면 거절한다', async () => {
     const copies = Array.from({ length: 20 }, (_value, index) => `audio/x${index + 10}.m4a`)

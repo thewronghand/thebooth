@@ -2,15 +2,16 @@ import type { MonitorSong, MonitorSource } from '@/features/editor/Monitor'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import type { PracticeFile } from '@/features/practice/file/practiceFile'
 import { phoneFonts } from './bundled'
+import { recolorSubtitles } from './subtitleColors'
 
 export interface PracticeView { source: MonitorSource; song: MonitorSong; settings: MonitorSettings; release: () => void }
 
-export function practiceView({ projectId, title, artist, notes, resolution, subtitles, background, visualizer, fonts }: PracticeFile): PracticeView {
+export function practiceView({ projectId, title, artist, notes, resolution, subtitles, themeSubtitles, background, visualizer, fonts }: PracticeFile): PracticeView {
   const url = background.kind === 'solid' ? '' : URL.createObjectURL(new Blob([background.data], { type: background.type }))
   return {
     source: {
       ...phoneFonts(fonts),
-      previewSubtitles: async () => ({ ass: subtitles }),
+      previewSubtitles: async (_, { visualizer_style: style }) => ({ ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)) }),
       previewVideoUrl: () => url,
       previewBackgroundUrl: () => url,
       getVisualizerScene: async () => {

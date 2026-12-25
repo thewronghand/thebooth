@@ -1,6 +1,6 @@
 import { PRACTICE_FILE_MESSAGES, PracticeFileError, readPracticeFile, type PracticeFile, type PracticeFont } from '@/features/practice/file/practiceFile'
 import { readFile, songs, type DownloadProblem, type ReceivedFile, type StoredSong } from './native'
-import { bundledFonts } from './bundled'
+import { bundledFonts, type BundledFont } from './bundled'
 
 export interface Failure { name: string; reason: string }
 export interface Added { title: string; replaced: boolean }
@@ -20,7 +20,7 @@ export const DOWNLOAD_PROBLEMS: Record<DownloadProblem, string> = {
 }
 const SAVE_FAILED = '등록하지 못했습니다. 저장 공간을 확인하고 다시 골라 주세요.'
 
-function checkFonts(needed: readonly PracticeFont[], bundled: readonly PracticeFont[]): void {
+function checkFonts(needed: readonly PracticeFont[], bundled: readonly BundledFont[]): void {
   const known = new Set(bundled.map((font) => font.sha256))
   if (needed.some((font) => !known.has(font.sha256))) throw new PracticeFileError('newer')
 }

@@ -16,8 +16,8 @@ from typing import IO, NamedTuple, Protocol, TextIO, cast
 
 from pedalboard.io import AudioFile
 
+from thebooth import lyric_theme, tools
 from thebooth import output as output_files
-from thebooth import tools
 from thebooth.progress import NullProgress, Progress
 from thebooth.video_options import (
     DEFAULT_RESOLUTION,
@@ -29,6 +29,7 @@ from thebooth.video_options import (
 
 RENDER_MESSAGE = "가사 영상 렌더 중..."
 RENDER_TIMEOUT = 2 * 60 * 60
+_FONTS = "fonts"  # 작업 폴더 안의 글꼴 폴더. 필터 문법에 걸리지 않게 상대 경로로 넘긴다.
 TERMINATE_TIMEOUT = 3
 EXIT_GRACE = 1.0  # 레이어가 막혔을 때 ffmpeg 종료 결과를 기다리는 시간
 
@@ -251,8 +252,12 @@ def render(
     tmp = output_files.temporary_file(output.parent, ".mp4")
     try:
         with tempfile.TemporaryDirectory(prefix="thebooth-ass-") as work:
-            if ass is not None:
+            subtitle = "ass=subtitle.ass" if ass is not None else None
+            if ass is not None and subtitle is not None:
                 shutil.copyfile(ass, Path(work) / "subtitle.ass")
+                text = ass.read_text("utf-8-sig", "replace")
+                if lyric_theme.copy_used(text, Path(work) / _FONTS):
+                    subtitle += f":fontsdir={_FONTS}"
             layer_input: list[str] = []
             if live is not None:
                 width_px, height_px = live.size
@@ -292,7 +297,6 @@ def render(
                     "size=1:start=0"
                 )
             )
-            subtitle = "ass=subtitle.ass" if ass is not None else None
             filters = ",".join(step for step in (still, subtitle) if step) or "null"
             command = [
                 str(ffmpeg),

@@ -1,0 +1,5 @@
+[
+  { "key": "tui", "style": "dots", "family": "D2Coding", "weight": 400, "file": "D2Coding.ttf" },
+  { "key": "tui-bold", "style": "dots", "family": "D2Coding", "weight": 700, "file": "D2Coding-Bold.ttf" },
+  { "key": "rpg", "style": "rpg", "family": "Booth Dot", "weight": 400, "file": "BoothDot.ttf" }
+]

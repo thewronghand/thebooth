@@ -8,6 +8,8 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 |---|---|---|---|
 | RMVPE 추론 신경망·멜 스펙트로그램 | `src/thebooth/rmvpe_model.py` | RVC-Project/Retrieval-based-Voice-Conversion-WebUI `infer/rmvpe.py` (수정함) | MIT — 저작권·허가문 전문은 파일 머리에 있다 |
 | 앱 아이콘 | `app/build/icon.*` | Lucide `mic` 아이콘 (배경·크기를 바꿔 수정함) | ISC — 전문은 `app/licenses/lucide/LICENSE`(설치 파일의 `resources/licenses/lucide/`) |
+| D2Coding (© 2015 NAVER Corporation) — TUI 테마의 가사 글꼴 | `src/thebooth/theme_fonts/D2Coding*.ttf` | `@fontsource/d2coding` 5.2.1의 woff를 TTF로 풀었다(글자는 고치지 않음) | SIL Open Font License 1.1 — 전문은 같은 폴더의 `LICENSE-d2coding` |
+| Booth Dot — RPG 테마의 가사 글꼴 | `src/thebooth/theme_fonts/BoothDot.ttf` | Neo둥근모(© 2017-2021 Eunbin Jeong (Dalgona.), `@kfonts/neodgm` 0.5.0)에 DotGothic16(© 2020 The DotGothic16 Project Authors, `@fontsource/dotgothic16` 5.3.2)의 가나·한자·문장부호를 합쳐 이름을 바꿨다(`scripts/theme_fonts.py`) | SIL Open Font License 1.1 — 전문은 같은 폴더의 `LICENSE-neodgm`·`LICENSE-dotgothic16` |
 | jassub 렌더러 패치 | `app/patches/jassub@2.5.34.patch` | jassub 2.5.34 배포본 `dist/worker/renderers/*-renderer.js` (`desynchronized`를 `false`로 수정) | jassub와 같음: LGPL-2.1-or-later AND (FTL OR GPL-2.0-or-later) AND MIT AND MIT-Modern-Variant AND ISC AND NTP AND Zlib AND BSL-1.0 |
 
 ## 설치 파일에 함께 넣는 것
@@ -26,7 +28,7 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 
 ## 폰 앱에 함께 넣는 것
 
-폰 앱(APK)에는 렌더러 번들과 같은 npm 패키지, signalsmith-stretch, fflate, qr, wasm-media-encoders, D2Coding, Neo둥근모, DotGothic16, 아래 글꼴과 다음이 들어간다. 전문은 앱의 「오픈소스 라이선스」에서 볼 수 있다.
+폰 앱(APK)에는 렌더러 번들과 같은 npm 패키지, signalsmith-stretch, fflate, qr, wasm-media-encoders, D2Coding, Neo둥근모, DotGothic16, 가사용 D2Coding·Booth Dot, 아래 글꼴과 다음이 들어간다. 전문은 앱의 「오픈소스 라이선스」에서 볼 수 있다.
 
 | 대상 | 라이선스 | 고지 |
 |---|---|---|

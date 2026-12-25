@@ -21,7 +21,7 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext, supp
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO, Literal
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, get_args
 
 import numpy as np
 from pedalboard.io import AudioFile
@@ -1667,6 +1667,7 @@ class Library:
         background: video_options.Background | None = None,
         square_view: SquareView | None = None,
         wide_view: WideView | None = None,
+        visualizer_style: VisualizerStyle = "smooth",
     ) -> tuple[str, int, list[dict[str, Any]]]:
         square, wide = slots(square_view, wide_view, pitch_bars)
         drawn = square is not None or wide is not None
@@ -1704,6 +1705,7 @@ class Library:
                 countdown=countdown.min_gap if countdown else None,
                 visualizer=scene,
                 shade=shade,
+                theme=visualizer_style,
             )
             return ass, overflow, problems
 
@@ -2849,6 +2851,7 @@ class Library:
                                 overrides=timing_overrides,
                                 visualizer=scene,
                                 shade=prepared.shade,
+                                theme=visualizer_style,
                                 **extras,
                             )
                             reporter.check_cancelled()
@@ -2950,24 +2953,26 @@ class Library:
             background = practice_file.Background("video", folder / "preview" / "video.mp4")
         elif prepared.background_image is not None:
             background = practice_file.Background("image", prepared.background_image)
-        ass = None
+        texts: dict[VisualizerStyle, str] = {}
         if _subtitled(options):
-            ass, _ = subtitles.generate_with_warnings(
-                screen.units,
-                screen.aligned,
-                resolution=options.resolution,
-                box=_boxed(options, prepared.background),
-                box_opacity=options.box_opacity,
-                overrides=screen.overrides,
-                ruby=bool(options.ruby),
-                title=song.title,
-                artist=song.artist,
-                title_card=options.title_card.seconds if options.title_card else None,
-                countdown=options.countdown.min_gap if options.countdown else None,
-                visualizer=scene,
-                shade=prepared.shade,
-                faces=phone_fonts.faces(),
-            )
+            for theme in get_args(VisualizerStyle):
+                texts[theme], _ = subtitles.generate_with_warnings(
+                    screen.units,
+                    screen.aligned,
+                    resolution=options.resolution,
+                    box=_boxed(options, prepared.background),
+                    box_opacity=options.box_opacity,
+                    overrides=screen.overrides,
+                    ruby=bool(options.ruby),
+                    title=song.title,
+                    artist=song.artist,
+                    title_card=options.title_card.seconds if options.title_card else None,
+                    countdown=options.countdown.min_gap if options.countdown else None,
+                    visualizer=scene,
+                    shade=prepared.shade,
+                    faces=phone_fonts.faces(),
+                    theme=theme,
+                )
         first = options.variants[0]
         content = practice_file.Content(
             # 프로젝트 파일이 없는 이전 곡은 곡 번호에서 늘 같은 ID를 만든다.
@@ -2981,7 +2986,8 @@ class Library:
             guide_level_db=options.guide_level_db,
             resolution=options.resolution,
             notes=screen.notes,
-            subtitles=ass,
+            subtitles=texts.pop("smooth", None),
+            theme_subtitles=texts,
             background=background,
             visualizer=practice_file.Visualizer(
                 square=scene.square,

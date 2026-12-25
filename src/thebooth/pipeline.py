@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from thebooth.pitch import PitchExtractor
     from thebooth.video import LiveLayer
     from thebooth.visualizer import Scene
+    from thebooth.visualizer.common import VisualizerStyle
 
 DEFAULT_MODEL_ID = "htdemucs"
 GUIDE_LEVEL_MIN_DB = -30.0
@@ -434,6 +435,7 @@ def write_subtitles(
     countdown: float | None = None,
     visualizer: Scene | None = None,
     shade: Shade = DARK,
+    theme: VisualizerStyle = "smooth",
 ) -> tuple[Path | None, int]:
     from thebooth import subtitles
 
@@ -452,6 +454,7 @@ def write_subtitles(
         countdown=countdown,
         visualizer=visualizer,
         shade=shade,
+        theme=theme,
     )
 
 

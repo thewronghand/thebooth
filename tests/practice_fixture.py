@@ -11,10 +11,10 @@ import zlib
 from pathlib import Path
 
 from tests.test_phone_subtitles import UNITS, aligned
-from thebooth import phone_fonts, practice_file, subtitles
+from thebooth import lyric_theme, phone_fonts, practice_file, subtitles
 from thebooth.melody import Note
 from thebooth.progress import NullProgress
-from thebooth.visualizer.common import LEVEL_RATE, SQUARE, wide_box
+from thebooth.visualizer.common import LEVEL_RATE, SQUARE, VisualizerStyle, wide_box
 
 FIXTURE = Path(__file__).resolve().parents[1] / "app" / "tests" / "fixtures" / "practice.boothplay"
 
@@ -40,9 +40,12 @@ def build(output: Path, work: Path) -> None:
         sounds[name] = practice_file.Track(path, gain, 441000)
     picture = work / "사진.PNG"
     picture.write_bytes(png())
-    ass, _ = subtitles.generate_with_warnings(
-        UNITS[:2], aligned()[:2], box=True, ruby=True, faces=phone_fonts.faces()
-    )
+    texts: dict[VisualizerStyle, str] = {
+        theme: subtitles.generate_with_warnings(
+            UNITS[:2], aligned()[:2], box=True, ruby=True, faces=phone_fonts.faces(), theme=theme
+        )[0]
+        for theme in lyric_theme.COLORS
+    }
     content = practice_file.Content(
         project_id="0123456789abcdef" * 2,
         title="종이배 놀이",
@@ -52,7 +55,8 @@ def build(output: Path, work: Path) -> None:
         guide_level_db=-7.5,
         resolution="1280x720",
         notes=[Note(6.0, 6.5, 60), Note(6.5, 7.25, 64)],
-        subtitles=ass,
+        subtitles=texts.pop("smooth"),
+        theme_subtitles=texts,
         background=practice_file.Background("image", picture),
         visualizer=practice_file.Visualizer(
             square="radar",

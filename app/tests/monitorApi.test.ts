@@ -13,6 +13,6 @@ it('글꼴에 헤더 토큰을 보내고 미리보기 400의 블록 문제를 �
   expect((await api.getFonts()).default_font).toBe('Korean')
   expect(await api.getFont('kr')).toEqual(Uint8Array.of(1, 2, 3))
   expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer secret')
-  await expect(api.previewSubtitles('song', { resolution: '1280x720', box: true, box_opacity: 60, draft: [{ index: 2 }] })).rejects.toMatchObject({ status: 400, problems: [{ index: 2, code: 'unplaceable' }] })
-  expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toMatchObject({ draft: [{ index: 2 }] })
+  await expect(api.previewSubtitles('song', { resolution: '1280x720', box: true, box_opacity: 60, draft: [{ index: 2 }], visualizer_style: 'rpg' })).rejects.toMatchObject({ status: 400, problems: [{ index: 2, code: 'unplaceable' }] })
+  expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toMatchObject({ draft: [{ index: 2 }], visualizer_style: 'rpg' })
 })
