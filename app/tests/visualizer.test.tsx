@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { visualizerLabel, visualizerOn, visualizerSlots } from '@/features/editor/visualizer'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
+import { applyLook, type Theme } from '@/features/theme/theme'
 
 describe('비주얼라이저 칸', () => {
   it.each([
@@ -21,31 +22,30 @@ describe('비주얼라이저 칸', () => {
     expect(visualizerLabel({ square: 'radar', wide: 'bars' })).toBe('Radar + Pitch Bars')
     expect(visualizerLabel({ square: 'trail', wide: 'off' })).toBe('Melody Trail')
     expect(visualizerLabel({ square: 'off', wide: 'off' })).toBe('')
-    expect(visualizerLabel({ square: 'radar', wide: 'bars' }, 'dots')).toBe('Radar + Pitch Bars · 도트')
-    expect(visualizerLabel({ square: 'off', wide: 'off' }, 'dots')).toBe('')
   })
 
   it('두 칸을 따로 고르게 하고, 고른 항목을 표시한다', () => {
-    const html = renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="graph" wide="heat" style="smooth" disabled={false} onSquare={() => {}} onWide={() => {}} onStyle={() => {}} />)
+    const html = renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="graph" wide="heat" disabled={false} onSquare={() => {}} onWide={() => {}} />)
     expect(html).toContain('<legend class="mb-2 font-medium">비주얼라이저</legend>')
     for (const name of ['왼쪽', '아래', 'Off', 'Graph', 'Melody Trail', 'Radar', 'Pitch Bars', 'Heatmap', 'Note Highway']) expect(html).toContain(name)
-    expect(html.match(/type="radio"/g)).toHaveLength(10)
+    expect(html.match(/type="radio"/g)).toHaveLength(8)
     expect(html.match(/data-view-name="" class="[^"]*truncate/g)).toHaveLength(8)
     expect(html).toContain('@container')
     expect(html).toContain('grid grid-cols-1 gap-1.5 @[26rem]:grid-cols-2')
-    expect(html.match(/checked=""/g)).toHaveLength(3)
-    expect(html).toMatch(/checked="" value="smooth"/)
+    expect(html.match(/checked=""/g)).toHaveLength(2)
     expect(html).toMatch(/checked="" value="graph"/)
     expect(html).toMatch(/checked="" value="heat"/)
     expect(html.match(/<img [^>]*alt=""/g)).toHaveLength(6)
     expect(html).not.toContain('disabled=""')
-    expect(renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="off" wide="off" style="smooth" disabled onSquare={() => {}} onWide={() => {}} onStyle={() => {}} />).match(/disabled=""/g)).toHaveLength(10)
+    expect(renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="off" wide="off" disabled onSquare={() => {}} onWide={() => {}} />).match(/disabled=""/g)).toHaveLength(8)
   })
 
-  it('도트를 고르면 스타일 그림도 도트로 보인다', () => {
-    const images = (style: 'smooth' | 'dots') => renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="off" wide="off" style={style} disabled={false} onSquare={() => {}} onWide={() => {}} onStyle={() => {}} />).match(/src="[^"]+"/g) ?? []
-    expect(images('dots')).toHaveLength(6)
-    expect(images('dots').every((source) => source.includes('-dots'))).toBe(true)
-    expect(images('smooth').some((source) => source.includes('-dots'))).toBe(false)
+  it('견본 그림은 앱 테마의 그림체로 보인다', () => {
+    const images = (theme: Theme) => { applyLook({ theme, mode: 'light' }, { dataset: {}, classList: { toggle: () => false } } as unknown as HTMLElement); return renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="off" wide="off" disabled={false} onSquare={() => {}} onWide={() => {}} />).match(/src="[^"]+"/g) ?? [] }
+    for (const [theme, suffix] of [['terminal', '-dots'], ['rpg', '-rpg']] as const) {
+      expect(images(theme)).toHaveLength(6)
+      expect(images(theme).every((source) => source.includes(suffix))).toBe(true)
+    }
+    expect(images('default').some((source) => /-dots|-rpg/.test(source))).toBe(false)
   })
 })

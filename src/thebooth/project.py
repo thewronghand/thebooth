@@ -33,6 +33,7 @@ from thebooth.library import (
     Song,
     _write_json,
     safe_title,
+    without_legacy_style,
 )
 from thebooth.video_options import IMAGE_EXTENSIONS
 
@@ -196,8 +197,25 @@ def _digest(payload: dict[str, Any]) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-# 작업 공간 폴더 → (파일 상태 키, 내용 해시). song_detail마다 전체를 다시 읽지 않게 한다.
-_digest_cache: dict[Path, tuple[tuple[object, ...], str]] = {}
+def _digests(payload: dict[str, Any]) -> tuple[str, ...]:
+    """내용 해시와, 그림체(`visualizer_style`)를 곡마다 저장하던 버전이 같은 내용에 남긴 해시.
+
+    그림체는 이제 읽을 때 버리므로 그 버전이 기록한 해시와 달라진다. 그것만으로 저장 안 된
+    변경이 있다고 보이지 않게 한다. 새로 기록하는 해시는 맨 앞 것이다.
+    """
+    song = payload["song"]
+    defaults = song.get("export_defaults")
+    if not isinstance(defaults, dict):
+        return (_digest(payload),)
+    plain = without_legacy_style(defaults)
+    return tuple(
+        _digest({**payload, "song": {**song, "export_defaults": {**plain, **style}}})
+        for style in ({}, {"visualizer_style": "smooth"}, {"visualizer_style": "dots"})
+    )
+
+
+# 작업 공간 폴더 → (파일 상태 키, 내용 해시들). song_detail마다 전체를 다시 읽지 않게 한다.
+_digest_cache: dict[Path, tuple[tuple[object, ...], tuple[str, ...]]] = {}
 
 
 def _stat_key(path: Path, *, follow: bool) -> tuple[object, ...] | None:
@@ -208,8 +226,8 @@ def _stat_key(path: Path, *, follow: bool) -> tuple[object, ...] | None:
     return (info.st_mode, info.st_size, info.st_mtime_ns, info.st_ino)
 
 
-def _workspace_digest(lib: Library, song: Song) -> str:
-    """작업 공간 내용 해시. song.json과 담는 파일의 크기·mtime이 같으면 캐시를 쓴다."""
+def _workspace_digests(lib: Library, song: Song) -> tuple[str, ...]:
+    """작업 공간 내용 해시(`_digests`). song.json과 담는 파일의 크기·mtime이 같으면 캐시를 쓴다."""
     folder = lib.folder(song.id)
     key: tuple[object, ...] = (
         song.model_dump_json(),
@@ -221,9 +239,9 @@ def _workspace_digest(lib: Library, song: Song) -> str:
     cached = _digest_cache.get(folder)
     if cached is not None and cached[0] == key:
         return cached[1]
-    digest = _digest(_payload(lib, song, embed_background=False))
-    _digest_cache[folder] = (key, digest)
-    return digest
+    digests = _digests(_payload(lib, song, embed_background=False))
+    _digest_cache[folder] = (key, digests)
+    return digests
 
 
 def state(lib: Library, song: Song) -> dict[str, Any]:
@@ -232,7 +250,7 @@ def state(lib: Library, song: Song) -> dict[str, Any]:
     if link is None:
         return {"id": None, "path": None, "dirty": True}
     try:
-        dirty = _workspace_digest(lib, song) != link.saved_digest
+        dirty = link.saved_digest not in _workspace_digests(lib, song)
     except (OSError, ValueError):
         dirty = True
     return {"id": link.id, "path": link.path, "dirty": dirty}
@@ -387,13 +405,14 @@ def open_file(
     guard는 작업 공간 내용을 바꾸기 전에 그 곡 id로 부른다(작업 중이면 예외를 내게).
     """
     project = read(path)
-    digest = _digest(project.model_dump(mode="json"))
+    digests = _digests(project.model_dump(mode="json"))
+    digest = digests[0]
     stale: str | None = None
     with lib.lock:
         existing = _find_workspace(lib, project.project_id)
         if existing is not None and existing.project is not None:
             link = existing.project
-            if link.saved_digest == digest:
+            if link.saved_digest in digests:
                 existing.project = ProjectLink(id=link.id, path=str(path), saved_digest=digest)
                 lib.save(existing)
                 dirty = state(lib, existing)["dirty"]
@@ -407,15 +426,15 @@ def open_file(
             )
             if same_source:
                 try:
-                    current: str | None = _workspace_digest(lib, existing)
+                    current = _workspace_digests(lib, existing)
                 except (OSError, ValueError):
-                    current = None
-                if current == digest:
+                    current = ()
+                if digest in current:
                     # 작업 공간 내용이 이미 파일과 같다 → 연결만 맞춘다
                     existing.project = ProjectLink(id=link.id, path=str(path), saved_digest=digest)
                     lib.save(existing)
                     return OpenResult(song_id=existing.id)
-                dirty = current is None or current != link.saved_digest
+                dirty = link.saved_digest not in current
                 if dirty and on_conflict is None:
                     raise WorkspaceDirty(existing.id)
                 if dirty and on_conflict == "keep_workspace":
@@ -446,10 +465,10 @@ def open_file(
                 return OpenResult(song_id=existing.id, restored=True)
             # 원곡이 다른 작업 공간도 저장 안 한 변경이 있으면 끊기 전에 사용자가 고르게 한다
             try:
-                other: str | None = _workspace_digest(lib, existing)
+                other = _workspace_digests(lib, existing)
             except (OSError, ValueError):
-                other = None
-            if other is None or other != link.saved_digest:
+                other = ()
+            if link.saved_digest not in other:
                 if on_conflict is None:
                     raise WorkspaceDirty(existing.id, other_source=True)
                 if on_conflict == "keep_workspace":

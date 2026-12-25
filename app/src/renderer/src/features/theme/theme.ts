@@ -3,6 +3,7 @@ import { layoutStorage } from '@/features/editor/panelLayout'
 export const THEME_KEY = 'thebooth.theme.v1'
 export type Theme = 'default' | 'terminal' | 'rpg'
 export type Mode = 'light' | 'dark'
+export const THEMES: readonly { value: Theme; label: string }[] = [{ value: 'default', label: '기본' }, { value: 'terminal', label: 'TUI' }, { value: 'rpg', label: 'RPG' }]
 export interface Look { theme: Theme; mode: Mode }
 
 const LOOKS = {
@@ -18,6 +19,9 @@ export type LookName = keyof typeof LOOKS
 type StorageLike = ReturnType<typeof layoutStorage>
 type ThemeRoot = Pick<HTMLElement, 'dataset' | 'classList'>
 
+const listeners = new Set<() => void>()
+let shown: Look = LOOKS.default
+
 const isLookName = (value: unknown): value is LookName => typeof value === 'string' && Object.hasOwn(LOOKS, value)
 
 export function lookName({ theme, mode }: Look): LookName {
@@ -28,15 +32,20 @@ export function readLook(storage: StorageLike = layoutStorage()): Look {
   try { const saved = storage?.getItem(THEME_KEY); return LOOKS[isLookName(saved) ? saved : 'default'] } catch { return LOOKS.default }
 }
 
-export function currentLook(root: ThemeRoot = document.documentElement): Look {
-  const { theme } = root.dataset
-  return { theme: theme === 'terminal' || theme === 'rpg' ? theme : 'default', mode: root.classList.contains('dark') ? 'dark' : 'light' }
+export function currentLook(): Look { return shown }
+
+export function subscribeLook(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
 }
 
-export function applyLook({ theme, mode }: Look, root: ThemeRoot = document.documentElement): void {
+export function applyLook(look: Look, root: ThemeRoot = document.documentElement): void {
+  const { theme, mode } = look
   if (theme === 'default') delete root.dataset.theme
   else root.dataset.theme = theme
   root.classList.toggle('dark', mode === 'dark')
+  shown = look
+  for (const listener of listeners) listener()
 }
 
 export function chooseLook(look: Look, storage: StorageLike = layoutStorage(), root: ThemeRoot = document.documentElement): void {

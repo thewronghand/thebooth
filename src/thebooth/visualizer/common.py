@@ -64,7 +64,7 @@ def transpose(notes: list[Note], semitones: int) -> list[Note]:
 
 SquareView = Literal["off", "graph", "trail", "radar"]
 WideView = Literal["off", "bars", "heat", "rhythm"]
-VisualizerStyle = Literal["smooth", "dots"]
+VisualizerStyle = Literal["smooth", "dots", "rpg"]
 
 
 def slots(

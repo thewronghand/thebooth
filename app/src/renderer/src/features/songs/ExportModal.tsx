@@ -5,7 +5,7 @@ import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useReleaseEffect } from '@/hooks/useReleaseEffect'
-import type { Api, ExportSettings, JobSnapshot, Model, Song, Variant } from '@/lib/api'
+import type { Api, ExportRequest, ExportSettings, JobSnapshot, Model, Song, Variant } from '@/lib/api'
 import { checkFolder, type WriteHelp } from '@/lib/folderCheck'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { ExportForm } from './ExportForm'
@@ -27,7 +27,7 @@ interface Props {
   onClose: () => void
   onPrepare: () => void
   onCancel: () => void
-  onExport: (form: ExportSettings) => Promise<boolean>
+  onExport: (form: ExportRequest) => Promise<boolean>
   api?: Api
   playhead?: { position: number; duration: number }
   onBeforePreview?: () => void
@@ -68,7 +68,7 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   }, [song.id, targetState, form, cancelConfirmation])
   useReleaseEffect(() => { if (!visible || busy) cancelConfirmation() }, [visible, busy, cancelConfirmation])
 
-  async function exportNow(value: ExportSettings): Promise<void> {
+  async function exportNow(value: ExportRequest): Promise<void> {
     if (!visible || busy || request.current) return
     request.current = true
     try {

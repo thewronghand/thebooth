@@ -56,7 +56,7 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect(file.subtitles).toContain('{\\kf')
     expect(file.background).toMatchObject({ kind: 'image', type: 'image/png' })
     expect(file.visualizer).toEqual({
-      square: 'radar', wide: 'bars', style: 'dots', opacity: 60,
+      square: 'radar', wide: 'bars', opacity: 60,
       scene: { notes: file.notes, levels: [0, 0.5, 1], level_rate: 20, shade: [[0, 'dark'], [4.5, 'light']], boxes: { square: [40, 448, 300, 708], wide: [316, 598, 1240, 708] } }
     })
     expect(file.fonts.map(({ key, family, weight, version }) => [key, family, weight, version])).toEqual([
@@ -75,14 +75,15 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect(file).toMatchObject({ subtitles: null, background: { kind: 'solid' }, visualizer: null, notes: [], options: { guide: false } })
   })
 
-  it('그림체가 생기기 전에 만든 파일은 기본 그림체로 열고, 모르는 그림체는 손상으로 본다', async () => {
+  it('파일에 적힌 그림체는 보지 않고, 없거나 모르는 값이어도 연다', async () => {
     const styled = (style?: string) => readPracticeFile(rebuilt((manifest) => {
       const visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, style }
       if (style === undefined) delete visualizer.style
       manifest.screen.visualizer = visualizer
     }))
-    expect((await styled()).visualizer?.style).toBe('smooth')
-    await expect(styled('led')).rejects.toMatchObject({ problem: 'broken' })
+    const { visualizer } = await styled('dots')
+    expect(visualizer).not.toBeNull(); expect(visualizer).not.toHaveProperty('style')
+    for (const style of [undefined, 'smooth', 'rpg', 'led']) expect((await styled(style)).visualizer).toEqual(visualizer)
   })
 
   it('거절 이유마다 문구가 다르다', () => {

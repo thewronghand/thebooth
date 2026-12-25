@@ -1,13 +1,15 @@
-import { describe, expect, it, vi } from 'vitest'
-import type { VisualizerFrameSpec, VisualizerRequests } from '@/lib/api'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { VisualizerFrameSpec, VisualizerRequests, VisualizerStyle } from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import { FONT_FAILED, IN_FLIGHT, drawBatch, frameLook, framePainters, runExport, sendFrames, type FrameCanvas, type SendBatch } from '@/features/editor/live/exportFrames'
 import { Bars } from '@/features/editor/live/bars'
 import { Dots } from '@/features/editor/live/dots'
 import { Graph } from '@/features/editor/live/graph'
 import { Heat } from '@/features/editor/live/heat'
+import { livePainters } from '@/features/editor/live/live'
 import { Radar } from '@/features/editor/live/radar'
 import { Rhythm } from '@/features/editor/live/rhythm'
+import { paintFrame } from '@/features/editor/live/slot'
 import { Trail } from '@/features/editor/live/trail'
 import { CRASHED, RETRY_MS, watchVisualizerExports, type ExportEnding, type RunningExport } from '@/features/editor/live/visualizerExports'
 
@@ -52,6 +54,26 @@ function fakeCanvas(): { canvas: FrameCanvas; calls: Call[] } {
   return { canvas: { context: context as unknown as FrameCanvas['context'], layer: () => null }, calls }
 }
 
+const COLORS = ['fillStyle', 'strokeStyle']
+function paintedColors() {
+  const painted: unknown[] = []
+  const gradient = { addColorStop: (at: number, value: string) => { painted.push([at, value]) } }
+  const target: Record<string, unknown> = {}
+  const context = new Proxy(target, {
+    get: (object, key: string) => {
+      if (key in object) return object[key]
+      if (key === 'measureText') return () => ({ width: 7, fontBoundingBoxAscent: 9, fontBoundingBoxDescent: 3 })
+      if (key === 'getTransform') return () => ({ a: 1 })
+      if (key === 'getImageData') return (_x: number, _y: number, width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) })
+      return key.startsWith('create') ? () => gradient : () => {}
+    },
+    set: (object, key: string, value: unknown) => { object[key] = value; if (COLORS.includes(key) && typeof value === 'string') painted.push(value); return true }
+  })
+  vi.stubGlobal('ImageData', class { constructor(readonly pixels: Uint8ClampedArray) {} })
+  vi.stubGlobal('OffscreenCanvas', class { getContext() { return { putImageData: (data: { pixels: Uint8ClampedArray }) => { painted.push(Buffer.from(data.pixels).toString('base64')) } } } })
+  return { painted, context: context as unknown as FrameCanvas['context'] }
+}
+
 function deferred(): { promise: Promise<void>; resolve: () => void; reject: (error: unknown) => void } {
   let resolve: () => void = () => {}
   let reject: (error: unknown) => void = () => {}
@@ -59,7 +81,21 @@ function deferred(): { promise: Promise<void>; resolve: () => void; reject: (err
   return { promise, resolve, reject }
 }
 
+afterEach(() => { vi.unstubAllGlobals() })
+
 describe('내보내기용 비주얼라이저 프레임', () => {
+  const styles: VisualizerStyle[] = ['smooth', 'dots', 'rpg']
+  const views = [['radar', 'bars'], ['graph', 'heat'], ['trail', 'rhythm']] as const
+  it.each(styles.flatMap((style) => (['dark', 'light'] as const).flatMap((tone) => views.map(([square, wide]) => ({ style, tone, square, wide })))))('$style $tone $square + $wide 한 프레임은 미리보기와 같은 색으로 그린다', ({ style, tone, square, wide }) => {
+    const drawn: VisualizerFrameSpec = { ...spec, style, shade: [[0, tone]], square_view: square, wide_view: wide, factor: 1, frames: 25, batch: 1, layer: { box: [0, 0, 1280, 720], width: 1280, height: 720, frame: [1, 1], tiles: [{ x: 0, y: 0, width: 1, height: 1, to_x: 0, to_y: 0 }] } }
+    const exported = paintedColors()
+    drawBatch(drawn, { context: exported.context, layer: () => null }, framePainters(drawn), frameLook(drawn), 24)
+    const preview = paintedColors()
+    paintFrame(preview.context, livePainters(drawn, square, wide, 0, style), { shade: drawn.shade, opacity: drawn.opacity }, 24 / 30, 1, () => null)
+    expect(preview.painted.length).toBeGreaterThanOrEqual(2)
+    expect(exported.painted).toEqual(preview.painted)
+  })
+
   it('묶음마다 레이어 상자 기준 변환으로 프레임을 그리고 순서대로 이어 붙인다', () => {
     const { canvas, calls } = fakeCanvas()
     const body = drawBatch(spec, canvas, framePainters(spec), frameLook(spec), 2)
@@ -100,8 +136,8 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     expect(alone[0].box).toEqual([40, 598, 1240, 708])
   })
 
-  it('도트를 고르면 같은 스타일을 도트로 감싼다', () => {
-    const painters = framePainters({ ...spec, wide_view: 'heat', style: 'dots' })
+  it.each(['dots', 'rpg'] as const)('%s 그림체는 같은 스타일을 도트로 감싼다', (style) => {
+    const painters = framePainters({ ...spec, wide_view: 'heat', style })
     expect(painters.map((painter) => painter instanceof Dots && painter.painter.constructor)).toEqual([Radar, Heat])
   })
 

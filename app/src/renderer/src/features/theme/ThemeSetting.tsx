@@ -1,9 +1,8 @@
 import { SegmentedControl } from '@thewrong/ui'
 import { useState } from 'react'
 import { syncAppIcon } from './appIcon'
-import { chooseLook, currentLook, type Look, type Mode, type Theme } from './theme'
+import { chooseLook, currentLook, THEMES, type Look, type Mode } from './theme'
 
-const THEMES: { value: Theme; label: string }[] = [{ value: 'default', label: '기본' }, { value: 'terminal', label: 'TUI' }, { value: 'rpg', label: 'RPG' }]
 const MODES: { value: Mode; label: string }[] = [{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]
 
 export function ThemeSetting() {

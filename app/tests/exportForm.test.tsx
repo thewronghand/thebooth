@@ -100,7 +100,6 @@ describe('내보내기 영상 설정', () => {
     expect(render(song, form)).toContain('Radar + Pitch Bars')
     expect(render(song, { ...form, box: true })).toContain('어두운 박스 60% · Radar + Pitch Bars<')
     expect(render(song, { ...form, box: true, square_view: 'graph', wide_view: 'off' })).toContain('어두운 박스 60% · Graph<')
-    expect(render(song, { ...form, box: true, visualizer_style: 'dots' })).toContain('Radar + Pitch Bars · 도트<')
     expect(render(song, { ...form, box: true, square_view: 'off', wide_view: 'rhythm' })).toContain('어두운 박스 60% · Note Highway<')
     expect(render(song, { ...form, box: true, square_view: 'off', wide_view: 'off' })).not.toMatch(/박스|Pitch Bars|Radar/)
     expect(render(song, { ...form, box: true, box_tone: 'light' })).toContain('밝은 박스 60%')

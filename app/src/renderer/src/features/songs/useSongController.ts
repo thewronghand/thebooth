@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useJob } from '@/hooks/useJob'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { ApiError, errorMessage, type Api, type ExportSettings, type JobSnapshot, type Song, type Variant } from '@/lib/api'
+import { ApiError, errorMessage, type Api, type ExportRequest, type JobSnapshot, type Song, type Variant } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { timeout } from '@/lib/scheduler'
 import { currentJobId } from './songLogic'
@@ -75,7 +75,7 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
     try { const value = await api.updateSong(id, body); setSong(value); return value }
     catch (reason) { setError(errorMessage(reason, '곡 설정을 바꾸지 못했습니다.')); return null }
   }, [api, id, setSong])
-  const start = useCallback(async (...args: [kind: 'make'] | [kind: 'export', form: ExportSettings]) => {
+  const start = useCallback(async (...args: [kind: 'make'] | [kind: 'export', form: ExportRequest]) => {
     if (inFlight.current) return false
     inFlight.current = true; setPending(true); setError(null)
     try {

@@ -1,4 +1,4 @@
-import type { BoxTone, ExportSettings, ScreenSettingsPatch, Song, SquareView, VideoBackground, VisualizerStyle, WideView } from '@/lib/api'
+import type { BoxTone, ExportSettings, ScreenSettingsPatch, Song, SquareView, VideoBackground, WideView } from '@/lib/api'
 import { visualizerSlots } from './visualizer'
 
 export interface MonitorSettings {
@@ -12,7 +12,6 @@ export interface MonitorSettings {
   countdown?: { min_gap: number } | null
   squareView?: SquareView
   wideView?: WideView
-  visualizerStyle?: VisualizerStyle
 }
 
 export function selectedBackground(choice: VideoBackground | null | undefined, video: boolean, image: boolean): VideoBackground {
@@ -38,8 +37,7 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     titleCard: song.export_defaults?.title_card ?? null,
     countdown: song.export_defaults?.countdown ?? null,
     squareView: slots.square,
-    wideView: slots.wide,
-    visualizerStyle: song.export_defaults?.visualizer_style ?? 'smooth'
+    wideView: slots.wide
   }
 }
 
@@ -55,6 +53,5 @@ export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): S
   if (draft.countdown?.min_gap !== applied.countdown?.min_gap) patch.countdown = draft.countdown ?? null
   if (draft.squareView && draft.squareView !== applied.squareView) patch.square_view = draft.squareView
   if (draft.wideView && draft.wideView !== applied.wideView) patch.wide_view = draft.wideView
-  if (draft.visualizerStyle && draft.visualizerStyle !== applied.visualizerStyle) patch.visualizer_style = draft.visualizerStyle
   return patch
 }

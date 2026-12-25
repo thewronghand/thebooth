@@ -2,8 +2,9 @@ import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { errorMessage, type Api, type BoxTone, type SquareView, type VideoBackground, type VisualizerScene, type VisualizerStyle, type WideView } from '@/lib/api'
+import { errorMessage, type Api, type BoxTone, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
+import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
 import { livePainters, shadeOf } from './live'
 import type { Look } from './look'
@@ -17,7 +18,6 @@ interface Props {
   songId: string
   square: SquareView
   wide: WideView
-  style: VisualizerStyle
   boxTone?: BoxTone
   background?: VideoBackground
   semitones: number
@@ -27,7 +27,8 @@ interface Props {
   drawRef: RefObject<(() => void) | null>
 }
 
-export function LiveVisualizer({ api, songId, square, wide, style, boxTone, background, semitones, opacity, revision, audio, drawRef }: Props) {
+export function LiveVisualizer({ api, songId, square, wide, boxTone, background, semitones, opacity, revision, audio, drawRef }: Props) {
+  const style = useVisualizerStyle()
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
   const query = JSON.stringify({ square_view: square, wide_view: wide, box_tone: boxTone, background })

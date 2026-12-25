@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { chooseLook, currentLook, readLook, THEME_KEY, type Look } from '@/features/theme/theme'
+import { describe, expect, it, vi } from 'vitest'
+import { applyLook, chooseLook, currentLook, readLook, subscribeLook, THEME_KEY, type Look } from '@/features/theme/theme'
+import { currentVisualizerStyle } from '@/features/theme/visualizerStyle'
 
 function fakeRoot() {
   const classes = new Set<string>()
@@ -40,7 +41,7 @@ describe('화면 테마', () => {
       expect(root.dataset.theme).toBe(look.theme === 'default' ? undefined : look.theme)
       expect('theme' in root.dataset).toBe(look.theme !== 'default')
       expect(classes.has('dark')).toBe(look.mode === 'dark')
-      expect(currentLook(root)).toEqual(look)
+      expect(currentLook()).toEqual(look)
       expect(storage.getItem(THEME_KEY)).toBe(name)
       expect(readLook(storage)).toEqual(look)
     }
@@ -49,6 +50,20 @@ describe('화면 테마', () => {
   it('저장할 수 없어도 화면에는 적용한다', () => {
     const { root } = fakeRoot()
     chooseLook({ theme: 'rpg', mode: 'dark' }, { ...fakeStorage(), setItem: () => { throw new Error('용량 초과') } }, root)
-    expect(currentLook(root)).toEqual({ theme: 'rpg', mode: 'dark' })
+    expect(currentLook()).toEqual({ theme: 'rpg', mode: 'dark' })
+  })
+
+  it('테마가 바뀌면 이미 떠 있는 화면에 바로 알린다', () => {
+    const { root } = fakeRoot(); const heard = vi.fn(() => currentLook().theme)
+    const stop = subscribeLook(heard)
+    applyLook({ theme: 'terminal', mode: 'dark' }, root)
+    expect(heard).toHaveReturnedWith('terminal')
+    stop(); applyLook({ theme: 'default', mode: 'light' }, root)
+    expect(heard).toHaveBeenCalledOnce()
+  })
+
+  it.each([['default', 'smooth'], ['terminal', 'dots'], ['rpg', 'rpg']] as const)('%s 테마의 비주얼라이저 그림체는 %s다', (theme, style) => {
+    applyLook({ theme, mode: 'light' }, fakeRoot().root)
+    expect(currentVisualizerStyle()).toBe(style)
   })
 })

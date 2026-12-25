@@ -27,7 +27,13 @@ from thebooth import pipeline, tools, video
 from thebooth.melody import Note
 from thebooth.tone import DARK
 from thebooth.visualizer import live
-from thebooth.visualizer.common import SQUARE, SQUARE_STYLES, WIDE_STYLES, wide_box
+from thebooth.visualizer.common import (
+    SQUARE,
+    SQUARE_STYLES,
+    WIDE_STYLES,
+    VisualizerStyle,
+    wide_box,
+)
 from thebooth.visualizer.live import FrameRequest, FrameRequests, Rejected
 
 
@@ -715,13 +721,13 @@ def test_every_combination_has_the_app_draw_the_layer(
             lyrics=False,
             square_view=square or "off",
             wide_view=wide or "off",
-            visualizer_style="dots" if wide == "heat" else None,
         )
         prepared = lib.prepare_export(song.id, settings)
-        lib.export(song.id, settings, prepared, live_frames=requests)
+        style: VisualizerStyle = "rpg" if wide == "heat" else "dots" if square else "smooth"
+        lib.export(song.id, settings, prepared, live_frames=requests, visualizer_style=style)
     assert [(request.spec["square_view"], request.spec["wide_view"]) for request in seen] == [
         (square or "off", wide) for square, wide in combinations
     ]
     assert seen[0].spec["levels"] and not seen[1].spec["levels"]
-    assert [request.spec["style"] for request in seen] == ["dots", "smooth", "smooth", "smooth"]
+    assert [request.spec["style"] for request in seen] == ["rpg", "dots", "dots", "smooth"]
     assert requests.wait(-1, timeout=0)["requests"] == []

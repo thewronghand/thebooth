@@ -7,7 +7,7 @@ import { AppInfo } from './AppInfo'
 import { clockTime } from './clockTime'
 import type { StoredSong } from './native'
 import { PhoneModal } from './PhoneModal'
-import { ThemeToggle } from './ThemeToggle'
+import { ThemePicker } from './ThemePicker'
 import { useBackButton } from './useBackButton'
 import type { useSongLibrary } from './useSongLibrary'
 
@@ -32,7 +32,7 @@ export function SongList({ library, onOpen, onScan }: Props) {
       <AppIcon className="size-8" />
       <h1 className="min-w-0 flex-1 truncate text-lg font-bold">thebooth</h1>
       <div className="flex shrink-0">
-        <ThemeToggle />
+        <ThemePicker />
         <IconAction label="앱 정보" icon="info" inverse touch onClick={() => setInfo(true)} />
         <IconAction label="QR로 받기" icon="qr" inverse touch disabled={progress !== null} onClick={onScan} />
         <IconAction label="연습 파일 등록" icon="plus" inverse primary touch disabled={progress !== null} onClick={library.pick} />

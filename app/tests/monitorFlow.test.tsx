@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { Button } from '@thewrong/ui'
-import { ApiError, type Api, type Song, type SquareView, type TimingUpdate, type VisualizerStyle, type WideView } from '@/lib/api'
+import { ApiError, type Api, type Song, type SquareView, type TimingUpdate, type WideView } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -71,7 +71,7 @@ it('비주얼라이저 칸을 켜면 어떤 조합이든 재생 키를 실어 �
   const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
   const fontCache = new SubtitleFontCache()
   let semitones = 0
-  let views: { squareView: SquareView; wideView: WideView; visualizerStyle?: VisualizerStyle } = { squareView: 'radar', wideView: 'bars' }
+  let views: { squareView: SquareView; wideView: WideView } = { squareView: 'radar', wideView: 'bars' }
   parent = new HookHarness(() => {
     const tree = Monitor({ api, song, settings: { ...settings, ...views }, draft: [], semitones, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
     setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
@@ -88,9 +88,7 @@ it('비주얼라이저 칸을 켜면 어떤 조합이든 재생 키를 실어 �
   semitones = -3; parent.rerender(); await settle()
   expect(preview).toHaveBeenCalledTimes(calls)
   expect(layer()?.props).toEqual(expect.objectContaining({ semitones: -3 }))
-  expect(layer()?.props.style).toBe('smooth')
-  views = { squareView: 'off', wideView: 'heat', visualizerStyle: 'dots' }; parent.rerender(); await settle()
-  expect(layer()?.props.style).toBe('dots')
+  views = { squareView: 'off', wideView: 'heat' }; parent.rerender(); await settle()
   expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'off', wide_view: 'heat' }))
   expect(layer()?.props).toEqual(expect.objectContaining({ square: 'off', wide: 'heat', semitones: -3 }))
   const stageChildren = (element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.children as unknown[]).filter(Boolean) as Element[]
@@ -483,7 +481,7 @@ it('레이더만 고르든 두 칸을 고르든 영상 레이어를 만들지 �
   const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
   await settle()
   const live = () => findElement(parent!.tree, (item) => item.type === LiveVisualizer)
-  expect(live()?.props).toEqual(expect.objectContaining({ square: 'radar', wide: 'off', style: 'smooth', semitones: 2, opacity: 60, boxTone: 'dark' }))
+  expect(live()?.props).toEqual(expect.objectContaining({ square: 'radar', wide: 'off', semitones: 2, opacity: 60, boxTone: 'dark' }))
   const drawRef = live()?.props.drawRef as { current: (() => void) | null }
   const draw = vi.fn(); drawRef.current = draw
   playing = true; parent.rerender(); await settle()
@@ -540,7 +538,7 @@ it('직접 그리는 비주얼라이저는 다른 배율 화면으로 옮겨 픽
   const surface = { width: 1, height: 1, getBoundingClientRect: () => ({ width: 640, height: 360 }), getContext: () => null }
   const api = { getVisualizerScene: vi.fn(() => new Promise(() => {})), getFont: vi.fn(() => new Promise(() => {})) } as unknown as Api
   parent = new HookHarness(() => {
-    const tree = LiveVisualizer({ api, songId: song.id, square: 'radar', wide: 'off', style: 'smooth', semitones: 0, opacity: 60, revision: 'r', audio: { current: null }, drawRef: { current: null } })
+    const tree = LiveVisualizer({ api, songId: song.id, square: 'radar', wide: 'off', semitones: 0, opacity: 60, revision: 'r', audio: { current: null }, drawRef: { current: null } })
     setRef(element(tree, (item) => item.type === 'canvas'), surface)
     return tree
   })
