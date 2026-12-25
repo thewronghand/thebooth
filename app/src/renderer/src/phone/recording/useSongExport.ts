@@ -32,7 +32,7 @@ export function useSongExport({ title, artist }: PracticeFile, { id, frames }: K
       if (signal.aborted) return
       if (!allowed) { setError(OLD_ANDROID); return }
       const done = await withJobs(signal, (run) => withEncoder(signal, (encode) =>
-        exportSong(result, recordedSource({ id, frames }), { id, title, artist, voiceDb }, run, encode, (value) => { if (!signal.aborted) setProgress(value) }, signal)))
+        exportSong(result, recordedSource({ id, frames }), { id, title, artist, voiceDb }, { run, encode }, (value) => { if (!signal.aborted) setProgress(value) }, signal)))
       uri = done.uri
       setSaved(done)
     } catch (reason) {

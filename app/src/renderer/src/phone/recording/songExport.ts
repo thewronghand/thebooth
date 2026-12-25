@@ -8,6 +8,7 @@ import type { SongResult } from './songResult'
 import { reportFailure } from '@shared/reportFailure'
 
 export type Encode = (sound: [Float32Array, Float32Array] | null) => Promise<Uint8Array<ArrayBuffer>>
+interface Workers { run: RunJob; encode: Encode }
 export interface Saved { uri: string; name: string }
 
 const PART_FRAMES = RECORDED_RATE * 5
@@ -25,7 +26,7 @@ async function voiceFor({ speaker, segments, start, mix }: SongResult, source: R
 
 interface Request { id: string; title: string; artist: string | null; voiceDb: number }
 
-export async function exportSong(result: SongResult, source: RecordedSource, { id, title, artist, voiceDb }: Request, run: RunJob, encode: Encode, onProgress: (done: number) => void, signal: AbortSignal): Promise<Saved> {
+export async function exportSong(result: SongResult, source: RecordedSource, { id, title, artist, voiceDb }: Request, { run, encode }: Workers, onProgress: (done: number) => void, signal: AbortSignal): Promise<Saved> {
   const cleaning = result.speaker ? CLEAN_SHARE : 0
   const voice = await voiceFor(result, source, run, (done) => onProgress(done * cleaning))
   signal.throwIfAborted()
