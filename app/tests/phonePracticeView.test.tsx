@@ -2,10 +2,33 @@ import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { readPracticeFile } from '@/features/practice/file/practiceFile'
 import { practiceView } from '@/phone/practiceScreenSource'
+import { recolorSubtitles, SUBTITLE_COLORS } from '@/phone/subtitleColors'
+import type { VisualizerStyle } from '@/lib/api'
+import kept from './fixtures/subtitleThemes.json'
 
 it('폰 연습 화면은 연습 파일에서 비주얼라이저 칸만 받고, 그림체는 받지 않는다', async () => {
   const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice.boothplay')))
   const { settings } = practiceView(file)
   expect(settings).toMatchObject({ squareView: 'radar', wideView: 'bars' })
   expect(settings).not.toHaveProperty('visualizerStyle')
+})
+
+const STYLES: VisualizerStyle[] = ['smooth', 'dots', 'rpg']
+const request = (style: VisualizerStyle) => ({ resolution: '1280x720', box: false, box_opacity: 60, draft: [], visualizer_style: style }) as const
+
+it('가사 색 표와 바꾼 결과가 PC(파이썬)와 같다', () => {
+  expect(SUBTITLE_COLORS).toEqual(kept.colors)
+  for (const style of STYLES) expect(recolorSubtitles(kept.subtitles.smooth, style)).toBe(kept.subtitles[style])
+})
+
+it('폰에서 고른 테마의 자막을 보이고, 테마 자막이 없는 옛 파일은 색만 바꾼다', async () => {
+  const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice.boothplay')))
+  const shown = async (source: typeof file, style: VisualizerStyle) => (await practiceView(source).source.previewSubtitles('', request(style))).ass
+  expect(await shown(file, 'smooth')).toBe(file.subtitles)
+  expect(await shown(file, 'dots')).toContain('\\fnD2Coding')
+  expect(await shown(file, 'rpg')).toContain('\\fnBooth Dot')
+  const old = { ...file, themeSubtitles: {} }
+  for (const style of STYLES) expect(await shown(old, style)).toBe(recolorSubtitles(file.subtitles ?? '', style))
+  expect(await shown(old, 'rpg')).not.toContain('\\fn')
+  expect(await shown({ ...old, subtitles: null }, 'rpg')).toBeNull()
 })

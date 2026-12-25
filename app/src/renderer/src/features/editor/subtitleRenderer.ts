@@ -2,28 +2,34 @@ import JASSUB from 'jassub'
 import workerUrl from 'jassub/dist/worker/worker.js?worker&url'
 import wasmUrl from 'jassub/dist/wasm/jassub-worker.wasm?url'
 import modernWasmUrl from 'jassub/dist/wasm/jassub-worker-modern.wasm?url'
-import type { Api } from '@/lib/api'
+import type { Api, VisualizerStyle } from '@/lib/api'
 
 export type SubtitleFonts = Pick<Api, 'getFonts' | 'getFont'>
 
 export class SubtitleFontCache {
-  private data: Promise<{ defaultFont: string; blobs: Blob[] }> | null = null
+  private listing: ReturnType<SubtitleFonts['getFonts']> | null = null
+  private readonly blobs = new Map<string, Promise<Blob>>()
 
-  async load(api: SubtitleFonts): Promise<{ defaultFont: string; fonts: Uint8Array[] }> {
-    if (!this.data) {
-      this.data = (async () => {
-        const listing = await api.getFonts()
-        const bytes = await Promise.all(listing.fonts.map((font) => api.getFont(font.key)))
-        return { defaultFont: listing.default_font, blobs: bytes.map((font) => new Blob([new Uint8Array(font).buffer])) }
-      })().catch((error: unknown) => { this.data = null; throw error })
-    }
-    const cached = await this.data
-    return { defaultFont: cached.defaultFont, fonts: await Promise.all(cached.blobs.map(async (blob) => new Uint8Array(await blob.arrayBuffer()))) }
+  async load(api: SubtitleFonts, style: VisualizerStyle): Promise<{ defaultFont: string; fonts: Uint8Array[] }> {
+    this.listing ??= api.getFonts().catch((error: unknown) => { this.listing = null; throw error })
+    const { default_font: defaultFont, fonts } = await this.listing
+    const needed = fonts.filter((font) => font.style === undefined || font.style === style)
+    const blobs = await Promise.all(needed.map(({ key }) => this.blob(api, key)))
+    return { defaultFont, fonts: await Promise.all(blobs.map(async (blob) => new Uint8Array(await blob.arrayBuffer()))) }
+  }
+
+  private blob(api: SubtitleFonts, key: string): Promise<Blob> {
+    const kept = this.blobs.get(key)
+    if (kept) return kept
+    const loading = api.getFont(key).then((font) => new Blob([new Uint8Array(font).buffer]))
+      .catch((error: unknown) => { this.blobs.delete(key); throw error })
+    this.blobs.set(key, loading)
+    return loading
   }
 }
 
-export async function createSubtitleRenderer(api: SubtitleFonts, canvas: HTMLCanvasElement, ass: string, onError: () => void, cache: SubtitleFontCache, signal?: AbortSignal): Promise<JASSUB> {
-  const { fonts, defaultFont } = await cache.load(api)
+export async function createSubtitleRenderer(api: SubtitleFonts, canvas: HTMLCanvasElement, ass: string, style: VisualizerStyle, onError: () => void, cache: SubtitleFontCache, signal?: AbortSignal): Promise<JASSUB> {
+  const { fonts, defaultFont } = await cache.load(api, style)
   signal?.throwIfAborted()
   const instance = new JASSUB({ canvas, subContent: ass, fonts, defaultFont, queryFonts: false, workerUrl, wasmUrl, modernWasmUrl })
   let rejectWorker: (reason: Error) => void = () => {}

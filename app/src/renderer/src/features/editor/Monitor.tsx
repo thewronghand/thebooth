@@ -9,12 +9,13 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { hasNotes } from '@/features/songs/songLogic'
-import { ApiError, type Api, type Song, type TimingUpdate } from '@/lib/api'
+import { ApiError, type Api, type Song, type TimingUpdate, type VisualizerStyle } from '@/lib/api'
 import { frameLoop, timeout } from '@/lib/scheduler'
 import { useMonitorFullscreen } from './useMonitorFullscreen'
 import { createSubtitleRenderer, type SubtitleFontCache, type SubtitleFonts } from './subtitleRenderer'
 import type { MonitorSettings } from './monitorSettings'
 import { visualizerOn } from './visualizer'
+import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { LiveVisualizer } from './live/LiveVisualizer'
 import type { PlaybackClock } from './mixerEngine'
 
@@ -72,7 +73,9 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const rendererBroken = useRef(false)
   const timer = useRef<(() => void) | null>(null)
   const pending = useRef<Parameters<Api['previewSubtitles']>[1] | null>(null)
-  const [ass, setAss] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{ ass: string | null; style: VisualizerStyle } | null>(null)
+  const ass = preview?.ass ?? null
+  const style = useVisualizerStyle()
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
   const [liveError, setLiveError] = useState<string | null>(null)
@@ -83,7 +86,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const squareView = notes ? settings.squareView ?? 'off' : 'off'
   const wideView = notes ? settings.wideView ?? 'off' : 'off'
   const visualizer = visualizerOn({ square: squareView, wide: wideView })
-  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, square_view: squareView, wide_view: wideView, draft })
+  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, square_view: squareView, wide_view: wideView, visualizer_style: style, draft })
   const aligned = song.has_lyrics && song.status.alignment === 'ready'
   const previewable = aligned || Boolean(settings.titleCard) || visualizer
   const toneRevision = settings.boxTone === 'auto' ? backgroundRevision : 0
@@ -91,7 +94,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const [seenPreviewDeps, setSeenPreviewDeps] = useState(previewDeps)
   if ((Object.keys(previewDeps) as (keyof typeof previewDeps)[]).some((name) => !Object.is(previewDeps[name], seenPreviewDeps[name]))) {
     setSeenPreviewDeps(previewDeps)
-    if (!previewable) { setAss(null); setPreviewError(null); setRenderError(null) }
+    if (!previewable) { setPreview(null); setPreviewError(null); setRenderError(null) }
   }
 
   useAbortableEffect((signal) => {
@@ -118,7 +121,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
         void Promise.resolve().then(() => api.previewSubtitles(song.id, current)).then((result) => {
           if (requestEpoch !== epoch.current || requestSequence <= applied.current) return
           applied.current = requestSequence; lastAss.current = result.ass
-          setAss(result.ass); setPreviewError(null)
+          setPreview({ ass: result.ass, style: current.visualizer_style }); setPreviewError(null)
           if (rendererBroken.current) { rendererBroken.current = false; setRendererAttempt((value) => value + 1) }
           else setRenderError(null)
         }).catch((error: unknown) => {
@@ -204,13 +207,13 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div>}
     {visualizer && <LiveVisualizer api={api} songId={song.id} square={squareView} wide={wideView} boxTone={settings.boxTone} background={settings.boxTone === 'auto' ? settings.background : undefined} semitones={semitones} opacity={settings.boxOpacity} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}`} audio={audio} drawRef={liveDraw} />}
-    {previewable && ass !== null && <SubtitleCanvas key={`${song.id}-${rendererAttempt}`} api={api} ass={ass} renderer={renderer} stage={stage} fontCache={fontCache} onError={() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') }} onReady={() => { rendererBroken.current = false; setRenderError(null); drawRef.current() }} />}
+    {previewable && preview !== null && preview.ass !== null && <SubtitleCanvas key={`${song.id}-${preview.style}-${rendererAttempt}`} api={api} ass={preview.ass} style={preview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') }} onReady={() => { rendererBroken.current = false; setRenderError(null); drawRef.current() }} />}
     {((previewable && (previewError || renderError || (visualizer && liveError))) || fullscreenError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{fullscreenError ?? previewError ?? renderError ?? liveError}</p>}
     {!fill && <div className="absolute right-1 top-1 rounded bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"><IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse quiet onClick={toggleFullscreen} /></div>}
   </div></div>
 }
 
-function SubtitleCanvas({ api, ass, renderer, stage, fontCache, onError, onReady }: { api: SubtitleFonts; ass: string; renderer: RefObject<JASSUB | null>; stage: RefObject<HTMLDivElement | null>; fontCache: SubtitleFontCache; onError: () => void; onReady: () => void }) {
+function SubtitleCanvas({ api, ass, style, renderer, stage, fontCache, onError, onReady }: { api: SubtitleFonts; ass: string; style: VisualizerStyle; renderer: RefObject<JASSUB | null>; stage: RefObject<HTMLDivElement | null>; fontCache: SubtitleFontCache; onError: () => void; onReady: () => void }) {
   const wrapper = useRef<HTMLDivElement>(null)
   const latest = useRef(ass)
   const callbacks = useLatestRef({ onError, onReady })
@@ -223,7 +226,7 @@ function SubtitleCanvas({ api, ass, renderer, stage, fontCache, onError, onReady
     host.appendChild(element)
     let instance: JASSUB | null = null
     const initial = latest.current
-    void createSubtitleRenderer(api, element, initial, () => { if (!signal.aborted) callbacks.current.onError() }, fontCache, signal).then(async (created) => {
+    void createSubtitleRenderer(api, element, initial, style, () => { if (!signal.aborted) callbacks.current.onError() }, fontCache, signal).then(async (created) => {
       instance = created
       if (signal.aborted) { await created.destroy(); return }
       renderer.current = created
@@ -233,7 +236,7 @@ function SubtitleCanvas({ api, ass, renderer, stage, fontCache, onError, onReady
       if (!signal.aborted) callbacks.current.onReady()
     }).catch(() => { if (!signal.aborted) callbacks.current.onError() })
     signal.addEventListener('abort', () => { renderer.current = null; if (instance) void instance.destroy().catch(() => {}); element.remove() })
-  }, [api, renderer, stage, fontCache, callbacks])
+  }, [api, style, renderer, stage, fontCache, callbacks])
   useAbortableEffect((signal) => {
     latest.current = ass
     const instance = renderer.current

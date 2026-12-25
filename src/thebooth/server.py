@@ -51,7 +51,7 @@ from thebooth.jobs import JobEvent, JobQueue, QueueStopped, log_unexpected
 from thebooth.note import Note
 from thebooth.progress import Progress
 from thebooth.tone import ToneChoice
-from thebooth.visualizer.common import SquareView, WideView
+from thebooth.visualizer.common import SquareView, VisualizerStyle, WideView
 from thebooth.visualizer.live import FrameRequests, Rejected
 
 if TYPE_CHECKING:
@@ -272,6 +272,7 @@ class PreviewSubtitlesRequest(BaseModel):
     wide_view: WideView | None = None
     box_tone: ToneChoice | None = None
     background: video_options.Background | None = None
+    visualizer_style: VisualizerStyle = "smooth"
 
 
 class VisualizerFailure(BaseModel):
@@ -1270,6 +1271,7 @@ def create_app(
                 wide_view=body.wide_view,
                 box_tone=body.box_tone,
                 background=body.background,
+                visualizer_style=body.visualizer_style,
             )
             if any(item["level"] == "error" for item in problems):
                 return JSONResponse(

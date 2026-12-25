@@ -73,7 +73,10 @@ def test_font_face_selection_cache_and_auth(
         assert client.get(f"/fonts/bold?token={TOKEN}").status_code == 401
         assert client.get("/fonts/missing", headers=HEADERS).status_code == 404
         listing = client.get("/fonts", headers=HEADERS).json()
-        assert [item["key"] for item in listing["fonts"]] == ["regular", "bold"]
+        assert [item["key"] for item in listing["fonts"] if "style" not in item] == [
+            "regular",
+            "bold",
+        ]
         for key, weight in [("regular", 400), ("bold", 700)]:
             response = client.get(f"/fonts/{key}", headers=HEADERS)
             assert response.status_code == 200
@@ -163,6 +166,10 @@ def test_preview_ass_matches_export(
             response.json()["ass"].encode()
             == Path(result["result"]["variants"][0]["paths"]["ass"]).read_bytes()
         )
+        themed = client.post(
+            f"{base}/preview/subtitles", headers=HEADERS, json={**body, "visualizer_style": "rpg"}
+        )
+        assert r"\fnBooth Dot" in themed.json()["ass"] and r"\fn" not in response.json()["ass"]
         path = tmp_path / "songs" / song_id / "char_timing.json"
         before = path.read_bytes() if path.exists() else None
         body["draft"] = [{"index": 2, "span": [12.8, 13.8]}]

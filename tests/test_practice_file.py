@@ -123,6 +123,13 @@ def test_the_file_holds_everything_the_practice_screen_gets(
     assert screen["background"] == {"kind": "solid"} and screen["resolution"] == "1280x720"
     ass = files[screen["subtitles"]].decode()
     assert "Noto Sans CJK JP" in ass and "Style: BOX" in ass and "Style: CARD" in ass
+    # 폰은 폰에서 고른 테마로 보이므로 만들 때의 테마와 상관없이 셋을 다 담는다.
+    assert r"\fn" not in ass
+    themes = {theme: files[name].decode() for theme, name in screen["theme_subtitles"].items()}
+    assert r"\fnD2Coding" in themes["dots"] and r"\fnBooth Dot" in themes["rpg"]
+    with zipfile.ZipFile(path) as bundle:
+        for name in screen["theme_subtitles"].values():
+            assert bundle.getinfo(name).compress_type == zipfile.ZIP_STORED
     assert [face["key"] for face in manifest["fonts"]] == [
         *("jp", "kr", "kr-bold", "mono", "mono-bold")
     ]
@@ -153,10 +160,12 @@ def test_no_path_of_this_computer_and_no_source_file(
     manifest, files = opened(result.variants[0]["paths"]["boothplay"])
     assert manifest["screen"]["background"] == {"kind": "image", "file": "background.png"}
     assert set(files) == {
-        *("audio/mr.m4a", "audio/vocals.m4a", "background.png", "notes.json", "subtitles.ass")
+        *("audio/mr.m4a", "audio/vocals.m4a", "background.png", "notes.json", "subtitles.ass"),
+        *("subtitles-dots.ass", "subtitles-rpg.ass"),
     }
     text = json.dumps(manifest, ensure_ascii=False) + "".join(
-        files[name].decode() for name in ("notes.json", "subtitles.ass")
+        files[name].decode()
+        for name in ("notes.json", "subtitles.ass", "subtitles-dots.ass", "subtitles-rpg.ass")
     )
     for private in (str(tmp_path), str(Path.home()), song.id, "song.wav", "source.wav"):
         assert private not in text

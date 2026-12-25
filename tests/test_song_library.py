@@ -24,6 +24,7 @@ from thebooth import audio, cache, library, models, pipeline, server, tools
 from thebooth.library import KEY_UNITS
 from thebooth.progress import JobCancelled, NullProgress
 from thebooth.stems import Stems
+from thebooth.visualizer.common import VisualizerStyle
 
 
 def make_library(tmp_path: Path) -> library.Library:
@@ -1480,3 +1481,28 @@ def test_background_ffmpeg_decodes_one_frame_before_replacement(
     with pytest.raises(ValueError, match="이미지"):
         lib.set_background(song.id, broken)
     assert (lib.folder(song.id) / "background.png").read_bytes() == valid.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("style", "font"), [("smooth", None), ("dots", "D2Coding"), ("rpg", "Booth Dot")]
+)
+def test_preview_and_exported_subtitles_follow_the_same_theme(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, style: VisualizerStyle, font: str
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    lib.set_lyrics(song.id, lyric_file(tmp_path), None, "ja")
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+    settings = options(tmp_path, formats=["mp4"], box=True, box_opacity=60)
+    prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
+    result = lib.export(
+        song.id,
+        settings,
+        prepared,
+        video_renderer=renderer,
+        visualizer_style=style,
+    )
+    preview, _, _ = lib.preview_subtitles(song.id, "1280x720", True, 60, [], visualizer_style=style)
+    exported = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
+    assert exported == preview
+    assert (rf"\fn{font}" in exported) if font else (r"\fn" not in exported)

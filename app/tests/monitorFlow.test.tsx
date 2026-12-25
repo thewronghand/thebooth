@@ -10,6 +10,7 @@ vi.mock('@/features/editor/subtitleRenderer', () => ({ createSubtitleRenderer: m
 import { Monitor } from '@/features/editor/Monitor'
 import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
+import { applyLook } from '@/features/theme/theme'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SubtitleFontCache } from '@/features/editor/subtitleRenderer'
 import { snapshot } from './fixtures'
@@ -97,6 +98,28 @@ it('비주얼라이저 칸을 켜면 어떤 조합이든 재생 키를 실어 �
   expect(order.indexOf('LiveVisualizer')).toBeLessThan(order.indexOf('SubtitleCanvas'))
   views = { squareView: 'off', wideView: 'off' }; parent.rerender(); await settle()
   expect(layer()).toBeUndefined()
+})
+
+it('테마를 바꾸면 그 테마의 자막을 다시 받아 그 테마의 글꼴로 새로 그린다', async () => {
+  const root = { dataset: {}, classList: { toggle: () => false } } as unknown as HTMLElement
+  const preview = vi.fn(async (_: string, { visualizer_style: style }: { visualizer_style: string }) => ({ ass: `가사 ${style}`, overflow: 0 }))
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const subtitles = () => element(parent!.tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas')
+  await settle()
+  expect(subtitles().props).toMatchObject({ ass: '가사 smooth', style: 'smooth' })
+  applyLook({ theme: 'rpg', mode: 'light' }, root); parent.rerender(); await parent.flush()
+  expect(subtitles().props).toMatchObject({ ass: '가사 smooth', style: 'smooth' })
+  await settle()
+  expect(subtitles().props).toMatchObject({ ass: '가사 rpg', style: 'rpg' })
+  applyLook({ theme: 'default', mode: 'light' }, root)
 })
 
 it('음표가 없는 곡은 고른 비주얼라이저 대신 두 칸 모두 끄기로 요청한다', async () => {

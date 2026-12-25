@@ -76,8 +76,11 @@ async function prepareFonts() {
     await rename(`${path}.part`, path)
   }
   const listed = fonts.map(({ key, family, weight, version, sha256: digest, file }) => ({ key, family, weight, version, sha256: digest, file }))
-  await writeFile(join(folder, 'fonts.json'), JSON.stringify(listed))
-  console.log(`글꼴 ${fonts.length}개 확인 완료`)
+  const themes = resolve(app, '../src/thebooth/theme_fonts')
+  const themed = JSON.parse(await readFile(join(themes, 'fonts.json'), 'utf8'))
+  for (const { file } of themed) await copyFile(join(themes, file), join(folder, file))
+  await writeFile(join(folder, 'fonts.json'), JSON.stringify([...listed, ...themed]))
+  console.log(`글꼴 ${listed.length + themed.length}개 확인 완료`)
 }
 
 async function prepareLicenses() {

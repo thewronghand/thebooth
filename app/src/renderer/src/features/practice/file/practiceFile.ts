@@ -1,5 +1,5 @@
 import { unzipSync, type UnzipFileInfo } from 'fflate'
-import type { ExportSettings, SquareView, VisualizerScene, VocalNote, WideView } from '@/lib/api'
+import type { ExportSettings, SquareView, VisualizerScene, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
 
 const FORMAT = 'thebooth-practice'
@@ -46,6 +46,7 @@ export interface PracticeFile {
   notes: VocalNote[]
   resolution: ExportSettings['resolution']
   subtitles: string | null
+  themeSubtitles: Partial<Record<VisualizerStyle, string>>
   background: PracticeBackground
   visualizer: PracticeVisualizer | null
   fonts: PracticeFont[]
@@ -212,6 +213,11 @@ function readVisualizer(value: unknown, notes: VocalNote[], file: (name: unknown
   }
 }
 
+function readThemeSubtitles(value: unknown, file: (name: unknown) => Bytes): PracticeFile['themeSubtitles'] {
+  if (value === undefined) return {}
+  return Object.fromEntries(Object.entries(fields(value)).map(([style, name]) => [style, new TextDecoder().decode(file(name))]))
+}
+
 function readFont(value: unknown): PracticeFont {
   const font = fields(value)
   return { key: text(font.key), family: text(font.family), weight: whole(font.weight, 1, 1000), version: text(font.version), sha256: matched(font.sha256, /^[0-9a-f]{64}$/) }
@@ -240,6 +246,7 @@ export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
     notes,
     resolution: oneOf(screen.resolution, RESOLUTIONS),
     subtitles: screen.subtitles === null ? null : new TextDecoder().decode(file(screen.subtitles)),
+    themeSubtitles: readThemeSubtitles(screen.theme_subtitles, file),
     background: readBackground(fields(screen.background), file),
     visualizer: readVisualizer(screen.visualizer, notes, file),
     fonts: list(manifest.fonts).map(readFont)

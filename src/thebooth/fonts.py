@@ -16,7 +16,7 @@ from pathlib import Path
 
 from fontTools.ttLib import TTCollection, TTFont, TTLibError  # type: ignore[import-untyped]
 
-from thebooth import subtitles
+from thebooth import lyric_theme, subtitles
 from thebooth.visualizer.common import mono_font
 
 _FONT_LOCK = threading.Lock()
@@ -68,10 +68,30 @@ def candidates() -> list[FontFace]:
 
 
 def list_fonts() -> dict[str, object]:
+    """미리보기 글꼴. `style`이 있는 것은 그 테마에서만 쓰고, 읽지 못하는 테마 글꼴은 뺀다."""
     return {
         "default_font": subtitles.fonts()[2],
-        "fonts": [{"key": face.key, "family": face.family} for face in candidates()],
+        "fonts": [
+            *({"key": face.key, "family": face.family} for face in candidates()),
+            *(
+                {"key": face.key, "family": face.family, "style": face.style}
+                for face in lyric_theme.FACES
+                if lyric_theme.face_metrics(face) is not None
+            ),
+        ],
     }
+
+
+def file_metrics(path: Path) -> tuple[int, dict[int, int]]:
+    """글꼴 파일 하나의 (libass 높이, 코드포인트별 진행폭)."""
+    with TTFont(str(path), lazy=True) as font:
+        height = _libass_height(font)
+        if height is None:
+            raise TTLibError("글꼴의 줄 높이를 알 수 없습니다.")
+        metrics = font["hmtx"].metrics
+        return height, {
+            code: int(metrics[glyph][0]) for code, glyph in (font.getBestCmap() or {}).items()
+        }
 
 
 def _family(font: TTFont) -> str:
@@ -211,6 +231,11 @@ def face_source(key: str) -> tuple[Path, int] | None:
 
 
 def face_file(key: str, cache_dir: Path) -> tuple[Path, str] | None:
+    for face in lyric_theme.FACES:
+        if face.key == key:
+            path = lyric_theme.FOLDER / face.file
+            usable = path.is_file() and lyric_theme.face_metrics(face) is not None
+            return (path, "font/ttf") if usable else None
     with _FONT_LOCK:
         return _face_file(key, cache_dir)
 
