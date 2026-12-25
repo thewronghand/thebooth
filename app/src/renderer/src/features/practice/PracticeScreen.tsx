@@ -1,7 +1,6 @@
-import { Button } from '@thewrong/ui'
+import { Button, TruncatedText } from '@thewrong/ui'
 import { useState, type ReactNode, type RefObject } from 'react'
 import { Spinner } from '@/components/Spinner'
-import { TruncatedText } from '@/components/TruncatedText'
 import { keyName } from '@/features/editor/keyLogic'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { PLAYBACK_KEYS_HINT, usePlaybackKeys } from '@/features/editor/playbackKeys'
@@ -73,7 +72,7 @@ export function PracticeScreen({ api, song, lines = NO_LINES, keysEnabled, modeS
   return <section ref={rootRef} data-no-interrupt="" tabIndex={-1} aria-label="연습" className="stage fixed inset-0 top-(--titlebar-height) z-40 flex min-h-0 flex-col bg-brand-950 text-white outline-none">
     {(!fullscreen || kept) && <header className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-surface px-3 py-2 text-slate-900">
       <IconAction label="시작 화면" icon="back" onClick={onBack} />
-      <TruncatedText text={song.artist ? `${song.title} · ${song.artist}` : song.title} className="flex-1 font-bold" />
+      <TruncatedText className="flex-1 font-bold">{song.artist ? `${song.title} · ${song.artist}` : song.title}</TruncatedText>
       {modeSwitch}
     </header>}
     {kept ? <ResultScreen key={kept.id} api={api} song={song} recording={kept} lines={lines} keysEnabled={keysEnabled} onDiscard={startOver} onAgain={() => void singAgain()} /> : <>

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Button, Checkbox, DecimalInput, Input, ko, LocaleProvider, Modal, Select, Tabs, Tooltip } from '@thewrong/ui'
+import { Button, Checkbox, DecimalInput, Input, ko, LocaleProvider, Modal, Select, Tabs, Tooltip, TruncatedText } from '@thewrong/ui'
 import { ApiError, type Api, type Song, type TimingBlock, type TimingProblem } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -15,7 +15,6 @@ const confirmKeys = vi.hoisted(() => [] as unknown[])
 vi.mock('@/components/confirmToast', () => ({ useConfirmToast: (key: unknown) => { confirmKeys.push(key); return confirmToast } }))
 
 import { LockTip } from '@/components/LockTip'
-import { TruncatedText } from '@/components/TruncatedText'
 import { historyKey } from '@/features/editor/editorKeys'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { ScreenApplying } from '@/features/editor/screenPanel'
@@ -270,7 +269,7 @@ describe('편집기 흐름', () => {
     const dropped: TimingProblem = { index: 3, level: 'error', code: 'override_dropped', message: '4번째 블록도 옮기거나 되돌린 뒤 저장해 주세요.' }
     save.mockRejectedValueOnce(new ApiError(400, '저장할 수 없습니다.', [dropped, error]))
     await mount(); await moveKey(); click(button(parent!.tree, '저장')); await sync()
-    expect(findElement(parent!.tree, (entry) => entry.type === TruncatedText && String(entry.props.text).includes('문제 2개 · 4번째 블록:'))).toBeDefined()
+    expect(findElement(parent!.tree, (entry) => entry.type === TruncatedText && String(entry.props.children).includes('문제 2개 · 4번째 블록:'))).toBeDefined()
     expect(element(child!.tree, (entry) => entry.props['data-minimap-index'] === 3).props['data-problem-level']).toBe('error')
     expect(findElement(child!.tree, (entry) => typeof entry.props['aria-label'] === 'string' && entry.props['aria-label'].startsWith('4번째 블록 먼 줄'))).toBeUndefined()
     click(button(parent!.tree, '문제 블록으로 이동')); await sync()
@@ -284,7 +283,7 @@ describe('편집기 흐름', () => {
     const invalid: TimingProblem = { index, level: 'error', code: 'invalid_request', message: '요청 내용을 확인해 주세요.' }
     save.mockRejectedValueOnce(new ApiError(400, '저장할 수 없습니다.', [invalid]))
     await mount(); await moveKey(); click(button(parent!.tree, '저장')); await sync()
-    expect(findElement(parent!.tree, (entry) => entry.type === TruncatedText && entry.props.text === '문제 1개 · 요청 내용을 확인해 주세요.')).toBeDefined()
+    expect(findElement(parent!.tree, (entry) => entry.type === TruncatedText && entry.props.children === '문제 1개 · 요청 내용을 확인해 주세요.')).toBeDefined()
     expect(findElement(parent!.tree, (entry) => entry.props.children === '문제 블록으로 이동')).toBeUndefined()
   })
   it('저장 요청 중 편집을 막고 작업 중에는 저장 이유를 표시한다', async () => {

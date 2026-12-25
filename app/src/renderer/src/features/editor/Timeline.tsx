@@ -1,6 +1,5 @@
-import { Button } from '@thewrong/ui'
+import { Button, TruncatedText } from '@thewrong/ui'
 import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
-import { TruncatedText } from '@/components/TruncatedText'
 import { IconAction } from '@/features/songs/IconAction'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
 import { LaneHeads, type LaneMutes } from './LaneHeads'
@@ -163,11 +162,11 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
       <IconAction {...TOOLS.fitBlock} disabled={!selectedBlock} reason={selectedBlock ? null : explain(TOOLS.fitBlock.description, '먼저 블록을 선택해 주세요.')} onClick={fitBlock} />
       <IconAction {...TOOLS.fitSong} onClick={() => setView([0, duration])} />
       {pitching ? <PitchTools editor={pitchEditor} position={position} duration={duration} /> : <IconAction {...SNAP} pressed={snap} onClick={() => onSnapChange(!snap)} />}
-      {!pitching && group.group.size > 1 && <TruncatedText role="status" text={`블록 ${group.group.size}개 선택됨`} className="flex-1 text-slate-600" />}
+      {!pitching && group.group.size > 1 && <TruncatedText role="status" className="flex-1 text-slate-600">{`블록 ${group.group.size}개 선택됨`}</TruncatedText>}
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
-      {laneError && <TruncatedText role="status" text={laneError} className="text-rose-700" />}
-      {pitch.error && <TruncatedText role="status" text={pitch.error} className="text-rose-700" />}
-      {!pitching && syllables.notice && syllables.notice.block === selected && <TruncatedText role="status" text={syllables.notice.text} className="flex-1 text-right text-rose-700" />}
+      {laneError && <TruncatedText role="status" className="text-rose-700">{laneError}</TruncatedText>}
+      {pitch.error && <TruncatedText role="status" className="text-rose-700">{pitch.error}</TruncatedText>}
+      {!pitching && syllables.notice && syllables.notice.block === selected && <TruncatedText role="status" className="flex-1 text-right text-rose-700">{syllables.notice.text}</TruncatedText>}
       {!pitching && tools && tools.left === null && <div data-floating-tool="distribute" data-floating-place="toolbar" className={`ml-auto ${FLOATING_TOOL_CHIP}`}>{tools.distribute}</div>}
     </div>
     <div className="flex shrink-0 gap-2">
