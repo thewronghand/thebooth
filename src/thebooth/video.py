@@ -16,7 +16,7 @@ from typing import IO, NamedTuple, Protocol, TextIO, cast
 
 from pedalboard.io import AudioFile
 
-from thebooth import lyric_theme, tools
+from thebooth import lyric_theme, tool_process, tools
 from thebooth import output as output_files
 from thebooth.progress import NullProgress, Progress
 from thebooth.video_options import (
@@ -113,16 +113,12 @@ def _run_ffmpeg(
             stdin=subprocess.PIPE if live is not None else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=errors,
-            env={
-                key: value for key, value in os.environ.items() if key.upper() != "THEBOOTH_TOKEN"
-            },
+            env=tool_process.environment(),
             text=True,
             encoding="utf-8",
             errors="replace",
             shell=False,
-            creationflags=(
-                subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0  # type: ignore[attr-defined]
-            ),
+            creationflags=tool_process.creation_flags(),
         )
         assert process.stdout is not None
         if live is not None:

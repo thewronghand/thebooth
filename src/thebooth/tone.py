@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -11,6 +10,7 @@ from typing import Literal
 
 import numpy as np
 
+from thebooth import tool_process
 from thebooth.video_options import VIDEO_FFMPEG_MISSING, VIDEO_FORMAT_WHITELIST, VIDEO_UNREADABLE
 
 Tone = Literal["dark", "light"]
@@ -122,12 +122,10 @@ def background_levels(path: Path, ffmpeg: Path, *, still: bool) -> tuple[float, 
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            env={
-                key: value for key, value in os.environ.items() if key.upper() != "THEBOOTH_TOKEN"
-            },
+            env=tool_process.environment(),
             timeout=10 * 60,
             check=False,
-            creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),  # type: ignore[attr-defined]
+            creationflags=tool_process.creation_flags(),
         )
     except OSError as exc:
         raise ValueError(VIDEO_FFMPEG_MISSING) from exc

@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from thebooth import models
+from thebooth import models, tool_process
 
 
 def ffmpeg_install_message() -> str:
@@ -67,13 +67,9 @@ def check_ass(ffmpeg: Path) -> None:
             check=False,
             shell=False,
             stdin=subprocess.DEVNULL,
-            env={
-                key: value for key, value in os.environ.items() if key.upper() != "THEBOOTH_TOKEN"
-            },
+            env=tool_process.environment(),
             timeout=30,
-            creationflags=(
-                subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0  # type: ignore[attr-defined]
-            ),
+            creationflags=tool_process.creation_flags(),
         )
     except subprocess.TimeoutExpired as e:
         raise ValueError("ffmpeg 필터 확인이 30초를 초과했습니다.") from e

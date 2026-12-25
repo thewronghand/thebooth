@@ -19,7 +19,7 @@
   "function subtitles.py:generate_with_warnings": 289,
   "function timing.py:_blocks": 158,
   "function timing.py:prepare_batch": 162,
-  "function video.py:_run_ffmpeg": 115,
+  "function video.py:_run_ffmpeg": 111,
   "function video.py:render": 198,
   "params cli.py:make": 25,
   "params pipeline.py:align_lyrics": 9,
