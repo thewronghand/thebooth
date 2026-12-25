@@ -14,7 +14,17 @@ from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import lyric_file, make_library, make_song, options
 from tests.test_video_source import ass_file, movie, run
-from thebooth import audio, cache, cli, library, models, tools, video, video_options
+from thebooth import (
+    audio,
+    cache,
+    cli,
+    export_prepare,
+    models,
+    song_source,
+    tools,
+    video,
+    video_options,
+)
 from thebooth.progress import Progress
 
 
@@ -48,7 +58,7 @@ def test_listing_video_without_hash_or_audio_open(
         pytest.fail("목록 조회에서 음원 파일을 열었습니다")
 
     monkeypatch.setattr(cache, "file_sha256", no_hash)
-    monkeypatch.setattr(library, "AudioFile", no_audio)
+    monkeypatch.setattr(song_source, "AudioFile", no_audio)
     assert not lib.list()[0]["unreadable"]
     assert not lib.detail(lib.read(song.id))["unreadable"]
 
@@ -224,7 +234,7 @@ def test_export_only_probes_selected_source(
         probes.append(path)
         return original(path, executable)
 
-    monkeypatch.setattr(library, "validate_video", probe)
+    monkeypatch.setattr(export_prepare, "validate_video", probe)
     for selection in ("solid", "image"):
         lib.prepare_export(
             song.id,

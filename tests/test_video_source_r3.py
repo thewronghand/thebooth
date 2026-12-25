@@ -19,7 +19,18 @@ from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS
 from tests.test_song_library import lyric_file, make_library, make_song, options, song_client
 from tests.test_video_source import ass_file, frame_values, movie, run
-from thebooth import audio, cli, library, models, pipeline, tools, video, video_options
+from thebooth import (
+    audio,
+    cli,
+    export_prepare,
+    library,
+    models,
+    pipeline,
+    song_source,
+    tools,
+    video,
+    video_options,
+)
 
 
 @pytest.fixture
@@ -87,7 +98,7 @@ def test_failed_recovery_preserves_existing_file(
         target.write_bytes(b"partial")
         raise ValueError("합성 추출 오류")
 
-    monkeypatch.setattr(library, "extract_video_audio", fail)
+    monkeypatch.setattr(song_source, "extract_video_audio", fail)
     separator, pitch, aligner = FakeSeparator(), FakePitch(), FakeAligner()
     prepared = lib.prepare_make(
         song.id,
@@ -160,7 +171,7 @@ def test_source_changed_during_probe_is_rejected(
         os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
         return True
 
-    monkeypatch.setattr(library, "validate_video", change)
+    monkeypatch.setattr(export_prepare, "validate_video", change)
     with pytest.raises(ValueError, match="준비된 원곡이 변경"):
         lib.prepare_export(
             song.id, options(tmp_path, formats=["mp4"]), video_renderer=lambda *_: None
@@ -186,7 +197,7 @@ def test_export_probe_does_not_hold_global_lock_and_rechecks_job(
         assert finish.wait(5)
         return {"song_id": song_id}
 
-    monkeypatch.setattr(library, "validate_video", slow)
+    monkeypatch.setattr(export_prepare, "validate_video", slow)
     monkeypatch.setattr(library.Library, "make", slow_make)
     payload = {"formats": ["mp4"], "variants": [{"key": 0}], "output_dir": str(tmp_path)}
     with (

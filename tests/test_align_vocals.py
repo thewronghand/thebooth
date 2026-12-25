@@ -2,6 +2,7 @@
 
 import json
 import weakref
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,7 @@ import pytest
 from tests.test_guide_pipeline import FakePitch
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import make_library
-from thebooth import align, alignment_report, audio, cache, library, pipeline
+from thebooth import align, alignment_report, audio, cache, library, pipeline, song_make
 from thebooth.progress import JobCancelled
 from thebooth.stems import Stems
 
@@ -197,7 +198,12 @@ def test_cancel_after_failed_first_alignment(tmp_path: Path) -> None:
 
 def test_missing_model_keeps_first_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 1)])
-    align_once: Any = run.lib._align
-    monkeypatch.setattr(run.lib, "_align", lambda *args: align_once(*args[:6], None, args[7]))
+    align_once = song_make._align
+
+    def without_separator(work: song_make._Work, *sounds: Any) -> Any:
+        factories = replace(work.factories, separator=None)
+        return align_once(replace(work, factories=factories), *sounds)
+
+    monkeypatch.setattr(song_make, "_align", without_separator)
     assert run.make()["report"]["failed_blocks"] == [2, 3, 4]
     assert run.separator.calls == 1 and len(run.sounds) == 1

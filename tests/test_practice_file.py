@@ -27,6 +27,7 @@ from thebooth import (
     playback,
     practice_file,
     preview_video,
+    song_background,
     tools,
 )
 from thebooth.library import KEY_UNITS
@@ -161,7 +162,7 @@ def test_sound_is_the_practice_screen_wav_and_its_gain(
 def test_no_path_of_this_computer_and_no_source_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_encoder: None
 ) -> None:
-    monkeypatch.setattr(library, "validate_image_content", lambda *_args: None)
+    monkeypatch.setattr(song_background, "validate_image_content", lambda *_args: None)
     lib, song = made(tmp_path)
     lib.set_background(song.id, _image(tmp_path))
     result = save(lib, lib.read(song.id), options(out(tmp_path), formats=["boothplay"]))
@@ -190,7 +191,7 @@ def _image(tmp_path: Path, *extra: tuple[bytes, bytes]) -> Path:
 def test_the_background_picture_loses_its_place_and_camera(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_encoder: None
 ) -> None:
-    monkeypatch.setattr(library, "validate_image_content", lambda *_args: None)
+    monkeypatch.setattr(song_background, "validate_image_content", lambda *_args: None)
     lib, song = made(tmp_path)
     lib.set_background(song.id, _image(tmp_path, (b"tEXt", b"GPS\x0037.5665")))
     result = save(lib, lib.read(song.id), options(out(tmp_path), formats=["boothplay"]))

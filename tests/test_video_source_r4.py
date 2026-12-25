@@ -15,7 +15,7 @@ from tests.test_server import HEADERS
 from tests.test_song_library import lyric_file, make_library, make_song, options, song_client
 from tests.test_video_source import ass_file, run
 from tests.test_video_source_r3 import ready_video
-from thebooth import cli, library, lyrics, models, pipeline, tools, video_options
+from thebooth import cli, export_prepare, library, lyrics, models, pipeline, tools, video_options
 
 
 @pytest.fixture
@@ -85,8 +85,8 @@ def test_export_reads_are_locked_but_source_probe_is_not(
 
     monkeypatch.setattr(lib, "status", status)
     monkeypatch.setattr(lib, "_load_lyrics", load_lyrics)
-    monkeypatch.setattr(library, "validate_background", background)
-    monkeypatch.setattr(library, "validate_video", probe)
+    monkeypatch.setattr(export_prepare, "validate_background", background)
+    monkeypatch.setattr(export_prepare, "validate_video", probe)
     lib.prepare_export(song.id, options(tmp_path, formats=["mp4"]), video_renderer=lambda *_: None)
 
     settings = options(tmp_path, formats=["mp4"], background="image")

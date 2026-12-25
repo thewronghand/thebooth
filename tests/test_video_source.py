@@ -21,10 +21,10 @@ from thebooth import (
     audio,
     cache,
     cli,
-    library,
     models,
     paths,
     pipeline,
+    song_source,
     tools,
     video,
     video_options,
@@ -348,7 +348,7 @@ def test_library_server_cache_defaults_and_damage(
         with monkeypatch.context() as context:
             context.setattr(cache, "file_sha256", record_hash)
             context.setattr(
-                library, "AudioFile", lambda *_args: pytest.fail("음원 파일을 열었습니다")
+                song_source, "AudioFile", lambda *_args: pytest.fail("음원 파일을 열었습니다")
             )
             assert client.get("/songs", headers=HEADERS).status_code == 200
             assert client.get(f"/songs/{song.id}", headers=HEADERS).status_code == 200
@@ -603,7 +603,7 @@ def test_extraction_failure_removes_incoming(
         target.write_bytes(b"partial")
         raise ValueError(video_options.VIDEO_UNREADABLE)
 
-    monkeypatch.setattr(library, "extract_video_audio", fail)
+    monkeypatch.setattr(song_source, "extract_video_audio", fail)
     with pytest.raises(ValueError, match=video_options.VIDEO_UNREADABLE):
         lib.create(source)
     assert not list(lib.root.iterdir())

@@ -12,7 +12,16 @@ import pytest
 from tests.test_editor_mixer import fixtures, prepare
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library
-from thebooth import audio, cache, library, pipeline, playback, tools
+from thebooth import (
+    audio,
+    cache,
+    export_prepare,
+    library,
+    pipeline,
+    playback,
+    song_source,
+    tools,
+)
 from thebooth.server import responses
 
 
@@ -236,9 +245,11 @@ def setup_video_song(
     song.results.notes = notes
     lib.save(song)
     monkeypatch.setattr(tools, "ffmpeg_path", lambda *_args: Path("fake-ffmpeg"))
-    monkeypatch.setattr(library, "validate_video", lambda *_args: True)
+    # 추출 음원 복구와 내보내기 준비가 각각 영상을 검사한다.
+    monkeypatch.setattr(song_source, "validate_video", lambda *_args: True)
+    monkeypatch.setattr(export_prepare, "validate_video", lambda *_args: True)
     monkeypatch.setattr(
-        library,
+        song_source,
         "extract_video_audio",
         lambda _source, target, _ffmpeg: target.write_bytes(audio_bytes),
     )
@@ -291,7 +302,7 @@ def test_video_recovery_with_changed_output_rejects_stale_result(
         changed = bytearray(original)
         changed[-1] ^= 1
         monkeypatch.setattr(
-            library,
+            song_source,
             "extract_video_audio",
             lambda _source, target, _ffmpeg: target.write_bytes(changed),
         )

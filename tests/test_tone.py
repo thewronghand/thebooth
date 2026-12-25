@@ -28,6 +28,7 @@ from tests.test_song_library import (
 from tests.test_subtitle_extras import _events, _span
 from thebooth import (
     cache,
+    export_prepare,
     library,
     lyrics,
     models,
@@ -192,7 +193,7 @@ def video_song(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[library
     cache.save_alignment_file(folder / "alignment.json", content_key, alignment)
     song.background = library.Background(filename="background.png", original_name="a.png")
     lib.save(song)
-    monkeypatch.setattr(library, "validate_background", lambda _path: None)
+    monkeypatch.setattr(export_prepare, "validate_background", lambda _path: None)
     return lib, song.id
 
 

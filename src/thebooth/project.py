@@ -23,18 +23,18 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from thebooth import cache, write_access
 from thebooth.atomic_file import write_text
-from thebooth.library import (
+from thebooth.export_files import safe_title
+from thebooth.library import NOTE_EDITS, Library
+from thebooth.song import (
     ID_RE,
-    NOTE_EDITS,
     PROJECT_ID_RE,
     SHA_RE,
     Background,
-    Library,
     ProjectLink,
     Song,
-    safe_title,
     without_legacy_style,
 )
+from thebooth.song_source import ingest_source
 from thebooth.video_options import IMAGE_EXTENSIONS
 
 FORMAT = "thebooth-project"
@@ -526,7 +526,7 @@ def _restore(
         record = None
         if project.source is not None:
             assert source_path is not None
-            record = lib._ingest_source(source_path, incoming, expected_sha=project.source.sha256)
+            record = ingest_source(lib, source_path, incoming, expected_sha=project.source.sha256)
         background = _write_contents(incoming, project)
         # 원곡 위치만 바뀌었어도 saved_digest는 파일 내용으로 둔다. 작업 공간에는 새 위치가
         # 기록돼 저장 안 된 상태로 보이고(저장하면 반영), 같은 파일을 다시 열면 덮어쓰지 않는다.

@@ -1,0 +1,181 @@
+"""내보내기를 줄 세우기 전에 필요한 결과·파일·도구를 확인한다."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from thebooth import models, song_shade, tools, video_options
+from thebooth.export_plan import PRACTICE_LABEL, boxed, shows_screen, subtitled
+from thebooth.prepared_job import PreparedJob
+from thebooth.song import ExportSettings, Song, require_source
+from thebooth.song_notes import NOTE_EDITS
+from thebooth.video_options import (
+    VIDEO_FFMPEG_MISSING,
+    VIDEO_UNREADABLE,
+    selected_background,
+    validate_background,
+    validate_video,
+)
+from thebooth.visualizer.common import slots
+
+if TYPE_CHECKING:
+    from thebooth.library import Library
+
+type VideoRenderer = Callable[[Path | None, Path, Path], None]
+
+
+def _lyrics_files(
+    lib: Library, song: Song, options: ExportSettings, *, aligned: bool
+) -> list[Path]:
+    folder = lib.folder(song.id)
+    if not song.has_lyrics or not aligned:
+        subject = "MP4는" if "mp4" in options.formats else f"{PRACTICE_LABEL}은"
+        raise ValueError(f"{subject} 가사를 추가하고 먼저 만들기를 하세요.")
+    try:
+        lib._load_lyrics(song)
+    except OSError as exc:
+        raise ValueError("가사 파일을 확인할 수 없습니다. 먼저 만들기를 하세요.") from exc
+    files = [folder / "lyrics" / "lyrics.txt", folder / "alignment.json"]
+    if song.has_lyrics_extra:
+        files.append(folder / "lyrics" / "lyrics-extra.txt")
+    return files
+
+
+def _checked_image_mtime(image: Path) -> int:
+    validate_background(image)
+    try:
+        return image.stat().st_mtime_ns
+    except OSError as exc:
+        raise ValueError("배경 이미지 파일이 없습니다.") from exc
+
+
+def _checked_ffmpeg(
+    lib: Library,
+    options: ExportSettings,
+    chosen: video_options.Background | None,
+    *,
+    renders: bool,
+) -> tuple[Path | None, tuple[tuple[Path, int], ...]]:
+    """쓸 ffmpeg와, 시작할 때 다시 확인할 그 파일 크기."""
+    ffmpeg = None
+    if chosen == "source":
+        try:
+            ffmpeg = tools.ffmpeg_path(lib.models_root)
+        except models.ModelNotInstalledError as exc:
+            raise ValueError(VIDEO_FFMPEG_MISSING) from exc
+    if not renders and "boothplay" not in options.formats:
+        return ffmpeg, ()
+    if ffmpeg is None:
+        ffmpeg = tools.ffmpeg_path(lib.models_root)
+    try:
+        if renders and subtitled(options):
+            tools.check_ass(ffmpeg)
+        return ffmpeg, ((ffmpeg, ffmpeg.stat().st_size),)
+    except OSError as exc:
+        raise ValueError("준비된 ffmpeg를 확인할 수 없습니다.") from exc
+
+
+def _collect(
+    lib: Library, song: Song, options: ExportSettings, *, renders: bool
+) -> tuple[Path, PreparedJob]:
+    """원곡 경로와, 내보내기에 쓸 파일을 모은 준비물. 잠금 안에서 부른다."""
+    folder = lib.folder(song.id)
+    screen = shows_screen(options)
+    chosen = (
+        selected_background(
+            options.background, require_source(song).video, song.background is not None
+        )
+        if screen
+        else None
+    )
+    source = folder / require_source(song).filename
+    try:
+        source_stat = source.stat()
+    except OSError as exc:
+        raise ValueError("보관된 원곡이 없습니다. 먼저 만들기를 하세요.") from exc
+    image = (
+        folder / song.background.filename
+        if chosen == "image" and song.background is not None
+        else None
+    )
+    state = lib.status(song, check_audio=False)
+    has_notes = state["notes"] == "ready"
+    if state["separation"] != "ready" or (options.guide and not has_notes):
+        raise ValueError("먼저 만들기를 하세요. 분리 또는 음표 결과가 없습니다.")
+    if not options.output_dir.is_dir():
+        raise ValueError("저장 폴더가 없습니다.")
+    files = [source, folder / "stems" / "vocals.npy", folder / "stems" / "accompaniment.npy"]
+    square, wide = slots(options.square_view, options.wide_view, options.pitch_bars)
+    draw_bars = screen and (square is not None or wide is not None) and has_notes
+    if options.guide or draw_bars or ("boothplay" in options.formats and has_notes):
+        files.append(folder / "notes.json")
+        if (folder / NOTE_EDITS).is_file():
+            files.append(folder / NOTE_EDITS)
+    if screen and options.lyrics is not False:
+        files += _lyrics_files(lib, song, options, aligned=state["alignment"] == "ready")
+    image_mtime_ns = None
+    if image is not None:
+        image_mtime_ns = _checked_image_mtime(image)
+        files.append(image)
+    try:
+        file_sizes = tuple((path, path.stat().st_size) for path in files)
+    except OSError as exc:
+        raise ValueError("준비된 파일을 확인할 수 없습니다. 먼저 만들기를 하세요.") from exc
+    ffmpeg, ffmpeg_size = _checked_ffmpeg(lib, options, chosen, renders=renders)
+    return source, PreparedJob(
+        file_sizes + ffmpeg_size,
+        ffmpeg=ffmpeg,
+        source_snapshot=(source, source_stat.st_size, source_stat.st_mtime_ns),
+        background=chosen,
+        background_image=image,
+        background_mtime_ns=image_mtime_ns,
+        visualizer=(square, wide) if draw_bars else None,
+    )
+
+
+def _check_unchanged(lib: Library, song: Song, prepared: PreparedJob) -> None:
+    """영상 검사와 밝기 재기는 잠금 밖에서 하므로, 그 사이 곡이 바뀌지 않았는지 본다."""
+    with lib.lock:
+        current = lib.read(song.id)
+        if (
+            require_source(current).filename != require_source(song).filename
+            or require_source(current).sha256 != require_source(song).sha256
+        ):
+            raise ValueError("준비된 원곡이 변경되었습니다.")
+        if prepared.background_image is not None and current.background != song.background:
+            raise ValueError("준비된 배경 이미지가 변경되었습니다.")
+        lib.recheck(prepared)
+        if (
+            current.results != song.results
+            or current.make_settings != song.make_settings
+            or current.has_lyrics != song.has_lyrics
+            or current.has_lyrics_extra != song.has_lyrics_extra
+        ):
+            raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
+
+
+def prepare_export(
+    lib: Library, song_id: str, options: ExportSettings, video_renderer: VideoRenderer | None
+) -> PreparedJob:
+    with lib.lock:
+        song = lib.read(song_id)
+        source, prepared = _collect(
+            lib, song, options, renders="mp4" in options.formats and video_renderer is None
+        )
+    chosen = prepared.background
+    if chosen == "source":
+        assert prepared.ffmpeg is not None
+        if not validate_video(source, prepared.ffmpeg):
+            raise ValueError(VIDEO_UNREADABLE)
+    has_box = options.lyrics is not False and boxed(options, chosen)
+    if shows_screen(options) and (prepared.visualizer is not None or has_box):
+        behind = source if chosen == "source" else prepared.background_image
+        shade = song_shade.choose_shade(
+            options.box_tone, behind, prepared.ffmpeg, still=chosen == "image"
+        )
+        prepared = replace(prepared, shade=shade)
+    _check_unchanged(lib, song, prepared)
+    return prepared

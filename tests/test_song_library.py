@@ -28,6 +28,7 @@ from thebooth import (
     models,
     pipeline,
     server,
+    song_background,
     tools,
 )
 from thebooth.library import KEY_UNITS
@@ -1314,7 +1315,7 @@ def test_background_validation_does_not_hold_lock_and_rechecks_job(
 
         return run, device
 
-    monkeypatch.setattr(library, "validate_image_content", validate)
+    monkeypatch.setattr(song_background, "validate_image_content", validate)
     with song_client(tmp_path, separator_factory=slow, pitch_factory=FakePitch().factory) as client:
         song_id = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()[
             "id"
