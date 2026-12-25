@@ -50,7 +50,7 @@ jobs:
       - name: pytest (ffmpeg 테스트를 건너뛰면 실패)
         shell: bash
         run: |
-          uv run --frozen pytest -rs | tee "${RUNNER_TEMP}/pytest.txt"
+          uv run --frozen pytest -rs --durations=15 | tee "${RUNNER_TEMP}/pytest.txt"
           ! grep -E '^SKIPPED.*ffmpeg' "${RUNNER_TEMP}/pytest.txt"
 
       - uses: pnpm/action-setup@v6
