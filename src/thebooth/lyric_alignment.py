@@ -70,9 +70,9 @@ def _run_aligner(
 def _judge_alignment(
     raw: Alignment, units: list[LyricUnit], mono: Mono16, *, cli: bool
 ) -> tuple[Alignment, AlignmentReport]:
-    from thebooth import alignment_report
+    from thebooth import alignment_report, alignment_tidy
 
-    aligned, trims = alignment_report.tidy(raw, mono)
+    aligned, trims = alignment_tidy.tidy(raw, mono)
     report = alignment_report.analyze(aligned, units, mono, cli=cli)
     alignment_report.review_blocks(report, aligned, units, mono, trims)
     return aligned, report
@@ -191,7 +191,7 @@ def align_lyrics(
             for index in range(len(units))
         ]
         report.message = "가사 정렬 결과를 읽지 못했습니다. 가사 순서와 누락을 확인하세요."
-        alignment_report._describe(report, cli=source == "cli")
+        alignment_report.describe(report, cli=source == "cli")
         aligned = []
     else:
 

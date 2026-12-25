@@ -309,11 +309,11 @@ def _cached_alignment(
     aligned = cache.load_alignment(work.lib.cache_root, align_key, count)
     if aligned is None:
         return None
-    from thebooth import align, alignment_report
+    from thebooth import align, alignment_report, alignment_tidy
 
     # 이전 버전이 남긴 정렬 캐시도 늘어진 음절 끝을 다시 자른다.
     cached_mono = align._mono16(vocals)
-    aligned, trims = alignment_report.tidy(aligned, cached_mono)
+    aligned, trims = alignment_tidy.tidy(aligned, cached_mono)
     report = alignment_report.analyze(aligned, units, cached_mono)
     alignment_report.review_blocks(report, aligned, units, cached_mono, trims)
     if report.failed_blocks or report.result == "failure":

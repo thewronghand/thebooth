@@ -248,7 +248,7 @@ def test_short_message_limits_block_list_and_embeds_file_lines() -> None:
         short_blocks=list(range(1, 13)),
         short_line_numbers=list(range(1, 13)),
     )
-    alignment_report._describe(report, cli=True)
+    alignment_report.describe(report, cli=True)
     assert (
         report.message == "가사 정렬 실패: 20ms 미만 단어 12/12개. 짧게 잡힌 줄: "
         "1~10번째 줄 외 2줄(가사 파일 1~12번째 줄). 가사 파일이 노래와 맞는지 확인하세요."

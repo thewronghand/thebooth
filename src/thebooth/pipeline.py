@@ -232,10 +232,10 @@ def _cached_alignment(
     aligned = cache.load_alignment(work.cache_root, align_key, len(work.prepared.lines))
     if aligned is None:
         return None
-    from thebooth import align, alignment_report
+    from thebooth import align, alignment_report, alignment_tidy
 
     mono = align._mono16(vocals)
-    aligned, _ = alignment_report.tidy(aligned, mono)
+    aligned, _ = alignment_tidy.tidy(aligned, mono)
     report = alignment_report.analyze(aligned, work.prepared.units, mono, cli=True)
     if report.failed_blocks or report.result == "failure":
         return None
