@@ -11,7 +11,8 @@ vi.mock('@/hooks/useJobs', () => ({ useJobs: () => noJobs, useJobRestart: () => 
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: vi.fn(), useRunningCloseToast: () => vi.fn() }))
 import { MakeModal } from '@/features/editor/MakeModal'
-import { EditorScreen, type TasteBridge } from '@/features/editor/EditorScreen'
+import type { TasteBridge } from '@/features/editor/editorProps'
+import { EditorScreen } from '@/features/editor/EditorScreen'
 import { LyricsEditor, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
 import { createLeaveGuards } from '@/features/editor/leaveGuards'
 

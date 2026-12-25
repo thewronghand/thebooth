@@ -19,7 +19,8 @@ vi.mock('@/hooks/useJob', async () => {
     }
   }
 })
-import { initialTasteStart, TastePanel, tasteWindow, type TasteCommands } from '@/features/editor/TastePanel'
+import { TastePanel, type TasteCommands } from '@/features/editor/TastePanel'
+import { initialTasteStart, tasteWindow } from '@/features/editor/tasteSegment'
 import { SeekBar } from '@/features/editor/SeekBar'
 import { IconAction } from '@/features/songs/IconAction'
 import { ReasonButton } from '@/components/ReasonButton'

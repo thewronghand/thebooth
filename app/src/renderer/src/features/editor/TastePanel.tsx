@@ -13,8 +13,6 @@ import { useTastePlayer, useTastePlayhead, useTasteSeek, type TastePlayer } from
 import { useTasteQueue, type TasteRow } from './useTasteQueue'
 import { useTasteSource, type TasteSource } from './useTasteSource'
 
-export { initialTasteStart, TASTE_SECONDS, tasteWindow } from './tasteSegment'
-
 const listenLabel: Record<TasteListen, string> = { mr: 'MR', vocals: '보컬', source: '원곡' }
 
 interface Props {
