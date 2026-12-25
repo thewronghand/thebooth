@@ -13,8 +13,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  python:
-    name: Python
+  # 맥 러너는 자리가 모자라 15분 안에 못 잡으면 취소되므로 Python과 앱을 한 러너에서 돌린다.
+  mac:
+    name: Python·앱
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -52,40 +53,32 @@ jobs:
           uv run --frozen pytest -rs | tee "${RUNNER_TEMP}/pytest.txt"
           ! grep -E '^SKIPPED.*ffmpeg' "${RUNNER_TEMP}/pytest.txt"
 
-  app:
-    name: 앱
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: 0.13.7
-          enable-cache: true
-
-      - run: uv sync --frozen --compile-bytecode
-
       - uses: pnpm/action-setup@v6
+        if: ${{ !cancelled() }}
         with:
           package_json_file: app/package.json
 
       - uses: actions/setup-node@v7
+        if: ${{ !cancelled() }}
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
 
       - run: pnpm install --frozen-lockfile
+        if: ${{ !cancelled() }}
         working-directory: app
 
       - run: pnpm typecheck
+        if: ${{ !cancelled() }}
         working-directory: app
 
       - run: pnpm lint
+        if: ${{ !cancelled() }}
         working-directory: app
 
       - run: pnpm test
+        if: ${{ !cancelled() }}
         working-directory: app
 
   android:
