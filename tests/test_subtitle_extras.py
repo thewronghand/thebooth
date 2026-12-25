@@ -22,10 +22,12 @@ from thebooth import cli, fonts, lyrics, pipeline, subtitles
 from thebooth.align import Word
 from thebooth.make_check import PreparedMake
 from thebooth.make_options import MakeOptions
+from thebooth.note import Note
 from thebooth.subtitles import typefaces
 from thebooth.subtitles.blocks import Block, countdown_intervals
 from thebooth.subtitles.widths import fit_font, ruby_positions
 from thebooth.video_options import Resolution
+from thebooth.visualizer.common import Scene
 
 
 def _events(ass: str, style: str) -> list[str]:
@@ -307,6 +309,25 @@ def test_countdown_card_priority_and_overlapping_other_block() -> None:
     assert all(_span(event)[0] >= _span(card)[1] for event in countdowns)
     prior = _span(_events(ass, "JP")[1])
     assert all(start >= prior[1] or end <= prior[0] for start, end in map(_span, countdowns[3:]))
+
+
+def test_countdown_above_a_block_leaves_room_only_for_its_own_ruby() -> None:
+    plain = replace(_unit("空", 1, ()), pronunciation="소라", translation="하늘")
+    annotated = replace(_unit("森", 3, ((0, 1, "もり"),)), pronunciation="모리", translation="숲")
+    units = [_unit("星", 0, ()), plain, _unit("海", 2, ()), annotated]
+    alignment = [
+        [Word(unit.text, start, start + 1, 1)]
+        for unit, start in zip(units, (8, 20, 32, 44), strict=True)
+    ]
+    scene = Scene([Note(8, 9, 60)], None, "bars", ())
+    spots = {}
+    for ruby in (False, True):
+        look = subtitle_look(ruby=ruby, countdown=3)
+        ass = subtitles.generate(units, alignment, look, visualizer=scene)
+        countdowns = {_span(event)[0]: _position(event) for event in _events(ass, "COUNTDOWN")}
+        spots[ruby] = countdowns[17], countdowns[41]
+    assert spots[False] == ((3, 1200, 374), (3, 1200, 374))
+    assert spots[True] == ((3, 1200, 374), (3, 1200, 339))
 
 
 def test_countdown_skips_when_another_block_occupies_the_last_second() -> None:
