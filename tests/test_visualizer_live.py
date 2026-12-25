@@ -292,11 +292,11 @@ def test_engine_shutdown_returns_at_once_while_the_app_is_waiting(tmp_path: Path
 import json, socket, sys
 from pathlib import Path
 import uvicorn
-from thebooth.server import create_app
+from thebooth.server import Roots, create_app
 root = Path(sys.argv[1])
 sock = socket.socket(); sock.bind(("127.0.0.1", 0)); sock.listen(16)
 holder = []
-app = create_app("x" * 40, models_root=root / "m", cache_root=root / "c", songs_root=root / "s",
+app = create_app("x" * 40, roots=Roots(models=root / "m", cache=root / "c", songs=root / "s"),
                  shutdown=lambda: setattr(holder[0], "should_exit", True))
 server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=sock.getsockname()[1],
                                        access_log=False, log_level="warning"))

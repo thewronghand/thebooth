@@ -24,7 +24,9 @@ HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 @contextmanager
 def client_for(tmp_path: Path, **kwargs: Any) -> Iterator[TestClient]:
     app = server.create_app(
-        TOKEN, models_root=tmp_path / "models", cache_root=tmp_path / "cache", **kwargs
+        TOKEN,
+        roots=server.Roots(models=tmp_path / "models", cache=tmp_path / "cache"),
+        **kwargs,
     )
     with TestClient(app) as client:
         yield client
@@ -54,7 +56,7 @@ def parse_sse(text: str) -> list[dict[str, Any]]:
 
 def test_auth_cors_and_short_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match="32"):
-        server.create_app("short", models_root=tmp_path, cache_root=tmp_path)
+        server.create_app("short", roots=server.Roots(models=tmp_path, cache=tmp_path))
     monkeypatch.setenv("THEBOOTH_TOKEN", "short")
     assert CliRunner().invoke(cli.app, ["serve"]).exit_code == 2
     with client_for(tmp_path, origins=["http://localhost:5173"]) as client:
@@ -405,18 +407,19 @@ from tests.test_pipeline import FakeSeparator
 from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
 from thebooth import server, tools, video
+from thebooth.server import runner
 original_create = server.create_app
 original_run = video._run_ffmpeg
 root = Path(sys.argv[4])
 def create(token, **kwargs):
-    return original_create(token, models_root=root / 'models', cache_root=root / 'cache',
-                           songs_root=root / 'songs', separator_factory=FakeSeparator().factory,
+    roots = server.Roots(models=root / 'models', cache=root / 'cache', songs=root / 'songs')
+    return original_create(token, roots=roots, separator_factory=FakeSeparator().factory,
                            pitch_factory=FakePitch().factory, aligner_factory=FakeAligner().factory,
                            **kwargs)
 def run(command, work, reporter, duration, live=None):
     original_run([sys.executable, '-u', sys.argv[1], command[-1], sys.argv[2], sys.argv[3]],
                  work, reporter, duration, live)
-server.create_app = create
+runner.create_app = create
 video._run_ffmpeg = run
 tools.ffmpeg_path = lambda _root: Path(sys.executable)
 tools.check_ass = lambda _path: None
@@ -509,9 +512,9 @@ def test_shutdown_closes_live_sse_before_waiting_for_worker(tmp_path: Path) -> N
     holder: list[uvicorn.Server] = []
     app = server.create_app(
         TOKEN,
-        models_root=tmp_path / "models",
-        cache_root=tmp_path / "cache",
-        songs_root=tmp_path / "songs",
+        roots=server.Roots(
+            models=tmp_path / "models", cache=tmp_path / "cache", songs=tmp_path / "songs"
+        ),
         shutdown=lambda: setattr(holder[0], "should_exit", True),
     )
 

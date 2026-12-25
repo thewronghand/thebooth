@@ -15,8 +15,8 @@ from pedalboard.io import AudioFile
 from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
-from tests.test_server import HEADERS, client_for, wait_for
-from tests.test_song_library import make_library, make_song
+from tests.test_server import HEADERS, wait_for
+from tests.test_song_library import make_library, make_song, song_client
 from thebooth import echo, library, playback, recording
 from thebooth.pitch import F0Track
 from thebooth.progress import JobCancelled, NullProgress
@@ -210,9 +210,7 @@ def test_requests(tmp_path: Path) -> None:
     out.mkdir()
     base = f"/songs/{song.id}/recordings"
     body = {"takes": [{"frame": 0, "frames": RATE, "position": 0.25, "semitones": 0}]}
-    with client_for(
-        tmp_path, songs_root=lib.root, pitch_factory=lambda: (Extractor(), "cpu")
-    ) as client:
+    with song_client(tmp_path, pitch_factory=lambda: (Extractor(), "cpu")) as client:
         client.headers.update(HEADERS)
         for name in ("..", "없음", str(uuid.uuid4())):
             assert client.post(f"{base}/{name}/analyze", json=body).status_code == 404

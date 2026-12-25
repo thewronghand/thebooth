@@ -1,0 +1,112 @@
+"""만들기와 내보내기 작업."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI
+
+from thebooth import library, models, write_access
+from thebooth.progress import Progress
+from thebooth.server.responses import error
+from thebooth.server.state import ServerState
+
+
+def add_make(app: FastAPI, state: ServerState) -> None:
+    song_library = state.song_library
+    queue = state.queue
+    song_jobs = state.song_jobs
+    proxy_jobs = state.proxy_jobs
+
+    @app.post("/songs/{song_id}/make", status_code=202)
+    def make_song(song_id: str) -> Any:
+        with song_library.lock:
+            song_library.read(song_id)
+            if state.editing_job(song_id) is not None:
+                return error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
+            try:
+                prepared = song_library.prepare_make(
+                    song_id,
+                    separator_factory=state.separator_factory,
+                    pitch_factory=state.pitch_factory,
+                    aligner_factory=state.aligner_factory,
+                )
+            except (models.ModelNotInstalledError, KeyError, ValueError, OSError) as exc:
+                return error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
+
+            def run(progress: Progress) -> dict[str, Any]:
+                return song_library.make(
+                    song_id,
+                    prepared,
+                    progress=progress,
+                    separator_factory=state.separator_factory,
+                    pitch_factory=state.pitch_factory,
+                    aligner_factory=state.aligner_factory,
+                )
+
+            proxy_id = proxy_jobs.get(song_id)
+            if proxy_id is not None:
+                queue.cancel(proxy_id)
+            job_id = queue.submit("make", run)
+            song_jobs[song_id] = job_id
+            return {"job_id": job_id}
+
+
+def add_export(app: FastAPI, state: ServerState) -> None:
+    video_renderer = state.video_renderer
+    song_library = state.song_library
+    queue = state.queue
+    frame_requests = state.frame_requests
+    song_jobs = state.song_jobs
+    proxy_jobs = state.proxy_jobs
+
+    @app.post("/songs/{song_id}/export", status_code=202)
+    def export_song(song_id: str, body: library.ExportRequest) -> Any:
+        options = body.settings()
+        with song_library.lock:
+            song_library.read(song_id)
+            if state.editing_job(song_id) is not None:
+                return error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
+        try:
+            prepared = song_library.prepare_export(song_id, options, video_renderer=video_renderer)
+        except (library.SongNotFound, library.UnreadableSong):
+            raise
+        except (models.ModelNotInstalledError, KeyError, ValueError, OSError) as exc:
+            return error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
+        with song_library.lock:
+            song_library.read(song_id)
+            if state.editing_job(song_id) is not None:
+                return error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
+            try:
+                song_library.recheck(prepared)
+            except (models.ModelNotInstalledError, ValueError, OSError) as exc:
+                return error(str(exc), 400)
+
+            def run(progress: Progress) -> library.ExportResult:
+                try:
+                    return song_library.export(
+                        song_id,
+                        options,
+                        prepared,
+                        progress=progress,
+                        video_renderer=video_renderer,
+                        guide_revision=guide_revision,
+                        live_frames=frame_requests,
+                        visualizer_style=body.visualizer_style,
+                    )
+                except (write_access.WriteBlocked, write_access.WriteFailed) as exc:
+                    # 내보내기 폴더 쓰기 지점(library의 guard)에서 난 실패만 기록한다.
+                    # 원문(임시 파일 이름 포함)은 기록 파일에만, 작업 오류에는 줄인 문구만.
+                    # 읽기·ffmpeg 실패는 쓰기 실패 기록에 섞지 않는다.
+                    write_access.log_failure(
+                        "export", options.output_dir, write_access.original(exc)
+                    )
+                    raise
+
+            guide_revision = song_library.guide_revision(song_id)
+            proxy_id = proxy_jobs.get(song_id)
+            if proxy_id is not None:
+                queue.cancel(proxy_id)
+            job_id = queue.submit("export", run)
+            song_jobs[song_id] = job_id
+            return {"job_id": job_id}

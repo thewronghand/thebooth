@@ -1,0 +1,128 @@
+"""편집기 화면 미리보기: 자막·배경·영상·비주얼라이저."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse, JSONResponse
+
+from thebooth import library, preview_video, video_options
+from thebooth.progress import Progress
+from thebooth.server.requests import PreviewSubtitlesRequest
+from thebooth.server.responses import error
+from thebooth.server.state import ServerState
+from thebooth.tone import ToneChoice
+from thebooth.visualizer.common import SquareView, WideView
+
+
+def add_screen_preview(app: FastAPI, state: ServerState) -> None:
+    song_library = state.song_library
+
+    @app.post("/songs/{song_id}/preview/subtitles")
+    def get_preview_subtitles(song_id: str, body: PreviewSubtitlesRequest) -> Any:
+        try:
+            ass, overflow, problems = song_library.preview_subtitles(
+                song_id,
+                body.resolution,
+                body.box,
+                body.box_opacity,
+                [item.model_dump() for item in body.draft],
+                ruby=body.ruby,
+                title_card=body.title_card,
+                countdown=body.countdown,
+                pitch_bars=body.pitch_bars,
+                square_view=body.square_view,
+                wide_view=body.wide_view,
+                box_tone=body.box_tone,
+                background=body.background,
+                visualizer_style=body.visualizer_style,
+            )
+            if any(item["level"] == "error" for item in problems):
+                return JSONResponse(
+                    {"error": "미리보기 타이밍을 배치할 수 없습니다.", "problems": problems},
+                    status_code=400,
+                )
+            return {"ass": ass, "overflow": overflow}
+        except (library.SongNotFound, library.UnreadableSong):
+            raise
+        except (ValueError, OSError) as exc:
+            return JSONResponse({"error": str(exc), "problems": []}, status_code=400)
+
+    @app.get("/songs/{song_id}/preview/background")
+    def preview_background(song_id: str) -> Any:
+        with song_library.lock:
+            song = song_library.read(song_id)
+            if song.background is None:
+                return error("배경 이미지가 없습니다.", 404)
+            image = song_library.folder(song_id) / song.background.filename
+            if not image.is_file():
+                return error("배경 이미지가 없습니다.", 404)
+            return FileResponse(image, headers={"Cache-Control": "private, no-store"})
+
+
+def add_preview_video(app: FastAPI, state: ServerState) -> None:
+    song_library = state.song_library
+    queue = state.queue
+    proxy_jobs = state.proxy_jobs
+
+    @app.get("/songs/{song_id}/preview/video")
+    def get_preview_video(song_id: str) -> Any:
+        with song_library.lock:
+            song = song_library.read(song_id)
+            folder = song_library.folder(song_id)
+            if preview_video.status(folder, song) != "ready":
+                return error("미리보기 영상이 없거나 오래됐습니다.", 404)
+            return FileResponse(
+                folder / "preview" / "video.mp4",
+                media_type="video/mp4",
+                headers={"Cache-Control": "private, no-store"},
+            )
+
+    @app.post("/songs/{song_id}/preview/video")
+    def start_preview_video(song_id: str) -> Any:
+        with song_library.lock:
+            song = song_library.read(song_id)
+            if not library.require_source(song).video:
+                return error("영상 원본 곡에서만 미리보기 영상을 만들 수 있습니다.", 400)
+            if preview_video.status(song_library.folder(song_id), song) == "ready":
+                return {"ready": True}
+            active = state.active_job(song_id)
+            if active is not None:
+                if active["kind"] == "proxy":
+                    return JSONResponse({"job_id": active["job_id"]}, status_code=202)
+                return error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
+
+            def run(progress: Progress) -> dict[str, Any]:
+                preview_video.create(song_library, song, progress)
+                return {"song_id": song_id, "ready": True}
+
+            job_id = queue.submit("proxy", run)
+            proxy_jobs[song_id] = job_id
+            return JSONResponse({"job_id": job_id}, status_code=202)
+
+
+def add_visualizer_scene(app: FastAPI, state: ServerState) -> None:
+    song_library = state.song_library
+
+    @app.get("/songs/{song_id}/visualizer")
+    def get_visualizer_scene(
+        song_id: str,
+        square_view: SquareView | None = None,
+        wide_view: WideView | None = None,
+        box_tone: ToneChoice | None = None,
+        background: video_options.Background | None = None,
+    ) -> Any:
+        """앱 화면이 비주얼라이저를 실시간으로 그리는 데 쓰는 음표·음량·바탕 전환·칸 자리."""
+        try:
+            return song_library.visualizer_scene(
+                song_id,
+                square_view=square_view,
+                wide_view=wide_view,
+                box_tone=box_tone,
+                background=background,
+            )
+        except (library.SongNotFound, library.UnreadableSong):
+            raise
+        except (ValueError, OSError) as exc:
+            return error(str(exc), 400)

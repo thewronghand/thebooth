@@ -405,9 +405,9 @@ def test_export_progress_cancel_partial_and_real_render_wrapper(
 def song_client(tmp_path: Path, **kwargs: Any) -> Iterator[TestClient]:
     app = server.create_app(
         TOKEN,
-        models_root=tmp_path / "models",
-        cache_root=tmp_path / "cache",
-        songs_root=tmp_path / "songs",
+        roots=server.Roots(
+            models=tmp_path / "models", cache=tmp_path / "cache", songs=tmp_path / "songs"
+        ),
         **kwargs,
     )
     with TestClient(app) as client:
