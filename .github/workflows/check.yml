@@ -115,4 +115,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: 테스트용 임시 서명 키 만들기 (APK는 내보내지 않는다)
+        run: |
+          mkdir -p ~/.android
+          keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -dname "CN=thebooth check" -keyalg RSA -validity 1
+
       - run: pnpm test:android
