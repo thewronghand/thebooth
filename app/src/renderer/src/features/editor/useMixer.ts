@@ -1,478 +1,67 @@
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
-import { totalSemitones } from '@/features/songs/songLogic'
-import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useCallback, useState } from 'react'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { errorMessage, type Api, type Gender, type Song, type Variant } from '@/lib/api'
-import { frameLoop, timeout } from '@/lib/scheduler'
-import { keyFailure } from './keyLogic'
-import { MixerEngine, type PlaybackClock, type TrackControls, type TrackName } from './mixerEngine'
+import type { Api, Song } from '@/lib/api'
+import type { TrackName } from './mixerEngine'
+import { useExportLevel } from './useExportLevel'
+import { useKeyPreview } from './useKeyPreview'
+import { useMixerEngine, type MixerSource, type Playhead } from './useMixerEngine'
+import { useMixerSettings, type MixerErrorKind } from './useMixerSettings'
+import { useGuideTrack, useOriginalTrack } from './useMixerTracks'
+import { usePlayKey } from './usePlayKey'
+import { useTransport } from './useTransport'
 
-type Controls = Record<TrackName, TrackControls>
+export type { MixerErrorKind }
 export type LaneName = Exclude<TrackName, 'guide'>
-export type MixerErrorKind = 'load' | 'peak' | 'preview' | 'guide' | 'original' | 'save' | 'mixerSave' | 'playback' | 'key'
-type Props = {
+interface Props extends Playhead {
   api: Api; song: Song; visible: boolean
-  position: number; duration: number; setPosition: Dispatch<SetStateAction<number>>
-  playing: boolean; setPlaying: Dispatch<SetStateAction<boolean>>
-  repeating: boolean; setRepeating: Dispatch<SetStateAction<boolean>>
+  duration: number
   block: { show: number; hide: number } | undefined
   onSaved: (song: Song) => void
 }
 
-function initialControls(db: number, guide: boolean): Controls {
-  return {
-    mr: { db: 0, enabled: true },
-    vocals: { db: 0, enabled: true },
-    guide: { db, enabled: guide },
-    original: { db: 0, enabled: false }
-  }
-}
-
-type FailureStore = { get: () => object | null; mark: (session: object) => void; subscribe: (listener: () => void) => () => void }
-
-function createFailureStore(): FailureStore {
-  let failed: object | null = null
-  const listeners = new Set<() => void>()
-  return {
-    get: () => failed,
-    mark: (session) => { failed = session; for (const listener of listeners) listener() },
-    subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }
-  }
-}
-
-type MixerPatch = { guide?: boolean; mixer_key?: Variant }
-type KeyJob = { total: number; keep: Variant | null }
-const ORIGINAL_KEY: Variant = { key: 0, gender: null }
-
-export function useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block, onSaved }: Props) {
-  const engine = useRef<MixerEngine | null>(null)
-  const playingRef = useRef(playing)
-  const callbacks = useRef({ setPosition, setPlaying, setRepeating })
-  const previewRequest = useRef<AbortController | null>(null)
-  const scrubbing = useRef<{ resume: boolean } | null>(null)
-  const resuming = useRef<object | null>(null)
-  const guideRequest = useRef<AbortController | null>(null)
-  const [originalSession, setOriginalSession] = useState<object | null>(null)
-  const [loadedGuideKey, setLoadedGuideKey] = useState<string | null>(null)
-  const [guideFailure, setGuideFailure] = useState<string | null>(null)
-  const guideSaved = useRef(song.export_defaults?.guide_level_db ?? -6)
-  const guideDraft = useRef(song.export_defaults?.guide_level_db ?? -6)
-  const guidePending = useRef(0)
-  const guideTimer = useRef<(() => void) | null>(null)
-  const guideQueue = useRef(Promise.resolve())
-  const [controls, setControls] = useState<Controls>(() => initialControls(song.export_defaults?.guide_level_db ?? -6, song.export_defaults?.guide ?? false))
-  const mixerPending = useRef(0)
-  const [mixerBusy, setMixerBusy] = useState(false)
-  const failedMixer = useRef<MixerPatch | null>(null)
-  const [loadState, setLoad] = useState<'idle' | '1/2' | '2/2' | 'ready' | 'error'>(() => visible && song.status.separation === 'ready' ? '1/2' : 'idle')
-  const [loadAttempt, setLoadAttempt] = useState(0)
-  const [peakAttempt, setPeakAttempt] = useState(0)
-  const [guideAttempt, setGuideAttempt] = useState(0)
-  const [guideRequesting, setGuideLoading] = useState(false)
-  const [guideSave, setGuideSave] = useState({ dirty: false, saving: false })
-  const guideSaving = guideSave.saving
-  const markGuide = (patch: Partial<typeof guideSave>) => setGuideSave((old) => (patch.dirty ?? old.dirty) === old.dirty && (patch.saving ?? old.saving) === old.saving ? old : { ...old, ...patch })
-  const [reduction, setReduction] = useState<number | null>(null)
+export function useMixer({ api, song, visible, duration, block, onSaved, ...playhead }: Props) {
   const [errorState, setErrors] = useState<Record<MixerErrorKind, string | null>>({ load: null, peak: null, preview: null, guide: null, original: null, save: null, mixerSave: null, playback: null, key: null })
   const setError = useCallback((kind: MixerErrorKind, message: string | null) => setErrors((old) => old[kind] === message ? old : { ...old, [kind]: message }), [])
-  const [key, setKeyState] = useState(() => song.export_defaults?.variants?.[0]?.key ?? 0)
-  const [gender, setGenderState] = useState<Gender>(() => song.export_defaults?.variants?.[0]?.gender ?? null)
-  const [preview, setPreview] = useState<'idle' | 'loading' | 'playing'>('idle')
-  const [playKey, setPlayKey] = useState(0)
-  const playKeyRef = useRef(0)
-  const [keyJob, setKeyJob] = useState<KeyJob | null>(null)
-  const keyLoading = keyJob?.total ?? null
-  const keyRequest = useRef<AbortController | null>(null)
-  const [lastKeyJob, setLastKeyJob] = useState<KeyJob | null>(null)
-  const [readyKeys, setReadyKeys] = useState<number[]>([])
-  const [keysAttempt, setKeysAttempt] = useState(0)
-  const [autoKeySession, setAutoKeySession] = useState<object | null>(null)
   const method = song.export_defaults?.mr_method ?? 'stems'
-  const revision = song.playback_revision ?? JSON.stringify(song.results?.separation ?? null)
-  const guideRevision = song.guide_playback_revision !== undefined ? song.guide_playback_revision : song.status.notes === 'ready' && song.note_count !== 0 ? JSON.stringify(song.results?.notes ?? null) : null
-  const [readyRevision, setReadyRevision] = useState<string | null>(() => song.status.separation === 'ready' ? revision : null)
-  const [readyGuideRevision, setReadyGuideRevision] = useState<string | null>(() => guideRevision)
-  const latest = useLatestRef({ position, onSaved, controls, readyGuideRevision, keepKey })
-  const clock = useRef<PlaybackClock>({ get currentTime() { return engine.current?.currentTime ?? latest.current.position } })
-  const liveRevision = song.status.separation === 'ready' ? revision : null
-  if (song.job?.kind !== 'make' && (readyRevision !== liveRevision || readyGuideRevision !== guideRevision)) {
-    setReadyRevision(liveRevision)
-    setReadyGuideRevision(guideRevision)
-  }
-  const [wasVisible, setWasVisible] = useState(visible)
-  if (visible !== wasVisible) {
-    setWasVisible(visible)
-    if (!visible) { setControls(initialControls(controls.guide.db, song.export_defaults?.guide ?? false)); setPreview('idle'); setError('mixerSave', null); setPlaying(false); setRepeating(false) }
-  }
-  const [loadSession, setLoadSession] = useState({ api, songId: song.id, visible, method, readyRevision, loadAttempt })
-  if (loadSession.api !== api || loadSession.songId !== song.id || loadSession.visible !== visible || loadSession.method !== method || loadSession.readyRevision !== readyRevision || loadSession.loadAttempt !== loadAttempt) {
-    setLoadSession({ api, songId: song.id, visible, method, readyRevision, loadAttempt })
-    setLoadedGuideKey(null); setError('original', null)
-    if (visible && readyRevision !== null) { setLoad('1/2'); setError('load', null); setPlayKey(0); setKeyJob(null); setError('key', null) }
-    else setLoad('idle')
-  }
-  const [engineFailure] = useState(createFailureStore)
-  const engineFailed = useSyncExternalStore(engineFailure.subscribe, engineFailure.get) === loadSession
-  const load = engineFailed ? 'error' : loadState
-  const errors = engineFailed ? { ...errorState, load: '믹서를 준비하지 못했습니다.' } : errorState
-  const loopEnd = block ? Math.min(block.hide, duration > 0 ? duration : Infinity) : undefined
-  useApplyEffect(() => {
-    if (visible) return
-    scrubbing.current = null
-    failedMixer.current = null
-    playingRef.current = false
-  }, [visible])
-  useAbortableEffect((signal) => {
-    if (!visible || readyRevision === null) return
-    const abort = new AbortController()
-    let current: MixerEngine
-    try { current = new MixerEngine() } catch { engineFailure.mark(loadSession); return }
-    engine.current = current
-    current.onEnd = (at, wasPreview) => {
-      playingRef.current = false
-      callbacks.current.setPosition(at); callbacks.current.setPlaying(false); callbacks.current.setRepeating(false)
-      if (wasPreview) setPreview('idle')
-    }
-    playKeyRef.current = 0
-    void (async () => {
-      try {
-        await current.loadTrack(api, song.id, 'mr', method, abort.signal)
-        if (abort.signal.aborted) return
-        setLoad('2/2')
-        await current.loadTrack(api, song.id, 'vocals', method, abort.signal)
-        if (!abort.signal.aborted) { current.seek(latest.current.position); setLoad('ready') }
-      } catch (reason) { if (!abort.signal.aborted) { setLoad('error'); setError('load', errorMessage(reason, '믹서를 준비하지 못했습니다.')) } }
-    })()
-    const stopPlayback = callbacks.current
-    signal.addEventListener('abort', () => {
-      abort.abort(); guideRequest.current?.abort(); previewRequest.current?.abort(); keyRequest.current?.abort()
-      if (engine.current === current) engine.current = null
-      playingRef.current = false; stopPlayback.setPlaying(false); stopPlayback.setRepeating(false); setPreview('idle')
-      void current.close()
-    })
-  }, [api, song.id, visible, method, readyRevision, loadAttempt, setError, latest, engineFailure, loadSession])
-  useApplyEffect(() => { engine.current?.setControls(controls) }, [controls, load])
-  const originalLoading = load === 'ready' && controls.original.enabled && originalSession !== loadSession
-  useAbortableEffect((signal) => {
-    if (!originalLoading) return
-    void engine.current?.loadTrack(api, song.id, 'original', method, signal)
-      .then(() => { if (!signal.aborted) setOriginalSession(loadSession) })
-      .catch((reason: unknown) => {
-        if (signal.aborted) return
-        setControls((old) => ({ ...old, original: { ...old.original, enabled: false } }))
-        setError('original', errorMessage(reason, '원곡을 불러오지 못했습니다.'))
-      })
-  }, [api, song.id, method, originalLoading, loadSession, setError])
-  if (load === 'ready' && readyGuideRevision === null && controls.guide.enabled) setControls((old) => ({ ...old, guide: { ...old.guide, enabled: false } }))
-  const guideTrackKey = readyGuideRevision === null ? null : `${readyGuideRevision}@${playKey}`
-  if (load === 'ready' && loadedGuideKey !== null && (guideTrackKey === null || (keyLoading === null && loadedGuideKey !== guideTrackKey))) setLoadedGuideKey(null)
-  const guideRun = useMemo(() => JSON.stringify([song.id, method, load, readyGuideRevision, guideTrackKey, keyLoading, controls.guide.enabled, guideAttempt]), [song.id, method, load, readyGuideRevision, guideTrackKey, keyLoading, controls.guide.enabled, guideAttempt])
-  if (guideFailure !== null && guideFailure !== guideRun) setGuideFailure(null)
-  const guideAutoLoading = load === 'ready' && guideTrackKey !== null && keyLoading === null && controls.guide.enabled && loadedGuideKey !== guideTrackKey && guideFailure !== guideRun
-  const guideLoading = guideRequesting || guideAutoLoading
-  useAbortableEffect((signal) => {
-    const current = engine.current
-    if (!current || load !== 'ready' || !current.hasTrack('mr') || !current.hasTrack('vocals')) return
-    if (readyGuideRevision === null) {
-      current.removeTrack('guide')
-      return
-    }
-    if (loadedGuideKey === guideTrackKey || keyLoading !== null) return
-    current.removeTrack('guide')
-    if (!controls.guide.enabled || guideFailure === guideRun) return
-    const abort = new AbortController()
-    guideRequest.current?.abort(); guideRequest.current = abort
-    void current.loadTrack(api, song.id, 'guide', method, abort.signal, playKeyRef.current)
-      .then(() => { if (!abort.signal.aborted && engine.current === current) { setLoadedGuideKey(guideTrackKey); setError('guide', null) } })
-      .catch((reason: unknown) => { if (!abort.signal.aborted) { setGuideFailure(guideRun); setError('guide', errorMessage(reason, '가이드를 불러오지 못했습니다.')) } })
-      .finally(() => { if (guideRequest.current === abort) { guideRequest.current = null; setGuideLoading(false) } })
-    signal.addEventListener('abort', () => abort.abort())
-  }, [api, song.id, method, load, readyGuideRevision, guideTrackKey, keyLoading, controls.guide.enabled, guideAttempt, setError, loadedGuideKey, guideFailure, guideRun])
-  useApplyEffect(() => { if (reduction !== null) engine.current?.setReduction(reduction) }, [reduction, load])
-  const peakDb = controls.guide.enabled ? controls.guide.db : -6
-  const peakGuideRevision = controls.guide.enabled ? readyGuideRevision : null
-  useAbortableEffect((signal) => {
-    if (!visible || readyRevision === null) return
-    const abort = new AbortController()
-    timeout(() => {
-      void api.previewPeak(song.id, method, controls.guide.enabled, peakDb, abort.signal, playKey)
-        .then((result) => { if (!abort.signal.aborted) { setReduction(result.reduction_db); setError('peak', null) } })
-        .catch((reason: unknown) => { if (!abort.signal.aborted) { setReduction(null); setError('peak', errorMessage(reason, '내보내기 음량을 계산하지 못했습니다.')) } })
-    }, 250, signal)
-    signal.addEventListener('abort', () => abort.abort())
-  }, [api, song.id, readyRevision, peakGuideRevision, visible, method, controls.guide.enabled, peakDb, peakAttempt, playKey, setError])
-  useAbortableEffect((signal) => {
-    if (!visible || load !== 'ready') return
-    void Promise.resolve().then(() => api.playbackKeys(song.id, method, signal))
-      .then((result) => { if (!signal.aborted) setReadyKeys(result.semitones.filter((value) => Number.isInteger(value))) })
-      .catch(() => { if (!signal.aborted) setReadyKeys([]) })
-  }, [api, song.id, method, visible, load, readyRevision, keysAttempt])
-  const savedTotal = totalSemitones(song.export_defaults?.variants?.[0] ?? ORIGINAL_KEY)
-  const canApplyKey = (total: number) => load === 'ready' && Number.isInteger(total) && Math.abs(total) <= 12 && preview === 'idle' && !guideLoading
-  if (autoKeySession !== loadSession && load === 'ready' && savedTotal !== 0 && readyKeys.includes(savedTotal) && canApplyKey(savedTotal)) {
-    const job: KeyJob = { total: savedTotal, keep: null }
-    setAutoKeySession(loadSession); setLastKeyJob(job)
-    if (savedTotal === playKey) setKeyJob(null)
-    else { setKeyJob(job); setError('key', null) }
-  }
-  useAbortableEffect((signal) => {
-    const current = engine.current
-    if (!keyJob || !current) return
-    const abort = new AbortController(); keyRequest.current = abort
-    signal.addEventListener('abort', () => abort.abort())
-    const total = keyJob.total
-    const guideRevisionNow = latest.current.readyGuideRevision
-    const withGuide = latest.current.controls.guide.enabled && current.hasTrack('guide') && guideRevisionNow !== null
-    const names: TrackName[] = withGuide ? ['mr', 'vocals', 'guide'] : ['mr', 'vocals']
-    void current.replaceTracks(api, song.id, names, method, total, abort.signal)
-      .then((replaced) => {
-        if (!replaced || engine.current !== current) return
-        if (!withGuide) current.removeTrack('guide')
-        setLoadedGuideKey(withGuide ? `${guideRevisionNow}@${total}` : null)
-        playKeyRef.current = total; setPlayKey(total)
-        if (keyJob.keep) latest.current.keepKey(keyJob.keep)
-        setReadyKeys((old) => old.includes(total) ? old : [...old, total].sort((a, b) => a - b))
-        setKeysAttempt((value) => value + 1)
-      })
-      .catch((reason: unknown) => { if (!abort.signal.aborted) setError('key', errorMessage(reason, keyFailure(total))) })
-      .finally(() => { if (keyRequest.current === abort) { keyRequest.current = null; setKeyJob((old) => old === keyJob ? null : old) } })
-  }, [api, song.id, method, keyJob, setError, latest])
-  useAbortableEffect((signal) => {
-    if (!playing || !visible) return
-    frameLoop(() => { callbacks.current.setPosition(clock.current.currentTime) }, signal)
-  }, [playing, visible])
-  const loopShow = block?.show; const loopHide = loopEnd
-  const [loopDropped, setLoopDropped] = useState(0)
-  if (repeating && preview === 'idle' && (loopShow === undefined || loopHide === undefined || loopHide <= loopShow)) {
-    setRepeating(false); setLoopDropped((value) => value + 1)
-  }
-  useApplyEffect(() => { if (loopDropped > 0) engine.current?.setLoop(null) }, [loopDropped])
-  useApplyEffect(() => {
-    if (!repeating || preview !== 'idle' || !playing || loopShow === undefined || loopHide === undefined || loopHide <= loopShow) return
-    const current = engine.current
-    if (current?.playing) current.setLoop([loopShow, loopHide])
-  }, [repeating, playing, preview, loopShow, loopHide])
-  const savedGuideDb = song.export_defaults?.guide_level_db ?? -6
-  const [seenGuideDb, setSeenGuideDb] = useState({ songId: song.id, db: savedGuideDb })
-  const [adoptedGuideDb, setAdoptedGuideDb] = useState<{ db: number } | null>(null)
-  if (seenGuideDb.songId !== song.id || seenGuideDb.db !== savedGuideDb) {
-    setSeenGuideDb({ songId: song.id, db: savedGuideDb })
-    if (!guideSave.dirty) {
-      setAdoptedGuideDb({ db: savedGuideDb })
-      setControls((old) => old.guide.db === savedGuideDb ? old : { ...old, guide: { ...old.guide, db: savedGuideDb } })
-    }
-  }
-  const appliedGuideDb = useRef<{ db: number } | null>(null)
-  function takeAdoptedGuideDb(): void {
-    if (!adoptedGuideDb || appliedGuideDb.current === adoptedGuideDb) return
-    appliedGuideDb.current = adoptedGuideDb
-    guideSaved.current = adoptedGuideDb.db
-    guideDraft.current = adoptedGuideDb.db
-  }
-  const savedGuide = song.export_defaults?.guide ?? false
-  const savedKey = song.export_defaults?.variants?.[0]?.key ?? 0
-  const savedGender = song.export_defaults?.variants?.[0]?.gender ?? null
-  const [seenMixer, setSeenMixer] = useState({ songId: song.id, savedGuide, savedKey, savedGender })
-  if (seenMixer.songId !== song.id || seenMixer.savedGuide !== savedGuide || seenMixer.savedKey !== savedKey || seenMixer.savedGender !== savedGender) {
-    setSeenMixer({ songId: song.id, savedGuide, savedKey, savedGender })
-    if (!mixerBusy) {
-      setControls((old) => old.guide.enabled === savedGuide ? old : { ...old, guide: { ...old.guide, enabled: savedGuide } })
-      setKeyState(savedKey); setGenderState(savedGender)
-    }
-  }
+  const source: MixerSource = { api, song, method, visible }
+  const latest = useLatestRef({ position: playhead.position, onSaved })
+  const settings = useMixerSettings({ api, song, visible, latest, setError })
+  const { controls, setTrack } = settings
+  const mix = useMixerEngine(source, playhead, latest, setError)
+  const { engine, load } = mix
+  useApplyEffect(() => { engine.current?.setControls(controls) }, [engine, controls, load])
+  const originalLoading = useOriginalTrack(source, mix, settings, setError)
+  const guide = useGuideTrack(source, mix, settings, setError)
+  const level = useExportLevel(source, mix, controls.guide, setError)
+  const playKey = usePlayKey(source, mix, settings, guide.loading, setError)
+  const transport = useTransport(source, mix, playhead, { block, duration }, level.reduction, setError)
+  const keyPreview = useKeyPreview(source, mix, playhead, { guide: controls.guide, reduction: level.reduction, pause: transport.pause }, setError)
 
-  function saveMixer(patch: MixerPatch): void {
-    mixerPending.current += 1; setMixerBusy(true)
-    markGuide({ saving: true })
-    guideQueue.current = guideQueue.current.then(async () => {
-      try {
-        const updated = await api.updateSong(song.id, { ...(patch.guide === undefined ? {} : { export_defaults: { guide: patch.guide } }), ...(patch.mixer_key ? { mixer_key: patch.mixer_key } : {}) })
-        const left = { ...failedMixer.current }
-        for (const name of Object.keys(patch) as (keyof MixerPatch)[]) delete left[name]
-        failedMixer.current = Object.keys(left).length ? left : null
-        if (!failedMixer.current) setError('mixerSave', null)
-        if (mixerPending.current === 1) latest.current.onSaved(updated)
-      } catch (reason) {
-        failedMixer.current = { ...failedMixer.current, ...patch }
-        setError('mixerSave', errorMessage(reason, '가이드 켜기·키를 저장하지 못했습니다.'))
-      } finally {
-        mixerPending.current -= 1
-        if (!mixerPending.current) setMixerBusy(false)
-        if (!mixerPending.current && !guidePending.current) setGuideSave((old) => !old.dirty && old.saving ? { ...old, saving: false } : old)
-      }
-    })
-  }
-  function keepKey(next: Variant): void {
-    if (next.key === key && next.gender === gender) return
-    setKeyState(next.key); setGenderState(next.gender)
-    saveMixer({ mixer_key: { key: next.key, gender: next.gender } })
-  }
-
-  function setTrack(name: TrackName, patch: Partial<TrackControls>): void {
-    if (name === 'guide' && patch.db !== undefined) {
-      takeAdoptedGuideDb()
-      guideDraft.current = patch.db; markGuide({ dirty: true, saving: true })
-      guideTimer.current?.()
-      const db = patch.db
-      guideTimer.current = timeout(() => { guideTimer.current = null; commitGuide(db) }, 600)
-    }
-    setControls((old) => ({ ...old, [name]: { ...old[name], ...patch } }))
-  }
-  function commitGuide(db: number): void {
-    guideTimer.current?.(); guideTimer.current = null
-    takeAdoptedGuideDb()
-    if (guideSaved.current === db) { markGuide(!guidePending.current && !mixerPending.current ? { dirty: false, saving: false } : { dirty: false }); return }
-    guideSaved.current = db
-    markGuide({ saving: true })
-    guidePending.current += 1
-    guideQueue.current = guideQueue.current.then(async () => {
-      try {
-        const updated = await api.updateSong(song.id, { export_defaults: { guide_level_db: db } })
-        if (guideSaved.current === db && guidePending.current === 1) {
-          if (guideDraft.current === db) markGuide(!mixerPending.current ? { dirty: false, saving: false } : { dirty: false })
-          latest.current.onSaved(updated)
-        }
-        setError('save', null)
-      }
-      catch (reason) { if (guideSaved.current === db && guidePending.current === 1) guideSaved.current = NaN; setError('save', errorMessage(reason, '가이드 음량을 저장하지 못했습니다.')) }
-      finally {
-        guidePending.current -= 1
-        if (Number.isNaN(guideSaved.current) && guideDraft.current === db && !mixerPending.current) markGuide({ saving: false })
-      }
-    })
-  }
-  async function toggleGuide(): Promise<void> {
-    if (controls.guide.enabled) { guideRequest.current?.abort(); setTrack('guide', { enabled: false }); saveMixer({ guide: false }); return }
-    if (song.status.notes !== 'ready' || song.note_count === 0 || readyGuideRevision === null || load !== 'ready') return
-    const current = engine.current
-    if (!current) return
-    if (keyLoading !== null) return
-    if (!current.hasTrack('guide') || loadedGuideKey !== guideTrackKey) {
-      const abort = new AbortController(); guideRequest.current = abort; setGuideLoading(true)
-      try {
-        await current.loadTrack(api, song.id, 'guide', method, abort.signal, playKeyRef.current)
-        if (abort.signal.aborted || engine.current !== current) return
-        setLoadedGuideKey(guideTrackKey)
-      } catch (reason) { if (!abort.signal.aborted) setError('guide', errorMessage(reason, '가이드를 불러오지 못했습니다.')); return }
-      finally { if (guideRequest.current === abort) { guideRequest.current = null; setGuideLoading(false) } }
-    }
-    setTrack('guide', { enabled: true }); setError('guide', null); saveMixer({ guide: true })
-  }
   function toggleMute(name: LaneName): void {
     if (name === 'original') setError('original', null)
     setTrack(name, { enabled: !controls[name].enabled })
   }
-  async function start(at: number, loop: [number, number] | null = null): Promise<void> {
-    if (previewRequest.current) {
-      previewRequest.current.abort(); previewRequest.current = null; engine.current?.pause(); setPreview('idle')
-    }
-    try {
-      const current = engine.current
-      if (!current || load !== 'ready' || reduction === null) return
-      await current.play(at, loop)
-      if (engine.current === current && current.playing) { playingRef.current = true; setPlaying(true) }
-      setError('playback', null)
-    } catch (reason) {
-      playingRef.current = false; setPlaying(false); setError('playback', errorMessage(reason, '오디오를 재생하지 못했습니다.'))
-    }
-  }
-  function pause(): number {
-    previewRequest.current?.abort()
-    const time = clock.current.currentTime
-    engine.current?.pause()
-    if (preview !== 'idle') setPreview('idle')
-    playingRef.current = false; setPosition(time); setPlaying(false)
-    return time
-  }
-  async function playAll(): Promise<void> {
-    if (playing && !repeating) { pause(); return }
-    setRepeating(false); await start(clock.current.currentTime)
-  }
-  async function repeat(): Promise<void> {
-    if (!block || loopEnd === undefined || loopEnd <= block.show) return
-    if (repeating) { setRepeating(false); pause(); return }
-    pause(); setPosition(block.show); setRepeating(true)
-    await start(block.show, [block.show, loopEnd ?? block.hide])
-  }
-  function seek(at: number): void {
-    const wasPlaying = playing
-    if (preview !== 'idle') { pause(); setPreview('idle'); setRepeating(false) }
-    if (wasPlaying && repeating && block && loopEnd !== undefined && (at < block.show || at >= loopEnd)) at = block.show
-    if (engine.current) {
-      engine.current.pause()
-      engine.current.seek(at)
-      if (wasPlaying && preview === 'idle') void start(at, repeating && block && loopEnd !== undefined ? [block.show, loopEnd] : null)
-    }
-    setPosition(at)
-  }
-  function beginScrub(): void {
-    if (scrubbing.current) return
-    const wasPlaying = playingRef.current || resuming.current !== null
-    const resume = wasPlaying && preview === 'idle'
-    if (preview !== 'idle') setRepeating(false)
-    if (wasPlaying || preview !== 'idle') pause()
-    scrubbing.current = { resume }
-  }
-  function moveClock(at: number): number {
-    const time = Math.max(0, Math.min(at, duration > 0 ? duration : at))
-    engine.current?.seek(time)
-    setPosition(time)
-    return time
-  }
-  function scrubTo(at: number): void { if (scrubbing.current) moveClock(at); else seek(at) }
-  async function endScrub(at: number): Promise<void> {
-    const state = scrubbing.current
-    if (!state) return
-    scrubbing.current = null
-    const loop = repeating && block && loopEnd !== undefined && loopEnd > block.show ? [block.show, loopEnd] as [number, number] : null
-    const time = moveClock(state.resume && loop && (at < loop[0] || at >= loop[1]) ? loop[0] : at)
-    if (!state.resume) return
-    const token = {}
-    resuming.current = token
-    try { await start(time, loop) } finally { if (resuming.current === token) resuming.current = null }
-  }
-  async function hearKey(variant: Variant): Promise<void> {
-    const current = engine.current; const total = totalSemitones(variant)
-    if (!current || load !== 'ready' || reduction === null || total === playKey || Math.abs(total) > 12 || preview !== 'idle' || keyLoading !== null) return
-    const time = pause()
-    if (time >= current.duration) { setError('preview', '곡 끝에서는 재생 위치를 옮긴 뒤 미리 들어 주세요.'); return }
-    const activation = current.activate()
-    current.seek(time); setRepeating(false); setPreview('loading'); setError('preview', null); setError('key', null)
-    const abort = new AbortController(); previewRequest.current = abort
-    try {
-      await activation
-      const data = await current.loadPreview(api, song.id, { semitones: variant.key, gender: variant.gender, start: time, duration: 20, mr_method: method, guide: controls.guide.enabled, guide_db: controls.guide.db }, abort.signal)
-      if (abort.signal.aborted || engine.current !== current) return
-      await current.playPreview(data, time)
-      if (!abort.signal.aborted && current.playing) { playingRef.current = true; setPosition(time); setPreview('playing'); setPlaying(true) }
-    } catch (reason) { if (!abort.signal.aborted) { setPreview('idle'); setError('preview', errorMessage(reason, '키 미리듣기를 만들지 못했습니다.')) } }
-    finally { if (previewRequest.current === abort) previewRequest.current = null }
-  }
-  function requestKey(job: KeyJob): void {
-    setLastKeyJob(job)
-    if (!engine.current || !canApplyKey(job.total)) return
-    setAutoKeySession(loadSession)
-    keyRequest.current?.abort(); keyRequest.current = null
-    setError('key', null)
-    if (job.total === playKeyRef.current) { setKeyJob(null); if (job.keep) keepKey(job.keep); return }
-    setKeyJob(job)
-  }
-  function makeKey(variant: Variant): void { requestKey({ total: totalSemitones(variant), keep: { key: variant.key, gender: variant.gender } }) }
-  function cancelKey(): void { keyRequest.current?.abort(); keyRequest.current = null; setKeyJob(null) }
-  function chooseReadyKey(total: number): void { if (total !== playKey || total !== totalSemitones({ key, gender })) makeKey({ key: total, gender: null }) }
-  function stopPreview(): void { const at = pause(); engine.current?.seek(at); setPreview('idle'); setRepeating(false) }
   function retry(kind: MixerErrorKind): void {
-    if (kind === 'load') setLoadAttempt((value) => value + 1)
-    else if (kind === 'key') { if (lastKeyJob) requestKey(lastKeyJob) }
-    else if (kind === 'peak') setPeakAttempt((value) => value + 1)
-    else if (kind === 'guide') { if (controls.guide.enabled) setGuideAttempt((value) => value + 1); else void toggleGuide() }
+    if (kind === 'load') mix.retry()
+    else if (kind === 'key') playKey.retry()
+    else if (kind === 'peak') level.retry()
+    else if (kind === 'guide') guide.retry()
     else if (kind === 'original') toggleMute('original')
-    else if (kind === 'save') commitGuide(controls.guide.db)
-    else if (kind === 'mixerSave') { if (failedMixer.current) saveMixer(failedMixer.current) }
+    else if (kind === 'save') settings.commitGuide(controls.guide.db)
+    else if (kind === 'mixerSave') settings.retrySave()
     else setError(kind, null)
   }
-  return { clock, mixer: { controls, load, guideLoading, originalLoading, guideSaving, reduction, errors, key, gender, preview, method, playKey, keyLoading, readyKeys,
-    setTrack, commitGuide, toggleGuide, playAll, repeat, seek, beginScrub, scrubTo, endScrub, toggleMute, hearKey, stopPreview, makeKey, cancelKey, chooseReadyKey,
-    retry, pause } }
+  return {
+    clock: mix.clock,
+    mixer: {
+      controls, load, guideLoading: guide.loading, originalLoading, guideSaving: settings.saving, reduction: level.reduction,
+      errors: mix.failed ? { ...errorState, load: '믹서를 준비하지 못했습니다.' } : errorState,
+      key: settings.key, gender: settings.gender, preview: mix.preview, method, playKey: mix.playKey, keyLoading: playKey.loading, readyKeys: playKey.readyKeys,
+      setTrack, commitGuide: settings.commitGuide, toggleGuide: guide.toggle, toggleMute,
+      ...transport,
+      hearKey: keyPreview.hear, stopPreview: keyPreview.stop, makeKey: playKey.make, cancelKey: playKey.cancel, chooseReadyKey: playKey.chooseReady,
+      retry
+    }
+  }
 }
