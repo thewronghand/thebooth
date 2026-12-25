@@ -13,6 +13,7 @@ import pytest
 from pedalboard.io import AudioFile
 from typer.testing import CliRunner
 
+from tests.conftest import REAL_FFMPEG_OVERRIDE, REAL_MODELS_ROOT
 from tests.fake_ffmpeg import FakeProcess
 from tests.test_jobs import wait_for
 from tests.test_lyrics_pipeline import FakeAligner
@@ -91,9 +92,13 @@ def test_exact_or_unspecified_duration_uses_metadata(
 
 
 @pytest.mark.slow
-def test_headerless_mp3_duration_matches_decoded_frames(tmp_path: Path) -> None:
+def test_headerless_mp3_duration_matches_decoded_frames(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    if REAL_FFMPEG_OVERRIDE is not None:
+        monkeypatch.setenv("THEBOOTH_FFMPEG", REAL_FFMPEG_OVERRIDE)
     try:
-        ffmpeg = tools.ffmpeg_path(paths.models_dir())
+        ffmpeg = tools.ffmpeg_path(REAL_MODELS_ROOT)
     except models.ModelNotInstalledError:
         pytest.skip("ffmpeg 미설치 — manifest 도구 또는 THEBOOTH_FFMPEG 필요")
     wav, mp3 = tmp_path / "tone.wav", tmp_path / "headerless.mp3"
