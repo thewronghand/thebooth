@@ -13,7 +13,6 @@
   "function renderer/src/features/editor/useMixer.ts:useMixer": 431,
   "function renderer/src/features/practice/useScoring.ts:useScoring": 153,
   "function renderer/src/features/start/LegacySongs.tsx:LegacySongs": 160,
-  "function renderer/src/lib/api.ts:createApi": 160,
   "function renderer/src/phone/Singing.tsx:Singing": 155,
   "params renderer/src/features/editor/live/look.ts:text": 9,
   "params renderer/src/features/editor/live/rhythm.ts:piece": 7,
