@@ -8,6 +8,7 @@ describe('크기 검사', () => {
     expect(measure('a.ts', `function f() ${body(150)}\n`)).toEqual({})
     expect(measure('a.ts', `const f = () => ${body(151)}\n`)).toEqual({ 'function a.ts:f': 151 })
     expect(measure('a.tsx', `class A { run(a, b, c, d, e, f, g) {} }\n`)).toEqual({ 'params a.tsx:A.run': 7 })
+    expect(measure('a.ts', `class A { constructor(a, b, c, d, e, f, g) {} }\n`)).toEqual({ 'params a.ts:A.constructor': 7 })
   })
 
   it('상한보다 커지면 막고 작아지면 낮추라고 한다', () => {

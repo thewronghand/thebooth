@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
@@ -16,9 +16,9 @@ const WHY = {
 const kindOf = (key) => key.split(' ')[0]
 
 function nameOf(node) {
+  if (ts.isConstructorDeclaration(node)) return 'constructor'
   const own = node.name ?? (ts.isCallExpression(node.parent) ? undefined : node.parent.name)
   if (own) return own.getText()
-  if (ts.isConstructorDeclaration(node)) return 'constructor'
   return ts.isCallExpression(node.parent) ? `${node.parent.expression.getText().split('\n')[0]}()` : '(익명)'
 }
 
@@ -72,4 +72,4 @@ function main() {
   process.exit(1)
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main()
+if (realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main()

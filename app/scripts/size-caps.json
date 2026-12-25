@@ -22,6 +22,6 @@
   "params renderer/src/features/editor/live/trail.ts:Trail.now": 7,
   "params renderer/src/features/editor/live/trail.ts:Trail.ripple": 7,
   "params renderer/src/features/editor/subtitleRenderer.ts:createSubtitleRenderer": 7,
-  "params renderer/src/features/practice/mic/micInput.ts:MicInput.MicInput": 7,
+  "params renderer/src/features/practice/mic/micInput.ts:MicInput.constructor": 7,
   "params renderer/src/phone/recording/songExport.ts:exportSong": 7
 }
