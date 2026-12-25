@@ -7,23 +7,30 @@ import hashlib
 import json
 import math
 import os
-import re
-import tempfile
 import threading
-import time
 import wave
 from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
 
-from thebooth import atomic_file, audio, cache, keys, library, melody, pipeline
+from thebooth import audio, cache, keys, library, melody, pipeline
+from thebooth.playback_files import (
+    TrackKind,
+    cached_wav,
+    prune_tracks,
+    publish_wav,
+    remove_wav,
+    track_key,
+    track_name,
+    write_wav,
+)
 from thebooth.stems import MrMethod, Stems, make_mr
 
 KEY_CACHE_COUNT = 6
 KEY_MARGIN_SECONDS = 1.0
-TrackKind = Literal["mr", "vocals", "guide", "original"]
 
 
 class PeakCache:
@@ -89,79 +96,6 @@ def _data(
     return stems, notes
 
 
-def _wav(root: Path, samples: audio.Audio) -> tuple[Path, float]:
-    """곡 밖 임시 WAV에 피크를 보존한다. 게시와 메타데이터 저장은 잠금 안에서 한다."""
-    gain = max(1.0, float(np.abs(samples).max(initial=0.0)))
-    if not math.isfinite(gain):
-        raise ValueError("재생할 음원의 값이 올바르지 않습니다.")
-    fd, name = tempfile.mkstemp(dir=root, prefix=".playback-", suffix=".wav")
-    os.close(fd)
-    temp = Path(name)
-    try:
-        with wave.open(str(temp), "wb") as stream:
-            stream.setnchannels(samples.shape[0])
-            stream.setsampwidth(2)
-            stream.setframerate(audio.SAMPLE_RATE)
-            for start in range(0, samples.shape[1], audio.SAMPLE_RATE * 10):
-                part = samples[:, start : start + audio.SAMPLE_RATE * 10].T
-                stream.writeframes((np.clip(part / gain, -1, 1) * 32767).astype("<i2").tobytes())
-    except BaseException:
-        temp.unlink(missing_ok=True)
-        raise
-    return temp, gain
-
-
-TEMP_SWEEP_AGE_SECONDS = 600.0
-
-
-def sweep_temp(root: Path, now: float | None = None) -> int:
-    """강제 종료로 남은 임시 재생 WAV를 사이드카 시작 때 지운다.
-
-    같은 보관함을 쓰는 다른 사이드카(개발 실행과 설치본 동시 실행)가 쓰는 중일 수 있어
-    오래된 것만 지운다. 지운 개수를 돌려준다.
-    """
-    limit = (time.time() if now is None else now) - TEMP_SWEEP_AGE_SECONDS
-    removed = 0
-    try:
-        candidates = list(root.glob(".playback-*.wav"))
-    except OSError:
-        return 0
-    for path in candidates:
-        try:
-            if path.is_file() and path.stat().st_mtime < limit:
-                path.unlink()
-                removed += 1
-        except OSError:
-            continue
-    return removed
-
-
-def _publish_wav(temp: Path, path: Path, gain: float) -> None:
-    # 호출자가 곡 존재·지문을 확인한 상태에서 라이브러리 잠금을 잡고 있다.
-    path.parent.mkdir(exist_ok=True)
-    os.replace(temp, path)
-    atomic_file.write_text(path.with_suffix(".json"), json.dumps({"gain": gain}))
-
-
-def _cached(path: Path) -> tuple[Path, float] | None:
-    try:
-        gain = float(json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))["gain"])
-        if path.is_file() and math.isfinite(gain) and gain >= 1:
-            return path, gain
-    except (OSError, ValueError, TypeError, KeyError):
-        pass
-    return None
-
-
-def _remove_old(path: Path) -> None:
-    # Windows에서 다른 응답이 열어 둔 파일은 다음 정리 때 다시 시도한다.
-    try:
-        path.unlink(missing_ok=True)
-    except PermissionError:
-        return
-    path.with_suffix(".json").unlink(missing_ok=True)
-
-
 def _check_recovered_source(lib: library.Library, song: library.Song) -> None:
     """캐시 적중 시에는 추출 파일의 stat만 확인한다. 복구와 해시는 잠금 밖에서 한다."""
     if not library.require_source(song).video:
@@ -223,63 +157,12 @@ def _verify(
     raise ValueError("결과가 변경되었습니다. 다시 시도해 주세요.")
 
 
-# 편집기에서 곡 전체를 바꾼 키(0 제외)를 종류별로 몇 개까지 남길지. 내보내기도 이 결과를 다시 쓴다.
-KEY_TRACK_COUNT = 4
 MAX_SEMITONES = 12
-# 키 부호(+/-)가 이름 구분자 "-"와 겹치므로 부호를 붙여 읽는다
-_SHIFTED_STEM = re.compile(r"k([+-]\d+)-(.+)")
-
-
-def _track_name(kind: TrackKind, semitones: int, fingerprint: str) -> str:
-    # 키 0은 이전 이름을 그대로 써서 기존 캐시를 살린다
-    if semitones == 0:
-        return f"mixer-{kind}-{fingerprint}.wav"
-    return f"mixer-{kind}-k{semitones:+d}-{fingerprint}.wav"
-
-
-def _track_key(path: Path, kind: TrackKind) -> tuple[int, str] | None:
-    """캐시 파일 이름에서 (키, 지문)을 읽는다. 형식이 다르면 None."""
-    stem = path.stem.removeprefix(f"mixer-{kind}-")
-    if stem == path.stem:
-        return None
-    semitones = 0
-    shifted = _SHIFTED_STEM.fullmatch(stem)
-    if shifted:
-        semitones, stem = int(shifted[1]), shifted[2]
-    elif stem.startswith("k"):
-        return None
-    return (semitones, stem) if len(stem) == 64 else None
 
 
 def check_semitones(semitones: int) -> None:
     if not -MAX_SEMITONES <= semitones <= MAX_SEMITONES:
         raise ValueError("최종 키는 -12~+12반음이어야 합니다.")
-
-
-def _prune_tracks(folder: Path, kind: TrackKind, fingerprint: str, keep: Path) -> None:
-    """지문이 바뀐 결과는 모두, 키를 바꾼 결과는 최근 KEY_TRACK_COUNT개만 남긴다."""
-    shifted: list[Path] = []
-    for old in folder.glob(f"mixer-{kind}-*.wav"):
-        parsed = _track_key(old, kind)
-        if old == keep:
-            continue
-        if parsed is None or parsed[1] != fingerprint:
-            _remove_old(old)
-        elif parsed[0] != 0:
-            shifted.append(old)
-    if keep.name != _track_name(kind, 0, fingerprint):
-        shifted.append(keep)
-
-    def recent(path: Path) -> int:
-        try:
-            return path.stat().st_mtime_ns
-        except OSError:
-            return 0
-
-    shifted.sort(key=recent, reverse=True)
-    for old in shifted[KEY_TRACK_COUNT:]:
-        if old != keep:
-            _remove_old(old)
 
 
 def track(
@@ -301,8 +184,8 @@ def track(
         song = _checked(lib, song, need_guide)
         folder = lib.folder(song.id)
         fingerprint = _fingerprint(lib, song, folder, key_method, need_guide)
-        path = folder / ".playback" / _track_name(kind, semitones, fingerprint)
-        found = _cached(path)
+        path = folder / ".playback" / track_name(kind, semitones, fingerprint)
+        found = cached_wav(path)
         if found:
             if semitones:
                 # 최근에 쓴 키를 오래 남긴다
@@ -325,12 +208,12 @@ def track(
         samples = make_mr(_source_mix(lib, song, stems), stems, method)
         if semitones:
             samples = audio.shift_key(samples, semitones)
-    temp, gain = _wav(lib.root, samples)
+    temp, gain = write_wav(lib.root, samples)
     try:
         with lib.lock:
             _verify(lib, song, key_method, need_guide, fingerprint)
-            _publish_wav(temp, path, gain)
-            _prune_tracks(path.parent, kind, fingerprint, path)
+            publish_wav(temp, path, gain)
+            prune_tracks(path.parent, kind, fingerprint, path)
     finally:
         temp.unlink(missing_ok=True)
     return path, gain
@@ -350,8 +233,8 @@ def cached_keys(lib: library.Library, song: library.Song, method: MrMethod) -> l
         kinds: tuple[tuple[TrackKind, str], ...] = (("mr", mr_print), ("vocals", vocal_print))
         for kind, fingerprint in kinds:
             for path in (folder / ".playback").glob(f"mixer-{kind}-*.wav"):
-                parsed = _track_key(path, kind)
-                if parsed and parsed[1] == fingerprint and _cached(path):
+                parsed = track_key(path, kind)
+                if parsed and parsed[1] == fingerprint and cached_wav(path):
                     found[kind].add(parsed[0])
     return sorted(found["mr"] & found["vocals"])
 
@@ -376,7 +259,7 @@ def load_cached(
         fingerprint = _fingerprint(
             lib, current, folder, None if kind == "vocals" else method, False
         )
-        found = _cached(folder / ".playback" / _track_name(kind, semitones, fingerprint))
+        found = cached_wav(folder / ".playback" / track_name(kind, semitones, fingerprint))
         if found is None:
             return None
         path, gain = found
@@ -437,19 +320,28 @@ def reduction(
     return value
 
 
+@dataclass(frozen=True)
+class KeyClip:
+    """키 미리듣기로 들을 구간과 소리 설정."""
+
+    steps: int
+    gender: keys.GenderSwitch | None
+    start: float
+    duration: float
+    method: MrMethod
+    guide: bool
+    guide_db: float
+
+
 def key_preview(
     lib: library.Library,
     song: library.Song,
-    steps: int,
-    gender: keys.GenderSwitch | None,
-    start: float,
-    duration: float,
-    method: MrMethod,
-    guide: bool,
-    db: float,
+    clip: KeyClip,
     memo: PeakCache | None = None,
 ) -> tuple[Path, float, float]:
-    semitones = keys.total_semitones(gender, steps)
+    semitones = keys.total_semitones(clip.gender, clip.steps)
+    start, duration = clip.start, clip.duration
+    method, guide, db = clip.method, clip.guide, clip.guide_db
     if method == "subtract":
         _check_recovered_source(lib, song)
     with lib.lock:
@@ -471,7 +363,7 @@ def key_preview(
         signature = [fingerprint, semitones, first, last, method, guide, db if guide else None]
         key = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
         path = folder / ".playback" / f"key-{key}.wav"
-        found = _cached(path)
+        found = cached_wav(path)
     value = reduction(lib, song, method, guide, db, memo, semitones)
     if found is None:
         # 곡 전체 피크의 사본을 놓은 뒤 구간용 스템을 읽는다.
@@ -490,7 +382,7 @@ def key_preview(
             result = result + full_guide[:, first:last]
             del full_guide
         del mix, stems, notes, excerpt, shifted
-        temp, gain = _wav(lib.root, result)
+        temp, gain = write_wav(lib.root, result)
     else:
         temp = None
         gain = found[1]
@@ -498,13 +390,13 @@ def key_preview(
         with lib.lock:
             _verify(lib, song, method, guide, fingerprint)
             if temp is not None:
-                _publish_wav(temp, path, gain)
+                publish_wav(temp, path, gain)
             os.utime(path, None)
             paths = sorted(
                 path.parent.glob("key-*.wav"), key=lambda p: p.stat().st_mtime_ns, reverse=True
             )
             for old in paths[KEY_CACHE_COUNT:]:
-                _remove_old(old)
+                remove_wav(old)
     finally:
         if temp is not None:
             temp.unlink(missing_ok=True)

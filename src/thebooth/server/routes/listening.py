@@ -205,13 +205,15 @@ def add_key_preview(app: FastAPI, state: ServerState) -> None:
                 path, gain, reduction = playback.key_preview(
                     song_library,
                     song,
-                    body.semitones,
-                    body.gender,
-                    body.start,
-                    body.duration,
-                    body.mr_method,
-                    body.guide,
-                    body.guide_db,
+                    playback.KeyClip(
+                        steps=body.semitones,
+                        gender=body.gender,
+                        start=body.start,
+                        duration=body.duration,
+                        method=body.mr_method,
+                        guide=body.guide,
+                        guide_db=body.guide_db,
+                    ),
                     peak_cache,
                 )
                 with song_library.lock:

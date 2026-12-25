@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from thebooth import library, paths, playback, project, taste, waveform
+from thebooth import library, paths, playback, playback_files, project, taste, waveform
 from thebooth.jobs import JobQueue
 from thebooth.make_options import AlignerFactory, PitchFactory, SeparatorFactory, VideoRenderer
 from thebooth.visualizer.live import FrameRequests
@@ -117,8 +117,8 @@ def open_library(roots: Roots) -> library.Library:
         roots.cache if roots.cache is not None else paths.cache_dir(),
         roots.models if roots.models is not None else paths.models_dir(),
     )
-    playback.sweep_temp(song_library.root)
+    playback_files.sweep_temp(song_library.root)
     taste.sweep_temp(song_library.root)
-    library.sweep_source_temp(song_library.root, playback.TEMP_SWEEP_AGE_SECONDS)
+    library.sweep_source_temp(song_library.root, playback_files.TEMP_SWEEP_AGE_SECONDS)
     library.sweep_visualizer_previews(song_library.root)
     return song_library
