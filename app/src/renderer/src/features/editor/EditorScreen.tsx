@@ -16,6 +16,7 @@ import { CLEAN_LYRICS_DRAFT, LyricsEditor, lyricsUnsaved, sameLyricsDraft, type 
 import { IconAction } from '@/features/songs/IconAction'
 import { exportDisabledReason, hasNotes, lyricsStatus } from '@/features/songs/songLogic'
 import { ApiError, errorMessage, type AlignmentIssues, type Api, type ScreenSettingsPatch, type Song, type TimingBlock, type TimingProblem, type VocalNote, type Waveform } from '@/lib/api'
+import { viewHeight, watchViewHeight } from '@/lib/viewHeight'
 import { formatTime, parseTime } from './timeFormat'
 import { characterRange, draftUpdates, resizeBlockExactly, sameSlotIssues } from './timelineLogic'
 import { notesDraft, shownNotes } from './pitchLogic'
@@ -111,15 +112,14 @@ function narrowNow(): boolean {
 }
 const shortHeights = new WeakMap<object, boolean>()
 function measureShortHeight(): boolean {
-  const value = window.innerHeight < 640
+  const value = viewHeight() < 640
   shortHeights.set(window, value)
   return value
 }
 function subscribeShortHeight(update: () => void): () => void {
   const resize = () => { measureShortHeight(); update() }
   measureShortHeight()
-  window.addEventListener('resize', resize)
-  return () => window.removeEventListener('resize', resize)
+  return watchViewHeight(resize)
 }
 function shortHeightNow(): boolean {
   if (typeof window === 'undefined') return false
@@ -275,7 +275,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const [sourceDuration, setSourceDuration] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [repeating, setRepeating] = useState(false)
-  const [monitorFits, setMonitorFits] = useState(() => typeof window === 'undefined' || window.innerHeight >= 640)
+  const [monitorFits, setMonitorFits] = useState(() => typeof window === 'undefined' || viewHeight() >= 640)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [timingLoad, setTimingLoad] = useState<{ key: string; api: Api; status: 'ready' | 'error' } | null>(null)
@@ -354,7 +354,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
   const playable = mixerLock === null
   const playLock = mixerLock && sourceless ? '먼저 음원을 넣어 주세요.' : mixerLock
   const windowWidth = typeof window !== 'undefined' && typeof window.innerWidth === 'number' ? window.innerWidth : 1280
-  const windowHeight = typeof window !== 'undefined' && typeof window.innerHeight === 'number' ? window.innerHeight : 800
+  const windowHeight = typeof window !== 'undefined' && typeof window.innerHeight === 'number' ? viewHeight() : 800
   const inspectorLimit = inspectorMax(windowWidth)
   const inspectorWidth = clamp(inspectorDrag ?? layout.inspectorWidth ?? INSPECTOR_DEFAULT, INSPECTOR_MIN, inspectorLimit)
   const detailMin = timelineMin(shortHeight)
@@ -400,16 +400,16 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       const detail = timeline.querySelector<HTMLElement>('[data-detail-size]')
       const overhead = timeline.getBoundingClientRect().height - (detail?.getBoundingClientRect().height ?? 0)
       const other = header.getBoundingClientRect().height + controls.getBoundingClientRect().height + mixerHeight + overhead
-      setMonitorFits(window.innerHeight >= other + timelineMin(shortHeight) + MONITOR_RESERVE)
-      setTimelineRoom(timelineMax(window.innerHeight, other, shortHeight))
+      setMonitorFits(viewHeight() >= other + timelineMin(shortHeight) + MONITOR_RESERVE)
+      setTimelineRoom(timelineMax(viewHeight(), other, shortHeight))
     }
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     observer?.observe(header); observer?.observe(controls); observer?.observe(timeline); observer?.observe(mixerElement)
     const contents = typeof MutationObserver === 'undefined' ? null : new MutationObserver(measure)
     contents?.observe(mixerElement, { childList: true, characterData: true, subtree: true })
-    window.addEventListener('resize', measure)
-    signal.addEventListener('abort', () => { observer?.disconnect(); contents?.disconnect(); window.removeEventListener('resize', measure) })
+    const stopWatching = watchViewHeight(measure)
+    signal.addEventListener('abort', () => { observer?.disconnect(); contents?.disconnect(); stopWatching() })
   }, [waveform, shortHeight, narrow, inspectorWidth])
 
   function saveLayout(patch: PanelLayout): void {
@@ -779,13 +779,13 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       <LockTip reason={screenEditBlocked}><Button size="small" disabled={screenEditBlocked !== null} onClick={applyScreen}>적용</Button></LockTip>
     </div>
   </fieldset>
-  const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 right-0 z-30 flex w-[min(360px,90vw)] flex-col overflow-hidden border-l border-slate-200 bg-surface px-4 pt-4 shadow-xl' : 'flex shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-surface px-4 pt-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>
+  const inspector = <aside ref={drawerRef} tabIndex={-1} role={drawerMode ? 'dialog' : undefined} aria-modal={drawerMode ? true : undefined} aria-label="편집기 설정" className={drawerMode ? 'fixed inset-y-0 top-(--titlebar-height) right-0 z-30 flex w-[min(360px,90vw)] flex-col overflow-hidden border-l border-slate-200 bg-surface px-4 pt-4 shadow-xl' : 'flex shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-surface px-4 pt-4'} style={drawerMode ? undefined : { width: inspectorWidth }}>
     {drawerMode && <Button size="small" variant="secondary" appearance="outlined" onClick={() => { setDrawer(false); settingsButton.current?.focus() }}>설정 닫기</Button>}
     <Tabs aria-label="인스펙터" className={INSPECTOR_TABS_CLASS_NAME} value={tab} onValueChange={setTab} keepMounted items={[{ value: 'block', label: '블록', content: <PanelBoundary message="블록 설정을 표시하지 못했습니다.">{blockPanel}</PanelBoundary> }, { value: 'lyrics', label: '가사', content: <PanelBoundary message="가사 설정을 표시하지 못했습니다.">{lyricsPanel}</PanelBoundary> }, { value: 'screen', label: '화면', content: <PanelBoundary message="화면 설정을 표시하지 못했습니다.">{() => <div className="relative min-h-full">{screenPanel()}{applying && <ScreenApplying />}</div>}</PanelBoundary> }]} />
   </aside>
   const monitor = (shown: PracticePlayback, fill = false) => <PanelBoundary message="미리보기를 표시하지 못했습니다."><Monitor api={api} song={song} settings={screen} draft={draftUpdates(drafts)} {...shown} reloadKey={JSON.stringify([reloadKey, song.guide_playback_revision ?? null])} backgroundRevision={backgroundRevision} fontCache={fontCache} fill={fill} proxyFailed={song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled')))} onRetryProxy={() => { if (onStartProxy) { proxyAttempted.current = true; retryAfterWork.current = false; void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) }) } }} /></PanelBoundary>
   const modeSwitch = <ModeSwitch mode={practicing ? 'practice' : 'edit'} lock={practiceLocked} onChange={(next) => void changeMode(next)} />
-  return <>{dialog}{visible && practicing && <PanelBoundary message="연습 화면을 표시하지 못했습니다." className="stage fixed inset-0 z-40 bg-brand-950 text-white" action={<Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void changeMode('edit')}>편집으로 돌아가기</Button>}><PracticeScreen api={api} song={song} lines={lines} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRoot} pauseRef={practicePause} onBack={() => void back()} renderMonitor={(shown) => monitor(shown, true)} /></PanelBoundary>}<div ref={editorRoot} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
+  return <>{dialog}{visible && practicing && <PanelBoundary message="연습 화면을 표시하지 못했습니다." className="stage fixed inset-0 top-(--titlebar-height) z-40 bg-brand-950 text-white" action={<Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void changeMode('edit')}>편집으로 돌아가기</Button>}><PracticeScreen api={api} song={song} lines={lines} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRoot} pauseRef={practicePause} onBack={() => void back()} renderMonitor={(shown) => monitor(shown, true)} /></PanelBoundary>}<div ref={editorRoot} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 top-(--titlebar-height) z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
     <header ref={headerRef} className="shrink-0 border-b border-slate-200 bg-surface px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
       <IconAction label="시작 화면" icon="back" disabled={pending || Boolean(sourceEntry?.pending)} onClick={() => void back()} /><HeaderText aria-label="곡 제목" value={song.title} className="max-w-48 font-bold" containerProps={{ className: 'w-48' }} editing={titleEditing} onEditingChange={editTitle} onDraftChange={(draft) => { setTitle(draft); setTitleError(null) }} onCommit={(value) => trackWrite(saveTitle(value))} />

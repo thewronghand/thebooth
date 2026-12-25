@@ -20,7 +20,7 @@ import { useSyllableView } from './useSyllableView'
 function detailTrackSize(fill: boolean, detailHeight: number | undefined, compact: 'normal' | 'short'): { className: string; style?: CSSProperties } {
   if (fill) return { className: 'min-h-20 flex-1' }
   if (detailHeight !== undefined) return { className: 'shrink-0', style: { height: detailHeight } }
-  return { className: compact === 'short' ? 'h-20 shrink-0' : 'h-[clamp(112px,20vh,220px)] shrink-0' }
+  return { className: compact === 'short' ? 'h-20 shrink-0' : 'h-[clamp(112px,calc(var(--view-height)*0.2),220px)] shrink-0' }
 }
 
 const SYLLABLE_ROW = {

@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron'
 import { isFittedLayout, NOT_BOOTH_FILE_MESSAGE, runtimeVariantChoices, type CloseReason, type FolderCheck, type FolderSettingsState, type ProjectCommand, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState, type UpdateState } from '@shared/ipc'
 import { isAppIconTheme } from '@shared/dotIcon'
+import { isWindowColors } from '@shared/titleBar'
 import { cleanReport, errorReport, type ErrorSharing } from '@shared/errorReport'
 import { reportFailure, sendFailuresTo } from '@shared/reportFailure'
 import { isRecordingId } from '@shared/recording'
@@ -36,6 +37,7 @@ import { allowsPermission, sameOrigin } from './permissions'
 import { createSplash } from './splash'
 import { systemName, systemVersion } from './systemInfo'
 import { MacInstaller, WindowsInstaller } from './updateInstaller'
+import { openAppMenu, paintWindow, reportWindow, showTitle, TITLE_BAR_OPTIONS } from './titleBar'
 import { Updater } from './updater'
 import { updateAssetName } from './updateRelease'
 import { isWindowLayout, LAYOUT_SPECS, WindowLayoutController } from './windowLayout'
@@ -540,7 +542,7 @@ function registerIpc(): void {
     if (state !== null && !isProjectWindowState(state)) throw new Error('프로젝트 창 상태가 올바르지 않습니다.')
     closeGuard.setDirty(closeGuardDirty(state))
     if (!mainWindow || mainWindow.isDestroyed()) return
-    mainWindow.setTitle(windowTitle(state))
+    showTitle(mainWindow, windowTitle(state))
     if (process.platform === 'darwin') {
       mainWindow.setDocumentEdited(state?.dirty ?? false)
       mainWindow.setRepresentedFilename(state?.path ?? '')
@@ -567,6 +569,15 @@ function registerIpc(): void {
     assertRenderer(event)
     if (!isAppIconTheme(theme)) throw new Error('앱 아이콘 테마가 올바르지 않습니다.')
     appIcon.choose(theme)
+  })
+  ipcMain.handle('window:colors', (event, colors: unknown): void => {
+    assertRenderer(event)
+    if (!isWindowColors(colors)) throw new Error('창 색이 올바르지 않습니다.')
+    if (mainWindow && !mainWindow.isDestroyed()) paintWindow(mainWindow, process.platform, colors)
+  })
+  ipcMain.handle('window:menu', (event): void => {
+    assertRenderer(event)
+    if (mainWindow && !mainWindow.isDestroyed()) openAppMenu(Menu.getApplicationMenu(), mainWindow)
   })
   ipcMain.handle('window:layout', (event, layout: unknown): void => {
     assertRenderer(event)
@@ -660,6 +671,7 @@ async function createWindow(): Promise<void> {
     fullscreenable: initial.resizable,
     show: false,
     title: 'thebooth',
+    ...TITLE_BAR_OPTIONS,
     ...(devIcon && process.platform !== 'darwin' ? { icon: devIcon } : {}),
     webPreferences: {
       preload: join(app.getAppPath(), 'out/preload/index.cjs'),
@@ -669,6 +681,7 @@ async function createWindow(): Promise<void> {
     }
   })
   const win = mainWindow
+  reportWindow(win)
   windowLayout = new WindowLayoutController(win, (bounds) => screen.getDisplayMatching(bounds).workArea, closeSplash)
   const revealWindow = () => { if (!win.isDestroyed()) windowLayout?.reveal() }
   win.webContents.on('did-fail-load', revealWindow)

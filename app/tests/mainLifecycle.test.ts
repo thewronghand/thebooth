@@ -648,13 +648,14 @@ describe('저장 안 된 변경이 있을 때 창 닫기·종료 가로채기', 
   })
 
   it('요청 없이 온 진행 IPC는 아무것도 하지 않고, 창 상태 값을 검사한다', async () => {
-    const { call, quit, window } = await setup()
+    const { call, messages, quit, window } = await setup()
     await call('project:close-proceed')
     expect(quit).not.toHaveBeenCalled()
     expect(window.close).not.toHaveBeenCalled()
     await expect(call('project:window', { path: 'relative.booth', title: null, dirty: true })).rejects.toThrow('창 상태')
     await call('project:window', { path: '/tmp/곡.booth', title: null, dirty: true })
     expect(window.setTitle).toHaveBeenLastCalledWith('곡.booth • - thebooth')
+    expect(messages.at(-1)).toEqual({ channel: 'window:title', state: '곡.booth • - thebooth' })
   })
 })
 

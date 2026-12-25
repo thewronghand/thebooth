@@ -19,7 +19,7 @@ const megabytes = (bytes: number): string => `${(bytes / 1e6).toFixed(1)}MB`
 function SendState({ state }: { state: PhoneSendState }) {
   if (state.status === 'preparing') return <p role="status" className="flex items-center gap-2 py-10 text-sm text-slate-600"><Spinner />QR을 만드는 중…</p>
   if (state.status === 'waiting') return <>
-    <QrCode text={state.ticket} label="폰 앱으로 찍을 QR" className="w-full max-w-[min(18rem,42vh)]" />
+    <QrCode text={state.ticket} label="폰 앱으로 찍을 QR" className="w-full max-w-[min(18rem,calc(var(--view-height)*0.42))]" />
     {state.interrupted ? <p role="alert" className="w-full rounded-lg bg-rose-50 px-3 py-2 text-sm break-keep text-rose-700">전송이 끊겼습니다. 폰에 곡이 없으면 다시 찍어 주세요.</p> : <div className="w-full text-center text-sm break-keep text-slate-600">
       <p>폰 카메라나 thebooth 앱의 QR 버튼으로 찍어 주세요.</p>
       <p>폰과 이 컴퓨터가 같은 Wi-Fi에 있어야 합니다.</p>

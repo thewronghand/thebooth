@@ -90,6 +90,18 @@ const api: TheboothApi = {
   },
   projectReady: () => ipcRenderer.invoke('project:ready'),
   setAppIcon: (theme) => ipcRenderer.invoke('app:icon', theme),
+  setWindowColors: (colors) => ipcRenderer.invoke('window:colors', colors),
+  openAppMenu: () => ipcRenderer.invoke('window:menu'),
+  onFullScreen(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, on: boolean) => callback(on)
+    ipcRenderer.on('window:full-screen', listener)
+    return () => ipcRenderer.removeListener('window:full-screen', listener)
+  },
+  onWindowTitle(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, title: string) => callback(title)
+    ipcRenderer.on('window:title', listener)
+    return () => ipcRenderer.removeListener('window:title', listener)
+  },
   setWindowLayout: (layout) => ipcRenderer.invoke('window:layout', layout),
   fitWindow: (layout, contentHeight) => ipcRenderer.invoke('window:fit', layout, contentHeight)
 }

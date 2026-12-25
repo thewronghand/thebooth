@@ -25,7 +25,7 @@ export function PitchBars({ session, clock, score }: Props) {
       paintPitchBars(context, element.clientWidth, element.clientHeight, session.current, clock.current.currentTime, { coming: color('--color-brand-500'), now: color('--color-brand-200'), sung: color('--color-white'), square: currentLook().theme !== 'default' })
     }, signal)
   }, [session, clock])
-  return <div role="group" aria-label="채점" className="mx-4 mb-3 flex h-[clamp(88px,22vh,220px)] shrink-0 items-stretch gap-4">
+  return <div role="group" aria-label="채점" className="mx-4 mb-3 flex h-[clamp(88px,calc(var(--view-height)*0.22),220px)] shrink-0 items-stretch gap-4">
     <div className="min-w-0 flex-1 overflow-hidden rounded-xl border border-brand-700 bg-black/20"><canvas ref={canvas} role="img" aria-label="음정 막대" className="block h-full w-full" /></div>
     <p className="flex w-20 rpg:w-24 shrink-0 flex-col items-center justify-center text-4xl font-bold tabular-nums"><span className="text-xs font-normal text-brand-200">실시간 점수</span><output aria-label="실시간 점수" aria-live="off">{score ?? '–'}</output></p>
   </div>

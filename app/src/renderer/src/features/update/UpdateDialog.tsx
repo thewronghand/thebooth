@@ -74,7 +74,7 @@ export function UpdateDialog() {
   const dismiss = () => send(bridge().dismissUpdate())
   const action = view?.action
   return <div className="contents" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { event.preventDefault(); event.stopPropagation() }}>
-    <Modal isOpen={state.status !== 'idle' && state.status !== 'installing'} onClose={dismiss} dismissible={state.status !== 'downloading' && state.status !== 'preparing'} title={view?.title} widthPx={480} className="sm:max-h-[min(90vh,600px)]" describedBy={view?.body ? bodyId : undefined}
+    <Modal isOpen={state.status !== 'idle' && state.status !== 'installing'} onClose={dismiss} dismissible={state.status !== 'downloading' && state.status !== 'preparing'} title={view?.title} widthPx={480} className="[--modal-height:600px]" describedBy={view?.body ? bodyId : undefined}
       footer={view && (view.dismissLabel !== null || action) ? <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
         {view.dismissLabel !== null && <Button type="button" variant="secondary" appearance="outlined" onClick={dismiss}>{view.dismissLabel}</Button>}
         {action && <Button type="button" onClick={() => send(action.run())}>{action.label}</Button>}

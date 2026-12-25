@@ -21,7 +21,7 @@ interface Props {
   projectOpen: boolean
 }
 
-const TABS_CLASS_NAME = 'flex h-[min(75vh,36rem)] flex-col [&>[role=tablist]]:mx-5 [&>[role=tablist]]:shrink-0 [&>[role=tabpanel]]:min-h-0 [&>[role=tabpanel]]:flex-1'
+const TABS_CLASS_NAME = 'flex h-[min(calc(var(--view-height)*0.75),36rem)] flex-col [&>[role=tablist]]:mx-5 [&>[role=tablist]]:shrink-0 [&>[role=tabpanel]]:min-h-0 [&>[role=tabpanel]]:flex-1'
 const PANEL_CLASS_NAME = 'ui-scrollbar relative h-full space-y-8 overflow-y-auto px-5 pt-1 pb-6'
 
 export const RUNTIME_PROJECT_OPEN = '열린 프로젝트를 닫은 뒤 적용할 수 있어요.'

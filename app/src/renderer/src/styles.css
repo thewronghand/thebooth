@@ -49,8 +49,44 @@
   --color-bg-table-row-selected-hover: var(--color-brand-100);
 }
 
+/* 외부 제약: titlebar-area-*는 OS 창 버튼이 차지하지 않는 제목 줄 영역이고, 페이지 확대·축소를 되돌린 값이다. macOS 전체 화면에서는 없어지지만 Windows 전체 화면에서는 남는다. */
+:root {
+  --titlebar-height: env(titlebar-area-height, 0px);
+  --view-height: calc(100vh - var(--titlebar-height));
+}
+:root[data-full-screen] {
+  --titlebar-height: 0px;
+}
+
 body {
   margin: 0;
+}
+
+[data-titlebar] {
+  --titlebar-left: env(titlebar-area-x, 0px);
+  --titlebar-right: calc(100% - var(--titlebar-left) - env(titlebar-area-width, 100%));
+  app-region: drag;
+  padding-left: var(--titlebar-left);
+  padding-right: max(var(--titlebar-left), var(--titlebar-right));
+}
+:root[data-full-screen] [data-titlebar] {
+  display: none;
+}
+[data-titlebar] > div {
+  height: 32px;
+  zoom: calc(var(--titlebar-height) / 32px);
+}
+[data-titlebar] button,
+.z-floating {
+  app-region: no-drag;
+}
+
+[data-ui='modal'] {
+  top: calc(var(--titlebar-height) + var(--view-height) / 2);
+  max-height: min(var(--modal-height, 100vh), calc(var(--view-height) * 0.9));
+}
+.ui-toaster {
+  top: calc(16px + env(safe-area-inset-top, 0px) + var(--titlebar-height)) !important;
 }
 
 .stage {

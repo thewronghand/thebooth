@@ -433,7 +433,7 @@ export default function App() {
   }, [layout])
   const settingsModal = <ModalBoundary open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)}><SettingsModal key={sessionKey} tab={settingsTab} onTabChange={setSettingsTab} open={settingsOpen && view.showSongs} onClose={() => setSettingsOpen(false)} runtime={runtime} sidecar={sidecar} projectOpen={songId !== null} /></ModalBoundary>
   const errorAlert = error && <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">{error}</p>
-  if (screen === 'prepare') return <div className="ui-scrollbar h-screen overflow-y-auto bg-surface text-slate-900">
+  if (screen === 'prepare') return <div className="ui-scrollbar h-(--view-height) overflow-y-auto bg-surface text-slate-900">
     {opener.dialogs}
     {saveChoice.dialog}
     <WindowFit layout="setup">
@@ -450,14 +450,14 @@ export default function App() {
       </main>
     </WindowFit>
   </div>
-  if (screen === 'start' && api) return <main className="h-screen bg-surface text-slate-900" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
+  if (screen === 'start' && api) return <main className="h-(--view-height) bg-surface text-slate-900" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
     {opener.dialogs}
     {saveChoice.dialog}
     {settingsModal}
     {error && <p className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-lg rounded-xl bg-amber-50 p-4 text-sm text-amber-900 shadow-lg" role="alert">{error}</p>}
     <StartScreen api={api} busy={busy} onNew={() => void create()} onOpenDialog={() => void openDialog()} onOpenPath={(path) => void openProject(path)} onSettings={showGeneral} onPrepare={showEnvironment} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!busy) openEditor(id) }} onMigratingChange={changeMigrating} onFolderSetupChange={changeFolderGate} />
   </main>
-  return <div className="min-h-screen bg-surface text-slate-900">
+  return <div className="min-h-(--view-height) bg-surface text-slate-900">
     {opener.dialogs}
     {saveChoice.dialog}
     <header><div className="mx-auto flex max-w-5xl items-start justify-between gap-8 px-8 pt-8">
@@ -467,7 +467,7 @@ export default function App() {
       </div>
       {view.showSongs && !folderGate && <nav className="shrink-0" aria-label="화면 선택"><IconAction label="환경 설정" icon="settings" onClick={showGeneral} /></nav>}
     </div></header>
-    <main className="mx-auto min-h-[calc(100vh-8rem)] max-w-5xl px-8 py-10" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
+    <main className="mx-auto min-h-[calc(var(--view-height)-8rem)] max-w-5xl px-8 py-10" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
       {view.showRuntime && <><h2 className="text-2xl font-bold">실행 환경 준비</h2><RuntimePanel state={runtime} /></>}
       {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
       {settingsModal}

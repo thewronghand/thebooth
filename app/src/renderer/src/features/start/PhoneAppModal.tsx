@@ -30,7 +30,7 @@ function waiting(state: Extract<PhoneAppState, { status: 'waiting' }>, { chosen,
   const index = chosen < state.urls.length ? chosen : 0
   return <>
     {state.urls.length > 1 && <SegmentedControl aria-label="QR 주소" className="w-full" value={String(index)} onChange={(value) => onChoose(Number(value))} options={state.urls.map((url, position) => ({ value: String(position), label: hostOf(url) }))} />}
-    <QrCode text={state.urls[index]} label="폰 카메라로 찍을 QR" className="w-full max-w-[min(18rem,42vh)]" />
+    <QrCode text={state.urls[index]} label="폰 카메라로 찍을 QR" className="w-full max-w-[min(18rem,calc(var(--view-height)*0.42))]" />
     {state.last === 'interrupted' && <p role="alert" className="w-full rounded-lg bg-rose-50 px-3 py-2 text-sm break-keep text-rose-700">전송이 끊겼습니다. 다시 찍어 주세요.</p>}
     {state.last === 'sent' && <p role="status" className="w-full text-center text-sm break-keep text-slate-600">폰으로 보냈습니다. 폰의 다운로드 알림에서 파일을 열어 설치해 주세요.</p>}
     {state.last === 'none' && <div className="w-full space-y-1 text-center text-sm break-keep text-slate-600">

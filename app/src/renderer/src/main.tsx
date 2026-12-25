@@ -15,6 +15,10 @@ import { RuntimeProvider } from '@/lib/runtimeContext'
 import { ModelsProvider } from '@/lib/modelsContext'
 import { syncAppIcon } from '@/features/theme/appIcon'
 import { applyLook, readLook } from '@/features/theme/theme'
+import { syncWindowColors } from '@/features/theme/windowColors'
+import { TitleBar } from '@/features/titleBar/TitleBar'
+import { watchFullScreen } from '@/features/titleBar/fullScreen'
+import { watchWindowTitle } from '@/features/titleBar/windowTitle'
 import { UpdateBoundary, UpdateDialog } from '@/features/update/UpdateDialog'
 
 const root = document.getElementById('root')
@@ -22,6 +26,9 @@ if (!root) throw new Error('화면을 표시할 수 없습니다.')
 const look = readLook()
 applyLook(look)
 syncAppIcon(look)
+syncWindowColors()
+watchFullScreen()
+watchWindowTitle()
 const reportCrash = captureErrors(window, 'renderer', (report) => {
   void bridge().reportError(report).catch((reason: unknown) => console.error('[errors] 오류를 기록하지 못했습니다.', reason))
 })
@@ -29,4 +36,4 @@ const reportCrash = captureErrors(window, 'renderer', (report) => {
 createRoot(root, {
   onCaughtError: reportCrash,
   onUncaughtError: reportCrash
-}).render(<StrictMode><CrashBoundary><ToastProvider><CrashBoundary><RuntimeProvider><SidecarProvider><ModelsProvider><App /><UpdateBoundary><UpdateDialog /></UpdateBoundary></ModelsProvider></SidecarProvider></RuntimeProvider></CrashBoundary><ErrorBoundary fallback={() => null}><ErrorSharingQuestion /></ErrorBoundary></ToastProvider></CrashBoundary></StrictMode>)
+}).render(<StrictMode><ErrorBoundary fallback={() => null}><TitleBar /></ErrorBoundary><CrashBoundary><ToastProvider><CrashBoundary><RuntimeProvider><SidecarProvider><ModelsProvider><App /><UpdateBoundary><UpdateDialog /></UpdateBoundary></ModelsProvider></SidecarProvider></RuntimeProvider></CrashBoundary><ErrorBoundary fallback={() => null}><ErrorSharingQuestion /></ErrorBoundary></ToastProvider></CrashBoundary></StrictMode>)
