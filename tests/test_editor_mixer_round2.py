@@ -20,6 +20,7 @@ from thebooth import (
     pipeline,
     playback,
     song_source,
+    song_status,
     tools,
 )
 from thebooth.server import responses
@@ -240,7 +241,7 @@ def setup_video_song(
     song.source.audio_sha256 = cache.file_sha256(extracted)
     song.source.audio_size = stat.st_size
     song.source.audio_mtime_ns = stat.st_mtime_ns
-    separation, notes, _ = lib._keys(song)
+    separation, notes, _ = song_status.result_keys(lib, song)
     song.results.separation = separation
     song.results.notes = notes
     lib.save(song)

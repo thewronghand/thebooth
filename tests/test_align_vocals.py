@@ -12,8 +12,19 @@ import pytest
 from tests.test_guide_pipeline import FakePitch
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import make_library
-from thebooth import align, alignment_report, audio, cache, library, pipeline, song_make
+from thebooth import (
+    align,
+    alignment_report,
+    audio,
+    cache,
+    lyric_alignment,
+    pipeline,
+    song_make,
+    song_status,
+)
+from thebooth.make_options import Separator
 from thebooth.progress import JobCancelled
+from thebooth.song_make import ALIGN_VOCALS_MODEL, KARAOKE_MODEL
 from thebooth.stems import Stems
 
 LINES = ["가", "나", "다", "라"]
@@ -21,7 +32,7 @@ LINES = ["가", "나", "다", "라"]
 
 @pytest.fixture(autouse=True)
 def without_restarts(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pipeline, "MAX_RESTARTS", 0)
+    monkeypatch.setattr(lyric_alignment, "MAX_RESTARTS", 0)
 
 
 def rows(texts: list[str], good: int) -> align.Alignment:
@@ -80,10 +91,10 @@ class Run:
 
 
 def test_karaoke_song_uses_other_vocals_only_for_alignment(tmp_path: Path) -> None:
-    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 1), rows(LINES, 4)])
+    run = Run(tmp_path, KARAOKE_MODEL, [rows(LINES, 1), rows(LINES, 4)])
     calls = 0
 
-    def factory() -> tuple[pipeline.Separator, str]:
+    def factory() -> tuple[Separator, str]:
         nonlocal calls
         calls += 1
         level = 0.5 if calls == 1 else 0.25
@@ -123,21 +134,21 @@ def test_other_vocals_are_not_used(tmp_path: Path, model_id: str, good: int) -> 
 def test_first_result_is_kept_when_retry_is_not_better(
     tmp_path: Path, second: align.Alignment | Exception
 ) -> None:
-    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 1), second])
+    run = Run(tmp_path, KARAOKE_MODEL, [rows(LINES, 1), second])
     stored = run.make()
     assert len(run.sounds) == 2
     assert stored["report"]["failed_blocks"] == [2, 3, 4]
 
 
 def test_cancel_during_retry_stops_the_job(tmp_path: Path) -> None:
-    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 1), JobCancelled()])
+    run = Run(tmp_path, KARAOKE_MODEL, [rows(LINES, 1), JobCancelled()])
     with pytest.raises(JobCancelled):
         run.make()
     assert not (run.lib.folder(run.song_id) / "alignment.json").exists()
 
 
 def test_failed_first_alignment_is_replaced_and_its_aligner_released(tmp_path: Path) -> None:
-    run = Run(tmp_path, library.KARAOKE_MODEL, [])
+    run = Run(tmp_path, KARAOKE_MODEL, [])
     results = [rows(LINES, 0), rows(LINES, 4)]
     used: list[weakref.ref[Any]] = []
 
@@ -156,7 +167,7 @@ def test_failed_first_alignment_is_replaced_and_its_aligner_released(tmp_path: P
         setattr(align_once, "itself", align_once)  # noqa: B010
         return align_once, "fake"
 
-    def separator() -> tuple[pipeline.Separator, str]:
+    def separator() -> tuple[Separator, str]:
         assert all(ref() is None for ref in used)
         return run.separator.factory()
 
@@ -166,14 +177,14 @@ def test_failed_first_alignment_is_replaced_and_its_aligner_released(tmp_path: P
 
 
 def test_saved_separation_of_the_other_model_is_reused(tmp_path: Path) -> None:
-    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 1), rows(LINES, 4)])
+    run = Run(tmp_path, KARAOKE_MODEL, [rows(LINES, 1), rows(LINES, 4)])
     song = run.lib.read(run.song_id)
     mix = run.lib.load_source_audio(song)
     part = (mix * 0.25).astype(np.float32)
     cache.save(
         run.lib.cache_root,
-        run.lib._separation_input_sha(song),
-        pipeline._cache_key(library.ALIGN_VOCALS_MODEL),
+        song_status.separation_input_sha(song),
+        pipeline._cache_key(ALIGN_VOCALS_MODEL),
         Stems(vocals=part, accompaniment=part),
     )
     assert run.make()["report"]["result"] == "success"
@@ -182,7 +193,7 @@ def test_saved_separation_of_the_other_model_is_reused(tmp_path: Path) -> None:
 
 
 def test_both_alignments_failing_reports_the_first_failure(tmp_path: Path) -> None:
-    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 0), rows(LINES, 0)])
+    run = Run(tmp_path, KARAOKE_MODEL, [rows(LINES, 0), rows(LINES, 0)])
     with pytest.raises(alignment_report.AlignmentFailed) as caught:
         run.make()
     assert len(run.sounds) == 2
@@ -191,13 +202,13 @@ def test_both_alignments_failing_reports_the_first_failure(tmp_path: Path) -> No
 
 
 def test_cancel_after_failed_first_alignment(tmp_path: Path) -> None:
-    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 0), JobCancelled()])
+    run = Run(tmp_path, KARAOKE_MODEL, [rows(LINES, 0), JobCancelled()])
     with pytest.raises(JobCancelled):
         run.make()
 
 
 def test_missing_model_keeps_first_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = Run(tmp_path, library.KARAOKE_MODEL, [rows(LINES, 1)])
+    run = Run(tmp_path, KARAOKE_MODEL, [rows(LINES, 1)])
     align_once = song_make._align
 
     def without_separator(work: song_make._Work, *sounds: Any) -> Any:

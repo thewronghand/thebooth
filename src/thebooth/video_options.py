@@ -1,8 +1,9 @@
 """영상 출력 설정의 공통 검증과 좌표 변환."""
 
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal
 
 from thebooth import tool_process
 
@@ -17,12 +18,16 @@ VIDEO_FFMPEG_MISSING = "영상 파일을 쓰려면 먼저 환경 설정에서 ff
 Background = Literal["source", "image", "solid"]
 
 
-class SubtitleExtras(TypedDict, total=False):
-    ruby: bool
-    title: str
-    artist: str | None
-    title_card: float | None
-    countdown: float | None
+@dataclass(frozen=True)
+class Backdrop:
+    """영상 화면의 크기와 배경. 이미지도 원본 영상도 없으면 단색이다."""
+
+    resolution: Resolution = DEFAULT_RESOLUTION
+    image: Path | None = None
+    source_video: Path | None = None
+
+
+DEFAULT_BACKDROP = Backdrop()
 
 
 def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:

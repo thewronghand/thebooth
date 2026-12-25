@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any
 
 from thebooth import (
     audio,
@@ -16,7 +16,6 @@ from thebooth import (
     pipeline,
     song_notes,
     video,
-    video_options,
 )
 from thebooth.audio import Audio
 from thebooth.export_files import ExportResult
@@ -25,16 +24,17 @@ from thebooth.export_plan import (
     KEY_UNITS,
     PRACTICE_LABEL,
     Screen,
-    boxed,
     has_keys,
     key_spans,
+    subtitle_look,
     subtitled,
 )
-from thebooth.export_prepare import VideoRenderer
+from thebooth.make_options import VideoRenderer
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import JobCancelled, Progress, SpanProgress
 from thebooth.song import ExportSettings, Song, Variant, require_source
 from thebooth.stems import Stems
+from thebooth.video_options import Backdrop
 from thebooth.visualizer.common import Scene, VisualizerStyle, needs_levels, transpose
 from thebooth.visualizer.levels import vocal_levels
 from thebooth.visualizer.live import FrameRequest, FrameRequests
@@ -46,14 +46,6 @@ if TYPE_CHECKING:
 VISUALIZER_NEEDS_APP = "비주얼라이저는 앱에서 내보낼 때만 그릴 수 있습니다."
 
 
-class DrawingOptions(TypedDict, total=False):
-    """`Library.export`에 이름으로 넘기는 값. 뜻과 기본값은 `Drawing`과 같다."""
-
-    video_renderer: VideoRenderer | None
-    live_frames: FrameRequests | None
-    visualizer_style: VisualizerStyle
-
-
 @dataclass(frozen=True)
 class Drawing:
     """MP4 화면을 그리는 방법."""
@@ -63,6 +55,9 @@ class Drawing:
     # 앱이 그려 보내는 비주얼라이저 프레임을 받는 곳
     live_frames: FrameRequests | None = None
     visualizer_style: VisualizerStyle = "smooth"
+
+
+DEFAULT_DRAWING = Drawing()
 
 
 @dataclass(frozen=True)
@@ -170,28 +165,14 @@ def _write_vocals(job: _Export, key: _Key, tmp: Path) -> None:
 
 
 def _write_subtitles(job: _Export, key: _Key, ass: Path) -> None:
-    options, song = job.options, job.song
-    extras: video_options.SubtitleExtras = {}
-    if options.ruby or options.title_card is not None or options.countdown is not None:
-        extras = {
-            "ruby": bool(options.ruby),
-            "title": song.title,
-            "artist": song.artist,
-            "title_card": options.title_card.seconds if options.title_card else None,
-            "countdown": options.countdown.min_gap if options.countdown else None,
-        }
+    look = subtitle_look(job.song, job.options, job.prepared, job.drawing.visualizer_style)
     pipeline.write_subtitles(
         ass,
         job.screen.units,
         job.screen.aligned,
-        resolution=options.resolution,
-        box=boxed(options, job.prepared.background),
-        box_opacity=options.box_opacity,
+        look,
         overrides=job.screen.overrides,
         visualizer=job.screen.scene,
-        shade=job.prepared.shade,
-        theme=job.drawing.visualizer_style,
-        **extras,
     )
     job.reporter.check_cancelled()
     key.publish(ass, "ass", job.reporter)
@@ -206,11 +187,8 @@ def _live_layer(
     if drawing.live_frames is None or drawing.video_renderer is not None or scene is None:
         return nullcontext()
     request = FrameRequest(
-        notes=transpose(scene.notes, semitones),
-        levels=scene.levels,
+        replace(scene, notes=transpose(scene.notes, semitones)),
         shade=job.prepared.shade,
-        square=scene.square,
-        wide=scene.wide,
         style=drawing.visualizer_style,
         opacity=job.options.box_opacity,
         resolution=job.options.resolution,
@@ -235,9 +213,11 @@ def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
             prepared.ffmpeg,
             SpanProgress(reporter, key.base + start, end - start),
             job.drawing.video_renderer,
-            background=prepared.background_image,
-            source_video=job.source if prepared.background == "source" else None,
-            resolution=options.resolution,
+            backdrop=Backdrop(
+                options.resolution,
+                image=prepared.background_image,
+                source_video=job.source if prepared.background == "source" else None,
+            ),
             live=live,
         )
     reporter.check_cancelled()
@@ -353,17 +333,17 @@ def export(
             raise ValueError("음표 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
     return _write_files(
         _Export(
-            lib,
-            song,
-            source,
-            options,
-            prepared,
-            drawing,
-            reporter,
-            mix,
-            stems,
-            guide_notes,
-            screen,
-            key_spans(options),
+            lib=lib,
+            song=song,
+            source=source,
+            options=options,
+            prepared=prepared,
+            drawing=drawing,
+            reporter=reporter,
+            mix=mix,
+            stems=stems,
+            guide_notes=guide_notes,
+            screen=screen,
+            spans=key_spans(options),
         )
     )

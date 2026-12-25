@@ -14,7 +14,7 @@ from thebooth import (
     preview_video,
     subtitles,
 )
-from thebooth.export_plan import Screen, boxed, subtitled
+from thebooth.export_plan import Screen, subtitle_look, subtitled
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
 from thebooth.song import ExportSettings, Song
@@ -57,19 +57,10 @@ def _subtitles(
             texts[theme], _ = subtitles.generate_with_warnings(
                 screen.units,
                 screen.aligned,
-                resolution=options.resolution,
-                box=boxed(options, prepared.background),
-                box_opacity=options.box_opacity,
+                subtitle_look(song, options, prepared, theme),
                 overrides=screen.overrides,
-                ruby=bool(options.ruby),
-                title=song.title,
-                artist=song.artist,
-                title_card=options.title_card.seconds if options.title_card else None,
-                countdown=options.countdown.min_gap if options.countdown else None,
                 visualizer=screen.scene,
-                shade=prepared.shade,
                 faces=phone_fonts.faces(),
-                theme=theme,
             )
     return texts
 

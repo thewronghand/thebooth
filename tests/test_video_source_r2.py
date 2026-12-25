@@ -26,6 +26,7 @@ from thebooth import (
     video_options,
 )
 from thebooth.progress import Progress
+from thebooth.video_options import Backdrop
 
 
 @pytest.fixture
@@ -83,7 +84,9 @@ def test_source_render_command_scopes_input_and_metadata(
         Path(command[-1]).write_bytes(b"synthetic")
 
     monkeypatch.setattr(video, "_run_ffmpeg", fake_run)
-    video.render(ass_file(tmp_path), sound, result, tmp_path / "ffmpeg", source_video=source)
+    video.render(
+        ass_file(tmp_path), sound, result, tmp_path / "ffmpeg", Backdrop(source_video=source)
+    )
     command = commands[0]
     first_input = command.index("-i")
     assert command[first_input - 2 : first_input] == ["-protocol_whitelist", "file,pipe"]
@@ -126,7 +129,7 @@ def test_anamorphic_source_preserves_display_shape(ffmpeg: Path, tmp_path: Path)
     with AudioFile(str(sound), "w", audio.SAMPLE_RATE, 1) as wav:
         wav.write(np.zeros((1, audio.SAMPLE_RATE // 2), dtype=np.float32))
     result = tmp_path / "out.mp4"
-    video.render(ass_file(tmp_path), sound, result, ffmpeg, source_video=source)
+    video.render(ass_file(tmp_path), sound, result, ffmpeg, Backdrop(source_video=source))
     raw = run(
         ffmpeg, "-i", str(result), "-frames:v", "1", "-vf", "format=gray", "-f", "rawvideo", "-"
     ).stdout
@@ -172,7 +175,7 @@ def test_source_metadata_and_chapters_are_not_copied(ffmpeg: Path, tmp_path: Pat
     with AudioFile(str(sound), "w", audio.SAMPLE_RATE, 1) as wav:
         wav.write(np.zeros((1, audio.SAMPLE_RATE // 2), dtype=np.float32))
     result = tmp_path / "out.mp4"
-    video.render(ass_file(tmp_path), sound, result, ffmpeg, source_video=tagged)
+    video.render(ass_file(tmp_path), sound, result, ffmpeg, Backdrop(source_video=tagged))
     after = run(ffmpeg, "-i", str(result), "-f", "ffmetadata", "-").stdout.decode()
     assert "synthetic-title" not in after and "synthetic-chapter" not in after
     probe = subprocess.run(

@@ -12,6 +12,7 @@ from thebooth.progress import Progress
 from thebooth.server.requests import PreviewSubtitlesRequest
 from thebooth.server.responses import error
 from thebooth.server.state import ServerState
+from thebooth.song_preview import PreviewScreen
 from thebooth.tone import ToneChoice
 from thebooth.visualizer.common import SquareView, WideView
 
@@ -24,19 +25,21 @@ def add_screen_preview(app: FastAPI, state: ServerState) -> None:
         try:
             ass, overflow, problems = song_library.preview_subtitles(
                 song_id,
-                body.resolution,
-                body.box,
-                body.box_opacity,
+                PreviewScreen(
+                    resolution=body.resolution,
+                    box=body.box,
+                    box_opacity=body.box_opacity,
+                    ruby=body.ruby,
+                    title_card=body.title_card,
+                    countdown=body.countdown,
+                    pitch_bars=body.pitch_bars,
+                    square_view=body.square_view,
+                    wide_view=body.wide_view,
+                    box_tone=body.box_tone,
+                    background=body.background,
+                    visualizer_style=body.visualizer_style,
+                ),
                 [item.model_dump() for item in body.draft],
-                ruby=body.ruby,
-                title_card=body.title_card,
-                countdown=body.countdown,
-                pitch_bars=body.pitch_bars,
-                square_view=body.square_view,
-                wide_view=body.wide_view,
-                box_tone=body.box_tone,
-                background=body.background,
-                visualizer_style=body.visualizer_style,
             )
             if any(item["level"] == "error" for item in problems):
                 return JSONResponse(

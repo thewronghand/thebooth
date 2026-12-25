@@ -40,7 +40,9 @@ def test_describe() -> None:
 def _capture_make(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[int]:
     seen: list[int] = []
 
-    def fake_make(_input: Path, output: Path, semitones: int, **_kw: object) -> pipeline.MakeResult:
+    def fake_make(
+        _input: Path, output: Path, semitones: int, *_args: object, **_kw: object
+    ) -> pipeline.MakeResult:
         seen.append(semitones)
         return pipeline.MakeResult(output, None, True, None)
 

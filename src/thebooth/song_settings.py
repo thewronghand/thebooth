@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from thebooth import models, pipeline
+from thebooth import make_check, models
 from thebooth.song import (
     MIXER_FIELDS,
     ExportSettings,
@@ -25,7 +25,7 @@ def validate_settings(settings: MakeSettings) -> None:
         raise ValueError("보컬 분리 모델을 선택하세요.")
     if not models.supports_platform(spec):
         raise ValueError("이 플랫폼에서 지원하지 않는 모델입니다.")
-    settings.lyrics_lang = pipeline.validate_lyrics_language(settings.lyrics_lang)
+    settings.lyrics_lang = make_check.validate_lyrics_language(settings.lyrics_lang)
 
 
 def update(

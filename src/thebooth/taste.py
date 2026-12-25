@@ -15,7 +15,6 @@ import shutil
 import tempfile
 import time
 import wave
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,7 +23,8 @@ from typing import Any, Literal
 import numpy as np
 from pedalboard.io import AudioFile
 
-from thebooth import audio, cache, library, models, pipeline, playback
+from thebooth import audio, cache, library, models, pipeline, playback, song_status
+from thebooth.make_options import SeparatorFactory
 from thebooth.progress import Progress
 from thebooth.stems import MrMethod, Stems, make_mr
 
@@ -81,7 +81,7 @@ def check_model(model_id: str, models_root: Path, *, installed: bool) -> models.
 
 
 def _input_sha(song: library.Song) -> str:
-    return library.Library._separation_input_sha(song)
+    return song_status.separation_input_sha(song)
 
 
 def _source_stat(lib: library.Library, song: library.Song) -> tuple[int, int]:
@@ -235,7 +235,7 @@ def run(
     lib: library.Library,
     item: Plan,
     reporter: Progress,
-    factory: Callable[[], tuple[pipeline.Separator, str]] | None = None,
+    factory: SeparatorFactory | None = None,
 ) -> dict[str, Any]:
     reporter.check_cancelled()
     reporter.stage("load")

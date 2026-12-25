@@ -6,7 +6,8 @@ from typing import Literal
 import numpy as np
 import pytest
 
-from thebooth import audio, cache, devices, models, paths, pipeline, pitch
+from thebooth import audio, cache, devices, models, paths, pitch
+from thebooth.models import ModelNotInstalledError
 
 
 def test_mono_resampling_and_peak_limit() -> None:
@@ -56,7 +57,7 @@ def test_fcpe_masks_out_of_range_without_clamping(
 
 
 def test_rmvpe_requires_manifest_model(tmp_path: Path) -> None:
-    with pytest.raises(pipeline.ModelNotInstalledError, match="models pull rmvpe"):
+    with pytest.raises(ModelNotInstalledError, match="models pull rmvpe"):
         pitch.extractor_for("rmvpe", tmp_path)
 
 

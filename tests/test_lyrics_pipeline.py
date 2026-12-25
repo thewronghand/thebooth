@@ -5,8 +5,12 @@ from typing import Any, Literal
 import pytest
 from typer.testing import CliRunner
 
+from tests.flat_options import flat, make_options, without_models
 from tests.test_pipeline import FakeSeparator, _song
 from thebooth import align, audio, cache, cli, lyrics, models, pipeline
+from thebooth.make_check import PathConflictError, PreparedMake, validate_lyrics_language
+from thebooth.make_options import MakeOptions
+from thebooth.subtitle_look import SubtitleLook
 
 
 class FakeAligner:
@@ -39,13 +43,15 @@ def test_pipeline_writes_ass_renders_mp3_and_reuses_alignment(tmp_path: Path) ->
             song,
             tmp_path / "mr.mp3",
             key,
+            make_options(
+                separator_factory=separator.factory,
+                lyrics=lyric_path,
+                video_output=tmp_path / "movie.mp4",
+                aligner_factory=aligner.factory,
+                video_renderer=render,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
-            lyrics=lyric_path,
-            video_output=tmp_path / "movie.mp4",
-            aligner_factory=aligner.factory,
-            video_renderer=render,
         )
 
     first = run()
@@ -79,22 +85,26 @@ def test_make_rejects_invalid_image_before_separation_and_alignment(
             source,
             tmp_path / "out.mp3",
             0,
+            make_options(
+                separator_factory=separator.factory,
+                lyrics=lyric,
+                video_output=tmp_path / "out.mp4",
+                aligner_factory=aligner.factory,
+                video_renderer=lambda *_args: None,
+                background=image,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
-            lyrics=lyric,
-            video_output=tmp_path / "out.mp4",
-            aligner_factory=aligner.factory,
-            video_renderer=lambda *_args: None,
-            background=image,
         )
     assert separator.calls == aligner.calls == 0
 
     original_validate = pipeline.validate_make
 
-    def validate(*args: Any, **kwargs: Any) -> pipeline.PreparedMake:
-        kwargs.update(aligner_factory=aligner.factory, video_renderer=lambda *_args: None)
-        return original_validate(*args, **kwargs)
+    def validate(
+        source: Path, output: Path, key: int, options: MakeOptions, **kwargs: Any
+    ) -> PreparedMake:
+        ready = without_models(options, aligner.factory)
+        return original_validate(source, output, key, ready, **kwargs)
 
     monkeypatch.setattr(pipeline, "validate_make", validate)
     monkeypatch.setattr(pipeline, "separator_for", lambda *_args, **_kwargs: separator.factory())
@@ -137,22 +147,23 @@ def test_bad_pair_and_missing_lyrics_fail_before_audio(
             tmp_path / "input",
             tmp_path / "out.mp3",
             0,
+            make_options(
+                separator_factory=separator.factory,
+                video_output=tmp_path / "out.mp4",
+                lyrics=lyric_path,
+                lyrics_extra=extra,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
-            video_output=tmp_path / "out.mp4",
-            lyrics=lyric_path,
-            lyrics_extra=extra,
         )
     with pytest.raises(ValueError, match="영상에는 가사 파일이 필요합니다"):
         pipeline.make(
             tmp_path / "input",
             tmp_path / "out.mp3",
             0,
+            make_options(separator_factory=separator.factory, video_output=tmp_path / "out.mp4"),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
-            video_output=tmp_path / "out.mp4",
         )
     assert separator.calls == 0
 
@@ -172,21 +183,22 @@ def test_missing_align_model_and_ffmpeg_checked_before_audio(
             tmp_path / "in",
             tmp_path / "out.mp3",
             0,
+            make_options(lyrics=lyric_path, video_output=tmp_path / "out.mp4"),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            lyrics=lyric_path,
-            video_output=tmp_path / "out.mp4",
         )
     with pytest.raises(models.ModelNotInstalledError, match="models pull ffmpeg-macos-arm64"):
         pipeline.make(
             tmp_path / "in",
             tmp_path / "out.mp3",
             0,
+            make_options(
+                lyrics=lyric_path,
+                video_output=tmp_path / "out.mp4",
+                aligner_factory=FakeAligner().factory,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            lyrics=lyric_path,
-            video_output=tmp_path / "out.mp4",
-            aligner_factory=FakeAligner().factory,
         )
 
 
@@ -204,15 +216,14 @@ def test_video_path_conflicts_are_early(
     )
     if conflict == "lyrics":
         lyrics = video_path.with_suffix(".ass")
-    with pytest.raises(pipeline.PathConflictError):
+    with pytest.raises(PathConflictError):
         pipeline.make(
             source,
             tmp_path / "out.mp3",
             0,
+            make_options(lyrics=lyrics, video_output=video_path),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            lyrics=lyrics,
-            video_output=video_path,
         )
 
 
@@ -222,9 +233,11 @@ def test_cli_options_and_missing_video_lyrics(
     song = _song(tmp_path)
     calls: list[dict[str, object]] = []
 
-    def make(_input: Path, output: Path, _semitones: int, **kwargs: object) -> pipeline.MakeResult:
-        calls.append(kwargs)
-        video_output = kwargs.get("video_output")
+    def make(
+        _input: Path, output: Path, _semitones: int, options: MakeOptions, **kwargs: object
+    ) -> pipeline.MakeResult:
+        calls.append(flat(options, **kwargs))
+        video_output = options.video.output
         return pipeline.MakeResult(
             output,
             None,
@@ -237,13 +250,11 @@ def test_cli_options_and_missing_video_lyrics(
     monkeypatch.setattr(pipeline, "make", make)
     original_validate = pipeline.validate_make
 
-    def validate(*args: Any, **kwargs: Any) -> pipeline.PreparedMake:
-        return original_validate(
-            *args,
-            **kwargs,
-            aligner_factory=FakeAligner().factory,
-            video_renderer=lambda *_args: None,
-        )
+    def validate(
+        source: Path, output: Path, key: int, options: MakeOptions, **kwargs: Any
+    ) -> PreparedMake:
+        ready = without_models(options, FakeAligner().factory)
+        return original_validate(source, output, key, ready, **kwargs)
 
     monkeypatch.setattr(pipeline, "validate_make", validate)
     lyric_path, extra_path = tmp_path / "x.txt", tmp_path / "extra.txt"
@@ -328,13 +339,15 @@ def test_alignment_failure_does_not_cache_and_normal_result_does(tmp_path: Path)
             song,
             tmp_path / "mr.mp3",
             0,
+            make_options(
+                separator_factory=FakeSeparator().factory,
+                lyrics=lyrics,
+                video_output=tmp_path / "video.mp4",
+                aligner_factory=factory,
+                video_renderer=lambda *_args: None,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=FakeSeparator().factory,
-            lyrics=lyrics,
-            video_output=tmp_path / "video.mp4",
-            aligner_factory=factory,
-            video_renderer=lambda *_args: None,
         )
 
     with pytest.raises(ValueError, match="20ms 미만"):
@@ -355,13 +368,15 @@ def test_edited_ass_is_backed_up_but_identical_is_untouched(tmp_path: Path) -> N
             song,
             tmp_path / "mr.mp3",
             0,
+            make_options(
+                separator_factory=FakeSeparator().factory,
+                lyrics=lyric_path,
+                video_output=tmp_path / "video.mp4",
+                aligner_factory=aligner.factory,
+                video_renderer=lambda *_args: None,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=FakeSeparator().factory,
-            lyrics=lyric_path,
-            video_output=tmp_path / "video.mp4",
-            aligner_factory=aligner.factory,
-            video_renderer=lambda *_args: None,
         )
 
     first = run()
@@ -386,7 +401,7 @@ def test_cli_reports_backup_and_width_count(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     def fake_make(
-        _input: Path, output: Path, _semitones: int, **_kwargs: object
+        _input: Path, output: Path, _semitones: int, *_args: object, **_kwargs: object
     ) -> pipeline.MakeResult:
         return pipeline.MakeResult(
             output,
@@ -402,13 +417,11 @@ def test_cli_reports_backup_and_width_count(
     monkeypatch.setattr(pipeline, "make", fake_make)
     original_validate = pipeline.validate_make
 
-    def validate(*args: Any, **kwargs: Any) -> pipeline.PreparedMake:
-        return original_validate(
-            *args,
-            **kwargs,
-            aligner_factory=FakeAligner().factory,
-            video_renderer=lambda *_args: None,
-        )
+    def validate(
+        source: Path, output: Path, key: int, options: MakeOptions, **kwargs: Any
+    ) -> PreparedMake:
+        ready = without_models(options, FakeAligner().factory)
+        return original_validate(source, output, key, ready, **kwargs)
 
     monkeypatch.setattr(pipeline, "validate_make", validate)
     lyric_path = tmp_path / "lyrics.txt"
@@ -438,13 +451,15 @@ def test_pipeline_returns_overflow_warning_count(tmp_path: Path) -> None:
         _song(tmp_path),
         tmp_path / "mr.mp3",
         0,
+        make_options(
+            separator_factory=FakeSeparator().factory,
+            lyrics=lyric_path,
+            video_output=tmp_path / "video.mp4",
+            aligner_factory=FakeAligner().factory,
+            video_renderer=lambda *_args: None,
+        ),
         models_root=tmp_path / "models",
         cache_root=tmp_path / "cache",
-        separator_factory=FakeSeparator().factory,
-        lyrics=lyric_path,
-        video_output=tmp_path / "video.mp4",
-        aligner_factory=FakeAligner().factory,
-        video_renderer=lambda *_args: None,
     )
     assert result.subtitle_overflow_count == 1
 
@@ -460,12 +475,14 @@ def test_invalid_language_fails_before_audio_and_cli_exits_2(
             song,
             tmp_path / "out.mp3",
             0,
+            make_options(
+                separator_factory=separator.factory,
+                lyrics_lang="jp",
+                lyrics=tmp_path / "lyrics.txt",
+                video_output=tmp_path / "out.mp4",
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
-            lyrics_lang="jp",
-            lyrics=tmp_path / "lyrics.txt",
-            video_output=tmp_path / "out.mp4",
         )
     assert separator.calls == 0
     result = CliRunner().invoke(
@@ -490,7 +507,7 @@ def test_invalid_language_fails_before_audio_and_cli_exits_2(
     ("language", "expected"), [("ja", "ja"), ("Japanese", "ja"), ("EN", "en"), ("korean", "ko")]
 )
 def test_language_codes_and_names_are_accepted(language: str, expected: str) -> None:
-    assert pipeline.validate_lyrics_language(language) == expected
+    assert validate_lyrics_language(language) == expected
 
 
 def test_ass_failure_keeps_valid_alignment_cache(
@@ -506,13 +523,17 @@ def test_ass_failure_keeps_valid_alignment_cache(
     calls = 0
 
     def write(
-        path: Path, units: list[lyrics.LyricUnit], alignment: align.Alignment, **kwargs: Any
+        path: Path,
+        units: list[lyrics.LyricUnit],
+        alignment: align.Alignment,
+        look: SubtitleLook,
+        **kwargs: Any,
     ) -> tuple[Path | None, int]:
         nonlocal calls
         calls += 1
         if calls == 1:
             raise ValueError("ASS 단계 오류")
-        return original(path, units, alignment, **kwargs)
+        return original(path, units, alignment, look, **kwargs)
 
     monkeypatch.setattr(subtitles, "write", write)
 
@@ -521,13 +542,15 @@ def test_ass_failure_keeps_valid_alignment_cache(
             song,
             tmp_path / "mr.mp3",
             0,
+            make_options(
+                separator_factory=FakeSeparator().factory,
+                lyrics=lyric_path,
+                video_output=tmp_path / "video.mp4",
+                aligner_factory=aligner.factory,
+                video_renderer=lambda *_args: None,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=FakeSeparator().factory,
-            lyrics=lyric_path,
-            video_output=tmp_path / "video.mp4",
-            aligner_factory=aligner.factory,
-            video_renderer=lambda *_args: None,
         )
 
     with pytest.raises(ValueError, match="ASS 단계 오류"):

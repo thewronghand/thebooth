@@ -10,6 +10,7 @@ from thebooth import library, models, write_access
 from thebooth.progress import Progress
 from thebooth.server.responses import error
 from thebooth.server.state import ServerState
+from thebooth.song_export import Drawing
 
 
 def add_make(app: FastAPI, state: ServerState) -> None:
@@ -88,11 +89,13 @@ def add_export(app: FastAPI, state: ServerState) -> None:
                         song_id,
                         options,
                         prepared,
+                        Drawing(
+                            video_renderer=video_renderer,
+                            live_frames=frame_requests,
+                            visualizer_style=body.visualizer_style,
+                        ),
                         progress=progress,
-                        video_renderer=video_renderer,
                         guide_revision=guide_revision,
-                        live_frames=frame_requests,
-                        visualizer_style=body.visualizer_style,
                     )
                 except (write_access.WriteBlocked, write_access.WriteFailed) as exc:
                     # 내보내기 폴더 쓰기 지점(library의 guard)에서 난 실패만 기록한다.

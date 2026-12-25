@@ -16,7 +16,7 @@ from fontTools.ttLib import TTCollection, TTFont  # type: ignore[import-untyped]
 from tests.test_editor_monitor import make_face, ready_song
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library
-from thebooth import cache, fonts, preview_video
+from thebooth import cache, fonts, preview_video, song_status, song_timing
 from thebooth.jobs import JobQueue
 from thebooth.progress import NullProgress, Progress
 
@@ -24,7 +24,7 @@ from thebooth.progress import NullProgress, Progress
 def video_song(tmp_path: Path, song_id: str) -> None:
     lib = make_library(tmp_path)
     song = lib.read(song_id)
-    _, alignment = lib._timing_alignment(song)
+    _, alignment = song_timing.timing_alignment(lib, song)
     folder = lib.folder(song_id)
     sound = folder / "source-audio.wav"
     assert song.source is not None
@@ -34,7 +34,7 @@ def video_song(tmp_path: Path, song_id: str) -> None:
     song.source.audio_size = stat.st_size
     song.source.audio_mtime_ns = stat.st_mtime_ns
     song.source.audio_sha256 = cache.file_sha256(sound)
-    separation, notes, alignment_key = lib._keys(song)
+    separation, notes, alignment_key = song_status.result_keys(lib, song)
     assert alignment_key is not None
     song.results.separation, song.results.notes, song.results.alignment = (
         separation,

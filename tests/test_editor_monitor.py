@@ -21,7 +21,8 @@ from tests.test_pipeline import FakeSeparator
 from tests.test_server import HEADERS, TOKEN, wait_for
 from tests.test_song_library import make_library, song_client
 from tests.test_timing_editor import _long_song
-from thebooth import cache, fonts, tools
+from thebooth import cache, fonts, song_status, song_timing, tools
+from thebooth.song import Background
 
 
 def make_face(family: str, weight: int) -> Any:
@@ -191,7 +192,7 @@ def test_proxy_job_edits_freshness_range_and_command(
     song_id, context, client = ready_song(tmp_path)
     lib = make_library(tmp_path)
     song = lib.read(song_id)
-    _, alignment = lib._timing_alignment(song)
+    _, alignment = song_timing.timing_alignment(lib, song)
     folder = lib.folder(song_id)
     audio = folder / "source-audio.wav"
     assert song.source is not None
@@ -201,7 +202,7 @@ def test_proxy_job_edits_freshness_range_and_command(
     song.source.audio_size = stat.st_size
     song.source.audio_mtime_ns = stat.st_mtime_ns
     song.source.audio_sha256 = cache.file_sha256(audio)
-    separation, notes, alignment_key = lib._keys(song)
+    separation, notes, alignment_key = song_status.result_keys(lib, song)
     assert alignment_key is not None
     song.results.separation, song.results.notes, song.results.alignment = (
         separation,
@@ -277,7 +278,6 @@ def test_proxy_job_edits_freshness_range_and_command(
 
 
 def test_non_video_and_background_token(tmp_path: Path) -> None:
-    from thebooth import library
 
     lib = make_library(tmp_path)
     song = lib.create(_long_song(tmp_path))
@@ -287,7 +287,7 @@ def test_non_video_and_background_token(tmp_path: Path) -> None:
         assert client.get(f"{base}/preview/background", headers=HEADERS).status_code == 404
         image = lib.folder(song.id) / "background.png"
         image.write_bytes(b"synthetic-image")
-        song.background = library.Background(filename=image.name, original_name="synthetic.png")
+        song.background = Background(filename=image.name, original_name="synthetic.png")
         lib.save(song)
         response = client.get(f"{base}/preview/background?token={TOKEN}")
         assert response.status_code == 200 and response.content == b"synthetic-image"

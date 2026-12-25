@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from thebooth import cache, lyrics, models, pipeline, pitch, preview_video, song_status
+from thebooth import (
+    cache,
+    lyric_alignment,
+    lyrics,
+    models,
+    pipeline,
+    pitch,
+    preview_video,
+    song_status,
+)
 from thebooth.audio import Audio
+from thebooth.lyric_alignment import LyricLines, alignment_grade, badly_aligned
+from thebooth.make_options import Factories
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import JobCancelled, Progress
 from thebooth.song import Song, require_source
@@ -19,27 +29,13 @@ from thebooth.song_status import ResultKey
 from thebooth.stems import Stems
 
 if TYPE_CHECKING:
-    from thebooth.align import Aligner, Alignment
+    from thebooth.align import Alignment
     from thebooth.alignment_report import AlignmentReport
     from thebooth.library import Library
     from thebooth.note import Note
-    from thebooth.pitch import PitchExtractor
 
 KARAOKE_MODEL = "melband-roformer-karaoke"
 ALIGN_VOCALS_MODEL = "htdemucs"
-
-type SeparatorFactory = Callable[[], tuple[pipeline.Separator, str]]
-type PitchFactory = Callable[[], tuple[PitchExtractor, str]]
-type AlignerFactory = Callable[[], tuple[Aligner, str]]
-
-
-@dataclass(frozen=True)
-class Factories:
-    """모델을 대신 만드는 함수. 비우면 설치된 모델을 쓴다."""
-
-    separator: SeparatorFactory | None = None
-    pitch: PitchFactory | None = None
-    aligner: AlignerFactory | None = None
 
 
 @dataclass(frozen=True)
@@ -105,7 +101,7 @@ def prepare_make(
 
 
 def _align(
-    work: _Work, mix: Audio, vocals: Audio, lyric: tuple[list[str], list[lyrics.LyricUnit]]
+    work: _Work, mix: Audio, vocals: Audio, lyric: LyricLines
 ) -> tuple[Alignment, AlignmentReport]:
     """가사를 정렬한다. 카라오케 모델 곡이 크게 어긋나면 다른 모델의 보컬로 한 번 더 한다.
 
@@ -115,18 +111,15 @@ def _align(
     from thebooth.alignment_report import AlignmentFailed
 
     song, reporter = work.song, work.reporter
-    lines, units = lyric
 
     def attempt(sound: Audio) -> tuple[Alignment, AlignmentReport]:
-        return pipeline.align_lyrics(
+        return lyric_alignment.align_lyrics(
             sound,
-            lines,
-            song.make_settings.lyrics_lang,
+            lyric,
             work.lib.models_root,
             reporter,
             work.factories.aligner,
             work.prepared.align_checkpoint,
-            units=units,
             source=song.id,
         )
 
@@ -136,7 +129,7 @@ def _align(
     except AlignmentFailed as exc:
         # 예외를 보관하면 traceback이 정렬 모델을 붙잡으므로 결과만 남긴다.
         report = exc.report
-    if song.make_settings.model_id == KARAOKE_MODEL and pipeline.badly_aligned(report):
+    if song.make_settings.model_id == KARAOKE_MODEL and badly_aligned(report):
         from thebooth.devices import release_memory
 
         reporter.check_cancelled()
@@ -154,7 +147,7 @@ def _align(
         except Exception as exc:
             reporter.message(f"다른 모델의 보컬로 정렬하지 못했습니다 ({type(exc).__name__}).")
         else:
-            if pipeline.alignment_grade(new_report) > pipeline.alignment_grade(report):
+            if alignment_grade(new_report) > alignment_grade(report):
                 return again, new_report
     if aligned is None:
         raise AlignmentFailed(report)
@@ -206,17 +199,17 @@ def _start(
         separation_key, note_key, alignment_key = song_status.result_keys(lib, song)
     hits = {"separation": False, "notes": False, "alignment": False}
     work = _Work(
-        lib,
-        song,
-        folder,
-        prepared,
-        factories,
-        reporter,
-        state,
-        separation_key,
-        note_key,
-        alignment_key,
-        hits,
+        lib=lib,
+        song=song,
+        folder=folder,
+        prepared=prepared,
+        factories=factories,
+        reporter=reporter,
+        state=state,
+        separation_key=separation_key,
+        note_key=note_key,
+        alignment_key=alignment_key,
+        hits=hits,
     )
     return work, mix
 
@@ -333,7 +326,7 @@ def _new_alignment(
     alignment_key: ResultKey,
     mix: Audio,
     vocals: Audio,
-    lyric: tuple[list[str], list[lyrics.LyricUnit]],
+    lyric: LyricLines,
 ) -> tuple[Alignment, AlignmentReport]:
     """가사를 새로 정렬하고 성공·실패를 곡의 마지막 정렬 기록에 남긴다."""
     work.reporter.message("가사 강제 정렬 중 (Whisper large-v3)...")
@@ -360,11 +353,12 @@ def _new_alignment(
 def _make_alignment(work: _Work, alignment_key: ResultKey, mix: Audio, vocals: Audio) -> None:
     lib, song, reporter = work.lib, work.song, work.reporter
     lines, units = lib._load_lyrics(song)
+    lyric = LyricLines(lines, units, song.make_settings.lyrics_lang)
     align_key = song_status.align_cache_key(alignment_key)
     reporter.stage("align")
     cached = _cached_alignment(work, align_key, vocals, units, len(lines))
     if cached is None:
-        aligned, report = _new_alignment(work, alignment_key, mix, vocals, (lines, units))
+        aligned, report = _new_alignment(work, alignment_key, mix, vocals, lyric)
     else:
         aligned, report = cached
         work.hits["alignment"] = True

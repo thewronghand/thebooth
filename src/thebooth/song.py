@@ -9,7 +9,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from thebooth import keys, pipeline, video_options
+from thebooth import keys, make_options, video_options
+from thebooth.subtitle_look import SubtitleExtras
 from thebooth.tone import ToneChoice
 from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
 from thebooth.visualizer.common import SquareView, VisualizerStyle, WideView
@@ -101,9 +102,9 @@ class ExportSettings(StrictModel):
     variants: list[Variant] = Field(min_length=1, max_length=12)
     guide: bool = False
     guide_level_db: float = Field(
-        default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
-        ge=pipeline.GUIDE_LEVEL_MIN_DB,
-        le=pipeline.GUIDE_LEVEL_MAX_DB,
+        default=make_options.GUIDE_LEVEL_DEFAULT_DB,
+        ge=make_options.GUIDE_LEVEL_MIN_DB,
+        le=make_options.GUIDE_LEVEL_MAX_DB,
     )
     mr_method: Literal["stems", "subtract"] = "stems"
     save_vocals: bool = False
@@ -171,9 +172,9 @@ class ScreenSettings(StrictModel):
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
-        default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
-        ge=pipeline.GUIDE_LEVEL_MIN_DB,
-        le=pipeline.GUIDE_LEVEL_MAX_DB,
+        default=make_options.GUIDE_LEVEL_DEFAULT_DB,
+        ge=make_options.GUIDE_LEVEL_MIN_DB,
+        le=make_options.GUIDE_LEVEL_MAX_DB,
     )
     # 편집기 믹서에서 정한 가이드 켜기·키(첫 항목)를 내보내기 기본값으로 쓴다
     guide: bool = False
@@ -321,3 +322,15 @@ def require_source(song: Song) -> Source:
 
 class UnreadableSong(ValueError):
     pass
+
+
+def subtitle_extras(
+    song: Song, ruby: bool | None, title_card: TitleCard | None, countdown: Countdown | None
+) -> SubtitleExtras:
+    return SubtitleExtras(
+        ruby=bool(ruby),
+        title=song.title,
+        artist=song.artist,
+        title_card=title_card.seconds if title_card else None,
+        countdown=countdown.min_gap if countdown else None,
+    )

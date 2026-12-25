@@ -10,9 +10,13 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
+from tests.flat_options import make_options
 from tests.test_melody import _fundamental
 from tests.test_pipeline import FakeSeparator, _song, _write_wav
 from thebooth import audio, cache, cli, melody, models, paths, pipeline, pitch
+from thebooth.make_options import Separator
+from thebooth.models import ModelNotInstalledError
+from thebooth.separators import separator_for
 from thebooth.stems import MrMethod, Stems, make_mr
 
 
@@ -39,11 +43,13 @@ def test_guide_off_does_not_load_pitch_and_guide_on_changes_mr(tmp_path: Path) -
         song,
         tmp_path / "off.mp3",
         0,
-        vocals_output=tmp_path / "off_voc.mp3",
+        make_options(
+            vocals_output=tmp_path / "off_voc.mp3",
+            separator_factory=separator.factory,
+            pitch_factory=extractor.factory,
+        ),
         models_root=tmp_path / "models",
         cache_root=tmp_path / "cache",
-        separator_factory=separator.factory,
-        pitch_factory=extractor.factory,
     )
     assert not off.guide and off.note_count == 0 and not off.note_cache_hit
     assert extractor.factories == extractor.calls == 0
@@ -51,12 +57,14 @@ def test_guide_off_does_not_load_pitch_and_guide_on_changes_mr(tmp_path: Path) -
         song,
         tmp_path / "on.mp3",
         0,
-        vocals_output=tmp_path / "on_voc.mp3",
-        guide=True,
+        make_options(
+            vocals_output=tmp_path / "on_voc.mp3",
+            guide=True,
+            separator_factory=separator.factory,
+            pitch_factory=extractor.factory,
+        ),
         models_root=tmp_path / "models",
         cache_root=tmp_path / "cache",
-        separator_factory=separator.factory,
-        pitch_factory=extractor.factory,
     )
     assert on.guide and on.note_count == 1 and not on.note_cache_hit
     assert extractor.factories == extractor.calls == 1
@@ -83,7 +91,7 @@ def test_guide_off_matches_original_mr(
     def save(_path: Path, data: audio.Audio, sample_rate: int = audio.SAMPLE_RATE) -> None:
         written.append(data.copy())
 
-    def separator_factory() -> tuple[pipeline.Separator, str]:
+    def separator_factory() -> tuple[Separator, str]:
         def separate(data: audio.Audio) -> Stems:
             return Stems(
                 vocals=(data * 0.5).astype(np.float32),
@@ -97,11 +105,9 @@ def test_guide_off_matches_original_mr(
         song,
         tmp_path / "out.mp3",
         key,
+        make_options(separator_factory=separator_factory, mr_method=method, guide=False),
         models_root=tmp_path / "models",
         cache_root=tmp_path / "cache",
-        separator_factory=separator_factory,
-        mr_method=method,
-        guide=False,
     )
     assert len(written) == 1
     np.testing.assert_array_equal(written[0], expected)
@@ -116,6 +122,7 @@ import sys
 from pathlib import Path
 import numpy as np
 from thebooth import pipeline
+from thebooth.make_options import Factories, MakeOptions
 from thebooth.stems import Stems
 
 root = Path(sys.argv[1])
@@ -126,8 +133,8 @@ def factory():
     return separate, "fake"
 
 pipeline.make(
-    song, root / "off.mp3", 0, models_root=root / "models",
-    cache_root=root / "cache", separator_factory=factory, guide=False,
+    song, root / "off.mp3", 0, MakeOptions(factories=Factories(separator=factory)),
+    models_root=root / "models", cache_root=root / "cache",
 )
 assert not ({"thebooth.pitch", "thebooth.melody", "torchfcpe"} & sys.modules.keys())
 """
@@ -158,13 +165,15 @@ def test_note_cache_uses_input_model_extractor_and_version(
             source,
             tmp_path / "out.mp3",
             key,
+            make_options(
+                model_id=model,
+                separator_factory=separator.factory,
+                guide=True,
+                pitch_extractor=pitch_name,
+                pitch_factory=extractor.factory,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            model_id=model,
-            separator_factory=separator.factory,
-            guide=True,
-            pitch_extractor=pitch_name,
-            pitch_factory=extractor.factory,
         )
 
     first = run(song)
@@ -194,11 +203,11 @@ def test_cached_notes_check_readiness_without_loading_model(
         song,
         tmp_path / "first.mp3",
         0,
+        make_options(
+            separator_factory=separator.factory, guide=True, pitch_factory=fake_pitch.factory
+        ),
         models_root=tmp_path / "models",
         cache_root=tmp_path / "cache",
-        separator_factory=separator.factory,
-        guide=True,
-        pitch_factory=fake_pitch.factory,
     )
     ready_calls: list[str] = []
 
@@ -215,10 +224,9 @@ def test_cached_notes_check_readiness_without_loading_model(
         song,
         tmp_path / "second.mp3",
         0,
+        make_options(separator_factory=separator.factory, guide=True),
         models_root=tmp_path / "models",
         cache_root=tmp_path / "cache",
-        separator_factory=separator.factory,
-        guide=True,
     )
     assert second.note_cache_hit and ready_calls == ["fcpe"]
     assert separator.calls == fake_pitch.calls == 1
@@ -234,7 +242,7 @@ def test_guide_output_moves_exactly_two_semitones(
     def save(path: Path, data: audio.Audio, sample_rate: int = audio.SAMPLE_RATE) -> None:
         written[path] = data.copy()
 
-    def separator_factory() -> tuple[pipeline.Separator, str]:
+    def separator_factory() -> tuple[Separator, str]:
         def separate(mix: audio.Audio) -> Stems:
             return Stems(vocals=mix, accompaniment=np.zeros_like(mix))
 
@@ -246,11 +254,11 @@ def test_guide_output_moves_exactly_two_semitones(
             song,
             tmp_path / f"{semitones}.mp3",
             semitones,
+            make_options(
+                separator_factory=separator_factory, guide=True, pitch_factory=extractor.factory
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=separator_factory,
-            guide=True,
-            pitch_factory=extractor.factory,
         )
         assert result.note_cache_hit == (semitones == 2)
     region = slice(audio.SAMPLE_RATE // 4, 3 * audio.SAMPLE_RATE // 2)
@@ -318,11 +326,11 @@ def test_bad_note_cache_reextracts_without_reseparating(tmp_path: Path) -> None:
             song,
             tmp_path / "out.mp3",
             0,
+            make_options(
+                separator_factory=separator.factory, guide=True, pitch_factory=extractor.factory
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
-            guide=True,
-            pitch_factory=extractor.factory,
         )
 
     run()
@@ -350,16 +358,15 @@ def test_cli_rejects_invalid_guide_options(tmp_path: Path, option: list[str]) ->
 
 def test_separator_rejects_pitch_model(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="보컬 분리 모델이 아닙니다"):
-        pipeline.separator_for("rmvpe", tmp_path)
+        separator_for("rmvpe", tmp_path)
     with pytest.raises(ValueError, match="보컬 분리 모델이 아닙니다"):
         pipeline.make(
             _song(tmp_path),
             tmp_path / "out.mp3",
             0,
+            make_options(model_id="rmvpe", separator_factory=FakeSeparator().factory),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            model_id="rmvpe",
-            separator_factory=FakeSeparator().factory,
         )
 
 
@@ -393,12 +400,14 @@ def test_make_rejects_bad_guide_level_before_separating(tmp_path: Path, level: f
             _song(tmp_path),
             tmp_path / "out.mp3",
             0,
-            guide=True,
-            guide_level_db=level,
+            make_options(
+                guide=True,
+                guide_level_db=level,
+                separator_factory=separator.factory,
+                pitch_factory=FakePitch().factory,
+            ),
             models_root=tmp_path / "models",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
-            pitch_factory=FakePitch().factory,
         )
     assert separator.calls == 0
     assert not (tmp_path / "out.mp3").exists()
@@ -409,11 +418,11 @@ def test_guide_off_ignores_nan_guide_level(tmp_path: Path) -> None:
         _song(tmp_path),
         tmp_path / "out.mp3",
         0,
-        guide=False,
-        guide_level_db=float("nan"),
+        make_options(
+            guide=False, guide_level_db=float("nan"), separator_factory=FakeSeparator().factory
+        ),
         models_root=tmp_path / "models",
         cache_root=tmp_path / "cache",
-        separator_factory=FakeSeparator().factory,
     )
     assert result.output.is_file()
 
@@ -427,17 +436,15 @@ def test_missing_rmvpe_is_detected_before_audio_or_separation(
         raise AssertionError("오디오를 먼저 읽으면 안 된다")
 
     monkeypatch.setattr(audio, "load_audio", fail_if_read)
-    assert pipeline.ModelNotInstalledError is models.ModelNotInstalledError
-    with pytest.raises(pipeline.ModelNotInstalledError, match="thebooth models pull rmvpe"):
+    assert ModelNotInstalledError is models.ModelNotInstalledError
+    with pytest.raises(ModelNotInstalledError, match="thebooth models pull rmvpe"):
         pipeline.make(
             tmp_path / "unread.wav",
             tmp_path / "out.mp3",
             0,
-            guide=True,
-            pitch_extractor="rmvpe",
+            make_options(guide=True, pitch_extractor="rmvpe", separator_factory=separator.factory),
             models_root=tmp_path / "empty",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
         )
     assert separator.calls == 0
 
@@ -459,10 +466,9 @@ def test_bad_fcpe_hash_is_detected_before_audio_or_separation(
             tmp_path / "unread.wav",
             tmp_path / "out.mp3",
             0,
-            guide=True,
+            make_options(guide=True, separator_factory=separator.factory),
             models_root=tmp_path / "empty",
             cache_root=tmp_path / "cache",
-            separator_factory=separator.factory,
         )
     assert separator.calls == 0
 

@@ -7,7 +7,12 @@ import pytest
 from pedalboard.io import AudioFile
 from typer.testing import CliRunner
 
+from tests.flat_options import make_options
 from thebooth import audio, cache, cli, models, paths, pipeline
+from thebooth.make_check import PathConflictError, PreparedMake
+from thebooth.make_options import Separator
+from thebooth.models import ModelNotInstalledError
+from thebooth.separators import demucs_separator, separator_for
 from thebooth.stems import Stems, make_mr
 
 SR = audio.SAMPLE_RATE
@@ -32,7 +37,7 @@ class FakeSeparator:
     def __init__(self) -> None:
         self.calls = 0
 
-    def factory(self) -> tuple[pipeline.Separator, str]:
+    def factory(self) -> tuple[Separator, str]:
         def run(mix: audio.Audio) -> Stems:
             self.calls += 1
             half = (mix * 0.5).astype(np.float32)
@@ -54,11 +59,21 @@ def test_make_uses_cache_on_second_run(tmp_path: Path) -> None:
     m, c = tmp_path / "m", tmp_path / "c"
 
     first = pipeline.make(
-        song, tmp_path / "a.mp3", -2, separator_factory=fake.factory, models_root=m, cache_root=c
+        song,
+        tmp_path / "a.mp3",
+        -2,
+        make_options(separator_factory=fake.factory),
+        models_root=m,
+        cache_root=c,
     )
     assert not first.cache_hit and first.device == "fake"
     second = pipeline.make(
-        song, tmp_path / "b.mp3", 3, separator_factory=fake.factory, models_root=m, cache_root=c
+        song,
+        tmp_path / "b.mp3",
+        3,
+        make_options(separator_factory=fake.factory),
+        models_root=m,
+        cache_root=c,
     )
     assert second.cache_hit and second.device is None
     assert fake.calls == 1
@@ -73,16 +88,31 @@ def test_make_cache_keyed_by_content(tmp_path: Path) -> None:
     fake = FakeSeparator()
     m, c = tmp_path / "m", tmp_path / "c"
     pipeline.make(
-        song, tmp_path / "a.mp3", 0, separator_factory=fake.factory, models_root=m, cache_root=c
+        song,
+        tmp_path / "a.mp3",
+        0,
+        make_options(separator_factory=fake.factory),
+        models_root=m,
+        cache_root=c,
     )
     renamed = tmp_path / "renamed.wav"
     renamed.write_bytes(song.read_bytes())
     pipeline.make(
-        renamed, tmp_path / "b.mp3", 0, separator_factory=fake.factory, models_root=m, cache_root=c
+        renamed,
+        tmp_path / "b.mp3",
+        0,
+        make_options(separator_factory=fake.factory),
+        models_root=m,
+        cache_root=c,
     )
     assert fake.calls == 1  # 이름만 다르고 내용이 같으면 재사용
     pipeline.make(
-        other, tmp_path / "c.mp3", 0, separator_factory=fake.factory, models_root=m, cache_root=c
+        other,
+        tmp_path / "c.mp3",
+        0,
+        make_options(separator_factory=fake.factory),
+        models_root=m,
+        cache_root=c,
     )
     assert fake.calls == 2
 
@@ -94,15 +124,15 @@ def test_make_rejects_key_before_separating(tmp_path: Path) -> None:
             _song(tmp_path),
             tmp_path / "a.mp3",
             13,
+            make_options(separator_factory=fake.factory),
             models_root=tmp_path,
             cache_root=tmp_path,
-            separator_factory=fake.factory,
         )
     assert fake.calls == 0
 
 
 def test_make_without_model_explains_pull(tmp_path: Path) -> None:
-    with pytest.raises(pipeline.ModelNotInstalledError, match="models pull htdemucs"):
+    with pytest.raises(ModelNotInstalledError, match="models pull htdemucs"):
         pipeline.make(
             _song(tmp_path),
             tmp_path / "a.mp3",
@@ -144,7 +174,7 @@ _installed = models.is_installed(models.get_spec("htdemucs"), paths.models_dir()
 @pytest.mark.slow
 @pytest.mark.skipif(not _installed, reason="htdemucs 미설치 — `thebooth models pull htdemucs`")
 def test_real_separation_shapes(tmp_path: Path) -> None:
-    separator, device = pipeline.demucs_separator(paths.models_dir(), progress=False)
+    separator, device = demucs_separator(paths.models_dir(), progress=False)
     mix = audio.load_audio(_song(tmp_path))
     stems = separator(mix)
     assert device in ("cuda", "mps", "cpu")
@@ -160,17 +190,20 @@ def test_make_refuses_to_overwrite_input(tmp_path: Path) -> None:
     before = song.read_bytes()
     fake = FakeSeparator()
     m, c = tmp_path / "m", tmp_path / "c"
-    with pytest.raises(pipeline.PathConflictError):
-        pipeline.make(song, song, 0, models_root=m, cache_root=c, separator_factory=fake.factory)
-    with pytest.raises(pipeline.PathConflictError):
+    with pytest.raises(PathConflictError):
+        pipeline.make(
+            song, song, 0, make_options(separator_factory=fake.factory), models_root=m, cache_root=c
+        )
+    with pytest.raises(PathConflictError):
         pipeline.make(
             song,
             tmp_path / "a.mp3",
             0,
-            vocals_output=tmp_path / "sub" / ".." / "a.mp3",
+            make_options(
+                vocals_output=tmp_path / "sub" / ".." / "a.mp3", separator_factory=fake.factory
+            ),
             models_root=m,
             cache_root=c,
-            separator_factory=fake.factory,
         )
     assert song.read_bytes() == before
     assert fake.calls == 0
@@ -182,11 +215,11 @@ def test_make_writes_vocals_and_stems_method(tmp_path: Path) -> None:
         _song(tmp_path),
         tmp_path / "mr.mp3",
         0,
-        vocals_output=tmp_path / "voc.mp3",
-        mr_method="stems",
+        make_options(
+            vocals_output=tmp_path / "voc.mp3", mr_method="stems", separator_factory=fake.factory
+        ),
         models_root=tmp_path / "m",
         cache_root=tmp_path / "c",
-        separator_factory=fake.factory,
     )
     assert result.vocals_output is not None
     for out in (result.output, result.vocals_output):
@@ -199,7 +232,7 @@ def test_make_writes_vocals_and_stems_method(tmp_path: Path) -> None:
 class SkewedSeparator:
     """보컬 0.5배, 반주 0.2배 — subtract(0.5배)와 stems(0.2배) 결과가 달라 기본값을 구분한다."""
 
-    def factory(self) -> tuple[pipeline.Separator, str]:
+    def factory(self) -> tuple[Separator, str]:
         def run(mix: audio.Audio) -> Stems:
             return Stems(
                 vocals=(mix * 0.5).astype(np.float32), accompaniment=(mix * 0.2).astype(np.float32)
@@ -213,9 +246,9 @@ def test_make_defaults_to_stems_method(tmp_path: Path) -> None:
         _song(tmp_path),
         tmp_path / "mr.mp3",
         0,
+        make_options(separator_factory=SkewedSeparator().factory),
         models_root=tmp_path / "m",
         cache_root=tmp_path / "c",
-        separator_factory=SkewedSeparator().factory,
     )
     # 원곡 0.3 × 반주 0.2 = 0.06 (subtract였다면 0.15)
     assert float(np.abs(audio.load_audio(result.output)).max()) == pytest.approx(0.06, abs=0.01)
@@ -234,7 +267,12 @@ def test_make_reseparates_on_cache_shape_mismatch(tmp_path: Path) -> None:
     short = np.zeros((2, 10), dtype=np.float32)
     cache.save(c, cache.file_sha256(song), pipeline._cache_key("htdemucs"), Stems(short, short))
     result = pipeline.make(
-        song, tmp_path / "a.mp3", 0, models_root=m, cache_root=c, separator_factory=fake.factory
+        song,
+        tmp_path / "a.mp3",
+        0,
+        make_options(separator_factory=fake.factory),
+        models_root=m,
+        cache_root=c,
     )
     assert not result.cache_hit and fake.calls == 1
 
@@ -288,23 +326,20 @@ def test_make_uses_model_specific_cache(tmp_path: Path) -> None:
             song,
             tmp_path / "a.mp3",
             0,
+            make_options(model_id=model_id, separator_factory=fake.factory),
             models_root=m,
             cache_root=c,
-            model_id=model_id,
-            separator_factory=fake.factory,
         )
     assert fake.calls == 2  # 모델이 다르면 다시 분리, 같은 모델로 돌아오면 캐시
 
 
 def test_make_without_roformer_explains_pull(tmp_path: Path) -> None:
-    with pytest.raises(
-        pipeline.ModelNotInstalledError, match="models pull melband-roformer-karaoke"
-    ):
+    with pytest.raises(ModelNotInstalledError, match="models pull melband-roformer-karaoke"):
         pipeline.make(
             _song(tmp_path),
             tmp_path / "a.mp3",
             0,
-            model_id="melband-roformer-karaoke",
+            make_options(model_id="melband-roformer-karaoke"),
             models_root=tmp_path / "empty",
             cache_root=tmp_path / "c",
         )
@@ -338,7 +373,7 @@ def test_separator_for_rejects_unknown_arch(
     odd = dataclasses.replace(models.get_spec("htdemucs"), arch="nope")
     monkeypatch.setattr(models, "get_spec", lambda _id: odd)
     with pytest.raises(ValueError, match="지원하지 않는 모델 구조"):
-        pipeline.separator_for("htdemucs", tmp_path)
+        separator_for("htdemucs", tmp_path)
 
 
 def test_cli_reuses_single_preflight(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -348,7 +383,7 @@ def test_cli_reuses_single_preflight(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     original_validate = pipeline.validate_make
     calls = 0
 
-    def validate(*args: Any, **kwargs: Any) -> pipeline.PreparedMake:
+    def validate(*args: Any, **kwargs: Any) -> PreparedMake:
         nonlocal calls
         calls += 1
         return original_validate(*args, **kwargs)

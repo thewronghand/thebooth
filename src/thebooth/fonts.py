@@ -16,7 +16,8 @@ from pathlib import Path
 
 from fontTools.ttLib import TTCollection, TTFont, TTLibError  # type: ignore[import-untyped]
 
-from thebooth import lyric_theme, subtitles
+from thebooth import lyric_theme
+from thebooth.subtitles import typefaces
 from thebooth.visualizer.common import mono_font
 
 _FONT_LOCK = threading.Lock()
@@ -41,7 +42,7 @@ class FontFace:
 
 
 def candidates() -> list[FontFace]:
-    jp, box, kr = subtitles.fonts()
+    jp, box, kr = typefaces.fonts()
     mono = mono_font()
     if sys.platform == "darwin":
         root = Path("/System/Library/Fonts")
@@ -70,7 +71,7 @@ def candidates() -> list[FontFace]:
 def list_fonts() -> dict[str, object]:
     """미리보기 글꼴. `style`이 있는 것은 그 테마에서만 쓰고, 읽지 못하는 테마 글꼴은 뺀다."""
     return {
-        "default_font": subtitles.fonts()[2],
+        "default_font": typefaces.fonts()[2],
         "fonts": [
             *({"key": face.key, "family": face.family} for face in candidates()),
             *(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import tempfile
 import time
@@ -12,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from thebooth import cache, tools, video
 from thebooth.progress import Progress
-from thebooth.video_options import VIDEO_FORMAT_WHITELIST
+from thebooth.video_command import proxy_command
 
 if TYPE_CHECKING:
     from thebooth.library import Library, Song
@@ -90,7 +89,6 @@ def create(library: Library, song: Song, reporter: Progress) -> None:
         raise ValueError("보관된 원본 영상이 변경되었습니다.")
     ffmpeg = tools.ffmpeg_path(library.models_root)
     duration = video.audio_duration(library.source_audio_path(song), progress=reporter)
-    frames = math.ceil(math.nextafter(duration * 30, -math.inf))
     directory = folder / "preview"
     directory.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix=".video-", suffix=".mp4", dir=directory)
@@ -98,53 +96,7 @@ def create(library: Library, song: Song, reporter: Progress) -> None:
     temporary = Path(name)
     metadata: Path | None = None
     try:
-        filters = (
-            f"[0:V:0]fps=30:start_time=0,scale=iw*sar:ih,setsar=1,"
-            f"scale=-2:540,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop=-1,"
-            f"trim=end_frame={frames}[v]"
-        )
-        command = [
-            str(ffmpeg),
-            "-nostdin",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-format_whitelist",
-            VIDEO_FORMAT_WHITELIST,
-            "-protocol_whitelist",
-            "file,pipe",
-            "-i",
-            str(source.resolve()),
-            "-filter_complex",
-            filters,
-            "-map",
-            "[v]",
-            "-map_metadata",
-            "-1",
-            "-map_chapters",
-            "-1",
-            "-an",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "20",
-            "-pix_fmt",
-            "yuv420p",
-            "-g",
-            "30",
-            "-keyint_min",
-            "30",
-            "-sc_threshold",
-            "0",
-            "-movflags",
-            "+faststart",
-            "-progress",
-            "pipe:1",
-            str(temporary),
-        ]
+        command = proxy_command(ffmpeg, source.resolve(), temporary, duration)
         reporter.stage("proxy")
         reporter.message("미리보기 영상 만드는 중")
         video._run_ffmpeg(command, str(directory), _ProxyProgress(reporter), duration)

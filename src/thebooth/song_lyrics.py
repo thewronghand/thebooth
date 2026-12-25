@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from thebooth import atomic_file, lyrics, lyrics_editor, pipeline, timing
+from thebooth import atomic_file, lyrics, lyrics_editor, make_check, timing
 from thebooth.song import Song
 
 if TYPE_CHECKING:
@@ -43,7 +43,7 @@ def recover_lyrics(folder: Path) -> None:
 def set_lyrics(lib: Library, song_id: str, source: Path, extra: Path | None, language: str) -> Song:
     if not source.is_absolute() or (extra is not None and not extra.is_absolute()):
         raise ValueError("가사 경로는 절대 경로여야 합니다.")
-    language = pipeline.validate_lyrics_language(language)
+    language = make_check.validate_lyrics_language(language)
     with lib.lock:
         song = lib.read(song_id)
         folder = lib.folder(song_id) / "lyrics"

@@ -8,7 +8,7 @@ from typing import Any, Literal
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
-from thebooth import library, pipeline, playback, timing
+from thebooth import library, make_options, playback, waveform
 from thebooth.note import Note
 from thebooth.server.requests import KeyPreviewRequest, NotesRequest
 from thebooth.server.responses import error, playback_response
@@ -23,17 +23,17 @@ def _original_waveform(state: ServerState, song_id: str, points: int) -> dict[st
     with state.song_library.lock:
         song = state.song_library.read(song_id)
         path = state.song_library.folder(song_id) / "waveform-original.json"
-        saved = timing.cached_waveform(path, key(song), points)
+        saved = waveform.cached_waveform(path, key(song), points)
     if saved is not None:
         return saved
     # 압축 음원은 디코딩에 몇 초가 걸려 잠금 밖에서 읽는다
     mix = state.song_library.load_source_audio(song)
     if mix.size == 0:
         raise ValueError("원곡 음원을 읽을 수 없습니다.")
-    result = timing.build_waveform(mix, key(song), points)
+    result = waveform.build_waveform(mix, key(song), points)
     with state.song_library.lock:
         state.song_library.read(song_id)
-        timing.save_waveform(path, result)
+        waveform.save_waveform(path, result)
     return result
 
 
@@ -66,13 +66,13 @@ def add_waveform(app: FastAPI, state: ServerState) -> None:
             with song_library.lock:
                 if kind == "mr":
                     folder, path, key = state.stem(song_id, "accompaniment")
-                    return timing.waveform(path, folder / "waveform-mr.json", key, points)
+                    return waveform.waveform(path, folder / "waveform-mr.json", key, points)
                 folder, path, key = state.stem(song_id)
                 if ranged:
                     if start is None or end is None:
                         raise ValueError("파형 구간의 시작과 끝을 모두 입력하세요.")
-                    return timing.waveform_range(path, key, start, end, points)
-                return timing.waveform(path, folder / "waveform.json", key, points)
+                    return waveform.waveform_range(path, key, start, end, points)
+                return waveform.waveform(path, folder / "waveform.json", key, points)
         except (ValueError, OSError) as exc:
             if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
                 raise
@@ -135,7 +135,7 @@ def add_playback(app: FastAPI, state: ServerState) -> None:
                 folder = song_library.folder(song_id)
                 if kind == "vocals":
                     folder, path, key = state.stem(song_id)
-                    path = timing.vocal_wav(path, folder / ".playback" / "vocals.wav", key)
+                    path = waveform.vocal_wav(path, folder / ".playback" / "vocals.wav", key)
                 else:
                     path = song_library.source_audio_path(song)
                 if not path.is_file():
@@ -149,14 +149,14 @@ def add_playback(app: FastAPI, state: ServerState) -> None:
     @app.get("/songs/{song_id}/preview/peak")
     def preview_peak(
         song_id: str,
-        guide_db: float = pipeline.GUIDE_LEVEL_DEFAULT_DB,
+        guide_db: float = make_options.GUIDE_LEVEL_DEFAULT_DB,
         mr_method: Literal["stems", "subtract"] = "stems",
         guide: bool = False,
         semitones: int = 0,
     ) -> Any:
         if (
             not math.isfinite(guide_db)
-            or not pipeline.GUIDE_LEVEL_MIN_DB <= guide_db <= pipeline.GUIDE_LEVEL_MAX_DB
+            or not make_options.GUIDE_LEVEL_MIN_DB <= guide_db <= make_options.GUIDE_LEVEL_MAX_DB
         ):
             return error("가이드 음량 범위가 올바르지 않습니다.", 400)
         try:

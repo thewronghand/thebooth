@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from tests.conftest import REAL_FFMPEG_OVERRIDE, REAL_MODELS_ROOT
+from tests.flat_options import subtitle_look
 from tests.test_editor_batch import _aligner_factory
 from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
@@ -24,6 +25,7 @@ from thebooth import library, lyrics, models, subtitles, tools
 from thebooth.align import Word
 from thebooth.audio import SAMPLE_RATE
 from thebooth.melody import Note
+from thebooth.song_export import VISUALIZER_NEEDS_APP, Drawing
 from thebooth.video_options import Resolution, scale
 from thebooth.visualizer.common import SQUARE, WIDE_TOP, Scene, slots
 from thebooth.visualizer.levels import vocal_levels
@@ -50,10 +52,15 @@ def test_old_pitch_bars_setting_becomes_radar_and_bars() -> None:
 def test_nothing_changes_the_lyrics_without_notes_or_slots() -> None:
     unit = lyrics.LyricUnit("가나", (1,), (0,), "발음", "번역", (1, 1), ("가나",), ())
     alignment = [[Word("가나", 2, 3, 1)]]
-    plain = subtitles.generate([unit], alignment, box=True)
+    plain = subtitles.generate([unit], alignment, subtitle_look(box=True))
     for scene in (None, Scene([], "graph", "bars"), Scene([Note(2, 3, 60)])):
-        assert subtitles.generate([unit], alignment, box=True, visualizer=scene) == plain
-    drawn = subtitles.generate([unit], alignment, box=True, visualizer=Scene(_melody(), "graph"))
+        assert (
+            subtitles.generate([unit], alignment, subtitle_look(box=True), visualizer=scene)
+            == plain
+        )
+    drawn = subtitles.generate(
+        [unit], alignment, subtitle_look(box=True), visualizer=Scene(_melody(), "graph")
+    )
     assert "VIZ" not in drawn and "\\p4" not in drawn
 
 
@@ -77,7 +84,10 @@ def test_lyrics_and_countdown_stay_clear_of_the_slots(resolution: Resolution) ->
     def generate(square: Any) -> str:
         scene = Scene(notes, square, "bars")
         return subtitles.generate(
-            units, alignment, resolution=resolution, box=True, countdown=5, visualizer=scene
+            units,
+            alignment,
+            subtitle_look(resolution=resolution, box=True, countdown=5),
+            visualizer=scene,
         )
 
     ass = generate("graph")
@@ -134,7 +144,7 @@ def test_notes_changed_after_preparing_stop_the_export(tmp_path: Path) -> None:
     prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
     (lib.folder(song.id) / "notes.json").unlink()
     with pytest.raises(ValueError, match="notes.json"):
-        lib.export(song.id, settings, prepared, video_renderer=renderer)
+        lib.export(song.id, settings, prepared, Drawing(video_renderer=renderer))
     assert not list(tmp_path.glob("*.mp4"))
 
 
@@ -145,7 +155,7 @@ def test_a_visualizer_video_needs_the_app_to_draw_the_layer(tmp_path: Path) -> N
     settings = options(tmp_path, formats=["mp3", "mp4"], lyrics=False, square_view="radar")
     prepared = lib.prepare_export(song.id, settings, video_renderer=renderer)
     before = lib.read(song.id).export_defaults
-    with pytest.raises(ValueError, match=library.VISUALIZER_NEEDS_APP):
+    with pytest.raises(ValueError, match=VISUALIZER_NEEDS_APP):
         lib.export(song.id, settings, prepared)
     assert lib.read(song.id).export_defaults == before
     assert not list(tmp_path.glob("*.mp3")) and not list(tmp_path.glob("*.mp4"))

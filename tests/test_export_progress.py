@@ -11,8 +11,8 @@ from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import lyric_file, make_library, make_song, options
 from thebooth import tools
+from thebooth.export_plan import KEY_UNITS
 from thebooth.export_plan import key_spans as _key_spans
-from thebooth.library import KEY_UNITS
 from thebooth.progress import JobCancelled, NullProgress, SpanProgress
 
 

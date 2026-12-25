@@ -7,17 +7,20 @@ from typing import Annotated, Literal, cast
 
 import typer
 
-from thebooth import keys, models, paths, pipeline, tools
+from thebooth import keys, make_options, models, paths, pipeline, tools
 from thebooth.audio import MAX_SEMITONES
+from thebooth.make_check import PathConflictError
+from thebooth.make_options import MakeOptions, SoundOptions, VideoOptions
 from thebooth.progress import ConsoleProgress
 from thebooth.stems import MrMethod
+from thebooth.subtitle_look import SubtitleExtras
 from thebooth.video_options import (
     DEFAULT_RESOLUTION,
     VIDEO_FFMPEG_MISSING,
     VIDEO_UNREADABLE,
+    Backdrop,
     Background,
     Resolution,
-    SubtitleExtras,
     dimensions,
     validate_background,
     validate_video,
@@ -104,7 +107,7 @@ def make(
             "-m",
             help="분리 모델 id (`models list` 참고). melband-roformer-karaoke는 코러스를 남긴다",
         ),
-    ] = pipeline.DEFAULT_MODEL_ID,
+    ] = make_options.DEFAULT_MODEL_ID,
     guide: Annotated[
         bool,
         typer.Option(
@@ -116,11 +119,11 @@ def make(
         float,
         typer.Option(
             "--guide-level",
-            min=pipeline.GUIDE_LEVEL_MIN_DB,
-            max=pipeline.GUIDE_LEVEL_MAX_DB,
+            min=make_options.GUIDE_LEVEL_MIN_DB,
+            max=make_options.GUIDE_LEVEL_MAX_DB,
             help="원래 보컬 대비 가이드 음량 (dB)",
         ),
-    ] = pipeline.GUIDE_LEVEL_DEFAULT_DB,
+    ] = make_options.GUIDE_LEVEL_DEFAULT_DB,
     pitch: Annotated[
         str, typer.Option("--pitch", help="가이드 음높이 추출기: fcpe(기본) | rmvpe")
     ] = "fcpe",
@@ -194,11 +197,9 @@ def make(
     if artist is not None and len(artist.strip()) > 200:
         typer.echo("가수 이름은 200자 이하여야 합니다.", err=True)
         raise typer.Exit(2)
-    if not guide and (pitch != "fcpe" or guide_level != pipeline.GUIDE_LEVEL_DEFAULT_DB):
+    if not guide and (pitch != "fcpe" or guide_level != make_options.GUIDE_LEVEL_DEFAULT_DB):
         typer.echo("참고: --guide가 없어 --pitch·--guide-level은 적용되지 않습니다.", err=True)
     gender_switch = cast(keys.GenderSwitch | None, gender)
-    method = cast(MrMethod, mr_method)
-    pitch_name = cast(Literal["fcpe", "rmvpe"], pitch)
     root = paths.models_dir()
     try:
         chosen_resolution = (
@@ -206,81 +207,63 @@ def make(
         )
         dimensions(chosen_resolution)
         semitones = keys.total_semitones(gender_switch, key)
-        prepared = pipeline.validate_make(
-            input_path,
-            output,
-            semitones,
-            models_root=root,
+        chosen_background = cast(Background | None, video_background) if video is not None else None
+        extras = SubtitleExtras()
+        if ruby or title_card is not None or countdown is not None:
+            extras = SubtitleExtras(
+                ruby=ruby,
+                title=title.strip() if title and title.strip() else input_path.stem,
+                artist=artist.strip() if artist and artist.strip() else None,
+                title_card=title_card,
+                countdown=countdown,
+            )
+        options = MakeOptions(
             vocals_output=vocals,
-            mr_method=method,
-            model_id=model,
-            guide=guide,
-            guide_level_db=guide_level,
-            pitch_extractor=pitch_name,
-            lyrics=lyrics,
-            lyrics_extra=lyrics_extra,
-            lyrics_lang=lyrics_lang,
-            video_output=video,
-            background=background,
-            video_background=cast(Background | None, video_background)
-            if video is not None
-            else None,
-            resolution=chosen_resolution,
-            box=box,
-            box_opacity=box_opacity,
+            sound=SoundOptions(
+                mr_method=cast(MrMethod, mr_method),
+                model_id=model,
+                guide=guide,
+                guide_level_db=guide_level,
+                pitch_extractor=cast(Literal["fcpe", "rmvpe"], pitch),
+            ),
+            video=VideoOptions(
+                output=video,
+                lyrics=lyrics,
+                lyrics_extra=lyrics_extra,
+                lyrics_lang=lyrics_lang,
+                background=background,
+                video_background=chosen_background,
+                resolution=chosen_resolution,
+                box=box,
+                box_opacity=box_opacity,
+                extras=extras,
+            ),
         )
+        prepared = pipeline.validate_make(input_path, output, semitones, options, models_root=root)
     except KeyError as e:
         typer.echo(str(e.args[0]), err=True)
         raise typer.Exit(2) from e
     except ValueError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
-    except (pipeline.ModelNotInstalledError, OSError) as e:
+    except (models.ModelNotInstalledError, OSError) as e:
         typer.echo(f"실패: {e}", err=True)
         raise typer.Exit(1) from e
-    lyrics_lang = prepared.lyrics_lang
-
-    extras: SubtitleExtras = {}
-    if ruby or title_card is not None or countdown is not None:
-        extras = {
-            "ruby": ruby,
-            "title": title.strip() if title and title.strip() else input_path.stem,
-            "artist": artist.strip() if artist and artist.strip() else None,
-            "title_card": title_card,
-            "countdown": countdown,
-        }
     try:
         result = pipeline.make(
             input_path,
             output,
             semitones,
+            options,
             models_root=root,
             cache_root=paths.cache_dir(),
-            vocals_output=vocals,
-            mr_method=method,
-            model_id=model,
-            guide=guide,
-            guide_level_db=guide_level,
-            pitch_extractor=pitch_name,
-            lyrics=lyrics,
-            lyrics_extra=lyrics_extra,
-            lyrics_lang=lyrics_lang,
-            video_output=video,
-            background=background,
-            video_background=cast(Background | None, video_background)
-            if video is not None
-            else None,
-            resolution=chosen_resolution,
-            box=box,
-            box_opacity=box_opacity,
-            **extras,
             progress=ConsoleProgress(),
             prepared=prepared,
         )
-    except pipeline.PathConflictError as e:
+    except PathConflictError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
-    except (pipeline.ModelNotInstalledError, ValueError, OSError) as e:
+    except (models.ModelNotInstalledError, ValueError, OSError) as e:
         # 디코딩 불가 입력·모델 형식 오류·쓰기 실패 — traceback 대신 한 줄로
         message = tools.ffmpeg_install_message() if str(e) == VIDEO_FFMPEG_MISSING else str(e)
         typer.echo(f"실패: {message}", err=True)
@@ -296,7 +279,7 @@ def make(
     typer.echo(f"{source} → MR 저장: {result.output} ({keys.describe(gender_switch, key)})")
     if result.guide:
         note_source = "캐시 재사용" if result.note_cache_hit else "추출 완료"
-        typer.echo(f"멜로디 가이드: {pitch_name}, 음표 {result.note_count}개 ({note_source})")
+        typer.echo(f"멜로디 가이드: {pitch}, 음표 {result.note_count}개 ({note_source})")
     if result.vocals_output:
         typer.echo(f"보컬 저장: {result.vocals_output}")
     if result.video_output is not None:
@@ -407,10 +390,8 @@ def render_video(
                 audio,
                 output,
                 paths.models_dir(),
+                Backdrop(chosen_resolution, background, source_video),
                 progress=ConsoleProgress(),
-                background=background,
-                **({"source_video": source_video} if source_video is not None else {}),
-                resolution=chosen_resolution,
             )
     except (models.ModelNotInstalledError, ValueError, OSError) as e:
         typer.echo(f"실패: {e}", err=True)

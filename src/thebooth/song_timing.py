@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from thebooth import audio, cache, lyrics, song_status, timing
+from thebooth import audio, cache, lyrics, song_status, timing, timing_batch
 from thebooth.song import Song
 
 if TYPE_CHECKING:
@@ -40,7 +40,7 @@ def subtitle_overrides(
     path = lib.folder(song_id) / "char_timing.json"
     if draft is None:
         return timing.overrides(timing.blocks(units, aligned, path)), []
-    _, rows, problems = timing.prepare_batch(path, units, aligned, draft)
+    _, rows, problems = timing_batch.prepare_batch(path, units, aligned, draft)
     return timing.overrides(rows), problems
 
 
@@ -89,7 +89,7 @@ def _decorate_timing_blocks(
         )
         row["resolved"] = row["issue"] is not None and row["modified"]
         # 자막은 위·아래 두 자리를 번갈아 쓰므로 충돌하는 것은 같은 자리 줄(±2)뿐이다.
-        # 바로 앞뒤 줄과의 겹침은 출력에 문제가 없다. 최종 검증은 subtitles._blocks가 한다.
+        # 바로 앞뒤 줄과의 겹침은 출력에 문제가 없다. 최종 검증은 place_blocks가 한다.
         row["allowed_start"] = (
             rows[index - 2]["chars"][-1]["end"] if index >= 2 and rows[index - 2]["chars"] else 0.0
         )
@@ -109,10 +109,10 @@ def save_timing_blocks(
     with lib.lock:
         units, aligned = timing_alignment(lib, lib.read(song_id))
         path = lib.folder(song_id) / "char_timing.json"
-        data, rows, problems = timing.prepare_batch(path, units, aligned, updates)
+        data, rows, problems = timing_batch.prepare_batch(path, units, aligned, updates)
         if any(problem["level"] == "error" for problem in problems):
             return rows, problems
         # 응답에 필요한 모든 조회를 파일 교체 전에 끝내 원자성을 유지한다.
         rows = _decorate_timing_blocks(lib, song_id, rows)
-        timing._write(path, data, timing._counts([unit.text for unit in units]))
+        timing._write(path, data, timing.count_texts([unit.text for unit in units]))
         return rows, problems

@@ -10,8 +10,10 @@ from typing import NoReturn
 import numpy as np
 import pytest
 
-from thebooth import audio, devices, jobs, pipeline
+from thebooth import audio, devices, jobs, lyric_alignment, pipeline
 from thebooth.jobs import JobQueue
+from thebooth.lyric_alignment import LyricLines
+from thebooth.make_options import Separator
 from thebooth.progress import JobCancelled, NullProgress, Progress
 from thebooth.stems import Stems
 
@@ -56,7 +58,7 @@ def test_model_stages_release_after_success(releases: list[str], tmp_path: Path)
 def test_model_stages_release_after_failure(releases: list[str], tmp_path: Path) -> None:
     mix = np.zeros((2, audio.SAMPLE_RATE), dtype=np.float32)
 
-    def broken() -> tuple[pipeline.Separator, str]:
+    def broken() -> tuple[Separator, str]:
         raise ValueError("모델을 읽지 못함")
 
     with pytest.raises(ValueError, match="모델을 읽지 못함"):
@@ -76,14 +78,8 @@ def test_pitch_and_align_stages_release_after_failure(releases: list[str], tmp_p
     assert releases == ["release"]
 
     with pytest.raises(ValueError, match="모델을 읽지 못함"):
-        pipeline.align_lyrics(
-            vocals,
-            ["가"],
-            "ko",
-            tmp_path,
-            NullProgress(),
-            _broken_loader,
-            units=[],
+        lyric_alignment.align_lyrics(
+            vocals, LyricLines(["가"], [], "ko"), tmp_path, NullProgress(), _broken_loader
         )
     assert releases == ["release", "release"]
 

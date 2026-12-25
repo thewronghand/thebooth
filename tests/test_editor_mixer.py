@@ -16,7 +16,7 @@ from tests.test_guide_pipeline import FakePitch
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library, song_client
-from thebooth import audio, cache, melody, pipeline, playback
+from thebooth import audio, cache, melody, pipeline, playback, song_status
 
 
 def prepare(client: TestClient, tmp_path: Path) -> tuple[str, Path]:
@@ -477,7 +477,7 @@ def test_track_cache_changes_with_separation_and_note_result_keys(tmp_path: Path
         old_guide = set((folder / ".playback").glob("mixer-guide-*.wav"))
         song.make_settings.model_id = "melband-roformer"
         song.make_settings.pitch_extractor = "rmvpe"
-        separation, new_notes, _ = lib._keys(song)
+        separation, new_notes, _ = song_status.result_keys(lib, song)
         song.results.separation = separation
         song.results.notes = new_notes
         cache.save_melody_file(

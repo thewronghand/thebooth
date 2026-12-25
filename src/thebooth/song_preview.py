@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any
 
 from thebooth import (
     lyrics,
@@ -14,7 +14,8 @@ from thebooth import (
     subtitles,
     video_options,
 )
-from thebooth.song import Countdown, TitleCard, require_source
+from thebooth.song import Countdown, TitleCard, require_source, subtitle_extras
+from thebooth.subtitle_look import SubtitleLook
 from thebooth.tone import DARK, Shade, ToneChoice
 from thebooth.video_options import VIDEO_FFMPEG_MISSING, Resolution, selected_background
 from thebooth.visualizer.common import (
@@ -31,20 +32,6 @@ from thebooth.visualizer.common import (
 if TYPE_CHECKING:
     from thebooth.align import Alignment
     from thebooth.library import Library
-
-
-class PreviewOptions(TypedDict, total=False):
-    """`Library.preview_subtitles`에 이름으로 넘기는 값. 뜻과 기본값은 `PreviewScreen`과 같다."""
-
-    ruby: bool | None
-    title_card: TitleCard | None
-    countdown: Countdown | None
-    pitch_bars: bool | None
-    box_tone: ToneChoice | None
-    background: video_options.Background | None
-    square_view: SquareView | None
-    wide_view: WideView | None
-    visualizer_style: VisualizerStyle
 
 
 @dataclass(frozen=True)
@@ -125,18 +112,16 @@ def preview_subtitles(
         ass, overflow = subtitles.generate_with_warnings(
             units,
             aligned,
-            resolution=screen.resolution,
-            box=screen.box,
-            box_opacity=screen.box_opacity,
+            SubtitleLook(
+                resolution=screen.resolution,
+                box=screen.box,
+                box_opacity=screen.box_opacity,
+                shade=shade,
+                theme=screen.visualizer_style,
+                extras=subtitle_extras(song, screen.ruby, screen.title_card, screen.countdown),
+            ),
             overrides=overrides,
-            ruby=bool(screen.ruby),
-            title=song.title,
-            artist=song.artist,
-            title_card=screen.title_card.seconds if screen.title_card else None,
-            countdown=screen.countdown.min_gap if screen.countdown else None,
             visualizer=scene,
-            shade=shade,
-            theme=screen.visualizer_style,
         )
         return ass, overflow, problems
 
@@ -158,7 +143,7 @@ def visualizer_scene(
         notes = song_notes.saved_notes(lib, song)
         if notes is None:
             raise ValueError(song_notes.NO_NOTES)
-    levels = song_notes.saved_levels(lib, song_id) if needs_levels(square, wide) else ()
+    levels = song_notes.saved_vocal_levels(lib, song_id) if needs_levels(square, wide) else ()
     return {
         "notes": [[note.start, note.end, note.midi] for note in notes],
         "levels": list(levels),

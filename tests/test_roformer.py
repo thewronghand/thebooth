@@ -10,8 +10,9 @@ import numpy as np
 import pytest
 import torch
 
-from thebooth import models, paths, pipeline, roformer
+from thebooth import models, paths, roformer
 from thebooth.audio import Audio
+from thebooth.separators import roformer_separator
 
 SR = 44100
 
@@ -131,7 +132,7 @@ def test_real_roformer_loads_and_separates(model_id: str, tmp_path: Path) -> Non
     spec = models.get_spec(model_id)
     if not models.is_installed(spec, paths.models_dir()):
         pytest.skip(f"{model_id} 미설치 — `thebooth models pull {model_id}`")
-    separator, device = pipeline.roformer_separator(paths.models_dir(), model_id, progress=False)
+    separator, device = roformer_separator(paths.models_dir(), model_id, progress=False)
     mix = _noise(3.0, peak=0.3)
     stems = separator(mix)
     assert device in ("cuda", "mps", "cpu")

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from thebooth import models, song_shade, tools, video_options
 from thebooth.export_plan import PRACTICE_LABEL, boxed, shows_screen, subtitled
+from thebooth.make_options import VideoRenderer
 from thebooth.prepared_job import PreparedJob
 from thebooth.song import ExportSettings, Song, require_source
 from thebooth.song_notes import NOTE_EDITS
@@ -23,8 +23,6 @@ from thebooth.visualizer.common import slots
 
 if TYPE_CHECKING:
     from thebooth.library import Library
-
-type VideoRenderer = Callable[[Path | None, Path, Path], None]
 
 
 def _lyrics_files(

@@ -18,14 +18,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from typing import IO, Any
 
-from thebooth.melody import Note
 from thebooth.tone import Shade
-from thebooth.video import LayerTile
+from thebooth.video_command import LayerTile
 from thebooth.video_options import Resolution, scale
 from thebooth.visualizer.common import (
     LEVEL_RATE,
     SQUARE,
     Box,
+    Scene,
     SquareStyle,
     VisualizerStyle,
     WideStyle,
@@ -114,17 +114,15 @@ class FrameRequest:
 
     def __init__(
         self,
+        scene: Scene,
         *,
-        notes: list[Note],
-        levels: tuple[float, ...],
         shade: Shade,
-        square: SquareStyle | None,
-        wide: WideStyle | None,
         opacity: int,
         style: VisualizerStyle = "smooth",
         resolution: Resolution,
         duration: float,
     ) -> None:
+        square, wide = scene.square, scene.wide
         self.id = uuid.uuid4().hex
         self.factor = scale(resolution)
         self.box = layer_box(square, wide)
@@ -138,8 +136,8 @@ class FrameRequest:
         self.batches = -(-self.frames // BATCH)
         self.spec: dict[str, Any] = {
             "id": self.id,
-            "notes": [[note.start, note.end, note.midi] for note in notes],
-            "levels": list(levels),
+            "notes": [[note.start, note.end, note.midi] for note in scene.notes],
+            "levels": list(scene.levels),
             "level_rate": LEVEL_RATE,
             "shade": [list(change) for change in shade.changes],
             "boxes": {"square": list(SQUARE), "wide": list(wide_box(square is not None))},

@@ -1,0 +1,280 @@
+"""영상 렌더에 쓰는 ffmpeg 명령."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import IO, NamedTuple, Protocol
+
+from thebooth.video_options import VIDEO_FORMAT_WHITELIST, Backdrop, Resolution, dimensions
+
+
+class LayerTile(NamedTuple):
+    """보낸 프레임의 (x, y)부터 width×height 조각을 레이어의 (to_x, to_y)에 놓는다."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+    to_x: int
+    to_y: int
+
+
+class LiveLayer(Protocol):
+    """앱이 그려 보내는 비주얼라이저 레이어. ffmpeg 표준 입력으로 프레임을 받는다.
+
+    `size`는 보내는 프레임 크기다. 조각(`tiles`)이 여럿이면 ffmpeg가 조각을 레이어 자리에
+    다시 놓고(나머지는 투명) 그 레이어를 영상의 `offset`에 겹친다.
+    """
+
+    size: tuple[int, int]
+    offset: tuple[int, int]
+    tiles: tuple[LayerTile, ...]
+    fps: int
+    duration: float
+
+    def attach(self, stdin: IO[bytes]) -> None: ...
+
+    def check(self) -> None: ...
+
+    def check_complete(self) -> None: ...
+
+
+def _frame_count(duration: float) -> int:
+    """30fps로 `duration`초를 채우는 프레임 수."""
+    return math.ceil(math.nextafter(duration * 30, -math.inf))
+
+
+def _layers(live: LiveLayer | None, subtitle: str | None) -> str:
+    """배경 다음에 이어 붙일 필터: 비주얼라이저 레이어(세 번째 입력), 그 위에 자막."""
+    steps = ""
+    if live is not None:
+        x, y = live.offset
+        assemble, layer = _assemble(live.tiles)
+        steps = f"[base];{assemble}[base]{layer}overlay=x={x}:y={y}:eof_action=pass"
+    if subtitle is not None:
+        steps += "," + subtitle
+    return steps + "[v]"
+
+
+def _assemble(tiles: tuple[LayerTile, ...]) -> tuple[str, str]:
+    """세 번째 입력(보낸 프레임)을 레이어로 맞추는 필터와 그 레이어 이름.
+
+    조각이 하나면 보낸 프레임이 곧 레이어다. 여럿이면 잘라서 레이어 자리에 다시 놓는다.
+    """
+    if len(tiles) == 1:
+        return "", "[2:v]"
+    count = len(tiles)
+    pieces = "".join(f"[piece{index}]" for index in range(count))
+    crops = "".join(
+        f"[piece{index}]crop={tile.width}:{tile.height}:{tile.x}:{tile.y}[tile{index}];"
+        for index, tile in enumerate(tiles)
+    )
+    names = "".join(f"[tile{index}]" for index in range(count))
+    layout = "|".join(f"{tile.to_x}_{tile.to_y}" for tile in tiles)
+    return (
+        f"[2:v]split={count}{pieces};{crops}"
+        f"{names}xstack=inputs={count}:layout={layout}:fill=0x00000000[layer];"
+    ), "[layer]"
+
+
+def _picture_input(backdrop: Backdrop, duration: float) -> list[str]:
+    if backdrop.source_video is not None:
+        return [
+            "-format_whitelist",
+            VIDEO_FORMAT_WHITELIST,
+            "-protocol_whitelist",
+            "file,pipe",
+            "-i",
+            str(backdrop.source_video),
+        ]
+    if backdrop.image is not None:
+        return [
+            "-f",
+            "image2",
+            "-framerate",
+            "30",
+            "-pattern_type",
+            "none",
+            "-i",
+            str(backdrop.image),
+        ]
+    width, height = dimensions(backdrop.resolution)
+    return ["-f", "lavfi", "-i", f"color=c=0x101418:s={width}x{height}:r=30:d={duration:.12f}"]
+
+
+def _layer_input(live: LiveLayer | None) -> list[str]:
+    if live is None:
+        return []
+    width, height = live.size
+    return [
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgba",
+        "-s",
+        f"{width}x{height}",
+        "-r",
+        str(live.fps),
+        "-i",
+        "pipe:0",
+    ]
+
+
+def _fill(resolution: Resolution) -> str:
+    """화면을 꽉 채우고 넘치는 곳을 자르는 필터."""
+    width, height = dimensions(resolution)
+    return (
+        f"scale={width}:{height}:force_original_aspect_ratio=increase:out_range=tv,"
+        f"crop={width}:{height},setsar=1,format=yuv420p"
+    )
+
+
+def _source_filters(
+    resolution: Resolution, duration: float, subtitle: str | None, live: LiveLayer | None
+) -> list[str]:
+    graph = (
+        "[0:V:0]fps=30:start_time=0,scale=iw*sar:ih,setsar=1,"
+        f"{_fill(resolution)},"
+        f"tpad=stop_mode=clone:stop=-1,trim=end_frame={_frame_count(duration)}"
+    )
+    return [
+        "-filter_complex",
+        graph + _layers(live, subtitle),
+        "-map",
+        "[v]",
+        "-map",
+        "1:a:0",
+        "-map_metadata",
+        "-1",
+        "-map_chapters",
+        "-1",
+    ]
+
+
+def _still_filters(
+    backdrop: Backdrop, duration: float, subtitle: str | None, live: LiveLayer | None
+) -> list[str]:
+    still = (
+        f"{_fill(backdrop.resolution)},"
+        f"loop=loop={max(0, _frame_count(duration) - 1)}:size=1:start=0"
+        if backdrop.image is not None
+        else None
+    )
+    if live is not None:
+        graph = f"[0:v]{still or 'null'}" + _layers(live, subtitle)
+        return ["-filter_complex", graph, "-map", "[v]", "-map", "1:a"]
+    filters = ",".join(step for step in (still, subtitle) if step) or "null"
+    return ["-vf", filters, "-map", "0:v", "-map", "1:a"]
+
+
+def _encoding(*, tv_range: bool) -> list[str]:
+    return [
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "20",
+        "-pix_fmt",
+        "yuv420p",
+        *(["-color_range", "tv"] if tv_range else []),
+        "-profile:v",
+        "high",
+        "-level",
+        "4.0",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "256k",
+        "-ar",
+        "44100",
+        "-movflags",
+        "+faststart",
+    ]
+
+
+def render_command(
+    ffmpeg: Path,
+    backdrop: Backdrop,
+    audio: Path,
+    target: Path,
+    duration: float,
+    subtitle: str | None,
+    live: LiveLayer | None,
+) -> list[str]:
+    """배경·소리·레이어 순서로 입력을 넣고 `subtitle` 필터를 맨 위에 그리는 명령."""
+    filters = (
+        _source_filters(backdrop.resolution, duration, subtitle, live)
+        if backdrop.source_video is not None
+        else _still_filters(backdrop, duration, subtitle, live)
+    )
+    return [
+        str(ffmpeg),
+        # 레이어는 표준 입력으로 받는다.
+        *([] if live is not None else ["-nostdin"]),
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        *_picture_input(backdrop, duration),
+        "-i",
+        str(audio),
+        *_layer_input(live),
+        *filters,
+        *_encoding(tv_range=backdrop.source_video is not None or backdrop.image is not None),
+        "-progress",
+        "pipe:1",
+        str(target),
+    ]
+
+
+def proxy_command(ffmpeg: Path, source: Path, target: Path, duration: float) -> list[str]:
+    """편집기 미리보기용 작은 영상(소리 없음)."""
+    graph = (
+        "[0:V:0]fps=30:start_time=0,scale=iw*sar:ih,setsar=1,"
+        "scale=-2:540,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop=-1,"
+        f"trim=end_frame={_frame_count(duration)}[v]"
+    )
+    return [
+        str(ffmpeg),
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-format_whitelist",
+        VIDEO_FORMAT_WHITELIST,
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        str(source),
+        "-filter_complex",
+        graph,
+        "-map",
+        "[v]",
+        "-map_metadata",
+        "-1",
+        "-map_chapters",
+        "-1",
+        "-an",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "20",
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        "30",
+        "-keyint_min",
+        "30",
+        "-sc_threshold",
+        "0",
+        "-movflags",
+        "+faststart",
+        "-progress",
+        "pipe:1",
+        str(target),
+    ]

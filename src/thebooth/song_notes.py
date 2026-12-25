@@ -81,7 +81,7 @@ def notes_file(lib: Library, song: Song) -> tuple[Path, list[Note] | None]:
     return folder / "notes.json", _auto_notes(lib, song)
 
 
-def saved_levels(lib: Library, song_id: str) -> tuple[float, ...]:
+def saved_vocal_levels(lib: Library, song_id: str) -> tuple[float, ...]:
     """보컬 스템의 음량. 같은 파일이면 다시 재지 않는다."""
     path = lib.folder(song_id) / "stems" / "vocals.npy"
     try:
@@ -119,7 +119,7 @@ def visualizer(
         return None
     levels: tuple[float, ...] = ()
     if levels_needed and needs_levels(square, wide):
-        levels = saved_levels(lib, song.id)
+        levels = saved_vocal_levels(lib, song.id)
     return Scene(notes, square, wide, levels)
 
 

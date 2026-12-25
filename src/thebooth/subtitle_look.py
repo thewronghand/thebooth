@@ -1,0 +1,35 @@
+"""자막 모양 설정. 만들기·미리보기·내보내기가 같은 객체를 자막 생성까지 넘긴다."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from thebooth.tone import DARK, Shade
+from thebooth.video_options import DEFAULT_RESOLUTION, Resolution
+from thebooth.visualizer.common import VisualizerStyle
+
+
+@dataclass(frozen=True)
+class SubtitleExtras:
+    """가사 말고 더 그리는 것. 제목과 가수는 제목 카드(`title_card`)가 있을 때만 쓴다."""
+
+    ruby: bool = False
+    title: str = ""
+    artist: str | None = None
+    # 제목 카드를 보이는 시간(초)
+    title_card: float | None = None
+    # 앞이 이만큼(초) 비어 있는 줄에 카운트다운을 붙인다
+    countdown: float | None = None
+
+
+@dataclass(frozen=True)
+class SubtitleLook:
+    resolution: Resolution = DEFAULT_RESOLUTION
+    box: bool = False
+    box_opacity: int = 60
+    shade: Shade = DARK
+    theme: VisualizerStyle = "smooth"
+    extras: SubtitleExtras = SubtitleExtras()
+
+
+DEFAULT_LOOK = SubtitleLook()

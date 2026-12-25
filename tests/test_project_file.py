@@ -16,19 +16,20 @@ from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import lyric_file, make_library, make_song, song_client
 from thebooth import library, project, recent
+from thebooth.song import PROJECT_ID_RE, UNTITLED, NoSource, ResultKeys
 
 
 def test_empty_workspace_then_add_source(tmp_path: Path) -> None:
     lib = make_library(tmp_path)
     song = lib.create(None)
-    assert song.source is None and song.title == library.UNTITLED
+    assert song.source is None and song.title == UNTITLED
     assert song.make_settings.lyrics_lang == "ko"
-    assert song.project is not None and library.PROJECT_ID_RE.fullmatch(song.project.id)
+    assert song.project is not None and PROJECT_ID_RE.fullmatch(song.project.id)
     assert lib.status(song) == {"separation": "none", "notes": "none", "alignment": "none"}
     detail = lib.detail(song)
     assert detail["source"] is None and detail["preview_video"] is None
     assert [item["id"] for item in lib.list()] == [song.id]
-    with pytest.raises(library.NoSource, match="음원을 먼저"):
+    with pytest.raises(NoSource, match="음원을 먼저"):
         lib.prepare_make(song.id)
 
     source = _song(tmp_path).rename(tmp_path / "My Song.wav")
@@ -49,7 +50,7 @@ def test_replace_source_clears_results_but_keeps_lyrics(tmp_path: Path) -> None:
     replacement = _song_copy(tmp_path, "다른 곡.wav")
     song = lib.set_source(song.id, replacement)
     assert song.title == "제목"  # 사용자가 정한 제목은 그대로
-    assert song.results == library.ResultKeys(separation=None, notes=None, alignment=None)
+    assert song.results == ResultKeys(separation=None, notes=None, alignment=None)
     assert not (folder / "stems").exists() and not (folder / "notes.json").exists()
     assert (folder / "lyrics" / "lyrics.txt").is_file() and song.has_lyrics
 
@@ -822,7 +823,7 @@ def test_set_source_cleanup_failure_keeps_record(
     song = lib.set_source(song.id, replacement)
     current = lib.read(song.id)
     assert current.source is not None and current.source.origin_path == str(replacement)
-    assert current.results == library.ResultKeys(separation=None, notes=None, alignment=None)
+    assert current.results == ResultKeys(separation=None, notes=None, alignment=None)
     assert (folder / "source.wav").read_bytes() == replacement.read_bytes()
     assert (folder / "stems").is_dir()  # 정리 실패로 남음
     assert not (folder / "notes.json").exists() and not (folder / "alignment.json").exists()

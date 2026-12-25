@@ -13,6 +13,7 @@ import numpy as np
 from thebooth import (
     atomic_file,
     cache,
+    lyric_alignment,
     lyrics,
     melody,
     pipeline,
@@ -20,6 +21,7 @@ from thebooth import (
     preview_video,
     song_notes,
     timing,
+    waveform,
 )
 from thebooth.song import Song, require_source
 
@@ -54,7 +56,7 @@ def result_keys(lib: Library, song: Song) -> tuple[ResultKey, ResultKey, ResultK
         extra = folder / "lyrics-extra.txt" if song.has_lyrics_extra else None
         try:
             lines, _ = lyrics.load(main, extra)
-            alignment = pipeline.alignment_key(
+            alignment = lyric_alignment.alignment_key(
                 source_sha, model_key, lines, song.make_settings.lyrics_lang
             )
             alignment["lyrics_file_sha"] = cache.file_sha256(main)
@@ -185,7 +187,7 @@ def _modified_blocks(lib: Library, song: Song, units: list[lyrics.LyricUnit]) ->
     for unit in units:
         key = timing.text_key(unit.text)
         counts[key] = counts.get(key, 0) + 1
-    data = timing._read(lib.folder(song.id) / "char_timing.json")
+    data = timing.read_edits(lib.folder(song.id) / "char_timing.json")
     return sum(
         1
         for key, entries in data.items()
@@ -265,12 +267,12 @@ def detail(lib: Library, song: Song, *, summary: bool = False) -> dict[str, Any]
         if status["separation"] == "ready":
             folder = lib.folder(song.id)
             parts = [
-                timing.stem_key(folder / "stems" / f"{name}.npy", song.results.separation)
+                waveform.stem_key(folder / "stems" / f"{name}.npy", song.results.separation)
                 for name in ("vocals", "accompaniment")
             ]
             revision = ":".join(parts)
             if notes_path is not None and note_count:
-                guide_revision = timing.stem_key(notes_path, song.results.notes)
+                guide_revision = waveform.stem_key(notes_path, song.results.notes)
         result["playback_revision"] = revision
         result["guide_playback_revision"] = guide_revision
     return result

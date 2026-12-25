@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from thebooth import library, pipeline, playback, video_options
+from thebooth import library, make_options, playback, video_options
 from thebooth.tone import ToneChoice
 from thebooth.visualizer.common import SquareView, VisualizerStyle, WideView
 
@@ -219,9 +219,9 @@ class KeyPreviewRequest(library.StrictModel):
     mr_method: Literal["stems", "subtract"] = "stems"
     guide: bool = False
     guide_db: float = Field(
-        default=pipeline.GUIDE_LEVEL_DEFAULT_DB,
-        ge=pipeline.GUIDE_LEVEL_MIN_DB,
-        le=pipeline.GUIDE_LEVEL_MAX_DB,
+        default=make_options.GUIDE_LEVEL_DEFAULT_DB,
+        ge=make_options.GUIDE_LEVEL_MIN_DB,
+        le=make_options.GUIDE_LEVEL_MAX_DB,
     )
 
 

@@ -15,10 +15,15 @@ from typer.testing import CliRunner
 
 from tests.conftest import REAL_FFMPEG_OVERRIDE, REAL_MODELS_ROOT
 from tests.fake_ffmpeg import FakeProcess
+from tests.flat_options import flat, subtitle_look
 from thebooth import audio, cli, fonts, models, paths, subtitles, tools, video
 from thebooth.align import Word
 from thebooth.lyrics import LyricUnit
-from thebooth.video_options import alpha
+from thebooth.make_check import PreparedMake
+from thebooth.make_options import MakeOptions
+from thebooth.subtitles import typefaces
+from thebooth.subtitles.widths import box_width_factor, fit_font
+from thebooth.video_options import Backdrop, alpha
 
 
 def sample() -> tuple[list[LyricUnit], list[list[Word]]]:
@@ -42,7 +47,7 @@ def events(text: str, style: str) -> list[str]:
 
 def test_golden_default_and_1080_proportions(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        subtitles, "fonts", lambda: ("Hiragino Sans", "Hiragino Sans", "Apple SD Gothic Neo")
+        typefaces, "fonts", lambda: ("Hiragino Sans", "Hiragino Sans", "Apple SD Gothic Neo")
     )
     units, alignment = sample()
     original = subtitles.generate(units, alignment)
@@ -50,7 +55,7 @@ def test_golden_default_and_1080_proportions(monkeypatch: pytest.MonkeyPatch) ->
         "0053eca047f44b3e7813e1c84fffc5adcfa3d1c2aeb017853ac9977c5d93cbf7"
     )
     assert "Style: BOX," not in original and not events(original, "BOX")
-    hd = subtitles.generate(units, alignment, resolution="1920x1080")
+    hd = subtitles.generate(units, alignment, subtitle_look(resolution="1920x1080"))
     assert "PlayResX: 1920\nPlayResY: 1080" in hd
     assert "Style: JP,Hiragino Sans,81," in hd
     assert "Style: PRON,Apple SD Gothic Neo,57," in hd
@@ -65,14 +70,14 @@ def test_golden_default_and_1080_proportions(monkeypatch: pytest.MonkeyPatch) ->
             assert scaled and float(scaled[1]) == pytest.approx(float(base[1]) * 1.5)
     # 폭 한계도 영상 좌표에서 1120의 1.5배가 된다.
     wide = chr(0xFF21) * 30
-    fitted, overflow = subtitles._fit_font(wide, 54, 1)
+    fitted, overflow = fit_font(wide, 54, 1)
     assert fitted is not None and not overflow
     assert (len(wide) * fitted + len(wide) - 1) * 1.5 <= 1680
 
 
 def test_box_layers_opacity_height_and_clipping() -> None:
     units, alignment = sample()
-    text = subtitles.generate(units, alignment, box=True, box_opacity=60)
+    text = subtitles.generate(units, alignment, subtitle_look(box=True, box_opacity=60))
     boxes = events(text, "BOX")
     assert len(boxes) == 2 and "Style: BOX," in text
     assert "&H66000000" in text
@@ -93,18 +98,18 @@ def test_box_layers_opacity_height_and_clipping() -> None:
         short.weights,
         short.line_texts,
     )
-    partial = subtitles.generate([two], [alignment[1]], box=True)
+    partial = subtitles.generate([two], [alignment[1]], subtitle_look(box=True))
     partial_height = re.search(r"l \d+ \d+ b .*? l \d+ (\d+) b", events(partial, "BOX")[0])
     assert partial_height is not None and heights[1] < int(partial_height[1]) < heights[0]
     long = chr(0xFF21) * 200
     unit = LyricUnit(long, (1,), (0,), None, None, (1,) * len(long), (long,))
-    clipped = subtitles.generate([unit], [[Word(long, 2, 4, 1)]], box=True)
+    clipped = subtitles.generate([unit], [[Word(long, 2, 4, 1)]], subtitle_look(box=True))
     drawing = events(clipped, "BOX")[0]
     assert r"\pos(56,72)" in drawing
     assert "l 1280 " not in drawing
     # 시작점과 최댓값을 합쳐 화면 폭을 넘지 않는다.
     assert max(int(n) for n in re.findall(r"(?:m|l|b) (\d+)", drawing)) <= 1280 - 56
-    hd = subtitles.generate(units, alignment, resolution="1920x1080", box=True)
+    hd = subtitles.generate(units, alignment, subtitle_look(resolution="1920x1080", box=True))
     assert r"\pos(84,108)" in events(hd, "BOX")[0]
 
 
@@ -129,8 +134,7 @@ def test_render_command_options(
         tmp_path / "audio.wav",
         tmp_path / "out.mp4",
         tmp_path / "ffmpeg",
-        background=image if with_image else None,
-        resolution=resolution,
+        Backdrop(image=image if with_image else None, resolution=resolution),
     )
     command = calls[0]
     width, height = resolution.split("x")
@@ -161,14 +165,20 @@ def test_video_cli_validates_resolution_and_edits_box_on_copy(
     source, sound, image, out = (
         tmp_path / name for name in ("in.ass", "in.wav", "in.png", "out.mp4")
     )
-    original = subtitles.generate(units, aligned, resolution="1920x1080")
+    original = subtitles.generate(units, aligned, subtitle_look(resolution="1920x1080"))
     source.write_text(original, encoding="utf-8")
     sound.write_bytes(b"synthetic")
     image.write_bytes(b"synthetic")
     seen: list[tuple[str, dict[str, object]]] = []
 
-    def render(a: Path, _s: Path, _o: Path, _root: Path, **kwargs: object) -> None:
-        seen.append((a.read_text(encoding="utf-8"), kwargs))
+    def render(
+        a: Path, _s: Path, _o: Path, _root: Path, backdrop: Backdrop, **_kwargs: object
+    ) -> None:
+        chosen: dict[str, object] = {
+            "background": backdrop.image,
+            "resolution": backdrop.resolution,
+        }
+        seen.append((a.read_text(encoding="utf-8"), chosen))
 
     monkeypatch.setattr(video, "render_with_installed_tool", render)
     monkeypatch.setattr(paths, "models_dir", lambda: tmp_path / "models")
@@ -183,7 +193,7 @@ def test_video_cli_validates_resolution_and_edits_box_on_copy(
     assert len(events(seen[0][0], "BOX")) == 2 and "&H80000000" in seen[0][0]
     assert source.read_text(encoding="utf-8") == original
     assert seen[0][1]["background"] == image and seen[0][1]["resolution"] == "1920x1080"
-    with_box = subtitles.generate(units, aligned, resolution="1920x1080", box=True)
+    with_box = subtitles.generate(units, aligned, subtitle_look(resolution="1920x1080", box=True))
     source.write_text(with_box, encoding="utf-8")
     result = CliRunner().invoke(cli.app, [*args, "--resolution", "1920x1080", "--no-box"])
     assert result.exit_code == 0 and not events(seen[-1][0], "BOX")
@@ -205,7 +215,9 @@ def test_real_ffmpeg_1080_cover_duration_and_exif(
         return subprocess.run([str(ffmpeg), "-hide_banner", *args], capture_output=True, check=True)
 
     ass = tmp_path / "blank.ass"
-    ass.write_text(subtitles.generate([], [], resolution="1920x1080"), encoding="utf-8")
+    ass.write_text(
+        subtitles.generate([], [], subtitle_look(resolution="1920x1080")), encoding="utf-8"
+    )
     sound = tmp_path / "tone.wav"
     with AudioFile(str(sound), "w", audio.SAMPLE_RATE, 1) as output:
         output.write(np.zeros((1, audio.SAMPLE_RATE // 2), dtype=np.float32))
@@ -256,7 +268,7 @@ def test_real_ffmpeg_1080_cover_duration_and_exif(
     images.append(rotated)
     for index, image in enumerate(images):
         result = tmp_path / f"render-{index}.mp4"
-        video.render(ass, sound, result, ffmpeg, background=image, resolution="1920x1080")
+        video.render(ass, sound, result, ffmpeg, Backdrop(image=image, resolution="1920x1080"))
         probe = subprocess.run(
             [str(ffmpeg), "-hide_banner", "-i", str(result)], capture_output=True
         )
@@ -309,11 +321,13 @@ def test_real_ffmpeg_1080_cover_duration_and_exif(
     unit = LyricUnit("X", (1,), (0,), None, None, (1,), ("X",))
     boxed = tmp_path / "boxed.ass"
     boxed.write_text(
-        subtitles.generate([unit], [[Word("X", 0.1, 0.4, 1)]], resolution="1920x1080", box=True),
+        subtitles.generate(
+            [unit], [[Word("X", 0.1, 0.4, 1)]], subtitle_look(resolution="1920x1080", box=True)
+        ),
         encoding="utf-8",
     )
     boxed_movie = tmp_path / "boxed.mp4"
-    video.render(boxed, sound, boxed_movie, ffmpeg, background=rotated, resolution="1920x1080")
+    video.render(boxed, sound, boxed_movie, ffmpeg, Backdrop(image=rotated, resolution="1920x1080"))
 
     def top_pixel(movie: Path) -> bytes:
         return run(
@@ -344,12 +358,16 @@ def test_make_cli_forwards_video_options(monkeypatch: pytest.MonkeyPatch, tmp_pa
     image.write_bytes(b"synthetic")
     calls: list[dict[str, Any]] = []
 
-    def validate(*_args: Any, **kwargs: Any) -> pipeline.PreparedMake:
-        calls.append(kwargs)
-        return pipeline.PreparedMake("ja", [], [], None)
+    def validate(
+        _source: Path, _output: Path, _key: int, options: MakeOptions, **kwargs: Any
+    ) -> PreparedMake:
+        calls.append(flat(options, **kwargs))
+        return PreparedMake("ja", [], [], None)
 
-    def make(_source: Path, output: Path, _key: int, **kwargs: Any) -> pipeline.MakeResult:
-        calls.append(kwargs)
+    def make(
+        _source: Path, output: Path, _key: int, options: MakeOptions, **kwargs: Any
+    ) -> pipeline.MakeResult:
+        calls.append(flat(options, **kwargs))
         return pipeline.MakeResult(output, None, True, None)
 
     monkeypatch.setattr(pipeline, "validate_make", validate)
@@ -384,7 +402,7 @@ def test_existing_boxes_are_preserved_unless_cli_options_are_explicit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     units, aligned = sample()
-    ass = subtitles.generate(units, aligned, box=True, box_opacity=35)
+    ass = subtitles.generate(units, aligned, subtitle_look(box=True, box_opacity=35))
     ass = ass.replace(r"\p1}", r"\alpha&H22&\p1}", 1)
     ass = ass.replace("[Events]", "[Aegisub Project Garbage]\nVideo Zoom Percent: 0.5\n\n[Events]")
     source, audio_path, image = (tmp_path / name for name in ("edit.ass", "audio.wav", "x.png"))
@@ -393,7 +411,9 @@ def test_existing_boxes_are_preserved_unless_cli_options_are_explicit(
     image.write_bytes(b"synthetic")
     seen: list[str] = []
 
-    def render(path: Path, _audio: Path, _output: Path, _root: Path, **_kwargs: object) -> None:
+    def render(
+        path: Path, _audio: Path, _output: Path, _root: Path, *_args: object, **_kwargs: object
+    ) -> None:
         seen.append(path.read_text(encoding="utf-8"))
 
     monkeypatch.setattr(video, "render_with_installed_tool", render)
@@ -453,12 +473,16 @@ def test_make_without_video_warns_and_ignores_video_options(
     source.write_bytes(b"synthetic")
     calls: list[dict[str, Any]] = []
 
-    def validate(*_args: Any, **kwargs: Any) -> pipeline.PreparedMake:
-        calls.append(kwargs)
-        return pipeline.PreparedMake("ja", [], [], None)
+    def validate(
+        _source: Path, _output: Path, _key: int, options: MakeOptions, **kwargs: Any
+    ) -> PreparedMake:
+        calls.append(flat(options, **kwargs))
+        return PreparedMake("ja", [], [], None)
 
-    def make(_source: Path, output: Path, _key: int, **kwargs: Any) -> pipeline.MakeResult:
-        calls.append(kwargs)
+    def make(
+        _source: Path, output: Path, _key: int, options: MakeOptions, **kwargs: Any
+    ) -> pipeline.MakeResult:
+        calls.append(flat(options, **kwargs))
         return pipeline.MakeResult(output, None, True, None)
 
     monkeypatch.setattr(pipeline, "validate_make", validate)
@@ -508,7 +532,7 @@ def test_render_output_collision_names_background(
         pytest.skip("이 환경에서 심볼릭 링크를 만들 수 없습니다.")
     monkeypatch.setattr(video, "audio_duration", lambda _audio, **_kwargs: 1.0)
     with pytest.raises(ValueError, match="배경 이미지"):
-        video.render(ass, audio_path, output, tmp_path / "ffmpeg", background=alias)
+        video.render(ass, audio_path, output, tmp_path / "ffmpeg", Backdrop(image=alias))
 
 
 @pytest.mark.parametrize("resolution", ["1280x720", "1920x1080"])
@@ -559,7 +583,7 @@ def test_real_box_contains_glyphs_with_nearby_margins(
         LyricUnit(text, (i + 1,), (i,), pron, trans, (1,) * len(text), (text,)) for i in range(2)
     ]
     content = subtitles.generate(
-        units, [[Word(text, 0.1, 0.3, 1)]] * 2, resolution=resolution, box=True
+        units, [[Word(text, 0.1, 0.3, 1)]] * 2, subtitle_look(resolution=resolution, box=True)
     )
     boxes = events(content, "BOX")
     box_only = (
@@ -656,7 +680,7 @@ def test_png_background_has_limited_range_luma(
     with AudioFile(str(sound), "w", audio.SAMPLE_RATE, 1) as output:
         output.write(np.zeros((1, audio.SAMPLE_RATE // 5), dtype=np.float32))
     ass.write_text(subtitles.generate([], []), encoding="utf-8")
-    video.render(ass, sound, result, ffmpeg, background=image)
+    video.render(ass, sound, result, ffmpeg, Backdrop(image=image))
     frame = subprocess.run(
         [
             str(ffmpeg),
@@ -700,7 +724,7 @@ def test_render_frame_count_handles_float_boundary(
         tmp_path / "audio.wav",
         tmp_path / "out.mp4",
         tmp_path / "ffmpeg",
-        background=background,
+        Backdrop(image=background),
     )
     assert f"loop=loop={frames - 1}:size=1:start=0" in captured[0][captured[0].index("-vf") + 1]
 
@@ -739,7 +763,7 @@ def test_real_frame_count_at_audio_boundaries(
         sound, result = tmp_path / "sound.wav", tmp_path / "output.mp4"
         with AudioFile(str(sound), "w", audio.SAMPLE_RATE, 1) as output:
             output.write(np.zeros((1, samples), dtype=np.float32))
-        video.render(ass, sound, result, ffmpeg, background=image)
+        video.render(ass, sound, result, ffmpeg, Backdrop(image=image))
         check = subprocess.run(
             [
                 str(ffmpeg),
@@ -947,7 +971,9 @@ def test_implicit_box_skips_only_unreadable_block_and_explicit_fails(
     background.write_bytes(b"synthetic")
     seen: list[str] = []
 
-    def render(path: Path, _sound: Path, _output: Path, _root: Path, **_kwargs: object) -> None:
+    def render(
+        path: Path, _sound: Path, _output: Path, _root: Path, *_args: object, **_kwargs: object
+    ) -> None:
         seen.append(path.read_text(encoding="utf-8"))
 
     monkeypatch.setattr(video, "render_with_installed_tool", render)
@@ -985,7 +1011,7 @@ def test_missing_playres_compatibility_opacity_warning_and_box_font(
 ) -> None:
     units, aligned = sample()
     monkeypatch.setattr(
-        subtitles, "fonts", lambda: ("Synthetic JP", "Synthetic BOX", "Synthetic KR")
+        typefaces, "fonts", lambda: ("Synthetic JP", "Synthetic BOX", "Synthetic KR")
     )
     content = subtitles.generate(units, aligned)
     without = re.sub(r"(?m)^PlayRes[XY]:.*\n", "", content)
@@ -995,7 +1021,9 @@ def test_missing_playres_compatibility_opacity_warning_and_box_font(
     image.write_bytes(b"synthetic")
     seen: list[str] = []
 
-    def render(path: Path, _sound: Path, _out: Path, _root: Path, **_kwargs: object) -> None:
+    def render(
+        path: Path, _sound: Path, _out: Path, _root: Path, *_args: object, **_kwargs: object
+    ) -> None:
         seen.append(path.read_text(encoding="utf-8"))
 
     monkeypatch.setattr(video, "render_with_installed_tool", render)
@@ -1032,10 +1060,10 @@ def test_missing_playres_compatibility_opacity_warning_and_box_font(
 def test_halfwidth_factors_use_halfwidth_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fonts, "candidates", lambda: [])
     kana = chr(0xFF76)
-    assert subtitles._box_width_factor(kana * 5, "JP") == pytest.approx(5 * 0.37)
-    assert subtitles._box_width_factor(chr(0xE9), "JP") == subtitles._box_width_factor("e", "JP")
+    assert box_width_factor(kana * 5, "JP") == pytest.approx(5 * 0.37)
+    assert box_width_factor(chr(0xE9), "JP") == box_width_factor("e", "JP")
     for char in (chr(0x2026), chr(0x266A), chr(0x2606), chr(0x203B), chr(0x0416)):
-        assert subtitles._box_width_factor(char, "JP") == pytest.approx(0.725)
+        assert box_width_factor(char, "JP") == pytest.approx(0.725)
 
 
 def test_box_width_uses_font_advances_outside_macos(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1047,13 +1075,13 @@ def test_box_width_uses_font_advances_outside_macos(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(fonts, "advances", advances)
     monkeypatch.setattr(sys, "platform", "win32")
-    assert subtitles._box_width_factor("A A" + chr(0x6F22), "JP") == pytest.approx(2.25)
+    assert box_width_factor("A A" + chr(0x6F22), "JP") == pytest.approx(2.25)
     # 글꼴에 없는 글자는 표의 값으로 잰다.
-    assert subtitles._box_width_factor("W", "PRON") == pytest.approx(0.75)
-    assert subtitles._box_width_factor("W", "TRANS") == pytest.approx(0.71)
+    assert box_width_factor("W", "PRON") == pytest.approx(0.75)
+    assert box_width_factor("W", "TRANS") == pytest.approx(0.71)
     assert faces == ["jp", "kr-bold", "kr"]
     monkeypatch.setattr(sys, "platform", "darwin")
-    assert subtitles._box_width_factor("A", "JP") == pytest.approx(0.6)
+    assert box_width_factor("A", "JP") == pytest.approx(0.6)
     assert faces == ["jp", "kr-bold", "kr"]
 
 

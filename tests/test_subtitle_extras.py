@@ -11,6 +11,7 @@ from fontTools.fontBuilder import FontBuilder  # type: ignore[import-untyped]
 from fontTools.pens.ttGlyphPen import TTGlyphPen  # type: ignore[import-untyped]
 from typer.testing import CliRunner
 
+from tests.flat_options import flat, subtitle_look
 from tests.test_editor_batch import _aligner_factory
 from tests.test_guide_pipeline import FakePitch
 from tests.test_pipeline import FakeSeparator, _song
@@ -19,6 +20,11 @@ from tests.test_song_library import song_client
 from tests.test_timing_editor import _long_song
 from thebooth import cli, fonts, lyrics, pipeline, subtitles
 from thebooth.align import Word
+from thebooth.make_check import PreparedMake
+from thebooth.make_options import MakeOptions
+from thebooth.subtitles import typefaces
+from thebooth.subtitles.blocks import Block, countdown_intervals
+from thebooth.subtitles.widths import fit_font, ruby_positions
 from thebooth.video_options import Resolution
 
 
@@ -108,10 +114,10 @@ def test_ruby_real_advances_fallback_fitting_and_box(
     monkeypatch.setattr(fonts, "candidates", lambda: [face])
     units = [_unit("A星空B", 0, ((1, 3, "ほしぞら"),)), _unit("A星空B", 1, ((1, 3, "ほしぞら"),))]
     aligned = [[Word("A星空B", 10, 14, 1)], [Word("A星空B", 20, 24, 1)]]
-    plain = subtitles.generate(units, aligned, box=True)
-    assert subtitles.generate(units, aligned, box=True, ruby=False) == plain
+    plain = subtitles.generate(units, aligned, subtitle_look(box=True))
+    assert subtitles.generate(units, aligned, subtitle_look(box=True, ruby=False)) == plain
     assert "Style: RUBY" not in plain
-    ass = subtitles.generate(units, aligned, box=True, ruby=True)
+    ass = subtitles.generate(units, aligned, subtitle_look(box=True, ruby=True))
     advances = fonts.jp_advances()
     assert advances is not None and advances[0] == 1400
     ruby = _events(ass, "RUBY")
@@ -121,10 +127,8 @@ def test_ruby_real_advances_fallback_fitting_and_box(
     widths = [54 * advance / 1400 for advance in (500, 1000, 800, 300)]
     group_center = widths[0] + 1 + (sum(widths[1:3]) + 2) / 2
     groups = ((1, 3, "ほしぞら"),)
-    assert subtitles._ruby_positions("A星空B", groups, 54, 80, 7)[0] == pytest.approx(
-        80 + group_center
-    )
-    assert subtitles._ruby_positions("A星空B", groups, 54, 1200, 9)[0] == pytest.approx(
+    assert ruby_positions("A星空B", groups, 54, 80, 7)[0] == pytest.approx(80 + group_center)
+    assert ruby_positions("A星空B", groups, 54, 1200, 9)[0] == pytest.approx(
         1200 - sum(widths) - 4 + group_center
     )
     assert sum(map(int, re.findall(r"\\kf(\d+)", ruby[0]))) == 200
@@ -132,30 +136,34 @@ def test_ruby_real_advances_fallback_fitting_and_box(
     top_plain = int(re.search(r"\\pos\(\d+,(\d+)\)", _events(plain, "BOX")[0])[1])  # type: ignore[index]
     top_ruby = int(re.search(r"\\pos\(\d+,(\d+)\)", _events(ass, "BOX")[0])[1])  # type: ignore[index]
     assert 0 <= top_ruby < top_plain
-    no_box = subtitles.generate(units, aligned, ruby=True)
+    no_box = subtitles.generate(units, aligned, subtitle_look(ruby=True))
     configured = subtitles.configure_edited_ass(no_box, "1280x720", True, 60)
     assert _events(configured, "RUBY") and len(_events(configured, "BOX")) == 2
     assert int(re.search(r"\\pos\(\d+,(\d+)\)", _events(configured, "BOX")[0])[1]) <= 55  # type: ignore[index]
     long_unit = replace(_unit("星" * 30, 0, ((15, 16, "ほし"),)), weights=(1,) * 30)
-    long_ass = subtitles.generate([long_unit], [[Word(long_unit.text, 10, 40, 1)]], ruby=True)
-    fitted = subtitles._fit_font(long_unit.text, 54, 1)[0]
+    long_ass = subtitles.generate(
+        [long_unit], [[Word(long_unit.text, 10, 40, 1)]], subtitle_look(ruby=True)
+    )
+    fitted = fit_font(long_unit.text, 54, 1)[0]
     assert fitted is not None and f"\\fs{fitted * 0.45:g}" in _events(long_ass, "RUBY")[0]
     expected_x = int(80 + 15 * (fitted * 1000 / 1400 + 1) + fitted * 1000 / 2800 + 1)
     assert f"\\pos({expected_x}," in _events(long_ass, "RUBY")[0]
     long_1080 = subtitles.generate(
-        [long_unit], [[Word(long_unit.text, 10, 40, 1)]], resolution="1920x1080", ruby=True
+        [long_unit],
+        [[Word(long_unit.text, 10, 40, 1)]],
+        subtitle_look(resolution="1920x1080", ruby=True),
     )
     center = 80 + 15 * (fitted * 1000 / 1400 + 1) + (fitted * 1000 / 1400 + 1) / 2
     expected_1080 = int(center * 1.5 + 0.5)
     assert f"\\pos({expected_1080}," in _events(long_1080, "RUBY")[0]
     assert f"\\fs{fitted * 0.45 * 1.5:g}" in _events(long_1080, "RUBY")[0]
     assert int(re.search(r"\\pos\(\d+,(\d+)\)", _events(long_ass, "RUBY")[0])[1]) >= 0  # type: ignore[index]
-    missing_char = subtitles._ruby_positions("A?星", ((2, 3, "ほし"),), 54, 80, 7)[0]
+    missing_char = ruby_positions("A?星", ((2, 3, "ほし"),), 54, 80, 7)[0]
     assert missing_char == pytest.approx(
         80 + 54 * 500 / 1400 + 1 + 54 * 0.55 + 1 + 54 * 500 / 1400 + 0.5
     )
     monkeypatch.setattr(fonts, "candidates", lambda: [])
-    fallback = subtitles.generate(units, aligned, ruby=True)
+    fallback = subtitles.generate(units, aligned, subtitle_look(ruby=True))
     assert r"\pos(166,55)" in _events(fallback, "RUBY")[0]
 
 
@@ -169,7 +177,7 @@ def test_ruby_uses_hhea_or_typo_without_win_metrics(
     monkeypatch.setattr(fonts, "candidates", lambda: [face])
     advances = fonts.jp_advances()
     assert advances is not None and advances[0] == height
-    center = subtitles._ruby_positions("A星", ((1, 2, "ほし"),), 54, 80, 7)[0]
+    center = ruby_positions("A星", ((1, 2, "ほし"),), 54, 80, 7)[0]
     assert center == pytest.approx(80 + 54 * 500 / height + 1 + 54 * 500 / height + 0.5)
     if mode == "missing":
         assert fonts.face_file("jp", tmp_path / "cache") is not None
@@ -199,7 +207,9 @@ def test_ruby_centers_are_clamped_at_actual_resolution(
     reading = "あ" * 20
     units = [_unit("星", i, ((0, 1, reading),)) for i in range(2)]
     aligned = [[Word("星", 8, 9, 1)], [Word("星", 16, 17, 1)]]
-    ass = subtitles.generate(units, aligned, resolution=resolution, ruby=True, box=True)
+    ass = subtitles.generate(
+        units, aligned, subtitle_look(resolution=resolution, ruby=True, box=True)
+    )
     rubies = _events(ass, "RUBY")
     half = math.ceil((24.3 * factor * len(reading) + len(reading) * factor) / 2 + 4 * factor)
     assert [_position(event)[1] for event in rubies] == [half, width - half]
@@ -207,7 +217,9 @@ def test_ruby_centers_are_clamped_at_actual_resolution(
         _position(event)[1] - half >= 0 and _position(event)[1] + half <= width for event in rubies
     )
     enormous = _unit("星", 0, ((0, 1, "あ" * 200),))
-    clipped = subtitles.generate([enormous], aligned[:1], resolution=resolution, ruby=True)
+    clipped = subtitles.generate(
+        [enormous], aligned[:1], subtitle_look(resolution=resolution, ruby=True)
+    )
     event = _events(clipped, "RUBY")[0]
     assert _position(event)[1] == width // 2
     assert r"\clip(0,0," in event
@@ -224,16 +236,18 @@ def test_cards_and_countdowns_do_not_overlap_blocks(
     ass = subtitles.generate(
         units,
         aligned,
-        ruby=True,
-        title="한국어 제목",
-        artist="가수",
-        title_card=5,
-        countdown=5,
-        box=True,
-        resolution=resolution,
+        subtitle_look(
+            ruby=True,
+            title="한국어 제목",
+            artist="가수",
+            title_card=5,
+            countdown=5,
+            box=True,
+            resolution=resolution,
+        ),
     )
     assert ",CARD," in ass and ",CARDSUB," in ass
-    assert "Style: CARD," + subtitles.fonts()[2] in ass
+    assert "Style: CARD," + typefaces.fonts()[2] in ass
     assert r"\fad(200,200)" in _events(ass, "CARD")[0]
     assert _span(_events(ass, "CARD")[0]) == (0, 5)
     countdowns = _events(ass, "COUNTDOWN")
@@ -261,24 +275,30 @@ def test_cards_and_countdowns_do_not_overlap_blocks(
                     assert end <= other_start or start >= other_end
             assert start >= _span(_events(ass, "CARD")[0])[1]
     early = [_unit("星", 0, ())]
-    assert subtitles.generate(early, [[Word("星", 4, 5, 1)]], ruby=True) == subtitles.generate(
-        early, [[Word("星", 4, 5, 1)]]
+    assert subtitles.generate(
+        early, [[Word("星", 4, 5, 1)]], subtitle_look(ruby=True)
+    ) == subtitles.generate(early, [[Word("星", 4, 5, 1)]])
+    no_artist = subtitles.generate(
+        early, [[Word("星", 4, 5, 1)]], subtitle_look(title="제목", title_card=10)
     )
-    no_artist = subtitles.generate(early, [[Word("星", 4, 5, 1)]], title="제목", title_card=10)
     assert _span(_events(no_artist, "CARD")[0]) == (0, 3)
     assert not _events(no_artist, "CARDSUB")
-    omitted = subtitles.generate(early, [[Word("星", 1.5, 2, 1)]], title="제목", title_card=5)
+    omitted = subtitles.generate(
+        early, [[Word("星", 1.5, 2, 1)]], subtitle_look(title="제목", title_card=5)
+    )
     assert not _events(omitted, "CARD")
-    card_only = subtitles.generate([], [], title="제목", title_card=5)
+    card_only = subtitles.generate([], [], subtitle_look(title="제목", title_card=5))
     assert _span(_events(card_only, "CARD")[0]) == (0, 5)
-    jamo = subtitles.generate([], [], title="ㄱㄴ", title_card=5)
-    assert "Style: CARD," + subtitles.fonts()[2] in jamo
+    jamo = subtitles.generate([], [], subtitle_look(title="ㄱㄴ", title_card=5))
+    assert "Style: CARD," + typefaces.fonts()[2] in jamo
 
 
 def test_countdown_card_priority_and_overlapping_other_block() -> None:
     units = [_unit("星", i, ()) for i in range(3)]
     alignment = [[Word("星", 8, 9, 1)], [Word("星", 11, 13.5, 1)], [Word("星", 17, 18, 1)]]
-    ass = subtitles.generate(units, alignment, title="제목", title_card=5, countdown=3)
+    ass = subtitles.generate(
+        units, alignment, subtitle_look(title="제목", title_card=5, countdown=3)
+    )
     card = _events(ass, "CARD")[0]
     assert _span(card) == (0, 5)
     countdowns = _events(ass, "COUNTDOWN")
@@ -291,11 +311,11 @@ def test_countdown_card_priority_and_overlapping_other_block() -> None:
 
 def test_countdown_skips_when_another_block_occupies_the_last_second() -> None:
     blocks = [
-        subtitles._Block([("星", 2, 16.5)], 1, 17.1),
-        subtitles._Block([("星", 11, 13.5)], 10, 14.1),
-        subtitles._Block([("星", 17, 18)], 16, 18.6),
+        Block([("星", 2, 16.5)], 1, 17.1),
+        Block([("星", 11, 13.5)], 10, 14.1),
+        Block([("星", 17, 18)], 16, 18.6),
     ]
-    assert 2 not in subtitles._countdown_intervals(blocks, 3)
+    assert 2 not in countdown_intervals(blocks, 3)
 
 
 @pytest.mark.parametrize(("first", "card_end"), [(3.5, None), (4.0, 1.0), (4.2, 1.2)])
@@ -304,11 +324,7 @@ def test_countdown_wins_over_short_card(first: float, card_end: float | None) ->
     ass = subtitles.generate(
         [unit],
         [[Word("星", first, first + 1, 1)]],
-        ruby=True,
-        box=True,
-        title="제목",
-        title_card=5,
-        countdown=3,
+        subtitle_look(ruby=True, box=True, title="제목", title_card=5, countdown=3),
     )
     cards, countdowns = _events(ass, "CARD"), _events(ass, "COUNTDOWN")
     assert len(countdowns) == 3
@@ -330,12 +346,7 @@ def test_countdown_wins_over_short_card(first: float, card_end: float | None) ->
 def test_long_card_lines_fit_and_count_overflow(resolution: Resolution, factor: float) -> None:
     title, artist = "가" * 50, "나" * 80
     ass, overflow = subtitles.generate_with_warnings(
-        [],
-        [],
-        resolution=resolution,
-        title=title,
-        artist=artist,
-        title_card=5,
+        [], [], subtitle_look(resolution=resolution, title=title, artist=artist, title_card=5)
     )
     assert overflow == 2
     for style, text, default in (("CARD", title, 64), ("CARDSUB", artist, 36)):
@@ -516,11 +527,13 @@ def test_cli_extras_are_opt_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     source = _song(tmp_path)
     calls: list[dict[str, object]] = []
     monkeypatch.setattr(
-        pipeline, "validate_make", lambda *_a, **_k: pipeline.PreparedMake("ja", [], [], None)
+        pipeline, "validate_make", lambda *_a, **_k: PreparedMake("ja", [], [], None)
     )
 
-    def make(_input: Path, output: Path, _key: int, **kwargs: object) -> pipeline.MakeResult:
-        calls.append(kwargs)
+    def make(
+        _input: Path, output: Path, _key: int, options: MakeOptions, **kwargs: object
+    ) -> pipeline.MakeResult:
+        calls.append(flat(options, **kwargs))
         return pipeline.MakeResult(output, None, False, "fake")
 
     monkeypatch.setattr(pipeline, "make", make)

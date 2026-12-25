@@ -13,6 +13,7 @@ from tests.test_video_source import run
 from tests.test_video_source_r3 import ffmpeg as ffmpeg  # noqa: F401 — 픽스처 재사용
 from tests.test_video_source_r3 import ready_video
 from thebooth import cache, library, song_source, video_options
+from thebooth.song_export import Drawing
 
 
 def _remake(lib: library.Library, song_id: str, separator: FakeSeparator) -> None:
@@ -59,7 +60,7 @@ def test_different_reextraction_stales_results_and_blocks_export(
     settings = options(tmp_path, formats=["mp4"])
     prepared = lib.prepare_export(song.id, settings, video_renderer=_renderer)
     with pytest.raises(ValueError, match="이전과 달라졌습니다"):
-        lib.export(song.id, settings, prepared, video_renderer=_renderer)
+        lib.export(song.id, settings, prepared, Drawing(video_renderer=_renderer))
     current = lib.read(song.id)
     assert current.source is not None
     assert current.source.audio_sha256 != old_sha
@@ -79,7 +80,7 @@ def test_identical_reextraction_keeps_results(ffmpeg: Path, tmp_path: Path) -> N
     (lib.folder(song.id) / "source-audio.wav").unlink()
     settings = options(tmp_path, formats=["mp4"])
     prepared = lib.prepare_export(song.id, settings, video_renderer=_renderer)
-    lib.export(song.id, settings, prepared, video_renderer=_renderer)
+    lib.export(song.id, settings, prepared, Drawing(video_renderer=_renderer))
     current = lib.read(song.id)
     assert current.source is not None and song.source is not None
     assert current.source.audio_sha256 == song.source.audio_sha256

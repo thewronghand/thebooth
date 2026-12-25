@@ -31,6 +31,9 @@ from thebooth import (
     video,
     video_options,
 )
+from thebooth.prepared_job import PreparedJob
+from thebooth.song_export import Drawing
+from thebooth.video_options import Backdrop
 
 
 @pytest.fixture
@@ -125,7 +128,7 @@ def test_source_video_longer_than_audio_has_exact_frame_count(ffmpeg: Path, tmp_
     with AudioFile(str(sound), "w", audio.SAMPLE_RATE, 2) as stream:
         stream.write(np.zeros((2, frames), dtype=np.float32))
     result = tmp_path / "output.mp4"
-    video.render(ass_file(tmp_path), sound, result, ffmpeg, source_video=source)
+    video.render(ass_file(tmp_path), sound, result, ffmpeg, Backdrop(source_video=source))
     expected = math.ceil(math.nextafter(frames / audio.SAMPLE_RATE * 30, -math.inf))
     assert len(frame_values(ffmpeg, result)) == expected
 
@@ -151,7 +154,7 @@ def test_rotation_metadata_drives_cover_direction(ffmpeg: Path, tmp_path: Path) 
     with AudioFile(str(sound), "w", audio.SAMPLE_RATE, 1) as stream:
         stream.write(np.zeros((1, audio.SAMPLE_RATE // 2), dtype=np.float32))
     result = tmp_path / "output.mp4"
-    video.render(ass_file(tmp_path), sound, result, ffmpeg, source_video=rotated)
+    video.render(ass_file(tmp_path), sound, result, ffmpeg, Backdrop(source_video=rotated))
     raw = run(
         ffmpeg, "-i", str(result), "-frames:v", "1", "-vf", "format=gray", "-f", "rawvideo", "-"
     ).stdout
@@ -191,7 +194,7 @@ def test_export_probe_does_not_hold_global_lock_and_rechecks_job(
         return original(path, executable)
 
     def slow_make(
-        _lib: library.Library, song_id: str, _prepared: library.PreparedJob, **_kwargs: object
+        _lib: library.Library, song_id: str, _prepared: PreparedJob, **_kwargs: object
     ) -> dict[str, str]:
         making.set()
         assert finish.wait(5)
@@ -247,7 +250,7 @@ def test_automatic_background_is_frozen_at_prepare(ffmpeg: Path, tmp_path: Path)
         str(image),
     )
     lib.set_background(song.id, image)
-    lib.export(song.id, settings, prepared, video_renderer=renderer)
+    lib.export(song.id, settings, prepared, Drawing(video_renderer=renderer))
     assert "Style: BOX," not in seen[0]
     assert lib.read(song.id).background is not None
 
@@ -258,7 +261,9 @@ def test_cli_background_ignored_without_video(
     source, image = _song(tmp_path), tmp_path / "image.png"
     image.write_bytes(b"synthetic")
 
-    def fake_make(_source: Path, output: Path, _key: int, **_kwargs: object) -> pipeline.MakeResult:
+    def fake_make(
+        _source: Path, output: Path, _key: int, *_args: object, **_kwargs: object
+    ) -> pipeline.MakeResult:
         return pipeline.MakeResult(output, None, False, "fake")
 
     monkeypatch.setattr(pipeline, "make", fake_make)
@@ -377,7 +382,9 @@ def test_midstream_damage_can_pass_probe_and_render(ffmpeg: Path, tmp_path: Path
             continue
         result = tmp_path / f"result-{fraction}.mp4"
         try:
-            video.render(ass_file(tmp_path), sound, result, ffmpeg, source_video=candidate)
+            video.render(
+                ass_file(tmp_path), sound, result, ffmpeg, Backdrop(source_video=candidate)
+            )
         except video.RenderError:
             continue
         assert len(frame_values(ffmpeg, result)) == 90

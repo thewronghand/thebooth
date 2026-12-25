@@ -37,7 +37,9 @@ from thebooth import (
     server,
     write_access,
 )
+from thebooth.export_files import EXPORT_WORK_NO_SPACE, ExportWorkFailed
 from thebooth.progress import JobCancelled, NullProgress
+from thebooth.song_export import Drawing
 
 TMP_NAME = "tmpq1w2e3r4.tmp"
 
@@ -396,7 +398,7 @@ def test_export_tools_write_only_in_app_cache(
         out, formats=["mp3", "mp4"], save_vocals=True, variants=[{"key": 0}, {"key": 1}]
     )
     prepared = lib.prepare_export(song_id, settings, video_renderer=render)
-    lib.export(song_id, settings, prepared, video_renderer=render)
+    lib.export(song_id, settings, prepared, Drawing(video_renderer=render))
     work_root = tmp_path / "cache" / "exports"
     assert len(tool_outputs) == 8  # 키 2개 × (MR·보컬·자막·영상)
     for path in tool_outputs:
@@ -424,7 +426,7 @@ def test_export_work_folder_removed_on_failure_and_cancel(
     settings = options(out, formats=["mp3", "mp4"])
     prepared = lib.prepare_export(song_id, settings, video_renderer=render)
     with pytest.raises((ValueError, JobCancelled)):
-        lib.export(song_id, settings, prepared, video_renderer=render)
+        lib.export(song_id, settings, prepared, Drawing(video_renderer=render))
     assert seen and not seen[0].exists()
     assert not list((tmp_path / "cache" / "exports").iterdir())
     assert not list(out.glob("*.mp4"))
@@ -566,7 +568,7 @@ def test_export_cleanup_failure_keeps_success(
     calls = _stuck_rmtree(monkeypatch)
     settings = options(out, formats=["mp3", "mp4"])
     prepared = lib.prepare_export(song_id, settings, video_renderer=renderer)
-    result = lib.export(song_id, settings, prepared, video_renderer=renderer)
+    result = lib.export(song_id, settings, prepared, Drawing(video_renderer=renderer))
     monkeypatch.undo()
     assert calls
     published = result.variants[0]["paths"].values()
@@ -589,7 +591,7 @@ def test_export_cleanup_failure_keeps_cancel(
     settings = options(out, formats=["mp3", "mp4"])
     prepared = lib.prepare_export(song_id, settings, video_renderer=render)
     with pytest.raises(JobCancelled) as caught:
-        lib.export(song_id, settings, prepared, video_renderer=render)
+        lib.export(song_id, settings, prepared, Drawing(video_renderer=render))
     monkeypatch.undo()
     assert calls
     assert caught.value.partial is not None and "export_1_mp3" in caught.value.partial
@@ -598,7 +600,7 @@ def test_export_cleanup_failure_keeps_cancel(
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
-        (errno.ENOSPC, library.EXPORT_WORK_NO_SPACE),
+        (errno.ENOSPC, EXPORT_WORK_NO_SPACE),
         (errno.EIO, "내보내기 작업 파일을 만들지 못했어요(Input/output error)."),
     ],
 )
@@ -634,7 +636,7 @@ def test_export_work_folder_create_failure_is_reduced(
     (tmp_path / "cache").mkdir(exist_ok=True)
     (tmp_path / "cache" / "exports").write_bytes(b"")  # 폴더 자리에 파일 → mkdir 실패
     settings = options(out)
-    with pytest.raises(library.ExportWorkFailed) as caught:
+    with pytest.raises(ExportWorkFailed) as caught:
         lib.export(song_id, settings, lib.prepare_export(song_id, settings))
     assert str(tmp_path) not in str(caught.value) and "Errno" not in str(caught.value)
 

@@ -10,6 +10,7 @@ import tempfile
 import zlib
 from pathlib import Path
 
+from tests.flat_options import subtitle_look
 from tests.test_phone_subtitles import UNITS, aligned
 from thebooth import lyric_theme, phone_fonts, practice_file, subtitles
 from thebooth.melody import Note
@@ -42,7 +43,10 @@ def build(output: Path, work: Path) -> None:
     picture.write_bytes(png())
     texts: dict[VisualizerStyle, str] = {
         theme: subtitles.generate_with_warnings(
-            UNITS[:2], aligned()[:2], box=True, ruby=True, faces=phone_fonts.faces(), theme=theme
+            UNITS[:2],
+            aligned()[:2],
+            subtitle_look(box=True, ruby=True, theme=theme),
+            faces=phone_fonts.faces(),
         )[0]
         for theme in lyric_theme.COLORS
     }

@@ -14,7 +14,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from thebooth import (
     atomic_file,
@@ -22,7 +22,7 @@ from thebooth import (
     export_prepare,
     lyrics,
     lyrics_editor,
-    pipeline,
+    make_options,
     prepared_job,
     song_background,
     song_export,
@@ -37,25 +37,18 @@ from thebooth import (
     video_options,
 )
 from thebooth.export_files import (
-    EXPORT_WORK_NO_SPACE,
     ExportResult,
-    ExportWorkFailed,
-    safe_title,
 )
-from thebooth.export_plan import KEY_UNITS
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import NullProgress, Progress
 from thebooth.song import (
     ID_RE,
     MIXER_FIELDS,
-    PROJECT_ID_RE,
     UNTITLED,
-    Background,
     Countdown,
     ExportRequest,
     ExportSettings,
     MakeSettings,
-    NoSource,
     ProjectLink,
     ResultKeys,
     ScreenSettings,
@@ -68,42 +61,23 @@ from thebooth.song import (
     require_source,
 )
 from thebooth.song_background import PreparedBackground
-from thebooth.song_export import VISUALIZER_NEEDS_APP
-from thebooth.song_make import ALIGN_VOCALS_MODEL, KARAOKE_MODEL
 from thebooth.song_notes import NOTE_EDITS, VocalNotes
-from thebooth.song_shade import choose_shade as _shade
 from thebooth.song_sweep import sweep_source_temp, sweep_visualizer_previews
 from thebooth.tone import ToneChoice
-from thebooth.video_options import Resolution
 from thebooth.visualizer.common import SquareView, WideView
 
 if TYPE_CHECKING:
-    from thebooth.align import Alignment
     from thebooth.note import Note
 
 # 다른 모듈은 곡에 관한 이름을 library에서 가져다 쓴다.
 __all__ = [
-    "ALIGN_VOCALS_MODEL",
-    "EXPORT_WORK_NO_SPACE",
-    "ID_RE",
-    "KARAOKE_MODEL",
-    "KEY_UNITS",
     "MIXER_FIELDS",
     "NOTE_EDITS",
-    "PROJECT_ID_RE",
-    "UNTITLED",
-    "VISUALIZER_NEEDS_APP",
-    "Background",
     "Countdown",
     "ExportRequest",
     "ExportResult",
     "ExportSettings",
-    "ExportWorkFailed",
     "Library",
-    "NoSource",
-    "PreparedJob",
-    "ProjectLink",
-    "ResultKeys",
     "ScreenSettings",
     "Song",
     "SongNotFound",
@@ -112,9 +86,7 @@ __all__ = [
     "UnreadableSong",
     "Variant",
     "VocalNotes",
-    "_shade",
     "require_source",
-    "safe_title",
     "sweep_source_temp",
     "sweep_visualizer_previews",
 ]
@@ -213,7 +185,7 @@ class Library:
                 source=record,
                 project=ProjectLink(id=project_id or uuid.uuid4().hex),
                 make_settings=MakeSettings(
-                    model_id=pipeline.DEFAULT_MODEL_ID, pitch_extractor="fcpe", lyrics_lang="ko"
+                    model_id=make_options.DEFAULT_MODEL_ID, pitch_extractor="fcpe", lyrics_lang="ko"
                 ),
                 has_lyrics=False,
                 has_lyrics_extra=False,
@@ -317,11 +289,6 @@ class Library:
     ) -> Song:
         return song_lyrics.save_editor(self, song_id, text, language, decisions, ruby, format)
 
-    def _timing_alignment(
-        self, song: Song, *, check_notes: bool = True
-    ) -> tuple[list[lyrics.LyricUnit], Alignment]:
-        return song_timing.timing_alignment(self, song, check_notes=check_notes)
-
     def timing_blocks(
         self, song_id: str, *, allow_unplaceable: bool = False, check_notes: bool = True
     ) -> list[dict[str, Any]]:
@@ -346,13 +313,9 @@ class Library:
     def preview_subtitles(
         self,
         song_id: str,
-        resolution: Resolution,
-        box: bool,
-        box_opacity: int,
+        screen: song_preview.PreviewScreen,
         draft: list[dict[str, Any]],
-        **options: Unpack[song_preview.PreviewOptions],
     ) -> tuple[str, int, list[dict[str, Any]]]:
-        screen = song_preview.PreviewScreen(resolution, box, box_opacity, **options)
         return song_preview.preview_subtitles(self, song_id, screen, draft)
 
     def visualizer_scene(
@@ -373,15 +336,6 @@ class Library:
             background=background,
         )
 
-    @staticmethod
-    def _separation_input_sha(song: Song) -> str:
-        return song_status.separation_input_sha(song)
-
-    def _keys(
-        self, song: Song
-    ) -> tuple[song_status.ResultKey, song_status.ResultKey, song_status.ResultKey | None]:
-        return song_status.result_keys(self, song)
-
     def status(
         self, song: Song, *, check_audio: bool = True, check_notes: bool = True
     ) -> dict[str, str]:
@@ -397,11 +351,11 @@ class Library:
         self,
         song_id: str,
         *,
-        separator_factory: song_make.SeparatorFactory | None = None,
-        pitch_factory: song_make.PitchFactory | None = None,
-        aligner_factory: song_make.AlignerFactory | None = None,
+        separator_factory: make_options.SeparatorFactory | None = None,
+        pitch_factory: make_options.PitchFactory | None = None,
+        aligner_factory: make_options.AlignerFactory | None = None,
     ) -> PreparedJob:
-        factories = song_make.Factories(separator_factory, pitch_factory, aligner_factory)
+        factories = make_options.Factories(separator_factory, pitch_factory, aligner_factory)
         return song_make.prepare_make(self, song_id, factories)
 
     def make(
@@ -410,11 +364,11 @@ class Library:
         prepared: PreparedJob,
         *,
         progress: Progress | None = None,
-        separator_factory: song_make.SeparatorFactory | None = None,
-        pitch_factory: song_make.PitchFactory | None = None,
-        aligner_factory: song_make.AlignerFactory | None = None,
+        separator_factory: make_options.SeparatorFactory | None = None,
+        pitch_factory: make_options.PitchFactory | None = None,
+        aligner_factory: make_options.AlignerFactory | None = None,
     ) -> dict[str, Any]:
-        factories = song_make.Factories(separator_factory, pitch_factory, aligner_factory)
+        factories = make_options.Factories(separator_factory, pitch_factory, aligner_factory)
         return song_make.make(self, song_id, prepared, factories, progress or NullProgress())
 
     def prepare_export(
@@ -422,7 +376,7 @@ class Library:
         song_id: str,
         options: ExportSettings,
         *,
-        video_renderer: export_prepare.VideoRenderer | None = None,
+        video_renderer: make_options.VideoRenderer | None = None,
     ) -> PreparedJob:
         return export_prepare.prepare_export(self, song_id, options, video_renderer)
 
@@ -431,17 +385,17 @@ class Library:
         song_id: str,
         options: ExportSettings,
         prepared: PreparedJob,
+        drawing: song_export.Drawing = song_export.DEFAULT_DRAWING,
         *,
         progress: Progress | None = None,
         guide_revision: int | None = None,
-        **drawing: Unpack[song_export.DrawingOptions],
     ) -> ExportResult:
         return song_export.export(
             self,
             song_id,
             options,
             prepared,
-            song_export.Drawing(**drawing),
+            drawing,
             progress or NullProgress(),
             guide_revision,
         )

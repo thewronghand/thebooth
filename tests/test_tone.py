@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import REAL_FFMPEG_OVERRIDE, REAL_MODELS_ROOT
+from tests.flat_options import subtitle_look
 from tests.test_editor_mixer_round2 import setup_video_song
 from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
@@ -33,11 +34,18 @@ from thebooth import (
     lyrics,
     models,
     song_shade,
+    song_status,
+    song_timing,
     subtitles,
     tone,
     tools,
 )
+from thebooth import song as song_models
 from thebooth.align import Word
+from thebooth.song_export import Drawing
+from thebooth.song_preview import PreviewScreen
+from thebooth.song_shade import choose_shade
+from thebooth.subtitles.colors import TEXT_COLORS, text_color
 from thebooth.tone import DARK, LIGHT, Shade, ToneChoice
 from thebooth.video_options import Background
 
@@ -113,38 +121,42 @@ def test_tags_start_with_the_tone_at_the_event_and_change_while_it_is_shown() ->
 
 def test_dark_is_the_default_and_keeps_old_lyric_colors() -> None:
     units, alignment = _lyrics()
-    plain = subtitles.generate(units, alignment, box=True)
-    assert subtitles.generate(units, alignment, box=True, shade=DARK) == plain
+    plain = subtitles.generate(units, alignment, subtitle_look(box=True))
+    assert subtitles.generate(units, alignment, subtitle_look(box=True, shade=DARK)) == plain
     assert r"\1c" not in plain
 
 
 def test_dark_text_colors_are_the_same_as_the_styles() -> None:
     units, alignment = _ruby_lyrics()
-    ass = subtitles.generate(units, alignment, box=True, ruby=True)
-    for style in subtitles._TEXT_COLORS:
+    ass = subtitles.generate(units, alignment, subtitle_look(box=True, ruby=True))
+    for style in TEXT_COLORS:
         line = next(line for line in ass.splitlines() if line.startswith(f"Style: {style},"))
         fields = line.split(",")[3:7]
-        tags = subtitles._text_color(style, "dark")
+        tags = text_color(style, "dark")
         for channel, value in enumerate(fields, 1):
             assert rf"\{channel}c&H{value[4:]}&\{channel}a&H{value[2:4]}&" in tags, style
 
 
 def test_light_box_darkens_the_text_inside_it_only() -> None:
     units, alignment = _lyrics()
-    boxed = subtitles.generate(units, alignment, box=True, box_opacity=80, shade=LIGHT)
+    boxed = subtitles.generate(
+        units, alignment, subtitle_look(box=True, box_opacity=80, shade=LIGHT)
+    )
     assert r"\1c&HF9F5F3&\1a&H33&" in _events(boxed, "BOX")[0]
     assert r"\2c&H33251F&" in _events(boxed, "JP")[0]
     assert r"\3c&HFFFFFF&" in _events(boxed, "TRANS")[0]
-    ruby = subtitles.generate(*_ruby_lyrics(), box=True, ruby=True, shade=LIGHT)
+    ruby = subtitles.generate(*_ruby_lyrics(), subtitle_look(box=True, ruby=True, shade=LIGHT))
     assert r"\2c&H33251F&" in _events(ruby, "RUBY")[0]
     # 박스가 없으면 가사는 배경 위에 바로 놓이므로 흰 글자와 검은 외곽선을 지킨다.
-    assert subtitles.generate(units, alignment, shade=LIGHT) == subtitles.generate(units, alignment)
+    assert subtitles.generate(units, alignment, subtitle_look(shade=LIGHT)) == subtitles.generate(
+        units, alignment
+    )
 
 
 def test_box_and_text_change_together() -> None:
     units, alignment = _lyrics()
     shade = Shade(((0.0, "light"), (12.0, "dark")))
-    ass = subtitles.generate(units, alignment, box=True, shade=shade)
+    ass = subtitles.generate(units, alignment, subtitle_look(box=True, shade=shade))
     for style in ("BOX", "JP", "PRON", "TRANS"):
         shown = [event for event in _events(ass, style) if _span(event)[0] < 12 < _span(event)[1]]
         assert shown, style
@@ -177,7 +189,7 @@ def video_song(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[library
     song = lib.create(_song(tmp_path), "곡")
     lib.set_lyrics(song.id, lyric_file(tmp_path), None, "ko")
     make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
-    _, alignment = lib._timing_alignment(lib.read(song.id))
+    _, alignment = song_timing.timing_alignment(lib, lib.read(song.id))
     setup_video_song(tmp_path, song.id, monkeypatch)
     ffmpeg = tmp_path / "ffmpeg"
     ffmpeg.write_bytes(b"ffmpeg")
@@ -186,12 +198,12 @@ def video_song(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[library
     folder = lib.folder(song.id)
     (folder / "background.png").write_bytes(b"image")
     song = lib.read(song.id)
-    song.results.alignment = key = lib._keys(song)[2]
+    song.results.alignment = key = song_status.result_keys(lib, song)[2]
     assert key is not None
     file_shas = ("lyrics_file_sha", "lyrics_extra_sha")
     content_key = {name: value for name, value in key.items() if name not in file_shas}
     cache.save_alignment_file(folder / "alignment.json", content_key, alignment)
-    song.background = library.Background(filename="background.png", original_name="a.png")
+    song.background = song_models.Background(filename="background.png", original_name="a.png")
     lib.save(song)
     monkeypatch.setattr(export_prepare, "validate_background", lambda _path: None)
     return lib, song.id
@@ -236,13 +248,10 @@ def test_automatic_tone_is_the_same_in_preview_and_export(
     def preview(choice: ToneChoice) -> str:
         return lib.preview_subtitles(
             song_id,
-            "1280x720",
-            True,
-            60,
+            PreviewScreen(
+                "1280x720", True, 60, pitch_bars=True, box_tone=choice, background=background
+            ),
             [],
-            pitch_bars=True,
-            box_tone=choice,
-            background=background,
         )[0]
 
     automatic = preview("auto")
@@ -257,7 +266,7 @@ def test_automatic_tone_is_the_same_in_preview_and_export(
         background=background,
     )
     prepared = lib.prepare_export(song_id, settings)
-    result = lib.export(song_id, settings, prepared, video_renderer=renderer)
+    result = lib.export(song_id, settings, prepared, Drawing(video_renderer=renderer))
     assert result.variants[0]["paths"]["ass"].read_text(encoding="utf-8") == automatic
     # 미리보기에서 잰 값을 내보내기에서 다시 쓴다.
     assert calls == measured
@@ -283,14 +292,18 @@ def test_tone_applies_to_whichever_is_drawn(
 
     def preview(choice: ToneChoice) -> str:
         return lib.preview_subtitles(
-            song_id, "1280x720", box, 60, [], pitch_bars=bars, box_tone=choice, background="source"
+            song_id,
+            PreviewScreen(
+                "1280x720", box, 60, pitch_bars=bars, box_tone=choice, background="source"
+            ),
+            [],
         )[0]
 
     settings = options(tmp_path, formats=["mp4"], box_tone="light", background="source", **values)
     prepared = lib.prepare_export(song_id, settings)
     # 비주얼라이저 칸은 따로 그려 겹치므로 같은 바탕을 레이어에 넘긴다.
     assert prepared.shade == LIGHT
-    result = lib.export(song_id, settings, prepared, video_renderer=renderer)
+    result = lib.export(song_id, settings, prepared, Drawing(video_renderer=renderer))
     exported = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
     assert exported == preview("light")
     assert (exported != preview("dark")) is box
@@ -323,7 +336,7 @@ def test_brightness_is_measured_once_until_the_background_changes(
 
     def measure() -> int:
         before = len(calls)
-        assert library._shade("auto", source, ffmpeg) == DARK
+        assert choose_shade("auto", source, ffmpeg) == DARK
         return len(calls) - before
 
     assert [measure(), measure()] == [1, 0]
@@ -354,9 +367,7 @@ def test_simultaneous_requests_measure_once(
     monkeypatch.setattr(song_shade, "background_levels", background_levels)
     source = lib.folder(song_id) / "source.mp4"
     with ThreadPoolExecutor(4) as pool:
-        shades = [
-            pool.submit(library._shade, "auto", source, tmp_path / "ffmpeg") for _ in range(4)
-        ]
+        shades = [pool.submit(choose_shade, "auto", source, tmp_path / "ffmpeg") for _ in range(4)]
     assert [shade.result() for shade in shades] == [DARK] * 4
     assert len(calls) == 1
 
@@ -378,9 +389,9 @@ def test_interrupted_measurement_is_not_kept(
     for code in (-9, 255):
         run(code)
         with pytest.raises(ValueError, match="영상"):
-            library._shade("auto", source, tmp_path / "ffmpeg")
+            choose_shade("auto", source, tmp_path / "ffmpeg")
     run(0)
-    assert library._shade("auto", source, tmp_path / "ffmpeg") == LIGHT
+    assert choose_shade("auto", source, tmp_path / "ffmpeg") == LIGHT
 
 
 def test_measuring_a_deleted_song_does_not_bring_its_folder_back(
@@ -394,7 +405,7 @@ def test_measuring_a_deleted_song_does_not_bring_its_folder_back(
         return _levels((30, BRIGHT))
 
     monkeypatch.setattr(song_shade, "background_levels", background_levels)
-    assert library._shade("auto", folder / "source.mp4", tmp_path / "ffmpeg") == DARK
+    assert choose_shade("auto", folder / "source.mp4", tmp_path / "ffmpeg") == DARK
     assert not folder.exists()
 
 
@@ -403,7 +414,8 @@ def test_brightness_is_not_measured_when_nothing_uses_the_tone(
 ) -> None:
     lib, song_id = video_song
     calls = _measure(monkeypatch, lib, BRIGHT)
-    lib.preview_subtitles(song_id, "1280x720", False, 60, [], box_tone="auto", background="source")
+    screen = PreviewScreen("1280x720", False, 60, box_tone="auto", background="source")
+    lib.preview_subtitles(song_id, screen, [])
     for values in ({"box": False}, {"box": True, "lyrics": False}):
         settings = options(
             tmp_path, formats=["mp4"], box_tone="auto", background="source", **values

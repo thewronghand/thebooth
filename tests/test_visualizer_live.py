@@ -25,12 +25,16 @@ from tests.test_song_library import make_library, make_song, options, song_clien
 from tests.test_visualizer import _real_ffmpeg, _wav
 from thebooth import pipeline, tools, video
 from thebooth.melody import Note
+from thebooth.song_export import Drawing
 from thebooth.tone import DARK
+from thebooth.video_command import LayerTile
+from thebooth.video_options import Backdrop
 from thebooth.visualizer import live
 from thebooth.visualizer.common import (
     SQUARE,
     SQUARE_STYLES,
     WIDE_STYLES,
+    Scene,
     VisualizerStyle,
     wide_box,
 )
@@ -39,11 +43,13 @@ from thebooth.visualizer.live import FrameRequest, FrameRequests, Rejected
 
 def _request(resolution: Any = "1280x720", duration: float = 1.0, **values: Any) -> FrameRequest:
     return FrameRequest(
-        notes=[Note(0.1, 0.5, 60)],
-        levels=(0.5,),
+        Scene(
+            [Note(0.1, 0.5, 60)],
+            values.get("square", "radar"),
+            values.get("wide"),
+            levels=(0.5,),
+        ),
         shade=DARK,
-        square=values.get("square", "radar"),
-        wide=values.get("wide"),
         opacity=60,
         resolution=resolution,
         duration=duration,
@@ -72,7 +78,7 @@ def test_the_layer_covers_only_the_slots_in_use_for_every_combination(
             expected = both if square and wide else square_only if square else wide_only
             assert (request.size, request.offset) == expected, (square, wide)
             if not (square and wide):
-                assert request.tiles == (video.LayerTile(0, 0, *request.size, 0, 0),)
+                assert request.tiles == (LayerTile(0, 0, *request.size, 0, 0),)
     with pytest.raises(ValueError):
         live.layer_box(None, None)
 
@@ -340,7 +346,7 @@ class FailingLayer:
     def __init__(self, size: tuple[int, int] = (260, 260)) -> None:
         self.size = size
         self.offset = (40, 448)
-        self.tiles: tuple[video.LayerTile, ...] = (video.LayerTile(0, 0, *size, 0, 0),)
+        self.tiles: tuple[LayerTile, ...] = (LayerTile(0, 0, *size, 0, 0),)
         self.fps = live.FPS
         self.duration = 1.0
 
@@ -405,7 +411,9 @@ def _command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **values: Any) -> 
     monkeypatch.setattr(subprocess, "Popen", popen)
     request = _request("1920x1080", duration=1.0, wide=values.pop("wide", None))
     monkeypatch.setattr(request, "check_complete", lambda: None)
-    video.render(None, sound, tmp_path / "out.mp4", tmp_path / "ffmpeg", live=request, **values)
+    video.render(
+        None, sound, tmp_path / "out.mp4", tmp_path / "ffmpeg", Backdrop(**values), live=request
+    )
     ((command, kwargs),) = calls
     assert kwargs["stdin"] == subprocess.PIPE
     return command
@@ -724,7 +732,9 @@ def test_every_combination_has_the_app_draw_the_layer(
         )
         prepared = lib.prepare_export(song.id, settings)
         style: VisualizerStyle = "rpg" if wide == "heat" else "dots" if square else "smooth"
-        lib.export(song.id, settings, prepared, live_frames=requests, visualizer_style=style)
+        lib.export(
+            song.id, settings, prepared, Drawing(live_frames=requests, visualizer_style=style)
+        )
     assert [(request.spec["square_view"], request.spec["wide_view"]) for request in seen] == [
         (square or "off", wide) for square, wide in combinations
     ]

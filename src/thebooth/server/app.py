@@ -6,12 +6,11 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from importlib.metadata import version
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from fastapi import FastAPI
 
-from thebooth import pipeline
+from thebooth.make_options import AlignerFactory, PitchFactory, SeparatorFactory, VideoRenderer
 from thebooth.server.auth import add_auth, valid_token
 from thebooth.server.errors import add_error_handlers
 from thebooth.server.routes import (
@@ -29,10 +28,6 @@ from thebooth.server.routes import (
     tastes,
 )
 from thebooth.server.state import Roots, ServerState, open_library
-
-if TYPE_CHECKING:
-    from thebooth.align import Aligner
-    from thebooth.pitch import PitchExtractor
 
 
 def package_version() -> str:
@@ -78,10 +73,10 @@ def create_app(
     *,
     origins: list[str] | None = None,
     roots: Roots | None = None,
-    separator_factory: Callable[[], tuple[pipeline.Separator, str]] | None = None,
-    pitch_factory: Callable[[], tuple[PitchExtractor, str]] | None = None,
-    aligner_factory: Callable[[], tuple[Aligner, str]] | None = None,
-    video_renderer: Callable[[Path | None, Path, Path], None] | None = None,
+    separator_factory: SeparatorFactory | None = None,
+    pitch_factory: PitchFactory | None = None,
+    aligner_factory: AlignerFactory | None = None,
+    video_renderer: VideoRenderer | None = None,
     shutdown: Callable[[], None] | None = None,
 ) -> FastAPI:
     if not valid_token(token):

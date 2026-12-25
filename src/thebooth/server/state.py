@@ -3,18 +3,14 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
-from thebooth import library, paths, pipeline, playback, project, taste, timing
+from thebooth import library, paths, playback, project, taste, waveform
 from thebooth.jobs import JobQueue
+from thebooth.make_options import AlignerFactory, PitchFactory, SeparatorFactory, VideoRenderer
 from thebooth.visualizer.live import FrameRequests
-
-if TYPE_CHECKING:
-    from thebooth.align import Aligner
-    from thebooth.pitch import PitchExtractor
 
 
 class JobConflict(ValueError):
@@ -38,10 +34,10 @@ class ServerState:
     model_dir: Path
     cache_dir: Path
     recent_path: Path
-    separator_factory: Callable[[], tuple[pipeline.Separator, str]] | None
-    pitch_factory: Callable[[], tuple[PitchExtractor, str]] | None
-    aligner_factory: Callable[[], tuple[Aligner, str]] | None
-    video_renderer: Callable[[Path | None, Path, Path], None] | None
+    separator_factory: SeparatorFactory | None
+    pitch_factory: PitchFactory | None
+    aligner_factory: AlignerFactory | None
+    video_renderer: VideoRenderer | None
     queue: JobQueue = field(default_factory=JobQueue)
     # 앱 화면이 그려 보낼 비주얼라이저 레이어 요청(내보내기 작업이 연다).
     frame_requests: FrameRequests = field(default_factory=FrameRequests)
@@ -111,7 +107,7 @@ class ServerState:
             raise ValueError("보컬 분리 결과가 없습니다. 먼저 만들기를 하세요.")
         folder = self.song_library.folder(song_id)
         path = folder / "stems" / f"{name}.npy"
-        return folder, path, timing.stem_key(path, song.results.separation)
+        return folder, path, waveform.stem_key(path, song.results.separation)
 
 
 def open_library(roots: Roots) -> library.Library:

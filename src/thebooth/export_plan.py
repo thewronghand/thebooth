@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from thebooth import lyrics, video_options
-from thebooth.song import ExportSettings
-from thebooth.visualizer.common import Scene
+from thebooth.prepared_job import PreparedJob
+from thebooth.song import ExportSettings, Song, subtitle_extras
+from thebooth.subtitle_look import SubtitleLook
+from thebooth.visualizer.common import Scene, VisualizerStyle
 
 if TYPE_CHECKING:
     from thebooth.align import Alignment
@@ -35,6 +37,19 @@ def subtitled(options: ExportSettings) -> bool:
 
 def boxed(options: ExportSettings, background: video_options.Background | None) -> bool:
     return options.box if options.box is not None else background != "solid"
+
+
+def subtitle_look(
+    song: Song, options: ExportSettings, prepared: PreparedJob, theme: VisualizerStyle
+) -> SubtitleLook:
+    return SubtitleLook(
+        resolution=options.resolution,
+        box=boxed(options, prepared.background),
+        box_opacity=options.box_opacity,
+        shade=prepared.shade,
+        theme=theme,
+        extras=subtitle_extras(song, options.ruby, options.title_card, options.countdown),
+    )
 
 
 def key_spans(options: ExportSettings) -> dict[str, tuple[int, int]]:

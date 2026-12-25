@@ -97,7 +97,7 @@ def test_video_cli_calls_renderer(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     sound.write_bytes(b"audio")
     calls: list[tuple[Path, Path, Path, Path]] = []
 
-    def render(a: Path, s: Path, o: Path, root: Path, **_kwargs: object) -> None:
+    def render(a: Path, s: Path, o: Path, root: Path, *_args: object, **_kwargs: object) -> None:
         calls.append((a, s, o, root))
 
     monkeypatch.setattr(video, "render_with_installed_tool", render)
