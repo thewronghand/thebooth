@@ -372,6 +372,25 @@ QR 주소는 토큰이 든 경로 하나만 열고, 5분이 지나면 닫는다.
 화면 코드는 `app/src/renderer/src/phone`, 안드로이드 코드는 `app/android`에 있다. 연습 엔진·자막·
 비주얼라이저·연습 파일 읽기는 PC 앱과 같은 코드를 쓴다.
 
+### PR 검사
+
+PR을 열거나 고칠 때와 main에 합칠 때 GitHub Actions(`.github/workflows/check.yml`)가 Python
+(ruff·mypy·pytest), 앱(typecheck·lint·test), 안드로이드 단위 테스트를 돌린다. 러너에는 ffmpeg만
+받고 모델은 받지 않으므로, 모델을 따로 받아야 하는 테스트는 건너뛴다. ffmpeg가 필요한 테스트를
+건너뛰면 검사가 실패한다.
+
+크기 검사는 아래 경로의 파일 줄 수, 함수 줄 수, 매개변수 수를 본다. 테스트·스크립트·안드로이드
+Java 코드는 보지 않는다. Python 매개변수에는 `self`가 들어가고 `*args`·`**kwargs`는 빠진다.
+
+| 코드 | 파일 | 함수 | 매개변수 | 검사 | 상한 |
+| --- | --- | --- | --- | --- | --- |
+| `src/thebooth` | 500줄 | 80줄 | 8개 | `uv run python scripts/lint_size.py` | `scripts/size-caps.json` |
+| `app/src` | 400줄 | 150줄 | 6개 | `pnpm lint` | `app/scripts/size-caps.json` |
+
+한도를 정할 때 이미 넘어 있던 곳은 그때 크기를 상한 파일에 적어 더 커지지 못하게 했다. 코드를 나눠
+작아지면 검사가 상한을 낮추라고 실패하며, 두 스크립트의 `--lower`가 상한을 낮춘다(올리거나 새로 넣지는
+않는다). 상한 파일이 비면 예외가 끝난다.
+
 ### 릴리스
 
 `v*.*.*` 태그를 push하면 GitHub Actions(`.github/workflows/release.yml`)가 macOS arm64 DMG와

@@ -236,6 +236,7 @@ def test_result_reuse_and_invalidation(tmp_path: Path) -> None:
         assert row["mr_method"] == "subtract" and row["valid"]
         # 원곡이 바뀌면(지문) 같은 구간·모델·방식이어도 다시 만든다.
         song = lib.read(song_id)
+        assert song.source is not None
         song.source.sha256 = "0" * 64
         lib.save(song)
         assert all(not row["valid"] for row in items(client, song_id))
@@ -529,6 +530,7 @@ def test_source_change_between_plan_and_submit_is_rejected(
     def changing(lib: library.Library, song: library.Song, *args: Any, **kwargs: Any) -> Any:
         item = real_plan(lib, song, *args, **kwargs)
         current = lib.read(song.id)
+        assert current.source is not None
         current.source.sha256 = "1" * 64
         lib.save(current)
         return item

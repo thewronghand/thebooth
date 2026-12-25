@@ -4,6 +4,7 @@ import json
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from urllib.parse import parse_qs, urlparse
 
 VERSION = "fixture-1"
@@ -55,8 +56,15 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(401)
 
 
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer는 여기서 127.0.0.1의 이름을 DNS로 찾아, 조회가 느린 기기에서 시작이 늦어진다.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def main():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = Server(("127.0.0.1", 0), Handler)
     print(
         json.dumps({"event": "ready", "port": server.server_port, "version": VERSION}), flush=True
     )

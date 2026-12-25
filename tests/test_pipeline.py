@@ -1,6 +1,7 @@
 import dataclasses
 from pathlib import Path
 
+import click
 import numpy as np
 import pytest
 from pedalboard.io import AudioFile
@@ -221,7 +222,8 @@ def test_make_defaults_to_stems_method(tmp_path: Path) -> None:
 
 
 def test_cli_make_help_says_stems_is_default() -> None:
-    out = CliRunner().invoke(cli.app, ["make", "--help"], env={"COLUMNS": "200"}).output
+    help_text = CliRunner().invoke(cli.app, ["make", "--help"], env={"COLUMNS": "200"}).output
+    out = click.unstyle(help_text)
     assert "stems(모델이 낸 반주, 기본)" in out
 
 

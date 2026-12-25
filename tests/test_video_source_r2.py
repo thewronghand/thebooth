@@ -36,6 +36,7 @@ def test_listing_video_without_hash_or_audio_open(
     source = movie(ffmpeg, tmp_path / "input.mp4")
     lib = make_library(tmp_path)
     song = lib.create(source)
+    assert song.source is not None
     assert (
         song.source.audio_mtime_ns == (lib.folder(song.id) / "source-audio.wav").stat().st_mtime_ns
     )
@@ -234,6 +235,7 @@ def test_export_only_probes_selected_source(
     lib.prepare_export(
         song.id, options(tmp_path, formats=["mp4"], background="source"), video_renderer=renderer
     )
+    assert song.source is not None
     assert probes == [lib.folder(song.id) / song.source.filename]
 
     def no_ffmpeg(_root: Path) -> Path:

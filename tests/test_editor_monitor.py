@@ -194,6 +194,7 @@ def test_proxy_job_edits_freshness_range_and_command(
     _, alignment = lib._timing_alignment(song)
     folder = lib.folder(song_id)
     audio = folder / "source-audio.wav"
+    assert song.source is not None
     shutil.copyfile(folder / song.source.filename, audio)
     stat = audio.stat()
     song.source.video = True
@@ -262,6 +263,7 @@ def test_proxy_job_edits_freshness_range_and_command(
         assert client.get(f"{base}", headers=HEADERS).json()["preview_video"] == "ready"
         streamed = client.get(f"{base}/preview/video?token={TOKEN}", headers={"Range": "bytes=0-3"})
         assert streamed.status_code == 206 and streamed.content == b"fake"
+        assert song.source is not None
         source = folder / song.source.filename
         os.utime(source, None)
         assert client.get(f"{base}", headers=HEADERS).json()["preview_video"] == "stale"
@@ -338,6 +340,7 @@ def test_real_proxy_frames_and_make_failure_warning(
     monkeypatch.setenv("THEBOOTH_FFMPEG", str(ffmpeg))
     lib = make_library(tmp_path)
     song = lib.create(source)
+    assert song.source is not None
     assert song.source.video
     original_create = preview_video.create
 

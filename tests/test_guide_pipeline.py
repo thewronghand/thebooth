@@ -5,6 +5,7 @@ import sys
 from pathlib import Path, PureWindowsPath
 from typing import Literal
 
+import click
 import numpy as np
 import pytest
 from typer.testing import CliRunner
@@ -363,7 +364,8 @@ def test_separator_rejects_pitch_model(tmp_path: Path) -> None:
 
 
 def test_cli_help_recommends_karaoke_model() -> None:
-    output = CliRunner().invoke(cli.app, ["make", "--help"], env={"COLUMNS": "200"}).output
+    help_text = CliRunner().invoke(cli.app, ["make", "--help"], env={"COLUMNS": "200"}).output
+    output = click.unstyle(help_text)
     assert "가이드는 -m melband-roformer-karaoke와 함께 쓰는 것을 권장" in output
 
 

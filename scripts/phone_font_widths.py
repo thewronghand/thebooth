@@ -44,7 +44,7 @@ def main(folder: Path) -> None:
         if "widths" not in face:
             continue
         with TTFont(str(path), lazy=True) as font:
-            table = {"height": _libass_height(font), "runs": runs(font)}
+            table: dict[str, object] = {"height": _libass_height(font), "runs": runs(font)}
         if widths.setdefault(face["widths"], table) != table:
             raise SystemExit(f"{path.name}의 폭이 같은 표를 쓰는 글꼴과 다릅니다.")
     record["widths"] = widths

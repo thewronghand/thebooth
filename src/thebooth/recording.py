@@ -221,8 +221,9 @@ def analyze(
     pitch_factory: PitchFactory,
     progress: Progress,
 ) -> Analysis:
-    raw = np.memmap(target / INPUT, "<i2", "r")
-    raw = raw[: len(raw) // INPUT_CHANNELS * INPUT_CHANNELS].reshape(-1, INPUT_CHANNELS).T
+    samples = np.memmap(target / INPUT, "<i2", "r")
+    whole = len(samples) // INPUT_CHANNELS * INPUT_CHANNELS
+    raw = samples[:whole].reshape(-1, INPUT_CHANNELS).T
     (target / META).unlink(missing_ok=True)
     if not takes or any(take.frame + take.frames > raw.shape[1] for take in takes):
         raise ValueError("녹음이 중간에 잘렸습니다.")

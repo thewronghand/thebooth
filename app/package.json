@@ -14,7 +14,7 @@
     "test:android": "node scripts/build-phone.mjs test",
     "icons": "thewrong-ui theme scripts/terminal-icons.mjs --out src/renderer/src/terminal-icons.css && thewrong-ui theme scripts/rpg-icons.mjs --out src/renderer/src/rpg-icons.css",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "lint": "eslint . --max-warnings 0 && node scripts/lint-effect-wrappers.mjs",
+    "lint": "eslint . --max-warnings 0 && node scripts/lint-effect-wrappers.mjs && node scripts/lint-size.mjs",
     "test": "vitest run",
     "postinstall": "install-electron"
   },

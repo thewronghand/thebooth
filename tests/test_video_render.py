@@ -11,6 +11,7 @@ import pytest
 from pedalboard.io import AudioFile
 from typer.testing import CliRunner
 
+from tests.conftest import REAL_FFMPEG_OVERRIDE, REAL_MODELS_ROOT
 from tests.fake_ffmpeg import FakeProcess
 from thebooth import audio, cli, models, paths, tools, video
 from thebooth.progress import NullProgress
@@ -120,8 +121,10 @@ def test_video_cli_calls_renderer(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
 def test_real_ffmpeg_renders_deterministic_video(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, suffix: str, frames: int
 ) -> None:
+    if REAL_FFMPEG_OVERRIDE is not None:
+        monkeypatch.setenv("THEBOOTH_FFMPEG", REAL_FFMPEG_OVERRIDE)
     try:
-        ffmpeg = tools.ffmpeg_path(paths.models_dir())
+        ffmpeg = tools.ffmpeg_path(REAL_MODELS_ROOT)
     except models.ModelNotInstalledError:
         pytest.skip("ffmpeg 미설치 — manifest 도구 또는 THEBOOTH_FFMPEG 필요")
     tools.check_ass(ffmpeg)

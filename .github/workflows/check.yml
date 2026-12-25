@@ -1,0 +1,117 @@
+name: 검사
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # 맥 러너는 자리가 모자라 15분 안에 못 잡으면 취소되므로 Python과 앱을 한 러너에서 돌린다.
+  mac:
+    name: Python·앱
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: 0.13.7
+          enable-cache: true
+
+      - run: uv sync --frozen --compile-bytecode
+
+      - run: uv run --frozen ruff check
+
+      - run: uv run --frozen ruff format --check
+
+      - run: uv run --frozen mypy
+
+      - run: uv run --frozen python scripts/lint_size.py
+
+      - name: ffmpeg 캐시
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Application Support/thebooth/models
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('src/thebooth/manifest.json') }}
+
+      - run: uv run --frozen thebooth models pull ffmpeg-macos-arm64
+
+      - name: ffprobe 설치
+        run: brew install ffmpeg
+
+      - name: pytest (ffmpeg 테스트를 건너뛰면 실패)
+        shell: bash
+        run: |
+          uv run --frozen pytest -rs --durations=15 | tee "${RUNNER_TEMP}/pytest.txt"
+          ! grep -E '^SKIPPED.*ffmpeg' "${RUNNER_TEMP}/pytest.txt"
+
+      - uses: pnpm/action-setup@v6
+        if: ${{ !cancelled() }}
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@v7
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+        if: ${{ !cancelled() }}
+        working-directory: app
+
+      - run: pnpm typecheck
+        if: ${{ !cancelled() }}
+        working-directory: app
+
+      - run: pnpm lint
+        if: ${{ !cancelled() }}
+        working-directory: app
+
+      - run: pnpm test
+        if: ${{ !cancelled() }}
+        working-directory: app
+
+  android:
+    name: 안드로이드
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 테스트용 임시 서명 키 만들기 (APK는 내보내지 않는다)
+        run: |
+          mkdir -p ~/.android
+          keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -dname "CN=thebooth check" -keyalg RSA -validity 1
+
+      - run: pnpm test:android

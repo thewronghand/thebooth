@@ -77,6 +77,7 @@ def test_create_list_corruption_and_delete(tmp_path: Path, monkeypatch: pytest.M
     song = lib.create(source)
     assert library.ID_RE.fullmatch(song.id)
     folder = lib.folder(song.id)
+    assert song.source is not None
     assert song.title == "Original" and song.source.filename == "source.wav"
     assert (folder / "source.wav").read_bytes() == source.read_bytes()
     assert song.source.sha256 == cache.file_sha256(source)
@@ -110,6 +111,7 @@ def test_create_accepts_supported_extensions_case_insensitively(
     source = tmp_path / f"input.{extension}"
     source.write_bytes(b"data")
     song = make_library(tmp_path).create(source)
+    assert song.source is not None
     assert song.source.filename == f"source.{extension.lower()}"
 
 
@@ -778,6 +780,7 @@ def test_recheck_and_deleted_folder_symlink_are_safe(tmp_path: Path) -> None:
     song = lib.create(source)
     sep, pit = FakeSeparator(), FakePitch()
     prepared = lib.prepare_make(song.id, separator_factory=sep.factory, pitch_factory=pit.factory)
+    assert song.source is not None
     copied = lib.folder(song.id) / song.source.filename
     with copied.open("ab") as fp:
         fp.write(b"x")
@@ -939,6 +942,7 @@ def test_listing_does_not_hash_audio_and_make_revalidates_mtime(
     sep, pit, ali = FakeSeparator(), FakePitch(), FakeAligner()
     make_song(lib, song.id, sep, pit, ali)
     original = cache.file_sha256
+    assert song.source is not None
     source = lib.folder(song.id) / song.source.filename
 
     def no_audio_hash(path: Path) -> str:
@@ -1083,6 +1087,7 @@ def test_song_and_stems_are_synced_before_replacement(
     song = lib.create(_song(tmp_path))
     assert calls[:2] == ["fsync", "replace"]
     calls.clear()
+    assert song.source is not None
     samples = audio.load_audio(lib.folder(song.id) / song.source.filename)
     cache.save_stems(lib.folder(song.id) / "stems", Stems(samples, samples))
     assert calls == ["fsync", "replace", "fsync", "replace"]
@@ -1166,6 +1171,7 @@ def test_source_changing_during_make_is_rejected(
     song = lib.create(_song(tmp_path))
     sep, pit = FakeSeparator(), FakePitch()
     prepared = lib.prepare_make(song.id, separator_factory=sep.factory, pitch_factory=pit.factory)
+    assert song.source is not None
     copied = lib.folder(song.id) / song.source.filename
     original = cache.file_sha256
 

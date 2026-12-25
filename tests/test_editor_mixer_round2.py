@@ -217,6 +217,7 @@ def setup_video_song(
     lib = make_library(tmp_path)
     song = lib.read(song_id)
     folder = lib.folder(song_id)
+    assert song.source is not None
     original_source = folder / song.source.filename
     audio_bytes = original_source.read_bytes()
     video = folder / "source.mp4"

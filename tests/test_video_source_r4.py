@@ -99,6 +99,7 @@ def test_missing_source_and_background_return_korean_errors(
 ) -> None:
     lib = make_library(tmp_path)
     song = lib.create(_song(tmp_path))
+    assert song.source is not None
     (lib.folder(song.id) / song.source.filename).unlink()
     with song_client(tmp_path) as client:
         response = client.post(

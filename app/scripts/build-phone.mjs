@@ -27,10 +27,14 @@ const tool = (name) => join(app, 'node_modules/.bin', name)
 
 const gradle = (task) => run(join(app, 'android/gradlew'), [task], join(app, 'android'))
 
-function build() {
+function sync() {
   run(process.execPath, [join(app, 'scripts/prepare-phone-assets.mjs')])
   run(tool('vite'), ['build', '--config', 'vite.phone.config.ts'])
   run(tool('cap'), ['sync', 'android'])
+}
+
+function build() {
+  sync()
   gradle(VARIANTS[variant])
 
   const { version } = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'))
@@ -40,7 +44,7 @@ function build() {
 }
 
 function test() {
-  run(tool('cap'), ['update', 'android'])
+  sync()
   gradle('testDebugUnitTest')
 }
 
