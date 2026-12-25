@@ -1252,6 +1252,7 @@ cu132 = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "click", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132') or (sys_platform == 'darwin' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132') or (sys_platform == 'win32' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132')" },
     { name = "httpx", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132') or (sys_platform == 'darwin' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132') or (sys_platform == 'win32' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132')" },
     { name = "mypy", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132') or (sys_platform == 'darwin' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132') or (sys_platform == 'win32' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132')" },
     { name = "pytest", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132') or (sys_platform == 'darwin' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132') or (sys_platform == 'win32' and extra == 'extra-8-thebooth-cpu' and extra == 'extra-8-thebooth-cu132')" },
@@ -1286,6 +1287,7 @@ provides-extras = ["cpu", "cu132"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "click", specifier = ">=8" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "mypy", specifier = ">=1.13" },
     { name = "pytest", specifier = ">=8" },
