@@ -56,7 +56,7 @@ describe('탐색 바로 옮긴 위치 따라가기', () => {
     expect(detailBox().props.className).not.toContain('clamp')
     harness!.unmount(); detailHeight = undefined; await mount()
     expect(detailBox().props.style).toBeUndefined()
-    expect(detailBox().props.className).toContain('h-[clamp(112px,20vh,220px)]')
+    expect(detailBox().props.className).toContain('h-[clamp(112px,calc(var(--view-height)*0.2),220px)]')
     harness!.unmount(); detailHeight = 300; fill = true; await mount()
     expect(detailBox().props.style).toBeUndefined()
   })

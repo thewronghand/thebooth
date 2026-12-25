@@ -1,4 +1,5 @@
 import type { AppIconTheme } from './dotIcon'
+import type { WindowColors } from './titleBar'
 import type { ErrorReport, ErrorSharing } from './errorReport'
 import type { PhoneAppState } from './phoneApp'
 import type { PhoneSendState } from './phoneSend'
@@ -142,5 +143,9 @@ export interface TheboothApi {
   projectReady(): Promise<void>
   setWindowLayout(layout: WindowLayout): Promise<void>
   setAppIcon(theme: AppIconTheme): Promise<void>
+  setWindowColors(colors: WindowColors): Promise<void>
+  openAppMenu(): Promise<void>
+  onFullScreen(callback: (on: boolean) => void): () => void
+  onWindowTitle(callback: (title: string) => void): () => void
   fitWindow(layout: FittedLayout, contentHeight: number): Promise<void>
 }

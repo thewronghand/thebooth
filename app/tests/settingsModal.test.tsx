@@ -435,8 +435,11 @@ describe('모델 목록과 환경 설정 모달', () => {
     const classes = new Set<string>()
     const setItem = vi.fn()
     const setAppIcon = vi.fn(async () => {})
-    vi.stubGlobal('document', { documentElement: { dataset, classList: { toggle: (name: string, on: boolean) => { if (on) classes.add(name); else classes.delete(name) }, contains: (name: string) => classes.has(name) } } })
-    vi.stubGlobal('window', { thebooth: { ...bridge, setAppIcon }, localStorage: { setItem } })
+    const setWindowColors = vi.fn(async () => {})
+    const context = { fillStyle: '', fillRect: () => {}, getImageData: () => ({ data: context.fillStyle.split(' ').map(Number) }) }
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: (name: string) => name === '--color-surface' ? (classes.has('dark') ? '1 2 3 255' : '255 255 255 255') : '16 32 48 255' }))
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }), documentElement: { dataset, classList: { toggle: (name: string, on: boolean) => { if (on) classes.add(name); else classes.delete(name) }, contains: (name: string) => classes.has(name) } } })
+    vi.stubGlobal('window', { thebooth: { ...bridge, setAppIcon, setWindowColors }, localStorage: { setItem } })
     harness = new HookHarness(() => ThemeSetting()); await settle()
     const control = (label: string) => findElement(harness!.tree, (item) => item.type === SegmentedControl && item.props['aria-label'] === label)!
     const shown = () => [control('테마 선택').props.value, control('밝기 선택').props.value]
@@ -445,11 +448,13 @@ describe('모델 목록과 환경 설정 모달', () => {
     await pick('밝기 선택', 'dark')
     expect(shown()).toEqual(['default', 'dark'])
     expect([dataset.theme, classes.has('dark')]).toEqual([undefined, true])
+    expect(setWindowColors).toHaveBeenLastCalledWith({ surface: '#010203', text: '#102030' })
     await pick('테마 선택', 'rpg')
     expect(shown()).toEqual(['rpg', 'dark'])
     expect([dataset.theme, classes.has('dark')]).toEqual(['rpg', true])
     await pick('밝기 선택', 'light')
     expect(shown()).toEqual(['rpg', 'light'])
+    expect(setWindowColors).toHaveBeenLastCalledWith({ surface: '#ffffff', text: '#102030' })
     await pick('테마 선택', 'terminal')
     expect(shown()).toEqual(['terminal', 'light'])
     expect([dataset.theme, classes.has('dark')]).toEqual(['terminal', false])

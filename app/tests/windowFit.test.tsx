@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fitBeforeLayout, observeWindowFit } from '@/lib/windowFit'
 import { syncWindowLayout } from '@/lib/projectFile'
+import { attachTitleBar, viewHeight } from '@/lib/viewHeight'
 
 const calls: string[] = []
 const bridge = {
@@ -81,5 +82,23 @@ describe('작은 창 높이 알리기', () => {
     await fitBeforeLayout('setup')
     expect(bridge.fitWindow).toHaveBeenLastCalledWith('setup', 200)
     stopNew()
+  })
+
+  it('제목 줄이 있으면 그 높이를 더해 알리고, 줄 높이만 바뀌어도 다시 알린다', () => {
+    let bar = 32
+    const detach = attachTitleBar(node(() => bar))
+    const stop = observeWindowFit('setup', node(() => 300.4))
+    for (const { callback } of observers) callback()
+    expect(bridge.fitWindow.mock.calls).toEqual([['setup', 333]])
+    expect(observers).toHaveLength(2)
+    bar = 22
+    observers.at(0)!.callback()
+    expect(bridge.fitWindow).toHaveBeenLastCalledWith('setup', 323)
+    vi.stubGlobal('window', { ...fakeWindow, innerHeight: 580 })
+    expect(viewHeight()).toBe(558)
+    stop()
+    for (const { disconnect } of observers) expect(disconnect).toHaveBeenCalledOnce()
+    detach()
+    expect(viewHeight()).toBe(580)
   })
 })

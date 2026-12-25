@@ -1,11 +1,13 @@
 import { isFittedLayout, type FittedLayout, type WindowLayout } from '@shared/ipc'
 import { bridge } from './bridge'
 import { reportFailure } from '@shared/reportFailure'
+import { titleBarHeight, watchViewHeight } from './viewHeight'
 
 const targets = new Map<FittedLayout, HTMLElement>()
 
 function contentHeight(node: HTMLElement): number {
-  return Math.ceil(node.getBoundingClientRect().height)
+  const { height } = node.getBoundingClientRect()
+  return height > 0 ? Math.ceil(height + titleBarHeight()) : 0
 }
 
 function logFailure(reason: unknown): void {
@@ -24,10 +26,10 @@ export function observeWindowFit(layout: FittedLayout, node: HTMLElement): () =>
   }
   const observer = new ResizeObserver(send)
   observer.observe(node)
-  window.addEventListener('resize', send)
+  const stopWatching = watchViewHeight(send)
   return () => {
     observer.disconnect()
-    window.removeEventListener('resize', send)
+    stopWatching()
     if (targets.get(layout) === node) targets.delete(layout)
   }
 }

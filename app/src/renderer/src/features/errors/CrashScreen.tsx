@@ -7,7 +7,7 @@ import { useCopyErrorInfo } from './useCopyErrorInfo'
 
 export function CrashScreen() {
   const { label, copy } = useCopyErrorInfo()
-  return <main role="alert" className="flex h-screen flex-col items-center justify-center gap-6 p-8 text-center">
+  return <main role="alert" className="flex h-(--view-height) flex-col items-center justify-center gap-6 p-8 text-center">
     <div className="space-y-2">
       <h1 className="text-lg font-semibold">화면에 문제가 생겼습니다</h1>
       <p className="text-sm text-slate-600">다시 열면 시작 화면으로 돌아갑니다. 저장하지 않은 변경은 사라질 수 있습니다.</p>

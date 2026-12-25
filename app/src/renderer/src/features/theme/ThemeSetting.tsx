@@ -2,6 +2,7 @@ import { SegmentedControl } from '@thewrong/ui'
 import { useState } from 'react'
 import { syncAppIcon } from './appIcon'
 import { chooseLook, currentLook, THEMES, type Look, type Mode } from './theme'
+import { syncWindowColors } from './windowColors'
 
 const MODES: { value: Mode; label: string }[] = [{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]
 
@@ -12,6 +13,7 @@ export function ThemeSetting() {
     chooseLook(next)
     setLook(next)
     syncAppIcon(next)
+    syncWindowColors()
   }
   return <section aria-label="테마" className="flex flex-wrap items-center justify-between gap-3">
     <h3 className="text-base font-semibold">테마</h3>

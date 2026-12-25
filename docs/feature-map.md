@@ -9,6 +9,8 @@
 
 앱 창은 맨 위 앱 헤더(아이콘·「thebooth」·부제)와 그 아래 본문으로 되어 있다. 본문에는 아래 화면 중 하나가 보인다.
 
+앱 헤더 위에는 창 제목 줄이 있다. OS 제목 줄을 숨기고 앱이 같은 자리에 테마 색·글꼴로 창 제목을 그린다. 프로젝트를 열면 「곡.booth - thebooth」, 저장 안 한 변경이 있으면 「곡.booth • - thebooth」, 그 밖에는 「thebooth」이고, 길면 말줄임한다. 창 버튼(맥은 왼쪽 신호등, 윈도우는 오른쪽 최소화·최대화·닫기)은 OS 것이고, 윈도우 버튼 색은 테마를 따라 바뀐다. 줄을 끌면 창이 움직인다. 윈도우는 줄 왼쪽에 「메뉴」 버튼이 있다. 전체 화면에서는 줄이 없다. 코드: `features/titleBar/TitleBar.tsx`, `styles.css`의 `--titlebar-height`·`--view-height`, 메인 프로세스는 `app/src/main/titleBar.ts`, 제목 글은 `app/src/main/projectFile.ts`의 `windowTitle`
+
 ### 실행 환경 준비
 
 - 진입: 앱을 켰는데 실행 환경(Python·패키지)이 준비되지 않았을 때(첫 실행·재구성·실패·취소). 준비되기 전에는 다른 화면이 보이지 않는다.
@@ -159,7 +161,7 @@
 
 ### 앱 메뉴
 
-「파일」: 「새로 만들기」(Cmd/Ctrl+N), 「열기…」(Cmd/Ctrl+O), 「저장」(Cmd/Ctrl+S), 「다른 이름으로 저장…」(Shift+Cmd/Ctrl+S), 「닫기」(Cmd/Ctrl+W). 그 밖에 「편집」·「보기」·「창」. 코드: `app/src/main/appMenu.ts`(메인 프로세스), 명령 처리는 `App.tsx`.
+「파일」: 「새로 만들기」(Cmd/Ctrl+N), 「열기…」(Cmd/Ctrl+O), 「저장」(Cmd/Ctrl+S), 「다른 이름으로 저장…」(Shift+Cmd/Ctrl+S), 「닫기」(Cmd/Ctrl+W). 그 밖에 「편집」·「보기」·「창」. 맥은 화면 맨 위 메뉴 막대, 윈도우는 창 제목 줄 왼쪽의 「메뉴」 버튼으로 연다. 코드: `app/src/main/appMenu.ts`(메인 프로세스), 명령 처리는 `App.tsx`.
 
 ## 2. 편집기 영역 지도
 
