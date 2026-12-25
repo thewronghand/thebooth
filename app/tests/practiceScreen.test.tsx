@@ -173,6 +173,20 @@ describe('연습 재생', () => {
     harness.unmount(); expect(pauseRef.current).toBeNull()
   })
 
+  it('꺼진 버튼은 소리 준비 상태와 키 한계를 이유로 알리고, 쓸 수 있으면 이유를 비운다', async () => {
+    let finish!: () => void
+    creating.wait = new Promise((resolve) => { finish = resolve })
+    stored.set(PRACTICE_KEY, JSON.stringify({ song: { semitones: 12, vocals: false, guide: false } }))
+    harness = new HookHarness(() => PracticeScreen({ api, song, keysEnabled: false, modeSwitch: null, rootRef: { current: null }, pauseRef: { current: null }, onBack: () => {}, renderMonitor: () => null }))
+    await flush()
+    const button = (label: string) => findElement(harness!.tree, (item) => item.props.label === label)!.props
+    const waiting = { disabled: true, reason: '소리를 준비하는 중입니다.' }
+    for (const label of ['재생', '처음부터', '키 낮추기', '키 높이기', '가이드', '원곡 보컬', '마이크', '마이크 설정']) expect(button(label), label).toMatchObject(waiting)
+    finish(); await flush()
+    for (const label of ['재생', '처음부터', '키 낮추기', '가이드', '원곡 보컬', '마이크', '마이크 설정']) expect(button(label), label).toMatchObject({ disabled: false, reason: null })
+    expect(button('키 높이기')).toMatchObject({ disabled: true, reason: '더 높일 수 없습니다.' })
+  })
+
   it('화면을 떠나면 엔진을 닫는다', async () => {
     await mount(); harness!.unmount()
     expect(engines[0].close).toHaveBeenCalledOnce()

@@ -29,6 +29,7 @@ import { VisualizerPicker } from './VisualizerPicker'
 import { SubtitleFontCache } from './subtitleRenderer'
 import { laneMutes } from './LaneHeads'
 import { Mixer } from './Mixer'
+import { playbackLock } from './playbackLock'
 import { useMixer } from './useMixer'
 import { SeekBar } from './SeekBar'
 import { ModeSwitch, type EditorMode } from '@/features/practice/ModeSwitch'
@@ -349,7 +350,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     const focusLost = document.activeElement === null || document.activeElement === document.body
     if (focusLost) (practicing ? practiceRoot : editorRoot).current?.focus()
   }, [practicing])
-  const playable = mixer.load === 'ready' && mixer.reduction !== null
+  const playLock = playbackLock(mixer)
+  const playable = playLock === null
   const windowWidth = typeof window !== 'undefined' && typeof window.innerWidth === 'number' ? window.innerWidth : 1280
   const windowHeight = typeof window !== 'undefined' && typeof window.innerHeight === 'number' ? window.innerHeight : 800
   const inspectorLimit = inspectorMax(windowWidth)
@@ -793,8 +795,8 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
       {(onOpenMake || sourceless) && <Button size="small" variant={unmade && !sourceless ? 'primary' : 'secondary'} appearance={unmade && !sourceless ? 'filled' : 'outlined'} disabled={sourceless || busy || screenPending || titlePending} onClick={() => void openAction('make')}>{makeLabel}</Button>}
       <div className="ml-auto flex items-center gap-2">
         {!practicing && modeSwitch}
-        <IconAction label="실행 취소" icon="undo" quiet keyshortcuts={undoKeys} description={undoLabel} disabled={!history.size.past || pending} onClick={() => step('undo')} />
-        <IconAction label="다시 실행" icon="redo" quiet keyshortcuts={redoKeys} description={redoLabel} disabled={!history.size.future || pending} onClick={() => step('redo')} />
+        <IconAction label="실행 취소" icon="undo" quiet keyshortcuts={undoKeys} description={undoLabel} disabled={!history.size.past || pending} reason={pending ? '저장하는 중입니다' : !history.size.past ? '되돌릴 수정이 없습니다' : null} onClick={() => step('undo')} />
+        <IconAction label="다시 실행" icon="redo" quiet keyshortcuts={redoKeys} description={redoLabel} disabled={!history.size.future || pending} reason={pending ? '저장하는 중입니다' : !history.size.future ? '다시 실행할 수정이 없습니다' : null} onClick={() => step('redo')} />
         <IconAction label="초기화" icon="reset" danger filled disabled={!dirty || pending} reason={pending ? '저장하는 중입니다' : !dirty ? '되돌릴 수정이 없습니다' : null} description="저장 전 상태로 되돌립니다" onClick={discard} />
         {(onOpenExport || sourceless) && <IconAction label="내보내기" icon="export" showLabel disabled={sourceless || mixer.guideSaving || screenPending || titlePending || (busy && song.job?.kind !== 'export') || Boolean(exportDisabledReason(song))} reason={sourceless ? '먼저 음원을 넣어 주세요.' : mixer.guideSaving || screenPending || titlePending ? '설정을 저장하는 중입니다.' : busy && song.job?.kind !== 'export' ? '작업이 끝난 뒤 내보낼 수 있습니다.' : exportDisabledReason(song)} onClick={() => void openAction('export')} />}
         <IconAction label="저장" icon="save" primary showLabel keyshortcuts={saveKeys} disabled={saveBlocked !== null} reason={saveBlocked} description={saveLabel} onClick={() => { if (onSaveProject) onSaveProject(); else void save() }} />
@@ -811,7 +813,7 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
         {monitorFits && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
           {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={song.job?.kind === 'make'} /> : visible && !practicing && monitor({ semitones: mixer.playKey, audio: mixerClock, playing, position })}
         </div>}
-        <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><IconAction label={playing && !repeating ? '일시 정지' : '곡 전체 재생'} icon={playing && !repeating ? 'pause' : 'play'} primary keyshortcuts={playing && repeating ? undefined : 'Space'} description={PLAYBACK_KEYS_HINT} disabled={!playable} onClick={() => void mixer.playAll()} /><IconAction label="블록 반복" icon="repeat" pressed={repeating} description={repeating ? '선택한 블록을 반복하는 중입니다. 누르면 멈춥니다.' : '선택한 블록만 계속 반복해서 재생합니다.'} disabled={!block || !playable} onClick={() => void mixer.repeat()} /><span className="shrink-0 tabular-nums">{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
+        <div ref={controlsRef} aria-label="재생 컨트롤" className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-1 text-sm"><IconAction label={playing && !repeating ? '일시 정지' : '곡 전체 재생'} icon={playing && !repeating ? 'pause' : 'play'} primary keyshortcuts={playing && repeating ? undefined : 'Space'} description={PLAYBACK_KEYS_HINT} disabled={!playable} reason={playLock} onClick={() => void mixer.playAll()} /><IconAction label="블록 반복" icon="repeat" pressed={repeating} description={repeating ? '선택한 블록을 반복하는 중입니다. 누르면 멈춥니다.' : '선택한 블록만 계속 반복해서 재생합니다.'} disabled={!block || !playable} reason={playLock ?? (block ? null : '먼저 블록을 선택해 주세요.')} onClick={() => void mixer.repeat()} /><span className="shrink-0 tabular-nums">{formatTime(position)} / {formatTime(duration)}</span><SeekBar position={position} duration={duration} onBegin={() => mixer.beginScrub()} onMove={(time) => { mixer.scrubTo(time); setReveal((value) => value + 1) }} onEnd={(time) => { void mixer.endScrub(time); setReveal((value) => value + 1) }} /></div>
         <div ref={mixerRef}><PanelBoundary message="믹서를 표시하지 못했습니다." onCrash={() => setKeyOpen(false)}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} keyOpen={keyOpen && visible} onKeyOpenChange={setKeyOpen} /></PanelBoundary></div>
         <audio src={sourceless ? undefined : api.audioUrl(song.id, 'mix')} preload="metadata" onLoadedMetadata={(event) => setSourceDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} />
       </div>
