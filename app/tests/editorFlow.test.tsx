@@ -1484,6 +1484,7 @@ describe('편집기 상단과 화면 설정', () => {
     click(entry); expect(onOpen).toHaveBeenCalledOnce()
     expect(button(parent.tree, '만들기').props).toMatchObject({ disabled: true, variant: 'secondary', appearance: 'outlined' })
     expect(findElement(parent.tree, (item) => item.type === IconAction && item.props.label === '내보내기')?.props).toMatchObject({ disabled: true, reason: '먼저 음원을 넣어 주세요.' })
+    for (const label of ['곡 전체 재생', '블록 반복']) expect(findElement(parent.tree, (item) => item.type === IconAction && item.props.label === label)?.props).toMatchObject({ disabled: true, reason: '먼저 음원을 넣어 주세요.' })
     expect(button(parent.tree, '가사 편집').props.disabled).toBe(true)
     expect(findElement(parent.tree, (item) => item.type === 'fieldset')?.props.disabled).toBe(true)
     expect(element(parent.tree, (item) => item.type === Select && item.props.label === '해상도').props.disabled).toBe(true)

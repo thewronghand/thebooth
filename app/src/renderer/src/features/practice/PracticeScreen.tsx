@@ -48,6 +48,9 @@ export function PracticeScreen({ api, song, lines = NO_LINES, keysEnabled, modeS
   const { scoring, kept, recorded, finishing, startOver, finish, endSeek } = recording
   const ready = practice.load === 'ready'
   const singable = hasNotes(song)
+  const soundLock = practice.load === 'loading' ? '소리를 준비하는 중입니다.' : practice.load === 'error' ? '소리를 준비하지 못했습니다.' : null
+  const finishLock = finishing ? '녹음을 마무리하는 중입니다.' : null
+  const playLock = soundLock ?? finishLock
   function ended(): void { if (recorded) void finish() }
   async function singAgain(): Promise<void> {
     startOver()
@@ -85,23 +88,23 @@ export function PracticeScreen({ api, song, lines = NO_LINES, keysEnabled, modeS
         <span>{formatTime(duration)}</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <IconAction label={playing ? '일시 정지' : '재생'} icon={playing ? 'pause' : 'play'} primary inverse large keyshortcuts="Space" description={PLAYBACK_KEYS_HINT} disabled={!ready || finishing} onClick={toggle} />
-        <IconAction label="처음부터" icon="restart" inverse large disabled={!ready || finishing} onClick={restart} />
-        <IconAction label="끝내기" icon="stop" inverse large disabled={!recorded || finishing} reason={recorded ? null : '마이크를 켜고 부르면 끝낼 수 있습니다.'} description="부른 데까지 최종 점수를 내고 녹음을 다시 듣습니다." onClick={() => void finish()} />
+        <IconAction label={playing ? '일시 정지' : '재생'} icon={playing ? 'pause' : 'play'} primary inverse large keyshortcuts="Space" description={PLAYBACK_KEYS_HINT} disabled={playLock !== null} reason={playLock} onClick={toggle} />
+        <IconAction label="처음부터" icon="restart" inverse large disabled={playLock !== null} reason={playLock} onClick={restart} />
+        <IconAction label="끝내기" icon="stop" inverse large disabled={!recorded || finishing} reason={recorded ? finishLock : '마이크를 켜고 부르면 끝낼 수 있습니다.'} description="부른 데까지 최종 점수를 내고 녹음을 다시 듣습니다." onClick={() => void finish()} />
         <div className="min-w-0 flex-1 px-2 text-sm">
           {practice.load === 'loading' && <span role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />소리를 준비하는 중</span>}
           {finishing && <span role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />녹음을 마무리하는 중</span>}
           {error && <span role="alert" className="flex items-center gap-2 text-rose-300">{error}{practice.load === 'error' && <Button type="button" appearance="link" color="inherit" onClick={practice.retry}>다시 시도</Button>}</span>}
         </div>
         <div role="group" aria-label="키" className="flex items-center rounded-full bg-white/10">
-          <IconAction label="키 낮추기" icon="minus" inverse large disabled={!ready || options.semitones <= -MAX_SEMITONES} onClick={() => practice.shiftKey(-1)} />
+          <IconAction label="키 낮추기" icon="minus" inverse large disabled={!ready || options.semitones <= -MAX_SEMITONES} reason={soundLock ?? (options.semitones <= -MAX_SEMITONES ? '더 낮출 수 없습니다.' : null)} onClick={() => practice.shiftKey(-1)} />
           <output className="w-10 text-center font-bold tabular-nums">{keyName(options.semitones)}</output>
-          <IconAction label="키 높이기" icon="plus" inverse large disabled={!ready || options.semitones >= MAX_SEMITONES} onClick={() => practice.shiftKey(1)} />
+          <IconAction label="키 높이기" icon="plus" inverse large disabled={!ready || options.semitones >= MAX_SEMITONES} reason={soundLock ?? (options.semitones >= MAX_SEMITONES ? '더 높일 수 없습니다.' : null)} onClick={() => practice.shiftKey(1)} />
         </div>
-        <IconAction label="가이드" icon="guide" inverse large pressed={options.guide} disabled={!ready || !singable} reason={singable ? null : '가이드에 사용할 음표가 없습니다.'} onClick={practice.toggleGuide} />
-        <IconAction label="원곡 보컬" icon="vocals" inverse large pressed={options.vocals} disabled={!ready} onClick={practice.toggleVocals} />
-        <IconAction label="마이크" icon="mic" inverse large pressed={scoring.state === 'on' || scoring.state === 'opening'} disabled={!ready || !singable} reason={singable ? null : NO_NOTES} description="부르는 소리를 녹음하고 음정과 점수를 보여 줍니다. 이어폰을 끼고 부르면 더 정확합니다." onClick={scoring.toggle} />
-        <IconAction label="마이크 설정" icon="settings" inverse large disabled={!ready} onClick={() => setMicSettings(true)} />
+        <IconAction label="가이드" icon="guide" inverse large pressed={options.guide} disabled={!ready || !singable} reason={singable ? soundLock : '가이드에 사용할 음표가 없습니다.'} onClick={practice.toggleGuide} />
+        <IconAction label="원곡 보컬" icon="vocals" inverse large pressed={options.vocals} disabled={!ready} reason={soundLock} onClick={practice.toggleVocals} />
+        <IconAction label="마이크" icon="mic" inverse large pressed={scoring.state === 'on' || scoring.state === 'opening'} disabled={!ready || !singable} reason={singable ? soundLock : NO_NOTES} description="부르는 소리를 녹음하고 음정과 점수를 보여 줍니다. 이어폰을 끼고 부르면 더 정확합니다." onClick={scoring.toggle} />
+        <IconAction label="마이크 설정" icon="settings" inverse large disabled={!ready} reason={soundLock} onClick={() => setMicSettings(true)} />
         <IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse large onClick={toggleFullscreen} />
       </div>
     </div>

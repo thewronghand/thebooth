@@ -68,7 +68,7 @@ it('타이밍과 음정은 한 줄의 이력을 쓰고, 한 번의 끌기는 한
   await click('실행 취소')
   expect(pitch().notes).toBe(AUTO); expect(Object.keys(timeline().drafts)).toEqual(['0'])
   await click('실행 취소')
-  expect(timeline().drafts).toEqual({}); expect(button('실행 취소').props.disabled).toBe(true)
+  expect(timeline().drafts).toEqual({}); expect(button('실행 취소').props).toMatchObject({ disabled: true, reason: '되돌릴 수정이 없습니다' }); expect(button('다시 실행').props).toMatchObject({ disabled: false, reason: null })
   await click('다시 실행'); await click('다시 실행')
   expect(pitch().notes).toBe(HIGHER); expect(Object.keys(timeline().drafts)).toEqual(['0'])
 })
