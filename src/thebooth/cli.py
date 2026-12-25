@@ -2,13 +2,14 @@
 
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Literal, cast
 
 import typer
 
+from thebooth import cli_options as options
 from thebooth import keys, make_options, models, paths, pipeline, tools
-from thebooth.audio import MAX_SEMITONES
 from thebooth.make_check import PathConflictError
 from thebooth.make_options import MakeOptions, SoundOptions, VideoOptions
 from thebooth.progress import ConsoleProgress
@@ -81,103 +82,24 @@ def models_pull(model_id: Annotated[str, typer.Argument(help="모델 id (예: ht
     typer.echo(f"{spec.id}: 설치 완료 ({folder})")
 
 
-@app.command()
-def make(
-    ctx: typer.Context,
-    input_path: Annotated[
-        Path, typer.Argument(exists=True, dir_okay=False, readable=True, help="원곡 파일")
-    ],
-    output: Annotated[Path, typer.Option("-o", "--output", help="MR 출력 경로 (.mp3)")],
-    key: Annotated[
-        int,
-        typer.Option(
-            "--key", "-k", min=-MAX_SEMITONES, max=MAX_SEMITONES, help="키 변경 (반음, 예: -2)"
-        ),
-    ] = 0,
-    vocals: Annotated[
-        Path | None, typer.Option("--vocals", help="분리한 보컬도 같은 키로 저장할 경로 (.mp3)")
-    ] = None,
-    mr_method: Annotated[
-        str, typer.Option("--mr-method", help="stems(모델이 낸 반주, 기본) | subtract(원곡−보컬)")
-    ] = "stems",
-    model: Annotated[
-        str,
-        typer.Option(
-            "--model",
-            "-m",
-            help="분리 모델 id (`models list` 참고). melband-roformer-karaoke는 코러스를 남긴다",
-        ),
-    ] = make_options.DEFAULT_MODEL_ID,
-    guide: Annotated[
-        bool,
-        typer.Option(
-            "--guide/--no-guide",
-            help="멜로디 가이드. 가이드는 -m melband-roformer-karaoke와 함께 쓰는 것을 권장",
-        ),
-    ] = False,
-    guide_level: Annotated[
-        float,
-        typer.Option(
-            "--guide-level",
-            min=make_options.GUIDE_LEVEL_MIN_DB,
-            max=make_options.GUIDE_LEVEL_MAX_DB,
-            help="원래 보컬 대비 가이드 음량 (dB)",
-        ),
-    ] = make_options.GUIDE_LEVEL_DEFAULT_DB,
-    pitch: Annotated[
-        str, typer.Option("--pitch", help="가이드 음높이 추출기: fcpe(기본) | rmvpe")
-    ] = "fcpe",
-    gender: Annotated[
-        str | None,
-        typer.Option(
-            "--gender",
-            help=f"남/여 키 전환: m2f(남→여 +{keys.GENDER_SHIFT_SEMITONES}) | "
-            f"f2m(여→남 -{keys.GENDER_SHIFT_SEMITONES}). --key와 더해진다",
-        ),
-    ] = None,
-    lyrics: Annotated[Path | None, typer.Option("--lyrics", help="가사 UTF-8 텍스트 파일")] = None,
-    lyrics_extra: Annotated[
-        Path | None, typer.Option("--lyrics-extra", help="발음·번역이 담긴 보조 파일")
-    ] = None,
-    lyrics_lang: Annotated[
-        str, typer.Option("--lyrics-lang", help="Whisper 가사 언어 코드")
-    ] = "ja",
-    video: Annotated[Path | None, typer.Option("--video", help="가사 영상 출력 (.mp4)")] = None,
-    background: Annotated[Path | None, typer.Option("--background", help="배경 이미지")] = None,
-    video_background: Annotated[
-        str | None, typer.Option("--video-background", help="영상 배경: source | image | solid")
-    ] = None,
-    box: Annotated[
-        bool | None, typer.Option("--box/--no-box", help="자막 뒤 박스 켜기/끄기")
-    ] = None,
-    box_opacity: Annotated[
-        int, typer.Option("--box-opacity", min=10, max=100, help="박스 불투명도 (%)")
-    ] = 60,
-    resolution: Annotated[
-        str, typer.Option("--resolution", help="영상 해상도: 1280x720 | 1920x1080")
-    ] = DEFAULT_RESOLUTION,
-    title: Annotated[
-        str | None, typer.Option("--title", help="곡 정보 카드 제목 (기본: 원곡 파일 이름)")
-    ] = None,
-    artist: Annotated[str | None, typer.Option("--artist", help="곡 정보 카드 가수")] = None,
-    ruby: Annotated[bool, typer.Option("--ruby/--no-ruby", help="가사 루비 표시")] = False,
-    title_card: Annotated[
-        float | None, typer.Option("--title-card", min=2, max=15, help="곡 정보 카드 길이(초)")
-    ] = None,
-    countdown: Annotated[
-        float | None, typer.Option("--countdown", min=3, max=60, help="카운트다운 앞 공백(초)")
-    ] = None,
+def _check_make_options(
+    ctx: typer.Context, chosen: MakeOptions, title: str | None, artist: str | None
 ) -> None:
-    """보컬을 빼고 키를 바꿔 MP3(320kbps)로 저장한다."""
-    if video is not None and background is not None and video_background in ("source", "solid"):
+    """함께 쓸 수 없는 옵션은 막고, 적용되지 않는 옵션은 알려 준다."""
+    video, extras, sound = chosen.video, chosen.video.extras, chosen.sound
+    if (
+        video.output is not None
+        and video.background is not None
+        and video.video_background in ("source", "solid")
+    ):
         typer.echo("배경 이미지와 원본 영상 또는 단색 배경은 함께 지정할 수 없습니다.", err=True)
         raise typer.Exit(2)
-    if video is not None and video_background == "image" and background is None:
+    if video.output is not None and video.video_background == "image" and video.background is None:
         typer.echo("--video-background image에는 --background가 필요합니다.", err=True)
         raise typer.Exit(2)
-    if video is None and (lyrics is not None or lyrics_extra is not None):
+    if video.output is None and (video.lyrics is not None or video.lyrics_extra is not None):
         typer.echo("참고: --video가 없어 --lyrics·--lyrics-extra는 적용되지 않습니다.", err=True)
-    if video is None and any(
+    if video.output is None and any(
         getattr(ctx.get_parameter_source(name), "name", None) == "COMMANDLINE"
         for name in ("background", "box", "box_opacity", "resolution")
     ):
@@ -186,60 +108,38 @@ def make(
             "--background·--box·--box-opacity·--resolution은 적용되지 않습니다.",
             err=True,
         )
-    if video is None and video_background is not None:
+    if video.output is None and video.video_background is not None:
         typer.echo("참고: --video가 없어 --video-background는 적용되지 않습니다.", err=True)
-    if video is None and (
-        ruby or title_card is not None or countdown is not None or artist or title
-    ):
+    if video.output is None and (extras != SubtitleExtras() or artist or title):
         typer.echo("참고: --video가 없어 자막 추가 옵션은 적용되지 않습니다.", err=True)
-    if video is not None and title_card is None and (artist is not None or title is not None):
+    if (
+        video.output is not None
+        and extras.title_card is None
+        and (artist is not None or title is not None)
+    ):
         typer.echo("참고: --title-card가 없어 --artist·--title은 적용되지 않습니다.", err=True)
     if artist is not None and len(artist.strip()) > 200:
         typer.echo("가수 이름은 200자 이하여야 합니다.", err=True)
         raise typer.Exit(2)
-    if not guide and (pitch != "fcpe" or guide_level != make_options.GUIDE_LEVEL_DEFAULT_DB):
+    if not sound.guide and (
+        sound.pitch_extractor != "fcpe"
+        or sound.guide_level_db != make_options.GUIDE_LEVEL_DEFAULT_DB
+    ):
         typer.echo("참고: --guide가 없어 --pitch·--guide-level은 적용되지 않습니다.", err=True)
-    gender_switch = cast(keys.GenderSwitch | None, gender)
+
+
+def _run_make(
+    input_path: Path,
+    output: Path,
+    key: int,
+    gender: keys.GenderSwitch | None,
+    chosen: MakeOptions,
+) -> pipeline.MakeResult:
     root = paths.models_dir()
     try:
-        chosen_resolution = (
-            cast(Resolution, resolution) if video is not None else DEFAULT_RESOLUTION
-        )
-        dimensions(chosen_resolution)
-        semitones = keys.total_semitones(gender_switch, key)
-        chosen_background = cast(Background | None, video_background) if video is not None else None
-        extras = SubtitleExtras()
-        if ruby or title_card is not None or countdown is not None:
-            extras = SubtitleExtras(
-                ruby=ruby,
-                title=title.strip() if title and title.strip() else input_path.stem,
-                artist=artist.strip() if artist and artist.strip() else None,
-                title_card=title_card,
-                countdown=countdown,
-            )
-        options = MakeOptions(
-            vocals_output=vocals,
-            sound=SoundOptions(
-                mr_method=cast(MrMethod, mr_method),
-                model_id=model,
-                guide=guide,
-                guide_level_db=guide_level,
-                pitch_extractor=cast(Literal["fcpe", "rmvpe"], pitch),
-            ),
-            video=VideoOptions(
-                output=video,
-                lyrics=lyrics,
-                lyrics_extra=lyrics_extra,
-                lyrics_lang=lyrics_lang,
-                background=background,
-                video_background=chosen_background,
-                resolution=chosen_resolution,
-                box=box,
-                box_opacity=box_opacity,
-                extras=extras,
-            ),
-        )
-        prepared = pipeline.validate_make(input_path, output, semitones, options, models_root=root)
+        dimensions(chosen.video.resolution)
+        semitones = keys.total_semitones(gender, key)
+        prepared = pipeline.validate_make(input_path, output, semitones, chosen, models_root=root)
     except KeyError as e:
         typer.echo(str(e.args[0]), err=True)
         raise typer.Exit(2) from e
@@ -250,11 +150,11 @@ def make(
         typer.echo(f"실패: {e}", err=True)
         raise typer.Exit(1) from e
     try:
-        result = pipeline.make(
+        return pipeline.make(
             input_path,
             output,
             semitones,
-            options,
+            chosen,
             models_root=root,
             cache_root=paths.cache_dir(),
             progress=ConsoleProgress(),
@@ -273,13 +173,19 @@ def make(
             typer.echo(f"정렬 기록: {e.report.log_path}", err=True)
         raise typer.Exit(1) from e
 
+
+def _report_make(result: pipeline.MakeResult, sound: SoundOptions, key: str) -> None:
     source = (
-        "캐시 재사용" if result.cache_hit else f"분리 완료 (모델: {model}, 장치: {result.device})"
+        "캐시 재사용"
+        if result.cache_hit
+        else f"분리 완료 (모델: {sound.model_id}, 장치: {result.device})"
     )
-    typer.echo(f"{source} → MR 저장: {result.output} ({keys.describe(gender_switch, key)})")
+    typer.echo(f"{source} → MR 저장: {result.output} ({key})")
     if result.guide:
         note_source = "캐시 재사용" if result.note_cache_hit else "추출 완료"
-        typer.echo(f"멜로디 가이드: {pitch}, 음표 {result.note_count}개 ({note_source})")
+        typer.echo(
+            f"멜로디 가이드: {sound.pitch_extractor}, 음표 {result.note_count}개 ({note_source})"
+        )
     if result.vocals_output:
         typer.echo(f"보컬 저장: {result.vocals_output}")
     if result.video_output is not None:
@@ -294,22 +200,146 @@ def make(
             )
 
 
+@app.command()
+def make(
+    ctx: typer.Context,
+    input_path: options.SongInput,
+    output: options.MrOutput,
+    key: options.Key = 0,
+    vocals: options.VocalsOutput = None,
+    mr_method: options.MrMethodName = "stems",
+    model: options.ModelId = make_options.DEFAULT_MODEL_ID,
+    guide: options.Guide = False,
+    guide_level: options.GuideLevel = make_options.GUIDE_LEVEL_DEFAULT_DB,
+    pitch: options.PitchName = "fcpe",
+    gender: options.Gender = None,
+    lyrics: options.LyricsFile = None,
+    lyrics_extra: options.LyricsExtraFile = None,
+    lyrics_lang: options.LyricsLanguage = "ja",
+    video: options.VideoOutput = None,
+    background: options.BackgroundImage = None,
+    video_background: options.VideoBackground = None,
+    box: options.Box = None,
+    box_opacity: options.BoxOpacity = 60,
+    resolution: options.ResolutionName = DEFAULT_RESOLUTION,
+    title: options.Title = None,
+    artist: options.Artist = None,
+    ruby: options.Ruby = False,
+    title_card: options.TitleCard = None,
+    countdown: options.Countdown = None,
+) -> None:
+    """보컬을 빼고 키를 바꿔 MP3(320kbps)로 저장한다."""
+    extras = SubtitleExtras()
+    if ruby or title_card is not None or countdown is not None:
+        extras = SubtitleExtras(
+            ruby=ruby,
+            title=title.strip() if title and title.strip() else input_path.stem,
+            artist=artist.strip() if artist and artist.strip() else None,
+            title_card=title_card,
+            countdown=countdown,
+        )
+    chosen = MakeOptions(
+        vocals_output=vocals,
+        sound=SoundOptions(
+            mr_method=cast(MrMethod, mr_method),
+            model_id=model,
+            guide=guide,
+            guide_level_db=guide_level,
+            pitch_extractor=cast(Literal["fcpe", "rmvpe"], pitch),
+        ),
+        video=VideoOptions(
+            output=video,
+            lyrics=lyrics,
+            lyrics_extra=lyrics_extra,
+            lyrics_lang=lyrics_lang,
+            background=background,
+            video_background=cast(Background | None, video_background),
+            resolution=cast(Resolution, resolution),
+            box=box,
+            box_opacity=box_opacity,
+            extras=extras,
+        ),
+    )
+    _check_make_options(ctx, chosen, title, artist)
+    if video is None:
+        # 영상을 만들지 않으면 적용되지 않는 값은 검사하지 않는다
+        ignored = replace(chosen.video, resolution=DEFAULT_RESOLUTION, video_background=None)
+        chosen = replace(chosen, video=ignored)
+    gender_switch = cast(keys.GenderSwitch | None, gender)
+    result = _run_make(input_path, output, key, gender_switch, chosen)
+    _report_make(result, chosen.sound, keys.describe(gender_switch, key))
+
+
+def _check_backdrop(output: Path, backdrop: Backdrop) -> None:
+    dimensions(backdrop.resolution)
+    background, source_video = backdrop.image, backdrop.source_video
+    if background is not None and source_video is not None:
+        raise ValueError("배경 이미지와 원본 영상은 함께 지정할 수 없습니다.")
+    if source_video is not None:
+        if not source_video.is_file() or output.resolve() == source_video.resolve():
+            raise ValueError("원본 영상 파일 또는 출력 경로를 확인해 주세요.")
+        try:
+            ffmpeg = tools.ffmpeg_path(paths.models_dir())
+        except models.ModelNotInstalledError as exc:
+            raise ValueError(tools.ffmpeg_install_message()) from exc
+        if not validate_video(source_video, ffmpeg):
+            raise ValueError(VIDEO_UNREADABLE)
+    if background is not None:
+        validate_background(background)
+        if output.resolve() == background.resolve():
+            raise ValueError("영상 출력 경로가 배경 이미지와 같습니다.")
+
+
+def _edited_subtitles(
+    content: str, backdrop: Backdrop, box: bool | None, box_opacity: int | None
+) -> str:
+    """편집한 ASS에 해상도와 박스 설정을 맞춘다."""
+    from thebooth import subtitles
+
+    has_background = backdrop.image is not None or backdrop.source_video is not None
+    has_box = subtitles.has_box_events(content)
+    has_box_style = any(
+        line.startswith("Style: ") and line[7:].split(",", 1)[0].strip() == "BOX"
+        for line in content.splitlines()
+    )
+    if box_opacity is not None and (
+        box is False or (box is None and not has_box and (not has_background or has_box_style))
+    ):
+        typer.echo("참고: 자막 박스가 꺼져 있어 --box-opacity는 적용되지 않습니다.", err=True)
+
+    def warn_skipped(count: int) -> None:
+        typer.echo(
+            f"경고: 위치나 묶음을 확인할 수 없어 자막 {count}줄의 박스를 생략했습니다.",
+            err=True,
+        )
+
+    def warn_overlapping(count: int) -> None:
+        typer.echo(
+            f"경고: 서로 다른 자막 박스 {count}쌍이 겹쳐 해당 부분이 더 진하게 보입니다.",
+            err=True,
+        )
+
+    return subtitles.configure_edited_ass(
+        content,
+        backdrop.resolution,
+        box,
+        box_opacity,
+        has_background=has_background,
+        on_skipped=warn_skipped,
+        on_overlapping=warn_overlapping,
+    )
+
+
 @app.command("video")
 def render_video(
-    ass: Annotated[Path, typer.Option("--ass", exists=True, dir_okay=False, readable=True)],
-    audio: Annotated[Path, typer.Option("--audio", exists=True, dir_okay=False, readable=True)],
-    output: Annotated[Path, typer.Option("-o", "--output", help="영상 출력 (.mp4)")],
-    background: Annotated[Path | None, typer.Option("--background", help="배경 이미지")] = None,
-    source_video: Annotated[Path | None, typer.Option("--source-video", help="원본 영상")] = None,
-    box: Annotated[
-        bool | None, typer.Option("--box/--no-box", help="자막 뒤 박스 켜기/끄기")
-    ] = None,
-    box_opacity: Annotated[
-        int | None, typer.Option("--box-opacity", min=10, max=100, help="박스 불투명도 (%)")
-    ] = None,
-    resolution: Annotated[
-        str, typer.Option("--resolution", help="영상 해상도: 1280x720 | 1920x1080")
-    ] = DEFAULT_RESOLUTION,
+    ass: options.AssInput,
+    audio: options.AudioInput,
+    output: options.RenderOutput,
+    background: options.BackgroundImage = None,
+    source_video: options.SourceVideo = None,
+    box: options.Box = None,
+    box_opacity: options.EditedBoxOpacity = None,
+    resolution: options.ResolutionName = DEFAULT_RESOLUTION,
 ) -> None:
     """편집한 ASS와 MR 오디오로 영상만 다시 렌더한다."""
     if output.suffix.lower() != ".mp4":
@@ -318,63 +348,13 @@ def render_video(
     if output.resolve() in (ass.resolve(), audio.resolve()):
         typer.echo("영상 출력 경로가 ASS 또는 오디오 입력과 같습니다.", err=True)
         raise typer.Exit(2)
-    from thebooth import subtitles, tools, video
+    from thebooth import video
 
+    backdrop = Backdrop(cast(Resolution, resolution), background, source_video)
     try:
-        chosen_resolution = cast(Resolution, resolution)
-        dimensions(chosen_resolution)
-        if background is not None and source_video is not None:
-            raise ValueError("배경 이미지와 원본 영상은 함께 지정할 수 없습니다.")
-        if source_video is not None:
-            if not source_video.is_file() or output.resolve() == source_video.resolve():
-                raise ValueError("원본 영상 파일 또는 출력 경로를 확인해 주세요.")
-            try:
-                ffmpeg = tools.ffmpeg_path(paths.models_dir())
-            except models.ModelNotInstalledError as exc:
-                raise ValueError(tools.ffmpeg_install_message()) from exc
-            if not validate_video(source_video, ffmpeg):
-                raise ValueError(VIDEO_UNREADABLE)
-        if background is not None:
-            validate_background(background)
-            if output.resolve() == background.resolve():
-                raise ValueError("영상 출력 경로가 배경 이미지와 같습니다.")
+        _check_backdrop(output, backdrop)
         content = ass.read_text(encoding="utf-8-sig")
-        has_box = subtitles.has_box_events(content)
-        has_box_style = any(
-            line.startswith("Style: ") and line[7:].split(",", 1)[0].strip() == "BOX"
-            for line in content.splitlines()
-        )
-        if box_opacity is not None and (
-            box is False
-            or (
-                box is None
-                and not has_box
-                and ((background is None and source_video is None) or has_box_style)
-            )
-        ):
-            typer.echo("참고: 자막 박스가 꺼져 있어 --box-opacity는 적용되지 않습니다.", err=True)
-
-        def warn_skipped(count: int) -> None:
-            typer.echo(
-                f"경고: 위치나 묶음을 확인할 수 없어 자막 {count}줄의 박스를 생략했습니다.",
-                err=True,
-            )
-
-        def warn_overlapping(count: int) -> None:
-            typer.echo(
-                f"경고: 서로 다른 자막 박스 {count}쌍이 겹쳐 해당 부분이 더 진하게 보입니다.",
-                err=True,
-            )
-
-        configured = subtitles.configure_edited_ass(
-            content,
-            chosen_resolution,
-            box,
-            box_opacity,
-            has_background=background is not None or source_video is not None,
-            on_skipped=warn_skipped,
-            on_overlapping=warn_overlapping,
-        )
+        configured = _edited_subtitles(content, backdrop, box, box_opacity)
     except (ValueError, OSError, UnicodeError) as e:
         message = tools.ffmpeg_install_message() if str(e) == VIDEO_FFMPEG_MISSING else str(e)
         typer.echo(message, err=True)
@@ -390,7 +370,7 @@ def render_video(
                 audio,
                 output,
                 paths.models_dir(),
-                Backdrop(chosen_resolution, background, source_video),
+                backdrop,
                 progress=ConsoleProgress(),
             )
     except (models.ModelNotInstalledError, ValueError, OSError) as e:
