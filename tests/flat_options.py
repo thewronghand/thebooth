@@ -9,7 +9,16 @@ from thebooth.subtitle_look import SubtitleExtras, SubtitleLook
 _EXTRAS = ("ruby", "title", "artist", "title_card", "countdown")
 _LOOK = ("resolution", "box", "box_opacity", "shade", "theme")
 _SOUND = ("mr_method", "model_id", "guide", "guide_level_db", "pitch_extractor")
-_VIDEO = ("lyrics", "lyrics_extra", "lyrics_lang", "background", "video_background") + _LOOK[:3]
+_VIDEO = (
+    "lyrics",
+    "lyrics_extra",
+    "lyrics_lang",
+    "background",
+    "video_background",
+    "resolution",
+    "box",
+    "box_opacity",
+)
 _FACTORIES = ("separator", "pitch", "aligner")
 
 

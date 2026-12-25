@@ -191,10 +191,10 @@ def validate_make(
 ) -> PreparedMake:
     """분리 전에 필요한 모든 검사. CLI와 HTTP 요청이 같은 규칙을 쓴다."""
     sound, video, factories = options.sound, options.video, options.factories
-    outputs = (output_path, options.vocals_output, video.output, video.ass_output)
     if not -audio.MAX_SEMITONES <= semitones <= audio.MAX_SEMITONES:
         raise ValueError(f"키 변경은 ±{audio.MAX_SEMITONES}반음까지: {semitones}")
     lyrics_lang = _lyrics_language(video)
+    outputs = (output_path, options.vocals_output, video.output, video.ass_output)
     _check_paths(input_path, *outputs, video.lyrics, video.lyrics_extra)
     is_video, source_ffmpeg = _detect_video(input_path, models_root)
     if output_path.suffix.lower() != ".mp3" or (

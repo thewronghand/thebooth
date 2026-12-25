@@ -168,6 +168,23 @@ def test_bad_pair_and_missing_lyrics_fail_before_audio(
     assert separator.calls == 0
 
 
+@pytest.mark.parametrize(
+    ("lyrics", "message"),
+    [(None, "영상에는 가사 파일이 필요합니다"), (Path("l.txt"), "영상 출력은 .mp4만 지원합니다")],
+)
+def test_video_path_without_name_gets_our_message(
+    tmp_path: Path, lyrics: Path | None, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        pipeline.validate_make(
+            tmp_path / "input",
+            tmp_path / "out.mp3",
+            0,
+            make_options(video_output=Path("."), lyrics=lyrics),
+            models_root=tmp_path / "models",
+        )
+
+
 def test_missing_align_model_and_ffmpeg_checked_before_audio(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
