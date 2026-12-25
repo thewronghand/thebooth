@@ -84,7 +84,7 @@
   - 모델이 없으면 「필요한 모델: …」과 「환경 설정」 링크
   - 맛보기 패널(아래 별도 항목)
   - 오른쪽 아래 버튼 「다음」
-- 코드: `features/editor/MakeModal.tsx`
+- 코드: `features/editor/MakeModal.tsx`, `features/editor/makeSettings.tsx`
 - 캡처: `08-make`
 
 ### 맛보기 패널 (만들기 모달 안)
@@ -94,7 +94,7 @@
 - 보이는 것: 원곡 재생 아이콘(「원곡 재생」/「원곡 일시정지」)과 위치 슬라이더(편집기 탐색 바처럼 위치를 툴팁으로 보인다. 결과 플레이어도 같다), 위치 「M:SS.ss / M:SS.ss」 형식, 「생성」, 「여기서부터 20초: 시작 ~ 끝」, 결과 플레이어(재생 아이콘 「맛보기 결과 재생」·위치), 「들을 소리」(「MR」·「보컬」·「원곡」), 「반복 끔」/「반복 켬」. 생성 중에는 「맛보기 취소」.
 - 곡 끝에서 5초 안쪽이면 「생성」이 꺼지고 이유가 툴팁으로 보인다(「곡 끝에서 5초 이상 앞에서 시작해 주세요.」). 들을 결과가 없으면 「맛보기 결과 재생」이 꺼지고 이유가 툴팁으로 보인다(「먼저 [생성]을 눌러 주세요.」, 「이 구간을 지금 고른 모델로 만든 결과가 없어요.」. 만드는 중에는 없다).
 - 기본 구간은 모달을 연 순간의 편집기 재생 위치에서 시작한다.
-- 코드: `features/editor/TastePanel.tsx`, `features/editor/tasteEngine.ts`, `features/editor/tastePlayer.ts`
+- 코드: `features/editor/TastePanel.tsx`, `features/editor/useTasteSource.ts`, `features/editor/useTastePlayer.ts`, `features/editor/useTasteQueue.ts`, `features/editor/tasteEngine.ts`, `features/editor/tastePlayer.ts`
 - 캡처: `08a-taste`
 
 ### 가사 넣기 (만들기 모달의 둘째 단계)
@@ -120,7 +120,7 @@
 - 보이는 이름: 모달 제목 「가사 편집」.
 - 내용은 가사 넣기 단계와 같은 입력 화면(「언어」·「입력」·「파일에서 불러오기」·「미리보기」)이고, 실행 버튼이 「저장하고 정렬」이다. 왼쪽 아래 「닫기」.
 - 저장 안 한 가사가 있는데 닫으면 확인 대화상자 「가사 편집 닫기」.
-- 코드: `features/editor/EditorScreen.tsx`(모달), `features/songs/LyricsEditor.tsx`
+- 코드: `features/editor/lyricsModal.tsx`(모달), `features/songs/LyricsEditor.tsx`
 - 캡처: `10-lyrics-editor`
 
 ### 내보내기 (모달)
@@ -146,8 +146,8 @@
 주요 제목(실행 버튼):
 
 - 「저장하지 않은 변경」(「저장 안 함」/「저장」) — 저장 안 한 프로젝트에서 떠나거나 창을 닫을 때. `features/shell/useLeaveFlow.ts`
-- 「편집기 닫기」(「버리고 이동」/「버리고 닫기」) — 저장 안 한 타이밍·음정·가사가 있을 때 편집기를 떠날 때. `features/editor/EditorScreen.tsx`
-- 「모두 되돌리기」 — 헤더의 「모두 되돌리기」. `features/editor/EditorScreen.tsx`
+- 「편집기 닫기」(「버리고 이동」/「버리고 닫기」) — 저장 안 한 타이밍·음정·가사가 있을 때 편집기를 떠날 때. `features/editor/useEditorDialogs.ts`
+- 「모두 되돌리기」 — 헤더의 「모두 되돌리기」. `features/editor/useEditorDialogs.ts`
 - 「저장하지 않은 작업이 있어요」(「작업 공간 유지」/「파일 내용으로 열기」) — 작업 공간과 파일 내용이 다른 프로젝트를 열 때. `features/start/useProjectOpen.tsx`
 - 「원곡 파일 다시 연결」(「원곡 파일 고르기」) — 프로젝트의 원곡 파일을 찾지 못할 때. `features/start/useProjectOpen.tsx`
 - 「곡 삭제」 — 이전 곡 목록의 「삭제」. `features/start/useLegacySongs.ts`
@@ -187,21 +187,21 @@
 
 | 위치 표현 | 이름 | 코드 |
 |---|---|---|
-| 맨 위 버튼 줄 | 헤더 | `features/editor/EditorScreen.tsx` |
-| 헤더 아래 한 줄짜리 문구 칸 | 편집기 상태 줄 | `features/editor/EditorScreen.tsx` |
+| 맨 위 버튼 줄 | 헤더 | `features/editor/editorHeader.tsx` |
+| 헤더 아래 한 줄짜리 문구 칸 | 편집기 상태 줄 | `features/editor/editorHeader.tsx` |
 | 왼쪽 위 큰 화면 | 모니터(영상 미리보기) | `features/editor/Monitor.tsx` |
-| 모니터 바로 아래 버튼·슬라이더 줄 | 재생 컨트롤 | `features/editor/EditorScreen.tsx`, `features/editor/SeekBar.tsx` |
+| 모니터 바로 아래 버튼·슬라이더 줄 | 재생 컨트롤 | `features/editor/playbackControls.tsx`, `features/editor/SeekBar.tsx` |
 | 재생 컨트롤 아래 회색 띠(음량 슬라이더·키) | 믹서 | `features/editor/Mixer.tsx`, `features/editor/KeySwitcher.tsx`, `features/editor/KeyModal.tsx`, `features/editor/useMixer.ts` |
-| 오른쪽 세로 칸 | 인스펙터 | `features/editor/EditorScreen.tsx` |
+| 오른쪽 세로 칸 | 인스펙터 | `features/editor/editorInspector.tsx`, `features/editor/blockPanel.tsx`, `features/editor/screenPanel.tsx` |
 | 왼쪽 칸과 인스펙터 사이 세로 선 | 인스펙터 폭 조절 경계 | `features/editor/PanelSeparator.tsx` |
 | 아래쪽 가로 칸 전체 | 타임라인 | `features/editor/Timeline.tsx` |
 | 위 칸과 타임라인 사이 가로 선 | 타임라인 높이 조절 경계 | `features/editor/PanelSeparator.tsx` |
-| 타임라인 맨 위 세 줄짜리 전체 파형 | 곡 전체 미니맵 | `features/editor/Timeline.tsx`, `features/editor/useLaneWave.ts` |
+| 타임라인 맨 위 세 줄짜리 전체 파형 | 곡 전체 미니맵 | `features/editor/minimap.tsx`, `features/editor/useLaneWave.ts` |
 | 미니맵 왼쪽 「보컬」·「MR」·「원곡」 이름과 스피커 아이콘 | 음소거 버튼 | `features/editor/LaneHeads.tsx`, `features/editor/useMixer.ts` |
-| 미니맵 위 파란 테두리 상자 | 보는 구간 | `features/editor/Timeline.tsx` |
-| 타임라인 가운데 블록이 놓인 큰 칸 | 상세 타임라인 | `features/editor/Timeline.tsx` |
+| 미니맵 위 파란 테두리 상자 | 보는 구간 | `features/editor/minimap.tsx` |
+| 타임라인 가운데 블록이 놓인 큰 칸 | 상세 타임라인 | `features/editor/Timeline.tsx`, `features/editor/timelineBlocks.tsx` |
 | 도구줄에서 「음정」을 골랐을 때 가운데 큰 칸 | 음정 편집(피아노 롤) | `features/editor/PitchTrack.tsx`, `features/editor/PitchTools.tsx` |
-| 타임라인 맨 아래 글자 조각 띠 | 선택 블록 글자 경계 | `features/editor/Timeline.tsx` |
+| 타임라인 맨 아래 글자 조각 띠 | 선택 블록 글자 경계 | `features/editor/syllableRow.tsx` |
 
 ### 헤더
 
