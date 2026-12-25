@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chooseTheme, currentTheme, readTheme, THEME_KEY } from '@/features/theme/theme'
+import { chooseLook, currentLook, readLook, THEME_KEY, type Look } from '@/features/theme/theme'
 
 function fakeRoot() {
   const classes = new Set<string>()
@@ -11,31 +11,44 @@ function fakeStorage(initial: Record<string, string> = {}) {
   return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) }, removeItem: (key: string) => { values.delete(key) } }
 }
 
+const LOOKS: [string, Look][] = [
+  ['default', { theme: 'default', mode: 'light' }],
+  ['default-dark', { theme: 'default', mode: 'dark' }],
+  ['terminal-light', { theme: 'terminal', mode: 'light' }],
+  ['terminal-dark', { theme: 'terminal', mode: 'dark' }],
+  ['rpg-light', { theme: 'rpg', mode: 'light' }],
+  ['rpg-dark', { theme: 'rpg', mode: 'dark' }]
+]
+
 describe('화면 테마', () => {
-  it('저장된 값이 없거나 모르는 값이면 기본 테마다', () => {
-    expect(readTheme(fakeStorage())).toBe('default')
-    expect(readTheme(fakeStorage({ [THEME_KEY]: 'carrot' }))).toBe('default')
-    expect(readTheme(null)).toBe('default')
+  it.each([undefined, 'carrot', 'default-light', 'rpg', 'toString'])('저장된 값이 없거나 모르는 값(%s)이면 기본 라이트다', (saved) => {
+    expect(readLook(fakeStorage(saved === undefined ? {} : { [THEME_KEY]: saved }))).toEqual({ theme: 'default', mode: 'light' })
   })
 
-  it('TUI를 고르면 바로 적용하고 저장해 다음 실행에도 이어진다', () => {
+  it('저장소를 쓸 수 없으면 기본 라이트다', () => {
+    expect(readLook(null)).toEqual({ theme: 'default', mode: 'light' })
+  })
+
+  it.each(LOOKS)('저장된 %s를 읽는다', (name, look) => {
+    expect(readLook(fakeStorage({ [THEME_KEY]: name }))).toEqual(look)
+  })
+
+  it('고르면 바로 적용하고 저장해 다음 실행에도 이어진다', () => {
     const { root, classes } = fakeRoot(); const storage = fakeStorage()
-    for (const [theme, dark] of [['terminal-dark', true], ['terminal-light', false]] as const) {
-      chooseTheme(theme, storage, root)
-      expect(root.dataset.theme).toBe('terminal')
-      expect(classes.has('dark')).toBe(dark)
-      expect(currentTheme(root)).toBe(theme)
-      expect(readTheme(storage)).toBe(theme)
+    for (const [name, look] of [...LOOKS, LOOKS[0]]) {
+      chooseLook(look, storage, root)
+      expect(root.dataset.theme).toBe(look.theme === 'default' ? undefined : look.theme)
+      expect('theme' in root.dataset).toBe(look.theme !== 'default')
+      expect(classes.has('dark')).toBe(look.mode === 'dark')
+      expect(currentLook(root)).toEqual(look)
+      expect(storage.getItem(THEME_KEY)).toBe(name)
+      expect(readLook(storage)).toEqual(look)
     }
-    chooseTheme('default', storage, root)
-    expect('theme' in root.dataset).toBe(false)
-    expect(classes.has('dark')).toBe(false)
-    expect(readTheme(storage)).toBe('default')
   })
 
   it('저장할 수 없어도 화면에는 적용한다', () => {
     const { root } = fakeRoot()
-    chooseTheme('terminal-dark', { ...fakeStorage(), setItem: () => { throw new Error('용량 초과') } }, root)
-    expect(currentTheme(root)).toBe('terminal-dark')
+    chooseLook({ theme: 'rpg', mode: 'dark' }, { ...fakeStorage(), setItem: () => { throw new Error('용량 초과') } }, root)
+    expect(currentLook(root)).toEqual({ theme: 'rpg', mode: 'dark' })
   })
 })

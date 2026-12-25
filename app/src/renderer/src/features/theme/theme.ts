@@ -1,29 +1,45 @@
-import type { AppIconTheme } from '@shared/dotIcon'
 import { layoutStorage } from '@/features/editor/panelLayout'
 
 export const THEME_KEY = 'thebooth.theme.v1'
-const THEMES = ['default', 'terminal-light', 'terminal-dark'] as const satisfies readonly AppIconTheme[]
-export type Theme = typeof THEMES[number]
+export type Theme = 'default' | 'terminal' | 'rpg'
+export type Mode = 'light' | 'dark'
+export interface Look { theme: Theme; mode: Mode }
+
+const LOOKS = {
+  default: { theme: 'default', mode: 'light' },
+  'default-dark': { theme: 'default', mode: 'dark' },
+  'terminal-light': { theme: 'terminal', mode: 'light' },
+  'terminal-dark': { theme: 'terminal', mode: 'dark' },
+  'rpg-light': { theme: 'rpg', mode: 'light' },
+  'rpg-dark': { theme: 'rpg', mode: 'dark' }
+} as const satisfies Record<string, Look>
+export type LookName = keyof typeof LOOKS
 
 type StorageLike = ReturnType<typeof layoutStorage>
 type ThemeRoot = Pick<HTMLElement, 'dataset' | 'classList'>
 
-export function readTheme(storage: StorageLike = layoutStorage()): Theme {
-  try { const saved = storage?.getItem(THEME_KEY); return THEMES.find((theme) => theme === saved) ?? 'default' } catch { return 'default' }
+const isLookName = (value: unknown): value is LookName => typeof value === 'string' && Object.hasOwn(LOOKS, value)
+
+export function lookName({ theme, mode }: Look): LookName {
+  return theme === 'default' && mode === 'light' ? 'default' : `${theme}-${mode}` as Exclude<`${Theme}-${Mode}`, 'default-light'>
 }
 
-export function currentTheme(root: ThemeRoot = document.documentElement): Theme {
-  if (root.dataset.theme !== 'terminal') return 'default'
-  return root.classList.contains('dark') ? 'terminal-dark' : 'terminal-light'
+export function readLook(storage: StorageLike = layoutStorage()): Look {
+  try { const saved = storage?.getItem(THEME_KEY); return LOOKS[isLookName(saved) ? saved : 'default'] } catch { return LOOKS.default }
 }
 
-export function applyTheme(theme: Theme, root: ThemeRoot = document.documentElement): void {
+export function currentLook(root: ThemeRoot = document.documentElement): Look {
+  const { theme } = root.dataset
+  return { theme: theme === 'terminal' || theme === 'rpg' ? theme : 'default', mode: root.classList.contains('dark') ? 'dark' : 'light' }
+}
+
+export function applyLook({ theme, mode }: Look, root: ThemeRoot = document.documentElement): void {
   if (theme === 'default') delete root.dataset.theme
-  else root.dataset.theme = 'terminal'
-  root.classList.toggle('dark', theme === 'terminal-dark')
+  else root.dataset.theme = theme
+  root.classList.toggle('dark', mode === 'dark')
 }
 
-export function chooseTheme(theme: Theme, storage: StorageLike = layoutStorage(), root: ThemeRoot = document.documentElement): void {
-  applyTheme(theme, root)
-  try { storage?.setItem(THEME_KEY, theme) } catch { /* 외부 제약: localStorage는 차단·용량 초과면 예외를 던진다. */ }
+export function chooseLook(look: Look, storage: StorageLike = layoutStorage(), root: ThemeRoot = document.documentElement): void {
+  applyLook(look, root)
+  try { storage?.setItem(THEME_KEY, lookName(look)) } catch { /* 외부 제약: localStorage는 차단·용량 초과면 예외를 던진다. */ }
 }

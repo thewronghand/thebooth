@@ -1,0 +1,151 @@
+@import '@thewrong/ui/themes/rpg.css';
+@import './rpg-icons.css';
+
+/* 외부 제약: @kfonts/neodgm의 CSS는 Chromium이 쓰지 않는 woff까지 불러오고, 기기에 깔린 다른 버전의 글꼴을 먼저 쓴다. */
+@font-face {
+  font-family: 'Neo둥근모';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('@kfonts/neodgm/neodgm.woff2') format('woff2');
+}
+
+:root[data-theme='rpg'] {
+  --text-6xl: 64px;
+  --text-7xl: 64px;
+  font-synthesis: none;
+}
+
+:root[data-theme='rpg'].dark {
+  color-scheme: dark;
+
+  --color-surface: #1d2b7d;
+  --color-waveform: #8a9af0;
+
+  --color-slate-50: #182369;
+  --color-slate-100: #0d1338;
+  --color-slate-200: #5b6ecb;
+  --color-slate-300: #7486dc;
+  --color-slate-400: #a9b8f8;
+  --color-slate-500: #b7c4ff;
+  --color-slate-600: #c9d3ff;
+  --color-slate-700: #dde4ff;
+  --color-slate-800: #f0f3ff;
+  --color-slate-900: #ffffff;
+
+  --color-brand-50: #2a3a96;
+  --color-brand-100: #33439f;
+  --color-brand-200: #4657b4;
+  --color-brand-300: #9c8434;
+  --color-brand-400: #c9a62a;
+  --color-brand-500: #e8be26;
+  --color-brand-600: #ffd93b;
+  --color-brand-700: #ffe26a;
+  --color-brand-800: #ffea96;
+  --color-brand-900: #fff2be;
+  --color-brand-950: #fffae6;
+
+  --color-rose-50: #42226e;
+  --color-rose-200: #6b2f7a;
+  --color-rose-300: #ff9c9c;
+  --color-rose-600: #ff7b7b;
+  --color-rose-700: #ff9c9c;
+  --color-rose-800: #ffb2af;
+  --color-rose-900: #ffd0ce;
+
+  --color-amber-50: #33376e;
+  --color-amber-100: #57507a;
+  --color-amber-200: #ffe27a;
+  --color-amber-300: #6b5320;
+  --color-amber-400: #ffab4a;
+  --color-amber-500: #ffab4a;
+  --color-amber-600: #ffab4a;
+  --color-amber-700: #ffb866;
+  --color-amber-900: #ffd9a0;
+
+  --color-emerald-600: #5ee06a;
+  --color-green-500: #5ee06a;
+}
+
+:root[data-theme='rpg']:not(.dark) {
+  color-scheme: light;
+
+  --color-surface: #ffffff;
+  --color-waveform: #6f7cb8;
+
+  --color-slate-50: #eef2ff;
+  --color-slate-100: #e6ecfb;
+  --color-slate-200: #a9b5e2;
+  --color-slate-300: #8390cc;
+  --color-slate-400: #5f6ba8;
+  --color-slate-500: #545e96;
+  --color-slate-600: #454f85;
+  --color-slate-700: #303a70;
+  --color-slate-800: #202a5c;
+  --color-slate-900: #161d4a;
+
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #d5dffc;
+  --color-brand-200: #b8c7f8;
+  --color-brand-300: #8fa5ee;
+  --color-brand-400: #6079dd;
+  --color-brand-500: #4560d2;
+  --color-brand-600: #2f49c7;
+  --color-brand-700: #2438b6;
+  --color-brand-800: #26348c;
+  --color-brand-900: #1b2568;
+  --color-brand-950: #0d1338;
+
+  --color-rose-50: #fdeeed;
+  --color-rose-200: #f3b5b0;
+  --color-rose-300: #eb897c;
+  --color-rose-600: #d0342c;
+  --color-rose-700: #b82720;
+  --color-rose-800: #98201a;
+  --color-rose-900: #7a1712;
+
+  --color-amber-50: #fdf3e2;
+  --color-amber-100: #fae3bd;
+  --color-amber-200: #e5bd80;
+  --color-amber-300: #ffd93b;
+  --color-amber-400: #d99a2b;
+  --color-amber-500: #a86500;
+  --color-amber-600: #a86500;
+  --color-amber-700: #8f5200;
+  --color-amber-900: #5c3700;
+
+  --color-emerald-600: #187a33;
+  --color-green-500: #187a33;
+}
+
+:root[data-theme='rpg'] .stage {
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #d5dffc;
+  --color-brand-200: #b7c4ff;
+  --color-brand-300: #8a9af0;
+  --color-brand-400: #7486dc;
+  --color-brand-500: #4f63d2;
+  --color-brand-600: #2f49c7;
+  --color-brand-700: #3a4cb0;
+  --color-brand-800: #1d2b7d;
+  --color-brand-900: #161d4a;
+  --color-brand-950: #0d1338;
+
+  --scrollbar-thumb: var(--color-brand-200);
+  --scrollbar-thumb-hover: var(--color-white);
+  --scrollbar-track: repeating-conic-gradient(var(--color-brand-700) 0 25%, transparent 0 50%) 0 0 / 4px 4px;
+}
+
+:root[data-theme='rpg'].dark [data-char-selected] {
+  background-color: rgb(122 100 32 / 80%);
+  mix-blend-mode: normal;
+}
+
+:root[data-theme='rpg'] .icon-only {
+  background-image: none;
+  animation: none;
+}
+
+:root[data-theme='rpg'] .taste-range {
+  margin-inline: 6px;
+}

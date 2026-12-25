@@ -26,14 +26,14 @@ export function RubyHowTo() {
   const motion = (part: keyof typeof MOTION) => state === 'ended' ? undefined : state === 'paused' ? `${MOTION[part]} [animation-play-state:paused]` : MOTION[part]
   return <div className="relative shrink-0">
     <svg key={round} role="img" aria-label={RUBY_HOWTO_LABEL} viewBox="0 0 200 96" width={200} height={96} className="rounded-lg bg-slate-50">
-      <text x={40} y={80} fontSize={36} className="fill-slate-900">星</text>
+      <text x={40} y={80} fontSize={36} className="rpg:text-[32px] fill-slate-900">星</text>
       <g data-frame="before" className={motion('before')}>
-        <text x={58} y={40} fontSize={15} textAnchor="middle" className="fill-brand-600">ほ</text>
-        <text x={78} y={80} fontSize={36} className="fill-slate-900">しが</text>
+        <text x={58} y={40} fontSize={15} textAnchor="middle" className="rpg:text-[16px] fill-brand-600">ほ</text>
+        <text x={78} y={80} fontSize={36} className="rpg:text-[32px] fill-slate-900">しが</text>
       </g>
       <g data-frame="after" opacity={0} className={motion('after')}>
-        <text x={58} y={40} fontSize={15} textAnchor="middle" className="fill-brand-600">ほし</text>
-        <text x={78} y={80} fontSize={36} className="fill-slate-900">が</text>
+        <text x={58} y={40} fontSize={15} textAnchor="middle" className="rpg:text-[16px] fill-brand-600">ほし</text>
+        <text x={78} y={80} fontSize={36} className="rpg:text-[32px] fill-slate-900">が</text>
       </g>
       <g data-cursor style={{ transform: 'translate(96px, 64px)' }} className={motion('cursor')} onAnimationEnd={() => setState('ended')}>
         <path d="M0 0 L0 17 L4.5 13 L7.5 20 L10 19 L7 12 L13 12 Z" className="fill-white stroke-slate-900" strokeWidth={1.2} strokeLinejoin="round" />

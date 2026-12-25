@@ -2,6 +2,7 @@ import { UnstyledButton } from '@thewrong/ui'
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
+import { currentLook } from '@/features/theme/theme'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import type { TimingBlock, VocalNote } from '@/lib/api'
 import { noteName, pitchClass } from './live/scene'
@@ -53,7 +54,8 @@ export function PitchTrack({ editor, blocks, view, width, duration, silent, next
   const range = held ?? fitted
   const span = view[1] - view[0]
   const percent = (time: number) => (time - view[0]) / span * 100
-  const labels = useMemo(() => syllableLabels(blocks, view, width), [blocks, view, width])
+  const labelWidth = currentLook().theme === 'rpg' ? 16 : 11
+  const labels = useMemo(() => syllableLabels(blocks, view, width, labelWidth), [blocks, view, width, labelWidth])
   const heights = Array.from({ length: range[1] - range[0] + 1 }, (_, index) => range[0] + index)
   const chosen = marquee?.dragged ? new Set([...marquee.base, ...insideMarquee(marquee)]) : picked
 
@@ -178,14 +180,14 @@ export function PitchTrack({ editor, blocks, view, width, duration, silent, next
   return <div ref={roll} role="group" tabIndex={-1} aria-label="음정" className="absolute inset-0 outline-none" onPointerDown={beginMarquee} onPointerMove={movePointer} onPointerUp={endPointer} onPointerCancel={cancel} onLostPointerCapture={cancel} onDoubleClick={addAt}>
     <div ref={rows} className={`pointer-events-none absolute inset-x-0 top-0 ${blocks.length ? 'bottom-5' : 'bottom-0'}`}>
       {heights.filter((midi) => SHARPS.has(pitchClass(midi))).map((midi) => <div key={midi} data-sharp-row={midi} className="absolute inset-x-0 bg-slate-200/70" style={rowBox(midi, range)} />)}
-      {heights.filter((midi) => pitchClass(midi) === 0).map((midi) => <div key={midi} data-octave={midi} aria-hidden="true" className="absolute inset-x-0 flex items-end border-b border-slate-300 pl-1 text-[10px] leading-none text-slate-500" style={rowBox(midi, range)}>{noteName(midi)}</div>)}
+      {heights.filter((midi) => pitchClass(midi) === 0).map((midi) => <div key={midi} data-octave={midi} aria-hidden="true" className="absolute inset-x-0 flex items-end border-b border-slate-300 pl-1 text-[10px] leading-none rpg:text-[16px] text-slate-500" style={rowBox(midi, range)}>{noteName(midi)}</div>)}
       {notes.map(([start, end, midi], index) => end > view[0] && start < view[1] && <div key={index} data-note-index={index} data-note-picked={chosen.has(index) || undefined} className={`pointer-events-auto absolute grid min-h-[3px] grid-cols-1 grid-rows-1 border ${chosen.has(index) ? 'border-brand-800 bg-brand-500 ring-2 ring-brand-800' : 'border-brand-500 bg-brand-300'}`} style={{ left: `${percent(start)}%`, width: `${Math.max(0.2, (end - start) / span * 100)}%`, ...rowBox(midi, range) }}>
         <UnstyledButton aria-label={`${index + 1}번째 음 ${noteName(midi)} ${formatTime(start)}부터 ${formatTime(end)}까지`} aria-pressed={chosen.has(index)} className="block h-full w-full touch-none cursor-grab" onClick={(event) => { if (event.detail === 0) select(event.shiftKey ? [...picked, index] : [index]) }} onPointerDown={(event) => beginNote(event, index, 'move')} onKeyDown={(event) => noteKey(event, index)} />
         {EDGES.map(({ edge, name, side }) => <UnstyledButton key={edge} disabled={!editable} tabIndex={chosen.has(index) ? 0 : -1} aria-label={`${index + 1}번째 음 ${name} 늘이기`} className={`absolute inset-y-0 w-2 max-w-[25%] touch-none cursor-ew-resize bg-brand-700/60 ${side}`} onPointerDown={(event) => beginNote(event, index, edge)} onKeyDown={(event) => edgeKey(event, index, edge)} />)}
       </div>)}
       {box && <div data-note-marquee className="absolute z-10 border border-brand-600 bg-brand-400/20" style={{ left: `${percent(box.times[0])}%`, width: `${(box.times[1] - box.times[0]) / span * 100}%`, top: `${box.rows[0] * 100}%`, height: `${(box.rows[1] - box.rows[0]) * 100}%` }} />}
     </div>
-    {blocks.length > 0 && <div data-syllable-lane aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-5 overflow-hidden border-t border-slate-200 bg-surface text-[11px] leading-5 text-slate-600">
+    {blocks.length > 0 && <div data-syllable-lane aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-5 overflow-hidden border-t border-slate-200 bg-surface text-[11px] leading-5 rpg:text-[16px] text-slate-600">
       {labels.map(({ text, start }) => <span key={start} className="absolute whitespace-nowrap" style={{ left: `${percent(start)}%` }}>{text}</span>)}
     </div>}
   </div>

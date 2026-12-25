@@ -100,6 +100,8 @@ describe('더하기·나누기·합치기·지우기', () => {
 it('가사 줄은 보이는 음절만 시간 순서로 두고, 겹치면 뺀다', () => {
   const block = (index: number, chars: [string, number][]): TimingBlock => ({ index, key: `${index}`, occurrence: 0, text: '', show: 0, hide: 9, modified: false, chars: chars.map(([text, start]) => ({ text, start, end: start + 0.1 })) })
   const blocks = [block(0, [['가', 1], ['나', 1.05], ['다', 3]]), block(1, [['라', 2], ['마', 9]])]
-  expect(syllableLabels(blocks, [0, 5], 500).map(({ text }) => text)).toEqual(['가', '라', '다'])
-  expect(syllableLabels(blocks, [1, 1.5], 500).map(({ text }) => text)).toEqual(['가', '나'])
+  expect(syllableLabels(blocks, [0, 5], 500, 11).map(({ text }) => text)).toEqual(['가', '라', '다'])
+  expect(syllableLabels(blocks, [1, 1.5], 500, 11).map(({ text }) => text)).toEqual(['가', '나'])
+  expect(syllableLabels(blocks, [1, 1.5], 150, 11).map(({ text }) => text)).toEqual(['가', '나'])
+  expect(syllableLabels(blocks, [1, 1.5], 150, 16).map(({ text }) => text)).toEqual(['가'])
 })

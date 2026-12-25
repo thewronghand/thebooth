@@ -1,0 +1,38 @@
+:root:is([data-theme='terminal'], [data-theme='rpg']) {
+  font-family: var(--font-body);
+
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  --radius-3xl: 0;
+}
+
+:root:is([data-theme='terminal'], [data-theme='rpg']) :is(.rounded, .rounded-full:not([data-ui^='radio'])) {
+  border-radius: 0;
+}
+
+:root:is([data-theme='terminal'], [data-theme='rpg']) .icon-only[aria-pressed='true']:not(:disabled) {
+  background-color: var(--color-primary);
+  color: var(--color-fg-on-primary);
+  --tw-ring-color: var(--color-fg-on-primary);
+}
+
+:root:is([data-theme='terminal'], [data-theme='rpg']) .status-badge > [data-icon='check'] {
+  width: 12px;
+  height: 12px;
+}
+
+[data-app-icon]:not([data-app-icon='default']),
+:root:is([data-theme='terminal'], [data-theme='rpg']) [data-app-icon='default'] {
+  display: none;
+}
+
+:root[data-theme='terminal']:not(.dark) [data-app-icon='terminal-light'],
+:root[data-theme='terminal'].dark [data-app-icon='terminal-dark'],
+:root[data-theme='rpg']:not(.dark) [data-app-icon='rpg-light'],
+:root[data-theme='rpg'].dark [data-app-icon='rpg-dark'] {
+  display: inline;
+}

@@ -11,6 +11,7 @@ const LICENSES = [
   ['Noto Sans CJK 2.004', 'licenses/noto-cjk/LICENSE'],
   ['DejaVu Sans Mono 2.37', 'licenses/dejavu/LICENSE'],
   ['D2Coding', 'licenses/d2coding/LICENSE'],
+  ['Neo둥근모', 'licenses/neodgm/LICENSE'],
   ['signalsmith-stretch', 'licenses/signalsmith-stretch/LICENSE'],
   ['Lucide', 'licenses/lucide/LICENSE'],
   ['Capacitor', 'node_modules/@capacitor/core/LICENSE'],

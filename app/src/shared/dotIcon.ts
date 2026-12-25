@@ -1,6 +1,7 @@
-export type AppIconTheme = 'default' | 'terminal-light' | 'terminal-dark'
-const THEMES: readonly unknown[] = ['default', 'terminal-light', 'terminal-dark'] satisfies AppIconTheme[]
-export type DotIconTheme = Exclude<AppIconTheme, 'default'>
+export const DOT_ICON_THEMES = ['terminal-light', 'terminal-dark', 'rpg-light', 'rpg-dark'] as const
+export type DotIconTheme = typeof DOT_ICON_THEMES[number]
+export type AppIconTheme = 'default' | DotIconTheme
+const THEMES: readonly unknown[] = ['default', ...DOT_ICON_THEMES] satisfies AppIconTheme[]
 
 export const DOT_ICON_CELLS = 20
 const INSETS = [3, 2, 1]
@@ -12,7 +13,9 @@ const MICROPHONE_LEFT = 5
 const MICROPHONE_TOP = 3
 const COLORS: Readonly<Record<DotIconTheme, { paper: string; ink: string; edge: string }>> = {
   'terminal-dark': { paper: '#16120a', ink: '#ffb000', edge: '#ffb000' },
-  'terminal-light': { paper: '#ffb000', ink: '#16120a', edge: '#ffb000' }
+  'terminal-light': { paper: '#ffb000', ink: '#16120a', edge: '#ffb000' },
+  'rpg-dark': { paper: '#1d2b7d', ink: '#ffffff', edge: '#ffd93b' },
+  'rpg-light': { paper: '#ffffff', ink: '#26348c', edge: '#26348c' }
 }
 
 export function isAppIconTheme(value: unknown): value is AppIconTheme {

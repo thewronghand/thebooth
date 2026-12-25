@@ -40,6 +40,9 @@ importers:
       '@fontsource/d2coding':
         specifier: 5.2.1
         version: 5.2.1
+      '@kfonts/neodgm':
+        specifier: 0.5.0
+        version: 0.5.0
       '@sentry/core':
         specifier: 11.28.0
         version: 11.28.0
@@ -447,6 +450,9 @@ packages:
 
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
+
+  '@kfonts/neodgm@0.5.0':
+    resolution: {integrity: sha512-zimxILNfvUdL/Kpmnr+0FxVObU0bggwa+M61+XbF0EW12T7BSrAVAOjFIQl3USObSeARFQ2yFlkoUzZppwE9jQ==}
 
   '@malept/cross-spawn-promise@2.0.0':
     resolution: {integrity: sha512-1DpKU0Z5ThltBwjNySMC14g0CkbyhCaz9FkhxqNsZI6uAPJXFS8cMXlBKo26FJ8ZuW6S9GCMcR9IO5k2X5/9Fg==}
@@ -3052,6 +3058,8 @@ snapshots:
       keyv: 5.6.0
 
   '@keyv/serialize@1.1.1': {}
+
+  '@kfonts/neodgm@0.5.0': {}
 
   '@malept/cross-spawn-promise@2.0.0':
     dependencies:

@@ -18,20 +18,10 @@
 }
 
 :root[data-theme='terminal'] {
-  font-family: var(--font-body);
-
   --text-2xl: 24px;
   --text-2xl--line-height: 32px;
   --text-4xl: 36px;
   --text-4xl--line-height: 40px;
-
-  --radius-xs: 0;
-  --radius-sm: 0;
-  --radius-md: 0;
-  --radius-lg: 0;
-  --radius-xl: 0;
-  --radius-2xl: 0;
-  --radius-3xl: 0;
 }
 
 :root[data-theme='terminal'].dark {
@@ -170,41 +160,11 @@
   --slider-thumb-border: var(--color-brand-950);
 }
 
-:root[data-theme='terminal'] :is(.rounded, .rounded-full:not([data-ui^='radio'])) {
-  border-radius: 0;
-}
-
 :root[data-theme='terminal'] .icon-only::before,
 :root[data-theme='terminal'] .icon-only::after {
   content: none;
 }
 
-:root[data-theme='terminal'] .icon-only[aria-pressed='true']:not(:disabled) {
-  background-color: var(--color-primary);
-  color: var(--color-fg-on-primary);
-  --tw-ring-color: var(--color-fg-on-primary);
-}
-
-:root[data-theme='terminal'].dark .mix-blend-multiply {
-  mix-blend-mode: screen;
-}
-
-:root[data-theme='terminal'] .status-badge > [data-icon='check'] {
-  width: 12px;
-  height: 12px;
-}
-
 :root[data-theme='terminal'] .taste-range {
   margin-inline: 5px;
-}
-
-[data-app-icon='terminal-light'],
-[data-app-icon='terminal-dark'],
-:root[data-theme='terminal'] [data-app-icon='default'] {
-  display: none;
-}
-
-:root[data-theme='terminal']:not(.dark) [data-app-icon='terminal-light'],
-:root[data-theme='terminal'].dark [data-app-icon='terminal-dark'] {
-  display: inline;
 }
