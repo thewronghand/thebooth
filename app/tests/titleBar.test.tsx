@@ -16,7 +16,7 @@ const RENDERER = 'src/renderer/src'
 describe('메인 프로세스의 제목 줄', () => {
   it('OS 제목 줄을 숨기고 창 버튼 자리는 줄 높이에 맞춘다', () => {
     expect(TITLE_BAR_OPTIONS).toEqual({ titleBarStyle: 'hidden', titleBarOverlay: { height: 32 } })
-    expect(readFileSync('src/main/index.ts', 'utf8')).toContain('...TITLE_BAR_OPTIONS,')
+    expect(readFileSync('src/main/createWindow.ts', 'utf8')).toContain('...TITLE_BAR_OPTIONS,')
   })
 
   it('테마 색으로 창 배경을 칠하고, 창 버튼 색은 맥이 아닐 때만 바꾼다', () => {

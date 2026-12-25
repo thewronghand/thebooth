@@ -1,11 +1,9 @@
 {
-  "file main/index.ts": 820,
   "file renderer/src/App.tsx": 479,
   "file renderer/src/features/editor/EditorScreen.tsx": 835,
   "file renderer/src/features/editor/Timeline.tsx": 542,
   "file renderer/src/features/editor/live/graph.ts": 436,
   "file renderer/src/features/editor/useMixer.ts": 478,
-  "function main/index.ts:registerIpc": 314,
   "function renderer/src/App.tsx:App": 346,
   "function renderer/src/features/editor/EditorScreen.tsx:EditorScreen": 613,
   "function renderer/src/features/editor/MakeModal.tsx:MakeModal": 171,
