@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Button, Checkbox, DecimalInput, Input, Modal, Select, Tabs, Tooltip } from '@thewrong/ui'
+import { Button, Checkbox, DecimalInput, Input, ko, LocaleProvider, Modal, Select, Tabs, Tooltip } from '@thewrong/ui'
 import { ApiError, type Api, type Song, type TimingBlock, type TimingProblem } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -1582,7 +1582,7 @@ describe('편집기 상단과 화면 설정', () => {
     await parent.flush()
     for (const name of ['곡 제목', '가수']) {
       expect(element(HeaderText(header(name)), (item) => item.type === Tooltip).props.content).toBe('클릭하여 편집')
-      const markup = renderToStaticMarkup(HeaderText(header(name)))
+      const markup = renderToStaticMarkup(<LocaleProvider messages={ko}>{HeaderText(header(name))}</LocaleProvider>)
       expect(markup).toContain(`aria-label="${name}: ${name === '곡 제목' ? song.title : '가수 추가'}, 수정"`)
       expect(markup).toContain('hover:bg-')
       await openHeader(name)

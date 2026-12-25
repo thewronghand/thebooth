@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import '@thewrong/ui/styles.css'
 import '@/styles.css'
 import '@/themes.css'
-import { ToastProvider } from '@thewrong/ui'
+import { ko, LocaleProvider, ToastProvider } from '@thewrong/ui'
 import App from '@/App'
 import { CrashBoundary } from '@/features/errors/CrashScreen'
 import { ErrorBoundary } from '@/features/errors/ErrorBoundary'
@@ -36,4 +36,4 @@ const reportCrash = captureErrors(window, 'renderer', (report) => {
 createRoot(root, {
   onCaughtError: reportCrash,
   onUncaughtError: reportCrash
-}).render(<StrictMode><ErrorBoundary fallback={() => null}><TitleBar /></ErrorBoundary><CrashBoundary><ToastProvider><CrashBoundary><RuntimeProvider><SidecarProvider><ModelsProvider><App /><UpdateBoundary><UpdateDialog /></UpdateBoundary></ModelsProvider></SidecarProvider></RuntimeProvider></CrashBoundary><ErrorBoundary fallback={() => null}><ErrorSharingQuestion /></ErrorBoundary></ToastProvider></CrashBoundary></StrictMode>)
+}).render(<StrictMode><LocaleProvider messages={ko}><ErrorBoundary fallback={() => null}><TitleBar /></ErrorBoundary><CrashBoundary><ToastProvider><CrashBoundary><RuntimeProvider><SidecarProvider><ModelsProvider><App /><UpdateBoundary><UpdateDialog /></UpdateBoundary></ModelsProvider></SidecarProvider></RuntimeProvider></CrashBoundary><ErrorBoundary fallback={() => null}><ErrorSharingQuestion /></ErrorBoundary></ToastProvider></CrashBoundary></LocaleProvider></StrictMode>)

@@ -1,4 +1,4 @@
-import { ToastProvider } from '@thewrong/ui'
+import { ko, LocaleProvider, ToastProvider } from '@thewrong/ui'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@thewrong/ui/styles.css'
@@ -20,4 +20,4 @@ listenBackButton()
 const reportCrash = captureErrors(window, 'phone', (report) => { phoneErrors.add(report) })
 recordings.clean().catch((reason: unknown) => reportFailure('[recording] 남은 녹음을 지우지 못했습니다.', reason))
 createRoot(root, { onCaughtError: reportCrash, onUncaughtError: reportCrash })
-  .render(<StrictMode><PhoneCrashBoundary><ToastProvider><PhoneApp /></ToastProvider></PhoneCrashBoundary></StrictMode>)
+  .render(<StrictMode><LocaleProvider messages={ko}><PhoneCrashBoundary><ToastProvider><PhoneApp /></ToastProvider></PhoneCrashBoundary></LocaleProvider></StrictMode>)

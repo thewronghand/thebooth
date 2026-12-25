@@ -1,6 +1,7 @@
 import { createRef } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
+import { ko, LocaleProvider } from '@thewrong/ui'
 import '@thewrong/ui/styles.css'
 import '@/styles.css'
 import { MIC_KEY } from '@/features/practice/mic/micMemory'
@@ -77,7 +78,7 @@ let visit = 0
 export function open(shift: number | null, notes = MELODY): void {
   const api = { mixerTrack: async (_id: string, track: string) => ({ data: wav(sung(track === 'vocals' ? shift : null)), gain: 1 }), getNotes: async () => ({ notes }), analyzeRecording: async (_id: string, recording: string, { takes }: { takes: Take[] }) => { analyzed.push({ recording, takes }); throw new Error('엔진이 바쁩니다.') } } as unknown as Api
   const item = { ...song, id: `song-${visit += 1}`, note_count: notes.length }
-  flushSync(() => root.render(<PracticeScreen key={visit} api={api} song={item} keysEnabled modeSwitch={null} rootRef={createRef()} pauseRef={{ current: null }} onBack={() => {}} renderMonitor={() => lyrics} />))
+  flushSync(() => root.render(<LocaleProvider messages={ko}><PracticeScreen key={visit} api={api} song={item} keysEnabled modeSwitch={null} rootRef={createRef()} pauseRef={{ current: null }} onBack={() => {}} renderMonitor={() => lyrics} /></LocaleProvider>))
 }
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.getAttribute('aria-label') === label || item.textContent === label)
 export async function click(label: string): Promise<void> { await until(() => button(label)?.disabled === false).catch(() => { throw new Error(`누를 수 없음: ${label}`) }); button(label)!.click(); await pause(50) }
