@@ -41,7 +41,14 @@ jobs:
 
       - run: uv run --frozen thebooth models pull ffmpeg-macos-arm64
 
-      - run: uv run --frozen pytest
+      - name: ffprobe 설치
+        run: brew install ffmpeg
+
+      - name: pytest (ffmpeg 테스트를 건너뛰면 실패)
+        shell: bash
+        run: |
+          uv run --frozen pytest -rs | tee "${RUNNER_TEMP}/pytest.txt"
+          ! grep -E '^SKIPPED.*ffmpeg' "${RUNNER_TEMP}/pytest.txt"
 
   app:
     name: 앱

@@ -375,8 +375,9 @@ QR 주소는 토큰이 든 경로 하나만 열고, 5분이 지나면 닫는다.
 ### PR 검사
 
 PR을 열거나 고칠 때와 main에 합칠 때 GitHub Actions(`.github/workflows/check.yml`)가 Python
-(ruff·mypy·pytest), 앱(typecheck·lint·test), 안드로이드 단위 테스트를 돌린다. 러너에는 모델을 받지
-않으므로 실제 모델이 필요한 테스트는 건너뛴다.
+(ruff·mypy·pytest), 앱(typecheck·lint·test), 안드로이드 단위 테스트를 돌린다. 러너에는 ffmpeg만
+받고 모델은 받지 않으므로, 모델을 따로 받아야 하는 테스트는 건너뛴다. ffmpeg가 필요한 테스트를
+건너뛰면 검사가 실패한다.
 
 ### 릴리스
 

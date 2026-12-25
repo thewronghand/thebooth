@@ -227,7 +227,6 @@ def setup_video_song(
     stat = extracted.stat()
     song.source.filename = video.name
     song.source.video = True
-    assert song.source is not None
     song.source.audio_sha256 = cache.file_sha256(extracted)
     song.source.audio_size = stat.st_size
     song.source.audio_mtime_ns = stat.st_mtime_ns
