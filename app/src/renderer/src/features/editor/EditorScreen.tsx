@@ -350,8 +350,9 @@ export function EditorScreen({ api, song, visible, busy, makeOpen = false, expor
     const focusLost = document.activeElement === null || document.activeElement === document.body
     if (focusLost) (practicing ? practiceRoot : editorRoot).current?.focus()
   }, [practicing])
-  const playLock = playbackLock(mixer)
-  const playable = playLock === null
+  const mixerLock = playbackLock(mixer)
+  const playable = mixerLock === null
+  const playLock = mixerLock && sourceless ? '먼저 음원을 넣어 주세요.' : mixerLock
   const windowWidth = typeof window !== 'undefined' && typeof window.innerWidth === 'number' ? window.innerWidth : 1280
   const windowHeight = typeof window !== 'undefined' && typeof window.innerHeight === 'number' ? window.innerHeight : 800
   const inspectorLimit = inspectorMax(windowWidth)
