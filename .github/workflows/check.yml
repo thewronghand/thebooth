@@ -33,6 +33,8 @@ jobs:
 
       - run: uv run --frozen mypy
 
+      - run: uv run --frozen python scripts/lint_size.py
+
       - name: ffmpeg 캐시
         uses: actions/cache@v6
         with:

@@ -82,7 +82,7 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
 
 [[tool.mypy.overrides]]
 module = ["demucs.*", "pedalboard.*", "torch.*", "bs_roformer.*", "torchfcpe.*", "scipy.*", "librosa.*", "stable_whisper.*", "whisper.*"]
