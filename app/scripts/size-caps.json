@@ -1,6 +1,4 @@
 {
   "file renderer/src/features/editor/EditorScreen.tsx": 835,
-  "function renderer/src/features/editor/EditorScreen.tsx:EditorScreen": 613,
-  "function renderer/src/features/editor/MakeModal.tsx:MakeModal": 171,
-  "function renderer/src/features/editor/TastePanel.tsx:TastePanel": 333
+  "function renderer/src/features/editor/EditorScreen.tsx:EditorScreen": 613
 }

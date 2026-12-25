@@ -1,23 +1,22 @@
-import { Button, Modal, Select, type SelectOption } from '@thewrong/ui'
+import { Button, Modal } from '@thewrong/ui'
 import { useCallback, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ReasonButton } from '@/components/ReasonButton'
 import { useConfirm } from '@/components/useConfirm'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
-import { FCPE_SIZE, MODEL_SUMMARIES, formatSize, modelOption } from '@/features/prepare/modelDisplay'
-import { useModelInstalls, type ModelPullBinding } from '@/features/prepare/useModelInstalls'
+import type { ModelPullBinding } from '@/features/prepare/useModelInstalls'
 import { CLEAN_LYRICS_DRAFT, LyricsEditor, lyricsUnsaved, sameLyricsDraft, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
 import type { OpenAlignmentHelp } from '@/features/songs/AlignmentHelp'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
-import { initialSetup } from '@/features/songs/songSetup'
 import { errorMessage, type Api, type JobSnapshot, type Model, type Song } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
-import type { LeaveDecision, LeaveGuardRegistration, LeaveReason, RegisterLeaveGuard } from './leaveGuards'
+import type { LeaveDecision, LeaveReason, RegisterLeaveGuard } from './leaveGuards'
+import { makeSettings } from './makeSettings'
 import { TastePanel, type TasteCommands } from './TastePanel'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
-import { useApplyEffect } from '@/hooks/useApplyEffect'
-import { useLatestRef } from '@/hooks/useLatestRef'
 import { useReleaseEffect } from '@/hooks/useReleaseEffect'
+import { useMakeLeaveGuard } from './useMakeLeaveGuard'
+import { useMakeForm, useMakeModels } from './useMakeSetup'
 
 const ALREADY_MADE = '이미 이 설정으로 만들어져 있습니다.'
 
@@ -47,7 +46,9 @@ interface Props {
 }
 
 export function MakeModal({ api, song, models, modelsError, modelPull, visible, first, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onPrepare, onFinished, onAlignmentHelp, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
-  const [form, setForm] = useState(() => initialSetup(song))
+  const taste = useRef<TasteCommands>(null)
+  const setup = useMakeForm(song, taste)
+  const { form } = setup
   const [step, setStep] = useState<'settings' | 'lyrics' | 'progress'>(() => song.job?.kind === 'make' ? 'progress' : 'settings')
   const [lyricsMounted, setLyricsMounted] = useState(false)
   const [lyricsActions, setLyricsActions] = useState<HTMLDivElement | null>(null)
@@ -56,7 +57,6 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   const [lyricsClearedWith, setLyricsClearedWith] = useState<boolean | null>(null)
   if (lyricsClearedWith !== null && lyricsClearedWith !== song.has_lyrics) setLyricsClearedWith(null)
   const dirty = lyricsClearedWith === null && lyricsUnsaved(lyricsDraft, song.has_lyrics)
-  const registration = useRef<LeaveGuardRegistration | null>(null)
   const setLyricsDraft = useCallback((value: LyricsDraftStatus) => {
     setLyricsClearedWith(null)
     setLyricsDraftState((previous) => sameLyricsDraft(previous, value) ? previous : value)
@@ -70,7 +70,6 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   const [alignmentFailure, setAlignmentFailure] = useState(false)
   const [fixingLyrics, setFixingLyrics] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const taste = useRef<TasteCommands>(null)
   const [tastePlayhead] = useState(() => playhead ?? { position: 0, duration: 0 })
   const request = useRef(false)
   const lyricsSubmitting = useRef(false)
@@ -104,17 +103,8 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
       setStep('settings')
     }
   }
-  const available = (id: string) => models?.some((model) => model.id === id && model.installed && model.supported) ?? false
-  const separators = models?.filter((model) => model.purpose === 'vocal-separation') ?? []
-  const installs = useModelInstalls(api, modelPull, models)
-  const options: SelectOption[] = separators.map((model) => installs.decorate(modelOption(model), model))
-  if (!separators.some((model) => model.id === form.modelId)) options.unshift({ value: form.modelId, label: `${form.modelId} (목록 확인 중)`, disabled: true })
-  const rmvpe = models?.find((model) => model.id === 'rmvpe')
-  const pitchOptions: SelectOption[] = [
-    { value: 'fcpe', label: 'FCPE', trailing: formatSize(FCPE_SIZE), description: MODEL_SUMMARIES.fcpe },
-    rmvpe ? installs.decorate(modelOption(rmvpe, 'RMVPE'), rmvpe) : { value: 'rmvpe', label: models ? 'RMVPE (목록에 없음)' : 'RMVPE (목록 확인 중)', description: MODEL_SUMMARIES.rmvpe, disabled: true }
-  ]
-  const missing = [!available(form.modelId) && form.modelId, form.pitchExtractor === 'rmvpe' && !available('rmvpe') && 'rmvpe'].filter((value): value is string => Boolean(value))
+  const choices = useMakeModels(api, modelPull, models, form)
+  const { available, missing } = choices
   async function saveSettings(withLyrics: boolean): Promise<boolean> {
     if (!models || missing.length || (withLyrics && !available('whisper-large-v3'))) {
       setLocalError('필요한 모델을 환경 설정에서 받아 주세요.')
@@ -162,19 +152,12 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
     if (blocked !== null) return { blocked }
     return !dirty || await confirm({ title: '만들기 닫기', message: `저장하지 않은 가사가 있습니다. 버리고 ${close ? '닫을까요?' : '이동할까요?'}`, action: close ? '버리고 닫기' : '버리고 이동' })
   }
-  const guards = useLatestRef({
+  useMakeLeaveGuard(registerLeaveGuard, {
     blocked: leaveBlocked,
     ask: confirmLeave,
     busy: () => lyricsSubmitting.current || submitting || pending || request.current,
-    flush: async () => dirty ? '만들기 창에서 저장하지 않은 가사는 프로젝트 파일에 들어가지 않았어요.' : null,
     unsaved: dirty
   })
-  useAbortableEffect((signal) => {
-    const registered = registerLeaveGuard?.({ blocked: () => guards.current.blocked(), ask: (reason) => guards.current.ask(reason), beforeSave: () => guards.current.flush(), unsaved: () => guards.current.unsaved, busy: () => guards.current.busy() }) ?? null
-    registration.current = registered
-    signal.addEventListener('abort', () => { registered?.(); registration.current = null })
-  }, [registerLeaveGuard, guards])
-  useApplyEffect(() => registration.current?.changed(), [dirty])
   async function close(): Promise<void> {
     if (request.current || lyricsSubmitting.current || submitting || pending || !visible) return
     request.current = true
@@ -195,21 +178,7 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
       footer={step === 'progress' && !alignmentFailure ? undefined : <div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">{step === 'progress' ? <span /> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void close()}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <><Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={editLyrics}>가사 고치기</Button><Button variant="secondary" appearance="outlined" disabled={!models || pending || submitting} onClick={() => void retry()}>다시 시도</Button><Button disabled={pending || submitting} onClick={() => onFinished(true)}>편집기로</Button></>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { taste.current?.stop(); setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}{lyricsStep === 'paste' && <ReasonButton variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} reason={skipBlocked ? ALREADY_MADE : null} onClick={() => void withoutLyrics()}>건너뛰기</ReasonButton>}<div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
       <div className="space-y-5 px-5 pb-5">
         {(localError || error) && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{localError ?? error} {localError?.includes('모델') && <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
-        {step === 'settings' && <fieldset disabled={pending} className="space-y-5">
-          <p className="break-all text-sm text-slate-600">원곡: {song.source?.original_name ?? '없음'}</p>
-          <section aria-labelledby="make-separation" className="space-y-3">
-            <h3 id="make-separation" className="text-sm font-semibold">보컬 분리</h3>
-            <Select id="make-model" variant="box" label="모델" labelOption="sustain" value={form.modelId} disabled={!models} options={options} onChange={(value) => { setForm((current) => ({ ...current, modelId: value })); taste.current?.selectModel(value) }} />
-          </section>
-          <section aria-labelledby="make-pitch" className="space-y-3">
-            <h3 id="make-pitch" className="text-sm font-semibold">음높이 추출</h3>
-            <Select id="make-extractor" variant="box" label="모델" labelOption="sustain" value={form.pitchExtractor} disabled={!models} options={pitchOptions} onChange={(value) => setForm((current) => ({ ...current, pitchExtractor: value === 'rmvpe' ? 'rmvpe' : 'fcpe' }))} />
-          </section>
-          {installs.error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{installs.error}</p>}
-          {/* 외부 제약: 스크린 리더는 새로 생긴 live region을 읽지 않을 수 있다. */}
-          <span role="status" className="sr-only">{installs.announcement}</span>
-          {(modelsError || !models || missing.length > 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm" role={modelsError ? 'alert' : undefined}>{modelsError ?? (models ? `필요한 모델: ${missing.join(', ')}` : '모델 상태를 확인하는 중입니다.')} <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
-        </fieldset>}
+        {step === 'settings' && makeSettings({ song, models, modelsError, disabled: pending, onPrepare }, setup, choices)}
         {step !== 'progress' && <div hidden={step !== 'settings'}><TastePanel ref={taste} api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} onBeforePlay={() => onBeforeTaste?.()} /></div>}
         {lyricsMounted && <div ref={placeEditor} hidden={step !== 'lyrics'}>{editorHost ? null : editor}</div>}
         {step === 'progress' && <SongJobProgress state={job} fallback={snapshot} onCancel={onCancel} onAlignmentHelp={onAlignmentHelp} />}
