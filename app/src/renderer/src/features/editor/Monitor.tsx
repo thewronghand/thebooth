@@ -9,13 +9,13 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { hasNotes } from '@/features/songs/songLogic'
-import { ApiError, type Api, type Song, type TimingUpdate, type VisualizerStyle } from '@/lib/api'
-import { frameLoop, timeout } from '@/lib/scheduler'
+import type { Api, Song, TimingUpdate, VisualizerStyle } from '@/lib/api'
+import { frameLoop } from '@/lib/scheduler'
 import { useMonitorFullscreen } from './useMonitorFullscreen'
 import { createSubtitleRenderer, type SubtitleFontCache, type SubtitleFonts } from './subtitleRenderer'
 import type { MonitorSettings } from './monitorSettings'
+import { useSubtitlePreview, type SubtitleSong, type SubtitleSource } from './useSubtitlePreview'
 import { visualizerOn } from './visualizer'
-import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { LiveVisualizer } from './live/LiveVisualizer'
 import type { PlaybackClock } from './mixerEngine'
 
@@ -25,13 +25,10 @@ const STAGE_CLASS = 'relative aspect-video h-full min-h-40 w-auto max-w-full ove
 const FULLSCREEN_STAGE_CLASS = 'relative aspect-video w-[min(100vw,calc(100vh*16/9))] overflow-hidden text-sm'
 const FILL_STAGE_CLASS = 'relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden rounded text-sm'
 const STAGE_STYLE = { backgroundColor: '#101418' }
-const PREVIEW_DELAY_MS = 150
 const LIVE_FAILED = '비주얼라이저 미리보기를 그리지 못했습니다.'
 
-export interface MonitorSource extends SubtitleFonts, Pick<Api, 'previewVideoUrl' | 'previewBackgroundUrl' | 'getVisualizerScene'> {
-  previewSubtitles: (...request: Parameters<Api['previewSubtitles']>) => Promise<{ ass: string | null }>
-}
-export interface MonitorSong extends Pick<Song, 'id' | 'title' | 'artist' | 'has_lyrics' | 'preview_video' | 'note_count'> {
+export interface MonitorSource extends SubtitleSource, SubtitleFonts, Pick<Api, 'previewVideoUrl' | 'previewBackgroundUrl' | 'getVisualizerScene'> {}
+export interface MonitorSong extends SubtitleSong, Pick<Song, 'preview_video' | 'note_count'> {
   status: Pick<Song['status'], 'alignment' | 'notes'>
 }
 
@@ -66,80 +63,24 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const renderer = useRef<JASSUB | null>(null)
   const liveDraw = useRef<(() => void) | null>(null)
   const liveFailed = useRef(false)
-  const sequence = useRef(0)
-  const applied = useRef(0)
-  const epoch = useRef(0)
-  const lastAss = useRef<string | null>(null)
-  const rendererBroken = useRef(false)
-  const timer = useRef<(() => void) | null>(null)
-  const pending = useRef<Parameters<Api['previewSubtitles']>[1] | null>(null)
-  const [preview, setPreview] = useState<{ ass: string | null; style: VisualizerStyle } | null>(null)
-  const ass = preview?.ass ?? null
-  const style = useVisualizerStyle()
-  const [previewError, setPreviewError] = useState<string | null>(null)
-  const [renderError, setRenderError] = useState<string | null>(null)
   const [liveError, setLiveError] = useState<string | null>(null)
-  const [rendererAttempt, setRendererAttempt] = useState(0)
   const frame = useRef<HTMLDivElement>(null)
   const { fullscreen, error: fullscreenError, toggle: toggleFullscreen } = useMonitorFullscreen(frame)
   const notes = hasNotes(song)
   const squareView = notes ? settings.squareView ?? 'off' : 'off'
   const wideView = notes ? settings.wideView ?? 'off' : 'off'
-  const visualizer = visualizerOn({ square: squareView, wide: wideView })
-  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, square_view: squareView, wide_view: wideView, visualizer_style: style, draft })
-  const aligned = song.has_lyrics && song.status.alignment === 'ready'
-  const previewable = aligned || Boolean(settings.titleCard) || visualizer
+  const views = { square: squareView, wide: wideView }
+  const visualizer = visualizerOn(views)
   const toneRevision = settings.boxTone === 'auto' ? backgroundRevision : 0
-  const previewDeps = { api, songId: song.id, title: song.title, artist: song.artist, previewable, aligned, input, reloadKey }
-  const [seenPreviewDeps, setSeenPreviewDeps] = useState(previewDeps)
-  if ((Object.keys(previewDeps) as (keyof typeof previewDeps)[]).some((name) => !Object.is(previewDeps[name], seenPreviewDeps[name]))) {
-    setSeenPreviewDeps(previewDeps)
-    if (!previewable) { setPreview(null); setPreviewError(null); setRenderError(null) }
-  }
-
-  useAbortableEffect((signal) => {
-    signal.addEventListener('abort', () => {
-      epoch.current += 1
-      timer.current?.()
-      timer.current = null
-    })
-  }, [api, song.id, previewable, aligned])
-  useApplyEffect(() => {
-    if (!previewable) {
-      timer.current?.()
-      timer.current = null; pending.current = null
-      lastAss.current = null; rendererBroken.current = false
-      return
-    }
-    pending.current = JSON.parse(input) as Parameters<Api['previewSubtitles']>[1]
-    if (timer.current === null) {
-      timer.current = timeout(() => {
-        timer.current = null
-        const current = pending.current
-        if (!current) return
-        const requestSequence = ++sequence.current; const requestEpoch = epoch.current
-        void Promise.resolve().then(() => api.previewSubtitles(song.id, current)).then((result) => {
-          if (requestEpoch !== epoch.current || requestSequence <= applied.current) return
-          applied.current = requestSequence; lastAss.current = result.ass
-          setPreview({ ass: result.ass, style: current.visualizer_style }); setPreviewError(null)
-          if (rendererBroken.current) { rendererBroken.current = false; setRendererAttempt((value) => value + 1) }
-          else setRenderError(null)
-        }).catch((error: unknown) => {
-          if (requestEpoch !== epoch.current || requestSequence <= applied.current) return
-          applied.current = requestSequence
-          const index = error instanceof ApiError && error.status === 400 ? error.problems.find((item) => item.level === 'error')?.index : undefined
-          setPreviewError(index !== undefined && index >= 0 ? `${index + 1}번째 블록을 배치할 수 없습니다.${lastAss.current === null ? '' : ' 마지막 미리보기를 보여 줍니다.'}` : '자막 미리보기를 불러오지 못했습니다.')
-        })
-      }, PREVIEW_DELAY_MS)
-    }
-  }, [api, song.id, song.title, song.artist, previewable, aligned, input, reloadKey, toneRevision])
+  const { preview, previewable, error: previewError, rendererAttempt, markBroken, markReady } = useSubtitlePreview(api, { song, settings, views, draft, reloadKey, toneRevision })
+  const ass = preview?.ass ?? null
 
   function drawSubtitles(): void {
     const instance = renderer.current; const player = audio.current; const element = stage.current
     if (!instance || !player || !element) return
     const width = settings.resolution === '1920x1080' ? 1920 : 1280
     const height = settings.resolution === '1920x1080' ? 1080 : 720
-    void instance.manualRender({ mediaTime: player.currentTime, width, height, expectedDisplayTime: performance.now() }).catch(() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') })
+    void instance.manualRender({ mediaTime: player.currentTime, width, height, expectedDisplayTime: performance.now() }).catch(markBroken)
   }
   function drawLive(): void {
     try {
@@ -161,12 +102,12 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
       const instance = renderer.current
       if (!instance) return
       const rect = element.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1
-      void instance.resize(true, Math.round(rect.width * dpr), Math.round(rect.height * dpr)).then(() => drawRef.current()).catch(() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') })
+      void instance.resize(true, Math.round(rect.width * dpr), Math.round(rect.height * dpr)).then(() => drawRef.current()).catch(markBroken)
     }
     const observer = new ResizeObserver(resize)
     observer.observe(element)
     signal.addEventListener('abort', () => observer.disconnect())
-  }, [drawRef])
+  }, [drawRef, markBroken])
   useAbortableEffect((signal) => {
     const player = video.current
     if (player && !player.getAttribute('src')) player.setAttribute('src', api.previewVideoUrl(song.id))
@@ -207,8 +148,8 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div>}
     {visualizer && <LiveVisualizer api={api} songId={song.id} square={squareView} wide={wideView} boxTone={settings.boxTone} background={settings.boxTone === 'auto' ? settings.background : undefined} semitones={semitones} opacity={settings.boxOpacity} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}`} audio={audio} drawRef={liveDraw} />}
-    {previewable && preview !== null && preview.ass !== null && <SubtitleCanvas key={`${song.id}-${preview.style}-${rendererAttempt}`} api={api} ass={preview.ass} style={preview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={() => { rendererBroken.current = true; setRenderError('자막 미리보기를 표시하지 못했습니다.') }} onReady={() => { rendererBroken.current = false; setRenderError(null); drawRef.current() }} />}
-    {((previewable && (previewError || renderError || (visualizer && liveError))) || fullscreenError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{fullscreenError ?? previewError ?? renderError ?? liveError}</p>}
+    {previewable && preview !== null && preview.ass !== null && <SubtitleCanvas key={`${song.id}-${preview.style}-${rendererAttempt}`} api={api} ass={preview.ass} style={preview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={markBroken} onReady={() => { markReady(); drawRef.current() }} />}
+    {((previewable && (previewError || (visualizer && liveError))) || fullscreenError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{fullscreenError ?? previewError ?? liveError}</p>}
     {!fill && <div className="absolute right-1 top-1 rounded bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"><IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse quiet onClick={toggleFullscreen} /></div>}
   </div></div>
 }
