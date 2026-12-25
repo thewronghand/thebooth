@@ -226,7 +226,7 @@ function SubtitleCanvas({ api, ass, style, renderer, stage, fontCache, onError, 
     host.appendChild(element)
     let instance: JASSUB | null = null
     const initial = latest.current
-    void createSubtitleRenderer(api, element, initial, style, () => { if (!signal.aborted) callbacks.current.onError() }, fontCache, signal).then(async (created) => {
+    void createSubtitleRenderer(api, element, { ass: initial, style }, () => { if (!signal.aborted) callbacks.current.onError() }, fontCache, signal).then(async (created) => {
       instance = created
       if (signal.aborted) { await created.destroy(); return }
       renderer.current = created

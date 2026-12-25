@@ -42,6 +42,7 @@ export type Line = readonly [x1: number, y1: number, x2: number, y2: number]
 export interface Segment { readonly appear: number; readonly duration: number; readonly line: Line; readonly bend: number }
 export interface Mark { readonly order: number; readonly midi: number; readonly at: Point; readonly label: Point }
 export interface Row { readonly at: number; readonly base: number }
+interface View { readonly page: Page; readonly camera: number }
 export interface Page {
   readonly start: number
   readonly end: number
@@ -202,23 +203,24 @@ export class Trail implements SlotPainter {
     const page = this.page(moment)
     const camera = page === null ? 0 : this.camera(page, moment)
     this.sky(context, look, moment, camera)
-    text(context, look, [left + 12, top + 16], 11, faded(LABEL, 0x30), 'MELODY TRAIL', moment)
+    text(context, look, [left + 12, top + 16], { body: 'MELODY TRAIL', size: 11, paints: faded(LABEL, 0x30) }, moment)
     if (page === null) return
+    const view: View = { page, camera }
     const position = this.timeline.position(moment)
     const head = this.head(page, moment)
     const entry = position === null || head === null ? null : this.timeline.entries[position]
     context.save()
     clipTo(context, left, top + HEADER - 6, right, bottom)
-    this.lines(context, look, moment, page, camera)
-    if (entry !== null && head !== null) this.now(context, look, moment, page, camera, entry, head)
+    this.lines(context, look, moment, view)
+    if (entry !== null && head !== null) this.now(context, look, moment, view, entry, head)
     context.restore()
-    if (entry !== null) text(context, look, [right - 12, top + 16], 11, faded(LABEL, 0x30), `${noteName(entry.midi)} · ${entry.order + 1} NOTES`, moment, 'right')
+    if (entry !== null) text(context, look, [right - 12, top + 16], { body: `${noteName(entry.midi)} · ${entry.order + 1} NOTES`, size: 11, paints: faded(LABEL, 0x30), anchor: 'right' }, moment)
   }
 
-  private now(context: Context, look: Look, moment: number, page: Page, camera: number, entry: Held, head: Point): void {
-    this.marks(context, look, moment, page, camera, entry.order)
-    this.ripple(context, look, moment, page, camera, entry.order, entry.start)
-    const [x, y] = this.screen(camera, head)
+  private now(context: Context, look: Look, moment: number, view: View, entry: Held, head: Point): void {
+    this.marks(context, look, moment, view, entry.order)
+    this.ripple(context, look, moment, view, entry)
+    const [x, y] = this.screen(view.camera, head)
     const level = this.level(moment)
     context.beginPath()
     context.arc(x, y, 4 + 7 * level, 0, Math.PI * 2)
@@ -236,7 +238,7 @@ export class Trail implements SlotPainter {
     context.fillStyle = nowColor
     context.fill()
     const pop = 1 + POP * (1 - ease((moment - entry.start) / POP_SECONDS))
-    text(context, look, [x, y + 16], 13 * pop, INK, noteName(entry.midi), moment, 'center', true)
+    text(context, look, [x, y + 16], { body: noteName(entry.midi), size: 13 * pop, paints: INK, anchor: 'center', bold: true }, moment)
   }
 
   private sky(context: Context, look: Look, moment: number, camera: number): void {
@@ -257,7 +259,7 @@ export class Trail implements SlotPainter {
     return Math.min(1, Math.max(0, (y - this.box[1] - HEADER + 8) / EDGE_FADE), (this.box[3] + 4 - y) / EDGE_FADE)
   }
 
-  private lines(context: Context, look: Look, moment: number, page: Page, camera: number): void {
+  private lines(context: Context, look: Look, moment: number, { page, camera }: View): void {
     const firstRow = Math.min(page.rows.length - 1, Math.max(0, Math.floor((camera - ROW_Y - PITCH_SPAN) / ROW_GAP)))
     const first = bisectLeft(page.appears, page.rowStarts[firstRow])
     const last = bisectRight(page.appears, moment)
@@ -305,7 +307,7 @@ export class Trail implements SlotPainter {
     return seen
   }
 
-  private marks(context: Context, look: Look, moment: number, page: Page, camera: number, order: number): void {
+  private marks(context: Context, look: Look, moment: number, { page, camera }: View, order: number): void {
     const marks = page.marks
     const index = bisectRight(page.orders, order) - 1
     let shown = 0
@@ -317,11 +319,11 @@ export class Trail implements SlotPainter {
       const seen = this.visibility(y)
       if (seen <= 0) continue
       const transparency = RECENT_ALPHA + (shown - 1) * RECENT_ALPHA_STEP
-      text(context, look, [x, y], 10, faded(INK, roundHalfEven(255 - (255 - transparency) * seen)), noteName(mark.midi), moment, 'center')
+      text(context, look, [x, y], { body: noteName(mark.midi), size: 10, paints: faded(INK, roundHalfEven(255 - (255 - transparency) * seen)), anchor: 'center' }, moment)
     }
   }
 
-  private ripple(context: Context, look: Look, moment: number, page: Page, camera: number, order: number, start: number): void {
+  private ripple(context: Context, look: Look, moment: number, { page, camera }: View, { order, start }: Held): void {
     const age = (moment - start) / RIPPLE_SECONDS
     if (age < 0 || age >= 1) return
     const mark = page.marks[bisectLeft(page.orders, order)]
