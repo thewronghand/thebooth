@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from thebooth import audio, subtitles
+from thebooth import atomic_file, audio, subtitles
 from thebooth.align import Alignment
 from thebooth.lyrics import LyricUnit
 
@@ -53,9 +53,7 @@ def _counts(texts: list[str]) -> dict[str, int]:
 
 
 def _write(path: Path, blocks: dict[str, Any], counts: dict[str, int]) -> None:
-    from thebooth.library import _write_json
-
-    _write_json(
+    atomic_file.write_text(
         path,
         json.dumps(
             {"version": 2, "blocks": blocks, "counts": counts}, ensure_ascii=False, allow_nan=False
@@ -591,9 +589,7 @@ def build_waveform(
 
 
 def save_waveform(cache_path: Path, result: dict[str, Any]) -> None:
-    from thebooth.library import _write_json
-
-    _write_json(cache_path, json.dumps(result, allow_nan=False))
+    atomic_file.write_text(cache_path, json.dumps(result, allow_nan=False))
 
 
 def vocal_wav(path: Path, target: Path, key: str) -> Path:

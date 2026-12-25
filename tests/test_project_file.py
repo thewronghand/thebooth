@@ -340,7 +340,7 @@ def test_migrate_booth_write_failure_keeps_existing_files(
         raise OSError("쓰기 실패")
 
     with song_client(tmp_path) as client:
-        monkeypatch.setattr(project, "_write_json", broken)
+        monkeypatch.setattr(project, "write_text", broken)
         assert _migrate(client, song_id, out).status_code == 400
         monkeypatch.undo()
         assert sorted(path.name for path in out.iterdir()) == ["다른 파일.txt"]
@@ -424,7 +424,7 @@ def test_save_failure_keeps_legacy_song(
         if stage == "payload":
             monkeypatch.setattr(project, "_payload", broken_payload)
         else:
-            monkeypatch.setattr(project, "_write_json", broken_write)
+            monkeypatch.setattr(project, "write_text", broken_write)
         response = client.post(
             "/projects/save", headers=HEADERS, json={"song_id": song_id, "path": str(target)}
         )
@@ -446,7 +446,7 @@ def test_save_failure_keeps_existing_link(tmp_path: Path, monkeypatch: pytest.Mo
     def broken_write(path: Path, value: str) -> None:
         raise OSError("쓰기 실패")
 
-    monkeypatch.setattr(project, "_write_json", broken_write)
+    monkeypatch.setattr(project, "write_text", broken_write)
     for path in (first, tmp_path / "다른 이름.booth"):
         with pytest.raises(OSError):
             project.save(lib, song.id, path)

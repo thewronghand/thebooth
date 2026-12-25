@@ -18,7 +18,7 @@ from typing import Literal
 
 import numpy as np
 
-from thebooth import audio, cache, keys, library, melody, pipeline
+from thebooth import atomic_file, audio, cache, keys, library, melody, pipeline
 from thebooth.stems import MrMethod, Stems, make_mr
 
 KEY_CACHE_COUNT = 6
@@ -140,7 +140,7 @@ def _publish_wav(temp: Path, path: Path, gain: float) -> None:
     # 호출자가 곡 존재·지문을 확인한 상태에서 라이브러리 잠금을 잡고 있다.
     path.parent.mkdir(exist_ok=True)
     os.replace(temp, path)
-    library._write_json(path.with_suffix(".json"), json.dumps({"gain": gain}))
+    atomic_file.write_text(path.with_suffix(".json"), json.dumps({"gain": gain}))
 
 
 def _cached(path: Path) -> tuple[Path, float] | None:

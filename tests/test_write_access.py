@@ -126,7 +126,7 @@ def test_save_write_blocked_on_windows_not_found(
     out.mkdir()
     with song_client(tmp_path) as client:
         _on(monkeypatch, "win32")
-        monkeypatch.setattr(project, "_write_json", _not_found)
+        monkeypatch.setattr(project, "write_text", _not_found)
         response = client.post(
             "/projects/save",
             headers=HEADERS,
@@ -150,7 +150,7 @@ def test_save_not_found_elsewhere_is_not_write_blocked(
     out.mkdir()
     with song_client(tmp_path) as client:
         _on(monkeypatch, "darwin")
-        monkeypatch.setattr(project, "_write_json", _not_found)
+        monkeypatch.setattr(project, "write_text", _not_found)
         response = client.post(
             "/projects/save",
             headers=HEADERS,

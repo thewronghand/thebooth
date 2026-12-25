@@ -22,6 +22,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from thebooth import cache, write_access
+from thebooth.atomic_file import write_text
 from thebooth.library import (
     ID_RE,
     NOTE_EDITS,
@@ -31,7 +32,6 @@ from thebooth.library import (
     Library,
     ProjectLink,
     Song,
-    _write_json,
     safe_title,
     without_legacy_style,
 )
@@ -284,7 +284,7 @@ def save(lib: Library, song_id: str, path: Path) -> Song:
         digest = _digest(payload)
         payload["saved_at"] = datetime.now(UTC).isoformat()
         with write_access.guard(path.parent):
-            _write_json(path, json.dumps(payload, ensure_ascii=False, indent=2))
+            write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
         song.project = ProjectLink(id=link.id, path=str(path), saved_digest=digest)
         lib.save(song)
         return song
@@ -369,7 +369,7 @@ def _write_contents(folder: Path, project: ProjectFile) -> Background | None:
     for name in SMALL_FILES:
         path = folder / name
         if name in project.files:
-            _write_json(path, project.files[name])
+            write_text(path, project.files[name])
         else:
             path.unlink(missing_ok=True)
     for suffix in IMAGE_EXTENSIONS:
@@ -543,7 +543,7 @@ def _restore(
         stems = _reusable_stems(lib, song, exclude=song_id)
         if stems is not None:
             _copy_tree(stems, incoming / "stems")
-        _write_json(incoming / "song.json", song.model_dump_json(indent=2))
+        write_text(incoming / "song.json", song.model_dump_json(indent=2))
         lib._publish_incoming(incoming, folder, deleted)
     except BaseException:
         shutil.rmtree(incoming, ignore_errors=True)
@@ -620,7 +620,7 @@ def export_legacy(lib: Library, song_id: str, directory: Path) -> Path:
             if target.exists():
                 raise ValueError("프로젝트 파일 이름이 이미 있습니다. 다시 시도해 주세요.")
             with write_access.guard(directory):
-                _write_json(target, json.dumps(payload, ensure_ascii=False, indent=2))
+                write_text(target, json.dumps(payload, ensure_ascii=False, indent=2))
             created.append(target)
             current.project = ProjectLink(id=link.id, path=str(target), saved_digest=digest)
             lib.save(current)

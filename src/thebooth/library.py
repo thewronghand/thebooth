@@ -46,6 +46,7 @@ from thebooth import (
     video_options,
     write_access,
 )
+from thebooth.atomic_file import write_text
 from thebooth.audio import SAMPLE_RATE, Audio
 from thebooth.progress import JobCancelled, NullProgress, Progress, SpanProgress
 from thebooth.stems import Stems
@@ -428,23 +429,6 @@ class UnreadableSong(ValueError):
     pass
 
 
-def _write_json(path: Path, value: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False
-        ) as fp:
-            tmp = Path(fp.name)
-            fp.write(value)
-            fp.flush()
-            os.fsync(fp.fileno())
-        os.replace(tmp, path)
-    finally:
-        if tmp is not None:
-            tmp.unlink(missing_ok=True)
-
-
 @dataclass(frozen=True)
 class VocalNotes:
     notes: list[Note]
@@ -649,7 +633,7 @@ def _saved_levels(background: Path, ffmpeg: Path, *, still: bool) -> tuple[float
         with suppress(OSError):
             # 재는 동안 지운 곡의 폴더를 되살리지 않는다.
             record.parent.mkdir(exist_ok=True)
-            _write_json(record, json.dumps({"identity": identity, "levels": levels}))
+            write_text(record, json.dumps({"identity": identity, "levels": levels}))
         return levels
 
 
@@ -799,7 +783,7 @@ class Library:
             raise UnreadableSong("읽을 수 없는 곡입니다.") from exc
 
     def save(self, song: Song) -> None:
-        _write_json(self.folder(song.id) / "song.json", song.model_dump_json(indent=2))
+        write_text(self.folder(song.id) / "song.json", song.model_dump_json(indent=2))
 
     def guide_revision(self, song_id: str) -> int:
         with self.lock:
@@ -964,12 +948,12 @@ class Library:
             os.replace(backup, current)
         elif not record["had_lyrics"] and not staged.exists() and current.exists():
             shutil.rmtree(current)
-        _write_json(folder / "song.json", record["song"])
+        write_text(folder / "song.json", record["song"])
         timing_path = folder / "char_timing.json"
         if record.get("timing") is None:
             timing_path.unlink(missing_ok=True)
         else:
-            _write_json(timing_path, record["timing"])
+            write_text(timing_path, record["timing"])
         if staged.exists():
             shutil.rmtree(staged)
         journal.unlink()
@@ -1084,7 +1068,7 @@ class Library:
                     ruby=True, title_card=TitleCard(seconds=5), countdown=Countdown(min_gap=5)
                 ),
             )
-            _write_json(incoming / "song.json", song.model_dump_json(indent=2))
+            write_text(incoming / "song.json", song.model_dump_json(indent=2))
             self._publish_incoming(incoming, folder, deleted)
             return song
         except BaseException:
@@ -1468,9 +1452,9 @@ class Library:
                     shutil.rmtree(path)
             staged.mkdir()
             try:
-                _write_json(staged / "lyrics.txt", "\n".join(plain_lines) + "\n")
+                write_text(staged / "lyrics.txt", "\n".join(plain_lines) + "\n")
                 if not lyrics_only:
-                    _write_json(staged / "lyrics-extra.txt", "\n\n".join(extra_lines) + "\n")
+                    write_text(staged / "lyrics-extra.txt", "\n\n".join(extra_lines) + "\n")
                 loaded_lines, units = lyrics.load(
                     staged / "lyrics.txt", None if lyrics_only else staged / "lyrics-extra.txt"
                 )
@@ -1483,7 +1467,7 @@ class Library:
                             f"{index}번째 블록의 루비 경계를 기존 가사 처리와 "
                             "일치시킬 수 없습니다. 경계를 바꿔 주세요."
                         )
-                _write_json(
+                write_text(
                     staged / "editor.json",
                     json.dumps(
                         {
@@ -1502,7 +1486,7 @@ class Library:
                 old_timing = (
                     timing_path.read_text(encoding="utf-8") if timing_path.exists() else None
                 )
-                _write_json(
+                write_text(
                     journal,
                     json.dumps(
                         {
@@ -1969,7 +1953,7 @@ class Library:
     ) -> None:
         # 기록 링크 실패로 정렬 결과를 버리지 않는다.
         with suppress(OSError):
-            _write_json(
+            write_text(
                 self.folder(song_id) / "last_alignment_log.json",
                 json.dumps({"path": path, "result": result, "key": key}),
             )
