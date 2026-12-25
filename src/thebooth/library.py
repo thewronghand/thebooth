@@ -232,10 +232,6 @@ class ExportSettings(StrictModel):
     # 비주얼라이저 칸별 스타일. 정하지 않으면 pitch_bars를 따른다(visualizer.common.slots).
     square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
     wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
-    # 비주얼라이저를 그리는 방식. 정하지 않으면 매끈하게.
-    visualizer_style: VisualizerStyle | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -277,10 +273,6 @@ class ScreenSettings(StrictModel):
     # 비주얼라이저 칸별 스타일. 정하지 않으면 pitch_bars를 따른다(visualizer.common.slots).
     square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
     wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
-    # 비주얼라이저를 그리는 방식. 정하지 않으면 매끈하게.
-    visualizer_style: VisualizerStyle | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
@@ -299,6 +291,20 @@ class ScreenSettings(StrictModel):
         ):
             raise ValueError("같은 키 변형을 중복할 수 없습니다.")
         return self
+
+
+class ExportRequest(ExportSettings):
+    """내보내기 요청. 그림체는 앱 테마에서 와서 이 내보내기에만 쓰고 곡에 저장하지 않는다."""
+
+    visualizer_style: VisualizerStyle = "smooth"
+
+    def settings(self) -> ExportSettings:
+        return ExportSettings.model_validate(self.model_dump(exclude={"visualizer_style"}))
+
+
+def without_legacy_style(defaults: dict[str, Any]) -> dict[str, Any]:
+    """그림체를 곡마다 고르던 버전이 저장한 `visualizer_style`을 뺀다."""
+    return {name: value for name, value in defaults.items() if name != "visualizer_style"}
 
 
 # 작업 중에도 편집기 믹서에서 바꿀 수 있고, 내보내기가 끝날 때 덮어쓰지 않는 값
@@ -380,6 +386,8 @@ class Song(StrictModel):
     def optional_export_defaults(cls, value: object) -> ExportSettings | ScreenSettings | None:
         if value is None:
             return None
+        if isinstance(value, dict):
+            value = without_legacy_style(value)
         try:
             return ExportSettings.model_validate(value)
         except (ValueError, TypeError):
@@ -2611,6 +2619,7 @@ class Library:
         video_renderer: Callable[[Path | None, Path, Path], None] | None = None,
         guide_revision: int | None = None,
         live_frames: FrameRequests | None = None,
+        visualizer_style: VisualizerStyle = "smooth",
     ) -> ExportResult:
         """비주얼라이저 레이어는 앱이 그려 `live_frames`로 보낸 프레임을 받는다(`visualizer.live`).
 
@@ -2858,6 +2867,7 @@ class Library:
                             scene,
                             semitones,
                             options,
+                            visualizer_style,
                             prepared.shade,
                             mr,
                             reporter,
@@ -2890,6 +2900,7 @@ class Library:
                     _PracticeScreen(
                         units, aligned or [], timing_overrides, scene, practice_notes or []
                     ),
+                    visualizer_style,
                     SpanProgress(reporter, len(variants) * KEY_UNITS, KEY_UNITS),
                 )
                 completed.append({"label": PRACTICE_LABEL, "paths": {"boothplay": path}})
@@ -2910,6 +2921,7 @@ class Library:
         options: ExportSettings,
         prepared: PreparedJob,
         screen: _PracticeScreen,
+        visualizer_style: VisualizerStyle,
         reporter: Progress,
     ) -> Path:
         from thebooth import playback
@@ -2974,7 +2986,7 @@ class Library:
             visualizer=practice_file.Visualizer(
                 square=scene.square,
                 wide=scene.wide,
-                style=options.visualizer_style or "smooth",
+                style=visualizer_style,
                 opacity=options.box_opacity,
                 levels=scene.levels,
                 level_rate=LEVEL_RATE,
@@ -3010,6 +3022,7 @@ class Library:
         scene: Scene | None,
         semitones: int,
         options: ExportSettings,
+        visualizer_style: VisualizerStyle,
         shade: Shade,
         sound: Path,
         reporter: Progress,
@@ -3023,7 +3036,7 @@ class Library:
             shade=shade,
             square=scene.square,
             wide=scene.wide,
-            style=options.visualizer_style or "smooth",
+            style=visualizer_style,
             opacity=options.box_opacity,
             resolution=options.resolution,
             duration=video.audio_duration(sound, progress=reporter),

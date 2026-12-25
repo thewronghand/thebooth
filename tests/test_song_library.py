@@ -262,10 +262,7 @@ def test_export_file_name_replaces_title_and_is_not_saved(tmp_path: Path) -> Non
 
 def test_later_export_fields_are_absent_by_default_and_kept_when_set(tmp_path: Path) -> None:
     default = options(tmp_path).model_dump(mode="json")
-    later = {
-        *("output_dir_picked", "file_name", "pitch_bars"),
-        *("square_view", "wide_view", "visualizer_style"),
-    }
+    later = {"output_dir_picked", "file_name", "pitch_bars", "square_view", "wide_view"}
     assert not later & default.keys()
     changed = options(
         tmp_path,
@@ -274,15 +271,64 @@ def test_later_export_fields_are_absent_by_default_and_kept_when_set(tmp_path: P
         pitch_bars=True,
         square_view="off",
         wide_view="heat",
-        visualizer_style="dots",
     )
     dumped = changed.model_dump(mode="json")
     assert dumped["output_dir_picked"] is True
     assert dumped["file_name"] == "연습"
     assert dumped["pitch_bars"] is True
     assert (dumped["square_view"], dumped["wide_view"]) == ("off", "heat")
-    assert dumped["visualizer_style"] == "dots"
     assert library.ExportSettings.model_validate(dumped) == changed
+
+
+@pytest.mark.parametrize("style", ["smooth", "dots", "led"])
+def test_song_that_kept_a_visualizer_style_opens_without_it(tmp_path: Path, style: str) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path), "곡")
+    record = lib.folder(song.id) / "song.json"
+    stored = json.loads(record.read_text(encoding="utf-8"))
+    stored["export_defaults"] = {
+        **options(tmp_path, square_view="graph").model_dump(mode="json"),
+        "visualizer_style": style,
+    }
+    record.write_text(json.dumps(stored), encoding="utf-8")
+    assert lib.read(song.id).export_defaults == options(tmp_path, square_view="graph")
+    lib.save(lib.read(song.id))
+    assert "visualizer_style" not in record.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("style", ["smooth", "dots", "rpg"])
+def test_export_request_takes_the_theme_style_but_does_not_keep_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, style: str
+) -> None:
+    seen: list[Any] = []
+    export = library.Library.export
+
+    def spy(self: library.Library, *args: Any, **values: Any) -> library.ExportResult:
+        seen.append(values["visualizer_style"])
+        return export(self, *args, **values)
+
+    monkeypatch.setattr(library.Library, "export", spy)
+    with song_client(
+        tmp_path, separator_factory=FakeSeparator().factory, pitch_factory=FakePitch().factory
+    ) as client:
+        song = client.post(
+            "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
+        ).json()
+        url = f"/songs/{song['id']}"
+        made = client.post(f"{url}/make", headers=HEADERS)
+        assert made.status_code == 202
+        wait_for(client, made.json()["job_id"], "done")
+        body = {**options(tmp_path).model_dump(mode="json"), "visualizer_style": style}
+        job = client.post(f"{url}/export", headers=HEADERS, json=body)
+        assert job.status_code == 202
+        wait_for(client, job.json()["job_id"], "done")
+        assert seen == [style]
+        saved = client.get(url, headers=HEADERS).json()["export_defaults"]
+        assert saved["formats"] == ["mp3"] and "visualizer_style" not in saved
+        wrong = client.post(
+            f"{url}/export", headers=HEADERS, json={**body, "visualizer_style": "led"}
+        )
+        assert wrong.status_code == 400
 
 
 def test_export_long_file_name_is_cut_like_title(tmp_path: Path) -> None:

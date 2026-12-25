@@ -1384,13 +1384,14 @@ def create_app(
             return {"job_id": job_id}
 
     @app.post("/songs/{song_id}/export", status_code=202)
-    def export_song(song_id: str, body: library.ExportSettings) -> Any:
+    def export_song(song_id: str, body: library.ExportRequest) -> Any:
+        options = body.settings()
         with song_library.lock:
             song_library.read(song_id)
             if editing_job(song_id) is not None:
                 return _error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
         try:
-            prepared = song_library.prepare_export(song_id, body, video_renderer=video_renderer)
+            prepared = song_library.prepare_export(song_id, options, video_renderer=video_renderer)
         except (library.SongNotFound, library.UnreadableSong):
             raise
         except (models.ModelNotInstalledError, KeyError, ValueError, OSError) as exc:
@@ -1408,18 +1409,21 @@ def create_app(
                 try:
                     return song_library.export(
                         song_id,
-                        body,
+                        options,
                         prepared,
                         progress=progress,
                         video_renderer=video_renderer,
                         guide_revision=guide_revision,
                         live_frames=frame_requests,
+                        visualizer_style=body.visualizer_style,
                     )
                 except (write_access.WriteBlocked, write_access.WriteFailed) as exc:
                     # 내보내기 폴더 쓰기 지점(library의 guard)에서 난 실패만 기록한다.
                     # 원문(임시 파일 이름 포함)은 기록 파일에만, 작업 오류에는 줄인 문구만.
                     # 읽기·ffmpeg 실패는 쓰기 실패 기록에 섞지 않는다.
-                    write_access.log_failure("export", body.output_dir, write_access.original(exc))
+                    write_access.log_failure(
+                        "export", options.output_dir, write_access.original(exc)
+                    )
                     raise
 
             guide_revision = song_library.guide_revision(song_id)

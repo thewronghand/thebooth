@@ -40,6 +40,9 @@ importers:
       '@fontsource/d2coding':
         specifier: 5.2.1
         version: 5.2.1
+      '@fontsource/dotgothic16':
+        specifier: 5.3.2
+        version: 5.3.2
       '@kfonts/neodgm':
         specifier: 0.5.0
         version: 0.5.0
@@ -366,6 +369,9 @@ packages:
 
   '@fontsource/d2coding@5.2.1':
     resolution: {integrity: sha512-qT+E92IlQwhtxPWonHlQZR7Ox30QR+91J4bIZwV9WfncpMXB39/sk8vID8g3D68MNM81isIz5Pg7X80bMFUOEA==}
+
+  '@fontsource/dotgothic16@5.3.2':
+    resolution: {integrity: sha512-/znrDde1YLdTGgNzNqil6l1sbMrUCPTBaNK5xCP9w+GBUDbbUvnWqviQi/Zh9iARNZvI2D3Fv+YgtzoEkGI/+g==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2933,6 +2939,8 @@ snapshots:
   '@floating-ui/utils@0.2.12': {}
 
   '@fontsource/d2coding@5.2.1': {}
+
+  '@fontsource/dotgothic16@5.3.2': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

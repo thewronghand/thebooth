@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Icon } from '@thewrong/ui/icon'
 import type { ReactNode } from 'react'
+import { applyLook } from '@/features/theme/theme'
 import type { Api, ExportSettings, Model, PlaybackData, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 import { useExportFormHarness } from './fixtures/exportFormHarness'
@@ -44,6 +45,18 @@ function guideCheckbox(tree: ReactNode): Element {
 }
 
 describe('영상 내보내기 설정', () => {
+  it('비주얼라이저 그림체는 창을 연 때가 아니라 「내보내기」를 누른 순간의 테마로 보낸다', async () => {
+    const root = { dataset: {}, classList: { toggle: () => false } } as unknown as HTMLElement
+    const onExport = vi.fn()
+    harness = new HookHarness(() => useExportFormHarness({ song, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport }))
+    await harness.flush()
+    for (const [theme, style] of [['rpg', 'rpg'], ['terminal', 'dots'], ['default', 'smooth']] as const) {
+      applyLook({ theme, mode: 'light' }, root)
+      ;(button(harness.tree, '내보내기').props.onClick as () => void)()
+      expect(onExport).toHaveBeenLastCalledWith(expect.objectContaining({ visualizer_style: style }))
+    }
+    expect(onExport.mock.calls[0][0]).toMatchObject({ visualizer_style: 'rpg' })
+  })
   it('영상과 음성을 함께 고를 수 있다', async () => {
     const onExport = vi.fn()
     harness = new HookHarness(() => useExportFormHarness({ song, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport }))

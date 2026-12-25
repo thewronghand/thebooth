@@ -1,4 +1,4 @@
-import type { AlignmentIssues, ExportDefaults, ExportFormat, ExportSettings, Gender, Model, Song, SongSummary, Variant, VideoBackground } from '@/lib/api'
+import type { AlignmentIssues, ExportDefaults, ExportFormat, ExportRequest, ExportSettings, Gender, Model, Song, SongSummary, Variant, VideoBackground, VisualizerStyle } from '@/lib/api'
 
 export function unresolvedAlignmentCount(song: SongSummary): number {
   const issues = song.alignment_issues
@@ -82,9 +82,9 @@ export function initialExport(defaults: ExportDefaults | null): ExportSettings {
   return defaults ? { ...initial, ...defaults, formats: [...(defaults.formats ?? initial.formats)], variants: (defaults.variants ?? initial.variants).map((variant) => ({ ...variant })) } : initial
 }
 
-export function exportRequest(form: ExportSettings): ExportSettings {
+export function exportRequest(form: ExportSettings, style: VisualizerStyle): ExportRequest {
   const { box, background, ...other } = form
-  return { ...other, ...(box == null ? {} : { box }), ...(background == null ? {} : { background }), formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })), file_name: form.file_name?.trim() || null }
+  return { ...other, ...(box == null ? {} : { box }), ...(background == null ? {} : { background }), formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })), file_name: form.file_name?.trim() || null, visualizer_style: style }
 }
 
 export function selectedBackground(form: ExportSettings, song: Song): VideoBackground {

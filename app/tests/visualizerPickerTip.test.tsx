@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { Tooltip } from '@thewrong/ui'
+import { applyLook } from '@/features/theme/theme'
 import { HookHarness } from './hookHarness'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 
@@ -24,7 +25,7 @@ describe('비주얼라이저 이름 툴팁', () => {
       observe(): void { this.changed() }
       disconnect = disconnect
     })
-    const picker = new HookHarness(() => VisualizerPicker({ label: '비주얼라이저', square: 'off', wide: 'off', style: 'smooth', disabled: false, onSquare: () => {}, onWide: () => {}, onStyle: () => {} }))
+    const picker = new HookHarness(() => VisualizerPicker({ label: '비주얼라이저', square: 'off', wide: 'off', disabled: false, onSquare: () => {}, onWide: () => {} }))
     await picker.flush()
     const tips = elements(picker.tree, (item) => typeof item.type === 'function' && item.type.name === 'ClippedNameTip')
     expect(tips).toHaveLength(8)
@@ -44,4 +45,16 @@ describe('비주얼라이저 이름 툴팁', () => {
     expect(disconnect).toHaveBeenCalledTimes(8)
     picker.unmount()
   })
+})
+
+it('이미 떠 있는 견본 그림도 테마를 바꾸면 바로 바뀐다', async () => {
+  const root = { dataset: {}, classList: { toggle: () => false } } as unknown as HTMLElement
+  const picker = new HookHarness(() => VisualizerPicker({ label: '비주얼라이저', square: 'off', wide: 'off', disabled: false, onSquare: () => {}, onWide: () => {} }))
+  await picker.flush()
+  const rpg = () => elements(picker.tree, (item) => item.type === 'img').filter((item) => String(item.props.src).includes('-rpg')).length
+  expect(rpg()).toBe(0)
+  applyLook({ theme: 'rpg', mode: 'dark' }, root); await picker.flush()
+  expect(rpg()).toBe(6)
+  applyLook({ theme: 'default', mode: 'light' }, root)
+  picker.unmount()
 })

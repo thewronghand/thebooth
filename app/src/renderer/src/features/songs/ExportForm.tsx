@@ -9,8 +9,9 @@ import { Spinner } from '@/components/Spinner'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { TASTE_SECONDS } from '@/features/editor/TastePanel'
 import { visualizerLabel, visualizerSlots } from '@/features/editor/visualizer'
+import { currentVisualizerStyle } from '@/features/theme/visualizerStyle'
 import type { WriteHelp } from '@/lib/folderCheck'
-import type { Api, BoxTone, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
+import type { Api, BoxTone, ExportRequest, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
 import { IconAction } from './IconAction'
 import { MR_METHODS, PRACTICE_FILE_LABEL, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, genderName, hasNotes, madePerKey, removeVariant, screenProblem, selectedBackground, showsScreen, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
 import { useGuidePreview, type GuidePreviewSettings } from './useGuidePreview'
@@ -47,7 +48,7 @@ interface Props {
   busy: boolean
   exportBlocked?: boolean
   onPrepare: () => void
-  onExport: (form: ExportSettings) => void
+  onExport: (form: ExportRequest) => void
   value: ExportSettings
   onChange: Dispatch<SetStateAction<ExportSettings>>
   actionsTarget?: HTMLElement | null
@@ -81,7 +82,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const boxed = boxEnabled(form, selected !== 'solid')
   const boxTone = BOX_TONES[form.box_tone ?? 'dark']
   const boxLabel = boxed ? `${boxTone} 박스 ${form.box_opacity}%` : '박스 없음'
-  const visualizer = visualizerLabel(visualizerSlots(form), form.visualizer_style)
+  const visualizer = visualizerLabel(visualizerSlots(form))
   const visualizerSummary = boxed ? visualizer : `${visualizer}(${boxTone} 바탕 ${form.box_opacity}%)`
   const total = totalSemitones({ key, gender })
   const first = form.variants[0] ?? NO_VARIANT
@@ -116,7 +117,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
     setForm((previous) => ({ ...previous, mr_method: method }))
     preview.retune(previewSettings({ mr_method: method }))
   }
-  const exportButton = <ReasonButton type="button" disabled={busy || exportBlocked || Boolean(problem)} reason={problem} onClick={() => { preview.stop(); onExport(exportRequest(effectiveForm)) }}>내보내기</ReasonButton>
+  const exportButton = <ReasonButton type="button" disabled={busy || exportBlocked || Boolean(problem)} reason={problem} onClick={() => { preview.stop(); onExport(exportRequest(effectiveForm, currentVisualizerStyle())) }}>내보내기</ReasonButton>
   return <section className="space-y-5">
     <fieldset disabled={busy || !made} className="space-y-5 disabled:opacity-60">
       <div className="space-y-2">

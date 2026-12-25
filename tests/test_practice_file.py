@@ -23,6 +23,7 @@ from tests.test_visualizer import _real_ffmpeg
 from thebooth import library, models, playback, practice_file, preview_video, tools
 from thebooth.library import KEY_UNITS
 from thebooth.progress import JobCancelled, Progress
+from thebooth.visualizer.common import VisualizerStyle
 
 
 @pytest.fixture
@@ -69,8 +70,11 @@ def out(tmp_path: Path) -> Path:
     return folder
 
 
+@pytest.mark.parametrize(
+    ("style", "written"), [("smooth", "smooth"), ("dots", "dots"), ("rpg", "dots")]
+)
 def test_the_file_holds_everything_the_practice_screen_gets(
-    tmp_path: Path, fake_encoder: None
+    tmp_path: Path, fake_encoder: None, style: VisualizerStyle, written: str
 ) -> None:
     lib, song = made(tmp_path)
     settings = options(
@@ -81,13 +85,12 @@ def test_the_file_holds_everything_the_practice_screen_gets(
         guide_level_db=-9.5,
         square_view="radar",
         wide_view="bars",
-        visualizer_style="dots",
         box=True,
         box_opacity=40,
         box_tone="light",
         title_card={"seconds": 3},
     )
-    result = save(lib, song, settings)
+    result = save(lib, song, settings, visualizer_style=style)
     (item,) = result.variants
     path = item["paths"]["boothplay"]
     assert item["label"] == "폰용 연습 파일" and path.name == "song.boothplay"
@@ -113,7 +116,7 @@ def test_the_file_holds_everything_the_practice_screen_gets(
     assert screen["visualizer"] == {
         "square": "radar",
         "wide": "bars",
-        "style": "dots",
+        "style": written,
         "opacity": 40,
         "file": "visualizer.json",
     }

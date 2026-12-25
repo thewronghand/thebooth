@@ -206,7 +206,7 @@ def test_setting_round_trip_keeps_old_songs_unchanged(tmp_path: Path) -> None:
         created = client.post(
             "/songs", headers=HEADERS, json={"source_path": str(_song(tmp_path))}
         ).json()
-        unset = {"pitch_bars", "square_view", "wide_view", "visualizer_style"}
+        unset = {"pitch_bars", "square_view", "wide_view"}
         assert not unset & created["export_defaults"].keys()
         url = f"/songs/{created['id']}"
         path = tmp_path / "songs" / created["id"] / "song.json"
@@ -216,13 +216,8 @@ def test_setting_round_trip_keeps_old_songs_unchanged(tmp_path: Path) -> None:
             body = {"export_defaults": {"square_view": square, "wide_view": wide}}
             changed = client.patch(url, headers=HEADERS, json=body).json()["export_defaults"]
             assert (changed["square_view"], changed["wide_view"]) == (square, wide)
-        dots = client.patch(
-            url, headers=HEADERS, json={"export_defaults": {"visualizer_style": "dots"}}
-        ).json()["export_defaults"]
-        assert (dots["visualizer_style"], dots["wide_view"]) == ("dots", "rhythm")
-        for wrong in ({"wide_view": "graph"}, {"visualizer_style": "led"}):
-            bad = client.patch(url, headers=HEADERS, json={"export_defaults": wrong})
-            assert bad.status_code == 400
+        bad = client.patch(url, headers=HEADERS, json={"export_defaults": {"wide_view": "graph"}})
+        assert bad.status_code == 400
 
 
 def test_old_preview_videos_are_removed_when_the_engine_starts(tmp_path: Path) -> None:

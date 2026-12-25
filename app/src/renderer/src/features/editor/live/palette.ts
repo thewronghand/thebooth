@@ -37,3 +37,14 @@ export const TERMINAL: Recolor = {
     '#2F49D1': '#8F5200', '#20242E': '#1C1B19', '#3F7F97': '#9A6100', '#3E8270': '#B37400'
   }
 }
+
+export const RPG: Recolor = {
+  dark: {
+    '#0B0F18': '#0D1338', '#8EA0C4': '#B7C4FF', '#B8C6E6': '#B7C4FF', '#A9B7D6': '#C9D3FF', '#8FA6DA': '#8A9AF0',
+    '#6F97FF': '#FFD93B', '#5B86FF': '#FFD93B', '#DCE7FF': '#FFF6CC', '#F2F6FF': '#FFFFFF', '#7FB3C8': '#8FA8FF', '#86B8A8': '#D9C8FF'
+  },
+  light: {
+    '#E9ECF2': '#E6ECFB', '#8791A6': '#5F6BA8', '#6C7690': '#4A5699', '#59627A': '#454F85', '#4C63C4': '#5F6CB0',
+    '#2F49D1': '#2F49C7', '#20242E': '#161D4A', '#3F7F97': '#A86500', '#3E8270': '#7A4FB5'
+  }
+}

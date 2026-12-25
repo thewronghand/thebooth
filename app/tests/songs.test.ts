@@ -36,9 +36,9 @@ describe('곡 보관함 표시와 내보내기', () => {
   it('지난 내보내기 설정을 복사해 요청 본문으로 만든다', () => {
     const defaults: ExportSettings = { formats: ['mp3', 'mp4'], variants: [{ key: 2, gender: 'f2m' }], guide: true, guide_level_db: -8, mr_method: 'subtract', save_vocals: true, output_dir: '/tmp/out', resolution: '1920x1080', box: false, box_opacity: 70 }
     const form = initialExport(defaults)
-    expect(exportRequest(form)).toEqual({ ...defaults, file_name: null })
-    expect(exportRequest({ ...form, file_name: '  연습 버전 ' }).file_name).toBe('연습 버전')
-    expect(exportRequest({ ...form, file_name: '   ' }).file_name).toBeNull()
+    expect(exportRequest(form, 'rpg')).toEqual({ ...defaults, file_name: null, visualizer_style: 'rpg' })
+    expect(exportRequest({ ...form, file_name: '  연습 버전 ' }, 'smooth').file_name).toBe('연습 버전')
+    expect(exportRequest({ ...form, file_name: '   ' }, 'smooth').file_name).toBeNull()
     form.variants[0].key = 1
     expect(defaults.variants[0].key).toBe(2)
     expect(initialExport(null)).toMatchObject({ formats: ['mp3'], variants: [{ key: 0, gender: null }], output_dir: '' })
@@ -49,10 +49,10 @@ describe('곡 보관함 표시와 내보내기', () => {
     expect(form).toMatchObject({ resolution: '1280x720', box: null, box_opacity: 60 })
     expect(boxEnabled(form, false)).toBe(false)
     expect(boxEnabled(form, true)).toBe(true)
-    expect(exportRequest(form)).not.toHaveProperty('box')
+    expect(exportRequest(form, 'smooth')).not.toHaveProperty('box')
     expect(boxEnabled({ ...form, box: false }, true)).toBe(false)
     expect(boxEnabled({ ...form, box: true }, false)).toBe(true)
-    expect(exportRequest({ ...form, box: true, resolution: '1920x1080', box_opacity: 75 })).toMatchObject({ box: true, resolution: '1920x1080', box_opacity: 75 })
+    expect(exportRequest({ ...form, box: true, resolution: '1920x1080', box_opacity: 75 }, 'smooth')).toMatchObject({ box: true, resolution: '1920x1080', box_opacity: 75 })
   })
   it('MP4에 가사, 정렬과 설치된 ffmpeg를 요구한다', () => {
     expect(screenProblem(song, [ffmpeg], 'mp4')).toEqual({ message: expect.stringContaining('가사'), settings: false })

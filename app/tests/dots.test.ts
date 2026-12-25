@@ -7,7 +7,7 @@ import { color, type Context, type Look, type Surface } from '@/features/editor/
 import * as palette from '@/features/editor/live/palette'
 import type { Paints, Tone } from '@/features/editor/live/palette'
 import { paintFrame } from '@/features/editor/live/slot'
-import type { VisualizerScene } from '@/lib/api'
+import type { VisualizerScene, VisualizerStyle } from '@/lib/api'
 
 const RED = 'rgba(255,0,0,1)'
 const scene: VisualizerScene = {
@@ -18,7 +18,7 @@ const scene: VisualizerScene = {
   boxes: { square: [40, 448, 300, 708], wide: [316, 598, 1240, 708] }
 }
 const look: Look = { shade: scene.shade, opacity: 60 }
-const { TERMINAL } = palette
+const { RPG, TERMINAL } = palette
 const SQUARES = ['radar', 'graph', 'trail'] as const
 const WIDES = ['bars', 'heat', 'rhythm'] as const
 
@@ -115,13 +115,16 @@ describe('도트 비주얼라이저', () => {
     expect(puts[0].data.some((value) => value > 0)).toBe(true)
   })
 
-  it('비주얼라이저 색은 모두 TUI 색으로 바뀌고, 투명도는 그대로다', () => {
+  it.each([
+    ['TUI', TERMINAL, 'rgba(255,176,0,0.9372549019607843)', 'rgba(143,82,0,1)'],
+    ['RPG', RPG, 'rgba(255,217,59,0.9372549019607843)', 'rgba(47,73,199,1)']
+  ] as const)('비주얼라이저 색은 모두 %s 색으로 바뀌고, 투명도는 그대로다', (_name, recolor, dark, light) => {
     const { SUNG } = palette
-    const colors = Object.entries(palette).flatMap(([name, value]) => name === 'TERMINAL' || typeof value === 'function' ? [] : [value as Paints | Readonly<Record<Tone, string>>])
+    const colors = Object.entries(palette).flatMap(([name, value]) => name === 'TERMINAL' || name === 'RPG' || typeof value === 'function' ? [] : [value as Paints | Readonly<Record<Tone, string>>])
     for (const tone of ['dark', 'light'] as const) {
-      expect(colors.map((paint) => paint[tone]).map((paint) => typeof paint === 'string' ? paint : paint[0]).filter((value) => !(value in TERMINAL[tone]))).toEqual([])
+      expect(colors.map((paint) => paint[tone]).map((paint) => typeof paint === 'string' ? paint : paint[0]).filter((value) => !(value in recolor[tone]))).toEqual([])
       const at: Look = { shade: [[0, tone]], opacity: 60 }
-      expect(color({ ...at, recolor: TERMINAL }, SUNG, 0)).toBe(tone === 'dark' ? 'rgba(255,176,0,0.9372549019607843)' : 'rgba(143,82,0,1)')
+      expect(color({ ...at, recolor }, SUNG, 0)).toBe(tone === 'dark' ? dark : light)
       expect(color(at, SUNG, 0)).toBe(tone === 'dark' ? 'rgba(111,151,255,0.9372549019607843)' : 'rgba(47,73,209,1)')
     }
   })
@@ -142,8 +145,8 @@ describe('도트 비주얼라이저', () => {
     for (const [red, , blue] of [at(0, 0), at(60, 60)]) expect(red).toBeGreaterThan(blue)
   })
 
-  it('도트는 TUI 색으로, 기본 그림체는 원래 색으로 그린다', () => {
-    const recolors = (style: 'smooth' | 'dots') => {
+  it('도트는 TUI 색으로, RPG는 RPG 색으로, 기본 그림체는 원래 색으로 그린다', () => {
+    const recolors = (style: VisualizerStyle) => {
       const [slot] = livePainters(scene, 'radar', 'off', 0, style)
       const painter = slot instanceof Dots ? slot.painter : slot
       const seen: unknown[] = []
@@ -156,6 +159,7 @@ describe('도트 비주얼라이저', () => {
       return seen
     }
     expect(recolors('dots')).toEqual([TERMINAL])
+    expect(recolors('rpg')).toEqual([RPG])
     expect(recolors('smooth')).toEqual([undefined])
   })
 

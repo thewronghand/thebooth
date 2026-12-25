@@ -586,6 +586,69 @@ def test_reopen_same_content_is_not_conflict(tmp_path: Path) -> None:
     assert project.state(lib, lib.read(song.id))["dirty"] is False
 
 
+def _saved_with_style(tmp_path: Path, style: str) -> tuple[library.Library, library.Song, Path]:
+    """그림체를 곡마다 저장하던 버전이 저장한 곡과 프로젝트 파일."""
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path), "곡")
+    song.export_defaults = library.ExportSettings(
+        formats=["mp3"], variants=[library.Variant(key=0)], output_dir=tmp_path
+    )
+    lib.save(song)
+    target = tmp_path / "곡.booth"
+    project.save(lib, song.id, target)
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    payload["song"]["export_defaults"]["visualizer_style"] = style
+    target.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    record = lib.folder(song.id) / "song.json"
+    stored = json.loads(record.read_text(encoding="utf-8"))
+    stored["export_defaults"]["visualizer_style"] = style
+    stored["project"]["saved_digest"] = project._digest(payload)
+    record.write_text(json.dumps(stored), encoding="utf-8")
+    return lib, lib.read(song.id), target
+
+
+@pytest.mark.parametrize("style", ["smooth", "dots"])
+def test_project_that_kept_a_visualizer_style_is_still_saved(tmp_path: Path, style: str) -> None:
+    lib, song, target = _saved_with_style(tmp_path, style)
+    assert project.state(lib, song)["dirty"] is False
+    opened = lib.read(project.open_file(lib, target).song_id)
+    assert opened.id == song.id and project.state(lib, opened)["dirty"] is False
+    assert isinstance(opened.export_defaults, library.ExportSettings)
+    project.save(lib, song.id, target)
+    assert "visualizer_style" not in target.read_text(encoding="utf-8")
+
+    edited = lib.read(song.id)
+    edited.title = "고친 제목"
+    lib.save(edited)
+    assert project.state(lib, lib.read(song.id))["dirty"] is True
+
+
+def test_project_that_kept_a_visualizer_style_takes_a_newer_file(tmp_path: Path) -> None:
+    lib, song, target = _saved_with_style(tmp_path, "dots")
+    _edit_file(target, title="다른 곳에서 고친 제목")
+    assert project.open_file(lib, target).restored
+    assert lib.read(song.id).title == "다른 곳에서 고친 제목"
+
+
+def test_project_that_kept_a_visualizer_style_guards_unsaved_edits(tmp_path: Path) -> None:
+    lib, song, target = _saved_with_style(tmp_path, "dots")
+    song.title = "저장하지 않은 제목"
+    lib.save(song)
+    assert project.state(lib, lib.read(song.id))["dirty"] is True
+    _edit_file(target, title="다른 곳에서 고친 제목")
+    with pytest.raises(project.WorkspaceDirty):
+        project.open_file(lib, target)
+
+
+def test_project_that_kept_a_visualizer_style_reopens_with_unsaved_edits(tmp_path: Path) -> None:
+    lib, song, target = _saved_with_style(tmp_path, "dots")
+    song.title = "저장하지 않은 제목"
+    lib.save(song)
+    result = project.open_file(lib, target)
+    assert result.song_id == song.id and result.recovered
+    assert lib.read(song.id).title == "저장하지 않은 제목"
+
+
 def test_reopen_after_relink_keeps_unsaved_edits(tmp_path: Path) -> None:
     lib = make_library(tmp_path)
     source = _song_copy(tmp_path, "원곡.wav")
@@ -734,7 +797,7 @@ def test_saved_file_digest_matches_workspace_digest(tmp_path: Path) -> None:
     song = project.save(lib, song.id, target)
     assert song.project is not None
     file_digest = project._digest(project.read(target).model_dump(mode="json"))
-    assert file_digest == song.project.saved_digest == project._workspace_digest(lib, song)
+    assert file_digest == song.project.saved_digest == project._workspace_digests(lib, song)[0]
 
 
 def test_set_source_cleanup_failure_keeps_record(

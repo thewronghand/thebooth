@@ -48,13 +48,13 @@ export interface ExportSettings {
   pitch_bars?: boolean
   square_view?: SquareView
   wide_view?: WideView
-  visualizer_style?: VisualizerStyle
   box_tone?: BoxTone
 }
+export interface ExportRequest extends ExportSettings { visualizer_style: VisualizerStyle }
 export type SquareView = 'off' | 'graph' | 'trail' | 'radar'
 export type WideView = 'off' | 'bars' | 'heat' | 'rhythm'
-export type VisualizerStyle = 'smooth' | 'dots'
-export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'visualizer_style' | 'guide_level_db' | 'guide'>>
+export type VisualizerStyle = 'smooth' | 'dots' | 'rpg'
+export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'guide_level_db' | 'guide'>>
 export type ExportDefaults = Omit<Partial<ExportSettings>, 'variants'> & ScreenSettingsPatch & { variants?: Variant[] | null }
 export type MrMethod = ExportSettings['mr_method']
 export type LayerBox = [number, number, number, number]
@@ -335,7 +335,7 @@ export function createApi({ baseUrl, token }: ApiOptions) {
     }),
     deleteBackground: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}/background`, { method: 'DELETE' }),
     makeSong: (id: string) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/make`, { method: 'POST' }),
-    exportSong: (id: string, body: ExportSettings) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/export`, {
+    exportSong: (id: string, body: ExportRequest) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/export`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }),
     analyzeRecording: (id: string, recording: string, body: { takes: RecordedTake[]; mr_method: MrMethod }) => request<{ job_id: string }>(`${recordingPath(id, recording)}/analyze`, {

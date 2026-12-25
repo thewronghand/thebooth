@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from thebooth import audio, image_metadata, phone_fonts, video
 from thebooth.progress import Progress
+from thebooth.visualizer.common import VisualizerStyle
 
 if TYPE_CHECKING:
     from thebooth.melody import Note
@@ -32,6 +33,9 @@ AUDIO_BITRATE = "192k"
 # 디코더에서는 읽는 쪽이 이 값과 원래 길이로 알아내 뺀다.
 AUDIO_PRIMING = 1024
 _CHUNK = 1024 * 1024
+# 테마를 고를 수 있는 폰 앱은 폰의 테마로 그리고 이 값을 보지 않는다. 그 전 폰 앱(0.12.0까지)은
+# 여기 적힌 값으로 그리고, smooth·dots가 아니면 파일을 열지 않는다.
+_PHONE_STYLES: dict[VisualizerStyle, str] = {"smooth": "smooth", "dots": "dots", "rpg": "dots"}
 
 
 @dataclass(frozen=True)
@@ -44,7 +48,7 @@ class Background:
 class Visualizer:
     square: str | None
     wide: str | None
-    style: str
+    style: VisualizerStyle
     opacity: int
     levels: Sequence[float]
     level_rate: int
@@ -150,7 +154,7 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
             visualizer = {
                 "square": scene.square or "off",
                 "wide": scene.wide or "off",
-                "style": scene.style,
+                "style": _PHONE_STYLES[scene.style],
                 "opacity": scene.opacity,
                 "file": archive.add_text(
                     "visualizer.json",

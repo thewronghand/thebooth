@@ -1,0 +1,24 @@
+import { Radio } from '@thewrong/ui'
+import { useId, useState, useSyncExternalStore } from 'react'
+import { IconAction } from '@/features/songs/IconAction'
+import { chooseLook, currentLook, subscribeLook, THEMES, type Theme } from '@/features/theme/theme'
+import { PhoneModal } from './PhoneModal'
+import { useBackButton } from './useBackButton'
+
+const MODES = { default: 'light', terminal: 'dark', rpg: 'dark' } as const satisfies Record<Theme, string>
+
+export function ThemePicker() {
+  const name = useId()
+  const [open, setOpen] = useState(false)
+  const shown = useSyncExternalStore(subscribeLook, currentLook).theme
+  const close = () => setOpen(false)
+  useBackButton(open, close)
+  return <>
+    <IconAction label="테마" icon="theme" inverse touch onClick={() => setOpen(true)} />
+    <PhoneModal isOpen={open} onClose={close} title="테마">
+      <fieldset aria-label="테마" className="px-5 pb-5">
+        <Radio.Group className="grid gap-2">{THEMES.map(({ value, label }) => <Radio.Item key={value} name={name} value={value} checked={shown === value} className="min-h-12 w-full" onChange={() => chooseLook({ theme: value, mode: MODES[value] })}>{label}</Radio.Item>)}</Radio.Group>
+      </fieldset>
+    </PhoneModal>
+  </>
+}

@@ -24,8 +24,12 @@ body {
   background: #0c0a07;
 }
 
+:root[data-theme='rpg'] body {
+  background: #0d1338;
+}
+
 @media (width < 40rem) {
-  :root[data-theme='terminal'] .phone-sheet {
+  :root:is([data-theme='terminal'], [data-theme='rpg']) .phone-sheet {
     padding-bottom: calc(2rem + env(safe-area-inset-bottom));
   }
 }

@@ -1307,19 +1307,6 @@ describe('편집기 상단과 화면 설정', () => {
     expect(applyButton().props.disabled).toBe(true)
     expect(element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props.children === '적용') !== undefined).props.reason).toBe('바꾼 화면 설정이 없습니다')
   })
-  it('비주얼라이저 그림체는 곡에 저장한 값으로 열리고, 바꿔서 적용하면 저장한다', async () => {
-    const updateSong = vi.fn().mockResolvedValue(song)
-    api = { ...api, updateSong } as unknown as Api
-    await mount()
-    expect(visualizerPicker().props.style).toBe('smooth')
-    ;(visualizerPicker().props.onStyle as (style: string) => void)('dots'); await parent!.flush()
-    expect(visualizerPicker().props.style).toBe('dots')
-    await apply()
-    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { visualizer_style: 'dots' } })
-    child!.unmount(); parent!.unmount()
-    await mount({ ...song, export_defaults: { visualizer_style: 'dots' } })
-    expect(visualizerPicker().props.style).toBe('dots')
-  })
   it('박스 색을 적용하면 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
