@@ -136,6 +136,11 @@
   --scrollbar-track: repeating-conic-gradient(var(--color-brand-700) 0 25%, transparent 0 50%) 0 0 / 4px 4px;
 }
 
+:root[data-theme='rpg'].dark [data-char-selected] {
+  background-color: rgb(122 100 32 / 80%);
+  mix-blend-mode: normal;
+}
+
 :root[data-theme='rpg'] .icon-only {
   background-image: none;
   animation: none;
