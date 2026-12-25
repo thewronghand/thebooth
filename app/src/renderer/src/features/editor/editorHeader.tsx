@@ -1,7 +1,6 @@
-import { Button } from '@thewrong/ui'
+import { Button, TruncatedText } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
 import type { ReactNode, RefObject } from 'react'
-import { TruncatedText } from '@/components/TruncatedText'
 import { IconAction } from '@/features/songs/IconAction'
 import { exportDisabledReason } from '@/features/songs/songLogic'
 import { EDITOR_KEYS } from './editorKeys'
@@ -50,7 +49,7 @@ export function editorHeader({ song, busy, jobProgress, jobError, project, sourc
     </div>
     <div aria-label="편집기 상태" className="ui-scrollbar flex h-8 items-center gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap text-xs">
       {edits.error && <span role="alert" className="text-rose-700">{edits.error}</span>}{titles.error && <span role="alert" className="text-rose-700">{titles.error}</span>}{jobError && <span role="alert" className="text-rose-700">{jobError}</span>}
-      {firstProblem && <div className="flex min-w-0 flex-1 items-center gap-1" role="status"><TruncatedText text={`문제 ${edits.problems.length}개 · ${problemBlockExists ? `${firstProblem.index + 1}번째 블록: ` : ''}${firstProblem.message}`} />{problemBlockExists && <Button size="small" variant="secondary" appearance="outlined" onClick={() => onChoose(firstProblem.index)}>문제 블록으로 이동</Button>}</div>}
+      {firstProblem && <div className="flex min-w-0 flex-1 items-center gap-1" role="status"><TruncatedText>{`문제 ${edits.problems.length}개 · ${problemBlockExists ? `${firstProblem.index + 1}번째 블록: ` : ''}${firstProblem.message}`}</TruncatedText>{problemBlockExists && <Button size="small" variant="secondary" appearance="outlined" onClick={() => onChoose(firstProblem.index)}>문제 블록으로 이동</Button>}</div>}
     </div>
   </header>
 }

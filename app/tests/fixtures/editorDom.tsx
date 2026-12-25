@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@thewrong/ui/styles.css'
 import '@/styles.css'
-import { TruncatedText } from '@/components/TruncatedText'
+import { TruncatedText } from '@thewrong/ui'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import type { Api, JobSnapshot, Song, TimingBlock, TimingUpdate } from '@/lib/api'
@@ -202,7 +202,7 @@ Object.assign(window, { editorPanelCrash: async () => {
   return { point: center(separator), separator: bounds(separator), frame: bounds(separator.parentElement!.parentElement!), tooltip: tooltip ? { ...bounds(tooltip), text: tooltip.textContent } : null }
 }, editorTruncated: async (width: number) => {
   truncatedHost.style.cssText = `position:fixed;left:40px;top:300px;z-index:100;display:flex;width:${width}px;background:white`
-  truncatedRoot.render(<><TruncatedText role="status" text={LONG_PATH} className="flex-1 text-right" /><span data-neighbor style={{ flexShrink: 0, width: 40 }}>옆</span></>)
+  truncatedRoot.render(<><TruncatedText role="status" className="flex-1 text-right">{LONG_PATH}</TruncatedText><span data-neighbor style={{ flexShrink: 0, width: 40 }}>옆</span></>)
   await waitFor(() => truncatedHost.querySelector('[data-neighbor]') !== null)
   await new Promise((resolve) => setTimeout(resolve, 50))
   const status = truncatedHost.querySelector<HTMLElement>('[role="status"]')!

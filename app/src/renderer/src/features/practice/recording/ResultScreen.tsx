@@ -1,8 +1,7 @@
-import { Button } from '@thewrong/ui'
+import { Button, TruncatedText } from '@thewrong/ui'
 import { useState } from 'react'
 import { ProgressBar } from '@/components/ProgressBar'
 import { Spinner } from '@/components/Spinner'
-import { TruncatedText } from '@/components/TruncatedText'
 import { useConfirm } from '@/components/useConfirm'
 import { PLAYBACK_KEYS_HINT, usePlaybackKeys } from '@/features/editor/playbackKeys'
 import { SeekBar } from '@/features/editor/SeekBar'
@@ -101,7 +100,7 @@ function ReadyResult({ api, song, recording, result: { analysis, final }, keysEn
         <div className="min-w-0 flex-1 text-sm not-empty:min-w-56">
           {error ? <p role="alert" className="text-rose-300">{error}</p>
             : exporting.busy ? <p role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />내보내는 중</p>
-              : recording.exported !== null && <div role="status" className="flex items-center gap-2"><TruncatedText text={outputPathParts(recording.exported).name} className="min-w-0" /><Button type="button" appearance="link" color="inherit" className="shrink-0" onClick={() => void show(recording.exported!)}>{revealLabel(bridge().platform)}</Button></div>}
+              : recording.exported !== null && <div role="status" className="flex items-center gap-2"><TruncatedText>{outputPathParts(recording.exported).name}</TruncatedText><Button type="button" appearance="link" color="inherit" className="shrink-0" onClick={() => void show(recording.exported!)}>{revealLabel(bridge().platform)}</Button></div>}
         </div>
         {actions}
         <IconAction label="내보내기" icon="export" showLabel primary inverse disabled={exporting.busy} description="반주와 목소리를 합쳐 MP3로 내보냅니다." onClick={() => void exporting.start(replay.voiceDb)} />

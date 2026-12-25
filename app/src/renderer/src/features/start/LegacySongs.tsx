@@ -1,6 +1,5 @@
-import { Button } from '@thewrong/ui'
+import { Button, TruncatedText } from '@thewrong/ui'
 import { ProgressBar } from '@/components/ProgressBar'
-import { TruncatedText } from '@/components/TruncatedText'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import type { Api } from '@/lib/api'
 import { useLegacySongs } from './useLegacySongs'
@@ -27,7 +26,7 @@ export function LegacySongs({ api, busy, deferred, onDefer, onOpenSong, onMigrat
   const count = songs?.length ?? 0
   if (count === 0 && !result && !error && !notice && !loadError && !writeHelp) return dialog
   const folderRow = <div className="flex flex-wrap items-center gap-2">
-    <span className="flex min-w-0 gap-1"><span className="shrink-0">저장 위치:</span><TruncatedText text={folder ?? (legacy.folderUnknown ? '위치를 골라 주세요' : '확인하는 중…')} className="font-medium" /></span>
+    <span className="flex min-w-0 gap-1"><span className="shrink-0">저장 위치:</span><TruncatedText className="font-medium">{folder ?? (legacy.folderUnknown ? '위치를 골라 주세요' : '확인하는 중…')}</TruncatedText></span>
     <Button size="small" variant="secondary" appearance="outlined" disabled={locked} onClick={() => void changeFolder()}>위치 바꾸기</Button>
   </div>
   const progressView = progress && <div role="status" className="space-y-1">

@@ -3,7 +3,6 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError, type Api, type LegacySong } from '@/lib/api'
 import { FOLDER_MISSING, WRITE_BLOCKED_WINDOWS, type FolderCheck, type PrepareFolderResult } from '@shared/writeAccess'
-import { TruncatedText } from '@/components/TruncatedText'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import type { WriteHelp } from '@/lib/folderCheck'
 import { findElement, HookHarness, type Element } from './hookHarness'
@@ -55,7 +54,7 @@ async function settle(): Promise<void> { for (let i = 0; i < 4; i += 1) await ha
 function text(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(text).join('')
-  if (typeof node === 'object' && node !== null && 'props' in node) return (node as Element).type === TruncatedText ? String((node as Element).props.text) : text((node as Element).props.children as ReactNode)
+  if (typeof node === 'object' && node !== null && 'props' in node) return text((node as Element).props.children as ReactNode)
   return ''
 }
 function button(label: string, scope: ReactNode = harness!.tree): Element {

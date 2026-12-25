@@ -6,7 +6,7 @@ import { noPitch } from './fixtures/pitch'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
-import { TruncatedText } from '@/components/TruncatedText'
+import { TruncatedText } from '@thewrong/ui'
 import { Timeline, TimelinePlaceholder, type EmptyTimeline } from '@/features/editor/Timeline'
 import { IconAction } from '@/features/songs/IconAction'
 
@@ -406,7 +406,7 @@ describe('타임라인 포인터', () => {
     blocks = [{ ...row, chars: [{ text: '가', start: 1.5, end: 1.51 }, { text: '나', start: 1.51, end: 1.52 }] }]; harness!.rerender(); await harness!.flush()
     expect(even.props.disabled).toBe(false)
     ;(element(harness!.tree, (entry) => entry.type === IconAction && String(entry.props.label).startsWith('균등 분배')).props.onClick as () => void)(); await harness!.flush()
-    expect(findElement(harness!.tree, (entry) => entry.type === TruncatedText && entry.props.role === 'status' && entry.props.text === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeDefined()
+    expect(findElement(harness!.tree, (entry) => entry.type === TruncatedText && entry.props.role === 'status' && entry.props.children === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeDefined()
     expect(below()).toBe(before)
   })
   it('균등 분배를 못 쓰면 기능 설명과 이유를 함께 알린다', async () => {
@@ -422,7 +422,7 @@ describe('타임라인 포인터', () => {
     ;(element(harness!.tree, (entry) => entry.type === IconAction && entry.props.label === '균등 분배').props.onClick as () => void)()
     await harness!.flush()
     expect(onChange).not.toHaveBeenCalled()
-    expect(findElement(harness!.tree, (entry) => entry.type === TruncatedText && entry.props.role === 'status' && entry.props.text === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeDefined()
+    expect(findElement(harness!.tree, (entry) => entry.type === TruncatedText && entry.props.role === 'status' && entry.props.children === '음절마다 20ms보다 짧아져 균등 분배할 수 없습니다.')).toBeDefined()
   })
   it('Shift+클릭으로 블록을 묶어 함께 옮긴다', async () => {
     const second: TimingBlock = { ...row, index: 1, key: 'b', text: '둘째 줄', show: 4, hide: 7, chars: [{ text: '다', start: 5, end: 6 }] }
