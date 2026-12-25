@@ -372,6 +372,12 @@ QR 주소는 토큰이 든 경로 하나만 열고, 5분이 지나면 닫는다.
 화면 코드는 `app/src/renderer/src/phone`, 안드로이드 코드는 `app/android`에 있다. 연습 엔진·자막·
 비주얼라이저·연습 파일 읽기는 PC 앱과 같은 코드를 쓴다.
 
+### PR 검사
+
+PR을 열거나 고칠 때와 main에 합칠 때 GitHub Actions(`.github/workflows/check.yml`)가 Python
+(ruff·mypy·pytest), 앱(typecheck·lint·test), 안드로이드 단위 테스트를 돌린다. 러너에는 모델을 받지
+않으므로 실제 모델이 필요한 테스트는 건너뛴다.
+
 ### 릴리스
 
 `v*.*.*` 태그를 push하면 GitHub Actions(`.github/workflows/release.yml`)가 macOS arm64 DMG와

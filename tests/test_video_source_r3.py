@@ -48,6 +48,7 @@ def test_original_damage_blocks_recovery(ffmpeg: Path, tmp_path: Path) -> None:
     folder = lib.folder(song.id)
     extracted = folder / "source-audio.wav"
     extracted.unlink()
+    assert song.source is not None
     original = folder / song.source.filename
     stat = original.stat()
     with original.open("r+b") as stream:

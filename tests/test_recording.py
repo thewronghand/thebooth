@@ -17,7 +17,7 @@ from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, client_for, wait_for
 from tests.test_song_library import make_library, make_song
-from thebooth import echo, library, recording
+from thebooth import echo, library, playback, recording
 from thebooth.pitch import F0Track
 from thebooth.progress import JobCancelled, NullProgress
 from thebooth.recording import RATE, Segment, Take
@@ -42,7 +42,7 @@ def room(sound: np.ndarray, delay: float = 0.08) -> np.ndarray:
 
 
 def power(sound: np.ndarray) -> float:
-    return 20 * np.log10(float(np.sqrt(np.mean(sound.astype(np.float64) ** 2))) + 1e-12)
+    return float(20 * np.log10(float(np.sqrt(np.mean(sound.astype(np.float64) ** 2))) + 1e-12))
 
 
 def test_the_played_sound_is_removed_and_the_voice_stays() -> None:
@@ -168,13 +168,13 @@ def test_the_export_follows_the_key_of_each_moment(
 ) -> None:
     lib, song = made(tmp_path)
     asked: list[tuple[str, int]] = []
-    track = recording.playback.track
+    track = playback.track
 
     def spy(lib: Any, song: Any, kind: Any, method: Any, semitones: int = 0) -> Any:
         asked.append((kind, semitones))
         return track(lib, song, kind, method, semitones)
 
-    monkeypatch.setattr(recording.playback, "track", spy)
+    monkeypatch.setattr(playback, "track", spy)
     target = stored(lib.cache_root, quiet(1.0))
     takes = [Take(0, RATE // 2, 0.0, 0), Take(RATE // 2, RATE // 2, 0.5, 2)]
     recording.analyze(

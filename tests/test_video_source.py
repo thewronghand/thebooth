@@ -160,12 +160,14 @@ def test_audio_only_mp4_and_existing_mp4_are_not_reclassified(
     run(ffmpeg, "-f", "lavfi", "-i", "sine=duration=0.5", "-c:a", "aac", str(audio_only))
     lib = make_library(tmp_path)
     song = lib.create(audio_only)
+    assert song.source is not None
     assert not song.source.video and not (lib.folder(song.id) / "source-audio.wav").exists()
     source = movie(ffmpeg, tmp_path / "video.mp4")
     monkeypatch.setenv("THEBOOTH_FFMPEG", str(tmp_path / "missing"))
     old = lib.create(source)
     monkeypatch.setenv("THEBOOTH_FFMPEG", str(ffmpeg))
-    assert not lib.read(old.id).source.video
+    old_source = lib.read(old.id).source
+    assert old_source is not None and not old_source.video
 
 
 def test_extract_delayed_audio(ffmpeg: Path, tmp_path: Path) -> None:
@@ -301,6 +303,7 @@ def test_library_server_cache_defaults_and_damage(
     lib = make_library(tmp_path)
     song = lib.create(source)
     folder = lib.folder(song.id)
+    assert song.source is not None
     assert song.source.video and (folder / "source-audio.wav").is_file()
     assert song.source.sha256 == cache.file_sha256(source)
     assert pipeline._cache_key("htdemucs", video_source=True) != pipeline._cache_key("htdemucs")
@@ -350,6 +353,7 @@ def test_library_server_cache_defaults_and_damage(
             assert client.get("/songs", headers=HEADERS).status_code == 200
             assert client.get(f"/songs/{song.id}", headers=HEADERS).status_code == 200
             assert client.get(f"/songs/{song.id}/audio", headers=HEADERS).status_code == 200
+            assert song.source is not None
             assert extracted not in hashed and folder / song.source.filename not in hashed
 
         os.utime(extracted, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
@@ -359,7 +363,9 @@ def test_library_server_cache_defaults_and_damage(
         assert response.status_code == 202
         wait_for(client, response.json()["job_id"], "done")
         assert extracted.read_bytes() == original
-        assert lib.read(song.id).source.audio_mtime_ns == extracted.stat().st_mtime_ns
+        current = lib.read(song.id).source
+        assert current is not None
+        assert current.audio_mtime_ns == extracted.stat().st_mtime_ns
 
         extracted.write_bytes(original + b"x")
         detail = client.get(f"/songs/{song.id}", headers=HEADERS).json()
@@ -406,7 +412,8 @@ def test_legacy_metadata_and_cli_validation(
     for field in ("video", "audio_size", "audio_sha256"):
         raw["source"].pop(field)
     metadata.write_text(json.dumps(raw), encoding="utf-8")
-    assert lib.read(song.id).source.video is False
+    legacy = lib.read(song.id).source
+    assert legacy is not None and legacy.video is False
     source = movie(ffmpeg, tmp_path / "input.mp4")
     monkeypatch.setattr(paths, "models_dir", lambda: tmp_path / "models")
     lyric = lyric_file(tmp_path)

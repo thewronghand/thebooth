@@ -27,6 +27,7 @@ def video_song(tmp_path: Path, song_id: str) -> None:
     _, alignment = lib._timing_alignment(song)
     folder = lib.folder(song_id)
     sound = folder / "source-audio.wav"
+    assert song.source is not None
     shutil.copyfile(folder / song.source.filename, sound)
     stat = sound.stat()
     song.source.video = True

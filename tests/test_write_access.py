@@ -4,6 +4,7 @@ import errno
 import os
 import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, NoReturn
@@ -25,7 +26,7 @@ from tests.test_song_library import (
     renderer,
     song_client,
 )
-from thebooth import library, paths, project, recent, server, write_access
+from thebooth import audio, library, paths, pipeline, project, recent, server, write_access
 from thebooth.progress import JobCancelled, NullProgress
 
 TMP_NAME = "tmpq1w2e3r4.tmp"
@@ -104,7 +105,7 @@ def test_probe_api_success_missing_and_blocked(
         assert missing.status_code == 400 and "code" not in missing.json()
 
         _on(monkeypatch, "win32")
-        monkeypatch.setattr(write_access.tempfile, "mkstemp", _not_found)
+        monkeypatch.setattr(tempfile, "mkstemp", _not_found)
         blocked = client.post("/fs/probe", headers=HEADERS, json={"directory": str(folder)})
     body = blocked.json()
     assert blocked.status_code == 400
@@ -168,7 +169,7 @@ def test_migrate_write_blocked_keeps_legacy(
     out.mkdir()
     with song_client(tmp_path) as client:
         _on(monkeypatch, "win32")
-        monkeypatch.setattr(project.tempfile, "mkstemp", _not_found)
+        monkeypatch.setattr(tempfile, "mkstemp", _not_found)
         response = _migrate(client, song_id, out)
         assert response.status_code == 400
         assert response.json()["code"] == write_access.CODE
@@ -292,7 +293,7 @@ def test_migrate_copy_blocked_on_windows(tmp_path: Path, monkeypatch: pytest.Mon
         out.mkdir()
         with song_client(root) as client:
             _on(monkeypatch, "win32")
-            module = project.shutil if target == "copyfileobj" else project.os
+            module = shutil if target == "copyfileobj" else os
             monkeypatch.setattr(module, target, _not_found)
             response = _migrate(client, song_id, out)
             monkeypatch.undo()
@@ -358,8 +359,8 @@ def test_export_tools_write_only_in_app_cache(
     out.mkdir()
     tool_outputs: list[Path] = []
     published: list[Path] = []
-    original_mp3 = library.audio.write_mp3
-    original_subtitles = library.pipeline.write_subtitles
+    original_mp3 = audio.write_mp3
+    original_subtitles = pipeline.write_subtitles
     original_publish = library._publish
 
     def write_mp3(path: Path, *args: Any, **kwargs: Any) -> None:
@@ -378,8 +379,8 @@ def test_export_tools_write_only_in_app_cache(
         published.append(destination)
         original_publish(source, destination, reporter)
 
-    monkeypatch.setattr(library.audio, "write_mp3", write_mp3)
-    monkeypatch.setattr(library.pipeline, "write_subtitles", write_subtitles)
+    monkeypatch.setattr(audio, "write_mp3", write_mp3)
+    monkeypatch.setattr(pipeline, "write_subtitles", write_subtitles)
     monkeypatch.setattr(library, "_publish", publish)
     settings = options(
         out, formats=["mp3", "mp4"], save_vocals=True, variants=[{"key": 0}, {"key": 1}]
@@ -477,7 +478,7 @@ def test_export_read_failure_is_not_logged(tmp_path: Path, monkeypatch: pytest.M
         def broken(*_args: Any, **_kwargs: Any) -> NoReturn:
             raise OSError(5, "Input/output error")
 
-        monkeypatch.setattr(library.audio, "write_mp3", broken)
+        monkeypatch.setattr(audio, "write_mp3", broken)
         before = _log()
         options = {"formats": ["mp3"], "variants": [{"key": 0}], "output_dir": str(out)}
         job = client.post(f"/songs/{song_id}/export", headers=HEADERS, json=options).json()
@@ -604,7 +605,7 @@ def test_export_work_folder_failure_hides_cache_path(
         def broken(*_args: Any, **_kwargs: Any) -> NoReturn:
             raise OSError(error, os.strerror(error), str(cache_file))
 
-        monkeypatch.setattr(library.audio, "write_mp3", broken)
+        monkeypatch.setattr(audio, "write_mp3", broken)
         before = _log()
         options_ = {"formats": ["mp3"], "variants": [{"key": 0}], "output_dir": str(out)}
         job = client.post(f"/songs/{song_id}/export", headers=HEADERS, json=options_).json()
@@ -667,9 +668,9 @@ def test_probe_cleanup_failure_passes_and_is_logged(
     monkeypatch.setattr(write_access, "PROBE_CLEANUP_DELAY", 0)
     with song_client(tmp_path) as client:
         _on(monkeypatch, "win32")
-        monkeypatch.setattr(write_access.os, "unlink", stuck)
+        monkeypatch.setattr(os, "unlink", stuck)
         response = client.post("/fs/probe", headers=HEADERS, json={"directory": str(folder)})
-        monkeypatch.setattr(write_access.os, "unlink", os.remove)
+        monkeypatch.setattr(os, "unlink", os.remove)
     assert response.status_code == 200 and response.json()["ok"] is True
     assert len(calls) == write_access.PROBE_CLEANUP_ATTEMPTS == 3
     assert f"probe {folder}" in _log() and "PermissionError" in _log()

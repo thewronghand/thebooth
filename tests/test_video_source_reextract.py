@@ -44,6 +44,7 @@ def test_different_reextraction_stales_results_and_blocks_export(
     lib, song = ready_video(ffmpeg, tmp_path)
     folder = lib.folder(song.id)
     assert lib.status(lib.read(song.id))["separation"] == "ready"
+    assert song.source is not None
     old_sha = song.source.audio_sha256
     (folder / "source-audio.wav").unlink()
 
@@ -60,6 +61,7 @@ def test_different_reextraction_stales_results_and_blocks_export(
     with pytest.raises(ValueError, match="이전과 달라졌습니다"):
         lib.export(song.id, settings, prepared, video_renderer=_renderer)
     current = lib.read(song.id)
+    assert current.source is not None
     assert current.source.audio_sha256 != old_sha
     state = lib.status(current)
     assert state["separation"] == "stale"
@@ -79,6 +81,7 @@ def test_identical_reextraction_keeps_results(ffmpeg: Path, tmp_path: Path) -> N
     prepared = lib.prepare_export(song.id, settings, video_renderer=_renderer)
     lib.export(song.id, settings, prepared, video_renderer=_renderer)
     current = lib.read(song.id)
+    assert current.source is not None and song.source is not None
     assert current.source.audio_sha256 == song.source.audio_sha256
     assert lib.status(current)["separation"] == "ready"
 

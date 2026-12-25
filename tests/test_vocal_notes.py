@@ -10,13 +10,14 @@ import pytest
 
 from tests.test_guide_pipeline import FakePitch
 from tests.test_pipeline import FakeSeparator, _song
-from tests.test_practice_file import fake_encoder, made, opened, options, out, save  # noqa: F401
+from tests.test_practice_file import fake_encoder, made, opened, out, save  # noqa: F401
 from tests.test_server import HEADERS, wait_for
-from tests.test_song_library import make_library, make_song, song_client
+from tests.test_song_library import make_library, make_song, options, song_client
 from tests.test_timing_editor import prepared
 from thebooth import audio, cache, library, melody, pipeline, playback, project
 from thebooth.library import NOTE_EDITS, Library, Song
 from thebooth.note import Note
+from thebooth.visualizer import Scene
 
 
 def test_notes_api_returns_saved_notes(tmp_path: Path) -> None:
@@ -123,7 +124,7 @@ def test_export_draws_and_plays_edited_notes(
     edited = lib.save_notes(song.id, [Note(0.0, 0.5, 72)]).notes
     guides: list[list[Note]] = []
     scenes: list[list[Note]] = []
-    add_guide, scene = pipeline.add_guide, library.Scene
+    add_guide, scene = pipeline.add_guide, Scene
 
     def spy_guide(mix: Any, notes: list[Note], *rest: Any) -> Any:
         guides.append(notes)

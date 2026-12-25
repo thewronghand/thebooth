@@ -1,0 +1,109 @@
+name: 검사
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  python:
+    name: Python
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: 0.13.7
+          enable-cache: true
+
+      - run: uv sync --frozen --compile-bytecode
+
+      - run: uv run --frozen ruff check
+
+      - run: uv run --frozen ruff format --check
+
+      - run: uv run --frozen mypy
+
+      - name: ffmpeg 캐시
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Application Support/thebooth/models
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('src/thebooth/manifest.json') }}
+
+      - run: uv run --frozen thebooth models pull ffmpeg-macos-arm64
+
+      - run: uv run --frozen pytest
+
+  app:
+    name: 앱
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: 0.13.7
+          enable-cache: true
+
+      - run: uv sync --frozen --compile-bytecode
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: app
+
+      - run: pnpm typecheck
+        working-directory: app
+
+      - run: pnpm lint
+        working-directory: app
+
+      - run: pnpm test
+        working-directory: app
+
+  android:
+    name: 안드로이드
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm test:android

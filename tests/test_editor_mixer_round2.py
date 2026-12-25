@@ -217,6 +217,7 @@ def setup_video_song(
     lib = make_library(tmp_path)
     song = lib.read(song_id)
     folder = lib.folder(song_id)
+    assert song.source is not None
     original_source = folder / song.source.filename
     audio_bytes = original_source.read_bytes()
     video = folder / "source.mp4"
@@ -226,6 +227,7 @@ def setup_video_song(
     stat = extracted.stat()
     song.source.filename = video.name
     song.source.video = True
+    assert song.source is not None
     song.source.audio_sha256 = cache.file_sha256(extracted)
     song.source.audio_size = stat.st_size
     song.source.audio_mtime_ns = stat.st_mtime_ns

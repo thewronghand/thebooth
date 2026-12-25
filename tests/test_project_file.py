@@ -79,6 +79,7 @@ def test_save_marks_clean_and_edits_mark_dirty(tmp_path: Path) -> None:
     assert project.state(lib, song)["dirty"] is True
     target = tmp_path / "곡.booth"
     song = project.save(lib, song.id, target)
+    assert song.project is not None
     assert project.state(lib, song) == {"id": song.project.id, "path": str(target), "dirty": False}
     data = json.loads(target.read_text(encoding="utf-8"))
     assert data["format"] == "thebooth-project" and data["version"] == 1
@@ -210,7 +211,8 @@ def test_export_legacy_song(tmp_path: Path) -> None:
     path = project.export_legacy(lib, song.id, out)
     assert path == out / "옛 곡.booth"
     assert (out / "옛 곡 원곡.wav").read_bytes() == (folder / "source.wav").read_bytes()
-    assert project.read(path).source.path == str(out / "옛 곡 원곡.wav")
+    source = project.read(path).source
+    assert source is not None and source.path == str(out / "옛 곡 원곡.wav")
     assert project.state(lib, lib.read(song.id))["dirty"] is False
     # 이미 프로젝트 파일에 연결된 곡은 다시 꺼내지 않는다(새 링크로 기존 .booth와 갈라지지 않게).
     before = sorted(item.name for item in out.iterdir())
@@ -270,7 +272,7 @@ def test_migrate_copy_failure_keeps_legacy(tmp_path: Path, monkeypatch: pytest.M
         raise OSError("복사 실패")
 
     with song_client(tmp_path) as client:
-        monkeypatch.setattr(project.shutil, "copyfileobj", broken)
+        monkeypatch.setattr(shutil, "copyfileobj", broken)
         assert _migrate(client, song_id, out).status_code == 400
         _assert_still_legacy(client, tmp_path, song_id, out)
         monkeypatch.undo()
@@ -360,7 +362,7 @@ def test_migrate_rejects_linked_song(tmp_path: Path, monkeypatch: pytest.MonkeyP
     original = shutil.copyfileobj
     with song_client(tmp_path) as client:
         # 처음 읽을 때 바로 거부해 원곡 복사도 하지 않는다.
-        monkeypatch.setattr(project.shutil, "copyfileobj", lambda *args: copies.append(args))
+        monkeypatch.setattr(shutil, "copyfileobj", lambda *args: copies.append(args))
         response = _migrate(client, linked.id, out)
         monkeypatch.undo()
         assert response.status_code == 400
@@ -377,7 +379,7 @@ def test_migrate_rejects_linked_song(tmp_path: Path, monkeypatch: pytest.MonkeyP
             project.save(make_library(tmp_path), song_id, tmp_path / "편집기 저장.booth")
             return result
 
-        monkeypatch.setattr(project.shutil, "copyfileobj", copy_then_link)
+        monkeypatch.setattr(shutil, "copyfileobj", copy_then_link)
         response = _migrate(client, song_id, out)
         monkeypatch.undo()
         assert response.status_code == 400
