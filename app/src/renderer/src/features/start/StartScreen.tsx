@@ -141,7 +141,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onSett
               <FileAudio size={16} aria-hidden="true" className="shrink-0 text-brand-600" />
               <span className="min-w-0 flex-[3] basis-0 truncate font-semibold">{item.title}{item.artist ? <span className="font-normal text-slate-500"> · {item.artist}</span> : null}</span>
               <span className="min-w-0 flex-[2] basis-0 truncate text-xs text-slate-500">{folderOf(item.path)}</span>
-              <span className="w-36 shrink-0 text-right text-xs whitespace-nowrap text-slate-500 tabular-nums">{item.exists ? openedAt(item.opened_at) : '파일을 찾을 수 없습니다'}</span>
+              <span className="w-36 rpg:w-48 shrink-0 text-right text-xs whitespace-nowrap text-slate-500 tabular-nums">{item.exists ? openedAt(item.opened_at) : '파일을 찾을 수 없습니다'}</span>
             </UnstyledButton></Tooltip>
             {!item.exists && <span className="absolute right-4"><IconAction label="목록에서 빼기" icon="close" compact disabled={removing !== null} onClick={() => void remove(item.path)} /></span>}
           </li>)}

@@ -6,6 +6,7 @@ import { noPitch } from './fixtures/pitch'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
+vi.mock('@/features/theme/theme', () => ({ currentLook: () => ({ theme: 'default', mode: 'light' }) }))
 import { PitchTools } from '@/features/editor/PitchTools'
 import { PitchTrack } from '@/features/editor/PitchTrack'
 import { playbackKey } from '@/features/editor/playbackKeys'

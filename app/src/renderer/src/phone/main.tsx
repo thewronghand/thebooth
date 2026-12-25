@@ -3,8 +3,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@thewrong/ui/styles.css'
 import '@/phone/phone.css'
-import '@/terminal.css'
-import { applyTheme, readTheme } from '@/features/theme/theme'
+import '@/themes.css'
+import { applyLook, readLook } from '@/features/theme/theme'
 import { captureErrors } from '@/lib/errorCapture'
 import { recordings } from '@/phone/native'
 import { PhoneApp } from '@/phone/PhoneApp'
@@ -15,7 +15,7 @@ import { reportFailure } from '@shared/reportFailure'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('화면을 표시할 수 없습니다.')
-applyTheme(readTheme())
+applyLook(readLook())
 listenBackButton()
 const reportCrash = captureErrors(window, 'phone', (report) => { phoneErrors.add(report) })
 recordings.clean().catch((reason: unknown) => reportFailure('[recording] 남은 녹음을 지우지 못했습니다.', reason))

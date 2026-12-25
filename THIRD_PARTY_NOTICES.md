@@ -17,6 +17,7 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 | uv (Astral Software Inc.) | MIT OR Apache-2.0 | `app/licenses/uv/` — 설치 파일의 `resources/licenses/uv/`에 들어간다 |
 | signalsmith-stretch 1.3.2 (Geraint Luff / Signalsmith Audio Ltd.) — 연습 모드 실시간 키 변경 | MIT | `app/licenses/signalsmith-stretch/LICENSE` — npm 배포본에 LICENSE 파일이 없어 원 저장소(Signalsmith-Audio/signalsmith-stretch)의 전문을 넣었다. 설치 파일의 `resources/licenses/signalsmith-stretch/`에 들어간다 |
 | D2Coding (© 2015 NAVER Corporation) — TUI 테마 글꼴. `@fontsource/d2coding` 5.2.1의 파일 | SIL Open Font License 1.1 | `app/licenses/d2coding/LICENSE` — 설치 파일의 `resources/licenses/d2coding/`에 들어간다 |
+| Neo둥근모 (© 2017-2021 Eunbin Jeong (Dalgona.)) — RPG 테마 글꼴. `@kfonts/neodgm` 0.5.0의 파일 | SIL Open Font License 1.1 | `app/licenses/neodgm/LICENSE` — 설치 파일의 `resources/licenses/neodgm/`에 들어간다 |
 | fflate 0.8.4 (Arjun Barrett) — 폰용 연습 파일 읽기. 폰 앱에만 들어간다 | MIT | npm 배포본의 LICENSE |
 | qr 0.7.2 (Paul Miller) — QR 그리기(PC)와 읽기(폰 앱) | MIT OR Apache-2.0 중 MIT를 고름 | npm 배포본의 LICENSE-MIT |
 | @sentry/core 11.28.0 (Functional Software, Inc.) — 동의한 오류 정보 보내기 | MIT | npm 배포본의 LICENSE |
@@ -24,7 +25,7 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 
 ## 폰 앱에 함께 넣는 것
 
-폰 앱(APK)에는 렌더러 번들과 같은 npm 패키지, signalsmith-stretch, fflate, qr, wasm-media-encoders, D2Coding, 아래 글꼴과 다음이 들어간다. 전문은 앱의 「오픈소스 라이선스」에서 볼 수 있다.
+폰 앱(APK)에는 렌더러 번들과 같은 npm 패키지, signalsmith-stretch, fflate, qr, wasm-media-encoders, D2Coding, Neo둥근모, 아래 글꼴과 다음이 들어간다. 전문은 앱의 「오픈소스 라이선스」에서 볼 수 있다.
 
 | 대상 | 라이선스 | 고지 |
 |---|---|---|

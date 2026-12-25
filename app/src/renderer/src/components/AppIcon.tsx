@@ -1,6 +1,5 @@
-import { DOT_ICON_CELLS, dotIconColor, type DotIconTheme } from '@shared/dotIcon'
+import { DOT_ICON_CELLS, DOT_ICON_THEMES, dotIconColor, type DotIconTheme } from '@shared/dotIcon'
 
-const DOT_THEMES: readonly DotIconTheme[] = ['terminal-light', 'terminal-dark']
 const LINES = Array.from({ length: DOT_ICON_CELLS }, (_, index) => index)
 
 function dotPaths(theme: DotIconTheme): [string, string][] {
@@ -12,7 +11,7 @@ function dotPaths(theme: DotIconTheme): [string, string][] {
   return [...paths]
 }
 
-const DOT_PATHS = DOT_THEMES.map((theme) => ({ theme, paths: dotPaths(theme) }))
+const DOT_PATHS = DOT_ICON_THEMES.map((theme) => ({ theme, paths: dotPaths(theme) }))
 
 export function AppIcon({ className = '' }: { className?: string }) {
   return <svg aria-hidden="true" viewBox="0 0 1024 1024" className={`stage ${className}`}>

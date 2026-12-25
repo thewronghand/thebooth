@@ -1,0 +1,125 @@
+:root.dark .mix-blend-multiply {
+  mix-blend-mode: screen;
+}
+
+:root.dark:not([data-theme]) {
+  color-scheme: dark;
+
+  --color-surface: #131c2e;
+  --color-waveform: #64799f;
+
+  --color-slate-50: #1a253b;
+  --color-slate-100: #212e48;
+  --color-slate-200: #34445f;
+  --color-slate-300: #4d607f;
+  --color-slate-400: #8596b3;
+  --color-slate-500: #99a8c2;
+  --color-slate-600: #afbcd2;
+  --color-slate-700: #c7d1e2;
+  --color-slate-800: #dde4f0;
+  --color-slate-900: #eef2f9;
+
+  --color-brand-50: #1a2a45;
+  --color-brand-100: #203556;
+  --color-brand-200: #2a4570;
+  --color-brand-300: #375b92;
+  --color-brand-400: #3f6db3;
+  --color-brand-500: #6794d2;
+  --color-brand-600: #8ab1e8;
+  --color-brand-700: #abc8f3;
+  --color-brand-800: #c5dbfa;
+  --color-brand-900: #e1ecfd;
+  --color-brand-950: #f2f7ff;
+
+  --color-rose-50: #3a1d29;
+  --color-rose-200: #6e3040;
+  --color-rose-300: #f5a3ae;
+  --color-rose-600: #ee7785;
+  --color-rose-700: #f5a3ae;
+  --color-rose-800: #f8bcc4;
+  --color-rose-900: #fbd3d8;
+
+  --color-amber-50: #33291a;
+  --color-amber-100: #4c3b1a;
+  --color-amber-200: #fbdc8c;
+  --color-amber-300: #5c4719;
+  --color-amber-400: #f4b740;
+  --color-amber-500: #f4b740;
+  --color-amber-600: #f4b740;
+  --color-amber-700: #f6c667;
+  --color-amber-900: #fbdc8c;
+
+  --color-emerald-600: #4fc48d;
+  --color-green-500: #4fc48d;
+
+  --color-primary: var(--color-brand-400);
+  --color-primary-hover: #37609e;
+  --color-primary-active: #2f5389;
+  --color-primary-subtle: var(--color-brand-100);
+  --color-primary-border: var(--color-brand-500);
+  --color-border-primary: var(--color-brand-500);
+  --color-button-secondary-hover: color-mix(in srgb, var(--color-brand-500) var(--p-alpha-20), transparent);
+  --color-button-secondary-active: color-mix(in srgb, var(--color-brand-500) var(--p-alpha-30), transparent);
+  --color-input-clear-ring: color-mix(in srgb, var(--color-brand-500) var(--p-alpha-40), transparent);
+  --color-info-subtle: var(--color-brand-100);
+  --color-info-border: var(--color-brand-500);
+  --color-fg-on-info: var(--color-surface);
+  --color-toast-tone-info: var(--color-brand-600);
+
+  --color-bg-page: var(--color-surface);
+  --color-bg-surface: var(--color-surface);
+  --color-bg-subtle: var(--color-slate-100);
+  --color-bg-faint: var(--color-slate-50);
+  --color-bg-muted: var(--color-slate-200);
+  --color-bg-disabled: var(--color-slate-100);
+  --color-bg-radio-disabled-indicator: var(--color-slate-300);
+  --color-bg-handle: var(--color-slate-300);
+  --color-bg-tooltip: var(--color-slate-200);
+  --color-bg-table-header: var(--color-slate-50);
+  --color-bg-table-row-plain: var(--color-surface);
+  --color-bg-table-row-even: var(--color-surface);
+  --color-bg-table-row-odd: var(--color-slate-50);
+  --color-bg-table-row-hover: var(--color-slate-100);
+
+  --color-border-default: var(--color-slate-300);
+  --color-border-subtle: var(--color-slate-200);
+  --color-border-faint: var(--color-slate-100);
+  --color-border-table-cell: var(--color-slate-200);
+  --color-border-table-header: var(--color-slate-200);
+  --color-border-table-row-dashed: var(--color-slate-200);
+
+  --color-fg-default: var(--color-slate-800);
+  --color-fg-muted: var(--color-slate-600);
+  --color-fg-subtle: var(--color-slate-500);
+  --color-fg-disabled: var(--color-slate-400);
+
+  --color-icon-primary: var(--color-slate-700);
+  --color-icon-secondary: var(--color-slate-500);
+  --color-icon-tertiary: var(--color-slate-600);
+  --color-icon-disabled: var(--color-slate-300);
+
+  --color-neutral-fill: var(--color-slate-300);
+  --color-neutral-subtle: var(--color-slate-100);
+  --color-neutral-fg: var(--color-slate-600);
+  --color-neutral-border: var(--color-slate-300);
+
+  --color-error-subtle: var(--color-rose-50);
+  --color-error-surface: var(--color-rose-50);
+  --color-error-muted: var(--color-rose-200);
+  --color-success-subtle: var(--color-slate-100);
+  --color-warning-subtle: var(--color-amber-50);
+}
+
+:root.dark:not([data-theme]) .stage {
+  --color-brand-50: #f2f7ff;
+  --color-brand-100: #e1ecfd;
+  --color-brand-200: #c5dbfa;
+  --color-brand-300: #99bbeb;
+  --color-brand-400: #6794d2;
+  --color-brand-500: #4574b5;
+  --color-brand-600: #285695;
+  --color-brand-700: #1c467e;
+  --color-brand-800: #143766;
+  --color-brand-900: #112c52;
+  --color-brand-950: #061933;
+}

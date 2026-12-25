@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@thewrong/ui/styles.css'
 import '@/styles.css'
-import '@/terminal.css'
+import '@/themes.css'
 import { ToastProvider } from '@thewrong/ui'
 import App from '@/App'
 import { CrashBoundary } from '@/features/errors/CrashScreen'
@@ -14,14 +14,14 @@ import { SidecarProvider } from '@/lib/sidecarContext'
 import { RuntimeProvider } from '@/lib/runtimeContext'
 import { ModelsProvider } from '@/lib/modelsContext'
 import { syncAppIcon } from '@/features/theme/appIcon'
-import { applyTheme, readTheme } from '@/features/theme/theme'
+import { applyLook, readLook } from '@/features/theme/theme'
 import { UpdateBoundary, UpdateDialog } from '@/features/update/UpdateDialog'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('화면을 표시할 수 없습니다.')
-const theme = readTheme()
-applyTheme(theme)
-syncAppIcon(theme)
+const look = readLook()
+applyLook(look)
+syncAppIcon(look)
 const reportCrash = captureErrors(window, 'renderer', (report) => {
   void bridge().reportError(report).catch((reason: unknown) => console.error('[errors] 오류를 기록하지 못했습니다.', reason))
 })

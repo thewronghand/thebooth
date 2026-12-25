@@ -13,7 +13,6 @@ const MIDDLE_C = 60
 const LOWEST = 1
 const HIGHEST = 127
 const EPSILON = 1e-6
-const LABEL_EM = 11
 const LABEL_GAP = 2
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value))
@@ -157,7 +156,7 @@ export function notesInside(notes: VocalNote[], { times, rows }: NoteArea, [low,
 
 export interface SyllableLabel { text: string; start: number }
 
-export function syllableLabels(blocks: TimingBlock[], view: [number, number], width: number): SyllableLabel[] {
+export function syllableLabels(blocks: TimingBlock[], view: [number, number], width: number, labelWidth: number): SyllableLabel[] {
   const perSecond = width / (view[1] - view[0])
   let taken = -Infinity
   return blocks.flatMap((block) => block.chars).filter(({ text, start, end }) => text.trim() && end > view[0] && start < view[1])
@@ -165,7 +164,7 @@ export function syllableLabels(blocks: TimingBlock[], view: [number, number], wi
     .flatMap(({ text, start }) => {
       const left = (start - view[0]) * perSecond
       if (left < taken) return []
-      taken = left + text.length * LABEL_EM + LABEL_GAP
+      taken = left + text.length * labelWidth + LABEL_GAP
       return [{ text, start }]
     })
 }

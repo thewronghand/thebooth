@@ -430,20 +430,31 @@ describe('모델 목록과 환경 설정 모달', () => {
     expect(waiting.map(({ content }) => text(content))).toEqual([expect.stringContaining('폴더를 확인할'), expect.stringContaining('모델을 확인할')])
   })
 
-  it('테마에서 TUI를 고르면 화면에 바로 적용하고 저장한다', async () => {
+  it('테마와 밝기는 따로 고르고, 한쪽을 바꿔도 다른 쪽이 남은 채 바로 적용하고 저장한다', async () => {
     const dataset: Record<string, string> = {}
+    const classes = new Set<string>()
     const setItem = vi.fn()
     const setAppIcon = vi.fn(async () => {})
-    vi.stubGlobal('document', { documentElement: { dataset, classList: { toggle: vi.fn() } } })
+    vi.stubGlobal('document', { documentElement: { dataset, classList: { toggle: (name: string, on: boolean) => { if (on) classes.add(name); else classes.delete(name) }, contains: (name: string) => classes.has(name) } } })
     vi.stubGlobal('window', { thebooth: { ...bridge, setAppIcon }, localStorage: { setItem } })
     harness = new HookHarness(() => ThemeSetting()); await settle()
-    const choice = () => findElement(harness!.tree, (item) => item.type === SegmentedControl)!
-    expect(choice().props.value).toBe('default')
-    ;(choice().props.onValueChange as (value: string) => void)('terminal-light'); await settle()
-    expect(choice().props.value).toBe('terminal-light')
-    expect(dataset.theme).toBe('terminal')
-    expect(setItem).toHaveBeenCalledWith(THEME_KEY, 'terminal-light')
-    expect(setAppIcon).toHaveBeenCalledExactlyOnceWith('terminal-light')
+    const control = (label: string) => findElement(harness!.tree, (item) => item.type === SegmentedControl && item.props['aria-label'] === label)!
+    const shown = () => [control('테마 선택').props.value, control('밝기 선택').props.value]
+    const pick = async (label: string, value: string) => { (control(label).props.onValueChange as (value: string) => void)(value); await settle() }
+    expect(shown()).toEqual(['default', 'light'])
+    await pick('밝기 선택', 'dark')
+    expect(shown()).toEqual(['default', 'dark'])
+    expect([dataset.theme, classes.has('dark')]).toEqual([undefined, true])
+    await pick('테마 선택', 'rpg')
+    expect(shown()).toEqual(['rpg', 'dark'])
+    expect([dataset.theme, classes.has('dark')]).toEqual(['rpg', true])
+    await pick('밝기 선택', 'light')
+    expect(shown()).toEqual(['rpg', 'light'])
+    await pick('테마 선택', 'terminal')
+    expect(shown()).toEqual(['terminal', 'light'])
+    expect([dataset.theme, classes.has('dark')]).toEqual(['terminal', false])
+    expect(setItem.mock.calls).toEqual(['default-dark', 'rpg-dark', 'rpg-light', 'terminal-light'].map((name) => [THEME_KEY, name]))
+    expect(setAppIcon.mock.calls).toEqual([['default'], ['rpg-dark'], ['rpg-light'], ['terminal-light']])
   })
 
   it('모델 받기 작업 id는 모델 목록 컨텍스트의 표를 쓴다(모달을 닫아도·만들기 창에서 시작해도 이어 보인다)', async () => {
