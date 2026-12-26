@@ -295,7 +295,7 @@ describe('도구와 전환', () => {
     const changed = vi.fn()
     harness = new HookHarness(() => TrackSwitch({ mode: 'lyrics', lock: null, onChange: changed })); await harness.flush()
     const wrapper = () => find((item) => 'onPointerDownCapture' in item.props)
-    const choose = () => (find((item) => item.type === SegmentedControl).props.onChange as (mode: string) => void)('pitch')
+    const choose = () => (find((item) => item.type === SegmentedControl).props.onValueChange as (mode: string) => void)('pitch')
     await fire(wrapper(), 'onPointerDownCapture', {}); choose()
     await fire(wrapper(), 'onKeyDownCapture', {}); choose()
     expect(changed.mock.calls).toEqual([['pitch', true], ['pitch', false]])

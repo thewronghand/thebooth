@@ -35,10 +35,10 @@ it('실패도 기록도 없으면 상태 글만 남는다', async () => {
 it('도움말 모달은 어긋난 줄을 보이고 닫을 수 있다', () => {
   const onClose = vi.fn()
   const modal = AlignmentHelpModal({ failure, visible: true, onClose })
-  expect(modal.props.isOpen).toBe(true)
+  expect(modal.props.open).toBe(true)
   expect(findElement(modal.props.children as ReactNode, (item) => item.type === 'p')?.props.children).toEqual(['어긋난 줄: ', '11~15, 17, 20'])
   ;(modal.props.onClose as () => void)(); expect(onClose).toHaveBeenCalledOnce()
-  expect(AlignmentHelpModal({ failure: null, visible: true, onClose }).props.isOpen).toBe(false)
+  expect(AlignmentHelpModal({ failure: null, visible: true, onClose }).props.open).toBe(false)
 })
 
 it('기록을 열지 못하면 알리고, 다시 열리면 알림을 지운다', async () => {

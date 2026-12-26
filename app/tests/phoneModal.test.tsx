@@ -22,7 +22,7 @@ beforeEach(async () => { vi.clearAllMocks(); list = new HookHarness(() => SongLi
 afterEach(() => list.unmount())
 
 it('아래에 붙는 시트는 시스템 내비게이션 높이만큼 어두운 띠를 두고, 가운데 창에는 두지 않는다', () => {
-  const sheet = PhoneModal({ isOpen: true, onClose: () => {}, children: null }) as Element
+  const sheet = PhoneModal({ open: true, onClose: () => {}, children: null }) as Element
   expect(sheet.type).toBe(ResponsiveOverlay); expect(sheet.props.open).toBe(true); expect(sheet.props.className).toBe('phone-sheet border-b-[calc(2rem+env(safe-area-inset-bottom))] border-brand-950 pb-0 sm:border-b-0')
 })
 
@@ -36,9 +36,9 @@ it('폰 화면의 창은 모두 이 시트를 쓴다', () => {
 })
 
 it('곡은 확인한 뒤에만 지운다', async () => {
-  expect(modal().props.isOpen).toBe(false)
-  await askRemove(); expect(modal().props.isOpen).toBe(true)
-  await press('취소'); expect(modal().props.isOpen).toBe(false); expect(library.remove).not.toHaveBeenCalled()
+  expect(modal().props.open).toBe(false)
+  await askRemove(); expect(modal().props.open).toBe(true)
+  await press('취소'); expect(modal().props.open).toBe(false); expect(library.remove).not.toHaveBeenCalled()
   await askRemove(); await press('삭제')
-  expect(library.remove).toHaveBeenCalledExactlyOnceWith('a'); expect(modal().props.isOpen).toBe(false)
+  expect(library.remove).toHaveBeenCalledExactlyOnceWith('a'); expect(modal().props.open).toBe(false)
 })

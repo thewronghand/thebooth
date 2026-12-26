@@ -37,7 +37,7 @@ export function useChoice<T extends string>() {
   }, [])
 
   const dialog = <div className="contents" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { event.preventDefault(); event.stopPropagation() }}>
-    <Modal isOpen={content !== null} onClose={() => settle(null)} title={content?.title} widthPx={480} initialFocus={cancelButton} describedBy={messageId}
+    <Modal open={content !== null} onClose={() => settle(null)} title={content?.title} widthPx={480} initialFocus={cancelButton} describedBy={messageId}
       footer={<div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-4">
         <Button ref={cancelButton} type="button" variant="secondary" appearance="outlined" onClick={() => settle(null)}>{content?.cancelLabel ?? '취소'}</Button>
         {content?.options.map((option) => option.primary

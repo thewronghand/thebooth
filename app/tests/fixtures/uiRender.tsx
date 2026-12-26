@@ -143,7 +143,7 @@ async function run() {
   let escaped = false; const seenKeys: string[] = []
   const observeKey = (event: KeyboardEvent) => seenKeys.push(event.key)
   window.addEventListener('keydown', observeKey)
-  keyRoot.render(<Modal isOpen onClose={() => { escaped = true }} title="키 전파"><IconAction label="아이콘" icon="close" onClick={() => {}} /></Modal>)
+  keyRoot.render(<Modal open onClose={() => { escaped = true }} title="키 전파"><IconAction label="아이콘" icon="close" onClick={() => {}} /></Modal>)
   await waitFor(() => Boolean(document.querySelector('button[aria-label="아이콘"]')))
   const icon = document.querySelector<HTMLButtonElement>('button[aria-label="아이콘"]')!
   icon.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))

@@ -58,7 +58,7 @@ export function SourceEmpty({ api, song, visible, project, onBack, onSaveProject
   }
   return <div className="contents" onDragOver={allowDrop} onDrop={drop}>
     <EditorScreen api={api} song={song} visible={visible} busy={pending} initialIndex={null} reloadKey={null} jobProgress={null} onBack={onBack} onSaved={onSaved} onChanged={() => {}} onMake={async () => false} registerLeaveGuard={registerLeaveGuard} project={project} onSaveProject={onSaveProject} sourceEntry={{ pending, onOpen: reopen }} />
-    <Modal isOpen={visible && open} onClose={() => { if (!busy.current) setOpen(false) }} dismissible={!pending} title="음원 넣기" widthPx={460}>
+    <Modal open={visible && open} onClose={() => { if (!busy.current) setOpen(false) }} dismissible={!pending} title="음원 넣기" widthPx={460}>
       <PanelBoundary message="이 창의 내용을 표시하지 못했습니다.">{() => <div className="space-y-4 px-5 pb-5">
         <div className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center" onDragOver={allowDrop} onDrop={drop}>
           <FileMusic size={28} aria-hidden="true" className="text-slate-400" />

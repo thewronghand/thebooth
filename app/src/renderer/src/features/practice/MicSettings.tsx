@@ -104,14 +104,14 @@ export function MicSettings({ open, scoring, phone = false, output, frame: Frame
   const options = [...devices.map(({ id, label, description }) => ({ value: id, label, description })), ...(missing ? [{ value: scoring.device, label: '연결되지 않은 마이크' }] : [])]
   const words = calibrationWords(step, phone)
   const cancelAction = <Button type="button" variant="secondary" appearance="outlined" ref={cancelButton} onClick={() => { cancel(); go({ name: 'choose' }) }}>취소</Button>
-  return <FrameModal isOpen={open} onClose={close} title={choosing ? '마이크 설정' : '시간차 맞추기'} widthPx={phone ? 560 : 400}
+  return <FrameModal open={open} onClose={close} title={choosing ? '마이크 설정' : '시간차 맞추기'} widthPx={phone ? 560 : 400}
     footer={choosing ? undefined : <div className="flex gap-2 px-5 pt-3 pb-5 *:flex-1">
       {step.name === 'done' ? <Button type="button" ref={doneButton} onClick={() => go({ name: 'choose' })}>확인</Button> : cancelAction}
       {step.name === 'guide' && <Button type="button" ref={startButton} onClick={() => void measure()}>시작</Button>}
     </div>}>
     <div className={`flex flex-col gap-5 px-5 pt-3 text-sm ${choosing ? 'pb-5' : 'pb-2'}`}>
       {choosing && <>
-        <Select id="practice-mic" variant="box" label="마이크" labelMode="floating" value={scoring.device} options={options} onChange={choose} />
+        <Select id="practice-mic" variant="box" label="마이크" labelMode="floating" value={scoring.device} options={options} onValueChange={choose} />
         <div className="flex items-center gap-3">
           <IconAction label={TRY_LABELS[step.name]} icon={TRY_ICONS[step.name]} large primary={trying} onClick={pressTry} />
           <LevelMeter aria-hidden value={level * 100} segments={32} className="h-6" />

@@ -85,7 +85,7 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
       {logs.length > 0 && <RuntimeLogs logs={logs} />}
       {canChoose && <div className="flex flex-wrap items-center gap-2 text-sm">
         <label htmlFor={retrySelectId}>다시 시도할 실행 환경</label>
-        <Select id={retrySelectId} variant="box" selectSize="small" containerProps={{ className: 'w-60' }} placeholder="지난 선택 그대로" value={shownChoice} options={retryChoices.map((value) => ({ value, label: variantName(value) }))} onChange={(value) => { const choice = retryChoices.find((item) => item === value); if (choice) setRetryChoice(choice) }} />
+        <Select id={retrySelectId} variant="box" size="small" containerProps={{ className: 'w-60' }} placeholder="지난 선택 그대로" value={shownChoice} options={retryChoices.map((value) => ({ value, label: variantName(value) }))} onValueChange={(value) => { const choice = retryChoices.find((item) => item === value); if (choice) setRetryChoice(choice) }} />
       </div>}
       {actionError && <p className="text-sm text-rose-700" role="alert">{actionError}</p>}
     </section>

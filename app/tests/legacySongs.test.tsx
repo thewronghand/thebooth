@@ -181,7 +181,7 @@ it('묶음의 삭제는 확인을 받고, 취소면 지우지 않고 승인하�
   props.deferred = true
   await mount()
   click('삭제', rows()[0]); await settle()
-  expect(deleteDialog().props.isOpen).toBe(true)
+  expect(deleteDialog().props.open).toBe(true)
   expect(text(deleteDialog().props.children as ReactNode)).toContain('되살리려면 휴지통에서 꺼내야 합니다')
   click('취소', deleteDialog().props.footer as ReactNode); await settle()
   expect(api.deleteSong).not.toHaveBeenCalled()

@@ -66,7 +66,7 @@ it('이미 만든 키는 불러오는 중, 새 키는 만드는 중으로 알린
 it('드롭다운에서 만든 키를 고르면 그 키로 바꾸고 키 생성하기를 고르면 모달을 연다', async () => {
   const mixer = mixerWith({ readyKeys: [0, 5] })
   const view = await switcher(mixer)
-  const choose = (value: string) => (view.select().props.onChange as (value: string) => void)(value)
+  const choose = (value: string) => (view.select().props.onValueChange as (value: string) => void)(value)
   choose('5'); await harness!.flush()
   expect(mixer.chooseReadyKey).toHaveBeenCalledWith(5)
   expect(view.modal().props.isOpen).toBe(false)
@@ -97,7 +97,7 @@ it('모달에서 키를 올리고 내려도 만들기 전에는 아무것도 바
   click(named(view.body(), '키 한 반음 높이기')!); await harness!.flush()
   click(named(view.body(), '키 한 반음 높이기')!); await harness!.flush()
   click(named(view.body(), '키 한 반음 낮추기')!); await harness!.flush()
-  ;(named(view.body(), '남녀 전환')!.props.onChange as (value: string) => void)('m2f'); await harness!.flush()
+  ;(named(view.body(), '남녀 전환')!.props.onValueChange as (value: string) => void)('m2f'); await harness!.flush()
   expect(mixer.makeKey).not.toHaveBeenCalled(); expect(mixer.chooseReadyKey).not.toHaveBeenCalled()
   click(named(view.footer(), '미리듣기')!)
   expect(mixer.hearKey).toHaveBeenCalledWith({ key: 1, gender: 'm2f' })
@@ -131,7 +131,7 @@ it('키는 −12~+12에서 멈추고, 재생 키와 반음 합이 같아도 남�
   const mixer = mixerWith({ key: 5, playKey: 5, readyKeys: [0, 5] })
   const same = await modal(mixer)
   for (let step = 0; step < 5; step += 1) { click(named(same.body(), '키 한 반음 낮추기')!); await harness!.flush() }
-  ;(named(same.body(), '남녀 전환')!.props.onChange as (value: string) => void)('m2f'); await harness!.flush()
+  ;(named(same.body(), '남녀 전환')!.props.onValueChange as (value: string) => void)('m2f'); await harness!.flush()
   expect(named(same.footer(), '미리듣기')!.props.disabled).toBe(true)
   click(named(same.footer(), '이 키로 전환')!)
   expect(named(same.footer(), '이 키로 전환')!.props.disabled).toBe(false)
@@ -140,7 +140,7 @@ it('키는 −12~+12에서 멈추고, 재생 키와 반음 합이 같아도 남�
 
 it('저장된 키가 남녀 전환만 다르고 재생 키와 어긋나 있으면 재생 키로 맞춰 저장할 수 있다', async () => {
   const view = await modal(mixerWith({ key: 0, gender: 'm2f', playKey: 0, readyKeys: [0] }))
-  ;(named(view.body(), '남녀 전환')!.props.onChange as (value: string) => void)('none'); await harness!.flush()
+  ;(named(view.body(), '남녀 전환')!.props.onValueChange as (value: string) => void)('none'); await harness!.flush()
   expect(named(view.footer(), '이 키로 전환')!.props.disabled).toBe(false)
 })
 

@@ -17,7 +17,7 @@ export function ErrorSharingQuestion() {
     setFailed(false)
     void bridge().setErrorSharing(on).catch(() => setFailed(true))
   }
-  return <Modal isOpen={asking && phase === 'open'} onClose={() => setPhase('later')} title="오류 정보를 보낼까요?" widthPx={480} describedBy={bodyId}
+  return <Modal open={asking && phase === 'open'} onClose={() => setPhase('later')} title="오류 정보를 보낼까요?" widthPx={480} describedBy={bodyId}
     footer={<div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
       <Button type="button" variant="secondary" appearance="outlined" onClick={() => answer(false)}>보내지 않기</Button>
       <Button type="button" onClick={() => answer(true)}>보내기</Button>

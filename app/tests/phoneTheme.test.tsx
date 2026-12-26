@@ -31,13 +31,13 @@ beforeEach(async () => {
 afterEach(() => { picker.unmount(); vi.unstubAllGlobals() })
 
 it('테마 버튼을 누르면 고르는 창이 열리고, 뒤로 가기로도 닫힌다', async () => {
-  expect(modal().props.isOpen).toBe(false)
+  expect(modal().props.open).toBe(false)
   ;(found((item) => item.props.label === '테마' && item.props.icon === 'theme').props.onClick as () => void)(); await picker.flush()
-  expect(modal().props.isOpen).toBe(true)
+  expect(modal().props.open).toBe(true)
   const [open, close] = back.use.mock.lastCall as [boolean, () => void]
   expect(open).toBe(true)
   close(); await picker.flush()
-  expect(modal().props.isOpen).toBe(false)
+  expect(modal().props.open).toBe(false)
 })
 
 it.each([

@@ -292,7 +292,7 @@ it('보관한 열기에서 저장 안 한 작업 충돌 확인을 취소하면 �
   await queueOpenWithSource()
   mocks.api.openProject.mockRejectedValueOnce(new ApiError(409, '저장하지 않은 변경', [], { error: '저장하지 않은 변경', code: 'workspace_dirty', song_id: 'old', other_source: false }))
   answerFolders(decided); await settle()
-  const dialog = findElement(app.tree, (item) => item.type === Modal && item.props.isOpen === true)
+  const dialog = findElement(app.tree, (item) => item.type === Modal && item.props.open === true)
   expect(dialog?.props.title).toBe('저장하지 않은 작업이 있어요')
   ;(dialog!.props.onClose as () => void)(); await settle(); await settle()
   expect(mocks.api.openProject).toHaveBeenCalledOnce()

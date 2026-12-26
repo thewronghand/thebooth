@@ -89,7 +89,7 @@ function setupWindow(): void {
 }
 
 async function mountModal(view: Element): Promise<void> {
-  expect(view.props.isOpen).toBe(true)
+  expect(view.props.open).toBe(true)
   renderedModal = new ModalHarness(() => {
     const surface = modal(view.props as unknown as ModalProps) as ReactElement<object, (props: object) => ReactNode>
     return surface.type(surface.props)
@@ -120,7 +120,7 @@ async function open(execute: () => void): Promise<void> {
 async function expectCancelled(execute: ReturnType<typeof vi.fn>): Promise<void> {
   await host!.flush()
   const view = findElement(host!.tree, (item) => item.type === Modal)!
-  expect(view.props.isOpen).toBe(false)
+  expect(view.props.open).toBe(false)
   expect(execute).not.toHaveBeenCalled()
 }
 
@@ -182,7 +182,7 @@ describe('화면에서 열린 확인 창의 ESC', () => {
     await mountModal(findElement(host.tree, (item) => item.type === Modal)!)
     pressEscape()
     await host.flush()
-    expect(findElement(host.tree, (item) => item.type === Modal)?.props.isOpen).toBe(false)
+    expect(findElement(host.tree, (item) => item.type === Modal)?.props.open).toBe(false)
     expect(saveLyricsEditor).not.toHaveBeenCalled()
   })
 })

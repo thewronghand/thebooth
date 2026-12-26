@@ -8,9 +8,9 @@ interface Props {
 }
 
 export function BoxOpacityInput({ value, disabled, onDraft, onCommit }: Props) {
-  return <DecimalInput variant="box" inputSize="small" containerProps={{ className: 'w-20' }}
+  return <DecimalInput variant="box" size="small" containerProps={{ className: 'w-20' }}
     aria-label="박스 불투명도 숫자" decimalPlaces={0} min={10} max={100} step={1} disabled={disabled}
-    value={value} onChange={onDraft}
+    value={value} onValueChange={onDraft}
     onBlur={(event) => onCommit(event.currentTarget.value)}
     onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
 }

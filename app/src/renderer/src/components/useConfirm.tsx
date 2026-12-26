@@ -36,7 +36,7 @@ export function useConfirm(FrameModal: ComponentType<ComponentProps<typeof Modal
   }, [])
 
   const dialog = <div className="contents" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { event.preventDefault(); event.stopPropagation() }}>
-    <FrameModal isOpen={isOpen} onClose={cancel} title={content?.title} widthPx={440} initialFocus={cancelButton} describedBy={messageId}
+    <FrameModal open={isOpen} onClose={cancel} title={content?.title} widthPx={440} initialFocus={cancelButton} describedBy={messageId}
       footer={<div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4"><Button ref={cancelButton} type="button" variant="secondary" appearance="outlined" onClick={cancel}>취소</Button><Button type="button" variant="danger" onClick={() => settle(true)}>{content?.action}</Button></div>}>
       <p id={messageId} className="px-5 pb-5 text-sm">{content?.message}</p>
     </FrameModal>
