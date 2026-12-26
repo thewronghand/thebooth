@@ -49,27 +49,27 @@ const ways: [string, () => Promise<void>][] = [['연습 파일 열기', openFile
 
 it.each(ways)('%s: 녹음이 없으면 묻지 않고 곡을 닫는다', async (_name, arrive) => {
   await arrive()
-  expect(asking().props.isOpen).toBe(false); expect(find(SingScreen)).toBeUndefined()
+  expect(asking().props.open).toBe(false); expect(find(SingScreen)).toBeUndefined()
 })
 it.each(ways)('%s: 녹음하는 중이면 묻고, 거절하면 화면과 녹음을 그대로 둔다', async (_name, arrive) => {
   record(); await arrive()
-  expect(asking().props).toMatchObject({ isOpen: true, title: '녹음 버리기' }); expect(find(SingScreen)).toBeDefined(); expect(find(QrScreen)).toBeUndefined()
+  expect(asking().props).toMatchObject({ open: true, title: '녹음 버리기' }); expect(find(SingScreen)).toBeDefined(); expect(find(QrScreen)).toBeUndefined()
   await answer('취소')
-  expect(asking().props.isOpen).toBe(false); expect(find(SingScreen)).toBeDefined(); expect(find(QrScreen)).toBeUndefined()
+  expect(asking().props.open).toBe(false); expect(find(SingScreen)).toBeDefined(); expect(find(QrScreen)).toBeUndefined()
   expect(phoneDesk.recorded(song.id)).toBe(true); expect(phone.discard).not.toHaveBeenCalled()
 })
 it.each(ways)('%s: 결과를 보는 중이어도 묻고, 버린다고 하면 지우고 닫는다', async (_name, arrive) => {
   record(); await phoneDesk.keep(song.id); await arrive()
-  expect(asking().props.isOpen).toBe(true); expect(find(SingScreen)).toBeDefined()
+  expect(asking().props.open).toBe(true); expect(find(SingScreen)).toBeDefined()
   await answer('버리고 나가기')
   expect(find(SingScreen)).toBeUndefined(); expect(phone.discard).toHaveBeenCalledWith('one'); expect(phoneDesk.keptFor(song.id)).toBeNull()
 })
 it('내보내는 중이면 묻고, 다 내보낸 녹음은 묻지 않고 지운다', async () => {
   record(); await phoneDesk.keep(song.id)
   phoneDesk.exportStarted('one'); await openFile()
-  expect(asking().props.isOpen).toBe(true); await answer('취소')
+  expect(asking().props.open).toBe(true); await answer('취소')
   phoneDesk.exportEnded('one', 'content://1'); await openFile()
-  expect(asking().props.isOpen).toBe(false); expect(find(SingScreen)).toBeUndefined(); expect(phone.discard).toHaveBeenCalledWith('one')
+  expect(asking().props.open).toBe(false); expect(find(SingScreen)).toBeUndefined(); expect(phone.discard).toHaveBeenCalledWith('one')
 })
 it('QR 링크를 받겠다고 하고 녹음도 버린다고 하면 받기 시작한다', async () => {
   record(); await acceptLink(); await answer('버리고 나가기')

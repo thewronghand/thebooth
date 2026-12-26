@@ -44,29 +44,29 @@ describe('동의 질문', () => {
 
   it.each([['보내기', true], ['보내지 않기', false]] as const)('오류가 난 뒤에만 묻고, %s를 고르면 저장하고 닫는다', async (label, on) => {
     await wait()
-    expect(modal().props.isOpen).toBe(false)
+    expect(modal().props.open).toBe(false)
     push(asking); await view.flush(); await wait()
-    expect(modal().props.isOpen).toBe(true)
+    expect(modal().props.open).toBe(true)
     await press(label)
     expect(bridge.setErrorSharing).toHaveBeenCalledExactlyOnceWith(on)
     push({ available: true, consent: on ? 'on' : 'off', asking: false }); await view.flush(); await wait()
-    expect(modal().props.isOpen).toBe(false)
+    expect(modal().props.open).toBe(false)
   })
 
   it('다른 창이나 연습 화면이 떠 있으면 닫힌 뒤에 묻는다', async () => {
     busy.mockReturnValue({})
     push(asking); await view.flush(); await wait()
-    expect(modal().props.isOpen).toBe(false)
+    expect(modal().props.open).toBe(false)
     expect(busy.mock.calls[0][0]).toContain('[data-no-interrupt]')
     busy.mockReturnValue(null); await wait()
-    expect(modal().props.isOpen).toBe(true)
+    expect(modal().props.open).toBe(true)
   })
 
   it('답하지 않고 닫으면 저장하지 않고 다시 묻지 않는다', async () => {
     push(asking); await view.flush(); await wait()
     ;(modal().props.onClose as () => void)(); await view.flush(); await wait()
     push({ ...asking }); await view.flush(); await wait()
-    expect(modal().props.isOpen).toBe(false)
+    expect(modal().props.open).toBe(false)
     expect(bridge.setErrorSharing).not.toHaveBeenCalled()
   })
 
@@ -74,7 +74,7 @@ describe('동의 질문', () => {
     push(asking); await view.flush(); await wait()
     bridge.setErrorSharing.mockRejectedValueOnce(new Error('저장 실패'))
     await press('보내기')
-    expect(modal().props.isOpen).toBe(true)
+    expect(modal().props.open).toBe(true)
     expect(findElement(modal().props.children as ReactNode, (item) => item.props.role === 'alert')).toBeDefined()
   })
 })
@@ -141,7 +141,7 @@ describe('일부만 깨졌을 때', () => {
     const failure = boundary.render() as ReactElement<Parameters<typeof ModalFailure>[0]>
     const view = new HookHarness(() => ModalFailure(failure.props)); await view.flush()
     const modal = findElement(view.tree, (item) => item.type === Modal)!
-    expect(modal.props.isOpen).toBe(true)
+    expect(modal.props.open).toBe(true)
     press(modal.props.footer as ReactNode, '닫기')
     expect(onClose).toHaveBeenCalledOnce()
     expect(shown(boundary.render())).toBe('정상')

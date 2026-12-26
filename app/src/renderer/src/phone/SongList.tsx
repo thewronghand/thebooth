@@ -56,11 +56,11 @@ export function SongList({ library, onOpen, onScan }: Props) {
         <IconAction label="삭제" ariaLabel={`${song.title} 삭제`} icon="trash" inverse touch onClick={() => setRemoving(song)} />
       </li>)}
     </ul>}
-    <PhoneModal isOpen={removing !== null} onClose={cancel} title="곡 삭제" initialFocus={keep} describedBy="remove-song"
+    <PhoneModal open={removing !== null} onClose={cancel} title="곡 삭제" initialFocus={keep} describedBy="remove-song"
       footer={<div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4"><Button ref={keep} type="button" variant="secondary" appearance="outlined" onClick={cancel}>취소</Button><Button type="button" variant="danger" onClick={remove}>삭제</Button></div>}>
       <p id="remove-song" className="px-5 pb-5 text-sm">{removing && `'${removing.title}'을(를) 이 폰에서 지웁니다. 다시 부르려면 연습 파일을 다시 등록해야 합니다.`}</p>
     </PhoneModal>
-    <PhoneModal isOpen={failures.length > 0} onClose={library.clearFailures} title="등록하지 못한 파일"
+    <PhoneModal open={failures.length > 0} onClose={library.clearFailures} title="등록하지 못한 파일"
       footer={<div className="flex justify-end border-t border-slate-200 px-5 py-4"><Button type="button" onClick={library.clearFailures}>확인</Button></div>}>
       <ul className="flex flex-col gap-3 px-4 pb-5 text-sm text-slate-900">
         {failures.map(({ name, reason }, index) => <li key={index} className="flex flex-col gap-0.5"><span className="font-semibold [overflow-wrap:anywhere]">{name}</span><span>{reason}</span></li>)}

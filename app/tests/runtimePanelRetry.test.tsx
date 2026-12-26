@@ -28,7 +28,7 @@ async function mount(state: RuntimeState): Promise<void> {
 }
 const select = () => findElement(harness!.tree, (item) => item.type === Select)
 const button = (label: string) => findElement(harness!.tree, (item) => item.type === IconAction && item.props.label === label)
-async function pick(value: string): Promise<void> { ;(select()!.props.onChange as (value: string) => void)(value); await harness!.flush() }
+async function pick(value: string): Promise<void> { ;(select()!.props.onValueChange as (value: string) => void)(value); await harness!.flush() }
 async function press(label: string): Promise<void> { ;(button(label)!.props.onClick as () => void)(); await harness!.flush() }
 
 it('실행 기록은 접어 두었다가 [자세히]로 펼치고, 펼침 상태를 알린다', async () => {

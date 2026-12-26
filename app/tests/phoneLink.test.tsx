@@ -38,17 +38,17 @@ beforeEach(async () => { vi.clearAllMocks(); app = new HookHarness(PhoneApp); aw
 afterEach(() => app.unmount())
 
 it('밖에서 온 링크는 받기 전에 묻고, 거절하면 아무것도 하지 않는다', async () => {
-  expect(modal().type).toBe(PhoneModal); expect(modal().props.isOpen).toBe(false)
+  expect(modal().type).toBe(PhoneModal); expect(modal().props.open).toBe(false)
   await link(first)
-  expect(modal().props.isOpen).toBe(true); expect(question()).toContain('52.6MB'); expect(question()).toContain('192.168.0.12, 10.0.0.5')
+  expect(modal().props.open).toBe(true); expect(question()).toContain('52.6MB'); expect(question()).toContain('192.168.0.12, 10.0.0.5')
   expect(find(QrScreen)).toBeUndefined()
   await press('취소')
-  expect(modal().props.isOpen).toBe(false); expect(find(QrScreen)).toBeUndefined()
+  expect(modal().props.open).toBe(false); expect(find(QrScreen)).toBeUndefined()
 })
 
 it('받기를 누르면 그 링크로 바로 받고, 끝나면 등록한다', async () => {
   await link(first); await press('받기')
-  expect(find(QrScreen)!.props).toMatchObject({ ticket: first.ticket, paused: false }); expect(modal().props.isOpen).toBe(false)
+  expect(find(QrScreen)!.props).toMatchObject({ ticket: first.ticket, paused: false }); expect(modal().props.open).toBe(false)
   await call(QrScreen, 'onReceived', { name: 'QR로 받은 파일' })
   expect(find(QrScreen)).toBeUndefined(); expect(library.receive).toHaveBeenCalledWith([{ name: 'QR로 받은 파일' }])
 })
@@ -63,7 +63,7 @@ it('부르는 중이면 물어보는 동안 그대로 두고, 받기를 눌러�
 
 it('받는 중에 같은 링크가 또 오면 무시하고, 다른 링크면 바꿀지 묻는다', async () => {
   await link(first); await press('받기')
-  await link(first); expect(modal().props.isOpen).toBe(false)
+  await link(first); expect(modal().props.open).toBe(false)
   await link(second); expect(question()).toContain('지금 받고 있는 곡은 취소됩니다')
   expect(find(QrScreen)!.props.ticket).toBe(first.ticket)
   await press('받기'); expect(find(QrScreen)!.props.ticket).toBe(second.ticket)
@@ -79,7 +79,7 @@ it('앱 안에서 QR을 찍던 중이면 묻는 동안 찍기를 멈추고, 거�
 it('잘못된 링크는 묻지 않고 이유를 알린다', async () => {
   await link({ problem: 'foreign' })
   expect(findElement(modal(), (item) => item.props.role === 'alert')!.props.children).toBe('thebooth가 만든 QR이 아닙니다.')
-  await press('확인'); expect(modal().props.isOpen).toBe(false); expect(find(QrScreen)).toBeUndefined()
+  await press('확인'); expect(modal().props.open).toBe(false); expect(find(QrScreen)).toBeUndefined()
 })
 
 it('묻는 동안 온 다른 링크는 무시해 읽은 그 링크만 받는다', async () => {
@@ -96,6 +96,6 @@ it('잘못된 링크를 알리는 중에 온 바른 링크는 묻는다', async 
 it('받기에 실패한 뒤 같은 링크를 다시 열면 다시 묻고 받는다', async () => {
   await link(first); await press('받기')
   await call(QrScreen, 'onTicket', null)
-  await link(first); expect(modal().props.isOpen).toBe(true); expect(question()).not.toContain('취소됩니다')
+  await link(first); expect(modal().props.open).toBe(true); expect(question()).not.toContain('취소됩니다')
   await press('받기'); expect(find(QrScreen)!.props.ticket).toBe(first.ticket)
 })

@@ -11,7 +11,7 @@ export function AlignmentHelpButton({ failure, onOpen }: { failure: AlignmentIss
 
 export function AlignmentHelpModal({ failure, visible, onClose }: { failure: AlignmentIssues | null; visible: boolean; onClose: () => void }) {
   const lines = failure && misalignedLines(failure)
-  return <Modal isOpen={visible && failure !== null} onClose={onClose} title="가사 정렬 실패" widthPx={440} footer={<div className="flex justify-end border-t border-slate-200 px-5 py-4"><Button onClick={onClose}>확인</Button></div>}>
+  return <Modal open={visible && failure !== null} onClose={onClose} title="가사 정렬 실패" widthPx={440} footer={<div className="flex justify-end border-t border-slate-200 px-5 py-4"><Button onClick={onClose}>확인</Button></div>}>
     <div className="space-y-3 px-5 pb-5 text-sm text-slate-700">
       {lines && <p>어긋난 줄: {lines}</p>}
       <ul className="list-disc space-y-1 pl-5">

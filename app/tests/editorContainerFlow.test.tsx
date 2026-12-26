@@ -197,7 +197,7 @@ it('만들기가 도는 중이면 만들기 창을 닫아도 떠나기 확인 �
     const dialog = () => findElement(guardHarness.tree, (item) => item.type === Modal)!
     const answer = (label: string) => (findElement(dialog().props.footer as ReactNode, (item) => item.props.children === label)!.props.onClick as () => void)()
     let decision = guards.confirm(undefined, 'close'); await flush()
-    expect(dialog().props.isOpen).toBe(true)
+    expect(dialog().props.open).toBe(true)
     expect(JSON.stringify(dialog().props.children)).toContain('만들기가 중단돼요')
     answer('계속 보기'); await flush()
     await expect(decision).resolves.toBe(false)
@@ -212,7 +212,7 @@ it('만들기가 도는 중이면 만들기 창을 닫아도 떠나기 확인 �
     shared.session = { ...session(current, null), cancel }; await update(); guardHarness.rerender(); await flush()
     expect(guard().props.job).toBeNull()
     await expect(guards.confirm()).resolves.toBe(true)
-    expect(dialog().props.isOpen).toBe(false)
+    expect(dialog().props.open).toBe(false)
   } finally { guardHarness.unmount() }
 })
 

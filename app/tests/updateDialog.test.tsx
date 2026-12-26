@@ -33,11 +33,11 @@ afterEach(() => { harness.unmount(); vi.unstubAllGlobals(); expect(listeners.siz
 
 describe('업데이트 창', () => {
   it('알릴 것이 없거나 설치를 위해 끝내는 중이면 닫혀 있다', async () => {
-    expect(modal().props.isOpen).toBe(false)
+    expect(modal().props.open).toBe(false)
     await show({ status: 'ready', version: '0.4.0' })
-    expect(modal().props.isOpen).toBe(true)
+    expect(modal().props.open).toBe(true)
     await show({ status: 'installing', version: '0.4.0' })
-    expect(modal().props.isOpen).toBe(false)
+    expect(modal().props.open).toBe(false)
   })
   it.each([
     [{ status: 'available', version: '0.4.0', current: '0.3.0', notes: [] }, '업데이트', 'downloadUpdate'],

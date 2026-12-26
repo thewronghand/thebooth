@@ -172,7 +172,7 @@ it('타이밍 저장이 실패하면 음정은 보내지 않고 둘 다 남긴�
 
 it('떠나기·내보내기·다시 만들기·초기화 확인이 음정을 말한다', async () => {
   const message = () => {
-    const modal = findElement(harness!.tree, (item) => item.type === Modal && ['편집기 닫기', '내보내기', '다시 만들기'].includes(item.props.title as string) && item.props.isOpen === true)!
+    const modal = findElement(harness!.tree, (item) => item.type === Modal && ['편집기 닫기', '내보내기', '다시 만들기'].includes(item.props.title as string) && item.props.open === true)!
     let text = ''
     findElement(modal.props.children as ReactNode, (item) => { if (typeof item.props.children === 'string' && item.props.children.includes('저장하지')) text = item.props.children; return false })
     ;(modal.props.onClose as () => void)()

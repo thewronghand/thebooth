@@ -157,7 +157,7 @@ it('음원 없는 프로젝트는 편집기 틀 위에 음원 넣기 창을 띄�
   expect(findElement(parent.tree, (item) => item.type === MakeModal)).toBeUndefined()
   expect(firstMakes.has(empty.id)).toBe(false)
   expect(shell(content).props).toMatchObject({ song: empty, busy: false, project: { path: null, title: '제목 없음', dirty: false }, sourceEntry: { pending: false } })
-  expect(findElement(content.tree, (item) => item.type === Modal && item.props.title === '음원 넣기')?.props.isOpen).toBe(true)
+  expect(findElement(content.tree, (item) => item.type === Modal && item.props.title === '음원 넣기')?.props.open).toBe(true)
   expect(text(content.tree)).toContain('음원 파일을 끌어다 놓거나 선택해 주세요')
   ;(findElement(content.tree, (item) => item.props.children === '파일 선택')!.props.onClick as () => void)()
   await content.flush(); await content.flush()
@@ -179,14 +179,14 @@ it('음원 넣기 창을 닫으면 편집기 머리의 음원 넣기로 다시 �
   const dialog = () => findElement(content.tree, (item) => item.type === Modal && item.props.title === '음원 넣기')!
   expect(dialog().props.dismissible).toBe(true)
   ;(dialog().props.onClose as () => void)(); await content.flush()
-  expect(dialog().props.isOpen).toBe(false)
+  expect(dialog().props.open).toBe(false)
   reopen(content); await content.flush()
-  expect(dialog().props.isOpen).toBe(true)
+  expect(dialog().props.open).toBe(true)
   ;(dialog().props.onClose as () => void)(); await content.flush()
   const editorArea = findElement(content.tree, (item) => typeof item.props.onDrop === 'function')!
   expect(findElement(editorArea, (item) => item.type === EditorScreen)).toBeDefined()
   ;(editorArea.props.onDrop as (value: object) => void)({ preventDefault: vi.fn(), stopPropagation: vi.fn(), dataTransfer: { files: [{ name: 'memo.txt' }] } }); await content.flush()
-  expect(dialog().props.isOpen).toBe(true)
+  expect(dialog().props.open).toBe(true)
   expect(text(findElement(content.tree, (item) => item.props.role === 'alert'))).toBe('지원하는 오디오·영상 파일을 놓아 주세요.')
   ;(dialog().props.onClose as () => void)(); await content.flush()
   ;(editorArea.props.onDrop as (value: object) => void)({ preventDefault: vi.fn(), stopPropagation: vi.fn(), dataTransfer: { files: [{ name: '노래.mp3' }] } }); await content.flush(); await content.flush()
@@ -195,7 +195,7 @@ it('음원 넣기 창을 닫으면 편집기 머리의 음원 넣기로 다시 �
 
 it('편집기가 숨겨져 있으면 음원 넣기 창도 띄우지 않는다', async () => {
   const { content } = await mountEmpty({}, () => {}, { visible: false })
-  expect(findElement(content.tree, (item) => item.type === Modal && item.props.title === '음원 넣기')?.props.isOpen).toBe(false)
+  expect(findElement(content.tree, (item) => item.type === Modal && item.props.title === '음원 넣기')?.props.open).toBe(false)
 })
 
 it('음원 넣기 창을 다시 열면 앞서 보인 오류를 지운다', async () => {
@@ -208,7 +208,7 @@ it('음원 넣기 창을 다시 열면 앞서 보인 오류를 지운다', async
   expect(findElement(content.tree, (item) => item.props.role === 'alert')).toBeDefined()
   ;(dialog().props.onClose as () => void)(); await content.flush()
   reopen(content); await content.flush()
-  expect(dialog().props.isOpen).toBe(true)
+  expect(dialog().props.open).toBe(true)
   expect(findElement(content.tree, (item) => item.props.role === 'alert')).toBeUndefined()
 })
 

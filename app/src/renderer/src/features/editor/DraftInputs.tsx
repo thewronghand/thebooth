@@ -28,7 +28,7 @@ export function TimeInput({ label, value, disabled, onCommit, editKey, onInputDr
     if (!onCommit(parsed)) { setError('range'); reportInvalid(true); return }
     setText(null); setError(null); reportInvalid(false)
   }
-  return <Input id={id} variant="box" inputSize="small" label={label} labelOption="sustain" hasError={Boolean(error)} aria-invalid={Boolean(error)} help={error && (error === 'format' ? '시각을 분:초 또는 초 형식으로 입력해 주세요.' : '곡 범위 안에서 글자마다 20ms 이상이어야 합니다.')} disabled={disabled} value={text ?? formatTime(value)} onChange={(event) => { setText(event.target.value); reportInvalid(false) }} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
+  return <Input id={id} variant="box" size="small" label={label} labelOption="sustain" hasError={Boolean(error)} aria-invalid={Boolean(error)} help={error && (error === 'format' ? '시각을 분:초 또는 초 형식으로 입력해 주세요.' : '곡 범위 안에서 글자마다 20ms 이상이어야 합니다.')} disabled={disabled} value={text ?? formatTime(value)} onChange={(event) => { setText(event.target.value); reportInvalid(false) }} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
 }
 
 export function SecondsInput({ label, value, min, max, disabled, onCommit, editKey, onInputDraft, onInvalid }: { label: string; value: number; min: number; max: number; disabled: boolean; onCommit: (value: number) => boolean; editKey?: string; onInputDraft?: DraftReporter; onInvalid?: InvalidReporter }) {
@@ -42,5 +42,5 @@ export function SecondsInput({ label, value, min, max, disabled, onCommit, editK
     if (typed.trim() && Number.isFinite(number) && number >= min && number <= max && !onCommit(number)) { reportInvalid(true); return }
     setDraft(null); reportInvalid(false)
   }
-  return <DecimalInput variant="box" inputSize="small" containerProps={{ className: 'w-20' }} aria-label={label} min={min} max={max} step={0.5} disabled={disabled} value={draft ?? String(value)} onChange={(next) => { setDraft(next); reportInvalid(false) }} onBlur={(event) => commit(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
+  return <DecimalInput variant="box" size="small" containerProps={{ className: 'w-20' }} aria-label={label} min={min} max={max} step={0.5} disabled={disabled} value={draft ?? String(value)} onValueChange={(next) => { setDraft(next); reportInvalid(false) }} onBlur={(event) => commit(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} />
 }

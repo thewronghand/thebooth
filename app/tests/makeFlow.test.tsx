@@ -130,7 +130,7 @@ it('이미 만들어진 설정이면 이유를 만들기 버튼에 달고, 변�
   expect(submitBlocked()).toBe(reason)
   expect(findElement(parent!.tree, (item) => item.props.children === reason)).toBeUndefined()
   click(footer('이전')); await parent!.flush()
-  ;(element(parent!.tree, (item) => item.type === Select && item.props.id === 'make-model').props.onChange as (value: string) => void)('other'); await parent!.flush()
+  ;(element(parent!.tree, (item) => item.type === Select && item.props.id === 'make-model').props.onValueChange as (value: string) => void)('other'); await parent!.flush()
   click(footer('다음')); await parent!.flush(); expect(footer('건너뛰기').props).toMatchObject({ disabled: false, reason: null })
   expect(submitBlocked()).toBeNull()
   click(footer('건너뛰기')); await parent!.flush(); await parent!.flush()
@@ -154,7 +154,7 @@ it.each([['saved', 'stale'], ['legacy', 'stale'], ['saved', 'settings'], ['legac
   const saveLyricsEditor = vi.fn(async () => current)
   api = { ...api, getLyricsEditor: vi.fn(async () => ({ text: '星ほし\n호시', language: 'ja', ruby, format: ruby ? 'three_line' : 'lines', blocks: ruby ? [] : [{ ruby: [] }] })), parseLyrics: vi.fn(async () => ({ blocks: [{ number: 1, original: '星ほし', pronunciation: '호시', translation: null, ruby: ruby ? [{ kanji_start: 0, kanji_end: 1, start: 1, end: 3, candidates: [0, 1, 2], selected: 2, uncertain: true, reading: 2 }] : [], syllables: 1, pronunciation_syllables: 1, error: null }], format: ruby ? 'three_line' : 'lines', ruby, removed_sections: 0, removed_notes: 0 })), saveLyricsEditor } as unknown as Api
   await mount()
-  if (reason === 'settings') { ;(element(parent!.tree, (item) => item.type === Select && item.props.id === 'make-model').props.onChange as (value: string) => void)('other'); await parent!.flush() }
+  if (reason === 'settings') { ;(element(parent!.tree, (item) => item.type === Select && item.props.id === 'make-model').props.onValueChange as (value: string) => void)('other'); await parent!.flush() }
   click(footer('다음')); await parent!.flush()
   const lyrics = () => element(parent!.tree, (item) => item.type === LyricsEditor)
   child = new HookHarness(() => LyricsEditor(lyrics().props as unknown as Parameters<typeof LyricsEditor>[0])); await child.flush()
@@ -267,10 +267,10 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
   it('편집기에서 시작 화면으로 가면 체인이 가사 확인을 묻고, 버리고 이동하면 떠난다', async () => {
     const { left, back, confirmDialog, answer } = await mountChained()
     back(); await flush()
-    expect(confirmDialog()?.props.isOpen).toBe(true)
+    expect(confirmDialog()?.props.open).toBe(true)
     answer('버리고 이동'); await flush()
     expect(left).toHaveBeenCalledOnce()
-    expect(confirmDialog()?.props.isOpen).toBe(false)
+    expect(confirmDialog()?.props.open).toBe(false)
   })
 
   it('가사 확인을 취소하면 만들기 창에 머문다', async () => {
@@ -278,8 +278,8 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     back(); await flush()
     answer('취소'); await flush()
     expect(left).not.toHaveBeenCalled()
-    expect(confirmDialog()?.props.isOpen).toBe(false)
-    expect(modal(parent!.tree).props.isOpen).not.toBe(false)
+    expect(confirmDialog()?.props.open).toBe(false)
+    expect(modal(parent!.tree).props.open).not.toBe(false)
   })
 
   it('저장하지 않은 가사가 있으면 닫기는 체인을 거치지 않고 닫을지 묻고, 닫기를 고를 때만 창을 닫는다', async () => {
@@ -298,7 +298,7 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     const { guards, lyrics, confirmDialog } = await mountChained()
     ;(lyrics().props.onSubmittingChange as (value: boolean) => void)(true); await parent!.flush()
     await expect(guards.confirm()).resolves.toEqual({ blocked: expect.stringContaining('가사를 저장하는 중') })
-    expect(confirmDialog()?.props.isOpen ?? false).toBe(false)
+    expect(confirmDialog()?.props.open ?? false).toBe(false)
   })
 
   async function runningWithLyrics(context: Awaited<ReturnType<typeof mountChained>>) {
@@ -315,12 +315,12 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     await runningWithLyrics(context)
     context.back(); await flush()
     expect(warn).not.toHaveBeenCalled()
-    expect(runningDialog()?.props.isOpen).toBe(true)
+    expect(runningDialog()?.props.open).toBe(true)
     expect(findElement(parent!.tree, (item) => item.type === Modal && item.props.title === '만들기 진행 중')).toBeUndefined()
-    expect(context.confirmDialog()?.props.isOpen ?? false).toBe(false)
+    expect(context.confirmDialog()?.props.open ?? false).toBe(false)
     answerRunning('이동'); await flush()
-    expect(findElement(child!.tree, (item) => item.type === Modal)?.props.isOpen).toBe(false)
-    expect(context.confirmDialog()?.props.isOpen).toBe(true)
+    expect(findElement(child!.tree, (item) => item.type === Modal)?.props.open).toBe(false)
+    expect(context.confirmDialog()?.props.open).toBe(true)
     context.answer('버리고 이동'); await flush()
     expect(context.left).toHaveBeenCalledOnce()
     expect(onCancel).not.toHaveBeenCalled()
@@ -331,10 +331,10 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
     const context = await mountChained()
     await runningWithLyrics(context)
     const decision = context.guards.confirm(); await flush()
-    expect(runningDialog()?.props.isOpen).toBe(true)
+    expect(runningDialog()?.props.open).toBe(true)
     answerRunning('계속 보기'); await flush()
     await expect(decision).resolves.toBe(false)
-    expect(context.confirmDialog()?.props.isOpen ?? false).toBe(false)
+    expect(context.confirmDialog()?.props.open ?? false).toBe(false)
     expect(onCancel).not.toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
   })
@@ -389,14 +389,14 @@ describe('떠나기 확인 체인에 등록한 만들기 창', () => {
   it('만들기가 도는 중에도 요청 처리 중(pending)이거나 만들기 창의 확인 창이 떠 있으면 진행 중 확인 없이 먼저 막는다', async () => {
     const context = await mountChained()
     await runningWithLyrics(context)
-    const runningOpen = () => findElement(child!.tree, (item) => item.type === Modal)?.props.isOpen
+    const runningOpen = () => findElement(child!.tree, (item) => item.type === Modal)?.props.open
     pending = true; parent!.rerender(); await flush()
     const busy = context.guards.confirm(); await flush()
     expect(runningOpen()).toBe(false)
     await expect(busy).resolves.toEqual({ blocked: '요청을 처리하는 중이라 지금은 이동할 수 없어요. 잠시 후 다시 시도해 주세요.' })
     pending = false; parent!.rerender(); await flush()
     closeModal(); await flush()
-    expect(context.confirmDialog()?.props.isOpen).toBe(true)
+    expect(context.confirmDialog()?.props.open).toBe(true)
     expect(context.guards.busy()).toBe(true)
     const overlapping = context.guards.confirm(undefined, 'close'); await flush()
     expect(runningOpen()).toBe(false)
@@ -455,10 +455,10 @@ describe('음원 처리(설정) 화면', () => {
     expect(findElement(parent!.tree, (item) => item.type === Checkbox.Line)).toBeUndefined()
     expect(findElement(parent!.tree, (item) => item.type === Tooltip)).toBeUndefined()
     expect(findElement(parent!.tree, (item) => typeof item.props.children === 'string' && item.props.children.includes('가라오케 모드'))).toBeUndefined()
-    ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer-karaoke'); await parent!.flush()
+    ;(select('make-model').props.onValueChange as (value: string) => void)('melband-roformer-karaoke'); await parent!.flush()
     expect(select('make-model').props.value).toBe('melband-roformer-karaoke'); expect(select('make-model').props.disabled).toBe(false)
     expect(element(parent!.tree, (item) => item.type === TastePanel).props.selectedModel).toBe('melband-roformer-karaoke')
-    ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer'); await parent!.flush()
+    ;(select('make-model').props.onValueChange as (value: string) => void)('melband-roformer'); await parent!.flush()
     expect(select('make-model').props.value).toBe('melband-roformer'); expect(select('make-model').props.disabled).toBe(false)
   })
 
@@ -485,7 +485,7 @@ describe('음원 처리(설정) 화면', () => {
 
   it('드롭다운 선택이 맛보기 모델과 만들기 요청에 반영된다', async () => {
     await mount(full)
-    ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer'); await parent!.flush()
+    ;(select('make-model').props.onValueChange as (value: string) => void)('melband-roformer'); await parent!.flush()
     expect(select('make-model').props.value).toBe('melband-roformer')
     expect(element(parent!.tree, (item) => item.type === TastePanel).props.selectedModel).toBe('melband-roformer')
     click(footer('다음')); await parent!.flush(); click(footer('건너뛰기')); await parent!.flush(); await parent!.flush()
@@ -501,7 +501,7 @@ describe('음원 처리(설정) 화면', () => {
       { value: 'fcpe', label: 'FCPE', trailing: '43MB', description: '기본 추출기. 가볍고 빠르지만 쉬는 구간의 잔향도 음으로 잡을 수 있음' },
       { value: 'rmvpe', label: 'RMVPE', trailing: '181MB', description: '쉬는 구간을 음으로 잘못 잡는 일이 적은 추출기. 아주 짙은 잔향에는 불리', disabled: false }
     ])
-    ;(pitch.props.onChange as (value: string) => void)('rmvpe'); await parent!.flush()
+    ;(pitch.props.onValueChange as (value: string) => void)('rmvpe'); await parent!.flush()
     expect(select('make-extractor').props.value).toBe('rmvpe')
     click(footer('다음')); await parent!.flush(); click(footer('건너뛰기')); await parent!.flush(); await parent!.flush()
     expect(onUpdate).toHaveBeenCalledWith({ model_id: 'htdemucs', pitch_extractor: 'rmvpe' }); expect(onMake).toHaveBeenCalledOnce()
@@ -527,7 +527,7 @@ describe('음원 처리(설정) 화면', () => {
     await parent.flush()
     const commands = { selectModel: vi.fn(), stop: vi.fn() }
     ;(element(parent!.tree, (item) => item.type === TastePanel).props.ref as { current: unknown }).current = commands
-    ;(select('make-model').props.onChange as (value: string) => void)('melband-roformer'); await parent!.flush()
+    ;(select('make-model').props.onValueChange as (value: string) => void)('melband-roformer'); await parent!.flush()
     expect(commands.selectModel).toHaveBeenCalledWith('melband-roformer'); expect(commands.stop).not.toHaveBeenCalled()
     click(footer('다음')); await parent!.flush()
     expect(commands.stop).toHaveBeenCalledTimes(1)
@@ -775,7 +775,7 @@ describe('건너뛰기 뒤에도 실제 가사 편집기의 입력을 저장 안
     await expect(guards.flush()).resolves.toEqual(['만들기 창에서 저장하지 않은 가사는 프로젝트 파일에 들어가지 않았어요.'])
     const decision = guards.confirm(); await flush()
     const confirmDialog = element(parent!.tree, (item) => item.type === Modal && item.props.title === '만들기 닫기')
-    expect(confirmDialog.props.isOpen).toBe(true)
+    expect(confirmDialog.props.open).toBe(true)
     click(button(confirmDialog.props.footer as ReactNode, '취소')); await flush()
     await expect(decision).resolves.toBe(false)
   })

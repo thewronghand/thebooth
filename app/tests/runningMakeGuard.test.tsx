@@ -45,10 +45,10 @@ describe('만들기 진행 중 떠나기 확인', () => {
   it('확인 창이 떠 있는 동안 만들기가 끝나면 창을 닫고 떠나지 않으며 취소도 보내지 않는다', async () => {
     await mount()
     const decision = guards.confirm(); await flush()
-    expect(dialog().props.isOpen).toBe(true)
+    expect(dialog().props.open).toBe(true)
     expect(dialog().props.title).toBe('만들기 진행 중')
     await change(null)
-    expect(dialog().props.isOpen).toBe(false)
+    expect(dialog().props.open).toBe(false)
     await expect(decision).resolves.toBe(false)
     expect(onCancel).not.toHaveBeenCalled()
   })

@@ -35,7 +35,7 @@ export function KeyModal({ mixer, isOpen, atEnd, onClose }: Props) {
   useAbortableEffect((signal) => {
     if (isOpen && !locked) nextFrame(() => { if (document.activeElement?.matches('body, :disabled')) playingKey.current?.focus() }, signal)
   }, [isOpen, locked])
-  return <Modal isOpen={isOpen} onClose={onClose} title="키 전환" widthPx={420}
+  return <Modal open={isOpen} onClose={onClose} title="키 전환" widthPx={420}
     footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">
       <Button type="button" size="small" variant="secondary" appearance="outlined" onClick={onClose}>닫기</Button>
       <div className="flex gap-2">
@@ -56,7 +56,7 @@ export function KeyModal({ mixer, isOpen, atEnd, onClose }: Props) {
           <Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 낮추기" disabled={locked || variant.key <= -12} onClick={() => setVariant((value) => ({ ...value, key: value.key - 1 }))}>−</Button>
           <output aria-label="키 단계" className="w-8 text-center text-sm">{signedSemitones(variant.key)}</output>
           <Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 높이기" disabled={locked || variant.key >= 12} onClick={() => setVariant((value) => ({ ...value, key: value.key + 1 }))}>+</Button>
-          <Select id="key-gender" aria-label="남녀 전환" variant="box" selectSize="small" containerProps={{ className: 'w-36' }} value={variant.gender ?? 'none'} disabled={locked} options={GENDER_OPTIONS} onChange={(value) => setVariant((old) => ({ ...old, gender: genderFromValue(value === 'none' ? '' : value) }))} />
+          <Select id="key-gender" aria-label="남녀 전환" variant="box" size="small" containerProps={{ className: 'w-36' }} value={variant.gender ?? 'none'} disabled={locked} options={GENDER_OPTIONS} onValueChange={(value) => setVariant((old) => ({ ...old, gender: genderFromValue(value === 'none' ? '' : value) }))} />
           <span className="whitespace-nowrap text-sm text-slate-600">최종 {signedSemitones(total)}반음</span>
         </div>
         <div role="status" className="min-h-5 text-sm text-slate-600">

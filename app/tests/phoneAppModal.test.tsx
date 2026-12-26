@@ -90,6 +90,6 @@ it('가상이 아닌 주소가 여럿이면 주소를 골라 QR을 바꾸고, �
   const control = findElement(many, (item) => item.type === SegmentedControl)!
   expect((control.props.options as { label: string }[]).map((option) => option.label)).toEqual(['192.168.0.12', '10.0.0.5'])
   expect(findElement(many, (item) => item.type === QrCode)?.props.text).toBe(URL_TEXT)
-  ;(control.props.onChange as (value: string) => void)('1'); await harness.flush()
+  ;(control.props.onValueChange as (value: string) => void)('1'); await harness.flush()
   expect(findElement(body(harness), (item) => item.type === QrCode)?.props.text).toBe(OTHER_URL)
 })

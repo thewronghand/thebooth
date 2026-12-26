@@ -149,9 +149,9 @@ describe('영상 내보내기 설정', () => {
     const number = () => element(harness!.tree, (item) => item.props['aria-label'] === '가이드 음량 숫자').props
     const level = () => element(harness!.tree, (item) => item.props.id === 'guide-level').props.value
     expect(number()).toMatchObject({ value: -6, min: -30, max: 6, step: 0.5, decimalPlaces: 1, allowNegative: true })
-    ;(number().onChange as (value: string) => void)('-12.5'); await harness.flush()
+    ;(number().onValueChange as (value: string) => void)('-12.5'); await harness.flush()
     expect([number().value, level()]).toEqual([-12.5, -12.5])
-    ;(number().onChange as (value: string) => void)('-0'); await harness.flush()
+    ;(number().onValueChange as (value: string) => void)('-0'); await harness.flush()
     expect(number().value).toBe('-0')
   })
   it('끝까지 들으면 다시 재생 아이콘으로 돌아온다', async () => {

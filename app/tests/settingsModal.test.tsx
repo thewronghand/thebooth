@@ -61,7 +61,7 @@ function icon(label: string): Element | undefined {
   return findElement(harness!.tree, (item) => item.type === IconAction && item.props.label === label)
 }
 function confirmDialog(title: string): Element | undefined {
-  return findElement(harness!.tree, (item) => item.type === Modal && item.props.title === title && item.props.isOpen === true)
+  return findElement(harness!.tree, (item) => item.type === Modal && item.props.title === title && item.props.open === true)
 }
 function choose(title: string, label: string): void {
   const dialog = confirmDialog(title)
@@ -103,9 +103,9 @@ describe('실행 환경: 셀렉트 + 적용', () => {
     expect(apply().props.disabled).toBe(true)
     ;(apply().props.onClick as () => void)(); await settle()
     expect(api.listJobs).not.toHaveBeenCalled()
-    ;(select().props.onChange as (value: string) => void)('cu132'); await settle()
+    ;(select().props.onValueChange as (value: string) => void)('cu132'); await settle()
     expect(apply().props.disabled).toBe(false)
-    ;(select().props.onChange as (value: string) => void)('cpu'); await settle()
+    ;(select().props.onValueChange as (value: string) => void)('cpu'); await settle()
     expect(apply().props.disabled).toBe(true)
   })
 
@@ -113,7 +113,7 @@ describe('실행 환경: 셀렉트 + 적용', () => {
     let finish: () => void = () => {}
     bridge.reconfigureRuntime.mockImplementation(() => new Promise<RuntimeReconfigureResult>((resolve) => { finish = () => resolve({ ok: true }) }))
     await mount()
-    ;(select().props.onChange as (value: string) => void)('cu132'); await settle()
+    ;(select().props.onValueChange as (value: string) => void)('cu132'); await settle()
     ;(apply().props.onClick as () => void)(); await settle()
     expect(api.listJobs).toHaveBeenCalledOnce()
     expect(bridge.reconfigureRuntime).not.toHaveBeenCalled()
@@ -126,7 +126,7 @@ describe('실행 환경: 셀렉트 + 적용', () => {
     expect(apply().props.disabled).toBe(false)
   })
 
-  const pickGpu = async () => { ;(select().props.onChange as (value: string) => void)('cu132'); await settle() }
+  const pickGpu = async () => { ;(select().props.onValueChange as (value: string) => void)('cu132'); await settle() }
 
   it('확인에서 취소하면 요청하지 않는다', async () => {
     await mount(); await pickGpu()
@@ -410,7 +410,7 @@ describe('모델 목록과 환경 설정 모달', () => {
     const props = { open: true, onClose: vi.fn(), tab: 'general' as const, onTabChange: vi.fn(), runtime: { status: 'ready', variant: 'cpu' } as RuntimeState, projectOpen: true }
     harness = new HookHarness(() => SettingsModal({ ...props, sidecar: { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 't' } })); await settle()
     const modal = findElement(harness.tree, (item) => item.type === Modal && item.props.title === '환경 설정')!
-    expect(modal.props.isOpen).toBe(true)
+    expect(modal.props.open).toBe(true)
     const tabs = findElement(modal, (item) => item.type === Tabs)!
     expect(tabs.props.value).toBe('general')
     ;(tabs.props.onValueChange as (tab: string) => void)('environment'); expect(props.onTabChange).toHaveBeenCalledWith('environment')

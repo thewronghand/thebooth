@@ -9,7 +9,7 @@ export function ModalFailure({ open, onClose, onRetry }: FailureProps) {
   const { label, copy } = useCopyErrorInfo()
   const bodyId = useId()
   const close = () => { onClose(); onRetry() }
-  return <Modal isOpen={open} onClose={close} title="창에 문제가 생겼습니다" widthPx={440} describedBy={bodyId}
+  return <Modal open={open} onClose={close} title="창에 문제가 생겼습니다" widthPx={440} describedBy={bodyId}
     footer={<div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-4">
       <Button type="button" variant="secondary" appearance="outlined" onClick={copy}>{label}</Button>
       <Button type="button" variant="secondary" appearance="outlined" onClick={close}>닫기</Button>

@@ -86,10 +86,10 @@ describe('내보내기 흐름', () => {
     await harness.flush()
     const form = element(harness.tree, (item) => item.type === ExportForm)
     ;(form.props.onExport as (value: ExportSettings) => void)(form.props.value as ExportSettings); await harness.flush()
-    expect(modal(harness.tree, '임시 타이밍 내보내기').props.isOpen).toBe(true)
+    expect(modal(harness.tree, '임시 타이밍 내보내기').props.open).toBe(true)
     current = { ...current, alignment_issues: { ...current.alignment_issues!, resolved_blocks: [1] } }
     harness.rerender(); await harness.flush()
-    expect(modal(harness.tree, '임시 타이밍 내보내기').props.isOpen).toBe(false)
+    expect(modal(harness.tree, '임시 타이밍 내보내기').props.open).toBe(false)
     expect(onExport).not.toHaveBeenCalled()
   })
   it('가사가 준비되지 않으면 가사 포함을 꺼 두고 이유를 달며, 정렬된 곡은 화면 값을 요약한다', async () => {

@@ -37,7 +37,7 @@ function SendState({ state }: { state: PhoneSendState }) {
 export function PhoneSendModal({ path, onClose }: { path: string | null; onClose: () => void }) {
   const { state, restart } = usePhoneSend(path)
   const retryable = state.status === 'failed' && state.problem !== 'large'
-  return <Modal isOpen={path !== null} onClose={onClose} title="폰으로 보내기" widthPx={360}
+  return <Modal open={path !== null} onClose={onClose} title="폰으로 보내기" widthPx={360}
     footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4"><Button type="button" variant="secondary" appearance="outlined" onClick={onClose}>닫기</Button>{retryable && <Button type="button" onClick={restart}>다시 시도</Button>}</div>}>
     <div className="flex flex-col items-center gap-3 px-5 pb-5">
       {path !== null && <p className="w-full truncate text-xs text-slate-500">{outputPathParts(path).name}</p>}

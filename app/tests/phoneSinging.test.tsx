@@ -126,9 +126,9 @@ describe('폰에서 녹음하며 부르기', () => {
     expect(onBack).toHaveBeenCalledOnce()
   })
   it('내보내지 않은 녹음이 있으면 나가기 전에 한 번 묻는다', async () => {
-    const asked = () => find((item) => item.type === PhoneModal)!.props as unknown as { isOpen: boolean; onClose: () => void }
+    const asked = () => find((item) => item.type === PhoneModal)!.props as unknown as { open: boolean; onClose: () => void }
     await singing(); await press('곡 목록')
-    expect(onBack).not.toHaveBeenCalled(); expect(asked().isOpen).toBe(true)
+    expect(onBack).not.toHaveBeenCalled(); expect(asked().open).toBe(true)
     asked().onClose(); await flush()
     expect(onBack).not.toHaveBeenCalled(); expect(phoneDesk.recorded(file.projectId)).toBe(true)
   })

@@ -15,11 +15,11 @@ export function makeSettings({ song, models, modelsError, disabled, onPrepare }:
     <p className="break-all text-sm text-slate-600">원곡: {song.source?.original_name ?? '없음'}</p>
     <section aria-labelledby="make-separation" className="space-y-3">
       <h3 id="make-separation" className="text-sm font-semibold">보컬 분리</h3>
-      <Select id="make-model" variant="box" label="모델" labelOption="sustain" value={form.modelId} disabled={!models} options={options} onChange={chooseModel} />
+      <Select id="make-model" variant="box" label="모델" labelOption="sustain" value={form.modelId} disabled={!models} options={options} onValueChange={chooseModel} />
     </section>
     <section aria-labelledby="make-pitch" className="space-y-3">
       <h3 id="make-pitch" className="text-sm font-semibold">음높이 추출</h3>
-      <Select id="make-extractor" variant="box" label="모델" labelOption="sustain" value={form.pitchExtractor} disabled={!models} options={pitchOptions} onChange={(value) => choosePitch(value === 'rmvpe' ? 'rmvpe' : 'fcpe')} />
+      <Select id="make-extractor" variant="box" label="모델" labelOption="sustain" value={form.pitchExtractor} disabled={!models} options={pitchOptions} onValueChange={(value) => choosePitch(value === 'rmvpe' ? 'rmvpe' : 'fcpe')} />
     </section>
     {installs.error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{installs.error}</p>}
     {/* 외부 제약: 스크린 리더는 새로 생긴 live region을 읽지 않을 수 있다. */}

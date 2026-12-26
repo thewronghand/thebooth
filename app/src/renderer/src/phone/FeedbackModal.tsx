@@ -18,7 +18,7 @@ export function FeedbackModal({ open, withErrors, onClose }: Props) {
   }
   useBackButton(open, close)
 
-  return <PhoneModal isOpen={open} onClose={close} title="의견 보내기" describedBy="feedback-notice"
+  return <PhoneModal open={open} onClose={close} title="의견 보내기" describedBy="feedback-notice"
     footer={<div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4"><Button type="button" variant="secondary" appearance="outlined" onClick={close}>취소</Button><Button type="button" onClick={send}>폼 열기</Button></div>}>
     <div className="flex flex-col gap-3 px-5 pb-5 text-sm">
       <p id="feedback-notice" className="break-keep">브라우저에서 구글 폼을 엽니다. 폼을 열 때 앱·안드로이드·웹뷰 버전과 {withErrors ? '폰 기종, 오류 정보가' : '폰 기종이'} 구글로 전달되어 미리 채워집니다.</p>

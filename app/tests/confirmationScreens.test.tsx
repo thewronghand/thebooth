@@ -84,7 +84,7 @@ describe('저장된 가사 지우기 확인', () => {
     await mountLyrics(save)
     click(button(screen!.tree, '저장된 가사 지우기'))
     await screen!.flush()
-    expect(dialog(screen!.tree).props.isOpen).toBe(true)
+    expect(dialog(screen!.tree).props.open).toBe(true)
     expect(dialog(screen!.tree).props.children).toMatchObject({ props: { children: '저장된 가사와 정렬 결과를 지울까요?' } })
     dismiss(screen!.tree, kind)
     await screen!.flush()
@@ -111,7 +111,7 @@ describe('저장된 가사 지우기 확인', () => {
     click(trigger)
     await screen!.flush()
     expect(confirmations).toHaveBeenCalledOnce()
-    expect(dialog(screen!.tree).props.isOpen).toBe(false)
+    expect(dialog(screen!.tree).props.open).toBe(false)
     result.resolve(song)
     await screen!.flush()
   })
@@ -145,7 +145,7 @@ describe('저장된 가사 지우기 확인', () => {
     click(button(screen!.tree, '저장된 가사 지우기'))
     await screen!.flush()
     expect(confirmations).not.toHaveBeenCalled()
-    expect(dialog(screen!.tree).props.isOpen).toBe(false)
+    expect(dialog(screen!.tree).props.open).toBe(false)
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -156,7 +156,7 @@ describe('저장된 가사 지우기 확인', () => {
     click(button(screen!.tree, '저장된 가사 지우기'))
     await screen!.flush()
     expect(confirmations).not.toHaveBeenCalled()
-    expect(dialog(screen!.tree).props.isOpen).toBe(false)
+    expect(dialog(screen!.tree).props.open).toBe(false)
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -165,12 +165,12 @@ describe('저장된 가사 지우기 확인', () => {
     await mountLyrics(save)
     click(button(screen!.tree, '저장된 가사 지우기'))
     await screen!.flush()
-    expect(dialog(screen!.tree).props.isOpen).toBe(true)
+    expect(dialog(screen!.tree).props.open).toBe(true)
     if (change === '숨김') { visible = false; screen!.rerender() }
     if (change === '작업 시작') { busy = true; screen!.rerender() }
     if (change === '가사 변경') inputChange(screen!.tree, 'lyrics-text', '새 가사')
     await screen!.flush()
-    expect(dialog(screen!.tree).props.isOpen).toBe(false)
+    expect(dialog(screen!.tree).props.open).toBe(false)
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -185,7 +185,7 @@ describe('저장된 가사 지우기 확인', () => {
     currentSong = { ...song, has_lyrics: false }
     screen.rerender()
     await screen.flush()
-    expect(dialog(screen.tree).props.isOpen).toBe(false)
+    expect(dialog(screen.tree).props.open).toBe(false)
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -200,7 +200,7 @@ describe('저장된 가사 지우기 확인', () => {
     api = { ...api, getLyricsEditor: () => load.promise }
     screen.rerender()
     await screen.flush()
-    expect(dialog(screen.tree).props.isOpen).toBe(false)
+    expect(dialog(screen.tree).props.open).toBe(false)
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -218,10 +218,10 @@ describe('저장된 가사 지우기 확인', () => {
     await screen.flush()
     click(button(screen.tree, '저장된 가사 지우기'))
     await screen.flush()
-    expect(dialog(screen.tree).props.isOpen).toBe(true)
+    expect(dialog(screen.tree).props.open).toBe(true)
     load.resolve(updated)
     await screen.flush()
-    expect(dialog(screen.tree).props.isOpen).toBe(false)
+    expect(dialog(screen.tree).props.open).toBe(false)
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -233,10 +233,10 @@ describe('저장된 가사 지우기 확인', () => {
     click(element(screen!.tree, (item) => item.type === IconAction && item.props.label === '파일에서 불러오기'))
     click(button(screen!.tree, '저장된 가사 지우기'))
     await screen!.flush()
-    expect(dialog(screen!.tree).props.isOpen).toBe(true)
+    expect(dialog(screen!.tree).props.open).toBe(true)
     file.resolve({ text: '새 가사' })
     await screen!.flush()
-    expect(dialog(screen!.tree).props.isOpen).toBe(false)
+    expect(dialog(screen!.tree).props.open).toBe(false)
     expect(save).not.toHaveBeenCalled()
   })
 })

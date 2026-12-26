@@ -88,7 +88,7 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   }
   return <div className="contents" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { event.preventDefault(); event.stopPropagation() }}>
     {dialog}
-    <Modal isOpen={visible} onClose={close} title="내보내기" widthPx={560}
+    <Modal open={visible} onClose={close} title="내보내기" widthPx={560}
       footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4"><Button variant="secondary" appearance="outlined" onClick={close}>닫기</Button>{progress ? !active && <Button onClick={() => setProgress(false)}>새로 내보내기</Button> : <div ref={setActions} className="flex gap-2" />}</div>}>
       <AnimatedHeight><div className="space-y-5 px-5 pb-5">
         {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}

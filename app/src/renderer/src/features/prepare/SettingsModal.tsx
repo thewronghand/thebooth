@@ -41,7 +41,7 @@ export function SettingsModal({ open, onClose, tab, onTabChange, runtime, sideca
     <RuntimeSetting state={runtime} api={api} blockedReason={projectOpen ? RUNTIME_PROJECT_OPEN : null} />
     {api ? <ModelSettings api={api} jobs={pullJobs} onJob={setPullJob} onForget={forgetPullJob} /> : waiting('모델을')}
   </div>
-  return <Modal isOpen={open} onClose={onClose} title="환경 설정" widthPx={720}>
+  return <Modal open={open} onClose={onClose} title="환경 설정" widthPx={720}>
     <Tabs aria-label="환경 설정" className={TABS_CLASS_NAME} value={tab} onValueChange={onTabChange} keepMounted items={[{ value: 'general', label: '일반', content: general }, { value: 'environment', label: '환경', content: environment }]} />
   </Modal>
 }

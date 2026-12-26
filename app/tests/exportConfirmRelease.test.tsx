@@ -17,7 +17,7 @@ const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', descripti
 const defaults: ExportSettings = { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1920x1080', background: 'solid', box: true, box_opacity: 75 }
 const song: Song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: defaults, last_job: null, alignment_issues: { kind: 'alignment', reason: 'partial', message: '확인', suggestions: [], failed_blocks: [1], suspects: [], resolved_blocks: [], log_path: null } }
 function element(tree: ReactNode, test: (item: Element) => boolean): Element { const value = findElement(tree, test); if (!value) throw new Error('요소가 없습니다.'); return value }
-const confirmOpen = (tree: ReactNode) => element(tree, (item) => item.type === Modal && item.props.title === '임시 타이밍 내보내기').props.isOpen
+const confirmOpen = (tree: ReactNode) => element(tree, (item) => item.type === Modal && item.props.title === '임시 타이밍 내보내기').props.open
 
 let harness: HookHarness | undefined
 let state: { visible: boolean; busy: boolean }
