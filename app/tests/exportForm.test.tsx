@@ -13,7 +13,7 @@ const song: Song = {
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' },
   has_lyrics_extra: false, export_defaults: null, last_job: null
 }
-const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', license: '', size: 1, installed: true, supported: true }
+const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true }
 
 describe('내보내기 영상 설정', () => {
   it('음성 설정에는 영상 전용 항목이 없다', () => {

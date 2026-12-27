@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi, type MockedObject } from 'vitest'
 import { Button, Radio } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import type { Api, Model, Song, TasteResult } from '@/lib/api'
@@ -76,12 +76,12 @@ class FakeAudio {
   removeAttribute() {} load = vi.fn(() => { this.error = null })
 }
 
-const model = (id: string, changes: Partial<Model> = {}): Model => ({ id, arch: 'x', purpose: 'vocal-separation', description: '', license: '', size: 1_500_000_000, installed: true, supported: true, ...changes })
+const model = (id: string, changes: Partial<Model> = {}): Model => ({ id, arch: 'x', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1_500_000_000, installed: true, supported: true, ...changes })
 const models = [model('htdemucs'), model('melband-roformer'), model('melband-roformer-karaoke', { installed: false }), model('rmvpe', { purpose: 'pitch-extraction' })]
 const song = { id: '20261124-abcdef', title: '곡' } as Song
 const result = (id: string, modelId: string, start = 30, valid = true, gains = { mr: 1, vocals: 1, mix: 1 }): TasteResult => ({ taste_id: id, model_id: modelId, start, duration: 20, mr_method: 'stems', created_at: '', gains, valid })
 let harness: HookHarness | undefined
-let api: Api & Record<string, ReturnType<typeof vi.fn>>
+let api: MockedObject<Api>
 let results: TasteResult[]
 let props: Partial<Parameters<typeof TastePanel>[0]>
 const onBeforePlay = vi.fn()
@@ -136,7 +136,7 @@ beforeEach(() => {
     tasteTrack: vi.fn(async (_id: string, tasteId: string, kind: string) => bytes(tasteId.length + (kind === 'vocals' ? 100 : 0))),
     tasteSource: vi.fn(async () => bytes(7)),
     audioUrl: vi.fn(() => 'http://x/mix')
-  } as unknown as Api & Record<string, ReturnType<typeof vi.fn>>
+  } as unknown as MockedObject<Api>
 })
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals() })
 

@@ -204,10 +204,10 @@ describe('저장된 가사 지우기 확인', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  it.each([
+  it.each<[string, LyricsEditorState]>([
     ['언어', { text: '', language: 'en', format: 'auto', ruby: false, blocks: [] }],
     ['형식', { text: '', language: 'ko', format: 'lines', ruby: false, blocks: [] }]
-  ] as const)('확인 중 먼저 시작한 서버 조회가 %s 값을 바꾸면 지우기를 취소한다', async (_label, updated) => {
+  ])('확인 중 먼저 시작한 서버 조회가 %s 값을 바꾸면 지우기를 취소한다', async (_label, updated) => {
     const load = deferred<LyricsEditorState>()
     const save = vi.fn()
     let api = { getLyricsEditor: async () => ({ text: '', language: 'ko', format: 'auto', ruby: false, blocks: [] }), saveLyricsEditor: save } as unknown as Api

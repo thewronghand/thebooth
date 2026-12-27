@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { ProjectCommand } from '@shared/ipc'
+import type { ProjectCommand, WindowLayout } from '@shared/ipc'
 import type { FolderSettingsState } from '@shared/writeAccess'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -26,14 +26,14 @@ import { WindowFit } from '@/components/WindowFit'
 import { IconAction } from '@/features/songs/IconAction'
 import { SettingsModal } from '@/features/prepare/SettingsModal'
 
-const unset: FolderSettingsState = { projectFolder: null, exportFolder: null, suggested: { projectFolder: '/docs/thebooth', exportFolder: '/docs/thebooth/내보내기' } }
+const unset: FolderSettingsState = { projectFolder: null, exportFolder: null, suggested: { projectFolder: '/docs/thebooth', exportFolder: '/docs/thebooth/내보내기' }, appExecutable: '/app/thebooth', logPath: '/logs/thebooth.log' }
 const decided: FolderSettingsState = { ...unset, projectFolder: '/docs/thebooth', exportFolder: '/docs/thebooth/내보내기' }
 let command: ((value: ProjectCommand) => void) | undefined
 let answerFolders: (value: FolderSettingsState) => void = () => {}
 const bridge = {
   onProjectCommand: vi.fn((callback: (value: ProjectCommand) => void) => { command = callback; return () => {} }),
   projectReady: vi.fn(async () => {}),
-  setWindowLayout: vi.fn(async () => {}),
+  setWindowLayout: vi.fn<(layout: WindowLayout) => Promise<void>>(async () => {}),
   addRecentProject: vi.fn(async () => {}),
   setProjectWindow: vi.fn(async () => {}),
   setMigrating: vi.fn(async () => {}),

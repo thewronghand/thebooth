@@ -133,7 +133,7 @@ describe('첫 실행 폴더 정하기', () => {
   it('시작 화면은 폴더를 정하지 않았으면 폴더 정하기를, 정했으면 시작 화면을, 설정을 읽지 못하면 막지 않고 시작 화면을 보인다', async () => {
     const startApi = { ...api, recentProjects: async () => [], legacySongs: async () => [] } as unknown as Api
     const onFolderSetupChange = vi.fn()
-    const render = () => StartScreen({ api: startApi, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {}, onFolderSetupChange })
+    const render = () => StartScreen({ api: startApi, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {}, onFolderSetupChange })
     harness = new HookHarness(render); await settle()
     const setup = findElement(harness.tree, (item) => item.type === FolderSetup)
     expect(setup?.props.state).toEqual(unset)
@@ -158,7 +158,7 @@ describe('첫 실행 폴더 정하기', () => {
   it('시작 화면은 마운트 때는 알리지 않고 읽은 폴더 단계만 알리며, 사라지면 loading을 알린 뒤 늦게 온 저장으로는 알리지 않는다', async () => {
     const startApi = { ...api, recentProjects: async () => [], legacySongs: async () => [] } as unknown as Api
     const onFolderSetupChange = vi.fn()
-    const render = () => StartScreen({ api: startApi, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {}, onFolderSetupChange })
+    const render = () => StartScreen({ api: startApi, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {}, onFolderSetupChange })
     harness = new HookHarness(render); await settle()
     expect(onFolderSetupChange.mock.calls).toEqual([['setup']])
     const onSaved = findElement(harness.tree, (item) => item.type === FolderSetup)!.props.onSaved as (state: FolderSettingsState) => void
@@ -244,7 +244,7 @@ describe('내보내기 폴더', () => {
   })
 
   it('설정 폴더를 읽기 전에는 지난 폴더로 내보내지 못하게 비워 둔다', async () => {
-    let finish!: (value: unknown) => void
+    let finish!: (value: FolderSettingsState) => void
     bridge.getFolderSettings.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
     const exported = { ...song, export_defaults: { output_dir: '/before' } } as unknown as Song
     harness = new HookHarness(() => ExportModal({ song: exported, models: [], busy: false, visible: true, error: null, job: { snapshot: null, error: null, connected: false } as never, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport: async () => true })); await settle()

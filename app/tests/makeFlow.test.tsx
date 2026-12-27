@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { Checkbox, Modal, Select, Stepper, Textarea, Tooltip, type SelectOption } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import type { Api, JobSnapshot, Model, Song } from '@/lib/api'
@@ -32,16 +32,17 @@ import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { createLeaveGuards, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import { TastePanel } from '@/features/editor/TastePanel'
 
-const model = (id: string): Model => ({ id, arch: 'x', purpose: id === 'htdemucs' ? 'vocal-separation' : 'alignment', description: '', license: '', size: 1, installed: true, supported: true })
+const model = (id: string): Model => ({ id, arch: 'x', purpose: id === 'htdemucs' ? 'vocal-separation' : 'alignment', description: '', details: null, license: '', size: 1, installed: true, supported: true })
 const song: Song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
 let current: Song; let job: JobSnapshot | null; let first: boolean; let parent: HookHarness | undefined; let child: HookHarness | undefined
-let onFinished: ReturnType<typeof vi.fn>; let onClose: ReturnType<typeof vi.fn>; let onUpdate: ReturnType<typeof vi.fn>; let onMake: ReturnType<typeof vi.fn>; let api: Api
+type MakeProps = Parameters<typeof MakeModal>[0]
+let onFinished: Mock<MakeProps['onFinished']>; let onClose: Mock<MakeProps['onClose']>; let onUpdate: Mock<MakeProps['onUpdate']>; let onMake: Mock<MakeProps['onMake']>; let api: Api
 let modelsError: string | null
-let onCancel: ReturnType<typeof vi.fn>
+let onCancel: Mock<MakeProps['onCancel']>
 let pending: boolean
 let registerLeaveGuard: RegisterLeaveGuard | undefined
 let pullJobs: Record<string, string>
-let refreshModels: ReturnType<typeof vi.fn>
+let refreshModels: Mock<() => Promise<RefreshResult>>
 let onSaved: (value: Song) => void
 let forgotten: string[]
 const modelPull = () => ({ jobs: pullJobs, onJob: (modelId: string, jobId: string) => { pullJobs = { ...pullJobs, [modelId]: jobId }; parent?.rerender() }, onForget: (modelId: string, jobId: string) => { forgotten.push(jobId); if (pullJobs[modelId] === jobId) pullJobs = Object.fromEntries(Object.entries(pullJobs).filter(([id]) => id !== modelId)); parent?.rerender() }, refresh: refreshModels })

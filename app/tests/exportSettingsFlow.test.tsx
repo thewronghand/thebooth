@@ -8,7 +8,7 @@ import { useExportFormHarness } from './fixtures/exportFormHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
 
-const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', license: '', size: 1, installed: true, supported: true }
+const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true }
 const settings: ExportSettings = { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box_opacity: 60, lyrics: false }
 const song: Song = { id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, unreadable: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: settings, last_job: null }
 let harness: HookHarness | undefined
