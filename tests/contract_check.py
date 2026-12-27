@@ -62,7 +62,7 @@ def _bodies(kind: str, body: bytes) -> list[str]:
     if kind.startswith("application/json"):
         return [text]
     if kind.startswith("text/event-stream"):
-        return [line[6:] for line in text.splitlines() if line.startswith("data: ")]
+        return [line[6:] for line in text.split("\n") if line.startswith("data: ")]
     return []
 
 
@@ -82,13 +82,18 @@ def install(patch: pytest.MonkeyPatch) -> None:
                 kind = dict(message["headers"]).get(b"content-type", b"").decode()
             elif kind.startswith(("application/json", "text/event-stream")):
                 body.extend(message.get("body", b""))
+                # 받는 쪽이 응답을 다 받기 전에 비교해야 그 테스트의 결과로 남는다.
+                if not message.get("more_body", False):
+                    compare()
             await send(message)
 
+        def compare() -> None:
+            route = scope.get("route")
+            if route is not None and 200 <= status < 300:
+                key = f"{scope['method']} {route.path}"
+                found = [problem(key, item) for item in _bodies(kind, bytes(body))]
+                mismatches.extend(item for item in found if item is not None)
+
         await call(app, scope, receive, watched)
-        route = scope.get("route")
-        if route is not None and 200 <= status < 300:
-            key = f"{scope['method']} {route.path}"
-            found = [problem(key, item) for item in _bodies(kind, bytes(body))]
-            mismatches.extend(item for item in found if item is not None)
 
     patch.setattr(FastAPI, "__call__", checked)

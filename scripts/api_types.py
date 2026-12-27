@@ -34,6 +34,7 @@ LINE_LENGTH = 160
 class Writer:
     def __init__(self) -> None:
         self.found: dict[str, str] = {}
+        self.hints: dict[str, Any] = {}
 
     def text(self, hint: Any) -> str:
         """Python 타입 하나를 TypeScript로 적는다. 이름 있는 타입은 선언을 모아 두고 이름만 쓴다."""
@@ -42,9 +43,9 @@ class Writer:
         if hint is Any:
             return "unknown"
         if isinstance(hint, TypeAliasType):
-            return self._named(hint.__name__, lambda: f"= {self.text(hint.__value__)}")
+            return self._named(hint, lambda: f"= {self.text(hint.__value__)}")
         if is_typeddict(hint):
-            return self._named(hint.__name__, lambda: self._fields(hint))
+            return self._named(hint, lambda: self._fields(hint))
         return self._generic(get_origin(hint), get_args(hint), hint)
 
     def _generic(self, origin: Any, args: tuple[Any, ...], hint: Any) -> str:
@@ -61,7 +62,10 @@ class Writer:
             return f"Record<string, {self.text(args[1])}>"
         raise TypeError(f"앱 타입으로 바꿀 수 없습니다: {hint}")
 
-    def _named(self, name: str, body: Callable[[], str]) -> str:
+    def _named(self, hint: Any, body: Callable[[], str]) -> str:
+        name = str(hint.__name__)
+        if self.hints.setdefault(name, hint) is not hint:
+            raise TypeError(f"이름이 같은 타입이 둘입니다: {name}")
         if name not in self.found:
             self.found[name] = ""  # 자기 자신을 가리키는 타입에서 멈춘다
             self.found[name] = body()

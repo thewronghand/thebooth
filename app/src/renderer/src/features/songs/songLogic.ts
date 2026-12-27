@@ -35,7 +35,7 @@ function lineRanges(numbers: number[]): string {
 }
 
 export function misalignedLines(issue: AlignmentIssues): string {
-  return lineRanges([...issue.failed_blocks, ...(issue.short_blocks ?? [])])
+  return lineRanges([...issue.failed_blocks, ...issue.short_blocks])
 }
 
 export const MR_METHODS = {
