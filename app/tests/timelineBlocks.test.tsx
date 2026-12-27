@@ -8,8 +8,9 @@ vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof imp
 import { Timeline } from '@/features/editor/Timeline'
 import { blockRows, blockSpan, snapDelta } from '@/features/editor/timelineLogic'
 import { IconAction } from '@/features/songs/IconAction'
+import { timingBlock } from './fixtures'
 
-const line = (index: number, start: number, end: number): TimingBlock => ({ index, key: `k${index}`, occurrence: 0, text: `줄${index + 1}`, show: start, hide: end, modified: false, chars: [{ text: '가', start, end }] })
+const line = (index: number, start: number, end: number): TimingBlock => (timingBlock({ index, key: `k${index}`, occurrence: 0, text: `줄${index + 1}`, show: start, hide: end, modified: false, chars: [{ text: '가', start, end }] }))
 const api = { getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
 const waveform = { duration: 10, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
 let harness: HookHarness

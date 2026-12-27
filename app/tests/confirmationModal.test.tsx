@@ -15,6 +15,7 @@ vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null 
 
 import { useConfirm } from '@/components/useConfirm'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
+import { songOf, songSource } from './fixtures'
 
 let server: ViteDevServer
 let modal: (props: ModalProps) => ReactNode
@@ -157,13 +158,13 @@ describe('라이브러리 모달 닫기 이벤트', () => {
   })
 })
 
-const song: Song = {
+const song: Song = songOf({
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
   status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null,
-  background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 },
+  background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }),
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' },
   has_lyrics_extra: false, export_defaults: null, last_job: null
-}
+})
 
 describe('화면에서 열린 확인 창의 ESC', () => {
   it('가사 지우기 확인 중 ESC를 누르면 저장 API를 호출하지 않는다', async () => {

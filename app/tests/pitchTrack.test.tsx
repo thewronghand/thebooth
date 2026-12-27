@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SegmentedControl } from '@thewrong/ui'
 import type { Api, VocalNote } from '@/lib/api'
 import { defaultMutes } from './fixtures/lanes'
+import { timingBlock } from './fixtures'
 import { noPitch } from './fixtures/pitch'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -244,7 +245,7 @@ describe('도구와 전환', () => {
   })
   const wave = { duration: 40, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
   const api = { getWaveformRange: async () => wave, getWaveform: async () => wave } as unknown as Api
-  const row = { index: 0, key: 'a', occurrence: 0, text: '가', show: 0, hide: 3, modified: false, chars: [{ text: '가', start: 1, end: 2 }] }
+  const row = timingBlock({ index: 0, key: 'a', occurrence: 0, text: '가', show: 0, hide: 3, modified: false, chars: [{ text: '가', start: 1, end: 2 }] })
   let lock: string | null
   let look: { selected: number | null; compact: 'normal' | 'short'; fill: boolean; detailHeight?: number }
   const mountTimeline = async (): Promise<void> => {

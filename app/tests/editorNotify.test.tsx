@@ -15,9 +15,10 @@ import type { TasteBridge } from '@/features/editor/editorProps'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { LyricsEditor, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
 import { createLeaveGuards } from '@/features/editor/leaveGuards'
+import { modelOf, songOf, songSource } from './fixtures'
 
-const model = (id: string): Model => ({ id, arch: 'x', purpose: id === 'htdemucs' ? 'vocal-separation' : 'alignment', description: '', details: null, license: '', size: 1, installed: true, supported: true })
-const song: Song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
+const model = (id: string): Model => (modelOf({ id, arch: 'x', purpose: id === 'htdemucs' ? 'vocal-separation' : 'alignment', description: '', details: null, license: '', size: 1, installed: true, supported: true }))
+const song: Song = songOf({ id: 'song', title: '곡', unreadable: false, status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null })
 function element(tree: ReactNode, test: (item: Element) => boolean): Element { const value = findElement(tree, test); if (!value) throw new Error('요소가 없습니다.'); return value }
 let parent: HookHarness | undefined
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout, matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }), addEventListener: () => {}, removeEventListener: () => {} }) })

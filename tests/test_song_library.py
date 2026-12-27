@@ -628,7 +628,7 @@ def test_queued_job_collision_and_cancellation(tmp_path: Path) -> None:
             started.set()
             assert release.wait(5)
 
-        blocker = queue.submit("block", block)
+        blocker = queue.submit("pull", block)
         assert started.wait(5)
         payload = {"formats": ["mp3"], "variants": [{"key": 0}], "output_dir": str(tmp_path)}
         try:
@@ -647,7 +647,7 @@ def test_queued_job_collision_and_cancellation(tmp_path: Path) -> None:
         assert Path(finished["result"]["variants"][0]["paths"]["mp3"]).name == "song - 원키 (2).mp3"
         started.clear()
         release.clear()
-        blocker = queue.submit("block", block)
+        blocker = queue.submit("pull", block)
         assert started.wait(5)
         try:
             pending = client.post(f"/songs/{song_id}/make", headers=HEADERS).json()["job_id"]

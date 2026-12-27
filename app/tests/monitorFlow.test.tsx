@@ -13,9 +13,9 @@ import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import { applyLook } from '@/features/theme/theme'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SubtitleFontCache } from '@/features/editor/subtitleRenderer'
-import { snapshot } from './fixtures'
+import { snapshot, songOf } from './fixtures'
 
-const song = { id: '20261113-abcdef', title: '시험', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.mp4', original_name: 'source.mp4', sha256: 'x', size: 1, video: true }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null, preview_video: 'ready' } as Song
+const song = songOf({ id: '20261113-abcdef', title: '시험', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.mp4', original_name: 'source.mp4', sha256: 'x', size: 1, video: true }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null, preview_video: 'ready' }) as Song
 const settings = { background: 'source' as const, resolution: '1280x720' as const, box: true, boxOpacity: 60, boxTone: 'dark' as const }
 let parent: HookHarness | undefined
 let child: HookHarness | undefined

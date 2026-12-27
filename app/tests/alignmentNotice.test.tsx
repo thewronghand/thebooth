@@ -8,6 +8,7 @@ vi.mock('@/lib/bridge', () => ({ bridge: () => ({ showAlignmentLog: shared.showA
 import { AlignmentHelpButton, AlignmentHelpModal } from '@/features/songs/AlignmentHelp'
 import { AlignmentNotice } from '@/features/songs/AlignmentNotice'
 import { misalignedLines } from '@/features/songs/songLogic'
+import { alignmentIssues } from './fixtures'
 
 const openLog = (tree: ReactNode) => findElement(tree, (item) => item.props.children === '정렬 기록 열기')
 let harness: HookHarness | undefined
@@ -17,7 +18,7 @@ async function render(props: Parameters<typeof AlignmentNotice>[0]): Promise<Rea
   return harness.tree
 }
 
-const failure = { kind: 'alignment' as const, reason: 'short', message: '긴 설명', suggestions: ['긴 제안'], failed_blocks: [12, 14, 15, 17], short_blocks: [11, 13, 20], suspects: [{ block: 30 }], log_path: null }
+const failure = alignmentIssues({ reason: 'short', message: '긴 설명', suggestions: ['긴 제안'], failed_blocks: [12, 14, 15, 17], short_blocks: [11, 13, 20], suspects: [{ block: 30, reason: 'silence' }] })
 
 it('실패하면 상태 한 줄 옆에 자세히 보기 버튼만 둔다', async () => {
   const tree = await render({ label: '가사 정렬 실패', failure, logPath: '/logs/a.log', onHelp: () => {} })
@@ -52,5 +53,5 @@ it('기록을 열지 못하면 알리고, 다시 열리면 알림을 지운다',
 
 it('어긋난 줄은 못 맞춘 줄과 짧게 잡힌 줄만 합쳐 이어진 번호를 범위로 줄인다', () => {
   expect(misalignedLines(failure)).toBe('11~15, 17, 20')
-  expect(misalignedLines({ ...failure, failed_blocks: [], short_blocks: undefined })).toBe('')
+  expect(misalignedLines({ ...failure, failed_blocks: [], short_blocks: [] })).toBe('')
 })

@@ -2,15 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Icon } from '@thewrong/ui/icon'
 import type { ReactNode } from 'react'
 import { applyLook } from '@/features/theme/theme'
-import type { Api, ExportSettings, Model, PlaybackData, Song } from '@/lib/api'
+import type { Api, Model, PlaybackData, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 import { useExportFormHarness } from './fixtures/exportFormHarness'
+import { exportedDefaults, modelOf, songOf, songSource } from './fixtures'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
 
-const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true }
-const settings: ExportSettings = { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box_opacity: 60, lyrics: false }
-const song: Song = { id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, unreadable: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: settings, last_job: null }
+const ffmpeg: Model = modelOf({ id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true })
+const settings = exportedDefaults({ formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box_opacity: 60, lyrics: false })
+const song: Song = songOf({ id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, unreadable: false, job: null, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: settings, last_job: null })
 let harness: HookHarness | undefined
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals(); audio.sources = []; audio.closed = 0; audio.resume = () => Promise.resolve() })
 function element(tree: ReactNode, predicate: (item: Element) => boolean): Element { const item = findElement(tree, predicate); if (!item) throw new Error('요소가 없습니다.'); return item }

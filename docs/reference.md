@@ -407,6 +407,11 @@ git push origin v0.1.0
 
 ## 앱용 사이드카
 
+JSON 응답의 모양은 `src/thebooth/server/contract/`에 적는다. 앱의 응답 타입
+(`app/src/renderer/src/lib/apiTypes.ts`)은 여기서 만들고 직접 고치지 않는다. 응답을 바꾸면 contract를
+고치고 `uv run python scripts/api_types.py`를 실행한다. pytest는 테스트가 받은 모든 JSON 응답과
+경로 목록, 앱 타입 파일을 contract와 비교한다.
+
 `serve`는 Electron 앱이 자식 프로세스로 실행하는 로컬 HTTP 서버다. 서버는 `127.0.0.1`에만
 바인딩하며 포트 0을 지정하면 운영체제가 빈 포트를 고른다. 실행 전에 앱이 매번 무작위 토큰을
 만들어 환경변수로 전달한다.

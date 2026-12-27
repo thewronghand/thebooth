@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { outputGroups, outputPathParts, progressMessage, revealLabel } from '@/features/songs/songOutput'
+import type { ExportResult } from '@/lib/api'
 import { snapshot } from './fixtures'
 
 describe('작업 결과 표시', () => {
   it('완료된 내보내기는 변형별 파일 이름과 폴더로 분리한다', () => {
-    const result = { variants: [
+    const result: ExportResult = { variants: [
       { label: '원키', paths: { mp3: '/tmp/out/곡 - 원키.mp3', ass: '/tmp/out/곡 - 원키.ass', mp4: '/tmp/out/곡 - 원키.mp4' } },
       { label: '여→남 -5', paths: { mp3: '/tmp/out/곡 - 여→남 -5.mp3' } }
     ] }

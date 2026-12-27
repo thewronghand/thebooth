@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import type { ExportSettings, Model, Song, Variant } from '@/lib/api'
+import type { Model, Song, Variant } from '@/lib/api'
 import { addVariant, boxEnabled, currentJobId, exportDisabledReason, exportProblem, exportRequest, initialExport, missingMakeModels, removeVariant, screenProblem, totalSemitones, variantLabel } from '@/features/songs/songLogic'
-import { snapshot } from './fixtures'
+import { exportedDefaults, modelOf, snapshot, songOf, songSource } from './fixtures'
 
-const song: Song = {
+const song: Song = songOf({
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
   status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null,
   background: null,
-  source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 },
+  source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }),
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' },
   has_lyrics_extra: false, export_defaults: null, last_job: null
-}
-const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true }
+})
+const ffmpeg: Model = modelOf({ id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true })
 
 describe('곡 보관함 표시와 내보내기', () => {
   it('분리와 음표가 준비되면 정렬 전에도 내보내기를 열고 다른 작업은 기다린다', () => {
@@ -34,9 +34,9 @@ describe('곡 보관함 표시와 내보내기', () => {
     expect(addVariant(twelve, { key: 8, gender: null }).error).toContain('12개')
   })
   it('지난 내보내기 설정을 복사해 요청 본문으로 만든다', () => {
-    const defaults: ExportSettings = { formats: ['mp3', 'mp4'], variants: [{ key: 2, gender: 'f2m' }], guide: true, guide_level_db: -8, mr_method: 'subtract', save_vocals: true, output_dir: '/tmp/out', resolution: '1920x1080', box: false, box_opacity: 70 }
+    const defaults = exportedDefaults({ formats: ['mp3', 'mp4'], variants: [{ key: 2, gender: 'f2m' }], guide: true, guide_level_db: -8, mr_method: 'subtract', save_vocals: true, output_dir: '/tmp/out', resolution: '1920x1080', box: false, box_opacity: 70 })
     const form = initialExport(defaults)
-    expect(exportRequest(form, 'rpg')).toEqual({ ...defaults, file_name: null, visualizer_style: 'rpg' })
+    expect(exportRequest(form, 'rpg')).toEqual({ ...defaults, background: undefined, file_name: null, visualizer_style: 'rpg' })
     expect(exportRequest({ ...form, file_name: '  연습 버전 ' }, 'smooth').file_name).toBe('연습 버전')
     expect(exportRequest({ ...form, file_name: '   ' }, 'smooth').file_name).toBeNull()
     form.variants[0].key = 1

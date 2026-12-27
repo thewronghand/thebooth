@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import type { Api, Model, Song, TasteResult } from '@/lib/api'
 import type { JobEventsState } from '@/lib/jobEvents'
 import { findElement, HookHarness, type Element } from './hookHarness'
-import { snapshot } from './fixtures'
+import { modelOf, snapshot } from './fixtures'
 
 const jobs = vi.hoisted(() => ({ states: new Map<string, JobEventsState>() }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -76,7 +76,7 @@ class FakeAudio {
   removeAttribute() {} load = vi.fn(() => { this.error = null })
 }
 
-const model = (id: string, changes: Partial<Model> = {}): Model => ({ id, arch: 'x', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1_500_000_000, installed: true, supported: true, ...changes })
+const model = (id: string, changes: Partial<Model> = {}): Model => (modelOf({ id, arch: 'x', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1_500_000_000, installed: true, supported: true, ...changes }))
 const models = [model('htdemucs'), model('melband-roformer'), model('melband-roformer-karaoke', { installed: false }), model('rmvpe', { purpose: 'pitch-extraction' })]
 const song = { id: '20261124-abcdef', title: '곡' } as Song
 const result = (id: string, modelId: string, start = 30, valid = true, gains = { mr: 1, vocals: 1, mix: 1 }): TasteResult => ({ taste_id: id, model_id: modelId, start, duration: 20, mr_method: 'stems', created_at: '', gains, valid })
@@ -220,7 +220,7 @@ it('결과 플레이어는 처음에 꺼져 있고 [생성]이 끝나면 켜진�
   expect(findElement(statusRegion()!.props.children as ReactNode, (item) => item.props['data-taste-progress'] === true)).toBeUndefined()
   expect(named('맛보기 결과 재생').props).toMatchObject({ disabled: true, reason: null })
   results = [result('a1', 'htdemucs')]
-  setJob('job-a', { status: 'done', result: { taste_id: 'a1' } }); await settle()
+  setJob('job-a', { status: 'done', result: { ...result('a1', 'a'), song_id: 'song' } }); await settle()
   expect(status()).toBe('완료')
   expect(named('맛보기 결과 재생').props).toMatchObject({ disabled: false, reason: null })
   expect(seek('맛보기 결과 재생 위치').props.disabled).toBe(false)
@@ -363,7 +363,7 @@ it('다른 구간에서 [생성]하면 결과 플레이어가 멈추고 그 구�
   await mount()
   await click(generateButton())
   results = [result('htdemucs-30', 'htdemucs')]
-  setJob('job-30', { status: 'done', result: { taste_id: 'htdemucs-30' } }); await settle()
+  setJob('job-30', { status: 'done', result: { ...result('htdemucs-30', 'htdemucs'), song_id: 'song' } }); await settle()
   await click(named('맛보기 결과 재생'))
   const context = FakeContext.all[0]
   expect(playingSource(context)).toBeDefined()

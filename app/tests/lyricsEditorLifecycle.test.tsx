@@ -14,14 +14,15 @@ import { IconAction } from '@/features/songs/IconAction'
 import { LYRICS_LANGUAGES, LyricsEditor, lyricsUnsaved, RUBY_HINT, RUBY_HINTS } from '@/features/songs/LyricsEditor'
 import { RubyHowTo } from '@/features/songs/RubyHowTo'
 import { RubyPreview } from '@/features/songs/RubyPreview'
+import { songOf, songSource } from './fixtures'
 
-const song: Song = {
+const song: Song = songOf({
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
   status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: true, job: null,
-  background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 },
+  background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }),
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' },
   has_lyrics_extra: false, export_defaults: null, last_job: null
-}
+})
 const parsed: ParsedLyrics = {
   removed_sections: 0, removed_notes: 0, format: 'lines', ruby: false,
   blocks: [{ number: 1, original: '가사', pronunciation: '', translation: null, ruby: [], syllables: 0, pronunciation_syllables: 0, error: null }]

@@ -8,8 +8,9 @@ vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof imp
 import { NoteCanvas } from '@/features/editor/NoteCanvas'
 import { Timeline } from '@/features/editor/Timeline'
 import { useSongNotes } from '@/features/editor/useSongNotes'
+import { timingBlock } from './fixtures'
 
-const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '첫째 줄', show: 1, hide: 4, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
+const row: TimingBlock = timingBlock({ index: 0, key: 'a', occurrence: 0, text: '첫째 줄', show: 1, hide: 4, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] })
 const notes: VocalNote[] = [[1.5, 2, 60], [2.1, 2.5, 62]]
 const automatic = (value: VocalNote[]): SongNotes => ({ notes: value, auto: value, edited: false })
 const waveform = { duration: 10, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }

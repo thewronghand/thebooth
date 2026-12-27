@@ -3,17 +3,17 @@ import { describe, expect, it } from 'vitest'
 import { ExportForm } from '@/features/songs/ExportForm'
 import { initialExport } from '@/features/songs/songLogic'
 import { type ExportSettings, type Model, type Song } from '@/lib/api'
-import { screenText, tipOf } from './fixtures'
+import { exportDefaults, modelOf, screenText, songOf, songSource, tipOf } from './fixtures'
 
-const song: Song = {
+const song: Song = songOf({
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
   status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null,
   background: null,
-  source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 },
+  source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }),
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' },
   has_lyrics_extra: false, export_defaults: null, last_job: null
-}
-const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true }
+})
+const ffmpeg: Model = modelOf({ id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true })
 
 describe('내보내기 영상 설정', () => {
   it('음성 설정에는 영상 전용 항목이 없다', () => {
@@ -24,7 +24,7 @@ describe('내보내기 영상 설정', () => {
     expect(html).not.toContain('만들어 둔 곡을 여러 키와 형식으로 내보냅니다.')
   })
   it('저장된 영상 설정은 요약으로 보여 준다', () => {
-    const withBackground: Song = { ...song, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
+    const withBackground: Song = { ...song, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 }) }
     const html = renderToStaticMarkup(<ExportForm song={withBackground} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(withBackground.export_defaults)} onChange={() => {}} />)
     expect(html).toContain('1280×720')
     expect(html).toContain('배경 이미지')
@@ -110,7 +110,7 @@ describe('내보내기 영상 설정', () => {
   })
 
   it('예전 음정 막대 설정은 레이더 + 음정 막대로 요약한다', () => {
-    const form = { ...initialExport({ pitch_bars: true }), formats: ['mp4'] as ('mp3' | 'mp4')[], lyrics: false, box: true }
+    const form = { ...initialExport(exportDefaults({ pitch_bars: true })), formats: ['mp4'] as ('mp3' | 'mp4')[], lyrics: false, box: true }
     expect(renderToStaticMarkup(<ExportForm song={song} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={form} onChange={() => {}} />)).toContain('어두운 박스 60% · Radar + Pitch Bars<')
   })
 
@@ -136,7 +136,7 @@ describe('내보내기 영상 설정', () => {
   })
 
   it('남녀 전환의 조합 상자와 가이드 슬라이더에 이름과 단위를 연결한다', () => {
-    const withGuide: Song = { ...song, export_defaults: { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6.5, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
+    const withGuide: Song = { ...song, export_defaults: exportDefaults({ formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6.5, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 }) }
     const html = renderToStaticMarkup(<ExportForm song={withGuide} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={initialExport(withGuide.export_defaults)} onChange={() => {}} />)
     const gender = html.match(/<button\b[^>]*id="export-gender"[^>]*>/)?.[0]
     expect(gender).toContain('role="combobox"')

@@ -1,43 +1,26 @@
-export interface Health {
-  ok: boolean
-  version: string
-}
+import type { ExportDefaults, ExportFormat, Gender, JobSnapshot, LyricsEditorState, MrMethod, Responses, Song, TasteGains, TimingProblem, Variant, VisualizerFrameSpec, VocalNote } from './apiTypes'
 
-export interface Model {
-  id: string
-  arch: string
-  purpose: string
-  description: string
-  details: { keeps: string; fits: string; speed: string | null } | null
-  license: string
-  license_name?: string | null
-  license_url?: string | null
-  size: number
-  installed: boolean
-  supported: boolean
-}
+export type * from './apiTypes'
 
-export type Gender = 'm2f' | 'f2m' | null
-export type StageStatus = 'none' | 'ready' | 'stale'
-export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
-export type JobStage = 'load' | 'clean' | 'mix' | 'separate' | 'pitch' | 'align' | 'render' | 'write' | 'download' | 'export' | 'proxy'
-export type PartialOutputs = Record<string, string>
-
-export interface Variant { key: number; gender: Gender }
-export type VideoBackground = 'source' | 'image' | 'solid'
-export type BoxTone = 'dark' | 'light' | 'auto'
-export type ExportFormat = 'mp3' | 'mp4' | 'boothplay'
+export type JobStatus = JobSnapshot['status']
+export type VideoBackground = NonNullable<ExportDefaults['background']>
+export type BoxTone = NonNullable<ExportDefaults['box_tone']>
+export type SquareView = VisualizerFrameSpec['square_view']
+export type WideView = VisualizerFrameSpec['wide_view']
+export type VisualizerStyle = VisualizerFrameSpec['style']
+export type LyricsFormat = LyricsEditorState['format']
+export type TasteKind = keyof TasteGains
 export interface ExportSettings {
   formats: ExportFormat[]
   variants: Variant[]
   guide: boolean
   guide_level_db: number
-  mr_method: 'stems' | 'subtract'
+  mr_method: MrMethod
   save_vocals: boolean
   output_dir: string
   output_dir_picked?: boolean
   file_name?: string | null
-  resolution: '1280x720' | '1920x1080'
+  resolution: ExportDefaults['resolution']
   background?: VideoBackground | null
   box?: boolean | null
   box_opacity: number
@@ -51,125 +34,14 @@ export interface ExportSettings {
   box_tone?: BoxTone
 }
 export interface ExportRequest extends ExportSettings { visualizer_style: VisualizerStyle }
-export type SquareView = 'off' | 'graph' | 'trail' | 'radar'
-export type WideView = 'off' | 'bars' | 'heat' | 'rhythm'
-export type VisualizerStyle = 'smooth' | 'dots' | 'rpg'
 export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'guide_level_db' | 'guide'>>
-export type ExportDefaults = Omit<Partial<ExportSettings>, 'variants'> & ScreenSettingsPatch & { variants?: Variant[] | null }
-export type MrMethod = ExportSettings['mr_method']
-export type LayerBox = [number, number, number, number]
-export interface LayerTile { x: number; y: number; width: number; height: number; to_x: number; to_y: number }
 export interface VisualizerSceneQuery { square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground }
-export interface VisualizerScene { notes: VocalNote[]; levels: number[]; level_rate: number; shade: [number, 'dark' | 'light'][]; boxes: { square: LayerBox; wide: LayerBox } }
-export interface VisualizerRequests { version: number; requests: { id: string; frames: number }[] }
-export interface VisualizerFrameSpec {
-  id: string
-  notes: VocalNote[]
-  levels: number[]
-  level_rate: number
-  shade: [number, 'dark' | 'light'][]
-  boxes: { square: LayerBox; wide: LayerBox }
-  square_view: SquareView
-  wide_view: WideView
-  style: VisualizerStyle
-  opacity: number
-  factor: number
-  layer: { box: LayerBox; width: number; height: number; frame: [number, number]; tiles: LayerTile[] }
-  frames: number
-  fps: number
-  batch: number
-}
 export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
-export interface SongJob { job_id: string; kind: 'make' | 'export' | 'proxy' | 'taste'; status: 'queued' | 'running' }
-export type TasteKind = 'mr' | 'vocals' | 'mix'
-export interface TasteResult { taste_id: string; model_id: string; start: number; duration: number; mr_method: MrMethod; created_at: string; gains: Record<TasteKind, number>; valid: boolean }
-export interface SongSummary {
-  id: string
-  title: string
-  added_at: string | null
-  status: { separation: StageStatus; notes: StageStatus; alignment: StageStatus }
-  has_lyrics: boolean
-  unreadable: boolean
-  job: SongJob | null
-  alignment_issues?: AlignmentIssues | null
-}
-export interface Song extends SongSummary {
-  artist?: string | null
-  has_ruby?: boolean
-  note_count?: number
-  playback_revision?: string | null
-  guide_playback_revision?: string | null
-  results?: { separation: Record<string, string | number> | null; notes: Record<string, string | number> | null }
-  background: { filename: string; original_name: string } | null
-  source: { filename: string; original_name: string; sha256: string; size: number; video?: boolean } | null
-  make_settings: { model_id: string; pitch_extractor: 'fcpe' | 'rmvpe'; lyrics_lang: string }
-  has_lyrics_extra: boolean
-  export_defaults: ExportDefaults | null
-  last_job: JobSnapshot | null
-  last_proxy_job?: JobSnapshot | null
-  preview_video?: 'none' | 'ready' | 'stale' | null
-  timing_modified_blocks?: number
-  lyrics_block_count?: number
-  lyrics_revision?: string | null
-  last_alignment_log?: string | null
-  last_alignment_result?: 'success' | 'partial' | 'failure' | null
-  project_state?: ProjectState
-}
-export interface ProjectState { id: string | null; path: string | null; dirty: boolean }
-export interface AlignmentIssues {
-  kind: 'alignment'
-  reason: string
-  message: string
-  suggestions: string[]
-  failed_blocks: number[]
-  short_blocks?: number[]
-  suspects: {
-    block: number
-    reason?: 'silence' | 'unstable' | 'stretched' | 'quiet'
-    trimmed?: number
-    voiced?: number
-    silence_start?: number
-    silence_end?: number
-  }[]
-  resolved_blocks?: number[]
-  log_path: string | null
-}
-export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
-export interface LyricsBlock { number: number; original: string; pronunciation: string; translation: string | null; ruby: RubyGroup[]; syllables: number; pronunciation_syllables: number; error: string | null }
-export interface ParsedLyrics { blocks: LyricsBlock[]; removed_sections: number; removed_notes: number; format: 'three_line' | 'lines'; ruby: boolean }
-export type LyricsFormat = 'auto' | 'three_line' | 'lines'
-export interface LyricsEditorState { version?: number; text: string; language: string; ruby: boolean; format: LyricsFormat; blocks: { ruby: number[] }[] }
-export interface TimedCharacter { text: string; start: number; end: number }
-export interface TimingBlock { index: number; key: string; occurrence: number; text: string; show: number; hide: number; modified: boolean; chars: TimedCharacter[]; output_start?: number; output_end?: number; auto_start?: number; auto_end?: number; issue?: 'failed' | 'suspect' | null; resolved?: boolean; span?: [number, number] | null; allowed_start?: number; allowed_end?: number; save_issue?: string }
 export type WaveformKind = 'vocals' | 'mr' | 'original'
-export interface Waveform { duration: number; points: number; values: [number, number][] }
-export interface WaveformRange extends Waveform { start: number; end: number }
-export type VocalNote = [start: number, end: number, midi: number]
-export interface SongNotes { notes: VocalNote[]; auto: VocalNote[]; edited: boolean }
 export interface TimingUpdate { index: number; span?: [number, number]; chars?: [number, number][] }
-export interface TimingProblem { index: number; level: 'error' | 'warning'; code: string; message: string; seconds?: number }
 export interface RecordedTake { frame: number; frames: number; position: number; semitones: number }
-export interface RecordingAnalysis { start: number; duration: number; speaker: boolean; clean: boolean; backing_gain: number; voice_gain: number }
-export interface JobSnapshot {
-  id: string
-  kind: 'make' | 'export' | 'pull' | 'proxy' | 'taste' | 'recording' | 'recording_export'
-  created_at: string
-  status: JobStatus
-  stage: JobStage | null
-  progress: number | null
-  message: string | null
-  result: unknown
-  error: string | null
-  detail?: AlignmentIssues | null
-  cancel_requested: boolean
-  partial: PartialOutputs | null
-}
-
-export interface RecentProject { path: string; title: string; artist: string | null; opened_at: string; exists: boolean }
-export type LegacySong = Omit<SongSummary, 'job' | 'unreadable'> & { artist: string | null; job: null; unreadable: false }
 export interface OpenProjectOptions { relink?: string; on_conflict?: 'keep_workspace' | 'use_file' }
-export interface OpenProjectResult { song: Song; recovered: boolean; restored: boolean }
 
 export class ApiError extends Error {
   constructor(public readonly status: number, message: string, public readonly problems: TimingProblem[] = [], public readonly body: unknown = null) {
@@ -194,7 +66,21 @@ interface ApiOptions {
   token: string
 }
 
+type PathName<Path extends string> = Path extends `${string}{${infer Name}}${infer Rest}` ? Name | PathName<Rest> : never
+interface RequestOptions {
+  query?: Record<string, string | number | boolean | undefined>
+  json?: unknown
+  bytes?: Uint8Array<ArrayBuffer>
+  signal?: AbortSignal
+}
+
 const recordingPath = (id: string, recording: string) => `/songs/${encodeURIComponent(id)}/recordings/${encodeURIComponent(recording)}`
+
+function requestBody({ json, bytes }: RequestOptions): RequestInit {
+  if (bytes) return { headers: { 'Content-Type': 'application/octet-stream' }, body: bytes }
+  if (json !== undefined) return { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json) }
+  return {}
+}
 
 function createTransport({ baseUrl, token }: ApiOptions) {
   async function responseFor(path: string, options: RequestInit = {}): Promise<Response> {
@@ -219,8 +105,12 @@ function createTransport({ baseUrl, token }: ApiOptions) {
     }
     return response
   }
-  async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-    return await (await responseFor(path, options)).json() as T
+  async function request<Route extends keyof Responses>(route: Route, names: Record<PathName<Route>, string>, options: RequestOptions = {}): Promise<Responses[Route]> {
+    const [method, template] = route.split(' ')
+    const path = Object.entries<string>(names).reduce((text, [name, value]) => text.replace(`{${name}}`, () => encodeURIComponent(value)), template)
+    const query = Object.entries(options.query ?? {}).flatMap(([name, value]) => value === undefined ? [] : [[name, String(value)]])
+    const search = query.length ? `?${new URLSearchParams(query).toString()}` : ''
+    return await (await responseFor(`${path}${search}`, { method, signal: options.signal, ...requestBody(options) })).json() as Responses[Route]
   }
   function mediaUrl(path: string): string {
     const url = new URL(path, baseUrl)
@@ -241,135 +131,92 @@ async function playbackData(response: Response, preview = false): Promise<Playba
 }
 
 const engineApi = ({ request, responseFor, mediaUrl }: Transport) => ({
-  health: () => request<Health>('/health'),
-  listModels: () => request<Model[]>('/models'),
-  pullModel: (id: string, options: { force?: boolean } = {}) => request<{ job_id: string }>(`/models/${encodeURIComponent(id)}/pull${options.force ? '?force=true' : ''}`, { method: 'POST' }),
-  deleteModel: (id: string) => request<{ deleted: number }>(`/models/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  listJobs: () => request<JobSnapshot[]>('/jobs'),
-  getJob: (id: string) => request<JobSnapshot>(`/jobs/${encodeURIComponent(id)}`),
-  cancelJob: (id: string) => request<{ ok: boolean }>(`/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  health: () => request('GET /health', {}),
+  listModels: () => request('GET /models', {}),
+  pullModel: (id: string, options: { force?: boolean } = {}) => request('POST /models/{model_id}/pull', { model_id: id }, { query: { force: options.force || undefined } }),
+  deleteModel: (id: string) => request('DELETE /models/{model_id}', { model_id: id }),
+  listJobs: () => request('GET /jobs', {}),
+  getJob: (id: string) => request('GET /jobs/{job_id}', { job_id: id }),
+  cancelJob: (id: string) => request('POST /jobs/{job_id}/cancel', { job_id: id }),
   eventsUrl: (id: string) => mediaUrl(`/jobs/${encodeURIComponent(id)}/events`),
-  getFonts: () => request<{ default_font: string; fonts: { key: string; family: string; style?: VisualizerStyle }[] }>('/fonts'),
+  getFonts: () => request('GET /fonts', {}),
   getFont: async (key: string) => new Uint8Array(await (await responseFor(`/fonts/${encodeURIComponent(key)}`)).arrayBuffer())
 })
 
 const projectApi = ({ request }: Transport) => ({
-  addSong: (sourcePath: string, title?: string) => request<Song>('/songs', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source_path: sourcePath, title })
-  }),
-  createProject: () => request<Song>('/songs', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({})
-  }),
-  setSource: (id: string, path: string) => request<Song>(`/songs/${encodeURIComponent(id)}/source`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path })
-  }),
-  openProject: (path: string, options: OpenProjectOptions = {}) => request<OpenProjectResult>('/projects/open', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, ...options })
-  }),
-  saveProject: (songId: string, path: string) => request<Song>('/projects/save', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: songId, path })
-  }),
-  recentProjects: () => request<RecentProject[]>('/projects/recent'),
-  removeRecentProject: (path: string) => request<RecentProject[]>('/projects/recent/remove', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path })
-  }),
-  legacySongs: () => request<LegacySong[]>('/projects/legacy'),
-  migrateSong: (songId: string, directory: string) => request<{ path: string }>('/projects/migrate', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: songId, directory })
-  }),
-  probeFolder: (directory: string) => request<{ ok: true; executable: string }>('/fs/probe', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ directory })
-  })
+  addSong: (sourcePath: string, title?: string) => request('POST /songs', {}, { json: { source_path: sourcePath, title } }),
+  createProject: () => request('POST /songs', {}, { json: {} }),
+  setSource: (id: string, path: string) => request('PUT /songs/{song_id}/source', { song_id: id }, { json: { path } }),
+  openProject: (path: string, options: OpenProjectOptions = {}) => request('POST /projects/open', {}, { json: { path, ...options } }),
+  saveProject: (songId: string, path: string) => request('POST /projects/save', {}, { json: { song_id: songId, path } }),
+  recentProjects: () => request('GET /projects/recent', {}),
+  removeRecentProject: (path: string) => request('POST /projects/recent/remove', {}, { json: { path } }),
+  legacySongs: () => request('GET /projects/legacy', {}),
+  migrateSong: (songId: string, directory: string) => request('POST /projects/migrate', {}, { json: { song_id: songId, directory } }),
+  probeFolder: (directory: string) => request('POST /fs/probe', {}, { json: { directory } })
 })
 
 const songApi = ({ request }: Transport) => ({
-  getSong: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}`),
-  updateSong: (id: string, body: { title?: string; artist?: string | null; make_settings?: Partial<Song['make_settings']>; export_defaults?: ScreenSettingsPatch; mixer_key?: Variant }) => request<Song>(`/songs/${encodeURIComponent(id)}`, {
-    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-  }),
-  deleteSong: (id: string) => request<{ deleted_path: string }>(`/songs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  setBackground: (id: string, imagePath: string) => request<Song>(`/songs/${encodeURIComponent(id)}/background`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image_path: imagePath })
-  }),
-  deleteBackground: (id: string) => request<Song>(`/songs/${encodeURIComponent(id)}/background`, { method: 'DELETE' }),
-  makeSong: (id: string) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/make`, { method: 'POST' }),
-  exportSong: (id: string, body: ExportRequest) => request<{ job_id: string }>(`/songs/${encodeURIComponent(id)}/export`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-  })
+  getSong: (id: string) => request('GET /songs/{song_id}', { song_id: id }),
+  updateSong: (id: string, body: { title?: string; artist?: string | null; make_settings?: Partial<Song['make_settings']>; export_defaults?: ScreenSettingsPatch; mixer_key?: Variant }) => request('PATCH /songs/{song_id}', { song_id: id }, { json: body }),
+  deleteSong: (id: string) => request('DELETE /songs/{song_id}', { song_id: id }),
+  setBackground: (id: string, imagePath: string) => request('PUT /songs/{song_id}/background', { song_id: id }, { json: { image_path: imagePath } }),
+  deleteBackground: (id: string) => request('DELETE /songs/{song_id}/background', { song_id: id }),
+  makeSong: (id: string) => request('POST /songs/{song_id}/make', { song_id: id }),
+  exportSong: (id: string, body: ExportRequest) => request('POST /songs/{song_id}/export', { song_id: id }, { json: body })
 })
 
 const lyricsApi = ({ request }: Transport) => ({
-  parseLyrics: (text: string, language: string, ruby = false, format: LyricsFormat = 'auto') => request<ParsedLyrics>('/lyrics/parse', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, language, ruby, format })
-  }),
-  readLyricsFile: (path: string) => request<{ text: string }>('/lyrics/read', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path })
-  }),
-  getLyricsEditor: (id: string) => request<LyricsEditorState>(`/songs/${encodeURIComponent(id)}/lyrics/editor`),
-  saveLyricsEditor: (id: string, body: LyricsEditorState) => request<Song>(`/songs/${encodeURIComponent(id)}/lyrics/editor`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-  }),
-  getEditorTiming: (id: string) => request<{ blocks: TimingBlock[] }>(`/songs/${encodeURIComponent(id)}/timing`),
-  saveTimingBlocks: (id: string, blocks: TimingUpdate[]) => request<{ blocks: TimingBlock[]; problems: TimingProblem[] }>(`/songs/${encodeURIComponent(id)}/timing`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ blocks })
-  })
+  parseLyrics: (text: string, language: string, ruby = false, format: LyricsFormat = 'auto') => request('POST /lyrics/parse', {}, { json: { text, language, ruby, format } }),
+  readLyricsFile: (path: string) => request('POST /lyrics/read', {}, { json: { path } }),
+  getLyricsEditor: (id: string) => request('GET /songs/{song_id}/lyrics/editor', { song_id: id }),
+  saveLyricsEditor: (id: string, body: LyricsEditorState) => request('PUT /songs/{song_id}/lyrics/editor', { song_id: id }, { json: body }),
+  getEditorTiming: (id: string) => request('GET /songs/{song_id}/timing', { song_id: id }),
+  saveTimingBlocks: (id: string, blocks: TimingUpdate[]) => request('PUT /songs/{song_id}/timing', { song_id: id }, { json: { blocks } })
 })
 
 const soundApi = ({ request, responseFor, mediaUrl }: Transport) => ({
-  getWaveform: (id: string, points = 1200, kind: WaveformKind = 'vocals') => request<Waveform>(`/songs/${encodeURIComponent(id)}/waveform?points=${points}${kind === 'vocals' ? '' : `&kind=${kind}`}`),
-  getWaveformRange: (id: string, start: number, end: number, points: number) => request<WaveformRange>(`/songs/${encodeURIComponent(id)}/waveform?start=${start}&end=${end}&points=${points}`),
-  getNotes: (id: string, signal?: AbortSignal) => request<SongNotes>(`/songs/${encodeURIComponent(id)}/notes`, { signal }),
-  saveNotes: (id: string, notes: VocalNote[] | null) => request<SongNotes>(`/songs/${encodeURIComponent(id)}/notes`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes })
-  }),
+  getWaveform: (id: string, points = 1200, kind: WaveformKind = 'vocals') => request('GET /songs/{song_id}/waveform', { song_id: id }, { query: { points, kind: kind === 'vocals' ? undefined : kind } }),
+  getWaveformRange: async (id: string, start: number, end: number, points: number) => {
+    const wave = await request('GET /songs/{song_id}/waveform', { song_id: id }, { query: { start, end, points } })
+    if (!('start' in wave)) throw new Error('파형 구간을 읽을 수 없습니다.')
+    return wave
+  },
+  getNotes: (id: string, signal?: AbortSignal) => request('GET /songs/{song_id}/notes', { song_id: id }, { signal }),
+  saveNotes: (id: string, notes: VocalNote[] | null) => request('PUT /songs/{song_id}/notes', { song_id: id }, { json: { notes } }),
   audioUrl: (id: string, kind: 'mix' | 'vocals') => mediaUrl(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}`),
   mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide' | 'original', method: MrMethod, signal?: AbortSignal, semitones = 0) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&mr_method=${method}&scaled=true${semitones ? `&semitones=${semitones}` : ''}`, { signal })),
-  previewPeak: (id: string, method: MrMethod, guide: boolean, db: number, signal?: AbortSignal, semitones = 0) => request<{ reduction_db: number }>(`/songs/${encodeURIComponent(id)}/preview/peak?mr_method=${method}&guide=${guide}${guide ? `&guide_db=${db}` : ''}${semitones ? `&semitones=${semitones}` : ''}`, { signal }),
-  playbackKeys: (id: string, method: MrMethod, signal?: AbortSignal) => request<{ semitones: number[] }>(`/songs/${encodeURIComponent(id)}/playback/keys?mr_method=${method}`, { signal }),
+  previewPeak: (id: string, method: MrMethod, guide: boolean, db: number, signal?: AbortSignal, semitones = 0) => request('GET /songs/{song_id}/preview/peak', { song_id: id }, {
+    query: { mr_method: method, guide, guide_db: guide ? db : undefined, semitones: semitones || undefined }, signal
+  }),
+  playbackKeys: (id: string, method: MrMethod, signal?: AbortSignal) => request('GET /songs/{song_id}/playback/keys', { song_id: id }, { query: { mr_method: method }, signal }),
   previewKey: async (id: string, body: PreviewKeyRequest, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/preview/key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }), true)
 })
 
 const previewApi = ({ request, mediaUrl }: Transport) => ({
-  previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[]; ruby?: boolean | null; title_card?: ExportSettings['title_card']; countdown?: ExportSettings['countdown']; square_view?: SquareView; wide_view?: WideView; box_tone?: BoxTone; background?: VideoBackground; visualizer_style: VisualizerStyle }) => request<{ ass: string; overflow: number }>(`/songs/${encodeURIComponent(id)}/preview/subtitles`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-  }),
-  startPreviewVideo: (id: string) => request<{ ready: true } | { job_id: string }>(`/songs/${encodeURIComponent(id)}/preview/video`, { method: 'POST' }),
+  previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[]; ruby?: boolean | null; title_card?: ExportSettings['title_card']; countdown?: ExportSettings['countdown']; square_view?: SquareView; wide_view?: WideView; box_tone?: BoxTone; background?: VideoBackground; visualizer_style: VisualizerStyle }) => request('POST /songs/{song_id}/preview/subtitles', { song_id: id }, { json: body }),
+  startPreviewVideo: (id: string) => request('POST /songs/{song_id}/preview/video', { song_id: id }),
   previewVideoUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/video`),
   previewBackgroundUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/background`),
-  getVisualizerScene: (id: string, query: VisualizerSceneQuery, signal?: AbortSignal) => {
-    const params = new URLSearchParams({ square_view: query.square_view, wide_view: query.wide_view })
-    if (query.box_tone) params.set('box_tone', query.box_tone)
-    if (query.background) params.set('background', query.background)
-    return request<VisualizerScene>(`/songs/${encodeURIComponent(id)}/visualizer?${params.toString()}`, { signal })
-  },
-  waitVisualizerRequests: (after: number, signal?: AbortSignal) => request<VisualizerRequests>(`/visualizer/requests?after=${after}`, { signal }),
-  getVisualizerRequest: (id: string) => request<VisualizerFrameSpec>(`/visualizer/requests/${encodeURIComponent(id)}`),
-  postVisualizerFrames: (id: string, seq: number, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal) => request<{ ok: true }>(`/visualizer/requests/${encodeURIComponent(id)}/frames?seq=${seq}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body, signal
-  }),
-  failVisualizerRequest: (id: string, message: string) => request<{ ok: true }>(`/visualizer/requests/${encodeURIComponent(id)}/fail`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: message.slice(0, 500) })
-  })
+  getVisualizerScene: (id: string, { square_view, wide_view, box_tone, background }: VisualizerSceneQuery, signal?: AbortSignal) => request('GET /songs/{song_id}/visualizer', { song_id: id }, { query: { square_view, wide_view, box_tone, background }, signal }),
+  waitVisualizerRequests: (after: number, signal?: AbortSignal) => request('GET /visualizer/requests', {}, { query: { after }, signal }),
+  getVisualizerRequest: (id: string) => request('GET /visualizer/requests/{request_id}', { request_id: id }),
+  postVisualizerFrames: (id: string, seq: number, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal) => request('POST /visualizer/requests/{request_id}/frames', { request_id: id }, { query: { seq }, bytes: body, signal }),
+  failVisualizerRequest: (id: string, message: string) => request('POST /visualizer/requests/{request_id}/fail', { request_id: id }, { json: { message: message.slice(0, 500) } })
 })
 
 const tasteApi = ({ request, responseFor }: Transport) => ({
-  startTaste: (id: string, modelId: string, start: number) => request<{ taste_id: string; job_id: string | null }>(`/songs/${encodeURIComponent(id)}/taste`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model_id: modelId, start })
-  }),
-  listTastes: (id: string) => request<{ items: TasteResult[]; mr_method: MrMethod }>(`/songs/${encodeURIComponent(id)}/taste`),
+  startTaste: (id: string, modelId: string, start: number) => request('POST /songs/{song_id}/taste', { song_id: id }, { json: { model_id: modelId, start } }),
+  listTastes: (id: string) => request('GET /songs/{song_id}/taste', { song_id: id }),
   tasteTrack: async (id: string, tasteId: string, kind: TasteKind, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/taste/${encodeURIComponent(tasteId)}/audio?kind=${kind}`, { signal })),
   tasteSource: async (id: string, start: number, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/taste/source?start=${start}`, { signal }))
 })
 
 const recordingApi = ({ request, responseFor }: Transport) => ({
-  analyzeRecording: (id: string, recording: string, body: { takes: RecordedTake[]; mr_method: MrMethod }) => request<{ job_id: string }>(`${recordingPath(id, recording)}/analyze`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-  }),
-  recordedPitch: (id: string, recording: string, signal?: AbortSignal) => request<{ hop: number; f0: number[] }>(`${recordingPath(id, recording)}/pitch`, { signal }),
+  analyzeRecording: (id: string, recording: string, body: { takes: RecordedTake[]; mr_method: MrMethod }) => request('POST /songs/{song_id}/recordings/{recording_id}/analyze', { song_id: id, recording_id: recording }, { json: body }),
+  recordedPitch: (id: string, recording: string, signal?: AbortSignal) => request('GET /songs/{song_id}/recordings/{recording_id}/pitch', { song_id: id, recording_id: recording }, { signal }),
   recordedSound: async (id: string, recording: string, kind: 'backing' | 'voice', range: { frame: number; frames: number }, signal?: AbortSignal) => (await responseFor(`${recordingPath(id, recording)}/sound?kind=${kind}&frame=${range.frame}&frames=${range.frames}`, { signal })).arrayBuffer(),
-  exportRecording: (id: string, recording: string, body: { output_dir: string; voice_db: number }) => request<{ job_id: string }>(`${recordingPath(id, recording)}/export`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-  })
+  exportRecording: (id: string, recording: string, body: { output_dir: string; voice_db: number }) => request('POST /songs/{song_id}/recordings/{recording_id}/export', { song_id: id, recording_id: recording }, { json: body })
 })
 
 export function createApi(options: ApiOptions) {

@@ -4,8 +4,9 @@ import { formatTime, parseTime } from '@/features/editor/timeFormat'
 import { besideRange, characterRange, distributeCharacters, draftUpdates, keepSyllableZoom, moveBlock, panKeeping, moveBlocks, moveCharacters, resizeBlock, resizeBlockExactly, sameSlotIssues, revealRange, sameSlotProblems, syllableCenter, syllableZoomAt, windowAt, zoomAround, type Drafts } from '@/features/editor/timelineLogic'
 import sameSlotCases from './fixtures/sameSlotCases.json'
 import autoOpenCases from './fixtures/autoOpenCases.json'
+import { timingBlock } from './fixtures'
 
-const block: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.4, end: 1.8 }, { text: '나', start: 1.8, end: 2.4 }] }
+const block: TimingBlock = timingBlock({ index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.4, end: 1.8 }, { text: '나', start: 1.8, end: 2.4 }] })
 
 describe('음절 줄 확대', () => {
   const zoom = { base: 20, block: 0, view: [4, 6] as [number, number] }
@@ -187,7 +188,7 @@ describe('블록 편집', () => {
   })
   it.each(sameSlotCases)('서버와 같은 글자 구간 판정: $name', (testCase) => {
     const { start, end, levels } = testCase
-    const line = (index: number, left: number, right: number): TimingBlock => ({ ...block, index, show: Math.max(0, left - 1), hide: right + 0.6, chars: [{ text: '가', start: left, end: right }] })
+    const line = (index: number, left: number, right: number): TimingBlock => timingBlock({ index, key: 'a', text: '가', show: Math.max(0, left - 1), hide: right + 0.6, chars: [{ text: '가', start: left, end: right }] })
     const kind = 'kind' in testCase ? testCase.kind : undefined
     const previous = line(0, ('prevStart' in testCase ? testCase.prevStart : undefined) ?? 10, ('prevEnd' in testCase ? testCase.prevEnd : undefined) ?? 11)
     let current = line(2, start, end)
@@ -203,7 +204,7 @@ describe('블록 편집', () => {
     expect(Object.fromEntries(sameSlotProblems([previous, line(1, 12, 13), current], drafts))).toEqual(levels)
   })
   it('요청과 관계없는 먼 같은 자리 줄은 노랗게 표시하지 않는다', () => {
-    const line = (index: number, start: number, end: number): TimingBlock => ({ ...block, index, chars: [{ text: '가', start, end }] })
+    const line = (index: number, start: number, end: number): TimingBlock => timingBlock({ index, key: 'a', text: '가', chars: [{ text: '가', start, end }] })
     const lines = [line(0, 1, 2), line(4, 10, 11), line(6, 11.4, 12)]
     expect(sameSlotProblems(lines, { 0: lines[0] }).size).toBe(0)
     expect(Object.fromEntries(sameSlotProblems(lines, { 4: lines[1] }))).toEqual({ 4: 'warning' })

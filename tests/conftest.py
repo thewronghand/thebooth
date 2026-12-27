@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import contract_check
 from thebooth import paths
 
 REAL_MODELS_ROOT = paths.models_dir()
@@ -28,11 +29,20 @@ def pytest_configure() -> None:
     _path_patch.setattr(paths, "cache_dir", lambda: root / "cache")
     _path_patch.setattr(paths, "align_log_dir", lambda: root / "logs" / "align")
     _path_patch.delenv("THEBOOTH_FFMPEG", raising=False)
+    contract_check.install(_path_patch)
 
 
 def pytest_unconfigure() -> None:
     _path_patch.undo()
     _test_storage.cleanup()
+
+
+@pytest.fixture(autouse=True)
+def responses_match_contract() -> Iterator[None]:
+    """이 테스트가 받은 JSON 응답이 앱과 약속한 모양과 같은지 본다."""
+    contract_check.mismatches.clear()
+    yield
+    assert contract_check.mismatches == []
 
 
 def link_directory(link: Path, target: Path) -> None:

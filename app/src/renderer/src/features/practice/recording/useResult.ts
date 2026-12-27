@@ -14,6 +14,10 @@ export type Scoring =
 
 const FAILED = '점수를 계산하지 못했습니다.'
 
+function analysisIn(result: JobSnapshot['result']): RecordingAnalysis | null {
+  return typeof result === 'object' && result !== null && 'voice_gain' in result ? result : null
+}
+
 export function useResult(api: Api, song: Song, recording: KeptRecording, lines: readonly Line[]): Scoring {
   const [attempt, setAttempt] = useState(0)
   const [jobId, setJobId] = useState<string | null>(null)
@@ -37,7 +41,7 @@ export function useResult(api: Api, song: Song, recording: KeptRecording, lines:
       if (!signal.aborted) setMaterial({ pitch, notes })
     }).catch((reason: unknown) => { if (!signal.aborted) setFailure(errorMessage(reason, FAILED)) })
   }, [api, song.id, id, done])
-  const analysis = done ? snapshot.result as RecordingAnalysis : null
+  const analysis = done ? analysisIn(snapshot.result) : null
   const final = useMemo(() => material && analysis
     ? finalScore({ notes: material.notes.map(([start, end, midi]) => ({ start, end, midi })), takes, pitch: material.pitch, lines, speaker: analysis.speaker, clean: analysis.clean })
     : null, [material, analysis, takes, lines])

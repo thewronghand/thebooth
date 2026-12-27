@@ -35,9 +35,10 @@ import type { LaneMutes } from '@/features/editor/LaneHeads'
 import { TimelinePlaceholder } from '@/features/editor/Timeline'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { RunningMakeGuard } from '@/features/editor/RunningMakeGuard'
+import { exportDefaults, songOf, songSource, timingBlock } from './fixtures'
 
-const song: Song = { id: '20261113-abcdef', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
-const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
+const song: Song = songOf({ id: '20261113-abcdef', title: '곡', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null })
+const row: TimingBlock = timingBlock({ index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] })
 const wave = { duration: 10, points: 2, values: [[0, 0], [0, 0]] }
 const warning: TimingProblem = { index: 0, level: 'warning', code: 'hide_shortened', message: '1번째 블록이 일찍 사라집니다.', seconds: 0.1 }
 const error: TimingProblem = { index: 0, level: 'error', code: 'unplaceable', message: '1번째 블록의 표시 시간을 배치할 수 없습니다.' }
@@ -1202,7 +1203,7 @@ describe('편집기 상단과 화면 설정', () => {
     const previewResolution = () => (element(parent!.tree, (item) => item.type === Monitor).props.settings as { resolution: string }).resolution
     const overlay = () => findElement(parent!.tree, (item) => item.type === ScreenApplying)
     const resolution = () => element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
-    for (const current of [{ ...song, export_defaults: { square_view: 'graph' } }, { ...song, note_count: 0, export_defaults: { square_view: 'graph' } }] as const) {
+    for (const current of [{ ...song, export_defaults: exportDefaults({ square_view: 'graph' }) }, { ...song, note_count: 0, export_defaults: exportDefaults({ square_view: 'graph' }) }]) {
       await mount(current)
       ;(resolution().props.onValueChange as (value: string) => void)('1920x1080'); await parent!.flush()
       click(applyButton()); await parent!.flush()
@@ -1271,7 +1272,7 @@ describe('편집기 상단과 화면 설정', () => {
   it('루비 없는 곡은 루비 표시를 비활성화한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
-    await mount({ ...song, has_ruby: false, export_defaults: { ruby: true } })
+    await mount({ ...song, has_ruby: false, export_defaults: exportDefaults({ ruby: true }) })
     const checkbox = element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === '루비 표시')
     expect(checkbox.props.disabled).toBe(true)
     expect(checkbox.props.checked).toBe(false)
@@ -1287,7 +1288,7 @@ describe('편집기 상단과 화면 설정', () => {
     ['음표가 오래됐으면', { status: { separation: 'ready', notes: 'stale', alignment: 'ready' } }, '먼저 만들기를 마쳐 주세요.'],
     ['찾은 음표가 0개면', { note_count: 0 }, '이 곡에 음표가 없습니다.']
   ] as const)('%s 비주얼라이저를 잠그고 이유를 단다', async (_name, patch, reason) => {
-    await mount({ ...song, ...patch, export_defaults: { square_view: 'radar', wide_view: 'bars' } })
+    await mount({ ...song, ...patch, export_defaults: exportDefaults({ square_view: 'radar', wide_view: 'bars' }) })
     const picker = visualizerPicker()
     expect(picker.props.disabled).toBe(true)
     expect([picker.props.square, picker.props.wide]).toEqual(['off', 'off'])
@@ -1312,7 +1313,7 @@ describe('편집기 상단과 화면 설정', () => {
   it('박스 색을 적용하면 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
-    await mount({ ...song, export_defaults: { box: true } })
+    await mount({ ...song, export_defaults: exportDefaults({ box: true }) })
     const tone = () => element(parent!.tree, (item) => item.type === Select && item.props.label === '박스 색')
     expect(tone().props.value).toBe('dark')
     for (const value of ['light', 'auto', 'dark']) {
@@ -1325,7 +1326,7 @@ describe('편집기 상단과 화면 설정', () => {
   it.each(['해상도', '배경', '박스 색'])('%s에서 지금 값을 다시 고르면 적용할 것이 없다', async (label) => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
-    await mount({ ...song, export_defaults: { box: true } })
+    await mount({ ...song, export_defaults: exportDefaults({ box: true }) })
     const select = element(parent!.tree, (item) => item.type === Select && item.props.label === label)
     ;(select.props.onValueChange as (value: unknown) => void)(select.props.value); await parent!.flush()
     expect(applyButton().props.disabled).toBe(true)
@@ -1335,7 +1336,7 @@ describe('편집기 상단과 화면 설정', () => {
   it('박스 불투명도는 값이 바뀌었을 때만 적용할 것이 생긴다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
-    await mount({ ...song, export_defaults: { box: true } })
+    await mount({ ...song, export_defaults: exportDefaults({ box: true }) })
     const commit = (value: string) => (element(parent!.tree, (item) => item.type === BoxOpacityInput).props.onCommit as (value: string) => void)(value)
     commit('60'); await parent!.flush()
     expect(applyButton().props.disabled).toBe(true)
@@ -1359,7 +1360,7 @@ describe('편집기 상단과 화면 설정', () => {
     ['모두 끄면', { box: false, square_view: 'off', wide_view: 'off' }, {}, true],
     ['비주얼라이저를 켰어도 음표가 없으면', { box: false, square_view: 'radar', wide_view: 'bars' }, { note_count: 0 }, true]
   ] as const)('%s 박스 색과 불투명도의 잠금이 정해진다', async (_name, export_defaults, patch, locked) => {
-    await mount({ ...song, ...patch, export_defaults })
+    await mount({ ...song, ...patch, export_defaults: exportDefaults(export_defaults) })
     expect(element(parent!.tree, (item) => item.type === Select && item.props.label === '박스 색').props.disabled).toBe(locked)
     expect(element(parent!.tree, (item) => item.type === BoxOpacityInput).props.disabled).toBe(locked)
     expect(lockReason('박스 색')).toBe(locked ? '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.' : null)
@@ -1369,7 +1370,7 @@ describe('편집기 상단과 화면 설정', () => {
     ['예전 음정 막대 설정을 레이더 + 음정 막대로', { pitch_bars: true }, ['radar', 'bars']],
     ['예전 음정 막대 위에 한 칸만 고친 설정을', { pitch_bars: true, square_view: 'off' }, ['off', 'bars']]
   ] as const)('%s 고른 채로 연다', async (_name, export_defaults, expected) => {
-    await mount({ ...song, export_defaults })
+    await mount({ ...song, export_defaults: exportDefaults(export_defaults) })
     const picker = visualizerPicker()
     expect(picker.props.disabled).toBe(false)
     expect([picker.props.square, picker.props.wide]).toEqual(expected)
@@ -1381,7 +1382,7 @@ describe('편집기 상단과 화면 설정', () => {
     let finish!: (updated: Song) => void
     const updateSong = vi.fn().mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve })).mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
-    await mount({ ...song, export_defaults: { title_card: { seconds: 5 }, countdown: { min_gap: 5 } } })
+    await mount({ ...song, export_defaults: exportDefaults({ title_card: { seconds: 5 }, countdown: { min_gap: 5 } }) })
     child!.unmount()
     child = new HookHarness(() => {
       const item = element(parent!.tree, (entry) => entry.props.label === label)
@@ -1409,7 +1410,7 @@ describe('편집기 상단과 화면 설정', () => {
     ['곡 정보 카드 길이', 2, 15],
     ['카운트다운 앞 공백', 3, 60]
   ] as const)('%s 입력은 0.5초 단위와 범위를 넘기고, 완성되지 않은 글자로 벗어나면 저장한 값으로 돌아간다', async (label, min, max) => {
-    await mount({ ...song, export_defaults: { title_card: { seconds: 5 }, countdown: { min_gap: 5 } } })
+    await mount({ ...song, export_defaults: exportDefaults({ title_card: { seconds: 5 }, countdown: { min_gap: 5 } }) })
     const found = element(parent!.tree, (entry) => entry.props.label === label)
     const onCommit = vi.fn(() => true)
     const harness = new HookHarness(() => (found.type as (props: Record<string, unknown>) => ReactNode)({ ...found.props, disabled: false, onCommit }))
@@ -1515,7 +1516,7 @@ describe('편집기 상단과 화면 설정', () => {
     const before: Song = remove ? { ...song, background: picture } : song
     const changed: Song = remove ? song : { ...song, background: picture }
     const keptBox = remove
-    const saved: Song = { ...changed, export_defaults: { background: remove ? 'solid' : 'image', box: keptBox } }
+    const saved: Song = { ...changed, export_defaults: exportDefaults({ background: remove ? 'solid' : 'image', box: keptBox }) }
     const updateSong = vi.fn().mockResolvedValue(saved)
     api = { ...api, setBackground: vi.fn().mockResolvedValue(changed), deleteBackground: vi.fn().mockResolvedValue(changed), updateSong } as unknown as Api
     Object.assign(window, { thebooth: { openFile: vi.fn().mockResolvedValue('/tmp/background.png') } })
@@ -1540,8 +1541,8 @@ describe('편집기 상단과 화면 설정', () => {
     expect(updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { background: 'solid', box: true } })
   })
   it('단색을 고른 채 배경 이미지를 지우면 고른 배경을 덮어쓰지 않는다', async () => {
-    const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' }, export_defaults: { background: 'solid' } }
-    const after: Song = { ...song, export_defaults: { background: 'solid' } }
+    const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' }, export_defaults: exportDefaults({ background: 'solid' }) }
+    const after: Song = { ...song, export_defaults: exportDefaults({ background: 'solid' }) }
     const deleteBackground = vi.fn().mockResolvedValue(after)
     const updateSong = vi.fn().mockResolvedValue(after)
     api = { ...api, deleteBackground, updateSong } as unknown as Api
@@ -1554,8 +1555,8 @@ describe('편집기 상단과 화면 설정', () => {
   })
   it('배경 이미지를 지워도 적용하지 않은 배경 선택은 이미지일 때만 바뀐다', async () => {
     const video = { ...song.source!, video: true }
-    const imageSong: Song = { ...song, source: video, background: { filename: 'background.png', original_name: '배경.png' }, export_defaults: { background: 'solid' } }
-    const after: Song = { ...song, source: video, export_defaults: { background: 'solid' } }
+    const imageSong: Song = { ...song, source: video, background: { filename: 'background.png', original_name: '배경.png' }, export_defaults: exportDefaults({ background: 'solid' }) }
+    const after: Song = { ...song, source: video, export_defaults: exportDefaults({ background: 'solid' }) }
     api = { ...api, deleteBackground: vi.fn().mockResolvedValue(after), updateSong: vi.fn().mockResolvedValue(after) } as unknown as Api
     for (const [picked, expected] of [['source', 'source'], ['image', 'solid']] as const) {
       await mount(imageSong)
@@ -1567,7 +1568,7 @@ describe('편집기 상단과 화면 설정', () => {
     }
   })
   it.each([false, true])('배경 이미지 처리 뒤 화면 설정 저장 실패를 구분한다 (삭제=%s)', async (remove) => {
-    const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' }, export_defaults: { background: 'image' } }
+    const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' }, export_defaults: exportDefaults({ background: 'image' }) }
     const before = remove ? imageSong : song
     const after = remove ? { ...song, export_defaults: { background: null } } : { ...imageSong, export_defaults: { background: 'solid' } }
     api = { ...api, setBackground: vi.fn().mockResolvedValue(after), deleteBackground: vi.fn().mockResolvedValue(after), updateSong: vi.fn().mockRejectedValue(new Error('patch')) } as unknown as Api

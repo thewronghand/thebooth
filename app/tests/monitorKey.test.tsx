@@ -15,14 +15,15 @@ vi.mock('@/features/editor/useMixer', async (importOriginal) => {
 
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { Monitor } from '@/features/editor/Monitor'
+import { exportDefaults, songOf, songSource } from './fixtures'
 
-const song: Song = {
-  id: '20261113-abcdef', title: '곡', added_at: null, unreadable: false, job: null, background: null, has_lyrics: true,
+const song: Song = songOf({
+  id: '20261113-abcdef', title: '곡', unreadable: false, job: null, background: null, has_lyrics: true,
   status: { separation: 'ready', notes: 'ready', alignment: 'ready' },
-  source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 },
+  source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }),
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' },
-  has_lyrics_extra: false, export_defaults: { pitch_bars: true }, last_job: null
-}
+  has_lyrics_extra: false, export_defaults: exportDefaults({ pitch_bars: true }), last_job: null
+})
 let harness: HookHarness | undefined
 
 beforeEach(() => {
