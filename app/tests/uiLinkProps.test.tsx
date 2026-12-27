@@ -15,7 +15,7 @@ afterEach(() => { for (const harness of harnesses.splice(0)) harness.unmount() }
 function link(tree: ReactNode, text: string): Element { const result = findElement(tree, (item) => item.props.appearance === 'link' && item.props.children === text); if (!result) throw new Error(`링크가 없습니다: ${text}`); return result }
 it('시작 화면과 내보내기의 링크는 문장 색을 상속한다', async () => {
   const api = { recentProjects: async () => { throw new Error('오류') }, legacySongs: async () => [] } as unknown as Api
-  const list = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onPrepare: () => {} }))
+  const list = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {} }))
   const form = new HookHarness(() => ExportForm({ song, models: [], busy: false, onPrepare: () => {}, onExport: () => {}, value: { ...initialExport(null), formats: ['mp4'] }, onChange: () => {} }))
   harnesses.push(list, form); await list.flush(); await form.flush()
   for (const item of [link(list.tree, '환경 설정에서 받기'), link(list.tree, '다시 불러오기'), link(form.tree, '환경 설정')]) expect(item.props.color).toBe('inherit')

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { ReactNode } from 'react'
 import { Checkbox, Modal, Textarea } from '@thewrong/ui'
 import { ApiError, type Api, type ParsedLyrics, type Song } from '@/lib/api'
@@ -40,7 +40,7 @@ const byId = (tree: ReactNode, id: string): Element => {
 let harness: HookHarness | undefined
 let currentSong = song
 let save: ReturnType<typeof vi.fn>
-let onDirty: ReturnType<typeof vi.fn>
+let onDirty: Mock<(dirty: boolean) => void>
 const openFile = vi.fn()
 const readLyricsFile = vi.fn()
 

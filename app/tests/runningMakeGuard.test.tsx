@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { Modal } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import { findElement, HookHarness } from './hookHarness'
@@ -9,7 +9,7 @@ import { createLeaveGuards, type LeaveDecision } from '@/features/editor/leaveGu
 
 let harness: HookHarness | undefined
 let job: string | null
-let onCancel: ReturnType<typeof vi.fn>
+let onCancel: Mock<(job: string) => void>
 let guards: ReturnType<typeof createLeaveGuards>
 
 async function mount(): Promise<HookHarness> {

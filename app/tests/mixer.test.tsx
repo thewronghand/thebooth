@@ -762,10 +762,10 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
 
   it('키를 만드는 동안과 실패·취소 때는 저장하지 않고, 다시 시도해 만들면 저장한다', async () => {
     await ready()
-    const track = api.mixerTrack as ReturnType<typeof vi.fn>
+    const track = vi.mocked(api.mixerTrack)
     const original = track.getMockImplementation()!
     let release: () => void = () => {}
-    track.mockImplementation(async (...args: unknown[]) => { await new Promise<void>((resolve) => { release = resolve }); return original(...args) })
+    track.mockImplementation(async (...args) => { await new Promise<void>((resolve) => { release = resolve }); return original(...args) })
     mixer.makeKey({ key: 3, gender: null }); await flush(); await flush()
     expect(mixer.keyLoading).toBe(3); expect(mixer.key).toBe(0); expect(bodies()).toEqual([])
     mixer.cancelKey(); await flush(); release(); await flush(); await flush()
@@ -814,10 +814,10 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     await ready()
     mixer.makeKey({ key: 3, gender: null })
     for (let i = 0; i < 8 && mixer.playKey !== 3; i += 1) await flush()
-    const track = api.mixerTrack as ReturnType<typeof vi.fn>
+    const track = vi.mocked(api.mixerTrack)
     const original = track.getMockImplementation()!
     const releases: Array<() => void> = []
-    track.mockImplementation(async (...args: unknown[]) => { await new Promise<void>((resolve) => { releases.push(resolve) }); return original(...args) })
+    track.mockImplementation(async (...args) => { await new Promise<void>((resolve) => { releases.push(resolve) }); return original(...args) })
     mixer.makeKey({ key: 5, gender: null }); await flush()
     held.shift()!(); for (let i = 0; i < 4; i += 1) await flush()
     expect(mixer.keyLoading).toBe(5)

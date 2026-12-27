@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { ApiError, type Api, type Song } from '@/lib/api'
 import { WRITE_BLOCKED_WINDOWS, type FolderCheck } from '@shared/writeAccess'
 import { HookHarness } from './hookHarness'
@@ -20,7 +20,7 @@ const bridge = {
 let harness: HookHarness | undefined
 let saveProject: ReturnType<typeof vi.fn>
 let probeFolder: ReturnType<typeof vi.fn>
-let setSong: ReturnType<typeof vi.fn>
+let setSong: Mock<(song: Song) => void>
 beforeEach(() => {
   notice.mockClear(); bridge.saveProjectDialog.mockClear(); bridge.addRecentProject.mockClear(); bridge.probeFolder.mockClear()
   bridge.platform = 'win32'

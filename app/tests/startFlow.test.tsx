@@ -1,7 +1,7 @@
 import { Button, Modal } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ProjectCommand } from '@shared/ipc'
+import type { ProjectCommand, WindowLayout } from '@shared/ipc'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 const mocks = vi.hoisted(() => ({
@@ -32,7 +32,7 @@ let command: ((value: ProjectCommand) => void) | undefined
 const bridge = {
   onProjectCommand: vi.fn((callback: (value: ProjectCommand) => void) => { command = callback; return () => {} }),
   projectReady: vi.fn(async () => {}),
-  setWindowLayout: vi.fn(async () => {}),
+  setWindowLayout: vi.fn<(layout: WindowLayout) => Promise<void>>(async () => {}),
   openProjectDialog: vi.fn(async (): Promise<string | null> => '/docs/노래.booth'),
   addRecentProject: vi.fn(async () => {}),
   openFile: vi.fn(async (): Promise<string | null> => '/music/원곡.wav'),

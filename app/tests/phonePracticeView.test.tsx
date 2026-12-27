@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { readPracticeFile } from '@/features/practice/file/practiceFile'
 import { practiceView } from '@/phone/practiceScreenSource'
 import { recolorSubtitles, SUBTITLE_COLORS } from '@/phone/subtitleColors'
-import type { VisualizerStyle } from '@/lib/api'
+import type { Api, VisualizerStyle } from '@/lib/api'
 import kept from './fixtures/subtitleThemes.json'
 
 it('폰 연습 화면은 연습 파일에서 비주얼라이저 칸만 받고, 그림체는 받지 않는다', async () => {
@@ -14,7 +14,7 @@ it('폰 연습 화면은 연습 파일에서 비주얼라이저 칸만 받고, �
 })
 
 const STYLES: VisualizerStyle[] = ['smooth', 'dots', 'rpg']
-const request = (style: VisualizerStyle) => ({ resolution: '1280x720', box: false, box_opacity: 60, draft: [], visualizer_style: style }) as const
+const request = (style: VisualizerStyle): Parameters<Api['previewSubtitles']>[1] => ({ resolution: '1280x720', box: false, box_opacity: 60, draft: [], visualizer_style: style })
 
 it('가사 색 표와 바꾼 결과가 PC(파이썬)와 같다', () => {
   expect(SUBTITLE_COLORS).toEqual(kept.colors)

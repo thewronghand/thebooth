@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ReactElement, ReactNode } from 'react'
-import type { Api, Song } from '@/lib/api'
+import type { AlignmentIssues, Api, Song } from '@/lib/api'
 import { findElement, HookHarness } from './hookHarness'
 
 const shared = vi.hoisted(() => ({ session: {} as Record<string, unknown> }))
@@ -104,10 +104,10 @@ async function mountContent(current: () => Song, firstMakes?: Set<string>, extra
 }
 async function update(): Promise<void> { parent!.rerender(); await parent!.flush(); content!.rerender(); await content!.flush() }
 
-it.each([
+it.each<[string, AlignmentIssues | null, number]>([
   ['가사 확인이 필요 없으면', null, 0],
   ['정렬 못 한 블록이 남으면 가사로 안내하며', { kind: 'alignment' as const, reason: 'partial', message: '', suggestions: [], failed_blocks: [2], suspects: [], log_path: null }, 1]
-] as const)('첫 만들기가 done으로 끝나고 곡 상세가 그 결과를 받으면 %s 만들기 창을 닫고 첫 만들기를 끝낸다', async (_, issues, focus) => {
+])('첫 만들기가 done으로 끝나고 곡 상세가 그 결과를 받으면 %s 만들기 창을 닫고 첫 만들기를 끝낸다', async (_, issues, focus) => {
   let current: Song = { ...song, job: null, status: { separation: 'none', notes: 'none', alignment: 'none' } }
   const firstMakes = new Set<string>()
   shared.session = session(current, null)

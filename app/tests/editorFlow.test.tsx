@@ -1442,7 +1442,7 @@ describe('편집기 상단과 화면 설정', () => {
     await parent.flush()
     expect(getWaveform).not.toHaveBeenCalled()
     expect(element(parent.tree, (item) => item.type === TimelinePlaceholder).props.wave).toBe('loading')
-    const mutes = () => element(parent.tree, (item) => item.type === TimelinePlaceholder).props.mutes as LaneMutes
+    const mutes = () => element(parent!.tree, (item) => item.type === TimelinePlaceholder).props.mutes as LaneMutes
     expect(mutes()).toMatchObject({ muted: { vocals: false, mr: false, original: true }, reason: '믹서가 준비되면 쓸 수 있습니다.' })
     mutes().onToggle('vocals'); await parent.flush()
     expect(mutes().muted.vocals).toBe(true)

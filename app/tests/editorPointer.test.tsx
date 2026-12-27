@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { ReactNode } from 'react'
 import type { Api, TimingBlock } from '@/lib/api'
 import { defaultMutes } from './fixtures/lanes'
@@ -14,8 +14,8 @@ const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '첫째 줄'
 const api = { getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }) } as unknown as Api
 const waveform = { duration: 10, points: 2, values: [[0, 0], [0, 0]] as [number, number][] }
 let harness: HookHarness | undefined
-let onSelect: ReturnType<typeof vi.fn>
-let onChange: ReturnType<typeof vi.fn>
+let onSelect: Mock<Parameters<typeof Timeline>[0]['onSelect']>
+let onChange: Mock<Parameters<typeof Timeline>[0]['onChange']>
 let emptyState: EmptyTimeline = 'empty'
 let blocks: TimingBlock[] = [row]
 let selected = 0
@@ -64,7 +64,7 @@ describe('음절 줄 확대', () => {
   const bar = () => labelled('선택 블록 글자 경계')
   const far: TimingBlock = { ...row, chars: [{ text: '가', start: 6, end: 6.5 }, { text: '나', start: 6.5, end: 7 }] }
   const key = (name: string) => ({ key: name, shiftKey: false, preventDefault: () => {} })
-  const keepChanges = () => onChange.mockImplementation((next: TimingBlock) => { blocks = [next]; harness!.rerender() })
+  const keepChanges = () => onChange.mockImplementation((next) => { blocks = [next].flat(); harness!.rerender() })
   const prevented = vi.fn()
   async function attachWheel(): Promise<(event: object) => Promise<void>> {
     let wheel: ((event: object) => void) | undefined

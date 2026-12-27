@@ -11,7 +11,7 @@ vi.mock('@/hooks/useJob', async () => {
   return { useJob: (_id: string | null, onUpdate?: (state: JobEventsState) => void) => { const state = shared.job; useEffect(() => { onUpdate?.(state) }, [onUpdate, state]); return state } }
 })
 import { useSongController } from '@/features/songs/useSongController'
-import { initialExport } from '@/features/songs/songLogic'
+import { exportRequest, initialExport } from '@/features/songs/songLogic'
 
 const song: Song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'stale' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
 const running: Song = { ...song, job: { job_id: 'job-1', kind: 'make', status: 'running' } }
@@ -78,7 +78,7 @@ it('만들기와 내보내기 호출에서 각각 해당 API와 설정을 전달
   const exportSong = vi.fn().mockResolvedValue({ job_id: 'export' })
   await mount({ getSong: async () => song, makeSong, exportSong } as unknown as Api)
   expect(await state.start('make')).toBe(true); await harness!.flush()
-  const form = { ...initialExport(null), output_dir: '/tmp' }
+  const form = exportRequest({ ...initialExport(null), output_dir: '/tmp' }, 'smooth')
   expect(await state.start('export', form)).toBe(true); await harness!.flush()
   expect(makeSong).toHaveBeenCalledWith(song.id)
   expect(exportSong).toHaveBeenCalledWith(song.id, form)

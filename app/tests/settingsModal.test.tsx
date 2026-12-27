@@ -89,7 +89,7 @@ describe('실행 환경: 셀렉트 + 적용', () => {
     expect(select().props.value).toBe('cpu')
     expect(text(harness!.tree)).not.toContain('준비되었습니다')
     expect(text(harness!.tree)).not.toContain('사용하도록 설정')
-    harness.unmount()
+    harness!.unmount()
     bridge.platform = 'darwin'
     await mount({ status: 'ready', variant: 'default' })
     expect(select().props.options).toEqual([{ value: 'default', label: 'Apple Silicon (MPS)' }])

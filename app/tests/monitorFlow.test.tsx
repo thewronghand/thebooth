@@ -201,7 +201,7 @@ it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처
   const fontCache = new SubtitleFontCache()
   let props: Parameters<typeof Monitor>[0]
   const render = () => {
-    props = { api, song, settings, draft, audio, playing, position, reloadKey: null, proxyFailed: false, fontCache }
+    props = { api, song, settings, draft, semitones: 0, audio, playing, position, reloadKey: null, proxyFailed: false, fontCache }
     const tree = Monitor(props)
     setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
     setRef(element(tree, (item) => item.type === 'video'), video)
@@ -365,7 +365,7 @@ it('연속 드래그 중 완료된 요청을 반영하고 늦은 옛 응답은 �
   const fontCache = new SubtitleFontCache()
   let draft: TimingUpdate[] = []
   parent = new HookHarness(() => {
-    const tree = Monitor({ api, song, settings, draft, audio, playing: false, position: 2, reloadKey: null, proxyFailed: false, fontCache })
+    const tree = Monitor({ api, song, settings, draft, semitones: 0, audio, playing: false, position: 2, reloadKey: null, proxyFailed: false, fontCache })
     setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
     setRef(element(tree, (item) => item.type === 'video'), video)
     return tree
@@ -424,7 +424,7 @@ it('렌더 오류 뒤 성공한 요청은 새 캔버스 시도를 만들고 준�
   const fontCache = new SubtitleFontCache()
   let draft: TimingUpdate[] = []
   parent = new HookHarness(() => {
-    const tree = Monitor({ api, song, settings, draft, audio, playing: false, position: 2, reloadKey: null, proxyFailed: false, fontCache })
+    const tree = Monitor({ api, song, settings, draft, semitones: 0, audio, playing: false, position: 2, reloadKey: null, proxyFailed: false, fontCache })
     setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
     setRef(element(tree, (item) => item.type === 'video'), video)
     return tree

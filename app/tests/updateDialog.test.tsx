@@ -39,14 +39,14 @@ describe('업데이트 창', () => {
     await show({ status: 'installing', version: '0.4.0' })
     expect(modal().props.open).toBe(false)
   })
-  it.each([
+  it.each<[UpdateState, string, 'checkUpdate' | 'downloadUpdate' | 'installUpdate' | 'dismissUpdate']>([
     [{ status: 'available', version: '0.4.0', current: '0.3.0', notes: [] }, '업데이트', 'downloadUpdate'],
     [{ status: 'ready', version: '0.4.0' }, '다시 시작', 'installUpdate'],
     [{ status: 'failed', message: '실패', retry: 'check' }, '다시 시도', 'checkUpdate'],
     [{ status: 'failed', message: '실패', retry: 'download' }, '다시 시도', 'downloadUpdate'],
     [{ status: 'available', version: '0.4.0', current: '0.3.0', notes: [] }, '나중에', 'dismissUpdate'],
     [{ status: 'downloading', version: '0.4.0', progress: 0.5 }, '취소', 'dismissUpdate']
-  ] as const)('%o에서 %s를 누르면 %s를 부른다', async (state, label, method) => {
+  ])('%o에서 %s를 누르면 %s를 부른다', async (state, label, method) => {
     await show(state)
     ;(button(label)!.props.onClick as () => void)()
     expect(bridge[method]).toHaveBeenCalledOnce()

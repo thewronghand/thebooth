@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
-const library = vi.hoisted(() => ({ list: [{ id: 'a', title: '종이배', artist: null, duration: 1, path: '/a' }], progress: null, failures: [] as object[], error: null, pick: vi.fn(), receive: vi.fn(), remove: vi.fn(), clearFailures: vi.fn() }))
+const library = vi.hoisted(() => ({ list: [{ id: 'a', title: '종이배', artist: null, duration: 1, path: '/a' }], progress: null, failures: [], error: null, pick: vi.fn(), receive: vi.fn(), remove: vi.fn(), clearFailures: vi.fn() }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('@/phone/useBackButton', () => ({ useBackButton: () => {} }))
 vi.mock('@/phone/bundled', () => ({}))
