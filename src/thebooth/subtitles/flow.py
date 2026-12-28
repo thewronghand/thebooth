@@ -39,6 +39,7 @@ _NEXT_ROW = {"JP": 62.0, "PRON": 44.0, "TRANS": 36.0}  # 둘로 나눈 줄 사�
 _RUBY_ROW = 30.0  # 나눈 둘째 줄에 루비가 있을 때 더 내리는 만큼
 _HALF_GAP = 12.0  # 가사 칸 안의 위아래 자리 사이
 _NEXT_SIZE = 44.0  # 다음 가사의 원문
+_NEXT_RATIO = 0.8  # 지금 가사보다 클 수 없는 만큼
 _NEXT_GAP = 24.0  # 지금 가사의 번역과 다음 가사가 한 덩이로 보이지 않을 만큼
 _SLACK = 2.0  # 글자가 진행폭이나 줄 높이 밖으로 조금 나오는 만큼
 
@@ -254,9 +255,12 @@ def flow_layouts(
 
 
 def next_layouts(
-    units: list[LyricUnit], look: SubtitleLook, faces: Faces | None
+    pairs: list[tuple[LyricUnit, float]], look: SubtitleLook, faces: Faces | None
 ) -> list[BlockLayout]:
-    """가사 칸 아래쪽에 작게 놓는 다음 가사. 원문과 발음만 쓴다."""
+    """가사 칸 아래쪽에 작게 놓는 다음 가사. 원문과 발음만 쓴다.
+
+    `pairs`는 (다음 가사, 지금 가사의 비율)이다. 다음 가사는 지금 가사보다 늘 작다.
+    """
     split = look.layout.split
     if split is None or split.next_top is None:
         return []
@@ -265,11 +269,15 @@ def next_layouts(
     zone = _Zone(7, left, right - left - _SLACK, top, bottom, top)
     wanted = _NEXT_SIZE / JP_SIZE * min(look.lyric_scale / 100, 1.0)
     layouts: list[BlockLayout] = []
-    for unit in units:
+    for unit, current in pairs:
         brief = replace(unit, translation=None)
         stacks = [
             _stacked(rows, brief, False, False)
             for rows in itertools.product(*_choices(brief, look, False, faces))
         ]
-        layouts.append(_placed(_best(stacks, zone, 0.0, False, wanted), zone, 0.0, look))
+        layouts.append(
+            _placed(
+                _best(stacks, zone, 0.0, False, min(wanted, current * _NEXT_RATIO)), zone, 0.0, look
+            )
+        )
     return layouts

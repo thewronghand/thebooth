@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import itertools
+
 from thebooth.lyrics import LyricUnit
 from thebooth.subtitle_look import SubtitleLook
-from thebooth.subtitles.blocks import Block
+from thebooth.subtitles.blocks import Block, singing_order
 from thebooth.subtitles.colors import text_color
 from thebooth.subtitles.events import Lettering, Spot, event
 from thebooth.subtitles.flow import next_layouts
@@ -13,6 +15,8 @@ from thebooth.subtitles.layout import BlockLayout
 from thebooth.subtitles.typefaces import Faces
 from thebooth.video_options import coordinate, scale, timestamp
 
+# 폰의 점수 화면은 `JP` 줄을 부르는 가사로 읽는다. 미리 보이는 줄은 다른 스타일로 낸다.
+_STYLES = {"JP": "NEXT", "PRON": "NEXTPRON"}
 _FAINT = r"\1a&H50&"
 
 
@@ -36,22 +40,27 @@ def _events(layout: BlockLayout, times: str, look: SubtitleLook) -> list[str]:
         spot = Spot(layout.anchor, coordinate(x, resolution), coordinate(y, resolution))
         lettering = Lettering(line.size, size, font, layout.tags(line.style, scale(resolution)))
         content = tint + escape(line.text)
-        events.append(event(times, line.style, spot, content, lettering, scale(resolution)))
+        events.append(
+            event(times, _STYLES[line.style], spot, content, lettering, scale(resolution))
+        )
     return events
 
 
 def upcoming_events(
     units: list[LyricUnit],
     blocks: list[Block],
+    layouts: list[BlockLayout],
     counted: set[int],
     look: SubtitleLook,
     faces: Faces | None,
 ) -> list[str]:
     """`counted`는 카운트다운이 있는 블록이다. 점이 다음 가사 자리에 나오므로 부를 때부터 보인다."""
+    pairs = list(itertools.pairwise(singing_order(blocks)))
+    nexts = next_layouts([(units[after], layouts[now].ratio) for now, after in pairs], look, faces)
     events: list[str] = []
-    for index, layout in enumerate(next_layouts(units[1:], look, faces)):
+    for (index, _), layout in zip(pairs, nexts, strict=False):
         current = blocks[index]
-        show = current.chars[0][1] if index in counted else current.show
+        show = max(current.show, current.chars[0][1]) if index in counted else current.show
         if show < current.hide:
             times = f"{timestamp(show)},{timestamp(current.hide)}"
             events += _events(layout, times, look)

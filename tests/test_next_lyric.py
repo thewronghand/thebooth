@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
+import itertools
+import re
+from random import Random
 from typing import Any
 
 import pytest
 
 from tests.test_lyric_flow import (
-    FAINT,
     UNITS,
     _ass,
     _drawn_sizes,
     _events,
-    _next,
     _numbered,
     _position,
     _shown,
-    _sung,
     _unit,
 )
 from thebooth.screen_layout import SHEET, TALL
@@ -24,6 +24,7 @@ from thebooth.subtitles.blocks import Block, one_at_a_time
 
 assert SHEET.split is not None and SHEET.split.next_top is not None
 NEXT_TOP = SHEET.split.next_top
+_SIZE = re.compile(r"\\fs([\d.]+)")
 
 
 def _block(start: float, end: float) -> Block:
@@ -50,36 +51,68 @@ def test_lyrics_far_apart_keep_their_own_times() -> None:
     assert (first.show, first.hide) == (2, 6.6) and (after.show, after.hide) == (19, 22.6)
 
 
-def test_a_lyric_that_starts_with_the_one_before_never_runs_backwards() -> None:
-    blocks = one_at_a_time([_block(3, 6), _block(1, 2), _block(1.5, 8)])
-    shows = [block.show for block in blocks]
-    assert shows == sorted(shows) and all(block.show <= block.hide for block in blocks)
+def test_lyrics_edited_out_of_order_are_all_shown_at_their_own_times() -> None:
+    late, early, last = one_at_a_time([_block(11, 13), _block(6, 8), _block(20, 22)])
+    assert [(block.show, block.hide) for block in (late, early, last)] == [
+        (10, 13.6),
+        (5, 8.6),
+        (19, 22.6),
+    ]
+
+
+def test_mixed_up_times_never_overlap_or_run_backwards() -> None:
+    random = Random(3)
+    for _ in range(300):
+        starts = [random.uniform(1, 30) for _ in range(6)]
+        blocks = one_at_a_time([_block(start, start + random.uniform(0.3, 6)) for start in starts])
+        inside = sorted(blocks, key=lambda block: block.chars[0][1])
+        assert all(block.show < block.hide for block in blocks)
+        assert all(a.hide <= b.show for a, b in itertools.pairwise(inside))
+        assert all(block.show <= block.chars[0][1] for block in blocks)
+
+
+def test_the_next_lyric_follows_the_order_of_singing() -> None:
+    units = _numbered([_unit("가"), _unit("나"), _unit("다")])
+    edited = {0: [(11.0, 13.0)], 1: [(6.0, 8.0)], 2: [(20.0, 22.0)]}
+    ass, _ = _ass(units, layout=SHEET, overrides=edited)
+    shown = [(row[1], _shown(row[9])) for row in _events(ass, "NEXT")]
+    assert shown == [("0:00:05.00", "가"), ("0:00:10.00", "다")]
+
+
+def test_the_next_lyric_is_always_smaller() -> None:
+    long = _unit("長い影が伸びる" * 9, "나가이 카게가 " * 9, "긴 그림자가 " * 9, ((0, 1, "なが"),))
+    for size in (60, 100, 180):
+        ass, _ = _ass(_numbered([long, _unit("봄")]), layout=SHEET, ruby=True, lyric_scale=size)
+        now, after = (
+            min(float(found) for row in _events(ass, style) for found in _SIZE.findall(row[9]))
+            for style in ("JP", "NEXT")
+        )
+        assert after < now or after == now == 24  # 더 줄이면 읽을 수 없는 크기
 
 
 @pytest.mark.parametrize("theme", ["smooth", "dots", "rpg"])
 def test_the_next_lyric_waits_below_while_the_current_one_is_sung(theme: Any) -> None:
     units = _numbered([UNITS[0], UNITS[1], UNITS[5]])
     ass, _ = _ass(units, layout=SHEET, theme=theme, ruby=True)
-    sung, waiting = _sung(ass, "JP"), _next(ass, "JP")
+    sung, waiting = _events(ass, "JP"), _events(ass, "NEXT")
     assert [_shown(row[9]) for row in waiting] == [units[1].text, units[2].text]
     assert [row[1:3] for row in waiting] == [row[1:3] for row in sung[:2]]
-    assert [_shown(row[9]) for row in _next(ass, "PRON")] == [
+    assert [_shown(row[9]) for row in _events(ass, "NEXTPRON")] == [
         units[1].pronunciation,
         units[2].pronunciation,
     ]
-    assert all(FAINT not in row[9] for row in _events(ass, "TRANS") + _events(ass, "RUBY"))
     assert all(_position(row[9])[1] >= NEXT_TOP for row in waiting)
     assert all(_position(row[9])[1] < NEXT_TOP for row in sung)
-    assert FAINT not in _ass(units, layout=TALL, ruby=True)[0]
+    assert "NEXT" not in _ass(units, layout=TALL, ruby=True)[0]
 
 
 def test_the_countdown_dots_use_the_empty_place_until_the_singing_starts() -> None:
     units = _numbered([_unit("봄날", "봄날", "spring"), _unit("여름"), _unit("가을")])
     ass, _ = _ass(units, layout=SHEET, countdown=3.0)
-    (first, second), dots = _next(ass, "JP"), _events(ass, "COUNTDOWN")
+    (first, second), dots = _events(ass, "NEXT"), _events(ass, "COUNTDOWN")
     assert len(dots) == 3 and dots[-1][2] == first[1] == "0:00:06.00"
     assert {_position(row[9])[1] for row in dots} == {NEXT_TOP}
-    assert second[1] == _sung(ass, "JP")[1][1]
+    assert second[1] == _events(ass, "JP")[1][1]
 
 
 @pytest.mark.parametrize("ruby", [True, False])

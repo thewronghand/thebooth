@@ -22,6 +22,7 @@ class Styles:
     countdown: bool
     # 아랫줄에 쓸 제목. 아랫줄이 없으면 None
     footer: str | None = None
+    upcoming: bool = False
 
 
 FOOT_SIZE = 24.0
@@ -83,6 +84,13 @@ def header(resolution: Resolution, fonts: tuple[str, str, str], styles: Styles) 
             f"Style: COUNTDOWN,{jp_font},{40 * factor:g},"
             "&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
             f"-1,0,0,0,100,100,{factor:g},0,1,{3 * factor:g},{2 * factor:g},7,0,0,0,1\n"
+        )
+    if styles.upcoming:
+        text += (
+            f"Style: NEXT,{jp_font},{54 * factor:g},&H00B4B4B4,&H00B4B4B4,&H00000000,&H80000000,"
+            f"-1,0,0,0,100,100,{factor:g},0,1,0,0,7,0,0,0,1\n"
+            f"Style: NEXTPRON,{kr_font},{38 * factor:g},&H00B4B4B4,&H00B4B4B4,&H00000000,"
+            f"&H80000000,-1,0,0,0,100,100,{factor:g},0,1,0,0,7,0,0,0,1\n"
         )
     if styles.footer is not None:
         text += (

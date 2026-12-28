@@ -50,23 +50,19 @@ def _countdowns(
     ruby: bool,
     limits: tuple[int, int],
     faces: Faces | None,
-) -> list[Countdown]:
-    """놓을 자리가 있는 카운트다운만 돌려준다."""
+) -> dict[int, Countdown]:
+    """놓을 자리가 있는 카운트다운만 블록 번호로 돌려준다."""
     if look.extras.countdown is None:
-        return []
-    found: list[Countdown] = []
+        return {}
+    found: dict[int, Countdown] = {}
     for index, interval in countdown_intervals(blocks, look.extras.countdown).items():
         has_ruby = ruby and bool(units[index].ruby)
         spot = next_spot(look) or countdown_spot(
             layouts[index], has_ruby, limits, look.resolution, faces
         )
         if spot is not None:
-            found.append((interval, spot))
+            found[index] = (interval, spot)
     return found
-
-
-def _counts(block: Block, countdowns: list[Countdown]) -> bool:
-    return any(end == round(block.chars[0][1] * 100) / 100 for (_, end), _ in countdowns)
 
 
 def _card_end(seconds: float | None, blocks: list[Block], countdowns: list[Countdown]) -> float:
@@ -89,6 +85,7 @@ def generate_with_warnings(
     faces: Faces | None = None,
 ) -> tuple[str, int]:
     split = look.layout.split
+    one_place = split is not None and split.next_top is not None
     if split is not None:
         look = replace(look, box=False)  # 칸은 배경과 떨어져 있어 박스가 필요 없다
     resolution, theme, extras = look.resolution, look.theme, look.extras
@@ -104,10 +101,11 @@ def generate_with_warnings(
         card=title if extras.title_card is not None else "",
         countdown=extras.countdown is not None and bool(units),
         footer=title if split is not None and look.duration is not None else None,
+        upcoming=one_place,
     )
     scene = visualizer if visualizer is not None and visualizer.visible else None
     blocks = place_blocks(units, alignment, overrides)
-    if split is not None and split.next_top is not None:
+    if one_place:
         blocks = one_at_a_time(blocks)
     space = room(scene, resolution)
     layouts = (
@@ -122,7 +120,8 @@ def generate_with_warnings(
         if split is not None
         else (0, space.floor)
     )
-    countdowns = _countdowns(units, blocks, layouts, look, ruby, limits, faces)
+    counted = _countdowns(units, blocks, layouts, look, ruby, limits, faces)
+    countdowns = list(counted.values())
     card_end = _card_end(extras.title_card, blocks, countdowns) if title else 0
     events = frame_events(look)
     overflow_count = 0
@@ -133,8 +132,8 @@ def generate_with_warnings(
     for unit, block, layout in zip(units, blocks, layouts, strict=True):
         overflow_count += sum(int(overflow) for _, overflow in layout.fitted)
         events += lyric_events(LyricBlock(unit, block, layout, look, ruby, faces))
-    counted = {index for index, block in enumerate(blocks) if _counts(block, countdowns)}
-    events += upcoming_events(units, blocks, counted, look, faces)
+    if one_place:
+        events += upcoming_events(units, blocks, layouts, set(counted), look, faces)
     events += footer_events(title, look, faces)
     script = header(resolution, names, styles) + "\n".join(events) + "\n"
     return lyric_theme.recolor(script, theme), overflow_count

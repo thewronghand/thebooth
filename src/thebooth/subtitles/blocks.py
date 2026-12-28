@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import itertools
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from thebooth.lyrics import LyricUnit
@@ -59,18 +60,24 @@ def place_blocks(
     return blocks
 
 
+def singing_order(blocks: list[Block]) -> list[int]:
+    """부르기 시작하는 순서로 늘어놓은 블록 번호. 사람이 고친 시각은 번호 순서와 다를 수 있다."""
+    return sorted(range(len(blocks)), key=lambda index: blocks[index].chars[0][1])
+
+
 def one_at_a_time(blocks: list[Block]) -> list[Block]:
     """한 자리를 차례로 쓰도록 앞 블록이 사라질 때 다음 블록이 나오게 한 표시 시간."""
-    placed: list[Block] = []
-    for block in blocks:
-        start, end = block.chars[0][1], block.chars[-1][2]
-        show = max(start - _LEAD, 0.0)
-        if placed and show < placed[-1].hide:
-            previous = placed[-1]
+    placed = [
+        replace(block, show=max(block.chars[0][1] - _LEAD, 0.0), hide=block.chars[-1][2] + _LINGER)
+        for block in blocks
+    ]
+    for before, after in itertools.pairwise(singing_order(blocks)):
+        previous, block = placed[before], placed[after]
+        if block.show < previous.hide:
+            start = block.chars[0][1]
             sung = previous.chars[-1][2]
-            show = max(min(sung, start), start - _SHORT_LEAD, previous.show)
-            previous.hide = show
-        placed.append(Block(block.chars, show, end + _LINGER))
+            block.show = max(min(sung, start), start - _SHORT_LEAD, previous.show)
+            previous.hide = block.show
     return placed
 
 
