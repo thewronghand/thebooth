@@ -33,7 +33,6 @@ from thebooth.subtitles.widths import MAX_WIDTH, box_width_factor
 from thebooth.visualizer.common import Scene
 
 JP_SIZE = 54.0
-SPLIT_JP_SIZE = 84.0  # 칸을 나눈 레이아웃의 원문 기본 크기. 글자 폭은 약 62px가 된다
 SMALLEST = 24.0 / JP_SIZE  # 원문이 24px보다 작아지면 읽을 수 없다. 발음과 번역에는 걸지 않는다
 _RUBY_RISE = JP_SIZE * 0.45 * 1.3 + 3  # 원문 위로 루비가 차지하는 만큼
 _NEXT_ROW = {"JP": 62.0, "PRON": 44.0, "TRANS": 36.0}  # 둘로 나눈 줄 사이
@@ -222,8 +221,9 @@ def flow_layouts(
     faces: Faces | None,
 ) -> list[BlockLayout]:
     zones = _zones(look, scene)
-    split = look.layout.split is not None
-    normal = SPLIT_JP_SIZE / JP_SIZE if split else 1.0
+    cells = look.layout.split
+    split = cells is not None
+    normal = cells.lyric_size / JP_SIZE if cells is not None else 1.0
     wanted = look.lyric_scale / 100
     side_width = room(scene, look.resolution).side_width
     layouts: list[BlockLayout] = []

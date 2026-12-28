@@ -12,6 +12,7 @@ from thebooth.subtitles import typefaces
 from thebooth.subtitles.blocks import Block, countdown_intervals, place_blocks
 from thebooth.subtitles.flow import flow_layouts, flows
 from thebooth.subtitles.footer import footer_events
+from thebooth.subtitles.frame import frame_events
 from thebooth.subtitles.header import Styles, header
 from thebooth.subtitles.intro import Countdown, card_events, countdown_events
 from thebooth.subtitles.layout import BlockLayout, block_layout, countdown_spot, room
@@ -114,10 +115,11 @@ def generate_with_warnings(
     )
     countdowns = _countdowns(units, blocks, layouts, look, ruby, limits, faces)
     card_end = _card_end(extras.title_card, blocks, countdowns) if title else 0
-    events: list[str] = []
+    events = frame_events(look)
     overflow_count = 0
     if card_end:
-        events, overflow_count = card_events(title, artist, card_end, look, faces)
+        cards, overflow_count = card_events(title, artist, card_end, look, faces)
+        events += cards
     events += countdown_events(countdowns, card_end, look)
     for unit, block, layout in zip(units, blocks, layouts, strict=True):
         overflow_count += sum(int(overflow) for _, overflow in layout.fitted)

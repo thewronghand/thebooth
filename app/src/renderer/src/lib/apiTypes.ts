@@ -27,7 +27,7 @@ export interface ExportDefaults {
   square_view?: 'off' | 'graph' | 'trail' | 'radar'
   wide_view?: 'off' | 'bars' | 'heat' | 'rhythm'
   box_tone?: 'dark' | 'light' | 'auto'
-  layout?: 'tall'
+  layout?: 'tall' | 'sheet'
   second_view?: 'off' | 'graph' | 'trail' | 'radar'
   lyric_scale?: number
   formats?: ExportFormat[]
@@ -112,7 +112,7 @@ export interface RecordingAnalysis { start: number; duration: number; speaker: b
 export interface RecordingFile { path: string }
 export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
 export interface SavedTiming { blocks: TimingBlock[]; problems: TimingProblem[] }
-export interface SceneLayout { name: 'tall'; picture: LayerBox; canvas: StyleColors; panels_stay: boolean }
+export interface SceneLayout { name: 'tall' | 'sheet'; picture: LayerBox; canvas: StyleColors; panels_stay: boolean }
 export interface Song {
   id: string
   title: string

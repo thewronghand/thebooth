@@ -12,7 +12,7 @@ const LYRIC = 'fill-[var(--color-primary)]'
 interface Props {
   value: LayoutChoice | undefined
   disabled: boolean
-  tallLock: string | null
+  splitLock: string | null
   onChange: (layout: LayoutChoice | undefined) => void
 }
 
@@ -41,7 +41,19 @@ function TallDrawing() {
   </Drawing>
 }
 
-export function LayoutPicker({ value, disabled, tallLock, onChange }: Props) {
+function SheetDrawing() {
+  return <Drawing>
+    <rect x="3.5" y="3.5" width="53" height="22" rx="1" className={PANEL} />
+    <rect x="7" y="8" width="40" height="5" rx="2.5" className={LYRIC} />
+    <rect x="7" y="16" width="30" height="5" rx="2.5" className={LYRIC} />
+    <rect x="60" y="3" width="17" height="13" rx="1" className={PICTURE} />
+    <rect x="60.5" y="19.5" width="16" height="22" rx="1" className={PANEL} />
+    <rect x="3.5" y="29.5" width="20" height="12" rx="1" className={PANEL} />
+    <rect x="27.5" y="29.5" width="29" height="12" rx="1" className={PANEL} />
+  </Drawing>
+}
+
+export function LayoutPicker({ value, disabled, splitLock, onChange }: Props) {
   const name = useId()
   const card = (layout: LayoutChoice | undefined, drawing: ReactNode, locked = false) => {
     const key = layout ?? 'full'
@@ -53,7 +65,8 @@ export function LayoutPicker({ value, disabled, tallLock, onChange }: Props) {
     <legend className="mb-2 font-medium">레이아웃</legend>
     <Radio.Group className="grid grid-cols-2 gap-1.5">
       {card(undefined, <FullDrawing />)}
-      <LockTip fill reason={tallLock}>{card('tall', <TallDrawing />, tallLock !== null)}</LockTip>
+      <LockTip fill reason={splitLock}>{card('tall', <TallDrawing />, splitLock !== null)}</LockTip>
+      <LockTip fill reason={splitLock}>{card('sheet', <SheetDrawing />, splitLock !== null)}</LockTip>
     </Radio.Group>
   </fieldset>
 }

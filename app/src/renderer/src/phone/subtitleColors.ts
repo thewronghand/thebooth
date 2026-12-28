@@ -7,14 +7,16 @@ export const SUBTITLE_COLORS: Readonly<Record<VisualizerStyle, Colors>> = {
   dots: {
     text: {
       '#3D9AFF': '#FFB000', '#FFFFFF': '#FFF6E4', '#E6E6E6': '#E8E0D0', '#B4B4B4': '#BFB39A', '#000000': '#0C0A07',
-      '#1D4FD8': '#8F5200', '#1F2533': '#1C1B19', '#3A4254': '#3D382F', '#5B6477': '#6B5530', '#F3F5F9': '#F7F6F3'
+      '#1D4FD8': '#8F5200', '#1F2533': '#1C1B19', '#3A4254': '#3D382F', '#5B6477': '#6B5530', '#F3F5F9': '#F7F6F3',
+      '#8EA0C4': '#C98A1A', '#8791A6': '#A8916A'
     },
     edge: { '#000000': '#0C0A07', '#FFFFFF': '#F7F6F3' }
   },
   rpg: {
     text: {
       '#3D9AFF': '#FFD93B', '#FFFFFF': '#FFFFFF', '#E6E6E6': '#C9D3FF', '#B4B4B4': '#B7C4FF', '#000000': '#0D1338',
-      '#1D4FD8': '#2F49C7', '#1F2533': '#161D4A', '#3A4254': '#2E3350', '#5B6477': '#454F85', '#F3F5F9': '#E6ECFB'
+      '#1D4FD8': '#2F49C7', '#1F2533': '#161D4A', '#3A4254': '#2E3350', '#5B6477': '#454F85', '#F3F5F9': '#E6ECFB',
+      '#8EA0C4': '#B7C4FF', '#8791A6': '#5F6BA8'
     },
     edge: { '#000000': '#0D1338', '#FFFFFF': '#E6ECFB' }
   }

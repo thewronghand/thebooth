@@ -107,6 +107,17 @@ def _beside(square: _Placed, wide: _Placed) -> _Frame:
     return (square.width + wide.width - half, max(square.height, 2 * wide.height)), tiles
 
 
+def _column(square: _Placed, others: list[_Placed]) -> _Frame:
+    """네모난 칸 옆에 나머지 칸들을 위아래로 쌓는다."""
+    tiles = [LayerTile(0, 0, square.width, square.height, square.x, square.y)]
+    top = 0
+    for x, y, side, height in others:
+        tiles.append(LayerTile(square.width, top, side, height, x, y))
+        top += height
+    width = square.width + max(part.width for part in others)
+    return (width, max(square.height, top)), tuple(tiles)
+
+
 def _stacked(squares: list[_Placed], wide: _Placed | None) -> _Frame:
     """길쭉한 칸 아래에 네모난 칸들을 나란히 놓는다. 네모난 칸이 하나면 위아래로 잘라 놓는다."""
     tiles: list[LayerTile] = []
@@ -145,6 +156,8 @@ def layer_tiles(slots: Slots, layout: ScreenLayout, factor: float) -> _Frame:
     frames = [_stacked(squares, wide)]
     if wide is not None and len(squares) == 1:
         frames.append(_beside(squares[0], wide))
+    if wide is not None and square is not None and second is not None:
+        frames.append(_column(square, [wide, second]))
     return min(frames, key=lambda frame: frame[0][0] * frame[0][1])
 
 

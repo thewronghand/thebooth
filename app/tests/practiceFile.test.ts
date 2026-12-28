@@ -210,6 +210,7 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     const file = await readPracticeFile(tallFile())
     expect(file.layout).toEqual(tallLayout)
     expect(file.visualizer).toMatchObject({ square: 'radar', second: 'graph', wide: 'bars', scene: { layout: tallLayout, boxes: { second } } })
+    expect((await readPracticeFile(tallFile({ ...tallLayout, name: 'sheet' }))).layout?.name).toBe('sheet')
     const old = await readPracticeFile(saved)
     expect(old.layout).toBeUndefined()
     expect(old.visualizer).not.toHaveProperty('second')

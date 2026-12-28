@@ -19,7 +19,7 @@ from tests.test_song_library import options, renderer, song_client
 from tests.test_visualizer import _real_ffmpeg
 from thebooth import library, project, song_background, tools, video_command
 from thebooth.note import Note
-from thebooth.screen_layout import FULL, TALL, choose_layout
+from thebooth.screen_layout import FULL, SHEET, TALL, ScreenLayout, choose_layout
 from thebooth.song import ExportSettings, ScreenSettings
 from thebooth.song_export import Drawing
 from thebooth.song_preview import PreviewScreen
@@ -39,13 +39,20 @@ TALL_VALUES = {"layout": "tall", "square_view": "radar", "wide_view": "bars"}
 
 def test_a_plain_background_falls_back_to_the_whole_screen() -> None:
     assert choose_layout("tall", "image") is TALL and choose_layout("tall", "source") is TALL
+    assert choose_layout("sheet", "image") is SHEET and choose_layout("sheet", "solid") is FULL
     assert choose_layout("tall", "solid") is FULL and choose_layout(None, "image") is FULL
 
 
-def test_every_slot_lands_on_even_pixels_and_none_overlap() -> None:
-    boxes = [SPLIT.picture, SPLIT.lyrics, TALL.wide, TALL.square, SPLIT.second, SPLIT.footer]
+@pytest.mark.parametrize("layout", [TALL, SHEET])
+def test_every_slot_lands_on_even_pixels_and_none_overlap(layout: ScreenLayout) -> None:
+    split = layout.split
+    assert split is not None
+    lyrics = split.frame or split.lyrics
+    boxes = [split.picture, lyrics, layout.wide, layout.square, split.second, split.footer]
     # 그림 칸은 yuv420에 바로 놓으므로 1080p에서도 짝수여야 한다.
-    assert all((value * factor) % 2 == 0 for value in SPLIT.picture for factor in (1, 1.5))
+    assert all((value * factor) % 2 == 0 for value in split.picture for factor in (1, 1.5))
+    assert lyrics[0] <= split.lyrics[0] and split.lyrics[2] <= lyrics[2]
+    assert lyrics[1] <= split.lyrics[1] and split.lyrics[3] <= lyrics[3]
     for one, two in itertools.combinations(boxes, 2):
         assert one[2] <= two[0] or two[2] <= one[0] or one[3] <= two[1] or two[3] <= one[1]
 
@@ -59,9 +66,10 @@ def test_the_second_slot_only_exists_in_the_split_layout() -> None:
 
 
 @pytest.mark.parametrize("resolution", RESOLUTIONS)
-@pytest.mark.parametrize("layout", [FULL, TALL])
+@pytest.mark.parametrize("layout", [FULL, TALL, SHEET])
 def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layout: Any) -> None:
-    seconds = ("graph", None) if layout is TALL else (None,)
+    split = layout.split
+    seconds = ("graph", None) if split else (None,)
     for square, wide, second in itertools.product(("radar", None), ("bars", None), seconds):
         if not (square or wide or second):
             continue
@@ -80,17 +88,17 @@ def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layo
         assert sent.max() == 1 and rebuilt.max() == 1
         expected = np.zeros_like(rebuilt)
         boxes = [layout.square] * bool(square) + [layout.wide_box(bool(square))] * bool(wide)
-        boxes += [SPLIT.second] * bool(second)
+        boxes += [split.second] if split and second else []
         for box in boxes:
             x1, x2 = (round((box[i] - request.box[0]) * factor) for i in (0, 2))
             y1, y2 = (round((box[i] - request.box[1]) * factor) for i in (1, 3))
             expected[y1:y2, x1:x2] = 1
         if len(boxes) > 1:
             assert (rebuilt == expected).all()
-            assert sent.mean() > 0.78  # 빈 곳을 적게 보낸다
+            assert sent.mean() > (0.72 if layout is SHEET else 0.78)  # 빈 곳을 적게 보낸다
         else:
             assert (rebuilt >= expected).all()
-        if layout is TALL:
+        if split:
             assert all(value % 2 == 0 for value in request.offset)
 
 
@@ -246,6 +254,7 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         ({"lyric_scale": 100}, 1),
         ({"lyric_scale": 90}, 3),
         ({"layout": "tall"}, 3),
+        ({"layout": "sheet"}, 3),
         ({"second_view": "off"}, 3),
     ],
 )
@@ -266,14 +275,16 @@ def _preview(lib: library.Library, song_id: str, **values: Any) -> str:
     return lib.preview_subtitles(song_id, screen, [])[0]
 
 
+@pytest.mark.parametrize("name", ["tall", "sheet"])
 @pytest.mark.parametrize("lyrics", [True, False])
-def test_preview_and_export_draw_the_same_tall_subtitles(
-    tmp_path: Path, pictured: tuple[library.Library, library.Song], lyrics: bool
+def test_preview_and_export_draw_the_same_split_subtitles(
+    tmp_path: Path, pictured: tuple[library.Library, library.Song], lyrics: bool, name: str
 ) -> None:
     lib, song = pictured
+    values = {**TALL_VALUES, "layout": name}
     settings = options(
         out(tmp_path), formats=["mp4"], background="image", lyrics=lyrics, box=True,
-        box_tone="auto", second_view="graph", lyric_scale=130, **TALL_VALUES,
+        box_tone="auto", second_view="graph", lyric_scale=130, **values,
     )  # fmt: skip
     prepared = lib.prepare_export(song.id, settings)
     # 배경이 글자 뒤에 없으므로 배경 밝기를 재지 않고 밝게 그린다.
@@ -284,7 +295,7 @@ def test_preview_and_export_draw_the_same_tall_subtitles(
     assert (",JP," in ass) == lyrics
     if lyrics:
         assert ass == _preview(
-            lib, song.id, box_tone="auto", second_view="graph", lyric_scale=130, **TALL_VALUES
+            lib, song.id, box_tone="auto", second_view="graph", lyric_scale=130, **values
         )
 
 
@@ -305,7 +316,7 @@ def test_a_plain_background_exports_the_whole_screen_even_when_tall_is_saved(
     assert ass("tall", layout="tall", second_view="radar") == ass("plain")
 
 
-def test_the_phone_file_carries_the_layout_only_when_it_is_tall(
+def test_the_phone_file_carries_the_layout_only_when_it_is_split(
     tmp_path: Path, fake_encoder: None, pictured: tuple[library.Library, library.Song]
 ) -> None:
     lib, song = pictured
@@ -323,6 +334,9 @@ def test_the_phone_file_carries_the_layout_only_when_it_is_tall(
     assert drawn["boxes"]["second"] == list(SPLIT.second)
     ass = files[screen["subtitles"]].decode()
     assert "Style: FOOT" in ass and "/ 0:02" in ass
+
+    sheet, _ = saved(background="image", **{**TALL_VALUES, "layout": "sheet"})
+    assert (sheet["version"], sheet["screen"]["layout"]["name"]) == (2, "sheet")
 
     manifest, files = saved(background="solid", lyric_scale=150, second_view="graph", **TALL_VALUES)
     assert manifest["version"] == 1 and "layout" not in manifest["screen"]

@@ -13,7 +13,7 @@ type Size = readonly [width: number, height: number]
 
 const FOLLOWING = ['radar', 'graph', 'trail', 'heat'] as const
 const STYLES = ['smooth', 'dots'] as const
-const SIZES: readonly Size[] = [[290, 290], [638, 216], [600, 260], [260, 520], [900, 400]]
+const SIZES: readonly Size[] = [[290, 290], [638, 216], [600, 260], [260, 520], [900, 400], [304, 368], [368, 180], [496, 180]]
 const LETTER = 0.6022
 const STAR_RADIUS = 1
 

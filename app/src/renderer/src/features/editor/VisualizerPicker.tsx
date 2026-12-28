@@ -31,9 +31,10 @@ const THUMBNAILS: Record<VisualizerStyle, Record<Exclude<SquareView | WideView, 
 }
 
 const SLOT_NAMES = {
-  full: { square: '왼쪽', wide: '아래' },
-  tall: { square: '오른쪽 위', wide: '가사 아래' }
-} as const
+  full: { square: '왼쪽', second: null, wide: '아래' },
+  tall: { square: '오른쪽 위', second: '오른쪽 아래', wide: '가사 아래' },
+  sheet: { square: '오른쪽', second: '왼쪽 아래', wide: '가운데 아래' }
+} as const satisfies Record<LayoutChoice | 'full', { square: string; second: string | null; wide: string }>
 
 interface Props {
   label: string
@@ -79,7 +80,7 @@ export function VisualizerPicker({ label, square, wide, second = 'off', layout, 
   return <fieldset className="@container min-w-0 space-y-2">
     <legend className="mb-2 font-medium">{label}</legend>
     {squareSlot('square', names.square, square, onSquare)}
-    {layout === 'tall' && squareSlot('second', '오른쪽 아래', second, onSecond)}
+    {names.second && squareSlot('second', names.second, second, onSecond)}
     <fieldset className="min-w-0">
       <legend className="mb-1 text-xs text-slate-500">{names.wide}</legend>
       <Radio.Group className="grid grid-cols-1 gap-1.5 @[26rem]:grid-cols-2">{WIDE_VIEWS.map((view) => <ClippedNameTip key={view} name={VIEW_NAMES[view]}><Radio.Item name={`${name}-wide`} value={view} checked={wide === view} disabled={disabled} onChange={() => onWide(view)} className={`h-full [&>span]:h-full ${FILL_LABEL_CLASS_NAME}`}>

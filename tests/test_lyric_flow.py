@@ -14,7 +14,7 @@ from thebooth import phone_fonts, subtitles
 from thebooth.align import Word
 from thebooth.lyrics import LyricUnit
 from thebooth.note import Note
-from thebooth.screen_layout import TALL
+from thebooth.screen_layout import SHEET, TALL, ScreenLayout
 from thebooth.subtitles import breaks
 from thebooth.subtitles.edited import configure_edited_ass
 from thebooth.subtitles.events import dialogue_fields
@@ -238,7 +238,7 @@ SIZED = [
 ]
 
 
-@pytest.mark.parametrize("layout", [{}, {"layout": TALL}])
+@pytest.mark.parametrize("layout", [{}, {"layout": TALL}, {"layout": SHEET}])
 @pytest.mark.parametrize("visual", [True, False])
 @pytest.mark.parametrize("ruby", [True, False])
 def test_the_size_on_screen_follows_the_slider(
@@ -279,16 +279,19 @@ def test_an_unreadably_long_line_stops_shrinking_and_is_counted() -> None:
 @pytest.mark.parametrize("theme", ["smooth", "dots", "rpg"])
 @pytest.mark.parametrize("ruby", [True, False])
 @pytest.mark.parametrize("size", [60, 100, 180])
-def test_tall_blocks_stay_in_their_half_and_never_overlap(
-    theme: Any, ruby: bool, size: int
+@pytest.mark.parametrize("screen", [TALL, SHEET])
+def test_split_blocks_stay_in_their_half_and_never_overlap(
+    theme: Any, ruby: bool, size: int, screen: ScreenLayout
 ) -> None:
-    look = subtitle_look(layout=TALL, lyric_scale=size, theme=theme)
-    middle = (AREA[1] + AREA[3]) / 2
+    look = subtitle_look(layout=screen, lyric_scale=size, theme=theme)
+    assert screen.split is not None
+    area = screen.split.lyrics
+    middle = (area[1] + area[3]) / 2
     for index, layout in enumerate(flow_layouts(UNITS, look, None, ruby, FACES)):
         top = layout.ruby_y if ruby else layout.y
         bottom = layout.y + max(line.offset + line.size for line in layout.lines)
-        low, high = (AREA[1], middle) if index % 2 == 0 else (middle, AREA[3])
-        assert (layout.anchor, layout.x) == (7, AREA[0])
+        low, high = (area[1], middle) if index % 2 == 0 else (middle, area[3])
+        assert (layout.anchor, layout.x) == (7, area[0])
         assert low <= top + 0.01 and bottom <= high + 0.01, index
         assert not any(over for _, over in layout.fitted)
         assert all(line.overhang == 0 for line in layout.lines)
@@ -312,6 +315,35 @@ def test_scaled_blocks_on_the_whole_screen_keep_apart(box: bool, size: int, visu
     ]
     assert max(bottoms[::2]) <= min(tops[1::2]) and min(tops) >= 0
     assert max(bottoms) <= (598 if visual else 720)
+
+
+@pytest.mark.parametrize("ruby", [True, False])
+@pytest.mark.parametrize("size", [60, 100, 140, 180])
+def test_the_sheet_draws_every_sung_line_bigger_than_the_tall_layout(ruby: bool, size: int) -> None:
+    units = _numbered(SIZED + UNITS)
+    tall, sheet = (
+        _drawn_sizes(units, layout=screen, ruby=ruby, lyric_scale=size) for screen in (TALL, SHEET)
+    )
+    sung = [key for key in tall if key[0] == "JP"]
+    assert all(sheet[key] > tall[key] or sheet[key] == 24 for key in sung)
+
+
+@pytest.mark.parametrize(
+    ("resolution", "place", "drawing"),
+    [
+        ("1280x720", (28, 28), "m 0 0 l 1784 0 1784 2 0 2 m 0 798 l 1784 798 1784 800 0 800"),
+        ("1920x1080", (42, 42), "m 0 0 l 2676 0 2676 3 0 3 m 0 1197 l 2676 1197 2676 1200 0 1200"),
+    ],
+)
+def test_only_the_sheet_frames_the_lyrics(
+    resolution: Resolution, place: tuple[int, int], drawing: str
+) -> None:
+    values: dict[str, Any] = {"resolution": resolution, "duration": 62.5, "shade": LIGHT}
+    ass, _ = _ass(layout=SHEET, **values)
+    (row,) = (row for row in _events(ass, "FOOT") if r"\p2" in row[9])
+    assert _position(row[9]) == place and _shown(row[9]).startswith(drawing)
+    assert r"\1c&HA69187&\1a&H40&" in row[9] and (row[1], row[2]) == ("0:00:00.00", timestamp(63.5))
+    assert r"\p2" not in _ass(layout=TALL, **values)[0] and r"\p2" not in _ass(**values)[0]
 
 
 def _events(ass: str, style: str) -> list[list[str]]:

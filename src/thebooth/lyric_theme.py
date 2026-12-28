@@ -21,9 +21,11 @@ FOLDER = Path(__file__).with_name("theme_fonts")
 
 # 글자(채널 1·2)와 외곽선·그림자(채널 3·4)는 같은 흰색·검정이라도 뜻이 달라 표를 나눈다.
 # 앞에서부터 어두운 바탕의 부른 글자·부를 글자·발음·번역·박스, 이어서 밝은 바탕의 같은 순서.
+# 끝의 둘은 가사 칸 테두리(어두운 바탕, 밝은 바탕)다.
 _TEXT = (
     *("#3D9AFF", "#FFFFFF", "#E6E6E6", "#B4B4B4", "#000000"),
     *("#1D4FD8", "#1F2533", "#3A4254", "#5B6477", "#F3F5F9"),
+    *("#8EA0C4", "#8791A6"),
 )
 _EDGE = ("#000000", "#FFFFFF")
 Colors = tuple[dict[str, str], dict[str, str]]
@@ -36,6 +38,7 @@ COLORS: dict[VisualizerStyle, Colors] = {
                 (
                     *("#FFB000", "#FFF6E4", "#E8E0D0", "#BFB39A", "#0C0A07"),
                     *("#8F5200", "#1C1B19", "#3D382F", "#6B5530", "#F7F6F3"),
+                    *("#C98A1A", "#A8916A"),
                 ),
                 strict=True,
             )
@@ -49,6 +52,7 @@ COLORS: dict[VisualizerStyle, Colors] = {
                 (
                     *("#FFD93B", "#FFFFFF", "#C9D3FF", "#B7C4FF", "#0D1338"),
                     *("#2F49C7", "#161D4A", "#2E3350", "#454F85", "#E6ECFB"),
+                    *("#B7C4FF", "#5F6BA8"),
                 ),
                 strict=True,
             )
