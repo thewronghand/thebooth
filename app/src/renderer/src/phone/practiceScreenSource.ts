@@ -6,12 +6,12 @@ import { recolorSubtitles } from './subtitleColors'
 
 export interface PracticeView { source: MonitorSource; song: MonitorSong; settings: MonitorSettings; release: () => void }
 
-export function practiceView({ projectId, title, artist, notes, resolution, subtitles, themeSubtitles, background, visualizer, fonts }: PracticeFile): PracticeView {
+export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, background, visualizer, fonts }: PracticeFile): PracticeView {
   const url = background.kind === 'solid' ? '' : URL.createObjectURL(new Blob([background.data], { type: background.type }))
   return {
     source: {
       ...phoneFonts(fonts),
-      previewSubtitles: async (_, { visualizer_style: style }) => ({ ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)) }),
+      previewSubtitles: async (_, { visualizer_style: style }) => ({ ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)), layout }),
       previewVideoUrl: () => url,
       previewBackgroundUrl: () => url,
       getVisualizerScene: async () => {
@@ -33,7 +33,9 @@ export function practiceView({ projectId, title, artist, notes, resolution, subt
       boxOpacity: visualizer?.opacity ?? 0,
       boxTone: 'dark',
       squareView: visualizer?.square ?? 'off',
-      wideView: visualizer?.wide ?? 'off'
+      wideView: visualizer?.wide ?? 'off',
+      secondView: visualizer?.second ?? 'off',
+      layout: layout?.name
     },
     release: () => { if (url) URL.revokeObjectURL(url) }
   }

@@ -40,6 +40,12 @@ describe('비주얼라이저 칸', () => {
     expect(renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="off" wide="off" disabled onSquare={() => {}} onWide={() => {}} />).match(/disabled=""/g)).toHaveLength(8)
   })
 
+  it('세로 그림이면 세 칸을 자리 이름으로 고르게 하고, 전체 배경은 지금 이름 그대로 둔다', () => {
+    const legends = (layout?: 'tall') => [...renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="radar" wide="bars" second="graph" layout={layout} disabled={false} onSquare={() => {}} onWide={() => {}} onSecond={() => {}} />).matchAll(/<legend[^>]*>([^<]+)</g)].map(([, text]) => text)
+    expect(legends('tall')).toEqual(['비주얼라이저', '오른쪽 위', '오른쪽 아래', '가사 아래'])
+    expect(legends()).toEqual(['비주얼라이저', '왼쪽', '아래'])
+  })
+
   it('견본 그림은 앱 테마의 그림체로 보인다', () => {
     const images = (theme: Theme) => { applyLook({ theme, mode: 'light' }, { dataset: {}, classList: { toggle: () => false } } as unknown as HTMLElement); return renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="off" wide="off" disabled={false} onSquare={() => {}} onWide={() => {}} />).match(/src="[^"]+"/g) ?? [] }
     for (const [theme, suffix] of [['terminal', '-dots'], ['rpg', '-rpg']] as const) {

@@ -13,7 +13,7 @@ const CHANGE_SECONDS = 0.8
 const TEXT_CHANGE_SECONDS = 0.16
 const HALO_WIDTH = 3.2
 
-export interface Look { shade: readonly ShadeChange[]; opacity: number; recolor?: Recolor }
+export interface Look { shade: readonly ShadeChange[]; opacity: number; recolor?: Recolor; panelsStay?: boolean }
 export type Anchor = 'left' | 'center' | 'right'
 export interface Caption { body: string; size: number; paints: Paints; anchor?: Anchor; bold?: boolean }
 type Channels = readonly [opacity: number, red: number, green: number, blue: number]

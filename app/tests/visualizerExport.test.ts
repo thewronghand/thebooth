@@ -84,6 +84,13 @@ function deferred(): { promise: Promise<void>; resolve: () => void; reject: (err
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('내보내기용 비주얼라이저 프레임', () => {
+  it('세로 그림 명세는 세 칸을 그리고 쉬는 구간에도 판을 남긴다', () => {
+    const second = [962, 346, 1252, 636] as [number, number, number, number]
+    const tall: VisualizerFrameSpec = { ...spec, wide_view: 'bars', second_view: 'graph', boxes: { ...spec.boxes, second }, layout: { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true } }
+    expect(framePainters(tall).map(({ box }) => box)).toEqual([spec.boxes.square, spec.boxes.wide, second])
+    expect(frameLook(tall)).toMatchObject({ panelsStay: true })
+    expect(frameLook(spec)).not.toHaveProperty('panelsStay')
+  })
   const styles: VisualizerStyle[] = ['smooth', 'dots', 'rpg']
   const views = [['radar', 'bars'], ['graph', 'heat'], ['trail', 'rhythm']] as const
   it.each(styles.flatMap((style) => (['dark', 'light'] as const).flatMap((tone) => views.map(([square, wide]) => ({ style, tone, square, wide })))))('$style $tone $square + $wide 한 프레임은 미리보기와 같은 색으로 그린다', ({ style, tone, square, wide }) => {

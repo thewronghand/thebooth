@@ -2,11 +2,11 @@ import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { errorMessage, type Api, type BoxTone, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
+import { errorMessage, type Api, type BoxTone, type LayoutChoice, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
-import { livePainters, shadeOf } from './live'
+import { livePainters, lookOf } from './live'
 import type { Look } from './look'
 import { STAGE_WIDTH } from './scene'
 import { paintFrame, type FadeLayer } from './slot'
@@ -18,6 +18,9 @@ interface Props {
   songId: string
   square: SquareView
   wide: WideView
+  second?: SquareView
+  layout?: LayoutChoice
+  shownLayout?: LayoutChoice
   boxTone?: BoxTone
   background?: VideoBackground
   semitones: number
@@ -27,15 +30,16 @@ interface Props {
   drawRef: RefObject<(() => void) | null>
 }
 
-export function LiveVisualizer({ api, songId, square, wide, boxTone, background, semitones, opacity, revision, audio, drawRef }: Props) {
+export function LiveVisualizer({ api, songId, square, wide, second = 'off', layout, shownLayout, boxTone, background, semitones, opacity, revision, audio, drawRef }: Props) {
   const style = useVisualizerStyle()
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
-  const query = JSON.stringify({ square_view: square, wide_view: wide, box_tone: boxTone, background })
+  const query = JSON.stringify({ square_view: square, wide_view: wide, second_view: layout && second, layout, box_tone: boxTone, background })
   const wanted = `${songId}\n${revision}\n${query}`
   const [loaded, setLoaded] = useState<{ wanted: string; data: VisualizerScene | null; failure: string | null } | null>(null)
   const current = loaded?.wanted === wanted ? loaded : null
   const data = current?.data ?? null
+  const matched = data !== null && data.layout?.name === shownLayout
 
   useAbortableEffect((signal) => {
     const body = JSON.parse(query) as Parameters<Api['getVisualizerScene']>[1]
@@ -44,8 +48,8 @@ export function LiveVisualizer({ api, songId, square, wide, boxTone, background,
       .catch((error: unknown) => { if (!signal.aborted) setLoaded({ wanted, data: null, failure: errorMessage(error, LOAD_FAILED) }) })
   }, [api, songId, query, wanted])
 
-  const painters = useMemo(() => data ? livePainters(data, square, wide, semitones, style) : [], [data, square, wide, semitones, style])
-  const look = useMemo<Look | null>(() => data ? { shade: shadeOf(data), opacity } : null, [data, opacity])
+  const painters = useMemo(() => data ? livePainters(data, square, wide, semitones, style, second) : [], [data, square, wide, semitones, style, second])
+  const look = useMemo<Look | null>(() => data ? lookOf(data, opacity) : null, [data, opacity])
 
   function layer(width: number, height: number): FadeLayer | null {
     const existing = fade.current
@@ -63,7 +67,7 @@ export function LiveVisualizer({ api, songId, square, wide, boxTone, background,
     if (!context) return
     context.setTransform(1, 0, 0, 1, 0, 0)
     context.clearRect(0, 0, element.width, element.height)
-    if (!look || painters.length === 0) return
+    if (!look || !matched || painters.length === 0) return
     const scale = element.width / STAGE_WIDTH
     context.setTransform(scale, 0, 0, scale, 0, 0)
     paintFrame(context, painters, look, clock.currentTime, scale, layer)
@@ -74,7 +78,7 @@ export function LiveVisualizer({ api, songId, square, wide, boxTone, background,
     drawRef.current = () => latestDraw.current()
     signal.addEventListener('abort', () => { drawRef.current = null })
   }, [drawRef, latestDraw])
-  useApplyEffect(() => { latestDraw.current() }, [latestDraw, painters, look])
+  useApplyEffect(() => { latestDraw.current() }, [latestDraw, painters, look, matched])
   useAbortableEffect((signal) => {
     const element = canvas.current
     if (!element) return

@@ -2,15 +2,15 @@ import { useCallback, useRef, useState } from 'react'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
-import { ApiError, type Api, type Song, type SquareView, type TimingUpdate, type VisualizerStyle, type WideView } from '@/lib/api'
+import { ApiError, type Api, type SceneLayout, type Song, type TimingUpdate, type VisualizerStyle } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
-import type { MonitorSettings } from './monitorSettings'
-import { visualizerOn } from './visualizer'
+import { splitLayout, type MonitorSettings } from './monitorSettings'
+import { visualizerOn, type VisualizerSlots } from './visualizer'
 
 const PREVIEW_DELAY_MS = 150
 
 export interface SubtitleSource {
-  previewSubtitles: (...request: Parameters<Api['previewSubtitles']>) => Promise<{ ass: string | null }>
+  previewSubtitles: (...request: Parameters<Api['previewSubtitles']>) => Promise<{ ass: string | null; layout?: SceneLayout }>
 }
 export interface SubtitleSong extends Pick<Song, 'id' | 'title' | 'artist' | 'has_lyrics'> {
   status: Pick<Song['status'], 'alignment'>
@@ -19,7 +19,7 @@ export interface SubtitleSong extends Pick<Song, 'id' | 'title' | 'artist' | 'ha
 interface Request {
   song: SubtitleSong
   settings: MonitorSettings
-  views: { square: SquareView; wide: WideView }
+  views: VisualizerSlots
   draft: TimingUpdate[]
   reloadKey: string | null
   toneRevision: number
@@ -33,14 +33,15 @@ export function useSubtitlePreview(api: SubtitleSource, { song, settings, views,
   const rendererBroken = useRef(false)
   const timer = useRef<(() => void) | null>(null)
   const pending = useRef<Parameters<Api['previewSubtitles']>[1] | null>(null)
-  const [preview, setPreview] = useState<{ ass: string | null; style: VisualizerStyle } | null>(null)
+  const [preview, setPreview] = useState<{ ass: string | null; style: VisualizerStyle; layout?: SceneLayout } | null>(null)
   const style = useVisualizerStyle()
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
   const [rendererAttempt, setRendererAttempt] = useState(0)
-  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, square_view: views.square, wide_view: views.wide, visualizer_style: style, draft })
+  const layout = splitLayout(settings)
+  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' || layout ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, square_view: views.square, wide_view: views.wide, second_view: layout && views.second, layout, lyric_scale: settings.lyricScale === 100 ? undefined : settings.lyricScale, visualizer_style: style, draft })
   const aligned = song.has_lyrics && song.status.alignment === 'ready'
-  const previewable = aligned || Boolean(settings.titleCard) || visualizerOn(views)
+  const previewable = aligned || Boolean(settings.titleCard) || layout !== undefined || visualizerOn(views)
   const previewDeps = { api, songId: song.id, title: song.title, artist: song.artist, previewable, aligned, input, reloadKey }
   const [seenPreviewDeps, setSeenPreviewDeps] = useState(previewDeps)
   if ((Object.keys(previewDeps) as (keyof typeof previewDeps)[]).some((name) => !Object.is(previewDeps[name], seenPreviewDeps[name]))) {
@@ -72,7 +73,7 @@ export function useSubtitlePreview(api: SubtitleSource, { song, settings, views,
         void Promise.resolve().then(() => api.previewSubtitles(song.id, current)).then((result) => {
           if (requestEpoch !== epoch.current || requestSequence <= applied.current) return
           applied.current = requestSequence; lastAss.current = result.ass
-          setPreview({ ass: result.ass, style: current.visualizer_style }); setPreviewError(null)
+          setPreview({ ass: result.ass, style: current.visualizer_style, layout: result.layout }); setPreviewError(null)
           if (rendererBroken.current) { rendererBroken.current = false; setRendererAttempt((value) => value + 1) }
           else setRenderError(null)
         }).catch((error: unknown) => {

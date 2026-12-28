@@ -1,0 +1,59 @@
+import { Radio } from '@thewrong/ui'
+import { useId, type ReactNode } from 'react'
+import { LockTip } from '@/components/LockTip'
+import type { LayoutChoice } from '@/lib/api'
+import { LAYOUT_NAMES } from './visualizer'
+
+const ITEM_CLASS_NAME = 'w-full min-w-0 [&_[data-radio-content]]:flex-1 [&_[data-radio-label]]:flex-1'
+const PICTURE = 'fill-slate-300'
+const PANEL = 'fill-none stroke-slate-500'
+const LYRIC = 'fill-[var(--color-primary)]'
+
+interface Props {
+  value: LayoutChoice | undefined
+  disabled: boolean
+  tallLock: string | null
+  onChange: (layout: LayoutChoice | undefined) => void
+}
+
+function Drawing({ children }: { children: ReactNode }) {
+  return <svg aria-hidden="true" viewBox="0 0 80 45" className="block h-auto w-20 max-w-full rounded border border-slate-300 bg-surface">{children}</svg>
+}
+
+function FullDrawing() {
+  return <Drawing>
+    <rect width="80" height="45" className={PICTURE} />
+    <rect x="6" y="7" width="38" height="4" rx="2" className={LYRIC} />
+    <rect x="36" y="16" width="38" height="4" rx="2" className={LYRIC} />
+    <rect x="4.5" y="27.5" width="14" height="14" rx="1" className={PANEL} />
+    <rect x="22.5" y="34.5" width="53" height="7" rx="1" className={PANEL} />
+  </Drawing>
+}
+
+function TallDrawing() {
+  return <Drawing>
+    <rect x="3" y="3" width="15" height="39" rx="1" className={PICTURE} />
+    <rect x="22" y="8" width="30" height="4" rx="2" className={LYRIC} />
+    <rect x="22" y="16" width="22" height="4" rx="2" className={LYRIC} />
+    <rect x="22.5" y="27.5" width="34" height="14" rx="1" className={PANEL} />
+    <rect x="60.5" y="3.5" width="16" height="17" rx="1" className={PANEL} />
+    <rect x="60.5" y="24.5" width="16" height="17" rx="1" className={PANEL} />
+  </Drawing>
+}
+
+export function LayoutPicker({ value, disabled, tallLock, onChange }: Props) {
+  const name = useId()
+  const card = (layout: LayoutChoice | undefined, drawing: ReactNode, locked = false) => {
+    const key = layout ?? 'full'
+    return <Radio.Item name={name} value={key} checked={value === layout} disabled={disabled || locked} onChange={() => onChange(layout)} className={ITEM_CLASS_NAME}>
+      <span className="flex w-full min-w-0 flex-col gap-1.5">{drawing}<span className="text-xs">{LAYOUT_NAMES[key]}</span></span>
+    </Radio.Item>
+  }
+  return <fieldset className="min-w-0">
+    <legend className="mb-2 font-medium">레이아웃</legend>
+    <Radio.Group className="grid grid-cols-2 gap-1.5">
+      {card(undefined, <FullDrawing />)}
+      <LockTip fill reason={tallLock}>{card('tall', <TallDrawing />, tallLock !== null)}</LockTip>
+    </Radio.Group>
+  </fieldset>
+}

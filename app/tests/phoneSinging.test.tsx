@@ -36,6 +36,8 @@ import { Singing } from '@/phone/Singing'
 import { SyncPanel } from '@/phone/SyncPanel'
 
 const file = { projectId: 'a'.repeat(32), notes: [[0, 1, 60]], options: { semitones: -2, vocals: false, guide: true } } as unknown as PracticeFile
+const VIEW = { settings: {} } as PracticeView
+const TALL_VIEW = { settings: { layout: 'tall' } } as PracticeView
 let harness: HookHarness
 let stored: Map<string, string>
 let visibility: Set<() => void>
@@ -60,14 +62,14 @@ beforeEach(async () => {
   page = { hidden: false }; visibility = new Set()
   vi.stubGlobal('document', { get hidden() { return page.hidden }, addEventListener: (type: string, listener: () => void) => { if (type === 'visibilitychange') visibility.add(listener) }, removeEventListener: (_type: string, listener: () => void) => { visibility.delete(listener) } })
   vi.stubGlobal('window', { localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value) } }, setTimeout, clearTimeout, requestAnimationFrame: () => 0, cancelAnimationFrame: () => {} })
-  harness = new HookHarness(() => Singing({ file, view: {} as PracticeView, micOn: false, onBack }))
+  harness = new HookHarness(() => Singing({ file, view: VIEW, micOn: false, onBack }))
   await flush()
 })
 afterEach(() => { harness.unmount(); vi.unstubAllGlobals() })
 
 describe('폰에서 부르기', () => {
   it("음표가 없는 곡에서도 마이크 설정은 열 수 있다", async () => {
-    harness.unmount(); harness = new HookHarness(() => Singing({ file: { ...file, notes: [] }, view: {} as PracticeView, micOn: false, onBack })); await flush()
+    harness.unmount(); harness = new HookHarness(() => Singing({ file: { ...file, notes: [] }, view: VIEW, micOn: false, onBack })); await flush()
     expect(button("마이크")!.props.disabled).toBe(true); expect(button("마이크 설정")!.props.disabled).toBe(false)
   })
   it('전화나 이어폰 분리로 소리가 끊기면 멈추고 저절로 다시 재생하지 않는다', async () => {
@@ -119,6 +121,12 @@ describe('폰에서 부르기', () => {
 })
 
 describe('폰에서 녹음하며 부르기', () => {
+  it.each([['전체 배경', VIEW, 'top-2', 'right-2'], ['세로 그림', TALL_VIEW, 'bottom-2', 'right-36']] as const)('%s에서 점수 표시와 이동 막대는 비주얼라이저 칸을 피한다', async (_name, view, scorePlace, barEnd) => {
+    harness.unmount(); harness = new HookHarness(() => Singing({ file, view, micOn: false, onBack })); await flush()
+    await singing(); await press('일시 정지')
+    expect(find((item) => item.type === 'p' && findElement(item.props.children as Element, (child) => child.props['aria-label'] === '지금 점수') !== undefined)!.props.className).toContain(scorePlace)
+    expect(String(find((item) => item.props['aria-label'] === '이동')!.props.className).split(' ')).toContain(barEnd)
+  })
   it('마이크를 끄고 부르면 묻지 않고 나가고, 끝내기는 쓸 수 없다', async () => {
     await press('재생')
     expect(button('끝내기')!.props.disabled).toBe(true)
@@ -135,7 +143,7 @@ describe('폰에서 녹음하며 부르기', () => {
   it('웹뷰가 블루투스 지연을 빠뜨리면 소리 나는 기기가 폰 스피커보다 늦은 만큼 목소리를 앞당겨 담는다', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => {})
     phone.speakerDelay.mockResolvedValue({ seconds: 0.05 })
-    harness.unmount(); phone.watchOutputDelay.mockClear(); harness = new HookHarness(() => Singing({ file, view: {} as PracticeView, micOn: false, onBack })); await flush()
+    harness.unmount(); phone.watchOutputDelay.mockClear(); harness = new HookHarness(() => Singing({ file, view: VIEW, micOn: false, onBack })); await flush()
     expect(phone.watchOutputDelay).toHaveBeenCalledTimes(1)
     phone.listeners.get('output')!({ name: '버즈' }); await flush()
     expect(phone.watchOutputDelay).toHaveBeenCalledTimes(2)

@@ -2,7 +2,7 @@ import { CELL, DotCanvas } from './dotCanvas'
 import { panel, type Context, type Look, type Surface } from './look'
 import type { Recolor } from './palette'
 import type { Box, Span } from './scene'
-import type { SlotPainter } from './slot'
+import type { SlotPainter, SlotPart } from './slot'
 
 const SHARP_PIXELS = 2
 const NUDGE = 1e-6
@@ -28,13 +28,13 @@ export class Dots implements SlotPainter {
 
   paint(context: Context, look: Look, moment: number): void { this.painter.paint(context, look, moment) }
 
-  cover(target: Surface, { shade, opacity }: Look, moment: number, scale: number): void {
+  cover(target: Surface, { shade, opacity }: Look, moment: number, scale: number, part: SlotPart = 'whole'): void {
     const look: Look = { shade, opacity, recolor: this.recolor }
     const { canvas, painter, box: [left, top] } = this
     const stepped = steppedMoment(moment, painter.flow)
     canvas.clear()
-    panel(canvas, look, painter.box, stepped)
-    painter.paint(canvas, look, stepped)
+    if (part !== 'drawing') panel(canvas, look, painter.box, stepped)
+    if (part !== 'panel') painter.paint(canvas, look, stepped)
     this.sheet ??= this.open()
     const { image, context, data } = this.sheet
     context.putImageData(data, 0, 0)
