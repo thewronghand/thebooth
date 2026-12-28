@@ -12,8 +12,10 @@ def frame_events(look: SubtitleLook) -> list[str]:
     if split is None or split.frame is None or seconds is None:
         return []
     left, top, right, bottom = (coordinate(value, resolution) for value in split.frame)
-    # `\p2`는 반 픽셀 단위다. 1080p에서 테두리가 1.5픽셀이다.
-    width, height, line = (right - left) * 2, (bottom - top) * 2, round(scale(resolution) * 2)
+    thickness = 1 if look.theme == "smooth" else 2  # 도트 테마의 비주얼라이저는 한 점이 2px다
+    # `\p2`는 반 픽셀 단위다. 기본 테마는 1080p에서 테두리가 1.5픽셀이다.
+    width, height = (right - left) * 2, (bottom - top) * 2
+    line = round(thickness * scale(resolution) * 2)
     sides = (
         (0, 0, width, line),
         (0, height - line, width, height),

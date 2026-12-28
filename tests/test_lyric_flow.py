@@ -346,6 +346,13 @@ def test_only_the_sheet_frames_the_lyrics(
     assert r"\p2" not in _ass(layout=TALL, **values)[0] and r"\p2" not in _ass(**values)[0]
 
 
+@pytest.mark.parametrize("theme", ["dots", "rpg"])
+def test_dot_themes_frame_the_lyrics_two_pixels_thick(theme: Any) -> None:
+    ass, _ = _ass(layout=SHEET, duration=62.5, theme=theme)
+    (row,) = (row for row in _events(ass, "FOOT") if r"\p2" in row[9])
+    assert _shown(row[9]).startswith("m 0 0 l 1784 0 1784 4 0 4 m 0 796")
+
+
 def _events(ass: str, style: str) -> list[list[str]]:
     found = (dialogue_fields(line) for line in ass.splitlines())
     return [fields for fields in found if fields is not None and fields[3] == style]
