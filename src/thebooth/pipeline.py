@@ -286,9 +286,6 @@ def _make_video(work: _Work, vocals: audio.Audio, input_sha: str, key: str) -> _
         extras=video.extras,
     )
     ass_backup, overflow_count = write_subtitles(ass_output, prepared.units, aligned, look)
-    reporter.saved("ass_output", ass_output)
-    if ass_backup is not None:
-        reporter.saved("ass_backup", ass_backup)
     reporter.check_cancelled()
     render_video(
         ass_output,
@@ -303,7 +300,6 @@ def _make_video(work: _Work, vocals: audio.Audio, input_sha: str, key: str) -> _
             source_video=work.input_path if background == "source" else None,
         ),
     )
-    reporter.saved("video_output", output)
     reporter.check_cancelled()
     return _Video(cache_hit, ass_backup, overflow_count)
 
@@ -312,11 +308,9 @@ def _write_sound(work: _Work, shifted: audio.Audio, vocals: audio.Audio) -> None
     work.reporter.stage("write")
     work.reporter.check_cancelled()
     audio.write_mp3(work.output_path, shifted)
-    work.reporter.saved("output", work.output_path)
     vocals_output = work.options.vocals_output
     if vocals_output is not None:
         audio.write_mp3(vocals_output, audio.shift_key(vocals, work.semitones))
-        work.reporter.saved("vocals_output", vocals_output)
     work.reporter.check_cancelled()
 
 
