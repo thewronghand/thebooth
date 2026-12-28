@@ -6,13 +6,18 @@ import { IconAction } from '@/features/songs/IconAction'
 import { hasNotes } from '@/features/songs/songLogic'
 import type { Song } from '@/lib/api'
 import { SecondsInput } from './DraftInputs'
+import { LayoutPicker } from './LayoutPicker'
+import { LyricScaleInput } from './LyricScaleInput'
+import { splitLayout } from './monitorSettings'
 import type { InputDrafts } from './useInputDrafts'
 import type { ScreenSettings } from './useScreenSettings'
 import { visualizerOn } from './visualizer'
 import { VisualizerPicker } from './VisualizerPicker'
 
 const RESOLUTION_OPTIONS: SelectOption[] = [{ value: '1280x720', label: '1280×720' }, { value: '1920x1080', label: '1920×1080' }]
-const BOX_TONE_OPTIONS: SelectOption[] = [{ value: 'dark', label: '어둡게' }, { value: 'light', label: '밝게' }, { value: 'auto', label: '배경에 맞추기' }]
+const boxToneOptions = (tall: boolean): SelectOption[] => [{ value: 'dark', label: '어둡게' }, { value: 'light', label: '밝게' }, { value: 'auto', label: '배경에 맞추기', disabled: tall }]
+const TALL_BOX_LOCK = '「세로 그림」에서는 자막 박스를 쓰지 않습니다.'
+const TALL_NEEDS_PICTURE = '배경이 단색이면 고를 수 없습니다.'
 
 export function ScreenApplying() {
   return <div className="absolute -inset-y-4 -right-4 left-0 z-30 bg-surface/70 backdrop-blur-sm">
@@ -28,22 +33,27 @@ export function screenPanel(song: Song, screen: ScreenSettings, inputs: InputDra
   const { draft, edit } = screen
   const sourceless = !song.source
   const visualizerLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
-  const visualizer = { square: hasNotes(song) ? draft.squareView ?? 'off' : 'off', wide: hasNotes(song) ? draft.wideView ?? 'off' : 'off' } as const
-  const boxLock = sourceless || draft.box || visualizerOn(visualizer) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
+  const layout = splitLayout(draft)
+  const tall = layout === 'tall'
+  const tallText = tall ? 'text-slate-400' : ''
+  const visualizer = hasNotes(song) ? { square: draft.squareView ?? 'off', wide: draft.wideView ?? 'off', second: draft.secondView ?? 'off' } as const : { square: 'off', wide: 'off', second: 'off' } as const
+  const boxLock = sourceless || tall || draft.box || visualizerOn({ square: visualizer.square, wide: visualizer.wide }) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
   const locked = sourceless || busy || screen.pending || titlesPending
   const edited = screen.changed || screen.opacity.typing || inputs.screenDrafted
   const editBlocked = screen.pending ? '화면 설정을 저장하는 중입니다' : busy ? '작업이 끝난 뒤 바꿀 수 있습니다' : titlesPending ? '제목을 저장하는 중입니다' : sourceless ? '먼저 음원을 넣어 주세요.' : edited ? null : '바꾼 화면 설정이 없습니다'
   const backgroundOptions: SelectOption[] = [...(song.source?.video ? [{ value: 'source', label: '원본 영상' }] : []), ...(song.background ? [{ value: 'image', label: '배경 이미지' }] : []), { value: 'solid', label: '단색' }]
   return <fieldset disabled={sourceless} className="min-w-0 space-y-3 pt-3 text-sm">
+    <LayoutPicker value={layout} disabled={locked} tallLock={!sourceless && draft.background === 'solid' ? TALL_NEEDS_PICTURE : null} onChange={screen.chooseLayout} />
     <Select variant="box" size="small" label="해상도" labelOption="sustain" aria-label="미리보기 해상도" disabled={locked} value={draft.resolution} options={RESOLUTION_OPTIONS} onValueChange={(value) => { const resolution = value === '1920x1080' ? '1920x1080' : '1280x720'; edit({ resolution }) }} />
     <Select variant="box" size="small" label="배경" labelOption="sustain" aria-label="미리보기 배경" disabled={locked} value={draft.background} options={backgroundOptions} onValueChange={(value) => { if (value === 'source' || value === 'image' || value === 'solid') edit({ background: value }) }} />
     {song.background && <p className="break-all">{song.background.original_name}</p>}
     <div className="flex gap-2"><Button size="small" variant="secondary" appearance="outlined" disabled={locked} onClick={() => void screen.changeBackground(false)}>{song.background ? '배경 이미지 바꾸기' : '배경 이미지 고르기'}</Button>{song.background && <IconAction label="배경 이미지 지우기" icon="trash" disabled={locked} onClick={() => void screen.changeBackground(true)} />}</div>
-    <label className="flex items-center gap-2"><Checkbox.Line size={20} disabled={locked} checked={draft.box} onChange={(event) => edit({ box: event.target.checked })} />자막 박스</label>
-    <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" square={visualizer.square} wide={visualizer.wide} disabled={!hasNotes(song) || locked} onSquare={(squareView) => edit({ squareView })} onWide={(wideView) => edit({ wideView })} /></LockTip>
+    <LyricScaleInput value={draft.lyricScale ?? 100} disabled={locked} onChange={(lyricScale) => edit({ lyricScale })} />
+    <LockTip fill reason={tall ? TALL_BOX_LOCK : null}><label className={`flex items-center gap-2 ${tallText}`}><Checkbox.Line size={20} disabled={tall || locked} checked={draft.box && !tall} onChange={(event) => edit({ box: event.target.checked })} />자막 박스</label></LockTip>
+    <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" square={visualizer.square} wide={visualizer.wide} second={visualizer.second} layout={layout} disabled={!hasNotes(song) || locked} onSquare={(squareView) => edit({ squareView })} onWide={(wideView) => edit({ wideView })} onSecond={(secondView) => edit({ secondView })} /></LockTip>
     <LockTip fill reason={boxLock}>
-      <Select variant="box" size="small" label="박스 색" labelOption="sustain" disabled={Boolean(boxLock) || locked} value={draft.boxTone} options={BOX_TONE_OPTIONS} onValueChange={(tone) => { if (tone === 'dark' || tone === 'light' || tone === 'auto') edit({ boxTone: tone }) }} />
-      <label className="flex items-center gap-2">박스 불투명도<BoxOpacityInput value={screen.opacity.value} disabled={Boolean(boxLock) || locked} onDraft={screen.opacity.onDraft} onCommit={screen.opacity.onCommit} /> %</label>
+      <Select variant="box" size="small" label="박스 색" labelOption="sustain" disabled={Boolean(boxLock) || locked} value={tall && draft.boxTone === 'auto' ? 'light' : draft.boxTone} options={boxToneOptions(tall)} onValueChange={(tone) => { if (tone === 'dark' || tone === 'light' || tone === 'auto') edit({ boxTone: tone }) }} />
+      <LockTip fill reason={tall ? TALL_BOX_LOCK : null}><label className={`flex items-center gap-2 ${tallText}`}>박스 불투명도<BoxOpacityInput value={screen.opacity.value} disabled={tall || Boolean(boxLock) || locked} onDraft={screen.opacity.onDraft} onCommit={screen.opacity.onCommit} /> %</label></LockTip>
     </LockTip>
     <LockTip fill reason={song.has_ruby ? null : '이 곡 가사에 루비가 없습니다'}><label className="flex items-center gap-2"><Checkbox.Line size={20} aria-label="루비 표시" disabled={!song.has_ruby || locked} checked={Boolean(song.has_ruby && draft.ruby)} onChange={(event) => edit({ ruby: event.target.checked })} />루비 표시</label></LockTip>
     <label className="flex items-center gap-2"><Checkbox.Line size={20} aria-label="곡 정보 카드" disabled={locked} checked={Boolean(draft.titleCard)} onChange={(event) => edit({ titleCard: event.target.checked ? { seconds: 5 } : null })} />곡 정보 카드</label>

@@ -10,6 +10,7 @@ from thebooth import models, song_shade, tools, video_options
 from thebooth.export_plan import PRACTICE_LABEL, boxed, shows_screen, subtitled
 from thebooth.make_options import VideoRenderer
 from thebooth.prepared_job import PreparedJob
+from thebooth.screen_layout import ScreenLayout, choose_layout
 from thebooth.song import ExportSettings, Song, require_source
 from thebooth.song_notes import NOTE_EDITS
 from thebooth.video_options import (
@@ -42,6 +43,11 @@ def _lyrics_files(
     return files
 
 
+def _notes_files(folder: Path) -> list[Path]:
+    edits = folder / NOTE_EDITS
+    return [folder / "notes.json", *([edits] if edits.is_file() else [])]
+
+
 def _checked_image_mtime(image: Path) -> int:
     validate_background(image)
     try:
@@ -54,6 +60,7 @@ def _checked_ffmpeg(
     lib: Library,
     options: ExportSettings,
     chosen: video_options.Background | None,
+    layout: ScreenLayout,
     *,
     renders: bool,
 ) -> tuple[Path | None, tuple[tuple[Path, int], ...]]:
@@ -69,7 +76,7 @@ def _checked_ffmpeg(
     if ffmpeg is None:
         ffmpeg = tools.ffmpeg_path(lib.models_root)
     try:
-        if renders and subtitled(options):
+        if renders and subtitled(options, layout):
             tools.check_ass(ffmpeg)
         return ffmpeg, ((ffmpeg, ffmpeg.stat().st_size),)
     except OSError as exc:
@@ -106,12 +113,13 @@ def _collect(
     if not options.output_dir.is_dir():
         raise ValueError("저장 폴더가 없습니다.")
     files = [source, folder / "stems" / "vocals.npy", folder / "stems" / "accompaniment.npy"]
-    square, wide = slots(options.square_view, options.wide_view, options.pitch_bars)
-    draw_bars = screen and (square is not None or wide is not None) and has_notes
+    layout = choose_layout(options.layout, chosen)
+    shown = slots(
+        options.square_view, options.wide_view, options.pitch_bars, options.second_view, layout
+    )
+    draw_bars = screen and shown.used and has_notes
     if options.guide or draw_bars or ("boothplay" in options.formats and has_notes):
-        files.append(folder / "notes.json")
-        if (folder / NOTE_EDITS).is_file():
-            files.append(folder / NOTE_EDITS)
+        files += _notes_files(folder)
     if screen and options.lyrics is not False:
         files += _lyrics_files(lib, song, options, aligned=state["alignment"] == "ready")
     image_mtime_ns = None
@@ -122,7 +130,7 @@ def _collect(
         file_sizes = tuple((path, path.stat().st_size) for path in files)
     except OSError as exc:
         raise ValueError("준비된 파일을 확인할 수 없습니다. 먼저 만들기를 하세요.") from exc
-    ffmpeg, ffmpeg_size = _checked_ffmpeg(lib, options, chosen, renders=renders)
+    ffmpeg, ffmpeg_size = _checked_ffmpeg(lib, options, chosen, layout, renders=renders)
     return source, PreparedJob(
         file_sizes + ffmpeg_size,
         ffmpeg=ffmpeg,
@@ -130,7 +138,8 @@ def _collect(
         background=chosen,
         background_image=image,
         background_mtime_ns=image_mtime_ns,
-        visualizer=(square, wide) if draw_bars else None,
+        visualizer=shown if draw_bars else None,
+        layout=layout,
     )
 
 
@@ -168,11 +177,12 @@ def prepare_export(
         assert prepared.ffmpeg is not None
         if not validate_video(source, prepared.ffmpeg):
             raise ValueError(VIDEO_UNREADABLE)
-    has_box = options.lyrics is not False and boxed(options, chosen)
-    if shows_screen(options) and (prepared.visualizer is not None or has_box):
+    layout = prepared.layout
+    toned = options.lyrics is not False and boxed(options, chosen) or layout.split is not None
+    if shows_screen(options) and (prepared.visualizer is not None or toned):
         behind = source if chosen == "source" else prepared.background_image
         shade = song_shade.choose_shade(
-            options.box_tone, behind, prepared.ffmpeg, still=chosen == "image"
+            options.box_tone, behind, prepared.ffmpeg, still=chosen == "image", layout=layout
         )
         prepared = replace(prepared, shade=shade)
     _check_unchanged(lib, song, prepared)

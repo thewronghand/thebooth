@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { Button } from '@thewrong/ui'
-import { ApiError, type Api, type Song, type SquareView, type TimingUpdate, type WideView } from '@/lib/api'
+import { ApiError, type Api, type SceneLayout, type Song, type SquareView, type TimingUpdate, type WideView } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -611,4 +611,52 @@ it('직접 그리는 비주얼라이저는 다른 배율 화면으로 옮겨 픽
   expect(queries.slice(0, -1).every((entry) => entry.listeners.size === 0)).toBe(true)
   parent.unmount(); parent = undefined
   expect(queries.every((entry) => entry.listeners.size === 0)).toBe(true)
+})
+
+const tallLayout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+it('세로 그림은 서버가 준 자리와 색으로 배경을 놓고, 응답 전에는 그림을 숨기며, 단색이면 전체 배경으로 요청한다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: null, overflow: 0, layout: tallLayout })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let changes: Partial<MonitorSettings> = { layout: 'tall', background: 'image', lyricScale: 120, squareView: 'radar', wideView: 'bars', secondView: 'graph' }
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, ...changes }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const styleOf = (predicate: (item: Element) => boolean) => element(parent!.tree, predicate).props.style
+  const stageStyle = () => styleOf((item) => item.props['data-testid'] === 'editor-monitor-stage')
+  const live = () => element(parent!.tree, (item) => item.type === LiveVisualizer).props
+  await parent.flush()
+  expect(styleOf((item) => item.type === 'img')).toEqual({ visibility: 'hidden' })
+  expect(live().shownLayout).toBeUndefined()
+  await settle()
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ layout: 'tall', lyric_scale: 120, second_view: 'graph', background: 'image' }))
+  expect(styleOf((item) => item.type === 'img')).toEqual({ left: '2.1875%', top: `${28 / 720 * 100}%`, width: '18.75%', height: `${608 / 720 * 100}%` })
+  expect(stageStyle()).toEqual({ backgroundColor: '#E9ECF2' })
+  expect(live()).toMatchObject({ second: 'graph', layout: 'tall', shownLayout: 'tall' })
+  preview.mockResolvedValue({ ass: null, overflow: 0 })
+  changes = { ...changes, background: 'solid', lyricScale: 100 }; parent.rerender(); await settle()
+  const request = preview.mock.lastCall![1] as Record<string, unknown>
+  expect([request.layout, request.second_view, request.lyric_scale]).toEqual([undefined, undefined, undefined])
+  expect(stageStyle()).toEqual({ backgroundColor: '#101418' })
+  expect(live()).toMatchObject({ second: 'off', layout: undefined, shownLayout: undefined })
+})
+
+it('세로 그림의 첫 미리보기가 실패하면 그림을 숨긴 채로 두지 않는다', async () => {
+  const preview = vi.fn().mockRejectedValue(new Error('실패'))
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, layout: 'tall', background: 'image' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const picture = () => element(parent!.tree, (item) => item.type === 'img').props.style
+  await parent.flush()
+  expect(picture()).toEqual({ visibility: 'hidden' })
+  await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(preview).toHaveBeenCalled()
+  expect(picture()).toBeUndefined()
 })

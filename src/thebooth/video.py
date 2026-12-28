@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import IO, TextIO, cast
 
@@ -206,7 +207,7 @@ def _checked_backdrop(backdrop: Backdrop) -> Backdrop:
         if not source_video.is_file():
             raise ValueError("원본 영상 파일이 없습니다.")
         source_video = source_video.resolve()
-    return Backdrop(backdrop.resolution, image, source_video)
+    return replace(backdrop, image=image, source_video=source_video)
 
 
 def _subtitle_filter(ass: Path | None, work: Path) -> str | None:

@@ -162,6 +162,7 @@ _RPG_SCALES = {
     "CARD": 48 / 64,
     "CARDSUB": 32 / 36,
     "COUNTDOWN": 32 / 40,
+    "FOOT": 24 / 24,
 }
 _TUI_SCALE = 0.9
 

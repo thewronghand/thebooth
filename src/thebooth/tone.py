@@ -44,6 +44,10 @@ class Shade:
 
     changes: tuple[tuple[float, Tone], ...]
 
+    @property
+    def first(self) -> Tone:
+        return self.changes[0][1]
+
     def tags(
         self,
         start: float,

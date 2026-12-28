@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { readPracticeFile } from '@/features/practice/file/practiceFile'
 import { practiceView } from '@/phone/practiceScreenSource'
 import { recolorSubtitles, SUBTITLE_COLORS } from '@/phone/subtitleColors'
-import type { Api, VisualizerStyle } from '@/lib/api'
+import type { Api, SceneLayout, VisualizerStyle } from '@/lib/api'
 import kept from './fixtures/subtitleThemes.json'
 
 it('폰 연습 화면은 연습 파일에서 비주얼라이저 칸만 받고, 그림체는 받지 않는다', async () => {
@@ -11,6 +11,14 @@ it('폰 연습 화면은 연습 파일에서 비주얼라이저 칸만 받고, �
   const { settings } = practiceView(file)
   expect(settings).toMatchObject({ squareView: 'radar', wideView: 'bars' })
   expect(settings).not.toHaveProperty('visualizerStyle')
+})
+
+it('세로 그림 연습 파일은 레이아웃과 세 번째 칸을 미리보기에 넘긴다', async () => {
+  const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice.boothplay')))
+  const layout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+  const view = practiceView({ ...file, layout, visualizer: { ...file.visualizer!, second: 'graph' } })
+  expect(view.settings).toMatchObject({ layout: 'tall', secondView: 'graph' })
+  expect(await view.source.previewSubtitles('', request('smooth'))).toMatchObject({ layout })
 })
 
 const STYLES: VisualizerStyle[] = ['smooth', 'dots', 'rpg']

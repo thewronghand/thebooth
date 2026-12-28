@@ -5,8 +5,9 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 
-from thebooth import library, preview_video, video_options
+from thebooth import library, preview_video, song_preview, video_options
 from thebooth.progress import Progress
+from thebooth.screen_layout import LayoutChoice
 from thebooth.server.requests import PreviewSubtitlesRequest
 from thebooth.server.responses import error
 from thebooth.server.state import ServerState
@@ -21,30 +22,34 @@ def add_screen_preview(app: FastAPI, state: ServerState) -> None:
     @app.post("/songs/{song_id}/preview/subtitles")
     def get_preview_subtitles(song_id: str, body: PreviewSubtitlesRequest) -> object:
         try:
+            screen = PreviewScreen(
+                resolution=body.resolution,
+                box=body.box,
+                box_opacity=body.box_opacity,
+                ruby=body.ruby,
+                title_card=body.title_card,
+                countdown=body.countdown,
+                pitch_bars=body.pitch_bars,
+                square_view=body.square_view,
+                wide_view=body.wide_view,
+                box_tone=body.box_tone,
+                background=body.background,
+                visualizer_style=body.visualizer_style,
+                layout=body.layout,
+                second_view=body.second_view,
+                lyric_scale=body.lyric_scale,
+            )
             ass, overflow, problems = song_library.preview_subtitles(
-                song_id,
-                PreviewScreen(
-                    resolution=body.resolution,
-                    box=body.box,
-                    box_opacity=body.box_opacity,
-                    ruby=body.ruby,
-                    title_card=body.title_card,
-                    countdown=body.countdown,
-                    pitch_bars=body.pitch_bars,
-                    square_view=body.square_view,
-                    wide_view=body.wide_view,
-                    box_tone=body.box_tone,
-                    background=body.background,
-                    visualizer_style=body.visualizer_style,
-                ),
-                [item.update() for item in body.draft],
+                song_id, screen, [item.update() for item in body.draft]
             )
             if any(item["level"] == "error" for item in problems):
                 return JSONResponse(
                     {"error": "미리보기 타이밍을 배치할 수 없습니다.", "problems": problems},
                     status_code=400,
                 )
-            return {"ass": ass, "overflow": overflow}
+            layout = song_preview.preview_layout(song_library, song_id, screen)
+            drawn = {"layout": layout} if layout is not None else {}
+            return {"ass": ass, "overflow": overflow, **drawn}
         except (library.SongNotFound, library.UnreadableSong):
             raise
         except (ValueError, OSError) as exc:
@@ -113,6 +118,8 @@ def add_visualizer_scene(app: FastAPI, state: ServerState) -> None:
         wide_view: WideView | None = None,
         box_tone: ToneChoice | None = None,
         background: video_options.Background | None = None,
+        layout: LayoutChoice | None = None,
+        second_view: SquareView | None = None,
     ) -> object:
         """앱 화면이 비주얼라이저를 실시간으로 그리는 데 쓰는 음표·음량·바탕 전환·칸 자리."""
         try:
@@ -122,6 +129,8 @@ def add_visualizer_scene(app: FastAPI, state: ServerState) -> None:
                 wide_view=wide_view,
                 box_tone=box_tone,
                 background=background,
+                layout=layout,
+                second_view=second_view,
             )
         except (library.SongNotFound, library.UnreadableSong):
             raise

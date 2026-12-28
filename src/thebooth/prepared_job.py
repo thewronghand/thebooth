@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from thebooth import models, video_options
+from thebooth.screen_layout import FULL, ScreenLayout
 from thebooth.tone import DARK, Shade
-from thebooth.visualizer.common import SquareStyle, WideStyle
+from thebooth.visualizer.common import Slots
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -25,7 +26,8 @@ class PreparedJob:
     background: video_options.Background | None = None
     background_image: Path | None = None
     background_mtime_ns: int | None = None
-    visualizer: tuple[SquareStyle | None, WideStyle | None] | None = None
+    visualizer: Slots | None = None
+    layout: ScreenLayout = FULL
     shade: Shade = DARK
 
 

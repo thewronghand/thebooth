@@ -18,7 +18,8 @@ from thebooth.export_plan import Screen, subtitle_look, subtitled
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
 from thebooth.song import ExportSettings, Song
-from thebooth.visualizer.common import LEVEL_RATE, SQUARE, VisualizerStyle, wide_box
+from thebooth.visualizer.common import LEVEL_RATE, VisualizerStyle
+from thebooth.visualizer.payload import layout_payload, slot_boxes
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -52,12 +53,12 @@ def _subtitles(
     song: Song, options: ExportSettings, prepared: PreparedJob, screen: Screen
 ) -> dict[VisualizerStyle, str]:
     texts: dict[VisualizerStyle, str] = {}
-    if subtitled(options):
+    if subtitled(options, prepared.layout):
         for theme in get_args(VisualizerStyle):
             texts[theme], _ = subtitles.generate_with_warnings(
                 screen.units,
                 screen.aligned,
-                subtitle_look(song, options, prepared, theme),
+                subtitle_look(song, options, prepared, theme, screen.duration),
                 overrides=screen.overrides,
                 visualizer=screen.scene,
                 faces=phone_fonts.faces(),
@@ -73,7 +74,7 @@ def _content(
     visualizer_style: VisualizerStyle,
     background: practice_file.Background,
 ) -> practice_file.Content:
-    scene = screen.scene
+    scene, split = screen.scene, prepared.layout.split
     texts = _subtitles(song, options, prepared, screen)
     first = options.variants[0]
     return practice_file.Content(
@@ -99,10 +100,12 @@ def _content(
             levels=scene.levels,
             level_rate=LEVEL_RATE,
             shade=prepared.shade.changes,
-            boxes={"square": SQUARE, "wide": wide_box(scene.square is not None)},
+            boxes=slot_boxes(prepared.layout, scene.square is not None),
+            second=scene.second,
         )
         if scene is not None
         else None,
+        layout=layout_payload(split, prepared.shade) if split is not None else None,
     )
 
 

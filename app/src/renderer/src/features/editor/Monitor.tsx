@@ -13,7 +13,8 @@ import type { Api, Song, TimingUpdate, VisualizerStyle } from '@/lib/api'
 import { frameLoop } from '@/lib/scheduler'
 import { useMonitorFullscreen } from './useMonitorFullscreen'
 import { createSubtitleRenderer, type SubtitleFontCache, type SubtitleFonts } from './subtitleRenderer'
-import type { MonitorSettings } from './monitorSettings'
+import { splitLayout, type MonitorSettings } from './monitorSettings'
+import { picturePlace } from './picturePlace'
 import { useSubtitlePreview, type SubtitleSong, type SubtitleSource } from './useSubtitlePreview'
 import { visualizerOn } from './visualizer'
 import { LiveVisualizer } from './live/LiveVisualizer'
@@ -69,11 +70,16 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const notes = hasNotes(song)
   const squareView = notes ? settings.squareView ?? 'off' : 'off'
   const wideView = notes ? settings.wideView ?? 'off' : 'off'
-  const views = { square: squareView, wide: wideView }
+  const layout = splitLayout(settings)
+  const secondView = notes && layout ? settings.secondView ?? 'off' : 'off'
+  const views = { square: squareView, wide: wideView, second: secondView }
   const visualizer = visualizerOn(views)
   const toneRevision = settings.boxTone === 'auto' ? backgroundRevision : 0
   const { preview, previewable, error: previewError, rendererAttempt, markBroken, markReady } = useSubtitlePreview(api, { song, settings, views, draft, reloadKey, toneRevision })
   const ass = preview?.ass ?? null
+  const shown = preview?.layout
+  const place = picturePlace(shown, layout !== undefined && preview === null && previewError === null)
+  const stageStyle = preview && shown ? { backgroundColor: shown.canvas[preview.style] } : STAGE_STYLE
 
   function drawSubtitles(): void {
     const instance = renderer.current; const player = audio.current; const element = stage.current
@@ -143,12 +149,12 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     drawRef.current()
   }, [position, ass, audio, playing, drawRef, followVideo])
 
-  return <div ref={frame} className={fullscreen ? 'fixed inset-0 z-50 flex items-center justify-center bg-black' : 'contents'}><div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${fullscreen ? FULLSCREEN_STAGE_CLASS : fill ? FILL_STAGE_CLASS : STAGE_CLASS} stage group text-white`} style={STAGE_STYLE}>
-    {settings.background === 'source' && song.preview_video === 'ready' && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" />}
-    {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" />}
-    {settings.background === 'source' && song.preview_video !== 'ready' && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div>}
-    {visualizer && <LiveVisualizer api={api} songId={song.id} square={squareView} wide={wideView} boxTone={settings.boxTone} background={settings.boxTone === 'auto' ? settings.background : undefined} semitones={semitones} opacity={settings.boxOpacity} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}`} audio={audio} drawRef={liveDraw} />}
-    {previewable && preview !== null && preview.ass !== null && <SubtitleCanvas key={`${song.id}-${preview.style}-${rendererAttempt}`} api={api} ass={preview.ass} style={preview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={markBroken} onReady={() => { markReady(); drawRef.current() }} />}
+  return <div ref={frame} className={fullscreen ? 'fixed inset-0 z-50 flex items-center justify-center bg-black' : 'contents'}><div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${fullscreen ? FULLSCREEN_STAGE_CLASS : fill ? FILL_STAGE_CLASS : STAGE_CLASS} stage group text-white`} style={stageStyle}>
+    {settings.background === 'source' && song.preview_video === 'ready' && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" style={place} />}
+    {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" style={place} />}
+    {settings.background === 'source' && song.preview_video !== 'ready' && <div className={`absolute inset-0 flex flex-col items-center justify-center gap-2 ${shown ? 'text-center text-xs [&_button]:whitespace-normal' : ''}`} style={shown && { ...place, ...STAGE_STYLE }}>{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div>}
+    {visualizer && <LiveVisualizer api={api} songId={song.id} square={squareView} wide={wideView} second={secondView} layout={layout} shownLayout={shown?.name} boxTone={settings.boxTone} background={settings.boxTone === 'auto' || layout ? settings.background : undefined} semitones={semitones} opacity={settings.boxOpacity} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}`} audio={audio} drawRef={liveDraw} />}
+    {previewable && preview !== null && preview.ass !== null && <SubtitleCanvas key={`${song.id}-${preview.style}-${shown?.name ?? 'full'}-${rendererAttempt}`} api={api} ass={preview.ass} style={preview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={markBroken} onReady={() => { markReady(); drawRef.current() }} />}
     {((previewable && (previewError || (visualizer && liveError))) || fullscreenError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{fullscreenError ?? previewError ?? liveError}</p>}
     {!fill && <div className="absolute right-1 top-1 rounded bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"><IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse quiet onClick={toggleFullscreen} /></div>}
   </div></div>

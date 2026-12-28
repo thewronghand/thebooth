@@ -1,5 +1,5 @@
 import { ApiError, type Api, type LayerTile, type VisualizerFrameSpec } from '@/lib/api'
-import { slotPainters } from './live'
+import { lookOf, slotPainters } from './live'
 import type { Look, Surface } from './look'
 import { paintFrame, type FadeLayer, type SlotPainter } from './slot'
 
@@ -14,11 +14,11 @@ export type SendBatch = (seq: number, body: Uint8Array<ArrayBuffer>) => Promise<
 
 export function framePainters(spec: VisualizerFrameSpec): SlotPainter[] {
   const notes = spec.notes.map(([start, end, midi]) => ({ start, end, midi }))
-  return slotPainters({ notes, levels: spec.levels, levelRate: spec.level_rate }, spec.square_view, spec.wide_view, spec.boxes, spec.style)
+  return slotPainters({ notes, levels: spec.levels, levelRate: spec.level_rate }, spec.square_view, spec.wide_view, spec.boxes, spec.style, spec.second_view)
 }
 
 export function frameLook(spec: VisualizerFrameSpec): Look {
-  return { shade: spec.shade.length > 0 ? spec.shade : [[0, 'dark']], opacity: spec.opacity }
+  return lookOf(spec, spec.opacity)
 }
 
 function packTile(body: Uint8Array<ArrayBuffer>, at: number, frameWidth: number, tile: LayerTile, pixels: Uint8ClampedArray): void {

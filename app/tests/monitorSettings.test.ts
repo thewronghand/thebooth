@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { initialMonitorSettings, screenPatch, selectedBackground } from '@/features/editor/monitorSettings'
+import { initialMonitorSettings, screenPatch, selectedBackground, splitLayout } from '@/features/editor/monitorSettings'
 import { createApi, type Song } from '@/lib/api'
 
 const song = { source: { video: false }, background: null, export_defaults: null } as unknown as Song
@@ -26,6 +26,18 @@ describe('미리보기 화면 설정', () => {
     expect(screenPatch(applied, { ...applied, background: 'image' })).toEqual({ background: 'image', box: false })
     expect(screenPatch(applied, { ...applied, boxOpacity: 40, ruby: true, titleCard: { seconds: 7 }, squareView: 'graph' })).toEqual({ box_opacity: 40, ruby: true, title_card: { seconds: 7 }, square_view: 'graph' })
     expect(screenPatch({ ...applied, countdown: { min_gap: 5 } }, { ...applied, countdown: null })).toEqual({ countdown: null })
+  })
+  it('레이아웃·세 번째 칸·가사 크기는 기본으로 되돌리면 null로 지운다', () => {
+    const plain = initialMonitorSettings(song)
+    const tall = { ...plain, layout: 'tall' as const, secondView: 'graph' as const, lyricScale: 120 }
+    expect(plain).toMatchObject({ layout: undefined, secondView: 'off', lyricScale: 100 })
+    expect(screenPatch(plain, tall)).toEqual({ layout: 'tall', second_view: 'graph', lyric_scale: 120 })
+    expect(screenPatch(tall, plain)).toEqual({ layout: null, second_view: null, lyric_scale: null })
+    const back = { ...tall, layout: undefined }
+    expect(screenPatch(tall, back)).toEqual({ layout: null, second_view: null })
+    expect(screenPatch(back, tall)).toEqual({ layout: 'tall', second_view: 'graph' })
+    expect(splitLayout({ layout: 'tall', background: 'solid' })).toBeUndefined()
+    expect(splitLayout({ layout: 'tall', background: 'image' })).toBe('tall')
   })
   it('CSP는 지정한 두 항목만 추가하고 개발 치환도 wasm 옵션을 보존한다', () => {
     const html = readFileSync('src/renderer/index.html', 'utf8')

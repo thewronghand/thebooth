@@ -239,14 +239,18 @@ def ruby_positions(
     anchor: int,
     faces: Faces | None = None,
     own: Metrics | None = None,
+    spacing: float = 1.0,
 ) -> list[float]:
     widths = jp_widths(text, size, faces, own)
     # libass는 마지막 글자의 진행폭에도 Spacing을 더한 폭으로 앵커를 잡는다.
     # https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L820-L834
     # https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L2020-L2044
-    total = sum(widths) + len(text)
+    total = sum(widths) + len(text) * spacing
     left = x - total if anchor == 9 else x
     return [
-        left + sum(widths[:start]) + start + (sum(widths[start:end]) + end - start) / 2
+        left
+        + sum(widths[:start])
+        + start * spacing
+        + (sum(widths[start:end]) + (end - start) * spacing) / 2
         for start, end, _ in groups
     ]

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from thebooth import (
+    cache,
     lyrics,
     models,
     song_notes,
@@ -14,6 +15,8 @@ from thebooth import (
     subtitles,
     video_options,
 )
+from thebooth.audio import SAMPLE_RATE
+from thebooth.screen_layout import FULL, LayoutChoice, ScreenLayout, choose_layout
 from thebooth.song import Countdown, TitleCard, require_source, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.timing_batch import TimingProblem, TimingUpdate
@@ -23,10 +26,14 @@ from thebooth.visualizer.common import (
     SquareView,
     VisualizerStyle,
     WideView,
-    needs_levels,
     slots,
 )
-from thebooth.visualizer.payload import VisualizerScene, scene_payload
+from thebooth.visualizer.payload import (
+    SceneLayout,
+    VisualizerScene,
+    layout_payload,
+    scene_payload,
+)
 
 if TYPE_CHECKING:
     from thebooth.align import Alignment
@@ -49,6 +56,31 @@ class PreviewScreen:
     square_view: SquareView | None = None
     wide_view: WideView | None = None
     visualizer_style: VisualizerStyle = "smooth"
+    layout: LayoutChoice | None = None
+    second_view: SquareView | None = None
+    lyric_scale: int | None = None
+
+
+def _layout(
+    lib: Library,
+    song_id: str,
+    choice: LayoutChoice | None,
+    background: video_options.Background | None,
+) -> ScreenLayout:
+    if choice is None:
+        return FULL
+    with lib.lock:
+        song = lib.read(song_id)
+    video = song.source is not None and song.source.video
+    return choose_layout(
+        choice, selected_background(background, video, song.background is not None)
+    )
+
+
+def _duration(lib: Library, song_id: str) -> float | None:
+    """내보낼 영상의 길이. 분리 결과가 없으면 아직 모른다."""
+    stems = cache.stem_headers(lib.folder(song_id) / "stems")
+    return stems[0][0][-1] / SAMPLE_RATE if stems is not None else None
 
 
 def _preview_shade(
@@ -56,9 +88,10 @@ def _preview_shade(
     song_id: str,
     choice: ToneChoice | None,
     background: video_options.Background | None,
+    layout: ScreenLayout,
 ) -> Shade:
-    if choice != "auto":
-        return song_shade.choose_shade(choice, None, None)
+    if choice != "auto" or layout.split is not None:
+        return song_shade.choose_shade(choice, None, None, layout=layout)
     with lib.lock:
         song = lib.read(song_id)
         origin = require_source(song)
@@ -82,9 +115,15 @@ def _preview_shade(
 def preview_subtitles(
     lib: Library, song_id: str, screen: PreviewScreen, draft: list[TimingUpdate]
 ) -> tuple[str, int, list[TimingProblem]]:
-    square, wide = slots(screen.square_view, screen.wide_view, screen.pitch_bars)
-    drawn = square is not None or wide is not None
-    shade = _preview_shade(lib, song_id, screen.box_tone, screen.background) if screen.box else DARK
+    layout = _layout(lib, song_id, screen.layout, screen.background)
+    chosen = slots(
+        screen.square_view, screen.wide_view, screen.pitch_bars, screen.second_view, layout
+    )
+    shade = (
+        _preview_shade(lib, song_id, screen.box_tone, screen.background, layout)
+        if screen.box or layout.split is not None
+        else DARK
+    )
     with lib.lock:
         song = lib.read(song_id)
         units: list[lyrics.LyricUnit]
@@ -92,9 +131,13 @@ def preview_subtitles(
         overrides: dict[int, list[tuple[float, float]]]
         problems: list[TimingProblem]
         scene = (
-            song_notes.visualizer(lib, song, square, wide, levels_needed=False) if drawn else None
+            song_notes.visualizer(lib, song, chosen, layout, levels_needed=False)
+            if chosen.used
+            else None
         )
-        without_lyrics = screen.title_card is not None or scene is not None
+        without_lyrics = (
+            screen.title_card is not None or scene is not None or layout.split is not None
+        )
         if not song.has_lyrics:
             if not without_lyrics:
                 raise ValueError("미리보기할 가사가 없습니다.")
@@ -118,11 +161,24 @@ def preview_subtitles(
                 shade=shade,
                 theme=screen.visualizer_style,
                 extras=subtitle_extras(song, screen.ruby, screen.title_card, screen.countdown),
+                layout=layout,
+                lyric_scale=screen.lyric_scale or 100,
+                duration=_duration(lib, song_id),
             ),
             overrides=overrides,
             visualizer=scene,
         )
         return ass, overflow, problems
+
+
+def preview_layout(lib: Library, song_id: str, screen: PreviewScreen) -> SceneLayout | None:
+    """미리보기가 실제로 그리는 레이아웃. 전체 배경이면 None."""
+    layout = _layout(lib, song_id, screen.layout, screen.background)
+    if layout.split is None:
+        return None
+    return layout_payload(
+        layout.split, _preview_shade(lib, song_id, screen.box_tone, screen.background, layout)
+    )
 
 
 def visualizer_scene(
@@ -133,14 +189,19 @@ def visualizer_scene(
     wide_view: WideView | None = None,
     box_tone: ToneChoice | None = None,
     background: video_options.Background | None = None,
+    layout: LayoutChoice | None = None,
+    second_view: SquareView | None = None,
 ) -> VisualizerScene:
     """앱 화면이 비주얼라이저를 직접 그리는 데 쓰는 자료."""
-    square, wide = slots(square_view, wide_view, None)
-    shade = _preview_shade(lib, song_id, box_tone, background)
+    chosen_layout = _layout(lib, song_id, layout, background)
+    chosen = slots(square_view, wide_view, None, second_view, chosen_layout)
+    shade = _preview_shade(lib, song_id, box_tone, background, chosen_layout)
     with lib.lock:
         song = lib.read(song_id)
         notes = song_notes.saved_notes(lib, song)
         if notes is None:
             raise ValueError(song_notes.NO_NOTES)
-    levels = song_notes.saved_vocal_levels(lib, song_id) if needs_levels(square, wide) else ()
-    return scene_payload(notes, levels, shade, square=square is not None)
+    levels = song_notes.saved_vocal_levels(lib, song_id) if chosen.needs_levels else ()
+    return scene_payload(
+        notes, levels, shade, square=chosen.square is not None, layout=chosen_layout
+    )

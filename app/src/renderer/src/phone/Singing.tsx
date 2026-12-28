@@ -93,6 +93,8 @@ export function Singing({ file, view, micOn, onBack }: Props) {
     if (granted && !document.hidden) start()
   }
 
+  const barShown = finishing || (!syncing && (bar.awake || !playing || scoring.error !== null || recording.error !== null))
+  const scoreBelow = view.settings.layout === 'tall'
   const error = practice.error ?? recording.error ?? scoring.error ?? (busy ? SOUND_BUSY : null)
   return <section aria-label="부르기" className="grid h-full grid-cols-[3.5rem_minmax(0,1fr)_3.5rem] bg-black pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
     {dialog}
@@ -112,9 +114,9 @@ export function Singing({ file, view, micOn, onBack }: Props) {
     <div className="relative flex min-w-0 items-center justify-center [container-type:size]">
       <Monitor api={view.source} song={view.song} settings={view.settings} draft={[]} semitones={options.semitones} audio={seen} playing={playing} position={Math.max(0, position - seconds)} reloadKey={null} proxyFailed={false} fontCache={fontCache} followVideo={followVideo} fill />
       <UnstyledButton aria-label="재생 위치" aria-expanded={!syncing && (bar.awake || !playing)} focusRing="inset" className="absolute inset-0 z-10" onClick={bar.toggle} />
-      {listening && <p className="absolute top-2 right-2 z-20 rounded-full bg-brand-950/90 px-3 py-1 text-sm">지금 점수 <output aria-label="지금 점수" className="font-bold tabular-nums">{scoring.score ?? '–'}</output></p>}
+      {listening && <p className={`absolute right-2 z-20 rounded-full bg-brand-950/90 px-3 py-1 text-sm ${scoreBelow ? 'bottom-2' : 'top-2'}`}>지금 점수 <output aria-label="지금 점수" className="font-bold tabular-nums">{scoring.score ?? '–'}</output></p>}
       {syncing && !finishing && <SyncPanel output={output} value={delay} onChange={sound.changeDelay} onClose={() => setSyncing(false)} />}
-      {(finishing || (!syncing && (bar.awake || !playing || scoring.error !== null || recording.error !== null))) && <div role="group" aria-label="이동" className="absolute inset-x-2 bottom-2 z-20 flex min-h-12 items-center gap-3 rounded-xl bg-brand-950/90 px-4 text-sm tabular-nums">
+      {barShown && <div role="group" aria-label="이동" className={`absolute bottom-2 left-2 ${scoreBelow && listening ? 'right-36' : 'right-2'} z-20 flex min-h-12 items-center gap-3 rounded-xl bg-brand-950/90 px-4 text-sm tabular-nums`}>
         {practice.load === 'loading' && <span role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />소리를 준비하는 중</span>}
         {finishing && <span role="status" className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />녹음을 마무리하는 중</span>}
         {error && <span role="alert" className="text-rose-300">{error}{practice.load === 'error' && <Button type="button" appearance="link" color="inherit" className="ml-2" onClick={practice.retry}>다시 시도</Button>}</span>}

@@ -9,7 +9,7 @@ from thebooth.server.contract.common import UNUSED
 from thebooth.song_lyrics import LyricsEditorState as LyricsEditorState
 from thebooth.timing import TimedCharacter
 from thebooth.timing_batch import TimingProblem
-from thebooth.visualizer.payload import VocalNote
+from thebooth.visualizer.payload import SceneLayout, VocalNote
 from thebooth.waveform import WaveformRange as WaveformRange
 
 
@@ -72,6 +72,8 @@ class PlaybackKeys(TypedDict):
 class PreviewSubtitles(TypedDict):
     ass: str
     overflow: int
+    # 실제로 그리는 레이아웃. 전체 배경이면 보내지 않는다.
+    layout: NotRequired[SceneLayout]
 
 
 class PreviewVideoReady(TypedDict):

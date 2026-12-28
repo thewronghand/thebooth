@@ -190,10 +190,41 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
 
   it('더 새로운 버전은 내용이 낯설어도 업데이트하라고 한다', async () => {
     expect(await problemOf(rebuilt((manifest, files) => {
-      manifest.version = 2
+      manifest.version = 3
       manifest.screen = {}
       files['새 자료'] = strToU8('x')
     }))).toBe('newer')
+  })
+  const tallLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+  const second = [962, 346, 1252, 636]
+  const tallFile = (layout: unknown = tallLayout) => rebuilt((manifest, files) => {
+    manifest.version = 2
+    manifest.screen.layout = layout
+    manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, second: 'graph' }
+    const drawn = JSON.parse(strFromU8(files['visualizer.json'])) as { boxes: Record<string, unknown> }
+    drawn.boxes.second = second
+    files['visualizer.json'] = strToU8(JSON.stringify(drawn))
+    manifest.files['visualizer.json'] = listed(files['visualizer.json'])
+  })
+  it('버전 2는 세로 그림 레이아웃과 세 번째 칸을 읽고, 버전 1은 레이아웃 없이 읽는다', async () => {
+    const file = await readPracticeFile(tallFile())
+    expect(file.layout).toEqual(tallLayout)
+    expect(file.visualizer).toMatchObject({ square: 'radar', second: 'graph', wide: 'bars', scene: { layout: tallLayout, boxes: { second } } })
+    const old = await readPracticeFile(saved)
+    expect(old.layout).toBeUndefined()
+    expect(old.visualizer).not.toHaveProperty('second')
+    expect(old.visualizer?.scene).not.toHaveProperty('layout')
+  })
+  it('버전 2의 비주얼라이저가 없는 곡도 레이아웃을 읽는다', async () => {
+    const file = await readPracticeFile(rebuilt((manifest, files) => {
+      manifest.version = 2
+      manifest.screen = { ...manifest.screen, layout: tallLayout, visualizer: null }
+      delete files['visualizer.json']; delete manifest.files['visualizer.json']
+    }))
+    expect(file).toMatchObject({ layout: tallLayout, visualizer: null })
+  })
+  it.each([['모르는 이름', { ...tallLayout, name: 'wide' }], ['색이 아닌 바탕', { ...tallLayout, canvas: { ...tallLayout.canvas, rpg: 'url(x)' } }], ['레이아웃 없음', null]])('버전 2의 레이아웃이 잘못되면 손상된 파일이라고 한다: %s', async (_name, layout) => {
+    expect(await problemOf(tallFile(layout))).toBe('broken')
   })
   it('다른 파일과 다른 zip은 연습 파일이 아니라고 한다', async () => {
     expect(await problemOf(new Uint8Array(strToU8('노래가 아닌 글 파일입니다. 아무 내용이나 적었습니다.')))).toBe('other')

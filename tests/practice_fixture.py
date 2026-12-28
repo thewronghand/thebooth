@@ -15,7 +15,9 @@ from tests.test_phone_subtitles import UNITS, aligned
 from thebooth import lyric_theme, phone_fonts, practice_file, subtitles
 from thebooth.melody import Note
 from thebooth.progress import NullProgress
-from thebooth.visualizer.common import LEVEL_RATE, SQUARE, VisualizerStyle, wide_box
+from thebooth.screen_layout import FULL
+from thebooth.visualizer.common import LEVEL_RATE, VisualizerStyle
+from thebooth.visualizer.payload import slot_boxes
 
 FIXTURE = Path(__file__).resolve().parents[1] / "app" / "tests" / "fixtures" / "practice.boothplay"
 
@@ -70,7 +72,7 @@ def build(output: Path, work: Path) -> None:
             levels=[0.0, 0.5, 1.0],
             level_rate=LEVEL_RATE,
             shade=((0.0, "dark"), (4.5, "light")),
-            boxes={"square": SQUARE, "wide": wide_box(True)},
+            boxes=slot_boxes(FULL, True),
         ),
     )
     practice_file.write(output, content, sounds["mr"], sounds["vocals"], NullProgress())

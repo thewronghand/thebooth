@@ -1,4 +1,4 @@
-import type { BoxTone, ExportSettings, ScreenSettingsPatch, Song, SquareView, VideoBackground, WideView } from '@/lib/api'
+import type { BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, Song, SquareView, VideoBackground, WideView } from '@/lib/api'
 import { visualizerSlots } from './visualizer'
 
 export interface MonitorSettings {
@@ -12,6 +12,13 @@ export interface MonitorSettings {
   countdown?: { min_gap: number } | null
   squareView?: SquareView
   wideView?: WideView
+  secondView?: SquareView
+  layout?: LayoutChoice
+  lyricScale?: number
+}
+
+export function splitLayout({ layout, background }: { layout?: LayoutChoice | null; background: VideoBackground }): LayoutChoice | undefined {
+  return background === 'solid' ? undefined : layout ?? undefined
 }
 
 export function selectedBackground(choice: VideoBackground | null | undefined, video: boolean, image: boolean): VideoBackground {
@@ -37,8 +44,15 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     titleCard: song.export_defaults?.title_card ?? null,
     countdown: song.export_defaults?.countdown ?? null,
     squareView: slots.square,
-    wideView: slots.wide
+    wideView: slots.wide,
+    secondView: song.export_defaults?.second_view ?? 'off',
+    layout: song.export_defaults?.layout,
+    lyricScale: song.export_defaults?.lyric_scale ?? 100
   }
+}
+
+function savedSecondView({ layout, secondView }: MonitorSettings): SquareView | null {
+  return layout === undefined || secondView === undefined || secondView === 'off' ? null : secondView
 }
 
 export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): ScreenSettingsPatch {
@@ -53,5 +67,8 @@ export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): S
   if (draft.countdown?.min_gap !== applied.countdown?.min_gap) patch.countdown = draft.countdown ?? null
   if (draft.squareView && draft.squareView !== applied.squareView) patch.square_view = draft.squareView
   if (draft.wideView && draft.wideView !== applied.wideView) patch.wide_view = draft.wideView
+  if (draft.layout !== applied.layout) patch.layout = draft.layout ?? null
+  if (savedSecondView(draft) !== savedSecondView(applied)) patch.second_view = savedSecondView(draft)
+  if (draft.lyricScale && draft.lyricScale !== applied.lyricScale) patch.lyric_scale = draft.lyricScale === 100 ? null : draft.lyricScale
   return patch
 }

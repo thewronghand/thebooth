@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { VisualizerScene } from '@/lib/api'
-import { livePainters } from '@/features/editor/live/live'
+import type { SceneLayout, VisualizerScene } from '@/lib/api'
+import { livePainters, lookOf } from '@/features/editor/live/live'
 import { color, type Look, type Surface } from '@/features/editor/live/look'
 import { INK } from '@/features/editor/live/palette'
 import { Bars } from '@/features/editor/live/bars'
 import { Graph } from '@/features/editor/live/graph'
 import { Radar } from '@/features/editor/live/radar'
-import { FPS, LINGER_SECONDS, held, type Held } from '@/features/editor/live/scene'
+import { FPS, LINGER_SECONDS, held, spanFade, type Held } from '@/features/editor/live/scene'
 import { paintFrame, type FadeLayer, type SlotPainter } from '@/features/editor/live/slot'
 import { Trail } from '@/features/editor/live/trail'
 
@@ -54,6 +54,37 @@ describe('실시간 비주얼라이저', () => {
         expect([square, wide, livePainters(scene, square, wide, 0).length]).toEqual([square, wide, Number(square !== 'off') + Number(wide !== 'off')])
       }
     }
+  })
+
+  it.each(['smooth', 'dots', 'rpg'] as const)('%s 세로 그림은 켠 칸 셋을 제자리에 그리고, 쉬는 구간에는 판만 남긴다', (style) => {
+    const layout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+    const boxes = { square: [962, 28, 1252, 318], wide: [296, 420, 934, 636], second: [962, 346, 1252, 636] } as VisualizerScene['boxes']
+    const tall: VisualizerScene = { ...scene, layout, boxes }
+    const painters = livePainters(tall, 'radar', 'bars', 0, style, 'graph')
+    expect(painters.map(({ box }) => box)).toEqual([boxes.square, boxes.wide, boxes.second])
+    expect(livePainters(tall, 'radar', 'off', 0, style, 'off').map(({ box }) => box)).toEqual([boxes.square])
+    const parts = (data: VisualizerScene, moment: number) => {
+      const seen: string[] = []
+      const watched = painters.map(({ box, spans }): SlotPainter => ({ box, spans, paint: () => {}, cover: (_context, _look, _moment, _scale, part) => { seen.push(part ?? 'whole') } }))
+      paintFrame(recorder().context, watched, lookOf(data, 100), moment, 1, fakeLayer)
+      return seen
+    }
+    expect(parts(tall, 30)).toEqual(['panel', 'panel', 'panel'])
+    expect(parts({ ...tall, layout: undefined }, 30)).toEqual([])
+    expect(parts(tall, 2)).toEqual(['whole', 'whole', 'whole'])
+  })
+
+  it('세로 그림에서 사라지는 동안 판은 그대로 두고 그림만 흐려진다', () => {
+    const [painter] = livePainters(scene, 'radar', 'off', 0)
+    const end = painter.spans[0][1]
+    const seen: string[] = []
+    const watched: SlotPainter = { box: painter.box, spans: painter.spans, paint: () => {}, cover: (_context, _look, _moment, _scale, part) => { seen.push(part ?? 'whole') } }
+    const moment = Array.from({ length: 200 }, (_, index) => end - 1 + index / 100).find((at) => { const fade = spanFade(painter.spans, at); return fade > 0.2 && fade < 0.8 && at > 2 })!
+    paintFrame(recorder().context, [watched], { ...look, panelsStay: true }, moment, 1, fakeLayer)
+    expect(seen).toEqual(['panel', 'drawing'])
+    seen.length = 0
+    paintFrame(recorder().context, [watched], look, moment, 1, fakeLayer)
+    expect(seen).toEqual(['whole'])
   })
 
   it('레이더는 시각만으로 그림이 정해진다: 순서를 바꾸거나 멀리 탐색했다 돌아와도 같은 프레임', () => {

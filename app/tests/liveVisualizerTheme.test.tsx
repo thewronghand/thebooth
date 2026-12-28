@@ -4,7 +4,7 @@ import { findElement, HookHarness } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const { livePainters } = vi.hoisted(() => ({ livePainters: vi.fn() }))
-vi.mock('@/features/editor/live/live', () => ({ livePainters, shadeOf: () => [[0, 'dark']] }))
+vi.mock('@/features/editor/live/live', () => ({ livePainters, lookOf: () => ({ shade: [[0, 'dark']], opacity: 60 }) }))
 vi.mock('@/features/editor/live/fonts', () => ({ loadVisualizerFonts: () => Promise.resolve() }))
 import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
 import { applyLook, type Look } from '@/features/theme/theme'
@@ -37,4 +37,23 @@ it('떠 있는 미리보기는 테마를 바꾸면 장면을 다시 받지 않�
   show({ theme: 'terminal', mode: 'dark' })
   expect(await style()).toBe('dots')
   expect(getVisualizerScene).toHaveBeenCalledTimes(1)
+})
+
+it('장면의 레이아웃이 화면에 보이는 자막의 레이아웃과 다르면 그리지 않는다', async () => {
+  livePainters.mockReturnValue([{ box: [0, 0, 1, 1], spans: [[0, 10]], paint: () => {}, cover: () => { covered() } }])
+  const covered = vi.fn()
+  const api = { getVisualizerScene: vi.fn().mockResolvedValue({ notes: [], shade: [], layout: { name: 'tall' } }) } as unknown as Api
+  const context = new Proxy({}, { get: () => () => {}, set: () => true })
+  let shownLayout: 'tall' | undefined = undefined
+  const drawRef: { current: (() => void) | null } = { current: null }
+  harness = new HookHarness(() => {
+    const tree = LiveVisualizer({ api, songId: 'song', square: 'radar', wide: 'bars', second: 'graph', layout: 'tall', shownLayout, semitones: 0, opacity: 60, revision: 'r', audio: { current: { currentTime: 5 } as never }, drawRef })
+    const canvas = findElement(tree, (item) => item.type === 'canvas')!
+    ;(canvas.props.ref as { current: unknown }).current = { width: 1280, height: 720, getBoundingClientRect: () => ({ width: 1280, height: 720 }), getContext: () => context }
+    return tree
+  })
+  await harness.flush(); await harness.flush(); drawRef.current!()
+  expect(covered).not.toHaveBeenCalled()
+  shownLayout = 'tall'; harness.rerender(); await harness.flush(); drawRef.current!()
+  expect(covered).toHaveBeenCalled()
 })

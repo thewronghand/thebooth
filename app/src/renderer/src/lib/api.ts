@@ -7,6 +7,7 @@ export type VideoBackground = NonNullable<ExportDefaults['background']>
 export type BoxTone = NonNullable<ExportDefaults['box_tone']>
 export type SquareView = VisualizerFrameSpec['square_view']
 export type WideView = VisualizerFrameSpec['wide_view']
+export type LayoutChoice = NonNullable<ExportDefaults['layout']>
 export type VisualizerStyle = VisualizerFrameSpec['style']
 export type LyricsFormat = LyricsEditorState['format']
 export type TasteKind = keyof TasteGains
@@ -32,10 +33,13 @@ export interface ExportSettings {
   square_view?: SquareView
   wide_view?: WideView
   box_tone?: BoxTone
+  layout?: LayoutChoice | null
+  second_view?: SquareView | null
+  lyric_scale?: number | null
 }
 export interface ExportRequest extends ExportSettings { visualizer_style: VisualizerStyle }
-export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'guide_level_db' | 'guide'>>
-export interface VisualizerSceneQuery { square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground }
+export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'layout' | 'second_view' | 'lyric_scale' | 'guide_level_db' | 'guide'>>
+export interface VisualizerSceneQuery { square_view: SquareView; wide_view: WideView; second_view?: SquareView; layout?: LayoutChoice; box_tone?: BoxTone; background?: VideoBackground }
 export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
 export type WaveformKind = 'vocals' | 'mr' | 'original'
@@ -194,11 +198,11 @@ const soundApi = ({ request, responseFor, mediaUrl }: Transport) => ({
 })
 
 const previewApi = ({ request, mediaUrl }: Transport) => ({
-  previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[]; ruby?: boolean | null; title_card?: ExportSettings['title_card']; countdown?: ExportSettings['countdown']; square_view?: SquareView; wide_view?: WideView; box_tone?: BoxTone; background?: VideoBackground; visualizer_style: VisualizerStyle }) => request('POST /songs/{song_id}/preview/subtitles', { song_id: id }, { json: body }),
+  previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[]; ruby?: boolean | null; title_card?: ExportSettings['title_card']; countdown?: ExportSettings['countdown']; square_view?: SquareView; wide_view?: WideView; second_view?: SquareView; layout?: LayoutChoice; lyric_scale?: number; box_tone?: BoxTone; background?: VideoBackground; visualizer_style: VisualizerStyle }) => request('POST /songs/{song_id}/preview/subtitles', { song_id: id }, { json: body }),
   startPreviewVideo: (id: string) => request('POST /songs/{song_id}/preview/video', { song_id: id }),
   previewVideoUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/video`),
   previewBackgroundUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/background`),
-  getVisualizerScene: (id: string, { square_view, wide_view, box_tone, background }: VisualizerSceneQuery, signal?: AbortSignal) => request('GET /songs/{song_id}/visualizer', { song_id: id }, { query: { square_view, wide_view, box_tone, background }, signal }),
+  getVisualizerScene: (id: string, query: VisualizerSceneQuery, signal?: AbortSignal) => request('GET /songs/{song_id}/visualizer', { song_id: id }, { query: { ...query }, signal }),
   waitVisualizerRequests: (after: number, signal?: AbortSignal) => request('GET /visualizer/requests', {}, { query: { after }, signal }),
   getVisualizerRequest: (id: string) => request('GET /visualizer/requests/{request_id}', { request_id: id }),
   postVisualizerFrames: (id: string, seq: number, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal) => request('POST /visualizer/requests/{request_id}/frames', { request_id: id }, { query: { seq }, bytes: body, signal }),

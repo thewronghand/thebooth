@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from thebooth import lyric_theme
@@ -9,12 +10,14 @@ from thebooth.lyrics import LyricUnit
 from thebooth.subtitle_look import DEFAULT_LOOK, SubtitleLook
 from thebooth.subtitles import typefaces
 from thebooth.subtitles.blocks import Block, countdown_intervals, place_blocks
+from thebooth.subtitles.flow import flow_layouts, flows
+from thebooth.subtitles.footer import footer_events
 from thebooth.subtitles.header import Styles, header
 from thebooth.subtitles.intro import Countdown, card_events, countdown_events
 from thebooth.subtitles.layout import BlockLayout, block_layout, countdown_spot, room
 from thebooth.subtitles.lyric_events import LyricBlock, lyric_events
 from thebooth.subtitles.typefaces import Faces
-from thebooth.video_options import alpha
+from thebooth.video_options import alpha, coordinate
 
 if TYPE_CHECKING:
     from thebooth.align import Alignment
@@ -43,7 +46,7 @@ def _countdowns(
     layouts: list[BlockLayout],
     look: SubtitleLook,
     ruby: bool,
-    floor: int,
+    limits: tuple[int, int],
     faces: Faces | None,
 ) -> list[Countdown]:
     """놓을 자리가 있는 카운트다운만 돌려준다."""
@@ -52,7 +55,7 @@ def _countdowns(
     found: list[Countdown] = []
     for index, interval in countdown_intervals(blocks, look.extras.countdown).items():
         has_ruby = ruby and bool(units[index].ruby)
-        spot = countdown_spot(layouts[index], has_ruby, floor, look.resolution, faces)
+        spot = countdown_spot(layouts[index], has_ruby, limits, look.resolution, faces)
         if spot is not None:
             found.append((interval, spot))
     return found
@@ -77,6 +80,9 @@ def generate_with_warnings(
     visualizer: Scene | None = None,
     faces: Faces | None = None,
 ) -> tuple[str, int]:
+    split = look.layout.split
+    if split is not None:
+        look = replace(look, box=False)  # 칸은 배경과 떨어져 있어 박스가 필요 없다
     resolution, theme, extras = look.resolution, look.theme, look.extras
     opacity = alpha(look.box_opacity)
     names = typefaces.fonts() if faces is None else (faces.jp, faces.box, faces.kr)
@@ -89,22 +95,33 @@ def generate_with_warnings(
         ruby=ruby,
         card=title if extras.title_card is not None else "",
         countdown=extras.countdown is not None and bool(units),
+        footer=title if split is not None and look.duration is not None else None,
     )
     scene = visualizer if visualizer is not None and visualizer.visible else None
     blocks = place_blocks(units, alignment, overrides)
     space = room(scene, resolution)
-    layouts = [
-        block_layout(unit, index, theme, space.side_width) for index, unit in enumerate(units)
-    ]
-    countdowns = _countdowns(units, blocks, layouts, look, ruby, space.floor, faces)
+    layouts = (
+        flow_layouts(units, look, scene, ruby, faces)
+        if flows(look)
+        else [
+            block_layout(unit, index, theme, space.side_width) for index, unit in enumerate(units)
+        ]
+    )
+    limits = (
+        (coordinate(split.lyrics[1], resolution), coordinate(split.lyrics[3], resolution))
+        if split is not None
+        else (0, space.floor)
+    )
+    countdowns = _countdowns(units, blocks, layouts, look, ruby, limits, faces)
     card_end = _card_end(extras.title_card, blocks, countdowns) if title else 0
     events: list[str] = []
     overflow_count = 0
     if card_end:
-        events, overflow_count = card_events(title, artist, card_end, resolution, theme)
-    events += countdown_events(countdowns, card_end, resolution, theme)
+        events, overflow_count = card_events(title, artist, card_end, look, faces)
+    events += countdown_events(countdowns, card_end, look)
     for unit, block, layout in zip(units, blocks, layouts, strict=True):
         overflow_count += sum(int(overflow) for _, overflow in layout.fitted)
         events += lyric_events(LyricBlock(unit, block, layout, look, ruby, faces))
+    events += footer_events(title, look, faces)
     script = header(resolution, names, styles) + "\n".join(events) + "\n"
     return lyric_theme.recolor(script, theme), overflow_count

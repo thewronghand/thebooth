@@ -1,30 +1,38 @@
-"""비주얼라이저 칸의 자료형·배치. 그리기는 앱 화면이 하고, 자막 배치와 내보내기가 이 값을 쓴다."""
+"""비주얼라이저 칸의 자료형과 설정. 칸 자리는 `screen_layout`에 있고 그리기는 앱 화면이 한다."""
 
 from __future__ import annotations
 
 import sys
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
+
+from thebooth.screen_layout import FULL, ScreenLayout
 
 if TYPE_CHECKING:
     from thebooth.melody import Note
-
-# (왼쪽, 위, 오른쪽, 아래)
-Box = tuple[float, float, float, float]
 
 SquareStyle = Literal["graph", "trail", "radar"]
 WideStyle = Literal["bars", "heat", "rhythm"]
 SQUARE_STYLES: tuple[SquareStyle, ...] = ("graph", "trail", "radar")
 WIDE_STYLES: tuple[WideStyle, ...] = ("bars", "heat", "rhythm")
 
-# 720p 기준 좌표. 세 줄 가사의 아래쪽 자막 박스가 589에서 끝나므로 길쭉한 칸은 그 아래에 둔다.
-# 네모난 칸은 왼쪽 아래에서 가사 옆으로 올라간다.
-PANEL_BOTTOM = 708.0
-SQUARE: Box = (40.0, 448.0, 300.0, PANEL_BOTTOM)
-WIDE_TOP, WIDE_RIGHT = 598.0, 1240.0
-WIDE_LEFT_ALONE = 40.0
-GAP = 16.0
 LEVEL_RATE = 20  # 보컬 음량을 초당 몇 번 재는지
+
+
+class Slots(NamedTuple):
+    """칸마다 그릴 스타일. 끈 칸은 None이다. `second`는 칸을 나눈 레이아웃의 둘째 네모 칸이다."""
+
+    square: SquareStyle | None
+    wide: WideStyle | None
+    second: SquareStyle | None = None
+
+    @property
+    def used(self) -> bool:
+        return any(style is not None for style in self)
+
+    @property
+    def needs_levels(self) -> bool:
+        return "radar" in (self.square, self.second) or self.wide == "heat"
 
 
 @dataclass(frozen=True)
@@ -38,15 +46,16 @@ class Scene:
     square: SquareStyle | None = None
     wide: WideStyle | None = None
     levels: tuple[float, ...] = ()
+    second: SquareStyle | None = None
+    layout: ScreenLayout = FULL
+
+    @property
+    def slots(self) -> Slots:
+        return Slots(self.square, self.wide, self.second)
 
     @property
     def visible(self) -> bool:
-        return bool(self.notes) and (self.square is not None or self.wide is not None)
-
-
-def wide_box(square: bool) -> Box:
-    left = SQUARE[2] + GAP if square else WIDE_LEFT_ALONE
-    return (left, WIDE_TOP, WIDE_RIGHT, PANEL_BOTTOM)
+        return bool(self.notes) and self.slots.used
 
 
 def mono_font() -> str:
@@ -68,18 +77,24 @@ VisualizerStyle = Literal["smooth", "dots", "rpg"]
 
 
 def slots(
-    square_view: SquareView | None, wide_view: WideView | None, pitch_bars: bool | None
-) -> tuple[SquareStyle | None, WideStyle | None]:
+    square_view: SquareView | None,
+    wide_view: WideView | None,
+    pitch_bars: bool | None,
+    second_view: SquareView | None = None,
+    layout: ScreenLayout = FULL,
+) -> Slots:
     """설정의 칸별 스타일.
 
-    고르지 않은 칸은 예전 '음정 막대' 설정을 따른다(켜져 있었으면 레이더와 막대).
+    고르지 않은 칸은 예전 '음정 막대' 설정을 따른다(켜져 있었으면 레이더와 막대). 둘째 네모 칸은
+    그 칸이 있는 레이아웃에서만 쓰고, 고르지 않으면 꺼 둔다.
     """
     square: SquareView = (
         square_view if square_view is not None else "radar" if pitch_bars else "off"
     )
     wide: WideView = wide_view if wide_view is not None else "bars" if pitch_bars else "off"
-    return (None if square == "off" else square), (None if wide == "off" else wide)
-
-
-def needs_levels(square: SquareStyle | None, wide: WideStyle | None) -> bool:
-    return square == "radar" or wide == "heat"
+    second = second_view if layout.split is not None else None
+    return Slots(
+        None if square == "off" else square,
+        None if wide == "off" else wide,
+        None if second == "off" else second,
+    )

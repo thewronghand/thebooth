@@ -1,0 +1,67 @@
+"""화면 레이아웃: 그림·가사·비주얼라이저 칸의 자리.
+
+좌표는 720p 기준이고 여기에만 둔다. 자막 배치·프레임 조각·ffmpeg 명령·앱에 보내는 자료가 모두
+이 정의를 읽는다. 1080p에서도 칸이 픽셀에 맞게 짝수로 잡는다.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from thebooth.video_options import Background
+
+# (왼쪽, 위, 오른쪽, 아래)
+Box = tuple[float, float, float, float]
+LayoutChoice = Literal["tall"]
+
+
+@dataclass(frozen=True)
+class Split:
+    """배경을 뒤에 깔지 않고 단색 바탕 위에 칸을 나눈 레이아웃에만 있는 자리."""
+
+    name: LayoutChoice
+    picture: Box
+    lyrics: Box
+    second: Box
+    footer: Box
+
+
+@dataclass(frozen=True)
+class ScreenLayout:
+    """`wide`는 네모난 칸과 함께 쓸 때, `wide_alone`은 혼자 쓸 때의 길쭉한 칸이다."""
+
+    square: Box
+    wide: Box
+    wide_alone: Box
+    split: Split | None = None
+
+    def wide_box(self, square: bool) -> Box:
+        return self.wide if square else self.wide_alone
+
+
+# 세 줄 가사의 아래쪽 자막 박스가 589에서 끝나므로 길쭉한 칸은 그 아래에 둔다.
+# 네모난 칸은 왼쪽 아래에서 가사 옆으로 올라간다.
+FULL = ScreenLayout(
+    square=(40.0, 448.0, 300.0, 708.0),
+    wide=(316.0, 598.0, 1240.0, 708.0),
+    wide_alone=(40.0, 598.0, 1240.0, 708.0),
+)
+_TALL_WIDE: Box = (296.0, 420.0, 934.0, 636.0)
+TALL = ScreenLayout(
+    square=(962.0, 28.0, 1252.0, 318.0),
+    wide=_TALL_WIDE,
+    wide_alone=_TALL_WIDE,
+    split=Split(
+        name="tall",
+        picture=(28.0, 28.0, 268.0, 636.0),
+        lyrics=(296.0, 28.0, 934.0, 392.0),
+        second=(962.0, 346.0, 1252.0, 636.0),
+        footer=(28.0, 664.0, 1252.0, 692.0),
+    ),
+)
+
+
+def choose_layout(choice: LayoutChoice | None, background: Background | None) -> ScreenLayout:
+    """저장된 레이아웃 대신 실제로 그릴 레이아웃. 단색 배경에는 칸에 넣을 그림이 없다."""
+    return TALL if choice == "tall" and background != "solid" else FULL

@@ -34,10 +34,11 @@ from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
 from thebooth.song import ExportSettings, Song, Variant, require_source
 from thebooth.stems import Stems
-from thebooth.video_options import Backdrop
-from thebooth.visualizer.common import Scene, VisualizerStyle, needs_levels, transpose
+from thebooth.video_options import Backdrop, Inset
+from thebooth.visualizer.common import Scene, VisualizerStyle, transpose
 from thebooth.visualizer.levels import vocal_levels
 from thebooth.visualizer.live import FrameRequest, FrameRequests
+from thebooth.visualizer.payload import PANEL_COLORS
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -98,13 +99,21 @@ class _Key:
 
 
 def _screen(inputs: ExportInputs, prepared: PreparedJob, vocals: Audio) -> Screen:
+    """`vocals`는 원곡·반주와 길이가 같다."""
     scene = None
     if inputs.bar_notes and prepared.visualizer:
-        square, wide = prepared.visualizer
-        levels = vocal_levels(vocals) if needs_levels(square, wide) else ()
-        scene = Scene(inputs.bar_notes, square, wide, levels)
+        slots = prepared.visualizer
+        levels = vocal_levels(vocals) if slots.needs_levels else ()
+        scene = Scene(
+            inputs.bar_notes, slots.square, slots.wide, levels, slots.second, prepared.layout
+        )
     return Screen(
-        inputs.units, inputs.aligned, inputs.overrides, scene, inputs.practice_notes or []
+        inputs.units,
+        inputs.aligned,
+        inputs.overrides,
+        scene,
+        inputs.practice_notes or [],
+        vocals.shape[-1] / audio.SAMPLE_RATE,
     )
 
 
@@ -156,7 +165,9 @@ def _write_vocals(job: _Export, key: _Key, tmp: Path) -> None:
 
 
 def _write_subtitles(job: _Export, key: _Key, ass: Path) -> None:
-    look = subtitle_look(job.song, job.options, job.prepared, job.drawing.visualizer_style)
+    look = subtitle_look(
+        job.song, job.options, job.prepared, job.drawing.visualizer_style, job.screen.duration
+    )
     pipeline.write_subtitles(
         ass,
         job.screen.units,
@@ -190,12 +201,18 @@ def _live_layer(
 
 def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
     options, prepared, reporter = job.options, job.prepared, job.reporter
-    ass = tmp / "subtitles.ass" if subtitled(options) else None
+    ass = tmp / "subtitles.ass" if subtitled(options, prepared.layout) else None
     if ass is not None:
         _write_subtitles(job, key, ass)
     reporter.message(f"{key.number}/{len(options.variants)} · {key.label} · MP4 렌더 중")
     mp4 = tmp / "video.mp4"
     start, end = job.spans["video"]
+    split = prepared.layout.split
+    inset = (
+        Inset(split.picture, PANEL_COLORS[job.drawing.visualizer_style][prepared.shade.first])
+        if split is not None
+        else None
+    )
     with _live_layer(job, key.semitones, mr) as live:
         pipeline.render_video(
             ass,
@@ -208,6 +225,7 @@ def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
                 options.resolution,
                 image=prepared.background_image,
                 source_video=job.source if prepared.background == "source" else None,
+                inset=inset,
             ),
             live=live,
         )
@@ -326,6 +344,6 @@ def export(
             stems=stems,
             guide_notes=guide_notes,
             screen=screen,
-            spans=key_spans(options),
+            spans=key_spans(options, prepared.layout),
         )
     )

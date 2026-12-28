@@ -1,9 +1,9 @@
 import { unzipSync, type UnzipFileInfo } from 'fflate'
-import type { ExportSettings, SquareView, VisualizerScene, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
+import type { ExportSettings, LayoutChoice, SceneLayout, SquareView, VisualizerScene, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
 
 const FORMAT = 'thebooth-practice'
-const VERSION = 1
+const LAYOUT_VERSION = 2
 const MANIFEST = 'manifest.json'
 const MAX_MANIFEST_BYTES = 1024 * 1024
 const MAX_TEXT_BYTES = 8 * 1024 * 1024
@@ -12,6 +12,7 @@ const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jp
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
 const SQUARE_VIEWS = ['off', 'graph', 'trail', 'radar'] as const satisfies readonly SquareView[]
 const WIDE_VIEWS = ['off', 'bars', 'heat', 'rhythm'] as const satisfies readonly WideView[]
+const LAYOUTS = ['tall'] as const satisfies readonly LayoutChoice[]
 const TONES = ['dark', 'light'] as const
 
 export const PRACTICE_FILE_MESSAGES = {
@@ -34,7 +35,7 @@ export interface PracticeSound { data: Bytes; gain: number }
 export interface PracticeAudio { sampleRate: number; frames: number; priming: number; mr: PracticeSound; vocals: PracticeSound }
 export interface PracticeFont { key: string; family: string; weight: number; version: string; sha256: string }
 export type PracticeBackground = { kind: 'solid' } | { kind: 'image' | 'video'; data: Bytes; type: string }
-export interface PracticeVisualizer { square: SquareView; wide: WideView; opacity: number; scene: VisualizerScene }
+export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; opacity: number; scene: VisualizerScene }
 export interface PracticeFile {
   projectId: string
   title: string
@@ -45,6 +46,7 @@ export interface PracticeFile {
   audio: PracticeAudio
   notes: VocalNote[]
   resolution: ExportSettings['resolution']
+  layout: SceneLayout | undefined
   subtitles: string | null
   themeSubtitles: Partial<Record<VisualizerStyle, string>>
   background: PracticeBackground
@@ -138,7 +140,7 @@ function readManifest(data: Bytes): Fields {
   if (!content) throw new PracticeFileError('other')
   const manifest = fields(json(content))
   if (manifest.format !== FORMAT) throw new PracticeFileError('other')
-  if (whole(manifest.version, 1) > VERSION) throw new PracticeFileError('newer')
+  if (whole(manifest.version, 1) > LAYOUT_VERSION) throw new PracticeFileError('newer')
   return manifest
 }
 
@@ -191,7 +193,19 @@ function readBackground(value: Fields, file: (name: unknown) => Bytes): Practice
   return { kind, data: file(value.file), type }
 }
 
-function readVisualizer(value: unknown, notes: VocalNote[], file: (name: unknown) => Bytes): PracticeVisualizer | null {
+function readLayout(value: unknown): SceneLayout {
+  const layout = fields(value)
+  const canvas = fields(layout.canvas)
+  const color = (style: VisualizerStyle): string => matched(canvas[style], /^#[0-9a-f]{6}$/i)
+  return {
+    name: oneOf(layout.name, LAYOUTS),
+    picture: box(layout.picture),
+    canvas: { smooth: color('smooth'), dots: color('dots'), rpg: color('rpg') },
+    panels_stay: flag(layout.panels_stay)
+  }
+}
+
+function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout | undefined, file: (name: unknown) => Bytes): PracticeVisualizer | null {
   if (value === null) return null
   const chosen = fields(value)
   const drawn = fields(json(file(chosen.file)))
@@ -199,6 +213,7 @@ function readVisualizer(value: unknown, notes: VocalNote[], file: (name: unknown
   return {
     square: oneOf(chosen.square, SQUARE_VIEWS),
     wide: oneOf(chosen.wide, WIDE_VIEWS),
+    ...(layout ? { second: oneOf(chosen.second, SQUARE_VIEWS) } : {}),
     opacity: number(chosen.opacity, 0, 100),
     scene: {
       notes,
@@ -208,7 +223,8 @@ function readVisualizer(value: unknown, notes: VocalNote[], file: (name: unknown
         const [at, tone] = list(change)
         return [number(at, 0), oneOf(tone, TONES)]
       }),
-      boxes: { square: box(boxes.square), wide: box(boxes.wide) }
+      boxes: { square: box(boxes.square), wide: box(boxes.wide), ...(layout ? { second: box(boxes.second) } : {}) },
+      ...(layout ? { layout } : {})
     }
   }
 }
@@ -234,6 +250,7 @@ export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
     const track = fields(value)
     return { data: file(track.file), gain: number(track.gain, 1) }
   }
+  const layout = manifest.version === LAYOUT_VERSION ? readLayout(screen.layout) : undefined
   const notes = list(json(file(manifest.notes))).map(note)
   return {
     projectId: matched(manifest.project_id, /^[0-9a-f]{32}$/),
@@ -245,10 +262,11 @@ export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
     audio: { sampleRate: whole(audio.sample_rate, 1), frames: whole(audio.frames, 1), priming: whole(audio.priming, 0), mr: sound(audio.mr), vocals: sound(audio.vocals) },
     notes,
     resolution: oneOf(screen.resolution, RESOLUTIONS),
+    layout,
     subtitles: screen.subtitles === null ? null : new TextDecoder().decode(file(screen.subtitles)),
     themeSubtitles: readThemeSubtitles(screen.theme_subtitles, file),
     background: readBackground(fields(screen.background), file),
-    visualizer: readVisualizer(screen.visualizer, notes, file),
+    visualizer: readVisualizer(screen.visualizer, notes, layout, file),
     fonts: list(manifest.fonts).map(readFont)
   }
 }

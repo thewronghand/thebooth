@@ -19,12 +19,21 @@ Background = Literal["source", "image", "solid"]
 
 
 @dataclass(frozen=True)
+class Inset:
+    """배경을 화면 대신 단색 바탕 위의 칸 하나에 채울 때의 자리(720p 기준)와 바탕 색(#RRGGBB)."""
+
+    box: tuple[float, float, float, float]
+    canvas: str
+
+
+@dataclass(frozen=True)
 class Backdrop:
     """영상 화면의 크기와 배경. 이미지도 원본 영상도 없으면 단색이다."""
 
     resolution: Resolution = DEFAULT_RESOLUTION
     image: Path | None = None
     source_video: Path | None = None
+    inset: Inset | None = None
 
 
 DEFAULT_BACKDROP = Backdrop()

@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from typing import IO, NamedTuple, Protocol
 
-from thebooth.video_options import VIDEO_FORMAT_WHITELIST, Backdrop, Resolution, dimensions
+from thebooth.video_options import VIDEO_FORMAT_WHITELIST, Backdrop, coordinate, dimensions
 
 
 class LayerTile(NamedTuple):
@@ -121,21 +121,28 @@ def _layer_input(live: LiveLayer | None) -> list[str]:
     ]
 
 
-def _fill(resolution: Resolution) -> str:
-    """화면을 꽉 채우고 넘치는 곳을 자르는 필터."""
-    width, height = dimensions(resolution)
+def _fill(backdrop: Backdrop) -> str:
+    """화면(또는 그림 칸)을 꽉 채우고 넘치는 곳을 자르는 필터. 칸 둘레는 바탕 색으로 채운다."""
+    resolution, inset = backdrop.resolution, backdrop.inset
+    screen_width, screen_height = width, height = dimensions(resolution)
+    canvas = ""
+    if inset is not None:
+        left, top, right, bottom = (coordinate(value, resolution) for value in inset.box)
+        width, height = right - left, bottom - top
+        color = inset.canvas.replace("#", "0x")
+        canvas = f",pad={screen_width}:{screen_height}:{left}:{top}:color={color}"
     return (
         f"scale={width}:{height}:force_original_aspect_ratio=increase:out_range=tv,"
-        f"crop={width}:{height},setsar=1,format=yuv420p"
+        f"crop={width}:{height},setsar=1,format=yuv420p{canvas}"
     )
 
 
 def _source_filters(
-    resolution: Resolution, duration: float, subtitle: str | None, live: LiveLayer | None
+    backdrop: Backdrop, duration: float, subtitle: str | None, live: LiveLayer | None
 ) -> list[str]:
     graph = (
         "[0:V:0]fps=30:start_time=0,scale=iw*sar:ih,setsar=1,"
-        f"{_fill(resolution)},"
+        f"{_fill(backdrop)},"
         f"tpad=stop_mode=clone:stop=-1,trim=end_frame={_frame_count(duration)}"
     )
     return [
@@ -156,8 +163,7 @@ def _still_filters(
     backdrop: Backdrop, duration: float, subtitle: str | None, live: LiveLayer | None
 ) -> list[str]:
     still = (
-        f"{_fill(backdrop.resolution)},"
-        f"loop=loop={max(0, _frame_count(duration) - 1)}:size=1:start=0"
+        f"{_fill(backdrop)},loop=loop={max(0, _frame_count(duration) - 1)}:size=1:start=0"
         if backdrop.image is not None
         else None
     )
@@ -205,7 +211,7 @@ def render_command(
 ) -> list[str]:
     """배경·소리·레이어 순서로 입력을 넣고 `subtitle` 필터를 맨 위에 그리는 명령."""
     filters = (
-        _source_filters(backdrop.resolution, duration, subtitle, live)
+        _source_filters(backdrop, duration, subtitle, live)
         if backdrop.source_video is not None
         else _still_filters(backdrop, duration, subtitle, live)
     )

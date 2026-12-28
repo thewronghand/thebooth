@@ -29,6 +29,8 @@ class RubySpot(NamedTuple):
     center: int
     half: int
     clipped: bool
+    y: float  # 720p 기준
+    group: tuple[int, int, str]
 
 
 @dataclass(frozen=True)
@@ -56,7 +58,8 @@ class LyricBlock:
 
     def tinted(self, style: str) -> str:
         """박스 안 글자색. 박스가 없으면 배경 위에서 읽히는 스타일 색을 그대로 쓴다."""
-        if not self.look.box or self.look.shade == DARK:
+        placed = self.look.box or self.look.layout.split is not None
+        if not placed or self.look.shade == DARK:
             return ""
         paint = partial(text_color, style)
         show, hide = self.timing.show, self.timing.hide
@@ -71,35 +74,52 @@ def _ruby_font(block: LyricBlock) -> LineFont | None:
     return lyric_theme.line_font(block.look.theme, "RUBY", text)
 
 
+def _ruby_centers(block: LyricBlock) -> list[tuple[float, float, tuple[int, int, str]]]:
+    """루비 덩이마다 (가운데 x, y, 덩이). 줄을 나눴으면 덩이가 있는 줄 위에 놓는다."""
+    layout = block.layout
+    found: list[tuple[float, float, tuple[int, int, str]]] = []
+    for line, own in zip(layout.lines, layout.own, strict=True):
+        if line.style != "JP":
+            continue
+        last = line.start + len(line.text)
+        groups = [group for group in block.ruby_groups if line.start <= group[0] < last]
+        centers = ruby_positions(
+            line.text,
+            tuple((start - line.start, end - line.start, text) for start, end, text in groups),
+            layout.jp_size,
+            layout.x,
+            layout.anchor,
+            block.faces,
+            own,
+            layout.ratio,
+        )
+        y = layout.ruby_top(line)
+        found += [(center, y, group) for center, group in zip(centers, groups, strict=True)]
+    return found
+
+
 def _ruby_spots(block: LyricBlock, font: LineFont | None) -> list[RubySpot]:
-    groups, layout = block.ruby_groups, block.layout
-    if not groups:
+    layout, resolution = block.layout, block.look.resolution
+    if not block.ruby_groups:
         return []
-    resolution = block.look.resolution
-    width, _ = dimensions(resolution)
+    left, right = (coordinate(value, resolution) for value in layout.limits)
     factor = scale(resolution)
-    centers = ruby_positions(
-        block.unit.text,
-        groups,
-        layout.jp_size,
-        layout.x,
-        layout.anchor,
-        block.faces,
-        layout.own[0],
-    )
     own = font.metrics if font is not None else None
     spots: list[RubySpot] = []
-    for center, (_, _, reading) in zip(centers, groups, strict=True):
+    for center, y, group in _ruby_centers(block):
+        reading = group[2]
         advance = (
             sum(jp_widths(reading, layout.ruby_size * factor, block.faces, own))
-            + len(reading) * factor
+            + len(reading) * layout.ratio * factor
         )
         half = math.ceil(advance / 2 + 4 * factor)  # 외곽선과 그림자 여유
-        clipped = half * 2 > width
+        clipped = half * 2 > right - left
         position = (
-            width // 2 if clipped else min(width - half, max(half, coordinate(center, resolution)))
+            (left + right) // 2
+            if clipped
+            else min(right - half, max(left + half, coordinate(center, resolution)))
         )
-        spots.append(RubySpot(position, half, clipped))
+        spots.append(RubySpot(position, half, clipped, y, group))
     return spots
 
 
@@ -110,7 +130,7 @@ def _bounds(block: LyricBlock, spots: list[RubySpot]) -> Bounds:
         return left, top, right, bottom
     width, _ = dimensions(resolution)
     # 루비가 원문보다 긴 경우에도 박스 좌우를 넓힌다.
-    for center, half, _ in spots:
+    for center, half, *_ in spots:
         padding = coordinate(24, resolution)
         left = min(left, max(0, center - half - padding))
         right = max(right, min(width, center + half + padding))
@@ -127,15 +147,17 @@ def _box_event(block: LyricBlock, spots: list[RubySpot]) -> str:
 
 def _ruby_events(block: LyricBlock, spots: list[RubySpot], font: LineFont | None) -> list[str]:
     resolution, size = block.look.resolution, block.layout.ruby_size
-    width, height = dimensions(resolution)
+    left, right = (coordinate(value, resolution) for value in block.layout.limits)
+    height = dimensions(resolution)[1]
+    extra = block.layout.tags("RUBY", scale(resolution))
     events: list[str] = []
-    for (center, _, clipped), (start, end, reading) in zip(spots, block.ruby_groups, strict=True):
+    for center, _, clipped, y, (start, end, reading) in spots:
         chars = block.timing.chars[start:end]
         content = block.tinted("RUBY") + ruby_kara(reading, chars, block.timing.show)
         if clipped:
-            content = f"{{\\clip(0,0,{width},{height})}}" + content
-        spot = Spot(8, center, coordinate(block.layout.ruby_y, resolution))
-        lettering = Lettering(size, size, font)
+            content = f"{{\\clip({left},0,{right},{height})}}" + content
+        spot = Spot(8, center, coordinate(y, resolution))
+        lettering = Lettering(size, size, font, extra)
         events.append(
             event(block.times, "RUBY", spot, content, lettering, scale(resolution), block.layer)
         )
@@ -151,10 +173,11 @@ def _line_events(block: LyricBlock) -> list[str]:
         if font is not None:
             # 줄 높이가 기본 글꼴보다 낮은 만큼 내려 기본 글꼴의 줄 가운데에 맞춘다.
             offset += (line.size if size is None else size) * (1 - font.scale) / 2
+        shown = slice(line.start, line.start + len(line.text))
         if line.style == "JP":
-            content = kara(chars, show)
+            content = kara(chars[shown], show)
         elif line.style == "PRON":
-            content = kara(pronunciation_times(block.unit, chars), show)
+            content = kara(pronunciation_times(block.unit, chars)[shown], show)
         else:
             content = escape(line.text)
         spot = Spot(
@@ -163,7 +186,7 @@ def _line_events(block: LyricBlock) -> list[str]:
             coordinate(layout.y + offset, resolution),
         )
         content = block.tinted(line.style) + content
-        lettering = Lettering(line.size, size, font)
+        lettering = Lettering(line.size, size, font, layout.tags(line.style, scale(resolution)))
         events.append(
             event(block.times, line.style, spot, content, lettering, scale(resolution), block.layer)
         )

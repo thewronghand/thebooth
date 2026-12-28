@@ -29,6 +29,8 @@ import { moveBlock } from '@/features/editor/timelineLogic'
 import { createLeaveGuards, type LeaveGuard, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import type { ProjectHandle, ProjectStatus } from '@/features/editor/projectSave'
 import { EditorStatus } from '@/features/editor/EditorStatus'
+import { LayoutPicker } from '@/features/editor/LayoutPicker'
+import { LyricScaleInput } from '@/features/editor/LyricScaleInput'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 import { Monitor, MonitorPlaceholder } from '@/features/editor/Monitor'
 import type { LaneMutes } from '@/features/editor/LaneHeads'
@@ -1213,6 +1215,77 @@ describe('편집기 상단과 화면 설정', () => {
       expect(overlay()).toBeUndefined()
       child!.unmount(); parent!.unmount()
     }
+  })
+  describe('레이아웃 고르기', () => {
+    const imaged = (changes: Parameters<typeof exportDefaults>[0] = {}): Song => ({ ...song, note_count: 3, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ background: 'image', square_view: 'graph', wide_view: 'off', box_tone: 'auto', ...changes }) })
+    const layoutPicker = () => element(parent!.tree, (item) => item.type === LayoutPicker)
+    const choose = async (layout: 'tall' | undefined) => { (layoutPicker().props.onChange as (layout: 'tall' | undefined) => void)(layout); await parent!.flush() }
+    const select = (label: string) => element(parent!.tree, (item) => item.type === Select && (item.props['aria-label'] === label || item.props.label === label))
+    const pick = async (label: string, value: string) => { (select(label).props.onValueChange as (value: string) => void)(value); await parent!.flush() }
+    const slots = () => { const { square, wide, second, layout } = visualizerPicker().props; return { square, wide, second, layout, tone: select('박스 색').props.value } }
+    const BEFORE = { square: 'graph', wide: 'off', second: 'off', layout: undefined, tone: 'auto' }
+
+    it('세로 그림을 고르면 박스 색을 밝게 하고 꺼진 칸만 채우며, 적용을 눌러야 저장한다', async () => {
+      const updateSong = vi.fn().mockImplementation(async () => imaged())
+      api = { ...api, updateSong } as unknown as Api
+      await mount(imaged())
+      expect(slots()).toEqual(BEFORE)
+      await choose('tall')
+      expect(slots()).toEqual({ square: 'graph', wide: 'bars', second: 'graph', layout: 'tall', tone: 'light' })
+      expect(updateSong).not.toHaveBeenCalled()
+      await apply()
+      expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { layout: 'tall', box_tone: 'light', wide_view: 'bars', second_view: 'graph' } })
+      await choose(undefined)
+      expect(slots()).toMatchObject({ square: 'graph', wide: 'bars', layout: undefined, tone: 'light' })
+    })
+    it('적용하기 전에 전체 배경이나 단색으로 돌아가면 고르기 전 값으로 되돌린다', async () => {
+      await mount(imaged())
+      await choose('tall'); await choose(undefined)
+      expect(slots()).toEqual(BEFORE)
+      expect(applyButton().props.disabled).toBe(true)
+      await choose('tall'); await pick('미리보기 배경', 'solid')
+      expect(slots()).toEqual(BEFORE)
+      click(button(parent!.tree, '되돌리기')); await parent!.flush()
+      await choose('tall')
+      click(button(parent!.tree, '되돌리기')); await parent!.flush()
+      expect(slots()).toEqual(BEFORE)
+    })
+    it('저장된 세로 그림은 전체 배경으로 바꿔도 지금 값을 남기고, 다시 골라도 끈 칸을 채우지 않는다', async () => {
+      await mount(imaged({ layout: 'tall', box_tone: 'dark', square_view: 'off', wide_view: 'bars', second_view: 'graph' }))
+      const kept = { square: 'off', wide: 'bars', second: 'graph', tone: 'dark' }
+      expect(slots()).toEqual({ ...kept, layout: 'tall' })
+      await choose(undefined)
+      expect(slots()).toEqual({ ...kept, layout: undefined })
+      await choose('tall')
+      expect(slots()).toEqual({ ...kept, layout: 'tall' })
+      expect(applyButton().props.disabled).toBe(true)
+    })
+    it('세로 그림이면 자막 박스·불투명도·배경에 맞추기를 잠그고, 단색이면 세로 그림 카드를 잠근다', async () => {
+      await mount(imaged())
+      const reasons = () => { const found: unknown[] = []; findElement(parent!.tree, (item) => { if (item.type === LockTip) found.push(item.props.reason); return false }); return found }
+      const auto = () => (select('박스 색').props.options as { value: string; disabled?: boolean }[]).find(({ value }) => value === 'auto')!.disabled
+      const BOX = '「세로 그림」에서는 자막 박스를 쓰지 않습니다.'
+      expect([reasons().includes(BOX), auto(), layoutPicker().props.tallLock]).toEqual([false, false, null])
+      await choose('tall')
+      expect(reasons().filter((reason) => reason === BOX)).toHaveLength(2)
+      expect(auto()).toBe(true)
+      expect(element(parent!.tree, (item) => item.type === BoxOpacityInput).props.disabled).toBe(true)
+      expect(select('박스 색').props.disabled).toBe(false)
+      await pick('미리보기 배경', 'solid')
+      expect(layoutPicker().props).toMatchObject({ tallLock: '배경이 단색이면 고를 수 없습니다.', value: undefined })
+      expect(reasons()).not.toContain(BOX)
+    })
+    it('가사 크기는 적용을 눌러야 저장하고, 100%로 되돌리면 지운다', async () => {
+      const updateSong = vi.fn().mockImplementation(async () => imaged())
+      api = { ...api, updateSong } as unknown as Api
+      await mount(imaged({ lyric_scale: 120 }))
+      const scale = () => element(parent!.tree, (item) => item.type === LyricScaleInput)
+      expect(scale().props.value).toBe(120)
+      ;(scale().props.onChange as (value: number) => void)(100); await parent!.flush()
+      expect(updateSong).not.toHaveBeenCalled()
+      await apply()
+      expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { lyric_scale: null } })
+    })
   })
   it('되돌리기는 적용하지 않은 화면 설정을 지금 적용된 값으로 되돌린다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)

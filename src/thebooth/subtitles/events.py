@@ -23,8 +23,12 @@ class Lettering:
     nominal: float
     size: float | None = None
     font: LineFont | None = None
+    extra: str = ""  # 뒤에 붙이는 태그
 
     def tags(self, factor: float) -> str:
+        return self._size(factor) + self.extra
+
+    def _size(self, factor: float) -> str:
         if self.font is not None:
             height = (self.nominal if self.size is None else self.size) * self.font.scale * factor
             return f"{self.font.tag}\\fs{height:g}{self.font.plain}"
