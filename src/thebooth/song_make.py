@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 import numpy as np
 
@@ -19,11 +19,12 @@ from thebooth import (
     song_status,
 )
 from thebooth.audio import Audio
+from thebooth.failures import log_unexpected
 from thebooth.lyric_alignment import LyricLines, alignment_grade, badly_aligned
 from thebooth.make_options import Factories
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import JobCancelled, Progress
-from thebooth.song import Song, require_source
+from thebooth.song import Song, SongStatus, require_source
 from thebooth.song_settings import validate_settings
 from thebooth.song_status import ResultKey
 from thebooth.stems import Stems
@@ -49,7 +50,7 @@ class _Work:
     factories: Factories
     reporter: Progress
     # 시작할 때의 결과 상태와 지금 설정의 결과 키
-    state: dict[str, str]
+    state: SongStatus
     separation_key: ResultKey
     note_key: ResultKey
     alignment_key: ResultKey | None
@@ -382,17 +383,21 @@ def _make_preview_video(work: _Work) -> str | None:
     except JobCancelled:
         return "미리보기 영상은 편집기를 열 때 다시 만듭니다."
     except Exception as exc:
-        # jobs가 library를 가져오므로 순환 import를 피해 여기서 가져온다.
-        from thebooth.jobs import log_unexpected
-
         log_unexpected(exc)
         return "미리보기 영상을 만들지 못했습니다. 편집기에서 다시 만들 수 있습니다."
     return None
 
 
+class MakeResult(TypedDict):
+    song_id: str
+    cache_hit: dict[str, bool]
+    status: SongStatus
+    warning: NotRequired[str]
+
+
 def make(
     lib: Library, song_id: str, prepared: PreparedJob, factories: Factories, reporter: Progress
-) -> dict[str, Any]:
+) -> MakeResult:
     reporter.check_cancelled()
     lib.recheck(prepared)
     work, mix = _start(lib, song_id, prepared, factories, reporter)
@@ -407,7 +412,7 @@ def make(
         and work.state["alignment"] != "ready"
     ):
         _make_alignment(work, work.alignment_key, mix, stems.vocals)
-    result: dict[str, Any] = {
+    result: MakeResult = {
         "song_id": song_id,
         "cache_hit": work.hits,
         "status": lib.status(lib.read(song_id)),

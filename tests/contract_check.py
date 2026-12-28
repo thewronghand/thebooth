@@ -23,7 +23,8 @@ mismatches: list[str] = []
 
 @cache
 def _adapter(key: str) -> TypeAdapter[Any]:
-    return TypeAdapter(contract.RESPONSES[key])
+    shape: Any = contract.RESPONSES[key]
+    return TypeAdapter(shape)
 
 
 def problem(key: str, body: str) -> str | None:

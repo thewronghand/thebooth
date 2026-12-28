@@ -35,6 +35,12 @@ from thebooth.subtitles.blocks import place_blocks
 from thebooth.video_options import Backdrop
 
 
+def _issues(lib: library.Library, song_id: str) -> dict[str, Any]:
+    issues = lib.detail(lib.read(song_id))["alignment_issues"]
+    assert issues is not None
+    return issues
+
+
 def units(tmp_path: Path, lines: list[str]) -> list[lyrics.LyricUnit]:
     file = tmp_path / "made-up.txt"
     file.write_text("\n".join(lines), encoding="utf-8")
@@ -195,9 +201,7 @@ def test_cli_unstable_last_line_succeeds_and_reuses_cache(
         aligner_factory=factory,
     )
     assert made["cache_hit"]["alignment"] is True and calls == 1
-    assert {"block": 2, "reason": "unstable"} in lib.detail(lib.read(song.id))["alignment_issues"][
-        "suspects"
-    ]
+    assert {"block": 2, "reason": "unstable"} in _issues(lib, song.id)["suspects"]
 
 
 def test_alignment_exception_preserves_message_without_lyrics_suggestions(tmp_path: Path) -> None:
@@ -443,7 +447,7 @@ def test_library_partial_saved_and_timing_resolution(tmp_path: Path) -> None:
     changed, problems = lib.save_timing_blocks(song.id, [{"index": 2, "span": [0.65, 1.1]}])
     assert not [problem for problem in problems if problem["level"] == "error"]
     assert changed[2]["resolved"] and changed[2]["span"] == [0.65, 1.1]
-    assert lib.detail(lib.read(song.id))["alignment_issues"]["resolved_blocks"] == [3]
+    assert _issues(lib, song.id)["resolved_blocks"] == [3]
     assert lib.detail(lib.read(song.id))["last_alignment_log"] == stored["report"]["log_path"]
     char_timing = lib.folder(song.id) / "char_timing.json"
     assert json.loads(char_timing.read_text(encoding="utf-8"))["version"] == 2
@@ -1203,5 +1207,5 @@ def test_library_cache_reuse_clears_previous_lyrics_log(
     assert result["cache_hit"]["alignment"] is True
     assert detail["status"]["alignment"] == "ready"
     assert detail["last_alignment_result"] == "success" and detail["last_alignment_log"] is None
-    assert detail["alignment_issues"]["log_path"] is None
+    assert _issues(lib, song.id)["log_path"] is None
     assert set(log_dir.glob("align-*.log")) == before_logs and Path(old).is_file()

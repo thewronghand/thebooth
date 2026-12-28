@@ -47,10 +47,13 @@ def roformer_separator(
     reporter = _reporter(progress)
     reporter.check_cancelled()
     spec = models.require_installed(model_id, models_root)
+    config = spec.config
+    if config is None:
+        raise ValueError(f"RoFormer 설정이 없는 모델입니다: {model_id}")
     device = select_device()
     checkpoint = models.model_path(spec, models_root) / _file_with_suffix(spec, ".ckpt")
-    model = load_model(spec.config, checkpoint, device)
-    return (lambda mix: separate(mix, model, spec.config, device, progress=reporter)), device
+    model = load_model(config, checkpoint, device)
+    return (lambda mix: separate(mix, model, config, device, progress=reporter)), device
 
 
 def separator_for(

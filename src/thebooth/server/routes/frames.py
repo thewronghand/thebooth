@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
 
 from fastapi import FastAPI, Request
 
@@ -17,18 +16,18 @@ def add_frame_routes(app: FastAPI, state: ServerState) -> None:
     frame_requests = state.frame_requests
 
     @app.get("/visualizer/requests")
-    async def visualizer_requests(after: int = -1) -> dict[str, Any]:
+    async def visualizer_requests(after: int = -1) -> object:
         return await asyncio.to_thread(frame_requests.wait, after)
 
     @app.get("/visualizer/requests/{request_id}")
-    def visualizer_request(request_id: str) -> Any:
+    def visualizer_request(request_id: str) -> object:
         request = frame_requests.get(request_id)
         if request is None:
             return error("끝났거나 없는 요청입니다.", 409)
         return request.spec
 
     @app.post("/visualizer/requests/{request_id}/frames")
-    async def visualizer_frames(request_id: str, seq: int, request: Request) -> Any:
+    async def visualizer_frames(request_id: str, seq: int, request: Request) -> object:
         frames = frame_requests.get(request_id)
         if frames is None:
             return error("끝났거나 없는 요청입니다.", 409)
@@ -45,7 +44,7 @@ def add_frame_routes(app: FastAPI, state: ServerState) -> None:
         return {"ok": True}
 
     @app.post("/visualizer/requests/{request_id}/fail")
-    def visualizer_failed(request_id: str, body: VisualizerFailure) -> Any:
+    def visualizer_failed(request_id: str, body: VisualizerFailure) -> object:
         frames = frame_requests.get(request_id)
         if frames is None:
             return error("끝났거나 없는 요청입니다.", 409)

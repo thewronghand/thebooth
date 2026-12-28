@@ -20,7 +20,7 @@ def test_parse_sections_notes_and_invalid_blocks() -> None:
     assert result["blocks"][0]["original"] == "星ほしが"
     assert result["blocks"][1]["translation"] is None
     # 발음 있는 블록 사이의 원문만 블록은 섞을 수 없다
-    assert "발음" in result["blocks"][2]["error"]
+    assert "발음" in str(result["blocks"][2]["error"])
     assert lyrics_editor.parse("[Chorus]\n空そら\n소라\n\n星ほし\n호시\n빛\n추가", "ja")["blocks"][
         1
     ]["error"]
@@ -29,24 +29,24 @@ def test_parse_sections_notes_and_invalid_blocks() -> None:
 def test_ruby_inference_unique_ambiguous_mismatch_and_small_kana() -> None:
     # 발음 음절이 가나 음절과 같으면 한자 읽기가 이미 가나(루비)로 들어 있다.
     unique, count, target = lyrics_editor.infer_ruby("星あ", "아")
-    assert unique[0].selected == 1 and not unique[0].uncertain
-    assert unique[0].candidates == [0, 1] and count == target == 1
+    assert unique[0]["selected"] == 1 and not unique[0]["uncertain"]
+    assert unique[0]["candidates"] == [0, 1] and count == target == 1
     # 발음 음절이 남으면 루비 없는 한자로 본다(한 글자 약 1.7음절).
     no_ruby, count, _ = lyrics_editor.infer_ruby("星あ", "아아")
-    assert no_ruby[0].selected == 0 and no_ruby[0].reading == 2 and count == 3
+    assert no_ruby[0]["selected"] == 0 and no_ruby[0]["reading"] == 2 and count == 3
     # 루비 길이는 한자 수의 1.5배(반올림), 뒤에 가나가 더 있으면 경계가 불확실하다.
     groups, count, target = lyrics_editor.infer_ruby("星ほしが", "호시가")
-    assert groups[0].selected == 2 and groups[0].uncertain
-    assert groups[0].candidates == [0, 1, 2, 3] and count == target == 3
+    assert groups[0]["selected"] == 2 and groups[0]["uncertain"]
+    assert groups[0]["candidates"] == [0, 1, 2, 3] and count == target == 3
     # 작은 가나와 っ·ん·ー는 따로 세지 않는다.
     small, count, target = lyrics_editor.infer_ruby("星きゃる", "캬루")
-    assert small[0].selected == 2 and count == target == 2
+    assert small[0]["selected"] == 2 and count == target == 2
     _, count, target = lyrics_editor.infer_ruby("星ほしが", "아")
     assert count != target
     # 어느 묶음이 루비 없는 한자인지 갈리면 두 묶음 모두 불확실로 남긴다.
     many, _, _ = lyrics_editor.infer_ruby("星あ空い", "가나다")
-    assert all(group.uncertain for group in many)
-    assert [group.candidates for group in many] == [[0, 1], [0, 1]]
+    assert all(group["uncertain"] for group in many)
+    assert [group["candidates"] for group in many] == [[0, 1], [0, 1]]
     # 루비 없는 한자(가나가 뒤따르지 않음)는 묶음이 아니고 읽기 추정치만 보탠다.
     lone, count, _ = lyrics_editor.infer_ruby("夜空", "요조라")
     assert lone == [] and count == 3

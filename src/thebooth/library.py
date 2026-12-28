@@ -5,21 +5,24 @@
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import shutil
+import sys
 import threading
 import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from thebooth import (
     atomic_file,
     audio,
     export_prepare,
+    failures,
     lyrics,
     lyrics_editor,
     make_options,
@@ -54,6 +57,7 @@ from thebooth.song import (
     ScreenSettings,
     Song,
     SongNotFound,
+    SongStatus,
     StrictModel,
     TitleCard,
     UnreadableSong,
@@ -61,10 +65,16 @@ from thebooth.song import (
     require_source,
 )
 from thebooth.song_background import PreparedBackground
+from thebooth.song_lyrics import LyricsEditorState
+from thebooth.song_make import MakeResult
 from thebooth.song_notes import NOTE_EDITS, VocalNotes
+from thebooth.song_status import ActiveJob, SongDetail, SongSummary
 from thebooth.song_sweep import sweep_source_temp, sweep_visualizer_previews
+from thebooth.song_timing import TimingBlock
+from thebooth.timing_batch import TimingProblem, TimingUpdate
 from thebooth.tone import ToneChoice
 from thebooth.visualizer.common import SquareView, WideView
+from thebooth.visualizer.payload import VisualizerScene
 
 if TYPE_CHECKING:
     from thebooth.note import Note
@@ -92,6 +102,18 @@ __all__ = [
 ]
 
 
+class UnreadableSummary(TypedDict):
+    """곡 목록에서 읽지 못한 곡의 한 줄."""
+
+    id: str
+    title: str
+    added_at: None
+    status: SongStatus
+    has_lyrics: Literal[False]
+    job: ActiveJob | None
+    unreadable: Literal[True]
+
+
 class Library:
     def __init__(self, root: Path, cache_root: Path, models_root: Path) -> None:
         self.root = root.absolute()
@@ -103,6 +125,8 @@ class Library:
         self._mixer_changes: dict[str, dict[str, int]] = {}
         self._levels_cache: dict[str, tuple[tuple[Path, int, int], tuple[float, ...]]] = {}
         self._audio_recoveries: set[Path] = set()
+        # 곡 목록은 자주 다시 읽으므로 같은 곡의 같은 실패는 한 번만 기록한다.
+        self._list_failures: dict[str, str] = {}
 
     def folder(self, song_id: str) -> Path:
         if not ID_RE.fullmatch(song_id):
@@ -228,8 +252,8 @@ class Library:
         title: str | None = None,
         artist: str | None = None,
         update_artist: bool = False,
-        settings: dict[str, Any] | None = None,
-        screen: dict[str, Any] | None = None,
+        settings: dict[str, object] | None = None,
+        screen: dict[str, object] | None = None,
         mixer_key: Variant | None = None,
     ) -> Song:
         return song_settings.update(
@@ -275,7 +299,7 @@ class Library:
     def delete_lyrics(self, song_id: str) -> Song:
         return song_lyrics.delete_lyrics(self, song_id)
 
-    def editor(self, song_id: str) -> dict[str, Any]:
+    def editor(self, song_id: str) -> LyricsEditorState:
         return song_lyrics.editor(self, song_id)
 
     def save_editor(
@@ -291,14 +315,14 @@ class Library:
 
     def timing_blocks(
         self, song_id: str, *, allow_unplaceable: bool = False, check_notes: bool = True
-    ) -> list[dict[str, Any]]:
+    ) -> list[TimingBlock]:
         return song_timing.timing_blocks(
             self, song_id, allow_unplaceable=allow_unplaceable, check_notes=check_notes
         )
 
     def save_timing_blocks(
-        self, song_id: str, updates: list[dict[str, Any]]
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        self, song_id: str, updates: list[TimingUpdate]
+    ) -> tuple[list[TimingBlock], list[TimingProblem]]:
         return song_timing.save_timing_blocks(self, song_id, updates)
 
     def notes_file(self, song: Song) -> tuple[Path, list[Note] | None]:
@@ -314,8 +338,8 @@ class Library:
         self,
         song_id: str,
         screen: song_preview.PreviewScreen,
-        draft: list[dict[str, Any]],
-    ) -> tuple[str, int, list[dict[str, Any]]]:
+        draft: list[TimingUpdate],
+    ) -> tuple[str, int, list[TimingProblem]]:
         return song_preview.preview_subtitles(self, song_id, screen, draft)
 
     def visualizer_scene(
@@ -326,7 +350,7 @@ class Library:
         wide_view: WideView | None = None,
         box_tone: ToneChoice | None = None,
         background: video_options.Background | None = None,
-    ) -> dict[str, Any]:
+    ) -> VisualizerScene:
         return song_preview.visualizer_scene(
             self,
             song_id,
@@ -338,11 +362,11 @@ class Library:
 
     def status(
         self, song: Song, *, check_audio: bool = True, check_notes: bool = True
-    ) -> dict[str, str]:
+    ) -> SongStatus:
         return song_status.status(self, song, check_audio=check_audio, check_notes=check_notes)
 
-    def detail(self, song: Song, *, summary: bool = False) -> dict[str, Any]:
-        return song_status.detail(self, song, summary=summary)
+    def detail(self, song: Song) -> SongDetail:
+        return song_status.detail(self, song)
 
     def recheck(self, prepared: PreparedJob) -> None:
         prepared_job.recheck(self, prepared)
@@ -367,7 +391,7 @@ class Library:
         separator_factory: make_options.SeparatorFactory | None = None,
         pitch_factory: make_options.PitchFactory | None = None,
         aligner_factory: make_options.AlignerFactory | None = None,
-    ) -> dict[str, Any]:
+    ) -> MakeResult:
         factories = make_options.Factories(separator_factory, pitch_factory, aligner_factory)
         return song_make.make(self, song_id, prepared, factories, progress or NullProgress())
 
@@ -400,10 +424,10 @@ class Library:
             guide_revision,
         )
 
-    def list(self) -> list[dict[str, Any]]:
+    def list(self) -> list[SongSummary | UnreadableSummary]:
         if not self.root.is_dir():
             return []
-        items: list[dict[str, Any]] = []
+        items: list[SongSummary | UnreadableSummary] = []
         for folder in self.root.iterdir():
             if folder.name.startswith(".") or not ID_RE.fullmatch(folder.name):
                 continue
@@ -412,8 +436,10 @@ class Library:
                     if folder.is_symlink() or not folder.is_dir():
                         continue
                     song = self.read(folder.name)
-                items.append(self.detail(song, summary=True))
-            except Exception:
+                items.append(song_status.summary(self, song))
+                self._list_failures.pop(folder.name, None)
+            except Exception as exc:
+                self._record_list_failure(folder.name, exc)
                 items.append(
                     {
                         "id": folder.name,
@@ -426,3 +452,15 @@ class Library:
                     }
                 )
         return sorted(items, key=lambda item: (item["added_at"] or "", item["id"]), reverse=True)
+
+    def _record_list_failure(self, song_id: str, exc: Exception) -> None:
+        damaged = isinstance(exc, (UnreadableSong, OSError, UnicodeError, json.JSONDecodeError))
+        # 읽을 수 없는 곡은 바꾸기 전 예외에 원인이 있다.
+        cause = exc.__cause__ if isinstance(exc, UnreadableSong) and exc.__cause__ else exc
+        place = failures.locations(cause)[-1:]
+        failure = f"{type(cause).__name__} {place}"
+        if self._list_failures.get(song_id) == failure:
+            return
+        self._list_failures[song_id] = failure
+        print(f"[songs] 목록에서 읽지 못한 곡: {song_id}", file=sys.stderr)
+        failures.log_unexpected(cause, "warning" if damaged else "error")

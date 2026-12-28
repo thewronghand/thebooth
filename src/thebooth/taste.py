@@ -18,10 +18,11 @@ import wave
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal, TypedDict
 
 import numpy as np
 from pedalboard.io import AudioFile
+from pydantic import TypeAdapter
 
 from thebooth import audio, cache, library, models, pipeline, playback_files, song_status
 from thebooth.make_options import SeparatorFactory
@@ -159,37 +160,71 @@ def unchanged(lib: library.Library, song: library.Song, item: Plan) -> bool:
         return False
 
 
-def _read_meta(folder: Path) -> dict[str, Any] | None:
+class Gains(TypedDict):
+    mr: float
+    vocals: float
+    mix: float
+
+
+class _Meta(TypedDict):
+    """맛보기 폴더의 meta.json."""
+
+    version: int
+    taste_id: str
+    model_id: str
+    model_key: str
+    input_sha: str
+    mr_method: MrMethod
+    source_stat: list[int]
+    start: float
+    duration: float
+    created_at: str
+    gains: Gains
+
+
+class TasteResult(TypedDict):
+    taste_id: str
+    model_id: str
+    start: float
+    duration: float
+    mr_method: MrMethod
+    created_at: str
+    gains: Gains
+    valid: bool
+
+
+class TasteJobResult(TasteResult):
+    song_id: str
+
+
+_META = TypeAdapter(_Meta)
+
+
+def _read_meta(folder: Path) -> _Meta | None:
     try:
-        value = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+        meta = _META.validate_json((folder / "meta.json").read_bytes())
     except (OSError, ValueError):
         return None
-    if not isinstance(value, dict) or value.get("version") != VERSION:
-        return None
-    gains = value.get("gains")
-    if not isinstance(gains, dict) or not all(
-        isinstance(gains.get(kind), (int, float))
-        and math.isfinite(gains[kind])
-        and gains[kind] >= 1
-        for kind in KINDS
+    if meta["version"] != VERSION or not all(
+        math.isfinite(meta["gains"][kind]) and meta["gains"][kind] >= 1 for kind in KINDS
     ):
         return None
-    return value
+    return meta
 
 
-def _valid(lib: library.Library, song: library.Song, meta: dict[str, Any], folder: Path) -> bool:
+def _valid(lib: library.Library, song: library.Song, meta: _Meta, folder: Path) -> bool:
     try:
         model_key = pipeline._cache_key(
-            str(meta["model_id"]), video_source=library.require_source(song).video
+            meta["model_id"], video_source=library.require_source(song).video
         )
         stat = list(_source_stat(lib, song))
     except (KeyError, OSError, ValueError):
         return False
     return (
-        meta.get("input_sha") == _input_sha(song)
-        and meta.get("model_key") == model_key
-        and meta.get("mr_method") == mr_method(song)
-        and meta.get("source_stat") == stat
+        meta["input_sha"] == _input_sha(song)
+        and meta["model_key"] == model_key
+        and meta["mr_method"] == mr_method(song)
+        and meta["source_stat"] == stat
         and all((folder / f"{kind}.wav").is_file() for kind in KINDS)
     )
 
@@ -236,7 +271,7 @@ def run(
     item: Plan,
     reporter: Progress,
     factory: SeparatorFactory | None = None,
-) -> dict[str, Any]:
+) -> TasteJobResult:
     reporter.check_cancelled()
     reporter.stage("load")
     reporter.message("원곡 구간을 읽는 중…")
@@ -277,12 +312,12 @@ def run(
     # 곡 폴더 밖에서 만들고 잠금 안에서 곡이 그대로인지 확인한 뒤에만 옮긴다.
     staging = Path(tempfile.mkdtemp(dir=lib.root, prefix=TEMP_PREFIX))
     try:
-        gains: dict[str, float] = {}
+        gains: Gains = {"mr": 1.0, "vocals": 1.0, "mix": 1.0}
         for kind, samples in tracks.items():
             temp, gain = playback_files.write_wav(staging, samples)
             os.replace(temp, staging / f"{kind}.wav")
             gains[kind] = gain
-        meta = {
+        meta: _Meta = {
             "version": VERSION,
             "taste_id": item.taste_id,
             "model_id": item.model_id,
@@ -312,30 +347,30 @@ def run(
     return {"song_id": item.song_id, **summary(meta, valid=True)}
 
 
-def summary(meta: dict[str, Any], *, valid: bool) -> dict[str, Any]:
+def summary(meta: _Meta, *, valid: bool) -> TasteResult:
     return {
-        "taste_id": meta.get("taste_id"),
-        "model_id": meta.get("model_id"),
-        "start": meta.get("start"),
-        "duration": meta.get("duration"),
-        "mr_method": meta.get("mr_method"),
-        "created_at": meta.get("created_at"),
-        "gains": {kind: meta["gains"][kind] for kind in KINDS},
+        "taste_id": meta["taste_id"],
+        "model_id": meta["model_id"],
+        "start": meta["start"],
+        "duration": meta["duration"],
+        "mr_method": meta["mr_method"],
+        "created_at": meta["created_at"],
+        "gains": meta["gains"],
         "valid": valid,
     }
 
 
-def results(lib: library.Library, song: library.Song) -> list[dict[str, Any]]:
+def results(lib: library.Library, song: library.Song) -> list[TasteResult]:
     """최근 것부터. 잠금 안에서 부른다."""
     root = lib.folder(song.id) / "taste"
     if not root.is_dir():
         return []
-    rows: list[tuple[int, dict[str, Any]]] = []
+    rows: list[tuple[int, TasteResult]] = []
     for folder in root.iterdir():
         if not TASTE_ID_RE.fullmatch(folder.name) or folder.is_symlink() or not folder.is_dir():
             continue
         meta = _read_meta(folder)
-        if meta is None or meta.get("taste_id") != folder.name:
+        if meta is None or meta["taste_id"] != folder.name:
             continue
         try:
             order = folder.stat().st_mtime_ns
@@ -356,12 +391,12 @@ def track(lib: library.Library, song_id: str, taste_id: str, kind: TasteKind) ->
     path = folder / f"{kind}.wav"
     if (
         meta is None
-        or meta.get("taste_id") != taste_id
+        or meta["taste_id"] != taste_id
         or not path.is_file()
         or not _valid(lib, song, meta, folder)
     ):
         raise ValueError("맛보기 결과를 찾을 수 없습니다.")
-    return path, float(meta["gains"][kind])
+    return path, meta["gains"][kind]
 
 
 def wav_bytes(samples: audio.Audio) -> tuple[bytes, float]:

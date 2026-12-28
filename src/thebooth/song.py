@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -198,7 +198,7 @@ class ExportRequest(ExportSettings):
         return ExportSettings.model_validate(self.model_dump(exclude={"visualizer_style"}))
 
 
-def without_legacy_style(defaults: dict[str, Any]) -> dict[str, Any]:
+def without_legacy_style(defaults: dict[str, object]) -> dict[str, object]:
     """그림체를 곡마다 고르던 버전이 저장한 `visualizer_style`을 뺀다."""
     return {name: value for name, value in defaults.items() if name != "visualizer_style"}
 
@@ -303,6 +303,17 @@ class Song(StrictModel):
         except ValueError as exc:
             raise ValueError("추가 시각이 올바르지 않습니다.") from exc
         return self
+
+
+type StageStatus = Literal["none", "ready", "stale"]
+
+
+class SongStatus(TypedDict):
+    """처리 단계마다 결과가 지금 곡과 맞는지."""
+
+    separation: StageStatus
+    notes: StageStatus
+    alignment: StageStatus
 
 
 class SongNotFound(ValueError):

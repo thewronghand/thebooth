@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from thebooth import (
     lyrics,
@@ -16,18 +16,17 @@ from thebooth import (
 )
 from thebooth.song import Countdown, TitleCard, require_source, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
+from thebooth.timing_batch import TimingProblem, TimingUpdate
 from thebooth.tone import DARK, Shade, ToneChoice
 from thebooth.video_options import VIDEO_FFMPEG_MISSING, Resolution, selected_background
 from thebooth.visualizer.common import (
-    LEVEL_RATE,
-    SQUARE,
     SquareView,
     VisualizerStyle,
     WideView,
     needs_levels,
     slots,
-    wide_box,
 )
+from thebooth.visualizer.payload import VisualizerScene, scene_payload
 
 if TYPE_CHECKING:
     from thebooth.align import Alignment
@@ -81,8 +80,8 @@ def _preview_shade(
 
 
 def preview_subtitles(
-    lib: Library, song_id: str, screen: PreviewScreen, draft: list[dict[str, Any]]
-) -> tuple[str, int, list[dict[str, Any]]]:
+    lib: Library, song_id: str, screen: PreviewScreen, draft: list[TimingUpdate]
+) -> tuple[str, int, list[TimingProblem]]:
     square, wide = slots(screen.square_view, screen.wide_view, screen.pitch_bars)
     drawn = square is not None or wide is not None
     shade = _preview_shade(lib, song_id, screen.box_tone, screen.background) if screen.box else DARK
@@ -91,7 +90,7 @@ def preview_subtitles(
         units: list[lyrics.LyricUnit]
         aligned: Alignment
         overrides: dict[int, list[tuple[float, float]]]
-        problems: list[dict[str, Any]]
+        problems: list[TimingProblem]
         scene = (
             song_notes.visualizer(lib, song, square, wide, levels_needed=False) if drawn else None
         )
@@ -134,8 +133,8 @@ def visualizer_scene(
     wide_view: WideView | None = None,
     box_tone: ToneChoice | None = None,
     background: video_options.Background | None = None,
-) -> dict[str, Any]:
-    """앱 화면이 비주얼라이저를 직접 그리는 데 쓰는 자료. 칸 자리는 자막 배치와 같은 값이다."""
+) -> VisualizerScene:
+    """앱 화면이 비주얼라이저를 직접 그리는 데 쓰는 자료."""
     square, wide = slots(square_view, wide_view, None)
     shade = _preview_shade(lib, song_id, box_tone, background)
     with lib.lock:
@@ -144,10 +143,4 @@ def visualizer_scene(
         if notes is None:
             raise ValueError(song_notes.NO_NOTES)
     levels = song_notes.saved_vocal_levels(lib, song_id) if needs_levels(square, wide) else ()
-    return {
-        "notes": [[note.start, note.end, note.midi] for note in notes],
-        "levels": list(levels),
-        "level_rate": LEVEL_RATE,
-        "shade": [list(change) for change in shade.changes],
-        "boxes": {"square": list(SQUARE), "wide": list(wide_box(square is not None))},
-    }
+    return scene_payload(notes, levels, shade, square=square is not None)

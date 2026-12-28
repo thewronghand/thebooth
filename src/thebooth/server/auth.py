@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import hmac
 import re
-from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
+from starlette.middleware.base import RequestResponseEndpoint
 
-from thebooth.jobs import log_unexpected
+from thebooth.failures import log_unexpected
 from thebooth.server.responses import error
 
 
@@ -26,7 +26,7 @@ def allowed_origins(value: str) -> list[str]:
 
 def add_auth(app: FastAPI, token: str, allowed: set[str]) -> None:
     @app.middleware("http")
-    async def authorize(request: Request, call_next: Any) -> Any:
+    async def authorize(request: Request, call_next: RequestResponseEndpoint) -> Response:
         origin = request.headers.get("origin")
         if request.method == "OPTIONS":
             if origin in allowed and request.headers.get("access-control-request-method"):

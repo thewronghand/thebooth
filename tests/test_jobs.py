@@ -2,15 +2,17 @@ import json
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
 
-from thebooth.jobs import EVENT_LIMIT, JobQueue
-from thebooth.progress import Progress
+from thebooth.jobs import EVENT_LIMIT, JobQueue, JobSnapshot
+from thebooth.progress import JobCancelled, Progress
+from thebooth.video import RenderError
 
 
-def wait_for(queue: JobQueue, job_id: str, status: str) -> dict[str, object]:
+def wait_for(queue: JobQueue, job_id: str, status: str) -> JobSnapshot:
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         snapshot = queue.get(job_id)
@@ -95,6 +97,27 @@ def test_running_cancel_and_failure_messages(capsys: pytest.CaptureFixture[str])
         queue.shutdown()
 
 
+def test_only_unfinished_jobs_report_the_files_they_saved(tmp_path: Path) -> None:
+    queue = JobQueue()
+
+    def run(progress: Progress, error: Exception | None) -> None:
+        progress.saved("export_1_mp3", tmp_path / "one.mp3")
+        if error is not None:
+            raise error
+
+    try:
+        for error in (ValueError("입력"), RenderError(1, ""), RuntimeError("버그"), JobCancelled()):
+            job = queue.submit("export", partial(run, error=error))
+            status = "cancelled" if isinstance(error, JobCancelled) else "failed"
+            assert wait_for(queue, job, status)["partial"] == {
+                "export_1_mp3": str(tmp_path / "one.mp3")
+            }
+        done = queue.submit("export", partial(run, error=None))
+        assert wait_for(queue, done, "done")["partial"] is None
+    finally:
+        queue.shutdown()
+
+
 def test_event_numbers_resume_and_history_limit() -> None:
     queue = JobQueue()
 
@@ -154,7 +177,7 @@ def test_shutdown_cancels_running_and_wakes_event_waiters() -> None:
 def test_error_lines_carry_only_kind_code_and_position(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from thebooth.jobs import ERROR_PREFIX
+    from thebooth.failures import ERROR_PREFIX
     from thebooth.video import RenderError
 
     def failing(exc: Exception) -> Callable[[Progress], None]:

@@ -16,10 +16,10 @@ import tempfile
 import urllib.request
 import zipfile
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any
+from typing import NotRequired, TypedDict
 
 from thebooth.progress import NullProgress, Progress
 from thebooth.validation import option_value
@@ -62,6 +62,51 @@ class ModelDetails:
     speed: str | None = None  # 상대 속도(빠름·보통·느림…). 재 보지 않았으면 비운다
 
 
+class RoformerConfig(TypedDict):
+    """RoFormer의 구조 하이퍼파라미터와 추론 설정."""
+
+    # MelBandRoformer에 그대로 넘기는 값
+    model: dict[str, int | bool]
+    stems: list[str]
+    chunk_size: int
+    num_overlap: int
+
+
+class _RawExtract(TypedDict):
+    name: str
+    sha256: str
+
+
+class _RawFile(TypedDict):
+    name: str
+    url: str
+    size: int
+    sha256: str
+    extract: NotRequired[_RawExtract]
+
+
+class _RawDetails(TypedDict):
+    keeps: str
+    fits: str
+    speed: NotRequired[str]
+
+
+class _RawSpec(TypedDict):
+    """manifest.json의 모델 하나."""
+
+    id: str
+    arch: str
+    purpose: str
+    description: str
+    license: str
+    files: list[_RawFile]
+    config: NotRequired[RoformerConfig]
+    platform: NotRequired[str]
+    details: NotRequired[_RawDetails]
+    license_name: NotRequired[str]
+    license_url: NotRequired[str]
+
+
 @dataclass(frozen=True)
 class ModelSpec:
     id: str
@@ -72,7 +117,7 @@ class ModelSpec:
     files: tuple[ModelFile, ...]
     # 구조 하이퍼파라미터·추론 설정 (RoFormer). 원본 yaml은 `!!python/tuple`이라 안전 로드가 안 돼서
     # 필요한 값만 manifest에 옮겨 적는다
-    config: dict[str, Any] = field(default_factory=dict)
+    config: RoformerConfig | None = None
     platform: str | None = None
     details: ModelDetails | None = None
     # 화면에 짧게 보일 라이선스 이름(MIT 등)과 라이선스 페이지. 표기가 없는 모델은 비운다
@@ -84,7 +129,7 @@ class ModelSpec:
         return sum(f.size for f in self.files)
 
 
-def _parse_spec(raw: dict[str, Any]) -> ModelSpec:
+def _parse_spec(raw: _RawSpec) -> ModelSpec:
     files = tuple(
         ModelFile(
             name=f["name"],
@@ -106,7 +151,7 @@ def _parse_spec(raw: dict[str, Any]) -> ModelSpec:
         description=raw["description"],
         license=raw["license"],
         files=files,
-        config=raw.get("config", {}),
+        config=raw.get("config"),
         platform=raw.get("platform"),
         details=(
             ModelDetails(

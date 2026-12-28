@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -21,7 +19,7 @@ def add_screen_preview(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.post("/songs/{song_id}/preview/subtitles")
-    def get_preview_subtitles(song_id: str, body: PreviewSubtitlesRequest) -> Any:
+    def get_preview_subtitles(song_id: str, body: PreviewSubtitlesRequest) -> object:
         try:
             ass, overflow, problems = song_library.preview_subtitles(
                 song_id,
@@ -39,7 +37,7 @@ def add_screen_preview(app: FastAPI, state: ServerState) -> None:
                     background=body.background,
                     visualizer_style=body.visualizer_style,
                 ),
-                [item.model_dump() for item in body.draft],
+                [item.update() for item in body.draft],
             )
             if any(item["level"] == "error" for item in problems):
                 return JSONResponse(
@@ -53,7 +51,7 @@ def add_screen_preview(app: FastAPI, state: ServerState) -> None:
             return JSONResponse({"error": str(exc), "problems": []}, status_code=400)
 
     @app.get("/songs/{song_id}/preview/background")
-    def preview_background(song_id: str) -> Any:
+    def preview_background(song_id: str) -> object:
         with song_library.lock:
             song = song_library.read(song_id)
             if song.background is None:
@@ -70,7 +68,7 @@ def add_preview_video(app: FastAPI, state: ServerState) -> None:
     proxy_jobs = state.proxy_jobs
 
     @app.get("/songs/{song_id}/preview/video")
-    def get_preview_video(song_id: str) -> Any:
+    def get_preview_video(song_id: str) -> object:
         with song_library.lock:
             song = song_library.read(song_id)
             folder = song_library.folder(song_id)
@@ -83,7 +81,7 @@ def add_preview_video(app: FastAPI, state: ServerState) -> None:
             )
 
     @app.post("/songs/{song_id}/preview/video")
-    def start_preview_video(song_id: str) -> Any:
+    def start_preview_video(song_id: str) -> object:
         with song_library.lock:
             song = song_library.read(song_id)
             if not library.require_source(song).video:
@@ -96,7 +94,7 @@ def add_preview_video(app: FastAPI, state: ServerState) -> None:
                     return JSONResponse({"job_id": active["job_id"]}, status_code=202)
                 return error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
 
-            def run(progress: Progress) -> dict[str, Any]:
+            def run(progress: Progress) -> object:
                 preview_video.create(song_library, song, progress)
                 return {"song_id": song_id, "ready": True}
 
@@ -115,7 +113,7 @@ def add_visualizer_scene(app: FastAPI, state: ServerState) -> None:
         wide_view: WideView | None = None,
         box_tone: ToneChoice | None = None,
         background: video_options.Background | None = None,
-    ) -> Any:
+    ) -> object:
         """앱 화면이 비주얼라이저를 실시간으로 그리는 데 쓰는 음표·음량·바탕 전환·칸 자리."""
         try:
             return song_library.visualizer_scene(

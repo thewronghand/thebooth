@@ -8,13 +8,27 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from thebooth import atomic_file, lyrics, lyrics_editor, make_check, timing
 from thebooth.song import Song
 
 if TYPE_CHECKING:
     from thebooth.library import Library
+
+
+class LyricsEditorBlock(TypedDict):
+    # 루비 묶음마다 원문에서 뺄 글자 수
+    ruby: list[int]
+
+
+class LyricsEditorState(TypedDict):
+    version: NotRequired[int]
+    text: str
+    language: str
+    ruby: bool
+    format: lyrics_editor.LyricsFormat
+    blocks: list[LyricsEditorBlock]
 
 
 def recover_lyrics(folder: Path) -> None:
@@ -84,7 +98,7 @@ def delete_lyrics(lib: Library, song_id: str) -> Song:
         return song
 
 
-def _saved_editor(path: Path) -> dict[str, Any] | None:
+def _saved_editor(path: Path) -> LyricsEditorState | None:
     """편집기가 저장한 상태. 없거나 읽을 수 없으면 None."""
     if not path.is_file():
         return None
@@ -108,13 +122,20 @@ def _saved_editor(path: Path) -> dict[str, Any] | None:
             )
             if len(saved["blocks"]) != len(parsed["blocks"]):
                 saved["blocks"] = []
-            return saved  # type: ignore[no-any-return]
+            return {
+                "version": saved["version"],
+                "text": saved["text"],
+                "language": saved["language"],
+                "ruby": saved["ruby"],
+                "format": saved["format"],
+                "blocks": saved["blocks"],
+            }
     except (OSError, ValueError, AttributeError, TypeError):
         pass
     return None
 
 
-def _editor_from_lines(units: list[lyrics.LyricUnit], language: str) -> dict[str, Any]:
+def _editor_from_lines(units: list[lyrics.LyricUnit], language: str) -> LyricsEditorState:
     text = "\n".join(unit.text for unit in units)
     parsed = lyrics_editor.parse(text, language, format="lines")
     return {
@@ -128,7 +149,7 @@ def _editor_from_lines(units: list[lyrics.LyricUnit], language: str) -> dict[str
     }
 
 
-def _removed_ruby(unit: lyrics.LyricUnit, block: dict[str, Any]) -> list[int]:
+def _removed_ruby(unit: lyrics.LyricUnit, block: lyrics_editor.LyricsBlock) -> list[int]:
     """보조 파일 원문에서 가사와 맞지 않는 글자를 루비 묶음마다 센다."""
     annotated, owners = lyrics._normalized_with_owners(block["original"])
     positions = lyrics._match(lyrics._squash(unit.text), annotated, right=True)
@@ -139,7 +160,9 @@ def _removed_ruby(unit: lyrics.LyricUnit, block: dict[str, Any]) -> list[int]:
     ]
 
 
-def _editor_from_extra(units: list[lyrics.LyricUnit], path: Path, language: str) -> dict[str, Any]:
+def _editor_from_extra(
+    units: list[lyrics.LyricUnit], path: Path, language: str
+) -> LyricsEditorState:
     extra = lyrics._extra_units(path)
     text = "\n\n".join("\n".join(unit) for unit in extra)
     format: lyrics_editor.LyricsFormat = "three_line" if language == "ja" else "auto"
@@ -149,7 +172,7 @@ def _editor_from_extra(units: list[lyrics.LyricUnit], path: Path, language: str)
         for unit, row in zip(units, extra, strict=True)
     )
     parsed = lyrics_editor.parse(text, language, uses_ruby, format)
-    blocks: list[dict[str, Any]] = []
+    blocks: list[LyricsEditorBlock] = []
     # 복원할 수 없으면 텍스트만 돌려준다 — 루비는 추정값으로 다시 시작한다
     if len(extra) == len(units) == len(parsed["blocks"]):
         blocks = [
@@ -165,7 +188,7 @@ def _editor_from_extra(units: list[lyrics.LyricUnit], path: Path, language: str)
     }
 
 
-def editor(lib: Library, song_id: str) -> dict[str, Any]:
+def editor(lib: Library, song_id: str) -> LyricsEditorState:
     with lib.lock:
         song = lib.read(song_id)
         folder = lib.folder(song_id) / "lyrics"
@@ -198,7 +221,9 @@ class _EditedLyrics:
     lyrics_only: bool
 
 
-def _edited_lyrics(blocks: list[dict[str, Any]], decisions: list[list[int]]) -> _EditedLyrics:
+def _edited_lyrics(
+    blocks: list[lyrics_editor.LyricsBlock], decisions: list[list[int]]
+) -> _EditedLyrics:
     plain_lines: list[str] = []
     expected: list[tuple[int, ...]] = []
     extra_lines: list[str] = []
@@ -206,8 +231,9 @@ def _edited_lyrics(blocks: list[dict[str, Any]], decisions: list[list[int]]) -> 
         number = block["number"]
         if block["error"]:
             raise ValueError(f"{number}번째 블록: {block['error']}")
-        groups = [lyrics_editor.RubyGroup(**group) for group in block["ruby"]]
-        plain, weights = lyrics_editor.plain_and_expected(block["original"], groups, selected)
+        plain, weights = lyrics_editor.plain_and_expected(
+            block["original"], block["ruby"], selected
+        )
         if not plain.strip():
             raise ValueError(f"{number}번째 블록의 원문이 비어 있습니다.")
         plain_lines.append(plain)

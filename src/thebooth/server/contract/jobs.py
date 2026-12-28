@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, NotRequired, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 
+from thebooth.alignment_report import BlockResult, FailedGroup, Restart, Suspect
 from thebooth.jobs import JobStatus
-from thebooth.server.contract.common import UNUSED, Gender, MrMethod, SongStatus
+from thebooth.recording import RecordedPitch as RecordedPitch
+from thebooth.server.contract.common import UNUSED, Gender, MrMethod
+from thebooth.song_make import MakeResult
 
 type JobStage = Literal[
     "load",
@@ -20,15 +23,6 @@ type JobStage = Literal[
     "export",
     "proxy",
 ]
-
-
-class Suspect(TypedDict):
-    block: int
-    reason: Literal["silence", "unstable", "stretched", "quiet"]
-    trimmed: NotRequired[float]
-    voiced: NotRequired[float]
-    silence_start: NotRequired[float]
-    silence_end: NotRequired[float]
 
 
 class AlignmentIssues(TypedDict):
@@ -46,21 +40,14 @@ class AlignmentIssues(TypedDict):
     block_count: Annotated[int, UNUSED]
     line_count: Annotated[int, UNUSED]
     failed_lines: Annotated[list[int], UNUSED]
-    groups: Annotated[list[dict[str, Any]], UNUSED]
+    groups: Annotated[list[FailedGroup], UNUSED]
     short_words: Annotated[int, UNUSED]
     word_count: Annotated[int, UNUSED]
     short_line_numbers: Annotated[list[int], UNUSED]
     cramped_blocks: Annotated[list[int], UNUSED]
-    blocks: Annotated[list[dict[str, Any]], UNUSED]
+    blocks: Annotated[list[BlockResult], UNUSED]
     warning_counts: Annotated[dict[str, int], UNUSED]
-    restarts: Annotated[list[dict[str, Any]], UNUSED]
-
-
-class MakeResult(TypedDict):
-    song_id: str
-    cache_hit: dict[str, bool]
-    status: SongStatus
-    warning: NotRequired[str]
+    restarts: Annotated[list[Restart], UNUSED]
 
 
 class ExportedVariant(TypedDict):
@@ -153,8 +140,3 @@ class TasteStarted(TypedDict):
 class Tastes(TypedDict):
     items: list[TasteResult]
     mr_method: MrMethod
-
-
-class RecordedPitch(TypedDict):
-    hop: float
-    f0: list[float]

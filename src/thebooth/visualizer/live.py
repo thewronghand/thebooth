@@ -16,13 +16,12 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from typing import IO, Any
+from typing import IO
 
 from thebooth.tone import Shade
 from thebooth.video_command import LayerTile
 from thebooth.video_options import Resolution, scale
 from thebooth.visualizer.common import (
-    LEVEL_RATE,
     SQUARE,
     Box,
     Scene,
@@ -30,6 +29,12 @@ from thebooth.visualizer.common import (
     VisualizerStyle,
     WideStyle,
     wide_box,
+)
+from thebooth.visualizer.payload import (
+    PendingVisualizerRequest,
+    VisualizerFrameSpec,
+    VisualizerRequests,
+    scene_payload,
 )
 
 FPS = 30
@@ -134,24 +139,30 @@ class FrameRequest:
         self.fps = FPS
         self.frames = frame_count(duration)
         self.batches = -(-self.frames // BATCH)
-        self.spec: dict[str, Any] = {
+        self.spec: VisualizerFrameSpec = {
+            **scene_payload(scene.notes, scene.levels, shade, square=square is not None),
             "id": self.id,
-            "notes": [[note.start, note.end, note.midi] for note in scene.notes],
-            "levels": list(scene.levels),
-            "level_rate": LEVEL_RATE,
-            "shade": [list(change) for change in shade.changes],
-            "boxes": {"square": list(SQUARE), "wide": list(wide_box(square is not None))},
             "square_view": square or "off",
             "wide_view": wide or "off",
             "style": style,
             "opacity": opacity,
             "factor": self.factor,
             "layer": {
-                "box": list(self.box),
+                "box": self.box,
                 "width": layer_size[0],
                 "height": layer_size[1],
-                "frame": list(self.size),
-                "tiles": [tile._asdict() for tile in self.tiles],
+                "frame": self.size,
+                "tiles": [
+                    {
+                        "x": tile.x,
+                        "y": tile.y,
+                        "width": tile.width,
+                        "height": tile.height,
+                        "to_x": tile.to_x,
+                        "to_y": tile.to_y,
+                    }
+                    for tile in self.tiles
+                ],
             },
             "frames": self.frames,
             "fps": FPS,
@@ -165,7 +176,7 @@ class FrameRequest:
         self._failure: str | None = None
         self._heard = time.monotonic()
 
-    def summary(self) -> dict[str, Any]:
+    def summary(self) -> PendingVisualizerRequest:
         return {"id": self.id, "frames": self.frames}
 
     def batch_bytes(self, seq: int) -> int:
@@ -292,7 +303,7 @@ class FrameRequests:
         with self._condition:
             return self._open.get(request_id)
 
-    def wait(self, after: int, timeout: float = WAIT_SECONDS) -> dict[str, Any]:
+    def wait(self, after: int, timeout: float = WAIT_SECONDS) -> VisualizerRequests:
         with self._condition:
             self._condition.wait_for(
                 lambda: self._stopped or self._version != after, timeout=timeout

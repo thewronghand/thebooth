@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
@@ -16,11 +14,11 @@ def add_font_routes(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.get("/fonts")
-    def get_fonts() -> dict[str, object]:
+    def get_fonts() -> object:
         return fonts.list_fonts()
 
     @app.get("/fonts/{key}")
-    def get_font(key: str) -> Any:
+    def get_font(key: str) -> object:
         result = fonts.face_file(key, song_library.root.parent / "font-cache")
         if result is None:
             return error("미리보기에 필요한 글꼴을 찾을 수 없습니다.", 404)

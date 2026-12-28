@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from thebooth import (
     audio,
@@ -18,7 +18,7 @@ from thebooth import (
     video,
 )
 from thebooth.audio import Audio
-from thebooth.export_files import ExportResult
+from thebooth.export_files import ExportedVariant, ExportResult
 from thebooth.export_inputs import ExportInputs, load_sound, read_inputs
 from thebooth.export_plan import (
     KEY_UNITS,
@@ -31,7 +31,7 @@ from thebooth.export_plan import (
 )
 from thebooth.make_options import VideoRenderer
 from thebooth.prepared_job import PreparedJob
-from thebooth.progress import JobCancelled, Progress, SpanProgress
+from thebooth.progress import Progress, SpanProgress
 from thebooth.song import ExportSettings, Song, Variant, require_source
 from thebooth.stems import Stems
 from thebooth.video_options import Backdrop
@@ -79,14 +79,6 @@ class _Export:
 
 
 @dataclass(frozen=True)
-class _Outputs:
-    """내보내기 폴더에 넣은 파일. 실패·취소해도 여기까지 넣은 것은 알려 준다."""
-
-    completed: list[dict[str, Any]] = field(default_factory=list)
-    partial: dict[str, Path] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class _Key:
     """키 하나의 내보내기."""
 
@@ -97,13 +89,12 @@ class _Key:
     base: int
     targets: dict[str, Path]
     paths: dict[str, Path]
-    partial: dict[str, Path]
 
     def publish(self, source: Path, kind: str, reporter: Progress) -> None:
         target = self.targets[kind]
         export_files.publish(source, target, reporter)
         self.paths[kind] = target
-        self.partial[f"export_{self.number}_{kind}"] = target
+        reporter.saved(f"export_{self.number}_{kind}", target)
 
 
 def _screen(inputs: ExportInputs, prepared: PreparedJob, vocals: Audio) -> Screen:
@@ -224,7 +215,7 @@ def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
     key.publish(mp4, "mp4", reporter)
 
 
-def _export_key(job: _Export, outputs: _Outputs, index: int, variant: Variant) -> None:
+def _export_key(job: _Export, index: int, variant: Variant) -> ExportedVariant:
     options, reporter = job.options, job.reporter
     reporter.check_cancelled()
     label = export_files.key_label(variant)
@@ -233,11 +224,8 @@ def _export_key(job: _Export, outputs: _Outputs, index: int, variant: Variant) -
         options.output_dir, options.file_name or job.song.title, variant
     )
     paths: dict[str, Path] = {}
-    outputs.completed.append(
-        {"key": variant.key, "gender": variant.gender, "label": label, "paths": paths}
-    )
     semitones = keys.total_semitones(variant.gender, variant.key)
-    key = _Key(index + 1, label, semitones, index * KEY_UNITS, targets, paths, outputs.partial)
+    key = _Key(index + 1, label, semitones, index * KEY_UNITS, targets, paths)
     shifted = _shifted_mix(job, semitones)
     # 작업 파일(오디오·자막·ffmpeg 출력)은 보호 폴더(문서 등) 밖인 앱 캐시에서 만든다.
     # 내보내기 폴더에는 export_files.publish만 쓴다. 성공·실패·취소 모두 with를 나가며 지운다.
@@ -256,39 +244,33 @@ def _export_key(job: _Export, outputs: _Outputs, index: int, variant: Variant) -
             _write_mp4(job, key, tmp, mr)
     reporter.advance(key.base + KEY_UNITS)
     reporter.check_cancelled()
+    return {"key": variant.key, "gender": variant.gender, "label": label, "paths": paths}
 
 
 def _write_files(job: _Export) -> ExportResult:
     options, reporter = job.options, job.reporter
-    outputs = _Outputs()
+    completed: list[ExportedVariant] = []
     variants = options.variants if has_keys(options) else []
     practice = "boothplay" in options.formats
     reporter.stage("export", (len(variants) + practice) * KEY_UNITS)
-    try:
-        for index, variant in enumerate(variants):
-            _export_key(job, outputs, index, variant)
-        if practice:
-            reporter.message(f"{PRACTICE_LABEL} 만드는 중")
-            path = export_practice.write(
-                job.lib,
-                job.song,
-                options,
-                job.prepared,
-                job.screen,
-                job.drawing.visualizer_style,
-                SpanProgress(reporter, len(variants) * KEY_UNITS, KEY_UNITS),
-            )
-            outputs.completed.append({"label": PRACTICE_LABEL, "paths": {"boothplay": path}})
-            outputs.partial[f"export_{len(outputs.completed)}_boothplay"] = path
-            reporter.advance((len(variants) + 1) * KEY_UNITS)
-            reporter.check_cancelled()
-        return ExportResult(outputs.completed)
-    except BaseException as exc:
-        if isinstance(exc, JobCancelled):
-            exc.partial = outputs.partial or None
-        elif outputs.partial:
-            exc.__dict__["_thebooth_partial"] = outputs.partial.copy()
-        raise
+    for index, variant in enumerate(variants):
+        completed.append(_export_key(job, index, variant))
+    if practice:
+        reporter.message(f"{PRACTICE_LABEL} 만드는 중")
+        path = export_practice.write(
+            job.lib,
+            job.song,
+            options,
+            job.prepared,
+            job.screen,
+            job.drawing.visualizer_style,
+            SpanProgress(reporter, len(variants) * KEY_UNITS, KEY_UNITS),
+        )
+        completed.append({"label": PRACTICE_LABEL, "paths": {"boothplay": path}})
+        reporter.saved(f"export_{len(completed)}_boothplay", path)
+        reporter.advance((len(variants) + 1) * KEY_UNITS)
+        reporter.check_cancelled()
+    return ExportResult(completed)
 
 
 def export(

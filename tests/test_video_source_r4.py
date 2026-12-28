@@ -16,6 +16,7 @@ from tests.test_song_library import lyric_file, make_library, make_song, options
 from tests.test_video_source import ass_file, run
 from tests.test_video_source_r3 import ready_video
 from thebooth import cli, export_prepare, library, lyrics, models, pipeline, tools, video_options
+from thebooth.song import SongStatus
 
 
 @pytest.fixture
@@ -63,7 +64,7 @@ def test_export_reads_are_locked_but_source_probe_is_not(
     original_background = video_options.validate_background
     original_probe = video_options.validate_video
 
-    def status(*args: object, **kwargs: object) -> dict[str, str]:
+    def status(*args: object, **kwargs: object) -> SongStatus:
         assert not _another_thread_can_lock(lib)
         seen.add("status")
         return original_status(*args, **kwargs)  # type: ignore[arg-type]

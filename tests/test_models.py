@@ -81,6 +81,7 @@ def test_manifest_roformer_pinned(
     (file,) = spec.files
     assert (file.name, file.size, file.sha256) == (ckpt, size, sha)
     assert f"/resolve/{revision}/" in file.url
+    assert spec.config is not None
     assert spec.config["stems"] == stems
     assert spec.config["model"]["num_stems"] == len(stems)
     assert spec.config["num_overlap"] >= 2  # 1이면 구간이 겹치지 않아 경계마다 불연속이 생긴다

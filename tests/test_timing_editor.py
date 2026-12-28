@@ -14,6 +14,7 @@ from tests.test_server import HEADERS, TOKEN, wait_for
 from tests.test_song_library import make_library, make_song, song_client
 from thebooth import align, audio, lyrics, song_status, subtitles, timing, timing_batch
 from thebooth.library import Library
+from thebooth.song_timing import TimingBlock
 from thebooth.subtitles.blocks import place_blocks
 from thebooth.subtitles.karaoke import pronunciation_times
 
@@ -34,14 +35,14 @@ def _long_song(tmp_path: Path) -> Path:
     return path
 
 
-def changed(row: dict[str, Any]) -> list[list[float]]:
+def changed(row: TimingBlock) -> list[list[float]]:
     chars = row["chars"]
     return [[char["start"] + 0.05, char["end"] + 0.05] for char in chars]
 
 
 def save_batch(
     lib: Library, song_id: str, index: int, chars: list[list[float]] | None
-) -> list[dict[str, Any]]:
+) -> list[TimingBlock]:
     rows, problems = lib.save_timing_blocks(song_id, [{"index": index, "chars": chars}])
     errors = [problem["message"] for problem in problems if problem["level"] == "error"]
     if errors:
@@ -335,8 +336,9 @@ def test_saved_edit_far_outside_new_window_is_ignored(tmp_path: Path) -> None:
     save_batch(lib, song_id, 1, [[x["start"], x["end"]] for x in row["chars"]])
     path = lib.folder(song_id) / "char_timing.json"
     data = timing._load(path)
-    entry = data["blocks"][row["key"]][0]
+    entry = data.blocks[row["key"]][0]
     entry.pop("span", None)  # 옛 chars 전용 수정본은 자동 위치 기준으로 판정한다.
     entry["chars"] = [[s + 30, e + 30] for s, e in entry["chars"]]
-    timing._write(path, data["blocks"], data["counts"])
+    assert data.counts is not None
+    timing._write(path, data.blocks, data.counts)
     assert lib.timing_blocks(song_id)[1]["modified"] is False

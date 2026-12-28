@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
@@ -22,14 +20,14 @@ from thebooth.server.state import ServerState
 def add_lyrics_text(app: FastAPI, state: ServerState) -> None:
 
     @app.post("/lyrics/parse")
-    def parse_lyrics(body: ParseLyricsRequest) -> Any:
+    def parse_lyrics(body: ParseLyricsRequest) -> object:
         try:
             return lyrics_editor.parse(body.text, body.language, body.ruby, body.format)
         except ValueError as exc:
             return error(str(exc), 400)
 
     @app.post("/lyrics/read")
-    def read_lyrics_file(body: SourceRequest) -> Any:
+    def read_lyrics_file(body: SourceRequest) -> object:
         try:
             return {"text": lyrics.read_text(body.path, "가사 파일")}
         except ValueError as exc:
@@ -42,7 +40,7 @@ def add_song_lyrics(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.put("/songs/{song_id}/lyrics")
-    def set_song_lyrics(song_id: str, body: LyricsRequest) -> Any:
+    def set_song_lyrics(song_id: str, body: LyricsRequest) -> object:
         with song_library.lock:
             song_library.read(song_id)
             active = state.active_job(song_id)
@@ -58,7 +56,7 @@ def add_song_lyrics(app: FastAPI, state: ServerState) -> None:
                 return error(str(exc), 400)
 
     @app.delete("/songs/{song_id}/lyrics")
-    def delete_song_lyrics(song_id: str) -> Any:
+    def delete_song_lyrics(song_id: str) -> object:
         with song_library.lock:
             song_library.read(song_id)
             active = state.active_job(song_id)
@@ -70,7 +68,7 @@ def add_song_lyrics(app: FastAPI, state: ServerState) -> None:
                 return error(str(exc), 400)
 
     @app.get("/songs/{song_id}/lyrics/editor")
-    def get_lyrics_editor(song_id: str) -> Any:
+    def get_lyrics_editor(song_id: str) -> object:
         try:
             return song_library.editor(song_id)
         except (ValueError, OSError) as exc:
@@ -79,7 +77,7 @@ def add_song_lyrics(app: FastAPI, state: ServerState) -> None:
             return error(str(exc), 400)
 
     @app.put("/songs/{song_id}/lyrics/editor")
-    def put_lyrics_editor(song_id: str, body: EditorRequest) -> Any:
+    def put_lyrics_editor(song_id: str, body: EditorRequest) -> object:
         with song_library.lock:
             song_library.read(song_id)
             if state.editing_job(song_id) is not None:
@@ -102,7 +100,7 @@ def add_song_timing(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.get("/songs/{song_id}/timing")
-    def get_timing(song_id: str) -> Any:
+    def get_timing(song_id: str) -> object:
         try:
             return {"blocks": song_library.timing_blocks(song_id, allow_unplaceable=True)}
         except (ValueError, OSError) as exc:
@@ -111,14 +109,14 @@ def add_song_timing(app: FastAPI, state: ServerState) -> None:
             return error(str(exc), 400)
 
     @app.put("/songs/{song_id}/timing")
-    def put_timing_blocks(song_id: str, body: TimingBatchRequest) -> Any:
+    def put_timing_blocks(song_id: str, body: TimingBatchRequest) -> object:
         with song_library.lock:
             song_library.read(song_id)
             if state.editing_job(song_id) is not None:
                 return error("작업 중에는 타이밍을 바꿀 수 없습니다.", 409)
             try:
                 rows, problems = song_library.save_timing_blocks(
-                    song_id, [item.model_dump() for item in body.blocks]
+                    song_id, [item.update() for item in body.blocks]
                 )
                 if any(problem["level"] == "error" for problem in problems):
                     return JSONResponse(

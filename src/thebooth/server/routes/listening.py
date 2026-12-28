@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
@@ -13,9 +13,10 @@ from thebooth.note import Note
 from thebooth.server.requests import KeyPreviewRequest, NotesRequest
 from thebooth.server.responses import error, playback_response
 from thebooth.server.state import ServerState
+from thebooth.visualizer.payload import note_rows
 
 
-def _original_waveform(state: ServerState, song_id: str, points: int) -> dict[str, Any]:
+def _original_waveform(state: ServerState, song_id: str, points: int) -> waveform.Waveform:
     def key(song: library.Song) -> str:
         source = library.require_source(song)
         return source.audio_sha256 or source.sha256
@@ -37,11 +38,12 @@ def _original_waveform(state: ServerState, song_id: str, points: int) -> dict[st
     return result
 
 
-def _vocal_notes(value: library.VocalNotes) -> dict[str, Any]:
-    def rows(notes: list[Note]) -> list[list[float]]:
-        return [[note.start, note.end, note.midi] for note in notes]
-
-    return {"notes": rows(value.notes), "auto": rows(value.auto), "edited": value.edited}
+def _vocal_notes(value: library.VocalNotes) -> object:
+    return {
+        "notes": note_rows(value.notes),
+        "auto": note_rows(value.auto),
+        "edited": value.edited,
+    }
 
 
 def add_waveform(app: FastAPI, state: ServerState) -> None:
@@ -54,7 +56,7 @@ def add_waveform(app: FastAPI, state: ServerState) -> None:
         start: float | None = None,
         end: float | None = None,
         kind: Literal["vocals", "mr", "original"] = "vocals",
-    ) -> Any:
+    ) -> object:
         try:
             ranged = start is not None or end is not None
             if ranged and kind != "vocals":
@@ -83,7 +85,7 @@ def add_vocal_notes(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.get("/songs/{song_id}/notes")
-    def get_notes(song_id: str) -> Any:
+    def get_notes(song_id: str) -> object:
         try:
             notes = song_library.vocal_notes(song_id)
         except (ValueError, OSError) as exc:
@@ -93,7 +95,7 @@ def add_vocal_notes(app: FastAPI, state: ServerState) -> None:
         return _vocal_notes(notes)
 
     @app.put("/songs/{song_id}/notes")
-    def put_notes(song_id: str, body: NotesRequest) -> Any:
+    def put_notes(song_id: str, body: NotesRequest) -> object:
         with song_library.lock:
             song_library.read(song_id)
             if state.editing_job(song_id) is not None:
@@ -116,7 +118,7 @@ def add_playback(app: FastAPI, state: ServerState) -> None:
         mr_method: Literal["stems", "subtract"] = "stems",
         scaled: bool = False,
         semitones: int = 0,
-    ) -> Any:
+    ) -> object:
         try:
             if semitones and not (kind in ("mr", "guide") or (kind == "vocals" and scaled)):
                 raise ValueError("키를 바꾼 재생은 믹서 트랙에서만 쓸 수 있습니다.")
@@ -153,7 +155,7 @@ def add_playback(app: FastAPI, state: ServerState) -> None:
         mr_method: Literal["stems", "subtract"] = "stems",
         guide: bool = False,
         semitones: int = 0,
-    ) -> Any:
+    ) -> object:
         if (
             not math.isfinite(guide_db)
             or not make_options.GUIDE_LEVEL_MIN_DB <= guide_db <= make_options.GUIDE_LEVEL_MAX_DB
@@ -183,7 +185,7 @@ def add_key_preview(app: FastAPI, state: ServerState) -> None:
     peak_cache = state.peak_cache
 
     @app.get("/songs/{song_id}/playback/keys")
-    def playback_keys(song_id: str, mr_method: Literal["stems", "subtract"] = "stems") -> Any:
+    def playback_keys(song_id: str, mr_method: Literal["stems", "subtract"] = "stems") -> object:
         """편집기에서 곡 전체를 이미 만들어 둔 키(최종 반음). 바로 바꿔 들을 수 있다."""
         try:
             with song_library.lock:
@@ -195,7 +197,7 @@ def add_key_preview(app: FastAPI, state: ServerState) -> None:
             return error(str(exc), 400)
 
     @app.post("/songs/{song_id}/preview/key")
-    def preview_key(song_id: str, body: KeyPreviewRequest) -> Any:
+    def preview_key(song_id: str, body: KeyPreviewRequest) -> object:
         if not key_preview_lock.acquire(blocking=False):
             return error("앞선 키 미리듣기 계산이 끝나는 중입니다. 잠시 뒤 다시 눌러 주세요.", 409)
         try:

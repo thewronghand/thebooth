@@ -13,6 +13,7 @@ import pytest
 
 from tests.conftest import link_directory
 from tests.test_editor_mixer import fixtures, prepare
+from tests.test_export_progress import Recorder
 from tests.test_guide_pipeline import FakePitch
 from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
@@ -590,11 +591,12 @@ def test_export_cleanup_failure_keeps_cancel(
     calls = _stuck_rmtree(monkeypatch)
     settings = options(out, formats=["mp3", "mp4"])
     prepared = lib.prepare_export(song_id, settings, video_renderer=render)
-    with pytest.raises(JobCancelled) as caught:
-        lib.export(song_id, settings, prepared, Drawing(video_renderer=render))
+    progress = Recorder()
+    with pytest.raises(JobCancelled):
+        lib.export(song_id, settings, prepared, Drawing(video_renderer=render), progress=progress)
     monkeypatch.undo()
     assert calls
-    assert caught.value.partial is not None and "export_1_mp3" in caught.value.partial
+    assert "export_1_mp3" in progress.files
 
 
 @pytest.mark.parametrize(

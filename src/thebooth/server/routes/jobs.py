@@ -5,17 +5,16 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import Any
 
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 
-from thebooth.jobs import JobEvent
+from thebooth.jobs import JobEvent, JobSnapshot
 from thebooth.server.responses import error
 from thebooth.server.state import ServerState
 
 
-def _sse(event: str, data: dict[str, Any], event_id: int | None = None) -> str:
+def _sse(event: str, data: JobSnapshot, event_id: int | None = None) -> str:
     prefix = f"id: {event_id}\n" if event_id is not None else ""
     return f"{prefix}event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
@@ -28,16 +27,16 @@ def add_job_routes(app: FastAPI, state: ServerState) -> None:
     queue = state.queue
 
     @app.get("/jobs")
-    def list_jobs() -> list[dict[str, Any]]:
+    def list_jobs() -> object:
         return queue.recent()
 
     @app.get("/jobs/{job_id}")
-    def get_job(job_id: str) -> Any:
+    def get_job(job_id: str) -> object:
         snapshot = queue.get(job_id)
         return snapshot if snapshot is not None else error("작업을 찾을 수 없습니다.", 404)
 
     @app.get("/jobs/{job_id}/events")
-    def events(job_id: str) -> Any:
+    def events(job_id: str) -> object:
         initial = queue.snapshot_with_sequence(job_id)
         if initial is None:
             return error("작업을 찾을 수 없습니다.", 404)
@@ -67,7 +66,7 @@ def add_job_routes(app: FastAPI, state: ServerState) -> None:
         )
 
     @app.post("/jobs/{job_id}/cancel", status_code=202)
-    def cancel(job_id: str) -> Any:
+    def cancel(job_id: str) -> object:
         result = queue.cancel(job_id)
         if result is None:
             return error("작업을 찾을 수 없습니다.", 404)

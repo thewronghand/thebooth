@@ -1,7 +1,6 @@
 """분리된 보컬에 사용자가 제공한 가사를 강제 정렬한다."""
 
 import sys
-import warnings
 from collections.abc import Callable
 from contextlib import redirect_stdout
 from dataclasses import dataclass
@@ -101,11 +100,9 @@ def aligner_for(
         ) from None
 
     def run(mono16: Mono16, lines: list[str], language: str) -> Alignment:
-        # 일부 stable-ts 경고는 단어를 포함할 수 있으므로 콘솔에 출력하지 않는다.
         reporter.check_cancelled()
         try:
-            with warnings.catch_warnings(record=True) as caught, redirect_stdout(sys.stderr):
-                warnings.simplefilter("always")
+            with redirect_stdout(sys.stderr):
                 result = model.align(
                     mono16,
                     "\n".join(lines),
@@ -116,17 +113,7 @@ def aligner_for(
         except JobCancelled:
             raise
         except Exception as e:
-            setattr(run, "warning_counts", warning_counts([str(w.message) for w in caught]))  # noqa: B010
             raise ValueError(f"가사 강제 정렬에 실패했습니다 ({type(e).__name__}).") from None
-        counts = warning_counts([str(w.message) for w in caught])
-        setattr(run, "warning_counts", counts)  # noqa: B010
-        aborted = counts["aborted"]
-        failed = counts["last"] + counts["segments"] + counts["empty"]
-        other = counts["other"]
-        if caught:
-            reporter.message(
-                f"가사 정렬 경고 {len(caught)}건 (중단 {aborted}, 실패 {failed}, 기타 {other})"
-            )
         if result is None or len(result.segments) != len(lines):
             actual = 0 if result is None else len(result.segments)
             raise AlignmentResultInvalid(actual, len(lines))

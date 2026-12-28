@@ -10,11 +10,35 @@ import tempfile
 import wave
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 import numpy as np
+from pydantic import TypeAdapter
 
 from thebooth import atomic_file, audio
+
+Peaks = list[tuple[float, float]]
+
+
+class Waveform(TypedDict):
+    """곡 전체의 파형. 곡 폴더에 그대로 저장해 다시 쓴다."""
+
+    version: int
+    key: str
+    points: int
+    duration: float
+    values: Peaks
+
+
+class WaveformRange(TypedDict):
+    duration: float
+    points: int
+    values: Peaks
+    start: float
+    end: float
+
+
+_WAVEFORM = TypeAdapter(Waveform)
 
 
 def stem_key(path: Path, separation: object) -> str:
@@ -38,7 +62,7 @@ def _whole_peak(path: Path, key: str) -> float:
     return float(np.max(np.abs(samples)))
 
 
-def waveform_range(path: Path, key: str, start: float, end: float, points: int) -> dict[str, Any]:
+def waveform_range(path: Path, key: str, start: float, end: float, points: int) -> WaveformRange:
     if not 1 <= points <= 10000:
         raise ValueError("파형 크기는 1~10000이어야 합니다.")
     if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
@@ -51,33 +75,31 @@ def waveform_range(path: Path, key: str, start: float, end: float, points: int) 
     first = min(int(start * audio.SAMPLE_RATE), samples.shape[1] - 1)
     last = min(max(first + 1, int(end * audio.SAMPLE_RATE)), samples.shape[1])
     peak = _whole_peak(path, key)
-    values = []
+    values: Peaks = []
     for i in range(points):
         left = first + i * (last - first) // points
         right = min(last, max(left + 1, first + (i + 1) * (last - first) // points))
         chunk = samples[:, left:right]
         values.append(
-            [
+            (
                 float(np.min(chunk)) / peak if peak else 0.0,
                 float(np.max(chunk)) / peak if peak else 0.0,
-            ]
+            )
         )
     return {"duration": duration, "start": start, "end": end, "points": points, "values": values}
 
 
-def cached_waveform(cache_path: Path, key: str, points: int) -> dict[str, Any] | None:
+def cached_waveform(cache_path: Path, key: str, points: int) -> Waveform | None:
     if not 1 <= points <= 10000:
         raise ValueError("파형 크기는 1~10000이어야 합니다.")
     try:
-        saved = json.loads(cache_path.read_text(encoding="utf-8"))
-        if saved.get("key") == key and saved.get("points") == points:
-            return saved  # type: ignore[no-any-return]
-    except (OSError, ValueError, AttributeError):
-        pass
-    return None
+        saved = _WAVEFORM.validate_json(cache_path.read_bytes())
+    except (OSError, ValueError):
+        return None
+    return saved if saved["key"] == key and saved["points"] == points else None
 
 
-def waveform(path: Path, cache_path: Path, key: str, points: int) -> dict[str, Any]:
+def waveform(path: Path, cache_path: Path, key: str, points: int) -> Waveform:
     saved = cached_waveform(cache_path, key, points)
     if saved is not None:
         return saved
@@ -90,20 +112,20 @@ def waveform(path: Path, cache_path: Path, key: str, points: int) -> dict[str, A
 
 def build_waveform(
     samples: audio.Audio, key: str, points: int, peak: float | None = None
-) -> dict[str, Any]:
+) -> Waveform:
     if peak is None:
         peak = float(np.max(np.abs(samples)))
     count = samples.shape[1]
-    values = []
+    values: Peaks = []
     for i in range(points):
         start = i * count // points
         end = min(count, max(start + 1, (i + 1) * count // points))
         chunk = samples[:, start:end]
         values.append(
-            [
+            (
                 float(np.min(chunk)) / peak if peak else 0.0,
                 float(np.max(chunk)) / peak if peak else 0.0,
-            ]
+            )
         )
     return {
         "version": 1,
@@ -114,7 +136,7 @@ def build_waveform(
     }
 
 
-def save_waveform(cache_path: Path, result: dict[str, Any]) -> None:
+def save_waveform(cache_path: Path, result: Waveform) -> None:
     atomic_file.write_text(cache_path, json.dumps(result, allow_nan=False))
 
 

@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
@@ -129,7 +129,7 @@ def _write_contents(folder: Path, project: ProjectFile) -> Background | None:
     return background
 
 
-def _song_from(project: ProjectFile, base: dict[str, Any]) -> Song:
+def _song_from(project: ProjectFile, base: dict[str, object]) -> Song:
     try:
         return Song.model_validate(
             {**project.song, **base, "title": project.title, "artist": project.artist}
@@ -189,8 +189,7 @@ def _continue_workspace(
 
     if link.saved_digest in file.digests:
         connect()
-        dirty = state(lib, existing)["dirty"]
-        return OpenResult(song_id=existing.id, recovered=bool(dirty))
+        return OpenResult(song_id=existing.id, recovered=state(lib, existing)["dirty"])
     same_source = _same_source(file.project, existing)
     try:
         current = workspace_digests(lib, existing)

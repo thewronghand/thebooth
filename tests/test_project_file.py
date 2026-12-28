@@ -19,6 +19,7 @@ from thebooth import library, project, recent
 from thebooth.project import legacy, workspace
 from thebooth.project.file import build_payload, digest_of
 from thebooth.song import PROJECT_ID_RE, UNTITLED, NoSource, ResultKeys
+from thebooth.timing_batch import TimingUpdate
 
 
 def test_empty_workspace_then_add_source(tmp_path: Path) -> None:
@@ -95,6 +96,34 @@ def test_save_marks_clean_and_edits_mark_dirty(tmp_path: Path) -> None:
     song = project.save(lib, song.id, target)
     assert project.state(lib, song)["dirty"] is False
     assert json.loads(target.read_text(encoding="utf-8"))["files"]["lyrics/lyrics.txt"]
+
+
+def test_saving_the_same_lyrics_and_timing_again_stays_clean(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    text = "星ほしが\n호시가\n\n空そらへ\n소라에"
+    lib.save_editor(song.id, text, "ja", [[2], [2]], ruby=True)
+    make_song(lib, song.id, FakeSeparator(), FakePitch(), FakeAligner())
+    updates: list[TimingUpdate] = [
+        {
+            "index": row["index"],
+            "span": [row["show"], row["hide"]],
+            "chars": [[char["start"], char["end"]] for char in row["chars"]],
+        }
+        for row in lib.timing_blocks(song.id)
+    ]
+    lib.save_timing_blocks(song.id, updates)
+    timing_path = lib.folder(song.id) / "char_timing.json"
+    saved = timing_path.read_text(encoding="utf-8")
+    assert '"span"' in saved and '"chars"' in saved
+    song = project.save(lib, song.id, tmp_path / "곡.booth")
+
+    lib.save_editor(song.id, text, "ja", [[2], [2]], ruby=True)
+    assert timing_path.read_text(encoding="utf-8") == saved
+    assert project.state(lib, lib.read(song.id))["dirty"] is False
+    lib.save_timing_blocks(song.id, updates[:1])
+    assert timing_path.read_text(encoding="utf-8") == saved
+    assert project.state(lib, lib.read(song.id))["dirty"] is False
 
 
 def test_save_rejects_bad_paths(tmp_path: Path) -> None:

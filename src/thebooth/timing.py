@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import NamedTuple, NotRequired, TypedDict
 
 from thebooth import atomic_file
 from thebooth.align import Alignment
@@ -17,6 +18,48 @@ from thebooth.subtitles.karaoke import characters
 MIN_CHAR = 0.02
 
 
+class TimedCharacter(TypedDict):
+    text: str
+    start: float
+    end: float
+
+
+class TimingRow(TypedDict):
+    """편집기 줄 하나."""
+
+    index: int
+    key: str
+    occurrence: int
+    text: str
+    show: float
+    hide: float
+    modified: bool
+    chars: list[TimedCharacter]
+    output_start: float
+    output_end: float
+    auto_start: float
+    auto_end: float
+    span: list[float] | None
+    save_issue: NotRequired[str]
+
+
+class SavedEntry(TypedDict):
+    """저장된 수정본 하나. 글자나 줄 구간을 읽을 수 없으면 그 값만 없다."""
+
+    occurrence: int
+    chars: NotRequired[list[list[float]]]
+    span: NotRequired[list[float]]
+
+
+type Edits = dict[str, list[SavedEntry]]
+
+
+class _Saved(NamedTuple):
+    blocks: Edits
+    # 저장할 때 가사에 같은 텍스트가 몇 번 나왔는지. 옛 파일에는 없다.
+    counts: dict[str, int] | None
+
+
 def text_key(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -25,18 +68,47 @@ def text_key(text: str) -> str:
 WINDOW_SLACK = 1.0
 
 
-def _load(path: Path) -> dict[str, Any]:
+def _is_pair(value: object) -> bool:
+    return (
+        isinstance(value, list) and len(value) == 2 and all(type(v) in (int, float) for v in value)
+    )
+
+
+def _saved_entry_of(item: object) -> SavedEntry | None:
+    if not isinstance(item, dict) or type(item.get("occurrence")) is not int:
+        return None
+    entry = SavedEntry(occurrence=item["occurrence"])
+    chars, span = item.get("chars"), item.get("span")
+    # 프로젝트는 파일의 글을 그대로 비교하므로 `_replace_entry`가 쓰는 순서를 지킨다.
+    if _is_pair(span):
+        entry["span"] = item["span"]
+    if isinstance(chars, list) and all(_is_pair(pair) for pair in chars):
+        entry["chars"] = chars
+    return entry
+
+
+def _load(path: Path) -> _Saved:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data.get("version") in (1, 2) and isinstance(data.get("blocks"), dict):
-            return data  # type: ignore[no-any-return]
-    except (OSError, ValueError, AttributeError):
-        pass
-    return {}
+    except (OSError, ValueError):
+        return _Saved({}, None)
+    if not isinstance(data, dict) or data.get("version") not in (1, 2):
+        return _Saved({}, None)
+    blocks, counts = data.get("blocks"), data.get("counts")
+    if not isinstance(blocks, dict):
+        return _Saved({}, None)
+    return _Saved(
+        {
+            key: [entry for item in items if (entry := _saved_entry_of(item)) is not None]
+            for key, items in blocks.items()
+            if isinstance(items, list)
+        },
+        counts if isinstance(counts, dict) else None,
+    )
 
 
-def read_edits(path: Path) -> dict[str, list[dict[str, Any]]]:
-    return _load(path).get("blocks", {})  # type: ignore[no-any-return]
+def read_edits(path: Path) -> Edits:
+    return _load(path).blocks
 
 
 def count_texts(texts: list[str]) -> dict[str, int]:
@@ -47,7 +119,7 @@ def count_texts(texts: list[str]) -> dict[str, int]:
     return counts
 
 
-def _write(path: Path, blocks: dict[str, Any], counts: dict[str, int]) -> None:
+def _write(path: Path, blocks: Edits, counts: dict[str, int]) -> None:
     atomic_file.write_text(
         path,
         json.dumps(
@@ -93,7 +165,7 @@ def blocks(
     path: Path,
     *,
     allow_unplaceable: bool = False,
-) -> list[dict[str, Any]]:
+) -> list[TimingRow]:
     return edit_rows(units, alignment, read_edits(path), allow_unplaceable=allow_unplaceable)
 
 
@@ -124,20 +196,8 @@ def _inspection_blocks(
     return result
 
 
-def _saved_entry(
-    stored: dict[str, list[dict[str, Any]]], key: str, occurrence: int
-) -> dict[str, Any] | None:
-    entries = stored.get(key, [])
-    if not isinstance(entries, list):
-        return None
-    return next(
-        (
-            item
-            for item in entries
-            if isinstance(item, dict) and item.get("occurrence") == occurrence
-        ),
-        None,
-    )
+def _saved_entry(stored: Edits, key: str, occurrence: int) -> SavedEntry | None:
+    return next((item for item in stored.get(key, []) if item["occurrence"] == occurrence), None)
 
 
 def _numbered(units: list[LyricUnit]) -> list[tuple[str, int]]:
@@ -152,25 +212,24 @@ def _numbered(units: list[LyricUnit]) -> list[tuple[str, int]]:
     return result
 
 
-def _span_chars(entry: dict[str, Any], count: int) -> list[tuple[float, float]] | None:
+def _span_chars(entry: SavedEntry, count: int) -> list[tuple[float, float]] | None:
     """직접 정한 줄 구간의 글자 시각. 저장된 글자를 쓸 수 없으면 구간을 고르게 나눈다."""
     span = entry.get("span")
     if not (
-        isinstance(span, list)
-        and len(span) == 2
+        span is not None
         and count
-        and all(type(value) in (int, float) and math.isfinite(value) for value in span)
+        and all(math.isfinite(value) for value in span)
         and 0 <= span[0] < span[1]
         and span[1] - span[0] >= count * MIN_CHAR - 1e-9
     ):
         return None
     saved = entry.get("chars")
     try:
-        if not isinstance(saved, list):
+        if saved is None:
             raise ValueError
         validate(saved, count, span[0] - WINDOW_SLACK, span[1] + WINDOW_SLACK)
         return [(pair[0], pair[1]) for pair in saved]
-    except (ValueError, TypeError):
+    except ValueError:
         return [
             (
                 span[0] + (span[1] - span[0]) * i / count,
@@ -180,26 +239,32 @@ def _span_chars(entry: dict[str, Any], count: int) -> list[tuple[float, float]] 
         ]
 
 
-def _saved_chars(
-    entry: dict[str, Any] | None, block: Block, count: int
-) -> list[list[float]] | None:
+def _saved_chars(entry: SavedEntry | None, block: Block, count: int) -> list[list[float]] | None:
     saved = entry.get("chars") if entry else None
+    if saved is None:
+        return None
     try:
-        if not isinstance(saved, list):
-            raise ValueError
         validate(saved, count, 0.0, math.inf)
-        # 같은 텍스트 블록이 지워지거나 끼워져 순번이 밀리면 엉뚱한 블록의 수정본이 걸린다
-        if saved and (
-            saved[0][0] < block.show - WINDOW_SLACK or saved[-1][1] > block.hide + WINDOW_SLACK
-        ):
-            raise ValueError
-    except (ValueError, TypeError):
+    except ValueError:
+        return None
+    # 같은 텍스트 블록이 지워지거나 끼워져 순번이 밀리면 엉뚱한 블록의 수정본이 걸린다
+    if saved and (
+        saved[0][0] < block.show - WINDOW_SLACK or saved[-1][1] > block.hide + WINDOW_SLACK
+    ):
         return None
     return saved
 
 
-def _row(block: Block, entry: dict[str, Any] | None, spanned: bool) -> dict[str, Any]:
-    """블록 하나의 표시 범위와 편집할 글자."""
+def _row(
+    index: int,
+    unit: LyricUnit,
+    numbered: tuple[str, int],
+    alignment: Alignment,
+    block: Block,
+    entry: SavedEntry | None,
+    spanned: bool,
+) -> TimingRow:
+    """블록 하나의 표시 범위와 편집할 글자, 출력에 쓰이는 시각."""
     editable = [(char, start, end) for char, start, end in block.chars if not char.isspace()]
     saved = _saved_chars(entry, block, len(editable))
     original = [[start, end] for _, start, end in editable]
@@ -208,26 +273,44 @@ def _row(block: Block, entry: dict[str, Any] | None, spanned: bool) -> dict[str,
         # 자동 글자를 펼칠 때 다음 자막에 침범하지 않도록 가능한 만큼 앞쪽으로 옮긴다.
         shift = min(times[-1][1] - block.hide, times[0][0])
         times = [[left - shift, right - shift] for left, right in times]
+    modified = saved is not None or spanned
+    # 편집용 자동 글자는 최소 길이로 펴지만 출력에는 원래 정렬값이 쓰인다.
+    automatic = characters(unit, alignment)
+    auto_start, auto_end = automatic[0][1], automatic[-1][2]
+    output_start, output_end = auto_start, auto_end
+    if modified and times:
+        # 맨 앞 공백의 시작에는 원래 정렬 시각을 남긴다.
+        output_start = auto_start if automatic[0][0].isspace() else times[0][0]
+        output_end = times[-1][1]
+    key, occurrence = numbered
     return {
+        "index": index,
+        "key": key,
+        "occurrence": occurrence,
+        "text": unit.text,
         "show": min(block.show, times[0][0]) if times else block.show,
         "hide": max(block.hide, times[-1][1]) if times else block.hide,
-        "modified": saved is not None or spanned,
+        "modified": modified,
         "span": entry.get("span") if spanned and entry else None,
         "chars": [
             {"text": char, "start": pair[0], "end": pair[1]}
             for (char, _, _), pair in zip(editable, times, strict=True)
         ],
+        "output_start": output_start,
+        "output_end": output_end,
+        "auto_start": auto_start,
+        "auto_end": auto_end,
     }
 
 
-def _keep_order(rows: list[dict[str, Any]], auto: list[Block]) -> None:
+def _keep_order(rows: list[TimingRow], auto: list[Block]) -> None:
     """편집되지 않은 줄의 글자가 앞앞·뒤뒤 줄을 넘지 않게 밀고, 자리가 없으면 표시한다."""
 
     # 편집되지 않은 이웃은 실제 출력의 자동 시각을 기준으로 검사한다.
     def effective_end(number: int) -> float:
         other = rows[number]
         return (
-            float(other["chars"][-1]["end"])
+            other["chars"][-1]["end"]
             if other["modified"] and other["chars"]
             else auto[number].chars[-1][2]
         )
@@ -256,30 +339,13 @@ def _keep_order(rows: list[dict[str, Any]], auto: list[Block]) -> None:
             )
 
 
-def _add_output_times(
-    rows: list[dict[str, Any]], units: list[LyricUnit], alignment: Alignment
-) -> None:
-    for unit, row in zip(units, rows, strict=True):
-        # 편집용 자동 글자는 최소 길이로 펴지만 출력에는 원래 정렬값이 쓰인다.
-        automatic = characters(unit, alignment)
-        row["auto_start"], row["auto_end"] = automatic[0][1], automatic[-1][2]
-        if row["modified"] and row["chars"]:
-            # edit_rows는 맨 앞 공백의 시작에는 원래 정렬 시각을 남긴다.
-            row["output_start"] = (
-                automatic[0][1] if automatic[0][0].isspace() else row["chars"][0]["start"]
-            )
-            row["output_end"] = row["chars"][-1]["end"]
-        else:
-            row["output_start"], row["output_end"] = row["auto_start"], row["auto_end"]
-
-
 def edit_rows(
     units: list[LyricUnit],
     alignment: Alignment,
-    stored: dict[str, list[dict[str, Any]]],
+    stored: Edits,
     *,
     allow_unplaceable: bool = False,
-) -> list[dict[str, Any]]:
+) -> list[TimingRow]:
     """저장된 수정본을 얹은 편집기 줄."""
     numbered = _numbered(units)
     entries = [_saved_entry(stored, key, occurrence) for key, occurrence in numbered]
@@ -296,19 +362,13 @@ def edit_rows(
         else place_blocks(units, alignment, span_overrides)
     )
     rows = [
-        {
-            "index": index,
-            "key": key,
-            "occurrence": occurrence,
-            "text": unit.text,
-            **_row(block, entry, index in span_overrides),
-        }
-        for index, (unit, (key, occurrence), entry, block) in enumerate(
+        _row(index, unit, number, alignment, block, entry, index in span_overrides)
+        for index, (unit, number, entry, block) in enumerate(
             zip(units, numbered, entries, auto, strict=True)
         )
     ]
+    # 자리만 옮기는 줄은 편집되지 않은 줄이라 출력 시각은 그대로다.
     _keep_order(rows, auto)
-    _add_output_times(rows, units, alignment)
     return rows
 
 
@@ -320,30 +380,18 @@ def prune(path: Path, texts: list[str]) -> None:
     """
     if not path.exists():
         return
-    loaded = _load(path)
-    data: dict[str, Any] = loaded.get("blocks", {})
-    old_counts = loaded.get("counts")
+    data, old_counts = _load(path)
     counts = count_texts(texts)
     kept = {
-        key: [
-            item
-            for item in entries
-            if isinstance(item, dict)
-            and type(item.get("occurrence")) is int
-            and 0 <= item["occurrence"] < counts[key]
-        ]
+        key: [item for item in entries if 0 <= item["occurrence"] < counts[key]]
         for key, entries in data.items()
         if key in counts
-        and isinstance(entries, list)
-        and (
-            (isinstance(old_counts, dict) and old_counts.get(key) == counts[key])
-            or (not isinstance(old_counts, dict) and counts[key] == 1)
-        )
+        and (old_counts.get(key) == counts[key] if old_counts is not None else counts[key] == 1)
     }
     _write(path, {k: v for k, v in kept.items() if v}, counts)
 
 
-def overrides(rows: list[dict[str, Any]]) -> dict[int, list[tuple[float, float]]]:
+def overrides(rows: Sequence[TimingRow]) -> dict[int, list[tuple[float, float]]]:
     return {
         row["index"]: [(char["start"], char["end"]) for char in row["chars"]]
         for row in rows

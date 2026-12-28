@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import FastAPI
 
 from thebooth import library
@@ -21,7 +19,7 @@ def add_song_source(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.put("/songs/{song_id}/source")
-    def set_source(song_id: str, body: SourceRequest) -> Any:
+    def set_source(song_id: str, body: SourceRequest) -> object:
         try:
             with song_library.lock:
                 song_library.read(song_id)
@@ -43,7 +41,7 @@ def add_song_list(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.get("/songs")
-    def list_songs() -> list[dict[str, Any]]:
+    def list_songs() -> object:
         items = song_library.list()
         with song_library.lock:
             for item in items:
@@ -51,7 +49,7 @@ def add_song_list(app: FastAPI, state: ServerState) -> None:
         return items
 
     @app.post("/songs", status_code=201)
-    def create_song(body: SongCreateRequest) -> Any:
+    def create_song(body: SongCreateRequest) -> object:
         try:
             song = song_library.create(body.source_path, body.title)
             with song_library.lock:
@@ -64,12 +62,12 @@ def add_song_detail(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.get("/songs/{song_id}")
-    def get_song(song_id: str) -> dict[str, Any]:
+    def get_song(song_id: str) -> object:
         with song_library.lock:
             return state.song_detail(song_library.read(song_id))
 
     @app.patch("/songs/{song_id}")
-    def update_song(song_id: str, body: SongPatchRequest) -> Any:
+    def update_song(song_id: str, body: SongPatchRequest) -> object:
         with song_library.lock:
             song_library.read(song_id)
             active = state.active_job(song_id)
@@ -122,7 +120,7 @@ def add_song_background(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.put("/songs/{song_id}/background")
-    def set_song_background(song_id: str, body: BackgroundRequest) -> Any:
+    def set_song_background(song_id: str, body: BackgroundRequest) -> object:
         with song_library.lock:
             song_library.read(song_id)
             if state.editing_job(song_id) is not None:
@@ -140,7 +138,7 @@ def add_song_background(app: FastAPI, state: ServerState) -> None:
             return error(str(exc), 400)
 
     @app.delete("/songs/{song_id}/background")
-    def delete_song_background(song_id: str) -> Any:
+    def delete_song_background(song_id: str) -> object:
         with song_library.lock:
             song_library.read(song_id)
             if state.editing_job(song_id) is not None:
@@ -158,7 +156,7 @@ def add_song_delete(app: FastAPI, state: ServerState) -> None:
     proxy_jobs = state.proxy_jobs
 
     @app.delete("/songs/{song_id}")
-    def delete_song(song_id: str) -> Any:
+    def delete_song(song_id: str) -> object:
         with song_library.lock:
             folder = song_library.folder(song_id)
             if not folder.is_dir():

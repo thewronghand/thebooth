@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -58,7 +57,7 @@ def add_project_files(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.post("/projects/save")
-    def save_project(body: ProjectSaveRequest) -> Any:
+    def save_project(body: ProjectSaveRequest) -> object:
         try:
             song = project.save(song_library, body.song_id, body.path)
         except library.SongNotFound as exc:
@@ -82,7 +81,7 @@ def add_project_files(app: FastAPI, state: ServerState) -> None:
             return error(SAVED_BUT_UNREADABLE, 400)
 
     @app.post("/projects/open")
-    def open_project(body: ProjectOpenRequest) -> Any:
+    def open_project(body: ProjectOpenRequest) -> object:
         try:
             result = project.open_file(
                 song_library,
@@ -129,16 +128,16 @@ def add_project_lists(app: FastAPI, state: ServerState) -> None:
     recent_path = state.recent_path
 
     @app.get("/projects/recent")
-    def recent_projects() -> list[dict[str, Any]]:
+    def recent_projects() -> object:
         return recent.entries(recent_path)
 
     @app.post("/projects/recent/remove")
-    def remove_recent(body: RecentRemoveRequest) -> list[dict[str, Any]]:
+    def remove_recent(body: RecentRemoveRequest) -> object:
         recent.remove(recent_path, body.path)
         return recent.entries(recent_path)
 
     @app.get("/projects/legacy")
-    def legacy_songs() -> list[dict[str, Any]]:
+    def legacy_songs() -> object:
         """프로젝트 파일이 생기기 전에 보관함에 만든 곡.
 
         제약: project 링크가 있는데 .booth가 없는 작업 공간은 여기에도 최근 목록에도
@@ -152,7 +151,7 @@ def add_project_lists(app: FastAPI, state: ServerState) -> None:
         return [
             item
             for item in song_library.list()
-            if not item.get("unreadable") and item.get("project") is None
+            if not item["unreadable"] and item["project"] is None
         ]
 
 
@@ -160,7 +159,7 @@ def add_project_migration(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.post("/projects/migrate")
-    def migrate_song(body: MigrateRequest) -> Any:
+    def migrate_song(body: MigrateRequest) -> object:
         try:
             with song_library.lock:
                 state.no_active_job(body.song_id)
@@ -179,7 +178,7 @@ def add_project_migration(app: FastAPI, state: ServerState) -> None:
         return {"path": str(path)}
 
     @app.post("/fs/probe")
-    def probe_folder(body: ProbeRequest) -> Any:
+    def probe_folder(body: ProbeRequest) -> object:
         """사이드카 프로세스로 폴더에 시험 파일을 쓰고 지운다.
 
         폴더를 고를 때마다 렌더러가 부른다.

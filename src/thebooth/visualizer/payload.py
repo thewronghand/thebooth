@@ -1,13 +1,22 @@
-"""비주얼라이저 장면과 내보내기 프레임 응답."""
+"""앱 화면에 보내는 비주얼라이저 자료의 모양."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TypedDict
 
-from thebooth.server.contract.common import VocalNote
-from thebooth.tone import Tone
-from thebooth.visualizer.common import SquareView, VisualizerStyle, WideView
+from thebooth.note import Note
+from thebooth.tone import Shade, Tone
+from thebooth.visualizer.common import (
+    LEVEL_RATE,
+    SQUARE,
+    SquareView,
+    VisualizerStyle,
+    WideView,
+    wide_box,
+)
 
+type VocalNote = tuple[float, float, float]
 type LayerBox = tuple[float, float, float, float]
 
 
@@ -62,3 +71,20 @@ class PendingVisualizerRequest(TypedDict):
 class VisualizerRequests(TypedDict):
     version: int
     requests: list[PendingVisualizerRequest]
+
+
+def note_rows(notes: Sequence[Note]) -> list[VocalNote]:
+    return [(note.start, note.end, note.midi) for note in notes]
+
+
+def scene_payload(
+    notes: Sequence[Note], levels: Sequence[float], shade: Shade, *, square: bool
+) -> VisualizerScene:
+    """칸 자리는 자막 배치와 같은 값이다. `square`는 네모난 칸을 쓰는지다."""
+    return {
+        "notes": note_rows(notes),
+        "levels": list(levels),
+        "level_rate": LEVEL_RATE,
+        "shade": list(shade.changes),
+        "boxes": {"square": SQUARE, "wide": wide_box(square)},
+    }

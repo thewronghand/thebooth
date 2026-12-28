@@ -8,7 +8,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from thebooth import audio, models
 from thebooth.make_options import AlignerFactory
@@ -17,7 +17,7 @@ from thebooth.progress import Progress
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner, Alignment, Mono16
-    from thebooth.alignment_report import AlignmentReport
+    from thebooth.alignment_report import AlignmentReport, Restart
     from thebooth.lyrics import LyricUnit
 
 MAX_RESTARTS = 3
@@ -51,20 +51,36 @@ def alignment_key(
 
 
 def _run_aligner(
-    aligner: Aligner, mono: Mono16, lines: list[str], language: str, counts: dict[str, int]
+    aligner: Aligner,
+    mono: Mono16,
+    lines: list[str],
+    language: str,
+    counts: dict[str, int],
+    reporter: Progress,
 ) -> Alignment:
-    """정렬기의 경고를 콘솔에 내보내지 않고 종류별 건수만 counts에 더한다."""
+    """정렬기의 경고는 가사를 포함할 수 있어 콘솔에 내보내지 않고 종류별 건수만 센다."""
     from thebooth import align
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        finished = True
         try:
             return aligner(mono, lines, language)
+        except align.AlignmentResultInvalid:
+            raise
+        except Exception:
+            finished = False
+            raise
         finally:
-            outer = align.warning_counts([str(w.message) for w in caught])
-            inner = getattr(aligner, "warning_counts", {})
+            found = align.warning_counts([str(w.message) for w in caught])
             for key in counts:
-                counts[key] += outer[key] + inner.get(key, 0)
+                counts[key] += found[key]
+            if caught and finished:
+                failed = found["last"] + found["segments"] + found["empty"]
+                reporter.message(
+                    f"가사 정렬 경고 {len(caught)}건 "
+                    f"(중단 {found['aborted']}, 실패 {failed}, 기타 {found['other']})"
+                )
 
 
 def _judge_alignment(
@@ -110,7 +126,7 @@ def _restart_collapsed(
     """
     from thebooth import alignment_report
 
-    restarts: list[dict[str, Any]] = []
+    restarts: list[Restart] = []
     while report.result != "success" and len(restarts) < MAX_RESTARTS:
         collapsed = alignment_report.collapsed_lines(aligned)
         broken = set(collapsed)
@@ -120,7 +136,7 @@ def _restart_collapsed(
             break
         before = max((word.end for row in aligned[:line] for word in row), default=0.0)
         start = max(aligned[line][0].start - RESTART_LEAD, before)
-        restart: dict[str, Any] = {
+        restart: Restart = {
             "line": line,
             "start": start,
             "before": len(collapsed),
@@ -147,8 +163,9 @@ def _restart_collapsed(
             len(report.failed_lines),
             len(collapsed),
         )
-        restart["accepted"] = gain > 0 or (gain == 0 and fewer)
-        if restart["accepted"]:
+        accepted = gain > 0 or (gain == 0 and fewer)
+        restart["accepted"] = accepted
+        if accepted:
             raw, aligned, report = candidate, new_aligned, new_report
     report.restarts = restarts
     return aligned, report
@@ -177,7 +194,7 @@ def align_lyrics(
     actual_count = 0
     aligned: Alignment | None = None
     try:
-        aligned = _run_aligner(aligner, mono, lines, language, counts)
+        aligned = _run_aligner(aligner, mono, lines, language, counts, reporter)
     except align.AlignmentResultInvalid as exc:
         actual_count = exc.actual
     if aligned is not None:
@@ -204,7 +221,7 @@ def align_lyrics(
             raw,
             aligned,
             report,
-            lambda sound, rest: _run_aligner(aligner, sound, rest, language, counts),
+            lambda sound, rest: _run_aligner(aligner, sound, rest, language, counts, reporter),
             judge,
             mono,
             lines,

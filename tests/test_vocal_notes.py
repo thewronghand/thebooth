@@ -79,7 +79,7 @@ def test_edited_notes_replace_auto_everywhere_and_survive_make(tmp_path: Path) -
         after = client.get(f"/songs/{song_id}", headers=HEADERS).json()
         assert after["note_count"] == 2
         assert after["guide_playback_revision"] != before["guide_playback_revision"]
-    assert lib.visualizer_scene(song_id)["notes"] == EDITED
+    assert lib.visualizer_scene(song_id)["notes"] == [tuple(note) for note in EDITED]
 
     (lib.folder(song_id) / "notes.json").unlink()
     with pytest.raises(ValueError, match="음표 결과가 없습니다"):

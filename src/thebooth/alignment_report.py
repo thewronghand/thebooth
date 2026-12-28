@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Literal, NotRequired, TypedDict
 
 import numpy as np
 import numpy.typing as npt
 
 from thebooth import align
 from thebooth.align import Alignment, Word
-from thebooth.alignment_tidy import ENVELOPE_HOP, SAMPLE_RATE, envelope_of, voice_level
+from thebooth.alignment_tidy import ENVELOPE_HOP, SAMPLE_RATE, Trim, envelope_of, voice_level
 from thebooth.lyrics import LyricUnit
 
 # _trim_trailing_silence와 같은 0.5초 RMS 창과 최대 RMS의 1%를 사용한다.
@@ -27,6 +27,46 @@ QUIET_SHARE = 0.25
 QUIET_MIN_SPAN = 0.5
 
 
+class FailedGroup(TypedDict):
+    """이어진 실패 블록."""
+
+    blocks: list[int]
+    # 바로 앞 노래가 끝난 시각
+    after: float
+    # 마지막 블록까지 이어지는지
+    tail: bool
+    line_indices: list[int]
+    line_numbers: list[int]
+
+
+class Suspect(TypedDict):
+    """확인을 권할 블록. 이유마다 근거가 되는 값이 하나씩 있다."""
+
+    block: int
+    reason: Literal["silence", "unstable", "stretched", "quiet"]
+    trimmed: NotRequired[float]
+    voiced: NotRequired[float]
+    silence_start: NotRequired[float]
+    silence_end: NotRequired[float]
+
+
+class BlockResult(TypedDict):
+    number: int
+    start: float
+    end: float
+    status: Literal["success", "failed", "suspect", "unknown"]
+
+
+class Restart(TypedDict):
+    """뭉개진 줄부터 다시 정렬한 기록. 다시 정렬하지 못했으면 `after`가 None이다."""
+
+    line: int
+    start: float
+    before: int
+    after: int | None
+    accepted: NotRequired[bool]
+
+
 @dataclass
 class AlignmentReport:
     block_count: int
@@ -34,27 +74,24 @@ class AlignmentReport:
     # 사용자에게 보이는 1부터의 번호. 앱의 short 판정에선 failed_lines에 없는 블록도 들어간다.
     failed_blocks: list[int] = field(default_factory=list)
     failed_lines: list[int] = field(default_factory=list)  # 정렬 입력 인덱스, 0부터
-    groups: list[dict[str, Any]] = field(default_factory=list)
-    suspects: list[dict[str, Any]] = field(default_factory=list)
+    groups: list[FailedGroup] = field(default_factory=list)
+    suspects: list[Suspect] = field(default_factory=list)
     short_words: int = 0
     word_count: int = 0
     short_blocks: list[int] = field(default_factory=list)
     short_line_numbers: list[int] = field(default_factory=list)
     cramped_blocks: list[int] = field(default_factory=list)
-    blocks: list[dict[str, Any]] = field(default_factory=list)
+    blocks: list[BlockResult] = field(default_factory=list)
     warning_counts: dict[str, int] = field(default_factory=dict)
     result: str = "success"
     kind: str = "success"
     message: str = "가사 정렬이 완료되었습니다."
     suggestions: list[str] = field(default_factory=list)
-    restarts: list[dict[str, Any]] = field(default_factory=list)
+    restarts: list[Restart] = field(default_factory=list)
     log_path: str | None = None
 
-    def detail(self) -> dict[str, Any]:
-        result = asdict(self)
-        result["reason"] = result["kind"]
-        result["kind"] = "alignment"
-        return result
+    def detail(self) -> dict[str, object]:
+        return {**asdict(self), "reason": self.kind, "kind": "alignment"}
 
 
 class AlignmentFailed(ValueError):
@@ -99,17 +136,17 @@ def review_blocks(
     alignment: Alignment,
     units: list[LyricUnit],
     mono16: npt.NDArray[np.float32],
-    trims: list[dict[str, Any]],
+    trims: list[Trim],
 ) -> None:
     """자동으로 크게 잘렸거나 보컬이 거의 없는 자리에 놓인 블록을 확인 권장으로 표시한다."""
-    flagged = set(report.failed_blocks) | {int(item["block"]) for item in report.suspects}
+    flagged = set(report.failed_blocks) | {item["block"] for item in report.suspects}
     cut: dict[int, float] = {}
     for item in trims:
-        cut[int(item["line"])] = cut.get(int(item["line"]), 0.0) + item["before"] - item["after"]
+        cut[item["line"]] = cut.get(item["line"], 0.0) + item["before"] - item["after"]
     envelope = envelope_of(mono16)
     hop = ENVELOPE_HOP / SAMPLE_RATE
     level = voice_level(envelope)
-    added: list[dict[str, Any]] = []
+    added: list[Suspect] = []
     for index, unit in enumerate(units):
         number = index + 1
         if number in flagged:
@@ -128,10 +165,9 @@ def review_blocks(
         share = float(np.mean(envelope[first:last] > level))
         if share < QUIET_SHARE:
             added.append({"block": number, "reason": "quiet", "voiced": round(share, 3)})
-    for item in added:
-        report.suspects.append(item)
-        report.blocks[int(item["block"]) - 1]["status"] = "suspect"
-    report.suspects.sort(key=lambda item: int(item["block"]))
+    for suspect in added:
+        _suspect(report, suspect)
+    report.suspects.sort(key=lambda item: item["block"])
 
 
 def _range(numbers: list[int]) -> str:
@@ -294,13 +330,14 @@ def _measure_blocks(
 def _group_failures(report: AlignmentReport, alignment: Alignment, units: list[LyricUnit]) -> None:
     """이어진 실패 블록을 묶고 바로 앞 노래가 끝난 시각을 적는다."""
     failed = set(report.failed_lines)
+    runs: list[list[int]] = []
     for number in report.failed_blocks:
-        if report.groups and report.groups[-1]["blocks"][-1] == number - 1:
-            report.groups[-1]["blocks"].append(number)
+        if runs and runs[-1][-1] == number - 1:
+            runs[-1].append(number)
         else:
-            report.groups.append({"blocks": [number]})
-    for group in report.groups:
-        selected = [units[n - 1] for n in group["blocks"]]
+            runs.append([number])
+    for blocks in runs:
+        selected = [units[n - 1] for n in blocks]
         failed_here = [line for unit in selected for line in unit.line_indices if line in failed]
         first = min(failed_here)
         previous = [
@@ -310,22 +347,25 @@ def _group_failures(report: AlignmentReport, alignment: Alignment, units: list[L
             for word in line
             if word.end > word.start
         ]
-        group.update(
-            after=previous[-1] if previous else 0.0,
-            tail=group["blocks"][-1] == len(units),
-            line_indices=failed_here,
-            line_numbers=[
-                number
-                for unit in selected
-                for line, number in zip(unit.line_indices, unit.line_numbers, strict=True)
-                if line in failed
-            ],
+        report.groups.append(
+            {
+                "blocks": blocks,
+                "after": previous[-1] if previous else 0.0,
+                "tail": blocks[-1] == len(units),
+                "line_indices": failed_here,
+                "line_numbers": [
+                    number
+                    for unit in selected
+                    for line, number in zip(unit.line_indices, unit.line_numbers, strict=True)
+                    if line in failed
+                ],
+            }
         )
 
 
-def _suspect(report: AlignmentReport, number: int, reason: str, **details: Any) -> None:
-    report.suspects.append({"block": number, "reason": reason, **details})
-    report.blocks[number - 1]["status"] = "suspect"
+def _suspect(report: AlignmentReport, suspect: Suspect) -> None:
+    report.suspects.append(suspect)
+    report.blocks[suspect["block"] - 1]["status"] = "suspect"
 
 
 def _flag_silences(report: AlignmentReport, silences: list[tuple[float, float]]) -> None:
@@ -348,7 +388,15 @@ def _flag_silences(report: AlignmentReport, silences: list[tuple[float, float]])
             candidates.add(min(after, key=lambda b: b["start"])["number"])
         for number in sorted(candidates - set(report.failed_blocks)):
             if number not in {item["block"] for item in report.suspects}:
-                _suspect(report, number, "silence", silence_start=left, silence_end=right)
+                _suspect(
+                    report,
+                    {
+                        "block": number,
+                        "reason": "silence",
+                        "silence_start": left,
+                        "silence_end": right,
+                    },
+                )
 
 
 def _judge(report: AlignmentReport, mostly_short: list[int], *, cli: bool) -> None:
@@ -382,8 +430,8 @@ def analyze(
     flagged = set(report.failed_blocks) | {item["block"] for item in report.suspects}
     for index, unit in enumerate(units):
         if index + 1 not in flagged and any(line in unstable_lines for line in unit.line_indices):
-            _suspect(report, index + 1, "unstable")
-    report.suspects.sort(key=lambda item: int(item["block"]))
+            _suspect(report, {"block": index + 1, "reason": "unstable"})
+    report.suspects.sort(key=lambda item: item["block"])
     _judge(report, mostly_short, cli=cli)
     describe(report, cli=cli)
     return report
