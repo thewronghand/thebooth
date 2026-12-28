@@ -27,6 +27,7 @@ from thebooth.visualizer.common import Scene
 assert TALL.split is not None
 AREA = TALL.split.lyrics
 FACES = phone_fonts.faces()
+FAINT = r"\1a&H50&"
 
 
 def _unit(
@@ -216,7 +217,7 @@ def _drawn_sizes(units: list[LyricUnit], **values: Any) -> dict[tuple[str, int],
         plain = re.search(rf"^Style: {style},[^,]*,([\d.]+)", ass, re.MULTILINE)
         assert plain is not None
         shows: list[str] = []
-        for row in _events(ass, style):
+        for row in _sung(ass, style):
             if row[1] not in shows:
                 shows.append(row[1])
             size = re.search(r"\\fs([\d.]+)", row[9])
@@ -280,17 +281,20 @@ def test_an_unreadably_long_line_stops_shrinking_and_is_counted() -> None:
 @pytest.mark.parametrize("ruby", [True, False])
 @pytest.mark.parametrize("size", [60, 100, 180])
 @pytest.mark.parametrize("screen", [TALL, SHEET])
-def test_split_blocks_stay_in_their_half_and_never_overlap(
+def test_split_blocks_stay_in_their_place_and_never_overlap(
     theme: Any, ruby: bool, size: int, screen: ScreenLayout
 ) -> None:
     look = subtitle_look(layout=screen, lyric_scale=size, theme=theme)
     assert screen.split is not None
     area = screen.split.lyrics
     middle = (area[1] + area[3]) / 2
+    halves = ((area[1], middle), (middle, area[3]))
+    if screen.split.next_top is not None:
+        halves = ((area[1], screen.split.next_top),) * 2
     for index, layout in enumerate(flow_layouts(UNITS, look, None, ruby, FACES)):
         top = layout.ruby_y if ruby else layout.y
         bottom = layout.y + max(line.offset + line.size for line in layout.lines)
-        low, high = (area[1], middle) if index % 2 == 0 else (middle, area[3])
+        low, high = halves[index % 2]
         assert (layout.anchor, layout.x) == (7, area[0])
         assert low <= top + 0.01 and bottom <= high + 0.01, index
         assert not any(over for _, over in layout.fitted)
@@ -351,6 +355,15 @@ def test_dot_themes_frame_the_lyrics_two_pixels_thick(theme: Any) -> None:
     ass, _ = _ass(layout=SHEET, duration=62.5, theme=theme)
     (row,) = (row for row in _events(ass, "FOOT") if r"\p2" in row[9])
     assert _shown(row[9]).startswith("m 0 0 l 1784 0 1784 4 0 4 m 0 796")
+
+
+def _sung(ass: str, style: str) -> list[list[str]]:
+    """다음 가사로 미리 보이는 줄을 뺀 이벤트."""
+    return [row for row in _events(ass, style) if FAINT not in row[9]]
+
+
+def _next(ass: str, style: str) -> list[list[str]]:
+    return [row for row in _events(ass, style) if FAINT in row[9]]
 
 
 def _events(ass: str, style: str) -> list[list[str]]:

@@ -20,7 +20,9 @@ LayoutChoice = Literal["tall", "sheet"]
 class Split:
     """배경을 뒤에 깔지 않고 단색 바탕 위에 칸을 나눈 레이아웃에만 있는 자리.
 
-    `lyrics`는 글자가 놓이는 자리이고, `frame`은 그 둘레에 그리는 테두리다.
+    `lyrics`는 글자가 놓이는 자리이고, `frame`은 그 둘레에 그리는 테두리다. `next_top`이 있으면
+    그 위를 지금 부르는 가사가 다 쓰고 아래에 다음 가사를 작게 놓는다. 없으면 두 가사가 위아래
+    절반을 번갈아 쓴다.
     """
 
     name: LayoutChoice
@@ -30,6 +32,7 @@ class Split:
     footer: Box
     lyric_size: float  # 원문의 기본 글자 크기
     frame: Box | None = None
+    next_top: float | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,7 @@ SHEET = ScreenLayout(
         footer=(28.0, 664.0, 1252.0, 692.0),
         lyric_size=100.0,
         frame=(28.0, 28.0, 920.0, 428.0),
+        next_top=328.0,
     ),
 )
 _SPLITS: dict[LayoutChoice, ScreenLayout] = {"tall": TALL, "sheet": SHEET}

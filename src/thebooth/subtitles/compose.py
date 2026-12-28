@@ -9,7 +9,7 @@ from thebooth import lyric_theme
 from thebooth.lyrics import LyricUnit
 from thebooth.subtitle_look import DEFAULT_LOOK, SubtitleLook
 from thebooth.subtitles import typefaces
-from thebooth.subtitles.blocks import Block, countdown_intervals, place_blocks
+from thebooth.subtitles.blocks import Block, countdown_intervals, one_at_a_time, place_blocks
 from thebooth.subtitles.flow import flow_layouts, flows
 from thebooth.subtitles.footer import footer_events
 from thebooth.subtitles.frame import frame_events
@@ -18,6 +18,7 @@ from thebooth.subtitles.intro import Countdown, card_events, countdown_events
 from thebooth.subtitles.layout import BlockLayout, block_layout, countdown_spot, room
 from thebooth.subtitles.lyric_events import LyricBlock, lyric_events
 from thebooth.subtitles.typefaces import Faces
+from thebooth.subtitles.upcoming import next_spot, upcoming_events
 from thebooth.video_options import alpha, coordinate
 
 if TYPE_CHECKING:
@@ -56,10 +57,16 @@ def _countdowns(
     found: list[Countdown] = []
     for index, interval in countdown_intervals(blocks, look.extras.countdown).items():
         has_ruby = ruby and bool(units[index].ruby)
-        spot = countdown_spot(layouts[index], has_ruby, limits, look.resolution, faces)
+        spot = next_spot(look) or countdown_spot(
+            layouts[index], has_ruby, limits, look.resolution, faces
+        )
         if spot is not None:
             found.append((interval, spot))
     return found
+
+
+def _counts(block: Block, countdowns: list[Countdown]) -> bool:
+    return any(end == round(block.chars[0][1] * 100) / 100 for (_, end), _ in countdowns)
 
 
 def _card_end(seconds: float | None, blocks: list[Block], countdowns: list[Countdown]) -> float:
@@ -100,6 +107,8 @@ def generate_with_warnings(
     )
     scene = visualizer if visualizer is not None and visualizer.visible else None
     blocks = place_blocks(units, alignment, overrides)
+    if split is not None and split.next_top is not None:
+        blocks = one_at_a_time(blocks)
     space = room(scene, resolution)
     layouts = (
         flow_layouts(units, look, scene, ruby, faces)
@@ -124,6 +133,8 @@ def generate_with_warnings(
     for unit, block, layout in zip(units, blocks, layouts, strict=True):
         overflow_count += sum(int(overflow) for _, overflow in layout.fitted)
         events += lyric_events(LyricBlock(unit, block, layout, look, ruby, faces))
+    counted = {index for index, block in enumerate(blocks) if _counts(block, countdowns)}
+    events += upcoming_events(units, blocks, counted, look, faces)
     events += footer_events(title, look, faces)
     script = header(resolution, names, styles) + "\n".join(events) + "\n"
     return lyric_theme.recolor(script, theme), overflow_count

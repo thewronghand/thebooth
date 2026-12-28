@@ -12,6 +12,11 @@ if TYPE_CHECKING:
     from thebooth.align import Alignment
 
 
+_LEAD = 1.0  # 부르기 전에 미리 보이는 시간
+_SHORT_LEAD = 0.5  # 앞 블록에 이어서 나올 때
+_LINGER = 0.6  # 다 부른 뒤에 남는 시간
+
+
 @dataclass
 class Block:
     chars: list[TimedChar]
@@ -39,7 +44,7 @@ def place_blocks(
                     adjusted.append((char, start, end))
             chars = adjusted
         start, end = chars[0][1], chars[-1][2]
-        show, hide = max(start - 1, 0.0), end + 0.6
+        show, hide = max(start - _LEAD, 0.0), end + _LINGER
         if index >= 2:
             previous = blocks[index - 2]
             show = max(show, previous.hide)
@@ -52,6 +57,21 @@ def place_blocks(
                 )
         blocks.append(Block(chars, show, hide))
     return blocks
+
+
+def one_at_a_time(blocks: list[Block]) -> list[Block]:
+    """한 자리를 차례로 쓰도록 앞 블록이 사라질 때 다음 블록이 나오게 한 표시 시간."""
+    placed: list[Block] = []
+    for block in blocks:
+        start, end = block.chars[0][1], block.chars[-1][2]
+        show = max(start - _LEAD, 0.0)
+        if placed and show < placed[-1].hide:
+            previous = placed[-1]
+            sung = previous.chars[-1][2]
+            show = max(min(sung, start), start - _SHORT_LEAD, previous.show)
+            previous.hide = show
+        placed.append(Block(block.chars, show, end + _LINGER))
+    return placed
 
 
 def countdown_intervals(blocks: list[Block], min_gap: float) -> dict[int, tuple[float, float]]:
