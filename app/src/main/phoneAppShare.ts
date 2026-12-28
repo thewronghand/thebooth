@@ -217,7 +217,7 @@ class PhoneAppSession {
     previous?.destroy()
     let sent = 0
     let reported = 0
-    const source = createReadStream(path)
+    const source = createReadStream(path, { end: size - 1 })
     source.on('data', (chunk) => {
       sent += chunk.length
       const now = Date.now()
