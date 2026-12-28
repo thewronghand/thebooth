@@ -4,7 +4,7 @@ const STRONG_USES = 3
 const BRIGHT_USES = 8
 
 const FIT_RADIUS = 96
-const LIMIT_RADIUS = 110
+export const LIMIT_RADIUS = 110
 const MAX_GROW = 1.5
 
 const TICKS_PER_FRAME = 2

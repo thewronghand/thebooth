@@ -2,13 +2,8 @@ import { clipTo, color, text, type Context, type Look } from './look'
 import { GLOW, INK, LABEL, NOW, UPCOMING, faded } from './palette'
 import { LINGER_SECONDS, Timeline, bisectLeft, bisectRight, held, levelBetween, noteName, noteRange, roundHalfEven, smoothed, visibleSpans, type Box, type Held, type Note, type Scene, type Span } from './scene'
 import type { SlotPainter } from './slot'
+import { CAMERA_SECONDS, HEADER, trailLayout, type TrailLayout } from './trailLayout'
 
-const MARGIN = 28
-const HEADER = 34
-const ROW_Y = 160
-const ROW_GAP = 92
-const PITCH_SPAN = 64
-const STEP_PER_SECOND = 56
 const MIN_STEP = 10
 const BULGE = 16
 const TURN_SECONDS = 0.2
@@ -18,7 +13,6 @@ const FADE_SECONDS = 20
 const FRESH_ALPHA = 0x18
 const FADED_ALPHA = 0xC8
 const EDGE_FADE = 34
-const CAMERA_SECONDS = 0.7
 const GLOW_SECONDS = 1.6
 const GLOW_LAYERS = [[10, 0.12], [5, 0.3]] as const
 const LEAD_SECONDS = 1.5
@@ -33,6 +27,7 @@ const RIPPLE_GROW = 14
 const POP_SECONDS = 0.18
 const POP = 0.3
 const STARS = 14
+const STAR_AREA = 260 * 260
 const STAR_SEED = 11
 const STAR_DRIFT = 0.3
 const TWINKLE = 1.7
@@ -73,8 +68,9 @@ function progress({ appear, duration }: Segment, moment: number): number {
 
 export function pages(notes: readonly Note[], spans: readonly Span[], box: Box): Page[] {
   const [low, high] = noteRange(notes)
-  const left = box[0] + MARGIN
-  const right = box[2] - MARGIN
+  const { margin, pitchSpan, rowGap, speed } = trailLayout(box)
+  const left = box[0] + margin
+  const right = box[2] - margin
   const starts = spans.map((span) => span[0])
   const result: Page[] = []
   let page: Page | null = null
@@ -82,7 +78,7 @@ export function pages(notes: readonly Note[], spans: readonly Span[], box: Box):
   let y = 0
   let base = 0
   let direction = 1
-  const height = (midi: number) => base + PITCH_SPAN / 2 - (Math.min(Math.max(midi, low), high) - low) / Math.max(high - low, 1) * PITCH_SPAN
+  const height = (midi: number) => base + pitchSpan / 2 - (Math.min(Math.max(midi, low), high) - low) / Math.max(high - low, 1) * pitchSpan
   notes.forEach((note, order) => {
     const span = spans[bisectRight(starts, note.start) - 1]
     if (page === null || page.start !== span[0]) {
@@ -103,7 +99,7 @@ export function pages(notes: readonly Note[], spans: readonly Span[], box: Box):
       y = target
     }
     marks.push({ order, midi: note.midi, at: [x, y], label: [x + direction * MARK_SHIFT, y + side * MARK_GAP] })
-    const length = Math.max(MIN_STEP, (note.end - note.start) * STEP_PER_SECOND)
+    const length = Math.max(MIN_STEP, (note.end - note.start) * speed)
     let following = x + direction * length
     if (following < left || following > right) {
       const edge = direction > 0 ? right : left
@@ -111,7 +107,7 @@ export function pages(notes: readonly Note[], spans: readonly Span[], box: Box):
       segments.push({ appear: note.start, duration: reach, line: [x, y, edge, y], bend: 0 })
       const turn = note.start + reach
       const turning = Math.min(TURN_SECONDS, Math.max(note.end - turn, 0))
-      base += ROW_GAP
+      base += rowGap
       rows.push({ at: turn, base })
       const below = height(note.midi)
       segments.push({ appear: turn, duration: turning, line: [edge, y, edge, below], bend: direction * BULGE * 2 })
@@ -150,6 +146,7 @@ export class Trail implements SlotPainter {
   readonly spans: readonly Span[]
   readonly pages: readonly Page[]
   readonly stars: readonly Point[]
+  private readonly layout: TrailLayout
   private readonly phases: readonly number[]
   private readonly starts: number[]
   private readonly timeline: Timeline
@@ -158,6 +155,7 @@ export class Trail implements SlotPainter {
 
   constructor(scene: Scene, box: Box) {
     this.box = box
+    this.layout = trailLayout(box)
     this.spans = visibleSpans(scene.notes, LEAD_SECONDS, TRAIL_SECONDS)
     this.pages = pages(scene.notes, this.spans, box)
     this.starts = this.pages.map((page) => page.start)
@@ -167,7 +165,7 @@ export class Trail implements SlotPainter {
     const random = seeded(STAR_SEED)
     const uniform = (low: number, high: number) => low + (high - low) * random()
     const [left, top, right, bottom] = box
-    this.stars = Array.from({ length: STARS }, () => [left + uniform(10, right - left - 10), top + uniform(30, bottom - top - 10)] as const)
+    this.stars = Array.from({ length: Math.round(STARS * (right - left) * (bottom - top) / STAR_AREA) }, () => [left + uniform(10, right - left - 10), top + uniform(30, bottom - top - 10)] as const)
     this.phases = this.stars.map(() => random())
   }
 
@@ -178,13 +176,15 @@ export class Trail implements SlotPainter {
 
   camera(page: Page, moment: number): number {
     const rows = page.rows
-    const index = Math.max(0, bisectRight(page.rowStarts, moment) - 1)
-    if (index === 0) return rows[0].base
-    return rows[index - 1].base + (rows[index].base - rows[index - 1].base) * ease((moment - rows[index].at) / CAMERA_SECONDS)
+    const ahead = moment + this.layout.cameraLead
+    const index = Math.max(0, bisectRight(page.rowStarts, ahead) - 1)
+    const at = (row: number) => Math.max(this.layout.rest, rows[row].base)
+    if (index === 0) return at(0)
+    return at(index - 1) + (at(index) - at(index - 1)) * ease((ahead - rows[index].at) / CAMERA_SECONDS)
   }
 
   screen(camera: number, [x, y]: Point): Point {
-    return [x, this.box[1] + ROW_Y + y - camera]
+    return [x, this.box[1] + this.layout.rowY + y - camera]
   }
 
   head(page: Page, moment: number): Point | null {
@@ -201,7 +201,7 @@ export class Trail implements SlotPainter {
   paint(context: Context, look: Look, moment: number): void {
     const [left, top, right, bottom] = this.box
     const page = this.page(moment)
-    const camera = page === null ? 0 : this.camera(page, moment)
+    const camera = page === null ? this.layout.rest : this.camera(page, moment)
     this.sky(context, look, moment, camera)
     text(context, look, [left + 12, top + 16], { body: 'MELODY TRAIL', size: 11, paints: faded(LABEL, 0x30) }, moment)
     if (page === null) return
@@ -260,7 +260,8 @@ export class Trail implements SlotPainter {
   }
 
   private lines(context: Context, look: Look, moment: number, { page, camera }: View): void {
-    const firstRow = Math.min(page.rows.length - 1, Math.max(0, Math.floor((camera - ROW_Y - PITCH_SPAN) / ROW_GAP)))
+    const { rowY, pitchSpan, rowGap } = this.layout
+    const firstRow = Math.min(page.rows.length - 1, Math.max(0, Math.floor((camera - rowY - pitchSpan) / rowGap)))
     const first = bisectLeft(page.appears, page.rowStarts[firstRow])
     const last = bisectRight(page.appears, moment)
     context.lineCap = 'round'
