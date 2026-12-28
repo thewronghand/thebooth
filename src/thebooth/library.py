@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import shutil
@@ -453,8 +454,8 @@ class Library:
         return sorted(items, key=lambda item: (item["added_at"] or "", item["id"]), reverse=True)
 
     def _record_list_failure(self, song_id: str, exc: Exception) -> None:
+        damaged = isinstance(exc, (UnreadableSong, OSError, UnicodeError, json.JSONDecodeError))
         # 읽을 수 없는 곡은 바꾸기 전 예외에 원인이 있다.
-        damaged = isinstance(exc, (UnreadableSong, OSError))
         cause = exc.__cause__ if isinstance(exc, UnreadableSong) and exc.__cause__ else exc
         place = failures.locations(cause)[-1:]
         failure = f"{type(cause).__name__} {place}"

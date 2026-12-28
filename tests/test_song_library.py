@@ -621,6 +621,23 @@ def test_list_records_where_a_bug_hid_a_song(
         assert reports() == []  # 다시 읽힌 뒤 또 실패하면 새로 기록한다
 
 
+def test_list_treats_a_broken_recovery_record_as_damage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    monkeypatch.setenv("THEBOOTH_ERROR_LINES", "1")
+    (lib.folder(song.id) / ".lyrics-transaction.json").write_text("{", encoding="utf-8")
+    capsys.readouterr()
+    assert lib.list()[0]["unreadable"]
+    (line,) = [
+        line
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith(failures.ERROR_PREFIX)
+    ]
+    assert json.loads(line.removeprefix(failures.ERROR_PREFIX))["level"] == "warning"
+
+
 def test_metadata_requires_version_fields_and_atomic_update(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

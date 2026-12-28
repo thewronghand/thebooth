@@ -134,7 +134,8 @@ def test_restart_error_keeps_first_result(tmp_path: Path) -> None:
     broken = collapse(good(LINES), 2, 7)
     _, report, calls = run(tmp_path, [broken, align.AlignmentResultInvalid(0, 7)])
     assert len(calls) == 2 and report.kind == "many"
-    assert report.restarts[0]["after"] is None and report.log_path is not None
+    assert report.restarts[0]["after"] is None and "accepted" not in report.restarts[0]
+    assert report.log_path is not None
     assert "정렬하지 못함" in Path(report.log_path).read_text(encoding="utf-8")
 
 

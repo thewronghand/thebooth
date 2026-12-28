@@ -63,13 +63,19 @@ def _run_aligner(
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        finished = True
         try:
             return aligner(mono, lines, language)
+        except align.AlignmentResultInvalid:
+            raise
+        except Exception:
+            finished = False
+            raise
         finally:
             found = align.warning_counts([str(w.message) for w in caught])
             for key in counts:
                 counts[key] += found[key]
-            if caught:
+            if caught and finished:
                 failed = found["last"] + found["segments"] + found["empty"]
                 reporter.message(
                     f"가사 정렬 경고 {len(caught)}건 "
@@ -135,7 +141,6 @@ def _restart_collapsed(
             "start": start,
             "before": len(collapsed),
             "after": None,
-            "accepted": False,
         }
         restarts.append(restart)
         reporter.check_cancelled()
@@ -158,8 +163,9 @@ def _restart_collapsed(
             len(report.failed_lines),
             len(collapsed),
         )
-        restart["accepted"] = gain > 0 or (gain == 0 and fewer)
-        if restart["accepted"]:
+        accepted = gain > 0 or (gain == 0 and fewer)
+        restart["accepted"] = accepted
+        if accepted:
             raw, aligned, report = candidate, new_aligned, new_report
     report.restarts = restarts
     return aligned, report

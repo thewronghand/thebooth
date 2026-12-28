@@ -64,7 +64,7 @@ class Restart(TypedDict):
     start: float
     before: int
     after: int | None
-    accepted: bool
+    accepted: NotRequired[bool]
 
 
 @dataclass

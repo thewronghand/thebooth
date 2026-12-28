@@ -79,10 +79,11 @@ def _saved_entry_of(item: object) -> SavedEntry | None:
         return None
     entry = SavedEntry(occurrence=item["occurrence"])
     chars, span = item.get("chars"), item.get("span")
-    if isinstance(chars, list) and all(_is_pair(pair) for pair in chars):
-        entry["chars"] = chars
+    # 프로젝트는 파일의 글을 그대로 비교하므로 `_replace_entry`가 쓰는 순서를 지킨다.
     if _is_pair(span):
         entry["span"] = item["span"]
+    if isinstance(chars, list) and all(_is_pair(pair) for pair in chars):
+        entry["chars"] = chars
     return entry
 
 

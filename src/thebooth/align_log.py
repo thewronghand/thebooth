@@ -22,7 +22,7 @@ def _restart_line(restart: Restart) -> str:
         "정렬하지 못함"
         if after is None
         else f"뭉개진 줄 {restart['before']}개 → {after}개, "
-        + ("반영" if restart["accepted"] else "버림")
+        + ("반영" if restart.get("accepted") else "버림")
     )
     return f"다시 정렬: {restart['line'] + 1}번째 줄({restart['start']:.3f}초)부터, {outcome}\n"
 

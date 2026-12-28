@@ -246,6 +246,20 @@ def test_warning_with_result_is_counted_without_leaking_text(
     assert message.startswith("가사 정렬 경고 2건") and "secret" not in message
 
 
+def test_warning_before_a_failure_is_counted_but_not_announced() -> None:
+    def broken(*_args: object) -> align.Alignment:
+        warnings.warn("Alignment aborted secret", stacklevel=1)
+        raise ValueError("가사 강제 정렬에 실패했습니다.")
+
+    counts = align.warning_counts([])
+    progress = Recorder()
+    with pytest.raises(ValueError, match="강제 정렬"):
+        lyric_alignment._run_aligner(
+            broken, np.zeros(160, dtype=np.float32), ["あ"], "ja", counts, progress
+        )
+    assert counts["aborted"] == 1 and progress.messages == []
+
+
 def test_short_word_threshold_and_boundary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from thebooth import lyrics
 
