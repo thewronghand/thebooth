@@ -5,7 +5,6 @@ from __future__ import annotations
 import dataclasses
 import errno
 import sys
-from typing import Any
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -65,7 +64,7 @@ def add_model_list(app: FastAPI, state: ServerState) -> None:
     model_dir = state.model_dir
 
     @app.get("/models")
-    def model_list() -> list[dict[str, Any]]:
+    def model_list() -> object:
         return [
             {
                 "id": spec.id,
@@ -91,7 +90,7 @@ def add_model_files(app: FastAPI, state: ServerState) -> None:
     model_dir = state.model_dir
 
     @app.post("/models/{model_id}/pull", status_code=202)
-    def pull(model_id: str, force: bool = False) -> Any:
+    def pull(model_id: str, force: bool = False) -> object:
         """모델을 받는다. force면 manifest가 아는 기존 파일을 지우고 다시 받는다(재설치).
 
         같은 모델을 받는 중(대기·실행)이면 새 작업 없이 그 작업 id를 돌려준다(202).
@@ -131,7 +130,7 @@ def add_model_files(app: FastAPI, state: ServerState) -> None:
         return {"job_id": job_id}
 
     @app.delete("/models/{model_id}")
-    def delete_model(model_id: str) -> Any:
+    def delete_model(model_id: str) -> object:
         """manifest가 아는 그 모델 파일만 지운다.
 
         패키지에 들어 있는 가중치(FCPE)는 manifest에 없어 404가 된다.

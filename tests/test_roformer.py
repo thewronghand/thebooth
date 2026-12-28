@@ -68,8 +68,8 @@ def test_demix_reports_progress() -> None:
     assert seen[-1][0] == seen[-1][1] == len(seen)
 
 
-def _config(stems: list[str]) -> dict[str, object]:
-    return {"stems": stems, "chunk_size": SR // 2, "num_overlap": 2}
+def _config(stems: list[str]) -> models.RoformerConfig:
+    return {"model": {}, "stems": stems, "chunk_size": SR // 2, "num_overlap": 2}
 
 
 def test_separate_single_stem_derives_accompaniment() -> None:
@@ -110,7 +110,11 @@ def test_separate_rejects_model_without_vocals() -> None:
 
 
 def test_load_model_rejects_chunk_not_multiple_of_hop(tmp_path: Path) -> None:
-    config = {"model": {"stft_hop_length": 441}, "chunk_size": 441 * 10 + 1}
+    config: models.RoformerConfig = {
+        **_config(["vocals"]),
+        "model": {"stft_hop_length": 441},
+        "chunk_size": 441 * 10 + 1,
+    }
     with pytest.raises(ValueError, match="배수"):
         roformer.load_model(config, tmp_path / "x.ckpt", "cpu")
 
@@ -119,6 +123,7 @@ def test_load_model_corrupt_checkpoint_explains_repull(tmp_path: Path) -> None:
     spec = models.get_spec("melband-roformer")
     bad = tmp_path / "MelBandRoformer.ckpt"
     bad.write_bytes(b"not a checkpoint")
+    assert spec.config is not None
     with pytest.raises(ValueError, match="models pull"):
         roformer.load_model(spec.config, bad, "cpu")
 

@@ -6,7 +6,7 @@ import json
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 from thebooth import write_access
 from thebooth.atomic_file import write_text
@@ -44,7 +44,13 @@ def workspace_digests(lib: Library, song: Song) -> tuple[str, ...]:
     return digests
 
 
-def state(lib: Library, song: Song) -> dict[str, Any]:
+class ProjectState(TypedDict):
+    id: str | None
+    path: str | None
+    dirty: bool
+
+
+def state(lib: Library, song: Song) -> ProjectState:
     """편집기에 보여 줄 프로젝트 상태(파일 위치·저장 안 된 변경)."""
     link = song.project
     if link is None:

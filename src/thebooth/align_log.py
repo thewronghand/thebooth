@@ -8,16 +8,15 @@ import time
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from thebooth import paths
-from thebooth.alignment_report import AlignmentReport
+from thebooth.alignment_report import AlignmentReport, Restart, Suspect
 
 MAX_AGE = 30 * 86400
 MAX_FILES = 50
 
 
-def _restart_line(restart: dict[str, Any]) -> str:
+def _restart_line(restart: Restart) -> str:
     after = restart["after"]
     outcome = (
         "정렬하지 못함"
@@ -28,7 +27,7 @@ def _restart_line(restart: dict[str, Any]) -> str:
     return f"다시 정렬: {restart['line'] + 1}번째 줄({restart['start']:.3f}초)부터, {outcome}\n"
 
 
-def _suspect_line(suspect: dict[str, Any]) -> str:
+def _suspect_line(suspect: Suspect) -> str:
     head = f"확인 권장: {suspect['block']}번, "
     match suspect.get("reason"):
         case "unstable":

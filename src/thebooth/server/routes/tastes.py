@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, Response
@@ -21,7 +21,7 @@ def add_taste_job(app: FastAPI, state: ServerState) -> None:
     taste_jobs = state.taste_jobs
 
     @app.post("/songs/{song_id}/taste")
-    def start_taste(song_id: str, body: TasteRequest) -> Any:
+    def start_taste(song_id: str, body: TasteRequest) -> object:
         busy = error("만들기·내보내기 작업 중에는 맛보기를 할 수 없습니다.", 409)
         with song_library.lock:
             song = song_library.read(song_id)
@@ -58,7 +58,7 @@ def add_taste_job(app: FastAPI, state: ServerState) -> None:
                     {"taste_id": item.taste_id, "job_id": existing}, status_code=202
                 )
 
-            def run(progress: Progress) -> dict[str, Any]:
+            def run(progress: Progress) -> object:
                 return taste.run(song_library, item, progress, separator_factory)
 
             job_id = queue.submit("taste", run)
@@ -70,13 +70,13 @@ def add_taste_results(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
     @app.get("/songs/{song_id}/taste")
-    def list_tastes(song_id: str) -> Any:
+    def list_tastes(song_id: str) -> object:
         with song_library.lock:
             song = song_library.read(song_id)
             return {"items": taste.results(song_library, song), "mr_method": taste.mr_method(song)}
 
     @app.get("/songs/{song_id}/taste/source")
-    def taste_source(song_id: str, start: float) -> Any:
+    def taste_source(song_id: str, start: float) -> object:
         try:
             with song_library.lock:
                 song = song_library.read(song_id)
@@ -94,7 +94,7 @@ def add_taste_results(app: FastAPI, state: ServerState) -> None:
         )
 
     @app.get("/songs/{song_id}/taste/{taste_id}/audio")
-    def taste_audio(song_id: str, taste_id: str, kind: Literal["mr", "vocals", "mix"]) -> Any:
+    def taste_audio(song_id: str, taste_id: str, kind: Literal["mr", "vocals", "mix"]) -> object:
         try:
             with song_library.lock:
                 path, gain = taste.track(song_library, song_id, taste_id, kind)

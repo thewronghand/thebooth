@@ -5,26 +5,62 @@ from __future__ import annotations
 import math
 import re
 from pathlib import Path
-from typing import Any
+from typing import Literal, NotRequired, TypedDict
 
 from thebooth.align import Alignment
 from thebooth.lyrics import LyricUnit
 from thebooth.subtitles.blocks import Block, place_blocks
-from thebooth.timing import MIN_CHAR, count_texts, edit_rows, overrides, read_edits, validate
+from thebooth.timing import (
+    MIN_CHAR,
+    Edits,
+    SavedEntry,
+    TimingRow,
+    count_texts,
+    edit_rows,
+    overrides,
+    read_edits,
+    validate,
+)
 
-type Edits = dict[str, list[dict[str, Any]]]
-type Rows = list[dict[str, Any]]
+
+class TimingUpdate(TypedDict):
+    """편집기가 보낸 블록 하나. 글자와 구간이 모두 없으면 자동 시각으로 되돌린다."""
+
+    index: int
+    chars: NotRequired[list[list[float]] | None]
+    span: NotRequired[list[float] | None]
 
 
-def _error(index: int, code: str, message: str) -> dict[str, Any]:
+class TimingProblem(TypedDict):
+    index: int
+    level: Literal["error", "warning"]
+    code: str
+    message: str
+    seconds: NotRequired[float]
+
+
+type Problems = list[TimingProblem]
+
+
+def _error(index: int, code: str, message: str) -> TimingProblem:
     return {"index": index, "level": "error", "code": code, "message": message}
 
 
-def _warning(index: int, code: str, message: str) -> dict[str, Any]:
-    return {"index": index, "level": "warning", "code": code, "message": message}
+def _warning(index: int, code: str, message: str, seconds: float | None = None) -> TimingProblem:
+    problem: TimingProblem = {
+        "index": index,
+        "level": "warning",
+        "code": code,
+        "message": message,
+    }
+    if seconds is not None:
+        problem["seconds"] = seconds
+    return problem
 
 
-def _checked(update: dict[str, Any], count: int) -> tuple[Any, Any]:
+def _checked(
+    update: TimingUpdate, count: int
+) -> tuple[list[list[float]] | None, list[float] | None]:
     """검사한 (글자 시각, 줄 구간). 글자만 있으면 그 범위를 구간으로 쓴다."""
     chars = update.get("chars")
     span = update.get("span")
@@ -50,15 +86,13 @@ def _checked(update: dict[str, Any], count: int) -> tuple[Any, Any]:
     return chars, span
 
 
-def _replace_entry(data: Edits, row: dict[str, Any], chars: Any, span: Any) -> None:
+def _replace_entry(
+    data: Edits, row: TimingRow, chars: list[list[float]] | None, span: list[float] | None
+) -> None:
     key, occurrence = row["key"], row["occurrence"]
-    entries = [
-        item
-        for item in data.get(key, [])
-        if isinstance(item, dict) and item.get("occurrence") != occurrence
-    ]
+    entries = [item for item in data.get(key, []) if item["occurrence"] != occurrence]
     if span is not None or chars is not None:
-        entry: dict[str, Any] = {"occurrence": occurrence}
+        entry = SavedEntry(occurrence=occurrence)
         if span is not None:
             entry["span"] = span
         if chars is not None:
@@ -70,10 +104,12 @@ def _replace_entry(data: Edits, row: dict[str, Any], chars: Any, span: Any) -> N
         data.pop(key, None)
 
 
-def _apply(data: Edits, rows: Rows, updates: list[dict[str, Any]]) -> tuple[set[int], Rows]:
+def _apply(
+    data: Edits, rows: list[TimingRow], updates: list[TimingUpdate]
+) -> tuple[set[int], Problems]:
     """data에 수정을 반영하고 (고친 블록, 문제)를 돌려준다."""
     seen: set[int] = set()
-    problems: Rows = []
+    problems: Problems = []
     for update in updates:
         index = update["index"]
         if index in seen:
@@ -95,9 +131,9 @@ def _apply(data: Edits, rows: Rows, updates: list[dict[str, Any]]) -> tuple[set[
     return seen, problems
 
 
-def _side_effects(before: Rows, after: Rows, seen: set[int]) -> Rows:
+def _side_effects(before: list[TimingRow], after: list[TimingRow], seen: set[int]) -> Problems:
     """고치지 않은 블록인데 수정본이 풀리거나 출력 시각이 바뀌는 곳."""
-    problems: Rows = []
+    problems: Problems = []
     for old, new in zip(before, after, strict=True):
         index = old["index"]
         if index in seen:
@@ -119,7 +155,7 @@ def _side_effects(before: Rows, after: Rows, seen: set[int]) -> Rows:
     return problems
 
 
-def _unplaceable(exc: ValueError, units: list[LyricUnit], updates: list[dict[str, Any]]) -> Rows:
+def _unplaceable(exc: ValueError, units: list[LyricUnit], updates: list[TimingUpdate]) -> Problems:
     # place_blocks는 원문 가사 줄 번호를 반환하므로 편집기 인덱스로 변환한다.
     match = re.search(r"가사 (\d+)번째 줄", str(exc))
     line_number = int(match.group(1)) if match else None
@@ -135,9 +171,9 @@ def _unplaceable(exc: ValueError, units: list[LyricUnit], updates: list[dict[str
     return problems
 
 
-def _warnings(rendered: list[Block], seen: set[int]) -> Rows:
+def _warnings(rendered: list[Block], seen: set[int]) -> Problems:
     """저장은 되지만 고친 블록 때문에 순서나 표시 시간이 어색해지는 곳."""
-    problems: Rows = []
+    problems: Problems = []
     for index, block in enumerate(rendered):
         if (
             index
@@ -157,14 +193,12 @@ def _warnings(rendered: list[Block], seen: set[int]) -> Rows:
             if shortened > 1e-9:
                 seconds = round(shortened, 3)
                 message = f"{index - 1}번째 블록이 {seconds:.3f}초 일찍 사라집니다."
-                problems.append(
-                    _warning(index - 2, "hide_shortened", message) | {"seconds": seconds}
-                )
+                problems.append(_warning(index - 2, "hide_shortened", message, seconds))
             late = block.show - block.chars[0][1]
             if late > 1e-9:
                 seconds = round(late, 3)
                 message = f"{index + 1}번째 블록이 {seconds:.3f}초 늦게 나타납니다."
-                problems.append(_warning(index, "late_show", message) | {"seconds": seconds})
+                problems.append(_warning(index, "late_show", message, seconds))
     return problems
 
 
@@ -172,15 +206,11 @@ def prepare_batch(
     path: Path,
     units: list[LyricUnit],
     alignment: Alignment,
-    updates: list[dict[str, Any]],
-) -> tuple[Edits, Rows, Rows]:
+    updates: list[TimingUpdate],
+) -> tuple[Edits, list[TimingRow], Problems]:
     """파일을 변경하지 않고 일괄 수정 결과와 내보내기 가능 여부를 계산한다."""
     counts = count_texts([unit.text for unit in units])
-    data = {
-        key: list(value) if isinstance(value, list) else []
-        for key, value in read_edits(path).items()
-        if key in counts
-    }
+    data = {key: value for key, value in read_edits(path).items() if key in counts}
     before = rows = edit_rows(units, alignment, data, allow_unplaceable=True)
     seen, problems = _apply(data, rows, updates)
     if problems:

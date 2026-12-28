@@ -3,30 +3,47 @@
 from __future__ import annotations
 
 import json
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
+
+from pydantic import TypeAdapter, ValidationError
 
 from thebooth import atomic_file
 
 LIMIT = 30
 
 
-def load(path: Path) -> list[dict[str, Any]]:
+class RecentProject(TypedDict):
+    path: str
+    title: str
+    artist: str | None
+    opened_at: str
+
+
+class ListedProject(RecentProject):
+    exists: bool
+
+
+_ITEM = TypeAdapter(RecentProject)
+
+
+def load(path: Path) -> list[RecentProject]:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError):
         return []
     if not isinstance(raw, list):
         return []
-    items: list[dict[str, Any]] = []
+    items: list[RecentProject] = []
     for item in raw:
-        if isinstance(item, dict) and isinstance(item.get("path"), str):
-            items.append(item)
+        with suppress(ValidationError):
+            items.append(_ITEM.validate_python(item))
     return items[:LIMIT]
 
 
-def entries(path: Path) -> list[dict[str, Any]]:
+def entries(path: Path) -> list[ListedProject]:
     """목록과 함께 파일이 아직 있는지 알려 준다."""
     return [{**item, "exists": Path(item["path"]).is_file()} for item in load(path)]
 

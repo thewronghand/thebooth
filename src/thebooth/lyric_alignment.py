@@ -8,7 +8,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from thebooth import audio, models
 from thebooth.make_options import AlignerFactory
@@ -17,7 +17,7 @@ from thebooth.progress import Progress
 
 if TYPE_CHECKING:
     from thebooth.align import Aligner, Alignment, Mono16
-    from thebooth.alignment_report import AlignmentReport
+    from thebooth.alignment_report import AlignmentReport, Restart
     from thebooth.lyrics import LyricUnit
 
 MAX_RESTARTS = 3
@@ -120,7 +120,7 @@ def _restart_collapsed(
     """
     from thebooth import alignment_report
 
-    restarts: list[dict[str, Any]] = []
+    restarts: list[Restart] = []
     while report.result != "success" and len(restarts) < MAX_RESTARTS:
         collapsed = alignment_report.collapsed_lines(aligned)
         broken = set(collapsed)
@@ -130,11 +130,12 @@ def _restart_collapsed(
             break
         before = max((word.end for row in aligned[:line] for word in row), default=0.0)
         start = max(aligned[line][0].start - RESTART_LEAD, before)
-        restart: dict[str, Any] = {
+        restart: Restart = {
             "line": line,
             "start": start,
             "before": len(collapsed),
             "after": None,
+            "accepted": False,
         }
         restarts.append(restart)
         reporter.check_cancelled()

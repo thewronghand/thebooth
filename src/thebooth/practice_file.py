@@ -16,10 +16,11 @@ import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, TypedDict
 
 from thebooth import audio, image_metadata, phone_fonts, video
 from thebooth.progress import Progress
+from thebooth.tone import Tone
 from thebooth.visualizer.common import VisualizerStyle
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ class Visualizer:
     opacity: int
     levels: Sequence[float]
     level_rate: int
-    shade: Sequence[Sequence[Any]]
+    shade: Sequence[tuple[float, Tone]]
     boxes: dict[str, Sequence[float]]
 
 
@@ -94,11 +95,16 @@ def encode(wav: Path, gain: float, output: Path, ffmpeg: Path, progress: Progres
     return Track(output, gain, frames)
 
 
+class _FileRecord(TypedDict):
+    size: int
+    sha256: str
+
+
 @dataclass
 class _Archive:
     bundle: zipfile.ZipFile
     progress: Progress
-    files: dict[str, dict[str, Any]] = field(default_factory=dict)
+    files: dict[str, _FileRecord] = field(default_factory=dict)
 
     def add(self, name: str, path: Path) -> str:
         digest = hashlib.sha256()
@@ -128,7 +134,7 @@ class _Archive:
         self.files[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
         return name
 
-    def _open(self, name: str, method: int) -> Any:
+    def _open(self, name: str, method: int) -> IO[bytes]:
         # ZipInfo의 기본 시각(1980년)을 그대로 써서 같은 내용이면 같은 파일이 된다.
         info = zipfile.ZipInfo(name)
         info.compress_type = method
@@ -148,7 +154,7 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
             name: {"file": archive.add(f"audio/{name}.m4a", track.file), "gain": track.gain}
             for name, track in (("mr", mr), ("vocals", vocals))
         }
-        background: dict[str, Any] = {"kind": content.background.kind}
+        background: dict[str, str] = {"kind": content.background.kind}
         if content.background.file is not None:
             source = content.background.file
             add = archive.add_picture if content.background.kind == "image" else archive.add

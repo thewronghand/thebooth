@@ -119,9 +119,10 @@ def test_the_file_holds_everything_the_practice_screen_gets(
         name: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
         for name, data in files.items()
     }
-    scene = lib.visualizer_scene(
+    shown = lib.visualizer_scene(
         song.id, square_view="radar", wide_view="bars", box_tone="light", background="solid"
     )
+    scene = json.loads(json.dumps(shown))
     assert json.loads(files["notes.json"]) == scene["notes"] != []
     drawn = json.loads(files["visualizer.json"])
     assert drawn == {key: scene[key] for key in ("levels", "level_rate", "shade", "boxes")}

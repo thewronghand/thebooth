@@ -6,7 +6,6 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from importlib.metadata import version
-from typing import Any
 
 from fastapi import FastAPI
 
@@ -111,7 +110,7 @@ def create_app(
     add_error_handlers(app)
 
     @app.get("/health")
-    def health() -> dict[str, Any]:
+    def health() -> object:
         return {"ok": True, "version": package_version()}
 
     for add_routes in ROUTES:

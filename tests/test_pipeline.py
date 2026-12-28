@@ -362,6 +362,7 @@ def test_cache_key_changes_with_roformer_config(monkeypatch: pytest.MonkeyPatch)
     """겹침 같은 추론 설정을 manifest에서 바꾸면 옛 분리 결과를 쓰지 않는다."""
     spec = models.get_spec("melband-roformer")
     before = pipeline._cache_key(spec.id)
+    assert spec.config is not None
     changed = dataclasses.replace(spec, config={**spec.config, "num_overlap": 4})
     monkeypatch.setattr(models, "get_spec", lambda _id: changed)
     assert pipeline._cache_key(spec.id) != before

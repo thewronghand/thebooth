@@ -37,8 +37,9 @@ from thebooth.export_files import safe_title
 from thebooth.export_plan import KEY_UNITS
 from thebooth.make_options import Separator
 from thebooth.progress import JobCancelled, NullProgress
-from thebooth.song import ID_RE
+from thebooth.song import ID_RE, SongStatus
 from thebooth.song_export import Drawing
+from thebooth.song_make import MakeResult
 from thebooth.song_preview import PreviewScreen
 from thebooth.stems import Stems
 from thebooth.visualizer.common import VisualizerStyle
@@ -56,7 +57,7 @@ def lyric_file(tmp_path: Path, value: int = 65) -> Path:
 
 def make_song(
     lib: library.Library, song_id: str, sep: FakeSeparator, pit: FakePitch, ali: FakeAligner
-) -> dict[str, Any]:
+) -> MakeResult:
     prepared = lib.prepare_make(
         song_id,
         separator_factory=sep.factory,
@@ -595,7 +596,7 @@ def test_list_records_where_a_bug_hid_a_song(
     song = lib.create(_song(tmp_path))
     monkeypatch.setenv("THEBOOTH_ERROR_LINES", "1")
 
-    def broken(_song: library.Song, *, summary: bool = False) -> None:
+    def broken(_song: library.Song, **_checks: bool) -> None:
         raise KeyError("비공개 내용")
 
     def reports() -> list[tuple[str, str]]:
@@ -611,7 +612,7 @@ def test_list_records_where_a_bug_hid_a_song(
     capsys.readouterr()
     for _ in range(2):
         with monkeypatch.context() as patch:
-            patch.setattr(lib, "detail", broken)
+            patch.setattr(lib, "status", broken)
             assert lib.list()[0]["unreadable"]
             assert reports() == [("error", "broken")]
             lib.list()
@@ -1098,7 +1099,7 @@ def test_slow_list_status_does_not_hold_global_lock(
         first = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()
         second = client.post("/songs", headers=HEADERS, json={"source_path": str(source)}).json()
 
-        def slow_status(self: library.Library, song: library.Song, **kwargs: Any) -> dict[str, str]:
+        def slow_status(self: library.Library, song: library.Song, **kwargs: Any) -> SongStatus:
             if song.id == first["id"]:
                 entered.set()
                 assert release.wait(5)
@@ -1574,3 +1575,13 @@ def test_preview_and_exported_subtitles_follow_the_same_theme(
     exported = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
     assert exported == preview
     assert (rf"\fn{font}" in exported) if font else (r"\fn" not in exported)
+
+
+def test_list_and_detail_carry_the_whole_song_record(tmp_path: Path) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    song.export_defaults = options(tmp_path, square_view="graph")
+    lib.save(song)
+    record = song.model_dump(mode="json")
+    for shown in (lib.list()[0], lib.detail(song)):
+        assert {name: value for name, value in shown.items() if name in record} == record

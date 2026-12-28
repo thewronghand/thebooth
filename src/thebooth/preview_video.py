@@ -7,7 +7,7 @@ import os
 import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from thebooth import cache, tools, video
 from thebooth.progress import Progress
@@ -35,7 +35,7 @@ def _replace(source: Path, target: Path, reporter: Progress) -> None:
             time.sleep(REPLACE_DELAY_SECONDS)
 
 
-def identity(folder: Path, song: Song) -> dict[str, Any]:
+def identity(folder: Path, song: Song) -> dict[str, str | int]:
     source = song.source
     if source is None:
         raise ValueError("음원이 없습니다.")

@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from thebooth.jobs import EVENT_LIMIT, JobQueue
+from thebooth.jobs import EVENT_LIMIT, JobQueue, JobSnapshot
 from thebooth.progress import Progress
 
 
-def wait_for(queue: JobQueue, job_id: str, status: str) -> dict[str, object]:
+def wait_for(queue: JobQueue, job_id: str, status: str) -> JobSnapshot:
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         snapshot = queue.get(job_id)

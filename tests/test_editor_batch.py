@@ -1,5 +1,6 @@
 """새 편집기의 일괄 저장과 구간 파형은 임시 데이터만 사용한다."""
 
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from itertools import pairwise
@@ -17,6 +18,7 @@ from tests.test_song_library import make_library, song_client
 from tests.test_timing_editor import _long_song
 from thebooth import align, audio, lyrics, song_timing, subtitles, timing, timing_batch, waveform
 from thebooth.subtitles.blocks import place_blocks
+from thebooth.timing_batch import TimingProblem, TimingUpdate
 
 
 @pytest.fixture(autouse=True)
@@ -28,8 +30,8 @@ def _successful_batch_results_generate_ass(tmp_path: Path, monkeypatch: pytest.M
         path: Path,
         units: list[lyrics.LyricUnit],
         alignment: align.Alignment,
-        updates: list[dict[str, Any]],
-    ) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]], list[dict[str, Any]]]:
+        updates: list[TimingUpdate],
+    ) -> tuple[timing.Edits, list[timing.TimingRow], list[TimingProblem]]:
         nonlocal serial
         data, rows, problems = original(path, units, alignment, updates)
         if not any(problem["level"] == "error" for problem in problems):
@@ -88,7 +90,7 @@ def test_batch_end_to_end_and_atomic_validation(tmp_path: Path) -> None:
         assert original == subtitles.generate(
             units, aligned, overrides=timing.overrides(lib.timing_blocks(song_id))
         )
-        update: list[dict[str, Any]] = [{"index": 2, "chars": [[12.5, 13.5]]}]
+        update: list[TimingUpdate] = [{"index": 2, "chars": [[12.5, 13.5]]}]
         _, preview, issues = timing_batch.prepare_batch(path, units, aligned, update)
         assert not issues and not path.exists()
         assert preview[2]["chars"][0]["start"] == 12.5
@@ -104,8 +106,8 @@ def test_batch_end_to_end_and_atomic_validation(tmp_path: Path) -> None:
             reread[key] for key in ("auto_start", "auto_end", "output_start", "output_end")
         ] == [14, 15, 12.5, 13.5]
         v2 = timing._load(path)
-        assert v2["version"] == 2 and v2["counts"]
-        entry = v2["blocks"][timing.text_key("다")][0]
+        assert json.loads(path.read_text(encoding="utf-8"))["version"] == 2 and v2.counts
+        entry = v2.blocks[timing.text_key("다")][0]
         assert entry == {"occurrence": 0, "span": [12.5, 13.5], "chars": [[12.5, 13.5]]}
         exported = subtitles.generate(
             units, aligned, overrides=timing.overrides(lib.timing_blocks(song_id))
@@ -451,7 +453,7 @@ def test_shared_same_slot_cases_match_output_rules(tmp_path: Path) -> None:
         ]
         path = tmp_path / "timing.json"
         path.unlink(missing_ok=True)
-        updates: list[dict[str, Any]]
+        updates: list[TimingUpdate]
         if case.get("kind") == "reset":
             original, _, initial_problems = timing_batch.prepare_batch(
                 path,

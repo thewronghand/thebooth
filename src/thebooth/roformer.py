@@ -10,7 +10,6 @@ state_dict 키가 정확히 맞는다 — 0.4 이후는 구조가 바뀌어 로�
 import pickle
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -19,6 +18,7 @@ import torch.nn.functional as F  # noqa: N812
 from bs_roformer import MelBandRoformer
 
 from thebooth.audio import Audio
+from thebooth.models import RoformerConfig
 from thebooth.progress import NullProgress, Progress
 from thebooth.stems import Stems
 
@@ -30,7 +30,7 @@ INPUT_PEAK = 0.9
 ChunkProgress = Callable[[int, int], None]
 
 
-def load_model(config: dict[str, Any], checkpoint: Path, device: str) -> MelBandRoformer:
+def load_model(config: RoformerConfig, checkpoint: Path, device: str) -> MelBandRoformer:
     hop = int(config["model"]["stft_hop_length"])
     if int(config["chunk_size"]) % hop:
         # 0.3.10은 출력 길이를 hop 배수로 자른다 — 나누어떨어져야 구간 길이와 출력 길이가 같다
@@ -124,7 +124,7 @@ def demix(
 def separate(
     mix: Audio,
     model: MelBandRoformer,
-    config: dict[str, Any],
+    config: RoformerConfig,
     device: str,
     on_chunk: ChunkProgress | None = None,
     *,

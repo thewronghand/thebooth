@@ -39,6 +39,7 @@ from thebooth.visualizer.common import (
     wide_box,
 )
 from thebooth.visualizer.live import FrameRequest, FrameRequests, Rejected
+from thebooth.visualizer.payload import VisualizerRequests
 
 
 def _request(resolution: Any = "1280x720", duration: float = 1.0, **values: Any) -> FrameRequest:
@@ -90,7 +91,7 @@ def test_two_slots_send_only_the_slots_packed_and_tiles_rebuild_the_layer(resolu
     layer = request.spec["layer"]
     width, height = layer["width"], layer["height"]
     assert (width, height) == (round(1200 * factor), round(260 * factor))
-    assert layer["frame"] == list(request.size)
+    assert layer["frame"] == request.size
     assert layer["tiles"] == [tile._asdict() for tile in request.tiles]
     # 조각은 보낸 프레임 안에서 겹치지 않고, 레이어 안에서도 겹치지 않는다.
     sent = np.zeros(request.size[::-1], int)
@@ -121,15 +122,15 @@ def test_the_layer_place_size_and_frame_count() -> None:
     assert small.batches == 47 and small.batch_bytes(46) == 3 * 260 * 260 * 4
     spec = large.spec
     assert spec["layer"] == {
-        "box": [40.0, 448.0, 300.0, 708.0],
+        "box": (40.0, 448.0, 300.0, 708.0),
         "width": 390,
         "height": 390,
-        "frame": [390, 390],
+        "frame": (390, 390),
         "tiles": [{"x": 0, "y": 0, "width": 390, "height": 390, "to_x": 0, "to_y": 0}],
     }
     assert (spec["factor"], spec["frames"], spec["batch"], spec["fps"]) == (1.5, 371, 8, 30)
     assert (spec["square_view"], spec["wide_view"], spec["opacity"]) == ("radar", "off", 60)
-    assert spec["notes"] == [[0.1, 0.5, 60]] and spec["shade"] == [[0.0, "dark"]]
+    assert spec["notes"] == [(0.1, 0.5, 60)] and spec["shade"] == [(0.0, "dark")]
 
 
 class Pipe(io.BytesIO):
@@ -249,7 +250,7 @@ def test_waiting_for_requests_wakes_when_one_opens_and_closes() -> None:
     requests = FrameRequests()
     empty = requests.wait(-1, timeout=0)
     assert empty["requests"] == []
-    seen: list[dict[str, Any]] = []
+    seen: list[VisualizerRequests] = []
     waiter = threading.Thread(target=lambda: seen.append(requests.wait(empty["version"], 5)))
     waiter.start()
     request = _request()

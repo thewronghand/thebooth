@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal, TypedDict
 
 from thebooth import models
 from thebooth.alignment_report import AlignmentFailed
@@ -37,11 +37,27 @@ class QueueStopped(Exception):
     """서버 종료 중에는 새 작업을 받을 수 없다."""
 
 
+class JobSnapshot(TypedDict):
+    id: str
+    kind: str
+    created_at: str
+    status: JobStatus
+    stage: str | None
+    progress: float | None
+    message: str | None
+    # 작업마다 다른 결과를 JSON으로 바꾼 값
+    result: object
+    error: str | None
+    detail: dict[str, object] | None
+    cancel_requested: bool
+    partial: dict[str, str] | None
+
+
 @dataclass(frozen=True)
 class JobEvent:
     id: int
     event: str
-    data: dict[str, Any]
+    data: JobSnapshot
 
 
 @dataclass
@@ -56,7 +72,7 @@ class _Job:
     message: str | None = None
     result: object = None
     error: str | None = None
-    detail: dict[str, Any] | None = None
+    detail: dict[str, object] | None = None
     total: int | None = None
     cancelled: bool = False
     # 지금까지 완성한 출력. 끝까지 만들지 못했을 때만 partial로 알린다.
@@ -67,7 +83,7 @@ class _Job:
     events: deque[JobEvent] = field(default_factory=lambda: deque(maxlen=EVENT_LIMIT))
 
 
-def _jsonable(value: object) -> Any:
+def _jsonable(value: object) -> object:
     if isinstance(value, Path):
         return str(value)
     if is_dataclass(value) and not isinstance(value, type):
@@ -138,7 +154,7 @@ class JobQueue:
         self._worker = threading.Thread(target=self._work, name="thebooth-worker", daemon=True)
         self._worker.start()
 
-    def _snapshot(self, job: _Job) -> dict[str, Any]:
+    def _snapshot(self, job: _Job) -> JobSnapshot:
         return {
             "id": job.id,
             "kind": job.kind,
@@ -151,7 +167,9 @@ class JobQueue:
             "error": job.error,
             "detail": job.detail,
             "cancel_requested": job.cancelled,
-            "partial": _jsonable(job.partial),
+            "partial": (
+                {name: str(path) for name, path in job.partial.items()} if job.partial else None
+            ),
         }
 
     def _emit(self, job: _Job, event: str) -> None:
@@ -190,17 +208,17 @@ class JobQueue:
             self._emit(job, "status")
             return job.id
 
-    def get(self, job_id: str) -> dict[str, Any] | None:
+    def get(self, job_id: str) -> JobSnapshot | None:
         with self.condition:
             job = self._jobs.get(job_id)
             return self._snapshot(job) if job is not None else None
 
-    def snapshot_with_sequence(self, job_id: str) -> tuple[dict[str, Any], int] | None:
+    def snapshot_with_sequence(self, job_id: str) -> tuple[JobSnapshot, int] | None:
         with self.condition:
             job = self._jobs.get(job_id)
             return (self._snapshot(job), job.next_event - 1) if job is not None else None
 
-    def recent(self) -> list[dict[str, Any]]:
+    def recent(self) -> list[JobSnapshot]:
         with self.condition:
             return [self._snapshot(job) for job in list(self._jobs.values())[-50:][::-1]]
 

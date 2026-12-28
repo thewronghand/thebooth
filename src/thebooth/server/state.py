@@ -5,16 +5,26 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from thebooth import library, paths, playback, playback_files, project, taste, waveform
-from thebooth.jobs import JobQueue
+from thebooth.jobs import JobQueue, JobSnapshot
 from thebooth.make_options import AlignerFactory, PitchFactory, SeparatorFactory, VideoRenderer
+from thebooth.project.workspace import ProjectState
+from thebooth.song_status import ActiveJob, SongDetail
 from thebooth.visualizer.live import FrameRequests
 
 
 class JobConflict(ValueError):
     pass
+
+
+class OpenSong(SongDetail):
+    """편집기가 여는 곡 하나."""
+
+    last_job: JobSnapshot | None
+    last_proxy_job: JobSnapshot | None
+    project_state: ProjectState
 
 
 @dataclass(frozen=True)
@@ -50,11 +60,11 @@ class ServerState:
     key_preview_lock: threading.Lock = field(default_factory=threading.Lock)
     peak_cache: playback.PeakCache = field(default_factory=playback.PeakCache)
 
-    def active_job(self, song_id: str) -> dict[str, Any] | None:
+    def active_job(self, song_id: str) -> ActiveJob | None:
         for jobs in (self.song_jobs, self.proxy_jobs):
             job_id = jobs.get(song_id)
             snapshot = self.queue.get(job_id) if job_id is not None else None
-            if snapshot is None:
+            if job_id is None or snapshot is None:
                 jobs.pop(song_id, None)
             elif snapshot["status"] in ("queued", "running"):
                 return {"job_id": job_id, "kind": snapshot["kind"], "status": snapshot["status"]}
@@ -70,19 +80,21 @@ class ServerState:
             self.taste_jobs.pop(song_id, None)
         return dict(jobs)
 
-    def editing_job(self, song_id: str) -> dict[str, Any] | None:
+    def editing_job(self, song_id: str) -> ActiveJob | None:
         job = self.active_job(song_id)
         return job if job is not None and job["kind"] != "proxy" else None
 
-    def song_detail(self, song: library.Song) -> dict[str, Any]:
+    def song_detail(self, song: library.Song) -> OpenSong:
         detail = self.song_library.detail(song)
-        detail["job"] = self.active_job(song.id)
         job_id = self.song_jobs.get(song.id)
-        detail["last_job"] = self.queue.get(job_id) if job_id is not None else None
         proxy_id = self.proxy_jobs.get(song.id)
-        detail["last_proxy_job"] = self.queue.get(proxy_id) if proxy_id is not None else None
-        detail["project_state"] = project.state(self.song_library, song)
-        return detail
+        return {
+            **detail,
+            "job": self.active_job(song.id),
+            "last_job": self.queue.get(job_id) if job_id is not None else None,
+            "last_proxy_job": self.queue.get(proxy_id) if proxy_id is not None else None,
+            "project_state": project.state(self.song_library, song),
+        }
 
     def no_active_job(self, song_id: str) -> None:
         if self.active_job(song_id) is not None:

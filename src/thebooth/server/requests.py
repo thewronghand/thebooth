@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from thebooth import library, make_options, playback, video_options
+from thebooth.timing_batch import TimingUpdate
 from thebooth.tone import ToneChoice
 from thebooth.visualizer.common import SquareView, VisualizerStyle, WideView
 
@@ -175,6 +176,9 @@ class TimingBatchItem(BaseModel):
     index: int
     chars: list[list[float]] | None = None
     span: list[float] | None = None
+
+    def update(self) -> TimingUpdate:
+        return {"index": self.index, "chars": self.chars, "span": self.span}
 
 
 class TimingBatchRequest(BaseModel):

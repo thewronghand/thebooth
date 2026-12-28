@@ -78,7 +78,13 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.Any".msg = "TypedDict·dataclass 같은 구체 타입이나 object를 쓴다"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["TID251"]
 
 [tool.mypy]
 python_version = "3.12"

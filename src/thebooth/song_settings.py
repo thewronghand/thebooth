@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from thebooth import make_check, models
 from thebooth.song import (
@@ -35,8 +35,8 @@ def update(
     title: str | None = None,
     artist: str | None = None,
     update_artist: bool = False,
-    settings: dict[str, Any] | None = None,
-    screen: dict[str, Any] | None = None,
+    settings: dict[str, object] | None = None,
+    screen: dict[str, object] | None = None,
     mixer_key: Variant | None = None,
 ) -> Song:
     with lib.lock:

@@ -9,7 +9,7 @@ import wave
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 import numpy as np
 
@@ -275,10 +275,15 @@ def read_sound(target: Path, kind: Literal["voice", "backing"], frame: int, fram
         return stream.read(frames * size)
 
 
-def pitch_of(target: Path) -> dict[str, Any]:
+class RecordedPitch(TypedDict):
+    hop: float
+    f0: list[float]
+
+
+def pitch_of(target: Path) -> RecordedPitch:
     if not (target / META).is_file():
         raise RecordingNotFound
-    value: dict[str, Any] = json.loads((target / PITCH).read_text(encoding="utf-8"))
+    value: RecordedPitch = json.loads((target / PITCH).read_text(encoding="utf-8"))
     return value
 
 

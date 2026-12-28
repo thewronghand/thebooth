@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from typing import Any
+from typing import TypedDict
 
 import numpy as np
 import numpy.typing as npt
@@ -37,6 +37,14 @@ TAIL_LENGTH = (0.3, 1.0)
 QUIET_RATIO = 0.1
 
 
+class Trim(TypedDict):
+    """끝을 당긴 줄과 당기기 전후의 끝 시각."""
+
+    line: int
+    before: float
+    after: float
+
+
 def envelope_of(mono: npt.NDArray[np.float32]) -> npt.NDArray[np.float64]:
     count = len(mono) // ENVELOPE_HOP
     if count == 0:
@@ -66,14 +74,14 @@ def _tail_end(envelope: npt.NDArray[np.float64], word: Word) -> float | None:
 
 def trim_tails(
     alignment: Alignment, mono16: npt.NDArray[np.float32]
-) -> tuple[Alignment, list[dict[str, Any]]]:
+) -> tuple[Alignment, list[Trim]]:
     """보컬이 끊긴 뒤까지 늘어진 단어의 끝을 끊긴 지점으로 당긴다.
 
     stable-ts는 줄의 마지막 음절을 다음 줄 직전까지 늘이는 일이 잦아 간주 내내 자막이 남는다.
     시작 시각과 단어 순서는 그대로 두고 끝만 줄이므로 다시 적용해도 결과가 같다.
     """
     envelope = envelope_of(mono16)
-    trims: list[dict[str, Any]] = []
+    trims: list[Trim] = []
     result: Alignment = []
     for line_index, words in enumerate(alignment):
         row: list[Word] = []
@@ -102,7 +110,7 @@ def _voiced_share(
 
 def attach_edges(
     alignment: Alignment, mono16: npt.NDArray[np.float32]
-) -> tuple[Alignment, list[dict[str, Any]]]:
+) -> tuple[Alignment, list[Trim]]:
     """쉼 건너편에 홀로 떨어진 줄의 첫·마지막 단어를 나머지 단어 옆으로 붙인다.
 
     stable-ts는 줄 앞뒤 쉼에서 첫 음절을 앞 줄 끝에, 마지막 음절을 다음 줄 앞에 두는 일이 잦다.
@@ -113,7 +121,7 @@ def attach_edges(
     level = voice_level(envelope)
     if level <= 0:
         return alignment, []
-    moved: list[dict[str, Any]] = []
+    moved: list[Trim] = []
     result: Alignment = []
     for line_index, words in enumerate(alignment):
         row = list(words)
@@ -140,9 +148,7 @@ def attach_edges(
     return result, moved
 
 
-def tidy(
-    alignment: Alignment, mono16: npt.NDArray[np.float32]
-) -> tuple[Alignment, list[dict[str, Any]]]:
+def tidy(alignment: Alignment, mono16: npt.NDArray[np.float32]) -> tuple[Alignment, list[Trim]]:
     """늘어진 끝을 자르고 떨어진 음절을 붙인다. 다시 적용해도 결과가 같다.
 
     늘어진 단어가 쉼을 덮고 있으면 틈이 보이지 않으므로 자르기가 먼저다.

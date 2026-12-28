@@ -7,7 +7,7 @@ import binascii
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -62,7 +62,7 @@ class ProjectFile(_Model):
     artist: str | None = None
     source: SourceRef | None = None
     background: BackgroundData | None = None
-    song: dict[str, Any]
+    song: dict[str, object]
     files: dict[str, str] = Field(default_factory=dict)
 
 
@@ -98,7 +98,7 @@ def read(path: Path) -> ProjectFile:
     return project
 
 
-def build_payload(lib: Library, song: Song, *, embed_background: bool = True) -> dict[str, Any]:
+def build_payload(lib: Library, song: Song, *, embed_background: bool = True) -> dict[str, object]:
     """저장할 내용. saved_at은 넣지 않는다(내용 해시에서 빼기 위해).
 
     embed_background=False면 배경을 바이트 대신 sha256으로 담는다(내용 해시 전용).
@@ -111,7 +111,7 @@ def build_payload(lib: Library, song: Song, *, embed_background: bool = True) ->
             if path.stat().st_size > MAX_SMALL_FILE:
                 raise ValueError(f"프로젝트에 담기에는 너무 큰 파일입니다: {name}")
             files[name] = path.read_text(encoding="utf-8")
-    background: dict[str, Any] | None = None
+    background: dict[str, object] | None = None
     if song.background is not None:
         path = folder / song.background.filename
         data = path.read_bytes()
@@ -125,7 +125,7 @@ def build_payload(lib: Library, song: Song, *, embed_background: bool = True) ->
             background["data"] = base64.b64encode(data).decode("ascii")
         else:
             background["sha256"] = hashlib.sha256(data).hexdigest()
-    source: dict[str, Any] | None = None
+    source: dict[str, object] | None = None
     if song.source is not None:
         source = {
             "path": song.source.origin_path,
@@ -149,7 +149,7 @@ def build_payload(lib: Library, song: Song, *, embed_background: bool = True) ->
     }
 
 
-def _hash_background(payload: dict[str, Any]) -> dict[str, Any]:
+def _hash_background(payload: dict[str, object]) -> dict[str, object]:
     """배경을 바이트 대신 sha256으로 넣은 payload."""
     background = payload.get("background")
     if not isinstance(background, dict) or "data" not in background:
@@ -165,14 +165,14 @@ def _hash_background(payload: dict[str, Any]) -> dict[str, Any]:
     return {**payload, "background": hashed}
 
 
-def digest_of(payload: dict[str, Any]) -> str:
+def digest_of(payload: dict[str, object]) -> str:
     """저장 여부 판정용 내용 해시."""
     body = {k: v for k, v in _hash_background(payload).items() if k != "saved_at"}
     text = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def digests_of(payload: dict[str, Any]) -> tuple[str, ...]:
+def digests_of(payload: dict[str, object]) -> tuple[str, ...]:
     """내용 해시와, 그림체(`visualizer_style`)를 곡마다 저장하던 버전이 같은 내용에 남긴 해시.
 
     그림체는 이제 읽을 때 버리므로 그 버전이 기록한 해시와 달라진다. 그것만으로 저장 안 된
@@ -180,8 +180,8 @@ def digests_of(payload: dict[str, Any]) -> tuple[str, ...]:
     """
     payload = _hash_background(payload)
     song = payload["song"]
-    defaults = song.get("export_defaults")
-    if not isinstance(defaults, dict):
+    defaults = song.get("export_defaults") if isinstance(song, dict) else None
+    if not isinstance(song, dict) or not isinstance(defaults, dict):
         return (digest_of(payload),)
     plain = without_legacy_style(defaults)
     return tuple(

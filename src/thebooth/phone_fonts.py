@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 from importlib import resources
-from typing import Any
+from typing import TypedDict
 
 from thebooth.subtitles import Faces, Metrics
 
@@ -17,14 +17,40 @@ SUBTITLE_KEYS = ("jp", "kr", "kr-bold")
 VISUALIZER_KEYS = ("mono", "mono-bold")
 
 
+class RequiredFont(TypedDict):
+    """연습 파일이 폰에 요구하는 글꼴 하나."""
+
+    key: str
+    family: str
+    weight: int
+    version: str
+    sha256: str
+
+
+class _Font(RequiredFont):
+    # `_Record.widths`의 이름
+    widths: str
+
+
+class _Widths(TypedDict):
+    height: int
+    # (건너뛸 글자 수, 이어지는 글자 수, 폭)을 이어 붙인 것
+    runs: list[int]
+
+
+class _Record(TypedDict):
+    fonts: list[_Font]
+    widths: dict[str, _Widths]
+
+
 @lru_cache(maxsize=1)
-def _record() -> dict[str, Any]:
+def _record() -> _Record:
     source = resources.files("thebooth").joinpath("phone_fonts.json")
-    record: dict[str, Any] = json.loads(source.read_text(encoding="utf-8"))
+    record: _Record = json.loads(source.read_text(encoding="utf-8"))
     return record
 
 
-def _face(key: str) -> dict[str, Any]:
+def _face(key: str) -> _Font:
     return next(face for face in _record()["fonts"] if face["key"] == key)
 
 
@@ -49,8 +75,16 @@ def faces() -> Faces:
     return Faces(jp=jp, box=jp, kr=kr, advances=advances)
 
 
-def required(*, subtitles: bool, visualizer: bool) -> list[dict[str, Any]]:
+def required(*, subtitles: bool, visualizer: bool) -> list[RequiredFont]:
     """연습 파일이 폰에 요구하는 글꼴. 폰 앱은 이 이름·버전의 파일을 한 벌만 갖고 있는다."""
     keys = (SUBTITLE_KEYS if subtitles else ()) + (VISUALIZER_KEYS if visualizer else ())
-    names = ("key", "family", "weight", "version", "sha256")
-    return [{name: _face(key)[name] for name in names} for key in keys]
+    return [
+        {
+            "key": face["key"],
+            "family": face["family"],
+            "weight": face["weight"],
+            "version": face["version"],
+            "sha256": face["sha256"],
+        }
+        for face in map(_face, keys)
+    ]

@@ -6,8 +6,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from thebooth.server.contract.common import Ok
 from thebooth.server.contract.editor import (
     LyricsEditorState,
@@ -40,14 +38,10 @@ from thebooth.server.contract.songs import (
     SongSummary,
     UnreadableSong,
 )
-from thebooth.server.contract.visualizer import (
-    VisualizerFrameSpec,
-    VisualizerRequests,
-    VisualizerScene,
-)
+from thebooth.visualizer.payload import VisualizerFrameSpec, VisualizerRequests, VisualizerScene
 
 # 성공(2xx) 응답. 키는 "메서드 경로"다.
-RESPONSES: dict[str, Any] = {
+RESPONSES: dict[str, object] = {
     "GET /health": Health,
     "POST /shutdown": Ok,
     "GET /models": list[Model],

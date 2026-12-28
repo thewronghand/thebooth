@@ -4,61 +4,17 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from thebooth.lyrics_editor import LyricsFormat
-from thebooth.server.contract.common import UNUSED, VocalNote
-
-
-class RubyGroup(TypedDict):
-    kanji_start: int
-    kanji_end: int
-    start: int
-    end: int
-    candidates: list[int]
-    selected: int
-    uncertain: bool
-    reading: int
-
-
-class LyricsBlock(TypedDict):
-    number: int
-    original: str
-    pronunciation: str
-    translation: str | None
-    ruby: list[RubyGroup]
-    syllables: int
-    pronunciation_syllables: int
-    error: str | None
-
-
-class ParsedLyrics(TypedDict):
-    blocks: list[LyricsBlock]
-    removed_sections: int
-    removed_notes: int
-    format: Literal["three_line", "lines"]
-    ruby: bool
+from thebooth.lyrics_editor import ParsedLyrics as ParsedLyrics
+from thebooth.server.contract.common import UNUSED
+from thebooth.song_lyrics import LyricsEditorState as LyricsEditorState
+from thebooth.timing import TimedCharacter
+from thebooth.timing_batch import TimingProblem
+from thebooth.visualizer.payload import VocalNote
+from thebooth.waveform import WaveformRange as WaveformRange
 
 
 class LyricsText(TypedDict):
     text: str
-
-
-class LyricsEditorBlock(TypedDict):
-    ruby: list[int]
-
-
-class LyricsEditorState(TypedDict):
-    version: NotRequired[int]
-    text: str
-    language: str
-    ruby: bool
-    format: LyricsFormat
-    blocks: list[LyricsEditorBlock]
-
-
-class TimedCharacter(TypedDict):
-    text: str
-    start: float
-    end: float
 
 
 class TimingBlock(TypedDict):
@@ -82,14 +38,6 @@ class TimingBlock(TypedDict):
     allowed_end: float
 
 
-class TimingProblem(TypedDict):
-    index: int
-    level: Literal["error", "warning"]
-    code: str
-    message: str
-    seconds: NotRequired[float]
-
-
 class Timing(TypedDict):
     blocks: list[TimingBlock]
 
@@ -105,14 +53,6 @@ class Waveform(TypedDict):
     values: list[tuple[float, float]]
     version: Annotated[NotRequired[int], UNUSED]
     key: Annotated[NotRequired[str], UNUSED]
-
-
-class WaveformRange(TypedDict):
-    duration: float
-    points: int
-    values: list[tuple[float, float]]
-    start: float
-    end: float
 
 
 class SongNotes(TypedDict):

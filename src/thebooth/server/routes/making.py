@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import FastAPI
 
 from thebooth import library, models, write_access
@@ -20,7 +18,7 @@ def add_make(app: FastAPI, state: ServerState) -> None:
     proxy_jobs = state.proxy_jobs
 
     @app.post("/songs/{song_id}/make", status_code=202)
-    def make_song(song_id: str) -> Any:
+    def make_song(song_id: str) -> object:
         with song_library.lock:
             song_library.read(song_id)
             if state.editing_job(song_id) is not None:
@@ -35,7 +33,7 @@ def add_make(app: FastAPI, state: ServerState) -> None:
             except (models.ModelNotInstalledError, KeyError, ValueError, OSError) as exc:
                 return error(str(exc.args[0]) if isinstance(exc, KeyError) else str(exc), 400)
 
-            def run(progress: Progress) -> dict[str, Any]:
+            def run(progress: Progress) -> object:
                 return song_library.make(
                     song_id,
                     prepared,
@@ -62,7 +60,7 @@ def add_export(app: FastAPI, state: ServerState) -> None:
     proxy_jobs = state.proxy_jobs
 
     @app.post("/songs/{song_id}/export", status_code=202)
-    def export_song(song_id: str, body: library.ExportRequest) -> Any:
+    def export_song(song_id: str, body: library.ExportRequest) -> object:
         options = body.settings()
         with song_library.lock:
             song_library.read(song_id)

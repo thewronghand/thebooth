@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from fastapi import FastAPI
@@ -32,7 +32,7 @@ def add_recording_analysis(app: FastAPI, state: ServerState) -> None:
     model_dir = state.model_dir
 
     @app.post("/songs/{song_id}/recordings/{recording_id}/analyze", status_code=202)
-    def analyze_recording(song_id: str, recording_id: str, body: RecordingRequest) -> Any:
+    def analyze_recording(song_id: str, recording_id: str, body: RecordingRequest) -> object:
         song, target = _recorded(state, song_id, recording_id)
         try:
             with song_library.lock:
@@ -59,7 +59,7 @@ def add_recording_analysis(app: FastAPI, state: ServerState) -> None:
         return {"job_id": queue.submit("recording", run)}
 
     @app.get("/songs/{song_id}/recordings/{recording_id}/pitch")
-    def recorded_pitch(song_id: str, recording_id: str) -> Any:
+    def recorded_pitch(song_id: str, recording_id: str) -> object:
         _song, target = _recorded(state, song_id, recording_id)
         return recording.pitch_of(target)
 
@@ -75,7 +75,7 @@ def add_recording_sound(app: FastAPI, state: ServerState) -> None:
         kind: Literal["voice", "backing"],
         frame: int,
         frames: int,
-    ) -> Any:
+    ) -> object:
         _song, target = _recorded(state, song_id, recording_id)
         if frame < 0 or not 0 < frames <= recording.MAX_READ_FRAMES:
             return error("읽을 구간이 올바르지 않습니다.", 400)
@@ -86,7 +86,7 @@ def add_recording_sound(app: FastAPI, state: ServerState) -> None:
         )
 
     @app.post("/songs/{song_id}/recordings/{recording_id}/export", status_code=202)
-    def export_recording(song_id: str, recording_id: str, body: RecordingExportRequest) -> Any:
+    def export_recording(song_id: str, recording_id: str, body: RecordingExportRequest) -> object:
         song, target = _recorded(state, song_id, recording_id)
 
         def run(progress: Progress) -> dict[str, Path]:
