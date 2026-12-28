@@ -1,8 +1,8 @@
 """크기를 바꾸거나 칸 안에 놓는 가사의 배치.
 
 블록의 모든 줄을 한 비율로 키우고 줄인다. 넘치는 줄은 둘로 나누되, 한 줄로 두고 줄일 때보다
-글자가 커질 때만 나눈다. 100%보다 줄일 때는 100%에서 칸에 들어간 크기를 기준으로 줄이므로,
-이미 칸에 맞춰 작아진 줄도 함께 작아진다.
+글자가 커질 때만 나눈다. 크기의 기준은 100%일 때 화면에 보이는 크기다. 그래서 이미 칸에 맞춰
+작아진 줄도 줄이면 더 작아지고, 키웠을 때 원문이 작아지지 않는다.
 전체 배경에 기본 크기인 가사는 `layout.block_layout`이 놓는다.
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 from thebooth import lyric_theme
@@ -19,14 +19,22 @@ from thebooth.lyrics import LyricUnit
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.breaks import halves
 from thebooth.subtitles.karaoke import escape
-from thebooth.subtitles.layout import WIDTH, BlockLayout, Line, Stroke, room, unit_lines
+from thebooth.subtitles.layout import (
+    WIDTH,
+    BlockLayout,
+    Line,
+    Stroke,
+    block_layout,
+    room,
+    unit_lines,
+)
 from thebooth.subtitles.typefaces import Faces
 from thebooth.subtitles.widths import MAX_WIDTH, box_width_factor
 from thebooth.visualizer.common import Scene
 
 JP_SIZE = 54.0
 SPLIT_JP_SIZE = 84.0  # 칸을 나눈 레이아웃의 원문 기본 크기. 글자 폭은 약 62px가 된다
-SMALLEST = 24.0 / JP_SIZE  # 원문이 24px보다 작아지면 읽을 수 없다
+SMALLEST = 24.0 / JP_SIZE  # 원문이 24px보다 작아지면 읽을 수 없다. 발음과 번역에는 걸지 않는다
 _RUBY_RISE = JP_SIZE * 0.45 * 1.3 + 3  # 원문 위로 루비가 차지하는 만큼
 _NEXT_ROW = {"JP": 62.0, "PRON": 44.0, "TRANS": 36.0}  # 둘로 나눈 줄 사이
 _RUBY_ROW = 30.0  # 나눈 둘째 줄에 루비가 있을 때 더 내리는 만큼
@@ -181,6 +189,31 @@ def _placed(fit: _Fit, zone: _Zone, rise: float, look: SubtitleLook) -> BlockLay
     )
 
 
+def _sizes(layout: BlockLayout) -> list[float]:
+    pairs = zip(layout.lines, layout.fitted, strict=True)
+    return [line.size if size is None else size for line, (size, _) in pairs]
+
+
+def _shrunk(base: BlockLayout, ratio: float) -> BlockLayout:
+    """전체 배경의 기본 배치를 줄마다 같은 비율로 줄인 것."""
+    smallest = SMALLEST * JP_SIZE
+    sizes = [size * ratio for size in _sizes(base)]
+    sizes[0] = max(sizes[0], min(sizes[0] / ratio, smallest))
+    lines = [
+        line._replace(
+            size=size,
+            spacing=line.spacing * ratio,
+            offset=line.offset * ratio,
+            overhang=line.overhang * ratio,
+        )
+        for line, size in zip(base.lines, sizes, strict=True)
+    ]
+    fitted: list[tuple[float | None, bool]] = [
+        (size, overflow) for size, (_, overflow) in zip(sizes, base.fitted, strict=True)
+    ]
+    return replace(base, lines=lines, fitted=fitted, stroke=Stroke(ratio, flat=False))
+
+
 def flow_layouts(
     units: list[LyricUnit],
     look: SubtitleLook,
@@ -192,9 +225,14 @@ def flow_layouts(
     split = look.layout.split is not None
     normal = SPLIT_JP_SIZE / JP_SIZE if split else 1.0
     wanted = look.lyric_scale / 100
+    side_width = room(scene, look.resolution).side_width
     layouts: list[BlockLayout] = []
     for index, unit in enumerate(units):
         zone = zones[index % 2]
+        base = None if split else block_layout(unit, index, look.theme, side_width)
+        if base is not None and wanted < 1:
+            layouts.append(_shrunk(base, wanted))
+            continue
         # 칸 안에서는 루비가 없는 줄도 같은 높이에서 시작하게 곡 전체에 루비 자리를 비운다.
         rise = (_RUBY_RISE + _SLACK * split) if ruby and (split or unit.ruby) else 0.0
         stacks = [
@@ -205,5 +243,6 @@ def flow_layouts(
         if wanted < 1:
             smaller = max(best.ratio * wanted, min(best.ratio, SMALLEST))
             best = _best(stacks, zone, rise, look.box, smaller)
-        layouts.append(_placed(best, zone, rise, look))
+        placed = _placed(best, zone, rise, look)
+        layouts.append(base if base is not None and placed.jp_size < base.jp_size else placed)
     return layouts

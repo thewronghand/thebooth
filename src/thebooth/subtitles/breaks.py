@@ -31,8 +31,12 @@ def _in_word(before: str, after: str) -> bool:
     )
 
 
-def _hangul(char: str) -> bool:
-    return "가" <= char <= "힣"
+def _in_korean_word(before: str, after: str) -> bool:
+    """한글과 거기 붙은 영문·숫자(`TV를`, `2024년`)의 가운데인지."""
+    return all(
+        "가" <= char <= "힣" or (char.isalnum() and unicodedata.east_asian_width(char) == "Na")
+        for char in before + after
+    )
 
 
 def halves(
@@ -72,7 +76,7 @@ def halves(
         return abs(width(first) - width(second))
 
     chosen = min(candidates, key=uneven)
-    between = [at for at in whole if not (_hangul(text[at - 1]) and _hangul(text[at]))]
+    between = [at for at in whole if not _in_korean_word(text[at - 1], text[at])]
     if spaces and between:
         even = min(between, key=uneven)
         if longer(chosen) > longer(even) * _LOPSIDED:

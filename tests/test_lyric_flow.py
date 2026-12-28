@@ -155,6 +155,7 @@ def _width(text: str) -> float:
         ("ね ああああああああ", "ね あああ", "あああああ"),
         ("아 가나다라마바사아", "아", "가나다라마바사아"),
         ("I abcdefghijk", "I", "abcdefghijk"),
+        ("오늘밤 Party에서만나요우리", "오늘밤", "Party에서만나요우리"),
     ],
 )
 def test_a_long_line_breaks_where_it_reads_best(text: str, first: str, second: str) -> None:
@@ -207,19 +208,64 @@ def test_a_line_splits_only_when_that_keeps_the_letters_larger() -> None:
     assert len(_jp(slight)) == 1
 
 
-@pytest.mark.parametrize("layout", [TALL, None])
-def test_lowering_the_size_always_makes_every_line_smaller(layout: Any) -> None:
-    values: dict[str, Any] = {"layout": layout} if layout else {}
-    full_rows = _unit("夜明けの窓に", "요아케노 마도니", "새벽 창가에", ((0, 2, "よあ"),))
-    long = _unit("とても長い長い影が坂道の向こうまで伸びていく午後の終わりにもう一度だけ")
-    sizes = (60, 80, 100)
-    found = [_layouts([full_rows, long], lyric_scale=size, **values) for size in sizes]
-    for blocks in zip(*found, strict=True):
-        largest = blocks[-1].lines[0].size
-        for size, block in zip(sizes, blocks, strict=True):
-            expected = max(largest * size / 100, 24)
-            assert block.lines[0].size == pytest.approx(expected, abs=0.2)
-            assert not any(over for _, over in block.fitted)
+def _drawn_sizes(units: list[LyricUnit], **values: Any) -> dict[tuple[str, int], float]:
+    """영상에 그려지는 (스타일, 블록)마다의 가장 작은 글자 크기."""
+    ass, _ = _ass(units, gap=9.0, **values)
+    found: dict[tuple[str, int], float] = {}
+    for style in ("JP", "PRON", "TRANS"):
+        plain = re.search(rf"^Style: {style},[^,]*,([\d.]+)", ass, re.MULTILINE)
+        assert plain is not None
+        shows: list[str] = []
+        for row in _events(ass, style):
+            if row[1] not in shows:
+                shows.append(row[1])
+            size = re.search(r"\\fs([\d.]+)", row[9])
+            key = (style, shows.index(row[1]))
+            found[key] = min(found.get(key, 999.0), float((size or plain)[1]))
+    return found
+
+
+LONG_KO = "바람이 불어오는 언덕 위에서 우리는 오래도록 노래했지"
+SIZED = [
+    unit
+    for text, *more in (
+        ("夜明けの窓に", "요아케노 마도니", "새벽 창가에", ((0, 2, "よあ"),)),
+        (LONG_KO, LONG_KO, f"{LONG_KO} {LONG_KO} {LONG_KO}"),
+        ("とても長い長い影が坂道の向こうまで伸びていく午後の終わりに",),
+        ("One more very long english line that never seems to end tonight", None, LONG_KO),
+    )
+    for unit in [_unit(text, *more)] * 2
+]
+
+
+@pytest.mark.parametrize("layout", [{}, {"layout": TALL}])
+@pytest.mark.parametrize("visual", [True, False])
+@pytest.mark.parametrize("ruby", [True, False])
+def test_the_size_on_screen_follows_the_slider(
+    layout: dict[str, Any], visual: bool, ruby: bool
+) -> None:
+    values = layout | {"ruby": ruby, "box": True}
+    if visual:
+        values["scene"] = Scene([Note(0, 9, 60)], "radar", "bars")
+    units = _numbered(SIZED)
+    normal = _drawn_sizes(units, **values)
+    assert len([key for key in normal if key[0] == "JP"]) == len(units)
+    for scaled in (60, 80, 95):
+        for key, size in _drawn_sizes(units, lyric_scale=scaled, **values).items():
+            floor = 24 if key[0] == "JP" else 0
+            wanted = max(normal[key] * scaled / 100, min(normal[key], floor))
+            assert size == pytest.approx(wanted, abs=0.6), (scaled, key)
+    for scaled in (105, 140, 180):
+        for key, size in _drawn_sizes(units, lyric_scale=scaled, **values).items():
+            if key[0] == "JP":
+                assert size >= normal[key] - 0.1, (scaled, key)
+
+
+def test_raising_the_size_never_shrinks_the_sung_line() -> None:
+    unit = _unit("봄날", "봄날", f"{LONG_KO} " * 6)
+    values: dict[str, Any] = {"box": True}
+    normal, raised = (_drawn_sizes([unit], lyric_scale=s, **values) for s in (100, 140))
+    assert raised["JP", 0] >= normal["JP", 0]
 
 
 def test_an_unreadably_long_line_stops_shrinking_and_is_counted() -> None:
