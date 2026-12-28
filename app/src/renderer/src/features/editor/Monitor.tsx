@@ -78,7 +78,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const { preview, previewable, error: previewError, rendererAttempt, markBroken, markReady } = useSubtitlePreview(api, { song, settings, views, draft, reloadKey, toneRevision })
   const ass = preview?.ass ?? null
   const shown = preview?.layout
-  const place = picturePlace(shown, layout !== undefined && preview === null)
+  const place = picturePlace(shown, layout !== undefined && preview === null && previewError === null)
   const stageStyle = preview && shown ? { backgroundColor: shown.canvas[preview.style] } : STAGE_STYLE
 
   function drawSubtitles(): void {

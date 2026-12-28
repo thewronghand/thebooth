@@ -643,3 +643,20 @@ it('세로 그림은 서버가 준 자리와 색으로 배경을 놓고, 응답 
   expect(stageStyle()).toEqual({ backgroundColor: '#101418' })
   expect(live()).toMatchObject({ second: 'off', layout: undefined, shownLayout: undefined })
 })
+
+it('세로 그림의 첫 미리보기가 실패하면 그림을 숨긴 채로 두지 않는다', async () => {
+  const preview = vi.fn().mockRejectedValue(new Error('실패'))
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, layout: 'tall', background: 'image' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const picture = () => element(parent!.tree, (item) => item.type === 'img').props.style
+  await parent.flush()
+  expect(picture()).toEqual({ visibility: 'hidden' })
+  await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(preview).toHaveBeenCalled()
+  expect(picture()).toBeUndefined()
+})

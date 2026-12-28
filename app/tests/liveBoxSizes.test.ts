@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DotCanvas } from '@/features/editor/live/dotCanvas'
 import type { Surface } from '@/features/editor/live/look'
-import { MINIMUM_BOX } from '@/features/editor/live/minimumBox'
 import type { Box } from '@/features/editor/live/scene'
 import { Trail } from '@/features/editor/live/trail'
 import { DOT_GLOBALS, KEPT, LOOK, keptHashes, moments, painterOf, recorder, type LiveStyle, type View } from './fixtures/liveCalls'
@@ -17,6 +16,15 @@ const STYLES = ['smooth', 'dots'] as const
 const SIZES: readonly Size[] = [[290, 290], [638, 216], [600, 260], [260, 520], [900, 400]]
 const LETTER = 0.6022
 const STAR_RADIUS = 1
+
+const MINIMUM_BOX: Readonly<Record<View, { width: number; height: number }>> = {
+  radar: { width: 260, height: 200 },
+  graph: { width: 220, height: 180 },
+  trail: { width: 260, height: 180 },
+  bars: { width: 480, height: 110 },
+  heat: { width: 240, height: 110 },
+  rhythm: { width: 480, height: 110 }
+}
 
 const sizesOf = (view: View): readonly Size[] => [[MINIMUM_BOX[view].width, MINIMUM_BOX[view].height], ...SIZES]
 const boxOf = ([width, height]: Size): Box => [40, 100, 40 + width, 100 + height]

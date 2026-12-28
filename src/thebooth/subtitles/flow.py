@@ -1,7 +1,9 @@
 """크기를 바꾸거나 칸 안에 놓는 가사의 배치.
 
 블록의 모든 줄을 한 비율로 키우고 줄인다. 넘치는 줄은 둘로 나누되, 한 줄로 두고 줄일 때보다
-글자가 커질 때만 나눈다. 전체 배경에 기본 크기인 가사는 `layout.block_layout`이 놓는다.
+글자가 커질 때만 나눈다. 100%보다 줄일 때는 100%에서 칸에 들어간 크기를 기준으로 줄이므로,
+이미 칸에 맞춰 작아진 줄도 함께 작아진다.
+전체 배경에 기본 크기인 가사는 `layout.block_layout`이 놓는다.
 """
 
 from __future__ import annotations
@@ -135,12 +137,16 @@ def _stacked(rows: tuple[list[_Part], ...], unit: LyricUnit, ruby: bool, full: b
 def _fit(parts: list[_Part], zone: _Zone, rise: float, box: bool, wanted: float) -> _Fit:
     last = parts[-1].line
     height = rise + last.offset + last.size * (1.3 if box else 1.0)
-    ratio = min(
-        wanted,
+    room_for = min(
         (zone.bottom - zone.top) / height,
         *(zone.width / part.factor for part in parts if part.factor > 0),
     )
-    return _Fit(math.floor(ratio * 1000) / 1000, parts)
+    return _Fit(min(wanted, math.floor(room_for * 1000) / 1000), parts)
+
+
+def _best(stacks: list[list[_Part]], zone: _Zone, rise: float, box: bool, wanted: float) -> _Fit:
+    fits = [_fit(parts, zone, rise, box, wanted) for parts in stacks]
+    return max(fits, key=lambda fit: (fit.ratio, -len(fit.parts)))
 
 
 def _placed(fit: _Fit, zone: _Zone, rise: float, look: SubtitleLook) -> BlockLayout:
@@ -184,16 +190,20 @@ def flow_layouts(
 ) -> list[BlockLayout]:
     zones = _zones(look, scene)
     split = look.layout.split is not None
-    wanted = look.lyric_scale / 100 * (SPLIT_JP_SIZE / JP_SIZE if split else 1.0)
+    normal = SPLIT_JP_SIZE / JP_SIZE if split else 1.0
+    wanted = look.lyric_scale / 100
     layouts: list[BlockLayout] = []
     for index, unit in enumerate(units):
         zone = zones[index % 2]
         # 칸 안에서는 루비가 없는 줄도 같은 높이에서 시작하게 곡 전체에 루비 자리를 비운다.
         rise = (_RUBY_RISE + _SLACK * split) if ruby and (split or unit.ruby) else 0.0
-        fits = [
-            _fit(_stacked(rows, unit, ruby, not split), zone, rise, look.box, wanted)
+        stacks = [
+            _stacked(rows, unit, ruby, not split)
             for rows in itertools.product(*_choices(unit, look, ruby, faces))
         ]
-        best = max(fits, key=lambda fit: (fit.ratio, -len(fit.parts)))
+        best = _best(stacks, zone, rise, look.box, normal * max(wanted, 1.0))
+        if wanted < 1:
+            smaller = max(best.ratio * wanted, min(best.ratio, SMALLEST))
+            best = _best(stacks, zone, rise, look.box, smaller)
         layouts.append(_placed(best, zone, rise, look))
     return layouts

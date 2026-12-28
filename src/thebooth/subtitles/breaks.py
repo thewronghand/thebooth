@@ -9,6 +9,7 @@ _CLOSERS = set("、。，．・：；！？,.:;!?…‥’”'\")]}）］｝」�
 _OPENERS = set("‘“([{（［｛「『【〈《〔")
 _SMALL_KANA = set("ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶｧｨｩｪｫｬｭｮｯｰ")
 _JOINER = "\u200d"
+_LOPSIDED = 1.25  # 띄어쓰기에서 나눈 긴 쪽이 이만큼 더 길면 글자 사이에서 나눈다
 Groups = tuple[tuple[int, int, str], ...]
 
 
@@ -30,12 +31,17 @@ def _in_word(before: str, after: str) -> bool:
     )
 
 
+def _hangul(char: str) -> bool:
+    return "가" <= char <= "힣"
+
+
 def halves(
     text: str, width: Callable[[str], float], groups: Groups = ()
 ) -> tuple[tuple[int, str], tuple[int, str]] | None:
     """두 줄의 (시작 글자, 글). 나눌 곳이 없으면 None.
 
     띄어쓰기가 있으면 거기서, 없으면 글자 사이에서 두 줄의 폭이 가장 비슷해지는 곳을 고른다.
+    띄어쓰기가 한쪽 끝에 치우친 줄은 글자 사이에서 나누되 한글 낱말은 가르지 않는다.
     루비 한 덩이는 가르지 않고, 영어 낱말 가운데는 달리 나눌 곳이 없을 때만 자른다.
     """
 
@@ -57,8 +63,18 @@ def halves(
     if not candidates:
         return None
 
+    def longer(at: int) -> float:
+        (_, first), (_, second) = parts(at)
+        return max(width(first), width(second))
+
     def uneven(at: int) -> float:
         (_, first), (_, second) = parts(at)
         return abs(width(first) - width(second))
 
-    return parts(min(candidates, key=uneven))
+    chosen = min(candidates, key=uneven)
+    between = [at for at in whole if not (_hangul(text[at - 1]) and _hangul(text[at]))]
+    if spaces and between:
+        even = min(between, key=uneven)
+        if longer(chosen) > longer(even) * _LOPSIDED:
+            chosen = even
+    return parts(chosen)

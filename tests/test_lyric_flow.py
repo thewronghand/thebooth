@@ -151,6 +151,10 @@ def _width(text: str) -> float:
         ("あabcdef", "あ", "abcdef"),
         ("abcdef", "abc", "def"),
         ("가e\u0301나", "가", "e\u0301나"),
+        # 띄어쓰기가 한쪽 끝에만 있는 줄
+        ("ね ああああああああ", "ね あああ", "あああああ"),
+        ("아 가나다라마바사아", "아", "가나다라마바사아"),
+        ("I abcdefghijk", "I", "abcdefghijk"),
     ],
 )
 def test_a_long_line_breaks_where_it_reads_best(text: str, first: str, second: str) -> None:
@@ -201,6 +205,21 @@ def test_a_line_splits_only_when_that_keeps_the_letters_larger() -> None:
         [_unit("바람이 불어오는 언덕 위에", "바람", "wind", ((0, 1, "か"),))], layout=TALL
     )
     assert len(_jp(slight)) == 1
+
+
+@pytest.mark.parametrize("layout", [TALL, None])
+def test_lowering_the_size_always_makes_every_line_smaller(layout: Any) -> None:
+    values: dict[str, Any] = {"layout": layout} if layout else {}
+    full_rows = _unit("夜明けの窓に", "요아케노 마도니", "새벽 창가에", ((0, 2, "よあ"),))
+    long = _unit("とても長い長い影が坂道の向こうまで伸びていく午後の終わりにもう一度だけ")
+    sizes = (60, 80, 100)
+    found = [_layouts([full_rows, long], lyric_scale=size, **values) for size in sizes]
+    for blocks in zip(*found, strict=True):
+        largest = blocks[-1].lines[0].size
+        for size, block in zip(sizes, blocks, strict=True):
+            expected = max(largest * size / 100, 24)
+            assert block.lines[0].size == pytest.approx(expected, abs=0.2)
+            assert not any(over for _, over in block.fitted)
 
 
 def test_an_unreadably_long_line_stops_shrinking_and_is_counted() -> None:
