@@ -675,6 +675,33 @@ it('콜라주는 같은 그림을 확대한 칸을 하나 더 놓고, 원본 영
   expect(closeup()).toBeUndefined()
 })
 
+it('확대한 칸은 원본 영상의 새 장면마다 다시 그리고, 사라지면 멈춘다', async () => {
+  vi.stubGlobal('HTMLMediaElement', { HAVE_CURRENT_DATA: 2 })
+  const frames = new Map<number, () => void>()
+  let requested = 0
+  const player = { videoWidth: 1920, videoHeight: 1080, readyState: 2, requestVideoFrameCallback: (call: () => void) => { frames.set(++requested, call); return requested }, cancelVideoFrameCallback: (id: number) => frames.delete(id) }
+  const drawImage = vi.fn()
+  const surface = { width: 300, height: 150, getContext: () => ({ drawImage }) }
+  const ref = { current: player as unknown as HTMLVideoElement }
+  parent = new HookHarness(() => {
+    const tree = VideoEcho({ video: ref, className: '', style: {} })
+    setRef(tree as Element, surface)
+    return tree
+  })
+  await parent.flush()
+  expect([surface.width, surface.height]).toEqual([1920, 1080])
+  expect(drawImage).toHaveBeenCalledTimes(1)
+  for (const drawn of [2, 3]) {
+    const [id, call] = [...frames][0]!
+    frames.delete(id); call()
+    expect(drawImage).toHaveBeenCalledTimes(drawn)
+    expect(frames.size).toBe(1)
+  }
+  expect(drawImage).toHaveBeenLastCalledWith(player, 0, 0, 1920, 1080)
+  parent.unmount(); parent = undefined
+  expect(frames.size).toBe(0)
+})
+
 it('세로 그림의 첫 미리보기가 실패하면 그림을 숨긴 채로 두지 않는다', async () => {
   const preview = vi.fn().mockRejectedValue(new Error('실패'))
   const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
