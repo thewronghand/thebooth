@@ -3,7 +3,7 @@ import { Checkbox, Modal } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import type { ExportSettings, Model, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
-import { snapshot } from './fixtures'
+import { alignmentIssues, exportDefaults, exportedDefaults, modelOf, snapshot, songOf, songSource } from './fixtures'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const warn = vi.hoisted(() => vi.fn())
@@ -15,9 +15,9 @@ import { ExportForm } from '@/features/songs/ExportForm'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { initialExport } from '@/features/songs/songLogic'
 
-const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true }
-const defaults: ExportSettings = { formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1920x1080', background: 'solid', box: true, box_opacity: 75 }
-const song: Song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: defaults, last_job: null }
+const ffmpeg: Model = modelOf({ id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true })
+const defaults = exportedDefaults({ formats: ['mp4'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1920x1080', background: 'solid', box: true, box_opacity: 75 })
+const song: Song = songOf({ id: 'song', title: '곡', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: defaults, last_job: null })
 let harness: HookHarness | undefined
 afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals() })
 function element(tree: ReactNode, test: (item: Element) => boolean): Element { const value = findElement(tree, test); if (!value) throw new Error('요소가 없습니다.'); return value }
@@ -41,7 +41,7 @@ describe('내보내기 흐름', () => {
     click(footer(harness.tree, '닫기')); expect(onClose).toHaveBeenCalledOnce(); expect(onCancel).not.toHaveBeenCalled()
   })
   it('진행 중 작업과 마지막 결과로 다시 열고 결과 뒤 새 내보내기를 시작한다', async () => {
-    const done = snapshot({ kind: 'export', status: 'done', result: { variants: [{ paths: { mp3: '/tmp/a.mp3' } }] } })
+    const done = snapshot({ kind: 'export', status: 'done', result: { variants: [{ label: '원키', paths: { mp3: '/tmp/a.mp3' } }] } })
     let current: Song = { ...song, job: { job_id: done.id, kind: 'export', status: 'running' } }
     let job = { ...done, status: 'running' as const }
     harness = new HookHarness(() => ExportModal({ song: current, models: [ffmpeg], busy: false, visible: true, error: null, job: { snapshot: job, lastSequence: 0, error: null }, snapshot: job, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport: async () => true }))
@@ -80,7 +80,7 @@ describe('내보내기 흐름', () => {
     expect(element(harness.tree, (item) => item.type === SongJobProgress).props.fallback).toEqual(done)
   })
   it('미해결 임시 타이밍은 가사 포함 시 확인하며 대상이 바뀌면 취소한다', async () => {
-    let current: Song = { ...song, alignment_issues: { kind: 'alignment', reason: 'partial', message: '확인', suggestions: [], failed_blocks: [1], suspects: [], resolved_blocks: [], log_path: null } }
+    let current: Song = { ...song, alignment_issues: alignmentIssues({ kind: 'alignment', reason: 'partial', message: '확인', suggestions: [], failed_blocks: [1], suspects: [], resolved_blocks: [], log_path: null }) }
     const onExport = vi.fn(async () => true)
     harness = new HookHarness(() => ExportModal({ song: current, models: [ffmpeg], busy: false, visible: true, error: null, job: { snapshot: null, lastSequence: 0, error: null }, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport }))
     await harness.flush()
@@ -111,10 +111,10 @@ describe('내보내기 흐름', () => {
     expect(lyrics()).toEqual({ checked: false, disabled: true, reason: "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다." })
   })
   it('화면 값만 저장된 곡도 나머지 내보내기 기본값을 유지한다', () => {
-    expect(initialExport({ resolution: '1920x1080', box_opacity: 80 })).toMatchObject({ formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, output_dir: '', resolution: '1920x1080', box_opacity: 80 })
+    expect(initialExport(exportDefaults({ resolution: '1920x1080', box_opacity: 80 }))).toMatchObject({ formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, output_dir: '', resolution: '1920x1080', box_opacity: 80 })
   })
   it.each([[null, true], [true, true], [false, false]] as const)('정렬된 곡에서 가사 기본값 %s를 %s로 복원한다', async (saved, expected) => {
-    const current: Song = { ...song, export_defaults: { ...defaults, lyrics: saved } }
+    const current: Song = songOf({ ...song, export_defaults: { ...defaults, lyrics: saved } })
     harness = new HookHarness(() => ExportModal({ song: current, models: [ffmpeg], busy: false, visible: true, error: null, job: { snapshot: null, lastSequence: 0, error: null }, snapshot: null, variants: [], onClose: () => {}, onPrepare: () => {}, onCancel: () => {}, onExport: async () => true }))
     await harness.flush()
     expect((element(harness.tree, (item) => item.type === ExportForm).props.value as ExportSettings).lyrics).toBe(expected)

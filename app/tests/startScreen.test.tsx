@@ -24,6 +24,7 @@ import { createLeaveGuards } from '@/features/editor/leaveGuards'
 import type { ProjectHandle } from '@/features/editor/projectSave'
 import { Button, Modal, Tooltip, UnstyledButton } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
+import { songOf, songSource } from './fixtures'
 
 const legacyProps = { legacyDeferred: false, onDeferLegacy: vi.fn(), onOpenSong: vi.fn(), onMigratingChange: vi.fn() }
 const harnesses: HookHarness[] = []
@@ -127,7 +128,7 @@ it('사이드바 톱니바퀴는 환경 설정을 연다', async () => {
   expect(onSettings).toHaveBeenCalledOnce()
 })
 
-const empty: Song = { id: 'empty', title: '제목 없음', added_at: null, unreadable: false, status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: null, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
+const empty: Song = songOf({ id: 'empty', title: '제목 없음', unreadable: false, status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: null, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' }, has_lyrics_extra: false, export_defaults: null, last_job: null })
 function session(song: Song, setSong: (value: Song) => void) {
   return { song, pending: false, jobId: null, jobKind: null, job: { snapshot: null, error: null, lastSequence: 0 }, snapshot: null, error: null, variants: [], setSong, refresh: async () => song, update: async () => song, start: async () => true, cancel: async () => {}, startProxy: async () => true }
 }
@@ -149,7 +150,7 @@ async function mountEmpty(api: Partial<Api>, setSong: (value: Song) => void, ext
 }
 
 it('음원 없는 프로젝트는 편집기 틀 위에 음원 넣기 창을 띄우고, 음원을 고르면 넣은 뒤 편집기로 바뀌어 닫을 수 있는 만들기 창을 띄우며, 첫 만들기 전에 내려가면 다시 열 때도 띄운다', async () => {
-  const withSource: Song = { ...empty, title: '원곡', source: { filename: 'source.wav', original_name: '원곡.wav', sha256: 'a', size: 1 } }
+  const withSource: Song = { ...empty, title: '원곡', source: songSource({ filename: 'source.wav', original_name: '원곡.wav', sha256: 'a', size: 1 }) }
   const setSource = vi.fn(async () => withSource)
   const setSong = vi.fn()
   vi.stubGlobal('window', { thebooth: { openFile: async () => '/music/원곡.wav' } })
@@ -236,7 +237,7 @@ it('곡을 불러오면 저장 손잡이를 등록하고 저장 상태를 알리
   expect(handles[0].status()).toEqual({ path: null, title: '제목 없음', dirty: false })
   expect(onProjectStatus).toHaveBeenLastCalledWith({ path: null, title: '제목 없음', dirty: false })
   expect(shell(content).props.project).toEqual({ path: null, title: '제목 없음', dirty: false })
-  const edited: Song = { ...empty, title: '새 곡', source: { filename: 'source.wav', original_name: '원곡.wav', sha256: 'a', size: 1 }, project_state: { id: 'p', path: '/docs/새 곡.booth', dirty: true } }
+  const edited: Song = { ...empty, title: '새 곡', source: songSource({ filename: 'source.wav', original_name: '원곡.wav', sha256: 'a', size: 1 }), project_state: { id: 'p', path: '/docs/새 곡.booth', dirty: true } }
   shared.session = session(edited, () => {}); parent.rerender(); await parent.flush()
   expect(onProjectStatus).toHaveBeenLastCalledWith({ path: '/docs/새 곡.booth', title: '새 곡', dirty: true })
   expect(registerProject).toHaveBeenCalledOnce()

@@ -6,14 +6,15 @@ import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { RubyHowTo, RUBY_HOWTO_LABEL, RUBY_HOWTO_ROUNDS } from '@/features/songs/RubyHowTo'
 import { KANA_BORDER_CLASS_NAME, RubyPreview, UNCERTAIN_CLASS_NAME } from '@/features/songs/RubyPreview'
 import type { Api, Song } from '@/lib/api'
+import { songOf, songSource } from './fixtures'
 
-const song: Song = {
+const song: Song = songOf({
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
   status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null,
-  background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 },
+  background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }),
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' },
   has_lyrics_extra: false, export_defaults: null, last_job: null
-}
+})
 
 describe('진행률과 가사 단계 표시', () => {
   it('결정형 진행률은 0~100으로 바꾸고 범위를 제한한다', () => {

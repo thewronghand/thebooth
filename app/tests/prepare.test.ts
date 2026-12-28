@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { ApiError, errorMessage, type Model } from '@/lib/api'
 import { initialJobEventsState } from '@/lib/jobEvents'
 import { canPullModel, downloadProgressLabel, formatSize, licenseLabel, licenseLink, modelDisplayState, modelSections, purposeLabel, supportedModels } from '@/features/prepare/modelDisplay'
-import { snapshot } from './fixtures'
+import { modelOf, snapshot } from './fixtures'
 import { runtimeDisplay, runtimeDownloadNotice, variantName } from '@/features/prepare/runtimeDisplay'
 import { appScreen, appView, canRebuildRuntime, windowLayoutOf } from '@/features/prepare/appView'
 import { runtimeVariantChoices } from '@shared/ipc'
 
-const model: Model = {
+const model: Model = modelOf({
   id: 'model', arch: 'test', purpose: 'vocal-separation', description: '설명', details: null,
   license: 'MIT', size: 84_025_461, installed: false, supported: true
-}
+})
 
 describe('준비 화면 표시', () => {
   it('실행 환경이 준비되지 않으면(첫 실행·재구성·실패) 실행 환경 준비 화면만 표시한다', () => {

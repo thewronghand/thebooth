@@ -4,16 +4,16 @@ import { ExportForm } from '@/features/songs/ExportForm'
 import { outputGroups } from '@/features/songs/songOutput'
 import { exportProblem, exportRequest, initialExport, toggleFormat } from '@/features/songs/songLogic'
 import type { ExportSettings, JobSnapshot, Model, Song } from '@/lib/api'
-import { screenText } from './fixtures'
+import { exportDefaults, modelOf, screenText, songOf, songSource } from './fixtures'
 
-const song: Song = {
+const song: Song = songOf({
   id: '20261216-abcdef', title: '종이배', added_at: '2026-12-16T00:00:00Z', unreadable: false,
   status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null,
-  source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 },
+  source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }),
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ja' },
   has_lyrics_extra: false, export_defaults: null, last_job: null
-}
-const ffmpeg: Model = { id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true }
+})
+const ffmpeg: Model = modelOf({ id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true })
 const form = (patch: Partial<ExportSettings>): ExportSettings => ({ ...initialExport(null), output_dir: '/tmp', ...patch })
 const draw = (value: ExportSettings, models: Model[] = [ffmpeg]) => renderToStaticMarkup(<ExportForm song={song} models={models} busy={false} onPrepare={() => {}} onExport={() => {}} value={value} onChange={() => {}} />)
 
@@ -22,7 +22,7 @@ describe('내보내기의 폰용 연습 파일', () => {
     expect(toggleFormat(['mp3'], 'boothplay', true)).toEqual(['mp3', 'boothplay'])
     expect(toggleFormat(['mp3', 'boothplay'], 'mp3', false)).toEqual(['boothplay'])
     expect(exportRequest(form({ formats: ['boothplay'] }), 'smooth').formats).toEqual(['boothplay'])
-    expect(initialExport({ formats: ['boothplay'] }).formats).toEqual(['boothplay'])
+    expect(initialExport(exportDefaults({ formats: ['boothplay'] })).formats).toEqual(['boothplay'])
     expect(screenText(draw(form({ formats: ['mp3'] })))).toContain('폰용 연습 파일')
   })
   it('이것만 고르면 화면 설정을 쓰고 파일 이름에 키를 붙이지 않는다', () => {

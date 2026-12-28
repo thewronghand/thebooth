@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError, type Api, type Song } from '@/lib/api'
 import type { JobEventsState } from '@/lib/jobEvents'
 import { HookHarness } from './hookHarness'
-import { snapshot } from './fixtures'
+import { snapshot, songOf, songSource } from './fixtures'
 
 const shared = vi.hoisted(() => ({ job: { snapshot: null, error: null, lastSequence: 0 } as JobEventsState }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -13,7 +13,7 @@ vi.mock('@/hooks/useJob', async () => {
 import { useSongController } from '@/features/songs/useSongController'
 import { exportRequest, initialExport } from '@/features/songs/songLogic'
 
-const song: Song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'stale' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
+const song: Song = songOf({ id: 'song', title: '곡', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'stale' }, has_lyrics: true, job: null, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null })
 const running: Song = { ...song, job: { job_id: 'job-1', kind: 'make', status: 'running' } }
 const done = snapshot({ id: 'job-1', status: 'done' })
 const ready: Song = { ...song, status: { ...song.status, alignment: 'ready' }, last_job: done }

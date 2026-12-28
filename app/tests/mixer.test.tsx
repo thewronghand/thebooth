@@ -9,6 +9,7 @@ import { laneMutes } from '@/features/editor/LaneHeads'
 import { Mixer } from '@/features/editor/Mixer'
 import { MixerEngine } from '@/features/editor/mixerEngine'
 import { useMixer, type LaneName } from '@/features/editor/useMixer'
+import { exportDefaults, snapshot, songOf, songSource } from './fixtures'
 
 class FakeGain {
   gain = { value: 1 }
@@ -52,7 +53,7 @@ class FakeContext {
   async resume() { if (FakeContext.hold) await new Promise<void>((resolve) => FakeContext.pending.push(resolve)) }
   async close() { this.closed = true }
 }
-const song: Song = { id: '20261113-abcdef', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'x', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: { guide_level_db: -6, mr_method: 'subtract' }, note_count: 2, last_job: null }
+const song: Song = songOf({ id: '20261113-abcdef', title: '곡', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'x', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: exportDefaults({ guide_level_db: -6, mr_method: 'subtract' }), note_count: 2, last_job: null })
 const bytes = (n: number) => Uint8Array.of(n).buffer
 let harness: HookHarness | undefined
 let visible: boolean
@@ -166,7 +167,7 @@ it('앞선 저장 응답이 다음 드래그 값을 덮지 않는다', async () 
   await mount(); await flush()
   mixer.setTrack('guide', { db: -3 }); await flush(); mixer.commitGuide(-3); await flush()
   mixer.setTrack('guide', { db: -4 }); await flush()
-  finish({ ...song, export_defaults: { ...song.export_defaults, guide_level_db: -3 } }); await flush()
+  finish({ ...song, export_defaults: exportDefaults({ ...song.export_defaults, guide_level_db: -3 }) }); await flush()
   expect(mixer.controls.guide.db).toBe(-4)
   expect(mixer.guideSaving).toBe(true)
   mixer.commitGuide(-4); await flush(); await flush()
@@ -187,7 +188,7 @@ it('저장 중이던 값으로 다시 돌아와도 응답 전에는 저장 완�
   mixer.setTrack('guide', { db: -3 }); await flush(); mixer.commitGuide(-3); await flush()
   expect(mixer.guideSaving).toBe(true)
   expect(update).toHaveBeenCalledTimes(1)
-  finish({ ...song, export_defaults: { ...song.export_defaults, guide_level_db: -3 } }); await flush()
+  finish({ ...song, export_defaults: exportDefaults({ ...song.export_defaults, guide_level_db: -3 }) }); await flush()
   expect(mixer.guideSaving).toBe(false)
 })
 
@@ -198,7 +199,7 @@ it('같은 값이 대기열에 다시 들어가도 마지막 응답만 곡 설�
   const saved = vi.fn(); onSaved = saved
   await mount(); await flush()
   for (const db of [-3, -4, -3]) { mixer.setTrack('guide', { db }); await flush(); mixer.commitGuide(db); await flush() }
-  finish({ ...song, export_defaults: { ...song.export_defaults, guide_level_db: -3 } })
+  finish({ ...song, export_defaults: exportDefaults({ ...song.export_defaults, guide_level_db: -3 }) })
   for (let i = 0; i < 8; i += 1) await flush()
   expect(update).toHaveBeenCalledTimes(3)
   expect(saved).toHaveBeenCalledTimes(1)
@@ -297,13 +298,13 @@ it('믹서 로딩 재시도는 감소량을 다시 요청하거나 다른 오류
 it('실패하거나 취소한 만들기라도 결과가 바뀌면 다시 올리고 분리가 없으면 버퍼를 놓는다', async () => {
   currentSong = { ...song, playback_revision: 'original' }
   await mount(); await flush()
-  const snapshot = { id: 'm', kind: 'make' as const, created_at: '', status: 'failed' as const, stage: null, progress: null, message: null, result: null, error: null, cancel_requested: false, partial: null }
+  const failed = snapshot({ id: 'm', status: 'failed' })
   currentSong = { ...currentSong, job: { job_id: 'm', kind: 'make', status: 'running' } }; harness!.rerender(); await flush()
-  currentSong = { ...currentSong, job: null, last_job: snapshot, playback_revision: 'changed' }; harness!.rerender()
+  currentSong = songOf({ ...currentSong, job: null, last_job: failed, playback_revision: 'changed' }); harness!.rerender()
   for (let i = 0; i < 8 && FakeContext.all.length < 2; i += 1) await flush()
   expect(FakeContext.all).toHaveLength(2); expect(FakeContext.all[0].closed).toBe(true)
   currentSong = { ...currentSong, job: { job_id: 'm2', kind: 'make', status: 'running' } }; harness!.rerender(); await flush()
-  currentSong = { ...currentSong, job: null, last_job: { ...snapshot, status: 'cancelled' }, status: { ...song.status, separation: 'stale' } }; harness!.rerender(); await flush()
+  currentSong = songOf({ ...currentSong, job: null, last_job: { ...failed, status: 'cancelled' }, status: { ...song.status, separation: 'stale' } }); harness!.rerender(); await flush()
   expect(FakeContext.all[1].closed).toBe(true); expect(mixer.load).toBe('idle')
 })
 
@@ -782,7 +783,7 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
   })
 
   it('만든 키를 고르면 보이는 이름 그대로 남녀 전환 없이 저장한다', async () => {
-    currentSong = { ...song, export_defaults: { ...song.export_defaults, variants: [{ key: 0, gender: 'm2f' }] } }
+    currentSong = { ...song, export_defaults: exportDefaults({ ...song.export_defaults, variants: [{ key: 0, gender: 'm2f' }] }) }
     await ready()
     for (const key of [2, 0]) {
       mixer.chooseReadyKey(key)
@@ -794,12 +795,12 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
 
   it('재생 중인 키를 다시 고르면 저장된 남녀 전환을 지우지 않고, 저장된 키와 다르면 저장한다', async () => {
     ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [0, 5] })
-    currentSong = { ...song, export_defaults: { ...song.export_defaults, variants: [{ key: 0, gender: 'm2f' }] } }
+    currentSong = { ...song, export_defaults: exportDefaults({ ...song.export_defaults, variants: [{ key: 0, gender: 'm2f' }] }) }
     await ready()
     for (let i = 0; i < 8 && mixer.playKey !== 5; i += 1) await flush()
     mixer.chooseReadyKey(5); await flush(); await flush()
     expect(bodies()).toEqual([]); expect(mixer.gender).toBe('m2f')
-    currentSong = { ...currentSong, export_defaults: { ...song.export_defaults, variants: [{ key: 2, gender: null }] } }
+    currentSong = { ...currentSong, export_defaults: exportDefaults({ ...song.export_defaults, variants: [{ key: 2, gender: null }] }) }
     harness!.rerender(); await flush()
     expect(mixer.key).toBe(2); expect(mixer.playKey).toBe(5)
     mixer.chooseReadyKey(5); await flush(); await flush()
@@ -808,7 +809,7 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
 
   it('고른 키를 만드는 중에 앞서 저장한 키의 응답이 와도 고른 키로 바꾼다', async () => {
     const held: Array<() => void> = []
-    ;(api.updateSong as ReturnType<typeof vi.fn>).mockImplementation((_id: string, body: { mixer_key: { key: number; gender: null } }) => new Promise<Song>((resolve) => { held.push(() => resolve({ ...song, export_defaults: { ...song.export_defaults, variants: [body.mixer_key] } })) }))
+    ;(api.updateSong as ReturnType<typeof vi.fn>).mockImplementation((_id: string, body: { mixer_key: { key: number; gender: null } }) => new Promise<Song>((resolve) => { held.push(() => resolve({ ...song, export_defaults: exportDefaults({ ...song.export_defaults, variants: [body.mixer_key] }) })) }))
     ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [0, 3] })
     onSaved = (value) => { currentSong = value; harness!.rerender() }
     await ready()
@@ -861,7 +862,7 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
   })
 
   it('저장된 가이드 켜기·키로 시작하고 편집기를 다시 열어도 저장된 값으로 돌아온다', async () => {
-    currentSong = { ...song, export_defaults: { ...song.export_defaults, guide: true, variants: [{ key: -2, gender: 'f2m' }] } }
+    currentSong = { ...song, export_defaults: exportDefaults({ ...song.export_defaults, guide: true, variants: [{ key: -2, gender: 'f2m' }] }) }
     await ready(); await flush()
     expect(mixer.controls.guide.enabled).toBe(true)
     expect(mixer.key).toBe(-2); expect(mixer.gender).toBe('f2m')
@@ -877,7 +878,7 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     let server: Song = song
     const update = api.updateSong as ReturnType<typeof vi.fn>
     update.mockImplementation((_id: string, body: { export_defaults?: object; mixer_key?: { key: number; gender: null } }) => new Promise<Song>((resolve) => {
-      held.push(() => { server = { ...server, export_defaults: { ...server.export_defaults, ...body.export_defaults, ...(body.mixer_key ? { variants: [body.mixer_key] } : {}) } }; resolve(server) })
+      held.push(() => { server = { ...server, export_defaults: exportDefaults({ ...server.export_defaults, ...body.export_defaults, ...(body.mixer_key ? { variants: [body.mixer_key] } : {}) }) }; resolve(server) })
     }))
     onSaved = (value) => { currentSong = value; harness!.rerender() }
     await ready()
@@ -893,7 +894,7 @@ describe('가이드 켜기·키를 편집본 설정으로 저장', () => {
     held.shift()!(); for (let i = 0; i < 4; i += 1) await flush()
     expect(mixer.key).toBe(2); expect(mixer.guideSaving).toBe(false)
     expect(currentSong.export_defaults?.variants?.[0]?.key).toBe(2)
-    currentSong = { ...currentSong, export_defaults: { ...currentSong.export_defaults, guide: true, variants: [{ key: -4, gender: null }] } }
+    currentSong = { ...currentSong, export_defaults: exportDefaults({ ...currentSong.export_defaults, guide: true, variants: [{ key: -4, gender: null }] }) }
     harness!.rerender(); await flush()
     expect(mixer.key).toBe(-4); expect(mixer.controls.guide.enabled).toBe(true)
   })
@@ -973,7 +974,7 @@ describe('편집기 안 키 변환', () => {
     expect(track.mock.calls.filter((call: unknown[]) => call[1] === 'guide')).toHaveLength(2)
   })
   it('저장된 키가 이미 만들어져 있으면 열 때 그 키로 바로 듣고, 만든 키를 고르면 고른 키도 맞춘다', async () => {
-    currentSong = { ...song, export_defaults: { ...song.export_defaults, variants: [{ key: 2, gender: null }] } }
+    currentSong = { ...song, export_defaults: exportDefaults({ ...song.export_defaults, variants: [{ key: 2, gender: null }] }) }
     ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [0, 2, 4] })
     await ready()
     for (let i = 0; i < 6 && mixer.playKey !== 2; i += 1) await flush()
@@ -984,7 +985,7 @@ describe('편집기 안 키 변환', () => {
     expect(api.updateSong).toHaveBeenCalledWith(song.id, { mixer_key: { key: 4, gender: null } })
   })
   it('저장된 키를 열 때 미리듣기 중이라 못 바꿨으면 미리듣기가 끝난 뒤 다시 시도한다', async () => {
-    currentSong = { ...song, export_defaults: { ...song.export_defaults, variants: [{ key: 2, gender: null }] } }
+    currentSong = { ...song, export_defaults: exportDefaults({ ...song.export_defaults, variants: [{ key: 2, gender: null }] }) }
     let release: (value: { semitones: number[] }) => void = () => {}
     ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = () => new Promise((resolve) => { release = resolve })
     await ready()
@@ -999,7 +1000,7 @@ describe('편집기 안 키 변환', () => {
     expect(mixer.playKey).toBe(2)
   })
   it('열 때 저장된 키를 불러오는 동안 첫 번째 키가 다른 곳에서 바뀌면 옛 키로 되돌려 저장하지 않는다', async () => {
-    currentSong = { ...song, export_defaults: { ...song.export_defaults, variants: [{ key: 2, gender: null }] } }
+    currentSong = { ...song, export_defaults: exportDefaults({ ...song.export_defaults, variants: [{ key: 2, gender: null }] }) }
     ;(api as unknown as { playbackKeys: () => Promise<{ semitones: number[] }> }).playbackKeys = async () => ({ semitones: [0, 2] })
     const track = api.mixerTrack as ReturnType<typeof vi.fn>
     const base = track.getMockImplementation() as (id: string, name: string) => Promise<unknown>
@@ -1011,7 +1012,7 @@ describe('편집기 안 키 변환', () => {
     await ready()
     for (let i = 0; i < 6 && mixer.keyLoading !== 2; i += 1) await flush()
     expect(mixer.keyLoading).toBe(2)
-    currentSong = { ...currentSong, export_defaults: { ...currentSong.export_defaults, variants: [{ key: 4, gender: null }] } }
+    currentSong = { ...currentSong, export_defaults: exportDefaults({ ...currentSong.export_defaults, variants: [{ key: 4, gender: null }] }) }
     harness!.rerender(); await flush()
     release()
     for (let i = 0; i < 6 && mixer.playKey !== 2; i += 1) await flush()
@@ -1082,7 +1083,7 @@ it('오디오 엔진을 만들지 못하면 믹서를 오류로 보이고, 다�
 })
 
 it('저장된 가이드 켜기로 가이드를 받는 동안 로딩 중으로 보이고, 실패하면 같은 조건에서 다시 받지 않는다', async () => {
-  currentSong = { ...song, export_defaults: { ...song.export_defaults, guide: true } }
+  currentSong = { ...song, export_defaults: exportDefaults({ ...song.export_defaults, guide: true }) }
   const track = api.mixerTrack as ReturnType<typeof vi.fn>
   let finish!: () => void
   const base = track.getMockImplementation() as (id: string, name: string) => Promise<unknown>
@@ -1105,7 +1106,7 @@ it('저장된 가이드 켜기로 가이드를 받는 동안 로딩 중으로 �
 
 it('다른 곳에서 저장된 가이드 음량으로 슬라이더를 옮기면 이미 저장된 값이라 다시 저장하지 않는다', async () => {
   await mount(); await flush()
-  currentSong = { ...currentSong, export_defaults: { ...currentSong.export_defaults, guide_level_db: -2 } }
+  currentSong = { ...currentSong, export_defaults: exportDefaults({ ...currentSong.export_defaults, guide_level_db: -2 }) }
   harness!.rerender(); await flush()
   mixer.setTrack('guide', { db: -2 }); await vi.advanceTimersByTimeAsync(600); await flush()
   expect(api.updateSong).not.toHaveBeenCalled()
@@ -1114,11 +1115,11 @@ it('다른 곳에서 저장된 가이드 음량으로 슬라이더를 옮기면 
 
 it('다른 곳에서 저장된 가이드 음량을 반영하되, 음량을 고치는 중에는 덮지 않는다', async () => {
   await mount(); await flush()
-  currentSong = { ...currentSong, export_defaults: { ...currentSong.export_defaults, guide_level_db: -2 } }
+  currentSong = { ...currentSong, export_defaults: exportDefaults({ ...currentSong.export_defaults, guide_level_db: -2 }) }
   harness!.rerender(); await flush()
   expect(mixer.controls.guide.db).toBe(-2)
   mixer.setTrack('guide', { db: -4 }); await flush()
-  currentSong = { ...currentSong, export_defaults: { ...currentSong.export_defaults, guide_level_db: -1 } }
+  currentSong = { ...currentSong, export_defaults: exportDefaults({ ...currentSong.export_defaults, guide_level_db: -1 }) }
   harness!.rerender(); await flush()
   expect(mixer.controls.guide.db).toBe(-4)
 })

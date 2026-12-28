@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { useConfirm } from '@/components/useConfirm'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
-import { errorMessage, type Api, type LegacySong } from '@/lib/api'
+import { errorMessage, type Api, type SongSummary } from '@/lib/api'
 import { checkFolder, writeHelpFromError, writeHelpFromFailure, type WriteHelp } from '@/lib/folderCheck'
 import { addRecentProject, chooseFolder, defaultProjectFolder, prepareProjectFolder, trashSongFolder } from '@/lib/projectFile'
 import { reportFailure } from '@shared/reportFailure'
@@ -18,7 +18,7 @@ interface MigrationFailure { id: string; title: string; message: string }
 interface MigrationResult { moved: number; failures: MigrationFailure[]; stopped: boolean }
 
 export function useLegacySongs({ api, busy, onMigratingChange, onMigrated }: Options) {
-  const [songs, setSongs] = useState<LegacySong[] | null>(null)
+  const [songs, setSongs] = useState<SongSummary[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [folder, setFolder] = useState<string | null>(null)
   const [folderUnknown, setFolderUnknown] = useState(false)
@@ -60,7 +60,7 @@ export function useLegacySongs({ api, busy, onMigratingChange, onMigrated }: Opt
     } finally { setChecking(false) }
   }
 
-  async function migrate(targets: readonly LegacySong[]): Promise<void> {
+  async function migrate(targets: readonly SongSummary[]): Promise<void> {
     if (running.current || removing.current || busy || !folder || targets.length === 0) return
     running.current = true
     onMigratingChange(true)
@@ -101,7 +101,7 @@ export function useLegacySongs({ api, busy, onMigratingChange, onMigrated }: Opt
     }
   }
 
-  async function remove(song: LegacySong): Promise<void> {
+  async function remove(song: SongSummary): Promise<void> {
     if (removing.current || running.current || busy) return
     removing.current = true; setRemovingId(song.id)
     try {

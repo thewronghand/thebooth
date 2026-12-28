@@ -6,9 +6,10 @@ import { TruncatedText } from '@thewrong/ui'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import type { Api, JobSnapshot, Song, TimingBlock, TimingUpdate } from '@/lib/api'
+import { snapshot, songOf, songSource, timingBlock } from '../fixtures'
 
-let song: Song = { id: 'test', title: '긴 제목으로 상단 바가 접히는 편집기 시험곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'test', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
-const initial: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
+let song: Song = songOf({ id: 'test', title: '긴 제목으로 상단 바가 접히는 편집기 시험곡', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'test', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null })
+const initial: TimingBlock = timingBlock({ index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] })
 let updates: TimingUpdate[] = []
 const originalSong = song
 const savedTitles: unknown[] = []
@@ -50,7 +51,7 @@ if (!root) throw new Error('테스트 루트가 없습니다.')
 const renderer = createRoot(root)
 let jobError: string | null = null
 let job: JobSnapshot | null = null
-const runningExport: JobSnapshot = { id: 'job', kind: 'export', created_at: '2026-12-11T00:00:00Z', status: 'running', stage: 'render', progress: 0.45, message: null, result: null, error: null, cancel_requested: false, partial: null }
+const runningExport: JobSnapshot = snapshot({ id: 'job', kind: 'export', created_at: '2026-12-11T00:00:00Z', status: 'running', stage: 'render', progress: 0.45, message: null, result: null, error: null, cancel_requested: false, partial: null })
 const renderEditor = (): void => renderer.render(<StrictMode><EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={job && <SongJobProgress state={{ snapshot: job, lastSequence: 0, error: null }} fallback={null} compact onCancel={() => {}} />} jobError={jobError} onBack={() => {}} onSaved={(saved) => { song = saved; renderEditor() }} onChanged={() => {}} onMake={async () => true} onOpenMake={() => {}} onOpenExport={() => {}} /></StrictMode>)
 renderEditor()
 

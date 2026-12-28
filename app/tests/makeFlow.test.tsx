@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import type { Api, JobSnapshot, Model, Song } from '@/lib/api'
 import type { RefreshResult } from '@/lib/modelsContext'
 import { findElement, HookHarness, type Element } from './hookHarness'
-import { snapshot } from './fixtures'
+import { alignmentIssues, modelOf, snapshot, songOf, songSource } from './fixtures'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const warn = vi.hoisted(() => vi.fn())
@@ -32,8 +32,8 @@ import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { createLeaveGuards, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import { TastePanel } from '@/features/editor/TastePanel'
 
-const model = (id: string): Model => ({ id, arch: 'x', purpose: id === 'htdemucs' ? 'vocal-separation' : 'alignment', description: '', details: null, license: '', size: 1, installed: true, supported: true })
-const song: Song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
+const model = (id: string): Model => (modelOf({ id, arch: 'x', purpose: id === 'htdemucs' ? 'vocal-separation' : 'alignment', description: '', details: null, license: '', size: 1, installed: true, supported: true }))
+const song: Song = songOf({ id: 'song', title: '곡', unreadable: false, status: { separation: 'none', notes: 'none', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null })
 let current: Song; let job: JobSnapshot | null; let first: boolean; let parent: HookHarness | undefined; let child: HookHarness | undefined
 type MakeProps = Parameters<typeof MakeModal>[0]
 let onFinished: Mock<MakeProps['onFinished']>; let onClose: Mock<MakeProps['onClose']>; let onUpdate: Mock<MakeProps['onUpdate']>; let onMake: Mock<MakeProps['onMake']>; let api: Api
@@ -86,8 +86,8 @@ it('가사가 있으면 설정 저장 후 가사를 저장하고 만들기를 �
 })
 it('정렬만 실패하면 편집기로 갈 수 있고 분리 실패는 설정으로 돌아간다', async () => {
   job = snapshot({ id: 'new', status: 'running' }); current = { ...song, job: { job_id: 'new', kind: 'make', status: 'running' } }; await mount()
-  const detail = { kind: 'alignment' as const, reason: 'failure', message: '정렬 실패', suggestions: [], failed_blocks: [1], suspects: [], log_path: null }
-  job = { ...job, status: 'failed', detail, error: '정렬 실패' }; current = { ...song, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: job, last_alignment_result: 'failure' }
+  const detail = alignmentIssues({ reason: 'failure', message: '정렬 실패', suggestions: [], failed_blocks: [1] })
+  job = snapshot({ ...job, status: 'failed', detail, error: '정렬 실패' }); current = { ...song, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: job, last_alignment_result: 'failure' }
   parent!.rerender(); await parent!.flush(); expect(modal(parent!.tree).props.dismissible).toBe(true)
   click(footer('편집기로')); expect(onFinished).toHaveBeenCalledWith(true)
   parent!.unmount(); parent = undefined; job = snapshot({ id: 'other', status: 'running' }); current = { ...song, job: { job_id: 'other', kind: 'make', status: 'running' } }; await mount()
@@ -96,8 +96,8 @@ it('정렬만 실패하면 편집기로 갈 수 있고 분리 실패는 설정�
 })
 it('정렬이 실패하면 같은 설정으로 다시 시도하거나 가사를 고치러 갈 수 있다', async () => {
   job = snapshot({ id: 'new', status: 'running' }); current = { ...song, has_lyrics: true, job: { job_id: 'new', kind: 'make', status: 'running' } }; await mount()
-  const detail = { kind: 'alignment' as const, reason: 'failure', message: '정렬 실패', suggestions: [], failed_blocks: [1], suspects: [], log_path: null }
-  const fail = () => { job = { ...job!, status: 'failed', detail, error: '정렬 실패' }; current = { ...song, has_lyrics: true, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: job, last_alignment_result: 'failure' }; parent!.rerender() }
+  const detail = alignmentIssues({ reason: 'failure', message: '정렬 실패', suggestions: [], failed_blocks: [1] })
+  const fail = () => { job = snapshot({ ...job!, status: 'failed', detail, error: '정렬 실패' }); current = { ...song, has_lyrics: true, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: job, last_alignment_result: 'failure' }; parent!.rerender() }
   fail(); await parent!.flush()
   onMake.mockResolvedValueOnce(false)
   click(footer('다시 시도')); await parent!.flush(); await parent!.flush()

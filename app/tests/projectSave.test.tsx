@@ -7,8 +7,9 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 const notice = vi.hoisted(() => vi.fn())
 vi.mock('@/components/notice', () => ({ showNotice: notice }))
 import { projectFolderOf, projectStatus, useProjectSave, type ProjectHandle } from '@/features/editor/projectSave'
+import { songOf, songSource } from './fixtures'
 
-const base: Song = { id: 'song', title: '곡', artist: '가수', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
+const base: Song = songOf({ id: 'song', title: '곡', artist: '가수', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null })
 const saved = (path: string): Song => ({ ...base, project_state: { id: 'p', path, dirty: false } })
 const bridge = {
   platform: 'win32' as string,

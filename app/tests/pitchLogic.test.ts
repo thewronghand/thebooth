@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TimingBlock, VocalNote } from '@/lib/api'
 import { addNote, dragAxis, mergeNotes, midiAt, moveNotes, nearbyMidi, notesDraft, notesInside, pitchRange, removeNotes, resizeNote, rowBox, semitonesMoved, shownNotes, splitNote, syllableLabels, transposeNotes } from '@/features/editor/pitchLogic'
+import { timingBlock } from './fixtures'
 
 const notes: VocalNote[] = [[1, 2, 60], [2, 3, 62], [4, 5, 64]]
 const only = (...indices: number[]) => new Set(indices)
@@ -98,7 +99,7 @@ describe('더하기·나누기·합치기·지우기', () => {
 })
 
 it('가사 줄은 보이는 음절만 시간 순서로 두고, 겹치면 뺀다', () => {
-  const block = (index: number, chars: [string, number][]): TimingBlock => ({ index, key: `${index}`, occurrence: 0, text: '', show: 0, hide: 9, modified: false, chars: chars.map(([text, start]) => ({ text, start, end: start + 0.1 })) })
+  const block = (index: number, chars: [string, number][]): TimingBlock => (timingBlock({ index, key: `${index}`, occurrence: 0, text: '', show: 0, hide: 9, modified: false, chars: chars.map(([text, start]) => ({ text, start, end: start + 0.1 })) }))
   const blocks = [block(0, [['가', 1], ['나', 1.05], ['다', 3]]), block(1, [['라', 2], ['마', 9]])]
   expect(syllableLabels(blocks, [0, 5], 500, 11).map(({ text }) => text)).toEqual(['가', '라', '다'])
   expect(syllableLabels(blocks, [1, 1.5], 500, 11).map(({ text }) => text)).toEqual(['가', '나'])

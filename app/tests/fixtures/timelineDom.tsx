@@ -5,6 +5,7 @@ import '@/styles.css'
 import { Timeline } from '@/features/editor/Timeline'
 import type { PitchSource } from '@/features/editor/usePitchEditor'
 import type { Api, TimingBlock } from '@/lib/api'
+import { timingBlock } from '../fixtures'
 import { defaultMutes } from './lanes'
 import { noPitch } from './pitch'
 
@@ -12,7 +13,7 @@ const query = new URLSearchParams(location.search)
 const DURATION = Number(query.get('duration') ?? 10)
 const COMPACT = query.get('compact') === 'short' ? 'short' : 'normal'
 const LAST = query.get('last')?.split(',').map(Number) ?? [7, 8]
-const line = (index: number, start: number, end: number): TimingBlock => ({ index, key: `k${index}`, occurrence: 0, text: `가사 줄 ${index + 1}`, show: start, hide: end, modified: false, chars: [{ text: '가', start, end: (start + end) / 2 }, { text: '나', start: (start + end) / 2, end }] })
+const line = (index: number, start: number, end: number): TimingBlock => (timingBlock({ index, key: `k${index}`, occurrence: 0, text: `가사 줄 ${index + 1}`, show: start, hide: end, modified: false, chars: [{ text: '가', start, end: (start + end) / 2 }, { text: '나', start: (start + end) / 2, end }] }))
 const wave = { duration: DURATION, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] as [number, number][] }
 const api = { getWaveformRange: async () => wave, getWaveform: async () => wave } as unknown as Api
 const noDrafts = {}

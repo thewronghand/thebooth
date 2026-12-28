@@ -15,10 +15,10 @@ import { createLeaveGuards } from '@/features/editor/leaveGuards'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { AlignmentHelpModal } from '@/features/songs/AlignmentHelp'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
-import { snapshot } from './fixtures'
+import { alignmentIssues, snapshot, songOf, songSource } from './fixtures'
 import { Modal } from '@thewrong/ui'
 
-const song: Song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'none', alignment: 'none' }, has_lyrics: false, job: { job_id: 'j1', kind: 'make', status: 'running' }, background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
+const song: Song = songOf({ id: 'song', title: '곡', unreadable: false, status: { separation: 'ready', notes: 'none', alignment: 'none' }, has_lyrics: false, job: { job_id: 'j1', kind: 'make', status: 'running' }, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null })
 let parent: HookHarness | undefined; let content: HookHarness | undefined
 afterEach(() => { content?.unmount(); parent?.unmount(); content = undefined; parent = undefined })
 it('첫 만들기 도중 목록에서 다시 열면 분리가 끝났어도 만들기 창을 첫 만들기로 다시 띄운다', async () => {
@@ -62,9 +62,9 @@ it('다시 만들기 실패로 분리와 음표가 없어지면 열린 창을 �
 })
 
 it.each(['success', 'partial', 'alignment-failed', 'separation-failed'] as const)('목록에 있는 동안 첫 만들기가 끝난 뒤 %s 상태로 다시 연다', async (outcome) => {
-  const detail = { kind: 'alignment' as const, reason: 'failure', message: '정렬 실패', suggestions: [], failed_blocks: [1], suspects: [], log_path: null }
+  const detail = alignmentIssues({ reason: 'failure', message: '정렬 실패', suggestions: [], failed_blocks: [1] })
   const last = snapshot({ id: 'finished', kind: 'make', status: outcome.endsWith('failed') ? 'failed' : 'done', detail: outcome === 'alignment-failed' ? detail : null, error: outcome === 'separation-failed' ? '분리 실패' : null })
-  const current: Song = { ...song, job: null, has_lyrics: outcome === 'partial' || outcome === 'alignment-failed', status: outcome === 'separation-failed' ? { separation: 'none', notes: 'none', alignment: 'none' } : { separation: 'ready', notes: 'ready', alignment: outcome === 'alignment-failed' ? 'none' : 'ready' }, last_job: last, alignment_issues: outcome === 'partial' ? { ...detail, reason: 'partial' } : null }
+  const current: Song = { ...song, job: null, has_lyrics: outcome === 'partial' || outcome === 'alignment-failed', status: outcome === 'separation-failed' ? { separation: 'none', notes: 'none', alignment: 'none' } : { separation: 'ready', notes: 'ready', alignment: outcome === 'alignment-failed' ? 'none' : 'ready' }, last_job: last, alignment_issues: outcome === 'partial' ? alignmentIssues({ ...detail, reason: 'partial' }) : null }
   const firstMakes = new Set([current.id])
   shared.session = { song: current, pending: false, jobId: null, jobKind: null, job: { snapshot: last, error: null, lastSequence: 0 }, snapshot: last, error: null, variants: [], setSong: () => {}, refresh: async () => current, update: async () => current, start: async () => true, cancel: async () => {}, startProxy: async () => true }
   parent = new HookHarness(() => EditorContainer({ api: {} as Api, id: current.id, visible: true, firstMakes, onBack: () => {}, onPrepare: () => {} })); await parent.flush()
@@ -106,7 +106,7 @@ async function update(): Promise<void> { parent!.rerender(); await parent!.flush
 
 it.each<[string, AlignmentIssues | null, number]>([
   ['가사 확인이 필요 없으면', null, 0],
-  ['정렬 못 한 블록이 남으면 가사로 안내하며', { kind: 'alignment' as const, reason: 'partial', message: '', suggestions: [], failed_blocks: [2], suspects: [], log_path: null }, 1]
+  ['정렬 못 한 블록이 남으면 가사로 안내하며', alignmentIssues({ kind: 'alignment' as const, reason: 'partial', message: '', suggestions: [], failed_blocks: [2], suspects: [], log_path: null }), 1]
 ])('첫 만들기가 done으로 끝나고 곡 상세가 그 결과를 받으면 %s 만들기 창을 닫고 첫 만들기를 끝낸다', async (_, issues, focus) => {
   let current: Song = { ...song, job: null, status: { separation: 'none', notes: 'none', alignment: 'none' } }
   const firstMakes = new Set<string>()
@@ -140,11 +140,11 @@ it('만들기 창을 열 때 이미 끝나 있던 만들기 작업은 새 완료
 
 it('만들기가 done인데 곡 상세가 분리·음표가 없다고 와도 창을 닫고, 같은 작업으로는 한 번만 끝낸다', async () => {
   const done = snapshot({ id: 'made', kind: 'make', status: 'done' })
-  const issues = { kind: 'alignment' as const, reason: 'partial', message: '', suggestions: [], failed_blocks: [2], suspects: [], log_path: null }
+  const issues = alignmentIssues({ reason: 'partial', message: '', suggestions: [], failed_blocks: [2] })
   let current: Song = { ...song, job: null, status: { separation: 'none', notes: 'none', alignment: 'none' } }
   shared.session = session(current, null)
   await mountContent(() => current)
-  current = { ...current, last_job: done, alignment_issues: issues }
+  current = songOf({ ...current, last_job: done, alignment_issues: issues })
   shared.session = session(current, done); await update(); await update()
   expect(findElement(content!.tree, (item) => item.type === MakeModal)).toBeUndefined()
   expect(findElement(content!.tree, (item) => item.type === EditorScreen)?.props.focusLyricsToken).toBe(1)
@@ -220,7 +220,7 @@ it.each([
   ['첫 만들기는 만들기 창을 닫아 둔 채 끝나도 완료로 처리해 가사로 안내하고', true, 1],
   ['다시 만들기는 만들기 창을 닫아 둔 채 끝나면 지금처럼 그대로 두고', false, 0]
 ] as const)('%s 만들기 창은 다시 띄우지 않는다', async (_, first, focus) => {
-  const issues = { kind: 'alignment' as const, reason: 'partial', message: '', suggestions: [], failed_blocks: [2], suspects: [], log_path: null }
+  const issues = alignmentIssues({ reason: 'partial', message: '', suggestions: [], failed_blocks: [2] })
   let current: Song = { ...song, job: null, status: first ? { separation: 'none', notes: 'none', alignment: 'none' } : { separation: 'ready', notes: 'ready', alignment: 'ready' } }
   shared.session = session(current, null)
   await mountContent(() => current)
@@ -232,14 +232,14 @@ it.each([
   current = { ...current, job: { job_id: 'made', kind: 'make', status: 'running' } }
   shared.session = session(current, snapshot({ id: 'made', kind: 'make', status: 'running' })); await update()
   const done = snapshot({ id: 'made', kind: 'make', status: 'done' })
-  current = { ...current, job: null, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, last_job: done, alignment_issues: issues }
+  current = songOf({ ...current, job: null, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, last_job: done, alignment_issues: issues })
   shared.session = session(current, done); await update()
   expect(editor().props.focusLyricsToken).toBe(focus)
   expect(modal()).toBeUndefined()
 })
 
 it('정렬 실패 도움말이 열려 있으면 편집기에 알려 단축키를 막고, 닫으면 푼다', async () => {
-  const failure = { kind: 'alignment' as const, reason: 'short', message: '', suggestions: [], failed_blocks: [2], suspects: [], log_path: null }
+  const failure = alignmentIssues({ reason: 'short', message: '', suggestions: [], failed_blocks: [2] })
   const last = snapshot({ id: 'failed', kind: 'make', status: 'failed', detail: failure })
   const current: Song = { ...song, job: null, has_lyrics: true, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: last, last_alignment_result: 'failure' }
   shared.session = session(current, last); await mountContent(() => current)

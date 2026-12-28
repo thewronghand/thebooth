@@ -21,14 +21,15 @@ vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null 
 
 import { IconAction } from '@/features/songs/IconAction'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
+import { songOf, songSource } from './fixtures'
 
-const song: Song = {
+const song: Song = songOf({
   id: '20261113-abcdef', title: '곡', added_at: '2026-11-13T00:00:00Z', unreadable: false,
   status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null,
-  background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 },
+  background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a'.repeat(64), size: 1 }),
   make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' },
   has_lyrics_extra: false, export_defaults: null, last_job: null
-}
+})
 let parent: HookHarness | undefined
 let screen: HookHarness | undefined
 let lyrics: HookHarness | undefined

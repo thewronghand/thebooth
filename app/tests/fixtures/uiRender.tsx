@@ -16,10 +16,11 @@ import type { Api, RecentProject, Song, SongSummary } from '@/lib/api'
 import { ModelsProvider } from '@/lib/modelsContext'
 import { SidecarProvider, useSidecar } from '@/lib/sidecarContext'
 import { useExportFormHarness } from './exportFormHarness'
+import { exportDefaults, modelOf, songOf, songSource } from '../fixtures'
 
-const base: SongSummary = { id: 'early', title: '다', added_at: '2026-11-13T09:00:00+09:00', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null }
-const songs: SongSummary[] = [base, { ...base, id: 'old', title: '나', added_at: '2026-11-12T00:00:00Z' }, { ...base, id: 'late', title: '가 10', added_at: '2026-11-13T12:00:00.10Z' }, { ...base, id: 'later', title: '가 2', added_at: '2026-11-13T12:00:00.9Z' }, { ...base, id: 'bad', title: '라', added_at: null, unreadable: true }]
-const song: Song = { ...base, id: 'later', title: '가 2', background: null, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null }
+const base: SongSummary = songOf({ id: 'early', title: '다', added_at: '2026-11-13T09:00:00+09:00', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null })
+const songs: SongSummary[] = [base, { ...base, id: 'old', title: '나', added_at: '2026-11-12T00:00:00Z' }, { ...base, id: 'late', title: '가 10', added_at: '2026-11-13T12:00:00.10Z' }, { ...base, id: 'later', title: '가 2', added_at: '2026-11-13T12:00:00.9Z' }, songOf({ ...base, id: 'bad', title: '라' })]
+const song: Song = songOf({ ...base, id: 'later', title: '가 2', background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null })
 const recent: RecentProject[] = [
   { path: '/Users/me/노래/아주 긴 이름의 프로젝트 폴더/그 아래 폴더/가 2.booth', title: '가 2', artist: '가수', opened_at: '2026-12-01T09:00:00Z', exists: true },
   { path: '/Users/me/옛 폴더/없는 곡.booth', title: '없는 곡', artist: null, opened_at: '2026-11-20T09:00:00Z', exists: false }
@@ -59,7 +60,7 @@ async function run() {
   let pulled: string[] = []
   const tasteApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '', pullModel: async (id: string) => { pulled = [...pulled, id]; return { job_id: 'pull-ui' } } } as unknown as Api
   let pullJobs: Record<string, string> = {}
-  makeRoot.render(<MakeModal api={tasteApi} playhead={{ position: 30, duration: 300 }} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: true, supported: true }, { id: 'melband-roformer', arch: 'roformer', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: false, supported: true }]} modelPull={{ jobs: pullJobs, onJob: (modelId, jobId) => { pullJobs = { ...pullJobs, [modelId]: jobId } }, onForget: () => {}, refresh: async () => 'ok' as const }} visible first pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => { closes += 1 }} onPrepare={() => {}} onFinished={() => {}} />)
+  makeRoot.render(<MakeModal api={tasteApi} playhead={{ position: 30, duration: 300 }} song={unmade} models={[modelOf({ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: true, supported: true }), modelOf({ id: 'melband-roformer', arch: 'roformer', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: false, supported: true })]} modelPull={{ jobs: pullJobs, onJob: (modelId, jobId) => { pullJobs = { ...pullJobs, [modelId]: jobId } }, onForget: () => {}, refresh: async () => 'ok' as const }} visible first pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => { closes += 1 }} onPrepare={() => {}} onFinished={() => {}} />)
   await waitFor(() => [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.textContent?.includes('보컬 분리')))
   await new Promise((resolve) => setTimeout(resolve, 350))
   const dialogElement = document.querySelector<HTMLElement>('[role="dialog"]')!
@@ -103,7 +104,7 @@ async function run() {
   const lyricsApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '', getLyricsEditor: async () => { reads += 1; return { text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] } }, parseLyrics: async (text: string) => ({ blocks: text.split('\n').filter(Boolean).map((line, index) => ({ number: index + 1, original: line, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null })), format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }) } as unknown as Api
   function PreparationFixture() {
     const [visible, setVisible] = useState(true)
-    return <><button type="button" onClick={() => setVisible(true)}>준비에서 돌아가기</button><MakeModal api={lyricsApi} song={unmade} models={[{ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: true, supported: true }]} modelPull={{ jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }} visible={visible} first pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onPrepare={() => setVisible(false)} onFinished={() => {}} /></>
+    return <><button type="button" onClick={() => setVisible(true)}>준비에서 돌아가기</button><MakeModal api={lyricsApi} song={unmade} models={[modelOf({ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: true, supported: true })]} modelPull={{ jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }} visible={visible} first pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onPrepare={() => setVisible(false)} onFinished={() => {}} /></>
   }
   preparationRoot.render(<PreparationFixture />)
   await waitFor(() => Boolean([...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === '다음')))
@@ -172,7 +173,7 @@ async function measureHowToControl() {
 async function typeGuideLevel() {
   const host = document.createElement('div'); document.body.appendChild(host)
   const root = createRoot(host)
-  const guided: Song = { ...song, export_defaults: { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 } }
+  const guided: Song = { ...song, export_defaults: exportDefaults({ formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: true, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '/tmp', resolution: '1280x720', box: null, box_opacity: 60 }) }
   function Form() { return useExportFormHarness({ song: guided, models: [], busy: false, onPrepare: () => {}, onExport: () => {} }) }
   root.render(<Form />)
   try {

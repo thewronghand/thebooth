@@ -17,10 +17,11 @@ import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
 import type { LeaveGuard } from '@/features/editor/leaveGuards'
 import { Timeline } from '@/features/editor/Timeline'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
+import { timingBlock } from './fixtures'
 
 const AUTO: VocalNote[] = [[1, 2, 60], [3, 4, 62]]
 const HIGHER: VocalNote[] = [[1, 2, 61], [3, 4, 62]]
-const row: TimingBlock = { index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] }
+const row: TimingBlock = timingBlock({ index: 0, key: 'a', occurrence: 0, text: '가나', show: 1, hide: 3, modified: false, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] })
 const base = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, note_count: 2, guide_playback_revision: 'a', source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null } as unknown as Song
 let harness: HookHarness | undefined
 let song: Song

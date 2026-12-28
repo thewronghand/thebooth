@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { findElement, HookHarness, type Element } from './hookHarness'
-import { snapshot } from './fixtures'
+import { alignmentIssues, snapshot } from './fixtures'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
@@ -73,7 +73,7 @@ it('머리 줄은 작업과 단계 이름이 같으면 한 번만 쓴다', async
   expect(await line({ kind: 'make', stage: null, progress: 0.35 })).toBe('만들기 진행 중 35%')
 })
 
-const alignmentFailed = (id: string) => snapshot({ id, kind: 'make', status: 'failed', error: '아주 긴 정렬 실패 설명', detail: { kind: 'alignment', reason: 'short', message: '아주 긴 정렬 실패 설명', suggestions: ['긴 제안'], failed_blocks: [2], suspects: [], log_path: null } })
+const alignmentFailed = (id: string) => snapshot({ id, kind: 'make', status: 'failed', error: '아주 긴 정렬 실패 설명', detail: alignmentIssues({ kind: 'alignment', reason: 'short', message: '아주 긴 정렬 실패 설명', suggestions: ['긴 제안'], failed_blocks: [2], suspects: [], log_path: null }) })
 function header(first: JobSnapshot): { harness: HookHarness; show: (job: JobSnapshot) => Promise<void>; alert: () => ReactNode } {
   let job = first
   const harness = new HookHarness(() => SongJobProgress({ state: { snapshot: job, error: null, lastSequence: 0 }, fallback: null, onCancel: () => {}, compact: true, onAlignmentHelp: () => {} }))

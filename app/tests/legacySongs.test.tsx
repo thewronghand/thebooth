@@ -1,7 +1,7 @@
 import { Modal } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { ApiError, type Api, type LegacySong } from '@/lib/api'
+import { ApiError, type Api, type SongSummary } from '@/lib/api'
 import { FOLDER_MISSING, WRITE_BLOCKED_WINDOWS, type FolderCheck, type PrepareFolderResult } from '@shared/writeAccess'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import type { WriteHelp } from '@/lib/folderCheck'
@@ -9,10 +9,11 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 import { LegacySongs } from '@/features/start/LegacySongs'
+import { songOf } from './fixtures'
 
-const first: LegacySong = { id: 'a', title: '첫 곡', artist: '가수 A', added_at: '2026-10-01T00:00:00Z', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null }
-const second: LegacySong = { ...first, id: 'b', title: '둘째 곡', artist: null, added_at: null }
-const third: LegacySong = { ...first, id: 'c', title: '셋째 곡', artist: '가수 C' }
+const first: SongSummary = songOf({ id: 'a', title: '첫 곡', artist: '가수 A', added_at: '2026-10-01T00:00:00Z', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null })
+const second: SongSummary = { ...first, id: 'b', title: '둘째 곡', artist: null, added_at: '' }
+const third: SongSummary = { ...first, id: 'c', title: '셋째 곡', artist: '가수 C' }
 const bridge = {
   platform: 'win32',
   probeFolder: vi.fn(async (): Promise<FolderCheck> => ({ ok: true })),
@@ -24,7 +25,7 @@ const bridge = {
   addRecentProject: vi.fn(async () => {})
 }
 let harness: HookHarness | undefined
-let legacy: LegacySong[]
+let legacy: SongSummary[]
 let api: { legacySongs: ReturnType<typeof vi.fn>; migrateSong: ReturnType<typeof vi.fn>; deleteSong: ReturnType<typeof vi.fn>; probeFolder: ReturnType<typeof vi.fn> }
 const props = { busy: false, deferred: false, onDefer: vi.fn(), onOpenSong: vi.fn(), onMigratingChange: vi.fn(), onMigrated: vi.fn() }
 
@@ -165,7 +166,7 @@ it('"나중에"는 App에 알리고, 묶음에서는 제목·가수·추가일�
   expect(findElement(harness!.tree, (item) => item.type === 'h3')?.props.children).toBe('이전 곡')
   expect(rows()).toHaveLength(3)
   expect(text(rows()[0])).toContain('첫 곡 · 가수 A')
-  expect(text(rows()[0])).toContain(`추가한 날짜 ${new Date(first.added_at!).toLocaleDateString('ko-KR')}`)
+  expect(text(rows()[0])).toContain(`추가한 날짜 ${new Date(first.added_at).toLocaleDateString('ko-KR')}`)
   expect(text(rows()[1])).toContain('추가한 날짜 —')
   click('열기', rows()[1])
   expect(props.onOpenSong).toHaveBeenCalledWith('b')
