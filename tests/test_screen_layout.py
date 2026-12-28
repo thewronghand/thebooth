@@ -95,7 +95,8 @@ def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layo
             expected[y1:y2, x1:x2] = 1
         if len(boxes) > 1:
             assert (rebuilt == expected).all()
-            assert sent.mean() > (0.72 if layout is SHEET else 0.78)  # 빈 곳을 적게 보낸다
+            uneven = layout is SHEET and wide is None  # 크기가 다른 두 칸만 나란히 놓인다
+            assert sent.mean() > (0.72 if uneven else 0.78)  # 빈 곳을 적게 보낸다
         else:
             assert (rebuilt >= expected).all()
         if split:
