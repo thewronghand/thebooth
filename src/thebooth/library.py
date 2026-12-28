@@ -44,6 +44,7 @@ from thebooth.export_files import (
 )
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import NullProgress, Progress
+from thebooth.screen_layout import LayoutChoice
 from thebooth.song import (
     ID_RE,
     MIXER_FIELDS,
@@ -51,6 +52,7 @@ from thebooth.song import (
     Countdown,
     ExportRequest,
     ExportSettings,
+    LyricScale,
     MakeSettings,
     ProjectLink,
     ResultKeys,
@@ -88,6 +90,7 @@ __all__ = [
     "ExportResult",
     "ExportSettings",
     "Library",
+    "LyricScale",
     "ScreenSettings",
     "Song",
     "SongNotFound",
@@ -350,6 +353,8 @@ class Library:
         wide_view: WideView | None = None,
         box_tone: ToneChoice | None = None,
         background: video_options.Background | None = None,
+        layout: LayoutChoice | None = None,
+        second_view: SquareView | None = None,
     ) -> VisualizerScene:
         return song_preview.visualizer_scene(
             self,
@@ -358,6 +363,8 @@ class Library:
             wide_view=wide_view,
             box_tone=box_tone,
             background=background,
+            layout=layout,
+            second_view=second_view,
         )
 
     def status(

@@ -38,17 +38,47 @@ def _read_lines(
     return rows, rubies
 
 
+def _continues(first: EditedLine, row: EditedLine) -> bool:
+    """`row`가 `first`와 한 줄이던 원문을 둘로 나눈 아랫줄인지."""
+    if not first.valid() or not row.valid():
+        return False
+    assert first.y is not None and row.y is not None and first.font is not None
+    return (first.start, first.end, first.anchor, first.x, first.font) == (
+        row.start,
+        row.end,
+        row.anchor,
+        row.x,
+        row.font,
+    ) and 0 < row.y - first.y <= first.font * 2.1
+
+
+def _jp_groups(rows: list[EditedLine]) -> list[list[EditedLine]]:
+    groups: list[list[EditedLine]] = []
+    for row in (item for item in rows if item.style == "JP"):
+        if groups and len(groups[-1]) == 1 and _continues(groups[-1][0], row):
+            groups[-1].append(row)
+        else:
+            groups.append([row])
+    return groups
+
+
+def _growth(jp: EditedLine) -> float:
+    """기본 크기보다 키운 가사는 줄 사이도 그만큼 벌어진다."""
+    return max(1.0, jp.font / 54) if jp.font is not None and math.isfinite(jp.font) else 1.0
+
+
 def _ruby_group(groups: list[list[EditedLine]], row: EditedLine) -> int | None:
     if not row.valid() or row.anchor != 8:
         return None
     candidates = [
         (abs((jp.y or 0) - (row.y or 0)), index)
-        for index, (jp, *_) in enumerate(groups)
+        for index, group in enumerate(groups)
+        for jp in group
         if jp.position_valid()
         and overlap(jp, row)
         and jp.y is not None
         and row.y is not None
-        and -100 <= row.y - jp.y <= 0
+        and -100 * _growth(jp) <= row.y - jp.y <= 0
     ]
     return min(candidates)[1] if candidates else None
 
@@ -70,7 +100,7 @@ def _line_group(groups: list[list[EditedLine]], row: EditedLine) -> int | None:
             and jp.y is not None
             and row.y >= 0
             and jp.y >= 0
-            and not -20 <= dy <= 180
+            and not -20 <= dy <= 180 * _growth(jp) + (group[-1].y or 0) - (jp.y or 0)
         ):
             continue
         expected_y = 72 if row.style == "PRON" else 122
@@ -137,7 +167,7 @@ def edited_boxes(
     """(박스, 박스를 못 만든 줄 수, 위치를 못 읽은 줄 수)"""
     rows, rubies = _read_lines(lines, styles, scale(resolution))
     invalid = sum(not row.position_valid() for row in rows)
-    groups = [[row] for row in rows if row.style == "JP"]
+    groups = _jp_groups(rows)
     ruby_groups: list[list[EditedLine]] = [[] for _ in groups]
     skipped = 0
     for row in rubies:

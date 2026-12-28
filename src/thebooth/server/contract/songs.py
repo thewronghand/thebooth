@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, NotRequired, TypedDict
 
+from thebooth.screen_layout import LayoutChoice
 from thebooth.server.contract.common import UNUSED, MrMethod, SongStatus, Variant
 from thebooth.server.contract.jobs import AlignmentIssues, JobSnapshot
 from thebooth.tone import ToneChoice
@@ -44,6 +45,9 @@ class ExportDefaults(TypedDict):
     square_view: NotRequired[SquareView]
     wide_view: NotRequired[WideView]
     box_tone: NotRequired[ToneChoice]
+    layout: NotRequired[LayoutChoice]
+    second_view: NotRequired[SquareView]
+    lyric_scale: NotRequired[int]
     # 내보낸 적이 있는 곡에만 있다.
     formats: NotRequired[list[ExportFormat]]
     mr_method: NotRequired[MrMethod]

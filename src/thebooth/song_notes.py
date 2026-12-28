@@ -11,8 +11,9 @@ import numpy as np
 
 from thebooth import cache
 from thebooth.audio import SAMPLE_RATE
+from thebooth.screen_layout import ScreenLayout
 from thebooth.song import Song, require_source
-from thebooth.visualizer.common import Scene, SquareStyle, WideStyle, needs_levels
+from thebooth.visualizer.common import Scene, Slots
 from thebooth.visualizer.levels import vocal_levels
 
 if TYPE_CHECKING:
@@ -105,8 +106,8 @@ def saved_vocal_levels(lib: Library, song_id: str) -> tuple[float, ...]:
 def visualizer(
     lib: Library,
     song: Song,
-    square: SquareStyle | None,
-    wide: WideStyle | None,
+    slots: Slots,
+    layout: ScreenLayout,
     *,
     levels_needed: bool = True,
 ) -> Scene | None:
@@ -118,9 +119,9 @@ def visualizer(
     if not notes:
         return None
     levels: tuple[float, ...] = ()
-    if levels_needed and needs_levels(square, wide):
+    if levels_needed and slots.needs_levels:
         levels = saved_vocal_levels(lib, song.id)
-    return Scene(notes, square, wide, levels)
+    return Scene(notes, slots.square, slots.wide, levels, slots.second, layout)
 
 
 def vocal_notes(lib: Library, song_id: str) -> VocalNotes:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from thebooth.screen_layout import FULL, ScreenLayout
 from thebooth.tone import DARK, Shade
 from thebooth.video_options import DEFAULT_RESOLUTION, Resolution
 from thebooth.visualizer.common import VisualizerStyle
@@ -30,6 +31,10 @@ class SubtitleLook:
     shade: Shade = DARK
     theme: VisualizerStyle = "smooth"
     extras: SubtitleExtras = SubtitleExtras()
+    layout: ScreenLayout = FULL
+    lyric_scale: int = 100  # 가사 크기(%)
+    # 영상 길이(초). 아랫줄이 있는 레이아웃에서만 쓰고, 모르면 아랫줄을 그리지 않는다.
+    duration: float | None = None
 
 
 DEFAULT_LOOK = SubtitleLook()

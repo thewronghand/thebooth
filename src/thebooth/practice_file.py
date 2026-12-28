@@ -22,12 +22,15 @@ from thebooth import audio, image_metadata, phone_fonts, video
 from thebooth.progress import Progress
 from thebooth.tone import Tone
 from thebooth.visualizer.common import VisualizerStyle
+from thebooth.visualizer.payload import SceneLayout, VisualizerBoxes
 
 if TYPE_CHECKING:
     from thebooth.melody import Note
 
 FORMAT = "thebooth-practice"
 VERSION = 1
+# 레이아웃 자료를 모르는 폰 앱이 전체 배경으로 잘못 그리지 않게, 담았을 때만 올린다.
+LAYOUT_VERSION = 2
 SUFFIX = ".boothplay"
 MANIFEST = "manifest.json"
 AUDIO_BITRATE = "192k"
@@ -55,7 +58,8 @@ class Visualizer:
     levels: Sequence[float]
     level_rate: int
     shade: Sequence[tuple[float, Tone]]
-    boxes: dict[str, Sequence[float]]
+    boxes: VisualizerBoxes
+    second: str | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +76,7 @@ class Content:
     theme_subtitles: dict[VisualizerStyle, str]
     background: Background
     visualizer: Visualizer | None
+    layout: SceneLayout | None = None
 
 
 @dataclass(frozen=True)
@@ -168,6 +173,7 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
                 "wide": scene.wide or "off",
                 "style": _PHONE_STYLES[scene.style],
                 "opacity": scene.opacity,
+                **({"second": scene.second or "off"} if content.layout is not None else {}),
                 "file": archive.add_text(
                     "visualizer.json",
                     _json(
@@ -175,14 +181,14 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
                             "levels": list(scene.levels),
                             "level_rate": scene.level_rate,
                             "shade": [list(change) for change in scene.shade],
-                            "boxes": {name: list(box) for name, box in scene.boxes.items()},
+                            "boxes": scene.boxes,
                         }
                     ),
                 ),
             }
         manifest = {
             "format": FORMAT,
-            "version": VERSION,
+            "version": VERSION if content.layout is None else LAYOUT_VERSION,
             "project_id": content.project_id,
             "title": content.title,
             "artist": content.artist,
@@ -210,6 +216,7 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
                 },
                 "background": background,
                 "visualizer": visualizer,
+                **({"layout": content.layout} if content.layout is not None else {}),
             },
             "fonts": phone_fonts.required(
                 subtitles=content.subtitles is not None, visualizer=visualizer is not None

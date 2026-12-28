@@ -20,6 +20,15 @@ class Styles:
     # 제목 카드에 쓸 제목. 카드가 없으면 빈 글
     card: str
     countdown: bool
+    # 아랫줄에 쓸 제목. 아랫줄이 없으면 None
+    footer: str | None = None
+
+
+FOOT_SIZE = 24.0
+
+
+def hangul(text: str) -> bool:
+    return any(unicodedata.name(char, "").startswith("HANGUL") for char in text)
 
 
 def box_style(font: str, opacity: int) -> str:
@@ -30,11 +39,7 @@ def box_style(font: str, opacity: int) -> str:
 
 
 def _card_styles(title: str, jp_font: str, kr_font: str, factor: float) -> str:
-    card_font = (
-        kr_font
-        if any(unicodedata.name(char, "").startswith("HANGUL") for char in title)
-        else jp_font
-    )
+    card_font = kr_font if hangul(title) else jp_font
     return (
         f"Style: CARD,{card_font},{64 * factor:g},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
         f"-1,0,0,0,100,100,0,0,1,{4 * factor:g},{2 * factor:g},5,0,0,0,1\n"
@@ -78,5 +83,11 @@ def header(resolution: Resolution, fonts: tuple[str, str, str], styles: Styles) 
             f"Style: COUNTDOWN,{jp_font},{40 * factor:g},"
             "&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
             f"-1,0,0,0,100,100,{factor:g},0,1,{3 * factor:g},{2 * factor:g},7,0,0,0,1\n"
+        )
+    if styles.footer is not None:
+        text += (
+            f"Style: FOOT,{kr_font if hangul(styles.footer) else jp_font},{FOOT_SIZE * factor:g},"
+            "&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
+            "0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n"
         )
     return text + f"\n[Events]\n{EVENT_FORMAT}\n"

@@ -14,6 +14,7 @@ from thebooth import tools
 from thebooth.export_plan import KEY_UNITS
 from thebooth.export_plan import key_spans as _key_spans
 from thebooth.progress import JobCancelled, NullProgress, SpanProgress
+from thebooth.screen_layout import FULL
 
 
 class Recorder(NullProgress):
@@ -65,14 +66,17 @@ def test_span_progress_moves_inner_progress_into_its_span_without_going_back() -
 
 
 def test_key_spans_split_one_key_by_the_steps_it_has(tmp_path: Path) -> None:
-    assert _key_spans(options(tmp_path)) == {"audio": (0, KEY_UNITS)}
-    full = _key_spans(options(tmp_path, formats=["mp3", "mp4"], save_vocals=True))
+    assert _key_spans(options(tmp_path), FULL) == {"audio": (0, KEY_UNITS)}
+    full = _key_spans(options(tmp_path, formats=["mp3", "mp4"], save_vocals=True), FULL)
     assert list(full) == ["audio", "vocals", "subtitles", "video"]
     starts = [start for start, _ in full.values()]
     ends = [end for _, end in full.values()]
     assert starts[0] == 0 and ends[-1] == KEY_UNITS
     assert starts[1:] == ends[:-1] and _rising(ends)
-    assert list(_key_spans(options(tmp_path, formats=["mp4"], lyrics=False))) == ["audio", "video"]
+    assert list(_key_spans(options(tmp_path, formats=["mp4"], lyrics=False), FULL)) == [
+        "audio",
+        "video",
+    ]
 
 
 def _ffmpeg_progress(times: list[int]) -> str:
@@ -104,7 +108,7 @@ def test_single_key_export_rises_during_the_mp4_render(
     lib.export(song.id, settings, prepared, progress=progress)
     assert progress.stages == [("export", KEY_UNITS)]
     assert _rising(progress.advances) and progress.advances[-1] == KEY_UNITS
-    start, end = _key_spans(settings)["video"]
+    start, end = _key_spans(settings, FULL)["video"]
     assert len([value for value in progress.advances if start < value < end]) == len(times)
     assert progress.messages[0].endswith("오디오 만드는 중")
     assert progress.messages[-1].endswith("MP4 렌더 중")

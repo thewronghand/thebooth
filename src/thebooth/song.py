@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Annotated, Literal, TypedDict
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from thebooth import keys, make_options, video_options
+from thebooth.screen_layout import LayoutChoice
 from thebooth.subtitle_look import SubtitleExtras
 from thebooth.tone import ToneChoice
 from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
@@ -97,6 +98,14 @@ class Countdown(StrictModel):
     min_gap: float = Field(ge=3, le=60)
 
 
+# 가사 크기(%). 100은 정하지 않은 것과 같아서 None으로 바꾼다.
+LyricScale = Annotated[
+    int | None, Field(ge=60, le=180), AfterValidator(lambda value: None if value == 100 else value)
+]
+# 하나라도 정한 곡은 이 값들을 모르는 앱이 열지 못하게 프로젝트 파일 버전을 올린다.
+LAYOUT_FIELDS = ("layout", "second_view", "lyric_scale")
+
+
 class ExportSettings(StrictModel):
     formats: list[Literal["mp3", "mp4", "boothplay"]] = Field(min_length=1, max_length=3)
     variants: list[Variant] = Field(min_length=1, max_length=12)
@@ -130,6 +139,12 @@ class ExportSettings(StrictModel):
     wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 화면 레이아웃. 정하지 않으면 전체 배경이다.
+    layout: LayoutChoice | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 둘째 네모 칸. 그 칸이 있는 레이아웃에서만 쓰고, 정하지 않으면 끈다.
+    second_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 가사 크기(%). 정하지 않으면 100이다.
+    lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("output_dir")
     @classmethod
@@ -171,6 +186,12 @@ class ScreenSettings(StrictModel):
     wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 화면 레이아웃. 정하지 않으면 전체 배경이다.
+    layout: LayoutChoice | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 둘째 네모 칸. 그 칸이 있는 레이아웃에서만 쓰고, 정하지 않으면 끈다.
+    second_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 가사 크기(%). 정하지 않으면 100이다.
+    lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
         default=make_options.GUIDE_LEVEL_DEFAULT_DB,
         ge=make_options.GUIDE_LEVEL_MIN_DB,

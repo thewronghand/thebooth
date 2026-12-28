@@ -12,10 +12,10 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from thebooth.library import NOTE_EDITS, Library
-from thebooth.song import PROJECT_ID_RE, SHA_RE, Song, without_legacy_style
+from thebooth.song import LAYOUT_FIELDS, PROJECT_ID_RE, SHA_RE, Song, without_legacy_style
 
 FORMAT = "thebooth-project"
-VERSION = 2
+VERSION = 3
 SUFFIX = ".booth"
 # 작업 공간에서 그대로 옮겨 담는 작은 파일. 처리 결과 중 작은 것(음표·정렬)도 담아
 # 분리만 다시 하면 정렬을 다시 돌리지 않아도 되게 한다.
@@ -98,6 +98,13 @@ def read(path: Path) -> ProjectFile:
     return project
 
 
+def _version(song: Song, files: dict[str, str]) -> int:
+    """담은 내용을 모르는 앱이 그것을 버리지 않게, 담았을 때만 버전을 올린다."""
+    if any(getattr(song.export_defaults, name, None) is not None for name in LAYOUT_FIELDS):
+        return 3
+    return 2 if NOTE_EDITS in files else 1
+
+
 def build_payload(lib: Library, song: Song, *, embed_background: bool = True) -> dict[str, object]:
     """저장할 내용. saved_at은 넣지 않는다(내용 해시에서 빼기 위해).
 
@@ -137,8 +144,7 @@ def build_payload(lib: Library, song: Song, *, embed_background: bool = True) ->
     assert song.project is not None
     return {
         "format": FORMAT,
-        # 고친 음표를 모르는 앱(version 1까지)이 버리지 않게, 담았을 때만 버전을 올린다
-        "version": 2 if NOTE_EDITS in files else 1,
+        "version": _version(song, files),
         "project_id": song.project.id,
         "title": song.title,
         "artist": song.artist,

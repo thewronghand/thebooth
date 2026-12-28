@@ -3,26 +3,51 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from thebooth.note import Note
+from thebooth.screen_layout import FULL, LayoutChoice, ScreenLayout, Split
 from thebooth.tone import Shade, Tone
 from thebooth.visualizer.common import (
     LEVEL_RATE,
-    SQUARE,
     SquareView,
     VisualizerStyle,
     WideView,
-    wide_box,
 )
 
 type VocalNote = tuple[float, float, float]
 type LayerBox = tuple[float, float, float, float]
 
+# 비주얼라이저 판의 색. 칸을 나눈 레이아웃의 바탕을 이 색으로 채워 판과 이어지게 한다.
+# 앱의 `live/palette.ts`(`PANEL`과 테마별 표)와 같아야 한다.
+PANEL_COLORS: dict[VisualizerStyle, dict[Tone, str]] = {
+    "smooth": {"dark": "#0B0F18", "light": "#E9ECF2"},
+    "dots": {"dark": "#0C0A07", "light": "#F7F6F3"},
+    "rpg": {"dark": "#0D1338", "light": "#E6ECFB"},
+}
+
+
+class StyleColors(TypedDict):
+    smooth: str
+    dots: str
+    rpg: str
+
+
+class SceneLayout(TypedDict):
+    """칸을 나눈 레이아웃. 전체 배경이면 보내지 않는다."""
+
+    name: LayoutChoice
+    picture: LayerBox
+    # 그림체마다의 바탕 색(#RRGGBB)
+    canvas: StyleColors
+    # 쉬는 구간에도 칸의 판과 테두리를 남기는지
+    panels_stay: bool
+
 
 class VisualizerBoxes(TypedDict):
     square: LayerBox
     wide: LayerBox
+    second: NotRequired[LayerBox]
 
 
 class VisualizerScene(TypedDict):
@@ -31,6 +56,7 @@ class VisualizerScene(TypedDict):
     level_rate: float
     shade: list[tuple[float, Tone]]
     boxes: VisualizerBoxes
+    layout: NotRequired[SceneLayout]
 
 
 class LayerTile(TypedDict):
@@ -50,7 +76,13 @@ class VisualizerLayer(TypedDict):
     tiles: list[LayerTile]
 
 
-class VisualizerFrameSpec(VisualizerScene):
+class SecondSlot(TypedDict):
+    """둘째 네모 칸이 있는 레이아웃에서만 보낸다."""
+
+    second_view: NotRequired[SquareView]
+
+
+class VisualizerFrameSpec(VisualizerScene, SecondSlot):
     id: str
     square_view: SquareView
     wide_view: WideView
@@ -77,14 +109,43 @@ def note_rows(notes: Sequence[Note]) -> list[VocalNote]:
     return [(note.start, note.end, note.midi) for note in notes]
 
 
+def layout_payload(split: Split, shade: Shade) -> SceneLayout:
+    tone = shade.first
+    return {
+        "name": split.name,
+        "picture": split.picture,
+        "canvas": {
+            "smooth": PANEL_COLORS["smooth"][tone],
+            "dots": PANEL_COLORS["dots"][tone],
+            "rpg": PANEL_COLORS["rpg"][tone],
+        },
+        "panels_stay": True,
+    }
+
+
+def slot_boxes(layout: ScreenLayout, square: bool) -> VisualizerBoxes:
+    boxes: VisualizerBoxes = {"square": layout.square, "wide": layout.wide_box(square)}
+    if layout.split is not None:
+        boxes["second"] = layout.split.second
+    return boxes
+
+
 def scene_payload(
-    notes: Sequence[Note], levels: Sequence[float], shade: Shade, *, square: bool
+    notes: Sequence[Note],
+    levels: Sequence[float],
+    shade: Shade,
+    *,
+    square: bool,
+    layout: ScreenLayout = FULL,
 ) -> VisualizerScene:
     """칸 자리는 자막 배치와 같은 값이다. `square`는 네모난 칸을 쓰는지다."""
-    return {
+    scene: VisualizerScene = {
         "notes": note_rows(notes),
         "levels": list(levels),
         "level_rate": LEVEL_RATE,
         "shade": list(shade.changes),
-        "boxes": {"square": SQUARE, "wide": wide_box(square)},
+        "boxes": slot_boxes(layout, square),
     }
+    if layout.split is not None:
+        scene["layout"] = layout_payload(layout.split, shade)
+    return scene

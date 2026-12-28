@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from thebooth import library, make_options, playback, video_options
+from thebooth.screen_layout import LayoutChoice
 from thebooth.timing_batch import TimingUpdate
 from thebooth.tone import ToneChoice
 from thebooth.visualizer.common import SquareView, VisualizerStyle, WideView
@@ -206,6 +207,9 @@ class PreviewSubtitlesRequest(BaseModel):
     square_view: SquareView | None = None
     wide_view: WideView | None = None
     box_tone: ToneChoice | None = None
+    layout: LayoutChoice | None = None
+    second_view: SquareView | None = None
+    lyric_scale: library.LyricScale = None
     background: video_options.Background | None = None
     visualizer_style: VisualizerStyle = "smooth"
 

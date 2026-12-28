@@ -27,6 +27,9 @@ export interface ExportDefaults {
   square_view?: 'off' | 'graph' | 'trail' | 'radar'
   wide_view?: 'off' | 'bars' | 'heat' | 'rhythm'
   box_tone?: 'dark' | 'light' | 'auto'
+  layout?: 'tall'
+  second_view?: 'off' | 'graph' | 'trail' | 'radar'
+  lyric_scale?: number
   formats?: ExportFormat[]
   mr_method?: MrMethod
   save_vocals?: boolean
@@ -98,7 +101,7 @@ export interface ParsedLyrics { blocks: LyricsBlock[]; removed_sections: number;
 export interface PendingVisualizerRequest { id: string; frames: number }
 export interface PlaybackKeys { semitones: number[] }
 export interface PreviewPeak { reduction_db: number }
-export interface PreviewSubtitles { ass: string; overflow: number }
+export interface PreviewSubtitles { ass: string; overflow: number; layout?: SceneLayout }
 export interface PreviewVideoReady { ready: true }
 export interface PreviewVideoResult { song_id: string; ready: true }
 export interface ProjectPath { path: string }
@@ -109,6 +112,7 @@ export interface RecordingAnalysis { start: number; duration: number; speaker: b
 export interface RecordingFile { path: string }
 export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
 export interface SavedTiming { blocks: TimingBlock[]; problems: TimingProblem[] }
+export interface SceneLayout { name: 'tall'; picture: LayerBox; canvas: StyleColors; panels_stay: boolean }
 export interface Song {
   id: string
   title: string
@@ -170,6 +174,7 @@ export interface SongSummary {
   last_alignment_result: 'success' | 'partial' | 'failure' | null
 }
 export type StageStatus = 'none' | 'ready' | 'stale'
+export interface StyleColors { smooth: string; dots: string; rpg: string }
 export interface Suspect {
   block: number
   reason: 'silence' | 'unstable' | 'stretched' | 'quiet'
@@ -219,13 +224,15 @@ export interface TimingProblem { index: number; level: 'error' | 'warning'; code
 export interface TitleCard { seconds: number }
 export interface UnreadableSong { id: string; title: string; added_at: null; status: SongStatus; has_lyrics: false; unreadable: true; job: null }
 export interface Variant { key: number; gender: Gender }
-export interface VisualizerBoxes { square: LayerBox; wide: LayerBox }
+export interface VisualizerBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox }
 export interface VisualizerFrameSpec {
   notes: VocalNote[]
   levels: number[]
   level_rate: number
   shade: [number, 'dark' | 'light'][]
   boxes: VisualizerBoxes
+  layout?: SceneLayout
+  second_view?: 'off' | 'graph' | 'trail' | 'radar'
   id: string
   square_view: 'off' | 'graph' | 'trail' | 'radar'
   wide_view: 'off' | 'bars' | 'heat' | 'rhythm'
@@ -239,7 +246,7 @@ export interface VisualizerFrameSpec {
 }
 export interface VisualizerLayer { box: LayerBox; width: number; height: number; frame: [number, number]; tiles: LayerTile[] }
 export interface VisualizerRequests { version: number; requests: PendingVisualizerRequest[] }
-export interface VisualizerScene { notes: VocalNote[]; levels: number[]; level_rate: number; shade: [number, 'dark' | 'light'][]; boxes: VisualizerBoxes }
+export interface VisualizerScene { notes: VocalNote[]; levels: number[]; level_rate: number; shade: [number, 'dark' | 'light'][]; boxes: VisualizerBoxes; layout?: SceneLayout }
 export type VocalNote = [number, number, number]
 export interface Waveform { duration: number; points: number; values: [number, number][] }
 export interface WaveformRange { duration: number; points: number; values: [number, number][]; start: number; end: number }
