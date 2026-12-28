@@ -209,7 +209,11 @@ def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
     start, end = job.spans["video"]
     split = prepared.layout.split
     inset = (
-        Inset(split.picture, PANEL_COLORS[job.drawing.visualizer_style][prepared.shade.first])
+        Inset(
+            split.picture,
+            PANEL_COLORS[job.drawing.visualizer_style][prepared.shade.first],
+            split.closeup,
+        )
         if split is not None
         else None
     )

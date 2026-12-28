@@ -1250,6 +1250,11 @@ describe('편집기 상단과 화면 설정', () => {
       click(button(parent!.tree, '되돌리기')); await parent!.flush()
       expect(slots()).toEqual(BEFORE)
     })
+    it('콜라주는 둘째 칸을 Melody Trail로 채운다', async () => {
+      await mount(imaged())
+      await choose('collage')
+      expect(slots()).toEqual({ square: 'graph', wide: 'bars', second: 'trail', tone: 'light', layout: 'collage' })
+    })
     it('가사 판은 둘째 칸을 Melody Trail로 채우고, 세로 그림을 거쳐 골라도 전체 배경의 값을 기억한다', async () => {
       await mount(imaged())
       await choose('sheet')

@@ -33,7 +33,8 @@ const THUMBNAILS: Record<VisualizerStyle, Record<Exclude<SquareView | WideView, 
 const SLOT_NAMES = {
   full: { square: '왼쪽', second: null, wide: '아래' },
   tall: { square: '오른쪽 위', second: '오른쪽 아래', wide: '가사 아래' },
-  sheet: { square: '오른쪽', second: '왼쪽 아래', wide: '가운데 아래' }
+  sheet: { square: '오른쪽', second: '왼쪽 아래', wide: '가운데 아래' },
+  collage: { square: '오른쪽 위', second: '오른쪽 아래', wide: '가사 아래' }
 } as const satisfies Record<LayoutChoice | 'full', { square: string; second: string | null; wide: string }>
 
 interface Props {

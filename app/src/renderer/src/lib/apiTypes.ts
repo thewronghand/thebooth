@@ -27,7 +27,7 @@ export interface ExportDefaults {
   square_view?: 'off' | 'graph' | 'trail' | 'radar'
   wide_view?: 'off' | 'bars' | 'heat' | 'rhythm'
   box_tone?: 'dark' | 'light' | 'auto'
-  layout?: 'tall' | 'sheet'
+  layout?: 'tall' | 'sheet' | 'collage'
   second_view?: 'off' | 'graph' | 'trail' | 'radar'
   lyric_scale?: number
   formats?: ExportFormat[]
@@ -99,6 +99,7 @@ export interface Ok { ok: true }
 export interface OpenProjectResult { song: Song; recovered: boolean; restored: boolean }
 export interface ParsedLyrics { blocks: LyricsBlock[]; removed_sections: number; removed_notes: number; format: 'three_line' | 'lines'; ruby: boolean }
 export interface PendingVisualizerRequest { id: string; frames: number }
+export interface PictureCloseup { box: LayerBox; zoom: number; focus: [number, number] }
 export interface PlaybackKeys { semitones: number[] }
 export interface PreviewPeak { reduction_db: number }
 export interface PreviewSubtitles { ass: string; overflow: number; layout?: SceneLayout }
@@ -112,7 +113,14 @@ export interface RecordingAnalysis { start: number; duration: number; speaker: b
 export interface RecordingFile { path: string }
 export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
 export interface SavedTiming { blocks: TimingBlock[]; problems: TimingProblem[] }
-export interface SceneLayout { name: 'tall' | 'sheet'; picture: LayerBox; canvas: StyleColors; panels_stay: boolean }
+export interface SceneLayout {
+  name: 'tall' | 'sheet' | 'collage'
+  picture: LayerBox
+  canvas: StyleColors
+  panels_stay: boolean
+  closeup?: PictureCloseup
+  bare_squares?: boolean
+}
 export interface Song {
   id: string
   title: string

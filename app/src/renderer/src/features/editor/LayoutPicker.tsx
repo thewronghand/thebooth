@@ -53,6 +53,18 @@ function SheetDrawing() {
   </Drawing>
 }
 
+function CollageDrawing() {
+  return <Drawing>
+    <rect x="3" y="3" width="14" height="12" rx="1" className={PICTURE} />
+    <rect x="3" y="18" width="7" height="24" rx="1" className={PICTURE} />
+    <rect x="21" y="6" width="36" height="5" rx="2.5" className={LYRIC} />
+    <rect x="21" y="16" width="22" height="3" rx="1.5" className={LYRIC} />
+    <rect x="13.5" y="27.5" width="44" height="14" rx="1" className={PANEL} />
+    <circle cx="69" cy="10" r="6" className={PANEL} />
+    <path d="M62 34h4v-6h5v9h6" className={PANEL} />
+  </Drawing>
+}
+
 export function LayoutPicker({ value, disabled, splitLock, onChange }: Props) {
   const name = useId()
   const card = (layout: LayoutChoice | undefined, drawing: ReactNode, locked = false) => {
@@ -67,6 +79,7 @@ export function LayoutPicker({ value, disabled, splitLock, onChange }: Props) {
       {card(undefined, <FullDrawing />)}
       <LockTip fill reason={splitLock}>{card('tall', <TallDrawing />, splitLock !== null)}</LockTip>
       <LockTip fill reason={splitLock}>{card('sheet', <SheetDrawing />, splitLock !== null)}</LockTip>
+      <LockTip fill reason={splitLock}>{card('collage', <CollageDrawing />, splitLock !== null)}</LockTip>
     </Radio.Group>
   </fieldset>
 }

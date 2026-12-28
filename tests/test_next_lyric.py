@@ -1,4 +1,4 @@
-"""「가사 판」에서 지금 부르는 가사 하나를 크게, 다음 가사를 아래에 작게 놓기."""
+"""「가사 판」과 「콜라주」에서 지금 부르는 가사 하나를 크게, 다음 가사를 아래에 작게 놓기."""
 
 from __future__ import annotations
 
@@ -19,12 +19,16 @@ from tests.test_lyric_flow import (
     _shown,
     _unit,
 )
-from thebooth.screen_layout import SHEET, TALL
+from thebooth.screen_layout import COLLAGE, SHEET, TALL, ScreenLayout
 from thebooth.subtitles.blocks import Block, one_at_a_time
 
-assert SHEET.split is not None and SHEET.split.next_top is not None
-NEXT_TOP = SHEET.split.next_top
+one_place = pytest.mark.parametrize("screen", [SHEET, COLLAGE])
 _SIZE = re.compile(r"\\fs([\d.]+)")
+
+
+def _next_top(screen: ScreenLayout) -> float:
+    assert screen.split is not None and screen.split.next_top is not None
+    return screen.split.next_top
 
 
 def _block(start: float, end: float) -> Block:
@@ -79,10 +83,11 @@ def test_the_next_lyric_follows_the_order_of_singing() -> None:
     assert shown == [("0:00:05.00", "가"), ("0:00:10.00", "다")]
 
 
-def test_the_next_lyric_is_always_smaller() -> None:
+@one_place
+def test_the_next_lyric_is_always_smaller(screen: ScreenLayout) -> None:
     long = _unit("長い影が伸びる" * 9, "나가이 카게가 " * 9, "긴 그림자가 " * 9, ((0, 1, "なが"),))
     for size in (60, 100, 180):
-        ass, _ = _ass(_numbered([long, _unit("봄")]), layout=SHEET, ruby=True, lyric_scale=size)
+        ass, _ = _ass(_numbered([long, _unit("봄")]), layout=screen, ruby=True, lyric_scale=size)
         now, after = (
             min(float(found) for row in _events(ass, style) for found in _SIZE.findall(row[9]))
             for style in ("JP", "NEXT")
@@ -90,10 +95,13 @@ def test_the_next_lyric_is_always_smaller() -> None:
         assert after < now or after == now == 24  # 더 줄이면 읽을 수 없는 크기
 
 
+@one_place
 @pytest.mark.parametrize("theme", ["smooth", "dots", "rpg"])
-def test_the_next_lyric_waits_below_while_the_current_one_is_sung(theme: Any) -> None:
+def test_the_next_lyric_waits_below_while_the_current_one_is_sung(
+    theme: Any, screen: ScreenLayout
+) -> None:
     units = _numbered([UNITS[0], UNITS[1], UNITS[5]])
-    ass, _ = _ass(units, layout=SHEET, theme=theme, ruby=True)
+    ass, _ = _ass(units, layout=screen, theme=theme, ruby=True)
     sung, waiting = _events(ass, "JP"), _events(ass, "NEXT")
     assert [_shown(row[9]) for row in waiting] == [units[1].text, units[2].text]
     assert [row[1:3] for row in waiting] == [row[1:3] for row in sung[:2]]
@@ -101,17 +109,20 @@ def test_the_next_lyric_waits_below_while_the_current_one_is_sung(theme: Any) ->
         units[1].pronunciation,
         units[2].pronunciation,
     ]
-    assert all(_position(row[9])[1] >= NEXT_TOP for row in waiting)
-    assert all(_position(row[9])[1] < NEXT_TOP for row in sung)
+    assert all(_position(row[9])[1] >= _next_top(screen) for row in waiting)
+    assert all(_position(row[9])[1] < _next_top(screen) for row in sung)
     assert "NEXT" not in _ass(units, layout=TALL, ruby=True)[0]
 
 
-def test_the_countdown_dots_use_the_empty_place_until_the_singing_starts() -> None:
+@one_place
+def test_the_countdown_dots_use_the_empty_place_until_the_singing_starts(
+    screen: ScreenLayout,
+) -> None:
     units = _numbered([_unit("봄날", "봄날", "spring"), _unit("여름"), _unit("가을")])
-    ass, _ = _ass(units, layout=SHEET, countdown=3.0)
+    ass, _ = _ass(units, layout=screen, countdown=3.0)
     (first, second), dots = _events(ass, "NEXT"), _events(ass, "COUNTDOWN")
     assert len(dots) == 3 and dots[-1][2] == first[1] == "0:00:06.00"
-    assert {_position(row[9])[1] for row in dots} == {NEXT_TOP}
+    assert {_position(row[9])[1] for row in dots} == {_next_top(screen)}
     assert second[1] == _events(ass, "JP")[1][1]
 
 

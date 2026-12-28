@@ -13,7 +13,7 @@ const CHANGE_SECONDS = 0.8
 const TEXT_CHANGE_SECONDS = 0.16
 const HALO_WIDTH = 3.2
 
-export interface Look { shade: readonly ShadeChange[]; opacity: number; recolor?: Recolor; panelsStay?: boolean }
+export interface Look { shade: readonly ShadeChange[]; opacity: number; recolor?: Recolor; panelsStay?: boolean; bare?: readonly Box[] }
 export type Anchor = 'left' | 'center' | 'right'
 export interface Caption { body: string; size: number; paints: Paints; anchor?: Anchor; bold?: boolean }
 type Channels = readonly [opacity: number, red: number, green: number, blue: number]
@@ -61,6 +61,7 @@ export function panel(context: Context, look: Look, box: Box, moment: number): v
   const transparency = panelTransparency(look.opacity)
   context.fillStyle = color(look, { dark: [PANEL.dark, transparency], light: [PANEL.light, transparency] }, moment)
   context.fillRect(left, top, right - left, bottom - top)
+  if (look.bare?.includes(box)) return
   context.strokeStyle = color(look, EDGE, moment)
   context.lineWidth = 1
   context.strokeRect(left + 0.5, top + 0.5, right - left - 1, bottom - top - 1)

@@ -45,6 +45,7 @@ describe('비주얼라이저 칸', () => {
     const legends = (layout?: LayoutChoice) => [...renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="radar" wide="bars" second="graph" layout={layout} disabled={false} onSquare={() => {}} onWide={() => {}} onSecond={() => {}} />).matchAll(/<legend[^>]*>([^<]+)</g)].map(([, text]) => text)
     expect(legends('tall')).toEqual(['비주얼라이저', '오른쪽 위', '오른쪽 아래', '가사 아래'])
     expect(legends('sheet')).toEqual(['비주얼라이저', '오른쪽', '왼쪽 아래', '가운데 아래'])
+    expect(legends('collage')).toEqual(['비주얼라이저', '오른쪽 위', '오른쪽 아래', '가사 아래'])
     expect(legends()).toEqual(['비주얼라이저', '왼쪽', '아래'])
   })
 
