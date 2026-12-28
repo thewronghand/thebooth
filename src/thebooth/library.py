@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import secrets
 import shutil
+import sys
 import threading
 import uuid
 from collections.abc import Callable
@@ -20,6 +21,7 @@ from thebooth import (
     atomic_file,
     audio,
     export_prepare,
+    failures,
     lyrics,
     lyrics_editor,
     make_options,
@@ -103,6 +105,8 @@ class Library:
         self._mixer_changes: dict[str, dict[str, int]] = {}
         self._levels_cache: dict[str, tuple[tuple[Path, int, int], tuple[float, ...]]] = {}
         self._audio_recoveries: set[Path] = set()
+        # 곡 목록은 자주 다시 읽으므로 같은 곡의 같은 실패는 한 번만 기록한다.
+        self._list_failures: dict[str, str] = {}
 
     def folder(self, song_id: str) -> Path:
         if not ID_RE.fullmatch(song_id):
@@ -413,7 +417,9 @@ class Library:
                         continue
                     song = self.read(folder.name)
                 items.append(self.detail(song, summary=True))
-            except Exception:
+                self._list_failures.pop(folder.name, None)
+            except Exception as exc:
+                self._record_list_failure(folder.name, exc)
                 items.append(
                     {
                         "id": folder.name,
@@ -426,3 +432,15 @@ class Library:
                     }
                 )
         return sorted(items, key=lambda item: (item["added_at"] or "", item["id"]), reverse=True)
+
+    def _record_list_failure(self, song_id: str, exc: Exception) -> None:
+        # 읽을 수 없는 곡은 바꾸기 전 예외에 원인이 있다.
+        damaged = isinstance(exc, (UnreadableSong, OSError))
+        cause = exc.__cause__ if isinstance(exc, UnreadableSong) and exc.__cause__ else exc
+        place = failures.locations(cause)[-1:]
+        failure = f"{type(cause).__name__} {place}"
+        if self._list_failures.get(song_id) == failure:
+            return
+        self._list_failures[song_id] = failure
+        print(f"[songs] 목록에서 읽지 못한 곡: {song_id}", file=sys.stderr)
+        failures.log_unexpected(cause, "warning" if damaged else "error")

@@ -154,7 +154,7 @@ def test_shutdown_cancels_running_and_wakes_event_waiters() -> None:
 def test_error_lines_carry_only_kind_code_and_position(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from thebooth.jobs import ERROR_PREFIX
+    from thebooth.failures import ERROR_PREFIX
     from thebooth.video import RenderError
 
     def failing(exc: Exception) -> Callable[[Progress], None]:

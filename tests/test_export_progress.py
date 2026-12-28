@@ -21,6 +21,7 @@ class Recorder(NullProgress):
         self.stages: list[tuple[str, int | None]] = []
         self.advances: list[int] = []
         self.messages: list[str] = []
+        self.files: dict[str, Path] = {}
         self.cancel = False
 
     def stage(self, name: str, total: int | None = None) -> None:
@@ -31,6 +32,9 @@ class Recorder(NullProgress):
 
     def message(self, text: str) -> None:
         self.messages.append(text)
+
+    def saved(self, name: str, path: Path) -> None:
+        self.files[name] = path
 
     def check_cancelled(self) -> None:
         if self.cancel:

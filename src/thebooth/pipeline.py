@@ -22,7 +22,7 @@ from thebooth.make_options import (
     VideoRenderer,
 )
 from thebooth.model_memory import release_after
-from thebooth.progress import JobCancelled, NullProgress, Progress
+from thebooth.progress import NullProgress, Progress
 from thebooth.separators import separator_for
 from thebooth.stems import MrMethod, Stems, make_mr
 from thebooth.subtitle_look import DEFAULT_LOOK, SubtitleLook
@@ -266,9 +266,7 @@ def _align(
     return aligned, False
 
 
-def _make_video(
-    work: _Work, vocals: audio.Audio, input_sha: str, key: str, partial: dict[str, Path]
-) -> _Video:
+def _make_video(work: _Work, vocals: audio.Audio, input_sha: str, key: str) -> _Video:
     video, prepared, reporter = work.options.video, work.prepared, work.reporter
     output, ass_output = video.output, video.ass_output
     if output is None or ass_output is None:
@@ -288,9 +286,9 @@ def _make_video(
         extras=video.extras,
     )
     ass_backup, overflow_count = write_subtitles(ass_output, prepared.units, aligned, look)
-    partial["ass_output"] = ass_output
+    reporter.saved("ass_output", ass_output)
     if ass_backup is not None:
-        partial["ass_backup"] = ass_backup
+        reporter.saved("ass_backup", ass_backup)
     reporter.check_cancelled()
     render_video(
         ass_output,
@@ -305,22 +303,20 @@ def _make_video(
             source_video=work.input_path if background == "source" else None,
         ),
     )
-    partial["video_output"] = output
+    reporter.saved("video_output", output)
     reporter.check_cancelled()
     return _Video(cache_hit, ass_backup, overflow_count)
 
 
-def _write_sound(
-    work: _Work, shifted: audio.Audio, vocals: audio.Audio, partial: dict[str, Path]
-) -> None:
+def _write_sound(work: _Work, shifted: audio.Audio, vocals: audio.Audio) -> None:
     work.reporter.stage("write")
     work.reporter.check_cancelled()
     audio.write_mp3(work.output_path, shifted)
-    partial["output"] = work.output_path
+    work.reporter.saved("output", work.output_path)
     vocals_output = work.options.vocals_output
     if vocals_output is not None:
         audio.write_mp3(vocals_output, audio.shift_key(vocals, work.semitones))
-        partial["vocals_output"] = vocals_output
+        work.reporter.saved("vocals_output", vocals_output)
     work.reporter.check_cancelled()
 
 
@@ -352,17 +348,8 @@ def _run(work: _Work) -> MakeResult:
     guide = _Guide()
     if melody_key is not None:
         shifted, guide = _with_guide(work, shifted, stems.vocals, input_sha, key, melody_key)
-    partial: dict[str, Path] = {}
-    try:
-        _write_sound(work, shifted, stems.vocals, partial)
-        made = _make_video(work, stems.vocals, input_sha, key, partial)
-    except BaseException as exc:
-        if isinstance(exc, JobCancelled):
-            exc.partial = partial or None
-        elif partial:
-            # 원래 예외 유형과 CLI 메시지는 유지하면서 작업에 완성된 경로를 전달한다.
-            exc.__dict__["_thebooth_partial"] = partial.copy()
-        raise
+    _write_sound(work, shifted, stems.vocals)
+    made = _make_video(work, stems.vocals, input_sha, key)
     return MakeResult(
         output=work.output_path,
         vocals_output=options.vocals_output,

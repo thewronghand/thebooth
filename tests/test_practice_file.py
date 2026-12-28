@@ -102,11 +102,12 @@ def test_the_file_holds_everything_the_practice_screen_gets(
         box_tone="light",
         title_card={"seconds": 3},
     )
-    result = save(lib, song, settings, drawing=Drawing(visualizer_style=style))
+    progress = Recorder()
+    result = save(lib, song, settings, drawing=Drawing(visualizer_style=style), progress=progress)
     (item,) = result.variants
     path = item["paths"]["boothplay"]
     assert item["label"] == "폰용 연습 파일" and path.name == "song.boothplay"
-    assert result.partial_paths() == {"export_1_boothplay": path}
+    assert progress.files == {"export_1_boothplay": path}
     assert [entry.name for entry in out(tmp_path).iterdir()] == ["song.boothplay"]
 
     manifest, files = opened(path)
@@ -276,12 +277,11 @@ def test_nothing_is_left_when_it_stops_halfway(
         monkeypatch.setattr(practice_file, "write", half_written)
     else:
         monkeypatch.setattr(export_files, "_publish_into", half_published)
-    with pytest.raises(JobCancelled if broken == "cancel" else ValueError) as stopped:
+    with pytest.raises(JobCancelled if broken == "cancel" else ValueError):
         save(lib, song, settings, progress=progress)
     assert [path.suffix for path in out(tmp_path).iterdir()] == [".mp3"]
     assert list((tmp_path / "cache" / "exports").iterdir()) == []
-    if isinstance(stopped.value, JobCancelled):
-        assert list(stopped.value.partial or {}) == ["export_1_mp3"]
+    assert list(progress.files) == ["export_1_mp3"]
 
 
 def test_a_song_without_lyrics_or_ffmpeg(tmp_path: Path) -> None:

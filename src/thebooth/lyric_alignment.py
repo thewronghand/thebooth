@@ -51,9 +51,14 @@ def alignment_key(
 
 
 def _run_aligner(
-    aligner: Aligner, mono: Mono16, lines: list[str], language: str, counts: dict[str, int]
+    aligner: Aligner,
+    mono: Mono16,
+    lines: list[str],
+    language: str,
+    counts: dict[str, int],
+    reporter: Progress,
 ) -> Alignment:
-    """정렬기의 경고를 콘솔에 내보내지 않고 종류별 건수만 counts에 더한다."""
+    """정렬기의 경고는 가사를 포함할 수 있어 콘솔에 내보내지 않고 종류별 건수만 센다."""
     from thebooth import align
 
     with warnings.catch_warnings(record=True) as caught:
@@ -61,10 +66,15 @@ def _run_aligner(
         try:
             return aligner(mono, lines, language)
         finally:
-            outer = align.warning_counts([str(w.message) for w in caught])
-            inner = getattr(aligner, "warning_counts", {})
+            found = align.warning_counts([str(w.message) for w in caught])
             for key in counts:
-                counts[key] += outer[key] + inner.get(key, 0)
+                counts[key] += found[key]
+            if caught:
+                failed = found["last"] + found["segments"] + found["empty"]
+                reporter.message(
+                    f"가사 정렬 경고 {len(caught)}건 "
+                    f"(중단 {found['aborted']}, 실패 {failed}, 기타 {found['other']})"
+                )
 
 
 def _judge_alignment(
@@ -177,7 +187,7 @@ def align_lyrics(
     actual_count = 0
     aligned: Alignment | None = None
     try:
-        aligned = _run_aligner(aligner, mono, lines, language, counts)
+        aligned = _run_aligner(aligner, mono, lines, language, counts, reporter)
     except align.AlignmentResultInvalid as exc:
         actual_count = exc.actual
     if aligned is not None:
@@ -204,7 +214,7 @@ def align_lyrics(
             raw,
             aligned,
             report,
-            lambda sound, rest: _run_aligner(aligner, sound, rest, language, counts),
+            lambda sound, rest: _run_aligner(aligner, sound, rest, language, counts, reporter),
             judge,
             mono,
             lines,

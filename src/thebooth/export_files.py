@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import BinaryIO, NotRequired, TypedDict
 
 from thebooth import keys, write_access
 from thebooth.progress import Progress
@@ -133,17 +133,17 @@ def work_errors() -> Iterator[None]:
         raise ExportWorkFailed(exc) from exc
 
 
+class ExportedVariant(TypedDict):
+    # 폰용 연습 파일에는 키가 없다.
+    key: NotRequired[int]
+    gender: NotRequired[keys.GenderSwitch | None]
+    label: str
+    paths: dict[str, Path]
+
+
 @dataclass(frozen=True)
 class ExportResult:
-    variants: list[dict[str, Any]]
-
-    def partial_paths(self) -> dict[str, Path]:
-        return {
-            f"export_{index + 1}_{kind}": path
-            for index, item in enumerate(self.variants)
-            for kind, path in item["paths"].items()
-            if isinstance(path, Path)
-        }
+    variants: list[ExportedVariant]
 
 
 def work_root(cache_root: Path) -> Path:

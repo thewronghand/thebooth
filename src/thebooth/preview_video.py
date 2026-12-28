@@ -74,6 +74,9 @@ class _ProxyProgress:
     def message(self, text: str) -> None:
         self.outer.message(text)
 
+    def saved(self, name: str, path: Path) -> None:
+        self.outer.saved(name, path)
+
     def check_cancelled(self) -> None:
         self.outer.check_cancelled()
 

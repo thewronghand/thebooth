@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import errno
-import json
-import os
 import sys
 import threading
-import traceback
 import uuid
 from collections import deque
 from collections.abc import Callable
@@ -16,10 +12,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from thebooth import models, write_access
+from thebooth import models
 from thebooth.alignment_report import AlignmentFailed
-from thebooth.library import ExportResult
-from thebooth.pipeline import MakeResult
+from thebooth.failures import log_unexpected, report_failure
 from thebooth.progress import JobCancelled, Progress
 from thebooth.video import RenderError
 
@@ -64,6 +59,8 @@ class _Job:
     detail: dict[str, Any] | None = None
     total: int | None = None
     cancelled: bool = False
+    # 지금까지 완성한 출력. 끝까지 만들지 못했을 때만 partial로 알린다.
+    saved: dict[str, Path] = field(default_factory=dict)
     partial: dict[str, Path] | None = None
     emitted_progress: float | None = None
     next_event: int = 1
@@ -84,59 +81,6 @@ def _jsonable(value: object) -> Any:
 
 def _one_line(text: str) -> str:
     return " ".join(text.splitlines()).strip()
-
-
-def _failure_partial(exc: BaseException) -> dict[str, Path] | None:
-    value = getattr(exc, "_thebooth_partial", None)
-    if not isinstance(value, dict):
-        return None
-    allowed = {"output", "vocals_output", "video_output", "ass_output", "ass_backup"}
-    paths = {
-        key: path
-        for key, path in value.items()
-        if isinstance(key, str)
-        and (key in allowed or key.startswith("export_"))
-        and isinstance(path, Path)
-    }
-    return paths or None
-
-
-def log_unexpected(exc: BaseException) -> None:
-    # 프레임의 소스 줄과 예외 메시지에는 사용자 내용이 들어갈 수 있다.
-    print("Traceback (most recent call last):", file=sys.stderr)
-    for frame, line in traceback.walk_tb(exc.__traceback__):
-        code = frame.f_code
-        print(f'  File "{code.co_filename}", line {line}, in {code.co_name}', file=sys.stderr)
-    print(type(exc).__name__, file=sys.stderr, flush=True)
-    report_failure(exc, "error")
-
-
-ERROR_PREFIX = "THEBOOTH_ERROR "
-
-
-def report_failure(exc: BaseException, level: Literal["error", "warning"]) -> None:
-    """앱이 띄운 처리 엔진이면 예외 종류와 코드 위치만 한 줄로 알린다. 예외 메시지는 싣지 않는다."""
-    if os.environ.get("THEBOOTH_ERROR_LINES") != "1":
-        return
-    origin = write_access.original(exc)
-    code: int | str | None = None
-    if isinstance(origin, RenderError):
-        code = origin.code
-    elif isinstance(origin, OSError) and origin.errno is not None:
-        code = errno.errorcode.get(origin.errno, origin.errno)
-    frames = [
-        {"file": frame.f_code.co_filename, "line": line, "call": frame.f_code.co_name}
-        for frame, line in traceback.walk_tb(origin.__traceback__)
-    ]
-    report = {
-        "level": level,
-        "kind": type(origin).__name__,
-        "code": code,
-        "frames": [
-            {**item, "file": Path(str(item["file"])).name} for item in reversed(frames[-30:])
-        ],
-    }
-    print(ERROR_PREFIX + json.dumps(report), file=sys.stderr, flush=True)
 
 
 class _JobProgress:
@@ -173,6 +117,10 @@ class _JobProgress:
         with self.queue.condition:
             self.job.message = _one_line(text)
             self.queue._emit(self.job, "message")
+
+    def saved(self, name: str, path: Path) -> None:
+        with self.queue.condition:
+            self.job.saved[name] = path
 
     def check_cancelled(self) -> None:
         with self.queue.condition:
@@ -322,20 +270,7 @@ class JobQueue:
                 job.cancelled = False
             # 반환 직후 취소가 온 경우에도 완성된 출력 경로를 남긴다.
             if job.cancelled:
-                if isinstance(result, MakeResult):
-                    job.partial = {
-                        name: path
-                        for name in (
-                            "output",
-                            "vocals_output",
-                            "video_output",
-                            "ass_output",
-                            "ass_backup",
-                        )
-                        if (path := getattr(result, name)) is not None
-                    }
-                elif isinstance(result, ExportResult):
-                    job.partial = result.partial_paths() or None
+                job.partial = job.saved or None
                 job.status = "cancelled"
                 self._emit(job, "cancelled")
             else:
@@ -348,10 +283,10 @@ class JobQueue:
             reporter = _JobProgress(self, job)
             try:
                 result = job.run(reporter)
-            except JobCancelled as exc:
+            except JobCancelled:
                 with self.condition:
                     self._flush_progress(job)
-                    job.partial = exc.partial
+                    job.partial = job.saved or None
                     job.status = "cancelled"
                     self._emit(job, "cancelled")
             except RenderError as exc:
@@ -359,7 +294,7 @@ class JobQueue:
                 report_failure(exc, "error")
                 with self.condition:
                     self._flush_progress(job)
-                    job.partial = _failure_partial(exc)
+                    job.partial = job.saved or None
                     job.status = "failed"
                     job.error = f"실패: ffmpeg 렌더 실패 (종료 코드 {exc.code})"
                     self._emit(job, "failed")
@@ -379,7 +314,7 @@ class JobQueue:
                 report_failure(exc, "warning")
                 with self.condition:
                     self._flush_progress(job)
-                    job.partial = _failure_partial(exc)
+                    job.partial = job.saved or None
                     job.status = "failed"
                     job.error = _one_line(f"실패: {exc}")
                     self._emit(job, "failed")
@@ -387,7 +322,7 @@ class JobQueue:
                 log_unexpected(exc)
                 with self.condition:
                     self._flush_progress(job)
-                    job.partial = _failure_partial(exc)
+                    job.partial = job.saved or None
                     job.status = "failed"
                     job.error = f"내부 오류({type(exc).__name__})"
                     self._emit(job, "failed")

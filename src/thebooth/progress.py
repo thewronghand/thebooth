@@ -6,11 +6,7 @@ from typing import Protocol, TextIO
 
 
 class JobCancelled(Exception):
-    """사용자가 작업을 취소했다. 완료된 출력 경로를 보존한다."""
-
-    def __init__(self, partial: dict[str, Path] | None = None) -> None:
-        super().__init__()
-        self.partial = partial
+    """사용자가 작업을 취소했다."""
 
 
 class Progress(Protocol):
@@ -19,6 +15,9 @@ class Progress(Protocol):
     def advance(self, done: int) -> None: ...
 
     def message(self, text: str) -> None: ...
+
+    def saved(self, name: str, path: Path) -> None:
+        """출력 파일 하나를 완성했다. 뒤에 실패하거나 취소해도 남는 파일이다."""
 
     def check_cancelled(self) -> None: ...
 
@@ -31,6 +30,9 @@ class NullProgress:
         pass
 
     def message(self, text: str) -> None:
+        pass
+
+    def saved(self, name: str, path: Path) -> None:
         pass
 
     def check_cancelled(self) -> None:
@@ -65,6 +67,9 @@ class SpanProgress:
 
     def message(self, text: str) -> None:
         pass
+
+    def saved(self, name: str, path: Path) -> None:
+        self.outer.saved(name, path)
 
     def check_cancelled(self) -> None:
         self.outer.check_cancelled()

@@ -19,6 +19,7 @@ from thebooth import (
     song_status,
 )
 from thebooth.audio import Audio
+from thebooth.failures import log_unexpected
 from thebooth.lyric_alignment import LyricLines, alignment_grade, badly_aligned
 from thebooth.make_options import Factories
 from thebooth.prepared_job import PreparedJob
@@ -382,9 +383,6 @@ def _make_preview_video(work: _Work) -> str | None:
     except JobCancelled:
         return "미리보기 영상은 편집기를 열 때 다시 만듭니다."
     except Exception as exc:
-        # jobs가 library를 가져오므로 순환 import를 피해 여기서 가져온다.
-        from thebooth.jobs import log_unexpected
-
         log_unexpected(exc)
         return "미리보기 영상을 만들지 못했습니다. 편집기에서 다시 만들 수 있습니다."
     return None

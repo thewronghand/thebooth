@@ -25,6 +25,7 @@ from thebooth import (
     audio,
     cache,
     export_files,
+    failures,
     library,
     models,
     pipeline,
@@ -388,6 +389,7 @@ def test_export_progress_cancel_partial_and_real_render_wrapper(
             self.stages: list[tuple[str, int | None]] = []
             self.advances: list[int] = []
             self.messages: list[str] = []
+            self.files: dict[str, Path] = {}
             self.cancel = False
 
         def stage(self, name: str, total: int | None = None) -> None:
@@ -400,6 +402,9 @@ def test_export_progress_cancel_partial_and_real_render_wrapper(
         def message(self, text: str) -> None:
             self.messages.append(text)
 
+        def saved(self, name: str, path: Path) -> None:
+            self.files[name] = path
+
         def check_cancelled(self) -> None:
             if self.cancel:
                 raise JobCancelled()
@@ -407,11 +412,10 @@ def test_export_progress_cancel_partial_and_real_render_wrapper(
     settings = options(tmp_path, formats=["mp3", "mp4"], variants=[{"key": 0}, {"key": 1}])
     prepared = lib.prepare_export(song.id, settings)
     progress = Progress()
-    with pytest.raises(JobCancelled) as caught:
+    with pytest.raises(JobCancelled):
         lib.export(song.id, settings, prepared, progress=progress)
-    partial = caught.value.partial
-    assert partial is not None and set(partial) == {"export_1_mp3", "export_1_ass", "export_1_mp4"}
-    assert all(p.is_file() for p in partial.values())
+    assert set(progress.files) == {"export_1_mp3", "export_1_ass", "export_1_mp4"}
+    assert all(p.is_file() for p in progress.files.values())
     assert progress.stages == [("export", 2 * KEY_UNITS)]
     assert progress.advances[-1] == KEY_UNITS
     assert progress.advances == sorted(set(progress.advances))
@@ -584,8 +588,40 @@ def test_lyrics_extra_language_and_corrupt_results(tmp_path: Path) -> None:
     assert not (lib.folder(song.id) / "alignment.json").exists()
 
 
+def test_list_records_where_a_bug_hid_a_song(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    monkeypatch.setenv("THEBOOTH_ERROR_LINES", "1")
+
+    def broken(_song: library.Song, *, summary: bool = False) -> None:
+        raise KeyError("비공개 내용")
+
+    def reports() -> list[tuple[str, str]]:
+        lines = capsys.readouterr().err.splitlines()
+        assert "비공개" not in "\n".join(lines)
+        found = [
+            json.loads(line.removeprefix(failures.ERROR_PREFIX))
+            for line in lines
+            if line.startswith(failures.ERROR_PREFIX)
+        ]
+        return [(item["level"], item["frames"][0]["call"]) for item in found]
+
+    capsys.readouterr()
+    for _ in range(2):
+        with monkeypatch.context() as patch:
+            patch.setattr(lib, "detail", broken)
+            assert lib.list()[0]["unreadable"]
+            assert reports() == [("error", "broken")]
+            lib.list()
+            assert reports() == []
+        assert lib.list()[0]["id"] == song.id
+        assert reports() == []  # 다시 읽힌 뒤 또 실패하면 새로 기록한다
+
+
 def test_metadata_requires_version_fields_and_atomic_update(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     lib = make_library(tmp_path)
     song = lib.create(_song(tmp_path))
@@ -593,8 +629,15 @@ def test_metadata_requires_version_fields_and_atomic_update(
     original = path.read_bytes()
     payload = json.loads(original)
     del payload["version"]
+    payload["title"] = "비공개 제목"
     path.write_text(json.dumps(payload), encoding="utf-8")
+    capsys.readouterr()
     assert lib.list()[0]["title"] == "읽을 수 없는 곡"
+    logged = capsys.readouterr().err
+    assert song.id in logged and "ValidationError" in logged and "library.py" in logged
+    assert "비공개" not in logged
+    lib.list()
+    assert capsys.readouterr().err == ""
     path.write_bytes(original)
     payload = json.loads(original)
     payload["version"] = 2

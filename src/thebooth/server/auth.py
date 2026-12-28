@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
 
-from thebooth.jobs import log_unexpected
+from thebooth.failures import log_unexpected
 from thebooth.server.responses import error
 
 

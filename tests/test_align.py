@@ -11,8 +11,10 @@ import numpy as np
 import pytest
 import torch
 
+from tests.test_export_progress import Recorder
 from thebooth import align, audio, lyric_alignment, models, paths
 from thebooth.lyric_alignment import LyricLines
+from thebooth.progress import NullProgress
 
 
 class _Dimensions(Protocol):
@@ -117,7 +119,14 @@ def test_alignment_none_with_failure_warning_remains_failure(
     monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
     run, _ = align.aligner_for(tmp_path)
     with pytest.raises(ValueError, match="줄 수") as exc:
-        run(np.zeros(16000, dtype=np.float32), ["そら"], "ja")
+        lyric_alignment._run_aligner(
+            run,
+            np.zeros(16000, dtype=np.float32),
+            ["そら"],
+            "ja",
+            align.warning_counts([]),
+            NullProgress(),
+        )
     assert "secret-word" not in str(exc.value) and "secret-word" not in capsys.readouterr().err
 
 
@@ -226,14 +235,19 @@ def test_warning_with_result_is_counted_without_leaking_text(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
     run = _fake_model(monkeypatch, tmp_path, [("あ", 1, 2)], [kind + " secret", kind + " secret"])
-    assert run(np.zeros(160, dtype=np.float32), ["あ"], "ja") == [[align.Word("あ", 1, 2, 0.8)]]
+    counts = align.warning_counts([])
+    progress = Recorder()
+    sound = np.zeros(160, dtype=np.float32)
+    aligned = lyric_alignment._run_aligner(run, sound, ["あ"], "ja", counts, progress)
+    assert aligned == [[align.Word("あ", 1, 2, 0.8)]]
     assert "secret" not in capsys.readouterr().err
-    assert sum(getattr(run, "warning_counts").values()) == 2  # noqa: B009
+    assert sum(counts.values()) == 2
+    (message,) = progress.messages
+    assert message.startswith("가사 정렬 경고 2건") and "secret" not in message
 
 
 def test_short_word_threshold_and_boundary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from thebooth import lyrics
-    from thebooth.progress import NullProgress
 
     lyric = tmp_path / "lyrics.txt"
     samples = [("あ", float(i), float(i) + (0.01 if i == 0 else 0.02)) for i in range(10)]
@@ -265,7 +279,6 @@ def test_pipeline_prepares_mono_once_for_real_aligner(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from thebooth import lyrics
-    from thebooth.progress import NullProgress
 
     _fake_model(monkeypatch, tmp_path, [("가", 0.1, 0.2)], [])
     path = tmp_path / "lyrics.txt"
@@ -317,7 +330,6 @@ def test_alignment_exception_includes_class_but_not_message(
     assert "private invented text" not in str(error.value)
     assert "private invented text" not in "".join(traceback.format_exception(error.value))
     from thebooth import lyrics
-    from thebooth.progress import NullProgress
 
     lyric = tmp_path / "lyrics.txt"
     lyric.write_text("そら", encoding="utf-8")
