@@ -19,7 +19,7 @@ export const VIEW_NAMES: Record<SquareView | WideView, string> = {
   rhythm: 'Note Highway'
 }
 
-export const LAYOUT_NAMES: Record<LayoutChoice | 'full', string> = { full: '전체 배경', tall: '세로 그림' }
+export const LAYOUT_NAMES: Record<LayoutChoice | 'full', string> = { full: '전체 배경', tall: '세로 그림', sheet: '가사 판' }
 
 type VisualizerFields = Pick<ExportSettings, 'pitch_bars' | 'square_view' | 'wide_view'>
 

@@ -94,7 +94,7 @@ export function Singing({ file, view, micOn, onBack }: Props) {
   }
 
   const barShown = finishing || (!syncing && (bar.awake || !playing || scoring.error !== null || recording.error !== null))
-  const scoreBelow = view.settings.layout === 'tall'
+  const scoreBelow = view.settings.layout !== undefined
   const error = practice.error ?? recording.error ?? scoring.error ?? (busy ? SOUND_BUSY : null)
   return <section aria-label="부르기" className="grid h-full grid-cols-[3.5rem_minmax(0,1fr)_3.5rem] bg-black pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
     {dialog}

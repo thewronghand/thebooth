@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Button, Checkbox, DecimalInput, Input, ko, LocaleProvider, Modal, Select, Tabs, Tooltip, TruncatedText } from '@thewrong/ui'
-import { ApiError, type Api, type Song, type TimingBlock, type TimingProblem } from '@/lib/api'
+import { ApiError, type Api, type LayoutChoice, type Song, type TimingBlock, type TimingProblem } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -1219,7 +1219,7 @@ describe('편집기 상단과 화면 설정', () => {
   describe('레이아웃 고르기', () => {
     const imaged = (changes: Parameters<typeof exportDefaults>[0] = {}): Song => ({ ...song, note_count: 3, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ background: 'image', square_view: 'graph', wide_view: 'off', box_tone: 'auto', ...changes }) })
     const layoutPicker = () => element(parent!.tree, (item) => item.type === LayoutPicker)
-    const choose = async (layout: 'tall' | undefined) => { (layoutPicker().props.onChange as (layout: 'tall' | undefined) => void)(layout); await parent!.flush() }
+    const choose = async (layout: LayoutChoice | undefined) => { (layoutPicker().props.onChange as (layout: LayoutChoice | undefined) => void)(layout); await parent!.flush() }
     const select = (label: string) => element(parent!.tree, (item) => item.type === Select && (item.props['aria-label'] === label || item.props.label === label))
     const pick = async (label: string, value: string) => { (select(label).props.onValueChange as (value: string) => void)(value); await parent!.flush() }
     const slots = () => { const { square, wide, second, layout } = visualizerPicker().props; return { square, wide, second, layout, tone: select('박스 색').props.value } }
@@ -1250,6 +1250,29 @@ describe('편집기 상단과 화면 설정', () => {
       click(button(parent!.tree, '되돌리기')); await parent!.flush()
       expect(slots()).toEqual(BEFORE)
     })
+    it('가사 판은 둘째 칸을 Melody Trail로 채우고, 세로 그림을 거쳐 골라도 전체 배경의 값을 기억한다', async () => {
+      await mount(imaged())
+      await choose('sheet')
+      const filled = { square: 'graph', wide: 'bars', second: 'trail', tone: 'light' }
+      expect(slots()).toEqual({ ...filled, layout: 'sheet' })
+      await choose('tall')
+      expect(slots()).toEqual({ ...filled, layout: 'tall' })
+      await choose(undefined)
+      expect(slots()).toEqual(BEFORE)
+      expect(applyButton().props.disabled).toBe(true)
+    })
+    it('저장된 세로 그림에서 가사 판으로 바꾸면 고른 칸과 박스 색을 그대로 두고 레이아웃만 저장한다', async () => {
+      const updateSong = vi.fn().mockImplementation(async () => imaged())
+      api = { ...api, updateSong } as unknown as Api
+      const kept = { square: 'off', wide: 'bars', second: 'graph', tone: 'dark' }
+      await mount(imaged({ layout: 'tall', box_tone: 'dark', square_view: 'off', wide_view: 'bars', second_view: 'graph' }))
+      await choose(undefined); await choose('sheet')
+      expect(slots()).toEqual({ ...kept, layout: 'sheet' })
+      const reasons: unknown[] = []; findElement(parent!.tree, (item) => { if (item.type === LockTip) reasons.push(item.props.reason); return false })
+      expect(reasons).toContain('「가사 판」에서는 자막 박스를 쓰지 않습니다.')
+      await apply()
+      expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { layout: 'sheet' } })
+    })
     it('저장된 세로 그림은 전체 배경으로 바꿔도 지금 값을 남기고, 다시 골라도 끈 칸을 채우지 않는다', async () => {
       await mount(imaged({ layout: 'tall', box_tone: 'dark', square_view: 'off', wide_view: 'bars', second_view: 'graph' }))
       const kept = { square: 'off', wide: 'bars', second: 'graph', tone: 'dark' }
@@ -1265,14 +1288,14 @@ describe('편집기 상단과 화면 설정', () => {
       const reasons = () => { const found: unknown[] = []; findElement(parent!.tree, (item) => { if (item.type === LockTip) found.push(item.props.reason); return false }); return found }
       const auto = () => (select('박스 색').props.options as { value: string; disabled?: boolean }[]).find(({ value }) => value === 'auto')!.disabled
       const BOX = '「세로 그림」에서는 자막 박스를 쓰지 않습니다.'
-      expect([reasons().includes(BOX), auto(), layoutPicker().props.tallLock]).toEqual([false, false, null])
+      expect([reasons().includes(BOX), auto(), layoutPicker().props.splitLock]).toEqual([false, false, null])
       await choose('tall')
       expect(reasons().filter((reason) => reason === BOX)).toHaveLength(2)
       expect(auto()).toBe(true)
       expect(element(parent!.tree, (item) => item.type === BoxOpacityInput).props.disabled).toBe(true)
       expect(select('박스 색').props.disabled).toBe(false)
       await pick('미리보기 배경', 'solid')
-      expect(layoutPicker().props).toMatchObject({ tallLock: '배경이 단색이면 고를 수 없습니다.', value: undefined })
+      expect(layoutPicker().props).toMatchObject({ splitLock: '배경이 단색이면 고를 수 없습니다.', value: undefined })
       expect(reasons()).not.toContain(BOX)
     })
     it('가사 크기는 적용을 눌러야 저장하고, 100%로 되돌리면 지운다', async () => {

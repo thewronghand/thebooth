@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { errorMessage, type Api, type LayoutChoice, type ScreenSettingsPatch, type Song } from '@/lib/api'
 import { bridge } from '@/lib/bridge'
-import { layoutSlots, tallSlots, type LayoutSlots } from './layoutChoice'
+import { layoutSlots, splitSlots, type LayoutSlots } from './layoutChoice'
 import { initialMonitorSettings, screenPatch } from './monitorSettings'
 import { useNotifiedState } from './useNotifiedState'
 import type { SettingWrites } from './useSettingWrites'
@@ -16,26 +16,27 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
   const [pending, setPending] = useState(false)
   const [applying, setApplying] = useState(false)
   const [backgroundRevision, setBackgroundRevision] = useState(0)
-  const beforeTall = useRef<LayoutSlots | null>(null)
+  const beforeSplit = useRef<LayoutSlots | null>(null)
   const opacityTyping = opacityDraft !== String(draft.boxOpacity)
   function unapplied(): boolean {
     return Object.keys(screenPatch(screenNow.current, draftNow.current)).length > 0
   }
   function edit(patch: Partial<typeof screen>): void {
-    const restored = patch.background === 'solid' ? takeBeforeTall() : null
+    const restored = patch.background === 'solid' ? takeBeforeSplit() : null
     setDraft((current) => ({ ...current, ...restored, ...patch }))
   }
-  function takeBeforeTall(): LayoutSlots | null {
-    const slots = beforeTall.current
-    beforeTall.current = null
+  function takeBeforeSplit(): LayoutSlots | null {
+    const slots = beforeSplit.current
+    beforeSplit.current = null
     return slots
   }
   function chooseLayout(layout: LayoutChoice | undefined): void {
     if (layout === draftNow.current.layout) return
-    if (layout === undefined) { edit(takeBeforeTall() ?? { layout }); return }
+    if (layout === undefined) { edit(takeBeforeSplit() ?? { layout }); return }
     const slots = layoutSlots(draftNow.current)
-    if (screenNow.current.layout !== layout) beforeTall.current = slots
-    edit(tallSlots(slots, screenNow.current.layout))
+    const saved = screenNow.current.layout
+    if (!saved && !slots.layout) beforeSplit.current = slots
+    edit(splitSlots(layout, slots, saved))
   }
   function apply(): void {
     const next = draftNow.current
@@ -43,13 +44,13 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
     if (Object.keys(patch).length === 0 || busy || !writes.begin()) return
     setPending(true); setApplying(true); setError(null)
     void writes.track((async () => {
-      try { onSaved(await api.updateSong(song.id, { export_defaults: patch })); setScreen(next); beforeTall.current = null; return true }
+      try { onSaved(await api.updateSong(song.id, { export_defaults: patch })); setScreen(next); beforeSplit.current = null; return true }
       catch (reason) { setError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.')); return false }
       finally { writes.end(); setPending(false); setApplying(false) }
     })())
   }
   function revert(): void {
-    beforeTall.current = null
+    beforeSplit.current = null
     setDraft(screenNow.current); setOpacityDraft(String(screenNow.current.boxOpacity)); setError(null)
   }
   async function changeBackground(remove: boolean): Promise<void> {

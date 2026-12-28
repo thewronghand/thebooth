@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { visualizerLabel, visualizerOn, visualizerSlots } from '@/features/editor/visualizer'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 import { applyLook, type Theme } from '@/features/theme/theme'
+import type { LayoutChoice } from '@/lib/api'
 
 describe('비주얼라이저 칸', () => {
   it.each([
@@ -40,9 +41,10 @@ describe('비주얼라이저 칸', () => {
     expect(renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="off" wide="off" disabled onSquare={() => {}} onWide={() => {}} />).match(/disabled=""/g)).toHaveLength(8)
   })
 
-  it('세로 그림이면 세 칸을 자리 이름으로 고르게 하고, 전체 배경은 지금 이름 그대로 둔다', () => {
-    const legends = (layout?: 'tall') => [...renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="radar" wide="bars" second="graph" layout={layout} disabled={false} onSquare={() => {}} onWide={() => {}} onSecond={() => {}} />).matchAll(/<legend[^>]*>([^<]+)</g)].map(([, text]) => text)
+  it('칸을 나눈 레이아웃이면 세 칸을 자리 이름으로 고르게 하고, 전체 배경은 지금 이름 그대로 둔다', () => {
+    const legends = (layout?: LayoutChoice) => [...renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" square="radar" wide="bars" second="graph" layout={layout} disabled={false} onSquare={() => {}} onWide={() => {}} onSecond={() => {}} />).matchAll(/<legend[^>]*>([^<]+)</g)].map(([, text]) => text)
     expect(legends('tall')).toEqual(['비주얼라이저', '오른쪽 위', '오른쪽 아래', '가사 아래'])
+    expect(legends('sheet')).toEqual(['비주얼라이저', '오른쪽', '왼쪽 아래', '가운데 아래'])
     expect(legends()).toEqual(['비주얼라이저', '왼쪽', '아래'])
   })
 

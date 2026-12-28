@@ -24,6 +24,8 @@ _SPLIT_COLORS: dict[str, tuple[Paints, Paints]] = {
     "COUNTDOWN": (_UNSUNG, _UNSUNG),
     "FOOT": (_TRANSLATION, _TRANSLATION),
 }
+# 비주얼라이저 칸의 테두리(`palette.ts`의 `EDGE`)와 같은 색이다.
+_FRAME: Paints = {"dark": ("#8EA0C4", 0xB0), "light": ("#8791A6", 0x40)}
 _BOX: dict[Tone, str] = {"dark": "#000000", "light": "#F3F5F9"}
 
 
@@ -35,6 +37,10 @@ def text_color(style: str, tone: Tone) -> str:
 def bar_color(tone: Tone, *, filled: bool) -> str:
     """진행 막대의 지난 만큼(`filled`)과 전체 길이."""
     return color(_UNSUNG[tone] if filled else (_TRANSLATION[tone][0], 0x90))
+
+
+def frame_color(tone: Tone) -> str:
+    return color(_FRAME[tone])
 
 
 def box_color(opacity: int, tone: Tone) -> str:

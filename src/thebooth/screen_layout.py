@@ -13,18 +13,26 @@ from thebooth.video_options import Background
 
 # (왼쪽, 위, 오른쪽, 아래)
 Box = tuple[float, float, float, float]
-LayoutChoice = Literal["tall"]
+LayoutChoice = Literal["tall", "sheet"]
 
 
 @dataclass(frozen=True)
 class Split:
-    """배경을 뒤에 깔지 않고 단색 바탕 위에 칸을 나눈 레이아웃에만 있는 자리."""
+    """배경을 뒤에 깔지 않고 단색 바탕 위에 칸을 나눈 레이아웃에만 있는 자리.
+
+    `lyrics`는 글자가 놓이는 자리이고, `frame`은 그 둘레에 그리는 테두리다. `next_top`이 있으면
+    그 위를 지금 부르는 가사가 다 쓰고 아래에 다음 가사를 작게 놓는다. 없으면 두 가사가 위아래
+    절반을 번갈아 쓴다.
+    """
 
     name: LayoutChoice
     picture: Box
     lyrics: Box
     second: Box
     footer: Box
+    lyric_size: float  # 원문의 기본 글자 크기
+    frame: Box | None = None
+    next_top: float | None = None
 
 
 @dataclass(frozen=True)
@@ -58,10 +66,28 @@ TALL = ScreenLayout(
         lyrics=(296.0, 28.0, 934.0, 392.0),
         second=(962.0, 346.0, 1252.0, 636.0),
         footer=(28.0, 664.0, 1252.0, 692.0),
+        lyric_size=84.0,
     ),
 )
+_SHEET_WIDE: Box = (424.0, 456.0, 920.0, 636.0)
+SHEET = ScreenLayout(
+    square=(948.0, 268.0, 1252.0, 636.0),
+    wide=_SHEET_WIDE,
+    wide_alone=_SHEET_WIDE,
+    split=Split(
+        name="sheet",
+        picture=(948.0, 28.0, 1252.0, 240.0),
+        lyrics=(56.0, 42.0, 892.0, 414.0),
+        second=(28.0, 456.0, 396.0, 636.0),
+        footer=(28.0, 664.0, 1252.0, 692.0),
+        lyric_size=100.0,
+        frame=(28.0, 28.0, 920.0, 428.0),
+        next_top=328.0,
+    ),
+)
+_SPLITS: dict[LayoutChoice, ScreenLayout] = {"tall": TALL, "sheet": SHEET}
 
 
 def choose_layout(choice: LayoutChoice | None, background: Background | None) -> ScreenLayout:
     """저장된 레이아웃 대신 실제로 그릴 레이아웃. 단색 배경에는 칸에 넣을 그림이 없다."""
-    return TALL if choice == "tall" and background != "solid" else FULL
+    return FULL if choice is None or background == "solid" else _SPLITS[choice]
