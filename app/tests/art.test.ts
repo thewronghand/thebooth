@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LayerBox, SoundSource, VisualizerStyle } from '@/lib/api'
 import { PIECES, type ArtView } from '@/features/editor/live/art/catalog'
 import { THEME_COLORS, trackOf } from '@/features/editor/live/art/artPainter'
+import { balanced } from '@/features/editor/live/art/type'
 import { livePainters, slotPainters } from '@/features/editor/live/live'
 import type { Look } from '@/features/editor/live/look'
 import type { Scene } from '@/features/editor/live/scene'
@@ -169,6 +170,27 @@ describe('새 비주얼라이저 그림', () => {
     const long: Scene['words'] = [[10, 18, '작은 ', 0], [18, 20, '불빛', 0]]
     expect([10.2, 14, 17, 19.2].map((moment) => lit(rested, moment))).toEqual(['작', '', '', '불'])
     expect([10.2, 14.5, 17, 19.2].map((moment) => lit(long, moment))).toEqual(['작', '작은', '작은', '불빛'])
+  })
+
+  it('Tumbler는 글자가 가장 크게 나오는 자리에서 줄을 바꾸고, 영문은 한글보다 좁게 센다', () => {
+    expect(balanced(['우리 ', '이름을 ', '불러 ', '봐요'], 300)).toEqual(['우리', '이름을', '불러 봐요'])
+    expect(balanced(['call ', 'our ', 'names ', 'tonight'], 300)).toEqual(['call our', 'names', 'tonight'])
+    expect(balanced(['오늘'], 300)).toEqual(['오늘'])
+    expect(balanced(['노래', '해요 ', '우리'], 300)).toEqual(['노래해요', '우리'])
+    expect(balanced(['夜空に', '光る', '星を'], 300)).toEqual(['夜空に', '光る', '星を'])
+    const size = (body: string) => {
+      const [calls] = painted('tumbler', [2.5], { scene: { ...FULL, words: [[2, 3, body, 0]] } })
+      return Math.max(...sheets.flatMap(({ calls }) => calls).concat(calls).filter(([name, key]) => name === 'set' && key === 'font').map(([, , font]) => parseFloat(String(font).split(' ')[1])))
+    }
+    expect(size('tonight')).toBeGreaterThan(size('노래하던밤에') * 1.3)
+  })
+
+  it('Scatter는 영문을 한글보다 촘촘히 놓아 더 크게 쓴다', () => {
+    const size = (body: string) => {
+      const [calls] = painted('scatter', [2.5], { scene: { ...FULL, words: [[2, 3, body, 0]] } })
+      return Math.max(...calls.filter(([name, key]) => name === 'set' && key === 'font').map(([, , font]) => parseFloat(String(font).split(' ')[1])))
+    }
+    expect(size('abcdefghijklmnopqrst')).toBeGreaterThan(size('가나다라마바사아자차카타파하거너더러머버') * 1.3)
   })
 
   it('Census는 묶음 첫머리에서 시작하는 음을 한 칸만 표시한다', () => {

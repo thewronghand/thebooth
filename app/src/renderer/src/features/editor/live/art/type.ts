@@ -4,6 +4,11 @@ import { chance, mix, noise, smooth, type Track } from './track'
 
 const TURN = Math.PI * 2
 const MOST_ROWS = 3
+const NARROW = 0.58
+const FIRST_WIDE = 0x1100
+const LARGEST = 72
+
+const breadth = (text: string): number => Array.from(text).reduce((sum, letter) => sum + ((letter.codePointAt(0) ?? 0) < FIRST_WIDE ? NARROW : 1), 0)
 
 interface Turn { from: number; to: number; part: number; index: number }
 
@@ -20,7 +25,7 @@ export function scatter(track: Track): Drawing {
       return Array.from(text, (_, index) => ({ from, to, part: Math.max(0.01, to - from) / long, index }))
     })
   }))
-  const longest = Math.max(1, ...all.map(({ text }) => [...text].length))
+  const longest = Math.max(1, ...all.map(({ text }) => breadth(text)))
   return (s, t) => {
     const reach = s.roomy ? 4 : 2
     const gap = s.height / (reach * 2 + 1.4)
@@ -31,13 +36,17 @@ export function scatter(track: Track): Drawing {
       if (away > reach + 0.6) return
       const letters = [...text]
       const loose = smooth((away - 0.35) / reach)
-      const gaps = letters.map((_, index) => 0.35 + 2.2 * chance(index * 3 + line * 11) ** 2 + 0.25 * noise(t * 0.25 + index * 3 + line, 5))
+      const widths = letters.map(breadth)
+      const gaps = letters.map((_, index) => 1.3 * widths[index] + 2 * chance(index * 3 + line * 11) ** 2 + 0.25 * noise(t * 0.25 + index * 3 + line, 5))
+      const middle = breadth(text) / 2
+      let written = 0
       const total = gaps.reduce((sum, value) => sum + value, 0)
       let along = 0
       letters.forEach((letter, index) => {
         along += gaps[index]
+        written += widths[index]
         if (letter === ' ') return
-        const x = mix(s.x + (index - (letters.length - 1) / 2) * size * s.unit, s.width * (0.04 + 0.92 * (along - gaps[index] / 2) / total), loose)
+        const x = mix(s.x + (written - widths[index] / 2 - middle) * size * s.unit, s.width * (0.04 + 0.92 * (along - gaps[index] / 2) / total), loose)
         const live = away < 0.5 && sings(turns[index], t)
         const lift = track.level(t, index / letters.length) * gap * 0.22
         s.text(x, s.y + (line - now) * gap - lift, letter, live ? s.accent : -1, (1 - 0.75 * loose) * smooth((reach + 0.6 - away) * 2), { size, align: 'center' })
@@ -46,13 +55,18 @@ export function scatter(track: Track): Drawing {
   }
 }
 
-function balanced(words: readonly string[]): string[] {
-  const target = Math.max(4, Math.ceil(words.join('').length / MOST_ROWS))
-  return words.reduce<string[]>((rows, word) => {
-    const last = rows[rows.length - 1]
-    if (last === undefined || (last.length + word.length > target && rows.length < MOST_ROWS)) return [...rows, word]
-    return [...rows.slice(0, -1), `${last}${word}`]
-  }, [])
+const largest = (rows: readonly string[], sheet: number): number =>
+  Math.min(LARGEST, sheet * 0.92 / Math.max(1, ...rows.map(breadth)), sheet * 0.8 / rows.length)
+
+function splits(words: readonly string[], most: number): string[][] {
+  const whole = [words.join('').trimEnd()]
+  if (most === 1) return [whole]
+  return [whole, ...words.slice(1).flatMap((_, index) => splits(words.slice(index + 1), most - 1).map((rest) => [words.slice(0, index + 1).join('').trimEnd(), ...rest]))]
+}
+
+export function balanced(words: readonly string[], sheet: number): string[] {
+  const spaced = words.join('').match(/\S+\s*/g) ?? []
+  return splits(spaced.length > 1 ? spaced : words, MOST_ROWS).reduce((best, rows) => largest(rows, sheet) > largest(best, sheet) ? rows : best)
 }
 
 export function tumbler(track: Track): Drawing {
@@ -61,16 +75,16 @@ export function tumbler(track: Track): Drawing {
   let ink: Uint8ClampedArray | null = null
   let page: OffscreenCanvas | null = null
   let shown = ''
-  const letter = (s: Parameters<Drawing>[0], rows: readonly string[]): OffscreenCanvas => {
+  const letter = (s: Parameters<Drawing>[0], words: readonly string[]): OffscreenCanvas => {
     const canvas = page ?? new OffscreenCanvas(sheet, sheet)
-    const key = `${rows.join('|')}${s.color(-1)}`
+    const key = `${words.join('|')}${s.color(-1)}`
     if (key === shown) return canvas
     const g = canvas.getContext('2d')
     if (!g) return canvas
     g.clearRect(0, 0, sheet, sheet)
     g.textAlign = 'center'; g.textBaseline = 'middle'
-    const longest = Math.max(1, ...rows.map((row) => row.length))
-    const size = Math.min(72, sheet * 0.92 / longest, sheet * 0.8 / rows.length)
+    const rows = balanced(words, sheet)
+    const size = largest(rows, sheet)
     g.font = `700 ${size}px "${FONT_FAMILY}", monospace`
     rows.forEach((row, index) => { g.fillStyle = s.color(-1); g.fillText(row, sheet / 2, sheet / 2 + (index - (rows.length - 1) / 2) * size * 1.2) })
     page = canvas; shown = key; ink = g.getImageData(0, 0, sheet, sheet).data
@@ -106,7 +120,7 @@ export function tumbler(track: Track): Drawing {
   return (s, t) => {
     const { g } = s
     const words = track.line(t).map(([, , text]) => text)
-    const canvas = letter(s, words.length > 0 ? balanced(words).map((row) => row.trimEnd()) : ['♪'])
+    const canvas = letter(s, words.length > 0 ? words : ['♪'])
     const radius = s.side * 0.47
     const inner = radius * (0.62 + 0.05 * track.strike(t, 0, 4))
     const sway = [Math.sin(t * 0.7) * 0.025, Math.cos(t * 0.53) * 0.025]
