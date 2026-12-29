@@ -23,10 +23,12 @@ from thebooth.timing_batch import TimingProblem, TimingUpdate
 from thebooth.tone import DARK, Shade, ToneChoice
 from thebooth.video_options import VIDEO_FFMPEG_MISSING, Resolution, selected_background
 from thebooth.visualizer.common import (
+    SmallViews,
     SquareView,
     VisualizerStyle,
     WideView,
     slots,
+    uses_small_boxes,
 )
 from thebooth.visualizer.payload import (
     SceneLayout,
@@ -59,21 +61,32 @@ class PreviewScreen:
     layout: LayoutChoice | None = None
     second_view: SquareView | None = None
     lyric_scale: int | None = None
+    small_views: SmallViews = (None, None)
 
 
-def _layout(
-    lib: Library,
-    song_id: str,
-    choice: LayoutChoice | None,
-    background: video_options.Background | None,
-) -> ScreenLayout:
-    if choice is None:
+@dataclass(frozen=True)
+class SceneChoice:
+    """비주얼라이저를 직접 그릴 앱 화면이 고른 것."""
+
+    square_view: SquareView | None = None
+    wide_view: WideView | None = None
+    box_tone: ToneChoice | None = None
+    background: video_options.Background | None = None
+    layout: LayoutChoice | None = None
+    second_view: SquareView | None = None
+    small_views: SmallViews = (None, None)
+
+
+def _layout(lib: Library, song_id: str, screen: PreviewScreen | SceneChoice) -> ScreenLayout:
+    if screen.layout is None:
         return FULL
     with lib.lock:
         song = lib.read(song_id)
     video = song.source is not None and song.source.video
     return choose_layout(
-        choice, selected_background(background, video, song.background is not None)
+        screen.layout,
+        selected_background(screen.background, video, song.background is not None),
+        small=uses_small_boxes(screen.small_views),
     )
 
 
@@ -115,9 +128,14 @@ def _preview_shade(
 def preview_subtitles(
     lib: Library, song_id: str, screen: PreviewScreen, draft: list[TimingUpdate]
 ) -> tuple[str, int, list[TimingProblem]]:
-    layout = _layout(lib, song_id, screen.layout, screen.background)
+    layout = _layout(lib, song_id, screen)
     chosen = slots(
-        screen.square_view, screen.wide_view, screen.pitch_bars, screen.second_view, layout
+        screen.square_view,
+        screen.wide_view,
+        screen.pitch_bars,
+        screen.second_view,
+        layout,
+        screen.small_views,
     )
     shade = (
         _preview_shade(lib, song_id, screen.box_tone, screen.background, layout)
@@ -173,7 +191,7 @@ def preview_subtitles(
 
 def preview_layout(lib: Library, song_id: str, screen: PreviewScreen) -> SceneLayout | None:
     """미리보기가 실제로 그리는 레이아웃. 전체 배경이면 None."""
-    layout = _layout(lib, song_id, screen.layout, screen.background)
+    layout = _layout(lib, song_id, screen)
     if layout.split is None:
         return None
     return layout_payload(
@@ -181,21 +199,18 @@ def preview_layout(lib: Library, song_id: str, screen: PreviewScreen) -> SceneLa
     )
 
 
-def visualizer_scene(
-    lib: Library,
-    song_id: str,
-    *,
-    square_view: SquareView | None = None,
-    wide_view: WideView | None = None,
-    box_tone: ToneChoice | None = None,
-    background: video_options.Background | None = None,
-    layout: LayoutChoice | None = None,
-    second_view: SquareView | None = None,
-) -> VisualizerScene:
+def visualizer_scene(lib: Library, song_id: str, choice: SceneChoice) -> VisualizerScene:
     """앱 화면이 비주얼라이저를 직접 그리는 데 쓰는 자료."""
-    chosen_layout = _layout(lib, song_id, layout, background)
-    chosen = slots(square_view, wide_view, None, second_view, chosen_layout)
-    shade = _preview_shade(lib, song_id, box_tone, background, chosen_layout)
+    layout = _layout(lib, song_id, choice)
+    chosen = slots(
+        choice.square_view,
+        choice.wide_view,
+        None,
+        choice.second_view,
+        layout,
+        choice.small_views,
+    )
+    shade = _preview_shade(lib, song_id, choice.box_tone, choice.background, layout)
     with lib.lock:
         song = lib.read(song_id)
         notes = song_notes.saved_notes(lib, song)
@@ -203,5 +218,10 @@ def visualizer_scene(
             raise ValueError(song_notes.NO_NOTES)
     levels = song_notes.saved_vocal_levels(lib, song_id) if chosen.needs_levels else ()
     return scene_payload(
-        notes, levels, shade, square=chosen.square is not None, layout=chosen_layout
+        notes,
+        levels,
+        shade,
+        square=chosen.square is not None,
+        layout=layout,
+        sound=song_notes.saved_sound(lib, song_id, chosen),
     )

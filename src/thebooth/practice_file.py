@@ -21,15 +21,16 @@ from typing import IO, TYPE_CHECKING, TypedDict
 from thebooth import audio, image_metadata, phone_fonts, video
 from thebooth.progress import Progress
 from thebooth.tone import Tone
-from thebooth.visualizer.common import VisualizerStyle
+from thebooth.visualizer.common import SMALL_STYLES, VisualizerStyle
 from thebooth.visualizer.payload import SceneLayout, VisualizerBoxes
+from thebooth.visualizer.sound import VisualizerSound
 
 if TYPE_CHECKING:
     from thebooth.melody import Note
 
 FORMAT = "thebooth-practice"
 VERSION = 1
-# 레이아웃 자료를 모르는 폰 앱이 전체 배경으로 잘못 그리지 않게, 담았을 때만 올린다.
+# 레이아웃이나 새 비주얼라이저를 모르는 폰 앱이 잘못 그리지 않게, 담았을 때만 올린다.
 LAYOUT_VERSION = 2
 SUFFIX = ".boothplay"
 MANIFEST = "manifest.json"
@@ -60,6 +61,8 @@ class Visualizer:
     shade: Sequence[tuple[float, Tone]]
     boxes: VisualizerBoxes
     second: str | None = None
+    small: tuple[str | None, str | None] = (None, None)
+    sound: VisualizerSound | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,12 @@ class Content:
     background: Background
     visualizer: Visualizer | None
     layout: SceneLayout | None = None
+
+    @property
+    def version(self) -> int:
+        scene = self.visualizer
+        added = scene is not None and scene.square in SMALL_STYLES
+        return LAYOUT_VERSION if self.layout is not None or added else VERSION
 
 
 @dataclass(frozen=True)
@@ -150,6 +159,29 @@ def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+def _visualizer(scene: Visualizer, archive: _Archive, *, split: bool) -> dict[str, object]:
+    chosen: dict[str, object] = {
+        "square": scene.square or "off",
+        "wide": scene.wide or "off",
+        "style": _PHONE_STYLES[scene.style],
+        "opacity": scene.opacity,
+    }
+    if split:
+        chosen["second"] = scene.second or "off"
+    if "third" in scene.boxes:
+        chosen["third"], chosen["fourth"] = (style or "off" for style in scene.small)
+    drawn: dict[str, object] = {
+        "levels": list(scene.levels),
+        "level_rate": scene.level_rate,
+        "shade": [list(change) for change in scene.shade],
+        "boxes": scene.boxes,
+    }
+    if scene.sound:
+        drawn["sound"] = scene.sound
+    chosen["file"] = archive.add_text("visualizer.json", _json(drawn))
+    return chosen
+
+
 def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Progress) -> None:
     if mr.frames != vocals.frames:
         raise ValueError("MR과 보컬의 길이가 다릅니다.")
@@ -167,28 +199,10 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
         notes = [[note.start, note.end, note.midi] for note in content.notes]
         visualizer = None
         if content.visualizer is not None:
-            scene = content.visualizer
-            visualizer = {
-                "square": scene.square or "off",
-                "wide": scene.wide or "off",
-                "style": _PHONE_STYLES[scene.style],
-                "opacity": scene.opacity,
-                **({"second": scene.second or "off"} if content.layout is not None else {}),
-                "file": archive.add_text(
-                    "visualizer.json",
-                    _json(
-                        {
-                            "levels": list(scene.levels),
-                            "level_rate": scene.level_rate,
-                            "shade": [list(change) for change in scene.shade],
-                            "boxes": scene.boxes,
-                        }
-                    ),
-                ),
-            }
+            visualizer = _visualizer(content.visualizer, archive, split=content.layout is not None)
         manifest = {
             "format": FORMAT,
-            "version": VERSION if content.layout is None else LAYOUT_VERSION,
+            "version": content.version,
             "project_id": content.project_id,
             "title": content.title,
             "artist": content.artist,

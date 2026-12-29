@@ -43,11 +43,11 @@ def _melody(count: int = 24, start: float = 1.0) -> list[Note]:
 
 
 def test_old_pitch_bars_setting_becomes_radar_and_bars() -> None:
-    assert tuple(slots(None, None, None)) == (None, None, None)
-    assert tuple(slots(None, None, True)) == ("radar", "bars", None)
-    assert tuple(slots("graph", None, True)) == ("graph", "bars", None)
-    assert tuple(slots("off", "heat", True)) == (None, "heat", None)
-    assert tuple(slots("trail", "off", None)) == ("trail", None, None)
+    assert tuple(slots(None, None, None)) == (None,) * 5
+    assert tuple(slots(None, None, True)) == ("radar", "bars", None, None, None)
+    assert tuple(slots("graph", None, True)) == ("graph", "bars", None, None, None)
+    assert tuple(slots("off", "heat", True)) == (None, "heat", None, None, None)
+    assert tuple(slots("trail", "off", None)) == ("trail", None, None, None, None)
 
 
 def test_nothing_changes_the_lyrics_without_notes_or_slots() -> None:

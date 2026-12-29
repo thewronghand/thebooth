@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+from typing import Annotated
+
+from fastapi import FastAPI, Query
 from fastapi.responses import FileResponse, JSONResponse
 
-from thebooth import library, preview_video, song_preview, video_options
+from thebooth import library, preview_video, song_preview
 from thebooth.progress import Progress
-from thebooth.screen_layout import LayoutChoice
-from thebooth.server.requests import PreviewSubtitlesRequest
+from thebooth.server.requests import PreviewSubtitlesRequest, VisualizerSceneQuery
 from thebooth.server.responses import error
 from thebooth.server.state import ServerState
-from thebooth.song_preview import PreviewScreen
-from thebooth.tone import ToneChoice
-from thebooth.visualizer.common import SquareView, WideView
+from thebooth.song_preview import PreviewScreen, SceneChoice
 
 
 def add_screen_preview(app: FastAPI, state: ServerState) -> None:
@@ -37,6 +36,7 @@ def add_screen_preview(app: FastAPI, state: ServerState) -> None:
                 visualizer_style=body.visualizer_style,
                 layout=body.layout,
                 second_view=body.second_view,
+                small_views=(body.third_view, body.fourth_view),
                 lyric_scale=body.lyric_scale,
             )
             ass, overflow, problems = song_library.preview_subtitles(
@@ -113,24 +113,21 @@ def add_visualizer_scene(app: FastAPI, state: ServerState) -> None:
 
     @app.get("/songs/{song_id}/visualizer")
     def get_visualizer_scene(
-        song_id: str,
-        square_view: SquareView | None = None,
-        wide_view: WideView | None = None,
-        box_tone: ToneChoice | None = None,
-        background: video_options.Background | None = None,
-        layout: LayoutChoice | None = None,
-        second_view: SquareView | None = None,
+        song_id: str, query: Annotated[VisualizerSceneQuery, Query()]
     ) -> object:
-        """앱 화면이 비주얼라이저를 실시간으로 그리는 데 쓰는 음표·음량·바탕 전환·칸 자리."""
+        """앱 화면이 비주얼라이저를 실시간으로 그리는 데 쓰는 음표·소리·바탕 전환·칸 자리."""
         try:
             return song_library.visualizer_scene(
                 song_id,
-                square_view=square_view,
-                wide_view=wide_view,
-                box_tone=box_tone,
-                background=background,
-                layout=layout,
-                second_view=second_view,
+                SceneChoice(
+                    square_view=query.square_view,
+                    wide_view=query.wide_view,
+                    box_tone=query.box_tone,
+                    background=query.background,
+                    layout=query.layout,
+                    second_view=query.second_view,
+                    small_views=(query.third_view, query.fourth_view),
+                ),
             )
         except (library.SongNotFound, library.UnreadableSong):
             raise

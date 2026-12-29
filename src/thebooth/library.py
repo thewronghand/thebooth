@@ -37,14 +37,12 @@ from thebooth import (
     song_source,
     song_status,
     song_timing,
-    video_options,
 )
 from thebooth.export_files import (
     ExportResult,
 )
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import NullProgress, Progress
-from thebooth.screen_layout import LayoutChoice
 from thebooth.song import (
     ID_RE,
     MIXER_FIELDS,
@@ -74,9 +72,8 @@ from thebooth.song_status import ActiveJob, SongDetail, SongSummary
 from thebooth.song_sweep import sweep_source_temp, sweep_visualizer_previews
 from thebooth.song_timing import TimingBlock
 from thebooth.timing_batch import TimingProblem, TimingUpdate
-from thebooth.tone import ToneChoice
-from thebooth.visualizer.common import SquareView, WideView
 from thebooth.visualizer.payload import VisualizerScene
+from thebooth.visualizer.sound import MeasuredSound
 
 if TYPE_CHECKING:
     from thebooth.note import Note
@@ -126,6 +123,7 @@ class Library:
         self._guide_revisions: dict[str, int] = {}
         # 곡마다 믹서 값(MIXER_FIELDS)이 마지막으로 바뀐 리비전
         self._mixer_changes: dict[str, dict[str, int]] = {}
+        self._sound_cache: dict[str, tuple[tuple[Path, int, int], MeasuredSound]] = {}
         self._levels_cache: dict[str, tuple[tuple[Path, int, int], tuple[float, ...]]] = {}
         self._audio_recoveries: set[Path] = set()
         # 곡 목록은 자주 다시 읽으므로 같은 곡의 같은 실패는 한 번만 기록한다.
@@ -345,27 +343,8 @@ class Library:
     ) -> tuple[str, int, list[TimingProblem]]:
         return song_preview.preview_subtitles(self, song_id, screen, draft)
 
-    def visualizer_scene(
-        self,
-        song_id: str,
-        *,
-        square_view: SquareView | None = None,
-        wide_view: WideView | None = None,
-        box_tone: ToneChoice | None = None,
-        background: video_options.Background | None = None,
-        layout: LayoutChoice | None = None,
-        second_view: SquareView | None = None,
-    ) -> VisualizerScene:
-        return song_preview.visualizer_scene(
-            self,
-            song_id,
-            square_view=square_view,
-            wide_view=wide_view,
-            box_tone=box_tone,
-            background=background,
-            layout=layout,
-            second_view=second_view,
-        )
+    def visualizer_scene(self, song_id: str, choice: song_preview.SceneChoice) -> VisualizerScene:
+        return song_preview.visualizer_scene(self, song_id, choice)
 
     def status(
         self, song: Song, *, check_audio: bool = True, check_notes: bool = True

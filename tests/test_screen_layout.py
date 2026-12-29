@@ -20,7 +20,17 @@ from tests.test_song_library import options, renderer, song_client
 from tests.test_visualizer import _real_ffmpeg
 from thebooth import library, project, song_background, tools, video, video_command
 from thebooth.note import Note
-from thebooth.screen_layout import COLLAGE, FULL, SHEET, STRIP, TALL, ScreenLayout, choose_layout
+from thebooth.screen_layout import (
+    COLLAGE,
+    COLLAGE_SMALL,
+    FULL,
+    SHEET,
+    STRIP,
+    STRIP_SMALL,
+    TALL,
+    ScreenLayout,
+    choose_layout,
+)
 from thebooth.song import ExportSettings, ScreenSettings
 from thebooth.song_export import Drawing
 from thebooth.song_preview import PreviewScreen
@@ -48,14 +58,14 @@ def test_a_plain_background_falls_back_to_the_whole_screen() -> None:
     assert choose_layout("tall", "solid") is FULL and choose_layout(None, "image") is FULL
 
 
-@pytest.mark.parametrize("layout", [TALL, SHEET, COLLAGE, STRIP])
+@pytest.mark.parametrize("layout", [TALL, SHEET, COLLAGE, STRIP, COLLAGE_SMALL, STRIP_SMALL])
 def test_every_slot_lands_on_even_pixels_and_none_overlap(layout: ScreenLayout) -> None:
     split = layout.split
     assert split is not None
     lyrics = split.frame or split.lyrics
     boxes = [split.picture, lyrics, layout.wide, layout.square, split.second, split.footer]
     pictures = [split.picture] + ([split.closeup.box] if split.closeup else [])
-    boxes += pictures[1:]
+    boxes += pictures[1:] + list(split.small or ())
     # 그림 칸은 yuv420에 바로 놓으므로 1080p에서도 짝수여야 한다.
     for picture in pictures:
         assert all((value * factor) % 2 == 0 for value in picture for factor in (1, 1.5))
@@ -63,6 +73,23 @@ def test_every_slot_lands_on_even_pixels_and_none_overlap(layout: ScreenLayout) 
     assert lyrics[1] <= split.lyrics[1] and split.lyrics[3] <= lyrics[3]
     for one, two in itertools.combinations(boxes, 2):
         assert one[2] <= two[0] or two[2] <= one[0] or one[3] <= two[1] or two[3] <= one[1]
+
+
+def test_small_slots_change_the_layout_only_when_one_is_on() -> None:
+    assert choose_layout("collage", "image", small=True) is COLLAGE_SMALL
+    assert choose_layout("strip", "source", small=True) is STRIP_SMALL
+    assert choose_layout("collage", "image") is COLLAGE and choose_layout("strip", "image") is STRIP
+    assert choose_layout("tall", "image", small=True) is TALL
+    assert choose_layout("strip", "solid", small=True) is FULL
+    for plain, small in ((COLLAGE, COLLAGE_SMALL), (STRIP, STRIP_SMALL)):
+        assert plain.split is not None and small.split is not None
+        assert (small.square, small.split.picture) == (plain.square, plain.split.picture)
+        assert small.split.lyrics == plain.split.lyrics
+    both: Any = ("wave", "off")
+    assert slots("ring", "bars", None, "trail", COLLAGE_SMALL, both) == Slots(
+        "ring", "bars", "trail", "wave", None
+    )
+    assert slots("ring", "bars", None, "trail", COLLAGE, both) == Slots("ring", "bars", "trail")
 
 
 def test_the_second_slot_only_exists_in_the_split_layout() -> None:
@@ -74,14 +101,18 @@ def test_the_second_slot_only_exists_in_the_split_layout() -> None:
 
 
 @pytest.mark.parametrize("resolution", RESOLUTIONS)
-@pytest.mark.parametrize("layout", [FULL, TALL, SHEET, COLLAGE, STRIP])
+@pytest.mark.parametrize("layout", [FULL, TALL, SHEET, COLLAGE, STRIP, COLLAGE_SMALL, STRIP_SMALL])
 def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layout: Any) -> None:
     split = layout.split
     seconds = ("graph", None) if split else (None,)
-    for square, wide, second in itertools.product(("radar", None), ("bars", None), seconds):
-        if not (square or wide or second):
+    has_small = split is not None and split.small is not None
+    smalls = tuple(itertools.product(("wave", None), repeat=2)) if has_small else ((None, None),)
+    combinations = itertools.product(("radar", None), ("bars", None), seconds, smalls)
+    for square, wide, second, small in combinations:
+        if not (square or wide or second or any(small)):
             continue
-        scene = Scene([Note(0, 1, 60)], square, wide, (), second, layout)  # type: ignore[arg-type]
+        notes = [Note(0, 1, 60)]
+        scene = Scene(notes, square, wide, (), second, layout, small)  # type: ignore[arg-type]
         request = live.FrameRequest(
             scene, shade=LIGHT, opacity=60, resolution=resolution, duration=1.0
         )
@@ -97,6 +128,8 @@ def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layo
         expected = np.zeros_like(rebuilt)
         boxes = [layout.square] * bool(square) + [layout.wide_box(bool(square))] * bool(wide)
         boxes += [split.second] if split and second else []
+        if split and split.small:
+            boxes += [box for box, on in zip(split.small, small, strict=True) if on]
         for box in boxes:
             x1, x2 = (round((box[i] - request.box[0]) * factor) for i in (0, 2))
             y1, y2 = (round((box[i] - request.box[1]) * factor) for i in (1, 3))
@@ -105,7 +138,8 @@ def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layo
             assert (rebuilt == expected).all()
             # 크기가 많이 다른 칸을 나란히 놓으면 빈 곳이 는다
             uneven = layout is COLLAGE or (layout is SHEET and wide is None)
-            assert sent.mean() > (0.72 if uneven else 0.78)  # 빈 곳을 적게 보낸다
+            floor = 0.35 if has_small else 0.72 if uneven else 0.78
+            assert sent.mean() > floor, (square, wide, second, small)  # 빈 곳을 적게 보낸다
         else:
             assert (rebuilt >= expected).all()
         if split:
@@ -249,10 +283,12 @@ def test_only_the_strip_sends_ruled_slots_and_a_gray_picture() -> None:
     assert not {"closeup", "bare_squares"} & set(strip)
 
 
-def test_the_strip_cells_tile_the_screen_without_gaps() -> None:
-    split = STRIP.split
+@pytest.mark.parametrize("layout", [STRIP, STRIP_SMALL])
+def test_the_strip_cells_tile_the_screen_without_gaps(layout: ScreenLayout) -> None:
+    split = layout.split
     assert split is not None and split.frame is not None
-    cells = (STRIP.wide, split.frame, split.picture, split.second, STRIP.square)
+    cells = [layout.wide, split.frame, split.picture, split.second, layout.square]
+    cells += split.small or ()
     covered = np.zeros((720, 1280), int)
     for left, top, right, bottom in (tuple(map(int, cell)) for cell in cells):
         covered[top:bottom, left:right] += 1
@@ -385,14 +421,20 @@ def test_only_the_strip_draws_tracking_lines(layout: ScreenLayout) -> None:
 
 def test_new_settings_are_left_out_until_chosen() -> None:
     base = {"formats": ["mp4"], "variants": [{"key": 0}], "output_dir": "/x"}
-    names = {"layout", "second_view", "lyric_scale"}
+    names = {"layout", "second_view", "third_view", "fourth_view", "lyric_scale"}
     assert not names & set(ExportSettings.model_validate(base).model_dump())
     assert not names & set(ScreenSettings().model_dump())
     assert ScreenSettings(lyric_scale=100).model_dump() == ScreenSettings().model_dump()
     chosen = {"layout": "tall", "second_view": "off", "lyric_scale": 130}
+    chosen |= {"third_view": "wave", "fourth_view": "off"}
     dumped = ExportSettings.model_validate({**base, **chosen}).model_dump()
     assert {name: dumped[name] for name in names} == chosen
-    for wrong in ({"lyric_scale": 59}, {"lyric_scale": 181}, {"layout": "wide"}):
+    for wrong in (
+        {"lyric_scale": 59},
+        {"lyric_scale": 181},
+        {"layout": "wide"},
+        {"third_view": "radar"},
+    ):
         with pytest.raises(ValidationError):
             ScreenSettings.model_validate(wrong)
 
@@ -469,6 +511,9 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         ({"layout": "collage"}, 3),
         ({"layout": "strip"}, 3),
         ({"second_view": "off"}, 3),
+        ({"layout": "strip", "third_view": "wave"}, 3),
+        ({"square_view": "radar"}, 1),
+        ({"square_view": "spectrum"}, 3),
     ],
 )
 def test_only_songs_with_new_settings_get_the_new_project_version(

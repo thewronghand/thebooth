@@ -1,7 +1,8 @@
 import { color, text, type Context, type Look } from './look'
 import { EDGE, GRID, INK, LABEL, NOW, SUNG, UPCOMING, faded } from './palette'
-import { NAMES, Timeline, bisectLeft, bisectRight, held, pitchClass, tempo, visibleSpans, type Box, type Note, type Scene, type Span } from './scene'
+import { NAMES, Timeline, bisectLeft, bisectRight, held, pitchClass, visibleSpans, type Box, type Note, type Scene, type Span } from './scene'
 import type { SlotPainter } from './slot'
+import { tempoOf } from './sound'
 
 const LANES = 12
 const AHEAD_SECONDS = 2.4
@@ -41,7 +42,7 @@ export class Rhythm implements SlotPainter {
     this.judge = bottom - JUDGE_BOTTOM
     this.laneLeft = left + INSET
     this.laneRight = right - INSET
-    this.bpm = tempo(scene.notes)
+    this.bpm = tempoOf(scene)
     this.timeline = new Timeline(held(scene.notes))
     this.starts = scene.notes.map((note) => note.start)
     this.longest = scene.notes.reduce((longest, note) => Math.max(longest, note.end - note.start), 0)

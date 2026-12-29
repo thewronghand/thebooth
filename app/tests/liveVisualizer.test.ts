@@ -62,9 +62,9 @@ describe('실시간 비주얼라이저', () => {
     const layout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
     const boxes = { square: [962, 28, 1252, 318], wide: [296, 420, 934, 636], second: [962, 346, 1252, 636] } as VisualizerScene['boxes']
     const tall: VisualizerScene = { ...scene, layout, boxes }
-    const painters = livePainters(tall, 'radar', 'bars', 0, style, 'graph')
+    const painters = livePainters(tall, 'radar', 'bars', 0, style, { second: 'graph' })
     expect(painters.map(({ box }) => box)).toEqual([boxes.square, boxes.wide, boxes.second])
-    expect(livePainters(tall, 'radar', 'off', 0, style, 'off').map(({ box }) => box)).toEqual([boxes.square])
+    expect(livePainters(tall, 'radar', 'off', 0, style, { second: 'off' }).map(({ box }) => box)).toEqual([boxes.square])
     const parts = (data: VisualizerScene, moment: number) => {
       const seen: string[] = []
       const watched = painters.map(({ box, spans }): SlotPainter => ({ box, spans, paint: () => {}, cover: (_context, _look, _moment, _scale, part) => { seen.push(part ?? 'whole') } }))
@@ -85,7 +85,7 @@ describe('실시간 비주얼라이저', () => {
       const seen: unknown[] = []
       const strokes = vi.spyOn(DotCanvas.prototype, 'strokeRect').mockImplementation((left, top) => { seen.push([left - 0.5, top - 0.5]) })
       const { context, calls } = recorder()
-      paintFrame(context, livePainters(collage, 'radar', 'bars', 0, style, 'trail'), lookOf(collage, 100), 30, 1, fakeLayer)
+      paintFrame(context, livePainters(collage, 'radar', 'bars', 0, style, { second: 'trail' }), lookOf(collage, 100), 30, 1, fakeLayer)
       strokes.mockRestore()
       return [...seen, ...calls.filter((call) => call[0] === 'strokeRect').map((call) => [Number(call[1]) - 0.5, Number(call[2]) - 0.5])]
     }

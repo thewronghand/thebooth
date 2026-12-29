@@ -1,5 +1,5 @@
 import { unzipSync, type UnzipFileInfo } from 'fflate'
-import type { ExportSettings, LayoutChoice, PictureCloseup, SceneLayout, SquareView, VisualizerScene, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
+import type { ExportSettings, LayoutChoice, PictureCloseup, SceneLayout, SmallView, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
 
 const FORMAT = 'thebooth-practice'
@@ -10,7 +10,8 @@ const MAX_TEXT_BYTES = 8 * 1024 * 1024
 const SAFE_NAME = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
-const SQUARE_VIEWS = ['off', 'graph', 'trail', 'radar'] as const satisfies readonly SquareView[]
+const SMALL_VIEWS = ['off', 'ring', 'spectrum', 'ridge', 'wave'] as const satisfies readonly SmallView[]
+const SQUARE_VIEWS = [...SMALL_VIEWS, 'graph', 'trail', 'radar'] as const satisfies readonly SquareView[]
 const WIDE_VIEWS = ['off', 'bars', 'heat', 'rhythm'] as const satisfies readonly WideView[]
 const LAYOUTS = ['tall', 'sheet', 'collage', 'strip'] as const satisfies readonly LayoutChoice[]
 const TONES = ['dark', 'light'] as const
@@ -35,7 +36,7 @@ export interface PracticeSound { data: Bytes; gain: number }
 export interface PracticeAudio { sampleRate: number; frames: number; priming: number; mr: PracticeSound; vocals: PracticeSound }
 export interface PracticeFont { key: string; family: string; weight: number; version: string; sha256: string }
 export type PracticeBackground = { kind: 'solid' } | { kind: 'image' | 'video'; data: Bytes; type: string }
-export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; opacity: number; scene: VisualizerScene }
+export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; third?: SmallView; fourth?: SmallView; opacity: number; scene: VisualizerScene }
 export interface PracticeFile {
   projectId: string
   title: string
@@ -215,15 +216,27 @@ function readLayout(value: unknown): SceneLayout {
   }
 }
 
+function readSound(value: unknown): VisualizerSound {
+  const { bands, wave, beats } = fields(value)
+  const packed = (part: unknown) => ({ rate: number(fields(part).rate, 1), data: matched(fields(part).data, /^[A-Za-z0-9+/]*={0,2}$/) })
+  return {
+    ...(bands === undefined ? {} : { bands: { ...packed(bands), count: whole(fields(bands).count, 1) } }),
+    ...(wave === undefined ? {} : { wave: packed(wave) }),
+    ...(beats === undefined ? {} : { beats: { at: list(fields(beats).at).map((at) => number(at)), first_bar: whole(fields(beats).first_bar, 0, 3) } })
+  }
+}
+
 function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout | undefined, file: (name: unknown) => Bytes): PracticeVisualizer | null {
   if (value === null) return null
   const chosen = fields(value)
   const drawn = fields(json(file(chosen.file)))
   const boxes = fields(drawn.boxes)
+  const small = layout !== undefined && boxes.third !== undefined
   return {
     square: oneOf(chosen.square, SQUARE_VIEWS),
     wide: oneOf(chosen.wide, WIDE_VIEWS),
     ...(layout ? { second: oneOf(chosen.second, SQUARE_VIEWS) } : {}),
+    ...(small ? { third: oneOf(chosen.third, SMALL_VIEWS), fourth: oneOf(chosen.fourth, SMALL_VIEWS) } : {}),
     opacity: number(chosen.opacity, 0, 100),
     scene: {
       notes,
@@ -233,7 +246,8 @@ function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout 
         const [at, tone] = list(change)
         return [number(at, 0), oneOf(tone, TONES)]
       }),
-      boxes: { square: box(boxes.square), wide: box(boxes.wide), ...(layout ? { second: box(boxes.second) } : {}) },
+      boxes: { square: box(boxes.square), wide: box(boxes.wide), ...(layout ? { second: box(boxes.second) } : {}), ...(small ? { third: box(boxes.third), fourth: box(boxes.fourth) } : {}) },
+      ...(drawn.sound === undefined ? {} : { sound: readSound(drawn.sound) }),
       ...(layout ? { layout } : {})
     }
   }
@@ -260,7 +274,7 @@ export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
     const track = fields(value)
     return { data: file(track.file), gain: number(track.gain, 1) }
   }
-  const layout = manifest.version === LAYOUT_VERSION ? readLayout(screen.layout) : undefined
+  const layout = screen.layout === undefined ? undefined : readLayout(screen.layout)
   const notes = list(json(file(manifest.notes))).map(note)
   return {
     projectId: matched(manifest.project_id, /^[0-9a-f]{32}$/),

@@ -1,10 +1,11 @@
 import type { Tone } from './palette'
+import type { Sound } from './sound'
 
 export type Box = readonly [left: number, top: number, right: number, bottom: number]
 export type Span = readonly [start: number, end: number]
 export interface Note { start: number; end: number; midi: number }
 export type ShadeChange = readonly [at: number, tone: Tone]
-export interface Scene { notes: readonly Note[]; levels: readonly number[]; levelRate: number }
+export interface Scene { notes: readonly Note[]; levels: readonly number[]; levelRate: number; sound?: Sound }
 export interface Held { start: number; end: number; midi: number; order: number }
 
 export const STAGE_WIDTH = 1280

@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from thebooth.library import NOTE_EDITS, Library
 from thebooth.song import LAYOUT_FIELDS, PROJECT_ID_RE, SHA_RE, Song, without_legacy_style
+from thebooth.visualizer.common import SMALL_STYLES
 
 FORMAT = "thebooth-project"
 VERSION = 3
@@ -100,7 +101,11 @@ def read(path: Path) -> ProjectFile:
 
 def _version(song: Song, files: dict[str, str]) -> int:
     """담은 내용을 모르는 앱이 그것을 버리지 않게, 담았을 때만 버전을 올린다."""
-    if any(getattr(song.export_defaults, name, None) is not None for name in LAYOUT_FIELDS):
+    defaults = song.export_defaults
+    if defaults is not None and (
+        defaults.square_view in SMALL_STYLES
+        or any(getattr(defaults, name) is not None for name in LAYOUT_FIELDS)
+    ):
         return 3
     return 2 if NOTE_EDITS in files else 1
 

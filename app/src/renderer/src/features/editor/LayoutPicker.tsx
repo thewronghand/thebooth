@@ -56,10 +56,12 @@ function SheetDrawing() {
 function CollageDrawing() {
   return <Drawing>
     <rect x="3" y="3" width="14" height="12" rx="1" className={PICTURE} />
-    <rect x="3" y="18" width="7" height="24" rx="1" className={PICTURE} />
+    <rect x="3.5" y="18.5" width="6" height="10" rx="1" className={PANEL} />
+    <rect x="3.5" y="31.5" width="6" height="10" rx="1" className={PANEL} />
+    <rect x="12" y="18" width="6" height="24" rx="1" className={PICTURE} />
     <rect x="21" y="6" width="36" height="5" rx="2.5" className={LYRIC} />
     <rect x="21" y="16" width="22" height="3" rx="1.5" className={LYRIC} />
-    <rect x="13.5" y="27.5" width="44" height="14" rx="1" className={PANEL} />
+    <rect x="21.5" y="27.5" width="36" height="14" rx="1" className={PANEL} />
     <circle cx="69" cy="10" r="6" className={PANEL} />
     <path d="M62 34h4v-6h5v9h6" className={PANEL} />
   </Drawing>
@@ -68,7 +70,7 @@ function CollageDrawing() {
 function StripDrawing() {
   return <Drawing>
     <rect x="52" y="12" width="25" height="19" className={PICTURE} />
-    <path d="M3.5 3.5h73v38h-73zM3.5 11.5h73M3.5 31.5h73M51.5 11.5v30" className={PANEL} />
+    <path d="M3.5 3.5h73v38h-73zM3.5 11.5h73M3.5 31.5h73M51.5 11.5v30M19 31.5v10M31.5 31.5v10" className={PANEL} />
     <rect x="7" y="16" width="36" height="5" rx="2.5" className={LYRIC} />
     <rect x="7" y="25" width="22" height="3" rx="1.5" className={LYRIC} />
   </Drawing>

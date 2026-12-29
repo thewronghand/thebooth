@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DotCanvas } from '@/features/editor/live/dotCanvas'
 import type { Surface } from '@/features/editor/live/look'
 import type { Box } from '@/features/editor/live/scene'
+import type { SlotPainter } from '@/features/editor/live/slot'
 import { Trail } from '@/features/editor/live/trail'
-import { DOT_GLOBALS, KEPT, LOOK, keptHashes, moments, painterOf, recorder, type LiveStyle, type View } from './fixtures/liveCalls'
+import { DOT_GLOBALS, KEPT, LOOK, SONG, SONG_END, keptHashes, moments, painterOf, recorder, type LiveStyle, type View } from './fixtures/liveCalls'
+import { soundOf } from './fixtures/liveSound'
 import kept from './fixtures/liveCallsKept.json'
 
 type Rect = readonly [left: number, top: number, right: number, bottom: number]
@@ -11,7 +13,8 @@ interface Label { body: string; rect: Rect; clipped: boolean }
 interface Drawn { labels: Label[]; shapes: Rect[]; rings: Rect[] }
 type Size = readonly [width: number, height: number]
 
-const FOLLOWING = ['radar', 'graph', 'trail', 'heat'] as const
+const SMALL = ['ring', 'spectrum', 'ridge', 'wave'] as const
+const FOLLOWING = ['radar', 'graph', 'trail', 'heat', ...SMALL] as const
 const STYLES = ['smooth', 'dots'] as const
 const SIZES: readonly Size[] = [[290, 290], [638, 216], [600, 260], [260, 520], [900, 400], [304, 368], [368, 180], [496, 180]]
 const LETTER = 0.6022
@@ -21,14 +24,25 @@ const MINIMUM_BOX: Readonly<Record<View, { width: number; height: number }>> = {
   radar: { width: 260, height: 200 },
   graph: { width: 220, height: 180 },
   trail: { width: 260, height: 180 },
+  ring: { width: 104, height: 136 },
+  spectrum: { width: 104, height: 136 },
+  ridge: { width: 104, height: 136 },
+  wave: { width: 104, height: 136 },
   bars: { width: 480, height: 110 },
   heat: { width: 240, height: 110 },
   rhythm: { width: 480, height: 110 }
 }
 
-const sizesOf = (view: View): readonly Size[] => [[MINIMUM_BOX[view].width, MINIMUM_BOX[view].height], ...SIZES]
+const SMALL_SIZES: readonly Size[] = [[104, 170], [260, 136], [212, 136], [260, 260], [416, 136]]
+const SOUND = soundOf(SONG_END + 3)
+const isSmall = (view: View): boolean => SMALL.some((name) => name === view)
+const sizesOf = (view: View): readonly Size[] => [[MINIMUM_BOX[view].width, MINIMUM_BOX[view].height], ...isSmall(view) ? SMALL_SIZES : [], ...SIZES]
 const boxOf = ([width, height]: Size): Box => [40, 100, 40 + width, 100 + height]
 const cases = FOLLOWING.flatMap((view) => STYLES.flatMap((style) => sizesOf(view).map((size) => [view, style, size] as const)))
+
+function paintedBy(view: View, box: Box, style: LiveStyle): SlotPainter {
+  return painterOf(view, box, style, isSmall(view) ? { ...SONG, sound: SOUND } : SONG)
+}
 
 function meet(a: Rect, b: Rect): Rect {
   return [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])]
@@ -58,7 +72,7 @@ function measuring(context: Surface, style: LiveStyle): Surface {
   })
 }
 
-function draw(view: View, box: Box, style: LiveStyle, moment: number, painter = painterOf(view, box, style)): Drawn {
+function draw(view: View, box: Box, style: LiveStyle, moment: number, painter = paintedBy(view, box, style)): Drawn {
   const { context, calls } = recorder()
   const measured = measuring(context, style)
   painter.paint(measured, LOOK, moment)
@@ -96,7 +110,7 @@ function draw(view: View, box: Box, style: LiveStyle, moment: number, painter = 
 
 function frames(view: View, size: Size, style: LiveStyle, step = 0.25): Drawn[] {
   const box = boxOf(size)
-  const painter = painterOf(view, box, style)
+  const painter = paintedBy(view, box, style)
   return moments(step).map((moment) => draw(view, box, style, moment, painter))
 }
 
@@ -156,7 +170,12 @@ describe('여러 크기의 칸', () => {
     }
   })
 
-  it.each(FOLLOWING.flatMap((view) => STYLES.map((style) => [view, style] as const)))('%s %s: 칸이 커지면 그림이 차지하는 폭과 높이도 커진다', (view, style) => {
+  it('원형 박자 계기는 짧은 쪽을 따라 커진다', () => {
+    const radius = (size: Size) => Math.max(...draw('ring', boxOf(size), 'smooth', 2).rings.map(([left, , right]) => (right - left) / 2))
+    for (const size of [[104, 170], [260, 136], [290, 290], [900, 400]] as const) expect(radius(size)).toBeCloseTo(Math.min(...size) * 0.43)
+  })
+
+  it.each(FOLLOWING.filter((view) => view !== 'ring').flatMap((view) => STYLES.map((style) => [view, style] as const)))('%s %s: 칸이 커지면 그림이 차지하는 폭과 높이도 커진다', (view, style) => {
     const measured = sizesOf(view).map((size) => ({ size, drawn: extent(frames(view, size, style)) }))
     let compared = 0
     for (const small of measured) {

@@ -17,12 +17,14 @@ export function steppedMoment(moment: number, flow: number | undefined): number 
 export class Dots implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly steady: boolean
   private readonly canvas: DotCanvas
   private sheet: Sheet | null = null
 
   constructor(readonly painter: SlotPainter, private readonly recolor: Recolor) {
     this.box = painter.box
     this.spans = painter.spans
+    this.steady = painter.steady ?? false
     this.canvas = new DotCanvas(painter.box)
   }
 

@@ -10,7 +10,7 @@ from thebooth.server.contract.jobs import AlignmentIssues, JobSnapshot
 from thebooth.tone import ToneChoice
 from thebooth.video_options import Background as VideoBackground
 from thebooth.video_options import Resolution
-from thebooth.visualizer.common import SquareView, WideView
+from thebooth.visualizer.common import SmallView, SquareView, WideView
 
 type ExportFormat = Literal["mp3", "mp4", "boothplay"]
 
@@ -47,6 +47,8 @@ class ExportDefaults(TypedDict):
     box_tone: NotRequired[ToneChoice]
     layout: NotRequired[LayoutChoice]
     second_view: NotRequired[SquareView]
+    third_view: NotRequired[SmallView]
+    fourth_view: NotRequired[SmallView]
     lyric_scale: NotRequired[int]
     # 내보낸 적이 있는 곡에만 있다.
     formats: NotRequired[list[ExportFormat]]

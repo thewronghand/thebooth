@@ -1,12 +1,16 @@
 import { panel, type Context, type Look, type Surface } from './look'
 import { roundHalfEven, spanFade, type Box, type Span } from './scene'
 
+export const STEADY_LEAD = 1.5
+export const STEADY_TRAIL = 2
+
 export type SlotPart = 'whole' | 'panel' | 'drawing'
 
 export interface SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
   readonly flow?: number
+  readonly steady?: boolean
   paint(context: Context, look: Look, moment: number): void
   cover?(context: Surface, look: Look, moment: number, scale: number, part?: SlotPart): void
 }
@@ -32,7 +36,7 @@ function inside(context: Surface, slot: SlotPainter, look: Look, moment: number,
 
 export function paintFrame(context: Surface, slots: readonly SlotPainter[], look: Look, moment: number, scale: number, layer: LayerFactory): void {
   for (const slot of slots) {
-    const fade = spanFade(slot.spans, moment)
+    const fade = look.panelsStay && slot.steady ? 1 : spanFade(slot.spans, moment)
     if (fade >= 1) { inside(context, slot, look, moment, scale, 'whole'); continue }
     if (look.panelsStay) inside(context, slot, look, moment, scale, 'panel')
     if (fade <= 0) continue
