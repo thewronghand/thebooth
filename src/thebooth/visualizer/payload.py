@@ -33,6 +33,12 @@ class StyleColors(TypedDict):
     rpg: str
 
 
+class PictureCloseup(TypedDict):
+    box: LayerBox
+    zoom: float
+    focus: tuple[float, float]
+
+
 class SceneLayout(TypedDict):
     """칸을 나눈 레이아웃. 전체 배경이면 보내지 않는다."""
 
@@ -42,6 +48,10 @@ class SceneLayout(TypedDict):
     canvas: StyleColors
     # 쉬는 구간에도 칸의 판과 테두리를 남기는지
     panels_stay: bool
+    # 같은 그림을 확대해 한 번 더 놓는 칸
+    closeup: NotRequired[PictureCloseup]
+    # 네모난 두 칸의 테두리를 뺄지
+    bare_squares: NotRequired[bool]
 
 
 class VisualizerBoxes(TypedDict):
@@ -111,7 +121,7 @@ def note_rows(notes: Sequence[Note]) -> list[VocalNote]:
 
 def layout_payload(split: Split, shade: Shade) -> SceneLayout:
     tone = shade.first
-    return {
+    payload: SceneLayout = {
         "name": split.name,
         "picture": split.picture,
         "canvas": {
@@ -121,6 +131,12 @@ def layout_payload(split: Split, shade: Shade) -> SceneLayout:
         },
         "panels_stay": True,
     }
+    if split.closeup is not None:
+        closeup = split.closeup
+        payload["closeup"] = {"box": closeup.box, "zoom": closeup.zoom, "focus": closeup.focus}
+    if split.bare_squares:
+        payload["bare_squares"] = True
+    return payload
 
 
 def slot_boxes(layout: ScreenLayout, square: bool) -> VisualizerBoxes:

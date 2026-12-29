@@ -6,7 +6,14 @@ import math
 from pathlib import Path
 from typing import IO, NamedTuple, Protocol
 
-from thebooth.video_options import VIDEO_FORMAT_WHITELIST, Backdrop, coordinate, dimensions
+from thebooth.video_options import (
+    VIDEO_FORMAT_WHITELIST,
+    Backdrop,
+    Closeup,
+    Resolution,
+    coordinate,
+    dimensions,
+)
 
 
 class LayerTile(NamedTuple):
@@ -121,6 +128,26 @@ def _layer_input(live: LiveLayer | None) -> list[str]:
     ]
 
 
+def _grown(width: int, height: int) -> str:
+    """비율을 지키며 `width`×`height`를 덮을 만큼 키우거나 줄이는 필터."""
+    return f"scale={width}:{height}:force_original_aspect_ratio=increase:out_range=tv"
+
+
+def _closeup(closeup: Closeup, resolution: Resolution) -> tuple[str, int, int]:
+    """확대한 그림 칸을 만드는 필터와 놓을 자리."""
+    left, top, right, bottom = (coordinate(value, resolution) for value in closeup.box)
+    width, height = right - left, bottom - top
+    whole_width, whole_height = round(width * closeup.zoom), round(height * closeup.zoom)
+    x = round((whole_width - width) * closeup.focus[0])
+    y = round((whole_height - height) * closeup.focus[1])
+    # yuv420은 짝수 자리에서만 잘리므로 색 정보를 줄이기 전에 자른다.
+    fill = (
+        f"{_grown(whole_width, whole_height)},format=yuv444p,crop={whole_width}:{whole_height},"
+        f"crop={width}:{height}:{x}:{y},setsar=1,format=yuv420p"
+    )
+    return fill, left, top
+
+
 def _fill(backdrop: Backdrop) -> str:
     """화면(또는 그림 칸)을 꽉 채우고 넘치는 곳을 자르는 필터. 칸 둘레는 바탕 색으로 채운다."""
     resolution, inset = backdrop.resolution, backdrop.inset
@@ -131,9 +158,13 @@ def _fill(backdrop: Backdrop) -> str:
         width, height = right - left, bottom - top
         color = inset.canvas.replace("#", "0x")
         canvas = f",pad={screen_width}:{screen_height}:{left}:{top}:color={color}"
+    filled = f"{_grown(width, height)},crop={width}:{height},setsar=1,format=yuv420p{canvas}"
+    if inset is None or inset.closeup is None:
+        return filled
+    near, left, top = _closeup(inset.closeup, resolution)
     return (
-        f"scale={width}:{height}:force_original_aspect_ratio=increase:out_range=tv,"
-        f"crop={width}:{height},setsar=1,format=yuv420p{canvas}"
+        f"split[whole][near];[whole]{filled}[placed];[near]{near}[closeup];"
+        f"[placed][closeup]overlay=x={left}:y={top}"
     )
 
 

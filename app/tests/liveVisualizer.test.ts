@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SceneLayout, VisualizerScene } from '@/lib/api'
+import { DOT_GLOBALS } from './fixtures/liveCalls'
+import { DotCanvas } from '@/features/editor/live/dotCanvas'
 import { livePainters, lookOf } from '@/features/editor/live/live'
 import { color, type Look, type Surface } from '@/features/editor/live/look'
 import { INK } from '@/features/editor/live/palette'
@@ -72,6 +74,24 @@ describe('실시간 비주얼라이저', () => {
     expect(parts(tall, 30)).toEqual(['panel', 'panel', 'panel'])
     expect(parts({ ...tall, layout: undefined }, 30)).toEqual([])
     expect(parts(tall, 2)).toEqual(['whole', 'whole', 'whole'])
+  })
+
+  it.each(['smooth', 'dots', 'rpg'] as const)('%s 콜라주는 네모 두 칸에 테두리를 그리지 않고 길쭉한 칸에만 그린다', (style) => {
+    const boxes = { square: [988, 28, 1252, 260], wide: [176, 420, 960, 636], second: [988, 288, 1252, 636] } as VisualizerScene['boxes']
+    const layout: SceneLayout = { name: 'collage', picture: [28, 28, 268, 240], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+    for (const [name, value] of Object.entries(DOT_GLOBALS)) vi.stubGlobal(name, value)
+    const framed = (bare: boolean) => {
+      const collage: VisualizerScene = { ...scene, boxes, layout: bare ? { ...layout, bare_squares: true } : layout }
+      const seen: unknown[] = []
+      const strokes = vi.spyOn(DotCanvas.prototype, 'strokeRect').mockImplementation((left, top) => { seen.push([left - 0.5, top - 0.5]) })
+      const { context, calls } = recorder()
+      paintFrame(context, livePainters(collage, 'radar', 'bars', 0, style, 'trail'), lookOf(collage, 100), 30, 1, fakeLayer)
+      strokes.mockRestore()
+      return [...seen, ...calls.filter((call) => call[0] === 'strokeRect').map((call) => [Number(call[1]) - 0.5, Number(call[2]) - 0.5])]
+    }
+    expect(framed(true)).toEqual([[176, 420]])
+    expect(framed(false)).toEqual([[988, 28], [176, 420], [988, 288]])
+    vi.unstubAllGlobals()
   })
 
   it('세로 그림에서 사라지는 동안 판은 그대로 두고 그림만 흐려진다', () => {

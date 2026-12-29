@@ -19,11 +19,25 @@ Background = Literal["source", "image", "solid"]
 
 
 @dataclass(frozen=True)
+class Closeup:
+    """같은 배경을 한 번 더, 칸에 꽉 채운 뒤 `zoom`배로 키워 일부만 보이는 두 번째 칸(720p 기준).
+
+    `focus`는 키울 때 움직이지 않는 점(칸 폭과 높이에 대한 비율)이고
+    CSS의 `transform-origin`과 같다.
+    """
+
+    box: tuple[float, float, float, float]
+    zoom: float
+    focus: tuple[float, float]
+
+
+@dataclass(frozen=True)
 class Inset:
-    """배경을 화면 대신 단색 바탕 위의 칸 하나에 채울 때의 자리(720p 기준)와 바탕 색(#RRGGBB)."""
+    """배경을 화면 대신 단색 바탕 위의 칸에 채울 때의 자리(720p 기준)와 바탕 색(#RRGGBB)."""
 
     box: tuple[float, float, float, float]
     canvas: str
+    closeup: Closeup | None = None
 
 
 @dataclass(frozen=True)

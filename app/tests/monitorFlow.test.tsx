@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({ create: vi.fn() }))
 vi.mock('@/features/editor/subtitleRenderer', () => ({ createSubtitleRenderer: mocks.create, SubtitleFontCache: class {} }))
 import { Monitor } from '@/features/editor/Monitor'
 import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
+import { PictureCloseup, VideoEcho } from '@/features/editor/PictureCloseup'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import { applyLook } from '@/features/theme/theme'
 import { EditorScreen } from '@/features/editor/EditorScreen'
@@ -642,6 +643,63 @@ it('세로 그림은 서버가 준 자리와 색으로 배경을 놓고, 응답 
   expect([request.layout, request.second_view, request.lyric_scale]).toEqual([undefined, undefined, undefined])
   expect(stageStyle()).toEqual({ backgroundColor: '#101418' })
   expect(live()).toMatchObject({ second: 'off', layout: undefined, shownLayout: undefined })
+})
+
+const collageLayout: SceneLayout = { ...tallLayout, name: 'collage', picture: [28, 28, 268, 240], closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [0.8, 0.85] }, bare_squares: true }
+it('콜라주는 같은 그림을 확대한 칸을 하나 더 놓고, 원본 영상이면 그 영상을 따라 그린다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: null, overflow: 0, layout: collageLayout })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let changes: Partial<MonitorSettings> = { background: 'image' }
+  let ready = false
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: { ...song, preview_video: ready ? 'ready' : 'none' }, settings: { ...settings, layout: 'collage', ...changes }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const closeup = () => findElement(parent!.tree, (item) => item.type === PictureCloseup)
+  const drawn = () => { const { type, props } = closeup()!; return (type as typeof PictureCloseup)(props as unknown as Parameters<typeof PictureCloseup>[0]) as Element }
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  await parent.flush()
+  expect(closeup()).toBeUndefined()
+  await settle()
+  expect(drawn().props.style).toMatchObject({ left: '2.1875%', top: `${268 / 720 * 100}%`, width: '9.375%', height: `${368 / 720 * 100}%` })
+  expect(element(drawn(), (item) => item.type === 'img').props).toMatchObject({ src: 'image', style: { transform: 'scale(1.7)', transformOrigin: '80% 85%' } })
+  changes = { background: 'source' }; parent.rerender(); await settle()
+  expect(drawn().props.style).toMatchObject({ backgroundColor: '#101418' })
+  expect(findElement(drawn(), (item) => item.type === VideoEcho)).toBeUndefined()
+  ready = true; parent.rerender(); await settle()
+  expect(element(drawn(), (item) => item.type === VideoEcho).props.style).toEqual({ transform: 'scale(1.7)', transformOrigin: '80% 85%' })
+  preview.mockResolvedValue({ ass: null, overflow: 0, layout: tallLayout })
+  changes = { background: 'source', layout: 'tall' }; parent.rerender(); await settle()
+  expect(closeup()).toBeUndefined()
+})
+
+it('확대한 칸은 원본 영상의 새 장면마다 다시 그리고, 사라지면 멈춘다', async () => {
+  vi.stubGlobal('HTMLMediaElement', { HAVE_CURRENT_DATA: 2 })
+  const frames = new Map<number, () => void>()
+  let requested = 0
+  const player = { videoWidth: 1920, videoHeight: 1080, readyState: 2, requestVideoFrameCallback: (call: () => void) => { frames.set(++requested, call); return requested }, cancelVideoFrameCallback: (id: number) => frames.delete(id) }
+  const drawImage = vi.fn()
+  const surface = { width: 300, height: 150, getContext: () => ({ drawImage }) }
+  const ref = { current: player as unknown as HTMLVideoElement }
+  parent = new HookHarness(() => {
+    const tree = VideoEcho({ video: ref, className: '', style: {} })
+    setRef(tree as Element, surface)
+    return tree
+  })
+  await parent.flush()
+  expect([surface.width, surface.height]).toEqual([1920, 1080])
+  expect(drawImage).toHaveBeenCalledTimes(1)
+  for (const drawn of [2, 3]) {
+    const [id, call] = [...frames][0]!
+    frames.delete(id); call()
+    expect(drawImage).toHaveBeenCalledTimes(drawn)
+    expect(frames.size).toBe(1)
+  }
+  expect(drawImage).toHaveBeenLastCalledWith(player, 0, 0, 1920, 1080)
+  parent.unmount(); parent = undefined
+  expect(frames.size).toBe(0)
 })
 
 it('세로 그림의 첫 미리보기가 실패하면 그림을 숨긴 채로 두지 않는다', async () => {

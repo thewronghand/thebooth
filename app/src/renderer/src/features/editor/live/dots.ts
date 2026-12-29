@@ -28,8 +28,8 @@ export class Dots implements SlotPainter {
 
   paint(context: Context, look: Look, moment: number): void { this.painter.paint(context, look, moment) }
 
-  cover(target: Surface, { shade, opacity }: Look, moment: number, scale: number, part: SlotPart = 'whole'): void {
-    const look: Look = { shade, opacity, recolor: this.recolor }
+  cover(target: Surface, { shade, opacity, bare }: Look, moment: number, scale: number, part: SlotPart = 'whole'): void {
+    const look: Look = { shade, opacity, bare, recolor: this.recolor }
     const { canvas, painter, box: [left, top] } = this
     const stepped = steppedMoment(moment, painter.flow)
     canvas.clear()

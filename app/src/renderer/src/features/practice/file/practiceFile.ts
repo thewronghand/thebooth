@@ -1,5 +1,5 @@
 import { unzipSync, type UnzipFileInfo } from 'fflate'
-import type { ExportSettings, LayoutChoice, SceneLayout, SquareView, VisualizerScene, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
+import type { ExportSettings, LayoutChoice, PictureCloseup, SceneLayout, SquareView, VisualizerScene, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
 
 const FORMAT = 'thebooth-practice'
@@ -12,7 +12,7 @@ const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jp
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
 const SQUARE_VIEWS = ['off', 'graph', 'trail', 'radar'] as const satisfies readonly SquareView[]
 const WIDE_VIEWS = ['off', 'bars', 'heat', 'rhythm'] as const satisfies readonly WideView[]
-const LAYOUTS = ['tall', 'sheet'] as const satisfies readonly LayoutChoice[]
+const LAYOUTS = ['tall', 'sheet', 'collage'] as const satisfies readonly LayoutChoice[]
 const TONES = ['dark', 'light'] as const
 
 export const PRACTICE_FILE_MESSAGES = {
@@ -193,6 +193,12 @@ function readBackground(value: Fields, file: (name: unknown) => Bytes): Practice
   return { kind, data: file(value.file), type }
 }
 
+function readCloseup(value: unknown): PictureCloseup {
+  const closeup = fields(value)
+  const [x, y] = list(closeup.focus)
+  return { box: box(closeup.box), zoom: number(closeup.zoom, 1), focus: [number(x, 0, 1), number(y, 0, 1)] }
+}
+
 function readLayout(value: unknown): SceneLayout {
   const layout = fields(value)
   const canvas = fields(layout.canvas)
@@ -201,7 +207,9 @@ function readLayout(value: unknown): SceneLayout {
     name: oneOf(layout.name, LAYOUTS),
     picture: box(layout.picture),
     canvas: { smooth: color('smooth'), dots: color('dots'), rpg: color('rpg') },
-    panels_stay: flag(layout.panels_stay)
+    panels_stay: flag(layout.panels_stay),
+    ...(layout.closeup === undefined ? {} : { closeup: readCloseup(layout.closeup) }),
+    ...(layout.bare_squares === undefined ? {} : { bare_squares: flag(layout.bare_squares) })
   }
 }
 

@@ -9,11 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from thebooth.video_options import Background
+from thebooth.video_options import Background, Closeup
 
 # (왼쪽, 위, 오른쪽, 아래)
 Box = tuple[float, float, float, float]
-LayoutChoice = Literal["tall", "sheet"]
+LayoutChoice = Literal["tall", "sheet", "collage"]
 
 
 @dataclass(frozen=True)
@@ -22,7 +22,8 @@ class Split:
 
     `lyrics`는 글자가 놓이는 자리이고, `frame`은 그 둘레에 그리는 테두리다. `next_top`이 있으면
     그 위를 지금 부르는 가사가 다 쓰고 아래에 다음 가사를 작게 놓는다. 없으면 두 가사가 위아래
-    절반을 번갈아 쓴다.
+    절반을 번갈아 쓴다. `closeup`은 같은 그림을 확대해 한 번 더 놓는 칸이다. `bare_squares`면
+    네모난 두 칸에 테두리를 그리지 않는다.
     """
 
     name: LayoutChoice
@@ -33,6 +34,8 @@ class Split:
     lyric_size: float  # 원문의 기본 글자 크기
     frame: Box | None = None
     next_top: float | None = None
+    closeup: Closeup | None = None
+    bare_squares: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,7 +88,24 @@ SHEET = ScreenLayout(
         next_top=328.0,
     ),
 )
-_SPLITS: dict[LayoutChoice, ScreenLayout] = {"tall": TALL, "sheet": SHEET}
+_COLLAGE_WIDE: Box = (176.0, 420.0, 960.0, 636.0)
+COLLAGE = ScreenLayout(
+    square=(988.0, 28.0, 1252.0, 260.0),
+    wide=_COLLAGE_WIDE,
+    wide_alone=_COLLAGE_WIDE,
+    split=Split(
+        name="collage",
+        picture=(28.0, 28.0, 268.0, 240.0),
+        lyrics=(296.0, 28.0, 960.0, 392.0),
+        second=(988.0, 288.0, 1252.0, 636.0),
+        footer=(28.0, 664.0, 1252.0, 692.0),
+        lyric_size=88.0,
+        next_top=306.0,
+        closeup=Closeup((28.0, 268.0, 148.0, 636.0), zoom=1.7, focus=(0.8, 0.85)),
+        bare_squares=True,
+    ),
+)
+_SPLITS: dict[LayoutChoice, ScreenLayout] = {"tall": TALL, "sheet": SHEET, "collage": COLLAGE}
 
 
 def choose_layout(choice: LayoutChoice | None, background: Background | None) -> ScreenLayout:

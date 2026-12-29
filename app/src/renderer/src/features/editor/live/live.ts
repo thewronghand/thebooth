@@ -21,9 +21,14 @@ const WIDE_PAINTERS: Readonly<Record<LiveWide, Painter>> = { bars: Bars, heat: H
 
 const DOT_COLORS: Readonly<Record<VisualizerStyle, Recolor | null>> = { smooth: null, dots: TERMINAL, rpg: RPG }
 
-export function lookOf(data: Pick<VisualizerScene, 'shade' | 'layout'>, opacity: number): Look {
+export function lookOf(data: Pick<VisualizerScene, 'shade' | 'boxes' | 'layout'>, opacity: number): Look {
   const shade: readonly ShadeChange[] = data.shade.length > 0 ? data.shade : [[0, 'dark']]
-  return data.layout?.panels_stay ? { shade, opacity, panelsStay: true } : { shade, opacity }
+  const { square, second } = data.boxes
+  return {
+    shade, opacity,
+    ...(data.layout?.panels_stay ? { panelsStay: true } : {}),
+    ...(data.layout?.bare_squares ? { bare: second ? [square, second] : [square] } : {})
+  }
 }
 
 export function slotPainters(scene: Scene, square: SquareView, wide: WideView, boxes: SlotBoxes, style: VisualizerStyle = 'smooth', second: SquareView = 'off'): SlotPainter[] {

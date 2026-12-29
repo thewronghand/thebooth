@@ -211,6 +211,8 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect(file.layout).toEqual(tallLayout)
     expect(file.visualizer).toMatchObject({ square: 'radar', second: 'graph', wide: 'bars', scene: { layout: tallLayout, boxes: { second } } })
     expect((await readPracticeFile(tallFile({ ...tallLayout, name: 'sheet' }))).layout?.name).toBe('sheet')
+    const collage = { ...tallLayout, name: 'collage', closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [0.8, 0.85] }, bare_squares: true }
+    expect((await readPracticeFile(tallFile(collage))).layout).toEqual(collage)
     const old = await readPracticeFile(saved)
     expect(old.layout).toBeUndefined()
     expect(old.visualizer).not.toHaveProperty('second')
@@ -224,7 +226,7 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     }))
     expect(file).toMatchObject({ layout: tallLayout, visualizer: null })
   })
-  it.each([['모르는 이름', { ...tallLayout, name: 'wide' }], ['색이 아닌 바탕', { ...tallLayout, canvas: { ...tallLayout.canvas, rpg: 'url(x)' } }], ['레이아웃 없음', null]])('버전 2의 레이아웃이 잘못되면 손상된 파일이라고 한다: %s', async (_name, layout) => {
+  it.each([['모르는 이름', { ...tallLayout, name: 'wide' }], ['색이 아닌 바탕', { ...tallLayout, canvas: { ...tallLayout.canvas, rpg: 'url(x)' } }], ['레이아웃 없음', null], ['화면 밖을 붙든 확대', { ...tallLayout, closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [2, 0] } }]])('버전 2의 레이아웃이 잘못되면 손상된 파일이라고 한다: %s', async (_name, layout) => {
     expect(await problemOf(tallFile(layout))).toBe('broken')
   })
   it('다른 파일과 다른 zip은 연습 파일이 아니라고 한다', async () => {

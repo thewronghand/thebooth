@@ -9,7 +9,7 @@ export function layoutSlots({ layout, boxTone, squareView, wideView, secondView 
 
 const filled = <View extends string>(view: View | 'off' | undefined, fallback: View): View | 'off' => view === undefined || view === 'off' ? fallback : view
 
-const FILLED_SECOND: Record<LayoutChoice, SquareView> = { tall: 'graph', sheet: 'trail' }
+const FILLED_SECOND: Record<LayoutChoice, SquareView> = { tall: 'graph', sheet: 'trail', collage: 'trail' }
 
 export function splitSlots(layout: LayoutChoice, { layout: current, boxTone, squareView, wideView, secondView }: LayoutSlots, saved: LayoutChoice | undefined): LayoutSlots {
   if (current ?? saved) return { layout, boxTone: boxTone === 'auto' ? 'light' : boxTone, squareView, wideView, secondView }

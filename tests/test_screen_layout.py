@@ -19,7 +19,7 @@ from tests.test_song_library import options, renderer, song_client
 from tests.test_visualizer import _real_ffmpeg
 from thebooth import library, project, song_background, tools, video_command
 from thebooth.note import Note
-from thebooth.screen_layout import FULL, SHEET, TALL, ScreenLayout, choose_layout
+from thebooth.screen_layout import COLLAGE, FULL, SHEET, TALL, ScreenLayout, choose_layout
 from thebooth.song import ExportSettings, ScreenSettings
 from thebooth.song_export import Drawing
 from thebooth.song_preview import PreviewScreen
@@ -43,14 +43,17 @@ def test_a_plain_background_falls_back_to_the_whole_screen() -> None:
     assert choose_layout("tall", "solid") is FULL and choose_layout(None, "image") is FULL
 
 
-@pytest.mark.parametrize("layout", [TALL, SHEET])
+@pytest.mark.parametrize("layout", [TALL, SHEET, COLLAGE])
 def test_every_slot_lands_on_even_pixels_and_none_overlap(layout: ScreenLayout) -> None:
     split = layout.split
     assert split is not None
     lyrics = split.frame or split.lyrics
     boxes = [split.picture, lyrics, layout.wide, layout.square, split.second, split.footer]
+    pictures = [split.picture] + ([split.closeup.box] if split.closeup else [])
+    boxes += pictures[1:]
     # 그림 칸은 yuv420에 바로 놓으므로 1080p에서도 짝수여야 한다.
-    assert all((value * factor) % 2 == 0 for value in split.picture for factor in (1, 1.5))
+    for picture in pictures:
+        assert all((value * factor) % 2 == 0 for value in picture for factor in (1, 1.5))
     assert lyrics[0] <= split.lyrics[0] and split.lyrics[2] <= lyrics[2]
     assert lyrics[1] <= split.lyrics[1] and split.lyrics[3] <= lyrics[3]
     for one, two in itertools.combinations(boxes, 2):
@@ -66,7 +69,7 @@ def test_the_second_slot_only_exists_in_the_split_layout() -> None:
 
 
 @pytest.mark.parametrize("resolution", RESOLUTIONS)
-@pytest.mark.parametrize("layout", [FULL, TALL, SHEET])
+@pytest.mark.parametrize("layout", [FULL, TALL, SHEET, COLLAGE])
 def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layout: Any) -> None:
     split = layout.split
     seconds = ("graph", None) if split else (None,)
@@ -95,7 +98,8 @@ def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layo
             expected[y1:y2, x1:x2] = 1
         if len(boxes) > 1:
             assert (rebuilt == expected).all()
-            uneven = layout is SHEET and wide is None  # 크기가 다른 두 칸만 나란히 놓인다
+            # 크기가 많이 다른 칸을 나란히 놓으면 빈 곳이 는다
+            uneven = layout is COLLAGE or (layout is SHEET and wide is None)
             assert sent.mean() > (0.72 if uneven else 0.78)  # 빈 곳을 적게 보낸다
         else:
             assert (rebuilt >= expected).all()
@@ -171,6 +175,62 @@ def test_the_rendered_picture_fills_its_slot_and_the_rest_is_the_canvas(
     red = frame[:, :, 0] > 150
     assert red[top:bottom, left:right].all() and red.sum() == (bottom - top) * (right - left)
     assert np.abs(frame[-5, -5] - (0x0D, 0x13, 0x38)).max() <= 3
+
+
+@pytest.mark.parametrize("resolution", RESOLUTIONS)
+@pytest.mark.parametrize("shape", [(1600, 900), (900, 1600)])
+def test_the_closeup_cuts_where_css_would(
+    tmp_path: Path, resolution: Resolution, shape: tuple[int, int]
+) -> None:
+    split = COLLAGE.split
+    assert split is not None and split.closeup is not None
+    ffmpeg, closeup, factor = _real_ffmpeg(), split.closeup, dimensions(resolution)[1] / 720
+    box = [round(value * factor) for value in closeup.box]
+    sizes = (box[2] - box[0], box[3] - box[1])
+    cover = max(size / whole for size, whole in zip(sizes, shape, strict=True))
+    # CSS: 칸에 꽉 채워 가운데를 자른 뒤 focus를 붙들고 zoom배로 키운다.
+    # 칸 한가운데에 올 점을 구한다.
+    x, y = (
+        whole / 2 + (focus + (0.5 - focus) / closeup.zoom - 0.5) * size / cover
+        for whole, size, focus in zip(shape, sizes, closeup.focus, strict=True)
+    )
+    picture = tmp_path / "corner.png"
+    corner = f"255*clip(X+1-{x},0,1)*clip(Y+1-{y},0,1)"
+    subprocess.run(
+        [str(ffmpeg), "-loglevel", "error", "-f", "lavfi", "-i"]
+        + [f"nullsrc=s={shape[0]}x{shape[1]},format=gray,geq=lum='{corner}'"]
+        + ["-frames:v", "1", str(picture)],
+        check=True,
+    )
+    inset = Inset(split.picture, "#0D1338", closeup)
+    raw = subprocess.run(
+        [str(ffmpeg), "-loglevel", "error", "-i", str(picture)]
+        + ["-vf", video_command._fill(Backdrop(resolution, inset=inset))]
+        + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    width, height = dimensions(resolution)
+    frame = np.frombuffer(raw, np.uint8).reshape(height, width, 3) / 255
+    seen = frame[box[1] : box[3], box[0] : box[2], 1]
+    assert seen[-10].sum() == pytest.approx(sizes[0] / 2, abs=0.8)
+    assert seen[:, -10].sum() == pytest.approx(sizes[1] / 2, abs=0.8)
+    outside = frame[(box[1] + box[3]) // 2, (box[0] - 4, box[2] + 4)] * 255
+    assert np.abs(outside - (0x0D, 0x13, 0x38)).max() <= 3
+
+
+def test_only_the_collage_sends_a_closeup_and_bare_squares() -> None:
+    for layout in (TALL, SHEET):
+        assert not {"closeup", "bare_squares"} & set(
+            scene_payload([], (), LIGHT, square=True, layout=layout)["layout"]
+        )
+    collage = scene_payload([], (), LIGHT, square=True, layout=COLLAGE)["layout"]
+    assert collage["bare_squares"] is True
+    assert collage["closeup"] == {
+        "box": (28.0, 268.0, 148.0, 636.0),
+        "zoom": 1.7,
+        "focus": (0.8, 0.85),
+    }
 
 
 def test_new_settings_are_left_out_until_chosen() -> None:
@@ -256,6 +316,7 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         ({"lyric_scale": 90}, 3),
         ({"layout": "tall"}, 3),
         ({"layout": "sheet"}, 3),
+        ({"layout": "collage"}, 3),
         ({"second_view": "off"}, 3),
     ],
 )
@@ -276,7 +337,7 @@ def _preview(lib: library.Library, song_id: str, **values: Any) -> str:
     return lib.preview_subtitles(song_id, screen, [])[0]
 
 
-@pytest.mark.parametrize("name", ["tall", "sheet"])
+@pytest.mark.parametrize("name", ["tall", "sheet", "collage"])
 @pytest.mark.parametrize("lyrics", [True, False])
 def test_preview_and_export_draw_the_same_split_subtitles(
     tmp_path: Path, pictured: tuple[library.Library, library.Song], lyrics: bool, name: str
@@ -338,6 +399,8 @@ def test_the_phone_file_carries_the_layout_only_when_it_is_split(
 
     sheet, _ = saved(background="image", **{**TALL_VALUES, "layout": "sheet"})
     assert (sheet["version"], sheet["screen"]["layout"]["name"]) == (2, "sheet")
+    collage, _ = saved(background="image", **{**TALL_VALUES, "layout": "collage"})
+    assert collage["version"] == 2 and collage["screen"]["layout"]["closeup"]["zoom"] == 1.7
 
     manifest, files = saved(background="solid", lyric_scale=150, second_view="graph", **TALL_VALUES)
     assert manifest["version"] == 1 and "layout" not in manifest["screen"]
