@@ -90,6 +90,13 @@ function deferred(): { promise: Promise<void>; resolve: () => void; reject: (err
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('내보내기용 비주얼라이저 프레임', () => {
+  it('계기 가득 명세는 여섯 칸을 모두 저마다의 자리에 그린다', () => {
+    const boxes = { ...spec.boxes, second: [296, 224, 644, 432], third: [844, 28, 1024, 196], fourth: [1052, 28, 1252, 196], fifth: [672, 224, 936, 432] } as VisualizerFrameSpec['boxes']
+    const gauge: VisualizerFrameSpec = { ...spec, wide_view: 'bars', second_view: 'ridge', third_view: 'ring', fourth_view: 'spectrum', fifth_view: 'wave', boxes }
+    const placed = (drawn: VisualizerFrameSpec) => framePainters(drawn).map(({ box }) => box)
+    expect(new Set(placed(gauge))).toEqual(new Set(Object.values(boxes)))
+    expect(placed({ ...gauge, fifth_view: 'off' })).not.toContainEqual(boxes.fifth)
+  })
   it('세로 그림 명세는 세 칸을 그리고 쉬는 구간에도 판을 남긴다', () => {
     const second = [962, 346, 1252, 636] as [number, number, number, number]
     const tall: VisualizerFrameSpec = { ...spec, wide_view: 'bars', second_view: 'graph', boxes: { ...spec.boxes, second }, layout: { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true } }

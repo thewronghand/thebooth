@@ -39,9 +39,9 @@ const GAUGE_SMALL_SIZES: readonly Size[] = [[180, 168], [200, 168], [264, 208]]
 const SOUND = soundOf(SONG_END + 3)
 const isSmall = (view: View): boolean => SMALL.some((name) => name === view)
 const sizesOf = (view: View): readonly Size[] => [[MINIMUM_BOX[view].width, MINIMUM_BOX[view].height], ...isSmall(view) ? SMALL_SIZES : [], ...SIZES]
-const fittedSizesOf = (view: View): readonly Size[] => [...sizesOf(view), ...GAUGE_SIZES, ...isSmall(view) ? GAUGE_SMALL_SIZES : []]
+const sizesWithGaugeOf = (view: View): readonly Size[] => [...sizesOf(view), ...GAUGE_SIZES, ...isSmall(view) ? GAUGE_SMALL_SIZES : []]
 const boxOf = ([width, height]: Size): Box => [40, 100, 40 + width, 100 + height]
-const cases = FOLLOWING.flatMap((view) => STYLES.flatMap((style) => fittedSizesOf(view).map((size) => [view, style, size] as const)))
+const cases = FOLLOWING.flatMap((view) => STYLES.flatMap((style) => sizesWithGaugeOf(view).map((size) => [view, style, size] as const)))
 
 function paintedBy(view: View, box: Box, style: LiveStyle): SlotPainter {
   return painterOf(view, box, style, isSmall(view) ? { ...SONG, sound: SOUND } : SONG)
@@ -154,13 +154,13 @@ describe('여러 크기의 칸', () => {
     }
   })
 
-  it.each(STYLES.flatMap((style) => fittedSizesOf('graph').map((size) => [style, size] as const)))('그래프 %s %j: 노드 고리가 머리 글과 겹치지 않는다', (style, size) => {
+  it.each(STYLES.flatMap((style) => sizesWithGaugeOf('graph').map((size) => [style, size] as const)))('그래프 %s %j: 노드 고리가 머리 글과 겹치지 않는다', (style, size) => {
     for (const { labels, rings } of frames('graph', size, style)) {
       for (const { body, rect } of labels) for (const ring of rings) if (overlap(rect, ring)) expect.fail(`${body} ${rect.join(',')} / ${ring.join(',')}`)
     }
   })
 
-  it.each(fittedSizesOf('trail'))('멜로디 트레일 %d×%d: 지금 음과 그 이름이 칸 가장자리로 밀리지 않는다', (...size) => {
+  it.each(sizesWithGaugeOf('trail'))('멜로디 트레일 %d×%d: 지금 음과 그 이름이 칸 가장자리로 밀리지 않는다', (...size) => {
     const box = boxOf(size)
     const painter = painterOf('trail', box, 'smooth')
     if (!(painter instanceof Trail)) throw new Error('트레일이 아니다')
@@ -178,7 +178,7 @@ describe('여러 크기의 칸', () => {
     for (const size of [[104, 170], [260, 136], [290, 290], [900, 400]] as const) expect(radius(size)).toBeCloseTo(Math.min(...size) * 0.43)
   })
 
-  it.each(FOLLOWING.filter((view) => view !== 'ring').flatMap((view) => STYLES.map((style) => [view, style] as const)))('%s %s: 칸이 커지면 그림이 차지하는 폭과 높이도 커진다', (view, style) => {
+  it.each(FOLLOWING.filter((view) => view !== 'ring').flatMap((view) => STYLES.map((style) => [view, style] as const)))('%s %s: 크기 차이가 뚜렷한 칸끼리는 칸이 커지면 그림이 차지하는 폭과 높이도 커진다', (view, style) => {
     const measured = sizesOf(view).map((size) => ({ size, drawn: extent(frames(view, size, style)) }))
     let compared = 0
     for (const small of measured) {

@@ -651,6 +651,25 @@ it('편집기 미리보기는 칸마다 고른 소리로 장면을 요청한다'
   expect(getVisualizerScene).toHaveBeenCalledWith(song.id, expect.objectContaining({ square_source: 'vocals', second_source: 'mr' }), expect.anything())
 })
 
+it('계기 가득의 작은 세 칸을 미리보기에 넘기고 장면을 요청할 때도 담는다', async () => {
+  const getVisualizerScene = vi.fn(() => new Promise(() => {}))
+  const api = { getVisualizerScene, getFont: vi.fn(() => new Promise(() => {})), previewSubtitles: vi.fn(() => new Promise(() => {})), previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const changes: Partial<MonitorSettings> = { layout: 'gauge', background: 'image', squareView: 'radar', wideView: 'bars', secondView: 'ridge', thirdView: 'ring', fourthView: 'spectrum', fifthView: 'wave', sources: { fifth: 'mr' } }
+  const monitor = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, ...changes }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  await monitor.flush()
+  const { props } = element(monitor.tree, (item) => item.type === LiveVisualizer)
+  expect(props.split).toMatchObject({ second: 'ridge', third: 'ring', fourth: 'spectrum', fifth: 'wave' })
+  parent = new HookHarness(() => LiveVisualizer(props as unknown as Parameters<typeof LiveVisualizer>[0]))
+  await parent.flush()
+  monitor.unmount()
+  expect(getVisualizerScene).toHaveBeenCalledWith(song.id, expect.objectContaining({ layout: 'gauge', third_view: 'ring', fourth_view: 'spectrum', fifth_view: 'wave', fifth_source: 'mr' }), expect.anything())
+})
+
 const tallLayout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
 it('세로 그림은 서버가 준 자리와 색으로 배경을 놓고, 응답 전에는 그림을 숨기며, 단색이면 전체 배경으로 요청한다', async () => {
   const preview = vi.fn().mockResolvedValue({ ass: null, overflow: 0, layout: tallLayout })

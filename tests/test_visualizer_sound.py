@@ -19,8 +19,10 @@ from thebooth.audio import SAMPLE_RATE
 from thebooth.screen_layout import COLLAGE, COLLAGE_SMALL, GAUGE, STRIP_SMALL, ScreenLayout
 from thebooth.song_export import Drawing
 from thebooth.song_preview import SceneChoice
+from thebooth.tone import LIGHT
 from thebooth.visualizer import sound
 from thebooth.visualizer.common import Scene, Slots, SlotSources, SmallStyles, SquareStyle
+from thebooth.visualizer.live import FrameRequest
 from thebooth.visualizer.sound import SoundNeed, measure_sound, sound_needs, sound_payload
 
 __all__ = ["fake_encoder", "pictured"]
@@ -243,6 +245,12 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     assert heard == measured
     assert scenes[0].sources == sources
     assert scenes[0].sound == shown["sound"]
+    request = FrameRequest(scenes[0], shade=LIGHT, opacity=60, resolution="1280x720", duration=1.0)
+    drawn = {key: request.spec.get(key) for key in ("square_view", "wide_view", "second_view")}
+    assert drawn == {key: values[key] for key in drawn}
+    slots = ("third_view", "fourth_view", "fifth_view")
+    assert tuple(request.spec.get(slot) for slot in slots) == picked
+    assert json.loads(json.dumps(request.spec["boxes"])) == shown["boxes"]
     names = ("third", "fourth", "fifth")[: len(boxes)]
     assert [shown["boxes"][slot] for slot in names] == [list(box) for box in boxes]
     assert ("fifth" in shown["boxes"]) == (name == "gauge")

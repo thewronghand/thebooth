@@ -22,6 +22,12 @@ it('세로 그림 연습 파일은 레이아웃과 세 번째 칸을 미리보�
   expect(await view.source.previewSubtitles('', request('smooth'))).toMatchObject({ layout })
 })
 
+it('계기 가득 연습 파일은 작은 세 칸을 미리보기에 넘긴다', async () => {
+  const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice.boothplay')))
+  const view = practiceView({ ...file, visualizer: { ...file.visualizer!, third: 'ring', fourth: 'spectrum', fifth: 'plexus' } })
+  expect(view.settings).toMatchObject({ thirdView: 'ring', fourthView: 'spectrum', fifthView: 'plexus' })
+})
+
 const STYLES: VisualizerStyle[] = ['smooth', 'dots', 'rpg']
 const request = (style: VisualizerStyle): Parameters<Api['previewSubtitles']>[1] => ({ resolution: '1280x720', box: false, box_opacity: 60, draft: [], visualizer_style: style })
 
