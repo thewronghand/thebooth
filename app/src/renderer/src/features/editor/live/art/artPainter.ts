@@ -86,7 +86,9 @@ export class ArtPainter implements SlotPainter {
     const image = new OffscreenCanvas(width, height)
     const context = image.getContext('2d')
     if (!context) throw new Error(SURFACE_FAILED)
-    const sheet = { image, context, stage: new Stage(context, width, height, THEME_COLORS[this.style][tone], scale, this.style === 'smooth' ? GLOW_SCALE / scale : 1) }
+    const dots = this.style !== 'smooth'
+    const grain = { scale, glow: dots ? 1 : GLOW_SCALE / scale, dots }
+    const sheet = { image, context, stage: new Stage(context, width, height, THEME_COLORS[this.style][tone], grain) }
     this.sheets[tone] = sheet
     return sheet
   }

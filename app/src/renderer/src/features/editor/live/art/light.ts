@@ -172,5 +172,6 @@ export function lit(bloom: number, exposure: number, paint: (light: Light, momen
     paint(light, moment)
     stage.g.imageSmoothingQuality = 'high'
     stage.g.drawImage(light.develop(bloom, exposure), 0, 0, stage.width, stage.height)
+    stage.step()
   }
 }

@@ -36,6 +36,7 @@ export function starwords(track: Track): Drawing {
       g.fillStyle = index % 2 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.10)'
       g.fillRect(x, y, s.unit * 0.9, s.unit * 0.9)
     }
+    s.step()
     const words = track.line(t)
     if (words.length === 0) return
     const seed = words[0][3]
@@ -117,6 +118,7 @@ export function berries(track: Track): Drawing {
       const radius = size * (0.72 + 0.5 * (strongest?.[2] ?? 0.2)) * Math.max(0, grown) * (1 + 0.05 * track.strike(t, 0))
       berry(s, { x, y, radius, turn: chance(seed) * TURN, alpha: 1 - leaving })
     }
+    s.step()
   }
 }
 
