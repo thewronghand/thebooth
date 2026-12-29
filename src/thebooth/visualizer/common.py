@@ -47,7 +47,7 @@ ArtStyle = Literal[
     "arcs",
     "ledger",
     "monotype",
-    "crowd",
+    "keys",
 ]
 # 작은 칸에도 들어가는 네모 칸 스타일
 SmallStyle = Literal["ring", "spectrum", "ridge", "wave", ArtStyle]

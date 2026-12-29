@@ -130,7 +130,7 @@ export interface SceneLayout {
   ruled?: boolean
   gray_contrast?: number
 }
-export type SmallView = 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_glow' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'crowd'
+export type SmallView = 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_glow' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'keys'
 export interface Song {
   id: string
   title: string
@@ -198,7 +198,7 @@ export interface SoundStereo { rate: number; left: string; right: string }
 export type SoundTone = [number, number, number]
 export interface SoundWave { rate: number; data: string }
 export interface SourceSound { bands?: SoundBands; wave?: SoundWave; levels?: SoundBands; pan?: SoundBands; stereo?: SoundStereo; hits?: SoundHit[]; tones?: SoundTone[] }
-export type SquareView = 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_glow' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'crowd'
+export type SquareView = 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_glow' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'keys'
 export type StageStatus = 'none' | 'ready' | 'stale'
 export interface StyleColors { smooth: string; dots: string; rpg: string }
 export interface Suspect {

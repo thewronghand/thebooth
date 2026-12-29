@@ -13,28 +13,20 @@ export function stringArt(track: Track): Drawing {
       return [s.x + Math.cos(angle) * radius, s.y + Math.sin(angle) * radius]
     }
     const now = track.latest(t)
-    const first = Math.max(0, now - 170)
+    const first = Math.max(0, now - 150)
     s.g.lineCap = 'round'
-    s.add(() => {
-      for (let index = first; index <= now; index++) {
-        const [start, , midi] = notes[index]
-        const age = now - index
-        const from = Math.round(track.height(midi) * pins * 0.62 + track.bar(start) * 1.5)
-        const reach = Math.round(pins * (0.27 + 0.16 * Math.sin(track.bar(start) * 0.7)))
-        const drawn = smooth((t - start) / 0.18)
-        for (let thread = 0; thread < 4; thread++) {
-          const [a, b] = [pin(from + thread * 2), pin(from + reach + thread * 3)]
-          const strength = 0.2 + 0.7 * Math.exp(-(t - start) * 2.2)
-          s.line(a, [mix(a[0], b[0], drawn), mix(a[1], b[1], drawn)], clamp(pitchClass(midi) / 11 * 0.7 + thread * 0.06), strength * (1 - age / 200), 0.55)
-        }
+    for (let index = first; index <= now; index++) {
+      const [start, , midi] = notes[index]
+      const from = Math.round(track.height(midi) * pins * 0.62 + track.bar(start) * 1.5)
+      const reach = Math.round(pins * (0.27 + 0.16 * Math.sin(track.bar(start) * 0.7)))
+      const drawn = smooth((t - start) / 0.18)
+      const newest = now - index < 3
+      for (let thread = 0; thread < 3; thread++) {
+        const [a, b] = [pin(from + thread * 2), pin(from + reach + thread * 3)]
+        s.line(a, [mix(a[0], b[0], drawn), mix(a[1], b[1], drawn)], newest ? -1 : s.accent, newest ? 0.9 : 0.5 * (1 - (now - index) / 170), newest ? 0.6 : 0.4)
       }
-    })
-    for (let index = 0; index < pins; index++) s.disc(...pin(index), s.unit * 0.8, -1, 0.7)
-    s.ring(s.x, s.y, radius + s.unit * 3, -1, 0.18, 0.6)
-    const last = notes[now]
-    if (!last) return
-    const spot = pin(Math.round(track.height(last[2]) * pins * 0.62 + track.bar(last[0]) * 1.5))
-    s.glow(...spot, s.unit * 12, pitchClass(last[2]) / 11 * 0.7, Math.exp(-(t - last[0]) * 3))
+    }
+    for (let index = 0; index < pins; index++) s.disc(...pin(index), s.unit * 0.55, -1, 0.8)
   }
 }
 
@@ -63,37 +55,28 @@ export function ridgePrint(track: Track): Drawing {
       s.g.fillStyle = s.colors.ground
       s.g.fill()
       s.bend(points)
-      if (current) s.neon(0.9, 1, 1.3)
-      else s.stroke(row / rows, (0.35 + 0.55 * track.loud(at)) * smooth((row + 1 - slide) / 3), 0.8)
+      if (current) s.stroke(s.accent, 1, 1)
+      else s.stroke(-1, 0.85 * smooth((row + 1 - slide) / 3), 0.6)
     }
   }
 }
 
 export function spectrumGlow(track: Track): Drawing {
   return (s, t) => {
-    const count = Math.max(16, Math.min(88, Math.round(s.width / s.unit / 3.6)))
-    const [left, wide, floor, tall] = [s.width * 0.05, s.width * 0.9, s.height * 0.74, s.height * 0.6]
+    const count = Math.max(16, Math.min(96, Math.round(s.width / s.unit / 3.4)))
+    const [left, wide, floor, tall] = [s.width * 0.06, s.width * 0.88, s.height * 0.92, s.height * 0.82]
     const gap = wide / count
-    let best = 0
     const values = Array.from({ length: count }, (_, bar) => track.level(t, bar / (count - 1)))
-    values.forEach((value, bar) => { if (value > values[best]) best = bar })
+    const best = values.indexOf(Math.max(...values))
+    for (let line = 0; line <= 4; line++) s.line([left, floor - tall * line / 4], [left + wide, floor - tall * line / 4], -1, line === 0 ? 0.35 : 0.09, 0.5)
     values.forEach((value, bar) => {
-      const x = left + bar * gap
-      const height = Math.max(s.unit, value * tall)
+      const x = left + (bar + 0.19) * gap
       let peak = value
       for (let back = 1; back < 14; back++) peak = Math.max(peak, track.level(t - back * 0.05, bar / (count - 1)) - (back * 0.05) ** 2 * 1.1)
-      const shade = s.g.createLinearGradient(0, floor - tall, 0, floor)
-      shade.addColorStop(0, s.color(1)); shade.addColorStop(0.45, s.color(0.55)); shade.addColorStop(1, s.color(0.05, 0.75))
-      s.g.fillStyle = bar === best ? s.color(-1) : shade
-      s.g.fillRect(x, floor - height, gap * 0.62, height)
-      s.bar(x, floor - peak * tall - s.unit * 2.4, gap * 0.62, s.unit * 0.9, -1, 0.75)
-      const mirror = s.g.createLinearGradient(0, floor, 0, floor + height * 0.4)
-      mirror.addColorStop(0, s.color(bar === best ? -1 : 0.3, 0.28)); mirror.addColorStop(1, s.color(0.1, 0))
-      s.g.fillStyle = mirror
-      s.g.fillRect(x, floor + s.unit * 1.5, gap * 0.62, height * 0.4)
+      const height = Math.max(s.unit * 0.6, value * tall)
+      s.bar(x, floor - height, gap * 0.62, height, bar === best ? s.accent : -1)
+      s.bar(x, floor - peak * tall - s.unit * 2, gap * 0.62, s.unit * 0.6, s.accent, 0.7)
     })
-    s.glow(left + (best + 0.3) * gap, floor - values[best] * tall, s.unit * 34, 0.8, 0.4 * values[best])
-    s.line([left, floor + s.unit * 0.5], [left + wide, floor + s.unit * 0.5], -1, 0.3, 0.6)
   }
 }
 
@@ -124,45 +107,43 @@ export function stereoTrace(track: Track): Drawing {
         points.push([s.x + across * held * radius, s.y - up * held * radius])
       }
       s.bend(points)
-      if (trail === 0) s.neon(0.55, 1, 1.4)
-      else s.add(() => s.stroke(trail / 10, 0.34 * (1 - trail / 11), 0.9))
+      if (trail === 0) s.stroke(-1, 1, 1)
+      else s.stroke(s.accent, 0.42 * (1 - trail / 11), 0.6)
     }
   }
 }
 
 export function glide(track: Track): Drawing {
   const window = 7
+  const { notes } = track.data
+  const leading = notes.map(([start, , midi], index) => !notes.slice(Math.max(0, index - 12), index + 12).some(([from, to, other]) => other > midi && from <= start + 0.05 && to > start + 0.05))
   return (s, t) => {
-    const [left, now] = [s.width * 0.1, s.width * 0.76]
+    const [left, now] = [s.width * 0.1, s.width * 0.8]
     const y = (midi: number) => mix(s.height * 0.92, s.height * 0.08, track.height(midi))
     const x = (at: number) => now + (at - t) / window * (now - left)
     for (let midi = Math.ceil(track.low); midi <= track.high; midi++) {
       const root = pitchClass(midi) === 0
-      s.line([left, y(midi)], [s.width * 0.97, y(midi)], -1, root ? 0.24 : 0.055, 0.5)
+      s.line([left, y(midi)], [s.width * 0.96, y(midi)], -1, root ? 0.3 : 0.07, 0.4)
       if (root) s.label(left - s.unit * 4, y(midi), noteName(midi), 'right')
     }
-    s.line([now, s.height * 0.05], [now, s.height * 0.95], -1, 0.22, 0.6)
+    s.line([now, s.height * 0.05], [now, s.height * 0.95], -1, 0.3, 0.4)
     s.g.lineCap = 'round'
-    const seen = track.within(t - window, t + 2.4).filter(([start]) => start > t - window)
-    seen.forEach(([start, end, midi], index) => {
-      const before = seen.slice(Math.max(0, index - 6), index).reverse().find(([, last, other]) => Math.abs(start - last) < 0.14 && Math.abs(other - midi) <= 4)
-      const age = clamp((t - start) / window)
-      const place = track.height(midi)
-      if (start > t) { s.line([x(start), y(midi)], [x(end), y(midi)], -1, 0.22, 1.2); return }
-      const tail: Point[] = before ? [[x(start) - s.unit * 3, y(before[2])], [x(start) + s.unit * 0.5, mix(y(before[2]), y(midi), 0.5)]] : []
-      const finish = Math.min(end, t)
-      for (let step = 0; step <= 12; step++) {
-        const at = mix(start, finish, step / 12)
-        tail.push([x(at), y(midi) + Math.sin(at * 34) * s.unit * 1.1 * smooth((at - start - 0.25) / 0.4)])
-      }
-      s.bend(tail)
-      s.neon(place, 1 - age * 0.8, 1.8)
+    let before: readonly [number, number, number] | undefined
+    notes.forEach((tone, index) => {
+      const [start, end, midi] = tone
+      if (end < t - window || start > t) return
+      const from = Math.max(left, x(start))
+      const until = x(Math.min(end, t))
+      if (!leading[index]) { s.line([from, y(midi)], [until, y(midi)], -1, 0.22, 0.8); return }
+      if (before && start - before[1] < 0.14 && Math.abs(before[2] - midi) <= 5 && x(start) > left) s.line([x(start), y(before[2])], [x(start), y(midi)], s.accent, 0.9, 0.8)
+      s.line([from, y(midi)], [until, y(midi)], s.accent, 1, 1.5)
+      before = tone
     })
-    for (const [, , midi] of track.sounding(t)) {
-      s.glow(now, y(midi), s.unit * 20, track.height(midi), 0.8)
-      s.disc(now, y(midi), s.unit * 3, -1)
-      if (midi === Math.max(...track.sounding(t).map((tone) => tone[2]))) s.text(now + s.unit * 8, y(midi), noteName(midi), -1, 1, { size: s.roomy ? 13 : 18, bold: true })
-    }
+    const top = track.sounding(t).reduce<number | null>((best, [, , midi]) => best === null || midi > best ? midi : best, null)
+    if (top === null) return
+    s.disc(now, y(top), s.unit * 2.6, s.hollow)
+    s.ring(now, y(top), s.unit * 2.6, -1, 1, 0.9)
+    s.text(now + s.unit * 7, y(top), noteName(top), -1, 1, { size: s.roomy ? 9 : 14 })
   }
 }
 
@@ -191,9 +172,10 @@ export function paperRoll(track: Track): Drawing {
     for (const [at, kind, strength] of track.hits(t - window, t)) {
       const base = s.height * 0.11
       const height = s.height * 0.07 * strength
-      s.line([x(at), base], [x(at), base + (kind === 0 ? height : -height)], [0, 0.5, 1][kind], 0.95, 1.1)
+      s.line([x(at), base], [x(at), base + (kind === 0 ? height : -height)], kind === 0 ? 0 : -1, 0.95, 0.7)
     }
     s.label(left - s.unit * 5, s.height * 0.11, 'HITS', 'right')
+    s.line([now, s.height * 0.05], [now, s.height * 0.97], 0, 0.9, 0.6)
     rows.forEach(({ name, at }, row) => {
       const base = top + tall * (row + 0.86)
       const steps = Math.round((now - left) / s.unit / 1.5)
@@ -201,13 +183,12 @@ export function paperRoll(track: Track): Drawing {
         const moment = t - window * (1 - step / steps)
         return [mix(left, now, step / steps), base - (moment < 0 ? 0 : at(moment)) * tall * 0.95]
       })
-      s.line([left, base], [s.width * 0.97, base], -1, 0.1, 0.5)
+      s.line([left, base], [s.width * 0.97, base], -1, 0.1, 0.4)
       s.trace(points)
       s.g.lineJoin = 'round'
-      s.neon(row / (rows.length - 1), 0.95, 1)
+      s.stroke(row / (rows.length - 1), 1, 0.7)
       const pen = points[points.length - 1]
-      s.line([pen[0], pen[1]], [s.width * 0.97, pen[1] - s.unit * 5], -1, 0.5, 0.8)
-      s.disc(...pen, s.unit * 1.9, -1)
+      s.disc(...pen, s.unit * 1.2, -1)
       s.label(left - s.unit * 5, base - tall * 0.3, name, 'right')
     })
   }
@@ -246,46 +227,28 @@ function facets(rings: readonly (readonly Knot[])[]): readonly (readonly [Knot, 
 export function gel(track: Track): Drawing {
   return (s, t) => {
     const { g } = s
-    const loud = track.loud(t)
     const rings = (s.roomy ? [24, 14, 8, 1] : [16, 9, 5, 1]).map((count, depth) => gelRing(s, track, t, count, depth))
-    const heart = { x: s.x + s.side * 0.03 * Math.sin(t * 1.1), y: s.y + s.side * 0.03 * Math.cos(t * 0.9), place: 0.5 }
-    rings[3] = [heart]
+    rings[3] = [{ x: s.x + s.side * 0.03 * Math.sin(t * 1.1), y: s.y + s.side * 0.03 * Math.cos(t * 0.9), place: 0.5 }]
     const outer = rings[0].map(({ x, y }): Point => [x, y])
-    s.glow(s.x, s.y, s.side * 0.72, 0.3, 0.22 + 0.35 * loud)
-    s.trace(outer, true)
-    const body = g.createRadialGradient(s.x - s.side * 0.12, s.y - s.side * 0.16, 0, s.x, s.y, s.side * 0.52)
-    body.addColorStop(0, s.color(0.9, 0.34)); body.addColorStop(0.45, s.color(0.4, 0.3)); body.addColorStop(0.85, s.color(0.1, 0.4)); body.addColorStop(1, s.color(0.7, 0.6))
-    g.fillStyle = body
     g.lineJoin = 'round'
+    s.trace(outer, true)
+    const body = g.createLinearGradient(s.x - s.side * 0.3, s.y - s.side * 0.4, s.x + s.side * 0.3, s.y + s.side * 0.4)
+    body.addColorStop(0, s.color(1, 0.32)); body.addColorStop(0.55, s.color(0.5, 0.3)); body.addColorStop(1, s.color(0, 0.5))
+    g.fillStyle = body
     g.fill()
-    const mesh = facets(rings)
-    g.save()
+    for (const [a, b, c, depth] of facets(rings)) {
+      const [mx, my] = [(a.x + b.x + c.x) / 3 - s.x, (a.y + b.y + c.y) / 3 - s.y]
+      const facing = 0.5 + 0.5 * Math.cos(Math.atan2(my, mx) + 2.2 + 0.25 * Math.sin(t * 0.5) + depth * 0.7 + 0.5 * noise(a.x + b.y, depth))
+      s.trace([[a.x, a.y], [b.x, b.y], [c.x, c.y]], true)
+      s.fill(facing, 0.05 + 0.34 * facing ** 2)
+      s.stroke(-1, 0.2 + 0.05 * depth, 0.4)
+    }
     s.trace(outer, true)
-    g.clip()
-    s.add(() => {
-      for (const [a, b, c, depth] of mesh) {
-        const [mx, my] = [(a.x + b.x + c.x) / 3 - s.x, (a.y + b.y + c.y) / 3 - s.y]
-        const facing = 0.5 + 0.5 * Math.sin(Math.atan2(my, mx) * 3 + depth * 2.1 + t * 0.8)
-        const shade = g.createLinearGradient(a.x, a.y, c.x, c.y)
-        const place = clamp((a.place + b.place) / 2 * 0.8 + depth * 0.09)
-        shade.addColorStop(0, s.color(place, 0.08 + 0.3 * facing)); shade.addColorStop(1, s.color(clamp(place + 0.25), 0.03 + 0.12 * facing))
-        g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(c.x, c.y); g.closePath()
-        g.fillStyle = shade; g.fill()
-        s.stroke(clamp(place + 0.1), 0.34 + 0.12 * depth, 0.65)
-      }
-      g.lineWidth = s.unit * 13; g.strokeStyle = s.color(0.55, 0.16); s.trace(outer, true); g.stroke()
-      g.lineWidth = s.unit * 5; g.strokeStyle = s.color(0.95, 0.24); g.stroke()
-    })
-    s.glow(s.x - s.side * 0.15, s.y - s.side * 0.19, s.side * 0.2, -1, 0.3)
-    s.glow(s.x + s.side * 0.14, s.y + s.side * 0.2, s.side * 0.17, 0.95, 0.4)
-    g.restore()
-    s.trace(outer, true)
-    s.neon(0.85, 0.95, 1)
+    s.stroke(-1, 0.95, 0.9)
     rings.forEach((ring, depth) => ring.forEach(({ x, y, place }) => {
-      const level = track.level(t, 1 - place)
-      if (depth === 0) s.glow(x, y, s.unit * (6 + 12 * level), place, 0.85)
-      s.disc(x, y, s.unit * (depth === 0 ? 1.5 + 1.6 * level : 1.1), -1, depth === 0 ? 1 : 0.75)
+      const loud = depth === 0 && track.level(t, 1 - place) > 0.6
+      s.disc(x, y, s.unit * (depth === 0 ? 1.5 : 0.8), -1, depth === 0 ? 1 : 0.6)
+      if (loud) s.ring(x, y, s.unit * 3.6, -1, 0.7, 0.5)
     }))
-    s.glow(heart.x, heart.y, s.side * (0.05 + 0.07 * track.strike(t, 0)), -1, 0.7)
   }
 }

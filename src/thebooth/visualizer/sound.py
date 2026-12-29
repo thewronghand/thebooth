@@ -138,7 +138,7 @@ STYLE_PARTS: dict[SquareStyle, tuple[SoundPart, ...]] = {
     "arcs": ("levels", "tones", "beats"),
     "ledger": ("levels", "tones", "beats"),
     "monotype": ("tones",),
-    "crowd": ("levels", "tones", "beats"),
+    "keys": ("levels", "tones", "beats"),
 }
 
 

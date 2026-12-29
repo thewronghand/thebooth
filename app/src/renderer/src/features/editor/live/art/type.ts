@@ -1,9 +1,8 @@
 import { FONT_FAMILY } from '../look'
 import type { Drawing } from './stage'
-import { chance, smooth, type Track } from './track'
+import { chance, mix, noise, smooth, type Track } from './track'
 
 const TURN = Math.PI * 2
-const LEAVING = 1.3
 const MOST_ROWS = 3
 
 export function scatter(track: Track): Drawing {
@@ -15,28 +14,25 @@ export function scatter(track: Track): Drawing {
   const all = [...lines.values()]
   const longest = Math.max(1, ...all.map(({ text }) => [...text].length))
   return (s, t) => {
-    const rows = s.roomy ? 5 : 3
-    const tall = s.height * 0.84 / rows
-    const size = Math.min(tall / s.unit * 0.6, s.width * 0.9 / longest / s.unit, 30)
+    const reach = s.roomy ? 4 : 2
+    const gap = s.height / (reach * 2 + 1.4)
+    const size = Math.min(gap / s.unit * 0.62, s.width * 0.8 / longest / s.unit)
+    const now = all.reduce((sum, { start }, line) => line === 0 ? sum : sum + smooth((t - start + 0.5) / 0.7), 0)
     all.forEach(({ text, start, end }, line) => {
-      const arrives = Math.max(all[line - rows + 1]?.end ?? 0, start - 7)
-      if (t < arrives || t > end + LEAVING) return
+      const away = Math.abs(line - now)
+      if (away > reach + 0.6) return
       const letters = [...text]
-      const y = s.height * 0.08 + tall * (line % rows + 0.5)
-      const heading = line % 2 ? 1 : -1
-      const sung = t >= start
+      const loose = smooth((away - 0.35) / reach)
+      const gaps = letters.map((_, index) => 0.35 + 2.2 * chance(index * 3 + line * 11) ** 2 + 0.25 * noise(t * 0.25 + index * 3 + line, 5))
+      const total = gaps.reduce((sum, value) => sum + value, 0)
+      let along = 0
+      const sung = (t - start) / Math.max(0.1, end - start) * letters.length
       letters.forEach((letter, index) => {
+        along += gaps[index]
         if (letter === ' ') return
-        const late = chance(index * 3 + line * 11) * 0.35
-        const [come, go] = [1 - smooth((t - arrives - late) / 0.9), smooth((t - end - late) / 0.9)]
-        const away = Math.max(come, go)
-        const offset = (index - (letters.length - 1) / 2) * size * s.unit
-        const x = s.x + offset * (1 + 2.2 * away) + (come > go ? heading : -heading) * away * s.width * 0.5
-        const level = track.level(t, index / letters.length)
-        const lift = -level * s.unit * 5 * (1 - away) * (sung ? 1 : 0.3)
-        const [place, weight] = [chance(index + line * 3), (1 - away) * (sung ? 1 : 0.42)]
-        for (let ghost = 3; ghost > 0; ghost--) if (away > 0.03) s.text(x + (come > go ? heading : -heading) * ghost * away * s.unit * 9, y + lift, letter, place, 0.22 * (1 - away), { size, align: 'center', bold: true })
-        s.text(x, y + lift, letter, sung && level > 0.45 ? -1 : place, weight, { size, align: 'center', bold: true })
+        const x = mix(s.x + (index - (letters.length - 1) / 2) * size * s.unit, s.width * (0.04 + 0.92 * (along - gaps[index] / 2) / total), loose)
+        const live = away < 0.5 && sung > index && sung < index + 2
+        s.text(x, s.y + (line - now) * gap, letter, live ? s.accent : -1, (1 - 0.75 * loose) * smooth((reach + 0.6 - away) * 2), { size, align: 'center' })
       })
     })
   }
@@ -93,7 +89,7 @@ export function tumbler(track: Track): Drawing {
         if (sx < 0 || sy < 0 || sx >= sheet || sy >= sheet) continue
         const spot = (row * size + column) * 4
         image.data.set(tint, spot)
-        image.data[spot + 3] = ink[(sy * sheet + sx) * 4 + 3] * (0.95 - 0.35 * part)
+        image.data[spot + 3] = ink[(sy * sheet + sx) * 4 + 3]
       }
     }
     g.putImageData(image, 0, 0)
@@ -106,24 +102,16 @@ export function tumbler(track: Track): Drawing {
     const radius = s.side * 0.47
     const inner = radius * (0.62 + 0.05 * track.strike(t, 0, 4))
     const sway = [Math.sin(t * 0.7) * 0.025, Math.cos(t * 0.53) * 0.025]
-    const glass = g.createRadialGradient(s.x, s.y, inner * 0.6, s.x, s.y, radius)
-    glass.addColorStop(0, s.color(0.2, 0.05)); glass.addColorStop(0.7, s.color(0.4, 0.2)); glass.addColorStop(0.93, s.color(0.7, 0.4)); glass.addColorStop(1, s.color(0.9, 0.1))
-    s.disc(s.x, s.y, radius, 0, 0.4)
-    g.beginPath(); g.arc(s.x, s.y, radius, 0, TURN); g.fillStyle = glass; g.fill()
-    const size = Math.min(320, Math.ceil(radius * 2))
+    const size = Math.min(420, Math.ceil(radius * 2))
     const bent = warp(size, inner / radius, sway, (angle) => 0.12 * Math.sin(angle * 5 + t * 1.6) * (0.3 + track.level(t, angle / TURN + 0.5)), s.white)
     if (bent) g.drawImage(bent, s.x - radius, s.y - radius, radius * 2, radius * 2)
     g.save()
     g.beginPath(); g.arc(s.x, s.y, inner, 0, TURN); g.clip()
     g.fillStyle = s.colors.ground; g.fillRect(0, 0, s.width, s.height)
-    s.glow(s.x - inner * 0.4, s.y - inner * 0.5, inner * 1.4, 0.4, 0.3)
-    const zoom = inner * 1.75
+    const zoom = inner * 1.55
     g.drawImage(canvas, s.x - zoom / 2 + sway[0] * zoom, s.y - zoom / 2 + sway[1] * zoom, zoom, zoom)
     g.restore()
-    s.ring(s.x, s.y, inner, -1, 1, 1.6)
-    s.ring(s.x, s.y, radius, -1, 0.9, 1.4)
-    g.lineCap = 'round'
-    g.beginPath(); g.arc(s.x, s.y, radius * 0.93, -2.5, -1.7); s.stroke(-1, 0.6, 3)
-    g.beginPath(); g.arc(s.x, s.y, radius * 0.93, 0.7, 1); s.stroke(-1, 0.35, 2)
+    s.ring(s.x, s.y, inner, -1, 1, 0.9)
+    s.ring(s.x, s.y, radius, -1, 1, 0.9)
   }
 }

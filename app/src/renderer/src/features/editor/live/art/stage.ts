@@ -8,7 +8,6 @@ type Rgb = readonly [number, number, number]
 export interface Colors { ground: string; ink: string; hues: readonly string[] }
 export interface Lettering { size?: number; align?: CanvasTextAlign; bold?: boolean; turn?: number }
 
-const SPRITE = 128
 const DESIGN = 232
 const ROOMY = 150
 
@@ -24,7 +23,6 @@ export class Stage {
   readonly paper: boolean
   private readonly ink: Rgb
   private readonly hues: readonly Rgb[]
-  private readonly sprites = new Map<string, OffscreenCanvas>()
 
   constructor(readonly g: Canvas, readonly width: number, readonly height: number, readonly colors: Colors, private readonly scale = 1) {
     this.side = Math.min(width, height)
@@ -37,6 +35,7 @@ export class Stage {
   }
 
   readonly hollow = -2
+  readonly accent = 0.67
 
   block(x: number, y: number, width: number, height: number): void {
     this.g.fillStyle = this.colors.ground
@@ -108,16 +107,6 @@ export class Stage {
     this.stroke(place, alpha, width)
   }
 
-  neon(place: number, alpha = 1, width = 1): void {
-    this.g.lineCap = 'round'
-    this.g.lineJoin = 'round'
-    if (this.paper) { this.stroke(place, alpha, width * 1.3); return }
-    this.add(() => {
-      for (const [spread, part] of [[10, 0.035], [7.5, 0.045], [5.5, 0.06], [4, 0.09], [2.6, 0.16]]) this.stroke(place, alpha * part, width * spread)
-      this.stroke(place, alpha, width)
-    })
-  }
-
   disc(x: number, y: number, radius: number, place: number, alpha = 1): void {
     if (radius <= 0) return
     this.g.beginPath()
@@ -135,27 +124,6 @@ export class Stage {
   bar(x: number, y: number, width: number, height: number, place: number, alpha = 1): void {
     this.g.fillStyle = this.color(place, alpha)
     this.g.fillRect(x, y, width, height)
-  }
-
-  glow(x: number, y: number, radius: number, place: number, alpha = 1): void {
-    if (radius <= 0 || alpha <= 0) return
-    const key = this.color(Math.round(place * 24) / 24)
-    let sprite = this.sprites.get(key)
-    if (!sprite) {
-      sprite = new OffscreenCanvas(SPRITE, SPRITE)
-      const context = sprite.getContext('2d')
-      if (!context) return
-      const shade = context.createRadialGradient(SPRITE / 2, SPRITE / 2, 0, SPRITE / 2, SPRITE / 2, SPRITE / 2)
-      for (let step = 0; step <= 8; step++) shade.addColorStop(step / 8, this.color(Math.round(place * 24) / 24, (1 - step / 8) ** 2.4))
-      context.fillStyle = shade
-      context.fillRect(0, 0, SPRITE, SPRITE)
-      this.sprites.set(key, sprite)
-    }
-    this.g.globalAlpha = clamp(alpha)
-    this.g.globalCompositeOperation = this.paper ? 'multiply' : 'lighter'
-    this.g.drawImage(sprite, x - radius, y - radius, radius * 2, radius * 2)
-    this.g.globalCompositeOperation = 'source-over'
-    this.g.globalAlpha = 1
   }
 
   text(x: number, y: number, body: string, place: number, alpha = 1, { size = 9, align = 'left', bold = false, turn = 0 }: Lettering = {}): void {

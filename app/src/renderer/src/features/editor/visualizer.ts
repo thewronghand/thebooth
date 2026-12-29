@@ -46,7 +46,7 @@ export const ART_GROUPS: readonly ViewGroup[] = [
   { name: 'Type', views: ['scatter', 'tumbler'] },
   { name: 'Charts', views: ['halftone', 'census'] },
   { name: 'Atlas', views: ['isobar', 'tally', 'field_note'] },
-  { name: 'MIDI', views: ['thread', 'unravel', 'listening_score', 'arcs', 'ledger', 'monotype', 'crowd'] }
+  { name: 'MIDI', views: ['thread', 'unravel', 'listening_score', 'arcs', 'ledger', 'monotype', 'keys'] }
 ]
 const ART_VIEWS = ART_GROUPS.flatMap(({ views }) => views)
 export const SMALL_VIEWS: readonly SmallView[] = ['off', ...BASIC_VIEWS, ...ART_VIEWS]
@@ -99,7 +99,7 @@ export const VIEW_NAMES: Record<SquareView | WideView, string> = {
   arcs: 'Arcs',
   ledger: 'Ledger',
   monotype: 'Monotype',
-  crowd: 'Crowd'
+  keys: 'Keys'
 }
 
 export const LAYOUT_NAMES: Record<LayoutChoice | 'full', string> = { full: '전체 배경', tall: '세로 그림', sheet: '가사 판', collage: '콜라주', strip: '띠' }

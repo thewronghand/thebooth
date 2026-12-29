@@ -19,14 +19,11 @@ export function halftone(track: Track): Drawing {
       for (let column = 0; column < columns; column++) {
         const level = track.level(at, (column + 0.5) / columns)
         const x = s.width * 0.03 + wide * (column + 0.5 + stagger)
-        s.disc(x, y, Math.min(wide, tall) * (0.1 + 0.52 * Math.sqrt(level)), clamp(level * 1.35), (0.3 + 0.6 * level + 0.3 * fresh) * clamp((row + 1 - slide) / 4))
+        s.disc(x, y, Math.min(wide, tall) * (0.06 + 0.42 * level), clamp(level * 1.35), (0.3 + 0.6 * level + 0.3 * fresh) * clamp((row + 1 - slide) / 4))
       }
     }
     const y = s.height * 0.97
-    const shade = s.g.createLinearGradient(0, y - s.unit * 16, 0, y)
-    shade.addColorStop(0, s.color(0.9, 0)); shade.addColorStop(1, s.color(0.9, 0.35))
-    s.add(() => { s.g.fillStyle = shade; s.g.fillRect(0, y - s.unit * 16, s.width, s.unit * 16) })
-    s.line([s.width * 0.03, y], [s.width * 0.97, y], -1, 0.9, 0.9)
+    s.line([s.width * 0.03, y], [s.width * 0.97, y], s.accent, 1, 0.7)
   }
 }
 
@@ -62,15 +59,12 @@ export function census(track: Track): Drawing {
           const part2 = hatch / (Math.min(5, cell.count) + 1)
           s.g.moveTo(x + wide * part2, y + s.unit * 0.8); s.g.lineTo(x + s.unit * 0.8, y + tall * part2)
         }
-        s.stroke(0.95, 0.5, 0.5)
-        if (fresh > 0.05) {
-          s.glow(x + wide / 2, y + tall / 2, wide * 2.2, 0.95, fresh)
-          s.bar(x, y, wide, tall, -1, fresh * 0.85)
-        }
+        s.stroke(s.hollow, 0.45, 0.45)
+        if (fresh > 0.1) { s.g.strokeStyle = s.color(1, fresh); s.g.lineWidth = s.unit * 0.8; s.g.strokeRect(x + s.unit * 0.4, y + s.unit * 0.4, wide - s.unit * 0.8, tall - s.unit * 0.8) }
       }
     }
     const at = left + (track.bar(t) % 4) / 4 * columns * wide
-    s.line([at, top - s.unit * 2], [at, top + rows * tall + s.unit * 2], -1, 0.85, 0.9)
+    s.line([at, top - s.unit * 2], [at, top + rows * tall + s.unit * 2], -1, 0.8, 0.5)
     for (let bar = 0; bar < 4; bar++) s.label(left + bar / 4 * columns * wide, top + rows * tall + s.unit * 6, String(bar + 1))
     for (let midi = Math.ceil(track.low); midi < track.high; midi++) if (pitchClass(midi) === 0) s.label(left - s.unit * 2, top + rows * tall * (1 - track.height(midi)), noteName(midi), 'right')
   }
