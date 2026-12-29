@@ -13,6 +13,7 @@ from thebooth.server.requests import PreviewSubtitlesRequest, VisualizerSceneQue
 from thebooth.server.responses import error
 from thebooth.server.state import ServerState
 from thebooth.song_preview import PreviewScreen, SceneChoice
+from thebooth.visualizer.common import SlotSources
 
 
 def add_screen_preview(app: FastAPI, state: ServerState) -> None:
@@ -127,6 +128,12 @@ def add_visualizer_scene(app: FastAPI, state: ServerState) -> None:
                     layout=query.layout,
                     second_view=query.second_view,
                     small_views=(query.third_view, query.fourth_view),
+                    sources=SlotSources.chosen(
+                        query.square_source,
+                        query.second_source,
+                        query.third_source,
+                        query.fourth_source,
+                    ),
                 ),
             )
         except (library.SongNotFound, library.UnreadableSong):

@@ -18,6 +18,10 @@ const spec: VisualizerFrameSpec = {
   notes: [[0.1, 0.5, 60], [0.6, 1.2, 64]],
   levels: [0.2, 0.4],
   level_rate: 20,
+  square_source: 'both',
+  second_source: 'both',
+  third_source: 'both',
+  fourth_source: 'both',
   shade: [],
   boxes: { square: [40, 448, 300, 708], wide: [316, 598, 1240, 708] },
   square_view: 'radar',
@@ -131,6 +135,13 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     expect(framePainters({ ...spec, square_view: 'trail' }).map((painter) => painter.constructor)).toEqual([Trail])
     expect(framePainters({ ...spec, square_view: 'trail' })[0].box).toEqual(spec.boxes.square)
     expect(frameLook(spec)).toEqual({ shade: [[0, 'dark']], opacity: 60 })
+  })
+
+  it('칸마다 고른 소리로 그린다', () => {
+    const wave = (level: number) => ({ wave: { rate: 2000, data: btoa(String.fromCharCode(...Array.from({ length: 4000 }, () => level))) } })
+    const heard = { ...spec, square_view: 'wave' as const, sound: { vocals: wave(255), mr: wave(0) } }
+    const [vocals, mr, neither] = (['vocals', 'mr', 'both'] as const).map((square_source) => framePainters({ ...heard, square_source })[0] as unknown as { wave: { sample(index: number): number } })
+    expect([vocals.wave.sample(9), mr.wave.sample(9), neither.wave.sample(9)]).toEqual([1, -1, 0])
   })
 
   it('길쭉한 칸도 받은 칸 자리에 그리고, 두 칸을 고르면 네모 칸 다음에 길쭉한 칸을 그린다', () => {

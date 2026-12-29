@@ -37,6 +37,7 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
       secondView: visualizer?.second ?? 'off',
       thirdView: visualizer?.third,
       fourthView: visualizer?.fourth,
+      sources: visualizer?.sources,
       layout: layout?.name
     },
     release: () => { if (url) URL.revokeObjectURL(url) }

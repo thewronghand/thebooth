@@ -20,12 +20,16 @@ from thebooth.screen_layout import COLLAGE, COLLAGE_SMALL, STRIP_SMALL, ScreenLa
 from thebooth.song_export import Drawing
 from thebooth.song_preview import SceneChoice
 from thebooth.visualizer import sound
-from thebooth.visualizer.common import Scene, Slots
-from thebooth.visualizer.sound import SoundParts, measure_sound, sound_parts
+from thebooth.visualizer.common import Scene, Slots, SlotSources
+from thebooth.visualizer.sound import SoundNeed, measure_sound, sound_needs, sound_payload
 
 __all__ = ["fake_encoder", "pictured"]
 
-ALL = SoundParts(True, True, True)
+ALL: tuple[SoundNeed, ...] = (("mr", "bands"), ("mr", "wave"), ("mr", "beats"))
+
+
+def _measured(accompaniment: Any, need: SoundNeed) -> Any:
+    return measure_sound(None, accompaniment, [need])[need]
 
 
 def _tone(hz: float, seconds: float, level: float = 0.5) -> np.ndarray[Any, np.dtype[np.float32]]:
@@ -45,7 +49,7 @@ def _values(data: str) -> np.ndarray[Any, np.dtype[np.float64]]:
 def test_each_band_follows_its_own_pitch(hz: float) -> None:
     quiet = np.zeros(SAMPLE_RATE, np.float32)
     mono = np.concatenate([_tone(hz, 1.0), quiet])
-    bands = measure_sound(_stereo(mono), SoundParts(bands=True))["bands"]
+    bands = _measured(_stereo(mono), ("mr", "bands"))
     levels = _values(bands["data"]).reshape(-1, bands["count"])
     assert levels.shape == (2 * bands["rate"], bands["count"])
     edges = np.geomspace(sound.LOWEST_HZ, sound.HIGHEST_HZ, bands["count"] + 1)
@@ -54,7 +58,7 @@ def test_each_band_follows_its_own_pitch(hz: float) -> None:
 
 
 def test_the_wave_keeps_the_shape_of_low_sounds() -> None:
-    wave = measure_sound(_stereo(_tone(100, 1.0, 0.2)), SoundParts(wave=True))["wave"]
+    wave = _measured(_stereo(_tone(100, 1.0, 0.2)), ("mr", "wave"))
     values = _values(wave["data"]) * 2 - 1
     assert len(values) == wave["rate"]
     expected = np.sin(2 * np.pi * 100 * np.arange(len(values)) / wave["rate"])
@@ -76,7 +80,7 @@ def test_beats_and_bar_starts_are_found(pickup: int) -> None:
         for part in parts:
             faded = part * np.linspace(1, 0, len(part), dtype=np.float32)
             mono[begin : begin + len(part)] += faded[: len(mono) - begin]
-    beats = measure_sound(_stereo(mono), SoundParts(beats=True))["beats"]
+    beats = _measured(_stereo(mono), ("mr", "beats"))
     at = np.array(beats["at"])
     assert np.abs(np.diff(at) - gap).max() < 0.06
     assert at[0] < gap and at[-1] >= seconds - gap
@@ -86,42 +90,70 @@ def test_beats_and_bar_starts_are_found(pickup: int) -> None:
 
 
 def test_silent_and_short_songs_have_no_beats() -> None:
-    silent = measure_sound(np.zeros((2, SAMPLE_RATE * 3), np.float32), ALL)
-    assert set(silent) == {"bands", "wave"} and _values(silent["bands"]["data"]).max() == 0
-    assert "beats" not in measure_sound(_stereo(_tone(300, 0.4)), ALL)
-    assert measure_sound(np.zeros((2, 0), np.float32), ALL) == {}
+    def measured(accompaniment: Any) -> Any:
+        return sound_payload(measure_sound(None, accompaniment, ALL), ALL)
+
+    silent = measured(np.zeros((2, SAMPLE_RATE * 3), np.float32))
+    assert set(silent) == {"mr"} and set(silent["mr"]) == {"bands", "wave"}
+    assert _values(silent["mr"]["bands"]["data"]).max() == 0
+    assert "beats" not in measured(_stereo(_tone(300, 0.4)))
+    assert measured(np.zeros((2, 0), np.float32)) is None
+
+
+def test_each_source_is_measured_from_its_own_sound() -> None:
+    vocals, accompaniment = _stereo(_tone(1760, 1.0)), _stereo(_tone(110, 1.0))
+    needs: list[SoundNeed] = [("vocals", "bands"), ("mr", "bands"), ("both", "bands")]
+    payload: Any = sound_payload(measure_sound(vocals, accompaniment, needs), needs)
+    edges = np.geomspace(sound.LOWEST_HZ, sound.HIGHEST_HZ, sound.BAND_COUNT + 1)
+    low, high = (int(np.searchsorted(edges, hz)) - 1 for hz in (110, 1760))
+    loud = {}
+    for source in ("vocals", "mr", "both"):
+        levels = _values(payload[source]["bands"]["data"]).reshape(-1, sound.BAND_COUNT)[15]
+        loud[source] = (levels[low] > 0.5, levels[high] > 0.5)
+    assert loud == {"vocals": (False, True), "mr": (True, False), "both": (True, True)}
 
 
 def test_only_the_styles_in_use_are_measured_and_kept(
     pictured: tuple[library.Library, library.Song], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     lib, song = pictured
-    asked: list[SoundParts] = []
+    asked: list[set[SoundNeed]] = []
 
-    def measured(accompaniment: Any, parts: SoundParts) -> Any:
-        asked.append(parts)
-        return measure_sound(accompaniment, parts)
+    def measured(vocals: Any, accompaniment: Any, needs: Any) -> Any:
+        asked.append(set(needs))
+        assert (vocals is None) == all(source == "mr" for source, _ in needs)
+        return measure_sound(vocals, accompaniment, needs)
 
     monkeypatch.setattr(song_notes, "measure_sound", measured)
     assert song_notes.saved_sound(lib, song.id, Slots("radar", "bars", "graph")) is None
     first = song_notes.saved_sound(lib, song.id, Slots("spectrum", None))
-    assert first is not None and set(first) == {"bands"}
+    assert first is not None and set(first) == {"both"} and set(first["both"]) == {"bands"}
     both = song_notes.saved_sound(lib, song.id, Slots("ridge", None, None, "wave"))
-    assert both is not None and set(both) == {"bands", "wave"} and both["bands"] == first["bands"]
+    assert both is not None and set(both["both"]) == {"bands", "wave"}
+    assert both["both"]["bands"] == first["both"]["bands"]
+    alone = Slots("spectrum", None, sources=SlotSources(square="mr", second="vocals"))
+    for _ in range(2):
+        only = song_notes.saved_sound(lib, song.id, alone)
+        assert only is not None and set(only) == {"mr"}
     song_notes.saved_sound(lib, song.id, Slots("ring", None))
     song_notes.saved_sound(lib, song.id, Slots("ring", None))
-    assert asked == [SoundParts(bands=True), SoundParts(wave=True), SoundParts(beats=True)]
-    stem = lib.folder(song.id) / "stems" / "accompaniment.npy"
-    np.save(stem, np.zeros((2, 100), np.float32))
-    song_notes.saved_sound(lib, song.id, Slots("spectrum", None))
-    assert asked[-1] == SoundParts(bands=True) and len(asked) == 4
-    stem.unlink()
+    assert asked == [{("both", "bands")}, {("both", "wave")}, {("mr", "bands")}, {("mr", "beats")}]
+    stems = lib.folder(song.id) / "stems"
+    for count, name in ((5, "accompaniment"), (6, "vocals")):
+        np.save(stems / f"{name}.npy", np.zeros_like(np.load(stems / f"{name}.npy")))
+        song_notes.saved_sound(lib, song.id, Slots("spectrum", None))
+        assert asked[-1] == {("both", "bands")} and len(asked) == count
+    (stems / "vocals.npy").unlink()
     assert song_notes.saved_sound(lib, song.id, Slots("spectrum", None)) is None
+    assert song_notes.saved_sound(lib, song.id, alone) is not None
+    (stems / "accompaniment.npy").unlink()
+    assert song_notes.saved_sound(lib, song.id, alone) is None
 
 
 def test_which_sound_each_style_needs() -> None:
-    assert not sound_parts(Slots("radar", "rhythm", "trail")).used
-    assert sound_parts(Slots("ring", None, None, "wave", "ridge")) == ALL
+    assert not sound_needs(Slots("radar", "rhythm", "trail", sources=SlotSources("mr", "vocals")))
+    chosen = Slots("ring", None, None, "wave", "ridge", SlotSources(third="vocals", fourth="mr"))
+    assert sound_needs(chosen) == {("mr", "beats"), ("vocals", "wave"), ("mr", "bands")}
 
 
 @pytest.mark.parametrize(("name", "small"), [("collage", COLLAGE_SMALL), ("strip", STRIP_SMALL)])
@@ -146,17 +178,18 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
         "wide_view": "bars",
         "second_view": "spectrum",
     }
-    views = {"third_view": "wave", "fourth_view": "ridge"}
+    views = {"third_view": "wave", "fourth_view": "ridge", "fourth_source": "vocals"}
+    sources = SlotSources(fourth="vocals")
     settings = options(
         out(tmp_path), formats=["mp4"], background="image", box_tone="light", **values, **views
     )
     prepared = lib.prepare_export(song.id, settings)
     assert prepared.layout is small
-    assert prepared.visualizer == Slots("ring", "bars", "spectrum", "wave", "ridge")
+    assert prepared.visualizer == Slots("ring", "bars", "spectrum", "wave", "ridge", sources)
     scenes: list[Scene] = []
 
-    def kept(*args: Any) -> Scene:
-        scenes.append(Scene(*args))
+    def kept(*args: Any, **named: Any) -> Scene:
+        scenes.append(Scene(*args, **named))
         return scenes[-1]
 
     monkeypatch.setattr(song_export, "Scene", kept)
@@ -166,10 +199,16 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     assert ass == _preview(lib, song.id, box_tone="light", small_views=("wave", "ridge"), **values)
 
     choice = SceneChoice(
-        box_tone="light", background="image", small_views=("wave", "ridge"), **values
+        box_tone="light",
+        background="image",
+        small_views=("wave", "ridge"),
+        sources=sources,
+        **values,
     )
     shown = json.loads(json.dumps(lib.visualizer_scene(song.id, choice)))
-    assert set(shown["sound"]) >= {"bands", "wave"}
+    assert set(shown["sound"]) - {"beats"} == {"both", "vocals"}
+    assert set(shown["sound"]["vocals"]) == {"bands"}
+    assert scenes[0].sources == sources
     assert scenes[0].sound == shown["sound"]
     assert [shown["boxes"]["third"], shown["boxes"]["fourth"]] == [list(box) for box in boxes]
     with song_client(tmp_path) as client:
@@ -184,6 +223,7 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     assert manifest["version"] == 2
     chosen = manifest["screen"]["visualizer"]
     assert (chosen["square"], chosen["third"], chosen["fourth"]) == ("ring", "wave", "ridge")
+    assert chosen["sources"] == sources._asdict()
     sent = json.loads(files["visualizer.json"])
     assert sent["sound"] == shown["sound"] and sent["boxes"] == shown["boxes"]
 
@@ -223,4 +263,4 @@ def test_a_new_style_without_a_layout_still_asks_for_a_newer_phone_app(
     )
     manifest, files = opened(save(lib, song, settings).variants[0]["paths"]["boothplay"])
     assert manifest["version"] == 2 and "layout" not in manifest["screen"]
-    assert set(json.loads(files["visualizer.json"])["sound"]) == {"bands"}
+    assert set(json.loads(files["visualizer.json"])["sound"]) == {"both"}

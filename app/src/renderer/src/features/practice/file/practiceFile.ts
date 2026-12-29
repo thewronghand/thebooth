@@ -1,5 +1,6 @@
 import { unzipSync, type UnzipFileInfo } from 'fflate'
-import type { ExportSettings, LayoutChoice, PictureCloseup, SceneLayout, SmallView, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
+import type { ExportSettings, LayoutChoice, PictureCloseup, SceneLayout, SmallView, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
+import { SLOTS, type SlotSources } from '@/features/editor/visualizer'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
 
 const FORMAT = 'thebooth-practice'
@@ -16,6 +17,7 @@ const SMALL_VIEWS = ['off', 'ring', 'spectrum', 'ridge', 'wave'] as const satisf
 const SQUARE_VIEWS = [...SMALL_VIEWS, 'graph', 'trail', 'radar'] as const satisfies readonly SquareView[]
 const WIDE_VIEWS = ['off', 'bars', 'heat', 'rhythm'] as const satisfies readonly WideView[]
 const LAYOUTS = ['tall', 'sheet', 'collage', 'strip'] as const satisfies readonly LayoutChoice[]
+const SOURCES = ['vocals', 'mr', 'both'] as const satisfies readonly SoundSource[]
 const TONES = ['dark', 'light'] as const
 
 export const PRACTICE_FILE_MESSAGES = {
@@ -38,7 +40,7 @@ export interface PracticeSound { data: Bytes; gain: number }
 export interface PracticeAudio { sampleRate: number; frames: number; priming: number; mr: PracticeSound; vocals: PracticeSound }
 export interface PracticeFont { key: string; family: string; weight: number; version: string; sha256: string }
 export type PracticeBackground = { kind: 'solid' } | { kind: 'image' | 'video'; data: Bytes; type: string }
-export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; third?: SmallView; fourth?: SmallView; opacity: number; scene: VisualizerScene }
+export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; third?: SmallView; fourth?: SmallView; sources?: SlotSources; opacity: number; scene: VisualizerScene }
 export interface PracticeFile {
   projectId: string
   title: string
@@ -224,7 +226,7 @@ function readLayout(value: unknown): SceneLayout {
 }
 
 function readSound(value: unknown): VisualizerSound {
-  const { bands, wave, beats } = fields(value)
+  const { beats, ...heard } = fields(value)
   const packed = (part: unknown) => {
     const data = matched(fields(part).data, /^[A-Za-z0-9+/]*={0,2}$/)
     if (data.length % 4 !== 0) throw broken()
@@ -232,11 +234,22 @@ function readSound(value: unknown): VisualizerSound {
   }
   const times = beats === undefined ? [] : list(fields(beats).at).map((at) => number(at))
   if (times.some((at, index) => index > 0 && at <= times[index - 1])) throw broken()
+  const measured = (part: unknown): SourceSound => {
+    const { bands, wave } = fields(part)
+    return {
+      ...(bands === undefined ? {} : { bands: { ...packed(bands), count: whole(fields(bands).count, 1, MAX_BANDS) } }),
+      ...(wave === undefined ? {} : { wave: packed(wave) })
+    }
+  }
   return {
-    ...(bands === undefined ? {} : { bands: { ...packed(bands), count: whole(fields(bands).count, 1, MAX_BANDS) } }),
-    ...(wave === undefined ? {} : { wave: packed(wave) }),
+    ...Object.fromEntries(SOURCES.flatMap((source) => heard[source] === undefined ? [] : [[source, measured(heard[source])]])),
     ...(beats === undefined ? {} : { beats: { at: times, first_bar: whole(fields(beats).first_bar, 0, 3) } })
   }
+}
+
+function readSources(value: unknown): SlotSources {
+  const sources = fields(value)
+  return Object.fromEntries(SLOTS.map((slot) => [slot, oneOf(sources[slot], SOURCES)]))
 }
 
 function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout | undefined, file: (name: unknown) => Bytes): PracticeVisualizer | null {
@@ -250,6 +263,7 @@ function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout 
     wide: oneOf(chosen.wide, WIDE_VIEWS),
     ...(layout ? { second: oneOf(chosen.second, SQUARE_VIEWS) } : {}),
     ...(small ? { third: oneOf(chosen.third, SMALL_VIEWS), fourth: oneOf(chosen.fourth, SMALL_VIEWS) } : {}),
+    ...(chosen.sources === undefined ? {} : { sources: readSources(chosen.sources) }),
     opacity: number(chosen.opacity, 0, 100),
     scene: {
       notes,

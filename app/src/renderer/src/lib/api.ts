@@ -7,6 +7,8 @@ export type VideoBackground = NonNullable<ExportDefaults['background']>
 export type BoxTone = NonNullable<ExportDefaults['box_tone']>
 export type SquareView = VisualizerFrameSpec['square_view']
 export type SmallView = NonNullable<VisualizerFrameSpec['third_view']>
+export type SoundSource = VisualizerFrameSpec['square_source']
+export type SlotName = 'square' | 'second' | 'third' | 'fourth'
 export type WideView = VisualizerFrameSpec['wide_view']
 export type LayoutChoice = NonNullable<ExportDefaults['layout']>
 export type VisualizerStyle = VisualizerFrameSpec['style']
@@ -38,11 +40,17 @@ export interface ExportSettings {
   second_view?: SquareView | null
   third_view?: SmallView | null
   fourth_view?: SmallView | null
+  square_source?: SoundSource | null
+  second_source?: SoundSource | null
+  third_source?: SoundSource | null
+  fourth_source?: SoundSource | null
   lyric_scale?: number | null
 }
 export interface ExportRequest extends ExportSettings { visualizer_style: VisualizerStyle }
-export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'layout' | 'second_view' | 'third_view' | 'fourth_view' | 'lyric_scale' | 'guide_level_db' | 'guide'>>
-export interface VisualizerSceneQuery { square_view: SquareView; wide_view: WideView; second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; layout?: LayoutChoice; box_tone?: BoxTone; background?: VideoBackground }
+export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'layout' | 'second_view' | 'third_view' | 'fourth_view' | SourceField | 'lyric_scale' | 'guide_level_db' | 'guide'>>
+export type SourceField = `${SlotName}_source`
+export type SourceQuery = Partial<Record<SourceField, SoundSource>>
+export interface VisualizerSceneQuery extends SourceQuery { square_view: SquareView; wide_view: WideView; second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; layout?: LayoutChoice; box_tone?: BoxTone; background?: VideoBackground }
 export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
 export type WaveformKind = 'vocals' | 'mr' | 'original'

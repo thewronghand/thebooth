@@ -1,5 +1,6 @@
 import { ApiError, type Api, type LayerTile, type VisualizerFrameSpec } from '@/lib/api'
 import { lookOf, sceneOf, slotPainters } from './live'
+import { savedSources } from '../visualizer'
 import type { Look, Surface } from './look'
 import { paintFrame, type FadeLayer, type SlotPainter } from './slot'
 
@@ -14,7 +15,7 @@ export type SendBatch = (seq: number, body: Uint8Array<ArrayBuffer>) => Promise<
 
 export function framePainters(spec: VisualizerFrameSpec): SlotPainter[] {
   const notes = spec.notes.map(([start, end, midi]) => ({ start, end, midi }))
-  const split = { second: spec.second_view, third: spec.third_view, fourth: spec.fourth_view }
+  const split = { second: spec.second_view, third: spec.third_view, fourth: spec.fourth_view, sources: savedSources(spec) }
   return slotPainters(sceneOf(notes, spec), spec.square_view, spec.wide_view, spec.boxes, spec.style, split)
 }
 
