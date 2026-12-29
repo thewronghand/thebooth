@@ -9,7 +9,7 @@ import { Spinner } from '@/components/Spinner'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { TASTE_SECONDS } from '@/features/editor/tasteSegment'
 import { splitLayout } from '@/features/editor/monitorSettings'
-import { LAYOUT_NAMES, splitViews, visualizerLabel, visualizerSlots } from '@/features/editor/visualizer'
+import { hasFramedCells, LAYOUT_NAMES, splitViews, visualizerLabel, visualizerSlots } from '@/features/editor/visualizer'
 import { visualizerStyle } from '@/features/theme/visualizerStyle'
 import type { WriteHelp } from '@/lib/folderCheck'
 import type { Api, BoxTone, ExportRequest, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
@@ -93,7 +93,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const guideReady = hasNotes(song)
   const withLyrics = lyricsReady && form.lyrics !== false
   const withVisualizer = visualizer !== '' && hasNotes(song)
-  const themeSummary = layout || withLyrics || withVisualizer || form.title_card ? screenThemeSummary(form, withVisualizer) : null
+  const themeSummary = layout || withLyrics || withVisualizer || form.title_card ? screenThemeSummary(form, withVisualizer || hasFramedCells(layout)) : null
   const previewSettings = (patch: Partial<GuidePreviewSettings> = {}): GuidePreviewSettings => ({ variant: first, mr_method: form.mr_method, guide_db: form.guide_level_db, ...patch })
   async function chooseFolder(): Promise<void> {
     try {

@@ -110,6 +110,8 @@ export const hasSmallSlots = (layout: LayoutChoice | null | undefined): boolean 
 
 type SplitFields = Pick<ExportSettings, 'second_view' | 'third_view' | 'fourth_view'>
 
+export const hasFramedCells = (layout?: LayoutChoice | null): boolean => layout === 'sheet' || layout === 'strip'
+
 export function splitViews(layout: LayoutChoice | null | undefined, { second_view, third_view, fourth_view }: Partial<SplitFields>): Pick<VisualizerSlots, 'second' | 'third' | 'fourth'> {
   return {
     ...(layout ? { second: second_view ?? 'off' } : {}),

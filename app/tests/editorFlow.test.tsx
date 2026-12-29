@@ -1330,9 +1330,9 @@ describe('편집기 상단과 화면 설정', () => {
       expect(layoutPicker().props).toMatchObject({ splitLock: '배경이 단색이면 고를 수 없습니다.', value: undefined })
       expect(reasons()).not.toContain(BOX)
     })
-    it('칸을 나눈 레이아웃은 칸 테두리도 도트를 따르므로, 비주얼라이저가 꺼져 있어도 도트를 고를 수 있다', async () => {
-      await mount(imaged({ layout: 'sheet', square_view: 'off', wide_view: 'off', second_view: 'off' }))
-      expect(element(parent!.tree, (item) => item.type === ScreenThemePicker).props.dotsLock).toBeNull()
+    it('비주얼라이저가 꺼져 있으면 칸 테두리를 도트로 그리는 레이아웃에서만 도트를 고를 수 있다', async () => {
+      const lock = async (layout: 'sheet' | 'strip' | 'tall' | 'collage') => { await mount(imaged({ layout, square_view: 'off', wide_view: 'off', second_view: 'off' })); const { dotsLock } = element(parent!.tree, (item) => item.type === ScreenThemePicker).props; parent!.unmount(); return dotsLock !== null }
+      expect([await lock('sheet'), await lock('strip'), await lock('tall'), await lock('collage')]).toEqual([false, false, true, true])
     })
     it('가사 크기는 적용을 눌러야 저장하고, 100%로 되돌리면 지운다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())

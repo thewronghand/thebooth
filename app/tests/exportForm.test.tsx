@@ -128,6 +128,14 @@ describe('내보내기 영상 설정', () => {
     expect(render({ ...form, square_view: 'off', title_card: { seconds: 5 } })).toMatch(/TUI 테마(?! · 도트)/)
   })
 
+  it('비주얼라이저가 없어도 칸 테두리를 도트로 그리는 레이아웃이면 도트를 요약에 적는다', () => {
+    const current: Song = { ...song, background: { filename: 'background.png', original_name: '사진.png' } }
+    const form = { ...initialExport(null), formats: ['mp4'] as ('mp3' | 'mp4')[], background: 'image' as const, screen_dots: true }
+    const render = (layout: 'sheet' | 'tall') => renderToStaticMarkup(<ExportForm song={current} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={{ ...form, layout }} onChange={() => {}} />)
+    expect(render('sheet')).toContain(' · 도트<')
+    expect(render('tall')).not.toContain('도트')
+  })
+
   it('예전 음정 막대 설정은 레이더 + 음정 막대로 요약한다', () => {
     const form = { ...initialExport(exportDefaults({ pitch_bars: true })), formats: ['mp4'] as ('mp3' | 'mp4')[], lyrics: false, box: true }
     expect(renderToStaticMarkup(<ExportForm song={song} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={form} onChange={() => {}} />)).toContain('어두운 박스 60% · Radar + Pitch Bars<')
