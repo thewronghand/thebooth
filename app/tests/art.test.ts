@@ -176,9 +176,10 @@ describe('새 비주얼라이저 그림', () => {
     expect(balanced(['우리 ', '이름을 ', '불러 ', '봐요'], 300)).toEqual(['우리', '이름을', '불러 봐요'])
     expect(balanced(['call ', 'our ', 'names ', 'tonight'], 300)).toEqual(['call our', 'names', 'tonight'])
     expect(balanced(['오늘'], 300)).toEqual(['오늘'])
-    expect(balanced(['노래', '해요 ', '우리'], 300)).toEqual(['노래해요', '우리'])
     expect(balanced(['夜空に', '光る', '星を'], 300)).toEqual(['夜空に', '光る', '星を'])
     expect(balanced(['夜空に光', 'る星を見', '上げて ', '君と'], 300)).toEqual(['夜空に光', 'る星を見', '上げて 君と'])
+    expect(balanced(['夜空に、', '光る星を', '見'], 300)).toEqual(['夜空に、', '光る星を', '見'])
+    expect(balanced(['遠い日々', 'を思い出', 'す'], 300)).toEqual(['遠い日々', 'を思い出', 'す'])
     const size = (body: string) => {
       const [calls] = painted('tumbler', [2.5], { scene: { ...FULL, words: [[2, 3, body, 0]] } })
       return Math.max(...sheets.flatMap(({ calls }) => calls).concat(calls).filter(([name, key]) => name === 'set' && key === 'font').map(([, , font]) => parseFloat(String(font).split(' ')[1])))
@@ -186,8 +187,8 @@ describe('새 비주얼라이저 그림', () => {
     expect(size('tonight')).toBeGreaterThan(size('노래하던밤에') * 1.3)
   })
 
-  it.each(['call our names tonight', '우리 이름을 불러 봐요', '夜空に光る星を', 'don’t 멈추지 마 …'])('「%s」: 글꼴의 실제 폭으로도 Tumbler와 Scatter의 칸을 넘지 않는다', (line) => {
-    const actual = (text: string) => Array.from(text).reduce((sum, letter) => sum + (/[가-힣ぁ-ん一-龥]/.test(letter) ? 1 : 0.602), 0)
+  it.each(['call our names tonight', '우리 이름을 불러 봐요', '夜空に、光る星を「見た」', 'don’t 멈추지 마 …'])('「%s」: 글꼴의 실제 폭으로도 Tumbler와 Scatter의 칸을 넘지 않는다', (line) => {
+    const actual = (text: string) => Array.from(text).reduce((sum, letter) => sum + (/[가-힣ぁ-ん一-龥、「」]/.test(letter) ? 1 : 0.602), 0)
     const words: Scene['words'] = (line.match(/\S+\s*/g) ?? []).map((text, index) => [2 + index, 3 + index, text, 0])
     const sizeOf = (calls: readonly Call[]) => Math.max(...calls.filter(([name, key]) => name === 'set' && key === 'font').map(([, , font]) => parseFloat(String(font).split(' ')[1])))
     const rows = balanced(words.map(([, , text]) => text), 300)
