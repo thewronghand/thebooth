@@ -1,4 +1,4 @@
-import type { Colors, Drawing, Stage } from './stage'
+import { isPaper, type Colors, type Drawing, type Stage } from './stage'
 import { chance, clamp, mix } from './track'
 
 type Channels = [Float32Array, Float32Array, Float32Array]
@@ -53,13 +53,13 @@ export class Light {
   private readonly context: OffscreenCanvasRenderingContext2D
   private readonly ramp: Float32Array
   private readonly floor: readonly number[]
-  private readonly paper: boolean
+  readonly paper: boolean
   gain = 1
   private red = 0
   private green = 0
   private blue = 0
 
-  constructor(readonly width: number, readonly height: number, { ground, hues }: Colors) {
+  constructor(readonly width: number, readonly height: number, colors: Colors) {
     this.light = channels(width * height)
     const [low, tall] = [Math.max(2, Math.floor(width / SHRINK)), Math.max(2, Math.floor(height / SHRINK))]
     this.small = { width: low, height: tall, glow: channels(low * tall), spare: new Float32Array(low * tall) }
@@ -68,9 +68,9 @@ export class Light {
     const context = this.canvas.getContext('2d')
     if (!context) throw new Error(SURFACE_FAILED)
     this.context = context
-    this.floor = linear(ground)
-    this.paper = this.floor[1] > 0.5
-    const ramp = rampOf(hues)
+    this.floor = linear(colors.ground)
+    this.paper = isPaper(colors)
+    const ramp = rampOf(colors.hues)
     this.ramp = this.paper ? ramp.map((value) => 1 - value) : ramp
   }
 
@@ -127,6 +127,7 @@ export class Light {
 
   develop(bloom: number, exposure: number): OffscreenCanvas {
     const { width, height, light, small: { width: low, height: tall, glow }, image: { data } } = this
+    const blank = this.floor.map((value) => 255 * value ** (1 / GAMMA))
     light.forEach((channel, index) => { this.bloom(channel, glow[index]) })
     let at = 0
     for (let y = 0; y < height; y++) {
@@ -146,7 +147,7 @@ export class Light {
           const halo = (soft[spot] * (1 - right) + soft[spot + 1] * right) * (1 - lower) + (soft[spot + low] * (1 - right) + soft[spot + low + 1] * right) * lower
           const power = (light[channel][at] + halo * bloom) * exposure
           data[at * 4 + channel] = this.paper
-            ? 255 * (this.floor[channel] * Math.exp(-power)) ** (1 / GAMMA)
+            ? blank[channel] * Math.exp(-power / GAMMA)
             : TONE[Math.min(TONES - 1, Math.floor(Math.sqrt((power + this.floor[channel]) * shade / BRIGHTEST) * TONES))] + grain
         }
         data[at * 4 + 3] = 255

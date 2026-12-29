@@ -96,7 +96,7 @@ const numbers = (calls: readonly Call[]) => calls.flatMap(([, ...args]) => args.
 const written = (calls: readonly Call[]) => calls.filter(([name]) => name === 'fillText').map(([, body]) => String(body)).join('')
 const MOMENTS = [0, 2.6, 7.31, 15, SECONDS - 0.01, SECONDS + 20]
 
-describe('자기 색을 가진 그림', () => {
+describe('새 비주얼라이저 그림', () => {
   it('고르는 목록에 하나씩 빠짐없이 있고, 모두 따라갈 소리를 고를 수 있다', () => {
     expect([...ART_GROUPS.flatMap(({ views }) => views)].sort()).toEqual([...VIEWS].sort())
     expect(VIEWS.every(drawsSound)).toBe(true)
@@ -251,6 +251,21 @@ describe('자기 색을 가진 그림', () => {
         const grounds = sheets.splice(0).flatMap(({ calls }) => calls.filter(([name, value, hue]) => name === 'set' && value === 'fillStyle' && hue === THEME_COLORS[style][tone].ground))
         expect(grounds.length, `${view} ${tone}`).toBeGreaterThan(0)
       }
+    }
+  })
+
+  it('어느 그림도 테마가 바뀌어도 그대로인 색을 쓰지 않는다. 흑백 그늘만 예외다', () => {
+    const looks = STYLES.flatMap((style) => (['dark', 'light'] as const).map((tone) => ({ style, tone })))
+    for (const view of VIEWS) {
+      const used = new Map<string, number>()
+      for (const { style, tone } of looks) {
+        const [calls] = painted(view, [7.31], { style, look: { shade: [[0, tone]], opacity: 90 } })
+        const hues = calls.flatMap((call) => call.filter((value): value is string => typeof value === 'string' && /^(#|rgb)/.test(value) && !/^rgba\((0,0,0|255,255,255),/.test(value)))
+        for (const hue of new Set(hues.map((value) => value.replace(/,[\d.]+\)$/, (tail) => value.startsWith('rgba') ? ')' : tail)))) {
+          used.set(hue, (used.get(hue) ?? 0) + 1)
+        }
+      }
+      expect([...used].filter(([, count]) => count >= STYLES.length), view).toEqual([])
     }
   })
 

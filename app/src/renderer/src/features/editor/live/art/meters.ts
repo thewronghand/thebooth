@@ -172,10 +172,10 @@ export function paperRoll(track: Track): Drawing {
     for (const [at, kind, strength] of track.hits(t - window, t)) {
       const base = s.height * 0.11
       const height = s.height * 0.07 * strength
-      s.line([x(at), base], [x(at), base + (kind === 0 ? height : -height)], kind === 0 ? 0 : -1, 0.95, 0.7)
+      s.line([x(at), base], [x(at), base + (kind === 0 ? height : -height)], kind === 0 ? s.accent : -1, 0.95, 0.7)
     }
     s.label(left - s.unit * 5, s.height * 0.11, 'HITS', 'right')
-    s.line([now, s.height * 0.05], [now, s.height * 0.97], 0, 0.9, 0.6)
+    s.line([now, s.height * 0.05], [now, s.height * 0.97], s.accent, 0.9, 0.6)
     rows.forEach(({ name, at }, row) => {
       const base = top + tall * (row + 0.86)
       const steps = Math.round((now - left) / s.unit / 1.5)
@@ -186,7 +186,7 @@ export function paperRoll(track: Track): Drawing {
       s.line([left, base], [s.width * 0.97, base], -1, 0.1, 0.4)
       s.trace(points)
       s.g.lineJoin = 'round'
-      s.stroke(row / (rows.length - 1), 1, 0.7)
+      s.stroke(mix(0.33, 1, row / (rows.length - 1)), 1, 0.7)
       const pen = points[points.length - 1]
       s.disc(...pen, s.unit * 1.2, -1)
       s.label(left - s.unit * 5, base - tall * 0.3, name, 'right')

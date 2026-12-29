@@ -8,11 +8,14 @@ const DESIGN_PIXELS = 245_000
 const DESIGN_SIDE = 224
 const MOST_GAIN = 1.4
 
+const PAPER_GAIN = 2.6
+
 export function curtain(track: Track): Drawing {
   return lit(1.1, 1, (light, t) => {
     const { width, height } = light
     const spectrum = track.spectrum(t, STEPS)
     const horizon = height * 0.76
+    light.gain = light.paper ? PAPER_GAIN : 1
     const [pitch, voice] = [track.height(track.top(t)), track.singing(t)]
     for (let star = 0; star < 260; star++) {
       light.ink(0.35 + 0.5 * chance(star + 9))

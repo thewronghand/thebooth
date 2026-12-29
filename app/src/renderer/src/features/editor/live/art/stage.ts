@@ -15,6 +15,8 @@ function parse(color: string): Rgb {
   return [parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16), parseInt(color.slice(5, 7), 16)]
 }
 
+export const isPaper = ({ ground }: Colors): boolean => parse(ground).reduce((sum, value) => sum + value) > 382
+
 export class Stage {
   readonly unit: number
   readonly side: number
@@ -31,7 +33,7 @@ export class Stage {
     this.y = height / 2
     this.ink = parse(colors.ink)
     this.hues = colors.hues.map(parse)
-    this.paper = parse(colors.ground).reduce((sum, value) => sum + value) > 382
+    this.paper = isPaper(colors)
   }
 
   readonly hollow = -2

@@ -90,7 +90,7 @@ export function listeningScore(track: Track): Drawing {
     seen.forEach(([start, end, midi], index) => {
       const [x0, x1, row, deep] = [x(start), x(end), y(midi), track.height(midi) < 0.36]
       const done = start <= t
-      const place = deep ? 0 : 0.5
+      const place = deep ? 0.33 : 0.67
       const alpha = done ? 1 : 0.28
       if (deep) {
         const tall = s.unit * 3.4
