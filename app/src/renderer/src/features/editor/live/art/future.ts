@@ -52,7 +52,7 @@ export function starwords(track: Track): Drawing {
       g.font = `700 ${s.unit * (s.roomy ? 11 : 15)}px "${FONT_FAMILY}", monospace`
       g.textAlign = 'left'
       g.textBaseline = 'middle'
-      g.fillText(text, x + s.unit * 8, y)
+      g.fillText(text.trimEnd(), x + s.unit * 8, y)
     })
     g.globalAlpha = 1
   }
@@ -138,7 +138,8 @@ export function roots(track: Track): Drawing {
     }
     for (const [at, kind, strength] of track.hits(t - 6, t)) {
       const seed = at * 13.1
-      const from = spot(notes[Math.max(0, track.latest(at))][2])
+      const near = notes[Math.max(0, track.latest(at))]
+      const from: Point = near ? spot(near[2]) : [s.x, s.y]
       const age = t - at
       const points: Point[] = [from]
       let [x, y, angle] = [from[0], from[1], chance(seed) * TURN]

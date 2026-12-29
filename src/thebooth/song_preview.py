@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from thebooth import (
     cache,
@@ -65,6 +65,15 @@ class PreviewScreen:
     second_view: SquareView | None = None
     lyric_scale: int | None = None
     small_views: SmallViews = (None, None)
+
+
+class SubtitlePreview(NamedTuple):
+    """편집 중인 타이밍까지 넣은 자막. words는 가사를 그리는 비주얼라이저가 있을 때만 있다."""
+
+    ass: str
+    overflow: int
+    problems: list[TimingProblem]
+    words: tuple[LyricWord, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -131,7 +140,7 @@ def _preview_shade(
 
 def preview_subtitles(
     lib: Library, song_id: str, screen: PreviewScreen, draft: list[TimingUpdate]
-) -> tuple[str, int, list[TimingProblem]]:
+) -> SubtitlePreview:
     layout = _layout(lib, song_id, screen)
     chosen = slots(
         screen.square_view,
@@ -172,7 +181,7 @@ def preview_subtitles(
                 lib, song_id, units, aligned, draft
             )
         if any(problem["level"] == "error" for problem in problems):
-            return "", 0, problems
+            return SubtitlePreview("", 0, problems)
         ass, overflow = subtitles.generate_with_warnings(
             units,
             aligned,
@@ -190,7 +199,8 @@ def preview_subtitles(
             overrides=overrides,
             visualizer=scene,
         )
-        return ass, overflow, problems
+        words = lyric_words(units, aligned, overrides) if chosen.needs_words else None
+        return SubtitlePreview(ass, overflow, problems, words)
 
 
 def preview_layout(lib: Library, song_id: str, screen: PreviewScreen) -> SceneLayout | None:

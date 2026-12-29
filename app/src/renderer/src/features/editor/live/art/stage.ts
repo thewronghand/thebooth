@@ -24,7 +24,7 @@ export class Stage {
   private readonly ink: Rgb
   private readonly hues: readonly Rgb[]
 
-  constructor(readonly g: Canvas, readonly width: number, readonly height: number, readonly colors: Colors, private readonly scale = 1) {
+  constructor(readonly g: Canvas, readonly width: number, readonly height: number, readonly colors: Colors, private readonly scale = 1, readonly glow = 1) {
     this.side = Math.min(width, height)
     this.unit = this.side / DESIGN
     this.x = width / 2

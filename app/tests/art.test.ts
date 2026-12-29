@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LayerBox, SoundSource, VisualizerStyle } from '@/lib/api'
 import { PIECES, type ArtView } from '@/features/editor/live/art/catalog'
+import { trackOf } from '@/features/editor/live/art/artPainter'
 import { livePainters, slotPainters } from '@/features/editor/live/live'
 import type { Scene } from '@/features/editor/live/scene'
 import type { Sound } from '@/features/editor/live/sound'
@@ -30,9 +31,16 @@ function heard(seed: number): Sound {
 }
 
 const VOCALS: Sound = { ...heard(2), tones: undefined }
-const WORDS = ['작은', '불빛', '하나', '켜', '두고', 'hello', '우리', '이름을', '불러', '봐요'].map((text, index) => [2 + index * 2, 3.5 + index * 2, text, Math.floor(index / 3)] as const)
+const WORDS = ['작은 ', '불빛 ', '하나', '켜 ', '두고 ', 'hello', '우리 ', '이름을 ', '불러', '봐요'].map((text, index) => [2 + index * 2, 3.5 + index * 2, text, Math.floor(index / 3)] as const)
 const FULL: Scene = { ...SONG, notes: SONG.notes.filter(({ end }) => end < SECONDS), sound: heard(0), alone: { vocals: VOCALS, mr: heard(4) }, words: WORDS.map((word) => [...word]) }
 const EMPTY: Scene = { ...FULL, sound: undefined, alone: {}, words: [] }
+const LONG = 240
+const REPEATED: Scene = {
+  ...FULL, words: [],
+  notes: Array.from({ length: LONG * 2 }, (_, index) => ({ ...SONG.notes[0], start: index / 2, end: index / 2 + 0.4, midi: 60 + index % 4 * 4 })),
+  sound: { beats: { at: Array.from({ length: LONG * 2 }, (_, index) => index / 2), firstBar: 3 }, hits: [[0, 0, 1], [120, 1, 1]] }
+}
+const DRUMS: Scene = { ...FULL, sound: { ...heard(0), tones: [] }, alone: { mr: { ...heard(4), tones: [] } } }
 const SILENT: Scene = { ...FULL, sound: { levels: { rate: 30, count: 48, values: new Uint8Array(48 * 30 * 3) }, hits: [], tones: [] }, words: [] }
 
 const pixels = (data: Uint8ClampedArray) => createHash('sha256').update(data).digest('hex')
@@ -58,6 +66,7 @@ beforeEach(() => {
       sheets.push({ width: this.width, height: this.height, calls })
       const extra = Object.fromEntries<(...args: unknown[]) => unknown>(EXTRA_METHODS.map((name) => [name, (...args) => { calls.push([name, ...args]) }]))
       const gradient = (...args: unknown[]) => { calls.push(['gradient', ...args]); return { addColorStop: (...stop: unknown[]) => { calls.push(['stop', ...stop]) } } }
+      extra.arc = (...args) => { if (Number(args[2]) < 0) throw new Error(`음수 반지름 ${String(args[2])}`); calls.push(['arc', ...args]) }
       extra.putImageData = (image: unknown) => { calls.push(['putImageData', pixels((image as ImageData).data)]) }
       extra.getImageData = (_x: unknown, _y: unknown, width: unknown, height: unknown) => letters(Number(width), Number(height))
       extra.createImageData = (width: unknown, height: unknown) => new ImageData(Number(width), Number(height))
@@ -103,6 +112,12 @@ describe('자기 색을 가진 그림', () => {
     }
   })
 
+  it.each(VIEWS)('%s: 음 없이 때림만 있는 반주와, 같은 마디가 되풀이되는 긴 곡도 그린다', (view) => {
+    for (const [scene, source, at] of [[DRUMS, 'mr', [7.31]], [REPEATED, 'both', [0, 121, LONG - 0.1]]] as const) {
+      for (const size of [[104, 136], [290, 290]] as const) for (const calls of painted(view, at, { size, scene, source })) expect(numbers(calls).every(Number.isFinite)).toBe(true)
+    }
+  })
+
   it.each(VIEWS)('%s: 노래를 따라 움직이고, 같은 순간은 다시 그려도 같다', (view) => {
     const [first, later, again] = painted(view, [7.31, 9.02, 7.31])
     expect(later).not.toEqual(first)
@@ -118,6 +133,27 @@ describe('자기 색을 가진 그림', () => {
   it.each(VIEWS)('%s: 테마마다 색을 바꾼다', (view) => {
     const grounds = STYLES.map((style) => painted(view, [7.31], { style })[0].find(([name, key]) => name === 'set' && key === 'fillStyle')?.[2])
     expect(new Set(grounds).size).toBe(3)
+  })
+
+  it('나눈 낱말은 붙이고 띄어쓰기는 그대로 둔다', () => {
+    const scene: Scene = { ...FULL, words: [[2, 3, '夜空に光', 0], [3, 4, 'る星を ', 0], [4, 5, '見た', 0]] }
+    const rows = painted('tumbler', [2.5], { scene })[0].filter(([name]) => name === 'fillText').map(([, body]) => body)
+    expect(rows.join('')).toBe('夜空に光る星を見た')
+    expect(rows.every((row) => String(row).trim() === row)).toBe(true)
+    const spaced = painted('tumbler', [2.5], { scene: { ...FULL, words: [[2, 3, '夜空', 0], [3, 4, 'に ', 0], [4, 5, '光', 0]] } })[0]
+    expect(spaced.filter(([name]) => name === 'fillText').map(([, body]) => body)).toContain('夜空に')
+  })
+
+  it('길게 끄는 음은 끝날 때까지 울린다', () => {
+    const track = trackOf({ ...FULL, notes: [{ ...SONG.notes[0], start: 0, end: 12, midi: 60 }, { ...SONG.notes[0], start: 1, end: 2, midi: 64 }] }, 'vocals')
+    expect(track.sounding(11).map(([, , midi]) => midi)).toEqual([60])
+    expect(track.sounding(12.1)).toEqual([])
+  })
+
+  it.each(['curtain', 'kurage', 'drift'] as const)('%s: 미리보기 크기와 상관없이 같은 빛을 그린다', (view) => {
+    const light = (scale: number) => painted(view, [7.31], { size: [200, 160], scale })[0].filter(([name]) => name === 'putImageData')
+    expect(light(0.4)).toHaveLength(1)
+    expect(light(0.4)).toEqual(light(1.5))
   })
 
   it.each([...WORD_VIEWS])('%s: 지금 부르는 가사를 쓴다', (view) => {

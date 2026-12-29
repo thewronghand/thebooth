@@ -9,9 +9,9 @@ export function scatter(track: Track): Drawing {
   const lines = new Map<number, { text: string; start: number; end: number }>()
   for (const [start, end, text, line] of track.data.words) {
     const found = lines.get(line)
-    lines.set(line, found ? { text: `${found.text} ${text}`, start: found.start, end } : { text, start, end })
+    lines.set(line, found ? { text: `${found.text}${text}`, start: found.start, end } : { text, start, end })
   }
-  const all = [...lines.values()]
+  const all = [...lines.values()].map((line) => ({ ...line, text: line.text.trimEnd() }))
   const longest = Math.max(1, ...all.map(({ text }) => [...text].length))
   return (s, t) => {
     const reach = s.roomy ? 4 : 2
@@ -40,11 +40,11 @@ export function scatter(track: Track): Drawing {
 }
 
 function balanced(words: readonly string[]): string[] {
-  const target = Math.max(4, Math.ceil(words.join(' ').length / MOST_ROWS))
+  const target = Math.max(4, Math.ceil(words.join('').length / MOST_ROWS))
   return words.reduce<string[]>((rows, word) => {
     const last = rows[rows.length - 1]
-    if (last === undefined || (last.length + word.length + 1 > target && rows.length < MOST_ROWS)) return [...rows, word]
-    return [...rows.slice(0, -1), `${last} ${word}`]
+    if (last === undefined || (last.length + word.length > target && rows.length < MOST_ROWS)) return [...rows, word]
+    return [...rows.slice(0, -1), `${last}${word}`]
   }, [])
 }
 
@@ -99,7 +99,7 @@ export function tumbler(track: Track): Drawing {
   return (s, t) => {
     const { g } = s
     const words = track.line(t).map(([, , text]) => text)
-    const canvas = letter(s, words.length > 0 ? balanced(words) : ['♪'])
+    const canvas = letter(s, words.length > 0 ? balanced(words).map((row) => row.trimEnd()) : ['♪'])
     const radius = s.side * 0.47
     const inner = radius * (0.62 + 0.05 * track.strike(t, 0, 4))
     const sway = [Math.sin(t * 0.7) * 0.025, Math.cos(t * 0.53) * 0.025]

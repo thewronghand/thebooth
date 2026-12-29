@@ -45,10 +45,12 @@ export class Track {
   private readonly starts: readonly number[]
   private readonly hitTimes: readonly number[]
   private readonly loudness: Float32Array
+  private readonly longest: number
 
   constructor(readonly data: TrackData) {
     this.starts = data.notes.map(([start]) => start)
     this.hitTimes = data.hits.map(([at]) => at)
+    this.longest = data.notes.reduce((most, [start, end]) => Math.max(most, end - start), 0)
     const pitches = data.notes.map(([, , midi]) => midi)
     this.low = Math.min(127, ...pitches) - 2
     this.high = Math.max(0, ...pitches) + 2
@@ -129,7 +131,7 @@ export class Track {
   latest(moment: number): number { return bisectRight(this.starts, moment) - 1 }
 
   within(from: number, to: number): readonly Tone[] {
-    return this.data.notes.slice(Math.max(0, bisectRight(this.starts, from - 6)), bisectRight(this.starts, to)).filter(([, end]) => end > from)
+    return this.data.notes.slice(Math.max(0, bisectRight(this.starts, from - this.longest) - 1), bisectRight(this.starts, to)).filter(([, end]) => end > from)
   }
 
   sounding(moment: number): readonly Tone[] { return this.within(moment, moment) }

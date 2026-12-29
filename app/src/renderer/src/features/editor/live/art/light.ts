@@ -156,12 +156,14 @@ export function lit(bloom: number, exposure: number, paint: (light: Light, momen
   let made: { stage: Stage; light: Light } | null = null
   return (stage, moment) => {
     if (made?.stage !== stage) {
-      const shrink = Math.min(1, Math.sqrt(MOST_PIXELS / (stage.width * stage.height)))
-      made = { stage, light: new Light(Math.max(8, Math.round(stage.width * shrink)), Math.max(8, Math.round(stage.height * shrink)), stage.colors) }
+      const [width, height] = [stage.width * stage.glow, stage.height * stage.glow]
+      const shrink = Math.min(1, Math.sqrt(MOST_PIXELS / (width * height)))
+      made = { stage, light: new Light(Math.max(8, Math.round(width * shrink)), Math.max(8, Math.round(height * shrink)), stage.colors) }
     }
     const { light } = made
     light.clear()
     paint(light, moment)
+    stage.g.imageSmoothingQuality = 'high'
     stage.g.drawImage(light.develop(bloom, exposure), 0, 0, stage.width, stage.height)
   }
 }

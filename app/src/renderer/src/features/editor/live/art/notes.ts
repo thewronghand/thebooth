@@ -151,12 +151,14 @@ export function arcs(track: Track): Drawing {
         const met = smooth((now - to) / 0.8)
         const [x0, x1] = [at(from + 0.5), at(to + 0.5)]
         const live = Math.floor(now) === to ? 1 : 0
+        const half = (x1 - x0) / 2
+        const apart = Math.min(s.unit * 1.5, half / 3)
         for (let strand = 0; strand < 5; strand++) {
           s.g.beginPath()
-          s.g.arc((x0 + x1) / 2, s.y, (x1 - x0) / 2 + (strand - 2) * s.unit * 1.5, Math.PI, Math.PI + Math.PI * Math.max(0.0001, now > to ? met : 0), to % 2 === 1)
+          s.g.arc((x0 + x1) / 2, s.y, half + (strand - 2) * apart, Math.PI, Math.PI + Math.PI * Math.max(0.0001, now > to ? met : 0), to % 2 === 1)
           s.stroke(live ? s.accent : -1, 0.16 + 0.6 * live, 0.4)
         }
-        s.g.beginPath(); s.g.arc((x0 + x1) / 2, s.y, (x1 - x0) / 2, 0, TURN); s.stroke(-1, 0.05, 0.5)
+        s.g.beginPath(); s.g.arc((x0 + x1) / 2, s.y, half, 0, TURN); s.stroke(-1, 0.05, 0.5)
       }
     })
     const steps = Math.round(radius * 1.94 / s.unit / 1.5)

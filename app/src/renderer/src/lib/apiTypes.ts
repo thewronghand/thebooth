@@ -109,7 +109,7 @@ export interface PendingVisualizerRequest { id: string; frames: number }
 export interface PictureCloseup { box: LayerBox; zoom: number; focus: [number, number] }
 export interface PlaybackKeys { semitones: number[] }
 export interface PreviewPeak { reduction_db: number }
-export interface PreviewSubtitles { ass: string; overflow: number; layout?: SceneLayout }
+export interface PreviewSubtitles { ass: string; overflow: number; layout?: SceneLayout; words?: LyricWord[] }
 export interface PreviewVideoReady { ready: true }
 export interface PreviewVideoResult { song_id: string; ready: true }
 export interface ProjectPath { path: string }

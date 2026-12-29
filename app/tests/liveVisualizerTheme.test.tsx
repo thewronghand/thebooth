@@ -39,6 +39,23 @@ it('떠 있는 미리보기는 테마를 바꾸면 장면을 다시 받지 않�
   expect(getVisualizerScene).toHaveBeenCalledTimes(1)
 })
 
+it('타이밍을 고치면 장면을 다시 받지 않고 새 시각의 낱말로 그린다', async () => {
+  const getVisualizerScene = vi.fn().mockResolvedValue({ notes: [], shade: [], words: [[1, 2, '작은', 0]] } as unknown as VisualizerScene)
+  const api = { getVisualizerScene } as unknown as Api
+  const shown: { words?: string } = {}
+  harness = new HookHarness(() => {
+    const tree = LiveVisualizer({ api, songId: 'song', square: 'starwords', wide: 'off', semitones: 0, opacity: 60, revision: 'r', words: shown.words, audio: { current: null }, drawRef: { current: null } })
+    const canvas = findElement(tree, (item) => item.type === 'canvas')!
+    ;(canvas.props.ref as { current: unknown }).current = { width: 1, height: 1, getBoundingClientRect: () => ({ width: 640, height: 360 }), getContext: () => null }
+    return tree
+  })
+  const drawn = async () => { await harness!.flush(); await harness!.flush(); return (livePainters.mock.lastCall?.[0] as VisualizerScene | undefined)?.words }
+  await vi.waitFor(async () => expect(await drawn()).toEqual([[1, 2, '작은', 0]]))
+  shown.words = '[[1.5,2.5,"작은",0]]'; harness.rerender()
+  expect(await drawn()).toEqual([[1.5, 2.5, '작은', 0]])
+  expect(getVisualizerScene).toHaveBeenCalledTimes(1)
+})
+
 const SPLIT = { second: 'graph' } as const
 
 it('장면의 레이아웃이 화면에 보이는 자막의 레이아웃과 다르면 그리지 않는다', async () => {

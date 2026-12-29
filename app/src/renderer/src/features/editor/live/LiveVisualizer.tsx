@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { errorMessage, type Api, type BoxTone, type LayoutChoice, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
+import { errorMessage, type Api, type BoxTone, type LayoutChoice, type LyricWord, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
@@ -27,11 +27,12 @@ interface Props {
   semitones: number
   opacity: number
   revision: string
+  words?: string
   audio: RefObject<PlaybackClock | null>
   drawRef: RefObject<(() => void) | null>
 }
 
-export function LiveVisualizer({ api, songId, square, wide, split, layout, shownLayout, boxTone, background, semitones, opacity, revision, audio, drawRef }: Props) {
+export function LiveVisualizer({ api, songId, square, wide, split, layout, shownLayout, boxTone, background, semitones, opacity, revision, words, audio, drawRef }: Props) {
   const style = useVisualizerStyle()
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
@@ -49,7 +50,7 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
       .catch((error: unknown) => { if (!signal.aborted) setLoaded({ wanted, data: null, failure: errorMessage(error, LOAD_FAILED) }) })
   }, [api, songId, query, wanted])
 
-  const painters = useMemo(() => data ? livePainters(data, square, wide, semitones, style, split) : [], [data, square, wide, semitones, style, split])
+  const painters = useMemo(() => data ? livePainters(words === undefined ? data : { ...data, words: JSON.parse(words) as LyricWord[] }, square, wide, semitones, style, split) : [], [data, words, square, wide, semitones, style, split])
   const look = useMemo<Look | null>(() => data ? lookOf(data, opacity) : null, [data, opacity])
 
   function layer(width: number, height: number): FadeLayer | null {

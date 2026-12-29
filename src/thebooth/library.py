@@ -340,7 +340,7 @@ class Library:
         song_id: str,
         screen: song_preview.PreviewScreen,
         draft: list[TimingUpdate],
-    ) -> tuple[str, int, list[TimingProblem]]:
+    ) -> song_preview.SubtitlePreview:
         return song_preview.preview_subtitles(self, song_id, screen, draft)
 
     def visualizer_scene(self, song_id: str, choice: song_preview.SceneChoice) -> VisualizerScene:

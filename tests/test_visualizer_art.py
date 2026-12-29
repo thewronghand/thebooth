@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import json
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, cast, get_args
 
 import numpy as np
 import pytest
@@ -19,7 +19,8 @@ from thebooth.audio import SAMPLE_RATE
 from thebooth.lyric_words import lyric_words
 from thebooth.lyrics import LyricUnit
 from thebooth.song_export import Drawing
-from thebooth.song_preview import SceneChoice
+from thebooth.song_preview import PreviewScreen, SceneChoice
+from thebooth.timing_batch import TimingUpdate
 from thebooth.visualizer.common import ArtStyle, Scene, Slots, SlotSources
 from thebooth.visualizer.sound import (
     STYLE_PARTS,
@@ -115,12 +116,48 @@ def test_words_carry_their_time_and_line() -> None:
     )
     words = lyric_words(units, aligned)
     assert [(text, line) for _, _, text, line in words] == [
-        ("작은", 0),
+        ("작은 ", 0),
         ("불빛", 0),
         ("夜空に光", 1),
         ("る星を", 1),
     ]
     assert words[0][:2] == (1.0, 1.5) and words[3][0] == pytest.approx(3.4)
+
+
+def test_long_korean_words_stay_whole() -> None:
+    def spread(text: str, begin: float) -> list[tuple[str, float, float]]:
+        return [(char, begin + at / 10, begin + (at + 1) / 10) for at, char in enumerate(text)]
+
+    units = [_unit("사랑하였습니다 그대", 0), _unit("君の声が 聞こえるよ", 1)]
+    aligned = _aligned(
+        [("사랑하였습니다", 1.0, 1.7), ("그대", 2.0, 2.4)],
+        [*spread("君の声が", 5.0), *spread("聞こえるよ", 6.0)],
+    )
+    found = lyric_words(units, aligned)
+    assert [text for _, _, text, line in found if line == 0] == ["사랑하였습니다 ", "그대"]
+    assert "".join(text for _, _, text, line in found if line == 1) == "君の声が 聞こえるよ"
+
+
+def test_the_preview_sends_words_with_unsaved_timing(
+    pictured: tuple[library.Library, library.Song],
+) -> None:
+    lib, song = pictured
+
+    def words(view: str, draft: list[TimingUpdate]) -> Any:
+        screen = PreviewScreen("1280x720", False, 60, square_view=cast(Any, view))
+        return lib.preview_subtitles(song.id, screen, draft).words
+
+    saved = words("starwords", [])
+    scene = lib.visualizer_scene(song.id, SceneChoice(square_view="starwords"))
+    assert saved and list(saved) == scene["words"]
+    block = lib.timing_blocks(song.id)[0]
+    moved: TimingUpdate = {
+        "index": block["index"],
+        "chars": [[char["start"] + 0.1, char["end"] + 0.1] for char in block["chars"]],
+    }
+    shifted = words("starwords", [moved])
+    assert shifted[0][0] == pytest.approx(saved[0][0] + 0.1, abs=0.002)
+    assert words("keys", [moved]) is None
 
 
 def test_the_words_and_notes_match_in_the_preview_the_video_and_the_phone(

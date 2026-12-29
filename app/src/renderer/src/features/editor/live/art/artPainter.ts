@@ -9,6 +9,7 @@ import { Track, type Tone } from './track'
 
 const SURFACE_FAILED = '그림판을 만들지 못했습니다.'
 const LEVEL_COUNT = 48
+const GLOW_SCALE = 1.5
 
 export const THEME_COLORS: Readonly<Record<VisualizerStyle, Colors | null>> = {
   smooth: null,
@@ -68,7 +69,7 @@ export class ArtPainter implements SlotPainter {
     const image = new OffscreenCanvas(width, height)
     const context = image.getContext('2d')
     if (!context) throw new Error(SURFACE_FAILED)
-    this.sheet = { image, context, stage: new Stage(context, width, height, this.colors, scale) }
+    this.sheet = { image, context, stage: new Stage(context, width, height, this.colors, scale, this.style === 'smooth' ? GLOW_SCALE / scale : 1) }
     return this.sheet
   }
 }

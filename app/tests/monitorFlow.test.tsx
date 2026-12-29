@@ -93,6 +93,10 @@ it('비주얼라이저 칸을 켜면 어떤 조합이든 재생 키를 실어 �
   views = { squareView: 'off', wideView: 'heat' }; parent.rerender(); await settle()
   expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'off', wide_view: 'heat' }))
   expect(layer()?.props).toEqual(expect.objectContaining({ square: 'off', wide: 'heat', semitones: -3 }))
+  expect(layer()?.props.words).toBeUndefined()
+  preview.mockResolvedValue({ ass: 'ASS', overflow: 0, words: [[1, 2, '작은', 0]] })
+  views = { squareView: 'starwords', wideView: 'off' }; parent.rerender(); await settle()
+  expect(layer()?.props.words).toBe('[[1,2,"작은",0]]')
   const stageChildren = (element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.children as unknown[]).filter(Boolean) as Element[]
   const order = stageChildren.map((item) => typeof item.type === 'function' ? item.type.name : item.type)
   expect(order.indexOf('LiveVisualizer')).toBeGreaterThanOrEqual(0)

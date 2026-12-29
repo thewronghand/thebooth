@@ -34,10 +34,11 @@ export function census(track: Track): Drawing {
     const [wide, tall] = [s.width * 0.89 / columns, s.height * 0.88 / rows]
     const counts = new Map<number, { count: number; last: number; pitch: number }>()
     let most = 1
+    const columnOf = (moment: number) => Math.floor(((track.bar(moment) % 4) + 4) % 4 / 4 * columns)
     for (let index = 0; index <= track.latest(t); index++) {
       const [start, end, midi] = track.data.notes[index]
       const row = rows - 1 - Math.min(rows - 1, Math.floor(track.height(midi) * rows))
-      const [from, to] = [Math.floor((track.bar(start) % 4) / 4 * columns), Math.floor((track.bar(Math.min(end, t) - 0.02) % 4) / 4 * columns)]
+      const [from, to] = [columnOf(start), columnOf(Math.min(end, t) - 0.02)]
       for (let column = from; column <= Math.max(from, to) && column < columns; column++) {
         const key = row * columns + column
         const found = counts.get(key)
@@ -63,7 +64,7 @@ export function census(track: Track): Drawing {
         if (fresh > 0.1) { s.g.strokeStyle = s.color(1, fresh); s.g.lineWidth = s.unit * 0.8; s.g.strokeRect(x + s.unit * 0.4, y + s.unit * 0.4, wide - s.unit * 0.8, tall - s.unit * 0.8) }
       }
     }
-    const at = left + (track.bar(t) % 4) / 4 * columns * wide
+    const at = left + ((track.bar(t) % 4) + 4) % 4 / 4 * columns * wide
     s.line([at, top - s.unit * 2], [at, top + rows * tall + s.unit * 2], -1, 0.8, 0.5)
     for (let bar = 0; bar < 4; bar++) s.label(left + bar / 4 * columns * wide, top + rows * tall + s.unit * 6, String(bar + 1))
     for (let midi = Math.ceil(track.low); midi < track.high; midi++) if (pitchClass(midi) === 0) s.label(left - s.unit * 2, top + rows * tall * (1 - track.height(midi)), noteName(midi), 'right')
