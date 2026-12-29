@@ -82,7 +82,7 @@ interface Berry { x: number; y: number; radius: number; turn: number; alpha: num
 function berry(s: Stage, { x, y, radius, turn, alpha }: Berry): void {
   const { g } = s
   const haze = g.createRadialGradient(x, y, 0, x, y, radius)
-  haze.addColorStop(0, s.color(1, 0.86 * alpha)); haze.addColorStop(0.55, s.color(0.85, 0.78 * alpha)); haze.addColorStop(0.8, s.color(0.7, 0.42 * alpha)); haze.addColorStop(1, s.color(0.6, 0))
+  haze.addColorStop(0, s.color(0.6, 0.9 * alpha)); haze.addColorStop(0.55, s.color(0.5, 0.8 * alpha)); haze.addColorStop(0.8, s.color(0.4, 0.42 * alpha)); haze.addColorStop(1, s.color(0.3, 0))
   s.g.beginPath(); g.arc(x, y, radius, 0, TURN); g.fillStyle = haze; g.fill()
   const [cx, cy] = [x + Math.cos(turn) * radius * 0.16, y + Math.sin(turn) * radius * 0.16]
   s.trace(Array.from({ length: 10 }, (_, point): Point => {

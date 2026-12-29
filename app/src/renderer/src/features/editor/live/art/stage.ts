@@ -44,6 +44,13 @@ export class Stage {
 
   get white(): readonly number[] { return this.ink }
 
+  shade(key: 'black' | 'white' | 'gleam'): string {
+    const ground = parse(this.colors.ground)
+    const [dark, bright] = this.paper ? [this.ink, [255, 255, 255]] : [ground, this.ink]
+    const part = { black: 0.07, gleam: 0.18, white: 0.97 }[key]
+    return `rgb(${[0, 1, 2].map((channel) => Math.round(dark[channel] + (bright[channel] - dark[channel]) * part)).join(',')})`
+  }
+
   get roomy(): boolean { return this.side / this.scale >= ROOMY }
 
   private rgb(place: number): Rgb {

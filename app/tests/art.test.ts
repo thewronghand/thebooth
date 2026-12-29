@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LayerBox, SoundSource, VisualizerStyle } from '@/lib/api'
 import { PIECES, type ArtView } from '@/features/editor/live/art/catalog'
-import { trackOf } from '@/features/editor/live/art/artPainter'
+import { THEME_COLORS, trackOf } from '@/features/editor/live/art/artPainter'
 import { livePainters, slotPainters } from '@/features/editor/live/live'
+import type { Look } from '@/features/editor/live/look'
 import type { Scene } from '@/features/editor/live/scene'
 import type { Sound } from '@/features/editor/live/sound'
 import { ART_GROUPS, drawsSound } from '@/features/editor/visualizer'
@@ -45,6 +46,7 @@ const SILENT: Scene = { ...FULL, sound: { levels: { rate: 30, count: 48, values:
 
 const pixels = (data: Uint8ClampedArray) => createHash('sha256').update(data).digest('hex')
 let sheets: { width: number; height: number; calls: Call[] }[] = []
+let developed: Uint8ClampedArray[] = []
 
 function letters(width: number, height: number): ImageData {
   const image = new ImageData(width, height)
@@ -54,6 +56,7 @@ function letters(width: number, height: number): ImageData {
 
 beforeEach(() => {
   sheets = []
+  developed = []
   vi.stubGlobal('ImageData', class {
     readonly data: Uint8ClampedArray
     constructor(readonly width: number, readonly height: number) { this.data = new Uint8ClampedArray(width * height * 4) }
@@ -67,7 +70,7 @@ beforeEach(() => {
       const extra = Object.fromEntries<(...args: unknown[]) => unknown>(EXTRA_METHODS.map((name) => [name, (...args) => { calls.push([name, ...args]) }]))
       const gradient = (...args: unknown[]) => { calls.push(['gradient', ...args]); return { addColorStop: (...stop: unknown[]) => { calls.push(['stop', ...stop]) } } }
       extra.arc = (...args) => { if (Number(args[2]) < 0) throw new Error(`음수 반지름 ${String(args[2])}`); calls.push(['arc', ...args]) }
-      extra.putImageData = (image: unknown) => { calls.push(['putImageData', pixels((image as ImageData).data)]) }
+      extra.putImageData = (image: unknown) => { const { data } = image as ImageData; developed.push(data); calls.push(['putImageData', pixels(data)]) }
       extra.getImageData = (_x: unknown, _y: unknown, width: unknown, height: unknown) => letters(Number(width), Number(height))
       extra.createImageData = (width: unknown, height: unknown) => new ImageData(Number(width), Number(height))
       return new Proxy(known, { get: (object, key: string) => extra[key] ?? (key.endsWith('Gradient') ? gradient : object[key]) })
@@ -76,15 +79,15 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
-interface Choice { size?: readonly [number, number]; style?: VisualizerStyle; source?: SoundSource; scene?: Scene; scale?: number }
+interface Choice { size?: readonly [number, number]; style?: VisualizerStyle; source?: SoundSource; scene?: Scene; scale?: number; look?: Look }
 
-function painted(view: ArtView, moments: readonly number[], { size = [290, 290], style = 'smooth', source = 'both', scene = FULL, scale = 1 }: Choice = {}): Call[][] {
+function painted(view: ArtView, moments: readonly number[], { size = [290, 290], style = 'smooth', source = 'both', scene = FULL, scale = 1, look = LOOK }: Choice = {}): Call[][] {
   const box: LayerBox = [40, 100, 40 + size[0], 100 + size[1]]
   const before = sheets.length
   const [painter] = slotPainters(scene, view, 'off', { square: box, wide: box }, style, { sources: { square: source } })
   return moments.map((moment) => {
     for (const { calls } of sheets) calls.length = 0
-    painter.cover?.(recorder().context, LOOK, moment, scale)
+    painter.cover?.(recorder().context, look, moment, scale)
     return sheets.slice(before).flatMap(({ calls }) => calls.map(([name, ...args]): Call => [name, ...args.map((value) => typeof value === 'object' ? String(name) : value)]))
   })
 }
@@ -238,5 +241,43 @@ describe('자기 색을 가진 그림', () => {
     painted('string', [3], { size: [200, 100], scale: 1.5 })
     painted('string', [3], { size: [200, 100], style: 'dots', scale: 1.5 })
     expect(sheets.filter(({ width }) => width > 1).map(({ width, height }) => [width, height])).toEqual([[300, 150], [100, 50]])
+  })
+
+  it.each(STYLES)('%s: 모든 그림이 둘레의 밝기에 맞춘 테마 색으로 바탕을 칠한다', (style) => {
+    for (const tone of ['dark', 'light'] as const) {
+      const look: Look = { shade: [[0, tone]], opacity: 90 }
+      for (const view of VIEWS) {
+        painted(view, [7.31], { size: [104, 136], style, look })
+        const grounds = sheets.splice(0).flatMap(({ calls }) => calls.filter(([name, value, hue]) => name === 'set' && value === 'fillStyle' && hue === THEME_COLORS[style][tone].ground))
+        expect(grounds.length, `${view} ${tone}`).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('밝기가 바뀌는 동안 두 색의 그림을 겹치고, 칸의 불투명도는 그대로 둔다', () => {
+    const box: LayerBox = [0, 0, 100, 100]
+    const [painter] = slotPainters(FULL, 'string', 'off', { square: box, wide: box }, 'smooth')
+    const alphas = (moment: number) => {
+      const [context, laid, kept] = [recorder().context, [] as number[], [] as number[]]
+      Object.assign(context, { globalAlpha: 1 })
+      const target = new Proxy(context, { get: (object, key: keyof typeof context) => ({
+        save: () => { kept.push(object.globalAlpha) }, restore: () => { object.globalAlpha = kept.pop() ?? 1 }, drawImage: () => { laid.push(object.globalAlpha) }
+      } as Partial<Record<string, unknown>>)[key] ?? object[key] })
+      painter.paint(target, { shade: [[0, 'dark'], [10, 'light']], opacity: 90 }, moment)
+      return laid
+    }
+    const [solid] = alphas(5)
+    expect(alphas(5)).toHaveLength(1)
+    expect(alphas(15)).toEqual([solid])
+    const [under, over] = alphas(10)
+    expect(over).toBeCloseTo(solid / 2)
+    expect(over + under * (1 - over)).toBeCloseTo(solid)
+  })
+
+  it.each(['curtain', 'kurage', 'drift'] as const)('%s: 밝은 바탕에서는 빛 대신 바탕보다 어두운 잉크로 그린다', (view) => {
+    painted(view, [7.31], { size: [120, 100], look: { shade: [[0, 'light']], opacity: 90 } })
+    const reds = developed[0].filter((_, index) => index % 4 === 0)
+    expect(Math.max(...reds)).toBeLessThanOrEqual(0xe9)
+    expect(Math.min(...reds)).toBeLessThan(0xe9 - 40)
   })
 })

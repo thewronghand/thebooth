@@ -123,10 +123,10 @@ export function keys(track: Track): Drawing {
       if (Math.abs(left) > long * 0.6) return
       const on = lit(midi)
       const height = dark ? tall * 0.62 : tall
-      g.fillStyle = dark ? '#1b1b1a' : '#e6e1d5'
+      g.fillStyle = s.shade(dark ? 'black' : 'white')
       g.fillRect(left, -tall / 2, width, height)
-      if (on > 0) s.bar(left, -tall / 2, width, height, track.height(midi) < 0.36 ? 1 : 0, on * (dark ? 1 : 0.85))
-      if (dark && on < 0.5) { g.fillStyle = '#34332f'; g.fillRect(left + width * 0.18, -tall / 2, width * 0.64, height * 0.9) }
+      if (on > 0) s.bar(left, -tall / 2, width, height, track.height(midi) < 0.36 ? 0.33 : s.accent, on * (dark ? 1 : 0.85))
+      if (dark && on < 0.5) { g.fillStyle = s.shade('gleam'); g.fillRect(left + width * 0.18, -tall / 2, width * 0.64, height * 0.9) }
       if (!dark) { g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(left, tall / 2 - s.unit * (on > 0.5 ? 0.8 : 2), width, s.unit * (on > 0.5 ? 0.8 : 2)) }
     }
     g.save()

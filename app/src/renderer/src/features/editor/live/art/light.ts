@@ -53,6 +53,7 @@ export class Light {
   private readonly context: OffscreenCanvasRenderingContext2D
   private readonly ramp: Float32Array
   private readonly floor: readonly number[]
+  private readonly paper: boolean
   gain = 1
   private red = 0
   private green = 0
@@ -67,8 +68,10 @@ export class Light {
     const context = this.canvas.getContext('2d')
     if (!context) throw new Error(SURFACE_FAILED)
     this.context = context
-    this.ramp = rampOf(hues)
     this.floor = linear(ground)
+    this.paper = this.floor[1] > 0.5
+    const ramp = rampOf(hues)
+    this.ramp = this.paper ? ramp.map((value) => 1 - value) : ramp
   }
 
   clear(): void { for (const channel of this.light) channel.fill(0) }
@@ -136,13 +139,15 @@ export class Light {
         const column = Math.floor(across)
         const right = across - column
         const spot = row * low + column
-        const shade = 1 - 1.1 * ((x / width - 0.5) ** 2 + edge)
+        const shade = this.paper ? 1 : 1 - 1.1 * ((x / width - 0.5) ** 2 + edge)
         const grain = NOISE[(at * 7 + y * 131) & (GRAIN - 1)]
         for (let channel = 0; channel < 3; channel++) {
           const soft = glow[channel]
           const halo = (soft[spot] * (1 - right) + soft[spot + 1] * right) * (1 - lower) + (soft[spot + low] * (1 - right) + soft[spot + low + 1] * right) * lower
-          const power = ((light[channel][at] + halo * bloom) * exposure + this.floor[channel]) * shade
-          data[at * 4 + channel] = TONE[Math.min(TONES - 1, Math.floor(Math.sqrt(power / BRIGHTEST) * TONES))] + grain
+          const power = (light[channel][at] + halo * bloom) * exposure
+          data[at * 4 + channel] = this.paper
+            ? 255 * (this.floor[channel] * Math.exp(-power)) ** (1 / GAMMA)
+            : TONE[Math.min(TONES - 1, Math.floor(Math.sqrt((power + this.floor[channel]) * shade / BRIGHTEST) * TONES))] + grain
         }
         data[at * 4 + 3] = 255
       }
@@ -153,14 +158,15 @@ export class Light {
 }
 
 export function lit(bloom: number, exposure: number, paint: (light: Light, moment: number) => void): Drawing {
-  let made: { stage: Stage; light: Light } | null = null
+  const lights = new WeakMap<Stage, Light>()
   return (stage, moment) => {
-    if (made?.stage !== stage) {
+    let light = lights.get(stage)
+    if (!light) {
       const [width, height] = [stage.width * stage.glow, stage.height * stage.glow]
       const shrink = Math.min(1, Math.sqrt(MOST_PIXELS / (width * height)))
-      made = { stage, light: new Light(Math.max(8, Math.round(width * shrink)), Math.max(8, Math.round(height * shrink)), stage.colors) }
+      light = new Light(Math.max(8, Math.round(width * shrink)), Math.max(8, Math.round(height * shrink)), stage.colors)
+      lights.set(stage, light)
     }
-    const { light } = made
     light.clear()
     paint(light, moment)
     stage.g.imageSmoothingQuality = 'high'

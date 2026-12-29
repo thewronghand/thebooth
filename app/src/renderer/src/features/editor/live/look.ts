@@ -9,7 +9,7 @@ export type Surface = Context & Pick<CanvasRenderingContext2D, 'clearRect' | 'se
 
 export const FONT_FAMILY = 'thebooth-visualizer-mono'
 export const MIN_PANEL_OPACITY = 85
-const CHANGE_SECONDS = 0.8
+export const CHANGE_SECONDS = 0.8
 const TEXT_CHANGE_SECONDS = 0.16
 const HALO_WIDTH = 3.2
 
