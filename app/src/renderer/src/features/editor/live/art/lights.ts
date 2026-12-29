@@ -7,7 +7,6 @@ const STEPS = 64
 const DESIGN_PIXELS = 245_000
 const DESIGN_SIDE = 224
 const MOST_GAIN = 1.4
-
 const PAPER_GAIN = 2.6
 
 export function curtain(track: Track): Drawing {

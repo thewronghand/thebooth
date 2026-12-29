@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LayerBox, SoundSource, VisualizerStyle } from '@/lib/api'
 import { PIECES, type ArtView } from '@/features/editor/live/art/catalog'
 import { THEME_COLORS, trackOf } from '@/features/editor/live/art/artPainter'
-import { balanced } from '@/features/editor/live/art/type'
+import { balanced, breadth } from '@/features/editor/live/art/type'
 import { livePainters, slotPainters } from '@/features/editor/live/live'
 import type { Look } from '@/features/editor/live/look'
 import type { Scene } from '@/features/editor/live/scene'
@@ -178,11 +178,27 @@ describe('새 비주얼라이저 그림', () => {
     expect(balanced(['오늘'], 300)).toEqual(['오늘'])
     expect(balanced(['노래', '해요 ', '우리'], 300)).toEqual(['노래해요', '우리'])
     expect(balanced(['夜空に', '光る', '星を'], 300)).toEqual(['夜空に', '光る', '星を'])
+    expect(balanced(['夜空に光', 'る星を見', '上げて ', '君と'], 300)).toEqual(['夜空に光', 'る星を見', '上げて 君と'])
     const size = (body: string) => {
       const [calls] = painted('tumbler', [2.5], { scene: { ...FULL, words: [[2, 3, body, 0]] } })
       return Math.max(...sheets.flatMap(({ calls }) => calls).concat(calls).filter(([name, key]) => name === 'set' && key === 'font').map(([, , font]) => parseFloat(String(font).split(' ')[1])))
     }
     expect(size('tonight')).toBeGreaterThan(size('노래하던밤에') * 1.3)
+  })
+
+  it.each(['call our names tonight', '우리 이름을 불러 봐요', '夜空に光る星を', 'don’t 멈추지 마 …'])('「%s」: 글꼴의 실제 폭으로도 Tumbler와 Scatter의 칸을 넘지 않는다', (line) => {
+    const actual = (text: string) => Array.from(text).reduce((sum, letter) => sum + (/[가-힣ぁ-ん一-龥]/.test(letter) ? 1 : 0.602), 0)
+    const words: Scene['words'] = (line.match(/\S+\s*/g) ?? []).map((text, index) => [2 + index, 3 + index, text, 0])
+    const sizeOf = (calls: readonly Call[]) => Math.max(...calls.filter(([name, key]) => name === 'set' && key === 'font').map(([, , font]) => parseFloat(String(font).split(' ')[1])))
+    const rows = balanced(words.map(([, , text]) => text), 300)
+    painted('tumbler', [2.5], { scene: { ...FULL, words } })
+    expect(Math.max(...rows.map(actual)) * sizeOf(sheets.flatMap(({ calls }) => calls).filter(([name, key, font]) => name !== 'set' || key !== 'font' || String(font).startsWith('700')))).toBeLessThanOrEqual(300)
+    const [calls] = painted('scatter', [2.5], { size: [290, 290], scene: { ...FULL, words } })
+    expect(actual(line) * sizeOf(calls)).toBeLessThanOrEqual(290)
+  })
+
+  it('둥근 따옴표와 말줄임표를 곧은 따옴표만큼 좁게 센다', () => {
+    expect(breadth('don’t “…”')).toBeCloseTo(breadth("don't '.'"))
   })
 
   it('Scatter는 영문을 한글보다 촘촘히 놓아 더 크게 쓴다', () => {

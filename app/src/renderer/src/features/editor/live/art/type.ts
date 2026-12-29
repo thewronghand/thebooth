@@ -4,11 +4,12 @@ import { chance, mix, noise, smooth, type Track } from './track'
 
 const TURN = Math.PI * 2
 const MOST_ROWS = 3
-const NARROW = 0.58
-const FIRST_WIDE = 0x1100
+const NARROW = 0.61
+const WIDE = /[\u1100-\u11ff\u2e80-\ud7ff\uf900-\ufaff\uff00-\uffef]|[\u{1f000}-\u{3ffff}]/u
+const UNSPACED = /[\u3040-\u30ff\u3400-\u9fff]/u
 const LARGEST = 72
 
-const breadth = (text: string): number => Array.from(text).reduce((sum, letter) => sum + ((letter.codePointAt(0) ?? 0) < FIRST_WIDE ? NARROW : 1), 0)
+export const breadth = (text: string): number => Array.from(text).reduce((sum, letter) => sum + (WIDE.test(letter) ? 1 : NARROW), 0)
 
 interface Turn { from: number; to: number; part: number; index: number }
 
@@ -64,9 +65,16 @@ function splits(words: readonly string[], most: number): string[][] {
   return [whole, ...words.slice(1).flatMap((_, index) => splits(words.slice(index + 1), most - 1).map((rest) => [words.slice(0, index + 1).join('').trimEnd(), ...rest]))]
 }
 
+function breakable(words: readonly string[]): string[] {
+  return words.reduce<string[]>((parts, word) => {
+    const before = parts.at(-1)
+    const joined = before !== undefined && !/\s$/.test(before) && !(UNSPACED.test(before.slice(-1)) && UNSPACED.test(word.slice(0, 1)))
+    return joined ? [...parts.slice(0, -1), before + word] : [...parts, word]
+  }, [])
+}
+
 export function balanced(words: readonly string[], sheet: number): string[] {
-  const spaced = words.join('').match(/\S+\s*/g) ?? []
-  return splits(spaced.length > 1 ? spaced : words, MOST_ROWS).reduce((best, rows) => largest(rows, sheet) > largest(best, sheet) ? rows : best)
+  return splits(breakable(words), MOST_ROWS).reduce((best, rows) => largest(rows, sheet) > largest(best, sheet) ? rows : best)
 }
 
 export function tumbler(track: Track): Drawing {
