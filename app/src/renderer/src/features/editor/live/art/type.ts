@@ -7,6 +7,7 @@ const MOST_ROWS = 3
 const NARROW = 0.61
 const WIDE = /[\u1100-\u11ff\u2460-\u24ff\u2e80-\ud7ff\uf900-\ufaff\uff00-\uffef]|[\u{1f000}-\u{3ffff}]/u
 const LARGEST = 72
+const WORTH_CUTTING = 1.2
 
 export const breadth = (text: string): number => Array.from(text).reduce((sum, letter) => sum + (WIDE.test(letter) ? 1 : NARROW), 0)
 
@@ -64,9 +65,13 @@ function splits(words: readonly string[], most: number): string[][] {
   return [whole, ...words.slice(1).flatMap((_, index) => splits(words.slice(index + 1), most - 1).map((rest) => [words.slice(0, index + 1).join('').trimEnd(), ...rest]))]
 }
 
+const fullest = (words: readonly string[], sheet: number): string[] =>
+  splits(words, MOST_ROWS).reduce((best, rows) => largest(rows, sheet) > largest(best, sheet) ? rows : best)
+
 export function balanced(words: readonly string[], sheet: number): string[] {
-  const spaced = words.join('').match(/\S+\s*/g) ?? []
-  return [...splits(spaced, MOST_ROWS), ...splits(words, MOST_ROWS)].reduce((best, rows) => largest(rows, sheet) > largest(best, sheet) ? rows : best)
+  const spaced = fullest(words.join('').match(/\S+\s*/g) ?? [], sheet)
+  const cut = fullest(words, sheet)
+  return largest(cut, sheet) > largest(spaced, sheet) * WORTH_CUTTING ? cut : spaced
 }
 
 export function tumbler(track: Track): Drawing {

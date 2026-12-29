@@ -178,6 +178,7 @@ describe('새 비주얼라이저 그림', () => {
     expect(balanced(['오늘'], 300)).toEqual(['오늘'])
     expect(balanced(['夜空に', '光る', '星を'], 300)).toEqual(['夜空に', '光る', '星を'])
     expect(balanced(['夜空に光', 'る星を見', '上げて ', '君と'], 300)).toEqual(['夜空に光', 'る星を見', '上げて 君と'])
+    expect(balanced(['love ', 'Danc', 'ing踊', 'る ', '光る星を', 'yeah ', 'Danc', 'ing踊', 'る ', 'yeah'], 300).join('|')).not.toMatch(/Danc\||踊\|/)
     expect(balanced(['夜空に、', '光る星を', '見'], 300)).toEqual(['夜空に、', '光る星を', '見'])
     expect(balanced(['遠い日々', 'を思い出', 'す'], 300)).toEqual(['遠い日々', 'を思い出', 'す'])
     const size = (body: string) => {
