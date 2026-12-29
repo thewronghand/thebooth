@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from thebooth import models, song_shade, tools, video_options
+from thebooth import models, song_notes, song_shade, tools, video_options
 from thebooth.export_plan import PRACTICE_LABEL, boxed, shows_screen, subtitled
 from thebooth.make_options import VideoRenderer
 from thebooth.prepared_job import PreparedJob
@@ -116,7 +116,9 @@ def _collect(
     small_views = (options.third_view, options.fourth_view)
     # 음표가 없으면 비주얼라이저를 그리지 않으므로 작은 칸의 자리도 비워 두지 않는다.
     layout = choose_layout(
-        options.layout, chosen, small=has_notes and uses_small_boxes(small_views)
+        options.layout,
+        chosen,
+        small=uses_small_boxes(small_views) and bool(song_notes.saved_notes(lib, song)),
     )
     shown = slots(
         options.square_view,
