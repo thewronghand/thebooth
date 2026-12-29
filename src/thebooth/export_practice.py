@@ -105,6 +105,7 @@ def _content(
             small=scene.small,
             sound=scene.sound,
             sources=scene.sources,
+            words=scene.words,
         )
         if scene is not None
         else None,

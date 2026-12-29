@@ -57,14 +57,14 @@ export function tally(track: Track): Drawing {
     const end = t + window * (s.width - now) / (now - left)
     for (let bar = Math.ceil(track.bar(t - window)); bar < track.bar(end); bar++) {
       const at = x(track.timeOfBar(bar))
-      s.line(at, s.height * 0.04, at, s.height * 0.95, -1, 0.17, 0.5)
+      s.line([at, s.height * 0.04], [at, s.height * 0.95], -1, 0.17, 0.5)
       s.label(at + s.unit * 2.5, s.height * 0.05, String(bar + 1))
     }
     const shade = s.g.createLinearGradient(now - s.unit * 22, 0, now, 0)
     shade.addColorStop(0, s.color(0.3, 0)); shade.addColorStop(1, s.color(0.3, 0.6))
     s.g.fillStyle = shade
     s.g.fillRect(now - s.unit * 22, 0, s.unit * 22, s.height)
-    s.line(now, 0, now, s.height, -1, 0.9, 1)
+    s.line([now, 0], [now, s.height], -1, 0.9, 1)
     s.g.lineCap = 'butt'
     for (const [start, stop, midi] of track.within(t - window, end)) {
       const [x0, x1, row] = [x(start), x(stop), y(midi)]
@@ -73,12 +73,12 @@ export function tally(track: Track): Drawing {
       if (start > t) {
         s.g.strokeStyle = s.color(-1, 0.32); s.g.lineWidth = s.unit * 0.6
         s.g.strokeRect(x0 - box / 2, row - box / 2, box, box)
-        s.line(x0 + box / 2, row, x1, row, -1, 0.22, 0.6)
+        s.line([x0 + box / 2, row], [x1, row], -1, 0.22, 0.6)
         continue
       }
       const age = clamp((t - start) / window)
       const hit = Math.exp(-(t - start) * 5)
-      s.line(x0, row, Math.min(x1, now), row, place, 1 - age * 0.55, 1.6)
+      s.line([x0, row], [Math.min(x1, now), row], place, 1 - age * 0.55, 1.6)
       const size = box * (1.25 + hit * 1.6)
       s.bar(x0 - size / 2, row - size / 2, size, size, place, 1 - age * 0.45)
       if (hit > 0.05) { s.glow(x0, row, s.unit * 24 * hit, place, hit); s.ring(x0, row, s.unit * (3 + 14 * (1 - hit)), -1, hit, 0.8) }
@@ -99,10 +99,10 @@ export function fieldNote(track: Track): Drawing {
     const centres: Point[] = []
     for (let line = 0; line < 6; line++) {
       const row = y(line / 5)
-      s.line(s.width * 0.07, row, s.width * 0.96, row, -1, 0.08, 0.5)
+      s.line([s.width * 0.07, row], [s.width * 0.96, row], -1, 0.08, 0.5)
       s.label(s.width * 0.055, row, ['50', '150', '450', '1.3k', '4k', '12k'][line], 'right')
     }
-    s.line(s.x, s.height * 0.05, s.x, s.height * 0.94, -1, 0.1, 0.5)
+    s.line([s.x, s.height * 0.05], [s.x, s.height * 0.94], -1, 0.1, 0.5)
     for (let area = 0; area < areas; area++) {
       const place = (area + 0.5) / areas
       const level = track.level(t, place)
@@ -128,7 +128,7 @@ export function fieldNote(track: Track): Drawing {
     for (let area = 1; area < areas; area++) if (track.level(t, (area + 0.5) / areas) > track.level(t, (best + 0.5) / areas)) best = area
     const [bx, by] = centres[best]
     s.ring(bx, by, s.unit * 5, -1, 0.95, 0.9)
-    s.line(bx + s.unit * 5, by, bx + s.unit * 14, by - s.unit * 8, -1, 0.8, 0.7)
+    s.line([bx + s.unit * 5, by], [bx + s.unit * 14, by - s.unit * 8], -1, 0.8, 0.7)
     s.label(bx + s.unit * 16, by - s.unit * 9, `${Math.round(50 * 240 ** ((best + 0.5) / areas))} Hz`, 'left', 0.95)
     const top = track.sounding(t)[0]
     if (top) s.label(s.width * 0.96, s.height * 0.95, noteName(top[2]), 'right')

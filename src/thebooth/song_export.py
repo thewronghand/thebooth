@@ -29,6 +29,7 @@ from thebooth.export_plan import (
     subtitle_look,
     subtitled,
 )
+from thebooth.lyric_words import lyric_words
 from thebooth.make_options import VideoRenderer
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
@@ -39,7 +40,7 @@ from thebooth.visualizer.common import Scene, VisualizerStyle, transpose
 from thebooth.visualizer.levels import vocal_levels
 from thebooth.visualizer.live import FrameRequest, FrameRequests
 from thebooth.visualizer.payload import PANEL_COLORS
-from thebooth.visualizer.sound import measure_sound, sound_needs, sound_payload
+from thebooth.visualizer.sound import measure_sound, sound_needs, sound_payload, transpose_tones
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -117,6 +118,9 @@ def _screen(inputs: ExportInputs, prepared: PreparedJob, stems: Stems) -> Screen
             slots.small,
             sound_payload(measured, needs),
             slots.sources,
+            lyric_words(inputs.units, inputs.aligned, inputs.overrides)
+            if slots.needs_words
+            else (),
         )
     return Screen(
         inputs.units,
@@ -200,7 +204,11 @@ def _live_layer(
     if drawing.live_frames is None or drawing.video_renderer is not None or scene is None:
         return nullcontext()
     request = FrameRequest(
-        replace(scene, notes=transpose(scene.notes, semitones)),
+        replace(
+            scene,
+            notes=transpose(scene.notes, semitones),
+            sound=transpose_tones(scene.sound, semitones),
+        ),
         shade=job.prepared.shade,
         style=drawing.visualizer_style,
         opacity=job.options.box_opacity,

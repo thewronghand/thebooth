@@ -1,7 +1,10 @@
+import { FONT_FAMILY } from '../look'
 import type { Drawing } from './stage'
-import { chance, clamp, mix, smooth, type Track } from './track'
+import { chance, smooth, type Track } from './track'
 
 const TURN = Math.PI * 2
+const LEAVING = 1.3
+const MOST_ROWS = 3
 
 export function scatter(track: Track): Drawing {
   const lines = new Map<number, { text: string; start: number; end: number }>()
@@ -10,38 +13,47 @@ export function scatter(track: Track): Drawing {
     lines.set(line, found ? { text: `${found.text} ${text}`, start: found.start, end } : { text, start, end })
   }
   const all = [...lines.values()]
+  const longest = Math.max(1, ...all.map(({ text }) => [...text].length))
   return (s, t) => {
-    const rows = s.roomy ? 9 : 5
-    const tall = s.height * 0.86 / rows
-    const size = Math.min(tall / s.unit * 0.74, 22)
-    const current = Math.max(0, all.findIndex(({ end }) => end + 0.6 > t))
-    for (let row = 0; row < rows; row++) {
-      const line = all[(current + row) % Math.max(1, all.length)]
-      if (!line) return
-      const letters = [...line.text]
-      const step = size * s.unit * 0.98
-      const y = s.height * 0.07 + tall * (row + 0.5)
-      const speed = 0.13 + 0.05 * chance(row)
-      const phase = (t * speed + row / rows * 0.6) % 1
+    const rows = s.roomy ? 5 : 3
+    const tall = s.height * 0.84 / rows
+    const size = Math.min(tall / s.unit * 0.6, s.width * 0.9 / longest / s.unit, 30)
+    all.forEach(({ text, start, end }, line) => {
+      const arrives = Math.max(all[line - rows + 1]?.end ?? 0, start - 7)
+      if (t < arrives || t > end + LEAVING) return
+      const letters = [...text]
+      const y = s.height * 0.08 + tall * (line % rows + 0.5)
+      const heading = line % 2 ? 1 : -1
+      const sung = t >= start
       letters.forEach((letter, index) => {
         if (letter === ' ') return
-        const own = phase * 1.5 - 0.25 + (chance(index * 3 + row * 11) - 0.5) * 0.16
-        const [come, go] = [1 - smooth(own / 0.34), smooth((own - 0.72) / 0.34)]
-        const rest = s.x + (index - (letters.length - 1) / 2) * step
-        const x = rest - come * s.width * (0.35 + 0.6 * chance(index + row * 5)) + go * s.width * (0.35 + 0.6 * chance(index * 2 + row * 7))
-        const away = come + go
+        const late = chance(index * 3 + line * 11) * 0.35
+        const [come, go] = [1 - smooth((t - arrives - late) / 0.9), smooth((t - end - late) / 0.9)]
+        const away = Math.max(come, go)
+        const offset = (index - (letters.length - 1) / 2) * size * s.unit
+        const x = s.x + offset * (1 + 2.2 * away) + (come > go ? heading : -heading) * away * s.width * 0.5
         const level = track.level(t, index / letters.length)
-        const lift = -level * s.unit * 7 * (1 - away)
-        for (let ghost = 3; ghost > 0; ghost--) if (away > 0.03) s.text(x + (come > go ? -1 : 1) * ghost * away * s.unit * 9, y + lift, letter, chance(index + row * 3), 0.16 * (1 - away * 0.6), { size, align: 'center', bold: true })
-        s.text(x, y + lift, letter, level > 0.45 ? -1 : chance(index + row * 3), 1 - away * 0.75, { size, align: 'center', bold: true })
+        const lift = -level * s.unit * 5 * (1 - away) * (sung ? 1 : 0.3)
+        const [place, weight] = [chance(index + line * 3), (1 - away) * (sung ? 1 : 0.42)]
+        for (let ghost = 3; ghost > 0; ghost--) if (away > 0.03) s.text(x + (come > go ? heading : -heading) * ghost * away * s.unit * 9, y + lift, letter, place, 0.22 * (1 - away), { size, align: 'center', bold: true })
+        s.text(x, y + lift, letter, sung && level > 0.45 ? -1 : place, weight, { size, align: 'center', bold: true })
       })
-    }
+    })
   }
+}
+
+function balanced(words: readonly string[]): string[] {
+  const target = Math.max(4, Math.ceil(words.join(' ').length / MOST_ROWS))
+  return words.reduce<string[]>((rows, word) => {
+    const last = rows[rows.length - 1]
+    if (last === undefined || (last.length + word.length + 1 > target && rows.length < MOST_ROWS)) return [...rows, word]
+    return [...rows.slice(0, -1), `${last} ${word}`]
+  }, [])
 }
 
 export function tumbler(track: Track): Drawing {
   const sheet = 300
-  const lens = new OffscreenCanvas(1, 1)
+  let lens: OffscreenCanvas | null = null
   let ink: Uint8ClampedArray | null = null
   let page: OffscreenCanvas | null = null
   let shown = ''
@@ -54,13 +66,14 @@ export function tumbler(track: Track): Drawing {
     g.clearRect(0, 0, sheet, sheet)
     g.textAlign = 'center'; g.textBaseline = 'middle'
     const longest = Math.max(1, ...rows.map((row) => row.length))
-    const size = Math.min(58, sheet * 0.92 / longest, sheet * 0.8 / rows.length)
-    g.font = `700 ${size}px "D2Coding", monospace`
+    const size = Math.min(72, sheet * 0.92 / longest, sheet * 0.8 / rows.length)
+    g.font = `700 ${size}px "${FONT_FAMILY}", monospace`
     rows.forEach((row, index) => { g.fillStyle = s.color(-1); g.fillText(row, sheet / 2, sheet / 2 + (index - (rows.length - 1) / 2) * size * 1.2) })
     page = canvas; shown = key; ink = g.getImageData(0, 0, sheet, sheet).data
     return canvas
   }
   const warp = (size: number, hole: number, sway: readonly number[], ripple: (angle: number) => number, tint: readonly number[]): OffscreenCanvas | null => {
+    lens ??= new OffscreenCanvas(size, size)
     if (lens.width !== size) { lens.width = size; lens.height = size }
     const g = lens.getContext('2d')
     if (!g || !ink) return null
@@ -89,10 +102,10 @@ export function tumbler(track: Track): Drawing {
   return (s, t) => {
     const { g } = s
     const words = track.line(t).map(([, , text]) => text)
-    const canvas = letter(s, words.length > 0 ? words : ['♪'])
+    const canvas = letter(s, words.length > 0 ? balanced(words) : ['♪'])
     const radius = s.side * 0.47
     const inner = radius * (0.62 + 0.05 * track.strike(t, 0, 4))
-    const sway = [Math.sin(t * 0.7) * 0.1, Math.cos(t * 0.53) * 0.1]
+    const sway = [Math.sin(t * 0.7) * 0.025, Math.cos(t * 0.53) * 0.025]
     const glass = g.createRadialGradient(s.x, s.y, inner * 0.6, s.x, s.y, radius)
     glass.addColorStop(0, s.color(0.2, 0.05)); glass.addColorStop(0.7, s.color(0.4, 0.2)); glass.addColorStop(0.93, s.color(0.7, 0.4)); glass.addColorStop(1, s.color(0.9, 0.1))
     s.disc(s.x, s.y, radius, 0, 0.4)

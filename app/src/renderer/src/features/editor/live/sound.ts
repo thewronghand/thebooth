@@ -1,4 +1,4 @@
-import type { SoundSource, VisualizerSound } from '@/lib/api'
+import type { SoundHit, SoundSource, SoundTone, VisualizerSound } from '@/lib/api'
 import { bisectRight, roundHalfEven, tempo, type Note, type Scene } from './scene'
 
 const BYTE = 255
@@ -12,6 +12,11 @@ export interface Sound {
   bands?: { rate: number; count: number; values: Uint8Array }
   wave?: { rate: number; values: Uint8Array }
   beats?: { at: readonly number[]; firstBar: number }
+  levels?: { rate: number; count: number; values: Uint8Array }
+  pan?: { count: number; values: Uint8Array }
+  stereo?: { rate: number; left: Uint8Array; right: Uint8Array }
+  hits?: readonly SoundHit[]
+  tones?: readonly SoundTone[]
 }
 
 function bytes(data: string): Uint8Array {
@@ -21,10 +26,16 @@ function bytes(data: string): Uint8Array {
 export function decodeSound(sound: VisualizerSound | undefined, source: SoundSource = 'both'): Sound | undefined {
   if (!sound) return undefined
   const { beats } = sound
-  const { bands, wave } = sound[source] ?? {}
+  const { bands, wave, levels, pan, stereo, hits } = sound[source] ?? {}
+  const tones = source === 'vocals' ? undefined : sound.mr?.tones
   return {
     ...(bands ? { bands: { rate: bands.rate, count: bands.count, values: bytes(bands.data) } } : {}),
     ...(wave ? { wave: { rate: wave.rate, values: bytes(wave.data) } } : {}),
+    ...(levels ? { levels: { rate: levels.rate, count: levels.count, values: bytes(levels.data) } } : {}),
+    ...(pan ? { pan: { count: pan.count, values: bytes(pan.data) } } : {}),
+    ...(stereo ? { stereo: { rate: stereo.rate, left: bytes(stereo.left), right: bytes(stereo.right) } } : {}),
+    ...(hits ? { hits } : {}),
+    ...(tones ? { tones } : {}),
     ...(beats ? { beats: { at: beats.at, firstBar: beats.first_bar } } : {})
   }
 }

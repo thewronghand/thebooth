@@ -1,5 +1,5 @@
 import type { Drawing, Point } from './stage'
-import { chance, clamp, className, mix, noise, pitchClass, smooth, type Tone, type Track } from './track'
+import { clamp, className, mix, noise, pitchClass, smooth, type Tone, type Track } from './track'
 
 const TURN = Math.PI * 2
 const FIFTHS = Array.from({ length: 12 }, (_, index) => index * 7 % 12)
@@ -56,7 +56,7 @@ export function unravel(track: Track): Drawing {
       const [row, place] = [y(midi), clamp(1 - track.height(midi) * 0.95)]
       if (end > t) {
         const from = Math.max(now, x(start))
-        s.line(from, row, Math.max(from, x(end) - s.unit * 2), row, 1 - place, start <= t ? 1 : 0.7, 1.4)
+        s.line([from, row], [Math.max(from, x(end) - s.unit * 2), row], 1 - place, start <= t ? 1 : 0.7, 1.4)
         s.disc(from, row, s.unit * 1.2, -1, 0.9)
       }
       if (start > t) continue
@@ -76,7 +76,7 @@ export function unravel(track: Track): Drawing {
       })
       if (end > t) { s.glow(now, row, s.unit * 20, 1 - place, 0.95); s.disc(now, row, s.unit * 2.4, -1) }
     }
-    s.line(now, s.height * 0.04, now, s.height * 0.96, -1, 0.18, 0.5)
+    s.line([now, s.height * 0.04], [now, s.height * 0.96], -1, 0.18, 0.5)
   }
 }
 
@@ -86,7 +86,7 @@ export function listeningScore(track: Track): Drawing {
     const now = s.width * 0.45
     const x = (at: number) => now + (at - t) / window * now
     const y = (midi: number) => mix(s.height * 0.84, s.height * 0.12, track.height(midi))
-    for (let step = 0; step <= 4; step++) s.line(0, s.height * (0.12 + step * 0.18), s.width, s.height * (0.12 + step * 0.18), -1, 0.07, 0.5)
+    for (let step = 0; step <= 4; step++) s.line([0, s.height * (0.12 + step * 0.18)], [s.width, s.height * (0.12 + step * 0.18)], -1, 0.07, 0.5)
     const beam = s.g.createLinearGradient(now - s.unit * 22, 0, now + s.unit * 22, 0)
     beam.addColorStop(0, s.color(0.98, 0)); beam.addColorStop(0.5, s.color(0.98, 0.35 + 0.3 * track.loud(t))); beam.addColorStop(1, s.color(0.98, 0))
     s.g.fillStyle = beam
@@ -103,14 +103,14 @@ export function listeningScore(track: Track): Drawing {
         if (done) s.bar(x0, row - tall / 2, Math.max(1, Math.min(x1, now) - x0 - s.unit), tall, place, 0.95)
         s.g.strokeStyle = s.color(done ? place : -1, alpha); s.g.lineWidth = s.unit * 0.6
         s.g.strokeRect(x0, row - tall / 2, Math.max(1, x1 - x0 - s.unit), tall)
-        for (let hatch = x0 + s.unit * 2; hatch < x1 - s.unit * 2; hatch += s.unit * 3) if (hatch > now) s.line(hatch, row + tall / 2, hatch + s.unit * 1.6, row - tall / 2, -1, 0.22, 0.5)
+        for (let hatch = x0 + s.unit * 2; hatch < x1 - s.unit * 2; hatch += s.unit * 3) if (hatch > now) s.line([hatch, row + tall / 2], [hatch + s.unit * 1.6, row - tall / 2], -1, 0.22, 0.5)
         return
       }
       const before: Tone | undefined = seen.slice(Math.max(0, index - 4), index).reverse().find(([, , other]) => track.height(other) >= 0.36)
       const color = done ? place : -1
-      if (before) s.line(x0, y(before[2]), x0, row, color, alpha * 0.8, done ? 0.9 : 0.6)
-      s.line(x0, row, x1, row, color, alpha, done ? 1.4 : 0.7)
-      s.line(x1, row - s.unit * 1.6, x1, row + s.unit * 1.6, color, alpha, 0.8)
+      if (before) s.line([x0, y(before[2])], [x0, row], color, alpha * 0.8, done ? 0.9 : 0.6)
+      s.line([x0, row], [x1, row], color, alpha, done ? 1.4 : 0.7)
+      s.line([x1, row - s.unit * 1.6], [x1, row + s.unit * 1.6], color, alpha, 0.8)
       if (end - start > 0.6) { s.g.beginPath(); s.g.arc((x0 + x1) / 2, row, s.unit * 4, Math.PI, 0); s.stroke(color, alpha * 0.8, 0.7) }
       const hit = done ? Math.exp(-(t - start) * 4) : 0
       if (hit > 0.05) { s.glow(x0, row, s.unit * 20 * hit, 0.9, hit); s.ring(x0, row, s.unit * (2 + 10 * (1 - hit)), 0.9, hit, 0.9) }
@@ -119,9 +119,9 @@ export function listeningScore(track: Track): Drawing {
       const row = s.height * 0.93
       const size = s.unit * (1.4 + 3 * strength)
       const done = at <= t
-      if (kind === 0) { s.trace([[x(at), row - size], [x(at) + size * 0.7, row], [x(at), row + size], [x(at) - size * 0.7, row]], true); if (done) s.fill(0.98, 0.95); else s.stroke(-1, 0.3, 0.5) } else s.line(x(at), row - size * 0.7, x(at) + (kind === 1 ? size * 0.6 : 0), row + size * 0.7, done ? 0.5 : -1, done ? 0.9 : 0.25, 0.8)
+      if (kind === 0) { s.trace([[x(at), row - size], [x(at) + size * 0.7, row], [x(at), row + size], [x(at) - size * 0.7, row]], true); if (done) s.fill(0.98, 0.95); else s.stroke(-1, 0.3, 0.5) } else s.line([x(at), row - size * 0.7], [x(at) + (kind === 1 ? size * 0.6 : 0), row + size * 0.7], done ? 0.5 : -1, done ? 0.9 : 0.25, 0.8)
     }
-    s.line(now, 0, now, s.height, 0.98, 1, 1)
+    s.line([now, 0], [now, s.height], 0.98, 1, 1)
     s.trace([[now - s.unit * 3.4, 0], [now + s.unit * 3.4, 0], [now, s.unit * 5.5]], true)
     s.fill(0.98)
   }
@@ -148,7 +148,7 @@ export function arcs(track: Track): Drawing {
     s.g.beginPath(); s.g.arc(s.x, s.y, radius + s.unit * 4, -Math.PI / 2, -Math.PI / 2 + TURN * clamp(now / bars)); s.neon(0.9, 0.95, 1.3)
     for (let tick = 0; tick < bars; tick++) {
       const angle = tick / bars * TURN - Math.PI / 2
-      s.line(s.x + Math.cos(angle) * radius, s.y + Math.sin(angle) * radius, s.x + Math.cos(angle) * radius * (tick % 4 ? 0.975 : 0.95), s.y + Math.sin(angle) * radius * (tick % 4 ? 0.975 : 0.95), -1, 0.5, 0.6)
+      s.line([s.x + Math.cos(angle) * radius, s.y + Math.sin(angle) * radius], [s.x + Math.cos(angle) * radius * (tick % 4 ? 0.975 : 0.95), s.y + Math.sin(angle) * radius * (tick % 4 ? 0.975 : 0.95)], -1, 0.5, 0.6)
     }
     s.g.save()
     s.g.beginPath(); s.g.arc(s.x, s.y, radius, 0, TURN); s.g.clip()
@@ -171,10 +171,10 @@ export function arcs(track: Track): Drawing {
       const moment = track.timeOfBar(bar)
       const loud = track.loud(moment) * s.side * 0.2
       const played = bar <= now
-      s.line(at(bar), s.y - loud, at(bar), s.y + loud, played ? 0.25 + 0.7 * track.loud(moment) : -1, played ? 0.95 : 0.2, 0.8)
+      s.line([at(bar), s.y - loud], [at(bar), s.y + loud], played ? 0.25 + 0.7 * track.loud(moment) : -1, played ? 0.95 : 0.2, 0.8)
     }
     s.g.restore()
-    s.line(at(now), s.y - radius * 0.42, at(now), s.y + radius * 0.42, -1, 1, 1)
+    s.line([at(now), s.y - radius * 0.42], [at(now), s.y + radius * 0.42], -1, 1, 1)
     s.glow(at(now), s.y, s.unit * (12 + 34 * track.loud(t)), 0.9, 0.9)
   }
 }

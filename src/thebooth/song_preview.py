@@ -16,13 +16,15 @@ from thebooth import (
     video_options,
 )
 from thebooth.audio import SAMPLE_RATE
+from thebooth.lyric_words import lyric_words
 from thebooth.screen_layout import FULL, LayoutChoice, ScreenLayout, choose_layout
-from thebooth.song import Countdown, TitleCard, require_source, subtitle_extras
+from thebooth.song import Countdown, Song, TitleCard, require_source, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.timing_batch import TimingProblem, TimingUpdate
 from thebooth.tone import DARK, Shade, ToneChoice
 from thebooth.video_options import VIDEO_FFMPEG_MISSING, Resolution, selected_background
 from thebooth.visualizer.common import (
+    LyricWord,
     SlotSources,
     SmallViews,
     SquareView,
@@ -201,6 +203,14 @@ def preview_layout(lib: Library, song_id: str, screen: PreviewScreen) -> SceneLa
     )
 
 
+def _saved_words(lib: Library, song: Song) -> tuple[LyricWord, ...]:
+    if not song.has_lyrics or lib.status(song)["alignment"] != "ready":
+        return ()
+    units, aligned = song_timing.timing_alignment(lib, song)
+    overrides, _ = song_timing.subtitle_overrides(lib, song.id, units, aligned)
+    return lyric_words(units, aligned, overrides)
+
+
 def visualizer_scene(lib: Library, song_id: str, choice: SceneChoice) -> VisualizerScene:
     """앱 화면이 비주얼라이저를 직접 그리는 데 쓰는 자료."""
     layout = _layout(lib, song_id, choice)
@@ -219,6 +229,7 @@ def visualizer_scene(lib: Library, song_id: str, choice: SceneChoice) -> Visuali
         notes = song_notes.saved_notes(lib, song)
         if notes is None:
             raise ValueError(song_notes.NO_NOTES)
+        words = _saved_words(lib, song) if chosen.needs_words else ()
     levels = song_notes.saved_vocal_levels(lib, song_id) if chosen.needs_levels else ()
     return scene_payload(
         notes,
@@ -227,4 +238,5 @@ def visualizer_scene(lib: Library, song_id: str, choice: SceneChoice) -> Visuali
         square=chosen.square is not None,
         layout=layout,
         sound=song_notes.saved_sound(lib, song_id, chosen),
+        words=words,
     )

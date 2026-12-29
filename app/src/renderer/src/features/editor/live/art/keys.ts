@@ -12,7 +12,7 @@ export function ledger(track: Track): Drawing {
     const y = (midi: number) => mix(s.height * 0.86, s.height * 0.12, track.height(midi))
     for (let bar = Math.ceil(track.bar(t - window)); bar < track.bar(t + window * 0.5); bar++) {
       const at = x(track.timeOfBar(bar))
-      s.line(at, s.height * 0.03, at, s.height * 0.97, -1, 0.3, 0.7)
+      s.line([at, s.height * 0.03], [at, s.height * 0.97], -1, 0.3, 0.7)
       s.label(at + s.unit * 2, s.height * 0.04, String(bar + 1))
     }
     for (const [start, end, midi] of track.within(t - window * 1.05, t + window * 0.47)) {
@@ -48,7 +48,7 @@ export function ledger(track: Track): Drawing {
   }
 }
 
-function grain(s: Stage, x: number, y: number, wide: number, tall: number, seed: number, alpha: number): void {
+function grain(s: Stage, [x, y]: Point, [wide, tall]: Point, seed: number, alpha: number): void {
   s.bar(x, y, wide, tall, -1, alpha * 0.8)
   for (let dot = 0; dot < (s.roomy ? 90 : 34); dot++) {
     const side = Math.floor(chance(dot + seed) * 4)
@@ -99,22 +99,24 @@ export function monotype(track: Track): Drawing {
       const back = index % 2 === 0
       const [left, wide] = [s.width * (back ? 0.01 : 0.125), s.width * (back ? 0.115 : 0.085)]
       const top = s.height * 0.97 - (index + 1) * deep
-      grain(s, left, top - (back ? deep * 0.2 : -deep * 0.08), wide, deep * (back ? 1.25 : 0.84), index * 7, on ? 1 : back ? 0.42 : 0.2)
+      grain(s, [left, top - (back ? deep * 0.2 : -deep * 0.08)], [wide, deep * (back ? 1.25 : 0.84)], index * 7, on ? 1 : back ? 0.42 : 0.2)
     }
     for (const midi of sounding) {
       s.glow(edge, y(midi), s.unit * 34, track.height(midi) > 0.4 ? 0.2 : 0.95, 0.95)
       s.disc(edge, y(midi), s.unit * 2.2, -1)
       s.label(edge + s.unit * 5, y(midi) - s.unit * 7, noteName(midi), 'left', 0.9)
     }
-    s.line(edge, s.height * 0.03, edge, s.height * 0.97, -1, 0.5, 0.7)
+    s.line([edge, s.height * 0.03], [edge, s.height * 0.97], -1, 0.5, 0.7)
   }
 }
 
-function person(s: Stage, x: number, y: number, size: number, seed: number, jump: number, step: number): void {
+interface Person { at: Point; seed: number; jump: number; step: number }
+
+function person(s: Stage, size: number, { at: [x, y], seed, jump, step }: Person): void {
   const { g } = s
   g.save()
   g.translate(x, y - jump * size * 1.7)
-  s.g.globalAlpha = 0.35 * (1 - jump * 0.6)
+  g.globalAlpha = 0.35 * (1 - jump * 0.6)
   g.fillStyle = '#000000'
   g.beginPath(); g.ellipse(0, jump * size * 1.7, size * 0.42, size * 0.14, 0, 0, TURN); g.fill()
   g.globalAlpha = 1
@@ -173,12 +175,12 @@ export function crowd(track: Track): Drawing {
       const [px, py] = [x(white), (dark ? -tall * 0.02 : tall * 0.3) + down]
       return [s.x + px * Math.cos(-0.27) - py * Math.sin(-0.27), s.y + px * Math.sin(-0.27) + py * Math.cos(-0.27)]
     }
-    const size = s.unit * (s.roomy ? 11 : 15)
+    const size = s.unit * (s.roomy ? 15 : 20)
     for (const [midi, [start]] of held) s.glow(...place(midi, 0), size * 3, 0.9, Math.exp(-(t - start) * 3))
-    const people: { at: Point; seed: number; jump: number; step: number }[] = []
-    for (let one = 0; one < 9; one++) {
+    const people: Person[] = []
+    for (let one = 0; one < 7; one++) {
       const spot = middle + (chance(one) - 0.5) * seen * 0.95 + 0.8 * noise(t * 0.14 + one * 7, 1)
-      const [px, py] = [x(spot), tall * (0.62 + 0.24 * chance(one + 20))]
+      const [px, py] = [x(spot), tall * (0.24 + 0.2 * chance(one + 20))]
       const beat = track.beat(t) % 1
       people.push({ at: [s.x + px * Math.cos(-0.27) - py * Math.sin(-0.27), s.y + px * Math.sin(-0.27) + py * Math.cos(-0.27)], seed: one + 60, jump: 0.22 * Math.sin(beat * Math.PI) * track.loud(t), step: t * 5 + one })
     }
@@ -187,6 +189,6 @@ export function crowd(track: Track): Drawing {
       const jump = before > 0 ? Math.sin((1 - before / 0.3) * Math.PI) : after > 0 ? Math.sin(after / 0.35 * Math.PI) : 0.12 * Math.abs(Math.sin((t - start) * 9))
       people.push({ at: place(Math.round(midi), 0), seed: Math.round(midi) * 3 + Math.floor(start * 10) % 5, jump: Math.max(0, jump), step: 0 })
     }
-    people.sort((a, b) => a.at[1] - b.at[1]).forEach(({ at, seed, jump, step }) => { person(s, ...at, size, seed, jump, step) })
+    people.sort((a, b) => a.at[1] - b.at[1]).forEach((one) => { person(s, size, one) })
   }
 }

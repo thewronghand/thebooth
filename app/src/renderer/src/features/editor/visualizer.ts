@@ -11,8 +11,8 @@ export type SlotSources = Partial<Record<SlotName, SoundSource>>
 
 export const SLOTS: readonly SlotName[] = ['square', 'second', 'third', 'fourth']
 export const SOURCE_NAMES: Record<SoundSource, string> = { vocals: '보컬', mr: 'MR', both: '보컬+MR' }
-const SOUND_VIEWS: ReadonlySet<SquareView | undefined> = new Set<SquareView>(['spectrum', 'ridge', 'wave'])
-export const drawsSound = (view: SquareView | undefined): boolean => SOUND_VIEWS.has(view)
+const SOUNDLESS_VIEWS: ReadonlySet<SquareView> = new Set<SquareView>(['off', 'graph', 'trail', 'radar', 'ring'])
+export const drawsSound = (view: SquareView | undefined): boolean => view !== undefined && !SOUNDLESS_VIEWS.has(view)
 
 export function usedSources(slots: Partial<VisualizerSlots>, sources: SlotSources): SlotSources {
   return Object.fromEntries(SLOTS.flatMap((slot) => {
@@ -32,8 +32,26 @@ export function sourceQuery(sources: SlotSources): SourceQuery {
   return Object.fromEntries(SLOTS.flatMap((slot) => sources[slot] ? [[`${slot}_source`, sources[slot]]] : []))
 }
 
-export const SMALL_VIEWS: readonly SmallView[] = ['off', 'ring', 'spectrum', 'ridge', 'wave']
-export const SQUARE_VIEWS: readonly SquareView[] = ['off', 'graph', 'trail', 'radar', 'ring', 'spectrum', 'ridge', 'wave']
+type LargeView = Exclude<SquareView, SmallView>
+interface ViewGroup { name: string; views: readonly SmallView[] }
+
+const LARGE_VIEWS: readonly LargeView[] = ['graph', 'trail', 'radar']
+export const BASIC_VIEWS: readonly SmallView[] = ['ring', 'spectrum', 'ridge', 'wave']
+export const ART_GROUPS: readonly ViewGroup[] = [
+  { name: 'Light', views: ['curtain', 'kurage', 'drift'] },
+  { name: 'Sheet', views: ['string', 'ridge_print'] },
+  { name: 'Meters', views: ['spectrum_glow', 'vector', 'glide', 'polygraph', 'radiant'] },
+  { name: 'Scenes', views: ['tracker', 'plexus', 'trace', 'score', 'flow'] },
+  { name: 'Future', views: ['starwords', 'berries', 'roots', 'form', 'constellation'] },
+  { name: 'Type', views: ['scatter', 'tumbler'] },
+  { name: 'Charts', views: ['halftone', 'census'] },
+  { name: 'Atlas', views: ['isobar', 'tally', 'field_note'] },
+  { name: 'MIDI', views: ['thread', 'unravel', 'listening_score', 'arcs', 'ledger', 'monotype', 'crowd'] }
+]
+const ART_VIEWS = ART_GROUPS.flatMap(({ views }) => views)
+export const SMALL_VIEWS: readonly SmallView[] = ['off', ...BASIC_VIEWS, ...ART_VIEWS]
+export const SQUARE_VIEWS: readonly SquareView[] = [...LARGE_VIEWS, ...SMALL_VIEWS]
+export const viewGroups = (small: boolean): readonly { name: string; views: readonly SquareView[] }[] => [{ name: '기본', views: small ? BASIC_VIEWS : [...LARGE_VIEWS, ...BASIC_VIEWS] }, ...ART_GROUPS]
 export const WIDE_VIEWS: readonly WideView[] = ['off', 'bars', 'heat', 'rhythm']
 
 export const VIEW_NAMES: Record<SquareView | WideView, string> = {
@@ -47,7 +65,41 @@ export const VIEW_NAMES: Record<SquareView | WideView, string> = {
   wave: 'Waveform',
   bars: 'Pitch Bars',
   heat: 'Heatmap',
-  rhythm: 'Note Highway'
+  rhythm: 'Note Highway',
+  curtain: 'Curtain',
+  kurage: 'Kurage',
+  drift: 'Drift',
+  string: 'String',
+  ridge_print: 'Ridge Print',
+  spectrum_glow: 'Spectrum Glow',
+  vector: 'Vector',
+  glide: 'Glide',
+  polygraph: 'Polygraph',
+  radiant: 'Radiant',
+  tracker: 'Tracker',
+  plexus: 'Plexus',
+  trace: 'Trace',
+  score: 'Score',
+  flow: 'Flow',
+  starwords: 'Starwords',
+  berries: 'Berries',
+  roots: 'Roots',
+  form: 'Form',
+  constellation: 'Constellation',
+  scatter: 'Scatter',
+  tumbler: 'Tumbler',
+  halftone: 'Halftone',
+  census: 'Census',
+  isobar: 'Isobar',
+  tally: 'Tally',
+  field_note: 'Field Note',
+  thread: 'Thread',
+  unravel: 'Unravel',
+  listening_score: 'Listening Score',
+  arcs: 'Arcs',
+  ledger: 'Ledger',
+  monotype: 'Monotype',
+  crowd: 'Crowd'
 }
 
 export const LAYOUT_NAMES: Record<LayoutChoice | 'full', string> = { full: '전체 배경', tall: '세로 그림', sheet: '가사 판', collage: '콜라주', strip: '띠' }

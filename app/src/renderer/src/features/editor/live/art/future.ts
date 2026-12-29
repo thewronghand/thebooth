@@ -1,3 +1,4 @@
+import { FONT_FAMILY } from '../look'
 import type { Drawing, Point, Stage } from './stage'
 import { BEATS, chance, clamp, className, mix, noise, pitchClass, smooth, type Track } from './track'
 
@@ -48,7 +49,7 @@ export function starwords(track: Track): Drawing {
       g.beginPath()
       for (let ray = 0; ray < 8; ray++) g.lineTo(x + Math.cos(ray * TURN / 8) * size * (ray % 2 ? 0.28 : 1), y + Math.sin(ray * TURN / 8) * size * (ray % 2 ? 0.28 : 1))
       g.fill()
-      g.font = `700 ${s.unit * (s.roomy ? 11 : 15)}px "D2Coding", monospace`
+      g.font = `700 ${s.unit * (s.roomy ? 11 : 15)}px "${FONT_FAMILY}", monospace`
       g.textAlign = 'left'
       g.textBaseline = 'middle'
       g.fillText(text, x + s.unit * 8, y)
@@ -57,7 +58,9 @@ export function starwords(track: Track): Drawing {
   }
 }
 
-function berry(s: Stage, x: number, y: number, radius: number, turn: number, ripe: number, alpha: number): void {
+interface Berry { x: number; y: number; radius: number; turn: number; ripe: number; alpha: number }
+
+function berry(s: Stage, { x, y, radius, turn, ripe, alpha }: Berry): void {
   const { g } = s
   g.globalAlpha = alpha
   const skin = g.createRadialGradient(x - radius * 0.32, y - radius * 0.38, radius * 0.05, x, y, radius)
@@ -93,22 +96,22 @@ function berry(s: Stage, x: number, y: number, radius: number, turn: number, rip
 }
 
 export function berries(track: Track): Drawing {
-  const [group, half] = [6, BEATS / 2]
+  const half = 2
   return (s, t) => {
-    const now = track.bar(t)
-    const sheet = Math.floor(now / group)
-    const count = group * BEATS / half
+    const now = track.bar(t) * BEATS / half
+    const count = s.roomy ? 9 : 7
     s.glow(s.x, s.y, s.side * 0.6, 0.35, 0.18 + 0.2 * track.loud(t))
-    const leaving = smooth(((now / group) % 1) * group * 2 - (group * 2 - 0.5))
     const size = s.side * 0.135
     for (let index = 0; index < count; index++) {
-      const from = track.timeOfBar(sheet * group + index / (BEATS / half))
-      const to = track.timeOfBar(sheet * group + (index + 1) / (BEATS / half))
+      const turn = Math.floor((now - index) / count) * count + index
+      if (turn < 0) continue
+      const [from, to] = [track.timeOfBar(turn * half / BEATS), track.timeOfBar((turn + 1) * half / BEATS)]
+      const leaving = smooth((now - turn - count + 0.6) / 0.6)
       const strongest = track.hits(from - 0.03, to - 0.03).reduce<readonly [number, number, number] | null>((best, hit) => best && best[2] >= hit[2] ? best : hit, null)
       const at = strongest?.[0] ?? from
       if (at > t) continue
-      const seed = sheet * 31 + index
-      const angle = index * 2.399963 + sheet
+      const seed = turn
+      const angle = index * 2.399963
       const far = Math.sqrt(index + 0.3) * size * 0.98
       const age = t - at
       const grown = 1 + 0.22 * Math.exp(-age * 5) * Math.cos(age * 16) - Math.exp(-age * 11)
@@ -116,7 +119,7 @@ export function berries(track: Track): Drawing {
       const x = s.x + Math.cos(angle) * far * wide + s.unit * 2 * noise(t * 0.4 + seed, 1)
       const y = s.y + Math.sin(angle) * far * 0.86 + s.unit * 2 * noise(t * 0.4 + seed, 2) + leaving * s.height * (0.4 + 0.6 * chance(seed))
       const radius = size * (0.72 + 0.5 * (strongest?.[2] ?? 0.2)) * Math.max(0, grown) * (1 + 0.05 * track.strike(t, 0))
-      berry(s, x, y, radius, chance(seed) * TURN, 0.3 + 0.4 * chance(seed + 7), 1 - leaving)
+      berry(s, { x, y, radius, turn: chance(seed) * TURN, ripe: 0.3 + 0.4 * chance(seed + 7), alpha: 1 - leaving })
     }
   }
 }
@@ -222,13 +225,13 @@ export function form(track: Track): Drawing {
     const points = track.hits(t - 5, t).map(([at, kind, strength]) => {
       const age = t - at
       return {
-        x: (0.16 + 0.34 * kind + 0.24 * (chance(at * 7.7) - 0.5)) * columns, y: (0.5 + 0.6 * (chance(at * 3.1) - 0.5)) * rows,
+        x: (0.22 + 0.28 * kind + 0.18 * (chance(at * 7.7) - 0.5)) * columns, y: (0.5 + 0.6 * (chance(at * 3.1) - 0.5)) * rows,
         power: (0.4 + strength) * smooth(age / 0.12) * (1 - age / 5), size: columns * (0.075 + 0.05 * strength)
       }
     })
     for (let band = 0; band < 12; band++) {
       const place = (band + 0.5) / 12
-      points.push({ x: place * columns, y: (0.5 + 0.12 * noise(t * 0.5 + band, 6)) * rows, power: 0.35 + 1.3 * track.level(t, place), size: columns * 0.075 })
+      points.push({ x: (0.18 + 0.64 * place) * columns, y: (0.5 + 0.12 * noise(t * 0.5 + band, 6)) * rows, power: 0.35 + 1.3 * track.level(t, place), size: columns * 0.075 })
     }
     const values = new Float32Array(columns * rows)
     for (let row = 0; row < rows; row++) {
@@ -236,7 +239,7 @@ export function form(track: Track): Drawing {
         let sum = 0
         for (const { x, y, power, size } of points) sum += power * Math.exp(-((column - x) ** 2 + (row - y) ** 2) / (size * size))
         const edge = Math.min(column, row, columns - 1 - column, rows - 1 - row)
-        values[row * columns + column] = sum * smooth(edge / 4)
+        values[row * columns + column] = 3.3 * (1 - Math.exp(-sum / 2.4)) * smooth(edge / 6)
       }
     }
     const [wide, tall] = [s.width / (columns - 1), s.height / (rows - 1)]

@@ -25,7 +25,7 @@ export function stringArt(track: Track): Drawing {
         for (let thread = 0; thread < 4; thread++) {
           const [a, b] = [pin(from + thread * 2), pin(from + reach + thread * 3)]
           const strength = 0.2 + 0.7 * Math.exp(-(t - start) * 2.2)
-          s.line(a[0], a[1], mix(a[0], b[0], drawn), mix(a[1], b[1], drawn), clamp(pitchClass(midi) / 11 * 0.7 + thread * 0.06), strength * (1 - age / 200), 0.55)
+          s.line(a, [mix(a[0], b[0], drawn), mix(a[1], b[1], drawn)], clamp(pitchClass(midi) / 11 * 0.7 + thread * 0.06), strength * (1 - age / 200), 0.55)
         }
       }
     })
@@ -38,19 +38,20 @@ export function stringArt(track: Track): Drawing {
   }
 }
 
+const PRINT_GAP = 0.22
+
 export function ridgePrint(track: Track): Drawing {
   return (s, t) => {
     const rows = s.roomy ? 44 : 22
     const steps = Math.min(110, Math.round(s.width / s.unit / 2.6))
-    const { long } = track.data
     const [left, right, top, bottom] = [s.width * 0.07, s.width * 0.93, s.height * 0.14, s.height * 0.95]
-    const now = t / long * rows
+    const newest = Math.floor(t / PRINT_GAP)
+    const slide = t / PRINT_GAP - newest
     for (let row = 0; row < rows; row++) {
-      const at = Math.min(t, (row + 1) / rows * long)
-      const base = mix(top, bottom, row / (rows - 1))
-      if (row > now) { s.line(left, base, right, base, -1, 0.07, 0.5); continue }
+      const current = row === rows - 1
+      const at = current ? t : (newest - (rows - 2 - row)) * PRINT_GAP
+      const base = mix(top, bottom, current ? 1 : (row + 1 - slide) / (rows - 1))
       const spectrum = track.spectrum(at, steps)
-      const current = row === Math.floor(now)
       const points: Point[] = Array.from({ length: steps + 1 }, (_, step) => {
         const shape = Math.sin(step / steps * Math.PI) ** 0.6
         return [mix(left, right, step / steps), base - spectrum[step] * shape * s.height * 0.115]
@@ -63,7 +64,7 @@ export function ridgePrint(track: Track): Drawing {
       s.g.fill()
       s.bend(points)
       if (current) s.neon(0.9, 1, 1.3)
-      else s.stroke(row / rows, 0.35 + 0.55 * track.loud(at), 0.8)
+      else s.stroke(row / rows, (0.35 + 0.55 * track.loud(at)) * smooth((row + 1 - slide) / 3), 0.8)
     }
   }
 }
@@ -92,7 +93,7 @@ export function spectrumGlow(track: Track): Drawing {
       s.g.fillRect(x, floor + s.unit * 1.5, gap * 0.62, height * 0.4)
     })
     s.glow(left + (best + 0.3) * gap, floor - values[best] * tall, s.unit * 34, 0.8, 0.4 * values[best])
-    s.line(left, floor + s.unit * 0.5, left + wide, floor + s.unit * 0.5, -1, 0.3, 0.6)
+    s.line([left, floor + s.unit * 0.5], [left + wide, floor + s.unit * 0.5], -1, 0.3, 0.6)
   }
 }
 
@@ -100,8 +101,8 @@ export function stereoTrace(track: Track): Drawing {
   return (s, t) => {
     const radius = s.side * 0.45
     for (const part of [0.33, 0.66, 1]) s.ring(s.x, s.y, radius * part, -1, 0.1, 0.6)
-    s.line(s.x - radius, s.y, s.x + radius, s.y, -1, 0.08, 0.6)
-    s.line(s.x, s.y - radius, s.x, s.y + radius, -1, 0.08, 0.6)
+    s.line([s.x - radius, s.y], [s.x + radius, s.y], -1, 0.08, 0.6)
+    s.line([s.x, s.y - radius], [s.x, s.y + radius], -1, 0.08, 0.6)
     const step = 1 / track.data.waveRate
     s.g.lineJoin = 'round'
     for (let trail = 9; trail >= 0; trail--) {
@@ -109,13 +110,17 @@ export function stereoTrace(track: Track): Drawing {
       const points: Point[] = []
       const sum = (at: number) => track.wave(at, 'left') + track.wave(at, 'right')
       let [across, up] = [0, 0]
-      for (let index = 0; index < 190; index++) {
+      let [nearX, nearY] = [0, 0]
+      for (let index = 0; index < 150; index++) {
         const at = from - index * step
-        const side = (track.wave(at, 'right') - track.wave(at, 'left')) * 1.7
-        across += ((sum(at - 9 * step) - sum(at + 5 * step)) * 0.62 + side - across) * 0.4
-        up += (sum(at) * 0.95 - up) * 0.4
+        const side = (track.wave(at, 'right') - track.wave(at, 'left')) * 2.4
+        nearX += (sum(at - 11 * step) * 1.1 + side - nearX) * 0.14
+        nearY += (sum(at) * 1.1 - nearY) * 0.14
+        across += (nearX - across) * 0.14
+        up += (nearY - up) * 0.14
+        if (index < 30) continue
         const size = Math.hypot(across, up)
-        const held = size > 0 ? Math.tanh(size * 1.5) / size * 0.94 : 0
+        const held = size > 0 ? Math.tanh(size * 2.2) / size * 0.94 : 0
         points.push([s.x + across * held * radius, s.y - up * held * radius])
       }
       s.bend(points)
@@ -133,17 +138,17 @@ export function glide(track: Track): Drawing {
     const x = (at: number) => now + (at - t) / window * (now - left)
     for (let midi = Math.ceil(track.low); midi <= track.high; midi++) {
       const root = pitchClass(midi) === 0
-      s.line(left, y(midi), s.width * 0.97, y(midi), -1, root ? 0.24 : 0.055, 0.5)
+      s.line([left, y(midi)], [s.width * 0.97, y(midi)], -1, root ? 0.24 : 0.055, 0.5)
       if (root) s.label(left - s.unit * 4, y(midi), noteName(midi), 'right')
     }
-    s.line(now, s.height * 0.05, now, s.height * 0.95, -1, 0.22, 0.6)
+    s.line([now, s.height * 0.05], [now, s.height * 0.95], -1, 0.22, 0.6)
     s.g.lineCap = 'round'
     const seen = track.within(t - window, t + 2.4).filter(([start]) => start > t - window)
     seen.forEach(([start, end, midi], index) => {
       const before = seen.slice(Math.max(0, index - 6), index).reverse().find(([, last, other]) => Math.abs(start - last) < 0.14 && Math.abs(other - midi) <= 4)
       const age = clamp((t - start) / window)
       const place = track.height(midi)
-      if (start > t) { s.line(x(start), y(midi), x(end), y(midi), -1, 0.22, 1.2); return }
+      if (start > t) { s.line([x(start), y(midi)], [x(end), y(midi)], -1, 0.22, 1.2); return }
       const tail: Point[] = before ? [[x(start) - s.unit * 3, y(before[2])], [x(start) + s.unit * 0.5, mix(y(before[2]), y(midi), 0.5)]] : []
       const finish = Math.min(end, t)
       for (let step = 0; step <= 12; step++) {
@@ -181,12 +186,12 @@ export function paperRoll(track: Track): Drawing {
     const [top, tall] = [s.height * 0.2, s.height * 0.76 / rows.length]
     for (let beat = Math.ceil(track.beat(t - window)); beat < track.beat(t) + 3; beat++) {
       const at = x(track.timeOfBar(beat / BEATS))
-      if (at > left && at < s.width * 0.98) s.line(at, s.height * 0.05, at, s.height * 0.97, -1, beat % BEATS === 0 ? 0.2 : 0.07, 0.5)
+      if (at > left && at < s.width * 0.98) s.line([at, s.height * 0.05], [at, s.height * 0.97], -1, beat % BEATS === 0 ? 0.2 : 0.07, 0.5)
     }
     for (const [at, kind, strength] of track.hits(t - window, t)) {
       const base = s.height * 0.11
       const height = s.height * 0.07 * strength
-      s.line(x(at), base, x(at), base + (kind === 0 ? height : -height), [0, 0.5, 1][kind], 0.95, 1.1)
+      s.line([x(at), base], [x(at), base + (kind === 0 ? height : -height)], [0, 0.5, 1][kind], 0.95, 1.1)
     }
     s.label(left - s.unit * 5, s.height * 0.11, 'HITS', 'right')
     rows.forEach(({ name, at }, row) => {
@@ -196,12 +201,12 @@ export function paperRoll(track: Track): Drawing {
         const moment = t - window * (1 - step / steps)
         return [mix(left, now, step / steps), base - (moment < 0 ? 0 : at(moment)) * tall * 0.95]
       })
-      s.line(left, base, s.width * 0.97, base, -1, 0.1, 0.5)
+      s.line([left, base], [s.width * 0.97, base], -1, 0.1, 0.5)
       s.trace(points)
       s.g.lineJoin = 'round'
       s.neon(row / (rows.length - 1), 0.95, 1)
       const pen = points[points.length - 1]
-      s.line(pen[0], pen[1], s.width * 0.97, pen[1] - s.unit * 5, -1, 0.5, 0.8)
+      s.line([pen[0], pen[1]], [s.width * 0.97, pen[1] - s.unit * 5], -1, 0.5, 0.8)
       s.disc(...pen, s.unit * 1.9, -1)
       s.label(left - s.unit * 5, base - tall * 0.3, name, 'right')
     })
@@ -212,7 +217,7 @@ interface Knot { x: number; y: number; place: number }
 
 function gelRing(s: Stage, track: Track, t: number, count: number, depth: number): Knot[] {
   const lag = depth * 0.07
-  const size = s.side * 0.43 * (1 - depth * 0.29)
+  const size = s.side * 0.37 * (1 - depth * 0.29)
   return Array.from({ length: count }, (_, index) => {
     const turn = (index + depth * 0.5) / count
     const place = 1 - Math.abs(turn * 2 - 1)

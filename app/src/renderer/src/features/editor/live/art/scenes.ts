@@ -44,7 +44,8 @@ export function tracker(track: Track): Drawing {
       s.disc(...head, s.unit * 1.7, -1)
       if (s.roomy) {
         const body = `${name} ${Math.round(50 * 240 ** ((low + high) / 2))} Hz`
-        s.text(head[0] - size, head[1] - size - s.unit * 6, body, place, 1, { size: 7, bold: true })
+        const right = index % 2 === 0
+        s.text(head[0] + (right ? 1 : -1) * (size + s.unit * 4), head[1], body, place, 1, { size: 7, bold: true, align: right ? 'left' : 'right' })
       }
       return head
     })
@@ -82,7 +83,7 @@ export function plexus(track: Track): Drawing {
           const gap = Math.hypot(from.x - to.x, from.y - to.y)
           if (gap > limit || Math.abs(from.depth - to.depth) > 0.35) continue
           const depth = (from.depth + to.depth) / 2
-          s.line(from.x, from.y, to.x, to.y, from.place, (1 - gap / limit) * (0.1 + 0.45 * depth ** 2) * (0.5 + from.level + to.level), 0.6)
+          s.line([from.x, from.y], [to.x, to.y], from.place, (1 - gap / limit) * (0.1 + 0.45 * depth ** 2) * (0.5 + from.level + to.level), 0.6)
         }
       }
     })
@@ -145,10 +146,10 @@ export function rhythmScore(track: Track): Drawing {
       const [top, tall] = [s.height * (0.07 + system * 0.47), s.height * 0.4]
       const x = (at: number) => left + (track.bar(at) - first) / bars * wide
       const [from, to] = [track.timeOfBar(first), track.timeOfBar(first + bars)]
-      for (let beat = 0; beat <= bars * BEATS; beat++) s.line(left + beat / bars / BEATS * wide, top, left + beat / bars / BEATS * wide, top + tall, -1, beat % BEATS === 0 ? 0.3 : 0.07, 0.5)
+      for (let beat = 0; beat <= bars * BEATS; beat++) s.line([left + beat / bars / BEATS * wide, top], [left + beat / bars / BEATS * wide, top + tall], -1, beat % BEATS === 0 ? 0.3 : 0.07, 0.5)
       for (let bar = 0; bar < bars; bar++) s.label(left + (bar + 0.04) / bars * wide, top - s.unit * 5, String(first + bar + 1))
       const lines = [0.92, 0.74, 0.58].map((part) => top + tall * part)
-      lines.forEach((y) => s.line(left, y, left + wide, y, -1, 0.16, 0.5))
+      lines.forEach((y) => s.line([left, y], [left + wide, y], -1, 0.16, 0.5))
       s.g.lineCap = 'round'
       for (const [at, kind, strength] of track.hits(from, to)) {
         const age = t - at
@@ -158,13 +159,13 @@ export function rhythmScore(track: Track): Drawing {
         const alpha = played ? 1 : 0.2
         if (fresh > 0.05) s.glow(x(at), y, size * 4, place, fresh)
         if (kind === 0) s.disc(x(at), y, size, place, alpha)
-        else if (kind === 1) { s.line(x(at) - size * 0.7, y - size * 0.7, x(at) + size * 0.7, y + size * 0.7, place, alpha, 1.2); s.line(x(at) - size * 0.7, y + size * 0.7, x(at) + size * 0.7, y - size * 0.7, place, alpha, 1.2) } else s.line(x(at), y - size, x(at), y + size, place, alpha, 1.1)
+        else if (kind === 1) { s.line([x(at) - size * 0.7, y - size * 0.7], [x(at) + size * 0.7, y + size * 0.7], place, alpha, 1.2); s.line([x(at) - size * 0.7, y + size * 0.7], [x(at) + size * 0.7, y - size * 0.7], place, alpha, 1.2) } else s.line([x(at), y - size], [x(at), y + size], place, alpha, 1.1)
       }
       for (const [start, end, midi] of track.within(from, to)) {
         const y = top + tall * mix(0.46, 0.02, track.height(midi))
         const [x0, x1] = [Math.max(left, x(start)), Math.min(left + wide, x(end) - s.unit)]
         const live = start <= t && end > t
-        s.line(x0, y, Math.max(x0, x1), y, -1, start > t ? 0.18 : 0.85, live ? 2.6 : 1.5)
+        s.line([x0, y], [Math.max(x0, x1), y], -1, start > t ? 0.18 : 0.85, live ? 2.6 : 1.5)
         if (live) s.glow(Math.min(x(t), x1), y, s.unit * 14, 0.7, 0.8)
       }
       if (t >= from && t < to) { s.trace([[x(t), top - s.unit * 3], [x(t), top + tall]]); s.neon(0.8, 1, 1) }

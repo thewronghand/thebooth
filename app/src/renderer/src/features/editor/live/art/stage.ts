@@ -10,6 +10,7 @@ export interface Lettering { size?: number; align?: CanvasTextAlign; bold?: bool
 
 const SPRITE = 128
 const DESIGN = 232
+const ROOMY = 150
 
 function parse(color: string): Rgb {
   return [parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16), parseInt(color.slice(5, 7), 16)]
@@ -25,7 +26,7 @@ export class Stage {
   private readonly hues: readonly Rgb[]
   private readonly sprites = new Map<string, OffscreenCanvas>()
 
-  constructor(readonly g: Canvas, readonly width: number, readonly height: number, readonly colors: Colors) {
+  constructor(readonly g: Canvas, readonly width: number, readonly height: number, readonly colors: Colors, private readonly scale = 1) {
     this.side = Math.min(width, height)
     this.unit = this.side / DESIGN
     this.x = width / 2
@@ -44,7 +45,7 @@ export class Stage {
 
   get white(): readonly number[] { return this.ink }
 
-  get roomy(): boolean { return this.side >= 150 }
+  get roomy(): boolean { return this.side / this.scale >= ROOMY }
 
   private rgb(place: number): Rgb {
     if (place === this.hollow) return parse(this.colors.ground)
@@ -100,10 +101,10 @@ export class Stage {
     this.g.fill()
   }
 
-  line(x0: number, y0: number, x1: number, y1: number, place: number, alpha = 1, width = 1): void {
+  line(from: Point, to: Point, place: number, alpha = 1, width = 1): void {
     this.g.beginPath()
-    this.g.moveTo(x0, y0)
-    this.g.lineTo(x1, y1)
+    this.g.moveTo(...from)
+    this.g.lineTo(...to)
     this.stroke(place, alpha, width)
   }
 

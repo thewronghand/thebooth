@@ -24,13 +24,13 @@ export interface ExportDefaults {
   guide_level_db: number
   variants: Variant[] | null
   pitch_bars?: boolean
-  square_view?: 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave'
+  square_view?: SquareView
   wide_view?: 'off' | 'bars' | 'heat' | 'rhythm'
   box_tone?: 'dark' | 'light' | 'auto'
   layout?: 'tall' | 'sheet' | 'collage' | 'strip'
-  second_view?: 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave'
-  third_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
-  fourth_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
+  second_view?: SquareView
+  third_view?: SmallView
+  fourth_view?: SmallView
   square_source?: 'vocals' | 'mr' | 'both'
   second_source?: 'vocals' | 'mr' | 'both'
   third_source?: 'vocals' | 'mr' | 'both'
@@ -71,6 +71,7 @@ export type JobStage = 'load' | 'clean' | 'mix' | 'separate' | 'pitch' | 'align'
 export interface JobStarted { job_id: string }
 export type LayerBox = [number, number, number, number]
 export interface LayerTile { x: number; y: number; width: number; height: number; to_x: number; to_y: number }
+export type LyricWord = [number, number, string, number]
 export interface LyricsBlock {
   number: number
   original: string
@@ -129,6 +130,7 @@ export interface SceneLayout {
   ruled?: boolean
   gray_contrast?: number
 }
+export type SmallView = 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_glow' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'crowd'
 export interface Song {
   id: string
   title: string
@@ -191,8 +193,12 @@ export interface SongSummary {
 }
 export interface SoundBands { rate: number; count: number; data: string }
 export interface SoundBeats { at: number[]; first_bar: number }
+export type SoundHit = [number, number, number]
+export interface SoundStereo { rate: number; left: string; right: string }
+export type SoundTone = [number, number, number]
 export interface SoundWave { rate: number; data: string }
-export interface SourceSound { bands?: SoundBands; wave?: SoundWave }
+export interface SourceSound { bands?: SoundBands; wave?: SoundWave; levels?: SoundBands; pan?: SoundBands; stereo?: SoundStereo; hits?: SoundHit[]; tones?: SoundTone[] }
+export type SquareView = 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_glow' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'crowd'
 export type StageStatus = 'none' | 'ready' | 'stale'
 export interface StyleColors { smooth: string; dots: string; rpg: string }
 export interface Suspect {
@@ -253,15 +259,16 @@ export interface VisualizerFrameSpec {
   boxes: VisualizerBoxes
   layout?: SceneLayout
   sound?: VisualizerSound
-  second_view?: 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave'
-  third_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
-  fourth_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
+  words?: LyricWord[]
+  second_view?: SquareView
+  third_view?: SmallView
+  fourth_view?: SmallView
   id: string
   square_source: 'vocals' | 'mr' | 'both'
   second_source: 'vocals' | 'mr' | 'both'
   third_source: 'vocals' | 'mr' | 'both'
   fourth_source: 'vocals' | 'mr' | 'both'
-  square_view: 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave'
+  square_view: SquareView
   wide_view: 'off' | 'bars' | 'heat' | 'rhythm'
   style: 'smooth' | 'dots' | 'rpg'
   opacity: number
@@ -281,6 +288,7 @@ export interface VisualizerScene {
   boxes: VisualizerBoxes
   layout?: SceneLayout
   sound?: VisualizerSound
+  words?: LyricWord[]
 }
 export interface VisualizerSound { beats?: SoundBeats; vocals?: SourceSound; mr?: SourceSound; both?: SourceSound }
 export type VocalNote = [number, number, number]

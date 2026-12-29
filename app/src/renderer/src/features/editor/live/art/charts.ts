@@ -1,32 +1,32 @@
 import type { Drawing } from './stage'
 import { clamp, noteName, pitchClass, type Track } from './track'
 
+const DOT_GAP = 0.12
+
 export function halftone(track: Track): Drawing {
   return (s, t) => {
     const columns = Math.round(s.width / s.unit / (s.roomy ? 4.6 : 7))
     const rows = Math.round(s.height / s.unit / (s.roomy ? 4.6 : 7))
     const [wide, tall] = [s.width * 0.94 / columns, s.height * 0.94 / rows]
-    const now = t / track.data.long * rows
+    const newest = Math.floor(t / DOT_GAP)
+    const slide = t / DOT_GAP - newest
     for (let row = 0; row < rows; row++) {
-      const at = (row + 0.5) / rows * track.data.long
-      const y = s.height * 0.03 + tall * (row + 0.5)
-      const fresh = row <= now ? Math.exp(-(now - row) * 0.35) : 0
+      const back = rows - 1 - row
+      const at = back === 0 ? t : (newest - back + 1) * DOT_GAP
+      const y = s.height * 0.03 + tall * (row + 0.5 - (back === 0 ? 0 : slide))
+      const fresh = Math.exp(-(back + slide) * 0.35)
+      const stagger = (newest - back) % 2 ? 0.25 : -0.25
       for (let column = 0; column < columns; column++) {
-        const place = (column + 0.5) / columns
-        const level = track.level(row <= now && now - row < 1 ? t : at, place)
-        const x = s.width * 0.03 + wide * (column + 0.5 + (row % 2 ? 0.25 : -0.25))
-        const printed = row <= now
-        s.disc(x, y, Math.min(wide, tall) * (printed ? 0.1 + 0.52 * Math.sqrt(level) : 0.09), printed ? clamp(level * 1.35) : -1, printed ? 0.35 + 0.65 * level + 0.3 * fresh : 0.16)
+        const level = track.level(at, (column + 0.5) / columns)
+        const x = s.width * 0.03 + wide * (column + 0.5 + stagger)
+        s.disc(x, y, Math.min(wide, tall) * (0.1 + 0.52 * Math.sqrt(level)), clamp(level * 1.35), (0.3 + 0.6 * level + 0.3 * fresh) * clamp((row + 1 - slide) / 4))
       }
     }
-    const y = s.height * 0.03 + tall * now
-    const shade = s.g.createLinearGradient(0, y - s.unit * 16, 0, y + s.unit * 7)
-    shade.addColorStop(0, s.color(0.9, 0)); shade.addColorStop(0.7, s.color(0.9, 0.35)); shade.addColorStop(1, s.color(0.9, 0))
-    s.g.globalCompositeOperation = 'lighter'
-    s.g.fillStyle = shade
-    s.g.fillRect(0, y - s.unit * 16, s.width, s.unit * 23)
-    s.g.globalCompositeOperation = 'source-over'
-    s.line(s.width * 0.03, y, s.width * 0.97, y, -1, 0.9, 0.9)
+    const y = s.height * 0.97
+    const shade = s.g.createLinearGradient(0, y - s.unit * 16, 0, y)
+    shade.addColorStop(0, s.color(0.9, 0)); shade.addColorStop(1, s.color(0.9, 0.35))
+    s.add(() => { s.g.fillStyle = shade; s.g.fillRect(0, y - s.unit * 16, s.width, s.unit * 16) })
+    s.line([s.width * 0.03, y], [s.width * 0.97, y], -1, 0.9, 0.9)
   }
 }
 
@@ -70,7 +70,7 @@ export function census(track: Track): Drawing {
       }
     }
     const at = left + (track.bar(t) % 4) / 4 * columns * wide
-    s.line(at, top - s.unit * 2, at, top + rows * tall + s.unit * 2, -1, 0.85, 0.9)
+    s.line([at, top - s.unit * 2], [at, top + rows * tall + s.unit * 2], -1, 0.85, 0.9)
     for (let bar = 0; bar < 4; bar++) s.label(left + bar / 4 * columns * wide, top + rows * tall + s.unit * 6, String(bar + 1))
     for (let midi = Math.ceil(track.low); midi < track.high; midi++) if (pitchClass(midi) === 0) s.label(left - s.unit * 2, top + rows * tall * (1 - track.height(midi)), noteName(midi), 'right')
   }

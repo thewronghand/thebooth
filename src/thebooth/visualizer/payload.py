@@ -10,6 +10,7 @@ from thebooth.screen_layout import FULL, LayoutChoice, ScreenLayout, Split
 from thebooth.tone import Shade, Tone
 from thebooth.visualizer.common import (
     LEVEL_RATE,
+    LyricWord,
     SmallView,
     SoundSource,
     SquareView,
@@ -78,6 +79,8 @@ class VisualizerScene(TypedDict):
     layout: NotRequired[SceneLayout]
     # 반주에서 잰 값. 그것을 그리는 스타일을 골랐을 때만 보낸다
     sound: NotRequired[VisualizerSound]
+    # 가사 글자를 그리는 스타일을 골랐을 때만 보낸다
+    words: NotRequired[list[LyricWord]]
 
 
 class LayerTile(TypedDict):
@@ -177,6 +180,7 @@ def scene_payload(
     square: bool,
     layout: ScreenLayout = FULL,
     sound: VisualizerSound | None = None,
+    words: Sequence[LyricWord] = (),
 ) -> VisualizerScene:
     """칸 자리는 자막 배치와 같은 값이다. `square`는 네모난 칸을 쓰는지다."""
     scene: VisualizerScene = {
@@ -190,4 +194,6 @@ def scene_payload(
         scene["layout"] = layout_payload(layout.split, shade)
     if sound:
         scene["sound"] = sound
+    if words:
+        scene["words"] = list(words)
     return scene

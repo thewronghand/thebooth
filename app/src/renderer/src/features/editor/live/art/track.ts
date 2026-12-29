@@ -1,9 +1,8 @@
-import { bisectRight } from '../scene'
+import { bisectRight, type Word } from '../scene'
 
-export type HitKind = 0 | 1 | 2
+export type HitKind = number
 export type Hit = readonly [at: number, kind: HitKind, strength: number]
 export type Tone = readonly [start: number, end: number, midi: number]
-export type Word = readonly [start: number, end: number, text: string, line: number]
 
 export interface TrackData {
   long: number
@@ -159,6 +158,12 @@ export class Track {
       weight += share
     }
     return sum / weight
+  }
+
+  singing(moment: number): number {
+    let value = 0
+    for (const [start, end] of this.within(moment - 1.2, moment)) value = Math.max(value, moment < end ? smooth((moment - start) / 0.05) : Math.exp(-(moment - end) * 5))
+    return value
   }
 
   line(moment: number): readonly Word[] {
