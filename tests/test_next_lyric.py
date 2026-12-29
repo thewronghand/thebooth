@@ -1,4 +1,4 @@
-"""「가사 판」과 「콜라주」에서 지금 부르는 가사 하나를 크게, 다음 가사를 아래에 작게 놓기."""
+"""「가사 판」·「콜라주」·「띠」에서 지금 부르는 가사 하나를 크게, 다음 가사를 아래에 작게 놓기."""
 
 from __future__ import annotations
 
@@ -19,10 +19,10 @@ from tests.test_lyric_flow import (
     _shown,
     _unit,
 )
-from thebooth.screen_layout import COLLAGE, SHEET, TALL, ScreenLayout
+from thebooth.screen_layout import COLLAGE, SHEET, STRIP, TALL, ScreenLayout
 from thebooth.subtitles.blocks import Block, one_at_a_time
 
-one_place = pytest.mark.parametrize("screen", [SHEET, COLLAGE])
+one_place = pytest.mark.parametrize("screen", [SHEET, COLLAGE, STRIP])
 _SIZE = re.compile(r"\\fs([\d.]+)")
 
 

@@ -10,5 +10,7 @@ export function boxPlace([left, top, right, bottom]: LayerBox): CSSProperties {
 
 export function picturePlace(layout: SceneLayout | undefined, waiting: boolean): CSSProperties | undefined {
   if (waiting) return { visibility: 'hidden' }
-  return layout && boxPlace(layout.picture)
+  if (!layout) return undefined
+  const { picture, gray_contrast: contrast } = layout
+  return { ...boxPlace(picture), ...(contrast === undefined ? {} : { filter: `grayscale(1) contrast(${contrast})` }) }
 }

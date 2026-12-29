@@ -33,11 +33,15 @@ class Closeup:
 
 @dataclass(frozen=True)
 class Inset:
-    """배경을 화면 대신 단색 바탕 위의 칸에 채울 때의 자리(720p 기준)와 바탕 색(#RRGGBB)."""
+    """배경을 화면 대신 단색 바탕 위의 칸에 채울 때의 자리(720p 기준)와 바탕 색(#RRGGBB).
+
+    `gray_contrast`가 있으면 흑백으로 바꾸고 이 배율로 대비를 키운다.
+    """
 
     box: tuple[float, float, float, float]
     canvas: str
     closeup: Closeup | None = None
+    gray_contrast: float | None = None
 
 
 @dataclass(frozen=True)

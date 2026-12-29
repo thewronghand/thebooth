@@ -13,7 +13,7 @@ from thebooth.video_options import Background, Closeup
 
 # (왼쪽, 위, 오른쪽, 아래)
 Box = tuple[float, float, float, float]
-LayoutChoice = Literal["tall", "sheet", "collage"]
+LayoutChoice = Literal["tall", "sheet", "collage", "strip"]
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,9 @@ class Split:
     `lyrics`는 글자가 놓이는 자리이고, `frame`은 그 둘레에 그리는 테두리다. `next_top`이 있으면
     그 위를 지금 부르는 가사가 다 쓰고 아래에 다음 가사를 작게 놓는다. 없으면 두 가사가 위아래
     절반을 번갈아 쓴다. `closeup`은 같은 그림을 확대해 한 번 더 놓는 칸이다. `bare_squares`면
-    네모난 두 칸에 테두리를 그리지 않는다.
+    네모난 두 칸에 테두리를 그리지 않는다. `ruled`면 칸들이 서로 맞닿고, 칸마다 테두리를 그리는
+    대신 모든 칸 사이에 줄을 하나씩만 긋는다. `gray_contrast`가 있으면 그림을 흑백으로 바꿔 이
+    배율로 대비를 키우고 그 위에 추적선을 그린다.
     """
 
     name: LayoutChoice
@@ -36,6 +38,8 @@ class Split:
     next_top: float | None = None
     closeup: Closeup | None = None
     bare_squares: bool = False
+    ruled: bool = False
+    gray_contrast: float | None = None
 
 
 @dataclass(frozen=True)
@@ -105,7 +109,30 @@ COLLAGE = ScreenLayout(
         bare_squares=True,
     ),
 )
-_SPLITS: dict[LayoutChoice, ScreenLayout] = {"tall": TALL, "sheet": SHEET, "collage": COLLAGE}
+_STRIP_WIDE: Box = (28.0, 28.0, 1252.0, 148.0)
+STRIP = ScreenLayout(
+    square=(836.0, 500.0, 1252.0, 636.0),
+    wide=_STRIP_WIDE,
+    wide_alone=_STRIP_WIDE,
+    split=Split(
+        name="strip",
+        picture=(836.0, 148.0, 1252.0, 500.0),
+        lyrics=(56.0, 162.0, 808.0, 486.0),
+        second=(28.0, 500.0, 836.0, 636.0),
+        footer=(28.0, 664.0, 1252.0, 692.0),
+        lyric_size=88.0,
+        frame=(28.0, 148.0, 836.0, 500.0),
+        next_top=400.0,
+        ruled=True,
+        gray_contrast=1.15,
+    ),
+)
+_SPLITS: dict[LayoutChoice, ScreenLayout] = {
+    "tall": TALL,
+    "sheet": SHEET,
+    "collage": COLLAGE,
+    "strip": STRIP,
+}
 
 
 def choose_layout(choice: LayoutChoice | None, background: Background | None) -> ScreenLayout:

@@ -46,6 +46,7 @@ describe('비주얼라이저 칸', () => {
     expect(legends('tall')).toEqual(['비주얼라이저', '오른쪽 위', '오른쪽 아래', '가사 아래'])
     expect(legends('sheet')).toEqual(['비주얼라이저', '오른쪽', '왼쪽 아래', '가운데 아래'])
     expect(legends('collage')).toEqual(['비주얼라이저', '오른쪽 위', '오른쪽 아래', '가사 아래'])
+    expect(legends('strip')).toEqual(['비주얼라이저', '오른쪽 아래', '왼쪽 아래', '맨 위'])
     expect(legends()).toEqual(['비주얼라이저', '왼쪽', '아래'])
   })
 

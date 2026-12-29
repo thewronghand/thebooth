@@ -12,7 +12,7 @@ const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jp
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
 const SQUARE_VIEWS = ['off', 'graph', 'trail', 'radar'] as const satisfies readonly SquareView[]
 const WIDE_VIEWS = ['off', 'bars', 'heat', 'rhythm'] as const satisfies readonly WideView[]
-const LAYOUTS = ['tall', 'sheet', 'collage'] as const satisfies readonly LayoutChoice[]
+const LAYOUTS = ['tall', 'sheet', 'collage', 'strip'] as const satisfies readonly LayoutChoice[]
 const TONES = ['dark', 'light'] as const
 
 export const PRACTICE_FILE_MESSAGES = {
@@ -209,7 +209,9 @@ function readLayout(value: unknown): SceneLayout {
     canvas: { smooth: color('smooth'), dots: color('dots'), rpg: color('rpg') },
     panels_stay: flag(layout.panels_stay),
     ...(layout.closeup === undefined ? {} : { closeup: readCloseup(layout.closeup) }),
-    ...(layout.bare_squares === undefined ? {} : { bare_squares: flag(layout.bare_squares) })
+    ...(layout.bare_squares === undefined ? {} : { bare_squares: flag(layout.bare_squares) }),
+    ...(layout.ruled === undefined ? {} : { ruled: flag(layout.ruled) }),
+    ...(layout.gray_contrast === undefined ? {} : { gray_contrast: number(layout.gray_contrast, 0) })
   }
 }
 

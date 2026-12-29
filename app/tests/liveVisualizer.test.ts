@@ -76,12 +76,12 @@ describe('실시간 비주얼라이저', () => {
     expect(parts(tall, 2)).toEqual(['whole', 'whole', 'whole'])
   })
 
-  it.each(['smooth', 'dots', 'rpg'] as const)('%s 콜라주는 네모 두 칸에 테두리를 그리지 않고 길쭉한 칸에만 그린다', (style) => {
+  it.each(['smooth', 'dots', 'rpg'] as const)('%s 콜라주는 네모 두 칸에, 띠는 세 칸 모두에 테두리를 그리지 않는다', (style) => {
     const boxes = { square: [988, 28, 1252, 260], wide: [176, 420, 960, 636], second: [988, 288, 1252, 636] } as VisualizerScene['boxes']
     const layout: SceneLayout = { name: 'collage', picture: [28, 28, 268, 240], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
     for (const [name, value] of Object.entries(DOT_GLOBALS)) vi.stubGlobal(name, value)
-    const framed = (bare: boolean) => {
-      const collage: VisualizerScene = { ...scene, boxes, layout: bare ? { ...layout, bare_squares: true } : layout }
+    const framed = (borders: Partial<SceneLayout>) => {
+      const collage: VisualizerScene = { ...scene, boxes, layout: { ...layout, ...borders } }
       const seen: unknown[] = []
       const strokes = vi.spyOn(DotCanvas.prototype, 'strokeRect').mockImplementation((left, top) => { seen.push([left - 0.5, top - 0.5]) })
       const { context, calls } = recorder()
@@ -89,8 +89,9 @@ describe('실시간 비주얼라이저', () => {
       strokes.mockRestore()
       return [...seen, ...calls.filter((call) => call[0] === 'strokeRect').map((call) => [Number(call[1]) - 0.5, Number(call[2]) - 0.5])]
     }
-    expect(framed(true)).toEqual([[176, 420]])
-    expect(framed(false)).toEqual([[988, 28], [176, 420], [988, 288]])
+    expect(framed({ bare_squares: true })).toEqual([[176, 420]])
+    expect(framed({ name: 'strip', ruled: true })).toEqual([])
+    expect(framed({})).toEqual([[988, 28], [176, 420], [988, 288]])
     vi.unstubAllGlobals()
   })
 

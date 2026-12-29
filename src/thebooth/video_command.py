@@ -148,17 +148,28 @@ def _closeup(closeup: Closeup, resolution: Resolution) -> tuple[str, int, int]:
     return fill, left, top
 
 
+def _gray(contrast: float) -> str:
+    """CSS의 `grayscale(1) contrast(contrast)`와 같은 색을 내는 필터."""
+    weights = "0.2126:0.7152:0.0722:0"
+    level = f"clip((val-127.5)*{contrast}+127.5,0,255)"
+    return (
+        f"format=gbrp,colorchannelmixer={weights}:{weights}:{weights},"
+        f"lutrgb=r='{level}':g='{level}':b='{level}',"
+    )
+
+
 def _fill(backdrop: Backdrop) -> str:
     """화면(또는 그림 칸)을 꽉 채우고 넘치는 곳을 자르는 필터. 칸 둘레는 바탕 색으로 채운다."""
     resolution, inset = backdrop.resolution, backdrop.inset
     screen_width, screen_height = width, height = dimensions(resolution)
-    canvas = ""
+    canvas = tint = ""
     if inset is not None:
         left, top, right, bottom = (coordinate(value, resolution) for value in inset.box)
         width, height = right - left, bottom - top
         color = inset.canvas.replace("#", "0x")
+        tint = _gray(inset.gray_contrast) if inset.gray_contrast is not None else ""
         canvas = f",pad={screen_width}:{screen_height}:{left}:{top}:color={color}"
-    filled = f"{_grown(width, height)},crop={width}:{height},setsar=1,format=yuv420p{canvas}"
+    filled = f"{_grown(width, height)},crop={width}:{height},{tint}setsar=1,format=yuv420p{canvas}"
     if inset is None or inset.closeup is None:
         return filled
     near, left, top = _closeup(inset.closeup, resolution)
