@@ -273,7 +273,7 @@ function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout 
   const chosen = fields(value)
   const drawn = fields(json(file(chosen.file)))
   const boxes = fields(drawn.boxes)
-  const second = layout !== undefined && boxes.second !== undefined
+  const second = layout !== undefined && (chosen.second !== undefined || boxes.second !== undefined)
   const small = layout !== undefined && boxes.third !== undefined
   const fifth = small && boxes.fifth !== undefined
   return {

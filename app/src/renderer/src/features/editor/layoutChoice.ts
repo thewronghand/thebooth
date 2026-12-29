@@ -34,10 +34,8 @@ function filledSmall(layout: LayoutChoice, { thirdView, fourthView, fifthView }:
   }
 }
 
-function filledSecond(layout: LayoutChoice, { layout: current, secondView }: LayoutSlots, saved: LayoutChoice | undefined): SquareView | undefined {
-  const fallback = FILLED_SECOND[layout]
-  const chosen = [current, saved].some((from) => slotsOf(from).includes('second'))
-  return chosen || !fallback ? secondView : filled(secondView, fallback)
+function filledSecond(layout: LayoutChoice, { secondView }: LayoutSlots, saved: LayoutChoice | undefined): LayoutSlots['secondView'] {
+  return secondView ?? (slotsOf(saved).includes('second') ? undefined : FILLED_SECOND[layout])
 }
 
 export function splitSlots(layout: LayoutChoice, slots: LayoutSlots, saved: LayoutChoice | undefined): LayoutSlots {

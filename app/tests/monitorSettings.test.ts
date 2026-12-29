@@ -30,7 +30,7 @@ describe('미리보기 화면 설정', () => {
   it('레이아웃·세 번째 칸·가사 크기는 기본으로 되돌리면 null로 지운다', () => {
     const plain = initialMonitorSettings(song)
     const tall = { ...plain, layout: 'tall' as const, secondView: 'graph' as const, lyricScale: 120 }
-    expect(plain).toMatchObject({ layout: undefined, secondView: 'off', lyricScale: 100 })
+    expect(plain).toMatchObject({ layout: undefined, secondView: undefined, lyricScale: 100 })
     expect(screenPatch(plain, tall)).toEqual({ layout: 'tall', second_view: 'graph', lyric_scale: 120 })
     expect(screenPatch(tall, plain)).toEqual({ layout: null, second_view: null, lyric_scale: null })
     const back = { ...tall, layout: undefined }

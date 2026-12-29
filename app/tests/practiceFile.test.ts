@@ -266,10 +266,10 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect(await problemOf(gauge('plexus', { ...sources, fifth: 'drums' }))).toBe('broken')
   })
   it('그림 크게는 둘째 네모 칸 없이 작은 두 칸만 읽는다', async () => {
-    const scene = (third: unknown) => rebuilt((manifest, files) => {
+    const scene = (third: unknown, extra: Record<string, unknown> = {}) => rebuilt((manifest, files) => {
       manifest.version = 2
       manifest.screen.layout = { ...tallLayout, name: 'scene' }
-      manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, third, fourth: 'ring' }
+      manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, third, fourth: 'ring', ...extra }
       const drawn = JSON.parse(strFromU8(files['visualizer.json'])) as Record<string, unknown>
       drawn.boxes = { ...drawn.boxes as Record<string, unknown>, third: second, fourth: second }
       files['visualizer.json'] = strToU8(JSON.stringify(drawn))
@@ -281,6 +281,7 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect(file.visualizer).not.toHaveProperty('second')
     expect(file.visualizer?.scene.boxes).not.toHaveProperty('second')
     expect(await problemOf(scene('radar'))).toBe('broken')
+    expect(await problemOf(scene('spectrum', { second: 'graph' }))).toBe('broken')
   })
   it('새 그림이 쓰는 소리와 가사 낱말을 읽고, 잘못된 값은 거절한다', async () => {
     const grid = { rate: 30, count: 48, data: 'AAAA' }

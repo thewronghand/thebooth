@@ -51,7 +51,7 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     countdown: song.export_defaults?.countdown ?? null,
     squareView: slots.square,
     wideView: slots.wide,
-    secondView: song.export_defaults?.second_view ?? 'off',
+    secondView: song.export_defaults?.second_view,
     thirdView: song.export_defaults?.third_view,
     fourthView: song.export_defaults?.fourth_view,
     fifthView: song.export_defaults?.fifth_view,

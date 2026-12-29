@@ -14,7 +14,7 @@ import { LOOK, SONG, recorder, type Call } from './fixtures/liveCalls'
 
 const VIEWS = Object.keys(PIECES) as ArtView[]
 const STYLES: readonly VisualizerStyle[] = ['smooth', 'dots', 'rpg']
-const SIZES = [[104, 136], [260, 136], [290, 290], [638, 216], [260, 520], [900, 400]] as const
+const SIZES = [[104, 136], [174, 188], [260, 136], [290, 290], [376, 204], [638, 216], [260, 520], [900, 400]] as const
 const WORD_VIEWS: ReadonlySet<ArtView> = new Set<ArtView>(['starwords', 'scatter', 'tumbler'])
 const MELODY_VIEWS = ['glide', 'score', 'census', 'tally', 'unravel', 'monotype', 'keys'] as const
 const SECONDS = 24

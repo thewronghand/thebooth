@@ -1227,7 +1227,7 @@ describe('편집기 상단과 화면 설정', () => {
     const select = (label: string) => element(parent!.tree, (item) => item.type === Select && (item.props['aria-label'] === label || item.props.label === label))
     const pick = async (label: string, value: string) => { (select(label).props.onValueChange as (value: string) => void)(value); await parent!.flush() }
     const slots = () => { return { ...pickedViews(), layout: visualizerPicker().props.layout, tone: select('박스 색').props.value } }
-    const BEFORE = { square: 'graph', wide: 'off', second: 'off', layout: undefined, tone: 'auto' }
+    const BEFORE = { square: 'graph', wide: 'off', layout: undefined, tone: 'auto' }
 
     it('세로 그림을 고르면 박스 색을 밝게 하고 꺼진 칸만 채우며, 적용을 눌러야 저장한다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())
@@ -1300,7 +1300,7 @@ describe('편집기 상단과 화면 설정', () => {
     it('그림 크게는 네 칸을 저마다 다른 비주얼라이저로 채우고 둘째 네모 칸은 비워 둔다', async () => {
       await mount(imaged({ square_view: 'off' }))
       await choose('scene')
-      expect(pickedViews()).toEqual({ square: 'graph', wide: 'rhythm', second: 'off', third: 'spectrum', fourth: 'ring' })
+      expect(pickedViews()).toEqual({ square: 'graph', wide: 'rhythm', third: 'spectrum', fourth: 'ring' })
       expect(slots()).toMatchObject({ tone: 'light', layout: 'scene' })
     })
     it('저장된 그림 크게에서 다른 레이아웃으로 바꾸면 그때 생기는 둘째 네모 칸을 채운다', async () => {
@@ -1312,7 +1312,18 @@ describe('편집기 상단과 화면 설정', () => {
       await mount(imaged({ layout: 'tall', square_view: 'radar', wide_view: 'bars' }))
       await choose('scene')
       await choose('tall')
-      expect(pickedViews()).toMatchObject({ square: 'radar', wide: 'bars', second: 'off' })
+      expect(pickedViews()).toMatchObject({ square: 'radar', wide: 'bars', second: undefined })
+    })
+    it.each([undefined, 'scene'] as const)('저장된 레이아웃이 %s일 때 직접 끈 둘째 칸은 그림 크게를 거쳐도 다시 채우지 않는다', async (layout) => {
+      await mount(imaged({ layout }))
+      await choose('tall')
+      expect(pickedViews()).toMatchObject({ second: 'graph' })
+      chooseViews({ second: 'off' }); await parent!.flush()
+      await choose('scene')
+      await choose('tall')
+      expect(pickedViews()).toMatchObject({ second: 'off' })
+      await choose('gauge')
+      expect(pickedViews()).toMatchObject({ second: 'off' })
     })
     it('띠는 둘째 칸을 Melody Trail로 채운다', async () => {
       await mount(imaged())
