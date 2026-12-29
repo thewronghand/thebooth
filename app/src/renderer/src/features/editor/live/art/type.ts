@@ -74,7 +74,8 @@ function breakable(words: readonly string[]): string[] {
 }
 
 export function balanced(words: readonly string[], sheet: number): string[] {
-  return splits(breakable(words), MOST_ROWS).reduce((best, rows) => largest(rows, sheet) > largest(best, sheet) ? rows : best)
+  const spaced = words.join('').match(/\S+\s*/g) ?? []
+  return [...splits(spaced, MOST_ROWS), ...splits(breakable(words), MOST_ROWS)].reduce((best, rows) => largest(rows, sheet) > largest(best, sheet) ? rows : best)
 }
 
 export function tumbler(track: Track): Drawing {
