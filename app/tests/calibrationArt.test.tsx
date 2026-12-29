@@ -17,6 +17,8 @@ describe('시간차 맞추기 그림', () => {
     for (const mode of ['light', 'dark'] as const) {
       show({ theme: 'default', mode })
       expect(art('ready', false)).toContain('viewBox="0 0 360 240"')
+      expect(art('ready', false)).toContain('animate-[calibration-approach_3s_ease-in-out_infinite]')
+      expect(art('playing', false, 1)).toContain('animate-[calibration-ripple_600ms_ease-out_both]')
     }
     const drawings = DOT_LOOKS.map((look) => { show(look); return art('ready', false) })
     for (const drawing of drawings) expect(drawing).toContain('viewBox="0 0 90 60"')
