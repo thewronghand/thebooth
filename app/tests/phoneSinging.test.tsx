@@ -149,6 +149,7 @@ describe('폰을 세워서 부르기', () => {
   it('재생 위치를 끄는 도중에 돌리면 끌던 자리에서 이어서 부른다', async () => {
     await open(UPRIGHT_VIEW)
     await press('재생')
+    ;(find((item) => item.props['aria-label'] === '재생 위치')!.props.onClick as () => void)(); await flush()
     const seek = find((item) => item.type === SeekBar)!.props as unknown as { onBegin: () => void; onMove: (time: number) => void }
     engine.seek.mockImplementation((time: number) => { engine.currentTime = time })
     seek.onBegin(); seek.onMove(3); await flush()
