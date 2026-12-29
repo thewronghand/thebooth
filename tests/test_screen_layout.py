@@ -328,6 +328,29 @@ def test_the_gray_video_matches_css(tmp_path: Path, matrix: str) -> None:
         assert np.abs(seen - expected).max() <= 3
 
 
+@pytest.mark.parametrize("resolution", RESOLUTIONS)
+def test_both_ways_of_graying_cut_the_same_part(resolution: Resolution) -> None:
+    split = STRIP.split
+    assert split is not None
+    width, height = dimensions(resolution)
+    pictures = []
+    for luma_only in (True, False):
+        inset = Inset(split.picture, "#0D1338", gray_contrast=1.15)
+        backdrop = Backdrop(
+            resolution, source_video=Path("source.mp4"), inset=inset, luma_only=luma_only
+        )
+        stripes = "nullsrc=s=1920x1080:d=1,format=yuv420p,geq=lum='16+219*mod(floor(X/9),2)':cb=128"
+        raw = subprocess.run(
+            [str(_real_ffmpeg()), "-loglevel", "error", "-f", "lavfi", "-i", stripes]
+            + ["-vf", f"setparams=colorspace=bt709:range=tv,{video_command._fill(backdrop)}"]
+            + ["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+            check=True,
+            capture_output=True,
+        ).stdout
+        pictures.append(np.frombuffer(raw, np.uint8).reshape(height, width).astype(int))
+    assert np.abs(pictures[0] - pictures[1]).mean() < 1
+
+
 @pytest.mark.parametrize("theme", ["smooth", "dots"])
 @pytest.mark.parametrize("resolution", RESOLUTIONS)
 def test_touching_cells_share_one_line(resolution: Resolution, theme: Any) -> None:

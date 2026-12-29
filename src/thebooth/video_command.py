@@ -155,7 +155,8 @@ def _gray(contrast: float, *, luma_only: bool) -> str:
     RGB를 거치지 않고 밝기만 남긴다. CSS의 흑백이 BT.709의 밝기라 결과가 같다.
     """
     if luma_only:
-        return f"format=yuv420p,lutyuv=y='clip((val-125.5)*{contrast}+125.5,16,235)':u=128:v=128,"
+        # yuv420은 짝수 자리에서만 잘리므로 색 정보를 줄이기 전에 자르게 한다.
+        return f"format=yuv444p,lutyuv=y='clip((val-125.5)*{contrast}+125.5,16,235)':u=128:v=128,"
     weights = "0.2126:0.7152:0.0722:0"
     level = f"clip((val-127.5)*{contrast}+127.5,0,255)"
     return (
