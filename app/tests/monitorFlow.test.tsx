@@ -704,8 +704,10 @@ it('세로 그림은 서버가 준 자리와 색으로 배경을 놓고, 응답 
 it('가로와 세로를 바꾸면 자막 그리기를 새로 준비하지 않고 가사만 바꾸며, 바뀔 때까지 앞 화면의 가사를 숨긴다', async () => {
   const panel: SceneLayout = { ...tallLayout, name: 'panel', picture: [312, 94, 692, 404] }
   let answer: (() => void) | undefined
+  let painted: (() => void) | undefined
+  const manualRender = vi.fn(async () => {})
   const track = vi.fn(() => new Promise<void>((resolve) => { answer = resolve }))
-  mocks.create.mockResolvedValue({ renderer: { setTrack: track }, resize: vi.fn().mockResolvedValue(undefined), manualRender: vi.fn().mockResolvedValue(undefined), destroy: vi.fn().mockResolvedValue(undefined) })
+  mocks.create.mockResolvedValue({ renderer: { setTrack: track }, resize: vi.fn().mockResolvedValue(undefined), manualRender, destroy: vi.fn().mockResolvedValue(undefined) })
   const api = { previewSubtitles: vi.fn(async (_id: string, { layout }: { layout?: string }) => layout === 'panel' ? { ass: '세로 가사', layout: panel } : { ass: '가로 가사', layout: tallLayout }), previewBackgroundUrl: () => 'image' } as unknown as Api
   const fontCache = new SubtitleFontCache()
   let layout: MonitorSettings['layout'] = 'tall'
@@ -734,10 +736,41 @@ it('가로와 세로를 바꾸면 자막 그리기를 새로 준비하지 않고
   expect(canvas()).toMatchObject({ key, props: { ass: '세로 가사' } })
   expect(await hidden()).toBe(true)
   expect(track).toHaveBeenCalledExactlyOnceWith('세로 가사')
+  manualRender.mockImplementation(() => new Promise<void>((resolve) => { painted = resolve }))
   answer!(); await child.flush()
+  await vi.advanceTimersByTimeAsync(100); await child.flush()
   expect(await hidden()).toBe(true)
+  painted!(); await child.flush()
   await vi.advanceTimersByTimeAsync(32); await child.flush()
   expect(await hidden()).toBe(false)
+})
+
+it('바탕이 어두운 전체 배경과 밝은 세로 화면을 오갈 때 앞 화면의 바탕색을 남기지 않는다', async () => {
+  const panel: SceneLayout = { ...tallLayout, name: 'panel', picture: [312, 94, 692, 404] }
+  const api = { previewSubtitles: vi.fn(async (_id: string, { layout }: { layout?: string }) => layout === 'panel' ? { ass: '세로 가사', layout: panel } : { ass: '가로 가사' }), previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const [dark, light] = [{ backgroundColor: '#101418' }, { backgroundColor: '#E9ECF2' }]
+  for (const canvas of ['#E9ECF2', undefined]) {
+    let layout: MonitorSettings['layout']
+    parent = new HookHarness(() => {
+      const tree = Monitor({ api, song, settings: { ...settings, layout, background: 'solid' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache, canvas: layout && canvas })
+      setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+      return tree
+    })
+    const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+    const ground = () => element(parent!.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.style
+    await settle()
+    expect(ground()).toEqual(dark)
+    layout = 'panel'; parent.rerender(); await parent.flush()
+    expect(ground()).toEqual({ backgroundColor: canvas })
+    await settle()
+    expect(ground()).toEqual(light)
+    layout = undefined; parent.rerender(); await parent.flush()
+    expect(ground()).toEqual(dark)
+    await settle()
+    expect(ground()).toEqual(dark)
+    parent.unmount()
+  }
 })
 
 it('띠는 그림과 원본 영상을 흑백으로 보이고, 영상을 만드는 동안의 안내에는 걸지 않는다', async () => {

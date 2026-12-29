@@ -8,6 +8,7 @@ import { MicSettings } from '@/features/practice/MicSettings'
 import { useSongRecording } from '@/features/practice/recording/useSongRecording'
 import { readPractice } from '@/features/practice/practiceMemory'
 import { usePracticePlayer } from '@/features/practice/usePracticePlayer'
+import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { stage } from './native'
 import type { PracticeView } from './practiceScreenSource'
@@ -73,6 +74,9 @@ export function Singing({ file, view, micOn, onBack }: Props) {
   useBackButton(asking, cancel)
 
   useStageEvents(latest, sound)
+  const standing = upright !== null
+  const settleSeek = useLatestRef(() => { if (practice.seeking()) recording.endSeek(position) })
+  useApplyEffect(() => { settleSeek.current() }, [standing, settleSeek])
 
   function ended(): void { if (recorded) void recording.finish() }
   async function leave(): Promise<void> {
@@ -110,7 +114,7 @@ export function Singing({ file, view, micOn, onBack }: Props) {
       <div className="flex flex-col gap-1">{soundButtons(controls)}{micSettingsButton(controls)}</div>
     </div>}
     <div className="relative flex min-w-0 items-center justify-center [container-type:size]">
-      <Monitor api={view.source} song={view.song} settings={upright?.settings ?? view.settings} draft={[]} semitones={options.semitones} audio={seen} playing={playing} position={Math.max(0, position - seconds)} reloadKey={null} proxyFailed={false} fontCache={fontCache} followVideo={followVideo} fill />
+      <Monitor api={view.source} song={view.song} settings={upright?.settings ?? view.settings} draft={[]} semitones={options.semitones} audio={seen} playing={playing} position={Math.max(0, position - seconds)} reloadKey={null} proxyFailed={false} fontCache={fontCache} followVideo={followVideo} canvas={upright?.canvas} fill />
       <UnstyledButton aria-label={upright ? '조작 버튼' : '재생 위치'} aria-expanded={!syncing && awake} focusRing="inset" className="absolute inset-0 z-10" onClick={bar.toggle} />
       {listening && !(upright && barShown) && <p className={`absolute right-2 z-20 rounded-full bg-brand-950/90 px-3 py-1 text-sm ${upright || scoreBelow ? 'bottom-2' : 'top-2'}`}>{score}</p>}
       {syncing && !finishing && <SyncPanel output={output} value={delay} onChange={sound.changeDelay} onClose={() => setSyncing(false)} />}
