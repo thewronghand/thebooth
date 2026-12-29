@@ -91,6 +91,18 @@ function GaugeDrawing() {
   </Drawing>
 }
 
+function SceneDrawing() {
+  return <Drawing>
+    <rect x="3" y="3" width="49" height="26" rx="1" className={PICTURE} />
+    <rect x="10" y="33" width="35" height="3" rx="1.5" className={LYRIC} />
+    <rect x="18" y="39" width="19" height="2" rx="1" className={LYRIC} />
+    <rect x="55.5" y="3.5" width="21" height="11" rx="1" className={PANEL} />
+    <path d="M55.5 26.5l8-9h5l8 9zM66 17.5v9" className={PANEL} />
+    <rect x="55.5" y="29.5" width="9" height="12" rx="1" className={PANEL} />
+    <circle cx="72" cy="35.5" r="4.5" className={PANEL} />
+  </Drawing>
+}
+
 export function LayoutPicker({ value, disabled, splitLock, onChange }: Props) {
   const name = useId()
   const card = (layout: LayoutChoice | undefined, drawing: ReactNode, locked = false) => {
@@ -108,6 +120,7 @@ export function LayoutPicker({ value, disabled, splitLock, onChange }: Props) {
       <LockTip fill reason={splitLock}>{card('collage', <CollageDrawing />, splitLock !== null)}</LockTip>
       <LockTip fill reason={splitLock}>{card('strip', <StripDrawing />, splitLock !== null)}</LockTip>
       <LockTip fill reason={splitLock}>{card('gauge', <GaugeDrawing />, splitLock !== null)}</LockTip>
+      <LockTip fill reason={splitLock}>{card('scene', <SceneDrawing />, splitLock !== null)}</LockTip>
     </Radio.Group>
   </fieldset>
 }

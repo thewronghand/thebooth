@@ -8,6 +8,7 @@ const LANES = 12
 const AHEAD_SECONDS = 2.4
 const TRAIL_SECONDS = 0.5
 const INSET = 120
+const MIN_LANES_WIDTH = 220
 const VANISH_TOP = 6
 const JUDGE_BOTTOM = 24
 const EASE = 1.6
@@ -40,8 +41,9 @@ export class Rhythm implements SlotPainter {
     this.vx = (left + right) / 2
     this.vy = top + VANISH_TOP
     this.judge = bottom - JUDGE_BOTTOM
-    this.laneLeft = left + INSET
-    this.laneRight = right - INSET
+    const inset = Math.min(INSET, (right - left - MIN_LANES_WIDTH) / 2)
+    this.laneLeft = left + inset
+    this.laneRight = right - inset
     this.bpm = tempoOf(scene)
     this.timeline = new Timeline(held(scene.notes))
     this.starts = scene.notes.map((note) => note.start)

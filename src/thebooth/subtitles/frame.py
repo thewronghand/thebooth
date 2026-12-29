@@ -88,8 +88,9 @@ def frame_events(look: SubtitleLook) -> list[str]:
     cells = [split.frame]
     spread = 0
     if split.ruled:
-        cells = [layout.wide, split.frame, split.picture, split.second, layout.square]
-        cells += split.small
+        cells = [layout.wide, split.frame, split.picture]
+        cells += [split.second] if split.second is not None else []
+        cells += [layout.square, *split.small]
         # 맞닿은 두 칸의 줄이 한 자리에 겹치게 오른쪽과 아래 줄은 칸 바로 바깥에 긋는다.
         spread = line
     origin = (min(cell[0] for cell in cells), min(cell[1] for cell in cells))

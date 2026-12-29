@@ -16,7 +16,7 @@ from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
 from thebooth import library, song_export, song_notes
 from thebooth.audio import SAMPLE_RATE
-from thebooth.screen_layout import COLLAGE, COLLAGE_SMALL, GAUGE, STRIP_SMALL, ScreenLayout
+from thebooth.screen_layout import COLLAGE, COLLAGE_SMALL, GAUGE, SCENE, STRIP_SMALL, ScreenLayout
 from thebooth.song_export import Drawing
 from thebooth.song_preview import SceneChoice
 from thebooth.tone import LIGHT
@@ -181,6 +181,12 @@ def test_which_sound_each_style_needs() -> None:
             SlotSources("mr", "both", "both", "vocals", "mr"),
             {"mr": {"bands", "wave"}, "both": {"wave"}, "vocals": {"bands"}},
         ),
+        (
+            "scene",
+            SCENE,
+            SlotSources("mr", "both", "both", "vocals"),
+            {"mr": {"bands"}, "both": {"wave"}, "vocals": {"bands"}},
+        ),
     ],
 )
 def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
@@ -203,6 +209,7 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     picked: SmallStyles = ("wave", "ridge", "wave" if name == "gauge" else None)
     square: SquareStyle = "ring" if name == "collage" else "spectrum"
     second: SquareStyle = "spectrum" if name == "collage" else "ring"
+    has_second = name != "scene"
     values: dict[str, Any] = {
         "layout": name,
         "square_view": square,
@@ -220,7 +227,9 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     )
     prepared = lib.prepare_export(song.id, settings)
     assert prepared.layout is small
-    assert prepared.visualizer == Slots(square, "bars", second, *picked, sources)
+    assert prepared.visualizer == Slots(
+        square, "bars", second if has_second else None, *picked, sources
+    )
     scenes: list[Scene] = []
 
     def kept(*args: Any, **named: Any) -> Scene:
@@ -247,6 +256,8 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     assert scenes[0].sound == shown["sound"]
     request = FrameRequest(scenes[0], shade=LIGHT, opacity=60, resolution="1280x720", duration=1.0)
     drawn = {key: request.spec.get(key) for key in ("square_view", "wide_view", "second_view")}
+    if not has_second:
+        assert drawn.pop("second_view") is None
     assert drawn == {key: values[key] for key in drawn}
     slots = ("third_view", "fourth_view", "fifth_view")
     assert tuple(request.spec.get(slot) for slot in slots) == picked
@@ -254,6 +265,7 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     names = ("third", "fourth", "fifth")[: len(boxes)]
     assert [shown["boxes"][slot] for slot in names] == [list(box) for box in boxes]
     assert ("fifth" in shown["boxes"]) == (name == "gauge")
+    assert ("second" in shown["boxes"]) == has_second
     with song_client(tmp_path) as client:
         query = "&".join(f"{key}={value}" for key, value in {**values, **views}.items())
         url = f"/songs/{song.id}/visualizer?{query}&background=image&box_tone=light"
@@ -266,6 +278,7 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     assert manifest["version"] == 2
     chosen = manifest["screen"]["visualizer"]
     assert chosen["square"] == square
+    assert chosen.get("second") == (second if has_second else None)
     assert tuple(chosen.get(slot) for slot in ("third", "fourth", "fifth")) == picked
     assert chosen["sources"] == sources._asdict()
     sent = json.loads(files["visualizer.json"])

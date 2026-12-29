@@ -211,7 +211,8 @@ def slots(
         square_view if square_view is not None else "radar" if pitch_bars else "off"
     )
     wide: WideView = wide_view if wide_view is not None else "bars" if pitch_bars else "off"
-    second = second_view if layout.split is not None else None
+    has_second = layout.split is not None and layout.split.second is not None
+    second = second_view if has_second else None
     places = len(layout.split.small) if layout.split is not None else 0
     third, fourth, fifth = (
         None if view == "off" or index >= places else view for index, view in enumerate(small_views)

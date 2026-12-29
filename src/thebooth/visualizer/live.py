@@ -33,7 +33,7 @@ from thebooth.visualizer.payload import (
     VisualizerFrameSpec,
     VisualizerRequests,
     scene_payload,
-    small_views,
+    split_views,
 )
 
 FPS = 30
@@ -61,7 +61,7 @@ def _boxes(slots: Slots, layout: ScreenLayout) -> tuple[Box | None, Box | None, 
     rest: list[Box] = []
     if split is not None:
         places = zip((slots.second, *slots.small), (split.second, *split.small), strict=False)
-        rest = [box for style, box in places if style is not None]
+        rest = [box for style, box in places if style is not None and box is not None]
     return (
         layout.square if slots.square is not None else None,
         layout.wide_box(slots.square is not None) if slots.wide is not None else None,
@@ -205,8 +205,7 @@ class FrameRequest:
         self.batches = -(-self.frames // BATCH)
         extra: SplitSlots = {}
         if layout.split is not None:
-            extra["second_view"] = slots.second or "off"
-            extra.update(small_views(slots, layout.split))
+            extra = split_views(slots, layout.split)
         self.spec: VisualizerFrameSpec = {
             **scene_payload(
                 scene.notes,

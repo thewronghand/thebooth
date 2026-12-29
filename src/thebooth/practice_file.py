@@ -170,16 +170,15 @@ def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def _visualizer(scene: Visualizer, archive: _Archive, *, split: bool) -> dict[str, object]:
+def _visualizer(scene: Visualizer, archive: _Archive) -> dict[str, object]:
     chosen: dict[str, object] = {
         "square": scene.square or "off",
         "wide": scene.wide or "off",
         "style": _PHONE_STYLES[scene.style],
         "opacity": scene.opacity,
     }
-    if split:
-        chosen["second"] = scene.second or "off"
-    for slot, style in zip(("third", "fourth", "fifth"), scene.small, strict=False):
+    names = ("second", "third", "fourth", "fifth")
+    for slot, style in zip(names, (scene.second, *scene.small), strict=False):
         if slot in scene.boxes:
             chosen[slot] = style or "off"
     drawn: dict[str, object] = {
@@ -214,7 +213,7 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
         notes = [[note.start, note.end, note.midi] for note in content.notes]
         visualizer = None
         if content.visualizer is not None:
-            visualizer = _visualizer(content.visualizer, archive, split=content.layout is not None)
+            visualizer = _visualizer(content.visualizer, archive)
         manifest = {
             "format": FORMAT,
             "version": content.version,

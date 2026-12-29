@@ -28,20 +28,20 @@ const MINIMUM_BOX: Readonly<Record<View, { width: number; height: number }>> = {
   spectrum: { width: 104, height: 136 },
   ridge: { width: 104, height: 136 },
   wave: { width: 104, height: 136 },
-  bars: { width: 480, height: 110 },
+  bars: { width: 376, height: 110 },
   heat: { width: 240, height: 110 },
-  rhythm: { width: 480, height: 110 }
+  rhythm: { width: 376, height: 110 }
 }
 
 const SMALL_SIZES: readonly Size[] = [[104, 170], [260, 136], [212, 136], [260, 260], [416, 136]]
-const GAUGE_SIZES: readonly Size[] = [[288, 208], [348, 208]]
-const GAUGE_SMALL_SIZES: readonly Size[] = [[180, 168], [200, 168], [264, 208]]
+const LATER_SIZES: readonly Size[] = [[288, 208], [348, 208], [376, 204]]
+const LATER_SMALL_SIZES: readonly Size[] = [[180, 168], [200, 168], [264, 208], [174, 188]]
 const SOUND = soundOf(SONG_END + 3)
 const isSmall = (view: View): boolean => SMALL.some((name) => name === view)
 const sizesOf = (view: View): readonly Size[] => [[MINIMUM_BOX[view].width, MINIMUM_BOX[view].height], ...isSmall(view) ? SMALL_SIZES : [], ...SIZES]
-const sizesWithGaugeOf = (view: View): readonly Size[] => [...sizesOf(view), ...GAUGE_SIZES, ...isSmall(view) ? GAUGE_SMALL_SIZES : []]
+const allSizesOf = (view: View): readonly Size[] => [...sizesOf(view), ...LATER_SIZES, ...isSmall(view) ? LATER_SMALL_SIZES : []]
 const boxOf = ([width, height]: Size): Box => [40, 100, 40 + width, 100 + height]
-const cases = FOLLOWING.flatMap((view) => STYLES.flatMap((style) => sizesWithGaugeOf(view).map((size) => [view, style, size] as const)))
+const cases = FOLLOWING.flatMap((view) => STYLES.flatMap((style) => allSizesOf(view).map((size) => [view, style, size] as const)))
 
 function paintedBy(view: View, box: Box, style: LiveStyle): SlotPainter {
   return painterOf(view, box, style, isSmall(view) ? { ...SONG, sound: SOUND } : SONG)
@@ -154,13 +154,13 @@ describe('여러 크기의 칸', () => {
     }
   })
 
-  it.each(STYLES.flatMap((style) => sizesWithGaugeOf('graph').map((size) => [style, size] as const)))('그래프 %s %j: 노드 고리가 머리 글과 겹치지 않는다', (style, size) => {
+  it.each(STYLES.flatMap((style) => allSizesOf('graph').map((size) => [style, size] as const)))('그래프 %s %j: 노드 고리가 머리 글과 겹치지 않는다', (style, size) => {
     for (const { labels, rings } of frames('graph', size, style)) {
       for (const { body, rect } of labels) for (const ring of rings) if (overlap(rect, ring)) expect.fail(`${body} ${rect.join(',')} / ${ring.join(',')}`)
     }
   })
 
-  it.each(sizesWithGaugeOf('trail'))('멜로디 트레일 %d×%d: 지금 음과 그 이름이 칸 가장자리로 밀리지 않는다', (...size) => {
+  it.each(allSizesOf('trail'))('멜로디 트레일 %d×%d: 지금 음과 그 이름이 칸 가장자리로 밀리지 않는다', (...size) => {
     const box = boxOf(size)
     const painter = painterOf('trail', box, 'smooth')
     if (!(painter instanceof Trail)) throw new Error('트레일이 아니다')
@@ -218,6 +218,16 @@ describe('최소 칸 크기', () => {
   it('네모 칸 그림의 최소 크기는 260×260보다 크지 않고, 길쭉한 칸 그림은 지금 칸에 들어간다', () => {
     for (const view of ['radar', 'graph', 'trail'] as const) { expect(MINIMUM_BOX[view].width).toBeLessThanOrEqual(260); expect(MINIMUM_BOX[view].height).toBeLessThanOrEqual(260) }
     for (const view of ['bars', 'heat', 'rhythm'] as const) { expect(MINIMUM_BOX[view].width).toBeLessThanOrEqual(924); expect(MINIMUM_BOX[view].height).toBeLessThanOrEqual(110) }
+  })
+
+  it.each(STYLES)('음정 막대 %s: 좁은 칸에서도 고정 글자와 도형이 칸 안에 있고 지금 선 뒤로 다음 음이 보인다', (style) => {
+    const box = boxOf([376, 160])
+    const drawn = frames('bars', [376, 160], style)
+    for (const { labels, shapes } of drawn) {
+      for (const { rect } of labels) expect(within(rect, box)).toBe(true)
+      for (const shape of shapes) expect(within(shape, box)).toBe(true)
+    }
+    expect(drawn.some(({ shapes }) => shapes.some(([left, , right]) => left > box[0] + 215 && right - left > 4))).toBe(true)
   })
 
   it.each(STYLES)('노트 하이웨이 %s: 최소 칸에서 글자가 겹치지 않고 칸 안에 있다', (style) => {
