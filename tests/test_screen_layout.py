@@ -491,6 +491,9 @@ def test_the_server_keeps_clears_and_reports_the_layout(
             return body
 
         assert "layout" not in preview()
+        lettered = client.get(f"{base}/visualizer?square_view=scatter", headers=HEADERS).json()
+        assert preview(square_view="scatter")["words"] == lettered["words"] != []
+        assert "words" not in preview(square_view="keys")
         assert "layout" not in preview(layout="tall", background="solid")
         assert preview(layout="tall", background="solid") == preview(background="solid")
         shown = preview(layout="tall", background="image", box_tone="light")

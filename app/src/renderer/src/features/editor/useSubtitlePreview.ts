@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
-import { ApiError, type Api, type SceneLayout, type Song, type TimingUpdate, type VisualizerStyle } from '@/lib/api'
+import { ApiError, type Api, type LyricWord, type SceneLayout, type Song, type TimingUpdate, type VisualizerStyle } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
 import { splitLayout, type MonitorSettings } from './monitorSettings'
 import { visualizerOn, type VisualizerSlots } from './visualizer'
@@ -10,7 +10,7 @@ import { visualizerOn, type VisualizerSlots } from './visualizer'
 const PREVIEW_DELAY_MS = 150
 
 export interface SubtitleSource {
-  previewSubtitles: (...request: Parameters<Api['previewSubtitles']>) => Promise<{ ass: string | null; layout?: SceneLayout }>
+  previewSubtitles: (...request: Parameters<Api['previewSubtitles']>) => Promise<{ ass: string | null; layout?: SceneLayout; words?: LyricWord[] }>
 }
 export interface SubtitleSong extends Pick<Song, 'id' | 'title' | 'artist' | 'has_lyrics'> {
   status: Pick<Song['status'], 'alignment'>
@@ -33,7 +33,7 @@ export function useSubtitlePreview(api: SubtitleSource, { song, settings, views,
   const rendererBroken = useRef(false)
   const timer = useRef<(() => void) | null>(null)
   const pending = useRef<Parameters<Api['previewSubtitles']>[1] | null>(null)
-  const [preview, setPreview] = useState<{ ass: string | null; style: VisualizerStyle; layout?: SceneLayout } | null>(null)
+  const [preview, setPreview] = useState<{ ass: string | null; style: VisualizerStyle; layout?: SceneLayout; words?: LyricWord[] } | null>(null)
   const style = useVisualizerStyle()
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
@@ -73,7 +73,7 @@ export function useSubtitlePreview(api: SubtitleSource, { song, settings, views,
         void Promise.resolve().then(() => api.previewSubtitles(song.id, current)).then((result) => {
           if (requestEpoch !== epoch.current || requestSequence <= applied.current) return
           applied.current = requestSequence; lastAss.current = result.ass
-          setPreview({ ass: result.ass, style: current.visualizer_style, layout: result.layout }); setPreviewError(null)
+          setPreview({ ass: result.ass, style: current.visualizer_style, layout: result.layout, words: result.words }); setPreviewError(null)
           if (rendererBroken.current) { rendererBroken.current = false; setRendererAttempt((value) => value + 1) }
           else setRenderError(null)
         }).catch((error: unknown) => {

@@ -1,6 +1,6 @@
 import { unzipSync, type UnzipFileInfo } from 'fflate'
-import type { ExportSettings, LayoutChoice, PictureCloseup, SceneLayout, SmallView, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
-import { SLOTS, type SlotSources } from '@/features/editor/visualizer'
+import type { ExportSettings, LayoutChoice, LyricWord, PictureCloseup, SceneLayout, SmallView, SoundBands, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
+import { SLOTS, SMALL_VIEWS, SQUARE_VIEWS, WIDE_VIEWS, type SlotSources } from '@/features/editor/visualizer'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
 
 const FORMAT = 'thebooth-practice'
@@ -13,9 +13,6 @@ const MAX_BANDS = 256
 const SAFE_NAME = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
-const SMALL_VIEWS = ['off', 'ring', 'spectrum', 'ridge', 'wave'] as const satisfies readonly SmallView[]
-const SQUARE_VIEWS = [...SMALL_VIEWS, 'graph', 'trail', 'radar'] as const satisfies readonly SquareView[]
-const WIDE_VIEWS = ['off', 'bars', 'heat', 'rhythm'] as const satisfies readonly WideView[]
 const LAYOUTS = ['tall', 'sheet', 'collage', 'strip'] as const satisfies readonly LayoutChoice[]
 const SOURCES = ['vocals', 'mr', 'both'] as const satisfies readonly SoundSource[]
 const TONES = ['dark', 'light'] as const
@@ -227,24 +224,40 @@ function readLayout(value: unknown): SceneLayout {
 
 function readSound(value: unknown): VisualizerSound {
   const { beats, ...heard } = fields(value)
-  const packed = (part: unknown) => {
-    const data = matched(fields(part).data, /^[A-Za-z0-9+/]*={0,2}$/)
+  const bytes = (value: unknown): string => {
+    const data = matched(value, /^[A-Za-z0-9+/]*={0,2}$/)
     if (data.length % 4 !== 0) throw broken()
-    return { rate: number(fields(part).rate, 1), data }
+    return data
+  }
+  const packed = (part: unknown) => ({ rate: number(fields(part).rate, 1), data: bytes(fields(part).data) })
+  const grid = (part: unknown): SoundBands => ({ ...packed(part), count: whole(fields(part).count, 1, MAX_BANDS) })
+  const triple = (item: unknown): [number, number, number] => {
+    const [first, second, third] = list(item)
+    return [number(first), number(second), number(third)]
   }
   const times = beats === undefined ? [] : list(fields(beats).at).map((at) => number(at))
   if (times.some((at, index) => index > 0 && at <= times[index - 1])) throw broken()
   const measured = (part: unknown): SourceSound => {
-    const { bands, wave } = fields(part)
+    const { bands, wave, levels, pan, stereo, hits, tones } = fields(part)
     return {
-      ...(bands === undefined ? {} : { bands: { ...packed(bands), count: whole(fields(bands).count, 1, MAX_BANDS) } }),
-      ...(wave === undefined ? {} : { wave: packed(wave) })
+      ...(bands === undefined ? {} : { bands: grid(bands) }),
+      ...(wave === undefined ? {} : { wave: packed(wave) }),
+      ...(levels === undefined ? {} : { levels: grid(levels) }),
+      ...(pan === undefined ? {} : { pan: grid(pan) }),
+      ...(stereo === undefined ? {} : { stereo: { rate: number(fields(stereo).rate, 1), left: bytes(fields(stereo).left), right: bytes(fields(stereo).right) } }),
+      ...(hits === undefined ? {} : { hits: list(hits).map(triple) }),
+      ...(tones === undefined ? {} : { tones: list(tones).map(triple) })
     }
   }
   return {
     ...Object.fromEntries(SOURCES.flatMap((source) => heard[source] === undefined ? [] : [[source, measured(heard[source])]])),
     ...(beats === undefined ? {} : { beats: { at: times, first_bar: whole(fields(beats).first_bar, 0, 3) } })
   }
+}
+
+function readWord(value: unknown): LyricWord {
+  const [start, end, word, line] = list(value)
+  return [number(start), number(end), text(word), whole(line, 0)]
 }
 
 function readSources(value: unknown): SlotSources {
@@ -275,6 +288,7 @@ function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout 
       }),
       boxes: { square: box(boxes.square), wide: box(boxes.wide), ...(layout ? { second: box(boxes.second) } : {}), ...(small ? { third: box(boxes.third), fourth: box(boxes.fourth) } : {}) },
       ...(drawn.sound === undefined ? {} : { sound: readSound(drawn.sound) }),
+      ...(drawn.words === undefined ? {} : { words: list(drawn.words).map(readWord) }),
       ...(layout ? { layout } : {})
     }
   }

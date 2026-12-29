@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple, get_args
 
 from thebooth.screen_layout import FULL, ScreenLayout
 
@@ -12,13 +12,55 @@ if TYPE_CHECKING:
     from thebooth.melody import Note
     from thebooth.visualizer.sound import VisualizerSound
 
+# 자기 바탕색과 색을 가진 그림. 앱의 `live/art/`가 그린다.
+ArtStyle = Literal[
+    "curtain",
+    "kurage",
+    "drift",
+    "string",
+    "ridge_print",
+    "spectrum_ink",
+    "vector",
+    "glide",
+    "polygraph",
+    "radiant",
+    "tracker",
+    "plexus",
+    "trace",
+    "score",
+    "flow",
+    "starwords",
+    "berries",
+    "roots",
+    "form",
+    "constellation",
+    "scatter",
+    "tumbler",
+    "halftone",
+    "census",
+    "isobar",
+    "tally",
+    "field_note",
+    "thread",
+    "unravel",
+    "listening_score",
+    "arcs",
+    "ledger",
+    "monotype",
+    "keys",
+]
 # 작은 칸에도 들어가는 네모 칸 스타일
-SmallStyle = Literal["ring", "spectrum", "ridge", "wave"]
-SquareStyle = Literal["graph", "trail", "radar", "ring", "spectrum", "ridge", "wave"]
+SmallStyle = Literal["ring", "spectrum", "ridge", "wave", ArtStyle]
+SquareStyle = Literal["graph", "trail", "radar", SmallStyle]
 WideStyle = Literal["bars", "heat", "rhythm"]
-SMALL_STYLES: tuple[SmallStyle, ...] = ("ring", "spectrum", "ridge", "wave")
-SQUARE_STYLES: tuple[SquareStyle, ...] = ("graph", "trail", "radar", *SMALL_STYLES)
-WIDE_STYLES: tuple[WideStyle, ...] = ("bars", "heat", "rhythm")
+SMALL_STYLES: tuple[SmallStyle, ...] = get_args(SmallStyle)
+SQUARE_STYLES: tuple[SquareStyle, ...] = get_args(SquareStyle)
+WIDE_STYLES: tuple[WideStyle, ...] = get_args(WideStyle)
+# 가사 글자를 그리는 스타일
+WORD_STYLES: tuple[SquareStyle, ...] = ("starwords", "scatter", "tumbler")
+
+# 가사 한 낱말: 부르기 시작하는 때, 끝나는 때, 글자, 몇째 줄인지
+type LyricWord = tuple[float, float, str, int]
 
 LEVEL_RATE = 20  # 보컬 음량을 초당 몇 번 재는지
 
@@ -76,6 +118,10 @@ class Slots(NamedTuple):
     def needs_levels(self) -> bool:
         return "radar" in (self.square, self.second) or self.wide == "heat"
 
+    @property
+    def needs_words(self) -> bool:
+        return any(style in WORD_STYLES for style in self.squares)
+
 
 @dataclass(frozen=True)
 class Scene:
@@ -94,6 +140,8 @@ class Scene:
     small: tuple[SmallStyle | None, SmallStyle | None] = (None, None)
     sound: VisualizerSound | None = None
     sources: SlotSources = SlotSources()
+    # 가사 글자를 그리는 스타일을 골랐을 때만 있다
+    words: tuple[LyricWord, ...] = ()
 
     @property
     def slots(self) -> Slots:
@@ -117,8 +165,8 @@ def transpose(notes: list[Note], semitones: int) -> list[Note]:
     return [replace(note, midi=note.midi + semitones) for note in notes]
 
 
-SmallView = Literal["off", "ring", "spectrum", "ridge", "wave"]
-SquareView = Literal["off", "graph", "trail", "radar", "ring", "spectrum", "ridge", "wave"]
+type SmallView = Literal["off", SmallStyle]
+type SquareView = Literal["off", SquareStyle]
 WideView = Literal["off", "bars", "heat", "rhythm"]
 VisualizerStyle = Literal["smooth", "dots", "rpg"]
 

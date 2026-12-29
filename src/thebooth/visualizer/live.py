@@ -216,6 +216,7 @@ class FrameRequest:
                 square=slots.square is not None,
                 layout=layout,
                 sound=scene.sound,
+                words=scene.words,
             ),
             "id": self.id,
             "square_view": slots.square or "off",

@@ -5,7 +5,8 @@ export type Box = readonly [left: number, top: number, right: number, bottom: nu
 export type Span = readonly [start: number, end: number]
 export interface Note { start: number; end: number; midi: number }
 export type ShadeChange = readonly [at: number, tone: Tone]
-export interface Scene { notes: readonly Note[]; levels: readonly number[]; levelRate: number; sound?: Sound; alone?: Partial<Record<'vocals' | 'mr', Sound>> }
+export type Word = readonly [start: number, end: number, text: string, line: number]
+export interface Scene { notes: readonly Note[]; levels: readonly number[]; levelRate: number; sound?: Sound; alone?: Partial<Record<'vocals' | 'mr', Sound>>; words?: readonly Word[] }
 export interface Held { start: number; end: number; midi: number; order: number }
 
 export const STAGE_WIDTH = 1280
