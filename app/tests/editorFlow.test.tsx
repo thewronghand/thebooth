@@ -1367,6 +1367,8 @@ describe('편집기 상단과 화면 설정', () => {
     expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { screen_theme: 'rpg', screen_dots: false } })
     parent!.unmount(); await mount(viewed('off'))
     expect(picker().dotsLock).toBe('비주얼라이저를 켜면 바꿀 수 있습니다.')
+    parent!.unmount(); await mount({ ...viewed('off'), note_count: 0 })
+    expect(picker().dotsLock).toBe('이 곡에 음표가 없습니다.')
     expect([(await part(Checkbox.Line)).disabled, (await part(Select)).disabled]).toEqual([true, false])
   })
   it('되돌리기는 적용하지 않은 화면 설정을 지금 적용된 값으로 되돌린다', async () => {
