@@ -61,7 +61,7 @@ export function ridgePrint(track: Track): Drawing {
   }
 }
 
-export function spectrumGlow(track: Track): Drawing {
+export function spectrumInk(track: Track): Drawing {
   return (s, t) => {
     const count = Math.max(16, Math.min(96, Math.round(s.width / s.unit / 3.4)))
     const [left, wide, floor, tall] = [s.width * 0.06, s.width * 0.88, s.height * 0.92, s.height * 0.82]

@@ -19,7 +19,7 @@ LEVEL_COUNT = 48  # 그림이 쓰는 높이의 수
 LOWEST_HZ, HIGHEST_HZ = 50.0, 12000.0
 BAND_RANGE_DB = 42.0  # 그 높이의 큰 소리에서 이만큼 작으면 0
 WAVE_RATE = 2000
-STEREO_RATE = 4000
+STEREO_RATE = 2500
 WAVE_HIGHEST_HZ = 300  # 이보다 높은 소리는 작은 칸에서 톱니로 보인다
 BEATS_PER_BAR = 4
 _WINDOW = 4096
@@ -110,7 +110,7 @@ STYLE_PARTS: dict[SquareStyle, tuple[SoundPart, ...]] = {
     "drift": ("levels", "tones"),
     "string": ("tones", "beats"),
     "ridge_print": ("levels",),
-    "spectrum_glow": ("levels",),
+    "spectrum_ink": ("levels",),
     "vector": ("stereo",),
     "glide": ("tones",),
     "polygraph": ("levels", "pan", "hits", "tones", "beats"),
@@ -340,7 +340,7 @@ def measure_sound(
     if accompaniment.shape[-1] == 0:
         return dict.fromkeys(needs)
     heard: dict[SoundSource, _Heard] = {"mr": _Heard(accompaniment)}
-    if vocals is not None:
+    if vocals is not None and needs_vocals(needs):
         heard["vocals"] = _Heard(vocals)
         heard["both"] = _Heard(heard["mr"].sound + heard["vocals"].sound)
     return {(source, part): _measure(heard[source], part) for source, part in needs}

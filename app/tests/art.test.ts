@@ -1,0 +1,151 @@
+import { createHash } from 'node:crypto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LayerBox, SoundSource, VisualizerStyle } from '@/lib/api'
+import { PIECES, type ArtView } from '@/features/editor/live/art/catalog'
+import { livePainters, slotPainters } from '@/features/editor/live/live'
+import type { Scene } from '@/features/editor/live/scene'
+import type { Sound } from '@/features/editor/live/sound'
+import { ART_GROUPS, drawsSound } from '@/features/editor/visualizer'
+import { LOOK, SONG, recorder, type Call } from './fixtures/liveCalls'
+
+const VIEWS = Object.keys(PIECES) as ArtView[]
+const STYLES: readonly VisualizerStyle[] = ['smooth', 'dots', 'rpg']
+const SIZES = [[104, 136], [260, 136], [290, 290], [638, 216], [260, 520], [900, 400]] as const
+const WORD_VIEWS: ReadonlySet<ArtView> = new Set<ArtView>(['starwords', 'scatter', 'tumbler'])
+const MELODY_VIEWS = ['glide', 'score', 'census', 'tally', 'unravel', 'monotype', 'keys'] as const
+const SECONDS = 24
+const EXTRA_METHODS = ['closePath', 'ellipse', 'rotate', 'scale', 'arcTo', 'bezierCurveTo', 'setLineDash', 'transform', 'resetTransform']
+
+function heard(seed: number): Sound {
+  const [rate, count, waveRate] = [30, 48, 2500]
+  const wavy = (length: number, step: number) => Uint8Array.from({ length }, (_, index) => Math.round(127.5 + 127.5 * Math.sin(index * step + seed)))
+  return {
+    levels: { rate, count, values: wavy(SECONDS * rate * count, 0.37) },
+    pan: { count, values: wavy(SECONDS * rate * count, 0.11) },
+    stereo: { rate: waveRate, left: wavy(SECONDS * waveRate, 0.2), right: wavy(SECONDS * waveRate, 0.23) },
+    hits: Array.from({ length: SECONDS * 4 }, (_, index) => [index / 4 + seed / 50, (index + seed) % 3, 0.4 + index % 4 * 0.2]),
+    tones: Array.from({ length: SECONDS * 3 }, (_, index) => [index / 3, index / 3 + 0.5, 40 + (index * 7 + seed) % 45]),
+    beats: { at: Array.from({ length: SECONDS * 2 }, (_, index) => index / 2), firstBar: 1 }
+  }
+}
+
+const VOCALS: Sound = { ...heard(2), tones: undefined }
+const WORDS = ['작은', '불빛', '하나', '켜', '두고', 'hello', '우리', '이름을', '불러', '봐요'].map((text, index) => [2 + index * 2, 3.5 + index * 2, text, Math.floor(index / 3)] as const)
+const FULL: Scene = { ...SONG, notes: SONG.notes.filter(({ end }) => end < SECONDS), sound: heard(0), alone: { vocals: VOCALS, mr: heard(4) }, words: WORDS.map((word) => [...word]) }
+const EMPTY: Scene = { ...FULL, sound: undefined, alone: {}, words: [] }
+const SILENT: Scene = { ...FULL, sound: { levels: { rate: 30, count: 48, values: new Uint8Array(48 * 30 * 3) }, hits: [], tones: [] }, words: [] }
+
+const pixels = (data: Uint8ClampedArray) => createHash('sha256').update(data).digest('hex')
+let sheets: { width: number; height: number; calls: Call[] }[] = []
+
+function letters(width: number, height: number): ImageData {
+  const image = new ImageData(width, height)
+  for (let index = 3; index < image.data.length; index += 4) image.data[index] = index % 28 < 14 ? 255 : 0
+  return image
+}
+
+beforeEach(() => {
+  sheets = []
+  vi.stubGlobal('ImageData', class {
+    readonly data: Uint8ClampedArray
+    constructor(readonly width: number, readonly height: number) { this.data = new Uint8ClampedArray(width * height * 4) }
+  })
+  vi.stubGlobal('OffscreenCanvas', class {
+    constructor(readonly width: number, readonly height: number) {}
+    getContext() {
+      const { context, calls } = recorder()
+      const known = context as unknown as Record<string, unknown>
+      sheets.push({ width: this.width, height: this.height, calls })
+      const extra = Object.fromEntries<(...args: unknown[]) => unknown>(EXTRA_METHODS.map((name) => [name, (...args) => { calls.push([name, ...args]) }]))
+      const gradient = (...args: unknown[]) => { calls.push(['gradient', ...args]); return { addColorStop: (...stop: unknown[]) => { calls.push(['stop', ...stop]) } } }
+      extra.putImageData = (image: unknown) => { calls.push(['putImageData', pixels((image as ImageData).data)]) }
+      extra.getImageData = (_x: unknown, _y: unknown, width: unknown, height: unknown) => letters(Number(width), Number(height))
+      extra.createImageData = (width: unknown, height: unknown) => new ImageData(Number(width), Number(height))
+      return new Proxy(known, { get: (object, key: string) => extra[key] ?? (key.endsWith('Gradient') ? gradient : object[key]) })
+    }
+  })
+})
+afterEach(() => { vi.unstubAllGlobals() })
+
+interface Choice { size?: readonly [number, number]; style?: VisualizerStyle; source?: SoundSource; scene?: Scene; scale?: number }
+
+function painted(view: ArtView, moments: readonly number[], { size = [290, 290], style = 'smooth', source = 'both', scene = FULL, scale = 1 }: Choice = {}): Call[][] {
+  const box: LayerBox = [40, 100, 40 + size[0], 100 + size[1]]
+  const before = sheets.length
+  const [painter] = slotPainters(scene, view, 'off', { square: box, wide: box }, style, { sources: { square: source } })
+  return moments.map((moment) => {
+    for (const { calls } of sheets) calls.length = 0
+    painter.cover?.(recorder().context, LOOK, moment, scale)
+    return sheets.slice(before).flatMap(({ calls }) => calls.map(([name, ...args]): Call => [name, ...args.map((value) => typeof value === 'object' ? String(name) : value)]))
+  })
+}
+
+const numbers = (calls: readonly Call[]) => calls.flatMap(([, ...args]) => args.flat(2)).filter((value) => typeof value === 'number')
+const written = (calls: readonly Call[]) => calls.filter(([name]) => name === 'fillText').map(([, body]) => String(body)).join('')
+const MOMENTS = [0, 2.6, 7.31, 15, SECONDS - 0.01, SECONDS + 20]
+
+describe('자기 색을 가진 그림', () => {
+  it('고르는 목록에 하나씩 빠짐없이 있고, 모두 따라갈 소리를 고를 수 있다', () => {
+    expect([...ART_GROUPS.flatMap(({ views }) => views)].sort()).toEqual([...VIEWS].sort())
+    expect(VIEWS.every(drawsSound)).toBe(true)
+  })
+
+  it.each(VIEWS)('%s: 어떤 크기의 칸과 자료에서도 셀 수 없는 값을 그리지 않는다', (view) => {
+    for (const [scene, sources] of [[FULL, ['vocals', 'mr', 'both']], [EMPTY, ['both']], [SILENT, ['both']]] as const) {
+      for (const [index, size] of SIZES.entries()) {
+        for (const source of sources) {
+          for (const calls of painted(view, MOMENTS, { size, style: STYLES[index % 3], source, scene })) {
+            const wrong = calls.find(([, ...args]) => args.some((value) => value === undefined || Number.isNaN(value) || String(value).includes('NaN')))
+            if (wrong || !numbers(calls).every(Number.isFinite)) expect.fail(`${size.join('×')} ${source} ${JSON.stringify(wrong)}`)
+          }
+        }
+      }
+    }
+  })
+
+  it.each(VIEWS)('%s: 노래를 따라 움직이고, 같은 순간은 다시 그려도 같다', (view) => {
+    const [first, later, again] = painted(view, [7.31, 9.02, 7.31])
+    expect(later).not.toEqual(first)
+    expect(again).toEqual(first)
+  })
+
+  it.each(VIEWS)('%s: 고른 소리에 따라 그림이 달라진다', (view) => {
+    const at = [7.31, 9.02]
+    const [vocals, mr] = (['vocals', 'mr'] as const).map((source) => painted(view, at, { source }))
+    expect(mr).not.toEqual(vocals)
+  })
+
+  it.each(VIEWS)('%s: 테마마다 색을 바꾼다', (view) => {
+    const grounds = STYLES.map((style) => painted(view, [7.31], { style })[0].find(([name, key]) => name === 'set' && key === 'fillStyle')?.[2])
+    expect(new Set(grounds).size).toBe(3)
+  })
+
+  it.each([...WORD_VIEWS])('%s: 지금 부르는 가사를 쓴다', (view) => {
+    const [calls] = painted(view, [2.5])
+    expect(written(calls)).toContain('작')
+    expect(written(painted(view, [2.5], { scene: { ...FULL, words: [] } })[0])).not.toContain('작')
+  })
+
+  it.each(MELODY_VIEWS)('%s: 보컬을 고르면 반주의 음을 그리지 않는다', (view) => {
+    const other = { ...FULL, alone: { vocals: { ...VOCALS, tones: heard(9).tones }, mr: heard(4) } }
+    expect(painted(view, [7.31], { source: 'vocals', scene: other })).toEqual(painted(view, [7.31], { source: 'vocals' }))
+  })
+
+  it('부르는 키를 옮기면 보컬과 반주의 음이름이 함께 옮겨진다', () => {
+    const box: LayerBox = [0, 0, 290, 290]
+    const keyed = (semitones: number, midi: number) => {
+      const scene = { notes: [[0, 20, midi]] as [number, number, number][], levels: [], level_rate: 20, shade: [], boxes: { square: box, wide: box }, sound: { mr: { tones: [[0, 20, midi - 12]] as [number, number, number][] } } }
+      const before = sheets.length
+      livePainters(scene, 'unravel', 'off', semitones)[0].paint(recorder().context, LOOK, 5)
+      return sheets[before].calls.filter(([, value]) => typeof value !== 'object')
+    }
+    expect(keyed(3, 60)).toEqual(keyed(0, 63))
+    expect(keyed(3, 60)).not.toEqual(keyed(0, 60))
+  })
+
+  it('영상 크기에 맞춰 또렷하게 그리고, 도트 테마는 도트 한 칸에 한 번만 그린다', () => {
+    painted('string', [3], { size: [200, 100], scale: 1.5 })
+    painted('string', [3], { size: [200, 100], style: 'dots', scale: 1.5 })
+    expect(sheets.filter(({ width }) => width > 1).map(({ width, height }) => [width, height])).toEqual([[300, 150], [100, 50]])
+  })
+})

@@ -2,7 +2,7 @@ import { fieldNote, isobar, tally } from './atlas'
 import { census, halftone } from './charts'
 import { berries, form, roots, starwords } from './future'
 import { keys, ledger, monotype } from './keys'
-import { gel, glide, paperRoll, ridgePrint, spectrumGlow, stereoTrace, stringArt } from './meters'
+import { gel, glide, paperRoll, ridgePrint, spectrumInk, stereoTrace, stringArt } from './meters'
 import { arcs, listeningScore, thread, unravel } from './notes'
 import { curtain, drift, kurage } from './lights'
 import { flow, plexus, rhythmScore, starChart, trace, tracker } from './scenes'
@@ -21,7 +21,7 @@ export const PIECES: Readonly<Record<ArtView, Piece>> = {
   drift: piece(drift, '#0f0f11', '#ffffff', '#0c3f8f', '#1fb6d6', '#f2e6c9', '#ff8f5a', '#c9306b'),
   string: piece(stringArt, '#ece7dc', '#1b1a1c', '#d9461f', '#d9461f'),
   ridge_print: piece(ridgePrint, '#ece7dc', '#1b1a1c', '#e2461f', '#e2461f'),
-  spectrum_glow: piece(spectrumGlow, '#10100f', '#ece8dc', '#ff5a36', '#ff5a36'),
+  spectrum_ink: piece(spectrumInk, '#10100f', '#ece8dc', '#ff5a36', '#ff5a36'),
   vector: piece(stereoTrace, '#10100f', '#ece8dc', '#a8604e', '#a8604e'),
   glide: piece(glide, '#10100f', '#ece8dc', '#ff5a36', '#ff5a36'),
   polygraph: piece(paperRoll, '#10100f', '#ece8dc', '#ff5a36', '#d9a441', '#6f93cf', '#ece8dc', '#4fa587', '#b076ad'),

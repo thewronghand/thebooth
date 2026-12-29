@@ -40,7 +40,7 @@ export const BASIC_VIEWS: readonly SmallView[] = ['ring', 'spectrum', 'ridge', '
 export const ART_GROUPS: readonly ViewGroup[] = [
   { name: 'Light', views: ['curtain', 'kurage', 'drift'] },
   { name: 'Sheet', views: ['string', 'ridge_print'] },
-  { name: 'Meters', views: ['spectrum_glow', 'vector', 'glide', 'polygraph', 'radiant'] },
+  { name: 'Meters', views: ['spectrum_ink', 'vector', 'glide', 'polygraph', 'radiant'] },
   { name: 'Scenes', views: ['tracker', 'plexus', 'trace', 'score', 'flow'] },
   { name: 'Future', views: ['starwords', 'berries', 'roots', 'form', 'constellation'] },
   { name: 'Type', views: ['scatter', 'tumbler'] },
@@ -71,7 +71,7 @@ export const VIEW_NAMES: Record<SquareView | WideView, string> = {
   drift: 'Drift',
   string: 'String',
   ridge_print: 'Ridge Print',
-  spectrum_glow: 'Spectrum Glow',
+  spectrum_ink: 'Spectrum Ink',
   vector: 'Vector',
   glide: 'Glide',
   polygraph: 'Polygraph',

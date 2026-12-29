@@ -19,7 +19,7 @@ ArtStyle = Literal[
     "drift",
     "string",
     "ridge_print",
-    "spectrum_glow",
+    "spectrum_ink",
     "vector",
     "glide",
     "polygraph",

@@ -28,7 +28,7 @@ describe('비주얼라이저 이름 툴팁', () => {
     const picker = new HookHarness(() => VisualizerPicker({ label: '비주얼라이저', slots: { square: 'off', wide: 'off' }, disabled: false, onChange: () => {} }))
     await picker.flush()
     const tips = elements(picker.tree, (item) => typeof item.type === 'function' && item.type.name === 'ClippedNameTip')
-    expect(tips).toHaveLength(12)
+    expect(tips).toHaveLength(4)
     for (const tip of tips) {
       const render = tip.type as (props: Record<string, unknown>) => ReactNode
       const harness = new HookHarness(() => render(tip.props))
@@ -42,7 +42,7 @@ describe('비주얼라이저 이름 툴팁', () => {
       release?.()
       harness.unmount()
     }
-    expect(disconnect).toHaveBeenCalledTimes(12)
+    expect(disconnect).toHaveBeenCalledTimes(4)
     picker.unmount()
   })
 })
@@ -54,7 +54,7 @@ it('이미 떠 있는 견본 그림도 테마를 바꾸면 바로 바뀐다', as
   const rpg = () => elements(picker.tree, (item) => item.type === 'img').filter((item) => String(item.props.src).includes('-rpg')).length
   expect(rpg()).toBe(0)
   applyLook({ theme: 'rpg', mode: 'dark' }, root); await picker.flush()
-  expect(rpg()).toBe(10)
+  expect(rpg()).toBe(3)
   applyLook({ theme: 'default', mode: 'light' }, root)
   picker.unmount()
 })

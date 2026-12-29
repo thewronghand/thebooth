@@ -32,7 +32,8 @@ export function scatter(track: Track): Drawing {
         if (letter === ' ') return
         const x = mix(s.x + (index - (letters.length - 1) / 2) * size * s.unit, s.width * (0.04 + 0.92 * (along - gaps[index] / 2) / total), loose)
         const live = away < 0.5 && sung > index && sung < index + 2
-        s.text(x, s.y + (line - now) * gap, letter, live ? s.accent : -1, (1 - 0.75 * loose) * smooth((reach + 0.6 - away) * 2), { size, align: 'center' })
+        const lift = track.level(t, index / letters.length) * gap * 0.22
+        s.text(x, s.y + (line - now) * gap - lift, letter, live ? s.accent : -1, (1 - 0.75 * loose) * smooth((reach + 0.6 - away) * 2), { size, align: 'center' })
       })
     })
   }

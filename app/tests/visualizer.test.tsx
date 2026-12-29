@@ -28,17 +28,14 @@ describe('비주얼라이저 칸', () => {
   it('두 칸을 따로 고르게 하고, 고른 항목을 표시한다', () => {
     const html = renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" slots={{ square: 'graph', wide: 'heat' }} disabled={false} onChange={() => {}} />)
     expect(html).toContain('<legend class="mb-2 font-medium">비주얼라이저</legend>')
-    for (const name of ['왼쪽', '아래', 'Off', 'Graph', 'Melody Trail', 'Radar', 'Beat Ring', 'Spectrum', 'Ridgeline', 'Waveform', 'Pitch Bars', 'Heatmap', 'Note Highway']) expect(html).toContain(name)
-    expect(html.match(/type="radio"/g)).toHaveLength(12)
-    expect(html.match(/data-view-name="" class="[^"]*truncate/g)).toHaveLength(12)
-    expect(html).toContain('@container')
+    for (const name of ['왼쪽', '아래', 'Off', 'Graph', 'Pitch Bars', 'Heatmap', 'Note Highway']) expect(html).toContain(name)
+    expect(html).toContain('aria-label="왼쪽 비주얼라이저 고르기, 지금 Graph"')
+    expect(html.match(/type="radio"/g)).toHaveLength(4)
     expect(html).toContain('grid grid-cols-1 gap-1.5 @[26rem]:grid-cols-2')
-    expect(html.match(/checked=""/g)).toHaveLength(2)
-    expect(html).toMatch(/checked="" value="graph"/)
-    expect(html).toMatch(/checked="" value="heat"/)
-    expect(html.match(/<img [^>]*alt=""/g)).toHaveLength(10)
+    expect([...html.matchAll(/checked="" value="(\w+)"/g)].map(([, value]) => value)).toEqual(['heat'])
+    expect(html.match(/<img [^>]*alt=""/g)).toHaveLength(4)
     expect(html).not.toContain('disabled=""')
-    expect(renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" slots={{ square: 'off', wide: 'off' }} disabled onChange={() => {}} />).match(/disabled=""/g)).toHaveLength(12)
+    expect(renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" slots={{ square: 'off', wide: 'off' }} disabled onChange={() => {}} />).match(/disabled=""/g)).toHaveLength(5)
   })
 
   it('칸을 나눈 레이아웃이면 있는 칸마다 자리 이름으로 고르게 하고, 전체 배경은 지금 이름 그대로 둔다', () => {
@@ -50,11 +47,10 @@ describe('비주얼라이저 칸', () => {
     expect(legends()).toEqual(['비주얼라이저', '왼쪽', '아래'])
   })
 
-  it('작은 칸에는 작은 칸에 들어가는 그림만 고르게 하고, 고르면 그 칸만 바꾼다', () => {
+  it('칸마다 지금 고른 이름을 보이고, 작은 칸까지 이어 적는다', () => {
     const slots = { square: 'radar', wide: 'bars', second: 'trail', third: 'wave' } as const
     const html = renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" slots={slots} layout="collage" disabled={false} onChange={() => {}} />)
-    expect(html.match(/type="radio"/g)).toHaveLength(8 + 8 + 5 + 5 + 4)
-    expect([...html.matchAll(/checked="" value="(\w+)"/g)].map(([, value]) => value)).toEqual(['radar', 'trail', 'wave', 'off', 'bars'])
+    expect([...html.matchAll(/aria-label="([^"]*) 비주얼라이저 고르기, 지금 ([^"]*)"/g)].map(([, place, name]) => [place, name])).toEqual([['오른쪽 위', 'Radar'], ['오른쪽 아래', 'Melody Trail'], ['왼쪽 가운데', 'Waveform'], ['왼쪽 아래', 'Off']])
     expect(visualizerOn({ square: 'off', wide: 'off', fourth: 'ridge' })).toBe(true)
     expect(visualizerLabel({ ...slots, fourth: 'ridge' })).toBe('Radar + Melody Trail + Waveform + Ridgeline + Pitch Bars')
     expect(splitViews('tall', { third_view: 'wave' })).toEqual({ second: 'off' })
@@ -81,7 +77,7 @@ describe('비주얼라이저 칸', () => {
   it('견본 그림은 앱 테마의 그림체로 보인다', () => {
     const images = (theme: Theme) => { applyLook({ theme, mode: 'light' }, { dataset: {}, classList: { toggle: () => false } } as unknown as HTMLElement); return renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" slots={{ square: 'off', wide: 'off' }} disabled={false} onChange={() => {}} />).match(/src="[^"]+"/g) ?? [] }
     for (const [theme, suffix] of [['terminal', '-dots'], ['rpg', '-rpg']] as const) {
-      expect(images(theme)).toHaveLength(10)
+      expect(images(theme)).toHaveLength(3)
       expect(images(theme).every((source) => source.includes(suffix))).toBe(true)
     }
     expect(images('default').some((source) => /-dots|-rpg/.test(source))).toBe(false)

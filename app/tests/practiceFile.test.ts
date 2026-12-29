@@ -239,6 +239,16 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect((await readPracticeFile(tallFile())).visualizer).not.toHaveProperty('third')
     expect(await problemOf(soundFile(undefined, { ...SOURCES, third: 'drums' }))).toBe('broken')
   })
+  it('새 그림이 쓰는 소리와 가사 낱말을 읽고, 잘못된 값은 거절한다', async () => {
+    const grid = { rate: 30, count: 48, data: 'AAAA' }
+    const heard = { levels: grid, pan: grid, stereo: { rate: 2500, left: 'AAAA', right: 'gICA' }, hits: [[0.5, 1, 0.4]] }
+    const sound = { beats: { at: [0, 0.5], first_bar: 0 }, mr: { ...heard, tones: [[0, 0.5, 60]] }, vocals: heard }
+    const words = [[0.5, 1, '작은', 0], [1, 1.5, '불빛', 0]]
+    const withData = (change: Record<string, unknown>) => soundFile((drawn) => { Object.assign(drawn, { sound, words }, change) })
+    expect((await readPracticeFile(withData({}))).visualizer?.scene).toMatchObject({ sound, words })
+    for (const mr of [{ hits: [[0.5, 1]] }, { tones: [['a', 1, 60]] }, { stereo: { rate: 2500, left: 'AAAA' } }, { levels: { rate: 30, data: '' } }, { pan: { ...grid, data: 'A' } }]) expect(await problemOf(withData({ sound: { mr } }))).toBe('broken')
+    for (const word of [[0.5, 1, '작은'], [0.5, 1, 3, 0], [0.5, 1, '작은', -1]]) expect(await problemOf(withData({ words: [word] }))).toBe('broken')
+  })
   it('레이아웃 없이 새 그림만 담은 버전 2도 읽는다', async () => {
     const file = await readPracticeFile(rebuilt((manifest) => {
       manifest.version = 2

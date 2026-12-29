@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Button, Checkbox, DecimalInput, Input, ko, LocaleProvider, Modal, Select, Tabs, Tooltip, TruncatedText } from '@thewrong/ui'
+import { Button, Checkbox, DecimalInput, Input, ko, LocaleProvider, Modal, SegmentedControl, Select, Tabs, Tooltip, TruncatedText } from '@thewrong/ui'
 import { ApiError, type Api, type LayoutChoice, type Song, type TimingBlock, type TimingProblem } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
@@ -1436,6 +1436,25 @@ describe('편집기 상단과 화면 설정', () => {
     chooseViews({ wide: 'heat' }); await parent!.flush()
     expect(applyButton().props.disabled).toBe(true)
     expect(element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props.children === '적용') !== undefined).props.reason).toBe('바꾼 화면 설정이 없습니다')
+  })
+  it('칸마다 따라갈 소리를 차례로 고르면 앞서 고른 칸도 그대로 두고 함께 저장한다', async () => {
+    const updateSong = vi.fn().mockResolvedValue(song)
+    api = { ...api, updateSong } as unknown as Api
+    await mount({ ...song, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ layout: 'tall', background: 'image', square_view: 'spectrum', wide_view: 'bars', second_view: 'wave' }) })
+    const chooseSource = async (place: string, source: string) => {
+      const picker = new HookHarness(() => VisualizerPicker(visualizerPicker().props as unknown as Parameters<typeof VisualizerPicker>[0]))
+      await picker.flush()
+      const { type, props } = element(picker.tree, (item) => item.props.place === place && 'source' in item.props)
+      const control = element((type as (props: object) => ReactNode)(props), (item) => item.type === SegmentedControl)
+      ;(control.props.onValueChange as (value: string) => void)(source)
+      picker.unmount()
+      await parent!.flush()
+    }
+    await chooseSource('오른쪽 위', 'vocals')
+    await chooseSource('오른쪽 아래', 'mr')
+    expect(visualizerPicker().props.sources).toEqual({ square: 'vocals', second: 'mr' })
+    await apply()
+    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: expect.objectContaining({ square_source: 'vocals', second_source: 'mr' }) })
   })
   it('박스 색을 적용하면 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
