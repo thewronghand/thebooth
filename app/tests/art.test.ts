@@ -150,6 +150,40 @@ describe('자기 색을 가진 그림', () => {
     expect([5, 9.9, 10.15, 11.5, 12.5, 15.5, 16.5, 19, 20.1, 99].map(at)).toEqual(['앞줄', '앞줄', '다음', '다음', '먼저', '먼저', '먼저', '나중', '나중', '나중'])
   })
 
+  it('앞줄이 끝나고 다음 줄이 곧 시작하면 미리 바꾼다', () => {
+    const track = trackOf({ ...FULL, words: [[9, 10, '앞줄', 0], [10.8, 11, '다음', 1]] }, 'both')
+    expect([10.3, 10.6].map((moment) => track.line(moment)[0][2])).toEqual(['앞줄', '다음'])
+  })
+
+  it('Scatter는 낱말마다 부르는 때에만 글자를 강조한다', () => {
+    const lit = (words: Scene['words'], moment: number) => {
+      const [calls] = painted('scatter', [moment], { scene: { ...FULL, words } })
+      const [accent] = painted('scatter', [1.5], { scene: { ...FULL, words: [[1, 2, '가', 0]] } })[0].filter(([name, key]) => name === 'set' && key === 'fillStyle').slice(-1)
+      const color = (value: unknown) => String(value).split(',').slice(0, 3).join(',')
+      return calls.flatMap(([name, body], index) => name === 'fillText' && color(calls[index - 1][2]) === color(accent[2]) ? [String(body)] : []).join('')
+    }
+    const rested: Scene['words'] = [[10, 11, '작은 ', 0], [19, 20, '불빛', 0]]
+    const long: Scene['words'] = [[10, 18, '작은 ', 0], [18, 20, '불빛', 0]]
+    expect([10.2, 14, 17, 19.2].map((moment) => lit(rested, moment))).toEqual(['작', '', '', '불'])
+    expect([10.2, 14.5, 17, 19.2].map((moment) => lit(long, moment))).toEqual(['작', '작은', '작은', '불빛'])
+  })
+
+  it('Census는 묶음 첫머리에서 시작하는 음을 한 칸만 표시한다', () => {
+    const beats = { at: Array.from({ length: 48 }, (_, index) => index / 2), firstBar: 0 }
+    const scene: Scene = { ...FULL, notes: [{ ...SONG.notes[0], start: 8, end: 9, midi: 60 }], sound: { beats }, alone: {} }
+    const marks = (moment: number) => painted('census', [moment], { scene })[0].filter(([name]) => name === 'strokeRect').length
+    expect([7.99, 8, 8.01, 8.05].map(marks)).toEqual([0, 1, 1, 1])
+  })
+
+  it('Starwords는 작은 칸에서도 낱말을 겹치지 않는다', () => {
+    const letter = recorder().context.measureText('가').width
+    for (let line = 0; line < 30; line++) {
+      const words: Scene['words'] = ['우리 ', '함께 ', '했던 ', '그날 ', '밤에 ', '노래'].map((text, index) => [2 + index / 2, 2.5 + index / 2, text, line])
+      const spots = painted('starwords', [5], { size: [104, 136], scene: { ...FULL, words } })[0].filter(([name]) => name === 'fillText').map(([, body, x, y]) => [Number(x), Number(x) + String(body).length * letter, Number(y)])
+      spots.forEach(([left, right, y], index) => { for (const other of spots.slice(index + 1)) expect(left < other[1] && other[0] < right && Math.abs(y - other[2]) < 6).toBe(false) })
+    }
+  })
+
   it.each([[104, 136], [290, 290]] as const)('Starwords는 %d×%d 칸에서도 긴 낱말을 자르지 않는다', (width, height) => {
     const words: Scene['words'] = [[2, 3, '그대를 ', 0], [3, 4, '사랑하였습니다', 0]]
     const letter = recorder().context.measureText('가').width

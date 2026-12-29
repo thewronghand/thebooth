@@ -66,8 +66,8 @@ export class Track {
     this.lines = linesOf(data.words)
     this.lineStarts = this.lines.map(({ start }) => start)
     const pitches = data.notes.map(([, , midi]) => midi)
-    this.low = Math.min(127, ...pitches) - 2
-    this.high = Math.max(0, ...pitches) + 2
+    this.low = pitches.reduce((low, midi) => Math.min(low, midi), 127) - 2
+    this.high = pitches.reduce((high, midi) => Math.max(high, midi), 0) + 2
     this.loudness = Float32Array.from({ length: Math.floor(data.bands.length / data.count) }, (_, index) => {
       let sum = 0
       for (let band = 0; band < data.count; band++) sum += data.bands[index * data.count + band]

@@ -128,14 +128,20 @@ def test_long_korean_words_stay_whole() -> None:
     def spread(text: str, begin: float) -> list[tuple[str, float, float]]:
         return [(char, begin + at / 10, begin + (at + 1) / 10) for at, char in enumerate(text)]
 
-    units = [_unit("사랑하였습니다 그대", 0), _unit("君の声が 聞こえるよ", 1)]
+    units = [
+        _unit("사랑하였습니다 그대", 0),
+        _unit("ㅋㅋㅋㅋㅋㅋㅋㅋ", 1),
+        _unit("君の声が 聞こえるよ", 2),
+    ]
     aligned = _aligned(
         [("사랑하였습니다", 1.0, 1.7), ("그대", 2.0, 2.4)],
+        [*spread("ㅋㅋㅋㅋㅋㅋㅋㅋ", 3.0)],
         [*spread("君の声が", 5.0), *spread("聞こえるよ", 6.0)],
     )
     found = lyric_words(units, aligned)
     assert [text for _, _, text, line in found if line == 0] == ["사랑하였습니다 ", "그대"]
-    assert "".join(text for _, _, text, line in found if line == 1) == "君の声が 聞こえるよ"
+    assert [text for _, _, text, line in found if line == 1] == ["ㅋㅋㅋㅋㅋㅋㅋㅋ"]
+    assert "".join(text for _, _, text, line in found if line == 2) == "君の声が 聞こえるよ"
 
 
 def test_the_preview_sends_words_with_unsaved_timing(

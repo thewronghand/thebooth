@@ -20,7 +20,7 @@ _PIECE = 4
 
 def _unspaced(char: str) -> bool:
     """가나와 한자. 한글과 로마자는 띄어 쓰므로 나누지 않는다."""
-    return "\u3040" <= char < "\ua000"
+    return "\u3040" <= char < "\u3130" or "\u3190" <= char < "\ua000"
 
 
 def _pieces(word: list[TimedChar]) -> list[list[TimedChar]]:

@@ -5,15 +5,28 @@ import { chance, mix, noise, smooth, type Track } from './track'
 const TURN = Math.PI * 2
 const MOST_ROWS = 3
 
+interface Turn { from: number; to: number; part: number; index: number }
+
+function sings({ from, to, part, index }: Turn, moment: number): boolean {
+  const sung = (moment - from) / part
+  return moment < to && sung >= index && sung < index + 2
+}
+
 export function scatter(track: Track): Drawing {
-  const all = track.lines.map(({ words, start, end }) => ({ text: words.map(([, , text]) => text).join('').trimEnd(), start, end }))
+  const all = track.lines.map(({ words, start }) => ({
+    text: words.map(([, , text]) => text).join('').trimEnd(), start,
+    turns: words.flatMap(([from, to, text]): Turn[] => {
+      const long = [...text.trimEnd()].length
+      return Array.from(text, (_, index) => ({ from, to, part: Math.max(0.01, to - from) / long, index }))
+    })
+  }))
   const longest = Math.max(1, ...all.map(({ text }) => [...text].length))
   return (s, t) => {
     const reach = s.roomy ? 4 : 2
     const gap = s.height / (reach * 2 + 1.4)
     const size = Math.min(gap / s.unit * 0.62, s.width * 0.8 / longest / s.unit)
     const now = all.reduce((sum, { start }, line) => line === 0 ? sum : sum + smooth((t - start + 0.5) / 0.7), 0)
-    all.forEach(({ text, start, end }, line) => {
+    all.forEach(({ text, turns }, line) => {
       const away = Math.abs(line - now)
       if (away > reach + 0.6) return
       const letters = [...text]
@@ -21,12 +34,11 @@ export function scatter(track: Track): Drawing {
       const gaps = letters.map((_, index) => 0.35 + 2.2 * chance(index * 3 + line * 11) ** 2 + 0.25 * noise(t * 0.25 + index * 3 + line, 5))
       const total = gaps.reduce((sum, value) => sum + value, 0)
       let along = 0
-      const sung = (t - start) / Math.max(0.1, end - start) * letters.length
       letters.forEach((letter, index) => {
         along += gaps[index]
         if (letter === ' ') return
         const x = mix(s.x + (index - (letters.length - 1) / 2) * size * s.unit, s.width * (0.04 + 0.92 * (along - gaps[index] / 2) / total), loose)
-        const live = away < 0.5 && sung > index && sung < index + 2
+        const live = away < 0.5 && sings(turns[index], t)
         const lift = track.level(t, index / letters.length) * gap * 0.22
         s.text(x, s.y + (line - now) * gap - lift, letter, live ? s.accent : -1, (1 - 0.75 * loose) * smooth((reach + 0.6 - away) * 2), { size, align: 'center' })
       })

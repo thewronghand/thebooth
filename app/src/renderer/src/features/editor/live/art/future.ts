@@ -4,6 +4,14 @@ import { BEATS, chance, clamp, mix, noise, smooth, type Track } from './track'
 
 const TURN = Math.PI * 2
 
+interface Lettered { left: number; middle: number; wide: number; tall: number }
+
+function freeSpot(taken: readonly Lettered[], wanted: Lettered, height: number): Lettered {
+  const tries = [0, 1, -1, 2, -2, 3, -3, 4, -4].map((step) => ({ ...wanted, middle: wanted.middle + step * wanted.tall }))
+  return tries.find(({ left, middle, wide, tall }) => middle > tall / 2 && middle < height - tall / 2 && !taken.some((other) =>
+    left < other.left + other.wide && other.left < left + wide && Math.abs(middle - other.middle) < tall * 0.95)) ?? wanted
+}
+
 export function starwords(track: Track): Drawing {
   return (s, t) => {
     const { g } = s
@@ -40,6 +48,7 @@ export function starwords(track: Track): Drawing {
     g.globalAlpha = 0.4
     g.lineWidth = s.unit * 0.6
     g.stroke()
+    const taken: Lettered[] = []
     words.forEach(([start, , text], index) => {
       const seen = smooth((t - start + 0.15) / 0.3)
       const [x, y] = spots[index]
@@ -55,11 +64,14 @@ export function starwords(track: Track): Drawing {
       const room = s.width - s.unit * 8
       const squeeze = Math.min(1, room / g.measureText(body).width)
       if (squeeze < 1) g.font = `700 ${letter * squeeze}px "${FONT_FAMILY}", monospace`
-      const furthest = s.width - s.unit * 4 - g.measureText(body).width
+      const wide = g.measureText(body).width
+      const furthest = s.width - s.unit * 4 - wide
       const pushed = x + s.unit * 8 > furthest
+      const spot = freeSpot(taken, { left: pushed ? furthest : x + s.unit * 8, middle: pushed ? y + letter : y, wide, tall: letter }, s.height)
+      taken.push(spot)
       g.textAlign = 'left'
       g.textBaseline = 'middle'
-      g.fillText(body, pushed ? furthest : x + s.unit * 8, pushed ? y + letter : y)
+      g.fillText(body, spot.left, spot.middle)
     })
     g.globalAlpha = 1
   }

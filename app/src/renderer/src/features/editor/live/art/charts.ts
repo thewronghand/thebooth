@@ -38,7 +38,7 @@ export function census(track: Track): Drawing {
     for (let index = 0; index <= track.latest(t); index++) {
       const [start, end, midi] = track.data.notes[index]
       const row = rows - 1 - Math.min(rows - 1, Math.floor(track.height(midi) * rows))
-      const [from, to] = [columnOf(start), columnOf(Math.min(end, t) - 0.02)]
+      const [from, to] = [columnOf(start), columnOf(Math.max(start, Math.min(end, t) - 0.02))]
       for (let column = from; column <= Math.max(from, to) && column < columns; column++) {
         const key = row * columns + column
         const found = counts.get(key)
