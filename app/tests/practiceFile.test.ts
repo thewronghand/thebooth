@@ -65,6 +65,30 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     ])
   })
 
+  it('세로 화면을 읽고, 없는 옛 파일도 그대로 열며, 잘못된 값은 거절한다', async () => {
+    const old = await readPracticeFile(saved)
+    expect(old.portrait).toBeUndefined()
+    const data = new Uint8Array(readFileSync(resolve('tests/fixtures/practice-portrait.boothplay')))
+    const { portrait, ...rest } = await readPracticeFile(data)
+    expect(rest).toEqual(old)
+    expect(portrait).toMatchObject({
+      layout: { name: 'panel', picture: [312, 94, 692, 404], panels_stay: true },
+      visualizer: { square: 'radar', wide: 'bars', second: 'graph', third: 'ring', fourth: 'wave', fifth: 'vector', sixth: 'spectrum' }
+    })
+    expect(Object.keys(portrait!.subtitles).sort()).toEqual(['dots', 'rpg', 'smooth'])
+    expect(Object.keys(portrait!.visualizer!.scene.boxes)).toHaveLength(7)
+    const { 'manifest.json': raw, ...files } = unzipSync(data)
+    const stored = /^(audio|background|subtitles-|portrait)/
+    const changed = (change: (portrait: { layout: Record<string, unknown>; visualizer: unknown }) => void) => {
+      const manifest = JSON.parse(strFromU8(raw)) as Manifest
+      change(manifest.screen.portrait as { layout: Record<string, unknown>; visualizer: unknown })
+      return zipped(files, manifest, stored)
+    }
+    const plain = await readPracticeFile(changed((screen) => { delete screen.layout.picture; screen.visualizer = null }))
+    expect(plain.portrait).toMatchObject({ visualizer: null }); expect(plain.portrait!.layout.picture).toBeUndefined()
+    expect(await problemOf(changed((screen) => { screen.layout.name = 'tall' }))).toBe('broken')
+  })
+
   it('가사·배경·비주얼라이저가 없는 파일과 음표가 없는 파일도 연다', async () => {
     const file = await readPracticeFile(rebuilt((manifest, files) => {
       manifest.screen = { resolution: '1920x1080', subtitles: null, background: { kind: 'solid' }, visualizer: null }

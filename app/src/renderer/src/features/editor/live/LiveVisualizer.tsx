@@ -2,14 +2,14 @@ import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { errorMessage, type Api, type BoxTone, type LayoutChoice, type LyricWord, type ScreenTheme, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
+import { errorMessage, type AnyLayout, type Api, type BoxTone, type LyricWord, type ScreenTheme, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
 import { sourceQuery } from '../visualizer'
 import { livePainters, lookOf, type SplitViews } from './live'
 import type { Look } from './look'
-import { STAGE_WIDTH } from './scene'
+import { stageSize } from './scene'
 import { paintFrame, type FadeLayer } from './slot'
 
 const LOAD_FAILED = '비주얼라이저 미리보기를 불러오지 못했습니다.'
@@ -20,8 +20,8 @@ interface Props {
   square: SquareView
   wide: WideView
   split?: SplitViews
-  layout?: LayoutChoice
-  shownLayout?: LayoutChoice
+  layout?: AnyLayout
+  shownLayout?: AnyLayout
   boxTone?: BoxTone
   background?: VideoBackground
   semitones: number
@@ -38,7 +38,7 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
   const style = useVisualizerStyle(theme)
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
-  const query = JSON.stringify({ square_view: square, wide_view: wide, second_view: split?.second, third_view: split?.third, fourth_view: split?.fourth, fifth_view: split?.fifth, ...sourceQuery(split?.sources ?? {}), layout, box_tone: boxTone, background })
+  const query = JSON.stringify({ square_view: square, wide_view: wide, second_view: split?.second, third_view: split?.third, fourth_view: split?.fourth, fifth_view: split?.fifth, sixth_view: split?.sixth, ...sourceQuery(split?.sources ?? {}), layout, box_tone: boxTone, background })
   const wanted = `${songId}\n${revision}\n${query}`
   const [loaded, setLoaded] = useState<{ wanted: string; data: VisualizerScene | null; failure: string | null } | null>(null)
   const current = loaded?.wanted === wanted ? loaded : null
@@ -72,7 +72,7 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
     context.setTransform(1, 0, 0, 1, 0, 0)
     context.clearRect(0, 0, element.width, element.height)
     if (!look || !matched || painters.length === 0) return
-    const scale = element.width / STAGE_WIDTH
+    const scale = element.width / stageSize(shownLayout)[0]
     context.setTransform(scale, 0, 0, scale, 0, 0)
     paintFrame(context, painters, look, clock.currentTime, scale, layer)
   }

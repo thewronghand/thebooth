@@ -11,6 +11,7 @@ import { useLatestRef } from '@/hooks/useLatestRef'
 import { hasNotes } from '@/features/songs/songLogic'
 import type { Api, Song, TimingUpdate, VisualizerStyle } from '@/lib/api'
 import { frameLoop } from '@/lib/scheduler'
+import { stageSize } from './live/scene'
 import { useMonitorFullscreen } from './useMonitorFullscreen'
 import { createSubtitleRenderer, type SubtitleFontCache, type SubtitleFonts } from './subtitleRenderer'
 import { drawnSources, splitLayout, type MonitorSettings } from './monitorSettings'
@@ -23,9 +24,9 @@ import type { PlaybackClock } from './mixerEngine'
 
 const VIDEO_TOLERANCE_SECONDS = 0.08
 const seekToClock = (player: HTMLVideoElement, time: number) => { if (!player.seeking && Math.abs(player.currentTime - time) > VIDEO_TOLERANCE_SECONDS) player.currentTime = time }
-const STAGE_CLASS = 'relative aspect-video h-full min-h-40 w-auto max-w-full overflow-hidden rounded text-sm'
-const FULLSCREEN_STAGE_CLASS = 'relative aspect-video w-[min(100vw,calc(100vh*16/9))] overflow-hidden text-sm'
-const FILL_STAGE_CLASS = 'relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden rounded text-sm'
+const STAGE_CLASS = 'relative h-full min-h-40 w-auto max-w-full overflow-hidden rounded text-sm'
+const LANDSCAPE = { stage: `${STAGE_CLASS} aspect-video`, fullscreen: 'relative aspect-video w-[min(100vw,calc(100vh*16/9))] overflow-hidden text-sm', fill: 'relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden rounded text-sm' }
+const PORTRAIT = { stage: `${STAGE_CLASS} aspect-[6/13]`, fullscreen: 'relative aspect-[6/13] w-[min(100vw,calc(100vh*6/13))] overflow-hidden text-sm', fill: 'relative aspect-[6/13] w-[min(100cqw,calc(100cqh*6/13))] overflow-hidden text-sm' }
 const STAGE_STYLE = { backgroundColor: '#101418' }
 const LIVE_FAILED = '비주얼라이저 미리보기를 그리지 못했습니다.'
 
@@ -53,7 +54,7 @@ interface Props {
 }
 
 export function MonitorPlaceholder({ busy }: { busy: boolean }) {
-  return <div role="status" className={`${STAGE_CLASS} flex items-center justify-center`} style={STAGE_STYLE}>
+  return <div role="status" className={`${LANDSCAPE.stage} flex items-center justify-center`} style={STAGE_STYLE}>
     {busy ? <Icon name="loader" size={28} aria-hidden="true" className="animate-spin text-white/40" /> : <Clapperboard size={32} aria-hidden="true" className="text-white/20" />}
     <span className="sr-only">{busy ? '미리보기를 준비하는 중' : '아직 미리보기가 없습니다'}</span>
   </div>
@@ -72,14 +73,16 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const squareView = notes ? settings.squareView ?? 'off' : 'off'
   const wideView = notes ? settings.wideView ?? 'off' : 'off'
   const layout = splitLayout(settings)
-  const { secondView, thirdView, fourthView, fifthView } = settings
+  const { secondView, thirdView, fourthView, fifthView, sixthView } = settings
   const sources = JSON.stringify(drawnSources(settings))
-  const split = useMemo(() => splitViews(notes ? layout : undefined, { second_view: secondView, third_view: thirdView, fourth_view: fourthView, fifth_view: fifthView }), [notes, layout, secondView, thirdView, fourthView, fifthView])
+  const split = useMemo(() => splitViews(notes ? layout : undefined, { second_view: secondView, third_view: thirdView, fourth_view: fourthView, fifth_view: fifthView, sixth_view: sixthView }), [notes, layout, secondView, thirdView, fourthView, fifthView, sixthView])
   const heard = useMemo(() => ({ ...split, sources: JSON.parse(sources) as SlotSources }), [split, sources])
   const views = { square: squareView, wide: wideView, ...split }
   const visualizer = visualizerOn(views)
   const toneRevision = settings.boxTone === 'auto' ? backgroundRevision : 0
-  const { preview, previewable, error: previewError, rendererAttempt, markBroken, markReady } = useSubtitlePreview(api, { song, settings, views, draft, reloadKey, toneRevision })
+  const { preview: latestPreview, previewable, error: previewError, rendererAttempt, markBroken, markReady } = useSubtitlePreview(api, { song, settings, views, draft, reloadKey, toneRevision })
+  const upright = layout === 'panel'
+  const preview = latestPreview && (latestPreview.layout?.name === 'panel') === upright ? latestPreview : null
   const ass = preview?.ass ?? null
   const shown = preview?.layout
   const words = JSON.stringify(preview?.words)
@@ -91,8 +94,8 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   function drawSubtitles(): void {
     const instance = renderer.current; const player = audio.current; const element = stage.current
     if (!instance || !player || !element) return
-    const width = settings.resolution === '1920x1080' ? 1920 : 1280
-    const height = settings.resolution === '1920x1080' ? 1080 : 720
+    const factor = settings.resolution === '1920x1080' ? 1.5 : 1
+    const [width, height] = stageSize(layout).map((length) => length * factor)
     void instance.manualRender({ mediaTime: player.currentTime, width, height, expectedDisplayTime: performance.now() }).catch(markBroken)
   }
   function drawLive(): void {
@@ -156,12 +159,13 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     drawRef.current()
   }, [position, ass, audio, playing, drawRef, followVideo])
 
-  return <div ref={frame} className={fullscreen ? 'fixed inset-0 z-50 flex items-center justify-center bg-black' : 'contents'}><div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${fullscreen ? FULLSCREEN_STAGE_CLASS : fill ? FILL_STAGE_CLASS : STAGE_CLASS} stage group text-white`} style={stageStyle}>
+  const shapes = upright ? PORTRAIT : LANDSCAPE
+  return <div ref={frame} className={fullscreen ? 'fixed inset-0 z-50 flex items-center justify-center bg-black' : 'contents'}><div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${fullscreen ? shapes.fullscreen : fill ? shapes.fill : shapes.stage} stage group text-white`} style={stageStyle}>
     {videoReady && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" style={place} />}
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" style={place} />}
     {closeup && settings.background === 'image' && <PictureCloseup closeup={closeup}>{(className, style) => <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className={className} style={style} />}</PictureCloseup>}
     {closeup && settings.background === 'source' && <PictureCloseup closeup={closeup} {...STAGE_STYLE}>{(className, style) => videoReady && <VideoEcho video={video} className={className} style={style} />}</PictureCloseup>}
-    {settings.background === 'source' && song.preview_video !== 'ready' && <div className={`absolute inset-0 flex flex-col items-center justify-center gap-2 ${shown ? 'text-center text-xs [&_button]:whitespace-normal' : ''}`} style={shown && { ...boxPlace(shown.picture), ...STAGE_STYLE }}><div className={`flex flex-col items-center gap-2 ${shown?.ruled ? 'relative z-10 bg-inherit' : ''}`}>{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div></div>}
+    {settings.background === 'source' && song.preview_video !== 'ready' && <div className={`absolute inset-0 flex flex-col items-center justify-center gap-2 ${shown ? 'text-center text-xs [&_button]:whitespace-normal' : ''}`} style={shown?.picture && { ...boxPlace(shown.picture, shown.name), ...STAGE_STYLE }}><div className={`flex flex-col items-center gap-2 ${shown?.ruled ? 'relative z-10 bg-inherit' : ''}`}>{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div></div>}
     {visualizer && <LiveVisualizer api={api} songId={song.id} square={squareView} wide={wideView} split={heard} layout={layout} shownLayout={shown?.name} boxTone={settings.boxTone} background={settings.boxTone === 'auto' || layout ? settings.background : undefined} semitones={semitones} opacity={settings.boxOpacity} theme={settings.screenTheme} dots={settings.screenDots} words={words} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}`} audio={audio} drawRef={liveDraw} />}
     {previewable && preview !== null && preview.ass !== null && <SubtitleCanvas key={`${song.id}-${preview.style}-${shown?.name ?? 'full'}-${rendererAttempt}`} api={api} ass={preview.ass} style={preview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={markBroken} onReady={() => { markReady(); drawRef.current() }} />}
     {((previewable && (previewError || (visualizer && liveError))) || fullscreenError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{fullscreenError ?? previewError ?? liveError}</p>}

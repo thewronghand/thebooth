@@ -1,7 +1,7 @@
 import { Radio } from '@thewrong/ui'
 import { useId, type ReactNode } from 'react'
 import { LockTip } from '@/components/LockTip'
-import type { LayoutChoice } from '@/lib/api'
+import type { AnyLayout, LayoutChoice } from '@/lib/api'
 import { LAYOUT_NAMES } from './visualizer'
 
 const ITEM_CLASS_NAME = 'w-full min-w-0 [&_[data-radio-content]]:flex-1 [&_[data-radio-label]]:flex-1'
@@ -16,8 +16,8 @@ interface Props {
   onChange: (layout: LayoutChoice | undefined) => void
 }
 
-function Drawing({ children }: { children: ReactNode }) {
-  return <svg aria-hidden="true" viewBox="0 0 80 45" className="block h-auto w-20 max-w-full rounded border border-slate-300 bg-surface">{children}</svg>
+function Drawing({ children, upright = false }: { children: ReactNode; upright?: boolean }) {
+  return <svg aria-hidden="true" viewBox={upright ? '0 0 45 97' : '0 0 80 45'} className={`block h-auto max-w-full rounded ${upright ? 'w-12' : 'w-20'} border border-slate-300 bg-surface`}>{children}</svg>
 }
 
 function FullDrawing() {
@@ -103,14 +103,39 @@ function SceneDrawing() {
   </Drawing>
 }
 
+function PanelDrawing() {
+  return <Drawing upright>
+    <rect x="3.5" y="6.5" width="15" height="18" rx="1" className={PANEL} />
+    <rect x="21" y="6" width="21" height="19" rx="1" className={PICTURE} />
+    <rect x="3" y="29" width="32" height="3" rx="1.5" className={LYRIC} />
+    <rect x="3" y="35" width="22" height="2" rx="1" className={LYRIC} />
+    <rect x="3.5" y="42.5" width="38" height="16" rx="1" className={PANEL} />
+    <circle cx="11" cy="67.5" r="6" className={PANEL} />
+    <rect x="21.5" y="61.5" width="20" height="12" rx="1" className={PANEL} />
+    <path d="M3.5 76.5h11v13h-11zM17 76.5h11v13h-11zM30.5 76.5h11v13h-11z" className={PANEL} />
+  </Drawing>
+}
+
+export function UprightLayoutPicker({ disabled }: { disabled: boolean }) {
+  const name = useId()
+  return <fieldset className="min-w-0">
+    <legend className="mb-2 font-medium">레이아웃</legend>
+    <Radio.Group className="grid grid-cols-2 gap-1.5"><LayoutCard name={name} layout="panel" drawing={<PanelDrawing />} checked disabled={disabled} onPick={() => {}} /></Radio.Group>
+  </fieldset>
+}
+
+interface CardProps { name: string; layout: AnyLayout | 'full'; drawing: ReactNode; checked: boolean; disabled: boolean; onPick: () => void }
+
+function LayoutCard({ name, layout, drawing, checked, disabled, onPick }: CardProps) {
+  return <Radio.Item name={name} value={layout} checked={checked} disabled={disabled} onChange={onPick} className={ITEM_CLASS_NAME}>
+    <span className="flex w-full min-w-0 flex-col gap-1.5">{drawing}<span className="text-xs">{LAYOUT_NAMES[layout]}</span></span>
+  </Radio.Item>
+}
+
 export function LayoutPicker({ value, disabled, splitLock, onChange }: Props) {
   const name = useId()
-  const card = (layout: LayoutChoice | undefined, drawing: ReactNode, locked = false) => {
-    const key = layout ?? 'full'
-    return <Radio.Item name={name} value={key} checked={value === layout} disabled={disabled || locked} onChange={() => onChange(layout)} className={ITEM_CLASS_NAME}>
-      <span className="flex w-full min-w-0 flex-col gap-1.5">{drawing}<span className="text-xs">{LAYOUT_NAMES[key]}</span></span>
-    </Radio.Item>
-  }
+  const card = (layout: LayoutChoice | undefined, drawing: ReactNode, locked = false) =>
+    <LayoutCard name={name} layout={layout ?? 'full'} drawing={drawing} checked={value === layout} disabled={disabled || locked} onPick={() => onChange(layout)} />
   return <fieldset className="min-w-0">
     <legend className="mb-2 font-medium">레이아웃</legend>
     <Radio.Group className="grid grid-cols-2 gap-1.5">

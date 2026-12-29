@@ -1,10 +1,10 @@
 import type { LayoutChoice, SquareView, WideView } from '@/lib/api'
-import type { MonitorSettings } from './monitorSettings'
+import type { EditorSettings } from './monitorSettings'
 import { slotsOf } from './visualizer'
 
-export type LayoutSlots = Pick<MonitorSettings, 'layout' | 'boxTone' | 'squareView' | 'wideView' | 'secondView' | 'thirdView' | 'fourthView' | 'fifthView' | 'sources'>
+export type LayoutSlots = Pick<EditorSettings, 'layout' | 'boxTone' | 'squareView' | 'wideView' | 'secondView' | 'thirdView' | 'fourthView' | 'fifthView' | 'sources'>
 
-export function layoutSlots({ layout, boxTone, squareView, wideView, secondView, thirdView, fourthView, fifthView, sources }: MonitorSettings): LayoutSlots {
+export function layoutSlots({ layout, boxTone, squareView, wideView, secondView, thirdView, fourthView, fifthView, sources }: EditorSettings): LayoutSlots {
   return { layout, boxTone, squareView, wideView, secondView, thirdView, fourthView, fifthView, sources }
 }
 
