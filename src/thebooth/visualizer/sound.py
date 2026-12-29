@@ -190,7 +190,7 @@ def measure_sound(
     measured: dict[SoundNeed, Measured] = {}
     if heard["mr"].shape[0] == 0:
         return dict.fromkeys(needs)
-    if vocals is not None:
+    if vocals is not None and needs_vocals(needs):
         heard["vocals"] = _mono(vocals)
         heard["both"] = heard["mr"] + heard["vocals"]
     for source, part in needs:

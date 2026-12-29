@@ -20,7 +20,7 @@ from thebooth.screen_layout import COLLAGE, COLLAGE_SMALL, STRIP_SMALL, ScreenLa
 from thebooth.song_export import Drawing
 from thebooth.song_preview import SceneChoice
 from thebooth.visualizer import sound
-from thebooth.visualizer.common import Scene, Slots, SlotSources
+from thebooth.visualizer.common import Scene, Slots, SlotSources, SquareStyle
 from thebooth.visualizer.sound import SoundNeed, measure_sound, sound_needs, sound_payload
 
 __all__ = ["fake_encoder", "pictured"]
@@ -156,7 +156,23 @@ def test_which_sound_each_style_needs() -> None:
     assert sound_needs(chosen) == {("mr", "beats"), ("vocals", "wave"), ("mr", "bands")}
 
 
-@pytest.mark.parametrize(("name", "small"), [("collage", COLLAGE_SMALL), ("strip", STRIP_SMALL)])
+@pytest.mark.parametrize(
+    ("name", "small", "sources", "measured"),
+    [
+        (
+            "collage",
+            COLLAGE_SMALL,
+            SlotSources("vocals", "mr", "vocals", "both"),
+            {"both": {"bands"}, "vocals": {"wave"}, "mr": {"bands"}},
+        ),
+        (
+            "strip",
+            STRIP_SMALL,
+            SlotSources("mr", "both", "both", "vocals"),
+            {"mr": {"bands"}, "both": {"wave"}, "vocals": {"bands"}},
+        ),
+    ],
+)
 def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     tmp_path: Path,
     fake_encoder: None,
@@ -164,6 +180,8 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     monkeypatch: pytest.MonkeyPatch,
     name: str,
     small: ScreenLayout,
+    sources: SlotSources,
+    measured: dict[str, set[str]],
 ) -> None:
     lib, song = pictured
     stems = lib.folder(song.id) / "stems"
@@ -172,20 +190,25 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     np.save(stems / "vocals.npy", _stereo(_tone(1760, length)))
     assert small.split is not None and small.split.small is not None
     boxes = small.split.small
+    square: SquareStyle = "ring" if name == "collage" else "spectrum"
+    second: SquareStyle = "spectrum" if name == "collage" else "ring"
     values: dict[str, Any] = {
         "layout": name,
-        "square_view": "ring",
+        "square_view": square,
         "wide_view": "bars",
-        "second_view": "spectrum",
+        "second_view": second,
     }
-    views = {"third_view": "wave", "fourth_view": "ridge", "fourth_source": "vocals"}
-    sources = SlotSources(fourth="vocals")
+    views = {
+        "third_view": "wave",
+        "fourth_view": "ridge",
+        **{f"{slot}_source": source for slot, source in sources._asdict().items()},
+    }
     settings = options(
         out(tmp_path), formats=["mp4"], background="image", box_tone="light", **values, **views
     )
     prepared = lib.prepare_export(song.id, settings)
     assert prepared.layout is small
-    assert prepared.visualizer == Slots("ring", "bars", "spectrum", "wave", "ridge", sources)
+    assert prepared.visualizer == Slots(square, "bars", second, "wave", "ridge", sources)
     scenes: list[Scene] = []
 
     def kept(*args: Any, **named: Any) -> Scene:
@@ -206,8 +229,8 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
         **values,
     )
     shown = json.loads(json.dumps(lib.visualizer_scene(song.id, choice)))
-    assert set(shown["sound"]) - {"beats"} == {"both", "vocals"}
-    assert set(shown["sound"]["vocals"]) == {"bands"}
+    heard = {source: set(parts) for source, parts in shown["sound"].items() if source != "beats"}
+    assert heard == measured
     assert scenes[0].sources == sources
     assert scenes[0].sound == shown["sound"]
     assert [shown["boxes"]["third"], shown["boxes"]["fourth"]] == [list(box) for box in boxes]
@@ -222,7 +245,7 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     manifest, files = opened(save(lib, song, phone).variants[0]["paths"]["boothplay"])
     assert manifest["version"] == 2
     chosen = manifest["screen"]["visualizer"]
-    assert (chosen["square"], chosen["third"], chosen["fourth"]) == ("ring", "wave", "ridge")
+    assert (chosen["square"], chosen["third"], chosen["fourth"]) == (square, "wave", "ridge")
     assert chosen["sources"] == sources._asdict()
     sent = json.loads(files["visualizer.json"])
     assert sent["sound"] == shown["sound"] and sent["boxes"] == shown["boxes"]
