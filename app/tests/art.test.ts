@@ -337,6 +337,7 @@ describe('새 비주얼라이저 그림', () => {
         const [data] = returned
         expect(Array.from({ length: 28 }, (_, dot) => String([...data.slice(dot * 4, dot * 4 + 3)])).every((color) => allowed.has(color))).toBe(true)
         const names = calls.map(([name]) => name)
+        expect(calls.filter(([name]) => name === 'getImageData').at(-1)).toEqual(['getImageData', 145, 145])
         const after = names.slice(names.lastIndexOf('getImageData') + 1)
         expect([style, view, after.filter((name) => ['drawImage', 'gradient', 'fillRect'].includes(name))]).toEqual([style, view, []])
         if (view === 'starwords') expect(after).toContain('fillText')
@@ -354,6 +355,13 @@ describe('새 비주얼라이저 그림', () => {
       expect(shades.length).toBeGreaterThanOrEqual(7)
     }
     expect(ramp([[0, 0, 40], [140, 170, 255], [255, 216, 60]])).toEqual([[0, 0, 40], [70, 85, 148], [140, 170, 255], [255, 216, 60]])
+  })
+
+  it('빨강·초록·파랑을 눈에 보이는 밝기대로 센다', () => {
+    const image = new ImageData(3, 1)
+    image.data.set([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255])
+    new DotSteps([[0, 0, 0], [255, 255, 255]]).apply(image)
+    expect([...image.data]).toEqual([128, 128, 128, 255, 128, 128, 128, 255, 0, 0, 0, 255])
   })
 
   it('부드럽게 이어지는 색을 단계 색으로만 바꾸고 투명도는 그대로 둔다', () => {
