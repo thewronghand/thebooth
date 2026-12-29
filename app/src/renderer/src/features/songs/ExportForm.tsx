@@ -93,7 +93,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const guideReady = hasNotes(song)
   const withLyrics = lyricsReady && form.lyrics !== false
   const withVisualizer = visualizer !== '' && hasNotes(song)
-  const themeSummary = layout || withLyrics || withVisualizer ? screenThemeSummary(form, withVisualizer) : null
+  const themeSummary = layout || withLyrics || withVisualizer || form.title_card ? screenThemeSummary(form, withVisualizer) : null
   const previewSettings = (patch: Partial<GuidePreviewSettings> = {}): GuidePreviewSettings => ({ variant: first, mr_method: form.mr_method, guide_db: form.guide_level_db, ...patch })
   async function chooseFolder(): Promise<void> {
     try {

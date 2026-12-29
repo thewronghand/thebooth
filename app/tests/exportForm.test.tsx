@@ -124,7 +124,8 @@ describe('내보내기 영상 설정', () => {
     const render = (value: ExportSettings) => renderToStaticMarkup(<ExportForm song={song} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={value} onChange={() => {}} />)
     expect(render(form)).toContain('어두운 박스 60% · TUI 테마 · 도트 끔 · Radar<')
     expect(render({ ...form, screen_theme: undefined, screen_dots: true })).toContain('어두운 박스 60% · 도트 · Radar<')
-    expect(render({ ...form, square_view: 'off' })).not.toMatch(/테마|도트/)
+    expect(render({ ...form, square_view: 'off', title_card: null })).not.toMatch(/테마|도트/)
+    expect(render({ ...form, square_view: 'off', title_card: { seconds: 5 } })).toMatch(/TUI 테마(?! · 도트)/)
   })
 
   it('예전 음정 막대 설정은 레이더 + 음정 막대로 요약한다', () => {

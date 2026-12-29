@@ -1,5 +1,5 @@
 import type { LayerBox, SlotName, SmallView, SoundSource, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, WideView } from '@/lib/api'
-import { drawsDots } from '../visualizer'
+import { drawsDots } from '@/features/editor/visualizer'
 import { ArtPainter } from './art/artPainter'
 import { PIECES, type ArtView } from './art/catalog'
 import { Bars } from './bars'

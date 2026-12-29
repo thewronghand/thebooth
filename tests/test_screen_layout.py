@@ -505,9 +505,9 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         assert "words" not in preview(square_view="keys")
         assert "layout" not in preview(layout="tall", background="solid")
         assert preview(layout="tall", background="solid") == preview(background="solid")
-        ruled = {"layout": "strip", "background": "image", "visualizer_style": "dots"}
-        assert preview(**ruled) == preview(**ruled, screen_dots=True)
-        assert preview(**ruled) != preview(**ruled, screen_dots=False)
+        ruled = {"layout": "sheet", "background": "image", "visualizer_style": "dots"}
+        for chosen, line in (({}, 4), ({"screen_dots": True}, 4), ({"screen_dots": False}, 2)):
+            assert f"m 0 0 l 1784 0 1784 {line} 0 {line}" in preview(**ruled, **chosen)["ass"]
         shown = preview(layout="tall", background="image", box_tone="light")
         assert shown["layout"]["canvas"]["smooth"] == "#E9ECF2"
         assert "Style: BOX" not in shown["ass"] and "Style: FOOT" in shown["ass"]

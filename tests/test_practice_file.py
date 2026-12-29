@@ -165,6 +165,26 @@ def test_a_theme_chosen_for_the_song_goes_to_the_phone(tmp_path: Path, fake_enco
     assert (chosen["theme"], chosen["dots"]) == ("rpg", False)
 
 
+@pytest.mark.parametrize(("dots", "line"), [(None, 2), (True, 4), (False, 2)])
+def test_the_chosen_dots_set_the_frame_in_the_exported_subtitles(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_encoder: None,
+    dots: bool | None,
+    line: int,
+) -> None:
+    monkeypatch.setattr(song_background, "validate_image_content", lambda *_args: None)
+    lib, song = made(tmp_path)
+    lib.set_background(song.id, _image(tmp_path))
+    screen = {"layout": "sheet", "background": "image"}
+    settings = options(out(tmp_path), formats=["boothplay"], screen_dots=dots, **screen)
+    manifest, files = opened(
+        save(lib, lib.read(song.id), settings).variants[0]["paths"]["boothplay"]
+    )
+    drawn = files[manifest["screen"]["subtitles"]].decode()
+    assert f"m 0 0 l 1784 0 1784 {line} 0 {line}" in drawn
+
+
 def test_sound_is_the_practice_screen_wav_and_its_gain(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_encoder: None
 ) -> None:
