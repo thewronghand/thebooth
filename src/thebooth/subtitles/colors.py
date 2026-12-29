@@ -43,5 +43,9 @@ def frame_color(tone: Tone) -> str:
     return color(_FRAME[tone])
 
 
+def tracking_color(tone: Tone) -> str:
+    return color(_SUNG[tone])
+
+
 def box_color(opacity: int, tone: Tone) -> str:
     return color((_BOX[tone], opacity))

@@ -39,6 +39,7 @@ const file = { projectId: 'a'.repeat(32), notes: [[0, 1, 60]], options: { semito
 const VIEW = { settings: {} } as PracticeView
 const TALL_VIEW = { settings: { layout: 'tall' } } as PracticeView
 const COLLAGE_VIEW = { settings: { layout: 'collage' } } as PracticeView
+const STRIP_VIEW = { settings: { layout: 'strip' } } as PracticeView
 const SHEET_VIEW = { settings: { layout: 'sheet' } } as PracticeView
 let harness: HookHarness
 let stored: Map<string, string>
@@ -123,7 +124,7 @@ describe('폰에서 부르기', () => {
 })
 
 describe('폰에서 녹음하며 부르기', () => {
-  it.each([['전체 배경', VIEW, 'top-2', 'right-2'], ['세로 그림', TALL_VIEW, 'bottom-2', 'right-36'], ['가사 판', SHEET_VIEW, 'bottom-2', 'right-36'], ['콜라주', COLLAGE_VIEW, 'bottom-2', 'right-36']] as const)('%s에서 점수 표시와 이동 막대는 비주얼라이저 칸을 피한다', async (_name, view, scorePlace, barEnd) => {
+  it.each([['전체 배경', VIEW, 'top-2', 'right-2'], ['세로 그림', TALL_VIEW, 'bottom-2', 'right-36'], ['가사 판', SHEET_VIEW, 'bottom-2', 'right-36'], ['콜라주', COLLAGE_VIEW, 'bottom-2', 'right-36'], ['띠', STRIP_VIEW, 'bottom-2', 'right-36']] as const)('%s에서 점수 표시와 이동 막대는 비주얼라이저 칸을 피한다', async (_name, view, scorePlace, barEnd) => {
     harness.unmount(); harness = new HookHarness(() => Singing({ file, view, micOn: false, onBack })); await flush()
     await singing(); await press('일시 정지')
     expect(find((item) => item.type === 'p' && findElement(item.props.children as Element, (child) => child.props['aria-label'] === '지금 점수') !== undefined)!.props.className).toContain(scorePlace)

@@ -645,6 +645,28 @@ it('세로 그림은 서버가 준 자리와 색으로 배경을 놓고, 응답 
   expect(live()).toMatchObject({ second: 'off', layout: undefined, shownLayout: undefined })
 })
 
+it('띠는 그림과 원본 영상을 흑백으로 보이고, 영상을 만드는 동안의 안내에는 걸지 않는다', async () => {
+  const strip: SceneLayout = { ...tallLayout, name: 'strip', picture: [836, 148, 1252, 500], ruled: true, gray_contrast: 1.15 }
+  const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: null, overflow: 0, layout: strip }), previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let background: 'image' | 'source' = 'image'
+  let ready = false
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: { ...song, preview_video: ready ? 'ready' : 'none' }, settings: { ...settings, layout: 'strip', background }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const place = { left: `${836 / 1280 * 100}%`, top: `${148 / 720 * 100}%`, width: '32.5%', height: `${352 / 720 * 100}%` }
+  await settle()
+  expect(element(parent.tree, (item) => item.type === 'img').props.style).toEqual({ ...place, filter: 'grayscale(1) contrast(1.15)' })
+  background = 'source'; parent.rerender(); await settle()
+  expect(element(parent.tree, (item) => item.type === 'div' && String(item.props.className).includes('flex-col')).props.style).toEqual({ ...place, backgroundColor: '#101418' })
+  expect(element(parent.tree, (item) => item.type === 'div' && String(item.props.className).startsWith('flex flex-col')).props.className).toContain('relative z-10 bg-inherit')
+  ready = true; parent.rerender(); await settle()
+  expect(element(parent.tree, (item) => item.type === 'video').props.style).toEqual({ ...place, filter: 'grayscale(1) contrast(1.15)' })
+})
+
 const collageLayout: SceneLayout = { ...tallLayout, name: 'collage', picture: [28, 28, 268, 240], closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [0.8, 0.85] }, bare_squares: true }
 it('콜라주는 같은 그림을 확대한 칸을 하나 더 놓고, 원본 영상이면 그 영상을 따라 그린다', async () => {
   const preview = vi.fn().mockResolvedValue({ ass: null, overflow: 0, layout: collageLayout })

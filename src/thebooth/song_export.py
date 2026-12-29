@@ -213,6 +213,7 @@ def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
             split.picture,
             PANEL_COLORS[job.drawing.visualizer_style][prepared.shade.first],
             split.closeup,
+            split.gray_contrast,
         )
         if split is not None
         else None

@@ -52,6 +52,10 @@ class SceneLayout(TypedDict):
     closeup: NotRequired[PictureCloseup]
     # 네모난 두 칸의 테두리를 뺄지
     bare_squares: NotRequired[bool]
+    # 비주얼라이저 세 칸의 테두리를 모두 뺄지. 칸 사이의 줄은 자막이 긋는다
+    ruled: NotRequired[bool]
+    # 그림을 흑백으로 바꾸고 대비를 키우는 배율
+    gray_contrast: NotRequired[float]
 
 
 class VisualizerBoxes(TypedDict):
@@ -136,6 +140,10 @@ def layout_payload(split: Split, shade: Shade) -> SceneLayout:
         payload["closeup"] = {"box": closeup.box, "zoom": closeup.zoom, "focus": closeup.focus}
     if split.bare_squares:
         payload["bare_squares"] = True
+    if split.ruled:
+        payload["ruled"] = True
+    if split.gray_contrast is not None:
+        payload["gray_contrast"] = split.gray_contrast
     return payload
 
 

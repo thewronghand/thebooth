@@ -23,11 +23,13 @@ const DOT_COLORS: Readonly<Record<VisualizerStyle, Recolor | null>> = { smooth: 
 
 export function lookOf(data: Pick<VisualizerScene, 'shade' | 'boxes' | 'layout'>, opacity: number): Look {
   const shade: readonly ShadeChange[] = data.shade.length > 0 ? data.shade : [[0, 'dark']]
-  const { square, second } = data.boxes
+  const { square, wide, second } = data.boxes
+  const squares = second ? [square, second] : [square]
+  const bare = data.layout?.ruled ? [...squares, wide] : data.layout?.bare_squares ? squares : null
   return {
     shade, opacity,
     ...(data.layout?.panels_stay ? { panelsStay: true } : {}),
-    ...(data.layout?.bare_squares ? { bare: second ? [square, second] : [square] } : {})
+    ...(bare ? { bare } : {})
   }
 }
 

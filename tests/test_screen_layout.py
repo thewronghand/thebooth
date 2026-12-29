@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -17,12 +18,14 @@ from tests.test_practice_file import fake_encoder, made, opened, out, save
 from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
 from tests.test_visualizer import _real_ffmpeg
-from thebooth import library, project, song_background, tools, video_command
+from thebooth import library, project, song_background, tools, video, video_command
 from thebooth.note import Note
-from thebooth.screen_layout import COLLAGE, FULL, SHEET, TALL, ScreenLayout, choose_layout
+from thebooth.screen_layout import COLLAGE, FULL, SHEET, STRIP, TALL, ScreenLayout, choose_layout
 from thebooth.song import ExportSettings, ScreenSettings
 from thebooth.song_export import Drawing
 from thebooth.song_preview import PreviewScreen
+from thebooth.subtitle_look import SubtitleLook
+from thebooth.subtitles.frame import frame_events
 from thebooth.tone import LIGHT, Shade
 from thebooth.video_options import Backdrop, Inset, Resolution, dimensions
 from thebooth.visualizer import live
@@ -36,6 +39,8 @@ assert TALL.split is not None
 SPLIT = TALL.split
 TALL_VALUES = {"layout": "tall", "square_view": "radar", "wide_view": "bars"}
 
+CSS_LUMA = (0.2126, 0.7152, 0.0722)
+
 
 def test_a_plain_background_falls_back_to_the_whole_screen() -> None:
     assert choose_layout("tall", "image") is TALL and choose_layout("tall", "source") is TALL
@@ -43,7 +48,7 @@ def test_a_plain_background_falls_back_to_the_whole_screen() -> None:
     assert choose_layout("tall", "solid") is FULL and choose_layout(None, "image") is FULL
 
 
-@pytest.mark.parametrize("layout", [TALL, SHEET, COLLAGE])
+@pytest.mark.parametrize("layout", [TALL, SHEET, COLLAGE, STRIP])
 def test_every_slot_lands_on_even_pixels_and_none_overlap(layout: ScreenLayout) -> None:
     split = layout.split
     assert split is not None
@@ -69,7 +74,7 @@ def test_the_second_slot_only_exists_in_the_split_layout() -> None:
 
 
 @pytest.mark.parametrize("resolution", RESOLUTIONS)
-@pytest.mark.parametrize("layout", [FULL, TALL, SHEET, COLLAGE])
+@pytest.mark.parametrize("layout", [FULL, TALL, SHEET, COLLAGE, STRIP])
 def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layout: Any) -> None:
     split = layout.split
     seconds = ("graph", None) if split else (None,)
@@ -233,6 +238,151 @@ def test_only_the_collage_sends_a_closeup_and_bare_squares() -> None:
     }
 
 
+def test_only_the_strip_sends_ruled_slots_and_a_gray_picture() -> None:
+    def sent(layout: ScreenLayout) -> Any:
+        return scene_payload([], (), LIGHT, square=True, layout=layout)["layout"]
+
+    for layout in (TALL, SHEET, COLLAGE):
+        assert not {"ruled", "gray_contrast"} & set(sent(layout))
+    strip = sent(STRIP)
+    assert (strip["ruled"], strip["gray_contrast"]) == (True, 1.15)
+    assert not {"closeup", "bare_squares"} & set(strip)
+
+
+def test_the_strip_cells_tile_the_screen_without_gaps() -> None:
+    split = STRIP.split
+    assert split is not None and split.frame is not None
+    cells = (STRIP.wide, split.frame, split.picture, split.second, STRIP.square)
+    covered = np.zeros((720, 1280), int)
+    for left, top, right, bottom in (tuple(map(int, cell)) for cell in cells):
+        covered[top:bottom, left:right] += 1
+    assert (covered[28:636, 28:1252] == 1).all() and covered.sum() == 608 * 1224
+
+
+@pytest.mark.parametrize("resolution", RESOLUTIONS)
+@pytest.mark.parametrize("contrast", [None, 1.15])
+def test_the_gray_picture_matches_css(
+    tmp_path: Path, resolution: Resolution, contrast: float | None
+) -> None:
+    split = STRIP.split
+    assert split is not None
+    ffmpeg, factor = _real_ffmpeg(), dimensions(resolution)[1] / 720
+    for color in ((255, 0, 0), (0, 160, 40), (20, 60, 220), (250, 250, 250), (12, 8, 20)):
+        picture = tmp_path / "plain.png"
+        subprocess.run(
+            [str(ffmpeg), "-loglevel", "error", "-y", "-f", "lavfi", "-i"]
+            + ["color=0x{:02X}{:02X}{:02X}:s=320x180,format=rgb24".format(*color)]
+            + ["-frames:v", "1", str(picture)],
+            check=True,
+        )
+        inset = Inset(split.picture, "#0D1338", gray_contrast=contrast)
+        raw = subprocess.run(
+            [str(ffmpeg), "-loglevel", "error", "-i", str(picture)]
+            + ["-vf", video_command._fill(Backdrop(resolution, inset=inset))]
+            + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            check=True,
+            capture_output=True,
+        ).stdout
+        width, height = dimensions(resolution)
+        frame = np.frombuffer(raw, np.uint8).reshape(height, width, 3).astype(int)
+        left, top, right, bottom = (round(value * factor) for value in split.picture)
+        luma = sum(w * c for w, c in zip((0.2126, 0.7152, 0.0722), color, strict=True))
+        gray = min(max((luma - 127.5) * 1.15 + 127.5, 0), 255)
+        expected = color if contrast is None else (gray,) * 3
+        assert np.abs(frame[top + 4 : bottom - 4, left + 4 : right - 4] - expected).max() <= 4
+        assert np.abs(frame[top - 4, left - 4] - (0x0D, 0x13, 0x38)).max() <= 3
+
+
+@pytest.mark.parametrize("matrix", ["unknown", "bt709", "smpte170m"])
+def test_the_gray_video_matches_css(tmp_path: Path, matrix: str) -> None:
+    split = STRIP.split
+    assert split is not None
+    ffmpeg = _real_ffmpeg()
+    red, _green, blue = (0.299, 0.587, 0.114) if matrix == "smpte170m" else CSS_LUMA
+    left, top, right, bottom = (int(value) for value in split.picture)
+    for color in ((255, 0, 0), (0, 160, 40), (20, 60, 220), (224, 172, 140)):
+        light = red * color[0] + (1 - red - blue) * color[1] + blue * color[2]
+        y = round(16 + light * 219 / 255)
+        u = round(128 + (color[2] - light) * 224 / 255 / (2 * (1 - blue)))
+        v = round(128 + (color[0] - light) * 224 / 255 / (2 * (1 - red)))
+        source = tmp_path / "source.mp4"
+        plane = f"nullsrc=s=320x180:d=0.1,format=yuv420p,geq=lum={y}:cb={u}:cr={v}"
+        subprocess.run(
+            [str(ffmpeg), "-loglevel", "error", "-y", "-f", "lavfi", "-i", plane]
+            + ["-vf", f"setparams=colorspace={matrix}:range=tv", "-qp", "1", str(source)],
+            check=True,
+        )
+        inset = Inset(split.picture, "#0D1338", gray_contrast=1.15)
+        backdrop = video._checked_backdrop(Backdrop(source_video=source, inset=inset), ffmpeg)
+        raw = subprocess.run(
+            [str(ffmpeg), "-loglevel", "error", "-i", str(source)]
+            + ["-vf", video_command._fill(backdrop)]
+            + ["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"],
+            check=True,
+            capture_output=True,
+        ).stdout
+        luma = np.frombuffer(raw, np.uint8)[: 1280 * 720].reshape(720, 1280).astype(int)
+        css = sum(part * value for part, value in zip(CSS_LUMA, color, strict=True))
+        expected = 16 + min(max((css - 127.5) * 1.15 + 127.5, 0), 255) * 219 / 255
+        seen = luma[top + 4 : bottom - 4, left + 4 : right - 4]
+        assert np.abs(seen - expected).max() <= 3
+
+
+@pytest.mark.parametrize("resolution", RESOLUTIONS)
+def test_both_ways_of_graying_cut_the_same_part(resolution: Resolution) -> None:
+    split = STRIP.split
+    assert split is not None
+    width, height = dimensions(resolution)
+    pictures = []
+    for luma_only in (True, False):
+        inset = Inset(split.picture, "#0D1338", gray_contrast=1.15)
+        backdrop = Backdrop(
+            resolution, source_video=Path("source.mp4"), inset=inset, luma_only=luma_only
+        )
+        stripes = "nullsrc=s=1920x1080:d=1,format=yuv420p,geq=lum='16+219*mod(floor(X/9),2)':cb=128"
+        raw = subprocess.run(
+            [str(_real_ffmpeg()), "-loglevel", "error", "-f", "lavfi", "-i", stripes]
+            + ["-vf", f"setparams=colorspace=bt709:range=tv,{video_command._fill(backdrop)}"]
+            + ["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+            check=True,
+            capture_output=True,
+        ).stdout
+        pictures.append(np.frombuffer(raw, np.uint8).reshape(height, width).astype(int))
+    assert np.abs(pictures[0] - pictures[1]).mean() < 1
+
+
+@pytest.mark.parametrize("theme", ["smooth", "dots"])
+@pytest.mark.parametrize("resolution", RESOLUTIONS)
+def test_touching_cells_share_one_line(resolution: Resolution, theme: Any) -> None:
+    look = SubtitleLook(resolution=resolution, layout=STRIP, duration=10.0, theme=theme)
+    tracking, lines = frame_events(look)
+    assert "FOOT" in tracking and "FOOT" in lines
+    corner = re.search(r"\\pos\((\d+),(\d+)\)", lines)
+    assert corner is not None
+    shapes = [
+        [int(value) for value in shape.replace("l ", "").split()]
+        for shape in lines.split("\\p2}")[1].split("{")[0].split("m ")[1:]
+    ]
+    factor = dimensions(resolution)[1] / 720
+    line = round((1 if theme == "smooth" else 2) * factor * 2)
+    drawn = np.zeros((round(620 * factor * 2), round(1240 * factor * 2)), bool)
+    for x1, y1, _, _, x2, y2, _, _ in shapes:
+        drawn[y1:y2, x1:x2] = True
+    # 가사 칸을 세로로, 그림 칸과 가사 칸을 가로로 지나며 만나는 줄은 저마다 굵기가 같다.
+    inside = round(100 * factor * 2)
+    down = np.flatnonzero(np.diff(drawn[:, inside].astype(int), prepend=0))
+    across = np.flatnonzero(np.diff(drawn[round(300 * factor * 2)].astype(int), prepend=0))
+    starts = [round(value * factor * 2) for value in (0, 120, 472, 608)]
+    assert down.tolist() == [edge for start in starts for edge in (start, start + line)]
+    sides = [round(value * factor * 2) for value in (0, 808, 1224)]
+    assert across.tolist() == [edge for start in sides for edge in (start, start + line)]
+
+
+@pytest.mark.parametrize("layout", [FULL, TALL, COLLAGE, SHEET])
+def test_only_the_strip_draws_tracking_lines(layout: ScreenLayout) -> None:
+    assert len(frame_events(SubtitleLook(layout=layout, duration=10.0))) == (layout is SHEET)
+
+
 def test_new_settings_are_left_out_until_chosen() -> None:
     base = {"formats": ["mp4"], "variants": [{"key": 0}], "output_dir": "/x"}
     names = {"layout", "second_view", "lyric_scale"}
@@ -317,6 +467,7 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         ({"layout": "tall"}, 3),
         ({"layout": "sheet"}, 3),
         ({"layout": "collage"}, 3),
+        ({"layout": "strip"}, 3),
         ({"second_view": "off"}, 3),
     ],
 )
@@ -337,7 +488,7 @@ def _preview(lib: library.Library, song_id: str, **values: Any) -> str:
     return lib.preview_subtitles(song_id, screen, [])[0]
 
 
-@pytest.mark.parametrize("name", ["tall", "sheet", "collage"])
+@pytest.mark.parametrize("name", ["tall", "sheet", "collage", "strip"])
 @pytest.mark.parametrize("lyrics", [True, False])
 def test_preview_and_export_draw_the_same_split_subtitles(
     tmp_path: Path, pictured: tuple[library.Library, library.Song], lyrics: bool, name: str
@@ -401,6 +552,8 @@ def test_the_phone_file_carries_the_layout_only_when_it_is_split(
     assert (sheet["version"], sheet["screen"]["layout"]["name"]) == (2, "sheet")
     collage, _ = saved(background="image", **{**TALL_VALUES, "layout": "collage"})
     assert collage["version"] == 2 and collage["screen"]["layout"]["closeup"]["zoom"] == 1.7
+    strip, _ = saved(background="image", **{**TALL_VALUES, "layout": "strip"})
+    assert strip["version"] == 2 and strip["screen"]["layout"]["gray_contrast"] == 1.15
 
     manifest, files = saved(background="solid", lyric_scale=150, second_view="graph", **TALL_VALUES)
     assert manifest["version"] == 1 and "layout" not in manifest["screen"]

@@ -14,7 +14,7 @@ from thebooth import phone_fonts, subtitles
 from thebooth.align import Word
 from thebooth.lyrics import LyricUnit
 from thebooth.note import Note
-from thebooth.screen_layout import COLLAGE, SHEET, TALL, ScreenLayout
+from thebooth.screen_layout import COLLAGE, SHEET, STRIP, TALL, ScreenLayout
 from thebooth.subtitles import breaks
 from thebooth.subtitles.edited import configure_edited_ass
 from thebooth.subtitles.events import dialogue_fields
@@ -238,7 +238,9 @@ SIZED = [
 ]
 
 
-@pytest.mark.parametrize("layout", [{}, {"layout": TALL}, {"layout": SHEET}, {"layout": COLLAGE}])
+@pytest.mark.parametrize(
+    "layout", [{}, {"layout": TALL}, {"layout": SHEET}, {"layout": COLLAGE}, {"layout": STRIP}]
+)
 @pytest.mark.parametrize("visual", [True, False])
 @pytest.mark.parametrize("ruby", [True, False])
 def test_the_size_on_screen_follows_the_slider(
@@ -279,7 +281,7 @@ def test_an_unreadably_long_line_stops_shrinking_and_is_counted() -> None:
 @pytest.mark.parametrize("theme", ["smooth", "dots", "rpg"])
 @pytest.mark.parametrize("ruby", [True, False])
 @pytest.mark.parametrize("size", [60, 100, 180])
-@pytest.mark.parametrize("screen", [TALL, SHEET, COLLAGE])
+@pytest.mark.parametrize("screen", [TALL, SHEET, COLLAGE, STRIP])
 def test_split_blocks_stay_in_their_place_and_never_overlap(
     theme: Any, ruby: bool, size: int, screen: ScreenLayout
 ) -> None:
