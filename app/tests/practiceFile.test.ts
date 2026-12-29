@@ -197,7 +197,7 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
   })
   const tallLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
   const second = [962, 346, 1252, 636]
-  const SOUND = { bands: { rate: 30, count: 1, data: 'AP8=' }, wave: { rate: 2000, data: 'gIA=' }, beats: { at: [-0.1, 0.4], first_bar: 2 } }
+  const SOUND = { both: { bands: { rate: 30, count: 1, data: 'AP8=' }, wave: { rate: 2000, data: 'gIA=' } }, vocals: { wave: { rate: 2000, data: 'gIA=' } }, beats: { at: [-0.1, 0.4], first_bar: 2 } }
   const tallFile = (layout: unknown = tallLayout) => rebuilt((manifest, files) => {
     manifest.version = 2
     manifest.screen.layout = layout
@@ -221,10 +221,11 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect(old.visualizer).not.toHaveProperty('second')
     expect(old.visualizer?.scene).not.toHaveProperty('layout')
   })
-  const soundFile = (change: (drawn: Record<string, unknown>) => void = () => {}) => rebuilt((manifest, files) => {
+  const SOURCES = { square: 'both', second: 'both', third: 'vocals', fourth: 'both' }
+  const soundFile = (change: (drawn: Record<string, unknown>) => void = () => {}, sources: unknown = SOURCES) => rebuilt((manifest, files) => {
     manifest.version = 2
     manifest.screen.layout = { ...tallLayout, name: 'collage' }
-    manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, square: 'ring', second: 'graph', third: 'wave', fourth: 'off' }
+    manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, square: 'ring', second: 'graph', third: 'wave', fourth: 'off', sources }
     const drawn = JSON.parse(strFromU8(files['visualizer.json'])) as Record<string, unknown>
     drawn.boxes = { ...drawn.boxes as Record<string, unknown>, second, third: second, fourth: second }
     drawn.sound = SOUND
@@ -234,8 +235,9 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
   })
   it('작은 두 칸과 반주에서 잰 값을 읽는다', async () => {
     const { visualizer } = await readPracticeFile(soundFile())
-    expect(visualizer).toMatchObject({ square: 'ring', second: 'graph', third: 'wave', fourth: 'off', scene: { sound: SOUND, boxes: { third: second, fourth: second } } })
+    expect(visualizer).toMatchObject({ square: 'ring', second: 'graph', third: 'wave', fourth: 'off', sources: SOURCES, scene: { sound: SOUND, boxes: { third: second, fourth: second } } })
     expect((await readPracticeFile(tallFile())).visualizer).not.toHaveProperty('third')
+    expect(await problemOf(soundFile(undefined, { ...SOURCES, third: 'drums' }))).toBe('broken')
   })
   it('레이아웃 없이 새 그림만 담은 버전 2도 읽는다', async () => {
     const file = await readPracticeFile(rebuilt((manifest) => {
@@ -245,11 +247,11 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect([file.layout, file.visualizer?.square]).toEqual([undefined, 'spectrum'])
   })
   it('한 시간 곡의 파형도 받고, 비주얼라이저 자료가 32MB를 넘으면 거절한다', async () => {
-    const withWave = (minutes: number) => soundFile((drawn) => { drawn.sound = { wave: { rate: 2000, data: 'gICA'.repeat(minutes * 60 * 2000 / 3) } } })
+    const withWave = (minutes: number) => soundFile((drawn) => { drawn.sound = { mr: { wave: { rate: 2000, data: 'gICA'.repeat(minutes * 60 * 2000 / 3) } } } })
     expect(await problemOf(withWave(60))).toBeNull()
     expect(await problemOf(withWave(240))).toBe('broken')
   })
-  it.each([['글이 아닌 파형', { wave: { rate: 2000, data: 3 } }], ['잘못된 마디 자리', { beats: { at: [0], first_bar: 4 } }], ['없는 높이 수', { bands: { rate: 30, data: '' } }], ['너무 많은 높이', { bands: { rate: 30, count: 1e9, data: '' } }], ['끝이 잘린 파형', { wave: { rate: 2000, data: 'AAAAA' } }], ['거꾸로 가는 박', { beats: { at: [1, 0.5], first_bar: 0 } }], ['겹친 박', { beats: { at: [1, 1], first_bar: 0 } }]])('반주에서 잰 값이 잘못되면 손상된 파일이라고 한다: %s', async (_name, sound) => {
+  it.each([['글이 아닌 파형', { vocals: { wave: { rate: 2000, data: 3 } } }], ['잘못된 마디 자리', { beats: { at: [0], first_bar: 4 } }], ['없는 높이 수', { mr: { bands: { rate: 30, data: '' } } }], ['너무 많은 높이', { both: { bands: { rate: 30, count: 1e9, data: '' } } }], ['끝이 잘린 파형', { both: { wave: { rate: 2000, data: 'AAAAA' } } }], ['거꾸로 가는 박', { beats: { at: [1, 0.5], first_bar: 0 } }], ['겹친 박', { beats: { at: [1, 1], first_bar: 0 } }]])('반주에서 잰 값이 잘못되면 손상된 파일이라고 한다: %s', async (_name, sound) => {
     expect(await problemOf(soundFile((drawn) => { drawn.sound = sound }))).toBe('broken')
   })
   it('버전 2의 비주얼라이저가 없는 곡도 레이아웃을 읽는다', async () => {

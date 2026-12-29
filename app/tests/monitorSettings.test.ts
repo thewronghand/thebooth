@@ -47,6 +47,17 @@ describe('미리보기 화면 설정', () => {
     expect(screenPatch(collage, { ...collage, thirdView: 'off' })).toEqual({ third_view: null })
     expect(screenPatch(collage, { ...collage, layout: 'tall' })).toEqual({ layout: 'tall', third_view: null })
   })
+  it('따라갈 소리는 소리를 그리는 칸에서 기본과 다를 때만 저장하고, 되돌리면 null로 지운다', () => {
+    const plain = initialMonitorSettings(song)
+    const vocals = { ...plain, squareView: 'wave' as const, sources: { square: 'vocals' as const } }
+    expect(plain.sources).toEqual({})
+    expect(screenPatch(plain, vocals)).toEqual({ square_view: 'wave', square_source: 'vocals' })
+    expect(screenPatch(vocals, { ...vocals, sources: { square: 'both' } })).toEqual({ square_source: null })
+    expect(screenPatch(vocals, { ...vocals, squareView: 'radar' })).toEqual({ square_view: 'radar', square_source: null })
+    expect(screenPatch(plain, { ...plain, sources: { square: 'mr', second: 'mr', third: 'mr' } })).toEqual({})
+    const saved = { ...song, export_defaults: { square_view: 'wave', square_source: 'mr' } } as unknown as typeof song
+    expect(initialMonitorSettings(saved).sources).toEqual({ square: 'mr' })
+  })
   it('CSP는 지정한 두 항목만 추가하고 개발 치환도 wasm 옵션을 보존한다', () => {
     const html = readFileSync('src/renderer/index.html', 'utf8')
     const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1]

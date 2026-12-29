@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { splitViews, visualizerLabel, visualizerOn, visualizerSlots } from '@/features/editor/visualizer'
+import { sourceQuery, splitViews, usedSources, visualizerLabel, visualizerOn, visualizerSlots } from '@/features/editor/visualizer'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 import { applyLook, type Theme } from '@/features/theme/theme'
 import type { LayoutChoice } from '@/lib/api'
@@ -60,6 +60,22 @@ describe('비주얼라이저 칸', () => {
     expect(splitViews('tall', { third_view: 'wave' })).toEqual({ second: 'off' })
     expect(splitViews('strip', { third_view: 'wave' })).toEqual({ second: 'off', third: 'wave', fourth: 'off' })
     expect(splitViews(undefined, { second_view: 'graph' })).toEqual({})
+  })
+
+  it('네모 칸마다 따라갈 소리를 고르게 하고, 소리를 그리지 않는 칸은 잠근다', () => {
+    const html = renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" slots={{ square: 'spectrum', wide: 'bars', second: 'radar', third: 'wave' }} sources={{ square: 'vocals' }} layout="collage" disabled={false} onChange={() => {}} onSourcesChange={() => {}} />)
+    const groups = [...html.matchAll(/role="radiogroup"[^>]*aria-label="([^"]*) 칸이 따라갈 소리".*?<\/fieldset>|aria-label="([^"]*) 칸이 따라갈 소리"/g)].map(([, first, second]) => first ?? second)
+    expect(groups).toEqual(['오른쪽 위', '오른쪽 아래', '왼쪽 가운데', '왼쪽 아래'])
+    expect([...html.matchAll(/value="(vocals|mr|both)"/g)]).toHaveLength(12)
+    const picked = [...html.matchAll(/<input[^>]*value="(?:vocals|mr|both)"[^>]*>/g)].map(([input]) => input)
+    expect(picked.filter((input) => input.includes('checked=""')).map((input) => /value="(\w+)"/.exec(input)?.[1])).toEqual(['vocals', 'both', 'both', 'both'])
+    expect(picked.map((input) => input.includes('disabled=""'))).toEqual([false, true, false, true].flatMap((locked) => [locked, locked, locked]))
+    expect(html.match(/소리를 그리는 비주얼라이저에서 고를 수 있습니다\./g)).toHaveLength(2)
+  })
+
+  it('소리를 고른 칸만 요청에 담는다', () => {
+    const slots = { square: 'spectrum', second: 'radar', third: 'wave', fourth: 'ridge' } as const
+    expect(sourceQuery(usedSources(slots, { square: 'mr', second: 'mr', third: 'both', fourth: 'vocals' }))).toEqual({ square_source: 'mr', fourth_source: 'vocals' })
   })
 
   it('견본 그림은 앱 테마의 그림체로 보인다', () => {

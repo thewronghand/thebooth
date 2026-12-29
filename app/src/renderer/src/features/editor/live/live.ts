@@ -1,4 +1,4 @@
-import type { LayerBox, SmallView, SquareView, VisualizerScene, VisualizerStyle, WideView } from '@/lib/api'
+import type { LayerBox, SlotName, SmallView, SoundSource, SquareView, VisualizerScene, VisualizerStyle, WideView } from '@/lib/api'
 import { Bars } from './bars'
 import { Dots } from './dots'
 import { Graph } from './graph'
@@ -20,7 +20,7 @@ type Painter = new (scene: Scene, box: LayerBox, dots?: boolean) => SlotPainter
 type LiveSquare = Exclude<SquareView, 'off'>
 type LiveWide = Exclude<WideView, 'off'>
 export interface SlotBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox }
-export interface SplitViews { second?: SquareView; third?: SmallView; fourth?: SmallView }
+export interface SplitViews { second?: SquareView; third?: SmallView; fourth?: SmallView; sources?: Partial<Record<SlotName, SoundSource>> }
 
 const SQUARE_PAINTERS: Readonly<Record<LiveSquare, Painter>> = { radar: Radar, graph: Graph, trail: Trail, ring: Ring, spectrum: Spectrum, ridge: Ridge, wave: Waveform }
 const WIDE_PAINTERS: Readonly<Record<LiveWide, Painter>> = { bars: Bars, heat: Heat, rhythm: Rhythm }
@@ -43,20 +43,25 @@ export function lookOf(data: Pick<VisualizerScene, 'shade' | 'boxes' | 'layout'>
 type SceneData = Pick<VisualizerScene, 'levels' | 'level_rate' | 'sound'>
 
 export function sceneOf(notes: readonly Note[], { levels, level_rate: levelRate, sound }: SceneData): Scene {
-  return { notes, levels, levelRate, sound: decodeSound(sound) }
+  const decoded = (source: SoundSource) => decodeSound(sound, source)
+  return { notes, levels, levelRate, sound: decoded('both'), alone: { vocals: decoded('vocals'), mr: decoded('mr') } }
 }
 
-export function slotPainters(scene: Scene, square: SquareView, wide: WideView, boxes: SlotBoxes, style: VisualizerStyle = 'smooth', { second, third, fourth }: SplitViews = {}): SlotPainter[] {
+export function slotPainters(scene: Scene, square: SquareView, wide: WideView, boxes: SlotBoxes, style: VisualizerStyle = 'smooth', { second, third, fourth, sources = {} }: SplitViews = {}): SlotPainter[] {
   if (scene.notes.length === 0) return []
   const recolor = DOT_COLORS[style]
   const dots = recolor !== null
-  const squarePainter = (view: SquareView = 'off', box: LayerBox | undefined) => view === 'off' || !box ? [] : [new SQUARE_PAINTERS[view](scene, box, dots)]
+  const squarePainter = (slot: SlotName, view: SquareView = 'off') => {
+    const [box, source = 'both'] = [boxes[slot], sources[slot]]
+    const heard = source === 'both' ? scene : { ...scene, sound: scene.alone?.[source] }
+    return view === 'off' || !box ? [] : [new SQUARE_PAINTERS[view](heard, box, dots)]
+  }
   const painters = [
-    ...squarePainter(square, boxes.square),
+    ...squarePainter('square', square),
     ...(wide === 'off' ? [] : [new WIDE_PAINTERS[wide](scene, boxes.wide, dots)]),
-    ...squarePainter(second, boxes.second),
-    ...squarePainter(third, boxes.third),
-    ...squarePainter(fourth, boxes.fourth)
+    ...squarePainter('second', second),
+    ...squarePainter('third', third),
+    ...squarePainter('fourth', fourth)
   ]
   return recolor ? painters.map((painter) => new Dots(painter, recolor)) : painters
 }

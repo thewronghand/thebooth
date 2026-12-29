@@ -36,6 +36,7 @@ from thebooth.visualizer.common import (
     WIDE_STYLES,
     Scene,
     Slots,
+    SlotSources,
     VisualizerStyle,
 )
 from thebooth.visualizer.live import FrameRequest, FrameRequests, Rejected
@@ -55,6 +56,20 @@ def _request(resolution: Any = "1280x720", duration: float = 1.0, **values: Any)
         resolution=resolution,
         duration=duration,
     )
+
+
+def test_the_video_is_drawn_with_the_sound_of_each_slot() -> None:
+    sources = SlotSources("vocals", "mr", "both", "vocals")
+    scene = Scene([Note(0.1, 0.5, 60)], "spectrum", "bars", levels=(0.5,), sources=sources)
+    request = FrameRequest(scene, shade=DARK, opacity=60, resolution="1280x720", duration=1.0)
+    spec = request.spec
+    sent = (
+        spec["square_source"],
+        spec["second_source"],
+        spec["third_source"],
+        spec["fourth_source"],
+    )
+    assert sent == sources
 
 
 def _batch(request: FrameRequest, seq: int, value: int = 0) -> bytes:

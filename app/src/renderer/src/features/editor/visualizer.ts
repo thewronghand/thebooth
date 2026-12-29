@@ -1,4 +1,4 @@
-import type { ExportSettings, LayoutChoice, SmallView, SquareView, WideView } from '@/lib/api'
+import type { ExportSettings, LayoutChoice, SlotName, SmallView, SoundSource, SourceQuery, SquareView, WideView } from '@/lib/api'
 
 export interface VisualizerSlots {
   square: SquareView
@@ -6,6 +6,30 @@ export interface VisualizerSlots {
   second?: SquareView
   third?: SmallView
   fourth?: SmallView
+}
+export type SlotSources = Partial<Record<SlotName, SoundSource>>
+
+export const SLOTS: readonly SlotName[] = ['square', 'second', 'third', 'fourth']
+export const SOURCE_NAMES: Record<SoundSource, string> = { vocals: '보컬', mr: 'MR', both: '보컬+MR' }
+const SOUND_VIEWS: ReadonlySet<SquareView | undefined> = new Set<SquareView>(['spectrum', 'ridge', 'wave'])
+export const drawsSound = (view: SquareView | undefined): boolean => SOUND_VIEWS.has(view)
+
+export function usedSources(slots: Partial<VisualizerSlots>, sources: SlotSources): SlotSources {
+  return Object.fromEntries(SLOTS.flatMap((slot) => {
+    const source = sources[slot] ?? 'both'
+    return drawsSound(slots[slot]) && source !== 'both' ? [[slot, source]] : []
+  }))
+}
+
+export function savedSources(fields: { [Field in keyof SourceQuery]?: SoundSource | null } | null | undefined): SlotSources {
+  return Object.fromEntries(SLOTS.flatMap((slot) => {
+    const source = fields?.[`${slot}_source`]
+    return source ? [[slot, source]] : []
+  }))
+}
+
+export function sourceQuery(sources: SlotSources): SourceQuery {
+  return Object.fromEntries(SLOTS.flatMap((slot) => sources[slot] ? [[`${slot}_source`, sources[slot]]] : []))
 }
 
 export const SMALL_VIEWS: readonly SmallView[] = ['off', 'ring', 'spectrum', 'ridge', 'wave']

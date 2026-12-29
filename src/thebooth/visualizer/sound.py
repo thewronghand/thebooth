@@ -1,15 +1,15 @@
-"""반주에서 잰 박자·높이별 세기·파형. 원형 박자 계기와 소리를 그리는 비주얼라이저가 쓴다."""
+"""곡에서 잰 박자·높이별 세기·파형. 원형 박자 계기와 소리를 그리는 비주얼라이저가 쓴다."""
 
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass, field
-from typing import NotRequired, TypedDict
+from collections.abc import Iterable, Mapping
+from typing import Literal, NotRequired, TypedDict, cast
 
 import numpy as np
 
 from thebooth.audio import SAMPLE_RATE, Audio
-from thebooth.visualizer.common import Slots
+from thebooth.visualizer.common import Slots, SoundSource, SquareStyle
 
 BAND_RATE = 30  # 높이별 세기를 초당 몇 번 재는지. 영상 프레임과 같다
 BAND_COUNT = 32
@@ -47,66 +47,42 @@ class SoundBeats(TypedDict):
     first_bar: int
 
 
-class VisualizerSound(TypedDict):
+class SourceSound(TypedDict):
+    """한 소리에서 잰 것."""
+
     bands: NotRequired[SoundBands]
     wave: NotRequired[SoundWave]
+
+
+class VisualizerSound(TypedDict):
+    """칸이 따라갈 소리마다 잰 것. 박자는 무엇을 따라가든 반주에서 잰다."""
+
     beats: NotRequired[SoundBeats]
+    vocals: NotRequired[SourceSound]
+    mr: NotRequired[SourceSound]
+    both: NotRequired[SourceSound]
 
 
-@dataclass(frozen=True)
-class SoundParts:
-    """고른 비주얼라이저를 그리는 데 필요한 것."""
+SoundPart = Literal["bands", "wave", "beats"]
+type SoundNeed = tuple[SoundSource, SoundPart]
+type Measured = SoundBands | SoundWave | SoundBeats | None
 
-    bands: bool = False
-    wave: bool = False
-    beats: bool = False
-
-    @property
-    def used(self) -> bool:
-        return self.bands or self.wave or self.beats
-
-    def without(self, other: SoundParts) -> SoundParts:
-        return SoundParts(
-            self.bands and not other.bands,
-            self.wave and not other.wave,
-            self.beats and not other.beats,
-        )
+STYLE_PARTS: dict[SquareStyle, SoundPart] = {"spectrum": "bands", "ridge": "bands", "wave": "wave"}
+BEATS: SoundNeed = ("mr", "beats")
 
 
-@dataclass(frozen=True)
-class MeasuredSound:
-    """지금까지 잰 것. 박자를 찾지 못한 곡도 `parts`에는 잰 것으로 남는다."""
-
-    parts: SoundParts = SoundParts()
-    sound: VisualizerSound = field(default_factory=lambda: VisualizerSound())
-
-    def joined(self, parts: SoundParts, sound: VisualizerSound) -> MeasuredSound:
-        return MeasuredSound(
-            SoundParts(
-                self.parts.bands or parts.bands,
-                self.parts.wave or parts.wave,
-                self.parts.beats or parts.beats,
-            ),
-            {**self.sound, **sound},
-        )
-
-    def only(self, parts: SoundParts) -> VisualizerSound:
-        chosen: VisualizerSound = {}
-        if parts.bands and "bands" in self.sound:
-            chosen["bands"] = self.sound["bands"]
-        if parts.wave and "wave" in self.sound:
-            chosen["wave"] = self.sound["wave"]
-        if parts.beats and "beats" in self.sound:
-            chosen["beats"] = self.sound["beats"]
-        return chosen
+def sound_needs(slots: Slots) -> frozenset[SoundNeed]:
+    """고른 비주얼라이저를 그리려면 어느 소리에서 무엇을 재야 하는지."""
+    needs = {
+        (source, STYLE_PARTS[style])
+        for style, source in zip(slots.squares, slots.sources, strict=True)
+        if style in STYLE_PARTS
+    }
+    return frozenset(needs | {BEATS} if "ring" in slots.squares else needs)
 
 
-def sound_parts(slots: Slots) -> SoundParts:
-    return SoundParts(
-        bands="spectrum" in slots or "ridge" in slots,
-        wave="wave" in slots,
-        beats="ring" in slots,
-    )
+def needs_vocals(needs: Iterable[SoundNeed]) -> bool:
+    return any(source != "mr" for source, _ in needs)
 
 
 def _mono(audio: Audio) -> np.ndarray[tuple[int], np.dtype[np.float32]]:
@@ -204,15 +180,42 @@ def _beats(mono: np.ndarray[tuple[int], np.dtype[np.float32]]) -> SoundBeats | N
     }
 
 
-def measure_sound(accompaniment: Audio, parts: SoundParts) -> VisualizerSound:
-    mono = _mono(accompaniment)
-    sound: VisualizerSound = {}
-    if mono.shape[0] == 0:
-        return sound
-    if parts.bands:
-        sound["bands"] = _bands(mono)
-    if parts.wave:
-        sound["wave"] = _wave(mono)
-    if parts.beats and (beats := _beats(mono)) is not None:
-        sound["beats"] = beats
-    return sound
+def measure_sound(
+    vocals: Audio | None, accompaniment: Audio, needs: Iterable[SoundNeed]
+) -> dict[SoundNeed, Measured]:
+    """`vocals`는 반주만 따라가면 없어도 된다. 박자를 찾지 못한 곡의 박자는 None이다."""
+    heard: dict[SoundSource, np.ndarray[tuple[int], np.dtype[np.float32]]] = {
+        "mr": _mono(accompaniment)
+    }
+    measured: dict[SoundNeed, Measured] = {}
+    if heard["mr"].shape[0] == 0:
+        return dict.fromkeys(needs)
+    if vocals is not None and needs_vocals(needs):
+        heard["vocals"] = _mono(vocals)
+        heard["both"] = heard["mr"] + heard["vocals"]
+    for source, part in needs:
+        mono = heard[source]
+        if part == "bands":
+            measured[source, part] = _bands(mono)
+        elif part == "wave":
+            measured[source, part] = _wave(mono)
+        else:
+            measured[source, part] = _beats(mono)
+    return measured
+
+
+def sound_payload(
+    measured: Mapping[SoundNeed, Measured], needs: Iterable[SoundNeed]
+) -> VisualizerSound | None:
+    """`needs`만 골라 담는다. 담을 것이 없으면 None."""
+    payload: dict[str, object] = {}
+    sources: dict[str, dict[str, Measured]] = {}
+    for source, part in sorted(needs):
+        value = measured.get((source, part))
+        if value is None:
+            continue
+        if part == "beats":
+            payload["beats"] = value
+        else:
+            sources.setdefault(source, {})[part] = value
+    return cast(VisualizerSound, {**payload, **sources}) if payload or sources else None

@@ -21,7 +21,7 @@ from typing import IO, TYPE_CHECKING, TypedDict
 from thebooth import audio, image_metadata, phone_fonts, video
 from thebooth.progress import Progress
 from thebooth.tone import Tone
-from thebooth.visualizer.common import SMALL_STYLES, VisualizerStyle
+from thebooth.visualizer.common import SMALL_STYLES, SlotSources, VisualizerStyle
 from thebooth.visualizer.payload import SceneLayout, VisualizerBoxes
 from thebooth.visualizer.sound import VisualizerSound
 
@@ -63,6 +63,7 @@ class Visualizer:
     second: str | None = None
     small: tuple[str | None, str | None] = (None, None)
     sound: VisualizerSound | None = None
+    sources: SlotSources = SlotSources()
 
 
 @dataclass(frozen=True)
@@ -178,6 +179,7 @@ def _visualizer(scene: Visualizer, archive: _Archive, *, split: bool) -> dict[st
     }
     if scene.sound:
         drawn["sound"] = scene.sound
+        chosen["sources"] = scene.sources._asdict()
     chosen["file"] = archive.add_text("visualizer.json", _json(drawn))
     return chosen
 

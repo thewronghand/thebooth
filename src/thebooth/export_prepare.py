@@ -20,7 +20,7 @@ from thebooth.video_options import (
     validate_background,
     validate_video,
 )
-from thebooth.visualizer.common import slots, uses_small_boxes
+from thebooth.visualizer.common import SlotSources, slots, uses_small_boxes
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -127,6 +127,12 @@ def _collect(
         options.second_view,
         layout,
         small_views,
+        SlotSources.chosen(
+            options.square_source,
+            options.second_source,
+            options.third_source,
+            options.fourth_source,
+        ),
     )
     draw_bars = screen and shown.used and has_notes
     if options.guide or draw_bars or ("boothplay" in options.formats and has_notes):

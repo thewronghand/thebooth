@@ -11,6 +11,7 @@ from thebooth.tone import Shade, Tone
 from thebooth.visualizer.common import (
     LEVEL_RATE,
     SmallView,
+    SoundSource,
     SquareView,
     VisualizerStyle,
     WideView,
@@ -106,6 +107,10 @@ class SplitSlots(TypedDict):
 
 class VisualizerFrameSpec(VisualizerScene, SplitSlots):
     id: str
+    square_source: SoundSource
+    second_source: SoundSource
+    third_source: SoundSource
+    fourth_source: SoundSource
     square_view: SquareView
     wide_view: WideView
     style: VisualizerStyle

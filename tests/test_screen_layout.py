@@ -31,7 +31,7 @@ from thebooth.screen_layout import (
     ScreenLayout,
     choose_layout,
 )
-from thebooth.song import ExportSettings, ScreenSettings
+from thebooth.song import LAYOUT_FIELDS, ExportSettings, ScreenSettings
 from thebooth.song_export import Drawing
 from thebooth.song_preview import PreviewScreen
 from thebooth.subtitle_look import SubtitleLook
@@ -421,12 +421,14 @@ def test_only_the_strip_draws_tracking_lines(layout: ScreenLayout) -> None:
 
 def test_new_settings_are_left_out_until_chosen() -> None:
     base = {"formats": ["mp4"], "variants": [{"key": 0}], "output_dir": "/x"}
-    names = {"layout", "second_view", "third_view", "fourth_view", "lyric_scale"}
+    names = set(LAYOUT_FIELDS)
     assert not names & set(ExportSettings.model_validate(base).model_dump())
     assert not names & set(ScreenSettings().model_dump())
     assert ScreenSettings(lyric_scale=100).model_dump() == ScreenSettings().model_dump()
     chosen = {"layout": "tall", "second_view": "off", "lyric_scale": 130}
-    chosen |= {"third_view": "wave", "fourth_view": "off"}
+    chosen |= {"third_view": "wave", "fourth_view": "off", "third_source": "vocals"}
+    chosen |= {"square_source": "mr", "second_source": "mr", "fourth_source": "vocals"}
+    assert ScreenSettings(third_source="both").model_dump() == ScreenSettings().model_dump()
     dumped = ExportSettings.model_validate({**base, **chosen}).model_dump()
     assert {name: dumped[name] for name in names} == chosen
     for wrong in (
@@ -434,6 +436,7 @@ def test_new_settings_are_left_out_until_chosen() -> None:
         {"lyric_scale": 181},
         {"layout": "wide"},
         {"third_view": "radar"},
+        {"third_source": "drums"},
     ):
         with pytest.raises(ValidationError):
             ScreenSettings.model_validate(wrong)
@@ -514,6 +517,8 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         ({"layout": "strip", "third_view": "wave"}, 3),
         ({"square_view": "radar"}, 1),
         ({"square_view": "spectrum"}, 3),
+        ({"square_source": "both"}, 1),
+        ({"square_source": "vocals"}, 3),
     ],
 )
 def test_only_songs_with_new_settings_get_the_new_project_version(
