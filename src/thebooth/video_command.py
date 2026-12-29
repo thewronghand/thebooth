@@ -148,8 +148,14 @@ def _closeup(closeup: Closeup, resolution: Resolution) -> tuple[str, int, int]:
     return fill, left, top
 
 
-def _gray(contrast: float) -> str:
-    """CSS의 `grayscale(1) contrast(contrast)`와 같은 색을 내는 필터."""
+def _gray(contrast: float, *, luma_only: bool) -> str:
+    """CSS의 `grayscale(1) contrast(contrast)`와 같은 밝기를 내는 필터.
+
+    색 변환 방식을 적지 않은 영상을 ffmpeg는 BT.601로, 미리보기는 BT.709로 읽는다. 그런 영상은
+    RGB를 거치지 않고 밝기만 남긴다. CSS의 흑백이 BT.709의 밝기라 결과가 같다.
+    """
+    if luma_only:
+        return f"format=yuv420p,lutyuv=y='clip((val-125.5)*{contrast}+125.5,16,235)':u=128:v=128,"
     weights = "0.2126:0.7152:0.0722:0"
     level = f"clip((val-127.5)*{contrast}+127.5,0,255)"
     return (
@@ -167,7 +173,8 @@ def _fill(backdrop: Backdrop) -> str:
         left, top, right, bottom = (coordinate(value, resolution) for value in inset.box)
         width, height = right - left, bottom - top
         color = inset.canvas.replace("#", "0x")
-        tint = _gray(inset.gray_contrast) if inset.gray_contrast is not None else ""
+        if inset.gray_contrast is not None:
+            tint = _gray(inset.gray_contrast, luma_only=backdrop.luma_only)
         canvas = f",pad={screen_width}:{screen_height}:{left}:{top}:color={color}"
     filled = f"{_grown(width, height)},crop={width}:{height},{tint}setsar=1,format=yuv420p{canvas}"
     if inset is None or inset.closeup is None:

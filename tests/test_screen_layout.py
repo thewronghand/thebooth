@@ -18,7 +18,7 @@ from tests.test_practice_file import fake_encoder, made, opened, out, save
 from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
 from tests.test_visualizer import _real_ffmpeg
-from thebooth import library, project, song_background, tools, video_command
+from thebooth import library, project, song_background, tools, video, video_command
 from thebooth.note import Note
 from thebooth.screen_layout import COLLAGE, FULL, SHEET, STRIP, TALL, ScreenLayout, choose_layout
 from thebooth.song import ExportSettings, ScreenSettings
@@ -38,6 +38,8 @@ RESOLUTIONS: tuple[Resolution, ...] = ("1280x720", "1920x1080")
 assert TALL.split is not None
 SPLIT = TALL.split
 TALL_VALUES = {"layout": "tall", "square_view": "radar", "wide_view": "bars"}
+
+CSS_LUMA = (0.2126, 0.7152, 0.0722)
 
 
 def test_a_plain_background_falls_back_to_the_whole_screen() -> None:
@@ -289,6 +291,41 @@ def test_the_gray_picture_matches_css(
         expected = color if contrast is None else (gray,) * 3
         assert np.abs(frame[top + 4 : bottom - 4, left + 4 : right - 4] - expected).max() <= 4
         assert np.abs(frame[top - 4, left - 4] - (0x0D, 0x13, 0x38)).max() <= 3
+
+
+@pytest.mark.parametrize("matrix", ["unknown", "bt709", "smpte170m"])
+def test_the_gray_video_matches_css(tmp_path: Path, matrix: str) -> None:
+    split = STRIP.split
+    assert split is not None
+    ffmpeg = _real_ffmpeg()
+    red, _green, blue = (0.299, 0.587, 0.114) if matrix == "smpte170m" else CSS_LUMA
+    left, top, right, bottom = (int(value) for value in split.picture)
+    for color in ((255, 0, 0), (0, 160, 40), (20, 60, 220), (224, 172, 140)):
+        light = red * color[0] + (1 - red - blue) * color[1] + blue * color[2]
+        y = round(16 + light * 219 / 255)
+        u = round(128 + (color[2] - light) * 224 / 255 / (2 * (1 - blue)))
+        v = round(128 + (color[0] - light) * 224 / 255 / (2 * (1 - red)))
+        source = tmp_path / "source.mp4"
+        plane = f"nullsrc=s=320x180:d=0.1,format=yuv420p,geq=lum={y}:cb={u}:cr={v}"
+        subprocess.run(
+            [str(ffmpeg), "-loglevel", "error", "-y", "-f", "lavfi", "-i", plane]
+            + ["-vf", f"setparams=colorspace={matrix}:range=tv", "-qp", "1", str(source)],
+            check=True,
+        )
+        inset = Inset(split.picture, "#0D1338", gray_contrast=1.15)
+        backdrop = video._checked_backdrop(Backdrop(source_video=source, inset=inset), ffmpeg)
+        raw = subprocess.run(
+            [str(ffmpeg), "-loglevel", "error", "-i", str(source)]
+            + ["-vf", video_command._fill(backdrop)]
+            + ["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"],
+            check=True,
+            capture_output=True,
+        ).stdout
+        luma = np.frombuffer(raw, np.uint8)[: 1280 * 720].reshape(720, 1280).astype(int)
+        css = sum(part * value for part, value in zip(CSS_LUMA, color, strict=True))
+        expected = 16 + min(max((css - 127.5) * 1.15 + 127.5, 0), 255) * 219 / 255
+        seen = luma[top + 4 : bottom - 4, left + 4 : right - 4]
+        assert np.abs(seen - expected).max() <= 3
 
 
 @pytest.mark.parametrize("theme", ["smooth", "dots"])

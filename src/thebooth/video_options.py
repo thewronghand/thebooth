@@ -1,5 +1,6 @@
 """영상 출력 설정의 공통 검증과 좌표 변환."""
 
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,22 +53,26 @@ class Backdrop:
     image: Path | None = None
     source_video: Path | None = None
     inset: Inset | None = None
+    luma_only: bool = False
 
 
 DEFAULT_BACKDROP = Backdrop()
 
 
-def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
-    """전체 디코딩 비용을 피하려 첫 프레임만 검사한다. 렌더는 복구 가능한 손상을 허용한다."""
+def _first_frame(
+    path: Path, ffmpeg: Path, stream: str, level: str = "error", filters: str = "null"
+) -> subprocess.CompletedProcess[bytes]:
+    """전체 디코딩 비용을 피하려 첫 프레임만 읽는다."""
     kind = "v" if stream == "V" else "a"
     try:
-        result = subprocess.run(
+        return subprocess.run(
             [
                 str(ffmpeg),
                 "-nostdin",
                 "-hide_banner",
+                "-nostats",
                 "-loglevel",
-                "error",
+                level,
                 "-xerror",
                 "-format_whitelist",
                 VIDEO_FORMAT_WHITELIST,
@@ -77,6 +82,8 @@ def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
                 str(path),
                 "-map",
                 f"0:{stream}:0",
+                f"-filter:{kind}",
+                filters if kind == "v" else "anull",
                 f"-frames:{kind}",
                 "1",
                 "-abort_on",
@@ -97,6 +104,11 @@ def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
         raise ValueError(VIDEO_FFMPEG_MISSING) from exc
     except subprocess.TimeoutExpired as exc:
         raise ValueError(VIDEO_UNREADABLE) from exc
+
+
+def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
+    """렌더는 복구 가능한 손상을 허용한다."""
+    result = _first_frame(path, ffmpeg, stream)
     if result.returncode == 0:
         return True
     if b"matches no streams" in result.stderr:
@@ -113,6 +125,13 @@ def validate_video(path: Path, ffmpeg: Path) -> bool:
     if not _video_probe(path, ffmpeg, "a"):
         raise ValueError(VIDEO_NO_AUDIO)
     return True
+
+
+def names_color_matrix(path: Path, ffmpeg: Path) -> bool:
+    """영상이 YUV를 RGB로 바꾸는 방식(BT.601·BT.709 등)을 적어 두었는지."""
+    seen = _first_frame(path, ffmpeg, "V", "info", "showinfo").stderr
+    found = re.search(rb"color_space:(\w+)", seen)
+    return found is not None and found[1] != b"unknown"
 
 
 def detect_video(path: Path, models_root: Path) -> tuple[bool, Path | None]:
