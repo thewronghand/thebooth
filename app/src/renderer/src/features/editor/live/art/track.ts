@@ -20,10 +20,14 @@ export interface TrackData {
   words: readonly Word[]
 }
 
+export interface LyricLine { words: readonly Word[]; start: number; end: number }
+
 export const BEATS = 4
 const FALL = 0.42
 const TAIL = 7
 const GLIDE = 0.09
+const LINGER = 1.2
+const LEAD = 0.3
 
 export const clamp = (value: number, low = 0, high = 1): number => value < low ? low : value > high ? high : value
 export const mix = (from: number, to: number, part: number): number => from + (to - from) * part
@@ -38,6 +42,12 @@ export const pitchClass = (midi: number): number => ((Math.round(midi) % 12) + 1
 export const className = (index: number): string => NAMES[pitchClass(index)]
 export const noteName = (midi: number): string => `${className(midi)}${Math.floor(Math.round(midi) / 12) - 1}`
 
+function linesOf(words: readonly Word[]): LyricLine[] {
+  const groups = new Map<number, Word[]>()
+  for (const word of words) groups.set(word[3], [...(groups.get(word[3]) ?? []), word])
+  return [...groups.values()].map((group) => ({ words: group, start: group[0][0], end: group[group.length - 1][1] })).sort((a, b) => a.start - b.start)
+}
+
 export class Track {
   readonly low: number
   readonly high: number
@@ -46,11 +56,15 @@ export class Track {
   private readonly hitTimes: readonly number[]
   private readonly loudness: Float32Array
   private readonly longest: number
+  readonly lines: readonly LyricLine[]
+  private readonly lineStarts: readonly number[]
 
   constructor(readonly data: TrackData) {
     this.starts = data.notes.map(([start]) => start)
     this.hitTimes = data.hits.map(([at]) => at)
     this.longest = data.notes.reduce((most, [start, end]) => Math.max(most, end - start), 0)
+    this.lines = linesOf(data.words)
+    this.lineStarts = this.lines.map(({ start }) => start)
     const pitches = data.notes.map(([, , midi]) => midi)
     this.low = Math.min(127, ...pitches) - 2
     this.high = Math.max(0, ...pitches) + 2
@@ -169,8 +183,11 @@ export class Track {
   }
 
   line(moment: number): readonly Word[] {
-    const { words } = this.data
-    const next = words.find(([, end]) => end + 1.2 > moment) ?? words[words.length - 1]
-    return next ? words.filter((word) => word[3] === next[3]) : []
+    const next = bisectRight(this.lineStarts, moment)
+    const [current, coming] = [this.lines[next - 1], this.lines[next]]
+    if (!current) return coming?.words ?? []
+    const rest = moment - current.end
+    const ready = coming && rest > 0 && (rest > LINGER || coming.start - moment < LEAD)
+    return ready ? coming.words : current.words
   }
 }

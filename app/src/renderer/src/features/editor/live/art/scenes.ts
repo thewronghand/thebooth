@@ -130,7 +130,7 @@ export function trace(track: Track): Drawing {
 export function rhythmScore(track: Track): Drawing {
   const [bars, systems] = [4, 2]
   return (s, t) => {
-    const page = Math.floor(track.bar(t) / (bars * systems)) * bars * systems
+    const page = Math.max(0, Math.floor(track.bar(t) / (bars * systems))) * bars * systems
     const [left, wide] = [s.width * 0.05, s.width * 0.9]
     for (let system = 0; system < systems; system++) {
       const first = page + system * bars

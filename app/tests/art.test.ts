@@ -144,6 +144,27 @@ describe('자기 색을 가진 그림', () => {
     expect(spaced.filter(([name]) => name === 'fillText').map(([, body]) => body)).toContain('夜空に')
   })
 
+  it('줄 사이가 짧아도 부르기 시작한 줄로 바로 바꾸고, 부르는 순서를 따른다', () => {
+    const track = trackOf({ ...FULL, words: [[9, 10, '앞줄', 0], [10.1, 11, '다음', 1], [20, 21, '나중', 3], [15, 16, '먼저', 4]] }, 'both')
+    const at = (moment: number) => track.line(moment).map(([, , text]) => text).join('')
+    expect([5, 9.9, 10.15, 11.5, 12.5, 15.5, 16.5, 19, 20.1, 99].map(at)).toEqual(['앞줄', '앞줄', '다음', '다음', '먼저', '먼저', '먼저', '나중', '나중', '나중'])
+  })
+
+  it.each([[104, 136], [290, 290]] as const)('Starwords는 %d×%d 칸에서도 긴 낱말을 자르지 않는다', (width, height) => {
+    const words: Scene['words'] = [[2, 3, '그대를 ', 0], [3, 4, '사랑하였습니다', 0]]
+    const letter = recorder().context.measureText('가').width
+    for (const [name, body, x] of painted('starwords', [3.5], { size: [width, height], scene: { ...FULL, words } })[0]) {
+      if (name === 'fillText') expect(Number(x) + String(body).length * letter).toBeLessThanOrEqual(width)
+    }
+  })
+
+  it.each(['score', 'tally', 'ledger'] as const)('%s: 첫 마디 앞에는 마디 번호를 적지 않는다', (view) => {
+    const late: Scene = { ...FULL, sound: { ...heard(0), beats: { at: Array.from({ length: 40 }, (_, index) => 0.3 + index / 2), firstBar: 0 } } }
+    const labels = painted(view, [0], { scene: late })[0].filter(([name]) => name === 'fillText').map(([, body]) => Number(body)).filter(Number.isFinite)
+    expect(labels).toContain(1)
+    expect(Math.min(...labels)).toBe(1)
+  })
+
   it('길게 끄는 음은 끝날 때까지 울린다', () => {
     const track = trackOf({ ...FULL, notes: [{ ...SONG.notes[0], start: 0, end: 12, midi: 60 }, { ...SONG.notes[0], start: 1, end: 2, midi: 64 }] }, 'vocals')
     expect(track.sounding(11).map(([, , midi]) => midi)).toEqual([60])

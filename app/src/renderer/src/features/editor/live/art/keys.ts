@@ -13,7 +13,7 @@ export function ledger(track: Track): Drawing {
     for (let bar = Math.ceil(track.bar(t - window)); bar < track.bar(t + window * 0.5); bar++) {
       const at = x(track.timeOfBar(bar))
       s.line([at, s.height * 0.03], [at, s.height * 0.97], -1, 0.3, 0.7)
-      s.label(at + s.unit * 2, s.height * 0.04, String(bar + 1))
+      if (bar >= 0) s.label(at + s.unit * 2, s.height * 0.04, String(bar + 1))
     }
     for (const [start, end, midi] of track.within(t - window * 1.05, t + window * 0.47)) {
       const full = s.unit * clamp(3 + 13 * Math.sqrt(end - start) * (1.25 - track.height(midi) * 0.7), 2, 14)

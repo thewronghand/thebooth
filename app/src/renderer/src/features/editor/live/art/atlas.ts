@@ -57,7 +57,7 @@ export function tally(track: Track): Drawing {
     for (let bar = Math.ceil(track.bar(t - window)); bar < track.bar(end); bar++) {
       const at = x(track.timeOfBar(bar))
       s.line([at, s.height * 0.04], [at, s.height * 0.95], -1, 0.17, 0.5)
-      s.label(at + s.unit * 2.5, s.height * 0.05, String(bar + 1))
+      if (bar >= 0) s.label(at + s.unit * 2.5, s.height * 0.05, String(bar + 1))
     }
     s.line([now, s.height * 0.04], [now, s.height * 0.95], -1, 0.9, 0.7)
     s.g.lineCap = 'butt'

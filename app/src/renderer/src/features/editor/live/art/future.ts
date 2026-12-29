@@ -49,10 +49,17 @@ export function starwords(track: Track): Drawing {
       g.beginPath()
       for (let ray = 0; ray < 8; ray++) g.lineTo(x + Math.cos(ray * TURN / 8) * size * (ray % 2 ? 0.28 : 1), y + Math.sin(ray * TURN / 8) * size * (ray % 2 ? 0.28 : 1))
       g.fill()
-      g.font = `700 ${s.unit * (s.roomy ? 11 : 15)}px "${FONT_FAMILY}", monospace`
+      const body = text.trimEnd()
+      const letter = s.unit * (s.roomy ? 11 : 15)
+      g.font = `700 ${letter}px "${FONT_FAMILY}", monospace`
+      const room = s.width - s.unit * 8
+      const squeeze = Math.min(1, room / g.measureText(body).width)
+      if (squeeze < 1) g.font = `700 ${letter * squeeze}px "${FONT_FAMILY}", monospace`
+      const furthest = s.width - s.unit * 4 - g.measureText(body).width
+      const pushed = x + s.unit * 8 > furthest
       g.textAlign = 'left'
       g.textBaseline = 'middle'
-      g.fillText(text.trimEnd(), x + s.unit * 8, y)
+      g.fillText(body, pushed ? furthest : x + s.unit * 8, pushed ? y + letter : y)
     })
     g.globalAlpha = 1
   }

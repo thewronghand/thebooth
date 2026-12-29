@@ -6,12 +6,7 @@ const TURN = Math.PI * 2
 const MOST_ROWS = 3
 
 export function scatter(track: Track): Drawing {
-  const lines = new Map<number, { text: string; start: number; end: number }>()
-  for (const [start, end, text, line] of track.data.words) {
-    const found = lines.get(line)
-    lines.set(line, found ? { text: `${found.text}${text}`, start: found.start, end } : { text, start, end })
-  }
-  const all = [...lines.values()].map((line) => ({ ...line, text: line.text.trimEnd() }))
+  const all = track.lines.map(({ words, start, end }) => ({ text: words.map(([, , text]) => text).join('').trimEnd(), start, end }))
   const longest = Math.max(1, ...all.map(({ text }) => [...text].length))
   return (s, t) => {
     const reach = s.roomy ? 4 : 2
