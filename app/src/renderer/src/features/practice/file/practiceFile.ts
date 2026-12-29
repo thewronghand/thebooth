@@ -225,7 +225,11 @@ function readLayout(value: unknown): SceneLayout {
 
 function readSound(value: unknown): VisualizerSound {
   const { bands, wave, beats } = fields(value)
-  const packed = (part: unknown) => ({ rate: number(fields(part).rate, 1), data: matched(fields(part).data, /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/) })
+  const packed = (part: unknown) => {
+    const data = matched(fields(part).data, /^[A-Za-z0-9+/]*={0,2}$/)
+    if (data.length % 4 !== 0) throw broken()
+    return { rate: number(fields(part).rate, 1), data }
+  }
   const times = beats === undefined ? [] : list(fields(beats).at).map((at) => number(at))
   if (times.some((at, index) => index > 0 && at <= times[index - 1])) throw broken()
   return {
