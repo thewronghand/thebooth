@@ -9,8 +9,8 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { hasNotes } from '@/features/songs/songLogic'
-import type { Api, Song, TimingUpdate, VisualizerStyle } from '@/lib/api'
-import { frameLoop } from '@/lib/scheduler'
+import type { AnyLayout, Api, Song, TimingUpdate, VisualizerStyle } from '@/lib/api'
+import { frameLoop, nextFrame } from '@/lib/scheduler'
 import { stageSize } from './live/scene'
 import { useMonitorFullscreen } from './useMonitorFullscreen'
 import { createSubtitleRenderer, type SubtitleFontCache, type SubtitleFonts } from './subtitleRenderer'
@@ -89,7 +89,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const place = picturePlace(shown, layout !== undefined && preview === null && previewError === null)
   const closeup = shown?.closeup
   const videoReady = settings.background === 'source' && song.preview_video === 'ready'
-  const stageStyle = preview && shown ? { backgroundColor: shown.canvas[preview.style] } : STAGE_STYLE
+  const stageStyle = latestPreview?.layout ? { backgroundColor: latestPreview.layout.canvas[latestPreview.style] } : STAGE_STYLE
 
   function drawSubtitles(): void {
     const instance = renderer.current; const player = audio.current; const element = stage.current
@@ -167,15 +167,16 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     {closeup && settings.background === 'source' && <PictureCloseup closeup={closeup} {...STAGE_STYLE}>{(className, style) => videoReady && <VideoEcho video={video} className={className} style={style} />}</PictureCloseup>}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className={`absolute inset-0 flex flex-col items-center justify-center gap-2 ${shown ? 'text-center text-xs [&_button]:whitespace-normal' : ''}`} style={shown?.picture && { ...boxPlace(shown.picture, shown.name), ...STAGE_STYLE }}><div className={`flex flex-col items-center gap-2 ${shown?.ruled ? 'relative z-10 bg-inherit' : ''}`}>{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div></div>}
     {visualizer && <LiveVisualizer api={api} songId={song.id} square={squareView} wide={wideView} split={heard} layout={layout} shownLayout={shown?.name} boxTone={settings.boxTone} background={settings.boxTone === 'auto' || layout ? settings.background : undefined} semitones={semitones} opacity={settings.boxOpacity} theme={settings.screenTheme} dots={settings.screenDots} words={words} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}`} audio={audio} drawRef={liveDraw} />}
-    {previewable && preview !== null && preview.ass !== null && <SubtitleCanvas key={`${song.id}-${preview.style}-${shown?.name ?? 'full'}-${rendererAttempt}`} api={api} ass={preview.ass} style={preview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={markBroken} onReady={() => { markReady(); drawRef.current() }} />}
+    {previewable && latestPreview !== null && latestPreview.ass !== null && <SubtitleCanvas key={`${song.id}-${latestPreview.style}-${rendererAttempt}`} api={api} ass={latestPreview.ass} layout={latestPreview.layout?.name} stale={preview === null} style={latestPreview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={markBroken} onReady={() => { markReady(); drawRef.current() }} />}
     {((previewable && (previewError || (visualizer && liveError))) || fullscreenError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{fullscreenError ?? previewError ?? liveError}</p>}
     {!fill && <div className="absolute right-1 top-1 rounded bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"><IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse quiet onClick={toggleFullscreen} /></div>}
   </div></div>
 }
 
-function SubtitleCanvas({ api, ass, style, renderer, stage, fontCache, onError, onReady }: { api: SubtitleFonts; ass: string; style: VisualizerStyle; renderer: RefObject<JASSUB | null>; stage: RefObject<HTMLDivElement | null>; fontCache: SubtitleFontCache; onError: () => void; onReady: () => void }) {
+function SubtitleCanvas({ api, ass, layout, stale, style, renderer, stage, fontCache, onError, onReady }: { api: SubtitleFonts; ass: string; layout?: AnyLayout; stale: boolean; style: VisualizerStyle; renderer: RefObject<JASSUB | null>; stage: RefObject<HTMLDivElement | null>; fontCache: SubtitleFontCache; onError: () => void; onReady: () => void }) {
   const wrapper = useRef<HTMLDivElement>(null)
-  const latest = useRef(ass)
+  const latest = useRef({ ass, layout })
+  const [drawn, setDrawn] = useState(layout)
   const callbacks = useLatestRef({ onError, onReady })
   useAbortableEffect((signal) => {
     const host = wrapper.current
@@ -186,21 +187,21 @@ function SubtitleCanvas({ api, ass, style, renderer, stage, fontCache, onError, 
     host.appendChild(element)
     let instance: JASSUB | null = null
     const initial = latest.current
-    void createSubtitleRenderer(api, element, { ass: initial, style }, () => { if (!signal.aborted) callbacks.current.onError() }, fontCache, signal).then(async (created) => {
+    void createSubtitleRenderer(api, element, { ass: initial.ass, style }, () => { if (!signal.aborted) callbacks.current.onError() }, fontCache, signal).then(async (created) => {
       instance = created
       if (signal.aborted) { await created.destroy(); return }
       renderer.current = created
-      if (latest.current !== initial) await created.renderer.setTrack(latest.current)
+      if (latest.current.ass !== initial.ass) await created.renderer.setTrack(latest.current.ass)
       const rect = stage.current?.getBoundingClientRect()
       if (rect) await created.resize(true, Math.round(rect.width * (window.devicePixelRatio || 1)), Math.round(rect.height * (window.devicePixelRatio || 1)))
-      if (!signal.aborted) callbacks.current.onReady()
+      if (!signal.aborted) { setDrawn(latest.current.layout); callbacks.current.onReady() }
     }).catch(() => { if (!signal.aborted) callbacks.current.onError() })
     signal.addEventListener('abort', () => { renderer.current = null; if (instance) void instance.destroy().catch(() => {}); element.remove() })
   }, [api, style, renderer, stage, fontCache, callbacks])
   useAbortableEffect((signal) => {
-    latest.current = ass
+    latest.current = { ass, layout }
     const instance = renderer.current
-    if (instance) void instance.renderer.setTrack(ass).then(() => { if (!signal.aborted) callbacks.current.onReady() }).catch(() => { if (!signal.aborted) callbacks.current.onError() })
-  }, [ass, renderer, callbacks])
-  return <div ref={wrapper} className="pointer-events-none absolute inset-0" />
+    if (instance) void instance.renderer.setTrack(ass).then(() => { if (!signal.aborted) { callbacks.current.onReady(); nextFrame(() => nextFrame(() => setDrawn(layout), signal), signal) } }).catch(() => { if (!signal.aborted) callbacks.current.onError() })
+  }, [ass, layout, renderer, callbacks])
+  return <div ref={wrapper} className={`pointer-events-none absolute inset-0 ${stale || drawn !== layout ? 'opacity-0' : ''}`} />
 }
