@@ -91,17 +91,15 @@ describe('소리를 그리는 네 그림', () => {
     const boxes = { square: [0, 0, 300, 300], wide: [0, 0, 1, 1], second: [300, 0, 600, 300], third: [600, 0, 706, 170], fourth: [600, 200, 706, 370] } as VisualizerScene['boxes']
     const scene: VisualizerScene = { notes: [[20, 21, 60]], levels: [], level_rate: 20, shade: [], boxes }
     const split = { second: 'ring', third: 'wave', fourth: 'ridge' } as const
-    for (const style of ['smooth'] as const) {
-      const painters = livePainters(scene, 'graph', 'off', 0, style, split)
-      expect(painters.map(({ box }) => box)).toEqual([boxes.square, boxes.second, boxes.third, boxes.fourth])
-      const drawn = (panelsStay: boolean) => {
-        const { context, calls: made } = recorder()
-        paintFrame(context, painters, { ...lookOf(scene, 90), panelsStay }, 5, 1, () => null)
-        return made.filter(([name]) => name === 'stroke').length
-      }
-      expect(drawn(false)).toBe(0)
-      expect(drawn(true)).toBeGreaterThan(16)
+    const painters = livePainters(scene, 'graph', 'off', 0, 'smooth', split)
+    expect(painters.map(({ box }) => box)).toEqual([boxes.square, boxes.second, boxes.third, boxes.fourth])
+    const drawn = (panelsStay: boolean) => {
+      const { context, calls: made } = recorder()
+      paintFrame(context, painters, { ...lookOf(scene, 90), panelsStay }, 5, 1, () => null)
+      return made.filter(([name]) => name === 'stroke').length
     }
+    expect(drawn(false)).toBe(0)
+    expect(drawn(true)).toBeGreaterThan(16)
     const dots = livePainters(scene, 'graph', 'off', 0, 'dots', split)
     expect(dots.map(({ steady }) => steady)).toEqual([false, true, true, true])
   })

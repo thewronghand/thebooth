@@ -159,6 +159,15 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect(await problemOf(withNotes(8 * 1024 * 1024 + 1))).toBe('broken')
     expect(await problemOf(withNotes(8 * 1024 * 1024))).toBeNull()
   })
+  it('비주얼라이저 자료는 소리 값이 실리므로 더 큰 것도 받는다', async () => {
+    const withScene = (bytes: number) => rebuilt((manifest, files) => {
+      const scene = strFromU8(files['visualizer.json'])
+      files['visualizer.json'] = strToU8(scene + ' '.repeat(bytes - scene.length))
+      manifest.files['visualizer.json'] = listed(files['visualizer.json'])
+    })
+    expect(await problemOf(withScene(9 * 1024 * 1024))).toBeNull()
+    expect(await problemOf(withScene(32 * 1024 * 1024 + 1))).toBe('broken')
+  })
   it('소리와 배경은 압축되어 있으면 크기와 내용이 맞아도 풀지 않는다', async () => {
     const { 'manifest.json': raw, ...files } = unzipSync(saved)
     const manifest: unknown = JSON.parse(strFromU8(raw))
@@ -244,7 +253,7 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     }))
     expect([file.layout, file.visualizer?.square]).toEqual([undefined, 'spectrum'])
   })
-  it.each([['글이 아닌 파형', { wave: { rate: 2000, data: 3 } }], ['잘못된 마디 자리', { beats: { at: [0], first_bar: 4 } }], ['없는 높이 수', { bands: { rate: 30, data: '' } }]])('반주에서 잰 값이 잘못되면 손상된 파일이라고 한다: %s', async (_name, sound) => {
+  it.each([['글이 아닌 파형', { wave: { rate: 2000, data: 3 } }], ['잘못된 마디 자리', { beats: { at: [0], first_bar: 4 } }], ['없는 높이 수', { bands: { rate: 30, data: '' } }], ['너무 많은 높이', { bands: { rate: 30, count: 1e9, data: '' } }], ['끝이 잘린 파형', { wave: { rate: 2000, data: 'AAAAA' } }], ['거꾸로 가는 박', { beats: { at: [1, 0.5], first_bar: 0 } }], ['겹친 박', { beats: { at: [1, 1], first_bar: 0 } }]])('반주에서 잰 값이 잘못되면 손상된 파일이라고 한다: %s', async (_name, sound) => {
     expect(await problemOf(soundFile((drawn) => { drawn.sound = sound }))).toBe('broken')
   })
   it('버전 2의 비주얼라이저가 없는 곡도 레이아웃을 읽는다', async () => {

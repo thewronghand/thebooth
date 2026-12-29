@@ -14,13 +14,13 @@ from tests.test_practice_file import fake_encoder, opened, out, save
 from tests.test_screen_layout import _preview, pictured
 from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
-from thebooth import library, song_notes
+from thebooth import library, song_export, song_notes
 from thebooth.audio import SAMPLE_RATE
 from thebooth.screen_layout import COLLAGE, COLLAGE_SMALL, STRIP_SMALL, ScreenLayout
 from thebooth.song_export import Drawing
 from thebooth.song_preview import SceneChoice
-from thebooth.visualizer import live, sound
-from thebooth.visualizer.common import Slots
+from thebooth.visualizer import sound
+from thebooth.visualizer.common import Scene, Slots
 from thebooth.visualizer.sound import SoundParts, measure_sound, sound_parts
 
 __all__ = ["fake_encoder", "pictured"]
@@ -134,6 +134,10 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     small: ScreenLayout,
 ) -> None:
     lib, song = pictured
+    stems = lib.folder(song.id) / "stems"
+    length = np.load(stems / "accompaniment.npy").shape[-1] / SAMPLE_RATE
+    np.save(stems / "accompaniment.npy", _stereo(_tone(110, length)))
+    np.save(stems / "vocals.npy", _stereo(_tone(1760, length)))
     assert small.split is not None and small.split.small is not None
     boxes = small.split.small
     values: dict[str, Any] = {
@@ -149,15 +153,15 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     prepared = lib.prepare_export(song.id, settings)
     assert prepared.layout is small
     assert prepared.visualizer == Slots("ring", "bars", "spectrum", "wave", "ridge")
-    scenes: list[Any] = []
-    drawn = live.FrameRequest.__init__
+    scenes: list[Scene] = []
 
-    def init(self: live.FrameRequest, scene: Any, **rest: Any) -> None:
-        scenes.append(scene)
-        drawn(self, scene, **rest)
+    def kept(*args: Any) -> Scene:
+        scenes.append(Scene(*args))
+        return scenes[-1]
 
-    monkeypatch.setattr(live.FrameRequest, "__init__", init)
+    monkeypatch.setattr(song_export, "Scene", kept)
     result = lib.export(song.id, settings, prepared, Drawing(video_renderer=renderer))
+    assert len(scenes) == 1
     ass = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
     assert ass == _preview(lib, song.id, box_tone="light", small_views=("wave", "ridge"), **values)
 
@@ -166,6 +170,7 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     )
     shown = json.loads(json.dumps(lib.visualizer_scene(song.id, choice)))
     assert set(shown["sound"]) >= {"bands", "wave"}
+    assert scenes[0].sound == shown["sound"]
     assert [shown["boxes"]["third"], shown["boxes"]["fourth"]] == [list(box) for box in boxes]
     with song_client(tmp_path) as client:
         query = "&".join(f"{key}={value}" for key, value in {**values, **views}.items())
@@ -181,6 +186,20 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     assert (chosen["square"], chosen["third"], chosen["fourth"]) == ("ring", "wave", "ridge")
     sent = json.loads(files["visualizer.json"])
     assert sent["sound"] == shown["sound"] and sent["boxes"] == shown["boxes"]
+
+
+@pytest.mark.parametrize("name", ["collage", "strip"])
+def test_a_song_with_no_notes_leaves_no_room_for_small_slots(
+    tmp_path: Path, pictured: tuple[library.Library, library.Song], name: str
+) -> None:
+    lib, song = pictured
+    song_notes.save_notes(lib, song.id, [])
+    state = lib.detail(lib.read(song.id))
+    assert state["status"]["notes"] == "ready" and state["note_count"] == 0
+    picked = {"layout": name, "third_view": "wave", "fourth_view": "ridge"}
+    settings = options(out(tmp_path), formats=["mp4"], background="image", **picked)
+    layout = lib.prepare_export(song.id, settings).layout
+    assert layout.split is not None and layout.split.small is None
 
 
 def test_songs_without_small_slots_keep_their_layout(
