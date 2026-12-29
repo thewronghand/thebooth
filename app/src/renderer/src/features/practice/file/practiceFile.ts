@@ -13,7 +13,7 @@ const MAX_BANDS = 256
 const SAFE_NAME = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
-const LAYOUTS = ['tall', 'sheet', 'collage', 'strip', 'gauge'] as const satisfies readonly LayoutChoice[]
+const LAYOUTS = ['tall', 'sheet', 'collage', 'strip', 'gauge', 'scene'] as const satisfies readonly LayoutChoice[]
 const SOURCES = ['vocals', 'mr', 'both'] as const satisfies readonly SoundSource[]
 const SCREEN_THEMES = ['default', 'terminal', 'rpg'] as const satisfies readonly ScreenTheme[]
 const TONES = ['dark', 'light'] as const
@@ -273,12 +273,13 @@ function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout 
   const chosen = fields(value)
   const drawn = fields(json(file(chosen.file)))
   const boxes = fields(drawn.boxes)
+  const second = layout !== undefined && boxes.second !== undefined
   const small = layout !== undefined && boxes.third !== undefined
   const fifth = small && boxes.fifth !== undefined
   return {
     square: oneOf(chosen.square, SQUARE_VIEWS),
     wide: oneOf(chosen.wide, WIDE_VIEWS),
-    ...(layout ? { second: oneOf(chosen.second, SQUARE_VIEWS) } : {}),
+    ...(second ? { second: oneOf(chosen.second, SQUARE_VIEWS) } : {}),
     ...(small ? { third: oneOf(chosen.third, SMALL_VIEWS), fourth: oneOf(chosen.fourth, SMALL_VIEWS) } : {}),
     ...(fifth ? { fifth: oneOf(chosen.fifth, SMALL_VIEWS) } : {}),
     ...(chosen.sources === undefined ? {} : { sources: readSources(chosen.sources) }),
@@ -291,7 +292,7 @@ function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout 
         const [at, tone] = list(change)
         return [number(at, 0), oneOf(tone, TONES)]
       }),
-      boxes: { square: box(boxes.square), wide: box(boxes.wide), ...(layout ? { second: box(boxes.second) } : {}), ...(small ? { third: box(boxes.third), fourth: box(boxes.fourth) } : {}), ...(fifth ? { fifth: box(boxes.fifth) } : {}) },
+      boxes: { square: box(boxes.square), wide: box(boxes.wide), ...(second ? { second: box(boxes.second) } : {}), ...(small ? { third: box(boxes.third), fourth: box(boxes.fourth) } : {}), ...(fifth ? { fifth: box(boxes.fifth) } : {}) },
       ...(drawn.sound === undefined ? {} : { sound: readSound(drawn.sound) }),
       ...(drawn.words === undefined ? {} : { words: list(drawn.words).map(readWord) }),
       ...(layout ? { layout } : {})

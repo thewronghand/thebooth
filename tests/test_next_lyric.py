@@ -19,11 +19,11 @@ from tests.test_lyric_flow import (
     _shown,
     _unit,
 )
-from thebooth.screen_layout import COLLAGE, GAUGE, SHEET, STRIP, TALL, ScreenLayout
+from thebooth.screen_layout import COLLAGE, GAUGE, SCENE, SHEET, STRIP, TALL, ScreenLayout
 from thebooth.subtitles.blocks import Block, one_at_a_time
 from thebooth.subtitles.widths import ruby_positions
 
-one_place = pytest.mark.parametrize("screen", [SHEET, COLLAGE, STRIP, GAUGE])
+one_place = pytest.mark.parametrize("screen", [SHEET, COLLAGE, STRIP, GAUGE, SCENE])
 _SIZE = re.compile(r"\\fs([\d.]+)")
 
 
@@ -106,7 +106,7 @@ def test_the_next_lyric_waits_below_while_the_current_one_is_sung(
     sung, waiting = _events(ass, "JP"), _events(ass, "NEXT")
     assert [_shown(row[9]) for row in waiting] == [units[1].text, units[2].text]
     assert [row[1:3] for row in waiting] == [row[1:3] for row in sung[:2]]
-    spoken = [] if screen is GAUGE else [units[1].pronunciation, units[2].pronunciation]
+    spoken = [] if screen in (GAUGE, SCENE) else [units[1].pronunciation, units[2].pronunciation]
     assert [_shown(row[9]) for row in _events(ass, "NEXTPRON")] == spoken
     assert all(_position(row[9])[1] >= _next_top(screen) for row in waiting)
     assert all(_position(row[9])[1] < _next_top(screen) for row in sung)
@@ -133,13 +133,16 @@ def test_three_row_lyrics_are_much_bigger_than_in_the_tall_layout(ruby: bool) ->
 
 
 @pytest.mark.parametrize("ruby", [True, False])
-def test_the_gauge_centers_every_lyric_row_on_the_screen(ruby: bool) -> None:
+@pytest.mark.parametrize(("screen", "middle"), [(GAUGE, 640), (SCENE, 438)])
+def test_a_caption_centers_every_lyric_row_in_its_place(
+    screen: ScreenLayout, middle: int, ruby: bool
+) -> None:
     units = _numbered([UNITS[0], UNITS[1], UNITS[5]])
-    ass, _ = _ass(units, layout=GAUGE, ruby=ruby, countdown=3.0)
+    ass, _ = _ass(units, layout=screen, ruby=ruby, countdown=3.0)
     for style in ("JP", "PRON", "TRANS", "NEXT"):
         rows = _events(ass, style)
         assert rows and all(r"\an8" in row[9] for row in rows), style
-        assert {_position(row[9])[0] for row in rows} == {640}, style
+        assert {_position(row[9])[0] for row in rows} == {middle}, style
 
 
 def test_centered_ruby_sits_halfway_between_left_and_right_aligned_ruby() -> None:
@@ -149,10 +152,11 @@ def test_centered_ruby_sits_halfway_between_left_and_right_aligned_ruby() -> Non
     assert left[0] > middle[0] > right[0]
 
 
-def test_the_gauge_keeps_a_short_lyric_in_the_middle_of_its_place() -> None:
-    split = GAUGE.split
+@pytest.mark.parametrize("screen", [GAUGE, SCENE])
+def test_a_caption_keeps_a_short_lyric_in_the_middle_of_its_place(screen: ScreenLayout) -> None:
+    split = screen.split
     assert split is not None and split.next_top is not None
-    ass, _ = _ass(_numbered([_unit("봄날"), _unit("여름")]), layout=GAUGE)
+    ass, _ = _ass(_numbered([_unit("봄날"), _unit("여름")]), layout=screen)
     row = _events(ass, "JP")[0][9]
     above = _position(row)[1] - split.lyrics[1]
     below = split.next_top - _position(row)[1] - float(_SIZE.findall(row)[0])

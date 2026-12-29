@@ -1297,6 +1297,23 @@ describe('편집기 상단과 화면 설정', () => {
       await choose('gauge')
       expect(pickedViews()).toEqual({ square: 'radar', wide: 'bars', second: 'trail', third: 'wave', fifth: 'plexus' })
     })
+    it('그림 크게는 네 칸을 저마다 다른 비주얼라이저로 채우고 둘째 네모 칸은 비워 둔다', async () => {
+      await mount(imaged({ square_view: 'off' }))
+      await choose('scene')
+      expect(pickedViews()).toEqual({ square: 'graph', wide: 'rhythm', second: 'off', third: 'spectrum', fourth: 'ring' })
+      expect(slots()).toMatchObject({ tone: 'light', layout: 'scene' })
+    })
+    it('저장된 그림 크게에서 다른 레이아웃으로 바꾸면 그때 생기는 둘째 네모 칸을 채운다', async () => {
+      await mount(imaged({ layout: 'scene', square_view: 'graph', wide_view: 'rhythm', third_view: 'wave' }))
+      await choose('collage')
+      expect(pickedViews()).toEqual({ square: 'graph', wide: 'rhythm', second: 'trail', third: 'wave' })
+    })
+    it('비워 둔 둘째 네모 칸은 그림 크게를 거쳐 돌아와도 비어 있다', async () => {
+      await mount(imaged({ layout: 'tall', square_view: 'radar', wide_view: 'bars' }))
+      await choose('scene')
+      await choose('tall')
+      expect(pickedViews()).toMatchObject({ square: 'radar', wide: 'bars', second: 'off' })
+    })
     it('띠는 둘째 칸을 Melody Trail로 채운다', async () => {
       await mount(imaged())
       await choose('strip')

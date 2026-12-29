@@ -25,6 +25,7 @@ from thebooth.screen_layout import (
     COLLAGE_SMALL,
     FULL,
     GAUGE,
+    SCENE,
     SHEET,
     STRIP,
     STRIP_SMALL,
@@ -59,12 +60,15 @@ def test_a_plain_background_falls_back_to_the_whole_screen() -> None:
     assert choose_layout("tall", "solid") is FULL and choose_layout(None, "image") is FULL
 
 
-@pytest.mark.parametrize("layout", [TALL, SHEET, COLLAGE, STRIP, COLLAGE_SMALL, STRIP_SMALL, GAUGE])
+@pytest.mark.parametrize(
+    "layout", [TALL, SHEET, COLLAGE, STRIP, COLLAGE_SMALL, STRIP_SMALL, GAUGE, SCENE]
+)
 def test_every_slot_lands_on_even_pixels_and_none_overlap(layout: ScreenLayout) -> None:
     split = layout.split
     assert split is not None
     lyrics = split.frame or split.lyrics
-    boxes = [split.picture, lyrics, layout.wide, layout.square, split.second, split.footer]
+    boxes = [split.picture, lyrics, layout.wide, layout.square, split.footer]
+    boxes += [split.second] if split.second else []
     pictures = [split.picture] + ([split.closeup.box] if split.closeup else [])
     boxes += pictures[1:] + list(split.small)
     # 그림 칸은 yuv420에 바로 놓으므로 1080p에서도 짝수여야 한다.
@@ -88,6 +92,7 @@ def test_small_slots_change_the_layout_only_when_one_is_on() -> None:
         assert small.split.lyrics == plain.split.lyrics
     for used in (True, False):
         assert choose_layout("gauge", "image", small=used) is GAUGE
+        assert choose_layout("scene", "image", small=used) is SCENE
     both: Any = ("wave", "off", "ring")
     assert slots("ring", "bars", None, "trail", COLLAGE_SMALL, both) == Slots(
         "ring", "bars", "trail", "wave", None
@@ -96,6 +101,7 @@ def test_small_slots_change_the_layout_only_when_one_is_on() -> None:
     assert slots("ring", "bars", None, "trail", GAUGE, both) == Slots(
         "ring", "bars", "trail", "wave", None, "ring"
     )
+    assert slots("ring", "bars", None, "trail", SCENE, both) == Slots("ring", "bars", None, "wave")
 
 
 def test_the_second_slot_only_exists_in_the_split_layout() -> None:
@@ -108,11 +114,11 @@ def test_the_second_slot_only_exists_in_the_split_layout() -> None:
 
 @pytest.mark.parametrize("resolution", RESOLUTIONS)
 @pytest.mark.parametrize(
-    "layout", [FULL, TALL, SHEET, COLLAGE, STRIP, COLLAGE_SMALL, STRIP_SMALL, GAUGE]
+    "layout", [FULL, TALL, SHEET, COLLAGE, STRIP, COLLAGE_SMALL, STRIP_SMALL, GAUGE, SCENE]
 )
 def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layout: Any) -> None:
     split = layout.split
-    seconds = ("graph", None) if split else (None,)
+    seconds = ("graph", None) if split and split.second else (None,)
     places = len(split.small) if split else 0
     smalls = [
         (*picked, *(None,) * (3 - places))
@@ -297,7 +303,7 @@ def test_only_the_strip_sends_ruled_slots_and_a_gray_picture() -> None:
 @pytest.mark.parametrize("layout", [STRIP, STRIP_SMALL])
 def test_the_strip_cells_tile_the_screen_without_gaps(layout: ScreenLayout) -> None:
     split = layout.split
-    assert split is not None and split.frame is not None
+    assert split is not None and split.frame is not None and split.second is not None
     cells = [layout.wide, split.frame, split.picture, split.second, layout.square]
     cells += split.small
     covered = np.zeros((720, 1280), int)
@@ -425,7 +431,7 @@ def test_touching_cells_share_one_line(resolution: Resolution, dots: bool) -> No
     assert across.tolist() == [edge for start in sides for edge in (start, start + line)]
 
 
-@pytest.mark.parametrize("layout", [FULL, TALL, COLLAGE, SHEET, GAUGE])
+@pytest.mark.parametrize("layout", [FULL, TALL, COLLAGE, SHEET, GAUGE, SCENE])
 def test_only_the_strip_draws_tracking_lines(layout: ScreenLayout) -> None:
     assert len(frame_events(SubtitleLook(layout=layout, duration=10.0))) == (layout is SHEET)
 
@@ -565,7 +571,7 @@ def _preview(lib: library.Library, song_id: str, **values: Any) -> str:
     return lib.preview_subtitles(song_id, screen, [])[0]
 
 
-@pytest.mark.parametrize("name", ["tall", "sheet", "collage", "strip", "gauge"])
+@pytest.mark.parametrize("name", ["tall", "sheet", "collage", "strip", "gauge", "scene"])
 @pytest.mark.parametrize("lyrics", [True, False])
 def test_preview_and_export_draw_the_same_split_subtitles(
     tmp_path: Path, pictured: tuple[library.Library, library.Song], lyrics: bool, name: str
@@ -578,7 +584,8 @@ def test_preview_and_export_draw_the_same_split_subtitles(
     )  # fmt: skip
     prepared = lib.prepare_export(song.id, settings)
     # 배경이 글자 뒤에 없으므로 배경 밝기를 재지 않고 밝게 그린다.
-    assert prepared.shade == LIGHT and prepared.visualizer == Slots("radar", "bars", "graph")
+    second: Any = None if name == "scene" else "graph"
+    assert prepared.shade == LIGHT and prepared.visualizer == Slots("radar", "bars", second)
     result = lib.export(song.id, settings, prepared, Drawing(video_renderer=renderer))
     ass = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
     assert "0:00 / " not in ass and "/ 0:02" in ass and "Style: BOX" not in ass
@@ -621,7 +628,7 @@ def test_the_phone_file_carries_the_layout_only_when_it_is_split(
     assert screen["layout"]["name"] == "tall" and screen["layout"]["panels_stay"] is True
     assert screen["layout"]["picture"] == list(SPLIT.picture)
     assert screen["visualizer"]["second"] == "graph"
-    assert drawn["boxes"]["second"] == list(SPLIT.second)
+    assert SPLIT.second is not None and drawn["boxes"]["second"] == list(SPLIT.second)
     ass = files[screen["subtitles"]].decode()
     assert "Style: FOOT" in ass and "/ 0:02" in ass
 

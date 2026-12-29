@@ -27,7 +27,7 @@ export interface ExportDefaults {
   square_view?: SquareView
   wide_view?: 'off' | 'bars' | 'heat' | 'rhythm'
   box_tone?: 'dark' | 'light' | 'auto'
-  layout?: 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge'
+  layout?: 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge' | 'scene'
   second_view?: SquareView
   third_view?: SmallView
   fourth_view?: SmallView
@@ -125,7 +125,7 @@ export interface RecordingFile { path: string }
 export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
 export interface SavedTiming { blocks: TimingBlock[]; problems: TimingProblem[] }
 export interface SceneLayout {
-  name: 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge'
+  name: 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge' | 'scene'
   picture: LayerBox
   canvas: StyleColors
   panels_stay: boolean

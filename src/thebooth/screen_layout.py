@@ -13,7 +13,7 @@ from thebooth.video_options import Background, Closeup
 
 # (왼쪽, 위, 오른쪽, 아래)
 Box = tuple[float, float, float, float]
-LayoutChoice = Literal["tall", "sheet", "collage", "strip", "gauge"]
+LayoutChoice = Literal["tall", "sheet", "collage", "strip", "gauge", "scene"]
 
 
 @dataclass(frozen=True)
@@ -26,14 +26,14 @@ class Split:
     네모난 두 칸에 테두리를 그리지 않는다. `ruled`면 칸들이 서로 맞닿고, 칸마다 테두리를 그리는
     대신 모든 칸 사이에 줄을 하나씩만 긋는다. `gray_contrast`가 있으면 그림을 흑백으로 바꿔 이
     배율로 대비를 키우고 그 위에 추적선을 그린다. `small`은 작은 칸들이고, 그 칸을 쓰는
-    배치에만 있다. `caption`이면 가사가 화면 아래의 낮은 칸에 자막처럼 놓인다. 가운데를 맞추고,
-    다음 가사는 원문만 보인다.
+    배치에만 있다. `second`가 None이면 둘째 네모 칸이 없다. `caption`이면 가사가 화면 아래의
+    낮은 칸에 자막처럼 놓인다. 가운데를 맞추고, 다음 가사는 원문만 보인다.
     """
 
     name: LayoutChoice
     picture: Box
     lyrics: Box
-    second: Box
+    second: Box | None
     footer: Box
     lyric_size: float  # 원문의 기본 글자 크기
     frame: Box | None = None
@@ -173,12 +173,30 @@ GAUGE = ScreenLayout(
         caption=True,
     ),
 )
+_SCENE_WIDE: Box = (876.0, 260.0, 1252.0, 420.0)
+SCENE = ScreenLayout(
+    square=(876.0, 28.0, 1252.0, 232.0),
+    wide=_SCENE_WIDE,
+    wide_alone=_SCENE_WIDE,
+    split=Split(
+        name="scene",
+        picture=(28.0, 28.0, 848.0, 448.0),
+        lyrics=(28.0, 464.0, 848.0, 644.0),
+        second=None,
+        footer=(28.0, 664.0, 1252.0, 692.0),
+        lyric_size=50.0,
+        next_top=608.0,
+        small=((876.0, 448.0, 1050.0, 636.0), (1078.0, 448.0, 1252.0, 636.0)),
+        caption=True,
+    ),
+)
 _SPLITS: dict[LayoutChoice, ScreenLayout] = {
     "tall": TALL,
     "sheet": SHEET,
     "collage": COLLAGE,
     "strip": STRIP,
     "gauge": GAUGE,
+    "scene": SCENE,
 }
 # 작은 두 칸을 하나라도 쓸 때의 배치. 쓰지 않으면 그 자리를 옆 칸이 넓게 쓴다.
 _WITH_SMALL: dict[LayoutChoice, ScreenLayout] = {"collage": COLLAGE_SMALL, "strip": STRIP_SMALL}

@@ -1,5 +1,5 @@
 import type { BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, Song, SmallView, SquareView, VideoBackground, WideView } from '@/lib/api'
-import { SLOTS, smallSlots, savedSources, splitViews, usedSources, visualizerSlots, type SlotSources, type SmallSlot } from './visualizer'
+import { SLOTS, slotsOf, savedSources, splitViews, usedSources, visualizerSlots, type SlotSources, type SplitSlot } from './visualizer'
 
 export interface MonitorSettings {
   background: VideoBackground
@@ -63,13 +63,9 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
   }
 }
 
-function savedSecondView({ layout, secondView }: MonitorSettings): SquareView | null {
-  return layout === undefined || secondView === undefined || secondView === 'off' ? null : secondView
-}
-
-function savedSmallView(settings: MonitorSettings, slot: SmallSlot): SmallView | null {
+function savedView<Slot extends SplitSlot>(settings: MonitorSettings, slot: Slot): NonNullable<MonitorSettings[`${Slot}View`]> | null {
   const view = settings[`${slot}View`]
-  return !smallSlots(settings.layout).includes(slot) || view === undefined || view === 'off' ? null : view
+  return !slotsOf(settings.layout).includes(slot) || view === undefined || view === 'off' ? null : view
 }
 
 export function drawnSources({ layout, squareView, secondView, thirdView, fourthView, fifthView, sources = {} }: MonitorSettings): SlotSources {
@@ -89,10 +85,10 @@ export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): S
   if (draft.squareView && draft.squareView !== applied.squareView) patch.square_view = draft.squareView
   if (draft.wideView && draft.wideView !== applied.wideView) patch.wide_view = draft.wideView
   if (draft.layout !== applied.layout) patch.layout = draft.layout ?? null
-  if (savedSecondView(draft) !== savedSecondView(applied)) patch.second_view = savedSecondView(draft)
+  if (savedView(draft, 'second') !== savedView(applied, 'second')) patch.second_view = savedView(draft, 'second')
   for (const slot of ['third', 'fourth', 'fifth'] as const) {
-    const view = savedSmallView(draft, slot)
-    if (view !== savedSmallView(applied, slot)) patch[`${slot}_view`] = view
+    const view = savedView(draft, slot)
+    if (view !== savedView(applied, slot)) patch[`${slot}_view`] = view
   }
   const [before, after] = [drawnSources(applied), drawnSources(draft)]
   for (const slot of SLOTS) if (after[slot] !== before[slot]) patch[`${slot}_source`] = after[slot] ?? null

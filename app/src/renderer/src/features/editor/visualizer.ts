@@ -8,7 +8,7 @@ export interface VisualizerSlots {
   fourth?: SmallView
   fifth?: SmallView
 }
-export type SmallSlot = 'third' | 'fourth' | 'fifth'
+export type SplitSlot = Exclude<SlotName, 'square'>
 export type SlotSources = Partial<Record<SlotName, SoundSource>>
 
 export const SLOTS: readonly SlotName[] = ['square', 'second', 'third', 'fourth', 'fifth']
@@ -106,20 +106,24 @@ export const VIEW_NAMES: Record<SquareView | WideView, string> = {
   keys: 'Keys'
 }
 
-export const LAYOUT_NAMES: Record<LayoutChoice | 'full', string> = { full: '전체 배경', tall: '세로 그림', sheet: '가사 판', collage: '콜라주', strip: '띠', gauge: '계기 가득' }
+export const LAYOUT_NAMES: Record<LayoutChoice | 'full', string> = { full: '전체 배경', tall: '세로 그림', sheet: '가사 판', collage: '콜라주', strip: '띠', gauge: '계기 가득', scene: '그림 크게' }
 
-const SMALL_SLOTS: Record<LayoutChoice, readonly SmallSlot[]> = { tall: [], sheet: [], collage: ['third', 'fourth'], strip: ['third', 'fourth'], gauge: ['third', 'fourth', 'fifth'] }
-export const smallSlots = (layout: LayoutChoice | null | undefined): readonly SmallSlot[] => layout ? SMALL_SLOTS[layout] : []
+const SPLIT_SLOTS: Record<LayoutChoice, readonly SplitSlot[]> = {
+  tall: ['second'],
+  sheet: ['second'],
+  collage: ['second', 'third', 'fourth'],
+  strip: ['second', 'third', 'fourth'],
+  gauge: ['second', 'third', 'fourth', 'fifth'],
+  scene: ['third', 'fourth']
+}
+export const slotsOf = (layout: LayoutChoice | null | undefined): readonly SplitSlot[] => layout ? SPLIT_SLOTS[layout] : []
 
-type SplitFields = Pick<ExportSettings, 'second_view' | `${SmallSlot}_view`>
+type SplitFields = Pick<ExportSettings, `${SplitSlot}_view`>
 
 export const hasFramedCells = (layout?: LayoutChoice | null): boolean => layout === 'sheet' || layout === 'strip'
 
-export function splitViews(layout: LayoutChoice | null | undefined, views: Partial<SplitFields>): Pick<VisualizerSlots, 'second' | SmallSlot> {
-  return {
-    ...(layout ? { second: views.second_view ?? 'off' } : {}),
-    ...Object.fromEntries(smallSlots(layout).map((slot) => [slot, views[`${slot}_view`] ?? 'off']))
-  }
+export function splitViews(layout: LayoutChoice | null | undefined, views: Partial<SplitFields>): Pick<VisualizerSlots, SplitSlot> {
+  return Object.fromEntries(slotsOf(layout).map((slot) => [slot, views[`${slot}_view`] ?? 'off']))
 }
 
 type VisualizerFields = Pick<ExportSettings, 'pitch_bars' | 'square_view' | 'wide_view'>

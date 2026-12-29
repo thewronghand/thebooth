@@ -171,7 +171,8 @@ def layout_payload(split: Split, shade: Shade) -> SceneLayout:
 def slot_boxes(layout: ScreenLayout, square: bool) -> VisualizerBoxes:
     boxes: VisualizerBoxes = {"square": layout.square, "wide": layout.wide_box(square)}
     if layout.split is not None:
-        boxes["second"] = layout.split.second
+        if layout.split.second is not None:
+            boxes["second"] = layout.split.second
         small = layout.split.small
         if small:
             boxes["third"], boxes["fourth"] = small[:2]
@@ -180,8 +181,10 @@ def slot_boxes(layout: ScreenLayout, square: bool) -> VisualizerBoxes:
     return boxes
 
 
-def small_views(slots: Slots, split: Split) -> SplitSlots:
+def split_views(slots: Slots, split: Split) -> SplitSlots:
     views: SplitSlots = {}
+    if split.second is not None:
+        views["second_view"] = slots.second or "off"
     if split.small:
         views["third_view"] = slots.third or "off"
         views["fourth_view"] = slots.fourth or "off"
