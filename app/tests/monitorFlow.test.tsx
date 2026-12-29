@@ -636,13 +636,13 @@ it('세로 그림은 서버가 준 자리와 색으로 배경을 놓고, 응답 
   expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ layout: 'tall', lyric_scale: 120, second_view: 'graph', background: 'image' }))
   expect(styleOf((item) => item.type === 'img')).toEqual({ left: '2.1875%', top: `${28 / 720 * 100}%`, width: '18.75%', height: `${608 / 720 * 100}%` })
   expect(stageStyle()).toEqual({ backgroundColor: '#E9ECF2' })
-  expect(live()).toMatchObject({ second: 'graph', layout: 'tall', shownLayout: 'tall' })
+  expect(live()).toMatchObject({ split: { second: 'graph' }, layout: 'tall', shownLayout: 'tall' })
   preview.mockResolvedValue({ ass: null, overflow: 0 })
   changes = { ...changes, background: 'solid', lyricScale: 100 }; parent.rerender(); await settle()
   const request = preview.mock.lastCall![1] as Record<string, unknown>
   expect([request.layout, request.second_view, request.lyric_scale]).toEqual([undefined, undefined, undefined])
   expect(stageStyle()).toEqual({ backgroundColor: '#101418' })
-  expect(live()).toMatchObject({ second: 'off', layout: undefined, shownLayout: undefined })
+  expect(live()).toMatchObject({ split: {}, layout: undefined, shownLayout: undefined })
 })
 
 it('띠는 그림과 원본 영상을 흑백으로 보이고, 영상을 만드는 동안의 안내에는 걸지 않는다', async () => {
