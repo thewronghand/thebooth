@@ -1,3 +1,4 @@
+import { DotSteps } from './dotSteps'
 import { FONT_FAMILY } from '../look'
 import { clamp } from './track'
 
@@ -17,16 +18,24 @@ function parse(color: string): Rgb {
 
 export const isPaper = ({ ground }: Colors): boolean => parse(ground).reduce((sum, value) => sum + value) > 382
 
+export interface Grain { scale: number; glow: number; dots: boolean }
+
 export class Stage {
   readonly unit: number
   readonly side: number
   readonly x: number
   readonly y: number
   readonly paper: boolean
+  readonly glow: number
+  private readonly scale: number
+  private readonly steps: DotSteps | null
   private readonly ink: Rgb
   private readonly hues: readonly Rgb[]
 
-  constructor(readonly g: Canvas, readonly width: number, readonly height: number, readonly colors: Colors, private readonly scale = 1, readonly glow = 1) {
+  constructor(readonly g: Canvas, readonly width: number, readonly height: number, readonly colors: Colors, { scale, glow, dots }: Grain) {
+    this.scale = scale
+    this.glow = glow
+    this.steps = dots ? new DotSteps([colors.ground, ...colors.hues, colors.ink].map(parse)) : null
     this.side = Math.min(width, height)
     this.unit = this.side / DESIGN
     this.x = width / 2
@@ -34,6 +43,13 @@ export class Stage {
     this.ink = parse(colors.ink)
     this.hues = colors.hues.map(parse)
     this.paper = isPaper(colors)
+  }
+
+  step(): void {
+    if (!this.steps) return
+    const dots = this.g.getImageData(0, 0, this.width, this.height)
+    this.steps.apply(dots)
+    this.g.putImageData(dots, 0, 0)
   }
 
   readonly hollow = -2

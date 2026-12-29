@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LayerBox, SoundSource, VisualizerStyle } from '@/lib/api'
 import { PIECES, type ArtView } from '@/features/editor/live/art/catalog'
 import { THEME_COLORS, trackOf } from '@/features/editor/live/art/artPainter'
+import { DotSteps, ramp } from '@/features/editor/live/art/dotSteps'
 import { balanced, breadth } from '@/features/editor/live/art/type'
 import { livePainters, slotPainters } from '@/features/editor/live/live'
 import type { Look } from '@/features/editor/live/look'
@@ -48,6 +49,8 @@ const SILENT: Scene = { ...FULL, sound: { levels: { rate: 30, count: 48, values:
 const pixels = (data: Uint8ClampedArray) => createHash('sha256').update(data).digest('hex')
 let sheets: { width: number; height: number; calls: Call[] }[] = []
 let developed: Uint8ClampedArray[] = []
+let returned: Uint8ClampedArray[] = []
+const read = new WeakSet<Uint8ClampedArray>()
 
 function letters(width: number, height: number): ImageData {
   const image = new ImageData(width, height)
@@ -58,6 +61,7 @@ function letters(width: number, height: number): ImageData {
 beforeEach(() => {
   sheets = []
   developed = []
+  returned = []
   vi.stubGlobal('ImageData', class {
     readonly data: Uint8ClampedArray
     constructor(readonly width: number, readonly height: number) { this.data = new Uint8ClampedArray(width * height * 4) }
@@ -71,8 +75,13 @@ beforeEach(() => {
       const extra = Object.fromEntries<(...args: unknown[]) => unknown>(EXTRA_METHODS.map((name) => [name, (...args) => { calls.push([name, ...args]) }]))
       const gradient = (...args: unknown[]) => { calls.push(['gradient', ...args]); return { addColorStop: (...stop: unknown[]) => { calls.push(['stop', ...stop]) } } }
       extra.arc = (...args) => { if (Number(args[2]) < 0) throw new Error(`음수 반지름 ${String(args[2])}`); calls.push(['arc', ...args]) }
-      extra.putImageData = (image: unknown) => { const { data } = image as ImageData; developed.push(data); calls.push(['putImageData', pixels(data)]) }
-      extra.getImageData = (_x: unknown, _y: unknown, width: unknown, height: unknown) => letters(Number(width), Number(height))
+      extra.putImageData = (image: unknown) => { const { data } = image as ImageData; developed.push(data); if (read.has(data)) returned.push(data); calls.push(['putImageData', pixels(data)]) }
+      extra.getImageData = (_x: unknown, _y: unknown, width: unknown, height: unknown) => {
+        calls.push(['getImageData', width, height])
+        const image = letters(Number(width), Number(height))
+        read.add(image.data)
+        return image
+      }
       extra.createImageData = (width: unknown, height: unknown) => new ImageData(Number(width), Number(height))
       return new Proxy(known, { get: (object, key: string) => extra[key] ?? (key.endsWith('Gradient') ? gradient : object[key]) })
     }
@@ -306,6 +315,65 @@ describe('새 비주얼라이저 그림', () => {
         }
       }
       expect([...used].filter(([, count]) => count >= STYLES.length), view).toEqual([])
+    }
+  })
+
+  const GLOWING: ReadonlySet<ArtView> = new Set<ArtView>(['curtain', 'kurage', 'drift', 'starwords', 'berries'])
+  const channels = (color: string) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16))
+  const DOT_COLORS = [THEME_COLORS.dots.dark, THEME_COLORS.dots.light, THEME_COLORS.rpg.dark, THEME_COLORS.rpg.light]
+    .map(({ ground, hues, ink }) => [ground, ...hues, ink].map(channels))
+  const lightness = ([red, green, blue]: readonly number[]) => 0.299 * red + 0.587 * green + 0.114 * blue
+
+  it('색이 번지는 그림은 도트 테마에서만, 다 그린 뒤에 색을 단계로 끊는다', () => {
+    for (const style of STYLES) {
+      for (const view of VIEWS) {
+        returned = []
+        const [calls] = painted(view, [9.2], { style })
+        const stepped = style !== 'smooth' && GLOWING.has(view)
+        expect([style, view, returned.length]).toEqual([style, view, stepped ? 1 : 0])
+        if (!stepped) continue
+        const { ground, hues, ink } = THEME_COLORS[style].dark
+        const allowed = new Set(ramp([ground, ...hues, ink].map(channels)).map(String))
+        const [data] = returned
+        expect(Array.from({ length: 28 }, (_, dot) => String([...data.slice(dot * 4, dot * 4 + 3)])).every((color) => allowed.has(color))).toBe(true)
+        const names = calls.map(([name]) => name)
+        expect(calls.filter(([name]) => name === 'getImageData').at(-1)).toEqual(['getImageData', 145, 145])
+        const after = names.slice(names.lastIndexOf('getImageData') + 1)
+        expect([style, view, after.filter((name) => ['drawImage', 'gradient', 'fillRect'].includes(name))]).toEqual([style, view, []])
+        if (view === 'starwords') expect(after).toContain('fillText')
+      }
+    }
+  })
+
+  it('색 단계는 바탕에서 글자색까지 한 방향으로만 밝아지거나 어두워지고, 섞여 탁해진 색은 넣지 않는다', () => {
+    for (const stops of DOT_COLORS) {
+      const shades = ramp(stops)
+      const far = shades.map((shade) => Math.abs(lightness(shade) - lightness(stops[0])))
+      expect(far).toEqual([...far].sort((a, b) => a - b))
+      expect(shades[0]).toEqual(stops[0])
+      expect(shades.at(-1)).toEqual(stops.at(-1))
+      expect(shades.length).toBeGreaterThanOrEqual(7)
+    }
+    expect(ramp([[0, 0, 40], [140, 170, 255], [255, 216, 60]])).toEqual([[0, 0, 40], [70, 85, 148], [140, 170, 255], [255, 216, 60]])
+  })
+
+  it('빨강·초록·파랑을 눈에 보이는 밝기대로 센다', () => {
+    const image = new ImageData(3, 1)
+    image.data.set([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255])
+    new DotSteps([[0, 0, 0], [255, 255, 255]]).apply(image)
+    expect([...image.data]).toEqual([128, 128, 128, 255, 128, 128, 128, 255, 0, 0, 0, 255])
+  })
+
+  it('부드럽게 이어지는 색을 단계 색으로만 바꾸고 투명도는 그대로 둔다', () => {
+    for (const stops of DOT_COLORS) {
+      const image = new ImageData(256, 1)
+      for (let level = 0; level < 256; level++) image.data.set([level, level, level, level], level * 4)
+      new DotSteps(stops).apply(image)
+      const allowed = new Set(ramp(stops).map(String))
+      const used = new Set(Array.from({ length: 256 }, (_, level) => String([...image.data.slice(level * 4, level * 4 + 3)])))
+      expect([...used].filter((color) => !allowed.has(color))).toEqual([])
+      expect(used.size).toBe(allowed.size)
+      expect(Array.from({ length: 256 }, (_, level) => image.data[level * 4 + 3])).toEqual(Array.from({ length: 256 }, (_, level) => level))
     }
   })
 
