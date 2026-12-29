@@ -73,7 +73,7 @@ from thebooth.song_sweep import sweep_source_temp, sweep_visualizer_previews
 from thebooth.song_timing import TimingBlock
 from thebooth.timing_batch import TimingProblem, TimingUpdate
 from thebooth.visualizer.payload import VisualizerScene
-from thebooth.visualizer.sound import MeasuredSound
+from thebooth.visualizer.sound import Measured, SoundNeed
 
 if TYPE_CHECKING:
     from thebooth.note import Note
@@ -123,7 +123,7 @@ class Library:
         self._guide_revisions: dict[str, int] = {}
         # 곡마다 믹서 값(MIXER_FIELDS)이 마지막으로 바뀐 리비전
         self._mixer_changes: dict[str, dict[str, int]] = {}
-        self._sound_cache: dict[str, tuple[tuple[Path, int, int], MeasuredSound]] = {}
+        self._sound_cache: dict[str, tuple[object, dict[SoundNeed, Measured]]] = {}
         self._levels_cache: dict[str, tuple[tuple[Path, int, int], tuple[float, ...]]] = {}
         self._audio_recoveries: set[Path] = set()
         # 곡 목록은 자주 다시 읽으므로 같은 곡의 같은 실패는 한 번만 기록한다.

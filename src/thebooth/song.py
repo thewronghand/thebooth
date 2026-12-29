@@ -14,7 +14,14 @@ from thebooth.screen_layout import LayoutChoice
 from thebooth.subtitle_look import SubtitleExtras
 from thebooth.tone import ToneChoice
 from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
-from thebooth.visualizer.common import SmallView, SquareView, VisualizerStyle, WideView
+from thebooth.visualizer.common import (
+    DEFAULT_SOURCE,
+    SmallView,
+    SoundSource,
+    SquareView,
+    VisualizerStyle,
+    WideView,
+)
 
 ID_RE = re.compile(r"^[0-9]{8}-[0-9a-f]{6}$", re.ASCII)
 SHA_RE = re.compile(r"^[0-9a-f]{64}$", re.ASCII)
@@ -102,8 +109,21 @@ class Countdown(StrictModel):
 LyricScale = Annotated[
     int | None, Field(ge=60, le=180), AfterValidator(lambda value: None if value == 100 else value)
 ]
+# 따라갈 소리. 기본값은 정하지 않은 것과 같아서 None으로 바꾼다.
+SlotSource = Annotated[
+    SoundSource | None,
+    AfterValidator(lambda value: None if value == DEFAULT_SOURCE else value),
+]
+SOURCE_FIELDS = ("square_source", "second_source", "third_source", "fourth_source")
 # 하나라도 정한 곡은 이 값들을 모르는 앱이 열지 못하게 프로젝트 파일 버전을 올린다.
-LAYOUT_FIELDS = ("layout", "second_view", "third_view", "fourth_view", "lyric_scale")
+LAYOUT_FIELDS = (
+    "layout",
+    "second_view",
+    "third_view",
+    "fourth_view",
+    *SOURCE_FIELDS,
+    "lyric_scale",
+)
 
 
 class ExportSettings(StrictModel):
@@ -146,6 +166,11 @@ class ExportSettings(StrictModel):
     # 작은 두 칸. 규칙은 둘째 네모 칸과 같다.
     third_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
     fourth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 네모 칸마다 따라갈 소리. 정하지 않으면 보컬과 반주를 함께 따라간다.
+    square_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    second_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    third_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fourth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     # 가사 크기(%). 정하지 않으면 100이다.
     lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -196,6 +221,11 @@ class ScreenSettings(StrictModel):
     # 작은 두 칸. 규칙은 둘째 네모 칸과 같다.
     third_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
     fourth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 네모 칸마다 따라갈 소리. 정하지 않으면 보컬과 반주를 함께 따라간다.
+    square_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    second_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    third_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fourth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     # 가사 크기(%). 정하지 않으면 100이다.
     lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(

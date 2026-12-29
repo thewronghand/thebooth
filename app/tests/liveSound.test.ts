@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { livePainters, lookOf } from '@/features/editor/live/live'
+import { livePainters, lookOf, type SplitViews } from '@/features/editor/live/live'
 import { Radar } from '@/features/editor/live/radar'
 import { Rhythm } from '@/features/editor/live/rhythm'
 import { tempo } from '@/features/editor/live/scene'
@@ -17,7 +17,7 @@ const packed = (values: readonly number[]) => btoa(String.fromCharCode(...values
 
 describe('반주에서 잰 값', () => {
   it('서버가 보낸 글을 값으로 풀고, 없는 값은 비워 둔다', () => {
-    const sound = decodeSound({ bands: { rate: 30, count: 2, data: packed([0, 255, 255, 0]) }, wave: { rate: 2000, data: packed([0, 255]) }, beats: { at: [0, 0.5], first_bar: 1 } })
+    const sound = decodeSound({ both: { bands: { rate: 30, count: 2, data: packed([0, 255, 255, 0]) }, wave: { rate: 2000, data: packed([0, 255]) } }, beats: { at: [0, 0.5], first_bar: 1 } })
     expect([...sound!.bands!.values]).toEqual([0, 255, 255, 0])
     expect([new Wave(sound).sample(0), new Wave(sound).sample(1), new Wave(sound).sample(9)]).toEqual([-1, 1, 0])
     expect(sound!.beats).toEqual({ at: [0, 0.5], firstBar: 1 })
@@ -25,7 +25,7 @@ describe('반주에서 잰 값', () => {
   })
 
   it('음높이별 세기는 앞뒤 순간과 옆 높이 사이를 잇는다', () => {
-    const bands = new Bands(decodeSound({ bands: { rate: 10, count: 2, data: packed([0, 255, 255, 0]) } }))
+    const bands = new Bands(decodeSound({ both: { bands: { rate: 10, count: 2, data: packed([0, 255, 255, 0]) } } }))
     expect([bands.at(0, 0), bands.at(0.05, 0), bands.at(0.1, 0)]).toEqual([0, 0.5, 1])
     expect(bands.curve(0, 0.5)).toBeCloseTo(0.5)
     expect([bands.at(-1, 1), bands.at(9, 1), new Bands().curve(3, 0.4)]).toEqual([0, 0, 0])
@@ -70,6 +70,21 @@ describe('반주에서 잰 값', () => {
     expect(peaks[2]).toBeGreaterThan(peaks[3])
     expect(peaks[3]).toBeGreaterThan(0)
     expect(peaks[4]).toBe(0)
+  })
+})
+
+describe('칸마다 따라갈 소리', () => {
+  const part = (level: number) => ({ bands: { rate: 30, count: 1, data: packed(Array.from({ length: 300 }, () => level)) } })
+  const scene: VisualizerScene = { notes: [[0, 9, 60]], levels: [], level_rate: 20, shade: [], boxes: { square: [0, 0, 300, 300], wide: [0, 0, 1, 1], second: [300, 0, 600, 300] }, sound: { vocals: part(255), mr: part(0), both: part(128) } }
+  const drawn = (sources?: SplitViews['sources']) => livePainters(scene, 'spectrum', 'off', 0, 'smooth', { second: 'spectrum', sources }).map((painter) => (painter as Spectrum).peak(1, 0))
+
+  it('고른 소리에서 잰 값으로 그리고, 고르지 않은 칸은 보컬과 MR을 함께 따라간다', () => {
+    expect(drawn({ square: 'vocals', second: 'mr' })).toEqual([1, 0])
+    const [first, second] = drawn()
+    expect(first).toBe(second)
+    expect(first).toBeGreaterThan(0)
+    expect(first).toBeLessThan(1)
+    expect(drawn({ second: 'vocals' })).toEqual([first, 1])
   })
 })
 

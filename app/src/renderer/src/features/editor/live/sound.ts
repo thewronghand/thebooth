@@ -1,4 +1,4 @@
-import type { VisualizerSound } from '@/lib/api'
+import type { SoundSource, VisualizerSound } from '@/lib/api'
 import { bisectRight, roundHalfEven, tempo, type Note, type Scene } from './scene'
 
 const BYTE = 255
@@ -18,9 +18,10 @@ function bytes(data: string): Uint8Array {
   return Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0))
 }
 
-export function decodeSound(sound: VisualizerSound | undefined): Sound | undefined {
+export function decodeSound(sound: VisualizerSound | undefined, source: SoundSource = 'both'): Sound | undefined {
   if (!sound) return undefined
-  const { bands, wave, beats } = sound
+  const { beats } = sound
+  const { bands, wave } = sound[source] ?? {}
   return {
     ...(bands ? { bands: { rate: bands.rate, count: bands.count, values: bytes(bands.data) } } : {}),
     ...(wave ? { wave: { rate: wave.rate, values: bytes(wave.data) } } : {}),

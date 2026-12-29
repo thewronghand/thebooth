@@ -31,6 +31,10 @@ export interface ExportDefaults {
   second_view?: 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave'
   third_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
   fourth_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
+  square_source?: 'vocals' | 'mr' | 'both'
+  second_source?: 'vocals' | 'mr' | 'both'
+  third_source?: 'vocals' | 'mr' | 'both'
+  fourth_source?: 'vocals' | 'mr' | 'both'
   lyric_scale?: number
   formats?: ExportFormat[]
   mr_method?: MrMethod
@@ -188,6 +192,7 @@ export interface SongSummary {
 export interface SoundBands { rate: number; count: number; data: string }
 export interface SoundBeats { at: number[]; first_bar: number }
 export interface SoundWave { rate: number; data: string }
+export interface SourceSound { bands?: SoundBands; wave?: SoundWave }
 export type StageStatus = 'none' | 'ready' | 'stale'
 export interface StyleColors { smooth: string; dots: string; rpg: string }
 export interface Suspect {
@@ -252,6 +257,10 @@ export interface VisualizerFrameSpec {
   third_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
   fourth_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
   id: string
+  square_source: 'vocals' | 'mr' | 'both'
+  second_source: 'vocals' | 'mr' | 'both'
+  third_source: 'vocals' | 'mr' | 'both'
+  fourth_source: 'vocals' | 'mr' | 'both'
   square_view: 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave'
   wide_view: 'off' | 'bars' | 'heat' | 'rhythm'
   style: 'smooth' | 'dots' | 'rpg'
@@ -273,7 +282,7 @@ export interface VisualizerScene {
   layout?: SceneLayout
   sound?: VisualizerSound
 }
-export interface VisualizerSound { bands?: SoundBands; wave?: SoundWave; beats?: SoundBeats }
+export interface VisualizerSound { beats?: SoundBeats; vocals?: SourceSound; mr?: SourceSound; both?: SourceSound }
 export type VocalNote = [number, number, number]
 export interface Waveform { duration: number; points: number; values: [number, number][] }
 export interface WaveformRange { duration: number; points: number; values: [number, number][]; start: number; end: number }

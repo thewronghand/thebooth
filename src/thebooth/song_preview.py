@@ -23,6 +23,7 @@ from thebooth.timing_batch import TimingProblem, TimingUpdate
 from thebooth.tone import DARK, Shade, ToneChoice
 from thebooth.video_options import VIDEO_FFMPEG_MISSING, Resolution, selected_background
 from thebooth.visualizer.common import (
+    SlotSources,
     SmallViews,
     SquareView,
     VisualizerStyle,
@@ -75,6 +76,7 @@ class SceneChoice:
     layout: LayoutChoice | None = None
     second_view: SquareView | None = None
     small_views: SmallViews = (None, None)
+    sources: SlotSources = SlotSources()
 
 
 def _layout(lib: Library, song_id: str, screen: PreviewScreen | SceneChoice) -> ScreenLayout:
@@ -209,6 +211,7 @@ def visualizer_scene(lib: Library, song_id: str, choice: SceneChoice) -> Visuali
         choice.second_view,
         layout,
         choice.small_views,
+        choice.sources,
     )
     shade = _preview_shade(lib, song_id, choice.box_tone, choice.background, layout)
     with lib.lock:

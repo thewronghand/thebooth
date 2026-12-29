@@ -1,5 +1,5 @@
 import type { BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, Song, SmallView, SquareView, VideoBackground, WideView } from '@/lib/api'
-import { hasSmallSlots, visualizerSlots } from './visualizer'
+import { SLOTS, hasSmallSlots, savedSources, splitViews, usedSources, visualizerSlots, type SlotSources } from './visualizer'
 
 export interface MonitorSettings {
   background: VideoBackground
@@ -15,6 +15,7 @@ export interface MonitorSettings {
   secondView?: SquareView
   thirdView?: SmallView
   fourthView?: SmallView
+  sources?: SlotSources
   layout?: LayoutChoice
   lyricScale?: number
 }
@@ -50,6 +51,7 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     secondView: song.export_defaults?.second_view ?? 'off',
     thirdView: song.export_defaults?.third_view,
     fourthView: song.export_defaults?.fourth_view,
+    sources: savedSources(song.export_defaults),
     layout: song.export_defaults?.layout,
     lyricScale: song.export_defaults?.lyric_scale ?? 100
   }
@@ -61,6 +63,10 @@ function savedSecondView({ layout, secondView }: MonitorSettings): SquareView | 
 
 function savedSmallView(layout: LayoutChoice | undefined, view: SmallView | undefined): SmallView | null {
   return !hasSmallSlots(layout) || view === undefined || view === 'off' ? null : view
+}
+
+export function drawnSources({ layout, squareView, secondView, thirdView, fourthView, sources = {} }: MonitorSettings): SlotSources {
+  return usedSources({ square: squareView, ...splitViews(layout, { second_view: secondView, third_view: thirdView, fourth_view: fourthView }) }, sources)
 }
 
 export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): ScreenSettingsPatch {
@@ -80,6 +86,8 @@ export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): S
   const [third, fourth] = [savedSmallView(draft.layout, draft.thirdView), savedSmallView(draft.layout, draft.fourthView)]
   if (third !== savedSmallView(applied.layout, applied.thirdView)) patch.third_view = third
   if (fourth !== savedSmallView(applied.layout, applied.fourthView)) patch.fourth_view = fourth
+  const [before, after] = [drawnSources(applied), drawnSources(draft)]
+  for (const slot of SLOTS) if (after[slot] !== before[slot]) patch[`${slot}_source`] = after[slot] ?? null
   if (draft.lyricScale && draft.lyricScale !== applied.lyricScale) patch.lyric_scale = draft.lyricScale === 100 ? null : draft.lyricScale
   return patch
 }

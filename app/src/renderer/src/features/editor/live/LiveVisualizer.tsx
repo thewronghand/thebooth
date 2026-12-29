@@ -6,6 +6,7 @@ import { errorMessage, type Api, type BoxTone, type LayoutChoice, type SquareVie
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
+import { sourceQuery } from '../visualizer'
 import { livePainters, lookOf, type SplitViews } from './live'
 import type { Look } from './look'
 import { STAGE_WIDTH } from './scene'
@@ -34,7 +35,7 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
   const style = useVisualizerStyle()
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
-  const query = JSON.stringify({ square_view: square, wide_view: wide, second_view: split?.second, third_view: split?.third, fourth_view: split?.fourth, layout, box_tone: boxTone, background })
+  const query = JSON.stringify({ square_view: square, wide_view: wide, second_view: split?.second, third_view: split?.third, fourth_view: split?.fourth, ...sourceQuery(split?.sources ?? {}), layout, box_tone: boxTone, background })
   const wanted = `${songId}\n${revision}\n${query}`
   const [loaded, setLoaded] = useState<{ wanted: string; data: VisualizerScene | null; failure: string | null } | null>(null)
   const current = loaded?.wanted === wanted ? loaded : null

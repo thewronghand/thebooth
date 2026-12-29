@@ -39,7 +39,7 @@ from thebooth.visualizer.common import Scene, VisualizerStyle, transpose
 from thebooth.visualizer.levels import vocal_levels
 from thebooth.visualizer.live import FrameRequest, FrameRequests
 from thebooth.visualizer.payload import PANEL_COLORS
-from thebooth.visualizer.sound import measure_sound, sound_parts
+from thebooth.visualizer.sound import measure_sound, sound_needs, sound_payload
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -105,7 +105,8 @@ def _screen(inputs: ExportInputs, prepared: PreparedJob, stems: Stems) -> Screen
     if inputs.bar_notes and prepared.visualizer:
         slots = prepared.visualizer
         levels = vocal_levels(vocals) if slots.needs_levels else ()
-        parts = sound_parts(slots)
+        needs = sound_needs(slots)
+        measured = measure_sound(vocals, stems.accompaniment, needs) if needs else {}
         scene = Scene(
             inputs.bar_notes,
             slots.square,
@@ -114,7 +115,8 @@ def _screen(inputs: ExportInputs, prepared: PreparedJob, stems: Stems) -> Screen
             slots.second,
             prepared.layout,
             slots.small,
-            measure_sound(stems.accompaniment, parts) if parts.used else None,
+            sound_payload(measured, needs),
+            slots.sources,
         )
     return Screen(
         inputs.units,
