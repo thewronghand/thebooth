@@ -39,6 +39,13 @@ describe('미리보기 화면 설정', () => {
     expect(splitLayout({ layout: 'tall', background: 'solid' })).toBeUndefined()
     expect(splitLayout({ layout: 'tall', background: 'image' })).toBe('tall')
   })
+  it('화면 테마와 도트는 정했을 때만 저장하고, 앱 테마대로 되돌리면 null로 지운다', () => {
+    const plain = initialMonitorSettings(song)
+    const chosen = initialMonitorSettings({ ...song, export_defaults: { screen_theme: 'terminal', screen_dots: false } } as unknown as Song)
+    expect([plain.screenTheme, plain.screenDots, chosen.screenTheme, chosen.screenDots]).toEqual([undefined, undefined, 'terminal', false])
+    expect(screenPatch(plain, chosen)).toEqual({ screen_theme: 'terminal', screen_dots: false })
+    expect(screenPatch(chosen, plain)).toEqual({ screen_theme: null, screen_dots: null })
+  })
   it('작은 칸은 그 칸이 있는 레이아웃에서만 저장하고, 끄거나 떠나면 null로 지운다', () => {
     const plain = initialMonitorSettings(song)
     const collage = { ...plain, layout: 'collage' as const, thirdView: 'wave' as const, fourthView: 'off' as const }

@@ -117,6 +117,7 @@ class VisualizerFrameSpec(VisualizerScene, SplitSlots):
     square_view: SquareView
     wide_view: WideView
     style: VisualizerStyle
+    dots: bool
     opacity: int
     factor: float
     layer: VisualizerLayer

@@ -2,9 +2,9 @@ import { Radio, SegmentedControl, Tooltip } from '@thewrong/ui'
 import { useCallback, useId, useState, type ReactNode } from 'react'
 import { LockTip } from '@/components/LockTip'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
-import type { LayoutChoice, SlotName, SoundSource, SquareView, WideView } from '@/lib/api'
+import type { LayoutChoice, ScreenTheme, SlotName, SoundSource, SquareView, WideView } from '@/lib/api'
 import { SquareViewPicker } from './SquareViewPicker'
-import { SOURCE_NAMES, VIEW_NAMES, WIDE_VIEWS, drawsSound, type SlotSources, type VisualizerSlots } from './visualizer'
+import { SOURCE_NAMES, VIEW_NAMES, WIDE_VIEWS, drawsDots, drawsSound, type SlotSources, type VisualizerSlots } from './visualizer'
 import { thumbnailOf } from './visualizerThumbnails'
 
 const FILL_LABEL_CLASS_NAME = 'w-full min-w-0 [&_[data-radio-content]]:flex-1 [&_[data-radio-label]]:flex-1 [&_[data-radio-label-text]]:block [&_[data-radio-label-text]]:w-full'
@@ -25,6 +25,8 @@ interface Props {
   slots: VisualizerSlots
   sources?: SlotSources
   layout?: LayoutChoice
+  theme?: ScreenTheme
+  dots?: boolean
   disabled: boolean
   onChange: (slots: VisualizerSlots) => void
   onSourcesChange?: (sources: SlotSources) => void
@@ -55,14 +57,15 @@ function ViewName({ view }: { view: WideView }) {
   return <span data-view-name="" className="block w-full min-w-0 truncate text-xs">{VIEW_NAMES[view]}</span>
 }
 
-export function VisualizerPicker({ label, slots, sources = {}, layout, disabled, onChange, onSourcesChange }: Props) {
+export function VisualizerPicker({ label, slots, sources = {}, layout, theme, dots, disabled, onChange, onSourcesChange }: Props) {
   const name = useId()
-  const style = useVisualizerStyle()
+  const style = useVisualizerStyle(theme)
+  const look = { style, dots: drawsDots(style, dots) }
   const names = SLOT_NAMES[layout ?? 'full']
   const squareSlot = ([slot, place]: NamedSlot) => <fieldset key={slot} className="min-w-0">
     <legend className="mb-1 text-xs text-slate-500">{place}</legend>
     {onSourcesChange && <SourceSwitch place={place} view={slots[slot]} source={sources[slot]} disabled={disabled} onChange={(source) => onSourcesChange({ ...sources, [slot]: source })} />}
-    <SquareViewPicker place={place} view={slots[slot] ?? 'off'} small={SMALL_SLOTS.has(slot)} disabled={disabled} onChange={(view) => onChange({ ...slots, [slot]: view })} />
+    <SquareViewPicker place={place} view={slots[slot] ?? 'off'} small={SMALL_SLOTS.has(slot)} look={look} disabled={disabled} onChange={(view) => onChange({ ...slots, [slot]: view })} />
   </fieldset>
   return <fieldset className="@container min-w-0 space-y-2">
     <legend className="mb-2 font-medium">{label}</legend>
@@ -72,7 +75,7 @@ export function VisualizerPicker({ label, slots, sources = {}, layout, disabled,
       <Radio.Group className="grid grid-cols-1 gap-1.5 @[26rem]:grid-cols-2">{WIDE_VIEWS.map((view) => <ClippedNameTip key={view} name={VIEW_NAMES[view]}><Radio.Item name={`${name}-wide`} value={view} checked={slots.wide === view} disabled={disabled} onChange={() => onChange({ ...slots, wide: view })} className={`h-full [&>span]:h-full ${FILL_LABEL_CLASS_NAME}`}>
         <span className="flex w-full min-w-0 flex-col gap-1">
           <ViewName view={view} />
-          {view !== 'off' && <img src={thumbnailOf(view, style)} alt="" className="h-9 w-full max-w-44 rounded object-cover" />}
+          {view !== 'off' && <img src={thumbnailOf(view, look)} alt="" className="h-9 w-full max-w-44 rounded object-cover" />}
         </span>
       </Radio.Item></ClippedNameTip>)}</Radio.Group>
     </fieldset>

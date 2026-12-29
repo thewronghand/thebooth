@@ -82,8 +82,8 @@ def frame_events(look: SubtitleLook) -> list[str]:
     split = layout.split
     if split is None or split.frame is None or seconds is None:
         return []
-    thickness = 1 if look.theme == "smooth" else 2  # 도트 테마의 비주얼라이저는 한 점이 2px다
-    # `\p2`는 반 픽셀 단위다. 기본 테마는 1080p에서 테두리가 1.5픽셀이다.
+    thickness = 2 if look.dots else 1  # 도트 비주얼라이저는 한 점이 2px다
+    # `\p2`는 반 픽셀 단위다. 부드러운 그림은 1080p에서 테두리가 1.5픽셀이다.
     line = round(thickness * scale(resolution) * 2)
     cells = [split.frame]
     spread = 0

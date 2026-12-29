@@ -4,8 +4,9 @@ import { currentLook, subscribeLook, type Theme } from './theme'
 
 const STYLES: Readonly<Record<Theme, VisualizerStyle>> = { default: 'smooth', terminal: 'dots', rpg: 'rpg' }
 
-export const currentVisualizerStyle = (): VisualizerStyle => STYLES[currentLook().theme]
+export const visualizerStyle = (theme: Theme = currentLook().theme): VisualizerStyle => STYLES[theme]
 
-export function useVisualizerStyle(): VisualizerStyle {
-  return useSyncExternalStore(subscribeLook, currentVisualizerStyle, currentVisualizerStyle)
+export function useVisualizerStyle(theme?: Theme): VisualizerStyle {
+  const current = () => visualizerStyle(theme)
+  return useSyncExternalStore(subscribeLook, current, current)
 }

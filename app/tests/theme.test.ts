@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { applyLook, chooseLook, currentLook, readLook, subscribeLook, THEME_KEY, type Look } from '@/features/theme/theme'
-import { currentVisualizerStyle } from '@/features/theme/visualizerStyle'
+import { visualizerStyle } from '@/features/theme/visualizerStyle'
 
 function fakeRoot() {
   const classes = new Set<string>()
@@ -64,6 +64,8 @@ describe('화면 테마', () => {
 
   it.each([['default', 'smooth'], ['terminal', 'dots'], ['rpg', 'rpg']] as const)('%s 테마의 비주얼라이저 그림체는 %s다', (theme, style) => {
     applyLook({ theme, mode: 'light' }, fakeRoot().root)
-    expect(currentVisualizerStyle()).toBe(style)
+    expect(visualizerStyle()).toBe(style)
+    applyLook({ theme: 'default', mode: 'light' }, fakeRoot().root)
+    expect(visualizerStyle(theme)).toBe(style)
   })
 })

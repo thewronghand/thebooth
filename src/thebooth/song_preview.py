@@ -30,6 +30,7 @@ from thebooth.visualizer.common import (
     SquareView,
     VisualizerStyle,
     WideView,
+    drawn_in_dots,
     slots,
     uses_small_boxes,
 )
@@ -61,6 +62,7 @@ class PreviewScreen:
     square_view: SquareView | None = None
     wide_view: WideView | None = None
     visualizer_style: VisualizerStyle = "smooth"
+    dots: bool | None = None
     layout: LayoutChoice | None = None
     second_view: SquareView | None = None
     lyric_scale: int | None = None
@@ -191,6 +193,7 @@ def preview_subtitles(
                 box_opacity=screen.box_opacity,
                 shade=shade,
                 theme=screen.visualizer_style,
+                dots=drawn_in_dots(screen.visualizer_style, screen.dots),
                 extras=subtitle_extras(song, screen.ruby, screen.title_card, screen.countdown),
                 layout=layout,
                 lyric_scale=screen.lyric_scale or 100,

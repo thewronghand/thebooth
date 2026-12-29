@@ -1,6 +1,5 @@
 import { CELL, DotCanvas } from './dotCanvas'
 import { panel, type Context, type Look, type Surface } from './look'
-import type { Recolor } from './palette'
 import type { Box, Span } from './scene'
 import type { SlotPainter, SlotPart } from './slot'
 
@@ -21,7 +20,7 @@ export class Dots implements SlotPainter {
   private readonly canvas: DotCanvas
   private sheet: Sheet | null = null
 
-  constructor(readonly painter: SlotPainter, private readonly recolor: Recolor) {
+  constructor(readonly painter: SlotPainter) {
     this.box = painter.box
     this.spans = painter.spans
     this.steady = painter.steady ?? false
@@ -30,8 +29,8 @@ export class Dots implements SlotPainter {
 
   paint(context: Context, look: Look, moment: number): void { this.painter.paint(context, look, moment) }
 
-  cover(target: Surface, { shade, opacity, bare }: Look, moment: number, scale: number, part: SlotPart = 'whole'): void {
-    const look: Look = { shade, opacity, bare, recolor: this.recolor }
+  cover(target: Surface, { shade, opacity, bare, recolor }: Look, moment: number, scale: number, part: SlotPart = 'whole'): void {
+    const look: Look = { shade, opacity, bare, recolor }
     const { canvas, painter, box: [left, top] } = this
     const stepped = steppedMoment(moment, painter.flow)
     canvas.clear()

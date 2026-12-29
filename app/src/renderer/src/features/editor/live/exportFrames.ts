@@ -15,12 +15,12 @@ export type SendBatch = (seq: number, body: Uint8Array<ArrayBuffer>) => Promise<
 
 export function framePainters(spec: VisualizerFrameSpec): SlotPainter[] {
   const notes = spec.notes.map(([start, end, midi]) => ({ start, end, midi }))
-  const split = { second: spec.second_view, third: spec.third_view, fourth: spec.fourth_view, sources: savedSources(spec) }
-  return slotPainters(sceneOf(notes, spec), spec.square_view, spec.wide_view, spec.boxes, spec.style, split)
+  const drawing = { second: spec.second_view, third: spec.third_view, fourth: spec.fourth_view, sources: savedSources(spec), dots: spec.dots }
+  return slotPainters(sceneOf(notes, spec), spec.square_view, spec.wide_view, spec.boxes, spec.style, drawing)
 }
 
 export function frameLook(spec: VisualizerFrameSpec): Look {
-  return lookOf(spec, spec.opacity)
+  return lookOf(spec, spec.opacity, spec.style)
 }
 
 function packTile(body: Uint8Array<ArrayBuffer>, at: number, frameWidth: number, tile: LayerTile, pixels: Uint8ClampedArray): void {

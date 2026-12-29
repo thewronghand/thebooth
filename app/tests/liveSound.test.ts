@@ -110,7 +110,7 @@ describe('소리를 그리는 네 그림', () => {
     expect(painters.map(({ box }) => box)).toEqual([boxes.square, boxes.second, boxes.third, boxes.fourth])
     const drawn = (panelsStay: boolean) => {
       const { context, calls: made } = recorder()
-      paintFrame(context, painters, { ...lookOf(scene, 90), panelsStay }, 5, 1, () => null)
+      paintFrame(context, painters, { ...lookOf(scene, 90, 'smooth'), panelsStay }, 5, 1, () => null)
       return made.filter(([name]) => name === 'stroke').length
     }
     expect(drawn(false)).toBe(0)

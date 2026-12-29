@@ -86,6 +86,14 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     for (const style of [undefined, 'smooth', 'rpg', 'led']) expect((await styled(style)).visualizer).toEqual(visualizer)
   })
 
+  it('곡에서 정한 화면 테마와 도트를 읽고, 모르는 테마는 열지 않는다', async () => {
+    const themed = (screen: Record<string, unknown>) => rebuilt((manifest) => { Object.assign(manifest.screen, screen) })
+    expect(await readPracticeFile(themed({ theme: 'rpg', dots: false }))).toMatchObject({ theme: 'rpg', dots: false })
+    expect(await readPracticeFile(saved)).not.toHaveProperty('theme')
+    expect(await problemOf(themed({ theme: 'neon' }))).toBe('broken')
+    expect(await problemOf(themed({ dots: 1 }))).toBe('broken')
+  })
+
   it('테마별 자막은 옛 폰 앱이 모르는 파일로 넘길 수 있게 압축하지 않고, 테마 자막이 없는 옛 파일도 연다', async () => {
     const { themeSubtitles, ...rest } = await readPracticeFile(saved)
     expect(Object.keys(themeSubtitles).sort()).toEqual(['dots', 'rpg'])

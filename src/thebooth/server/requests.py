@@ -220,6 +220,7 @@ class PreviewSubtitlesRequest(BaseModel):
     lyric_scale: library.LyricScale = None
     background: video_options.Background | None = None
     visualizer_style: VisualizerStyle = "smooth"
+    screen_dots: bool | None = None
 
 
 class VisualizerSceneQuery(BaseModel):

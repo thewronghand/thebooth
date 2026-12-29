@@ -30,6 +30,7 @@ import { createLeaveGuards, type LeaveGuard, type RegisterLeaveGuard } from '@/f
 import type { ProjectHandle, ProjectStatus } from '@/features/editor/projectSave'
 import { EditorStatus } from '@/features/editor/EditorStatus'
 import { LayoutPicker } from '@/features/editor/LayoutPicker'
+import { ScreenThemePicker } from '@/features/editor/ScreenThemePicker'
 import { LyricScaleInput } from '@/features/editor/LyricScaleInput'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 import type { VisualizerSlots } from '@/features/editor/visualizer'
@@ -1329,6 +1330,10 @@ describe('편집기 상단과 화면 설정', () => {
       expect(layoutPicker().props).toMatchObject({ splitLock: '배경이 단색이면 고를 수 없습니다.', value: undefined })
       expect(reasons()).not.toContain(BOX)
     })
+    it('비주얼라이저가 꺼져 있으면 칸 테두리를 도트로 그리는 레이아웃에서만 도트를 고를 수 있다', async () => {
+      const lock = async (layout: 'sheet' | 'strip' | 'tall' | 'collage') => { await mount(imaged({ layout, square_view: 'off', wide_view: 'off', second_view: 'off' })); const { dotsLock } = element(parent!.tree, (item) => item.type === ScreenThemePicker).props; parent!.unmount(); return dotsLock !== null }
+      expect([await lock('sheet'), await lock('strip'), await lock('tall'), await lock('collage')]).toEqual([false, false, true, true])
+    })
     it('가사 크기는 적용을 눌러야 저장하고, 100%로 되돌리면 지운다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())
       api = { ...api, updateSong } as unknown as Api
@@ -1340,6 +1345,31 @@ describe('편집기 상단과 화면 설정', () => {
       await apply()
       expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { lyric_scale: null } })
     })
+  })
+  it('화면 테마를 고르면 도트를 그 테마의 값으로 맞추고, 비주얼라이저가 꺼져 있으면 도트를 잠근다', async () => {
+    const updateSong = vi.fn().mockImplementation(async () => ({ ...song, note_count: 3 }))
+    api = { ...api, updateSong } as unknown as Api
+    const viewed = (view: string) => ({ ...song, note_count: 3, status: { ...song.status, notes: 'ready' }, export_defaults: { square_view: view, screen_dots: true } }) as unknown as Song
+    await mount(viewed('radar'))
+    const picker = () => element(parent!.tree, (item) => item.type === ScreenThemePicker).props as unknown as Parameters<typeof ScreenThemePicker>[0]
+    const part = async (type: unknown) => { const drawn = new HookHarness(() => ScreenThemePicker(picker())); await drawn.flush(); const found = element(drawn.tree, (item) => item.type === type).props; drawn.unmount(); return found }
+    const theme = async (value: string) => { ((await part(Select)).onValueChange as (value: string) => void)(value); await parent!.flush() }
+    const dots = async (checked: boolean) => { ((await part(Checkbox.Line)).onChange as (event: object) => void)({ target: { checked } }); await parent!.flush() }
+    expect([(await part(Select)).value, (await part(Checkbox.Line)).checked, (await part(Checkbox.Line)).disabled]).toEqual(['app', true, false])
+    expect(((await part(Select)).options as { label: string }[]).map(({ label }) => label)).toEqual(['앱 테마대로', '기본', 'TUI', 'RPG'])
+    await theme('default')
+    expect([(await part(Select)).value, (await part(Checkbox.Line)).checked]).toEqual(['default', false])
+    await theme('rpg')
+    expect((await part(Checkbox.Line)).checked).toBe(true)
+    await dots(false); expect(picker()).toMatchObject({ theme: 'rpg', dots: false })
+    await dots(true); expect(picker().dots).toBeUndefined()
+    await dots(false); await apply()
+    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { screen_theme: 'rpg', screen_dots: false } })
+    parent!.unmount(); await mount(viewed('off'))
+    expect(picker().dotsLock).toBe('비주얼라이저를 켜면 바꿀 수 있습니다.')
+    parent!.unmount(); await mount({ ...viewed('off'), note_count: 0 })
+    expect(picker().dotsLock).toBe('이 곡에 음표가 없습니다.')
+    expect([(await part(Checkbox.Line)).disabled, (await part(Select)).disabled]).toEqual([true, false])
   })
   it('되돌리기는 적용하지 않은 화면 설정을 지금 적용된 값으로 되돌린다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)

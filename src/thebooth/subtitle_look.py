@@ -30,6 +30,7 @@ class SubtitleLook:
     box_opacity: int = 60
     shade: Shade = DARK
     theme: VisualizerStyle = "smooth"
+    dots: bool = False  # 비주얼라이저를 도트로 그리는지
     extras: SubtitleExtras = SubtitleExtras()
     layout: ScreenLayout = FULL
     lyric_scale: int = 100  # 가사 크기(%)

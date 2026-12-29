@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { errorMessage, type Api, type BoxTone, type LayoutChoice, type LyricWord, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
+import { errorMessage, type Api, type BoxTone, type LayoutChoice, type LyricWord, type ScreenTheme, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
@@ -26,14 +26,16 @@ interface Props {
   background?: VideoBackground
   semitones: number
   opacity: number
+  theme?: ScreenTheme
+  dots?: boolean
   revision: string
   words?: string
   audio: RefObject<PlaybackClock | null>
   drawRef: RefObject<(() => void) | null>
 }
 
-export function LiveVisualizer({ api, songId, square, wide, split, layout, shownLayout, boxTone, background, semitones, opacity, revision, words, audio, drawRef }: Props) {
-  const style = useVisualizerStyle()
+export function LiveVisualizer({ api, songId, square, wide, split, layout, shownLayout, boxTone, background, semitones, opacity, theme, dots, revision, words, audio, drawRef }: Props) {
+  const style = useVisualizerStyle(theme)
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
   const query = JSON.stringify({ square_view: square, wide_view: wide, second_view: split?.second, third_view: split?.third, fourth_view: split?.fourth, ...sourceQuery(split?.sources ?? {}), layout, box_tone: boxTone, background })
@@ -50,8 +52,8 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
       .catch((error: unknown) => { if (!signal.aborted) setLoaded({ wanted, data: null, failure: errorMessage(error, LOAD_FAILED) }) })
   }, [api, songId, query, wanted])
 
-  const painters = useMemo(() => data ? livePainters(words === undefined ? data : { ...data, words: JSON.parse(words) as LyricWord[] }, square, wide, semitones, style, split) : [], [data, words, square, wide, semitones, style, split])
-  const look = useMemo<Look | null>(() => data ? lookOf(data, opacity) : null, [data, opacity])
+  const painters = useMemo(() => data ? livePainters(words === undefined ? data : { ...data, words: JSON.parse(words) as LyricWord[] }, square, wide, semitones, style, { ...split, dots }) : [], [data, words, square, wide, semitones, style, split, dots])
+  const look = useMemo<Look | null>(() => data ? lookOf(data, opacity, style) : null, [data, opacity, style])
 
   function layer(width: number, height: number): FadeLayer | null {
     const existing = fade.current

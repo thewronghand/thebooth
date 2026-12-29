@@ -58,6 +58,14 @@ describe('영상 내보내기 설정', () => {
     }
     expect(onExport.mock.calls[0][0]).toMatchObject({ visualizer_style: 'rpg' })
   })
+  it('곡에서 화면 테마를 정했으면 앱 테마 대신 그 테마로 보낸다', async () => {
+    const onExport = vi.fn()
+    const themed = { ...song, export_defaults: { ...settings, screen_theme: 'rpg' as const, screen_dots: false } }
+    harness = new HookHarness(() => useExportFormHarness({ song: themed, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport }))
+    await harness.flush()
+    ;(button(harness.tree, '내보내기').props.onClick as () => void)()
+    expect(onExport).toHaveBeenLastCalledWith(expect.objectContaining({ visualizer_style: 'rpg', screen_theme: 'rpg', screen_dots: false }))
+  })
   it('영상과 음성을 함께 고를 수 있다', async () => {
     const onExport = vi.fn()
     harness = new HookHarness(() => useExportFormHarness({ song, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport }))

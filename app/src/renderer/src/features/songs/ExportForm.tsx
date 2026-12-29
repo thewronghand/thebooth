@@ -9,12 +9,12 @@ import { Spinner } from '@/components/Spinner'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { TASTE_SECONDS } from '@/features/editor/tasteSegment'
 import { splitLayout } from '@/features/editor/monitorSettings'
-import { LAYOUT_NAMES, splitViews, visualizerLabel, visualizerSlots } from '@/features/editor/visualizer'
-import { currentVisualizerStyle } from '@/features/theme/visualizerStyle'
+import { hasFramedCells, LAYOUT_NAMES, splitViews, visualizerLabel, visualizerSlots } from '@/features/editor/visualizer'
+import { visualizerStyle } from '@/features/theme/visualizerStyle'
 import type { WriteHelp } from '@/lib/folderCheck'
 import type { Api, BoxTone, ExportRequest, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
 import { IconAction } from './IconAction'
-import { MR_METHODS, PRACTICE_FILE_LABEL, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, genderName, hasNotes, madePerKey, removeVariant, screenProblem, selectedBackground, showsScreen, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
+import { MR_METHODS, PRACTICE_FILE_LABEL, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, genderName, hasNotes, madePerKey, removeVariant, screenProblem, screenThemeSummary, selectedBackground, showsScreen, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
 import { useGuidePreview, type GuidePreviewSettings } from './useGuidePreview'
 import { bridge } from '@/lib/bridge'
 
@@ -93,6 +93,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const guideReady = hasNotes(song)
   const withLyrics = lyricsReady && form.lyrics !== false
   const withVisualizer = visualizer !== '' && hasNotes(song)
+  const themeSummary = layout || withLyrics || withVisualizer || form.title_card ? screenThemeSummary(form, withVisualizer || hasFramedCells(layout)) : null
   const previewSettings = (patch: Partial<GuidePreviewSettings> = {}): GuidePreviewSettings => ({ variant: first, mr_method: form.mr_method, guide_db: form.guide_level_db, ...patch })
   async function chooseFolder(): Promise<void> {
     try {
@@ -120,7 +121,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
     setForm((previous) => ({ ...previous, mr_method: method }))
     preview.retune(previewSettings({ mr_method: method }))
   }
-  const exportButton = <ReasonButton type="button" disabled={busy || exportBlocked || Boolean(problem)} reason={problem} onClick={() => { preview.stop(); onExport(exportRequest(effectiveForm, currentVisualizerStyle())) }}>내보내기</ReasonButton>
+  const exportButton = <ReasonButton type="button" disabled={busy || exportBlocked || Boolean(problem)} reason={problem} onClick={() => { preview.stop(); onExport(exportRequest(effectiveForm, visualizerStyle(form.screen_theme ?? undefined))) }}>내보내기</ReasonButton>
   return <section className="space-y-5">
     <fieldset disabled={busy || !made} className="space-y-5 disabled:opacity-60">
       <div className="space-y-2">
@@ -136,7 +137,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
       </div>
       <fieldset disabled={!showsScreen(effectiveForm)} aria-label="영상 설정" className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-sm disabled:opacity-50">
         <LockTip fill reason={lyricsLocked}><label className={`flex items-center gap-2 ${lyricsLocked ? 'text-slate-400' : ''}`}><Checkbox.Line size={20} checked={withLyrics} disabled={lyricsLocked !== null} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label></LockTip>
-        <p>{form.resolution.replace('x', '×')}{layout && ` · ${LAYOUT_NAMES[layout]}`} · {backgroundLabel}{(layout || withLyrics || withVisualizer) && ` · ${boxLabel}`}{withLyrics && lyricScale !== 100 && ` · 가사 ${lyricScale}%`}{withLyrics && form.ruby && song.has_ruby && ' · 루비'}{withLyrics && form.countdown && ' · 카운트다운'}{form.title_card && ' · 곡 정보 카드'}{withVisualizer && ` · ${visualizerSummary}`}</p>
+        <p>{form.resolution.replace('x', '×')}{layout && ` · ${LAYOUT_NAMES[layout]}`} · {backgroundLabel}{(layout || withLyrics || withVisualizer) && ` · ${boxLabel}`}{themeSummary && ` · ${themeSummary}`}{withLyrics && lyricScale !== 100 && ` · 가사 ${lyricScale}%`}{withLyrics && form.ruby && song.has_ruby && ' · 루비'}{withLyrics && form.countdown && ' · 카운트다운'}{form.title_card && ' · 곡 정보 카드'}{withVisualizer && ` · ${visualizerSummary}`}</p>
       </fieldset>
       <div className="space-y-3"><h3 className={heading}>키 목록</h3><div className="flex items-center gap-2">
         <Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 낮추기" disabled={key <= -12} onClick={() => setKey((value) => value - 1)}>-</Button><output aria-label="키 단계" className="w-8 text-center text-sm">{signedSemitones(key)}</output><Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 높이기" disabled={key >= 12} onClick={() => setKey((value) => value + 1)}>+</Button>

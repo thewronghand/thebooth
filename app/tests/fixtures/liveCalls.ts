@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { LayerBox } from '@/lib/api'
 import { slotPainters } from '@/features/editor/live/live'
 import type { Look, Surface } from '@/features/editor/live/look'
+import { TERMINAL } from '@/features/editor/live/palette'
 import type { Box, Note, Scene } from '@/features/editor/live/scene'
 import { paintFrame, type SlotPainter } from '@/features/editor/live/slot'
 
@@ -85,7 +86,7 @@ export function pixelHash(painter: SlotPainter, step: number): string {
   const hash = createHash('sha256')
   const { canvas } = painter as unknown as { canvas: { pixels: Uint8ClampedArray } }
   for (const moment of moments(step)) {
-    paintFrame(recorder().context, [painter], LOOK, moment, 2, () => null)
+    paintFrame(recorder().context, [painter], { ...LOOK, recolor: TERMINAL }, moment, 2, () => null)
     hash.update(canvas.pixels)
   }
   return hash.digest('hex').slice(0, 16)

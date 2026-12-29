@@ -35,6 +35,7 @@ def add_screen_preview(app: FastAPI, state: ServerState) -> None:
                 box_tone=body.box_tone,
                 background=body.background,
                 visualizer_style=body.visualizer_style,
+                dots=body.screen_dots,
                 layout=body.layout,
                 second_view=body.second_view,
                 small_views=(body.third_view, body.fourth_view),

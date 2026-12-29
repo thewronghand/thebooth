@@ -39,6 +39,21 @@ it('떠 있는 미리보기는 테마를 바꾸면 장면을 다시 받지 않�
   expect(getVisualizerScene).toHaveBeenCalledTimes(1)
 })
 
+it('곡에서 정한 테마와 도트는 앱 테마를 바꿔도 그대로다', async () => {
+  show({ theme: 'default', mode: 'light' })
+  const api = { getVisualizerScene: vi.fn().mockResolvedValue({ notes: [], shade: [] }) } as unknown as Api
+  harness = new HookHarness(() => {
+    const tree = LiveVisualizer({ api, songId: 'song', square: 'radar', wide: 'bars', semitones: 0, opacity: 60, theme: 'rpg', dots: false, revision: 'r', audio: { current: null }, drawRef: { current: null } })
+    const canvas = findElement(tree, (item) => item.type === 'canvas')!
+    ;(canvas.props.ref as { current: unknown }).current = { width: 1, height: 1, getBoundingClientRect: () => ({ width: 640, height: 360 }), getContext: () => null }
+    return tree
+  })
+  const drawn = async () => { await harness!.flush(); await harness!.flush(); return livePainters.mock.lastCall?.slice(4) as unknown }
+  await vi.waitFor(async () => expect(await drawn()).toEqual(['rpg', { dots: false }]))
+  show({ theme: 'terminal', mode: 'dark' })
+  expect(await drawn()).toEqual(['rpg', { dots: false }])
+})
+
 it('타이밍을 고치면 장면을 다시 받지 않고 새 시각의 낱말로 그린다', async () => {
   const getVisualizerScene = vi.fn().mockResolvedValue({ notes: [], shade: [], words: [[1, 2, '작은', 0]] } as unknown as VisualizerScene)
   const api = { getVisualizerScene } as unknown as Api

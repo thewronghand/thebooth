@@ -1,4 +1,4 @@
-import type { BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, Song, SmallView, SquareView, VideoBackground, WideView } from '@/lib/api'
+import type { BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, Song, SmallView, SquareView, VideoBackground, WideView } from '@/lib/api'
 import { SLOTS, hasSmallSlots, savedSources, splitViews, usedSources, visualizerSlots, type SlotSources } from './visualizer'
 
 export interface MonitorSettings {
@@ -18,6 +18,8 @@ export interface MonitorSettings {
   sources?: SlotSources
   layout?: LayoutChoice
   lyricScale?: number
+  screenTheme?: ScreenTheme
+  screenDots?: boolean
 }
 
 export function splitLayout({ layout, background }: { layout?: LayoutChoice | null; background: VideoBackground }): LayoutChoice | undefined {
@@ -53,7 +55,9 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     fourthView: song.export_defaults?.fourth_view,
     sources: savedSources(song.export_defaults),
     layout: song.export_defaults?.layout,
-    lyricScale: song.export_defaults?.lyric_scale ?? 100
+    lyricScale: song.export_defaults?.lyric_scale ?? 100,
+    screenTheme: song.export_defaults?.screen_theme,
+    screenDots: song.export_defaults?.screen_dots
   }
 }
 
@@ -89,5 +93,7 @@ export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): S
   const [before, after] = [drawnSources(applied), drawnSources(draft)]
   for (const slot of SLOTS) if (after[slot] !== before[slot]) patch[`${slot}_source`] = after[slot] ?? null
   if (draft.lyricScale && draft.lyricScale !== applied.lyricScale) patch.lyric_scale = draft.lyricScale === 100 ? null : draft.lyricScale
+  if (draft.screenTheme !== applied.screenTheme) patch.screen_theme = draft.screenTheme ?? null
+  if (draft.screenDots !== applied.screenDots) patch.screen_dots = draft.screenDots ?? null
   return patch
 }
