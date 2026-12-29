@@ -8,18 +8,24 @@ from __future__ import annotations
 import struct
 import tempfile
 import zlib
+from dataclasses import replace
 from pathlib import Path
 
 from tests.flat_options import subtitle_look
 from tests.test_phone_subtitles import UNITS, aligned
 from thebooth import lyric_theme, phone_fonts, practice_file, subtitles
 from thebooth.melody import Note
+from thebooth.portrait import portrait_slots
 from thebooth.progress import NullProgress
-from thebooth.screen_layout import FULL
+from thebooth.screen_layout import FULL, PANEL
+from thebooth.song import PortraitSettings
+from thebooth.tone import LIGHT
 from thebooth.visualizer.common import LEVEL_RATE, VisualizerStyle
-from thebooth.visualizer.payload import slot_boxes
+from thebooth.visualizer.payload import layout_payload, slot_boxes
 
-FIXTURE = Path(__file__).resolve().parents[1] / "app" / "tests" / "fixtures" / "practice.boothplay"
+FIXTURES = Path(__file__).resolve().parents[1] / "app" / "tests" / "fixtures"
+FIXTURE = FIXTURES / "practice.boothplay"  # 세로 화면이 없던 때의 파일
+PORTRAIT_FIXTURE = FIXTURES / "practice-portrait.boothplay"
 
 
 def png(*extra: tuple[bytes, bytes]) -> bytes:
@@ -35,7 +41,35 @@ def png(*extra: tuple[bytes, bytes]) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + b"".join(chunk(*item) for item in chunks)
 
 
-def build(output: Path, work: Path) -> None:
+def _portrait() -> practice_file.Portrait:
+    layout, shade = PANEL, LIGHT
+    assert layout.split is not None
+    chosen = portrait_slots(PortraitSettings(), layout)
+    look = replace(subtitle_look(ruby=True), layout=layout, shade=shade, duration=12.0)
+    return practice_file.Portrait(
+        layout=layout_payload(layout.split, shade),
+        subtitles={
+            theme: subtitles.generate_with_warnings(
+                UNITS[:2], aligned()[:2], replace(look, theme=theme), faces=phone_fonts.faces()
+            )[0]
+            for theme in lyric_theme.COLORS
+        },
+        visualizer=practice_file.Visualizer(
+            square=chosen.square,
+            wide=chosen.wide,
+            style="smooth",
+            opacity=60,
+            levels=[0.0, 0.5, 1.0],
+            level_rate=LEVEL_RATE,
+            shade=shade.changes,
+            boxes=slot_boxes(layout, True),
+            second=chosen.second,
+            small=chosen.small,
+        ),
+    )
+
+
+def build(output: Path, work: Path, *, portrait: bool = False) -> None:
     sounds = {}
     for name, gain in (("mr", 1.25), ("vocals", 1.0)):
         path = work / f"{name}.m4a"
@@ -74,6 +108,7 @@ def build(output: Path, work: Path) -> None:
             shade=((0.0, "dark"), (4.5, "light")),
             boxes=slot_boxes(FULL, True),
         ),
+        portrait=_portrait() if portrait else None,
     )
     practice_file.write(output, content, sounds["mr"], sounds["vocals"], NullProgress())
 
@@ -81,3 +116,4 @@ def build(output: Path, work: Path) -> None:
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         build(FIXTURE, Path(folder))
+        build(PORTRAIT_FIXTURE, Path(folder), portrait=True)

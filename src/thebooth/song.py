@@ -127,7 +127,35 @@ LAYOUT_FIELDS = (
     "lyric_scale",
     "screen_theme",
     "screen_dots",
+    "portrait",
 )
+
+
+class PortraitSettings(StrictModel):
+    """폰을 세워 부를 때의 화면. 정하지 않은 칸은 `portrait.py`의 기본 구성을 쓴다."""
+
+    square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
+    second_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    third_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    fourth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    sixth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    square_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    second_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    third_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fourth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    sixth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
+
+
+def _chosen_portrait(value: PortraitSettings | None) -> PortraitSettings | None:
+    return value if value is not None and value.model_dump() else None
+
+
+# 아무것도 정하지 않은 것은 없는 것과 같다.
+Portrait = Annotated[PortraitSettings | None, AfterValidator(_chosen_portrait)]
 
 
 class ExportSettings(StrictModel):
@@ -183,6 +211,8 @@ class ExportSettings(StrictModel):
     screen_theme: ScreenTheme | None = Field(default=None, exclude_if=lambda value: value is None)
     # 비주얼라이저를 도트로 그릴지. 정하지 않으면 테마를 따른다.
     screen_dots: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 폰을 세워 부를 때의 화면. 정하지 않으면 기본 구성이다.
+    portrait: Portrait = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("output_dir")
     @classmethod
@@ -244,6 +274,8 @@ class ScreenSettings(StrictModel):
     screen_theme: ScreenTheme | None = Field(default=None, exclude_if=lambda value: value is None)
     # 비주얼라이저를 도트로 그릴지. 정하지 않으면 테마를 따른다.
     screen_dots: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 폰을 세워 부를 때의 화면. 정하지 않으면 기본 구성이다.
+    portrait: Portrait = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
         default=make_options.GUIDE_LEVEL_DEFAULT_DB,
         ge=make_options.GUIDE_LEVEL_MIN_DB,

@@ -23,7 +23,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.List;
 
-/** 부르는 화면에 필요한 폰 기능: 가로 고정, 화면 켜 두기, 소리 우선권, 이어폰 분리, 소리 나는 기기, 뒤로 가기. */
+/** 부르는 화면에 필요한 폰 기능: 화면 방향, 화면 켜 두기, 소리 우선권, 이어폰 분리, 소리 나는 기기, 뒤로 가기. */
 @CapacitorPlugin(name = "Stage")
 public class StagePlugin extends Plugin {
 
@@ -108,8 +108,11 @@ public class StagePlugin extends Plugin {
 
     @PluginMethod
     public void enter(PluginCall call) {
+        int orientation = Boolean.TRUE.equals(call.getBoolean("upright"))
+            ? ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
         getBridge().executeOnMainThread(() -> {
-            getActivity().setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            getActivity().setRequestedOrientation(orientation);
             getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             call.resolve();
         });

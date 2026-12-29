@@ -14,6 +14,11 @@ from thebooth.video_options import Background, Closeup
 # (왼쪽, 위, 오른쪽, 아래)
 Box = tuple[float, float, float, float]
 LayoutChoice = Literal["tall", "sheet", "collage", "strip", "gauge", "scene"]
+# 폰을 세워 부를 때의 레이아웃. MP4에는 쓰지 않는다.
+PortraitChoice = Literal["panel"]
+type AnyLayout = LayoutChoice | PortraitChoice
+LANDSCAPE = (1280, 720)
+PORTRAIT = (720, 1560)
 
 
 @dataclass(frozen=True)
@@ -27,11 +32,12 @@ class Split:
     대신 모든 칸 사이에 줄을 하나씩만 긋는다. `gray_contrast`가 있으면 그림을 흑백으로 바꿔 이
     배율로 대비를 키우고 그 위에 추적선을 그린다. `small`은 작은 칸들이고, 그 칸을 쓰는
     배치에만 있다. `second`가 None이면 둘째 네모 칸이 없다. `caption`이면 가사가 화면 아래의
-    낮은 칸에 자막처럼 놓인다. 가운데를 맞추고, 다음 가사는 원문만 보인다.
+    낮은 칸에 자막처럼 놓인다. 가운데를 맞추고, 다음 가사는 원문만 보인다. `flush_left`면
+    그 가사를 왼쪽에 맞춘다. `picture`가 None이면 그림 칸이 없다.
     """
 
-    name: LayoutChoice
-    picture: Box
+    name: AnyLayout
+    picture: Box | None
     lyrics: Box
     second: Box | None
     footer: Box
@@ -44,16 +50,21 @@ class Split:
     gray_contrast: float | None = None
     small: tuple[Box, ...] = ()
     caption: bool = False
+    flush_left: bool = False
 
 
 @dataclass(frozen=True)
 class ScreenLayout:
-    """`wide`는 네모난 칸과 함께 쓸 때, `wide_alone`은 혼자 쓸 때의 길쭉한 칸이다."""
+    """`wide`는 네모난 칸과 함께 쓸 때, `wide_alone`은 혼자 쓸 때의 길쭉한 칸이다.
+
+    `size`는 720p일 때의 화면 폭과 높이다.
+    """
 
     square: Box
     wide: Box
     wide_alone: Box
     split: Split | None = None
+    size: tuple[int, int] = LANDSCAPE
 
     def wide_box(self, square: bool) -> Box:
         return self.wide if square else self.wide_alone
@@ -190,6 +201,35 @@ SCENE = ScreenLayout(
         caption=True,
     ),
 )
+_PANEL_WIDE: Box = (28.0, 664.0, 692.0, 944.0)
+PANEL = ScreenLayout(
+    square=(28.0, 94.0, 292.0, 404.0),
+    wide=_PANEL_WIDE,
+    wide_alone=_PANEL_WIDE,
+    split=Split(
+        name="panel",
+        picture=(312.0, 94.0, 692.0, 404.0),
+        lyrics=(28.0, 428.0, 692.0, 648.0),
+        second=(352.0, 964.0, 692.0, 1180.0),
+        footer=(28.0, 1444.0, 692.0, 1472.0),
+        lyric_size=44.0,
+        next_top=604.0,
+        small=(
+            (28.0, 964.0, 332.0, 1180.0),
+            (28.0, 1200.0, 236.0, 1420.0),
+            (256.0, 1200.0, 464.0, 1420.0),
+            (484.0, 1200.0, 692.0, 1420.0),
+        ),
+        caption=True,
+        flush_left=True,
+    ),
+    size=PORTRAIT,
+)
+assert PANEL.split is not None
+# 단색 배경에는 칸에 넣을 그림이 없어 옆 칸이 그 자리까지 쓴다.
+PANEL_PLAIN = replace(
+    PANEL, square=(28.0, 94.0, 692.0, 404.0), split=replace(PANEL.split, picture=None)
+)
 _SPLITS: dict[LayoutChoice, ScreenLayout] = {
     "tall": TALL,
     "sheet": SHEET,
@@ -203,9 +243,11 @@ _WITH_SMALL: dict[LayoutChoice, ScreenLayout] = {"collage": COLLAGE_SMALL, "stri
 
 
 def choose_layout(
-    choice: LayoutChoice | None, background: Background | None, *, small: bool = False
+    choice: AnyLayout | None, background: Background | None, *, small: bool = False
 ) -> ScreenLayout:
     """저장된 레이아웃 대신 실제로 그릴 레이아웃. 단색 배경에는 칸에 넣을 그림이 없다."""
+    if choice == "panel":
+        return PANEL_PLAIN if background == "solid" else PANEL
     if choice is None or background == "solid":
         return FULL
     return _WITH_SMALL.get(choice, _SPLITS[choice]) if small else _SPLITS[choice]

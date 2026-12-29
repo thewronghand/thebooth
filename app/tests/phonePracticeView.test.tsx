@@ -28,6 +28,24 @@ it('계기 가득 연습 파일은 작은 세 칸을 미리보기에 넘긴다',
   expect(view.settings).toMatchObject({ thirdView: 'ring', fourthView: 'spectrum', fifthView: 'plexus' })
 })
 
+it('세로 화면이 있는 파일은 세웠을 때의 자막과 비주얼라이저를 따로 주고, 옛 파일에는 없다', async () => {
+  const old = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice.boothplay')))
+  expect(practiceView(old).upright).toBeNull()
+  const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice-portrait.boothplay')))
+  const { source, settings, upright } = practiceView(file)
+  expect(settings).toEqual(practiceView(old).settings)
+  expect(upright).toMatchObject({ canvas: file.portrait!.layout.canvas, settings: { layout: 'panel', squareView: 'radar', wideView: 'bars', secondView: 'graph', thirdView: 'ring', fourthView: 'wave', fifthView: 'vector', sixthView: 'spectrum' } })
+  for (const style of STYLES) {
+    expect(await source.previewSubtitles('', request(style))).toMatchObject({ ass: (await practiceView(old).source.previewSubtitles('', request(style))).ass })
+    const standing = await source.previewSubtitles('', { ...request(style), layout: 'panel' })
+    expect(standing).toEqual({ ass: file.portrait!.subtitles[style], layout: file.portrait!.layout })
+    expect(standing.ass).toContain('PlayResX: 720\n')
+  }
+  const query = { square_view: 'radar', wide_view: 'bars' } as const
+  expect(await source.getVisualizerScene('', query)).toBe(file.visualizer!.scene)
+  expect(await source.getVisualizerScene('', { ...query, layout: 'panel' })).toBe(file.portrait!.visualizer!.scene)
+})
+
 const STYLES: VisualizerStyle[] = ['smooth', 'dots', 'rpg']
 const request = (style: VisualizerStyle): Parameters<Api['previewSubtitles']>[1] => ({ resolution: '1280x720', box: false, box_opacity: 60, draft: [], visualizer_style: style })
 

@@ -2,7 +2,7 @@ import { Radio, SegmentedControl, Tooltip } from '@thewrong/ui'
 import { useCallback, useId, useState, type ReactNode } from 'react'
 import { LockTip } from '@/components/LockTip'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
-import type { LayoutChoice, ScreenTheme, SlotName, SoundSource, SquareView, WideView } from '@/lib/api'
+import type { AnyLayout, ScreenTheme, SlotName, SoundSource, SquareView, WideView } from '@/lib/api'
 import { SquareViewPicker } from './SquareViewPicker'
 import { SOURCE_NAMES, VIEW_NAMES, WIDE_VIEWS, drawsDots, drawsSound, type SlotSources, type VisualizerSlots } from './visualizer'
 import { thumbnailOf } from './visualizerThumbnails'
@@ -11,22 +11,23 @@ const FILL_LABEL_CLASS_NAME = 'w-full min-w-0 [&_[data-radio-content]]:flex-1 [&
 
 type NamedSlot = readonly [slot: SlotName, name: string]
 
-const SLOT_NAMES: Record<LayoutChoice | 'full', { squares: readonly NamedSlot[]; wide: string }> = {
+const SLOT_NAMES: Record<AnyLayout | 'full', { squares: readonly NamedSlot[]; wide: string }> = {
   full: { squares: [['square', '왼쪽']], wide: '아래' },
   tall: { squares: [['square', '오른쪽 위'], ['second', '오른쪽 아래']], wide: '가사 아래' },
   sheet: { squares: [['square', '오른쪽'], ['second', '왼쪽 아래']], wide: '가운데 아래' },
   collage: { squares: [['square', '오른쪽 위'], ['second', '오른쪽 아래'], ['third', '왼쪽 가운데'], ['fourth', '왼쪽 아래']], wide: '가사 아래' },
   strip: { squares: [['third', '맨 아래 첫째'], ['fourth', '맨 아래 둘째'], ['second', '맨 아래 셋째'], ['square', '맨 아래 넷째']], wide: '맨 위' },
   gauge: { squares: [['third', '위 가운데'], ['fourth', '위 오른쪽'], ['second', '아래 왼쪽'], ['fifth', '아래 가운데'], ['square', '아래 오른쪽']], wide: '위 왼쪽' },
-  scene: { squares: [['square', '오른쪽 위'], ['third', '오른쪽 아래 첫째'], ['fourth', '오른쪽 아래 둘째']], wide: '오른쪽 가운데' }
+  scene: { squares: [['square', '오른쪽 위'], ['third', '오른쪽 아래 첫째'], ['fourth', '오른쪽 아래 둘째']], wide: '오른쪽 가운데' },
+  panel: { squares: [['square', '맨 위 왼쪽'], ['third', '가운데 왼쪽'], ['second', '가운데 오른쪽'], ['fourth', '맨 아래 왼쪽'], ['fifth', '맨 아래 가운데'], ['sixth', '맨 아래 오른쪽']], wide: '가사 아래' }
 }
-const SMALL_SLOTS: ReadonlySet<SlotName> = new Set<SlotName>(['third', 'fourth', 'fifth'])
+const SMALL_SLOTS: ReadonlySet<SlotName> = new Set<SlotName>(['third', 'fourth', 'fifth', 'sixth'])
 
 interface Props {
   label: string
   slots: VisualizerSlots
   sources?: SlotSources
-  layout?: LayoutChoice
+  layout?: AnyLayout
   theme?: ScreenTheme
   dots?: boolean
   disabled: boolean

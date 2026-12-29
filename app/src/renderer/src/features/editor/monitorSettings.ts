@@ -1,5 +1,6 @@
-import type { BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, Song, SmallView, SquareView, VideoBackground, WideView } from '@/lib/api'
-import { SLOTS, slotsOf, savedSources, splitViews, usedSources, visualizerSlots, type SlotSources, type SplitSlot } from './visualizer'
+import type { AnyLayout, BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, Song, SmallView, SquareView, VideoBackground, WideView } from '@/lib/api'
+import { portraitPatch, portraitSettings, type PortraitSettings } from './portraitSettings'
+import { slotsOf, savedSources, splitViews, usedSources, visualizerSlots, type SlotSources } from './visualizer'
 
 export interface MonitorSettings {
   background: VideoBackground
@@ -16,15 +17,21 @@ export interface MonitorSettings {
   thirdView?: SmallView
   fourthView?: SmallView
   fifthView?: SmallView
+  sixthView?: SmallView
   sources?: SlotSources
-  layout?: LayoutChoice
+  layout?: AnyLayout
   lyricScale?: number
   screenTheme?: ScreenTheme
   screenDots?: boolean
 }
 
-export function splitLayout({ layout, background }: { layout?: LayoutChoice | null; background: VideoBackground }): LayoutChoice | undefined {
-  return background === 'solid' ? undefined : layout ?? undefined
+export interface EditorSettings extends MonitorSettings {
+  layout?: LayoutChoice
+  portrait: PortraitSettings
+}
+
+export function splitLayout<Layout extends AnyLayout>({ layout, background }: { layout?: Layout | null; background: VideoBackground }): Layout | undefined {
+  return background === 'solid' && layout !== 'panel' ? undefined : layout ?? undefined
 }
 
 export function selectedBackground(choice: VideoBackground | null | undefined, video: boolean, image: boolean): VideoBackground {
@@ -34,7 +41,7 @@ export function selectedBackground(choice: VideoBackground | null | undefined, v
   return selected
 }
 
-export function initialMonitorSettings(song: Song): MonitorSettings {
+export function initialMonitorSettings(song: Song): EditorSettings {
   const video = Boolean(song.source?.video); const image = Boolean(song.background)
   let background: VideoBackground
   const slots = visualizerSlots(song.export_defaults)
@@ -59,20 +66,24 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     layout: song.export_defaults?.layout,
     lyricScale: song.export_defaults?.lyric_scale ?? 100,
     screenTheme: song.export_defaults?.screen_theme,
-    screenDots: song.export_defaults?.screen_dots
+    screenDots: song.export_defaults?.screen_dots,
+    portrait: portraitSettings(song.export_defaults?.portrait)
   }
 }
 
-function savedView<Slot extends SplitSlot>(settings: MonitorSettings, slot: Slot): NonNullable<MonitorSettings[`${Slot}View`]> | null {
+const LANDSCAPE_SLOTS = ['square', 'second', 'third', 'fourth', 'fifth'] as const
+type LandscapeSplit = Exclude<(typeof LANDSCAPE_SLOTS)[number], 'square'>
+
+function savedView<Slot extends LandscapeSplit>(settings: MonitorSettings, slot: Slot): NonNullable<MonitorSettings[`${Slot}View`]> | null {
   const view = settings[`${slot}View`]
   return !slotsOf(settings.layout).includes(slot) || view === undefined || view === 'off' ? null : view
 }
 
-export function drawnSources({ layout, squareView, secondView, thirdView, fourthView, fifthView, sources = {} }: MonitorSettings): SlotSources {
-  return usedSources({ square: squareView, ...splitViews(layout, { second_view: secondView, third_view: thirdView, fourth_view: fourthView, fifth_view: fifthView }) }, sources)
+export function drawnSources({ layout, squareView, secondView, thirdView, fourthView, fifthView, sixthView, sources = {} }: MonitorSettings): SlotSources {
+  return usedSources({ square: squareView, ...splitViews(layout, { second_view: secondView, third_view: thirdView, fourth_view: fourthView, fifth_view: fifthView, sixth_view: sixthView }) }, sources)
 }
 
-export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): ScreenSettingsPatch {
+export function screenPatch(applied: EditorSettings, draft: EditorSettings): ScreenSettingsPatch {
   const patch: ScreenSettingsPatch = {}
   if (draft.resolution !== applied.resolution) patch.resolution = draft.resolution
   if (draft.background !== applied.background) { patch.background = draft.background; patch.box = draft.box }
@@ -91,9 +102,11 @@ export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): S
     if (view !== savedView(applied, slot)) patch[`${slot}_view`] = view
   }
   const [before, after] = [drawnSources(applied), drawnSources(draft)]
-  for (const slot of SLOTS) if (after[slot] !== before[slot]) patch[`${slot}_source`] = after[slot] ?? null
+  for (const slot of LANDSCAPE_SLOTS) if (after[slot] !== before[slot]) patch[`${slot}_source`] = after[slot] ?? null
   if (draft.lyricScale && draft.lyricScale !== applied.lyricScale) patch.lyric_scale = draft.lyricScale === 100 ? null : draft.lyricScale
   if (draft.screenTheme !== applied.screenTheme) patch.screen_theme = draft.screenTheme ?? null
   if (draft.screenDots !== applied.screenDots) patch.screen_dots = draft.screenDots ?? null
+  const [uprightBefore, uprightAfter] = [portraitPatch(applied.portrait), portraitPatch(draft.portrait)]
+  if (JSON.stringify(uprightAfter) !== JSON.stringify(uprightBefore)) patch.portrait = uprightAfter
   return patch
 }

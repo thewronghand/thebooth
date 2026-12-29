@@ -76,7 +76,8 @@ def flows(look: SubtitleLook) -> bool:
 def split_anchor(split: Split) -> tuple[int, float]:
     """한 번에 한 가사만 놓는 칸에서 가사를 맞추는 앵커와 x."""
     left, _, right, _ = split.lyrics
-    return (8, (left + right) / 2) if split.caption else (7, left)
+    centered = split.caption and not split.flush_left
+    return (8, (left + right) / 2) if centered else (7, left)
 
 
 def _zones(look: SubtitleLook, scene: Scene | None) -> tuple[_Zone, _Zone]:

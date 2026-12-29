@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from thebooth import lyrics, video_options
+from thebooth.portrait import PortraitScreen
 from thebooth.prepared_job import PreparedJob
 from thebooth.screen_layout import ScreenLayout
 from thebooth.song import ExportSettings, Song, subtitle_extras
@@ -62,6 +63,13 @@ def subtitle_look(
     )
 
 
+def portrait_look(look: SubtitleLook, portrait: PortraitScreen) -> SubtitleLook:
+    """같은 곡의 자막을 폰을 세운 화면에 놓을 때의 모양."""
+    return replace(
+        look, layout=portrait.layout, shade=portrait.shade, lyric_scale=portrait.lyric_scale
+    )
+
+
 def key_spans(options: ExportSettings, layout: ScreenLayout) -> dict[str, tuple[int, int]]:
     """키 하나 안에서 단계마다 차지하는 진행 구간(시작, 끝)."""
     steps = ["audio"]
@@ -94,3 +102,5 @@ class Screen:
     notes: list[Note]
     # 곡의 길이(초)
     duration: float
+    # 폰을 세운 화면에 그릴 비주얼라이저
+    portrait_scene: Scene | None = None

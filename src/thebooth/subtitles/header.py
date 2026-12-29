@@ -5,7 +5,7 @@ from __future__ import annotations
 import unicodedata
 from dataclasses import dataclass
 
-from thebooth.video_options import Resolution, dimensions, scale
+from thebooth.video_options import Resolution, scale
 
 EVENT_FORMAT = "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
 
@@ -49,9 +49,11 @@ def _card_styles(title: str, jp_font: str, kr_font: str, factor: float) -> str:
     )
 
 
-def header(resolution: Resolution, fonts: tuple[str, str, str], styles: Styles) -> str:
+def header(
+    resolution: Resolution, size: tuple[int, int], fonts: tuple[str, str, str], styles: Styles
+) -> str:
     """`[Events]`의 형식 줄까지. `fonts`는 (JP, BOX, 한글) 글꼴 이름이다."""
-    width, height = dimensions(resolution)
+    width, height = size
     factor = scale(resolution)
     jp_font, box_font, kr_font = fonts
     text = (

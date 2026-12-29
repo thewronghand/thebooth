@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from thebooth.screen_layout import FULL, ScreenLayout
 from thebooth.tone import DARK, Shade
-from thebooth.video_options import DEFAULT_RESOLUTION, Resolution
+from thebooth.video_options import DEFAULT_RESOLUTION, Resolution, coordinate
 from thebooth.visualizer.common import VisualizerStyle
 
 
@@ -36,6 +36,12 @@ class SubtitleLook:
     lyric_scale: int = 100  # 가사 크기(%)
     # 영상 길이(초). 아랫줄이 있는 레이아웃에서만 쓰고, 모르면 아랫줄을 그리지 않는다.
     duration: float | None = None
+
+    @property
+    def screen(self) -> tuple[int, int]:
+        """자막이 놓이는 화면의 폭과 높이(픽셀)."""
+        width, height = self.layout.size
+        return coordinate(width, self.resolution), coordinate(height, self.resolution)
 
 
 DEFAULT_LOOK = SubtitleLook()

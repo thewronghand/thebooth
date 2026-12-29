@@ -1242,6 +1242,26 @@ describe('편집기 상단과 화면 설정', () => {
       await choose(undefined)
       expect(slots()).toMatchObject({ square: 'graph', wide: 'bars', layout: undefined, tone: 'light' })
     })
+    it('세로로 바꾸면 세로 구성을 고르고 미리보기도 따라가며, 가로에서 고른 것은 그대로 둔다', async () => {
+      const updateSong = vi.fn().mockImplementation(async () => imaged())
+      api = { ...api, updateSong } as unknown as Api
+      await mount(imaged())
+      const turn = async (to: string) => { (element(parent!.tree, (item) => item.props['aria-label'] === '화면 방향').props.onValueChange as (to: string) => void)(to); await parent!.flush() }
+      const shown = () => element(parent!.tree, (item) => item.type === Monitor).props.settings
+      expect(shown()).toMatchObject({ squareView: 'graph', layout: undefined })
+      await turn('portrait')
+      expect(shown()).toMatchObject({ squareView: 'radar', sixthView: 'spectrum', layout: 'panel' })
+      expect(applyButton().props.disabled).toBe(true)
+      expect(pickedViews()).toMatchObject({ square: 'radar', wide: 'bars', sixth: 'spectrum' })
+      ;(visualizerPicker().props.onChange as (slots: VisualizerSlots) => void)({ ...(visualizerPicker().props.slots as VisualizerSlots), sixth: 'ridge' })
+      await parent!.flush()
+      ;(element(parent!.tree, (item) => item.type === LyricScaleInput).props.onChange as (scale: number) => void)(80)
+      await parent!.flush()
+      await turn('landscape')
+      expect(slots()).toEqual(BEFORE)
+      await apply()
+      expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { portrait: { sixth_view: 'ridge', lyric_scale: 80 } } })
+    })
     it('적용하기 전에 전체 배경이나 단색으로 돌아가면 고르기 전 값으로 되돌린다', async () => {
       await mount(imaged())
       await choose('tall'); await choose(undefined)

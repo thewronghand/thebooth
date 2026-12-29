@@ -102,7 +102,7 @@ describe('화면의 제목 줄', () => {
   it('PC 화면은 창 전체가 아니라 줄 아래 높이를 채운다', () => {
     const files = readdirSync(RENDERER, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.tsx') && !/^phone[\\/]/.test(name))
     const classNames = files.flatMap((name) => readFileSync(join(RENDERER, name), 'utf8').match(/'[^'\n]*'|"[^"\n]*"/g) ?? [])
-    const fullScreenOnly = ["'fixed inset-0 z-50 flex items-center justify-center bg-black'", "'relative aspect-video w-[min(100vw,calc(100vh*16/9))] overflow-hidden text-sm'"]
+    const fullScreenOnly = ["'fixed inset-0 z-50 flex items-center justify-center bg-black'", "'relative aspect-video w-[min(100vw,calc(100vh*16/9))] overflow-hidden text-sm'", "'relative aspect-[6/13] w-[min(100vw,calc(100vh*6/13))] overflow-hidden text-sm'"]
     const layers = classNames.filter((text) => /\bfixed inset-(?:y-)?0\b/.test(text) && !fullScreenOnly.includes(text))
     expect(layers.length).toBeGreaterThan(0)
     expect(layers.filter((text) => !text.includes('top-(--titlebar-height)'))).toEqual([])

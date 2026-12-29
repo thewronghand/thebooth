@@ -1,22 +1,47 @@
 import type { MonitorSong, MonitorSource } from '@/features/editor/Monitor'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import type { PracticeFile } from '@/features/practice/file/practiceFile'
+import type { PracticeVisualizer } from '@/features/practice/file/practiceScreen'
+import type { SceneLayout } from '@/lib/api'
 import { phoneFonts } from './bundled'
 import { recolorSubtitles } from './subtitleColors'
 
-export interface PracticeView { source: MonitorSource; song: MonitorSong; settings: MonitorSettings; release: () => void }
+export interface PracticeView { source: MonitorSource; song: MonitorSong; settings: MonitorSettings; upright: { settings: MonitorSettings; canvas: SceneLayout['canvas'] } | null; release: () => void }
 
-export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, background, visualizer, fonts, theme, dots }: PracticeFile): PracticeView {
+function drawnViews(visualizer: PracticeVisualizer | null) {
+  return {
+    boxOpacity: visualizer?.opacity ?? 0,
+    squareView: visualizer?.square ?? 'off',
+    wideView: visualizer?.wide ?? 'off',
+    secondView: visualizer?.second ?? 'off',
+    thirdView: visualizer?.third,
+    fourthView: visualizer?.fourth,
+    fifthView: visualizer?.fifth,
+    sixthView: visualizer?.sixth,
+    sources: visualizer?.sources
+  }
+}
+
+export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, portrait, background, visualizer, fonts, theme, dots }: PracticeFile): PracticeView {
   const url = background.kind === 'solid' ? '' : URL.createObjectURL(new Blob([background.data], { type: background.type }))
+  const shared = {
+    background: background.kind === 'video' ? 'source' as const : background.kind,
+    resolution,
+    box: false,
+    boxTone: 'dark' as const,
+    screenTheme: theme,
+    screenDots: dots
+  }
   return {
     source: {
       ...phoneFonts(fonts),
-      previewSubtitles: async (_, { visualizer_style: style }) => ({ ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)), layout }),
+      previewSubtitles: async (_, { visualizer_style: style, layout: wanted }) => portrait && wanted === 'panel' ? { ass: portrait.subtitles[style] ?? null, layout: portrait.layout } : { ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)), layout },
       previewVideoUrl: () => url,
       previewBackgroundUrl: () => url,
-      getVisualizerScene: async () => {
-        if (!visualizer) throw new Error('비주얼라이저가 없는 곡입니다.')
-        return visualizer.scene
+      getVisualizerScene: async (_, { layout: wanted }) => {
+        const drawn = portrait && wanted === 'panel' ? portrait.visualizer : visualizer
+        if (!drawn) throw new Error('비주얼라이저가 없는 곡입니다.')
+        return drawn.scene
       }
     },
     song: {
@@ -27,22 +52,11 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
       status: { alignment: subtitles === null ? 'none' : 'ready', notes: notes.length ? 'ready' : 'none' }
     },
     settings: {
-      background: background.kind === 'video' ? 'source' : background.kind,
-      resolution,
-      box: false,
-      boxOpacity: visualizer?.opacity ?? 0,
-      boxTone: 'dark',
-      squareView: visualizer?.square ?? 'off',
-      wideView: visualizer?.wide ?? 'off',
-      secondView: visualizer?.second ?? 'off',
-      thirdView: visualizer?.third,
-      fourthView: visualizer?.fourth,
-      fifthView: visualizer?.fifth,
-      sources: visualizer?.sources,
-      layout: layout?.name,
-      screenTheme: theme,
-      screenDots: dots
+      ...shared,
+      ...drawnViews(visualizer),
+      layout: layout?.name
     },
+    upright: portrait ? { settings: { ...shared, ...drawnViews(portrait.visualizer), layout: portrait.layout.name }, canvas: portrait.layout.canvas } : null,
     release: () => { if (url) URL.revokeObjectURL(url) }
   }
 }

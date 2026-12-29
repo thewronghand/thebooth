@@ -3,6 +3,7 @@ import { errorMessage, type Api, type LayoutChoice, type ScreenSettingsPatch, ty
 import { bridge } from '@/lib/bridge'
 import { layoutSlots, splitSlots, type LayoutSlots } from './layoutChoice'
 import { initialMonitorSettings, screenPatch } from './monitorSettings'
+import { uprightSettings } from './portraitSettings'
 import { useNotifiedState } from './useNotifiedState'
 import type { SettingWrites } from './useSettingWrites'
 
@@ -16,6 +17,7 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
   const [pending, setPending] = useState(false)
   const [applying, setApplying] = useState(false)
   const [backgroundRevision, setBackgroundRevision] = useState(0)
+  const [upright, setUpright] = useState(false)
   const beforeSplit = useRef<LayoutSlots | null>(null)
   const opacityTyping = opacityDraft !== String(draft.boxOpacity)
   function unapplied(): boolean {
@@ -79,7 +81,9 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
     else setOpacityDraft(String(draftNow.current.boxOpacity))
   }
   return {
-    applied: screen, draft, error, pending, applying, backgroundRevision, edit, chooseLayout, apply, revert, changeBackground, unapplied,
+    applied: screen, draft, upright, setUpright,
+    shown: upright ? uprightSettings(screen) : screen,
+    error, pending, applying, backgroundRevision, edit, chooseLayout, apply, revert, changeBackground, unapplied,
     changed: Object.keys(screenPatch(screen, draft)).length > 0,
     opacity: { value: opacityDraft, typing: opacityTyping, onDraft: setOpacityDraft, onCommit: commitOpacity },
     opacityTypingNow: () => opacityDraftNow.current !== String(draftNow.current.boxOpacity),

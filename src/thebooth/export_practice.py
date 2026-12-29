@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
@@ -14,11 +15,13 @@ from thebooth import (
     preview_video,
     subtitles,
 )
-from thebooth.export_plan import Screen, subtitle_look, subtitled
+from thebooth.export_plan import Screen, portrait_look, subtitle_look, subtitled
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
 from thebooth.song import ExportSettings, Song
-from thebooth.visualizer.common import LEVEL_RATE, VisualizerStyle
+from thebooth.subtitle_look import SubtitleLook
+from thebooth.tone import Shade
+from thebooth.visualizer.common import LEVEL_RATE, Scene, VisualizerStyle
 from thebooth.visualizer.payload import layout_payload, slot_boxes
 
 if TYPE_CHECKING:
@@ -50,20 +53,41 @@ def _background(folder: Path, prepared: PreparedJob) -> practice_file.Background
 
 
 def _subtitles(
-    song: Song, options: ExportSettings, prepared: PreparedJob, screen: Screen
+    screen: Screen, scene: Scene | None, look: Callable[[VisualizerStyle], SubtitleLook]
 ) -> dict[VisualizerStyle, str]:
     texts: dict[VisualizerStyle, str] = {}
-    if subtitled(options, prepared.layout):
-        for theme in get_args(VisualizerStyle):
-            texts[theme], _ = subtitles.generate_with_warnings(
-                screen.units,
-                screen.aligned,
-                subtitle_look(song, options, prepared, theme, screen.duration),
-                overrides=screen.overrides,
-                visualizer=screen.scene,
-                faces=phone_fonts.faces(),
-            )
+    for theme in get_args(VisualizerStyle):
+        texts[theme], _ = subtitles.generate_with_warnings(
+            screen.units,
+            screen.aligned,
+            look(theme),
+            overrides=screen.overrides,
+            visualizer=scene,
+            faces=phone_fonts.faces(),
+        )
     return texts
+
+
+def _visualizer(
+    scene: Scene | None, shade: Shade, options: ExportSettings, style: VisualizerStyle
+) -> practice_file.Visualizer | None:
+    if scene is None:
+        return None
+    return practice_file.Visualizer(
+        square=scene.square,
+        wide=scene.wide,
+        style=style,
+        opacity=options.box_opacity,
+        levels=scene.levels,
+        level_rate=LEVEL_RATE,
+        shade=shade.changes,
+        boxes=slot_boxes(scene.layout, scene.square is not None),
+        second=scene.second,
+        small=scene.small,
+        sound=scene.sound,
+        sources=scene.sources,
+        words=scene.words,
+    )
 
 
 def _content(
@@ -74,9 +98,22 @@ def _content(
     visualizer_style: VisualizerStyle,
     background: practice_file.Background,
 ) -> practice_file.Content:
-    scene, split = screen.scene, prepared.layout.split
-    texts = _subtitles(song, options, prepared, screen)
+    def look(theme: VisualizerStyle) -> SubtitleLook:
+        return subtitle_look(song, options, prepared, theme, screen.duration)
+
+    split = prepared.layout.split
+    texts = _subtitles(screen, screen.scene, look) if subtitled(options, prepared.layout) else {}
     first = options.variants[0]
+    upright = prepared.portrait
+    portrait = None
+    if upright is not None and upright.layout.split is not None:
+        portrait = practice_file.Portrait(
+            layout=layout_payload(upright.layout.split, upright.shade),
+            subtitles=_subtitles(
+                screen, screen.portrait_scene, lambda theme: portrait_look(look(theme), upright)
+            ),
+            visualizer=_visualizer(screen.portrait_scene, upright.shade, options, visualizer_style),
+        )
     return practice_file.Content(
         # 프로젝트 파일이 없는 이전 곡은 곡 번호에서 늘 같은 ID를 만든다.
         project_id=song.project.id
@@ -94,24 +131,9 @@ def _content(
         background=background,
         theme=options.screen_theme,
         dots=options.screen_dots,
-        visualizer=practice_file.Visualizer(
-            square=scene.square,
-            wide=scene.wide,
-            style=visualizer_style,
-            opacity=options.box_opacity,
-            levels=scene.levels,
-            level_rate=LEVEL_RATE,
-            shade=prepared.shade.changes,
-            boxes=slot_boxes(prepared.layout, scene.square is not None),
-            second=scene.second,
-            small=scene.small,
-            sound=scene.sound,
-            sources=scene.sources,
-            words=scene.words,
-        )
-        if scene is not None
-        else None,
+        visualizer=_visualizer(screen.scene, prepared.shade, options, visualizer_style),
         layout=layout_payload(split, prepared.shade) if split is not None else None,
+        portrait=portrait,
     )
 
 

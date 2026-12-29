@@ -23,7 +23,7 @@ interface SongsPlugin {
   addListener(event: 'opened', listener: (opened: { files: ReceivedFile[] }) => void): Promise<PluginListenerHandle>
 }
 interface StagePlugin {
-  enter(): Promise<void>
+  enter(request: { upright: boolean }): Promise<void>
   leave(): Promise<void>
   claimSound(): Promise<{ granted: boolean }>
   releaseSound(): Promise<void>
@@ -65,8 +65,8 @@ export function stopWith(signal: AbortSignal, listening: Promise<PluginListenerH
   signal.addEventListener('abort', () => { void listening.then((handle) => handle.remove()) })
 }
 
-export async function enterStage(): Promise<void> {
-  await Promise.all([stage.enter(), SystemBars.hide({})])
+export async function enterStage(upright: boolean): Promise<void> {
+  await Promise.all([stage.enter({ upright }), SystemBars.hide({})])
 }
 export async function leaveStage(): Promise<void> {
   await Promise.all([stage.leave(), SystemBars.show({})])

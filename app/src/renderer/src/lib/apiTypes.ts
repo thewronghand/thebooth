@@ -9,6 +9,7 @@ export interface AlignmentIssues {
   resolved_blocks?: number[]
   log_path: string | null
 }
+export type AnyLayout = 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge' | 'scene' | 'panel'
 export interface Countdown { min_gap: number }
 export interface DeletedModel { deleted: number }
 export interface DeletedSong { deleted_path: string }
@@ -40,6 +41,7 @@ export interface ExportDefaults {
   lyric_scale?: number
   screen_theme?: 'default' | 'terminal' | 'rpg'
   screen_dots?: boolean
+  portrait?: PortraitDefaults
   formats?: ExportFormat[]
   mr_method?: MrMethod
   save_vocals?: boolean
@@ -112,6 +114,22 @@ export interface ParsedLyrics { blocks: LyricsBlock[]; removed_sections: number;
 export interface PendingVisualizerRequest { id: string; frames: number }
 export interface PictureCloseup { box: LayerBox; zoom: number; focus: [number, number] }
 export interface PlaybackKeys { semitones: number[] }
+export interface PortraitDefaults {
+  square_view?: SquareView
+  wide_view?: 'off' | 'bars' | 'heat' | 'rhythm'
+  second_view?: SquareView
+  third_view?: SmallView
+  fourth_view?: SmallView
+  fifth_view?: SmallView
+  sixth_view?: SmallView
+  square_source?: 'vocals' | 'mr' | 'both'
+  second_source?: 'vocals' | 'mr' | 'both'
+  third_source?: 'vocals' | 'mr' | 'both'
+  fourth_source?: 'vocals' | 'mr' | 'both'
+  fifth_source?: 'vocals' | 'mr' | 'both'
+  sixth_source?: 'vocals' | 'mr' | 'both'
+  lyric_scale?: number
+}
 export interface PreviewPeak { reduction_db: number }
 export interface PreviewSubtitles { ass: string; overflow: number; layout?: SceneLayout; words?: LyricWord[] }
 export interface PreviewVideoReady { ready: true }
@@ -125,8 +143,8 @@ export interface RecordingFile { path: string }
 export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
 export interface SavedTiming { blocks: TimingBlock[]; problems: TimingProblem[] }
 export interface SceneLayout {
-  name: 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge' | 'scene'
-  picture: LayerBox
+  name: AnyLayout
+  picture?: LayerBox
   canvas: StyleColors
   panels_stay: boolean
   closeup?: PictureCloseup
@@ -254,7 +272,7 @@ export interface TimingProblem { index: number; level: 'error' | 'warning'; code
 export interface TitleCard { seconds: number }
 export interface UnreadableSong { id: string; title: string; added_at: null; status: SongStatus; has_lyrics: false; unreadable: true; job: null }
 export interface Variant { key: number; gender: Gender }
-export interface VisualizerBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox; fifth?: LayerBox }
+export interface VisualizerBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox; fifth?: LayerBox; sixth?: LayerBox }
 export interface VisualizerFrameSpec {
   notes: VocalNote[]
   levels: number[]

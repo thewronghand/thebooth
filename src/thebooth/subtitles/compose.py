@@ -135,5 +135,5 @@ def generate_with_warnings(
     if one_place:
         events += upcoming_events(units, blocks, layouts, set(counted), look, faces)
     events += footer_events(title, look, faces)
-    script = header(resolution, names, styles) + "\n".join(events) + "\n"
+    script = header(resolution, look.screen, names, styles) + "\n".join(events) + "\n"
     return lyric_theme.recolor(script, theme), overflow_count
