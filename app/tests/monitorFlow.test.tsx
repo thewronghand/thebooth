@@ -745,6 +745,30 @@ it('가로와 세로를 바꾸면 자막 그리기를 새로 준비하지 않고
   expect(await hidden()).toBe(false)
 })
 
+it('칸 나눈 가로 화면을 전체 배경으로 바꾸면 새 미리보기가 올 때까지 그림과 바탕색을 함께 남긴다', async () => {
+  const api = { previewSubtitles: vi.fn(async (_id: string, { layout }: { layout?: string }) => layout ? { ass: '가사', layout: tallLayout } : { ass: '가사' }) } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let layout: MonitorSettings['layout'] = 'tall'
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: { ...song, preview_video: 'none' }, settings: { ...settings, layout, background: 'source' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const ground = () => element(parent!.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.style
+  const notice = () => element(parent!.tree, (item) => String(item.props.className).startsWith('absolute inset-0 flex flex-col')).props.style
+  await parent.flush()
+  expect(notice()).toEqual({ backgroundColor: '#101418' })
+  await settle()
+  const placed = notice()
+  expect(placed).not.toEqual({ backgroundColor: '#101418' })
+  layout = undefined; parent.rerender(); await parent.flush()
+  expect(ground()).toEqual({ backgroundColor: '#E9ECF2' })
+  expect(notice()).toEqual(placed)
+  await settle()
+  expect(ground()).toEqual({ backgroundColor: '#101418' })
+})
+
 it('바탕이 어두운 전체 배경과 밝은 세로 화면을 오갈 때 앞 화면의 바탕색을 남기지 않는다', async () => {
   const panel: SceneLayout = { ...tallLayout, name: 'panel', picture: [312, 94, 692, 404] }
   const api = { previewSubtitles: vi.fn(async (_id: string, { layout }: { layout?: string }) => layout === 'panel' ? { ass: '세로 가사', layout: panel } : { ass: '가로 가사' }), previewBackgroundUrl: () => 'image' } as unknown as Api
