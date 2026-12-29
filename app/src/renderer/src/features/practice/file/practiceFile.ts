@@ -13,7 +13,7 @@ const MAX_BANDS = 256
 const SAFE_NAME = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
-const LAYOUTS = ['tall', 'sheet', 'collage', 'strip'] as const satisfies readonly LayoutChoice[]
+const LAYOUTS = ['tall', 'sheet', 'collage', 'strip', 'gauge'] as const satisfies readonly LayoutChoice[]
 const SOURCES = ['vocals', 'mr', 'both'] as const satisfies readonly SoundSource[]
 const SCREEN_THEMES = ['default', 'terminal', 'rpg'] as const satisfies readonly ScreenTheme[]
 const TONES = ['dark', 'light'] as const
@@ -38,7 +38,7 @@ export interface PracticeSound { data: Bytes; gain: number }
 export interface PracticeAudio { sampleRate: number; frames: number; priming: number; mr: PracticeSound; vocals: PracticeSound }
 export interface PracticeFont { key: string; family: string; weight: number; version: string; sha256: string }
 export type PracticeBackground = { kind: 'solid' } | { kind: 'image' | 'video'; data: Bytes; type: string }
-export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; third?: SmallView; fourth?: SmallView; sources?: SlotSources; opacity: number; scene: VisualizerScene }
+export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; third?: SmallView; fourth?: SmallView; fifth?: SmallView; sources?: SlotSources; opacity: number; scene: VisualizerScene }
 export interface PracticeFile {
   projectId: string
   title: string
@@ -265,7 +265,7 @@ function readWord(value: unknown): LyricWord {
 
 function readSources(value: unknown): SlotSources {
   const sources = fields(value)
-  return Object.fromEntries(SLOTS.map((slot) => [slot, oneOf(sources[slot], SOURCES)]))
+  return Object.fromEntries(SLOTS.flatMap((slot) => slot === 'fifth' && sources.fifth === undefined ? [] : [[slot, oneOf(sources[slot], SOURCES)]]))
 }
 
 function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout | undefined, file: (name: unknown) => Bytes): PracticeVisualizer | null {
@@ -274,11 +274,13 @@ function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout 
   const drawn = fields(json(file(chosen.file)))
   const boxes = fields(drawn.boxes)
   const small = layout !== undefined && boxes.third !== undefined
+  const fifth = small && boxes.fifth !== undefined
   return {
     square: oneOf(chosen.square, SQUARE_VIEWS),
     wide: oneOf(chosen.wide, WIDE_VIEWS),
     ...(layout ? { second: oneOf(chosen.second, SQUARE_VIEWS) } : {}),
     ...(small ? { third: oneOf(chosen.third, SMALL_VIEWS), fourth: oneOf(chosen.fourth, SMALL_VIEWS) } : {}),
+    ...(fifth ? { fifth: oneOf(chosen.fifth, SMALL_VIEWS) } : {}),
     ...(chosen.sources === undefined ? {} : { sources: readSources(chosen.sources) }),
     opacity: number(chosen.opacity, 0, 100),
     scene: {
@@ -289,7 +291,7 @@ function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout 
         const [at, tone] = list(change)
         return [number(at, 0), oneOf(tone, TONES)]
       }),
-      boxes: { square: box(boxes.square), wide: box(boxes.wide), ...(layout ? { second: box(boxes.second) } : {}), ...(small ? { third: box(boxes.third), fourth: box(boxes.fourth) } : {}) },
+      boxes: { square: box(boxes.square), wide: box(boxes.wide), ...(layout ? { second: box(boxes.second) } : {}), ...(small ? { third: box(boxes.third), fourth: box(boxes.fourth) } : {}), ...(fifth ? { fifth: box(boxes.fifth) } : {}) },
       ...(drawn.sound === undefined ? {} : { sound: readSound(drawn.sound) }),
       ...(drawn.words === undefined ? {} : { words: list(drawn.words).map(readWord) }),
       ...(layout ? { layout } : {})

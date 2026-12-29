@@ -115,13 +115,14 @@ SlotSource = Annotated[
     SoundSource | None,
     AfterValidator(lambda value: None if value == DEFAULT_SOURCE else value),
 ]
-SOURCE_FIELDS = ("square_source", "second_source", "third_source", "fourth_source")
+SOURCE_FIELDS = ("square_source", "second_source", "third_source", "fourth_source", "fifth_source")
 # 하나라도 정한 곡은 이 값들을 모르는 앱이 열지 못하게 프로젝트 파일 버전을 올린다.
 LAYOUT_FIELDS = (
     "layout",
     "second_view",
     "third_view",
     "fourth_view",
+    "fifth_view",
     *SOURCE_FIELDS,
     "lyric_scale",
     "screen_theme",
@@ -166,14 +167,16 @@ class ExportSettings(StrictModel):
     layout: LayoutChoice | None = Field(default=None, exclude_if=lambda value: value is None)
     # 둘째 네모 칸. 그 칸이 있는 레이아웃에서만 쓰고, 정하지 않으면 끈다.
     second_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
-    # 작은 두 칸. 규칙은 둘째 네모 칸과 같다.
+    # 작은 칸들. 규칙은 둘째 네모 칸과 같다.
     third_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
     fourth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
     # 네모 칸마다 따라갈 소리. 정하지 않으면 보컬과 반주를 함께 따라간다.
     square_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     second_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     third_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     fourth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     # 가사 크기(%). 정하지 않으면 100이다.
     lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
     # 화면 테마. 정하지 않으면 앱 테마를 따른다.
@@ -225,14 +228,16 @@ class ScreenSettings(StrictModel):
     layout: LayoutChoice | None = Field(default=None, exclude_if=lambda value: value is None)
     # 둘째 네모 칸. 그 칸이 있는 레이아웃에서만 쓰고, 정하지 않으면 끈다.
     second_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
-    # 작은 두 칸. 규칙은 둘째 네모 칸과 같다.
+    # 작은 칸들. 규칙은 둘째 네모 칸과 같다.
     third_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
     fourth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
     # 네모 칸마다 따라갈 소리. 정하지 않으면 보컬과 반주를 함께 따라간다.
     square_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     second_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     third_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     fourth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     # 가사 크기(%). 정하지 않으면 100이다.
     lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
     # 화면 테마. 정하지 않으면 앱 테마를 따른다.

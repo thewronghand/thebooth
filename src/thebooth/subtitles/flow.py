@@ -16,6 +16,7 @@ from typing import NamedTuple
 from thebooth import lyric_theme
 from thebooth.lyric_theme import LineFont
 from thebooth.lyrics import LyricUnit
+from thebooth.screen_layout import Split
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.breaks import halves
 from thebooth.subtitles.karaoke import escape
@@ -41,6 +42,7 @@ _HALF_GAP = 12.0  # 가사 칸 안의 위아래 자리 사이
 _NEXT_SIZE = 44.0  # 다음 가사의 원문
 _NEXT_RATIO = 0.8  # 지금 가사보다 클 수 없는 만큼
 _NEXT_GAP = 24.0  # 지금 가사의 번역과 다음 가사가 한 덩이로 보이지 않을 만큼
+_CAPTION_GAP = 10.0  # 낮은 칸에서는 다음 가사가 원문뿐이라 덜 벌려도 된다
 _SLACK = 2.0  # 글자가 진행폭이나 줄 높이 밖으로 조금 나오는 만큼
 
 
@@ -71,12 +73,20 @@ def flows(look: SubtitleLook) -> bool:
     return look.layout.split is not None or look.lyric_scale != 100
 
 
+def split_anchor(split: Split) -> tuple[int, float]:
+    """한 번에 한 가사만 놓는 칸에서 가사를 맞추는 앵커와 x."""
+    left, _, right, _ = split.lyrics
+    return (8, (left + right) / 2) if split.caption else (7, left)
+
+
 def _zones(look: SubtitleLook, scene: Scene | None) -> tuple[_Zone, _Zone]:
     split = look.layout.split
     if split is not None:
         left, top, right, bottom = split.lyrics
         if split.next_top is not None:
-            only = _Zone(7, left, right - left - _SLACK, top, split.next_top - _NEXT_GAP, top)
+            anchor, x = split_anchor(split)
+            floor = split.next_top - (_CAPTION_GAP if split.caption else _NEXT_GAP)
+            only = _Zone(anchor, x, right - left - _SLACK, top, floor, top)
             return only, only
         middle = (top + bottom) / 2
         upper = (top, middle - _HALF_GAP / 2)
@@ -179,18 +189,19 @@ def _placed(fit: _Fit, zone: _Zone, rise: float, look: SubtitleLook) -> BlockLay
     wide = [part.factor * ratio > zone.width for part in fit.parts]
     if fit.ratio < SMALLEST and not any(wide):
         wide[0] = True  # 폭은 맞지만 높이가 넘친다
+    highest, lowest = zone.top + rise * ratio, zone.bottom - height
+    start = zone.start + rise * ratio * (split is not None)
+    if split is not None and split.caption:
+        start = (highest + lowest) / 2
     return BlockLayout(
         zone.anchor,
         zone.x,
-        max(
-            zone.top + rise * ratio,
-            min(zone.start + rise * ratio * (split is not None), zone.bottom - height),
-        ),
+        max(highest, min(start, lowest)),
         lines,
         [part.font for part in fit.parts],
         [(line.size, overflow) for line, overflow in zip(lines, wide, strict=True)],
         Stroke(ratio, flat=split is not None),
-        (zone.x, zone.x + zone.width) if split is not None else (0.0, WIDTH),
+        (split.lyrics[0], split.lyrics[0] + zone.width) if split is not None else (0.0, WIDTH),
     )
 
 
@@ -266,11 +277,13 @@ def next_layouts(
         return []
     left, _, right, bottom = split.lyrics
     top = split.next_top
-    zone = _Zone(7, left, right - left - _SLACK, top, bottom, top)
+    anchor, x = split_anchor(split)
+    zone = _Zone(anchor, x, right - left - _SLACK, top, bottom, top)
     wanted = _NEXT_SIZE / JP_SIZE * min(look.lyric_scale / 100, 1.0)
     layouts: list[BlockLayout] = []
     for unit, current in pairs:
-        brief = replace(unit, translation=None)
+        pronunciation = None if split.caption else unit.pronunciation
+        brief = replace(unit, translation=None, pronunciation=pronunciation)
         stacks = [
             _stacked(rows, brief, False, False)
             for rows in itertools.product(*_choices(brief, look, False, faces))

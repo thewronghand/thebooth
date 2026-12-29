@@ -6,10 +6,12 @@ export interface VisualizerSlots {
   second?: SquareView
   third?: SmallView
   fourth?: SmallView
+  fifth?: SmallView
 }
+export type SmallSlot = 'third' | 'fourth' | 'fifth'
 export type SlotSources = Partial<Record<SlotName, SoundSource>>
 
-export const SLOTS: readonly SlotName[] = ['square', 'second', 'third', 'fourth']
+export const SLOTS: readonly SlotName[] = ['square', 'second', 'third', 'fourth', 'fifth']
 export const SOURCE_NAMES: Record<SoundSource, string> = { vocals: '보컬', mr: 'MR', both: '보컬+MR' }
 const SOUNDLESS_VIEWS: ReadonlySet<SquareView> = new Set<SquareView>(['off', 'graph', 'trail', 'radar', 'ring'])
 export const drawsSound = (view: SquareView | undefined): boolean => view !== undefined && !SOUNDLESS_VIEWS.has(view)
@@ -104,18 +106,19 @@ export const VIEW_NAMES: Record<SquareView | WideView, string> = {
   keys: 'Keys'
 }
 
-export const LAYOUT_NAMES: Record<LayoutChoice | 'full', string> = { full: '전체 배경', tall: '세로 그림', sheet: '가사 판', collage: '콜라주', strip: '띠' }
+export const LAYOUT_NAMES: Record<LayoutChoice | 'full', string> = { full: '전체 배경', tall: '세로 그림', sheet: '가사 판', collage: '콜라주', strip: '띠', gauge: '계기 가득' }
 
-export const hasSmallSlots = (layout: LayoutChoice | null | undefined): boolean => layout === 'collage' || layout === 'strip'
+const SMALL_SLOTS: Record<LayoutChoice, readonly SmallSlot[]> = { tall: [], sheet: [], collage: ['third', 'fourth'], strip: ['third', 'fourth'], gauge: ['third', 'fourth', 'fifth'] }
+export const smallSlots = (layout: LayoutChoice | null | undefined): readonly SmallSlot[] => layout ? SMALL_SLOTS[layout] : []
 
-type SplitFields = Pick<ExportSettings, 'second_view' | 'third_view' | 'fourth_view'>
+type SplitFields = Pick<ExportSettings, 'second_view' | `${SmallSlot}_view`>
 
 export const hasFramedCells = (layout?: LayoutChoice | null): boolean => layout === 'sheet' || layout === 'strip'
 
-export function splitViews(layout: LayoutChoice | null | undefined, { second_view, third_view, fourth_view }: Partial<SplitFields>): Pick<VisualizerSlots, 'second' | 'third' | 'fourth'> {
+export function splitViews(layout: LayoutChoice | null | undefined, views: Partial<SplitFields>): Pick<VisualizerSlots, 'second' | SmallSlot> {
   return {
-    ...(layout ? { second: second_view ?? 'off' } : {}),
-    ...(hasSmallSlots(layout) ? { third: third_view ?? 'off', fourth: fourth_view ?? 'off' } : {})
+    ...(layout ? { second: views.second_view ?? 'off' } : {}),
+    ...Object.fromEntries(smallSlots(layout).map((slot) => [slot, views[`${slot}_view`] ?? 'off']))
   }
 }
 
@@ -134,5 +137,5 @@ export function visualizerOn(slots: VisualizerSlots): boolean {
 }
 
 export function visualizerLabel(slots: VisualizerSlots): string {
-  return [slots.square, slots.second, slots.third, slots.fourth, slots.wide].filter((view) => view !== undefined && view !== 'off').map((view) => VIEW_NAMES[view]).join(' + ')
+  return [slots.square, slots.second, slots.third, slots.fourth, slots.fifth, slots.wide].filter((view) => view !== undefined && view !== 'off').map((view) => VIEW_NAMES[view]).join(' + ')
 }

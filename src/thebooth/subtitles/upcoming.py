@@ -9,7 +9,7 @@ from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.blocks import Block, singing_order
 from thebooth.subtitles.colors import text_color
 from thebooth.subtitles.events import Lettering, Spot, event
-from thebooth.subtitles.flow import next_layouts
+from thebooth.subtitles.flow import next_layouts, split_anchor
 from thebooth.subtitles.karaoke import escape
 from thebooth.subtitles.layout import BlockLayout
 from thebooth.subtitles.typefaces import Faces
@@ -21,11 +21,12 @@ _FAINT = r"\1a&H50&"
 
 
 def next_spot(look: SubtitleLook) -> Spot | None:
-    """다음 가사 자리의 왼쪽 위. 다음 가사가 없는 동안에는 카운트다운이 쓴다."""
+    """다음 가사 자리의 앵커와 위. 다음 가사가 없는 동안에는 카운트다운이 쓴다."""
     split, resolution = look.layout.split, look.resolution
     if split is None or split.next_top is None:
         return None
-    return Spot(7, coordinate(split.lyrics[0], resolution), coordinate(split.next_top, resolution))
+    anchor, x = split_anchor(split)
+    return Spot(anchor, coordinate(x, resolution), coordinate(split.next_top, resolution))
 
 
 def _events(layout: BlockLayout, times: str, look: SubtitleLook) -> list[str]:

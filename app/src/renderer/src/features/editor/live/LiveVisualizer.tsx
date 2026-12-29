@@ -38,7 +38,7 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
   const style = useVisualizerStyle(theme)
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
-  const query = JSON.stringify({ square_view: square, wide_view: wide, second_view: split?.second, third_view: split?.third, fourth_view: split?.fourth, ...sourceQuery(split?.sources ?? {}), layout, box_tone: boxTone, background })
+  const query = JSON.stringify({ square_view: square, wide_view: wide, second_view: split?.second, third_view: split?.third, fourth_view: split?.fourth, fifth_view: split?.fifth, ...sourceQuery(split?.sources ?? {}), layout, box_tone: boxTone, background })
   const wanted = `${songId}\n${revision}\n${query}`
   const [loaded, setLoaded] = useState<{ wanted: string; data: VisualizerScene | null; failure: string | null } | null>(null)
   const current = loaded?.wanted === wanted ? loaded : null

@@ -13,7 +13,7 @@ from thebooth.video_options import Background, Closeup
 
 # (왼쪽, 위, 오른쪽, 아래)
 Box = tuple[float, float, float, float]
-LayoutChoice = Literal["tall", "sheet", "collage", "strip"]
+LayoutChoice = Literal["tall", "sheet", "collage", "strip", "gauge"]
 
 
 @dataclass(frozen=True)
@@ -25,8 +25,9 @@ class Split:
     절반을 번갈아 쓴다. `closeup`은 같은 그림을 확대해 한 번 더 놓는 칸이다. `bare_squares`면
     네모난 두 칸에 테두리를 그리지 않는다. `ruled`면 칸들이 서로 맞닿고, 칸마다 테두리를 그리는
     대신 모든 칸 사이에 줄을 하나씩만 긋는다. `gray_contrast`가 있으면 그림을 흑백으로 바꿔 이
-    배율로 대비를 키우고 그 위에 추적선을 그린다. `small`은 작은 두 칸이고, 그 칸을 쓰는
-    배치에만 있다.
+    배율로 대비를 키우고 그 위에 추적선을 그린다. `small`은 작은 칸들이고, 그 칸을 쓰는
+    배치에만 있다. `caption`이면 가사가 화면 아래의 낮은 칸에 자막처럼 놓인다. 가운데를 맞추고,
+    다음 가사는 원문만 보인다.
     """
 
     name: LayoutChoice
@@ -41,7 +42,8 @@ class Split:
     bare_squares: bool = False
     ruled: bool = False
     gray_contrast: float | None = None
-    small: tuple[Box, Box] | None = None
+    small: tuple[Box, ...] = ()
+    caption: bool = False
 
 
 @dataclass(frozen=True)
@@ -150,11 +152,33 @@ STRIP_SMALL = replace(
         small=((28.0, 500.0, 288.0, 636.0), (288.0, 500.0, 500.0, 636.0)),
     ),
 )
+_GAUGE_WIDE: Box = (296.0, 28.0, 816.0, 196.0)
+GAUGE = ScreenLayout(
+    square=(964.0, 224.0, 1252.0, 432.0),
+    wide=_GAUGE_WIDE,
+    wide_alone=_GAUGE_WIDE,
+    split=Split(
+        name="gauge",
+        picture=(28.0, 28.0, 268.0, 432.0),
+        lyrics=(28.0, 452.0, 1252.0, 644.0),
+        second=(296.0, 224.0, 644.0, 432.0),
+        footer=(28.0, 664.0, 1252.0, 692.0),
+        lyric_size=44.0,
+        next_top=608.0,
+        small=(
+            (844.0, 28.0, 1024.0, 196.0),
+            (1052.0, 28.0, 1252.0, 196.0),
+            (672.0, 224.0, 936.0, 432.0),
+        ),
+        caption=True,
+    ),
+)
 _SPLITS: dict[LayoutChoice, ScreenLayout] = {
     "tall": TALL,
     "sheet": SHEET,
     "collage": COLLAGE,
     "strip": STRIP,
+    "gauge": GAUGE,
 }
 # 작은 두 칸을 하나라도 쓸 때의 배치. 쓰지 않으면 그 자리를 옆 칸이 넓게 쓴다.
 _WITH_SMALL: dict[LayoutChoice, ScreenLayout] = {"collage": COLLAGE_SMALL, "strip": STRIP_SMALL}

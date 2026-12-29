@@ -103,11 +103,11 @@ describe('소리를 그리는 네 그림', () => {
   })
 
   it('쉬는 구간에도 판을 남기는 레이아웃에서는 노래가 쉬어도 계속 그린다', () => {
-    const boxes = { square: [0, 0, 300, 300], wide: [0, 0, 1, 1], second: [300, 0, 600, 300], third: [600, 0, 706, 170], fourth: [600, 200, 706, 370] } as VisualizerScene['boxes']
+    const boxes = { square: [0, 0, 300, 300], wide: [0, 0, 1, 1], second: [300, 0, 600, 300], third: [600, 0, 706, 170], fourth: [600, 200, 706, 370], fifth: [600, 400, 706, 570] } as VisualizerScene['boxes']
     const scene: VisualizerScene = { notes: [[20, 21, 60]], levels: [], level_rate: 20, shade: [], boxes }
-    const split = { second: 'ring', third: 'wave', fourth: 'ridge' } as const
+    const split = { second: 'ring', third: 'wave', fourth: 'ridge', fifth: 'spectrum' } as const
     const painters = livePainters(scene, 'graph', 'off', 0, 'smooth', split)
-    expect(painters.map(({ box }) => box)).toEqual([boxes.square, boxes.second, boxes.third, boxes.fourth])
+    expect(painters.map(({ box }) => box)).toEqual([boxes.square, boxes.second, boxes.third, boxes.fourth, boxes.fifth])
     const drawn = (panelsStay: boolean) => {
       const { context, calls: made } = recorder()
       paintFrame(context, painters, { ...lookOf(scene, 90, 'smooth'), panelsStay }, 5, 1, () => null)
@@ -116,7 +116,7 @@ describe('소리를 그리는 네 그림', () => {
     expect(drawn(false)).toBe(0)
     expect(drawn(true)).toBeGreaterThan(16)
     const dots = livePainters(scene, 'graph', 'off', 0, 'dots', split)
-    expect(dots.map(({ steady }) => steady)).toEqual([false, true, true, true])
+    expect(dots.map(({ steady }) => steady)).toEqual([false, true, true, true, true])
   })
 
   it('원형 박자 계기는 지금 마디 번호와 빠르기를 적고, 부른 음만 진하게 그린다', () => {

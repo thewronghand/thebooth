@@ -37,6 +37,7 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
       secondView: visualizer?.second ?? 'off',
       thirdView: visualizer?.third,
       fourthView: visualizer?.fourth,
+      fifthView: visualizer?.fifth,
       sources: visualizer?.sources,
       layout: layout?.name,
       screenTheme: theme,

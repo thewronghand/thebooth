@@ -1,5 +1,5 @@
 import type { BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, Song, SmallView, SquareView, VideoBackground, WideView } from '@/lib/api'
-import { SLOTS, hasSmallSlots, savedSources, splitViews, usedSources, visualizerSlots, type SlotSources } from './visualizer'
+import { SLOTS, smallSlots, savedSources, splitViews, usedSources, visualizerSlots, type SlotSources, type SmallSlot } from './visualizer'
 
 export interface MonitorSettings {
   background: VideoBackground
@@ -15,6 +15,7 @@ export interface MonitorSettings {
   secondView?: SquareView
   thirdView?: SmallView
   fourthView?: SmallView
+  fifthView?: SmallView
   sources?: SlotSources
   layout?: LayoutChoice
   lyricScale?: number
@@ -53,6 +54,7 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     secondView: song.export_defaults?.second_view ?? 'off',
     thirdView: song.export_defaults?.third_view,
     fourthView: song.export_defaults?.fourth_view,
+    fifthView: song.export_defaults?.fifth_view,
     sources: savedSources(song.export_defaults),
     layout: song.export_defaults?.layout,
     lyricScale: song.export_defaults?.lyric_scale ?? 100,
@@ -65,12 +67,13 @@ function savedSecondView({ layout, secondView }: MonitorSettings): SquareView | 
   return layout === undefined || secondView === undefined || secondView === 'off' ? null : secondView
 }
 
-function savedSmallView(layout: LayoutChoice | undefined, view: SmallView | undefined): SmallView | null {
-  return !hasSmallSlots(layout) || view === undefined || view === 'off' ? null : view
+function savedSmallView(settings: MonitorSettings, slot: SmallSlot): SmallView | null {
+  const view = settings[`${slot}View`]
+  return !smallSlots(settings.layout).includes(slot) || view === undefined || view === 'off' ? null : view
 }
 
-export function drawnSources({ layout, squareView, secondView, thirdView, fourthView, sources = {} }: MonitorSettings): SlotSources {
-  return usedSources({ square: squareView, ...splitViews(layout, { second_view: secondView, third_view: thirdView, fourth_view: fourthView }) }, sources)
+export function drawnSources({ layout, squareView, secondView, thirdView, fourthView, fifthView, sources = {} }: MonitorSettings): SlotSources {
+  return usedSources({ square: squareView, ...splitViews(layout, { second_view: secondView, third_view: thirdView, fourth_view: fourthView, fifth_view: fifthView }) }, sources)
 }
 
 export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): ScreenSettingsPatch {
@@ -87,9 +90,10 @@ export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): S
   if (draft.wideView && draft.wideView !== applied.wideView) patch.wide_view = draft.wideView
   if (draft.layout !== applied.layout) patch.layout = draft.layout ?? null
   if (savedSecondView(draft) !== savedSecondView(applied)) patch.second_view = savedSecondView(draft)
-  const [third, fourth] = [savedSmallView(draft.layout, draft.thirdView), savedSmallView(draft.layout, draft.fourthView)]
-  if (third !== savedSmallView(applied.layout, applied.thirdView)) patch.third_view = third
-  if (fourth !== savedSmallView(applied.layout, applied.fourthView)) patch.fourth_view = fourth
+  for (const slot of ['third', 'fourth', 'fifth'] as const) {
+    const view = savedSmallView(draft, slot)
+    if (view !== savedSmallView(applied, slot)) patch[`${slot}_view`] = view
+  }
   const [before, after] = [drawnSources(applied), drawnSources(draft)]
   for (const slot of SLOTS) if (after[slot] !== before[slot]) patch[`${slot}_source`] = after[slot] ?? null
   if (draft.lyricScale && draft.lyricScale !== applied.lyricScale) patch.lyric_scale = draft.lyricScale === 100 ? null : draft.lyricScale

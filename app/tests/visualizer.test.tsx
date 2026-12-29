@@ -45,6 +45,7 @@ describe('비주얼라이저 칸', () => {
     expect(legends('sheet')).toEqual(['비주얼라이저', '오른쪽', '왼쪽 아래', '가운데 아래'])
     expect(legends('collage')).toEqual(['비주얼라이저', '오른쪽 위', '오른쪽 아래', '왼쪽 가운데', '왼쪽 아래', '가사 아래'])
     expect(legends('strip')).toEqual(['비주얼라이저', '맨 아래 첫째', '맨 아래 둘째', '맨 아래 셋째', '맨 아래 넷째', '맨 위'])
+    expect(legends('gauge')).toEqual(['비주얼라이저', '위 가운데', '위 오른쪽', '아래 왼쪽', '아래 가운데', '아래 오른쪽', '위 왼쪽'])
     expect(legends()).toEqual(['비주얼라이저', '왼쪽', '아래'])
   })
 
@@ -56,6 +57,9 @@ describe('비주얼라이저 칸', () => {
     expect(visualizerLabel({ ...slots, fourth: 'ridge' })).toBe('Radar + Melody Trail + Waveform + Ridgeline + Pitch Bars')
     expect(splitViews('tall', { third_view: 'wave' })).toEqual({ second: 'off' })
     expect(splitViews('strip', { third_view: 'wave' })).toEqual({ second: 'off', third: 'wave', fourth: 'off' })
+    expect(splitViews('strip', { fifth_view: 'ridge' })).not.toHaveProperty('fifth')
+    expect(splitViews('gauge', { third_view: 'wave', fifth_view: 'plexus' })).toEqual({ second: 'off', third: 'wave', fourth: 'off', fifth: 'plexus' })
+    expect(visualizerOn({ square: 'off', wide: 'off', fifth: 'ridge' })).toBe(true)
     expect(splitViews(undefined, { second_view: 'graph' })).toEqual({})
   })
 

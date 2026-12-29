@@ -38,7 +38,7 @@ def add_screen_preview(app: FastAPI, state: ServerState) -> None:
                 dots=body.screen_dots,
                 layout=body.layout,
                 second_view=body.second_view,
-                small_views=(body.third_view, body.fourth_view),
+                small_views=(body.third_view, body.fourth_view, body.fifth_view),
                 lyric_scale=body.lyric_scale,
             )
             ass, overflow, problems, words = song_library.preview_subtitles(
@@ -129,12 +129,13 @@ def add_visualizer_scene(app: FastAPI, state: ServerState) -> None:
                     background=query.background,
                     layout=query.layout,
                     second_view=query.second_view,
-                    small_views=(query.third_view, query.fourth_view),
+                    small_views=(query.third_view, query.fourth_view, query.fifth_view),
                     sources=SlotSources.chosen(
                         query.square_source,
                         query.second_source,
                         query.third_source,
                         query.fourth_source,
+                        query.fifth_source,
                     ),
                 ),
             )

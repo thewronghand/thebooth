@@ -27,14 +27,16 @@ export interface ExportDefaults {
   square_view?: SquareView
   wide_view?: 'off' | 'bars' | 'heat' | 'rhythm'
   box_tone?: 'dark' | 'light' | 'auto'
-  layout?: 'tall' | 'sheet' | 'collage' | 'strip'
+  layout?: 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge'
   second_view?: SquareView
   third_view?: SmallView
   fourth_view?: SmallView
+  fifth_view?: SmallView
   square_source?: 'vocals' | 'mr' | 'both'
   second_source?: 'vocals' | 'mr' | 'both'
   third_source?: 'vocals' | 'mr' | 'both'
   fourth_source?: 'vocals' | 'mr' | 'both'
+  fifth_source?: 'vocals' | 'mr' | 'both'
   lyric_scale?: number
   screen_theme?: 'default' | 'terminal' | 'rpg'
   screen_dots?: boolean
@@ -123,7 +125,7 @@ export interface RecordingFile { path: string }
 export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
 export interface SavedTiming { blocks: TimingBlock[]; problems: TimingProblem[] }
 export interface SceneLayout {
-  name: 'tall' | 'sheet' | 'collage' | 'strip'
+  name: 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge'
   picture: LayerBox
   canvas: StyleColors
   panels_stay: boolean
@@ -252,7 +254,7 @@ export interface TimingProblem { index: number; level: 'error' | 'warning'; code
 export interface TitleCard { seconds: number }
 export interface UnreadableSong { id: string; title: string; added_at: null; status: SongStatus; has_lyrics: false; unreadable: true; job: null }
 export interface Variant { key: number; gender: Gender }
-export interface VisualizerBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox }
+export interface VisualizerBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox; fifth?: LayerBox }
 export interface VisualizerFrameSpec {
   notes: VocalNote[]
   levels: number[]
@@ -265,11 +267,13 @@ export interface VisualizerFrameSpec {
   second_view?: SquareView
   third_view?: SmallView
   fourth_view?: SmallView
+  fifth_view?: SmallView
   id: string
   square_source: 'vocals' | 'mr' | 'both'
   second_source: 'vocals' | 'mr' | 'both'
   third_source: 'vocals' | 'mr' | 'both'
   fourth_source: 'vocals' | 'mr' | 'both'
+  fifth_source: 'vocals' | 'mr' | 'both'
   square_view: SquareView
   wide_view: 'off' | 'bars' | 'heat' | 'rhythm'
   style: 'smooth' | 'dots' | 'rpg'

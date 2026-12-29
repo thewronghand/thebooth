@@ -33,6 +33,7 @@ from thebooth.visualizer.payload import (
     VisualizerFrameSpec,
     VisualizerRequests,
     scene_payload,
+    small_views,
 )
 
 FPS = 30
@@ -59,9 +60,8 @@ def _boxes(slots: Slots, layout: ScreenLayout) -> tuple[Box | None, Box | None, 
     split = layout.split
     rest: list[Box] = []
     if split is not None:
-        third, fourth = split.small or (None, None)
-        places = ((slots.second, split.second), (slots.third, third), (slots.fourth, fourth))
-        rest = [box for style, box in places if style is not None and box is not None]
+        places = zip((slots.second, *slots.small), (split.second, *split.small), strict=False)
+        rest = [box for style, box in places if style is not None]
     return (
         layout.square if slots.square is not None else None,
         layout.wide_box(slots.square is not None) if slots.wide is not None else None,
@@ -206,9 +206,7 @@ class FrameRequest:
         extra: SplitSlots = {}
         if layout.split is not None:
             extra["second_view"] = slots.second or "off"
-            if layout.split.small is not None:
-                extra["third_view"] = slots.third or "off"
-                extra["fourth_view"] = slots.fourth or "off"
+            extra.update(small_views(slots, layout.split))
         self.spec: VisualizerFrameSpec = {
             **scene_payload(
                 scene.notes,
@@ -225,6 +223,7 @@ class FrameRequest:
             "second_source": slots.sources.second,
             "third_source": slots.sources.third,
             "fourth_source": slots.sources.fourth,
+            "fifth_source": slots.sources.fifth,
             "wide_view": slots.wide or "off",
             "style": style,
             "dots": dots,

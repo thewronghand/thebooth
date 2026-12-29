@@ -1277,6 +1277,26 @@ describe('편집기 상단과 화면 설정', () => {
       await choose('strip')
       expect(pickedViews()).toEqual({ square: 'off', wide: 'bars', second: 'graph', third: 'wave', fourth: 'ridge' })
     })
+    it('계기 가득은 비어 있는 칸을 저마다 다른 비주얼라이저로 채운다', async () => {
+      await mount(imaged({ square_view: 'off' }))
+      await choose('gauge')
+      expect(slots()).toEqual({ square: 'radar', wide: 'bars', second: 'ridge', third: 'ring', fourth: 'spectrum', fifth: 'plexus', tone: 'light', layout: 'gauge' })
+    })
+    it('계기 가득에서 고른 작은 세 칸을 화면에 보이고 저장한다', async () => {
+      const updateSong = vi.fn().mockImplementation(async () => imaged())
+      api = { ...api, updateSong } as unknown as Api
+      await mount(imaged({ layout: 'gauge', square_view: 'radar', wide_view: 'bars', second_view: 'ridge', third_view: 'ring', fourth_view: 'spectrum', fifth_view: 'plexus' }))
+      const chosen = { third: 'wave', fourth: 'ridge', fifth: 'spectrum' } as const
+      chooseViews(chosen); await parent!.flush()
+      expect(pickedViews()).toMatchObject(chosen)
+      await apply()
+      expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { third_view: 'wave', fourth_view: 'ridge', fifth_view: 'spectrum' } })
+    })
+    it('저장된 띠에서 계기 가득으로 바꾸면 비워 둔 칸은 두고 새로 생긴 칸만 채운다', async () => {
+      await mount(imaged({ layout: 'strip', square_view: 'radar', wide_view: 'bars', second_view: 'trail', third_view: 'wave' }))
+      await choose('gauge')
+      expect(pickedViews()).toEqual({ square: 'radar', wide: 'bars', second: 'trail', third: 'wave', fifth: 'plexus' })
+    })
     it('띠는 둘째 칸을 Melody Trail로 채운다', async () => {
       await mount(imaged())
       await choose('strip')

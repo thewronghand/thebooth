@@ -11,6 +11,7 @@ from thebooth.tone import Shade, Tone
 from thebooth.visualizer.common import (
     LEVEL_RATE,
     LyricWord,
+    Slots,
     SmallView,
     SoundSource,
     SquareView,
@@ -68,6 +69,7 @@ class VisualizerBoxes(TypedDict):
     second: NotRequired[LayerBox]
     third: NotRequired[LayerBox]
     fourth: NotRequired[LayerBox]
+    fifth: NotRequired[LayerBox]
 
 
 class VisualizerScene(TypedDict):
@@ -106,6 +108,7 @@ class SplitSlots(TypedDict):
     second_view: NotRequired[SquareView]
     third_view: NotRequired[SmallView]
     fourth_view: NotRequired[SmallView]
+    fifth_view: NotRequired[SmallView]
 
 
 class VisualizerFrameSpec(VisualizerScene, SplitSlots):
@@ -114,6 +117,7 @@ class VisualizerFrameSpec(VisualizerScene, SplitSlots):
     second_source: SoundSource
     third_source: SoundSource
     fourth_source: SoundSource
+    fifth_source: SoundSource
     square_view: SquareView
     wide_view: WideView
     style: VisualizerStyle
@@ -168,9 +172,22 @@ def slot_boxes(layout: ScreenLayout, square: bool) -> VisualizerBoxes:
     boxes: VisualizerBoxes = {"square": layout.square, "wide": layout.wide_box(square)}
     if layout.split is not None:
         boxes["second"] = layout.split.second
-        if layout.split.small is not None:
-            boxes["third"], boxes["fourth"] = layout.split.small
+        small = layout.split.small
+        if small:
+            boxes["third"], boxes["fourth"] = small[:2]
+        if len(small) > 2:
+            boxes["fifth"] = small[2]
     return boxes
+
+
+def small_views(slots: Slots, split: Split) -> SplitSlots:
+    views: SplitSlots = {}
+    if split.small:
+        views["third_view"] = slots.third or "off"
+        views["fourth_view"] = slots.fourth or "off"
+    if len(split.small) > 2:
+        views["fifth_view"] = slots.fifth or "off"
+    return views
 
 
 def scene_payload(

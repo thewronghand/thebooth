@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from thebooth.subtitles.typefaces import Faces, Metrics
-from thebooth.subtitles.widths import box_width_factor
+from thebooth.subtitles.widths import ANCHOR_SHARE, box_width_factor
 from thebooth.video_options import Resolution, coordinate, dimensions
 
 Bounds = tuple[int, int, int, int]
@@ -51,13 +51,10 @@ def box_bounds(
 ) -> Bounds:
     # 720p 기준 좌우 24px, 상단 18px, 하단 22px 및 외곽선·그림자 여유.
     widths = [row.width(faces) for row in rows]
-    left = min(
-        x + row.dx - (width if anchor == 9 else 0) - 24
-        for row, width in zip(rows, widths, strict=True)
-    )
+    share = ANCHOR_SHARE[anchor]
+    left = min(x + row.dx - width * share - 24 for row, width in zip(rows, widths, strict=True))
     right = max(
-        x + row.dx + (width if anchor == 7 else 0) + 24
-        for row, width in zip(rows, widths, strict=True)
+        x + row.dx + width * (1 - share) + 24 for row, width in zip(rows, widths, strict=True)
     )
     bottom = max(row.bottom() for row in rows)
     screen_w, screen_h = dimensions(resolution)

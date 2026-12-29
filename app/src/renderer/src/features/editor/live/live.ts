@@ -22,8 +22,8 @@ import { Waveform } from './wave'
 type Painter = new (scene: Scene, box: LayerBox, dots?: boolean) => SlotPainter
 type LiveSquare = Exclude<SquareView, 'off' | ArtView>
 type LiveWide = Exclude<WideView, 'off'>
-export interface SlotBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox }
-export interface SplitViews { second?: SquareView; third?: SmallView; fourth?: SmallView; sources?: Partial<Record<SlotName, SoundSource>> }
+export interface SlotBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox; fifth?: LayerBox }
+export interface SplitViews { second?: SquareView; third?: SmallView; fourth?: SmallView; fifth?: SmallView; sources?: Partial<Record<SlotName, SoundSource>> }
 
 const SQUARE_PAINTERS: Readonly<Record<LiveSquare, Painter>> = { radar: Radar, graph: Graph, trail: Trail, ring: Ring, spectrum: Spectrum, ridge: Ridge, wave: Waveform }
 const isArt = (view: SquareView): view is ArtView => view in PIECES
@@ -35,9 +35,9 @@ const RECOLORS: Readonly<Record<VisualizerStyle, Recolor | undefined>> = { smoot
 
 export function lookOf(data: Pick<VisualizerScene, 'shade' | 'boxes' | 'layout'>, opacity: number, style: VisualizerStyle): Look {
   const shade: readonly ShadeChange[] = data.shade.length > 0 ? data.shade : [[0, 'dark']]
-  const { square, wide, second, third, fourth } = data.boxes
+  const { square, wide, second, third, fourth, fifth } = data.boxes
   const squares = second ? [square, second] : [square]
-  const small = [third, fourth].filter((box) => box !== undefined)
+  const small = [third, fourth, fifth].filter((box) => box !== undefined)
   const bare = data.layout?.ruled ? [...squares, ...small, wide] : data.layout?.bare_squares ? squares : null
   return {
     shade, opacity, recolor: RECOLORS[style],
@@ -53,7 +53,7 @@ export function sceneOf(notes: readonly Note[], { levels, level_rate: levelRate,
   return { notes, levels, levelRate, sound: decoded('both'), alone: { vocals: decoded('vocals'), mr: decoded('mr') }, words }
 }
 
-export function slotPainters(scene: Scene, square: SquareView, wide: WideView, boxes: SlotBoxes, style: VisualizerStyle = 'smooth', { second, third, fourth, sources = {}, dots: chosen }: Drawing = {}): SlotPainter[] {
+export function slotPainters(scene: Scene, square: SquareView, wide: WideView, boxes: SlotBoxes, style: VisualizerStyle = 'smooth', { second, third, fourth, fifth, sources = {}, dots: chosen }: Drawing = {}): SlotPainter[] {
   if (scene.notes.length === 0) return []
   const dots = drawsDots(style, chosen)
   const dotted = (painter: SlotPainter): SlotPainter => dots ? new Dots(painter) : painter
@@ -69,7 +69,8 @@ export function slotPainters(scene: Scene, square: SquareView, wide: WideView, b
     ...(wide === 'off' ? [] : [dotted(new WIDE_PAINTERS[wide](scene, boxes.wide, dots))]),
     ...squarePainter('second', second),
     ...squarePainter('third', third),
-    ...squarePainter('fourth', fourth)
+    ...squarePainter('fourth', fourth),
+    ...squarePainter('fifth', fifth)
   ]
 }
 

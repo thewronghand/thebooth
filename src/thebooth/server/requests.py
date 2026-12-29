@@ -217,6 +217,7 @@ class PreviewSubtitlesRequest(BaseModel):
     second_view: SquareView | None = None
     third_view: SmallView | None = None
     fourth_view: SmallView | None = None
+    fifth_view: SmallView | None = None
     lyric_scale: library.LyricScale = None
     background: video_options.Background | None = None
     visualizer_style: VisualizerStyle = "smooth"
@@ -228,6 +229,7 @@ class VisualizerSceneQuery(BaseModel):
     second_source: SoundSource | None = None
     third_source: SoundSource | None = None
     fourth_source: SoundSource | None = None
+    fifth_source: SoundSource | None = None
     square_view: SquareView | None = None
     wide_view: WideView | None = None
     box_tone: ToneChoice | None = None
@@ -236,6 +238,7 @@ class VisualizerSceneQuery(BaseModel):
     second_view: SquareView | None = None
     third_view: SmallView | None = None
     fourth_view: SmallView | None = None
+    fifth_view: SmallView | None = None
 
 
 class VisualizerFailure(BaseModel):
