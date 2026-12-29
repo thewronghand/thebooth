@@ -49,6 +49,8 @@ const SILENT: Scene = { ...FULL, sound: { levels: { rate: 30, count: 48, values:
 const pixels = (data: Uint8ClampedArray) => createHash('sha256').update(data).digest('hex')
 let sheets: { width: number; height: number; calls: Call[] }[] = []
 let developed: Uint8ClampedArray[] = []
+let returned: Uint8ClampedArray[] = []
+const read = new WeakSet<Uint8ClampedArray>()
 
 function letters(width: number, height: number): ImageData {
   const image = new ImageData(width, height)
@@ -59,6 +61,7 @@ function letters(width: number, height: number): ImageData {
 beforeEach(() => {
   sheets = []
   developed = []
+  returned = []
   vi.stubGlobal('ImageData', class {
     readonly data: Uint8ClampedArray
     constructor(readonly width: number, readonly height: number) { this.data = new Uint8ClampedArray(width * height * 4) }
@@ -72,8 +75,13 @@ beforeEach(() => {
       const extra = Object.fromEntries<(...args: unknown[]) => unknown>(EXTRA_METHODS.map((name) => [name, (...args) => { calls.push([name, ...args]) }]))
       const gradient = (...args: unknown[]) => { calls.push(['gradient', ...args]); return { addColorStop: (...stop: unknown[]) => { calls.push(['stop', ...stop]) } } }
       extra.arc = (...args) => { if (Number(args[2]) < 0) throw new Error(`음수 반지름 ${String(args[2])}`); calls.push(['arc', ...args]) }
-      extra.putImageData = (image: unknown) => { const { data } = image as ImageData; developed.push(data); calls.push(['putImageData', pixels(data)]) }
-      extra.getImageData = (_x: unknown, _y: unknown, width: unknown, height: unknown) => { calls.push(['getImageData', width, height]); return letters(Number(width), Number(height)) }
+      extra.putImageData = (image: unknown) => { const { data } = image as ImageData; developed.push(data); if (read.has(data)) returned.push(data); calls.push(['putImageData', pixels(data)]) }
+      extra.getImageData = (_x: unknown, _y: unknown, width: unknown, height: unknown) => {
+        calls.push(['getImageData', width, height])
+        const image = letters(Number(width), Number(height))
+        read.add(image.data)
+        return image
+      }
       extra.createImageData = (width: unknown, height: unknown) => new ImageData(Number(width), Number(height))
       return new Proxy(known, { get: (object, key: string) => extra[key] ?? (key.endsWith('Gradient') ? gradient : object[key]) })
     }
@@ -311,16 +319,27 @@ describe('새 비주얼라이저 그림', () => {
   })
 
   const GLOWING: ReadonlySet<ArtView> = new Set<ArtView>(['curtain', 'kurage', 'drift', 'starwords', 'berries'])
+  const channels = (color: string) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16))
   const DOT_COLORS = [THEME_COLORS.dots.dark, THEME_COLORS.dots.light, THEME_COLORS.rpg.dark, THEME_COLORS.rpg.light]
-    .map(({ ground, hues, ink }) => [ground, ...hues, ink].map((color) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16))))
+    .map(({ ground, hues, ink }) => [ground, ...hues, ink].map(channels))
   const lightness = ([red, green, blue]: readonly number[]) => 0.299 * red + 0.587 * green + 0.114 * blue
 
-  it('색이 번지는 그림은 도트 테마에서만 색을 단계로 끊는다', () => {
+  it('색이 번지는 그림은 도트 테마에서만, 다 그린 뒤에 색을 단계로 끊는다', () => {
     for (const style of STYLES) {
       for (const view of VIEWS) {
+        returned = []
         const [calls] = painted(view, [9.2], { style })
-        const stepped = calls.some(([name]) => name === 'getImageData')
-        if (view !== 'tumbler') expect([style, view, stepped]).toEqual([style, view, style !== 'smooth' && GLOWING.has(view)])
+        const stepped = style !== 'smooth' && GLOWING.has(view)
+        expect([style, view, returned.length]).toEqual([style, view, stepped ? 1 : 0])
+        if (!stepped) continue
+        const { ground, hues, ink } = THEME_COLORS[style].dark
+        const allowed = new Set(ramp([ground, ...hues, ink].map(channels)).map(String))
+        const [data] = returned
+        expect(Array.from({ length: 28 }, (_, dot) => String([...data.slice(dot * 4, dot * 4 + 3)])).every((color) => allowed.has(color))).toBe(true)
+        const names = calls.map(([name]) => name)
+        const after = names.slice(names.lastIndexOf('getImageData') + 1)
+        expect([style, view, after.filter((name) => ['drawImage', 'gradient', 'fillRect'].includes(name))]).toEqual([style, view, []])
+        if (view === 'starwords') expect(after).toContain('fillText')
       }
     }
   })
