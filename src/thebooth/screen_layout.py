@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from thebooth.video_options import Background, Closeup
@@ -25,7 +25,8 @@ class Split:
     절반을 번갈아 쓴다. `closeup`은 같은 그림을 확대해 한 번 더 놓는 칸이다. `bare_squares`면
     네모난 두 칸에 테두리를 그리지 않는다. `ruled`면 칸들이 서로 맞닿고, 칸마다 테두리를 그리는
     대신 모든 칸 사이에 줄을 하나씩만 긋는다. `gray_contrast`가 있으면 그림을 흑백으로 바꿔 이
-    배율로 대비를 키우고 그 위에 추적선을 그린다.
+    배율로 대비를 키우고 그 위에 추적선을 그린다. `small`은 작은 두 칸이고, 그 칸을 쓰는
+    배치에만 있다.
     """
 
     name: LayoutChoice
@@ -40,6 +41,7 @@ class Split:
     bare_squares: bool = False
     ruled: bool = False
     gray_contrast: float | None = None
+    small: tuple[Box, Box] | None = None
 
 
 @dataclass(frozen=True)
@@ -109,6 +111,18 @@ COLLAGE = ScreenLayout(
         bare_squares=True,
     ),
 )
+assert COLLAGE.split is not None and COLLAGE.split.closeup is not None
+_COLLAGE_SMALL_WIDE: Box = (296.0, 420.0, 960.0, 636.0)
+COLLAGE_SMALL = replace(
+    COLLAGE,
+    wide=_COLLAGE_SMALL_WIDE,
+    wide_alone=_COLLAGE_SMALL_WIDE,
+    split=replace(
+        COLLAGE.split,
+        closeup=replace(COLLAGE.split.closeup, box=(160.0, 268.0, 268.0, 636.0)),
+        small=((28.0, 268.0, 132.0, 438.0), (28.0, 466.0, 132.0, 636.0)),
+    ),
+)
 _STRIP_WIDE: Box = (28.0, 28.0, 1252.0, 148.0)
 STRIP = ScreenLayout(
     square=(836.0, 500.0, 1252.0, 636.0),
@@ -127,14 +141,29 @@ STRIP = ScreenLayout(
         gray_contrast=1.15,
     ),
 )
+assert STRIP.split is not None
+STRIP_SMALL = replace(
+    STRIP,
+    split=replace(
+        STRIP.split,
+        second=(500.0, 500.0, 836.0, 636.0),
+        small=((28.0, 500.0, 288.0, 636.0), (288.0, 500.0, 500.0, 636.0)),
+    ),
+)
 _SPLITS: dict[LayoutChoice, ScreenLayout] = {
     "tall": TALL,
     "sheet": SHEET,
     "collage": COLLAGE,
     "strip": STRIP,
 }
+# 작은 두 칸을 하나라도 쓸 때의 배치. 쓰지 않으면 그 자리를 옆 칸이 넓게 쓴다.
+_WITH_SMALL: dict[LayoutChoice, ScreenLayout] = {"collage": COLLAGE_SMALL, "strip": STRIP_SMALL}
 
 
-def choose_layout(choice: LayoutChoice | None, background: Background | None) -> ScreenLayout:
+def choose_layout(
+    choice: LayoutChoice | None, background: Background | None, *, small: bool = False
+) -> ScreenLayout:
     """저장된 레이아웃 대신 실제로 그릴 레이아웃. 단색 배경에는 칸에 넣을 그림이 없다."""
-    return FULL if choice is None or background == "solid" else _SPLITS[choice]
+    if choice is None or background == "solid":
+        return FULL
+    return _WITH_SMALL.get(choice, _SPLITS[choice]) if small else _SPLITS[choice]

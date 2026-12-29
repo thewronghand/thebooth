@@ -6,7 +6,7 @@ import type { Box, Note, Scene } from '@/features/editor/live/scene'
 import { paintFrame, type SlotPainter } from '@/features/editor/live/slot'
 
 export type Call = readonly [string, ...unknown[]]
-export type View = 'radar' | 'graph' | 'trail' | 'bars' | 'heat' | 'rhythm'
+export type View = 'radar' | 'graph' | 'trail' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'bars' | 'heat' | 'rhythm'
 export type LiveStyle = 'smooth' | 'dots'
 
 const METHODS = ['save', 'restore', 'beginPath', 'rect', 'clip', 'fillRect', 'strokeRect', 'clearRect', 'moveTo', 'lineTo', 'quadraticCurveTo', 'arc', 'roundRect', 'stroke', 'fill', 'fillText', 'strokeText', 'setTransform', 'translate', 'drawImage']
@@ -30,7 +30,8 @@ export const SONG_END = SONG.notes.at(-1)?.end ?? 0
 export const LOOK: Look = { shade: [[0, 'dark'], [20, 'light'], [50, 'dark']], opacity: 90 }
 export const SQUARES = ['radar', 'graph', 'trail'] as const
 export const WIDES = ['bars', 'heat', 'rhythm'] as const
-const isSquare = (view: View): view is typeof SQUARES[number] => SQUARES.some((name) => name === view)
+const SQUARE_VIEWS = [...SQUARES, 'ring', 'spectrum', 'ridge', 'wave'] as const
+const isSquare = (view: View): view is typeof SQUARE_VIEWS[number] => SQUARE_VIEWS.some((name) => name === view)
 
 export function painterOf(view: View, box: Box, style: LiveStyle, scene: Scene = SONG): SlotPainter {
   const boxes = { square: [...box] as LayerBox, wide: [...box] as LayerBox }

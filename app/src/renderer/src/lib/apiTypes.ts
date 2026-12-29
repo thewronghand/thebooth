@@ -24,11 +24,13 @@ export interface ExportDefaults {
   guide_level_db: number
   variants: Variant[] | null
   pitch_bars?: boolean
-  square_view?: 'off' | 'graph' | 'trail' | 'radar'
+  square_view?: 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave'
   wide_view?: 'off' | 'bars' | 'heat' | 'rhythm'
   box_tone?: 'dark' | 'light' | 'auto'
   layout?: 'tall' | 'sheet' | 'collage' | 'strip'
-  second_view?: 'off' | 'graph' | 'trail' | 'radar'
+  second_view?: 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave'
+  third_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
+  fourth_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
   lyric_scale?: number
   formats?: ExportFormat[]
   mr_method?: MrMethod
@@ -183,6 +185,9 @@ export interface SongSummary {
   last_alignment_log: string | null
   last_alignment_result: 'success' | 'partial' | 'failure' | null
 }
+export interface SoundBands { rate: number; count: number; data: string }
+export interface SoundBeats { at: number[]; first_bar: number }
+export interface SoundWave { rate: number; data: string }
 export type StageStatus = 'none' | 'ready' | 'stale'
 export interface StyleColors { smooth: string; dots: string; rpg: string }
 export interface Suspect {
@@ -234,7 +239,7 @@ export interface TimingProblem { index: number; level: 'error' | 'warning'; code
 export interface TitleCard { seconds: number }
 export interface UnreadableSong { id: string; title: string; added_at: null; status: SongStatus; has_lyrics: false; unreadable: true; job: null }
 export interface Variant { key: number; gender: Gender }
-export interface VisualizerBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox }
+export interface VisualizerBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox }
 export interface VisualizerFrameSpec {
   notes: VocalNote[]
   levels: number[]
@@ -242,9 +247,12 @@ export interface VisualizerFrameSpec {
   shade: [number, 'dark' | 'light'][]
   boxes: VisualizerBoxes
   layout?: SceneLayout
-  second_view?: 'off' | 'graph' | 'trail' | 'radar'
+  sound?: VisualizerSound
+  second_view?: 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave'
+  third_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
+  fourth_view?: 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'
   id: string
-  square_view: 'off' | 'graph' | 'trail' | 'radar'
+  square_view: 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave'
   wide_view: 'off' | 'bars' | 'heat' | 'rhythm'
   style: 'smooth' | 'dots' | 'rpg'
   opacity: number
@@ -256,7 +264,16 @@ export interface VisualizerFrameSpec {
 }
 export interface VisualizerLayer { box: LayerBox; width: number; height: number; frame: [number, number]; tiles: LayerTile[] }
 export interface VisualizerRequests { version: number; requests: PendingVisualizerRequest[] }
-export interface VisualizerScene { notes: VocalNote[]; levels: number[]; level_rate: number; shade: [number, 'dark' | 'light'][]; boxes: VisualizerBoxes; layout?: SceneLayout }
+export interface VisualizerScene {
+  notes: VocalNote[]
+  levels: number[]
+  level_rate: number
+  shade: [number, 'dark' | 'light'][]
+  boxes: VisualizerBoxes
+  layout?: SceneLayout
+  sound?: VisualizerSound
+}
+export interface VisualizerSound { bands?: SoundBands; wave?: SoundWave; beats?: SoundBeats }
 export type VocalNote = [number, number, number]
 export interface Waveform { duration: number; points: number; values: [number, number][] }
 export interface WaveformRange { duration: number; points: number; values: [number, number][]; start: number; end: number }

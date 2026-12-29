@@ -29,7 +29,7 @@ from thebooth.visualizer.common import (
 )
 from thebooth.visualizer.payload import (
     PendingVisualizerRequest,
-    SecondSlot,
+    SplitSlots,
     VisualizerFrameSpec,
     VisualizerRequests,
     scene_payload,
@@ -54,18 +54,24 @@ def frame_count(end: float) -> int:
     return max(1, round(end * FPS) + 1)
 
 
-def _boxes(slots: Slots, layout: ScreenLayout) -> tuple[Box | None, Box | None, Box | None]:
-    """그릴 칸의 자리(네모, 길쭉한 칸, 둘째 네모). 끈 칸은 None이다."""
-    second = layout.split.second if layout.split is not None else None
+def _boxes(slots: Slots, layout: ScreenLayout) -> tuple[Box | None, Box | None, list[Box]]:
+    """그릴 칸의 자리(네모, 길쭉한 칸, 칸을 나눈 레이아웃에만 있는 나머지). 끈 칸은 없다."""
+    split = layout.split
+    rest: list[Box] = []
+    if split is not None:
+        third, fourth = split.small or (None, None)
+        places = ((slots.second, split.second), (slots.third, third), (slots.fourth, fourth))
+        rest = [box for style, box in places if style is not None and box is not None]
     return (
         layout.square if slots.square is not None else None,
         layout.wide_box(slots.square is not None) if slots.wide is not None else None,
-        second if slots.second is not None else None,
+        rest,
     )
 
 
 def layer_box(slots: Slots, layout: ScreenLayout) -> Box:
-    boxes = [box for box in _boxes(slots, layout) if box is not None]
+    square, wide, rest = _boxes(slots, layout)
+    boxes = [box for box in (square, wide, *rest) if box is not None]
     if not boxes:
         raise ValueError("그릴 비주얼라이저가 없습니다.")
     left, top = min(box[0] for box in boxes), min(box[1] for box in boxes)
@@ -146,18 +152,20 @@ def layer_tiles(slots: Slots, layout: ScreenLayout, factor: float) -> _Frame:
     ffmpeg가 조각을 레이어 자리에 다시 놓아 영상은 그대로다.
     """
     origin = layer_box(slots, layout)
-    square, wide, second = (
-        _pixels(box, origin, factor) if box is not None else None for box in _boxes(slots, layout)
+    square_box, wide_box, rest_boxes = _boxes(slots, layout)
+    square, wide = (
+        _pixels(box, origin, factor) if box is not None else None for box in (square_box, wide_box)
     )
-    squares = [place for place in (square, second) if place is not None]
+    rest = [_pixels(box, origin, factor) for box in rest_boxes]
+    squares = [square, *rest] if square is not None else rest
     if len(squares) + (wide is not None) == 1:
         _, _, width, height = _pixels(origin, origin, factor)
         return (width, height), (LayerTile(0, 0, width, height, 0, 0),)
     frames = [_stacked(squares, wide)]
     if wide is not None and len(squares) == 1:
         frames.append(_beside(squares[0], wide))
-    if wide is not None and square is not None and second is not None:
-        frames.append(_column(square, [wide, second]))
+    if wide is not None and square is not None and rest:
+        frames.append(_column(square, [wide, *rest]))
     return min(frames, key=lambda frame: frame[0][0] * frame[0][1])
 
 
@@ -194,9 +202,12 @@ class FrameRequest:
         self.fps = FPS
         self.frames = frame_count(duration)
         self.batches = -(-self.frames // BATCH)
-        second: SecondSlot = (
-            {"second_view": slots.second or "off"} if layout.split is not None else {}
-        )
+        extra: SplitSlots = {}
+        if layout.split is not None:
+            extra["second_view"] = slots.second or "off"
+            if layout.split.small is not None:
+                extra["third_view"] = slots.third or "off"
+                extra["fourth_view"] = slots.fourth or "off"
         self.spec: VisualizerFrameSpec = {
             **scene_payload(
                 scene.notes,
@@ -204,6 +215,7 @@ class FrameRequest:
                 shade,
                 square=slots.square is not None,
                 layout=layout,
+                sound=scene.sound,
             ),
             "id": self.id,
             "square_view": slots.square or "off",
@@ -231,7 +243,7 @@ class FrameRequest:
             "frames": self.frames,
             "fps": FPS,
             "batch": BATCH,
-            **second,
+            **extra,
         }
         self._condition = threading.Condition()
         self._stdin: IO[bytes] | None = None

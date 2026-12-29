@@ -9,7 +9,7 @@ import { Spinner } from '@/components/Spinner'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { TASTE_SECONDS } from '@/features/editor/tasteSegment'
 import { splitLayout } from '@/features/editor/monitorSettings'
-import { LAYOUT_NAMES, visualizerLabel, visualizerSlots } from '@/features/editor/visualizer'
+import { LAYOUT_NAMES, splitViews, visualizerLabel, visualizerSlots } from '@/features/editor/visualizer'
 import { currentVisualizerStyle } from '@/features/theme/visualizerStyle'
 import type { WriteHelp } from '@/lib/folderCheck'
 import type { Api, BoxTone, ExportRequest, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
@@ -84,7 +84,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const boxed = boxEnabled(form, selected !== 'solid')
   const boxTone = BOX_TONES[form.box_tone ?? 'dark']
   const boxLabel = layout ? `${form.box_tone === 'auto' ? BOX_TONES.light : boxTone} 바탕` : boxed ? `${boxTone} 박스 ${form.box_opacity}%` : '박스 없음'
-  const visualizer = visualizerLabel({ ...visualizerSlots(form), second: layout ? form.second_view ?? 'off' : 'off' })
+  const visualizer = visualizerLabel({ ...visualizerSlots(form), ...splitViews(layout, form) })
   const visualizerSummary = layout || boxed ? visualizer : `${visualizer}(${boxTone} 바탕 ${form.box_opacity}%)`
   const lyricScale = form.lyric_scale ?? 100
   const total = totalSemitones({ key, gender })

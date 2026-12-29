@@ -15,6 +15,7 @@ from thebooth.screen_layout import ScreenLayout
 from thebooth.song import Song, require_source
 from thebooth.visualizer.common import Scene, Slots
 from thebooth.visualizer.levels import vocal_levels
+from thebooth.visualizer.sound import MeasuredSound, VisualizerSound, measure_sound, sound_parts
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -82,14 +83,39 @@ def notes_file(lib: Library, song: Song) -> tuple[Path, list[Note] | None]:
     return folder / "notes.json", _auto_notes(lib, song)
 
 
-def saved_vocal_levels(lib: Library, song_id: str) -> tuple[float, ...]:
-    """보컬 스템의 음량. 같은 파일이면 다시 재지 않는다."""
-    path = lib.folder(song_id) / "stems" / "vocals.npy"
+def _file_key(path: Path) -> tuple[Path, int, int] | None:
     try:
         stat = path.stat()
     except OSError:
+        return None
+    return path, stat.st_size, stat.st_mtime_ns
+
+
+def saved_sound(lib: Library, song_id: str, slots: Slots) -> VisualizerSound | None:
+    """반주 스템에서 잰 값 가운데 `slots`에 필요한 것. 같은 파일이면 다시 재지 않는다."""
+    parts = sound_parts(slots)
+    path = lib.folder(song_id) / "stems" / "accompaniment.npy"
+    if not parts.used or (key := _file_key(path)) is None:
+        return None
+    cached = lib._sound_cache.get(song_id)
+    measured = cached[1] if cached is not None and cached[0] == key else MeasuredSound()
+    missing = parts.without(measured.parts)
+    if missing.used:
+        try:
+            accompaniment = np.load(path, mmap_mode="r")
+        except (OSError, ValueError):
+            return None
+        measured = measured.joined(missing, measure_sound(accompaniment, missing))
+        del accompaniment
+        lib._sound_cache[song_id] = (key, measured)
+    return measured.only(parts)
+
+
+def saved_vocal_levels(lib: Library, song_id: str) -> tuple[float, ...]:
+    """보컬 스템의 음량. 같은 파일이면 다시 재지 않는다."""
+    path = lib.folder(song_id) / "stems" / "vocals.npy"
+    if (key := _file_key(path)) is None:
         return ()
-    key = (path, stat.st_size, stat.st_mtime_ns)
     cached = lib._levels_cache.get(song_id)
     if cached is not None and cached[0] == key:
         return cached[1]
@@ -121,7 +147,7 @@ def visualizer(
     levels: tuple[float, ...] = ()
     if levels_needed and slots.needs_levels:
         levels = saved_vocal_levels(lib, song.id)
-    return Scene(notes, slots.square, slots.wide, levels, slots.second, layout)
+    return Scene(notes, slots.square, slots.wide, levels, slots.second, layout, slots.small)
 
 
 def vocal_notes(lib: Library, song_id: str) -> VocalNotes:

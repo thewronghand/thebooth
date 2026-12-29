@@ -39,6 +39,7 @@ from thebooth.visualizer.common import Scene, VisualizerStyle, transpose
 from thebooth.visualizer.levels import vocal_levels
 from thebooth.visualizer.live import FrameRequest, FrameRequests
 from thebooth.visualizer.payload import PANEL_COLORS
+from thebooth.visualizer.sound import measure_sound, sound_parts
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -98,14 +99,22 @@ class _Key:
         reporter.saved(f"export_{self.number}_{kind}", target)
 
 
-def _screen(inputs: ExportInputs, prepared: PreparedJob, vocals: Audio) -> Screen:
-    """`vocals`는 원곡·반주와 길이가 같다."""
-    scene = None
+def _screen(inputs: ExportInputs, prepared: PreparedJob, stems: Stems) -> Screen:
+    """`stems`는 원곡과 길이가 같다."""
+    scene, vocals = None, stems.vocals
     if inputs.bar_notes and prepared.visualizer:
         slots = prepared.visualizer
         levels = vocal_levels(vocals) if slots.needs_levels else ()
+        parts = sound_parts(slots)
         scene = Scene(
-            inputs.bar_notes, slots.square, slots.wide, levels, slots.second, prepared.layout
+            inputs.bar_notes,
+            slots.square,
+            slots.wide,
+            levels,
+            slots.second,
+            prepared.layout,
+            slots.small,
+            measure_sound(stems.accompaniment, parts) if parts.used else None,
         )
     return Screen(
         inputs.units,
@@ -330,7 +339,7 @@ def export(
     inputs = read_inputs(lib, song_id, options, prepared, guide_revision)
     song = inputs.song
     mix, stems = load_sound(lib, song, source, (source_stat.st_size, source_stat.st_mtime_ns))
-    screen = _screen(inputs, prepared, stems.vocals)
+    screen = _screen(inputs, prepared, stems)
     guide_notes = None
     if options.guide:
         guide_notes = song_notes.saved_notes(lib, song)

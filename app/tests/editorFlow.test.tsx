@@ -32,6 +32,7 @@ import { EditorStatus } from '@/features/editor/EditorStatus'
 import { LayoutPicker } from '@/features/editor/LayoutPicker'
 import { LyricScaleInput } from '@/features/editor/LyricScaleInput'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
+import type { VisualizerSlots } from '@/features/editor/visualizer'
 import { Monitor, MonitorPlaceholder } from '@/features/editor/Monitor'
 import type { LaneMutes } from '@/features/editor/LaneHeads'
 import { TimelinePlaceholder } from '@/features/editor/Timeline'
@@ -74,6 +75,8 @@ function click(item: Element): void { (item.props.onClick as () => void)() }
 function applyButton(): Element { return button(parent!.tree, '적용') }
 async function apply(): Promise<void> { click(applyButton()); await parent!.flush(); await parent!.flush() }
 function visualizerPicker(): Element { return element(parent!.tree, (item) => item.type === VisualizerPicker) }
+function pickedViews(): VisualizerSlots { return visualizerPicker().props.slots as VisualizerSlots }
+function chooseViews(views: Partial<VisualizerSlots>): void { (visualizerPicker().props.onChange as (slots: VisualizerSlots) => void)({ ...pickedViews(), ...views }) }
 function lockReason(label: string): unknown { return element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props['aria-label'] === label || child.props.label === label) !== undefined).props.reason }
 function renderChild(parentTree: ReactNode, component: typeof Timeline): ReactNode {
   const item = element(parentTree, (entry) => entry.type === component)
@@ -1189,7 +1192,7 @@ describe('편집기 상단과 화면 설정', () => {
     await mount()
     const overlay = () => findElement(parent!.tree, (item) => item.type === ScreenApplying)
     expect(overlay()).toBeUndefined()
-    ;(visualizerPicker().props.onSquare as (view: string) => void)('graph'); await parent!.flush()
+    chooseViews({ square: 'graph' }); await parent!.flush()
     click(applyButton()); await parent!.flush()
     expect(overlay()).toBeDefined()
     expect(renderToStaticMarkup(<ScreenApplying />)).toContain('화면 설정을 적용하는 중입니다.')
@@ -1222,7 +1225,7 @@ describe('편집기 상단과 화면 설정', () => {
     const choose = async (layout: LayoutChoice | undefined) => { (layoutPicker().props.onChange as (layout: LayoutChoice | undefined) => void)(layout); await parent!.flush() }
     const select = (label: string) => element(parent!.tree, (item) => item.type === Select && (item.props['aria-label'] === label || item.props.label === label))
     const pick = async (label: string, value: string) => { (select(label).props.onValueChange as (value: string) => void)(value); await parent!.flush() }
-    const slots = () => { const { square, wide, second, layout } = visualizerPicker().props; return { square, wide, second, layout, tone: select('박스 색').props.value } }
+    const slots = () => { return { ...pickedViews(), layout: visualizerPicker().props.layout, tone: select('박스 색').props.value } }
     const BEFORE = { square: 'graph', wide: 'off', second: 'off', layout: undefined, tone: 'auto' }
 
     it('세로 그림을 고르면 박스 색을 밝게 하고 꺼진 칸만 채우며, 적용을 눌러야 저장한다', async () => {
@@ -1253,12 +1256,30 @@ describe('편집기 상단과 화면 설정', () => {
     it('콜라주는 둘째 칸을 Melody Trail로 채운다', async () => {
       await mount(imaged())
       await choose('collage')
-      expect(slots()).toEqual({ square: 'graph', wide: 'bars', second: 'trail', tone: 'light', layout: 'collage' })
+      expect(slots()).toEqual({ square: 'graph', wide: 'bars', second: 'trail', third: 'wave', fourth: 'ridge', tone: 'light', layout: 'collage' })
+    })
+    it('콜라주의 비어 있는 네모 칸은 Beat Ring으로 채운다', async () => {
+      await mount(imaged({ square_view: 'off' }))
+      await choose('collage')
+      expect(slots()).toMatchObject({ square: 'ring', second: 'trail' })
+    })
+    it('작은 칸 없이 저장한 콜라주는 다시 고르거나 띠로 바꿔도 비워 둔다', async () => {
+      await mount(imaged({ layout: 'collage', square_view: 'radar', wide_view: 'bars', second_view: 'trail', box_tone: 'light' }))
+      await choose(undefined); await choose('collage')
+      expect(pickedViews()).toEqual({ square: 'radar', wide: 'bars', second: 'trail' })
+      expect(applyButton().props.disabled).toBe(true)
+      await choose('strip')
+      expect(pickedViews()).toEqual({ square: 'radar', wide: 'bars', second: 'trail' })
+    })
+    it('저장된 세로 그림에서 띠로 바꾸면 새로 생긴 작은 칸만 채운다', async () => {
+      await mount(imaged({ layout: 'tall', square_view: 'off', wide_view: 'bars', second_view: 'graph' }))
+      await choose('strip')
+      expect(pickedViews()).toEqual({ square: 'off', wide: 'bars', second: 'graph', third: 'wave', fourth: 'ridge' })
     })
     it('띠는 둘째 칸을 Melody Trail로 채운다', async () => {
       await mount(imaged())
       await choose('strip')
-      expect(slots()).toEqual({ square: 'graph', wide: 'bars', second: 'trail', tone: 'light', layout: 'strip' })
+      expect(slots()).toEqual({ square: 'graph', wide: 'bars', second: 'trail', third: 'wave', fourth: 'ridge', tone: 'light', layout: 'strip' })
     })
     it('가사 판은 둘째 칸을 Melody Trail로 채우고, 세로 그림을 거쳐 골라도 전체 배경의 값을 기억한다', async () => {
       await mount(imaged())
@@ -1397,7 +1418,7 @@ describe('편집기 상단과 화면 설정', () => {
     await mount({ ...song, ...patch, export_defaults: exportDefaults({ square_view: 'radar', wide_view: 'bars' }) })
     const picker = visualizerPicker()
     expect(picker.props.disabled).toBe(true)
-    expect([picker.props.square, picker.props.wide]).toEqual(['off', 'off'])
+    expect([pickedViews().square, pickedViews().wide]).toEqual(['off', 'off'])
     expect(lockReason('비주얼라이저')).toBe(reason)
   })
   it('비주얼라이저 두 칸을 고른 뒤 적용하면 한 번에 저장하고, 적용한 값을 다시 고르면 적용할 것이 없다', async () => {
@@ -1405,14 +1426,14 @@ describe('편집기 상단과 화면 설정', () => {
     api = { ...api, updateSong } as unknown as Api
     await mount()
     expect(lockReason('비주얼라이저')).toBeNull()
-    expect([visualizerPicker().props.square, visualizerPicker().props.wide]).toEqual(['off', 'off'])
-    ;(visualizerPicker().props.onSquare as (view: string) => void)('trail'); await parent!.flush()
-    ;(visualizerPicker().props.onWide as (view: string) => void)('heat'); await parent!.flush()
+    expect([pickedViews().square, pickedViews().wide]).toEqual(['off', 'off'])
+    chooseViews({ square: 'trail' }); await parent!.flush()
+    chooseViews({ wide: 'heat' }); await parent!.flush()
     expect(updateSong).not.toHaveBeenCalled()
-    expect([visualizerPicker().props.square, visualizerPicker().props.wide]).toEqual(['trail', 'heat'])
+    expect([pickedViews().square, pickedViews().wide]).toEqual(['trail', 'heat'])
     await apply()
     expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { square_view: 'trail', wide_view: 'heat' } })
-    ;(visualizerPicker().props.onWide as (view: string) => void)('heat'); await parent!.flush()
+    chooseViews({ wide: 'heat' }); await parent!.flush()
     expect(applyButton().props.disabled).toBe(true)
     expect(element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props.children === '적용') !== undefined).props.reason).toBe('바꾼 화면 설정이 없습니다')
   })
@@ -1479,7 +1500,7 @@ describe('편집기 상단과 화면 설정', () => {
     await mount({ ...song, export_defaults: exportDefaults(export_defaults) })
     const picker = visualizerPicker()
     expect(picker.props.disabled).toBe(false)
-    expect([picker.props.square, picker.props.wide]).toEqual(expected)
+    expect([pickedViews().square, pickedViews().wide]).toEqual(expected)
   })
   it.each([
     ['곡 정보 카드 길이', '7', { title_card: { seconds: 7 } }],

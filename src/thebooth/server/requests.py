@@ -11,7 +11,7 @@ from thebooth import library, make_options, playback, video_options
 from thebooth.screen_layout import LayoutChoice
 from thebooth.timing_batch import TimingUpdate
 from thebooth.tone import ToneChoice
-from thebooth.visualizer.common import SquareView, VisualizerStyle, WideView
+from thebooth.visualizer.common import SmallView, SquareView, VisualizerStyle, WideView
 
 
 class SongCreateRequest(BaseModel):
@@ -209,9 +209,22 @@ class PreviewSubtitlesRequest(BaseModel):
     box_tone: ToneChoice | None = None
     layout: LayoutChoice | None = None
     second_view: SquareView | None = None
+    third_view: SmallView | None = None
+    fourth_view: SmallView | None = None
     lyric_scale: library.LyricScale = None
     background: video_options.Background | None = None
     visualizer_style: VisualizerStyle = "smooth"
+
+
+class VisualizerSceneQuery(BaseModel):
+    square_view: SquareView | None = None
+    wide_view: WideView | None = None
+    box_tone: ToneChoice | None = None
+    background: video_options.Background | None = None
+    layout: LayoutChoice | None = None
+    second_view: SquareView | None = None
+    third_view: SmallView | None = None
+    fourth_view: SmallView | None = None
 
 
 class VisualizerFailure(BaseModel):

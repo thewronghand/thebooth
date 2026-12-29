@@ -35,6 +35,7 @@ from thebooth.export_plan import KEY_UNITS
 from thebooth.progress import JobCancelled, Progress
 from thebooth.song import PROJECT_ID_RE, ProjectLink
 from thebooth.song_export import Drawing
+from thebooth.song_preview import SceneChoice
 from thebooth.visualizer.common import VisualizerStyle
 
 
@@ -120,7 +121,8 @@ def test_the_file_holds_everything_the_practice_screen_gets(
         for name, data in files.items()
     }
     shown = lib.visualizer_scene(
-        song.id, square_view="radar", wide_view="bars", box_tone="light", background="solid"
+        song.id,
+        SceneChoice(square_view="radar", wide_view="bars", box_tone="light", background="solid"),
     )
     scene = json.loads(json.dumps(shown))
     assert json.loads(files["notes.json"]) == scene["notes"] != []

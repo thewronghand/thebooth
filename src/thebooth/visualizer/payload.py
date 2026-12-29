@@ -10,10 +10,12 @@ from thebooth.screen_layout import FULL, LayoutChoice, ScreenLayout, Split
 from thebooth.tone import Shade, Tone
 from thebooth.visualizer.common import (
     LEVEL_RATE,
+    SmallView,
     SquareView,
     VisualizerStyle,
     WideView,
 )
+from thebooth.visualizer.sound import VisualizerSound
 
 type VocalNote = tuple[float, float, float]
 type LayerBox = tuple[float, float, float, float]
@@ -62,6 +64,8 @@ class VisualizerBoxes(TypedDict):
     square: LayerBox
     wide: LayerBox
     second: NotRequired[LayerBox]
+    third: NotRequired[LayerBox]
+    fourth: NotRequired[LayerBox]
 
 
 class VisualizerScene(TypedDict):
@@ -71,6 +75,8 @@ class VisualizerScene(TypedDict):
     shade: list[tuple[float, Tone]]
     boxes: VisualizerBoxes
     layout: NotRequired[SceneLayout]
+    # 반주에서 잰 값. 그것을 그리는 스타일을 골랐을 때만 보낸다
+    sound: NotRequired[VisualizerSound]
 
 
 class LayerTile(TypedDict):
@@ -90,13 +96,15 @@ class VisualizerLayer(TypedDict):
     tiles: list[LayerTile]
 
 
-class SecondSlot(TypedDict):
-    """둘째 네모 칸이 있는 레이아웃에서만 보낸다."""
+class SplitSlots(TypedDict):
+    """그 칸이 있는 레이아웃에서만 보낸다."""
 
     second_view: NotRequired[SquareView]
+    third_view: NotRequired[SmallView]
+    fourth_view: NotRequired[SmallView]
 
 
-class VisualizerFrameSpec(VisualizerScene, SecondSlot):
+class VisualizerFrameSpec(VisualizerScene, SplitSlots):
     id: str
     square_view: SquareView
     wide_view: WideView
@@ -151,6 +159,8 @@ def slot_boxes(layout: ScreenLayout, square: bool) -> VisualizerBoxes:
     boxes: VisualizerBoxes = {"square": layout.square, "wide": layout.wide_box(square)}
     if layout.split is not None:
         boxes["second"] = layout.split.second
+        if layout.split.small is not None:
+            boxes["third"], boxes["fourth"] = layout.split.small
     return boxes
 
 
@@ -161,6 +171,7 @@ def scene_payload(
     *,
     square: bool,
     layout: ScreenLayout = FULL,
+    sound: VisualizerSound | None = None,
 ) -> VisualizerScene:
     """칸 자리는 자막 배치와 같은 값이다. `square`는 네모난 칸을 쓰는지다."""
     scene: VisualizerScene = {
@@ -172,4 +183,6 @@ def scene_payload(
     }
     if layout.split is not None:
         scene["layout"] = layout_payload(layout.split, shade)
+    if sound:
+        scene["sound"] = sound
     return scene

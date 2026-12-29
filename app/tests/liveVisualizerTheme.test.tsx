@@ -39,6 +39,8 @@ it('떠 있는 미리보기는 테마를 바꾸면 장면을 다시 받지 않�
   expect(getVisualizerScene).toHaveBeenCalledTimes(1)
 })
 
+const SPLIT = { second: 'graph' } as const
+
 it('장면의 레이아웃이 화면에 보이는 자막의 레이아웃과 다르면 그리지 않는다', async () => {
   livePainters.mockReturnValue([{ box: [0, 0, 1, 1], spans: [[0, 10]], paint: () => {}, cover: () => { covered() } }])
   const covered = vi.fn()
@@ -47,7 +49,7 @@ it('장면의 레이아웃이 화면에 보이는 자막의 레이아웃과 다�
   let shownLayout: 'tall' | undefined = undefined
   const drawRef: { current: (() => void) | null } = { current: null }
   harness = new HookHarness(() => {
-    const tree = LiveVisualizer({ api, songId: 'song', square: 'radar', wide: 'bars', second: 'graph', layout: 'tall', shownLayout, semitones: 0, opacity: 60, revision: 'r', audio: { current: { currentTime: 5 } as never }, drawRef })
+    const tree = LiveVisualizer({ api, songId: 'song', square: 'radar', wide: 'bars', split: SPLIT, layout: 'tall', shownLayout, semitones: 0, opacity: 60, revision: 'r', audio: { current: { currentTime: 5 } as never }, drawRef })
     const canvas = findElement(tree, (item) => item.type === 'canvas')!
     ;(canvas.props.ref as { current: unknown }).current = { width: 1280, height: 720, getBoundingClientRect: () => ({ width: 1280, height: 720 }), getContext: () => context }
     return tree

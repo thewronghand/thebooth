@@ -1,5 +1,5 @@
-import type { BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, Song, SquareView, VideoBackground, WideView } from '@/lib/api'
-import { visualizerSlots } from './visualizer'
+import type { BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, Song, SmallView, SquareView, VideoBackground, WideView } from '@/lib/api'
+import { hasSmallSlots, visualizerSlots } from './visualizer'
 
 export interface MonitorSettings {
   background: VideoBackground
@@ -13,6 +13,8 @@ export interface MonitorSettings {
   squareView?: SquareView
   wideView?: WideView
   secondView?: SquareView
+  thirdView?: SmallView
+  fourthView?: SmallView
   layout?: LayoutChoice
   lyricScale?: number
 }
@@ -46,6 +48,8 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
     squareView: slots.square,
     wideView: slots.wide,
     secondView: song.export_defaults?.second_view ?? 'off',
+    thirdView: song.export_defaults?.third_view,
+    fourthView: song.export_defaults?.fourth_view,
     layout: song.export_defaults?.layout,
     lyricScale: song.export_defaults?.lyric_scale ?? 100
   }
@@ -53,6 +57,10 @@ export function initialMonitorSettings(song: Song): MonitorSettings {
 
 function savedSecondView({ layout, secondView }: MonitorSettings): SquareView | null {
   return layout === undefined || secondView === undefined || secondView === 'off' ? null : secondView
+}
+
+function savedSmallView(layout: LayoutChoice | undefined, view: SmallView | undefined): SmallView | null {
+  return !hasSmallSlots(layout) || view === undefined || view === 'off' ? null : view
 }
 
 export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): ScreenSettingsPatch {
@@ -69,6 +77,9 @@ export function screenPatch(applied: MonitorSettings, draft: MonitorSettings): S
   if (draft.wideView && draft.wideView !== applied.wideView) patch.wide_view = draft.wideView
   if (draft.layout !== applied.layout) patch.layout = draft.layout ?? null
   if (savedSecondView(draft) !== savedSecondView(applied)) patch.second_view = savedSecondView(draft)
+  const [third, fourth] = [savedSmallView(draft.layout, draft.thirdView), savedSmallView(draft.layout, draft.fourthView)]
+  if (third !== savedSmallView(applied.layout, applied.thirdView)) patch.third_view = third
+  if (fourth !== savedSmallView(applied.layout, applied.fourthView)) patch.fourth_view = fourth
   if (draft.lyricScale && draft.lyricScale !== applied.lyricScale) patch.lyric_scale = draft.lyricScale === 100 ? null : draft.lyricScale
   return patch
 }

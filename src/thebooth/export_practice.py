@@ -102,6 +102,8 @@ def _content(
             shade=prepared.shade.changes,
             boxes=slot_boxes(prepared.layout, scene.square is not None),
             second=scene.second,
+            small=scene.small,
+            sound=scene.sound,
         )
         if scene is not None
         else None,

@@ -39,6 +39,14 @@ describe('미리보기 화면 설정', () => {
     expect(splitLayout({ layout: 'tall', background: 'solid' })).toBeUndefined()
     expect(splitLayout({ layout: 'tall', background: 'image' })).toBe('tall')
   })
+  it('작은 칸은 그 칸이 있는 레이아웃에서만 저장하고, 끄거나 떠나면 null로 지운다', () => {
+    const plain = initialMonitorSettings(song)
+    const collage = { ...plain, layout: 'collage' as const, thirdView: 'wave' as const, fourthView: 'off' as const }
+    expect(screenPatch(plain, collage)).toEqual({ layout: 'collage', third_view: 'wave' })
+    expect(screenPatch(collage, { ...collage, layout: 'strip', fourthView: 'ridge' })).toEqual({ layout: 'strip', fourth_view: 'ridge' })
+    expect(screenPatch(collage, { ...collage, thirdView: 'off' })).toEqual({ third_view: null })
+    expect(screenPatch(collage, { ...collage, layout: 'tall' })).toEqual({ layout: 'tall', third_view: null })
+  })
   it('CSP는 지정한 두 항목만 추가하고 개발 치환도 wasm 옵션을 보존한다', () => {
     const html = readFileSync('src/renderer/index.html', 'utf8')
     const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1]
