@@ -662,6 +662,7 @@ it('띠는 그림과 원본 영상을 흑백으로 보이고, 영상을 만드�
   expect(element(parent.tree, (item) => item.type === 'img').props.style).toEqual({ ...place, filter: 'grayscale(1) contrast(1.15)' })
   background = 'source'; parent.rerender(); await settle()
   expect(element(parent.tree, (item) => item.type === 'div' && String(item.props.className).includes('flex-col')).props.style).toEqual({ ...place, backgroundColor: '#101418' })
+  expect(element(parent.tree, (item) => item.type === 'div' && String(item.props.className).startsWith('flex flex-col')).props.className).toContain('relative z-10 bg-inherit')
   ready = true; parent.rerender(); await settle()
   expect(element(parent.tree, (item) => item.type === 'video').props.style).toEqual({ ...place, filter: 'grayscale(1) contrast(1.15)' })
 })
