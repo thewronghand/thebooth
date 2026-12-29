@@ -151,6 +151,20 @@ def test_the_file_holds_everything_the_practice_screen_gets(
     ]
 
 
+def test_a_theme_chosen_for_the_song_goes_to_the_phone(tmp_path: Path, fake_encoder: None) -> None:
+    lib, song = made(tmp_path)
+
+    def screen(**chosen: object) -> dict[str, Any]:
+        settings = options(out(tmp_path), formats=["boothplay"], **chosen)
+        manifest, _ = opened(save(lib, song, settings).variants[0]["paths"]["boothplay"])
+        shown: dict[str, Any] = manifest["screen"]
+        return shown
+
+    assert not {"theme", "dots"} & set(screen())
+    chosen = screen(screen_theme="rpg", screen_dots=False)
+    assert (chosen["theme"], chosen["dots"]) == ("rpg", False)
+
+
 def test_sound_is_the_practice_screen_wav_and_its_gain(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_encoder: None
 ) -> None:

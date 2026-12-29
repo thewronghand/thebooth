@@ -6,7 +6,7 @@ import { recolorSubtitles } from './subtitleColors'
 
 export interface PracticeView { source: MonitorSource; song: MonitorSong; settings: MonitorSettings; release: () => void }
 
-export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, background, visualizer, fonts }: PracticeFile): PracticeView {
+export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, background, visualizer, fonts, theme, dots }: PracticeFile): PracticeView {
   const url = background.kind === 'solid' ? '' : URL.createObjectURL(new Blob([background.data], { type: background.type }))
   return {
     source: {
@@ -38,7 +38,9 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
       thirdView: visualizer?.third,
       fourthView: visualizer?.fourth,
       sources: visualizer?.sources,
-      layout: layout?.name
+      layout: layout?.name,
+      screenTheme: theme,
+      screenDots: dots
     },
     release: () => { if (url) URL.revokeObjectURL(url) }
   }

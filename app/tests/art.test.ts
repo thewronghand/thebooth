@@ -89,12 +89,12 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
-interface Choice { size?: readonly [number, number]; style?: VisualizerStyle; source?: SoundSource; scene?: Scene; scale?: number; look?: Look }
+interface Choice { size?: readonly [number, number]; style?: VisualizerStyle; dots?: boolean; source?: SoundSource; scene?: Scene; scale?: number; look?: Look }
 
-function painted(view: ArtView, moments: readonly number[], { size = [290, 290], style = 'smooth', source = 'both', scene = FULL, scale = 1, look = LOOK }: Choice = {}): Call[][] {
+function painted(view: ArtView, moments: readonly number[], { size = [290, 290], style = 'smooth', dots, source = 'both', scene = FULL, scale = 1, look = LOOK }: Choice = {}): Call[][] {
   const box: LayerBox = [40, 100, 40 + size[0], 100 + size[1]]
   const before = sheets.length
-  const [painter] = slotPainters(scene, view, 'off', { square: box, wide: box }, style, { sources: { square: source } })
+  const [painter] = slotPainters(scene, view, 'off', { square: box, wide: box }, style, { sources: { square: source }, dots })
   return moments.map((moment) => {
     for (const { calls } of sheets) calls.length = 0
     painter.cover?.(recorder().context, look, moment, scale)
@@ -123,6 +123,20 @@ describe('새 비주얼라이저 그림', () => {
         }
       }
     }
+  })
+
+  it('도트를 켜고 끄면 색은 그대로 두고 그리는 크기만 바뀐다', () => {
+    const drawn = (style: VisualizerStyle, dots?: boolean) => {
+      const before = sheets.length
+      const calls = painted('kurage', [7.31], { style, dots })[0]
+      return { width: sheets[before].width, calls }
+    }
+    for (const style of STYLES) {
+      const [plain, dotted] = [drawn(style, false), drawn(style, true)]
+      expect(dotted.width).toBeLessThan(plain.width)
+      expect(drawn(style)).toEqual(style === 'smooth' ? plain : dotted)
+    }
+    expect(drawn('rpg', false).calls).not.toEqual(drawn('smooth', false).calls)
   })
 
   it.each(VIEWS)('%s: 음 없이 때림만 있는 반주와, 같은 마디가 되풀이되는 긴 곡도 그린다', (view) => {

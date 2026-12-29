@@ -20,7 +20,7 @@ function elements(node: ReactNode, match: (item: Element) => boolean): Element[]
 
 function opened(view: SquareView, small: boolean) {
   const onChange = vi.fn<(view: SquareView) => void>()
-  const picker = new HookHarness(() => SquareViewPicker({ place: '왼쪽', view, small, disabled: false, onChange }))
+  const picker = new HookHarness(() => SquareViewPicker({ place: '왼쪽', view, small, look: { style: 'rpg', dots: false }, disabled: false, onChange }))
   const modal = () => elements(picker.tree, (item) => item.type === Modal)[0]
   const press = async (item: Element) => { (item.props.onClick as () => void)(); await picker.flush() }
   const tiles = () => elements(modal(), (item) => typeof item.type === 'function' && item.type.name === 'Tile')

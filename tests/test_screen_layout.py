@@ -387,10 +387,10 @@ def test_both_ways_of_graying_cut_the_same_part(resolution: Resolution) -> None:
     assert np.abs(pictures[0] - pictures[1]).mean() < 1
 
 
-@pytest.mark.parametrize("theme", ["smooth", "dots"])
+@pytest.mark.parametrize("dots", [False, True])
 @pytest.mark.parametrize("resolution", RESOLUTIONS)
-def test_touching_cells_share_one_line(resolution: Resolution, theme: Any) -> None:
-    look = SubtitleLook(resolution=resolution, layout=STRIP, duration=10.0, theme=theme)
+def test_touching_cells_share_one_line(resolution: Resolution, dots: bool) -> None:
+    look = SubtitleLook(resolution=resolution, layout=STRIP, duration=10.0, dots=dots)
     tracking, lines = frame_events(look)
     assert "FOOT" in tracking and "FOOT" in lines
     corner = re.search(r"\\pos\((\d+),(\d+)\)", lines)
@@ -400,7 +400,7 @@ def test_touching_cells_share_one_line(resolution: Resolution, theme: Any) -> No
         for shape in lines.split("\\p2}")[1].split("{")[0].split("m ")[1:]
     ]
     factor = dimensions(resolution)[1] / 720
-    line = round((1 if theme == "smooth" else 2) * factor * 2)
+    line = round((2 if dots else 1) * factor * 2)
     drawn = np.zeros((round(620 * factor * 2), round(1240 * factor * 2)), bool)
     for x1, y1, _, _, x2, y2, _, _ in shapes:
         drawn[y1:y2, x1:x2] = True
@@ -427,6 +427,7 @@ def test_new_settings_are_left_out_until_chosen() -> None:
     assert ScreenSettings(lyric_scale=100).model_dump() == ScreenSettings().model_dump()
     chosen = {"layout": "tall", "second_view": "off", "lyric_scale": 130}
     chosen |= {"third_view": "wave", "fourth_view": "off", "third_source": "vocals"}
+    chosen |= {"screen_theme": "terminal", "screen_dots": False}
     chosen |= {"square_source": "mr", "second_source": "mr", "fourth_source": "vocals"}
     assert ScreenSettings(third_source="both").model_dump() == ScreenSettings().model_dump()
     dumped = ExportSettings.model_validate({**base, **chosen}).model_dump()
@@ -437,6 +438,8 @@ def test_new_settings_are_left_out_until_chosen() -> None:
         {"layout": "wide"},
         {"third_view": "radar"},
         {"third_source": "drums"},
+        {"screen_theme": "smooth"},
+        {"screen_dots": 1},
     ):
         with pytest.raises(ValidationError):
             ScreenSettings.model_validate(wrong)
@@ -483,6 +486,12 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         assert "lyric_scale" not in patch(lyric_scale=100)
         assert not {"layout", "second_view"} & set(patch(layout=None, second_view=None))
 
+        themed = patch(screen_theme="rpg", screen_dots=False)
+        assert (themed["screen_theme"], themed["screen_dots"]) == ("rpg", False)
+        assert patch(box=True)["screen_theme"] == "rpg"
+        cleared = patch(screen_theme=None, screen_dots=None)
+        assert not {"screen_theme", "screen_dots"} & set(cleared)
+
         def preview(**values: object) -> dict[str, Any]:
             url = f"{base}/preview/subtitles"
             answer = client.post(url, headers=HEADERS, json={**screen, **values})
@@ -496,6 +505,9 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         assert "words" not in preview(square_view="keys")
         assert "layout" not in preview(layout="tall", background="solid")
         assert preview(layout="tall", background="solid") == preview(background="solid")
+        ruled = {"layout": "strip", "background": "image", "visualizer_style": "dots"}
+        assert preview(**ruled) == preview(**ruled, screen_dots=True)
+        assert preview(**ruled) != preview(**ruled, screen_dots=False)
         shown = preview(layout="tall", background="image", box_tone="light")
         assert shown["layout"]["canvas"]["smooth"] == "#E9ECF2"
         assert "Style: BOX" not in shown["ass"] and "Style: FOOT" in shown["ass"]

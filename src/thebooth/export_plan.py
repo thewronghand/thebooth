@@ -10,7 +10,7 @@ from thebooth.prepared_job import PreparedJob
 from thebooth.screen_layout import ScreenLayout
 from thebooth.song import ExportSettings, Song, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
-from thebooth.visualizer.common import Scene, VisualizerStyle
+from thebooth.visualizer.common import Scene, VisualizerStyle, drawn_in_dots
 
 if TYPE_CHECKING:
     from thebooth.align import Alignment
@@ -54,6 +54,7 @@ def subtitle_look(
         box_opacity=options.box_opacity,
         shade=prepared.shade,
         theme=theme,
+        dots=drawn_in_dots(theme, options.screen_dots),
         extras=subtitle_extras(song, options.ruby, options.title_card, options.countdown),
         layout=prepared.layout,
         lyric_scale=options.lyric_scale or 100,

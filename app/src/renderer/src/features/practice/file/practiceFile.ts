@@ -1,5 +1,5 @@
 import { unzipSync, type UnzipFileInfo } from 'fflate'
-import type { ExportSettings, LayoutChoice, LyricWord, PictureCloseup, SceneLayout, SmallView, SoundBands, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
+import type { ExportSettings, LayoutChoice, LyricWord, PictureCloseup, SceneLayout, ScreenTheme, SmallView, SoundBands, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
 import { SLOTS, SMALL_VIEWS, SQUARE_VIEWS, WIDE_VIEWS, type SlotSources } from '@/features/editor/visualizer'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
 
@@ -15,6 +15,7 @@ const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jp
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
 const LAYOUTS = ['tall', 'sheet', 'collage', 'strip'] as const satisfies readonly LayoutChoice[]
 const SOURCES = ['vocals', 'mr', 'both'] as const satisfies readonly SoundSource[]
+const SCREEN_THEMES = ['default', 'terminal', 'rpg'] as const satisfies readonly ScreenTheme[]
 const TONES = ['dark', 'light'] as const
 
 export const PRACTICE_FILE_MESSAGES = {
@@ -49,6 +50,8 @@ export interface PracticeFile {
   notes: VocalNote[]
   resolution: ExportSettings['resolution']
   layout: SceneLayout | undefined
+  theme?: ScreenTheme
+  dots?: boolean
   subtitles: string | null
   themeSubtitles: Partial<Record<VisualizerStyle, string>>
   background: PracticeBackground
@@ -328,6 +331,8 @@ export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
     notes,
     resolution: oneOf(screen.resolution, RESOLUTIONS),
     layout,
+    ...(screen.theme === undefined ? {} : { theme: oneOf(screen.theme, SCREEN_THEMES) }),
+    ...(screen.dots === undefined ? {} : { dots: flag(screen.dots) }),
     subtitles: screen.subtitles === null ? null : new TextDecoder().decode(file(screen.subtitles)),
     themeSubtitles: readThemeSubtitles(screen.theme_subtitles, file),
     background: readBackground(fields(screen.background), file),

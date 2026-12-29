@@ -745,6 +745,7 @@ def test_every_combination_has_the_app_draw_the_layer(
             lyrics=False,
             square_view=square or "off",
             wide_view=wide or "off",
+            screen_dots=False if wide == "bars" and square else None,
         )
         prepared = lib.prepare_export(song.id, settings)
         style: VisualizerStyle = "rpg" if wide == "heat" else "dots" if square else "smooth"
@@ -756,4 +757,5 @@ def test_every_combination_has_the_app_draw_the_layer(
     ]
     assert seen[0].spec["levels"] and not seen[1].spec["levels"]
     assert [request.spec["style"] for request in seen] == ["rpg", "dots", "dots", "smooth"]
+    assert [request.spec["dots"] for request in seen] == [True, False, True, False]
     assert requests.wait(-1, timeout=0)["requests"] == []

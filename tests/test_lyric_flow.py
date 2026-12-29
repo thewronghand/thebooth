@@ -351,11 +351,12 @@ def test_only_the_sheet_frames_the_lyrics(
     assert r"\p2" not in _ass(layout=TALL, **values)[0] and r"\p2" not in _ass(**values)[0]
 
 
-@pytest.mark.parametrize("theme", ["dots", "rpg"])
-def test_dot_themes_frame_the_lyrics_two_pixels_thick(theme: Any) -> None:
-    ass, _ = _ass(layout=SHEET, duration=62.5, theme=theme)
+@pytest.mark.parametrize("theme", ["smooth", "dots", "rpg"])
+@pytest.mark.parametrize(("dots", "line"), [(True, 4), (False, 2)])
+def test_dots_frame_the_lyrics_two_pixels_thick(theme: Any, dots: bool, line: int) -> None:
+    ass, _ = _ass(layout=SHEET, duration=62.5, theme=theme, dots=dots)
     (row,) = (row for row in _events(ass, "FOOT") if r"\p2" in row[9])
-    assert _shown(row[9]).startswith("m 0 0 l 1784 0 1784 4 0 4 m 0 796")
+    assert _shown(row[9]).startswith(f"m 0 0 l 1784 0 1784 {line} 0 {line} m 0 {800 - line}")
 
 
 def _events(ass: str, style: str) -> list[list[str]]:

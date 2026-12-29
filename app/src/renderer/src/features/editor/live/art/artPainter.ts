@@ -9,6 +9,8 @@ import { Stage, type Canvas, type Colors, type Drawing } from './stage'
 import { Track, type Tone as Sounding } from './track'
 
 const SURFACE_FAILED = '그림판을 만들지 못했습니다.'
+export interface ArtLook { style: VisualizerStyle; dots: boolean }
+
 const LEVEL_COUNT = 48
 const GLOW_SCALE = 1.5
 
@@ -49,7 +51,7 @@ export class ArtPainter implements SlotPainter {
   private readonly draw: Drawing
   private readonly sheets: Partial<Record<Tone, Sheet>> = {}
 
-  constructor(scene: Scene, readonly box: Box, make: Piece, private readonly style: VisualizerStyle, source: SoundSource) {
+  constructor(scene: Scene, readonly box: Box, make: Piece, private readonly art: ArtLook, source: SoundSource) {
     this.spans = visibleSpans(scene.notes, STEADY_LEAD, STEADY_TRAIL)
     this.draw = make(trackOf(scene, source))
   }
@@ -66,14 +68,14 @@ export class ArtPainter implements SlotPainter {
 
   private lay(target: Surface, tone: Tone, moment: number, { scale, alpha }: { scale: number; alpha: number }): void {
     const [left, top, right, bottom] = this.box
-    const { image, context, stage } = this.open(tone, this.style === 'smooth' ? scale : 1 / CELL)
+    const { image, context, stage } = this.open(tone, this.art.dots ? 1 / CELL : scale)
     context.save()
     stage.block(0, 0, image.width, image.height)
     this.draw(stage, moment)
     context.restore()
     target.save()
     target.globalAlpha *= alpha
-    target.imageSmoothingEnabled = this.style === 'smooth'
+    target.imageSmoothingEnabled = !this.art.dots
     target.drawImage(image, left, top, right - left, bottom - top)
     target.restore()
   }
@@ -86,9 +88,9 @@ export class ArtPainter implements SlotPainter {
     const image = new OffscreenCanvas(width, height)
     const context = image.getContext('2d')
     if (!context) throw new Error(SURFACE_FAILED)
-    const dots = this.style !== 'smooth'
+    const { style, dots } = this.art
     const grain = { scale, glow: dots ? 1 : GLOW_SCALE / scale, dots }
-    const sheet = { image, context, stage: new Stage(context, width, height, THEME_COLORS[this.style][tone], grain) }
+    const sheet = { image, context, stage: new Stage(context, width, height, THEME_COLORS[style][tone], grain) }
     this.sheets[tone] = sheet
     return sheet
   }

@@ -6,11 +6,12 @@ import { recolorSubtitles, SUBTITLE_COLORS } from '@/phone/subtitleColors'
 import type { Api, SceneLayout, VisualizerStyle } from '@/lib/api'
 import kept from './fixtures/subtitleThemes.json'
 
-it('폰 연습 화면은 연습 파일에서 비주얼라이저 칸만 받고, 그림체는 받지 않는다', async () => {
+it('폰 연습 화면은 연습 파일에서 비주얼라이저 칸을 받고, 그림체는 곡에서 정했을 때만 받는다', async () => {
   const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice.boothplay')))
   const { settings } = practiceView(file)
   expect(settings).toMatchObject({ squareView: 'radar', wideView: 'bars' })
-  expect(settings).not.toHaveProperty('visualizerStyle')
+  expect([settings.screenTheme, settings.screenDots]).toEqual([undefined, undefined])
+  expect(practiceView({ ...file, theme: 'rpg', dots: false }).settings).toMatchObject({ screenTheme: 'rpg', screenDots: false })
 })
 
 it('세로 그림 연습 파일은 레이아웃과 세 번째 칸을 미리보기에 넘긴다', async () => {

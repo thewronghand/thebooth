@@ -119,6 +119,14 @@ describe('내보내기 영상 설정', () => {
     expect(solid).not.toContain('세로 그림')
   })
 
+  it('곡에서 정한 화면 테마와 도트를 요약에 적고, 비주얼라이저가 없으면 도트는 뺀다', () => {
+    const form = { ...initialExport(null), formats: ['mp4'] as ('mp3' | 'mp4')[], lyrics: false, box: true, square_view: 'radar' as const, screen_theme: 'terminal' as const, screen_dots: false }
+    const render = (value: ExportSettings) => renderToStaticMarkup(<ExportForm song={song} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={value} onChange={() => {}} />)
+    expect(render(form)).toContain('어두운 박스 60% · TUI 테마 · 도트 끔 · Radar<')
+    expect(render({ ...form, screen_theme: undefined, screen_dots: true })).toContain('어두운 박스 60% · 도트 · Radar<')
+    expect(render({ ...form, square_view: 'off' })).not.toMatch(/테마|도트/)
+  })
+
   it('예전 음정 막대 설정은 레이더 + 음정 막대로 요약한다', () => {
     const form = { ...initialExport(exportDefaults({ pitch_bars: true })), formats: ['mp4'] as ('mp3' | 'mp4')[], lyrics: false, box: true }
     expect(renderToStaticMarkup(<ExportForm song={song} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={form} onChange={() => {}} />)).toContain('어두운 박스 60% · Radar + Pitch Bars<')

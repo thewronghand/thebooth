@@ -6,7 +6,7 @@ import { Bars } from '@/features/editor/live/bars'
 import { Dots } from '@/features/editor/live/dots'
 import { Graph } from '@/features/editor/live/graph'
 import { Heat } from '@/features/editor/live/heat'
-import { livePainters } from '@/features/editor/live/live'
+import { livePainters, lookOf } from '@/features/editor/live/live'
 import { Radar } from '@/features/editor/live/radar'
 import { Rhythm } from '@/features/editor/live/rhythm'
 import { paintFrame } from '@/features/editor/live/slot'
@@ -27,6 +27,7 @@ const spec: VisualizerFrameSpec = {
   square_view: 'radar',
   wide_view: 'off',
   style: 'smooth',
+  dots: false,
   opacity: 60,
   factor: 1.5,
   layer: { box: [40, 448, 300, 708], width: 3, height: 2, frame: [3, 2], tiles: [{ x: 0, y: 0, width: 3, height: 2, to_x: 0, to_y: 0 }] },
@@ -95,14 +96,14 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     expect(frameLook(tall)).toMatchObject({ panelsStay: true })
     expect(frameLook(spec)).not.toHaveProperty('panelsStay')
   })
-  const styles: VisualizerStyle[] = ['smooth', 'dots', 'rpg']
+  const styles: readonly (readonly [VisualizerStyle, boolean])[] = (['smooth', 'dots', 'rpg'] as const).flatMap((style) => [[style, false], [style, true]] as const)
   const views = [['radar', 'bars'], ['graph', 'heat'], ['trail', 'rhythm']] as const
-  it.each(styles.flatMap((style) => (['dark', 'light'] as const).flatMap((tone) => views.map(([square, wide]) => ({ style, tone, square, wide })))))('$style $tone $square + $wide 한 프레임은 미리보기와 같은 색으로 그린다', ({ style, tone, square, wide }) => {
-    const drawn: VisualizerFrameSpec = { ...spec, style, shade: [[0, tone]], square_view: square, wide_view: wide, factor: 1, frames: 25, batch: 1, layer: { box: [0, 0, 1280, 720], width: 1280, height: 720, frame: [1, 1], tiles: [{ x: 0, y: 0, width: 1, height: 1, to_x: 0, to_y: 0 }] } }
+  it.each(styles.flatMap(([style, dots]) => (['dark', 'light'] as const).flatMap((tone) => views.map(([square, wide]) => ({ style, dots, tone, square, wide })))))('$style 도트 $dots $tone $square + $wide 한 프레임은 미리보기와 같은 색으로 그린다', ({ style, dots, tone, square, wide }) => {
+    const drawn: VisualizerFrameSpec = { ...spec, style, dots, shade: [[0, tone]], square_view: square, wide_view: wide, factor: 1, frames: 25, batch: 1, layer: { box: [0, 0, 1280, 720], width: 1280, height: 720, frame: [1, 1], tiles: [{ x: 0, y: 0, width: 1, height: 1, to_x: 0, to_y: 0 }] } }
     const exported = paintedColors()
     drawBatch(drawn, { context: exported.context, layer: () => null }, framePainters(drawn), frameLook(drawn), 24)
     const preview = paintedColors()
-    paintFrame(preview.context, livePainters(drawn, square, wide, 0, style), { shade: drawn.shade, opacity: drawn.opacity }, 24 / 30, 1, () => null)
+    paintFrame(preview.context, livePainters(drawn, square, wide, 0, style, { dots }), lookOf(drawn, drawn.opacity, style), 24 / 30, 1, () => null)
     expect(preview.painted.length).toBeGreaterThanOrEqual(2)
     expect(exported.painted).toEqual(preview.painted)
   })
@@ -155,7 +156,7 @@ describe('내보내기용 비주얼라이저 프레임', () => {
   })
 
   it.each(['dots', 'rpg'] as const)('%s 그림체는 같은 스타일을 도트로 감싼다', (style) => {
-    const painters = framePainters({ ...spec, wide_view: 'heat', style })
+    const painters = framePainters({ ...spec, wide_view: 'heat', dots: true, style })
     expect(painters.map((painter) => painter instanceof Dots && painter.painter.constructor)).toEqual([Radar, Heat])
   })
 

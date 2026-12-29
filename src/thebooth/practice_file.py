@@ -21,7 +21,13 @@ from typing import IO, TYPE_CHECKING, TypedDict
 from thebooth import audio, image_metadata, phone_fonts, video
 from thebooth.progress import Progress
 from thebooth.tone import Tone
-from thebooth.visualizer.common import SMALL_STYLES, LyricWord, SlotSources, VisualizerStyle
+from thebooth.visualizer.common import (
+    SMALL_STYLES,
+    LyricWord,
+    ScreenTheme,
+    SlotSources,
+    VisualizerStyle,
+)
 from thebooth.visualizer.payload import SceneLayout, VisualizerBoxes
 from thebooth.visualizer.sound import VisualizerSound
 
@@ -82,6 +88,9 @@ class Content:
     background: Background
     visualizer: Visualizer | None
     layout: SceneLayout | None = None
+    # 곡에서 정한 화면 테마와 도트 여부. 정하지 않으면 폰의 테마를 따른다.
+    theme: ScreenTheme | None = None
+    dots: bool | None = None
 
     @property
     def version(self) -> int:
@@ -236,6 +245,8 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
                 "background": background,
                 "visualizer": visualizer,
                 **({"layout": content.layout} if content.layout is not None else {}),
+                **({"theme": content.theme} if content.theme is not None else {}),
+                **({"dots": content.dots} if content.dots is not None else {}),
             },
             "fonts": phone_fonts.required(
                 subtitles=content.subtitles is not None, visualizer=visualizer is not None

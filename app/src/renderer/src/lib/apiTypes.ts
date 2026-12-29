@@ -36,6 +36,8 @@ export interface ExportDefaults {
   third_source?: 'vocals' | 'mr' | 'both'
   fourth_source?: 'vocals' | 'mr' | 'both'
   lyric_scale?: number
+  screen_theme?: 'default' | 'terminal' | 'rpg'
+  screen_dots?: boolean
   formats?: ExportFormat[]
   mr_method?: MrMethod
   save_vocals?: boolean
@@ -271,6 +273,7 @@ export interface VisualizerFrameSpec {
   square_view: SquareView
   wide_view: 'off' | 'bars' | 'heat' | 'rhythm'
   style: 'smooth' | 'dots' | 'rpg'
+  dots: boolean
   opacity: number
   factor: number
   layer: VisualizerLayer

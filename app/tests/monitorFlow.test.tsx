@@ -127,6 +127,21 @@ it('테마를 바꾸면 그 테마의 자막을 다시 받아 그 테마의 글�
   applyLook({ theme: 'default', mode: 'light' }, root)
 })
 
+it('곡에서 정한 화면 테마와 도트로 자막과 비주얼라이저를 함께 그린다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: '가사', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, squareView: 'radar', screenTheme: 'terminal', screenDots: false }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ visualizer_style: 'dots', screen_dots: false }))
+  expect(element(parent.tree, (item) => item.type === LiveVisualizer).props).toMatchObject({ theme: 'terminal', dots: false })
+})
+
 it('음표가 없는 곡은 고른 비주얼라이저 대신 두 칸 모두 끄기로 요청한다', async () => {
   const preview = vi.fn().mockResolvedValue({ ass: 'lyrics', overflow: 0 })
   const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api

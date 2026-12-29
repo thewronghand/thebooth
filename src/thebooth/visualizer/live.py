@@ -187,6 +187,7 @@ class FrameRequest:
         shade: Shade,
         opacity: int,
         style: VisualizerStyle = "smooth",
+        dots: bool = False,
         resolution: Resolution,
         duration: float,
     ) -> None:
@@ -226,6 +227,7 @@ class FrameRequest:
             "fourth_source": slots.sources.fourth,
             "wide_view": slots.wide or "off",
             "style": style,
+            "dots": dots,
             "opacity": opacity,
             "factor": self.factor,
             "layer": {

@@ -92,6 +92,8 @@ def _content(
         subtitles=texts.pop("smooth", None),
         theme_subtitles=texts,
         background=background,
+        theme=options.screen_theme,
+        dots=options.screen_dots,
         visualizer=practice_file.Visualizer(
             square=scene.square,
             wide=scene.wide,

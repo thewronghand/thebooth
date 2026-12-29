@@ -11,11 +11,13 @@ import { LyricScaleInput } from './LyricScaleInput'
 import { splitLayout } from './monitorSettings'
 import type { InputDrafts } from './useInputDrafts'
 import type { ScreenSettings } from './useScreenSettings'
-import { LAYOUT_NAMES, visualizerOn, type VisualizerSlots } from './visualizer'
+import { LAYOUT_NAMES, splitViews, visualizerOn, type VisualizerSlots } from './visualizer'
+import { ScreenThemePicker } from './ScreenThemePicker'
 import { VisualizerPicker } from './VisualizerPicker'
 
 const RESOLUTION_OPTIONS: SelectOption[] = [{ value: '1280x720', label: '1280×720' }, { value: '1920x1080', label: '1920×1080' }]
 const boxToneOptions = (split: boolean): SelectOption[] => [{ value: 'dark', label: '어둡게' }, { value: 'light', label: '밝게' }, { value: 'auto', label: '배경에 맞추기', disabled: split }]
+const NO_VISUALIZER = '비주얼라이저를 켜면 바꿀 수 있습니다.'
 const SPLIT_NEEDS_PICTURE = '배경이 단색이면 고를 수 없습니다.'
 
 export function ScreenApplying() {
@@ -37,6 +39,7 @@ export function screenPanel(song: Song, screen: ScreenSettings, inputs: InputDra
   const splitText = split ? 'text-slate-400' : ''
   const splitBoxLock = layout ? `「${LAYOUT_NAMES[layout]}」에서는 자막 박스를 쓰지 않습니다.` : null
   const visualizer: VisualizerSlots = hasNotes(song) ? { square: draft.squareView ?? 'off', wide: draft.wideView ?? 'off', second: draft.secondView, third: draft.thirdView, fourth: draft.fourthView } : { square: 'off', wide: 'off' }
+  const drawn = { square: visualizer.square, wide: visualizer.wide, ...splitViews(layout, { second_view: visualizer.second, third_view: visualizer.third, fourth_view: visualizer.fourth }) }
   const boxLock = sourceless || split || draft.box || visualizerOn({ square: visualizer.square, wide: visualizer.wide }) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
   const locked = sourceless || busy || screen.pending || titlesPending
   const edited = screen.changed || screen.opacity.typing || inputs.screenDrafted
@@ -48,9 +51,10 @@ export function screenPanel(song: Song, screen: ScreenSettings, inputs: InputDra
     <Select variant="box" size="small" label="배경" labelOption="sustain" aria-label="미리보기 배경" disabled={locked} value={draft.background} options={backgroundOptions} onValueChange={(value) => { if (value === 'source' || value === 'image' || value === 'solid') edit({ background: value }) }} />
     {song.background && <p className="break-all">{song.background.original_name}</p>}
     <div className="flex gap-2"><Button size="small" variant="secondary" appearance="outlined" disabled={locked} onClick={() => void screen.changeBackground(false)}>{song.background ? '배경 이미지 바꾸기' : '배경 이미지 고르기'}</Button>{song.background && <IconAction label="배경 이미지 지우기" icon="trash" disabled={locked} onClick={() => void screen.changeBackground(true)} />}</div>
+    <ScreenThemePicker theme={draft.screenTheme} dots={draft.screenDots} disabled={locked} dotsLock={sourceless || visualizerOn(drawn) ? null : NO_VISUALIZER} onChange={edit} />
     <LyricScaleInput value={draft.lyricScale ?? 100} disabled={locked} onChange={(lyricScale) => edit({ lyricScale })} />
     <LockTip fill reason={splitBoxLock}><label className={`flex items-center gap-2 ${splitText}`}><Checkbox.Line size={20} disabled={split || locked} checked={draft.box && !split} onChange={(event) => edit({ box: event.target.checked })} />자막 박스</label></LockTip>
-    <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" slots={visualizer} sources={draft.sources} layout={layout} disabled={!hasNotes(song) || locked} onChange={({ square, wide, second, third, fourth }) => edit({ squareView: square, wideView: wide, secondView: second, thirdView: third, fourthView: fourth })} onSourcesChange={(sources) => edit({ sources })} /></LockTip>
+    <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" slots={visualizer} sources={draft.sources} layout={layout} theme={draft.screenTheme} dots={draft.screenDots} disabled={!hasNotes(song) || locked} onChange={({ square, wide, second, third, fourth }) => edit({ squareView: square, wideView: wide, secondView: second, thirdView: third, fourthView: fourth })} onSourcesChange={(sources) => edit({ sources })} /></LockTip>
     <LockTip fill reason={boxLock}>
       <Select variant="box" size="small" label="박스 색" labelOption="sustain" disabled={Boolean(boxLock) || locked} value={split && draft.boxTone === 'auto' ? 'light' : draft.boxTone} options={boxToneOptions(split)} onValueChange={(tone) => { if (tone === 'dark' || tone === 'light' || tone === 'auto') edit({ boxTone: tone }) }} />
       <LockTip fill reason={splitBoxLock}><label className={`flex items-center gap-2 ${splitText}`}>박스 불투명도<BoxOpacityInput value={screen.opacity.value} disabled={split || Boolean(boxLock) || locked} onDraft={screen.opacity.onDraft} onCommit={screen.opacity.onCommit} /> %</label></LockTip>

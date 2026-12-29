@@ -36,7 +36,7 @@ from thebooth.progress import Progress, SpanProgress
 from thebooth.song import ExportSettings, Song, Variant, require_source
 from thebooth.stems import Stems
 from thebooth.video_options import Backdrop, Inset
-from thebooth.visualizer.common import Scene, VisualizerStyle, transpose
+from thebooth.visualizer.common import Scene, VisualizerStyle, drawn_in_dots, transpose
 from thebooth.visualizer.levels import vocal_levels
 from thebooth.visualizer.live import FrameRequest, FrameRequests
 from thebooth.visualizer.payload import PANEL_COLORS
@@ -211,6 +211,7 @@ def _live_layer(
         ),
         shade=job.prepared.shade,
         style=drawing.visualizer_style,
+        dots=drawn_in_dots(drawing.visualizer_style, job.options.screen_dots),
         opacity=job.options.box_opacity,
         resolution=job.options.resolution,
         duration=video.audio_duration(sound, progress=job.reporter),

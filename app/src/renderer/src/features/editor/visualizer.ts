@@ -1,4 +1,4 @@
-import type { ExportSettings, LayoutChoice, SlotName, SmallView, SoundSource, SourceQuery, SquareView, WideView } from '@/lib/api'
+import type { ExportSettings, LayoutChoice, SlotName, SmallView, SoundSource, SourceQuery, SquareView, VisualizerStyle, WideView } from '@/lib/api'
 
 export interface VisualizerSlots {
   square: SquareView
@@ -13,6 +13,8 @@ export const SLOTS: readonly SlotName[] = ['square', 'second', 'third', 'fourth'
 export const SOURCE_NAMES: Record<SoundSource, string> = { vocals: '보컬', mr: 'MR', both: '보컬+MR' }
 const SOUNDLESS_VIEWS: ReadonlySet<SquareView> = new Set<SquareView>(['off', 'graph', 'trail', 'radar', 'ring'])
 export const drawsSound = (view: SquareView | undefined): boolean => view !== undefined && !SOUNDLESS_VIEWS.has(view)
+
+export const drawsDots = (style: VisualizerStyle, dots?: boolean | null): boolean => dots ?? style !== 'smooth'
 
 export function usedSources(slots: Partial<VisualizerSlots>, sources: SlotSources): SlotSources {
   return Object.fromEntries(SLOTS.flatMap((slot) => {

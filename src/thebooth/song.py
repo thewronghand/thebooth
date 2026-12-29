@@ -16,6 +16,7 @@ from thebooth.tone import ToneChoice
 from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
 from thebooth.visualizer.common import (
     DEFAULT_SOURCE,
+    ScreenTheme,
     SmallView,
     SoundSource,
     SquareView,
@@ -123,6 +124,8 @@ LAYOUT_FIELDS = (
     "fourth_view",
     *SOURCE_FIELDS,
     "lyric_scale",
+    "screen_theme",
+    "screen_dots",
 )
 
 
@@ -173,6 +176,10 @@ class ExportSettings(StrictModel):
     fourth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     # 가사 크기(%). 정하지 않으면 100이다.
     lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
+    # 화면 테마. 정하지 않으면 앱 테마를 따른다.
+    screen_theme: ScreenTheme | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 비주얼라이저를 도트로 그릴지. 정하지 않으면 테마를 따른다.
+    screen_dots: bool | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("output_dir")
     @classmethod
@@ -228,6 +235,10 @@ class ScreenSettings(StrictModel):
     fourth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     # 가사 크기(%). 정하지 않으면 100이다.
     lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
+    # 화면 테마. 정하지 않으면 앱 테마를 따른다.
+    screen_theme: ScreenTheme | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 비주얼라이저를 도트로 그릴지. 정하지 않으면 테마를 따른다.
+    screen_dots: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
         default=make_options.GUIDE_LEVEL_DEFAULT_DB,
         ge=make_options.GUIDE_LEVEL_MIN_DB,
@@ -247,7 +258,7 @@ class ScreenSettings(StrictModel):
 
 
 class ExportRequest(ExportSettings):
-    """내보내기 요청. 그림체는 앱 테마에서 와서 이 내보내기에만 쓰고 곡에 저장하지 않는다."""
+    """내보내기 요청. 그림체는 앱이 화면 테마와 앱 테마에서 정해 보내고 곡에 저장하지 않는다."""
 
     visualizer_style: VisualizerStyle = "smooth"
 

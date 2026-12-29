@@ -3,7 +3,7 @@ import { Radio } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { applyLook, currentLook, readLook, type Theme } from '@/features/theme/theme'
-import { currentVisualizerStyle } from '@/features/theme/visualizerStyle'
+import { visualizerStyle } from '@/features/theme/visualizerStyle'
 import { PhoneModal } from '@/phone/PhoneModal'
 import { ThemePicker } from '@/phone/ThemePicker'
 import { findElement, HookHarness, type Element } from './hookHarness'
@@ -51,7 +51,7 @@ it.each([
   expect(readLook()).toEqual({ theme, mode })
   expect([...stored.values()]).toEqual([name])
   expect(choice(theme).props.checked).toBe(true)
-  expect(currentVisualizerStyle()).toBe(style)
+  expect(visualizerStyle()).toBe(style)
 })
 
 it('저장된 TUI로 켜지면 TUI가 골라져 있다', async () => {

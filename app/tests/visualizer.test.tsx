@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { sourceQuery, splitViews, usedSources, visualizerLabel, visualizerOn, visualizerSlots } from '@/features/editor/visualizer'
+import { SQUARE_VIEWS, WIDE_VIEWS, sourceQuery, splitViews, usedSources, visualizerLabel, visualizerOn, visualizerSlots } from '@/features/editor/visualizer'
+import { thumbnailOf } from '@/features/editor/visualizerThumbnails'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 import { applyLook, type Theme } from '@/features/theme/theme'
 import type { LayoutChoice } from '@/lib/api'
@@ -72,6 +73,16 @@ describe('비주얼라이저 칸', () => {
   it('소리를 고른 칸만 요청에 담는다', () => {
     const slots = { square: 'spectrum', second: 'radar', third: 'wave', fourth: 'ridge' } as const
     expect(sourceQuery(usedSources(slots, { square: 'mr', second: 'mr', third: 'both', fourth: 'vocals' }))).toEqual({ square_source: 'mr', fourth_source: 'vocals' })
+  })
+
+  it('곡에서 정한 테마와 도트의 견본 그림을 보이고, 어떤 조합이든 견본이 있다', () => {
+    const images = (theme: Theme, dots: boolean) => renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" slots={{ square: 'off', wide: 'off' }} theme={theme} dots={dots} disabled={false} onChange={() => {}} />).match(/src="[^"]+"/g) ?? []
+    expect(images('terminal', false).every((source) => source.includes('-terminal-smooth'))).toBe(true)
+    expect(images('default', true).every((source) => source.includes('-default-dots'))).toBe(true)
+    const views = [...SQUARE_VIEWS, ...WIDE_VIEWS].flatMap((view) => view === 'off' ? [] : [view])
+    const shown = (['smooth', 'dots', 'rpg'] as const).flatMap((style) => [true, false].flatMap((dots) => views.map((view) => thumbnailOf(view, { style, dots }))))
+    expect(shown).not.toContain(undefined)
+    expect(new Set(shown).size).toBe(views.length * 6)
   })
 
   it('견본 그림은 앱 테마의 그림체로 보인다', () => {
