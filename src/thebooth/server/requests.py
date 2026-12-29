@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from thebooth import library, make_options, playback, video_options
-from thebooth.screen_layout import LayoutChoice
+from thebooth.screen_layout import AnyLayout
 from thebooth.timing_batch import TimingUpdate
 from thebooth.tone import ToneChoice
 from thebooth.visualizer.common import (
@@ -213,11 +213,12 @@ class PreviewSubtitlesRequest(BaseModel):
     square_view: SquareView | None = None
     wide_view: WideView | None = None
     box_tone: ToneChoice | None = None
-    layout: LayoutChoice | None = None
+    layout: AnyLayout | None = None
     second_view: SquareView | None = None
     third_view: SmallView | None = None
     fourth_view: SmallView | None = None
     fifth_view: SmallView | None = None
+    sixth_view: SmallView | None = None
     lyric_scale: library.LyricScale = None
     background: video_options.Background | None = None
     visualizer_style: VisualizerStyle = "smooth"
@@ -230,15 +231,17 @@ class VisualizerSceneQuery(BaseModel):
     third_source: SoundSource | None = None
     fourth_source: SoundSource | None = None
     fifth_source: SoundSource | None = None
+    sixth_source: SoundSource | None = None
     square_view: SquareView | None = None
     wide_view: WideView | None = None
     box_tone: ToneChoice | None = None
     background: video_options.Background | None = None
-    layout: LayoutChoice | None = None
+    layout: AnyLayout | None = None
     second_view: SquareView | None = None
     third_view: SmallView | None = None
     fourth_view: SmallView | None = None
     fifth_view: SmallView | None = None
+    sixth_view: SmallView | None = None
 
 
 class VisualizerFailure(BaseModel):

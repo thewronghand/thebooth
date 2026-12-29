@@ -29,6 +29,25 @@ class Countdown(TypedDict):
     min_gap: float
 
 
+class PortraitDefaults(TypedDict):
+    """폰을 세워 부를 때의 화면. 정하지 않은 값은 보내지 않는다."""
+
+    square_view: NotRequired[SquareView]
+    wide_view: NotRequired[WideView]
+    second_view: NotRequired[SquareView]
+    third_view: NotRequired[SmallView]
+    fourth_view: NotRequired[SmallView]
+    fifth_view: NotRequired[SmallView]
+    sixth_view: NotRequired[SmallView]
+    square_source: NotRequired[SoundSource]
+    second_source: NotRequired[SoundSource]
+    third_source: NotRequired[SoundSource]
+    fourth_source: NotRequired[SoundSource]
+    fifth_source: NotRequired[SoundSource]
+    sixth_source: NotRequired[SoundSource]
+    lyric_scale: NotRequired[int]
+
+
 class ExportDefaults(TypedDict):
     resolution: Resolution
     background: VideoBackground | None
@@ -58,6 +77,7 @@ class ExportDefaults(TypedDict):
     lyric_scale: NotRequired[int]
     screen_theme: NotRequired[ScreenTheme]
     screen_dots: NotRequired[bool]
+    portrait: NotRequired[PortraitDefaults]
     # 내보낸 적이 있는 곡에만 있다.
     formats: NotRequired[list[ExportFormat]]
     mr_method: NotRequired[MrMethod]

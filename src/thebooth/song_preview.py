@@ -17,7 +17,7 @@ from thebooth import (
 )
 from thebooth.audio import SAMPLE_RATE
 from thebooth.lyric_words import lyric_words
-from thebooth.screen_layout import FULL, LayoutChoice, ScreenLayout, choose_layout
+from thebooth.screen_layout import FULL, AnyLayout, ScreenLayout, choose_layout
 from thebooth.song import Countdown, Song, TitleCard, require_source, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.timing_batch import TimingProblem, TimingUpdate
@@ -64,7 +64,7 @@ class PreviewScreen:
     wide_view: WideView | None = None
     visualizer_style: VisualizerStyle = "smooth"
     dots: bool | None = None
-    layout: LayoutChoice | None = None
+    layout: AnyLayout | None = None
     second_view: SquareView | None = None
     lyric_scale: int | None = None
     small_views: SmallViews = NO_SMALL_VIEWS
@@ -87,7 +87,7 @@ class SceneChoice:
     wide_view: WideView | None = None
     box_tone: ToneChoice | None = None
     background: video_options.Background | None = None
-    layout: LayoutChoice | None = None
+    layout: AnyLayout | None = None
     second_view: SquareView | None = None
     small_views: SmallViews = NO_SMALL_VIEWS
     sources: SlotSources = SlotSources()

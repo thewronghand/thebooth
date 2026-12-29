@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import NotRequired, TypedDict
 
 from thebooth.note import Note
-from thebooth.screen_layout import FULL, LayoutChoice, ScreenLayout, Split
+from thebooth.screen_layout import FULL, AnyLayout, ScreenLayout, Split
 from thebooth.tone import Shade, Tone
 from thebooth.visualizer.common import (
     LEVEL_RATE,
@@ -47,8 +47,9 @@ class PictureCloseup(TypedDict):
 class SceneLayout(TypedDict):
     """칸을 나눈 레이아웃. 전체 배경이면 보내지 않는다."""
 
-    name: LayoutChoice
-    picture: LayerBox
+    name: AnyLayout
+    # 그림 칸. 폰을 세운 화면에서 배경이 단색이면 없다
+    picture: NotRequired[LayerBox]
     # 그림체마다의 바탕 색(#RRGGBB)
     canvas: StyleColors
     # 쉬는 구간에도 칸의 판과 테두리를 남기는지
@@ -70,6 +71,7 @@ class VisualizerBoxes(TypedDict):
     third: NotRequired[LayerBox]
     fourth: NotRequired[LayerBox]
     fifth: NotRequired[LayerBox]
+    sixth: NotRequired[LayerBox]
 
 
 class VisualizerScene(TypedDict):
@@ -148,7 +150,6 @@ def layout_payload(split: Split, shade: Shade) -> SceneLayout:
     tone = shade.first
     payload: SceneLayout = {
         "name": split.name,
-        "picture": split.picture,
         "canvas": {
             "smooth": PANEL_COLORS["smooth"][tone],
             "dots": PANEL_COLORS["dots"][tone],
@@ -156,6 +157,8 @@ def layout_payload(split: Split, shade: Shade) -> SceneLayout:
         },
         "panels_stay": True,
     }
+    if split.picture is not None:
+        payload["picture"] = split.picture
     if split.closeup is not None:
         closeup = split.closeup
         payload["closeup"] = {"box": closeup.box, "zoom": closeup.zoom, "focus": closeup.focus}
@@ -178,6 +181,8 @@ def slot_boxes(layout: ScreenLayout, square: bool) -> VisualizerBoxes:
             boxes["third"], boxes["fourth"] = small[:2]
         if len(small) > 2:
             boxes["fifth"] = small[2]
+        if len(small) > 3:
+            boxes["sixth"] = small[3]
     return boxes
 
 

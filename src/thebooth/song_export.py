@@ -33,14 +33,21 @@ from thebooth.lyric_words import lyric_words
 from thebooth.make_options import VideoRenderer
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
+from thebooth.screen_layout import ScreenLayout
 from thebooth.song import ExportSettings, Song, Variant, require_source
 from thebooth.stems import Stems
 from thebooth.video_options import Backdrop, Inset
-from thebooth.visualizer.common import Scene, VisualizerStyle, drawn_in_dots, transpose
+from thebooth.visualizer.common import Scene, Slots, VisualizerStyle, drawn_in_dots, transpose
 from thebooth.visualizer.levels import vocal_levels
 from thebooth.visualizer.live import FrameRequest, FrameRequests
 from thebooth.visualizer.payload import PANEL_COLORS
-from thebooth.visualizer.sound import measure_sound, sound_needs, sound_payload, transpose_tones
+from thebooth.visualizer.sound import (
+    SoundNeed,
+    measure_sound,
+    sound_needs,
+    sound_payload,
+    transpose_tones,
+)
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -102,33 +109,40 @@ class _Key:
 
 def _screen(inputs: ExportInputs, prepared: PreparedJob, stems: Stems) -> Screen:
     """`stems`는 원곡과 길이가 같다."""
-    scene, vocals = None, stems.vocals
-    if inputs.bar_notes and prepared.visualizer:
-        slots = prepared.visualizer
-        levels = vocal_levels(vocals) if slots.needs_levels else ()
-        needs = sound_needs(slots)
-        measured = measure_sound(vocals, stems.accompaniment, needs) if needs else {}
-        scene = Scene(
+    vocals, portrait = stems.vocals, prepared.portrait
+    chosen = [prepared.visualizer, portrait.visualizer if portrait is not None else None]
+    used = [slots for slots in chosen if inputs.bar_notes and slots]
+    needs = frozenset[SoundNeed]().union(*map(sound_needs, used))
+    # 가로와 세로 화면이 같은 소리를 그려도 한 번만 잰다.
+    measured = measure_sound(vocals, stems.accompaniment, needs) if needs else {}
+    levels = vocal_levels(vocals) if any(slots.needs_levels for slots in used) else ()
+
+    def scene(slots: Slots | None, layout: ScreenLayout) -> Scene | None:
+        if not inputs.bar_notes or not slots:
+            return None
+        return Scene(
             inputs.bar_notes,
             slots.square,
             slots.wide,
-            levels,
+            levels if slots.needs_levels else (),
             slots.second,
-            prepared.layout,
+            layout,
             slots.small,
-            sound_payload(measured, needs),
+            sound_payload(measured, sound_needs(slots)),
             slots.sources,
             lyric_words(inputs.units, inputs.aligned, inputs.overrides)
             if slots.needs_words
             else (),
         )
+
     return Screen(
         inputs.units,
         inputs.aligned,
         inputs.overrides,
-        scene,
+        scene(prepared.visualizer, prepared.layout),
         inputs.practice_notes or [],
         vocals.shape[-1] / audio.SAMPLE_RATE,
+        scene(portrait.visualizer, portrait.layout) if portrait is not None else None,
     )
 
 
@@ -235,7 +249,7 @@ def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
             split.closeup,
             split.gray_contrast,
         )
-        if split is not None
+        if split is not None and split.picture is not None
         else None
     )
     with _live_layer(job, key.semitones, mr) as live:

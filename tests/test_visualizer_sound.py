@@ -206,7 +206,7 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     np.save(stems / "vocals.npy", _stereo(_tone(1760, length)))
     assert small.split is not None
     boxes = small.split.small
-    picked: SmallStyles = ("wave", "ridge", "wave" if name == "gauge" else None)
+    picked: SmallStyles = ("wave", "ridge", "wave" if name == "gauge" else None, None)
     square: SquareStyle = "ring" if name == "collage" else "spectrum"
     second: SquareStyle = "spectrum" if name == "collage" else "ring"
     has_second = name != "scene"
@@ -220,7 +220,11 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
         "third_view": "wave",
         "fourth_view": "ridge",
         **({"fifth_view": "wave"} if name == "gauge" else {}),
-        **{f"{slot}_source": source for slot, source in sources._asdict().items()},
+        **{
+            f"{slot}_source": source
+            for slot, source in sources._asdict().items()
+            if slot != "sixth"
+        },
     }
     settings = options(
         out(tmp_path), formats=["mp4"], background="image", box_tone="light", **values, **views
@@ -260,7 +264,7 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
         assert drawn.pop("second_view") is None
     assert drawn == {key: values[key] for key in drawn}
     slots = ("third_view", "fourth_view", "fifth_view")
-    assert tuple(request.spec.get(slot) for slot in slots) == picked
+    assert tuple(request.spec.get(slot) for slot in slots) == picked[:3]
     assert json.loads(json.dumps(request.spec["boxes"])) == shown["boxes"]
     names = ("third", "fourth", "fifth")[: len(boxes)]
     assert [shown["boxes"][slot] for slot in names] == [list(box) for box in boxes]
@@ -279,7 +283,7 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     chosen = manifest["screen"]["visualizer"]
     assert chosen["square"] == square
     assert chosen.get("second") == (second if has_second else None)
-    assert tuple(chosen.get(slot) for slot in ("third", "fourth", "fifth")) == picked
+    assert tuple(chosen.get(slot) for slot in ("third", "fourth", "fifth")) == picked[:3]
     assert chosen["sources"] == sources._asdict()
     sent = json.loads(files["visualizer.json"])
     assert sent["sound"] == shown["sound"] and sent["boxes"] == shown["boxes"]

@@ -211,11 +211,11 @@ def test_no_path_of_this_computer_and_no_source_file(
     assert manifest["screen"]["background"] == {"kind": "image", "file": "background.png"}
     assert set(files) == {
         *("audio/mr.m4a", "audio/vocals.m4a", "background.png", "notes.json", "subtitles.ass"),
-        *("subtitles-dots.ass", "subtitles-rpg.ass"),
+        *("subtitles-dots.ass", "subtitles-rpg.ass", "portrait-visualizer.json"),
+        *("portrait-smooth.ass", "portrait-dots.ass", "portrait-rpg.ass"),
     }
     text = json.dumps(manifest, ensure_ascii=False) + "".join(
-        files[name].decode()
-        for name in ("notes.json", "subtitles.ass", "subtitles-dots.ass", "subtitles-rpg.ass")
+        data.decode() for name, data in files.items() if name.endswith((".json", ".ass"))
     )
     for private in (str(tmp_path), str(Path.home()), song.id, "song.wav", "source.wav"):
         assert private not in text
@@ -375,7 +375,7 @@ def test_a_missing_preview_video_is_made_while_saving(tmp_path: Path) -> None:
         assert any(0 < value <= 700 for value in progress.advances)
         manifest, files = opened(result.variants[0]["paths"]["boothplay"])
         assert manifest["screen"]["background"] == {"kind": "video", "file": "background.mp4"}
-        assert manifest["screen"]["subtitles"] is None and manifest["fonts"] == []
+        assert manifest["screen"]["subtitles"] is None
         assert files["background.mp4"] == preview.read_bytes()
 
 
@@ -401,7 +401,9 @@ def test_real_aac_keeps_the_length_and_start(tmp_path: Path) -> None:
     assert int(np.argmax(scores)) - 1100 == 0
 
 
-def test_the_app_reader_fixture_is_what_this_writer_makes(tmp_path: Path) -> None:
+@pytest.mark.parametrize("portrait", [False, True])
+def test_the_app_reader_fixture_is_what_this_writer_makes(tmp_path: Path, portrait: bool) -> None:
     path = tmp_path / "now.boothplay"
-    practice_fixture.build(path, tmp_path)
-    assert opened(path) == opened(practice_fixture.FIXTURE)
+    practice_fixture.build(path, tmp_path, portrait=portrait)
+    fixture = practice_fixture.PORTRAIT_FIXTURE if portrait else practice_fixture.FIXTURE
+    assert opened(path) == opened(fixture)

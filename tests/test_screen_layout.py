@@ -30,7 +30,9 @@ from thebooth.screen_layout import (
     STRIP,
     STRIP_SMALL,
     TALL,
+    Box,
     ScreenLayout,
+    Split,
     choose_layout,
 )
 from thebooth.song import LAYOUT_FIELDS, ExportSettings, ScreenSettings
@@ -54,6 +56,11 @@ TALL_VALUES = {"layout": "tall", "square_view": "radar", "wide_view": "bars"}
 CSS_LUMA = (0.2126, 0.7152, 0.0722)
 
 
+def picture_of(split: Split) -> Box:
+    assert split.picture is not None
+    return split.picture
+
+
 def test_a_plain_background_falls_back_to_the_whole_screen() -> None:
     assert choose_layout("tall", "image") is TALL and choose_layout("tall", "source") is TALL
     assert choose_layout("sheet", "image") is SHEET and choose_layout("sheet", "solid") is FULL
@@ -67,9 +74,9 @@ def test_every_slot_lands_on_even_pixels_and_none_overlap(layout: ScreenLayout) 
     split = layout.split
     assert split is not None
     lyrics = split.frame or split.lyrics
-    boxes = [split.picture, lyrics, layout.wide, layout.square, split.footer]
+    boxes = [picture_of(split), lyrics, layout.wide, layout.square, split.footer]
     boxes += [split.second] if split.second else []
-    pictures = [split.picture] + ([split.closeup.box] if split.closeup else [])
+    pictures = [picture_of(split)] + ([split.closeup.box] if split.closeup else [])
     boxes += pictures[1:] + list(split.small)
     # 그림 칸은 yuv420에 바로 놓으므로 1080p에서도 짝수여야 한다.
     for picture in pictures:
@@ -88,7 +95,8 @@ def test_small_slots_change_the_layout_only_when_one_is_on() -> None:
     assert choose_layout("strip", "solid", small=True) is FULL
     for plain, small in ((COLLAGE, COLLAGE_SMALL), (STRIP, STRIP_SMALL)):
         assert plain.split is not None and small.split is not None
-        assert (small.square, small.split.picture) == (plain.square, plain.split.picture)
+        assert small.square == plain.square
+        assert picture_of(small.split) == picture_of(plain.split)
         assert small.split.lyrics == plain.split.lyrics
     for used in (True, False):
         assert choose_layout("gauge", "image", small=used) is GAUGE
@@ -196,7 +204,7 @@ def test_the_whole_screen_command_stays_and_the_picture_goes_into_its_slot() -> 
     assert filters(Backdrop("1920x1080", image=Path("/b.png"))) == (
         f"scale=1920:1080:{fill}1920:1080,setsar=1,format=yuv420p,loop=loop=59:size=1:start=0"
     )
-    inset = Inset(SPLIT.picture, "#E9ECF2")
+    inset = Inset(picture_of(SPLIT), "#E9ECF2")
     assert filters(Backdrop("1920x1080", image=Path("/b.png"), inset=inset)) == (
         f"scale=360:912:{fill}360:912,setsar=1,format=yuv420p,"
         "pad=1920:1080:42:42:color=0xE9ECF2,loop=loop=59:size=1:start=0"
@@ -218,7 +226,7 @@ def test_the_rendered_picture_fills_its_slot_and_the_rest_is_the_canvas(
         + ["-frames:v", "1", str(picture)],
         check=True,
     )
-    graph = video_command._fill(Backdrop(resolution, inset=Inset(SPLIT.picture, "#0D1338")))
+    graph = video_command._fill(Backdrop(resolution, inset=Inset(picture_of(SPLIT), "#0D1338")))
     raw = subprocess.run(
         [str(ffmpeg), "-loglevel", "error", "-i", str(picture), "-vf", graph]
         + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
@@ -227,7 +235,7 @@ def test_the_rendered_picture_fills_its_slot_and_the_rest_is_the_canvas(
     ).stdout
     width, height = dimensions(resolution)
     frame = np.frombuffer(raw, np.uint8).reshape(height, width, 3).astype(int)
-    left, top, right, bottom = (round(value * height / 720) for value in SPLIT.picture)
+    left, top, right, bottom = (round(value * height / 720) for value in picture_of(SPLIT))
     red = frame[:, :, 0] > 150
     assert red[top:bottom, left:right].all() and red.sum() == (bottom - top) * (right - left)
     assert np.abs(frame[-5, -5] - (0x0D, 0x13, 0x38)).max() <= 3
@@ -258,7 +266,7 @@ def test_the_closeup_cuts_where_css_would(
         + ["-frames:v", "1", str(picture)],
         check=True,
     )
-    inset = Inset(split.picture, "#0D1338", closeup)
+    inset = Inset(picture_of(split), "#0D1338", closeup)
     raw = subprocess.run(
         [str(ffmpeg), "-loglevel", "error", "-i", str(picture)]
         + ["-vf", video_command._fill(Backdrop(resolution, inset=inset))]
@@ -304,7 +312,7 @@ def test_only_the_strip_sends_ruled_slots_and_a_gray_picture() -> None:
 def test_the_strip_cells_tile_the_screen_without_gaps(layout: ScreenLayout) -> None:
     split = layout.split
     assert split is not None and split.frame is not None and split.second is not None
-    cells = [layout.wide, split.frame, split.picture, split.second, layout.square]
+    cells = [layout.wide, split.frame, picture_of(split), split.second, layout.square]
     cells += split.small
     covered = np.zeros((720, 1280), int)
     for left, top, right, bottom in (tuple(map(int, cell)) for cell in cells):
@@ -328,7 +336,7 @@ def test_the_gray_picture_matches_css(
             + ["-frames:v", "1", str(picture)],
             check=True,
         )
-        inset = Inset(split.picture, "#0D1338", gray_contrast=contrast)
+        inset = Inset(picture_of(split), "#0D1338", gray_contrast=contrast)
         raw = subprocess.run(
             [str(ffmpeg), "-loglevel", "error", "-i", str(picture)]
             + ["-vf", video_command._fill(Backdrop(resolution, inset=inset))]
@@ -338,7 +346,7 @@ def test_the_gray_picture_matches_css(
         ).stdout
         width, height = dimensions(resolution)
         frame = np.frombuffer(raw, np.uint8).reshape(height, width, 3).astype(int)
-        left, top, right, bottom = (round(value * factor) for value in split.picture)
+        left, top, right, bottom = (round(value * factor) for value in picture_of(split))
         luma = sum(w * c for w, c in zip((0.2126, 0.7152, 0.0722), color, strict=True))
         gray = min(max((luma - 127.5) * 1.15 + 127.5, 0), 255)
         expected = color if contrast is None else (gray,) * 3
@@ -352,7 +360,7 @@ def test_the_gray_video_matches_css(tmp_path: Path, matrix: str) -> None:
     assert split is not None
     ffmpeg = _real_ffmpeg()
     red, _green, blue = (0.299, 0.587, 0.114) if matrix == "smpte170m" else CSS_LUMA
-    left, top, right, bottom = (int(value) for value in split.picture)
+    left, top, right, bottom = (int(value) for value in picture_of(split))
     for color in ((255, 0, 0), (0, 160, 40), (20, 60, 220), (224, 172, 140)):
         light = red * color[0] + (1 - red - blue) * color[1] + blue * color[2]
         y = round(16 + light * 219 / 255)
@@ -365,7 +373,7 @@ def test_the_gray_video_matches_css(tmp_path: Path, matrix: str) -> None:
             + ["-vf", f"setparams=colorspace={matrix}:range=tv", "-qp", "1", str(source)],
             check=True,
         )
-        inset = Inset(split.picture, "#0D1338", gray_contrast=1.15)
+        inset = Inset(picture_of(split), "#0D1338", gray_contrast=1.15)
         backdrop = video._checked_backdrop(Backdrop(source_video=source, inset=inset), ffmpeg)
         raw = subprocess.run(
             [str(ffmpeg), "-loglevel", "error", "-i", str(source)]
@@ -388,7 +396,7 @@ def test_both_ways_of_graying_cut_the_same_part(resolution: Resolution) -> None:
     width, height = dimensions(resolution)
     pictures = []
     for luma_only in (True, False):
-        inset = Inset(split.picture, "#0D1338", gray_contrast=1.15)
+        inset = Inset(picture_of(split), "#0D1338", gray_contrast=1.15)
         backdrop = Backdrop(
             resolution, source_video=Path("source.mp4"), inset=inset, luma_only=luma_only
         )
@@ -442,7 +450,8 @@ def test_new_settings_are_left_out_until_chosen() -> None:
     assert not names & set(ExportSettings.model_validate(base).model_dump())
     assert not names & set(ScreenSettings().model_dump())
     assert ScreenSettings(lyric_scale=100).model_dump() == ScreenSettings().model_dump()
-    chosen = {"layout": "tall", "second_view": "off", "lyric_scale": 130}
+    chosen: dict[str, Any] = {"layout": "tall", "second_view": "off", "lyric_scale": 130}
+    chosen |= {"portrait": {"sixth_view": "ridge", "lyric_scale": 120}}
     chosen |= {"third_view": "wave", "fourth_view": "off", "third_source": "vocals"}
     chosen |= {"fifth_view": "ridge", "fifth_source": "mr"}
     chosen |= {"screen_theme": "terminal", "screen_dots": False}
@@ -542,6 +551,8 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         ({"box": True}, 1),
         ({"lyric_scale": 100}, 1),
         ({"lyric_scale": 90}, 3),
+        ({"portrait": {"lyric_scale": 100}}, 1),
+        ({"portrait": {"lyric_scale": 90}}, 3),
         ({"layout": "tall"}, 3),
         ({"layout": "sheet"}, 3),
         ({"layout": "collage"}, 3),
@@ -626,7 +637,7 @@ def test_the_phone_file_carries_the_layout_only_when_it_is_split(
     screen, drawn = manifest["screen"], json.loads(files["visualizer.json"])
     assert manifest["version"] == 2
     assert screen["layout"]["name"] == "tall" and screen["layout"]["panels_stay"] is True
-    assert screen["layout"]["picture"] == list(SPLIT.picture)
+    assert screen["layout"]["picture"] == list(picture_of(SPLIT))
     assert screen["visualizer"]["second"] == "graph"
     assert SPLIT.second is not None and drawn["boxes"]["second"] == list(SPLIT.second)
     ass = files[screen["subtitles"]].decode()

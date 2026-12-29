@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from thebooth import models, song_notes, song_shade, tools, video_options
 from thebooth.export_plan import PRACTICE_LABEL, boxed, shows_screen, subtitled
 from thebooth.make_options import VideoRenderer
+from thebooth.portrait import portrait_screen
 from thebooth.prepared_job import PreparedJob
 from thebooth.screen_layout import ScreenLayout, choose_layout
 from thebooth.song import ExportSettings, Song, require_source
@@ -158,6 +159,9 @@ def _collect(
         background_mtime_ns=image_mtime_ns,
         visualizer=shown if draw_bars else None,
         layout=layout,
+        portrait=portrait_screen(options.portrait, chosen, notes=has_notes)
+        if "boothplay" in options.formats
+        else None,
     )
 
 
@@ -203,5 +207,10 @@ def prepare_export(
             options.box_tone, behind, prepared.ffmpeg, still=chosen == "image", layout=layout
         )
         prepared = replace(prepared, shade=shade)
+    if prepared.portrait is not None:
+        shade = song_shade.choose_shade(
+            options.box_tone, None, None, layout=prepared.portrait.layout
+        )
+        prepared = replace(prepared, portrait=replace(prepared.portrait, shade=shade))
     _check_unchanged(lib, song, prepared)
     return prepared

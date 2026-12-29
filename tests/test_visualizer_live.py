@@ -70,7 +70,7 @@ def test_the_video_is_drawn_with_the_sound_of_each_slot() -> None:
         spec["fourth_source"],
         spec["fifth_source"],
     )
-    assert sent == sources
+    assert sent == tuple(sources)[:5]
 
 
 def _batch(request: FrameRequest, seq: int, value: int = 0) -> bytes:

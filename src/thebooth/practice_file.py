@@ -13,8 +13,9 @@ import hashlib
 import json
 import wave
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, TypedDict
 
@@ -74,6 +75,15 @@ class Visualizer:
 
 
 @dataclass(frozen=True)
+class Portrait:
+    """폰을 세웠을 때의 화면. 배경·테마·글꼴은 가로 화면과 함께 쓴다."""
+
+    layout: SceneLayout
+    subtitles: dict[VisualizerStyle, str]
+    visualizer: Visualizer | None
+
+
+@dataclass(frozen=True)
 class Content:
     project_id: str
     title: str
@@ -91,6 +101,7 @@ class Content:
     # 곡에서 정한 화면 테마와 도트 여부. 정하지 않으면 폰의 테마를 따른다.
     theme: ScreenTheme | None = None
     dots: bool | None = None
+    portrait: Portrait | None = None
 
     @property
     def version(self) -> int:
@@ -170,14 +181,15 @@ def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def _visualizer(scene: Visualizer, archive: _Archive) -> dict[str, object]:
+def _visualizer(scene: Visualizer, add: Callable[[str], str]) -> dict[str, object]:
+    """`add`는 그릴 자료를 파일로 담고 그 이름을 준다."""
     chosen: dict[str, object] = {
         "square": scene.square or "off",
         "wide": scene.wide or "off",
         "style": _PHONE_STYLES[scene.style],
         "opacity": scene.opacity,
     }
-    names = ("second", "third", "fourth", "fifth")
+    names = ("second", "third", "fourth", "fifth", "sixth")
     for slot, style in zip(names, (scene.second, *scene.small), strict=False):
         if slot in scene.boxes:
             chosen[slot] = style or "off"
@@ -192,8 +204,24 @@ def _visualizer(scene: Visualizer, archive: _Archive) -> dict[str, object]:
         chosen["sources"] = scene.sources._asdict()
     if scene.words:
         drawn["words"] = [list(word) for word in scene.words]
-    chosen["file"] = archive.add_text("visualizer.json", _json(drawn))
+    chosen["file"] = add(_json(drawn))
     return chosen
+
+
+def _portrait(screen: Portrait, archive: _Archive) -> dict[str, object]:
+    """세로 화면을 모르는 폰 앱도 파일을 열 수 있게 압축하지 않고 담는다."""
+    return {
+        "layout": screen.layout,
+        "subtitles": {
+            theme: archive.add_stored_text(f"portrait-{theme}.ass", text)
+            for theme, text in screen.subtitles.items()
+        },
+        "visualizer": _visualizer(
+            screen.visualizer, partial(archive.add_stored_text, "portrait-visualizer.json")
+        )
+        if screen.visualizer is not None
+        else None,
+    }
 
 
 def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Progress) -> None:
@@ -213,7 +241,10 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
         notes = [[note.start, note.end, note.midi] for note in content.notes]
         visualizer = None
         if content.visualizer is not None:
-            visualizer = _visualizer(content.visualizer, archive)
+            visualizer = _visualizer(
+                content.visualizer, partial(archive.add_text, "visualizer.json")
+            )
+        portrait = _portrait(content.portrait, archive) if content.portrait is not None else None
         manifest = {
             "format": FORMAT,
             "version": content.version,
@@ -247,9 +278,12 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
                 **({"layout": content.layout} if content.layout is not None else {}),
                 **({"theme": content.theme} if content.theme is not None else {}),
                 **({"dots": content.dots} if content.dots is not None else {}),
+                **({"portrait": portrait} if portrait is not None else {}),
             },
             "fonts": phone_fonts.required(
-                subtitles=content.subtitles is not None, visualizer=visualizer is not None
+                subtitles=content.subtitles is not None or portrait is not None,
+                visualizer=visualizer is not None
+                or (portrait is not None and portrait["visualizer"] is not None),
             ),
             "files": archive.files,
         }

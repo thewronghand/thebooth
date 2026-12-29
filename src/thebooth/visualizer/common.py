@@ -77,6 +77,7 @@ class SlotSources(NamedTuple):
     third: SoundSource = DEFAULT_SOURCE
     fourth: SoundSource = DEFAULT_SOURCE
     fifth: SoundSource = DEFAULT_SOURCE
+    sixth: SoundSource = DEFAULT_SOURCE
 
     @classmethod
     def chosen(
@@ -86,18 +87,20 @@ class SlotSources(NamedTuple):
         third: SoundSource | None,
         fourth: SoundSource | None,
         fifth: SoundSource | None,
+        sixth: SoundSource | None = None,
     ) -> SlotSources:
-        chosen = (square, second, third, fourth, fifth)
+        chosen = (square, second, third, fourth, fifth, sixth)
         return cls(*(source or DEFAULT_SOURCE for source in chosen))
 
 
-type SmallStyles = tuple[SmallStyle | None, SmallStyle | None, SmallStyle | None]
+type SmallStyles = tuple[SmallStyle | None, SmallStyle | None, SmallStyle | None, SmallStyle | None]
 
 
 class Slots(NamedTuple):
     """칸마다 그릴 스타일. 끈 칸은 None이다.
 
-    `second`는 칸을 나눈 레이아웃의 둘째 네모 칸, `third`·`fourth`·`fifth`는 작은 칸이다.
+    `second`는 칸을 나눈 레이아웃의 둘째 네모 칸, `third`부터 `sixth`까지는 작은 칸이다.
+    `sixth`는 세로 레이아웃에만 있다.
     """
 
     square: SquareStyle | None
@@ -106,6 +109,7 @@ class Slots(NamedTuple):
     third: SmallStyle | None = None
     fourth: SmallStyle | None = None
     fifth: SmallStyle | None = None
+    sixth: SmallStyle | None = None
     sources: SlotSources = SlotSources()
 
     @property
@@ -119,7 +123,7 @@ class Slots(NamedTuple):
 
     @property
     def small(self) -> SmallStyles:
-        return self.third, self.fourth, self.fifth
+        return self.third, self.fourth, self.fifth, self.sixth
 
     @property
     def needs_levels(self) -> bool:
@@ -144,7 +148,7 @@ class Scene:
     levels: tuple[float, ...] = ()
     second: SquareStyle | None = None
     layout: ScreenLayout = FULL
-    small: SmallStyles = (None, None, None)
+    small: SmallStyles = (None, None, None, None)
     sound: VisualizerSound | None = None
     sources: SlotSources = SlotSources()
     # 가사 글자를 그리는 스타일을 골랐을 때만 있다
@@ -185,8 +189,9 @@ def drawn_in_dots(style: VisualizerStyle, dots: bool | None) -> bool:
 
 
 BOTH_SOUNDS = SlotSources()
-type SmallViews = tuple[SmallView | None, SmallView | None, SmallView | None]
-NO_SMALL_VIEWS: SmallViews = (None, None, None)
+# 앞에서부터 셋째 칸이다. 적지 않은 뒤쪽 칸은 고르지 않은 것과 같다.
+type SmallViews = tuple[SmallView | None, ...]
+NO_SMALL_VIEWS: SmallViews = ()
 
 
 def uses_small_boxes(views: SmallViews) -> bool:
@@ -214,9 +219,8 @@ def slots(
     has_second = layout.split is not None and layout.split.second is not None
     second = second_view if has_second else None
     places = len(layout.split.small) if layout.split is not None else 0
-    third, fourth, fifth = (
-        None if view == "off" or index >= places else view for index, view in enumerate(small_views)
-    )
+    small = [None if view == "off" else view for view in small_views[:places]]
+    third, fourth, fifth, sixth = small + [None] * (4 - len(small))
     return Slots(
         None if square == "off" else square,
         None if wide == "off" else wide,
@@ -224,5 +228,6 @@ def slots(
         third,
         fourth,
         fifth,
+        sixth,
         sources,
     )

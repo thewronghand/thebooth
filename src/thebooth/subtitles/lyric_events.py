@@ -20,7 +20,7 @@ from thebooth.subtitles.layout import BlockLayout
 from thebooth.subtitles.typefaces import Faces
 from thebooth.subtitles.widths import jp_widths, ruby_positions
 from thebooth.tone import DARK, TEXT_CHANGE_SECONDS
-from thebooth.video_options import alpha, coordinate, dimensions, scale, timestamp
+from thebooth.video_options import alpha, coordinate, scale, timestamp
 
 
 class RubySpot(NamedTuple):
@@ -128,7 +128,7 @@ def _bounds(block: LyricBlock, spots: list[RubySpot]) -> Bounds:
     left, top, right, bottom = block.layout.bounds(resolution, block.faces)
     if not spots:
         return left, top, right, bottom
-    width, _ = dimensions(resolution)
+    width, _ = block.look.screen
     # 루비가 원문보다 긴 경우에도 박스 좌우를 넓힌다.
     for center, half, *_ in spots:
         padding = coordinate(24, resolution)
@@ -148,7 +148,7 @@ def _box_event(block: LyricBlock, spots: list[RubySpot]) -> str:
 def _ruby_events(block: LyricBlock, spots: list[RubySpot], font: LineFont | None) -> list[str]:
     resolution, size = block.look.resolution, block.layout.ruby_size
     left, right = (coordinate(value, resolution) for value in block.layout.limits)
-    height = dimensions(resolution)[1]
+    height = block.look.screen[1]
     extra = block.layout.tags("RUBY", scale(resolution))
     events: list[str] = []
     for center, _, clipped, y, (start, end, reading) in spots:

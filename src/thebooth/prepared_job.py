@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from thebooth import models, video_options
+from thebooth.portrait import PortraitScreen
 from thebooth.screen_layout import FULL, ScreenLayout
 from thebooth.tone import DARK, Shade
 from thebooth.visualizer.common import Slots
@@ -29,6 +30,8 @@ class PreparedJob:
     visualizer: Slots | None = None
     layout: ScreenLayout = FULL
     shade: Shade = DARK
+    # 폰용 연습 파일을 만들 때만 있다
+    portrait: PortraitScreen | None = None
 
 
 def recheck(lib: Library, prepared: PreparedJob) -> None:
