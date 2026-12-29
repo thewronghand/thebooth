@@ -6,6 +6,7 @@ from thebooth import lyric_theme
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.colors import text_color
 from thebooth.subtitles.events import Lettering, Spot, event
+from thebooth.subtitles.flow import split_anchor
 from thebooth.subtitles.header import hangul
 from thebooth.subtitles.karaoke import escape
 from thebooth.subtitles.typefaces import Faces
@@ -25,11 +26,12 @@ def _flat(style: str, look: SubtitleLook) -> str:
 def _split_card_events(
     title: str, artist: str | None, end: float, look: SubtitleLook, faces: Faces | None
 ) -> tuple[list[str], int]:
-    """가사 칸 안에 왼쪽을 맞춘 곡 정보 카드와, 많이 줄여야 하는 줄 수."""
+    """가사 칸 안에서 가사와 같은 쪽을 맞춘 곡 정보 카드와, 많이 줄여야 하는 줄 수."""
     split, resolution = look.layout.split, look.resolution
     assert split is not None
     left, top, right, bottom = split.lyrics
     middle = (top + bottom) / 2
+    anchor, x = split_anchor(split)
     area = ",".join(str(coordinate(value, resolution)) for value in split.lyrics)
     rows = [("CARD", title, 64.0, middle - 32 if artist else middle)]
     if artist:
@@ -44,7 +46,7 @@ def _split_card_events(
         ratio = min(1.0, (right - left) / width) if width > 0 else 1.0
         overflow_count += int(ratio < 0.6)
         content = f"{{\\fad(200,200)\\clip({area})}}{_flat(style, look)}{escape(text)}"
-        spot = Spot(4, coordinate(left, resolution), coordinate(y, resolution))
+        spot = Spot(anchor - 3, coordinate(x, resolution), coordinate(y, resolution))
         lettering = Lettering(nominal, nominal * ratio, font)
         times = f"{timestamp(0)},{timestamp(end)}"
         events.append(event(times, style, spot, content, lettering, scale(resolution)))

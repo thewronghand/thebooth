@@ -24,6 +24,7 @@ from thebooth.screen_layout import (
     COLLAGE,
     COLLAGE_SMALL,
     FULL,
+    GAUGE,
     SHEET,
     STRIP,
     STRIP_SMALL,
@@ -58,14 +59,14 @@ def test_a_plain_background_falls_back_to_the_whole_screen() -> None:
     assert choose_layout("tall", "solid") is FULL and choose_layout(None, "image") is FULL
 
 
-@pytest.mark.parametrize("layout", [TALL, SHEET, COLLAGE, STRIP, COLLAGE_SMALL, STRIP_SMALL])
+@pytest.mark.parametrize("layout", [TALL, SHEET, COLLAGE, STRIP, COLLAGE_SMALL, STRIP_SMALL, GAUGE])
 def test_every_slot_lands_on_even_pixels_and_none_overlap(layout: ScreenLayout) -> None:
     split = layout.split
     assert split is not None
     lyrics = split.frame or split.lyrics
     boxes = [split.picture, lyrics, layout.wide, layout.square, split.second, split.footer]
     pictures = [split.picture] + ([split.closeup.box] if split.closeup else [])
-    boxes += pictures[1:] + list(split.small or ())
+    boxes += pictures[1:] + list(split.small)
     # 그림 칸은 yuv420에 바로 놓으므로 1080p에서도 짝수여야 한다.
     for picture in pictures:
         assert all((value * factor) % 2 == 0 for value in picture for factor in (1, 1.5))
@@ -85,11 +86,16 @@ def test_small_slots_change_the_layout_only_when_one_is_on() -> None:
         assert plain.split is not None and small.split is not None
         assert (small.square, small.split.picture) == (plain.square, plain.split.picture)
         assert small.split.lyrics == plain.split.lyrics
-    both: Any = ("wave", "off")
+    for used in (True, False):
+        assert choose_layout("gauge", "image", small=used) is GAUGE
+    both: Any = ("wave", "off", "ring")
     assert slots("ring", "bars", None, "trail", COLLAGE_SMALL, both) == Slots(
         "ring", "bars", "trail", "wave", None
     )
     assert slots("ring", "bars", None, "trail", COLLAGE, both) == Slots("ring", "bars", "trail")
+    assert slots("ring", "bars", None, "trail", GAUGE, both) == Slots(
+        "ring", "bars", "trail", "wave", None, "ring"
+    )
 
 
 def test_the_second_slot_only_exists_in_the_split_layout() -> None:
@@ -101,12 +107,17 @@ def test_the_second_slot_only_exists_in_the_split_layout() -> None:
 
 
 @pytest.mark.parametrize("resolution", RESOLUTIONS)
-@pytest.mark.parametrize("layout", [FULL, TALL, SHEET, COLLAGE, STRIP, COLLAGE_SMALL, STRIP_SMALL])
+@pytest.mark.parametrize(
+    "layout", [FULL, TALL, SHEET, COLLAGE, STRIP, COLLAGE_SMALL, STRIP_SMALL, GAUGE]
+)
 def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layout: Any) -> None:
     split = layout.split
     seconds = ("graph", None) if split else (None,)
-    has_small = split is not None and split.small is not None
-    smalls = tuple(itertools.product(("wave", None), repeat=2)) if has_small else ((None, None),)
+    places = len(split.small) if split else 0
+    smalls = [
+        (*picked, *(None,) * (3 - places))
+        for picked in itertools.product(("wave", None), repeat=places)
+    ]
     combinations = itertools.product(("radar", None), ("bars", None), seconds, smalls)
     for square, wide, second, small in combinations:
         if not (square or wide or second or any(small)):
@@ -129,7 +140,7 @@ def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layo
         boxes = [layout.square] * bool(square) + [layout.wide_box(bool(square))] * bool(wide)
         boxes += [split.second] if split and second else []
         if split and split.small:
-            boxes += [box for box, on in zip(split.small, small, strict=True) if on]
+            boxes += [box for box, on in zip(split.small, small, strict=False) if on]
         for box in boxes:
             x1, x2 = (round((box[i] - request.box[0]) * factor) for i in (0, 2))
             y1, y2 = (round((box[i] - request.box[1]) * factor) for i in (1, 3))
@@ -138,7 +149,7 @@ def test_tiles_put_every_slot_back_where_it_belongs(resolution: Resolution, layo
             assert (rebuilt == expected).all()
             # 크기가 많이 다른 칸을 나란히 놓으면 빈 곳이 는다
             uneven = layout is COLLAGE or (layout is SHEET and wide is None)
-            floor = 0.35 if has_small else 0.72 if uneven else 0.78
+            floor = 0.35 if places else 0.72 if uneven else 0.78
             assert sent.mean() > floor, (square, wide, second, small)  # 빈 곳을 적게 보낸다
         else:
             assert (rebuilt >= expected).all()
@@ -288,7 +299,7 @@ def test_the_strip_cells_tile_the_screen_without_gaps(layout: ScreenLayout) -> N
     split = layout.split
     assert split is not None and split.frame is not None
     cells = [layout.wide, split.frame, split.picture, split.second, layout.square]
-    cells += split.small or ()
+    cells += split.small
     covered = np.zeros((720, 1280), int)
     for left, top, right, bottom in (tuple(map(int, cell)) for cell in cells):
         covered[top:bottom, left:right] += 1
@@ -414,7 +425,7 @@ def test_touching_cells_share_one_line(resolution: Resolution, dots: bool) -> No
     assert across.tolist() == [edge for start in sides for edge in (start, start + line)]
 
 
-@pytest.mark.parametrize("layout", [FULL, TALL, COLLAGE, SHEET])
+@pytest.mark.parametrize("layout", [FULL, TALL, COLLAGE, SHEET, GAUGE])
 def test_only_the_strip_draws_tracking_lines(layout: ScreenLayout) -> None:
     assert len(frame_events(SubtitleLook(layout=layout, duration=10.0))) == (layout is SHEET)
 
@@ -427,6 +438,7 @@ def test_new_settings_are_left_out_until_chosen() -> None:
     assert ScreenSettings(lyric_scale=100).model_dump() == ScreenSettings().model_dump()
     chosen = {"layout": "tall", "second_view": "off", "lyric_scale": 130}
     chosen |= {"third_view": "wave", "fourth_view": "off", "third_source": "vocals"}
+    chosen |= {"fifth_view": "ridge", "fifth_source": "mr"}
     chosen |= {"screen_theme": "terminal", "screen_dots": False}
     chosen |= {"square_source": "mr", "second_source": "mr", "fourth_source": "vocals"}
     assert ScreenSettings(third_source="both").model_dump() == ScreenSettings().model_dump()
@@ -553,7 +565,7 @@ def _preview(lib: library.Library, song_id: str, **values: Any) -> str:
     return lib.preview_subtitles(song_id, screen, [])[0]
 
 
-@pytest.mark.parametrize("name", ["tall", "sheet", "collage", "strip"])
+@pytest.mark.parametrize("name", ["tall", "sheet", "collage", "strip", "gauge"])
 @pytest.mark.parametrize("lyrics", [True, False])
 def test_preview_and_export_draw_the_same_split_subtitles(
     tmp_path: Path, pictured: tuple[library.Library, library.Song], lyrics: bool, name: str

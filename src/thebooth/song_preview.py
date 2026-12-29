@@ -24,6 +24,7 @@ from thebooth.timing_batch import TimingProblem, TimingUpdate
 from thebooth.tone import DARK, Shade, ToneChoice
 from thebooth.video_options import VIDEO_FFMPEG_MISSING, Resolution, selected_background
 from thebooth.visualizer.common import (
+    NO_SMALL_VIEWS,
     LyricWord,
     SlotSources,
     SmallViews,
@@ -66,7 +67,7 @@ class PreviewScreen:
     layout: LayoutChoice | None = None
     second_view: SquareView | None = None
     lyric_scale: int | None = None
-    small_views: SmallViews = (None, None)
+    small_views: SmallViews = NO_SMALL_VIEWS
 
 
 class SubtitlePreview(NamedTuple):
@@ -88,7 +89,7 @@ class SceneChoice:
     background: video_options.Background | None = None
     layout: LayoutChoice | None = None
     second_view: SquareView | None = None
-    small_views: SmallViews = (None, None)
+    small_views: SmallViews = NO_SMALL_VIEWS
     sources: SlotSources = SlotSources()
 
 

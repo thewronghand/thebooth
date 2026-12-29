@@ -72,9 +72,9 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const squareView = notes ? settings.squareView ?? 'off' : 'off'
   const wideView = notes ? settings.wideView ?? 'off' : 'off'
   const layout = splitLayout(settings)
-  const { secondView, thirdView, fourthView } = settings
+  const { secondView, thirdView, fourthView, fifthView } = settings
   const sources = JSON.stringify(drawnSources(settings))
-  const split = useMemo(() => splitViews(notes ? layout : undefined, { second_view: secondView, third_view: thirdView, fourth_view: fourthView }), [notes, layout, secondView, thirdView, fourthView])
+  const split = useMemo(() => splitViews(notes ? layout : undefined, { second_view: secondView, third_view: thirdView, fourth_view: fourthView, fifth_view: fifthView }), [notes, layout, secondView, thirdView, fourthView, fifthView])
   const heard = useMemo(() => ({ ...split, sources: JSON.parse(sources) as SlotSources }), [split, sources])
   const views = { square: squareView, wide: wideView, ...split }
   const visualizer = visualizerOn(views)

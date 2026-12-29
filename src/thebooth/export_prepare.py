@@ -113,7 +113,7 @@ def _collect(
     if not options.output_dir.is_dir():
         raise ValueError("저장 폴더가 없습니다.")
     files = [source, folder / "stems" / "vocals.npy", folder / "stems" / "accompaniment.npy"]
-    small_views = (options.third_view, options.fourth_view)
+    small_views = (options.third_view, options.fourth_view, options.fifth_view)
     # 음표가 없으면 비주얼라이저를 그리지 않으므로 작은 칸의 자리도 비워 두지 않는다.
     layout = choose_layout(
         options.layout,
@@ -132,6 +132,7 @@ def _collect(
             options.second_source,
             options.third_source,
             options.fourth_source,
+            options.fifth_source,
         ),
     )
     draw_bars = screen and shown.used and has_notes

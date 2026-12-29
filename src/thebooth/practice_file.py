@@ -67,7 +67,7 @@ class Visualizer:
     shade: Sequence[tuple[float, Tone]]
     boxes: VisualizerBoxes
     second: str | None = None
-    small: tuple[str | None, str | None] = (None, None)
+    small: tuple[str | None, ...] = ()
     sound: VisualizerSound | None = None
     sources: SlotSources = SlotSources()
     words: Sequence[LyricWord] = ()
@@ -179,8 +179,9 @@ def _visualizer(scene: Visualizer, archive: _Archive, *, split: bool) -> dict[st
     }
     if split:
         chosen["second"] = scene.second or "off"
-    if "third" in scene.boxes:
-        chosen["third"], chosen["fourth"] = (style or "off" for style in scene.small)
+    for slot, style in zip(("third", "fourth", "fifth"), scene.small, strict=False):
+        if slot in scene.boxes:
+            chosen[slot] = style or "off"
     drawn: dict[str, object] = {
         "levels": list(scene.levels),
         "level_rate": scene.level_rate,

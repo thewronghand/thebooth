@@ -15,7 +15,7 @@ export type SendBatch = (seq: number, body: Uint8Array<ArrayBuffer>) => Promise<
 
 export function framePainters(spec: VisualizerFrameSpec): SlotPainter[] {
   const notes = spec.notes.map(([start, end, midi]) => ({ start, end, midi }))
-  const drawing = { second: spec.second_view, third: spec.third_view, fourth: spec.fourth_view, sources: savedSources(spec), dots: spec.dots }
+  const drawing = { second: spec.second_view, third: spec.third_view, fourth: spec.fourth_view, fifth: spec.fifth_view, sources: savedSources(spec), dots: spec.dots }
   return slotPainters(sceneOf(notes, spec), spec.square_view, spec.wide_view, spec.boxes, spec.style, drawing)
 }
 

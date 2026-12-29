@@ -247,6 +247,24 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect((await readPracticeFile(tallFile())).visualizer).not.toHaveProperty('third')
     expect(await problemOf(soundFile(undefined, { ...SOURCES, third: 'drums' }))).toBe('broken')
   })
+  it('계기 가득의 작은 세 칸을 읽고, 다섯째 칸이 없는 파일에는 만들지 않는다', async () => {
+    const sources = { ...SOURCES, fifth: 'mr' }
+    const gauge = (fifth: unknown, from: unknown = sources) => rebuilt((manifest, files) => {
+      manifest.version = 2
+      manifest.screen.layout = { ...tallLayout, name: 'gauge', bare_squares: true }
+      manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, second: 'ring', third: 'ridge', fourth: 'spectrum', fifth, sources: from }
+      const drawn = JSON.parse(strFromU8(files['visualizer.json'])) as Record<string, unknown>
+      drawn.boxes = { ...drawn.boxes as Record<string, unknown>, second, third: second, fourth: second, fifth: second }
+      files['visualizer.json'] = strToU8(JSON.stringify(drawn))
+      manifest.files['visualizer.json'] = listed(files['visualizer.json'])
+    })
+    const file = await readPracticeFile(gauge('plexus'))
+    expect(file.layout?.name).toBe('gauge')
+    expect(file.visualizer).toMatchObject({ third: 'ridge', fourth: 'spectrum', fifth: 'plexus', sources, scene: { boxes: { fifth: second } } })
+    expect((await readPracticeFile(soundFile())).visualizer).not.toHaveProperty('fifth')
+    expect(await problemOf(gauge('radar'))).toBe('broken')
+    expect(await problemOf(gauge('plexus', { ...sources, fifth: 'drums' }))).toBe('broken')
+  })
   it('새 그림이 쓰는 소리와 가사 낱말을 읽고, 잘못된 값은 거절한다', async () => {
     const grid = { rate: 30, count: 48, data: 'AAAA' }
     const heard = { levels: grid, pan: grid, stereo: { rate: 2500, left: 'AAAA', right: 'gICA' }, hits: [[0.5, 1, 0.4]] }

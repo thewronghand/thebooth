@@ -59,7 +59,7 @@ def _request(resolution: Any = "1280x720", duration: float = 1.0, **values: Any)
 
 
 def test_the_video_is_drawn_with_the_sound_of_each_slot() -> None:
-    sources = SlotSources("vocals", "mr", "both", "vocals")
+    sources = SlotSources("vocals", "mr", "both", "vocals", "mr")
     scene = Scene([Note(0.1, 0.5, 60)], "spectrum", "bars", levels=(0.5,), sources=sources)
     request = FrameRequest(scene, shade=DARK, opacity=60, resolution="1280x720", duration=1.0)
     spec = request.spec
@@ -68,6 +68,7 @@ def test_the_video_is_drawn_with_the_sound_of_each_slot() -> None:
         spec["second_source"],
         spec["third_source"],
         spec["fourth_source"],
+        spec["fifth_source"],
     )
     assert sent == sources
 

@@ -16,9 +16,10 @@ const SLOT_NAMES: Record<LayoutChoice | 'full', { squares: readonly NamedSlot[];
   tall: { squares: [['square', '오른쪽 위'], ['second', '오른쪽 아래']], wide: '가사 아래' },
   sheet: { squares: [['square', '오른쪽'], ['second', '왼쪽 아래']], wide: '가운데 아래' },
   collage: { squares: [['square', '오른쪽 위'], ['second', '오른쪽 아래'], ['third', '왼쪽 가운데'], ['fourth', '왼쪽 아래']], wide: '가사 아래' },
-  strip: { squares: [['third', '맨 아래 첫째'], ['fourth', '맨 아래 둘째'], ['second', '맨 아래 셋째'], ['square', '맨 아래 넷째']], wide: '맨 위' }
+  strip: { squares: [['third', '맨 아래 첫째'], ['fourth', '맨 아래 둘째'], ['second', '맨 아래 셋째'], ['square', '맨 아래 넷째']], wide: '맨 위' },
+  gauge: { squares: [['second', '위 가운데'], ['square', '위 오른쪽'], ['third', '아래 왼쪽'], ['fourth', '아래 가운데'], ['fifth', '아래 오른쪽']], wide: '위 왼쪽' }
 }
-const SMALL_SLOTS: ReadonlySet<SlotName> = new Set<SlotName>(['third', 'fourth'])
+const SMALL_SLOTS: ReadonlySet<SlotName> = new Set<SlotName>(['third', 'fourth', 'fifth'])
 
 interface Props {
   label: string

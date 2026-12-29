@@ -231,6 +231,10 @@ def jp_widths(
     ]
 
 
+# 줄에서 앵커의 자리(왼쪽 끝에서 잰 비율)
+ANCHOR_SHARE = {7: 0.0, 8: 0.5, 9: 1.0}
+
+
 def ruby_positions(
     text: str,
     groups: tuple[tuple[int, int, str], ...],
@@ -246,7 +250,7 @@ def ruby_positions(
     # https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L820-L834
     # https://github.com/libass/libass/blob/0.17.5/libass/ass_render.c#L2020-L2044
     total = sum(widths) + len(text) * spacing
-    left = x - total if anchor == 9 else x
+    left = x - total * ANCHOR_SHARE[anchor]
     return [
         left
         + sum(widths[:start])

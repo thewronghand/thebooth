@@ -19,10 +19,11 @@ from tests.test_lyric_flow import (
     _shown,
     _unit,
 )
-from thebooth.screen_layout import COLLAGE, SHEET, STRIP, TALL, ScreenLayout
+from thebooth.screen_layout import COLLAGE, GAUGE, SHEET, STRIP, TALL, ScreenLayout
 from thebooth.subtitles.blocks import Block, one_at_a_time
+from thebooth.subtitles.widths import ruby_positions
 
-one_place = pytest.mark.parametrize("screen", [SHEET, COLLAGE, STRIP])
+one_place = pytest.mark.parametrize("screen", [SHEET, COLLAGE, STRIP, GAUGE])
 _SIZE = re.compile(r"\\fs([\d.]+)")
 
 
@@ -105,10 +106,8 @@ def test_the_next_lyric_waits_below_while_the_current_one_is_sung(
     sung, waiting = _events(ass, "JP"), _events(ass, "NEXT")
     assert [_shown(row[9]) for row in waiting] == [units[1].text, units[2].text]
     assert [row[1:3] for row in waiting] == [row[1:3] for row in sung[:2]]
-    assert [_shown(row[9]) for row in _events(ass, "NEXTPRON")] == [
-        units[1].pronunciation,
-        units[2].pronunciation,
-    ]
+    spoken = [] if screen is GAUGE else [units[1].pronunciation, units[2].pronunciation]
+    assert [_shown(row[9]) for row in _events(ass, "NEXTPRON")] == spoken
     assert all(_position(row[9])[1] >= _next_top(screen) for row in waiting)
     assert all(_position(row[9])[1] < _next_top(screen) for row in sung)
     assert "NEXT" not in _ass(units, layout=TALL, ruby=True)[0]
@@ -131,3 +130,20 @@ def test_three_row_lyrics_are_much_bigger_than_in_the_tall_layout(ruby: bool) ->
     values: dict[str, Any] = {"ruby": ruby}
     tall, sheet = (_drawn_sizes(UNITS[:1], layout=screen, **values) for screen in (TALL, SHEET))
     assert all(sheet[key] > tall[key] * 1.4 for key in tall)
+
+
+@pytest.mark.parametrize("ruby", [True, False])
+def test_the_gauge_centers_every_lyric_row_on_the_screen(ruby: bool) -> None:
+    units = _numbered([UNITS[0], UNITS[1], UNITS[5]])
+    ass, _ = _ass(units, layout=GAUGE, ruby=ruby, countdown=3.0)
+    for style in ("JP", "PRON", "TRANS", "NEXT"):
+        rows = _events(ass, style)
+        assert rows and all(r"\an8" in row[9] for row in rows), style
+        assert {_position(row[9])[0] for row in rows} == {640}, style
+
+
+def test_centered_ruby_sits_halfway_between_left_and_right_aligned_ruby() -> None:
+    groups = ((0, 1, "なが"), (2, 3, "かげ"))
+    left, middle, right = (ruby_positions("長い影", groups, 60, 640, side) for side in (7, 8, 9))
+    assert middle == pytest.approx([(a + b) / 2 for a, b in zip(left, right, strict=True)])
+    assert left[0] > middle[0] > right[0]

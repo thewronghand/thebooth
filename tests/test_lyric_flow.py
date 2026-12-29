@@ -14,7 +14,7 @@ from thebooth import phone_fonts, subtitles
 from thebooth.align import Word
 from thebooth.lyrics import LyricUnit
 from thebooth.note import Note
-from thebooth.screen_layout import COLLAGE, SHEET, STRIP, TALL, ScreenLayout
+from thebooth.screen_layout import COLLAGE, GAUGE, SHEET, STRIP, TALL, ScreenLayout
 from thebooth.subtitles import breaks
 from thebooth.subtitles.edited import configure_edited_ass
 from thebooth.subtitles.events import dialogue_fields
@@ -281,7 +281,7 @@ def test_an_unreadably_long_line_stops_shrinking_and_is_counted() -> None:
 @pytest.mark.parametrize("theme", ["smooth", "dots", "rpg"])
 @pytest.mark.parametrize("ruby", [True, False])
 @pytest.mark.parametrize("size", [60, 100, 180])
-@pytest.mark.parametrize("screen", [TALL, SHEET, COLLAGE, STRIP])
+@pytest.mark.parametrize("screen", [TALL, SHEET, COLLAGE, STRIP, GAUGE])
 def test_split_blocks_stay_in_their_place_and_never_overlap(
     theme: Any, ruby: bool, size: int, screen: ScreenLayout
 ) -> None:
@@ -296,7 +296,7 @@ def test_split_blocks_stay_in_their_place_and_never_overlap(
         top = layout.ruby_y if ruby else layout.y
         bottom = layout.y + max(line.offset + line.size for line in layout.lines)
         low, high = halves[index % 2]
-        assert (layout.anchor, layout.x) == (7, area[0])
+        assert (layout.anchor, layout.x) == ((8, 640) if screen is GAUGE else (7, area[0]))
         assert low <= top + 0.01 and bottom <= high + 0.01, index
         assert not any(over for _, over in layout.fitted)
         assert all(line.overhang == 0 for line in layout.lines)

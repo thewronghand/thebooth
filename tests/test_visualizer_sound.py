@@ -16,11 +16,11 @@ from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
 from thebooth import library, song_export, song_notes
 from thebooth.audio import SAMPLE_RATE
-from thebooth.screen_layout import COLLAGE, COLLAGE_SMALL, STRIP_SMALL, ScreenLayout
+from thebooth.screen_layout import COLLAGE, COLLAGE_SMALL, GAUGE, STRIP_SMALL, ScreenLayout
 from thebooth.song_export import Drawing
 from thebooth.song_preview import SceneChoice
 from thebooth.visualizer import sound
-from thebooth.visualizer.common import Scene, Slots, SlotSources, SquareStyle
+from thebooth.visualizer.common import Scene, Slots, SlotSources, SmallStyles, SquareStyle
 from thebooth.visualizer.sound import SoundNeed, measure_sound, sound_needs, sound_payload
 
 __all__ = ["fake_encoder", "pictured"]
@@ -152,7 +152,9 @@ def test_only_the_styles_in_use_are_measured_and_kept(
 
 def test_which_sound_each_style_needs() -> None:
     assert not sound_needs(Slots("radar", "rhythm", "trail", sources=SlotSources("mr", "vocals")))
-    chosen = Slots("ring", None, None, "wave", "ridge", SlotSources(third="vocals", fourth="mr"))
+    chosen = Slots(
+        "ring", None, None, "wave", "ridge", sources=SlotSources(third="vocals", fourth="mr")
+    )
     assert sound_needs(chosen) == {("mr", "beats"), ("vocals", "wave"), ("mr", "bands")}
 
 
@@ -171,6 +173,12 @@ def test_which_sound_each_style_needs() -> None:
             SlotSources("mr", "both", "both", "vocals"),
             {"mr": {"bands"}, "both": {"wave"}, "vocals": {"bands"}},
         ),
+        (
+            "gauge",
+            GAUGE,
+            SlotSources("mr", "both", "both", "vocals", "mr"),
+            {"mr": {"bands", "wave"}, "both": {"wave"}, "vocals": {"bands"}},
+        ),
     ],
 )
 def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
@@ -188,8 +196,9 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     length = np.load(stems / "accompaniment.npy").shape[-1] / SAMPLE_RATE
     np.save(stems / "accompaniment.npy", _stereo(_tone(110, length)))
     np.save(stems / "vocals.npy", _stereo(_tone(1760, length)))
-    assert small.split is not None and small.split.small is not None
+    assert small.split is not None
     boxes = small.split.small
+    picked: SmallStyles = ("wave", "ridge", "wave" if name == "gauge" else None)
     square: SquareStyle = "ring" if name == "collage" else "spectrum"
     second: SquareStyle = "spectrum" if name == "collage" else "ring"
     values: dict[str, Any] = {
@@ -201,6 +210,7 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     views = {
         "third_view": "wave",
         "fourth_view": "ridge",
+        **({"fifth_view": "wave"} if name == "gauge" else {}),
         **{f"{slot}_source": source for slot, source in sources._asdict().items()},
     }
     settings = options(
@@ -208,7 +218,7 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     )
     prepared = lib.prepare_export(song.id, settings)
     assert prepared.layout is small
-    assert prepared.visualizer == Slots(square, "bars", second, "wave", "ridge", sources)
+    assert prepared.visualizer == Slots(square, "bars", second, *picked, sources)
     scenes: list[Scene] = []
 
     def kept(*args: Any, **named: Any) -> Scene:
@@ -219,12 +229,12 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     result = lib.export(song.id, settings, prepared, Drawing(video_renderer=renderer))
     assert len(scenes) == 1
     ass = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
-    assert ass == _preview(lib, song.id, box_tone="light", small_views=("wave", "ridge"), **values)
+    assert ass == _preview(lib, song.id, box_tone="light", small_views=picked, **values)
 
     choice = SceneChoice(
         box_tone="light",
         background="image",
-        small_views=("wave", "ridge"),
+        small_views=picked,
         sources=sources,
         **values,
     )
@@ -233,7 +243,9 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     assert heard == measured
     assert scenes[0].sources == sources
     assert scenes[0].sound == shown["sound"]
-    assert [shown["boxes"]["third"], shown["boxes"]["fourth"]] == [list(box) for box in boxes]
+    names = ("third", "fourth", "fifth")[: len(boxes)]
+    assert [shown["boxes"][slot] for slot in names] == [list(box) for box in boxes]
+    assert ("fifth" in shown["boxes"]) == (name == "gauge")
     with song_client(tmp_path) as client:
         query = "&".join(f"{key}={value}" for key, value in {**values, **views}.items())
         url = f"/songs/{song.id}/visualizer?{query}&background=image&box_tone=light"
@@ -245,7 +257,8 @@ def test_small_slots_look_the_same_in_the_preview_the_video_and_the_phone(
     manifest, files = opened(save(lib, song, phone).variants[0]["paths"]["boothplay"])
     assert manifest["version"] == 2
     chosen = manifest["screen"]["visualizer"]
-    assert (chosen["square"], chosen["third"], chosen["fourth"]) == (square, "wave", "ridge")
+    assert chosen["square"] == square
+    assert tuple(chosen.get(slot) for slot in ("third", "fourth", "fifth")) == picked
     assert chosen["sources"] == sources._asdict()
     sent = json.loads(files["visualizer.json"])
     assert sent["sound"] == shown["sound"] and sent["boxes"] == shown["boxes"]
@@ -262,7 +275,7 @@ def test_a_song_with_no_notes_leaves_no_room_for_small_slots(
     picked = {"layout": name, "third_view": "wave", "fourth_view": "ridge"}
     settings = options(out(tmp_path), formats=["mp4"], background="image", **picked)
     layout = lib.prepare_export(song.id, settings).layout
-    assert layout.split is not None and layout.split.small is None
+    assert layout.split is not None and not layout.split.small
 
 
 def test_songs_without_small_slots_keep_their_layout(

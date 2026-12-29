@@ -22,6 +22,7 @@ const spec: VisualizerFrameSpec = {
   second_source: 'both',
   third_source: 'both',
   fourth_source: 'both',
+  fifth_source: 'both',
   shade: [],
   boxes: { square: [40, 448, 300, 708], wide: [316, 598, 1240, 708] },
   square_view: 'radar',

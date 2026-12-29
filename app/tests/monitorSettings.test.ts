@@ -53,6 +53,9 @@ describe('미리보기 화면 설정', () => {
     expect(screenPatch(collage, { ...collage, layout: 'strip', fourthView: 'ridge' })).toEqual({ layout: 'strip', fourth_view: 'ridge' })
     expect(screenPatch(collage, { ...collage, thirdView: 'off' })).toEqual({ third_view: null })
     expect(screenPatch(collage, { ...collage, layout: 'tall' })).toEqual({ layout: 'tall', third_view: null })
+    const gauge = { ...collage, layout: 'gauge' as const, fifthView: 'plexus' as const }
+    expect(screenPatch(collage, gauge)).toEqual({ layout: 'gauge', fifth_view: 'plexus' })
+    expect(screenPatch(gauge, { ...gauge, layout: 'collage' })).toEqual({ layout: 'collage', fifth_view: null })
   })
   it('따라갈 소리는 소리를 그리는 칸에서 기본과 다를 때만 저장하고, 되돌리면 null로 지운다', () => {
     const plain = initialMonitorSettings(song)
