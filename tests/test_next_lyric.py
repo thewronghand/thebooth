@@ -147,3 +147,13 @@ def test_centered_ruby_sits_halfway_between_left_and_right_aligned_ruby() -> Non
     left, middle, right = (ruby_positions("長い影", groups, 60, 640, side) for side in (7, 8, 9))
     assert middle == pytest.approx([(a + b) / 2 for a, b in zip(left, right, strict=True)])
     assert left[0] > middle[0] > right[0]
+
+
+def test_the_gauge_keeps_a_short_lyric_in_the_middle_of_its_place() -> None:
+    split = GAUGE.split
+    assert split is not None and split.next_top is not None
+    ass, _ = _ass(_numbered([_unit("봄날"), _unit("여름")]), layout=GAUGE)
+    row = _events(ass, "JP")[0][9]
+    above = _position(row)[1] - split.lyrics[1]
+    below = split.next_top - _position(row)[1] - float(_SIZE.findall(row)[0])
+    assert abs(above - below) <= 12 and above > 24

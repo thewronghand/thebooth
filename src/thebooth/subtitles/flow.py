@@ -189,13 +189,14 @@ def _placed(fit: _Fit, zone: _Zone, rise: float, look: SubtitleLook) -> BlockLay
     wide = [part.factor * ratio > zone.width for part in fit.parts]
     if fit.ratio < SMALLEST and not any(wide):
         wide[0] = True  # 폭은 맞지만 높이가 넘친다
+    highest, lowest = zone.top + rise * ratio, zone.bottom - height
+    start = zone.start + rise * ratio * (split is not None)
+    if split is not None and split.caption:
+        start = (highest + lowest) / 2
     return BlockLayout(
         zone.anchor,
         zone.x,
-        max(
-            zone.top + rise * ratio,
-            min(zone.start + rise * ratio * (split is not None), zone.bottom - height),
-        ),
+        max(highest, min(start, lowest)),
         lines,
         [part.font for part in fit.parts],
         [(line.size, overflow) for line, overflow in zip(lines, wide, strict=True)],

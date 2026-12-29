@@ -251,7 +251,7 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     const sources = { ...SOURCES, fifth: 'mr' }
     const gauge = (fifth: unknown, from: unknown = sources) => rebuilt((manifest, files) => {
       manifest.version = 2
-      manifest.screen.layout = { ...tallLayout, name: 'gauge', bare_squares: true }
+      manifest.screen.layout = { ...tallLayout, name: 'gauge' }
       manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, second: 'ring', third: 'ridge', fourth: 'spectrum', fifth, sources: from }
       const drawn = JSON.parse(strFromU8(files['visualizer.json'])) as Record<string, unknown>
       drawn.boxes = { ...drawn.boxes as Record<string, unknown>, second, third: second, fourth: second, fifth: second }

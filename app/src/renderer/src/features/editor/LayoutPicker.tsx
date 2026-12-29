@@ -81,11 +81,11 @@ function GaugeDrawing() {
     <rect x="3" y="3" width="13" height="27" rx="1" className={PICTURE} />
     <rect x="19.5" y="3.5" width="28" height="12" rx="1" className={PANEL} />
     <circle cx="56" cy="9.5" r="5" className={PANEL} />
-    <circle cx="71" cy="9.5" r="5" className={PANEL} />
-    <path d="M71 9.5l3-3" className={PANEL} />
+    <rect x="64.5" y="3.5" width="12" height="12" rx="1" className={PANEL} />
     <rect x="19.5" y="18.5" width="20" height="11" rx="1" className={PANEL} />
-    <rect x="43.5" y="18.5" width="13" height="11" rx="1" className={PANEL} />
-    <rect x="60.5" y="18.5" width="16" height="11" rx="1" className={PANEL} />
+    <rect x="42.5" y="18.5" width="15" height="11" rx="1" className={PANEL} />
+    <circle cx="69" cy="24" r="5" className={PANEL} />
+    <path d="M69 24l3-3" className={PANEL} />
     <rect x="23" y="34" width="34" height="3" rx="1.5" className={LYRIC} />
     <rect x="30" y="40" width="20" height="2" rx="1" className={LYRIC} />
   </Drawing>

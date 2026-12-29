@@ -1280,7 +1280,7 @@ describe('편집기 상단과 화면 설정', () => {
     it('계기 가득은 비어 있는 칸을 저마다 다른 비주얼라이저로 채운다', async () => {
       await mount(imaged({ square_view: 'off' }))
       await choose('gauge')
-      expect(slots()).toEqual({ square: 'radar', wide: 'bars', second: 'ring', third: 'ridge', fourth: 'spectrum', fifth: 'plexus', tone: 'light', layout: 'gauge' })
+      expect(slots()).toEqual({ square: 'radar', wide: 'bars', second: 'ridge', third: 'ring', fourth: 'spectrum', fifth: 'plexus', tone: 'light', layout: 'gauge' })
     })
     it('저장된 띠에서 계기 가득으로 바꾸면 비워 둔 칸은 두고 새로 생긴 칸만 채운다', async () => {
       await mount(imaged({ layout: 'strip', square_view: 'radar', wide_view: 'bars', second_view: 'trail', third_view: 'wave' }))

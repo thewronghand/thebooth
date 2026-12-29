@@ -11,7 +11,7 @@ export function layoutSlots({ layout, boxTone, squareView, wideView, secondView,
 const filled = <View extends string>(view: View | 'off' | undefined, fallback: View): View | 'off' => view === undefined || view === 'off' ? fallback : view
 
 const FILLED_SQUARE: Record<LayoutChoice, SquareView> = { tall: 'radar', sheet: 'radar', collage: 'ring', strip: 'radar', gauge: 'radar' }
-const FILLED_SECOND: Record<LayoutChoice, SquareView> = { tall: 'graph', sheet: 'trail', collage: 'trail', strip: 'trail', gauge: 'ring' }
+const FILLED_SECOND: Record<LayoutChoice, SquareView> = { tall: 'graph', sheet: 'trail', collage: 'trail', strip: 'trail', gauge: 'ridge' }
 
 type SmallViews = Pick<LayoutSlots, 'thirdView' | 'fourthView' | 'fifthView'>
 const FILLED_SMALL: Record<LayoutChoice, SmallViews> = {
@@ -19,7 +19,7 @@ const FILLED_SMALL: Record<LayoutChoice, SmallViews> = {
   sheet: {},
   collage: { thirdView: 'wave', fourthView: 'ridge' },
   strip: { thirdView: 'wave', fourthView: 'ridge' },
-  gauge: { thirdView: 'ridge', fourthView: 'spectrum', fifthView: 'plexus' }
+  gauge: { thirdView: 'ring', fourthView: 'spectrum', fifthView: 'plexus' }
 }
 
 function filledSmall(layout: LayoutChoice, { thirdView, fourthView, fifthView }: LayoutSlots, saved: LayoutChoice | undefined): SmallViews {
