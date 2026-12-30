@@ -83,7 +83,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const layout = splitLayout({ layout: form.layout, background: selected })
   const boxed = boxEnabled(form, selected !== 'solid')
   const boxTone = BOX_TONES[form.box_tone ?? 'dark']
-  const boxLabel = layout ? `${form.box_tone === 'auto' ? BOX_TONES.light : boxTone} 바탕` : boxed ? `${boxTone} 박스 ${form.box_opacity}%` : '박스 없음'
+  const boxLabel = layout ? form.box_tone === 'light' || form.box_tone === 'auto' ? '라이트' : '다크' : boxed ? `${boxTone} 박스 ${form.box_opacity}%` : '박스 없음'
   const visualizer = visualizerLabel({ ...visualizerSlots(form), ...splitViews(layout, form) })
   const visualizerSummary = layout || boxed ? visualizer : `${visualizer}(${boxTone} 바탕 ${form.box_opacity}%)`
   const lyricScale = form.lyric_scale ?? 100

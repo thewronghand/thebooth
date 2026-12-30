@@ -12,7 +12,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 from thebooth import keys, make_options, video_options
 from thebooth.screen_layout import LayoutChoice
 from thebooth.subtitle_look import SubtitleExtras
-from thebooth.tone import ToneChoice
+from thebooth.tone import Tone, ToneChoice
 from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
 from thebooth.visualizer.common import (
     DEFAULT_SOURCE,
@@ -115,6 +115,10 @@ SlotSource = Annotated[
     SoundSource | None,
     AfterValidator(lambda value: None if value == DEFAULT_SOURCE else value),
 ]
+# 세로 화면의 바탕. 밝은 것이 기본이라 정하지 않은 것과 같다.
+PortraitTone = Annotated[
+    Tone | None, AfterValidator(lambda value: None if value == "light" else value)
+]
 SOURCE_FIELDS = ("square_source", "second_source", "third_source", "fourth_source", "fifth_source")
 # 하나라도 정한 곡은 이 값들을 모르는 앱이 열지 못하게 프로젝트 파일 버전을 올린다.
 LAYOUT_FIELDS = (
@@ -148,6 +152,7 @@ class PortraitSettings(StrictModel):
     fifth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     sixth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
+    box_tone: PortraitTone = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def _chosen_portrait(value: PortraitSettings | None) -> PortraitSettings | None:
