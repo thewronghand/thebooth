@@ -7,6 +7,7 @@ import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
 import type { OutlinesOff } from '../outlines'
+import { isUpright } from '../uprightLayout'
 import { sourceQuery } from '../visualizer'
 import type { SceneArrival } from '../useSteadyPreview'
 import { SlotSkeletons } from './SlotSkeletons'
@@ -53,8 +54,7 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
   const wanted = `${songId}\n${revision}\n${query}`
   const chosen = JSON.stringify({ square, wide, split })
   const [loaded, setLoaded] = useState<Loaded | null>(null)
-  const upright = layout === 'panel'
-  const matches = ({ data: { layout: drawn } }: ShownScene) => drawn?.name === shownLayout && (drawn?.name === 'panel') === upright
+  const matches = ({ data: { layout: drawn } }: ShownScene) => drawn?.name === shownLayout && isUpright(drawn?.name) === isUpright(layout)
   const shown = loaded?.songId === songId ? loaded.scenes.find(matches) ?? null : null
   const latest = useLatestRef({ shown, onArrival, onShown })
 

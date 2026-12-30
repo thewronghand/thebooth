@@ -1,6 +1,7 @@
 import type { AnyLayout, BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, Song, SmallView, SquareView, VideoBackground, WideView } from '@/lib/api'
 import { landscapeOutlines, type OutlinesOff } from './outlines'
 import { portraitPatch, portraitSettings, type PortraitSettings } from './portraitSettings'
+import { isUpright } from './uprightLayout'
 import { slotsOf, savedSources, splitViews, usedSources, visualizerSlots, type SlotSources } from './visualizer'
 
 export interface MonitorSettings {
@@ -33,7 +34,7 @@ export interface EditorSettings extends MonitorSettings {
 }
 
 export function splitLayout<Layout extends AnyLayout>({ layout, background }: { layout?: Layout | null; background: VideoBackground }): Layout | undefined {
-  return background === 'solid' && layout !== 'panel' ? undefined : layout ?? undefined
+  return background === 'solid' && !isUpright(layout) ? undefined : layout ?? undefined
 }
 
 export function selectedBackground(choice: VideoBackground | null | undefined, video: boolean, image: boolean): VideoBackground {

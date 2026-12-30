@@ -20,6 +20,7 @@ import { boxPlace, picturePlace } from './picturePlace'
 import { PickButtons } from './PickButtons'
 import type { PickedArea } from './useAreaPick'
 import { useSteadyPreview, type SceneArrival } from './useSteadyPreview'
+import { isUpright } from './uprightLayout'
 import { useSubtitlePreview, type SubtitleSong, type SubtitleSource } from './useSubtitlePreview'
 import { splitViews, visualizerOn, type SlotSources } from './visualizer'
 import { LiveVisualizer, type ShownScene } from './live/LiveVisualizer'
@@ -97,8 +98,8 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const [scene, setScene] = useState<ShownScene | null>(null)
   const { preview: receivedPreview, previewable, error: previewError, rendererAttempt, markBroken, markReady } = useSubtitlePreview(api, { song, settings, views, draft, reloadKey, toneRevision })
   const latestPreview = useSteadyPreview(receivedPreview, { waiting: live && !fill, arrival })
-  const upright = layout === 'panel'
-  const preview = latestPreview && (latestPreview.layout?.name === 'panel') === upright ? latestPreview : null
+  const upright = isUpright(layout)
+  const preview = latestPreview && isUpright(latestPreview.layout?.name) === upright ? latestPreview : null
   const ass = preview?.ass ?? null
   const shown = preview?.layout
   const words = JSON.stringify(preview?.words)

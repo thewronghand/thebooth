@@ -44,6 +44,11 @@ it('세로 화면이 있는 파일은 세웠을 때의 자막과 비주얼라이
   const query = { square_view: 'radar', wide_view: 'bars' } as const
   expect(await source.getVisualizerScene('', query)).toBe(file.visualizer!.scene)
   expect(await source.getVisualizerScene('', { ...query, layout: 'panel' })).toBe(file.portrait!.visualizer!.scene)
+  const portrait = { ...file.portrait!, layout: { ...file.portrait!.layout, name: 'cinema' as const } }
+  const cinema = practiceView({ ...file, portrait })
+  expect(cinema.upright!.settings.layout).toBe('cinema')
+  expect((await cinema.source.previewSubtitles('', { ...request('smooth'), layout: 'cinema' })).ass).toBe(portrait.subtitles.smooth)
+  expect(await cinema.source.getVisualizerScene('', { ...query, layout: 'cinema' })).toBe(portrait.visualizer!.scene)
 })
 
 const STYLES: VisualizerStyle[] = ['smooth', 'dots', 'rpg']

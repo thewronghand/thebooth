@@ -1,4 +1,5 @@
 import type { AnyLayout } from '@/lib/api'
+import { isUpright } from '../uprightLayout'
 import type { Tone } from './palette'
 import type { Sound } from './sound'
 
@@ -10,7 +11,7 @@ export type Word = readonly [start: number, end: number, text: string, line: num
 export interface Scene { notes: readonly Note[]; levels: readonly number[]; levelRate: number; sound?: Sound; alone?: Partial<Record<'vocals' | 'mr', Sound>>; words?: readonly Word[] }
 export interface Held { start: number; end: number; midi: number; order: number }
 
-export const stageSize = (layout?: AnyLayout): readonly [width: number, height: number] => layout === 'panel' ? [720, 1560] : [1280, 720]
+export const stageSize = (layout?: AnyLayout): readonly [width: number, height: number] => isUpright(layout) ? [720, 1560] : [1280, 720]
 export const FPS = 30
 export const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const
 const INTERVALS = ['', 'm2', 'M2', 'm3', 'M3', 'P4', 'TT', 'P5', 'm6', 'M6', 'm7', 'M7', 'P8'] as const

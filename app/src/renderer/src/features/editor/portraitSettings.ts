@@ -1,30 +1,30 @@
-import type { PortraitDefaults } from '@/lib/api'
+import type { PortraitDefaults, SlotName } from '@/lib/api'
 import type { EditorSettings, MonitorSettings } from './monitorSettings'
-import { savedOutlines, type OutlinesOff } from './outlines'
-import { savedSources, sourceQuery, usedSources, type SlotSources, type VisualizerSlots } from './visualizer'
+import { uprightOutlines, type OutlinesOff } from './outlines'
+import { UPRIGHT_LAYOUTS, type UprightLayout } from './uprightLayout'
+import { SLOTS, drawsSound, savedSources, slotsOf, sourceQuery, type SlotSources, type VisualizerSlots } from './visualizer'
 
-type PortraitViews = Required<VisualizerSlots>
-export interface PortraitSettings extends PortraitViews { sources: SlotSources; lyricScale: number; outlinesOff: OutlinesOff; boxTone: 'dark' | 'light' }
+type ChosenViews = Partial<VisualizerSlots>
+export interface PortraitSettings extends ChosenViews { layout: UprightLayout; sources: SlotSources; lyricScale: number; outlinesOff: OutlinesOff; boxTone: 'dark' | 'light' }
 
-export const PORTRAIT_VIEWS = {
-  square: 'radar',
-  wide: 'bars',
-  second: 'graph',
-  third: 'ring',
-  fourth: 'wave',
-  fifth: 'vector',
-  sixth: 'spectrum'
-} as const satisfies PortraitViews
+const DEFAULT_LAYOUT: UprightLayout = 'panel'
+
+export const UPRIGHT_VIEWS: Record<UprightLayout, VisualizerSlots> = {
+  panel: { square: 'radar', wide: 'bars', second: 'graph', third: 'ring', fourth: 'wave', fifth: 'vector', sixth: 'spectrum' },
+  cinema: { square: 'ridge', wide: 'bars', second: 'graph', third: 'ring', fourth: 'vector' },
+  poster: { square: 'ring', wide: 'bars', second: 'plexus', third: 'ridge', fourth: 'wave', fifth: 'vector', sixth: 'spectrum' }
+}
 
 export function portraitSettings(saved: PortraitDefaults | null | undefined): PortraitSettings {
   return {
-    square: saved?.square_view ?? PORTRAIT_VIEWS.square,
-    wide: saved?.wide_view ?? PORTRAIT_VIEWS.wide,
-    second: saved?.second_view ?? PORTRAIT_VIEWS.second,
-    third: saved?.third_view ?? PORTRAIT_VIEWS.third,
-    fourth: saved?.fourth_view ?? PORTRAIT_VIEWS.fourth,
-    fifth: saved?.fifth_view ?? PORTRAIT_VIEWS.fifth,
-    sixth: saved?.sixth_view ?? PORTRAIT_VIEWS.sixth,
+    layout: saved?.layout ?? DEFAULT_LAYOUT,
+    square: saved?.square_view,
+    wide: saved?.wide_view,
+    second: saved?.second_view,
+    third: saved?.third_view,
+    fourth: saved?.fourth_view,
+    fifth: saved?.fifth_view,
+    sixth: saved?.sixth_view,
     sources: savedSources(saved),
     lyricScale: saved?.lyric_scale ?? 100,
     outlinesOff: saved?.outlines_off ?? [],
@@ -32,17 +32,42 @@ export function portraitSettings(saved: PortraitDefaults | null | undefined): Po
   }
 }
 
-export function portraitPatch({ sources, lyricScale, outlinesOff, boxTone, ...views }: PortraitSettings): PortraitDefaults | null {
-  const outlines = savedOutlines('panel', outlinesOff)
+function shownViews(portrait: PortraitSettings): VisualizerSlots {
+  const start = UPRIGHT_VIEWS[portrait.layout]
+  return {
+    square: portrait.square ?? start.square,
+    wide: portrait.wide ?? start.wide,
+    ...Object.fromEntries(slotsOf(portrait.layout).map((slot) => [slot, portrait[slot] ?? start[slot]]))
+  }
+}
+
+export function pickedViews(portrait: PortraitSettings, next: VisualizerSlots): ChosenViews {
+  const [start, shown] = [UPRIGHT_VIEWS[portrait.layout], shownViews(portrait)]
+  return Object.fromEntries((['square', 'wide', ...slotsOf(portrait.layout)] as const).flatMap((slot) => {
+    const view = next[slot] ?? 'off'
+    return view === shown[slot] ? [] : [[slot, view === start[slot] ? undefined : view]]
+  }))
+}
+
+function keepsSource(portrait: PortraitSettings, slot: SlotName): boolean {
+  const chosen = portrait[slot]
+  return chosen ? drawsSound(chosen) : UPRIGHT_LAYOUTS.some((layout) => drawsSound(UPRIGHT_VIEWS[layout][slot]))
+}
+
+export function portraitPatch(portrait: PortraitSettings): PortraitDefaults | null {
+  const { layout, square, wide, second, third, fourth, fifth, sixth, sources, lyricScale, outlinesOff, boxTone } = portrait
+  const outlines = uprightOutlines(outlinesOff)
+  const kept = Object.fromEntries(SLOTS.filter((slot) => sources[slot] !== 'both' && keepsSource(portrait, slot)).map((slot) => [slot, sources[slot]]))
   const patch: PortraitDefaults = {
-    ...(views.square === PORTRAIT_VIEWS.square ? {} : { square_view: views.square }),
-    ...(views.wide === PORTRAIT_VIEWS.wide ? {} : { wide_view: views.wide }),
-    ...(views.second === PORTRAIT_VIEWS.second ? {} : { second_view: views.second }),
-    ...(views.third === PORTRAIT_VIEWS.third ? {} : { third_view: views.third }),
-    ...(views.fourth === PORTRAIT_VIEWS.fourth ? {} : { fourth_view: views.fourth }),
-    ...(views.fifth === PORTRAIT_VIEWS.fifth ? {} : { fifth_view: views.fifth }),
-    ...(views.sixth === PORTRAIT_VIEWS.sixth ? {} : { sixth_view: views.sixth }),
-    ...sourceQuery(usedSources(views, sources)),
+    ...(layout === DEFAULT_LAYOUT ? {} : { layout }),
+    ...(square && { square_view: square }),
+    ...(wide && { wide_view: wide }),
+    ...(second && { second_view: second }),
+    ...(third && { third_view: third }),
+    ...(fourth && { fourth_view: fourth }),
+    ...(fifth && { fifth_view: fifth }),
+    ...(sixth && { sixth_view: sixth }),
+    ...sourceQuery(kept),
     ...(lyricScale === 100 ? {} : { lyric_scale: lyricScale }),
     ...(outlines.length > 0 ? { outlines_off: outlines } : {}),
     ...(boxTone === 'light' ? {} : { box_tone: boxTone })
@@ -51,16 +76,17 @@ export function portraitPatch({ sources, lyricScale, outlinesOff, boxTone, ...vi
 }
 
 export function uprightSettings({ portrait, ...shared }: EditorSettings): MonitorSettings {
+  const views = shownViews(portrait)
   return {
     ...shared,
-    layout: 'panel',
-    squareView: portrait.square,
-    wideView: portrait.wide,
-    secondView: portrait.second,
-    thirdView: portrait.third,
-    fourthView: portrait.fourth,
-    fifthView: portrait.fifth,
-    sixthView: portrait.sixth,
+    layout: portrait.layout,
+    squareView: views.square,
+    wideView: views.wide,
+    secondView: views.second,
+    thirdView: views.third,
+    fourthView: views.fourth,
+    fifthView: views.fifth,
+    sixthView: views.sixth,
     sources: portrait.sources,
     lyricScale: portrait.lyricScale,
     outlinesOff: portrait.outlinesOff,

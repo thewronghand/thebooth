@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { portraitPatch, portraitSettings, uprightSettings } from '@/features/editor/portraitSettings'
-import { initialMonitorSettings, screenPatch, selectedBackground, splitLayout } from '@/features/editor/monitorSettings'
+import { pickedViews, portraitPatch, portraitSettings, uprightSettings } from '@/features/editor/portraitSettings'
+import { drawnSources, initialMonitorSettings, screenPatch, selectedBackground, splitLayout } from '@/features/editor/monitorSettings'
 import { createApi, type Song } from '@/lib/api'
 
 const song = { source: { video: false }, background: null, export_defaults: null } as unknown as Song
@@ -101,6 +101,37 @@ describe('미리보기 화면 설정', () => {
   it('세로 미리보기는 세로에서 고른 칸을 쓰고 배경과 테마는 함께 쓴다', () => {
     const draft = { ...initialMonitorSettings(song), background: 'image' as const, screenTheme: 'rpg' as const, layout: 'tall' as const, squareView: 'graph' as const, boxTone: 'dark' as const, portrait: portraitSettings({ third_view: 'off' }) }
     expect(uprightSettings(draft)).toMatchObject({ layout: 'panel', background: 'image', screenTheme: 'rpg', squareView: 'radar', thirdView: 'off', sixthView: 'spectrum', lyricScale: 100, boxTone: 'light' })
-    expect(splitLayout({ layout: 'panel', background: 'solid' })).toBe('panel')
+    for (const layout of ['panel', 'cinema', 'poster'] as const) expect(splitLayout({ layout, background: 'solid' })).toBe(layout)
+  })
+  it('세로 레이아웃을 바꾸면 고른 칸만 남고 나머지는 새 레이아웃의 처음 구성이 되며, 없는 칸의 값도 지우지 않는다', () => {
+    const plain = initialMonitorSettings(song)
+    const saved = { square_view: 'trail', third_view: 'off', sixth_view: 'plexus', sixth_source: 'mr', lyric_scale: 120, outlines_off: ['fifth', 'sixth'], box_tone: 'dark' } as const
+    const picked = portraitSettings({ ...saved, outlines_off: [...saved.outlines_off] })
+    const drawn = (layout: 'panel' | 'cinema' | 'poster', portrait = picked) => uprightSettings({ ...plain, portrait: { ...portrait, layout } })
+    const kept = { lyricScale: 120, outlinesOff: ['fifth', 'sixth'], boxTone: 'dark' }
+    expect(drawn('panel')).toMatchObject({ ...kept, squareView: 'trail', wideView: 'bars', secondView: 'graph', thirdView: 'off', fourthView: 'wave', fifthView: 'vector', sixthView: 'plexus' })
+    expect(drawn('cinema')).toMatchObject({ ...kept, layout: 'cinema', squareView: 'trail', wideView: 'bars', secondView: 'graph', thirdView: 'off', fourthView: 'vector', fifthView: undefined, sixthView: undefined })
+    expect(drawn('poster')).toMatchObject({ ...kept, squareView: 'trail', secondView: 'plexus', thirdView: 'off', fourthView: 'wave', fifthView: 'vector', sixthView: 'plexus' })
+    expect(drawnSources(drawn('cinema'))).toEqual({})
+    expect(drawnSources(drawn('poster'))).toEqual({ sixth: 'mr' })
+    expect(portraitPatch({ ...picked, layout: 'cinema' })).toEqual({ layout: 'cinema', ...saved })
+    expect(portraitPatch(picked)).toEqual(saved)
+  })
+  it('세로에서 한 칸을 고르면 그 칸만 저장하고, 그 레이아웃의 처음 구성으로 되돌리면 지운다', () => {
+    const cinema = portraitSettings({ layout: 'cinema', sixth_view: 'ridge' })
+    const shown = { square: 'ridge', wide: 'bars', second: 'graph', third: 'ring', fourth: 'vector' } as const
+    expect(pickedViews(cinema, shown)).toEqual({})
+    const ring = { ...cinema, ...pickedViews(cinema, { ...shown, square: 'ring' }) }
+    expect(portraitPatch(ring)).toEqual({ layout: 'cinema', square_view: 'ring', sixth_view: 'ridge' })
+    expect(portraitPatch({ ...ring, layout: 'poster' })).toEqual({ layout: 'poster', square_view: 'ring', sixth_view: 'ridge' })
+    expect(portraitPatch({ ...ring, ...pickedViews(ring, shown) })).toEqual({ layout: 'cinema', sixth_view: 'ridge' })
+    const chosenBefore = portraitSettings({ layout: 'cinema', square_view: 'ridge' })
+    expect(portraitPatch({ ...chosenBefore, ...pickedViews(chosenBefore, { ...shown, third: 'wave' }) })).toEqual({ layout: 'cinema', square_view: 'ridge', third_view: 'wave' })
+  })
+  it('고르지 않은 칸의 소리도 그 칸이 소리를 그리는 레이아웃이 있으면 저장한다', () => {
+    const poster = portraitSettings({ layout: 'poster', second_source: 'mr' })
+    expect(drawnSources(uprightSettings({ ...initialMonitorSettings(song), portrait: poster }))).toEqual({ second: 'mr' })
+    expect(portraitPatch({ ...poster, layout: 'panel' })).toEqual({ second_source: 'mr' })
+    expect(portraitPatch({ ...poster, second: 'graph' })).toEqual({ layout: 'poster', second_view: 'graph' })
   })
 })
