@@ -25,13 +25,16 @@ function Tile({ view, picked, wide, look, disabled, onPick }: TileProps) {
   </UnstyledButton>
 }
 
-interface ListProps { label: string; trigger: RefObject<HTMLButtonElement | null>; children: ReactNode }
+interface ListProps { label: string; settings: ReactNode; trigger: RefObject<HTMLButtonElement | null>; children: ReactNode }
 
-function ViewList({ label, trigger, children }: ListProps) {
+function ViewList({ label, settings, trigger, children }: ListProps) {
   const list = useRef<HTMLDivElement>(null)
   const [width] = useState(() => trigger.current?.offsetWidth)
   useApplyEffect(() => { list.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus() }, [])
-  return <div ref={list} tabIndex={-1} data-playback-keys="" role="group" aria-label={label} style={{ width }} className="ui-scrollbar max-h-[calc(var(--view-height)/2_-_4rem)] space-y-3 overflow-y-auto overscroll-contain p-2 outline-none" onKeyDown={(event) => { if (event.key === 'Tab') { cycleTab(event, event.currentTarget); event.stopPropagation() } }}>{children}</div>
+  return <div ref={list} tabIndex={-1} data-playback-keys="" role="group" aria-label={label} style={{ width }} className="flex max-h-[calc(var(--view-height)/2_-_4rem)] flex-col outline-none" onKeyDown={(event) => { if (event.key === 'Tab') { cycleTab(event, event.currentTarget); event.stopPropagation() } }}>
+    {settings && <div className="shrink-0 space-y-2 border-b border-slate-200 p-2">{settings}</div>}
+    <div data-views="" className="ui-scrollbar min-h-0 space-y-3 overflow-y-auto overscroll-contain p-2">{children}</div>
+  </div>
 }
 
 const SQUARE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-1.5'
@@ -42,6 +45,8 @@ interface Props<View extends AnyView> {
   view: View
   groups: readonly ViewGroup<View>[]
   wide?: boolean
+  note?: string | null
+  settings?: ReactNode
   look: ThumbnailLook
   disabled: boolean
   open: boolean
@@ -50,7 +55,7 @@ interface Props<View extends AnyView> {
   onChange: (view: View) => void
 }
 
-export function ViewPicker<View extends AnyView>({ place, view, groups, wide = false, look, disabled, open, onOpen, onClose, onChange }: Props<View>) {
+export function ViewPicker<View extends AnyView>({ place, view, groups, wide = false, note = null, settings = null, look, disabled, open, onOpen, onClose, onChange }: Props<View>) {
   const trigger = useRef<HTMLButtonElement>(null)
   const close = useLatestRef(onClose)
   useAbortableEffect((signal) => {
@@ -65,10 +70,11 @@ export function ViewPicker<View extends AnyView>({ place, view, groups, wide = f
     signal.addEventListener('abort', () => window.removeEventListener('keydown', escape, true))
   }, [open, close])
   const tile = (item: View) => <Tile key={item} view={item} picked={item === view} wide={wide} look={look} disabled={disabled} onPick={() => onChange(item)} />
-  return <Popover open={open} onOpenChange={(next) => { if (next) onOpen(); else onClose() }} className="max-w-none min-w-0 overflow-hidden p-0" trigger={<UnstyledButton ref={trigger} aria-label={`${place} 비주얼라이저 고르기, 지금 ${VIEW_NAMES[view]}`} disabled={disabled} className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-slate-200 p-1.5 text-left enabled:hover:bg-slate-50 disabled:opacity-40">
+  return <Popover open={open} onOpenChange={(next) => { if (next) onOpen(); else onClose() }} className="max-w-none min-w-0 overflow-hidden p-0" trigger={<UnstyledButton ref={trigger} aria-label={`${place} 비주얼라이저 고르기, 지금 ${VIEW_NAMES[view]}${note ? `, ${note}` : ''}`} disabled={disabled} className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-slate-200 p-1.5 text-left enabled:hover:bg-slate-50 disabled:opacity-40">
     <Thumbnail view={view} look={look} className={wide ? 'h-9 w-24 shrink-0' : 'size-12 shrink-0'} />
     <span className="min-w-0 flex-1 truncate text-sm">{VIEW_NAMES[view]}</span>
-  </UnstyledButton>} content={<ViewList label={`${place} 비주얼라이저 목록`} trigger={trigger}>
+    {note && <span className="shrink-0 pr-1.5 text-xs text-slate-500">{note}</span>}
+  </UnstyledButton>} content={<ViewList label={`${place} 비주얼라이저 목록`} settings={settings} trigger={trigger}>
     {groups.map(({ name, views }) => <section key={name} aria-label={name}>
       <h3 className="mb-1 text-xs text-slate-500">{name}</h3>
       <div className={wide ? WIDE_GRID : SQUARE_GRID}>{views.map(tile)}</div>

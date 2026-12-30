@@ -36,7 +36,7 @@ const rectOf = (element: HTMLElement | null | undefined) => {
 }
 const visible = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter((item) => item.getClientRects().length > 0)
 const named = (name: string) => visible('button, [role="tab"]').find((item) => item.getAttribute('aria-label')?.startsWith(name) || item.textContent?.trim() === name)
-const nameOf = (element: Element | null | undefined) => element?.closest('button')?.getAttribute('aria-label') ?? element?.closest('button')?.textContent?.trim() ?? null
+const nameOf = (element: Element | null | undefined) => element instanceof HTMLInputElement ? element.getAttribute('aria-label') ?? element.value : element?.closest('button')?.getAttribute('aria-label') ?? element?.closest('button')?.textContent?.trim() ?? null
 Object.assign(window, {
   pickReady: async () => {
     for (let attempt = 0; attempt < 300; attempt += 1) {
@@ -66,10 +66,11 @@ Object.assign(window, {
   pickState: () => {
     const picked = document.querySelector<HTMLElement>('[data-picked]')
     const list = popover()
+    const views = list?.querySelector('[data-views]')
     return {
       tab: document.querySelector('[role="tab"][aria-selected="true"]')?.textContent ?? null, picked: picked?.querySelector('legend')?.textContent ?? null, marks: document.querySelectorAll('[data-picked]').length,
       section: rectOf(picked), panel: rectOf(visible('[role="tabpanel"]')[0]), inspector: rectOf(inspector()), drawer: inspector()?.getAttribute('role') === 'dialog',
-      popover: rectOf(list?.closest<HTMLElement>('[data-ui="popover"]') ?? list), scrolls: list ? list.scrollHeight > list.clientHeight : false, scrollTop: list?.scrollTop ?? null,
+      popover: rectOf(list?.closest<HTMLElement>('[data-ui="popover"]') ?? list), scrolls: views ? views.scrollHeight > views.clientHeight : false, scrollTop: views?.scrollTop ?? null,
       focused: nameOf(document.activeElement), inside: Boolean(list?.contains(document.activeElement)), playing: Boolean(named('일시 정지')), saves: [...saves], viewport: { width: window.innerWidth, height: window.innerHeight }
     }
   }

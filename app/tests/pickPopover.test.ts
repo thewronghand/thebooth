@@ -15,7 +15,7 @@ const supported = ['darwin', 'win32'].includes(process.platform) && typeof elect
 
 interface Rect { left: number; right: number; top: number; bottom: number; width: number; height: number }
 interface State { tab: string | null; picked: string | null; marks: number; section: Rect | null; panel: Rect; inspector: Rect | null; drawer: boolean; popover: Rect | null; scrolls: boolean; scrollTop: number | null; focused: string | null; inside: boolean; playing: boolean; saves: object[]; viewport: { width: number; height: number } }
-interface Result { targets: Record<string, string | null>; picks: Record<'background' | 'lyrics' | 'wide', State>; places: Record<string, State>; closed: State; chosen: State; spaced: State; wrapped: State; outside: State; failed: { button: string | null; message: string | null }; drawer: Record<'start' | 'end' | 'tabbed' | 'back' | 'titled' | 'first' | 'second', State> }
+interface Result { targets: Record<string, string | null>; picks: Record<'background' | 'lyrics' | 'wide', State>; places: Record<string, State>; closed: State; chosen: State; sound: State; sourced: State; spaced: State; wrapped: State; outside: State; failed: { button: string | null; message: string | null }; drawer: Record<'start' | 'end' | 'tabbed' | 'back' | 'titled' | 'first' | 'second', State> }
 
 function expectPlaced({ popover, inspector, viewport, inside }: State, name: string): void {
   expect(popover, name).not.toBeNull()
@@ -36,8 +36,8 @@ it.skipIf(!supported)('Electron에서 미리보기의 영역을 눌러 고르고
     if (!address || typeof address === 'string' || typeof electronPath !== 'string') throw new Error('시험 환경을 열 수 없습니다.')
     const { stdout } = await promisify(execFile)(electronPath, [resolve('tests/fixtures/pickPopover.mjs'), `http://127.0.0.1:${address.port}/tests/fixtures/pickPopover.html`], { timeout: 90000, env: { ...process.env, HOME: temporary, UI_TEST_TMP: temporary } })
       .catch((error: { message: string; stderr?: string }) => { throw new Error(`${error.message}\n${error.stderr ?? ''}`) })
-    const { targets, picks, places, closed, chosen, spaced, wrapped, outside, failed, drawer } = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as Result
-    if (process.env.PICK_DEBUG) console.log(JSON.stringify({ targets, picks, places, closed, chosen, spaced, wrapped, outside, failed, drawer }, null, 1))
+    const { targets, picks, places, closed, chosen, sound, sourced, spaced, wrapped, outside, failed, drawer } = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as Result
+    if (process.env.PICK_DEBUG) console.log(JSON.stringify({ targets, picks, places, closed, chosen, sound, sourced, spaced, wrapped, outside, failed, drawer }, null, 1))
     expect(targets).toEqual({ corner: '배경 고르기', side: '배경 고르기', lyrics: '가사 고르기', wide: '아래 비주얼라이저 고르기', below: '배경 고르기' })
     for (const [state, name] of [[picks.background, '배경'], [picks.lyrics, '가사'], [picks.wide, '아래']] as const) {
       expect(state).toMatchObject({ tab: '화면', picked: name, marks: 1, popover: null })
@@ -51,10 +51,14 @@ it.skipIf(!supported)('Electron에서 미리보기의 영역을 눌러 고르고
     expect(chosen.saves).toEqual([{ export_defaults: { square_view: 'keys' } }])
     expect(chosen.focused).toBe('Keys')
     expect(chosen.scrollTop).toBeGreaterThan(0)
-    expect(spaced.focused).toBe('Off')
-    expect(spaced.saves).toEqual(chosen.saves)
+    expect(sound).toMatchObject({ focused: 'both', inside: true, saves: chosen.saves })
+    expect(sourced.focused).toBe('mr')
+    expect(sourced.saves.at(-1)).toEqual({ export_defaults: { square_source: 'mr' } })
+    expect(spaced).toMatchObject({ focused: '왼쪽 외곽선', playing: false })
+    expect(spaced.saves.at(-1)).toEqual({ export_defaults: { outlines_off: ['square'] } })
+    expectPlaced(spaced, '외곽선을 끈 뒤')
     expect(wrapped.focused).toBe('Off')
-    expect(wrapped.saves.at(-1)).toEqual({ export_defaults: { square_view: 'off' } })
+    expect(wrapped.saves.at(-1)).toEqual({ export_defaults: { square_view: 'off', square_source: null } })
     expectPlaced(wrapped, '키보드로 고른 뒤')
     expect(outside).toMatchObject({ popover: null, picked: '가사', marks: 1 })
     expect(failed).toEqual({ button: '전체 화면', message: null })

@@ -34,6 +34,7 @@ import { LayoutPicker } from '@/features/editor/LayoutPicker'
 import { ScreenThemePicker } from '@/features/editor/ScreenThemePicker'
 import { LyricScaleInput } from '@/features/editor/LyricScaleInput'
 import { PickSection } from '@/features/editor/PickSection'
+import { ViewPicker } from '@/features/editor/ViewPicker'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 import type { AreaPick } from '@/features/editor/useAreaPick'
 import { OutlineCheck } from '@/features/editor/OutlineCheck'
@@ -1717,7 +1718,8 @@ describe('편집기 상단과 화면 설정', () => {
     const chooseSource = async (place: string, source: string) => {
       const picker = new HookHarness(() => VisualizerPicker(visualizerPicker().props as unknown as Parameters<typeof VisualizerPicker>[0]))
       await picker.flush()
-      const { type, props } = element(picker.tree, (item) => item.props.place === place && 'source' in item.props)
+      const slot = element(picker.tree, (item) => item.type === ViewPicker && item.props.place === place)
+      const { type, props } = element(slot.props.settings as ReactNode, (item) => 'source' in item.props)
       const control = element((type as (props: object) => ReactNode)(props), (item) => item.type === SegmentedControl)
       ;(control.props.onValueChange as (value: string) => void)(source)
       picker.unmount()

@@ -31,7 +31,11 @@ const SOURCE_LOCK = '소리를 그리는 비주얼라이저에서 고를 수 있
 function SourceSwitch({ place, view, source = 'both', disabled, onChange }: { place: string; view: SquareView | undefined; source?: SoundSource; disabled: boolean; onChange: (source: SoundSource) => void }) {
   const lock = drawsSound(view) ? null : SOURCE_LOCK
   const locked = disabled || lock !== null
-  return <div className="mb-1.5"><LockTip fill reason={disabled ? null : lock}><SegmentedControl aria-label={`${place} 칸이 따라갈 소리`} className="h-8 w-full [&_label>span]:py-0 [&_label:has(:disabled)]:opacity-40" value={source} onValueChange={onChange} options={SOURCES.map((value) => ({ value, label: SOURCE_NAMES[value], disabled: locked }))} /></LockTip></div>
+  return <LockTip fill reason={disabled ? null : lock}><SegmentedControl aria-label={`${place} 칸이 따라갈 소리`} className="h-8 w-full [&_label>span]:py-0 [&_label:has(:disabled)]:opacity-40" value={source} onValueChange={onChange} options={SOURCES.map((value) => ({ value, label: SOURCE_NAMES[value], disabled: locked }))} /></LockTip>
+}
+
+function sourceNote(view: SquareView | undefined, source: SoundSource = 'both'): string | null {
+  return source !== 'both' && drawsSound(view) ? SOURCE_NAMES[source] : null
 }
 
 export function VisualizerPicker({ label, slots, sources = {}, layout, theme, dots, disabled, pick, outline, onChange, onSourcesChange }: Props) {
@@ -42,15 +46,14 @@ export function VisualizerPicker({ label, slots, sources = {}, layout, theme, do
   const section = (slot: PickedSlot, place: string, content: ReactNode) => <PickSection key={slot} area={slot} pick={pick}><fieldset className="min-w-0">
     <legend className="mb-1 text-xs text-slate-500">{place}</legend>
     {content}
-    {outline && <div className="mt-1.5">{outline(slot, place)}</div>}
   </fieldset></PickSection>
-  const squareSlot = ([slot, place]: NamedSlot) => section(slot, place, <>
+  const squareSlot = ([slot, place]: NamedSlot) => section(slot, place, <ViewPicker {...control(slot, place)} view={slots[slot] ?? 'off'} groups={viewGroups(SMALL_SLOTS.has(slot))} note={sourceNote(slots[slot], sources[slot])} settings={(onSourcesChange || outline) && <>
     {onSourcesChange && <SourceSwitch place={place} view={slots[slot]} source={sources[slot]} disabled={disabled} onChange={(source) => onSourcesChange({ ...sources, [slot]: source })} />}
-    <ViewPicker {...control(slot, place)} view={slots[slot] ?? 'off'} groups={viewGroups(SMALL_SLOTS.has(slot))} onChange={(view) => onChange({ ...slots, [slot]: view })} />
-  </>)
+    {outline?.(slot, place)}
+  </>} onChange={(view) => onChange({ ...slots, [slot]: view })} />)
   return <fieldset className="min-w-0 space-y-2">
     <legend className="mb-2 px-2 font-medium">{label}</legend>
     {names.squares.map(squareSlot)}
-    {section('wide', names.wide, <ViewPicker {...control('wide', names.wide)} wide view={slots.wide} groups={WIDE_GROUPS} onChange={(wide) => onChange({ ...slots, wide })} />)}
+    {section('wide', names.wide, <ViewPicker {...control('wide', names.wide)} wide settings={outline?.('wide', names.wide)} view={slots.wide} groups={WIDE_GROUPS} onChange={(wide) => onChange({ ...slots, wide })} />)}
   </fieldset>
 }
