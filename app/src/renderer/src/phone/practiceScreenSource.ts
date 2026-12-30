@@ -3,7 +3,7 @@ import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import { isUpright } from '@/features/editor/uprightLayout'
 import type { PracticeFile } from '@/features/practice/file/practiceFile'
 import type { PracticeMedia } from '@/features/practice/file/practiceFields'
-import type { PracticeVisualizer } from '@/features/practice/file/practiceScreen'
+import type { PracticePortrait, PracticeVisualizer } from '@/features/practice/file/practiceScreen'
 import { MEDIA_SLOTS } from '@/features/editor/slotMedia'
 import type { MediaSlot, SceneLayout } from '@/lib/api'
 import { phoneFonts } from './bundled'
@@ -28,7 +28,7 @@ function drawnViews(visualizer: PracticeVisualizer | null) {
   }
 }
 
-function slotFiles(files: Partial<Record<MediaSlot, PracticeMedia & { kind: 'image' | 'video' }>>) {
+function slotUrls(files: PracticePortrait['media']) {
   return MEDIA_SLOTS.flatMap((slot) => {
     const media = files[slot]
     return media ? [{ slot, kind: media.kind, url: blobUrl(media) }] : []
@@ -37,7 +37,7 @@ function slotFiles(files: Partial<Record<MediaSlot, PracticeMedia & { kind: 'ima
 
 export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, portrait, background, visualizer, fonts, theme, dots }: PracticeFile): PracticeView {
   const url = background.kind === 'solid' ? '' : blobUrl(background)
-  const files = slotFiles(portrait?.media ?? {})
+  const files = slotUrls(portrait?.media ?? {})
   const stood = portrait && { layout: portrait.layout, subtitles: portrait.subtitles, visualizer: portrait.visualizer }
   const shared = {
     background: background.kind === 'video' ? 'source' as const : background.kind,
