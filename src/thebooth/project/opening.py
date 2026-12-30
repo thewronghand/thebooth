@@ -125,7 +125,6 @@ def _write_contents(folder: Path, project: ProjectFile) -> dict[str, object]:
             path.unlink(missing_ok=True)
     for suffix in IMAGE_EXTENSIONS:
         (folder / ("background" + suffix)).unlink(missing_ok=True)
-    discard_unused(folder, {})
     background = None
     if project.background is not None:
         background = Background(
@@ -183,6 +182,7 @@ def _overwrite(lib: Library, existing: Song, file: _OpenedFile) -> OpenResult:
         },
     )
     lib.save(song)
+    discard_unused(lib.folder(existing.id), song.slot_media)
     return OpenResult(song_id=existing.id, restored=True)
 
 

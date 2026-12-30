@@ -34,6 +34,7 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
     const media = portrait?.media[slot]
     return media ? [{ slot, kind: media.kind, url: blobUrl(media) }] : []
   })
+  const stood = portrait && { layout: portrait.layout, subtitles: portrait.subtitles, visualizer: portrait.visualizer }
   const shared = {
     background: background.kind === 'video' ? 'source' as const : background.kind,
     resolution,
@@ -45,12 +46,12 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
   return {
     source: {
       ...phoneFonts(fonts),
-      previewSubtitles: async (_, { visualizer_style: style, layout: wanted }) => portrait && isUpright(wanted) ? { ass: portrait.subtitles[style] ?? null, layout: portrait.layout } : { ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)), layout },
+      previewSubtitles: async (_, { visualizer_style: style, layout: wanted }) => stood && isUpright(wanted) ? { ass: stood.subtitles[style] ?? null, layout: stood.layout } : { ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)), layout },
       previewVideoUrl: () => url,
       previewBackgroundUrl: () => url,
       slotMediaUrl: (_, slot: MediaSlot) => files.find((file) => file.slot === slot)?.url ?? '',
       getVisualizerScene: async (_, { layout: wanted }) => {
-        const drawn = portrait && isUpright(wanted) ? portrait.visualizer : visualizer
+        const drawn = stood && isUpright(wanted) ? stood.visualizer : visualizer
         if (!drawn) throw new Error('비주얼라이저가 없는 곡입니다.')
         return drawn.scene
       }
@@ -68,7 +69,7 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
       ...drawnViews(visualizer),
       layout: layout?.name
     },
-    upright: portrait ? { settings: { ...shared, ...drawnViews(portrait.visualizer), layout: portrait.layout.name }, canvas: portrait.layout.canvas } : null,
+    upright: stood ? { settings: { ...shared, ...drawnViews(stood.visualizer), layout: stood.layout.name }, canvas: stood.layout.canvas } : null,
     release: () => { for (const made of [url, ...files.map((file) => file.url)]) if (made) URL.revokeObjectURL(made) }
   }
 }

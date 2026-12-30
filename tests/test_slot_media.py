@@ -293,6 +293,45 @@ def test_the_project_file_carries_the_slot_files(tmp_path: Path, fake_clip: None
     assert stored(lib, restored.id) == {media.filename for media in saved.slot_media.values()}
 
 
+def test_a_failed_reopen_keeps_the_files_the_song_still_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path), "곡")
+    put(lib, song.id, "third", photo(tmp_path))
+    target = tmp_path / "곡.booth"
+    saved = project.save(lib, song.id, target)
+    data = json.loads(target.read_text(encoding="utf-8"))
+    del data["slot_media"]
+    target.write_text(json.dumps(data), encoding="utf-8")
+
+    def fail(_song: object) -> None:
+        raise OSError("디스크 없음")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lib, "save", fail)
+        with pytest.raises(OSError):
+            project.open_file(lib, target)
+    assert lib.read(song.id).slot_media == saved.slot_media
+    assert stored(lib, song.id) == {saved.slot_media["third"].filename}
+    project.open_file(lib, target)
+    assert lib.read(song.id).slot_media == {} and not stored(lib, song.id)
+
+
+def test_a_photo_the_project_cannot_hold_is_refused_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = make_library(tmp_path)
+    song = lib.create(_song(tmp_path))
+    source = photo(tmp_path)
+    monkeypatch.setattr(song_slot_media, "MAX_IMAGE_BYTES", source.stat().st_size - 1)
+    with pytest.raises(ValueError, match="32MB"):
+        put(lib, song.id, "third", source)
+    assert lib.read(song.id).slot_media == {} and not stored(lib, song.id)
+    monkeypatch.setattr(song_slot_media, "MAX_IMAGE_BYTES", source.stat().st_size)
+    put(lib, song.id, "third", source)
+
+
 def test_a_file_too_large_for_the_project_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

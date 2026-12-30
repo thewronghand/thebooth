@@ -15,6 +15,7 @@ from thebooth.library import NOTE_EDITS, Library
 from thebooth.screen_layout import MediaSlot
 from thebooth.slot_media import SlotMedia, check_slots
 from thebooth.song import LAYOUT_FIELDS, PROJECT_ID_RE, SHA_RE, Song, without_legacy_style
+from thebooth.video_options import MAX_IMAGE_BYTES
 from thebooth.visualizer.common import SMALL_STYLES
 
 FORMAT = "thebooth-project"
@@ -32,7 +33,7 @@ SMALL_FILES = (
     NOTE_EDITS,
 )
 MAX_SMALL_FILE = 16 * 1024 * 1024
-MAX_BACKGROUND = 32 * 1024 * 1024
+MAX_BACKGROUND = MAX_IMAGE_BYTES
 BROKEN_BACKGROUND = "프로젝트의 배경 이미지를 읽을 수 없습니다."
 BROKEN_SLOT_MEDIA = "프로젝트에 담긴 칸의 사진이나 영상을 읽을 수 없습니다."
 # 작업 공간마다 따로 두고 프로젝트 파일에는 담지 않는 곡 기록

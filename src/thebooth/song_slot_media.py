@@ -18,6 +18,7 @@ from thebooth.slot_media import VIDEO_SUFFIX, MediaKind, SlotMedia, discard_unus
 from thebooth.video_command import CLIP_SECONDS, clip_command
 from thebooth.video_options import (
     IMAGE_EXTENSIONS,
+    MAX_IMAGE_BYTES,
     VIDEO_EXTENSIONS,
     VIDEO_FFMPEG_MISSING,
     VIDEO_UNREADABLE,
@@ -34,6 +35,8 @@ WRONG_TYPE = (
     "칸에는 사진(jpg, jpeg, png, webp)과 영상(mp4, m4v, mov, mkv, webm)만 넣을 수 있습니다."
 )
 IMAGE_UNREADABLE = "사진 파일을 읽을 수 없습니다. 올바른 사진 파일을 선택해 주세요."
+
+IMAGE_TOO_LARGE = "사진 파일은 32MB까지 넣을 수 있습니다."
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,8 @@ def _ffmpeg(lib: Library) -> Path | None:
 
 
 def _stage_image(source: Path, staged: Path, ffmpeg: Path | None) -> None:
+    if source.stat().st_size > MAX_IMAGE_BYTES:
+        raise ValueError(IMAGE_TOO_LARGE)
     with source.open("rb") as src, staged.open("wb") as dst:
         shutil.copyfileobj(src, dst)
         dst.flush()

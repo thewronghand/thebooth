@@ -1411,7 +1411,10 @@ describe('편집기 상단과 화면 설정', () => {
         expect(setSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third', '/tmp/바다.mov')
         expect(media().changing).toBe('third')
         expect([visualizerPicker().props.disabled, selectNamed('화면 밝기').props.disabled, undoButton().props.disabled]).toEqual([true, true, true])
+        const leave = () => element(parent!.tree, (item) => item.props.label === '시작 화면').props
+        expect([leave().disabled, leave().reason]).toEqual([true, '사진이나 영상을 바꾸는 중입니다'])
         finish(filled({ third: VIDEO })); await settle()
+        expect([leave().disabled, leave().reason]).toEqual([false, null])
         expect([media().changing, media().files, visualizerPicker().props.disabled]).toEqual([null, { third: VIDEO }, false])
         expect(undoButton().props.disabled).toBe(true)
         expect(monitorSettings()).toMatchObject({ thirdView: 'wave' })

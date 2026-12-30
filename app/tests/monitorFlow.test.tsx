@@ -104,6 +104,8 @@ it('비주얼라이저 칸을 켜면 어떤 조합이든 재생 키를 실어 �
   const order = stageChildren.map((item) => typeof item.type === 'function' ? item.type.name : item.type)
   expect(order.indexOf('LiveVisualizer')).toBeGreaterThanOrEqual(0)
   expect(order.indexOf('LiveVisualizer')).toBeLessThan(order.indexOf('SubtitleCanvas'))
+  expect(order.indexOf('SlotMediaView')).toBeGreaterThan(order.indexOf('LiveVisualizer'))
+  expect(order.indexOf('SlotMediaView')).toBeLessThan(order.indexOf('SubtitleCanvas'))
   views = { squareView: 'off', wideView: 'off' }; parent.rerender(); await settle()
   expect(layer()).toBeUndefined()
 })
