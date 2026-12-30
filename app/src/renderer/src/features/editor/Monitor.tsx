@@ -187,7 +187,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     {previewable && latestPreview !== null && latestPreview.ass !== null && <SubtitleCanvas key={`${song.id}-${latestPreview.style}-${rendererAttempt}`} api={api} ass={latestPreview.ass} layout={latestPreview.layout?.name} stale={preview === null} style={latestPreview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={markBroken} onReady={() => { markReady(); return drawRef.current() }} />}
     {onPick && !fullscreen && <PickButtons areas={preview?.areas} layout={preview ? shown?.name : layout} scene={scene} onPick={onPick} />}
     {((previewable && (previewError || (visualizer && liveError))) || fullscreenError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{fullscreenError ?? previewError ?? liveError}</p>}
-    {!fill && <div className="absolute right-1 top-1 rounded bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"><IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse quiet onClick={toggleFullscreen} /></div>}
+    {!fill && <div className="absolute right-1 top-1 z-10 rounded bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"><IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse quiet onClick={toggleFullscreen} /></div>}
   </div></div>
 }
 
