@@ -15,7 +15,7 @@ import { visualizerStyle } from '@/features/theme/visualizerStyle'
 import type { WriteHelp } from '@/lib/folderCheck'
 import type { Api, BoxTone, ExportRequest, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
 import { IconAction } from './IconAction'
-import { MR_METHODS, PRACTICE_FILE_LABEL, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, genderName, hasNotes, madePerKey, removeVariant, screenProblem, screenThemeSummary, selectedBackground, showsScreen, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
+import { MR_METHODS, PRACTICE_FILE_LABEL, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, genderName, hasAlignedLyrics, hasNotes, madePerKey, removeVariant, screenProblem, screenThemeSummary, selectedBackground, showsScreen, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
 import { useGuidePreview, type GuidePreviewSettings } from './useGuidePreview'
 import { bridge } from '@/lib/bridge'
 
@@ -66,7 +66,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const [error, setError] = useState<string | null>(null)
   const [writeHelp, setWriteHelp] = useState<WriteHelp | null>(null)
   const preview = useGuidePreview(api, song.id, previewStart, () => onBeforePreview?.())
-  const lyricsReady = song.has_lyrics && song.status.alignment === 'ready'
+  const lyricsReady = hasAlignedLyrics(song)
   const needsLyrics = lyricsReady && form.lyrics !== false
   const reason = screenProblem(song, models, 'mp4', needsLyrics)
   const practiceReason = screenProblem(song, models, 'boothplay', needsLyrics)
@@ -95,7 +95,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const guideReady = hasNotes(song)
   const withLyrics = lyricsReady && form.lyrics !== false
   const withVisualizer = visualizer !== '' && hasNotes(song)
-  const themeSummary = layout || withLyrics || withVisualizer || form.title_card ? screenThemeSummary(form, withVisualizer || subtitlesDrawOutlines({ layout, background: selected, box: boxed && withLyrics, views, off: form.outlines_off ?? [] })) : null
+  const themeSummary = layout || withLyrics || withVisualizer || form.title_card ? screenThemeSummary(form, withVisualizer || subtitlesDrawOutlines({ layout, background: selected, lyrics: withLyrics, box: boxed, views, off: form.outlines_off ?? [] })) : null
   const previewSettings = (patch: Partial<GuidePreviewSettings> = {}): GuidePreviewSettings => ({ variant: first, mr_method: form.mr_method, guide_db: form.guide_level_db, ...patch })
   async function chooseFolder(): Promise<void> {
     try {

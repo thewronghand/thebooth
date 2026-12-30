@@ -19,6 +19,7 @@ interface Props {
   theme?: ScreenTheme
   dots?: boolean
   disabled: boolean
+  viewsLocked?: boolean
   pick: AreaPick
   outline?: (slot: PickedSlot, place: string) => ReactNode
   onChange: (slots: VisualizerSlots) => void
@@ -38,17 +39,17 @@ function sourceNote(view: SquareView | undefined, source: SoundSource = 'both'):
   return source !== 'both' && drawsSound(view) ? SOURCE_NAMES[source] : null
 }
 
-export function VisualizerPicker({ label, slots, sources = {}, layout, theme, dots, disabled, pick, outline, onChange, onSourcesChange }: Props) {
+export function VisualizerPicker({ label, slots, sources = {}, layout, theme, dots, disabled, viewsLocked = false, pick, outline, onChange, onSourcesChange }: Props) {
   const style = useVisualizerStyle(theme)
   const look = { style, dots: drawsDots(style, dots) }
   const names = SLOT_NAMES[layout ?? 'full']
-  const control = (slot: PickedSlot, place: string) => ({ place, look, disabled, open: slot === pick.opened, onOpen: () => pick.open(slot), onClose: pick.close })
+  const control = (slot: PickedSlot, place: string) => ({ place, look, disabled, viewsLocked, open: slot === pick.opened, onOpen: () => pick.open(slot), onClose: pick.close })
   const section = (slot: PickedSlot, place: string, content: ReactNode) => <PickSection key={slot} area={slot} pick={pick}><fieldset className="min-w-0">
     <legend className="mb-1 text-xs text-slate-500">{place}</legend>
     {content}
   </fieldset></PickSection>
   const squareSlot = ([slot, place]: NamedSlot) => section(slot, place, <ViewPicker {...control(slot, place)} view={slots[slot] ?? 'off'} groups={viewGroups(SMALL_SLOTS.has(slot))} note={sourceNote(slots[slot], sources[slot])} settings={(onSourcesChange || outline) && <>
-    {onSourcesChange && <SourceSwitch place={place} view={slots[slot]} source={sources[slot]} disabled={disabled} onChange={(source) => onSourcesChange({ ...sources, [slot]: source })} />}
+    {onSourcesChange && <SourceSwitch place={place} view={slots[slot]} source={sources[slot]} disabled={disabled || viewsLocked} onChange={(source) => onSourcesChange({ ...sources, [slot]: source })} />}
     {outline?.(slot, place)}
   </>} onChange={(view) => onChange({ ...slots, [slot]: view })} />)
   return <fieldset className="min-w-0 space-y-2">

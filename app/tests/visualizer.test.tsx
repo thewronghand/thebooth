@@ -97,6 +97,16 @@ describe('비주얼라이저 칸', () => {
     ])
   })
 
+  it('모든 칸의 목록에 외곽선이 있고, 그림이 잠겨도 목록은 열 수 있다', () => {
+    let tree: ReactNode = null
+    function Probe() { tree = VisualizerPicker({ label: '비주얼라이저', slots: { square: 'off', wide: 'off', second: 'off' }, layout: 'strip', disabled: false, viewsLocked: true, pick: CLOSED, outline: (slot) => `${slot} 외곽선`, onChange: () => {}, onSourcesChange: () => {} }); return null }
+    renderToStaticMarkup(<Probe />)
+    const drawn = pickers(tree).map(({ props }) => ({ disabled: props.disabled, viewsLocked: props.viewsLocked, html: renderToStaticMarkup(<>{props.settings as ReactNode}</>) }))
+    expect(drawn.map(({ html }) => /\w+ 외곽선/.exec(html)?.[0])).toEqual(expect.arrayContaining(['wide 외곽선', 'square 외곽선', 'second 외곽선']))
+    expect(drawn.every(({ disabled, viewsLocked }) => !disabled && viewsLocked)).toBe(true)
+    expect(drawn[0].html.match(/disabled=""/g)).toHaveLength(3)
+  })
+
   it('소리를 고른 칸만 요청에 담는다', () => {
     const slots = { square: 'spectrum', second: 'radar', third: 'wave', fourth: 'ridge' } as const
     expect(sourceQuery(usedSources(slots, { square: 'mr', second: 'mr', third: 'both', fourth: 'vocals' }))).toEqual({ square_source: 'mr', fourth_source: 'vocals' })

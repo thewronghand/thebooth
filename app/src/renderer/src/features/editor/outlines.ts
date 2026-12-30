@@ -10,6 +10,7 @@ export const OUTLINE_AREAS = ['background', 'lyrics', 'wide', 'square', 'second'
 
 const NO_OUTLINE = '「전체 배경」의 배경에는 외곽선이 없습니다.'
 const NO_PICTURE = '배경이 단색이면 그림 칸이 없습니다.'
+const NO_LYRICS = '화면에 나올 가사가 없습니다.'
 const NEEDS_BOX = '자막 박스를 켜면 바꿀 수 있습니다.'
 const NEEDS_VIEW = '이 칸의 비주얼라이저를 켜면 바꿀 수 있습니다.'
 
@@ -26,7 +27,7 @@ export function landscapeOutlines(layout: AnyLayout | undefined, off?: OutlinesO
   return savedOutlines(layout, off).filter((area) => area !== 'sixth')
 }
 
-interface OutlineScreen { layout: AnyLayout | undefined; background: VideoBackground; box: boolean; views: VisualizerSlots }
+interface OutlineScreen { layout: AnyLayout | undefined; background: VideoBackground; lyrics: boolean; box: boolean; views: VisualizerSlots }
 
 const hasPicture = ({ layout, background }: Pick<OutlineScreen, 'layout' | 'background'>): boolean => layout !== undefined && background !== 'solid'
 
@@ -42,13 +43,13 @@ function slotLock(slot: PickedSlot, { layout, views }: OutlineScreen): string | 
 
 export function outlineLock(area: OutlineArea, screen: OutlineScreen): string | null {
   if (area === 'background') return hasPicture(screen) ? null : screen.layout ? NO_PICTURE : NO_OUTLINE
-  if (area === 'lyrics') return screen.layout || screen.box ? null : NEEDS_BOX
+  if (area === 'lyrics') return screen.layout ? null : !screen.lyrics ? NO_LYRICS : screen.box ? null : NEEDS_BOX
   return slotLock(area, screen)
 }
 
-export function subtitlesDrawOutlines({ layout, background, box, views, off = [] }: OutlineScreen & { off?: OutlinesOff }): boolean {
+export function subtitlesDrawOutlines({ layout, background, lyrics, box, views, off = [] }: OutlineScreen & { off?: OutlinesOff }): boolean {
   const shown = (area: OutlineArea): boolean => !off.includes(area)
-  if (!layout) return box && shown('lyrics')
+  if (!layout) return lyrics && box && shown('lyrics')
   if (shown('lyrics') || (hasPicture({ layout, background }) && shown('background'))) return true
   return layout === 'strip' && (['wide', 'square', ...slotsOf(layout)] as const).some((slot) => hasStripCell(slot, views) && shown(slot))
 }

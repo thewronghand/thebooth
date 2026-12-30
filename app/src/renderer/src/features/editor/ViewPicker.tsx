@@ -49,13 +49,14 @@ interface Props<View extends AnyView> {
   settings?: ReactNode
   look: ThumbnailLook
   disabled: boolean
+  viewsLocked?: boolean
   open: boolean
   onOpen: () => void
   onClose: () => void
   onChange: (view: View) => void
 }
 
-export function ViewPicker<View extends AnyView>({ place, view, groups, wide = false, note = null, settings = null, look, disabled, open, onOpen, onClose, onChange }: Props<View>) {
+export function ViewPicker<View extends AnyView>({ place, view, groups, wide = false, note = null, settings = null, look, disabled, viewsLocked = false, open, onOpen, onClose, onChange }: Props<View>) {
   const trigger = useRef<HTMLButtonElement>(null)
   const close = useLatestRef(onClose)
   useAbortableEffect((signal) => {
@@ -69,7 +70,7 @@ export function ViewPicker<View extends AnyView>({ place, view, groups, wide = f
     window.addEventListener('keydown', escape, true)
     signal.addEventListener('abort', () => window.removeEventListener('keydown', escape, true))
   }, [open, close])
-  const tile = (item: View) => <Tile key={item} view={item} picked={item === view} wide={wide} look={look} disabled={disabled} onPick={() => onChange(item)} />
+  const tile = (item: View) => <Tile key={item} view={item} picked={item === view} wide={wide} look={look} disabled={disabled || viewsLocked} onPick={() => onChange(item)} />
   return <Popover open={open} onOpenChange={(next) => { if (next) onOpen(); else onClose() }} className="max-w-none min-w-0 overflow-hidden p-0" trigger={<UnstyledButton ref={trigger} aria-label={`${place} 비주얼라이저 고르기, 지금 ${VIEW_NAMES[view]}${note ? `, ${note}` : ''}`} disabled={disabled} className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-slate-200 p-1.5 text-left enabled:hover:bg-slate-50 disabled:opacity-40">
     <Thumbnail view={view} look={look} className={wide ? 'h-9 w-24 shrink-0' : 'size-12 shrink-0'} />
     <span className="min-w-0 flex-1 truncate text-sm">{VIEW_NAMES[view]}</span>

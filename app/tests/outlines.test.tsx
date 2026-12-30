@@ -13,7 +13,7 @@ import { skipArt } from './fixtures/skipArt'
 import { DOT_GLOBALS, recorder } from './fixtures/liveCalls'
 
 const song = { source: { video: false }, background: null, export_defaults: null } as unknown as Song
-const screen = { layout: 'tall', background: 'image', box: false, views: { square: 'radar', wide: 'bars', second: 'trail' } } as const
+const screen = { layout: 'tall', background: 'image', lyrics: true, box: false, views: { square: 'radar', wide: 'bars', second: 'trail' } } as const
 
 describe('영역별 외곽선', () => {
   it('끈 영역은 고른 순서와 상관없이 같은 값이 되고, 그 레이아웃에 없는 칸은 저장하지 않는다', () => {
@@ -45,6 +45,8 @@ describe('영역별 외곽선', () => {
     expect(outlineLock('lyrics', screen)).toBeNull()
     expect(outlineLock('lyrics', { ...screen, layout: undefined })).toBe('자막 박스를 켜면 바꿀 수 있습니다.')
     expect(outlineLock('lyrics', { ...screen, layout: undefined, box: true })).toBeNull()
+    expect(outlineLock('lyrics', { ...screen, layout: undefined, box: true, lyrics: false })).toBe('화면에 나올 가사가 없습니다.')
+    expect(outlineLock('lyrics', { ...screen, lyrics: false })).toBeNull()
     const off = { ...screen, views: { square: 'off', wide: 'off' } } as const
     expect(outlineLock('square', off)).toBe('이 칸의 비주얼라이저를 켜면 바꿀 수 있습니다.')
     expect(outlineLock('square', screen)).toBeNull()
@@ -58,9 +60,10 @@ describe('영역별 외곽선', () => {
   })
 
   it('자막이 그리는 외곽선이 하나라도 보이는지 안다', () => {
-    const shown = (off: Parameters<typeof savedOutlines>[1], changes: object = {}) => subtitlesDrawOutlines({ layout: 'tall', background: 'image', box: false, views: { square: 'off', wide: 'off' }, off, ...changes })
+    const shown = (off: Parameters<typeof savedOutlines>[1], changes: object = {}) => subtitlesDrawOutlines({ layout: 'tall', background: 'image', lyrics: true, box: false, views: { square: 'off', wide: 'off' }, off, ...changes })
     expect([shown([]), shown(['lyrics']), shown(['lyrics', 'background'])]).toEqual([true, true, false])
     expect([shown([], { layout: undefined }), shown([], { layout: undefined, box: true }), shown(['lyrics'], { layout: undefined, box: true })]).toEqual([false, true, false])
+    expect(shown([], { layout: undefined, box: true, lyrics: false })).toBe(false)
     expect(shown(['lyrics', 'background'], { layout: 'strip' })).toBe(true)
     const lines = ['lyrics', 'background', 'wide', 'square', 'second'] as const
     expect([shown(lines, { layout: 'strip' }), shown(lines, { layout: 'strip', views: { square: 'off', wide: 'off', fourth: 'wave' } })]).toEqual([false, true])

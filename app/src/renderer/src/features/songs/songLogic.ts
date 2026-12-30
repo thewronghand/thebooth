@@ -17,6 +17,10 @@ export function hasNotes(song: { status: Pick<Song['status'], 'notes'>; note_cou
   return song.status.notes === 'ready' && song.note_count !== 0
 }
 
+export function hasAlignedLyrics(song: { has_lyrics: boolean; status: Pick<Song['status'], 'alignment'> }): boolean {
+  return song.has_lyrics && song.status.alignment === 'ready'
+}
+
 export function lyricsStatus(song: Song): string {
   if (!song.has_lyrics) return '가사 없음'
   const prefix = `가사 ${song.lyrics_block_count ?? 0}줄 · `

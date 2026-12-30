@@ -193,7 +193,7 @@ GAUGE = ScreenLayout(
         caption=True,
     ),
 )
-_SCENE_WIDE: Box = (876.0, 260.0, 1252.0, 420.0)
+_SCENE_WIDE: Box = (876.0, 260.0, 1252.0, 428.0)
 SCENE = ScreenLayout(
     square=(876.0, 28.0, 1252.0, 232.0),
     wide=_SCENE_WIDE,
@@ -207,7 +207,7 @@ SCENE = ScreenLayout(
         footer=(28.0, 664.0, 1252.0, 692.0),
         lyric_size=50.0,
         next_top=608.0,
-        small=((876.0, 448.0, 1050.0, 636.0), (1078.0, 448.0, 1252.0, 636.0)),
+        small=((876.0, 456.0, 1050.0, 654.0), (1078.0, 456.0, 1252.0, 654.0)),
         caption=True,
     ),
 )

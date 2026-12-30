@@ -1565,6 +1565,24 @@ describe('편집기 상단과 화면 설정', () => {
       await turn('second', true)
       expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { outlines_off: null } })
     })
+    it('눌러도 바뀌는 것이 없는 외곽선은 잠근다', async () => {
+      const locks = async (song: Song) => { await mount(song); const found = (['background', 'lyrics', 'square', 'wide'] as const).map((area) => outlineOf(area).lock !== null); parent!.unmount(); return found }
+      const boxed = imaged({ box: true })
+      expect(await locks(boxed)).toEqual([true, false, false, true])
+      expect(await locks(imaged({ box: false }))).toEqual([true, true, false, true])
+      expect(await locks({ ...boxed, has_lyrics: false })).toEqual([true, true, false, true])
+      expect(await locks({ ...boxed, status: { ...boxed.status, alignment: 'none' } } as unknown as Song)).toEqual([true, true, false, true])
+      expect(await locks(imaged({ layout: 'tall', wide_view: 'bars' }))).toEqual([false, false, false, false])
+    })
+    it('가사도 비주얼라이저도 없는 전체 배경에서는 도트를 잠근다', async () => {
+      await mount({ ...imaged({ box: true, square_view: 'off', wide_view: 'off' }), has_lyrics: false })
+      expect(element(parent!.tree, (item) => item.type === ScreenThemePicker).props.dotsLock).not.toBeNull()
+    })
+    it('음표가 없는 곡도 「띠」의 칸 줄은 고를 수 있게 목록을 열어 둔다', async () => {
+      const picker = async (layout: 'strip' | 'tall') => { await mount({ ...imaged({ layout }), note_count: 0 }); const { disabled, viewsLocked } = visualizerPicker().props; const outline = outlineOf('wide'); parent!.unmount(); return { disabled, viewsLocked, outline: [outline.disabled, outline.lock] } }
+      expect(await picker('strip')).toEqual({ disabled: false, viewsLocked: true, outline: [false, null] })
+      expect(await picker('tall')).toMatchObject({ disabled: true, viewsLocked: true })
+    })
     it('세로에서 끈 외곽선은 가로와 따로 저장한다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())
       api = { ...api, updateSong } as unknown as Api

@@ -1,7 +1,7 @@
 import { Button, Checkbox, SegmentedControl, Select, type SelectOption } from '@thewrong/ui'
 import { InfoTip } from '@/components/InfoTip'
 import { LockTip } from '@/components/LockTip'
-import { hasNotes } from '@/features/songs/songLogic'
+import { hasAlignedLyrics, hasNotes } from '@/features/songs/songLogic'
 import type { Song } from '@/lib/api'
 import { SecondsInput } from './DraftInputs'
 import { LayoutPicker, UprightLayoutPicker } from './LayoutPicker'
@@ -41,7 +41,7 @@ export function screenPanel(song: Song, screen: ScreenSettings, inputs: InputDra
   const boxLock = sourceless || split || draft.box || visualizerOn({ square: visualizer.square, wide: visualizer.wide }) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
   const locked = sourceless || busy || screen.pending || titlesPending
   const { background, box, outlinesOff = [] } = draft
-  const outline = (disabled: boolean) => (area: OutlineArea, name: string) => <OutlineCheck name={name} shown={!outlinesOff.includes(area)} lock={outlineLock(area, { layout, background, box, views: visualizer })} disabled={disabled} onChange={(shown) => {
+  const outline = (disabled: boolean) => (area: OutlineArea, name: string) => <OutlineCheck name={name} shown={!outlinesOff.includes(area)} lock={outlineLock(area, { layout, background, lyrics: hasAlignedLyrics(song), box, views: visualizer })} disabled={disabled} onChange={(shown) => {
     const next = withOutline(outlinesOff, area, shown)
     if (upright) editPortrait({ outlinesOff: next })
     else edit({ outlinesOff: next })
@@ -52,12 +52,12 @@ export function screenPanel(song: Song, screen: ScreenSettings, inputs: InputDra
     <div className="flex items-center gap-2"><SegmentedControl aria-label="화면 방향" className="min-w-0 flex-1" value={upright ? 'portrait' : 'landscape'} options={ORIENTATIONS} onValueChange={(value) => screen.setUpright(value === 'portrait')} /><InfoTip label="화면 방향 설명" description={ORIENTATION_HINT} /></div>
     {upright ? <UprightLayoutPicker disabled={locked} /> : <LayoutPicker value={splitLayout(screen.settings)} disabled={locked} splitLock={!sourceless && draft.background === 'solid' ? SPLIT_NEEDS_PICTURE : null} onChange={screen.chooseLayout} />}
     <Select variant="box" size="small" label="해상도" labelOption="sustain" aria-label="미리보기 해상도" disabled={locked} value={draft.resolution} options={RESOLUTION_OPTIONS} onValueChange={(value) => { const resolution = value === '1920x1080' ? '1920x1080' : '1280x720'; edit({ resolution }) }} />
-    <ScreenThemePicker theme={draft.screenTheme} dots={draft.screenDots} disabled={locked} dotsLock={sourceless || subtitlesDrawOutlines({ layout, background, box, views: visualizer, off: outlinesOff }) || visualizerOn(drawn) ? null : visualizerLock ?? NO_VISUALIZER} onChange={edit}>
+    <ScreenThemePicker theme={draft.screenTheme} dots={draft.screenDots} disabled={locked} dotsLock={sourceless || subtitlesDrawOutlines({ layout, background, lyrics: hasAlignedLyrics(song), box, views: visualizer, off: outlinesOff }) || visualizerOn(drawn) ? null : visualizerLock ?? NO_VISUALIZER} onChange={edit}>
       <LockTip fill reason={boxLock}><Select variant="box" size="small" label="밝기" labelOption="sustain" aria-label="화면 밝기" disabled={Boolean(boxLock) || locked} value={split && draft.boxTone === 'auto' ? 'light' : draft.boxTone} options={toneOptions(split)} onValueChange={chooseTone} /></LockTip>
     </ScreenThemePicker>
     {backgroundGroup(song, screen, { locked, pick, outline: outline(locked) })}
     {lyricsGroup(song, screen, inputs, { locked, pick, outline: outline(locked), split, splitBoxLock, boxLock })}
-    <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" slots={visualizer} sources={draft.sources} layout={layout} theme={draft.screenTheme} dots={draft.screenDots} disabled={!hasNotes(song) || locked} pick={pick} outline={outline(!hasNotes(song) || locked)} onChange={({ square, wide, second, third, fourth, fifth, sixth }) => upright ? editPortrait({ square, wide, second: second ?? 'off', third: third ?? 'off', fourth: fourth ?? 'off', fifth: fifth ?? 'off', sixth: sixth ?? 'off' }) : edit({ squareView: square, wideView: wide, secondView: second, thirdView: third, fourthView: fourth, fifthView: fifth })} onSourcesChange={(sources) => upright ? editPortrait({ sources }) : edit({ sources })} /></LockTip>
+    <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" slots={visualizer} sources={draft.sources} layout={layout} theme={draft.screenTheme} dots={draft.screenDots} disabled={locked || (!hasNotes(song) && layout !== 'strip')} viewsLocked={!hasNotes(song)} pick={pick} outline={outline(locked)} onChange={({ square, wide, second, third, fourth, fifth, sixth }) => upright ? editPortrait({ square, wide, second: second ?? 'off', third: third ?? 'off', fourth: fourth ?? 'off', fifth: fifth ?? 'off', sixth: sixth ?? 'off' }) : edit({ squareView: square, wideView: wide, secondView: second, thirdView: third, fourthView: fourth, fifthView: fifth })} onSourcesChange={(sources) => upright ? editPortrait({ sources }) : edit({ sources })} /></LockTip>
     <label className="flex items-center gap-2"><Checkbox.Line size={20} aria-label="곡 정보 카드" disabled={locked} checked={Boolean(draft.titleCard)} onChange={(event) => edit({ titleCard: event.target.checked ? { seconds: 5 } : null })} />곡 정보 카드</label>
     <label className="flex items-center gap-2">카드 길이<SecondsInput label="곡 정보 카드 길이" editKey="title-card-seconds" onInputDraft={inputs.markDraft} onInvalid={inputs.markInvalid} value={draft.titleCard?.seconds ?? 5} min={2} max={15} disabled={!draft.titleCard || locked} onCommit={(seconds) => { edit({ titleCard: { seconds } }); return true }} /> 초</label>
     {screen.error && <p role="alert" className="text-rose-700">{screen.error}</p>}
