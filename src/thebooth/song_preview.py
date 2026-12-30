@@ -42,6 +42,7 @@ from thebooth.visualizer.payload import (
     VisualizerScene,
     layout_payload,
     picture_areas,
+    slot_boxes,
     scene_payload,
 )
 
@@ -209,6 +210,7 @@ def preview_subtitles(
         areas: PreviewAreas = {
             "lyrics": lyrics_area(look, scene, ruby),
             "pictures": picture_areas(layout),
+            "slots": slot_boxes(layout, chosen.square is not None),
         }
         words = lyric_words(units, aligned, overrides) if chosen.needs_words else None
         return SubtitlePreview(ass, overflow, problems, words, areas)

@@ -24,6 +24,7 @@ function all(node: ReactNode, match: (item: Element) => boolean): Element[] {
   return found
 }
 
+const NO_SLOTS: PreviewAreas['slots'] = { square: [0, 0, 0, 0], wide: [0, 0, 0, 0] }
 const BOXES = { square: [640, 36, 960, 396], second: [960, 36, 1280, 396], wide: [0, 540, 1280, 720] }
 const sceneOf = (layout: AnyLayout | undefined, square: SquareView, wide: WideView) => ({ data: { boxes: BOXES, layout: layout && { name: layout } }, views: { square, wide } }) as unknown as ShownScene
 function buttons(props: Partial<Parameters<typeof PickButtons>[0]>): Element[] {
@@ -34,7 +35,7 @@ const slotNames = (layout: AnyLayout | undefined, square: SquareView, wide: Wide
 
 it('배경, 가사, 비주얼라이저 순서로 서버가 준 자리에 놓고, 누르면 그 영역을 알린다', () => {
   const onPick = vi.fn()
-  const areas: PreviewAreas = { lyrics: [320, 72, 640, 360], pictures: [[0, 0, 320, 180], [0, 180, 128, 720]] }
+  const areas: PreviewAreas = { lyrics: [320, 72, 640, 360], pictures: [[0, 0, 320, 180], [0, 180, 128, 720]], slots: NO_SLOTS }
   const found = buttons({ areas, layout: 'collage', scene: sceneOf('collage', 'graph', 'bars'), onPick })
   expect(names(found)).toEqual(['배경 고르기', '배경 고르기', '가사 고르기', '오른쪽 위 비주얼라이저 고르기', '오른쪽 아래 비주얼라이저 고르기', '가사 아래 비주얼라이저 고르기'])
   expect(found.slice(0, 4).map((item) => item.props.style)).toEqual([
@@ -46,8 +47,8 @@ it('배경, 가사, 비주얼라이저 순서로 서버가 준 자리에 놓고,
 })
 
 it('비주얼라이저 장면이 없어도 배경과 가사를 누를 수 있고, 그림 칸이 없으면 배경 버튼을 만들지 않는다', () => {
-  expect(names(buttons({ areas: { lyrics: [50, 72, 1230, 589], pictures: [[0, 0, 1280, 720]] } }))).toEqual(['배경 고르기', '가사 고르기'])
-  const upright = buttons({ areas: { lyrics: [0, 390, 720, 780], pictures: [] }, layout: 'panel' })
+  expect(names(buttons({ areas: { lyrics: [50, 72, 1230, 589], pictures: [[0, 0, 1280, 720]], slots: NO_SLOTS } }))).toEqual(['배경 고르기', '가사 고르기'])
+  const upright = buttons({ areas: { lyrics: [0, 390, 720, 780], pictures: [], slots: NO_SLOTS }, layout: 'panel' })
   expect(names(upright)).toEqual(['가사 고르기'])
   expect(upright[0].props.style).toEqual({ left: '0%', top: '25%', width: '100%', height: '25%' })
 })

@@ -8,6 +8,7 @@ import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
 import { sourceQuery } from '../visualizer'
 import type { SceneArrival } from '../useSteadyPreview'
+import { SlotSkeletons } from './SlotSkeletons'
 import { livePainters, lookOf, type SplitViews } from './live'
 import type { Look } from './look'
 import { stageSize } from './scene'
@@ -27,6 +28,7 @@ interface Props {
   split?: SplitViews
   layout?: AnyLayout
   shownLayout?: AnyLayout
+  slots?: VisualizerScene['boxes']
   boxTone?: BoxTone
   background?: VideoBackground
   semitones: number
@@ -41,7 +43,7 @@ interface Props {
   onShown?: (scene: ShownScene | null) => void
 }
 
-export function LiveVisualizer({ api, songId, square, wide, split, layout, shownLayout, boxTone, background, semitones, opacity, theme, dots, revision, words, audio, drawRef, onArrival, onShown }: Props) {
+export function LiveVisualizer({ api, songId, square, wide, split, layout, shownLayout, slots, boxTone, background, semitones, opacity, theme, dots, revision, words, audio, drawRef, onArrival, onShown }: Props) {
   const style = useVisualizerStyle(theme)
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
@@ -135,7 +137,9 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
     signal.addEventListener('abort', () => { observer.disconnect(); ratio?.removeEventListener('change', ratioChanged) })
   }, [latestDraw])
 
+  const placed = failure === null && layout === shownLayout ? slots : undefined
   return <>
+    {placed && <SlotSkeletons slots={placed} layout={layout} wanted={{ ...split, square, wide }} drawn={shown && { ...shown.views.split, square: shown.views.square, wide: shown.views.wide }} />}
     <canvas ref={canvas} data-testid="editor-monitor-visualizer" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
     {failure && <p role="status" className="ui-scrollbar absolute left-1 right-1 top-1 z-10 max-h-[40%] overflow-y-auto break-words rounded bg-black/80 p-1 text-xs">{failure}</p>}
   </>
