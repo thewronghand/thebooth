@@ -1,10 +1,10 @@
 import { Skeleton } from '@thewrong/ui'
-import type { AnyLayout, VisualizerScene } from '@/lib/api'
+import type { AnyLayout, VisualizerBoxes } from '@/lib/api'
 import { boxPlace } from '../picturePlace'
 import { SLOT_NAMES, type PickedSlot } from '../slotNames'
 import type { VisualizerSlots } from '../visualizer'
 
-interface Props { slots: VisualizerScene['boxes']; layout?: AnyLayout; wanted: VisualizerSlots; drawn: VisualizerSlots | null }
+interface Props { slots: VisualizerBoxes; layout?: AnyLayout; wanted: VisualizerSlots; drawn: VisualizerSlots | null }
 
 const isOn = (views: VisualizerSlots | null, slot: PickedSlot): boolean => (views?.[slot] ?? 'off') !== 'off'
 

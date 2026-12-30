@@ -42,8 +42,8 @@ from thebooth.visualizer.payload import (
     VisualizerScene,
     layout_payload,
     picture_areas,
-    slot_boxes,
     scene_payload,
+    slot_boxes,
 )
 
 if TYPE_CHECKING:
