@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple, get_args
 
-from thebooth.screen_layout import FULL, ScreenLayout
+from thebooth.screen_layout import FULL, OutlineArea, ScreenLayout
 
 if TYPE_CHECKING:
     from thebooth.melody import Note
@@ -153,6 +153,7 @@ class Scene:
     sources: SlotSources = SlotSources()
     # 가사 글자를 그리는 스타일을 골랐을 때만 있다
     words: tuple[LyricWord, ...] = ()
+    outlines_off: tuple[OutlineArea, ...] = ()
 
     @property
     def slots(self) -> Slots:

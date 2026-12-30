@@ -1,4 +1,5 @@
 import type { AnyLayout, LayoutChoice, LyricWord, PictureCloseup, SceneLayout, SmallView, SoundBands, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
+import { OUTLINE_AREAS, type OutlinesOff } from '@/features/editor/outlines'
 import { SLOTS, SMALL_VIEWS, SQUARE_VIEWS, WIDE_VIEWS, type SlotSources } from '@/features/editor/visualizer'
 import { box, broken, fields, flag, json, list, matched, number, oneOf, text, whole, type Bytes } from './practiceFields'
 
@@ -7,7 +8,7 @@ export const LAYOUTS = ['tall', 'sheet', 'collage', 'strip', 'gauge', 'scene'] a
 const SOURCES = ['vocals', 'mr', 'both'] as const satisfies readonly SoundSource[]
 const TONES = ['dark', 'light'] as const
 
-export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; third?: SmallView; fourth?: SmallView; fifth?: SmallView; sixth?: SmallView; sources?: SlotSources; opacity: number; scene: VisualizerScene }
+export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; third?: SmallView; fourth?: SmallView; fifth?: SmallView; sixth?: SmallView; sources?: SlotSources; outlinesOff?: OutlinesOff; opacity: number; scene: VisualizerScene }
 export type ThemeSubtitles = Partial<Record<VisualizerStyle, string>>
 export interface PracticePortrait { layout: SceneLayout; subtitles: ThemeSubtitles; visualizer: PracticeVisualizer | null }
 
@@ -27,7 +28,6 @@ export function readLayout(value: unknown, names: readonly AnyLayout[]): SceneLa
     canvas: { smooth: color('smooth'), dots: color('dots'), rpg: color('rpg') },
     panels_stay: flag(layout.panels_stay),
     ...(layout.closeup === undefined ? {} : { closeup: readCloseup(layout.closeup) }),
-    ...(layout.bare_squares === undefined ? {} : { bare_squares: flag(layout.bare_squares) }),
     ...(layout.ruled === undefined ? {} : { ruled: flag(layout.ruled) }),
     ...(layout.gray_contrast === undefined ? {} : { gray_contrast: number(layout.gray_contrast, 0) })
   }
@@ -93,6 +93,7 @@ export function readVisualizer(value: unknown, notes: VocalNote[], layout: Scene
     ...(fifth ? { fifth: oneOf(chosen.fifth, SMALL_VIEWS) } : {}),
     ...(sixth ? { sixth: oneOf(chosen.sixth, SMALL_VIEWS) } : {}),
     ...(chosen.sources === undefined ? {} : { sources: readSources(chosen.sources) }),
+    ...(chosen.outlines_off === undefined ? {} : { outlinesOff: list(chosen.outlines_off).map((area) => oneOf(area, OUTLINE_AREAS)) }),
     opacity: number(chosen.opacity, 0, 100),
     scene: {
       notes,

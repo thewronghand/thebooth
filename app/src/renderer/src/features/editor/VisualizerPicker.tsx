@@ -20,6 +20,7 @@ interface Props {
   dots?: boolean
   disabled: boolean
   pick: AreaPick
+  outline?: (slot: PickedSlot, place: string) => ReactNode
   onChange: (slots: VisualizerSlots) => void
   onSourcesChange?: (sources: SlotSources) => void
 }
@@ -33,7 +34,7 @@ function SourceSwitch({ place, view, source = 'both', disabled, onChange }: { pl
   return <div className="mb-1.5"><LockTip fill reason={disabled ? null : lock}><SegmentedControl aria-label={`${place} 칸이 따라갈 소리`} className="h-8 w-full [&_label>span]:py-0 [&_label:has(:disabled)]:opacity-40" value={source} onValueChange={onChange} options={SOURCES.map((value) => ({ value, label: SOURCE_NAMES[value], disabled: locked }))} /></LockTip></div>
 }
 
-export function VisualizerPicker({ label, slots, sources = {}, layout, theme, dots, disabled, pick, onChange, onSourcesChange }: Props) {
+export function VisualizerPicker({ label, slots, sources = {}, layout, theme, dots, disabled, pick, outline, onChange, onSourcesChange }: Props) {
   const style = useVisualizerStyle(theme)
   const look = { style, dots: drawsDots(style, dots) }
   const names = SLOT_NAMES[layout ?? 'full']
@@ -41,6 +42,7 @@ export function VisualizerPicker({ label, slots, sources = {}, layout, theme, do
   const section = (slot: PickedSlot, place: string, content: ReactNode) => <PickSection key={slot} area={slot} pick={pick}><fieldset className="min-w-0">
     <legend className="mb-1 text-xs text-slate-500">{place}</legend>
     {content}
+    {outline && <div className="mt-1.5">{outline(slot, place)}</div>}
   </fieldset></PickSection>
   const squareSlot = ([slot, place]: NamedSlot) => section(slot, place, <>
     {onSourcesChange && <SourceSwitch place={place} view={slots[slot]} source={sources[slot]} disabled={disabled} onChange={(source) => onSourcesChange({ ...sources, [slot]: source })} />}

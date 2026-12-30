@@ -1,6 +1,7 @@
 import type { SoundSource, VisualizerStyle } from '@/lib/api'
 import { CELL } from '../dotCanvas'
-import { CHANGE_SECONDS, panelTransparency, toneAt, type Look, type Surface } from '../look'
+import { Dots } from '../dots'
+import { CHANGE_SECONDS, edge, panelTransparency, toneAt, type Look, type Surface } from '../look'
 import type { Tone } from '../palette'
 import { visibleSpans, type Box, type Scene, type Span } from '../scene'
 import { STEADY_LEAD, STEADY_TRAIL, type SlotPainter } from '../slot'
@@ -49,11 +50,13 @@ export class ArtPainter implements SlotPainter {
   readonly spans: readonly Span[]
   readonly steady = true
   private readonly draw: Drawing
+  private readonly dottedEdge: Dots | null
   private readonly sheets: Partial<Record<Tone, Sheet>> = {}
 
   constructor(scene: Scene, readonly box: Box, make: Piece, private readonly art: ArtLook, source: SoundSource) {
     this.spans = visibleSpans(scene.notes, STEADY_LEAD, STEADY_TRAIL)
     this.draw = make(trackOf(scene, source))
+    this.dottedEdge = art.dots ? new Dots({ box, spans: this.spans, paint: (context, look, moment) => edge(context, look, box, moment) }) : null
   }
 
   paint(target: Surface, look: Look, moment: number): void { this.cover(target, look, moment, 1) }
@@ -64,6 +67,9 @@ export class ArtPainter implements SlotPainter {
     const over = solid * amount
     this.lay(target, current, moment, { scale, alpha: over < 1 ? (solid - over) / (1 - over) : 0 })
     if (amount > 0) this.lay(target, following, moment, { scale, alpha: over })
+    if (look.bare?.includes(this.box)) return
+    if (this.dottedEdge) this.dottedEdge.cover(target, look, moment, scale, 'drawing')
+    else edge(target, look, this.box, moment)
   }
 
   private lay(target: Surface, tone: Tone, moment: number, { scale, alpha }: { scale: number; alpha: number }): void {

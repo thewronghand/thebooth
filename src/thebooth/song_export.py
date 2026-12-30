@@ -33,7 +33,7 @@ from thebooth.lyric_words import lyric_words
 from thebooth.make_options import VideoRenderer
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
-from thebooth.screen_layout import ScreenLayout
+from thebooth.screen_layout import OutlineArea, ScreenLayout
 from thebooth.song import ExportSettings, Song, Variant, require_source
 from thebooth.stems import Stems
 from thebooth.video_options import Backdrop, Inset
@@ -117,7 +117,9 @@ def _screen(inputs: ExportInputs, prepared: PreparedJob, stems: Stems) -> Screen
     measured = measure_sound(vocals, stems.accompaniment, needs) if needs else {}
     levels = vocal_levels(vocals) if any(slots.needs_levels for slots in used) else ()
 
-    def scene(slots: Slots | None, layout: ScreenLayout) -> Scene | None:
+    def scene(
+        slots: Slots | None, layout: ScreenLayout, outlines_off: tuple[OutlineArea, ...]
+    ) -> Scene | None:
         if not inputs.bar_notes or not slots:
             return None
         return Scene(
@@ -133,16 +135,19 @@ def _screen(inputs: ExportInputs, prepared: PreparedJob, stems: Stems) -> Screen
             lyric_words(inputs.units, inputs.aligned, inputs.overrides)
             if slots.needs_words
             else (),
+            outlines_off,
         )
 
     return Screen(
         inputs.units,
         inputs.aligned,
         inputs.overrides,
-        scene(prepared.visualizer, prepared.layout),
+        scene(prepared.visualizer, prepared.layout, prepared.outlines_off),
         inputs.practice_notes or [],
         vocals.shape[-1] / audio.SAMPLE_RATE,
-        scene(portrait.visualizer, portrait.layout) if portrait is not None else None,
+        scene(portrait.visualizer, portrait.layout, portrait.outlines_off)
+        if portrait is not None
+        else None,
     )
 
 

@@ -21,6 +21,7 @@ from typing import IO, TYPE_CHECKING, TypedDict
 
 from thebooth import audio, image_metadata, phone_fonts, video
 from thebooth.progress import Progress
+from thebooth.screen_layout import SMALL_AREAS, OutlineArea
 from thebooth.tone import Tone
 from thebooth.visualizer.common import (
     SMALL_STYLES,
@@ -37,7 +38,8 @@ if TYPE_CHECKING:
 
 FORMAT = "thebooth-practice"
 VERSION = 1
-# 레이아웃이나 새 비주얼라이저를 모르는 폰 앱이 잘못 그리지 않게, 담았을 때만 올린다.
+# 레이아웃이나 새 비주얼라이저, 외곽선을 끈 칸을 모르는 폰 앱이 잘못 그리지 않게,
+# 담았을 때만 올린다.
 LAYOUT_VERSION = 2
 SUFFIX = ".boothplay"
 MANIFEST = "manifest.json"
@@ -72,6 +74,18 @@ class Visualizer:
     sound: VisualizerSound | None = None
     sources: SlotSources = SlotSources()
     words: Sequence[LyricWord] = ()
+    outlines_off: Sequence[OutlineArea] = ()
+
+    @property
+    def bare(self) -> list[OutlineArea]:
+        """그리는 칸 중 외곽선이 없는 것."""
+        drawn = {name for name, style in self.styles.items() if style is not None}
+        return [area for area in self.outlines_off if area in drawn]
+
+    @property
+    def styles(self) -> dict[str, str | None]:
+        names = ("square", "wide", "second", *SMALL_AREAS)
+        return dict(zip(names, (self.square, self.wide, self.second, *self.small), strict=False))
 
 
 @dataclass(frozen=True)
@@ -106,7 +120,7 @@ class Content:
     @property
     def version(self) -> int:
         scene = self.visualizer
-        added = scene is not None and scene.square in SMALL_STYLES
+        added = scene is not None and (scene.square in SMALL_STYLES or bool(scene.bare))
         return LAYOUT_VERSION if self.layout is not None or added else VERSION
 
 
@@ -184,15 +198,12 @@ def _json(value: object) -> str:
 def _visualizer(scene: Visualizer, add: Callable[[str], str]) -> dict[str, object]:
     """`add`는 그릴 자료를 파일로 담고 그 이름을 준다."""
     chosen: dict[str, object] = {
-        "square": scene.square or "off",
-        "wide": scene.wide or "off",
+        **{slot: style or "off" for slot, style in scene.styles.items() if slot in scene.boxes},
         "style": _PHONE_STYLES[scene.style],
         "opacity": scene.opacity,
     }
-    names = ("second", "third", "fourth", "fifth", "sixth")
-    for slot, style in zip(names, (scene.second, *scene.small), strict=False):
-        if slot in scene.boxes:
-            chosen[slot] = style or "off"
+    if scene.bare:
+        chosen["outlines_off"] = scene.bare
     drawn: dict[str, object] = {
         "levels": list(scene.levels),
         "level_rate": scene.level_rate,

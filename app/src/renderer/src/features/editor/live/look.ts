@@ -61,7 +61,10 @@ export function panel(context: Context, look: Look, box: Box, moment: number): v
   const transparency = panelTransparency(look.opacity)
   context.fillStyle = color(look, { dark: [PANEL.dark, transparency], light: [PANEL.light, transparency] }, moment)
   context.fillRect(left, top, right - left, bottom - top)
-  if (look.bare?.includes(box)) return
+  if (!look.bare?.includes(box)) edge(context, look, box, moment)
+}
+
+export function edge(context: Context, look: Look, [left, top, right, bottom]: Box, moment: number): void {
   context.strokeStyle = color(look, EDGE, moment)
   context.lineWidth = 1
   context.strokeRect(left + 0.5, top + 0.5, right - left - 1, bottom - top - 1)

@@ -59,6 +59,7 @@ def subtitle_look(
         extras=subtitle_extras(song, options.ruby, options.title_card, options.countdown),
         layout=prepared.layout,
         lyric_scale=options.lyric_scale or 100,
+        outlines_off=prepared.outlines_off,
         duration=duration,
     )
 
@@ -66,7 +67,11 @@ def subtitle_look(
 def portrait_look(look: SubtitleLook, portrait: PortraitScreen) -> SubtitleLook:
     """같은 곡의 자막을 폰을 세운 화면에 놓을 때의 모양."""
     return replace(
-        look, layout=portrait.layout, shade=portrait.shade, lyric_scale=portrait.lyric_scale
+        look,
+        layout=portrait.layout,
+        shade=portrait.shade,
+        lyric_scale=portrait.lyric_scale,
+        outlines_off=portrait.outlines_off,
     )
 
 

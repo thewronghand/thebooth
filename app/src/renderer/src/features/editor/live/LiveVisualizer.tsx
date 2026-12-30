@@ -6,6 +6,7 @@ import { errorMessage, type AnyLayout, type Api, type BoxTone, type LyricWord, t
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
+import type { OutlinesOff } from '../outlines'
 import { sourceQuery } from '../visualizer'
 import type { SceneArrival } from '../useSteadyPreview'
 import { livePainters, lookOf, type SplitViews } from './live'
@@ -33,6 +34,7 @@ interface Props {
   opacity: number
   theme?: ScreenTheme
   dots?: boolean
+  outlinesOff?: OutlinesOff
   revision: string
   words?: string
   audio: RefObject<PlaybackClock | null>
@@ -41,7 +43,7 @@ interface Props {
   onShown?: (scene: ShownScene | null) => void
 }
 
-export function LiveVisualizer({ api, songId, square, wide, split, layout, shownLayout, boxTone, background, semitones, opacity, theme, dots, revision, words, audio, drawRef, onArrival, onShown }: Props) {
+export function LiveVisualizer({ api, songId, square, wide, split, layout, shownLayout, boxTone, background, semitones, opacity, theme, dots, outlinesOff, revision, words, audio, drawRef, onArrival, onShown }: Props) {
   const style = useVisualizerStyle(theme)
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
@@ -81,7 +83,7 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
     const { data, views } = shown
     return livePainters(words === undefined ? data : { ...data, words: JSON.parse(words) as LyricWord[] }, views.square, views.wide, semitones, style, { ...views.split, dots })
   }, [shown, words, semitones, style, dots])
-  const look = useMemo<Look | null>(() => shown ? lookOf(shown.data, opacity, style) : null, [shown, opacity, style])
+  const look = useMemo<Look | null>(() => shown ? lookOf(shown.data, opacity, style, outlinesOff) : null, [shown, opacity, style, outlinesOff])
   const failure = loaded?.wanted === wanted ? loaded.failure : null
 
   function layer(width: number, height: number): FadeLayer | null {

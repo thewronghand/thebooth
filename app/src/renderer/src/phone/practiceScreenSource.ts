@@ -18,7 +18,8 @@ function drawnViews(visualizer: PracticeVisualizer | null) {
     fourthView: visualizer?.fourth,
     fifthView: visualizer?.fifth,
     sixthView: visualizer?.sixth,
-    sources: visualizer?.sources
+    sources: visualizer?.sources,
+    outlinesOff: visualizer?.outlinesOff
   }
 }
 

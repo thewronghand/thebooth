@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Literal, get_args
 
 from thebooth.video_options import Background, Closeup
 
@@ -17,6 +17,14 @@ LayoutChoice = Literal["tall", "sheet", "collage", "strip", "gauge", "scene"]
 # 폰을 세워 부를 때의 레이아웃. MP4에는 쓰지 않는다.
 PortraitChoice = Literal["panel"]
 type AnyLayout = LayoutChoice | PortraitChoice
+# 외곽선을 따로 끄는 영역. 「배경」은 그림 칸과 확대한 그림 칸을 함께 가리킨다.
+LandscapeArea = Literal[
+    "background", "lyrics", "wide", "square", "second", "third", "fourth", "fifth"
+]
+OutlineArea = Literal[LandscapeArea, "sixth"]
+# `Split.small`과 같은 순서
+SMALL_AREAS: tuple[OutlineArea, ...] = ("third", "fourth", "fifth", "sixth")
+OUTLINE_AREAS: tuple[OutlineArea, ...] = get_args(OutlineArea)
 LANDSCAPE = (1280, 720)
 PORTRAIT = (720, 1560)
 
@@ -25,27 +33,26 @@ PORTRAIT = (720, 1560)
 class Split:
     """배경을 뒤에 깔지 않고 단색 바탕 위에 칸을 나눈 레이아웃에만 있는 자리.
 
-    `lyrics`는 글자가 놓이는 자리이고, `frame`은 그 둘레에 그리는 테두리다. `next_top`이 있으면
-    그 위를 지금 부르는 가사가 다 쓰고 아래에 다음 가사를 작게 놓는다. 없으면 두 가사가 위아래
-    절반을 번갈아 쓴다. `closeup`은 같은 그림을 확대해 한 번 더 놓는 칸이다. `bare_squares`면
-    네모난 두 칸에 테두리를 그리지 않는다. `ruled`면 칸들이 서로 맞닿고, 칸마다 테두리를 그리는
-    대신 모든 칸 사이에 줄을 하나씩만 긋는다. `gray_contrast`가 있으면 그림을 흑백으로 바꿔 이
-    배율로 대비를 키우고 그 위에 추적선을 그린다. `small`은 작은 칸들이고, 그 칸을 쓰는
-    배치에만 있다. `second`가 None이면 둘째 네모 칸이 없다. `caption`이면 가사가 화면 아래의
-    낮은 칸에 자막처럼 놓인다. 가운데를 맞추고, 다음 가사는 원문만 보인다. `flush_left`면
-    그 가사를 왼쪽에 맞춘다. `picture`가 None이면 그림 칸이 없다.
+    `lyrics`는 글자가 놓이는 자리이고, `frame`은 글자와 옆 칸에 붙지 않게 그 둘레에 그리는
+    테두리다. `next_top`이 있으면 그 위를 지금 부르는 가사가 다 쓰고 아래에 다음 가사를 작게
+    놓는다. 없으면 두 가사가 위아래 절반을 번갈아 쓴다. `closeup`은 같은 그림을 확대해 한 번 더
+    놓는 칸이다. `ruled`면 칸들이 서로 맞닿고, 칸마다 테두리를 그리는 대신 모든 칸 사이에 줄을
+    하나씩만 긋는다. `gray_contrast`가 있으면 그림을 흑백으로 바꿔 이 배율로 대비를 키우고 그
+    위에 추적선을 그린다. `small`은 작은 칸들이고, 그 칸을 쓰는 배치에만 있다. `second`가
+    None이면 둘째 네모 칸이 없다. `caption`이면 가사가 화면 아래의 낮은 칸에 자막처럼 놓인다.
+    가운데를 맞추고, 다음 가사는 원문만 보인다. `flush_left`면 그 가사를 왼쪽에 맞춘다.
+    `picture`가 None이면 그림 칸이 없다.
     """
 
     name: AnyLayout
     picture: Box | None
     lyrics: Box
+    frame: Box
     second: Box | None
     footer: Box
     lyric_size: float  # 원문의 기본 글자 크기
-    frame: Box | None = None
     next_top: float | None = None
     closeup: Closeup | None = None
-    bare_squares: bool = False
     ruled: bool = False
     gray_contrast: float | None = None
     small: tuple[Box, ...] = ()
@@ -86,6 +93,7 @@ TALL = ScreenLayout(
         name="tall",
         picture=(28.0, 28.0, 268.0, 636.0),
         lyrics=(296.0, 28.0, 934.0, 392.0),
+        frame=(282.0, 14.0, 948.0, 406.0),
         second=(962.0, 346.0, 1252.0, 636.0),
         footer=(28.0, 664.0, 1252.0, 692.0),
         lyric_size=84.0,
@@ -100,10 +108,10 @@ SHEET = ScreenLayout(
         name="sheet",
         picture=(948.0, 28.0, 1252.0, 240.0),
         lyrics=(56.0, 42.0, 892.0, 414.0),
+        frame=(28.0, 28.0, 920.0, 428.0),
         second=(28.0, 456.0, 396.0, 636.0),
         footer=(28.0, 664.0, 1252.0, 692.0),
         lyric_size=100.0,
-        frame=(28.0, 28.0, 920.0, 428.0),
         next_top=328.0,
     ),
 )
@@ -116,12 +124,12 @@ COLLAGE = ScreenLayout(
         name="collage",
         picture=(28.0, 28.0, 268.0, 240.0),
         lyrics=(296.0, 28.0, 960.0, 392.0),
+        frame=(282.0, 14.0, 974.0, 406.0),
         second=(988.0, 288.0, 1252.0, 636.0),
         footer=(28.0, 664.0, 1252.0, 692.0),
         lyric_size=88.0,
         next_top=306.0,
         closeup=Closeup((28.0, 268.0, 148.0, 636.0), zoom=1.7, focus=(0.8, 0.85)),
-        bare_squares=True,
     ),
 )
 assert COLLAGE.split is not None and COLLAGE.split.closeup is not None
@@ -145,10 +153,10 @@ STRIP = ScreenLayout(
         name="strip",
         picture=(836.0, 148.0, 1252.0, 500.0),
         lyrics=(56.0, 162.0, 808.0, 486.0),
+        frame=(28.0, 148.0, 836.0, 500.0),
         second=(28.0, 500.0, 836.0, 636.0),
         footer=(28.0, 664.0, 1252.0, 692.0),
         lyric_size=88.0,
-        frame=(28.0, 148.0, 836.0, 500.0),
         next_top=400.0,
         ruled=True,
         gray_contrast=1.15,
@@ -172,6 +180,7 @@ GAUGE = ScreenLayout(
         name="gauge",
         picture=(28.0, 28.0, 268.0, 432.0),
         lyrics=(28.0, 452.0, 1252.0, 644.0),
+        frame=(14.0, 442.0, 1266.0, 654.0),
         second=(296.0, 224.0, 644.0, 432.0),
         footer=(28.0, 664.0, 1252.0, 692.0),
         lyric_size=44.0,
@@ -193,6 +202,7 @@ SCENE = ScreenLayout(
         name="scene",
         picture=(28.0, 28.0, 848.0, 448.0),
         lyrics=(28.0, 464.0, 848.0, 644.0),
+        frame=(14.0, 456.0, 862.0, 654.0),
         second=None,
         footer=(28.0, 664.0, 1252.0, 692.0),
         lyric_size=50.0,
@@ -210,6 +220,7 @@ PANEL = ScreenLayout(
         name="panel",
         picture=(312.0, 94.0, 692.0, 404.0),
         lyrics=(28.0, 428.0, 692.0, 648.0),
+        frame=(14.0, 416.0, 706.0, 656.0),
         second=(352.0, 964.0, 692.0, 1180.0),
         footer=(28.0, 1444.0, 692.0, 1472.0),
         lyric_size=44.0,

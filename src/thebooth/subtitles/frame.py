@@ -1,10 +1,10 @@
-"""칸을 나누는 줄과 그림 위의 추적선. 줄은 비주얼라이저 칸의 테두리와 굵기·색이 같다."""
+"""칸의 테두리와 그림 위의 추적선. 테두리는 비주얼라이저 칸의 테두리와 굵기·색이 같다."""
 
 from __future__ import annotations
 
 import math
 
-from thebooth.screen_layout import Box
+from thebooth.screen_layout import SMALL_AREAS, Box, OutlineArea, ScreenLayout, Split
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.colors import frame_color, tracking_color
 from thebooth.video_options import coordinate, scale, timestamp
@@ -77,22 +77,26 @@ def _tracking(look: SubtitleLook, seconds: float, picture: Box) -> str:
     return _shape_event(look, seconds, picture, tracking_color(look.shade.first), shapes)
 
 
-def frame_events(look: SubtitleLook) -> list[str]:
-    layout, seconds, resolution = look.layout, look.duration, look.resolution
-    split = layout.split
-    if split is None or split.frame is None or seconds is None:
-        return []
-    thickness = 2 if look.dots else 1  # 도트 비주얼라이저는 한 점이 2px다
-    # `\p2`는 반 픽셀 단위다. 부드러운 그림은 1080p에서 테두리가 1.5픽셀이다.
-    line = round(thickness * scale(resolution) * 2)
-    cells = [split.frame]
-    spread = 0
+def _cells(layout: ScreenLayout, split: Split, off: tuple[OutlineArea, ...]) -> list[Box]:
+    """자막이 테두리를 그리는 칸. 비주얼라이저 칸은 `ruled`일 때만 여기서 그린다."""
+    cells: list[tuple[OutlineArea, Box | None]] = [
+        ("lyrics", split.frame),
+        ("background", split.picture),
+        ("background", split.closeup.box if split.closeup is not None else None),
+    ]
     if split.ruled:
-        cells = [layout.wide, split.frame]
-        cells += [cell for cell in (split.picture, split.second) if cell is not None]
-        cells += [layout.square, *split.small]
-        # 맞닿은 두 칸의 줄이 한 자리에 겹치게 오른쪽과 아래 줄은 칸 바로 바깥에 긋는다.
-        spread = line
+        cells += [("wide", layout.wide), ("square", layout.square), ("second", split.second)]
+        cells += zip(SMALL_AREAS, split.small, strict=False)
+    return [box for area, box in cells if box is not None and area not in off]
+
+
+def _outlines(look: SubtitleLook, seconds: float, split: Split) -> list[str]:
+    cells = _cells(look.layout, split, look.outlines_off)
+    if not cells:
+        return []
+    resolution, line = look.resolution, look.outline_width
+    # 맞닿은 두 칸의 줄이 한 자리에 겹치게 오른쪽과 아래 줄은 칸 바로 바깥에 긋는다.
+    spread = line if split.ruled else 0
     origin = (min(cell[0] for cell in cells), min(cell[1] for cell in cells))
     x, y = (coordinate(value, resolution) for value in origin)
     shapes: list[str] = []
@@ -100,9 +104,14 @@ def frame_events(look: SubtitleLook) -> list[str]:
         left, top, right, bottom = (coordinate(value, resolution) for value in cell)
         box = ((left - x) * 2, (top - y) * 2, (right - x) * 2 + spread, (bottom - y) * 2 + spread)
         shapes += _outline(box, line)
-    events = [
-        _shape_event(look, seconds, (*origin, *origin), frame_color(look.shade.first), shapes)
-    ]
+    return [_shape_event(look, seconds, (*origin, *origin), frame_color(look.shade.first), shapes)]
+
+
+def frame_events(look: SubtitleLook) -> list[str]:
+    split, seconds = look.layout.split, look.duration
+    if split is None or seconds is None:
+        return []
+    events = _outlines(look, seconds, split)
     if split.gray_contrast is not None and split.picture is not None:
         events.insert(0, _tracking(look, seconds, split.picture))
     return events

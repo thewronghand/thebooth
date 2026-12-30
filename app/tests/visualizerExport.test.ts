@@ -30,6 +30,7 @@ const spec: VisualizerFrameSpec = {
   style: 'smooth',
   dots: false,
   opacity: 60,
+  outlines_off: [],
   factor: 1.5,
   layer: { box: [40, 448, 300, 708], width: 3, height: 2, frame: [3, 2], tiles: [{ x: 0, y: 0, width: 3, height: 2, to_x: 0, to_y: 0 }] },
   frames: 20,
@@ -110,6 +111,8 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     expect(framePainters(tall).map(({ box }) => box)).toEqual([spec.boxes.square, spec.boxes.wide, second])
     expect(frameLook(tall)).toMatchObject({ panelsStay: true })
     expect(frameLook(spec)).not.toHaveProperty('panelsStay')
+    expect(frameLook(tall)).not.toHaveProperty('bare')
+    expect(frameLook({ ...tall, outlines_off: ['lyrics', 'second'] }).bare).toEqual([second])
   })
   const styles: readonly (readonly [VisualizerStyle, boolean])[] = (['smooth', 'dots', 'rpg'] as const).flatMap((style) => [[style, false], [style, true]] as const)
   const views = [['radar', 'bars'], ['graph', 'heat'], ['trail', 'rhythm']] as const

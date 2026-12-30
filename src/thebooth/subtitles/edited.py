@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from thebooth.subtitles import typefaces
-from thebooth.subtitles.box import draw_box
+from thebooth.subtitles.box import OUTLINE_NAME, draw_box
 from thebooth.subtitles.edited_boxes import EditedBox, edited_boxes, overlapping_boxes
 from thebooth.subtitles.edited_line import StyleValues
 from thebooth.subtitles.events import dialogue_fields
@@ -135,7 +135,9 @@ def _with_box_style(script: _Script, opacity: int, change_opacity: bool) -> list
 def _change_boxes(lines: list[str], opacity: int) -> list[str]:
     return [
         _recolored_box(fields, opacity)
-        if (fields := dialogue_fields(line)) is not None and fields[3].strip() == "BOX"
+        if (fields := dialogue_fields(line)) is not None
+        and fields[3].strip() == "BOX"
+        and fields[4].strip() != OUTLINE_NAME
         else line
         for line in lines
     ]

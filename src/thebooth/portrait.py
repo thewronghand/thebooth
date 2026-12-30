@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from thebooth.screen_layout import ScreenLayout, choose_layout
+from thebooth.screen_layout import OutlineArea, ScreenLayout, choose_layout
 from thebooth.song import PortraitSettings
 from thebooth.tone import DARK, LIGHT, Shade
 from thebooth.video_options import Background
@@ -27,6 +27,7 @@ class PortraitScreen:
     visualizer: Slots | None
     lyric_scale: int
     shade: Shade
+    outlines_off: tuple[OutlineArea, ...] = ()
 
 
 def portrait_slots(saved: PortraitSettings, layout: ScreenLayout) -> Slots:
@@ -59,4 +60,5 @@ def portrait_screen(
         portrait_slots(chosen, layout) if notes else None,
         chosen.lyric_scale or 100,
         DARK if chosen.box_tone == "dark" else LIGHT,
+        tuple(chosen.outlines_off or ()),
     )

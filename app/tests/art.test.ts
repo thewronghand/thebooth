@@ -89,15 +89,15 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
-interface Choice { size?: readonly [number, number]; style?: VisualizerStyle; dots?: boolean; source?: SoundSource; scene?: Scene; scale?: number; look?: Look }
+interface Choice { size?: readonly [number, number]; style?: VisualizerStyle; dots?: boolean; source?: SoundSource; scene?: Scene; scale?: number; look?: Look; bare?: boolean }
 
-function painted(view: ArtView, moments: readonly number[], { size = [290, 290], style = 'smooth', dots, source = 'both', scene = FULL, scale = 1, look = LOOK }: Choice = {}): Call[][] {
+function painted(view: ArtView, moments: readonly number[], { size = [290, 290], style = 'smooth', dots, source = 'both', scene = FULL, scale = 1, look = LOOK, bare = false }: Choice = {}): Call[][] {
   const box: LayerBox = [40, 100, 40 + size[0], 100 + size[1]]
   const before = sheets.length
   const [painter] = slotPainters(scene, view, 'off', { square: box, wide: box }, style, { sources: { square: source }, dots })
   return moments.map((moment) => {
     for (const { calls } of sheets) calls.length = 0
-    painter.cover?.(recorder().context, look, moment, scale)
+    painter.cover?.(recorder().context, bare ? { ...look, bare: [box] } : look, moment, scale)
     return sheets.slice(before).flatMap(({ calls }) => calls.map(([name, ...args]): Call => [name, ...args.map((value) => typeof value === 'object' ? String(name) : value)]))
   })
 }
@@ -301,8 +301,8 @@ describe('새 비주얼라이저 그림', () => {
   })
 
   it('영상 크기에 맞춰 또렷하게 그리고, 도트 테마는 도트 한 칸에 한 번만 그린다', () => {
-    painted('string', [3], { size: [200, 100], scale: 1.5 })
-    painted('string', [3], { size: [200, 100], style: 'dots', scale: 1.5 })
+    painted('string', [3], { size: [200, 100], scale: 1.5, bare: true })
+    painted('string', [3], { size: [200, 100], style: 'dots', scale: 1.5, bare: true })
     expect(sheets.filter(({ width }) => width > 1).map(({ width, height }) => [width, height])).toEqual([[300, 150], [100, 50]])
   })
 

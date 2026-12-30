@@ -36,6 +36,8 @@ import { LyricScaleInput } from '@/features/editor/LyricScaleInput'
 import { PickSection } from '@/features/editor/PickSection'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 import type { AreaPick } from '@/features/editor/useAreaPick'
+import { OutlineCheck } from '@/features/editor/OutlineCheck'
+import type { OutlineArea } from '@/features/editor/outlines'
 import type { VisualizerSlots } from '@/features/editor/visualizer'
 import { Monitor, MonitorPlaceholder } from '@/features/editor/Monitor'
 import type { LaneMutes } from '@/features/editor/LaneHeads'
@@ -57,6 +59,7 @@ let api: Api
 let save: ReturnType<typeof vi.fn>
 let visible = true
 let busy = false
+type LandscapeOutlines = NonNullable<Parameters<typeof exportDefaults>[0]>['outlines_off']
 const onBack = vi.fn()
 const onChanged = vi.fn()
 let exportOpen = false
@@ -1535,9 +1538,45 @@ describe('편집기 상단과 화면 설정', () => {
       expect(layoutPicker().props).toMatchObject({ splitLock: '배경이 단색이면 고를 수 없습니다.', value: undefined })
       expect(reasons()).not.toContain(BOX)
     })
-    it('비주얼라이저가 꺼져 있으면 칸 테두리를 도트로 그리는 레이아웃에서만 도트를 고를 수 있다', async () => {
-      const lock = async (layout: 'sheet' | 'strip' | 'tall' | 'collage') => { await mount(imaged({ layout, square_view: 'off', wide_view: 'off', second_view: 'off' })); const { dotsLock } = element(parent!.tree, (item) => item.type === ScreenThemePicker).props; parent!.unmount(); return dotsLock !== null }
-      expect([await lock('sheet'), await lock('strip'), await lock('tall'), await lock('collage')]).toEqual([false, false, true, true])
+    it('비주얼라이저가 꺼져 있으면 자막이 그리는 외곽선이 있을 때만 도트를 고를 수 있다', async () => {
+      const lock = async (layout: 'sheet' | 'strip' | 'tall' | undefined, outlines_off?: LandscapeOutlines) => { await mount(imaged({ layout, outlines_off, box: false, square_view: 'off', wide_view: 'off', second_view: 'off' })); const { dotsLock } = element(parent!.tree, (item) => item.type === ScreenThemePicker).props; parent!.unmount(); return dotsLock !== null }
+      expect([await lock('sheet'), await lock('strip', ['background', 'lyrics']), await lock('tall', ['lyrics'])]).toEqual([false, false, false])
+      expect([await lock('sheet', ['background', 'lyrics']), await lock('strip', ['background', 'lyrics', 'wide', 'square', 'second']), await lock(undefined)]).toEqual([true, true, true])
+    })
+    const outlineOf = (area: OutlineArea, place = '칸') => {
+      const group = area === 'background' || area === 'lyrics' ? element(parent!.tree, (item) => item.type === OutlineCheck && item.props.name === (area === 'lyrics' ? '가사' : '배경')) : (visualizerPicker().props.outline as (slot: OutlineArea, place: string) => Element)(area, place)
+      return group.props as unknown as Parameters<typeof OutlineCheck>[0]
+    }
+    it('외곽선을 끄면 바로 미리보기에 보이고 저장하며, 되돌리기로 하나씩 되돌리고, 다시 켜면 지운다', async () => {
+      const updateSong = vi.fn().mockImplementation(async () => imaged())
+      api = { ...api, updateSong } as unknown as Api
+      await mount(imaged({ layout: 'tall', second_view: 'trail' }))
+      const turn = async (area: OutlineArea, shown: boolean) => { outlineOf(area).onChange(shown); await parent!.flush(); await parent!.flush() }
+      for (const area of ['background', 'lyrics', 'square', 'second'] as const) expect(outlineOf(area)).toMatchObject({ shown: true, lock: null, disabled: false })
+      await turn('second', false)
+      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { outlines_off: ['second'] } })
+      await turn('background', false)
+      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { outlines_off: ['background', 'second'] } })
+      expect(monitorSettings().outlinesOff).toEqual(['background', 'second'])
+      expect([outlineOf('background').shown, outlineOf('lyrics').shown]).toEqual([false, true])
+      await undo()
+      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { outlines_off: ['second'] } })
+      await turn('second', true)
+      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { outlines_off: null } })
+    })
+    it('세로에서 끈 외곽선은 가로와 따로 저장한다', async () => {
+      const updateSong = vi.fn().mockImplementation(async () => imaged())
+      api = { ...api, updateSong } as unknown as Api
+      await mount(imaged({ layout: 'tall', outlines_off: ['lyrics'] }))
+      const turn = async (to: string) => { (element(parent!.tree, (item) => item.props['aria-label'] === '화면 방향').props.onValueChange as (to: string) => void)(to); await parent!.flush() }
+      await turn('portrait')
+      expect(outlineOf('lyrics').shown).toBe(true)
+      outlineOf('sixth').onChange(false); await parent!.flush()
+      expect(monitorSettings().outlinesOff).toEqual(['sixth'])
+      await turn('landscape')
+      expect(monitorSettings().outlinesOff).toEqual(['lyrics'])
+      await parent!.flush()
+      expect(savedDefaults(updateSong)).toEqual({ portrait: { outlines_off: ['sixth'] } })
     })
     it('가사 크기를 바꾸면 저장하고, 100%로 되돌리면 지운다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())
