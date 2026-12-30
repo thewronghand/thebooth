@@ -28,12 +28,16 @@ function drawnViews(visualizer: PracticeVisualizer | null) {
   }
 }
 
-export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, portrait, background, visualizer, fonts, theme, dots }: PracticeFile): PracticeView {
-  const url = background.kind === 'solid' ? '' : blobUrl(background)
-  const files = MEDIA_SLOTS.flatMap((slot) => {
-    const media = portrait?.media[slot]
+function slotFiles(files: Partial<Record<MediaSlot, PracticeMedia & { kind: 'image' | 'video' }>>) {
+  return MEDIA_SLOTS.flatMap((slot) => {
+    const media = files[slot]
     return media ? [{ slot, kind: media.kind, url: blobUrl(media) }] : []
   })
+}
+
+export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, portrait, background, visualizer, fonts, theme, dots }: PracticeFile): PracticeView {
+  const url = background.kind === 'solid' ? '' : blobUrl(background)
+  const files = slotFiles(portrait?.media ?? {})
   const stood = portrait && { layout: portrait.layout, subtitles: portrait.subtitles, visualizer: portrait.visualizer }
   const shared = {
     background: background.kind === 'video' ? 'source' as const : background.kind,

@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { expect, it, vi } from 'vitest'
 import { readPracticeFile } from '@/features/practice/file/practiceFile'
 import { practiceView } from '@/phone/practiceScreenSource'
@@ -63,6 +65,24 @@ it('세로 칸의 사진·영상은 칸마다 주소를 만들어 미리보기�
   view.release()
   expect(revoke.mock.calls.map(([url]) => url)).toEqual(['blob:1', 'blob:2', 'blob:3'])
   create.mockRestore(); revoke.mockRestore()
+})
+
+it('화면이 열려 있어도 칸에 넣은 파일의 원본 바이트는 메모리에서 풀린다', async () => {
+  setFlagsFromString('--expose-gc')
+  const collect = runInNewContext('gc') as () => void
+  const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:1')
+  const open = async () => {
+    const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice-media.boothplay')))
+    const bytes = Object.values(file.portrait!.media).map(({ data }) => new WeakRef(data))
+    return { view: practiceView(file), bytes }
+  }
+  const { view, bytes } = await open()
+  create.mockRestore()
+  await new Promise((resolve) => { setTimeout(resolve, 0) })
+  collect()
+  expect(bytes).toHaveLength(2)
+  expect(bytes.map((ref) => ref.deref() === undefined)).toEqual([true, true])
+  expect(view.upright).not.toBeNull()
 })
 
 const STYLES: VisualizerStyle[] = ['smooth', 'dots', 'rpg']
