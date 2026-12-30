@@ -8,9 +8,10 @@ import { exportDefaults, songOf, songSource, timingBlock } from '../fixtures'
 const block = timingBlock({ index: 0, key: 'a', text: '가나', show: 1, hide: 3, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] })
 const wave = { duration: 10, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] }
 const saves: unknown[] = []
+const noteless = window.location.search === '?noteless'
 let song: Song = songOf({
-  title: '시험곡', has_lyrics: true, note_count: 2, source: songSource({ video: false }), status: { separation: 'ready', notes: 'ready', alignment: 'ready' },
-  background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ background: 'image', box: true, square_view: 'off', wide_view: 'bars' })
+  title: '시험곡', has_lyrics: true, note_count: noteless ? 0 : 2, source: songSource({ video: false }), status: { separation: 'ready', notes: 'ready', alignment: 'ready' },
+  background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ ...(noteless && { layout: 'strip' as const }), background: 'image', box: true, square_view: 'off', wide_view: 'bars' })
 })
 const api = {
   getEditorTiming: async () => ({ blocks: [block] }), getWaveform: async () => wave, getNotes: async () => ({ notes: [] }),

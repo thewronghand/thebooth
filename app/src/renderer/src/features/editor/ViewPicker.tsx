@@ -30,7 +30,7 @@ interface ListProps { label: string; settings: ReactNode; trigger: RefObject<HTM
 function ViewList({ label, settings, trigger, children }: ListProps) {
   const list = useRef<HTMLDivElement>(null)
   const [width] = useState(() => trigger.current?.offsetWidth)
-  useApplyEffect(() => { list.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus() }, [])
+  useApplyEffect(() => { (list.current?.querySelector<HTMLElement>('[aria-pressed="true"]:not(:disabled)') ?? list.current)?.focus() }, [])
   return <div ref={list} tabIndex={-1} data-playback-keys="" role="group" aria-label={label} style={{ width }} className="flex max-h-[calc(var(--view-height)/2_-_4rem)] flex-col outline-none" onKeyDown={(event) => { if (event.key === 'Tab') { cycleTab(event, event.currentTarget); event.stopPropagation() } }}>
     {settings && <div className="shrink-0 space-y-2 border-b border-slate-200 p-2">{settings}</div>}
     <div data-views="" className="ui-scrollbar min-h-0 space-y-3 overflow-y-auto overscroll-contain p-2">{children}</div>

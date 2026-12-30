@@ -32,6 +32,7 @@ from thebooth.screen_layout import (
     Box,
     OutlineArea,
     ScreenLayout,
+    Split,
 )
 from thebooth.song import ExportSettings, PortraitSettings, ScreenSettings
 from thebooth.song_export import Drawing
@@ -344,3 +345,49 @@ def test_the_sheet_and_strip_frames_stay_where_they_were() -> None:
     assert SHEET.split is not None and STRIP.split is not None
     assert SHEET.split.frame == (28, 28, 920, 428)
     assert STRIP.split.frame == (28, 148, 836, 500)
+
+
+def _split(layout: ScreenLayout) -> Split:
+    assert layout.split is not None
+    return layout.split
+
+
+# 가사 테두리와 같은 줄이나 열에 있어 가장자리가 맞아야 하는 칸
+LINED_UP: dict[str, tuple[ScreenLayout, dict[str, list[Box | None]]]] = {
+    "tall": (TALL, {"top": [TALL.square], "sides": [TALL.wide]}),
+    "sheet": (
+        SHEET,
+        {"top": [_split(SHEET).picture], "left": [_split(SHEET).second], "right": [SHEET.wide]},
+    ),
+    "collage": (
+        COLLAGE_SMALL,
+        {"top": [COLLAGE_SMALL.square], "sides": [COLLAGE_SMALL.wide]},
+    ),
+    "strip": (STRIP, {"top": [_split(STRIP).picture], "bottom": [_split(STRIP).picture]}),
+    "gauge": (GAUGE, {"left": [_split(GAUGE).picture], "right": [GAUGE.square]}),
+    "scene": (
+        SCENE,
+        {
+            "sides": [_split(SCENE).picture],
+            "top": [*_split(SCENE).small],
+            "bottom": [*_split(SCENE).small],
+        },
+    ),
+    "panel": (PANEL, {"sides": [PANEL.wide]}),
+}
+EDGES = {"left": (0,), "top": (1,), "right": (2,), "bottom": (3,), "sides": (0, 2)}
+
+
+@pytest.mark.parametrize("name", LINED_UP)
+def test_the_lyric_frame_lines_up_with_its_neighbours(name: str) -> None:
+    layout, neighbours = LINED_UP[name]
+    frame = _split(layout).frame
+    for side, boxes in neighbours.items():
+        for box in boxes:
+            assert box is not None
+            assert [box[edge] for edge in EDGES[side]] == [frame[edge] for edge in EDGES[side]]
+
+
+def test_the_cells_beside_the_large_picture_are_evenly_spaced() -> None:
+    column = [SCENE.square, SCENE.wide, _split(SCENE).small[0]]
+    assert [below[1] - above[3] for above, below in itertools.pairwise(column)] == [28.0, 28.0]

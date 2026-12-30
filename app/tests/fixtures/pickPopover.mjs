@@ -82,6 +82,15 @@ void app.whenReady().then(async () => {
   drawer.first = await state(300)
   await escape()
   drawer.second = await state(300)
-  console.log(JSON.stringify({ targets, picks, places, closed, chosen, sound, sourced, spaced, wrapped, outside, failed, drawer }))
+
+  window.setContentSize(1100, 760)
+  await window.loadURL(`${process.argv[2]}?noteless`)
+  await page('window.pickReady()'); await pause(700)
+  await press('화면'); await pause(200)
+  await press('맨 위 비주얼라이저 고르기, 지금', 'center')
+  const noteless = { opened: await state(400) }
+  await key('Tab', 9); await key(' ', 32, { text: ' ' })
+  noteless.turned = await state()
+  console.log(JSON.stringify({ targets, picks, places, closed, chosen, sound, sourced, spaced, wrapped, outside, failed, drawer, noteless }))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })
