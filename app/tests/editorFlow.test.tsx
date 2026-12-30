@@ -33,8 +33,9 @@ import { EditorStatus } from '@/features/editor/EditorStatus'
 import { LayoutPicker } from '@/features/editor/LayoutPicker'
 import { ScreenThemePicker } from '@/features/editor/ScreenThemePicker'
 import { LyricScaleInput } from '@/features/editor/LyricScaleInput'
+import { PickSection } from '@/features/editor/PickSection'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
-import type { SlotPick } from '@/features/editor/useSlotPick'
+import type { AreaPick } from '@/features/editor/useAreaPick'
 import type { VisualizerSlots } from '@/features/editor/visualizer'
 import { Monitor, MonitorPlaceholder } from '@/features/editor/Monitor'
 import type { LaneMutes } from '@/features/editor/LaneHeads'
@@ -1276,27 +1277,44 @@ describe('편집기 상단과 화면 설정', () => {
     await finish(1)
     expect(header('곡 제목').editing).toBe(false)
   })
-  it('미리보기에서 칸을 누르면 화면 탭이 열리고 그 칸만 펼치며, 칸이 없는 레이아웃으로 바꾸면 접는다', async () => {
-    api = { ...api, updateSong: vi.fn().mockResolvedValue(song) } as unknown as Api
-    await mount({ ...song, note_count: 3, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ layout: 'collage', background: 'image', square_view: 'graph', wide_view: 'bars' }) })
-    const pick = () => visualizerPicker().props.pick as SlotPick
+  describe('미리보기에서 눌러 고르기', () => {
+    const pick = () => visualizerPicker().props.pick as AreaPick
     const tab = () => element(parent!.tree, (item) => item.type === Tabs).props.value
-    const press = async (slot: string) => { (element(parent!.tree, (item) => item.type === Monitor).props.onPickSlot as (slot: string) => void)(slot); await parent!.flush() }
-    expect([tab() === 'screen', pick().open]).toEqual([false, null])
-    await press('third')
-    expect(tab()).toBe('screen')
-    expect(pick()).toMatchObject({ open: 'third', target: { slot: 'third' } })
-    pick().reached(); await parent!.flush()
-    expect(pick().target).toBeNull()
-    await press('third')
-    expect(pick()).toMatchObject({ open: 'third', target: { slot: 'third' } })
-    pick().toggle('square'); await parent!.flush()
-    expect(pick().open).toBe('square')
-    chooseViews({ square: 'trail' }); await parent!.flush()
-    expect(pick().open).toBe('square')
-    await press('third')
-    ;(element(parent!.tree, (item) => item.type === LayoutPicker).props.onChange as (layout: LayoutChoice) => void)('tall'); await parent!.flush()
-    expect(pick().open).toBeNull()
+    const press = async (area: string) => { (element(parent!.tree, (item) => item.type === Monitor).props.onPick as (area: string) => void)(area); await parent!.flush() }
+    const split = (): Song => ({ ...song, note_count: 3, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ layout: 'collage', background: 'image', square_view: 'graph', wide_view: 'bars' }) })
+    beforeEach(() => { api = { ...api, updateSong: vi.fn().mockResolvedValue(song) } as unknown as Api })
+
+    it.each(['background', 'lyrics', 'third', 'wide'])('%s를 누르면 「화면」 탭이 열리고 그 묶음만 강조하며 목록은 열지 않는다', async (area) => {
+      await mount(split())
+      expect([tab() === 'screen', pick().picked]).toEqual([false, null])
+      for (let turn = 0; turn < 2; turn += 1) {
+        await press(area)
+        expect(tab()).toBe('screen')
+        expect(pick()).toMatchObject({ picked: area, opened: null, target: { area } })
+        pick().reached(); await parent!.flush()
+      }
+    })
+    it('배경과 가사의 설정을 저마다의 묶음에 둔다', async () => {
+      await mount(split())
+      const group = (area: string) => element(parent!.tree, (item) => item.type === PickSection && item.props.area === area).props.children as ReactNode
+      const has = (area: string, label: string) => findElement(group(area), (item) => item.props['aria-label'] === label || item.props.label === label || item.props.children === label || (Array.isArray(item.props.children) && item.props.children.includes(label))) !== undefined
+      for (const label of ['미리보기 배경', '배경 이미지 바꾸기', '배경 이미지 지우기', '사진.png']) expect([label, has('background', label), has('lyrics', label)]).toEqual([label, true, false])
+      for (const label of ['자막 박스', '박스 불투명도', '루비 표시', '카운트다운', '카운트다운 앞 공백']) expect([label, has('lyrics', label), has('background', label)]).toEqual([label, true, false])
+      expect(findElement(group('lyrics'), (item) => item.type === LyricScaleInput)).toBeDefined()
+    })
+    it('골라서 저장해도 목록은 열려 있고, 탭이나 레이아웃을 바꾸면 닫는다', async () => {
+      await mount(split())
+      const reopen = async () => { await press('third'); pick().open('square'); await parent!.flush(); expect(pick()).toMatchObject({ picked: 'square', opened: 'square' }) }
+      await reopen()
+      chooseViews({ square: 'trail' }); await parent!.flush(); await parent!.flush()
+      expect(api.updateSong).toHaveBeenCalled()
+      expect(pick().opened).toBe('square')
+      ;(element(parent!.tree, (item) => item.type === Tabs).props.onValueChange as (tab: string) => void)('lyrics'); await parent!.flush()
+      expect(pick().opened).toBeNull()
+      await reopen()
+      ;(element(parent!.tree, (item) => item.type === LayoutPicker).props.onChange as (layout: LayoutChoice) => void)('tall'); await parent!.flush()
+      expect(pick().opened).toBeNull()
+    })
   })
   describe('레이아웃 고르기', () => {
     const imaged = (changes: Parameters<typeof exportDefaults>[0] = {}): Song => ({ ...song, note_count: 3, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ background: 'image', square_view: 'graph', wide_view: 'off', box_tone: 'auto', ...changes }) })
@@ -1685,11 +1703,11 @@ describe('편집기 상단과 화면 설정', () => {
       expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { box_tone: value } })
     }
   })
-  it.each(['해상도', '배경', '밝기'])('%s에서 지금 값을 다시 고르면 저장하지 않는다', async (label) => {
+  it.each(['해상도', '미리보기 배경', '밝기'])('%s에서 지금 값을 다시 고르면 저장하지 않는다', async (label) => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, export_defaults: exportDefaults({ box: true }) })
-    const select = element(parent!.tree, (item) => item.type === Select && item.props.label === label)
+    const select = selectNamed(label)
     ;(select.props.onValueChange as (value: unknown) => void)(select.props.value); await parent!.flush()
     expect(undoButton().props.disabled).toBe(true)
     expect(updateSong).not.toHaveBeenCalled()
@@ -1705,7 +1723,7 @@ describe('편집기 상단과 화면 설정', () => {
     expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { box_opacity: 40 } })
   })
   it('배경은 곡에 있는 것만 고를 수 있다', async () => {
-    const labels = () => (element(parent!.tree, (item) => item.type === Select && item.props.label === '배경').props.options as { label: string }[]).map((option) => option.label)
+    const labels = () => (element(parent!.tree, (item) => item.type === Select && item.props['aria-label'] === '미리보기 배경').props.options as { label: string }[]).map((option) => option.label)
     await mount(); expect(labels()).toEqual(['단색'])
     child!.unmount(); parent!.unmount()
     await mount({ ...song, source: { ...song.source!, video: true }, background: { filename: 'background.png', original_name: '배경.png' } })

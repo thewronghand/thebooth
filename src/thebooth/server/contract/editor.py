@@ -10,7 +10,7 @@ from thebooth.song_lyrics import LyricsEditorState as LyricsEditorState
 from thebooth.timing import TimedCharacter
 from thebooth.timing_batch import TimingProblem
 from thebooth.visualizer.common import LyricWord
-from thebooth.visualizer.payload import SceneLayout, VocalNote
+from thebooth.visualizer.payload import PreviewAreas, SceneLayout, VocalNote
 from thebooth.waveform import WaveformRange as WaveformRange
 
 
@@ -73,6 +73,7 @@ class PlaybackKeys(TypedDict):
 class PreviewSubtitles(TypedDict):
     ass: str
     overflow: int
+    areas: PreviewAreas
     # 실제로 그리는 레이아웃. 전체 배경이면 보내지 않는다.
     layout: NotRequired[SceneLayout]
     # 가사를 그리는 비주얼라이저가 있을 때만 보낸다. 저장하지 않은 타이밍까지 넣은 값이다.

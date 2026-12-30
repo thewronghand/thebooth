@@ -64,6 +64,14 @@ class SceneLayout(TypedDict):
     gray_contrast: NotRequired[float]
 
 
+class PreviewAreas(TypedDict):
+    """미리보기에서 눌러 고르는 가사와 배경의 자리. 연습 파일에는 담지 않는다."""
+
+    lyrics: LayerBox
+    # 전체 배경이면 화면 전체, 칸을 나눴으면 그림 칸과 확대한 그림 칸
+    pictures: list[LayerBox]
+
+
 class VisualizerBoxes(TypedDict):
     square: LayerBox
     wide: LayerBox
@@ -169,6 +177,15 @@ def layout_payload(split: Split, shade: Shade) -> SceneLayout:
     if split.gray_contrast is not None:
         payload["gray_contrast"] = split.gray_contrast
     return payload
+
+
+def picture_areas(layout: ScreenLayout) -> list[LayerBox]:
+    split = layout.split
+    if split is None:
+        width, height = layout.size
+        return [(0.0, 0.0, float(width), float(height))]
+    pictures = [split.picture] if split.picture is not None else []
+    return pictures + ([split.closeup.box] if split.closeup is not None else [])
 
 
 def slot_boxes(layout: ScreenLayout, square: bool) -> VisualizerBoxes:

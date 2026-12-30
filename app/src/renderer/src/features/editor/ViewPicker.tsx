@@ -1,0 +1,77 @@
+import { Popover, UnstyledButton } from '@thewrong/ui'
+import { useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Ban } from '@/components/icons'
+import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useApplyEffect } from '@/hooks/useApplyEffect'
+import { useLatestRef } from '@/hooks/useLatestRef'
+import type { SquareView, WideView } from '@/lib/api'
+import { cycleTab } from './editorKeys'
+import { VIEW_NAMES, type ViewGroup } from './visualizer'
+import { thumbnailOf, type ThumbnailLook } from './visualizerThumbnails'
+
+type AnyView = SquareView | WideView
+
+function Thumbnail({ view, look, className }: { view: AnyView; look: ThumbnailLook; className: string }) {
+  if (view === 'off') return <span aria-hidden="true" className={`flex items-center justify-center rounded border border-dashed border-slate-300 text-slate-400 ${className}`}><Ban size={18} /></span>
+  return <img src={thumbnailOf(view, look)} alt="" className={`rounded object-cover ${className}`} />
+}
+
+interface TileProps { view: AnyView; picked: boolean; wide: boolean; look: ThumbnailLook; disabled: boolean; onPick: () => void }
+
+function Tile({ view, picked, wide, look, disabled, onPick }: TileProps) {
+  return <UnstyledButton aria-pressed={picked} disabled={disabled} className="flex min-w-0 flex-col gap-1 rounded-lg border border-transparent p-1.5 text-left enabled:hover:bg-slate-100 disabled:opacity-40 aria-pressed:border-brand-500 aria-pressed:bg-brand-50" onClick={onPick}>
+    <Thumbnail view={view} look={look} className={wide ? 'h-9 w-full' : 'aspect-square w-full'} />
+    <span className="block w-full text-xs break-words">{VIEW_NAMES[view]}</span>
+  </UnstyledButton>
+}
+
+interface ListProps { label: string; trigger: RefObject<HTMLButtonElement | null>; children: ReactNode }
+
+function ViewList({ label, trigger, children }: ListProps) {
+  const list = useRef<HTMLDivElement>(null)
+  const [width] = useState(() => trigger.current?.offsetWidth)
+  useApplyEffect(() => { list.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus() }, [])
+  return <div ref={list} data-playback-keys="" role="group" aria-label={label} style={{ width }} className="ui-scrollbar max-h-[calc(var(--view-height)/2_-_4rem)] space-y-3 overflow-y-auto overscroll-contain p-2" onKeyDown={(event) => { if (event.key === 'Tab') { cycleTab(event, event.currentTarget); event.stopPropagation() } }}>{children}</div>
+}
+
+const SQUARE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-1.5'
+const WIDE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-1.5'
+
+interface Props<View extends AnyView> {
+  place: string
+  view: View
+  groups: readonly ViewGroup<View>[]
+  wide?: boolean
+  look: ThumbnailLook
+  disabled: boolean
+  open: boolean
+  onOpen: () => void
+  onClose: () => void
+  onChange: (view: View) => void
+}
+
+export function ViewPicker<View extends AnyView>({ place, view, groups, wide = false, look, disabled, open, onOpen, onClose, onChange }: Props<View>) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const close = useLatestRef(onClose)
+  useAbortableEffect((signal) => {
+    if (!open) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.stopPropagation()
+      close.current()
+      trigger.current?.focus()
+    }
+    window.addEventListener('keydown', escape, true)
+    signal.addEventListener('abort', () => window.removeEventListener('keydown', escape, true))
+  }, [open, close])
+  const tile = (item: View) => <Tile key={item} view={item} picked={item === view} wide={wide} look={look} disabled={disabled} onPick={() => onChange(item)} />
+  return <Popover open={open} onOpenChange={(next) => { if (next) onOpen(); else onClose() }} className="max-w-none min-w-0 overflow-hidden p-0" trigger={<UnstyledButton ref={trigger} aria-label={`${place} 비주얼라이저 고르기, 지금 ${VIEW_NAMES[view]}`} disabled={disabled} className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-slate-200 p-1.5 text-left enabled:hover:bg-slate-50 disabled:opacity-40">
+    <Thumbnail view={view} look={look} className={wide ? 'h-9 w-24 shrink-0' : 'size-12 shrink-0'} />
+    <span className="min-w-0 flex-1 truncate text-sm">{VIEW_NAMES[view]}</span>
+  </UnstyledButton>} content={<ViewList label={`${place} 비주얼라이저 목록`} trigger={trigger}>
+    {groups.map(({ name, views }) => <section key={name} aria-label={name}>
+      <h3 className="mb-1 text-xs text-slate-500">{name}</h3>
+      <div className={wide ? WIDE_GRID : SQUARE_GRID}>{views.map(tile)}</div>
+    </section>)}
+  </ViewList>} />
+}

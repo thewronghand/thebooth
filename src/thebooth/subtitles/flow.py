@@ -106,6 +106,12 @@ def _zones(look: SubtitleLook, scene: Scene | None) -> tuple[_Zone, _Zone]:
     )
 
 
+def flow_rows(look: SubtitleLook, scene: Scene | None) -> tuple[float, float]:
+    """키운 가사가 놓일 수 있는 맨 위와 맨 아래."""
+    upper, lower = _zones(look, scene)
+    return upper.top, lower.bottom
+
+
 def _measured(line: Line, font: LineFont | None, faces: Faces | None) -> _Part:
     own = font.metrics if font is not None else None
     width = box_width_factor(line.text, line.style, faces, own) * line.size

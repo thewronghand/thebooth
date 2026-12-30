@@ -38,11 +38,11 @@ export function sourceQuery(sources: SlotSources): SourceQuery {
 }
 
 type LargeView = Exclude<SquareView, SmallView>
-interface ViewGroup { name: string; views: readonly SmallView[] }
+export interface ViewGroup<View extends SquareView | WideView> { name: string; views: readonly View[] }
 
 const LARGE_VIEWS: readonly LargeView[] = ['graph', 'trail', 'radar']
 export const BASIC_VIEWS: readonly SmallView[] = ['ring', 'spectrum', 'ridge', 'wave']
-export const ART_GROUPS: readonly ViewGroup[] = [
+export const ART_GROUPS: readonly ViewGroup<SmallView>[] = [
   { name: 'Light', views: ['curtain', 'kurage', 'drift'] },
   { name: 'Sheet', views: ['string', 'ridge_print'] },
   { name: 'Meters', views: ['spectrum_ink', 'vector', 'glide', 'polygraph', 'radiant'] },
@@ -56,8 +56,11 @@ export const ART_GROUPS: readonly ViewGroup[] = [
 const ART_VIEWS = ART_GROUPS.flatMap(({ views }) => views)
 export const SMALL_VIEWS: readonly SmallView[] = ['off', ...BASIC_VIEWS, ...ART_VIEWS]
 export const SQUARE_VIEWS: readonly SquareView[] = [...LARGE_VIEWS, ...SMALL_VIEWS]
-export const viewGroups = (small: boolean): readonly { name: string; views: readonly SquareView[] }[] => [{ name: '기본', views: small ? BASIC_VIEWS : [...LARGE_VIEWS, ...BASIC_VIEWS] }, ...ART_GROUPS]
+const LARGE_GROUPS: readonly ViewGroup<SquareView>[] = [{ name: '기본', views: ['off', ...LARGE_VIEWS, ...BASIC_VIEWS] }, ...ART_GROUPS]
+const SMALL_GROUPS: readonly ViewGroup<SquareView>[] = [{ name: '기본', views: ['off', ...BASIC_VIEWS] }, ...ART_GROUPS]
+export const viewGroups = (small: boolean): readonly ViewGroup<SquareView>[] => small ? SMALL_GROUPS : LARGE_GROUPS
 export const WIDE_VIEWS: readonly WideView[] = ['off', 'bars', 'heat', 'rhythm']
+export const WIDE_GROUPS: readonly ViewGroup<WideView>[] = [{ name: '기본', views: WIDE_VIEWS }]
 
 export const VIEW_NAMES: Record<SquareView | WideView, string> = {
   off: 'Off',

@@ -131,8 +131,9 @@ export interface PortraitDefaults {
   lyric_scale?: number
   box_tone?: 'dark' | 'light'
 }
+export interface PreviewAreas { lyrics: LayerBox; pictures: LayerBox[] }
 export interface PreviewPeak { reduction_db: number }
-export interface PreviewSubtitles { ass: string; overflow: number; layout?: SceneLayout; words?: LyricWord[] }
+export interface PreviewSubtitles { ass: string; overflow: number; areas: PreviewAreas; layout?: SceneLayout; words?: LyricWord[] }
 export interface PreviewVideoReady { ready: true }
 export interface PreviewVideoResult { song_id: string; ready: true }
 export interface ProjectPath { path: string }

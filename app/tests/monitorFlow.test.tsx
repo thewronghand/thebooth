@@ -12,7 +12,7 @@ import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
 import { PictureCloseup, VideoEcho } from '@/features/editor/PictureCloseup'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import type { ShownScene } from '@/features/editor/live/LiveVisualizer'
-import { SlotButtons } from '@/features/editor/SlotButtons'
+import { PickButtons } from '@/features/editor/PickButtons'
 import type { SceneArrival } from '@/features/editor/useSteadyPreview'
 import { applyLook } from '@/features/theme/theme'
 import { EditorScreen } from '@/features/editor/EditorScreen'
@@ -920,15 +920,16 @@ it('새 레이아웃의 장면을 받지 못하면 기다리지 않고 새 화�
   expect(live().shownLayout).toBe('tall')
 })
 
-it('편집 미리보기에만 칸 버튼을 자막보다 위, 전체 화면 버튼보다 아래에 놓고, 칸이 모두 꺼져도 자리를 받아 둔다', async () => {
-  const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: '가사', overflow: 0, layout: tallLayout }), previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+it('편집 미리보기에만 고르기 버튼을 자막보다 위, 전체 화면 버튼보다 아래에 놓고, 칸이 모두 꺼져도 자리를 받아 둔다', async () => {
+  const areas = { lyrics: [296, 28, 934, 392], pictures: [[28, 28, 268, 636]] }
+  const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: '가사', overflow: 0, layout: tallLayout, areas }), previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
   const fontCache = new SubtitleFontCache()
-  const onPickSlot = vi.fn()
+  const onPick = vi.fn()
   const scene = { data: { boxes: {}, layout: tallLayout }, views: { square: 'off', wide: 'off' } } as unknown as ShownScene
   const shown = async (picking: boolean, changes: Partial<MonitorSettings> = {}) => {
     parent?.unmount()
     parent = new HookHarness(() => {
-      const tree = Monitor({ api, song, settings: { ...settings, layout: 'tall', background: 'image', squareView: 'off', wideView: 'off', ...changes }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache, fill: !picking, onPickSlot: picking ? onPickSlot : undefined })
+      const tree = Monitor({ api, song, settings: { ...settings, layout: 'tall', background: 'image', squareView: 'off', wideView: 'off', ...changes }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache, fill: !picking, onPick: picking ? onPick : undefined })
       setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
       return tree
     })
@@ -939,11 +940,15 @@ it('편집 미리보기에만 칸 버튼을 자막보다 위, 전체 화면 버�
     return children.map((item) => typeof item.type === 'function' ? item.type.name : item.type)
   }
   const order = await shown(true)
-  expect(order.indexOf('SlotButtons')).toBeGreaterThan(order.indexOf('SubtitleCanvas'))
-  expect(order.indexOf('SlotButtons')).toBeLessThan(order.lastIndexOf('div'))
-  expect(element(parent!.tree, (item) => item.type === SlotButtons).props).toEqual({ scene, onPick: onPickSlot })
+  expect(order.indexOf('PickButtons')).toBeGreaterThan(order.indexOf('SubtitleCanvas'))
+  expect(order.indexOf('PickButtons')).toBeLessThan(order.lastIndexOf('div'))
+  expect(element(parent!.tree, (item) => item.type === PickButtons).props).toEqual({ areas, layout: 'tall', scene, onPick })
+  Object.assign(document, { documentElement: { requestFullscreen: async () => {} } })
+  ;(element(parent!.tree, (item) => item.props.label === '전체 화면').props.onClick as () => void)(); await parent!.flush()
+  expect(element(parent!.tree, (item) => item.props.label === '전체 화면 끝내기')).toBeDefined()
+  expect(findElement(parent!.tree, (item) => item.type === PickButtons)).toBeUndefined()
   expect(await shown(false)).not.toContain('LiveVisualizer')
   const practice = await shown(false, { squareView: 'radar' })
   expect(practice).toContain('LiveVisualizer')
-  expect(practice).not.toContain('SlotButtons')
+  expect(practice).not.toContain('PickButtons')
 })

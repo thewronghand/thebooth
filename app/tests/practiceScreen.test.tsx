@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Api, Song } from '@/lib/api'
+import type { ReactNode } from 'react'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 const mixer = vi.hoisted(() => ({ pause: vi.fn(), beginScrub: vi.fn(), scrubTo: vi.fn(), endScrub: vi.fn(async () => {}), load: 'ready', reduction: 0, playKey: 0, controls: { vocals: { enabled: true }, mr: { enabled: true }, original: { enabled: false } } }))
@@ -28,6 +29,7 @@ vi.mock('@/features/practice/engine/practiceEngine', async (original) => ({
 }))
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { PRACTICE_KEY } from '@/features/practice/practiceMemory'
+import { Monitor } from '@/features/editor/Monitor'
 import { ModeSwitch } from '@/features/practice/ModeSwitch'
 import { PracticeScreen } from '@/features/practice/PracticeScreen'
 import { usePractice } from '@/features/practice/usePractice'
@@ -74,6 +76,14 @@ describe('편집과 연습 전환', () => {
     await change('edit')
     expect(practice()).toBeUndefined(); expect(editor().props.hidden).toBe(false)
     expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it('편집 미리보기에서만 영역을 눌러 고르고, 연습 화면에는 고르기 버튼을 넘기지 않는다', async () => {
+    await mount()
+    expect(find((item) => item.type === Monitor)!.props.onPick).toBeTypeOf('function')
+    await change('practice')
+    const render = practice()!.props.renderMonitor as (shown: object) => ReactNode
+    expect(findElement(render({ semitones: 0, audio: { current: null }, playing: false, position: 0 }), (item) => item.type === Monitor)!.props).toMatchObject({ fill: true, onPick: undefined })
   })
 
   it('편집기에서 화살표 키로 탐색하던 중에 연습으로 가도 편집기 소리가 다시 나지 않는다', async () => {

@@ -20,6 +20,7 @@ from thebooth.lyric_words import lyric_words
 from thebooth.screen_layout import FULL, AnyLayout, ScreenLayout, choose_layout
 from thebooth.song import Countdown, Song, TitleCard, require_source, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
+from thebooth.subtitles.area import lyrics_area
 from thebooth.timing_batch import TimingProblem, TimingUpdate
 from thebooth.tone import DARK, Shade, ToneChoice
 from thebooth.video_options import VIDEO_FFMPEG_MISSING, Resolution, selected_background
@@ -36,9 +37,11 @@ from thebooth.visualizer.common import (
     uses_small_boxes,
 )
 from thebooth.visualizer.payload import (
+    PreviewAreas,
     SceneLayout,
     VisualizerScene,
     layout_payload,
+    picture_areas,
     scene_payload,
 )
 
@@ -77,6 +80,8 @@ class SubtitlePreview(NamedTuple):
     overflow: int
     problems: list[TimingProblem]
     words: tuple[LyricWord, ...] | None = None
+    # 타이밍 문제로 자막을 만들지 못했으면 없다
+    areas: PreviewAreas | None = None
 
 
 @dataclass(frozen=True)
@@ -185,26 +190,28 @@ def preview_subtitles(
             )
         if any(problem["level"] == "error" for problem in problems):
             return SubtitlePreview("", 0, problems)
-        ass, overflow = subtitles.generate_with_warnings(
-            units,
-            aligned,
-            SubtitleLook(
-                resolution=screen.resolution,
-                box=screen.box,
-                box_opacity=screen.box_opacity,
-                shade=shade,
-                theme=screen.visualizer_style,
-                dots=drawn_in_dots(screen.visualizer_style, screen.dots),
-                extras=subtitle_extras(song, screen.ruby, screen.title_card, screen.countdown),
-                layout=layout,
-                lyric_scale=screen.lyric_scale or 100,
-                duration=_duration(lib, song_id),
-            ),
-            overrides=overrides,
-            visualizer=scene,
+        look = SubtitleLook(
+            resolution=screen.resolution,
+            box=screen.box,
+            box_opacity=screen.box_opacity,
+            shade=shade,
+            theme=screen.visualizer_style,
+            dots=drawn_in_dots(screen.visualizer_style, screen.dots),
+            extras=subtitle_extras(song, screen.ruby, screen.title_card, screen.countdown),
+            layout=layout,
+            lyric_scale=screen.lyric_scale or 100,
+            duration=_duration(lib, song_id),
         )
+        ass, overflow = subtitles.generate_with_warnings(
+            units, aligned, look, overrides=overrides, visualizer=scene
+        )
+        ruby = look.extras.ruby and any(unit.ruby for unit in units)
+        areas: PreviewAreas = {
+            "lyrics": lyrics_area(look, scene, ruby),
+            "pictures": picture_areas(layout),
+        }
         words = lyric_words(units, aligned, overrides) if chosen.needs_words else None
-        return SubtitlePreview(ass, overflow, problems, words)
+        return SubtitlePreview(ass, overflow, problems, words, areas)
 
 
 def preview_layout(lib: Library, song_id: str, screen: PreviewScreen) -> SceneLayout | None:
