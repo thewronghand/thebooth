@@ -357,6 +357,6 @@ def test_the_phone_file_carries_the_chosen_layout_without_its_missing_cells(
     )
     again = poster["screen"]["portrait"]["visualizer"]
     assert [again[slot] for slot in SLOTS] == [
-        *("trail", "bars", "plexus", "ridge", "wave", "vector", "plexus")
+        *("trail", "bars", "graph", "ridge", "wave", "vector", "plexus")
     ]
     assert again["sources"]["sixth"] == "mr" and again["outlines_off"] == ["second", "sixth"]

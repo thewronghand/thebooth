@@ -111,7 +111,7 @@ describe('미리보기 화면 설정', () => {
     const kept = { lyricScale: 120, outlinesOff: ['fifth', 'sixth'], boxTone: 'dark' }
     expect(drawn('panel')).toMatchObject({ ...kept, squareView: 'trail', wideView: 'bars', secondView: 'graph', thirdView: 'off', fourthView: 'wave', fifthView: 'vector', sixthView: 'plexus' })
     expect(drawn('cinema')).toMatchObject({ ...kept, layout: 'cinema', squareView: 'trail', wideView: 'bars', secondView: 'graph', thirdView: 'off', fourthView: 'vector', fifthView: undefined, sixthView: undefined })
-    expect(drawn('poster')).toMatchObject({ ...kept, squareView: 'trail', secondView: 'plexus', thirdView: 'off', fourthView: 'wave', fifthView: 'vector', sixthView: 'plexus' })
+    expect(drawn('poster')).toMatchObject({ ...kept, squareView: 'trail', secondView: 'graph', thirdView: 'off', fourthView: 'wave', fifthView: 'vector', sixthView: 'plexus' })
     expect(drawnSources(drawn('cinema'))).toEqual({})
     expect(drawnSources(drawn('poster'))).toEqual({ sixth: 'mr' })
     expect(portraitPatch({ ...picked, layout: 'cinema' })).toEqual({ layout: 'cinema', ...saved })
@@ -129,9 +129,9 @@ describe('미리보기 화면 설정', () => {
     expect(portraitPatch({ ...chosenBefore, ...pickedViews(chosenBefore, { ...shown, third: 'wave' }) })).toEqual({ layout: 'cinema', square_view: 'ridge', third_view: 'wave' })
   })
   it('고르지 않은 칸의 소리도 그 칸이 소리를 그리는 레이아웃이 있으면 저장한다', () => {
-    const poster = portraitSettings({ layout: 'poster', second_source: 'mr' })
-    expect(drawnSources(uprightSettings({ ...initialMonitorSettings(song), portrait: poster }))).toEqual({ second: 'mr' })
-    expect(portraitPatch({ ...poster, layout: 'panel' })).toEqual({ second_source: 'mr' })
-    expect(portraitPatch({ ...poster, second: 'graph' })).toEqual({ layout: 'poster', second_view: 'graph' })
+    const cinema = portraitSettings({ layout: 'cinema', square_source: 'mr' })
+    expect(drawnSources(uprightSettings({ ...initialMonitorSettings(song), portrait: cinema }))).toEqual({ square: 'mr' })
+    expect(portraitPatch({ ...cinema, layout: 'panel' })).toEqual({ square_source: 'mr' })
+    expect(portraitPatch({ ...cinema, square: 'graph' })).toEqual({ layout: 'cinema', square_view: 'graph' })
   })
 })

@@ -12,7 +12,7 @@ const DEFAULT_LAYOUT: UprightLayout = 'panel'
 export const UPRIGHT_VIEWS: Record<UprightLayout, VisualizerSlots> = {
   panel: { square: 'radar', wide: 'bars', second: 'graph', third: 'ring', fourth: 'wave', fifth: 'vector', sixth: 'spectrum' },
   cinema: { square: 'ridge', wide: 'bars', second: 'graph', third: 'ring', fourth: 'vector' },
-  poster: { square: 'ring', wide: 'bars', second: 'plexus', third: 'ridge', fourth: 'wave', fifth: 'vector', sixth: 'spectrum' }
+  poster: { square: 'ring', wide: 'bars', second: 'graph', third: 'ridge', fourth: 'wave', fifth: 'vector', sixth: 'spectrum' }
 }
 
 export function portraitSettings(saved: PortraitDefaults | null | undefined): PortraitSettings {

@@ -39,7 +39,7 @@ class StartingViews(NamedTuple):
 STARTING_VIEWS: dict[PortraitChoice, StartingViews] = {
     "panel": StartingViews("radar", "bars", "graph", ("ring", "wave", "vector", "spectrum")),
     "cinema": StartingViews("ridge", "bars", "graph", ("ring", "vector")),
-    "poster": StartingViews("ring", "bars", "plexus", ("ridge", "wave", "vector", "spectrum")),
+    "poster": StartingViews("ring", "bars", "graph", ("ridge", "wave", "vector", "spectrum")),
 }
 
 _NOTHING_CHOSEN = PortraitSettings()
