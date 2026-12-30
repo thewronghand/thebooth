@@ -256,8 +256,9 @@ def test_the_size_on_screen_follows_the_slider(
     assert len([key for key in normal if key[0] == "JP"]) == len(units)
     for scaled in (60, 80, 95):
         for key, size in _drawn_sizes(units, lyric_scale=scaled, **values).items():
-            floor = 24 if key[0] == "JP" else 0
-            wanted = max(normal[key] * scaled / 100, min(normal[key], floor))
+            # 칸 안에서는 원문이 읽을 수 있는 크기에서 멈추면 발음과 번역도 함께 멈춘다.
+            smallest = 24 / normal["JP", key[1]] if key[0] == "JP" or "layout" in values else 0
+            wanted = normal[key] * max(scaled / 100, min(1, smallest))
             assert size == pytest.approx(wanted, abs=0.6), (scaled, key)
     for scaled in (105, 140, 180):
         for key, size in _drawn_sizes(units, lyric_scale=scaled, **values).items():
