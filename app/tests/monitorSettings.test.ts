@@ -89,8 +89,8 @@ describe('미리보기 화면 설정', () => {
   it('세로 화면은 가로와 따로 저장하고, 기본 구성은 저장하지 않는다', () => {
     const plain = initialMonitorSettings(song)
     expect(portraitPatch(plain.portrait)).toBeNull()
-    const upright = { ...plain, portrait: { ...plain.portrait, square: 'off' as const, sixth: 'wave' as const, lyricScale: 120, sources: { sixth: 'mr' as const, square: 'mr' as const } } }
-    const portrait = { square_view: 'off', sixth_view: 'wave', sixth_source: 'mr', lyric_scale: 120 }
+    const upright = { ...plain, portrait: { ...plain.portrait, square: 'off' as const, sixth: 'wave' as const, lyricScale: 120, boxTone: 'dark' as const, sources: { sixth: 'mr' as const, square: 'mr' as const } } }
+    const portrait = { square_view: 'off', sixth_view: 'wave', sixth_source: 'mr', lyric_scale: 120, box_tone: 'dark' }
     expect(screenPatch(plain, upright)).toEqual({ portrait })
     expect(screenPatch(upright, plain)).toEqual({ portrait: null })
     expect(screenPatch(upright, { ...upright, squareView: 'radar' })).toEqual({ square_view: 'radar' })
@@ -99,8 +99,8 @@ describe('미리보기 화면 설정', () => {
     expect([saved.squareView, saved.lyricScale]).toEqual(['off', 100])
   })
   it('세로 미리보기는 세로에서 고른 칸을 쓰고 배경과 테마는 함께 쓴다', () => {
-    const draft = { ...initialMonitorSettings(song), background: 'image' as const, screenTheme: 'rpg' as const, layout: 'tall' as const, squareView: 'graph' as const, portrait: portraitSettings({ third_view: 'off' }) }
-    expect(uprightSettings(draft)).toMatchObject({ layout: 'panel', background: 'image', screenTheme: 'rpg', squareView: 'radar', thirdView: 'off', sixthView: 'spectrum', lyricScale: 100 })
+    const draft = { ...initialMonitorSettings(song), background: 'image' as const, screenTheme: 'rpg' as const, layout: 'tall' as const, squareView: 'graph' as const, boxTone: 'dark' as const, portrait: portraitSettings({ third_view: 'off' }) }
+    expect(uprightSettings(draft)).toMatchObject({ layout: 'panel', background: 'image', screenTheme: 'rpg', squareView: 'radar', thirdView: 'off', sixthView: 'spectrum', lyricScale: 100, boxTone: 'light' })
     expect(splitLayout({ layout: 'panel', background: 'solid' })).toBe('panel')
   })
 })

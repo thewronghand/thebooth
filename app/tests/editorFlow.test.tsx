@@ -1226,10 +1226,10 @@ describe('편집기 상단과 화면 설정', () => {
     const choose = async (layout: LayoutChoice | undefined) => { (layoutPicker().props.onChange as (layout: LayoutChoice | undefined) => void)(layout); await parent!.flush() }
     const select = (label: string) => element(parent!.tree, (item) => item.type === Select && (item.props['aria-label'] === label || item.props.label === label))
     const pick = async (label: string, value: string) => { (select(label).props.onValueChange as (value: string) => void)(value); await parent!.flush() }
-    const slots = () => { return { ...pickedViews(), layout: visualizerPicker().props.layout, tone: select('박스 색').props.value } }
+    const slots = () => { return { ...pickedViews(), layout: visualizerPicker().props.layout, tone: select('밝기').props.value } }
     const BEFORE = { square: 'graph', wide: 'off', layout: undefined, tone: 'auto' }
 
-    it('세로 그림을 고르면 박스 색을 밝게 하고 꺼진 칸만 채우며, 적용을 눌러야 저장한다', async () => {
+    it('세로 그림을 고르면 밝기를 라이트로 하고 꺼진 칸만 채우며, 적용을 눌러야 저장한다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())
       api = { ...api, updateSong } as unknown as Api
       await mount(imaged())
@@ -1257,10 +1257,13 @@ describe('편집기 상단과 화면 설정', () => {
       await parent!.flush()
       ;(element(parent!.tree, (item) => item.type === LyricScaleInput).props.onChange as (scale: number) => void)(80)
       await parent!.flush()
+      expect([(shown() as { boxTone: string }).boxTone, select('밝기').props.value]).toEqual(['light', 'light'])
+      await pick('밝기', 'dark')
+      expect(select('밝기').props.value).toBe('dark')
       await turn('landscape')
       expect(slots()).toEqual(BEFORE)
       await apply()
-      expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { portrait: { sixth_view: 'ridge', lyric_scale: 80 } } })
+      expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { portrait: { sixth_view: 'ridge', lyric_scale: 80, box_tone: 'dark' } } })
     })
     it('적용하기 전에 전체 배경이나 단색으로 돌아가면 고르기 전 값으로 되돌린다', async () => {
       await mount(imaged())
@@ -1361,7 +1364,7 @@ describe('편집기 상단과 화면 설정', () => {
       expect(slots()).toEqual(BEFORE)
       expect(applyButton().props.disabled).toBe(true)
     })
-    it('저장된 세로 그림에서 가사 판으로 바꾸면 고른 칸과 박스 색을 그대로 두고 레이아웃만 저장한다', async () => {
+    it('저장된 세로 그림에서 가사 판으로 바꾸면 고른 칸과 밝기를 그대로 두고 레이아웃만 저장한다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())
       api = { ...api, updateSong } as unknown as Api
       const kept = { square: 'off', wide: 'bars', second: 'graph', tone: 'dark' }
@@ -1386,14 +1389,14 @@ describe('편집기 상단과 화면 설정', () => {
     it('세로 그림이면 자막 박스·불투명도·배경에 맞추기를 잠그고, 단색이면 세로 그림 카드를 잠근다', async () => {
       await mount(imaged())
       const reasons = () => { const found: unknown[] = []; findElement(parent!.tree, (item) => { if (item.type === LockTip) found.push(item.props.reason); return false }); return found }
-      const auto = () => (select('박스 색').props.options as { value: string; disabled?: boolean }[]).find(({ value }) => value === 'auto')!.disabled
+      const auto = () => (select('밝기').props.options as { value: string; disabled?: boolean }[]).find(({ value }) => value === 'auto')!.disabled
       const BOX = '「세로 그림」에서는 자막 박스를 쓰지 않습니다.'
       expect([reasons().includes(BOX), auto(), layoutPicker().props.splitLock]).toEqual([false, false, null])
       await choose('tall')
       expect(reasons().filter((reason) => reason === BOX)).toHaveLength(2)
       expect(auto()).toBe(true)
       expect(element(parent!.tree, (item) => item.type === BoxOpacityInput).props.disabled).toBe(true)
-      expect(select('박스 색').props.disabled).toBe(false)
+      expect(select('밝기').props.disabled).toBe(false)
       await pick('미리보기 배경', 'solid')
       expect(layoutPicker().props).toMatchObject({ splitLock: '배경이 단색이면 고를 수 없습니다.', value: undefined })
       expect(reasons()).not.toContain(BOX)
@@ -1554,11 +1557,11 @@ describe('편집기 상단과 화면 설정', () => {
     await apply()
     expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: expect.objectContaining({ square_source: 'vocals', second_source: 'mr' }) })
   })
-  it('박스 색을 적용하면 저장한다', async () => {
+  it('밝기를 적용하면 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, export_defaults: exportDefaults({ box: true }) })
-    const tone = () => element(parent!.tree, (item) => item.type === Select && item.props.label === '박스 색')
+    const tone = () => element(parent!.tree, (item) => item.type === Select && item.props.label === '밝기')
     expect(tone().props.value).toBe('dark')
     for (const value of ['light', 'auto', 'dark']) {
       ;(tone().props.onValueChange as (value: string) => void)(value); await parent!.flush()
@@ -1567,7 +1570,7 @@ describe('편집기 상단과 화면 설정', () => {
       expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { box_tone: value } })
     }
   })
-  it.each(['해상도', '배경', '박스 색'])('%s에서 지금 값을 다시 고르면 적용할 것이 없다', async (label) => {
+  it.each(['해상도', '배경', '밝기'])('%s에서 지금 값을 다시 고르면 적용할 것이 없다', async (label) => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, export_defaults: exportDefaults({ box: true }) })
@@ -1603,11 +1606,11 @@ describe('편집기 상단과 화면 설정', () => {
     ['예전 음정 막대만 켜면', { box: false, pitch_bars: true }, {}, false],
     ['모두 끄면', { box: false, square_view: 'off', wide_view: 'off' }, {}, true],
     ['비주얼라이저를 켰어도 음표가 없으면', { box: false, square_view: 'radar', wide_view: 'bars' }, { note_count: 0 }, true]
-  ] as const)('%s 박스 색과 불투명도의 잠금이 정해진다', async (_name, export_defaults, patch, locked) => {
+  ] as const)('%s 밝기와 불투명도의 잠금이 정해진다', async (_name, export_defaults, patch, locked) => {
     await mount({ ...song, ...patch, export_defaults: exportDefaults(export_defaults) })
-    expect(element(parent!.tree, (item) => item.type === Select && item.props.label === '박스 색').props.disabled).toBe(locked)
+    expect(element(parent!.tree, (item) => item.type === Select && item.props.label === '밝기').props.disabled).toBe(locked)
     expect(element(parent!.tree, (item) => item.type === BoxOpacityInput).props.disabled).toBe(locked)
-    expect(lockReason('박스 색')).toBe(locked ? '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.' : null)
+    expect(lockReason('밝기')).toBe(locked ? '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.' : null)
   })
   it.each([
     ['저장한 비주얼라이저 설정을', { square_view: 'graph', wide_view: 'rhythm' }, ['graph', 'rhythm']],

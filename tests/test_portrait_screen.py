@@ -22,8 +22,9 @@ from thebooth import library, portrait, subtitles
 from thebooth.screen_layout import FULL, PANEL, PANEL_PLAIN, ScreenLayout, choose_layout
 from thebooth.song import PortraitSettings, ScreenSettings
 from thebooth.song_export import Drawing
-from thebooth.tone import LIGHT
+from thebooth.tone import DARK, LIGHT
 from thebooth.video_options import Resolution
+from thebooth.visualizer.payload import layout_payload
 
 __all__ = ["fake_encoder", "pictured"]
 
@@ -97,12 +98,17 @@ def test_the_app_shows_the_same_starting_views() -> None:
 
 def test_portrait_settings_are_left_out_until_chosen() -> None:
     plain = ScreenSettings().model_dump()
-    for empty in (None, {}, {"lyric_scale": 100}, {"third_source": "both"}):
+    for empty in (None, {}, {"lyric_scale": 100}, {"third_source": "both"}, {"box_tone": "light"}):
         assert ScreenSettings.model_validate({"portrait": empty}).model_dump() == plain
-    chosen = {"square_view": "off", "sixth_source": "mr", "lyric_scale": 120}
+    chosen = {"square_view": "off", "sixth_source": "mr", "lyric_scale": 120, "box_tone": "dark"}
     saved = ScreenSettings.model_validate({"portrait": chosen})
     assert saved.model_dump()["portrait"] == chosen
-    for wrong in ({"third_view": "radar"}, {"lyric_scale": 10}, {"layout": "tall"}):
+    for wrong in (
+        {"third_view": "radar"},
+        {"lyric_scale": 10},
+        {"layout": "tall"},
+        {"box_tone": "auto"},
+    ):
         with pytest.raises(ValidationError):
             ScreenSettings.model_validate({"portrait": wrong})
 
@@ -161,6 +167,26 @@ def test_the_two_screens_are_chosen_separately(
     assert plain["portrait-smooth.ass"] != changed["portrait-smooth.ass"]
 
 
+@pytest.mark.parametrize("landscape", ["dark", "light", "auto"])
+def test_the_upright_screen_is_light_until_dark_is_chosen(
+    landscape: str,
+    tmp_path: Path,
+    fake_encoder: None,
+    pictured: tuple[library.Library, library.Song],
+) -> None:
+    lib, song = pictured
+    assert PANEL.split is not None
+    wide = {"background": "image", "layout": "tall", "box_tone": landscape}
+    expected = "dark" if landscape == "dark" else "light"
+    for chosen, tone in ((None, "light"), ({"box_tone": "dark"}, "dark")):
+        manifest, files, _ = _file(tmp_path, lib, song, portrait=chosen, **wide)
+        upright = manifest["screen"]["portrait"]
+        canvas = layout_payload(PANEL.split, LIGHT if tone == "light" else DARK)["canvas"]
+        assert upright["layout"]["canvas"] == canvas
+        assert json.loads(files["portrait-visualizer.json"])["shade"] == [[0.0, tone]]
+        assert json.loads(files["visualizer.json"])["shade"] == [[0.0, expected]]
+
+
 def test_the_video_does_not_know_about_the_upright_screen(
     tmp_path: Path, pictured: tuple[library.Library, library.Song]
 ) -> None:
@@ -176,7 +202,9 @@ def test_the_video_does_not_know_about_the_upright_screen(
         text: str = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
         return text
 
-    assert ass("chosen", portrait={"square_view": "trail", "lyric_scale": 60}) == ass("plain")
+    assert ass(
+        "chosen", portrait={"square_view": "trail", "lyric_scale": 60, "box_tone": "dark"}
+    ) == ass("plain")
 
 
 def test_a_plain_background_gives_the_picture_cell_to_the_radar(
@@ -195,7 +223,7 @@ def test_the_preview_and_the_phone_file_show_the_same_upright_screen(
 ) -> None:
     lib, song = pictured
     base = f"/songs/{song.id}"
-    chosen = {"square_view": "trail", "lyric_scale": 80}
+    chosen = {"square_view": "trail", "lyric_scale": 80, "box_tone": "dark"}
     with song_client(tmp_path) as client:
 
         def patch(value: object) -> dict[str, Any]:
@@ -209,6 +237,7 @@ def test_the_preview_and_the_phone_file_show_the_same_upright_screen(
         assert "portrait" not in patch({"portrait": None})
 
         shown = {**VIEWS, "square_view": "trail", "layout": "panel", "background": "image"}
+        shown["box_tone"] = "dark"
         body = {"resolution": "1280x720", "box": True, "box_opacity": 60, "draft": []}
         url = f"{base}/preview/subtitles"
         answer = client.post(url, headers=HEADERS, json={**body, **shown, "lyric_scale": 80})

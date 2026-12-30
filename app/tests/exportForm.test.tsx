@@ -113,7 +113,7 @@ describe('내보내기 영상 설정', () => {
     const current: Song = { ...song, background: { filename: 'background.png', original_name: '사진.png' } }
     const form = { ...initialExport(null), formats: ['mp4'] as ('mp3' | 'mp4')[], background: 'image' as const, layout: 'tall' as const, box_tone: 'light' as const, lyric_scale: 120, square_view: 'radar' as const, second_view: 'graph' as const, wide_view: 'bars' as const }
     const render = (value: ExportSettings) => renderToStaticMarkup(<ExportForm song={current} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={value} onChange={() => {}} />)
-    expect(render(form)).toContain('1280×720 · 세로 그림 · 배경 이미지 · 밝은 바탕 · 가사 120% · Radar + Graph + Pitch Bars<')
+    expect(render(form)).toContain('1280×720 · 세로 그림 · 배경 이미지 · 라이트 · 가사 120% · Radar + Graph + Pitch Bars<')
     const solid = render({ ...form, background: 'solid' })
     expect(solid).toContain('단색 · 박스 없음 · 가사 120% · Radar + Pitch Bars(밝은 바탕 60%)')
     expect(solid).not.toContain('세로 그림')

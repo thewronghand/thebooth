@@ -129,6 +129,7 @@ export interface PortraitDefaults {
   fifth_source?: 'vocals' | 'mr' | 'both'
   sixth_source?: 'vocals' | 'mr' | 'both'
   lyric_scale?: number
+  box_tone?: 'dark' | 'light'
 }
 export interface PreviewPeak { reduction_db: number }
 export interface PreviewSubtitles { ass: string; overflow: number; layout?: SceneLayout; words?: LyricWord[] }

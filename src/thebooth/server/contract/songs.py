@@ -7,7 +7,7 @@ from typing import Annotated, Literal, NotRequired, TypedDict
 from thebooth.screen_layout import LayoutChoice
 from thebooth.server.contract.common import UNUSED, MrMethod, SongStatus, Variant
 from thebooth.server.contract.jobs import AlignmentIssues, JobSnapshot
-from thebooth.tone import ToneChoice
+from thebooth.tone import Tone, ToneChoice
 from thebooth.video_options import Background as VideoBackground
 from thebooth.video_options import Resolution
 from thebooth.visualizer.common import ScreenTheme, SmallView, SoundSource, SquareView, WideView
@@ -46,6 +46,7 @@ class PortraitDefaults(TypedDict):
     fifth_source: NotRequired[SoundSource]
     sixth_source: NotRequired[SoundSource]
     lyric_scale: NotRequired[int]
+    box_tone: NotRequired[Tone]
 
 
 class ExportDefaults(TypedDict):
