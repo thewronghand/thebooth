@@ -41,7 +41,11 @@ export function screenPanel(song: Song, screen: ScreenSettings, inputs: InputDra
   const boxLock = sourceless || split || draft.box || visualizerOn({ square: visualizer.square, wide: visualizer.wide }) ? null : '자막 박스나 비주얼라이저를 켜면 바꿀 수 있습니다.'
   const locked = sourceless || busy || screen.pending || titlesPending
   const { background, box, outlinesOff = [] } = draft
-  const outline = (disabled: boolean) => (area: OutlineArea, name: string) => <OutlineCheck name={name} shown={!outlinesOff.includes(area)} lock={outlineLock(area, { layout, background, lyrics: hasAlignedLyrics(song), box, views: visualizer })} disabled={disabled} onChange={(shown) => {
+  const outlineReason = (area: OutlineArea) => {
+    const lock = outlineLock(area, { layout, background, lyrics: hasAlignedLyrics(song), box, views: visualizer })
+    return lock && area !== 'background' && area !== 'lyrics' ? visualizerLock ?? lock : lock
+  }
+  const outline = (disabled: boolean) => (area: OutlineArea, name: string) => <OutlineCheck name={name} shown={!outlinesOff.includes(area)} lock={outlineReason(area)} disabled={disabled} onChange={(shown) => {
     const next = withOutline(outlinesOff, area, shown)
     if (upright) editPortrait({ outlinesOff: next })
     else edit({ outlinesOff: next })

@@ -1579,8 +1579,8 @@ describe('편집기 상단과 화면 설정', () => {
       expect(element(parent!.tree, (item) => item.type === ScreenThemePicker).props.dotsLock).not.toBeNull()
     })
     it('음표가 없는 곡도 「띠」의 칸 줄은 고를 수 있게 목록을 열어 둔다', async () => {
-      const picker = async (layout: 'strip' | 'tall') => { await mount({ ...imaged({ layout }), note_count: 0 }); const { disabled, viewsLocked } = visualizerPicker().props; const outline = outlineOf('wide'); parent!.unmount(); return { disabled, viewsLocked, outline: [outline.disabled, outline.lock] } }
-      expect(await picker('strip')).toEqual({ disabled: false, viewsLocked: true, outline: [false, null] })
+      const picker = async (layout: 'strip' | 'tall') => { await mount({ ...imaged({ layout }), note_count: 0 }); const { disabled, viewsLocked } = visualizerPicker().props; const outline = outlineOf('wide'); const small = outlineOf('third').lock; parent!.unmount(); return { disabled, viewsLocked, outline: [outline.disabled, outline.lock], small } }
+      expect(await picker('strip')).toEqual({ disabled: false, viewsLocked: true, outline: [false, null], small: '이 곡에 음표가 없습니다.' })
       expect(await picker('tall')).toMatchObject({ disabled: true, viewsLocked: true })
     })
     it('세로에서 끈 외곽선은 가로와 따로 저장한다', async () => {
