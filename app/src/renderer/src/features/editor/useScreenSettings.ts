@@ -14,8 +14,10 @@ interface Step extends Screen { previous: Step | null }
 
 const differs = (before: Screen, after: Screen): boolean => Object.keys(screenPatch(before.settings, after.settings)).length > 0
 
+const customizes = (settings: EditorSettings, patch: Partial<EditorSettings>): boolean => Object.keys(layoutSlots(settings)).some((slot) => slot in patch)
+
 function edited({ settings, beforeSplit }: Screen, patch: Partial<EditorSettings>): Screen {
-  if (patch.background !== 'solid') return { settings: { ...settings, ...patch }, beforeSplit }
+  if (patch.background !== 'solid') return { settings: { ...settings, ...patch }, beforeSplit: customizes(settings, patch) ? null : beforeSplit }
   return { settings: { ...settings, ...beforeSplit, ...patch }, beforeSplit: null }
 }
 

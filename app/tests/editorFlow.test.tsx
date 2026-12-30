@@ -1365,6 +1365,15 @@ describe('편집기 상단과 화면 설정', () => {
       await choose(undefined)
       expect(slots()).toEqual(BEFORE)
     })
+    it('레이아웃을 고른 뒤 칸을 직접 바꾸면 전체 배경에 다녀와도 고른 칸을 그대로 둔다', async () => {
+      await mount(imaged())
+      await choose('tall')
+      chooseViews({ square: 'ring', wide: 'heat', second: 'trail' }); await parent!.flush()
+      await choose(undefined)
+      expect(slots()).toMatchObject({ square: 'ring', wide: 'heat', layout: undefined })
+      await choose('tall')
+      expect(slots()).toMatchObject({ square: 'ring', wide: 'heat', second: 'trail', layout: 'tall' })
+    })
     it('콜라주는 둘째 칸을 Melody Trail로 채운다', async () => {
       await mount(imaged())
       await choose('collage')
@@ -1449,7 +1458,7 @@ describe('편집기 상단과 화면 설정', () => {
       await choose(undefined)
       expect(slots()).toEqual(BEFORE)
     })
-    it('저장된 세로 그림에서 가사 판으로 바꾸면 고른 칸과 밝기을 그대로 둔다', async () => {
+    it('저장된 세로 그림에서 가사 판으로 바꾸면 고른 칸과 밝기를 그대로 둔다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())
       api = { ...api, updateSong } as unknown as Api
       const kept = { square: 'off', wide: 'bars', second: 'graph', tone: 'dark' }
@@ -1640,7 +1649,7 @@ describe('편집기 상단과 화면 설정', () => {
     await parent!.flush()
     expect(savedDefaults(updateSong)).toMatchObject({ square_source: 'vocals', second_source: 'mr' })
   })
-  it('밝기을 고르면 저장한다', async () => {
+  it('밝기를 고르면 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, export_defaults: exportDefaults({ box: true }) })
@@ -1850,6 +1859,26 @@ describe('편집기 상단과 화면 설정', () => {
     const boxLine = element(parent!.tree, (item) => item.type === 'label' && Array.isArray(item.props.children) && (item.props.children as unknown[]).includes('자막 박스'))
     expect(element(boxLine.props.children as ReactNode, (item) => item.type === Checkbox.Line).props.checked).toBe(keptBox)
     expect(undoButton().props.disabled).toBe(true)
+  })
+  it.each([[false, '성공'], [false, '실패'], [true, '성공'], [true, '실패']] as const)('화면 설정을 저장하는 동안 배경 이미지를 바꾸면 앞 저장이 끝난 뒤 바꾸고 마지막 값까지 저장한다 (삭제=%s, 앞 저장 %s)', async (remove, first) => {
+    const picture = { filename: 'background.png', original_name: '배경.png' }
+    const changed: Song = remove ? song : { ...song, background: picture }
+    const { updateSong, finish, fail, patches } = heldSaves()
+    const swap = vi.fn().mockResolvedValue(changed)
+    api = { ...api, setBackground: swap, deleteBackground: swap, updateSong } as unknown as Api
+    Object.assign(window, { thebooth: { openFile: vi.fn().mockResolvedValue('/tmp/background.png') } })
+    await mount(remove ? { ...song, background: picture } : song)
+    await pickIn('미리보기 해상도', '1920x1080')
+    click(remove ? element(parent!.tree, (item) => item.type === IconAction && item.props.label === '배경 이미지 지우기') : button(parent!.tree, '배경 이미지 고르기'))
+    await parent!.flush(); await parent!.flush()
+    expect(swap).not.toHaveBeenCalled()
+    await (first === '성공' ? finish(0) : fail(0))
+    expect(swap).toHaveBeenCalledOnce()
+    const background = remove ? 'solid' : 'image'
+    expect(patches().slice(1)).toEqual([{ export_defaults: expect.objectContaining({ background }) as unknown }])
+    await finish(1)
+    expect(updateSong).toHaveBeenCalledTimes(2)
+    expect(monitorSettings()).toMatchObject({ background, resolution: first === '성공' ? '1920x1080' : '1280x720' })
   })
   it('배경 이미지를 지우면 남은 단색 배경도 곡 설정에 저장한다', async () => {
     const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' } }
