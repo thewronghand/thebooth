@@ -9,7 +9,7 @@ export interface AlignmentIssues {
   resolved_blocks?: number[]
   log_path: string | null
 }
-export type AnyLayout = 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge' | 'scene' | 'panel'
+export type AnyLayout = 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge' | 'scene' | 'panel' | 'cinema' | 'poster'
 export interface Countdown { min_gap: number }
 export interface DeletedModel { deleted: number }
 export interface DeletedSong { deleted_path: string }
@@ -116,6 +116,7 @@ export interface PendingVisualizerRequest { id: string; frames: number }
 export interface PictureCloseup { box: LayerBox; zoom: number; focus: [number, number] }
 export interface PlaybackKeys { semitones: number[] }
 export interface PortraitDefaults {
+  layout?: 'panel' | 'cinema' | 'poster'
   square_view?: SquareView
   wide_view?: 'off' | 'bars' | 'heat' | 'rhythm'
   second_view?: SquareView

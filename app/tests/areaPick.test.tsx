@@ -66,6 +66,16 @@ it('나눈 레이아웃은 꺼 둔 칸도 누를 수 있고, 전체 배경은 �
   expect(slotNames(undefined, 'graph', 'off')).toEqual(['왼쪽 비주얼라이저 고르기'])
 })
 
+it.each([
+  ['cinema', ['가운데 왼쪽', '가운데 오른쪽', '맨 아래 왼쪽', '맨 아래 오른쪽', '가로로 긴 칸']],
+  ['poster', ['위 첫째', '위 둘째', '위 셋째', '맨 아래 왼쪽', '맨 아래 가운데', '맨 아래 오른쪽', '가사 아래']]
+] as const)('세로 %s의 칸은 화면에 놓인 자리로 부르고, 없는 칸의 버튼은 만들지 않는다', (layout, places) => {
+  const box = [0, 0, 100, 100]
+  const boxes = { square: box, wide: box, second: box, third: box, fourth: box, ...(layout === 'poster' && { fifth: box, sixth: box }) }
+  const scene = { ...sceneOf(layout, 'ridge', 'bars'), data: { boxes, layout: { name: layout } } } as unknown as ShownScene
+  expect(names(buttons({ layout, scene })).filter((name) => String(name).includes('비주얼라이저'))).toEqual(places.map((place) => `${place} 비주얼라이저 고르기`))
+})
+
 describe('고른 영역', () => {
   const shown = { layout: 'tall' as AnyLayout | undefined, panel: true }
   let pick!: AreaPick

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from thebooth.screen_layout import LandscapeArea, LayoutChoice, OutlineArea
+from thebooth.screen_layout import LandscapeArea, LayoutChoice, OutlineArea, PortraitChoice
 from thebooth.server.contract.common import UNUSED, MrMethod, SongStatus, Variant
 from thebooth.server.contract.jobs import AlignmentIssues, JobSnapshot
 from thebooth.tone import Tone, ToneChoice
@@ -32,6 +32,7 @@ class Countdown(TypedDict):
 class PortraitDefaults(TypedDict):
     """폰을 세워 부를 때의 화면. 정하지 않은 값은 보내지 않는다."""
 
+    layout: NotRequired[PortraitChoice]
     square_view: NotRequired[SquareView]
     wide_view: NotRequired[WideView]
     second_view: NotRequired[SquareView]

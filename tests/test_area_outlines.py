@@ -19,11 +19,15 @@ from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
 from thebooth import library, subtitles
 from thebooth.screen_layout import (
+    CINEMA,
+    CINEMA_PLAIN,
     COLLAGE_SMALL,
     GAUGE,
     OUTLINE_AREAS,
     PANEL,
     PANEL_PLAIN,
+    POSTER,
+    POSTER_PLAIN,
     SCENE,
     SHEET,
     STRIP,
@@ -46,7 +50,19 @@ from thebooth.visualizer.payload import VisualizerFrameSpec, slot_boxes
 
 __all__ = ["fake_encoder", "pictured"]
 
-SEPARATE = [TALL, SHEET, COLLAGE_SMALL, GAUGE, SCENE, PANEL, PANEL_PLAIN]
+SEPARATE = [
+    TALL,
+    SHEET,
+    COLLAGE_SMALL,
+    GAUGE,
+    SCENE,
+    PANEL,
+    PANEL_PLAIN,
+    CINEMA,
+    CINEMA_PLAIN,
+    POSTER,
+    POSTER_PLAIN,
+]
 Pictured = tuple[library.Library, library.Song]
 
 
@@ -374,6 +390,8 @@ LINED_UP: dict[str, tuple[ScreenLayout, dict[str, list[Box | None]]]] = {
         },
     ),
     "panel": (PANEL, {"sides": [PANEL.wide]}),
+    "cinema": (CINEMA, {"sides": [CINEMA.wide]}),
+    "poster": (POSTER, {"sides": [POSTER.wide]}),
 }
 EDGES = {"left": (0,), "top": (1,), "right": (2,), "bottom": (3,), "sides": (0, 2)}
 

@@ -19,12 +19,23 @@ from tests.test_screen_layout import pictured
 from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
 from thebooth import library, portrait, subtitles
-from thebooth.screen_layout import FULL, PANEL, PANEL_PLAIN, ScreenLayout, choose_layout
+from thebooth.screen_layout import (
+    CINEMA,
+    CINEMA_PLAIN,
+    FULL,
+    PANEL,
+    PANEL_PLAIN,
+    POSTER,
+    POSTER_PLAIN,
+    PortraitChoice,
+    ScreenLayout,
+    choose_layout,
+)
 from thebooth.song import PortraitSettings, ScreenSettings
 from thebooth.song_export import Drawing
 from thebooth.tone import DARK, LIGHT
 from thebooth.video_options import Resolution
-from thebooth.visualizer.payload import layout_payload
+from thebooth.visualizer.payload import layout_payload, slot_boxes
 
 __all__ = ["fake_encoder", "pictured"]
 
@@ -38,68 +49,103 @@ VIEWS = {
     "fifth_view": "vector",
     "sixth_view": "spectrum",
 }
+SLOTS = ("square", "wide", "second", "third", "fourth", "fifth", "sixth")
 
 
-def test_the_background_decides_which_panel_is_used() -> None:
-    assert choose_layout("panel", "image") is PANEL and choose_layout("panel", "source") is PANEL
-    assert choose_layout("panel", "solid") is PANEL_PLAIN
-    assert PANEL_PLAIN.split is not None and PANEL_PLAIN.split.picture is None
+UPRIGHT: dict[PortraitChoice, tuple[ScreenLayout, ScreenLayout]] = {
+    "panel": (PANEL, PANEL_PLAIN),
+    "cinema": (CINEMA, CINEMA_PLAIN),
+    "poster": (POSTER, POSTER_PLAIN),
+}
 
 
-@pytest.mark.parametrize("layout", [PANEL, PANEL_PLAIN])
-def test_the_panel_cells_fit_the_upright_screen(layout: ScreenLayout) -> None:
+@pytest.mark.parametrize("name", UPRIGHT)
+def test_the_background_decides_which_cells_are_used(name: PortraitChoice) -> None:
+    pictured, plain = UPRIGHT[name]
+    assert choose_layout(name, "image") is pictured and choose_layout(name, "source") is pictured
+    assert choose_layout(name, "solid") is plain
+    for layout in (pictured, plain):
+        assert layout.split is not None and layout.split.name == name
+        assert (layout.split.picture is None) is (layout is plain)
+
+
+@pytest.mark.parametrize("layout", [*itertools.chain(*UPRIGHT.values())])
+def test_the_cells_fit_the_upright_screen(layout: ScreenLayout) -> None:
     split, (width, height) = layout.split, layout.size
     assert split is not None and split.second is not None and height > width
-    boxes = [split.lyrics, split.second, split.footer, layout.wide, layout.square, *split.small]
+    assert layout.wide_alone == layout.wide
+    boxes = [split.frame, split.second, split.footer, layout.wide, layout.square, *split.small]
     boxes += [split.picture] if split.picture is not None else []
     for left, top, right, bottom in boxes:
         assert 0 <= left < right <= width and 0 <= top < bottom <= height
         assert all(value % 2 == 0 for value in (left, top, right, bottom))
+    inside = [low - high for low, high in zip(split.lyrics, split.frame, strict=True)]
+    assert min(inside[:2]) >= 0 and max(inside[2:]) <= 0
     for one, two in itertools.combinations(boxes, 2):
         assert one[2] <= two[0] or two[2] <= one[0] or one[3] <= two[1] or two[3] <= one[1]
 
 
+@pytest.mark.parametrize("name", UPRIGHT)
 @pytest.mark.parametrize(("resolution", "factor"), [("1280x720", 1.0), ("1920x1080", 1.5)])
 def test_the_lyrics_stay_in_their_cell_on_the_upright_screen(
-    resolution: Resolution, factor: float
+    resolution: Resolution, factor: float, name: PortraitChoice
 ) -> None:
+    layout = UPRIGHT[name][0]
     look = subtitle_look(
         resolution=resolution,
         ruby=True,
         title="종이배",
         artist="Sample Band",
         title_card=4.0,
-        layout=PANEL,
+        layout=layout,
         shade=LIGHT,
         duration=22.0,
     )
     ass, overflow = subtitles.generate_with_warnings(UNITS, aligned(), look)
     assert overflow == 0
     assert f"PlayResX: {720 * factor:g}\nPlayResY: {1560 * factor:g}\n" in ass
-    assert PANEL.split is not None
-    left, top, right, bottom = (value * factor for value in PANEL.split.lyrics)
+    assert layout.split is not None
+    left, top, right, bottom = (value * factor for value in layout.split.lyrics)
+    aligned_at = ("8", (left + right) / 2) if name == "cinema" else ("7", left)
     lines = re.findall(r"Dialogue: .*?,(JP|PRON|TRANS|NEXT),.*?\\an(\d)\\pos\((\d+),(\d+)\)", ass)
     assert {style for style, *_ in lines} == {"JP", "PRON", "TRANS", "NEXT"}
     for _, anchor, x, y in lines:
-        assert (anchor, int(x)) == ("7", left) and top <= int(y) < bottom
+        assert (anchor, int(x)) == aligned_at and top <= int(y) < bottom
     assert all(int(x) <= right for x in re.findall(r"RUBY.*?\\pos\((\d+),", ass))
 
 
 def test_the_app_shows_the_same_starting_views() -> None:
     text = (APP / "features/editor/portraitSettings.ts").read_text(encoding="utf-8")
-    listed = re.search(r"PORTRAIT_VIEWS = \{(.*?)\}", text, re.DOTALL)
+    listed = re.search(r"UPRIGHT_VIEWS.*? = \{\n(.*?)\n\}", text, re.DOTALL)
     assert listed is not None
-    shown = dict(re.findall(r"(\w+): '(\w+)'", listed[1]))
-    assert {f"{slot}_view": view for slot, view in shown.items()} == VIEWS
-    chosen = portrait.portrait_slots(PortraitSettings(), PANEL)
-    squares = (*chosen.squares[:1], chosen.wide, *chosen.squares[1:])
-    assert squares == tuple(VIEWS.values())
+    shown = {
+        name: dict(re.findall(r"(\w+): '(\w+)'", views))
+        for name, views in re.findall(r"(\w+): \{(.*?)\}", listed[1])
+    }
+    assert set(shown) == set(UPRIGHT) == set(portrait.STARTING_VIEWS)
+    assert {f"{slot}_view": view for slot, view in shown["panel"].items()} == VIEWS
+    for name, layouts in UPRIGHT.items():
+        for layout in layouts:
+            chosen = portrait.portrait_slots(PortraitSettings(layout=name), layout)
+            squares = [chosen.square, chosen.wide, *chosen.squares[1:]]
+            drawn = {slot: view for slot, view in zip(SLOTS, squares, strict=True) if view}
+            assert drawn == shown[name]
+            assert set(drawn) == set(slot_boxes(layout, True))
 
 
 def test_portrait_settings_are_left_out_until_chosen() -> None:
     plain = ScreenSettings().model_dump()
-    for empty in (None, {}, {"lyric_scale": 100}, {"third_source": "both"}, {"box_tone": "light"}):
+    for empty in (
+        None,
+        {},
+        {"lyric_scale": 100},
+        {"third_source": "both"},
+        {"box_tone": "light"},
+        {"layout": "panel"},
+    ):
         assert ScreenSettings.model_validate({"portrait": empty}).model_dump() == plain
+    kept = {"layout": "cinema", "sixth_view": "ridge", "outlines_off": ["fifth"]}
+    assert ScreenSettings.model_validate({"portrait": kept}).model_dump()["portrait"] == kept
     chosen = {"square_view": "off", "sixth_source": "mr", "lyric_scale": 120, "box_tone": "dark"}
     saved = ScreenSettings.model_validate({"portrait": chosen})
     assert saved.model_dump()["portrait"] == chosen
@@ -202,9 +248,10 @@ def test_the_video_does_not_know_about_the_upright_screen(
         text: str = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
         return text
 
-    assert ass(
-        "chosen", portrait={"square_view": "trail", "lyric_scale": 60, "box_tone": "dark"}
-    ) == ass("plain")
+    plain = ass("plain")
+    chosen = {"square_view": "trail", "lyric_scale": 60, "box_tone": "dark"}
+    for name in UPRIGHT:
+        assert ass(name, portrait={"layout": name, **chosen}) == plain
 
 
 def test_a_plain_background_gives_the_picture_cell_to_the_radar(
@@ -218,12 +265,20 @@ def test_a_plain_background_gives_the_picture_cell_to_the_radar(
     assert drawn["boxes"]["square"] == list(PANEL_PLAIN.square)
 
 
+@pytest.mark.parametrize("name", UPRIGHT)
 def test_the_preview_and_the_phone_file_show_the_same_upright_screen(
-    tmp_path: Path, fake_encoder: None, pictured: tuple[library.Library, library.Song]
+    name: PortraitChoice,
+    tmp_path: Path,
+    fake_encoder: None,
+    pictured: tuple[library.Library, library.Song],
 ) -> None:
     lib, song = pictured
     base = f"/songs/{song.id}"
     chosen = {"square_view": "trail", "lyric_scale": 80, "box_tone": "dark"}
+    if name != "panel":
+        chosen["layout"] = name
+    slots = portrait.portrait_slots(PortraitSettings(layout=name), UPRIGHT[name][0])
+    views = zip(SLOTS, [slots.square, slots.wide, *slots.squares[1:]], strict=True)
     with song_client(tmp_path) as client:
 
         def patch(value: object) -> dict[str, Any]:
@@ -236,7 +291,8 @@ def test_the_preview_and_the_phone_file_show_the_same_upright_screen(
         assert patch({"box": True})["portrait"] == chosen
         assert "portrait" not in patch({"portrait": None})
 
-        shown = {**VIEWS, "square_view": "trail", "layout": "panel", "background": "image"}
+        shown: dict[str, object] = {f"{slot}_view": view for slot, view in views if view}
+        shown |= {"square_view": "trail", "layout": name, "background": "image"}
         shown["box_tone"] = "dark"
         body = {"resolution": "1280x720", "box": True, "box_opacity": 60, "draft": []}
         url = f"{base}/preview/subtitles"
@@ -256,3 +312,51 @@ def test_the_preview_and_the_phone_file_show_the_same_upright_screen(
         return [line for line in ass.splitlines() if ",FOOT," in line and "\\p1" in line]
 
     assert spots(preview["ass"]) == spots(files["portrait-smooth.ass"].decode()) != []
+
+
+@pytest.mark.parametrize("background", ["image", "solid"])
+def test_the_phone_file_carries_the_chosen_layout_without_its_missing_cells(
+    background: str,
+    tmp_path: Path,
+    fake_encoder: None,
+    pictured: tuple[library.Library, library.Song],
+) -> None:
+    lib, song = pictured
+    chosen = {
+        "square_view": "trail",
+        "sixth_view": "plexus",
+        "sixth_source": "mr",
+        "outlines_off": ["second", "sixth"],
+    }
+    cinema, files, _ = _file(
+        tmp_path, lib, song, background=background, portrait={"layout": "cinema", **chosen}
+    )
+    assert cinema["version"] == 1
+    upright = cinema["screen"]["portrait"]
+    drawn = upright["visualizer"]
+    views = {slot: drawn[slot] for slot in SLOTS if slot in drawn}
+    assert views == {
+        "square": "trail",
+        "wide": "bars",
+        "second": "graph",
+        "third": "ring",
+        "fourth": "vector",
+    }
+    assert (upright["layout"]["name"], "picture" in upright["layout"]) == (
+        "cinema",
+        background == "image",
+    )
+    assert drawn["outlines_off"] == ["second"] and set(drawn["sources"].values()) == {"both"}
+    data = json.loads(files["portrait-visualizer.json"])
+    layout = UPRIGHT["cinema"][background == "solid"]
+    assert data["boxes"] == json.loads(json.dumps(slot_boxes(layout, True)))
+    assert set(data["sound"]) == {"both"}
+
+    poster, _, _ = _file(
+        tmp_path, lib, song, background=background, portrait={"layout": "poster", **chosen}
+    )
+    again = poster["screen"]["portrait"]["visualizer"]
+    assert [again[slot] for slot in SLOTS] == [
+        *("trail", "bars", "graph", "ridge", "wave", "vector", "plexus")
+    ]
+    assert again["sources"]["sixth"] == "mr" and again["outlines_off"] == ["second", "sixth"]

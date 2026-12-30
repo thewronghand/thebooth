@@ -15,7 +15,7 @@ from thebooth.video_options import Background, Closeup
 Box = tuple[float, float, float, float]
 LayoutChoice = Literal["tall", "sheet", "collage", "strip", "gauge", "scene"]
 # 폰을 세워 부를 때의 레이아웃. MP4에는 쓰지 않는다.
-PortraitChoice = Literal["panel"]
+PortraitChoice = Literal["panel", "cinema", "poster"]
 type AnyLayout = LayoutChoice | PortraitChoice
 # 외곽선을 따로 끄는 영역. 「배경」은 그림 칸과 확대한 그림 칸을 함께 가리킨다.
 LandscapeArea = Literal[
@@ -241,7 +241,82 @@ assert PANEL.split is not None
 PANEL_PLAIN = replace(
     PANEL, square=(28.0, 94.0, 692.0, 404.0), split=replace(PANEL.split, picture=None)
 )
-_SPLITS: dict[LayoutChoice, ScreenLayout] = {
+_CINEMA_WIDE: Box = (28.0, 722.0, 692.0, 976.0)
+CINEMA = ScreenLayout(
+    square=(28.0, 996.0, 350.0, 1198.0),
+    wide=_CINEMA_WIDE,
+    wide_alone=_CINEMA_WIDE,
+    split=Split(
+        name="cinema",
+        picture=(0.0, 82.0, 720.0, 488.0),
+        lyrics=(42.0, 516.0, 678.0, 698.0),
+        frame=(28.0, 504.0, 692.0, 706.0),
+        second=(28.0, 1218.0, 350.0, 1420.0),
+        footer=(28.0, 1444.0, 692.0, 1472.0),
+        lyric_size=44.0,
+        next_top=654.0,
+        small=((370.0, 996.0, 692.0, 1198.0), (370.0, 1218.0, 692.0, 1420.0)),
+        caption=True,
+    ),
+    size=PORTRAIT,
+)
+assert CINEMA.split is not None
+_CINEMA_PLAIN_WIDE: Box = (28.0, 94.0, 692.0, 488.0)
+CINEMA_PLAIN = replace(
+    CINEMA,
+    square=(28.0, 722.0, 350.0, 1062.0),
+    wide=_CINEMA_PLAIN_WIDE,
+    wide_alone=_CINEMA_PLAIN_WIDE,
+    split=replace(
+        CINEMA.split,
+        picture=None,
+        second=(28.0, 1082.0, 350.0, 1420.0),
+        small=((370.0, 722.0, 692.0, 1062.0), (370.0, 1082.0, 692.0, 1420.0)),
+    ),
+)
+_POSTER_WIDE: Box = (28.0, 1032.0, 692.0, 1236.0)
+_POSTER_BOTTOM: tuple[Box, ...] = (
+    (28.0, 1256.0, 236.0, 1420.0),
+    (256.0, 1256.0, 464.0, 1420.0),
+    (484.0, 1256.0, 692.0, 1420.0),
+)
+POSTER = ScreenLayout(
+    square=(380.0, 94.0, 692.0, 320.0),
+    wide=_POSTER_WIDE,
+    wide_alone=_POSTER_WIDE,
+    split=Split(
+        name="poster",
+        picture=(28.0, 94.0, 360.0, 812.0),
+        lyrics=(42.0, 836.0, 678.0, 1016.0),
+        frame=(28.0, 824.0, 692.0, 1024.0),
+        second=(380.0, 340.0, 692.0, 566.0),
+        footer=(28.0, 1444.0, 692.0, 1472.0),
+        lyric_size=44.0,
+        next_top=972.0,
+        small=((380.0, 586.0, 692.0, 812.0), *_POSTER_BOTTOM),
+        caption=True,
+        flush_left=True,
+    ),
+    size=PORTRAIT,
+)
+assert POSTER.split is not None
+POSTER_PLAIN = replace(
+    POSTER,
+    square=(28.0, 94.0, 692.0, 320.0),
+    split=replace(
+        POSTER.split,
+        picture=None,
+        second=(28.0, 340.0, 692.0, 566.0),
+        small=((28.0, 586.0, 692.0, 812.0), *_POSTER_BOTTOM),
+    ),
+)
+# 세로 레이아웃마다 그림이 있을 때와 단색 배경일 때의 배치
+_PORTRAITS: dict[AnyLayout | None, tuple[ScreenLayout, ScreenLayout]] = {
+    "panel": (PANEL, PANEL_PLAIN),
+    "cinema": (CINEMA, CINEMA_PLAIN),
+    "poster": (POSTER, POSTER_PLAIN),
+}
+_SPLITS: dict[AnyLayout, ScreenLayout] = {
     "tall": TALL,
     "sheet": SHEET,
     "collage": COLLAGE,
@@ -250,15 +325,16 @@ _SPLITS: dict[LayoutChoice, ScreenLayout] = {
     "scene": SCENE,
 }
 # 작은 두 칸을 하나라도 쓸 때의 배치. 쓰지 않으면 그 자리를 옆 칸이 넓게 쓴다.
-_WITH_SMALL: dict[LayoutChoice, ScreenLayout] = {"collage": COLLAGE_SMALL, "strip": STRIP_SMALL}
+_WITH_SMALL: dict[AnyLayout, ScreenLayout] = {"collage": COLLAGE_SMALL, "strip": STRIP_SMALL}
 
 
 def choose_layout(
     choice: AnyLayout | None, background: Background | None, *, small: bool = False
 ) -> ScreenLayout:
     """저장된 레이아웃 대신 실제로 그릴 레이아웃. 단색 배경에는 칸에 넣을 그림이 없다."""
-    if choice == "panel":
-        return PANEL_PLAIN if background == "solid" else PANEL
+    if (portrait := _PORTRAITS.get(choice)) is not None:
+        pictured, plain = portrait
+        return plain if background == "solid" else pictured
     if choice is None or background == "solid":
         return FULL
     return _WITH_SMALL.get(choice, _SPLITS[choice]) if small else _SPLITS[choice]

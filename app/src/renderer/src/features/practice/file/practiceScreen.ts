@@ -1,5 +1,6 @@
 import type { AnyLayout, LayoutChoice, LyricWord, PictureCloseup, SceneLayout, SmallView, SoundBands, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
 import { OUTLINE_AREAS, type OutlinesOff } from '@/features/editor/outlines'
+import { UPRIGHT_LAYOUTS, isUpright } from '@/features/editor/uprightLayout'
 import { SLOTS, SMALL_VIEWS, SQUARE_VIEWS, WIDE_VIEWS, type SlotSources } from '@/features/editor/visualizer'
 import { box, broken, fields, flag, json, list, matched, number, oneOf, text, whole, type Bytes } from './practiceFields'
 
@@ -22,9 +23,10 @@ export function readLayout(value: unknown, names: readonly AnyLayout[]): SceneLa
   const layout = fields(value)
   const canvas = fields(layout.canvas)
   const color = (style: VisualizerStyle): string => matched(canvas[style], /^#[0-9a-f]{6}$/i)
+  const name = oneOf(layout.name, names)
   return {
-    name: oneOf(layout.name, names),
-    ...(layout.picture === undefined && layout.name === 'panel' ? {} : { picture: box(layout.picture) }),
+    name,
+    ...(layout.picture === undefined && isUpright(name) ? {} : { picture: box(layout.picture) }),
     canvas: { smooth: color('smooth'), dots: color('dots'), rpg: color('rpg') },
     panels_stay: flag(layout.panels_stay),
     ...(layout.closeup === undefined ? {} : { closeup: readCloseup(layout.closeup) }),
@@ -118,6 +120,6 @@ export function readThemeSubtitles(value: unknown, file: (name: unknown) => Byte
 
 export function readPortrait(value: unknown, notes: VocalNote[], file: (name: unknown) => Bytes): PracticePortrait {
   const portrait = fields(value)
-  const layout = readLayout(portrait.layout, ['panel'])
+  const layout = readLayout(portrait.layout, UPRIGHT_LAYOUTS)
   return { layout, subtitles: readThemeSubtitles(portrait.subtitles, file), visualizer: readVisualizer(portrait.visualizer, notes, layout, file) }
 }

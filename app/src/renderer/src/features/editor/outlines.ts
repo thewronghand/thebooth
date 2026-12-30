@@ -23,6 +23,8 @@ export function savedOutlines(layout: AnyLayout | undefined, off: OutlinesOff = 
   return OUTLINE_AREAS.filter((area) => off.includes(area) && (area === 'lyrics' || area === 'wide' || area === 'square' || (area === 'background' ? layout !== undefined : slots.includes(area))))
 }
 
+export const uprightOutlines = (off: OutlinesOff): OutlineArea[] => OUTLINE_AREAS.filter((area) => off.includes(area))
+
 export function landscapeOutlines(layout: AnyLayout | undefined, off?: OutlinesOff): LandscapeArea[] {
   return savedOutlines(layout, off).filter((area) => area !== 'sixth')
 }

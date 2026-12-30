@@ -10,7 +10,13 @@ from typing import Annotated, Literal, TypedDict
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from thebooth import keys, make_options, video_options
-from thebooth.screen_layout import OUTLINE_AREAS, LandscapeArea, LayoutChoice, OutlineArea
+from thebooth.screen_layout import (
+    OUTLINE_AREAS,
+    LandscapeArea,
+    LayoutChoice,
+    OutlineArea,
+    PortraitChoice,
+)
 from thebooth.subtitle_look import SubtitleExtras
 from thebooth.tone import Tone, ToneChoice
 from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
@@ -115,6 +121,10 @@ SlotSource = Annotated[
     SoundSource | None,
     AfterValidator(lambda value: None if value == DEFAULT_SOURCE else value),
 ]
+# 세로 레이아웃. 기본값은 정하지 않은 것과 같다.
+PortraitLayout = Annotated[
+    PortraitChoice | None, AfterValidator(lambda value: None if value == "panel" else value)
+]
 # 세로 화면의 바탕. 밝은 것이 기본이라 정하지 않은 것과 같다.
 PortraitTone = Annotated[
     Tone | None, AfterValidator(lambda value: None if value == "light" else value)
@@ -148,6 +158,7 @@ LAYOUT_FIELDS = (
 class PortraitSettings(StrictModel):
     """폰을 세워 부를 때의 화면. 정하지 않은 칸은 `portrait.py`의 기본 구성을 쓴다."""
 
+    layout: PortraitLayout = Field(default=None, exclude_if=lambda value: value is None)
     square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
     wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
     second_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)

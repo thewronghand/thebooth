@@ -30,7 +30,7 @@ import { moveBlock } from '@/features/editor/timelineLogic'
 import { createLeaveGuards, type LeaveGuard, type RegisterLeaveGuard } from '@/features/editor/leaveGuards'
 import type { ProjectHandle, ProjectStatus } from '@/features/editor/projectSave'
 import { EditorStatus } from '@/features/editor/EditorStatus'
-import { LayoutPicker } from '@/features/editor/LayoutPicker'
+import { LayoutPicker, UprightLayoutPicker } from '@/features/editor/LayoutPicker'
 import { ScreenThemePicker } from '@/features/editor/ScreenThemePicker'
 import { LyricScaleInput } from '@/features/editor/LyricScaleInput'
 import { PickSection } from '@/features/editor/PickSection'
@@ -1364,6 +1364,22 @@ describe('편집기 상단과 화면 설정', () => {
       expect(slots()).toEqual(BEFORE)
       await parent!.flush()
       expect(savedDefaults(updateSong)).toEqual({ portrait: { sixth_view: 'ridge', lyric_scale: 80, box_tone: 'dark' } })
+    })
+    it('세로 레이아웃은 단색 배경에서도 고를 수 있고, 바로 저장하며 한 번에 되돌린다', async () => {
+      const updateSong = vi.fn().mockImplementation(async () => imaged())
+      api = { ...api, updateSong } as unknown as Api
+      await mount(imaged({ background: 'solid', portrait: { third_view: 'wave', lyric_scale: 80 } }))
+      ;(element(parent!.tree, (item) => item.props['aria-label'] === '화면 방향').props.onValueChange as (to: string) => void)('portrait'); await parent!.flush()
+      const cards = () => element(parent!.tree, (item) => item.type === UprightLayoutPicker).props
+      expect(cards()).toMatchObject({ value: 'panel', disabled: false })
+      ;(cards().onChange as (layout: string) => void)('cinema'); await parent!.flush()
+      expect(cards().value).toBe('cinema')
+      expect(monitorSettings()).toMatchObject({ layout: 'cinema', background: 'solid', squareView: 'ridge', thirdView: 'wave', fourthView: 'vector', lyricScale: 80 })
+      expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { portrait: { layout: 'cinema', third_view: 'wave', lyric_scale: 80 } } })
+      await undo()
+      expect(monitorSettings()).toMatchObject({ layout: 'panel', squareView: 'radar', thirdView: 'wave', lyricScale: 80 })
+      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { portrait: { third_view: 'wave', lyric_scale: 80 } } })
+      expect(undoButton().props.disabled).toBe(true)
     })
     it('레이아웃을 골라 본 뒤 전체 배경이나 단색으로 돌아가면 고르기 전 값으로 되돌리고, 되돌리기는 한 단계씩 거슬러 간다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())

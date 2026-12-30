@@ -84,6 +84,8 @@ def test_the_normal_lyrics_area_leaves_room_to_press_the_background() -> None:
         ({"layout": "scene"}, [28, 456, 848, 654], [[28, 28, 848, 448]]),
         ({"layout": "panel"}, [28, 416, 692, 656], [[312, 94, 692, 404]]),
         ({"layout": "panel", "background": "solid"}, [28, 416, 692, 656], []),
+        ({"layout": "cinema"}, [28, 504, 692, 706], [[0, 82, 720, 488]]),
+        ({"layout": "poster"}, [28, 824, 692, 1024], [[28, 94, 360, 812]]),
     ],
 )
 def test_the_preview_reports_where_lyrics_and_pictures_are(
@@ -140,6 +142,8 @@ def test_the_practice_file_does_not_carry_the_areas(
         {"layout": "tall", "square_view": "radar", "second_view": "graph"},
         {"layout": "gauge", "square_view": "radar", "third_view": "ring", "fifth_view": "wave"},
         {"layout": "panel", "square_view": "radar", "sixth_view": "spectrum"},
+        {"layout": "cinema", "square_view": "ridge", "fourth_view": "vector"},
+        {"layout": "poster", "square_view": "ring", "sixth_view": "spectrum"},
     ],
 )
 def test_the_preview_places_the_slots_where_the_scene_draws_them(

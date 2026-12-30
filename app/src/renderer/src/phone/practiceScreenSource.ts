@@ -1,5 +1,6 @@
 import type { MonitorSong, MonitorSource } from '@/features/editor/Monitor'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
+import { isUpright } from '@/features/editor/uprightLayout'
 import type { PracticeFile } from '@/features/practice/file/practiceFile'
 import type { PracticeVisualizer } from '@/features/practice/file/practiceScreen'
 import type { SceneLayout } from '@/lib/api'
@@ -36,11 +37,11 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
   return {
     source: {
       ...phoneFonts(fonts),
-      previewSubtitles: async (_, { visualizer_style: style, layout: wanted }) => portrait && wanted === 'panel' ? { ass: portrait.subtitles[style] ?? null, layout: portrait.layout } : { ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)), layout },
+      previewSubtitles: async (_, { visualizer_style: style, layout: wanted }) => portrait && isUpright(wanted) ? { ass: portrait.subtitles[style] ?? null, layout: portrait.layout } : { ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)), layout },
       previewVideoUrl: () => url,
       previewBackgroundUrl: () => url,
       getVisualizerScene: async (_, { layout: wanted }) => {
-        const drawn = portrait && wanted === 'panel' ? portrait.visualizer : visualizer
+        const drawn = portrait && isUpright(wanted) ? portrait.visualizer : visualizer
         if (!drawn) throw new Error('비주얼라이저가 없는 곡입니다.')
         return drawn.scene
       }

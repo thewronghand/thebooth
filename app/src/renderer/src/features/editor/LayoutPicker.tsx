@@ -2,6 +2,7 @@ import { Radio } from '@thewrong/ui'
 import { useId, type ReactNode } from 'react'
 import { LockTip } from '@/components/LockTip'
 import type { AnyLayout, LayoutChoice } from '@/lib/api'
+import { UPRIGHT_LAYOUTS, type UprightLayout } from './uprightLayout'
 import { LAYOUT_NAMES } from './visualizer'
 
 const ITEM_CLASS_NAME = 'w-full min-w-0 [&_[data-radio-content]]:flex-1 [&_[data-radio-label]]:flex-1'
@@ -116,11 +117,36 @@ function PanelDrawing() {
   </Drawing>
 }
 
-export function UprightLayoutPicker({ disabled }: { disabled: boolean }) {
+function CinemaDrawing() {
+  return <Drawing upright>
+    <rect y="5" width="45" height="25" className={PICTURE} />
+    <rect x="8" y="34" width="29" height="3" rx="1.5" className={LYRIC} />
+    <rect x="13" y="40" width="19" height="2" rx="1" className={LYRIC} />
+    <rect x="3.5" y="45.5" width="38" height="15" rx="1" className={PANEL} />
+    <path d="M3.5 63.5h18v11h-18zM24.5 63.5h17v11h-17zM3.5 77.5h18v11h-18zM24.5 77.5h17v11h-17z" className={PANEL} />
+  </Drawing>
+}
+
+function PosterDrawing() {
+  return <Drawing upright>
+    <rect x="3" y="6" width="19" height="44" rx="1" className={PICTURE} />
+    <path d="M25.5 6.5h16v12h-16zM25.5 21.5h16v13h-16zM25.5 37.5h16v12h-16z" className={PANEL} />
+    <rect x="3" y="54" width="32" height="3" rx="1.5" className={LYRIC} />
+    <rect x="3" y="60" width="22" height="2" rx="1" className={LYRIC} />
+    <rect x="3.5" y="65.5" width="38" height="11" rx="1" className={PANEL} />
+    <path d="M3.5 79.5h11v9h-11zM17 79.5h11v9h-11zM30.5 79.5h11v9h-11z" className={PANEL} />
+  </Drawing>
+}
+
+const UPRIGHT_DRAWINGS: Record<UprightLayout, ReactNode> = { panel: <PanelDrawing />, cinema: <CinemaDrawing />, poster: <PosterDrawing /> }
+
+export function UprightLayoutPicker({ value, disabled, onChange }: { value: UprightLayout; disabled: boolean; onChange: (layout: UprightLayout) => void }) {
   const name = useId()
   return <fieldset className="min-w-0">
     <legend className="mb-2 font-medium">레이아웃</legend>
-    <Radio.Group className="grid grid-cols-2 gap-1.5"><LayoutCard name={name} layout="panel" drawing={<PanelDrawing />} checked disabled={disabled} onPick={() => {}} /></Radio.Group>
+    <Radio.Group className="grid grid-cols-2 gap-1.5">
+      {UPRIGHT_LAYOUTS.map((layout) => <LayoutCard key={layout} name={name} layout={layout} drawing={UPRIGHT_DRAWINGS[layout]} checked={value === layout} disabled={disabled} onPick={() => onChange(layout)} />)}
+    </Radio.Group>
   </fieldset>
 }
 

@@ -767,6 +767,37 @@ it('가로와 세로를 바꾸면 자막 그리기를 새로 준비하지 않고
   expect(await hidden()).toBe(false)
 })
 
+it('세로 레이아웃끼리 바꾸면 새 비주얼라이저 자료가 올 때까지 앞 화면을 통째로 남긴다', async () => {
+  const layouts: Record<string, SceneLayout> = {
+    panel: { ...tallLayout, name: 'panel', picture: [312, 94, 692, 404] },
+    cinema: { ...tallLayout, name: 'cinema', picture: [0, 82, 720, 488] }
+  }
+  const api = { previewSubtitles: vi.fn(async (_id: string, { layout = '' }: { layout?: string }) => ({ ass: `${layout} 가사`, layout: layouts[layout] })), previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let layout: MonitorSettings['layout'] = 'panel'
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, layout, squareView: 'radar', background: 'image' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const live = () => element(parent!.tree, (item) => item.type === LiveVisualizer).props
+  const arrive = async (arrival: SceneArrival) => { (live().onArrival as (arrival: SceneArrival) => void)(arrival); await parent!.flush() }
+  const shown = () => [
+    element(parent!.tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas').props.ass,
+    (element(parent!.tree, (item) => item.type === 'img').props.style as { width: string }).width,
+    live().shownLayout
+  ]
+  await settle(); await arrive({ layout: 'panel' })
+  const before = ['panel 가사', `${380 / 720 * 100}%`, 'panel']
+  expect(shown()).toEqual(before)
+  layout = 'cinema'; parent.rerender(); await parent.flush(); await arrive(null); await settle()
+  expect(shown()).toEqual(before)
+  await arrive({ layout: 'cinema' })
+  expect(shown()).toEqual(['cinema 가사', '100%', 'cinema'])
+  expect(String(element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.className)).toContain('aspect-[6/13]')
+})
+
 it('칸 나눈 가로 화면을 전체 배경으로 바꾸면 새 미리보기가 올 때까지 그림과 바탕색을 함께 남긴다', async () => {
   const api = { previewSubtitles: vi.fn(async (_id: string, { layout }: { layout?: string }) => layout ? { ass: '가사', layout: tallLayout } : { ass: '가사' }) } as unknown as Api
   const fontCache = new SubtitleFontCache()
