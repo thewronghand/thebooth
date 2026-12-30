@@ -17,7 +17,7 @@ const api = {
   getWaveformRange: async (_id: string, start: number, end: number, points: number) => ({ ...wave, start, end, points, values: Array.from({ length: points }, () => [-0.2, 0.2]) }),
   updateSong: async (_id: string, patch: { export_defaults?: object }) => { saves.push(patch); song = { ...song, export_defaults: { ...song.export_defaults, ...patch.export_defaults } as Song['export_defaults'] }; return song },
   previewSubtitles: async () => ({ ass: '', overflow: 0, areas: { lyrics: [50, 72, 1230, 589], pictures: [[0, 0, 1280, 720]] } }),
-  getVisualizerScene: async () => ({ notes: [[1, 2, 60]], levels: [], level_rate: 10, shade: [[0, 'dark']], boxes: { square: [40, 448, 300, 708], wide: [40, 598, 1240, 708] } }),
+  getVisualizerScene: async () => { if ('sceneFails' in window) throw new Error('자료 없음'); return { notes: [[1, 2, 60]], levels: [], level_rate: 10, shade: [[0, 'dark']], boxes: { square: [40, 448, 300, 708], wide: [40, 598, 1240, 708] } } },
   getFonts: async () => ({ default_font: 'test', fonts: [] }), getFont: async () => { throw new Error('글꼴 없음') },
   previewBackgroundUrl: () => 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', previewVideoUrl: () => '', audioUrl: () => '', mixerTrack: async () => { throw new Error('소리 없음') }, previewPeak: async () => ({ reduction_db: 0 })
 } as unknown as Api
@@ -58,6 +58,10 @@ Object.assign(window, {
     const footer = named('되돌리기')?.closest<HTMLElement>('.sticky')
     if (footer && footer.getBoundingClientRect().top < found.getBoundingClientRect().bottom && !footer.contains(found)) found.closest('[role="tabpanel"]')?.scrollBy(0, footer.offsetHeight)
     return center()
+  },
+  pickTitle: () => {
+    const rect = popover()!.querySelector('h3')!.getBoundingClientRect()
+    return { x: rect.left + 5, y: rect.top + rect.height / 2 }
   },
   pickState: () => {
     const picked = document.querySelector<HTMLElement>('[data-picked]')

@@ -68,6 +68,8 @@ class PreviewAreas(TypedDict):
     lyrics: LayerBox
     # 전체 배경이면 화면 전체, 칸을 나눴으면 그림 칸과 확대한 그림 칸
     pictures: list[LayerBox]
+    # 비주얼라이저 자료를 기다리는 동안 채워 보일 칸
+    slots: VisualizerBoxes
 
 
 class VisualizerBoxes(TypedDict):

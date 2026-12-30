@@ -130,3 +130,28 @@ def test_the_practice_file_does_not_carry_the_areas(
         cells = manifest["screen"].get(drawn, {})
         cells = cells.get("layout", cells) if drawn == "portrait" else cells
         assert set(cells) <= known | {"gray_contrast"}
+
+
+@pytest.mark.parametrize(
+    "views",
+    [
+        {"square_view": "radar", "wide_view": "bars"},
+        {"square_view": "off", "wide_view": "bars"},
+        {"layout": "tall", "square_view": "radar", "second_view": "graph"},
+        {"layout": "gauge", "square_view": "radar", "third_view": "ring", "fifth_view": "wave"},
+        {"layout": "panel", "square_view": "radar", "sixth_view": "spectrum"},
+    ],
+)
+def test_the_preview_places_the_slots_where_the_scene_draws_them(
+    tmp_path: Path, pictured: tuple[library.Library, library.Song], views: dict[str, str]
+) -> None:
+    lib, song = pictured
+    body = {**SCREEN, "background": "image", **views}
+    with song_client(tmp_path) as client:
+        answer = client.post(f"/songs/{song.id}/preview/subtitles", headers=HEADERS, json=body)
+        scene = client.get(
+            f"/songs/{song.id}/visualizer", headers=HEADERS, params={"background": "image", **views}
+        )
+    assert answer.status_code == 200, answer.text
+    assert scene.status_code == 200, scene.text
+    assert answer.json()["areas"]["slots"] == scene.json()["boxes"]

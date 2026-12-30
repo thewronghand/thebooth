@@ -935,7 +935,8 @@ it('새 레이아웃의 장면을 받지 못하면 기다리지 않고 새 화�
 })
 
 it('편집 미리보기에만 고르기 버튼을 자막보다 위, 전체 화면 버튼보다 아래에 놓고, 칸이 모두 꺼져도 자리를 받아 둔다', async () => {
-  const areas = { lyrics: [296, 28, 934, 392], pictures: [[28, 28, 268, 636]] }
+  const tallSlots = { square: [962, 28, 1252, 318], wide: [296, 420, 934, 636] }
+  const areas = { lyrics: [296, 28, 934, 392], pictures: [[28, 28, 268, 636]], slots: tallSlots }
   const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: '가사', overflow: 0, layout: tallLayout, areas }), previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
   const fontCache = new SubtitleFontCache()
   const onPick = vi.fn()
@@ -957,6 +958,7 @@ it('편집 미리보기에만 고르기 버튼을 자막보다 위, 전체 화�
   expect(order.indexOf('PickButtons')).toBeGreaterThan(order.indexOf('SubtitleCanvas'))
   expect(order.indexOf('PickButtons')).toBeLessThan(order.lastIndexOf('div'))
   expect(element(parent!.tree, (item) => item.type === PickButtons).props).toEqual({ areas, layout: 'tall', scene, onPick })
+  expect(element(parent!.tree, (item) => item.type === LiveVisualizer).props.slots).toBe(tallSlots)
   Object.assign(document, { documentElement: { requestFullscreen: async () => {} } })
   ;(element(parent!.tree, (item) => item.props.label === '전체 화면').props.onClick as () => void)(); await parent!.flush()
   expect(element(parent!.tree, (item) => item.props.label === '전체 화면 끝내기')).toBeDefined()

@@ -133,7 +133,7 @@ export interface PortraitDefaults {
   outlines_off?: ('background' | 'lyrics' | 'wide' | 'square' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth')[]
   box_tone?: 'dark' | 'light'
 }
-export interface PreviewAreas { lyrics: LayerBox; pictures: LayerBox[] }
+export interface PreviewAreas { lyrics: LayerBox; pictures: LayerBox[]; slots: VisualizerBoxes }
 export interface PreviewPeak { reduction_db: number }
 export interface PreviewSubtitles { ass: string; overflow: number; areas: PreviewAreas; layout?: SceneLayout; words?: LyricWord[] }
 export interface PreviewVideoReady { ready: true }
