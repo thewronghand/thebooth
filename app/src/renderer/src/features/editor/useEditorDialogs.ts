@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import type { useConfirm } from '@/components/useConfirm'
 import type { useConfirmToast } from '@/components/confirmToast'
+import { showNotice } from '@/components/notice'
 import { recordingDesk } from '@/features/practice/recording/recordingDesk'
 import type { EditorProps } from './editorProps'
 import type { LeaveDecision, LeaveReason } from './leaveGuards'
@@ -21,7 +22,7 @@ interface Options extends Pick<EditorProps, 'visible' | 'busy' | 'onBack' | 'onO
   pause: () => void
 }
 
-export function useEditorDialogs({ song, edits, screen, lyrics, writes }: EditorWork, { visible, busy, onBack, onOpenMake, onOpenExport, confirm, confirmReset, makeLabel, guideSaving, leavesElsewhere, pause }: Options) {
+export function useEditorDialogs({ song, edits, lyrics, writes }: EditorWork, { visible, busy, onBack, onOpenMake, onOpenExport, confirm, confirmReset, makeLabel, guideSaving, leavesElsewhere, pause }: Options) {
   const request = useRef(false)
   function leaveBlocked(): string | null {
     if (edits.saving()) return '편집한 내용을 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.'
@@ -32,27 +33,31 @@ export function useEditorDialogs({ song, edits, screen, lyrics, writes }: Editor
     if (blocked !== null) return { blocked }
     const timing = edits.dirtyCount > 0
     const lyricsChanged = lyrics.isOpen && lyrics.dirty
-    const screenChanged = screen.unapplied()
     const recording = recordingDesk.unsaved(song.id)
-    if (!timing && !edits.notesDirty && !lyricsChanged && !screenChanged && !recording) return true
+    if (!timing && !edits.notesDirty && !lyricsChanged && !recording) return true
     request.current = true
     try {
-      const what = unsavedPhrase([timing && { text: `블록 ${edits.dirtyCount}개의 타이밍`, batchim: true }, edits.notesDirty && { text: '음정', batchim: true }, lyricsChanged && { text: '가사', batchim: false }, screenChanged && { text: '화면 설정', batchim: true }, recording && { text: '녹음', batchim: true }])
+      const what = unsavedPhrase([timing && { text: `블록 ${edits.dirtyCount}개의 타이밍`, batchim: true }, edits.notesDirty && { text: '음정', batchim: true }, lyricsChanged && { text: '가사', batchim: false }, recording && { text: '녹음', batchim: true }])
       const close = reason === 'close'
       return await confirm({ title: '편집기 닫기', message: `저장하지 않은 ${what} 버리고 ${close ? '닫을까요?' : '이동할까요?'}`, action: close ? '버리고 닫기' : '버리고 이동' })
     } finally { request.current = false }
   }
+  async function settled(): Promise<boolean> {
+    const saved = await writes.settle()
+    if (!saved) showNotice('바꾼 설정을 저장하지 못해 멈췄습니다. 설정을 확인한 뒤 다시 시도해 주세요.', 'danger')
+    return saved
+  }
   async function back(): Promise<void> {
     if (!visible || request.current || edits.saving()) return
     if (leavesElsewhere) { onBack(); return }
-    if (await confirmLeave() === true) { pause(); recordingDesk.discard(song.id); onBack() }
+    if (await settled() && await confirmLeave() === true) { pause(); recordingDesk.discard(song.id); onBack() }
   }
   async function openAction(action: 'make' | 'export'): Promise<void> {
-    if (!visible || guideSaving || writes.busy() || (busy && !(action === 'export' && song.job?.kind === 'export')) || request.current || edits.saving()) return
+    if (!visible || guideSaving || (busy && !(action === 'export' && song.job?.kind === 'export')) || request.current || edits.saving()) return
     request.current = true
     try {
-      const screenChanged = action === 'export' && screen.unapplied()
-      if ((edits.dirty || screenChanged) && !await confirm(action === 'export' ? { title: '내보내기', message: `${[edits.dirty ? `저장하지 않은 ${edits.dirtyWhat}` : '', screenChanged ? '적용하지 않은 화면 설정' : ''].filter(Boolean).join('과 ')}은 내보내기에 반영되지 않습니다. 계속할까요?`, action: '계속' } : { title: makeLabel, message: `저장하지 않은 ${edits.dirtyWhat}이 있습니다. ${makeLabel}를 열까요?`, action: '열기' })) return
+      if (!await settled()) return
+      if (edits.dirty && !await confirm(action === 'export' ? { title: '내보내기', message: `저장하지 않은 ${edits.dirtyWhat}은 내보내기에 반영되지 않습니다. 계속할까요?`, action: '계속' } : { title: makeLabel, message: `저장하지 않은 ${edits.dirtyWhat}이 있습니다. ${makeLabel}를 열까요?`, action: '열기' })) return
       if (action === 'export') onOpenExport?.(); else onOpenMake?.()
     } finally { request.current = false }
   }

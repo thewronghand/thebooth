@@ -23,6 +23,13 @@ function closest(target: EventTarget | null, selector: string): unknown {
   const element = target as { closest?: (selector: string) => unknown } | null
   return typeof element?.closest === 'function' ? element.closest(selector) : null
 }
+export function cycleTab(event: Pick<KeyboardEvent, 'shiftKey' | 'preventDefault'>, root: HTMLElement): void {
+  const items = Array.from(root.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]')).filter((item) => !item.closest('[hidden]') && item.getClientRects().length > 0)
+  if (!items.length) { event.preventDefault(); root.focus(); return }
+  const current = items.indexOf(document.activeElement as HTMLElement)
+  if (event.shiftKey && current <= 0) { event.preventDefault(); items[items.length - 1].focus() }
+  else if (!event.shiftKey && (current < 0 || current === items.length - 1)) { event.preventDefault(); items[0].focus() }
+}
 export function inListbox(target: EventTarget | null): boolean { return Boolean(closest(target, '[role="listbox"]')) }
 
 interface HistoryKeys { asking: () => boolean; step: (direction: 'undo' | 'redo') => void }

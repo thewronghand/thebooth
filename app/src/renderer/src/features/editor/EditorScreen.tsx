@@ -23,10 +23,12 @@ import { playbackControls } from './playbackControls'
 import { usePlaybackKeys, type PlaybackHandlers } from './playbackKeys'
 import { playbackLock } from './playbackLock'
 import { screenPanel } from './screenPanel'
+import { splitLayout } from './monitorSettings'
 import { SubtitleFontCache } from './subtitleRenderer'
 import { draftUpdates } from './timelineLogic'
 import { timelinePanel } from './timelinePanel'
 import { flushForProjectSave, settleForChain, unsavedNow, type EditorWork } from './unsavedWork'
+import { useAreaPick, type PickedArea } from './useAreaPick'
 import { useAutoProxy } from './useAutoProxy'
 import { useEditorDialogs } from './useEditorDialogs'
 import { useEditorLayout, useMonitorFit } from './useEditorLayout'
@@ -98,6 +100,8 @@ export function EditorScreen(props: EditorProps) {
     toggle: () => { if (playing) { setRepeating(false); mixer.pause() } else void mixer.playAll() }
   }
   const modalOpen = lyrics.isOpen || keyOpen || makeOpen || exportOpen || helpOpen
+  const panelShown = visible && !practicing && !modalOpen && inspector.tab === 'screen' && (!drawerMode || inspector.drawer)
+  const areaPick = useAreaPick(splitLayout(screen.shown), panelShown)
   const latest = useLatestRef({
     modalOpen, playback, position, duration, playing,
     asking: dialogs.asking,
@@ -122,9 +126,10 @@ export function EditorScreen(props: EditorProps) {
   const inspectorPanel = editorInspector(inspector, {
     block: () => blockPanel(edits, inputs, wave, { duration, onChoose: choose }),
     lyrics: () => lyricsPanel(props, { needsAttention: edits.needsAttention, onChoose: choose, onOpenLyrics: openLyrics }),
-    screen: () => screenPanel(song, screen, inputs, { busy, titlesPending: titles.pending })
-  }, { width: inspectorSize.width, applying: screen.applying })
-  const monitor = (shown: PracticePlayback, fill = false) => <PanelBoundary message="미리보기를 표시하지 못했습니다."><Monitor api={api} song={song} settings={fill ? screen.applied : screen.shown} draft={draftUpdates(edits.drafts)} {...shown} reloadKey={JSON.stringify([reloadKey, song.guide_playback_revision ?? null])} backgroundRevision={screen.backgroundRevision} fontCache={fontCache} fill={fill} proxyFailed={proxy.failed} onRetryProxy={proxy.retry} /></PanelBoundary>
+    screen: () => screenPanel(song, screen, inputs, { busy, titlesPending: titles.pending, pick: areaPick })
+  }, { width: inspectorSize.width })
+  const pickArea = (area: PickedArea) => { inspector.show('screen'); areaPick.choose(area) }
+  const monitor = (shown: PracticePlayback, fill = false) => <PanelBoundary message="미리보기를 표시하지 못했습니다."><Monitor api={api} song={song} settings={fill ? screen.settings : screen.shown} draft={draftUpdates(edits.drafts)} {...shown} reloadKey={JSON.stringify([reloadKey, song.guide_playback_revision ?? null])} backgroundRevision={screen.backgroundRevision} fontCache={fontCache} fill={fill} onPick={fill ? undefined : pickArea} proxyFailed={proxy.failed} onRetryProxy={proxy.retry} /></PanelBoundary>
   const modeSwitch = <ModeSwitch mode={practicing ? 'practice' : 'edit'} lock={mode.lock} onChange={(next) => void mode.change(next)} />
   return <>{dialog}{visible && practicing && <PanelBoundary message="연습 화면을 표시하지 못했습니다." className="stage fixed inset-0 top-(--titlebar-height) z-40 bg-brand-950 text-white" action={<Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void mode.change('edit')}>편집으로 돌아가기</Button>}><PracticeScreen api={api} song={song} lines={edits.lines} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRootRef} pauseRef={practicePauseRef} onBack={() => void dialogs.back()} renderMonitor={(shown) => monitor(shown, true)} /></PanelBoundary>}<div ref={editorRootRef} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 top-(--titlebar-height) z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
     {editorHeader(props, work, dialogs, inspector, { headerRef, modeSwitch: !practicing && modeSwitch, makeLabel, guideSaving: mixer.guideSaving, onChoose: choose })}
