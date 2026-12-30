@@ -137,6 +137,6 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
 
   return <>
     <canvas ref={canvas} data-testid="editor-monitor-visualizer" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
-    {failure && <p role="status" className="ui-scrollbar absolute left-1 right-1 top-1 max-h-[40%] overflow-y-auto break-words rounded bg-black/80 p-1 text-xs">{failure}</p>}
+    {failure && <p role="status" className="ui-scrollbar absolute left-1 right-1 top-1 z-10 max-h-[40%] overflow-y-auto break-words rounded bg-black/80 p-1 text-xs">{failure}</p>}
   </>
 }

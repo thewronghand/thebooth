@@ -10,7 +10,7 @@ interface KeyTarget { tagName?: string; type?: string; isContentEditable?: boole
 
 const CHOICE_ROLES = ['checkbox', 'combobox', 'listbox', 'menu', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'radio', 'searchbox', 'spinbutton', 'switch', 'textbox']
 const ARROW_ROLES = [...CHOICE_ROLES, 'grid', 'menubar', 'radiogroup', 'scrollbar', 'separator', 'slider', 'tab', 'tablist', 'tree', 'treeitem']
-const DIALOG = '[role="dialog"]:not(:has([data-playback-keys])), [role="alertdialog"], [aria-modal="true"]:not(:has([data-playback-keys]))'
+const DIALOG = '[role="dialog"]:not(:has([data-playback-keys])), [role="alertdialog"], [aria-modal="true"]'
 const blockers = (roles: string[]) => [DIALOG, ...roles.map((role) => `[role="${role}"]`)].join(', ')
 const SPACE_BLOCKERS = blockers(CHOICE_ROLES)
 const ARROW_BLOCKERS = blockers(ARROW_ROLES)

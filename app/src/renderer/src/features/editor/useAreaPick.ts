@@ -13,7 +13,7 @@ export function useAreaPick(layout: AnyLayout | undefined, shown: boolean) {
   const [seenLayout, setSeenLayout] = useState(layout)
   if (seenLayout !== layout) { setSeenLayout(layout); setOpened(null) }
   if (opened !== null && !shown) setOpened(null)
-  if (picked !== null && !hasArea(layout, picked)) setPicked(null)
+  if (picked !== null && !hasArea(layout, picked)) { setPicked(null); setTarget(null) }
   const reached = useCallback(() => setTarget(null), [])
   return {
     picked, opened, target, reached,

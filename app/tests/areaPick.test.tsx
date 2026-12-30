@@ -95,7 +95,7 @@ describe('고른 영역', () => {
   it('없어진 칸의 강조는 지우고, 배경과 가사의 강조는 레이아웃이 바뀌어도 남긴다', async () => {
     await mounted()
     pick.choose('second'); await change({ layout: undefined })
-    expect(pick.picked).toBeNull()
+    expect([pick.picked, pick.target]).toEqual([null, null])
     pick.choose('lyrics'); await change({ layout: 'tall' })
     expect(pick.picked).toBe('lyrics')
   })

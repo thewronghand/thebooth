@@ -31,7 +31,7 @@ function ViewList({ label, trigger, children }: ListProps) {
   const list = useRef<HTMLDivElement>(null)
   const [width] = useState(() => trigger.current?.offsetWidth)
   useApplyEffect(() => { list.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus() }, [])
-  return <div ref={list} data-playback-keys="" role="group" aria-label={label} style={{ width }} className="ui-scrollbar max-h-[calc(var(--view-height)/2_-_4rem)] space-y-3 overflow-y-auto overscroll-contain p-2" onKeyDown={(event) => { if (event.key === 'Tab') { cycleTab(event, event.currentTarget); event.stopPropagation() } }}>{children}</div>
+  return <div ref={list} tabIndex={-1} data-playback-keys="" role="group" aria-label={label} style={{ width }} className="ui-scrollbar max-h-[calc(var(--view-height)/2_-_4rem)] space-y-3 overflow-y-auto overscroll-contain p-2 outline-none" onKeyDown={(event) => { if (event.key === 'Tab') { cycleTab(event, event.currentTarget); event.stopPropagation() } }}>{children}</div>
 }
 
 const SQUARE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-1.5'
