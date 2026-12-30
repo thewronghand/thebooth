@@ -43,7 +43,7 @@ def add_auth(app: FastAPI, token: str, allowed: set[str]) -> None:
                 if request.method == "GET"
                 and re.fullmatch(
                     r"/jobs/[^/]+/events|/songs/[0-9]{8}-[0-9a-f]{6}/"
-                    r"(?:audio|preview/video|preview/background|taste/source|taste/[^/]+/audio)",
+                    r"(?:audio|preview/video|preview/background|preview/slots/[a-z]+|taste/source|taste/[^/]+/audio)",
                     request.url.path,
                 )
                 else ""

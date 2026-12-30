@@ -72,6 +72,7 @@ def portrait_look(look: SubtitleLook, portrait: PortraitScreen) -> SubtitleLook:
         shade=portrait.shade,
         lyric_scale=portrait.lyric_scale,
         outlines_off=portrait.outlines_off,
+        media_slots=tuple(portrait.media),
     )
 
 

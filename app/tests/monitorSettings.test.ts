@@ -101,17 +101,18 @@ describe('미리보기 화면 설정', () => {
   it('세로 미리보기는 세로에서 고른 칸을 쓰고 배경과 테마는 함께 쓴다', () => {
     const draft = { ...initialMonitorSettings(song), background: 'image' as const, screenTheme: 'rpg' as const, layout: 'tall' as const, squareView: 'graph' as const, boxTone: 'dark' as const, portrait: portraitSettings({ third_view: 'off' }) }
     expect(uprightSettings(draft)).toMatchObject({ layout: 'panel', background: 'image', screenTheme: 'rpg', squareView: 'radar', thirdView: 'off', sixthView: 'spectrum', lyricScale: 100, boxTone: 'light' })
-    for (const layout of ['panel', 'cinema', 'poster'] as const) expect(splitLayout({ layout, background: 'solid' })).toBe(layout)
+    for (const layout of ['panel', 'cinema', 'poster', 'duo'] as const) expect(splitLayout({ layout, background: 'solid' })).toBe(layout)
   })
   it('세로 레이아웃을 바꾸면 고른 칸만 남고 나머지는 새 레이아웃의 처음 구성이 되며, 없는 칸의 값도 지우지 않는다', () => {
     const plain = initialMonitorSettings(song)
     const saved = { square_view: 'trail', third_view: 'off', sixth_view: 'plexus', sixth_source: 'mr', lyric_scale: 120, outlines_off: ['fifth', 'sixth'], box_tone: 'dark' } as const
     const picked = portraitSettings({ ...saved, outlines_off: [...saved.outlines_off] })
-    const drawn = (layout: 'panel' | 'cinema' | 'poster', portrait = picked) => uprightSettings({ ...plain, portrait: { ...portrait, layout } })
+    const drawn = (layout: 'panel' | 'cinema' | 'poster' | 'duo', portrait = picked) => uprightSettings({ ...plain, portrait: { ...portrait, layout } })
     const kept = { lyricScale: 120, outlinesOff: ['fifth', 'sixth'], boxTone: 'dark' }
     expect(drawn('panel')).toMatchObject({ ...kept, squareView: 'trail', wideView: 'bars', secondView: 'graph', thirdView: 'off', fourthView: 'wave', fifthView: 'vector', sixthView: 'plexus' })
     expect(drawn('cinema')).toMatchObject({ ...kept, layout: 'cinema', squareView: 'trail', wideView: 'bars', secondView: 'graph', thirdView: 'off', fourthView: 'vector', fifthView: undefined, sixthView: undefined })
     expect(drawn('poster')).toMatchObject({ ...kept, squareView: 'trail', secondView: 'graph', thirdView: 'off', fourthView: 'wave', fifthView: 'vector', sixthView: 'plexus' })
+    expect(drawn('duo', portraitSettings({}))).toMatchObject({ layout: 'duo', squareView: 'radar', wideView: 'heat', secondView: 'graph', thirdView: 'ring', fourthView: 'wave', fifthView: 'score', sixthView: undefined })
     expect(drawnSources(drawn('cinema'))).toEqual({})
     expect(drawnSources(drawn('poster'))).toEqual({ sixth: 'mr' })
     expect(portraitPatch({ ...picked, layout: 'cinema' })).toEqual({ layout: 'cinema', ...saved })

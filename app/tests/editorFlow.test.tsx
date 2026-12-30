@@ -35,7 +35,8 @@ import { ScreenThemePicker } from '@/features/editor/ScreenThemePicker'
 import { LyricScaleInput } from '@/features/editor/LyricScaleInput'
 import { PickSection } from '@/features/editor/PickSection'
 import { ViewPicker } from '@/features/editor/ViewPicker'
-import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
+import { AddSlotFile, RemoveSlotFile } from '@/features/editor/SlotFileActions'
+import { VisualizerPicker, type SlotFileControl } from '@/features/editor/VisualizerPicker'
 import type { AreaPick } from '@/features/editor/useAreaPick'
 import { OutlineCheck } from '@/features/editor/OutlineCheck'
 import type { OutlineArea } from '@/features/editor/outlines'
@@ -1380,6 +1381,106 @@ describe('편집기 상단과 화면 설정', () => {
       expect(monitorSettings()).toMatchObject({ layout: 'panel', squareView: 'radar', thirdView: 'wave', lyricScale: 80 })
       expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { portrait: { third_view: 'wave', lyric_scale: 80 } } })
       expect(undoButton().props.disabled).toBe(true)
+    })
+    describe('칸의 사진·영상', () => {
+      const VIDEO = { filename: 'slot-third-0.mp4', original_name: '바다.mov', kind: 'video' as const }
+      const PORTRAIT = { layout: 'duo' as const, third_view: 'wave' as const }
+      const filled = (slot_media: Song['slot_media'], portrait: object = PORTRAIT): Song => ({ ...imaged({ portrait }), slot_media })
+      let current: Song
+      let openFile: ReturnType<typeof vi.fn>
+      const settle = async () => { await parent!.flush(); await parent!.flush(); await parent!.flush() }
+      const open = async (first: Song, methods: object) => {
+        current = first
+        api = { ...api, ...methods } as unknown as Api
+        openFile = vi.fn().mockResolvedValue('/tmp/바다.mov')
+        Object.assign(window, { thebooth: { openFile } })
+        parent = new HookHarness(() => EditorScreen({ api, song: current, busy, visible, exportOpen, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: (saved) => { current = saved; parent!.rerender() }, onChanged, onMake: async () => true }))
+        await parent.flush()
+        ;(element(parent.tree, (item) => item.props['aria-label'] === '화면 방향').props.onValueChange as (to: string) => void)('portrait'); await parent.flush()
+      }
+      const media = () => visualizerPicker().props.media as SlotFileControl
+      const pickView = async (views: Partial<VisualizerSlots>, slot: string) => { (visualizerPicker().props.onChange as (slots: VisualizerSlots, slot: string) => void)({ ...pickedViews(), ...views }, slot); await settle() }
+
+      it('칸에 넣으면 바꾸는 동안 다른 설정을 잠그고, 끝나면 그 칸에 보이며, 앞서 바꾼 설정은 되돌리지 못한다', async () => {
+        let finish!: (song: Song) => void
+        const setSlotMedia = vi.fn(() => new Promise<Song>((resolve) => { finish = resolve }))
+        await open(filled({}), { setSlotMedia, updateSong: vi.fn(async () => filled({}, { ...PORTRAIT, sixth_view: 'ridge' })) })
+        await pickView({ fifth: 'ridge' }, 'fifth')
+        expect(undoButton().props.disabled).toBe(false)
+        media().onAdd('third'); await settle()
+        expect(setSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third', '/tmp/바다.mov')
+        expect(media().changing).toBe('third')
+        expect([visualizerPicker().props.disabled, selectNamed('화면 밝기').props.disabled, undoButton().props.disabled]).toEqual([true, true, true])
+        finish(filled({ third: VIDEO })); await settle()
+        expect([media().changing, media().files, visualizerPicker().props.disabled]).toEqual([null, { third: VIDEO }, false])
+        expect(undoButton().props.disabled).toBe(true)
+        expect(monitorSettings()).toMatchObject({ thirdView: 'wave' })
+      })
+      it('파일을 고르지 않으면 아무것도 바꾸지 않고, 넣지 못하면 이전 파일을 두고 알린다', async () => {
+        const setSlotMedia = vi.fn().mockRejectedValue(new ApiError(400, '읽을 수 없는 영상입니다.', []))
+        await open(filled({ third: VIDEO }), { setSlotMedia })
+        openFile.mockResolvedValueOnce(null)
+        media().onAdd('third'); await settle()
+        expect(setSlotMedia).not.toHaveBeenCalled()
+        media().onAdd('third'); await settle()
+        expect(media().files).toEqual({ third: VIDEO })
+        expect(element(parent!.tree, (item) => item.props.role === 'alert').props.children).toBe('읽을 수 없는 영상입니다.')
+      })
+      it('파일이 든 칸에서 비주얼라이저를 고르면 고른 것을 저장한 뒤 파일을 빼고, 저장하지 못하면 파일을 남긴다', async () => {
+        const { updateSong, finish, fail } = heldSaves()
+        const deleteSlotMedia = vi.fn(async () => filled({}, { ...PORTRAIT, third_view: 'spectrum' }))
+        await open(filled({ third: VIDEO }), { updateSong, deleteSlotMedia })
+        await pickView({ third: 'spectrum' }, 'third')
+        expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { portrait: { ...PORTRAIT, third_view: 'spectrum' } } })
+        expect(deleteSlotMedia).not.toHaveBeenCalled()
+        await fail(0); await settle()
+        expect(deleteSlotMedia).not.toHaveBeenCalled()
+        expect(monitorSettings()).toMatchObject({ thirdView: 'wave' })
+        await pickView({ third: 'spectrum' }, 'third'); await finish(1); await settle()
+        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third')
+        expect(undoButton().props.disabled).toBe(true)
+      })
+      it('고르던 비주얼라이저를 그대로 골라도 파일이 빠지고, 파일이 없는 다른 칸을 고르면 파일은 남는다', async () => {
+        const updateSong = vi.fn(async () => filled({ third: VIDEO }))
+        const deleteSlotMedia = vi.fn(async () => filled({}))
+        await open(filled({ third: VIDEO }), { updateSong, deleteSlotMedia })
+        await pickView({ fifth: 'ridge' }, 'fifth')
+        expect(deleteSlotMedia).not.toHaveBeenCalled()
+        updateSong.mockClear()
+        await pickView({ third: 'wave' }, 'third')
+        expect([deleteSlotMedia.mock.calls, updateSong.mock.calls]).toEqual([[[song.id, 'third']], []])
+        expect(media().files).toEqual({})
+      })
+      it('파일을 빼면 전에 고른 비주얼라이저로 돌아가고, 가로에는 넣는 곳도 파일도 없다', async () => {
+        const deleteSlotMedia = vi.fn(async () => filled({}))
+        await open(filled({ third: VIDEO }), { deleteSlotMedia })
+        media().onRemove('third'); await settle()
+        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third')
+        expect(monitorSettings()).toMatchObject({ thirdView: 'wave' })
+        ;(element(parent!.tree, (item) => item.props['aria-label'] === '화면 방향').props.onValueChange as (to: string) => void)('landscape'); await settle()
+        expect(visualizerPicker().props.media).toBeUndefined()
+      })
+      it('레이아웃을 바꿔도 칸의 파일은 그대로이고, 음표가 없어도 칸에 넣을 수 있다', async () => {
+        await open({ ...filled({ third: VIDEO }), note_count: 0, status: { ...song.status, notes: 'none' } }, { updateSong: vi.fn(async () => filled({ third: VIDEO }, { third_view: 'wave' })) })
+        expect(visualizerPicker().props).toMatchObject({ disabled: false, viewsLocked: true })
+        ;(element(parent!.tree, (item) => item.type === UprightLayoutPicker).props.onChange as (layout: string) => void)('panel'); await settle()
+        expect([monitorSettings().layout, media().files]).toEqual(['panel', { third: VIDEO }])
+      })
+      it('둘째 그림은 「그림 두 칸」의 배경 묶음에서 넣고 빼며, 단색이거나 다른 레이아웃이면 없다', async () => {
+        const deleteSlotMedia = vi.fn(async () => filled({}))
+        const updateSong = vi.fn(async () => current)
+        await open(filled({ closeup: VIDEO }), { deleteSlotMedia, updateSong })
+        const remove = () => findElement(parent!.tree, (item) => item.type === RemoveSlotFile && item.props.place === '둘째 그림')
+        const add = () => findElement(parent!.tree, (item) => item.type === AddSlotFile && item.props.place === '둘째 그림')
+        expect(add()!.props.file).toEqual(VIDEO)
+        click(remove()!); await settle()
+        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'closeup')
+        expect(add()!.props.file).toBeUndefined()
+        await pick('미리보기 배경', 'solid'); expect(add()).toBeUndefined()
+        await pick('미리보기 배경', 'image'); expect(add()).toBeDefined()
+        ;(element(parent!.tree, (item) => item.type === UprightLayoutPicker).props.onChange as (layout: string) => void)('cinema'); await settle()
+        expect(add()).toBeUndefined()
+      })
     })
     it('레이아웃을 골라 본 뒤 전체 배경이나 단색으로 돌아가면 고르기 전 값으로 되돌리고, 되돌리기는 한 단계씩 거슬러 간다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())

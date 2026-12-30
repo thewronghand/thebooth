@@ -138,7 +138,20 @@ function PosterDrawing() {
   </Drawing>
 }
 
-const UPRIGHT_DRAWINGS: Record<UprightLayout, ReactNode> = { panel: <PanelDrawing />, cinema: <CinemaDrawing />, poster: <PosterDrawing /> }
+function DuoDrawing() {
+  return <Drawing upright>
+    <rect x="3" y="6" width="23" height="21" rx="1" className={PICTURE} />
+    <path d="M28.5 6.5h13v11h-13zM28.5 20.5h13v6h-13z" className={PANEL} />
+    <rect x="3" y="31" width="32" height="3" rx="1.5" className={LYRIC} />
+    <rect x="3" y="37" width="22" height="2" rx="1" className={LYRIC} />
+    <rect x="3.5" y="42.5" width="38" height="13" rx="1" className={PANEL} />
+    <rect x="3.5" y="58.5" width="18" height="15" rx="1" className={PANEL} />
+    <rect x="24" y="58" width="18" height="16" rx="1" className={PICTURE} />
+    <path d="M3.5 76.5h18v12h-18zM24.5 76.5h17v12h-17z" className={PANEL} />
+  </Drawing>
+}
+
+const UPRIGHT_DRAWINGS: Record<UprightLayout, ReactNode> = { panel: <PanelDrawing />, cinema: <CinemaDrawing />, poster: <PosterDrawing />, duo: <DuoDrawing /> }
 
 export function UprightLayoutPicker({ value, disabled, onChange }: { value: UprightLayout; disabled: boolean; onChange: (layout: UprightLayout) => void }) {
   const name = useId()

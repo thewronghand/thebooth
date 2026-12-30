@@ -1,5 +1,6 @@
 import type { AnyLayout, ExportDefaults, PortraitDefaults, VideoBackground } from '@/lib/api'
 import type { PickedSlot } from './slotNames'
+import { filledSlots, type SlotFiles } from './slotMedia'
 import { slotsOf, type VisualizerSlots } from './visualizer'
 
 export type OutlineArea = NonNullable<PortraitDefaults['outlines_off']>[number]
@@ -29,7 +30,7 @@ export function landscapeOutlines(layout: AnyLayout | undefined, off?: OutlinesO
   return savedOutlines(layout, off).filter((area) => area !== 'sixth')
 }
 
-interface OutlineScreen { layout: AnyLayout | undefined; background: VideoBackground; lyrics: boolean; box: boolean; views: VisualizerSlots }
+interface OutlineScreen { layout: AnyLayout | undefined; background: VideoBackground; lyrics: boolean; box: boolean; views: VisualizerSlots; files?: SlotFiles }
 
 const hasPicture = ({ layout, background }: Pick<OutlineScreen, 'layout' | 'background'>): boolean => layout !== undefined && background !== 'solid'
 
@@ -39,8 +40,8 @@ function hasStripCell(slot: PickedSlot, views: VisualizerSlots): boolean {
   return (slot !== 'third' && slot !== 'fourth') || isOn(views, 'third') || isOn(views, 'fourth')
 }
 
-function slotLock(slot: PickedSlot, { layout, views }: OutlineScreen): string | null {
-  return isOn(views, slot) || (layout === 'strip' && hasStripCell(slot, views)) ? null : NEEDS_VIEW
+function slotLock(slot: PickedSlot, { layout, views, files }: OutlineScreen): string | null {
+  return files?.[slot] || isOn(views, slot) || (layout === 'strip' && hasStripCell(slot, views)) ? null : NEEDS_VIEW
 }
 
 export function outlineLock(area: OutlineArea, screen: OutlineScreen): string | null {
@@ -49,9 +50,10 @@ export function outlineLock(area: OutlineArea, screen: OutlineScreen): string | 
   return slotLock(area, screen)
 }
 
-export function subtitlesDrawOutlines({ layout, background, lyrics, box, views, off = [] }: OutlineScreen & { off?: OutlinesOff }): boolean {
+export function subtitlesDrawOutlines({ layout, background, lyrics, box, views, files = {}, off = [] }: OutlineScreen & { off?: OutlinesOff }): boolean {
   const shown = (area: OutlineArea): boolean => !off.includes(area)
   if (!layout) return lyrics && box && shown('lyrics')
   if (shown('lyrics') || (hasPicture({ layout, background }) && shown('background'))) return true
+  if (filledSlots(files).some((slot) => slot !== 'closeup' && (slot === 'wide' || slot === 'square' || slotsOf(layout).includes(slot)) && shown(slot))) return true
   return layout === 'strip' && (['wide', 'square', ...slotsOf(layout)] as const).some((slot) => hasStripCell(slot, views) && shown(slot))
 }

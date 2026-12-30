@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from thebooth.screen_layout import FULL, OutlineArea, ScreenLayout
+from thebooth.screen_layout import FULL, MediaSlot, OutlineArea, ScreenLayout
 from thebooth.tone import DARK, Shade
 from thebooth.video_options import DEFAULT_RESOLUTION, Resolution, coordinate, scale
 from thebooth.visualizer.common import VisualizerStyle
@@ -35,6 +35,7 @@ class SubtitleLook:
     layout: ScreenLayout = FULL
     lyric_scale: int = 100  # 가사 크기(%)
     outlines_off: tuple[OutlineArea, ...] = ()  # 외곽선을 끈 영역
+    media_slots: tuple[MediaSlot, ...] = ()  # 사진이나 영상을 넣은 칸
     # 영상 길이(초). 아랫줄이 있는 레이아웃에서만 쓰고, 모르면 아랫줄을 그리지 않는다.
     duration: float | None = None
 

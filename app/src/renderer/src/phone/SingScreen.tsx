@@ -31,7 +31,7 @@ export function SingScreen({ song, onBack }: { song: StoredSong; onBack: () => v
       if (signal.aborted) return
       const view = practiceView(file)
       signal.addEventListener('abort', view.release)
-      setOpened({ file: { ...file, background: { kind: 'solid' } }, view })
+      setOpened({ file: { ...file, background: { kind: 'solid' }, portrait: file.portrait && { ...file.portrait, media: {} } }, view })
     }).catch((reason: unknown) => { if (!signal.aborted) setError(reason instanceof PracticeFileError ? reason.message : OPEN_FAILED) })
   }, [song.path])
 

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { readPracticeFile } from '@/features/practice/file/practiceFile'
 import { practiceView } from '@/phone/practiceScreenSource'
 import { recolorSubtitles, SUBTITLE_COLORS } from '@/phone/subtitleColors'
@@ -49,6 +49,20 @@ it('세로 화면이 있는 파일은 세웠을 때의 자막과 비주얼라이
   expect(cinema.upright!.settings.layout).toBe('cinema')
   expect((await cinema.source.previewSubtitles('', { ...request('smooth'), layout: 'cinema' })).ass).toBe(portrait.subtitles.smooth)
   expect(await cinema.source.getVisualizerScene('', { ...query, layout: 'cinema' })).toBe(portrait.visualizer!.scene)
+})
+
+it('세로 칸의 사진·영상은 칸마다 주소를 만들어 미리보기에 넘기고, 닫을 때 만든 주소를 모두 푼다', async () => {
+  let made = 0
+  const create = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:${made += 1}`)
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice-media.boothplay')))
+  const view = practiceView(file)
+  expect(view.song.slot_media).toMatchObject({ third: { kind: 'image' }, closeup: { kind: 'video' } })
+  expect([view.source.slotMediaUrl('', 'third', ''), view.source.slotMediaUrl('', 'closeup', '')]).toEqual(['blob:2', 'blob:3'])
+  expect(create.mock.calls.map(([blob]) => (blob as Blob).type)).toEqual(['image/png', 'image/png', 'video/mp4'])
+  view.release()
+  expect(revoke.mock.calls.map(([url]) => url)).toEqual(['blob:1', 'blob:2', 'blob:3'])
+  create.mockRestore(); revoke.mockRestore()
 })
 
 const STYLES: VisualizerStyle[] = ['smooth', 'dots', 'rpg']

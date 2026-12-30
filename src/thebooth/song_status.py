@@ -59,6 +59,7 @@ class SongSummary(LyricsFacts):
     source: dict[str, object] | None
     project: dict[str, object] | None
     background: dict[str, object] | None
+    slot_media: dict[str, dict[str, object]]
     make_settings: dict[str, object]
     has_lyrics: bool
     has_lyrics_extra: bool
@@ -304,6 +305,9 @@ def summary(lib: Library, song: Song, *, check_notes: bool = False) -> SongSumma
         "source": song.source.model_dump(mode="json") if song.source else None,
         "project": song.project.model_dump(mode="json") if song.project else None,
         "background": song.background.model_dump(mode="json") if song.background else None,
+        "slot_media": {
+            slot: media.model_dump(mode="json") for slot, media in song.slot_media.items()
+        },
         "make_settings": song.make_settings.model_dump(mode="json"),
         "has_lyrics": song.has_lyrics,
         "has_lyrics_extra": song.has_lyrics_extra,

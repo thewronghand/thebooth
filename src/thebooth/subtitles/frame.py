@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import math
 
-from thebooth.screen_layout import SMALL_AREAS, Box, OutlineArea, ScreenLayout, Split
+from thebooth.screen_layout import SMALL_AREAS, Box, OutlineArea, Split
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.colors import frame_color, tracking_color
 from thebooth.video_options import coordinate, scale, timestamp
+from thebooth.visualizer.payload import media_boxes
 
 type _Point = tuple[float, float]
 
@@ -77,8 +78,12 @@ def _tracking(look: SubtitleLook, seconds: float, picture: Box) -> str:
     return _shape_event(look, seconds, picture, tracking_color(look.shade.first), shapes)
 
 
-def _cells(layout: ScreenLayout, split: Split, off: tuple[OutlineArea, ...]) -> list[Box]:
-    """자막이 테두리를 그리는 칸. 비주얼라이저 칸은 `ruled`일 때만 여기서 그린다."""
+def _cells(look: SubtitleLook, split: Split) -> list[Box]:
+    """자막이 테두리를 그리는 칸.
+
+    비주얼라이저 칸은 `ruled`이거나 비주얼라이저 대신 사진·영상을 넣었을 때만 여기서 그린다.
+    """
+    layout, off = look.layout, look.outlines_off
     cells: list[tuple[OutlineArea, Box | None]] = [
         ("lyrics", split.frame),
         ("background", split.picture),
@@ -87,11 +92,14 @@ def _cells(layout: ScreenLayout, split: Split, off: tuple[OutlineArea, ...]) -> 
     if split.ruled:
         cells += [("wide", layout.wide), ("square", layout.square), ("second", split.second)]
         cells += zip(SMALL_AREAS, split.small, strict=False)
+    for slot, box in media_boxes(layout, look.media_slots).items():
+        if slot != "closeup":
+            cells.append((slot, box))
     return [box for area, box in cells if box is not None and area not in off]
 
 
 def _outlines(look: SubtitleLook, seconds: float, split: Split) -> list[str]:
-    cells = _cells(look.layout, split, look.outlines_off)
+    cells = _cells(look, split)
     if not cells:
         return []
     resolution, line = look.resolution, look.outline_width

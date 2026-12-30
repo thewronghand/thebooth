@@ -2,7 +2,7 @@ import type { AnyLayout, LayoutChoice } from '@/lib/api'
 
 export type UprightLayout = Exclude<AnyLayout, LayoutChoice>
 
-export const UPRIGHT_LAYOUTS = ['panel', 'cinema', 'poster'] as const satisfies readonly UprightLayout[]
+export const UPRIGHT_LAYOUTS = ['panel', 'cinema', 'poster', 'duo'] as const satisfies readonly UprightLayout[]
 
 const NAMES: ReadonlySet<AnyLayout> = new Set(UPRIGHT_LAYOUTS)
 

@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react'
-import { errorMessage, type Api, type LayoutChoice, type ScreenSettingsPatch, type Song } from '@/lib/api'
+import { errorMessage, type Api, type LayoutChoice, type MediaSlot, type ScreenSettingsPatch, type Song } from '@/lib/api'
 import { bridge } from '@/lib/bridge'
 import { layoutSlots, splitSlots, type LayoutSlots } from './layoutChoice'
 import { initialMonitorSettings, screenPatch, type EditorSettings } from './monitorSettings'
-import { uprightSettings } from './portraitSettings'
+import { uprightSettings, type PortraitSettings } from './portraitSettings'
 import { useNotifiedState } from './useNotifiedState'
 import type { SettingWrites } from './useSettingWrites'
+
+const SLOT_FILE_OPTIONS = { title: '사진이나 영상 선택', filters: [{ name: '사진과 영상', extensions: ['jpg', 'jpeg', 'png', 'webp', 'mp4', 'm4v', 'mov', 'mkv', 'webm'] }] }
 
 interface Options { busy: boolean; writes: SettingWrites; notifyUnsaved: () => void; onSaved: (song: Song) => void }
 
@@ -35,6 +37,7 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
   const queued = useRef(false)
   const [saving, setSaving] = useState(false)
   const [pending, setPending] = useState(false)
+  const [changingSlot, setChangingSlot] = useState<MediaSlot | null>(null)
   const [backgroundRevision, setBackgroundRevision] = useState(0)
   const [upright, setUpright] = useState(false)
   const { settings } = step
@@ -113,6 +116,31 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
     } catch (reason) { setError(errorMessage(reason, '배경 이미지를 선택하지 못했습니다.')) }
     finally { setPending(false) }
   }
+  async function saveSlotFile(slot: MediaSlot, path: string | null, portrait: PortraitSettings | null): Promise<boolean> {
+    if (portrait && slot !== 'closeup' && saved.current.settings.portrait[slot] !== portrait[slot]) return false
+    try {
+      onSaved(path === null ? await api.deleteSlotMedia(song.id, slot) : await api.setSlotMedia(song.id, slot, path))
+      saved.current = { ...saved.current, previous: null }
+      setStep({ ...stepNow.current, previous: null })
+      return true
+    } catch (reason) {
+      setError(errorMessage(reason, path === null ? '사진이나 영상을 빼지 못했습니다.' : '사진이나 영상을 넣지 못했습니다.'))
+      return false
+    } finally { notifyUnsaved() }
+  }
+  async function changeSlotFile(slot: MediaSlot, remove: boolean, portrait: PortraitSettings | null = null): Promise<void> {
+    if (busy || pending) return
+    setPending(true); setError(null)
+    try {
+      const path = remove ? null : await bridge().openFile(SLOT_FILE_OPTIONS)
+      if (remove || path) {
+        setChangingSlot(slot)
+        if (portrait) edit({ portrait })
+        await writes.run(() => saveSlotFile(slot, path, portrait))
+      }
+    } catch (reason) { setError(errorMessage(reason, '사진이나 영상을 고르지 못했습니다.')) }
+    finally { setPending(false); setChangingSlot(null) }
+  }
   function commitOpacity(value: string): void {
     const number = Number(value)
     setOpacityDraft(null)
@@ -121,7 +149,7 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
   return {
     settings, upright, setUpright,
     shown: upright ? uprightSettings(settings) : settings,
-    error, pending, saving, backgroundRevision, edit, chooseLayout, undo, changeBackground,
+    error, pending, changingSlot, saving, backgroundRevision, edit, chooseLayout, undo, changeBackground, changeSlotFile,
     undoable: step.previous !== null,
     unsaved: () => differs(saved.current, stepNow.current),
     opacity: { value: opacityDraft ?? String(settings.boxOpacity), typing: typing(opacityDraft, settings), onDraft: setOpacityDraft, onCommit: commitOpacity },

@@ -4,9 +4,16 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from thebooth.screen_layout import LandscapeArea, LayoutChoice, OutlineArea, PortraitChoice
+from thebooth.screen_layout import (
+    LandscapeArea,
+    LayoutChoice,
+    MediaSlot,
+    OutlineArea,
+    PortraitChoice,
+)
 from thebooth.server.contract.common import UNUSED, MrMethod, SongStatus, Variant
 from thebooth.server.contract.jobs import AlignmentIssues, JobSnapshot
+from thebooth.slot_media import MediaKind
 from thebooth.tone import Tone, ToneChoice
 from thebooth.video_options import Background as VideoBackground
 from thebooth.video_options import Resolution
@@ -110,6 +117,12 @@ class SongBackground(TypedDict):
     original_name: str
 
 
+class SlotMedia(TypedDict):
+    filename: str
+    original_name: str
+    kind: MediaKind
+
+
 class MakeSettings(TypedDict):
     model_id: str
     pitch_extractor: Literal["fcpe", "rmvpe"]
@@ -142,6 +155,8 @@ class SongSummary(TypedDict):
     alignment_issues: AlignmentIssues | None
     results: SongResults
     background: SongBackground | None
+    # 세로 화면의 칸에 넣은 사진과 영상
+    slot_media: dict[MediaSlot, SlotMedia]
     source: SongSource | None
     make_settings: MakeSettings
     export_defaults: ExportDefaults | None

@@ -13,6 +13,7 @@ import { skipArt } from './fixtures/skipArt'
 import { DOT_GLOBALS, recorder } from './fixtures/liveCalls'
 
 const song = { source: { video: false }, background: null, export_defaults: null } as unknown as Song
+const PHOTO = { filename: 'f', original_name: '바다.png', kind: 'image' as const }
 const screen = { layout: 'tall', background: 'image', lyrics: true, box: false, views: { square: 'radar', wide: 'bars', second: 'trail' } } as const
 
 describe('영역별 외곽선', () => {
@@ -50,6 +51,7 @@ describe('영역별 외곽선', () => {
     const off = { ...screen, views: { square: 'off', wide: 'off' } } as const
     expect(outlineLock('square', off)).toBe('이 칸의 비주얼라이저를 켜면 바꿀 수 있습니다.')
     expect(outlineLock('square', screen)).toBeNull()
+    expect(outlineLock('square', { ...off, layout: 'duo', files: { square: PHOTO } })).toBeNull()
   })
 
   it('띠는 꺼 둔 칸에도 줄이 있어 잠그지 않고, 작은 두 칸이 모두 꺼져 칸이 없을 때만 잠근다', () => {
@@ -68,6 +70,9 @@ describe('영역별 외곽선', () => {
     const lines = ['lyrics', 'background', 'wide', 'square', 'second'] as const
     expect([shown(lines, { layout: 'strip' }), shown(lines, { layout: 'strip', views: { square: 'off', wide: 'off', fourth: 'wave' } })]).toEqual([false, true])
     expect(shown(['lyrics'], { layout: 'panel', background: 'solid' })).toBe(false)
+    const plain = { layout: 'panel', background: 'solid' }
+    expect([shown(['lyrics'], { ...plain, files: { third: PHOTO } }), shown(['lyrics', 'third'], { ...plain, files: { third: PHOTO } })]).toEqual([true, false])
+    expect([shown(['lyrics'], { ...plain, files: { closeup: PHOTO } }), shown(['lyrics'], { ...plain, layout: 'cinema', files: { sixth: PHOTO } })]).toEqual([false, false])
   })
 
   it('체크박스 이름에 영역이 들어가고, 잠그면 체크가 풀린 채 이유를 단다', () => {

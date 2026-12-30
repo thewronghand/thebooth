@@ -46,6 +46,7 @@ def add_screen_preview(app: FastAPI, state: ServerState) -> None:
                 ),
                 lyric_scale=body.lyric_scale,
                 outlines_off=tuple(body.outlines_off or ()),
+                media_slots=tuple(body.media_slots or ()),
             )
             ass, overflow, problems, words, areas = song_library.preview_subtitles(
                 song_id, screen, [item.update() for item in body.draft]

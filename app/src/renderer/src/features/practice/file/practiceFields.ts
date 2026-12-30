@@ -62,6 +62,16 @@ export function note(value: unknown): VocalNote {
   if (midi === undefined || rest.length || end < start) throw broken()
   return [start, end, midi]
 }
+const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
+export interface PracticeMedia { kind: 'image' | 'video'; data: Bytes; type: string }
+export function media(value: unknown, file: (name: unknown) => Bytes): PracticeMedia {
+  const { kind: written, file: name } = fields(value)
+  const kind = oneOf(written, ['image', 'video'] as const)
+  const extension = text(name).split('.').at(-1) ?? ''
+  const type = kind === 'video' ? 'video/mp4' : IMAGE_TYPES[extension]
+  if (!type) throw broken()
+  return { kind, data: file(name), type }
+}
 export function json(data: Bytes): unknown {
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)) }
   catch (cause) { throw new PracticeFileError('broken', { cause }) }

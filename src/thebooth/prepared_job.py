@@ -16,6 +16,10 @@ if TYPE_CHECKING:
     from thebooth.library import Library
 
 
+SLOT_FILE_MISSING = "칸에 넣은 사진이나 영상 파일이 없습니다."
+SLOT_FILE_CHANGED = "준비된 칸의 사진이나 영상이 변경되었습니다."
+
+
 @dataclass(frozen=True)
 class PreparedJob:
     files: tuple[tuple[Path, int], ...]
@@ -33,6 +37,18 @@ class PreparedJob:
     shade: Shade = DARK
     # 폰용 연습 파일을 만들 때만 있다
     portrait: PortraitScreen | None = None
+    # 그 화면의 칸에 넣은 사진·영상과 그 수정 시각
+    slot_files: tuple[tuple[Path, int], ...] = ()
+
+
+def _recheck_slot_files(prepared: PreparedJob) -> None:
+    for path, before in prepared.slot_files:
+        try:
+            mtime_ns = path.stat().st_mtime_ns
+        except OSError as exc:
+            raise ValueError(SLOT_FILE_MISSING) from exc
+        if mtime_ns != before:
+            raise ValueError(SLOT_FILE_CHANGED)
 
 
 def recheck(lib: Library, prepared: PreparedJob) -> None:
@@ -43,6 +59,7 @@ def recheck(lib: Library, prepared: PreparedJob) -> None:
 
         if tools.ffmpeg_path(lib.models_root) != prepared.ffmpeg:
             raise ValueError("준비된 ffmpeg 경로가 바뀌었습니다.")
+    _recheck_slot_files(prepared)
     for path, size in prepared.files:
         try:
             valid = path.is_file() and path.stat().st_size == size

@@ -401,9 +401,17 @@ def test_real_aac_keeps_the_length_and_start(tmp_path: Path) -> None:
     assert int(np.argmax(scores)) - 1100 == 0
 
 
-@pytest.mark.parametrize("portrait", [False, True])
-def test_the_app_reader_fixture_is_what_this_writer_makes(tmp_path: Path, portrait: bool) -> None:
+@pytest.mark.parametrize(
+    ("fixture", "chosen"),
+    [
+        (practice_fixture.FIXTURE, {}),
+        (practice_fixture.PORTRAIT_FIXTURE, {"portrait": True}),
+        (practice_fixture.MEDIA_FIXTURE, {"portrait": True, "media": True}),
+    ],
+)
+def test_the_app_reader_fixture_is_what_this_writer_makes(
+    tmp_path: Path, fixture: Path, chosen: dict[str, bool]
+) -> None:
     path = tmp_path / "now.boothplay"
-    practice_fixture.build(path, tmp_path, portrait=portrait)
-    fixture = practice_fixture.PORTRAIT_FIXTURE if portrait else practice_fixture.FIXTURE
+    practice_fixture.build(path, tmp_path, **chosen)
     assert opened(path) == opened(fixture)

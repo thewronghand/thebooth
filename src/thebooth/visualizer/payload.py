@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import NotRequired, TypedDict
 
 from thebooth.note import Note
-from thebooth.screen_layout import FULL, AnyLayout, OutlineArea, ScreenLayout, Split
+from thebooth.screen_layout import (
+    FULL,
+    PORTRAIT,
+    AnyLayout,
+    MediaSlot,
+    OutlineArea,
+    ScreenLayout,
+    Split,
+)
 from thebooth.tone import Shade, Tone
 from thebooth.visualizer.common import (
     LEVEL_RATE,
@@ -56,6 +64,8 @@ class SceneLayout(TypedDict):
     panels_stay: bool
     # 같은 그림을 확대해 한 번 더 놓는 칸
     closeup: NotRequired[PictureCloseup]
+    # 비주얼라이저나 확대한 그림 대신 사진·영상을 보이는 칸. 세로 화면에만 있다
+    media: NotRequired[dict[MediaSlot, LayerBox]]
     # 비주얼라이저 세 칸의 테두리를 모두 뺄지. 칸 사이의 줄은 자막이 긋는다
     ruled: NotRequired[bool]
     # 그림을 흑백으로 바꾸고 대비를 키우는 배율
@@ -155,7 +165,9 @@ def note_rows(notes: Sequence[Note]) -> list[VocalNote]:
     return [(note.start, note.end, note.midi) for note in notes]
 
 
-def layout_payload(split: Split, shade: Shade) -> SceneLayout:
+def layout_payload(
+    split: Split, shade: Shade, media: dict[MediaSlot, LayerBox] | None = None
+) -> SceneLayout:
     tone = shade.first
     payload: SceneLayout = {
         "name": split.name,
@@ -171,6 +183,8 @@ def layout_payload(split: Split, shade: Shade) -> SceneLayout:
     if split.closeup is not None:
         closeup = split.closeup
         payload["closeup"] = {"box": closeup.box, "zoom": closeup.zoom, "focus": closeup.focus}
+    if media:
+        payload["media"] = media
     if split.ruled:
         payload["ruled"] = True
     if split.gray_contrast is not None:
@@ -200,6 +214,25 @@ def slot_boxes(layout: ScreenLayout, square: bool) -> VisualizerBoxes:
         if len(small) > 3:
             boxes["sixth"] = small[3]
     return boxes
+
+
+def media_boxes(layout: ScreenLayout, filled: Iterable[MediaSlot]) -> dict[MediaSlot, LayerBox]:
+    """파일을 넣은 칸(`filled`) 중 이 화면에 있는 칸의 자리. 가로 화면에는 넣지 않는다."""
+    if layout.size != PORTRAIT or layout.split is None:
+        return {}
+    slots = slot_boxes(layout, square=True)
+    boxes: dict[MediaSlot, LayerBox | None] = {
+        "square": slots["square"],
+        "wide": slots["wide"],
+        "second": slots.get("second"),
+        "third": slots.get("third"),
+        "fourth": slots.get("fourth"),
+        "fifth": slots.get("fifth"),
+        "sixth": slots.get("sixth"),
+        "closeup": layout.split.closeup.box if layout.split.closeup is not None else None,
+    }
+    chosen = set(filled)
+    return {slot: box for slot, box in boxes.items() if box is not None and slot in chosen}
 
 
 def split_views(slots: Slots, split: Split) -> SplitSlots:

@@ -22,7 +22,7 @@ from thebooth.song import ExportSettings, Song
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.tone import Shade
 from thebooth.visualizer.common import LEVEL_RATE, Scene, VisualizerStyle
-from thebooth.visualizer.payload import layout_payload, slot_boxes
+from thebooth.visualizer.payload import layout_payload, media_boxes, slot_boxes
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -97,7 +97,7 @@ def _content(
     prepared: PreparedJob,
     screen: Screen,
     visualizer_style: VisualizerStyle,
-    background: practice_file.Background,
+    folder: Path,
 ) -> practice_file.Content:
     def look(theme: VisualizerStyle) -> SubtitleLook:
         return subtitle_look(song, options, prepared, theme, screen.duration)
@@ -109,11 +109,17 @@ def _content(
     portrait = None
     if upright is not None and upright.layout.split is not None:
         portrait = practice_file.Portrait(
-            layout=layout_payload(upright.layout.split, upright.shade),
+            layout=layout_payload(
+                upright.layout.split, upright.shade, media_boxes(upright.layout, upright.media)
+            ),
             subtitles=_subtitles(
                 screen, screen.portrait_scene, lambda theme: portrait_look(look(theme), upright)
             ),
             visualizer=_visualizer(screen.portrait_scene, upright.shade, options, visualizer_style),
+            media={
+                slot: practice_file.SlotFile(media.kind, folder / media.filename)
+                for slot, media in upright.media.items()
+            },
         )
     return practice_file.Content(
         # 프로젝트 파일이 없는 이전 곡은 곡 번호에서 늘 같은 ID를 만든다.
@@ -129,7 +135,7 @@ def _content(
         notes=screen.notes,
         subtitles=texts.pop("smooth", None),
         theme_subtitles=texts,
-        background=background,
+        background=_background(folder, prepared),
         theme=options.screen_theme,
         dots=options.screen_dots,
         visualizer=_visualizer(screen.scene, prepared.shade, options, visualizer_style),
@@ -159,9 +165,7 @@ def write(
     if proxy:
         with export_files.work_errors():
             preview_video.create(lib, song, spans["proxy"])
-    content = _content(
-        song, options, prepared, screen, visualizer_style, _background(folder, prepared)
-    )
+    content = _content(song, options, prepared, screen, visualizer_style, folder)
     with export_files.work_errors(), export_files.workspace(lib.cache_root) as work:
         tmp = Path(work)
         tracks = {}

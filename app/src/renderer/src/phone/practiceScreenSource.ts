@@ -2,12 +2,16 @@ import type { MonitorSong, MonitorSource } from '@/features/editor/Monitor'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import { isUpright } from '@/features/editor/uprightLayout'
 import type { PracticeFile } from '@/features/practice/file/practiceFile'
+import type { PracticeMedia } from '@/features/practice/file/practiceFields'
 import type { PracticeVisualizer } from '@/features/practice/file/practiceScreen'
-import type { SceneLayout } from '@/lib/api'
+import { MEDIA_SLOTS } from '@/features/editor/slotMedia'
+import type { MediaSlot, SceneLayout } from '@/lib/api'
 import { phoneFonts } from './bundled'
 import { recolorSubtitles } from './subtitleColors'
 
 export interface PracticeView { source: MonitorSource; song: MonitorSong; settings: MonitorSettings; upright: { settings: MonitorSettings; canvas: SceneLayout['canvas'] } | null; release: () => void }
+
+const blobUrl = ({ data, type }: PracticeMedia): string => URL.createObjectURL(new Blob([data], { type }))
 
 function drawnViews(visualizer: PracticeVisualizer | null) {
   return {
@@ -25,7 +29,11 @@ function drawnViews(visualizer: PracticeVisualizer | null) {
 }
 
 export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, portrait, background, visualizer, fonts, theme, dots }: PracticeFile): PracticeView {
-  const url = background.kind === 'solid' ? '' : URL.createObjectURL(new Blob([background.data], { type: background.type }))
+  const url = background.kind === 'solid' ? '' : blobUrl(background)
+  const files = MEDIA_SLOTS.flatMap((slot) => {
+    const media = portrait?.media[slot]
+    return media ? [{ slot, kind: media.kind, url: blobUrl(media) }] : []
+  })
   const shared = {
     background: background.kind === 'video' ? 'source' as const : background.kind,
     resolution,
@@ -40,6 +48,7 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
       previewSubtitles: async (_, { visualizer_style: style, layout: wanted }) => portrait && isUpright(wanted) ? { ass: portrait.subtitles[style] ?? null, layout: portrait.layout } : { ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)), layout },
       previewVideoUrl: () => url,
       previewBackgroundUrl: () => url,
+      slotMediaUrl: (_, slot: MediaSlot) => files.find((file) => file.slot === slot)?.url ?? '',
       getVisualizerScene: async (_, { layout: wanted }) => {
         const drawn = portrait && isUpright(wanted) ? portrait.visualizer : visualizer
         if (!drawn) throw new Error('비주얼라이저가 없는 곡입니다.')
@@ -48,6 +57,7 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
     },
     song: {
       id: projectId, title, artist,
+      slot_media: Object.fromEntries(files.map(({ slot, kind }) => [slot, { filename: slot, original_name: slot, kind }])),
       has_lyrics: subtitles !== null,
       preview_video: background.kind === 'video' ? 'ready' : 'none',
       note_count: notes.length,
@@ -59,6 +69,6 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
       layout: layout?.name
     },
     upright: portrait ? { settings: { ...shared, ...drawnViews(portrait.visualizer), layout: portrait.layout.name }, canvas: portrait.layout.canvas } : null,
-    release: () => { if (url) URL.revokeObjectURL(url) }
+    release: () => { for (const made of [url, ...files.map((file) => file.url)]) if (made) URL.revokeObjectURL(made) }
   }
 }

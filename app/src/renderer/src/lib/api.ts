@@ -1,4 +1,4 @@
-import type { AnyLayout, ExportDefaults, ExportFormat, Gender, JobSnapshot, LyricsEditorState, MrMethod, PortraitDefaults, Responses, Song, TasteGains, TimingProblem, Variant, VisualizerFrameSpec, VocalNote } from './apiTypes'
+import type { AnyLayout, ExportDefaults, ExportFormat, Gender, JobSnapshot, LyricsEditorState, MediaSlot, MrMethod, PortraitDefaults, Responses, Song, TasteGains, TimingProblem, Variant, VisualizerFrameSpec, VocalNote } from './apiTypes'
 
 export type * from './apiTypes'
 
@@ -184,6 +184,8 @@ const songApi = ({ request }: Transport) => ({
   deleteSong: (id: string) => request('DELETE /songs/{song_id}', { song_id: id }),
   setBackground: (id: string, imagePath: string) => request('PUT /songs/{song_id}/background', { song_id: id }, { json: { image_path: imagePath } }),
   deleteBackground: (id: string) => request('DELETE /songs/{song_id}/background', { song_id: id }),
+  setSlotMedia: (id: string, slot: MediaSlot, path: string) => request('PUT /songs/{song_id}/slots/{slot}', { song_id: id, slot }, { json: { path } }),
+  deleteSlotMedia: (id: string, slot: MediaSlot) => request('DELETE /songs/{song_id}/slots/{slot}', { song_id: id, slot }),
   makeSong: (id: string) => request('POST /songs/{song_id}/make', { song_id: id }),
   exportSong: (id: string, body: ExportRequest) => request('POST /songs/{song_id}/export', { song_id: id }, { json: body })
 })
@@ -216,10 +218,11 @@ const soundApi = ({ request, responseFor, mediaUrl }: Transport) => ({
 })
 
 const previewApi = ({ request, mediaUrl }: Transport) => ({
-  previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[]; ruby?: boolean | null; title_card?: ExportSettings['title_card']; countdown?: ExportSettings['countdown']; square_view?: SquareView; wide_view?: WideView; second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; fifth_view?: SmallView; sixth_view?: SmallView; layout?: AnyLayout; lyric_scale?: number; outlines_off?: PortraitDefaults['outlines_off']; box_tone?: BoxTone; background?: VideoBackground; visualizer_style: VisualizerStyle; screen_dots?: boolean }) => request('POST /songs/{song_id}/preview/subtitles', { song_id: id }, { json: body }),
+  previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[]; ruby?: boolean | null; title_card?: ExportSettings['title_card']; countdown?: ExportSettings['countdown']; square_view?: SquareView; wide_view?: WideView; second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; fifth_view?: SmallView; sixth_view?: SmallView; layout?: AnyLayout; lyric_scale?: number; outlines_off?: PortraitDefaults['outlines_off']; box_tone?: BoxTone; background?: VideoBackground; visualizer_style: VisualizerStyle; screen_dots?: boolean; media_slots?: MediaSlot[] }) => request('POST /songs/{song_id}/preview/subtitles', { song_id: id }, { json: body }),
   startPreviewVideo: (id: string) => request('POST /songs/{song_id}/preview/video', { song_id: id }),
   previewVideoUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/video`),
   previewBackgroundUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/background`),
+  slotMediaUrl: (id: string, slot: MediaSlot, filename: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/slots/${slot}?file=${encodeURIComponent(filename)}`),
   getVisualizerScene: (id: string, query: VisualizerSceneQuery, signal?: AbortSignal) => request('GET /songs/{song_id}/visualizer', { song_id: id }, { query: { ...query }, signal }),
   waitVisualizerRequests: (after: number, signal?: AbortSignal) => request('GET /visualizer/requests', {}, { query: { after }, signal }),
   getVisualizerRequest: (id: string) => request('GET /visualizer/requests/{request_id}', { request_id: id }),

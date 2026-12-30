@@ -116,6 +116,17 @@ def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
     raise ValueError(VIDEO_UNREADABLE)
 
 
+def has_picture(path: Path, ffmpeg: Path) -> bool:
+    """앨범 아트를 제외한 영상 트랙이 있는지. 소리는 없어도 된다."""
+    return _video_probe(path, ffmpeg, "V")
+
+
+def is_hdr(path: Path, ffmpeg: Path) -> bool:
+    """HDR10(PQ)이나 HLG로 찍은 영상인지."""
+    seen = _first_frame(path, ffmpeg, "V", "info", "showinfo").stderr
+    return re.search(rb"color_trc:(?:smpte2084|arib-std-b67)", seen) is not None
+
+
 def validate_video(path: Path, ffmpeg: Path) -> bool:
     """앨범 아트를 제외한 영상 및 소리 트랙의 첫 프레임을 확인한다."""
     if path.suffix.lower() not in VIDEO_EXTENSIONS:

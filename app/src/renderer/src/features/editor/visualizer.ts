@@ -110,7 +110,7 @@ export const VIEW_NAMES: Record<SquareView | WideView, string> = {
   keys: 'Keys'
 }
 
-export const LAYOUT_NAMES: Record<AnyLayout | 'full', string> = { full: '전체 배경', tall: '세로 그림', sheet: '가사 판', collage: '콜라주', strip: '띠', gauge: '계기 가득', scene: '그림 크게', panel: '계기판', cinema: '영상 위', poster: '긴 그림' }
+export const LAYOUT_NAMES: Record<AnyLayout | 'full', string> = { full: '전체 배경', tall: '세로 그림', sheet: '가사 판', collage: '콜라주', strip: '띠', gauge: '계기 가득', scene: '그림 크게', panel: '계기판', cinema: '영상 위', poster: '긴 그림', duo: '그림 두 칸' }
 
 const SPLIT_SLOTS: Record<AnyLayout, readonly SplitSlot[]> = {
   tall: ['second'],
@@ -121,7 +121,8 @@ const SPLIT_SLOTS: Record<AnyLayout, readonly SplitSlot[]> = {
   scene: ['third', 'fourth'],
   panel: ['second', 'third', 'fourth', 'fifth', 'sixth'],
   cinema: ['second', 'third', 'fourth'],
-  poster: ['second', 'third', 'fourth', 'fifth', 'sixth']
+  poster: ['second', 'third', 'fourth', 'fifth', 'sixth'],
+  duo: ['second', 'third', 'fourth', 'fifth']
 }
 export const slotsOf = (layout: AnyLayout | null | undefined): readonly SplitSlot[] => layout ? SPLIT_SLOTS[layout] : []
 

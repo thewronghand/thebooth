@@ -15,13 +15,15 @@ from thebooth.video_options import Background, Closeup
 Box = tuple[float, float, float, float]
 LayoutChoice = Literal["tall", "sheet", "collage", "strip", "gauge", "scene"]
 # 폰을 세워 부를 때의 레이아웃. MP4에는 쓰지 않는다.
-PortraitChoice = Literal["panel", "cinema", "poster"]
+PortraitChoice = Literal["panel", "cinema", "poster", "duo"]
 type AnyLayout = LayoutChoice | PortraitChoice
 # 외곽선을 따로 끄는 영역. 「배경」은 그림 칸과 확대한 그림 칸을 함께 가리킨다.
 LandscapeArea = Literal[
     "background", "lyrics", "wide", "square", "second", "third", "fourth", "fifth"
 ]
 OutlineArea = Literal[LandscapeArea, "sixth"]
+# 세로 화면에서 비주얼라이저 대신 사진이나 영상을 넣는 칸. `closeup`은 확대한 그림 칸이다.
+type MediaSlot = Literal["square", "wide", "second", "third", "fourth", "fifth", "sixth", "closeup"]
 # `Split.small`과 같은 순서
 SMALL_AREAS: tuple[OutlineArea, ...] = ("third", "fourth", "fifth", "sixth")
 OUTLINE_AREAS: tuple[OutlineArea, ...] = get_args(OutlineArea)
@@ -310,11 +312,48 @@ POSTER_PLAIN = replace(
         small=((28.0, 586.0, 692.0, 812.0), *_POSTER_BOTTOM),
     ),
 )
+_DUO_WIDE: Box = (28.0, 672.0, 692.0, 900.0)
+DUO = ScreenLayout(
+    square=(28.0, 920.0, 352.0, 1200.0),
+    wide=_DUO_WIDE,
+    wide_alone=_DUO_WIDE,
+    split=Split(
+        name="duo",
+        picture=(28.0, 94.0, 430.0, 446.0),
+        lyrics=(42.0, 470.0, 678.0, 650.0),
+        frame=(28.0, 458.0, 692.0, 658.0),
+        second=(372.0, 1220.0, 692.0, 1420.0),
+        footer=(28.0, 1444.0, 692.0, 1472.0),
+        lyric_size=44.0,
+        next_top=606.0,
+        closeup=Closeup((372.0, 920.0, 692.0, 1200.0), zoom=1.6, focus=(0.5, 0.5)),
+        small=(
+            (454.0, 94.0, 692.0, 290.0),
+            (454.0, 310.0, 692.0, 446.0),
+            (28.0, 1220.0, 352.0, 1420.0),
+        ),
+        caption=True,
+        flush_left=True,
+    ),
+    size=PORTRAIT,
+)
+assert DUO.split is not None
+DUO_PLAIN = replace(
+    DUO,
+    square=(28.0, 920.0, 692.0, 1200.0),
+    split=replace(
+        DUO.split,
+        picture=None,
+        closeup=None,
+        small=((28.0, 94.0, 350.0, 446.0), (370.0, 94.0, 692.0, 446.0), DUO.split.small[2]),
+    ),
+)
 # 세로 레이아웃마다 그림이 있을 때와 단색 배경일 때의 배치
 _PORTRAITS: dict[AnyLayout | None, tuple[ScreenLayout, ScreenLayout]] = {
     "panel": (PANEL, PANEL_PLAIN),
     "cinema": (CINEMA, CINEMA_PLAIN),
     "poster": (POSTER, POSTER_PLAIN),
+    "duo": (DUO, DUO_PLAIN),
 }
 _SPLITS: dict[AnyLayout, ScreenLayout] = {
     "tall": TALL,
