@@ -207,10 +207,5 @@ def prepare_export(
             options.box_tone, behind, prepared.ffmpeg, still=chosen == "image", layout=layout
         )
         prepared = replace(prepared, shade=shade)
-    if prepared.portrait is not None:
-        shade = song_shade.choose_shade(
-            options.box_tone, None, None, layout=prepared.portrait.layout
-        )
-        prepared = replace(prepared, portrait=replace(prepared.portrait, shade=shade))
     _check_unchanged(lib, song, prepared)
     return prepared

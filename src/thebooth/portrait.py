@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from thebooth.screen_layout import ScreenLayout, choose_layout
 from thebooth.song import PortraitSettings
-from thebooth.tone import DARK, Shade
+from thebooth.tone import DARK, LIGHT, Shade
 from thebooth.video_options import Background
 from thebooth.visualizer.common import Slots, SlotSources, SmallView, SquareView, WideView, slots
 
@@ -26,7 +26,7 @@ class PortraitScreen:
     layout: ScreenLayout
     visualizer: Slots | None
     lyric_scale: int
-    shade: Shade = DARK
+    shade: Shade
 
 
 def portrait_slots(saved: PortraitSettings, layout: ScreenLayout) -> Slots:
@@ -55,5 +55,8 @@ def portrait_screen(
     chosen = saved or _NOTHING_CHOSEN
     layout = choose_layout("panel", background)
     return PortraitScreen(
-        layout, portrait_slots(chosen, layout) if notes else None, chosen.lyric_scale or 100
+        layout,
+        portrait_slots(chosen, layout) if notes else None,
+        chosen.lyric_scale or 100,
+        DARK if chosen.box_tone == "dark" else LIGHT,
     )

@@ -37,8 +37,10 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
     onSaved(await api.updateSong(song.id, { export_defaults: patch }))
     saved.current = sent
   }
+  function finishSaving(): void { queued.current = false; setSaving(false); notifyUnsaved() }
   async function catchUp(): Promise<void> {
     while (differs(saved.current, stepNow.current)) await send(stepNow.current, screenPatch(saved.current.settings, stepNow.current.settings))
+    finishSaving()
   }
   async function saveLatest(): Promise<boolean> {
     try {
@@ -46,8 +48,9 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
       return true
     } catch (reason) {
       setStep(saved.current); setError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.'))
+      finishSaving()
       return false
-    } finally { queued.current = false; setSaving(false); notifyUnsaved() }
+    }
   }
   function show(next: Step): void {
     setStep(next); setError(null)

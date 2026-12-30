@@ -3,7 +3,7 @@ import type { EditorSettings, MonitorSettings } from './monitorSettings'
 import { savedSources, sourceQuery, usedSources, type SlotSources, type VisualizerSlots } from './visualizer'
 
 type PortraitViews = Required<VisualizerSlots>
-export interface PortraitSettings extends PortraitViews { sources: SlotSources; lyricScale: number }
+export interface PortraitSettings extends PortraitViews { sources: SlotSources; lyricScale: number; boxTone: 'dark' | 'light' }
 
 export const PORTRAIT_VIEWS = {
   square: 'radar',
@@ -25,11 +25,12 @@ export function portraitSettings(saved: PortraitDefaults | null | undefined): Po
     fifth: saved?.fifth_view ?? PORTRAIT_VIEWS.fifth,
     sixth: saved?.sixth_view ?? PORTRAIT_VIEWS.sixth,
     sources: savedSources(saved),
-    lyricScale: saved?.lyric_scale ?? 100
+    lyricScale: saved?.lyric_scale ?? 100,
+    boxTone: saved?.box_tone ?? 'light'
   }
 }
 
-export function portraitPatch({ sources, lyricScale, ...views }: PortraitSettings): PortraitDefaults | null {
+export function portraitPatch({ sources, lyricScale, boxTone, ...views }: PortraitSettings): PortraitDefaults | null {
   const patch: PortraitDefaults = {
     ...(views.square === PORTRAIT_VIEWS.square ? {} : { square_view: views.square }),
     ...(views.wide === PORTRAIT_VIEWS.wide ? {} : { wide_view: views.wide }),
@@ -39,7 +40,8 @@ export function portraitPatch({ sources, lyricScale, ...views }: PortraitSetting
     ...(views.fifth === PORTRAIT_VIEWS.fifth ? {} : { fifth_view: views.fifth }),
     ...(views.sixth === PORTRAIT_VIEWS.sixth ? {} : { sixth_view: views.sixth }),
     ...sourceQuery(usedSources(views, sources)),
-    ...(lyricScale === 100 ? {} : { lyric_scale: lyricScale })
+    ...(lyricScale === 100 ? {} : { lyric_scale: lyricScale }),
+    ...(boxTone === 'light' ? {} : { box_tone: boxTone })
   }
   return Object.keys(patch).length > 0 ? patch : null
 }
@@ -56,6 +58,7 @@ export function uprightSettings({ portrait, ...shared }: EditorSettings): Monito
     fifthView: portrait.fifth,
     sixthView: portrait.sixth,
     sources: portrait.sources,
-    lyricScale: portrait.lyricScale
+    lyricScale: portrait.lyricScale,
+    boxTone: portrait.boxTone
   }
 }

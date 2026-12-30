@@ -17,7 +17,7 @@ import { ScreenThemePicker } from './ScreenThemePicker'
 import { VisualizerPicker } from './VisualizerPicker'
 
 const RESOLUTION_OPTIONS: SelectOption[] = [{ value: '1280x720', label: '1280×720' }, { value: '1920x1080', label: '1920×1080' }]
-const boxToneOptions = (split: boolean): SelectOption[] => [{ value: 'dark', label: '어둡게' }, { value: 'light', label: '밝게' }, { value: 'auto', label: '배경에 맞추기', disabled: split }]
+const toneOptions = (split: boolean): SelectOption[] => [{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }, { value: 'auto', label: '배경에 맞추기', disabled: split }]
 const ORIENTATIONS = [{ value: 'landscape', label: '가로' }, { value: 'portrait', label: '세로' }] as const
 const ORIENTATION_HINT = '세로는 폰을 세워서 부를 때의 화면입니다. MP4는 가로 화면으로 만듭니다.'
 const NO_VISUALIZER = '비주얼라이저를 켜면 바꿀 수 있습니다.'
@@ -27,6 +27,10 @@ export function screenPanel(song: Song, screen: ScreenSettings, inputs: InputDra
   const { edit, upright } = screen
   const draft = screen.shown
   const editPortrait = (patch: Partial<typeof screen.settings.portrait>) => edit({ portrait: { ...screen.settings.portrait, ...patch } })
+  const chooseTone = (tone: string) => {
+    if (upright) { if (tone === 'dark' || tone === 'light') editPortrait({ boxTone: tone }) }
+    else if (tone === 'dark' || tone === 'light' || tone === 'auto') edit({ boxTone: tone })
+  }
   const sourceless = !song.source
   const visualizerLock = sourceless || hasNotes(song) ? null : song.status.notes === 'ready' ? '이 곡에 음표가 없습니다.' : '먼저 만들기를 마쳐 주세요.'
   const layout = splitLayout(draft)
@@ -47,14 +51,13 @@ export function screenPanel(song: Song, screen: ScreenSettings, inputs: InputDra
     <Select variant="box" size="small" label="배경" labelOption="sustain" aria-label="미리보기 배경" disabled={locked} value={draft.background} options={backgroundOptions} onValueChange={(value) => { if (value === 'source' || value === 'image' || value === 'solid') edit({ background: value }) }} />
     {song.background && <p className="break-all">{song.background.original_name}</p>}
     <div className="flex gap-2"><Button size="small" variant="secondary" appearance="outlined" disabled={locked} onClick={() => void screen.changeBackground(false)}>{song.background ? '배경 이미지 바꾸기' : '배경 이미지 고르기'}</Button>{song.background && <IconAction label="배경 이미지 지우기" icon="trash" disabled={locked} onClick={() => void screen.changeBackground(true)} />}</div>
-    <ScreenThemePicker theme={draft.screenTheme} dots={draft.screenDots} disabled={locked} dotsLock={sourceless || hasFramedCells(layout) || visualizerOn(drawn) ? null : visualizerLock ?? NO_VISUALIZER} onChange={edit} />
+    <ScreenThemePicker theme={draft.screenTheme} dots={draft.screenDots} disabled={locked} dotsLock={sourceless || hasFramedCells(layout) || visualizerOn(drawn) ? null : visualizerLock ?? NO_VISUALIZER} onChange={edit}>
+      <LockTip fill reason={boxLock}><Select variant="box" size="small" label="밝기" labelOption="sustain" aria-label="화면 밝기" disabled={Boolean(boxLock) || locked} value={split && draft.boxTone === 'auto' ? 'light' : draft.boxTone} options={toneOptions(split)} onValueChange={chooseTone} /></LockTip>
+    </ScreenThemePicker>
     <LyricScaleInput value={draft.lyricScale ?? 100} disabled={locked} onChange={(lyricScale) => upright ? editPortrait({ lyricScale }) : edit({ lyricScale })} />
     <LockTip fill reason={splitBoxLock}><label className={`flex items-center gap-2 ${splitText}`}><Checkbox.Line size={20} disabled={split || locked} checked={draft.box && !split} onChange={(event) => edit({ box: event.target.checked })} />자막 박스</label></LockTip>
     <LockTip fill reason={visualizerLock}><VisualizerPicker label="비주얼라이저" slots={visualizer} sources={draft.sources} layout={layout} theme={draft.screenTheme} dots={draft.screenDots} disabled={!hasNotes(song) || locked} pick={pick} onChange={({ square, wide, second, third, fourth, fifth, sixth }) => upright ? editPortrait({ square, wide, second: second ?? 'off', third: third ?? 'off', fourth: fourth ?? 'off', fifth: fifth ?? 'off', sixth: sixth ?? 'off' }) : edit({ squareView: square, wideView: wide, secondView: second, thirdView: third, fourthView: fourth, fifthView: fifth })} onSourcesChange={(sources) => upright ? editPortrait({ sources }) : edit({ sources })} /></LockTip>
-    <LockTip fill reason={boxLock}>
-      <Select variant="box" size="small" label="박스 색" labelOption="sustain" disabled={Boolean(boxLock) || locked} value={split && draft.boxTone === 'auto' ? 'light' : draft.boxTone} options={boxToneOptions(split)} onValueChange={(tone) => { if (tone === 'dark' || tone === 'light' || tone === 'auto') edit({ boxTone: tone }) }} />
-      <LockTip fill reason={splitBoxLock}><label className={`flex items-center gap-2 ${splitText}`}>박스 불투명도<BoxOpacityInput value={screen.opacity.value} disabled={split || Boolean(boxLock) || locked} onDraft={screen.opacity.onDraft} onCommit={screen.opacity.onCommit} /> %</label></LockTip>
-    </LockTip>
+    <LockTip fill reason={splitBoxLock ?? boxLock}><label className={`flex items-center gap-2 ${splitText}`}>박스 불투명도<BoxOpacityInput value={screen.opacity.value} disabled={split || Boolean(boxLock) || locked} onDraft={screen.opacity.onDraft} onCommit={screen.opacity.onCommit} /> %</label></LockTip>
     <LockTip fill reason={song.has_ruby ? null : '이 곡 가사에 루비가 없습니다'}><label className="flex items-center gap-2"><Checkbox.Line size={20} aria-label="루비 표시" disabled={!song.has_ruby || locked} checked={Boolean(song.has_ruby && draft.ruby)} onChange={(event) => edit({ ruby: event.target.checked })} />루비 표시</label></LockTip>
     <label className="flex items-center gap-2"><Checkbox.Line size={20} aria-label="곡 정보 카드" disabled={locked} checked={Boolean(draft.titleCard)} onChange={(event) => edit({ titleCard: event.target.checked ? { seconds: 5 } : null })} />곡 정보 카드</label>
     <label className="flex items-center gap-2">카드 길이<SecondsInput label="곡 정보 카드 길이" editKey="title-card-seconds" onInputDraft={inputs.markDraft} onInvalid={inputs.markInvalid} value={draft.titleCard?.seconds ?? 5} min={2} max={15} disabled={!draft.titleCard || locked} onCommit={(seconds) => { edit({ titleCard: { seconds } }); return true }} /> 초</label>
