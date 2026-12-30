@@ -14,11 +14,16 @@ interface Step extends Screen { previous: Step | null }
 
 const differs = (before: Screen, after: Screen): boolean => Object.keys(screenPatch(before.settings, after.settings)).length > 0
 
-const customizes = (settings: EditorSettings, patch: Partial<EditorSettings>): boolean => Object.keys(layoutSlots(settings)).some((slot) => slot in patch)
+const same = (one: unknown, other: unknown): boolean => JSON.stringify(one) === JSON.stringify(other)
+
+function withTouched(beforeSplit: LayoutSlots, settings: EditorSettings, patch: Partial<EditorSettings>): LayoutSlots {
+  const touched = Object.entries(layoutSlots({ ...settings, ...patch })).filter(([slot, value]) => slot in patch && !same(value, settings[slot as keyof LayoutSlots]))
+  return touched.length > 0 ? { ...beforeSplit, ...Object.fromEntries(touched), layout: settings.layout } : beforeSplit
+}
 
 function edited({ settings, beforeSplit }: Screen, patch: Partial<EditorSettings>): Screen {
-  if (patch.background !== 'solid') return { settings: { ...settings, ...patch }, beforeSplit: customizes(settings, patch) ? null : beforeSplit }
-  return { settings: { ...settings, ...beforeSplit, ...patch }, beforeSplit: null }
+  if (patch.background === 'solid' && beforeSplit && !beforeSplit.layout) return { settings: { ...settings, ...beforeSplit, ...patch }, beforeSplit: null }
+  return { settings: { ...settings, ...patch }, beforeSplit: beforeSplit && withTouched(beforeSplit, settings, patch) }
 }
 
 export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUnsaved, onSaved }: Options) {
@@ -68,7 +73,7 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
   function chooseLayout(layout: LayoutChoice | undefined): void {
     const { settings: current, beforeSplit } = stepNow.current
     if (layout === current.layout) return
-    if (layout === undefined) { change({ settings: { ...current, ...(beforeSplit ?? { layout }) }, beforeSplit: null }); return }
+    if (layout === undefined) { change({ settings: { ...current, ...beforeSplit, layout }, beforeSplit: null }); return }
     const slots = layoutSlots(current)
     change({ settings: { ...current, ...splitSlots(layout, slots, openedLayout) }, beforeSplit: current.layout ? beforeSplit : slots })
   }
