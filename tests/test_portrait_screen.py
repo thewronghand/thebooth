@@ -176,7 +176,7 @@ def test_the_upright_screen_is_light_until_dark_is_chosen(
 ) -> None:
     lib, song = pictured
     assert PANEL.split is not None
-    wide = {"background": "image", "layout": "tall", "box_tone": landscape}
+    wide = {"background": "image", "layout": "tall", "square_view": "radar", "box_tone": landscape}
     expected = "dark" if landscape == "dark" else "light"
     for chosen, tone in ((None, "light"), ({"box_tone": "dark"}, "dark")):
         manifest, files, _ = _file(tmp_path, lib, song, portrait=chosen, **wide)
