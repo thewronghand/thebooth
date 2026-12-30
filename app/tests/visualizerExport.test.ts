@@ -30,6 +30,7 @@ const spec: VisualizerFrameSpec = {
   style: 'smooth',
   dots: false,
   opacity: 60,
+  outlines_off: [],
   factor: 1.5,
   layer: { box: [40, 448, 300, 708], width: 3, height: 2, frame: [3, 2], tiles: [{ x: 0, y: 0, width: 3, height: 2, to_x: 0, to_y: 0 }] },
   frames: 20,
@@ -98,7 +99,7 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     expect(placed({ ...gauge, fifth_view: 'off' })).not.toContainEqual(boxes.fifth)
   })
   it('그림 크게 명세는 둘째 네모 칸 없이 네 칸을 그린다', () => {
-    const boxes = { square: [876, 28, 1252, 232], wide: [876, 260, 1252, 420], third: [876, 448, 1050, 636], fourth: [1078, 448, 1252, 636] } as VisualizerFrameSpec['boxes']
+    const boxes = { square: [876, 28, 1252, 232], wide: [876, 260, 1252, 428], third: [876, 456, 1050, 654], fourth: [1078, 456, 1252, 654] } as VisualizerFrameSpec['boxes']
     const scene: VisualizerFrameSpec = { ...spec, square_view: 'graph', wide_view: 'rhythm', third_view: 'spectrum', fourth_view: 'ring', boxes }
     const placed = framePainters(scene).map(({ box }) => box)
     expect(placed).toHaveLength(4)
@@ -110,6 +111,8 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     expect(framePainters(tall).map(({ box }) => box)).toEqual([spec.boxes.square, spec.boxes.wide, second])
     expect(frameLook(tall)).toMatchObject({ panelsStay: true })
     expect(frameLook(spec)).not.toHaveProperty('panelsStay')
+    expect(frameLook(tall)).not.toHaveProperty('bare')
+    expect(frameLook({ ...tall, outlines_off: ['lyrics', 'second'] }).bare).toEqual([second])
   })
   const styles: readonly (readonly [VisualizerStyle, boolean])[] = (['smooth', 'dots', 'rpg'] as const).flatMap((style) => [[style, false], [style, true]] as const)
   const views = [['radar', 'bars'], ['graph', 'heat'], ['trail', 'rhythm']] as const

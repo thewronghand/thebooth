@@ -87,7 +87,7 @@ def test_lyrics_and_countdown_stay_clear_of_the_slots(resolution: Resolution) ->
         return subtitles.generate(
             units,
             alignment,
-            subtitle_look(resolution=resolution, box=True, countdown=5),
+            subtitle_look(resolution=resolution, box=True, countdown=5, outlines_off=("lyrics",)),
             visualizer=scene,
         )
 

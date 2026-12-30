@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { hasAlignedLyrics } from '@/features/songs/songLogic'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { ApiError, errorMessage, type Api, type Song, type TimingBlock, type TimingProblem, type VocalNote } from '@/lib/api'
 import { editedBlocks } from './editedBlocks'
@@ -34,7 +35,7 @@ export function useSongEdits(api: Api, song: Song, { busy, visible, reloadKey, i
   const timingSequenceRef = useRef(0)
   const timingKey = JSON.stringify([song.id, song.lyrics_revision, song.status.alignment, reloadKey])
   const timingStatus: 'ready' | 'error' | 'loading' = timingLoad?.key === timingKey && timingLoad.api === api ? timingLoad.status : 'loading'
-  const aligned = song.has_lyrics && song.status.alignment === 'ready'
+  const aligned = hasAlignedLyrics(song)
   const view = editedBlocks(aligned && timingStatus === 'ready' ? rows : NO_ROWS, drafts, problems, selected)
   const lines = useMemo(() => aligned ? rows.map((row) => drafts[row.index] ?? row).flatMap(({ chars, text }) => chars.length ? [{ start: chars[0].start, text }] : []) : [], [aligned, rows, drafts])
   const dirtyCount = Object.keys(drafts).length

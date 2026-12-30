@@ -94,7 +94,8 @@ def _ass(units: list[LyricUnit] = UNITS, gap: float = 4.0, **values: Any) -> tup
     )
 
 
-# main(e65b027)이 같은 가사로 만든 자막의 해시. 전체 배경에 100%면 한 바이트도 달라지지 않는다.
+# main(e65b027)이 같은 가사로 만든 자막의 해시. 전체 배경에 100%이고 가사 외곽선을 끄면
+# 한 바이트도 달라지지 않는다.
 KEPT = "83e57a51f11d4abe78c43e77b76d088ac2782d1133dcd87889e8d78a0d63f018"
 
 
@@ -120,6 +121,7 @@ def kept_digest() -> str:
             resolution=resolution,
             box=box,
             box_opacity=70,
+            outlines_off=("lyrics",),
             shade=moving,
             scene=scene,
             overrides=overrides,
@@ -254,8 +256,9 @@ def test_the_size_on_screen_follows_the_slider(
     assert len([key for key in normal if key[0] == "JP"]) == len(units)
     for scaled in (60, 80, 95):
         for key, size in _drawn_sizes(units, lyric_scale=scaled, **values).items():
-            floor = 24 if key[0] == "JP" else 0
-            wanted = max(normal[key] * scaled / 100, min(normal[key], floor))
+            # 칸 안에서는 원문이 읽을 수 있는 크기에서 멈추면 발음과 번역도 함께 멈춘다.
+            smallest = 24 / normal["JP", key[1]] if key[0] == "JP" or "layout" in values else 0
+            wanted = normal[key] * max(scaled / 100, min(1, smallest))
             assert size == pytest.approx(wanted, abs=0.6), (scaled, key)
     for scaled in (105, 140, 180):
         for key, size in _drawn_sizes(units, lyric_scale=scaled, **values).items():
@@ -342,7 +345,7 @@ def test_the_sheet_draws_every_sung_line_bigger_than_the_tall_layout(ruby: bool,
         ("1920x1080", (42, 42), "m 0 0 l 2676 0 2676 3 0 3 m 0 1197 l 2676 1197 2676 1200 0 1200"),
     ],
 )
-def test_only_the_sheet_frames_the_lyrics(
+def test_every_split_layout_frames_the_lyrics(
     resolution: Resolution, place: tuple[int, int], drawing: str
 ) -> None:
     values: dict[str, Any] = {"resolution": resolution, "duration": 62.5, "shade": LIGHT}
@@ -350,7 +353,7 @@ def test_only_the_sheet_frames_the_lyrics(
     (row,) = (row for row in _events(ass, "FOOT") if r"\p2" in row[9])
     assert _position(row[9]) == place and _shown(row[9]).startswith(drawing)
     assert r"\1c&HA69187&\1a&H40&" in row[9] and (row[1], row[2]) == ("0:00:00.00", timestamp(63.5))
-    assert r"\p2" not in _ass(layout=TALL, **values)[0] and r"\p2" not in _ass(**values)[0]
+    assert r"\p2" in _ass(layout=TALL, **values)[0] and r"\p2" not in _ass(**values)[0]
 
 
 @pytest.mark.parametrize("theme", ["smooth", "dots", "rpg"])

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from thebooth.screen_layout import LayoutChoice
+from thebooth.screen_layout import LandscapeArea, LayoutChoice, OutlineArea
 from thebooth.server.contract.common import UNUSED, MrMethod, SongStatus, Variant
 from thebooth.server.contract.jobs import AlignmentIssues, JobSnapshot
 from thebooth.tone import Tone, ToneChoice
@@ -46,6 +46,7 @@ class PortraitDefaults(TypedDict):
     fifth_source: NotRequired[SoundSource]
     sixth_source: NotRequired[SoundSource]
     lyric_scale: NotRequired[int]
+    outlines_off: NotRequired[list[OutlineArea]]
     box_tone: NotRequired[Tone]
 
 
@@ -76,6 +77,7 @@ class ExportDefaults(TypedDict):
     fourth_source: NotRequired[SoundSource]
     fifth_source: NotRequired[SoundSource]
     lyric_scale: NotRequired[int]
+    outlines_off: NotRequired[list[LandscapeArea]]
     screen_theme: NotRequired[ScreenTheme]
     screen_dots: NotRequired[bool]
     portrait: NotRequired[PortraitDefaults]

@@ -1,13 +1,23 @@
+import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { SQUARE_VIEWS, WIDE_VIEWS, sourceQuery, splitViews, usedSources, visualizerLabel, visualizerOn, visualizerSlots } from '@/features/editor/visualizer'
 import { thumbnailOf } from '@/features/editor/visualizerThumbnails'
 import type { AreaPick } from '@/features/editor/useAreaPick'
+import { ViewPicker } from '@/features/editor/ViewPicker'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 import { applyLook, type Theme } from '@/features/theme/theme'
 import type { LayoutChoice } from '@/lib/api'
 
 const CLOSED: AreaPick = { picked: null, opened: null, target: null, reached: () => {}, choose: () => {}, open: () => {}, close: () => {} }
+
+type Element = ReactElement<Record<string, unknown>>
+function pickers(node: ReactNode): Element[] {
+  if (Array.isArray(node)) return node.flatMap(pickers)
+  if (!isValidElement(node)) return []
+  const item = node as Element
+  return [...(item.type === ViewPicker ? [item] : []), ...pickers(item.props.children as ReactNode)]
+}
 
 describe('비주얼라이저 칸', () => {
   it.each([
@@ -68,15 +78,33 @@ describe('비주얼라이저 칸', () => {
     expect(splitViews(undefined, { second_view: 'graph' })).toEqual({})
   })
 
-  it('네모 칸마다 따라갈 소리를 고르게 하고, 소리를 그리지 않는 칸은 잠근다', () => {
-    const html = renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" slots={{ square: 'spectrum', wide: 'bars', second: 'radar', third: 'wave' }} sources={{ square: 'vocals' }} layout="collage" disabled={false} pick={CLOSED} onChange={() => {}} onSourcesChange={() => {}} />)
-    const groups = [...html.matchAll(/role="radiogroup"[^>]*aria-label="([^"]*) 칸이 따라갈 소리".*?<\/fieldset>|aria-label="([^"]*) 칸이 따라갈 소리"/g)].map(([, first, second]) => first ?? second)
-    expect(groups).toEqual(['오른쪽 위', '오른쪽 아래', '왼쪽 가운데', '왼쪽 아래'])
-    expect([...html.matchAll(/value="(vocals|mr|both)"/g)]).toHaveLength(12)
-    const picked = [...html.matchAll(/<input[^>]*value="(?:vocals|mr|both)"[^>]*>/g)].map(([input]) => input)
-    expect(picked.filter((input) => input.includes('checked=""')).map((input) => /value="(\w+)"/.exec(input)?.[1])).toEqual(['vocals', 'both', 'both', 'both'])
-    expect(picked.map((input) => input.includes('disabled=""'))).toEqual([false, true, false, true].flatMap((locked) => [locked, locked, locked]))
-    expect(html.match(/소리를 그리는 비주얼라이저에서 고를 수 있습니다\./g)).toHaveLength(2)
+  it('네모 칸의 목록에서 따라갈 소리를 고르게 하고, 소리를 그리지 않는 칸은 잠근다', async () => {
+    let tree: ReactNode = null
+    function Probe() { tree = VisualizerPicker({ label: '비주얼라이저', slots: { square: 'spectrum', wide: 'bars', second: 'radar', third: 'wave' }, sources: { square: 'vocals', second: 'mr' }, layout: 'collage', disabled: false, pick: CLOSED, onChange: () => {}, onSourcesChange: () => {} }); return null }
+    renderToStaticMarkup(<Probe />)
+    const slots = pickers(tree).map(({ props }) => ({ place: props.place, note: props.note, html: renderToStaticMarkup(<>{props.settings as ReactNode}</>) }))
+    const drawn = slots.map(({ place, note, html }) => {
+      const inputs = [...html.matchAll(/<input[^>]*value="(vocals|mr|both)"[^>]*>/g)]
+      return { place, note, picked: inputs.filter(([input]) => input.includes('checked=""')).map(([, value]) => value), locked: inputs.map(([input]) => input.includes('disabled=""')), reason: html.includes('소리를 그리는 비주얼라이저에서 고를 수 있습니다.') }
+    })
+    const open = [false, false, false]; const shut = [true, true, true]
+    expect(drawn).toEqual([
+      { place: '오른쪽 위', note: '보컬', picked: ['vocals'], locked: open, reason: false },
+      { place: '오른쪽 아래', note: null, picked: ['mr'], locked: shut, reason: true },
+      { place: '왼쪽 가운데', note: null, picked: ['both'], locked: open, reason: false },
+      { place: '왼쪽 아래', note: null, picked: ['both'], locked: shut, reason: true },
+      { place: drawn.at(-1)!.place, note: undefined, picked: [], locked: [], reason: false }
+    ])
+  })
+
+  it('모든 칸의 목록에 외곽선이 있고, 그림이 잠겨도 목록은 열 수 있다', () => {
+    let tree: ReactNode = null
+    function Probe() { tree = VisualizerPicker({ label: '비주얼라이저', slots: { square: 'off', wide: 'off', second: 'off' }, layout: 'strip', disabled: false, viewsLocked: true, pick: CLOSED, outline: (slot) => `${slot} 외곽선`, onChange: () => {}, onSourcesChange: () => {} }); return null }
+    renderToStaticMarkup(<Probe />)
+    const drawn = pickers(tree).map(({ props }) => ({ disabled: props.disabled, viewsLocked: props.viewsLocked, html: renderToStaticMarkup(<>{props.settings as ReactNode}</>) }))
+    expect(drawn.map(({ html }) => /\w+ 외곽선/.exec(html)?.[0])).toEqual(expect.arrayContaining(['wide 외곽선', 'square 외곽선', 'second 외곽선']))
+    expect(drawn.every(({ disabled, viewsLocked }) => !disabled && viewsLocked)).toBe(true)
+    expect(drawn[0].html.match(/disabled=""/g)).toHaveLength(3)
   })
 
   it('소리를 고른 칸만 요청에 담는다', () => {

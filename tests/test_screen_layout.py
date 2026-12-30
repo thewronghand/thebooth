@@ -283,13 +283,11 @@ def test_the_closeup_cuts_where_css_would(
     assert np.abs(outside - (0x0D, 0x13, 0x38)).max() <= 3
 
 
-def test_only_the_collage_sends_a_closeup_and_bare_squares() -> None:
+def test_only_the_collage_sends_a_closeup() -> None:
     for layout in (TALL, SHEET):
-        assert not {"closeup", "bare_squares"} & set(
-            scene_payload([], (), LIGHT, square=True, layout=layout)["layout"]
-        )
+        sent = scene_payload([], (), LIGHT, square=True, layout=layout)["layout"]
+        assert "closeup" not in sent
     collage = scene_payload([], (), LIGHT, square=True, layout=COLLAGE)["layout"]
-    assert collage["bare_squares"] is True
     assert collage["closeup"] == {
         "box": (28.0, 268.0, 148.0, 636.0),
         "zoom": 1.7,
@@ -305,7 +303,7 @@ def test_only_the_strip_sends_ruled_slots_and_a_gray_picture() -> None:
         assert not {"ruled", "gray_contrast"} & set(sent(layout))
     strip = sent(STRIP)
     assert (strip["ruled"], strip["gray_contrast"]) == (True, 1.15)
-    assert not {"closeup", "bare_squares"} & set(strip)
+    assert "closeup" not in strip
 
 
 @pytest.mark.parametrize("layout", [STRIP, STRIP_SMALL])
@@ -441,7 +439,7 @@ def test_touching_cells_share_one_line(resolution: Resolution, dots: bool) -> No
 
 @pytest.mark.parametrize("layout", [FULL, TALL, COLLAGE, SHEET, GAUGE, SCENE])
 def test_only_the_strip_draws_tracking_lines(layout: ScreenLayout) -> None:
-    assert len(frame_events(SubtitleLook(layout=layout, duration=10.0))) == (layout is SHEET)
+    assert len(frame_events(SubtitleLook(layout=layout, duration=10.0))) == (layout is not FULL)
 
 
 def test_new_settings_are_left_out_until_chosen() -> None:
@@ -451,7 +449,8 @@ def test_new_settings_are_left_out_until_chosen() -> None:
     assert not names & set(ScreenSettings().model_dump())
     assert ScreenSettings(lyric_scale=100).model_dump() == ScreenSettings().model_dump()
     chosen: dict[str, Any] = {"layout": "tall", "second_view": "off", "lyric_scale": 130}
-    chosen |= {"portrait": {"sixth_view": "ridge", "lyric_scale": 120}}
+    chosen |= {"outlines_off": ["background", "wide"]}
+    chosen |= {"portrait": {"sixth_view": "ridge", "outlines_off": ["sixth"]}}
     chosen |= {"third_view": "wave", "fourth_view": "off", "third_source": "vocals"}
     chosen |= {"fifth_view": "ridge", "fifth_source": "mr"}
     chosen |= {"screen_theme": "terminal", "screen_dots": False}
@@ -560,6 +559,9 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         ({"second_view": "off"}, 3),
         ({"layout": "strip", "third_view": "wave"}, 3),
         ({"square_view": "radar"}, 1),
+        ({"outlines_off": []}, 1),
+        ({"outlines_off": ["square"]}, 3),
+        ({"portrait": {"outlines_off": ["sixth"]}}, 3),
         ({"square_view": "spectrum"}, 3),
         ({"square_source": "both"}, 1),
         ({"square_source": "vocals"}, 3),

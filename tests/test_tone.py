@@ -121,8 +121,9 @@ def test_tags_start_with_the_tone_at_the_event_and_change_while_it_is_shown() ->
 
 def test_dark_is_the_default_and_keeps_old_lyric_colors() -> None:
     units, alignment = _lyrics()
-    plain = subtitles.generate(units, alignment, subtitle_look(box=True))
-    assert subtitles.generate(units, alignment, subtitle_look(box=True, shade=DARK)) == plain
+    plain = subtitles.generate(units, alignment, subtitle_look(box=True, outlines_off=("lyrics",)))
+    dark = subtitle_look(box=True, shade=DARK, outlines_off=("lyrics",))
+    assert subtitles.generate(units, alignment, dark) == plain
     assert r"\1c" not in plain
 
 

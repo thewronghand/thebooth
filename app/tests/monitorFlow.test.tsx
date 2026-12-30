@@ -636,6 +636,20 @@ it('직접 그리는 비주얼라이저는 다른 배율 화면으로 옮겨 픽
   expect(queries.every((entry) => entry.listeners.size === 0)).toBe(true)
 })
 
+it.each([[['lyrics', 'square'], ['lyrics', 'square']], [[], undefined]] as const)('끈 외곽선 %j을 자막 미리보기와 비주얼라이저에 함께 넘긴다', async (outlinesOff, sent) => {
+  const previewSubtitles = vi.fn<(id: string, body: { outlines_off?: readonly string[] }) => Promise<unknown>>(() => new Promise(() => {}))
+  const api = { getVisualizerScene: vi.fn(() => new Promise(() => {})), getFont: vi.fn(() => new Promise(() => {})), previewSubtitles, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, layout: 'tall', background: 'image', squareView: 'radar', outlinesOff }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(previewSubtitles.mock.lastCall?.[1].outlines_off).toEqual(sent)
+  expect(element(parent.tree, (item) => item.type === LiveVisualizer).props.outlinesOff).toEqual(outlinesOff)
+})
+
 it('편집기 미리보기는 칸마다 고른 소리로 장면을 요청한다', async () => {
   const getVisualizerScene = vi.fn(() => new Promise(() => {}))
   const api = { getVisualizerScene, getFont: vi.fn(() => new Promise(() => {})), previewSubtitles: vi.fn(() => new Promise(() => {})), previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
@@ -827,7 +841,7 @@ it('띠는 그림과 원본 영상을 흑백으로 보이고, 영상을 만드�
   expect(element(parent.tree, (item) => item.type === 'video').props.style).toEqual({ ...place, filter: 'grayscale(1) contrast(1.15)' })
 })
 
-const collageLayout: SceneLayout = { ...tallLayout, name: 'collage', picture: [28, 28, 268, 240], closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [0.8, 0.85] }, bare_squares: true }
+const collageLayout: SceneLayout = { ...tallLayout, name: 'collage', picture: [28, 28, 268, 240], closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [0.8, 0.85] } }
 it('콜라주는 같은 그림을 확대한 칸을 하나 더 놓고, 원본 영상이면 그 영상을 따라 그린다', async () => {
   const preview = vi.fn().mockResolvedValue({ ass: null, overflow: 0, layout: collageLayout })
   const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api

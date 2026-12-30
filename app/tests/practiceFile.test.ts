@@ -244,14 +244,20 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect(file.layout).toEqual(tallLayout)
     expect(file.visualizer).toMatchObject({ square: 'radar', second: 'graph', wide: 'bars', scene: { layout: tallLayout, boxes: { second } } })
     expect((await readPracticeFile(tallFile({ ...tallLayout, name: 'sheet' }))).layout?.name).toBe('sheet')
-    const collage = { ...tallLayout, name: 'collage', closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [0.8, 0.85] }, bare_squares: true }
-    expect((await readPracticeFile(tallFile(collage))).layout).toEqual(collage)
+    const collage = { ...tallLayout, name: 'collage', closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [0.8, 0.85] } }
+    expect((await readPracticeFile(tallFile({ ...collage, bare_squares: true }))).layout).toEqual(collage)
     const strip = { ...tallLayout, name: 'strip', ruled: true, gray_contrast: 1.15 }
     expect((await readPracticeFile(tallFile(strip))).layout).toEqual(strip)
     const old = await readPracticeFile(saved)
     expect(old.layout).toBeUndefined()
     expect(old.visualizer).not.toHaveProperty('second')
     expect(old.visualizer?.scene).not.toHaveProperty('layout')
+  })
+  it('외곽선을 끈 칸을 읽고, 정하지 않은 파일에는 만들지 않으며, 모르는 칸은 거절한다', async () => {
+    const chosen = (off: unknown) => rebuilt((manifest) => { manifest.version = 2; manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, outlines_off: off } })
+    expect((await readPracticeFile(chosen(['square', 'wide']))).visualizer?.outlinesOff).toEqual(['square', 'wide'])
+    expect((await readPracticeFile(saved)).visualizer).not.toHaveProperty('outlinesOff')
+    expect(await problemOf(chosen(['title']))).toBe('broken')
   })
   const SOURCES = { square: 'both', second: 'both', third: 'vocals', fourth: 'both' }
   const soundFile = (change: (drawn: Record<string, unknown>) => void = () => {}, sources: unknown = SOURCES) => rebuilt((manifest, files) => {

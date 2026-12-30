@@ -128,12 +128,13 @@ describe('내보내기 영상 설정', () => {
     expect(render({ ...form, square_view: 'off', title_card: { seconds: 5 } })).toMatch(/TUI 테마(?! · 도트)/)
   })
 
-  it('비주얼라이저가 없어도 칸 테두리를 도트로 그리는 레이아웃이면 도트를 요약에 적는다', () => {
+  it('비주얼라이저가 없어도 자막이 그리는 외곽선이 있으면 도트를 요약에 적는다', () => {
     const current: Song = { ...song, background: { filename: 'background.png', original_name: '사진.png' } }
     const form = { ...initialExport(null), formats: ['mp4'] as ('mp3' | 'mp4')[], background: 'image' as const, screen_dots: true }
-    const render = (layout: 'sheet' | 'tall') => renderToStaticMarkup(<ExportForm song={current} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={{ ...form, layout }} onChange={() => {}} />)
+    const render = (layout: 'sheet' | 'tall', outlines_off?: ('background' | 'lyrics')[]) => renderToStaticMarkup(<ExportForm song={current} models={[ffmpeg]} busy={false} onPrepare={() => {}} onExport={() => {}} value={{ ...form, layout, outlines_off }} onChange={() => {}} />)
     expect(render('sheet')).toContain(' · 도트<')
-    expect(render('tall')).not.toContain('도트')
+    expect(render('tall', ['lyrics'])).toContain(' · 도트<')
+    expect(render('tall', ['background', 'lyrics'])).not.toContain('도트')
   })
 
   it('예전 음정 막대 설정은 레이더 + 음정 막대로 요약한다', () => {

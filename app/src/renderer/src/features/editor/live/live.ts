@@ -1,5 +1,6 @@
 import type { LayerBox, SlotName, SmallView, SoundSource, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, WideView } from '@/lib/api'
-import { drawsDots } from '@/features/editor/visualizer'
+import type { OutlinesOff } from '@/features/editor/outlines'
+import { SLOTS, drawsDots } from '@/features/editor/visualizer'
 import { ArtPainter } from './art/artPainter'
 import { PIECES, type ArtView } from './art/catalog'
 import { Bars } from './bars'
@@ -33,16 +34,16 @@ export interface Drawing extends SplitViews { dots?: boolean }
 
 const RECOLORS: Readonly<Record<VisualizerStyle, Recolor | undefined>> = { smooth: undefined, dots: TERMINAL, rpg: RPG }
 
-export function lookOf(data: Pick<VisualizerScene, 'shade' | 'boxes' | 'layout'>, opacity: number, style: VisualizerStyle): Look {
+export function lookOf(data: Pick<VisualizerScene, 'shade' | 'boxes' | 'layout'>, opacity: number, style: VisualizerStyle, outlinesOff: OutlinesOff = []): Look {
   const shade: readonly ShadeChange[] = data.shade.length > 0 ? data.shade : [[0, 'dark']]
-  const { square, wide, second, third, fourth, fifth, sixth } = data.boxes
-  const squares = second ? [square, second] : [square]
-  const small = [third, fourth, fifth, sixth].filter((box) => box !== undefined)
-  const bare = data.layout?.ruled ? [...squares, ...small, wide] : data.layout?.bare_squares ? squares : null
+  const bare = (['wide', ...SLOTS] as const).flatMap((slot) => {
+    const box = data.boxes[slot]
+    return box && (data.layout?.ruled || outlinesOff.includes(slot)) ? [box] : []
+  })
   return {
     shade, opacity, recolor: RECOLORS[style],
     ...(data.layout?.panels_stay ? { panelsStay: true } : {}),
-    ...(bare ? { bare } : {})
+    ...(bare.length > 0 ? { bare } : {})
   }
 }
 

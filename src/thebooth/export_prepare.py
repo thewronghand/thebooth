@@ -159,6 +159,7 @@ def _collect(
         background_mtime_ns=image_mtime_ns,
         visualizer=shown if draw_bars else None,
         layout=layout,
+        outlines_off=tuple(options.outlines_off or ()),
         portrait=portrait_screen(options.portrait, chosen, notes=has_notes)
         if "boothplay" in options.formats
         else None,

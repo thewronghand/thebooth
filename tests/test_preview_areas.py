@@ -49,7 +49,7 @@ def test_every_subtitle_box_stays_inside_the_lyrics_area(
     scale: int, ruby: bool, scene: Scene | None
 ) -> None:
     values: dict[str, Any] = {"box": True, "ruby": ruby, "lyric_scale": scale}
-    boxes = _boxes(_ass(scene=scene, **values)[0])
+    boxes = _boxes(_ass(scene=scene, outlines_off=("lyrics",), **values)[0])
     left, top, right, bottom = lyrics_area(subtitle_look(**values), scene, ruby)
     assert len(boxes) == len(UNITS)
     for x1, y1, x2, y2 in boxes:
@@ -80,10 +80,10 @@ def test_the_normal_lyrics_area_leaves_room_to_press_the_background() -> None:
             [[28, 28, 268, 240], [160, 268, 268, 636]],
         ),
         ({"layout": "strip"}, [28, 148, 836, 500], [[836, 148, 1252, 500]]),
-        ({"layout": "gauge"}, [28, 452, 1252, 644], [[28, 28, 268, 432]]),
-        ({"layout": "scene"}, [28, 464, 848, 644], [[28, 28, 848, 448]]),
-        ({"layout": "panel"}, [28, 428, 692, 648], [[312, 94, 692, 404]]),
-        ({"layout": "panel", "background": "solid"}, [28, 428, 692, 648], []),
+        ({"layout": "gauge"}, [28, 442, 1252, 654], [[28, 28, 268, 432]]),
+        ({"layout": "scene"}, [28, 456, 848, 654], [[28, 28, 848, 448]]),
+        ({"layout": "panel"}, [28, 416, 692, 656], [[312, 94, 692, 404]]),
+        ({"layout": "panel", "background": "solid"}, [28, 416, 692, 656], []),
     ],
 )
 def test_the_preview_reports_where_lyrics_and_pictures_are(
@@ -125,7 +125,7 @@ def test_the_practice_file_does_not_carry_the_areas(
         return set(itertools.chain(*map(keys, value))) if isinstance(value, list) else set()
 
     assert not keys([manifest, *texts]) & {"areas", "pictures"}
-    known = {"name", "picture", "canvas", "panels_stay", "closeup", "bare_squares", "ruled"}
+    known = {"name", "picture", "canvas", "panels_stay", "closeup", "ruled"}
     for drawn in ("layout", "portrait"):
         cells = manifest["screen"].get(drawn, {})
         cells = cells.get("layout", cells) if drawn == "portrait" else cells

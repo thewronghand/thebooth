@@ -17,7 +17,7 @@ from thebooth import (
 )
 from thebooth.audio import SAMPLE_RATE
 from thebooth.lyric_words import lyric_words
-from thebooth.screen_layout import FULL, AnyLayout, ScreenLayout, choose_layout
+from thebooth.screen_layout import FULL, AnyLayout, OutlineArea, ScreenLayout, choose_layout
 from thebooth.song import Countdown, Song, TitleCard, require_source, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.area import lyrics_area
@@ -72,6 +72,7 @@ class PreviewScreen:
     second_view: SquareView | None = None
     lyric_scale: int | None = None
     small_views: SmallViews = NO_SMALL_VIEWS
+    outlines_off: tuple[OutlineArea, ...] = ()
 
 
 class SubtitlePreview(NamedTuple):
@@ -201,6 +202,7 @@ def preview_subtitles(
             extras=subtitle_extras(song, screen.ruby, screen.title_card, screen.countdown),
             layout=layout,
             lyric_scale=screen.lyric_scale or 100,
+            outlines_off=screen.outlines_off,
             duration=_duration(lib, song_id),
         )
         ass, overflow = subtitles.generate_with_warnings(

@@ -39,6 +39,7 @@ export interface ExportDefaults {
   fourth_source?: 'vocals' | 'mr' | 'both'
   fifth_source?: 'vocals' | 'mr' | 'both'
   lyric_scale?: number
+  outlines_off?: ('background' | 'lyrics' | 'wide' | 'square' | 'second' | 'third' | 'fourth' | 'fifth')[]
   screen_theme?: 'default' | 'terminal' | 'rpg'
   screen_dots?: boolean
   portrait?: PortraitDefaults
@@ -129,6 +130,7 @@ export interface PortraitDefaults {
   fifth_source?: 'vocals' | 'mr' | 'both'
   sixth_source?: 'vocals' | 'mr' | 'both'
   lyric_scale?: number
+  outlines_off?: ('background' | 'lyrics' | 'wide' | 'square' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth')[]
   box_tone?: 'dark' | 'light'
 }
 export interface PreviewAreas { lyrics: LayerBox; pictures: LayerBox[]; slots: VisualizerBoxes }
@@ -144,16 +146,7 @@ export interface RecordingAnalysis { start: number; duration: number; speaker: b
 export interface RecordingFile { path: string }
 export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
 export interface SavedTiming { blocks: TimingBlock[]; problems: TimingProblem[] }
-export interface SceneLayout {
-  name: AnyLayout
-  picture?: LayerBox
-  canvas: StyleColors
-  panels_stay: boolean
-  closeup?: PictureCloseup
-  bare_squares?: boolean
-  ruled?: boolean
-  gray_contrast?: number
-}
+export interface SceneLayout { name: AnyLayout; picture?: LayerBox; canvas: StyleColors; panels_stay: boolean; closeup?: PictureCloseup; ruled?: boolean; gray_contrast?: number }
 export type SmallView = 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_ink' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'keys'
 export interface Song {
   id: string
@@ -299,6 +292,7 @@ export interface VisualizerFrameSpec {
   style: 'smooth' | 'dots' | 'rpg'
   dots: boolean
   opacity: number
+  outlines_off: ('background' | 'lyrics' | 'wide' | 'square' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth')[]
   factor: number
   layer: VisualizerLayer
   frames: number

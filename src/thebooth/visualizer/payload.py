@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import NotRequired, TypedDict
 
 from thebooth.note import Note
-from thebooth.screen_layout import FULL, AnyLayout, ScreenLayout, Split
+from thebooth.screen_layout import FULL, AnyLayout, OutlineArea, ScreenLayout, Split
 from thebooth.tone import Shade, Tone
 from thebooth.visualizer.common import (
     LEVEL_RATE,
@@ -56,8 +56,6 @@ class SceneLayout(TypedDict):
     panels_stay: bool
     # 같은 그림을 확대해 한 번 더 놓는 칸
     closeup: NotRequired[PictureCloseup]
-    # 네모난 두 칸의 테두리를 뺄지
-    bare_squares: NotRequired[bool]
     # 비주얼라이저 세 칸의 테두리를 모두 뺄지. 칸 사이의 줄은 자막이 긋는다
     ruled: NotRequired[bool]
     # 그림을 흑백으로 바꾸고 대비를 키우는 배율
@@ -135,6 +133,7 @@ class VisualizerFrameSpec(VisualizerScene, SplitSlots):
     style: VisualizerStyle
     dots: bool
     opacity: int
+    outlines_off: list[OutlineArea]
     factor: float
     layer: VisualizerLayer
     frames: int
@@ -172,8 +171,6 @@ def layout_payload(split: Split, shade: Shade) -> SceneLayout:
     if split.closeup is not None:
         closeup = split.closeup
         payload["closeup"] = {"box": closeup.box, "zoom": closeup.zoom, "focus": closeup.focus}
-    if split.bare_squares:
-        payload["bare_squares"] = True
     if split.ruled:
         payload["ruled"] = True
     if split.gray_contrast is not None:

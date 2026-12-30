@@ -125,8 +125,6 @@ export const slotsOf = (layout: AnyLayout | null | undefined): readonly SplitSlo
 
 type SplitFields = { [Slot in SplitSlot as `${Slot}_view`]?: VisualizerSlots[Slot] | null }
 
-export const hasFramedCells = (layout?: AnyLayout | null): boolean => layout === 'sheet' || layout === 'strip'
-
 export function splitViews(layout: AnyLayout | null | undefined, views: SplitFields): Pick<VisualizerSlots, SplitSlot> {
   return Object.fromEntries(slotsOf(layout).map((slot) => [slot, views[`${slot}_view`] ?? 'off']))
 }

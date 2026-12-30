@@ -12,8 +12,8 @@ from thebooth.lyric_theme import LineFont
 from thebooth.lyrics import LyricUnit
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.blocks import Block
-from thebooth.subtitles.box import Bounds, draw_box
-from thebooth.subtitles.colors import box_color, text_color
+from thebooth.subtitles.box import Bounds, draw_box, draw_box_outline
+from thebooth.subtitles.colors import box_color, frame_color, text_color
 from thebooth.subtitles.events import Lettering, Spot, event
 from thebooth.subtitles.karaoke import escape, kara, pronunciation_times, ruby_kara
 from thebooth.subtitles.layout import BlockLayout
@@ -138,11 +138,18 @@ def _bounds(block: LyricBlock, spots: list[RubySpot]) -> Bounds:
     return left, top, right, bottom
 
 
-def _box_event(block: LyricBlock, spots: list[RubySpot]) -> str:
+def _box_events(block: LyricBlock, spots: list[RubySpot]) -> list[str]:
     look, timing = block.look, block.timing
+    bounds = _bounds(block, spots)
     paint = partial(box_color, alpha(look.box_opacity))
     fill = "" if look.shade == DARK else look.shade.tags(timing.show, timing.hide, paint)
-    return draw_box(block.times, _bounds(block, spots), look.resolution, fill)
+    events = [draw_box(block.times, bounds, look.resolution, fill)]
+    if "lyrics" not in look.outlines_off:
+        edge = look.shade.tags(timing.show, timing.hide, frame_color)
+        events.append(
+            draw_box_outline(block.times, bounds, look.resolution, look.outline_width, edge)
+        )
+    return events
 
 
 def _ruby_events(block: LyricBlock, spots: list[RubySpot], font: LineFont | None) -> list[str]:
@@ -197,5 +204,5 @@ def lyric_events(block: LyricBlock) -> list[str]:
     """아래에 깔리는 것부터 박스, 루비, 가사 줄 순서다."""
     font = _ruby_font(block)
     spots = _ruby_spots(block, font)
-    box = [_box_event(block, spots)] if block.look.box else []
+    box = _box_events(block, spots) if block.look.box else []
     return [*box, *_ruby_events(block, spots, font), *_line_events(block)]

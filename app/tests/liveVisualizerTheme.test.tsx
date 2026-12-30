@@ -3,10 +3,11 @@ import type { AnyLayout, Api, SquareView, VisualizerScene } from '@/lib/api'
 import { findElement, HookHarness } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
-const { livePainters } = vi.hoisted(() => ({ livePainters: vi.fn() }))
-vi.mock('@/features/editor/live/live', () => ({ livePainters, lookOf: () => ({ shade: [[0, 'dark']], opacity: 60 }) }))
+const { livePainters, lookOf } = vi.hoisted(() => ({ livePainters: vi.fn(), lookOf: vi.fn<(...look: unknown[]) => object>(() => ({ shade: [[0, 'dark']], opacity: 60 })) }))
+vi.mock('@/features/editor/live/live', () => ({ livePainters, lookOf }))
 vi.mock('@/features/editor/live/fonts', () => ({ loadVisualizerFonts: () => Promise.resolve() }))
 import { LiveVisualizer, type ShownScene } from '@/features/editor/live/LiveVisualizer'
+import type { OutlinesOff } from '@/features/editor/outlines'
 import type { SceneArrival } from '@/features/editor/useSteadyPreview'
 import { applyLook, type Look } from '@/features/theme/theme'
 
@@ -37,6 +38,23 @@ it('떠 있는 미리보기는 테마를 바꾸면 장면을 다시 받지 않�
   expect(await style()).toBe('rpg')
   show({ theme: 'terminal', mode: 'dark' })
   expect(await style()).toBe('dots')
+  expect(getVisualizerScene).toHaveBeenCalledTimes(1)
+})
+
+it('외곽선을 끄면 장면을 다시 받지 않고 그 칸만 테두리 없이 그린다', async () => {
+  const getVisualizerScene = vi.fn().mockResolvedValue({ notes: [], shade: [] } as unknown as VisualizerScene)
+  const api = { getVisualizerScene } as unknown as Api
+  let off: OutlinesOff = []
+  harness = new HookHarness(() => {
+    const tree = LiveVisualizer({ api, songId: 'song', square: 'radar', wide: 'bars', semitones: 0, opacity: 60, outlinesOff: off, revision: 'r', audio: { current: null }, drawRef: { current: null } })
+    const canvas = findElement(tree, (item) => item.type === 'canvas')!
+    ;(canvas.props.ref as { current: unknown }).current = { width: 1, height: 1, getBoundingClientRect: () => ({ width: 640, height: 360 }), getContext: () => null }
+    return tree
+  })
+  const drawn = async () => { await harness!.flush(); await harness!.flush(); return lookOf.mock.lastCall?.[3] }
+  await vi.waitFor(async () => expect(await drawn()).toEqual([]))
+  off = ['wide']; harness.rerender()
+  expect(await drawn()).toEqual(['wide'])
   expect(getVisualizerScene).toHaveBeenCalledTimes(1)
 })
 

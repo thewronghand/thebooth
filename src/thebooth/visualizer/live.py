@@ -227,6 +227,7 @@ class FrameRequest:
             "style": style,
             "dots": dots,
             "opacity": opacity,
+            "outlines_off": list(scene.outlines_off),
             "factor": self.factor,
             "layer": {
                 "box": self.box,

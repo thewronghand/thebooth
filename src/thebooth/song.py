@@ -10,7 +10,7 @@ from typing import Annotated, Literal, TypedDict
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from thebooth import keys, make_options, video_options
-from thebooth.screen_layout import LayoutChoice
+from thebooth.screen_layout import OUTLINE_AREAS, LandscapeArea, LayoutChoice, OutlineArea
 from thebooth.subtitle_look import SubtitleExtras
 from thebooth.tone import Tone, ToneChoice
 from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
@@ -119,6 +119,15 @@ SlotSource = Annotated[
 PortraitTone = Annotated[
     Tone | None, AfterValidator(lambda value: None if value == "light" else value)
 ]
+
+
+def _ordered_areas[Area: OutlineArea](areas: list[Area] | None) -> list[Area] | None:
+    """고른 순서와 되풀이한 값이 달라도 같은 설정이 된다. 아무것도 끄지 않은 것은 None이다."""
+    return sorted(set(areas), key=OUTLINE_AREAS.index) if areas else None
+
+
+OutlinesOff = Annotated[list[LandscapeArea] | None, AfterValidator(_ordered_areas)]
+PortraitOutlinesOff = Annotated[list[OutlineArea] | None, AfterValidator(_ordered_areas)]
 SOURCE_FIELDS = ("square_source", "second_source", "third_source", "fourth_source", "fifth_source")
 # 하나라도 정한 곡은 이 값들을 모르는 앱이 열지 못하게 프로젝트 파일 버전을 올린다.
 LAYOUT_FIELDS = (
@@ -129,6 +138,7 @@ LAYOUT_FIELDS = (
     "fifth_view",
     *SOURCE_FIELDS,
     "lyric_scale",
+    "outlines_off",
     "screen_theme",
     "screen_dots",
     "portrait",
@@ -152,6 +162,8 @@ class PortraitSettings(StrictModel):
     fifth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     sixth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
+    # 외곽선을 끈 영역. 정하지 않으면 모든 영역에 있다.
+    outlines_off: PortraitOutlinesOff = Field(default=None, exclude_if=lambda value: value is None)
     box_tone: PortraitTone = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -212,6 +224,8 @@ class ExportSettings(StrictModel):
     fifth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     # 가사 크기(%). 정하지 않으면 100이다.
     lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
+    # 외곽선을 끈 영역. 정하지 않으면 모든 영역에 있다.
+    outlines_off: OutlinesOff = Field(default=None, exclude_if=lambda value: value is None)
     # 화면 테마. 정하지 않으면 앱 테마를 따른다.
     screen_theme: ScreenTheme | None = Field(default=None, exclude_if=lambda value: value is None)
     # 비주얼라이저를 도트로 그릴지. 정하지 않으면 테마를 따른다.
@@ -275,6 +289,8 @@ class ScreenSettings(StrictModel):
     fifth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
     # 가사 크기(%). 정하지 않으면 100이다.
     lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
+    # 외곽선을 끈 영역. 정하지 않으면 모든 영역에 있다.
+    outlines_off: OutlinesOff = Field(default=None, exclude_if=lambda value: value is None)
     # 화면 테마. 정하지 않으면 앱 테마를 따른다.
     screen_theme: ScreenTheme | None = Field(default=None, exclude_if=lambda value: value is None)
     # 비주얼라이저를 도트로 그릴지. 정하지 않으면 테마를 따른다.

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
+import { hasAlignedLyrics } from '@/features/songs/songLogic'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
@@ -39,8 +40,8 @@ export function useSubtitlePreview(api: SubtitleSource, { song, settings, views,
   const [renderError, setRenderError] = useState<string | null>(null)
   const [rendererAttempt, setRendererAttempt] = useState(0)
   const layout = splitLayout(settings)
-  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' || layout ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, square_view: views.square, wide_view: views.wide, second_view: views.second, third_view: views.third, fourth_view: views.fourth, fifth_view: views.fifth, sixth_view: views.sixth, layout, lyric_scale: settings.lyricScale === 100 ? undefined : settings.lyricScale, visualizer_style: style, screen_dots: settings.screenDots, draft })
-  const aligned = song.has_lyrics && song.status.alignment === 'ready'
+  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' || layout ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, square_view: views.square, wide_view: views.wide, second_view: views.second, third_view: views.third, fourth_view: views.fourth, fifth_view: views.fifth, sixth_view: views.sixth, layout, lyric_scale: settings.lyricScale === 100 ? undefined : settings.lyricScale, outlines_off: settings.outlinesOff?.length ? settings.outlinesOff : undefined, visualizer_style: style, screen_dots: settings.screenDots, draft })
+  const aligned = hasAlignedLyrics(song)
   const previewable = aligned || Boolean(settings.titleCard) || layout !== undefined || visualizerOn(views)
   const previewDeps = { api, songId: song.id, title: song.title, artist: song.artist, previewable, aligned, input, reloadKey }
   const [seenPreviewDeps, setSeenPreviewDeps] = useState(previewDeps)

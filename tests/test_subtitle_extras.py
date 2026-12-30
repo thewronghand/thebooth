@@ -245,6 +245,7 @@ def test_cards_and_countdowns_do_not_overlap_blocks(
             title_card=5,
             countdown=5,
             box=True,
+            outlines_off=("lyrics",),
             resolution=resolution,
         ),
     )

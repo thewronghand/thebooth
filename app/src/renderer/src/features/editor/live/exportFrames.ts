@@ -20,7 +20,7 @@ export function framePainters(spec: VisualizerFrameSpec): SlotPainter[] {
 }
 
 export function frameLook(spec: VisualizerFrameSpec): Look {
-  return lookOf(spec, spec.opacity, spec.style)
+  return lookOf(spec, spec.opacity, spec.style, spec.outlines_off)
 }
 
 function packTile(body: Uint8Array<ArrayBuffer>, at: number, frameWidth: number, tile: LayerTile, pixels: Uint8ClampedArray): void {

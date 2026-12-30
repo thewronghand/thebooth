@@ -8,9 +8,10 @@ import { exportDefaults, songOf, songSource, timingBlock } from '../fixtures'
 const block = timingBlock({ index: 0, key: 'a', text: '가나', show: 1, hide: 3, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] })
 const wave = { duration: 10, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] }
 const saves: unknown[] = []
+const noteless = window.location.search === '?noteless'
 let song: Song = songOf({
-  title: '시험곡', has_lyrics: true, note_count: 2, source: songSource({ video: false }), status: { separation: 'ready', notes: 'ready', alignment: 'ready' },
-  background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ background: 'image', box: true, square_view: 'off', wide_view: 'bars' })
+  title: '시험곡', has_lyrics: true, note_count: noteless ? 0 : 2, source: songSource({ video: false }), status: { separation: 'ready', notes: 'ready', alignment: 'ready' },
+  background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ ...(noteless && { layout: 'strip' as const }), background: 'image', box: true, square_view: 'off', wide_view: 'bars' })
 })
 const api = {
   getEditorTiming: async () => ({ blocks: [block] }), getWaveform: async () => wave, getNotes: async () => ({ notes: [] }),
@@ -36,7 +37,7 @@ const rectOf = (element: HTMLElement | null | undefined) => {
 }
 const visible = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter((item) => item.getClientRects().length > 0)
 const named = (name: string) => visible('button, [role="tab"]').find((item) => item.getAttribute('aria-label')?.startsWith(name) || item.textContent?.trim() === name)
-const nameOf = (element: Element | null | undefined) => element?.closest('button')?.getAttribute('aria-label') ?? element?.closest('button')?.textContent?.trim() ?? null
+const nameOf = (element: Element | null | undefined) => element instanceof HTMLInputElement ? element.getAttribute('aria-label') ?? element.value : element?.closest('button')?.getAttribute('aria-label') ?? element?.closest('button')?.textContent?.trim() ?? null
 Object.assign(window, {
   pickReady: async () => {
     for (let attempt = 0; attempt < 300; attempt += 1) {
@@ -66,10 +67,11 @@ Object.assign(window, {
   pickState: () => {
     const picked = document.querySelector<HTMLElement>('[data-picked]')
     const list = popover()
+    const views = list?.querySelector('[data-views]')
     return {
       tab: document.querySelector('[role="tab"][aria-selected="true"]')?.textContent ?? null, picked: picked?.querySelector('legend')?.textContent ?? null, marks: document.querySelectorAll('[data-picked]').length,
       section: rectOf(picked), panel: rectOf(visible('[role="tabpanel"]')[0]), inspector: rectOf(inspector()), drawer: inspector()?.getAttribute('role') === 'dialog',
-      popover: rectOf(list?.closest<HTMLElement>('[data-ui="popover"]') ?? list), scrolls: list ? list.scrollHeight > list.clientHeight : false, scrollTop: list?.scrollTop ?? null,
+      popover: rectOf(list?.closest<HTMLElement>('[data-ui="popover"]') ?? list), scrolls: views ? views.scrollHeight > views.clientHeight : false, scrollTop: views?.scrollTop ?? null,
       focused: nameOf(document.activeElement), inside: Boolean(list?.contains(document.activeElement)), playing: Boolean(named('일시 정지')), saves: [...saves], viewport: { width: window.innerWidth, height: window.innerHeight }
     }
   }

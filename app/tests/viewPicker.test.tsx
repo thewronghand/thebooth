@@ -44,6 +44,13 @@ describe('비주얼라이저 목록', () => {
     expect([onOpen, onClose].map((call) => call.mock.calls.length)).toEqual([0, 0])
   })
 
+  it('기본이 아닌 소리는 버튼의 이름 옆에 보이고 읽힌다', async () => {
+    const popover = elements(await render(<ViewPicker place="왼쪽" view="wave" groups={viewGroups(true)} note="보컬" look={LOOK} disabled={false} open={false} onOpen={() => {}} onClose={() => {}} onChange={() => {}} />), (item) => item.type === Popover)[0]
+    const trigger = popover.props.trigger as Element
+    expect(trigger.props['aria-label']).toBe('왼쪽 비주얼라이저 고르기, 지금 Waveform, 보컬')
+    expect(elements(trigger, (item) => item.props.children === '보컬')).toHaveLength(1)
+  })
+
   it('팝오버가 여닫힘을 알리면 그대로 전한다', async () => {
     const { onOpen, onClose, popover } = await drawn('off', viewGroups(true))
     const change = popover.props.onOpenChange as (open: boolean) => void

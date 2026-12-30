@@ -1,4 +1,5 @@
 import type { AnyLayout, BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, Song, SmallView, SquareView, VideoBackground, WideView } from '@/lib/api'
+import { landscapeOutlines, type OutlinesOff } from './outlines'
 import { portraitPatch, portraitSettings, type PortraitSettings } from './portraitSettings'
 import { slotsOf, savedSources, splitViews, usedSources, visualizerSlots, type SlotSources } from './visualizer'
 
@@ -21,6 +22,7 @@ export interface MonitorSettings {
   sources?: SlotSources
   layout?: AnyLayout
   lyricScale?: number
+  outlinesOff?: OutlinesOff
   screenTheme?: ScreenTheme
   screenDots?: boolean
 }
@@ -65,6 +67,7 @@ export function initialMonitorSettings(song: Song): EditorSettings {
     sources: savedSources(song.export_defaults),
     layout: song.export_defaults?.layout,
     lyricScale: song.export_defaults?.lyric_scale ?? 100,
+    outlinesOff: song.export_defaults?.outlines_off ?? [],
     screenTheme: song.export_defaults?.screen_theme,
     screenDots: song.export_defaults?.screen_dots,
     portrait: portraitSettings(song.export_defaults?.portrait)
@@ -82,6 +85,8 @@ function savedView<Slot extends LandscapeSplit>(settings: MonitorSettings, slot:
 export function drawnSources({ layout, squareView, secondView, thirdView, fourthView, fifthView, sixthView, sources = {} }: MonitorSettings): SlotSources {
   return usedSources({ square: squareView, ...splitViews(layout, { second_view: secondView, third_view: thirdView, fourth_view: fourthView, fifth_view: fifthView, sixth_view: sixthView }) }, sources)
 }
+
+const sameList = (one: readonly string[], other: readonly string[]): boolean => one.join() === other.join()
 
 export function screenPatch(applied: EditorSettings, draft: EditorSettings): ScreenSettingsPatch {
   const patch: ScreenSettingsPatch = {}
@@ -104,6 +109,8 @@ export function screenPatch(applied: EditorSettings, draft: EditorSettings): Scr
   const [before, after] = [drawnSources(applied), drawnSources(draft)]
   for (const slot of LANDSCAPE_SLOTS) if (after[slot] !== before[slot]) patch[`${slot}_source`] = after[slot] ?? null
   if (draft.lyricScale && draft.lyricScale !== applied.lyricScale) patch.lyric_scale = draft.lyricScale === 100 ? null : draft.lyricScale
+  const outlines = landscapeOutlines(draft.layout, draft.outlinesOff)
+  if (!sameList(outlines, landscapeOutlines(applied.layout, applied.outlinesOff))) patch.outlines_off = outlines.length > 0 ? outlines : null
   if (draft.screenTheme !== applied.screenTheme) patch.screen_theme = draft.screenTheme ?? null
   if (draft.screenDots !== applied.screenDots) patch.screen_dots = draft.screenDots ?? null
   const [uprightBefore, uprightAfter] = [portraitPatch(applied.portrait), portraitPatch(draft.portrait)]

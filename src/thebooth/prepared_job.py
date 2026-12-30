@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from thebooth import models, video_options
 from thebooth.portrait import PortraitScreen
-from thebooth.screen_layout import FULL, ScreenLayout
+from thebooth.screen_layout import FULL, OutlineArea, ScreenLayout
 from thebooth.tone import DARK, Shade
 from thebooth.visualizer.common import Slots
 
@@ -29,6 +29,7 @@ class PreparedJob:
     background_mtime_ns: int | None = None
     visualizer: Slots | None = None
     layout: ScreenLayout = FULL
+    outlines_off: tuple[OutlineArea, ...] = ()
     shade: Shade = DARK
     # 폰용 연습 파일을 만들 때만 있다
     portrait: PortraitScreen | None = None

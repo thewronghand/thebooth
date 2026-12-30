@@ -77,7 +77,8 @@ def test_golden_default_and_1080_proportions(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_box_layers_opacity_height_and_clipping() -> None:
     units, alignment = sample()
-    text = subtitles.generate(units, alignment, subtitle_look(box=True, box_opacity=60))
+    look = subtitle_look(box=True, box_opacity=60, outlines_off=("lyrics",))
+    text = subtitles.generate(units, alignment, look)
     boxes = events(text, "BOX")
     assert len(boxes) == 2 and "Style: BOX," in text
     assert "&H66000000" in text
@@ -582,9 +583,8 @@ def test_real_box_contains_glyphs_with_nearby_margins(
     units = [
         LyricUnit(text, (i + 1,), (i,), pron, trans, (1,) * len(text), (text,)) for i in range(2)
     ]
-    content = subtitles.generate(
-        units, [[Word(text, 0.1, 0.3, 1)]] * 2, subtitle_look(resolution=resolution, box=True)
-    )
+    look = subtitle_look(resolution=resolution, box=True, outlines_off=("lyrics",))
+    content = subtitles.generate(units, [[Word(text, 0.1, 0.3, 1)]] * 2, look)
     boxes = events(content, "BOX")
     box_only = (
         "\n".join(

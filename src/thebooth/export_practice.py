@@ -87,6 +87,7 @@ def _visualizer(
         sound=scene.sound,
         sources=scene.sources,
         words=scene.words,
+        outlines_off=scene.outlines_off,
     )
 
 
