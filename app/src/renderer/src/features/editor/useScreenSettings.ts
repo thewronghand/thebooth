@@ -2,92 +2,121 @@ import { useRef, useState } from 'react'
 import { errorMessage, type Api, type LayoutChoice, type ScreenSettingsPatch, type Song } from '@/lib/api'
 import { bridge } from '@/lib/bridge'
 import { layoutSlots, splitSlots, type LayoutSlots } from './layoutChoice'
-import { initialMonitorSettings, screenPatch } from './monitorSettings'
+import { initialMonitorSettings, screenPatch, type EditorSettings } from './monitorSettings'
 import { uprightSettings } from './portraitSettings'
 import { useNotifiedState } from './useNotifiedState'
 import type { SettingWrites } from './useSettingWrites'
 
 interface Options { busy: boolean; writes: SettingWrites; notifyUnsaved: () => void; onSaved: (song: Song) => void }
 
+interface Screen { settings: EditorSettings; beforeSplit: LayoutSlots | null }
+interface Step extends Screen { previous: Step | null }
+
+const differs = (before: Screen, after: Screen): boolean => Object.keys(screenPatch(before.settings, after.settings)).length > 0
+
+function edited({ settings, beforeSplit }: Screen, patch: Partial<EditorSettings>): Screen {
+  if (patch.background !== 'solid') return { settings: { ...settings, ...patch }, beforeSplit }
+  return { settings: { ...settings, ...beforeSplit, ...patch }, beforeSplit: null }
+}
+
 export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUnsaved, onSaved }: Options) {
-  const [screen, setScreen, screenNow] = useNotifiedState(() => initialMonitorSettings(song), notifyUnsaved)
-  const [draft, setDraft, draftNow] = useNotifiedState(() => initialMonitorSettings(song), notifyUnsaved)
-  const [opacityDraft, setOpacityDraft, opacityDraftNow] = useNotifiedState(() => String(initialMonitorSettings(song).boxOpacity), notifyUnsaved)
+  const [step, setStep, stepNow] = useNotifiedState<Step>(() => ({ settings: initialMonitorSettings(song), beforeSplit: null, previous: null }), notifyUnsaved)
+  const saved = useRef(step)
+  const [openedLayout] = useState(step.settings.layout)
+  const [opacityDraft, setOpacityDraft, opacityDraftNow] = useNotifiedState<string | null>(null, notifyUnsaved)
   const [error, setError] = useState<string | null>(null)
+  const queued = useRef(false)
+  const [saving, setSaving] = useState(false)
   const [pending, setPending] = useState(false)
-  const [applying, setApplying] = useState(false)
   const [backgroundRevision, setBackgroundRevision] = useState(0)
   const [upright, setUpright] = useState(false)
-  const beforeSplit = useRef<LayoutSlots | null>(null)
-  const opacityTyping = opacityDraft !== String(draft.boxOpacity)
-  function unapplied(): boolean {
-    return Object.keys(screenPatch(screenNow.current, draftNow.current)).length > 0
+  const { settings } = step
+  const typing = (draft: string | null, { boxOpacity }: EditorSettings): boolean => draft !== null && draft !== String(boxOpacity)
+
+  async function send(sent: Step, patch: ScreenSettingsPatch): Promise<void> {
+    onSaved(await api.updateSong(song.id, { export_defaults: patch }))
+    saved.current = sent
   }
-  function edit(patch: Partial<typeof screen>): void {
-    const restored = patch.background === 'solid' ? takeBeforeSplit() : null
-    setDraft((current) => ({ ...current, ...restored, ...patch }))
+  async function catchUp(): Promise<void> {
+    while (differs(saved.current, stepNow.current)) await send(stepNow.current, screenPatch(saved.current.settings, stepNow.current.settings))
   }
-  function takeBeforeSplit(): LayoutSlots | null {
-    const slots = beforeSplit.current
-    beforeSplit.current = null
-    return slots
-  }
-  function chooseLayout(layout: LayoutChoice | undefined): void {
-    if (layout === draftNow.current.layout) return
-    if (layout === undefined) { edit(takeBeforeSplit() ?? { layout }); return }
-    const slots = layoutSlots(draftNow.current)
-    const saved = screenNow.current.layout
-    if (!saved && !slots.layout) beforeSplit.current = slots
-    edit(splitSlots(layout, slots, saved))
-  }
-  function apply(): void {
-    const next = draftNow.current
-    const patch: ScreenSettingsPatch = screenPatch(screenNow.current, next)
-    if (Object.keys(patch).length === 0 || busy || !writes.begin()) return
-    setPending(true); setApplying(true); setError(null)
-    void writes.track((async () => {
-      try { onSaved(await api.updateSong(song.id, { export_defaults: patch })); setScreen(next); beforeSplit.current = null; return true }
-      catch (reason) { setError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.')); return false }
-      finally { writes.end(); setPending(false); setApplying(false) }
-    })())
-  }
-  function revert(): void {
-    beforeSplit.current = null
-    setDraft(screenNow.current); setOpacityDraft(String(screenNow.current.boxOpacity)); setError(null)
-  }
-  async function changeBackground(remove: boolean): Promise<void> {
-    if (busy || !writes.begin()) return
-    setPending(true); setError(null)
-    const previous = screenNow.current
-    let imageSaved = false
+  async function saveLatest(): Promise<boolean> {
     try {
-      const path = remove ? null : await bridge().openFile({ title: '배경 이미지 선택', filters: [{ name: '이미지', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] })
-      if (!remove && !path) return
-      const changed = remove ? await api.deleteBackground(song.id) : await api.setBackground(song.id, path!)
+      await catchUp()
+      return true
+    } catch (reason) {
+      setStep(saved.current); setError(errorMessage(reason, '화면 설정을 저장하지 못했습니다.'))
+      return false
+    } finally { queued.current = false; setSaving(false); notifyUnsaved() }
+  }
+  function show(next: Step): void {
+    setStep(next); setError(null)
+    if (queued.current || !differs(saved.current, next)) return
+    queued.current = true; setSaving(true)
+    void writes.run(saveLatest)
+  }
+  function change(next: Screen): void {
+    const now = stepNow.current
+    show({ ...next, previous: differs(now, next) ? now : now.previous })
+  }
+  function edit(patch: Partial<EditorSettings>): void { change(edited(stepNow.current, patch)) }
+  function chooseLayout(layout: LayoutChoice | undefined): void {
+    const { settings: current, beforeSplit } = stepNow.current
+    if (layout === current.layout) return
+    if (layout === undefined) { change({ settings: { ...current, ...(beforeSplit ?? { layout }) }, beforeSplit: null }); return }
+    const slots = layoutSlots(current)
+    change({ settings: { ...current, ...splitSlots(layout, slots, openedLayout) }, beforeSplit: current.layout ? beforeSplit : slots })
+  }
+  function undo(): void {
+    const { previous } = stepNow.current
+    if (previous) show(previous)
+  }
+  async function saveBackground(path: string | null): Promise<boolean> {
+    let imageSaved = false
+    const previous = saved.current.settings.background
+    try {
+      const changed = path === null ? await api.deleteBackground(song.id) : await api.setBackground(song.id, path)
       imageSaved = true
       onSaved(changed); setBackgroundRevision((value) => value + 1)
-      const persisted = initialMonitorSettings(changed)
-      if (draftNow.current.background === 'image' && !changed.background) edit({ background: persisted.background })
-      if (remove && previous.background !== 'image') { setScreen(persisted); return }
-      const background = remove ? (changed.source?.video ? 'source' : 'solid') : 'image'
-      const saved = await api.updateSong(song.id, { export_defaults: { background, box: previous.box } }).catch((reason: unknown) => { setScreen(persisted); throw reason })
-      onSaved(saved); setScreen(initialMonitorSettings(saved)); if (!remove || draftNow.current.background === 'image') edit({ background })
-    } catch (reason) { setError(imageSaved ? `${remove ? '배경 이미지는 지웠지만' : '배경 이미지는 저장했지만'} 화면 설정을 저장하지 못했습니다. ${errorMessage(reason, '')}`.trim() : errorMessage(reason, remove ? '배경 이미지를 지우지 못했습니다.' : '배경 이미지를 선택하지 못했습니다.')) }
-    finally { writes.end(); setPending(false) }
+      const { background, box } = initialMonitorSettings(changed)
+      saved.current = { ...saved.current, settings: { ...saved.current.settings, background, box }, previous: null }
+      const now = stepNow.current
+      const removed = now.settings.background === 'image' ? changed.source?.video ? 'source' : 'solid' : now.settings.background
+      const next: Step = { ...edited(now, { background: path === null ? removed : 'image' }), previous: null }
+      setStep(next)
+      if (path !== null || previous === 'image') await send(next, { ...screenPatch(saved.current.settings, next.settings), background: next.settings.background, box: next.settings.box })
+      await catchUp()
+      return true
+    } catch (reason) {
+      if (!imageSaved) { setError(errorMessage(reason, path === null ? '배경 이미지를 지우지 못했습니다.' : '배경 이미지를 선택하지 못했습니다.')); return false }
+      setStep(saved.current)
+      setError(`${path === null ? '배경 이미지는 지웠지만' : '배경 이미지는 저장했지만'} 화면 설정을 저장하지 못했습니다. ${errorMessage(reason, '')}`.trim())
+      return false
+    } finally { notifyUnsaved() }
+  }
+  async function changeBackground(remove: boolean): Promise<void> {
+    if (busy || pending) return
+    setPending(true); setError(null)
+    try {
+      const path = remove ? null : await bridge().openFile({ title: '배경 이미지 선택', filters: [{ name: '이미지', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] })
+      if (remove || path) await writes.run(() => saveBackground(path))
+    } catch (reason) { setError(errorMessage(reason, '배경 이미지를 선택하지 못했습니다.')) }
+    finally { setPending(false) }
   }
   function commitOpacity(value: string): void {
     const number = Number(value)
-    if (value.trim() && Number.isInteger(number) && number >= 10 && number <= 100) { setOpacityDraft(String(number)); edit({ boxOpacity: number }) }
-    else setOpacityDraft(String(draftNow.current.boxOpacity))
+    setOpacityDraft(null)
+    if (value.trim() && Number.isInteger(number) && number >= 10 && number <= 100) edit({ boxOpacity: number })
   }
   return {
-    applied: screen, draft, upright, setUpright,
-    shown: upright ? uprightSettings(screen) : screen,
-    error, pending, applying, backgroundRevision, edit, chooseLayout, apply, revert, changeBackground, unapplied,
-    changed: Object.keys(screenPatch(screen, draft)).length > 0,
-    opacity: { value: opacityDraft, typing: opacityTyping, onDraft: setOpacityDraft, onCommit: commitOpacity },
-    opacityTypingNow: () => opacityDraftNow.current !== String(draftNow.current.boxOpacity),
-    inputValues: () => ({ 'title-card-seconds': String(draftNow.current.titleCard?.seconds ?? 5), 'countdown-gap': String(draftNow.current.countdown?.min_gap ?? 5) })
+    settings, upright, setUpright,
+    shown: upright ? uprightSettings(settings) : settings,
+    error, pending, saving, backgroundRevision, edit, chooseLayout, undo, changeBackground,
+    undoable: step.previous !== null,
+    unsaved: () => differs(saved.current, stepNow.current),
+    opacity: { value: opacityDraft ?? String(settings.boxOpacity), typing: typing(opacityDraft, settings), onDraft: setOpacityDraft, onCommit: commitOpacity },
+    opacityTypingNow: () => typing(opacityDraftNow.current, stepNow.current.settings),
+    inputValues: () => ({ 'title-card-seconds': String(stepNow.current.settings.titleCard?.seconds ?? 5), 'countdown-gap': String(stepNow.current.settings.countdown?.min_gap ?? 5) })
   }
 }
 

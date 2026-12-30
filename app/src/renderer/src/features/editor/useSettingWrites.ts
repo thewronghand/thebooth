@@ -1,26 +1,28 @@
 import { useRef } from 'react'
 
 export function useSettingWrites() {
-  const request = useRef(false)
+  const last = useRef<Promise<boolean> | null>(null)
   const pendingWrites = useRef(new Set<Promise<boolean>>())
-  function begin(): boolean {
-    if (request.current) return false
-    request.current = true
-    return true
-  }
-  function end(): void { request.current = false }
   function track(write: Promise<boolean>): Promise<boolean> {
     pendingWrites.current.add(write)
     void write.finally(() => { pendingWrites.current.delete(write) })
     return write
   }
-  async function settle(): Promise<boolean> {
-    const writes = [...pendingWrites.current]
-    if (writes.length === 0) return true
-    const results = await Promise.all(writes)
-    return !results.includes(false)
+  function run(write: () => Promise<boolean>): Promise<boolean> {
+    const turn = last.current ? last.current.then(write) : write()
+    last.current = turn
+    void turn.finally(() => { if (last.current === turn) last.current = null })
+    return track(turn)
   }
-  return { begin, end, track, settle, busy: () => request.current, pending: () => pendingWrites.current.size > 0 }
+  async function settle(): Promise<boolean> {
+    let saved = true
+    while (pendingWrites.current.size > 0) {
+      const results = await Promise.all(pendingWrites.current)
+      if (results.includes(false)) saved = false
+    }
+    return saved
+  }
+  return { run, track, settle, pending: () => pendingWrites.current.size > 0 }
 }
 
 export type SettingWrites = ReturnType<typeof useSettingWrites>

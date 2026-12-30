@@ -22,7 +22,7 @@ interface Header {
 }
 
 export function editorHeader({ song, busy, jobProgress, jobError, project, sourceEntry, onOpenMake, onOpenExport, onSaveProject }: EditorProps, { edits, screen, titles, inputs }: EditorWork, dialogs: EditorDialogs, inspector: Inspector, { headerRef, modeSwitch, makeLabel, guideSaving, onChoose }: Header) {
-  const typing = inputs.drafted || titles.typing || screen.opacity.typing
+  const typing = inputs.drafted || titles.typing || screen.opacity.typing || screen.saving
   const projectChanged = Boolean(onSaveProject && (project?.dirty || typing))
   const saveBlocked = edits.pending ? '저장하는 중입니다' : busy && (edits.dirty || !projectChanged) ? '작업 중에는 저장할 수 없습니다' : !edits.dirty && !projectChanged ? '저장할 변경이 없습니다' : null
   const sourceless = !song.source

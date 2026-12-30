@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Api, VisualizerScene } from '@/lib/api'
+import type { AnyLayout, Api, SquareView, VisualizerScene } from '@/lib/api'
 import { findElement, HookHarness } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const { livePainters } = vi.hoisted(() => ({ livePainters: vi.fn() }))
 vi.mock('@/features/editor/live/live', () => ({ livePainters, lookOf: () => ({ shade: [[0, 'dark']], opacity: 60 }) }))
 vi.mock('@/features/editor/live/fonts', () => ({ loadVisualizerFonts: () => Promise.resolve() }))
-import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
+import { LiveVisualizer, type ShownScene } from '@/features/editor/live/LiveVisualizer'
+import type { SceneArrival } from '@/features/editor/useSteadyPreview'
 import { applyLook, type Look } from '@/features/theme/theme'
 
 const root = { dataset: {}, classList: { toggle: () => false, contains: () => false } } as unknown as HTMLElement
@@ -90,4 +91,70 @@ it('장면의 레이아웃이 화면에 보이는 자막의 레이아웃과 다�
   expect(covered).not.toHaveBeenCalled()
   shownLayout = 'tall'; harness.rerender(); await harness.flush(); drawRef.current!()
   expect(covered).toHaveBeenCalled()
+})
+
+interface Mounted { songId: string; square: SquareView; semitones?: number; layout?: AnyLayout; shownLayout?: AnyLayout }
+function scenes(first: Mounted) {
+  const requests: { songId: string; resolve: (scene: object) => void; reject: (reason: Error) => void }[] = []
+  const api = { getVisualizerScene: vi.fn((songId: string) => new Promise((resolve, reject) => { requests.push({ songId, resolve, reject }) })) } as unknown as Api
+  const onShown = vi.fn<(scene: ShownScene | null) => void>(); const onArrival = vi.fn<(arrival: SceneArrival) => void>()
+  const props = { ...first }
+  harness = new HookHarness(() => {
+    const tree = LiveVisualizer({ api, wide: 'bars', semitones: 0, opacity: 60, revision: 'r', audio: { current: null }, drawRef: { current: null }, onShown, onArrival, ...props })
+    const canvas = findElement(tree, (item) => item.type === 'canvas')!
+    ;(canvas.props.ref as { current: unknown }).current = { width: 1, height: 1, getBoundingClientRect: () => ({ width: 640, height: 360 }), getContext: () => null }
+    return tree
+  })
+  const settle = async () => { await harness!.flush(); await harness!.flush() }
+  return {
+    requests, onArrival, settle,
+    change: async (patch: Partial<Mounted>) => { Object.assign(props, patch); harness!.rerender(); await settle() },
+    answer: async (index: number, name: string, layout?: AnyLayout) => { requests[index].resolve({ name, notes: [], shade: [], boxes: {}, layout: layout && { name: layout } }); await settle() },
+    seen: () => { const scene = onShown.mock.lastCall?.[0]; return scene ? [(scene.data as unknown as { name: string }).name, scene.views.square] : null },
+    alert: () => findElement(harness!.tree, (item) => item.props.role === 'status')?.props.children
+  }
+}
+
+it('같은 곡에서 그림을 바꾸면 새 자료가 올 때까지 앞 자료를 앞 그림으로 그리고, 새 자료와 함께 바뀐다', async () => {
+  const { requests, settle, change, answer, seen } = scenes({ songId: 'song', square: 'radar' })
+  await settle(); await answer(0, 'first')
+  expect(seen()).toEqual(['first', 'radar'])
+  livePainters.mockClear()
+  await change({ square: 'spectrum' }); await change({ semitones: 2 })
+  expect(requests).toHaveLength(2)
+  expect(seen()).toEqual(['first', 'radar'])
+  expect(livePainters.mock.lastCall?.slice(1, 4)).toEqual(['radar', 'bars', 2])
+  await answer(1, 'second')
+  expect(seen()).toEqual(['second', 'spectrum'])
+  expect(livePainters.mock.lastCall?.[1]).toBe('spectrum')
+})
+
+it('레이아웃을 바꾸면 자막과 장면 중 무엇이 먼저 와도 맞는 자료를 그려 빈 화면이 끼지 않는다', async () => {
+  const { settle, change, answer, seen, onArrival } = scenes({ songId: 'song', square: 'radar', layout: 'tall', shownLayout: 'tall' })
+  await settle(); await answer(0, 'tall', 'tall')
+  await change({ layout: 'sheet', square: 'graph' })
+  expect(onArrival.mock.lastCall).toEqual([null])
+  await answer(1, 'sheet', 'sheet')
+  expect(onArrival.mock.lastCall).toEqual([{ layout: 'sheet' }])
+  expect(seen()).toEqual(['tall', 'radar'])
+  await change({ shownLayout: 'sheet' })
+  expect(seen()).toEqual(['sheet', 'graph'])
+})
+
+it('다른 곡으로 바뀌면 앞 곡의 자료를 그리지 않고, 늦게 온 앞 곡의 응답도 버린다', async () => {
+  const { requests, settle, change, answer, seen } = scenes({ songId: 'song', square: 'radar' })
+  await settle(); await answer(0, 'first')
+  await change({ square: 'graph' }); await change({ songId: 'other' })
+  expect(requests.map(({ songId }) => songId)).toEqual(['song', 'song', 'other'])
+  expect(seen()).toBeNull()
+  await answer(1, 'late'); expect(seen()).toBeNull()
+  await answer(2, 'other'); expect(seen()).toEqual(['other', 'graph'])
+})
+
+it('새 자료를 받지 못하면 앞 그림을 지우고 오류를 보인다', async () => {
+  const { requests, settle, change, answer, seen, alert, onArrival } = scenes({ songId: 'song', square: 'radar' })
+  await settle(); await answer(0, 'first')
+  await change({ square: 'graph' })
+  requests[1].reject(new Error('')); await settle()
+  expect([seen(), typeof alert(), onArrival.mock.lastCall]).toEqual([null, 'string', ['failed']])
 })

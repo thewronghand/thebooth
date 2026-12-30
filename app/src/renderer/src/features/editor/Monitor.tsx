@@ -17,9 +17,12 @@ import { createSubtitleRenderer, type SubtitleFontCache, type SubtitleFonts } fr
 import { drawnSources, splitLayout, type MonitorSettings } from './monitorSettings'
 import { PictureCloseup, VideoEcho } from './PictureCloseup'
 import { boxPlace, picturePlace } from './picturePlace'
+import { SlotButtons } from './SlotButtons'
+import type { PickedSlot } from './slotNames'
+import { useSteadyPreview, type SceneArrival } from './useSteadyPreview'
 import { useSubtitlePreview, type SubtitleSong, type SubtitleSource } from './useSubtitlePreview'
 import { splitViews, visualizerOn, type SlotSources } from './visualizer'
-import { LiveVisualizer } from './live/LiveVisualizer'
+import { LiveVisualizer, type ShownScene } from './live/LiveVisualizer'
 import type { PlaybackClock } from './mixerEngine'
 
 const VIDEO_TOLERANCE_SECONDS = 0.08
@@ -51,6 +54,7 @@ interface Props {
   backgroundRevision?: number
   canvas?: string
   fill?: boolean
+  onPickSlot?: (slot: PickedSlot) => void
   followVideo?: (player: HTMLVideoElement, time: number, playing: boolean) => void
 }
 
@@ -68,7 +72,7 @@ export function MonitorPlaceholder({ busy }: { busy: boolean }) {
   </div>
 }
 
-export function Monitor({ api, song, settings, draft, semitones, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0, canvas, fill = false, followVideo = seekToClock }: Props) {
+export function Monitor({ api, song, settings, draft, semitones, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0, canvas, fill = false, onPickSlot, followVideo = seekToClock }: Props) {
   const stage = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const renderer = useRef<JASSUB | null>(null)
@@ -88,7 +92,11 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const views = { square: squareView, wide: wideView, ...split }
   const visualizer = visualizerOn(views)
   const toneRevision = settings.boxTone === 'auto' ? backgroundRevision : 0
-  const { preview: latestPreview, previewable, error: previewError, rendererAttempt, markBroken, markReady } = useSubtitlePreview(api, { song, settings, views, draft, reloadKey, toneRevision })
+  const live = visualizer || (onPickSlot !== undefined && notes && layout !== undefined)
+  const [arrival, setArrival] = useState<SceneArrival>(null)
+  const [scene, setScene] = useState<ShownScene | null>(null)
+  const { preview: receivedPreview, previewable, error: previewError, rendererAttempt, markBroken, markReady } = useSubtitlePreview(api, { song, settings, views, draft, reloadKey, toneRevision })
+  const latestPreview = useSteadyPreview(receivedPreview, { waiting: live && !fill, arrival })
   const upright = layout === 'panel'
   const preview = latestPreview && (latestPreview.layout?.name === 'panel') === upright ? latestPreview : null
   const ass = preview?.ass ?? null
@@ -174,9 +182,10 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" style={place} />}
     {closeup && settings.background === 'image' && <PictureCloseup closeup={closeup}>{(className, style) => <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className={className} style={style} />}</PictureCloseup>}
     {closeup && settings.background === 'source' && <PictureCloseup closeup={closeup} {...STAGE_STYLE}>{(className, style) => videoReady && <VideoEcho video={video} className={className} style={style} />}</PictureCloseup>}
-    {settings.background === 'source' && song.preview_video !== 'ready' && <div className={`absolute inset-0 flex flex-col items-center justify-center gap-2 ${shown ? 'text-center text-xs [&_button]:whitespace-normal' : ''}`} style={{ ...(shown?.picture && boxPlace(shown.picture, shown.name)), ...STAGE_STYLE }}><div className={`flex flex-col items-center gap-2 ${shown?.ruled ? 'relative z-10 bg-inherit' : ''}`}>{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div></div>}
-    {visualizer && <LiveVisualizer api={api} songId={song.id} square={squareView} wide={wideView} split={heard} layout={layout} shownLayout={shown?.name} boxTone={settings.boxTone} background={settings.boxTone === 'auto' || layout ? settings.background : undefined} semitones={semitones} opacity={settings.boxOpacity} theme={settings.screenTheme} dots={settings.screenDots} words={words} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}`} audio={audio} drawRef={liveDraw} />}
+    {settings.background === 'source' && song.preview_video !== 'ready' && <div className={`absolute inset-0 flex flex-col items-center justify-center gap-2 ${shown ? 'text-center text-xs [&_button]:whitespace-normal' : ''}`} style={{ ...(shown?.picture && boxPlace(shown.picture, shown.name)), ...STAGE_STYLE }}><div className={`flex flex-col items-center gap-2 ${shown?.ruled ? 'relative z-10 bg-inherit' : onPickSlot ? 'relative z-10' : ''}`}>{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div></div>}
+    {live && <LiveVisualizer api={api} songId={song.id} square={squareView} wide={wideView} split={heard} layout={layout} shownLayout={shown?.name} boxTone={settings.boxTone} background={settings.boxTone === 'auto' || layout ? settings.background : undefined} semitones={semitones} opacity={settings.boxOpacity} theme={settings.screenTheme} dots={settings.screenDots} words={words} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}`} audio={audio} drawRef={liveDraw} onArrival={fill ? undefined : setArrival} onShown={onPickSlot && setScene} />}
     {previewable && latestPreview !== null && latestPreview.ass !== null && <SubtitleCanvas key={`${song.id}-${latestPreview.style}-${rendererAttempt}`} api={api} ass={latestPreview.ass} layout={latestPreview.layout?.name} stale={preview === null} style={latestPreview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={markBroken} onReady={() => { markReady(); return drawRef.current() }} />}
+    {onPickSlot && !fullscreen && scene && <SlotButtons scene={scene} onPick={onPickSlot} />}
     {((previewable && (previewError || (visualizer && liveError))) || fullscreenError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{fullscreenError ?? previewError ?? liveError}</p>}
     {!fill && <div className="absolute right-1 top-1 rounded bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"><IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse quiet onClick={toggleFullscreen} /></div>}
   </div></div>

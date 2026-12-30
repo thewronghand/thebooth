@@ -11,13 +11,14 @@ vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 const warn = vi.hoisted(() => vi.fn())
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 const confirmToast = vi.hoisted(() => vi.fn())
+const notice = vi.hoisted(() => vi.fn())
+vi.mock('@/components/notice', async (importOriginal) => ({ ...await importOriginal<typeof import('@/components/notice')>(), showNotice: notice }))
 const confirmKeys = vi.hoisted(() => [] as unknown[])
 vi.mock('@/components/confirmToast', () => ({ useConfirmToast: (key: unknown) => { confirmKeys.push(key); return confirmToast } }))
 
 import { LockTip } from '@/components/LockTip'
 import { historyKey } from '@/features/editor/editorKeys'
 import { EditorScreen } from '@/features/editor/EditorScreen'
-import { ScreenApplying } from '@/features/editor/screenPanel'
 import { HeaderText } from '@/features/editor/HeaderText'
 import { Timeline } from '@/features/editor/Timeline'
 import { Mixer } from '@/features/editor/Mixer'
@@ -33,6 +34,7 @@ import { LayoutPicker } from '@/features/editor/LayoutPicker'
 import { ScreenThemePicker } from '@/features/editor/ScreenThemePicker'
 import { LyricScaleInput } from '@/features/editor/LyricScaleInput'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
+import type { SlotPick } from '@/features/editor/useSlotPick'
 import type { VisualizerSlots } from '@/features/editor/visualizer'
 import { Monitor, MonitorPlaceholder } from '@/features/editor/Monitor'
 import type { LaneMutes } from '@/features/editor/LaneHeads'
@@ -73,8 +75,23 @@ function typeInto(input: Element, value: string): void {
 function blurWith(input: Element, value: string): void { (input.props.onBlur as (event: object) => void)({ currentTarget: { value } }) }
 function button(tree: ReactNode, label: string): Element { return element(tree, (item) => (item.props.children === label || (item.type === IconAction && item.props.label === label)) && typeof item.props.onClick === 'function') }
 function click(item: Element): void { (item.props.onClick as () => void)() }
-function applyButton(): Element { return button(parent!.tree, '적용') }
-async function apply(): Promise<void> { click(applyButton()); await parent!.flush(); await parent!.flush() }
+function undoButton(): Element { return button(parent!.tree, '되돌리기') }
+async function undo(): Promise<void> { click(undoButton()); await parent!.flush(); await parent!.flush() }
+function savedDefaults(updateSong: ReturnType<typeof vi.fn>): object { return Object.assign({}, ...updateSong.mock.calls.map(([, patch]) => (patch as { export_defaults: object }).export_defaults)) as object }
+function heldSaves(): { updateSong: ReturnType<typeof vi.fn>; finish: (index: number) => Promise<void>; fail: (index: number) => Promise<void>; patches: () => unknown[] } {
+  const pending: { resolve: (song: Song) => void; reject: (reason: Error) => void }[] = []
+  const updateSong = vi.fn().mockImplementation(() => new Promise<Song>((resolve, reject) => { pending.push({ resolve, reject }) }))
+  const settle = async () => { await parent!.flush(); await parent!.flush() }
+  return {
+    updateSong,
+    finish: (index) => { pending[index].resolve(song); return settle() },
+    fail: (index) => { pending[index].reject(new Error('저장 오류')); return settle() },
+    patches: () => updateSong.mock.calls.map(([, patch]) => patch as unknown)
+  }
+}
+function selectNamed(name: string): Element { return element(parent!.tree, (item) => item.type === Select && (item.props['aria-label'] === name || item.props.label === name)) }
+async function pickIn(name: string, value: string): Promise<void> { (selectNamed(name).props.onValueChange as (value: string) => void)(value); await parent!.flush() }
+function monitorSettings(): Record<string, unknown> { return element(parent!.tree, (item) => item.type === Monitor).props.settings as Record<string, unknown> }
 function visualizerPicker(): Element { return element(parent!.tree, (item) => item.type === VisualizerPicker) }
 function pickedViews(): VisualizerSlots { return visualizerPicker().props.slots as VisualizerSlots }
 function chooseViews(views: Partial<VisualizerSlots>): void { (visualizerPicker().props.onChange as (slots: VisualizerSlots) => void)({ ...pickedViews(), ...views }) }
@@ -86,12 +103,12 @@ function renderChild(parentTree: ReactNode, component: typeof Timeline): ReactNo
 
 beforeEach(() => {
   vi.useFakeTimers()
-  confirmToast.mockReset(); confirmKeys.length = 0
+  confirmToast.mockReset(); notice.mockReset(); confirmKeys.length = 0
   narrow = false; visible = true; busy = false; exportOpen = false; registerLeaveGuard = undefined; project = undefined; onSaveProject = undefined; onBack.mockClear(); onChanged.mockClear()
   vi.stubGlobal('document', { activeElement: null, addEventListener: () => {}, removeEventListener: () => {} })
   vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout, matchMedia: () => ({ get matches() { return narrow }, addEventListener: (_: string, callback: () => void) => { changeMedia = callback }, removeEventListener: () => {} }), addEventListener: () => {}, removeEventListener: () => {} })
   save = vi.fn().mockResolvedValue({ blocks: [row], problems: [warning] })
-  api = { getTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getWaveform: vi.fn().mockResolvedValue(wave), getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ ...wave, start: 0, end: 10 }), saveTimingBlocks: save, audioUrl: () => '' } as unknown as Api
+  api = { getTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getWaveform: vi.fn().mockResolvedValue(wave), getNotes: vi.fn().mockResolvedValue({ notes: [] }), getWaveformRange: vi.fn().mockResolvedValue({ ...wave, start: 0, end: 10 }), saveTimingBlocks: save, updateSong: vi.fn(async () => song), audioUrl: () => '' } as unknown as Api
 })
 afterEach(() => { child?.unmount(); parent?.unmount(); child = undefined; parent = undefined; changeMedia = undefined; vi.unstubAllGlobals(); vi.useRealTimers() })
 async function mount(currentSong: Song | (() => Song) = song): Promise<void> {
@@ -1165,60 +1182,121 @@ describe('편집기 상단과 화면 설정', () => {
     expect(shown('제목을 저장하지 못했습니다.')).toBeUndefined()
     expect(guards.unsaved()).toBe(false)
   })
-  it('화면 설정은 적용을 눌러야 바뀐 것만 저장하고 미리보기에 반영하며, 실패하면 오류를 탭에 표시하고 고친 값은 남긴다', async () => {
-    const updateSong = vi.fn().mockRejectedValueOnce(new Error('저장 오류')).mockResolvedValue(song)
+  it('화면 설정은 고르는 즉시 미리보기에 보이고 저장하며, 실패하면 저장된 값으로 돌아가고 오류를 탭에 보인다', async () => {
+    const updateSong = vi.fn().mockResolvedValueOnce(song).mockRejectedValueOnce(new Error('저장 오류')).mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount()
-    const resolution = () => element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
-    const previewResolution = () => (element(parent!.tree, (item) => item.type === Monitor).props.settings as { resolution: string }).resolution
-    expect(applyButton().props.disabled).toBe(true)
-    ;(resolution().props.onValueChange as (value: string) => void)('1920x1080'); await parent!.flush(); await parent!.flush()
-    expect(updateSong).not.toHaveBeenCalled()
-    expect(resolution().props.value).toBe('1920x1080')
-    expect(previewResolution()).toBe('1280x720')
-    await apply()
+    const failed = () => findElement(parent!.tree, (item) => item.props.children === '화면 설정을 저장하지 못했습니다.')
+    expect(findElement(parent!.tree, (item) => item.props.children === '적용')).toBeUndefined()
+    await pickIn('미리보기 해상도', '1920x1080')
     expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { resolution: '1920x1080' } })
-    expect(findElement(parent!.tree, (item) => item.props.children === '화면 설정을 저장하지 못했습니다.')).toBeDefined()
-    expect(previewResolution()).toBe('1280x720')
-    expect(resolution().props.value).toBe('1920x1080')
-    await apply()
-    expect(updateSong).toHaveBeenCalledTimes(2)
-    expect(previewResolution()).toBe('1920x1080')
-    expect(applyButton().props.disabled).toBe(true)
+    expect(monitorSettings().resolution).toBe('1920x1080')
+    await parent!.flush()
+    chooseViews({ square: 'graph' })
+    chooseViews({ wide: 'heat' }); await parent!.flush(); await parent!.flush()
+    expect(failed()).toBeDefined()
+    expect(monitorSettings()).toMatchObject({ resolution: '1920x1080', squareView: 'off', wideView: 'off' })
+    await undo()
+    expect(failed()).toBeUndefined()
+    expect(monitorSettings().resolution).toBe('1280x720')
+    expect(undoButton().props.disabled).toBe(true)
   })
-  it('적용하는 동안 화면 탭을 가리고, 저장이 끝나면 바로 걷는다', async () => {
-    let finish!: (updated: Song) => void
-    const updateSong = vi.fn().mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve }))
+  it('저장하는 동안 이어서 바꾼 것은 하나씩, 끝난 뒤 달라진 것만 한 번 더 저장한다', async () => {
+    const { updateSong, finish, patches } = heldSaves()
     api = { ...api, updateSong } as unknown as Api
     await mount()
-    const overlay = () => findElement(parent!.tree, (item) => item.type === ScreenApplying)
-    expect(overlay()).toBeUndefined()
+    await pickIn('미리보기 해상도', '1920x1080')
     chooseViews({ square: 'graph' }); await parent!.flush()
-    click(applyButton()); await parent!.flush()
-    expect(overlay()).toBeDefined()
-    expect(renderToStaticMarkup(<ScreenApplying />)).toContain('화면 설정을 적용하는 중입니다.')
-    expect(visualizerPicker().props.disabled).toBe(true)
-    finish(song); await parent!.flush(); await parent!.flush()
-    expect(overlay()).toBeUndefined()
+    chooseViews({ square: 'trail' }); await parent!.flush()
+    chooseViews({ wide: 'heat' }); await parent!.flush()
+    expect(patches()).toEqual([{ export_defaults: { resolution: '1920x1080' } }])
     expect(visualizerPicker().props.disabled).toBe(false)
+    expect(monitorSettings()).toMatchObject({ resolution: '1920x1080', squareView: 'trail', wideView: 'heat' })
+    await finish(0)
+    expect(monitorSettings()).toMatchObject({ resolution: '1920x1080', squareView: 'trail', wideView: 'heat' })
+    expect(patches().slice(1)).toEqual([{ export_defaults: { square_view: 'trail', wide_view: 'heat' } }])
+    await finish(1)
+    expect(updateSong).toHaveBeenCalledTimes(2)
+    expect(monitorSettings()).toMatchObject({ resolution: '1920x1080', squareView: 'trail', wideView: 'heat' })
   })
-  it('적용한 화면 설정은 저장이 끝난 뒤에 미리보기에 넘기고, 비주얼라이저를 켠 곡에서도 적용 뒤 화면 탭을 가리지 않는다', async () => {
-    let finish!: (updated: Song) => void
-    const updateSong = vi.fn().mockImplementation(() => new Promise<Song>((resolve) => { finish = resolve }))
+  it('나중 저장이 실패하면 먼저 저장된 값까지만 남고, 버려진 변경은 되돌리기에도 남지 않는다', async () => {
+    const { updateSong, finish, fail } = heldSaves()
     api = { ...api, updateSong } as unknown as Api
-    const previewResolution = () => (element(parent!.tree, (item) => item.type === Monitor).props.settings as { resolution: string }).resolution
-    const overlay = () => findElement(parent!.tree, (item) => item.type === ScreenApplying)
-    const resolution = () => element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
-    for (const current of [{ ...song, export_defaults: exportDefaults({ square_view: 'graph' }) }, { ...song, note_count: 0, export_defaults: exportDefaults({ square_view: 'graph' }) }]) {
-      await mount(current)
-      ;(resolution().props.onValueChange as (value: string) => void)('1920x1080'); await parent!.flush()
-      click(applyButton()); await parent!.flush()
-      expect(previewResolution()).toBe('1280x720')
-      finish(current); await parent!.flush(); await parent!.flush()
-      expect(previewResolution()).toBe('1920x1080')
-      expect(overlay()).toBeUndefined()
-      child!.unmount(); parent!.unmount()
-    }
+    await mount()
+    await pickIn('미리보기 해상도', '1920x1080')
+    chooseViews({ square: 'graph' }); await parent!.flush()
+    await finish(0); await fail(1)
+    expect(monitorSettings()).toMatchObject({ resolution: '1920x1080', squareView: 'off' })
+    await undo()
+    expect(monitorSettings()).toMatchObject({ resolution: '1280x720', squareView: 'off' })
+    expect(undoButton().props.disabled).toBe(true)
+  })
+  it.each(['내보내기', '프로젝트 저장하기', '나가기'])('저장하는 동안 %s를 누르면 마지막 변경까지 저장한 뒤 이어진다', async (action) => {
+    const { updateSong, finish } = heldSaves()
+    api = { ...api, updateSong } as unknown as Api
+    const guards = createLeaveGuards()
+    const done = vi.fn()
+    parent = new HookHarness(() => EditorScreen({ api, song, busy: false, visible: true, initialIndex: 0, reloadKey: null, jobProgress: null, onBack: done, onSaved: () => {}, onChanged, onMake: async () => true, onOpenExport: done, registerLeaveGuard: guards.register }))
+    await parent.flush()
+    await pickIn('미리보기 해상도', '1920x1080')
+    chooseViews({ square: 'graph' }); await parent.flush()
+    expect(guards.unsaved()).toBe(true)
+    if (action === '내보내기') click(button(parent.tree, '내보내기'))
+    else if (action === '나가기') void guards.confirm().then(done)
+    else void guards.flush().then(done)
+    await parent.flush(); await finish(0)
+    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { square_view: 'graph' } })
+    expect(done).not.toHaveBeenCalled()
+    await finish(1); await parent.flush()
+    expect(done).toHaveBeenCalledOnce()
+    expect(guards.unsaved()).toBe(false)
+  })
+  it('기다리던 저장이 실패하면 내보내기를 열지 않고 알린다', async () => {
+    const { updateSong, fail } = heldSaves()
+    api = { ...api, updateSong } as unknown as Api
+    const open = vi.fn()
+    parent = new HookHarness(() => EditorScreen({ api, song, busy: false, visible: true, initialIndex: 0, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, onOpenExport: open }))
+    await parent.flush()
+    await pickIn('미리보기 해상도', '1920x1080')
+    click(button(parent.tree, '내보내기')); await fail(0); await parent.flush()
+    expect(open).not.toHaveBeenCalled()
+    expect(notice).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('저장하지 못해'), 'danger')
+  })
+  it('제목을 저장하는 동안 바꾼 화면 설정은 버리지 않고 차례를 기다려 저장한다', async () => {
+    const { updateSong, finish, patches } = heldSaves()
+    api = { ...api, updateSong } as unknown as Api
+    await mount()
+    chooseViews({ square: 'graph' }); await parent!.flush()
+    const title = await openHeader('곡 제목')
+    title.type('새 제목'); await parent!.flush()
+    title.commit(); await parent!.flush()
+    expect(patches()).toEqual([{ export_defaults: { square_view: 'graph' } }])
+    await finish(0)
+    expect(patches().slice(1)).toEqual([{ title: '새 제목' }])
+    await finish(1)
+    expect(header('곡 제목').editing).toBe(false)
+  })
+  it('미리보기에서 칸을 누르면 화면 탭이 열리고 그 칸만 펼치며, 칸이 없는 레이아웃으로 바꾸면 접는다', async () => {
+    api = { ...api, updateSong: vi.fn().mockResolvedValue(song) } as unknown as Api
+    await mount({ ...song, note_count: 3, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ layout: 'collage', background: 'image', square_view: 'graph', wide_view: 'bars' }) })
+    const pick = () => visualizerPicker().props.pick as SlotPick
+    const tab = () => element(parent!.tree, (item) => item.type === Tabs).props.value
+    const press = async (slot: string) => { (element(parent!.tree, (item) => item.type === Monitor).props.onPickSlot as (slot: string) => void)(slot); await parent!.flush() }
+    expect([tab() === 'screen', pick().open]).toEqual([false, null])
+    await press('third')
+    expect(tab()).toBe('screen')
+    expect(pick()).toMatchObject({ open: 'third', target: { slot: 'third' } })
+    pick().reached(); await parent!.flush()
+    expect(pick().target).toBeNull()
+    await press('third')
+    expect(pick()).toMatchObject({ open: 'third', target: { slot: 'third' } })
+    pick().toggle('square'); await parent!.flush()
+    expect(pick().open).toBe('square')
+    chooseViews({ square: 'trail' }); await parent!.flush()
+    expect(pick().open).toBe('square')
+    await press('third')
+    ;(element(parent!.tree, (item) => item.type === LayoutPicker).props.onChange as (layout: LayoutChoice) => void)('tall'); await parent!.flush()
+    expect(pick().open).toBeNull()
   })
   describe('레이아웃 고르기', () => {
     const imaged = (changes: Parameters<typeof exportDefaults>[0] = {}): Song => ({ ...song, note_count: 3, background: { filename: 'background.png', original_name: '사진.png' }, export_defaults: exportDefaults({ background: 'image', square_view: 'graph', wide_view: 'off', box_tone: 'auto', ...changes }) })
@@ -1229,18 +1307,18 @@ describe('편집기 상단과 화면 설정', () => {
     const slots = () => { return { ...pickedViews(), layout: visualizerPicker().props.layout, tone: select('박스 색').props.value } }
     const BEFORE = { square: 'graph', wide: 'off', layout: undefined, tone: 'auto' }
 
-    it('세로 그림을 고르면 박스 색을 밝게 하고 꺼진 칸만 채우며, 적용을 눌러야 저장한다', async () => {
+    it('세로 그림을 고르면 박스 색을 밝게 하고 꺼진 칸만 채워 한 번에 저장하고, 한 번에 되돌린다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())
       api = { ...api, updateSong } as unknown as Api
       await mount(imaged())
       expect(slots()).toEqual(BEFORE)
       await choose('tall')
       expect(slots()).toEqual({ square: 'graph', wide: 'bars', second: 'graph', layout: 'tall', tone: 'light' })
-      expect(updateSong).not.toHaveBeenCalled()
-      await apply()
       expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { layout: 'tall', box_tone: 'light', wide_view: 'bars', second_view: 'graph' } })
-      await choose(undefined)
-      expect(slots()).toMatchObject({ square: 'graph', wide: 'bars', layout: undefined, tone: 'light' })
+      await undo()
+      expect(slots()).toEqual(BEFORE)
+      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { layout: null, box_tone: 'auto', wide_view: 'off', second_view: null } })
+      expect(undoButton().props.disabled).toBe(true)
     })
     it('세로로 바꾸면 세로 구성을 고르고 미리보기도 따라가며, 가로에서 고른 것은 그대로 둔다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())
@@ -1251,7 +1329,7 @@ describe('편집기 상단과 화면 설정', () => {
       expect(shown()).toMatchObject({ squareView: 'graph', layout: undefined })
       await turn('portrait')
       expect(shown()).toMatchObject({ squareView: 'radar', sixthView: 'spectrum', layout: 'panel' })
-      expect(applyButton().props.disabled).toBe(true)
+      expect(undoButton().props.disabled).toBe(true)
       expect(pickedViews()).toMatchObject({ square: 'radar', wide: 'bars', sixth: 'spectrum' })
       ;(visualizerPicker().props.onChange as (slots: VisualizerSlots) => void)({ ...(visualizerPicker().props.slots as VisualizerSlots), sixth: 'ridge' })
       await parent!.flush()
@@ -1259,19 +1337,28 @@ describe('편집기 상단과 화면 설정', () => {
       await parent!.flush()
       await turn('landscape')
       expect(slots()).toEqual(BEFORE)
-      await apply()
-      expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { portrait: { sixth_view: 'ridge', lyric_scale: 80 } } })
+      expect(savedDefaults(updateSong)).toEqual({ portrait: { sixth_view: 'ridge', lyric_scale: 80 } })
     })
-    it('적용하기 전에 전체 배경이나 단색으로 돌아가면 고르기 전 값으로 되돌린다', async () => {
+    it('레이아웃을 골라 본 뒤 전체 배경이나 단색으로 돌아가면 고르기 전 값으로 되돌리고, 되돌리기는 한 단계씩 거슬러 간다', async () => {
+      const updateSong = vi.fn().mockImplementation(async () => imaged())
+      api = { ...api, updateSong } as unknown as Api
       await mount(imaged())
-      await choose('tall'); await choose(undefined)
+      await choose('tall'); await parent!.flush(); await choose(undefined); await parent!.flush()
       expect(slots()).toEqual(BEFORE)
-      expect(applyButton().props.disabled).toBe(true)
+      expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { layout: null, box_tone: 'auto', wide_view: 'off', second_view: null } })
       await choose('tall'); await pick('미리보기 배경', 'solid')
       expect(slots()).toEqual(BEFORE)
-      click(button(parent!.tree, '되돌리기')); await parent!.flush()
-      await choose('tall')
-      click(button(parent!.tree, '되돌리기')); await parent!.flush()
+      const TALL = { square: 'graph', wide: 'bars', second: 'graph', layout: 'tall', tone: 'light' }
+      const trail: unknown[] = []
+      for (let index = 0; index < 4; index += 1) { await undo(); trail.push(slots()) }
+      expect(trail).toEqual([TALL, BEFORE, TALL, BEFORE])
+      expect(undoButton().props.disabled).toBe(true)
+    })
+    it('되돌린 레이아웃에서도 전체 배경으로 돌아가면 고르기 전 값을 쓴다', async () => {
+      await mount(imaged())
+      await choose('tall'); await choose(undefined); await undo()
+      expect(slots()).toMatchObject({ wide: 'bars', layout: 'tall' })
+      await choose(undefined)
       expect(slots()).toEqual(BEFORE)
     })
     it('콜라주는 둘째 칸을 Melody Trail로 채운다', async () => {
@@ -1288,7 +1375,6 @@ describe('편집기 상단과 화면 설정', () => {
       await mount(imaged({ layout: 'collage', square_view: 'radar', wide_view: 'bars', second_view: 'trail', box_tone: 'light' }))
       await choose(undefined); await choose('collage')
       expect(pickedViews()).toEqual({ square: 'radar', wide: 'bars', second: 'trail' })
-      expect(applyButton().props.disabled).toBe(true)
       await choose('strip')
       expect(pickedViews()).toEqual({ square: 'radar', wide: 'bars', second: 'trail' })
     })
@@ -1309,7 +1395,6 @@ describe('편집기 상단과 화면 설정', () => {
       const chosen = { third: 'wave', fourth: 'ridge', fifth: 'spectrum' } as const
       chooseViews(chosen); await parent!.flush()
       expect(pickedViews()).toMatchObject(chosen)
-      await apply()
       expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { third_view: 'wave', fourth_view: 'ridge', fifth_view: 'spectrum' } })
     })
     it('저장된 띠에서 계기 가득으로 바꾸면 비워 둔 칸은 두고 새로 생긴 칸만 채운다', async () => {
@@ -1359,9 +1444,8 @@ describe('편집기 상단과 화면 설정', () => {
       expect(slots()).toEqual({ ...filled, layout: 'tall' })
       await choose(undefined)
       expect(slots()).toEqual(BEFORE)
-      expect(applyButton().props.disabled).toBe(true)
     })
-    it('저장된 세로 그림에서 가사 판으로 바꾸면 고른 칸과 박스 색을 그대로 두고 레이아웃만 저장한다', async () => {
+    it('저장된 세로 그림에서 가사 판으로 바꾸면 고른 칸과 박스 색을 그대로 둔다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())
       api = { ...api, updateSong } as unknown as Api
       const kept = { square: 'off', wide: 'bars', second: 'graph', tone: 'dark' }
@@ -1370,8 +1454,8 @@ describe('편집기 상단과 화면 설정', () => {
       expect(slots()).toEqual({ ...kept, layout: 'sheet' })
       const reasons: unknown[] = []; findElement(parent!.tree, (item) => { if (item.type === LockTip) reasons.push(item.props.reason); return false })
       expect(reasons).toContain('「가사 판」에서는 자막 박스를 쓰지 않습니다.')
-      await apply()
-      expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { layout: 'sheet' } })
+      await parent!.flush()
+      expect(savedDefaults(updateSong)).toEqual({ layout: 'sheet', second_view: 'graph' })
     })
     it('저장된 세로 그림은 전체 배경으로 바꿔도 지금 값을 남기고, 다시 골라도 끈 칸을 채우지 않는다', async () => {
       await mount(imaged({ layout: 'tall', box_tone: 'dark', square_view: 'off', wide_view: 'bars', second_view: 'graph' }))
@@ -1381,7 +1465,6 @@ describe('편집기 상단과 화면 설정', () => {
       expect(slots()).toEqual({ ...kept, layout: undefined })
       await choose('tall')
       expect(slots()).toEqual({ ...kept, layout: 'tall' })
-      expect(applyButton().props.disabled).toBe(true)
     })
     it('세로 그림이면 자막 박스·불투명도·배경에 맞추기를 잠그고, 단색이면 세로 그림 카드를 잠근다', async () => {
       await mount(imaged())
@@ -1402,15 +1485,13 @@ describe('편집기 상단과 화면 설정', () => {
       const lock = async (layout: 'sheet' | 'strip' | 'tall' | 'collage') => { await mount(imaged({ layout, square_view: 'off', wide_view: 'off', second_view: 'off' })); const { dotsLock } = element(parent!.tree, (item) => item.type === ScreenThemePicker).props; parent!.unmount(); return dotsLock !== null }
       expect([await lock('sheet'), await lock('strip'), await lock('tall'), await lock('collage')]).toEqual([false, false, true, true])
     })
-    it('가사 크기는 적용을 눌러야 저장하고, 100%로 되돌리면 지운다', async () => {
+    it('가사 크기를 바꾸면 저장하고, 100%로 되돌리면 지운다', async () => {
       const updateSong = vi.fn().mockImplementation(async () => imaged())
       api = { ...api, updateSong } as unknown as Api
       await mount(imaged({ lyric_scale: 120 }))
       const scale = () => element(parent!.tree, (item) => item.type === LyricScaleInput)
       expect(scale().props.value).toBe(120)
       ;(scale().props.onChange as (value: number) => void)(100); await parent!.flush()
-      expect(updateSong).not.toHaveBeenCalled()
-      await apply()
       expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { lyric_scale: null } })
     })
   })
@@ -1431,37 +1512,39 @@ describe('편집기 상단과 화면 설정', () => {
     expect((await part(Checkbox.Line)).checked).toBe(true)
     await dots(false); expect(picker()).toMatchObject({ theme: 'rpg', dots: false })
     await dots(true); expect(picker().dots).toBeUndefined()
-    await dots(false); await apply()
-    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { screen_theme: 'rpg', screen_dots: false } })
+    await dots(false); await parent!.flush()
+    expect(savedDefaults(updateSong)).toMatchObject({ screen_theme: 'rpg', screen_dots: false })
     parent!.unmount(); await mount(viewed('off'))
     expect(picker().dotsLock).toBe('비주얼라이저를 켜면 바꿀 수 있습니다.')
     parent!.unmount(); await mount({ ...viewed('off'), note_count: 0 })
     expect(picker().dotsLock).toBe('이 곡에 음표가 없습니다.')
     expect([(await part(Checkbox.Line)).disabled, (await part(Select)).disabled]).toEqual([true, false])
   })
-  it('되돌리기는 적용하지 않은 화면 설정을 지금 적용된 값으로 되돌린다', async () => {
+  it('되돌리기는 누를 때마다 직전 변경을 하나씩 취소하고 저장하며, 되돌릴 것이 없으면 이유를 달고 잠근다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
-    await mount({ ...song, has_ruby: true })
-    const checkbox = (label: string) => element(parent!.tree, (item) => item.type === Checkbox.Line && item.props['aria-label'] === label)
-    ;(checkbox('루비 표시').props.onChange as (event: object) => void)({ target: { checked: true } }); await parent!.flush()
-    expect(checkbox('루비 표시').props.checked).toBe(true)
-    click(button(parent!.tree, '되돌리기')); await parent!.flush()
-    expect(checkbox('루비 표시').props.checked).toBe(false)
-    expect(applyButton().props.disabled).toBe(true)
-    expect(updateSong).not.toHaveBeenCalled()
-  })
-  it('적용하지 않은 화면 설정은 unsaved이고, 떠날 때 버릴지 묻는다', async () => {
-    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
     await mount()
+    const reason = () => element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props.children === '되돌리기') !== undefined).props.reason
+    const seen = () => [monitorSettings().resolution, monitorSettings().squareView, monitorSettings().wideView]
+    expect([undoButton().props.disabled, reason()]).toEqual([true, '되돌릴 화면 설정이 없습니다'])
+    await pickIn('미리보기 해상도', '1920x1080')
+    chooseViews({ square: 'graph' }); await parent!.flush()
+    chooseViews({ square: 'graph' }); await parent!.flush()
+    chooseViews({ wide: 'heat' }); await parent!.flush()
+    expect(reason()).toBeNull()
+    await undo(); expect(seen()).toEqual(['1920x1080', 'graph', 'off'])
+    expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { wide_view: 'off' } })
+    await undo(); expect(seen()).toEqual(['1920x1080', 'off', 'off'])
+    await undo(); expect(seen()).toEqual(['1280x720', 'off', 'off'])
+    expect([undoButton().props.disabled, reason()]).toEqual([true, '되돌릴 화면 설정이 없습니다'])
+  })
+  it('저장된 화면 설정은 unsaved가 아니고, 떠날 때 묻지 않는다', async () => {
+    const guards = createLeaveGuards(); registerLeaveGuard = guards.register
+    api = { ...api, updateSong: vi.fn().mockResolvedValue(song) } as unknown as Api
+    await mount()
+    await pickIn('미리보기 해상도', '1920x1080'); await parent!.flush()
     expect(guards.unsaved()).toBe(false)
-    ;(element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도').props.onValueChange as (value: string) => void)('1920x1080'); await parent!.flush()
-    expect(guards.unsaved()).toBe(true)
-    const leaving = guards.confirm(); await sync(); await sync()
-    const dialog = element(parent!.tree, (entry) => entry.type === Modal && entry.props.title === '편집기 닫기')
-    expect(JSON.stringify(dialog.props.children)).toContain('저장하지 않은 화면 설정을 버리고 이동할까요?')
-    click(element(dialog.props.footer as ReactNode, (entry) => entry.props.children === '취소' && typeof entry.props.onClick === 'function'))
-    await expect(leaving).resolves.toBe(false)
+    await expect(guards.confirm()).resolves.toBe(true)
   })
   it('가수를 편집하고 비우거나 취소할 수 있다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
@@ -1478,7 +1561,7 @@ describe('편집기 상단과 화면 설정', () => {
     expect(updateSong).toHaveBeenCalledTimes(1)
     expect(header('가수').editing).toBe(false)
   })
-  it('루비와 카드, 카운트다운을 고친 뒤 적용하면 한 번에 저장한다', async () => {
+  it('루비와 카드, 카운트다운을 고치면 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, has_ruby: true })
@@ -1490,9 +1573,8 @@ describe('편집기 상단과 화면 설정', () => {
     expect((card.props.onCommit as (value: number) => boolean)(7.5)).toBe(true); await parent!.flush()
     const countdown = element(parent!.tree, (item) => item.props.label === '카운트다운 앞 공백')
     expect((countdown.props.onCommit as (value: number) => boolean)(8)).toBe(true); await parent!.flush()
-    expect(updateSong).not.toHaveBeenCalled()
-    await apply()
-    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { ruby: true, title_card: { seconds: 7.5 }, countdown: { min_gap: 8 } } })
+    await parent!.flush()
+    expect(savedDefaults(updateSong)).toEqual({ ruby: true, title_card: { seconds: 7.5 }, countdown: { min_gap: 8 } })
   })
   it('루비 없는 곡은 루비 표시를 비활성화한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
@@ -1519,21 +1601,21 @@ describe('편집기 상단과 화면 설정', () => {
     expect([pickedViews().square, pickedViews().wide]).toEqual(['off', 'off'])
     expect(lockReason('비주얼라이저')).toBe(reason)
   })
-  it('비주얼라이저 두 칸을 고른 뒤 적용하면 한 번에 저장하고, 적용한 값을 다시 고르면 적용할 것이 없다', async () => {
+  it('비주얼라이저를 고르면 저장하고, 지금 값을 다시 고르면 저장도 되돌릴 것도 늘지 않는다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount()
     expect(lockReason('비주얼라이저')).toBeNull()
     expect([pickedViews().square, pickedViews().wide]).toEqual(['off', 'off'])
     chooseViews({ square: 'trail' }); await parent!.flush()
-    chooseViews({ wide: 'heat' }); await parent!.flush()
-    expect(updateSong).not.toHaveBeenCalled()
+    chooseViews({ wide: 'heat' }); await parent!.flush(); await parent!.flush()
     expect([pickedViews().square, pickedViews().wide]).toEqual(['trail', 'heat'])
-    await apply()
-    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { square_view: 'trail', wide_view: 'heat' } })
+    expect(savedDefaults(updateSong)).toEqual({ square_view: 'trail', wide_view: 'heat' })
+    const saves = updateSong.mock.calls.length
     chooseViews({ wide: 'heat' }); await parent!.flush()
-    expect(applyButton().props.disabled).toBe(true)
-    expect(element(parent!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.props.children === '적용') !== undefined).props.reason).toBe('바꾼 화면 설정이 없습니다')
+    expect(updateSong).toHaveBeenCalledTimes(saves)
+    await undo()
+    expect([pickedViews().square, pickedViews().wide]).toEqual(['trail', 'off'])
   })
   it('칸마다 따라갈 소리를 차례로 고르면 앞서 고른 칸도 그대로 두고 함께 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
@@ -1551,10 +1633,10 @@ describe('편집기 상단과 화면 설정', () => {
     await chooseSource('오른쪽 위', 'vocals')
     await chooseSource('오른쪽 아래', 'mr')
     expect(visualizerPicker().props.sources).toEqual({ square: 'vocals', second: 'mr' })
-    await apply()
-    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: expect.objectContaining({ square_source: 'vocals', second_source: 'mr' }) })
+    await parent!.flush()
+    expect(savedDefaults(updateSong)).toMatchObject({ square_source: 'vocals', second_source: 'mr' })
   })
-  it('박스 색을 적용하면 저장한다', async () => {
+  it('박스 색을 고르면 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, export_defaults: exportDefaults({ box: true }) })
@@ -1563,30 +1645,27 @@ describe('편집기 상단과 화면 설정', () => {
     for (const value of ['light', 'auto', 'dark']) {
       ;(tone().props.onValueChange as (value: string) => void)(value); await parent!.flush()
       expect(tone().props.value).toBe(value)
-      await apply()
+      await parent!.flush()
       expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { box_tone: value } })
     }
   })
-  it.each(['해상도', '배경', '박스 색'])('%s에서 지금 값을 다시 고르면 적용할 것이 없다', async (label) => {
+  it.each(['해상도', '배경', '박스 색'])('%s에서 지금 값을 다시 고르면 저장하지 않는다', async (label) => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, export_defaults: exportDefaults({ box: true }) })
     const select = element(parent!.tree, (item) => item.type === Select && item.props.label === label)
     ;(select.props.onValueChange as (value: unknown) => void)(select.props.value); await parent!.flush()
-    expect(applyButton().props.disabled).toBe(true)
-    click(applyButton()); await parent!.flush()
+    expect(undoButton().props.disabled).toBe(true)
     expect(updateSong).not.toHaveBeenCalled()
   })
-  it('박스 불투명도는 값이 바뀌었을 때만 적용할 것이 생긴다', async () => {
+  it('박스 불투명도는 값이 바뀌었을 때만 저장한다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
     await mount({ ...song, export_defaults: exportDefaults({ box: true }) })
     const commit = (value: string) => (element(parent!.tree, (item) => item.type === BoxOpacityInput).props.onCommit as (value: string) => void)(value)
     commit('60'); await parent!.flush()
-    expect(applyButton().props.disabled).toBe(true)
-    commit('40'); await parent!.flush()
     expect(updateSong).not.toHaveBeenCalled()
-    await apply()
+    commit('40'); await parent!.flush()
     expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { box_opacity: 40 } })
   })
   it('배경은 곡에 있는 것만 고를 수 있다', async () => {
@@ -1622,7 +1701,7 @@ describe('편집기 상단과 화면 설정', () => {
   it.each([
     ['곡 정보 카드 길이', '7', { title_card: { seconds: 7 } }],
     ['카운트다운 앞 공백', '8', { countdown: { min_gap: 8 } }]
-  ] as const)('%s 입력은 다른 설정과 함께 적용되고, 저장하는 동안 입력이 사라지지 않는다', async (label, value, patch) => {
+  ] as const)('%s 입력은 확정할 때 저장하고, 저장하는 동안 잠기거나 사라지지 않는다', async (label, value, patch) => {
     let finish!: (updated: Song) => void
     const updateSong = vi.fn().mockImplementationOnce(() => new Promise<Song>((resolve) => { finish = resolve })).mockResolvedValue(song)
     api = { ...api, updateSong } as unknown as Api
@@ -1635,20 +1714,15 @@ describe('편집기 상단과 화면 설정', () => {
     await child.flush()
     let input = element(child.tree, isInput)
     typeInto(input, value); await child.flush(); await parent!.flush()
-    expect(applyButton().props.disabled).toBe(false)
+    expect(undoButton().props.disabled).toBe(false)
+    expect(updateSong).not.toHaveBeenCalled()
     input = element(child.tree, isInput)
-    const resolution = element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 해상도')
-    ;(resolution.props.onValueChange as (value: string) => void)('1920x1080')
     blurWith(input, value); await child.flush(); await parent!.flush()
-    click(applyButton()); await parent!.flush(); child.rerender(); await child.flush()
-    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: { resolution: '1920x1080', ...patch } })
-    expect(element(child.tree, isInput).props.disabled).toBe(true)
-    expect(element(child.tree, isInput).props.value).toBe(value)
+    child.rerender(); await child.flush()
+    expect(updateSong).toHaveBeenCalledExactlyOnceWith(song.id, { export_defaults: patch })
+    expect(element(child.tree, isInput).props).toMatchObject({ disabled: false, value })
     finish(song); await parent!.flush(); child.rerender(); await child.flush()
-    input = element(child.tree, isInput)
-    expect(input.props.disabled).toBe(false)
-    expect(input.props.value).toBe(value)
-    expect(applyButton().props.disabled).toBe(true)
+    expect(element(child.tree, isInput).props).toMatchObject({ disabled: false, value })
   })
   it.each([
     ['곡 정보 카드 길이', 2, 15],
@@ -1755,7 +1829,7 @@ describe('편집기 상단과 화면 설정', () => {
     expect(setBackground).toHaveBeenCalledWith(song.id, '/tmp/background.png')
     expect(updateSong).toHaveBeenCalledWith(song.id, { export_defaults: { background: 'image', box: false } })
   })
-  it.each([false, true])('곡 화면 설정이 없을 때 배경 이미지를 바꿔도 적용된 값·고친 값·저장한 값이 같다 (삭제=%s)', async (remove) => {
+  it.each([false, true])('곡 화면 설정이 없을 때 배경 이미지를 바꿔도 보이는 값과 저장한 값이 같고 되돌릴 것은 비운다 (삭제=%s)', async (remove) => {
     const picture = { filename: 'background.png', original_name: '배경.png' }
     const before: Song = remove ? { ...song, background: picture } : song
     const changed: Song = remove ? song : { ...song, background: picture }
@@ -1771,7 +1845,7 @@ describe('편집기 상단과 화면 설정', () => {
     expect((element(parent!.tree, (item) => item.type === Monitor).props.settings as { box: boolean }).box).toBe(keptBox)
     const boxLine = element(parent!.tree, (item) => item.type === 'label' && Array.isArray(item.props.children) && (item.props.children as unknown[]).includes('자막 박스'))
     expect(element(boxLine.props.children as ReactNode, (item) => item.type === Checkbox.Line).props.checked).toBe(keptBox)
-    expect(applyButton().props.disabled).toBe(true)
+    expect(undoButton().props.disabled).toBe(true)
   })
   it('배경 이미지를 지우면 남은 단색 배경도 곡 설정에 저장한다', async () => {
     const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' } }
@@ -1797,17 +1871,18 @@ describe('편집기 상단과 화면 설정', () => {
     expect(updateSong).not.toHaveBeenCalled()
     expect(element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 배경').props.value).toBe('solid')
   })
-  it('배경 이미지를 지워도 적용하지 않은 배경 선택은 이미지일 때만 바뀐다', async () => {
+  it('배경 이미지를 지우면 고른 배경은 이미지일 때만 바뀌고, 되돌리기 기록을 비운다', async () => {
     const video = { ...song.source!, video: true }
     const imageSong: Song = { ...song, source: video, background: { filename: 'background.png', original_name: '배경.png' }, export_defaults: exportDefaults({ background: 'solid' }) }
     const after: Song = { ...song, source: video, export_defaults: exportDefaults({ background: 'solid' }) }
     api = { ...api, deleteBackground: vi.fn().mockResolvedValue(after), updateSong: vi.fn().mockResolvedValue(after) } as unknown as Api
-    for (const [picked, expected] of [['source', 'source'], ['image', 'solid']] as const) {
+    for (const [picked, expected] of [['source', 'source'], ['image', 'source']] as const) {
       await mount(imageSong)
       const background = () => element(parent!.tree, (item) => item.props['aria-label'] === '미리보기 배경')
       ;(background().props.onValueChange as (value: string) => void)(picked); await parent!.flush()
       click(element(parent!.tree, (item) => item.type === IconAction && item.props.label === '배경 이미지 지우기')); await parent!.flush(); await parent!.flush()
       expect(background().props.value).toBe(expected)
+      expect(undoButton().props.disabled).toBe(true)
       child!.unmount(); parent!.unmount()
     }
   })

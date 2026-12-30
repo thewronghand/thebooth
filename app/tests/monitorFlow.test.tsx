@@ -11,6 +11,9 @@ import { Monitor } from '@/features/editor/Monitor'
 import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
 import { PictureCloseup, VideoEcho } from '@/features/editor/PictureCloseup'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
+import type { ShownScene } from '@/features/editor/live/LiveVisualizer'
+import { SlotButtons } from '@/features/editor/SlotButtons'
+import type { SceneArrival } from '@/features/editor/useSteadyPreview'
 import { applyLook } from '@/features/theme/theme'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SubtitleFontCache } from '@/features/editor/subtitleRenderer'
@@ -693,8 +696,13 @@ it('세로 그림은 서버가 준 자리와 색으로 배경을 놓고, 응답 
   expect(styleOf((item) => item.type === 'img')).toEqual({ left: '2.1875%', top: `${28 / 720 * 100}%`, width: '18.75%', height: `${608 / 720 * 100}%` })
   expect(stageStyle()).toEqual({ backgroundColor: '#E9ECF2' })
   expect(live()).toMatchObject({ split: { second: 'graph' }, layout: 'tall', shownLayout: 'tall' })
+  const arrive = async (arrival: SceneArrival) => { (live().onArrival as (arrival: SceneArrival) => void)(arrival); await parent!.flush() }
+  await arrive({ layout: 'tall' })
   preview.mockResolvedValue({ ass: null, overflow: 0 })
   changes = { ...changes, background: 'solid', lyricScale: 100 }; parent.rerender(); await settle()
+  expect(live()).toMatchObject({ layout: undefined, shownLayout: 'tall' })
+  expect(stageStyle()).toEqual({ backgroundColor: '#E9ECF2' })
+  await arrive({})
   const request = preview.mock.lastCall![1] as Record<string, unknown>
   expect([request.layout, request.second_view, request.lyric_scale]).toEqual([undefined, undefined, undefined])
   expect(stageStyle()).toEqual({ backgroundColor: '#101418' })
@@ -891,4 +899,51 @@ it('세로 그림의 첫 미리보기가 실패하면 그림을 숨긴 채로 �
   await vi.advanceTimersByTimeAsync(150); await parent.flush()
   expect(preview).toHaveBeenCalled()
   expect(picture()).toBeUndefined()
+})
+
+it('새 레이아웃의 장면을 받지 못하면 기다리지 않고 새 화면으로 바꾼다', async () => {
+  const preview = vi.fn(async (_id: string, { layout }: { layout?: string }) => layout ? { ass: '가사', layout: tallLayout } : { ass: '가사' })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let layout: MonitorSettings['layout'] = undefined
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, layout, background: 'image', squareView: 'radar', wideView: 'bars' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const live = () => element(parent!.tree, (item) => item.type === LiveVisualizer).props
+  await settle()
+  layout = 'tall'; parent.rerender(); await settle()
+  expect(live()).toMatchObject({ layout: 'tall', shownLayout: undefined })
+  ;(live().onArrival as (arrival: SceneArrival) => void)('failed'); await parent.flush()
+  expect(live().shownLayout).toBe('tall')
+})
+
+it('편집 미리보기에만 칸 버튼을 자막보다 위, 전체 화면 버튼보다 아래에 놓고, 칸이 모두 꺼져도 자리를 받아 둔다', async () => {
+  const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: '가사', overflow: 0, layout: tallLayout }), previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const onPickSlot = vi.fn()
+  const scene = { data: { boxes: {}, layout: tallLayout }, views: { square: 'off', wide: 'off' } } as unknown as ShownScene
+  const shown = async (picking: boolean, changes: Partial<MonitorSettings> = {}) => {
+    parent?.unmount()
+    parent = new HookHarness(() => {
+      const tree = Monitor({ api, song, settings: { ...settings, layout: 'tall', background: 'image', squareView: 'off', wideView: 'off', ...changes }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache, fill: !picking, onPickSlot: picking ? onPickSlot : undefined })
+      setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+      return tree
+    })
+    await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+    const live = findElement(parent.tree, (item) => item.type === LiveVisualizer)
+    ;(live?.props.onShown as ((scene: ShownScene) => void) | undefined)?.(scene); await parent.flush()
+    const children = (element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.children as unknown[]).filter(Boolean) as Element[]
+    return children.map((item) => typeof item.type === 'function' ? item.type.name : item.type)
+  }
+  const order = await shown(true)
+  expect(order.indexOf('SlotButtons')).toBeGreaterThan(order.indexOf('SubtitleCanvas'))
+  expect(order.indexOf('SlotButtons')).toBeLessThan(order.lastIndexOf('div'))
+  expect(element(parent!.tree, (item) => item.type === SlotButtons).props).toEqual({ scene, onPick: onPickSlot })
+  expect(await shown(false)).not.toContain('LiveVisualizer')
+  const practice = await shown(false, { squareView: 'radar' })
+  expect(practice).toContain('LiveVisualizer')
+  expect(practice).not.toContain('SlotButtons')
 })

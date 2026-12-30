@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
-import { Button, Modal, UnstyledButton } from '@thewrong/ui'
+import { UnstyledButton } from '@thewrong/ui'
 import { SquareViewPicker } from '@/features/editor/SquareViewPicker'
 import { SMALL_VIEWS, SQUARE_VIEWS, VIEW_NAMES } from '@/features/editor/visualizer'
 import type { SquareView } from '@/lib/api'
@@ -15,50 +15,37 @@ function elements(node: ReactNode, match: (item: Element) => boolean): Element[]
   if (Array.isArray(node)) return node.flatMap((child: ReactNode) => elements(child, match))
   if (!isValidElement(node)) return []
   const item = node as Element
-  return [...(match(item) ? [item] : []), ...elements(item.props.children as ReactNode, match), ...elements(item.props.footer as ReactNode, match)]
+  return [...(match(item) ? [item] : []), ...elements(item.props.children as ReactNode, match)]
 }
 
-function opened(view: SquareView, small: boolean) {
-  const onChange = vi.fn<(view: SquareView) => void>()
-  const picker = new HookHarness(() => SquareViewPicker({ place: '왼쪽', view, small, look: { style: 'rpg', dots: false }, disabled: false, onChange }))
-  const modal = () => elements(picker.tree, (item) => item.type === Modal)[0]
-  const press = async (item: Element) => { (item.props.onClick as () => void)(); await picker.flush() }
-  const tiles = () => elements(modal(), (item) => typeof item.type === 'function' && item.type.name === 'Tile')
-  const button = (name: string) => elements(modal(), (item) => item.type === Button && item.props.children === name)[0]
-  const trigger = () => elements(picker.tree, (item) => item.type === UnstyledButton && item.props['aria-haspopup'] === 'dialog')[0]
-  return { picker, onChange, modal, press, tiles, button, trigger }
+const LOOK = { style: 'rpg', dots: false } as const
+async function drawn(view: SquareView, small: boolean, open: boolean) {
+  const onChange = vi.fn<(view: SquareView) => void>(); const onToggle = vi.fn()
+  const tree = await render(<SquareViewPicker place="왼쪽" view={view} small={small} look={LOOK} disabled={false} open={open} onToggle={onToggle} onChange={onChange} />)
+  const tiles = elements(tree, (item) => typeof item.type === 'function' && item.type.name === 'Tile')
+  const trigger = elements(tree, (item) => item.type === UnstyledButton)[0]
+  return { onChange, onToggle, tiles, trigger }
 }
+async function render(node: ReactElement): Promise<ReactNode> { const harness = new HookHarness(() => (node.type as (props: unknown) => ReactNode)(node.props)); await harness.flush(); return harness.tree }
 
-describe('네모 칸 비주얼라이저 고르기 창', () => {
-  it.each([['네모 칸', false, SQUARE_VIEWS], ['작은 칸', true, SMALL_VIEWS]] as const)('%s에 들어가는 그림을 빠짐없이 한 번씩 보이고, 고르면 바꾸고 닫는다', async (_name, small, views) => {
-    const { picker, onChange, modal, press, tiles, trigger } = opened('ring', small)
-    await picker.flush()
-    expect(modal().props.open).toBe(false)
-    await press(trigger())
-    expect(modal().props.open).toBe(true)
-    expect(tiles().map(({ props }) => props.view)).toEqual(expect.arrayContaining(views.filter((view) => view !== 'off')))
-    expect(tiles()).toHaveLength(views.length - 1)
-    expect(tiles().filter(({ props }) => props.picked).map(({ props }) => props.view)).toEqual(['ring'])
-    const berries = tiles().find(({ props }) => props.view === 'berries')
-    ;(berries?.props.onPick as (view: SquareView) => void)('berries')
-    await picker.flush()
-    expect(onChange.mock.calls).toEqual([['berries']])
-    expect(modal().props.open).toBe(false)
-    picker.unmount()
+describe('네모 칸 비주얼라이저 목록', () => {
+  it.each([['네모 칸', false, SQUARE_VIEWS], ['작은 칸', true, SMALL_VIEWS]] as const)('%s에 들어가는 그림과 Off를 빠짐없이 한 번씩 보이고, 골라도 접지 않는다', async (_name, small, views) => {
+    const { onChange, onToggle, tiles, trigger } = await drawn('ring', small, true)
+    expect(trigger.props['aria-expanded']).toBe(true)
+    expect(tiles).toHaveLength(views.length)
+    expect(tiles.map(({ props }) => props.view)).toEqual(expect.arrayContaining([...views]))
+    expect(tiles[0].props.view).toBe('off')
+    expect(tiles.filter(({ props }) => props.picked).map(({ props }) => props.view)).toEqual(['ring'])
+    for (const view of ['berries', 'off'] as const) (tiles.find(({ props }) => props.view === view)?.props.onPick as (view: SquareView) => void)(view)
+    expect(onChange.mock.calls).toEqual([['berries'], ['off']])
+    expect(onToggle).not.toHaveBeenCalled()
   })
 
-  it('끄기를 누르면 칸을 끄고, 이미 꺼진 칸에서는 누를 수 없다', async () => {
-    const on = opened('keys', true)
-    await on.picker.flush()
-    await on.press(on.trigger())
-    await on.press(on.button('끄기'))
-    expect(on.onChange.mock.calls).toEqual([['off']])
-    const off = opened('off', true)
-    await off.picker.flush()
-    await off.press(off.trigger())
-    expect(off.button('끄기').props.disabled).toBe(true)
-    await off.press(off.button('닫기'))
-    expect([off.onChange.mock.calls, off.modal().props.open]).toEqual([[], false])
+  it('접혀 있으면 목록 없이 칸 버튼만 두고, 누르면 펼치기를 알린다', async () => {
+    const { onToggle, tiles, trigger } = await drawn('off', true, false)
+    expect([tiles, trigger.props['aria-expanded'], trigger.props['aria-controls']]).toEqual([[], false, undefined])
+    ;(trigger.props.onClick as () => void)()
+    expect(onToggle).toHaveBeenCalledOnce()
   })
 
   it('모든 그림에 이름과 테마마다의 견본이 있다', () => {
