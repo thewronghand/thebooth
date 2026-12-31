@@ -189,6 +189,14 @@ describe('오류 기록과 동의', () => {
     expect(log).toContain('경고 OSError')
   })
 
+  it('같은 자리의 그래픽카드 오류라도 번호가 다르면 따로 보낸다', async () => {
+    const { made, send } = reporter()
+    await made.setConsent(true)
+    for (const code of [719, 700, 719]) made.record(report({ source: 'engine', gpu: { ...CARD, code } }))
+    await made.sharing()
+    expect(send.mock.calls.map(([item]) => item.gpu.code)).toEqual([719, 700])
+  })
+
   it('한 번 켤 때 보내는 수를 제한한다', async () => {
     const { made, send } = reporter()
     await made.setConsent(true)
