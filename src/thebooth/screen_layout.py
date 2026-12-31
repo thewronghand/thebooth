@@ -43,7 +43,7 @@ class Split:
     위에 추적선을 그린다. `small`은 작은 칸들이고, 그 칸을 쓰는 배치에만 있다. `second`가
     None이면 둘째 네모 칸이 없다. `caption`이면 가사가 화면 아래의 낮은 칸에 자막처럼 놓인다.
     가운데를 맞추고, 다음 가사는 원문만 보인다. `flush_left`면 그 가사를 왼쪽에 맞춘다.
-    `picture`가 None이면 그림 칸이 없다.
+    `picture`가 None이면 그림 칸이 없다. `most_rows`는 긴 가사 한 줄을 몇 줄까지 나누는지다.
     """
 
     name: AnyLayout
@@ -60,6 +60,7 @@ class Split:
     small: tuple[Box, ...] = ()
     caption: bool = False
     flush_left: bool = False
+    most_rows: Literal[2, 3] = 2
 
 
 @dataclass(frozen=True)
@@ -401,6 +402,7 @@ PILLAR = ScreenLayout(
         small=((296.0, 630.0, 484.0, 826.0), (504.0, 630.0, 692.0, 826.0)),
         caption=True,
         flush_left=True,
+        most_rows=3,
     ),
     size=PORTRAIT,
 )
@@ -417,7 +419,7 @@ PILLAR_PLAIN = replace(
         lyrics=(42.0, 1192.0, 678.0, 1412.0),
         frame=(28.0, 1180.0, 692.0, 1420.0),
         second=(28.0, 950.0, 692.0, 1160.0),
-        next_top=1368.0,
+        next_top=1360.0,
         small=((28.0, 730.0, 350.0, 930.0), (370.0, 730.0, 692.0, 930.0)),
     ),
 )

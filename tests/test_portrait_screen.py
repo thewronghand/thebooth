@@ -7,7 +7,7 @@ import json
 import re
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import ValidationError
@@ -31,8 +31,10 @@ from thebooth.screen_layout import (
     PILLAR_PLAIN,
     POSTER,
     POSTER_PLAIN,
+    SMALL_AREAS,
     TWIN,
     TWIN_PLAIN,
+    LayoutChoice,
     PortraitChoice,
     ScreenLayout,
     choose_layout,
@@ -180,6 +182,28 @@ def test_the_app_shows_the_same_starting_views() -> None:
             drawn = {slot: view for slot, view in zip(SLOTS, squares, strict=True) if view}
             assert drawn == shown[name]
             assert set(drawn) == set(slot_boxes(layout, True))
+
+
+def test_the_app_knows_which_cells_each_layout_has() -> None:
+    editor = APP / "features/editor"
+    upright = (editor / "uprightLayout.ts").read_text(encoding="utf-8")
+    listed = re.search(r"WITH_SECOND_PICTURE.*?\(\[(.*?)\]\)", upright)
+    assert listed is not None
+    second = set(re.findall(r"'(\w+)'", listed[1]))
+    text = (editor / "visualizer.ts").read_text(encoding="utf-8")
+    table = re.search(r"SPLIT_SLOTS.*? = \{\n(.*?)\n\}", text, re.DOTALL)
+    assert table is not None
+    slots = {
+        name: re.findall(r"'(\w+)'", listed)
+        for name, listed in re.findall(r"(\w+): \[(.*?)\]", table[1])
+    }
+    assert set(slots) == set(get_args(LayoutChoice)) | set(UPRIGHT)
+    for name, (framed, plain) in UPRIGHT.items():
+        assert framed.split is not None and plain.split is not None
+        assert (framed.split.closeup is not None) is (name in second)
+        for split in (framed.split, plain.split):
+            assert split.second is not None
+            assert slots[name] == ["second", *SMALL_AREAS[: len(split.small)]]
 
 
 def test_portrait_settings_are_left_out_until_chosen() -> None:
