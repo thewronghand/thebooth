@@ -28,6 +28,9 @@ _PREFIXES = (
     "CUDA NVRTC error: ",
     "cuDNN error: ",
     "cuDNN Frontend error: ",
+    # 합성곱이 메모리 부족이나 cuDNN 오류를 삼킨 뒤 내는 메시지라 원인은 알 수 없다
+    "FIND was unable to find an engine to execute this computation",
+    "GET was unable to find an engine to execute this computation",
     "cusolver error: ",
     "cuFFT error: ",
     "Found no NVIDIA driver on your system",

@@ -70,6 +70,16 @@ def card(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         (RuntimeError("CUDA NVRTC error: x"), "other", None),
         (RuntimeError("cuDNN error: CUDNN_STATUS_ALLOC_FAILED"), "other", None),
         (RuntimeError("cuDNN Frontend error: x"), "other", None),
+        (
+            RuntimeError("FIND was unable to find an engine to execute this computation"),
+            "other",
+            None,
+        ),
+        (
+            RuntimeError("GET was unable to find an engine to execute this computation"),
+            "other",
+            None,
+        ),
         (RuntimeError("cusolver error: x"), "other", None),
         (RuntimeError("cuFFT error: CUFFT_INTERNAL_ERROR"), "other", None),
         (RuntimeError("Found no NVIDIA driver on your system. Please"), "other", None),
