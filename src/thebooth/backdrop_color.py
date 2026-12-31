@@ -20,9 +20,10 @@ from numpy.typing import NDArray
 from thebooth import tool_process
 from thebooth.slot_media import MediaKind
 from thebooth.tone import Tone
+from thebooth.tracker_color import BackdropPaint, SlotBackdrop
 from thebooth.video_command import CLIP_SECONDS
 from thebooth.video_options import VIDEO_FORMAT_WHITELIST
-from thebooth.visualizer.payload import PANEL_COLORS, BackdropPaint, LayerBox, SlotBackdrop
+from thebooth.visualizer.payload import PANEL_COLORS, LayerBox
 
 type Floats = NDArray[np.float64]
 

@@ -16,7 +16,7 @@ from thebooth.screen_layout import (
     Split,
 )
 from thebooth.tone import Shade, Tone
-from thebooth.tracker_color import TrackerSlot
+from thebooth.tracker_color import TRACKER_SLOTS, SlotBackdrop, TrackerColors, TrackerSlot
 from thebooth.visualizer.common import (
     LEVEL_RATE,
     LyricWord,
@@ -93,25 +93,6 @@ class VisualizerBoxes(TypedDict):
     sixth: NotRequired[LayerBox]
 
 
-class BackdropPaint(TypedDict):
-    """배경 위에 트래커를 그리는 법. 값마다 배경의 그 시각 것이고, 사진은 하나다."""
-
-    # 배경을 누르는 바탕색의 진하기(0~1)
-    veil: list[float]
-    # 배경을 따라간 색과 박에 번쩍이는 상자의 색(#rrggbb). 배경에 색이 거의 없으면 없다
-    ink: NotRequired[list[str]]
-    strike: NotRequired[list[str]]
-
-
-class SlotBackdrop(TypedDict):
-    """트래커 뒤에 깐 사진이나 영상에서 잰 것. 영상은 되풀이되므로 끝 값이 첫 값으로 이어진다."""
-
-    # 초당 값의 수
-    rate: float
-    dark: BackdropPaint
-    light: BackdropPaint
-
-
 class VisualizerScene(TypedDict):
     notes: list[VocalNote]
     levels: list[float]
@@ -123,7 +104,7 @@ class VisualizerScene(TypedDict):
     sound: NotRequired[VisualizerSound]
     # 가사 글자를 그리는 스타일을 골랐을 때만 보낸다
     words: NotRequired[list[LyricWord]]
-    # 세로 화면에서 사진·영상 위에 트래커를 그릴 때만 보낸다
+    # 사진·영상 위에 트래커를 그릴 때만 보낸다
     backdrops: NotRequired[dict[TrackerSlot, SlotBackdrop]]
 
 
@@ -171,6 +152,10 @@ class VisualizerFrameSpec(VisualizerScene, SplitSlots):
     frames: int
     fps: int
     batch: int
+    # 트래커를 그리는 칸에서 고른 색
+    tracker_colors: NotRequired[TrackerColors]
+    # 트래커 뒤에 파일을 깐 칸마다 그 영상이 한 번 도는 길이(초). 사진은 0이다
+    backdrop_loops: NotRequired[dict[TrackerSlot, float]]
 
 
 class PendingVisualizerRequest(TypedDict):
@@ -255,6 +240,12 @@ def media_boxes(layout: ScreenLayout, filled: Iterable[MediaSlot]) -> dict[Media
     }
     chosen = set(filled)
     return {slot: box for slot, box in boxes.items() if box is not None and slot in chosen}
+
+
+def tracker_boxes(layout: ScreenLayout) -> dict[MediaSlot, LayerBox]:
+    """가로 화면에서 트래커 뒤에 파일을 깔 수 있는 칸의 자리."""
+    boxes = slot_boxes(layout, square=True)
+    return {slot: box for slot in TRACKER_SLOTS if (box := boxes.get(slot)) is not None}
 
 
 def split_views(slots: Slots, split: Split) -> SplitSlots:

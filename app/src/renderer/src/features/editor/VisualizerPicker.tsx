@@ -15,9 +15,9 @@ import { SOURCE_NAMES, WIDE_GROUPS, drawsDots, drawsSound, viewGroups, type Slot
 
 const SMALL_SLOTS: ReadonlySet<SlotName> = new Set<SlotName>(['third', 'fourth', 'fifth', 'sixth'])
 
-export interface SlotFileControl { files: SlotFiles; changing: MediaSlot | null; onAdd: (slot: PickedSlot) => void; onRemove: (slot: PickedSlot) => void }
+export interface SlotFileControl { files: SlotFiles; backdropsOnly?: boolean; changing: MediaSlot | null; onAdd: (slot: PickedSlot) => void; onRemove: (slot: PickedSlot) => void }
 
-export interface TrackerColorControl { colors: TrackerColors; tone: Tone; onChange: (colors: TrackerColors) => void }
+export interface TrackerColorControl { colors: TrackerColors; tone: Tone | 'auto'; onChange: (colors: TrackerColors) => void }
 
 interface Props {
   label: string
@@ -57,7 +57,7 @@ export function VisualizerPicker({ label, slots, sources = {}, layout, theme, do
   const covered = (slot: PickedSlot) => takesBackdrop(slots[slot]) ? undefined : media?.files[slot]
   const control = (slot: PickedSlot, place: string) => ({ place, look, disabled, viewsLocked, open: slot === pick.opened, onOpen: () => pick.open(slot), onClose: pick.close, file: covered(slot), changing: media?.changing === slot, action: media?.files[slot] ? <RemoveSlotFile place={place} file={media.files[slot]} behind={takesBackdrop(slots[slot])} disabled={disabled} onClick={() => media.onRemove(slot)} /> : null })
   const settings = (slot: PickedSlot, place: string, source: ReactNode = null) => (media || source || outline) && <>
-    {media && <AddSlotFile place={place} file={media.files[slot]} behind={takesBackdrop(slots[slot])} disabled={disabled} onClick={() => { pick.close(); media.onAdd(slot) }} />}
+    {media && (!media.backdropsOnly || takesBackdrop(slots[slot])) && <AddSlotFile place={place} file={media.files[slot]} behind={takesBackdrop(slots[slot])} disabled={disabled} onClick={() => { pick.close(); media.onAdd(slot) }} />}
     {source}
     {outline?.(slot, place)}
   </>

@@ -13,9 +13,9 @@ from pydantic import TypeAdapter
 from thebooth import atomic_file, backdrop_color, failures
 from thebooth.screen_layout import MediaSlot
 from thebooth.slot_media import SlotFiles, SlotMedia, color_record
-from thebooth.tracker_color import TrackerSlot
+from thebooth.tracker_color import SlotBackdrop, TrackerSlot
 from thebooth.visualizer.common import Slots, tracker_slots
-from thebooth.visualizer.payload import LayerBox, SlotBackdrop
+from thebooth.visualizer.payload import LayerBox
 
 VERSION = 3  # 재는 방법을 바꾸면 올린다(곡 폴더에 남긴 값을 다시 잰다)
 _RECORD = TypeAdapter(SlotBackdrop)

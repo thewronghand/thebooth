@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple, get_args
 
 from thebooth.screen_layout import FULL, OutlineArea, ScreenLayout
-from thebooth.tracker_color import TRACKER_SLOTS, TrackerSlot
+from thebooth.tracker_color import TRACKER_SLOTS, TrackerPaint, TrackerSlot
 
 if TYPE_CHECKING:
     from thebooth.melody import Note
@@ -163,6 +163,7 @@ class Scene:
     # 가사 글자를 그리는 스타일을 골랐을 때만 있다
     words: tuple[LyricWord, ...] = ()
     outlines_off: tuple[OutlineArea, ...] = ()
+    trackers: TrackerPaint = field(default_factory=TrackerPaint)
 
     @property
     def slots(self) -> Slots:

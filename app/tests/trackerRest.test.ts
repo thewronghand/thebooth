@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { LayerBox } from '@/lib/api'
 import { ArtPainter, type Tint } from '@/features/editor/live/art/artPainter'
-import type { Surface } from '@/features/editor/live/look'
+import { CHANGE_SECONDS, type Look, type Surface } from '@/features/editor/live/look'
+import type { Tone } from '@/features/editor/live/palette'
 import type { Scene } from '@/features/editor/live/scene'
 import { REST_STRENGTH, paintFrame } from '@/features/editor/live/slot'
 import { recorder } from './fixtures/liveCalls'
@@ -50,13 +51,15 @@ class FakeCanvas {
 beforeEach(() => { inks = []; vi.stubGlobal('OffscreenCanvas', FakeCanvas) })
 afterEach(() => { vi.unstubAllGlobals() })
 
-function drawn(moment: number, alpha: number, { tint, dots = false }: { tint?: () => Tint; dots?: boolean } = {}): Dots {
+interface Drawing { tint?: (tone: Tone) => Tint; dots?: boolean; shade?: Look['shade']; opacity?: number }
+
+function drawn(moment: number, alpha: number, { tint, dots = false, shade = [[0, 'dark']], opacity = 100 }: Drawing = {}): Dots {
   const painter = new ArtPainter(SCENE, BOX, () => (stage) => { stage.bar(2, 2, 3, 3, -1, alpha) }, { style: 'smooth', dots, tint }, 'vocals')
   const target = new FakeCanvas(1, 1)
   const frame = target.getContext()
   for (const at of [moment, moment]) {
     target.dots = blank()
-    paintFrame(frame, [painter], { shade: [[0, 'dark']], opacity: 100, bare: [BOX] }, at, 1, () => null)
+    paintFrame(frame, [painter], { shade, opacity, bare: [BOX] }, at, 1, () => null)
   }
   return target.dots
 }
@@ -101,4 +104,17 @@ it.each([RESTING, RETURNING])('%s초: 멈춰 있는 동안에도 색과 누르�
     return new Set(inks)
   })
   expect(seen).toEqual([new Set(['rgba(255,0,0,1.000)']), new Set(['rgba(0,0,255,1.000)'])])
+})
+
+it.each([false, true])('밝기가 바뀌는 동안 배경을 누르는 정도와 선은 한 밝기에서 다른 밝기로 곧게 넘어간다 (도트 %s)', (dots) => {
+  const [dark, light] = [0.3, 0.5]
+  const tint = (tone: Tone): Tint => ({ veil: tone === 'dark' ? dark : light })
+  for (const share of [0.01, 0.25, 0.5, 0.75, 0.99]) {
+    const shade: Look['shade'] = [[0, 'dark'], [SUNG + CHANGE_SECONDS * (0.5 - share), 'light']]
+    const { empty, line } = drawn(SUNG, 0.4, { tint, dots, shade, opacity: 60 })
+    expect(empty.ground).toBeCloseTo(dark + (light - dark) * share)
+    expect(empty.ink).toBe(0)
+    expect(line.ink).toBeCloseTo(0.4)
+    expect(line.ground).toBeCloseTo((dark + (light - dark) * share) * 0.6)
+  }
 })

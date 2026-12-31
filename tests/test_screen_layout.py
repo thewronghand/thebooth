@@ -454,6 +454,7 @@ def test_new_settings_are_left_out_until_chosen() -> None:
     chosen |= {"third_view": "wave", "fourth_view": "off", "third_source": "vocals"}
     chosen |= {"fifth_view": "ridge", "fifth_source": "mr"}
     chosen |= {"screen_theme": "terminal", "screen_dots": False}
+    chosen |= {"tracker_colors": {"square": "blue", "third": "auto"}}
     chosen |= {"square_source": "mr", "second_source": "mr", "fourth_source": "vocals"}
     assert ScreenSettings(third_source="both").model_dump() == ScreenSettings().model_dump()
     dumped = ExportSettings.model_validate({**base, **chosen}).model_dump()

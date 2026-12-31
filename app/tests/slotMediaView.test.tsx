@@ -4,10 +4,11 @@ import type { MediaSlot, SceneLayout, SlotMedia } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
-import { slotFiles, withoutFilledViews, type SlotFiles } from '@/features/editor/slotMedia'
+import { screenFiles, withoutFilledViews, type SlotFiles } from '@/features/editor/slotMedia'
 import { SlotMediaView } from '@/features/editor/SlotMediaView'
 import { AddSlotFile, RemoveSlotFile } from '@/features/editor/SlotFileActions'
 import { TrackerColorPicker } from '@/features/editor/TrackerColorPicker'
+import { SWATCHES } from '@/features/editor/trackerColors'
 import { useAreaPick } from '@/features/editor/useAreaPick'
 import { ViewPicker } from '@/features/editor/ViewPicker'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
@@ -34,7 +35,7 @@ function all(node: ReactNode, match: (item: Element) => boolean): Element[] {
   findElement(node, (item) => { if (match(item)) found.push(item); return false })
   return found
 }
-const drawn = (files: SlotFiles, shown: SceneLayout | undefined = layout) => all(SlotMediaView({ api, songId: 'song', files, layout: shown, playing: false }), (item) => item.props.style !== undefined)
+const drawn = (files: SlotFiles, shown: SceneLayout | undefined = layout) => all(SlotMediaView({ api, songId: 'song', files, places: shown?.media, layout: shown?.name, playing: false }), (item) => item.props.style !== undefined)
 
 it('이 레이아웃에 자리가 있는 칸만 그 자리에 가득 채워 그린다', () => {
   const [photo, video, ...rest] = drawn({ second: PHOTO, third: VIDEO, sixth: PHOTO })
@@ -74,9 +75,12 @@ it('영상은 소리 없이 되풀이하고, 노래를 따라 틀고 멈추며, 
   expect([player.paused, player.src, player.load.mock.calls.length, listeners.size]).toEqual([true, null, 1, 0])
 })
 
-it('파일이 든 칸은 비주얼라이저를 끈 것으로 보고 나머지는 그대로 두며, 가로에서는 파일을 보지 않는다', () => {
-  expect(withoutFilledViews(settings, slotFiles('duo', { third: VIDEO, closeup: PHOTO }))).toEqual({ ...settings, thirdView: 'off' })
-  expect(withoutFilledViews(settings, slotFiles('tall', { third: VIDEO }))).toBe(settings)
+it('파일이 든 칸은 비주얼라이저를 끈 것으로 보고 나머지는 그대로 두며, 가로는 가로에 넣은 파일을 트래커 칸의 배경으로만 쓴다', () => {
+  const views = { square: 'radar', second: 'tracker', third: 'ring' } as const
+  const shown = screenFiles('duo', { slot_media: { second: PHOTO, third: VIDEO, closeup: PHOTO }, landscape_media: { square: PHOTO } }, views)
+  expect(shown).toEqual({ covers: { third: VIDEO, closeup: PHOTO }, backdrops: { second: PHOTO } })
+  expect(withoutFilledViews(settings, shown.covers)).toEqual({ ...settings, thirdView: 'off' })
+  for (const layout of ['tall', undefined] as const) expect(screenFiles(layout, { slot_media: { second: VIDEO, third: VIDEO }, landscape_media: { second: PHOTO, third: PHOTO } }, views)).toEqual({ covers: {}, backdrops: { second: PHOTO } })
 })
 
 it('칸 줄은 파일의 원래 이름과 빼는 버튼을 보이고, 바꾸는 동안에는 진행을 알린다', async () => {
@@ -136,4 +140,18 @@ it('색 고르기는 견본을 누르면 그 색으로, 「직접 고르기」�
   expect(onChange.mock.calls).toEqual([['red'], [undefined], ['blue'], ['auto']])
   const auto = (backed: boolean) => { const { value, options } = shown('auto', backed).control; return [value, options.find((option) => option.value === 'auto')!.disabled] }
   expect([auto(true), auto(false), shown(undefined, true).control.value]).toEqual([['auto', false], ['theme', true], 'theme'])
+})
+
+it('밝기가 곡 중간에 바뀔 수 있으면 견본에 어두울 때와 밝을 때의 색을 함께 보인다', () => {
+  const fill = (tone: 'dark' | 'auto') => (all(TrackerColorPicker({ place: '왼쪽', color: undefined, backed: false, tone, disabled: false, onChange: () => {} }), (item) => item.props['aria-pressed'] !== undefined)[5].props.style as { background: string }).background
+  expect(fill('dark')).toBe(SWATCHES.blue.dark)
+  expect(fill('auto')).toBe(`linear-gradient(135deg, ${SWATCHES.blue.dark} 50%, ${SWATCHES.blue.light} 50%)`)
+})
+
+it('가로에서는 트래커 칸에만 파일 버튼이 있고, 가려진 파일이 있어도 다른 그림의 칸은 그림만 보인다', async () => {
+  harness = new HookHarness(() => VisualizerPicker({ label: '비주얼라이저', slots: { square: 'tracker', wide: 'heat', second: 'graph', third: 'ring', fourth: 'tracker' }, layout: 'collage', disabled: false, pick: useAreaPick('collage', true), media: { files: { square: VIDEO }, backdropsOnly: true, changing: null, onAdd: vi.fn(), onRemove: vi.fn() }, trackerColor: { colors: {}, tone: 'auto', onChange: vi.fn() }, onChange: vi.fn(), onSourcesChange: vi.fn() }))
+  await harness.flush()
+  const rows = all(harness.tree, (item) => item.type === ViewPicker && item.props.view !== undefined).map(({ props }) => props)
+  expect(rows).toHaveLength(5)
+  for (const row of rows) for (const type of [AddSlotFile, TrackerColorPicker]) expect(all(row.settings as ReactNode, (item) => item.type === type), String(row.place)).toHaveLength(row.view === 'tracker' ? 1 : 0)
 })

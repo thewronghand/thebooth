@@ -43,6 +43,7 @@ export interface ExportDefaults {
   outlines_off?: ('background' | 'lyrics' | 'wide' | 'square' | 'second' | 'third' | 'fourth' | 'fifth')[]
   screen_theme?: 'default' | 'terminal' | 'rpg'
   screen_dots?: boolean
+  tracker_colors?: TrackerColors
   portrait?: PortraitDefaults
   formats?: ExportFormat[]
   mr_method?: MrMethod
@@ -165,30 +166,7 @@ export interface SceneLayout {
 export interface SlotBackdrop { rate: number; dark: BackdropPaint; light: BackdropPaint }
 export interface SlotMedia { filename: string; original_name: string; kind: MediaKind }
 export type SmallView = 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_ink' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'keys'
-export interface Song {
-  id: string
-  title: string
-  artist: string | null
-  added_at: string
-  status: SongStatus
-  has_lyrics: boolean
-  has_lyrics_extra: boolean
-  has_ruby: boolean
-  unreadable: false
-  job: SongJob | null
-  alignment_issues: AlignmentIssues | null
-  results: SongResults
-  background: SongBackground | null
-  slot_media: Partial<Record<MediaSlot, SlotMedia>>
-  source: SongSource | null
-  make_settings: MakeSettings
-  export_defaults: ExportDefaults | null
-  preview_video: 'none' | 'ready' | 'stale' | null
-  timing_modified_blocks: number
-  lyrics_block_count: number
-  lyrics_revision: string | null
-  last_alignment_log: string | null
-  last_alignment_result: 'success' | 'partial' | 'failure' | null
+export interface Song extends SongSummary {
   note_count: number
   playback_revision: string | null
   guide_playback_revision: string | null
@@ -217,6 +195,7 @@ export interface SongSummary {
   results: SongResults
   background: SongBackground | null
   slot_media: Partial<Record<MediaSlot, SlotMedia>>
+  landscape_media: Partial<Record<MediaSlot, SlotMedia>>
   source: SongSource | null
   make_settings: MakeSettings
   export_defaults: ExportDefaults | null
@@ -234,6 +213,7 @@ export interface SoundStereo { rate: number; left: string; right: string }
 export type SoundTone = [number, number, number]
 export interface SoundWave { rate: number; data: string }
 export interface SourceSound { bands?: SoundBands; wave?: SoundWave; levels?: SoundBands; pan?: SoundBands; stereo?: SoundStereo; hits?: SoundHit[]; tones?: SoundTone[] }
+export interface SplitSlots { second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; fifth_view?: SmallView }
 export type SquareView = 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_ink' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'keys'
 export type StageStatus = 'none' | 'ready' | 'stale'
 export interface StyleColors { smooth: string; dots: string; rpg: string }
@@ -246,17 +226,7 @@ export interface Suspect {
   silence_end?: number
 }
 export interface TasteGains { mr: number; vocals: number; mix: number }
-export interface TasteJobResult {
-  taste_id: string
-  model_id: string
-  start: number
-  duration: number
-  mr_method: MrMethod
-  created_at: string
-  gains: TasteGains
-  valid: boolean
-  song_id: string
-}
+export interface TasteJobResult extends TasteResult { song_id: string }
 export interface TasteResult { taste_id: string; model_id: string; start: number; duration: number; mr_method: MrMethod; created_at: string; gains: TasteGains; valid: boolean }
 export interface TasteStarted { taste_id: string; job_id: string | null }
 export interface Tastes { items: TasteResult[]; mr_method: MrMethod }
@@ -290,20 +260,7 @@ export type TrackerSlot = 'square' | 'second' | 'third' | 'fourth' | 'fifth' | '
 export interface UnreadableSong { id: string; title: string; added_at: null; status: SongStatus; has_lyrics: false; unreadable: true; job: null }
 export interface Variant { key: number; gender: Gender }
 export interface VisualizerBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox; fifth?: LayerBox; sixth?: LayerBox }
-export interface VisualizerFrameSpec {
-  notes: VocalNote[]
-  levels: number[]
-  level_rate: number
-  shade: [number, 'dark' | 'light'][]
-  boxes: VisualizerBoxes
-  layout?: SceneLayout
-  sound?: VisualizerSound
-  words?: LyricWord[]
-  backdrops?: Partial<Record<TrackerSlot, SlotBackdrop>>
-  second_view?: SquareView
-  third_view?: SmallView
-  fourth_view?: SmallView
-  fifth_view?: SmallView
+export interface VisualizerFrameSpec extends VisualizerScene, SplitSlots {
   id: string
   square_source: 'vocals' | 'mr' | 'both'
   second_source: 'vocals' | 'mr' | 'both'
@@ -321,6 +278,8 @@ export interface VisualizerFrameSpec {
   frames: number
   fps: number
   batch: number
+  tracker_colors?: TrackerColors
+  backdrop_loops?: Partial<Record<TrackerSlot, number>>
 }
 export interface VisualizerLayer { box: LayerBox; width: number; height: number; frame: [number, number]; tiles: LayerTile[] }
 export interface VisualizerRequests { version: number; requests: PendingVisualizerRequest[] }

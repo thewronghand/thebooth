@@ -16,10 +16,11 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from typing import IO, NamedTuple
+from typing import IO, NamedTuple, NotRequired, TypedDict
 
 from thebooth.screen_layout import Box, ScreenLayout
 from thebooth.tone import Shade
+from thebooth.tracker_color import SlotBackdrop, TrackerColors, TrackerPaint, TrackerSlot
 from thebooth.video_command import LayerTile
 from thebooth.video_options import Resolution, scale
 from thebooth.visualizer.common import (
@@ -177,6 +178,23 @@ class Rejected(Exception):
         self.status = status
 
 
+class _TrackerPayload(TypedDict):
+    tracker_colors: NotRequired[TrackerColors]
+    backdrops: NotRequired[dict[TrackerSlot, SlotBackdrop]]
+    backdrop_loops: NotRequired[dict[TrackerSlot, float]]
+
+
+def _tracker_payload(trackers: TrackerPaint) -> _TrackerPayload:
+    payload: _TrackerPayload = {}
+    if trackers.colors:
+        payload["tracker_colors"] = trackers.colors
+    if trackers.backdrops:
+        payload["backdrops"] = trackers.backdrops
+    if trackers.loops:
+        payload["backdrop_loops"] = trackers.loops
+    return payload
+
+
 class FrameRequest:
     """키 하나의 레이어. 앱이 보낸 묶음을 순번대로 ffmpeg 표준 입력에 쓴다."""
 
@@ -250,6 +268,7 @@ class FrameRequest:
             "fps": FPS,
             "batch": BATCH,
             **extra,
+            **_tracker_payload(scene.trackers),
         }
         self._condition = threading.Condition()
         self._stdin: IO[bytes] | None = None

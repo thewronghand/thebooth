@@ -14,7 +14,8 @@ from tests.test_tracker_backdrop import WHOLE, rgb, scenes
 from tests.test_video_source import run
 from thebooth.backdrop_color import RATE, Floats, contrast, follow, luminance, measure
 from thebooth.tone import Tone
-from thebooth.visualizer.payload import PANEL_COLORS, BackdropPaint, SlotBackdrop
+from thebooth.tracker_color import BackdropPaint, SlotBackdrop
+from thebooth.visualizer.payload import PANEL_COLORS
 
 __all__ = ["ffmpeg"]
 

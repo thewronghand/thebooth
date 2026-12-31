@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from thebooth import models, video_options
 from thebooth.portrait import PortraitScreen
 from thebooth.screen_layout import FULL, OutlineArea, ScreenLayout
+from thebooth.slot_media import SlotFiles
 from thebooth.tone import DARK, Shade
+from thebooth.tracker_color import TrackerColors
 from thebooth.visualizer.common import Slots
 
 if TYPE_CHECKING:
@@ -35,9 +37,12 @@ class PreparedJob:
     layout: ScreenLayout = FULL
     outlines_off: tuple[OutlineArea, ...] = ()
     shade: Shade = DARK
+    # 가로 화면의 트래커에 깐 파일과 고른 색. 트래커를 그리는 칸만 있다
+    backdrops: SlotFiles = field(default_factory=dict)
+    colors: TrackerColors = field(default_factory=dict)
     # 폰용 연습 파일을 만들 때만 있다
     portrait: PortraitScreen | None = None
-    # 그 화면의 칸에 넣은 사진·영상과 그 수정 시각
+    # 칸에 넣은 사진·영상과 그 수정 시각
     slot_files: tuple[tuple[Path, int], ...] = ()
 
 

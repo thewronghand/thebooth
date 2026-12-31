@@ -4,8 +4,8 @@ import { isUpright } from '@/features/editor/uprightLayout'
 import type { PracticeFile } from '@/features/practice/file/practiceFile'
 import type { PracticeMedia } from '@/features/practice/file/practiceFields'
 import type { PracticePortrait, PracticeVisualizer } from '@/features/practice/file/practiceScreen'
-import { MEDIA_SLOTS } from '@/features/editor/slotMedia'
-import type { MediaSlot, SceneLayout } from '@/lib/api'
+import { MEDIA_SLOTS, type SlotFiles } from '@/features/editor/slotMedia'
+import type { MediaScreen, SceneLayout } from '@/lib/api'
 import { phoneFonts } from './bundled'
 import { recolorSubtitles } from './subtitleColors'
 
@@ -29,16 +29,21 @@ function drawnViews(visualizer: PracticeVisualizer | null) {
   }
 }
 
-function slotUrls(files: PracticePortrait['media']) {
+function slotUrls(screen: MediaScreen, files: PracticePortrait['media'] = {}) {
   return MEDIA_SLOTS.flatMap((slot) => {
     const media = files[slot]
-    return media ? [{ slot, kind: media.kind, url: blobUrl(media) }] : []
+    return media ? [{ slot, kind: media.kind, filename: `${screen}-${slot}`, url: blobUrl(media) }] : []
   })
 }
 
-export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, portrait, background, visualizer, fonts, theme, dots }: PracticeFile): PracticeView {
+function slotRecords(files: ReturnType<typeof slotUrls>): SlotFiles {
+  return Object.fromEntries(files.map(({ slot, kind, filename }) => [slot, { filename, original_name: slot, kind }]))
+}
+
+export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, portrait, background, visualizer, backdrops, fonts, theme, dots }: PracticeFile): PracticeView {
   const url = background.kind === 'solid' ? '' : blobUrl(background)
-  const files = slotUrls(portrait?.media ?? {})
+  const [upright, landscape] = [slotUrls('portrait', portrait?.media), slotUrls('landscape', backdrops)]
+  const files = [...upright, ...landscape]
   const stood = portrait && { layout: portrait.layout, subtitles: portrait.subtitles, visualizer: portrait.visualizer }
   const shared = {
     background: background.kind === 'video' ? 'source' as const : background.kind,
@@ -54,7 +59,7 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
       previewSubtitles: async (_, { visualizer_style: style, layout: wanted }) => stood && isUpright(wanted) ? { ass: stood.subtitles[style] ?? null, layout: stood.layout } : { ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)), layout },
       previewVideoUrl: () => url,
       previewBackgroundUrl: () => url,
-      slotMediaUrl: (_, slot: MediaSlot) => files.find((file) => file.slot === slot)?.url ?? '',
+      slotMediaUrl: (_, _slot, filename) => files.find((file) => file.filename === filename)?.url ?? '',
       getVisualizerScene: async (_, { layout: wanted }) => {
         const drawn = stood && isUpright(wanted) ? stood.visualizer : visualizer
         if (!drawn) throw new Error('비주얼라이저가 없는 곡입니다.')
@@ -63,7 +68,8 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
     },
     song: {
       id: projectId, title, artist,
-      slot_media: Object.fromEntries(files.map(({ slot, kind }) => [slot, { filename: slot, original_name: slot, kind }])),
+      slot_media: slotRecords(upright),
+      landscape_media: slotRecords(landscape),
       has_lyrics: subtitles !== null,
       preview_video: background.kind === 'video' ? 'ready' : 'none',
       note_count: notes.length,

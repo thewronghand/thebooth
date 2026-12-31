@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
@@ -14,13 +13,13 @@ from thebooth import (
     phone_fonts,
     practice_file,
     preview_video,
-    slot_backdrop,
     subtitles,
 )
 from thebooth.export_plan import Screen, portrait_look, subtitle_look, subtitled
-from thebooth.portrait import PortraitScreen
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
+from thebooth.screen_layout import MediaSlot
+from thebooth.slot_media import SlotFiles
 from thebooth.song import ExportSettings, Song
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.tone import Shade
@@ -91,31 +90,15 @@ def _visualizer(
         sources=scene.sources,
         words=scene.words,
         outlines_off=scene.outlines_off,
+        trackers=scene.trackers,
     )
 
 
-def _portrait_visualizer(
-    scene: Scene | None,
-    upright: PortraitScreen,
-    options: ExportSettings,
-    style: VisualizerStyle,
-    folder: Path,
-    ffmpeg: Path | None,
-) -> practice_file.Visualizer | None:
-    drawn = _visualizer(scene, upright.shade, options, style)
-    if scene is None or drawn is None:
-        return None
-    return replace(
-        drawn,
-        colors=upright.colors,
-        backdrops=slot_backdrop.backdrops(
-            folder,
-            upright.media,
-            media_boxes(upright.layout, upright.media),
-            scene.slots,
-            ffmpeg,
-        ),
-    )
+def _slot_files(folder: Path, files: SlotFiles) -> dict[MediaSlot, practice_file.SlotFile]:
+    return {
+        slot: practice_file.SlotFile(media.kind, folder / media.filename)
+        for slot, media in files.items()
+    }
 
 
 def _content(
@@ -144,13 +127,8 @@ def _content(
                 screen.portrait_scene,
                 lambda theme: portrait_look(look(theme), upright, screen.portrait_scene),
             ),
-            visualizer=_portrait_visualizer(
-                screen.portrait_scene, upright, options, visualizer_style, folder, prepared.ffmpeg
-            ),
-            media={
-                slot: practice_file.SlotFile(media.kind, folder / media.filename)
-                for slot, media in upright.media.items()
-            },
+            visualizer=_visualizer(screen.portrait_scene, upright.shade, options, visualizer_style),
+            media=_slot_files(folder, upright.media),
         )
     return practice_file.Content(
         # 프로젝트 파일이 없는 이전 곡은 곡 번호에서 늘 같은 ID를 만든다.
@@ -172,6 +150,7 @@ def _content(
         visualizer=_visualizer(screen.scene, prepared.shade, options, visualizer_style),
         layout=layout_payload(split, prepared.shade) if split is not None else None,
         portrait=portrait,
+        media=_slot_files(folder, prepared.backdrops),
     )
 
 

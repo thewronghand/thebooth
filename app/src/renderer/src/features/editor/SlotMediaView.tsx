@@ -1,6 +1,6 @@
 import { useRef, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
-import type { Api, MediaSlot, SceneLayout } from '@/lib/api'
+import type { AnyLayout, Api, LayerBox, MediaSlot } from '@/lib/api'
 import { boxPlace } from './picturePlace'
 import { filledSlots, type SlotFiles } from './slotMedia'
 
@@ -37,15 +37,16 @@ function SlotVideo({ url, slot, playing, style, players }: VideoProps) {
   return <video ref={video} src={url} muted loop playsInline preload="auto" className={FILLED} style={style} />
 }
 
-interface Props { api: Pick<Api, 'slotMediaUrl'>; songId: string; files: SlotFiles; layout: SceneLayout | undefined; playing: boolean; players?: RefObject<SlotPlayers> }
+export type SlotPlaces = Partial<Record<MediaSlot, LayerBox>>
 
-export function SlotMediaView({ api, songId, files, layout, playing, players }: Props) {
-  const place = (slot: MediaSlot) => layout?.media?.[slot]
+interface Props { api: Pick<Api, 'slotMediaUrl'>; songId: string; files: SlotFiles; places: SlotPlaces | undefined; layout: AnyLayout | undefined; playing: boolean; players?: RefObject<SlotPlayers> }
+
+export function SlotMediaView({ api, songId, files, places, layout, playing, players }: Props) {
   return <>{filledSlots(files).map((slot) => {
-    const file = files[slot]; const box = place(slot)
+    const file = files[slot]; const box = places?.[slot]
     if (!file || !box) return null
     const url = api.slotMediaUrl(songId, slot, file.filename)
-    const style = boxPlace(box, layout?.name)
+    const style = boxPlace(box, layout)
     return file.kind === 'video' ? <SlotVideo key={url} url={url} slot={slot} playing={playing} style={style} players={players} /> : <img key={url} src={url} alt="" className={FILLED} style={style} />
   })}</>
 }

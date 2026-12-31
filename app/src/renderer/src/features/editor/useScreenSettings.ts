@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
-import { errorMessage, type Api, type LayoutChoice, type MediaSlot, type ScreenSettingsPatch, type Song } from '@/lib/api'
+import { errorMessage, type Api, type LayoutChoice, type MediaScreen, type MediaSlot, type ScreenSettingsPatch, type Song } from '@/lib/api'
 import { bridge } from '@/lib/bridge'
 import { layoutSlots, splitSlots, type LayoutSlots } from './layoutChoice'
 import { initialMonitorSettings, screenPatch, type EditorSettings } from './monitorSettings'
-import { uprightSettings, type PortraitSettings } from './portraitSettings'
+import { uprightSettings } from './portraitSettings'
+import { mediaScreen } from './slotMedia'
 import { useNotifiedState } from './useNotifiedState'
 import type { SettingWrites } from './useSettingWrites'
 
@@ -27,6 +28,13 @@ function edited({ settings, beforeSplit }: Screen, patch: Partial<EditorSettings
   if (patch.background === 'solid' && beforeSplit && !beforeSplit.layout) return { settings: { ...settings, ...beforeSplit, ...patch }, beforeSplit: null }
   return { settings: { ...settings, ...patch }, beforeSplit: beforeSplit && withTouched(beforeSplit, settings, patch) }
 }
+
+function viewAt(settings: Partial<EditorSettings>, screen: MediaScreen, slot: MediaSlot) {
+  if (slot === 'closeup') return undefined
+  return screen === 'portrait' ? settings.portrait?.[slot] : settings[`${slot}View`]
+}
+
+interface FileChange { slot: MediaSlot; screen: MediaScreen; path: string | null; patch: Partial<EditorSettings> | null }
 
 export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUnsaved, onSaved }: Options) {
   const [step, setStep, stepNow] = useNotifiedState<Step>(() => ({ settings: initialMonitorSettings(song), beforeSplit: null, previous: null }), notifyUnsaved)
@@ -116,10 +124,10 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
     } catch (reason) { setError(errorMessage(reason, '배경 이미지를 선택하지 못했습니다.')) }
     finally { setPending(false) }
   }
-  async function saveSlotFile(slot: MediaSlot, path: string | null, portrait: PortraitSettings | null): Promise<boolean> {
-    if (portrait && slot !== 'closeup' && saved.current.settings.portrait[slot] !== portrait[slot]) return false
+  async function saveSlotFile({ slot, screen, path, patch }: FileChange): Promise<boolean> {
+    if (patch && viewAt(saved.current.settings, screen, slot) !== viewAt(patch, screen, slot)) return false
     try {
-      onSaved(path === null ? await api.deleteSlotMedia(song.id, slot) : await api.setSlotMedia(song.id, slot, path))
+      onSaved(path === null ? await api.deleteSlotMedia(song.id, slot, screen) : await api.setSlotMedia(song.id, slot, path, screen))
       saved.current = { ...saved.current, previous: null }
       setStep({ ...stepNow.current, previous: null })
       return true
@@ -128,15 +136,15 @@ export function useScreenSettings(api: Api, song: Song, { busy, writes, notifyUn
       return false
     } finally { notifyUnsaved() }
   }
-  async function changeSlotFile(slot: MediaSlot, remove: boolean, portrait: PortraitSettings | null = null): Promise<void> {
+  async function changeSlotFile(slot: MediaSlot, remove: boolean, patch: Partial<EditorSettings> | null = null): Promise<void> {
     if (busy || pending) return
     setPending(true); setError(null)
     try {
       const path = remove ? null : await bridge().openFile(SLOT_FILE_OPTIONS)
       if (remove || path) {
         setChangingSlot(slot)
-        if (portrait) edit({ portrait })
-        await writes.run(() => saveSlotFile(slot, path, portrait))
+        if (patch) edit(patch)
+        await writes.run(() => saveSlotFile({ slot, screen: mediaScreen(upright), path, patch }))
       }
     } catch (reason) { setError(errorMessage(reason, '사진이나 영상을 고르지 못했습니다.')) }
     finally { setPending(false); setChangingSlot(null) }

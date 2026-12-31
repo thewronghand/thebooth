@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { VisualizerFrameSpec, VisualizerRequests, VisualizerStyle } from '@/lib/api'
 import { ApiError } from '@/lib/api'
-import { FONT_FAILED, IN_FLIGHT, drawBatch, frameLook, framePainters, runExport, sendFrames, type FrameCanvas, type SendBatch } from '@/features/editor/live/exportFrames'
+import { FONT_FAILED, IN_FLIGHT, drawBatch, frameDrawing, frameLook, framePainters, runExport, sendFrames, type FrameCanvas, type SendBatch } from '@/features/editor/live/exportFrames'
 import { Bars } from '@/features/editor/live/bars'
 import { Dots } from '@/features/editor/live/dots'
 import { Graph } from '@/features/editor/live/graph'
@@ -90,25 +90,27 @@ function deferred(): { promise: Promise<void>; resolve: () => void; reject: (err
 
 afterEach(() => { vi.unstubAllGlobals() })
 
+const painters = (drawn: VisualizerFrameSpec) => framePainters(drawn, { seconds: 0 })
+
 describe('내보내기용 비주얼라이저 프레임', () => {
   it('계기 가득 명세는 여섯 칸을 모두 저마다의 자리에 그린다', () => {
     const boxes = { ...spec.boxes, second: [296, 224, 644, 432], third: [844, 28, 1024, 196], fourth: [1052, 28, 1252, 196], fifth: [672, 224, 936, 432] } as VisualizerFrameSpec['boxes']
     const gauge: VisualizerFrameSpec = { ...spec, wide_view: 'bars', second_view: 'ridge', third_view: 'ring', fourth_view: 'spectrum', fifth_view: 'wave', boxes }
-    const placed = (drawn: VisualizerFrameSpec) => framePainters(drawn).map(({ box }) => box)
+    const placed = (drawn: VisualizerFrameSpec) => painters(drawn).map(({ box }) => box)
     expect(new Set(placed(gauge))).toEqual(new Set(Object.values(boxes)))
     expect(placed({ ...gauge, fifth_view: 'off' })).not.toContainEqual(boxes.fifth)
   })
   it('그림 크게 명세는 둘째 네모 칸 없이 네 칸을 그린다', () => {
     const boxes = { square: [876, 28, 1252, 232], wide: [876, 260, 1252, 428], third: [876, 456, 1050, 654], fourth: [1078, 456, 1252, 654] } as VisualizerFrameSpec['boxes']
     const scene: VisualizerFrameSpec = { ...spec, square_view: 'graph', wide_view: 'rhythm', third_view: 'spectrum', fourth_view: 'ring', boxes }
-    const placed = framePainters(scene).map(({ box }) => box)
+    const placed = painters(scene).map(({ box }) => box)
     expect(placed).toHaveLength(4)
     expect(new Set(placed)).toEqual(new Set(Object.values(boxes)))
   })
   it('세로 그림 명세는 세 칸을 그린다', () => {
     const second = [962, 346, 1252, 636] as [number, number, number, number]
     const tall: VisualizerFrameSpec = { ...spec, wide_view: 'bars', second_view: 'graph', boxes: { ...spec.boxes, second }, layout: { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true } }
-    expect(framePainters(tall).map(({ box }) => box)).toEqual([spec.boxes.square, spec.boxes.wide, second])
+    expect(painters(tall).map(({ box }) => box)).toEqual([spec.boxes.square, spec.boxes.wide, second])
     expect(frameLook(tall)).not.toHaveProperty('bare')
     expect(frameLook({ ...tall, outlines_off: ['lyrics', 'second'] }).bare).toEqual([second])
   })
@@ -117,7 +119,7 @@ describe('내보내기용 비주얼라이저 프레임', () => {
   it.each(styles.flatMap(([style, dots]) => (['dark', 'light'] as const).flatMap((tone) => views.map(([square, wide]) => ({ style, dots, tone, square, wide })))))('$style 도트 $dots $tone $square + $wide 한 프레임은 미리보기와 같은 색으로 그린다', ({ style, dots, tone, square, wide }) => {
     const drawn: VisualizerFrameSpec = { ...spec, style, dots, shade: [[0, tone]], square_view: square, wide_view: wide, factor: 1, frames: 25, batch: 1, layer: { box: [0, 0, 1280, 720], width: 1280, height: 720, frame: [1, 1], tiles: [{ x: 0, y: 0, width: 1, height: 1, to_x: 0, to_y: 0 }] } }
     const exported = paintedColors()
-    drawBatch(drawn, { context: exported.context, layer: () => null }, framePainters(drawn), frameLook(drawn), 24)
+    drawBatch(drawn, { context: exported.context, layer: () => null }, frameDrawing(drawn), 24)
     const preview = paintedColors()
     paintFrame(preview.context, livePainters(drawn, square, wide, 0, style, { dots }), lookOf(drawn, drawn.opacity, style), 24 / 30, 1, () => null)
     expect(preview.painted.length).toBeGreaterThanOrEqual(2)
@@ -126,7 +128,7 @@ describe('내보내기용 비주얼라이저 프레임', () => {
 
   it('묶음마다 레이어 상자 기준 변환으로 프레임을 그리고 순서대로 이어 붙인다', () => {
     const { canvas, calls } = fakeCanvas()
-    const body = drawBatch(spec, canvas, framePainters(spec), frameLook(spec), 2)
+    const body = drawBatch(spec, canvas, frameDrawing(spec), 2)
     expect(body).toHaveLength(4 * 3 * 2 * 4)
     expect([body[0], body[24], body[48], body[72]]).toEqual([1, 2, 3, 4])
     const transforms = calls.filter((call) => call[0] === 'setTransform')
@@ -140,46 +142,46 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     const { canvas } = fakeCanvas()
     const moments: number[] = []
     const painter = { box: [40, 448, 300, 708] as const, spans: [[0, 100]] as const, trail: 0, paint: (_context: unknown, _look: unknown, moment: number) => { moments.push(moment) } }
-    drawBatch(spec, canvas, [painter], frameLook(spec), 2)
+    drawBatch(spec, canvas, { ...frameDrawing(spec), painters: [painter] }, 2)
     expect(moments).toEqual([16 / 30, 17 / 30, 18 / 30, 19 / 30])
   })
 
   it('네모 칸 스타일대로 그리고, 칸을 끄거나 음표가 없으면 빈 프레임이고, 색 전환이 없으면 어두운 색으로 본다', () => {
-    expect(framePainters({ ...spec, square_view: 'off' })).toEqual([])
-    expect(framePainters({ ...spec, notes: [] })).toEqual([])
-    expect(framePainters(spec).map((painter) => painter.constructor)).toEqual([Radar])
-    expect(framePainters({ ...spec, square_view: 'graph' }).map((painter) => painter.constructor)).toEqual([Graph])
-    expect(framePainters({ ...spec, square_view: 'trail' }).map((painter) => painter.constructor)).toEqual([Trail])
-    expect(framePainters({ ...spec, square_view: 'trail' })[0].box).toEqual(spec.boxes.square)
+    expect(painters({ ...spec, square_view: 'off' })).toEqual([])
+    expect(painters({ ...spec, notes: [] })).toEqual([])
+    expect(painters(spec).map((painter) => painter.constructor)).toEqual([Radar])
+    expect(painters({ ...spec, square_view: 'graph' }).map((painter) => painter.constructor)).toEqual([Graph])
+    expect(painters({ ...spec, square_view: 'trail' }).map((painter) => painter.constructor)).toEqual([Trail])
+    expect(painters({ ...spec, square_view: 'trail' })[0].box).toEqual(spec.boxes.square)
     expect(frameLook(spec)).toEqual({ shade: [[0, 'dark']], opacity: 60 })
   })
 
   it('칸마다 고른 소리로 그린다', () => {
     const wave = (level: number) => ({ wave: { rate: 2000, data: btoa(String.fromCharCode(...Array.from({ length: 4000 }, () => level))) } })
     const heard = { ...spec, square_view: 'wave' as const, sound: { vocals: wave(255), mr: wave(0) } }
-    const [vocals, mr, neither] = (['vocals', 'mr', 'both'] as const).map((square_source) => framePainters({ ...heard, square_source })[0] as unknown as { wave: { sample(index: number): number } })
+    const [vocals, mr, neither] = (['vocals', 'mr', 'both'] as const).map((square_source) => painters({ ...heard, square_source })[0] as unknown as { wave: { sample(index: number): number } })
     expect([vocals.wave.sample(9), mr.wave.sample(9), neither.wave.sample(9)]).toEqual([1, -1, 0])
   })
 
   it('길쭉한 칸도 받은 칸 자리에 그리고, 두 칸을 고르면 네모 칸 다음에 길쭉한 칸을 그린다', () => {
-    const both = framePainters({ ...spec, wide_view: 'bars' })
+    const both = painters({ ...spec, wide_view: 'bars' })
     expect(both.map((painter) => painter.constructor)).toEqual([Radar, Bars])
     expect(both.map((painter) => painter.box)).toEqual([spec.boxes.square, spec.boxes.wide])
-    expect(framePainters({ ...spec, square_view: 'graph', wide_view: 'heat' }).map((painter) => painter.constructor)).toEqual([Graph, Heat])
-    const alone = framePainters({ ...spec, square_view: 'off', wide_view: 'rhythm', boxes: { ...spec.boxes, wide: [40, 598, 1240, 708] } })
+    expect(painters({ ...spec, square_view: 'graph', wide_view: 'heat' }).map((painter) => painter.constructor)).toEqual([Graph, Heat])
+    const alone = painters({ ...spec, square_view: 'off', wide_view: 'rhythm', boxes: { ...spec.boxes, wide: [40, 598, 1240, 708] } })
     expect(alone.map((painter) => painter.constructor)).toEqual([Rhythm])
     expect(alone[0].box).toEqual([40, 598, 1240, 708])
   })
 
   it.each(['dots', 'rpg'] as const)('%s 그림체는 같은 스타일을 도트로 감싼다', (style) => {
-    const painters = framePainters({ ...spec, wide_view: 'heat', dots: true, style })
-    expect(painters.map((painter) => painter instanceof Dots && painter.painter.constructor)).toEqual([Radar, Heat])
+    const drawn = painters({ ...spec, wide_view: 'heat', dots: true, style })
+    expect(drawn.map((painter) => painter instanceof Dots && painter.painter.constructor)).toEqual([Radar, Heat])
   })
 
   it('두 칸 레이어는 두 칸을 감싸는 상자 기준으로 변환해 두 칸을 모두 그린다', () => {
     const wide: VisualizerFrameSpec = { ...spec, wide_view: 'heat', layer: { box: [40, 448, 1240, 708], width: 3, height: 2, frame: [3, 2], tiles: [{ x: 0, y: 0, width: 3, height: 2, to_x: 0, to_y: 0 }] } }
     const { canvas, calls } = fakeCanvas()
-    drawBatch(wide, canvas, framePainters(wide), frameLook(wide), 1)
+    drawBatch(wide, canvas, frameDrawing(wide), 1)
     expect(calls.filter((call) => call[0] === 'setTransform')[1]).toEqual(['setTransform', 1.5, 0, 0, 1.5, -60, -672])
     const panels = calls.filter((call) => call[0] === 'strokeRect').slice(0, 2)
     expect(panels).toEqual([['strokeRect', 40.5, 448.5, 259, 259], ['strokeRect', 316.5, 598.5, 923, 109]])
@@ -193,7 +195,7 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     ]
     const packed: VisualizerFrameSpec = { ...spec, wide_view: 'bars', layer: { box: [40, 448, 1240, 708], width: 6, height: 3, frame: [4, 3], tiles } }
     const { canvas, calls } = fakeCanvas()
-    const body = drawBatch(packed, canvas, framePainters(packed), frameLook(packed), 2)
+    const body = drawBatch(packed, canvas, frameDrawing(packed), 2)
     expect(body).toHaveLength(4 * 4 * 3 * 4)
     expect(calls.filter((call) => call[0] === 'clearRect')[0]).toEqual(['clearRect', 0, 0, 6, 3])
     expect(calls.filter((call) => call[0] === 'setTransform')[1]).toEqual(['setTransform', 1.5, 0, 0, 1.5, -60, -672])

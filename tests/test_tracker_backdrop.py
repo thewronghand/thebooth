@@ -32,7 +32,8 @@ from thebooth.portrait import covered_slots, portrait_slots
 from thebooth.project import workspace
 from thebooth.screen_layout import DUO, MediaSlot
 from thebooth.song import PortraitSettings, ScreenSettings
-from thebooth.visualizer.payload import PANEL_COLORS, LayerBox, SlotBackdrop
+from thebooth.tracker_color import SlotBackdrop
+from thebooth.visualizer.payload import PANEL_COLORS, LayerBox
 
 __all__ = ["fake_clip", "fake_encoder", "ffmpeg", "pictured", "unchecked_pictures"]
 

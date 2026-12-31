@@ -24,9 +24,10 @@ from thebooth.backdrop_color import contrast, luminance, measure
 from thebooth.screen_layout import DUO
 from thebooth.slot_media import SlotMedia
 from thebooth.tone import Tone
+from thebooth.tracker_color import SlotBackdrop
 from thebooth.video_command import CLIP_SECONDS
 from thebooth.visualizer.common import Slots
-from thebooth.visualizer.payload import PANEL_COLORS, LayerBox, SlotBackdrop, media_boxes
+from thebooth.visualizer.payload import PANEL_COLORS, LayerBox, media_boxes
 
 __all__ = ["fake_clip", "ffmpeg"]
 

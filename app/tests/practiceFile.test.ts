@@ -134,6 +134,35 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     for (const wrong of [{ rate: 0 }, { light: { veil: [] } }, { light: { veil: [2] } }, { light: undefined }, { dark: { ...paint, ink: ['#ff0000'] } }, { dark: { ...paint, strike: ['red', 'blue'] } }]) expect(await problemOf(opened({}, { third: { ...backdrop, ...wrong } })), JSON.stringify(wrong)).toBe('broken')
   })
 
+  it('가로 트래커의 배경과 색을 읽고, 없는 옛 파일은 전과 같으며, 자리나 이름이나 종류가 잘못된 값은 거절한다', async () => {
+    const data = new Uint8Array(readFileSync(resolve('tests/fixtures/practice-media.boothplay')))
+    expect(await readPracticeFile(data)).not.toHaveProperty('backdrops')
+    const { 'manifest.json': raw, ...files } = unzipSync(data)
+    type Laid = { visualizer: { square: string; tracker_colors: unknown }; media: Record<string, { kind: string; file: string }> }
+    const opened = (change: (screen: Laid) => void = () => {}) => {
+      const manifest = JSON.parse(strFromU8(raw)) as Manifest
+      const screen = manifest.screen as unknown as Laid
+      Object.assign(screen.visualizer, { square: 'tracker', tracker_colors: { square: 'auto' } })
+      const picture = files['portrait-third.png']
+      screen.media = { square: { kind: 'image', file: 'landscape-square.png' } }
+      manifest.files['landscape-square.png'] = listed(picture)
+      change(screen)
+      return zipped({ ...files, 'landscape-square.png': picture }, manifest, /^(audio|background|subtitles-|portrait|landscape)/)
+    }
+    const file = await readPracticeFile(opened())
+    expect(file.backdrops).toMatchObject({ square: { kind: 'image', type: 'image/png' } })
+    expect(file.visualizer).toMatchObject({ square: 'tracker', trackerColors: { square: 'auto' } })
+    expect(Object.keys(file.portrait!.media)).toEqual(['third', 'closeup'])
+    const wrong: ((screen: Laid) => void)[] = [
+      (screen) => { screen.visualizer.square = 'radar' },
+      (screen) => { screen.media.square.kind = 'sound' },
+      (screen) => { screen.media.square.file = 'landscape-none.png' },
+      (screen) => { screen.visualizer.tracker_colors = { square: 'cyan' } },
+      ...['wide', 'second', 'sixth', 'closeup', 'seventh'].map((slot) => (screen: Laid) => { screen.media[slot] = screen.media.square })
+    ]
+    for (const change of wrong) expect(await problemOf(opened(change)), String(change)).toBe('broken')
+  })
+
   it('가사·배경·비주얼라이저가 없는 파일과 음표가 없는 파일도 연다', async () => {
     const file = await readPracticeFile(rebuilt((manifest, files) => {
       manifest.screen = { resolution: '1920x1080', subtitles: null, background: { kind: 'solid' }, visualizer: null }

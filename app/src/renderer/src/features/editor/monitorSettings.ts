@@ -1,6 +1,7 @@
-import type { AnyLayout, BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, Song, SmallView, SquareView, TrackerColors, VideoBackground, WideView } from '@/lib/api'
+import type { AnyLayout, BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, SlotName, Song, SmallView, SquareView, TrackerColors, VideoBackground, WideView } from '@/lib/api'
 import { landscapeOutlines, type OutlinesOff } from './outlines'
 import { portraitPatch, portraitSettings, type PortraitSettings } from './portraitSettings'
+import { keptColors } from './trackerColors'
 import { isUpright } from './uprightLayout'
 import { slotsOf, savedSources, splitViews, usedSources, visualizerSlots, type SlotSources } from './visualizer'
 
@@ -67,6 +68,7 @@ export function initialMonitorSettings(song: Song): EditorSettings {
     fourthView: song.export_defaults?.fourth_view,
     fifthView: song.export_defaults?.fifth_view,
     sources: savedSources(song.export_defaults),
+    trackerColors: song.export_defaults?.tracker_colors ?? {},
     layout: song.export_defaults?.layout,
     lyricScale: song.export_defaults?.lyric_scale ?? 100,
     outlinesOff: song.export_defaults?.outlines_off ?? [],
@@ -86,6 +88,11 @@ function savedView<Slot extends LandscapeSplit>(settings: MonitorSettings, slot:
 
 export function drawnSources({ layout, squareView, secondView, thirdView, fourthView, fifthView, sixthView, sources = {} }: MonitorSettings): SlotSources {
   return usedSources({ square: squareView, ...splitViews(layout, { second_view: secondView, third_view: thirdView, fourth_view: fourthView, fifth_view: fifthView, sixth_view: sixthView }) }, sources)
+}
+
+function drawnColors(settings: MonitorSettings): TrackerColors | null {
+  const isTracker = (slot: SlotName): boolean => slot === 'square' ? settings.squareView === 'tracker' : slot !== 'sixth' && savedView(settings, slot) === 'tracker'
+  return keptColors(settings.trackerColors ?? {}, isTracker).tracker_colors ?? null
 }
 
 const sameList = (one: readonly string[], other: readonly string[]): boolean => one.join() === other.join()
@@ -110,6 +117,8 @@ export function screenPatch(applied: EditorSettings, draft: EditorSettings): Scr
   }
   const [before, after] = [drawnSources(applied), drawnSources(draft)]
   for (const slot of LANDSCAPE_SLOTS) if (after[slot] !== before[slot]) patch[`${slot}_source`] = after[slot] ?? null
+  const colors = drawnColors(draft)
+  if (JSON.stringify(colors) !== JSON.stringify(drawnColors(applied))) patch.tracker_colors = colors
   if (draft.lyricScale && draft.lyricScale !== applied.lyricScale) patch.lyric_scale = draft.lyricScale === 100 ? null : draft.lyricScale
   const outlines = landscapeOutlines(draft.layout, draft.outlinesOff)
   if (!sameList(outlines, landscapeOutlines(applied.layout, applied.outlinesOff))) patch.outlines_off = outlines.length > 0 ? outlines : null

@@ -132,12 +132,16 @@ def _write_contents(folder: Path, project: ProjectFile) -> dict[str, object]:
         )
         data = unpacked(project.background.data, BROKEN_BACKGROUND)
         (folder / background.filename).write_bytes(data)
-    for media in project.slot_media.values():
+    for media in (*project.slot_media.values(), *project.landscape_media.values()):
         (folder / media.filename).write_bytes(unpacked(media.data, BROKEN_SLOT_MEDIA))
     return {
         "background": background.model_dump() if background else None,
-        "slot_media": {
-            slot: media.record.model_dump() for slot, media in project.slot_media.items()
+        **{
+            name: {slot: media.record.model_dump() for slot, media in files.items()}
+            for name, files in (
+                ("slot_media", project.slot_media),
+                ("landscape_media", project.landscape_media),
+            )
         },
     }
 
@@ -184,7 +188,7 @@ def _overwrite(lib: Library, existing: Song, file: _OpenedFile) -> OpenResult:
     lib.save(song)
     # 이름이 같아도 내용이 다를 수 있으므로 색을 다시 잰다.
     discard_colors(lib.folder(existing.id))
-    discard_unused(lib.folder(existing.id), song.slot_media)
+    discard_unused(lib.folder(existing.id), song.slot_media, song.landscape_media)
     return OpenResult(song_id=existing.id, restored=True)
 
 

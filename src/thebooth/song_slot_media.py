@@ -1,4 +1,4 @@
-"""세로 화면의 칸에 사진과 영상을 넣고 뺀다."""
+"""화면의 칸에 사진과 영상을 넣고 뺀다."""
 
 from __future__ import annotations
 
@@ -14,7 +14,17 @@ from typing import TYPE_CHECKING
 from thebooth import cache, gif_timing, models, video
 from thebooth.progress import NullProgress
 from thebooth.screen_layout import MediaSlot
-from thebooth.slot_media import VIDEO_SUFFIX, MediaKind, SlotMedia, discard_unused, media_filename
+from thebooth.slot_media import (
+    LANDSCAPE_SLOTS,
+    VIDEO_SUFFIX,
+    WRONG_SLOT,
+    MediaKind,
+    MediaScreen,
+    SlotFiles,
+    SlotMedia,
+    discard_unused,
+    media_filename,
+)
 from thebooth.video_command import CLIP_SECONDS, clip_command, gif_clip_command
 from thebooth.video_options import (
     GIF_EXTENSION,
@@ -47,6 +57,7 @@ IMAGE_TOO_LARGE = "사진 파일은 32MB까지 넣을 수 있습니다."
 class PreparedMedia:
     staged: Path
     slot: MediaSlot
+    screen: MediaScreen
     media: SlotMedia
 
 
@@ -99,8 +110,12 @@ def _stage_gif(source: Path, staged: Path, ffmpeg: Path | None) -> None:
 
 
 @contextmanager
-def prepare(lib: Library, slot: MediaSlot, source: Path) -> Iterator[PreparedMedia]:
+def prepare(
+    lib: Library, slot: MediaSlot, source: Path, screen: MediaScreen = "portrait"
+) -> Iterator[PreparedMedia]:
     """넣을 파일을 검사하고 만든다. 오래 걸리므로 라이브러리 잠금 밖에서 부른다."""
+    if screen == "landscape" and slot not in LANDSCAPE_SLOTS:
+        raise ValueError(WRONG_SLOT)
     if not source.is_absolute():
         raise ValueError("파일 경로는 절대 경로여야 합니다.")
     suffix = source.suffix.lower()
@@ -115,7 +130,18 @@ def prepare(lib: Library, slot: MediaSlot, source: Path) -> Iterator[PreparedMed
         (_stage_image if kind == "image" else stage)(source, staged, _ffmpeg(lib))
         filename = media_filename(slot, cache.file_sha256(staged), staged.suffix)
         media = SlotMedia(filename=filename, original_name=source.name, kind=kind)
-        yield PreparedMedia(staged, slot, media)
+        yield PreparedMedia(staged, slot, screen, media)
+
+
+def _files(song: Song, screen: MediaScreen) -> SlotFiles:
+    return song.slot_media if screen == "portrait" else song.landscape_media
+
+
+def _record(song: Song, screen: MediaScreen, files: SlotFiles) -> None:
+    if screen == "portrait":
+        song.slot_media = files
+    else:
+        song.landscape_media = files
 
 
 def install(lib: Library, song_id: str, prepared: PreparedMedia) -> Song:
@@ -123,26 +149,32 @@ def install(lib: Library, song_id: str, prepared: PreparedMedia) -> Song:
     song = lib.read(song_id)
     folder = lib.folder(song_id)
     target = folder / prepared.media.filename
-    kept = target.name in {media.filename for media in song.slot_media.values()}
+    kept = target.name in {
+        media.filename
+        for files in (song.slot_media, song.landscape_media)
+        for media in files.values()
+    }
     # 윈도우에서는 재생 중인 파일을 바꿔 놓지 못하므로 같은 파일이면 그대로 둔다.
     if not target.is_file() or cache.file_sha256(target) != cache.file_sha256(prepared.staged):
         os.replace(prepared.staged, target)
-    song.slot_media = {**song.slot_media, prepared.slot: prepared.media}
+    screen = prepared.screen
+    _record(song, screen, {**_files(song, screen), prepared.slot: prepared.media})
     try:
         lib.save(song)
     except BaseException:
         if not kept:
             target.unlink(missing_ok=True)
         raise
-    discard_unused(folder, song.slot_media)
+    discard_unused(folder, song.slot_media, song.landscape_media)
     return song
 
 
-def delete(lib: Library, song_id: str, slot: MediaSlot) -> Song:
+def delete(lib: Library, song_id: str, slot: MediaSlot, screen: MediaScreen = "portrait") -> Song:
     """호출자가 락을 쥔다."""
     song = lib.read(song_id)
-    if slot in song.slot_media:
-        song.slot_media = {name: media for name, media in song.slot_media.items() if name != slot}
+    files = _files(song, screen)
+    if slot in files:
+        _record(song, screen, {name: media for name, media in files.items() if name != slot})
         lib.save(song)
-    discard_unused(lib.folder(song_id), song.slot_media)
+    discard_unused(lib.folder(song_id), song.slot_media, song.landscape_media)
     return song
