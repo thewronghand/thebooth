@@ -1,8 +1,6 @@
-import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
 import type { ErrorReport, ErrorSharing } from '@shared/errorReport'
 import { fingerprint, RecentErrors } from '@shared/recentErrors'
+import { readErrorConsent, writeErrorConsent } from './errorConsent'
 import { appendLog } from './logFile'
 import type { SendReport } from './sentry'
 
@@ -16,22 +14,6 @@ interface ErrorReporterOptions {
   onSharing: (sharing: ErrorSharing) => void
 }
 
-interface Answer { consent: ErrorSharing['consent']; renewing: boolean }
-
-async function readAnswer(path: string): Promise<Answer> {
-  const value: unknown = await readFile(path, 'utf8').then((text) => JSON.parse(text) as unknown).catch(() => null)
-  if (typeof value !== 'object' || value === null || !('consent' in value)) return { consent: null, renewing: false }
-  if (value.consent === 'on' && !('gpu_info' in value && value.gpu_info === true)) return { consent: null, renewing: true }
-  return { consent: value.consent === 'on' || value.consent === 'off' ? value.consent : null, renewing: false }
-}
-
-async function writeConsent(path: string, consent: 'on' | 'off'): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  const temporary = `${path}.${process.pid}-${randomUUID()}.tmp`
-  await writeFile(temporary, JSON.stringify(consent === 'on' ? { consent, gpu_info: true } : { consent }, null, 2) + '\n')
-  await rename(temporary, path)
-}
-
 export class ErrorReporter {
   private readonly recent = new RecentErrors()
   private readonly shared = new Set<string>()
@@ -42,7 +24,7 @@ export class ErrorReporter {
   private work: Promise<void>
 
   constructor(private readonly options: ErrorReporterOptions) {
-    this.work = readAnswer(options.settingsPath).then(({ consent, renewing }) => { this.consent = consent; this.renewing = renewing })
+    this.work = readErrorConsent(options.settingsPath).then(({ consent, renewing }) => { this.consent = consent; this.renewing = renewing })
   }
 
   record(report: ErrorReport): void {
@@ -60,7 +42,7 @@ export class ErrorReporter {
     let failure: unknown = null
     this.enqueue(async () => {
       const consent = on ? 'on' : 'off'
-      try { await writeConsent(this.options.settingsPath, consent) } catch (error) { failure = error; return }
+      try { await writeErrorConsent(this.options.settingsPath, consent) } catch (error) { failure = error; return }
       this.consent = consent
       const waiting = this.waiting
       this.waiting = []
