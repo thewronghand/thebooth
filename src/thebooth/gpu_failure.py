@@ -21,7 +21,7 @@ MESSAGE = "실패: 그래픽카드 오류로 처리하지 못했어요."
 _OUT_OF_MEMORY = 2
 _NO_KERNEL_IMAGE = 209  # 이 torch 빌드가 지원하지 않는 그래픽카드
 
-# torch 2.15.0이 일반 RuntimeError로 내는 CUDA 오류 메시지의 시작
+# torch 2.14.1·2.15.0이 일반 RuntimeError로 내는 CUDA 오류 메시지의 시작
 _PREFIXES = (
     "CUDA error: ",
     "CUDA driver error: ",

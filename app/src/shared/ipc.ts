@@ -14,22 +14,24 @@ export type SidecarState =
   | { status: 'failed'; message: string; stderrTail: string[] }
   | { status: 'exited'; code: number | null; signal: string | null; stderrTail: string[] }
 
-export type RuntimeVariant = 'default' | 'cpu' | 'cu132'
+export type RuntimeVariant = 'default' | 'cpu' | 'cu126' | 'cu132'
+export type RuntimeChoice = 'default' | 'gpu' | 'cpu'
 
-export function runtimeVariantChoices(platform: string): RuntimeVariant[] {
-  return platform === 'win32' ? ['cu132', 'cpu'] : ['default']
+export function runtimeChoices(platform: string): RuntimeChoice[] {
+  return platform === 'win32' ? ['gpu', 'cpu'] : ['default']
 }
+export interface RuntimeCpuReason { cause: 'unsupported' | 'old-driver'; card: string }
 export type RuntimeDevice = 'auto' | 'cpu'
 export type RuntimeSyncReason = 'initial' | 'update' | 'rebuild'
-export type RuntimeReconfigureRefusal = 'busy' | 'jobs-unknown' | 'in-progress' | 'unsupported-gpu'
+export type RuntimeReconfigureRefusal = 'busy' | 'jobs-unknown' | 'in-progress' | 'unsupported-gpu' | 'old-driver'
 export type RuntimeReconfigureResult = { ok: true } | { ok: false; reason: RuntimeReconfigureRefusal }
 
 export type RuntimeState =
   | { status: 'checking'; startedAt: number }
-  | { status: 'syncing'; startedAt: number; stage: 'resetting' | 'copying' | 'installing'; variant: RuntimeVariant; reason: RuntimeSyncReason; logs: string[]; stalled?: boolean; unsupportedGpu?: string }
-  | { status: 'ready'; variant: RuntimeVariant | 'development'; device?: 'cpu'; movedToCpu?: string }
-  | { status: 'failed'; message: string; logs: string[]; variant?: RuntimeVariant; unsupportedGpu?: string }
-  | { status: 'cancelled'; variant?: RuntimeVariant; unsupportedGpu?: string }
+  | { status: 'syncing'; startedAt: number; stage: 'resetting' | 'copying' | 'installing'; variant: RuntimeVariant; reason: RuntimeSyncReason; logs: string[]; stalled?: boolean; cpuReason?: RuntimeCpuReason }
+  | { status: 'ready'; variant: RuntimeVariant | 'development'; device?: 'cpu'; movedToCpu?: string; reinstallForGpu?: true }
+  | { status: 'failed'; message: string; logs: string[]; variant?: RuntimeVariant; cpuReason?: RuntimeCpuReason }
+  | { status: 'cancelled'; variant?: RuntimeVariant; cpuReason?: RuntimeCpuReason }
 
 export interface ReleaseNotes {
   version: string
@@ -90,10 +92,10 @@ export interface TheboothApi {
   platform: 'darwin' | 'win32' | 'other'
   getRuntime(): Promise<RuntimeState>
   onRuntime(callback: (state: RuntimeState) => void): () => void
-  retryRuntime(variant?: RuntimeVariant): Promise<void>
+  retryRuntime(choice?: RuntimeChoice): Promise<void>
   cancelRuntime(): Promise<void>
   rebuildRuntime(): Promise<void>
-  reconfigureRuntime(variant: RuntimeVariant): Promise<RuntimeReconfigureResult>
+  reconfigureRuntime(choice: RuntimeChoice): Promise<RuntimeReconfigureResult>
   changeRuntimeDevice(device: RuntimeDevice): Promise<RuntimeReconfigureResult>
   getSidecar(): Promise<SidecarState>
   onSidecar(callback: (state: SidecarState) => void): () => void

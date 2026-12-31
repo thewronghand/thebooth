@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { readDevice, saveDevice } from '@main/deviceChoice'
 import { RuntimeManager } from '@main/runtime'
-import { chosenWindowsVariant, keptWindowsVariant } from '@main/runtimeConfig'
 
 let root: string
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'thebooth-device-')) })
@@ -29,21 +28,11 @@ it('읽지 못하거나 모르는 값이면 자동으로 본다', async () => {
   expect(readDevice(root)).toBe('auto')
 })
 
-it('업데이트로 다시 맞출 때 CPU로 바꿔 둔 cu132 환경을 유지하고, 기록된 선택은 그대로 따른다', async () => {
-  const missing = async () => ({ status: 'missing' as const })
-  const variant = (choice: unknown, previous: 'cpu' | 'cu132' | undefined, device: 'auto' | 'cpu') => chosenWindowsVariant(keptWindowsVariant(choice, previous, device), missing, previous)
-  expect(await variant(null, 'cu132', 'cpu')).toBe('cu132')
-  expect(await variant(null, 'cu132', 'auto')).toBe('cpu')
-  expect(await variant(null, 'cpu', 'cpu')).toBe('cpu')
-  expect(await variant({ variant: 'cpu' }, 'cu132', 'cpu')).toBe('cpu')
-  expect(await variant({ variant: 'cu132' }, 'cpu', 'auto')).toBe('cu132')
-})
-
 it('재설치로 GPU를 고르면 저장된 CPU 선택을 풀고, CPU를 고르면 그대로 둔다', async () => {
   const manager = new RuntimeManager({ platform: 'darwin', data: root, cache: join(root, 'cache'), resources: root, uvPath: join(root, 'missing-uv'), env: process.env })
   await saveDevice(manager.paths.root, 'cpu')
   manager.chooseVariant('cpu'); await manager.start(true)
   expect(readDevice(manager.paths.root)).toBe('cpu')
-  manager.chooseVariant('cu132'); await manager.start(true)
+  manager.chooseVariant('gpu'); await manager.start(true)
   expect(readDevice(manager.paths.root)).toBe('auto')
 })

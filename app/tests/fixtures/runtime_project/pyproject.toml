@@ -9,6 +9,7 @@ thebooth = "fake_thebooth:main"
 
 [project.optional-dependencies]
 cpu = []
+cu126 = []
 cu132 = []
 
 [build-system]

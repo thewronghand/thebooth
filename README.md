@@ -58,7 +58,7 @@
 
 - 서명·공증하지 않은 빌드입니다. macOS에서 "손상되어 열 수 없습니다"로 막히면 앱을 응용 프로그램 폴더로 옮긴 뒤 `xattr -cr /Applications/thebooth.app`을 실행하세요. Windows SmartScreen이 막으면 **추가 정보** → **실행**을 누릅니다.
 - 디스크 여유는 20GB 이상을 권장합니다(실행 환경 수 GB + 모델 최대 약 6GB + 캐시).
-- Windows에서는 NVIDIA GPU(CUDA 13.2 이상 드라이버)가 있으면 분리·정렬이 빨라집니다.
+- Windows에서는 NVIDIA GPU(CUDA 13.2 이상 드라이버. GTX 900·10 시리즈 등 구형 카드는 CUDA 12.6 이상)가 있으면 분리·정렬이 빨라집니다.
 
 ## 원칙과 주의
 

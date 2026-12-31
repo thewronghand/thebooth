@@ -13,7 +13,7 @@ Windows x64 데스크탑에서 thebooth를 처음 설치해 보고 동작을 확
 - [Git](https://git-scm.com/download/win)
 - [Node.js](https://nodejs.org/) 24 LTS. pnpm은 Node에 들어 있는 corepack으로 켠다(레포가 `pnpm@10.33.0`을 고정).
 - (CLI로 진단할 때만) [uv](https://docs.astral.sh/uv/getting-started/installation/): PowerShell에서 `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
-- (선택) NVIDIA GPU. 드라이버가 CUDA 13.2 이상을 지원하면(`nvidia-smi` 오른쪽 위 `CUDA Version`) 앱이 CUDA 빌드 torch(`cu132`)를 받고, 아니면 CPU 빌드를 받는다.
+- (선택) NVIDIA GPU. 드라이버가 CUDA 13.2 이상을 지원하면(`nvidia-smi` 오른쪽 위 `CUDA Version`) 앱이 CUDA 빌드 torch(`cu132`)를 받고, 아니면 CPU 빌드를 받는다. GTX 900·10 시리즈 등 구형 카드는 CUDA 12.6 이상이면 `cu126`을 받는다.
 
 ## 2. 설치 파일 만들기
 

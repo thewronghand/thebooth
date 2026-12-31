@@ -1,11 +1,11 @@
 import { ipcMain } from 'electron'
-import { runtimeVariantChoices, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant, type SidecarState } from '@shared/ipc'
+import { runtimeChoices, type RuntimeChoice, type RuntimeReconfigureResult, type RuntimeState, type SidecarState } from '@shared/ipc'
 import type { AppContext } from '@main/appContext'
 
-const UNKNOWN_VARIANT = '지원하지 않는 실행 환경입니다.'
+const UNKNOWN_CHOICE = '지원하지 않는 실행 환경입니다.'
 
-function isRuntimeVariant(value: unknown): value is RuntimeVariant {
-  const choices: readonly unknown[] = runtimeVariantChoices(process.platform)
+function isRuntimeChoice(value: unknown): value is RuntimeChoice {
+  const choices: readonly unknown[] = runtimeChoices(process.platform)
   return choices.includes(value)
 }
 
@@ -14,10 +14,10 @@ export function registerEngineIpc({ window, closing, engine }: AppContext): void
     window.assertRenderer(event)
     return engine.runtimeState()
   })
-  ipcMain.handle('runtime:retry', async (event, variant?: unknown): Promise<void> => {
+  ipcMain.handle('runtime:retry', async (event, choice?: unknown): Promise<void> => {
     window.assertRenderer(event)
-    if (variant !== undefined && !isRuntimeVariant(variant)) throw new Error(UNKNOWN_VARIANT)
-    if (!closing.quitStarted) await engine.retry(variant)
+    if (choice !== undefined && !isRuntimeChoice(choice)) throw new Error(UNKNOWN_CHOICE)
+    if (!closing.quitStarted) await engine.retry(choice)
   })
   ipcMain.handle('runtime:cancel', async (event): Promise<void> => {
     window.assertRenderer(event)
@@ -27,10 +27,10 @@ export function registerEngineIpc({ window, closing, engine }: AppContext): void
     window.assertRenderer(event)
     await engine.rebuild()
   })
-  ipcMain.handle('runtime:reconfigure', async (event, variant: unknown): Promise<RuntimeReconfigureResult> => {
+  ipcMain.handle('runtime:reconfigure', async (event, choice: unknown): Promise<RuntimeReconfigureResult> => {
     window.assertRenderer(event)
-    if (!isRuntimeVariant(variant)) throw new Error(UNKNOWN_VARIANT)
-    return engine.reconfigure(variant)
+    if (!isRuntimeChoice(choice)) throw new Error(UNKNOWN_CHOICE)
+    return engine.reconfigure(choice)
   })
   ipcMain.handle('runtime:device', async (event, device: unknown): Promise<RuntimeReconfigureResult> => {
     window.assertRenderer(event)

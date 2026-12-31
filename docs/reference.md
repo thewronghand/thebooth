@@ -20,7 +20,7 @@
 
 - macOS arm64(Apple Silicon), Windows 10/11 x64
 - 디스크 여유 20GB 이상 권장(실행 환경 수 GB + 모델 최대 약 6GB + 캐시)
-- 선택: NVIDIA GPU(CUDA 13.2 이상 드라이버) — Windows에서 분리·정렬이 빨라진다
+- 선택: NVIDIA GPU(CUDA 13.2 이상 드라이버. GTX 900·10 시리즈 등 구형 카드는 CUDA 12.6 이상) — Windows에서 분리·정렬이 빨라진다
 
 ## 시작하기
 
@@ -318,14 +318,27 @@ uv 출력이나 관련 볼륨의 여유 공간 감소가 없으면 정지 가능
 `runtime/python`을 지우고 다시 설치할 수 있다. uv 캐시는 유지한다. 진행 중인 재구성의 원인은
 `runtime/.runtime-update.json`에 기록해 취소·실패·앱 재시작 후에도 이어간다.
 
-Windows에서는 `nvidia-smi`가 5초 안에 보고한 CUDA 지원 버전이 13.2 이상이면 CUDA 13.2 torch,
-그 미만이거나 실행 파일이 없으면 CPU torch를 설치한다. 명령 실행 실패·시간 초과 또는 버전 판독
-실패 시에는 마지막으로 구성한 변형을 유지하며, 이전 기록이 없으면 CPU를 선택한다.
-CPU를 고른 기록이 없으면 그 전에 `nvidia-smi`로 카드의 연산 버전(compute capability)을 읽는다. 모든 카드가
-7.5보다 낮으면 CUDA 13.2 torch가 지원하지 않는 카드로 보고 CPU torch를 설치한다. 준비 화면의 [다시 시도]에서
-NVIDIA GPU를 골라도 같다. 이미 받은 CUDA 13.2 torch가 지금 앱의 `uv.lock`과 맞으면 다시 받지 않고 계산 장치만
-CPU로 바꾼 뒤 한 번 알린다(앱 업데이트에 맞춰 다시 구성하다 실패했으면 CPU torch로 준비한다). 환경 설정에서 NVIDIA GPU로 바꾸는 요청은 거부한다. 연산 버전을 읽지 못하면 막지 않는다.
-`pyproject.toml`의 torch 버전을 올릴 때는 7.5 기준(`app/src/main/gpuSupport.ts`)을 다시 확인한다.
+Windows에서 CPU를 고른 기록이 있으면 카드를 조회하지 않고 CPU torch를 쓴다. 기록이 없거나 NVIDIA GPU를 골랐으면
+`nvidia-smi`로 카드의 연산 버전(compute capability)과 드라이버의 CUDA 지원 버전을 읽어(각각 5초 안에) 고른다.
+카드가 여러 장이면 연산 버전이 가장 높은 카드로 정한다. 규칙은 `app/src/main/windowsVariant.ts`에 있다.
+
+- **7.5 이상(최신 카드)**: 드라이버가 CUDA 13.2 이상이면 CUDA 13.2 torch(`cu132`), 그 미만이면 CPU torch. NVIDIA GPU를
+  고른 기록이 있으면 드라이버를 보지 않고 `cu132`를 쓴다. 드라이버 버전을 읽지 못하면 마지막으로 구성한 변형을 유지하고, 없으면 CPU를 쓴다.
+- **5.0 이상 7.5 미만(GTX 900·10 시리즈 등 구형 카드)**: 드라이버가 CUDA 12.6 이상이면 CUDA 12.6 torch(`cu126`).
+  그 미만이면 CPU torch로 준비하고 준비 화면에 드라이버를 업데이트하라고 알린다. 드라이버를 올리고 앱을 켜면 `cu126`으로
+  바꾼다. 드라이버 버전을 읽지 못하면 전에 `cu126`이었거나 NVIDIA GPU를 고른 기록이 있을 때만 `cu126`, 아니면 CPU를 쓴다.
+- **5.0 미만**: CPU torch로 준비하고 이유를 알린다. 이미 받은 GPU용 torch가 지금 앱의 `uv.lock`과 맞으면 다시 받지 않고
+  계산 장치만 CPU로 바꾼 뒤 한 번 알린다(앱 업데이트에 맞춰 다시 구성하다 실패했으면 CPU torch로 준비한다).
+- **읽지 못함**: 최신 카드와 같다. 전에 `cu126`이었으면 `nvidia-smi`가 없을 때만 CPU로 바꾸고 그 밖에는 `cu126`을 유지한다.
+  NVIDIA GPU를 고른 기록이 있으면 `nvidia-smi`가 없어도 유지한다.
+
+계산 장치만 CPU로 바꿔 둔 PC는 CPU로 계산하는 상태를 유지한다. 구형 카드에 `cu132`가 깔려 있고 업데이트로 다시 맞춰야 하면
+CPU torch를 설치하고, 끝나면 CPU를 고른 것으로 기록한다. 깔린 GPU용이 카드와 맞지 않을 때 환경 설정에서 NVIDIA GPU를 고르면
+장치만 바꾸지 않고 확인을 받아 다시 구성한다. 연산 버전이 5.0보다 낮거나 구형 카드의 드라이버가 CUDA 12.6보다 낮으면
+환경 설정에서 NVIDIA GPU로 바꾸는 요청을 이유와 함께 거부한다.
+
+`cu126`은 2.14.1이 마지막이라 `pyproject.toml`의 torch 버전을 올려도 `cu126`은 그대로 둔다. 그래서 torch나 의존성을 올릴 때는
+torch 2.14.1로도 Python 테스트를 돌린다. 이때 연산 버전 7.5 기준(`app/src/main/gpuSupport.ts`)도 다시 확인한다.
 macOS는 기본 PyPI torch를 사용한다.
 Windows 실기에서 설치, 실행 환경 구성(`cpu`·`cu132`), CUDA 인식, 모델 받기, 분리·음표 만들기를 확인했다.
 가사 영상 MP4 내보내기와 Windows 글꼴의 자막 박스 폭은 아직 확인하지 않았다.

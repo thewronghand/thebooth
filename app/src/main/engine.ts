@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path'
 import { app } from 'electron'
 import type { ErrorReport } from '@shared/errorReport'
-import type { RuntimeDevice, RuntimeReconfigureResult, RuntimeState, RuntimeVariant, SidecarState } from '@shared/ipc'
+import type { RuntimeChoice, RuntimeDevice, RuntimeReconfigureResult, RuntimeState, SidecarState } from '@shared/ipc'
 import type { AppWindow } from './appWindow'
 import { cacheRoot, dataRoot, platformdirsEnv } from './dataPaths'
 import { readDevice, saveDevice } from './deviceChoice'
@@ -48,7 +48,7 @@ export class Engine {
     await this.sidecar.restart()
   }
 
-  async retry(variant?: RuntimeVariant): Promise<void> {
+  async retry(choice?: RuntimeChoice): Promise<void> {
     if (!this.runtime) return
     if (this.operation) await this.operation
     if (this.options.quitting()) return
@@ -56,7 +56,7 @@ export class Engine {
       this.options.window.send('runtime:state', this.runtimeState())
       return
     }
-    if (variant !== undefined) this.runtime.chooseVariant(variant)
+    if (choice !== undefined) this.runtime.chooseVariant(choice)
     await this.start()
   }
 
@@ -74,15 +74,16 @@ export class Engine {
     await this.rebuildWithSidecarStopped()
   }
 
-  reconfigure(variant: RuntimeVariant): Promise<RuntimeReconfigureResult> {
+  reconfigure(choice: RuntimeChoice): Promise<RuntimeReconfigureResult> {
     return this.whenIdle(async () => {
       const manager = this.runtime
       if (!manager || manager.getState().status !== 'ready') throw new Error(CANNOT_REBUILD)
-      if (variant === 'cu132' && await manager.findUnsupportedGpu() !== null) return { ok: false, reason: 'unsupported-gpu' }
+      const cannotUseGpu = choice === 'gpu' ? await manager.gpuRefusal() : null
+      if (cannotUseGpu) return { ok: false, reason: cannotUseGpu }
       const refusal = await activeJobsRefusal(this.sidecarState())
       if (refusal) return { ok: false, reason: refusal }
       if (this.options.quitting()) return { ok: true }
-      await this.rebuildWithSidecarStopped(() => manager.chooseVariant(variant))
+      await this.rebuildWithSidecarStopped(() => manager.chooseVariant(choice))
       return { ok: true }
     })
   }
@@ -90,7 +91,8 @@ export class Engine {
   changeDevice(device: RuntimeDevice): Promise<RuntimeReconfigureResult> {
     return this.whenIdle(async () => {
       if (this.runtimeState().status !== 'ready' || !this.sidecar) throw new Error('처리 장치를 바꿀 수 없습니다.')
-      if (device === 'auto' && this.variant() === 'cu132' && await this.runtime?.findUnsupportedGpu()) return { ok: false, reason: 'unsupported-gpu' }
+      const cannotUseGpu = device === 'auto' && this.gpuInstalled() ? await this.runtime?.gpuRefusal() : null
+      if (cannotUseGpu) return { ok: false, reason: cannotUseGpu }
       const refusal = await activeJobsRefusal(this.sidecarState())
       if (refusal) return { ok: false, reason: refusal }
       if (this.options.quitting()) return { ok: true }
@@ -140,6 +142,11 @@ export class Engine {
 
   stopAll(): Promise<PromiseSettledResult<void | undefined>[]> {
     return Promise.allSettled([this.runtime?.cancel(), this.sidecar?.stop(), this.stoppingSidecar])
+  }
+
+  private gpuInstalled(): boolean {
+    const variant = this.variant()
+    return variant === 'cu126' || variant === 'cu132'
   }
 
   private runtimeRoot(): string {

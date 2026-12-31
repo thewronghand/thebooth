@@ -1,19 +1,18 @@
 import { Button, Select, type SelectOption } from '@thewrong/ui'
 import { useState } from 'react'
-import { runtimeVariantChoices, type RuntimeReconfigureRefusal, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant } from '@shared/ipc'
+import { runtimeChoices, type RuntimeChoice, type RuntimeReconfigureRefusal, type RuntimeReconfigureResult, type RuntimeState } from '@shared/ipc'
 import { Spinner } from '@/components/Spinner'
 import { useConfirm } from '@/components/useConfirm'
 import type { Api } from '@/lib/api'
 import { bridge } from '@/lib/bridge'
 import { engineWritesSettled } from '@/lib/engineWrites'
-import { variantName } from './runtimeDisplay'
+import { choiceName, choiceOf, type ShownChoice } from './runtimeDisplay'
 
 interface Props {
   state: RuntimeState
   api: Api | null
   blockedReason: string | null
 }
-type Choice = RuntimeVariant | 'development'
 interface Change { title: string; message: string; progress: string; failed: string; run: () => Promise<RuntimeReconfigureResult> }
 
 export const RUNTIME_BUSY = '진행 중인 작업(만들기·내보내기·모델 받기 등)이 끝난 뒤 적용할 수 있어요.'
@@ -24,21 +23,22 @@ export const RUNTIME_REFUSALS: Record<RuntimeReconfigureRefusal, string> = {
   busy: RUNTIME_BUSY,
   'jobs-unknown': RUNTIME_JOBS_UNKNOWN,
   'in-progress': '처리 엔진을 이미 다시 준비하고 있어요. 잠시 후 다시 시도해 주세요.',
-  'unsupported-gpu': '이 PC의 그래픽카드는 GPU 처리를 지원하지 않아 CPU로만 쓸 수 있어요.'
+  'unsupported-gpu': '이 PC의 그래픽카드는 GPU 처리를 지원하지 않아 CPU로만 쓸 수 있어요.',
+  'old-driver': '그래픽카드 드라이버가 오래돼 GPU로 계산할 수 없어요. 드라이버를 업데이트한 뒤 다시 골라 주세요.'
 }
 
-function currentChoice(state: RuntimeState): Choice | null {
+function currentChoice(state: RuntimeState): ShownChoice | null {
   if (state.status !== 'ready') return null
-  return state.device === 'cpu' ? 'cpu' : state.variant
+  return state.device === 'cpu' ? 'cpu' : choiceOf(state.variant)
 }
 
-function choicesFor(state: RuntimeState): Choice[] {
+function choicesFor(state: RuntimeState): ShownChoice[] {
   if (state.status === 'ready' && state.variant === 'development') return ['development', 'cpu']
-  const variants = runtimeVariantChoices(bridge().platform)
-  return currentChoice(state) === 'cpu' && !variants.includes('cpu') ? [...variants, 'cpu'] : variants
+  const choices = runtimeChoices(bridge().platform)
+  return currentChoice(state) === 'cpu' && !choices.includes('cpu') ? [...choices, 'cpu'] : choices
 }
 
-function deviceChange(selected: Choice): Change {
+function deviceChange(selected: ShownChoice): Change {
   const cpu = selected === 'cpu'
   return {
     title: '계산 장치 바꾸기',
@@ -52,33 +52,33 @@ function deviceChange(selected: Choice): Change {
   }
 }
 
-function reinstall(variant: RuntimeVariant): Change {
+function reinstall(choice: RuntimeChoice): Change {
   return {
     title: '실행 환경 다시 구성',
-    message: `${variantName(variant)}(으)로 다시 구성할까요? 처리 엔진을 멈추고 Python과 패키지를 다시 받습니다. 수 GB를 받고 몇 분 걸릴 수 있어요.`,
+    message: `${choiceName(choice)}(으)로 다시 구성할까요? 처리 엔진을 멈추고 Python과 패키지를 다시 받습니다. 수 GB를 받고 몇 분 걸릴 수 있어요.`,
     progress: '다시 구성하는 중…',
     failed: RUNTIME_APPLY_FAILED,
-    run: () => bridge().reconfigureRuntime(variant)
+    run: () => bridge().reconfigureRuntime(choice)
   }
 }
 
 export function RuntimeSetting({ state, api, blockedReason }: Props) {
   const choices = choicesFor(state)
-  const installed = state.status === 'ready' ? state.variant : null
+  const installed = state.status === 'ready' && !state.reinstallForGpu ? choiceOf(state.variant) : null
   const current = currentChoice(state)
-  const [selected, setSelected] = useState<Choice>(() => current ?? choices[0])
+  const [selected, setSelected] = useState<ShownChoice>(() => current ?? choices[0])
   const [seen, setSeen] = useState(current)
   if (current !== seen) { setSeen(current); if (current) setSelected(current) }
   const [progress, setProgress] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { confirm, dialog } = useConfirm()
   const unchanged = selected === current
-  const options: SelectOption[] = choices.map((value) => ({ value, label: variantName(value) }))
+  const options: SelectOption[] = choices.map((value) => ({ value, label: choiceName(value) }))
 
   async function apply(): Promise<void> {
     if (progress || unchanged) return
     setError(null)
-    const sameInstall = selected === 'development' || selected === installed || (selected === 'cpu' && installed !== null)
+    const sameInstall = selected === 'development' || selected === installed || (selected === 'cpu' && state.status === 'ready')
     if (!sameInstall && blockedReason) { setError(blockedReason); return }
     if (api) {
       try {

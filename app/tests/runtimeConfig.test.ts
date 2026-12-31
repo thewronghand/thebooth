@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chosenWindowsVariant, packagedSidecarLaunch, recordedReconfigurationReason, recordedWindowsVariant, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash, windowsVariant } from '@main/runtimeConfig'
+import { packagedSidecarLaunch, recordedReconfigurationReason, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash } from '@main/runtimeConfig'
 
 describe('실행 환경 설정', () => {
   const windows = runtimePaths('win32', 'C:\\Local\\thebooth', 'C:\\Local\\thebooth\\Cache', 'C:\\Program Files\\thebooth\\resources')
@@ -9,23 +9,7 @@ describe('실행 환경 설정', () => {
     expect(windows).toMatchObject({ executable: 'C:\\Local\\thebooth\\runtime\\venv\\Scripts\\thebooth.exe', uv: 'C:\\Program Files\\thebooth\\resources\\uv\\uv.exe', cache: 'C:\\Local\\thebooth\\Cache\\uv' })
     expect(packagedSidecarLaunch(windows, { TEST: '1' })).toEqual({ command: windows.executable, args: ['serve', '--port', '0'], cwd: windows.root, env: { TEST: '1' }, inheritEnv: false })
   })
-  it('NVIDIA 드라이버의 CUDA 지원 버전으로 변형을 고른다', () => {
-    for (const value of ['CUDA Version: 13.2', '| CUDA Version: 13.3 |', 'CUDA Version: 14.0']) expect(windowsVariant({ status: 'success', output: value }, 'cpu')).toBe('cu132')
-    for (const value of ['CUDA Version: 13.1', 'CUDA Version: 12.9']) expect(windowsVariant({ status: 'success', output: value }, 'cu132')).toBe('cpu')
-    const driver621Header = (version: string) => `| NVIDIA-SMI 621.24                 KMD Version: 621.24        CUDA UMD Version: ${version}     |`
-    expect(windowsVariant({ status: 'success', output: driver621Header('13.5') }, 'cpu')).toBe('cu132')
-    expect(windowsVariant({ status: 'success', output: driver621Header('13.1') }, 'cu132')).toBe('cpu')
-    for (const value of ['', 'CUDA Version: invalid', 'nvidia-smi not found']) {
-      expect(windowsVariant({ status: 'success', output: value }, 'cu132')).toBe('cu132')
-      expect(windowsVariant({ status: 'success', output: value })).toBe('cpu')
-    }
-    expect(windowsVariant({ status: 'missing' }, 'cu132')).toBe('cpu')
-    expect(windowsVariant({ status: 'failed' }, 'cu132')).toBe('cu132')
-    expect(windowsVariant({ status: 'failed' }, 'cpu')).toBe('cpu')
-    expect(windowsVariant({ status: 'failed' })).toBe('cpu')
-    expect(recordedWindowsVariant({ format: 1, variant: 'cu132' })).toBe('cu132')
-    expect(recordedWindowsVariant({ variant: 'default' })).toBeUndefined()
-    expect(recordedWindowsVariant(null)).toBeUndefined()
+  it('다시 구성하는 이유를 기록에서 읽고, 모르면 업데이트로 본다', () => {
     expect(recordedReconfigurationReason({ format: 2, reason: 'rebuild' })).toBe('rebuild')
     expect(recordedReconfigurationReason({ format: 2, reason: 'update' })).toBe('update')
     expect(recordedReconfigurationReason({ format: 1 })).toBe('update')
@@ -37,6 +21,7 @@ describe('실행 환경 설정', () => {
     expect(syncArgs(mac, 'default')).toEqual(['sync', '--frozen', '--no-dev', '--managed-python', '--python', '3.12', '--no-editable', '--project', mac.project, '--reinstall-package', 'thebooth'])
     expect(syncArgs(windows, 'cu132')).toContain('--managed-python')
     expect(syncArgs(windows, 'cu132').slice(-2)).toEqual(['--extra', 'cu132'])
+    expect(syncArgs(windows, 'cu126').slice(-2)).toEqual(['--extra', 'cu126'])
     expect(syncArgs(mac, 'default', '/python', false)).not.toContain('--managed-python')
   })
   it('완료된 동일 기록만 다시 사용한다', () => {
@@ -61,16 +46,5 @@ describe('실행 환경 설정', () => {
     expect(runtimeFailureMessage('reset')).toContain('기존 실행 환경을 지우지 못했습니다')
     expect(runtimeFailureMessage('install', { exitCode: 2 })).toContain('종료 코드 2')
     expect(runtimeFailureMessage('record')).toBe('실행 환경의 설치 기록을 저장하지 못했습니다.')
-  })
-
-  it('환경 설정에서 고른 실행 환경 기록이 있으면 nvidia-smi를 돌리지 않고 그것을 쓴다', async () => {
-    let probed = 0
-    const probe = async () => { probed += 1; return { status: 'success' as const, output: 'CUDA Version: 13.2' } }
-    await expect(chosenWindowsVariant({ format: 1, variant: 'cpu' }, probe, 'cu132')).resolves.toBe('cpu')
-    await expect(chosenWindowsVariant({ format: 1, variant: 'cu132' }, probe)).resolves.toBe('cu132')
-    expect(probed).toBe(0)
-    await expect(chosenWindowsVariant(null, probe)).resolves.toBe('cu132')
-    await expect(chosenWindowsVariant({ variant: 'default' }, probe)).resolves.toBe('cu132')
-    expect(probed).toBe(2)
   })
 })
