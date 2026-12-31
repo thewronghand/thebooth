@@ -92,7 +92,7 @@ describe('실시간 그래프는 예전 처리 엔진(Python) 그래프에서 �
   })
 
   it('선·노드·지금 음 표시·글자를 같은 순서·자리·색·굵기로 그린다', () => {
-    const singing = (moment: number) => fixture.scene.notes.some(([start, end]) => Number(start) <= moment && moment < Number(end) + PYTHON_LINGER)
+    const singing = (moment: number) => moment < Number(fixture.scene.notes[0][0]) || fixture.scene.notes.some(([start, end]) => Number(start) <= moment && moment < Number(end) + PYTHON_LINGER)
     for (const { moment, items } of fixture.graph.draws.filter(({ moment }) => singing(moment))) {
       expect([moment, painted(graph, moment)]).toEqual([moment, near(items as Item[], 3)])
     }

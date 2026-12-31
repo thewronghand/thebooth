@@ -8,7 +8,7 @@ import { balanced, breadth } from '@/features/editor/live/art/type'
 import { livePainters, slotPainters } from '@/features/editor/live/live'
 import type { Look } from '@/features/editor/live/look'
 import type { Scene } from '@/features/editor/live/scene'
-import { REST_STRENGTH, paintFrame } from '@/features/editor/live/slot'
+import { RESUME_SECONDS, REST_STRENGTH, paintFrame } from '@/features/editor/live/slot'
 import type { Sound } from '@/features/editor/live/sound'
 import { ART_GROUPS, drawsSound } from '@/features/editor/visualizer'
 import { LOOK, SONG, SONG_END, recorder, type Call } from './fixtures/liveCalls'
@@ -320,6 +320,20 @@ describe('새 비주얼라이저 그림', () => {
     expect(veils('vocals', quiet)).toEqual([1 - REST_STRENGTH])
     expect(veils('vocals', FULL.notes[3].start)).toEqual([])
     expect(veils('mr', quiet)).toEqual([])
+  })
+
+  it('다음 노래 직전에는 멈춘 그림 위에 새 그림을 겹쳐 바꾼다', () => {
+    const next = SONG_END + 30
+    const again: Scene = { ...FULL, notes: [...FULL.notes, { start: next, end: next + 1, midi: 60 }] }
+    sheets = []
+    const [painter] = slotPainters(again, 'string', 'off', { square: [0, 0, 200, 100], wide: [0, 0, 1, 1] }, 'smooth', { sources: { square: 'vocals' } })
+    const target = recorder()
+    paintFrame(target.context, [painter], { shade: [[0, 'dark']], opacity: 100 }, next - RESUME_SECONDS / 2, 1, () => null)
+    expect(sheets).toHaveLength(2)
+    const [held, fresh] = sheets.map(({ calls }) => calls.filter(([name, key]) => name === 'drawImage' || (name === 'set' && key === 'globalAlpha')))
+    expect(held).toEqual([['set', 'globalAlpha', 1 - REST_STRENGTH], ['set', 'globalAlpha', expect.closeTo(0.5)], ['drawImage', expect.anything(), 0, 0]])
+    expect(fresh).toEqual([])
+    expect(target.calls.filter(([name]) => name === 'drawImage')).toHaveLength(1)
   })
 
   it.each(STYLES)('%s: 모든 그림이 둘레의 밝기에 맞춘 테마 색으로 바탕을 칠한다', (style) => {
