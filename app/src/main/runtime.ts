@@ -4,11 +4,11 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat } from 'node:fs
 import { join, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
-import type { RuntimeState, RuntimeSyncReason, RuntimeVariant } from '@shared/ipc'
+import type { RuntimeState, RuntimeVariant } from '@shared/ipc'
 import { readDevice, saveDevice } from './deviceChoice'
 import { findUnsupportedGpu } from './gpuSupport'
 import { killTree } from './processTree'
-import { chosenWindowsVariant, keptWindowsVariant, recordedReconfigurationReason, recordedWindowsVariant, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash, type NvidiaProbe, type RuntimeFailurePhase, type RuntimeFingerprint, type RuntimePaths } from './runtimeConfig'
+import { chosenWindowsVariant, gpuInstallMatches, keptWindowsVariant, recordedReconfigurationReason, recordedWindowsVariant, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash, type NvidiaProbe, type RuntimeFailurePhase, type RuntimeFingerprint, type RuntimePaths } from './runtimeConfig'
 import { RuntimeStallDetector, RuntimeVolumeActivity } from './runtimeProgress'
 import { readRecord, writeRecord } from './runtimeRecords'
 
@@ -223,15 +223,16 @@ export class RuntimeManager {
     this.variant = 'default'
     let movedToCpu: string | undefined
     this.phase = 'files'
+    const lockHash = await fileHash(join(source, 'uv.lock'))
     if (this.options.platform === 'win32') {
-      const choice = await this.chooseWindowsVariant(choicePath, previousVariant, reason, signal)
+      const choice = await this.chooseWindowsVariant(choicePath, previousVariant, reason !== 'rebuild' && gpuInstallMatches(previous.value, lockHash), signal)
       this.variant = choice.variant
       this.unsupportedGpu = choice.unsupportedGpu
       movedToCpu = choice.movedToCpu
     }
     const args = syncArgs(this.paths, this.variant, this.options.python, this.options.managedPython !== false)
     const fingerprint: RuntimeFingerprint = {
-      format: 2, lockHash: await fileHash(join(source, 'uv.lock')),
+      format: 2, lockHash,
       resourceHash: await resourceHash(source), syncArgsHash: syncArgsHash(args), uvVersion, variant: this.variant
     }
     signal.throwIfAborted()
@@ -290,14 +291,14 @@ export class RuntimeManager {
     this.setState({ status: 'ready', variant, movedToCpu })
   }
 
-  private async chooseWindowsVariant(choicePath: string, previous: 'cpu' | 'cu132' | undefined, reason: RuntimeSyncReason, signal: AbortSignal): Promise<WindowsChoice> {
+  private async chooseWindowsVariant(choicePath: string, previous: 'cpu' | 'cu132' | undefined, keepGpuInstall: boolean, signal: AbortSignal): Promise<WindowsChoice> {
     const choice = (await readRecord(choicePath)).value
     const device = readDevice(this.paths.root)
     const chosen = recordedWindowsVariant(choice)
     const unsupportedGpu = chosen === 'cpu' ? null : await this.findUnsupportedGpu(signal)
     if (unsupportedGpu !== null) {
       if (chosen) await rm(choicePath, { force: true })
-      if (previous !== 'cu132' || reason === 'rebuild') return { variant: 'cpu', unsupportedGpu }
+      if (!keepGpuInstall) return { variant: 'cpu', unsupportedGpu }
       return { variant: 'cu132', movedToCpu: device === 'auto' ? unsupportedGpu : undefined }
     }
     const variant = await chosenWindowsVariant(keptWindowsVariant(choice, previous, device), () => this.probeNvidia(signal), previous)

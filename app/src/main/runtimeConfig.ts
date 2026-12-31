@@ -49,6 +49,10 @@ export function recordedWindowsVariant(value: unknown): 'cpu' | 'cu132' | undefi
   return value.variant === 'cpu' || value.variant === 'cu132' ? value.variant : undefined
 }
 
+export function gpuInstallMatches(state: unknown, lockHash: string): boolean {
+  return recordedWindowsVariant(state) === 'cu132' && (state as Record<string, unknown>).lockHash === lockHash
+}
+
 export function keptWindowsVariant(choice: unknown, previous: 'cpu' | 'cu132' | undefined, device: RuntimeDevice): unknown {
   if (recordedWindowsVariant(choice)) return choice
   return device === 'cpu' && previous === 'cu132' ? { variant: previous } : null

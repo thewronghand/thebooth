@@ -124,16 +124,31 @@ if [ "$1" = "--query-gpu=name,compute_cap" ] && [ "$2" = "--format=csv,noheader"
     expect(await lines('syncs')).toEqual([])
   })
 
-  it('앱이 바뀌어 다시 맞추다 실패하면, 성공한 때 CPU로 바꾸고 알린다', async () => {
-    await installGpu(); await unsupported()
-    await writeFile(join(temporary, 'resources', 'python', 'fake_thebooth.py'), '# 새 버전\n')
-    await writeFile(join(temporary, 'sync-fails'), '')
-    expect((await start()).getState()).toMatchObject({ status: 'failed', variant: 'cu132' })
-    expect(readDevice(root())).toBe('auto')
-    await rm(join(temporary, 'sync-fails'))
+  async function changeApp(file: string): Promise<void> {
+    await writeFile(join(temporary, 'resources', 'python', file), '# 새 버전\n')
+  }
+
+  it('앱만 바뀌고 패키지 목록이 같으면 GPU용을 그대로 두고 CPU로 바꾼다', async () => {
+    await installGpu(); await unsupported(); await changeApp('fake_thebooth.py')
     expect((await start()).getState()).toEqual({ status: 'ready', variant: 'cu132', movedToCpu: OLD })
     expect(readDevice(root())).toBe('cpu')
-    expect((await lines('syncs')).every((line) => line.endsWith('--extra cu132'))).toBe(true)
+  })
+
+  it('업데이트로 패키지 목록이 바뀌면 GPU용을 다시 받지 않고 CPU용으로 준비한다', async () => {
+    await installGpu(); await unsupported(); await changeApp('uv.lock')
+    expect((await start()).getState()).toMatchObject({ status: 'ready', variant: 'cpu' })
+    expect(states.find((state) => state.status === 'syncing')).toMatchObject({ reason: 'update', unsupportedGpu: OLD })
+    expect((await lines('syncs')).map((line) => line.endsWith('--extra cpu'))).toEqual([true])
+  })
+
+  it.each([undefined, 'cu132'] as const)('업데이트에 실패한 뒤 다시 시도하면(고른 값 %s) CPU용으로 준비하고 이유를 싣는다', async (choice) => {
+    await installGpu(); await unsupported(); await changeApp('fake_thebooth.py')
+    await writeFile(join(temporary, 'sync-fails'), '')
+    expect((await start()).getState()).toMatchObject({ status: 'failed' })
+    await rm(join(temporary, 'sync-fails')); states.length = 0
+    expect((await start(false, choice)).getState()).toMatchObject({ status: 'ready', variant: 'cpu' })
+    expect(states.find((state) => state.status === 'syncing')).toMatchObject({ unsupportedGpu: OLD })
+    expect((await lines('syncs')).at(-1)).toMatch(/--extra cpu$/)
   })
 
   it('전체를 다시 구성하면 GPU용 대신 CPU용을 설치한다', async () => {
