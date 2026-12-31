@@ -1,73 +1,108 @@
 import { Button, Select, type SelectOption } from '@thewrong/ui'
 import { useState } from 'react'
-import { runtimeVariantChoices, type RuntimeReconfigureRefusal, type RuntimeState, type RuntimeVariant } from '@shared/ipc'
+import { runtimeVariantChoices, type RuntimeReconfigureRefusal, type RuntimeReconfigureResult, type RuntimeState, type RuntimeVariant } from '@shared/ipc'
 import { Spinner } from '@/components/Spinner'
 import { useConfirm } from '@/components/useConfirm'
 import type { Api } from '@/lib/api'
-import { variantName } from './runtimeDisplay'
 import { bridge } from '@/lib/bridge'
+import { engineWritesSettled } from '@/lib/engineWrites'
+import { variantName } from './runtimeDisplay'
 
 interface Props {
   state: RuntimeState
   api: Api | null
   blockedReason: string | null
 }
+type Choice = RuntimeVariant | 'development'
+interface Change { title: string; message: string; progress: string; failed: string; run: () => Promise<RuntimeReconfigureResult> }
 
 export const RUNTIME_BUSY = '진행 중인 작업(만들기·내보내기·모델 받기 등)이 끝난 뒤 적용할 수 있어요.'
 export const RUNTIME_APPLY_FAILED = '실행 환경을 다시 구성하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+export const DEVICE_APPLY_FAILED = '계산 장치를 바꾸지 못했습니다. 잠시 후 다시 시도해 주세요.'
 export const RUNTIME_JOBS_UNKNOWN = '진행 중인 작업을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.'
 export const RUNTIME_REFUSALS: Record<RuntimeReconfigureRefusal, string> = {
   busy: RUNTIME_BUSY,
   'jobs-unknown': RUNTIME_JOBS_UNKNOWN,
-  'in-progress': '이미 실행 환경을 다시 구성하고 있어요.'
+  'in-progress': '처리 엔진을 이미 다시 준비하고 있어요. 잠시 후 다시 시도해 주세요.'
+}
+
+function currentChoice(state: RuntimeState): Choice | null {
+  if (state.status !== 'ready') return null
+  return state.device === 'cpu' ? 'cpu' : state.variant
+}
+
+function choicesFor(state: RuntimeState): Choice[] {
+  if (state.status === 'ready' && state.variant === 'development') return ['development', 'cpu']
+  const variants = runtimeVariantChoices(bridge().platform)
+  return currentChoice(state) === 'cpu' && !variants.includes('cpu') ? [...variants, 'cpu'] : variants
+}
+
+function deviceChange(selected: Choice): Change {
+  const cpu = selected === 'cpu'
+  return {
+    title: '계산 장치 바꾸기',
+    message: cpu ? '처리 엔진을 다시 시작해 CPU로 계산할까요? 처리 시간은 더 길어져요.' : '처리 엔진을 다시 시작해 GPU로 계산할까요?',
+    progress: '처리 엔진을 다시 시작하는 중…',
+    failed: DEVICE_APPLY_FAILED,
+    run: async () => {
+      await engineWritesSettled()
+      return bridge().changeRuntimeDevice(cpu ? 'cpu' : 'auto')
+    }
+  }
+}
+
+function reinstall(variant: RuntimeVariant): Change {
+  return {
+    title: '실행 환경 다시 구성',
+    message: `${variantName(variant)}(으)로 다시 구성할까요? 처리 엔진을 멈추고 Python과 패키지를 다시 받습니다. 수 GB를 받고 몇 분 걸릴 수 있어요.`,
+    progress: '다시 구성하는 중…',
+    failed: RUNTIME_APPLY_FAILED,
+    run: () => bridge().reconfigureRuntime(variant)
+  }
 }
 
 export function RuntimeSetting({ state, api, blockedReason }: Props) {
-  const choices = runtimeVariantChoices(bridge().platform)
-  const current = state.status === 'ready' ? state.variant : undefined
-  const development = current === 'development'
-  const [selected, setSelected] = useState<RuntimeVariant>(() => choices.find((choice) => choice === current) ?? choices[0])
-  const [pending, setPending] = useState(false)
+  const choices = choicesFor(state)
+  const installed = state.status === 'ready' ? state.variant : null
+  const current = currentChoice(state)
+  const [selected, setSelected] = useState<Choice>(() => current ?? choices[0])
+  const [seen, setSeen] = useState(current)
+  if (current !== seen) { setSeen(current); if (current) setSelected(current) }
+  const [progress, setProgress] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { confirm, dialog } = useConfirm()
   const unchanged = selected === current
-  const single = choices.length < 2
-  const options: SelectOption[] = development
-    ? [{ value: 'development', label: variantName('development') }]
-    : choices.map((value) => ({ value, label: variantName(value) }))
+  const options: SelectOption[] = choices.map((value) => ({ value, label: variantName(value) }))
 
   async function apply(): Promise<void> {
-    if (pending || development || unchanged) return
+    if (progress || unchanged) return
     setError(null)
-    if (blockedReason) { setError(blockedReason); return }
+    const sameInstall = selected === 'development' || selected === installed || (selected === 'cpu' && installed !== null)
+    if (!sameInstall && blockedReason) { setError(blockedReason); return }
     if (api) {
       try {
         const jobs = await api.listJobs()
         if (jobs.some((job) => job.status === 'queued' || job.status === 'running')) { setError(RUNTIME_BUSY); return }
       } catch { setError(RUNTIME_JOBS_UNKNOWN); return }
     }
-    const ok = await confirm({
-      title: '실행 환경 다시 구성',
-      message: `${variantName(selected)}(으)로 다시 구성할까요? 처리 엔진을 멈추고 Python과 패키지를 다시 받습니다. 수 GB를 받고 몇 분 걸릴 수 있어요.`,
-      action: '적용'
-    })
-    if (!ok) return
-    setPending(true)
+    const change = sameInstall ? deviceChange(selected) : reinstall(selected)
+    if (!await confirm({ title: change.title, message: change.message, action: '적용' })) return
+    setProgress(change.progress)
     try {
-      const result = await bridge().reconfigureRuntime(selected)
+      const result = await change.run()
       if (!result.ok) setError(RUNTIME_REFUSALS[result.reason])
     }
-    catch { setError(RUNTIME_APPLY_FAILED) }
-    finally { setPending(false) }
+    catch { setError(change.failed) }
+    finally { setProgress(null) }
   }
 
   return <section aria-label="실행 환경" className="space-y-2">
     {dialog}
     <div className="flex flex-wrap items-center gap-3">
       <h3 className="mr-auto text-base font-semibold">실행 환경</h3>
-      <Select aria-label="실행 환경 선택" variant="box" size="small" containerProps={{ className: 'w-60' }} value={development ? 'development' : selected} disabled={development || single || pending} options={options} onValueChange={(value) => { const choice = choices.find((item) => item === value); if (choice) setSelected(choice) }} />
-      <Button size="small" disabled={development || unchanged || pending} onClick={() => void apply()}>적용</Button>
-      {pending && <span role="status" className="flex items-center gap-2 text-sm text-slate-500"><Spinner />다시 구성하는 중…</span>}
+      <Select aria-label="실행 환경 선택" variant="box" size="small" containerProps={{ className: 'w-60' }} value={selected} disabled={choices.length < 2 || progress !== null} options={options} onValueChange={(value) => { const choice = choices.find((item) => item === value); if (choice) setSelected(choice) }} />
+      <Button size="small" disabled={unchanged || progress !== null} onClick={() => void apply()}>적용</Button>
+      {progress && <span role="status" className="flex items-center gap-2 text-sm text-slate-500"><Spinner />{progress}</span>}
     </div>
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
   </section>

@@ -1,4 +1,6 @@
 import type { AnyLayout, ExportDefaults, ExportFormat, Gender, JobSnapshot, LyricsEditorState, MediaSlot, MrMethod, PortraitDefaults, Responses, Song, TasteGains, TimingProblem, TrackerColors, Variant, VisualizerFrameSpec, VocalNote } from './apiTypes'
+import { holdEngine } from './engineWrites'
+import { noteStartedJob } from './startedJobs'
 
 export type * from './apiTypes'
 
@@ -136,7 +138,12 @@ function createTransport({ baseUrl, token }: ApiOptions) {
     const path = Object.entries<string>(names).reduce((text, [name, value]) => text.replace(`{${name}}`, () => encodeURIComponent(value)), template)
     const query = Object.entries(options.query ?? {}).flatMap(([name, value]) => value === undefined ? [] : [[name, String(value)]])
     const search = query.length ? `?${new URLSearchParams(query).toString()}` : ''
-    return await (await responseFor(`${path}${search}`, { method, signal: options.signal, ...requestBody(options) })).json() as Responses[Route]
+    const release = method === 'GET' ? null : holdEngine()
+    try {
+      const value = await (await responseFor(`${path}${search}`, { method, signal: options.signal, ...requestBody(options) })).json() as Responses[Route]
+      if (method === 'POST' && typeof value === 'object' && value !== null && 'job_id' in value && typeof value.job_id === 'string') noteStartedJob({ baseUrl, token }, value.job_id)
+      return value
+    } finally { release?.() }
   }
   function mediaUrl(path: string): string {
     const url = new URL(path, baseUrl)

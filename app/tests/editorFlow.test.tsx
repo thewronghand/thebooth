@@ -5,6 +5,7 @@ import { Button, Checkbox, DecimalInput, Input, ko, LocaleProvider, Modal, Segme
 import { ApiError, type Api, type LayoutChoice, type Song, type TimingBlock, type TimingProblem } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
+vi.mock('@/components/useParked', () => ({ useParked: () => ({ keep: () => null, show: (content: ReactNode, hidden = false) => <div hidden={hidden}>{content}</div> }) }))
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null }) }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))

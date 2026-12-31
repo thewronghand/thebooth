@@ -1,13 +1,15 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import type { RuntimeState, RuntimeVariant } from '@shared/ipc'
+import { readDevice, saveDevice } from './deviceChoice'
 import { killTree } from './processTree'
-import { chosenWindowsVariant, recordedReconfigurationReason, recordedWindowsVariant, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash, type NvidiaProbe, type RuntimeFailurePhase, type RuntimeFingerprint, type RuntimePaths } from './runtimeConfig'
+import { chosenWindowsVariant, keptWindowsVariant, recordedReconfigurationReason, recordedWindowsVariant, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash, type NvidiaProbe, type RuntimeFailurePhase, type RuntimeFingerprint, type RuntimePaths } from './runtimeConfig'
 import { RuntimeStallDetector, RuntimeVolumeActivity } from './runtimeProgress'
+import { readRecord, writeRecord } from './runtimeRecords'
 
 const execFileAsync = promisify(execFile)
 // 외부 제약: Windows는 프로세스 종료 직후에도 파일 핸들·백신 검사로 잠시 EBUSY·EPERM을 낸다.
@@ -51,28 +53,6 @@ async function resourceHash(root: string): Promise<string> {
   }
   await visit(root)
   return hash.digest('hex')
-}
-
-async function readRecord(path: string): Promise<{ exists: boolean; value: unknown }> {
-  try {
-    const raw = await readFile(path, 'utf8')
-    try { return { exists: true, value: JSON.parse(raw) as unknown } }
-    catch { return { exists: true, value: null } }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { exists: false, value: null }
-    throw error
-  }
-}
-
-async function writeRecord(path: string, value: unknown, signal: AbortSignal): Promise<void> {
-  const temporary = `${path}.${randomUUID()}.tmp`
-  try {
-    await writeFile(temporary, JSON.stringify(value, null, 2) + '\n', { flag: 'wx' })
-    signal.throwIfAborted()
-    await rename(temporary, path)
-  } finally {
-    await rm(temporary, { force: true })
-  }
 }
 
 async function cleanupProjectTemps(root: string): Promise<void> {
@@ -210,14 +190,15 @@ export class RuntimeManager {
     const pendingChoice = this.pendingChoice
     if (pendingChoice) {
       this.phase = 'record'
-      await writeRecord(choicePath, { format: 1, variant: pendingChoice }, new AbortController().signal)
+      await writeRecord(choicePath, { format: 1, variant: pendingChoice })
+      if (pendingChoice === 'cu132') await saveDevice(this.paths.root, 'auto')
       this.pendingChoice = undefined
       signal.throwIfAborted()
     }
     const choice = await readRecord(choicePath)
     if (force && (!hasPending || recordedReconfigurationReason(pending.value) !== 'rebuild')) {
       this.phase = 'record'
-      await writeRecord(pendingPath, { format: 2, reason, variant: previousVariant }, new AbortController().signal)
+      await writeRecord(pendingPath, { format: 2, reason, variant: previousVariant })
       hasPending = true
       signal.throwIfAborted()
     }
@@ -229,7 +210,7 @@ export class RuntimeManager {
     this.variant = 'default'
     this.phase = 'files'
     if (this.options.platform === 'win32') {
-      this.variant = await chosenWindowsVariant(choice.value, async (): Promise<NvidiaProbe> => {
+      this.variant = await chosenWindowsVariant(keptWindowsVariant(choice.value, previousVariant, readDevice(this.paths.root)), async (): Promise<NvidiaProbe> => {
         try {
           const nvidia = await execFileAsync('nvidia-smi', [], { env: this.env, timeout: 5_000, signal, windowsHide: true })
           return { status: 'success', output: nvidia.stdout }

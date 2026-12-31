@@ -1,8 +1,8 @@
 import { Button, Modal } from '@thewrong/ui'
 import { useCallback, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { ReasonButton } from '@/components/ReasonButton'
 import { useConfirm } from '@/components/useConfirm'
+import { useParked } from '@/components/useParked'
 import { useRunningCloseToast } from '@/components/runningCloseToast'
 import type { ModelPullBinding } from '@/features/prepare/useModelInstalls'
 import { CLEAN_LYRICS_DRAFT, LyricsEditor, lyricsUnsaved, sameLyricsDraft, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
@@ -69,16 +69,14 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   })
   const [alignmentFailure, setAlignmentFailure] = useState(false)
   const [fixingLyrics, setFixingLyrics] = useState(false)
+  const gpuFailure = alignmentFailure && song.last_job?.detail?.kind === 'gpu'
   const [submitting, setSubmitting] = useState(false)
   const [tastePlayhead] = useState(() => playhead ?? { position: 0, duration: 0 })
   const request = useRef(false)
   const lyricsSubmitting = useRef(false)
   const [priorJob, setPriorJob] = useState<string | null>(() => song.job?.kind === 'make' ? null : song.last_job?.id ?? null)
-  const [editorHost] = useState(() => typeof document === 'undefined' ? null : document.createElement('div'))
-  const editorParking = useRef<HTMLDivElement>(null)
-  const placeEditor = useCallback((target: HTMLDivElement | null) => {
-    if (editorHost) (target ?? editorParking.current)?.appendChild(editorHost)
-  }, [editorHost])
+  const lyricsPlace = useParked()
+  const tastePlace = useParked()
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
   const running = step === 'progress' && !alignmentFailure
   const warnCloseWhileRunning = useRunningCloseToast(running && song.job?.kind === 'make')
@@ -163,24 +161,25 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
     request.current = true
     try {
       if (dirty && !await confirm({ title: '만들기 닫기', message: '저장하지 않은 가사가 있습니다. 닫을까요?', action: '닫기' })) return
-      const done = () => { if (alignmentFailure || fixingLyrics) onFinished(true); else onClose() }
+      const done = () => { if (alignmentFailure || fixingLyrics) onFinished(!gpuFailure); else onClose() }
       if (running && song.job?.kind === 'make') { warnCloseWhileRunning({ label: '만들기', onClose: done, onCancelJob: onCancel }); return }
       done()
     } finally { request.current = false }
   }
   const dismissible = !submitting && !pending
   const editor = lyricsMounted && <LyricsEditor api={api} song={song} busy={pending} submitBlocked={unchanged ? ALREADY_MADE : null} reuseSavedForMake visible={visible && step === 'lyrics'} onSaved={onSaved} beforeSave={() => saveSettings(true)} onMake={start} onDraftChange={setLyricsDraft} onSubmittingChange={(value) => { lyricsSubmitting.current = value; setSubmitting(value) }} submitLabel="만들기" actionsTarget={lyricsActions} onStepChange={setLyricsStep} />
+  const tastePanel = step !== 'progress' && <TastePanel ref={taste} api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} onBeforePlay={() => onBeforeTaste?.()} />
   return <>
     {dialog}
-    <div ref={editorParking} hidden />
-    {editor && editorHost && createPortal(editor, editorHost)}
+    {lyricsPlace.keep(editor)}
+    {tastePlace.keep(tastePanel)}
     <Modal open={visible} onClose={() => { if (dismissible) void close() }} dismissible={dismissible} title={step === 'lyrics' ? '가사 넣기' : first ? '만들기' : '다시 만들기'} widthPx={step === 'lyrics' ? 960 : 680}
-      footer={step === 'progress' && !alignmentFailure ? undefined : <div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">{step === 'progress' ? <span /> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void close()}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <><Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={editLyrics}>가사 고치기</Button><Button variant="secondary" appearance="outlined" disabled={!models || pending || submitting} onClick={() => void retry()}>다시 시도</Button><Button disabled={pending || submitting} onClick={() => onFinished(true)}>편집기로</Button></>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { taste.current?.stop(); setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}{lyricsStep === 'paste' && <ReasonButton variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} reason={skipBlocked ? ALREADY_MADE : null} onClick={() => void withoutLyrics()}>건너뛰기</ReasonButton>}<div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
+      footer={step === 'progress' && !alignmentFailure ? undefined : <div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">{step === 'progress' ? <span /> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void close()}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <>{!gpuFailure && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={editLyrics}>가사 고치기</Button>}<Button variant="secondary" appearance="outlined" disabled={!models || pending || submitting} onClick={() => void retry()}>다시 시도</Button><Button disabled={pending || submitting} onClick={() => onFinished(!gpuFailure)}>편집기로</Button></>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { taste.current?.stop(); setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}{lyricsStep === 'paste' && <ReasonButton variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} reason={skipBlocked ? ALREADY_MADE : null} onClick={() => void withoutLyrics()}>건너뛰기</ReasonButton>}<div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
       <div className="space-y-5 px-5 pb-5">
         {(localError || error) && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{localError ?? error} {localError?.includes('모델') && <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
         {step === 'settings' && makeSettings({ song, models, modelsError, disabled: pending, onPrepare }, setup, choices)}
-        {step !== 'progress' && <div hidden={step !== 'settings'}><TastePanel ref={taste} api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} onBeforePlay={() => onBeforeTaste?.()} /></div>}
-        {lyricsMounted && <div ref={placeEditor} hidden={step !== 'lyrics'}>{editorHost ? null : editor}</div>}
+        {step !== 'progress' && tastePlace.show(tastePanel, step !== 'settings')}
+        {lyricsMounted && lyricsPlace.show(editor, step !== 'lyrics')}
         {step === 'progress' && <SongJobProgress state={job} fallback={snapshot} onCancel={onCancel} onAlignmentHelp={onAlignmentHelp} />}
       </div>
     </Modal>

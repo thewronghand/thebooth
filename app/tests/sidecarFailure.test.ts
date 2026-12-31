@@ -36,6 +36,25 @@ it('주입된 실행 명령과 환경 및 패키징 출처를 사용한다', asy
   await manager.stop()
 })
 
+it('띄울 때마다 고른 장치를 다시 읽어 CPU일 때만 THEBOOTH_DEVICE를 준다', async () => {
+  vi.stubEnv('THEBOOTH_DEVICE', 'cpu')
+  let device: 'auto' | 'cpu' = 'auto'
+  const seen: (string | undefined)[] = []
+  const manager = new SidecarManager({ launch: { command: 'uv', args: ['run'], cwd: '.' }, rendererUrl: 'app://thebooth/index.html', device: () => device })
+  try {
+    for (const next of ['auto', 'cpu', 'auto'] as const) {
+      device = next
+      const child = new FakeChild(70110)
+      spawnMock.mockReturnValue(child)
+      await manager.restart()
+      seen.push((spawnMock.mock.lastCall![2] as { env: NodeJS.ProcessEnv }).env.THEBOOTH_DEVICE)
+      child.emit('close', 0, null)
+      child.stdout.end(); child.stderr.end(); child.stdin.end()
+    }
+  } finally { vi.unstubAllEnvs(); await manager.stop() }
+  expect(seen).toEqual([undefined, 'cpu', undefined])
+})
+
 it('패키징 사이드카에는 제거한 부모 환경변수를 복원하지 않는다', async () => {
   const child = new FakeChild(70103)
   spawnMock.mockReturnValue(child)

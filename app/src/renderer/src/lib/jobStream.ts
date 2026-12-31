@@ -1,17 +1,25 @@
 import { ApiError, createApi, type Api, type JobSnapshot } from './api'
+import { announceGpuFailure } from './gpuFailures'
 import { initialJobEventsState, isTerminal, jobEventsReducer, type JobEventAction, type JobEventsState } from './jobEvents'
 import { timeout } from './scheduler'
+import { noteSeenJob, subscribeStartedJobs, wasStartedHere } from './startedJobs'
 
 const eventNames = ['status', 'progress', 'message', 'done', 'failed', 'cancelled'] as const
 type JobEventName = typeof eventNames[number]
 const terminalEvents = new Set<string>(['done', 'failed', 'cancelled'])
 const streams = new Map<string, JobStream>()
+const endedConnections = new Set<string>()
 const RECONNECT_DELAY_MS = 1_000
 const MAX_RECONNECT_ATTEMPTS = 3
 export const JOB_NOT_FOUND_MESSAGE = '작업 기록을 찾을 수 없습니다.'
+export const JOB_INTERRUPTED_MESSAGE = '처리 엔진이 멈춰 작업이 중단되었습니다.'
 
 function streamKey(baseUrl: string, token: string, jobId: string): string {
   return JSON.stringify([baseUrl, token, jobId])
+}
+
+function connectionKey(baseUrl: string, token: string): string {
+  return JSON.stringify([baseUrl, token])
 }
 
 function parseSnapshot(data: string, jobId: string): JobSnapshot {
@@ -36,7 +44,7 @@ class JobStream {
   private stopReconnect?: () => void
   private disposed = false
 
-  constructor(private readonly api: Api, private readonly jobId: string) {}
+  constructor(private readonly api: Api, private readonly baseUrl: string, private readonly token: string, private readonly jobId: string) {}
 
   getState(): JobEventsState {
     return this.state
@@ -52,8 +60,24 @@ class JobStream {
     return () => { this.listeners.delete(callback) }
   }
 
+  belongsTo(baseUrl: string, token: string): boolean {
+    return this.baseUrl === baseUrl && this.token === token
+  }
+
+  end(): void {
+    this.stopReconnect?.()
+    this.source?.close()
+    this.recovering = true
+    const { snapshot } = this.state
+    if (snapshot && isTerminal(snapshot.status)) return
+    this.dispatch(snapshot
+      ? { type: 'snapshot', snapshot: { ...snapshot, status: 'failed', error: JOB_INTERRUPTED_MESSAGE, detail: null } }
+      : { type: 'error', message: JOB_INTERRUPTED_MESSAGE })
+  }
+
   start(): void {
     if (this.disposed) return
+    if (this.ended()) { this.end(); return }
     try {
       const source = new EventSource(this.api.eventsUrl(this.jobId))
       this.source = source
@@ -97,7 +121,12 @@ class JobStream {
     if (this.disposed) return
     const next = jobEventsReducer(this.state, action)
     if (next === this.state) return
+    const before = this.state.snapshot
     this.state = next
+    const { snapshot } = next
+    if (snapshot?.status === 'failed' && snapshot.detail?.kind === 'gpu' && (before ? !isTerminal(before.status) : wasStartedHere(this.jobId))) {
+      announceGpuFailure({ baseUrl: this.baseUrl, jobId: this.jobId, failure: snapshot.detail })
+    }
     for (const listener of this.listeners) listener()
   }
 
@@ -121,10 +150,14 @@ class JobStream {
     }
   }
 
+  private ended(): boolean {
+    return endedConnections.has(connectionKey(this.baseUrl, this.token))
+  }
+
   private async recoverSnapshot(): Promise<void> {
     try {
       const snapshot = await this.api.getJob(this.jobId)
-      if (this.disposed) return
+      if (this.disposed || this.ended()) return
       this.dispatch({ type: 'snapshot', snapshot })
       if (isTerminal(snapshot.status) || (this.state.snapshot && isTerminal(this.state.snapshot.status))) return
       if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
@@ -137,6 +170,7 @@ class JobStream {
         this.start()
       }, RECONNECT_DELAY_MS)
     } catch (error) {
+      if (this.ended()) return
       const message = error instanceof ApiError
         ? error.status === 404 ? JOB_NOT_FOUND_MESSAGE : error.message
         : '작업 상태를 확인할 수 없습니다.'
@@ -154,11 +188,12 @@ export function restartJobStream(baseUrl: string, token: string, jobId: string):
 }
 
 export function subscribeJobStream(baseUrl: string, token: string, jobId: string, listener: () => void): () => void {
+  noteSeenJob({ baseUrl, token }, jobId)
   const key = streamKey(baseUrl, token, jobId)
   let stream = streams.get(key)
   const isNew = !stream
   if (!stream) {
-    stream = new JobStream(createApi({ baseUrl, token }), jobId)
+    stream = new JobStream(createApi({ baseUrl, token }), baseUrl, token, jobId)
     streams.set(key, stream)
   }
   const current = stream
@@ -173,5 +208,28 @@ export function subscribeJobStream(baseUrl: string, token: string, jobId: string
       streams.delete(key)
       current.dispose()
     }
+  }
+}
+
+export function endJobStreams(baseUrl: string, token: string): void {
+  endedConnections.add(connectionKey(baseUrl, token))
+  for (const stream of [...streams.values()]) if (stream.belongsTo(baseUrl, token)) stream.end()
+}
+
+export function watchStartedJobs(): () => void {
+  const watches = new Set<() => void>()
+  const stopListening = subscribeStartedJobs(({ baseUrl, token }, jobId) => {
+    let stop = () => {}
+    const check = () => {
+      const { snapshot, error } = getJobStreamState(baseUrl, token, jobId)
+      if (error || (snapshot && isTerminal(snapshot.status))) { watches.delete(stop); stop() }
+    }
+    stop = subscribeJobStream(baseUrl, token, jobId, check)
+    watches.add(stop)
+    check()
+  })
+  return () => {
+    stopListening()
+    for (const stop of watches) stop()
   }
 }

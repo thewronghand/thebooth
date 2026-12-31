@@ -8,6 +8,7 @@ import App from '@/App'
 import { CrashBoundary } from '@/features/errors/CrashScreen'
 import { ErrorBoundary } from '@/features/errors/ErrorBoundary'
 import { ErrorSharingQuestion } from '@/features/errors/ErrorSharingQuestion'
+import { GpuFailureNotice } from '@/features/gpu/GpuFailureNotice'
 import { bridge } from '@/lib/bridge'
 import { captureErrors } from '@/lib/errorCapture'
 import { SidecarProvider } from '@/lib/sidecarContext'
@@ -36,4 +37,4 @@ const reportCrash = captureErrors(window, 'renderer', (report) => {
 createRoot(root, {
   onCaughtError: reportCrash,
   onUncaughtError: reportCrash
-}).render(<StrictMode><LocaleProvider messages={ko}><ErrorBoundary fallback={() => null}><TitleBar /></ErrorBoundary><CrashBoundary><ToastProvider><CrashBoundary><RuntimeProvider><SidecarProvider><ModelsProvider><App /><UpdateBoundary><UpdateDialog /></UpdateBoundary></ModelsProvider></SidecarProvider></RuntimeProvider></CrashBoundary><ErrorBoundary fallback={() => null}><ErrorSharingQuestion /></ErrorBoundary></ToastProvider></CrashBoundary></LocaleProvider></StrictMode>)
+}).render(<StrictMode><LocaleProvider messages={ko}><ErrorBoundary fallback={() => null}><TitleBar /></ErrorBoundary><CrashBoundary><ToastProvider><CrashBoundary><RuntimeProvider><SidecarProvider><ModelsProvider><App /><ErrorBoundary fallback={() => null}><GpuFailureNotice /></ErrorBoundary><UpdateBoundary><UpdateDialog /></UpdateBoundary></ModelsProvider></SidecarProvider></RuntimeProvider></CrashBoundary><ErrorBoundary fallback={() => null}><ErrorSharingQuestion /></ErrorBoundary></ToastProvider></CrashBoundary></LocaleProvider></StrictMode>)

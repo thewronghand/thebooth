@@ -19,6 +19,8 @@ export function useEngineApi(sidecar: SidecarState, onChange: () => void) {
   const token = sidecar.status === 'ready' ? sidecar.token : null
   const [apiFor] = useState(createApiCache)
   const api = baseUrl && token ? apiFor(baseUrl, token) : null
+  const [lastApi, setLastApi] = useState(api)
+  if (api && api !== lastApi) setLastApi(api)
   const latest = useRef<Api | null>(api)
   const changed = useLatestRef(onChange)
   const subscribe = useSidecarSubscribe()
@@ -31,6 +33,6 @@ export function useEngineApi(sidecar: SidecarState, onChange: () => void) {
     signal.addEventListener('abort', unsubscribe)
   }, [subscribe, apiFor, changed])
 
-  return { api, now: () => latest.current, sessionKey: baseUrl && token ? JSON.stringify([baseUrl, token]) : 'not-ready' }
+  return { api, lastApi: api ?? lastApi, now: () => latest.current, sessionKey: baseUrl && token ? JSON.stringify([baseUrl, token]) : 'not-ready' }
 }
 export type EngineApi = ReturnType<typeof useEngineApi>

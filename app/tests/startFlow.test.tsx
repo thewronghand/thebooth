@@ -647,7 +647,7 @@ describe('r3: 다시 마운트·오류 정리·막힘 안내·탭 복귀·엔진
     expect(editorId()).toBe('empty')
   })
 
-  it('처리 엔진이 멈춰 편집기가 내려가도, 내보내지 않은 녹음이 있으면 닫기 전에 묻는다', async () => {
+  it('처리 엔진이 멈추면 편집기를 숨긴 채 남기고, 내보내지 않은 녹음이 있으면 닫기 전에 묻는다', async () => {
     mocks.api.createProject.mockResolvedValue({ id: 'empty' })
     await mount()
     command!({ type: 'new' }); await settle()
@@ -655,7 +655,8 @@ describe('r3: 다시 마운트·오류 정리·막힘 안내·탭 복귀·엔진
     await recordingDesk.keep('empty')
     mocks.sidecar = { status: 'failed', message: '오류', stderrTail: [] }
     harness!.rerender(); await settle()
-    expect(editorId()).toBeUndefined()
+    expect(editorId()).toBe('empty')
+    expect(findElement(harness!.tree, (item) => item.type === EditorContainer)?.props.visible).toBe(false)
     expect(bridge.setProjectWindow).toHaveBeenLastCalledWith({ path: null, title: null, dirty: false, unsaved: true })
     command!({ type: 'close-request', reason: 'close' }); await settle()
     expect(dialog('녹음 버리기').props.open).toBe(true); expect(bridge.proceedClose).not.toHaveBeenCalled()

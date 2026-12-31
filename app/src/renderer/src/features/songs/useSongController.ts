@@ -5,6 +5,7 @@ import { useLatestRef } from '@/hooks/useLatestRef'
 import { ApiError, errorMessage, type Api, type ExportRequest, type JobSnapshot, type Song, type Variant } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { timeout } from '@/lib/scheduler'
+import { FinishedJobs } from './finishedJobs'
 import { currentJobId } from './songLogic'
 
 function snapshotOf(jobId: string | null, state: JobEventsState, lastJob: JobSnapshot | null | undefined, lastProxyJob: JobSnapshot | null | undefined): JobSnapshot | null {
@@ -19,11 +20,14 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
   const live = useRef(false)
   const songRef = useRef<Song | null>(null)
   const current = useCallback(() => songRef.current, [])
-  const setSongState = useCallback((value: Song | null) => {
+  const [finished] = useState(() => new FinishedJobs())
+  const setSongState = useCallback((loaded: Song | null) => {
+    const value = loaded && finished.restore(api, loaded)
     songRef.current = value
     setSongValue(value)
     if (live.current) notify.current?.(value)
-  }, [notify])
+    return value
+  }, [api, finished, notify])
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [requested, setRequested] = useState<string | null>(null)
@@ -35,9 +39,10 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
   const setSong = useCallback((value: Song) => { revision.current += 1; setSongState(value) }, [setSongState])
   const refresh = useCallback((): Promise<Song | null> => {
     const sequence = ++revision.current
-    return api.getSong(id).then((value) => {
+    return api.getSong(id).then((loaded) => {
       if (sequence !== revision.current) return null
-      setSongState(value); setError(null)
+      const value = setSongState(loaded) ?? loaded
+      setError(null)
       setRequested((current) => current && (value.job?.job_id === current || value.last_job?.id === current || value.last_proxy_job?.id === current) ? null : current)
       return value
     }).catch((reason: unknown) => {
@@ -60,8 +65,9 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
     const snapshot = snapshotOf(jobId, state, lastJob, lastProxyJob)
     if (!snapshot || snapshot.id !== jobId || !isTerminal(snapshot.status) || completed.current.has(snapshot.id)) return
     completed.current.add(snapshot.id)
+    finished.remember(api, snapshot)
     void refresh()
-  }, [jobId, lastJob, lastProxyJob, refresh])
+  }, [api, finished, jobId, lastJob, lastProxyJob, refresh])
   const job = useJob(jobId, refreshWhenFinished)
   const snapshot = snapshotOf(jobId, job, lastJob, lastProxyJob)
   const activeJobId = song?.job?.job_id

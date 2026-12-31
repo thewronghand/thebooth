@@ -6,6 +6,7 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 const mixer = vi.hoisted(() => ({ pause: vi.fn(), beginScrub: vi.fn(), scrubTo: vi.fn(), endScrub: vi.fn(async () => {}), load: 'ready', reduction: 0, playKey: 0, controls: { vocals: { enabled: true }, mr: { enabled: true }, original: { enabled: false } } }))
 const creating = vi.hoisted(() => ({ wait: Promise.resolve() as Promise<void> }))
 const engines = vi.hoisted(() => [] as { source: { notes: unknown }; options: object; playing: boolean; currentTime: number; duration: number; onEnd: (() => void) | null; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; seek: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; setSemitones: ReturnType<typeof vi.fn>; setVocals: ReturnType<typeof vi.fn>; setGuide: ReturnType<typeof vi.fn> }[])
+vi.mock('@/components/useParked', () => ({ useParked: () => ({ keep: () => null, show: (content: ReactNode, hidden = false) => <div hidden={hidden}>{content}</div> }) }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('signalsmith-stretch', () => ({ default: {} }))
 vi.mock('@/features/editor/useMixer', () => ({ useMixer: () => ({ clock: { current: { currentTime: 1 } }, mixer }) }))
