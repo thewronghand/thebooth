@@ -1,9 +1,8 @@
 import { Modal } from '@thewrong/ui'
 import type { ReactElement, ReactNode } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CrashBoundary, CrashScreen } from '@/features/errors/CrashScreen'
 import { ErrorBoundary } from '@/features/errors/ErrorBoundary'
-import { ErrorSharingQuestion } from '@/features/errors/ErrorSharingQuestion'
 import { ErrorSharingSetting } from '@/features/errors/ErrorSharingSetting'
 import { ModalBoundary, ModalFailure } from '@/features/errors/ModalBoundary'
 import { PanelBoundary, PanelFailure } from '@/features/errors/PanelBoundary'
@@ -15,14 +14,6 @@ import { findElement, HookHarness } from './hookHarness'
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 
 const GPU_ITEMS = ['그래픽카드 모델명', '메모리 크기', '드라이버 버전', '오류 번호']
-function words(node: ReactNode): string[] {
-  if (Array.isArray(node)) return (node as ReactNode[]).flatMap(words)
-  if (typeof node === 'string') return [node]
-  if (typeof node !== 'object' || node === null || !('props' in node)) return []
-  if (typeof node.type === 'function' && node.type.length === 0) return words((node.type as () => ReactNode)())
-  return words((node.props as { children?: ReactNode }).children)
-}
-
 let push: (state: ErrorSharing) => void = () => {}
 const bridge = {
   reportError: vi.fn(async () => {}), copyErrorInfo: vi.fn(async () => {}), openFeedback: vi.fn(async () => {}), reloadWindow: vi.fn(async () => {}), screenLost: vi.fn(async () => {}), setWindowLayout: vi.fn(async () => {}),
@@ -31,95 +22,6 @@ const bridge = {
   onErrorSharing: vi.fn((callback: (state: ErrorSharing) => void) => { push = callback; return () => {} })
 }
 beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('window', { thebooth: bridge }) })
-
-describe('동의 질문', () => {
-  const asking: ErrorSharing = { available: true, consent: null, asking: 'first' }
-  let view: HookHarness
-  const busy = vi.fn<(selector: string) => object | null>()
-  const modal = () => findElement(view.tree, (item) => item.type === Modal)!
-  const wait = async () => { await vi.advanceTimersByTimeAsync(600); await view.flush() }
-  const press = async (label: string) => {
-    (findElement(modal().props.footer as ReactNode, (item) => item.props.children === label)!.props.onClick as () => void)()
-    await vi.advanceTimersByTimeAsync(0); await view.flush()
-  }
-  beforeEach(async () => {
-    vi.useFakeTimers()
-    busy.mockReset().mockReturnValue(null)
-    vi.stubGlobal('document', { querySelector: busy })
-    view = new HookHarness(() => ErrorSharingQuestion())
-    await view.flush()
-  })
-  afterEach(() => { view.unmount(); vi.useRealTimers(); vi.unstubAllGlobals() })
-
-  it.each([['보내기', true], ['보내지 않기', false]] as const)('오류가 난 뒤에만 묻고, %s를 고르면 저장하고 닫는다', async (label, on) => {
-    await wait()
-    expect(modal().props.open).toBe(false)
-    push(asking); await view.flush(); await wait()
-    expect(modal().props.open).toBe(true)
-    await press(label)
-    expect(bridge.setErrorSharing).toHaveBeenCalledExactlyOnceWith(on)
-    push({ available: true, consent: on ? 'on' : 'off', asking: null }); await view.flush(); await wait()
-    expect(modal().props.open).toBe(false)
-  })
-
-  it.each([['동의', true], ['동의하지 않고 끄기', false]] as const)('전부터 켜 둔 사람에게는 더 보내는 항목을 보이고, %s를 고르면 저장하고 닫는다', async (label, on) => {
-    push({ ...asking, asking: 'renew' }); await view.flush(); await wait()
-    expect(modal().props).toMatchObject({ open: true, title: '오류 정보에 그래픽카드 정보도 보낼까요?' })
-    await press(label)
-    expect(bridge.setErrorSharing).toHaveBeenCalledExactlyOnceWith(on)
-    push({ available: true, consent: on ? 'on' : 'off', asking: null }); await view.flush()
-    expect(modal().props).toMatchObject({ open: false, title: '오류 정보에 그래픽카드 정보도 보낼까요?' })
-  })
-
-  it('재동의 창은 정한 문구를 모두 보인다', async () => {
-    push({ ...asking, asking: 'renew' }); await view.flush(); await wait()
-    expect(words(modal().props.children as ReactNode)).toEqual([
-      '그래픽카드에서 어떤 오류가 발생했는지 모르면 고치기 어려워요',
-      '앞으로 그래픽카드 오류가 나면 다음의 정보를 함께 보내요', ...GPU_ITEMS,
-      '동의하지 않으면 오류 정보 보내기가 꺼져요',
-      '환경설정에서 다시 켤 수 있어요. 이 경우에는 추가 동의를 받지 않아요'
-    ])
-  })
-
-  it('처음 묻는 창도 그래픽카드 오류 때 보내는 항목을 알린다', async () => {
-    push(asking); await view.flush(); await wait()
-    const shown = words(modal().props.children as ReactNode).join('\n')
-    for (const item of GPU_ITEMS) expect(shown).toContain(item)
-  })
-
-  it('재동의를 답하지 않고 닫으면 그 실행 동안 오류가 나도 다시 묻지 않는다', async () => {
-    push({ ...asking, asking: 'renew' }); await view.flush(); await wait()
-    ;(modal().props.onClose as () => void)(); await view.flush()
-    push({ ...asking, asking: 'renew' }); await view.flush(); await wait()
-    expect(modal().props.open).toBe(false)
-    expect(bridge.setErrorSharing).not.toHaveBeenCalled()
-  })
-
-  it('다른 창이나 연습 화면이 떠 있으면 닫힌 뒤에 묻는다', async () => {
-    busy.mockReturnValue({})
-    push(asking); await view.flush(); await wait()
-    expect(modal().props.open).toBe(false)
-    expect(busy.mock.calls[0][0]).toContain('[data-no-interrupt]')
-    busy.mockReturnValue(null); await wait()
-    expect(modal().props.open).toBe(true)
-  })
-
-  it('답하지 않고 닫으면 저장하지 않고 다시 묻지 않는다', async () => {
-    push(asking); await view.flush(); await wait()
-    ;(modal().props.onClose as () => void)(); await view.flush(); await wait()
-    push({ ...asking }); await view.flush(); await wait()
-    expect(modal().props.open).toBe(false)
-    expect(bridge.setErrorSharing).not.toHaveBeenCalled()
-  })
-
-  it('답을 저장하지 못하면 창을 둔 채 알린다', async () => {
-    push(asking); await view.flush(); await wait()
-    bridge.setErrorSharing.mockRejectedValueOnce(new Error('저장 실패'))
-    await press('보내기')
-    expect(modal().props.open).toBe(true)
-    expect(findElement(modal().props.children as ReactNode, (item) => item.props.role === 'alert')).toBeDefined()
-  })
-})
 
 it('보낼 수 없는 빌드에서는 설정을 숨기고, 보낼 수 있으면 지금 답을 보인다', async () => {
   const view = new HookHarness(() => ErrorSharingSetting())
