@@ -16,6 +16,7 @@ from thebooth.screen_layout import (
     Split,
 )
 from thebooth.tone import Shade, Tone
+from thebooth.tracker_color import TrackerSlot
 from thebooth.visualizer.common import (
     LEVEL_RATE,
     LyricWord,
@@ -64,7 +65,7 @@ class SceneLayout(TypedDict):
     panels_stay: bool
     # 같은 그림을 확대해 한 번 더 놓는 칸
     closeup: NotRequired[PictureCloseup]
-    # 비주얼라이저나 확대한 그림 대신 사진·영상을 보이는 칸. 세로 화면에만 있다
+    # 사진·영상을 넣은 칸. 세로 화면에만 있다. 트래커를 그리는 칸에서는 그 뒤에 깐다
     media: NotRequired[dict[MediaSlot, LayerBox]]
     # 비주얼라이저 세 칸의 테두리를 모두 뺄지. 칸 사이의 줄은 자막이 긋는다
     ruled: NotRequired[bool]
@@ -92,6 +93,25 @@ class VisualizerBoxes(TypedDict):
     sixth: NotRequired[LayerBox]
 
 
+class BackdropPaint(TypedDict):
+    """배경 위에 트래커를 그리는 법. 값마다 배경의 그 시각 것이고, 사진은 하나다."""
+
+    # 배경을 누르는 바탕색의 진하기(0~1)
+    veil: list[float]
+    # 배경을 따라간 색과 박에 번쩍이는 상자의 색(#rrggbb). 배경에 색이 거의 없으면 없다
+    ink: NotRequired[list[str]]
+    strike: NotRequired[list[str]]
+
+
+class SlotBackdrop(TypedDict):
+    """트래커 뒤에 깐 사진이나 영상에서 잰 것. 영상은 되풀이되므로 끝 값이 첫 값으로 이어진다."""
+
+    # 초당 값의 수
+    rate: float
+    dark: BackdropPaint
+    light: BackdropPaint
+
+
 class VisualizerScene(TypedDict):
     notes: list[VocalNote]
     levels: list[float]
@@ -103,6 +123,8 @@ class VisualizerScene(TypedDict):
     sound: NotRequired[VisualizerSound]
     # 가사 글자를 그리는 스타일을 골랐을 때만 보낸다
     words: NotRequired[list[LyricWord]]
+    # 세로 화면에서 사진·영상 위에 트래커를 그릴 때만 보낸다
+    backdrops: NotRequired[dict[TrackerSlot, SlotBackdrop]]
 
 
 class LayerTile(TypedDict):

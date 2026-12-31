@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import type { Api, MediaSlot, SceneLayout } from '@/lib/api'
 import { boxPlace } from './picturePlace'
@@ -7,7 +7,10 @@ import { filledSlots, type SlotFiles } from './slotMedia'
 const FILLED = 'absolute object-cover object-center'
 type Place = ReturnType<typeof boxPlace>
 
-function SlotVideo({ url, playing, style }: { url: string; playing: boolean; style: Place }) {
+export type SlotPlayers = Map<MediaSlot, HTMLVideoElement>
+interface VideoProps { url: string; slot: MediaSlot; playing: boolean; style: Place; players?: RefObject<SlotPlayers> }
+
+function SlotVideo({ url, slot, playing, style, players }: VideoProps) {
   const video = useRef<HTMLVideoElement>(null)
   useAbortableEffect((signal) => {
     const player = video.current
@@ -25,18 +28,24 @@ function SlotVideo({ url, playing, style }: { url: string; playing: boolean; sty
     document.addEventListener('visibilitychange', sync)
     signal.addEventListener('abort', () => document.removeEventListener('visibilitychange', sync))
   }, [url, playing])
+  useAbortableEffect((signal) => {
+    const [player, known] = [video.current, players?.current]
+    if (!player || !known) return
+    known.set(slot, player)
+    signal.addEventListener('abort', () => { if (known.get(slot) === player) known.delete(slot) })
+  }, [url, slot, players])
   return <video ref={video} src={url} muted loop playsInline preload="auto" className={FILLED} style={style} />
 }
 
-interface Props { api: Pick<Api, 'slotMediaUrl'>; songId: string; files: SlotFiles; layout: SceneLayout | undefined; playing: boolean }
+interface Props { api: Pick<Api, 'slotMediaUrl'>; songId: string; files: SlotFiles; layout: SceneLayout | undefined; playing: boolean; players?: RefObject<SlotPlayers> }
 
-export function SlotMediaView({ api, songId, files, layout, playing }: Props) {
+export function SlotMediaView({ api, songId, files, layout, playing, players }: Props) {
   const place = (slot: MediaSlot) => layout?.media?.[slot]
   return <>{filledSlots(files).map((slot) => {
     const file = files[slot]; const box = place(slot)
     if (!file || !box) return null
     const url = api.slotMediaUrl(songId, slot, file.filename)
     const style = boxPlace(box, layout?.name)
-    return file.kind === 'video' ? <SlotVideo key={url} url={url} playing={playing} style={style} /> : <img key={url} src={url} alt="" className={FILLED} style={style} />
+    return file.kind === 'video' ? <SlotVideo key={url} url={url} slot={slot} playing={playing} style={style} players={players} /> : <img key={url} src={url} alt="" className={FILLED} style={style} />
   })}</>
 }

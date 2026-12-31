@@ -15,6 +15,7 @@ from thebooth.server.contract.common import UNUSED, MrMethod, SongStatus, Varian
 from thebooth.server.contract.jobs import AlignmentIssues, JobSnapshot
 from thebooth.slot_media import MediaKind
 from thebooth.tone import Tone, ToneChoice
+from thebooth.tracker_color import TrackerColors
 from thebooth.video_options import Background as VideoBackground
 from thebooth.video_options import Resolution
 from thebooth.visualizer.common import ScreenTheme, SmallView, SoundSource, SquareView, WideView
@@ -56,6 +57,7 @@ class PortraitDefaults(TypedDict):
     lyric_scale: NotRequired[int]
     outlines_off: NotRequired[list[OutlineArea]]
     box_tone: NotRequired[Tone]
+    tracker_colors: NotRequired[TrackerColors]
 
 
 class ExportDefaults(TypedDict):

@@ -1,4 +1,4 @@
-"""세로 화면의 칸에 비주얼라이저 대신 넣은 사진과 영상의 기록.
+"""세로 화면의 칸에 비주얼라이저 대신, 또는 트래커 뒤에 넣은 사진과 영상의 기록.
 
 파일은 곡 폴더에 두고, 이름에 칸 이름과 내용 해시를 넣는다. 내용이 바뀌면 이름도 바뀌어
 앱 화면이 옛 파일을 다시 쓰지 않는다. 파일을 넣고 빼는 일은 `song_slot_media`가 한다.
@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from contextlib import suppress
 from pathlib import Path
 from typing import Literal
@@ -18,6 +19,7 @@ from thebooth.video_options import IMAGE_EXTENSIONS
 
 type MediaKind = Literal["image", "video"]
 VIDEO_SUFFIX = ".mp4"
+_COLOR_RECORD = ".colors.json"
 _FILE_RE = re.compile(
     r"slot-(square|wide|second|third|fourth|fifth|sixth|closeup)-[0-9a-f]{16}(\.[a-z0-9]+)",
     re.ASCII,
@@ -55,10 +57,24 @@ def check_slots[Media: SlotMedia](files: dict[MediaSlot, Media]) -> dict[MediaSl
     return files
 
 
+def color_record(folder: Path, filename: str, ratio: float) -> Path:
+    """트래커 뒤에 깐 파일의 색을 칸 비율마다 남기는 곳."""
+    return folder / "preview" / f"{filename}.{round(ratio * 1000)}{_COLOR_RECORD}"
+
+
+def discard_colors(folder: Path, kept: Collection[str] = ()) -> None:
+    """`kept`에 없는 파일의 색 기록을 비율과 관계없이 모두 지운다."""
+    for record in (folder / "preview").glob(f"slot-*{_COLOR_RECORD}"):
+        if ".".join(record.name.split(".")[:2]) not in kept:
+            with suppress(OSError):
+                record.unlink()
+
+
 def discard_unused(folder: Path, files: SlotFiles) -> None:
-    """기록에 없는 칸 파일을 지운다. 재생 중이라 지우지 못한 파일은 다음에 지운다."""
+    """기록에 없는 칸 파일과 그 색 기록을 지운다. 재생 중이라 지우지 못한 파일은 다음에 지운다."""
     used = {media.filename for media in files.values()}
     for path in folder.glob("slot-*"):
         if _FILE_RE.fullmatch(path.name) and path.name not in used:
             with suppress(OSError):
                 path.unlink()
+    discard_colors(folder, used)

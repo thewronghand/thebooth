@@ -20,6 +20,7 @@ from thebooth.screen_layout import (
 from thebooth.slot_media import SlotFiles, check_slots
 from thebooth.subtitle_look import SubtitleExtras
 from thebooth.tone import Tone, ToneChoice
+from thebooth.tracker_color import TrackerColors
 from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
 from thebooth.visualizer.common import (
     DEFAULT_SOURCE,
@@ -177,6 +178,8 @@ class PortraitSettings(StrictModel):
     # 외곽선을 끈 영역. 정하지 않으면 모든 영역에 있다.
     outlines_off: PortraitOutlinesOff = Field(default=None, exclude_if=lambda value: value is None)
     box_tone: PortraitTone = Field(default=None, exclude_if=lambda value: value is None)
+    # 트래커를 그린 칸의 색. 빈 것은 정하지 않은 것과 같다.
+    tracker_colors: TrackerColors | None = Field(default=None, exclude_if=lambda value: not value)
 
 
 def _chosen_portrait(value: PortraitSettings | None) -> PortraitSettings | None:

@@ -2,11 +2,13 @@ import { SegmentedControl } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import { LockTip } from '@/components/LockTip'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
-import type { AnyLayout, MediaSlot, ScreenTheme, SlotName, SoundSource, SquareView } from '@/lib/api'
+import type { AnyLayout, MediaSlot, ScreenTheme, SlotName, SoundSource, SquareView, TrackerColors } from '@/lib/api'
+import type { Tone } from './live/palette'
 import { PickSection } from './PickSection'
-import type { SlotFiles } from './slotMedia'
+import { takesBackdrop, type SlotFiles } from './slotMedia'
 import { AddSlotFile, RemoveSlotFile } from './SlotFileActions'
 import { SLOT_NAMES, type NamedSlot, type PickedSlot } from './slotNames'
+import { TrackerColorPicker } from './TrackerColorPicker'
 import type { AreaPick } from './useAreaPick'
 import { ViewPicker } from './ViewPicker'
 import { SOURCE_NAMES, WIDE_GROUPS, drawsDots, drawsSound, viewGroups, type SlotSources, type VisualizerSlots } from './visualizer'
@@ -14,6 +16,8 @@ import { SOURCE_NAMES, WIDE_GROUPS, drawsDots, drawsSound, viewGroups, type Slot
 const SMALL_SLOTS: ReadonlySet<SlotName> = new Set<SlotName>(['third', 'fourth', 'fifth', 'sixth'])
 
 export interface SlotFileControl { files: SlotFiles; changing: MediaSlot | null; onAdd: (slot: PickedSlot) => void; onRemove: (slot: PickedSlot) => void }
+
+export interface TrackerColorControl { colors: TrackerColors; tone: Tone; onChange: (colors: TrackerColors) => void }
 
 interface Props {
   label: string
@@ -26,6 +30,7 @@ interface Props {
   viewsLocked?: boolean
   pick: AreaPick
   media?: SlotFileControl
+  trackerColor?: TrackerColorControl
   outline?: (slot: PickedSlot, place: string) => ReactNode
   onChange: (slots: VisualizerSlots, slot: PickedSlot) => void
   onSourcesChange?: (sources: SlotSources) => void
@@ -45,21 +50,23 @@ function sourceNote(view: SquareView | undefined, source: SoundSource = 'both'):
   return source !== 'both' && drawsSound(view) ? SOURCE_NAMES[source] : null
 }
 
-export function VisualizerPicker({ label, slots, sources = {}, layout, theme, dots, disabled, viewsLocked = false, pick, media, outline, onChange, onSourcesChange }: Props) {
+export function VisualizerPicker({ label, slots, sources = {}, layout, theme, dots, disabled, viewsLocked = false, pick, media, trackerColor, outline, onChange, onSourcesChange }: Props) {
   const style = useVisualizerStyle(theme)
   const look = { style, dots: drawsDots(style, dots) }
   const names = SLOT_NAMES[layout ?? 'full']
-  const control = (slot: PickedSlot, place: string) => ({ place, look, disabled, viewsLocked, open: slot === pick.opened, onOpen: () => pick.open(slot), onClose: pick.close, file: media?.files[slot], changing: media?.changing === slot, action: media?.files[slot] ? <RemoveSlotFile place={place} file={media.files[slot]} disabled={disabled} onClick={() => media.onRemove(slot)} /> : null })
+  const covered = (slot: PickedSlot) => takesBackdrop(slots[slot]) ? undefined : media?.files[slot]
+  const control = (slot: PickedSlot, place: string) => ({ place, look, disabled, viewsLocked, open: slot === pick.opened, onOpen: () => pick.open(slot), onClose: pick.close, file: covered(slot), changing: media?.changing === slot, action: media?.files[slot] ? <RemoveSlotFile place={place} file={media.files[slot]} behind={takesBackdrop(slots[slot])} disabled={disabled} onClick={() => media.onRemove(slot)} /> : null })
   const settings = (slot: PickedSlot, place: string, source: ReactNode = null) => (media || source || outline) && <>
-    {media && <AddSlotFile place={place} file={media.files[slot]} disabled={disabled} onClick={() => { pick.close(); media.onAdd(slot) }} />}
+    {media && <AddSlotFile place={place} file={media.files[slot]} behind={takesBackdrop(slots[slot])} disabled={disabled} onClick={() => { pick.close(); media.onAdd(slot) }} />}
     {source}
     {outline?.(slot, place)}
   </>
+  const trackerColors = (slot: SlotName, place: string) => trackerColor && takesBackdrop(slots[slot]) && <TrackerColorPicker place={place} color={trackerColor.colors[slot]} backed={media?.files[slot] !== undefined} tone={trackerColor.tone} disabled={disabled || viewsLocked} onChange={(color) => trackerColor.onChange({ ...trackerColor.colors, [slot]: color })} />
   const section = (slot: PickedSlot, place: string, content: ReactNode) => <PickSection key={slot} area={slot} pick={pick}><fieldset className="min-w-0">
     <legend className="mb-1 text-xs text-slate-500">{place}</legend>
     {content}
   </fieldset></PickSection>
-  const squareSlot = ([slot, place]: NamedSlot) => section(slot, place, <ViewPicker {...control(slot, place)} view={slots[slot] ?? 'off'} groups={viewGroups(SMALL_SLOTS.has(slot))} note={media?.files[slot] ? null : sourceNote(slots[slot], sources[slot])} settings={settings(slot, place, onSourcesChange && <SourceSwitch place={place} view={slots[slot]} filled={media?.files[slot] !== undefined} source={sources[slot]} disabled={disabled || viewsLocked} onChange={(source) => onSourcesChange({ ...sources, [slot]: source })} />)} onChange={(view) => onChange({ ...slots, [slot]: view }, slot)} />)
+  const squareSlot = ([slot, place]: NamedSlot) => section(slot, place, <ViewPicker {...control(slot, place)} view={slots[slot] ?? 'off'} groups={viewGroups(SMALL_SLOTS.has(slot))} note={covered(slot) ? null : sourceNote(slots[slot], sources[slot])} settings={settings(slot, place, onSourcesChange && <>{trackerColors(slot, place)}<SourceSwitch place={place} view={slots[slot]} filled={covered(slot) !== undefined} source={sources[slot]} disabled={disabled || viewsLocked} onChange={(source) => onSourcesChange({ ...sources, [slot]: source })} /></>)} onChange={(view) => onChange({ ...slots, [slot]: view }, slot)} />)
   return <fieldset className="min-w-0 space-y-2">
     <legend className="mb-2 px-2 font-medium">{label}</legend>
     {names.squares.map(squareSlot)}

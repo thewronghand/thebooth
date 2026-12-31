@@ -137,7 +137,7 @@ def test_files_are_put_in_replaced_and_taken_out_over_the_api(
         assert send("third", clip(tmp_path)).json()["slot_media"]["third"] == second
         assert stored(lib, song.id) == {second["filename"]}
 
-        for wrong in (tmp_path / "없음.png", clip(tmp_path, "a.gif"), "relative.png"):
+        for wrong in (tmp_path / "없음.png", clip(tmp_path, "a.bmp"), "relative.png"):
             answer = send("third", wrong)
             assert answer.status_code == 400 and answer.json()["error"]
         fake = clip(tmp_path, "가짜.png", b"not a picture")

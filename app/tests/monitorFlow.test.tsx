@@ -12,6 +12,7 @@ import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
 import { PictureCloseup, VideoEcho } from '@/features/editor/PictureCloseup'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import type { ShownScene } from '@/features/editor/live/LiveVisualizer'
+import { SlotMediaView } from '@/features/editor/SlotMediaView'
 import { PickButtons } from '@/features/editor/PickButtons'
 import type { SceneArrival } from '@/features/editor/useSteadyPreview'
 import { applyLook } from '@/features/theme/theme'
@@ -108,6 +109,44 @@ it('비주얼라이저 칸을 켜면 어떤 조합이든 재생 키를 실어 �
   expect(order.indexOf('SlotMediaView')).toBeLessThan(order.indexOf('SubtitleCanvas'))
   views = { squareView: 'off', wideView: 'off' }; parent.rerender(); await settle()
   expect(layer()).toBeUndefined()
+})
+
+it('트래커 칸의 파일은 그림 아래에, 다른 칸의 파일은 그림 위에 놓고, 음표가 없으면 모두 위에 놓는다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: '', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const [tracked, covered] = ['1', '2'].map((name) => ({ filename: `slot-${name}.mp4`, original_name: name, kind: 'video' as const }))
+  let shown: Song = { ...song, slot_media: { third: tracked, fourth: covered } }
+  let colors: MonitorSettings['trackerColors'] = { third: 'auto' }
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: shown, settings: { ...settings, layout: 'duo', squareView: 'radar', wideView: 'off', thirdView: 'tracker', fourthView: 'wave', trackerColors: colors }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    const player = findElement(tree, (item) => item.type === 'video')
+    if (player) setRef(player, video)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const layers = () => ((element(parent!.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.children as unknown[]).flat().filter(Boolean) as Element[])
+    .flatMap((item): unknown[] => item.type === LiveVisualizer ? ['그림'] : item.type === SlotMediaView ? [Object.keys(item.props.files as object)] : [])
+  const live = () => element(parent!.tree, (item) => item.type === LiveVisualizer).props
+  await settle()
+  expect(layers()).toEqual([['third'], '그림', ['fourth']])
+  expect(live()).toMatchObject({ split: { third: 'tracker', fourth: 'off' }, trackers: { backed: ['third'], colors: { third: 'auto' } } })
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ third_view: 'tracker', fourth_view: 'off', media_slots: ['third', 'fourth'] }))
+  const first = live()
+  const players = element(parent.tree, (item) => item.type === SlotMediaView).props.players as { current: Map<string, { currentTime: number }> }
+  const time = (first.trackers as { time: (slot: string) => number }).time
+  expect(time('third')).toBe(0)
+  players.current.set('third', { currentTime: 3.5 })
+  expect(time('third')).toBe(3.5)
+  parent.rerender(); await settle()
+  expect(live().trackers).toBe(first.trackers)
+  colors = { third: 'pink' }; parent.rerender(); await settle()
+  expect(live()).toMatchObject({ revision: first.revision, trackers: { colors } })
+  shown = { ...shown, slot_media: { third: { ...tracked, filename: 'slot-3.mp4' }, fourth: covered } }; parent.rerender(); await settle()
+  expect(live().revision).not.toBe(first.revision)
+  shown = { ...shown, status: { ...song.status, notes: 'none' } }; parent.rerender(); await settle()
+  expect(layers()).toEqual([['third', 'fourth']])
 })
 
 it('테마를 바꾸면 그 테마의 자막을 다시 받아 그 테마의 글꼴로 새로 그린다', async () => {

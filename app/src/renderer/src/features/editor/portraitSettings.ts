@@ -1,11 +1,12 @@
-import type { PortraitDefaults, SlotName } from '@/lib/api'
+import type { PortraitDefaults, SlotName, TrackerColors } from '@/lib/api'
 import type { EditorSettings, MonitorSettings } from './monitorSettings'
 import { uprightOutlines, type OutlinesOff } from './outlines'
+import { keptColors } from './trackerColors'
 import { UPRIGHT_LAYOUTS, type UprightLayout } from './uprightLayout'
 import { SLOTS, drawsSound, savedSources, slotsOf, sourceQuery, type SlotSources, type VisualizerSlots } from './visualizer'
 
 type ChosenViews = Partial<VisualizerSlots>
-export interface PortraitSettings extends ChosenViews { layout: UprightLayout; sources: SlotSources; lyricScale: number; outlinesOff: OutlinesOff; boxTone: 'dark' | 'light' }
+export interface PortraitSettings extends ChosenViews { layout: UprightLayout; sources: SlotSources; trackerColors: TrackerColors; lyricScale: number; outlinesOff: OutlinesOff; boxTone: 'dark' | 'light' }
 
 const DEFAULT_LAYOUT: UprightLayout = 'panel'
 
@@ -29,6 +30,7 @@ export function portraitSettings(saved: PortraitDefaults | null | undefined): Po
     fifth: saved?.fifth_view,
     sixth: saved?.sixth_view,
     sources: savedSources(saved),
+    trackerColors: saved?.tracker_colors ?? {},
     lyricScale: saved?.lyric_scale ?? 100,
     outlinesOff: saved?.outlines_off ?? [],
     boxTone: saved?.box_tone ?? 'light'
@@ -58,7 +60,7 @@ function keepsSource(portrait: PortraitSettings, slot: SlotName): boolean {
 }
 
 export function portraitPatch(portrait: PortraitSettings): PortraitDefaults | null {
-  const { layout, square, wide, second, third, fourth, fifth, sixth, sources, lyricScale, outlinesOff, boxTone } = portrait
+  const { layout, square, wide, second, third, fourth, fifth, sixth, sources, trackerColors, lyricScale, outlinesOff, boxTone } = portrait
   const outlines = uprightOutlines(outlinesOff)
   const kept = Object.fromEntries(SLOTS.filter((slot) => sources[slot] !== 'both' && keepsSource(portrait, slot)).map((slot) => [slot, sources[slot]]))
   const patch: PortraitDefaults = {
@@ -73,7 +75,8 @@ export function portraitPatch(portrait: PortraitSettings): PortraitDefaults | nu
     ...sourceQuery(kept),
     ...(lyricScale === 100 ? {} : { lyric_scale: lyricScale }),
     ...(outlines.length > 0 ? { outlines_off: outlines } : {}),
-    ...(boxTone === 'light' ? {} : { box_tone: boxTone })
+    ...(boxTone === 'light' ? {} : { box_tone: boxTone }),
+    ...keptColors(trackerColors, (slot) => portrait[slot] === 'tracker')
   }
   return Object.keys(patch).length > 0 ? patch : null
 }
@@ -91,6 +94,7 @@ export function uprightSettings({ portrait, ...shared }: EditorSettings): Monito
     fifthView: views.fifth,
     sixthView: views.sixth,
     sources: portrait.sources,
+    trackerColors: portrait.trackerColors,
     lyricScale: portrait.lyricScale,
     outlinesOff: portrait.outlinesOff,
     boxTone: portrait.boxTone

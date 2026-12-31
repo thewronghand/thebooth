@@ -25,6 +25,7 @@ from thebooth.progress import Progress
 from thebooth.screen_layout import SMALL_AREAS, MediaSlot, OutlineArea
 from thebooth.slot_media import MediaKind
 from thebooth.tone import Tone
+from thebooth.tracker_color import TrackerColors, TrackerSlot
 from thebooth.visualizer.common import (
     SMALL_STYLES,
     LyricWord,
@@ -32,7 +33,7 @@ from thebooth.visualizer.common import (
     SlotSources,
     VisualizerStyle,
 )
-from thebooth.visualizer.payload import SceneLayout, VisualizerBoxes
+from thebooth.visualizer.payload import SceneLayout, SlotBackdrop, VisualizerBoxes
 from thebooth.visualizer.sound import VisualizerSound
 
 if TYPE_CHECKING:
@@ -77,6 +78,9 @@ class Visualizer:
     sources: SlotSources = SlotSources()
     words: Sequence[LyricWord] = ()
     outlines_off: Sequence[OutlineArea] = ()
+    # 트래커를 그리는 칸에서 고른 색과, 그 뒤에 깐 사진·영상에서 잰 것
+    colors: TrackerColors = field(default_factory=dict)
+    backdrops: dict[TrackerSlot, SlotBackdrop] = field(default_factory=dict)
 
     @property
     def bare(self) -> list[OutlineArea]:
@@ -92,7 +96,7 @@ class Visualizer:
 
 @dataclass(frozen=True)
 class SlotFile:
-    """세로 화면의 칸에 비주얼라이저 대신 넣은 사진이나 영상."""
+    """세로 화면의 칸에 비주얼라이저 대신, 또는 트래커 뒤에 넣은 사진이나 영상."""
 
     kind: MediaKind
     file: Path
@@ -225,6 +229,10 @@ def _visualizer(scene: Visualizer, add: Callable[[str], str]) -> dict[str, objec
     if scene.sound:
         drawn["sound"] = scene.sound
         chosen["sources"] = scene.sources._asdict()
+    if scene.colors:
+        chosen["tracker_colors"] = scene.colors
+    if scene.backdrops:
+        drawn["backdrops"] = scene.backdrops
     if scene.words:
         drawn["words"] = [list(word) for word in scene.words]
     chosen["file"] = add(_json(drawn))

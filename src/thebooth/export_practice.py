@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
@@ -13,9 +14,11 @@ from thebooth import (
     phone_fonts,
     practice_file,
     preview_video,
+    slot_backdrop,
     subtitles,
 )
 from thebooth.export_plan import Screen, portrait_look, subtitle_look, subtitled
+from thebooth.portrait import PortraitScreen
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
 from thebooth.song import ExportSettings, Song
@@ -91,6 +94,30 @@ def _visualizer(
     )
 
 
+def _portrait_visualizer(
+    scene: Scene | None,
+    upright: PortraitScreen,
+    options: ExportSettings,
+    style: VisualizerStyle,
+    folder: Path,
+    ffmpeg: Path | None,
+) -> practice_file.Visualizer | None:
+    drawn = _visualizer(scene, upright.shade, options, style)
+    if scene is None or drawn is None:
+        return None
+    return replace(
+        drawn,
+        colors=upright.colors,
+        backdrops=slot_backdrop.backdrops(
+            folder,
+            upright.media,
+            media_boxes(upright.layout, upright.media),
+            scene.slots,
+            ffmpeg,
+        ),
+    )
+
+
 def _content(
     song: Song,
     options: ExportSettings,
@@ -113,9 +140,13 @@ def _content(
                 upright.layout.split, upright.shade, media_boxes(upright.layout, upright.media)
             ),
             subtitles=_subtitles(
-                screen, screen.portrait_scene, lambda theme: portrait_look(look(theme), upright)
+                screen,
+                screen.portrait_scene,
+                lambda theme: portrait_look(look(theme), upright, screen.portrait_scene),
             ),
-            visualizer=_visualizer(screen.portrait_scene, upright.shade, options, visualizer_style),
+            visualizer=_portrait_visualizer(
+                screen.portrait_scene, upright, options, visualizer_style, folder, prepared.ffmpeg
+            ),
             media={
                 slot: practice_file.SlotFile(media.kind, folder / media.filename)
                 for slot, media in upright.media.items()

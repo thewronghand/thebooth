@@ -67,6 +67,13 @@ it('세로 칸의 사진·영상은 칸마다 주소를 만들어 미리보기�
   create.mockRestore(); revoke.mockRestore()
 })
 
+it('폰도 칸마다 고른 트래커 색을 미리보기와 같은 설정으로 받는다', async () => {
+  const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice-portrait.boothplay')))
+  const portrait = { ...file.portrait!, visualizer: { ...file.portrait!.visualizer!, trackerColors: { third: 'auto', fourth: 'pink' } as const } }
+  expect(practiceView({ ...file, portrait }).upright!.settings.trackerColors).toEqual({ third: 'auto', fourth: 'pink' })
+  expect(practiceView(file).upright!.settings.trackerColors).toBeUndefined()
+})
+
 it('화면이 열려 있어도 칸에 넣은 파일의 원본 바이트는 메모리에서 풀린다', async () => {
   setFlagsFromString('--expose-gc')
   const collect = runInNewContext('gc') as () => void

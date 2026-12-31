@@ -26,7 +26,7 @@ from thebooth.project.file import (
     unpacked,
 )
 from thebooth.project.workspace import state, workspace_digests
-from thebooth.slot_media import discard_unused
+from thebooth.slot_media import discard_colors, discard_unused
 from thebooth.song import ID_RE, Background, ProjectLink, Song
 from thebooth.song_source import ingest_source
 from thebooth.video_options import IMAGE_EXTENSIONS
@@ -182,6 +182,8 @@ def _overwrite(lib: Library, existing: Song, file: _OpenedFile) -> OpenResult:
         },
     )
     lib.save(song)
+    # 이름이 같아도 내용이 다를 수 있으므로 색을 다시 잰다.
+    discard_colors(lib.folder(existing.id))
     discard_unused(lib.folder(existing.id), song.slot_media)
     return OpenResult(song_id=existing.id, restored=True)
 

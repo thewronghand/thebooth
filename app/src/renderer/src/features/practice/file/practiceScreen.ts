@@ -1,6 +1,7 @@
-import type { AnyLayout, LayerBox, LayoutChoice, LyricWord, MediaSlot, PictureCloseup, SceneLayout, SmallView, SoundBands, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
+import type { AnyLayout, BackdropPaint, LayerBox, LayoutChoice, LyricWord, MediaSlot, PictureCloseup, SceneLayout, SlotBackdrop, SlotName, SmallView, SoundBands, SoundSource, SourceSound, SquareView, TrackerColors, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
 import { OUTLINE_AREAS, type OutlinesOff } from '@/features/editor/outlines'
 import { MEDIA_SLOTS } from '@/features/editor/slotMedia'
+import { TRACKER_COLORS } from '@/features/editor/trackerColors'
 import { UPRIGHT_LAYOUTS, isUpright } from '@/features/editor/uprightLayout'
 import { SLOTS, SMALL_VIEWS, SQUARE_VIEWS, WIDE_VIEWS, type SlotSources } from '@/features/editor/visualizer'
 import { box, broken, fields, flag, json, list, matched, media, number, oneOf, text, whole, type Bytes, type PracticeMedia } from './practiceFields'
@@ -10,7 +11,7 @@ export const LAYOUTS = ['tall', 'sheet', 'collage', 'strip', 'gauge', 'scene'] a
 const SOURCES = ['vocals', 'mr', 'both'] as const satisfies readonly SoundSource[]
 const TONES = ['dark', 'light'] as const
 
-export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; third?: SmallView; fourth?: SmallView; fifth?: SmallView; sixth?: SmallView; sources?: SlotSources; outlinesOff?: OutlinesOff; opacity: number; scene: VisualizerScene }
+export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; third?: SmallView; fourth?: SmallView; fifth?: SmallView; sixth?: SmallView; sources?: SlotSources; trackerColors?: TrackerColors; outlinesOff?: OutlinesOff; opacity: number; scene: VisualizerScene }
 export type ThemeSubtitles = Partial<Record<VisualizerStyle, string>>
 export interface PracticePortrait { layout: SceneLayout; subtitles: ThemeSubtitles; visualizer: PracticeVisualizer | null; media: Partial<Record<MediaSlot, PracticeMedia>> }
 
@@ -84,6 +85,26 @@ function readSources(value: unknown): SlotSources {
   return Object.fromEntries(SLOTS.flatMap((slot) => (slot === 'fifth' || slot === 'sixth') && sources[slot] === undefined ? [] : [[slot, oneOf(sources[slot], SOURCES)]]))
 }
 
+function readBackdrop(value: unknown): SlotBackdrop {
+  const backdrop = fields(value)
+  const paint = (value: unknown): BackdropPaint => {
+    const { veil, ink, strike } = fields(value)
+    const veils = list(veil).map((part) => number(part, 0, 1))
+    const colors = (part: unknown): string[] => {
+      const found = list(part).map((color) => matched(color, /^#[0-9a-f]{6}$/))
+      if (found.length !== veils.length) throw broken()
+      return found
+    }
+    if (veils.length === 0) throw broken()
+    return { veil: veils, ...(ink === undefined ? {} : { ink: colors(ink) }), ...(strike === undefined ? {} : { strike: colors(strike) }) }
+  }
+  return { rate: number(backdrop.rate, 0.1), dark: paint(backdrop.dark), light: paint(backdrop.light) }
+}
+
+function readTrackers<Value>(value: unknown, read: (value: unknown) => Value): Partial<Record<SlotName, Value>> {
+  return Object.fromEntries(Object.entries(fields(value)).map(([slot, item]) => [oneOf(slot, SLOTS), read(item)]))
+}
+
 export function readVisualizer(value: unknown, notes: VocalNote[], layout: SceneLayout | undefined, file: (name: unknown) => Bytes): PracticeVisualizer | null {
   if (value === null) return null
   const chosen = fields(value)
@@ -102,6 +123,7 @@ export function readVisualizer(value: unknown, notes: VocalNote[], layout: Scene
     ...(sixth ? { sixth: oneOf(chosen.sixth, SMALL_VIEWS) } : {}),
     ...(chosen.sources === undefined ? {} : { sources: readSources(chosen.sources) }),
     ...(chosen.outlines_off === undefined ? {} : { outlinesOff: list(chosen.outlines_off).map((area) => oneOf(area, OUTLINE_AREAS)) }),
+    ...(chosen.tracker_colors === undefined ? {} : { trackerColors: readTrackers(chosen.tracker_colors, (color) => oneOf(color, TRACKER_COLORS)) }),
     opacity: number(chosen.opacity, 0, 100),
     scene: {
       notes,
@@ -114,6 +136,7 @@ export function readVisualizer(value: unknown, notes: VocalNote[], layout: Scene
       boxes: { square: box(boxes.square), wide: box(boxes.wide), ...(second ? { second: box(boxes.second) } : {}), ...(small ? { third: box(boxes.third), fourth: box(boxes.fourth) } : {}), ...(fifth ? { fifth: box(boxes.fifth) } : {}), ...(sixth ? { sixth: box(boxes.sixth) } : {}) },
       ...(drawn.sound === undefined ? {} : { sound: readSound(drawn.sound) }),
       ...(drawn.words === undefined ? {} : { words: list(drawn.words).map(readWord) }),
+      ...(drawn.backdrops === undefined ? {} : { backdrops: readTrackers(drawn.backdrops, readBackdrop) }),
       ...(layout ? { layout } : {})
     }
   }

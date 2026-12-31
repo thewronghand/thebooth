@@ -113,6 +113,27 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect(await problemOf(changed((screen) => { screen.layout.media.third = [1, 2, 3] }))).toBe('broken')
   })
 
+  it('트래커 색과 배경에서 잰 색을 읽고, 없는 파일은 전과 같으며, 이름이나 값이 잘못되면 거절한다', async () => {
+    const data = new Uint8Array(readFileSync(resolve('tests/fixtures/practice-media.boothplay')))
+    const old = (await readPracticeFile(data)).portrait!.visualizer!
+    expect([old.trackerColors, old.scene.backdrops]).toEqual([undefined, undefined])
+    const { 'manifest.json': raw, ...files } = unzipSync(data)
+    const paint = { veil: [0.3, 0.5], ink: ['#ff0000', '#0000ff'], strike: ['#00ff00', '#ffffff'] }
+    const opened = (colors: unknown, backdrops: unknown) => {
+      const manifest = JSON.parse(strFromU8(raw)) as Manifest
+      const chosen = (manifest.screen.portrait as { visualizer: { file: string; tracker_colors: unknown } }).visualizer
+      chosen.tracker_colors = colors
+      const scene = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files[chosen.file])) as object, backdrops }))
+      manifest.files[chosen.file] = listed(scene)
+      return zipped({ ...files, [chosen.file]: scene }, manifest, /^(audio|background|subtitles-|portrait)/)
+    }
+    const backdrop = { rate: 2, dark: paint, light: { veil: [0.25] } }
+    const read = (await readPracticeFile(opened({ third: 'auto', fourth: 'pink' }, { third: backdrop }))).portrait!.visualizer!
+    expect([read.trackerColors, read.scene.backdrops]).toEqual([{ third: 'auto', fourth: 'pink' }, { third: backdrop }])
+    for (const colors of [{ third: 'cyan' }, { wide: 'pink' }, ['pink']]) expect(await problemOf(opened(colors, {}))).toBe('broken')
+    for (const wrong of [{ rate: 0 }, { light: { veil: [] } }, { light: { veil: [2] } }, { light: undefined }, { dark: { ...paint, ink: ['#ff0000'] } }, { dark: { ...paint, strike: ['red', 'blue'] } }]) expect(await problemOf(opened({}, { third: { ...backdrop, ...wrong } })), JSON.stringify(wrong)).toBe('broken')
+  })
+
   it('가사·배경·비주얼라이저가 없는 파일과 음표가 없는 파일도 연다', async () => {
     const file = await readPracticeFile(rebuilt((manifest, files) => {
       manifest.screen = { resolution: '1920x1080', subtitles: null, background: { kind: 'solid' }, visualizer: null }

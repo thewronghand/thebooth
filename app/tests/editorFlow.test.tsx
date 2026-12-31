@@ -36,7 +36,7 @@ import { LyricScaleInput } from '@/features/editor/LyricScaleInput'
 import { PickSection } from '@/features/editor/PickSection'
 import { ViewPicker } from '@/features/editor/ViewPicker'
 import { AddSlotFile, RemoveSlotFile } from '@/features/editor/SlotFileActions'
-import { VisualizerPicker, type SlotFileControl } from '@/features/editor/VisualizerPicker'
+import { VisualizerPicker, type SlotFileControl, type TrackerColorControl } from '@/features/editor/VisualizerPicker'
 import type { AreaPick } from '@/features/editor/useAreaPick'
 import { OutlineCheck } from '@/features/editor/OutlineCheck'
 import type { OutlineArea } from '@/features/editor/outlines'
@@ -1464,6 +1464,35 @@ describe('편집기 상단과 화면 설정', () => {
         expect(monitorSettings()).toMatchObject({ thirdView: 'wave' })
         ;(element(parent!.tree, (item) => item.props['aria-label'] === '화면 방향').props.onValueChange as (to: string) => void)('landscape'); await settle()
         expect(visualizerPicker().props.media).toBeUndefined()
+      })
+      it('파일이 든 칸에서 트래커를 고르면 파일이 배경으로 남고, 다른 그림으로 바꾸면 빠진다', async () => {
+        const updateSong = vi.fn(async (_: string, { export_defaults }: { export_defaults: { portrait: object } }) => filled({ third: VIDEO }, export_defaults.portrait))
+        const deleteSlotMedia = vi.fn(async () => filled({}, { ...PORTRAIT, third_view: 'spectrum' }))
+        await open(filled({ third: VIDEO }), { updateSong, deleteSlotMedia })
+        await pickView({ third: 'tracker' }, 'third')
+        expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { portrait: { ...PORTRAIT, third_view: 'tracker' } } })
+        expect([deleteSlotMedia.mock.calls, media().files]).toEqual([[], { third: VIDEO }])
+        await pickView({ third: 'tracker' }, 'third')
+        expect(deleteSlotMedia).not.toHaveBeenCalled()
+        await pickView({ third: 'spectrum' }, 'third')
+        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third')
+      })
+      it('트래커 색은 칸마다 저장하고, 테마 색으로 돌리거나 다른 그림을 고르면 저장하지 않으며, 가로에는 없다', async () => {
+        const updateSong = vi.fn(async (_: string, { export_defaults }: { export_defaults: { portrait: object } }) => filled({}, export_defaults.portrait))
+        await open(filled({}, { layout: 'duo', third_view: 'tracker' }), { updateSong })
+        const color = () => visualizerPicker().props.trackerColor as TrackerColorControl
+        const saved = () => updateSong.mock.lastCall![1].export_defaults.portrait
+        expect(color()).toMatchObject({ colors: {}, tone: 'light' })
+        color().onChange({ third: 'blue' }); await settle()
+        expect(saved()).toEqual({ layout: 'duo', third_view: 'tracker', tracker_colors: { third: 'blue' } })
+        expect(monitorSettings()).toMatchObject({ trackerColors: { third: 'blue' } })
+        color().onChange({ third: undefined }); await settle()
+        expect(saved()).toEqual({ layout: 'duo', third_view: 'tracker' })
+        color().onChange({ third: 'auto' }); await settle()
+        await pickView({ third: 'wave' }, 'third')
+        expect(saved()).toEqual(PORTRAIT)
+        ;(element(parent!.tree, (item) => item.props['aria-label'] === '화면 방향').props.onValueChange as (to: string) => void)('landscape'); await settle()
+        expect(visualizerPicker().props.trackerColor).toBeUndefined()
       })
       it('레이아웃을 바꿔도 칸의 파일은 그대로이고, 음표가 없어도 칸에 넣을 수 있다', async () => {
         await open({ ...filled({ third: VIDEO }), note_count: 0, status: { ...song.status, notes: 'none' } }, { updateSong: vi.fn(async () => filled({ third: VIDEO }, { third_view: 'wave' })) })

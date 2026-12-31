@@ -15,6 +15,9 @@ IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
 VIDEO_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".mkv", ".webm"})
 VIDEO_FORMAT_WHITELIST = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
+# 칸에만 넣는다. 곡의 원본 영상이나 배경 이미지로는 받지 않는다.
+GIF_EXTENSION = ".gif"
+GIF_FORMAT_WHITELIST = "gif"
 VIDEO_UNREADABLE = "영상 파일을 읽을 수 없습니다. 올바른 영상 파일을 선택해 주세요."
 VIDEO_NO_AUDIO = "영상에 소리 트랙이 없습니다. 소리가 있는 영상을 선택해 주세요."
 VIDEO_FFMPEG_MISSING = "영상 파일을 쓰려면 먼저 환경 설정에서 ffmpeg를 받으세요."
@@ -62,7 +65,12 @@ DEFAULT_BACKDROP = Backdrop()
 
 
 def _first_frame(
-    path: Path, ffmpeg: Path, stream: str, level: str = "error", filters: str = "null"
+    path: Path,
+    ffmpeg: Path,
+    stream: str,
+    level: str = "error",
+    filters: str = "null",
+    formats: str = VIDEO_FORMAT_WHITELIST,
 ) -> subprocess.CompletedProcess[bytes]:
     """전체 디코딩 비용을 피하려 첫 프레임만 읽는다."""
     kind = "v" if stream == "V" else "a"
@@ -77,7 +85,7 @@ def _first_frame(
                 level,
                 "-xerror",
                 "-format_whitelist",
-                VIDEO_FORMAT_WHITELIST,
+                formats,
                 "-protocol_whitelist",
                 "file,pipe",
                 "-i",
@@ -108,9 +116,11 @@ def _first_frame(
         raise ValueError(VIDEO_UNREADABLE) from exc
 
 
-def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
+def _video_probe(
+    path: Path, ffmpeg: Path, stream: str, formats: str = VIDEO_FORMAT_WHITELIST
+) -> bool:
     """렌더는 복구 가능한 손상을 허용한다."""
-    result = _first_frame(path, ffmpeg, stream)
+    result = _first_frame(path, ffmpeg, stream, formats=formats)
     if result.returncode == 0:
         return True
     if b"matches no streams" in result.stderr:
@@ -118,9 +128,9 @@ def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
     raise ValueError(VIDEO_UNREADABLE)
 
 
-def has_picture(path: Path, ffmpeg: Path) -> bool:
+def has_picture(path: Path, ffmpeg: Path, formats: str = VIDEO_FORMAT_WHITELIST) -> bool:
     """앨범 아트를 제외한 영상 트랙이 있는지. 소리는 없어도 된다."""
-    return _video_probe(path, ffmpeg, "V")
+    return _video_probe(path, ffmpeg, "V", formats)
 
 
 def is_hdr(path: Path, ffmpeg: Path) -> bool:

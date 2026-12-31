@@ -6,7 +6,9 @@ import math
 from pathlib import Path
 from typing import IO, NamedTuple, Protocol
 
+from thebooth.gif_timing import GifTiming
 from thebooth.video_options import (
+    GIF_FORMAT_WHITELIST,
     VIDEO_FORMAT_WHITELIST,
     Backdrop,
     Closeup,
@@ -348,17 +350,24 @@ _TO_SDR = (
 )
 
 
-def clip_command(ffmpeg: Path, source: Path, target: Path, *, hdr: bool) -> list[str]:
-    """칸에서 되풀이할 짧은 영상(소리와 찍은 곳 정보 없음). 회전 정보는 ffmpeg가 먼저 적용한다."""
+def _clip_side(length: str) -> str:
+    return f"max(2,trunc(min({CLIP_SHORT_SIDE},{length})/2)*2)"
 
-    def side(length: str) -> str:
-        return f"max(2,trunc(min({CLIP_SHORT_SIDE},{length})/2)*2)"
 
-    size = f"scale=w='if(gt(iw,ih),-2,{side('iw')})':h='if(gt(iw,ih),{side('ih')},-2)'"
-    graph = f"scale=iw*sar:ih,setsar=1,{size},setsar=1,{_TO_SDR if hdr else ''}format=yuv420p"
+_CLIP_SIZE = (
+    "scale=iw*sar:ih,setsar=1,"
+    f"scale=w='if(gt(iw,ih),-2,{_clip_side('iw')})':h='if(gt(iw,ih),{_clip_side('ih')},-2)',"
+    "setsar=1"
+)
+
+
+def _clip(
+    ffmpeg: Path, source: Path, target: Path, formats: str, graph: str, *options: str
+) -> list[str]:
     return [
         *(str(ffmpeg), "-nostdin", "-hide_banner", "-loglevel", "error", "-y"),
-        *("-format_whitelist", VIDEO_FORMAT_WHITELIST, "-protocol_whitelist", "file,pipe"),
+        *("-format_whitelist", formats, "-protocol_whitelist", "file,pipe"),
+        *options,
         *("-i", str(source), "-map", "0:V:0", "-t", f"{CLIP_SECONDS:g}", "-vf", graph),
         *("-fpsmax", str(CLIP_FPS), "-an", "-sn", "-dn"),
         *("-map_metadata", "-1", "-map_chapters", "-1", "-write_tmcd", "0"),
@@ -366,3 +375,25 @@ def clip_command(ffmpeg: Path, source: Path, target: Path, *, hdr: bool) -> list
         *("-maxrate", f"{CLIP_MAX_KBPS}k", "-bufsize", f"{CLIP_MAX_KBPS * 2}k"),
         *("-movflags", "+faststart", "-progress", "pipe:1", str(target)),
     ]
+
+
+def clip_command(ffmpeg: Path, source: Path, target: Path, *, hdr: bool) -> list[str]:
+    """칸에서 되풀이할 짧은 영상(소리와 찍은 곳 정보 없음). 회전 정보는 ffmpeg가 먼저 적용한다."""
+    graph = f"{_CLIP_SIZE},{_TO_SDR if hdr else ''}format=yuv420p"
+    return _clip(ffmpeg, source, target, VIDEO_FORMAT_WHITELIST, graph)
+
+
+def gif_clip_command(ffmpeg: Path, source: Path, target: Path, timing: GifTiming) -> list[str]:
+    """칸에서 되풀이할 GIF. 1초가 안 되면 온전한 바퀴를 이어 붙여 1초를 넘긴다."""
+    # 한 장짜리는 움직이지 않으므로 적힌 시간과 관계없이 1초로 만든다.
+    seconds = timing.seconds if timing.frames > 1 else 1.0
+    turn = max(1, round(min(seconds, CLIP_SECONDS) * CLIP_FPS))
+    turns = math.ceil(CLIP_FPS / turn)
+    repeated = f",loop=loop={turns - 1}:size={turn}:start=0" if turns > 1 else ""
+    # `loop`는 한 바퀴를 메모리에 담으므로 크기를 먼저 줄인다.
+    # 마지막 장면을 적힌 시간만큼 보이도록 늘린 뒤 한 바퀴의 길이에서 자른다.
+    graph = (
+        f"{_CLIP_SIZE},format=yuv420p,fps={CLIP_FPS}:start_time=0,"
+        f"tpad=stop_mode=clone:stop=-1,trim=end_frame={turn}{repeated}"
+    )
+    return _clip(ffmpeg, source, target, GIF_FORMAT_WHITELIST, graph, "-trans_color", "0")

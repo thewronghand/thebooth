@@ -10,6 +10,7 @@ export interface AlignmentIssues {
   log_path: string | null
 }
 export type AnyLayout = 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge' | 'scene' | 'panel' | 'cinema' | 'poster' | 'duo' | 'twin' | 'pillar'
+export interface BackdropPaint { veil: number[]; ink?: string[]; strike?: string[] }
 export interface Countdown { min_gap: number }
 export interface DeletedModel { deleted: number }
 export interface DeletedSong { deleted_path: string }
@@ -136,6 +137,7 @@ export interface PortraitDefaults {
   lyric_scale?: number
   outlines_off?: ('background' | 'lyrics' | 'wide' | 'square' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth')[]
   box_tone?: 'dark' | 'light'
+  tracker_colors?: TrackerColors
 }
 export interface PreviewAreas { lyrics: LayerBox; pictures: LayerBox[]; slots: VisualizerBoxes }
 export interface PreviewPeak { reduction_db: number }
@@ -160,6 +162,7 @@ export interface SceneLayout {
   ruled?: boolean
   gray_contrast?: number
 }
+export interface SlotBackdrop { rate: number; dark: BackdropPaint; light: BackdropPaint }
 export interface SlotMedia { filename: string; original_name: string; kind: MediaKind }
 export type SmallView = 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_ink' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'keys'
 export interface Song {
@@ -281,6 +284,9 @@ export interface TimingBlock {
 }
 export interface TimingProblem { index: number; level: 'error' | 'warning'; code: string; message: string; seconds?: number }
 export interface TitleCard { seconds: number }
+export type TrackerColor = 'auto' | 'red' | 'orange' | 'yellow' | 'green' | 'teal' | 'blue' | 'purple' | 'pink'
+export type TrackerColors = Partial<Record<TrackerSlot, TrackerColor>>
+export type TrackerSlot = 'square' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth'
 export interface UnreadableSong { id: string; title: string; added_at: null; status: SongStatus; has_lyrics: false; unreadable: true; job: null }
 export interface Variant { key: number; gender: Gender }
 export interface VisualizerBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox; fifth?: LayerBox; sixth?: LayerBox }
@@ -293,6 +299,7 @@ export interface VisualizerFrameSpec {
   layout?: SceneLayout
   sound?: VisualizerSound
   words?: LyricWord[]
+  backdrops?: Partial<Record<TrackerSlot, SlotBackdrop>>
   second_view?: SquareView
   third_view?: SmallView
   fourth_view?: SmallView
@@ -326,6 +333,7 @@ export interface VisualizerScene {
   layout?: SceneLayout
   sound?: VisualizerSound
   words?: LyricWord[]
+  backdrops?: Partial<Record<TrackerSlot, SlotBackdrop>>
 }
 export interface VisualizerSound { beats?: SoundBeats; vocals?: SourceSound; mr?: SourceSound; both?: SourceSound }
 export type VocalNote = [number, number, number]

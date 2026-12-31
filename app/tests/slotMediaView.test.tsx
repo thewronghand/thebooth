@@ -6,7 +6,8 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 import { slotFiles, withoutFilledViews, type SlotFiles } from '@/features/editor/slotMedia'
 import { SlotMediaView } from '@/features/editor/SlotMediaView'
-import { RemoveSlotFile } from '@/features/editor/SlotFileActions'
+import { AddSlotFile, RemoveSlotFile } from '@/features/editor/SlotFileActions'
+import { TrackerColorPicker } from '@/features/editor/TrackerColorPicker'
 import { useAreaPick } from '@/features/editor/useAreaPick'
 import { ViewPicker } from '@/features/editor/ViewPicker'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
@@ -97,4 +98,42 @@ it('칸 줄은 파일의 원래 이름과 빼는 버튼을 보이고, 바꾸는 
   expect(await trigger(row())).toContain('지금 파도.mov')
   changing = 'third'; harness.rerender(); await harness.flush()
   expect(await trigger(row())).toContain('바꾸는 중')
+})
+
+it('트래커 칸은 파일이 있어도 트래커를 보이고, 넣고 빼는 버튼은 배경을 말하며, 색 고르기는 이 칸에만 있다', async () => {
+  const onChange = vi.fn()
+  harness = new HookHarness(() => VisualizerPicker({ label: '비주얼라이저', slots: { square: 'radar', wide: 'heat', second: 'tracker', third: 'tracker', fourth: 'ring' }, layout: 'duo', disabled: false, pick: useAreaPick('duo', true), media: { files: { third: VIDEO, fourth: VIDEO }, changing: null, onAdd: vi.fn(), onRemove: vi.fn() }, trackerColor: { colors: { second: 'red', third: 'auto' }, tone: 'dark', onChange }, onChange: vi.fn(), onSourcesChange: vi.fn() }))
+  await harness.flush()
+  const row = (slot: string) => all(harness!.tree, (item) => item.type === ViewPicker && item.props.view !== undefined).find((item) => item.props.place === slot)!.props
+  const [backed, covered] = [row('위 첫째'), row('위 둘째')]
+  expect([backed.view, backed.file, covered.file]).toEqual(['tracker', undefined, VIDEO])
+  expect((backed.action as Element).props).toMatchObject({ behind: true, file: VIDEO })
+  expect((covered.action as Element).props).toMatchObject({ behind: false })
+  expect(RemoveSlotFile((backed.action as Element).props as unknown as Parameters<typeof RemoveSlotFile>[0])!.props).toMatchObject({ label: '배경 사진·영상 빼기', ariaLabel: '위 첫째 배경 사진·영상 빼기' })
+  const inside = (props: Record<string, unknown>, type: unknown) => all(props.settings as ReactNode, (item) => item.type === type)
+  const add = inside(backed, AddSlotFile)[0]
+  expect(AddSlotFile(add.props as unknown as Parameters<typeof AddSlotFile>[0]).props).toMatchObject({ label: '배경 사진·영상 바꾸기' })
+  expect(inside(covered, TrackerColorPicker)).toEqual([])
+  const color = inside(backed, TrackerColorPicker)[0].props
+  expect(color).toMatchObject({ place: '위 첫째', color: 'auto', backed: true, tone: 'dark' })
+  ;(color.onChange as (color: string) => void)('pink')
+  expect(onChange).toHaveBeenCalledExactlyOnceWith({ second: 'red', third: 'pink' })
+})
+
+it('색 고르기는 견본을 누르면 그 색으로, 「직접 고르기」는 첫 견본으로 바꾸고, 배경이 없으면 「자동」을 잠근 채 테마 색으로 보인다', () => {
+  const onChange = vi.fn()
+  const shown = (color: 'auto' | 'teal' | undefined, backed: boolean) => {
+    const tree = TrackerColorPicker({ place: '위 첫째', color, backed, tone: 'light', disabled: false, onChange })
+    const control = all(tree, (item) => item.props.onValueChange !== undefined)[0].props as { value: string; options: { value: string; disabled: boolean }[]; onValueChange: (way: string) => void }
+    return { control, swatches: all(tree, (item) => item.props['aria-pressed'] !== undefined) }
+  }
+  const { control, swatches } = shown('teal', false)
+  expect(control.value).toBe('picked')
+  expect(swatches.map(({ props }) => props['aria-label'])).toEqual(['빨강', '주황', '노랑', '초록', '청록', '파랑', '보라', '분홍'])
+  expect(swatches.filter(({ props }) => props['aria-pressed']).map(({ props }) => props['aria-label'])).toEqual(['청록'])
+  ;(swatches[0].props.onClick as () => void)()
+  for (const way of ['theme', 'picked', 'auto']) control.onValueChange(way)
+  expect(onChange.mock.calls).toEqual([['red'], [undefined], ['blue'], ['auto']])
+  const auto = (backed: boolean) => { const { value, options } = shown('auto', backed).control; return [value, options.find((option) => option.value === 'auto')!.disabled] }
+  expect([auto(true), auto(false), shown(undefined, true).control.value]).toEqual([['auto', false], ['theme', true], 'theme'])
 })

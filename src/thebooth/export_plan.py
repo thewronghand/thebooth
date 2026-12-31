@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from thebooth import lyrics, video_options
-from thebooth.portrait import PortraitScreen
+from thebooth.portrait import PortraitScreen, covered_slots
 from thebooth.prepared_job import PreparedJob
 from thebooth.screen_layout import ScreenLayout
 from thebooth.song import ExportSettings, Song, subtitle_extras
@@ -64,7 +64,9 @@ def subtitle_look(
     )
 
 
-def portrait_look(look: SubtitleLook, portrait: PortraitScreen) -> SubtitleLook:
+def portrait_look(
+    look: SubtitleLook, portrait: PortraitScreen, scene: Scene | None
+) -> SubtitleLook:
     """같은 곡의 자막을 폰을 세운 화면에 놓을 때의 모양."""
     return replace(
         look,
@@ -72,7 +74,7 @@ def portrait_look(look: SubtitleLook, portrait: PortraitScreen) -> SubtitleLook:
         shade=portrait.shade,
         lyric_scale=portrait.lyric_scale,
         outlines_off=portrait.outlines_off,
-        media_slots=tuple(portrait.media),
+        media_slots=covered_slots(portrait.media, scene.slots if scene is not None else None),
     )
 
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple, get_args
 
 from thebooth.screen_layout import FULL, OutlineArea, ScreenLayout
+from thebooth.tracker_color import TRACKER_SLOTS, TrackerSlot
 
 if TYPE_CHECKING:
     from thebooth.melody import Note
@@ -132,6 +133,14 @@ class Slots(NamedTuple):
     @property
     def needs_words(self) -> bool:
         return any(style in WORD_STYLES for style in self.squares)
+
+
+def tracker_slots(slots: Slots | None) -> tuple[TrackerSlot, ...]:
+    """트래커를 그리는 칸. 넣은 사진과 영상을 배경으로 깐다."""
+    if slots is None:
+        return ()
+    drawn = zip(TRACKER_SLOTS, slots.squares, strict=True)
+    return tuple(name for name, style in drawn if style == "tracker")
 
 
 @dataclass(frozen=True)
