@@ -1,3 +1,4 @@
+import { dividedEnd, repeatStart } from '@/features/editor/live/noteGap'
 import { noteRange } from '@/features/editor/live/scene'
 import { HOP_SECONDS } from './scoring/pitch'
 import { isHit } from './scoring/score'
@@ -6,6 +7,8 @@ import type { ScoreSession } from './scoring/scoreSession'
 const VISIBLE_SECONDS = 8
 const NOW_AT = 0.3
 const PADDING_SEMITONES = 2
+const REPEAT_GAP = 2
+const MIN_REPEAT_WIDTH = 4
 const COLORS = { hit: '#86e0a8', miss: '#ffab70' }
 
 export interface PitchBarLook { coming: string; now: string; sung: string; square: boolean }
@@ -35,7 +38,9 @@ export function paintPitchBars(context: Context, width: number, height: number, 
     if (right < 0 || left > width) return
     const result = note.end <= position ? score.results[index] : null
     const middle = down(note.midi)
-    const long = Math.max(thick, right - left - 1)
+    const next = score.notes[index + 1]
+    const repeat = across(repeatStart([note.start, note.end, note.midi], next && [next.start, next.end, next.midi]))
+    const long = dividedEnd(0, Math.max(thick, right - left - 1), repeat - left, REPEAT_GAP, MIN_REPEAT_WIDTH)
     context.beginPath()
     if (result && !isHit(result)) {
       context.strokeStyle = COLORS.miss

@@ -77,6 +77,7 @@ from thebooth.visualizer.sound import Measured, SoundNeed
 
 if TYPE_CHECKING:
     from thebooth.note import Note
+    from thebooth.note_ranges import Flattening
 
 # 다른 모듈은 곡에 관한 이름을 library에서 가져다 쓴다.
 __all__ = [
@@ -334,6 +335,9 @@ class Library:
 
     def save_notes(self, song_id: str, notes: list[Note] | None) -> VocalNotes:
         return song_notes.save_notes(self, song_id, notes)
+
+    def flatten_notes(self, song_id: str, request: Flattening) -> tuple[list[Note], list[int]]:
+        return song_notes.flatten_notes(self, song_id, request)
 
     def preview_subtitles(
         self,

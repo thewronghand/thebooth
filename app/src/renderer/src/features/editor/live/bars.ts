@@ -1,4 +1,5 @@
 import { clipTo, color, pill, text, type Context, type Look } from './look'
+import { dividedEnd, repeatStart } from './noteGap'
 import { BAND, GLOW, GRID, HIGHLIGHT, HIGHLIGHT_LINE, INK, LABEL, NOW, OCTAVE, SUNG, UPCOMING, faded } from './palette'
 import { Timeline, bisectLeft, bisectRight, held, noteName, noteRange, pitchClass, visibleSpans, type Box, type Note, type Scene, type Span } from './scene'
 import type { SlotPainter } from './slot'
@@ -9,6 +10,8 @@ const PADDING = 10
 const SPEED = 120
 const BAR_GAP = 1
 const MIN_BAR_WIDTH = 4
+const REPEAT_GAP = 2.5
+const MIN_REPEAT_WIDTH = 2
 const MIN_HIT_SECONDS = 0.08
 const GLOW_SIGMA = 2
 const GLOW_SHIFT = 10000
@@ -16,11 +19,17 @@ const BLACK_KEYS: readonly number[] = [1, 3, 6, 8, 10]
 const SUNG_BAR = faded(SUNG, 0x30)
 const OPAQUE = '#000'
 
+function barWidth({ start, end, midi }: Note, next: Note | undefined): number {
+  const width = Math.max((end - start) * SPEED - BAR_GAP, MIN_BAR_WIDTH)
+  const repeat = repeatStart([start, end, midi], next && [next.start, next.end, next.midi])
+  return dividedEnd(0, width, (repeat - start) * SPEED, REPEAT_GAP, MIN_REPEAT_WIDTH)
+}
+
 export class Bars implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
   readonly flow = SPEED
-  private readonly notes: readonly Note[]
+  private readonly bars: readonly (Note & { width: number })[]
   private readonly axis: number
   private readonly rollRight: number
   private readonly line: number
@@ -36,7 +45,7 @@ export class Bars implements SlotPainter {
   constructor(scene: Scene, box: Box) {
     const [left, top, right, bottom] = box
     this.box = box
-    this.notes = scene.notes
+    this.bars = scene.notes.map((note, index) => ({ ...note, width: barWidth(note, scene.notes[index + 1]) }))
     this.axis = left + AXIS
     this.rollRight = right - PADDING
     this.line = this.axis + LINE
@@ -85,10 +94,10 @@ export class Bars implements SlotPainter {
     }
   }
 
-  private visibleNotes(moment: number): readonly Note[] {
+  private visibleBars(moment: number): readonly (Note & { width: number })[] {
     const first = bisectLeft(this.starts, moment - this.trail - this.longest)
     const last = bisectRight(this.starts, moment + this.lead)
-    return this.notes.slice(first, last)
+    return this.bars.slice(first, last)
   }
 
   private flowing(context: Context, look: Look, moment: number): void {
@@ -100,8 +109,8 @@ export class Bars implements SlotPainter {
     const glow = color(look, GLOW, moment)
     const height = this.row * 0.84
     const scale = context.getTransform().a
-    for (const note of this.visibleNotes(moment)) {
-      const width = Math.max((note.end - note.start) * SPEED - BAR_GAP, MIN_BAR_WIDTH)
+    for (const note of this.visibleBars(moment)) {
+      const { width } = note
       const x = line + (note.start - moment) * SPEED
       const y = this.level(note.midi) - height / 2
       const hit = note.start <= moment && moment < Math.max(note.end, note.start + MIN_HIT_SECONDS)

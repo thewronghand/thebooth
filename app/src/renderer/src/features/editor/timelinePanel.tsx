@@ -17,23 +17,26 @@ interface Moment {
   playing: boolean
   repeating: boolean
   reveal: number
+  shown: boolean
   onChoose: (index: number, openInspector: boolean) => void
   onAddLyrics: () => void
   onShowLyrics: () => void
 }
 
-export function timelinePanel({ api, song, busy }: Pick<EditorProps, 'api' | 'song' | 'busy'>, layout: EditorLayout, wave: SongWaveform, edits: SongEdits, { mixer, position, playing, repeating, reveal, onChoose, onAddLyrics, onShowLyrics }: Moment) {
+export function timelinePanel({ api, song, busy }: Pick<EditorProps, 'api' | 'song' | 'busy'>, layout: EditorLayout, wave: SongWaveform, edits: SongEdits, { mixer, position, playing, repeating, reveal, shown, onChoose, onAddLyrics, onShowLyrics }: Moment) {
   const emptyState: EmptyTimeline = !song.has_lyrics ? 'no-lyrics' : song.status.alignment !== 'ready' ? 'needs-alignment' : edits.timingStatus === 'ready' ? 'empty' : edits.timingStatus
   const notesLock = song.status.notes !== 'ready' ? '만들기를 마치면 음정을 고칠 수 있습니다.' : edits.songNotes.error ?? (edits.songNotes.value ? null : '음표를 불러오는 중입니다.')
   const pitch = {
     notes: edits.songNotes.value ? shownNotes(edits.edits.notes, edits.songNotes.value) : NO_NOTES,
     edited: edits.edits.notes === undefined ? edits.songNotes.value?.edited ?? false : edits.edits.notes !== null,
     editable: !edits.pending && !busy,
+    shown,
     lock: notesLock,
     error: song.status.notes === 'ready' ? edits.songNotes.error : null,
     semitones: mixer.playKey,
     onChange: edits.changeNotes,
-    onHold: edits.holdPitch
+    onHold: edits.holdPitch,
+    onReport: edits.report
   }
   return <div ref={layout.timelineRef} className={`relative flex min-h-0 flex-col ${layout.monitorFits ? 'shrink-0' : 'ui-scrollbar flex-1 overflow-x-hidden overflow-y-auto'}`}>
     {layout.monitorFits && wave.active && <PanelSeparator orientation="horizontal" label="타임라인 높이 조절" value={layout.timeline.shown} min={layout.timeline.min} max={layout.timeline.max} className="inset-x-0 -top-1" onPreview={layout.timeline.preview} onCommit={layout.timeline.commit} onReset={layout.timeline.reset} />}

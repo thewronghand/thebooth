@@ -7,11 +7,13 @@ export interface PitchSource {
   notes: VocalNote[]
   edited: boolean
   editable: boolean
+  shown: boolean
   lock: string | null
   error: string | null
   semitones: number
   onChange: (next: VocalNote[] | null, gesture?: string) => void
   onHold: (held: boolean) => void
+  onReport: (message: string | null) => void
 }
 
 export interface NoteMarquee {

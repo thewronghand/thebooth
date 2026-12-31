@@ -145,7 +145,7 @@ export function EditorScreen(props: EditorProps) {
       {!drawerMode && <PanelSeparator orientation="vertical" label="인스펙터 폭 조절" value={inspectorSize.width} min={INSPECTOR_MIN} max={inspectorSize.max} className="inset-y-0" style={{ right: inspectorSize.width - 4 }} onPreview={inspectorSize.preview} onCommit={inspectorSize.commit} onReset={inspectorSize.reset} />}
       {!drawerMode && inspectorPanel}{drawerMode && inspector.drawer && inspectorPanel}
     </div>
-    {timelinePanel(props, layout, wave, edits, { mixer, position, playing, repeating, reveal, onChoose: choose, onAddLyrics: openLyrics, onShowLyrics: () => inspector.show('lyrics') })}
+    {timelinePanel(props, layout, wave, edits, { mixer, position, playing, repeating, reveal, shown: visible && !practicing, onChoose: choose, onAddLyrics: openLyrics, onShowLyrics: () => inspector.show('lyrics') })}
     {lyricsModal(props, lyrics, edits, () => void dialogs.closeLyrics())}
   </div></>
 }

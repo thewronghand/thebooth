@@ -16,6 +16,8 @@ import { Monitor } from '@/features/editor/Monitor'
 import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
 import type { LeaveGuard } from '@/features/editor/leaveGuards'
 import { Timeline } from '@/features/editor/Timeline'
+import { usePitchEditor } from '@/features/editor/usePitchEditor'
+import { usePitchFlatten, type PitchFlatten } from '@/features/editor/usePitchFlatten'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { timingBlock } from './fixtures'
 
@@ -229,4 +231,32 @@ it('음정을 저장해 곡의 가이드 값이 바뀌면 모니터의 비주얼
   reloadKey = second; monitor.rerender(); await monitor.flush(); live.rerender(); await live.flush()
   expect(getVisualizerScene).toHaveBeenCalledTimes(2)
   live.unmount(); monitor.unmount()
+})
+
+async function flattenTo(notes: VocalNote[]): Promise<void> {
+  const flattenNotes = vi.fn().mockResolvedValue({ notes, picked: [] })
+  let flatten!: PitchFlatten
+  const tools = new HookHarness(() => { flatten = usePitchFlatten(usePitchEditor(pitch()), { api: { flattenNotes } as unknown as Api, songId: 'song', blocks: timeline().blocks, lock: null, shown: true }); return null })
+  await tools.flush(); await flatten.run('normal'); await flush(); tools.unmount()
+}
+
+it('평탄화는 이력 한 칸이고, 곡 전체가 자동 음정과 같아지면 초안이 사라진다', async () => {
+  const flat: VocalNote[] = [[1, 4, 61]]
+  await mount(); await flattenTo(flat)
+  expect(pitch()).toMatchObject({ notes: flat, edited: true })
+  await flattenTo(AUTO.map((note) => [...note] as VocalNote))
+  expect(pitch()).toMatchObject({ notes: AUTO, edited: false }); expect(guard.unsaved?.()).toBe(false)
+  await click('실행 취소'); expect(pitch().notes).toEqual(flat)
+  await click('실행 취소'); expect(pitch().notes).toBe(AUTO); expect(button('실행 취소').props.disabled).toBe(true)
+})
+
+it('저장해 둔 고친 음정이 있으면 자동 음정과 같게 평탄화한 결과도 저장할 초안으로 남는다', async () => {
+  saved = { notes: HIGHER, auto: AUTO, edited: true }
+  await mount(); await flattenTo(AUTO.map((note) => [...note] as VocalNote))
+  expect(pitch().notes).toEqual(AUTO); expect(guard.unsaved?.()).toBe(true)
+})
+
+it('평탄화에서 알린 오류가 화면에 보인다', async () => {
+  await mount(); pitch().onReport('평탄화하지 못했습니다.'); await flush()
+  expect(alert()).toBe('평탄화하지 못했습니다.')
 })
