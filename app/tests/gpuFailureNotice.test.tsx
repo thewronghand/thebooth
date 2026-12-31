@@ -87,6 +87,18 @@ describe('그래픽카드 오류 토스트', () => {
     expect(bridge.recoverSidecar).not.toHaveBeenCalled()
   })
 
+  it('창을 연 동안 다른 작업도 실패했어도, CPU로 바꿨으면 다시 알리지 않는다', async () => {
+    await mountNotice()
+    await fail(); await tick()
+    const toast = mocks.toast.mock.calls[0][0] as { actions: { onClick: () => void }[] }
+    toast.actions[0].onClick(); await notice!.flush()
+    await fail(); await tick()
+    mocks.runtime = { status: 'ready', variant: 'cu132', device: 'cpu' }
+    const modalProps = findElement(notice!.tree, (item) => item.type === GpuFailureModal)!.props
+    ;(modalProps.onClose as () => void)(); notice!.rerender(); await notice!.flush(); await tick()
+    expect(mocks.toast).toHaveBeenCalledOnce()
+  })
+
   it('연습 중에는 알림도 재시작도 미루고, 끝난 뒤 한다', async () => {
     await mountNotice()
     practicing = true

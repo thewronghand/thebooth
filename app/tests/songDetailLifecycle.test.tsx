@@ -49,6 +49,13 @@ it('끝난 작업 이벤트를 받으면 곡을 다시 조회한다', async () =
   shared.job = { snapshot: done, error: null, lastSequence: 1 }; harness!.rerender(); await harness!.flush()
   expect(getSong).toHaveBeenCalledTimes(2); expect(state.song?.status.alignment).toBe('ready')
 })
+it('이미 끝난 작업은 진행 연결이 끊겨도 그 작업의 결과를 보인다', async () => {
+  shared.job = { snapshot: null, error: '처리 엔진이 멈춰 작업이 중단되었습니다.', lastSequence: 0 }
+  await mount({ getSong: async () => ready } as unknown as Api)
+  expect(state.job).toMatchObject({ snapshot: done, error: null })
+  state.setSong(running); await harness!.flush()
+  expect(state.job.error).toBe('처리 엔진이 멈춰 작업이 중단되었습니다.')
+})
 it('더 먼저 시작한 응답은 최신 곡을 덮어쓰지 않는다', async () => {
   const first = deferred<Song>(); const second = deferred<Song>()
   const getSong = vi.fn().mockResolvedValue(ready).mockResolvedValueOnce(song).mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
