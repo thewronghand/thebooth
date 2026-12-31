@@ -84,14 +84,14 @@ export default function App() {
       </main>
     </WindowFit>
   </div>
-  if (screen === 'start' && api) return <main className="h-(--view-height) bg-surface text-slate-900" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
+  if (screen === 'start' && api) return <main data-main-screen={layout === 'start' ? '' : undefined} className="h-(--view-height) bg-surface text-slate-900" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
     {opening.dialogs}
     {leave.dialog}
     {settingsModal}
     {error && <p className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-lg rounded-xl bg-amber-50 p-4 text-sm text-amber-900 shadow-lg" role="alert">{error}</p>}
     <StartScreen api={api} busy={opening.busy} onNew={() => void opening.create()} onOpenDialog={() => void opening.openDialog()} onOpenPath={(path) => void opening.openProject(path)} onSettings={showGeneral} onPrepare={showEnvironment} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!opening.busy) opening.openEditor(id) }} onMigratingChange={opening.changeMigrating} onFolderSetupChange={opening.changeFolderGate} />
   </main>
-  return <div className="min-h-(--view-height) bg-surface text-slate-900">
+  return <div data-main-screen="" className="min-h-(--view-height) bg-surface text-slate-900">
     {opening.dialogs}
     {leave.dialog}
     <header><div className="mx-auto flex max-w-5xl items-start justify-between gap-8 px-8 pt-8">

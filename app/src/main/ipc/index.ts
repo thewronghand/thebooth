@@ -7,6 +7,7 @@ import { registerPhoneIpc } from './phoneIpc'
 import { registerProjectIpc } from './projectIpc'
 import { registerRecordingIpc } from './recordingIpc'
 import { registerUpdateIpc } from './updateIpc'
+import { registerUsageIpc } from './usageIpc'
 import { registerWindowIpc } from './windowIpc'
 
 export function registerIpc(context: AppContext): void {
@@ -16,6 +17,7 @@ export function registerIpc(context: AppContext): void {
   registerPhoneIpc(context)
   registerRecordingIpc(context)
   registerErrorIpc(context)
+  registerUsageIpc(context)
   registerProjectIpc(context)
   registerFolderIpc(context)
   registerWindowIpc(context)

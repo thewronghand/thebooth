@@ -146,7 +146,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; crashBeforeRe
   vi.doMock('@main/splash', () => ({ createSplash: vi.fn(() => splash) }))
   vi.doMock('@main/processErrors', async (original) => ({ ...await original<typeof import('@main/processErrors')>(), watchProcess }))
   vi.doMock('@main/systemInfo', () => ({ systemName: () => 'macOS', systemVersion: () => '26.5' }))
-  vi.doMock('@main/sentry', () => ({ SENTRY_DSN: 'https://key@example.com/1', createSentrySender: () => sendReport }))
+  vi.doMock('@main/sentry', () => ({ SENTRY_DSN: 'https://key@example.com/1', createSentrySender: () => ({ sendReport, sendLaunch: vi.fn() }) }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
   await import('@main/index')

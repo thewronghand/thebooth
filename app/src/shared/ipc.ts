@@ -4,6 +4,7 @@ import type { ErrorReport, ErrorSharing } from './errorReport'
 import type { PhoneAppState } from './phoneApp'
 import type { PhoneSendState } from './phoneSend'
 import type { FolderCheck, FolderSettings, FolderSettingsState, PrepareFolderResult } from './writeAccess'
+import type { UsageSharing } from './usageSharing'
 
 export type { FolderCheck, FolderSettings, FolderSettingsState, PrepareFolderResult } from './writeAccess'
 
@@ -126,6 +127,9 @@ export interface TheboothApi {
   getErrorSharing(): Promise<ErrorSharing>
   setErrorSharing(on: boolean): Promise<ErrorSharing>
   onErrorSharing(callback: (state: ErrorSharing) => void): () => void
+  getUsageSharing(): Promise<UsageSharing>
+  setUsageSharing(on: boolean): Promise<UsageSharing>
+  onUsageSharing(callback: (state: UsageSharing) => void): () => void
   screenLost(): Promise<void>
   reloadWindow(): Promise<void>
   pathForFile(file: File): string

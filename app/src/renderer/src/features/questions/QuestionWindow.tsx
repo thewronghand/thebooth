@@ -4,10 +4,12 @@ import { useInterval } from '@/hooks/useInterval'
 
 const TURN_CHECK_MS = 500
 const BUSY = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], [data-no-interrupt]'
+const MAIN_SCREEN = '[data-main-screen]'
 
 export interface AppQuestion {
   id: string
   atLaunch: boolean
+  onMainScreen?: boolean
   title: string
   no: string
   yes: string
@@ -23,13 +25,15 @@ export function QuestionWindow({ questions }: { questions: AppQuestion[] }) {
   const bodyId = useId()
   const waiting = questions.filter(({ id }) => !closedIds.includes(id))
   const open = shown !== null && waiting.some(({ id }) => id === shown.id)
-  const next = open ? undefined : waiting.find(({ atLaunch }) => !atLaunch || !launchAsked)
+  const askable = open ? [] : waiting.filter(({ atLaunch }) => !atLaunch || !launchAsked)
   useInterval(() => {
-    if (!next || document.querySelector(BUSY)) return
+    if (document.querySelector(BUSY)) return
+    const next = askable.find(({ onMainScreen }) => !onMainScreen || document.querySelector(MAIN_SCREEN))
+    if (!next) return
     setShown(next)
     setFailedId(null)
     if (next.atLaunch) setLaunchAsked(true)
-  }, next ? TURN_CHECK_MS : null)
+  }, askable.length > 0 ? TURN_CHECK_MS : null)
   if (!shown) return null
   const answer = (on: boolean) => {
     setFailedId(null)

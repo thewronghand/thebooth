@@ -239,8 +239,9 @@ describe('오류 기록과 동의', () => {
 function sentry() {
   const bodies: string[] = []
   const fetch = vi.fn(async (_url: string, init: RequestInit) => { bodies.push(typeof init.body === 'string' ? init.body : new TextDecoder().decode(init.body as Uint8Array)); return new Response('{}') })
-  const send = createSentrySender({ dsn: 'https://key@o1.ingest.de.sentry.io/2', version: '1.2.3', platform: 'win32', osVersion: '10.0.26100', arch: 'x64', variant: () => 'cu132', fetch })
-  return { bodies, fetch, send }
+  const { sendReport, sendLaunch } = createSentrySender({ dsn: 'https://key@o1.ingest.de.sentry.io/2', version: '1.2.3', platform: 'win32', osVersion: '10.0.26100', arch: 'x64', variant: () => 'cu132', fetch })
+  const send = (item: ErrorReport, userId: string | null = null) => sendReport(item, userId)
+  return { bodies, fetch, send, sendLaunch }
 }
 
 it('Sentry로 나가는 내용 전체에 정한 항목만 있다', async () => {

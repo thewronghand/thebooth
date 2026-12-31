@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { ErrorSharing } from '@shared/errorReport'
+import type { UsageSharing } from '@shared/usageSharing'
 import type { ProjectCommand, RuntimeState, SidecarState, TheboothApi, UpdateState } from '@shared/ipc'
 import type { PhoneAppState } from '@shared/phoneApp'
 import type { PhoneSendState } from '@shared/phoneSend'
@@ -68,6 +69,13 @@ const api: TheboothApi = {
     const listener = (_event: Electron.IpcRendererEvent, state: ErrorSharing) => callback(state)
     ipcRenderer.on('errors:sharing', listener)
     return () => ipcRenderer.removeListener('errors:sharing', listener)
+  },
+  getUsageSharing: () => ipcRenderer.invoke('usage:get-sharing'),
+  setUsageSharing: (on) => ipcRenderer.invoke('usage:set-sharing', on),
+  onUsageSharing(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, state: UsageSharing) => callback(state)
+    ipcRenderer.on('usage:sharing', listener)
+    return () => ipcRenderer.removeListener('usage:sharing', listener)
   },
   screenLost: () => ipcRenderer.invoke('window:screen-lost'),
   reloadWindow: () => ipcRenderer.invoke('window:reload'),

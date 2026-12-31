@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
 import { FolderPreferences } from '@/features/start/FolderSettings'
 import { ErrorSharingSetting } from '@/features/errors/ErrorSharingSetting'
+import { UsageSharingSetting } from '@/features/usage/UsageSharingSetting'
 import { ThemeSetting } from '@/features/theme/ThemeSetting'
 import { createApi } from '@/lib/api'
 import { useModels } from '@/lib/modelsContext'
@@ -36,6 +37,7 @@ export function SettingsModal({ open, onClose, tab, onTabChange, runtime, sideca
     <ThemeSetting />
     {api ? <FolderPreferences api={api} /> : waiting('폴더를')}
     <ErrorSharingSetting />
+    <UsageSharingSetting />
   </div>
   const environment = <div className={PANEL_CLASS_NAME}>
     <RuntimeSetting state={runtime} api={api} blockedReason={projectOpen ? RUNTIME_PROJECT_OPEN : null} />
