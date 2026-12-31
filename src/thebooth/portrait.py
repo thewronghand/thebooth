@@ -45,6 +45,8 @@ STARTING_VIEWS: dict[PortraitChoice, StartingViews] = {
     "cinema": StartingViews("ridge", "bars", "graph", ("ring", "vector")),
     "poster": StartingViews("ring", "bars", "graph", ("ridge", "wave", "vector", "spectrum")),
     "duo": StartingViews("radar", "heat", "graph", ("ring", "wave", "score")),
+    "twin": StartingViews("ridge", "bars", "graph", ("ring", "spectrum")),
+    "pillar": StartingViews("ridge", "bars", "graph", ("ring", "wave")),
 }
 
 _NOTHING_CHOSEN = PortraitSettings()

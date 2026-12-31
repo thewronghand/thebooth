@@ -1469,7 +1469,7 @@ describe('편집기 상단과 화면 설정', () => {
         ;(element(parent!.tree, (item) => item.type === UprightLayoutPicker).props.onChange as (layout: string) => void)('panel'); await settle()
         expect([monitorSettings().layout, media().files]).toEqual(['panel', { third: VIDEO }])
       })
-      it('둘째 그림은 「그림 두 칸」의 배경 묶음에서 넣고 빼며, 단색이거나 다른 레이아웃이면 없다', async () => {
+      it('둘째 그림은 「그림 두 칸」과 「위아래 그림」의 배경 묶음에서 넣고 빼며, 단색이거나 다른 레이아웃이면 없다', async () => {
         const deleteSlotMedia = vi.fn(async () => filled({}))
         const updateSong = vi.fn(async () => current)
         await open(filled({ closeup: VIDEO }), { deleteSlotMedia, updateSong })
@@ -1481,8 +1481,8 @@ describe('편집기 상단과 화면 설정', () => {
         expect(add()!.props.file).toBeUndefined()
         await pick('미리보기 배경', 'solid'); expect(add()).toBeUndefined()
         await pick('미리보기 배경', 'image'); expect(add()).toBeDefined()
-        ;(element(parent!.tree, (item) => item.type === UprightLayoutPicker).props.onChange as (layout: string) => void)('cinema'); await settle()
-        expect(add()).toBeUndefined()
+        const turn = async (layout: string) => { (element(parent!.tree, (item) => item.type === UprightLayoutPicker).props.onChange as (layout: string) => void)(layout); await settle() }
+        for (const [layout, shown] of [['cinema', false], ['twin', true], ['pillar', false]] as const) { await turn(layout); expect([layout, add() !== undefined]).toEqual([layout, shown]) }
       })
     })
     it('레이아웃을 골라 본 뒤 전체 배경이나 단색으로 돌아가면 고르기 전 값으로 되돌리고, 되돌리기는 한 단계씩 거슬러 간다', async () => {

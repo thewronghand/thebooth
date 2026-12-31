@@ -15,7 +15,7 @@ from thebooth.video_options import Background, Closeup
 Box = tuple[float, float, float, float]
 LayoutChoice = Literal["tall", "sheet", "collage", "strip", "gauge", "scene"]
 # 폰을 세워 부를 때의 레이아웃. MP4에는 쓰지 않는다.
-PortraitChoice = Literal["panel", "cinema", "poster", "duo"]
+PortraitChoice = Literal["panel", "cinema", "poster", "duo", "twin", "pillar"]
 type AnyLayout = LayoutChoice | PortraitChoice
 # 외곽선을 따로 끄는 영역. 「배경」은 그림 칸과 확대한 그림 칸을 함께 가리킨다.
 LandscapeArea = Literal[
@@ -43,7 +43,7 @@ class Split:
     위에 추적선을 그린다. `small`은 작은 칸들이고, 그 칸을 쓰는 배치에만 있다. `second`가
     None이면 둘째 네모 칸이 없다. `caption`이면 가사가 화면 아래의 낮은 칸에 자막처럼 놓인다.
     가운데를 맞추고, 다음 가사는 원문만 보인다. `flush_left`면 그 가사를 왼쪽에 맞춘다.
-    `picture`가 None이면 그림 칸이 없다.
+    `picture`가 None이면 그림 칸이 없다. `most_rows`는 긴 가사 한 줄을 몇 줄까지 나누는지다.
     """
 
     name: AnyLayout
@@ -60,6 +60,7 @@ class Split:
     small: tuple[Box, ...] = ()
     caption: bool = False
     flush_left: bool = False
+    most_rows: Literal[2, 3] = 2
 
 
 @dataclass(frozen=True)
@@ -348,12 +349,88 @@ DUO_PLAIN = replace(
         small=((28.0, 94.0, 350.0, 446.0), (370.0, 94.0, 692.0, 446.0), DUO.split.small[2]),
     ),
 )
+_TWIN_WIDE: Box = (268.0, 94.0, 692.0, 300.0)
+TWIN = ScreenLayout(
+    square=(268.0, 320.0, 692.0, 646.0),
+    wide=_TWIN_WIDE,
+    wide_alone=_TWIN_WIDE,
+    split=Split(
+        name="twin",
+        picture=(28.0, 94.0, 248.0, 646.0),
+        lyrics=(42.0, 670.0, 678.0, 850.0),
+        frame=(28.0, 658.0, 692.0, 858.0),
+        second=(268.0, 870.0, 692.0, 1150.0),
+        footer=(28.0, 1444.0, 692.0, 1472.0),
+        lyric_size=44.0,
+        next_top=806.0,
+        closeup=Closeup((28.0, 870.0, 248.0, 1420.0), zoom=1.6, focus=(0.5, 0.5)),
+        small=((268.0, 1170.0, 470.0, 1420.0), (490.0, 1170.0, 692.0, 1420.0)),
+        caption=True,
+        flush_left=True,
+    ),
+    size=PORTRAIT,
+)
+assert TWIN.split is not None
+_TWIN_PLAIN_WIDE: Box = (28.0, 94.0, 692.0, 300.0)
+TWIN_PLAIN = replace(
+    TWIN,
+    square=(28.0, 320.0, 692.0, 646.0),
+    wide=_TWIN_PLAIN_WIDE,
+    wide_alone=_TWIN_PLAIN_WIDE,
+    split=replace(
+        TWIN.split,
+        picture=None,
+        closeup=None,
+        second=(28.0, 870.0, 692.0, 1150.0),
+        small=((28.0, 1170.0, 350.0, 1420.0), (370.0, 1170.0, 692.0, 1420.0)),
+    ),
+)
+_PILLAR_WIDE: Box = (296.0, 94.0, 692.0, 280.0)
+PILLAR = ScreenLayout(
+    square=(296.0, 300.0, 692.0, 610.0),
+    wide=_PILLAR_WIDE,
+    wide_alone=_PILLAR_WIDE,
+    split=Split(
+        name="pillar",
+        picture=(28.0, 94.0, 276.0, 1420.0),
+        lyrics=(310.0, 1074.0, 678.0, 1408.0),
+        frame=(296.0, 1060.0, 692.0, 1420.0),
+        second=(296.0, 846.0, 692.0, 1040.0),
+        footer=(28.0, 1444.0, 692.0, 1472.0),
+        lyric_size=44.0,
+        next_top=1318.0,
+        small=((296.0, 630.0, 484.0, 826.0), (504.0, 630.0, 692.0, 826.0)),
+        caption=True,
+        flush_left=True,
+        most_rows=3,
+    ),
+    size=PORTRAIT,
+)
+assert PILLAR.split is not None
+_PILLAR_PLAIN_WIDE: Box = (28.0, 94.0, 692.0, 320.0)
+PILLAR_PLAIN = replace(
+    PILLAR,
+    square=(28.0, 340.0, 692.0, 710.0),
+    wide=_PILLAR_PLAIN_WIDE,
+    wide_alone=_PILLAR_PLAIN_WIDE,
+    split=replace(
+        PILLAR.split,
+        picture=None,
+        lyrics=(42.0, 1192.0, 678.0, 1412.0),
+        frame=(28.0, 1180.0, 692.0, 1420.0),
+        second=(28.0, 950.0, 692.0, 1160.0),
+        next_top=1360.0,
+        small=((28.0, 730.0, 350.0, 930.0), (370.0, 730.0, 692.0, 930.0)),
+    ),
+)
 # 세로 레이아웃마다 그림이 있을 때와 단색 배경일 때의 배치
 _PORTRAITS: dict[AnyLayout | None, tuple[ScreenLayout, ScreenLayout]] = {
     "panel": (PANEL, PANEL_PLAIN),
     "cinema": (CINEMA, CINEMA_PLAIN),
     "poster": (POSTER, POSTER_PLAIN),
     "duo": (DUO, DUO_PLAIN),
+    "twin": (TWIN, TWIN_PLAIN),
+    "pillar": (PILLAR, PILLAR_PLAIN),
 }
 _SPLITS: dict[AnyLayout, ScreenLayout] = {
     "tall": TALL,

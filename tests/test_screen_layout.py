@@ -555,6 +555,8 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         ({"portrait": {"layout": "panel"}}, 1),
         ({"portrait": {"layout": "cinema"}}, 3),
         ({"portrait": {"layout": "duo"}}, 3),
+        ({"portrait": {"layout": "twin"}}, 3),
+        ({"portrait": {"layout": "pillar"}}, 3),
         ({"layout": "tall"}, 3),
         ({"layout": "sheet"}, 3),
         ({"layout": "collage"}, 3),

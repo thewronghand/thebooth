@@ -86,7 +86,7 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     }
     const plain = await readPracticeFile(changed((screen) => { delete screen.layout.picture; screen.visualizer = null }))
     expect(plain.portrait).toMatchObject({ visualizer: null }); expect(plain.portrait!.layout.picture).toBeUndefined()
-    for (const name of ['cinema', 'poster', 'duo']) {
+    for (const name of ['cinema', 'poster', 'duo', 'twin', 'pillar']) {
       expect((await readPracticeFile(changed((screen) => { screen.layout.name = name }))).portrait!.layout).toMatchObject({ name, picture: [312, 94, 692, 404] })
       expect((await readPracticeFile(changed((screen) => { screen.layout.name = name; delete screen.layout.picture }))).portrait!.layout.picture).toBeUndefined()
     }

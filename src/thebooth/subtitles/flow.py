@@ -1,8 +1,8 @@
 """크기를 바꾸거나 칸 안에 놓는 가사의 배치.
 
-블록의 모든 줄을 한 비율로 키우고 줄인다. 넘치는 줄은 둘로 나누되, 한 줄로 두고 줄일 때보다
-글자가 커질 때만 나눈다. 크기의 기준은 100%일 때 화면에 보이는 크기다. 그래서 이미 칸에 맞춰
-작아진 줄도 줄이면 더 작아지고, 키웠을 때 원문이 작아지지 않는다.
+블록의 모든 줄을 한 비율로 키우고 줄인다. 넘치는 줄은 둘로(`Split.most_rows`가 3이면 셋까지)
+나누되, 덜 나누고 줄일 때보다 글자가 커질 때만 나눈다. 크기의 기준은 100%일 때 화면에 보이는
+크기다. 그래서 이미 칸에 맞춰 작아진 줄도 줄이면 더 작아지고, 키웠을 때 원문이 작아지지 않는다.
 전체 배경에 기본 크기인 가사는 `layout.block_layout`이 놓는다.
 """
 
@@ -18,7 +18,7 @@ from thebooth.lyric_theme import LineFont
 from thebooth.lyrics import LyricUnit
 from thebooth.screen_layout import Split
 from thebooth.subtitle_look import SubtitleLook
-from thebooth.subtitles.breaks import halves
+from thebooth.subtitles.breaks import halves, thirds
 from thebooth.subtitles.karaoke import escape
 from thebooth.subtitles.layout import (
     WIDTH,
@@ -37,7 +37,7 @@ JP_SIZE = 54.0
 SMALLEST = 24.0 / JP_SIZE  # 원문이 24px보다 작아지면 읽을 수 없다. 발음과 번역에는 걸지 않는다
 _RUBY_RISE = JP_SIZE * 0.45 * 1.3 + 3  # 원문 위로 루비가 차지하는 만큼
 _NEXT_ROW = {"JP": 62.0, "PRON": 44.0, "TRANS": 36.0}  # 둘로 나눈 줄 사이
-_RUBY_ROW = 30.0  # 나눈 둘째 줄에 루비가 있을 때 더 내리는 만큼
+_RUBY_ROW = 30.0  # 나눈 둘째·셋째 줄에 루비가 있을 때 더 내리는 만큼
 _HALF_GAP = 12.0  # 가사 칸 안의 위아래 자리 사이
 _NEXT_SIZE = 44.0  # 다음 가사의 원문
 _NEXT_RATIO = 0.8  # 지금 가사보다 클 수 없는 만큼
@@ -121,7 +121,9 @@ def _measured(line: Line, font: LineFont | None, faces: Faces | None) -> _Part:
 def _choices(
     unit: LyricUnit, look: SubtitleLook, ruby: bool, faces: Faces | None
 ) -> list[list[list[_Part]]]:
-    """줄마다 그대로 둔 것과 둘로 나눈 것."""
+    """줄마다 그대로 둔 것과 둘이나 셋으로 나눈 것."""
+    split = look.layout.split
+    breakers = (halves, thirds) if split is not None and split.most_rows == 3 else (halves,)
     choices: list[list[list[_Part]]] = []
     for line in unit_lines(unit):
         font = lyric_theme.line_font(look.theme, line.style, escape(line.text))
@@ -130,15 +132,16 @@ def _choices(
             return _measured(line._replace(text=text), font, faces).factor
 
         groups = unit.ruby if ruby and line.style == "JP" else ()
-        found = halves(line.text, measure, groups)
         options = [[_measured(line, font, faces)]]
-        if found is not None:
-            options.append(
-                [
-                    _measured(line._replace(start=start, text=text), font, faces)
-                    for start, text in found
-                ]
-            )
+        for breaker in breakers:
+            found = breaker(line.text, measure, groups)
+            if found is not None:
+                options.append(
+                    [
+                        _measured(line._replace(start=start, text=text), font, faces)
+                        for start, text in found
+                    ]
+                )
         choices.append(options)
     return choices
 
@@ -157,7 +160,8 @@ def _stacked(rows: tuple[list[_Part], ...], unit: LyricUnit, ruby: bool, full: b
         for number, part in enumerate(parts):
             if number:
                 offset += _NEXT_ROW[style]
-                if style == "JP" and ruby and any(s >= part.line.start for s, _, _ in unit.ruby):
+                first, last = part.line.start, part.line.start + len(part.line.text)
+                if style == "JP" and ruby and any(first <= s < last for s, _, _ in unit.ruby):
                     offset += _RUBY_ROW
             placed.append(part._replace(line=part.line._replace(offset=offset)))
         before = style

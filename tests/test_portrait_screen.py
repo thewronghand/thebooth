@@ -7,18 +7,18 @@ import json
 import re
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import ValidationError
 
 from tests.flat_options import subtitle_look
-from tests.test_phone_subtitles import UNITS, aligned
+from tests.test_phone_subtitles import UNITS, aligned, unit
 from tests.test_practice_file import fake_encoder, opened, out, save
 from tests.test_screen_layout import pictured
 from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
-from thebooth import library, portrait, subtitles
+from thebooth import library, phone_fonts, portrait, subtitles
 from thebooth.screen_layout import (
     CINEMA,
     CINEMA_PLAIN,
@@ -27,16 +27,25 @@ from thebooth.screen_layout import (
     FULL,
     PANEL,
     PANEL_PLAIN,
+    PILLAR,
+    PILLAR_PLAIN,
     POSTER,
     POSTER_PLAIN,
+    SMALL_AREAS,
+    TWIN,
+    TWIN_PLAIN,
+    LayoutChoice,
     PortraitChoice,
     ScreenLayout,
     choose_layout,
 )
 from thebooth.song import PortraitSettings, ScreenSettings
 from thebooth.song_export import Drawing
+from thebooth.subtitles.flow import flow_layouts, next_layouts
+from thebooth.subtitles.widths import box_width_factor
 from thebooth.tone import DARK, LIGHT
 from thebooth.video_options import Resolution
+from thebooth.visualizer.common import VisualizerStyle
 from thebooth.visualizer.payload import layout_payload, slot_boxes
 
 __all__ = ["fake_encoder", "pictured"]
@@ -59,6 +68,8 @@ UPRIGHT: dict[PortraitChoice, tuple[ScreenLayout, ScreenLayout]] = {
     "cinema": (CINEMA, CINEMA_PLAIN),
     "poster": (POSTER, POSTER_PLAIN),
     "duo": (DUO, DUO_PLAIN),
+    "twin": (TWIN, TWIN_PLAIN),
+    "pillar": (PILLAR, PILLAR_PLAIN),
 }
 
 
@@ -118,6 +129,42 @@ def test_the_lyrics_stay_in_their_cell_on_the_upright_screen(
     assert all(int(x) <= right for x in re.findall(r"RUBY.*?\\pos\((\d+),", ass))
 
 
+LONG = unit(
+    "とても長い長い影が坂道の向こうまで伸びていく午後",
+    4,
+    "토테모 나가이 나가이 카게가 사카미치노 무코오마데 노비테 이쿠 고고",
+    "아주 길고 긴 그림자가 언덕길 너머까지 뻗어 가는 오후의 조용한 거리",
+    ((3, 4, "なが"), (5, 6, "なが"), (9, 11, "さかみち"), (12, 13, "む"), (22, 24, "ごご")),
+)
+
+
+@pytest.mark.parametrize("layout", [TWIN, TWIN_PLAIN, PILLAR, PILLAR_PLAIN])
+@pytest.mark.parametrize("theme", ["smooth", "dots", "rpg"])
+@pytest.mark.parametrize("ruby", [False, True])
+@pytest.mark.parametrize("percent", [100, 180])
+def test_a_long_lyric_stays_readable_in_the_column_layouts(
+    percent: int, ruby: bool, theme: VisualizerStyle, layout: ScreenLayout
+) -> None:
+    look = subtitle_look(
+        ruby=ruby, lyric_scale=percent, layout=layout, shade=LIGHT, duration=22.0, theme=theme
+    )
+    faces = phone_fonts.faces()
+    _, overflow = subtitles.generate_with_warnings([*UNITS[:3], LONG], aligned(), look, faces=faces)
+    assert overflow == 0 and layout.split is not None
+    left, top, right, bottom = layout.split.lyrics
+    floor = layout.split.next_top
+    assert floor is not None
+    sung = flow_layouts([LONG], look, None, ruby, faces)[0]
+    brief = next_layouts([(LONG, sung.ratio)], look, faces)[0]
+    for block, (highest, lowest) in ((sung, (top, floor)), (brief, (floor, bottom))):
+        assert block.jp_size >= 24
+        last = block.lines[-1]
+        assert highest <= block.y and block.y + last.offset + last.size <= lowest
+        for line, metrics in zip(block.lines, block.own, strict=True):
+            width = box_width_factor(line.text, line.style, faces, metrics) * line.size
+            assert width + max(len(line.text) - 1, 0) * line.spacing <= right - left
+
+
 def test_the_app_shows_the_same_starting_views() -> None:
     text = (APP / "features/editor/portraitSettings.ts").read_text(encoding="utf-8")
     listed = re.search(r"UPRIGHT_VIEWS.*? = \{\n(.*?)\n\}", text, re.DOTALL)
@@ -135,6 +182,28 @@ def test_the_app_shows_the_same_starting_views() -> None:
             drawn = {slot: view for slot, view in zip(SLOTS, squares, strict=True) if view}
             assert drawn == shown[name]
             assert set(drawn) == set(slot_boxes(layout, True))
+
+
+def test_the_app_knows_which_cells_each_layout_has() -> None:
+    editor = APP / "features/editor"
+    upright = (editor / "uprightLayout.ts").read_text(encoding="utf-8")
+    listed = re.search(r"WITH_SECOND_PICTURE.*?\(\[(.*?)\]\)", upright)
+    assert listed is not None
+    second = set(re.findall(r"'(\w+)'", listed[1]))
+    text = (editor / "visualizer.ts").read_text(encoding="utf-8")
+    table = re.search(r"SPLIT_SLOTS.*? = \{\n(.*?)\n\}", text, re.DOTALL)
+    assert table is not None
+    slots = {
+        name: re.findall(r"'(\w+)'", listed)
+        for name, listed in re.findall(r"(\w+): \[(.*?)\]", table[1])
+    }
+    assert set(slots) == set(get_args(LayoutChoice)) | set(UPRIGHT)
+    for name, (framed, plain) in UPRIGHT.items():
+        assert framed.split is not None and plain.split is not None
+        assert (framed.split.closeup is not None) is (name in second)
+        for split in (framed.split, plain.split):
+            assert split.second is not None
+            assert slots[name] == ["second", *SMALL_AREAS[: len(split.small)]]
 
 
 def test_portrait_settings_are_left_out_until_chosen() -> None:
