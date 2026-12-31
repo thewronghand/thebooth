@@ -41,7 +41,7 @@ async function restart(query: string): Promise<Result> {
   }
 }
 
-it.concurrent.skipIf(!supported)('그래픽카드 오류로 엔진을 다시 시작해도 고치던 타이밍·실행 취소·가사 입력이 남고, 가사 창 위에서 알림과 전환 버튼이 눌리며, 새 엔진에서 다시 시도할 수 있다', async () => {
+it.skipIf(!supported)('그래픽카드 오류로 엔진을 다시 시작해도 고치던 타이밍·실행 취소·가사 입력이 남고, 가사 창 위에서 알림과 전환 버튼이 눌리며, 새 엔진에서 다시 시도할 수 있다', { concurrent: true, timeout: 90000 }, async () => {
   const result = await restart('')
   expect(result.during).toEqual({ block: true, toast: 1 })
   expect(result.kept).toEqual({ sameInput: true, text: '고치던 가사', block: true, missing: false })
@@ -55,12 +55,12 @@ it.concurrent.skipIf(!supported)('그래픽카드 오류로 엔진을 다시 시
   for (const text of ['그래픽카드 오류', '그래픽카드 메모리가 모자라요.', '그래도 안 되면 CPU로 전환해 주세요.', 'NVIDIA GeForce RTX 3060', '12GB', '확인하지 못함']) expect(result.modal).toContain(text)
   expect(result.switched.reachable).toBe(true)
   expect(result.afterSwitch).toEqual({ devices: ['cpu'], lyrics: '고치던 가사' })
-}, 90000)
+})
 
-it.concurrent.skipIf(!supported)('엔진이 다시 켜지는 동안 연 오류 창은 편집기가 돌아와도 맨 위에 남아 전환할 수 있다', async () => {
+it.skipIf(!supported)('엔진이 다시 켜지는 동안 연 오류 창은 편집기가 돌아와도 맨 위에 남아 전환할 수 있다', { concurrent: true, timeout: 90000 }, async () => {
   const result = await restart('?early')
   expect(result.kept).toEqual({ sameInput: true, text: '고치던 가사', block: true, missing: false })
   expect(result.modal).toContain('그래픽카드 메모리가 모자라요.')
   expect(result.switched.reachable).toBe(true)
   expect(result.afterSwitch).toEqual({ devices: ['cpu'], lyrics: '고치던 가사' })
-}, 90000)
+})
