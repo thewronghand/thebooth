@@ -390,9 +390,10 @@ def gif_clip_command(ffmpeg: Path, source: Path, target: Path, timing: GifTiming
     turn = max(1, round(min(seconds, CLIP_SECONDS) * CLIP_FPS))
     turns = math.ceil(CLIP_FPS / turn)
     repeated = f",loop=loop={turns - 1}:size={turn}:start=0" if turns > 1 else ""
+    # `loop`는 한 바퀴를 메모리에 담으므로 크기를 먼저 줄인다.
     # 마지막 장면을 적힌 시간만큼 보이도록 늘린 뒤 한 바퀴의 길이에서 자른다.
     graph = (
-        f"fps={CLIP_FPS}:start_time=0,tpad=stop_mode=clone:stop=-1,trim=end_frame={turn}"
-        f"{repeated},{_CLIP_SIZE},format=yuv420p"
+        f"{_CLIP_SIZE},format=yuv420p,fps={CLIP_FPS}:start_time=0,"
+        f"tpad=stop_mode=clone:stop=-1,trim=end_frame={turn}{repeated}"
     )
     return _clip(ffmpeg, source, target, GIF_FORMAT_WHITELIST, graph, "-trans_color", "0")

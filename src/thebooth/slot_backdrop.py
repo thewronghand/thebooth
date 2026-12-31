@@ -17,7 +17,7 @@ from thebooth.tracker_color import TrackerSlot
 from thebooth.visualizer.common import Slots, tracker_slots
 from thebooth.visualizer.payload import LayerBox, SlotBackdrop
 
-VERSION = 1  # 재는 방법을 바꾸면 올린다(곡 폴더에 남긴 값을 다시 잰다)
+VERSION = 2  # 재는 방법을 바꾸면 올린다(곡 폴더에 남긴 값을 다시 잰다)
 _RECORD = TypeAdapter(SlotBackdrop)
 _measuring = threading.Lock()
 

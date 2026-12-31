@@ -14,7 +14,7 @@ from tests.test_song_library import make_library
 from tests.test_video_source import run
 from thebooth import gif_timing, song_slot_media, tools
 from thebooth.song_slot_media import GIF_FFMPEG_MISSING, GIF_UNREADABLE
-from thebooth.video_command import CLIP_SECONDS
+from thebooth.video_command import CLIP_SECONDS, gif_clip_command
 
 __all__ = ["ffmpeg"]
 
@@ -133,3 +133,9 @@ def test_a_gif_needs_ffmpeg_and_is_only_for_slots(
     with pytest.raises(ValueError):
         lib.set_background(song.id, source)
     assert lib.read(song.id).background == song.background
+
+
+def test_a_short_gif_is_made_small_before_it_is_kept_in_memory(tmp_path: Path) -> None:
+    command = gif_clip_command(tmp_path, tmp_path, tmp_path, gif_timing.GifTiming(2, 0.4))
+    graph = command[command.index("-vf") + 1]
+    assert graph.rindex("scale=") < graph.index("loop=")

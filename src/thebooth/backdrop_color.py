@@ -38,6 +38,8 @@ HUES = 24
 # 앱에서 이웃한 두 값 사이(0.5초)를 이어 그리므로 색은 2초에 걸쳐 바뀐다.
 SMOOTH = 3
 CONTRAST = 4.5
+MARGIN = 0.04  # 두 색의 중간을 정수로 맞춘 색에서도 모자라지 않게 더하는 대비
+MOMENTS = np.linspace(0, 1, 9)  # 이웃한 두 장면 사이에서 확인하는 시각
 
 
 @dataclass(frozen=True)
@@ -50,12 +52,11 @@ class _Way:
     step: float
     chroma: float
     strike_chroma: float
-    strike_contrast: float
 
 
 _WAYS: dict[Tone, _Way] = {
-    "dark": _Way(0.28, 0.11, 0.84, 0.01, 0.12, 0.14, 4.5),
-    "light": _Way(0.25, 0.30, 0.46, -0.01, 0.10, 0.17, 3.0),
+    "dark": _Way(0.28, 0.11, 0.84, 0.01, 0.12, 0.14),
+    "light": _Way(0.25, 0.30, 0.46, -0.01, 0.10, 0.17),
 }
 
 _TO_LMS = np.array(
@@ -146,12 +147,11 @@ def _parts(frame: Floats) -> tuple[Floats, Floats]:
     return frame[~margin if mixed.all() else ~mixed], frame[margin]
 
 
-def _around(values: Floats) -> Floats:
-    """값마다 앞뒤를 더한 묶음. 끝과 처음은 이어진다."""
-    if len(values) < SMOOTH:
-        return np.repeat(values[None], SMOOTH, axis=0)
-    reach = SMOOTH // 2
-    return np.stack([np.roll(values, shift, axis=0) for shift in range(-reach, reach + 1)])
+def _around(values: Floats, reach: int = SMOOTH // 2) -> Floats:
+    """값마다 앞뒤 `reach`개를 더한 묶음. 끝과 처음은 이어지고, 짧으면 한 바퀴를 한 번만 담는다."""
+    size = min(len(values), 2 * reach + 1)
+    shifts = range(-(size // 2), size - size // 2)
+    return np.stack([np.roll(values, shift, axis=0) for shift in shifts])
 
 
 def _held(hues: list[Floats | None]) -> Floats | None:
@@ -166,37 +166,60 @@ def _held(hues: list[Floats | None]) -> Floats | None:
     return np.array(kept)
 
 
-def _veils(parts: Floats, tone: Tone) -> tuple[Floats, Floats]:
-    """장면마다 배경을 누르는 정도와, 누른 뒤의 밝기(트래커와 가장 가까운 테마와 부분)."""
-    way = _WAYS[tone]
+def _worst(light: Floats, tone: Tone, axis: int | tuple[int, ...]) -> Floats:
+    """트래커와 가장 가까운 배경의 밝기."""
+    found: Floats = light.max(axis=axis) if tone == "dark" else light.min(axis=axis)
+    return found
+
+
+def _pressed(averages: Floats, veils: Floats, tone: Tone) -> Floats:
+    """부분마다의 평균(…, 부분, RGB)을 누른 뒤, 트래커와 가장 가까운 테마와 부분의 밝기."""
     grounds = np.array([_rgb(colors[tone]) for colors in PANEL_COLORS.values()])
+    amount = veils[..., None, None, None]
+    light = luminance(averages[..., None, :] * (1 - amount) + grounds * amount)
+    return _worst(light, tone, (-2, -1))
+
+
+def _veils(parts: Floats, tone: Tone) -> Floats:
+    """장면마다 배경을 누르는 정도."""
+    way = _WAYS[tone]
     steps = np.linspace(way.veil, 1, 100)
-
-    def pressed(averages: Floats, veil: Floats) -> Floats:
-        amount = veil[:, None, None, None]
-        light = luminance(averages[:, None] * (1 - amount) + grounds * amount)
-        return light.max(axis=(1, 2)) if tone == "dark" else light.min(axis=(1, 2))
-
-    needed = []
-    for averages in parts:
-        light = pressed(averages, steps)
-        enough = light <= way.limit if tone == "dark" else light >= way.limit
-        needed.append(steps[int(np.argmax(enough))])
-    # 앞뒤 장면에 필요한 값까지 넉넉히 잡은 뒤에 고르므로 어느 장면에서도 모자라지 않는다.
+    light = _pressed(parts[:, None], steps[None], tone)
+    enough = light <= way.limit if tone == "dark" else light >= way.limit
+    needed = steps[np.argmax(enough, axis=1)]
+    # 앞뒤 장면이 이 장면의 값으로 눌려 보일 때도 모자라지 않게, 한 칸 더 넓게 잡은 뒤에 고른다.
+    veils = _around(_around(needed, SMOOTH // 2 + 1).max(axis=0)).mean(axis=0)
     # 남기는 자릿수로 먼저 맞춰, 색을 화면에 칠할 그 배경에서 고른다.
-    veils = np.round(_around(_around(np.array(needed)).max(axis=0)).mean(axis=0), 3)
-    behind = [pressed(one, np.array([veil]))[0] for one, veil in zip(parts, veils, strict=True)]
-    return veils, np.array(behind)
+    return np.round(veils, 3)
 
 
-def _colors(hues: Floats, behind: Floats, way: _Way, chroma: float, wanted: float) -> list[str]:
-    """장면마다 누른 배경과의 대비가 `wanted` 이상인 색."""
+def _between(values: Floats) -> Floats:
+    """장면마다 다음 장면까지 이어 그리는 동안의 값(시각, 장면, …). 끝은 처음으로 이어진다."""
+    share = MOMENTS.reshape(-1, *[1] * values.ndim)
+    mixed: Floats = values * (1 - share) + np.roll(values, -1, axis=0) * share
+    return mixed
+
+
+def _behind(parts: Floats, veils: Floats, tone: Tone) -> Floats:
+    """장면마다 다음 장면까지 보일 수 있는 배경 중 가장 불리한 밝기.
+
+    영상이 바뀌는 시각은 모르므로, 두 장면과 그 중간이 어느 시각의 누름과도 만난다고 본다.
+    """
+    light = _pressed(_between(parts)[:, None], _between(veils)[None], tone)
+    return _worst(light, tone, (0, 1))
+
+
+def _colors(hues: Floats, behind: Floats, tone: Tone, chroma: float) -> list[str]:
+    """이어 그리는 동안에도 누른 배경과의 대비가 지켜지는 색."""
+    way = _WAYS[tone]
+    near = _worst(np.stack([behind, np.roll(behind, 1)]), tone, 0)
 
     def solved(index: int, start: float) -> tuple[float, Floats]:
         lightness = start
         while True:
             color = _painted(lightness, hues[index] * chroma)
-            if contrast(luminance(color), behind[index]) >= wanted or not 0 < lightness < 1:
+            enough = contrast(luminance(color), near[index]) >= CONTRAST + MARGIN
+            if enough or not 0 < lightness < 1:
                 return lightness, color
             lightness = float(np.clip(lightness + way.step, 0, 1))
 
@@ -208,11 +231,12 @@ def _colors(hues: Floats, behind: Floats, way: _Way, chroma: float, wanted: floa
 
 def _paint(parts: Floats, hues: Floats | None, tone: Tone) -> BackdropPaint:
     way = _WAYS[tone]
-    veils, behind = _veils(parts, tone)
+    veils = _veils(parts, tone)
     paint: BackdropPaint = {"veil": [float(veil) for veil in veils]}
     if hues is not None:
-        paint["ink"] = _colors(hues, behind, way, way.chroma, CONTRAST)
-        paint["strike"] = _colors(-hues, behind, way, way.strike_chroma, way.strike_contrast)
+        behind = _behind(parts, veils, tone)
+        paint["ink"] = _colors(hues, behind, tone, way.chroma)
+        paint["strike"] = _colors(-hues, behind, tone, way.strike_chroma)
     return paint
 
 

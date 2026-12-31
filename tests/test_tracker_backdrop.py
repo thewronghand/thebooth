@@ -120,7 +120,7 @@ def test_colors_stand_out_from_every_backdrop(way: str) -> None:
             behind = luminance(average * (1 - veil) + ground * veil)
             ink, strike = paint["ink"][index], paint["strike"][index]
             assert contrast(luminance(rgb(ink)), behind) >= 4.5, (order[index], ink)
-            assert contrast(luminance(rgb(strike)), behind) >= 3.0
+            assert contrast(luminance(rgb(strike)), behind) >= 4.5
             assert contrast(luminance(rgb(ink)), luminance(ground)) >= 4.5
             assert ink != strike
 
