@@ -45,7 +45,7 @@ beforeEach(() => {
   ticks.clear()
   let next = 0
   vi.stubGlobal('window', { thebooth: bridge })
-  vi.stubGlobal('document', { querySelector: (selector: string) => selector === '[data-no-interrupt]' && practicing ? {} : null })
+  vi.stubGlobal('document', { querySelector: (selector: string) => selector === '[data-hearing]' && practicing ? {} : null })
   vi.stubGlobal('setInterval', (callback: () => void) => { next += 1; ticks.set(next, callback); return next })
   vi.stubGlobal('clearInterval', (id: number) => { ticks.delete(id) })
 })

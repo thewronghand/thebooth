@@ -6,7 +6,7 @@ export const RECORDING_FAILED = '녹음을 저장하지 못해 멈췄습니다. 
 
 export const RECORDING_CUT = '녹음을 저장하지 못해 여기서 멈췄습니다. 그 앞까지 부른 것은 「끝내기」로 들을 수 있습니다.'
 
-export interface KeptRecording extends Recording { songId: string; exported: string | null; exporting: boolean }
+export interface KeptRecording extends Recording { songId: string; exported: string | null; exporting: boolean; scoreError: string | null }
 interface Singing { songId: string; recorder: SongRecorder }
 
 export const isUnsaved = (kept: KeptRecording | null): boolean => kept !== null && (kept.exported === null || kept.exporting)
@@ -49,7 +49,7 @@ export class RecordingDesk {
     this.singing = null
     try {
       const recording = await singing.recorder.finish()
-      if (recording) this.kept = { ...recording, songId, exported: null, exporting: false }
+      if (recording) this.kept = { ...recording, songId, exported: null, exporting: false, scoreError: null }
     } catch (reason) {
       void singing.recorder.discard().catch(logFailure)
       throw reason
@@ -62,6 +62,7 @@ export class RecordingDesk {
   }
   exportStarted(id: string): void { this.update(id, { exporting: true }) }
   exportEnded(id: string, path: string | null): void { this.update(id, { exporting: false, ...path !== null && { exported: path } }) }
+  scoreStopped(id: string, message: string | null): void { this.update(id, { scoreError: message }) }
   discard(songId: string): void {
     if (this.singing?.songId === songId || this.kept?.songId === songId) this.drop()
   }

@@ -86,7 +86,7 @@ function ReadyResult({ api, song, recording, result: { analysis, final }, keysEn
   }
   return <>
     <Score final={final} cut={recording.cut} at={position + analysis.start} onPlay={(start) => replay.play(Math.max(0, start - analysis.start))} />
-    <div role="group" aria-label="녹음 조작" className="flex shrink-0 flex-col gap-2 px-4 pb-4">
+    <div role="group" aria-label="녹음 조작" data-hearing="" className="flex shrink-0 flex-col gap-2 px-4 pb-4">
       <div className="flex items-center gap-3 text-sm tabular-nums">
         <span>{formatTime(analysis.start + position)}</span>
         <SeekBar position={position} duration={duration} origin={analysis.start} onBegin={replay.beginSeek} onMove={replay.moveSeek} onEnd={replay.endSeek} />
