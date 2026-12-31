@@ -90,6 +90,7 @@ class ExportDefaults(TypedDict):
     outlines_off: NotRequired[list[LandscapeArea]]
     screen_theme: NotRequired[ScreenTheme]
     screen_dots: NotRequired[bool]
+    tracker_colors: NotRequired[TrackerColors]
     portrait: NotRequired[PortraitDefaults]
     # 내보낸 적이 있는 곡에만 있다.
     formats: NotRequired[list[ExportFormat]]
@@ -159,6 +160,8 @@ class SongSummary(TypedDict):
     background: SongBackground | None
     # 세로 화면의 칸에 넣은 사진과 영상
     slot_media: dict[MediaSlot, SlotMedia]
+    # 가로 화면의 트래커 뒤에 깐 사진과 영상
+    landscape_media: dict[MediaSlot, SlotMedia]
     source: SongSource | None
     make_settings: MakeSettings
     export_defaults: ExportDefaults | None

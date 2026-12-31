@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING
 from thebooth import models, song_notes, song_shade, tools, video_options
 from thebooth.export_plan import PRACTICE_LABEL, boxed, shows_screen, subtitled
 from thebooth.make_options import VideoRenderer
-from thebooth.portrait import PortraitScreen, portrait_screen
+from thebooth.portrait import portrait_screen
 from thebooth.prepared_job import SLOT_FILE_CHANGED, SLOT_FILE_MISSING, PreparedJob
 from thebooth.screen_layout import ScreenLayout, choose_layout
+from thebooth.slot_media import SlotFiles
 from thebooth.song import ExportSettings, Song, require_source
 from thebooth.song_notes import NOTE_EDITS
 from thebooth.video_options import (
@@ -21,7 +22,13 @@ from thebooth.video_options import (
     validate_background,
     validate_video,
 )
-from thebooth.visualizer.common import Slots, SlotSources, slots, uses_small_boxes
+from thebooth.visualizer.common import (
+    Slots,
+    SlotSources,
+    slots,
+    tracker_slots,
+    uses_small_boxes,
+)
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -57,11 +64,11 @@ def _checked_image_mtime(image: Path) -> int:
         raise ValueError("배경 이미지 파일이 없습니다.") from exc
 
 
-def _slot_files(folder: Path, portrait: PortraitScreen | None) -> tuple[tuple[Path, int], ...]:
-    """폰용 연습 파일에 담을 칸의 사진·영상과 그 수정 시각."""
-    if portrait is None:
-        return ()
-    paths = [folder / media.filename for media in portrait.media.values()]
+def _slot_files(folder: Path, *screens: SlotFiles) -> tuple[tuple[Path, int], ...]:
+    """화면에 쓸 칸의 사진·영상과 그 수정 시각."""
+    # 가로와 세로에 같은 파일을 넣었으면 이름이 같다.
+    names = dict.fromkeys(media.filename for files in screens for media in files.values())
+    paths = [folder / name for name in names]
     try:
         return tuple((path, path.stat().st_mtime_ns) for path in paths)
     except OSError as exc:
@@ -169,7 +176,11 @@ def _collect(
         if "boothplay" in options.formats
         else None
     )
-    slot_files = _slot_files(folder, portrait)
+    trackers = tracker_slots(shown) if draw_bars else ()
+    backdrops: SlotFiles = {
+        slot: song.landscape_media[slot] for slot in trackers if slot in song.landscape_media
+    }
+    slot_files = _slot_files(folder, backdrops, portrait.media if portrait is not None else {})
     files += [path for path, _ in slot_files]
     try:
         file_sizes = tuple((path, path.stat().st_size) for path in files)
@@ -186,6 +197,8 @@ def _collect(
         visualizer=shown if draw_bars else None,
         layout=layout,
         outlines_off=tuple(options.outlines_off or ()),
+        backdrops=backdrops,
+        colors={slot: c for slot, c in (options.tracker_colors or {}).items() if slot in trackers},
         portrait=portrait,
         slot_files=slot_files,
     )
@@ -202,7 +215,9 @@ def _check_unchanged(lib: Library, song: Song, prepared: PreparedJob) -> None:
             raise ValueError("준비된 원곡이 변경되었습니다.")
         if prepared.background_image is not None and current.background != song.background:
             raise ValueError("준비된 배경 이미지가 변경되었습니다.")
-        if prepared.slot_files and current.slot_media != song.slot_media:
+        if (prepared.portrait is not None and current.slot_media != song.slot_media) or (
+            prepared.backdrops and current.landscape_media != song.landscape_media
+        ):
             raise ValueError(SLOT_FILE_CHANGED)
         lib.recheck(prepared)
         if (

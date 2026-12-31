@@ -1,4 +1,4 @@
-import type { AnyLayout, ExportDefaults, ExportFormat, Gender, JobSnapshot, LyricsEditorState, MediaSlot, MrMethod, PortraitDefaults, Responses, Song, TasteGains, TimingProblem, Variant, VisualizerFrameSpec, VocalNote } from './apiTypes'
+import type { AnyLayout, ExportDefaults, ExportFormat, Gender, JobSnapshot, LyricsEditorState, MediaSlot, MrMethod, PortraitDefaults, Responses, Song, TasteGains, TimingProblem, TrackerColors, Variant, VisualizerFrameSpec, VocalNote } from './apiTypes'
 
 export type * from './apiTypes'
 
@@ -51,10 +51,12 @@ export interface ExportSettings {
   outlines_off?: ExportDefaults['outlines_off'] | null
   screen_theme?: ScreenTheme | null
   screen_dots?: boolean | null
+  tracker_colors?: TrackerColors | null
   portrait?: PortraitDefaults | null
 }
+export type MediaScreen = 'portrait' | 'landscape'
 export interface ExportRequest extends ExportSettings { visualizer_style: VisualizerStyle }
-export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'layout' | 'second_view' | 'third_view' | 'fourth_view' | 'fifth_view' | Exclude<SourceField, 'sixth_source'> | 'lyric_scale' | 'outlines_off' | 'screen_theme' | 'screen_dots' | 'portrait' | 'guide_level_db' | 'guide'>>
+export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'layout' | 'second_view' | 'third_view' | 'fourth_view' | 'fifth_view' | Exclude<SourceField, 'sixth_source'> | 'lyric_scale' | 'outlines_off' | 'screen_theme' | 'screen_dots' | 'tracker_colors' | 'portrait' | 'guide_level_db' | 'guide'>>
 export type SourceField = `${SlotName}_source`
 export type SourceQuery = Partial<Record<SourceField, SoundSource>>
 export interface VisualizerSceneQuery extends SourceQuery { square_view: SquareView; wide_view: WideView; second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; fifth_view?: SmallView; sixth_view?: SmallView; layout?: AnyLayout; box_tone?: BoxTone; background?: VideoBackground }
@@ -186,8 +188,8 @@ const songApi = ({ request }: Transport) => ({
   deleteSong: (id: string) => request('DELETE /songs/{song_id}', { song_id: id }),
   setBackground: (id: string, imagePath: string) => request('PUT /songs/{song_id}/background', { song_id: id }, { json: { image_path: imagePath } }),
   deleteBackground: (id: string) => request('DELETE /songs/{song_id}/background', { song_id: id }),
-  setSlotMedia: (id: string, slot: MediaSlot, path: string) => request('PUT /songs/{song_id}/slots/{slot}', { song_id: id, slot }, { json: { path } }),
-  deleteSlotMedia: (id: string, slot: MediaSlot) => request('DELETE /songs/{song_id}/slots/{slot}', { song_id: id, slot }),
+  setSlotMedia: (id: string, slot: MediaSlot, path: string, screen: MediaScreen) => request('PUT /songs/{song_id}/slots/{slot}', { song_id: id, slot }, { json: { path }, query: { screen } }),
+  deleteSlotMedia: (id: string, slot: MediaSlot, screen: MediaScreen) => request('DELETE /songs/{song_id}/slots/{slot}', { song_id: id, slot }, { query: { screen } }),
   makeSong: (id: string) => request('POST /songs/{song_id}/make', { song_id: id }),
   exportSong: (id: string, body: ExportRequest) => request('POST /songs/{song_id}/export', { song_id: id }, { json: body })
 })

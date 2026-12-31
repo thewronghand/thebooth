@@ -13,7 +13,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 
 from thebooth.library import NOTE_EDITS, Library
 from thebooth.screen_layout import MediaSlot
-from thebooth.slot_media import SlotMedia, check_slots
+from thebooth.slot_media import SlotFiles, SlotMedia, check_landscape, check_slots
 from thebooth.song import LAYOUT_FIELDS, PROJECT_ID_RE, SHA_RE, Song, without_legacy_style
 from thebooth.video_options import MAX_IMAGE_BYTES
 from thebooth.visualizer.common import SMALL_STYLES
@@ -37,7 +37,8 @@ MAX_BACKGROUND = MAX_IMAGE_BYTES
 BROKEN_BACKGROUND = "프로젝트의 배경 이미지를 읽을 수 없습니다."
 BROKEN_SLOT_MEDIA = "프로젝트에 담긴 칸의 사진이나 영상을 읽을 수 없습니다."
 # 작업 공간마다 따로 두고 프로젝트 파일에는 담지 않는 곡 기록
-_WORKSPACE_FIELDS = {"id", "added_at", "source", "project", "background", "slot_media"}
+_MEDIA_FIELDS = ("slot_media", "landscape_media")
+_WORKSPACE_FIELDS = {"id", "added_at", "source", "project", "background", *_MEDIA_FIELDS}
 
 
 class _Model(BaseModel):
@@ -82,6 +83,10 @@ class ProjectFile(_Model):
     slot_media: Annotated[dict[MediaSlot, SlotMediaData], AfterValidator(check_slots)] = Field(
         default_factory=dict, exclude_if=lambda files: not files
     )
+    # 가로 화면의 트래커 뒤에 깐 사진과 영상. 규칙은 위와 같다.
+    landscape_media: Annotated[dict[MediaSlot, SlotMediaData], AfterValidator(check_landscape)] = (
+        Field(default_factory=dict, exclude_if=lambda files: not files)
+    )
     song: dict[str, object]
     files: dict[str, str] = Field(default_factory=dict)
 
@@ -121,7 +126,7 @@ def read(path: Path) -> ProjectFile:
 def _version(song: Song, files: dict[str, str]) -> int:
     """담은 내용을 모르는 앱이 그것을 버리지 않게, 담았을 때만 버전을 올린다."""
     defaults = song.export_defaults
-    if song.slot_media:
+    if song.slot_media or song.landscape_media:
         return 3
     if defaults is not None and (
         defaults.square_view in SMALL_STYLES
@@ -140,6 +145,18 @@ def _packed(path: Path, record: BaseModel, too_large: str, *, embed: bool) -> di
     if embed:
         return {**packed, "data": base64.b64encode(data).decode("ascii")}
     return {**packed, "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def _packed_slots(folder: Path, files: SlotFiles, *, embed: bool) -> dict[str, object]:
+    return {
+        slot: _packed(
+            folder / media.filename,
+            media,
+            f"칸에 넣은 파일이 너무 커서 프로젝트에 담을 수 없습니다: {media.original_name}",
+            embed=embed,
+        )
+        for slot, media in files.items()
+    }
 
 
 def build_payload(lib: Library, song: Song, *, embed_background: bool = True) -> dict[str, object]:
@@ -163,14 +180,9 @@ def build_payload(lib: Library, song: Song, *, embed_background: bool = True) ->
             "배경 이미지가 너무 커서 프로젝트에 담을 수 없습니다.",
             embed=embed_background,
         )
-    slot_media = {
-        slot: _packed(
-            folder / media.filename,
-            media,
-            f"칸에 넣은 파일이 너무 커서 프로젝트에 담을 수 없습니다: {media.original_name}",
-            embed=embed_background,
-        )
-        for slot, media in song.slot_media.items()
+    slots = {
+        "slot_media": _packed_slots(folder, song.slot_media, embed=embed_background),
+        "landscape_media": _packed_slots(folder, song.landscape_media, embed=embed_background),
     }
     source: dict[str, object] | None = None
     if song.source is not None:
@@ -190,7 +202,7 @@ def build_payload(lib: Library, song: Song, *, embed_background: bool = True) ->
         "artist": song.artist,
         "source": source,
         "background": background,
-        **({"slot_media": slot_media} if slot_media else {}),
+        **{name: files for name, files in slots.items() if files},
         "song": song.model_dump(mode="json", exclude=_WORKSPACE_FIELDS),
         "files": files,
     }
@@ -215,11 +227,12 @@ def _hashed(packed: object, broken: str) -> object:
 def _hash_pictures(payload: dict[str, object]) -> dict[str, object]:
     """배경과 칸에 넣은 파일을 바이트 대신 sha256으로 넣은 payload."""
     hashed = {**payload, "background": _hashed(payload.get("background"), BROKEN_BACKGROUND)}
-    slots = payload.get("slot_media")
-    if isinstance(slots, dict):
-        hashed["slot_media"] = {
-            slot: _hashed(packed, BROKEN_SLOT_MEDIA) for slot, packed in slots.items()
-        }
+    for name in _MEDIA_FIELDS:
+        slots = payload.get(name)
+        if isinstance(slots, dict):
+            hashed[name] = {
+                slot: _hashed(packed, BROKEN_SLOT_MEDIA) for slot, packed in slots.items()
+            }
     return hashed
 
 

@@ -52,6 +52,14 @@ export function trackOf({ notes, sound = {}, words = [] }: Scene, source: SoundS
 interface Sheet { image: OffscreenCanvas; context: Canvas; stage: Stage }
 type Sheets = Partial<Record<Tone, Sheet>>
 interface Laid { scale: number; alpha: number; tint: Tint }
+interface Mixture { image: OffscreenCanvas; context: Canvas }
+
+function mixtureOf(width: number, height: number): Mixture {
+  const image = new OffscreenCanvas(width, height)
+  const context = image.getContext('2d')
+  if (!context) throw new Error(SURFACE_FAILED)
+  return { image, context }
+}
 
 function copy(context: Canvas, { image }: Sheet, share: number, way: GlobalCompositeOperation = 'source-over'): void {
   context.save()
@@ -70,6 +78,7 @@ export class ArtPainter implements SlotPainter {
   private readonly dottedEdge: Dots | null
   private readonly sheets: Sheets = {}
   private readonly fronts: Sheets = {}
+  private mixture: Mixture | null = null
 
   constructor(scene: Scene, readonly box: Box, make: Piece, private readonly art: ArtLook, source: SoundSource) {
     this.spans = visibleSpans(scene.notes, STEADY_LEAD, STEADY_TRAIL)
@@ -87,8 +96,11 @@ export class ArtPainter implements SlotPainter {
     const [tint, next] = [this.tint(current), this.tint(following)]
     const solid = tint.veil === undefined ? 1 - panelTransparency(look.opacity) / 255 : 1
     const over = solid * amount
-    this.lay(target, current, shots, { scale, tint, alpha: over < 1 ? (solid - over) / (1 - over) : 0 })
-    if (amount > 0) this.lay(target, following, shots, { scale, tint: next, alpha: over })
+    if (tint.veil !== undefined && amount > 0) this.paste(target, this.mixed(this.sketched(current, shots, scale, tint), this.sketched(following, shots, scale, next), amount), 1)
+    else {
+      this.lay(target, current, shots, { scale, tint, alpha: over < 1 ? (solid - over) / (1 - over) : 0 })
+      if (amount > 0) this.lay(target, following, shots, { scale, tint: next, alpha: over })
+    }
     if (look.bare?.includes(this.box)) return
     if (this.dottedEdge) this.dottedEdge.cover(target, look, moment, scale, 'drawing')
     else edge(target, look, this.box, moment)
@@ -96,17 +108,37 @@ export class ArtPainter implements SlotPainter {
 
   private tint(tone: Tone): Tint { return this.art.tint?.(tone) ?? {} }
 
-  private lay(target: Surface, tone: Tone, shots: readonly Shot[], { scale, alpha, tint }: Laid): void {
-    const [left, top, right, bottom] = this.box
+  private mixed(from: Sheet, to: Sheet, amount: number): Mixture {
+    const { width, height } = from.image
+    const known = this.mixture
+    const mixture = known?.image.width === width && known.image.height === height ? known : mixtureOf(width, height)
+    this.mixture = mixture
+    const { context } = mixture
+    context.clearRect(0, 0, width, height)
+    copy(context, from, 1 - amount, 'lighter')
+    copy(context, to, amount, 'lighter')
+    return mixture
+  }
+
+  private sketched(tone: Tone, shots: readonly Shot[], scale: number, tint: Tint): Sheet {
     const size = this.art.dots ? 1 / CELL : scale
     const sheet = this.open(tone, size, tint)
     const front = () => this.open(tone, size, tint, this.fronts)
     if (tint.veil === undefined) this.cross(sheet, shots, front)
     else this.gather(sheet, shots, tint.veil, front)
+    return sheet
+  }
+
+  private lay(target: Surface, tone: Tone, shots: readonly Shot[], { scale, alpha, tint }: Laid): void {
+    this.paste(target, this.sketched(tone, shots, scale, tint), alpha)
+  }
+
+  private paste(target: Surface, { image }: Pick<Mixture, 'image'>, alpha: number): void {
+    const [left, top, right, bottom] = this.box
     target.save()
     target.globalAlpha *= alpha
     target.imageSmoothingEnabled = !this.art.dots
-    target.drawImage(sheet.image, left, top, right - left, bottom - top)
+    target.drawImage(image, left, top, right - left, bottom - top)
     target.restore()
   }
 

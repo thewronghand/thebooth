@@ -1,6 +1,6 @@
 import type { AnyLayout, BackdropPaint, LayerBox, LayoutChoice, LyricWord, MediaSlot, PictureCloseup, SceneLayout, SlotBackdrop, SlotName, SmallView, SoundBands, SoundSource, SourceSound, SquareView, TrackerColors, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
 import { OUTLINE_AREAS, type OutlinesOff } from '@/features/editor/outlines'
-import { MEDIA_SLOTS } from '@/features/editor/slotMedia'
+import { MEDIA_SLOTS, takesBackdrop } from '@/features/editor/slotMedia'
 import { TRACKER_COLORS } from '@/features/editor/trackerColors'
 import { UPRIGHT_LAYOUTS, isUpright } from '@/features/editor/uprightLayout'
 import { SLOTS, SMALL_VIEWS, SQUARE_VIEWS, WIDE_VIEWS, type SlotSources } from '@/features/editor/visualizer'
@@ -23,6 +23,16 @@ function readCloseup(value: unknown): PictureCloseup {
 
 function readSlots<Value>(value: unknown, read: (value: unknown) => Value): Partial<Record<MediaSlot, Value>> {
   return Object.fromEntries(Object.entries(fields(value)).map(([slot, item]) => [oneOf(slot, MEDIA_SLOTS), read(item)]))
+}
+
+const LANDSCAPE_SLOTS = ['square', 'second', 'third', 'fourth', 'fifth'] as const satisfies readonly SlotName[]
+
+export function readBackdropFiles(value: unknown, visualizer: PracticeVisualizer | null, file: (name: unknown) => Bytes): PracticePortrait['media'] {
+  return Object.fromEntries(Object.entries(fields(value)).map(([name, item]) => {
+    const slot = oneOf(name, LANDSCAPE_SLOTS)
+    if (!visualizer?.scene.boxes[slot] || !takesBackdrop(visualizer[slot])) throw broken()
+    return [slot, media(item, file)]
+  }))
 }
 
 export function readLayout(value: unknown, names: readonly AnyLayout[]): SceneLayout {

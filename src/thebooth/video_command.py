@@ -13,6 +13,7 @@ from thebooth.video_options import (
     Backdrop,
     Closeup,
     Resolution,
+    SlotLayer,
     coordinate,
     dimensions,
 )
@@ -54,16 +55,56 @@ def _frame_count(duration: float) -> int:
     return math.ceil(math.nextafter(duration * 30, -math.inf))
 
 
-def _layers(live: LiveLayer | None, subtitle: str | None) -> str:
-    """배경 다음에 이어 붙일 필터: 비주얼라이저 레이어(세 번째 입력), 그 위에 자막."""
+def _layers(
+    live: LiveLayer | None, subtitle: str | None, slots: tuple[SlotLayer, ...], frames: int
+) -> str:
+    """배경 다음에 이어 붙일 필터: 칸에 깐 파일, 비주얼라이저 레이어(세 번째 입력), 자막."""
     steps = ""
     if live is not None:
         x, y = live.offset
         assemble, layer = _assemble(live.tiles)
-        steps = f"[base];{assemble}[base]{layer}overlay=x={x}:y={y}:eof_action=pass"
+        under, base = _slot_overlays(slots, frames)
+        steps = f"[base];{under}{assemble}{base}{layer}overlay=x={x}:y={y}:eof_action=pass"
     if subtitle is not None:
         steps += "," + subtitle
     return steps + "[v]"
+
+
+def _slot_overlays(slots: tuple[SlotLayer, ...], frames: int) -> tuple[str, str]:
+    """칸에 깐 파일(네 번째 입력부터)을 배경에 차례로 겹치는 필터와 그 결과의 이름."""
+    steps, base = "", "[base]"
+    for index, slot in enumerate(slots):
+        x, y = slot.offset
+        steps += f"[{index + 3}:v]{_slot_picture(slot, index, frames)}[slot{index}];"
+        steps += f"{base}[slot{index}]overlay=x={x}:y={y}[under{index}];"
+        base = f"[under{index}]"
+    return steps, base
+
+
+def _slot_picture(slot: SlotLayer, index: int, frames: int) -> str:
+    if not slot.ticks:
+        return "null"
+    # 되풀이한 프레임의 번호로 시각을 매긴다. 실수로 더하지 않아 바퀴마다 어긋나지 않는다.
+    looped = (
+        f"settb=1/{slot.TICKS},setpts='floor(N/{slot.frames})*{slot.ticks}"
+        f"+mod(N,{slot.frames})*{slot.FRAME}',fps=30:start_time=0:round=up,"
+        f"trim=end_frame={frames}"
+    )
+    if not slot.mask:
+        return looped
+    width, height = slot.size
+    return (
+        f"{looped}[moving{index}];color=c=black:s={width}x{height}:r=30:d=0.03,format=gray,"
+        f"geq=lum='255*{slot.mask}'[mask{index}];[moving{index}][mask{index}]alphamerge"
+    )
+
+
+def _slot_inputs(slots: tuple[SlotLayer, ...]) -> list[str]:
+    inputs: list[str] = []
+    for slot in slots:
+        still = ("-f", "image2", "-pattern_type", "none")
+        inputs += [*(("-stream_loop", "-1") if slot.ticks else still), "-i", str(slot.path)]
+    return inputs
 
 
 def _assemble(tiles: tuple[LayerTile, ...]) -> tuple[str, str]:
@@ -199,7 +240,7 @@ def _source_filters(
     )
     return [
         "-filter_complex",
-        graph + _layers(live, subtitle),
+        graph + _layers(live, subtitle, backdrop.slots, _frame_count(duration)),
         "-map",
         "[v]",
         "-map",
@@ -220,7 +261,8 @@ def _still_filters(
         else None
     )
     if live is not None:
-        graph = f"[0:v]{still or 'null'}" + _layers(live, subtitle)
+        layers = _layers(live, subtitle, backdrop.slots, _frame_count(duration))
+        graph = f"[0:v]{still or 'null'}{layers}"
         return ["-filter_complex", graph, "-map", "[v]", "-map", "1:a"]
     filters = ",".join(step for step in (still, subtitle) if step) or "null"
     return ["-vf", filters, "-map", "0:v", "-map", "1:a"]
@@ -279,6 +321,7 @@ def render_command(
         "-i",
         str(audio),
         *_layer_input(live),
+        *_slot_inputs(backdrop.slots),
         *filters,
         *_encoding(tv_range=backdrop.source_video is not None or backdrop.image is not None),
         "-progress",
@@ -338,7 +381,7 @@ def proxy_command(ffmpeg: Path, source: Path, target: Path, duration: float) -> 
     ]
 
 
-# 세로 화면의 칸에 넣는 영상
+# 화면의 칸에 넣는 영상
 CLIP_SECONDS = 60.0
 CLIP_SHORT_SIDE = 720
 CLIP_FPS = 30

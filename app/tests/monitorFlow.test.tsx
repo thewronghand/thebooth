@@ -149,6 +149,30 @@ it('트래커 칸의 파일은 그림 아래에, 다른 칸의 파일은 그림 
   expect(layers()).toEqual([['third', 'fourth']])
 })
 
+it.each([undefined, 'collage'] as const)('가로(%s)는 가로에 넣은 파일을 트래커 칸의 자리에만 그림 아래로 깔고, 세로에 넣은 파일은 보지 않는다', async (layout) => {
+  const preview = vi.fn().mockResolvedValue({ ass: '', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const [laid, stood] = ['1', '2'].map((name) => ({ filename: `slot-${name}.mp4`, original_name: name, kind: 'video' as const }))
+  const shown: Song = { ...song, slot_media: { square: stood, third: stood }, landscape_media: { square: laid, second: laid } }
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: shown, settings: { ...settings, background: 'source', layout, squareView: 'tracker', secondView: 'graph', wideView: 'off', trackerColors: { square: 'auto' } }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    const player = findElement(tree, (item) => item.type === 'video')
+    if (player) setRef(player, video)
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  const media = () => { const found: Element[] = []; findElement(parent!.tree, (item) => { if (item.type === SlotMediaView) found.push(item); return false }); return found.map(({ props }) => ({ files: props.files, places: props.places })) }
+  const live = element(parent.tree, (item) => item.type === LiveVisualizer).props
+  expect(media()).toEqual([{ files: { square: laid }, places: undefined }, { files: {}, places: undefined }])
+  expect(live.trackers).toMatchObject({ backed: ['square'], colors: { square: 'auto' } })
+  expect(preview.mock.lastCall![1]).not.toHaveProperty('media_slots')
+  const boxes = { square: [1, 2, 3, 4], wide: [0, 0, 1, 1] }
+  ;(live.onShown as (scene: unknown) => void)({ data: { boxes }, views: {} }); await parent.flush()
+  expect(media()[0].places).toBe(boxes)
+})
+
 it('테마를 바꾸면 그 테마의 자막을 다시 받아 그 테마의 글꼴로 새로 그린다', async () => {
   const root = { dataset: {}, classList: { toggle: () => false } } as unknown as HTMLElement
   const preview = vi.fn(async (_: string, { visualizer_style: style }: { visualizer_style: string }) => ({ ass: `가사 ${style}`, overflow: 0 }))

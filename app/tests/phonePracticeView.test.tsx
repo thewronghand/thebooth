@@ -60,10 +60,26 @@ it('세로 칸의 사진·영상은 칸마다 주소를 만들어 미리보기�
   const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice-media.boothplay')))
   const view = practiceView(file)
   expect(view.song.slot_media).toMatchObject({ third: { kind: 'image' }, closeup: { kind: 'video' } })
-  expect([view.source.slotMediaUrl('', 'third', ''), view.source.slotMediaUrl('', 'closeup', '')]).toEqual(['blob:2', 'blob:3'])
+  expect([view.source.slotMediaUrl('', 'third', view.song.slot_media!.third!.filename), view.source.slotMediaUrl('', 'closeup', view.song.slot_media!.closeup!.filename)]).toEqual(['blob:2', 'blob:3'])
   expect(create.mock.calls.map(([blob]) => (blob as Blob).type)).toEqual(['image/png', 'image/png', 'video/mp4'])
   view.release()
   expect(revoke.mock.calls.map(([url]) => url)).toEqual(['blob:1', 'blob:2', 'blob:3'])
+  create.mockRestore(); revoke.mockRestore()
+})
+
+it('폰을 눕힌 화면은 가로에 넣은 배경을, 세운 화면은 세로에 넣은 파일을 같은 칸이라도 저마다 쓴다', async () => {
+  let made = 0
+  const create = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:${made += 1}`)
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice-media.boothplay')))
+  const { source, song, settings, release } = practiceView({ ...file, visualizer: { ...file.visualizer!, trackerColors: { third: 'blue' } }, backdrops: { third: file.portrait!.media.closeup } })
+  const [upright, landscape] = [song.slot_media!.third!, song.landscape_media!.third!]
+  expect([upright.kind, landscape.kind]).toEqual(['image', 'video'])
+  expect([source.slotMediaUrl('', 'third', upright.filename), source.slotMediaUrl('', 'third', landscape.filename)]).toEqual(['blob:2', 'blob:4'])
+  expect(settings.trackerColors).toEqual({ third: 'blue' })
+  release()
+  expect(revoke).toHaveBeenCalledWith('blob:4')
+  expect(practiceView(file).song.landscape_media).toEqual({})
   create.mockRestore(); revoke.mockRestore()
 })
 

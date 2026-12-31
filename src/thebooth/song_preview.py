@@ -22,6 +22,7 @@ from thebooth.lyric_words import lyric_words
 from thebooth.portrait import covered_slots
 from thebooth.screen_layout import (
     FULL,
+    PORTRAIT,
     AnyLayout,
     MediaSlot,
     OutlineArea,
@@ -56,6 +57,7 @@ from thebooth.visualizer.payload import (
     picture_areas,
     scene_payload,
     slot_boxes,
+    tracker_boxes,
 )
 
 if TYPE_CHECKING:
@@ -282,7 +284,8 @@ def visualizer_scene(lib: Library, song_id: str, choice: SceneChoice) -> Visuali
             raise ValueError(song_notes.NO_NOTES)
         words = _saved_words(lib, song) if chosen.needs_words else ()
         folder = lib.folder(song_id)
-        files, boxes = song.slot_media, media_boxes(layout, song.slot_media)
+        upright = layout.size == PORTRAIT
+        files = song.slot_media if upright else song.landscape_media
     levels = song_notes.saved_vocal_levels(lib, song_id) if chosen.needs_levels else ()
     scene = scene_payload(
         notes,
@@ -293,7 +296,8 @@ def visualizer_scene(lib: Library, song_id: str, choice: SceneChoice) -> Visuali
         sound=song_notes.saved_sound(lib, song_id, chosen),
         words=words,
     )
-    if boxes and tracker_slots(chosen):
+    if files and tracker_slots(chosen):
+        boxes = media_boxes(layout, files) if upright else tracker_boxes(layout)
         # 처음 재는 영상은 몇 초 걸리므로 잠금 밖에서 잰다.
         found = slot_backdrop.backdrops(folder, files, boxes, chosen, _ffmpeg(lib))
         if found:

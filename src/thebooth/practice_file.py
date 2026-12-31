@@ -1,10 +1,9 @@
 """폰용 연습 파일(`.boothplay`). 폰 앱이 이 파일 하나와 앱에 든 글꼴만으로 연습 화면을 연다.
 
 zip 묶음이고 맨 뒤에 `manifest.json`이 있다. 자막은 기본 테마(`subtitles`)와 폰에서 고를 수 있는
-다른 테마(`theme_subtitles`)를 함께 담는다. 소리·배경과 세로 화면의 칸에 넣은
-사진·영상은 이미 압축돼 있어 그대로 담고 글자
-자료만 압축한다. 이 컴퓨터의 경로와 원곡 파일, 배경 사진의
-위치·기기 정보는 담지 않는다.
+다른 테마(`theme_subtitles`)를 함께 담는다. 소리·배경과 칸에 넣은 사진·영상은 이미 압축돼 있어
+그대로 담고 글자 자료만 압축한다. 이 컴퓨터의 경로와 원곡 파일, 배경 사진의 위치·기기 정보는
+담지 않는다.
 읽는 쪽: `app/src/renderer/src/features/practice/file/practiceFile.ts`.
 """
 
@@ -25,7 +24,7 @@ from thebooth.progress import Progress
 from thebooth.screen_layout import SMALL_AREAS, MediaSlot, OutlineArea
 from thebooth.slot_media import MediaKind
 from thebooth.tone import Tone
-from thebooth.tracker_color import TrackerColors, TrackerSlot
+from thebooth.tracker_color import TrackerPaint
 from thebooth.visualizer.common import (
     SMALL_STYLES,
     LyricWord,
@@ -33,7 +32,7 @@ from thebooth.visualizer.common import (
     SlotSources,
     VisualizerStyle,
 )
-from thebooth.visualizer.payload import SceneLayout, SlotBackdrop, VisualizerBoxes
+from thebooth.visualizer.payload import SceneLayout, VisualizerBoxes
 from thebooth.visualizer.sound import VisualizerSound
 
 if TYPE_CHECKING:
@@ -79,8 +78,7 @@ class Visualizer:
     words: Sequence[LyricWord] = ()
     outlines_off: Sequence[OutlineArea] = ()
     # 트래커를 그리는 칸에서 고른 색과, 그 뒤에 깐 사진·영상에서 잰 것
-    colors: TrackerColors = field(default_factory=dict)
-    backdrops: dict[TrackerSlot, SlotBackdrop] = field(default_factory=dict)
+    trackers: TrackerPaint = field(default_factory=TrackerPaint)
 
     @property
     def bare(self) -> list[OutlineArea]:
@@ -96,7 +94,7 @@ class Visualizer:
 
 @dataclass(frozen=True)
 class SlotFile:
-    """세로 화면의 칸에 비주얼라이저 대신, 또는 트래커 뒤에 넣은 사진이나 영상."""
+    """칸에 비주얼라이저 대신, 또는 트래커 뒤에 넣은 사진이나 영상."""
 
     kind: MediaKind
     file: Path
@@ -132,6 +130,8 @@ class Content:
     theme: ScreenTheme | None = None
     dots: bool | None = None
     portrait: Portrait | None = None
+    # 가로 화면의 트래커 뒤에 깐 파일. 자리는 비주얼라이저의 칸과 같다
+    media: dict[MediaSlot, SlotFile] = field(default_factory=dict)
 
     @property
     def version(self) -> int:
@@ -229,18 +229,18 @@ def _visualizer(scene: Visualizer, add: Callable[[str], str]) -> dict[str, objec
     if scene.sound:
         drawn["sound"] = scene.sound
         chosen["sources"] = scene.sources._asdict()
-    if scene.colors:
-        chosen["tracker_colors"] = scene.colors
-    if scene.backdrops:
-        drawn["backdrops"] = scene.backdrops
+    if scene.trackers.colors:
+        chosen["tracker_colors"] = scene.trackers.colors
+    if scene.trackers.backdrops:
+        drawn["backdrops"] = scene.trackers.backdrops
     if scene.words:
         drawn["words"] = [list(word) for word in scene.words]
     chosen["file"] = add(_json(drawn))
     return chosen
 
 
-def _slot_file(slot: MediaSlot, media: SlotFile, archive: _Archive) -> dict[str, object]:
-    name = f"portrait-{slot}{media.file.suffix.lower()}"
+def _slot_file(name: str, media: SlotFile, archive: _Archive) -> dict[str, object]:
+    name += media.file.suffix.lower()
     if media.kind == "video":
         return {"kind": media.kind, "file": archive.add(name, media.file)}
     try:
@@ -249,12 +249,18 @@ def _slot_file(slot: MediaSlot, media: SlotFile, archive: _Archive) -> dict[str,
         raise ValueError("칸에 넣은 사진을 읽을 수 없습니다. 다른 사진을 골라 주세요.") from exc
 
 
+def _slot_files(
+    screen: str, files: dict[MediaSlot, SlotFile], archive: _Archive
+) -> dict[str, object]:
+    media = {slot: _slot_file(f"{screen}-{slot}", item, archive) for slot, item in files.items()}
+    return {"media": media} if media else {}
+
+
 def _portrait(screen: Portrait, archive: _Archive) -> dict[str, object]:
     """세로 화면을 모르는 폰 앱도 파일을 열 수 있게 압축하지 않고 담는다."""
-    media = {slot: _slot_file(slot, item, archive) for slot, item in screen.media.items()}
     return {
         "layout": screen.layout,
-        **({"media": media} if media else {}),
+        **_slot_files("portrait", screen.media, archive),
         "subtitles": {
             theme: archive.add_stored_text(f"portrait-{theme}.ass", text)
             for theme, text in screen.subtitles.items()
@@ -318,6 +324,7 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
                 },
                 "background": background,
                 "visualizer": visualizer,
+                **_slot_files("landscape", content.media, archive),
                 **({"layout": content.layout} if content.layout is not None else {}),
                 **({"theme": content.theme} if content.theme is not None else {}),
                 **({"dots": content.dots} if content.dots is not None else {}),

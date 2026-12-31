@@ -2,7 +2,7 @@ import { unzipSync, type UnzipFileInfo } from 'fflate'
 import type { ExportSettings, SceneLayout, ScreenTheme, VocalNote } from '@/lib/api'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
 import { broken, fields, flag, json, list, matched, media, note, number, oneOf, PracticeFileError, text, whole, type Bytes, type Fields, type PracticeMedia } from './practiceFields'
-import { LAYOUTS, readLayout, readPortrait, readThemeSubtitles, readVisualizer, type PracticePortrait, type PracticeVisualizer, type ThemeSubtitles } from './practiceScreen'
+import { LAYOUTS, readBackdropFiles, readLayout, readPortrait, readThemeSubtitles, readVisualizer, type PracticePortrait, type PracticeVisualizer, type ThemeSubtitles } from './practiceScreen'
 
 export { PRACTICE_FILE_MESSAGES, PracticeFileError, type PracticeFileProblem } from './practiceFields'
 
@@ -38,6 +38,7 @@ export interface PracticeFile {
   portrait?: PracticePortrait
   background: PracticeBackground
   visualizer: PracticeVisualizer | null
+  backdrops?: PracticePortrait['media']
   fonts: PracticeFont[]
 }
 
@@ -147,6 +148,7 @@ export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
   }
   const layout = screen.layout === undefined ? undefined : readLayout(screen.layout, LAYOUTS)
   const notes = list(json(file(manifest.notes))).map(note)
+  const visualizer = readVisualizer(screen.visualizer, notes, layout, file)
   return {
     projectId: matched(manifest.project_id, /^[0-9a-f]{32}$/),
     title: text(manifest.title),
@@ -164,7 +166,8 @@ export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
     themeSubtitles: readThemeSubtitles(screen.theme_subtitles, file),
     ...(screen.portrait === undefined ? {} : { portrait: readPortrait(screen.portrait, notes, file) }),
     background: readBackground(fields(screen.background), file),
-    visualizer: readVisualizer(screen.visualizer, notes, layout, file),
+    visualizer,
+    ...(screen.media === undefined ? {} : { backdrops: readBackdropFiles(screen.media, visualizer, file) }),
     fonts: list(manifest.fonts).map(readFont)
   }
 }

@@ -1410,7 +1410,7 @@ describe('편집기 상단과 화면 설정', () => {
         await pickView({ fifth: 'ridge' }, 'fifth')
         expect(undoButton().props.disabled).toBe(false)
         media().onAdd('third'); await settle()
-        expect(setSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third', '/tmp/바다.mov')
+        expect(setSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third', '/tmp/바다.mov', 'portrait')
         expect(media().changing).toBe('third')
         expect([visualizerPicker().props.disabled, selectNamed('화면 밝기').props.disabled, undoButton().props.disabled]).toEqual([true, true, true])
         const leave = () => element(parent!.tree, (item) => item.props.label === '시작 화면').props
@@ -1442,7 +1442,7 @@ describe('편집기 상단과 화면 설정', () => {
         expect(deleteSlotMedia).not.toHaveBeenCalled()
         expect(monitorSettings()).toMatchObject({ thirdView: 'wave' })
         await pickView({ third: 'spectrum' }, 'third'); await finish(1); await settle()
-        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third')
+        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third', 'portrait')
         expect(undoButton().props.disabled).toBe(true)
       })
       it('고르던 비주얼라이저를 그대로 골라도 파일이 빠지고, 파일이 없는 다른 칸을 고르면 파일은 남는다', async () => {
@@ -1453,17 +1453,17 @@ describe('편집기 상단과 화면 설정', () => {
         expect(deleteSlotMedia).not.toHaveBeenCalled()
         updateSong.mockClear()
         await pickView({ third: 'wave' }, 'third')
-        expect([deleteSlotMedia.mock.calls, updateSong.mock.calls]).toEqual([[[song.id, 'third']], []])
+        expect([deleteSlotMedia.mock.calls, updateSong.mock.calls]).toEqual([[[song.id, 'third', 'portrait']], []])
         expect(media().files).toEqual({})
       })
-      it('파일을 빼면 전에 고른 비주얼라이저로 돌아가고, 가로에는 넣는 곳도 파일도 없다', async () => {
+      it('파일을 빼면 전에 고른 비주얼라이저로 돌아가고, 가로에는 그 파일이 보이지 않는다', async () => {
         const deleteSlotMedia = vi.fn(async () => filled({}))
         await open(filled({ third: VIDEO }), { deleteSlotMedia })
         media().onRemove('third'); await settle()
-        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third')
+        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third', 'portrait')
         expect(monitorSettings()).toMatchObject({ thirdView: 'wave' })
         ;(element(parent!.tree, (item) => item.props['aria-label'] === '화면 방향').props.onValueChange as (to: string) => void)('landscape'); await settle()
-        expect(visualizerPicker().props.media).toBeUndefined()
+        expect(media()).toMatchObject({ files: {}, backdropsOnly: true })
       })
       it('파일이 든 칸에서 트래커를 고르면 파일이 배경으로 남고, 다른 그림으로 바꾸면 빠진다', async () => {
         const updateSong = vi.fn(async (_: string, { export_defaults }: { export_defaults: { portrait: object } }) => filled({ third: VIDEO }, export_defaults.portrait))
@@ -1475,9 +1475,9 @@ describe('편집기 상단과 화면 설정', () => {
         await pickView({ third: 'tracker' }, 'third')
         expect(deleteSlotMedia).not.toHaveBeenCalled()
         await pickView({ third: 'spectrum' }, 'third')
-        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third')
+        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'third', 'portrait')
       })
-      it('트래커 색은 칸마다 저장하고, 테마 색으로 돌리거나 다른 그림을 고르면 저장하지 않으며, 가로에는 없다', async () => {
+      it('트래커 색은 칸마다 저장하고, 테마 색으로 돌리거나 다른 그림을 고르면 저장하지 않으며, 가로와 따로다', async () => {
         const updateSong = vi.fn(async (_: string, { export_defaults }: { export_defaults: { portrait: object } }) => filled({}, export_defaults.portrait))
         await open(filled({}, { layout: 'duo', third_view: 'tracker' }), { updateSong })
         const color = () => visualizerPicker().props.trackerColor as TrackerColorControl
@@ -1492,7 +1492,51 @@ describe('편집기 상단과 화면 설정', () => {
         await pickView({ third: 'wave' }, 'third')
         expect(saved()).toEqual(PORTRAIT)
         ;(element(parent!.tree, (item) => item.props['aria-label'] === '화면 방향').props.onValueChange as (to: string) => void)('landscape'); await settle()
-        expect(visualizerPicker().props.trackerColor).toBeUndefined()
+        expect(color()).toMatchObject({ colors: {}, tone: 'auto' })
+      })
+      describe('가로', () => {
+        const wide = (landscape_media: Song['landscape_media'], defaults: Parameters<typeof imaged>[0] = {}): Song => ({ ...imaged({ layout: 'collage', square_view: 'tracker', second_view: 'graph', third_view: 'tracker', fourth_view: 'ring', ...defaults }), landscape_media })
+        const lay = async (first: Song, methods: object) => {
+          await open(first, methods)
+          ;(element(parent!.tree, (item) => item.props['aria-label'] === '화면 방향').props.onValueChange as (to: string) => void)('landscape'); await settle()
+        }
+
+        it('트래커 칸의 파일은 가로 것으로 넣고 빼며, 다른 그림으로 바꾸면 그림을 저장한 뒤 빠진다', async () => {
+          const setSlotMedia = vi.fn(async () => wide({ square: VIDEO, third: VIDEO }))
+          const updateSong = vi.fn(async (_: string, { export_defaults }: { export_defaults: object }) => wide({ square: VIDEO, third: VIDEO }, export_defaults))
+          const deleteSlotMedia = vi.fn(async () => wide({ third: VIDEO }, { square_view: 'radar' }))
+          await lay(wide({ third: VIDEO }), { setSlotMedia, updateSong, deleteSlotMedia })
+          expect(media()).toMatchObject({ files: { third: VIDEO }, backdropsOnly: true })
+          media().onAdd('square'); await settle()
+          expect(setSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'square', '/tmp/바다.mov', 'landscape')
+          await pickView({ fourth: 'wave' }, 'fourth')
+          expect(deleteSlotMedia).not.toHaveBeenCalled()
+          await pickView({ square: 'radar' }, 'square')
+          expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { square_view: 'radar' } })
+          expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'square', 'landscape')
+          expect(media().files).toEqual({ third: VIDEO })
+        })
+        it('그림을 저장하지 못하면 가로 파일도 남긴다', async () => {
+          const deleteSlotMedia = vi.fn()
+          await lay(wide({ third: VIDEO }), { deleteSlotMedia, updateSong: vi.fn().mockRejectedValue(new ApiError(500, '실패', [])) })
+          await pickView({ third: 'wave' }, 'third')
+          expect([deleteSlotMedia.mock.calls, media().files]).toEqual([[], { third: VIDEO }])
+        })
+        it('레이아웃을 바꿔 칸이 없어져도 파일과 색은 지우라고 하지 않고, 트래커 색은 가로 설정에 저장한다', async () => {
+          const updateSong = vi.fn<(id: string, patch: { export_defaults: object }) => Promise<Song>>(async () => current)
+          const deleteSlotMedia = vi.fn()
+          await lay(wide({ third: VIDEO }), { updateSong, deleteSlotMedia })
+          const color = visualizerPicker().props.trackerColor as TrackerColorControl
+          color.onChange({ square: 'blue', third: 'auto', fourth: 'red' }); await settle()
+          expect(updateSong).toHaveBeenLastCalledWith(song.id, { export_defaults: { tracker_colors: { square: 'blue', third: 'auto' } } })
+          expect(monitorSettings()).toMatchObject({ trackerColors: { square: 'blue', third: 'auto' } })
+          await choose('tall')
+          expect(updateSong.mock.lastCall![1].export_defaults).toMatchObject({ layout: 'tall', tracker_colors: { square: 'blue' } })
+          expect(deleteSlotMedia).not.toHaveBeenCalled()
+          await choose('collage')
+          expect(updateSong.mock.lastCall![1].export_defaults).toMatchObject({ tracker_colors: { square: 'blue', third: 'auto' } })
+          expect(media().files).toEqual({ third: VIDEO })
+        })
       })
       it('레이아웃을 바꿔도 칸의 파일은 그대로이고, 음표가 없어도 칸에 넣을 수 있다', async () => {
         await open({ ...filled({ third: VIDEO }), note_count: 0, status: { ...song.status, notes: 'none' } }, { updateSong: vi.fn(async () => filled({ third: VIDEO }, { third_view: 'wave' })) })
@@ -1508,7 +1552,7 @@ describe('편집기 상단과 화면 설정', () => {
         const add = () => findElement(parent!.tree, (item) => item.type === AddSlotFile && item.props.place === '둘째 그림')
         expect(add()!.props.file).toEqual(VIDEO)
         click(remove()!); await settle()
-        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'closeup')
+        expect(deleteSlotMedia).toHaveBeenCalledExactlyOnceWith(song.id, 'closeup', 'portrait')
         expect(add()!.props.file).toBeUndefined()
         await pick('미리보기 배경', 'solid'); expect(add()).toBeUndefined()
         await pick('미리보기 배경', 'image'); expect(add()).toBeDefined()

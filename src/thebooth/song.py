@@ -17,10 +17,10 @@ from thebooth.screen_layout import (
     OutlineArea,
     PortraitChoice,
 )
-from thebooth.slot_media import SlotFiles, check_slots
+from thebooth.slot_media import LandscapeFiles, PortraitFiles
 from thebooth.subtitle_look import SubtitleExtras
 from thebooth.tone import Tone, ToneChoice
-from thebooth.tracker_color import TrackerColors
+from thebooth.tracker_color import LandscapeColors, TrackerColors
 from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
 from thebooth.visualizer.common import (
     DEFAULT_SOURCE,
@@ -153,6 +153,7 @@ LAYOUT_FIELDS = (
     "outlines_off",
     "screen_theme",
     "screen_dots",
+    "tracker_colors",
     "portrait",
 )
 
@@ -245,6 +246,8 @@ class ExportSettings(StrictModel):
     screen_theme: ScreenTheme | None = Field(default=None, exclude_if=lambda value: value is None)
     # 비주얼라이저를 도트로 그릴지. 정하지 않으면 테마를 따른다.
     screen_dots: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 가로 화면에서 트래커를 그린 칸의 색. 정하지 않으면 테마의 색이다.
+    tracker_colors: LandscapeColors = Field(default=None, exclude_if=lambda value: not value)
     # 폰을 세워 부를 때의 화면. 정하지 않으면 기본 구성이다.
     portrait: Portrait = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -310,6 +313,8 @@ class ScreenSettings(StrictModel):
     screen_theme: ScreenTheme | None = Field(default=None, exclude_if=lambda value: value is None)
     # 비주얼라이저를 도트로 그릴지. 정하지 않으면 테마를 따른다.
     screen_dots: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 가로 화면에서 트래커를 그린 칸의 색. 정하지 않으면 테마의 색이다.
+    tracker_colors: LandscapeColors = Field(default=None, exclude_if=lambda value: not value)
     # 폰을 세워 부를 때의 화면. 정하지 않으면 기본 구성이다.
     portrait: Portrait = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
@@ -412,8 +417,9 @@ class Song(StrictModel):
     source: Source | None = None
     project: ProjectLink | None = None
     background: Background | None = None
-    # 세로 화면의 칸에 넣은 사진과 영상. 없으면 직렬화하지 않는다.
-    slot_media: Annotated[SlotFiles, AfterValidator(check_slots)] = Field(
+    # 세로 화면의 칸에 넣은 사진과 영상, 가로 화면의 트래커 뒤에 깐 것. 없으면 직렬화하지 않는다.
+    slot_media: PortraitFiles = Field(default_factory=dict, exclude_if=lambda files: not files)
+    landscape_media: LandscapeFiles = Field(
         default_factory=dict, exclude_if=lambda files: not files
     )
     make_settings: MakeSettings

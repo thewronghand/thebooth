@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { BackdropPaint, LayerBox, SlotBackdrop, TrackerColors, VisualizerStyle } from '@/lib/api'
+import type { BackdropPaint, LayerBox, SlotBackdrop, TrackerColors, VisualizerFrameSpec, VisualizerStyle } from '@/lib/api'
 import { THEME_COLORS, tinted, type Tint } from '@/features/editor/live/art/artPainter'
+import { drawBatch, frameDrawing } from '@/features/editor/live/exportFrames'
 import { slotPainters } from '@/features/editor/live/live'
 import type { Look } from '@/features/editor/live/look'
 import { backdropAt, trackerTints } from '@/features/editor/live/trackerTint'
@@ -129,4 +130,42 @@ it('트래커를 고른 칸의 색만 칸 순서대로 저장한다', () => {
   expect(keptColors({ third: 'auto', square: 'red', fourth: 'pink' }, (slot) => slot !== 'fourth')).toEqual({ tracker_colors: { square: 'red', third: 'auto' } })
   expect(JSON.stringify(keptColors({ third: 'auto', square: 'red' }, () => true))).toBe('{"tracker_colors":{"square":"red","third":"auto"}}')
   expect(keptColors({ third: 'auto' }, () => false)).toEqual({})
+})
+
+const SPEC: VisualizerFrameSpec = {
+  id: 'r1', notes: [[0.1, 200, 60]], levels: [0.5], level_rate: 20, shade: [[0, 'dark']], boxes: { square: BOX, wide: BOX },
+  square_view: 'tracker', wide_view: 'off', square_source: 'both', second_source: 'both', third_source: 'both', fourth_source: 'both', fifth_source: 'both',
+  style: 'smooth', dots: false, opacity: 60, outlines_off: ['square'], factor: 1, frames: 9000, fps: 30, batch: 10,
+  layer: { box: BOX, width: 290, height: 290, frame: [1, 1], tiles: [{ x: 0, y: 0, width: 1, height: 1, to_x: 0, to_y: 0 }] }
+}
+
+function veils(changes: Partial<VisualizerFrameSpec>, seq: number): number[] {
+  sheets = []
+  const { context } = recorder()
+  Object.assign(context, { getImageData: () => ({ data: new Uint8ClampedArray(4) }) })
+  const spec = { ...SPEC, ...changes }
+  drawBatch(spec, { context: context as Parameters<typeof drawBatch>[1]['context'], layer: () => null }, frameDrawing(spec), seq)
+  return sheets.flat().flatMap(([name, key, value]) => name === 'set' && key === 'globalAlpha' ? [Number(value)] : [])
+}
+
+it('내보낼 때는 프레임마다 그 시각에 되풀이된 영상의 자리에서 색과 누르는 정도를 고른다', () => {
+  const loop = 1.0333333
+  for (const seq of [0, 3, 400, 899]) {
+    const wanted = Array.from({ length: 10 }, (_, index) => backdropAt(BACKDROP.dark, BACKDROP.rate, ((seq * 10 + index) / 30) % loop).veil)
+    const seen = veils({ backdrops: { square: BACKDROP }, backdrop_loops: { square: loop } }, seq)
+    expect(seen).toEqual(wanted)
+    expect(new Set(seen).size).toBeGreaterThan(3)
+  }
+  expect(new Set(veils({ backdrops: { square: { ...BACKDROP, dark: { veil: [0.35] } } }, backdrop_loops: { square: 0 } }, 7))).toEqual(new Set([0.35]))
+  expect(new Set(veils({ backdrop_loops: { square: loop } }, 7))).toEqual(new Set([0.28]))
+  expect(veils({}, 7)).toEqual([])
+})
+
+it('내보낼 때도 배경 없이 고른 색으로 그린다', () => {
+  const colors = (tracker_colors?: TrackerColors) => { veils({ tracker_colors }, 0); return JSON.stringify(sheets) }
+  const [plain, picked] = [colors(), colors({ square: 'blue' })]
+  const rgb = [1, 3, 5].map((at) => parseInt(SWATCHES.blue.dark.slice(at, at + 2), 16)).join(',')
+  expect(plain).not.toContain(rgb)
+  expect(picked).toContain(rgb)
+  expect(colors({ square: 'auto' })).toBe(plain)
 })

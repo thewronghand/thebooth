@@ -4,7 +4,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
 from thebooth import tool_process
 
@@ -51,6 +51,29 @@ class Inset:
 
 
 @dataclass(frozen=True)
+class SlotLayer:
+    """칸에 까는 사진이나 되풀이하는 영상. 이미 칸 크기로 잘라 둔 파일이다(`video_slots`).
+
+    `ticks`는 한 바퀴의 길이이고 사진은 0이다. `mask`가 있으면 `size` 안에서 그 식이 1인 곳만
+    보인다.
+    """
+
+    TICKS: ClassVar = 90_000  # 1초의 눈금 수
+    FRAME: ClassVar = TICKS // 30
+
+    path: Path
+    offset: tuple[int, int]
+    size: tuple[int, int]
+    frames: int = 0
+    ticks: int = 0
+    mask: str = ""
+
+    @property
+    def seconds(self) -> float:
+        return self.ticks / self.TICKS
+
+
+@dataclass(frozen=True)
 class Backdrop:
     """영상 화면의 크기와 배경. 이미지도 원본 영상도 없으면 단색이다."""
 
@@ -59,6 +82,8 @@ class Backdrop:
     source_video: Path | None = None
     inset: Inset | None = None
     luma_only: bool = False
+    # 배경 위, 비주얼라이저 레이어 아래에 놓는다. 레이어가 있을 때만 쓴다.
+    slots: tuple[SlotLayer, ...] = ()
 
 
 DEFAULT_BACKDROP = Backdrop()
