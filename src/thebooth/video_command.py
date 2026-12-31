@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import IO, NamedTuple, Protocol
 
 from thebooth.gif_timing import GifTiming
+from thebooth.upright_video import fitting, screen_size
 from thebooth.video_options import (
     GIF_FORMAT_WHITELIST,
     VIDEO_FORMAT_WHITELIST,
@@ -50,32 +51,49 @@ class LiveLayer(Protocol):
     def check_complete(self) -> None: ...
 
 
+def _color(value: str) -> str:
+    return value.replace("#", "0x")
+
+
+def _size(backdrop: Backdrop) -> tuple[int, int]:
+    """배경과 레이어를 겹치는 화면의 크기."""
+    if backdrop.upright is not None:
+        return screen_size(backdrop.resolution)
+    return dimensions(backdrop.resolution)
+
+
 def _frame_count(duration: float) -> int:
     """30fps로 `duration`초를 채우는 프레임 수."""
     return math.ceil(math.nextafter(duration * 30, -math.inf))
 
 
-def _layers(
-    live: LiveLayer | None, subtitle: str | None, slots: tuple[SlotLayer, ...], frames: int
-) -> str:
-    """배경 다음에 이어 붙일 필터: 칸에 깐 파일, 비주얼라이저 레이어(세 번째 입력), 자막."""
+def _layers(live: LiveLayer | None, subtitle: str | None, backdrop: Backdrop, frames: int) -> str:
+    """배경 다음에 이어 붙일 필터: 칸에 넣은 파일, 비주얼라이저 레이어(세 번째 입력), 자막.
+
+    세로 화면은 레이어가 없어도 칸의 파일을 놓고, 마지막에 9:16으로 맞춘다.
+    """
     steps = ""
     if live is not None:
         x, y = live.offset
         assemble, layer = _assemble(live.tiles)
-        under, base = _slot_overlays(slots, frames)
+        under, base = _slot_overlays(backdrop.slots, frames, 3)
         steps = f"[base];{under}{assemble}{base}{layer}overlay=x={x}:y={y}:eof_action=pass"
+    elif backdrop.upright is not None and backdrop.slots:
+        under, base = _slot_overlays(backdrop.slots, frames, 2)
+        steps = f"[base];{under}{base}null"
     if subtitle is not None:
         steps += "," + subtitle
+    if (canvas := backdrop.upright) is not None:
+        steps += "," + fitting(backdrop.resolution, _color(canvas))
     return steps + "[v]"
 
 
-def _slot_overlays(slots: tuple[SlotLayer, ...], frames: int) -> tuple[str, str]:
-    """칸에 깐 파일(네 번째 입력부터)을 배경에 차례로 겹치는 필터와 그 결과의 이름."""
+def _slot_overlays(slots: tuple[SlotLayer, ...], frames: int, first: int) -> tuple[str, str]:
+    """칸에 넣은 파일(`first`번 입력부터)을 배경에 차례로 겹치는 필터와 그 결과의 이름."""
     steps, base = "", "[base]"
     for index, slot in enumerate(slots):
         x, y = slot.offset
-        steps += f"[{index + 3}:v]{_slot_picture(slot, index, frames)}[slot{index}];"
+        steps += f"[{index + first}:v]{_slot_picture(slot, index, frames)}[slot{index}];"
         steps += f"{base}[slot{index}]overlay=x={x}:y={y}[under{index}];"
         base = f"[under{index}]"
     return steps, base
@@ -149,8 +167,9 @@ def _picture_input(backdrop: Backdrop, duration: float) -> list[str]:
             "-i",
             str(backdrop.image),
         ]
-    width, height = dimensions(backdrop.resolution)
-    return ["-f", "lavfi", "-i", f"color=c=0x101418:s={width}x{height}:r=30:d={duration:.12f}"]
+    width, height = _size(backdrop)
+    color = _color(backdrop.upright) if backdrop.upright is not None else "0x101418"
+    return ["-f", "lavfi", "-i", f"color=c={color}:s={width}x{height}:r=30:d={duration:.12f}"]
 
 
 def _layer_input(live: LiveLayer | None) -> list[str]:
@@ -211,12 +230,12 @@ def _gray(contrast: float, *, luma_only: bool) -> str:
 def _fill(backdrop: Backdrop) -> str:
     """화면(또는 그림 칸)을 꽉 채우고 넘치는 곳을 자르는 필터. 칸 둘레는 바탕 색으로 채운다."""
     resolution, inset = backdrop.resolution, backdrop.inset
-    screen_width, screen_height = width, height = dimensions(resolution)
+    screen_width, screen_height = width, height = _size(backdrop)
     canvas = tint = ""
     if inset is not None:
         left, top, right, bottom = (coordinate(value, resolution) for value in inset.box)
         width, height = right - left, bottom - top
-        color = inset.canvas.replace("#", "0x")
+        color = _color(inset.canvas)
         if inset.gray_contrast is not None:
             tint = _gray(inset.gray_contrast, luma_only=backdrop.luma_only)
         canvas = f",pad={screen_width}:{screen_height}:{left}:{top}:color={color}"
@@ -240,7 +259,7 @@ def _source_filters(
     )
     return [
         "-filter_complex",
-        graph + _layers(live, subtitle, backdrop.slots, _frame_count(duration)),
+        graph + _layers(live, subtitle, backdrop, _frame_count(duration)),
         "-map",
         "[v]",
         "-map",
@@ -260,8 +279,8 @@ def _still_filters(
         if backdrop.image is not None
         else None
     )
-    if live is not None:
-        layers = _layers(live, subtitle, backdrop.slots, _frame_count(duration))
+    if live is not None or backdrop.upright is not None:
+        layers = _layers(live, subtitle, backdrop, _frame_count(duration))
         graph = f"[0:v]{still or 'null'}{layers}"
         return ["-filter_complex", graph, "-map", "[v]", "-map", "1:a"]
     filters = ",".join(step for step in (still, subtitle) if step) or "null"

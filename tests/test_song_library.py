@@ -830,8 +830,10 @@ def test_export_file_created_by_another_process_has_korean_error(
     original = export_files.available_paths
     collided: list[Path] = []
 
-    def create_collision(folder: Path, title: str, variant: library.Variant) -> dict[str, Path]:
-        paths = original(folder, title, variant)
+    def create_collision(
+        folder: Path, title: str, variant: library.Variant, *, upright: bool
+    ) -> dict[str, Path]:
+        paths = original(folder, title, variant, upright=upright)
         paths["mp3"].write_bytes(b"existing")
         collided.append(paths["mp3"])
         return paths

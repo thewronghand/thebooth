@@ -132,6 +132,8 @@ class SplitSlots(TypedDict):
     third_view: NotRequired[SmallView]
     fourth_view: NotRequired[SmallView]
     fifth_view: NotRequired[SmallView]
+    sixth_view: NotRequired[SmallView]
+    sixth_source: NotRequired[SoundSource]
 
 
 class VisualizerFrameSpec(VisualizerScene, SplitSlots):
@@ -257,6 +259,9 @@ def split_views(slots: Slots, split: Split) -> SplitSlots:
         views["fourth_view"] = slots.fourth or "off"
     if len(split.small) > 2:
         views["fifth_view"] = slots.fifth or "off"
+    if len(split.small) > 3:
+        views["sixth_view"] = slots.sixth or "off"
+        views["sixth_source"] = slots.sources.sixth
     return views
 
 

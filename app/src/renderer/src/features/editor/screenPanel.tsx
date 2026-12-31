@@ -22,7 +22,7 @@ import { VisualizerPicker } from './VisualizerPicker'
 const RESOLUTION_OPTIONS: SelectOption[] = [{ value: '1280x720', label: '1280×720' }, { value: '1920x1080', label: '1920×1080' }]
 const toneOptions = (split: boolean): SelectOption[] => [{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }, { value: 'auto', label: '배경에 맞추기', disabled: split }]
 const ORIENTATIONS = [{ value: 'landscape', label: '가로' }, { value: 'portrait', label: '세로' }] as const
-const ORIENTATION_HINT = '세로는 폰을 세워서 부를 때의 화면입니다. MP4는 가로 화면으로 만듭니다.'
+const ORIENTATION_HINT = '세로는 폰을 세워서 부를 때와 세로 영상(MP4)의 화면입니다.'
 const NO_VISUALIZER = '비주얼라이저를 켜면 바꿀 수 있습니다.'
 const SPLIT_NEEDS_PICTURE = '배경이 단색이면 고를 수 없습니다.'
 

@@ -99,7 +99,7 @@ it('만들기와 내보내기 호출에서 각각 해당 API와 설정을 전달
   const exportSong = vi.fn().mockResolvedValue({ job_id: 'export' })
   await mount({ getSong: async () => song, makeSong, exportSong } as unknown as Api)
   expect(await state.start('make')).toBe(true); await harness!.flush()
-  const form = exportRequest({ ...initialExport(null), output_dir: '/tmp' }, 'smooth')
+  const form = exportRequest({ ...initialExport(null), output_dir: '/tmp' }, 'smooth', 'landscape')
   expect(await state.start('export', form)).toBe(true); await harness!.flush()
   expect(makeSong).toHaveBeenCalledWith(song.id)
   expect(exportSong).toHaveBeenCalledWith(song.id, form)

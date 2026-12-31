@@ -110,5 +110,5 @@ class Screen:
     notes: list[Note]
     # 곡의 길이(초)
     duration: float
-    # 폰을 세운 화면에 그릴 비주얼라이저
+    # 폰을 세운 화면(연습 파일과 세로 MP4)에 그릴 비주얼라이저
     portrait_scene: Scene | None = None

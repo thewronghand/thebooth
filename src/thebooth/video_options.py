@@ -22,6 +22,8 @@ VIDEO_UNREADABLE = "영상 파일을 읽을 수 없습니다. 올바른 영상 �
 VIDEO_NO_AUDIO = "영상에 소리 트랙이 없습니다. 소리가 있는 영상을 선택해 주세요."
 VIDEO_FFMPEG_MISSING = "영상 파일을 쓰려면 먼저 환경 설정에서 ffmpeg를 받으세요."
 Background = Literal["source", "image", "solid"]
+# MP4의 방향
+Orientation = Literal["landscape", "portrait"]
 
 
 @dataclass(frozen=True)
@@ -82,8 +84,10 @@ class Backdrop:
     source_video: Path | None = None
     inset: Inset | None = None
     luma_only: bool = False
-    # 배경 위, 비주얼라이저 레이어 아래에 놓는다. 레이어가 있을 때만 쓴다.
+    # 배경 위, 비주얼라이저 레이어 아래에 놓는다. 가로 화면에서는 레이어가 있을 때만 쓴다.
     slots: tuple[SlotLayer, ...] = ()
+    # 폰을 세운 화면의 바탕색. 있으면 다 그린 뒤 9:16 영상으로 맞춘다
+    upright: str | None = None
 
 
 DEFAULT_BACKDROP = Backdrop()

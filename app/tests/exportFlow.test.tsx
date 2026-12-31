@@ -102,7 +102,7 @@ describe('내보내기 흐름', () => {
       return { checked, disabled, reason: lock.props.reason }
     }
     expect(lyrics()).toEqual({ checked: true, disabled: false, reason: null })
-    expect(findElement(harness.tree, (item) => Array.isArray(item.props.children) && item.props.children.includes('1920×1080'))).toBeDefined()
+    expect(findElement(harness.tree, (item) => typeof item.props.children === 'string' && item.props.children.startsWith('1920×1080 · '))).toBeDefined()
     current = { ...song, has_lyrics: false, status: { ...song.status, alignment: 'none' } }
     harness.rerender(); await harness.flush()
     expect(lyrics()).toEqual({ checked: false, disabled: true, reason: "가사는 편집기 '가사' 탭에서 넣을 수 있습니다." })

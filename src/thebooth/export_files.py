@@ -47,21 +47,25 @@ def key_label(variant: Variant) -> str:
     return label
 
 
-def _name_paths(folder: Path, base: str) -> dict[str, Path]:
+def _name_paths(folder: Path, base: str, number: str, screen: str) -> dict[str, Path]:
     return {
-        "mp3": folder / f"{base}.mp3",
-        "mp4": folder / f"{base}.mp4",
-        "ass": folder / f"{base}.ass",
-        "vocals": folder / f"{base} 보컬.mp3",
+        "mp3": folder / f"{base}{number}.mp3",
+        "mp4": folder / f"{base}{screen}{number}.mp4",
+        "ass": folder / f"{base}{screen}{number}.ass",
+        "vocals": folder / f"{base}{number} 보컬.mp3",
     }
 
 
-def available_paths(folder: Path, title: str, variant: Variant) -> dict[str, Path]:
+def available_paths(
+    folder: Path, title: str, variant: Variant, *, upright: bool = False
+) -> dict[str, Path]:
+    """`upright`면 영상과 그 자막의 이름에만 「세로」를 붙인다."""
     base = f"{safe_title(title)} - {key_label(variant)}"
+    screen = " - 세로" if upright else ""
     number = 1
     while True:
         suffix = "" if number == 1 else f" ({number})"
-        paths = _name_paths(folder, base + suffix)
+        paths = _name_paths(folder, base, suffix, screen)
         if not any(path.exists() or path.is_symlink() for path in paths.values()):
             return paths
         number += 1

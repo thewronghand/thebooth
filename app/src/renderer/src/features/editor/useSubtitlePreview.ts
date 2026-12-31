@@ -3,7 +3,7 @@ import { hasAlignedLyrics } from '@/features/songs/songLogic'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
-import { ApiError, type Api, type LyricWord, type MediaSlot, type PreviewAreas, type SceneLayout, type Song, type TimingUpdate, type VisualizerStyle } from '@/lib/api'
+import { ApiError, type Api, type LyricWord, type MediaSlot, type PreviewAreas, type SceneLayout, type Song, type TimingUpdate, type VideoFrame, type VisualizerStyle } from '@/lib/api'
 import { timeout } from '@/lib/scheduler'
 import { splitLayout, type MonitorSettings } from './monitorSettings'
 import { visualizerOn, type VisualizerSlots } from './visualizer'
@@ -11,7 +11,7 @@ import { visualizerOn, type VisualizerSlots } from './visualizer'
 const PREVIEW_DELAY_MS = 150
 
 export interface SubtitleSource {
-  previewSubtitles: (...request: Parameters<Api['previewSubtitles']>) => Promise<{ ass: string | null; areas?: PreviewAreas; layout?: SceneLayout; words?: LyricWord[] }>
+  previewSubtitles: (...request: Parameters<Api['previewSubtitles']>) => Promise<{ ass: string | null; areas?: PreviewAreas; layout?: SceneLayout; frame?: VideoFrame; words?: LyricWord[] }>
 }
 export interface SubtitleSong extends Pick<Song, 'id' | 'title' | 'artist' | 'has_lyrics'> {
   status: Pick<Song['status'], 'alignment'>
@@ -35,14 +35,14 @@ export function useSubtitlePreview(api: SubtitleSource, { song, settings, views,
   const rendererBroken = useRef(false)
   const timer = useRef<(() => void) | null>(null)
   const pending = useRef<Parameters<Api['previewSubtitles']>[1] | null>(null)
-  const [preview, setPreview] = useState<{ ass: string | null; style: VisualizerStyle; areas?: PreviewAreas; layout?: SceneLayout; words?: LyricWord[] } | null>(null)
+  const [preview, setPreview] = useState<{ ass: string | null; style: VisualizerStyle; areas?: PreviewAreas; layout?: SceneLayout; frame?: VideoFrame; words?: LyricWord[] } | null>(null)
   const style = useVisualizerStyle(settings.screenTheme)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
   const [rendererAttempt, setRendererAttempt] = useState(0)
   const layout = splitLayout(settings)
-  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' || layout ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, square_view: views.square, wide_view: views.wide, second_view: views.second, third_view: views.third, fourth_view: views.fourth, fifth_view: views.fifth, sixth_view: views.sixth, layout, lyric_scale: settings.lyricScale === 100 ? undefined : settings.lyricScale, outlines_off: settings.outlinesOff?.length ? settings.outlinesOff : undefined, visualizer_style: style, screen_dots: settings.screenDots, media_slots: media.length ? media : undefined, draft })
-  const aligned = hasAlignedLyrics(song)
+  const input = JSON.stringify({ resolution: settings.resolution, box: settings.box, box_opacity: settings.boxOpacity, box_tone: settings.boxTone, background: settings.boxTone === 'auto' || layout ? settings.background : undefined, ruby: settings.ruby, title_card: settings.titleCard, countdown: settings.countdown, square_view: views.square, wide_view: views.wide, second_view: views.second, third_view: views.third, fourth_view: views.fourth, fifth_view: views.fifth, sixth_view: views.sixth, layout, lyric_scale: settings.lyricScale === 100 ? undefined : settings.lyricScale, outlines_off: settings.outlinesOff?.length ? settings.outlinesOff : undefined, visualizer_style: style, screen_dots: settings.screenDots, media_slots: media.length ? media : undefined, lyrics: settings.lyrics === false ? false : undefined, draft })
+  const aligned = hasAlignedLyrics(song) && settings.lyrics !== false
   const previewable = aligned || Boolean(settings.titleCard) || layout !== undefined || visualizerOn(views)
   const previewDeps = { api, songId: song.id, title: song.title, artist: song.artist, previewable, aligned, input, reloadKey }
   const [seenPreviewDeps, setSeenPreviewDeps] = useState(previewDeps)
@@ -75,7 +75,7 @@ export function useSubtitlePreview(api: SubtitleSource, { song, settings, views,
         void Promise.resolve().then(() => api.previewSubtitles(song.id, current)).then((result) => {
           if (requestEpoch !== epoch.current || requestSequence <= applied.current) return
           applied.current = requestSequence; lastAss.current = result.ass
-          setPreview({ ass: result.ass, style: current.visualizer_style, areas: result.areas, layout: result.layout, words: result.words }); setPreviewError(null)
+          setPreview({ ass: result.ass, style: current.visualizer_style, areas: result.areas, layout: result.layout, frame: result.frame, words: result.words }); setPreviewError(null)
           if (rendererBroken.current) { rendererBroken.current = false; setRendererAttempt((value) => value + 1) }
           else setRenderError(null)
         }).catch((error: unknown) => {

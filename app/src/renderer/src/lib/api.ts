@@ -57,7 +57,8 @@ export interface ExportSettings {
   portrait?: PortraitDefaults | null
 }
 export type MediaScreen = 'portrait' | 'landscape'
-export interface ExportRequest extends ExportSettings { visualizer_style: VisualizerStyle }
+export type Orientation = 'landscape' | 'portrait'
+export interface ExportRequest extends ExportSettings { visualizer_style: VisualizerStyle; orientation: Orientation }
 export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'layout' | 'second_view' | 'third_view' | 'fourth_view' | 'fifth_view' | Exclude<SourceField, 'sixth_source'> | 'lyric_scale' | 'outlines_off' | 'screen_theme' | 'screen_dots' | 'tracker_colors' | 'portrait' | 'guide_level_db' | 'guide'>>
 export type SourceField = `${SlotName}_source`
 export type SourceQuery = Partial<Record<SourceField, SoundSource>>
@@ -230,7 +231,7 @@ const soundApi = ({ request, responseFor, mediaUrl }: Transport) => ({
 })
 
 const previewApi = ({ request, mediaUrl }: Transport) => ({
-  previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[]; ruby?: boolean | null; title_card?: ExportSettings['title_card']; countdown?: ExportSettings['countdown']; square_view?: SquareView; wide_view?: WideView; second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; fifth_view?: SmallView; sixth_view?: SmallView; layout?: AnyLayout; lyric_scale?: number; outlines_off?: PortraitDefaults['outlines_off']; box_tone?: BoxTone; background?: VideoBackground; visualizer_style: VisualizerStyle; screen_dots?: boolean; media_slots?: MediaSlot[] }) => request('POST /songs/{song_id}/preview/subtitles', { song_id: id }, { json: body }),
+  previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[]; ruby?: boolean | null; title_card?: ExportSettings['title_card']; countdown?: ExportSettings['countdown']; square_view?: SquareView; wide_view?: WideView; second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; fifth_view?: SmallView; sixth_view?: SmallView; layout?: AnyLayout; lyric_scale?: number; outlines_off?: PortraitDefaults['outlines_off']; box_tone?: BoxTone; background?: VideoBackground; visualizer_style: VisualizerStyle; screen_dots?: boolean; media_slots?: MediaSlot[]; lyrics?: boolean }) => request('POST /songs/{song_id}/preview/subtitles', { song_id: id }, { json: body }),
   startPreviewVideo: (id: string) => request('POST /songs/{song_id}/preview/video', { song_id: id }),
   previewVideoUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/video`),
   previewBackgroundUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/background`),

@@ -100,6 +100,11 @@ describe('내보내기용 비주얼라이저 프레임', () => {
     expect(new Set(placed(gauge))).toEqual(new Set(Object.values(boxes)))
     expect(placed({ ...gauge, fifth_view: 'off' })).not.toContainEqual(boxes.fifth)
   })
+  it('세로 계기판 명세는 여섯째 작은 칸까지 일곱 칸을 그린다', () => {
+    const boxes = { ...spec.boxes, second: [28, 900, 340, 1100], third: [352, 900, 692, 1100], fourth: [28, 1108, 236, 1328], fifth: [256, 1108, 464, 1328], sixth: [484, 1108, 692, 1328] } as VisualizerFrameSpec['boxes']
+    const panel: VisualizerFrameSpec = { ...spec, wide_view: 'bars', second_view: 'graph', third_view: 'ring', fourth_view: 'wave', fifth_view: 'vector', sixth_view: 'spectrum', sixth_source: 'mr', boxes }
+    expect(new Set(painters(panel).map(({ box }) => box))).toEqual(new Set(Object.values(boxes)))
+  })
   it('그림 크게 명세는 둘째 네모 칸 없이 네 칸을 그린다', () => {
     const boxes = { square: [876, 28, 1252, 232], wide: [876, 260, 1252, 428], third: [876, 456, 1050, 654], fourth: [1078, 456, 1252, 654] } as VisualizerFrameSpec['boxes']
     const scene: VisualizerFrameSpec = { ...spec, square_view: 'graph', wide_view: 'rhythm', third_view: 'spectrum', fourth_view: 'ring', boxes }

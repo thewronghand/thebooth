@@ -9,6 +9,7 @@ from thebooth.server.contract.common import UNUSED
 from thebooth.song_lyrics import LyricsEditorState as LyricsEditorState
 from thebooth.timing import TimedCharacter
 from thebooth.timing_batch import TimingProblem
+from thebooth.upright_video import VideoFrame
 from thebooth.visualizer.common import LyricWord
 from thebooth.visualizer.payload import PreviewAreas, SceneLayout, VocalNote
 from thebooth.waveform import WaveformRange as WaveformRange
@@ -81,6 +82,8 @@ class PreviewSubtitles(TypedDict):
     areas: PreviewAreas
     # 실제로 그리는 레이아웃. 전체 배경이면 보내지 않는다.
     layout: NotRequired[SceneLayout]
+    # 세로 화면에만 보낸다. 세로 MP4가 화면에서 남기는 자리와 놓는 자리다.
+    frame: NotRequired[VideoFrame]
     # 가사를 그리는 비주얼라이저가 있을 때만 보낸다. 저장하지 않은 타이밍까지 넣은 값이다.
     words: NotRequired[list[LyricWord]]
 

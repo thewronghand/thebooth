@@ -75,6 +75,27 @@ it('영상은 소리 없이 되풀이하고, 노래를 따라 틀고 멈추며, 
   expect([player.paused, player.src, player.load.mock.calls.length, listeners.size]).toEqual([true, null, 1, 0])
 })
 
+it('정지 화면에서는 영상을 그 시각의 장면으로 옮기고, 옮긴 뒤 다시 그리게 한다', async () => {
+  const events = new Map<string, () => void>()
+  const player = { paused: true, duration: 4, currentTime: 0, readyState: 0, play: vi.fn(), pause: vi.fn(), load: vi.fn(), getAttribute: () => 'src', setAttribute: vi.fn(), removeAttribute: vi.fn(), addEventListener: (name: string, listener: () => void) => { events.set(name, listener) } }
+  vi.stubGlobal('HTMLMediaElement', { HAVE_METADATA: 1 })
+  const onSeeked = vi.fn()
+  const [entry] = all(SlotMediaView({ api, songId: 'song', files: { third: VIDEO }, places: layout.media, layout: layout.name, playing: false, still: { at: 9.5, onSeeked } }), (item) => item.props.style !== undefined)
+  const SlotVideo = entry.type as (props: object) => ReactNode
+  harness = new HookHarness(() => {
+    const tree = SlotVideo(entry.props)
+    ;(findElement(tree, (item) => item.type === 'video')!.props.ref as { current: unknown }).current = player
+    return tree
+  })
+  await harness.flush()
+  expect(player.currentTime).toBe(0)
+  events.get('loadedmetadata')!()
+  expect(player.currentTime).toBe(1.5)
+  events.get('seeked')!()
+  expect(onSeeked).toHaveBeenCalledOnce()
+  expect(player.play).not.toHaveBeenCalled()
+})
+
 it('파일이 든 칸은 비주얼라이저를 끈 것으로 보고 나머지는 그대로 두며, 가로는 가로에 넣은 파일을 트래커 칸의 배경으로만 쓴다', () => {
   const views = { square: 'radar', second: 'tracker', third: 'ring' } as const
   const shown = screenFiles('duo', { slot_media: { second: PHOTO, third: VIDEO, closeup: PHOTO }, landscape_media: { square: PHOTO } }, views)

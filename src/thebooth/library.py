@@ -72,6 +72,7 @@ from thebooth.song_status import ActiveJob, SongDetail, SongSummary
 from thebooth.song_sweep import sweep_source_temp, sweep_visualizer_previews
 from thebooth.song_timing import TimingBlock
 from thebooth.timing_batch import TimingProblem, TimingUpdate
+from thebooth.video_options import Orientation
 from thebooth.visualizer.payload import VisualizerScene
 from thebooth.visualizer.sound import Measured, SoundNeed
 
@@ -391,8 +392,9 @@ class Library:
         options: ExportSettings,
         *,
         video_renderer: make_options.VideoRenderer | None = None,
+        orientation: Orientation = "landscape",
     ) -> PreparedJob:
-        return export_prepare.prepare_export(self, song_id, options, video_renderer)
+        return export_prepare.prepare_export(self, song_id, options, video_renderer, orientation)
 
     def export(
         self,

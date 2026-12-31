@@ -28,12 +28,14 @@ from thebooth.screen_layout import (
     OutlineArea,
     ScreenLayout,
     choose_layout,
+    is_portrait,
 )
 from thebooth.song import Countdown, Song, TitleCard, require_source, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.area import lyrics_area
 from thebooth.timing_batch import TimingProblem, TimingUpdate
 from thebooth.tone import DARK, Shade, ToneChoice
+from thebooth.upright_video import UPRIGHT_FRAME, VideoFrame
 from thebooth.video_options import VIDEO_FFMPEG_MISSING, Resolution, selected_background
 from thebooth.visualizer.common import (
     NO_SMALL_VIEWS,
@@ -89,6 +91,7 @@ class PreviewScreen:
     outlines_off: tuple[OutlineArea, ...] = ()
     # 세로 화면에서 사진이나 영상을 넣은 칸
     media_slots: tuple[MediaSlot, ...] = ()
+    lyrics: bool = True
 
 
 class SubtitlePreview(NamedTuple):
@@ -195,7 +198,7 @@ def preview_subtitles(
         without_lyrics = (
             screen.title_card is not None or scene is not None or layout.split is not None
         )
-        if not song.has_lyrics:
+        if not song.has_lyrics or not screen.lyrics:
             if not without_lyrics:
                 raise ValueError("미리보기할 가사가 없습니다.")
             units, aligned, overrides, problems = [], [], {}, []
@@ -245,6 +248,11 @@ def preview_layout(lib: Library, song_id: str, screen: PreviewScreen) -> SceneLa
         _preview_shade(lib, song_id, screen.box_tone, screen.background, layout),
         media_boxes(layout, screen.media_slots),
     )
+
+
+def preview_frame(screen: PreviewScreen) -> VideoFrame | None:
+    """세로 화면을 MP4로 만들 때 남기는 자리와 놓는 자리. 가로 화면은 그대로 내보내므로 None."""
+    return UPRIGHT_FRAME if is_portrait(screen.layout) else None
 
 
 def _saved_words(lib: Library, song: Song) -> tuple[LyricWord, ...]:

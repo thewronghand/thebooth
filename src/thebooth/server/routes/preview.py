@@ -47,6 +47,7 @@ def add_screen_preview(app: FastAPI, state: ServerState) -> None:
                 lyric_scale=body.lyric_scale,
                 outlines_off=tuple(body.outlines_off or ()),
                 media_slots=tuple(body.media_slots or ()),
+                lyrics=body.lyrics,
             )
             ass, overflow, problems, words, areas = song_library.preview_subtitles(
                 song_id, screen, [item.update() for item in body.draft]
@@ -58,8 +59,17 @@ def add_screen_preview(app: FastAPI, state: ServerState) -> None:
                 )
             layout = song_preview.preview_layout(song_library, song_id, screen)
             drawn = {"layout": layout} if layout is not None else {}
+            frame = song_preview.preview_frame(screen)
+            framed = {"frame": frame} if frame is not None else {}
             lettered = {"words": words} if words is not None else {}
-            return {"ass": ass, "overflow": overflow, "areas": areas, **drawn, **lettered}
+            return {
+                "ass": ass,
+                "overflow": overflow,
+                "areas": areas,
+                **drawn,
+                **framed,
+                **lettered,
+            }
         except (library.SongNotFound, library.UnreadableSong):
             raise
         except (ValueError, OSError) as exc:

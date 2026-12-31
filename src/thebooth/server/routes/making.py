@@ -67,7 +67,12 @@ def add_export(app: FastAPI, state: ServerState) -> None:
             if state.editing_job(song_id) is not None:
                 return error("이 곡에 대기 중이거나 실행 중인 작업이 있습니다.", 409)
         try:
-            prepared = song_library.prepare_export(song_id, options, video_renderer=video_renderer)
+            prepared = song_library.prepare_export(
+                song_id,
+                options,
+                video_renderer=video_renderer,
+                orientation=body.orientation,
+            )
         except (library.SongNotFound, library.UnreadableSong):
             raise
         except (models.ModelNotInstalledError, KeyError, ValueError, OSError) as exc:

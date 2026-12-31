@@ -18,6 +18,7 @@ from thebooth.song_notes import NOTE_EDITS
 from thebooth.video_options import (
     VIDEO_FFMPEG_MISSING,
     VIDEO_UNREADABLE,
+    Orientation,
     selected_background,
     validate_background,
     validate_video,
@@ -131,8 +132,13 @@ def _views(
     return layout, shown
 
 
+def _shows_landscape(options: ExportSettings, upright: bool) -> bool:
+    """가로 화면을 그리는지. 폰용 연습 파일에는 두 방향의 화면이 다 있다."""
+    return "boothplay" in options.formats or ("mp4" in options.formats and not upright)
+
+
 def _collect(
-    lib: Library, song: Song, options: ExportSettings, *, renders: bool
+    lib: Library, song: Song, options: ExportSettings, *, renders: bool, upright: bool
 ) -> tuple[Path, PreparedJob]:
     """원곡 경로와, 내보내기에 쓸 파일을 모은 준비물. 잠금 안에서 부른다."""
     folder = lib.folder(song.id)
@@ -162,8 +168,13 @@ def _collect(
         raise ValueError("저장 폴더가 없습니다.")
     files = [source, folder / "stems" / "vocals.npy", folder / "stems" / "accompaniment.npy"]
     layout, shown = _views(lib, song, options, chosen)
-    draw_bars = screen and shown.used and has_notes
-    if options.guide or draw_bars or ("boothplay" in options.formats and has_notes):
+    draw_bars = _shows_landscape(options, upright) and shown.used and has_notes
+    portrait = (
+        portrait_screen(options.portrait, chosen, song.slot_media, notes=has_notes)
+        if upright or "boothplay" in options.formats
+        else None
+    )
+    if options.guide or draw_bars or (portrait is not None and has_notes):
         files += _notes_files(folder)
     if screen and options.lyrics is not False:
         files += _lyrics_files(lib, song, options, aligned=state["alignment"] == "ready")
@@ -171,11 +182,6 @@ def _collect(
     if image is not None:
         image_mtime_ns = _checked_image_mtime(image)
         files.append(image)
-    portrait = (
-        portrait_screen(options.portrait, chosen, song.slot_media, notes=has_notes)
-        if "boothplay" in options.formats
-        else None
-    )
     trackers = tracker_slots(shown) if draw_bars else ()
     backdrops: SlotFiles = {
         slot: song.landscape_media[slot] for slot in trackers if slot in song.landscape_media
@@ -186,7 +192,8 @@ def _collect(
         file_sizes = tuple((path, path.stat().st_size) for path in files)
     except OSError as exc:
         raise ValueError("준비된 파일을 확인할 수 없습니다. 먼저 만들기를 하세요.") from exc
-    ffmpeg, ffmpeg_size = _checked_ffmpeg(lib, options, chosen, layout, renders=renders)
+    drawn = portrait.layout if upright and portrait is not None else layout
+    ffmpeg, ffmpeg_size = _checked_ffmpeg(lib, options, chosen, drawn, renders=renders)
     return source, PreparedJob(
         file_sizes + ffmpeg_size,
         ffmpeg=ffmpeg,
@@ -200,6 +207,7 @@ def _collect(
         backdrops=backdrops,
         colors={slot: c for slot, c in (options.tracker_colors or {}).items() if slot in trackers},
         portrait=portrait,
+        upright_video=upright,
         slot_files=slot_files,
     )
 
@@ -230,13 +238,18 @@ def _check_unchanged(lib: Library, song: Song, prepared: PreparedJob) -> None:
 
 
 def prepare_export(
-    lib: Library, song_id: str, options: ExportSettings, video_renderer: VideoRenderer | None
+    lib: Library,
+    song_id: str,
+    options: ExportSettings,
+    video_renderer: VideoRenderer | None,
+    orientation: Orientation,
 ) -> PreparedJob:
+    makes_video = "mp4" in options.formats
+    upright = makes_video and orientation == "portrait"
+    renders = makes_video and video_renderer is None
     with lib.lock:
         song = lib.read(song_id)
-        source, prepared = _collect(
-            lib, song, options, renders="mp4" in options.formats and video_renderer is None
-        )
+        source, prepared = _collect(lib, song, options, renders=renders, upright=upright)
     chosen = prepared.background
     if chosen == "source":
         assert prepared.ffmpeg is not None
@@ -244,7 +257,7 @@ def prepare_export(
             raise ValueError(VIDEO_UNREADABLE)
     layout = prepared.layout
     toned = options.lyrics is not False and boxed(options, chosen) or layout.split is not None
-    if shows_screen(options) and (prepared.visualizer is not None or toned):
+    if _shows_landscape(options, upright) and (prepared.visualizer is not None or toned):
         behind = source if chosen == "source" else prepared.background_image
         shade = song_shade.choose_shade(
             options.box_tone, behind, prepared.ffmpeg, still=chosen == "image", layout=layout

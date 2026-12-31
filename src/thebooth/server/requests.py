@@ -239,6 +239,8 @@ class PreviewSubtitlesRequest(BaseModel):
     visualizer_style: VisualizerStyle = "smooth"
     screen_dots: bool | None = None
     media_slots: list[MediaSlot] | None = None
+    # 내보내기 미리보기는 「가사 포함」을 끄면 가사를 뺀다
+    lyrics: bool = True
 
 
 class VisualizerSceneQuery(BaseModel):

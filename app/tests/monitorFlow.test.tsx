@@ -832,6 +832,32 @@ it('가로와 세로를 바꾸면 자막 그리기를 새로 준비하지 않고
   expect(await hidden()).toBe(false)
 })
 
+it('내보내기 미리보기만 세로 화면을 9:16 틀에 맞춰 자르고, 가사를 빼면 가사 없는 자막을 받는다', async () => {
+  const panel: SceneLayout = { ...tallLayout, name: 'panel', picture: [312, 94, 692, 404] }
+  const cut = { size: [720, 1280], kept: [0, 66, 720, 1500], placed: [38, 0, 682, 1280] }
+  const preview = vi.fn(async (_id: string, { layout }: { layout?: string }) => layout === 'panel' ? { ass: '세로', layout: panel, frame: cut } : { ass: '가로', layout: tallLayout })
+  const api = { previewSubtitles: preview, previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let shown: { still: boolean; settings: Partial<MonitorSettings> } = { still: true, settings: { layout: 'panel' } }
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, background: 'image', ...shown.settings }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache, fill: true, still: shown.still })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const place = () => element(parent!.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.style as Record<string, unknown>
+  const show = async (next: typeof shown) => { shown = next; parent!.rerender(); await settle() }
+  await settle()
+  expect(Number.parseFloat(String(place().height))).toBeCloseTo(1560 / 1434 * 100)
+  expect(preview.mock.calls.at(-1)![1]).not.toHaveProperty('lyrics')
+  await show({ still: true, settings: { layout: 'panel', lyrics: false } })
+  expect(preview.mock.calls.at(-1)![1]).toMatchObject({ lyrics: false })
+  await show({ still: false, settings: { layout: 'panel' } })
+  expect(place()).toEqual({ backgroundColor: '#E9ECF2' })
+  await show({ still: true, settings: { layout: 'tall' } })
+  expect(place()).toEqual({ backgroundColor: '#E9ECF2' })
+})
+
 it('세로 레이아웃끼리 바꾸면 새 비주얼라이저 자료가 올 때까지 앞 화면을 통째로 남긴다', async () => {
   const layouts: Record<string, SceneLayout> = {
     panel: { ...tallLayout, name: 'panel', picture: [312, 94, 692, 404] },
