@@ -27,7 +27,7 @@ from thebooth.visualizer.payload import PANEL_COLORS, BackdropPaint, LayerBox, S
 type Floats = NDArray[np.float64]
 
 UNREADABLE = "칸에 넣은 사진이나 영상의 색을 읽을 수 없습니다."
-RATE = 2  # 영상에서 1초에 읽는 장면 수(한 바퀴를 고르게 나누려고 조금 늘거나 준다)
+RATE = 2  # 영상에서 1초에 읽는 장면 수(한 바퀴를 고르게 나누려고 조금 늘어난다)
 TIMEOUT = 2 * 60
 GRID = 48
 # 가장 많이 보이는 색상만의 채도(OKLab)를 화면 전체로 나눈 값. 이보다 낮으면 색이 없는 장면이다.
@@ -305,7 +305,7 @@ def _frames(path: Path, ffmpeg: Path, kind: MediaKind, box: LayerBox) -> tuple[F
     else:
         # 장면들이 한 바퀴를 고르게 나눠야 끝에서 처음으로 넘어갈 때도 같은 빠르기로 이어진다.
         seconds = min(_length(path, ffmpeg), CLIP_SECONDS)
-        count = max(1, round(seconds * RATE))
+        count = math.ceil(seconds * RATE)
         rate = count / seconds
         command = _input(path, ffmpeg)
         graph = (

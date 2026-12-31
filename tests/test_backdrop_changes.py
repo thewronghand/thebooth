@@ -121,3 +121,20 @@ def test_a_real_video_with_a_sudden_change(tmp_path: Path, ffmpeg: Path) -> None
         pictures = np.where(seconds[:, None] < 3.1 - 1e-6, rgb(one), rgb(other))
         for tone in TONES:
             assert lowest(found, seconds, pictures, tone) >= 4.5, (one, tone)
+
+
+def test_a_scene_as_short_as_one_step_is_never_missed(tmp_path: Path, ffmpeg: Path) -> None:
+    dark, bright, last = 0.57, 0.53, 1.13
+    parts = [
+        f"color=0x{color}:s=64x64:r=100:d={length}"
+        for color, length in (("102040", dark), ("e8e8f0", bright), ("102040", last))
+    ]
+    path = tmp_path / "short.mp4"
+    graph = f"{parts[0]}[a];{parts[1]}[b];{parts[2]}[c];[a][b][c]concat=n=3"
+    run(ffmpeg, "-filter_complex", graph, "-pix_fmt", "yuv444p", "-crf", "1", str(path))
+    found = measure(path, ffmpeg, "video", WHOLE)
+    seconds = np.arange(0, dark + bright + last, 1 / 100)
+    inside = (seconds >= dark - 1e-6) & (seconds < dark + bright - 1e-6)
+    pictures = np.where(inside[:, None], rgb("#e8e8f0"), rgb("#102040"))
+    for tone in TONES:
+        assert lowest(found, seconds, pictures, tone) >= 4.5, tone
