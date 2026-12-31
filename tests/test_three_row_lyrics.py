@@ -214,3 +214,11 @@ def test_three_rows_keep_every_syllable_time_and_their_own_ruby() -> None:
         assert number == 0 or y >= tops[number - 1] + size
         assert letter == pytest.approx((start + end) / 2 - first, abs=2.5)
     assert seen == {0, 1, 2}
+
+
+def test_only_the_row_with_ruby_leaves_room_for_it() -> None:
+    unit = _unit(JA, SOUND, KO, ((49, 50, "わす"),))
+    sung, _ = _both(unit, PILLAR, "smooth")
+    first, second, third = [line.offset for line in sung.lines if line.style == "JP"]
+    assert (second - first) / sung.ratio == pytest.approx(62)
+    assert (third - second) / sung.ratio == pytest.approx(92)
