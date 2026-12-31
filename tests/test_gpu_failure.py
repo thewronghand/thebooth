@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NoReturn
 
+import numpy as np
 import pytest
 import torch
 from typer.testing import CliRunner
@@ -18,12 +19,23 @@ from tests.test_align_restart import LINES as LONG_LINES
 from tests.test_align_restart import collapse, good
 from tests.test_align_restart import run as align_with
 from tests.test_align_vocals import LINES, Run, rows
+from tests.test_export_progress import Recorder
 from tests.test_guide_pipeline import FakePitch
 from tests.test_jobs import wait_for as wait_job
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import song_client
-from thebooth import align, cli, devices, gpu_failure, lyric_alignment, pipeline, song_make
+from thebooth import (
+    align,
+    audio,
+    cli,
+    devices,
+    gpu_failure,
+    lyric_alignment,
+    lyrics,
+    pipeline,
+    song_make,
+)
 from thebooth.jobs import JobQueue
 from thebooth.progress import Progress
 
@@ -212,35 +224,67 @@ def test_other_errors_are_reported_without_the_card(
     assert card == []
 
 
-def _whisper(
-    monkeypatch: pytest.MonkeyPatch, *, load: Exception | None = None, run: Exception | None = None
-) -> list[str]:
-    """가짜 정렬 모델. 모델을 올린 장치를 돌려준다."""
-    loaded: list[str] = []
+class FakeWhisper:
+    """가짜 정렬 모델. `load`와 `run`은 GPU에서만 차례로 나는 오류다."""
 
-    class Model:
-        def set_alignment_heads(self, _heads: bytes) -> None:
-            pass
+    def __init__(self) -> None:
+        self.load: list[Exception] = []
+        self.run: list[Exception] = []
+        self.loaded: list[str] = []
+        self.ran: list[str] = []
+        self.live = 0
+        self.live_on_load: list[int] = []
+        self.layers = torch.nn.Module()
 
-        def to(self, _device: str) -> "Model":
-            return self
+    def open(self, _path: str, *, device: str) -> "FakeWhisperModel":
+        assert device == "cpu"
+        self.live_on_load.append(self.live)
+        self.layers = torch.nn.ModuleList(
+            [torch.nn.Linear(2, 2), torch.nn.Conv1d(2, 2, 1), torch.nn.LayerNorm(2)]
+        )
+        return FakeWhisperModel(self)
 
-        def align(self, *_args: object, **_kwargs: object) -> object:
-            assert run is not None
-            raise run
 
-    def load_model(_path: str, *, device: str) -> Model:
-        loaded.append(device)
-        if load is not None:
-            raise load
-        return Model()
+class FakeWhisperModel:
+    def __init__(self, record: FakeWhisper) -> None:
+        self.record = record
+        self.device = ""
+        record.live += 1
 
-    stable, whisper = types.ModuleType("stable_whisper"), types.ModuleType("whisper")
-    stable.load_model = load_model  # type: ignore[attr-defined]
-    whisper._ALIGNMENT_HEADS = {"large-v3": b"heads"}  # type: ignore[attr-defined]
+    def __del__(self) -> None:
+        self.record.live -= 1
+
+    def set_alignment_heads(self, _heads: bytes) -> None:
+        pass
+
+    def modules(self) -> Any:
+        return self.record.layers.modules()
+
+    def to(self, device: str) -> "FakeWhisperModel":
+        self.device = device
+        self.record.loaded.append(device)
+        if device == "cuda" and self.record.load:
+            raise self.record.load.pop(0)
+        return self
+
+    def align(self, _mono: object, text: str, **_options: object) -> object:
+        self.record.ran.append(self.device)
+        if self.device == "cuda" and self.record.run:
+            raise self.record.run.pop(0)
+        words = [
+            [SimpleNamespace(word=line, start=i + 0.1, end=i + 0.9, probability=0.9)]
+            for i, line in enumerate(text.split("\n"))
+        ]
+        return SimpleNamespace(segments=[SimpleNamespace(words=row) for row in words])
+
+
+@pytest.fixture
+def whisper(monkeypatch: pytest.MonkeyPatch) -> FakeWhisper:
+    record = FakeWhisper()
+    stable = types.ModuleType("stable_whisper")
+    stable.load_model = record.open  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "stable_whisper", stable)
-    monkeypatch.setitem(sys.modules, "whisper", whisper)
-    return loaded
+    return record
 
 
 @pytest.mark.parametrize("stage", ["separate", "pitch", "align_load", "align_run"])
@@ -249,6 +293,7 @@ def test_every_model_stage_reaches_the_job_detail(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    whisper: FakeWhisper,
     stage: str,
 ) -> None:
     fakes: dict[str, Any] = {
@@ -262,7 +307,7 @@ def test_every_model_stage_reaches_the_job_detail(
     elif stage == "pitch":
         fakes["pitch_factory"] = lambda: (_raise(broken), "cuda")
     else:
-        _whisper(monkeypatch, **{stage.removeprefix("align_"): broken})
+        getattr(whisper, stage.removeprefix("align_")).append(broken)
     with song_client(tmp_path, **fakes) as client:
         source = {"source_path": str(_song(tmp_path))}
         song_id = client.post("/songs", headers=HEADERS, json=source).json()["id"]
@@ -334,6 +379,71 @@ def test_gpu_error_is_not_recorded_as_an_alignment_failure(
     assert run.lib.detail(run.lib.read(run.song_id))["last_alignment_result"] is None
 
 
+@pytest.mark.parametrize(("device", "dtype"), [("cuda", torch.float16), ("cpu", torch.float32)])
+def test_only_the_gpu_model_is_stored_in_16_bits(
+    whisper: FakeWhisper, tmp_path: Path, device: str, dtype: torch.dtype
+) -> None:
+    align.aligner_for(tmp_path, checkpoint=tmp_path / "model.pt", device=device)
+    linear, conv, norm = whisper.layers.children()
+    assert linear.weight.dtype == conv.weight.dtype == dtype
+    assert norm.weight.dtype == torch.float32
+
+
+def _align(tmp_path: Path, reporter: Recorder) -> tuple[align.Alignment, str]:
+    path = tmp_path / "lyrics.txt"
+    path.write_text("가\n나", encoding="utf-8")
+    lines, units = lyrics.load(path)
+    sound = np.full((2, 3 * audio.SAMPLE_RATE), 0.5, np.float32)
+    aligned, report = lyric_alignment.align_lyrics(
+        sound,
+        lyric_alignment.LyricLines(lines, units, "ko"),
+        tmp_path,
+        reporter,
+        checkpoint=tmp_path / "model.pt",
+    )
+    assert report.log_path is not None
+    return aligned, Path(report.log_path).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("stage", ["load", "run"])
+@pytest.mark.parametrize("error", [lambda: torch.OutOfMemoryError(PRIVATE), lambda: accelerator(2)])
+def test_alignment_moves_to_the_cpu_when_gpu_memory_runs_out(
+    card: list[list[str]],
+    whisper: FakeWhisper,
+    tmp_path: Path,
+    stage: str,
+    error: Callable[[], Exception],
+) -> None:
+    getattr(whisper, stage).append(error())
+    reporter = Recorder()
+    aligned, log = _align(tmp_path, reporter)
+    assert [row[0].text for row in aligned] == ["가", "나"]
+    assert whisper.loaded == ["cuda", "cpu"]
+    # GPU 모델을 놓은 뒤에 CPU 모델을 읽는다.
+    assert whisper.live_on_load == [0, 0]
+    assert whisper.ran == (["cpu"] if stage == "load" else ["cuda", "cpu"])
+    assert "기기: cpu" in log
+    assert reporter.messages == ["그래픽카드 메모리가 부족해 CPU로 가사 정렬 중..."]
+
+
+def test_alignment_stays_on_the_gpu_without_a_memory_error(
+    card: list[list[str]], whisper: FakeWhisper, tmp_path: Path
+) -> None:
+    reporter = Recorder()
+    _, log = _align(tmp_path, reporter)
+    assert whisper.loaded == ["cuda"] and "기기: cuda" in log and reporter.messages == []
+
+
+@pytest.mark.parametrize("stage", ["load", "run"])
+def test_other_gpu_errors_do_not_move_the_alignment(
+    card: list[list[str]], whisper: FakeWhisper, tmp_path: Path, stage: str
+) -> None:
+    getattr(whisper, stage).append(accelerator(719))
+    with pytest.raises(torch.AcceleratorError):
+        _align(tmp_path, Recorder())
+    assert whisper.loaded == ["cuda"]
+
+
 @pytest.mark.parametrize(
     ("chosen", "cuda", "mps", "device", "align_device"),
     [
@@ -354,6 +464,7 @@ def test_device_choice(
     mps: bool,
     device: str,
     align_device: str,
+    whisper: FakeWhisper,
 ) -> None:
     if chosen is None:
         monkeypatch.delenv("THEBOOTH_DEVICE", raising=False)
@@ -361,10 +472,9 @@ def test_device_choice(
         monkeypatch.setenv("THEBOOTH_DEVICE", chosen)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
     monkeypatch.setattr(torch.backends.mps, "is_available", lambda: mps)
-    loaded = _whisper(monkeypatch)
     assert devices.select_device() == device
     _, used = align.aligner_for(tmp_path, checkpoint=tmp_path / "model.pt")
-    assert used == align_device and loaded == [align_device]
+    assert used == align_device and whisper.loaded == [align_device]
 
 
 @pytest.mark.parametrize(("chosen", "visible"), [("cpu", "-1"), ("", "0")])

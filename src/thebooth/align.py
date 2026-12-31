@@ -77,23 +77,32 @@ def aligner_for(
     *,
     progress: Progress | None = None,
     checkpoint: Path | None = None,
+    device: str | None = None,
 ) -> tuple[Aligner, str]:
     reporter = progress if progress is not None else NullProgress()
     reporter.check_cancelled()
     if checkpoint is None:
         checkpoint = require_ready(models_root)
     import stable_whisper
+    import torch
     import whisper
 
     from thebooth.devices import select_device
 
-    # 정렬은 mps를 쓰지 않는다.
-    device = "cuda" if select_device() == "cuda" else "cpu"
+    if device is None:
+        # 정렬은 mps를 쓰지 않는다.
+        device = "cuda" if select_device() == "cuda" else "cpu"
     try:
         with redirect_stdout(sys.stderr):
-            model = stable_whisper.load_model(str(checkpoint), device=device)
+            model = stable_whisper.load_model(str(checkpoint), device="cpu")
         # 경로 로드는 모델별 정렬 헤드를 생략하므로 별도로 복원한다.
         model.set_alignment_heads(whisper._ALIGNMENT_HEADS["large-v3"])
+        if device == "cuda":
+            # 모델 파일이 16비트라 되돌려도 값은 같다. 계산은 whisper가 가중치를 입력에 맞춰
+            # 32비트로 바꿔서 한다. LayerNorm과 임베딩은 그렇게 바꾸지 않아 32비트로 둔다.
+            for layer in model.modules():
+                if isinstance(layer, (torch.nn.Linear, torch.nn.Conv1d)):
+                    layer.half()
         model = model.to(device)
     except Exception as e:
         if gpu_failure.is_gpu_error(e):

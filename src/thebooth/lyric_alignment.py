@@ -175,6 +175,39 @@ def _restart_collapsed(
     return aligned, report
 
 
+class _MemoryFallback:
+    """그래픽카드 메모리가 부족하면 CPU로 바꿔 다시 하고, 그 뒤로도 CPU를 쓰는 정렬기."""
+
+    def __init__(self, load: Callable[[str | None], tuple[Aligner, str]], reporter: Progress):
+        self._load = load
+        self._reporter = reporter
+        try:
+            self._aligner, self.device = load(None)
+            return
+        except Exception as exc:
+            if not gpu_failure.is_out_of_memory(exc):
+                raise
+        self._use_cpu()
+
+    def __call__(self, mono: Mono16, lines: list[str], language: str) -> Alignment:
+        try:
+            return self._aligner(mono, lines, language)
+        except Exception as exc:
+            if self.device == "cpu" or not gpu_failure.is_out_of_memory(exc):
+                raise
+        # 예외의 traceback이 GPU 모델을 붙잡으므로 예외가 사라진 뒤에 놓는다.
+        del self._aligner
+        self._use_cpu()
+        return self._aligner(mono, lines, language)
+
+    def _use_cpu(self) -> None:
+        from thebooth.devices import release_memory
+
+        release_memory()
+        self._reporter.message("그래픽카드 메모리가 부족해 CPU로 가사 정렬 중...")
+        self._aligner, self.device = self._load("cpu")
+
+
 @release_after
 def align_lyrics(
     vocals: audio.Audio,
@@ -190,10 +223,15 @@ def align_lyrics(
 
     lines, units, language = lyric.lines, lyric.units, lyric.language
     mono = align._mono16(vocals)
-    loader = factory or (
-        lambda: align.aligner_for(models_root, progress=reporter, checkpoint=checkpoint)
-    )
-    aligner, device = loader()
+
+    def load(device: str | None) -> tuple[Aligner, str]:
+        if factory is not None:
+            return factory()
+        return align.aligner_for(
+            models_root, progress=reporter, checkpoint=checkpoint, device=device
+        )
+
+    aligner = _MemoryFallback(load, reporter)
     counts = align.warning_counts([])
     actual_count = 0
     aligned: Alignment | None = None
@@ -239,7 +277,7 @@ def align_lyrics(
         source=source,
         language=language,
         model=align.MODEL_ID,
-        device=device,
+        device=aligner.device,
         original_seconds=vocals.shape[1] / audio.SAMPLE_RATE,
         trimmed_seconds=len(mono) / 16000,
     )

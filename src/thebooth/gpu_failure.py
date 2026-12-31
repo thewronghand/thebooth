@@ -63,6 +63,11 @@ def is_gpu_error(exc: BaseException) -> bool:
     return _classify(exc) is not None
 
 
+def is_out_of_memory(exc: BaseException) -> bool:
+    found = _classify(exc)
+    return found is not None and found[0] == "memory"
+
+
 def describe(exc: BaseException) -> GpuFailure | None:
     """CUDA 오류면 원인과 기기 정보, 아니면 None. 기기 정보는 알아내지 못한 항목만 비운다."""
     found = _classify(exc)
