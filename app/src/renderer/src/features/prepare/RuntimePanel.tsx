@@ -35,6 +35,7 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
   const notice = runtimeDownloadNotice(state)
   const logs = state.status === 'syncing' || state.status === 'failed' ? state.logs : []
   const variant = state.status === 'checking' ? undefined : state.variant
+  const unsupportedGpu = 'unsupportedGpu' in state ? state.unsupportedGpu : undefined
   const stalled = state.status === 'syncing' && state.stage === 'installing' && state.stalled === true
   const retryChoices = display.action === 'retry' ? runtimeVariantChoices(bridge().platform) : []
   const canChoose = retryChoices.length > 1
@@ -73,6 +74,7 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
       </div>
       <p className="text-sm text-slate-700" role="status">{display.message}</p>
       {variant && <p className="text-sm text-slate-600">{variantName(variant)}</p>}
+      {unsupportedGpu && <p className="text-sm text-slate-600" role="status">{unsupportedGpu} 그래픽카드는 GPU 처리를 지원하지 않아 CPU용으로 준비합니다.</p>}
       {(state.status === 'checking' || state.status === 'syncing') && <>
         <ProgressBar value={null} label="실행 환경 구성 진행 중" />
         {startedAt !== null && <RuntimeElapsed key={startedAt} startedAt={startedAt} />}

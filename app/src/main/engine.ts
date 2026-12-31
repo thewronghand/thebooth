@@ -78,6 +78,7 @@ export class Engine {
     return this.whenIdle(async () => {
       const manager = this.runtime
       if (!manager || manager.getState().status !== 'ready') throw new Error(CANNOT_REBUILD)
+      if (variant === 'cu132' && await manager.findUnsupportedGpu() !== null) return { ok: false, reason: 'unsupported-gpu' }
       const refusal = await activeJobsRefusal(this.sidecarState())
       if (refusal) return { ok: false, reason: refusal }
       if (this.options.quitting()) return { ok: true }
@@ -89,6 +90,7 @@ export class Engine {
   changeDevice(device: RuntimeDevice): Promise<RuntimeReconfigureResult> {
     return this.whenIdle(async () => {
       if (this.runtimeState().status !== 'ready' || !this.sidecar) throw new Error('처리 장치를 바꿀 수 없습니다.')
+      if (device === 'auto' && this.variant() === 'cu132' && await this.runtime?.findUnsupportedGpu()) return { ok: false, reason: 'unsupported-gpu' }
       const refusal = await activeJobsRefusal(this.sidecarState())
       if (refusal) return { ok: false, reason: refusal }
       if (this.options.quitting()) return { ok: true }

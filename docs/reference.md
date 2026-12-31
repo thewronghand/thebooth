@@ -321,6 +321,11 @@ uv 출력이나 관련 볼륨의 여유 공간 감소가 없으면 정지 가능
 Windows에서는 `nvidia-smi`가 5초 안에 보고한 CUDA 지원 버전이 13.2 이상이면 CUDA 13.2 torch,
 그 미만이거나 실행 파일이 없으면 CPU torch를 설치한다. 명령 실행 실패·시간 초과 또는 버전 판독
 실패 시에는 마지막으로 구성한 변형을 유지하며, 이전 기록이 없으면 CPU를 선택한다.
+CPU를 고른 기록이 없으면 그 전에 `nvidia-smi`로 카드의 연산 버전(compute capability)을 읽는다. 모든 카드가
+7.5보다 낮으면 CUDA 13.2 torch가 지원하지 않는 카드로 보고 CPU torch를 설치한다. 준비 화면의 [다시 시도]에서
+NVIDIA GPU를 골라도 같다. 이미 받은 CUDA 13.2 torch가 지금 앱의 `uv.lock`과 맞으면 다시 받지 않고 계산 장치만
+CPU로 바꾼 뒤 한 번 알린다(앱 업데이트에 맞춰 다시 구성하다 실패했으면 CPU torch로 준비한다). 환경 설정에서 NVIDIA GPU로 바꾸는 요청은 거부한다. 연산 버전을 읽지 못하면 막지 않는다.
+`pyproject.toml`의 torch 버전을 올릴 때는 7.5 기준(`app/src/main/gpuSupport.ts`)을 다시 확인한다.
 macOS는 기본 PyPI torch를 사용한다.
 Windows 실기에서 설치, 실행 환경 구성(`cpu`·`cu132`), CUDA 인식, 모델 받기, 분리·음표 만들기를 확인했다.
 가사 영상 MP4 내보내기와 Windows 글꼴의 자막 박스 폭은 아직 확인하지 않았다.

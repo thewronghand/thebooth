@@ -164,7 +164,7 @@ describe('실행 환경: 셀렉트 + 적용', () => {
   })
 
   it('메인이 거부하면 이유별로 안내한다(문구 비교 없이 결과의 reason으로)', async () => {
-    for (const reason of ['busy', 'jobs-unknown', 'in-progress'] as const) {
+    for (const reason of ['busy', 'jobs-unknown', 'in-progress', 'unsupported-gpu'] as const) {
       bridge.reconfigureRuntime.mockResolvedValueOnce({ ok: false, reason })
       await mount(); await pickGpu()
       ;(apply().props.onClick as () => void)(); await settle()
@@ -173,7 +173,7 @@ describe('실행 환경: 셀렉트 + 적용', () => {
       harness!.unmount()
     }
     expect(RUNTIME_REFUSALS.busy).toBe(RUNTIME_BUSY)
-    expect(new Set(Object.values(RUNTIME_REFUSALS)).size).toBe(3)
+    expect(new Set(Object.values(RUNTIME_REFUSALS)).size).toBe(4)
     harness = undefined
   })
 

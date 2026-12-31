@@ -21,15 +21,15 @@ export function runtimeVariantChoices(platform: string): RuntimeVariant[] {
 }
 export type RuntimeDevice = 'auto' | 'cpu'
 export type RuntimeSyncReason = 'initial' | 'update' | 'rebuild'
-export type RuntimeReconfigureRefusal = 'busy' | 'jobs-unknown' | 'in-progress'
+export type RuntimeReconfigureRefusal = 'busy' | 'jobs-unknown' | 'in-progress' | 'unsupported-gpu'
 export type RuntimeReconfigureResult = { ok: true } | { ok: false; reason: RuntimeReconfigureRefusal }
 
 export type RuntimeState =
   | { status: 'checking'; startedAt: number }
-  | { status: 'syncing'; startedAt: number; stage: 'resetting' | 'copying' | 'installing'; variant: RuntimeVariant; reason: RuntimeSyncReason; logs: string[]; stalled?: boolean }
-  | { status: 'ready'; variant: RuntimeVariant | 'development'; device?: 'cpu' }
-  | { status: 'failed'; message: string; logs: string[]; variant?: RuntimeVariant }
-  | { status: 'cancelled'; variant?: RuntimeVariant }
+  | { status: 'syncing'; startedAt: number; stage: 'resetting' | 'copying' | 'installing'; variant: RuntimeVariant; reason: RuntimeSyncReason; logs: string[]; stalled?: boolean; unsupportedGpu?: string }
+  | { status: 'ready'; variant: RuntimeVariant | 'development'; device?: 'cpu'; movedToCpu?: string }
+  | { status: 'failed'; message: string; logs: string[]; variant?: RuntimeVariant; unsupportedGpu?: string }
+  | { status: 'cancelled'; variant?: RuntimeVariant; unsupportedGpu?: string }
 
 export interface ReleaseNotes {
   version: string
