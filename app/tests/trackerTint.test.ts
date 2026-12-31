@@ -48,13 +48,13 @@ it('색도 배경도 없는 트래커는 전과 똑같이 그린다', () => {
   expect(trackerTints({}, { backed: [], colors: {}, time: () => 0 })).toEqual({})
 })
 
-it.each([false, true])('배경이 있으면 바탕을 비운 뒤 옅게만 깔고 칸 전체를 그대로 얹는다 (도트 %s)', (dots) => {
+it.each([false, true])('배경이 있으면 바탕을 비우고 그린 뒤 그 밑에 옅게만 깔고 칸 전체를 그대로 얹는다 (도트 %s)', (dots) => {
   const { sheet } = drawn(() => ({ veil: 0.4 }), { dots })
   const names = sheet.map(([name]) => name)
   const cleared = names.indexOf('clearRect')
   expect(cleared).toBeGreaterThanOrEqual(0)
-  expect(sheet[cleared + 1]).toEqual(['set', 'globalAlpha', 0.4])
-  expect(sheet.slice(cleared + 2).find(([name, key]) => name === 'set' && key === 'globalAlpha')).toEqual(['set', 'globalAlpha', 1])
+  expect(sheet.filter(([name, key]) => name === 'set' && String(key).startsWith('global'))).toEqual([['set', 'globalCompositeOperation', 'destination-over'], ['set', 'globalAlpha', 0.4]])
+  expect(names.slice(sheet.findIndex(([, , value]) => value === 0.4)).filter((name) => name === 'fillRect')).toHaveLength(1)
   sheets = []
   expect(drawn(undefined, { dots }).sheet.map(([name]) => name)).not.toContain('clearRect')
 })

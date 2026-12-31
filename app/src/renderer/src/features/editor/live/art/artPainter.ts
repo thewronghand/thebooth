@@ -4,7 +4,7 @@ import { Dots } from '../dots'
 import { CHANGE_SECONDS, edge, panelTransparency, toneAt, type Look, type Surface } from '../look'
 import type { Tone } from '../palette'
 import { visibleSpans, type Box, type Scene, type Span } from '../scene'
-import { STEADY_LEAD, STEADY_TRAIL, type SlotPainter } from '../slot'
+import { STEADY_LEAD, STEADY_RISE, STEADY_TRAIL, type Shot, type SlotPainter } from '../slot'
 import type { Piece } from './catalog'
 import { Stage, type Canvas, type Colors, type Drawing } from './stage'
 import { Track, type Tone as Sounding } from './track'
@@ -50,30 +50,45 @@ export function trackOf({ notes, sound = {}, words = [] }: Scene, source: SoundS
 }
 
 interface Sheet { image: OffscreenCanvas; context: Canvas; stage: Stage }
+type Sheets = Partial<Record<Tone, Sheet>>
 interface Laid { scale: number; alpha: number; tint: Tint }
+
+function copy(context: Canvas, { image }: Sheet, share: number, way: GlobalCompositeOperation = 'source-over'): void {
+  context.save()
+  context.globalCompositeOperation = way
+  context.globalAlpha = share
+  context.drawImage(image, 0, 0)
+  context.restore()
+}
 
 export class ArtPainter implements SlotPainter {
   readonly spans: readonly Span[]
-  readonly steady = true
+  readonly trail = STEADY_TRAIL
+  readonly rise = STEADY_RISE
+  readonly steady: boolean
   private readonly draw: Drawing
   private readonly dottedEdge: Dots | null
-  private readonly sheets: Partial<Record<Tone, Sheet>> = {}
+  private readonly sheets: Sheets = {}
+  private readonly fronts: Sheets = {}
 
   constructor(scene: Scene, readonly box: Box, make: Piece, private readonly art: ArtLook, source: SoundSource) {
     this.spans = visibleSpans(scene.notes, STEADY_LEAD, STEADY_TRAIL)
+    this.steady = source !== 'vocals'
     this.draw = make(trackOf(scene, source))
-    this.dottedEdge = art.dots ? new Dots({ box, spans: this.spans, paint: (context, look, moment) => edge(context, look, box, moment) }) : null
+    this.dottedEdge = art.dots ? new Dots({ box, spans: this.spans, trail: STEADY_TRAIL, paint: (context, look, moment) => edge(context, look, box, moment) }) : null
   }
 
   paint(target: Surface, look: Look, moment: number): void { this.cover(target, look, moment, 1) }
 
-  cover(target: Surface, look: Look, moment: number, scale: number): void {
+  cover(target: Surface, look: Look, moment: number, scale: number): void { this.blend(target, look, moment, scale, [{ moment, strength: 1, share: 1 }]) }
+
+  blend(target: Surface, look: Look, moment: number, scale: number, shots: readonly Shot[]): void {
     const [current, following, amount] = toneAt(look.shade, moment, CHANGE_SECONDS)
     const [tint, next] = [this.tint(current), this.tint(following)]
     const solid = tint.veil === undefined ? 1 - panelTransparency(look.opacity) / 255 : 1
     const over = solid * amount
-    this.lay(target, current, moment, { scale, tint, alpha: over < 1 ? (solid - over) / (1 - over) : 0 })
-    if (amount > 0) this.lay(target, following, moment, { scale, tint: next, alpha: over })
+    this.lay(target, current, shots, { scale, tint, alpha: over < 1 ? (solid - over) / (1 - over) : 0 })
+    if (amount > 0) this.lay(target, following, shots, { scale, tint: next, alpha: over })
     if (look.bare?.includes(this.box)) return
     if (this.dottedEdge) this.dottedEdge.cover(target, look, moment, scale, 'drawing')
     else edge(target, look, this.box, moment)
@@ -81,26 +96,66 @@ export class ArtPainter implements SlotPainter {
 
   private tint(tone: Tone): Tint { return this.art.tint?.(tone) ?? {} }
 
-  private lay(target: Surface, tone: Tone, moment: number, { scale, alpha, tint }: Laid): void {
+  private lay(target: Surface, tone: Tone, shots: readonly Shot[], { scale, alpha, tint }: Laid): void {
     const [left, top, right, bottom] = this.box
-    const { image, context, stage } = this.open(tone, this.art.dots ? 1 / CELL : scale, tint)
-    context.save()
-    if (tint.veil !== undefined) { context.clearRect(0, 0, image.width, image.height); context.globalAlpha = tint.veil }
-    stage.block(0, 0, image.width, image.height)
-    if (tint.veil !== undefined) context.globalAlpha = 1
-    this.draw(stage, moment)
-    context.restore()
+    const size = this.art.dots ? 1 / CELL : scale
+    const sheet = this.open(tone, size, tint)
+    const front = () => this.open(tone, size, tint, this.fronts)
+    if (tint.veil === undefined) this.cross(sheet, shots, front)
+    else this.gather(sheet, shots, tint.veil, front)
     target.save()
     target.globalAlpha *= alpha
     target.imageSmoothingEnabled = !this.art.dots
-    target.drawImage(image, left, top, right - left, bottom - top)
+    target.drawImage(sheet.image, left, top, right - left, bottom - top)
     target.restore()
   }
 
-  private open(tone: Tone, scale: number, tint: Tint): Sheet {
+  private cross(sheet: Sheet, [first, ...rest]: readonly Shot[], front: () => Sheet): void {
+    this.shoot(sheet, first)
+    for (const shot of rest) copy(sheet.context, this.shoot(front(), shot), shot.share)
+  }
+
+  private gather({ image, context, stage }: Sheet, shots: readonly Shot[], veil: number, front: () => Sheet): void {
+    context.clearRect(0, 0, image.width, image.height)
+    if (shots.length === 1 && shots[0].strength >= 1) this.sketch(stage, shots[0].moment)
+    else shots.forEach(({ moment, strength, share }, index) => {
+      const next = front()
+      next.context.clearRect(0, 0, image.width, image.height)
+      this.sketch(next.stage, moment)
+      copy(context, next, strength * share * (1 - (shots[index + 1]?.share ?? 0)), 'lighter')
+    })
+    context.save()
+    context.globalCompositeOperation = 'destination-over'
+    context.globalAlpha = veil
+    stage.block(0, 0, image.width, image.height)
+    context.restore()
+  }
+
+  private sketch(stage: Stage, moment: number): void {
+    stage.g.save()
+    this.draw(stage, moment)
+    stage.g.restore()
+  }
+
+  private shoot(sheet: Sheet, { moment, strength }: Shot): Sheet {
+    const { image, context, stage } = sheet
+    context.save()
+    stage.block(0, 0, image.width, image.height)
+    this.draw(stage, moment)
+    context.restore()
+    if (strength < 1) {
+      context.save()
+      context.globalAlpha = 1 - strength
+      stage.block(0, 0, image.width, image.height)
+      context.restore()
+    }
+    return sheet
+  }
+
+  private open(tone: Tone, scale: number, tint: Tint, sheets = this.sheets): Sheet {
     const [left, top, right, bottom] = this.box
     const [width, height] = [Math.max(1, Math.round((right - left) * scale)), Math.max(1, Math.round((bottom - top) * scale))]
-    const known = this.sheets[tone]
+    const known = sheets[tone]
     const { style, dots } = this.art
     const colors = tinted(THEME_COLORS[style][tone], tint)
     const fits = known?.image.width === width && known.image.height === height
@@ -110,7 +165,7 @@ export class ArtPainter implements SlotPainter {
     if (!context) throw new Error(SURFACE_FAILED)
     const grain = { scale, glow: dots ? 1 : GLOW_SCALE / scale, dots }
     const sheet = { image, context, stage: new Stage(context, width, height, colors, grain) }
-    this.sheets[tone] = sheet
+    sheets[tone] = sheet
     return sheet
   }
 }

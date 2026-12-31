@@ -43,7 +43,6 @@ export function lookOf(data: Pick<VisualizerScene, 'shade' | 'boxes' | 'layout'>
   })
   return {
     shade, opacity, recolor: RECOLORS[style],
-    ...(data.layout?.panels_stay ? { panelsStay: true } : {}),
     ...(bare.length > 0 ? { bare } : {})
   }
 }
@@ -61,7 +60,7 @@ export function slotPainters(scene: Scene, square: SquareView, wide: WideView, b
   const dotted = (painter: SlotPainter): SlotPainter => dots ? new Dots(painter) : painter
   const squarePainter = (slot: SlotName, view: SquareView = 'off') => {
     const [box, source = 'both'] = [boxes[slot], sources[slot]]
-    const heard = source === 'both' ? scene : { ...scene, sound: scene.alone?.[source] }
+    const heard = source === 'both' ? scene : { ...scene, sound: scene.alone?.[source], source }
     if (view === 'off' || !box) return []
     if (isArt(view)) return [new ArtPainter(heard, box, PIECES[view], { style, dots, ...(view === 'tracker' && { tint: tints[slot] }) }, source)]
     return [dotted(new SQUARE_PAINTERS[view](heard, box, dots))]

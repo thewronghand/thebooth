@@ -1,7 +1,7 @@
 import { color, text, type Context, type Look } from './look'
 import { INK, LABEL, SUNG, UPCOMING } from './palette'
 import { visibleSpans, type Box, type Scene, type Span } from './scene'
-import { STEADY_LEAD, STEADY_TRAIL, type SlotPainter } from './slot'
+import { STEADY_LEAD, STEADY_RISE, STEADY_TRAIL, type SlotPainter } from './slot'
 import { Bands } from './sound'
 
 const MANY = 32
@@ -20,7 +20,9 @@ const CELL = 2
 export class Spectrum implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
-  readonly steady = true
+  readonly trail = STEADY_TRAIL
+  readonly rise = STEADY_RISE
+  readonly steady: boolean
   private readonly bands: Bands
   private readonly columns: number
   private readonly step: number
@@ -29,6 +31,7 @@ export class Spectrum implements SlotPainter {
   constructor(scene: Scene, box: Box, dots = false) {
     this.box = box
     this.spans = visibleSpans(scene.notes, STEADY_LEAD, STEADY_TRAIL)
+    this.steady = scene.source !== 'vocals'
     this.bands = new Bands(scene.sound)
     const width = (box[2] - box[0]) * 0.92
     if (dots) {

@@ -31,6 +31,7 @@ function sweep(context: Context, x: number, y: number, radius: number, from: num
 export class Ring implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly trail = STEADY_TRAIL
   readonly steady = true
   private readonly beats: Beats
   private readonly bars = new Map<number, Arc[]>()

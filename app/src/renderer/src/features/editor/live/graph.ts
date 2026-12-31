@@ -2,7 +2,7 @@ import { LIMIT_RADIUS, frameCount, simulate, type GraphEdge, type GraphMotion } 
 import { color, text, type Context, type Look } from './look'
 import { INK, LABEL, MINT, NOW, SUNG, TEAL, TEAL_FAINT, TEAL_LINE, faded, type Paints } from './palette'
 import { FPS, LINGER_SECONDS, Timeline, held, noteName, pitchClass, visibleSpans, type Box, type Scene, type Span } from './scene'
-import type { SlotPainter } from './slot'
+import { RESUME_SECONDS, type SlotPainter } from './slot'
 
 const LEAD_SECONDS = 1
 const TRAIL_SECONDS = 2
@@ -35,6 +35,8 @@ export function edgeTier(edge: GraphEdge, notes: number): number {
 export class Graph implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly trail = TRAIL_SECONDS
+  readonly rise = LEAD_SECONDS - RESUME_SECONDS
   readonly motion: GraphMotion
   private readonly tonic: number
   private readonly timeline: Timeline
