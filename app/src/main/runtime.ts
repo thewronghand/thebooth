@@ -4,7 +4,7 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat } from 'node:fs
 import { join, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
-import type { RuntimeState, RuntimeVariant } from '@shared/ipc'
+import type { RuntimeDevice, RuntimeState, RuntimeVariant } from '@shared/ipc'
 import { readDevice, saveDevice } from './deviceChoice'
 import { findUnsupportedGpu } from './gpuSupport'
 import { killTree } from './processTree'
@@ -26,6 +26,7 @@ interface WindowsChoice {
   variant: 'cpu' | 'cu132'
   unsupportedGpu?: string
   movedToCpu?: string
+  device?: RuntimeDevice
 }
 
 interface RuntimeOptions {
@@ -221,14 +222,17 @@ export class RuntimeManager {
     const uvVersion = /^uv\s+(\S+)/.exec(version.stdout)?.[1]
     if (!uvVersion) throw new Error('uv 버전을 확인할 수 없습니다.')
     this.variant = 'default'
-    let movedToCpu: string | undefined
+    let choice: WindowsChoice | undefined
     this.phase = 'files'
+    const executableExists = await stat(this.paths.executable).then((info) => info.isFile(), (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return false
+      throw error
+    })
     const lockHash = await fileHash(join(source, 'uv.lock'))
     if (this.options.platform === 'win32') {
-      const choice = await this.chooseWindowsVariant(choicePath, previousVariant, reason !== 'rebuild' && gpuInstallMatches(previous.value, lockHash), signal)
+      choice = await this.chooseWindowsVariant(choicePath, previousVariant, reason !== 'rebuild' && executableExists && gpuInstallMatches(previous.value, lockHash), signal)
       this.variant = choice.variant
       this.unsupportedGpu = choice.unsupportedGpu
-      movedToCpu = choice.movedToCpu
     }
     const args = syncArgs(this.paths, this.variant, this.options.python, this.options.managedPython !== false)
     const fingerprint: RuntimeFingerprint = {
@@ -236,12 +240,8 @@ export class RuntimeManager {
       resourceHash: await resourceHash(source), syncArgsHash: syncArgsHash(args), uvVersion, variant: this.variant
     }
     signal.throwIfAborted()
-    const executableExists = await stat(this.paths.executable).then((info) => info.isFile(), (error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return false
-      throw error
-    })
     if (!force && !hasPending && stateMatches(previous.value, fingerprint) && executableExists) {
-      await this.finish(this.variant, movedToCpu, signal)
+      await this.finish(this.variant, choice, signal)
       return
     }
     await cleanupProjectTemps(this.paths.root)
@@ -279,16 +279,16 @@ export class RuntimeManager {
     this.phase = 'record'
     await writeRecord(this.paths.state, { ...fingerprint, completedAt: new Date().toISOString() }, signal)
     await rm(pendingPath, { force: true })
-    await this.finish(this.variant, movedToCpu, signal)
+    await this.finish(this.variant, choice, signal)
   }
 
-  private async finish(variant: RuntimeVariant, movedToCpu: string | undefined, signal: AbortSignal): Promise<void> {
+  private async finish(variant: RuntimeVariant, choice: WindowsChoice | undefined, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    if (movedToCpu !== undefined) {
+    if (choice?.device && choice.device !== readDevice(this.paths.root)) {
       this.phase = 'record'
-      await saveDevice(this.paths.root, 'cpu')
+      await saveDevice(this.paths.root, choice.device)
     }
-    this.setState({ status: 'ready', variant, movedToCpu })
+    this.setState({ status: 'ready', variant, movedToCpu: choice?.movedToCpu })
   }
 
   private async chooseWindowsVariant(choicePath: string, previous: 'cpu' | 'cu132' | undefined, keepGpuInstall: boolean, signal: AbortSignal): Promise<WindowsChoice> {
@@ -298,11 +298,8 @@ export class RuntimeManager {
     const unsupportedGpu = chosen === 'cpu' ? null : await this.findUnsupportedGpu(signal)
     if (unsupportedGpu !== null) {
       if (chosen) await rm(choicePath, { force: true })
-      if (!keepGpuInstall) {
-        if (device === 'cpu') await saveDevice(this.paths.root, 'auto')
-        return { variant: 'cpu', unsupportedGpu }
-      }
-      return { variant: 'cu132', movedToCpu: device === 'auto' ? unsupportedGpu : undefined }
+      if (!keepGpuInstall) return { variant: 'cpu', unsupportedGpu, device: 'auto' }
+      return device === 'auto' ? { variant: 'cu132', movedToCpu: unsupportedGpu, device: 'cpu' } : { variant: 'cu132' }
     }
     const variant = await chosenWindowsVariant(keptWindowsVariant(choice, previous, device), () => this.probeNvidia(signal), previous)
     return { variant }

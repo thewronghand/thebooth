@@ -151,6 +151,20 @@ if [ "$1" = "--query-gpu=name,compute_cap" ] && [ "$2" = "--format=csv,noheader"
     expect(readDevice(root())).toBe('auto')
   })
 
+  it('CPU용 설치에 실패하면 CPU 선택을 그대로 둔다', async () => {
+    await installGpu(); await unsupported(); await start()
+    await changeApp('uv.lock'); await writeFile(join(temporary, 'sync-fails'), '')
+    expect((await start()).getState()).toMatchObject({ status: 'failed', variant: 'cpu' })
+    expect(readDevice(root())).toBe('cpu')
+  })
+
+  it('설치 기록만 남고 실행 파일이 없으면 GPU용 대신 CPU용을 설치한다', async () => {
+    await installGpu(); await unsupported()
+    await rm(join(root(), 'venv'), { recursive: true })
+    expect((await start()).getState()).toEqual({ status: 'ready', variant: 'cpu', movedToCpu: undefined })
+    expect((await lines('syncs')).map((line) => line.endsWith('--extra cpu'))).toEqual([true])
+  })
+
   it.each([undefined, 'cu132'] as const)('업데이트에 실패한 뒤 다시 시도하면(고른 값 %s) CPU용으로 준비하고 이유를 싣는다', async (choice) => {
     await installGpu(); await unsupported(); await changeApp('fake_thebooth.py')
     await writeFile(join(temporary, 'sync-fails'), '')
