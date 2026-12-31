@@ -17,7 +17,14 @@ from thebooth import (
 )
 from thebooth.audio import SAMPLE_RATE
 from thebooth.lyric_words import lyric_words
-from thebooth.screen_layout import FULL, AnyLayout, OutlineArea, ScreenLayout, choose_layout
+from thebooth.screen_layout import (
+    FULL,
+    AnyLayout,
+    MediaSlot,
+    OutlineArea,
+    ScreenLayout,
+    choose_layout,
+)
 from thebooth.song import Countdown, Song, TitleCard, require_source, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.area import lyrics_area
@@ -41,6 +48,7 @@ from thebooth.visualizer.payload import (
     SceneLayout,
     VisualizerScene,
     layout_payload,
+    media_boxes,
     picture_areas,
     scene_payload,
     slot_boxes,
@@ -73,6 +81,8 @@ class PreviewScreen:
     lyric_scale: int | None = None
     small_views: SmallViews = NO_SMALL_VIEWS
     outlines_off: tuple[OutlineArea, ...] = ()
+    # 세로 화면에서 비주얼라이저 대신 사진이나 영상을 보이는 칸
+    media_slots: tuple[MediaSlot, ...] = ()
 
 
 class SubtitlePreview(NamedTuple):
@@ -203,6 +213,7 @@ def preview_subtitles(
             layout=layout,
             lyric_scale=screen.lyric_scale or 100,
             outlines_off=screen.outlines_off,
+            media_slots=screen.media_slots,
             duration=_duration(lib, song_id),
         )
         ass, overflow = subtitles.generate_with_warnings(
@@ -224,7 +235,9 @@ def preview_layout(lib: Library, song_id: str, screen: PreviewScreen) -> SceneLa
     if layout.split is None:
         return None
     return layout_payload(
-        layout.split, _preview_shade(lib, song_id, screen.box_tone, screen.background, layout)
+        layout.split,
+        _preview_shade(lib, song_id, screen.box_tone, screen.background, layout),
+        media_boxes(layout, screen.media_slots),
     )
 
 

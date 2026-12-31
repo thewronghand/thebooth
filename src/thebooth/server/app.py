@@ -23,6 +23,7 @@ from thebooth.server.routes import (
     preview,
     projects,
     recordings,
+    slot_media,
     songs,
     tastes,
 )
@@ -46,6 +47,7 @@ ROUTES: tuple[Callable[[FastAPI, ServerState], None], ...] = (
     lyrics.add_lyrics_text,
     songs.add_song_detail,
     songs.add_song_background,
+    slot_media.add_slot_media,
     lyrics.add_song_lyrics,
     lyrics.add_song_timing,
     listening.add_waveform,

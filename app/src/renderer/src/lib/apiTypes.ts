@@ -9,7 +9,7 @@ export interface AlignmentIssues {
   resolved_blocks?: number[]
   log_path: string | null
 }
-export type AnyLayout = 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge' | 'scene' | 'panel' | 'cinema' | 'poster'
+export type AnyLayout = 'tall' | 'sheet' | 'collage' | 'strip' | 'gauge' | 'scene' | 'panel' | 'cinema' | 'poster' | 'duo'
 export interface Countdown { min_gap: number }
 export interface DeletedModel { deleted: number }
 export interface DeletedSong { deleted_path: string }
@@ -94,6 +94,8 @@ export interface LyricsEditorState { version?: number; text: string; language: s
 export interface LyricsText { text: string }
 export interface MakeResult { song_id: string; cache_hit: Record<string, boolean>; status: SongStatus; warning?: string }
 export interface MakeSettings { model_id: string; pitch_extractor: 'fcpe' | 'rmvpe'; lyrics_lang: string }
+export type MediaKind = 'image' | 'video'
+export type MediaSlot = 'square' | 'wide' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth' | 'closeup'
 export interface Model {
   id: string
   arch: string
@@ -116,7 +118,7 @@ export interface PendingVisualizerRequest { id: string; frames: number }
 export interface PictureCloseup { box: LayerBox; zoom: number; focus: [number, number] }
 export interface PlaybackKeys { semitones: number[] }
 export interface PortraitDefaults {
-  layout?: 'panel' | 'cinema' | 'poster'
+  layout?: 'panel' | 'cinema' | 'poster' | 'duo'
   square_view?: SquareView
   wide_view?: 'off' | 'bars' | 'heat' | 'rhythm'
   second_view?: SquareView
@@ -147,7 +149,17 @@ export interface RecordingAnalysis { start: number; duration: number; speaker: b
 export interface RecordingFile { path: string }
 export interface RubyGroup { kanji_start: number; kanji_end: number; start: number; end: number; candidates: number[]; selected: number; uncertain: boolean; reading: number }
 export interface SavedTiming { blocks: TimingBlock[]; problems: TimingProblem[] }
-export interface SceneLayout { name: AnyLayout; picture?: LayerBox; canvas: StyleColors; panels_stay: boolean; closeup?: PictureCloseup; ruled?: boolean; gray_contrast?: number }
+export interface SceneLayout {
+  name: AnyLayout
+  picture?: LayerBox
+  canvas: StyleColors
+  panels_stay: boolean
+  closeup?: PictureCloseup
+  media?: Partial<Record<MediaSlot, LayerBox>>
+  ruled?: boolean
+  gray_contrast?: number
+}
+export interface SlotMedia { filename: string; original_name: string; kind: MediaKind }
 export type SmallView = 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_ink' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'keys'
 export interface Song {
   id: string
@@ -163,6 +175,7 @@ export interface Song {
   alignment_issues: AlignmentIssues | null
   results: SongResults
   background: SongBackground | null
+  slot_media: Partial<Record<MediaSlot, SlotMedia>>
   source: SongSource | null
   make_settings: MakeSettings
   export_defaults: ExportDefaults | null
@@ -199,6 +212,7 @@ export interface SongSummary {
   alignment_issues: AlignmentIssues | null
   results: SongResults
   background: SongBackground | null
+  slot_media: Partial<Record<MediaSlot, SlotMedia>>
   source: SongSource | null
   make_settings: MakeSettings
   export_defaults: ExportDefaults | null
@@ -335,6 +349,8 @@ export interface Responses {
   'PUT /songs/{song_id}/source': Song
   'PUT /songs/{song_id}/background': Song
   'DELETE /songs/{song_id}/background': Song
+  'PUT /songs/{song_id}/slots/{slot}': Song
+  'DELETE /songs/{song_id}/slots/{slot}': Song
   'PUT /songs/{song_id}/lyrics': Song
   'DELETE /songs/{song_id}/lyrics': Song
   'GET /songs/{song_id}/lyrics/editor': LyricsEditorState

@@ -1,7 +1,8 @@
 """폰용 연습 파일(`.boothplay`). 폰 앱이 이 파일 하나와 앱에 든 글꼴만으로 연습 화면을 연다.
 
 zip 묶음이고 맨 뒤에 `manifest.json`이 있다. 자막은 기본 테마(`subtitles`)와 폰에서 고를 수 있는
-다른 테마(`theme_subtitles`)를 함께 담는다. 소리·배경은 이미 압축돼 있어 그대로 담고 글자
+다른 테마(`theme_subtitles`)를 함께 담는다. 소리·배경과 세로 화면의 칸에 넣은
+사진·영상은 이미 압축돼 있어 그대로 담고 글자
 자료만 압축한다. 이 컴퓨터의 경로와 원곡 파일, 배경 사진의
 위치·기기 정보는 담지 않는다.
 읽는 쪽: `app/src/renderer/src/features/practice/file/practiceFile.ts`.
@@ -21,7 +22,8 @@ from typing import IO, TYPE_CHECKING, TypedDict
 
 from thebooth import audio, image_metadata, phone_fonts, video
 from thebooth.progress import Progress
-from thebooth.screen_layout import SMALL_AREAS, OutlineArea
+from thebooth.screen_layout import SMALL_AREAS, MediaSlot, OutlineArea
+from thebooth.slot_media import MediaKind
 from thebooth.tone import Tone
 from thebooth.visualizer.common import (
     SMALL_STYLES,
@@ -89,12 +91,22 @@ class Visualizer:
 
 
 @dataclass(frozen=True)
+class SlotFile:
+    """세로 화면의 칸에 비주얼라이저 대신 넣은 사진이나 영상."""
+
+    kind: MediaKind
+    file: Path
+
+
+@dataclass(frozen=True)
 class Portrait:
     """폰을 세웠을 때의 화면. 배경·테마·글꼴은 가로 화면과 함께 쓴다."""
 
     layout: SceneLayout
     subtitles: dict[VisualizerStyle, str]
     visualizer: Visualizer | None
+    # 자리는 `layout`의 `media`에 있다
+    media: dict[MediaSlot, SlotFile] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -219,10 +231,22 @@ def _visualizer(scene: Visualizer, add: Callable[[str], str]) -> dict[str, objec
     return chosen
 
 
+def _slot_file(slot: MediaSlot, media: SlotFile, archive: _Archive) -> dict[str, object]:
+    name = f"portrait-{slot}{media.file.suffix.lower()}"
+    if media.kind == "video":
+        return {"kind": media.kind, "file": archive.add(name, media.file)}
+    try:
+        return {"kind": media.kind, "file": archive.add_picture(name, media.file)}
+    except ValueError as exc:
+        raise ValueError("칸에 넣은 사진을 읽을 수 없습니다. 다른 사진을 골라 주세요.") from exc
+
+
 def _portrait(screen: Portrait, archive: _Archive) -> dict[str, object]:
     """세로 화면을 모르는 폰 앱도 파일을 열 수 있게 압축하지 않고 담는다."""
+    media = {slot: _slot_file(slot, item, archive) for slot, item in screen.media.items()}
     return {
         "layout": screen.layout,
+        **({"media": media} if media else {}),
         "subtitles": {
             theme: archive.add_stored_text(f"portrait-{theme}.ass", text)
             for theme, text in screen.subtitles.items()

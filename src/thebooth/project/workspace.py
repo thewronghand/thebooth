@@ -35,6 +35,7 @@ def workspace_digests(lib: Library, song: Song) -> tuple[str, ...]:
         _stat_key(folder / song.background.filename, follow=True)
         if song.background is not None
         else None,
+        tuple(_stat_key(folder / m.filename, follow=True) for m in song.slot_media.values()),
     )
     cached = _digest_cache.get(folder)
     if cached is not None and cached[0] == key:

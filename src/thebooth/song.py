@@ -17,6 +17,7 @@ from thebooth.screen_layout import (
     OutlineArea,
     PortraitChoice,
 )
+from thebooth.slot_media import SlotFiles, check_slots
 from thebooth.subtitle_look import SubtitleExtras
 from thebooth.tone import Tone, ToneChoice
 from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
@@ -408,6 +409,10 @@ class Song(StrictModel):
     source: Source | None = None
     project: ProjectLink | None = None
     background: Background | None = None
+    # 세로 화면의 칸에 넣은 사진과 영상. 없으면 직렬화하지 않는다.
+    slot_media: Annotated[SlotFiles, AfterValidator(check_slots)] = Field(
+        default_factory=dict, exclude_if=lambda files: not files
+    )
     make_settings: MakeSettings
     has_lyrics: bool
     has_lyrics_extra: bool

@@ -1,12 +1,12 @@
 import { useRef, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
-import type { PictureCloseup as Closeup } from '@/lib/api'
+import type { AnyLayout, PictureCloseup as Closeup } from '@/lib/api'
 import { boxPlace } from './picturePlace'
 
 const FILLED = 'block h-full w-full object-cover object-center'
 
-export function PictureCloseup({ closeup: { box, zoom, focus: [x, y] }, backgroundColor, children }: { closeup: Closeup; backgroundColor?: string; children: (className: string, style: CSSProperties) => ReactNode }) {
-  return <div aria-hidden="true" data-testid="editor-monitor-closeup" className="absolute overflow-hidden" style={{ ...boxPlace(box), backgroundColor }}>
+export function PictureCloseup({ closeup: { box, zoom, focus: [x, y] }, layout, backgroundColor, children }: { closeup: Closeup; layout: AnyLayout | undefined; backgroundColor?: string; children: (className: string, style: CSSProperties) => ReactNode }) {
+  return <div aria-hidden="true" data-testid="editor-monitor-closeup" className="absolute overflow-hidden" style={{ ...boxPlace(box, layout), backgroundColor }}>
     {children(FILLED, { transform: `scale(${zoom})`, transformOrigin: `${x * 100}% ${y * 100}%` })}
   </div>
 }

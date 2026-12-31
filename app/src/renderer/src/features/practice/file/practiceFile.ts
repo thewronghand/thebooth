@@ -1,7 +1,7 @@
 import { unzipSync, type UnzipFileInfo } from 'fflate'
 import type { ExportSettings, SceneLayout, ScreenTheme, VocalNote } from '@/lib/api'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
-import { broken, fields, flag, json, list, matched, note, number, oneOf, PracticeFileError, text, whole, type Bytes, type Fields } from './practiceFields'
+import { broken, fields, flag, json, list, matched, media, note, number, oneOf, PracticeFileError, text, whole, type Bytes, type Fields, type PracticeMedia } from './practiceFields'
 import { LAYOUTS, readLayout, readPortrait, readThemeSubtitles, readVisualizer, type PracticePortrait, type PracticeVisualizer, type ThemeSubtitles } from './practiceScreen'
 
 export { PRACTICE_FILE_MESSAGES, PracticeFileError, type PracticeFileProblem } from './practiceFields'
@@ -13,14 +13,13 @@ const MAX_MANIFEST_BYTES = 1024 * 1024
 const MAX_TEXT_BYTES = 8 * 1024 * 1024
 const MAX_SCENE_BYTES = 32 * 1024 * 1024
 const SAFE_NAME = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
-const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
 const SCREEN_THEMES = ['default', 'terminal', 'rpg'] as const satisfies readonly ScreenTheme[]
 
 export interface PracticeSound { data: Bytes; gain: number }
 export interface PracticeAudio { sampleRate: number; frames: number; priming: number; mr: PracticeSound; vocals: PracticeSound }
 export interface PracticeFont { key: string; family: string; weight: number; version: string; sha256: string }
-export type PracticeBackground = { kind: 'solid' } | { kind: 'image' | 'video'; data: Bytes; type: string }
+export type PracticeBackground = { kind: 'solid' } | PracticeMedia
 export interface PracticeFile {
   projectId: string
   title: string
@@ -127,12 +126,7 @@ async function readContents(data: Bytes, listed: Fields, texts: Map<unknown, num
 }
 
 function readBackground(value: Fields, file: (name: unknown) => Bytes): PracticeBackground {
-  const kind = oneOf(value.kind, ['solid', 'image', 'video'] as const)
-  if (kind === 'solid') return { kind }
-  const extension = text(value.file).split('.').at(-1) ?? ''
-  const type = kind === 'video' ? 'video/mp4' : IMAGE_TYPES[extension]
-  if (!type) throw broken()
-  return { kind, data: file(value.file), type }
+  return value.kind === 'solid' ? { kind: 'solid' } : media(value, file)
 }
 
 function readFont(value: unknown): PracticeFont {

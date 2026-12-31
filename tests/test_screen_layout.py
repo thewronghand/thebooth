@@ -554,6 +554,7 @@ def test_the_server_keeps_clears_and_reports_the_layout(
         ({"portrait": {"lyric_scale": 90}}, 3),
         ({"portrait": {"layout": "panel"}}, 1),
         ({"portrait": {"layout": "cinema"}}, 3),
+        ({"portrait": {"layout": "duo"}}, 3),
         ({"layout": "tall"}, 3),
         ({"layout": "sheet"}, 3),
         ({"layout": "collage"}, 3),

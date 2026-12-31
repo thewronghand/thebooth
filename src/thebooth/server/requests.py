@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from thebooth import library, make_options, playback, video_options
-from thebooth.screen_layout import AnyLayout, OutlineArea
+from thebooth.screen_layout import AnyLayout, MediaSlot, OutlineArea
 from thebooth.timing_batch import TimingUpdate
 from thebooth.tone import ToneChoice
 from thebooth.visualizer.common import (
@@ -146,6 +146,10 @@ class BackgroundRequest(BaseModel):
         return value
 
 
+class SlotMediaRequest(SourceRequest):
+    """세로 화면의 칸에 넣을 사진이나 영상."""
+
+
 class LyricsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -224,6 +228,7 @@ class PreviewSubtitlesRequest(BaseModel):
     background: video_options.Background | None = None
     visualizer_style: VisualizerStyle = "smooth"
     screen_dots: bool | None = None
+    media_slots: list[MediaSlot] | None = None
 
 
 class VisualizerSceneQuery(BaseModel):

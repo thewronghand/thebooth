@@ -68,12 +68,27 @@ it('나눈 레이아웃은 꺼 둔 칸도 누를 수 있고, 전체 배경은 �
 
 it.each([
   ['cinema', ['가운데 왼쪽', '가운데 오른쪽', '맨 아래 왼쪽', '맨 아래 오른쪽', '가로로 긴 칸']],
-  ['poster', ['위 첫째', '위 둘째', '위 셋째', '맨 아래 왼쪽', '맨 아래 가운데', '맨 아래 오른쪽', '가사 아래']]
+  ['poster', ['위 첫째', '위 둘째', '위 셋째', '맨 아래 왼쪽', '맨 아래 가운데', '맨 아래 오른쪽', '가사 아래']],
+  ['duo', ['위 첫째', '위 둘째', '가운데', '맨 아래 왼쪽', '맨 아래 오른쪽', '가사 아래']]
 ] as const)('세로 %s의 칸은 화면에 놓인 자리로 부르고, 없는 칸의 버튼은 만들지 않는다', (layout, places) => {
   const box = [0, 0, 100, 100]
-  const boxes = { square: box, wide: box, second: box, third: box, fourth: box, ...(layout === 'poster' && { fifth: box, sixth: box }) }
+  const boxes = { square: box, wide: box, second: box, third: box, fourth: box, ...(layout !== 'cinema' && { fifth: box }), ...(layout === 'poster' && { sixth: box }) }
   const scene = { ...sceneOf(layout, 'ridge', 'bars'), data: { boxes, layout: { name: layout } } } as unknown as ShownScene
   expect(names(buttons({ layout, scene })).filter((name) => String(name).includes('비주얼라이저'))).toEqual(places.map((place) => `${place} 비주얼라이저 고르기`))
+})
+
+it('사진이나 영상이 든 칸은 비주얼라이저 없이도 놓인 자리로 누르고, 둘째 그림을 누르면 배경을 고른다', () => {
+  const box = [454, 94, 692, 290]
+  const file = { filename: 'f', original_name: '바다.mov', kind: 'video' as const }
+  const data = { boxes: { ...BOXES, third: box }, layout: { name: 'duo', media: { third: box, closeup: [372, 920, 692, 1200] } } }
+  const scene = { data, views: { square: 'radar', wide: 'heat' } } as unknown as ShownScene
+  const areas = { lyrics: [28, 458, 692, 658], pictures: [[28, 94, 430, 446], [372, 920, 692, 1200]], slots: { ...NO_SLOTS, third: box } } as PreviewAreas
+  const onPick = vi.fn()
+  const shown = buttons({ layout: 'duo', scene, areas, files: { third: file, closeup: file }, onPick })
+  expect(names(shown).filter((name) => String(name).startsWith('위 첫째'))).toEqual(['위 첫째 칸 고르기'])
+  ;(shown.find((item) => item.props['aria-label'] === '위 첫째 칸 고르기')!.props.onClick as () => void)()
+  ;(shown[1].props.onClick as () => void)()
+  expect(onPick.mock.calls).toEqual([['third'], ['background']])
 })
 
 describe('고른 영역', () => {
@@ -146,7 +161,7 @@ it('칸마다 같은 부품으로 고르고, 연 칸의 목록만 펼치며, 고
   ;(pickers()[2].props.onOpen as () => void)(); await harness.flush()
   expect([opened(), pick.picked]).toEqual([['가사 아래'], 'wide'])
   ;(pickers()[2].props.onChange as (view: WideView) => void)('heat'); await harness.flush()
-  expect(onChange).toHaveBeenCalledExactlyOnceWith({ square: 'graph', wide: 'heat', second: 'trail' })
+  expect(onChange).toHaveBeenCalledExactlyOnceWith({ square: 'graph', wide: 'heat', second: 'trail' }, 'wide')
   expect(opened()).toEqual(['가사 아래'])
   ;(pickers()[2].props.onClose as () => void)(); await harness.flush()
   expect([opened(), pick.picked]).toEqual([[], 'wide'])

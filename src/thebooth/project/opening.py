@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import os
 import shutil
 import uuid
@@ -17,8 +15,18 @@ from pydantic import BaseModel, ValidationError
 
 from thebooth.atomic_file import write_text
 from thebooth.library import Library
-from thebooth.project.file import SMALL_FILES, ProjectFile, SourceRef, digests_of, read
+from thebooth.project.file import (
+    BROKEN_BACKGROUND,
+    BROKEN_SLOT_MEDIA,
+    SMALL_FILES,
+    ProjectFile,
+    SourceRef,
+    digests_of,
+    read,
+    unpacked,
+)
 from thebooth.project.workspace import state, workspace_digests
+from thebooth.slot_media import discard_unused
 from thebooth.song import ID_RE, Background, ProjectLink, Song
 from thebooth.song_source import ingest_source
 from thebooth.video_options import IMAGE_EXTENSIONS
@@ -107,7 +115,8 @@ def _copy_tree(source: Path, target: Path) -> None:
     shutil.copytree(source, target, copy_function=link_or_copy)
 
 
-def _write_contents(folder: Path, project: ProjectFile) -> Background | None:
+def _write_contents(folder: Path, project: ProjectFile) -> dict[str, object]:
+    """파일을 쓰고, 곡 기록에 넣을 그림·영상의 기록을 준다."""
     for name in SMALL_FILES:
         path = folder / name
         if name in project.files:
@@ -116,17 +125,21 @@ def _write_contents(folder: Path, project: ProjectFile) -> Background | None:
             path.unlink(missing_ok=True)
     for suffix in IMAGE_EXTENSIONS:
         (folder / ("background" + suffix)).unlink(missing_ok=True)
-    if project.background is None:
-        return None
-    background = Background(
-        filename=project.background.filename, original_name=project.background.original_name
-    )
-    try:
-        data = base64.b64decode(project.background.data, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise ValueError("프로젝트의 배경 이미지를 읽을 수 없습니다.") from exc
-    (folder / background.filename).write_bytes(data)
-    return background
+    background = None
+    if project.background is not None:
+        background = Background(
+            filename=project.background.filename, original_name=project.background.original_name
+        )
+        data = unpacked(project.background.data, BROKEN_BACKGROUND)
+        (folder / background.filename).write_bytes(data)
+    for media in project.slot_media.values():
+        (folder / media.filename).write_bytes(unpacked(media.data, BROKEN_SLOT_MEDIA))
+    return {
+        "background": background.model_dump() if background else None,
+        "slot_media": {
+            slot: media.record.model_dump() for slot, media in project.slot_media.items()
+        },
+    }
 
 
 def _song_from(project: ProjectFile, base: dict[str, object]) -> Song:
@@ -157,18 +170,19 @@ def _same_source(project: ProjectFile, song: Song) -> bool:
 
 
 def _overwrite(lib: Library, existing: Song, file: _OpenedFile) -> OpenResult:
-    background = _write_contents(lib.folder(existing.id), file.project)
+    pictures = _write_contents(lib.folder(existing.id), file.project)
     song = _song_from(
         file.project,
         {
             "id": existing.id,
             "added_at": existing.added_at,
             "source": existing.source.model_dump() if existing.source else None,
-            "background": background.model_dump() if background else None,
+            **pictures,
             "project": file.link(file.project.project_id).model_dump(),
         },
     )
     lib.save(song)
+    discard_unused(lib.folder(existing.id), song.slot_media)
     return OpenResult(song_id=existing.id, restored=True)
 
 
@@ -253,7 +267,7 @@ def _restore(lib: Library, file: _OpenedFile, relink: Path | None) -> OpenResult
         if project.source is not None:
             assert source_path is not None
             record = ingest_source(lib, source_path, incoming, expected_sha=project.source.sha256)
-        background = _write_contents(incoming, project)
+        pictures = _write_contents(incoming, project)
         # 원곡 위치만 바뀌었어도 saved_digest는 파일 내용으로 둔다. 작업 공간에는 새 위치가
         # 기록돼 저장 안 된 상태로 보이고(저장하면 반영), 같은 파일을 다시 열면 덮어쓰지 않는다.
         song = _song_from(
@@ -262,7 +276,7 @@ def _restore(lib: Library, file: _OpenedFile, relink: Path | None) -> OpenResult
                 "id": song_id,
                 "added_at": datetime.now(UTC).isoformat(),
                 "source": record.model_dump() if record else None,
-                "background": background.model_dump() if background else None,
+                **pictures,
                 "project": file.link(project.project_id).model_dump(),
             },
         )

@@ -334,3 +334,35 @@ def proxy_command(ffmpeg: Path, source: Path, target: Path, duration: float) -> 
         "pipe:1",
         str(target),
     ]
+
+
+# 세로 화면의 칸에 넣는 영상
+CLIP_SECONDS = 60.0
+CLIP_SHORT_SIDE = 720
+CLIP_FPS = 30
+# 60초를 가득 채워도 20MB를 넘지 않는다. (2400×60 + 4800)kbit = 18.6MB
+CLIP_MAX_KBPS = 2400
+_TO_SDR = (
+    "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
+    "tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,"
+)
+
+
+def clip_command(ffmpeg: Path, source: Path, target: Path, *, hdr: bool) -> list[str]:
+    """칸에서 되풀이할 짧은 영상(소리와 찍은 곳 정보 없음). 회전 정보는 ffmpeg가 먼저 적용한다."""
+
+    def side(length: str) -> str:
+        return f"max(2,trunc(min({CLIP_SHORT_SIDE},{length})/2)*2)"
+
+    size = f"scale=w='if(gt(iw,ih),-2,{side('iw')})':h='if(gt(iw,ih),{side('ih')},-2)'"
+    graph = f"scale=iw*sar:ih,setsar=1,{size},setsar=1,{_TO_SDR if hdr else ''}format=yuv420p"
+    return [
+        *(str(ffmpeg), "-nostdin", "-hide_banner", "-loglevel", "error", "-y"),
+        *("-format_whitelist", VIDEO_FORMAT_WHITELIST, "-protocol_whitelist", "file,pipe"),
+        *("-i", str(source), "-map", "0:V:0", "-t", f"{CLIP_SECONDS:g}", "-vf", graph),
+        *("-fpsmax", str(CLIP_FPS), "-an", "-sn", "-dn"),
+        *("-map_metadata", "-1", "-map_chapters", "-1", "-write_tmcd", "0"),
+        *("-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p"),
+        *("-maxrate", f"{CLIP_MAX_KBPS}k", "-bufsize", f"{CLIP_MAX_KBPS * 2}k"),
+        *("-movflags", "+faststart", "-progress", "pipe:1", str(target)),
+    ]

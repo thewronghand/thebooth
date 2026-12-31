@@ -86,11 +86,31 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     }
     const plain = await readPracticeFile(changed((screen) => { delete screen.layout.picture; screen.visualizer = null }))
     expect(plain.portrait).toMatchObject({ visualizer: null }); expect(plain.portrait!.layout.picture).toBeUndefined()
-    for (const name of ['cinema', 'poster']) {
+    for (const name of ['cinema', 'poster', 'duo']) {
       expect((await readPracticeFile(changed((screen) => { screen.layout.name = name }))).portrait!.layout).toMatchObject({ name, picture: [312, 94, 692, 404] })
       expect((await readPracticeFile(changed((screen) => { screen.layout.name = name; delete screen.layout.picture }))).portrait!.layout.picture).toBeUndefined()
     }
     expect(await problemOf(changed((screen) => { screen.layout.name = 'tall' }))).toBe('broken')
+  })
+
+  it('세로 칸의 사진·영상과 둘째 그림을 읽고, 자리나 이름이나 종류가 잘못된 값은 거절한다', async () => {
+    const data = new Uint8Array(readFileSync(resolve('tests/fixtures/practice-media.boothplay')))
+    const { portrait } = await readPracticeFile(data)
+    expect(portrait!.layout).toMatchObject({ name: 'duo', closeup: { box: [372, 920, 692, 1200] }, media: { third: [454, 94, 692, 290], closeup: [372, 920, 692, 1200] } })
+    expect(Object.entries(portrait!.media).map(([slot, { kind, type }]) => [slot, kind, type])).toEqual([['third', 'image', 'image/png'], ['closeup', 'video', 'video/mp4']])
+    const { 'manifest.json': raw, ...files } = unzipSync(data)
+    type Screen = { layout: { media: Record<string, unknown> }; media: Record<string, { kind: string; file: string }> }
+    const changed = (change: (portrait: Screen) => void) => {
+      const manifest = JSON.parse(strFromU8(raw)) as Manifest
+      change(manifest.screen.portrait as Screen)
+      return zipped(files, manifest, /^(audio|background|subtitles-|portrait)/)
+    }
+    expect(await problemOf(changed(() => {}))).toBeNull()
+    expect(await problemOf(changed((screen) => { screen.media.seventh = screen.media.third }))).toBe('broken')
+    expect(await problemOf(changed((screen) => { screen.media.third.kind = 'sound' }))).toBe('broken')
+    expect(await problemOf(changed((screen) => { screen.media.third.file = 'portrait-none.png' }))).toBe('broken')
+    expect(await problemOf(changed((screen) => { delete screen.layout.media.third }))).toBe('broken')
+    expect(await problemOf(changed((screen) => { screen.layout.media.third = [1, 2, 3] }))).toBe('broken')
   })
 
   it('가사·배경·비주얼라이저가 없는 파일과 음표가 없는 파일도 연다', async () => {

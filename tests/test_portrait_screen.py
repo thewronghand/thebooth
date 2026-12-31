@@ -22,6 +22,8 @@ from thebooth import library, portrait, subtitles
 from thebooth.screen_layout import (
     CINEMA,
     CINEMA_PLAIN,
+    DUO,
+    DUO_PLAIN,
     FULL,
     PANEL,
     PANEL_PLAIN,
@@ -56,6 +58,7 @@ UPRIGHT: dict[PortraitChoice, tuple[ScreenLayout, ScreenLayout]] = {
     "panel": (PANEL, PANEL_PLAIN),
     "cinema": (CINEMA, CINEMA_PLAIN),
     "poster": (POSTER, POSTER_PLAIN),
+    "duo": (DUO, DUO_PLAIN),
 }
 
 
@@ -76,6 +79,7 @@ def test_the_cells_fit_the_upright_screen(layout: ScreenLayout) -> None:
     assert layout.wide_alone == layout.wide
     boxes = [split.frame, split.second, split.footer, layout.wide, layout.square, *split.small]
     boxes += [split.picture] if split.picture is not None else []
+    boxes += [split.closeup.box] if split.closeup is not None else []
     for left, top, right, bottom in boxes:
         assert 0 <= left < right <= width and 0 <= top < bottom <= height
         assert all(value % 2 == 0 for value in (left, top, right, bottom))

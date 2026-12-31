@@ -1,8 +1,9 @@
-import type { AnyLayout, LayoutChoice, LyricWord, PictureCloseup, SceneLayout, SmallView, SoundBands, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
+import type { AnyLayout, LayerBox, LayoutChoice, LyricWord, MediaSlot, PictureCloseup, SceneLayout, SmallView, SoundBands, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
 import { OUTLINE_AREAS, type OutlinesOff } from '@/features/editor/outlines'
+import { MEDIA_SLOTS } from '@/features/editor/slotMedia'
 import { UPRIGHT_LAYOUTS, isUpright } from '@/features/editor/uprightLayout'
 import { SLOTS, SMALL_VIEWS, SQUARE_VIEWS, WIDE_VIEWS, type SlotSources } from '@/features/editor/visualizer'
-import { box, broken, fields, flag, json, list, matched, number, oneOf, text, whole, type Bytes } from './practiceFields'
+import { box, broken, fields, flag, json, list, matched, media, number, oneOf, text, whole, type Bytes, type PracticeMedia } from './practiceFields'
 
 const MAX_BANDS = 256
 export const LAYOUTS = ['tall', 'sheet', 'collage', 'strip', 'gauge', 'scene'] as const satisfies readonly LayoutChoice[]
@@ -11,12 +12,16 @@ const TONES = ['dark', 'light'] as const
 
 export interface PracticeVisualizer { square: SquareView; wide: WideView; second?: SquareView; third?: SmallView; fourth?: SmallView; fifth?: SmallView; sixth?: SmallView; sources?: SlotSources; outlinesOff?: OutlinesOff; opacity: number; scene: VisualizerScene }
 export type ThemeSubtitles = Partial<Record<VisualizerStyle, string>>
-export interface PracticePortrait { layout: SceneLayout; subtitles: ThemeSubtitles; visualizer: PracticeVisualizer | null }
+export interface PracticePortrait { layout: SceneLayout; subtitles: ThemeSubtitles; visualizer: PracticeVisualizer | null; media: Partial<Record<MediaSlot, PracticeMedia>> }
 
 function readCloseup(value: unknown): PictureCloseup {
   const closeup = fields(value)
   const [x, y] = list(closeup.focus)
   return { box: box(closeup.box), zoom: number(closeup.zoom, 1), focus: [number(x, 0, 1), number(y, 0, 1)] }
+}
+
+function readSlots<Value>(value: unknown, read: (value: unknown) => Value): Partial<Record<MediaSlot, Value>> {
+  return Object.fromEntries(Object.entries(fields(value)).map(([slot, item]) => [oneOf(slot, MEDIA_SLOTS), read(item)]))
 }
 
 export function readLayout(value: unknown, names: readonly AnyLayout[]): SceneLayout {
@@ -30,6 +35,7 @@ export function readLayout(value: unknown, names: readonly AnyLayout[]): SceneLa
     canvas: { smooth: color('smooth'), dots: color('dots'), rpg: color('rpg') },
     panels_stay: flag(layout.panels_stay),
     ...(layout.closeup === undefined ? {} : { closeup: readCloseup(layout.closeup) }),
+    ...(layout.media === undefined ? {} : { media: readSlots<LayerBox>(layout.media, box) }),
     ...(layout.ruled === undefined ? {} : { ruled: flag(layout.ruled) }),
     ...(layout.gray_contrast === undefined ? {} : { gray_contrast: number(layout.gray_contrast, 0) })
   }
@@ -121,5 +127,7 @@ export function readThemeSubtitles(value: unknown, file: (name: unknown) => Byte
 export function readPortrait(value: unknown, notes: VocalNote[], file: (name: unknown) => Bytes): PracticePortrait {
   const portrait = fields(value)
   const layout = readLayout(portrait.layout, UPRIGHT_LAYOUTS)
-  return { layout, subtitles: readThemeSubtitles(portrait.subtitles, file), visualizer: readVisualizer(portrait.visualizer, notes, layout, file) }
+  const files = portrait.media === undefined ? {} : readSlots(portrait.media, (value) => media(value, file))
+  if (MEDIA_SLOTS.some((slot) => files[slot] && !layout.media?.[slot])) throw broken()
+  return { layout, subtitles: readThemeSubtitles(portrait.subtitles, file), visualizer: readVisualizer(portrait.visualizer, notes, layout, file), media: files }
 }

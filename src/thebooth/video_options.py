@@ -11,6 +11,8 @@ from thebooth import tool_process
 Resolution = Literal["1280x720", "1920x1080"]
 DEFAULT_RESOLUTION: Resolution = "1280x720"
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+# 프로젝트 파일에 담을 수 있는 그림의 크기
+MAX_IMAGE_BYTES = 32 * 1024 * 1024
 VIDEO_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".mkv", ".webm"})
 VIDEO_FORMAT_WHITELIST = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
 VIDEO_UNREADABLE = "영상 파일을 읽을 수 없습니다. 올바른 영상 파일을 선택해 주세요."
@@ -114,6 +116,17 @@ def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
     if b"matches no streams" in result.stderr:
         return False
     raise ValueError(VIDEO_UNREADABLE)
+
+
+def has_picture(path: Path, ffmpeg: Path) -> bool:
+    """앨범 아트를 제외한 영상 트랙이 있는지. 소리는 없어도 된다."""
+    return _video_probe(path, ffmpeg, "V")
+
+
+def is_hdr(path: Path, ffmpeg: Path) -> bool:
+    """HDR10(PQ)이나 HLG로 찍은 영상인지."""
+    seen = _first_frame(path, ffmpeg, "V", "info", "showinfo").stderr
+    return re.search(rb"color_trc:(?:smpte2084|arib-std-b67)", seen) is not None
 
 
 def validate_video(path: Path, ffmpeg: Path) -> bool:

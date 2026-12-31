@@ -57,6 +57,8 @@ class Writer:
             return f"[{', '.join(self.text(item) for item in args)}]"
         if origin is dict and args[0] is str:
             return f"Record<string, {self.text(args[1])}>"
+        if origin is dict and isinstance(args[0], TypeAliasType):
+            return f"Partial<Record<{self.text(args[0])}, {self.text(args[1])}>>"
         raise TypeError(f"앱 타입으로 바꿀 수 없습니다: {hint}")
 
     def _named(self, hint: type | TypeAliasType, body: Callable[[], str]) -> str:

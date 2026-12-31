@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 from thebooth import models, song_notes, song_shade, tools, video_options
 from thebooth.export_plan import PRACTICE_LABEL, boxed, shows_screen, subtitled
 from thebooth.make_options import VideoRenderer
-from thebooth.portrait import portrait_screen
-from thebooth.prepared_job import PreparedJob
+from thebooth.portrait import PortraitScreen, portrait_screen
+from thebooth.prepared_job import SLOT_FILE_CHANGED, SLOT_FILE_MISSING, PreparedJob
 from thebooth.screen_layout import ScreenLayout, choose_layout
 from thebooth.song import ExportSettings, Song, require_source
 from thebooth.song_notes import NOTE_EDITS
@@ -21,7 +21,7 @@ from thebooth.video_options import (
     validate_background,
     validate_video,
 )
-from thebooth.visualizer.common import SlotSources, slots, uses_small_boxes
+from thebooth.visualizer.common import Slots, SlotSources, slots, uses_small_boxes
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -57,6 +57,17 @@ def _checked_image_mtime(image: Path) -> int:
         raise ValueError("배경 이미지 파일이 없습니다.") from exc
 
 
+def _slot_files(folder: Path, portrait: PortraitScreen | None) -> tuple[tuple[Path, int], ...]:
+    """폰용 연습 파일에 담을 칸의 사진·영상과 그 수정 시각."""
+    if portrait is None:
+        return ()
+    paths = [folder / media.filename for media in portrait.media.values()]
+    try:
+        return tuple((path, path.stat().st_mtime_ns) for path in paths)
+    except OSError as exc:
+        raise ValueError(SLOT_FILE_MISSING) from exc
+
+
 def _checked_ffmpeg(
     lib: Library,
     options: ExportSettings,
@@ -82,6 +93,35 @@ def _checked_ffmpeg(
         return ffmpeg, ((ffmpeg, ffmpeg.stat().st_size),)
     except OSError as exc:
         raise ValueError("준비된 ffmpeg를 확인할 수 없습니다.") from exc
+
+
+def _views(
+    lib: Library, song: Song, options: ExportSettings, chosen: video_options.Background | None
+) -> tuple[ScreenLayout, Slots]:
+    """가로 화면의 칸과 칸마다 고른 비주얼라이저."""
+    small_views = (options.third_view, options.fourth_view, options.fifth_view)
+    # 음표가 없으면 비주얼라이저를 그리지 않으므로 작은 칸의 자리도 비워 두지 않는다.
+    layout = choose_layout(
+        options.layout,
+        chosen,
+        small=uses_small_boxes(small_views) and bool(song_notes.saved_notes(lib, song)),
+    )
+    shown = slots(
+        options.square_view,
+        options.wide_view,
+        options.pitch_bars,
+        options.second_view,
+        layout,
+        small_views,
+        SlotSources.chosen(
+            options.square_source,
+            options.second_source,
+            options.third_source,
+            options.fourth_source,
+            options.fifth_source,
+        ),
+    )
+    return layout, shown
 
 
 def _collect(
@@ -114,28 +154,7 @@ def _collect(
     if not options.output_dir.is_dir():
         raise ValueError("저장 폴더가 없습니다.")
     files = [source, folder / "stems" / "vocals.npy", folder / "stems" / "accompaniment.npy"]
-    small_views = (options.third_view, options.fourth_view, options.fifth_view)
-    # 음표가 없으면 비주얼라이저를 그리지 않으므로 작은 칸의 자리도 비워 두지 않는다.
-    layout = choose_layout(
-        options.layout,
-        chosen,
-        small=uses_small_boxes(small_views) and bool(song_notes.saved_notes(lib, song)),
-    )
-    shown = slots(
-        options.square_view,
-        options.wide_view,
-        options.pitch_bars,
-        options.second_view,
-        layout,
-        small_views,
-        SlotSources.chosen(
-            options.square_source,
-            options.second_source,
-            options.third_source,
-            options.fourth_source,
-            options.fifth_source,
-        ),
-    )
+    layout, shown = _views(lib, song, options, chosen)
     draw_bars = screen and shown.used and has_notes
     if options.guide or draw_bars or ("boothplay" in options.formats and has_notes):
         files += _notes_files(folder)
@@ -145,6 +164,13 @@ def _collect(
     if image is not None:
         image_mtime_ns = _checked_image_mtime(image)
         files.append(image)
+    portrait = (
+        portrait_screen(options.portrait, chosen, song.slot_media, notes=has_notes)
+        if "boothplay" in options.formats
+        else None
+    )
+    slot_files = _slot_files(folder, portrait)
+    files += [path for path, _ in slot_files]
     try:
         file_sizes = tuple((path, path.stat().st_size) for path in files)
     except OSError as exc:
@@ -160,9 +186,8 @@ def _collect(
         visualizer=shown if draw_bars else None,
         layout=layout,
         outlines_off=tuple(options.outlines_off or ()),
-        portrait=portrait_screen(options.portrait, chosen, notes=has_notes)
-        if "boothplay" in options.formats
-        else None,
+        portrait=portrait,
+        slot_files=slot_files,
     )
 
 
@@ -177,6 +202,8 @@ def _check_unchanged(lib: Library, song: Song, prepared: PreparedJob) -> None:
             raise ValueError("준비된 원곡이 변경되었습니다.")
         if prepared.background_image is not None and current.background != song.background:
             raise ValueError("준비된 배경 이미지가 변경되었습니다.")
+        if prepared.slot_files and current.slot_media != song.slot_media:
+            raise ValueError(SLOT_FILE_CHANGED)
         lib.recheck(prepared)
         if (
             current.results != song.results

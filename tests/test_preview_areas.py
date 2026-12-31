@@ -85,6 +85,12 @@ def test_the_normal_lyrics_area_leaves_room_to_press_the_background() -> None:
         ({"layout": "panel"}, [28, 416, 692, 656], [[312, 94, 692, 404]]),
         ({"layout": "panel", "background": "solid"}, [28, 416, 692, 656], []),
         ({"layout": "cinema"}, [28, 504, 692, 706], [[0, 82, 720, 488]]),
+        (
+            {"layout": "duo"},
+            [28, 458, 692, 658],
+            [[28, 94, 430, 446], [372, 920, 692, 1200]],
+        ),
+        ({"layout": "duo", "background": "solid"}, [28, 458, 692, 658], []),
         ({"layout": "poster"}, [28, 824, 692, 1024], [[28, 94, 360, 812]]),
     ],
 )
@@ -144,6 +150,7 @@ def test_the_practice_file_does_not_carry_the_areas(
         {"layout": "panel", "square_view": "radar", "sixth_view": "spectrum"},
         {"layout": "cinema", "square_view": "ridge", "fourth_view": "vector"},
         {"layout": "poster", "square_view": "ring", "sixth_view": "spectrum"},
+        {"layout": "duo", "square_view": "radar", "fifth_view": "score"},
     ],
 )
 def test_the_preview_places_the_slots_where_the_scene_draws_them(

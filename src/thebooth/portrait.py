@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from thebooth.screen_layout import (
     SMALL_AREAS,
+    MediaSlot,
     OutlineArea,
     PortraitChoice,
     ScreenLayout,
     choose_layout,
 )
+from thebooth.slot_media import SlotFiles
 from thebooth.song import PortraitSettings
 from thebooth.tone import DARK, LIGHT, Shade
 from thebooth.video_options import Background
@@ -24,6 +27,7 @@ from thebooth.visualizer.common import (
     WideView,
     slots,
 )
+from thebooth.visualizer.payload import media_boxes
 
 DEFAULT_LAYOUT: PortraitChoice = "panel"
 
@@ -40,6 +44,7 @@ STARTING_VIEWS: dict[PortraitChoice, StartingViews] = {
     "panel": StartingViews("radar", "bars", "graph", ("ring", "wave", "vector", "spectrum")),
     "cinema": StartingViews("ridge", "bars", "graph", ("ring", "vector")),
     "poster": StartingViews("ring", "bars", "graph", ("ridge", "wave", "vector", "spectrum")),
+    "duo": StartingViews("radar", "heat", "graph", ("ring", "wave", "score")),
 }
 
 _NOTHING_CHOSEN = PortraitSettings()
@@ -54,9 +59,14 @@ class PortraitScreen:
     lyric_scale: int
     shade: Shade
     outlines_off: tuple[OutlineArea, ...] = ()
+    # 이 화면에 보이는 칸에 넣은 사진과 영상
+    media: SlotFiles = field(default_factory=dict)
 
 
-def portrait_slots(saved: PortraitSettings, layout: ScreenLayout) -> Slots:
+def portrait_slots(
+    saved: PortraitSettings, layout: ScreenLayout, filled: Collection[MediaSlot] = ()
+) -> Slots:
+    """칸마다 그릴 비주얼라이저. 사진이나 영상을 넣은 칸(`filled`)은 그리지 않는다."""
     start = STARTING_VIEWS[saved.layout or DEFAULT_LAYOUT]
     small = (saved.third_view, saved.fourth_view, saved.fifth_view, saved.sixth_view)
     # 이 레이아웃에 없는 칸에 저장된 값은 그리지 않는다.
@@ -69,7 +79,7 @@ def portrait_slots(saved: PortraitSettings, layout: ScreenLayout) -> Slots:
         saved.fifth_source,
         saved.sixth_source,
     )
-    return slots(
+    chosen = slots(
         saved.square_view or start.square,
         saved.wide_view or start.wide,
         None,
@@ -78,17 +88,30 @@ def portrait_slots(saved: PortraitSettings, layout: ScreenLayout) -> Slots:
         tuple(view or usual for view, usual in zip(small, start.small, strict=False)),
         sources._replace(**missing),
     )
+    empty = [slot for slot in filled if slot != "closeup"]
+    return chosen._replace(
+        **dict.fromkeys(empty),
+        sources=chosen.sources._replace(
+            **{slot: DEFAULT_SOURCE for slot in empty if slot != "wide"}
+        ),
+    )
 
 
 def portrait_screen(
-    saved: PortraitSettings | None, background: Background | None, *, notes: bool
+    saved: PortraitSettings | None,
+    background: Background | None,
+    files: SlotFiles,
+    *,
+    notes: bool,
 ) -> PortraitScreen:
     chosen = saved or _NOTHING_CHOSEN
     layout = choose_layout(chosen.layout or DEFAULT_LAYOUT, background)
+    media = {slot: files[slot] for slot in media_boxes(layout, files)}
     return PortraitScreen(
         layout,
-        portrait_slots(chosen, layout) if notes else None,
+        portrait_slots(chosen, layout, media) if notes else None,
         chosen.lyric_scale or 100,
         DARK if chosen.box_tone == "dark" else LIGHT,
         tuple(chosen.outlines_off or ()),
+        media,
     )
