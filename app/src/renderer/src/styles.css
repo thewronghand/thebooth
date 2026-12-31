@@ -83,11 +83,16 @@ body {
 
 [data-ui='modal'] {
   top: calc(var(--titlebar-height) + var(--view-height) / 2);
-  --toast-space: calc(anchor-size(--open-toast height, -32px) + 32px);
-  max-height: min(var(--modal-height, 100vh), var(--view-height) * 0.9, max(240px, var(--view-height) - 2 * var(--toast-space)));
+  max-height: min(var(--modal-height, 100vh), calc(var(--view-height) * 0.9));
 }
-[data-ui='action-toast']:not([aria-modal='true']) {
-  anchor-name: --open-toast;
+@supports (max-height: anchor-size(height)) {
+  [data-ui='modal'] {
+    --toast-space: calc(anchor-size(--open-toast height, -32px) + 32px);
+    max-height: min(var(--modal-height, 100vh), var(--view-height) * 0.9, max(240px, var(--view-height) - 2 * var(--toast-space)));
+  }
+  [data-ui='action-toast']:not([aria-modal='true']) {
+    anchor-name: --open-toast;
+  }
 }
 .ui-toaster {
   top: calc(16px + env(safe-area-inset-top, 0px) + var(--titlebar-height)) !important;
